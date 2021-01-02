@@ -488,7 +488,7 @@ namespace ActiveParticleHelpers {
       int ndims = 1;
       hsize_t dims[2] = {1, 1};
       //const int NormCount = Count;
-      APClass *In;
+      //APClass *In;
 
       for (AttributeVector::iterator it = handlers.begin();
           it != handlers.end(); ++it) {
@@ -550,7 +550,7 @@ namespace ActiveParticleHelpers {
       }
       char *buffer, *_buffer;
       int ndims = 1;
-      hsize_t dims[1] = {Count};
+      hsize_t dims[1] = {(hsize_t)Count};
       for (i = 0; i < Count; i++) {
         OutList.insert(*(new APClass()));
       }

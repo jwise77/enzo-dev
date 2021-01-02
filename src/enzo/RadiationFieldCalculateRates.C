@@ -56,10 +56,10 @@ int RadiationFieldCalculateRates(FLOAT Time)
 
   fp = fopen("uvb_data", "a");
 
-  fprintf(fp, "AdjustUVBackground = %"ISYM"\n", AdjustUVBackground);
-  fprintf(fp, "SetUVBAmplitude = %"ISYM"\n", SetUVBAmplitude);
-  fprintf(fp, "SetHeIIHeatingScale = %"FSYM"\n", SetHeIIHeatingScale);
-  fprintf(fp, "RadiationFieldType = %"ISYM"\n", RadiationFieldType);
+  fprintf(fp, "AdjustUVBackground = %" ISYM "\n", AdjustUVBackground);
+  fprintf(fp, "SetUVBAmplitude = %" ISYM "\n", SetUVBAmplitude);
+  fprintf(fp, "SetHeIIHeatingScale = %" FSYM "\n", SetHeIIHeatingScale);
+  fprintf(fp, "RadiationFieldType = %" ISYM "\n", RadiationFieldType);
 */
 
 /*
@@ -571,18 +571,18 @@ int RadiationFieldCalculateRates(FLOAT Time)
 
     /*
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      printf( "Altay: TimeUnits = %"ESYM"\n", TimeUnits);
-      printf( "Altay: CoolingUnits = %"ESYM"\n", CoolingUnits);
-      printf( "Altay: Redshift = %"ESYM"\n", Redshift);
-      printf( "Altay: RadiationRedshiftOn = %"ESYM"\n", CoolData.RadiationRedshiftOn);
-      printf( "Altay: RadiationRedshiftFullOn = %"ESYM"\n", CoolData.RadiationRedshiftFullOn);
-      printf( "Altay: Ramp = %"ESYM"\n", Ramp);
-      printf( "Altay: k24 = %"ESYM"\n",RateData.k24); 
-      printf( "Altay: k25 = %"ESYM"\n",RateData.k25); 
-      printf( "Altay: k26 = %"ESYM"\n",RateData.k26); 
-      printf( "Altay: piHI = %"ESYM"\n",CoolData.piHI);
-      printf( "Altay: piHeI = %"ESYM"\n",CoolData.piHeI);
-      printf( "Altay: piHeII = %"ESYM"\n",CoolData.piHeII);
+      printf( "Altay: TimeUnits = %" ESYM "\n", TimeUnits);
+      printf( "Altay: CoolingUnits = %" ESYM "\n", CoolingUnits);
+      printf( "Altay: Redshift = %" ESYM "\n", Redshift);
+      printf( "Altay: RadiationRedshiftOn = %" ESYM "\n", CoolData.RadiationRedshiftOn);
+      printf( "Altay: RadiationRedshiftFullOn = %" ESYM "\n", CoolData.RadiationRedshiftFullOn);
+      printf( "Altay: Ramp = %" ESYM "\n", Ramp);
+      printf( "Altay: k24 = %" ESYM "\n",RateData.k24); 
+      printf( "Altay: k25 = %" ESYM "\n",RateData.k25); 
+      printf( "Altay: k26 = %" ESYM "\n",RateData.k26); 
+      printf( "Altay: piHI = %" ESYM "\n",CoolData.piHI);
+      printf( "Altay: piHeI = %" ESYM "\n",CoolData.piHeI);
+      printf( "Altay: piHeII = %" ESYM "\n",CoolData.piHeII);
     }
     */
     
@@ -591,12 +591,12 @@ int RadiationFieldCalculateRates(FLOAT Time)
 
 /* ------------------------------------------------------------------ */
   if (RadiationFieldType < 0 || RadiationFieldType > 15) {
-    ENZO_VFAIL("RadiationFieldType %"ISYM" not recognized.\n", 
+    ENZO_VFAIL("RadiationFieldType %" ISYM " not recognized.\n", 
 	    RadiationFieldType)
    }
 
   if (AdjustUVBackground < 0 || AdjustUVBackground > 2 ) {
-   ENZO_VFAIL("AdjustUVBackground Type %"ISYM" not recognized.\n",
+   ENZO_VFAIL("AdjustUVBackground Type %" ISYM " not recognized.\n",
             AdjustUVBackground)
   }
 
@@ -630,10 +630,10 @@ int RadiationFieldCalculateRates(FLOAT Time)
 	 in the SetDefaultGlobalValues.C  */
 
 /*
-  fprintf(fp, "In Loop with RadiationFieldType = %"ISYM"\n", RadiationFieldType);
-  fprintf(fp, "In Loop with AdjustUVBackground = %"ISYM"\n", AdjustUVBackground);
-  fprintf(fp, "In Loop with SetUVBAmplitude = %"ISYM"\n", SetUVBAmplitude);
-  fprintf(fp, "In Loop with SetHeIIHeatingScale= %"FSYM"\n", SetHeIIHeatingScale);
+  fprintf(fp, "In Loop with RadiationFieldType = %" ISYM "\n", RadiationFieldType);
+  fprintf(fp, "In Loop with AdjustUVBackground = %" ISYM "\n", AdjustUVBackground);
+  fprintf(fp, "In Loop with SetUVBAmplitude = %" ISYM "\n", SetUVBAmplitude);
+  fprintf(fp, "In Loop with SetHeIIHeatingScale= %" FSYM "\n", SetHeIIHeatingScale);
 */
 
 /*
@@ -654,13 +654,13 @@ int RadiationFieldCalculateRates(FLOAT Time)
   }
 
 /*
-  fprintf(fp, "Redshift = %"FSYM"\n", Redshift);
-  fprintf(fp, "RateData.k24 = %"FSYM"\n", RateData.k24/TimeUnits/Ramp);
-  fprintf(fp, "RateData.k25 = %"FSYM"\n", RateData.k25/TimeUnits/Ramp);
-  fprintf(fp, "RateData.k26 = %"FSYM"\n", RateData.k26/TimeUnits/Ramp);
-  fprintf(fp, "CoolData.piHI = %"FSYM"\n", CoolData.piHI*CoolingUnits/Ramp);
-  fprintf(fp, "CoolData.piHeI = %"FSYM"\n", CoolData.piHeI*CoolingUnits/Ramp);
-  fprintf(fp, "CoolData.piHeII = %"FSYM"\n", CoolData.piHeII*CoolingUnits/Ramp);
+  fprintf(fp, "Redshift = %" FSYM "\n", Redshift);
+  fprintf(fp, "RateData.k24 = %" FSYM "\n", RateData.k24/TimeUnits/Ramp);
+  fprintf(fp, "RateData.k25 = %" FSYM "\n", RateData.k25/TimeUnits/Ramp);
+  fprintf(fp, "RateData.k26 = %" FSYM "\n", RateData.k26/TimeUnits/Ramp);
+  fprintf(fp, "CoolData.piHI = %" FSYM "\n", CoolData.piHI*CoolingUnits/Ramp);
+  fprintf(fp, "CoolData.piHeI = %" FSYM "\n", CoolData.piHeI*CoolingUnits/Ramp);
+  fprintf(fp, "CoolData.piHeII = %" FSYM "\n", CoolData.piHeII*CoolingUnits/Ramp);
 */
 
 /*

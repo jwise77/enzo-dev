@@ -184,7 +184,7 @@ int grid::CRShockTubesInitializeGrid(   float x0,   float x1,
     }
 
     if (debug)
-      printf("%"FSYM"\t%"FSYM"\n", x , BaryonField[ietot][i] );
+      printf("%" FSYM "\t%" FSYM "\n", x , BaryonField[ietot][i] );
   }
 
   // --------------- FOR DIFFUSION PROBLEM --

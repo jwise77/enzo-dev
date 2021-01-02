@@ -116,7 +116,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
       GridStartIndex[dim] = 0;
       GridEndIndex[dim] = 0;
     }
-    if (fscanf(fptr, "GridRank = %"ISYM"\n", &GridRank) != 1) {
+    if (fscanf(fptr, "GridRank = %" ISYM "\n", &GridRank) != 1) {
             ENZO_FAIL("Error reading GridRank.");
     }
  
@@ -152,21 +152,21 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
             ENZO_FAIL("Error reading GridRightEdge.");
     }
  
-    if (fscanf(fptr, "Time = %"PSYM"\n", &Time) != 1) {
+    if (fscanf(fptr, "Time = %" PSYM "\n", &Time) != 1) {
             ENZO_FAIL("Error reading Time.");
     }
     if (ReadEverything == TRUE && 
-       (fscanf(fptr, "OldTime = %"PSYM"\n", &OldTime) != 1)) {
+       (fscanf(fptr, "OldTime = %" PSYM "\n", &OldTime) != 1)) {
             ENZO_FAIL("Error reading OldTime.");
     }
  
-    if (fscanf(fptr, "SubgridsAreStatic = %"ISYM"\n", &SubgridsAreStatic) != 1) {
+    if (fscanf(fptr, "SubgridsAreStatic = %" ISYM "\n", &SubgridsAreStatic) != 1) {
             ENZO_FAIL("Error reading SubgridsAreStatic.");
     }
  
     /* Read baryon field quantities. */
  
-    if (fscanf(fptr, "NumberOfBaryonFields = %"ISYM"\n",
+    if (fscanf(fptr, "NumberOfBaryonFields = %" ISYM "\n",
 	       &NumberOfBaryonFields) != 1) {
             ENZO_FAIL("Error reading NumberOfBaryonFields.");
     }
@@ -186,15 +186,15 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
       // Read in hydro parameters but set to NULL since these should
       // come from the simulation parameter file.
-      fscanf(fptr, "CourantSafetyNumber    = %*"FSYM"\n", NULL);
-      fscanf(fptr, "PPMFlatteningParameter = %*"ISYM"\n", NULL);
-      fscanf(fptr, "PPMDiffusionParameter  = %*"ISYM"\n", NULL);
-      fscanf(fptr, "PPMSteepeningParameter = %*"ISYM"\n", NULL);
+      fscanf(fptr, "CourantSafetyNumber    = %*" FSYM "\n", NULL);
+      fscanf(fptr, "PPMFlatteningParameter = %*" ISYM "\n", NULL);
+      fscanf(fptr, "PPMDiffusionParameter  = %*" ISYM "\n", NULL);
+      fscanf(fptr, "PPMSteepeningParameter = %*" ISYM "\n", NULL);
     }
 
     /* 3) Read particle info */
  
-    if (fscanf(fptr, "NumberOfParticles = %"ISYM"\n", &NumberOfParticles) != 1) {
+    if (fscanf(fptr, "NumberOfParticles = %" ISYM "\n", &NumberOfParticles) != 1) {
             ENZO_FAIL("error reading NumberOfParticles.");
     }
 
@@ -203,7 +203,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
        need to be read (but which are not currently used).  If fscanf does not return 1 this particular line 
        doesn't have any active particle information in it, and thus we have to manually set NumberOfActiveParticles
        to zero. */
-    if (fscanf(fptr, "NumberOfActiveParticles = %"ISYM"\n", &NumberOfActiveParticles) == 1) {
+    if (fscanf(fptr, "NumberOfActiveParticles = %" ISYM "\n", &NumberOfActiveParticles) == 1) {
       // read but unused
       fgets(unused_string, MAX_LINE_LENGTH, fptr);
       fgets(unused_string, MAX_LINE_LENGTH, fptr);
@@ -224,7 +224,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     /* 4) Read gravity info */
  
     if (SelfGravity)
-      if (fscanf(fptr, "GravityBoundaryType = %"ISYM"\n",&GravityBoundaryType) != 1) {
+      if (fscanf(fptr, "GravityBoundaryType = %" ISYM "\n",&GravityBoundaryType) != 1) {
 		ENZO_FAIL("Error reading GravityBoundaryType.");
       }
 
@@ -251,7 +251,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     strcpy(procfilename, DataFilename);
   }
 
-  snprintf(name, MAX_LINE_LENGTH-1, "/Grid%"GROUP_TAG_FORMAT""ISYM, GridID);
+  snprintf(name, MAX_LINE_LENGTH-1, "/Grid%"GROUP_TAG_FORMAT"" ISYM , GridID);
 
   if (UseMHDCT) {
       //
@@ -507,7 +507,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 	abs_type = ABS(ParticleType[i]);
         if (abs_type < PARTICLE_TYPE_GAS ||
             abs_type > NUM_PARTICLE_TYPES-1) {
-          ENZO_VFAIL("file: %s: particle %"ISYM" has unknown type %"ISYM"\n", name, i, ParticleType[i])
+          ENZO_VFAIL("file: %s: particle %" ISYM " has unknown type %" ISYM "\n", name, i, ParticleType[i])
         }
       }
  
@@ -698,7 +698,7 @@ int grid::ReadAllFluxes(hid_t grid_node)
   /* Now for every subgrid, we read a flux group, and all of its associated
      baryon fields. */
 
-  //fprintf(stderr, "Received NumberOfSubgrids = %"ISYM"\n", this->NumberOfSubgrids);
+  //fprintf(stderr, "Received NumberOfSubgrids = %" ISYM "\n", this->NumberOfSubgrids);
 
   this->SubgridFluxStorage = new fluxes*[this->NumberOfSubgrids];
 
@@ -706,7 +706,7 @@ int grid::ReadAllFluxes(hid_t grid_node)
   if(flux_group == h5_error) ENZO_FAIL("Can't open Fluxes group");
 
   for(i = 0; i < this->NumberOfSubgrids; i++) {
-    snprintf(name, 254, "Subgrid%08"ISYM, i);
+    snprintf(name, 254, "Subgrid%08" ISYM , i);
     subgrid_group = H5Gopen(flux_group, name);
     if(subgrid_group == h5_error)ENZO_VFAIL("IO Problem opening %s", name)
 
@@ -738,7 +738,7 @@ int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
   for (dim = 0; dim < GridRank; dim++) {
     /* compute size (in floats) of flux storage */
 
-    snprintf(name, 254, "Axis%"ISYM, dim);
+    snprintf(name, 254, "Axis%" ISYM , dim);
     axis_group = H5Gopen(flux_group, name);
     if(axis_group == h5_error)ENZO_VFAIL("Can't open %s", name)
 
@@ -828,7 +828,7 @@ int grid::ReadExtraFields(hid_t group_id)
       if(this->AccelerationField[dim] != NULL) {
         delete this->AccelerationField[dim];
       }
-      snprintf(acc_name, 254, "AccelerationField%"ISYM, dim);
+      snprintf(acc_name, 254, "AccelerationField%" ISYM , dim);
       this->read_dataset(GridRank, FullOutDims, acc_name,
           acc_node, HDF5_REAL, (VOIDP) AccelerationField[dim],
           FALSE, NULL, NULL);
@@ -849,7 +849,7 @@ int grid::ReadExtraFields(hid_t group_id)
     }
       if(this->GravitatingMassField != NULL)
         delete this->GravitatingMassField;
-      //fprintf(stderr, "ALLOCATING %"ISYM" for GMF\n", size);
+      //fprintf(stderr, "ALLOCATING %" ISYM " for GMF\n", size);
       this->GravitatingMassField = new float[size];
       this->read_dataset(GridRank, GMFOutDims, "GravitatingMassField",
           group_id, HDF5_REAL, (VOIDP) this->GravitatingMassField, FALSE);
@@ -867,7 +867,7 @@ int grid::ReadExtraFields(hid_t group_id)
     }
       if(this->PotentialField != NULL)
         delete this->PotentialField;
-      //fprintf(stderr, "ALLOCATING %"ISYM" for PF\n", size);
+      //fprintf(stderr, "ALLOCATING %" ISYM " for PF\n", size);
       this->PotentialField = new float[size];
       this->read_dataset(GridRank, GMFOutDims, "PotentialField",
           group_id, HDF5_REAL, (VOIDP) this->PotentialField, FALSE);
