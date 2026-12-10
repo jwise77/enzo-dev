@@ -4,6 +4,9 @@
 /
 ************************************************************************/
 
+#include "EnzoFormat.h"
+#include "EnzoParamIO.h"
+
 /* Precision-related definitions. */
 
 typedef long long long_int;

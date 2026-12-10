@@ -36,8 +36,8 @@ void ReadParticleField_FLOAT64 (int32 sd_id, char *label, int nPart,
   int32 TempIntArray[] = {0, 0, 0};
 
   if ((sds_index = SDnametoindex(sd_id, label)) == FAIL) {
-    fprintf(stderr, "ReadParticleField: cannot read %s\n", label);
-    fprintf(stderr, "SD_ID = %d, SDS_INDEX = %d\n", sd_id, sds_index);
+    enzo::print(stderr, "ReadParticleField: cannot read {}\n", label);
+    enzo::print(stderr, "SD_ID = {}, SDS_INDEX = {}\n", sd_id, sds_index);
     MPI_Finalize();
     exit(1);
   }
@@ -105,8 +105,8 @@ void ReadParticleField_FLOAT32 (int32 sd_id, char *label, int nPart,
   int32 TempIntArray[] = {0, 0, 0};
 
   if ((sds_index = SDnametoindex(sd_id, label)) == FAIL) {
-    fprintf(stderr, "ReadParticleField: cannot read %s\n", label);
-    fprintf(stderr, "SD_ID = %d, SDS_INDEX = %d\n", sd_id, sds_index);
+    enzo::print(stderr, "ReadParticleField: cannot read {}\n", label);
+    enzo::print(stderr, "SD_ID = {}, SDS_INDEX = {}\n", sd_id, sds_index);
     MPI_Finalize();
     exit(1);
   }
@@ -173,8 +173,8 @@ void ReadParticleField_INT (int32 sd_id, char *label, int nPart, int **data)
   int32 TempIntArray[] = {0, 0, 0};
 
   if ((sds_index = SDnametoindex(sd_id, label)) == FAIL) {
-    fprintf(stderr, "ReadParticleField: cannot read %s\n", label);
-    fprintf(stderr, "SD_ID = %d, SDS_INDEX = %d\n", sd_id, sds_index);
+    enzo::print(stderr, "ReadParticleField: cannot read {}\n", label);
+    enzo::print(stderr, "SD_ID = {}, SDS_INDEX = {}\n", sd_id, sds_index);
     MPI_Finalize();
     exit(1);
   }
@@ -189,7 +189,7 @@ void ReadParticleField_INT (int32 sd_id, char *label, int nPart, int **data)
     temp = (int32 *) malloc(sizeof(int32) * nPart);
     break;
   case DFNT_INT64:
-    fprintf(stderr, "No support for 64-bit integers yet.\n");
+    enzo::print(stderr, "No support for 64-bit integers yet.\n");
     MPI_Finalize();
     exit(1);
     break;

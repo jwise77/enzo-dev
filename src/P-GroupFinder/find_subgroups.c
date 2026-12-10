@@ -73,8 +73,8 @@ void find_subgroups(void)
 		    }
 		  else
 		    {
-		      printf("\nthis may not occur. %g %g %g\n",Density[ind],Density[Index[i]], Density[ind]-Density[Index[i]] );
-		      printf("\n%d %d\n", ind, Index[i] );
+		      enzo::print("\nthis may not occur. {:g} {:g} {:g}\n", Density[ind], Density[Index[i]], Density[ind]-Density[Index[i]]);
+		      enzo::print("\n{} {}\n", ind, Index[i]);
 		      MPI_Abort(MPI_COMM_WORLD, 8888);
 		      exit(0); /* may not occur */
 		    }
@@ -129,7 +129,7 @@ void find_subgroups(void)
 		  AnzNodes++;
 		  if(AnzNodes>=MaxNodes)
 		    {
-		      printf("MaxNodes=%d reached.\n", MaxNodes);
+		      enzo::print("MaxNodes={} reached.\n", MaxNodes);
 		      MPI_Abort(MPI_COMM_WORLD, 12345);
 		      exit(0);
 		    }

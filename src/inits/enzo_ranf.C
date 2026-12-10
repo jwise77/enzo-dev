@@ -40,7 +40,7 @@ extern "C" FLOAT enzo_ranf(int *irangen)
     return FORTRAN_NAME(ran1)(&Zero);
 
   if (*irangen < 0 || *irangen > 1) {
-    printf("Value of RandomNumberGenerator = %" ISYM " is unknown.\n", *irangen);
+    enzo::print("Value of RandomNumberGenerator = {} is unknown.\n", *irangen);
     exit(EXIT_FAILURE);
   }
 

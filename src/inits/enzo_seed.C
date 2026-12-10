@@ -35,17 +35,17 @@ extern "C" void enzo_seed_(int *seed, int *irangen)
 
   if (*irangen == 0) {
     seed_value = (long) (*seed);
-    printf("Seed value %ld\n", seed_value);
+    enzo::print("Seed value {}\n", seed_value);
     srand48(seed_value);
   }
 
   if (*irangen == 1) {
-    printf("RAN1 Seed value %" ISYM "\n", *seed);
+    enzo::print("RAN1 Seed value {}\n", *seed);
     FORTRAN_NAME(ran1)(seed);
   }
 
   if (*irangen < 0 || *irangen > 1) {
-    printf("Value of RandomNumberGenerator = %" ISYM " is unknown.\n", *irangen);
+    enzo::print("Value of RandomNumberGenerator = {} is unknown.\n", *irangen);
     exit(EXIT_FAILURE);
   }
 

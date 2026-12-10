@@ -195,7 +195,7 @@ int XXMPI_Dims_create( int nnodes, int ndims, int *dims )
 			     "**argarrayneg %s %d %d", "dims", i, dims[i]);
 	    return mpi_errno;
 */
-          fprintf(stderr, "FAILED1\n");
+          enzo::print(stderr, "FAILED1\n");
           return -1;
 	}
 	if (dims[i] == 0) dims_needed ++;
@@ -210,7 +210,7 @@ int XXMPI_Dims_create( int nnodes, int ndims, int *dims )
 					  MPI_ERR_DIMS, "**dimspartition", 0);
 	return mpi_errno;
 */
-      fprintf(stderr, "FAILED2\n");
+      enzo::print(stderr, "FAILED2\n");
       return -2;
     }
 
@@ -232,7 +232,7 @@ int XXMPI_Dims_create( int nnodes, int ndims, int *dims )
 	return mpi_errno;
 */
 	/* --END ERROR HANDLING-- */
-        fprintf(stderr, "FAILED3\n");
+        enzo::print(stderr, "FAILED3\n");
         return -3;
     }
 

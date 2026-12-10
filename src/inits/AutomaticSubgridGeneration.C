@@ -37,12 +37,12 @@ int AutomaticSubgridGeneration(parmstruct *Parameters)
   /* Some error checking. */
 
   if (Parameters->StartIndexInNewCenterTopGridSystem[0] != INT_UNDEFINED) {
-    fprintf(stderr, "Cannot set both StartIndexInNewCenterTopGridSystem and MaximumInitialRefinementLevel; pick only one.\n");
+    enzo::print(stderr, "Cannot set both StartIndexInNewCenterTopGridSystem and MaximumInitialRefinementLevel; pick only one.\n");
     exit(EXIT_FAILURE);
   }
 
   if (Parameters->MaximumInitialRefinementLevel >= MAX_LEVELS) {
-    fprintf(stderr, "You must increase the value of MAX_LEVELS\n");
+    enzo::print(stderr, "You must increase the value of MAX_LEVELS\n");
     exit(EXIT_FAILURE);
   }
 
@@ -89,21 +89,31 @@ int AutomaticSubgridGeneration(parmstruct *Parameters)
 
     /* Set the names. */
 
-    if (Parameters->ParticlePositionName != NULL)
-      sprintf(LevelParms[level].ParticlePositionName = new char[MAX_LINE_LENGTH],
-	      "%s.%1" ISYM, Parameters->ParticlePositionName, level);
-    if (Parameters->ParticleVelocityName != NULL)
-      sprintf(LevelParms[level].ParticleVelocityName = new char[MAX_LINE_LENGTH],
-	      "%s.%1" ISYM, Parameters->ParticleVelocityName, level);
-    if (Parameters->ParticleMassName != NULL)
-      sprintf(LevelParms[level].ParticleMassName = new char[MAX_LINE_LENGTH],
-	      "%s.%1" ISYM, Parameters->ParticleMassName, level);
-    if (Parameters->GridDensityName != NULL)
-      sprintf(LevelParms[level].GridDensityName = new char[MAX_LINE_LENGTH],
-	      "%s.%1" ISYM, Parameters->GridDensityName, level);
-    if (Parameters->GridVelocityName != NULL)
-      sprintf(LevelParms[level].GridVelocityName = new char[MAX_LINE_LENGTH],
-	      "%s.%1" ISYM, Parameters->GridVelocityName, level);
+    if (Parameters->ParticlePositionName != NULL) {
+      LevelParms[level].ParticlePositionName = new char[MAX_LINE_LENGTH];
+      enzo::format_to_buf(LevelParms[level].ParticlePositionName, MAX_LINE_LENGTH,
+			  "{}.{}", Parameters->ParticlePositionName, level);
+    }
+    if (Parameters->ParticleVelocityName != NULL) {
+      LevelParms[level].ParticleVelocityName = new char[MAX_LINE_LENGTH];
+      enzo::format_to_buf(LevelParms[level].ParticleVelocityName, MAX_LINE_LENGTH,
+			  "{}.{}", Parameters->ParticleVelocityName, level);
+    }
+    if (Parameters->ParticleMassName != NULL) {
+      LevelParms[level].ParticleMassName = new char[MAX_LINE_LENGTH];
+      enzo::format_to_buf(LevelParms[level].ParticleMassName, MAX_LINE_LENGTH,
+			  "{}.{}", Parameters->ParticleMassName, level);
+    }
+    if (Parameters->GridDensityName != NULL) {
+      LevelParms[level].GridDensityName = new char[MAX_LINE_LENGTH];
+      enzo::format_to_buf(LevelParms[level].GridDensityName, MAX_LINE_LENGTH,
+			  "{}.{}", Parameters->GridDensityName, level);
+    }
+    if (Parameters->GridVelocityName != NULL) {
+      LevelParms[level].GridVelocityName = new char[MAX_LINE_LENGTH];
+      enzo::format_to_buf(LevelParms[level].GridVelocityName, MAX_LINE_LENGTH,
+			  "{}.{}", Parameters->GridVelocityName, level);
+    }
 
     /* Set Grid and Particle Refinement. */
 
@@ -114,18 +124,18 @@ int AutomaticSubgridGeneration(parmstruct *Parameters)
            intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel-level);
     } // end: loop over dims
 
-    printf("level %" ISYM "   ", level);
+    enzo::print("level {}   ", level);
     if (Parameters->GridRefinement) {
-      printf("GridDims = ");
+      enzo::print("GridDims = ");
       for (dim = 0; dim < Parameters->Rank; dim++)
-	printf("%" ISYM " ", LevelParms[level].GridDims[dim]);
+	enzo::print("{} ", LevelParms[level].GridDims[dim]);
     }
     if (Parameters->ParticleRefinement) {
-      printf("   ParticleDims = ");
+      enzo::print("   ParticleDims = ");
       for (dim = 0; dim < Parameters->Rank; dim++)
-	printf("%" ISYM " ", LevelParms[level].ParticleDims[dim]);
+	enzo::print("{} ", LevelParms[level].ParticleDims[dim]);
     }
-    printf("\n");
+    enzo::print("\n");
 
   } // end: loop over levels
 
@@ -133,8 +143,7 @@ int AutomaticSubgridGeneration(parmstruct *Parameters)
 
   FILE *fptr = fopen("EnzoMultigridParameters", "w");
   if (fptr != NULL) {
-    fprintf(fptr, "CosmologySimulationNumberOfInitialGrids = %" ISYM "\n",
-	    Parameters->MaximumInitialRefinementLevel+1);
+    enzo::print(fptr, "CosmologySimulationNumberOfInitialGrids = {}\n", Parameters->MaximumInitialRefinementLevel+1);
     for (level=1; level <= Parameters->MaximumInitialRefinementLevel; level++) {
 
       /* Compute the position of the left corner of the grid in the final, moved
@@ -160,25 +169,25 @@ int AutomaticSubgridGeneration(parmstruct *Parameters)
 
       /* Output parameters to a fragment of an enzo parameter file. */
 
-      fprintf(fptr, "CosmologySimulationGridDimension[%" ISYM "]     = ", level);
+      enzo::print(fptr, "CosmologySimulationGridDimension[{}]     = ", level);
       for (dim = 0; dim < Parameters->Rank; dim++)
 	if (Parameters->GridRefinement)
-	  fprintf(fptr, "%" ISYM " ", LevelParms[level].GridDims[dim]);
+	  enzo::print(fptr, "{} ", LevelParms[level].GridDims[dim]);
 	else
-	  fprintf(fptr, "%" ISYM " ", LevelParms[level].ParticleDims[dim]);
-      fprintf(fptr, "\n");
+	  enzo::print(fptr, "{} ", LevelParms[level].ParticleDims[dim]);
+      enzo::print(fptr, "\n");
 
-      fprintf(fptr, "CosmologySimulationGridLeftEdge[%" ISYM "]     = ", level);
+      enzo::print(fptr, "CosmologySimulationGridLeftEdge[{}]     = ", level);
       for (dim = 0; dim < Parameters->Rank; dim++)
-	fprintf(fptr, "%" GOUTSYM " ", FinalLeftEdge[dim]);
-      fprintf(fptr, "\n");
+	enzo::print(fptr, "{} ", enzo::full_prec(FinalLeftEdge[dim]));
+      enzo::print(fptr, "\n");
 
-      fprintf(fptr, "CosmologySimulationGridRightEdge[%" ISYM "]     = ", level);
+      enzo::print(fptr, "CosmologySimulationGridRightEdge[{}]     = ", level);
       for (dim = 0; dim < Parameters->Rank; dim++)
-	fprintf(fptr, "%" GOUTSYM " ", FinalRightEdge[dim]);
-      fprintf(fptr, "\n");
+	enzo::print(fptr, "{} ", enzo::full_prec(FinalRightEdge[dim]));
+      enzo::print(fptr, "\n");
 
-      fprintf(fptr, "CosmologySimulationGridLevel[%" ISYM "]         = %" ISYM "\n", level, level);
+      enzo::print(fptr, "CosmologySimulationGridLevel[{}]         = {}\n", level, level);
 
     } // end: loop over levels
 
@@ -190,16 +199,16 @@ int AutomaticSubgridGeneration(parmstruct *Parameters)
 
   for (level = 0; level < Parameters->MaximumInitialRefinementLevel; level++) {
 
-    printf("Generating level %" ISYM "\n", level);
+    enzo::print("Generating level {}\n", level);
     if (GenerateRealization(LevelParms+level, LevelParms+level+1) 
 	== FAIL) {
-      fprintf(stderr, "Error in GenerateRealization on level %" ISYM "\n", level);
+      enzo::print(stderr, "Error in GenerateRealization on level {}\n", level);
       exit(EXIT_FAILURE);
     }
 
   } // end: loop over levels
 
-  printf("Generating level %" ISYM "\n", level);
+  enzo::print("Generating level {}\n", level);
   GenerateRealization(LevelParms+Parameters->MaximumInitialRefinementLevel, NULL);
 
   return SUCCESS;

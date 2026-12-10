@@ -1,3 +1,6 @@
+#include "EnzoFormat.h"
+#include "EnzoParamIO.h"
+
 #define SIZE_OF_FLOAT sizeof(float)
 #define SIZE_OF_INT sizeof(int)
 #define ISYM "d"

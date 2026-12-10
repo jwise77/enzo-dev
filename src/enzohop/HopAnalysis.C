@@ -116,10 +116,11 @@ main(int argc, char *argv[])
 	dim = 0;
 	while (dim < MAX_DIMENSION && argc > 1 && hide_isdigit(*argv[1])) {
 	  argc--;
-	  if (sscanf((*++argv), "%"FSYM, &RegionLeft[dim++]) != 1) {
-	    fprintf(stderr, "%s: error reading Begin coordinates.\n", myname);
+	  if (enzo::scan_values((*++argv), RegionLeft[dim]) != 1) {
+	    enzo::print(stderr, "{}: error reading Begin coordinates.\n", myname);
 	    my_exit(EXIT_FAILURE);
 	  }
+	  dim++;
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
@@ -137,10 +138,11 @@ main(int argc, char *argv[])
 	dim = 0;
 	while (dim < MAX_DIMENSION && argc > 1 && hide_isdigit(*argv[1])) {
 	  argc--;
-	  if (sscanf((*++argv), "%"FSYM, &RegionRight[dim++]) != 1) {
-	    fprintf(stderr, "%s: error reading Finish coordinates.\n", myname);
+	  if (enzo::scan_values((*++argv), RegionRight[dim]) != 1) {
+	    enzo::print(stderr, "{}: error reading Finish coordinates.\n", myname);
 	    my_exit(EXIT_FAILURE);
 	  }
+	  dim++;
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
@@ -168,7 +170,7 @@ main(int argc, char *argv[])
 
       case 't':
 	if (--argc > 0) {
-	  sscanf((*++argv), "%"FSYM, &HopDensityThreshold);
+	  enzo::scan_values((*++argv), HopDensityThreshold);
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
@@ -177,7 +179,7 @@ main(int argc, char *argv[])
 	/* Unknown */
 
       default:
-	fprintf(stderr, "%s: unknown command-line option: -%s.\n", myname, &c);
+	enzo::print(stderr, "{}: unknown command-line option: -{:c}.\n", myname, c);
 	my_exit(EXIT_FAILURE);
 	
       } // end of switch(c)
@@ -185,14 +187,14 @@ main(int argc, char *argv[])
   /* Error check for number of parameters, and set parameter file. */
 
   if (argc != 1) {
-    fprintf(stderr, "enzohop [-b #] [-f #] [-t #] [-g] [-s] [-m] [-d] amr_file\n");
-    fprintf(stderr, "  -b)egin region\n");
-    fprintf(stderr, "  -f)inish region\n");
-    fprintf(stderr, "  -t)hreshold for hop (default 160)\n");
-    fprintf(stderr, "  -g)as particles used in hop analysis\n");
-    fprintf(stderr, "  -s)tar particles used in hop analysis\n");
-    fprintf(stderr, "  -m) dark matter particles used in hop analysis (default)\n");
-    fprintf(stderr, "  -d)ebug\n");
+    enzo::print(stderr, "enzohop [-b #] [-f #] [-t #] [-g] [-s] [-m] [-d] amr_file\n");
+    enzo::print(stderr, "  -b)egin region\n");
+    enzo::print(stderr, "  -f)inish region\n");
+    enzo::print(stderr, "  -t)hreshold for hop (default 160)\n");
+    enzo::print(stderr, "  -g)as particles used in hop analysis\n");
+    enzo::print(stderr, "  -s)tar particles used in hop analysis\n");
+    enzo::print(stderr, "  -m) dark matter particles used in hop analysis (default)\n");
+    enzo::print(stderr, "  -d)ebug\n");
     my_exit(FAIL);
   }
   ParameterFile = argv[0];
@@ -220,14 +222,14 @@ main(int argc, char *argv[])
 #ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-	fprintf(stderr, "Error in Group_ReadAllData %s\n", argv[1]);
-	fprintf(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
+	enzo::print(stderr, "Error in Group_ReadAllData {}\n", argv[1]);
+	enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
       }
 #endif
       // If not packed-HDF5, then try usual HDF5 or HDF4
       if (ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
 	if (MyProcessorNumber == ROOT_PROCESSOR) {
-	  fprintf(stderr, "Error in ReadAllData %s.\n", argv[1]);
+	  enzo::print(stderr, "Error in ReadAllData {}.\n", argv[1]);
 	}
 	my_exit(EXIT_FAILURE);
       }
@@ -252,9 +254,7 @@ main(int argc, char *argv[])
   }
 
   if (debug)
-    printf("HopAnalysis region: Left = %g %g %g   Right = %g %g %g\n",
-	   RegionLeft[0], RegionLeft[1], RegionLeft[2],
-	   RegionRight[0], RegionRight[1], RegionRight[2]);
+    enzo::print("HopAnalysis region: Left = {:g} {:g} {:g}   Right = {:g} {:g} {:g}\n", RegionLeft[0], RegionLeft[1], RegionLeft[2], RegionRight[0], RegionRight[1], RegionRight[2]);
 
   /* Initialize Particle List info */
 
@@ -268,7 +268,7 @@ main(int argc, char *argv[])
   /* --------------------------------------------------------------- */
   /* Loop over all the levels, and collect particles */
 
-  printf("Collecting particles...\n");
+  enzo::print("Collecting particles...\n");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
 
     /* If SelfGravity, set all the particle mass fields. */
@@ -359,15 +359,12 @@ main(int argc, char *argv[])
   /* Convert particles into kd structure. */
 
   if (debug)
-    printf("TotalNumberOfParticles = %d %d %d %d %d\n", 
-	   TotalNumberOfParticles[0], TotalNumberOfParticles[1], 
-	   TotalNumberOfParticles[2], TotalNumberOfParticles[3],
-	   TotalNumberOfParticles[4]);
+    enzo::print("TotalNumberOfParticles = {} {} {} {} {}\n", TotalNumberOfParticles[0], TotalNumberOfParticles[1], TotalNumberOfParticles[2], TotalNumberOfParticles[3], TotalNumberOfParticles[4]);
 
   /* Initialize the kd structure. */
 
   if (sizeof(FLOAT) != 4) {
-    fprintf(stderr, "error: hop is hard-coded for 4-byte floats.\n");
+    enzo::print(stderr, "error: hop is hard-coded for 4-byte floats.\n");
     my_exit(EXIT_FAILURE);
   }
 
@@ -379,7 +376,7 @@ main(int argc, char *argv[])
     kd->nActive += TotalNumberOfParticles[i];
   kd->p = new PARTICLE[kd->nActive];
   if (kd->p == NULL) {
-    fprintf(stderr, "failed allocating particles.\n");
+    enzo::print(stderr, "failed allocating particles.\n");
     my_exit(EXIT_FAILURE);
   }
 
@@ -395,7 +392,7 @@ main(int argc, char *argv[])
 
       FullList[i].NumberOfValues = ListOfParticlesHead[i]->NumberOfValues;
       if (debug) 
-	printf("NumberOfValues[%d] = %d\n", i, FullList[i].NumberOfValues);
+	enzo::print("NumberOfValues[{}] = {}\n", i, FullList[i].NumberOfValues);
       for (dim = 0; dim < MetaData.TopGridRank; dim++) {
 	FullList[i].ParticlePosition[dim] = new 
 	  float[TotalNumberOfParticles[i]];
@@ -441,8 +438,7 @@ main(int argc, char *argv[])
 	  for (dim = 0; dim < MetaData.TopGridRank; dim++)
 	    if (kd->p[kdcount].r[dim] != 
 		kd->p[kdcount].r[dim+izero]) {
-	      printf("warn: %d %d %d %d %g\n", kdcount, part, i, dim,
-		     kd->p[kdcount].r[dim]);
+	      enzo::print("warn: {} {} {} {} {:g}\n", kdcount, part, i, dim, kd->p[kdcount].r[dim]);
 	      kd->p[kdcount].r[dim] = 0;
 	    }
 	  kd->p[kdcount].fMass = Temp->ParticleValue[0][part]*DensityFactor;
@@ -474,10 +470,10 @@ main(int argc, char *argv[])
   /* --------------------------------------------------------------- */
   /* Call hop. */
 
-  fprintf(stderr, "Calling hop...\n");
+  enzo::print(stderr, "Calling hop...\n");
   hop_main(kd);
 
-  fprintf(stderr, "Calling regroup...\n");
+  enzo::print(stderr, "Calling regroup...\n");
   regroup_main(HopDensityThreshold);
 
 
@@ -490,20 +486,20 @@ main(int argc, char *argv[])
 #endif /* PARTICLE_OUTPUT */
 
   if ((fptr = fopen("zregroup.tag", "r")) == NULL) {
-    fprintf(stderr, "Error opening regroup output zregroup.hop\n");
+    enzo::print(stderr, "Error opening regroup output zregroup.hop\n");
     my_exit(EXIT_FAILURE);
   }
 
   int nActive, nGroups;
   fread(&nActive, 4, 1, fptr);
   fread(&nGroups, 4, 1, fptr);
-  printf("nActive = %d(=%d)   nGroups = %d\n", nActive, kd->nActive, nGroups);
+  enzo::print("nActive = {}(={})   nGroups = {}\n", nActive, kd->nActive, nGroups);
 
   /* Allocate space and read group memberships for the particles. */
 
   int *GroupID = new int[nActive];
   if (fread(GroupID, 4, nActive, fptr) != nActive) {
-    fprintf(stderr, "Error reading GroupID file zregroup.hop\n");
+    enzo::print(stderr, "Error reading GroupID file zregroup.hop\n");
     my_exit(EXIT_FAILURE);
   }
   fclose(fptr);
@@ -512,12 +508,12 @@ main(int argc, char *argv[])
 
   float *Density = new float[nActive];
   if ((fptr = fopen("output_hop.den", "r")) == NULL) {
-    fprintf(stderr, "Error opening regroup output output_hop.den\n");
+    enzo::print(stderr, "Error opening regroup output output_hop.den\n");
     my_exit(EXIT_FAILURE);
   }
   fread(&nActive, 4, 1, fptr);
   if (fread(Density, 4, nActive, fptr) != nActive) {
-    fprintf(stderr, "Error reading GroupID file output_hop.den\n");
+    enzo::print(stderr, "Error reading GroupID file output_hop.den\n");
     my_exit(EXIT_FAILURE);
   }
   fclose(fptr);
@@ -525,11 +521,11 @@ main(int argc, char *argv[])
 #ifdef PARTICLE_OUTPUT
   /* Output particle file properties. */
   if ((fparticles = fopen("HopParticles.out", "w")) == NULL) {
-    fprintf(stderr, "Error opening regroup output HopParticles.out\n");
+    enzo::print(stderr, "Error opening regroup output HopParticles.out\n");
     my_exit(EXIT_FAILURE);
   }
 
-  fprintf(fparticles, "#ParticleID GroupID Density\n");
+  enzo::print(fparticles, "#ParticleID GroupID Density\n");
 #endif /* PARTICLE_OUTPUT */
 
   /* Allocate and initialize group information. */
@@ -563,7 +559,7 @@ main(int argc, char *argv[])
       ParticleIndex = FullList[itype].ParticleIndex[index];
       GroupIndex = j;
       DensityValue = Density[i];
-      fprintf(fparticles, "%d     %d     %d\n",ParticleIndex, GroupIndex, DensityValue);
+      enzo::print(fparticles, "{}     {}     {}\n", ParticleIndex, GroupIndex, DensityValue);
 #endif /* PARTICLE_OUTPUT */
 
       /* Total mass. */
@@ -629,17 +625,17 @@ main(int argc, char *argv[])
   /* Output group properties. */
 
   if ((fptr = fopen("HopAnalysis.out", "w")) == NULL) {
-    fprintf(stderr, "Error opening regroup output HopAnalysis.out\n");
+    enzo::print(stderr, "Error opening regroup output HopAnalysis.out\n");
     my_exit(EXIT_FAILURE);
   }
 
-  fprintf(fptr, "#Group     Mass    # part    max dens      x          y         z     center-of-mass x      y           z         vx         vy       vz\n");
+  enzo::print(fptr, "#Group     Mass    # part    max dens      x          y         z     center-of-mass x      y           z         vx         vy       vz\n");
   for (j = 0; j < nGroups; j++) {
-    fprintf(fptr, "%d      ", j);
+    enzo::print(fptr, "{}      ", j);
     for (i = 0; i < 14; i++)
       if (i < 1 || i > 2)
-	fprintf(fptr, " %.9g ", GroupProperties[i][j]);
-    fprintf(fptr, "\n");
+	enzo::print(fptr, " {:.9g} ", GroupProperties[i][j]);
+    enzo::print(fptr, "\n");
   }
 
   fclose(fptr);

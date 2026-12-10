@@ -46,14 +46,14 @@ int CosmologyReadParameters(FILE *fptr)
  
     // Read parameters
  
-    ret += sscanf(line, "CosmologyHubbleConstantNow = %" FSYM, &HubbleConstantNow);
-    ret += sscanf(line, "CosmologyOmegaMatterNow = %" FSYM, &OmegaMatterNow);
-    ret += sscanf(line, "CosmologyOmegaLambdaNow = %" FSYM, &OmegaLambdaNow);
-    ret += sscanf(line, "CosmologyOmegaWDMNow = %" FSYM, &OmegaWDMNow);
-    ret += sscanf(line, "CosmologyOmegaHDMNow = %" FSYM, &OmegaHDMNow);
-    ret += sscanf(line, "CosmologyOmegaBaryonNow = %" FSYM, &OmegaBaryonNow);
-    ret += sscanf(line, "CosmologyComovingBoxSize = %" FSYM, &ComovingBoxSize);
-    ret += sscanf(line, "CosmologyInitialRedshift = %" FSYM, &InitialRedshift);
+    ret += enzo::read_param(line, "CosmologyHubbleConstantNow", HubbleConstantNow);
+    ret += enzo::read_param(line, "CosmologyOmegaMatterNow", OmegaMatterNow);
+    ret += enzo::read_param(line, "CosmologyOmegaLambdaNow", OmegaLambdaNow);
+    ret += enzo::read_param(line, "CosmologyOmegaWDMNow", OmegaWDMNow);
+    ret += enzo::read_param(line, "CosmologyOmegaHDMNow", OmegaHDMNow);
+    ret += enzo::read_param(line, "CosmologyOmegaBaryonNow", OmegaBaryonNow);
+    ret += enzo::read_param(line, "CosmologyComovingBoxSize", ComovingBoxSize);
+    ret += enzo::read_param(line, "CosmologyInitialRedshift", InitialRedshift);
  
     // If the dummy char space was used, then make another
  
@@ -65,7 +65,7 @@ int CosmologyReadParameters(FILE *fptr)
     // If the line is suspicious, issue a warning
  
     if (ret == 0 && strstr(line, "=") != NULL && line[0] != '#' && strstr(line, "Cosmology"))
-      fprintf(stderr, "Warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "Warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  

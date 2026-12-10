@@ -91,7 +91,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 			  &TimeUnits, &VelocityUnits, Time) == FAIL) {
-      fprintf(stderr, "Error in GetUnits.\n");
+      enzo::print(stderr, "Error in GetUnits.\n");
       return FAIL;
     }
 
@@ -150,13 +150,10 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
   axis1[2] =  (DiskVector[1]*axis0[0] - DiskVector[0]*axis0[1]);
 
 #if 0
-  printf("DV = %g %g %g\n", DiskVector[0], DiskVector[1], DiskVector[2]);
-  printf("a0 = %g %g %g\n", axis0[0], axis0[1], axis0[2]);
-  printf("a1 = %g %g %g\n", axis1[0], axis1[1], axis1[2]);
-  printf("%g %g %g\n", 
-	 DiskVector[0]*axis0[0]+DiskVector[1]*axis0[1]+DiskVector[2]*axis0[2],
-	 DiskVector[0]*axis1[0]+DiskVector[1]*axis1[1]+DiskVector[2]*axis1[2],
-	 axis1[0]*axis0[0]+axis1[1]*axis0[1]+axis1[2]*axis0[2]);
+  enzo::print("DV = {:g} {:g} {:g}\n", DiskVector[0], DiskVector[1], DiskVector[2]);
+  enzo::print("a0 = {:g} {:g} {:g}\n", axis0[0], axis0[1], axis0[2]);
+  enzo::print("a1 = {:g} {:g} {:g}\n", axis1[0], axis1[1], axis1[2]);
+  enzo::print("{:g} {:g} {:g}\n", DiskVector[0]*axis0[0]+DiskVector[1]*axis0[1]+DiskVector[2]*axis0[2], DiskVector[0]*axis1[0]+DiskVector[1]*axis1[1]+DiskVector[2]*axis1[2], axis1[0]*axis0[0]+axis1[1]*axis0[1]+axis1[2]*axis0[2]);
 #endif
 
   /* Find fields: density, total energy, velocity1-3. */
@@ -174,7 +171,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
   if (MultiSpecies)
     if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
 		     HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
-      fprintf(stderr, "Error in grid->IdentifySpeciesFields.\n");
+      enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
       return FAIL;
     }
 

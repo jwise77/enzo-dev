@@ -52,7 +52,7 @@ int Enzo_Dims_create(int nnodes, int ndims, int *dims)
   }
 
   if (XXMPI_Dims_create(mcpu, rank, mpi_layout) != MPI_SUCCESS) {
-    fprintf(stderr, "Error in MPI_Dims_create.\n");
+    enzo::print(stderr, "Error in MPI_Dims_create.\n");
     return FAIL;
   }
 

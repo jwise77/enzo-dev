@@ -296,8 +296,7 @@ void readtags(Slice *s, Grouplist *g, char *fname)
     if ((f=fopen(fname,"r"))==NULL) myerror("Input tag file not found.");
     if (fread(&(g->npart),SIZE_OF_INT,1,f)!=1) myerror("Tag file read error.");
     if (fread(&(g->ngroups),SIZE_OF_INT,1,f)!=1) myerror("Tag file read error.");
-    fprintf(stderr,"Number of particles: %" ISYM ".   Number of groups: %" ISYM ".\n",
-	g->npart, g->ngroups);
+    enzo::print(stderr, "Number of particles: {}.   Number of groups: {}.\n", g->npart, g->ngroups);
  
     s->numpart = g->npart;
     s->numlist = g->npart;
@@ -360,10 +359,10 @@ void writegmerge(Slice *s, Grouplist *gl, char *fname, float pt, float mt)
     if (fname==NULL) return; /* We've been told not to write anything */
  
     if ((f=fopen(fname,"w"))==NULL) myerror("Can't open gmerge file for write.");
-    fprintf(f,"%" ISYM "\n%" ISYM "\n%" ISYM "\n", gl->npart, gl->ngroups, gl->nnewgroups);
-    fprintf(f,"%" FSYM "\n%" FSYM "\n", pt, mt);
+    enzo::print(f, "{}\n{}\n{}\n", gl->npart, gl->ngroups, gl->nnewgroups);
+    enzo::print(f, "{:f}\n{:f}\n", pt, mt);
     for (j=0,gr=gl->list;j<gl->ngroups;j++,gr++)
-	 fprintf(f,"%" ISYM " %" ISYM "\n", j, gr->idmerge);
+	 enzo::print(f, "{} {}\n", j, gr->idmerge);
     fclose(f);
     return;
 }
@@ -378,17 +377,17 @@ void readgmerge(Slice *s, Grouplist *gl, char *fname)
     float pt, mt;
  
     if ((f=fopen(fname,"r"))==NULL) myerror("Can't open gmerge read file.");
-    if (fscanf(f,"%" ISYM "\n%" ISYM "\n%" ISYM "\n", &(gl->npart), &(gl->ngroups),
-	&(gl->nnewgroups))!=3) myerror("Error in header of gmerge file.");
+    if (enzo::fscan_values(f, gl->npart, gl->ngroups,
+			   gl->nnewgroups) != 3) myerror("Error in header of gmerge file.");
     if (gl->npart!=s->numpart) myerror("Number of particles in gmerge file doesn't match that of tags file.");
-    fscanf(f,"%" FSYM " %" FSYM "\n", &pt, &mt);
- 
+    enzo::fscan_values(f, pt, mt);
+
     if (gl->list!=NULL) free(gl->list);
     gl->list = (Group *)malloc((size_t)(gl->ngroups *sizeof(Group)));
     if (gl->list==NULL) myerror("Error in allocating gl->list.");
- 
+
     for (j=0,gr=gl->list; j<gl->ngroups; j++,gr++) {
-	if (fscanf(f,"%" ISYM " %" ISYM "\n", &dummy, &(gr->idmerge))!=2 || dummy!=j)
+	if (enzo::fscan_values(f, dummy, gr->idmerge) != 2 || dummy != j)
 		myerror("Error in reading gmerge file.");
 	gr->npart = -1;	/* We're not setting this */
     }
@@ -412,9 +411,9 @@ centers. */
 the idmerge field. */
 /* I think this will work even if saddledensthresh<densthresh */
 {
-    int j, g1, g2, ngroups, dummy[3];
+    int j = 0, g1 = 0, g2 = 0, ngroups = 0, dummy[3] = {0, 0, 0};
     Group *gr;
-    float *gdensity, *densestbound, fdum[3], dens;
+    float *gdensity, *densestbound, fdum[3] = {0.0f, 0.0f, 0.0f}, dens = 0.0f;
     int *densestboundgroup, changes;
     char line[80];
     FILE *fp;
@@ -435,8 +434,8 @@ the idmerge field. */
 			/* This is the flag for the end of the group list */
 	if (line[0]=='#') continue;	/* A comment line */
 	if (j>=ngroups) myerror("Group list did not end where expected.");
-	if (sscanf(line, "%" ISYM " %" ISYM " %" ISYM " %" FSYM " %" FSYM " %" FSYM " %" FSYM, dummy, dummy+1, dummy+2,
-		fdum, fdum+1, fdum+2, gdensity+j)!=7) {
+	if (enzo::scan_values(line, dummy[0], dummy[1], dummy[2],
+			      fdum[0], fdum[1], fdum[2], gdensity[j]) != 7) {
 		myerror("Error parsing gmerge line.");
 		}
 	if (dummy[0]!=j) myerror("Group list format is improper.");
@@ -448,7 +447,7 @@ the idmerge field. */
     gl->ngroups = ngroups;
     if (gl->list!=NULL) free(gl->list);
     gl->list = (Group *)malloc((size_t)(gl->ngroups *sizeof(Group)));
-    fprintf(stderr,"ngroups = %d\n",ngroups);
+    enzo::print(stderr, "ngroups = {}\n", ngroups);
     if (gl->list==NULL) myerror("Error in allocating gl->list.");
     for (j=0,gr=gl->list;j<gl->ngroups;j++,gr++) {
 	/* If group is too underdense, it cannot be a group center */
@@ -472,13 +471,13 @@ the idmerge field. */
 	myerror("Error opening scratch file");
  
     while (fgets(line,80,fp)!=NULL) {
-	if (sscanf(line,"%" ISYM " %" ISYM " %" FSYM, &g1, &g2, &dens)!=3 || g1<0 || g2<0 ||
+	if (enzo::scan_values(line, g1, g2, dens) != 3 || g1 < 0 || g2 < 0 ||
 		dens<0.0 || g1>=ngroups || g2>=ngroups)
 		myerror("Error reading boundary.");
 	if (gdensity[g1]<peakdensthresh && gdensity[g2]<peakdensthresh) {
 	    if (gdensity[g1]>densthresh && gdensity[g2]>densthresh &&
 		    dens>densthresh)
-		fprintf(boundfp,"%" ISYM " %" ISYM " %" FSYM "\n", g1, g2, dens);
+		enzo::print(boundfp, "{} {} {:f}\n", g1, g2, dens);
 	    continue;  	/* group isn't dense enough */
 	}
 	if (gdensity[g1]>=peakdensthresh && gdensity[g2]>=peakdensthresh) {
@@ -521,7 +520,7 @@ the idmerge field. */
 	rewind(boundfp);
 	changes = 0;
 	while (fgets(line,80,boundfp)!=NULL) {
-	    if (sscanf(line,"%" ISYM " %" ISYM " %" FSYM, &g1, &g2, &dens)!=3)
+	    if (enzo::scan_values(line, g1, g2, dens) != 3)
 		myerror("Error reading boundary.");
 	    /* If the density of this boundary and the densestbound of
 	    the other group is higher than a group's densestbound, then
@@ -609,8 +608,7 @@ void writetags(Slice *s, Grouplist *gl, char *fname)
 	if ((f=fopen(fname,"w"))==NULL) myerror("Error opening new tag file.");
     } else f=stdout;
     fwrite(&(s->numpart),SIZE_OF_INT,1,f);
-    printf("writetags: s->numpart = %d gl->ngroups = %d\n",
-    	s->numpart, gl->ngroups);
+    enzo::print("writetags: s->numpart = {} gl->ngroups = {}\n", s->numpart, gl->ngroups);
     fwrite(&(gl->ngroups),SIZE_OF_INT,1,f);
     fwrite(s->ntag+1,SIZE_OF_INT,s->numlist,f);
     fwrite(s->ID+1,SIZE_OF_INT,s->numlist,f); /* S Skory */
@@ -699,9 +697,9 @@ numbering, setting any below mingroupsize to -1. */
     /* Output the .size file, if inputed name isn't NULL */
     if (fname!=NULL) {
 	if ((f = fopen(fname,"w")) == NULL) myerror("Error opening size file.");
-	fprintf(f,"%" ISYM "\n%" ISYM "\n%" ISYM "\n", s->numpart, partingroup, gl->nnewgroups);
+	enzo::print(f, "{}\n{}\n{}\n", s->numpart, partingroup, gl->nnewgroups);
 	for (j=0;j<gl->nnewgroups;j++)
-	    fprintf(f,"%" ISYM " %" ISYM "\n", j, (int)gsize[order[nmergedgroups-j]-1]);
+	    enzo::print(f, "{} {}\n", j, (int)gsize[order[nmergedgroups-j]-1]);
 	fclose(f);
     }
     free_ivector(order,1,nmergedgroups);

@@ -63,22 +63,22 @@ int ReadPowerSpectrumParameters(FILE *fptr)
  
     // Read parameters
  
-    ret += sscanf(line, "PowerSpectrumSigma8 = %" FSYM, &sigma8);
-    ret += sscanf(line, "PowerSpectrumPrimordialIndex = %" FSYM, &PrimordialIndex);
-    ret += sscanf(line, "PowerSpectrumGamma = %" FSYM, &Gamma);
-    ret += sscanf(line, "PowerSpectrumRandomSeed = %" ISYM, &RandomSeed);
-    ret += sscanf(line, "PowerSpectrumkcutoff = %" FSYM, &kcutoff);
-    ret += sscanf(line, "PowerSpectrumkmin = %" FSYM, &kmin);
-    ret += sscanf(line, "PowerSpectrumkmax = %" FSYM, &kmax);
-    ret += sscanf(line, "PowerSpectrumNumberOfkPoints = %" ISYM, &NumberOfkPoints);
-    ret += sscanf(line, "PowerSpectrumType = %" ISYM, &PowerSpectrumType);
-    ret += sscanf(line, "PowerSpectrumWDMParticleMass = %" FSYM, &WDMPartMass);
-    ret += sscanf(line, "PowerSpectrumWDMDegreesOfFreedom = %" FSYM, &WDMg_x);
+    ret += enzo::read_param(line, "PowerSpectrumSigma8", sigma8);
+    ret += enzo::read_param(line, "PowerSpectrumPrimordialIndex", PrimordialIndex);
+    ret += enzo::read_param(line, "PowerSpectrumGamma", Gamma);
+    ret += enzo::read_param(line, "PowerSpectrumRandomSeed", RandomSeed);
+    ret += enzo::read_param(line, "PowerSpectrumkcutoff", kcutoff);
+    ret += enzo::read_param(line, "PowerSpectrumkmin", kmin);
+    ret += enzo::read_param(line, "PowerSpectrumkmax", kmax);
+    ret += enzo::read_param(line, "PowerSpectrumNumberOfkPoints", NumberOfkPoints);
+    ret += enzo::read_param(line, "PowerSpectrumType", PowerSpectrumType);
+    ret += enzo::read_param(line, "PowerSpectrumWDMParticleMass", WDMPartMass);
+    ret += enzo::read_param(line, "PowerSpectrumWDMDegreesOfFreedom", WDMg_x);
  
-    if (sscanf(line, "PowerSpectrumFileNameRedshiftZero = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "PowerSpectrumFileNameRedshiftZero", dummy, MAX_LINE_LENGTH) == 1)
       PSFileName[0] = dummy;
  
-    if (sscanf(line, "PowerSpectrumFileNameInitialRedshift = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "PowerSpectrumFileNameInitialRedshift", dummy, MAX_LINE_LENGTH) == 1)
       PSFileName[1] = dummy;
  
     // If the dummy char space was used, then make another
@@ -92,14 +92,14 @@ int ReadPowerSpectrumParameters(FILE *fptr)
  
     if (ret == 0 && strstr(line, "=") != NULL && line[0] != '#' &&
 	strstr(line, "PowerSpectrum"))
-      fprintf(stderr, "Warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "Warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
   // Error check
  
   if (RandomSeed > -1) {
-    fprintf(stderr, "RandomSeed must be a negative integer.\n");
+    enzo::print(stderr, "RandomSeed must be a negative integer.\n");
     return FAIL;
   }
  

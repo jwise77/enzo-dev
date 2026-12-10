@@ -73,7 +73,7 @@ int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], float Sph
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 			  &TimeUnits, &VelocityUnits, Time) == FAIL) {
-      fprintf(stderr, "Error in GetUnits.\n");
+      enzo::print(stderr, "Error in GetUnits.\n");
       return FAIL;
     }
 

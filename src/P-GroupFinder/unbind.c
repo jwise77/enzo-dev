@@ -50,7 +50,7 @@ void walk_tree_and_unbind(void)
     {
       if(NewHead[i]==1)
 	{
-	  printf("can't be!\n");
+	  enzo::print("can't be!\n");
 	  MPI_Abort(MPI_COMM_WORLD, 66);
 	  exit(0);
 	}
@@ -106,7 +106,7 @@ void walk_tree_and_unbind(void)
       
       if(groupid==1)
 	{
-	  printf("that must be wrong\n");
+	  enzo::print("that must be wrong\n");
 	  MPI_Abort(MPI_COMM_WORLD, 777);
 	  exit(0);
 	}

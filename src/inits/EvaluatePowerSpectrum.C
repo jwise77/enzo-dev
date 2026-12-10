@@ -87,7 +87,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
     // Error check
  
     if (kcutoff != 0) {
-      fprintf(stderr, "This power spectrum does not support kcutoff.\n");
+      enzo::print(stderr, "This power spectrum does not support kcutoff.\n");
       exit(EXIT_FAILURE);
     }
  
@@ -98,7 +98,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
     if (TFmdm_set_cosm(OmegaMatterNow, OmegaBaryonNow, OmegaHDMNow,
 		       NumberOfNeutrinoSpecies, OmegaLambdaNow,
 		       HubbleConstantNow, Redshift) != 0) {
-      fprintf(stderr, "Error in TFmdm_set_cosm.\n");
+      enzo::print(stderr, "Error in TFmdm_set_cosm.\n");
       exit(EXIT_FAILURE);
     }
  
@@ -123,7 +123,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
     /* Error check. */
  
     if (kcutoff != 0) {
-      fprintf(stderr, "This power spectrum does not support kcutoff.\n");
+      enzo::print(stderr, "This power spectrum does not support kcutoff.\n");
       exit(EXIT_FAILURE);
     }
  
@@ -133,7 +133,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
     if (TFmdm_set_cosm(OmegaMatterNow, OmegaBaryonNow, OmegaHDMNow,
 		       NumberOfNeutrinoSpecies, OmegaLambdaNow,
 		       HubbleConstantNow, Redshift) != 0) {
-      fprintf(stderr, "Error in TFmdm_set_cosm.\n");
+      enzo::print(stderr, "Error in TFmdm_set_cosm.\n");
       exit(EXIT_FAILURE);
     }
  
@@ -200,7 +200,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
 	// Open CMBFast transfer function
  
 	if ((fptr = fopen(PSFileName[i], "r")) == NULL) {
-	  fprintf(stderr, "Error opening CMBFast[%"ISYM"]: %s\n", i, PSFileName[i]);
+	  enzo::print(stderr, "Error opening CMBFast[{}]: {}\n", i, PSFileName[i]);
 	  exit(EXIT_FAILURE);
 	}
  
@@ -208,13 +208,13 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
 	
 	CMBFastNumberOfPoints[i] = 0;
  
-	while (fscanf(fptr, "%"FSYM, &dummy) > 0) {
+	while (enzo::fscan_values(fptr, dummy) == 1) {
 	  CMBFastNumberOfPoints[i]++;
 	  fgets(char_dummy, MAX_LINE_LENGTH, fptr);
 	}
  
 	if (debug)
-	   printf("CMBFast[%"ISYM"] NumberOfPoints = %"ISYM"\n", i, CMBFastNumberOfPoints[i]);
+	   enzo::print("CMBFast[{}] NumberOfPoints = {}\n", i, CMBFastNumberOfPoints[i]);
  
 	CMBFastWaveNumber[i]          = new FLOAT[CMBFastNumberOfPoints[i]];
  
@@ -229,9 +229,9 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
  
 	j = 0;
  
-	while (fscanf(fptr, "%"FSYM" %"FSYM" %"FSYM, CMBFastWaveNumber[i]+j,
-		      CMBFastTransferFunction[i][1]+j,
-		      CMBFastTransferFunction[i][2]+j) == 3) {
+	while (enzo::fscan_values(fptr, CMBFastWaveNumber[i][j],
+				  CMBFastTransferFunction[i][1][j],
+				  CMBFastTransferFunction[i][2][j]) == 3) {
 	  CMBFastTransferFunction[i][0][j] =
 	    (OmegaMatterNow-OmegaBaryonNow)/OmegaMatterNow*
 	        CMBFastTransferFunction[i][1][j] +
@@ -242,8 +242,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
 	}
  
 	if (j != CMBFastNumberOfPoints[i]) {
-	  fprintf(stderr, "Counting error (%"ISYM"/%"ISYM") in %s\n", j,
-		  CMBFastNumberOfPoints[i], PSFileName[i]);
+	  enzo::print(stderr, "Counting error ({}/{}) in {}\n", j, CMBFastNumberOfPoints[i], PSFileName[i]);
 	  exit(EXIT_FAILURE);
 	}
  
@@ -302,7 +301,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, int Species)
      Unidentified. */
  
   else {
-    fprintf(stderr, "PowerSpectrumType = %"ISYM" unknown.\n", PowerSpectrumType);
+    enzo::print(stderr, "PowerSpectrumType = {} unknown.\n", PowerSpectrumType);
     exit(EXIT_FAILURE);
   }
  

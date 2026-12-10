@@ -146,7 +146,7 @@ int FastFourierTransformSGIMATH(FLOAT *buffer, int Rank, int DimensionReal[],
  
   /* This is an error. */
  
-  fprintf(stderr, "What are we doing here!?!\n");
+  enzo::print(stderr, "What are we doing here!?!\n");
   return FAIL;
  
 #endif /* IRIS4 && SGI_MATH */

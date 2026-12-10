@@ -42,7 +42,7 @@ void set_units(void)
   if(DesDensityNgb>GroupMinLen)
     {
       if(ThisTask==0)
-	printf("One must have DesDensityNgb<=GroupMinLen\n");
+	enzo::print("One must have DesDensityNgb<=GroupMinLen\n");
       MPI_Finalize(); 
       exit(1);
     }
@@ -94,7 +94,7 @@ int main(int argc, char **argv)
   if(NTask&1 && NTask>1)
     {
       if(ThisTask==0)
-	fprintf(stdout, "Number of processors MUST be a multiple of 2.\n");
+	enzo::print(stdout, "Number of processors MUST be a multiple of 2.\n");
       MPI_Finalize(); 
       exit(1);
     }
@@ -103,12 +103,12 @@ int main(int argc, char **argv)
     {
       if(ThisTask==0)
 	{
-	  fprintf(stderr,"\n\nwrong argument(s).  Specify:\n\n");
-	  fprintf(stderr,"<path>      (path)\n");
-	  fprintf(stderr,"<basename>  (basename of snapshot files)\n");
-	  fprintf(stderr,"<num>       (number of snapshot)\n");
-	  fprintf(stderr,"<format>    (0 = GADGET, 1 = Enzo/HDF)\n");
-	  fprintf(stderr,"\n\n");
+	  enzo::print(stderr, "\n\nwrong argument(s).  Specify:\n\n");
+	  enzo::print(stderr, "<path>      (path)\n");
+	  enzo::print(stderr, "<basename>  (basename of snapshot files)\n");
+	  enzo::print(stderr, "<num>       (number of snapshot)\n");
+	  enzo::print(stderr, "<format>    (0 = GADGET, 1 = Enzo/HDF)\n");
+	  enzo::print(stderr, "\n\n");
 	}
       MPI_Finalize(); 
       exit(1);
@@ -120,25 +120,24 @@ int main(int argc, char **argv)
   formatType = atoi(argv[4]);
 
   if (formatType != GADGET && formatType != ENZO) {
-    fprintf(stderr, "error: please specify a correct format\n"
-	    "0 = GADGET, 1 = Enzo/HDF\n");
+    enzo::print(stderr, "error: please specify a correct format\n0 = GADGET, 1 = Enzo/HDF\n");
     MPI_Finalize();
     exit(1);
   }
   
   if (formatType == GADGET) {
-    sprintf(input_fname,     "%s/%s_%03d", path, basename, Snapshot);
-    sprintf(particles_fname, "%s/groups/groups_%03d.pos", path, Snapshot);
-    sprintf(parttypes_fname, "%s/groups/groups_%03d.types", path, Snapshot);
-    sprintf(partids_fname, "%s/groups/groups_%03d.ids", path, Snapshot);
-    sprintf(catalogue_fname, "%s/groups/groups_%03d.fofcat", path, Snapshot);
-    sprintf(cataloguetxt, "%s/groups/groups_%03d.dat", path, Snapshot);
-    sprintf(subhalos_fname,  "%s/groups/groups_%03d.subcat", path, Snapshot);
-    sprintf(subprop_fname,   "%s/groups/groups_%03d.subprop", path, Snapshot);
-    sprintf(fofprop_fname,   "%s/groups/groups_%03d.fofprop", path, Snapshot);
-    sprintf(buf, "%s/groups", path);  mkdir(buf, 0xffff);
+    enzo::format_to_buf(input_fname, "{}/{}_{:03d}", path, basename, Snapshot);
+    enzo::format_to_buf(particles_fname, "{}/groups/groups_{:03d}.pos", path, Snapshot);
+    enzo::format_to_buf(parttypes_fname, "{}/groups/groups_{:03d}.types", path, Snapshot);
+    enzo::format_to_buf(partids_fname, "{}/groups/groups_{:03d}.ids", path, Snapshot);
+    enzo::format_to_buf(catalogue_fname, "{}/groups/groups_{:03d}.fofcat", path, Snapshot);
+    enzo::format_to_buf(cataloguetxt, "{}/groups/groups_{:03d}.dat", path, Snapshot);
+    enzo::format_to_buf(subhalos_fname, "{}/groups/groups_{:03d}.subcat", path, Snapshot);
+    enzo::format_to_buf(subprop_fname, "{}/groups/groups_{:03d}.subprop", path, Snapshot);
+    enzo::format_to_buf(fofprop_fname, "{}/groups/groups_{:03d}.fofprop", path, Snapshot);
+    enzo::format_to_buf(buf, "{}/groups", path);  mkdir(buf, 0xffff);
   } else if (formatType == ENZO) {
-    sprintf(input_fname,     "%s/%s%4.4d", path, basename, Snapshot);
+    enzo::format_to_buf(input_fname, "{}/{}{:04d}", path, basename, Snapshot);
     mkdir("FOF", 0xffff);
   }
 
@@ -152,17 +151,17 @@ int main(int argc, char **argv)
   }
 
   if (formatType == ENZO) {
-    sprintf(particles_fname, "FOF/groups_%5.5d.pos", CycleNumber);
-    sprintf(parttypes_fname, "FOF/groups_%5.5d.types", CycleNumber);
-    sprintf(partids_fname, "FOF/groups_%5.5d.ids", CycleNumber);
-    sprintf(catalogue_fname, "FOF/groups_%5.5d.fofcat", CycleNumber);
-    sprintf(cataloguetxt, "FOF/groups_%5.5d.dat", CycleNumber);
-    sprintf(scataloguetxt, "FOF/subgroups_%5.5d.dat", CycleNumber);
-    sprintf(particles_fname5, "FOF/particles_%5.5d.h5", CycleNumber);
-    sprintf(sparticles_fname5, "FOF/subparticles_%5.5d.h5", CycleNumber);
-    sprintf(subhalos_fname,  "FOF/groups_%5.5d.subcat", CycleNumber);
-    sprintf(subprop_fname,   "FOF/groups_%5.5d.subprop", CycleNumber);
-    sprintf(fofprop_fname,   "FOF/groups_%5.5d.fofprop", CycleNumber);
+    enzo::format_to_buf(particles_fname, "FOF/groups_{:05d}.pos", CycleNumber);
+    enzo::format_to_buf(parttypes_fname, "FOF/groups_{:05d}.types", CycleNumber);
+    enzo::format_to_buf(partids_fname, "FOF/groups_{:05d}.ids", CycleNumber);
+    enzo::format_to_buf(catalogue_fname, "FOF/groups_{:05d}.fofcat", CycleNumber);
+    enzo::format_to_buf(cataloguetxt, "FOF/groups_{:05d}.dat", CycleNumber);
+    enzo::format_to_buf(scataloguetxt, "FOF/subgroups_{:05d}.dat", CycleNumber);
+    enzo::format_to_buf(particles_fname5, "FOF/particles_{:05d}.h5", CycleNumber);
+    enzo::format_to_buf(sparticles_fname5, "FOF/subparticles_{:05d}.h5", CycleNumber);
+    enzo::format_to_buf(subhalos_fname, "FOF/groups_{:05d}.subcat", CycleNumber);
+    enzo::format_to_buf(subprop_fname, "FOF/groups_{:05d}.subprop", CycleNumber);
+    enzo::format_to_buf(fofprop_fname, "FOF/groups_{:05d}.fofprop", CycleNumber);
   }
 
   SearchRadius= LinkLength*BoxSize/pow(NumPart,1.0/3);
@@ -171,7 +170,7 @@ int main(int argc, char **argv)
 						     computation */
   
   if(ThisTask==0)
-    printf("\nComoving linking length: %g kpc/h \n\n", SearchRadius);
+    enzo::print("\nComoving linking length: {:g} kpc/h \n\n", SearchRadius);
 
   if (formatType == GADGET)
     count_local_particles(input_fname, Files);
@@ -248,11 +247,11 @@ void save_groups(char *particles_fname, char *particles_fname5,
 
   if(ThisTask==0)
     {
-      printf("writing group catalogue...\n");
+      enzo::print("writing group catalogue...\n");
       
       if(!(fd=fopen(catalogue_fname,"w")))
 	{
-	  printf("can't open file `%s`\n", catalogue_fname);
+	  enzo::print("can't open file `{}`\n", catalogue_fname);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
@@ -271,23 +270,23 @@ void save_groups(char *particles_fname, char *particles_fname5,
 
   if(ThisTask==0)
     {
-      printf("writing group particles...\n");
+      enzo::print("writing group particles...\n");
   
       if(!(fd=fopen(particles_fname,"w")))
 	{
-	  printf("can't open file `%s`\n", particles_fname );
+	  enzo::print("can't open file `{}`\n", particles_fname);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdtypes=fopen(parttypes_fname,"w")))
 	{
-	  printf("can't open file `%s`\n", parttypes_fname );
+	  enzo::print("can't open file `{}`\n", parttypes_fname);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdids=fopen(partids_fname,"w")))
 	{
-	  printf("can't open file `%s`\n", partids_fname );
+	  enzo::print("can't open file `{}`\n", partids_fname);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
@@ -301,55 +300,55 @@ void save_groups(char *particles_fname, char *particles_fname5,
 
   if (ThisTask == 0) {
 
-    fprintf(stdout, "Saving halo ASCII list to %s\n", cataloguetxt);
-    fprintf(stdout, "Saving halo HDF5 particle list to %s\n", particles_fname5);
+    enzo::print(stdout, "Saving halo ASCII list to {}\n", cataloguetxt);
+    enzo::print(stdout, "Saving halo HDF5 particle list to {}\n", particles_fname5);
     if ((fdtxt = fopen(cataloguetxt, "w")) == NULL) {
-      printf("can't open file `%s`\n", cataloguetxt );
+      enzo::print("can't open file `{}`\n", cataloguetxt);
       MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
     }
 
     // Write header
 
     float redshift = 1.0 / Time - 1.0;
-    fprintf(fdtxt, "# Scale Factor = %f\n", Time);
-    fprintf(fdtxt, "# Redshift = %f\n", redshift);
-    fprintf(fdtxt, "# Number of halos = %d\n", NgroupsAll);
-    fprintf(fdtxt, "#\n");
-    fprintf(fdtxt, "# Column 1.  Center of mass (x)\n");
-    fprintf(fdtxt, "# Column 2.  Center of mass (y)\n");
-    fprintf(fdtxt, "# Column 3.  Center of mass (z)\n");
-    fprintf(fdtxt, "# Column 4.  Halo number\n");
-    fprintf(fdtxt, "# Column 5.  Number of particles\n");
-    fprintf(fdtxt, "# Column 6.  Halo mass [solar masses]\n");
-    fprintf(fdtxt, "# Column 7.  Virial mass [solar masses]\n");
-    fprintf(fdtxt, "# Column 8.  Stellar mass [solar masses]\n");
-    fprintf(fdtxt, "# Column 9.  Virial radius (r200) [kpc]\n");
-    fprintf(fdtxt, "# Column 10. Mean x-velocity [km/s]\n");
-    fprintf(fdtxt, "# Column 11. Mean y-velocity [km/s]\n");
-    fprintf(fdtxt, "# Column 12. Mean z-velocity [km/s]\n");
-    fprintf(fdtxt, "# Column 13. Velocity dispersion [km/s]\n");
-    fprintf(fdtxt, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
-    fprintf(fdtxt, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
-    fprintf(fdtxt, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
-    fprintf(fdtxt, "# Column 17. Spin parameter\n");
-    fprintf(fdtxt, "#\n");
-    fprintf(fdtxt, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
-    fprintf(fdtxt, "#\n");
-    fprintf(fdtxt, "datavar 0 halo_number\n");
-    fprintf(fdtxt, "datavar 1 number_of_particles\n");
-    fprintf(fdtxt, "datavar 2 halo_mass\n");
-    fprintf(fdtxt, "datavar 3 virial_mass\n");
-    fprintf(fdtxt, "datavar 4 stellar_mass\n");
-    fprintf(fdtxt, "datavar 5 virial_radius\n");
-    fprintf(fdtxt, "datavar 6 x_velocity\n");
-    fprintf(fdtxt, "datavar 7 y_velocity\n");
-    fprintf(fdtxt, "datavar 8 z_velocity\n");
-    fprintf(fdtxt, "datavar 9 velocity_dispersion\n");
-    fprintf(fdtxt, "datavar 10 x_angular_momentum\n");
-    fprintf(fdtxt, "datavar 11 y_angular_momentum\n");
-    fprintf(fdtxt, "datavar 12 z_angular_momentum\n");
-    fprintf(fdtxt, "datavar 13 spin\n");
-    fprintf(fdtxt, "\n");
+    enzo::print(fdtxt, "# Scale Factor = {:f}\n", Time);
+    enzo::print(fdtxt, "# Redshift = {:f}\n", redshift);
+    enzo::print(fdtxt, "# Number of halos = {}\n", NgroupsAll);
+    enzo::print(fdtxt, "#\n");
+    enzo::print(fdtxt, "# Column 1.  Center of mass (x)\n");
+    enzo::print(fdtxt, "# Column 2.  Center of mass (y)\n");
+    enzo::print(fdtxt, "# Column 3.  Center of mass (z)\n");
+    enzo::print(fdtxt, "# Column 4.  Halo number\n");
+    enzo::print(fdtxt, "# Column 5.  Number of particles\n");
+    enzo::print(fdtxt, "# Column 6.  Halo mass [solar masses]\n");
+    enzo::print(fdtxt, "# Column 7.  Virial mass [solar masses]\n");
+    enzo::print(fdtxt, "# Column 8.  Stellar mass [solar masses]\n");
+    enzo::print(fdtxt, "# Column 9.  Virial radius (r200) [kpc]\n");
+    enzo::print(fdtxt, "# Column 10. Mean x-velocity [km/s]\n");
+    enzo::print(fdtxt, "# Column 11. Mean y-velocity [km/s]\n");
+    enzo::print(fdtxt, "# Column 12. Mean z-velocity [km/s]\n");
+    enzo::print(fdtxt, "# Column 13. Velocity dispersion [km/s]\n");
+    enzo::print(fdtxt, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
+    enzo::print(fdtxt, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
+    enzo::print(fdtxt, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
+    enzo::print(fdtxt, "# Column 17. Spin parameter\n");
+    enzo::print(fdtxt, "#\n");
+    enzo::print(fdtxt, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
+    enzo::print(fdtxt, "#\n");
+    enzo::print(fdtxt, "datavar 0 halo_number\n");
+    enzo::print(fdtxt, "datavar 1 number_of_particles\n");
+    enzo::print(fdtxt, "datavar 2 halo_mass\n");
+    enzo::print(fdtxt, "datavar 3 virial_mass\n");
+    enzo::print(fdtxt, "datavar 4 stellar_mass\n");
+    enzo::print(fdtxt, "datavar 5 virial_radius\n");
+    enzo::print(fdtxt, "datavar 6 x_velocity\n");
+    enzo::print(fdtxt, "datavar 7 y_velocity\n");
+    enzo::print(fdtxt, "datavar 8 z_velocity\n");
+    enzo::print(fdtxt, "datavar 9 velocity_dispersion\n");
+    enzo::print(fdtxt, "datavar 10 x_angular_momentum\n");
+    enzo::print(fdtxt, "datavar 11 y_angular_momentum\n");
+    enzo::print(fdtxt, "datavar 12 z_angular_momentum\n");
+    enzo::print(fdtxt, "datavar 13 spin\n");
+    enzo::print(fdtxt, "\n");
 
     file_id = H5Fcreate(particles_fname5, H5F_ACC_TRUNC, H5P_DEFAULT, 
 			H5P_DEFAULT);
@@ -396,11 +395,7 @@ void save_groups(char *particles_fname, char *particles_fname5,
 
 	  /* Write to ASCII catalog */
 
-	  fprintf(fdtxt, "%12.6f %12.6f %12.6f %12d %12d %12.6g %12.6g %12.6g "
-		  "%12.6g %12.6g %12.6g %12.6g %12.6g %12.6g %12.6g %12.6g %12.6g\n",
-		  cm[0], cm[1], cm[2], NgroupsAll-1-gr, len, 
-		  mtot, mvir, mstars, rvir, cmv[0], cmv[1], cmv[2], vrms, 
-		  AM[0], AM[1], AM[2], spin);
+	  enzo::print(fdtxt, "{:12.6f} {:12.6f} {:12.6f} {:12d} {:12d} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n", cm[0], cm[1], cm[2], NgroupsAll-1-gr, len, mtot, mvir, mstars, rvir, cmv[0], cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
 
 	  /* Write to HDF5 particle list */
 
@@ -414,7 +409,7 @@ void save_groups(char *particles_fname, char *particles_fname5,
 	  for (i = 0; i < len; i++)
 	    TempPINT[i] = Pbuf[i].PartID;
 
-	  sprintf(halo_name, "Halo%8.8d", NgroupsAll-1-gr);
+	  enzo::format_to_buf(halo_name, "Halo{:08d}", NgroupsAll-1-gr);
 	  group_id = H5Gcreate(file_id, halo_name, 0);
 	  writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Total Mass", &mtot);
 	  writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Stellar Mass", &mstars);
@@ -458,7 +453,7 @@ void save_groups(char *particles_fname, char *particles_fname5,
       fclose(fdids);
       fclose(fdtypes);
       H5Fclose(file_id);
-      printf("done.\n");
+      enzo::print("done.\n");
     }
 }
 
@@ -578,7 +573,7 @@ int get_particles(int dest, int minid, int len, struct particle_data *buf)
 
   if(ThisTask==dest && nlocal!=len)
     {
-      printf("local= %d  len=%d\n", nlocal, len);
+      enzo::print("local= {}  len={}\n", nlocal, len);
       fflush(stdout);
       MPI_Abort(MPI_COMM_WORLD, 7777);
 
@@ -693,7 +688,7 @@ int link_accross(void)
   MPI_Allreduce(&NLinkAccross, &nlinktot, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 
   if(ThisTask==0)
-    printf("nlinktot= %d\n", nlinktot);
+    enzo::print("nlinktot= {}\n", nlinktot);
 
   return nlinktot;
 }
@@ -735,7 +730,7 @@ void compile_group_catalogue(void)
 
   if(ThisTask==0)
     {
-      printf("Number of groups: %d  bound: %d\n", NgroupsAll, Nbound);
+      enzo::print("Number of groups: {}  bound: {}\n", NgroupsAll, Nbound);
     }
 
   
@@ -801,15 +796,15 @@ void compile_group_catalogue(void)
       qsort(GroupDatAll, NgroupsAll, sizeof(struct gr_data), comp_func_gr);
       /* ok sorted by size, with secondary criterion minid */  
 
-      printf("\n10 largest groups:\n");
-      printf("--------------------------\n");
+      enzo::print("\n10 largest groups:\n");
+      enzo::print("--------------------------\n");
       for(i=NgroupsAll-1; i>=0; i--)
 	{
-	  printf("GroupNr= %2d   Size= %d\n", NgroupsAll-i, GroupDatAll[i].Len);
+	  enzo::print("GroupNr= {:2d}   Size= {}\n", NgroupsAll-i, GroupDatAll[i].Len);
 	  if(i<=NgroupsAll-10)
 	    break;
 	}
-      printf("--------------------------\n");
+      enzo::print("--------------------------\n");
     }      
 
   MPI_Bcast(GroupDatAll, NgroupsAll*sizeof(struct gr_data), MPI_BYTE, 0, MPI_COMM_WORLD); 
@@ -988,7 +983,7 @@ void exchange_shadow(void)
   int    leftTask, rightTask;
 
   if (ThisTask == 0) {
-    fprintf(stdout, "exchanging shadows ...\n");
+    enzo::print(stdout, "exchanging shadows ...\n");
     fflush(stdout);
   }
 
@@ -1013,16 +1008,12 @@ void exchange_shadow(void)
     }
 
   if (nl!=NtoLeft[ThisTask]) {
-    fprintf(stderr, "[proc %d] error: shadows don't match! "
-	    "nl = %d, NtoLeft[%d] = %d\n", 
-	    ThisTask, nl, ThisTask, NtoLeft[ThisTask]);
+    enzo::print(stderr, "[proc {}] error: shadows don't match! nl = {}, NtoLeft[{}] = {}\n", ThisTask, nl, ThisTask, NtoLeft[ThisTask]);
     MPI_Abort(MPI_COMM_WORLD, 11);
   }
   
   if (nr!=NtoRight[ThisTask]) {
-    fprintf(stderr, "[proc %d] error: shadows don't match! "
-	    "nr = %d, NtoRight[%d] = %d\n", 
-	    ThisTask, nr, ThisTask, NtoRight[ThisTask]);
+    enzo::print(stderr, "[proc {}] error: shadows don't match! nr = {}, NtoRight[{}] = {}\n", ThisTask, nr, ThisTask, NtoRight[ThisTask]);
     MPI_Abort(MPI_COMM_WORLD, 11);
   }
 
@@ -1090,7 +1081,7 @@ void link_local_slab(void)
       for(GridCorner[2]=0, nz=0; nz<Nz; GridCorner[2]+= (Grid-2.0)/Grid*GridExtension, nz++)
 	{
 	  if(ThisTask==0)
-	    printf("Grid placement number: %d out of %d\n", iter++, Nx*Ny*Nz);
+	    enzo::print("Grid placement number: {} out of {}\n", iter++, Nx*Ny*Nz);
 	  
 	  count= course_binning();
 	  
@@ -1100,7 +1091,7 @@ void link_local_slab(void)
   
   if(ThisTask==0)
     {
-      printf("main linking done.\n"); 
+      enzo::print("main linking done.\n"); 
       fflush(stdout);
     }
 }
@@ -1129,7 +1120,7 @@ void init_coarse_grid(void)
   Nz= (int)(BoxSize/( (Grid-2.0)/Grid*GridExtension) + 1);
 
   if(ThisTask==0)
-    printf("\n\nGrid has to be placed (%d|%d|%d) times in each dimension.\n\n", Nx, Ny, Nz);
+    enzo::print("\n\nGrid has to be placed ({}|{}|{}) times in each dimension.\n\n", Nx, Ny, Nz);
 
   GridFirst=i3tensor(0, Grid-1, 0, Grid-1, 0, Grid-1);
   GridLast =i3tensor(0, Grid-1, 0, Grid-1, 0, Grid-1);
@@ -1143,7 +1134,7 @@ void init_coarse_grid(void)
   Next=     ivector(1, Nlocal);
 
   if(ThisTask==0)
-    printf("Nlocal= %d Task=%d\n", Nlocal, ThisTask);
+    enzo::print("Nlocal= {} Task={}\n", Nlocal, ThisTask);
 
   for(i=1; i<=Nlocal; i++)
     {
@@ -1175,7 +1166,7 @@ void marking(void)
   int   i,k,iter,idone;
 
   if (ThisTask == 0) {
-    fprintf(stdout, "marking ...\n");
+    enzo::print(stdout, "marking ...\n");
     fflush(stdout);
   }
 
@@ -1255,7 +1246,7 @@ int course_binning(void)
 
   if(ThisTask==0)
     {
-      printf("course binning..."); fflush(stdout);
+      enzo::print("course binning..."); fflush(stdout);
     }
 
   for(i=0;i<Grid;i++)
@@ -1311,7 +1302,7 @@ int course_binning(void)
 
   if(ThisTask==0)
     {
-      printf("done.  (count=%d)\n",count);
+      enzo::print("done.  (count={})\n", count);
       fflush(stdout);
     }
 
@@ -1331,7 +1322,7 @@ void find_groups(void)
 
   if(ThisTask==0)
     {
-      printf("linking..."); fflush(stdout);
+      enzo::print("linking..."); fflush(stdout);
     }
 
   for(i=Grid-2; i>=1; i--)
@@ -1378,7 +1369,7 @@ void find_groups(void)
 
   if(ThisTask==0)
     {
-      printf("done.\n");
+      enzo::print("done.\n");
       fflush(stdout);
     }
 }
@@ -1526,7 +1517,7 @@ void *mymalloc(size_t size)
   
   if(!p)
     {
-      printf("Failed to alloc %d bytes on process %d.\n", (int)size, ThisTask);
+      enzo::print("Failed to alloc {} bytes on process {}.\n", (int)size, ThisTask);
       fflush(stdout);
       MPI_Abort(MPI_COMM_WORLD, 88);
     }
@@ -1590,14 +1581,9 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname,
 
     out = fopen(cataloguetxt, "w");
     assert(out != NULL);
-    fprintf(out, "#%7s %12s %12s %12s %12s %12s\n",
-	    "Halo", "Npart", "Mass [Msun]", "CM(x)", "CM(y)", "CM(z)");
+    enzo::print(out, "#{:>7s} {:>12s} {:>12s} {:>12s} {:>12s} {:>12s}\n", "Halo", "Npart", "Mass [Msun]", "CM(x)", "CM(y)", "CM(z)");
     for (i = 0; i < Ngroups; i++)
-      fprintf(out, "%8d %12d %12.6g %12.6f %12.6f %12.6f\n",
-	      i, Npart_g[i], Mass[i]*SolarMass,
-	      CM[3*i+0] / RootBoxSize[0] + leftEdge[0],
-	      CM[3*i+1] / RootBoxSize[1] + leftEdge[1],
-	      CM[3*i+2] / RootBoxSize[2] + leftEdge[2]);
+      enzo::print(out, "{:8d} {:12d} {:12.6g} {:12.6f} {:12.6f} {:12.6f}\n", i, Npart_g[i], Mass[i]*SolarMass, CM[3*i+0] / RootBoxSize[0] + leftEdge[0], CM[3*i+1] / RootBoxSize[1] + leftEdge[1], CM[3*i+2] / RootBoxSize[2] + leftEdge[2]);
     fclose(out);
 
     free(Npart_g);

@@ -28,8 +28,8 @@ void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, char *label, int nPart, double
   float 	*temp  = NULL;
 
   if ((data_id = H5Dopen(group_id, label)) < 0) {
-    fprintf(stderr, "ReadParticleField: cannot read %s\n", label);
-    fprintf(stderr, "GROUP_ID = %d, DATA_ID = %d\n", group_id, data_id);
+    enzo::print(stderr, "ReadParticleField: cannot read {}\n", label);
+    enzo::print(stderr, "GROUP_ID = {}, DATA_ID = {}\n", group_id, data_id);
     MPI_Finalize();
     exit(1);
   }
@@ -55,7 +55,7 @@ void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, char *label, int nPart, double
 
   if (H5Dread(data_id, data_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
 	      (void*) temp) < 0) {
-    fprintf(stderr, "Error reading %s\n", label);
+    enzo::print(stderr, "Error reading {}\n", label);
     MPI_Finalize();
     exit(1);
   }
@@ -97,8 +97,8 @@ void ReadParticleFieldHDF5_FLOAT(hid_t group_id, char *label, int nPart, float *
   float 	*temp  = NULL;
 
   if ((data_id = H5Dopen(group_id, label)) < 0) {
-    fprintf(stderr, "ReadParticleField: cannot read %s\n", label);
-    fprintf(stderr, "GROUP_ID = %d, DATA_ID = %d\n", group_id, data_id);
+    enzo::print(stderr, "ReadParticleField: cannot read {}\n", label);
+    enzo::print(stderr, "GROUP_ID = {}, DATA_ID = {}\n", group_id, data_id);
     MPI_Finalize();
     exit(1);
   }
@@ -124,7 +124,7 @@ void ReadParticleFieldHDF5_FLOAT(hid_t group_id, char *label, int nPart, float *
 
   if (H5Dread(data_id, data_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
 	      (void*) temp) < 0) {
-    fprintf(stderr, "Error reading %s\n", label);
+    enzo::print(stderr, "Error reading {}\n", label);
     MPI_Finalize();
     exit(1);
   }
@@ -165,8 +165,8 @@ void ReadParticleFieldHDF5_INT(hid_t group_id, char *label, int nPart, PINT **da
   PINT 	*temp  = NULL;
 
   if ((data_id = H5Dopen(group_id, label)) < 0) {
-    fprintf(stderr, "ReadParticleField: cannot read %s\n", label);
-    fprintf(stderr, "GROUP_ID = %d, DATA_ID = %d\n", group_id, data_id);
+    enzo::print(stderr, "ReadParticleField: cannot read {}\n", label);
+    enzo::print(stderr, "GROUP_ID = {}, DATA_ID = {}\n", group_id, data_id);
     MPI_Finalize();
     exit(1);
   }
@@ -176,7 +176,7 @@ void ReadParticleFieldHDF5_INT(hid_t group_id, char *label, int nPart, PINT **da
 
   if (H5Dread(data_id, data_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
 	      (void*) temp) < 0) {
-    fprintf(stderr, "Error reading %s\n", label);
+    enzo::print(stderr, "Error reading {}\n", label);
     MPI_Finalize();
     exit(1);
   }

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include "EnzoFormat.h"
 
 /* Guess at the 1/bth root of a */
 /*#define MPIR_guess(a,b)  ((a)/(b))*/
@@ -213,7 +214,7 @@ static int factorAndCombine(int factorMe, int numFactors, int *factors)
 	 "Internal MPI error! Invalid data for factorAndcombine", (char *)0 );
 	    return mpi_errno;
 */
-          fprintf(stderr, "FAILed1\n");
+          enzo::print(stderr, "FAILed1\n");
           return -1;
         }
 
@@ -255,7 +256,7 @@ static int factorAndCombine(int factorMe, int numFactors, int *factors)
     primeFactors = (int *) calloc (maxNumFactors, sizeof(int));
     if (primeFactors == ((int *)NULL))
         {
-        fprintf(stderr, "FAILED2\n");
+        enzo::print(stderr, "FAILED2\n");
         status = -2;
         return(status);
         }
@@ -312,7 +313,7 @@ static int factorAndCombine(int factorMe, int numFactors, int *factors)
         if (searchTree == ((BranchInfo *)NULL))
 		  {
             free(primeFactors);
-            fprintf(stderr, "FAILED3\n");
+            enzo::print(stderr, "FAILED3\n");
             return -3;
 /*
 	    return MPIR_ERROR( MPIR_COMM_WORLD, MPI_ERR_EXHAUSTED, 
@@ -695,7 +696,7 @@ extern "C" int XXMPI_Dims_create(
   for (i=0; i<ndims; i++) {
       if (dims[i]<0) {
 
-          fprintf(stderr, "BADFAIL\n");
+          enzo::print(stderr, "BADFAIL\n");
 /*
 	  mpi_errno = MPIR_Err_setmsg( MPI_ERR_DIMS, MPIR_ERR_DIMS_ARRAY, 
 				       myname, (char *)0, (char *)0, 
@@ -717,7 +718,7 @@ extern "C" int XXMPI_Dims_create(
 		testProduct *= dims[i];
 	  }
 	  if (testProduct != nnodes) {
-              fprintf(stderr, "Tensor product size does not match nnodes\n");
+              enzo::print(stderr, "Tensor product size does not match nnodes\n");
               return -9;
 /*
 	      mpi_errno = MPIR_Err_setmsg( MPI_ERR_DIMS, MPIR_ERR_DIMS_SIZE,
@@ -738,7 +739,7 @@ extern "C" int XXMPI_Dims_create(
   for (i=0; i<ndims; i++) {
 	if (dims[i]>0) {
 	    if (freeNodes%dims[i] != 0) {
-                fprintf(stderr, "Can not partition nodes as requested\n");
+                enzo::print(stderr, "Can not partition nodes as requested\n");
                 return -9;
 /*
 		mpi_errno = MPIR_Err_setmsg( MPI_ERR_DIMS, 
@@ -754,7 +755,7 @@ extern "C" int XXMPI_Dims_create(
   /* newDims will contain all dimensions not specified by the user. */
   newDims = (int *) calloc(newNdims, sizeof(int));
   if (newDims == ((int *)0)) {
-      fprintf(stderr, "bad calloc\n");
+      enzo::print(stderr, "bad calloc\n");
       return -10;
 /*
       return MPIR_ERROR( MPIR_COMM_WORLD, MPI_ERR_EXHAUSTED, myname );
@@ -765,7 +766,7 @@ extern "C" int XXMPI_Dims_create(
   stat = factorAndCombine(freeNodes, newNdims, newDims);
   if (stat != 0) {
 	free(newDims);
-        fprintf(stderr, "FactorAndCombine failed\n");
+        enzo::print(stderr, "FactorAndCombine failed\n");
         return -11;
 /*
 	return MPIR_ERROR( MPIR_COMM_WORLD, stat, myname );

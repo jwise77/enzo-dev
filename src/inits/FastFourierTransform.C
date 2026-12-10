@@ -51,7 +51,7 @@ int FastFourierTransform(FLOAT *buffer, int Rank, int DimensionReal[],
  
   if (FastFourierTransformSGIMATH(buffer, Rank, DimensionReal,
 				  Dimension, direction, type) == FAIL) {
-    fprintf(stderr, "Error in FastFourierTransformSGIMATH.\n");
+    enzo::print(stderr, "Error in FastFourierTransformSGIMATH.\n");
     return FAIL;
   }
  
@@ -81,7 +81,7 @@ int FastFourierTransform(FLOAT *buffer, int Rank, int DimensionReal[],
  
   if (FastFourierTransformPrepareComplex(buffer, Rank, DimensionReal,
 				         Dimension, direction, type) == FAIL) {
-    fprintf(stderr, "Error in FastFourierTransformPrepareComplex.\n");
+    enzo::print(stderr, "Error in FastFourierTransformPrepareComplex.\n");
     return FAIL;
   }
  

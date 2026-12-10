@@ -20,7 +20,7 @@ void allocate_memory(void)
     {
       if(!(P=(struct particle_data*) malloc(n*sizeof(struct particle_data))))
 	{
-	  fprintf(stderr,"failed to allocate memory. (A)\n");
+	  enzo::print(stderr, "failed to allocate memory. (A)\n");
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 

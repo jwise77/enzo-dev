@@ -143,24 +143,22 @@ all the internal scalar quantities needed to compute the transfer function. */
  
     /* Look for strange input */
     if (omega_baryon<0.0) {
-	fprintf(stderr,
-	  "TFmdm_set_cosm(): Negative omega_baryon set to trace amount.\n");
+	enzo::print(stderr, "TFmdm_set_cosm(): Negative omega_baryon set to trace amount.\n");
 	qwarn = 1;
     }
     if (omega_hdm<0.0) {
-	fprintf(stderr,
-	  "TFmdm_set_cosm(): Negative omega_hdm set to trace amount.\n");
+	enzo::print(stderr, "TFmdm_set_cosm(): Negative omega_hdm set to trace amount.\n");
 	qwarn = 1;
     }
     if (hubble<=0.0) {
-	fprintf(stderr,"TFmdm_set_cosm(): Negative Hubble constant illegal.\n");
+	enzo::print(stderr, "TFmdm_set_cosm(): Negative Hubble constant illegal.\n");
 	return(1);  /* Can't recover */
     } else if (hubble>2.0) {
-	fprintf(stderr,"TFmdm_set_cosm(): Hubble constant should be in units of 100 km/s/Mpc.\n");
+	enzo::print(stderr, "TFmdm_set_cosm(): Hubble constant should be in units of 100 km/s/Mpc.\n");
 	qwarn = 1;
     }
     if (redshift<=-1.0) {
-	fprintf(stderr,"TFmdm_set_cosm(): Redshift < -1 is illegal.\n");
+	enzo::print(stderr, "TFmdm_set_cosm(): Redshift < -1 is illegal.\n");
 	return(1);
     } else if (redshift>99.0) {
       //	fprintf(stderr,

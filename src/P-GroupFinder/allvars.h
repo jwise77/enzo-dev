@@ -1,3 +1,6 @@
+#include "EnzoFormat.h"
+#include "EnzoParamIO.h"
+
 #include "nrsrc/nrutil.h"
 #include "ngbtree.h"
 

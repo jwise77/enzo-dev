@@ -441,7 +441,7 @@ void smMergeHash(SMX smx,int pi,int nSmooth,int *pList,float *fList)
 	    hp++;
 	    if (hp>=smx->hash+smx->nHashLength) hp = smx->hash;
 	    if (++count>1000) {
-		fprintf(stderr,"Hash Table is too full.\n");
+		enzo::print(stderr, "Hash Table is too full.\n");
 		exit(1);
 	    }
 	}
@@ -562,12 +562,12 @@ void binInDensity(SMX smx, FILE *fp)
     int j, dummy;
  
     if (fread(&dummy,SIZE_OF_INT,1,fp)!=1) {
-	fprintf(stderr,"Format of density file seems wrong.\n"); exit(1);
+	enzo::print(stderr, "Format of density file seems wrong.\n"); exit(1);
     }
     assert(dummy==smx->kd->nActive);
     for (j=0;j<smx->kd->nActive;j++)
 	if (fread(&(smx->kd->p[j].fDensity),SIZE_OF_FLOAT,1,fp)!=1) {
-	    fprintf(stderr,"Error reading density file.\n");
+	    enzo::print(stderr, "Error reading density file.\n");
 	    exit(1);
 	}
     return;
@@ -583,30 +583,24 @@ void outGroupMerge(SMX smx, FILE *fp)
     int j, den;
     Boundary *hp;
  
-    fprintf(fp,"%" ISYM "\n", smx->nGroups);
-    fprintf(fp,"# Number of Particles: %" ISYM "\n", smx->kd->nActive);
-    fprintf(fp,"# Number of Groups: %" ISYM "\n", smx->nGroups);
-    fprintf(fp,"# Number of Particles not in a Group: %" ISYM "\n",
-	    smx->nmembers[smx->nGroups]);
-    fprintf(fp,"# nSmooth = %" ISYM ", nHop = %" ISYM ", nMerge = %" ISYM ", fDensThresh = %6.3" FSYM ".\n",
-	    smx->nSmooth, smx->nHop, smx->nMerge, smx->fDensThresh);
-    fprintf(fp,"# 1) Group ID.\n");
-    fprintf(fp,"# 2) Number of Particles in Group.\n");
-    fprintf(fp,"# 3) Densest Particle ID (zero-offset).\n");
-    fprintf(fp,"# 4-6) Position of that Particle.\n");
-    fprintf(fp,"# 7) Density at that Particle.\n#\n");
+    enzo::print(fp, "{}\n", smx->nGroups);
+    enzo::print(fp, "# Number of Particles: {}\n", smx->kd->nActive);
+    enzo::print(fp, "# Number of Groups: {}\n", smx->nGroups);
+    enzo::print(fp, "# Number of Particles not in a Group: {}\n", smx->nmembers[smx->nGroups]);
+    enzo::print(fp, "# nSmooth = {}, nHop = {}, nMerge = {}, fDensThresh = {:6.3f}.\n", smx->nSmooth, smx->nHop, smx->nMerge, smx->fDensThresh);
+    enzo::print(fp, "# 1) Group ID.\n");
+    enzo::print(fp, "# 2) Number of Particles in Group.\n");
+    enzo::print(fp, "# 3) Densest Particle ID (zero-offset).\n");
+    enzo::print(fp, "# 4-6) Position of that Particle.\n");
+    enzo::print(fp, "# 7) Density at that Particle.\n#\n");
     for (j=0;j<smx->nGroups;j++) {
 	den = smx->densestingroup[j];
-	fprintf(fp,"%4" ISYM " %6" ISYM " %8" ISYM " %9.7" FSYM " %9.7" FSYM " %9.7" FSYM " %8.2" FSYM "\n",
-	    j, smx->nmembers[j], den, smx->kd->p[den].r[0],
-	    smx->kd->p[den].r[1], smx->kd->p[den].r[2],
-	    smx->kd->p[den].fDensity);
+	enzo::print(fp, "{:4d} {:6d} {:8d} {:9.7f} {:9.7f} {:9.7f} {:8.2f}\n", j, smx->nmembers[j], den, smx->kd->p[den].r[0], smx->kd->p[den].r[1], smx->kd->p[den].r[2], smx->kd->p[den].fDensity);
     }
-    fprintf(fp,"### Begin list of boundaries. Group, Group, Average Density.\n");
+    enzo::print(fp, "### Begin list of boundaries. Group, Group, Average Density.\n");
     for (j=0, hp=smx->hash;j<smx->nHashLength; j++,hp++)
 	if (hp->nGroup1>=0)
-	    fprintf(fp,"%5" ISYM " %5" ISYM " %6.2" FSYM "\n",
-		hp->nGroup1, hp->nGroup2, hp->fDensity);
+	    enzo::print(fp, "{:5d} {:5d} {:6.2f}\n", hp->nGroup1, hp->nGroup2, hp->fDensity);
     return;
 }
  
@@ -723,13 +717,13 @@ alter the type above */
       /* ***FIRST EXECUTABLE STATEMENT  SSORT */
       NN = N;
       if (NN < 1) {
-	 fprintf(stderr,"The number of values to be sorted is not positive.");
+	 enzo::print(stderr, "The number of values to be sorted is not positive.");
 	 abort();
       }
  
       KK = abs(KFLAG);
       if (KK != 1 && KK != 2) {
-	 fprintf(stderr,"The sort control parameter, K, is not 2, 1, -1, or -2.");
+	 enzo::print(stderr, "The sort control parameter, K, is not 2, 1, -1, or -2.");
 	 abort();
       }
  

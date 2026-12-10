@@ -44,41 +44,38 @@ void subfind(char *particles_fname, char *catalogue_fname,
   hid_t  file_id = -1, dset_id, dspace_id, group_id;
   hsize_t hdims[2];
 
-  sprintf(buflen,    "%s.len",    subhalo_fname);
-  sprintf(bufoffset, "%s.offset", subhalo_fname);
-  sprintf(bufparent, "%s.parent", subhalo_fname);
-  sprintf(bufcount,  "%s.count",  subhalo_fname);
-  snprintf(command, sizeof(command), "cat %s %s %s %s > %s",
-	   bufcount, buflen, bufoffset, bufparent, subhalo_fname);
+  enzo::format_to_buf(buflen, "{}.len", subhalo_fname);
+  enzo::format_to_buf(bufoffset, "{}.offset", subhalo_fname);
+  enzo::format_to_buf(bufparent, "{}.parent", subhalo_fname);
+  enzo::format_to_buf(bufcount, "{}.count", subhalo_fname);
+  enzo::format_to_buf(command, sizeof(command), "cat {} {} {} {} > {}", bufcount, buflen, bufoffset, bufparent, subhalo_fname);
 
 
-  sprintf(bufsubcenter,"%s.subcenter", subhalo_fname);
-  sprintf(bufsubmtot,  "%s.submtot",   subhalo_fname);
-  sprintf(bufsubmgas,  "%s.submgas",   subhalo_fname);
-  sprintf(bufsubmstars,"%s.submstars", subhalo_fname);
-  sprintf(bufsubsfr,   "%s.subsfr",    subhalo_fname);
-  sprintf(bufsubmcloud,"%s.submcloud", subhalo_fname);
-  snprintf(commandsubprop, sizeof(commandsubprop), "cat %s %s %s %s %s %s %s > %s",
-	   bufcount, bufsubcenter, bufsubmtot, bufsubmgas, bufsubmstars, bufsubsfr, bufsubmcloud, subprop_fname);
+  enzo::format_to_buf(bufsubcenter, "{}.subcenter", subhalo_fname);
+  enzo::format_to_buf(bufsubmtot, "{}.submtot", subhalo_fname);
+  enzo::format_to_buf(bufsubmgas, "{}.submgas", subhalo_fname);
+  enzo::format_to_buf(bufsubmstars, "{}.submstars", subhalo_fname);
+  enzo::format_to_buf(bufsubsfr, "{}.subsfr", subhalo_fname);
+  enzo::format_to_buf(bufsubmcloud, "{}.submcloud", subhalo_fname);
+  enzo::format_to_buf(commandsubprop, sizeof(commandsubprop), "cat {} {} {} {} {} {} {} > {}", bufcount, bufsubcenter, bufsubmtot, bufsubmgas, bufsubmstars, bufsubsfr, bufsubmcloud, subprop_fname);
 
 
-  sprintf(bufcenter,"%s.center", catalogue_fname);
-  sprintf(bufmtot,  "%s.mtot",   catalogue_fname);
-  sprintf(bufmgas,  "%s.mgas",   catalogue_fname);
-  sprintf(bufmstars,"%s.mstars", catalogue_fname);
-  sprintf(bufsfr,   "%s.sfr",    catalogue_fname);
-  sprintf(bufmcloud,"%s.mcloud",    catalogue_fname);
-  snprintf(commandprop, sizeof(commandprop), "cat %s %s %s %s %s %s > %s",
-	   bufcenter, bufmtot, bufmgas, bufmstars, bufsfr, bufmcloud, prop_fname);
+  enzo::format_to_buf(bufcenter, "{}.center", catalogue_fname);
+  enzo::format_to_buf(bufmtot, "{}.mtot", catalogue_fname);
+  enzo::format_to_buf(bufmgas, "{}.mgas", catalogue_fname);
+  enzo::format_to_buf(bufmstars, "{}.mstars", catalogue_fname);
+  enzo::format_to_buf(bufsfr, "{}.sfr", catalogue_fname);
+  enzo::format_to_buf(bufmcloud, "{}.mcloud", catalogue_fname);
+  enzo::format_to_buf(commandprop, sizeof(commandprop), "cat {} {} {} {} {} {} > {}", bufcenter, bufmtot, bufmgas, bufmstars, bufsfr, bufmcloud, prop_fname);
 
     
   if(ThisTask==0)
     {
-      printf("writing group catalogue...\n");
+      enzo::print("writing group catalogue...\n");
       
       if(!(fd=fopen(catalogue_fname,"w")))
 	{
-	  printf("can't open file `%s`\n", catalogue_fname);
+	  enzo::print("can't open file `{}`\n", catalogue_fname);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
@@ -95,95 +92,94 @@ void subfind(char *particles_fname, char *catalogue_fname,
 
       if(!(fdcenter=fopen(bufcenter, "w")))
 	{
-	  printf("can't open file `%s`\n", bufcenter);
+	  enzo::print("can't open file `{}`\n", bufcenter);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdmtot=fopen(bufmtot, "w")))
 	{
-	  printf("can't open file `%s`\n", bufmtot);
+	  enzo::print("can't open file `{}`\n", bufmtot);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdmgas=fopen(bufmgas, "w")))
 	{
-	  printf("can't open file `%s`\n", bufmgas);
+	  enzo::print("can't open file `{}`\n", bufmgas);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdmstars=fopen(bufmstars, "w")))
 	{
-	  printf("can't open file `%s`\n", bufmstars);
+	  enzo::print("can't open file `{}`\n", bufmstars);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdsfr=fopen(bufsfr, "w")))
 	{
-	  printf("can't open file `%s`\n", bufsfr);
+	  enzo::print("can't open file `{}`\n", bufsfr);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdmcloud=fopen(bufmcloud, "w")))
 	{
-	  printf("can't open file `%s`\n", bufmcloud);
+	  enzo::print("can't open file `{}`\n", bufmcloud);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       fwrite(&NgroupsAll, sizeof(int), 1, fdcenter);
 
-      fprintf(stdout, "Saving subhalo list to %s\n", scataloguetxt);
-      fprintf(stdout, "Saving (sub)halo particle list to %s\n", 
-	      sparticles_fname5);
+      enzo::print(stdout, "Saving subhalo list to {}\n", scataloguetxt);
+      enzo::print(stdout, "Saving (sub)halo particle list to {}\n", sparticles_fname5);
 
       if ((fdtxt = fopen(scataloguetxt, "w")) == NULL) {
-	printf("can't open file `%s`\n", scataloguetxt);
+	enzo::print("can't open file `{}`\n", scataloguetxt);
 	MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
       }
 
       // Write header
 
       redshift = 1.0 / Time - 1.0;
-      fprintf(fdtxt, "# Scale factor = %lg\n", Time);
-      fprintf(fdtxt, "# Redshift = %f\n", redshift);
+      enzo::print(fdtxt, "# Scale factor = {:g}\n", Time);
+      enzo::print(fdtxt, "# Redshift = {:f}\n", redshift);
       //fprintf(fdtxt, "# Number of subhalos = %"ISYM"\n", AllVars.NgroupsAll);
-      fprintf(fdtxt, "#\n");
-      fprintf(fdtxt, "# Column 1.  Center of mass (x)\n");
-      fprintf(fdtxt, "# Column 2.  Center of mass (y)\n");
-      fprintf(fdtxt, "# Column 3.  Center of mass (z)\n");
-      fprintf(fdtxt, "# Column 4.  Subhalo number\n");
-      fprintf(fdtxt, "# Column 5.  Parent halo number\n");
-      fprintf(fdtxt, "# Column 6.  First particle in halo particle list\n");
-      fprintf(fdtxt, "#            --> All subgroup particles are consecutively listed in\n");
-      fprintf(fdtxt, "#                particle list (if written)\n");
-      fprintf(fdtxt, "# Column 7.  Number of particles\n");
-      fprintf(fdtxt, "# Column 8.  Halo mass [solar masses]\n");
-      fprintf(fdtxt, "# Column 9.  Stellar mass [solar masses]\n");
-      fprintf(fdtxt, "# Column 10. Mean x-velocity [km/s]\n");
-      fprintf(fdtxt, "# Column 11. Mean y-velocity [km/s]\n");
-      fprintf(fdtxt, "# Column 12. Mean z-velocity [km/s]\n");
-      fprintf(fdtxt, "# Column 13. Velocity dispersion [km/s]\n");
-      fprintf(fdtxt, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
-      fprintf(fdtxt, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
-      fprintf(fdtxt, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
-      fprintf(fdtxt, "# Column 17. Spin parameter\n");
-      fprintf(fdtxt, "#\n");
-      fprintf(fdtxt, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
-      fprintf(fdtxt, "#\n");
-      fprintf(fdtxt, "datavar 1 subhalo_number\n");
-      fprintf(fdtxt, "datavar 2 parent_number\n");
-      fprintf(fdtxt, "datavar 3 particle_offset\n");
-      fprintf(fdtxt, "datavar 4 number_of_particles\n");
-      fprintf(fdtxt, "datavar 5 halo_mass\n");
-      fprintf(fdtxt, "datavar 6 stellar_mass\n");
-      fprintf(fdtxt, "datavar 7 x_velocity\n");
-      fprintf(fdtxt, "datavar 8 y_velocity\n");
-      fprintf(fdtxt, "datavar 9 z_velocity\n");
-      fprintf(fdtxt, "datavar 10 velocity_dispersion\n");
-      fprintf(fdtxt, "datavar 11 x_angular_momentum\n");
-      fprintf(fdtxt, "datavar 12 y_angular_momentum\n");
-      fprintf(fdtxt, "datavar 13 z_angular_momentum\n");
-      fprintf(fdtxt, "datavar 14 spin\n");
-      fprintf(fdtxt, "\n");
+      enzo::print(fdtxt, "#\n");
+      enzo::print(fdtxt, "# Column 1.  Center of mass (x)\n");
+      enzo::print(fdtxt, "# Column 2.  Center of mass (y)\n");
+      enzo::print(fdtxt, "# Column 3.  Center of mass (z)\n");
+      enzo::print(fdtxt, "# Column 4.  Subhalo number\n");
+      enzo::print(fdtxt, "# Column 5.  Parent halo number\n");
+      enzo::print(fdtxt, "# Column 6.  First particle in halo particle list\n");
+      enzo::print(fdtxt, "#            --> All subgroup particles are consecutively listed in\n");
+      enzo::print(fdtxt, "#                particle list (if written)\n");
+      enzo::print(fdtxt, "# Column 7.  Number of particles\n");
+      enzo::print(fdtxt, "# Column 8.  Halo mass [solar masses]\n");
+      enzo::print(fdtxt, "# Column 9.  Stellar mass [solar masses]\n");
+      enzo::print(fdtxt, "# Column 10. Mean x-velocity [km/s]\n");
+      enzo::print(fdtxt, "# Column 11. Mean y-velocity [km/s]\n");
+      enzo::print(fdtxt, "# Column 12. Mean z-velocity [km/s]\n");
+      enzo::print(fdtxt, "# Column 13. Velocity dispersion [km/s]\n");
+      enzo::print(fdtxt, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
+      enzo::print(fdtxt, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
+      enzo::print(fdtxt, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
+      enzo::print(fdtxt, "# Column 17. Spin parameter\n");
+      enzo::print(fdtxt, "#\n");
+      enzo::print(fdtxt, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
+      enzo::print(fdtxt, "#\n");
+      enzo::print(fdtxt, "datavar 1 subhalo_number\n");
+      enzo::print(fdtxt, "datavar 2 parent_number\n");
+      enzo::print(fdtxt, "datavar 3 particle_offset\n");
+      enzo::print(fdtxt, "datavar 4 number_of_particles\n");
+      enzo::print(fdtxt, "datavar 5 halo_mass\n");
+      enzo::print(fdtxt, "datavar 6 stellar_mass\n");
+      enzo::print(fdtxt, "datavar 7 x_velocity\n");
+      enzo::print(fdtxt, "datavar 8 y_velocity\n");
+      enzo::print(fdtxt, "datavar 9 z_velocity\n");
+      enzo::print(fdtxt, "datavar 10 velocity_dispersion\n");
+      enzo::print(fdtxt, "datavar 11 x_angular_momentum\n");
+      enzo::print(fdtxt, "datavar 12 y_angular_momentum\n");
+      enzo::print(fdtxt, "datavar 13 z_angular_momentum\n");
+      enzo::print(fdtxt, "datavar 14 spin\n");
+      enzo::print(fdtxt, "\n");
 
       file_id = H5Fcreate(sparticles_fname5, H5F_ACC_TRUNC, H5P_DEFAULT, 
 			  H5P_DEFAULT);
@@ -198,23 +194,23 @@ void subfind(char *particles_fname, char *catalogue_fname,
 
   if(ThisTask==0)
     {
-      printf("finding subhaloes...\n");
+      enzo::print("finding subhaloes...\n");
   
       if(!(fdpart=fopen(particles_fname,"w")))
 	{
-	  printf("can't open file `%s`\n", particles_fname);
+	  enzo::print("can't open file `{}`\n", particles_fname);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdtypes=fopen(parttypes_fname,"w")))
 	{
-	  printf("can't open file `%s`\n", parttypes_fname);
+	  enzo::print("can't open file `{}`\n", parttypes_fname);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdids=fopen(partids_fname,"w")))
 	{
-	  printf("can't open file `%s`\n", partids_fname);
+	  enzo::print("can't open file `{}`\n", partids_fname);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
@@ -228,55 +224,55 @@ void subfind(char *particles_fname, char *catalogue_fname,
 
       if(!(fdlen=fopen(buflen, "w")))
 	{
-	  printf("can't open file `%s`\n", buflen);
+	  enzo::print("can't open file `{}`\n", buflen);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdoffset=fopen(bufoffset, "w")))
 	{
-	  printf("can't open file `%s`\n", bufoffset);
+	  enzo::print("can't open file `{}`\n", bufoffset);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdparent=fopen(bufparent, "w")))
 	{
-	  printf("can't open file `%s`\n", bufparent);
+	  enzo::print("can't open file `{}`\n", bufparent);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdsubcenter=fopen(bufsubcenter, "w")))
 	{
-	  printf("can't open file `%s`\n", bufsubcenter);
+	  enzo::print("can't open file `{}`\n", bufsubcenter);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdsubmtot=fopen(bufsubmtot, "w")))
 	{
-	  printf("can't open file `%s`\n", bufsubmtot);
+	  enzo::print("can't open file `{}`\n", bufsubmtot);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdsubmgas=fopen(bufsubmgas, "w")))
 	{
-	  printf("can't open file `%s`\n", bufsubmgas);
+	  enzo::print("can't open file `{}`\n", bufsubmgas);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdsubmstars=fopen(bufsubmstars, "w")))
 	{
-	  printf("can't open file `%s`\n", bufsubmstars);
+	  enzo::print("can't open file `{}`\n", bufsubmstars);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdsubsfr=fopen(bufsubsfr, "w")))
 	{
-	  printf("can't open file `%s`\n", bufsubsfr);
+	  enzo::print("can't open file `{}`\n", bufsubsfr);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
 
       if(!(fdsubmcloud=fopen(bufsubmcloud, "w")))
 	{
-	  printf("can't open file `%s`\n", bufsubmcloud);
+	  enzo::print("can't open file `{}`\n", bufsubmcloud);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
     }
@@ -341,12 +337,7 @@ void subfind(char *particles_fname, char *catalogue_fname,
 
 		      /* Write to ASCII halo catalog */
 
-		      fprintf(fdtxt, "%12.6g %12.6g %12.6g %12d %12d %12d %12d "
-			      "%12.6g %12.6g %12.6g %12.6g %12.6g %12.6g %12.6g "
-			      "%12.6g %12.6g %12.6g\n",
-			      cm[0], cm[1], cm[2], i, parent, suboffset[i], sublen[i], 
-			      mtot, mstars, cmv[0], cmv[1], cmv[2], vrms, AM[0], 
-			      AM[1], AM[2], spin);
+		      enzo::print(fdtxt, "{:12.6g} {:12.6g} {:12.6g} {:12d} {:12d} {:12d} {:12d} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n", cm[0], cm[1], cm[2], i, parent, suboffset[i], sublen[i], mtot, mstars, cmv[0], cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
 
 		    }
 
@@ -378,7 +369,7 @@ void subfind(char *particles_fname, char *catalogue_fname,
 
 		  /* Write to HDF5 particle list */
 
-		  sprintf(halo_name, "Halo%8.8d", parent);
+		  enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
 		  group_id = H5Gcreate(file_id, halo_name, 0);
 		  writeScalarAttribute(group_id, H5T_NATIVE_INT, "NumberOfSubhalos", &nsubs);
 		  writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Total Mass", &mtot);
@@ -515,12 +506,7 @@ void subfind(char *particles_fname, char *catalogue_fname,
 
 		      /* Write to ASCII halo catalog */
 
-		      fprintf(fdtxt, "%12.6g %12.6g %12.6g %12d %12d %12d %12d "
-			      "%12.6g %12.6g %12.6g %12.6g %12.6g %12.6g %12.6g "
-			      "%12.6g %12.6g %12.6g\n",
-			      cm[0], cm[1], cm[2], i, parent, suboffset[i], sublen[i], 
-			      mtot, mstars, cmv[0], cmv[1], cmv[2], vrms, AM[0], 
-			      AM[1], AM[2], spin);
+		      enzo::print(fdtxt, "{:12.6g} {:12.6g} {:12.6g} {:12d} {:12d} {:12d} {:12d} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n", cm[0], cm[1], cm[2], i, parent, suboffset[i], sublen[i], mtot, mstars, cmv[0], cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
 
 		    }
 
@@ -547,7 +533,7 @@ void subfind(char *particles_fname, char *catalogue_fname,
 		  for (i = 0; i < len; i++)
 		    TempPINT[i] = Pbuf[i].PartID;
 
-		  sprintf(halo_name, "Halo%8.8d", parent);
+		  enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
 		  group_id = H5Gcreate(file_id, halo_name, 0);
 		  writeScalarAttribute(group_id, H5T_NATIVE_INT, "NumberOfSubhalos", &nsubs);
 		  writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Total Mass", &mtot);
@@ -685,18 +671,18 @@ void subfind(char *particles_fname, char *catalogue_fname,
 
       if(!(fd=fopen(bufcount,"w")))
 	{
-	  printf("can't open file `%s`\n", bufcount);
+	  enzo::print("can't open file `{}`\n", bufcount);
 	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	}
       fwrite(&NSubGroupsAll, sizeof(int), 1, fd);
-      printf("NSubGroupsAll= %d\n", NSubGroupsAll);
+      enzo::print("NSubGroupsAll= {}\n", NSubGroupsAll);
       fclose(fd);
       
       system(command);
       system(commandsubprop);
       system(commandprop);
 
-      printf("%s \n", commandsubprop);
+      enzo::print("{} \n", commandsubprop);
     
       unlink(bufcount);
       unlink(buflen);
@@ -715,7 +701,7 @@ void subfind(char *particles_fname, char *catalogue_fname,
       unlink(bufsfr);
       unlink(bufmcloud);
 
-      printf("done.\n");
+      enzo::print("done.\n");
     }
 }
 
@@ -810,7 +796,7 @@ int do_subfind_in_group(struct particle_data *pbuf, int grlen, int *sublen, int 
     }
 
   if(ThisTask==0)
-    printf("---  %d subgroups found. ----\n", NSubGroups);
+    enzo::print("---  {} subgroups found. ----\n", NSubGroups);
   
   if(NSubGroups>0)
     {

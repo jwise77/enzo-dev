@@ -4,6 +4,9 @@
 /
 ************************************************************************/
 
+#include "EnzoFormat.h"
+#include "EnzoParamIO.h"
+
 /* Modifiable Parameters */
 
 #define MAX_LINE_LENGTH          512

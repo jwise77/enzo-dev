@@ -56,7 +56,7 @@ Eint32 main(Eint32 argc, char *argv[])
  
   // Interpret command-line arguments
  
-  printf("ENZO Inits V64.0 - April 3rd 2006\n\n");
+  enzo::print("ENZO Inits V64.0 - April 3rd 2006\n\n");
  
   InterpretCommandLine(int_argc, argv, myname, &ParameterFile, &SubGridParameterFile);
 
@@ -67,14 +67,14 @@ Eint32 main(Eint32 argc, char *argv[])
   // Open parameter file
  
   if ((fptr = fopen(ParameterFile, "r")) == NULL) {
-    fprintf(stderr, "%s: error opening ParameterFile %s\n", myname, ParameterFile);
+    enzo::print(stderr, "{}: error opening ParameterFile {}\n", myname, ParameterFile);
     exit(EXIT_FAILURE);
   }
  
   // Read parameters from ParameterFile
  
   if (ReadParameterFile(fptr, &Parameters) == FAIL) {
-    fprintf(stderr, "Error while reading ParameterFile %s\n", ParameterFile);
+    enzo::print(stderr, "Error while reading ParameterFile {}\n", ParameterFile);
     exit(EXIT_FAILURE);
   }
  
@@ -83,7 +83,7 @@ Eint32 main(Eint32 argc, char *argv[])
   rewind(fptr);
  
   if (CosmologyReadParameters(fptr) == FAIL) {
-    fprintf(stderr, "Error in ReadCosmologyParameters.\n");;
+    enzo::print(stderr, "Error in ReadCosmologyParameters.\n");;
     return FAIL;
   }
  
@@ -92,7 +92,7 @@ Eint32 main(Eint32 argc, char *argv[])
   rewind(fptr);
  
   if (ReadPowerSpectrumParameters(fptr) == FAIL) {
-    fprintf(stderr, "Error in ReadCosmologyParameters.\n");;
+    enzo::print(stderr, "Error in ReadCosmologyParameters.\n");;
     return FAIL;
   }
  
@@ -104,12 +104,11 @@ Eint32 main(Eint32 argc, char *argv[])
  
   if (SubGridParameterFile != NULL) {
     if (Parameters.MaximumInitialRefinementLevel != INT_UNDEFINED) {
-      fprintf(stderr, "Do not specify a subgrid if using MaximumInitialRefinementLevel.\n");
+      enzo::print(stderr, "Do not specify a subgrid if using MaximumInitialRefinementLevel.\n");
       return FAIL;
     }
     if ((fptr = fopen(SubGridParameterFile, "r")) == NULL) {
-      fprintf(stderr, "%s: error opening SubGridParameterFile %s\n", myname,
-	      SubGridParameterFile);
+      enzo::print(stderr, "{}: error opening SubGridParameterFile {}\n", myname, SubGridParameterFile);
       exit(EXIT_FAILURE);
     }
     SubGridParameters = new parmstruct;
@@ -129,14 +128,14 @@ Eint32 main(Eint32 argc, char *argv[])
   //      call to MakePowerSpectrumLookUpTable with
   //      Redshift=InitialRedshift.
   char PowerSpectrumFilename[100];
-  sprintf(PowerSpectrumFilename,"PowerSpectrum_z=%" ISYM ".out",(int)Redshift);
+  enzo::format_to_buf(PowerSpectrumFilename, "PowerSpectrum_z={}.out", (int)Redshift);
   MakePowerSpectrumLookUpTable(PowerSpectrumFilename);
 
 
   // Generate a look-up table at the initial redshift
  
   Redshift = InitialRedshift;
-  sprintf(PowerSpectrumFilename,"PowerSpectrum_z=%" ISYM ".out",(int)Redshift);
+  enzo::format_to_buf(PowerSpectrumFilename, "PowerSpectrum_z={}.out", (int)Redshift);
   MakePowerSpectrumLookUpTable(PowerSpectrumFilename);
  
   // Generate the fields and particles
@@ -146,7 +145,7 @@ Eint32 main(Eint32 argc, char *argv[])
   else
     AutomaticSubgridGeneration(&Parameters);
 
-  printf("successful completion.\n");
+  enzo::print("successful completion.\n");
   exit(EXIT_SUCCESS);
  
 }

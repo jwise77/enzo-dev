@@ -83,7 +83,7 @@ int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 			  &TimeUnits, &VelocityUnits, Time) == FAIL) {
-      fprintf(stderr, "Error in GetUnits.\n");
+      enzo::print(stderr, "Error in GetUnits.\n");
       return FAIL;
     }
 
@@ -154,7 +154,7 @@ int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION],
   if (MultiSpecies)
     if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
 		     HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
-      fprintf(stderr, "Error in grid->IdentifySpeciesFields.\n");
+      enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
       return FAIL;
     }
 
@@ -180,7 +180,7 @@ int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION],
 				    parameters->XrayLowerCutoffkeV,
 				    parameters->XrayUpperCutoffkeV,
 				    parameters->XrayTableFileName) == FAIL) {
-      fprintf(stderr, "error in grid->ComputeXrayEmissivity.\n");
+      enzo::print(stderr, "error in grid->ComputeXrayEmissivity.\n");
       return FAIL;
     }
   }

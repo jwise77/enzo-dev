@@ -59,17 +59,17 @@ void loadpositions(char *fname, int files)
       for(i=0; i<files; i++)
 	{
 	  if(files>1)
-	    sprintf(buf,"%s.%d",fname,i);
+	    enzo::format_to_buf(buf, "{}.{}", fname, i);
 	  else
-	    sprintf(buf,"%s",fname);
+	    enzo::format_to_buf(buf, "{}", fname);
 	  
 	  if(!(fd=fopen(buf,"r")))
 	    {
-	      printf("can't open file `%s`\n",buf);
+	      enzo::print("can't open file `{}`\n", buf);
 	      MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	    }
 	  
-	  printf("reading `%s' ...\n",buf); fflush(stdout);
+	  enzo::print("reading `{}' ...\n", buf); fflush(stdout);
 
 
 	  fdvel=fopen(buf,"r");
@@ -447,8 +447,8 @@ int find_files(char *fname)
   int j,dummy;
 
 
-  sprintf(buf, "%s.%d", fname, 0);
-  sprintf(buf1, "%s", fname);
+  enzo::format_to_buf(buf, "{}.{}", fname, 0);
+  enzo::format_to_buf(buf1, "{}", fname);
 
   if((fd=fopen(buf,"r")))
     {
@@ -467,9 +467,8 @@ int find_files(char *fname)
 
       if(ThisTask==0)
 	{
-	  printf("BoxSize=%g  Omega0=%g  OmegaLambda=%g  Time=%g\n", 
-		 BoxSize, Omega, OmegaLambda, Time);
-	  printf("NumPart= %" PISYM "\n", NumPart);
+	  enzo::print("BoxSize={:g}  Omega0={:g}  OmegaLambda={:g}  Time={:g}\n", BoxSize, Omega, OmegaLambda, Time);
+	  enzo::print("NumPart= {}\n", NumPart);
 	}
 
       return header1.num_files;
@@ -492,17 +491,15 @@ int find_files(char *fname)
 
       if(ThisTask==0)
 	{
-	  printf("BoxSize= %g  Omega0=%g  OmegaLambda=%g  Time=%g\n", 
-		 BoxSize, Omega, OmegaLambda, Time);
-	  printf("NumPart= %" PISYM "\n", NumPart);
+	  enzo::print("BoxSize= {:g}  Omega0={:g}  OmegaLambda={:g}  Time={:g}\n", BoxSize, Omega, OmegaLambda, Time);
+	  enzo::print("NumPart= {}\n", NumPart);
 	}
 
       return 1;
     }
     
 
-  printf("Error. Can't find snapshot!\nneither as `%s'\nnor as `%s'\n\n",
-	 buf, buf1);
+  enzo::print("Error. Can't find snapshot!\nneither as `{}'\nnor as `{}'\n\n", buf, buf1);
   
   exit(1);
   return 0;
@@ -534,17 +531,17 @@ void count_local_particles(char *fname, int files)
       for(i=0; i<files; i++)
 	{
 	  if(files>1)
-	    sprintf(buf,"%s.%d",fname,i);
+	    enzo::format_to_buf(buf, "{}.{}", fname, i);
 	  else
-	    sprintf(buf,"%s",fname);
+	    enzo::format_to_buf(buf, "{}", fname);
 	  
 	  if(!(fd=fopen(buf,"r")))
 	    {
-	      printf("can't open file `%s`\n",buf);
+	      enzo::print("can't open file `{}`\n", buf);
 	      MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
 	    }
 	  
-	  printf("reading `%s' ...\n", buf); fflush(stdout);
+	  enzo::print("reading `{}' ...\n", buf); fflush(stdout);
 
 	  fread(&dummy, sizeof(dummy), 1, fd);
 	  fread(&header1, sizeof(header1), 1, fd);

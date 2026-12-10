@@ -49,7 +49,7 @@ void enzoLoadPositions (char *fname, int files)
      their proper processor based on their slab number */
 
   if (ThisTask == 0) {
-    printf("Sending / Receiving particles to their proper processor...\n");
+    enzo::print("Sending / Receiving particles to their proper processor...\n");
     fflush(stdout);
   }
 
@@ -92,17 +92,17 @@ int enzoFindFiles (char *fname)
 
   FILE 	*fptr;
   char 	 hFilename[200], line[200];
-  float  redshift, initialRedshift, HubbleConstantNow;
-  float  TempFloatArray[3];
+  float  redshift = 0.0f, initialRedshift = 0.0f, HubbleConstantNow = 0.0f;
+  float  TempFloatArray[3] = {0.0f, 0.0f, 0.0f};
   float  GridLeftEdge[3], GridRightEdge[3];
   long 	 dummy, NumFiles;
-  int    inside, dim, staticLevel, finestStaticLevel = -1, TempInt;
-  int    TopGrid[3];
+  int    inside, dim, staticLevel = -1, finestStaticLevel = -1, TempInt = 0;
+  int    TopGrid[3] = {0, 0, 0};
 
   /*********** Get parameters from parameter file ***********/
 
   if (!(fptr = fopen(fname, "r"))) {
-    fprintf(stderr, "enzoFindFiles: Error opening file %s\n", fname);
+    enzo::print(stderr, "enzoFindFiles: Error opening file {}\n", fname);
     MPI_Finalize();
     exit(1);
   }
@@ -115,30 +115,29 @@ int enzoFindFiles (char *fname)
 
   while (fgets(line, 200, fptr) != NULL) {
 
-    sscanf(line, "InitialTime        = %lf", &Time);
-    sscanf(line, "InitialCycleNumber = %d", &CycleNumber);
-    sscanf(line, "TopGridDimensions   = %d %d %d", 
-	   TopGrid, TopGrid+1, TopGrid+2);
-    sscanf(line, "CosmologyHubbleConstantNow = %f", &HubbleConstantNow);
-    sscanf(line, "CosmologyOmegaMatterNow = %lf", &Omega);
-    sscanf(line, "CosmologyOmegaLambdaNow = %lf", &OmegaLambda);
-    sscanf(line, "CosmologyComovingBoxSize = %lf", &BoxSize);
-    sscanf(line, "CosmologyInitialRedshift = %f", &initialRedshift);
-    sscanf(line, "CosmologyCurrentRedshift = %f", &redshift);
-    sscanf(line, "#DataCGSConversionFactor[3] = %lg %*s", &EnzoVelocityUnit);
-    sscanf(line, "StaticRefineRegionLevel[%*d] = %d", &staticLevel);
-    sscanf(line, "ParticleTypeInFile = %d", &ParticleTypeInFile);
+    enzo::read_param(line, "InitialTime", Time);
+    enzo::read_param(line, "InitialCycleNumber", CycleNumber);
+    enzo::read_param_array(line, "TopGridDimensions", TopGrid, 3);
+    enzo::read_param(line, "CosmologyHubbleConstantNow", HubbleConstantNow);
+    enzo::read_param(line, "CosmologyOmegaMatterNow", Omega);
+    enzo::read_param(line, "CosmologyOmegaLambdaNow", OmegaLambda);
+    enzo::read_param(line, "CosmologyComovingBoxSize", BoxSize);
+    enzo::read_param(line, "CosmologyInitialRedshift", initialRedshift);
+    enzo::read_param(line, "CosmologyCurrentRedshift", redshift);
+    enzo::read_param(line, "#DataCGSConversionFactor[3]", EnzoVelocityUnit);
+    enzo::read_param_indexed_scalar(line, "StaticRefineRegionLevel", TempInt, staticLevel);
+    enzo::read_param(line, "ParticleTypeInFile", ParticleTypeInFile);
 
     // Get finest static grid, and only perform analysis there
 
-    if (sscanf(line, "StaticRefineRegionLeftEdge[%*d] = %f %f %f",
-	       TempFloatArray, TempFloatArray+1, TempFloatArray+2) == 3)
+    const char *val_ptr = nullptr;
+    if (enzo::match_indexed_param(line, "StaticRefineRegionLeftEdge", TempInt, val_ptr) &&
+        enzo::scan_values(val_ptr, TempFloatArray[0], TempFloatArray[1], TempFloatArray[2]) == 3)
       if (staticLevel > finestStaticLevel)
 	for (dim = 0; dim < 3; dim++) leftEdge[dim] = TempFloatArray[dim];
 
-    if (sscanf(line, "StaticRefineRegionRightEdge[%d] = %f %f %f",
-	       &TempInt, TempFloatArray, TempFloatArray+1, TempFloatArray+2) 
-	== 4)
+    if (enzo::match_indexed_param(line, "StaticRefineRegionRightEdge", TempInt, val_ptr) &&
+        enzo::scan_values(val_ptr, TempFloatArray[0], TempFloatArray[1], TempFloatArray[2]) == 3)
       if (staticLevel > finestStaticLevel) {
 	for (dim = 0; dim < 3; dim++) rightEdge[dim] = TempFloatArray[dim];
 	finestStaticLevel = staticLevel;
@@ -167,20 +166,9 @@ int enzoFindFiles (char *fname)
   Time = 1.0 / (1.0 + redshift);    // Time = a
 
   if (ThisTask == 0) {
-    fprintf(stdout, 
-	    "--) Boxsize = %lg kpc/h\n"
-	    "--) Omega0  = %lf\n"
-	    "--) OmegaL  = %lf\n"
-	    "--) Time    = %lg\n"
-	    "--) z       = %f\n",
-	    BoxSize, Omega, OmegaLambda, Time, redshift);
+    enzo::print(stdout, "--) Boxsize = {:g} kpc/h\n--) Omega0  = {:f}\n--) OmegaL  = {:f}\n--) Time    = {:g}\n--) z       = {:f}\n", BoxSize, Omega, OmegaLambda, Time, redshift);
     if (finestStaticLevel != -1) {
-      fprintf(stdout, "Looking only in finest grid:\n"
-	      "\t level %d\n"
-	      "\t left edge  = (%f, %f, %f)\n"
-	      "\t right edge = (%f, %f, %f)\n",
-	      finestStaticLevel+1, leftEdge[0], leftEdge[1], leftEdge[2],
-	      rightEdge[0], rightEdge[1], rightEdge[2]);
+      enzo::print(stdout, "Looking only in finest grid:\n\t level {}\n\t left edge  = ({:f}, {:f}, {:f})\n\t right edge = ({:f}, {:f}, {:f})\n", finestStaticLevel+1, leftEdge[0], leftEdge[1], leftEdge[2], rightEdge[0], rightEdge[1], rightEdge[2]);
     }
   }
 
@@ -189,29 +177,27 @@ int enzoFindFiles (char *fname)
 
   /******* Get number of files and particles from .hierarchy file *******/
 
-  sprintf(hFilename, "%s.hierarchy", fname);
+  enzo::format_to_buf(hFilename, "{}.hierarchy", fname);
   NumPart = 0;
   NumFiles = 0;
   NpartInGrids = (int *) malloc(sizeof(int)*MAXFILES);
   
   if (!(fptr = fopen(hFilename, "r"))) {
-    fprintf(stderr, "enzoFindFiles: Error opening file %s\n", hFilename);
+    enzo::print(stderr, "enzoFindFiles: Error opening file {}\n", hFilename);
     MPI_Finalize();
     exit(1);
   }
 
   if (ThisTask == 0) {
-    printf("enzoFindFiles: parsing hierarchy file ...\n"); 
+    enzo::print("enzoFindFiles: parsing hierarchy file ...\n"); 
     fflush(stdout);
   }
 
   while(fgets(line, 200, fptr) != NULL) {
 
-    sscanf(line, "GridLeftEdge = %f %f %f", GridLeftEdge+0, GridLeftEdge+1, 
-	   GridLeftEdge+2);
-    sscanf(line, "GridRightEdge = %f %f %f", GridRightEdge+0, GridRightEdge+1,
-	   GridRightEdge+2);
-    if (sscanf(line, "NumberOfParticles = %ld", &dummy) == 1) {
+    enzo::read_param_array(line, "GridLeftEdge", GridLeftEdge, 3);
+    enzo::read_param_array(line, "GridRightEdge", GridRightEdge, 3);
+    if (enzo::read_param(line, "NumberOfParticles", dummy) == 1) {
 
       inside = 1;
       for (dim = 0; dim < 3; dim++)
@@ -230,7 +216,7 @@ int enzoFindFiles (char *fname)
   fclose(fptr);
 
   if (ThisTask == 0)
-    fprintf(stdout, "Grids = %ld, NumPart = %" PISYM "\n", NumFiles, NumPart);
+    enzo::print(stdout, "Grids = {}, NumPart = {}\n", NumFiles, NumPart);
 
   // Reduce NpartInGrids array from MAXFILES to NumFiles
   NpartInGrids = (int *) realloc(NpartInGrids, NumFiles * sizeof(int));
@@ -318,29 +304,27 @@ void enzoCountLocalParticles (char *fname, int files)
 
   /******** Get particle counts and levels in each grid ********/
 
-  sprintf(buf, "%s.hierarchy", fname);
+  enzo::format_to_buf(buf, "{}.hierarchy", fname);
   if (!(fptr = fopen(buf, "r"))) {
-    fprintf(stderr, "enzoLoadParticles: error reading file %s\n", buf);
+    enzo::print(stderr, "enzoLoadParticles: error reading file {}\n", buf);
     MPI_Finalize();
     exit(1);
   }
 
   if (ThisTask == 0) {
-    printf("enzoLoadPositions: parsing hierarchy file ...\n"); 
+    enzo::print("enzoLoadPositions: parsing hierarchy file ...\n"); 
     fflush(stdout);
   }
 
   grid = 0;
   while (fgets(line, 200, fptr) != NULL) {
-    if (sscanf(line, "Grid = %d", &dummy) == 1)
+    if (enzo::read_param(line, "Grid", dummy) == 1)
       grid = dummy-1;
-    sscanf(line, "GridStartIndex = %d", &startIndex);
-    sscanf(line, "GridEndIndex = %d", &endIndex);
-    sscanf(line, "GridLeftEdge = %f %f %f", GridLeftEdge+0, GridLeftEdge+1, 
-	   GridLeftEdge+2);
-    sscanf(line, "GridRightEdge = %f %f %f", GridRightEdge+0, GridRightEdge+1,
-	   GridRightEdge+2);
-    if (sscanf(line, "NumberOfParticles = %d", &dummy) == 1) {
+    enzo::read_param(line, "GridStartIndex", startIndex);
+    enzo::read_param(line, "GridEndIndex", endIndex);
+    enzo::read_param_array(line, "GridLeftEdge", GridLeftEdge, 3);
+    enzo::read_param_array(line, "GridRightEdge", GridRightEdge, 3);
+    if (enzo::read_param(line, "NumberOfParticles", dummy) == 1) {
 
       // Calculate and store grid level
       cellWidth = (GridRightEdge[0] - GridLeftEdge[0]) / (endIndex - startIndex + 1);
@@ -353,7 +337,7 @@ void enzoCountLocalParticles (char *fname, int files)
     }
 
 #ifdef USE_HDF5
-    if (sscanf(line, "ParticleFileName = %s", dummy_str) == 1)
+    if (enzo::read_param(line, "ParticleFileName", dummy_str) == 1)
       strcpy(filename[grid], dummy_str);
 #endif
 
@@ -365,10 +349,9 @@ void enzoCountLocalParticles (char *fname, int files)
     GridsInside = 0;
     for (i = 0; i < files; i++)
       GridsInside += inside[i];
-    fprintf(stdout, "enzoCountLocalParticles: reading %d grids ...\n", GridsInside); 
+    enzo::print(stdout, "enzoCountLocalParticles: reading {} grids ...\n", GridsInside); 
     if (GridsInside != files)
-      fprintf(stdout, "enzoCountLocalParticles: excluding %d grids ...\n", 
-	      files-GridsInside);       
+      enzo::print(stdout, "enzoCountLocalParticles: excluding {} grids ...\n", files-GridsInside);       
     fflush(stdout);
   }
 
@@ -376,7 +359,7 @@ void enzoCountLocalParticles (char *fname, int files)
   for(i=0; i<files; i++) {
 
     if (i % (files/20) == 0 && ThisTask == 0) {
-      fprintf(stdout, "Read %d out of %d grids.\n", i, files);
+      enzo::print(stdout, "Read {} out of {} grids.\n", i, files);
       fflush(stdout);
     }
 
@@ -387,9 +370,9 @@ void enzoCountLocalParticles (char *fname, int files)
     }
 
 #ifdef USE_HDF4
-    sprintf(buf,"%s.grid%4.4d",fname,i+1);
+    enzo::format_to_buf(buf, "{}.grid{:04d}", fname, i+1);
     if ((sd_id = SDstart(buf, DFACC_READ)) == FAIL) {
-      fprintf(stderr, "enzoCountLocalParticles: error opening %s\n", buf);
+      enzo::print(stderr, "enzoCountLocalParticles: error opening {}\n", buf);
       MPI_Finalize();
       exit(1);
     }
@@ -407,15 +390,14 @@ void enzoCountLocalParticles (char *fname, int files)
 #endif
 
 #ifdef USE_HDF5
-    sprintf(buf, "Grid%8.8d", i+1);
+    enzo::format_to_buf(buf, "Grid{:08d}", i+1);
     if ((h5_file = H5Fopen(filename[i], H5F_ACC_RDONLY, H5P_DEFAULT)) < 0) {
-      fprintf(stderr, "enzoCountLocalParticles: error opening %s\n", filename[i]);
+      enzo::print(stderr, "enzoCountLocalParticles: error opening {}\n", filename[i]);
       MPI_Finalize();
       exit(1);
     }
     if ((group_id = H5Gopen(h5_file, buf)) < 0) {
-      fprintf(stderr, "enzoCountLoadParticles: error opening %s in %s\n", 
-	      buf, filename[i]);
+      enzo::print(stderr, "enzoCountLoadParticles: error opening {} in {}\n", buf, filename[i]);
       MPI_Finalize();
       exit(1);
     }
@@ -441,8 +423,7 @@ void enzoCountLocalParticles (char *fname, int files)
       // Sometimes when pos = 1, it's deposited in slab = NTask,
       // which doesn't exist.  To avoid this, change pos to zero.
       if (pos[0][n] >= 1.0) {
-	fprintf(stdout, "warning: (grid %d, particle %d) "
-		"x-position = 1, changing to 0!\n", i, n);
+	enzo::print(stdout, "warning: (grid {}, particle {}) x-position = 1, changing to 0!\n", i, n);
 	pos[0][n] = 0.0;
       }
 
@@ -494,7 +475,7 @@ void enzoCountLocalParticles (char *fname, int files)
     error += H5Gclose(group_id);
     error += H5Fclose(h5_file);
     if (error < 0) {
-      fprintf(stderr, "enzoCountLocalParticles: error closing %s\n", filename[i]);
+      enzo::print(stderr, "enzoCountLocalParticles: error closing {}\n", filename[i]);
       MPI_Finalize();
       exit(1);
     }
@@ -547,14 +528,12 @@ void enzoCountLocalParticles (char *fname, int files)
     for (j=0, Noffset[i] = 0; j < i; j++)
       Noffset[i]+= Nslab[j];
 
-  fprintf(stdout, "[proc %d] Nlocal = %d, Nslab = %d, NtoLeft = %d, NtoRight = %d\n",
-	  ThisTask, Nlocal_in_file, Nslab[ThisTask], NtoLeft[ThisTask], 
-	  NtoRight[ThisTask]);
+  enzo::print(stdout, "[proc {}] Nlocal = {}, Nslab = {}, NtoLeft = {}, NtoRight = {}\n", ThisTask, Nlocal_in_file, Nslab[ThisTask], NtoLeft[ThisTask], NtoRight[ThisTask]);
 
   /* Sort particle buffer by slab */
 
   if (ThisTask == 0) {
-    printf("Sorting particle list by slab...\n");
+    enzo::print("Sorting particle list by slab...\n");
     fflush(stdout);
   }
   qsort(Pbuf_local, Nlocal_in_file, ptype_size, compare_slab);
@@ -597,13 +576,12 @@ void MarkInteriorParticles (char *fname, int files)
       3.0-rightEdge[0]-rightEdge[1]-rightEdge[2] <= 0.0) {
 
     if (ThisTask == 0)
-      fprintf(stdout, "MarkInteriorParticles: no static grid. "
-	      "No particles marked.\n");
+      enzo::print(stdout, "MarkInteriorParticles: no static grid. No particles marked.\n");
     return;
   }
 
   if (ThisTask == 0) {
-    fprintf(stdout, "Marking particles in finest grid ...\n");
+    enzo::print(stdout, "Marking particles in finest grid ...\n");
     fflush(stdout);
   }
 
@@ -612,16 +590,16 @@ void MarkInteriorParticles (char *fname, int files)
 #ifdef USE_HDF5
   for (i = 0; i < files; i++)
     filename[i] = (char*) malloc(MAX_FILE_LENGTH);
-  sprintf(buf, "%s.hierarchy", fname);
+  enzo::format_to_buf(buf, "{}.hierarchy", fname);
   if (!(fptr = fopen(buf, "r"))) {
-    fprintf(stderr, "enzoLoadParticles: error reading file %s\n", buf);
+    enzo::print(stderr, "enzoLoadParticles: error reading file {}\n", buf);
     MPI_Finalize();
     exit(1);
   }
   while (fgets(line, 200, fptr) != NULL) {
-    if (sscanf(line, "Grid = %d", &dummy) == 1)
+    if (enzo::read_param(line, "Grid", dummy) == 1)
       grid = dummy-1;
-    if (sscanf(line, "ParticleFileName = %s", dummy_str) == 1)
+    if (enzo::read_param(line, "ParticleFileName", dummy_str) == 1)
       strcpy(filename[grid], dummy_str);
   }
   fclose(fptr);
@@ -652,7 +630,7 @@ void MarkInteriorParticles (char *fname, int files)
   for (i = 0; i < files; i++) {
 
     if (i % (files/20) == 0 && ThisTask == 0) {
-      fprintf(stdout, "Read %d out of %d files.\n", i, files);
+      enzo::print(stdout, "Read {} out of {} files.\n", i, files);
       fflush(stdout);
     }
 
@@ -663,9 +641,9 @@ void MarkInteriorParticles (char *fname, int files)
     }
 
 #ifdef USE_HDF4
-    sprintf(buf, "%s.grid%4.4d", fname, i+1);
+    enzo::format_to_buf(buf, "{}.grid{:04d}", fname, i+1);
     if ((sd_id = SDstart(buf, DFACC_READ)) == FAIL) {
-      fprintf(stderr, "MarkInteriorParticles: error opening %s\n", buf);
+      enzo::print(stderr, "MarkInteriorParticles: error opening {}\n", buf);
       MPI_Finalize();
       exit(1);
     }
@@ -676,15 +654,14 @@ void MarkInteriorParticles (char *fname, int files)
 #endif
 
 #ifdef USE_HDF5
-    sprintf(buf, "Grid%8.8d", i+1);
+    enzo::format_to_buf(buf, "Grid{:08d}", i+1);
     if ((h5_file = H5Fopen(filename[i], H5F_ACC_RDONLY, H5P_DEFAULT)) < 0) {
-      fprintf(stderr, "MarkInteriorParticles: error opening %s\n", filename[i]);
+      enzo::print(stderr, "MarkInteriorParticles: error opening {}\n", filename[i]);
       MPI_Finalize();
       exit(1);
     }
     if ((group_id = H5Gopen(h5_file, buf, H5P_DEFAULT)) < 0) {
-      fprintf(stderr, "MarkInteriorParticles: error opening %s in %s\n", 
-	      buf, filename[i]);
+      enzo::print(stderr, "MarkInteriorParticles: error opening {} in {}\n", buf, filename[i]);
       MPI_Finalize();
       exit(1);
     }
@@ -712,7 +689,7 @@ void MarkInteriorParticles (char *fname, int files)
     error += H5Gclose(group_id);
     error += H5Fclose(h5_file);
     if (error < 0) {
-      fprintf(stderr, "MarkInteriorParticles: error closing %s\n", filename[i]);
+      enzo::print(stderr, "MarkInteriorParticles: error closing {}\n", filename[i]);
       MPI_Finalize();
       exit(1);
     }
@@ -730,9 +707,8 @@ void MarkInteriorParticles (char *fname, int files)
   NumPart -= total_nRemove;
 
   if (ThisTask == 0) {
-    fprintf(stdout, "Adjusted BoxSize to %f kpc\n", BoxSize);
-    fprintf(stdout, "Removed %d particles outside finest grid: NumPart = %d\n", 
-	    NumPart0-NumPart, NumPart);
+    enzo::print(stdout, "Adjusted BoxSize to {:f} kpc\n", BoxSize);
+    enzo::print(stdout, "Removed {} particles outside finest grid: NumPart = {}\n", NumPart0-NumPart, NumPart);
   }
 
 #ifdef USE_HDF5

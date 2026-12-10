@@ -16,15 +16,15 @@ void fcol(FLOAT *x, int n, int m, FILE *log_fptr)
     nrow = nrow+1;
   }
  
-  fprintf(log_fptr, "\n");
+  enzo::print(log_fptr, "\n");
  
   for(j=0;j<n;j=j+m)
   {
     for(i=j;i<min(j+m,n);i++)
     {
-      fprintf(log_fptr, "%12.4e", x[i]);
+      enzo::print(log_fptr, "{:12.4e}", x[i]);
     }
-    fprintf(log_fptr, "\n");
+    enzo::print(log_fptr, "\n");
   }
  
 }

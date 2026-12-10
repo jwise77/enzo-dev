@@ -67,7 +67,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
   GrowthFunction = FORTRAN_NAME(calc_f)(&aye);  /* dlog(D)/dlog(a) */
   ayed           = FORTRAN_NAME(calc_ayed)(&aye);
  
-  if (debug) printf("GrowthFunction: dlog(D+)/dlog(a) = %"GSYM"\n", GrowthFunction);
+  if (debug) enzo::print("GrowthFunction: dlog(D+)/dlog(a) = {:g}\n", GrowthFunction);
  
   // Compute the position of the left corner of the particle grid
  
@@ -88,10 +88,8 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
   }
  
   if (debug) {
-    printf("ParticleSubgridLeftEdge  = %"FSYM" %"FSYM" %"FSYM"\n", LeftEdge[0], LeftEdge[1],
-	   LeftEdge[2]);
-    printf("ParticleSubgridRightEdge = %"FSYM" %"FSYM" %"FSYM"\n", RightEdge[0],
-	   RightEdge[1], RightEdge[2]);
+    enzo::print("ParticleSubgridLeftEdge  = {:f} {:f} {:f}\n", LeftEdge[0], LeftEdge[1], LeftEdge[2]);
+    enzo::print("ParticleSubgridRightEdge = {:f} {:f} {:f}\n", RightEdge[0], RightEdge[1], RightEdge[2]);
   }
  
   /* ------------------------------------------------------------------- */
@@ -111,11 +109,11 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
 #ifdef RH_M
     big = ((long_int) (size)) * ((long_int) (sizeof(FLOAT)));
-    printf("Allocate %lld bytes for ParticleField\n", big);
+    enzo::print("Allocate {} bytes for ParticleField\n", big);
 #endif
  
     if ((ParticleField = new FLOAT[size]) == NULL) {
-      fprintf(stderr, "GenerateRealization: malloc failure (%"ISYM").\n", size);
+      enzo::print(stderr, "GenerateRealization: malloc failure ({}).\n", size);
       exit(EXIT_FAILURE);
     }
  
@@ -126,11 +124,11 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
     if (SubGridParameters) {
       for (dim = 0; dim < Parameters->Rank; dim++) {
 	if (Parameters->MaxDims[dim] != SubGridParameters->MaxDims[dim]) {
-	  fprintf(stderr, "SubGridParameter MaxDims must match.\n");
+	  enzo::print(stderr, "SubGridParameter MaxDims must match.\n");
 	  exit(EXIT_FAILURE);
 	}
 	if (SubGridParameters->StartIndex[dim] % Parameters->ParticleRefinement != 0) {
-	  fprintf(stderr, "SubGrid StartIndex must be divisible by refinement.\n");
+	  enzo::print(stderr, "SubGrid StartIndex must be divisible by refinement.\n");
 	  exit(EXIT_FAILURE);
 	}
  
@@ -144,7 +142,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
 	else
 	  Shift[dim] = 0;
  
-	printf("Shift[%"ISYM"] = %"ISYM"\n", dim, Shift[dim]);
+	enzo::print("Shift[{}] = {}\n", dim, Shift[dim]);
  
 	// Compute start and end indices subgrid region
  
@@ -173,17 +171,15 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
       NumberOfParticles -= ParticlesRemoved;
  
       if (debug)
-	printf("Removing Particle Region = %"ISYM" %"ISYM" %"ISYM" -> %"ISYM" %"ISYM" %"ISYM"\n",
-	       SubStart[0], SubStart[1], SubStart[2],
-	       SubEnd[0], SubEnd[1], SubEnd[2]);
+	enzo::print("Removing Particle Region = {} {} {} -> {} {} {}\n", SubStart[0], SubStart[1], SubStart[2], SubEnd[0], SubEnd[1], SubEnd[2]);
     }
  
-    if (debug) printf("NumberOfParticles = %"ISYM"\n", NumberOfParticles);
+    if (debug) enzo::print("NumberOfParticles = {}\n", NumberOfParticles);
  
       // Loop over dimensions
  
     for (dim = 0; dim < Parameters->Rank; dim++) {
-      if (debug) printf("GenerateRealization: particle dim %"ISYM".\n", dim);
+      if (debug) enzo::print("GenerateRealization: particle dim {}.\n", dim);
  
       /* 1) velocities
 	    -generate the displacement field (f delta_k -i vec(k)/k^2).
@@ -206,7 +202,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
       if (SubGridParameters)
       {
         big = ((long_int) (size) * (long_int) (sizeof(FLOAT)));
-        printf("Allocate %lld bytes for TempField\n", big);
+        enzo::print("Allocate {} bytes for TempField\n", big);
       }
 #endif
  
@@ -248,7 +244,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
         ParticleOffset = 1.0;
 #endif /* SHIFT_FOR_LARS */
  
-      if (debug) printf("ParticleOffset = %"GSYM"\n", ParticleOffset);
+      if (debug) enzo::print("ParticleOffset = {:g}\n", ParticleOffset);
  
       for (k = 0; k < Parameters->ParticleDims[2]; k++)
 	for (j = 0; j < Parameters->ParticleDims[1]; j++) {
@@ -281,7 +277,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
       if (SubGridParameters)
       {
         big = ((long_int) (size) * (long_int) (sizeof(FLOAT)));
-        printf("Allocate %lld bytes for TempField\n", big);
+        enzo::print("Allocate {} bytes for TempField\n", big);
       }
 #endif
  
@@ -373,17 +369,17 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
 #ifdef RH_M
     big = ((long_int) (size) * (long_int) (sizeof(FLOAT)));
-    printf("Allocate %lld bytes for GridField\n", big);
+    enzo::print("Allocate {} bytes for GridField\n", big);
 #endif
  
     if ((GridField = new FLOAT[size]) == NULL) {
-      fprintf(stderr, "GenerateRealization: malloc failure (%"ISYM").\n", size);
+      enzo::print(stderr, "GenerateRealization: malloc failure ({}).\n", size);
       exit(EXIT_FAILURE);
     }
  
     /* 1) density (add one and multiply by mean density). */
  
-    if (debug) printf("Generating grid densities.\n");
+    if (debug) enzo::print("Generating grid densities.\n");
     GenerateField(Parameters->Rank, Parameters->GridDims,
 		  Parameters->MaxDims, Parameters->WaveNumberCutoff,
 		  GridField, 0, Parameters->NewCenter,
@@ -400,13 +396,13 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
                Parameters->EndIndexInNewCenterTopGridSystem,
                Parameters->RootGridDims);
  
-    if (dump_ok) fprintf(dumpfile, "Density, size=%"ISYM"\n", size);
+    if (dump_ok) enzo::print(dumpfile, "Density, size={}\n", size);
     if (dump_ok) fcol(GridField, size, 8, dumpfile);
  
     /* 2) velocities. */
  
     for (dim = 0; dim < Parameters->Rank; dim++) {
-      if (debug) printf("GenerateRealization: grid velocity dim %"ISYM".\n", dim);
+      if (debug) enzo::print("GenerateRealization: grid velocity dim {}.\n", dim);
  
       /* 1) velocities
 	    -generate the displacement field (f delta_k -i vec(k)/k^2).

@@ -71,7 +71,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   ParticleDensity = new float[TotalNumber];
   ParticleVolume = new float[TotalNumber];
   if (ParticleVolume == NULL) {
-    fprintf(stderr, "malloc problem (out of memory?)\n");
+    enzo::print(stderr, "malloc problem (out of memory?)\n");
     return FAIL;
   }
 
@@ -79,14 +79,14 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
 
   LevelHierarchyEntry *Temp;
   int ParticleCount = 0;
-  if (debug) printf("->computing special clumping factor\n");
+  if (debug) enzo::print("->computing special clumping factor\n");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     Temp = LevelArray[level];
     while (Temp != NULL) {
       if (Temp->GridData->CollectParticleInfo(SphereCenter, SphereRadius, 
 		                   &ParticleCount, ParticleRadius, 
 				   ParticleDensity, ParticleVolume) == FAIL) {
-	fprintf(stderr, "Error in grid->AnalyzeClusterCollectParticleInfo\n");
+	enzo::print(stderr, "Error in grid->AnalyzeClusterCollectParticleInfo\n");
 	return FAIL;
       }
       Temp = Temp->NextGridThisLevel;
@@ -94,8 +94,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   }
 
   if (debug)
-    printf("TotalNumberOfParticles = %" ISYM " ParticleCount = %" ISYM "\n",
-	   TotalNumber, ParticleCount);
+    enzo::print("TotalNumberOfParticles = {} ParticleCount = {}\n", TotalNumber, ParticleCount);
 
   /* Sort particles by radius. */
 
@@ -112,7 +111,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   if (ComovingCoordinates) {
     if (CosmologyComputeExpansionFactor(LevelArray[0]->GridData->ReturnTime(),
 					&a, &dadt) == FAIL) {
-      fprintf(stderr, "Error in ComputeExpansionFactor.\n");
+      enzo::print(stderr, "Error in ComputeExpansionFactor.\n");
       return FAIL;
     }
 
@@ -172,7 +171,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   strcat(ClumpingName, ".ClumpingFactor");
   FILE *fptr = fopen(ClumpingName, "w");
   float VolumeShell, Clump, MeanClump = 0, TotalMass = 0;
-  fprintf(fptr, "# bin #   radius    delta    density  density^2  volume1  volume2  f_clump  # points\n");
+  enzo::print(fptr, "# bin #   radius    delta    density  density^2  volume1  volume2  f_clump  # points\n");
   for (j = 0; j < NUMBER_OF_BINS; j++) 
     if (BinNumber[j] > 0) {
       VolumeShell = 4.0/3.0*pi*pow(BinRadius[j], 3);
@@ -186,13 +185,10 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
 	MeanClump += Clump * Mass;
 	TotalMass += Mass;
       }
-      fprintf(fptr, "%" ISYM " %g %g %g %g %g %g %g %" ISYM "\n", j, BinRadius[j],
-	      BinDelta[j], BinDensity[j]*MeanToCriticalDensityRatio,
-	      BinDensity2[j]*pow(MeanToCriticalDensityRatio, 2),
-	      BinVolume[j], VolumeShell, Clump, BinNumber[j]);
+      enzo::print(fptr, "{} {:g} {:g} {:g} {:g} {:g} {:g} {:g} {}\n", j, BinRadius[j], BinDelta[j], BinDensity[j]*MeanToCriticalDensityRatio, BinDensity2[j]*pow(MeanToCriticalDensityRatio, 2), BinVolume[j], VolumeShell, Clump, BinNumber[j]);
     }
   MeanClump = MeanClump/TotalMass;
-  fprintf(fptr, "# mean clumping within r500 = %g\n", MeanClump);
+  enzo::print(fptr, "# mean clumping within r500 = {:g}\n", MeanClump);
   fclose(fptr);
 
   return SUCCESS;

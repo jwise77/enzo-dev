@@ -135,7 +135,7 @@ Eint32 main(Eint32 argc, char *argv[])
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
   MPI_Get_processor_name(proc_name, &lname);
 
-  fprintf(stderr, "Proc %d of %d is %s\n", mpi_rank, mpi_size, proc_name);
+  enzo::print(stderr, "Proc {} of {} is {}\n", mpi_rank, mpi_size, proc_name);
 
  
   ncpu = mpi_size;
@@ -183,9 +183,9 @@ Eint32 main(Eint32 argc, char *argv[])
       PPin = argv[2];
       PVin = argv[3];
       if ( mpi_rank == 0 ) {
-        printf("Input arg %s should be pv\n", argin);
-        printf("PPin = %s\n", PPin);
-        printf("PVin = %s\n", PVin);
+        enzo::print("Input arg {} should be pv\n", argin);
+        enzo::print("PPin = {}\n", PPin);
+        enzo::print("PVin = {}\n", PVin);
       }
     }
   }
@@ -200,10 +200,10 @@ Eint32 main(Eint32 argc, char *argv[])
       PVin = argv[3];
       PMin = argv[4];
       if ( mpi_rank == 0 ) {
-        printf("Input arg %s should be pvm\n", argin);
-        printf("PPin = %s\n", PPin);
-        printf("PVin = %s\n", PVin);
-        printf("PMin = %s\n", PMin);
+        enzo::print("Input arg {} should be pvm\n", argin);
+        enzo::print("PPin = {}\n", PPin);
+        enzo::print("PVin = {}\n", PVin);
+        enzo::print("PMin = {}\n", PMin);
       }
     }
 
@@ -215,10 +215,10 @@ Eint32 main(Eint32 argc, char *argv[])
       PVin = argv[3];
       PTin = argv[4];
       if ( mpi_rank == 0 ) {
-        printf("Input arg %s should be pvt\n", argin);
-        printf("PPin = %s\n", PPin);
-        printf("PVin = %s\n", PVin);
-        printf("PTin = %s\n", PTin);
+        enzo::print("Input arg {} should be pvt\n", argin);
+        enzo::print("PPin = {}\n", PPin);
+        enzo::print("PVin = {}\n", PVin);
+        enzo::print("PTin = {}\n", PTin);
       }
     }
 
@@ -235,11 +235,11 @@ Eint32 main(Eint32 argc, char *argv[])
       PMin = argv[4];
       PTin = argv[5];
       if ( mpi_rank == 0 ) {
-        printf("Input arg %s should be pvmt\n", argin);
-        printf("PPin = %s\n", PPin);
-        printf("PVin = %s\n", PVin);
-        printf("PMin = %s\n", PMin);
-        printf("PTin = %s\n", PTin);
+        enzo::print("Input arg {} should be pvmt\n", argin);
+        enzo::print("PPin = {}\n", PPin);
+        enzo::print("PVin = {}\n", PVin);
+        enzo::print("PMin = {}\n", PMin);
+        enzo::print("PTin = {}\n", PTin);
       }
     }
 
@@ -252,11 +252,11 @@ Eint32 main(Eint32 argc, char *argv[])
       PTin = argv[4];
       PMin = argv[5];
       if ( mpi_rank == 0 ) {
-        printf("Input arg %s should be pvtm\n", argin);
-        printf("PPin = %s\n", PPin);
-        printf("PVin = %s\n", PVin);
-        printf("PMin = %s\n", PMin);
-        printf("PTin = %s\n", PTin);
+        enzo::print("Input arg {} should be pvtm\n", argin);
+        enzo::print("PPin = {}\n", PPin);
+        enzo::print("PVin = {}\n", PVin);
+        enzo::print("PMin = {}\n", PMin);
+        enzo::print("PTin = {}\n", PTin);
       }
     }
 
@@ -266,26 +266,26 @@ Eint32 main(Eint32 argc, char *argv[])
 
   if (mode == 0) {
     if ( mpi_rank == 0 ) {
-      printf("Error: no matching keys\n");
+      enzo::print("Error: no matching keys\n");
     }
   }
 
   if (mode > 0) {
     if ( mpi_rank == 0 ) {
-      printf("Read Position\n");
-      printf("Read Velocity\n");
+      enzo::print("Read Position\n");
+      enzo::print("Read Velocity\n");
     }
   }
 
   if ((mode == 2) || (mode == 4)) {
     if ( mpi_rank == 0 ) {
-      printf("Read Mass\n");
+      enzo::print("Read Mass\n");
     }
   }
 
   if ((mode == 3) || (mode == 4)) {
     if ( mpi_rank == 0 ) {
-      printf("Read Type\n");
+      enzo::print("Read Type\n");
     }
   }
 
@@ -305,7 +305,7 @@ Eint32 main(Eint32 argc, char *argv[])
     lex = strlen(Extension);
   }
  
-  sprintf(pid, "%"TASK_TAG_FORMAT""ISYM, jcpu);
+  enzo::format_to_buf(pid, "{:04d}", jcpu);
  
   char *pgname = new char[MAX_LINE_LENGTH];
   strcpy(pgname, "PGlog");
@@ -349,89 +349,89 @@ Eint32 main(Eint32 argc, char *argv[])
   file_type_id = HDF5_FILE_R8;
  
   file_id = H5Fopen(PPin, H5F_ACC_RDONLY, H5P_DEFAULT);
-    if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PPin);
+    if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PPin);
     assert( file_id != h5_error );
  
   dset_id = H5Dopen(file_id, PPin);
-    if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PPin);
+    if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PPin);
     assert( dset_id != h5_error );
  
   attr_id = H5Aopen_name(dset_id, "Component_Rank");
-    if (io_log) fprintf(log, "H5Aopen with Name = Component_Rank\n");
+    if (io_log) enzo::print(log, "H5Aopen with Name = Component_Rank\n");
     assert( attr_id != h5_error );
  
   h5_status = H5Aread(attr_id, HDF5_INT, &ParticleRank);
-    if (io_log) fprintf(log, "H5Aread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Aclose(attr_id);
-    if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   attr_id = H5Aopen_name(dset_id, "Component_Size");
-   if (io_log) fprintf(log, "H5Aopen with Name = Component_Size\n");
+   if (io_log) enzo::print(log, "H5Aopen with Name = Component_Size\n");
    assert( attr_id != h5_error );
  
   h5_status = H5Aread(attr_id, HDF5_INT, &TotalParticleCount);
-    if (io_log) fprintf(log, "H5Aread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Aclose(attr_id);
-    if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   attr_count = 3;
  
   attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
     assert( attr_dsp_id != h5_error );
  
   attr_id = H5Aopen_name(dset_id, "TopGridStart");
-   if (io_log) fprintf(log, "H5Aopen with Name = TopGridStart\n");
+   if (io_log) enzo::print(log, "H5Aopen with Name = TopGridStart\n");
    assert( attr_id != h5_error );
  
   h5_status = H5Aread(attr_id, HDF5_INT, Starts);
-    if (io_log) fprintf(log, "H5Aread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Aclose(attr_id);
-    if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   attr_id = H5Aopen_name(dset_id, "TopGridEnd");
-   if (io_log) fprintf(log, "H5Aopen with Name = TopGridEnd\n");
+   if (io_log) enzo::print(log, "H5Aopen with Name = TopGridEnd\n");
    assert( attr_id != h5_error );
  
   h5_status = H5Aread(attr_id, HDF5_INT, Ends);
-    if (io_log) fprintf(log, "H5Aread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Aclose(attr_id);
-    if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   attr_id = H5Aopen_name(dset_id, "TopGridDims");
-   if (io_log) fprintf(log, "H5Aopen with Name = TopGridDims\n");
+   if (io_log) enzo::print(log, "H5Aopen with Name = TopGridDims\n");
    assert( attr_id != h5_error );
  
   h5_status = H5Aread(attr_id, HDF5_INT, TopGridDims);
-    if (io_log) fprintf(log, "H5Aread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Aclose(attr_id);
-    if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(attr_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   // Divide particles among cpus and introduce fake particles
@@ -456,8 +456,7 @@ Eint32 main(Eint32 argc, char *argv[])
     Fakes = FakeParticleCount - TotalParticleCount;
   }
  
-  fprintf(stderr, "PROC %"ISYM" : ParticlesPerCPU = %"ISYM", FakeParticleCount = %"ISYM", Fakes = %"ISYM"\n",
-          jcpu, ParticlesPerCPU, FakeParticleCount, Fakes);
+  enzo::print(stderr, "PROC {} : ParticlesPerCPU = {}, FakeParticleCount = {}, Fakes = {}\n", jcpu, ParticlesPerCPU, FakeParticleCount, Fakes);
  
  
  
@@ -493,16 +492,16 @@ Eint32 main(Eint32 argc, char *argv[])
   }
 
   if ( jcpu == 0 ) {
-    fprintf(stderr, "NumberOfGrids = %"ISYM"\n", ngrids);
-    fprintf(stderr, "ENZO_layout %"ISYM" x %"ISYM" x %"ISYM"\n", enzo_layout[0], enzo_layout[1], enzo_layout[2]);
+    enzo::print(stderr, "NumberOfGrids = {}\n", ngrids);
+    enzo::print(stderr, "ENZO_layout {} x {} x {}\n", enzo_layout[0], enzo_layout[1], enzo_layout[2]);
   }
  
-  fprintf(log, "NumberOfGrids = %"ISYM"\n", ngrids);
-  fprintf(log, "ENZO_layout %"ISYM" %"ISYM" %"ISYM"\n", enzo_layout[0], enzo_layout[1], enzo_layout[2]);
+  enzo::print(log, "NumberOfGrids = {}\n", ngrids);
+  enzo::print(log, "ENZO_layout {} {} {}\n", enzo_layout[0], enzo_layout[1], enzo_layout[2]);
  
-  fprintf(log, "TopGridDims = %"ISYM" %"ISYM" %"ISYM"\n", TopGridDims[0], TopGridDims[1], TopGridDims[2]);
-  fprintf(log, "TopGridStart = %"ISYM" %"ISYM" %"ISYM"\n", Starts[0], Starts[1], Starts[2]);
-  fprintf(log, "TopGridEnd = %"ISYM" %"ISYM" %"ISYM"\n", Ends[0], Ends[1], Ends[2]);
+  enzo::print(log, "TopGridDims = {} {} {}\n", TopGridDims[0], TopGridDims[1], TopGridDims[2]);
+  enzo::print(log, "TopGridStart = {} {} {}\n", Starts[0], Starts[1], Starts[2]);
+  enzo::print(log, "TopGridEnd = {} {} {}\n", Ends[0], Ends[1], Ends[2]);
  
   for (dim = 0; dim < rank; dim++)
   {
@@ -543,7 +542,7 @@ Eint32 main(Eint32 argc, char *argv[])
         k = m;
       // coordinate to rank check
         m = ((i*b*c) + j*c) + k;
-        fprintf(log,"Grid %"ISYM"  {%"ISYM" %"ISYM" %"ISYM"}  %"ISYM"\n",n,i,j,k,m);
+        enzo::print(log, "Grid {}  {{{} {} {}}}  {}\n", n, i, j, k, m);
  
         Left[0] =  x0 + dx * (double) ii;
         Right[0] = x0 + dx * (double) (ii+1);
@@ -561,7 +560,7 @@ Eint32 main(Eint32 argc, char *argv[])
         GridRight[jcpu][2] = Right[2];
  
         for (m = 0; m < rank; m++)
-          fprintf(log, "Grid %"ISYM"    Left   %16.8"FSYM"   Right  %16.8"FSYM"\n", gridcounter, Left[m], Right[m]);
+          enzo::print(log, "Grid {}    Left   {:16.8f}   Right  {:16.8f}\n", gridcounter, Left[m], Right[m]);
  
         }
  
@@ -631,16 +630,16 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
     file_acc_template = H5P_DEFAULT;
-      if (io_log) fprintf(log, "Default file_access_template\n");
+      if (io_log) enzo::print(log, "Default file_access_template\n");
 
 #endif
  
     file_id = H5Fopen(PPin, H5F_ACC_RDONLY, file_acc_template);
-      if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PPin);
+      if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PPin);
       assert( file_id != h5_error );
  
     dset_id = H5Dopen(file_id, PPin);
-      if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PPin);
+      if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PPin);
       assert( dset_id != h5_error );
  
     mem_offset = 0;
@@ -653,15 +652,15 @@ Eint32 main(Eint32 argc, char *argv[])
     }
  
     mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
       assert( mem_dsp_id != h5_error );
  
     h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-      if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
       assert( file_dsp_id != h5_error );
  
     slab_offset[0] = dim;   // x,y,z
@@ -678,7 +677,7 @@ Eint32 main(Eint32 argc, char *argv[])
     }
  
     h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-      if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
       assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -694,7 +693,7 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
     xfer_prop_list = H5P_DEFAULT;
-      if (io_log) fprintf(log, "Default xfer_prop_list\n");
+      if (io_log) enzo::print(log, "Default xfer_prop_list\n");
 
 #endif
  
@@ -710,19 +709,19 @@ Eint32 main(Eint32 argc, char *argv[])
 #endif
  
     h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(mem_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Fclose(file_id);
-      if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
       assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -744,14 +743,14 @@ Eint32 main(Eint32 argc, char *argv[])
  
     if (io_log_d)
     {
-          fprintf(log, "Proc %"ISYM" Dim %"ISYM"\n", jcpu, dim);
+          enzo::print(log, "Proc {} Dim {}\n", jcpu, dim);
           for ( i = 0; i < ParticlesPerCPU; i++ )
           {
-            fprintf(log, "%8.4"FSYM, buff[0][i]);
+            enzo::print(log, "{:8.4f}", buff[0][i]);
             if ( ((i+1) % 16) == 0 )
-              fprintf(log, "\n");
+              enzo::print(log, "\n");
           }
-          fprintf(log, "\n");
+          enzo::print(log, "\n");
     }
  
  
@@ -761,7 +760,7 @@ Eint32 main(Eint32 argc, char *argv[])
     nextnode = (thisnode+1) % ncpu;
     prevnode = (thisnode-1+ncpu) % ncpu;
  
-    fprintf(log, "P:  %"ISYM" %"ISYM" %"ISYM"\n", prevnode, thisnode, nextnode);
+    enzo::print(log, "P:  {} {} {}\n", prevnode, thisnode, nextnode);
  
     stype = 30000+thisnode;
     rtype = 30000+prevnode;
@@ -792,7 +791,7 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //    ier = MPI_Irecv( buff[j], ParticlesPerCPU, MPI_DOUBLE, nextnode, ltype, MPI_COMM_WORLD, req1 );
     ier = MPI_Irecv( buff[j], Count, Type, Source, Tag, MPI_COMM_WORLD, req1 );
-    if (io_log) fprintf(log, "IRECV proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, j, ier);
+    if (io_log) enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
  
     Count = ParticlesPerCPU;
     Dest = prevnode;
@@ -801,11 +800,11 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //    ier = MPI_Isend( buff[i], ParticlesPerCPU, MPI_DOUBLE, prevnode, stype, MPI_COMM_WORLD, req2 );
     ier = MPI_Isend( buff[i], Count, Type, Dest, Tag, MPI_COMM_WORLD, req2 );
-    if (io_log) fprintf(log, "SEND proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, i, ier);
+    if (io_log) enzo::print(log, "SEND proc {} buffer[{}] err {}\n", thisnode, i, ier);
  
     // work on buff[i]
  
-    if (io_log) fprintf(log, "WORK on buffer[%"ISYM"]\n", i);
+    if (io_log) enzo::print(log, "WORK on buffer[{}]\n", i);
  
 /*
     if (io_log_d)
@@ -831,8 +830,8 @@ Eint32 main(Eint32 argc, char *argv[])
     ipc = ipc * ParticlesPerCPU;
     jpc = ipc + ParticlesPerCPU - 1;
  
-    if (io_log) fprintf(log, "ipc = %"ISYM" to %"ISYM"\n", ipc, jpc);
-    if (io_log) fprintf(log, "left %6.4"FSYM", right %6.4"FSYM"\n", Left[dim], Right[dim]);
+    if (io_log) enzo::print(log, "ipc = {} to {}\n", ipc, jpc);
+    if (io_log) enzo::print(log, "left {:6.4f}, right {:6.4f}\n", Left[dim], Right[dim]);
  
     for (ic = 0; ic < ParticlesPerCPU; ic++)
     {
@@ -840,13 +839,13 @@ Eint32 main(Eint32 argc, char *argv[])
  
       if ( dpos == Left[dim] )
       {
-         fprintf(stderr, "Particle on left boundary [%"ISYM"] [%"ISYM"] %16.8"FSYM"\n", i, ic, buff[i][ic]);
+         enzo::print(stderr, "Particle on left boundary [{}] [{}] {:16.8f}\n", i, ic, buff[i][ic]);
          hits = hits + 1;
       }
  
       if ( dpos == Right[dim] )
       {
-         fprintf(stderr, "Particle on right boundary [%"ISYM"] [%"ISYM"] %16.8"FSYM"\n", i, ic, buff[i][ic]);
+         enzo::print(stderr, "Particle on right boundary [{}] [{}] {:16.8f}\n", i, ic, buff[i][ic]);
          hits = hits + 1;
       }
  
@@ -877,9 +876,9 @@ Eint32 main(Eint32 argc, char *argv[])
 */
 
     ier = MPI_Wait( req2, stat );
-    if (io_log) fprintf(log, "WAIT2 proc %"ISYM" err %"ISYM"\n", thisnode, ier);
+    if (io_log) enzo::print(log, "WAIT2 proc {} err {}\n", thisnode, ier);
     ier = MPI_Wait( req1, stat );
-    if (io_log) fprintf(log, "WAIT1 proc %"ISYM" err %"ISYM"\n", thisnode, ier);
+    if (io_log) enzo::print(log, "WAIT1 proc {} err {}\n", thisnode, ier);
  
     MPI_Barrier(MPI_COMM_WORLD);
  
@@ -889,7 +888,7 @@ Eint32 main(Eint32 argc, char *argv[])
  
   End_Wall_Time = MPI_Wtime();
   Total_Wall_Time = End_Wall_Time - Start_Wall_Time;
-  printf("%"ISYM": %16.8"FSYM" %16.8"FSYM" %16.8"FSYM"\n", jcpu, Start_Wall_Time, End_Wall_Time, Total_Wall_Time);
+  enzo::print("{}: {:16.8f} {:16.8f} {:16.8f}\n", jcpu, Start_Wall_Time, End_Wall_Time, Total_Wall_Time);
  
  
  
@@ -915,19 +914,19 @@ Eint32 main(Eint32 argc, char *argv[])
       XMask = 0;
     if (io_log_d)
     {
-      fprintf(log, "%1"ISYM, XMask);
+      enzo::print(log, "{:1d}", XMask);
       if ( ((i+1) % 128) == 0 )
       {
-        fprintf(log, "\n");
+        enzo::print(log, "\n");
       }
     }
     NumberOfParticles += XMask;
   }
  
   if (io_log_d)
-    fprintf(log, "\n");
+    enzo::print(log, "\n");
  
-  fprintf(log, "Grid %"ISYM":  NumberOfParticles %"ISYM"\n", jcpu, NumberOfParticles);
+  enzo::print(log, "Grid {}:  NumberOfParticles {}\n", jcpu, NumberOfParticles);
  
 /*
   if (io_log_d)
@@ -949,7 +948,7 @@ Eint32 main(Eint32 argc, char *argv[])
 
   if (mode > 0) {
  
-  if (io_log) fprintf(log, "Read particle positions under bit mask\n");
+  if (io_log) enzo::print(log, "Read particle positions under bit mask\n");
  
 //  double *outbuff = NULL;
  
@@ -978,16 +977,16 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
   file_acc_template = H5P_DEFAULT;
-    if (io_log) fprintf(log, "Default file_acc_template\n");
+    if (io_log) enzo::print(log, "Default file_acc_template\n");
 
 #endif
  
   file_id = H5Fopen(PPin, H5F_ACC_RDONLY, file_acc_template);
-    if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PPin);
+    if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PPin);
     assert( file_id != h5_error );
  
   dset_id = H5Dopen(file_id, PPin);
-    if (io_log) fprintf(log, "H5Dopen with name = %s\n", PPin);
+    if (io_log) enzo::print(log, "H5Dopen with name = {}\n", PPin);
     assert( dset_id != h5_error );
  
   mem_offset = 0;
@@ -1000,15 +999,15 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
   h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
-   if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+   if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
    assert( file_dsp_id != h5_error );
  
   slab_offset[0] = dim;   // x,y,z
@@ -1025,7 +1024,7 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1041,12 +1040,12 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
   xfer_prop_list = H5P_DEFAULT;
-    if (io_log) fprintf(log, "Default xfer_prop_list\n");
+    if (io_log) enzo::print(log, "Default xfer_prop_list\n");
 
 #endif
  
   h5_status = H5Dread(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, buff[0]);
-    if (io_log) fprintf(log, "H5Dread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dread: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1058,19 +1057,19 @@ Eint32 main(Eint32 argc, char *argv[])
 #endif
  
   h5_status = H5Sclose(file_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(mem_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1120,7 +1119,7 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //  ier = MPI_Irecv( buff[j], ParticlesPerCPU, MPI_DOUBLE, nextnode, ltype, MPI_COMM_WORLD, req1 );
   ier = MPI_Irecv( buff[j], Count, Type, Source, Tag, MPI_COMM_WORLD, req1 );
-  if (io_log) fprintf(log, "IRECV proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, j, ier);
+  if (io_log) enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
  
   Count = ParticlesPerCPU;
   Dest = prevnode;
@@ -1129,11 +1128,11 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //  ier = MPI_Isend( buff[i], ParticlesPerCPU, MPI_DOUBLE, prevnode, stype, MPI_COMM_WORLD, req2 );
   ier = MPI_Isend( buff[i], Count, Type, Dest, Tag, MPI_COMM_WORLD, req2 );
-  if (io_log) fprintf(log, "SEND proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, i, ier);
+  if (io_log) enzo::print(log, "SEND proc {} buffer[{}] err {}\n", thisnode, i, ier);
  
   // work on buff[i]
  
-  if (io_log) fprintf(log, "K = %"ISYM", IBLK = %"ISYM"\n", k, iblk);
+  if (io_log) enzo::print(log, "K = {}, IBLK = {}\n", k, iblk);
  
   if ( iblk > -1 && iblk < ncpu )
   {
@@ -1143,7 +1142,7 @@ Eint32 main(Eint32 argc, char *argv[])
     ipc = ipc * ParticlesPerCPU;
     jpc = ipc + ParticlesPerCPU - 1;
  
-    if (io_log) fprintf(log, "  ipc = %"ISYM" to %"ISYM"\n", ipc, jpc);
+    if (io_log) enzo::print(log, "  ipc = {} to {}\n", ipc, jpc);
  
     for (ic = 0; ic < ParticlesPerCPU; ic++)
     {
@@ -1169,21 +1168,21 @@ Eint32 main(Eint32 argc, char *argv[])
   ier = MPI_Wait( req2, stat ); 
   ier = MPI_Wait( req1, stat );
  
-  if (io_log) fprintf(log, "WAIT proc %"ISYM" err %"ISYM"\n", thisnode, ier);
+  if (io_log) enzo::print(log, "WAIT proc {} err {}\n", thisnode, ier);
  
   } // end loop over rings
  
-  fprintf(log, "L %8.4"FSYM"  R %8.4"FSYM"\n", GridLeft[jcpu][dim], GridRight[jcpu][dim]);
+  enzo::print(log, "L {:8.4f}  R {:8.4f}\n", GridLeft[jcpu][dim], GridRight[jcpu][dim]);
  
   if (io_log_d)
   {
     for (i = 0; i < NumberOfParticles; i++)
     {
-      fprintf(log, "%8.4"FSYM, outbuff[i]);
+      enzo::print(log, "{:8.4f}", outbuff[i]);
       if ( ((i+1) % 16) == 0 )
-        fprintf(log, "\n");
+        enzo::print(log, "\n");
     }
-    fprintf(log, "\n");
+    enzo::print(log, "\n");
   }
  
   Slab_Rank = 2;
@@ -1216,11 +1215,11 @@ Eint32 main(Eint32 argc, char *argv[])
   // 1D memory model
  
   mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
   h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   // Data in the file is (1+Rank)D with Npart components per grid point.
@@ -1241,124 +1240,124 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
     assert( file_dsp_id != h5_error );
  
   h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   if ( dim == 0 )
   {
     file_id = H5Fcreate(PPos, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Fcreate with name = %s\n", PPos);
+      if (io_log) enzo::print(log, "H5Fcreate with name = {}\n", PPos);
       assert( file_id != h5_error );
  
     dset_id =  H5Dcreate(file_id, PPos, file_type_id, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Dcreate with Name = %s\n", PPos);
+      if (io_log) enzo::print(log, "H5Dcreate with Name = {}\n", PPos);
       assert( dset_id != h5_error );
  
     attr_count = 1;
  
     attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
     attr_id = H5Acreate(dset_id, "NumberOfParticles", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = NumberOfParticles\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_INT, &NumberOfParticles);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_id = H5Acreate(dset_id, "TotalParticleCount", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = TotalParticleCount\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_INT, &TotalParticleCount);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(attr_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_count = 3;
  
     attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
     attr_id = H5Acreate(dset_id, "GridLeft", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = GridLeft\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = GridLeft\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_R8, Left);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_id = H5Acreate(dset_id, "GridRight", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = GridRight\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = GridRight\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_R8, Right);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(attr_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
   }
   else
   {
     file_id = H5Fopen(PPos, H5F_ACC_RDWR, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PPos);
+      if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PPos);
       assert( file_id != h5_error );
  
     dset_id =  H5Dopen(file_id, PPos);
-      if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PPos);
+      if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PPos);
       assert( dset_id != h5_error );
   }
  
   if ( NumberOfParticles > 0 )
   {
     h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, outbuff);
-      if (io_log) fprintf(log, "H5Dwrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Dwrite: {}\n", h5_status);
       assert( h5_status != h5_error );
   }
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(mem_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(file_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
  
@@ -1371,7 +1370,7 @@ Eint32 main(Eint32 argc, char *argv[])
 
   if (mode > 0) {
  
-  if (io_log) fprintf(log, "Read particle velocities under bit mask\n");
+  if (io_log) enzo::print(log, "Read particle velocities under bit mask\n");
  
   for (dim = 0; dim < rank; dim++)
   {
@@ -1396,16 +1395,16 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
   file_acc_template = H5P_DEFAULT;
-    if (io_log) fprintf(log, "Default file_access_template\n");
+    if (io_log) enzo::print(log, "Default file_access_template\n");
 
 #endif
  
   file_id = H5Fopen(PVin, H5F_ACC_RDONLY, file_acc_template);
-    if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PVin);
+    if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PVin);
     assert( file_id != h5_error );
  
   dset_id = H5Dopen(file_id, PVin);
-    if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PVin);
+    if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PVin);
     assert( dset_id != h5_error );
  
   mem_offset = 0;
@@ -1418,15 +1417,15 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
   h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
     assert( file_dsp_id != h5_error );
  
   slab_offset[0] = dim;   // x,y,z
@@ -1443,7 +1442,7 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1459,12 +1458,12 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
   xfer_prop_list = H5P_DEFAULT;
-   if (io_log) fprintf(log, "Default xfer_prop_list\n");
+   if (io_log) enzo::print(log, "Default xfer_prop_list\n");
 
 #endif
  
   h5_status = H5Dread(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, buff[0]);
-    if (io_log) fprintf(log, "H5Dread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dread: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1476,19 +1475,19 @@ Eint32 main(Eint32 argc, char *argv[])
 #endif
  
   h5_status = H5Sclose(file_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(mem_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1539,7 +1538,7 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //  ier = MPI_Irecv( buff[j], ParticlesPerCPU, MPI_DOUBLE, nextnode, ltype, MPI_COMM_WORLD, req1 );
   ier = MPI_Irecv( buff[j], Count, Type, Source, Tag, MPI_COMM_WORLD, req1 );
-  if (io_log) fprintf(log, "IRECV proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, j, ier);
+  if (io_log) enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
  
   Count = ParticlesPerCPU;
   Dest = prevnode;
@@ -1547,11 +1546,11 @@ Eint32 main(Eint32 argc, char *argv[])
   Type = MPI_DOUBLE;
  
   ier = MPI_Isend( buff[i], ParticlesPerCPU, MPI_DOUBLE, prevnode, stype, MPI_COMM_WORLD, req2 );
-  if (io_log) fprintf(log, "SEND proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, i, ier);
+  if (io_log) enzo::print(log, "SEND proc {} buffer[{}] err {}\n", thisnode, i, ier);
  
   // work on buff[i]
  
-  if (io_log) fprintf(log, "K = %"ISYM", IBLK = %"ISYM"\n", k, iblk);
+  if (io_log) enzo::print(log, "K = {}, IBLK = {}\n", k, iblk);
  
   if ( iblk > -1 && iblk < ncpu )
   {
@@ -1561,7 +1560,7 @@ Eint32 main(Eint32 argc, char *argv[])
     ipc = ipc * ParticlesPerCPU;
     jpc = ipc + ParticlesPerCPU - 1;
  
-    if (io_log) fprintf(log, "  ipc = %"ISYM" to %"ISYM"\n", ipc, jpc);
+    if (io_log) enzo::print(log, "  ipc = {} to {}\n", ipc, jpc);
  
     for (ic = 0; ic < ParticlesPerCPU; ic++)
     {
@@ -1587,21 +1586,21 @@ Eint32 main(Eint32 argc, char *argv[])
   ier = MPI_Wait( req2, stat ); 
   ier = MPI_Wait( req1, stat );
  
-  if (io_log) fprintf(log, "WAIT proc %"ISYM" err %"ISYM"\n", thisnode, ier);
+  if (io_log) enzo::print(log, "WAIT proc {} err {}\n", thisnode, ier);
  
   } // end loop over rings
  
-  fprintf(log, "L %8.4"FSYM"  R %8.4"FSYM"\n", GridLeft[jcpu][dim], GridRight[jcpu][dim]);
+  enzo::print(log, "L {:8.4f}  R {:8.4f}\n", GridLeft[jcpu][dim], GridRight[jcpu][dim]);
  
   if (io_log_d)
   {
     for (i = 0; i < NumberOfParticles; i++)
     {
-      fprintf(log, "%8.4"FSYM, outbuff[i]);
+      enzo::print(log, "{:8.4f}", outbuff[i]);
       if ( ((i+1) % 16) == 0 )
-        fprintf(log, "\n");
+        enzo::print(log, "\n");
     }
-    fprintf(log, "\n");
+    enzo::print(log, "\n");
   }
  
   Slab_Rank = 2;
@@ -1634,11 +1633,11 @@ Eint32 main(Eint32 argc, char *argv[])
   // 1D memory model
  
   mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
   h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   // Data in the file is (1+Rank)D with Npart components per grid point.
@@ -1659,100 +1658,100 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
-   if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+   if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
    assert( file_dsp_id != h5_error );
  
   h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   if ( dim == 0 )
   {
     file_id = H5Fcreate(PVel, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Fcreate with name = %s\n", PVel);
+      if (io_log) enzo::print(log, "H5Fcreate with name = {}\n", PVel);
       assert( file_id != h5_error );
  
     dset_id =  H5Dcreate(file_id, PVel, file_type_id, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Dcreate with Name = %s\n", PVel);
+      if (io_log) enzo::print(log, "H5Dcreate with Name = {}\n", PVel);
       assert( dset_id != h5_error );
  
     attr_count = 1;
  
     attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
     attr_id = H5Acreate(dset_id, "NumberOfParticles", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = NumberOfParticles\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_INT, &NumberOfParticles);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_id = H5Acreate(dset_id, "TotalParticleCount", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = TotalParticleCount\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_INT, &TotalParticleCount);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(attr_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_count = 3;
  
     attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
     attr_id = H5Acreate(dset_id, "GridLeft", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = GridLeft\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = GridLeft\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_R8, Left);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_id = H5Acreate(dset_id, "GridRight", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = GridRight\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = GridRight\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_R8, Right);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(attr_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
   }
   else
   {
     file_id = H5Fopen(PVel, H5F_ACC_RDWR, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PVel);
+      if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PVel);
       assert( file_id != h5_error );
  
     dset_id =  H5Dopen(file_id, PVel);
-      if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PPos);
+      if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PPos);
       assert( dset_id != h5_error );
  
   }
@@ -1760,24 +1759,24 @@ Eint32 main(Eint32 argc, char *argv[])
   if ( NumberOfParticles > 0 )
   {
     h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, outbuff);
-      if (io_log) fprintf(log, "H5Dwrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Dwrite: {}\n", h5_status);
       assert( h5_status != h5_error );
   }
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(mem_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(file_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
  
@@ -1792,7 +1791,7 @@ Eint32 main(Eint32 argc, char *argv[])
 
   if ((mode == 2) || (mode == 4)) {
  
-  if (io_log) fprintf(log, "Read particle masses under bit mask\n");
+  if (io_log) enzo::print(log, "Read particle masses under bit mask\n");
  
   dim = 0;
  
@@ -1817,16 +1816,16 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
   file_acc_template = H5P_DEFAULT;
-    if (io_log) fprintf(log, "Default file_access_template\n");
+    if (io_log) enzo::print(log, "Default file_access_template\n");
 
 #endif
  
   file_id = H5Fopen(PMin, H5F_ACC_RDONLY, file_acc_template);
-    if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PMin);
+    if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PMin);
     assert( file_id != h5_error );
  
   dset_id = H5Dopen(file_id, PMin);
-    if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PMin);
+    if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PMin);
     assert( dset_id != h5_error );
  
   mem_offset = 0;
@@ -1839,15 +1838,15 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
   h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
     assert( file_dsp_id != h5_error );
  
   slab_offset[0] = dim;   // x,y,z
@@ -1864,7 +1863,7 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1880,12 +1879,12 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
   xfer_prop_list = H5P_DEFAULT;
-   if (io_log) fprintf(log, "Default xfer_prop_list\n");
+   if (io_log) enzo::print(log, "Default xfer_prop_list\n");
 
 #endif
  
   h5_status = H5Dread(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, buff[0]);
-    if (io_log) fprintf(log, "H5Dread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dread: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1897,19 +1896,19 @@ Eint32 main(Eint32 argc, char *argv[])
 #endif
  
   h5_status = H5Sclose(file_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(mem_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -1959,7 +1958,7 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //  ier = MPI_Irecv( buff[j], ParticlesPerCPU, MPI_DOUBLE, nextnode, ltype, MPI_COMM_WORLD, req1 );
   ier = MPI_Irecv( buff[j], Count, Type, Source, Tag, MPI_COMM_WORLD, req1 );
-  if (io_log) fprintf(log, "IRECV proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, j, ier);
+  if (io_log) enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
  
   Count = ParticlesPerCPU;
   Dest = prevnode;
@@ -1968,11 +1967,11 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //  ier = MPI_Isend( buff[i], ParticlesPerCPU, MPI_DOUBLE, prevnode, stype, MPI_COMM_WORLD, req2 );
   ier = MPI_Isend( buff[i], Count, Type, Dest, Tag, MPI_COMM_WORLD, req2 );
-  if (io_log) fprintf(log, "SEND proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, i, ier);
+  if (io_log) enzo::print(log, "SEND proc {} buffer[{}] err {}\n", thisnode, i, ier);
  
   // work on buff[i]
  
-  if (io_log) fprintf(log, "K = %"ISYM", IBLK = %"ISYM"\n", k, iblk);
+  if (io_log) enzo::print(log, "K = {}, IBLK = {}\n", k, iblk);
  
   if ( iblk > -1 && iblk < ncpu )
   {
@@ -1982,7 +1981,7 @@ Eint32 main(Eint32 argc, char *argv[])
     ipc = ipc * ParticlesPerCPU;
     jpc = ipc + ParticlesPerCPU - 1;
  
-    if (io_log) fprintf(log, "  ipc = %"ISYM" to %"ISYM"\n", ipc, jpc);
+    if (io_log) enzo::print(log, "  ipc = {} to {}\n", ipc, jpc);
  
     for (ic = 0; ic < ParticlesPerCPU; ic++)
     {
@@ -2008,21 +2007,21 @@ Eint32 main(Eint32 argc, char *argv[])
   ier = MPI_Wait( req2, stat ); 
   ier = MPI_Wait( req1, stat );
  
-  if (io_log) fprintf(log, "WAIT proc %"ISYM" err %"ISYM"\n", thisnode, ier);
+  if (io_log) enzo::print(log, "WAIT proc {} err {}\n", thisnode, ier);
  
   } // end loop over rings
  
-  fprintf(log, "L %8.4"FSYM"  R %8.4"FSYM"\n", GridLeft[jcpu][dim], GridRight[jcpu][dim]);
+  enzo::print(log, "L {:8.4f}  R {:8.4f}\n", GridLeft[jcpu][dim], GridRight[jcpu][dim]);
  
   if (io_log_d)
   {
     for (i = 0; i < NumberOfParticles; i++)
     {
-      fprintf(log, "%8.4"FSYM, outbuff[i]);
+      enzo::print(log, "{:8.4f}", outbuff[i]);
       if ( ((i+1) % 16) == 0 )
-        fprintf(log, "\n");
+        enzo::print(log, "\n");
     }
-    fprintf(log, "\n");
+    enzo::print(log, "\n");
   }
  
   Slab_Rank = 2;
@@ -2048,11 +2047,11 @@ Eint32 main(Eint32 argc, char *argv[])
   // 1D memory model
  
   mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
   h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   // Data in the file is (1+Rank)D with Npart components per grid point.
@@ -2073,100 +2072,100 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
-   if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+   if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
    assert( file_dsp_id != h5_error );
  
   h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   if ( dim == 0 )
   {
     file_id = H5Fcreate(PMass, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Fcreate with name = %s\n", PMass);
+      if (io_log) enzo::print(log, "H5Fcreate with name = {}\n", PMass);
       assert( file_id != h5_error );
  
     dset_id =  H5Dcreate(file_id, PMass, file_type_id, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Dcreate with Name = %s\n", PMass);
+      if (io_log) enzo::print(log, "H5Dcreate with Name = {}\n", PMass);
       assert( dset_id != h5_error );
  
     attr_count = 1;
  
     attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
     attr_id = H5Acreate(dset_id, "NumberOfParticles", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = NumberOfParticles\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_INT, &NumberOfParticles);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_id = H5Acreate(dset_id, "TotalParticleCount", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = TotalParticleCount\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_INT, &TotalParticleCount);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(attr_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_count = 3;
  
     attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
     attr_id = H5Acreate(dset_id, "GridLeft", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = GridLeft\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = GridLeft\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_R8, Left);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_id = H5Acreate(dset_id, "GridRight", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = GridRight\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = GridRight\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_R8, Right);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(attr_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
   }
   else
   {
     file_id = H5Fopen(PMass, H5F_ACC_RDWR, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PMass);
+      if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PMass);
       assert( file_id != h5_error );
  
     dset_id =  H5Dopen(file_id, PMass);
-      if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PMass);
+      if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PMass);
       assert( dset_id != h5_error );
  
   }
@@ -2174,24 +2173,24 @@ Eint32 main(Eint32 argc, char *argv[])
   if ( NumberOfParticles > 0 )
   {
     h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, outbuff);
-      if (io_log) fprintf(log, "H5Dwrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Dwrite: {}\n", h5_status);
       assert( h5_status != h5_error );
   }
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(mem_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(file_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   } 
@@ -2201,7 +2200,7 @@ Eint32 main(Eint32 argc, char *argv[])
 
   if ((mode == 3) || (mode == 4)) {
  
-  if (io_log) fprintf(log, "Read particle types under bit mask\n");
+  if (io_log) enzo::print(log, "Read particle types under bit mask\n");
  
   int *ibuff[2];
   ibuff[0] = new int[dbuff_size];
@@ -2233,16 +2232,16 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
   file_acc_template = H5P_DEFAULT;
-    if (io_log) fprintf(log, "Default file_access_template\n");
+    if (io_log) enzo::print(log, "Default file_access_template\n");
 
 #endif
  
   file_id = H5Fopen(PTin, H5F_ACC_RDONLY, file_acc_template);
-    if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PTin);
+    if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PTin);
     assert( file_id != h5_error );
  
   dset_id = H5Dopen(file_id, PTin);
-    if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PTin);
+    if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PTin);
     assert( dset_id != h5_error );
  
   mem_offset = 0;
@@ -2255,15 +2254,15 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
   h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
     assert( file_dsp_id != h5_error );
  
   slab_offset[0] = dim;   // x,y,z
@@ -2280,7 +2279,7 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -2296,12 +2295,12 @@ Eint32 main(Eint32 argc, char *argv[])
 #else
  
   xfer_prop_list = H5P_DEFAULT;
-   if (io_log) fprintf(log, "Default xfer_prop_list\n");
+   if (io_log) enzo::print(log, "Default xfer_prop_list\n");
 
 #endif
  
   h5_status = H5Dread(dset_id, int_mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, ibuff[0]);
-    if (io_log) fprintf(log, "H5Dread: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dread: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -2313,19 +2312,19 @@ Eint32 main(Eint32 argc, char *argv[])
 #endif
  
   h5_status = H5Sclose(file_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(mem_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
 
 #ifdef MPIO
@@ -2375,7 +2374,7 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //  ier = MPI_Irecv( ibuff[j], ParticlesPerCPU, MPI_INT, nextnode, ltype, MPI_COMM_WORLD, req1 );
   ier = MPI_Irecv( ibuff[j], Count, Type, Source, Tag, MPI_COMM_WORLD, req1 );
-  if (io_log) fprintf(log, "IRECV proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, j, ier);
+  if (io_log) enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
  
   Count = ParticlesPerCPU;
   Dest = prevnode;
@@ -2384,11 +2383,11 @@ Eint32 main(Eint32 argc, char *argv[])
  
 //  ier = MPI_Isend( ibuff[i], ParticlesPerCPU, MPI_INT, prevnode, stype, MPI_COMM_WORLD, req2 );
   ier = MPI_Isend( ibuff[i], Count, Type, Dest, Tag, MPI_COMM_WORLD, req2 );
-  if (io_log) fprintf(log, "SEND proc %"ISYM" buffer[%"ISYM"] err %"ISYM"\n", thisnode, i, ier);
+  if (io_log) enzo::print(log, "SEND proc {} buffer[{}] err {}\n", thisnode, i, ier);
  
   // work on ibuff[i]
  
-  if (io_log) fprintf(log, "K = %"ISYM", IBLK = %"ISYM"\n", k, iblk);
+  if (io_log) enzo::print(log, "K = {}, IBLK = {}\n", k, iblk);
  
   if ( iblk > -1 && iblk < ncpu )
   {
@@ -2398,7 +2397,7 @@ Eint32 main(Eint32 argc, char *argv[])
     ipc = ipc * ParticlesPerCPU;
     jpc = ipc + ParticlesPerCPU - 1;
  
-    if (io_log) fprintf(log, "  ipc = %"ISYM" to %"ISYM"\n", ipc, jpc);
+    if (io_log) enzo::print(log, "  ipc = {} to {}\n", ipc, jpc);
  
     for (ic = 0; ic < ParticlesPerCPU; ic++)
     {
@@ -2424,21 +2423,21 @@ Eint32 main(Eint32 argc, char *argv[])
   ier = MPI_Wait( req2, stat ); 
   ier = MPI_Wait( req1, stat );
  
-  if (io_log) fprintf(log, "WAIT proc %"ISYM" err %"ISYM"\n", thisnode, ier);
+  if (io_log) enzo::print(log, "WAIT proc {} err {}\n", thisnode, ier);
  
   } // end loop over rings
  
-  fprintf(log, "L %8.4"FSYM"  R %8.4"FSYM"\n", GridLeft[jcpu][dim], GridRight[jcpu][dim]);
+  enzo::print(log, "L {:8.4f}  R {:8.4f}\n", GridLeft[jcpu][dim], GridRight[jcpu][dim]);
  
   if (io_log_d)
   {
     for (i = 0; i < NumberOfParticles; i++)
     {
-      fprintf(log, "%8"ISYM, outibuff[i]);
+      enzo::print(log, "{:8d}", outibuff[i]);
       if ( ((i+1) % 16) == 0 )
-        fprintf(log, "\n");
+        enzo::print(log, "\n");
     }
-    fprintf(log, "\n");
+    enzo::print(log, "\n");
   }
  
   Slab_Rank = 2;
@@ -2471,11 +2470,11 @@ Eint32 main(Eint32 argc, char *argv[])
   // 1D memory model
  
   mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", mem_dsp_id);
+    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
   h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   // Data in the file is (1+Rank)D with Npart components per grid point.
@@ -2496,100 +2495,100 @@ Eint32 main(Eint32 argc, char *argv[])
   }
  
   file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
-   if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", file_dsp_id);
+   if (io_log) enzo::print(log, "H5Screate_simple: {}\n", file_dsp_id);
    assert( file_dsp_id != h5_error );
  
   h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-    if (io_log) fprintf(log, "H5Sselect_hyperslab: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   if ( dim == 0 )
   {
     file_id = H5Fcreate(PType, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Fcreate with name = %s\n", PType);
+      if (io_log) enzo::print(log, "H5Fcreate with name = {}\n", PType);
       assert( file_id != h5_error );
  
     dset_id =  H5Dcreate(file_id, PType, int_file_type_id, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Dcreate with Name = %s\n", PType);
+      if (io_log) enzo::print(log, "H5Dcreate with Name = {}\n", PType);
       assert( dset_id != h5_error );
  
     attr_count = 1;
  
     attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
     attr_id = H5Acreate(dset_id, "NumberOfParticles", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = NumberOfParticles\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_INT, &NumberOfParticles);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_id = H5Acreate(dset_id, "TotalParticleCount", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = TotalParticleCount\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_INT, &TotalParticleCount);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(attr_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_count = 3;
  
     attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
-      if (io_log) fprintf(log, "H5Screate_simple: %"ISYM"\n", attr_dsp_id);
+      if (io_log) enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
     attr_id = H5Acreate(dset_id, "GridLeft", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = GridLeft\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = GridLeft\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_R8, Left);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     attr_id = H5Acreate(dset_id, "GridRight", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Acreate with Name = GridRight\n");
+      if (io_log) enzo::print(log, "H5Acreate with Name = GridRight\n");
       assert( attr_id != h5_error );
  
     h5_status = H5Awrite(attr_id, HDF5_R8, Right);
-      if (io_log) fprintf(log, "H5Awrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Aclose(attr_id);
-      if (io_log) fprintf(log, "H5Aclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
     h5_status = H5Sclose(attr_dsp_id);
-      if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
   }
   else
   {
     file_id = H5Fopen(PType, H5F_ACC_RDWR, H5P_DEFAULT);
-      if (io_log) fprintf(log, "H5Fopen with Name = %s\n", PType);
+      if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PType);
       assert( file_id != h5_error );
  
     dset_id =  H5Dopen(file_id, PType);
-      if (io_log) fprintf(log, "H5Dopen with Name = %s\n", PType);
+      if (io_log) enzo::print(log, "H5Dopen with Name = {}\n", PType);
       assert( dset_id != h5_error );
  
   }
@@ -2597,24 +2596,24 @@ Eint32 main(Eint32 argc, char *argv[])
   if ( NumberOfParticles > 0 )
   {
     h5_status = H5Dwrite(dset_id, int_mem_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, outibuff);
-      if (io_log) fprintf(log, "H5Dwrite: %"ISYM"\n", h5_status);
+      if (io_log) enzo::print(log, "H5Dwrite: {}\n", h5_status);
       assert( h5_status != h5_error );
   }
  
   h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log, "H5Dclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Dclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(mem_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Sclose(file_dsp_id);
-    if (io_log) fprintf(log, "H5Sclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Sclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log, "H5Fclose: %"ISYM"\n", h5_status);
+    if (io_log) enzo::print(log, "H5Fclose: {}\n", h5_status);
     assert( h5_status != h5_error );
  
   }
@@ -2626,7 +2625,7 @@ Eint32 main(Eint32 argc, char *argv[])
 
   if ( mpi_rank == 0 )
   {
-    fprintf(stdout, "Sort completed\n");
+    enzo::print(stdout, "Sort completed\n");
   }
  
   MPI_Finalize();

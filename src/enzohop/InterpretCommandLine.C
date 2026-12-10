@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "EnzoFormat.h"
  
 // function prototypes
  
@@ -46,18 +47,18 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
  
       case 's':
 	    *nostars = 0;
-	    fprintf(stderr, "yes to stars set\n");
+	    enzo::print(stderr, "yes to stars set\n");
 	  break;
 	  
 	  case 'p':
 	  	*nopacked = 0;
-	  	fprintf(stderr, "packed HDF set\n");
+	  	enzo::print(stderr, "packed HDF set\n");
 	  break;
  
 	// Unknown
  
       default:
-	fprintf(stderr, "%s: unknown command-line option: -%s.\n", myname, &c);
+	enzo::print(stderr, "{}: unknown command-line option: -{}.\n", myname, c);
 	return 1;
 	
       } // end of switch(c)
@@ -80,11 +81,5 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
  
 void PrintUsage(char *myname)
 {
-  fprintf(stderr, "usage: %s [options] HopDensityThreshold enzo_restart_file\n"
-              "example: %s -p 80.0 data0100\n"
-	          "   options are:\n"
-	          "      -d(ebug)\n"
-	          "      -s (include stars, default is dm-only grouping)\n"
-	          "      -p (for packed HDF enzo files)\n"
-          ,myname,myname);
+  enzo::print(stderr, "usage: {} [options] HopDensityThreshold enzo_restart_file\nexample: {} -p 80.0 data0100\n   options are:\n      -d(ebug)\n      -s (include stars, default is dm-only grouping)\n      -p (for packed HDF enzo files)\n", myname, myname);
 }

@@ -29,11 +29,12 @@
 //#endif
 
 #include "h5utilities.h"
+#include "EnzoFormat.h"
 
 
 int checkErr(int arg, const char* name) {
   if (arg<0) {
-    fprintf(stderr,"Error accessing %s. \n",name); 
+    enzo::print(stderr, "Error accessing {}. \n", name); 
     return 1;
   }
   return 0;

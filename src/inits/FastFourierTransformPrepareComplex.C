@@ -46,7 +46,7 @@ int FastFourierTransformPrepareComplex(FLOAT *buffer, int Rank,
   // Error check.
  
   if (Rank < 1 || Rank > 3) {
-    fprintf(stderr, "Does not support Rank = %" ISYM "\n", Rank);
+    enzo::print(stderr, "Does not support Rank = {}\n", Rank);
     return FAIL;
   }
  
@@ -78,7 +78,7 @@ int FastFourierTransformPrepareComplex(FLOAT *buffer, int Rank,
     long_int big = 2 * (long_int) size;
  
     FLOAT *tempbuffer = new FLOAT[big];
-    printf("Allocate %lld FLOATs for FFT temp buffer\n", big);
+    enzo::print("Allocate {} FLOATs for FFT temp buffer\n", big);
  
 //    FLOAT *tempbuffer = new FLOAT[2*size];
  

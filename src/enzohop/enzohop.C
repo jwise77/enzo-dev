@@ -78,8 +78,7 @@ int main(int argc, char *argv[]){
   strcpy(file,inputfilename);
   CosmologyParameters(file, &Hubble, &OmegaMatterNow, &boxsize);
   if (debug) {
-    fprintf(stdout, "Hubble %f OmegaMatterNow %f boxsize %f\n",
-    Hubble, OmegaMatterNow, boxsize);
+    enzo::print(stdout, "Hubble {:f} OmegaMatterNow {:f} boxsize {:f}\n", Hubble, OmegaMatterNow, boxsize);
   }
 
   float MassConv = OmegaMatterNow / Hubble * pow(boxsize, 3) * 2.76e11;
@@ -91,10 +90,9 @@ int main(int argc, char *argv[]){
 
   int total_number_grids = NumberOfGrids(hierfile);
 
-  printf("there are %i total particles in %i grids\n",total_number_particles,
-  	total_number_grids);
+  enzo::print("there are {} total particles in {} grids\n", total_number_particles, total_number_grids);
 
-  fprintf(stderr,"**starting**\n");
+  enzo::print(stderr, "**starting**\n");
 
   xpositions = new float[total_number_particles];
   ypositions = new float[total_number_particles];
@@ -106,7 +104,7 @@ int main(int argc, char *argv[]){
   particleID = new long[total_number_particles];
   /* dm only arrays */
   if (nostars) {
-  fprintf(stderr,"**dm only: %d particles**\n",total_number_dm_particles);
+  enzo::print(stderr, "**dm only: {} particles**\n", total_number_dm_particles);
   dmxpositions = new float[total_number_dm_particles];
   dmypositions = new float[total_number_dm_particles];
   dmzpositions = new float[total_number_dm_particles];
@@ -117,7 +115,7 @@ int main(int argc, char *argv[]){
   dmparticleID = new long[total_number_dm_particles];
   }
 
-  fprintf(stderr,"**ending**\n");
+  enzo::print(stderr, "**ending**\n");
 
   for(i=0; i<total_number_particles; i++){
 
@@ -136,7 +134,7 @@ int main(int argc, char *argv[]){
       }
    }
 
-  fprintf(stderr,"**done setting values**\n");
+  enzo::print(stderr, "**done setting values**\n");
 
 
   /* grid file name info */
@@ -151,7 +149,7 @@ int main(int argc, char *argv[]){
   gridrex = new float[total_number_grids];
 
 
-  fprintf(stderr,"**(1)**\n");
+  enzo::print(stderr, "**(1)**\n");
 
 
   for(i=0; i<total_number_grids; i++){
@@ -172,8 +170,7 @@ int main(int argc, char *argv[]){
        ypositions[i] < 0.0 || ypositions[i] > 1.0 ||
        zpositions[i] < 0.0 || zpositions[i] > 1.0 ||
        particleID[i] < 0 || particlemasses[i] < 0)
-      fprintf(stderr,"uh-oh %f %f %f %ld %f\n",xpositions[i],ypositions[i],zpositions[i],particleID[i],
-      particlemasses[i]);
+      enzo::print(stderr, "uh-oh {:f} {:f} {:f} {} {:f}\n", xpositions[i], ypositions[i], zpositions[i], particleID[i], particlemasses[i]);
 
 	/* copy values into dm-only lists */
 	if (nostars) {
@@ -241,7 +238,7 @@ int main(int argc, char *argv[]){
   }
   kd->p = new PARTICLE[kd->nActive];
   if (kd->p == NULL) {
-    fprintf(stderr, "failed allocating particles.\n");
+    enzo::print(stderr, "failed allocating particles.\n");
     assert(kd->p != NULL);
   }
   
@@ -270,10 +267,10 @@ int main(int argc, char *argv[]){
   /* --------------------------------------------------------------- */
   /* Call hop. */
  
-  fprintf(stderr, "Calling hop...\n");
+  enzo::print(stderr, "Calling hop...\n");
   hop_main(kd);
  
-  fprintf(stderr, "Calling regroup...\n");
+  enzo::print(stderr, "Calling regroup...\n");
   regroup_main(HopDensityThreshold);
   
     /* --------------------------------------------------------------- */
@@ -281,23 +278,23 @@ int main(int argc, char *argv[]){
  
   FILE *fptr;
   if ((fptr = fopen("zregroup.tag", "r")) == NULL) {
-    fprintf(stderr, "Error opening regroup output zregroup.tag\n"); /* S Skory */
+    enzo::print(stderr, "Error opening regroup output zregroup.tag\n"); /* S Skory */
   }
  
   int nActive, nGroups;
   fread(&nActive, SIZE_OF_INT, 1, fptr);
   fread(&nGroups, SIZE_OF_INT, 1, fptr);
-  printf("nActive = %" ISYM "(=%" ISYM ")   nGroups = %" ISYM "\n", nActive, kd->nActive, nGroups);
+  enzo::print("nActive = {}(={})   nGroups = {}\n", nActive, kd->nActive, nGroups);
  
   /* Allocate space and read group memberships for the particles. */
  
   int *GroupID = new int[nActive];
   if (fread(GroupID, SIZE_OF_INT, (size_t)nActive, fptr) != (size_t)nActive) {
-    fprintf(stderr, "Error reading GroupID file zregroup.tag\n"); /* S Skory */
+    enzo::print(stderr, "Error reading GroupID file zregroup.tag\n"); /* S Skory */
   }
    int *realID = new int[nActive];
   if (fread(realID, SIZE_OF_INT, (size_t)nActive, fptr) != (size_t)nActive) {
-    fprintf(stderr, "Error reading GroupID file zregroup.tag\n"); /* S Skory */
+    enzo::print(stderr, "Error reading GroupID file zregroup.tag\n"); /* S Skory */
   }
   fclose(fptr);
  
@@ -305,11 +302,11 @@ int main(int argc, char *argv[]){
  
   float *Density = new float[nActive];
   if ((fptr = fopen("output_hop.den", "r")) == NULL) {
-    fprintf(stderr, "Error opening regroup output output_hop.den\n");
+    enzo::print(stderr, "Error opening regroup output output_hop.den\n");
   }
   fread(&nActive, SIZE_OF_INT, 1, fptr);
   if (fread(Density, SIZE_OF_FLOAT, (size_t)nActive, fptr) != (size_t)nActive) {
-    fprintf(stderr, "Error reading GroupID file output_hop.den\n");
+    enzo::print(stderr, "Error reading GroupID file output_hop.den\n");
   }
   fclose(fptr);
  
@@ -335,11 +332,9 @@ int main(int argc, char *argv[]){
     if ((j = GroupID[i]) >= 0) {
 
     if (nostars) {
-     fprintf(blahfp, "%" ISYM " %" ISYM " %" FSYM " %" FSYM " %" FSYM "\n", realID[i],j, dmxpositions[i],
-	      dmypositions[i],dmzpositions[i]); 
+     enzo::print(blahfp, "{} {} {:f} {:f} {:f}\n", realID[i], j, dmxpositions[i], dmypositions[i], dmzpositions[i]); 
 	} else {
-	 fprintf(blahfp, "%" ISYM " %" ISYM " %" FSYM " %" FSYM " %" FSYM "\n", realID[i],j, xpositions[i],
-	      ypositions[i],zpositions[i]);
+	 enzo::print(blahfp, "{} {} {:f} {:f} {:f}\n", realID[i], j, xpositions[i], ypositions[i], zpositions[i]);
 	}
 
       /* Total mass. */
@@ -417,16 +412,16 @@ int main(int argc, char *argv[]){
   /* Output group properties. */
  
   if ((fptr = fopen("HopAnalysis.out", "w")) == NULL) {
-    fprintf(stderr, "Error opening regroup output HopAnalysis.out\n");
+    enzo::print(stderr, "Error opening regroup output HopAnalysis.out\n");
   }
  
-  fprintf(fptr, "#Group     Mass      # part     max dens     x        y       z        xmin     xmax     ymin     ymax      zmin     zmax\n"); /* S Skory */
+  enzo::print(fptr, "#Group     Mass      # part     max dens     x        y       z        xmin     xmax     ymin     ymax      zmin     zmax\n"); /* S Skory */
   for (j = 0; j < nGroups; j++) {
-    fprintf(fptr, "%" ISYM "      ", j);
+    enzo::print(fptr, "{}      ", j);
     for (i = 0; i < 14; i++) /* S Skory */
       if (i < 1 || i > 2)
-	fprintf(fptr, " %.9" GSYM " ", GroupProperties[i][j]);
-    fprintf(fptr, "\n");
+	enzo::print(fptr, " {:.9g} ", GroupProperties[i][j]);
+    enzo::print(fptr, "\n");
   }
  
   fclose(fptr);
@@ -452,16 +447,16 @@ int main(int argc, char *argv[]){
  *
  *-------------------------------------------------------------*/
 int CosmologyParameters(char *filename, float *Hubble, float *OmegaMatterNow, float *boxsize){
-  if(debug) fprintf(stdout,"in CosmologyParameters\n");
+  if(debug) enzo::print(stdout, "in CosmologyParameters\n");
 
   FILE *file;
   char *line = new char[MAX_LINE_LENGTH];
 
-  if(debug) fprintf(stdout,"data file: %s\n",filename);
+  if(debug) enzo::print(stdout, "data file: {}\n", filename);
     
   file = fopen(filename,"r");
   if (file==NULL) {
-    fprintf (stderr,"Error opening file %s: exiting\n",filename);
+    enzo::print(stderr, "Error opening file {}: exiting\n", filename);
     exit(1);
   }
  
@@ -470,17 +465,15 @@ int CosmologyParameters(char *filename, float *Hubble, float *OmegaMatterNow, fl
    piece of grid info */
   while( fgets(line, MAX_LINE_LENGTH, file) != NULL){
     if(strncmp(line,"CosmologyHubbleConstantNow",26)==0) {
-        sscanf(line,"CosmologyHubbleConstantNow = %f", Hubble);
+        enzo::read_param(line, "CosmologyHubbleConstantNow", *(Hubble));
     }
 
     if(strncmp(line,"CosmologyOmegaMatterNow",23)==0){
-      sscanf(line,"CosmologyOmegaMatterNow    = %f",
-	     OmegaMatterNow);
+      enzo::read_param(line, "CosmologyOmegaMatterNow", *(OmegaMatterNow));
     }
     
     if(strncmp(line,"CosmologyComovingBoxSize",24)==0){
-    	sscanf(line,"CosmologyComovingBoxSize   = %f",
-    		boxsize);
+    	enzo::read_param(line, "CosmologyComovingBoxSize", *(boxsize));
     }
   }
 
@@ -491,7 +484,7 @@ int CosmologyParameters(char *filename, float *Hubble, float *OmegaMatterNow, fl
   /* clean up dynamically allocated stuff */
   delete [] line;
 
-  if(debug) fprintf(stdout,"exiting CosmologyParameters\n");
+  if(debug) enzo::print(stdout, "exiting CosmologyParameters\n");
 
   /* return # of grids */
   return 1;
@@ -506,18 +499,18 @@ int CosmologyParameters(char *filename, float *Hubble, float *OmegaMatterNow, fl
  *
  *-------------------------------------------------------------*/
 int NumberOfGrids(char *hierfilename){
-  if(debug) fprintf(stderr,"in NumberOfGrids\n");
+  if(debug) enzo::print(stderr, "in NumberOfGrids\n");
 
   FILE *hierfile;
   char *line = new char[MAX_LINE_LENGTH];
   int numgrids=0,npartthisgrid;
   int starparttemp=0;
 
-  if(debug) fprintf(stderr,"hierarchy file: %s\n",hierfilename);
+  if(debug) enzo::print(stderr, "hierarchy file: {}\n", hierfilename);
     
   hierfile = fopen(hierfilename,"r");
   if (hierfile==NULL) {
-    fprintf (stderr,"Error opening file %s: exiting\n",hierfilename);
+    enzo::print(stderr, "Error opening file {}: exiting\n", hierfilename);
     exit(1);
   }
 
@@ -528,14 +521,12 @@ int NumberOfGrids(char *hierfilename){
     if(strncmp(line,"Grid = ",7)==0) numgrids++;
 
     if(strncmp(line,"NumberOfParticles",17)==0){
-      sscanf(line,"NumberOfParticles   = %d",
-	     &npartthisgrid);
+      enzo::read_param(line, "NumberOfParticles", npartthisgrid);
       total_number_particles += npartthisgrid;
     }
     
     if(strncmp(line,"NumberOfStarParticles",21)==0){
-    	sscanf(line,"NumberOfStarParticles      = %d",
-    		&starparttemp);
+    	enzo::read_param(line, "NumberOfStarParticles", starparttemp);
     }
   }
     
@@ -544,12 +535,12 @@ int NumberOfGrids(char *hierfilename){
   }
   fclose(hierfile);
 
-  if(debug) fprintf(stderr,"NumberOfGrids:  there are %i grids\n",numgrids);
+  if(debug) enzo::print(stderr, "NumberOfGrids:  there are {} grids\n", numgrids);
   
   /* clean up dynamically allocated stuff */
   delete [] line;
 
-  if(debug) fprintf(stderr,"exiting NumberOfGrids\n");
+  if(debug) enzo::print(stderr, "exiting NumberOfGrids\n");
 
   /* return # of grids */
   return numgrids;  
@@ -564,18 +555,18 @@ int NumberOfGrids(char *hierfilename){
  *
  *---------------------------------------------------------------- */
 int GetGridInfo(int numberofgrids,char *hierfilename){
-  if(debug) fprintf(stderr,"in GetGridInfo\n");
+  if(debug) enzo::print(stderr, "in GetGridInfo\n");
   FILE *hierfile;
   char *line = new char[MAX_LINE_LENGTH];
   char *gfname = new char[MAX_LINE_LENGTH];
   int grid=0,i;
 
-  int griddimx,griddimy,griddimz,gridsex,gridsey,gridsez,
-    grideex,grideey,grideez,nbfields;
+  int griddimx=0,griddimy=0,griddimz=0,gridsex=0,gridsey=0,gridsez=0,
+    grideex=0,grideey=0,grideez=0,nbfields=0;
 
   float fjunk;
   
-  if(debug) fprintf(stderr,"hierarchy file: %s\n",hierfilename);
+  if(debug) enzo::print(stderr, "hierarchy file: {}\n", hierfilename);
 
   /* open hierarchy file */
   hierfile = fopen(hierfilename,"r");
@@ -589,49 +580,42 @@ int GetGridInfo(int numberofgrids,char *hierfilename){
       fgets(line, MAX_LINE_LENGTH, hierfile);  /* junk line */
       fgets(line, MAX_LINE_LENGTH, hierfile);  /* junk line */
       fgets(line, MAX_LINE_LENGTH, hierfile);  /* grid dim */
-      sscanf(line,"GridDimension     = %d %d %d",
-	     &griddimx,&griddimy,&griddimz);
+      enzo::read_param_multi(line, "GridDimension", griddimx, griddimy, griddimz);
       fgets(line, MAX_LINE_LENGTH, hierfile);  /* start index */
-      sscanf(line,"GridStartIndex    = %d %d %d",
-	     &gridsex,&gridsey,&gridsez);
+      enzo::read_param_multi(line, "GridStartIndex", gridsex, gridsey, gridsez);
       fgets(line, MAX_LINE_LENGTH, hierfile);  /* end index */
-      sscanf(line,"GridEndIndex      = %d %d %d",
-	     &grideex,&grideey,&grideez);
+      enzo::read_param_multi(line, "GridEndIndex", grideex, grideey, grideez);
       fgets(line, MAX_LINE_LENGTH, hierfile);  /* left edge */
-      sscanf(line,"GridLeftEdge      = %f %f %f",
-	     &gridlex[grid],&fjunk,&fjunk);
+      enzo::read_param_multi(line, "GridLeftEdge", gridlex[grid], fjunk, fjunk);
 
       fgets(line, MAX_LINE_LENGTH, hierfile);  /* right edge */
-      sscanf(line,"GridRightEdge     = %f %f %f",
-	     &gridrex[grid],&fjunk,&fjunk);
+      enzo::read_param_multi(line, "GridRightEdge", gridrex[grid], fjunk, fjunk);
       
       for(i=0;i<3;i++) fgets(line, MAX_LINE_LENGTH, hierfile);
-      sscanf(line,"NumberOfBaryonFields = %d",&nbfields);
+      enzo::read_param(line, "NumberOfBaryonFields", nbfields);
 
       if(nbfields==0){
 	fgets(line, MAX_LINE_LENGTH, hierfile);
-	sscanf(line,"NumberOfParticles   = %d",
-	       &gridnump[grid]);  /* number of particles on this grid */
+	enzo::read_param(line, "NumberOfParticles", gridnump[grid]);  /* number of particles on this grid */
 
 	fgets(line, MAX_LINE_LENGTH, hierfile);
-	sscanf(line,"ParticleFileName = %s",gridfilenames[grid]);
+	enzo::read_param_str(line, "ParticleFileName", gridfilenames[grid], MAX_LINE_LENGTH);
 
-	if(debug) fprintf(stderr,"GetGridInfo:  No baryon fields!  %s %d\n",gridfilenames[grid],gridnump[grid]);
+	if(debug) enzo::print(stderr, "GetGridInfo:  No baryon fields!  {} {}\n", gridfilenames[grid], gridnump[grid]);
 
       } else {
 	/* "junk" lines */
 	for(i=0;i<2;i++) fgets(line, MAX_LINE_LENGTH, hierfile);
 	
 	/* grid file name */
-	sscanf(line,"BaryonFileName = %s",gridfilenames[grid]);
+	enzo::read_param_str(line, "BaryonFileName", gridfilenames[grid], MAX_LINE_LENGTH);
 
 	/* "junk" lines */
 	for(i=0;i<5;i++) fgets(line, MAX_LINE_LENGTH, hierfile);
 
-	sscanf(line,"NumberOfParticles   = %d",
-	       &gridnump[grid]);  /* number of particles on this grid */
+	enzo::read_param(line, "NumberOfParticles", gridnump[grid]);  /* number of particles on this grid */
 
-	if(debug) fprintf(stderr,"GetGridInfo: WITH baryon fields!  %s %d\n",gridfilenames[grid],gridnump[grid]);
+	if(debug) enzo::print(stderr, "GetGridInfo: WITH baryon fields!  {} {}\n", gridfilenames[grid], gridnump[grid]);
 
       }
 
@@ -648,7 +632,7 @@ int GetGridInfo(int numberofgrids,char *hierfilename){
   delete [] line;
   delete [] gfname;
 
-  if(debug) fprintf(stderr,"exiting GetGridInfo\n");
+  if(debug) enzo::print(stderr, "exiting GetGridInfo\n");
 
   /* return code - number of grids! */
   return grid;
@@ -661,7 +645,7 @@ int GetGridInfo(int numberofgrids,char *hierfilename){
  *---------------------------------------------------------------- */
 
 int AddParticlesToArrays(int gridnum){
-  if(debug) fprintf(stderr,"in AddParticlesToArrays %d\n",gridnum);
+  if(debug) enzo::print(stderr, "in AddParticlesToArrays {}\n", gridnum);
 
   /* are there no particles on this grid?  if not, exit! */
   if( gridnump[gridnum] == 0) return SUCCESS;
@@ -701,25 +685,21 @@ int AddParticlesToArrays(int gridnum){
 
   cellvolume = deltax*deltax*deltax;
 
-  if(debug) fprintf(stderr,"GridFoo:  %f %f %d %e %e\n",
-		    gridlex[gridnum],gridrex[gridnum],griddx[gridnum],
-		    deltax,cellvolume);
+  if(debug) enzo::print(stderr, "GridFoo:  {:f} {:f} {} {:e} {:e}\n", gridlex[gridnum], gridrex[gridnum], griddx[gridnum], deltax, cellvolume);
 
   /* open file - only once */
-  if(debug) fprintf(stderr,"AddParticlesToArrays %s %d\n",gridfilenames[gridnum],
-	  gridnump[gridnum]);
+  if(debug) enzo::print(stderr, "AddParticlesToArrays {} {}\n", gridfilenames[gridnum], gridnump[gridnum]);
 
   file_id = H5Fopen(gridfilenames[gridnum], H5F_ACC_RDWR, H5P_DEFAULT);
   if (file_id == h5_error){
-    fprintf(stderr,"%s:%d ERROR OPENING HDF5 FILE [%s]: EXITING\n",
-	    __FILE__,__LINE__,gridfilenames[gridnum]);
+    enzo::print(stderr, "{}:{} ERROR OPENING HDF5 FILE [{}]: EXITING\n", __FILE__, __LINE__, gridfilenames[gridnum]);
     exit(1);
   }
   assert( file_id != h5_error );
   
   /* open group in packed AMR file if nopacked = 0 */
   if (nopacked == 0) {
-  sprintf(groupname,"/Grid%08d",gridnum+1);
+  enzo::format_to_buf(groupname, "/Grid{:08d}", gridnum+1);
   group_id = H5Gopen(file_id, groupname);
   assert( group_id != h5_error);
   } else {
@@ -758,14 +738,14 @@ int AddParticlesToArrays(int gridnum){
   /* from the dimensional information, calculate the size of the buffer.
    only once! */
   size = 1;
-  if(debug) fprintf(stderr,"Ndims %d\n",ndims);
+  if(debug) enzo::print(stderr, "Ndims {}\n", ndims);
   for ( i = 0; i < ndims; i++)
     {
       dims[i] = xdims[i];
       size = size * dims[i];
-      if(debug) fprintf(stderr," Dim %d\n", (int) xdims[i]);
+      if(debug) enzo::print(stderr, " Dim {}\n", (int) xdims[i]);
     }
-  if(debug) fprintf(stderr,"Size %d\n", (int) size);
+  if(debug) enzo::print(stderr, "Size {}\n", (int) size);
 
   file_dsp_id = H5Screate_simple(ndims, dims, NULL);
   assert( file_dsp_id != h5_error );
@@ -774,7 +754,7 @@ int AddParticlesToArrays(int gridnum){
   assert( mem_dsp_id != h5_error );
 
 
-      if(debug) fprintf(stderr,"(3)\n");
+      if(debug) enzo::print(stderr, "(3)\n");
       particle_posx_buffer = new double[(int) size];
       particle_posy_buffer = new double[(int) size];
       particle_posz_buffer = new double[(int) size];
@@ -785,8 +765,7 @@ int AddParticlesToArrays(int gridnum){
       h5_status = H5Dread(pposx_dset_id, mem_type_id, 
 			  mem_dsp_id, file_dsp_id, 
 			  H5P_DEFAULT,particle_posx_buffer);
-      if(debug) fprintf(stderr,"float read status %d for particle pos x field\n", 
-			(int) h5_status);
+      if(debug) enzo::print(stderr, "float read status {} for particle pos x field\n", (int) h5_status);
       assert( h5_status != h5_error ); 
 
       /* read particle position y field into an array */
@@ -794,8 +773,7 @@ int AddParticlesToArrays(int gridnum){
       h5_status = H5Dread(pposy_dset_id, mem_type_id, 
 			  mem_dsp_id, file_dsp_id, 
 			  H5P_DEFAULT,particle_posy_buffer);
-      if(debug) fprintf(stderr,"float read status %d for particle pos y field\n", 
-			(int) h5_status);
+      if(debug) enzo::print(stderr, "float read status {} for particle pos y field\n", (int) h5_status);
       assert( h5_status != h5_error ); 
 
       /* read particle position z field into an array */
@@ -803,8 +781,7 @@ int AddParticlesToArrays(int gridnum){
       h5_status = H5Dread(pposz_dset_id, mem_type_id, 
 			  mem_dsp_id, file_dsp_id, 
 			  H5P_DEFAULT,particle_posz_buffer);
-      if(debug) fprintf(stderr,"float read status %d for particle pos z field\n", 
-			(int) h5_status);
+      if(debug) enzo::print(stderr, "float read status {} for particle pos z field\n", (int) h5_status);
       assert( h5_status != h5_error ); 
 
       /* read particle ID field into an array */
@@ -812,8 +789,7 @@ int AddParticlesToArrays(int gridnum){
       h5_status = H5Dread(pID_dset_id, mem_type_id, 
 			  mem_dsp_id, file_dsp_id, 
 			  H5P_DEFAULT,particle_ID_buffer);
-      if(debug) fprintf(stderr,"int read status %d for particle index field\n", 
-			(int) h5_status);
+      if(debug) enzo::print(stderr, "int read status {} for particle index field\n", (int) h5_status);
       assert( h5_status != h5_error ); 
 
 
@@ -873,14 +849,14 @@ int AddParticlesToArrays(int gridnum){
   /* from the dimensional information, calculate the size of the buffer.
    only once! */
   size = 1;
-  if(debug) fprintf(stderr,"Ndims %d\n",ndims);
+  if(debug) enzo::print(stderr, "Ndims {}\n", ndims);
   for ( i = 0; i < ndims; i++)
     {
       dims[i] = xdims[i];
       size = size * dims[i];
-      if(debug) fprintf(stderr," Dim %d\n", (int) xdims[i]);
+      if(debug) enzo::print(stderr, " Dim {}\n", (int) xdims[i]);
     }
-  if(debug) fprintf(stderr,"Size %d\n", (int) size);
+  if(debug) enzo::print(stderr, "Size {}\n", (int) size);
 
   file_dsp_id = H5Screate_simple(ndims, dims, NULL);
   assert( file_dsp_id != h5_error );
@@ -899,8 +875,7 @@ int AddParticlesToArrays(int gridnum){
       h5_status = H5Dread(pmass_dset_id, mem_type_id, 
 			  mem_dsp_id, file_dsp_id, 
 			  H5P_DEFAULT,particle_mass_buffer);
-      if(debug) fprintf(stderr,"float read status %d for particle mass field\n", 
-			(int) h5_status);
+      if(debug) enzo::print(stderr, "float read status {} for particle mass field\n", (int) h5_status);
       assert( h5_status != h5_error );
       
       /* read particle crtime field into an array */
@@ -908,8 +883,7 @@ int AddParticlesToArrays(int gridnum){
       h5_status = H5Dread(pcrtime_dset_id, mem_type_id, 
 			  mem_dsp_id, file_dsp_id, 
 			  H5P_DEFAULT,particle_crtime_buffer);
-      if(debug) fprintf(stderr,"float read status %d for particle crtime field\n", 
-			(int) h5_status);
+      if(debug) enzo::print(stderr, "float read status {} for particle crtime field\n", (int) h5_status);
       assert( h5_status != h5_error ); 
 
 
@@ -918,8 +892,7 @@ int AddParticlesToArrays(int gridnum){
       h5_status = H5Dread(pdyntime_dset_id, mem_type_id, 
 			  mem_dsp_id, file_dsp_id, 
 			  H5P_DEFAULT,particle_dyntime_buffer);
-      if(debug) fprintf(stderr,"float read status %d for particle dyntime field\n", 
-			(int) h5_status);
+      if(debug) enzo::print(stderr, "float read status {} for particle dyntime field\n", (int) h5_status);
       assert( h5_status != h5_error ); 
 
       /* read particle mfrac field into an array */
@@ -927,8 +900,7 @@ int AddParticlesToArrays(int gridnum){
       h5_status = H5Dread(pmfrac_dset_id, mem_type_id, 
 			  mem_dsp_id, file_dsp_id, 
 			  H5P_DEFAULT,particle_mfrac_buffer);
-      if(debug) fprintf(stderr,"float read status %d for particle mfrac field\n", 
-			(int) h5_status);
+      if(debug) enzo::print(stderr, "float read status {} for particle mfrac field\n", (int) h5_status);
       assert( h5_status != h5_error ); 
 
 
@@ -987,7 +959,7 @@ int AddParticlesToArrays(int gridnum){
     particle_count++;
 
     if(array_position >= total_number_particles)
-      fprintf(stderr,"HEY KIDS!  TOTAL NUM PARTICLES REACHED!\n\n");
+      enzo::print(stderr, "HEY KIDS!  TOTAL NUM PARTICLES REACHED!\n\n");
 
 
   }
@@ -1002,7 +974,7 @@ int AddParticlesToArrays(int gridnum){
   delete [] particle_mfrac_buffer;
   delete [] particle_ID_buffer;
 
-  if(debug) fprintf(stderr,"exiting AddParticlesToArrays\n");
+  if(debug) enzo::print(stderr, "exiting AddParticlesToArrays\n");
   return SUCCESS;
 
 

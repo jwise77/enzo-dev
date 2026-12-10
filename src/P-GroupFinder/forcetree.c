@@ -49,7 +49,7 @@ void force_treeallocate(int maxnodes)
 
   if(!(nodes=static_cast<struct NODE*>(malloc(bytes=MaxNodes*sizeof(struct NODE)))))
     {
-      printf("failed to allocate memory for %d tree-nodes (%d bytes).\n",MaxNodes,bytes);
+      enzo::print("failed to allocate memory for {} tree-nodes ({} bytes).\n", MaxNodes, bytes);
       MPI_Abort(MPI_COMM_WORLD, 1212);
       exit(0);
     }
@@ -143,7 +143,7 @@ int force_treebuild(int first, int len, float thetamax)
   
   if(numnodestotal>=MaxNodes)
     {
-      printf("111 maximum number %d of tree-nodes reached.\n",numnodestotal);
+      enzo::print("111 maximum number {} of tree-nodes reached.\n", numnodestotal);
       MPI_Abort(MPI_COMM_WORLD, 121);
       exit(1);
     }
@@ -214,8 +214,8 @@ int force_treebuild(int first, int len, float thetamax)
 	      numnodestotal++; nfree++;
 	      if(numnodestotal>=MaxNodes)
 		{
-		  printf("222 maximum number %d of tree-nodes reached.\n",numnodestotal);
-		  printf("i=%d ip=%d\n", i, ip);
+		  enzo::print("222 maximum number {} of tree-nodes reached.\n", numnodestotal);
+		  enzo::print("i={} ip={}\n", i, ip);
 		  MPI_Abort(MPI_COMM_WORLD, 121);
 		  exit(1);
 		}
@@ -266,8 +266,8 @@ int force_treebuild(int first, int len, float thetamax)
 
       if(numnodestotal>=MaxNodes)
 	{
-	  printf("333 maximum number %d of tree-nodes reached.\n",numnodestotal);
-	  printf("i=%d ip=%d\n", i, ip);
+	  enzo::print("333 maximum number {} of tree-nodes reached.\n", numnodestotal);
+	  enzo::print("i={} ip={}\n", i, ip);
 	  MPI_Abort(MPI_COMM_WORLD, 333);
 	  exit(1);
 	}

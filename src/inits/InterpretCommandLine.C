@@ -53,7 +53,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	    ++argv[0];
 	}
 	else {
-	  fprintf(stderr, "%s: must specify subgrid parameter file\n", myname);
+	  enzo::print(stderr, "{}: must specify subgrid parameter file\n", myname);
 	  return FAIL;
 	}
 	break;
@@ -61,7 +61,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	// Unknown
  
       default:
-	fprintf(stderr, "%s: unknown command-line option: -%s.\n", myname, &c);
+	enzo::print(stderr, "{}: unknown command-line option: -{}.\n", myname, &c);
 	return FAIL;
 	
       } // end of switch(c)
@@ -83,9 +83,5 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
  
 void PrintUsage(char *myname)
 {
-  fprintf(stderr, "usage: %s [options] param_file\n"
-	          "   options are:\n"
-	          "      -d(ebug)\n"
-	          "      -s(ubgrid) param_file\n"
-          ,myname);
+  enzo::print(stderr, "usage: {} [options] param_file\n   options are:\n      -d(ebug)\n      -s(ubgrid) param_file\n", myname);
 }

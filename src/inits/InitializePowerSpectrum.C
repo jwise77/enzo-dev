@@ -45,9 +45,9 @@ int InitializePowerSpectrum()
   FLOAT Pi = 3.14159265358979324;
   FLOAT s1, s2, kbreak;
 
-  if (debug) printf("Initializing power spectrum\n");
+  if (debug) enzo::print("Initializing power spectrum\n");
   
-  if (debug) printf("Redshift = %e\n",Redshift);
+  if (debug) enzo::print("Redshift = {:e}\n", Redshift);
 
   // Set-up for integration
  
@@ -65,9 +65,8 @@ int InitializePowerSpectrum()
   // Set Normalization by sigma8
  
   Normalization = sigma8*sigma8/(s1 + s2);
-  if (debug) printf("Found a normalization at 8/h Mpc as %g in input power spectrum.\n", 
-		    sqrt(s1+s2));
-  if (debug) printf("Set it to input sigma8 at 8/h Mpc of %g.\n", sigma8);
+  if (debug) enzo::print("Found a normalization at 8/h Mpc as {:g} in input power spectrum.\n", sqrt(s1+s2));
+  if (debug) enzo::print("Set it to input sigma8 at 8/h Mpc of {:g}.\n", sigma8);
  
   return SUCCESS;
 }
@@ -84,7 +83,7 @@ int MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename)
   int i, species;
   FLOAT k, k1, k2, delk, Zero = 0;
  
-  if (debug) printf("Generating look-up table\n");
+  if (debug) enzo::print("Generating look-up table\n");
  
   /* Compute the linear growth rate from z=init to 0. */
 
@@ -101,7 +100,7 @@ int MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename)
 			   &HubbleConstantNow);
   GrowthFactor = FORTRAN_NAME(calc_growth)(&Redshift) /
                  FORTRAN_NAME(calc_growth)(&Zero);
-  if (debug) printf("GrowthFactor = %" GSYM "\n", GrowthFactor);
+  if (debug) enzo::print("GrowthFactor = {:g}\n", GrowthFactor);
  
   /* Prepare PS lookup table. */
  
@@ -139,14 +138,14 @@ int MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename)
   FILE *fptr;
   //  if ((fptr = fopen("PowerSpectrum.out", "w")) == NULL) {
   if ((fptr = fopen(PowerSpectrumFilename, "w")) == NULL) {
-    fprintf(stderr, "Error opening %s\n",PowerSpectrumFilename);
+    enzo::print(stderr, "Error opening {}\n", PowerSpectrumFilename);
     return FAIL;
   }
   for (i = 0; i < NumberOfkPoints; i += 50) {
-    fprintf(fptr, "%" GSYM " ", exp(k1 + i*delk));
+    enzo::print(fptr, "{:g} ", exp(k1 + i*delk));
     for (species = 0; species < 3; species++)
-      fprintf(fptr, "%" GSYM " ", PSLookUpTable[species][i]);
-    fprintf(fptr, "\n");
+      enzo::print(fptr, "{:g} ", PSLookUpTable[species][i]);
+    enzo::print(fptr, "\n");
   }
   fclose(fptr);
  

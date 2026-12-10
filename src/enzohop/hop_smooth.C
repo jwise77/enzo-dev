@@ -29,7 +29,7 @@ int smInit(SMX *psmx,KD kd,int nSmooth,float *fPeriod)
 	SMX smx;
 	PQ_STATIC;
 	int pi,j;
-    fprintf(stderr,"nSmooth = %d kd->nActive = %d\n", nSmooth, kd->nActive);
+    enzo::print(stderr, "nSmooth = {} kd->nActive = {}\n", nSmooth, kd->nActive);
 	assert(nSmooth <= kd->nActive);
 	smx = (SMX)malloc(sizeof(struct smContext));
 	assert(smx != NULL);
@@ -201,7 +201,7 @@ int smBallGather(SMX smx,float fBall2,float *ri)
 					smx->pList[nCnt++] = pj;
 					/* Insert debugging flag here */
 					if (nCnt > smx->nListSize) {
-					    fprintf(stderr,"nCnt too big.\n");
+					    enzo::print(stderr, "nCnt too big.\n");
 					    }
 					}
 				}
@@ -428,33 +428,33 @@ void smOutDensity(SMX smx,FILE *fp)
 {
 	int i,iCnt;
  
-	fprintf(fp,"%" ISYM "\n",smx->kd->nParticles);
+	enzo::print(fp, "{}\n", smx->kd->nParticles);
 	iCnt = 0;
 	for (i=0;i<smx->kd->nGas;++i) {
 		if (smx->kd->bGas) {
 			if (IMARK)
-				fprintf(fp,"%.8" GSYM "\n",smx->kd->p[iCnt].fDensity);
-			else fprintf(fp,"0\n");
+				enzo::print(fp, "{:.8g}\n", smx->kd->p[iCnt].fDensity);
+			else enzo::print(fp, "0\n");
 			++iCnt;
 			}
-		else fprintf(fp,"0\n");
+		else enzo::print(fp, "0\n");
 		}
 	for (i=0;i<smx->kd->nDark;++i) {
 		if (smx->kd->bDark) {
 			if (IMARK)
-				fprintf(fp,"%.8" GSYM "\n",smx->kd->p[iCnt].fDensity);
-			else fprintf(fp,"0\n");
+				enzo::print(fp, "{:.8g}\n", smx->kd->p[iCnt].fDensity);
+			else enzo::print(fp, "0\n");
 			++iCnt;
 			}
-		else fprintf(fp,"0\n");
+		else enzo::print(fp, "0\n");
 		}
 	for (i=0;i<smx->kd->nStar;++i) {
 		if (smx->kd->bStar) {
 			if (IMARK)
-				fprintf(fp,"%.8" GSYM "\n",smx->kd->p[iCnt].fDensity);
-			else fprintf(fp,"0\n");
+				enzo::print(fp, "{:.8g}\n", smx->kd->p[iCnt].fDensity);
+			else enzo::print(fp, "0\n");
 			++iCnt;
 			}
-		else fprintf(fp,"0\n");
+		else enzo::print(fp, "0\n");
 		}
 	}

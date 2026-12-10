@@ -208,27 +208,27 @@ void ngb_treeallocate(int npart,int maxnodes)  /* usually maxnodes=2*npart is su
 
   if(!(nodes=static_cast<struct NODE*>(malloc(bytes=MaxNodes*sizeof(struct NODE)))))
     {
-      fprintf(stdout,"Failed to allocate %d nodes (%d bytes).\n",MaxNodes,bytes);
+      enzo::print(stdout, "Failed to allocate {} nodes ({} bytes).\n", MaxNodes, bytes);
       exit(0);
     }
 
 
   if(!(next=static_cast<int*>(malloc(bytes=(N+1)*sizeof(int)))))
     {
-      fprintf(stdout,"Failed to allocate %d spaces for next array\n",N);
+      enzo::print(stdout, "Failed to allocate {} spaces for next array\n", N);
       exit(0);
     }
 
   if(!(ngblist=static_cast<int*>(malloc(bytes=(N+1)*sizeof(int)))))
     {
-      fprintf(stdout,"Failed to allocate %d spaces for ngblist array\n",N);
+      enzo::print(stdout, "Failed to allocate {} spaces for ngblist array\n", N);
       exit(0);
     }
 
 
   if(!(r2list=static_cast<float*>(malloc(bytes=(N+1)*sizeof(float)))))
     {
-      fprintf(stdout,"Failed to allocate %d spaces for r2list array\n",N);
+      enzo::print(stdout, "Failed to allocate {} spaces for r2list array\n", N);
       exit(0);
     }
 
@@ -270,7 +270,7 @@ void ngb_treebuild(int Npart)
   
   if(Npart<2)
     {
-      fprintf(stdout,"must be at least two particles in tree.\n");
+      enzo::print(stdout, "must be at least two particles in tree.\n");
       MPI_Abort(MPI_COMM_WORLD, 123);
       exit(0);
     }
@@ -377,7 +377,7 @@ void ngb_treebuild(int Npart)
 
 	      if(numnodes>=MaxNodes)
 		{
-		  fprintf(stdout,"maximum node number %d in neighbour tree reached.\n",numnodes);
+		  enzo::print(stdout, "maximum node number {} in neighbour tree reached.\n", numnodes);
 		  MPI_Abort(MPI_COMM_WORLD, 798798);
 		  exit(0);
 		}
@@ -440,7 +440,7 @@ void ngb_treebuild(int Npart)
 
       if(numnodes>=MaxNodes)
 	{
-	  fprintf(stdout,"maximum node number %d in neighbour tree reached.\n",numnodes);
+	  enzo::print(stdout, "maximum node number {} in neighbour tree reached.\n", numnodes);
 	  MPI_Abort(MPI_COMM_WORLD, 137);
 	  exit(0);
 	}

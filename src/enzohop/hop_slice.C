@@ -241,7 +241,7 @@ tag file header. */
     }
     
  
-    printf("Reading data...");
+    enzo::print("Reading data...");
     for (block=0;block<s->numblocks;block++) {
 	/* Read the three position blocks */
 	if (conp) {  /* Store the data */
@@ -263,17 +263,17 @@ tag file header. */
 	    f77read(f, dummylist+1, s->numperblock*SIZE_OF_FLOAT);
 	    f77read(f, dummylist+1, s->numperblock*SIZE_OF_FLOAT);
 	}
-	if (block%8==1) {printf("."); fflush(stdout);}
+	if (block%8==1) {enzo::print("."); fflush(stdout);}
     }
     if (dummylist!=NULL) free_vector(dummylist, 1, s->numperblock);
     normalizedata(s,conp,conv);
  
     if (ftag!=NULL) {
-	printf("tags..."); fflush(stdout);
+	enzo::print("tags..."); fflush(stdout);
 	readalltags(ftag, s);
     }
  
-    printf("done!"); fflush(stdout);
+    enzo::print("done!"); fflush(stdout);
     return 0;
 }
  
@@ -385,14 +385,14 @@ int readalltags(FILE *f, Slice *s)
 /* Print a message and die */
 void myerror(const char *message)
 {
-    fprintf(stderr, "%s\n", message);
+    enzo::print(stderr, "{}\n", message);
     exit(1); return;
 }
  
 /* Just print a message */
 void mywarn(const char *message)
 {
-    fprintf(stderr, "%s\n", message);
+    enzo::print(stderr, "{}\n", message);
     fflush(NULL);  /* Flush everything, so we know where we are */
     return;
 }

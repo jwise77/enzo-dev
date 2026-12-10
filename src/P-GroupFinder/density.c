@@ -20,7 +20,7 @@ void density(void)
   set_sph_kernel();
   
   if(ThisTask==0)
-    printf("Computing densities...\n");
+    enzo::print("Computing densities...\n");
 
   for(i=1,signal=0; i<=NumInGroup; i++)
     {
@@ -29,9 +29,9 @@ void density(void)
 	  if(i> (signal/100.0)*NumInGroup)
 	    {
 	      if((signal%10)==0)
-		printf("%d",signal);
+		enzo::print("{}", signal);
 	      else
-		printf(".");
+		enzo::print(".");
 	      fflush(stdout);
 	      signal++;
 	    }
@@ -65,7 +65,7 @@ void density(void)
     }
   
   if(ThisTask==0)
-    printf("\ndone.\n");
+    enzo::print("\ndone.\n");
 }
 
 
