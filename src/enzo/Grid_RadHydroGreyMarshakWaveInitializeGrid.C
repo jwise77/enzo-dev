@@ -77,14 +77,14 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(float DensityConstant,
   double MassUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug) {
-    fprintf(stdout,"  Internal Unit Conversion Factors:\n");
-    fprintf(stdout,"         length = %g\n",LengthUnits);
-    fprintf(stdout,"           mass = %lg\n",MassUnits);
-    fprintf(stdout,"           time = %g\n",TimeUnits);
+    enzo::print(stdout, "  Internal Unit Conversion Factors:\n");
+    enzo::print(stdout, "         length = {:g}\n", LengthUnits);
+    enzo::print(stdout, "           mass = {:g}\n", MassUnits);
+    enzo::print(stdout, "           time = {:g}\n", TimeUnits);
   }
 
   // compute size of fields
@@ -121,22 +121,22 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(float DensityConstant,
 	BaryonField[IENum][i] = IEConstant/eUnits;
 
     if (debug) {
-      printf("RadHydroStreamTestInitializeGrid:\n");
-      printf("       GreyMarshDir = %" ISYM"\n", GreyMarshDir);
-      printf("     MaxRadiationDt = %g\n", MaxRadiationDt);
+      enzo::print("RadHydroStreamTestInitializeGrid:\n");
+      enzo::print("       GreyMarshDir = {}\n", GreyMarshDir);
+      enzo::print("     MaxRadiationDt = {:g}\n", MaxRadiationDt);
       
-      printf("    DensityConstant = %g\n",DensityConstant);    
-      printf("         TEConstant = %g\n",TEConstant);    
+      enzo::print("    DensityConstant = {:g}\n", DensityConstant);    
+      enzo::print("         TEConstant = {:g}\n", TEConstant);    
       if (DualEnergyFormalism)
-	printf("         IEConstant = %g\n",IEConstant);    
-      printf("         EgConstant = %g\n",EgConstant);    
+	enzo::print("         IEConstant = {:g}\n", IEConstant);    
+      enzo::print("         EgConstant = {:g}\n", EgConstant);    
       
-      printf("Corresponding scaled values:\n");
-      printf("    Density = %g\n",DensityConstant/DensityUnits);
-      printf("         TE = %g\n",TEConstant/eUnits);
+      enzo::print("Corresponding scaled values:\n");
+      enzo::print("    Density = {:g}\n", DensityConstant/DensityUnits);
+      enzo::print("         TE = {:g}\n", TEConstant/eUnits);
       if (DualEnergyFormalism)
-      printf("         IE = %g\n",IEConstant/eUnits);
-      printf("         Eg = %g\n",EgConstant/EUnits);
+      enzo::print("         IE = {:g}\n", IEConstant/eUnits);
+      enzo::print("         Eg = {:g}\n", EgConstant/EUnits);
     }
     
     if ( GreyMarshDir == 0 ) {
@@ -164,8 +164,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(float DensityConstant,
 		EgConstant/EUnits;
     } 
     else {
-      fprintf(stderr,"GreyMarshakTest Error: illegal direction = %" ISYM"\n",
-              GreyMarshDir);
+      enzo::print(stderr, "GreyMarshakTest Error: illegal direction = {}\n", GreyMarshDir);
       return FAIL;
     }
 
@@ -175,7 +174,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(float DensityConstant,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

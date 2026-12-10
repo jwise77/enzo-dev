@@ -306,7 +306,7 @@ int grid::GalaxySimulationInitializeGrid(double DiskRadius,
   if( UniformDensity < 1.0E-10 ){
     UniformDensity /= DensityUnits;
     if( debug && MyProcessorNumber == ROOT_PROCESSOR ) 
-      fprintf(stdout,"Converting GalaxySimulationUniformDensity = %" GSYM" from CGS to code units\n",UniformDensity);
+      enzo::print(stdout, "Converting GalaxySimulationUniformDensity = {:g} from CGS to code units\n", UniformDensity);
   } // end uniform density if
 
   /* Set up inflow */
@@ -344,7 +344,7 @@ int grid::GalaxySimulationInitializeGrid(double DiskRadius,
 
   struct CGMdata CGM_data(8192);
   halo_init(CGM_data, this, largest_rad);
-  if (debug) printf("Made halo profile\n");
+  if (debug) enzo::print("Made halo profile\n");
 
   // for (int i=0; i<CGM_data.nbins; ++i)
   //   printf("%g %g %g %g\n", CGM_data.rad[i], CGM_data.n_rad[i], CGM_data.T_rad[i], CGM_data.press[i]);
@@ -621,8 +621,7 @@ int grid::GalaxySimulationInitializeGrid(double DiskRadius,
 	    BaryonField[1][n] += 0.5*POW(BaryonField[vel+dim][n], 2);
 
 	if (BaryonField[1][n] <= 0.0)
-	  printf("G_GSIC: negative or zero energy  n = %" ISYM"  temp = %" FSYM"   e = %" FSYM"\n",
-		 n, temperature, BaryonField[1][n]);
+	  enzo::print("G_GSIC: negative or zero energy  n = {}  temp = {:f}   e = {:f}\n", n, temperature, BaryonField[1][n]);
 
 
 	// Set multispecies fields!
@@ -1037,7 +1036,7 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata& 
   denuse = density*DensityUnits; 
 
   if (Pressure < 0.0 && fabs(rcyl)*LengthUnits/Mpc_cm <= TruncRadius && fabs(z) <= fabs(zicm)) {
-    fprintf(stderr,"neg pressure:  P = %" FSYM ", z = %" PSYM ", r = %" PSYM "\n", Pressure, z/Mpc_cm, rcyl*LengthUnits/Mpc_cm);
+    enzo::print(stderr, "neg pressure:  P = {:f}, z = {:f}, r = {:f}\n", Pressure, z/Mpc_cm, rcyl*LengthUnits/Mpc_cm);
   }
   if (fabs(rcyl)*LengthUnits/Mpc_cm >= TruncRadius || fabs(zicm) <= fabs(z)){
     Pressure = 0.0;
@@ -1055,7 +1054,7 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata& 
     denuse = HaloGasDensity(rsph/LengthUnits, CGM_data);
   }
   if (denuse < HaloGasDensity(rsph/LengthUnits, CGM_data)) {
-    fprintf(stderr,"denuse small:  %" FSYM"\n", denuse);
+    enzo::print(stderr, "denuse small:  {:f}\n", denuse);
   }
   
   rsph_icm = sqrt(rcyl*rcyl+POW(zicm/LengthUnits,2));  // code units
@@ -1089,11 +1088,9 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata& 
   /* Some error checking. */
 
   if (temperature < 0.0) 
-    fprintf(stderr,"G_GSIG: temp = %" FSYM ", P = %" FSYM ", z = %" PSYM ", zicm = %" FSYM ", zicmf=%" FSYM ", zsmall=%" FSYM ", rcyl = %" PSYM "\n",
-      temperature, Pressure, z/Mpc_cm, zicm/Mpc_cm, zicmf, zsmall, rcyl*LengthUnits/Mpc_cm);
+    enzo::print(stderr, "G_GSIG: temp = {:f}, P = {:f}, z = {:f}, zicm = {:f}, zicmf={:f}, zsmall={:f}, rcyl = {:f}\n", temperature, Pressure, z/Mpc_cm, zicm/Mpc_cm, zicmf, zsmall, rcyl*LengthUnits/Mpc_cm);
   if ((FtotR - FdPdR) > 0.0) { 
-    fprintf(stderr,"G_GSIG: FtotR = %" FSYM ", FdPdR = %" FSYM ", P = %" FSYM ",P2 = %" FSYM ", Picm = %" FSYM ", dr = %" PSYM ", rcyl = %" PSYM ", z = %" PSYM "\n",
-      FtotR, FdPdR, Pressure, Pressure2, Picm, r2-rcyl*LengthUnits, rcyl*LengthUnits/Mpc_cm, z/Mpc_cm);
+    enzo::print(stderr, "G_GSIG: FtotR = {:f}, FdPdR = {:f}, P = {:f},P2 = {:f}, Picm = {:f}, dr = {:f}, rcyl = {:f}, z = {:f}\n", FtotR, FdPdR, Pressure, Pressure2, Picm, r2-rcyl*LengthUnits, rcyl*LengthUnits/Mpc_cm, z/Mpc_cm);
     FdPdR = 0.0;
   } // end FtotR - FdPdr > 0.0 if
 
@@ -1263,7 +1260,7 @@ void polint(double xa[],double ya[],int n,double x,double *y,double *dy)
       ho=xa[i]-x;
       hp=xa[i+m]-x;
       w=polint_c[i+1]-polint_d[i];
-      if ( (den=ho-hp) == 0.0 ) fprintf(stderr,"Error in routine POLINT\n");
+      if ( (den=ho-hp) == 0.0 ) enzo::print(stderr, "Error in routine POLINT\n");
       den = w/den;
       polint_d[i]=hp*den;
       polint_c[i]=ho*den;
@@ -1298,9 +1295,9 @@ double qromb(double (*func)(double), double a, double b)
     h[j+1]=0.25*h[j]; 
   }
   /* Print bug report and exit */
-  fprintf(stderr,"Too many steps in routine QROMB\n");
-  fprintf(stderr,"\t>> rcyl = %" PSYM ", z = %" FSYM ", z_icm = %" FSYM "\n", rcyl*LengthUnits/Mpc_cm, a/Mpc_cm, b/Mpc_cm);
-  fprintf(stderr,"\t>> ss = %" FSYM", dss = %" FSYM"\n", ss, dss);
+  enzo::print(stderr, "Too many steps in routine QROMB\n");
+  enzo::print(stderr, "\t>> rcyl = {:f}, z = {:f}, z_icm = {:f}\n", rcyl*LengthUnits/Mpc_cm, a/Mpc_cm, b/Mpc_cm);
+  enzo::print(stderr, "\t>> ss = {:f}, dss = {:f}\n", ss, dss);
   ENZO_FAIL("FAILED IN QROMB IN GRID_GALAXYSIMULATIONINIALIZE\n");
   return -1.0;
 }

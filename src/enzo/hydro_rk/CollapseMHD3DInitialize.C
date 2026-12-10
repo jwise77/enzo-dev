@@ -129,65 +129,31 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    sscanf(line, "NumberOfSpheres = %" ISYM, &n_sphere);
-    sscanf(line, "RefineAtStart = %" ISYM, &RefineAtStart);
-    sscanf(line, "UseParticles = %" ISYM, &UseParticles);
-    sscanf(line, "MediumDensity = %" FSYM, &MediumDensity);
-    sscanf(line, "MediumPressure = %" FSYM, &MediumPressure);
-    sscanf(line, "MediumTemperature = %" FSYM, &MediumTemperature);
-    sscanf(line, "UniformVelocity = %" FSYM" %" FSYM" %" FSYM, 
-		  UniformVelocity, UniformVelocity+1,
-		  UniformVelocity+2);
-    sscanf(line, "InitialBField = %" FSYM, &Bnaught);
-    sscanf(line, "theta_B = %" FSYM, &theta_B);
-    sscanf(line, "Bdirection = %" ISYM, &Bdirection);
+    enzo::read_param(line, "NumberOfSpheres", n_sphere);
+    enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    enzo::read_param(line, "UseParticles", UseParticles);
+    enzo::read_param(line, "MediumDensity", MediumDensity);
+    enzo::read_param(line, "MediumPressure", MediumPressure);
+    enzo::read_param(line, "MediumTemperature", MediumTemperature);
+    enzo::read_param_array(line, "UniformVelocity", UniformVelocity, 3);
+    enzo::read_param(line, "InitialBField", Bnaught);
+    enzo::read_param(line, "theta_B", theta_B);
+    enzo::read_param(line, "Bdirection", Bdirection);
 
-    if (sscanf(line, "SphereType[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereType[%" ISYM"] = %" ISYM, &sphere,
-		    &SphereType[sphere]);
-    if (sscanf(line, "SphereRadius[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereRadius[%" ISYM"] = %" PSYM, &sphere,
-		    &SphereRadius[sphere]);
-    if (sscanf(line, "SphereCoreRadius[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereCoreRadius[%" ISYM"] = %" PSYM, &sphere,
-		    &SphereCoreRadius[sphere]);
-    if (sscanf(line, "SphereDensity[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereDensity[%" ISYM"] = %" FSYM, &sphere,
-		    &SphereDensity[sphere]);
-    if (sscanf(line, "SpherePressure[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SpherePressure[%" ISYM"] = %" FSYM, &sphere,
-		    &SpherePressure[sphere]);
-    if (sscanf(line, "SphereSoundVelocity[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereSoundVelocity[%" ISYM"] = %" FSYM, &sphere,
-		    &SphereSoundVelocity[sphere]);
-    if (sscanf(line, "SpherePosition[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SpherePosition[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM, 
-		    &sphere, &SpherePosition[sphere][0],
-		    &SpherePosition[sphere][1],
-		    &SpherePosition[sphere][2]);
-    if (sscanf(line, "SphereVelocity[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereVelocity[%" ISYM"] = %" FSYM" %" FSYM" %" FSYM, 
-		    &sphere, &SphereVelocity[sphere][0],
-		    &SphereVelocity[sphere][1],
-		    &SphereVelocity[sphere][2]);
-    if (sscanf(line, "SphereAngVel[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereAngVel[%" ISYM"] = %" FSYM, &sphere,
-                    &SphereAngVel[sphere]);
-    if (sscanf(line, "SphereTurbulence[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereTurbulence[%" ISYM"] = %" FSYM, &sphere,
-                    &SphereTurbulence[sphere]);
-    if (sscanf(line, "SphereCutOff[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereCutOff[%" ISYM"] = %" FSYM, &sphere,
-                    &SphereCutOff[sphere]);
-    if (sscanf(line, "SphereAng1[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereAng1[%" ISYM"] = %" FSYM, &sphere,
-                    &SphereAng1[sphere]);
-    if (sscanf(line, "SphereAng2[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereAng2[%" ISYM"] = %" FSYM, &sphere,
-                    &SphereAng2[sphere]);
-    if (sscanf(line, "SphereNumShells[%" ISYM"]", &sphere) > 0)
-      sscanf(line, "SphereNumShells[%" ISYM"] = %" ISYM, &sphere,
-                    &SphereNumShells[sphere]);
+    enzo::read_param_indexed(line, "SphereType", SphereType);
+    enzo::read_param_indexed(line, "SphereRadius", SphereRadius);
+    enzo::read_param_indexed(line, "SphereCoreRadius", SphereCoreRadius);
+    enzo::read_param_indexed(line, "SphereDensity", SphereDensity);
+    enzo::read_param_indexed(line, "SpherePressure", SpherePressure);
+    enzo::read_param_indexed(line, "SphereSoundVelocity", SphereSoundVelocity);
+    enzo::read_param_indexed_array(line, "SpherePosition", SpherePosition);
+    enzo::read_param_indexed_array(line, "SphereVelocity", SphereVelocity);
+    enzo::read_param_indexed(line, "SphereAngVel", SphereAngVel);
+    enzo::read_param_indexed(line, "SphereTurbulence", SphereTurbulence);
+    enzo::read_param_indexed(line, "SphereCutOff", SphereCutOff);
+    enzo::read_param_indexed(line, "SphereAng1", SphereAng1);
+    enzo::read_param_indexed(line, "SphereAng2", SphereAng2);
+    enzo::read_param_indexed(line, "SphereNumShells", SphereNumShells);
     /* if the line is suspicious, issue a warning */
 
   } // end input from parameter file
@@ -199,8 +165,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
     bfieldu = sqrt(presu*4.0*M_PI);
   }
   
-  printf("rhou=%" GSYM",velu=%" GSYM",lenu=%" GSYM",tu=%" GSYM" (%" GSYM" yr),tempu=%" GSYM",presu=%" GSYM", bfieldu=%" GSYM", tempu=%" GSYM"\n", 
-	 rhou, velu,lenu,tu,tu/3.1558e7,tempu,presu,bfieldu, tempu);
+  enzo::print("rhou={:g},velu={:g},lenu={:g},tu={:g} ({:g} yr),tempu={:g},presu={:g}, bfieldu={:g}, tempu={:g}\n", rhou, velu, lenu, tu, tu/3.1558e7, tempu, presu, bfieldu, tempu);
 
   // Bonnor-Ebert sphere: only the sound velocity and sphere radius are free parameters
   if (SphereType[0] == 3) { 
@@ -220,7 +185,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
     double msun = 1.989e33;
     m_be /= msun;
 
-    printf("rhoc=%" GSYM", cs=%" GSYM", re=%" GSYM", m=%" GSYM"\n", rhoc, cs, re, m_be);
+    enzo::print("rhoc={:g}, cs={:g}, re={:g}, m={:g}\n", rhoc, cs, re, m_be);
   }
 
 
@@ -248,13 +213,13 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
     SphereAngVel[i] *= tu;
   }
 
-  printf("rhoc=%" GSYM", rhom=%" GSYM", pm=%" GSYM"\n", SphereDensity[0], MediumDensity, MediumPressure);
+  enzo::print("rhoc={:g}, rhom={:g}, pm={:g}\n", SphereDensity[0], MediumDensity, MediumPressure);
 
   HierarchyEntry *CurrentGrid; // all level 0 grids on this processor first
   CurrentGrid = &TopGrid;
   int count = 0;
   while (CurrentGrid != NULL) {
-    printf("count %" ISYM " %" ISYM "\n", count++, MyProcessorNumber);
+    enzo::print("count {} {}\n", count++, MyProcessorNumber);
     if (CurrentGrid->GridData->CollapseMHD3DInitializeGrid(
 						      n_sphere, SphereRadius,
 						      SphereCoreRadius, SphereDensity,
@@ -262,7 +227,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
 						      SphereAngVel, SphereTurbulence, Bnaught, theta_B, Bdirection,
 						      SphereType,
 						      MediumDensity, MediumPressure, 0, SetBaryonFields) == FAIL) {
-      fprintf(stderr, "Error in CollapseMHD3DInitializeGrid.\n");
+      enzo::print(stderr, "Error in CollapseMHD3DInitializeGrid.\n");
       return FAIL;
     }
     CurrentGrid = CurrentGrid->NextGridThisLevel;
@@ -280,18 +245,18 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
       CurrentGrid = &TopGrid;
       while (CurrentGrid != NULL) {
 	if (CurrentGrid->GridData->PrepareVelocityNormalization(&v_rms, &Volume) == FAIL) {
-	  fprintf(stderr, "Error in PrepareVelocityNormalization.\n");
+	  enzo::print(stderr, "Error in PrepareVelocityNormalization.\n");
 	  return FAIL;
 	}
 	CurrentGrid = CurrentGrid->NextGridThisLevel;
-	fprintf(stderr, "Prepared: v_rms, Volume: %" GSYM"  %" GSYM"\n", v_rms, Volume);
+	enzo::print(stderr, "Prepared: v_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
       }
       
 #ifdef USE_MPI
       CommunicationAllReduceValues(&v_rms, 1, MPI_SUM);
       CommunicationAllReduceValues(&Volume, 1, MPI_SUM);
 #endif
-      fprintf(stderr, "v_rms, Volume: %" GSYM"  %" GSYM"\n", v_rms, Volume);
+      enzo::print(stderr, "v_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
       // Carry out the Normalization
       v_rms = sqrt(v_rms/Volume); // actuall v_rms
       fac = SphereSoundVelocity[0]*SphereTurbulence[0]/v_rms;
@@ -299,7 +264,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
       CurrentGrid = &TopGrid;
       while (CurrentGrid != NULL) {
 	if (CurrentGrid->GridData->NormalizeVelocities(fac) == FAIL) {
-	  fprintf(stderr, "Error in grid::NormalizeVelocities.\n");
+	  enzo::print(stderr, "Error in grid::NormalizeVelocities.\n");
 	  return FAIL;
 	}
 	CurrentGrid = CurrentGrid->NextGridThisLevel;
@@ -335,7 +300,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
       for (level = 0; level < MaximumRefinementLevel; level++) {
 
 	if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	  fprintf(stderr, "Error in RebuildHierarchy.\n");
+	  enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	  return FAIL;
 	}
 	if (LevelArray[level+1] == NULL)
@@ -351,7 +316,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
 							  Bnaught, theta_B, Bdirection,
 							  SphereType, MediumDensity, MediumPressure, level+1,
 							  SetBaryonFields) == FAIL) {
-	    fprintf(stderr, "Error in Collapse3DInitializeGrid.\n");
+	    enzo::print(stderr, "Error in Collapse3DInitializeGrid.\n");
 	    return FAIL;
 	  }
 	  Temp = Temp->NextGridThisLevel;
@@ -365,7 +330,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
 	while (Temp != NULL) {
 	  if (Temp->GridData->ProjectSolutionToParentGrid(
 							  *LevelArray[level-1]->GridData) == FAIL) {
-	    fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	    enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	    return FAIL;
 	  }
 	  Temp = Temp->NextGridThisLevel;

@@ -48,7 +48,7 @@ int grid::AddMagneticSupernovaeToList()
   double  MassUnits;
   if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
                &VelocityUnits, &MassUnits, Time) == FAIL){
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
@@ -65,14 +65,14 @@ int grid::AddMagneticSupernovaeToList()
     // Converting time from years to seconds, then internal units
     sn_duration = MagneticSupernovaDuration * yr_s / TimeUnits;
     if(sn_duration < 5.0 * dtFixed) {
-      printf("WARNING: Magnetic supernova feedback duration is less than the recommended minimum of 5 x dtFixed\n");
-      printf("Current dtFixed = %e years \n", dtFixed * TimeUnits / yr_s);
+      enzo::print("WARNING: Magnetic supernova feedback duration is less than the recommended minimum of 5 x dtFixed\n");
+      enzo::print("Current dtFixed = {:e} years \n", dtFixed * TimeUnits / yr_s);
     }
     // Converting radius from parsecs to cm, then internal units
     sn_radius = MagneticSupernovaRadius * pc_cm / LengthUnits;
     if(sn_radius < 1.5 * this->CellWidth[0][0]){
-      printf("WARNING: Magnetic supernova feedback radius is less than the recommended minimum of 1.5 x CellWidth\n"); 
-      printf("Current CellWidth = %" GOUTSYM " pc \n", this->CellWidth[0][0] * LengthUnits / pc_cm);
+      enzo::print("WARNING: Magnetic supernova feedback radius is less than the recommended minimum of 1.5 x CellWidth\n"); 
+      enzo::print("Current CellWidth = {} pc \n", enzo::full_prec(this->CellWidth[0][0] * LengthUnits / pc_cm));
     }
    
   }

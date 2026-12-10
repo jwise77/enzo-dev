@@ -100,7 +100,7 @@ float grid::ComputePhotonTimestep()
     int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 					 Vel3Num, TENum) == FAIL) {
-      fprintf(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
+      enzo::print(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
       exit(FAIL);
     }
 
@@ -110,7 +110,7 @@ float grid::ComputePhotonTimestep()
     result = this->ComputePressure(Time, pressure_field);
 
     if (result == FAIL) {
-      fprintf(stderr, "Error in grid->ComputePressure.\n");
+      enzo::print(stderr, "Error in grid->ComputePressure.\n");
       exit(EXIT_FAILURE);
     }
 
@@ -170,7 +170,7 @@ float grid::ComputePhotonTimestep()
 
   if (ComovingCoordinates)
     if (CosmologyComputeExpansionTimestep(Time, &dtExpansion) == FAIL) {
-      fprintf(stderr, "nudt: Error in ComputeExpansionTimestep.\n");
+      enzo::print(stderr, "nudt: Error in ComputeExpansionTimestep.\n");
       exit(FAIL);
     }
 

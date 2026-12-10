@@ -35,10 +35,10 @@ int grid::PrepareAlfvenVelocityNormalization(double *v_rms, double *Volume)
   /* Find fields: density, total energy, velocity1-3. */
  
   int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
-    fprintf(stderr, "GPREPARVN: \n");
+    enzo::print(stderr, "GPREPARVN: \n");
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
-    fprintf(stderr, "GPRFN: Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "GPRFN: Error in IdentifyPhysicalQuantities.\n");
     ENZO_FAIL("");
   }
 

@@ -106,14 +106,12 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
       
       if( GridLeft[dim] > OldFineGrid->GridRightEdge[dim]+Some ) {
 	Overlap = FALSE;
-	if(ver==TRUE) fprintf(stderr,"MHD_CID: left too right (%" ISYM " %" PSYM " %" PSYM " %" PSYM ")\n",
-			      dim, GridLeft[dim],OldFineGrid->GridRightEdge[dim], Some );
+	if(ver==TRUE) enzo::print(stderr, "MHD_CID: left too right ({} {:f} {:f} {:f})\n", dim, GridLeft[dim], OldFineGrid->GridRightEdge[dim], Some);
       }
       
       if( GridRight[dim] < OldFineGrid->GridLeftEdge[dim]-Some ) {
 	Overlap = FALSE;
-	if(ver==TRUE) fprintf(stderr,"MHD_CID: right too left (%" ISYM " %" PSYM " %" PSYM " %" PSYM ")\n",
-			      dim, GridRight[dim],OldFineGrid->GridLeftEdge[dim], Some );
+	if(ver==TRUE) enzo::print(stderr, "MHD_CID: right too left ({} {:f} {:f} {:f})\n", dim, GridRight[dim], OldFineGrid->GridLeftEdge[dim], Some);
 	
       }
       
@@ -121,7 +119,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
 	if( OnlyOneFace == -1 )
 	  OnlyOneFace = dim;
 	else{
-	  if(ver==TRUE) fprintf(stderr, "PFG: too many faces: %" ISYM", %" ISYM"\n",OnlyOneFace, dim);
+	  if(ver==TRUE) enzo::print(stderr, "PFG: too many faces: {}, {}\n", OnlyOneFace, dim);
 	  Overlap = FALSE;
 	}
       }
@@ -130,7 +128,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
 	if( OnlyOneFace == -1 )
 	  OnlyOneFace = 10+dim;
 	else{
-	  if(ver==TRUE) fprintf(stderr, "PFG: too many faces: %" ISYM", %" ISYM"\n",OnlyOneFace, dim);
+	  if(ver==TRUE) enzo::print(stderr, "PFG: too many faces: {}, {}\n", OnlyOneFace, dim);
 	  Overlap = FALSE;
 	}
       }
@@ -156,15 +154,14 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
       End[dim]   = nint((OverlapRight - GridLeft[dim]) / CellWidth[dim][0]) - 1;
       
       if (End[dim] - Start[dim] < 0){
-	if(ver==TRUE) fprintf(stderr, "PFG: End < Start\n");
+	if(ver==TRUE) enzo::print(stderr, "PFG: End < Start\n");
 	
 	Overlap = FALSE;
 
       }
       
       if(ver==TRUE) 
-	fprintf(stderr, "MHD_CID:     dim %" ISYM " OverlapLeft %" PSYM " OverlapRight %" PSYM " Ss %" ISYM " %" ISYM "\n",
-		dim, 16*OverlapLeft, 16*OverlapRight, Start[dim], End[dim]);
+	enzo::print(stderr, "MHD_CID:     dim {} OverlapLeft {:f} OverlapRight {:f} Ss {} {}\n", dim, 16*OverlapLeft, 16*OverlapRight, Start[dim], End[dim]);
       
       StartOther[dim] = nint((OverlapLeft - OldFineGrid->CellLeftEdge[dim][0])/
 			     CellWidth[dim][0]);
@@ -179,7 +176,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
 
   //If there's no overlap, get out of this damned loop.
   if( Overlap == FALSE ){
-    if(ver==TRUE) fprintf(stderr,"MHD_CID: continuing.  No overlap.\n");
+    if(ver==TRUE) enzo::print(stderr, "MHD_CID: continuing.  No overlap.\n");
     return SUCCESS;
   }
 
@@ -190,7 +187,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
   if( MyProcessorNumber != OldFineGrid->ProcessorNumber) {
     for(field=0;field<3;field++){
       if( OldFineGrid->MagneticField[field] != NULL )
-	fprintf(stderr, "WTF? MHD_CID, there's a magnetic field where there shouldn't be.\n");
+	enzo::print(stderr, "WTF? MHD_CID, there's a magnetic field where there shouldn't be.\n");
       
       int Size=1;
       for(dim=0;dim<3;dim++)
@@ -251,7 +248,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
       if( OnlyOneFace == -1 || OnlyOneFace == 10 )
 	if( End[0] < GridDimension[0] - 1 ){
 	  
-	  if( ver2==TRUE)fprintf(stderr, "Prolong x r %s\n", Label);
+	  if( ver2==TRUE)enzo::print(stderr, "Prolong x r {}\n", Label);
 	  
 	  for(i=0;i<3;i++){
 	    ProlongStart[i] = Start[i];
@@ -271,7 +268,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
     case 3:
       if( OnlyOneFace == -1 || OnlyOneFace == 1 )
 	if( Start[1] > 0 ){
-	  if( ver2==TRUE)fprintf(stderr, "Prolong y l %s\n", Label);
+	  if( ver2==TRUE)enzo::print(stderr, "Prolong y l {}\n", Label);
 	  
 	  for(i=0;i<3;i++){
 	    ProlongStart[i] = Start[i];
@@ -291,7 +288,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
     case 4:
       if(OnlyOneFace == -1 || OnlyOneFace == 11 )
 	if( End[1] < GridDimension[1]-1 ){
-	  if( ver2==TRUE)fprintf(stderr, "Prolong y r %s\n", Label);
+	  if( ver2==TRUE)enzo::print(stderr, "Prolong y r {}\n", Label);
 	  
 	  for(i=0;i<3;i++){
 	    ProlongStart[i] = Start[i];
@@ -311,7 +308,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
     case 5:
       if(OnlyOneFace == -1 || OnlyOneFace == 2)
 	if( Start[2] > 0 ){
-	  if( ver2==TRUE)fprintf(stderr, "Prolong z l %s\n", Label);
+	  if( ver2==TRUE)enzo::print(stderr, "Prolong z l {}\n", Label);
 	  
 	  for(i=0;i<3;i++){
 	    ProlongStart[i] = Start[i];
@@ -331,7 +328,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
     case 6:
       if(OnlyOneFace == -1 || OnlyOneFace == 12 )
 	if( End[2] < GridDimension[2] -1 ){
-	  if( ver2==TRUE)fprintf(stderr, "Prolong z r %s\n", Label);
+	  if( ver2==TRUE)enzo::print(stderr, "Prolong z r {}\n", Label);
 	  
 	  for(i=0;i<3;i++){
 	    ProlongStart[i] = Start[i];
@@ -373,7 +370,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
 				    &Face, &Step, &Step);
       
       char oot[30];
-      sprintf(oot,"CID, loop %" ISYM"",Looper);
+      enzo::format_to_buf(oot, "CID, loop {}", Looper);
     }	  
 
   }//Loop	
@@ -393,7 +390,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
     }
   }
 
-  if(ver==TRUE) fprintf(stderr, "MHD_CID: OldFineLevel \n");
+  if(ver==TRUE) enzo::print(stderr, "MHD_CID: OldFineLevel \n");
   return SUCCESS;
 }
 
@@ -419,13 +416,10 @@ int grid::MHD_CID(LevelHierarchyEntry * OldFineLevel, TopGridData *MetaData, int
     CID_Params.Refinement[dim] = Refinement[dim];
   }
 
-  if(ver==TRUE) fprintf(stderr, "MHD_CID: Offset %" ISYM" %" ISYM" %" ISYM"\n", Offset[0],Offset[1],Offset[2]);
-  if(ver==TRUE) fprintf(stderr, "MHD_CID: TempDim %" ISYM" %" ISYM" %" ISYM"\n", 
-			TempDim[0], TempDim[1], TempDim[2]);
-  if(ver==TRUE) fprintf(stderr, "MHD_CID: Refinement %" ISYM" %" ISYM" %" ISYM"\n", 
-			Refinement[0], Refinement[1], Refinement[2]);
-  if(ver==TRUE) fprintf(stderr, "MHD_CID: MHDParentTempPermanent %" ISYM" %" ISYM" %" ISYM"\n", 
-	  MHDParentTempPermanent[0], MHDParentTempPermanent[1], MHDParentTempPermanent[2]);
+  if(ver==TRUE) enzo::print(stderr, "MHD_CID: Offset {} {} {}\n", Offset[0], Offset[1], Offset[2]);
+  if(ver==TRUE) enzo::print(stderr, "MHD_CID: TempDim {} {} {}\n", TempDim[0], TempDim[1], TempDim[2]);
+  if(ver==TRUE) enzo::print(stderr, "MHD_CID: Refinement {} {} {}\n", Refinement[0], Refinement[1], Refinement[2]);
+  if(ver==TRUE) enzo::print(stderr, "MHD_CID: MHDParentTempPermanent {} {} {}\n", MHDParentTempPermanent[0], MHDParentTempPermanent[1], MHDParentTempPermanent[2]);
 
   while( OldFineLevelIterator != NULL ){
     

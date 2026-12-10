@@ -60,41 +60,29 @@ int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
     ret = 0;
     /* read parameters */
     
-    ret += sscanf(line, "CRTransportTestType = %" ISYM, 
-		  &TestType);
-    ret += sscanf(line, "CRTransportTestRefineAtStart = %" ISYM, 
-		  &RefineAtStart);    
-    ret += sscanf(line, "CRTransportTestCenter = %" FSYM, 
-		  &Center);
-    ret += sscanf(line, "CRTransportTestVelocityX = %" FSYM,
-		  &VelocityX);
-    ret += sscanf(line, "CRTransportTestVelocityY = %" FSYM,
-                  &VelocityY);
-    ret += sscanf(line, "CRTransportTestVelocityZ = %" FSYM,
-		                &VelocityZ);
-    ret += sscanf(line, "CRTransportTestGasPressure = %" FSYM, 
-		  &GasPressure);
-    ret += sscanf(line, "CRTransportTestDensity = %" FSYM, 
-	      	  &GasDensity);
-    ret += sscanf(line, "CRTransportTestCREnergyDensity = %" FSYM,
-		  &CREnergyDensity);
-    ret += sscanf(line, "CRTransportTestBx = %" FSYM,
-                  &Bx);
-    ret += sscanf(line, "CRTransportTestBy = %" FSYM,
-                  &By);
-    ret += sscanf(line, "CRTransportTestBz = %" FSYM,
-                  &Bz);
+    ret += enzo::read_param(line, "CRTransportTestType", TestType);
+    ret += enzo::read_param(line, "CRTransportTestRefineAtStart", RefineAtStart);    
+    ret += enzo::read_param(line, "CRTransportTestCenter", Center);
+    ret += enzo::read_param(line, "CRTransportTestVelocityX", VelocityX);
+    ret += enzo::read_param(line, "CRTransportTestVelocityY", VelocityY);
+    ret += enzo::read_param(line, "CRTransportTestVelocityZ", VelocityZ);
+    ret += enzo::read_param(line, "CRTransportTestGasPressure", GasPressure);
+    ret += enzo::read_param(line, "CRTransportTestDensity", GasDensity);
+    ret += enzo::read_param(line, "CRTransportTestCREnergyDensity", CREnergyDensity);
+    ret += enzo::read_param(line, "CRTransportTestBx", Bx);
+    ret += enzo::read_param(line, "CRTransportTestBy", By);
+    ret += enzo::read_param(line, "CRTransportTestBz", Bz);
     
     if (ret == 0 && strstr(line, "=") && strstr(line, "CRTransportTest") 
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
   float DensityUnits = 1, LengthUnits = 1,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
@@ -105,7 +93,7 @@ int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
 
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
-  printf("CRTransportTestInitialize\n");
+  enzo::print("CRTransportTestInitialize\n");
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (int dim = 0; dim < MetaData.TopGridRank; dim++)
@@ -128,9 +116,9 @@ int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
        and re-initialize the level after it is created. */
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
-      printf("In level %" ISYM"\n", level);
+      enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -152,7 +140,7 @@ int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -189,28 +177,17 @@ int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
   /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "CRTransportTestRefineAtStart        = %" ISYM"\n",
-	    RefineAtStart);
-    fprintf(Outfptr, "CRTransportTestCenter = %" FSYM"\n",
-	    Center);
-    fprintf(Outfptr, "CRTransportTestDensity          = %" FSYM"\n",
-	    GasDensity);
-    fprintf(Outfptr, "CRTransportTestVelocityX        = %" FSYM"\n",
-	    VelocityX);
-    fprintf(Outfptr, "CRTransportTestVelocityY        = %" FSYM"\n",
-	    VelocityY);
-    fprintf(Outfptr, "CRTransportTestVelocityZ       = %" FSYM"\n",
-	    VelocityZ);
-    fprintf(Outfptr, "CRTransportTestGasPressure         = %" FSYM"\n",
-	    GasPressure);
-    fprintf(Outfptr, "CRTransportCREnergyDensity       = %" FSYM"\n",
-	    CREnergyDensity);
-    fprintf(Outfptr, "CRTransportTestBx     = %" FSYM"\n",
-	    Bx);
-    fprintf(Outfptr, "CRTransportTestBy     = %" FSYM"\n",
-            By);
-    fprintf(Outfptr, "CRTransportTestBz     = %" FSYM"\n",
-            Bz);
+    enzo::print(Outfptr, "CRTransportTestRefineAtStart        = {}\n", RefineAtStart);
+    enzo::print(Outfptr, "CRTransportTestCenter = {:f}\n", Center);
+    enzo::print(Outfptr, "CRTransportTestDensity          = {:f}\n", GasDensity);
+    enzo::print(Outfptr, "CRTransportTestVelocityX        = {:f}\n", VelocityX);
+    enzo::print(Outfptr, "CRTransportTestVelocityY        = {:f}\n", VelocityY);
+    enzo::print(Outfptr, "CRTransportTestVelocityZ       = {:f}\n", VelocityZ);
+    enzo::print(Outfptr, "CRTransportTestGasPressure         = {:f}\n", GasPressure);
+    enzo::print(Outfptr, "CRTransportCREnergyDensity       = {:f}\n", CREnergyDensity);
+    enzo::print(Outfptr, "CRTransportTestBx     = {:f}\n", Bx);
+    enzo::print(Outfptr, "CRTransportTestBy     = {:f}\n", By);
+    enzo::print(Outfptr, "CRTransportTestBz     = {:f}\n", Bz);
   }
 
   return SUCCESS;

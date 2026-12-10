@@ -37,7 +37,7 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
 				      float ExplosionEnergy, FLOAT BubbleCenter[MAX_DIMENSION]) {
 
   if (debug) {
-    printf("Entering ConductionBubbleInitialize\n");
+    enzo::print("Entering ConductionBubbleInitialize\n");
     fflush(stdout);
   }
 
@@ -79,12 +79,12 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
   // one kiloton = 4.184e12 Joules = 4.184e19 ergs
   ExplosionEnergy *= 4.184e19;  // now in ergs
 
-  printf("ExplosionEnergy is %e (pre-conversion)\n",ExplosionEnergy);
+  enzo::print("ExplosionEnergy is {:e} (pre-conversion)\n", ExplosionEnergy);
   
   // now in Enzo internal units
   ExplosionEnergy /= (double(DensityUnits) * POW(double(LengthUnits),5.0) * POW(double(TimeUnits),-2.0) );
  
-  printf("ExplosionEnergy is %e (post-conversion)\n",ExplosionEnergy);
+  enzo::print("ExplosionEnergy is {:e} (post-conversion)\n", ExplosionEnergy);
 
   float Mass = 1.0;
 
@@ -103,14 +103,14 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
   // energy per mass
   ExplosionEnergy /= Mass;
 
-  printf("ExplosionEnergy is %e (mass is %e, bubble radius is %" GOUTSYM ")\n",ExplosionEnergy, Mass, BubbleRadius);
+  enzo::print("ExplosionEnergy is {:e} (mass is {:e}, bubble radius is {})\n", ExplosionEnergy, Mass, enzo::full_prec(BubbleRadius));
 
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
 
-  printf("GroundEnergy is %e in code units (explosion energy is %e)\n",GroundEnergy,ExplosionEnergy);
+  enzo::print("GroundEnergy is {:e} in code units (explosion energy is {:e})\n", GroundEnergy, ExplosionEnergy);
 
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) == -1)
     MetalNum = 0;
@@ -210,7 +210,7 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
       } // for(i...)  (loop over all cells in this grid)
 
   if (debug) {
-    printf("Exiting ConductionBubbleInitialize\n");
+    enzo::print("Exiting ConductionBubbleInitialize\n");
   }
 
   return SUCCESS;

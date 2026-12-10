@@ -37,17 +37,17 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
   int ThisFlaggingMethod = CellFlaggingMethod[method];
  
   if (FlaggingField == NULL) {
-    fprintf(stderr, "Flagging Field is undefined.\n");
+    enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
 
   if (MassFlaggingField == NULL && ThisFlaggingMethod == 2) {
-    fprintf(stderr, "Mass Flagging Field is undefined.\n");
+    enzo::print(stderr, "Mass Flagging Field is undefined.\n");
     return -1;
   }
  
   if (ParticleMassFlaggingField == NULL && ThisFlaggingMethod == 4) {
-    fprintf(stderr, "Mass Flagging Field is undefined.\n");
+    enzo::print(stderr, "Mass Flagging Field is undefined.\n");
     return -1;
   }
  
@@ -73,8 +73,7 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
   else if (ThisFlaggingMethod == 4)
     ffield = ParticleMassFlaggingField;
   else {
-    ENZO_VFAIL("Unrecognized mass refinement flagging method (%" ISYM")\n", 
-	    method)
+    ENZO_VFAIL_FMT("Unrecognized mass refinement flagging method ({})\n", method)
   }
 
   /* If RestrictFlag is true, then cells will only be flagged if they

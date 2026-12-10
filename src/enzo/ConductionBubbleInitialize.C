@@ -39,7 +39,7 @@ int GetUnits(float *DensityUnits, float *LengthUnits,
 int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
 
   if(debug){
-    printf("Entering ConductionBubbleInitialize\n");
+    enzo::print("Entering ConductionBubbleInitialize\n");
     fflush(stdout);
   }
 
@@ -64,30 +64,28 @@ int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
-    ret += sscanf(line, "ConductionBubbleRadiusOfBubble = %" PSYM, &ConductionBubbleRadiusOfBubble);
-    ret += sscanf(line, "ConductionBubblePulseType = %" ISYM, &ConductionBubblePulseType);
-    ret += sscanf(line, "ConductionBubbleDeltaEntropy = %" FSYM, &ConductionBubbleDeltaEntropy);
-    ret += sscanf(line, "ConductionBubbleMidpointEntropy = %" FSYM, &ConductionBubbleMidpointEntropy);
-    ret += sscanf(line, "ConductionBubbleEntropyGradient = %" FSYM, &ConductionBubbleEntropyGradient);
-    ret += sscanf(line, "ConductionBubbleMidpointTemperature = %" FSYM, &ConductionBubbleMidpointTemperature);
-    ret += sscanf(line, "ConductionBubbleCenter = %" PSYM" %" PSYM" %" PSYM, &ConductionBubbleCenter[0],
-		  &ConductionBubbleCenter[1],&ConductionBubbleCenter[2]);
-    ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
-    ret += sscanf(line, "TestProblemInitialMetallicityFraction  = %" FSYM, &TestProblemData.MetallicityField_Fraction);
-    ret += sscanf(line, "ConductionBubbleBField = %" FSYM" %" FSYM" %" FSYM,&ConductionBubbleInitialUniformBField[0],
-		  &ConductionBubbleInitialUniformBField[1], &ConductionBubbleInitialUniformBField[2]);
+    ret += enzo::read_param(line, "ConductionBubbleRadiusOfBubble", ConductionBubbleRadiusOfBubble);
+    ret += enzo::read_param(line, "ConductionBubblePulseType", ConductionBubblePulseType);
+    ret += enzo::read_param(line, "ConductionBubbleDeltaEntropy", ConductionBubbleDeltaEntropy);
+    ret += enzo::read_param(line, "ConductionBubbleMidpointEntropy", ConductionBubbleMidpointEntropy);
+    ret += enzo::read_param(line, "ConductionBubbleEntropyGradient", ConductionBubbleEntropyGradient);
+    ret += enzo::read_param(line, "ConductionBubbleMidpointTemperature", ConductionBubbleMidpointTemperature);
+    ret += enzo::read_param_array(line, "ConductionBubbleCenter", ConductionBubbleCenter, 3);
+    ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
+    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction);
+    ret += enzo::read_param_array(line, "ConductionBubbleBField", ConductionBubbleInitialUniformBField, 3);
 
     if (ret == 0 && 
 	strstr(line, "=") && strstr(line, "ConductionBubble") &&
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "*** warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
     }
   }
 
   /* error checking */
   if (Mu != 0.6) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu = 0.6 assumed in initialization; setting Mu = 0.6 for consistency.\n");
+      enzo::print(stderr, "warning: mu = 0.6 assumed in initialization; setting Mu = 0.6 for consistency.\n");
     Mu = 0.6;
   }
 
@@ -99,7 +97,7 @@ int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, 0.0) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
@@ -165,21 +163,20 @@ int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "ConductionBubbleRadiusOfBubble = %" PSYM"\n", ConductionBubbleRadiusOfBubble);
-    fprintf(Outfptr, "ConductionBubblePulseType = %" ISYM"\n", ConductionBubblePulseType);
-    fprintf(Outfptr, "ConductionBubbleDeltaEntropy = %" FSYM"\n", ConductionBubbleDeltaEntropy);
-    fprintf(Outfptr, "ConductionBubbleMidpointEntropy = %" FSYM"\n", ConductionBubbleMidpointEntropy);
-    fprintf(Outfptr, "ConductionBubbleEntropyGradient = %" FSYM"\n", ConductionBubbleEntropyGradient);
-    fprintf(Outfptr, "ConductionBubbleMidpointTemperature = %" FSYM"\n", ConductionBubbleMidpointTemperature);
-    fprintf(Outfptr, "ConductionBubbleCenter = %" PSYM" %" PSYM" %" PSYM"\n", ConductionBubbleCenter[0], ConductionBubbleCenter[1], ConductionBubbleCenter[2]);
-    fprintf(Outfptr, "TestProblemUseMetallicityField  = %" ISYM"\n", TestProblemData.UseMetallicityField);
-    fprintf(Outfptr, "TestProblemInitialMetallicityFraction  = %" FSYM"\n", TestProblemData.MetallicityField_Fraction);
-    fprintf(Outfptr, "ConductionBubbleBField = %" FSYM" %" FSYM" %" FSYM"\n",ConductionBubbleInitialUniformBField[0],
-	    ConductionBubbleInitialUniformBField[1],ConductionBubbleInitialUniformBField[2]);
+    enzo::print(Outfptr, "ConductionBubbleRadiusOfBubble = {:f}\n", ConductionBubbleRadiusOfBubble);
+    enzo::print(Outfptr, "ConductionBubblePulseType = {}\n", ConductionBubblePulseType);
+    enzo::print(Outfptr, "ConductionBubbleDeltaEntropy = {:f}\n", ConductionBubbleDeltaEntropy);
+    enzo::print(Outfptr, "ConductionBubbleMidpointEntropy = {:f}\n", ConductionBubbleMidpointEntropy);
+    enzo::print(Outfptr, "ConductionBubbleEntropyGradient = {:f}\n", ConductionBubbleEntropyGradient);
+    enzo::print(Outfptr, "ConductionBubbleMidpointTemperature = {:f}\n", ConductionBubbleMidpointTemperature);
+    enzo::print(Outfptr, "ConductionBubbleCenter = {:f} {:f} {:f}\n", ConductionBubbleCenter[0], ConductionBubbleCenter[1], ConductionBubbleCenter[2]);
+    enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
+    enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n", TestProblemData.MetallicityField_Fraction);
+    enzo::print(Outfptr, "ConductionBubbleBField = {:f} {:f} {:f}\n", ConductionBubbleInitialUniformBField[0], ConductionBubbleInitialUniformBField[1], ConductionBubbleInitialUniformBField[2]);
   }
 
   if(debug){
-    printf("Exiting ConductionBubbleInitialize\n");
+    enzo::print("Exiting ConductionBubbleInitialize\n");
     fflush(stdout);
   }
 

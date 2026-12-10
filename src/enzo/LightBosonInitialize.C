@@ -59,13 +59,13 @@ int LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters */
  
-    ret += sscanf(line, "LightBosonCenter = %" PSYM, &LightBosonCenter);
-    ret += sscanf(line, "LightBosonProblemType = %" ISYM, &LightBosonProblemType);
+    ret += enzo::read_param(line, "LightBosonCenter", LightBosonCenter);
+    ret += enzo::read_param(line, "LightBosonProblemType", LightBosonProblemType);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "LightBoson"))
-      fprintf(stderr, "LightBoson warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "LightBoson warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
@@ -100,8 +100,8 @@ int LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "LightBosonCenter     = %" PSYM"\n", LightBosonCenter);
-    fprintf(Outfptr, "LightBosonProblemType = %" ISYM"\n", LightBosonProblemType);
+    enzo::print(Outfptr, "LightBosonCenter     = {:f}\n", LightBosonCenter);
+    enzo::print(Outfptr, "LightBosonProblemType = {}\n", LightBosonProblemType);
   }
 
   return SUCCESS;

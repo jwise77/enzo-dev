@@ -89,19 +89,14 @@ int NohInitialize(FILE *fptr,
 
     /* read parameters */
 
-    ret += sscanf(line, "NohProblemFullBox = %" ISYM,
-		  &NohProblemFullBox);
-    ret += sscanf(line, "NohSubgridLeft = %" FSYM, 
-		  &NohSubgridLeft);
-    ret += sscanf(line, "NohSubgridRight = %" FSYM,
-		  &NohSubgridRight);
+    ret += enzo::read_param(line, "NohProblemFullBox", NohProblemFullBox);
+    ret += enzo::read_param(line, "NohSubgridLeft", NohSubgridLeft);
+    ret += enzo::read_param(line, "NohSubgridRight", NohSubgridRight);
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "Noh"))
-      fprintf(stderr, 
-	  "warning: the following parameter line was not interpreted:\n%s\n", 
-	      line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -183,8 +178,8 @@ int NohInitialize(FILE *fptr,
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "NohSubgridLeft  = %" GOUTSYM "\n"  , (FLOAT) NohSubgridLeft);
-    fprintf(Outfptr, "NohSubgridRight = %" GOUTSYM "\n\n", (FLOAT) NohSubgridRight);
+    enzo::print(Outfptr, "NohSubgridLeft  = {}\n", enzo::full_prec(NohSubgridLeft));
+    enzo::print(Outfptr, "NohSubgridRight = {}\n\n", enzo::full_prec(NohSubgridRight));
   }
 
   return SUCCESS;

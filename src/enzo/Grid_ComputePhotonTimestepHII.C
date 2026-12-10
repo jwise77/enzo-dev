@@ -229,11 +229,7 @@ float grid::ComputePhotonTimestepHII(float DensityUnits, float LengthUnits,
 
   if (DEBUG)
     if (imin != INT_UNDEFINED)
-      printf("kph=%g/%g, dt=%g, avg(dt)=%g, T=%g, HI=%g, HII=%g\n",
-	     BaryonField[kphHINum][imin], Ifront_kph,
-	     alldt[imin], dt, temperature[imin], 
-	     BaryonField[HINum][imin] / BaryonField[0][imin],
-	     BaryonField[HIINum][imin] / BaryonField[0][imin]);
+      enzo::print("kph={:g}/{:g}, dt={:g}, avg(dt)={:g}, T={:g}, HI={:g}, HII={:g}\n", BaryonField[kphHINum][imin], Ifront_kph, alldt[imin], dt, temperature[imin], BaryonField[HINum][imin] / BaryonField[0][imin], BaryonField[HIINum][imin] / BaryonField[0][imin]);
   
   delete [] temperature;
   delete [] alldt;

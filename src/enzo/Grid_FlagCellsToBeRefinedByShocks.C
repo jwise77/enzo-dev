@@ -40,7 +40,7 @@ int grid::FlagCellsToBeRefinedByShocks()
   /* error check */
  
   if (FlaggingField == NULL) {
-    fprintf(stderr, "Flagging Field is undefined.\n");
+    enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
  

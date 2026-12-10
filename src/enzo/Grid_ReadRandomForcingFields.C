@@ -105,7 +105,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
       break;
  
     default:
-      printf("INCORRECT FLOAT DEFINITION\n");
+      enzo::print("INCORRECT FLOAT DEFINITION\n");
  
   }
  
@@ -117,8 +117,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
   int MinNumberOfFields = GridRank + 1;
   if( EquationOfState == 0 ) MinNumberOfFields++;
   if (NumberOfBaryonFields < MinNumberOfFields) {
-    fprintf(stderr, "Error: No.  Baryon Fields (%" ISYM") => Nothing to Force. Right?.\n",
-            NumberOfBaryonFields);
+    enzo::print(stderr, "Error: No.  Baryon Fields ({}) => Nothing to Force. Right?.\n", NumberOfBaryonFields);
     ERROR_MESSAGE;
   }
 
@@ -134,8 +133,8 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
     
     if (fsetpos(fptr, &BaryonFileNamePosition) != 0)
       ERROR_MESSAGE;
-    if (fscanf(fptr, "BaryonFileName = %s\n", name) != 1) {
-      fprintf(stderr, "Error reading BaryonFileName.\n");
+    if (enzo::fscan_param_str(fptr, "BaryonFileName", name, MAX_LINE_LENGTH) != 1) {
+      enzo::print(stderr, "Error reading BaryonFileName.\n");
       ERROR_MESSAGE;
     }
   }
@@ -158,7 +157,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
   /* check the name. */
  
   if (debug)
-    printf("ReadRandomForcingFields from: %s\n", name);
+    enzo::print("ReadRandomForcingFields from: {}\n", name);
   if ( strstr(name, "0000.grid") == NULL )
     ERROR_MESSAGE;
  
@@ -169,9 +168,9 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
     strcpy(logname, name);
     strcat(logname, ".hdf.log");
     if (io_log) log_fptr = fopen(logname, "a");
-    if (io_log) fprintf(log_fptr,"H5Fopen with Name %s\n",name);
+    if (io_log) enzo::print(log_fptr, "H5Fopen with Name {}\n", name);
     file_id = H5Fopen(name,  H5F_ACC_RDONLY, H5P_DEFAULT);
-    if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+    if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
     if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
   }
  
@@ -185,8 +184,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
       ENZO_FAIL("GRRFF: Error in IdentifyPhysicalQuantities.\n");
     }
     int vel = Vel1Num;
-    printf("RandomForcing: Fields %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" \n",
-           DensNum, TENum, Vel1Num, Vel2Num, Vel3Num);
+    enzo::print("RandomForcing: Fields {} {} {} {} {} \n", DensNum, TENum, Vel1Num, Vel2Num, Vel3Num);
  
  
     /* fill in ActiveDim for dims up to 3d */
@@ -209,7 +207,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
  
     for (dim = 0; dim < GridRank; dim++) {
       OutDims[GridRank-dim-1] = ActiveDim[dim];
-      if (io_log) fprintf(log_fptr, "Outdims %" ISYM"\n", (int) OutDims[GridRank-dim-1]);
+      if (io_log) enzo::print(log_fptr, "Outdims {}\n", (int) OutDims[GridRank-dim-1]);
     }
  
     /* allocate temporary space */
@@ -221,26 +219,26 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
  
     for (i = 0; i < vel; i++) {
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr, "H5Dopen with Name = %s\n", DataLabel[i]);
+      if (io_log) enzo::print(log_fptr, "H5Dopen with Name = {}\n", DataLabel[i]);
  
       dset_id =  H5Dopen(file_id, DataLabel[i]);
-      if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-      if (io_log) fprintf(log_fptr, "H5Dread: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
       //      LCAPERF_COUNT_READ(dset_id, float_type_id, H5S_ALL);
  
       h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
     }
  
@@ -251,26 +249,26 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
       /* get data into temporary array */
  
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr, "H5Dopen with Name = %s\n", DataLabel[vel+dim]);
+      if (io_log) enzo::print(log_fptr, "H5Dopen with Name = {}\n", DataLabel[vel+dim]);
  
       dset_id =  H5Dopen(file_id, DataLabel[vel+dim]);
-      if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-      if (io_log) fprintf(log_fptr, "H5Dread: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
       //JBPERF_COUNT_READ(dset_id, float_type_id, H5S_ALL);
  
       h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       /* copy velocity from active region into whole grid forcing field;
@@ -302,7 +300,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
        (NumberOfBaryonFields > 0) )
   {
      h5_status = H5Fclose(file_id);
-       if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+       if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
   }
  

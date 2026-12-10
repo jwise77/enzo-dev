@@ -64,7 +64,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
 
         if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
                     Vel3Num, TENum) == FAIL) {
-            fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+            enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
             return ;
         }
 
@@ -73,7 +73,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
         if (MultiSpecies)
             if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
                         HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
-                fprintf(stderr, "Error in grid->IdentifySpeciesFields.\n");
+                enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
                 return ;
             }
 

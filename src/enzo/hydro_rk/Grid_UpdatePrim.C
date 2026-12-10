@@ -238,8 +238,7 @@ int grid::UpdatePrim(float **dU, float c1, float c2)
 	if (D_new < 0 || isnan(D_new)) {
 	  PrintToScreenBoundaries(BaryonField[0], "Density", 1, j);
 
-	  printf("UpdatePrim: rho <0 at %" ISYM " %" ISYM " %" ISYM ": rho_old=%g, rho=%g, rho_new=%g, dU[iD]=%g\n",
-		 i, j, k, rho_old, rho, D_new, dU[iD][n]);
+	  enzo::print("UpdatePrim: rho <0 at {} {} {}: rho_old={:g}, rho={:g}, rho_new={:g}, dU[iD]={:g}\n", i, j, k, rho_old, rho, D_new, dU[iD][n]);
 	  //D_new = max(D_new, SmallRho);
 	  D_new = rho;
 	  //D_new = rho;
@@ -266,10 +265,9 @@ int grid::UpdatePrim(float **dU, float c1, float c2)
 
 	if (etot < 0 && EOSType == 0) {
 	  float v2_old = vx_old*vx_old + vy_old*vy_old + vz_old*vz_old;
-	  printf("UpdatePrim: tau < 0. etot_old=%g, etot=%g, etot_new=%g, v2=%g, v2old=%g, dU[iTau] = %" GOUTSYM "\n",
-		 Tau_old/rho_old, Tau/rho, Tau_new/D_new, v2, v2_old, dU[iEtot][n]*CellWidth[0][0]/dtFixed);
-	  printf("rho_new=%g, rho=%g, rho_old=%g\n", D_new, rho, rho_old);
-	  printf("i=%" ISYM ", j=%" ISYM ", k=%" ISYM "\n", i,j,k);
+	  enzo::print("UpdatePrim: tau < 0. etot_old={:g}, etot={:g}, etot_new={:g}, v2={:g}, v2old={:g}, dU[iTau] = {}\n", Tau_old/rho_old, Tau/rho, Tau_new/D_new, v2, v2_old, enzo::full_prec(dU[iEtot][n]*CellWidth[0][0]/dtFixed));
+	  enzo::print("rho_new={:g}, rho={:g}, rho_old={:g}\n", D_new, rho, rho_old);
+	  enzo::print("i={}, j={}, k={}\n", i, j, k);
 
 	  //return FAIL;
 	}
@@ -305,13 +303,9 @@ int grid::UpdatePrim(float **dU, float c1, float c2)
 	  BaryonField[TENum][igrid] = eint + 0.5*v2;
 	  
 	  if (eint < 0.0) {
-	    printf("UpdatePrim:eint < 0, cs2=%g, eta*v2=%g, eint=%g, etot=%g, v2=%g, p=%g, rho=%g,eint1=%g\n",
-		   cs*cs, DualEnergyFormalismEta1*v2, eint_du, etot, v2, p, D_new, eint1);
-	    printf("old rho=%g, old v:%g %g %g, old etot=%g oldeint=%g \n",
-		   rho_old, vx_old, vy_old, vz_old,
-		   etot_old, eint_old);
-	    printf("dU=%g %g %g %g %g, Tau_old=%g\n",
-		   dU[iD][n], dU[iS1][n], dU[iS2][n], dU[iS3][n], dU[iEtot][n], Tau_old);
+	    enzo::print("UpdatePrim:eint < 0, cs2={:g}, eta*v2={:g}, eint={:g}, etot={:g}, v2={:g}, p={:g}, rho={:g},eint1={:g}\n", cs*cs, DualEnergyFormalismEta1*v2, eint_du, etot, v2, p, D_new, eint1);
+	    enzo::print("old rho={:g}, old v:{:g} {:g} {:g}, old etot={:g} oldeint={:g} \n", rho_old, vx_old, vy_old, vz_old, etot_old, eint_old);
+	    enzo::print("dU={:g} {:g} {:g} {:g} {:g}, Tau_old={:g}\n", dU[iD][n], dU[iS1][n], dU[iS2][n], dU[iS3][n], dU[iEtot][n], Tau_old);
 	    //return FAIL;
 	    BaryonField[GENum][igrid] = OldBaryonField[GENum][igrid];
 	    BaryonField[TENum][igrid] = OldBaryonField[TENum][igrid];

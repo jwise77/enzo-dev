@@ -94,7 +94,7 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
   /* Change particle refinement region in basic way */
   if(ParticleSplitterFraction[iter] != 1.0)
     {
-      fprintf(stderr, "Setting Particle Refinement using fractions.\n");
+      enzo::print(stderr, "Setting Particle Refinement using fractions.\n");
       for (i = 0; i < 3; i++) {
 	sep[i] = RefineRegionRightEdge[i] - RefineRegionLeftEdge[i];
 	midpoint[i] = sep[i]/2.0 + RefineRegionLeftEdge[i];
@@ -105,7 +105,7 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
     }
   /* Centre particle refinement region around a specific point */
   if(ParticleSplitterCenter[0] > 0.0 && ParticleSplitterCenterRegion[iter] > 0.0) {
-    fprintf(stderr, "Setting Particle Refinement around point.\n");
+    enzo::print(stderr, "Setting Particle Refinement around point.\n");
     for (i = 0; i < 3; i++) {
       midpoint[i] = ParticleSplitterCenter[i];
       newsep[i] = ParticleSplitterCenterRegion[iter]/2.0;
@@ -119,13 +119,9 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
   }
 
  #ifdef DEBUG_PS
-  fprintf(stdout, "%s: Iteration %" ISYM ": midpoint = (%" PSYM ", %" PSYM ", %" PSYM ")\n",
-	  __FUNCTION__, iter, midpoint[0], midpoint[1], midpoint[2]);
-  fprintf(stdout, "%s: Iteration %" ISYM ": newsep = (%" PSYM ", %" PSYM ", %" PSYM ")\n",
-	  __FUNCTION__, iter, newsep[0], newsep[1], newsep[2]);
-  fprintf(stdout, "%s: Iteration %" ISYM ": Refine Particles between (%" PSYM ", %" PSYM ", %" PSYM ") and (%" PSYM ", %" PSYM ", %" PSYM ")\n",
-	  __FUNCTION__, iter, LeftEdge[0], LeftEdge[1], LeftEdge[2],
-	  RightEdge[0], RightEdge[1], RightEdge[2]);
+  enzo::print(stdout, "{}: Iteration {}: midpoint = ({:f}, {:f}, {:f})\n", __FUNCTION__, iter, midpoint[0], midpoint[1], midpoint[2]);
+  enzo::print(stdout, "{}: Iteration {}: newsep = ({:f}, {:f}, {:f})\n", __FUNCTION__, iter, newsep[0], newsep[1], newsep[2]);
+  enzo::print(stdout, "{}: Iteration {}: Refine Particles between ({:f}, {:f}, {:f}) and ({:f}, {:f}, {:f})\n", __FUNCTION__, iter, LeftEdge[0], LeftEdge[1], LeftEdge[2], RightEdge[0], RightEdge[1], RightEdge[2]);
  #endif
   
 
@@ -172,8 +168,8 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
 	      yindex < 0 || yindex >= GridDimension[1] || 
 	      zindex < 0 || zindex >= GridDimension[2])
 	    {
-	      fprintf(stdout, "grid::PS: parent particle out of grid (C level): \n");
-	      fprintf(stdout, "xind, yind, zind = %" ISYM ", %" ISYM ", %" ISYM "\n", xindex, yindex, zindex); 
+	      enzo::print(stdout, "grid::PS: parent particle out of grid (C level): \n");
+	      enzo::print(stdout, "xind, yind, zind = {}, {}, {}\n", xindex, yindex, zindex); 
 	      continue;
 	    }
 
@@ -322,26 +318,22 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
 		 this->ParticlePosition[2][child] < 0.0  ||
 		 this->ParticlePosition[2][child] > 1.0)
 		{
-		  fprintf(stderr, "WARNING - Child kicked outside domain\n");
-		  fprintf(stderr, "OldPos[%" ISYM "] = (%" PSYM " %" PSYM " %" PSYM ")\n NewPos[%" ISYM "] = (%" PSYM " %" PSYM " %" PSYM ")\n\n",
-			 partnum, ParticlePosition[0][partnum],
-			 ParticlePosition[1][partnum], ParticlePosition[2][partnum], 
-			 child, this->ParticlePosition[0][child],
-			 this->ParticlePosition[1][child], this->ParticlePosition[2][child]);
-		  fprintf(stderr, "alpha = (%f, %f, %f)\n", alpha[0], alpha[1], alpha[2]);
-		  fprintf(stderr, "l11 = %f\n", l11); 
-		  fprintf(stderr, "l12 = %f\n", l12); 
-		  fprintf(stderr, "l13 = %f\n", l13);
+		  enzo::print(stderr, "WARNING - Child kicked outside domain\n");
+		  enzo::print(stderr, "OldPos[{}] = ({:f} {:f} {:f})\n NewPos[{}] = ({:f} {:f} {:f})\n\n", partnum, ParticlePosition[0][partnum], ParticlePosition[1][partnum], ParticlePosition[2][partnum], child, this->ParticlePosition[0][child], this->ParticlePosition[1][child], this->ParticlePosition[2][child]);
+		  enzo::print(stderr, "alpha = ({:f}, {:f}, {:f})\n", alpha[0], alpha[1], alpha[2]);
+		  enzo::print(stderr, "l11 = {:f}\n", l11); 
+		  enzo::print(stderr, "l12 = {:f}\n", l12); 
+		  enzo::print(stderr, "l13 = {:f}\n", l13);
 		  for(i = 0; i < 3; i++)
 		    {
-		      fprintf(stderr, "NewPos[%" ISYM "][%" ISYM "] = %" PSYM "\n", i, child, NewPos[0][innerchild]);
+		      enzo::print(stderr, "NewPos[{}][{}] = {:f}\n", i, child, NewPos[0][innerchild]);
 		    }
-		  fprintf(stderr, "l11*NewPos[0][%" ISYM "] = %" PSYM "\n", child, l11*NewPos[0][innerchild]);
-		  fprintf(stderr, "l12*NewPos[1][%" ISYM "] = %" PSYM "\n", child, l12*NewPos[1][innerchild]);
-		  fprintf(stderr, "l13*NewPos[2][%" ISYM "] = %" PSYM "\n", child, l13*NewPos[2][innerchild]);
-		  fprintf(stderr, "l21*NewPos[0][%" ISYM "] = %" PSYM "\n", child, l21*NewPos[0][innerchild]);
-		  fprintf(stderr, "l22*NewPos[1][%" ISYM "] = %" PSYM "\n", child, l22*NewPos[1][innerchild]);
-		  fprintf(stderr, "l23*NewPos[2][%" ISYM "] = %" PSYM "\n", child, l23*NewPos[2][innerchild]);
+		  enzo::print(stderr, "l11*NewPos[0][{}] = {:f}\n", child, l11*NewPos[0][innerchild]);
+		  enzo::print(stderr, "l12*NewPos[1][{}] = {:f}\n", child, l12*NewPos[1][innerchild]);
+		  enzo::print(stderr, "l13*NewPos[2][{}] = {:f}\n", child, l13*NewPos[2][innerchild]);
+		  enzo::print(stderr, "l21*NewPos[0][{}] = {:f}\n", child, l21*NewPos[0][innerchild]);
+		  enzo::print(stderr, "l22*NewPos[1][{}] = {:f}\n", child, l22*NewPos[1][innerchild]);
+		  enzo::print(stderr, "l23*NewPos[2][{}] = {:f}\n", child, l23*NewPos[2][innerchild]);
 		 
 		  return FAIL;
 		  
@@ -365,8 +357,7 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
 
 	  if(total_children > MaximumNumberOfNewParticles)
 	    {
-	       fprintf(stdout, "Total number of Children (%" ISYM ") exceeded the maximum (%" ISYM ")\n", 
-		       total_children, MaximumNumberOfNewParticles);
+	       enzo::print(stdout, "Total number of Children ({}) exceeded the maximum ({})\n", total_children, MaximumNumberOfNewParticles);
 	       return FAIL;
 	    }
 
@@ -374,8 +365,7 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
     }
 #ifdef DEBUG_PS
   if(total_children > 0)
-    fprintf(stdout,"Iteration %" ISYM ": %" ISYM " new child particles created in this grid from %" ISYM " parents\n", 
-	    iter, total_children, NumberOfParticles);
+    enzo::print(stdout, "Iteration {}: {} new child particles created in this grid from {} parents\n", iter, total_children, NumberOfParticles);
 #endif
  
   *NumberOfNewParticles = total_children;

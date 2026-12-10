@@ -48,7 +48,7 @@ int grid::ConvertTotalEnergyToGasEnergy()
 					 Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("CTETGE: Error in IdentifyPhysicalQuantities.\n");
   }
-  printf("DensNum = %" ISYM ", GENum = %" ISYM ", vel1Num = %" ISYM ", vel2Num = %" ISYM ",vel3Num = %" ISYM ",TENum = %" ISYM " \n",DensNum, GENum, Vel1Num, Vel2Num,Vel3Num, TENum ); 
+  enzo::print("DensNum = {}, GENum = {}, vel1Num = {}, vel2Num = {},vel3Num = {},TENum = {} \n", DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum); 
   /* Subtract kinetic component. */
   //printf("BaryonField[DensNum][1] = %g \n",i,BaryonField[DensNum][1]); 
   //printf("BaryonField[TENum][2] = %g \n",i,BaryonField[TENum][2]); 
@@ -59,7 +59,7 @@ int grid::ConvertTotalEnergyToGasEnergy()
       BaryonField[TENum][i] -= 0.5*BaryonField[Vel1Num+dim][i]*BaryonField[Vel1Num+dim][i];
       if((BaryonField[TENum][i] < 0.0) &(!QuantumPressure))
 
-	printf(" PROBLEM!!!! BaryonField[TENum][i] = %g, BaryonField[Vel1Num] = %g, BaryonField[Vel2Num] = %g, BaryonField[Vel3Num] = %g  \n",BaryonField[TENum][i], BaryonField[Vel1Num][i], BaryonField[Vel2Num][i], BaryonField[Vel3Num][i]);
+	enzo::print(" PROBLEM!!!! BaryonField[TENum][i] = {:g}, BaryonField[Vel1Num] = {:g}, BaryonField[Vel2Num] = {:g}, BaryonField[Vel3Num] = {:g}  \n", BaryonField[TENum][i], BaryonField[Vel1Num][i], BaryonField[Vel2Num][i], BaryonField[Vel3Num][i]);
     }
   return SUCCESS;
 }

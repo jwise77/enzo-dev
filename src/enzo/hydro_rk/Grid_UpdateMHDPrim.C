@@ -199,10 +199,9 @@ int grid::UpdateMHDPrim(float **dU, float c1, float c2)
 
 	if (D_new < 0 || isnan(D_new)) {
 
-	  printf("UpdateMHDPrim: rho <0 at %" ISYM " %" ISYM " %" ISYM ": rho_old=%" FSYM ", rho=%" FSYM ", rho_new=%" FSYM ", dU[iD]=%" FSYM "\n",
-		 i, j, k, rho_old, rho, D_new, dU[iD][n]);
+	  enzo::print("UpdateMHDPrim: rho <0 at {} {} {}: rho_old={:f}, rho={:f}, rho_new={:f}, dU[iD]={:f}\n", i, j, k, rho_old, rho, D_new, dU[iD][n]);
 	  D_new = max(rho, SmallRho);
-	  printf("UpdateMHDPrim: use rho: %" FSYM "\n", D_new);
+	  enzo::print("UpdateMHDPrim: use rho: {:f}\n", D_new);
 	  //	  D_new = rho;
 
 	  return FAIL;
@@ -224,9 +223,8 @@ int grid::UpdateMHDPrim(float **dU, float c1, float c2)
 	  v2 = vx*vx + vy*vy + vz*vz;
 	  float v2_old = vx_old*vx_old + vy_old*vy_old + vz_old*vz_old;
 	  float B2_old = Bx_old*vx_old + By_old*By_old + Bz_old*Bz_old;
-	  printf("UpdateMHDPrim: tau < 0. etot_old=%g, etot=%g, etot_new=%g, v2=%g, v2old=%g, dU[iTau] = %" GOUTSYM ", dtFixed = %g\n",
-		 Tau_old/rho_old, Tau/rho, Tau_new/D_new, v2, v2_old, dU[iEtot][n]*CellWidth[0][0]/dtFixed, dtFixed);
-	  printf("rho_new=%g, rho=%g, rho_old=%g, B2_old/rho_old=%g\n", D_new, rho, rho_old, B2_old/rho_old);
+	  enzo::print("UpdateMHDPrim: tau < 0. etot_old={:g}, etot={:g}, etot_new={:g}, v2={:g}, v2old={:g}, dU[iTau] = {}, dtFixed = {:g}\n", Tau_old/rho_old, Tau/rho, Tau_new/D_new, v2, v2_old, enzo::full_prec(dU[iEtot][n]*CellWidth[0][0]/dtFixed), dtFixed);
+	  enzo::print("rho_new={:g}, rho={:g}, rho_old={:g}, B2_old/rho_old={:g}\n", D_new, rho, rho_old, B2_old/rho_old);
 	  //return FAIL;
 	}
 
@@ -283,9 +281,8 @@ int grid::UpdateMHDPrim(float **dU, float c1, float c2)
 	    }
 
 	  if (BaryonField[GENum][igrid] < 0.0) {
-	    printf("UpdateMHDPrim: eint < 0, cs2=%g, eta*v2=%g, eint=%g, etot=%g, 0.5*v2=%g, p=%g, rho=%g,0.5*B2/rho=%g\n",
-		   cs*cs, DualEnergyFormalismEta1*v2, eint, etot, 0.5*v2, p, D_new, 0.5*B2/rho);
-	    printf("dU[%" ISYM "]=%g, dU[ieint]=%g, eint_old=%g,eint1=%g\n", iEtot, dU[iEtot][n], dU[iEint][n], eint_old, eint1);
+	    enzo::print("UpdateMHDPrim: eint < 0, cs2={:g}, eta*v2={:g}, eint={:g}, etot={:g}, 0.5*v2={:g}, p={:g}, rho={:g},0.5*B2/rho={:g}\n", cs*cs, DualEnergyFormalismEta1*v2, eint, etot, 0.5*v2, p, D_new, 0.5*B2/rho);
+	    enzo::print("dU[{}]={:g}, dU[ieint]={:g}, eint_old={:g},eint1={:g}\n", iEtot, dU[iEtot][n], dU[iEint][n], eint_old, eint1);
 	    return FAIL;
 	  }
 	}

@@ -381,7 +381,7 @@ int grid::ComputeAccelerationFieldExternal()
 
     if (ComovingCoordinates) {
       if (CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt) == FAIL) {
-        fprintf(stderr, "Error in CosmologyComputeExpansionFactor.\n");
+        enzo::print(stderr, "Error in CosmologyComputeExpansionFactor.\n");
         return FAIL;
       } // end computefactor if
     } // end: if comoving coordinates
@@ -594,7 +594,7 @@ int grid::ComputeAccelerationFieldExternal()
 	     &TimeUnits, &VelocityUnits, &MassUnits, Time);
     double AccelerationUnits = LengthUnits / POW(TimeUnits,2);
 
-    printf("rhoc=%g, rvir=%g, Mvir=%g\n", rhoc, rvir, Mvir/SolarMass);
+    enzo::print("rhoc={:g}, rvir={:g}, Mvir={:g}\n", rhoc, rvir, Mvir/SolarMass);
     
     FLOAT x, y, z, xpos, ypos, zpos, r;
     int n = 0;
@@ -698,7 +698,7 @@ int grid::ComputeAccelerationFieldExternal()
 
       /* Get external potential field for grid */
       if (this->AddExternalPotentialField(expotential) == FAIL) {
-	fprintf(stderr, "Error in grid->AddExternalPotentialField().\n");
+	enzo::print(stderr, "Error in grid->AddExternalPotentialField().\n");
 	return FAIL;
       }
 
@@ -712,7 +712,7 @@ int grid::ComputeAccelerationFieldExternal()
 	if (this->ComputeAccelerationsFromExternalPotential(
 		  (HydroMethod == Zeus_Hydro) ? ZEUS_GRIDS : GRIDS, 
 		  expotential, accel_field)  == FAIL) {
-	  fprintf(stderr, "Error in grid->ComputeAccelerationForExternalPotential.\n");
+	  enzo::print(stderr, "Error in grid->ComputeAccelerationForExternalPotential.\n");
 	  return FAIL;
 	}   
 
@@ -734,7 +734,7 @@ int grid::ComputeAccelerationFieldExternal()
 
 	if (this->ComputeAccelerationsFromExternalPotential(PARTICLES, 
 				  expotential, accel_field) == FAIL) {
-	  fprintf(stderr, "Error in grid->ComputeAccelerationForExternalPotential.\n");
+	  enzo::print(stderr, "Error in grid->ComputeAccelerationForExternalPotential.\n");
 	  return FAIL;
 	}  
 

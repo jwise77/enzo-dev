@@ -43,7 +43,7 @@ int grid::ReduceWindBoundary()
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
-    fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
 

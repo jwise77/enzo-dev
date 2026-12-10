@@ -39,8 +39,7 @@ void grid::CudaMHDMalloc(void **p, size_t size)
   //CUDA_SAFE_CALL( cudaMalloc(p, size) );
   size_t offset = 128*(int)ceil((float)size/128);
   if (MHDData.GPUMemOffset + offset > MHDData.GPUMemSize) {
-    printf("insufficient GPU memory: GPUMemOffset=%" ISYM ", offset=%" ISYM ", GPUMemSize=%" ISYM "!\n",
-           MHDData.GPUMemOffset, offset, MHDData.GPUMemSize);
+    enzo::print("insufficient GPU memory: GPUMemOffset={}, offset={}, GPUMemSize={}!\n", MHDData.GPUMemOffset, offset, MHDData.GPUMemSize);
     exit(1);
   }
   *p = (void*)((char*)MHDData.GPUMem + MHDData.GPUMemOffset);
@@ -85,9 +84,7 @@ void grid::CudaMHDMallocGPUData()
   CUDA_SAFE_CALL( cudaMemGetInfo(&free, &tot) );
   free -= 200*1024*1024;
   if (MHDData.GPUMemSize > free) {
-    printf("Requested GPU memory size %f MB > available GPU memory %f MB\n",
-           (float)MHDData.GPUMemSize/(1024.0*1024.0), 
-           (float)free/(1024.0*1024.0));
+    enzo::print("Requested GPU memory size {:f} MB > available GPU memory {:f} MB\n", (float)MHDData.GPUMemSize/(1024.0*1024.0), (float)free/(1024.0*1024.0));
     exit(1);
   }
   // allocate memory for all variables

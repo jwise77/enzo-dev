@@ -67,9 +67,9 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
   }
  
   if (!SelfGravity)
-    fprintf(stderr, "ZeldovichPancake: gravity is off!?!\n");
+    enzo::print(stderr, "ZeldovichPancake: gravity is off!?!\n");
   if (CellFlaggingMethod[0] < 2)
-    fprintf(stderr, "ZeldovichPancake: check CellFlaggingMethod.\n");
+    enzo::print(stderr, "ZeldovichPancake: check CellFlaggingMethod.\n");
  
   /* set default parameters */
  
@@ -95,30 +95,20 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
  
     /* read parameters */
  
-    ret += sscanf(line, "ZeldovichPancakeDirection = %" ISYM,
-		  &ZeldovichPancakeDirection);
-    ret += sscanf(line, "ZeldovichPancakeCentralOffset = %" FSYM,
-		  &ZeldovichPancakeCentralOffset);
-    ret += sscanf(line, "ZeldovichPancakeOmegaBaryonNow = %" FSYM,
-		  &ZeldovichPancakeOmegaBaryonNow);
-    ret += sscanf(line, "ZeldovichPancakeOmegaCDMNow = %" FSYM,
-		  &ZeldovichPancakeOmegaCDMNow);
-    ret += sscanf(line, "ZeldovichPancakeCollapseRedshift = %" FSYM,
-		  &ZeldovichPancakeCollapseRedshift);
-    ret += sscanf(line, "ZeldovichPancakeInitialTemperature = %" FSYM,
-		  &ZeldovichPancakeInitialTemperature);
-    ret += sscanf(line, "ZeldovichPancakeInitialGasVelocity = %" FSYM,
-		  &ZeldovichPancakeInitialGasVelocity);
-    ret += sscanf(line, "ZeldovichPancakeInitialUniformBField = %" FSYM" %" FSYM" %" FSYM,
-		  ZeldovichPancakeInitialUniformBField,
-		  ZeldovichPancakeInitialUniformBField+1,
-		  ZeldovichPancakeInitialUniformBField+2);
+    ret += enzo::read_param(line, "ZeldovichPancakeDirection", ZeldovichPancakeDirection);
+    ret += enzo::read_param(line, "ZeldovichPancakeCentralOffset", ZeldovichPancakeCentralOffset);
+    ret += enzo::read_param(line, "ZeldovichPancakeOmegaBaryonNow", ZeldovichPancakeOmegaBaryonNow);
+    ret += enzo::read_param(line, "ZeldovichPancakeOmegaCDMNow", ZeldovichPancakeOmegaCDMNow);
+    ret += enzo::read_param(line, "ZeldovichPancakeCollapseRedshift", ZeldovichPancakeCollapseRedshift);
+    ret += enzo::read_param(line, "ZeldovichPancakeInitialTemperature", ZeldovichPancakeInitialTemperature);
+    ret += enzo::read_param(line, "ZeldovichPancakeInitialGasVelocity", ZeldovichPancakeInitialGasVelocity);
+    ret += enzo::read_param_array(line, "ZeldovichPancakeInitialUniformBField", ZeldovichPancakeInitialUniformBField, 3);
 
 
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "ZeldovichPancake"))
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
 
@@ -184,24 +174,17 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "ZeldovichPancakeDirection          = %" ISYM"\n",
-	    ZeldovichPancakeDirection);
-    fprintf(Outfptr, "ZeldovichPancakeCentralOffset      = %" FSYM"\n",
-	    ZeldovichPancakeCentralOffset);
-    fprintf(Outfptr, "ZeldovichPancakeOmegaBaryonNow     = %" FSYM"\n",
-	    ZeldovichPancakeOmegaBaryonNow);
-    fprintf(Outfptr, "ZeldovichPancakeOmegaCDMNow        = %" FSYM"\n",
-	    ZeldovichPancakeOmegaCDMNow);
-    fprintf(Outfptr, "ZeldovichPancakeCollapseRedshift   = %" FSYM"\n",
-	    ZeldovichPancakeCollapseRedshift);
-    fprintf(Outfptr, "ZeldovichPancakeInitialTemperature = %" FSYM"\n",
-	    ZeldovichPancakeInitialTemperature);
-    fprintf(Outfptr, "ZeldovichPancakeInitialGasVelocity = %" FSYM"\n",
-	    ZeldovichPancakeInitialGasVelocity);
+    enzo::print(Outfptr, "ZeldovichPancakeDirection          = {}\n", ZeldovichPancakeDirection);
+    enzo::print(Outfptr, "ZeldovichPancakeCentralOffset      = {:f}\n", ZeldovichPancakeCentralOffset);
+    enzo::print(Outfptr, "ZeldovichPancakeOmegaBaryonNow     = {:f}\n", ZeldovichPancakeOmegaBaryonNow);
+    enzo::print(Outfptr, "ZeldovichPancakeOmegaCDMNow        = {:f}\n", ZeldovichPancakeOmegaCDMNow);
+    enzo::print(Outfptr, "ZeldovichPancakeCollapseRedshift   = {:f}\n", ZeldovichPancakeCollapseRedshift);
+    enzo::print(Outfptr, "ZeldovichPancakeInitialTemperature = {:f}\n", ZeldovichPancakeInitialTemperature);
+    enzo::print(Outfptr, "ZeldovichPancakeInitialGasVelocity = {:f}\n", ZeldovichPancakeInitialGasVelocity);
 
     for (int dim = 0; dim < MAX_DIMENSION; dim++) 
       ZeldovichPancakeInitialUniformBField[dim] *= MagneticUnits;
-    fprintf(Outfptr, "ZeldovichPancakeInitialUniformBField = ");
+    enzo::print(Outfptr, "ZeldovichPancakeInitialUniformBField = ");
     WriteListOfFloats(Outfptr, 3, ZeldovichPancakeInitialUniformBField);
 
   }

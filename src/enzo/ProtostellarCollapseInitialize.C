@@ -58,7 +58,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
   /* make sure it is 3D */
 
   if (MetaData.TopGridRank != 3) {
-    ENZO_VFAIL("Cannot do ProtostellarCollapse in %" ISYM" dimension(s)\n", MetaData.TopGridRank)
+    ENZO_VFAIL_FMT("Cannot do ProtostellarCollapse in {} dimension(s)\n", MetaData.TopGridRank)
   }    
 
   /* Setup and parameters:
@@ -97,24 +97,17 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    ret += sscanf(line, "ProtostellarCollapseCoreRadius      = %" FSYM, 
-		  &ProtostellarCollapseCoreRadius);
-    ret += sscanf(line, "ProtostellarCollapseOuterDensity    = %" FSYM, 
-		  &ProtostellarCollapseOuterDensity);
-    ret += sscanf(line, "ProtostellarCollapseAngularVelocity = %" FSYM, 
-		  &ProtostellarCollapseAngularVelocity);
-    ret += sscanf(line, "ProtostellarCollapseSubgridLeft     = %" PSYM,
-		  &ProtostellarCollapseSubgridLeft);
-    ret += sscanf(line, "ProtostellarCollapseSubgridRight    = %" PSYM,
-		  &ProtostellarCollapseSubgridRight);
+    ret += enzo::read_param(line, "ProtostellarCollapseCoreRadius", ProtostellarCollapseCoreRadius);
+    ret += enzo::read_param(line, "ProtostellarCollapseOuterDensity", ProtostellarCollapseOuterDensity);
+    ret += enzo::read_param(line, "ProtostellarCollapseAngularVelocity", ProtostellarCollapseAngularVelocity);
+    ret += enzo::read_param(line, "ProtostellarCollapseSubgridLeft", ProtostellarCollapseSubgridLeft);
+    ret += enzo::read_param(line, "ProtostellarCollapseSubgridRight", ProtostellarCollapseSubgridRight);
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "ProtostellarCollapse") && 
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, 
-	 "warning: the following parameter line was not interpreted:\n%s\n", 
-	      line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -178,8 +171,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
 	     TopCell[dim])*POW(RefineBy, lev + 1);
 
     if (debug)
-      printf("PCI: Level[%" ISYM"]: NumberOfSubgridZones = [%" ISYM",%" ISYM",%" ISYM"]\n", lev+1, 
-	     NumberOfSubgridZones[0], NumberOfSubgridZones[1], NumberOfSubgridZones[2]);
+      enzo::print("PCI: Level[{}]: NumberOfSubgridZones = [{},{},{}]\n", lev+1, NumberOfSubgridZones[0], NumberOfSubgridZones[1], NumberOfSubgridZones[2]);
 
     if (NumberOfSubgridZones[0] > 0) {
 
@@ -207,9 +199,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
       }
 
       if (debug)
-	printf("PCI: Level[%" ISYM "]: SubgridDims = [%" ISYM ",%" ISYM ",%" ISYM "] [%" PSYM "-%" PSYM ", %" PSYM "-%" PSYM ", %" PSYM "-%" PSYM "]\n", lev+1,
-	       SubgridDims[0], SubgridDims[1], SubgridDims[2],
-	       LeftEdge[0],RightEdge[0],LeftEdge[1],RightEdge[1],LeftEdge[2],RightEdge[2]);
+	enzo::print("PCI: Level[{}]: SubgridDims = [{},{},{}] [{:f}-{:f}, {:f}-{:f}, {:f}-{:f}]\n", lev+1, SubgridDims[0], SubgridDims[1], SubgridDims[2], LeftEdge[0], RightEdge[0], LeftEdge[1], RightEdge[1], LeftEdge[2], RightEdge[2]);
 
       /* create a new subgrid and initialize it */
 	
@@ -238,7 +228,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
 	}
     }
     else
-      printf("ProtostellarCollapse: single grid start-up.\n");
+      enzo::print("ProtostellarCollapse: single grid start-up.\n");
   }
 
 
@@ -291,16 +281,11 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "ProtostellarCollapseCoreDensity     = %" FSYM"\n"  , 
-	              ProtostellarCollapseCoreDensity);
-    fprintf(Outfptr, "ProtostellarCollapseCoreEnergy      = %" FSYM"\n"  , 
-	              ProtostellarCollapseCoreEnergy);
-    fprintf(Outfptr, "ProtostellarCollapseOuterDensity    = %" FSYM"\n"  , 
-	              ProtostellarCollapseOuterDensity);
-    fprintf(Outfptr, "ProtostellarCollapseCoreRadius      = %" FSYM"\n"  , 
-	              ProtostellarCollapseCoreRadius);
-    fprintf(Outfptr, "ProtostellarCollapseAngularVelocity = %" FSYM"\n"  , 
-	              ProtostellarCollapseAngularVelocity);
+    enzo::print(Outfptr, "ProtostellarCollapseCoreDensity     = {:f}\n", ProtostellarCollapseCoreDensity);
+    enzo::print(Outfptr, "ProtostellarCollapseCoreEnergy      = {:f}\n", ProtostellarCollapseCoreEnergy);
+    enzo::print(Outfptr, "ProtostellarCollapseOuterDensity    = {:f}\n", ProtostellarCollapseOuterDensity);
+    enzo::print(Outfptr, "ProtostellarCollapseCoreRadius      = {:f}\n", ProtostellarCollapseCoreRadius);
+    enzo::print(Outfptr, "ProtostellarCollapseAngularVelocity = {:f}\n", ProtostellarCollapseAngularVelocity);
   }
 
   return SUCCESS;

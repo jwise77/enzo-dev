@@ -143,7 +143,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
     if (ToGrid->ParticleNumber == NULL) {
       ToGrid->AllocateNewParticles(NewNumber);
       if (ToStart > 0) {
-	ENZO_VFAIL("Unallocated Number, yet FromStart = %" ISYM"\n", FromStart)
+	ENZO_VFAIL_FMT("Unallocated Number, yet FromStart = {}\n", FromStart)
       }
     }
  

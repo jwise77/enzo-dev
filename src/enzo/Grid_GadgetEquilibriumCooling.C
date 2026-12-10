@@ -146,7 +146,7 @@ float grid::Gadget_EquilibriumCooling(float u_old, float rho, float dt,
       iter++;
 
       if(iter >= (MAXITER - 10))
-	printf("u= %e\n", u);
+	enzo::print("u= {:e}\n", u);
     }
   while(fabs(du / u) > 1.0e-6 && iter < MAXITER);
 
@@ -154,9 +154,8 @@ float grid::Gadget_EquilibriumCooling(float u_old, float rho, float dt,
 
   if(iter >= MAXITER)
     {
-      printf("failed to converge in DoCooling()\n");
-      printf("DoCool_u_old_input=%e\nDoCool_rho_input= %e\nDoCool_dt_input= %e\nDoCool_ne_guess_input= %e\n",
-	     DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input);
+      enzo::print("failed to converge in DoCooling()\n");
+      enzo::print("DoCool_u_old_input={:e}\nDoCool_rho_input= {:e}\nDoCool_dt_input= {:e}\nDoCool_ne_guess_input= {:e}\n", DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input);
       u = -1.0;  /* if we screw up return negative energy density so the code knows to shut down */
       return u;
     }

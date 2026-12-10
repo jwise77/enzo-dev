@@ -74,11 +74,9 @@ int InitializeRateData(FLOAT Time)
     ENZO_FAIL("For H2FormationOnDust = 1, must have RadiativeCooling = 1 and MultiSpecies > 0.");
   }
   
-  if (debug) printf("InitializeRateData: NumberOfTemperatureBins = %" ISYM"\n",
-		    CoolData.NumberOfTemperatureBins);
+  if (debug) enzo::print("InitializeRateData: NumberOfTemperatureBins = {}\n", CoolData.NumberOfTemperatureBins);
 
-  if (debug) printf("InitializeRateData: RadiationFieldType = %" ISYM"\n",
-		    RadiationFieldType);
+  if (debug) enzo::print("InitializeRateData: RadiationFieldType = {}\n", RadiationFieldType);
 
 
   /* Allocate CoolData space for rates. */

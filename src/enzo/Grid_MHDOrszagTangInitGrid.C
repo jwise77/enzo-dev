@@ -83,8 +83,8 @@ int grid::MHDOrszagTangInitGrid(float DensityIn,float Pressure, float V0, float 
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num);
 
-  fprintf(stderr,"Density %" FSYM" Pressure %" FSYM" V0 %" FSYM" B0 %" FSYM" \n", DensityIn,Pressure,V0,B0);
-  fprintf(stderr,"Scale: %" FSYM" %" FSYM" %" FSYM"\n", Scale[0],Scale[1],Scale[2]);
+  enzo::print(stderr, "Density {:f} Pressure {:f} V0 {:f} B0 {:f} \n", DensityIn, Pressure, V0, B0);
+  enzo::print(stderr, "Scale: {:f} {:f} {:f}\n", Scale[0], Scale[1], Scale[2]);
   
   //Vector Potential. 
   //Due to the similarity in centering, and lack of foresight in naming,
@@ -108,10 +108,10 @@ int grid::MHDOrszagTangInitGrid(float DensityIn,float Pressure, float V0, float 
 
   //the last argument indicates that this isn't a time update.
   if( this->MHD_Curl(GridStartIndex, GridEndIndex, 0) == FAIL )
-    {fprintf(stderr," error occored in MHD_Curl\n"); return FAIL;}
+    {enzo::print(stderr, " error occored in MHD_Curl\n"); return FAIL;}
 
   if( this->CenterMagneticField() == FAIL ) {
-    fprintf(stderr," error with CenterMagneticField\n");
+    enzo::print(stderr, " error with CenterMagneticField\n");
     return FAIL;
   }
 

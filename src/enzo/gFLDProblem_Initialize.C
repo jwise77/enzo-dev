@@ -76,7 +76,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
 int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
 
-  if (debug)  printf("Entering gFLDProblem::Initialize routine\n");
+  if (debug)  enzo::print("Entering gFLDProblem::Initialize routine\n");
 
 
   // find the grid corresponding to this process from the Hierarcy
@@ -88,8 +88,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     else {foundgrid=1; break;}
   }
   if (foundgrid == 0) {
-    printf("FLD Initialize ERROR: p%" ISYM" could not locate his grid\n",
-	   MyProcessorNumber);
+    enzo::print("FLD Initialize ERROR: p{} could not locate his grid\n", MyProcessorNumber);
     ENZO_FAIL("Error in gFLDProblem_Initialize");
   }
 
@@ -183,62 +182,57 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   // check whether input file is non-null
   if (MetaData.RadHydroParameterFname != NULL) {
     if ((fptr = fopen(MetaData.RadHydroParameterFname, "r")) == NULL)
-      fprintf(stderr,"Error opening RadHydro parameter file %s, using defaults\n",
-	      MetaData.RadHydroParameterFname);
+      enzo::print(stderr, "Error opening RadHydro parameter file {}, using defaults\n", MetaData.RadHydroParameterFname);
     else {
 
       // read until out of lines
       while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-	sscanf(line, "RadHydroESpectrum = %" ISYM, &ESpectrum);
-	sscanf(line, "RadHydroChemistry = %" ISYM, &Nchem);
-	sscanf(line, "RadHydroHFraction = %" FSYM, &HFrac);
-	sscanf(line, "RadHydroModel = %" ISYM, &Model);
-	sscanf(line, "RadHydroMaxDt = %" FSYM, &maxdt);
-	sscanf(line, "RadHydroMinDt = %" FSYM, &mindt);
-	sscanf(line, "RadHydroInitDt = %" FSYM, &initdt);
-	sscanf(line, "RadHydroDtNorm = %" FSYM, &dtnorm);
-	sscanf(line, "RadHydroDtRadFac = %" FSYM, &dtfac[0]);
-	sscanf(line, "RadHydroDtGasFac = %" FSYM, &dtfac[1]);
-	sscanf(line, "RadHydroDtChemFac = %" FSYM, &dtfac[2]);
-	sscanf(line, "RadiationScaling = %" FSYM, &ErScale);
-	sscanf(line, "EnergyCorrectionScaling = %" FSYM, &ecScale);
-	sscanf(line, "ChemistryScaling = %" FSYM, &NiScale);
-	sscanf(line, "RadHydroTheta = %" FSYM, &theta);
-	sscanf(line, "RadHydroLimiterType = %" ISYM, &LimType);
-	sscanf(line, "RadiationBoundaryX0Faces = %" ISYM" %" ISYM, 
-		      BdryType[0], BdryType[0]+1);
+	enzo::read_param(line, "RadHydroESpectrum", ESpectrum);
+	enzo::read_param(line, "RadHydroChemistry", Nchem);
+	enzo::read_param(line, "RadHydroHFraction", HFrac);
+	enzo::read_param(line, "RadHydroModel", Model);
+	enzo::read_param(line, "RadHydroMaxDt", maxdt);
+	enzo::read_param(line, "RadHydroMinDt", mindt);
+	enzo::read_param(line, "RadHydroInitDt", initdt);
+	enzo::read_param(line, "RadHydroDtNorm", dtnorm);
+	enzo::read_param(line, "RadHydroDtRadFac", dtfac[0]);
+	enzo::read_param(line, "RadHydroDtGasFac", dtfac[1]);
+	enzo::read_param(line, "RadHydroDtChemFac", dtfac[2]);
+	enzo::read_param(line, "RadiationScaling", ErScale);
+	enzo::read_param(line, "EnergyCorrectionScaling", ecScale);
+	enzo::read_param(line, "ChemistryScaling", NiScale);
+	enzo::read_param(line, "RadHydroTheta", theta);
+	enzo::read_param(line, "RadHydroLimiterType", LimType);
+	enzo::read_param_array(line, "RadiationBoundaryX0Faces", BdryType[0], 2);
 	if (rank > 1) {
-	  sscanf(line, "RadiationBoundaryX1Faces = %" ISYM" %" ISYM,
-			BdryType[1], BdryType[1]+1);
+	  enzo::read_param_array(line, "RadiationBoundaryX1Faces", BdryType[1], 2);
 	  if (rank > 2) {
-	    sscanf(line, "RadiationBoundaryX2Faces = %" ISYM" %" ISYM,
-			  BdryType[2], BdryType[2]+1);
+	    enzo::read_param_array(line, "RadiationBoundaryX2Faces", BdryType[2], 2);
 	  }
 	}
-	sscanf(line, "RadHydroAprxJacobian = %" ISYM, &approx_jac);
-	sscanf(line, "RadHydroInitialGuess = %" ISYM, &initial_guess);
-	sscanf(line, "RadHydroAnalyticChem = %" ISYM, &AnalyticChem);
-	sscanf(line, "RadHydroNewtLinesearch = %" ISYM, &newt_linesearch);
-	sscanf(line, "RadHydroNewtIters = %" ISYM, &newt_maxit);
-	sscanf(line, "RadHydroNewtNorm = %" ISYM, &newt_norm);
-	sscanf(line, "RadHydroINConst = %" FSYM, &newt_INconst);
-	sscanf(line, "RadHydroNewtTolerance = %" FSYM, &newt_tol);
-	sscanf(line, "RadHydroMinLinesearch = %" FSYM,
-		      &newt_MinLinesearch);
-	sscanf(line, "RadHydroMaxMGIters = %i", &sol_maxit);
-	sscanf(line, "RadHydroMGRelaxType = %i", &sol_rlxtype);
-	sscanf(line, "RadHydroMGPreRelax = %i", &sol_npre);
-	sscanf(line, "RadHydroMGPostRelax = %i", &sol_npost);
-	sscanf(line, "PlanckOpacityC0 = %" FSYM, &PlanckOpacityC0);
-	sscanf(line, "PlanckOpacityC1 = %" FSYM, &PlanckOpacityC1);
-	sscanf(line, "PlanckOpacityC2 = %" FSYM, &PlanckOpacityC2);
-	sscanf(line, "PlanckOpacityC3 = %" FSYM, &PlanckOpacityC3);
-	sscanf(line, "PlanckOpacityC4 = %" FSYM, &PlanckOpacityC4);
-	sscanf(line, "EnergyOpacityC0 = %" FSYM, &EnergyOpacityC0);
-	sscanf(line, "EnergyOpacityC1 = %" FSYM, &EnergyOpacityC1);
-	sscanf(line, "EnergyOpacityC2 = %" FSYM, &EnergyOpacityC2);
-	sscanf(line, "EnergyOpacityC3 = %" FSYM, &EnergyOpacityC3);
-	sscanf(line, "EnergyOpacityC4 = %" FSYM, &EnergyOpacityC4);
+	enzo::read_param(line, "RadHydroAprxJacobian", approx_jac);
+	enzo::read_param(line, "RadHydroInitialGuess", initial_guess);
+	enzo::read_param(line, "RadHydroAnalyticChem", AnalyticChem);
+	enzo::read_param(line, "RadHydroNewtLinesearch", newt_linesearch);
+	enzo::read_param(line, "RadHydroNewtIters", newt_maxit);
+	enzo::read_param(line, "RadHydroNewtNorm", newt_norm);
+	enzo::read_param(line, "RadHydroINConst", newt_INconst);
+	enzo::read_param(line, "RadHydroNewtTolerance", newt_tol);
+	enzo::read_param(line, "RadHydroMinLinesearch", newt_MinLinesearch);
+	enzo::read_param(line, "RadHydroMaxMGIters", sol_maxit);
+	enzo::read_param(line, "RadHydroMGRelaxType", sol_rlxtype);
+	enzo::read_param(line, "RadHydroMGPreRelax", sol_npre);
+	enzo::read_param(line, "RadHydroMGPostRelax", sol_npost);
+	enzo::read_param(line, "PlanckOpacityC0", PlanckOpacityC0);
+	enzo::read_param(line, "PlanckOpacityC1", PlanckOpacityC1);
+	enzo::read_param(line, "PlanckOpacityC2", PlanckOpacityC2);
+	enzo::read_param(line, "PlanckOpacityC3", PlanckOpacityC3);
+	enzo::read_param(line, "PlanckOpacityC4", PlanckOpacityC4);
+	enzo::read_param(line, "EnergyOpacityC0", EnergyOpacityC0);
+	enzo::read_param(line, "EnergyOpacityC1", EnergyOpacityC1);
+	enzo::read_param(line, "EnergyOpacityC2", EnergyOpacityC2);
+	enzo::read_param(line, "EnergyOpacityC3", EnergyOpacityC3);
+	enzo::read_param(line, "EnergyOpacityC4", EnergyOpacityC4);
 	
       }  // end loop over file lines
 
@@ -248,7 +242,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
         MarshakParms = new float[numMarshakParms];
 	rewind(fptr);
         while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-	  sscanf(line, "SuOlsonGreyEps = %" FSYM, &MarshakParms[0]);
+	  enzo::read_param(line, "SuOlsonGreyEps", MarshakParms[0]);
         }  // end loop over file lines
 //         if (debug) printf("gFLDProblem_Initialize: SuOlsonGreyEps = %g\n",MarshakParms[0]);
       }  // end Model IF statement
@@ -263,16 +257,14 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 	IonizationParms[3] = 0.0;
 	IonizationParms[4] = 0.0;
         while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-	  sscanf(line, "NGammaDot = %" FSYM, &IonizationParms[0]);
-	  sscanf(line, "EtaRadius = %" FSYM, &IonizationParms[1]);
-	  sscanf(line, "EtaCenter = %" FSYM" %" FSYM" %" FSYM, 
-			&IonizationParms[2], &IonizationParms[3], &IonizationParms[4]);
+	  enzo::read_param(line, "NGammaDot", IonizationParms[0]);
+	  enzo::read_param(line, "EtaRadius", IonizationParms[1]);
+	  enzo::read_param_multi(line, "EtaCenter", IonizationParms[2], IonizationParms[3], IonizationParms[4]);
         }  // end loop over file lines
         if (debug) {
-	  printf("gFLDProblem_Initialize: NGammaDot = %g\n",IonizationParms[0]);
-	  printf("gFLDProblem_Initialize: EtaRadius = %g\n",IonizationParms[1]);
-	  printf("gFLDProblem_Initialize: EtaCenter = %g %g %g\n",
-		 IonizationParms[2],IonizationParms[3],IonizationParms[4]);
+	  enzo::print("gFLDProblem_Initialize: NGammaDot = {:g}\n", IonizationParms[0]);
+	  enzo::print("gFLDProblem_Initialize: EtaRadius = {:g}\n", IonizationParms[1]);
+	  enzo::print("gFLDProblem_Initialize: EtaCenter = {:g} {:g} {:g}\n", IonizationParms[2], IonizationParms[3], IonizationParms[4]);
 	}
       }  // end ProblemType IF statement
 
@@ -292,7 +284,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     for (face=0; face<2; face++)
       /// ADD NEW BOUNDARY CONDITION TYPES HERE!
       if ((BdryType[dim][face] < 0) || (BdryType[dim][face] > 2)) {
-	fprintf(stderr,"gFLDProblem_Initialize Warning: re-setting BC to periodic, dim %" ISYM", face %" ISYM"\n",dim,face);
+	enzo::print(stderr, "gFLDProblem_Initialize Warning: re-setting BC to periodic, dim {}, face {}\n", dim, face);
 	BdryType[dim][face] = 0;
       }
 
@@ -300,7 +292,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   for (dim=0; dim<rank; dim++) 
     if ((BdryType[dim][0]*BdryType[dim][1] == 0) && 
 	(BdryType[dim][0]+BdryType[dim][1] != 0)) {
-      fprintf(stderr,"gFLDProblem_Initialize Warning: non-matching periodic BCs, dim %" ISYM"\n",dim);
+      enzo::print(stderr, "gFLDProblem_Initialize Warning: non-matching periodic BCs, dim {}\n", dim);
       BdryType[dim][0] = 0;
       BdryType[dim][1] = 0;
     }
@@ -330,23 +322,22 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   // Nchem gives the number of chemical species
   if ((Nchem < 0) || (Nchem > 10)) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal Nchem = %" ISYM"\n",Nchem);
-    fprintf(stderr,"   re-setting Nchem to 0\n");
+    enzo::print(stderr, "gFLDProblem Initialize: illegal Nchem = {}\n", Nchem);
+    enzo::print(stderr, "   re-setting Nchem to 0\n");
     Nchem = 0;  // default is no chemistry
   }
 
   // RadHydroHFraction must be between 0 and 1
   if ((HFrac < 0.0) || (HFrac > 1.0)) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal RadHydroHFraction = %g\n",
-	    HFrac);
-    fprintf(stderr,"   re-setting to 1.0\n");
+    enzo::print(stderr, "gFLDProblem Initialize: illegal RadHydroHFraction = {:g}\n", HFrac);
+    enzo::print(stderr, "   re-setting to 1.0\n");
     HFrac = 1.0;  // default is all Hydrogen
   }
 
   // LimType gives the limiter formula to use (see header)
   if ((LimType < 0) || (LimType > 4)) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal LimType = %" ISYM"\n",LimType);
-    fprintf(stderr,"   re-setting LimType to 4 (ZEUS)\n");
+    enzo::print(stderr, "gFLDProblem Initialize: illegal LimType = {}\n", LimType);
+    enzo::print(stderr, "   re-setting LimType to 4 (ZEUS)\n");
     LimType = 0;  // default is ZEUS limiter
   }
 
@@ -362,22 +353,22 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   // maxdt gives the maximum radiation time step size
   if (maxdt <= 0.0) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal MaxDt = %g\n",maxdt);
-    fprintf(stderr,"   re-setting to %g\n",huge_number);
+    enzo::print(stderr, "gFLDProblem Initialize: illegal MaxDt = {:g}\n", maxdt);
+    enzo::print(stderr, "   re-setting to {:g}\n", huge_number);
     maxdt = huge_number;  // default is no limit
   }
 
   // mindt gives the minimum radiation time step size
   if (mindt < 0.0) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal MinDt = %g\n",mindt);
-    fprintf(stderr,"   re-setting to %g\n",0.0);
+    enzo::print(stderr, "gFLDProblem Initialize: illegal MinDt = {:g}\n", mindt);
+    enzo::print(stderr, "   re-setting to {:g}\n", 0.0);
     mindt = 0.0;  // default is 0.0
   }
 
   // initdt gives the initial time step size
   if (initdt <= 0.0) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal InitDt = %g\n",initdt);
-    fprintf(stderr,"   re-setting to %g\n",huge_number);
+    enzo::print(stderr, "gFLDProblem Initialize: illegal InitDt = {:g}\n", initdt);
+    enzo::print(stderr, "   re-setting to {:g}\n", huge_number);
     initdt = huge_number;  // default is no limit
   }
 
@@ -390,53 +381,51 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   // *Scale give variable scalings for implicit solver
   if (ErScale <= 0.0) {
-    fprintf(stderr,"Initialize: illegal RadiationScaling = %g\n",ErScale);
-    fprintf(stderr,"   re-setting to 1.0\n");
+    enzo::print(stderr, "Initialize: illegal RadiationScaling = {:g}\n", ErScale);
+    enzo::print(stderr, "   re-setting to 1.0\n");
     ErScale = 1.0;  // default is no scaling
   }
   if (ecScale <= 0.0) {
-    fprintf(stderr,"Initialize: illegal EnergyCorrectionScaling = %g\n",ecScale);
-    fprintf(stderr,"   re-setting to 1.0\n");
+    enzo::print(stderr, "Initialize: illegal EnergyCorrectionScaling = {:g}\n", ecScale);
+    enzo::print(stderr, "   re-setting to 1.0\n");
     ecScale = 1.0;  // default is no scaling
   }
   if (NiScale <= 0.0) {
-    fprintf(stderr,"Initialize: illegal ChemistryScaling = %g\n",NiScale);
-    fprintf(stderr,"   re-setting to 1.0\n");
+    enzo::print(stderr, "Initialize: illegal ChemistryScaling = {:g}\n", NiScale);
+    enzo::print(stderr, "   re-setting to 1.0\n");
     NiScale = 1.0;  // default is no scaling
   }
   if (debug)
-    printf("gFLDProblem::Initialize p%" ISYM": ErScale = %g, ecScale = %g, NiScale = %g\n",
-	   MyProcessorNumber,ErScale,ecScale,NiScale);
+    enzo::print("gFLDProblem::Initialize p{}: ErScale = {:g}, ecScale = {:g}, NiScale = {:g}\n", MyProcessorNumber, ErScale, ecScale, NiScale);
 
   // dtfac gives the desired percent change in values per step
   if (dtfac[0] <= 0.0) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal DtRadFac = %g\n",dtfac[0]);
-    fprintf(stderr,"   re-setting to %g\n",huge_number);
+    enzo::print(stderr, "gFLDProblem Initialize: illegal DtRadFac = {:g}\n", dtfac[0]);
+    enzo::print(stderr, "   re-setting to {:g}\n", huge_number);
     dtfac[0] = huge_number;  // default is no limit
   }
   if (dtfac[1] <= 0.0) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal DtGasFac = %g\n",dtfac[1]);
-    fprintf(stderr,"   re-setting to %g\n",huge_number);
+    enzo::print(stderr, "gFLDProblem Initialize: illegal DtGasFac = {:g}\n", dtfac[1]);
+    enzo::print(stderr, "   re-setting to {:g}\n", huge_number);
     dtfac[1] = huge_number;  // default is no limit
   }
   if (dtfac[2] <= 0.0) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal DtChemFac = %g\n",dtfac[2]);
-    fprintf(stderr,"   re-setting to %g\n",huge_number);
+    enzo::print(stderr, "gFLDProblem Initialize: illegal DtChemFac = {:g}\n", dtfac[2]);
+    enzo::print(stderr, "   re-setting to {:g}\n", huge_number);
     dtfac[2] = huge_number;  // default is no limit
   }
 
   // dtnorm gives the norm for calculating allowed relative change per step
   if (dtnorm < 0.0) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal DtNorm = %g\n",dtnorm);
-    fprintf(stderr,"   re-setting to 2.0 (2-norm)\n");
+    enzo::print(stderr, "gFLDProblem Initialize: illegal DtNorm = {:g}\n", dtnorm);
+    enzo::print(stderr, "   re-setting to 2.0 (2-norm)\n");
     dtnorm = 2.0;  // default is 2-norm
   }
 
   // Theta gives the implicit time-stepping method (1->BE, 0.5->CN, 0->FE)
   if ((theta < 0.0) || (theta > 1.0)) {
-    fprintf(stderr,"gFLDProblem Initialize: illegal theta = %g\n",
-	    theta);
-    fprintf(stderr,"   re-setting theta to 1.0 (Backwards Euler)\n");
+    enzo::print(stderr, "gFLDProblem Initialize: illegal theta = {:g}\n", theta);
+    enzo::print(stderr, "   re-setting theta to 1.0 (Backwards Euler)\n");
     theta = 1.0;  // default is backwards Euler
   }
 
@@ -451,10 +440,9 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     }
   }
   if (debug){
-    printf("gFLDProblem::Initialize p%" ISYM ": rank = %" ISYM ", Nchem = %" ISYM ", HFrac = %g\n",
-	   MyProcessorNumber, rank, Nchem, HFrac);
-    printf("gFLDProblem::Initialize p%" ISYM ": layout = (%" ISYM ",%" ISYM ",%" ISYM ")\n",MyProcessorNumber,layout[0],layout[1],layout[2]);
-    printf("gFLDProblem::Initialize p%" ISYM ": location = (%" ISYM ",%" ISYM ",%" ISYM ")\n",MyProcessorNumber,location[0],location[1],location[2]);
+    enzo::print("gFLDProblem::Initialize p{}: rank = {}, Nchem = {}, HFrac = {:g}\n", MyProcessorNumber, rank, Nchem, HFrac);
+    enzo::print("gFLDProblem::Initialize p{}: layout = ({},{},{})\n", MyProcessorNumber, layout[0], layout[1], layout[2]);
+    enzo::print("gFLDProblem::Initialize p{}: location = ({},{},{})\n", MyProcessorNumber, location[0], location[1], location[2]);
   }
 
   //   for non-periodic domain, unset neighbor info.
@@ -465,12 +453,10 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
       NBors[dim][1] = MPI_PROC_NULL;
   }
   if (debug) {
-    printf("gFLDProblem::Initialize p%" ISYM": EdgeVals = (%g:%g,%g:%g,%g:%g)\n",
-	   MyProcessorNumber, EdgeVals[0][0], EdgeVals[0][1], EdgeVals[1][0],
-	   EdgeVals[1][1], EdgeVals[2][0], EdgeVals[2][1]);
-    printf("gFLDProblem::Initialize p%" ISYM ": OnBdry = (%" ISYM ":%" ISYM ",%" ISYM ":%" ISYM ",%" ISYM ":%" ISYM ")\n",MyProcessorNumber,int(OnBdry[0][0]),int(OnBdry[0][1]),int(OnBdry[1][0]),int(OnBdry[1][1]),int(OnBdry[2][0]),int(OnBdry[2][1]));
-    printf("gFLDProblem::Initialize p%" ISYM ": BdryType = (%" ISYM ":%" ISYM ",%" ISYM ":%" ISYM ",%" ISYM ":%" ISYM ")\n",MyProcessorNumber,BdryType[0][0],BdryType[0][1],BdryType[1][0],BdryType[1][1],BdryType[2][0],BdryType[2][1]);
-    printf("gFLDProblem::Initialize p%" ISYM ": NBors = (%" ISYM ":%" ISYM ",%" ISYM ":%" ISYM ",%" ISYM ":%" ISYM ")\n",MyProcessorNumber,NBors[0][0],NBors[0][1],NBors[1][0],NBors[1][1],NBors[2][0],NBors[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: EdgeVals = ({:g}:{:g},{:g}:{:g},{:g}:{:g})\n", MyProcessorNumber, EdgeVals[0][0], EdgeVals[0][1], EdgeVals[1][0], EdgeVals[1][1], EdgeVals[2][0], EdgeVals[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: OnBdry = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, int(OnBdry[0][0]), int(OnBdry[0][1]), int(OnBdry[1][0]), int(OnBdry[1][1]), int(OnBdry[2][0]), int(OnBdry[2][1]));
+    enzo::print("gFLDProblem::Initialize p{}: BdryType = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, BdryType[0][0], BdryType[0][1], BdryType[1][0], BdryType[1][1], BdryType[2][0], BdryType[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: NBors = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, NBors[0][0], NBors[0][1], NBors[1][0], NBors[1][1], NBors[2][0], NBors[2][1]);
   }
 
   // set initial time step into TopGrid
@@ -522,15 +508,10 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     ArrDims[dim] = LocDims[dim] + 2*NumberOfGhostZones;
 
   if (debug) {
-    printf("gFLDProblem::Initialize p%" ISYM ": SolvIndices = (%d:%d,%d:%d,%d:%d)\n",
-	   MyProcessorNumber, SolvIndices[0][0], SolvIndices[0][1], SolvIndices[1][0], 
-	   SolvIndices[1][1], SolvIndices[2][0], SolvIndices[2][1]);
-    printf("gFLDProblem::Initialize p%" ISYM": SolvOff = (%" ISYM",%" ISYM",%" ISYM")\n",
-	   MyProcessorNumber, SolvOff[0], SolvOff[1], SolvOff[2]);
-    printf("gFLDProblem::Initialize p%" ISYM": LocDims = (%" ISYM",%" ISYM",%" ISYM")\n",
-	   MyProcessorNumber, LocDims[0], LocDims[1], LocDims[2]);
-    printf("gFLDProblem::Initialize p%" ISYM": ArrDims = (%" ISYM",%" ISYM",%" ISYM")\n",
-	   MyProcessorNumber, ArrDims[0], ArrDims[1], ArrDims[2]);
+    enzo::print("gFLDProblem::Initialize p{}: SolvIndices = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, SolvIndices[0][0], SolvIndices[0][1], SolvIndices[1][0], SolvIndices[1][1], SolvIndices[2][0], SolvIndices[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: SolvOff = ({},{},{})\n", MyProcessorNumber, SolvOff[0], SolvOff[1], SolvOff[2]);
+    enzo::print("gFLDProblem::Initialize p{}: LocDims = ({},{},{})\n", MyProcessorNumber, LocDims[0], LocDims[1], LocDims[2]);
+    enzo::print("gFLDProblem::Initialize p{}: ArrDims = ({},{},{})\n", MyProcessorNumber, ArrDims[0], ArrDims[1], ArrDims[2]);
   }
 
 //   if (debug)  printf("  Initialize: setting up EnzoVectors\n");
@@ -556,9 +537,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   GhDims[2][1] = zghosts;
 
   if (debug)
-    printf("gFLDProblem::Initialize p%" ISYM": GhDims = (%" ISYM":%" ISYM",%" ISYM":%" ISYM",%" ISYM":%" ISYM")\n",
-	   MyProcessorNumber, GhDims[0][0], GhDims[0][1], GhDims[1][0], 
-	   GhDims[1][1], GhDims[2][0], GhDims[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: GhDims = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, GhDims[0][0], GhDims[0][1], GhDims[1][0], GhDims[1][1], GhDims[2][0], GhDims[2][1]);
 
   // set up vectors for temporary storage and Jacobian components
   sol  = U0->clone();
@@ -767,23 +746,19 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   //   check MG solver parameters
   if (sol_maxit < 0) {
-    fprintf(stderr,"Illegal RadHydroMaxMGIters = %d. Setting to 20\n",
-	    sol_maxit);
+    enzo::print(stderr, "Illegal RadHydroMaxMGIters = {}. Setting to 20\n", sol_maxit);
     sol_maxit = 20;
   }
   if ((sol_rlxtype<0) || (sol_rlxtype>3)) {
-    fprintf(stderr,"Illegal RadHydroMGRelaxType = %d. Setting to 1\n",
-	    sol_rlxtype);
+    enzo::print(stderr, "Illegal RadHydroMGRelaxType = {}. Setting to 1\n", sol_rlxtype);
     sol_rlxtype = 1;
   }
   if (sol_npre < 1) {
-    fprintf(stderr,"Illegal RadHydroMGPreRelax = %d. Setting to 1\n",
-	    sol_npre);
+    enzo::print(stderr, "Illegal RadHydroMGPreRelax = {}. Setting to 1\n", sol_npre);
     sol_npre = 1;
   }
   if (sol_npost < 1) {
-    fprintf(stderr,"Illegal RadHydroMGPostRelax = %d. Setting to 1\n",
-	    sol_npost);
+    enzo::print(stderr, "Illegal RadHydroMGPostRelax = {}. Setting to 1\n", sol_npost);
     sol_npost = 1;
   }
 
@@ -791,34 +766,29 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   //   check Newton solver parameters
   if (newt_maxit < 1) {
-    fprintf(stderr,"Illegal RadHydroNewtIters = %" ISYM". Setting to 20\n",
-	    newt_maxit);
+    enzo::print(stderr, "Illegal RadHydroNewtIters = {}. Setting to 20\n", newt_maxit);
     newt_maxit = 20;
   }
   if ((newt_norm < 0) || (newt_norm > 5)) {
-    fprintf(stderr,"Illegal RadHydroNewtNorm = %" ISYM". Setting to 0\n",
-	    newt_norm);
+    enzo::print(stderr, "Illegal RadHydroNewtNorm = {}. Setting to 0\n", newt_norm);
     newt_norm = 0;
   }
   if ((newt_tol < 1.0e-15) || (newt_tol > 1.0)) {
-    fprintf(stderr,"Illegal RadHydroNewtTolerance = %g. Setting to 1e-4\n",
-	    newt_tol);
+    enzo::print(stderr, "Illegal RadHydroNewtTolerance = {:g}. Setting to 1e-4\n", newt_tol);
     newt_tol = 1.0e-4;
   }
   if ((newt_INconst <= 0.0e0) || (newt_INconst >= 1.)) {
-    fprintf(stderr,"Illegal RadHydroINConst = %g. Setting to 1.0e-8\n",
-	    newt_INconst);
+    enzo::print(stderr, "Illegal RadHydroINConst = {:g}. Setting to 1.0e-8\n", newt_INconst);
     newt_INconst = 1.0e-8;
   }
   if ((newt_MinLinesearch < 1.0e-15) || (newt_MinLinesearch > 1.0e-3)) {
-    fprintf(stderr,"Illegal RadHydroMinLinesearch = %g. Setting to 1e-12\n",
-	    newt_MinLinesearch);
+    enzo::print(stderr, "Illegal RadHydroMinLinesearch = {:g}. Setting to 1e-12\n", newt_MinLinesearch);
     newt_MinLinesearch = 1.0e-12;
   }
   // if linesearch enabled (default), force INconst to be small
   if ((newt_linesearch) && (newt_INconst > 1e-4)) {
     if (debug) 
-      printf("Warning: when using linesearch, RadHydroINConst should be small.  Resettingto 1.0e-4\n");
+      enzo::print("Warning: when using linesearch, RadHydroINConst should be small.  Resettingto 1.0e-4\n");
     newt_INconst = 1.0e-4;
   }
 
@@ -1255,60 +1225,55 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *outfptr;
     if ((outfptr = fopen(outfilename, "a")) == NULL) {
-      fprintf(stderr,"Error opening parameter output file %s!!\n", 
-	      outfilename);
+      enzo::print(stderr, "Error opening parameter output file {}!!\n", outfilename);
       return FAIL;
     }
     else {
-      fprintf(outfptr, "RadHydroESpectrum = %" ISYM"\n", ESpectrum);
-      fprintf(outfptr, "RadHydroChemistry = %" ISYM"\n", Nchem);
-      fprintf(outfptr, "RadHydroModel = %" ISYM"\n", Model);
-      fprintf(outfptr, "RadHydroMaxDt = %g\n", maxdt);
-      fprintf(outfptr, "RadHydroMinDt = %g\n", mindt);
-      fprintf(outfptr, "RadHydroInitDt = %g\n", initdt);
-      fprintf(outfptr, "RadHydroDtNorm = %" FSYM"\n", dtnorm);
-      fprintf(outfptr, "RadHydroDtRadFac = %g\n", dtfac[0]);
-      fprintf(outfptr, "RadHydroDtGasFac = %g\n", dtfac[1]);
-      fprintf(outfptr, "RadHydroDtChemFac = %g\n", dtfac[2]);
-      fprintf(outfptr, "RadiationScaling = %g\n", ErScale);
-      fprintf(outfptr, "EnergyCorrectionScaling = %g\n", ecScale);
-      fprintf(outfptr, "ChemistryScaling = %g\n", NiScale);
-      fprintf(outfptr, "RadHydroTheta = %g\n", theta);
-      fprintf(outfptr, "RadHydroLimiterType = %" ISYM"\n", LimType);
-      fprintf(outfptr, "RadiationBoundaryX0Faces = %" ISYM" %" ISYM"\n", 
-	      BdryType[0][0], BdryType[0][1]);
+      enzo::print(outfptr, "RadHydroESpectrum = {}\n", ESpectrum);
+      enzo::print(outfptr, "RadHydroChemistry = {}\n", Nchem);
+      enzo::print(outfptr, "RadHydroModel = {}\n", Model);
+      enzo::print(outfptr, "RadHydroMaxDt = {:g}\n", maxdt);
+      enzo::print(outfptr, "RadHydroMinDt = {:g}\n", mindt);
+      enzo::print(outfptr, "RadHydroInitDt = {:g}\n", initdt);
+      enzo::print(outfptr, "RadHydroDtNorm = {:f}\n", dtnorm);
+      enzo::print(outfptr, "RadHydroDtRadFac = {:g}\n", dtfac[0]);
+      enzo::print(outfptr, "RadHydroDtGasFac = {:g}\n", dtfac[1]);
+      enzo::print(outfptr, "RadHydroDtChemFac = {:g}\n", dtfac[2]);
+      enzo::print(outfptr, "RadiationScaling = {:g}\n", ErScale);
+      enzo::print(outfptr, "EnergyCorrectionScaling = {:g}\n", ecScale);
+      enzo::print(outfptr, "ChemistryScaling = {:g}\n", NiScale);
+      enzo::print(outfptr, "RadHydroTheta = {:g}\n", theta);
+      enzo::print(outfptr, "RadHydroLimiterType = {}\n", LimType);
+      enzo::print(outfptr, "RadiationBoundaryX0Faces = {} {}\n", BdryType[0][0], BdryType[0][1]);
       if (rank > 1) {
-	fprintf(outfptr, "RadiationBoundaryX1Faces = %" ISYM" %" ISYM"\n", 
-		BdryType[1][0], BdryType[1][1]);
+	enzo::print(outfptr, "RadiationBoundaryX1Faces = {} {}\n", BdryType[1][0], BdryType[1][1]);
 	if (rank > 2) {
-	  fprintf(outfptr, "RadiationBoundaryX2Faces = %" ISYM" %" ISYM"\n", 
-		  BdryType[2][0], BdryType[2][1]);
+	  enzo::print(outfptr, "RadiationBoundaryX2Faces = {} {}\n", BdryType[2][0], BdryType[2][1]);
 	}
       }
-      fprintf(outfptr, "RadHydroAprxJacobian = %" ISYM"\n", approx_jac);    
-      fprintf(outfptr, "RadHydroInitialGuess = %" ISYM"\n", initial_guess);    
-      fprintf(outfptr, "RadHydroAnalyticChem = %" ISYM"\n", AnalyticChem);
-      fprintf(outfptr, "RadHydroNewtLinesearch = %" ISYM"\n", newt_linesearch);
-      fprintf(outfptr, "RadHydroNewtIters = %" ISYM"\n", newt_maxit);    
-      fprintf(outfptr, "RadHydroNewtNorm = %" ISYM"\n", newt_norm);    
-      fprintf(outfptr, "RadHydroINConst = %g\n", newt_INconst);    
-      fprintf(outfptr, "RadHydroNewtTolerance = %g\n", newt_tol);    
-      fprintf(outfptr, "RadHydroMinLinesearch = %g\n", 
-	      newt_MinLinesearch);    
-      fprintf(outfptr, "RadHydroMaxMGIters = %d\n", sol_maxit);    
-      fprintf(outfptr, "RadHydroMGRelaxType = %d\n", sol_rlxtype);    
-      fprintf(outfptr, "RadHydroMGPreRelax = %d\n", sol_npre);    
-      fprintf(outfptr, "RadHydroMGPostRelax = %d\n", sol_npost);    
-      fprintf(outfptr, "PlanckOpacityC0 = %g\n", PlanckOpacityC0);
-      fprintf(outfptr, "PlanckOpacityC1 = %g\n", PlanckOpacityC1);
-      fprintf(outfptr, "PlanckOpacityC2 = %g\n", PlanckOpacityC2);
-      fprintf(outfptr, "PlanckOpacityC3 = %g\n", PlanckOpacityC3);
-      fprintf(outfptr, "PlanckOpacityC4 = %g\n", PlanckOpacityC4);
-      fprintf(outfptr, "EnergyOpacityC0 = %g\n", EnergyOpacityC0);
-      fprintf(outfptr, "EnergyOpacityC1 = %g\n", EnergyOpacityC1);
-      fprintf(outfptr, "EnergyOpacityC2 = %g\n", EnergyOpacityC2);
-      fprintf(outfptr, "EnergyOpacityC3 = %g\n", EnergyOpacityC3);
-      fprintf(outfptr, "EnergyOpacityC4 = %g\n", EnergyOpacityC4);
+      enzo::print(outfptr, "RadHydroAprxJacobian = {}\n", approx_jac);    
+      enzo::print(outfptr, "RadHydroInitialGuess = {}\n", initial_guess);    
+      enzo::print(outfptr, "RadHydroAnalyticChem = {}\n", AnalyticChem);
+      enzo::print(outfptr, "RadHydroNewtLinesearch = {}\n", newt_linesearch);
+      enzo::print(outfptr, "RadHydroNewtIters = {}\n", newt_maxit);    
+      enzo::print(outfptr, "RadHydroNewtNorm = {}\n", newt_norm);    
+      enzo::print(outfptr, "RadHydroINConst = {:g}\n", newt_INconst);    
+      enzo::print(outfptr, "RadHydroNewtTolerance = {:g}\n", newt_tol);    
+      enzo::print(outfptr, "RadHydroMinLinesearch = {:g}\n", newt_MinLinesearch);    
+      enzo::print(outfptr, "RadHydroMaxMGIters = {}\n", sol_maxit);    
+      enzo::print(outfptr, "RadHydroMGRelaxType = {}\n", sol_rlxtype);    
+      enzo::print(outfptr, "RadHydroMGPreRelax = {}\n", sol_npre);    
+      enzo::print(outfptr, "RadHydroMGPostRelax = {}\n", sol_npost);    
+      enzo::print(outfptr, "PlanckOpacityC0 = {:g}\n", PlanckOpacityC0);
+      enzo::print(outfptr, "PlanckOpacityC1 = {:g}\n", PlanckOpacityC1);
+      enzo::print(outfptr, "PlanckOpacityC2 = {:g}\n", PlanckOpacityC2);
+      enzo::print(outfptr, "PlanckOpacityC3 = {:g}\n", PlanckOpacityC3);
+      enzo::print(outfptr, "PlanckOpacityC4 = {:g}\n", PlanckOpacityC4);
+      enzo::print(outfptr, "EnergyOpacityC0 = {:g}\n", EnergyOpacityC0);
+      enzo::print(outfptr, "EnergyOpacityC1 = {:g}\n", EnergyOpacityC1);
+      enzo::print(outfptr, "EnergyOpacityC2 = {:g}\n", EnergyOpacityC2);
+      enzo::print(outfptr, "EnergyOpacityC3 = {:g}\n", EnergyOpacityC3);
+      enzo::print(outfptr, "EnergyOpacityC4 = {:g}\n", EnergyOpacityC4);
       
       // close parameter file
       fclose(outfptr);

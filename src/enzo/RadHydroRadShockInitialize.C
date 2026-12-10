@@ -42,7 +42,7 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(stdout,"Entering RadHydroRadShockInitialize routine\n");
+    enzo::print(stdout, "Entering RadHydroRadShockInitialize routine\n");
 
   const char *DensName  = "Density";
   const char *TEName    = "TotalEnergy";
@@ -77,12 +77,12 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
 	// read relevant problem parameters
-	sscanf(line, "DensityConstant = %" FSYM, &DensityConstant);
-	sscanf(line, "GasTempConstant = %" FSYM, &GasTempConstant);
-	sscanf(line, "RadTempConstant = %" FSYM, &RadTempConstant);
-	sscanf(line, "VelocityConstant = %" FSYM, &VelocityConstant);
-	sscanf(line, "ShockDir = %" ISYM, &ShockDir);
-	sscanf(line, "CGSType = %" ISYM, &CGSType);
+	enzo::read_param(line, "DensityConstant", DensityConstant);
+	enzo::read_param(line, "GasTempConstant", GasTempConstant);
+	enzo::read_param(line, "RadTempConstant", RadTempConstant);
+	enzo::read_param(line, "VelocityConstant", VelocityConstant);
+	enzo::read_param(line, "ShockDir", ShockDir);
+	enzo::read_param(line, "CGSType", CGSType);
       } // end input from parameter file
       fclose(RHfptr);
     }
@@ -91,14 +91,14 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
   /* error checking */
   if (Mu != DEF_MU) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu =%f assumed in initialization; setting Mu = %f for consistency.\n", Mu, DEF_MU);
+      enzo::print(stderr, "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu, DEF_MU);
     Mu = DEF_MU;
   }
 
   // set up CoolData object if not already set up
   if (CoolData.ceHI == NULL) 
     if (InitializeRateData(MetaData.Time) == FAIL) {
-      fprintf(stderr,"Error in InitializeRateData.\n");
+      enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
@@ -130,7 +130,7 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
     if (Temp->GridData->RadHydroRadShockInitializeGrid(DensityConstant, 
                         TEConstant, REConstant, VelocityConstant, 
 			ShockDir, local) == FAIL) {
-      fprintf(stderr, "Error in RadHydroRadShockInitializeGrid.\n");
+      enzo::print(stderr, "Error in RadHydroRadShockInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
@@ -154,7 +154,7 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

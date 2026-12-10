@@ -79,10 +79,10 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
  
   /* Open output file. */
  
-  sprintf(PeakOutputName, "%s.L%1.1" ISYM, "PeakData", level);
+  enzo::format_to_buf(PeakOutputName, "{}.L{:01d}", "PeakData", level);
  
   if ((fptr = fopen(PeakOutputName, "a")) == FAIL) {
-    ENZO_VFAIL("Error opening %s.\n", PeakOutputName)
+    ENZO_VFAIL_FMT("Error opening {}.\n", PeakOutputName)
   }
  
   /* Compute the MinimumPeakDensity. */
@@ -181,7 +181,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
 	    PeakPosition[level][n][dim] = pos[dim];
 	  PeakDensity[level][n] = BaryonField[DensNum][index];
  
-	  fprintf(fptr, "peak=%" ISYM" ", n);
+	  enzo::print(fptr, "peak={} ", n);
  
 	  for (l = 0; l < level; l++)
 	    for (int n1 = 0; n1 < MAX_PEAKS; n1++)
@@ -193,13 +193,12 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
 		radius = sqrt(radius);
  
 		if (radius < CellWidth[0][0]*POW(float(RefineBy), level-l))
-		  fprintf(fptr, "%" ISYM"l%" ISYM" ", l, n1);
+		  enzo::print(fptr, "{}l{} ", l, n1);
 	      }
  
-	  fprintf(fptr, "! %" GOUTSYM" ", Time);
+	  enzo::print(fptr, "! {} ", enzo::full_prec(Time));
  
-	  fprintf(fptr, "%" GSYM" %" GSYM" %" GSYM" ", PeakDensity[level][n],
-		  temperature[index], temperature[index]/
+	  enzo::print(fptr, "{:g} {:g} {:g} ", PeakDensity[level][n], temperature[index], temperature[index]/
 		  POW(BaryonField[DensNum][index], Gamma-1));
 
 	  if (SelfGravity && GravitatingMassFieldParticles != NULL) {
@@ -212,18 +211,17 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
 	    gindex = (gdims[2]*GravitatingMassFieldParticlesDimension[1] +
 		      gdims[1])*GravitatingMassFieldParticlesDimension[0] +
 		      gdims[0];
-	    fprintf(fptr, "%" GSYM" ", GravitatingMassFieldParticles[gindex]);
+	    enzo::print(fptr, "{:g} ", GravitatingMassFieldParticles[gindex]);
 	  }
 	  else
-	    fprintf(fptr, "%" GSYM" ", tiny_number);
+	    enzo::print(fptr, "{:g} ", tiny_number);
  
-	  fprintf(fptr, "%" GOUTSYM" %" GOUTSYM" %" GOUTSYM" ", PeakPosition[level][n][0],
-		  PeakPosition[level][n][1], PeakPosition[level][n][2]);
+	  enzo::print(fptr, "{} {} {} ", enzo::full_prec(PeakPosition[level][n][0]), enzo::full_prec(PeakPosition[level][n][1]), enzo::full_prec(PeakPosition[level][n][2]));
  
 	  for (l = 1; l < NumberOfBaryonFields; l++)
-	    fprintf(fptr, "%" GSYM" ", BaryonField[l][index]);
+	    enzo::print(fptr, "{:g} ", BaryonField[l][index]);
  
-	  fprintf(fptr, "\n");
+	  enzo::print(fptr, "\n");
  
 	}
  

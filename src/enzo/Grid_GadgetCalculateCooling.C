@@ -94,7 +94,7 @@ int grid::GadgetCalculateCooling(float *d, float *e, float *ge,
   
   int GADGETDEBUG = 0;
 
-  if(GADGETDEBUG) printf("In GadgetCalculateCooling\n");
+  if(GADGETDEBUG) enzo::print("In GadgetCalculateCooling\n");
 
   /* local variables */
   int i,j,k,index;
@@ -125,10 +125,8 @@ int grid::GadgetCalculateCooling(float *d, float *e, float *ge,
 
   GadgetIonizeParamsTable(redshift);
 
-  if(GADGETDEBUG) printf("GadgetCalculateCooling: loop from %" ISYM" %" ISYM" %" ISYM" to %" ISYM" %" ISYM" %" ISYM"\n",
-		   (*is),(*js),(*ks),(*ie),(*je),(*ke) );
-  if(GADGETDEBUG) printf("GadgetCalculateCooling: grid dims %" ISYM" %" ISYM" %" ISYM"\n",
-		   (*in),(*jn),(*kn));
+  if(GADGETDEBUG) enzo::print("GadgetCalculateCooling: loop from {} {} {} to {} {} {}\n", (*is), (*js), (*ks), (*ie), (*je), (*ke));
+  if(GADGETDEBUG) enzo::print("GadgetCalculateCooling: grid dims {} {} {}\n", (*in), (*jn), (*kn));
 
   fflush(stdout);
 
@@ -146,7 +144,7 @@ int grid::GadgetCalculateCooling(float *d, float *e, float *ge,
     for(j=(*js); j<=(*je);j++){
       for(i=(*is); i<=(*ie); i++){
 	if(i==j && j==k && GADGETDEBUG){
-          printf("Gadget: %" ISYM" %" ISYM" %" ISYM" starting loop!\n",i,j,k);
+          enzo::print("Gadget: {} {} {} starting loop!\n", i, j, k);
 	}
 
 	index = i + (*in)*(j + (*jn)*k);
@@ -167,11 +165,10 @@ int grid::GadgetCalculateCooling(float *d, float *e, float *ge,
 	density=(*(d+index));
 	
 	if(i==j && j==k && GADGETDEBUG){
-	  printf("Gadget:  i,j,k = %" ISYM" %" ISYM" %" ISYM"\n",i,j,k);
-	  printf("density:  %e  totalenergypermass: %e  gasenergypermass: %e\n",
-		 density,totalenergypermass,gasenergypermass);
-	  printf("vx %e vy %e vz %e\n",vx,vy,vz);
-	  printf("imethod: %" ISYM"  idual:  %" ISYM"\n",(*imethod),(*idual));
+	  enzo::print("Gadget:  i,j,k = {} {} {}\n", i, j, k);
+	  enzo::print("density:  {:e}  totalenergypermass: {:e}  gasenergypermass: {:e}\n", density, totalenergypermass, gasenergypermass);
+	  enzo::print("vx {:e} vy {:e} vz {:e}\n", vx, vy, vz);
+	  enzo::print("imethod: {}  idual:  {}\n", (*imethod), (*idual));
 	  fflush(stdout);
 	}
 
@@ -213,7 +210,7 @@ int grid::GadgetCalculateCooling(float *d, float *e, float *ge,
 	   gives us a negative energy density, so return an error */
 	
 	if(u_new < 0.0){
-	  ENZO_VFAIL("GadgetCalculateCooling:  incorrect internal energy calculated:  %e  Exiting.\n",u_new)
+	  ENZO_VFAIL_FMT("GadgetCalculateCooling:  incorrect internal energy calculated:  {:e}  Exiting.\n", u_new)
 	}	
 	
 	/* store the new energy value - basically reverse the process above.
@@ -252,7 +249,7 @@ int grid::GadgetCalculateCooling(float *d, float *e, float *ge,
 
 	if(i==j && j==k && GADGETDEBUG){
 
-	  printf("Gadget: %" ISYM" %" ISYM" %" ISYM" finishing loop!\n",i,j,k);
+	  enzo::print("Gadget: {} {} {} finishing loop!\n", i, j, k);
 	}
 	
       }  /* for(i=is; i<=ie; i++) */

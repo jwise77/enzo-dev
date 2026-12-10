@@ -73,7 +73,7 @@ int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regio
 
   if (ComovingCoordinates) {
     if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
-      fprintf(stderr, "Error in CosmologyComputeExpansionFactors.\n");
+      enzo::print(stderr, "Error in CosmologyComputeExpansionFactors.\n");
       return FAIL;
     }
     CurrentRedshift = (1 + InitialRedshift)/a - 1;
@@ -151,7 +151,7 @@ int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regio
 					 alreadyopened[ProcessorNumber],
 					 NumberOfStarParticlesOnProc[ProcessorNumber]) 
 	!= 0) {
-      fprintf(stderr, "Error in AMRHDF5Writer->writeSeparateParticles\n");
+      enzo::print(stderr, "Error in AMRHDF5Writer->writeSeparateParticles\n");
       return FAIL;
     }
 

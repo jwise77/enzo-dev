@@ -48,16 +48,16 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
  	 nMovieFields < MAX_MOVIE_FIELDS) nMovieFields++;
      
   if ((header = fopen(headerName, "w")) == NULL) {
-    fprintf(stderr, "Error in opening movie header.\n");
+    enzo::print(stderr, "Error in opening movie header.\n");
     return FAIL;
   }
-  fprintf(header, "MovieVersion = %s\n", movieVersion);
-  fprintf(header, "RootReso = %" ISYM "\n", MetaData.TopGridDims[0]);
-  fprintf(header, "FLOATSize = %" ISYM "\n", sizeOfFLOAT);
-  fprintf(header, "RecordSize = %" ISYM "\n", sizeOfRecord);
-  fprintf(header, "NumFields = %" ISYM "\n", nMovieFields);
-  fprintf(header, "NumCPUs = %" ISYM "\n", NumberOfProcessors);
-  fprintf(header, "FileStem = %s\n", NewMovieName);
+  enzo::print(header, "MovieVersion = {}\n", movieVersion);
+  enzo::print(header, "RootReso = {}\n", MetaData.TopGridDims[0]);
+  enzo::print(header, "FLOATSize = {}\n", sizeOfFLOAT);
+  enzo::print(header, "RecordSize = {}\n", sizeOfRecord);
+  enzo::print(header, "NumFields = {}\n", nMovieFields);
+  enzo::print(header, "NumCPUs = {}\n", NumberOfProcessors);
+  enzo::print(header, "FileStem = {}\n", NewMovieName);
   fclose(header);
  
   /* Open Amira Data file, if requested */
@@ -73,8 +73,8 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
   fieldtype field_type = SCALAR;
   for (dim = 0; dim < MAX_DIMENSION; dim++) RefineByArray[dim] = RefineBy;
  
-  sprintf(pid, "_P%3.3" ISYM, MyProcessorNumber);
-  sprintf(fileID, "%4.4" ISYM, NewMovieDumpNumber);
+  enzo::format_to_buf(pid, "_P{:03d}", MyProcessorNumber);
+  enzo::format_to_buf(fileID, "{:04d}", NewMovieDumpNumber);
  
   strcpy(AmiraFileName, NewMovieName);
   strcat(AmiraFileName, fileID);
@@ -110,7 +110,7 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
 				     NumberOfParticleAttributes, FieldNames, 
 				     error);
     if (error) {
-      fprintf(stderr, "Error in AMRHDF5Writer.\n");
+      enzo::print(stderr, "Error in AMRHDF5Writer.\n");
       return FAIL;
     }
 
@@ -129,7 +129,7 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
 							NumberOfParticleAttributes,  
 							error);
       if (error) {
-	fprintf(stderr, "Error in AMRHDF5Writer.\n");
+	enzo::print(stderr, "Error in AMRHDF5Writer.\n");
 	return FAIL;
       }
       delete [] AmiraParticleFileName;

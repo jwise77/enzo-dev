@@ -106,17 +106,17 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr,
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
 
 
-    sscanf(line, "RefineAtStart = %" ISYM, &RefineAtStart);
-    sscanf(line, "PutSink = %" ISYM, &PutSink);
-    sscanf(line, "Density = %" FSYM, &CloudDensity);
-    sscanf(line, "SoundVelocity = %" FSYM, &CloudSoundSpeed);
-    sscanf(line, "MachNumber = %" FSYM, &CloudMachNumber);
-    sscanf(line, "AngularVelocity = %" FSYM, &CloudAngularVelocity);
-    sscanf(line, "CloudRadius = %" PSYM, &CloudRadius);
-    sscanf(line, "SetTurbulence = %" ISYM, &SetTurbulence);
-    sscanf(line, "RandomSeed = %" ISYM, &RandomSeed);
-    sscanf(line, "InitialBfield = %" FSYM, &InitialBField);
-    sscanf(line, "CloudType = %" ISYM, &CloudType);
+    enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    enzo::read_param(line, "PutSink", PutSink);
+    enzo::read_param(line, "Density", CloudDensity);
+    enzo::read_param(line, "SoundVelocity", CloudSoundSpeed);
+    enzo::read_param(line, "MachNumber", CloudMachNumber);
+    enzo::read_param(line, "AngularVelocity", CloudAngularVelocity);
+    enzo::read_param(line, "CloudRadius", CloudRadius);
+    enzo::read_param(line, "SetTurbulence", SetTurbulence);
+    enzo::read_param(line, "RandomSeed", RandomSeed);
+    enzo::read_param(line, "InitialBfield", InitialBField);
+    enzo::read_param(line, "CloudType", CloudType);
   }
 
   /* Convert to code units */
@@ -133,13 +133,11 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr,
   InitialBField /= MagneticUnits;
   CloudAngularVelocity *= TimeUnits;
 
-  printf("Magnetic Units=%" GSYM"\n", MagneticUnits);  
-  printf("B field=%" GSYM"\n", InitialBField);  
-printf("Plasma beta=%" GSYM"\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(InitialBField*InitialBField/2.0));
-  printf("DensityUnits=%" GSYM",VelocityUnits=%" GSYM",LengthUnits=%" GSYM",TimeUnits=%" GSYM" (%" GSYM" yr),PressureUnits=%" GSYM"\n", 
-	 DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits/3.1558e7, PressureUnits);
-  printf("CloudDensity=%" GSYM ", CloudSoundSpeed=%" GSYM ", CloudRadius=%" GOUTSYM ", CloudAngularVelocity=%" GSYM "\n",
-	 CloudDensity, CloudSoundSpeed, CloudRadius, CloudAngularVelocity);
+  enzo::print("Magnetic Units={:g}\n", MagneticUnits);  
+  enzo::print("B field={:g}\n", InitialBField);  
+enzo::print("Plasma beta={:g}\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(InitialBField*InitialBField/2.0));
+  enzo::print("DensityUnits={:g},VelocityUnits={:g},LengthUnits={:g},TimeUnits={:g} ({:g} yr),PressureUnits={:g}\n", DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits/3.1558e7, PressureUnits);
+  enzo::print("CloudDensity={:g}, CloudSoundSpeed={:g}, CloudRadius={}, CloudAngularVelocity={:g}\n", CloudDensity, CloudSoundSpeed, enzo::full_prec(CloudRadius), CloudAngularVelocity);
 
 
   /* Begin grid initialization */
@@ -150,7 +148,7 @@ printf("Plasma beta=%" GSYM"\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(I
     if (CurrentGrid->GridData->TurbulenceInitializeGrid(
                 CloudDensity, CloudSoundSpeed, CloudRadius, CloudMachNumber, CloudAngularVelocity, InitialBField, 
 		SetTurbulence, CloudType, RandomSeed, PutSink, 0, SetBaryonFields) == FAIL) {
-      fprintf(stderr, "Error in TurbulenceInitializeGrid.\n");
+      enzo::print(stderr, "Error in TurbulenceInitializeGrid.\n");
       return FAIL;
     }
     CurrentGrid = CurrentGrid->NextGridThisLevel;
@@ -166,18 +164,18 @@ printf("Plasma beta=%" GSYM"\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(I
       CurrentGrid = &TopGrid;
       while (CurrentGrid != NULL) {
 	if (CurrentGrid->GridData->PrepareVelocityNormalization(&v_rms, &Volume) == FAIL) {
-	  fprintf(stderr, "Error in PrepareVelocityNormalization.\n");
+	  enzo::print(stderr, "Error in PrepareVelocityNormalization.\n");
 	  return FAIL;
 	}
 	CurrentGrid = CurrentGrid->NextGridThisLevel;
-	fprintf(stderr, "v_rms, Volume: %" GSYM"  %" GSYM"\n", v_rms, Volume);
+	enzo::print(stderr, "v_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
       }
       
 #ifdef USE_MPI
       CommunicationAllReduceValues(&v_rms, 1, MPI_SUM);
       CommunicationAllReduceValues(&Volume, 1, MPI_SUM);
 #endif
-      fprintf(stderr, "v_rms, Volume: %" GSYM"  %" GSYM"\n", v_rms, Volume);
+      enzo::print(stderr, "v_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
       // Carry out the Normalization
       v_rms = sqrt(v_rms/Volume); // actuall v_rms
       fac = CloudSoundSpeed*CloudMachNumber/v_rms;
@@ -185,7 +183,7 @@ printf("Plasma beta=%" GSYM"\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(I
       CurrentGrid = &TopGrid;
       while (CurrentGrid != NULL) {
 	if (CurrentGrid->GridData->NormalizeVelocities(fac) == FAIL) {
-	  fprintf(stderr, "Error in grid::NormalizeVelocities.\n");
+	  enzo::print(stderr, "Error in grid::NormalizeVelocities.\n");
 	  return FAIL;
 	}
 	CurrentGrid = CurrentGrid->NextGridThisLevel;
@@ -226,7 +224,7 @@ printf("Plasma beta=%" GSYM"\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(I
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -237,7 +235,7 @@ printf("Plasma beta=%" GSYM"\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(I
 	if (Temp->GridData->TurbulenceInitializeGrid(
 		  CloudDensity, CloudSoundSpeed, CloudRadius, fac, CloudAngularVelocity, InitialBField,
 		  SetTurbulence, CloudType, RandomSeed, PutSink, level+1, SetBaryonFields) == FAIL) {
-	  fprintf(stderr, "Error in TurbulenceInitializeGrid.\n");
+	  enzo::print(stderr, "Error in TurbulenceInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -249,10 +247,10 @@ printf("Plasma beta=%" GSYM"\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(I
     for (level = MaximumRefinementLevel; level > 0; level--) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-	printf("Project solution back to parent:\n");
+	enzo::print("Project solution back to parent:\n");
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;

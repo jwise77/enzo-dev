@@ -60,7 +60,7 @@ int grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task, in
   
   // ***** Open grid group *****
   level = LevelLookupTable[GridID-1];
-  sprintf(GroupName,"Level%" ISYM"/Grid%" GROUP_TAG_FORMAT"" ISYM, level, GridID);
+  enzo::format_to_buf(GroupName, "Level{}/Grid{:08d}", level, GridID);
   
   group_id = H5Gopen(Hfile_id, GroupName);
   
@@ -133,20 +133,19 @@ int grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task, in
   int ghosts = NumberOfGhostZones;
   if (GridStartIndex[0] != ghosts)  {
     if (GridID < 2)
-      fprintf(stderr,"Grid_ReadHierarchyInformationHDF5: Adjusting Ghostzones which in the HDF5 hierarchy file did not match the selected HydroMethod.\n");
+      enzo::print(stderr, "Grid_ReadHierarchyInformationHDF5: Adjusting Ghostzones which in the HDF5 hierarchy file did not match the selected HydroMethod.\n");
     for (int dim=0; dim < GridRank; dim++) {
       GridDimension[dim]  = GridEndIndex[dim]-GridStartIndex[dim]+1+2*ghosts;
       GridStartIndex[dim] = ghosts;
       GridEndIndex[dim]   = GridStartIndex[dim]+GridDimension[dim]-1-2*ghosts;
-      if (GridID < 2) fprintf(stderr, "dim: GridStart,GridEnd,GridDim:  %" ISYM": %" ISYM" %" ISYM" %" ISYM"\n",
-			      dim, GridStartIndex[dim], GridEndIndex[dim], GridDimension[dim]);
+      if (GridID < 2) enzo::print(stderr, "dim: GridStart,GridEnd,GridDim:  {}: {} {} {}\n", dim, GridStartIndex[dim], GridEndIndex[dim], GridDimension[dim]);
     }
   }
   
 
   // ***** Close this grid *****
   h5_status = H5Gclose(group_id);
-  if (io_log) fprintf(log_fptr, "H5Gclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Gclose: status = {}\n", h5_status);
 
     
   return SUCCESS;
@@ -170,13 +169,13 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint32 &Attrib
 #endif
 
   attr_id = H5Aopen_name(group_id, AttributeName);
-  if (io_log) fprintf(log_fptr, "H5Aopen_name: attr_id = %ld\n", attr_id);
+  if (io_log) enzo::print(log_fptr, "H5Aopen_name: attr_id = {}\n", attr_id);
 
   h5_status = H5Aread(attr_id, HDF5_I4, &Attribute);
-  if (io_log) fprintf(log_fptr, "H5Aread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aread: status = {}\n", h5_status);
 
   h5_status = H5Aclose(attr_id);
-  if (io_log) fprintf(log_fptr, "H5Aclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -194,13 +193,13 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint64 &Attrib
 #endif
 
   attr_id = H5Aopen_name(group_id, AttributeName);
-  if (io_log) fprintf(log_fptr, "H5Aopen_name: attr_id = %ld\n", attr_id);
+  if (io_log) enzo::print(log_fptr, "H5Aopen_name: attr_id = {}\n", attr_id);
 
   h5_status = H5Aread(attr_id, HDF5_I8, &Attribute);
-  if (io_log) fprintf(log_fptr, "H5Aread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aread: status = {}\n", h5_status);
 
   h5_status = H5Aclose(attr_id);
-  if (io_log) fprintf(log_fptr, "H5Aclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -217,13 +216,13 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eflt32 &Attrib
   io_log = 1;
 #endif
   attr_id = H5Aopen_name(group_id, AttributeName);
-  if (io_log) fprintf(log_fptr, "H5Aopen_name: attr_id = %ld\n", attr_id);
+  if (io_log) enzo::print(log_fptr, "H5Aopen_name: attr_id = {}\n", attr_id);
 
   h5_status = H5Aread(attr_id, HDF5_R4, &Attribute);
-  if (io_log) fprintf(log_fptr, "H5Aread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aread: status = {}\n", h5_status);
 
   h5_status = H5Aclose(attr_id);
-  if (io_log) fprintf(log_fptr, "H5Aclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -241,13 +240,13 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eflt64 &Attrib
 #endif
 
   attr_id = H5Aopen_name(group_id, AttributeName);
-  if (io_log) fprintf(log_fptr, "H5Aopen_name: attr_id = %ld\n", attr_id);
+  if (io_log) enzo::print(log_fptr, "H5Aopen_name: attr_id = {}\n", attr_id);
 
   h5_status = H5Aread(attr_id, HDF5_R8, &Attribute);
-  if (io_log) fprintf(log_fptr, "H5Aread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aread: status = {}\n", h5_status);
 
   h5_status = H5Aclose(attr_id);
-  if (io_log) fprintf(log_fptr, "H5Aclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -265,13 +264,13 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eflt128 &Attri
 #endif
 
   attr_id = H5Aopen_name(group_id, AttributeName);
-  if (io_log) fprintf(log_fptr, "H5Aopen_name: attr_id = %ld\n", attr_id);
+  if (io_log) enzo::print(log_fptr, "H5Aopen_name: attr_id = {}\n", attr_id);
 
   h5_status = H5Aread(attr_id, HDF5_R16, &Attribute);
-  if (io_log) fprintf(log_fptr, "H5Aread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aread: status = {}\n", h5_status);
 
   h5_status = H5Aclose(attr_id);
-  if (io_log) fprintf(log_fptr, "H5Aclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -289,13 +288,13 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int Attribute[
 #endif
 
   attr_id = H5Aopen_name(group_id, AttributeName);
-  if (io_log) fprintf(log_fptr, "H5Aopen_name: attr_id = %ld\n", attr_id);
+  if (io_log) enzo::print(log_fptr, "H5Aopen_name: attr_id = {}\n", attr_id);
 
   h5_status = H5Aread(attr_id, HDF5_INT, Attribute);
-  if (io_log) fprintf(log_fptr, "H5Aread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aread: status = {}\n", h5_status);
 
   h5_status = H5Aclose(attr_id);
-  if (io_log) fprintf(log_fptr, "H5Aclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -313,15 +312,15 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, char Attribute
 #endif
 
   attr_id = H5Aopen_name(group_id, AttributeName);
-  if (io_log) fprintf(log_fptr, "H5Aopen_name: attr_id = %ld\n", attr_id);
+  if (io_log) enzo::print(log_fptr, "H5Aopen_name: attr_id = {}\n", attr_id);
 
   string_type_id = H5Aget_type(attr_id);
   
   h5_status = H5Aread(attr_id, string_type_id, Attribute);
-  if (io_log) fprintf(log_fptr, "H5Aread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aread: status = {}\n", h5_status);
 
   h5_status = H5Aclose(attr_id);
-  if (io_log) fprintf(log_fptr, "H5Aclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Aclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -340,13 +339,13 @@ int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int &Dataset, FILE
 #endif
 
   dset_id = H5Dopen(group_id, DatasetName);
-  if (io_log) fprintf(log_fptr, "H5Dopen: dset_id = %ld\n", dset_id);
+  if (io_log) enzo::print(log_fptr, "H5Dopen: dset_id = {}\n", dset_id);
 
   h5_status = H5Dread(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) &Dataset);
-  if (io_log) fprintf(log_fptr, "H5Dread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Dread: status = {}\n", h5_status);
 
   h5_status = H5Dclose(dset_id);
-  if (io_log) fprintf(log_fptr, "H5Dclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Dclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -364,13 +363,13 @@ int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FIL
 #endif
 
   dset_id = H5Dopen(group_id, DatasetName);
-  if (io_log) fprintf(log_fptr, "H5Dopen: dset_id = %ld\n", dset_id);
+  if (io_log) enzo::print(log_fptr, "H5Dopen: dset_id = {}\n", dset_id);
 
   h5_status = H5Dread(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) Dataset);
-  if (io_log) fprintf(log_fptr, "H5Dread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Dread: status = {}\n", h5_status);
   
   h5_status = H5Dclose(dset_id);
-  if (io_log) fprintf(log_fptr, "H5Dclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Dclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }
@@ -388,13 +387,13 @@ int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, FLOAT Dataset[], F
 #endif
 
   dset_id = H5Dopen(group_id, DatasetName);
-  if (io_log) fprintf(log_fptr, "H5Dopen: dset_id = %ld\n", dset_id);
+  if (io_log) enzo::print(log_fptr, "H5Dopen: dset_id = {}\n", dset_id);
 
   h5_status = H5Dread(dset_id, HDF5_PREC, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) Dataset);
-  if (io_log) fprintf(log_fptr, "H5Dread: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Dread: status = {}\n", h5_status);
   
   h5_status = H5Dclose(dset_id);
-  if (io_log) fprintf(log_fptr, "H5Dclose: status = %d\n", h5_status);
+  if (io_log) enzo::print(log_fptr, "H5Dclose: status = {}\n", h5_status);
 
   return SUCCESS;
 }

@@ -96,7 +96,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType,
   etotu = pu / ((Gamma-1.0)*rhou) + 0.5*v2 + 0.5*B2/rhou;
 
   if (MHD2DProblemType == 0 && !UseConstantAcceleration) {
-    printf("Rayleigh-Taylor problem must have UseConstantAcceleration = 1\n");
+    enzo::print("Rayleigh-Taylor problem must have UseConstantAcceleration = 1\n");
     return FAIL;
   }
 

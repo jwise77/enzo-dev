@@ -199,9 +199,7 @@ int grid::SolveOneZoneFreefall()
         BaryonField[DensNum][index] = NewDensity;
 
 	if (index == max_rho_index) {
-	  fprintf(stderr, "One-zone collapse: rho[%" ISYM", %" ISYM", %" ISYM"] = %" ESYM" g/cm^3, f = %" FSYM,
-		  i, j, k, (BaryonField[DensNum][index] * DensityUnits), 
-		  force_factor[index]);
+	  enzo::print(stderr, "One-zone collapse: rho[{}, {}, {}] = {:e} g/cm^3, f = {:f}", i, j, k, (BaryonField[DensNum][index] * DensityUnits), force_factor[index]);
 	}
 
         /* Update species fields. */
@@ -218,8 +216,7 @@ int grid::SolveOneZoneFreefall()
             BaryonField[H2INum][index] *= DensityRatio;
             BaryonField[H2IINum][index] *= DensityRatio;
 	    if (index == max_rho_index) {
-	      fprintf(stderr, ", f_H2 = %" ESYM,
-		      (BaryonField[H2INum][index] /
+	      enzo::print(stderr, ", f_H2 = {:e}", (BaryonField[H2INum][index] /
 		       BaryonField[DensNum][index]));
 	    }
           }
@@ -239,7 +236,7 @@ int grid::SolveOneZoneFreefall()
         }
 
 	if (index == max_rho_index) {
-	  fprintf(stderr, ".\n");
+	  enzo::print(stderr, ".\n");
 	}
 
       } // i

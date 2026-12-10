@@ -97,14 +97,13 @@ int grid::DepositPositions(FLOAT *Position[], float *Mass, int Number,
   /* 5) error */
  
   else {
-    ENZO_VFAIL("DepositField = %" ISYM" not recognized.\n", DepositField)
+    ENZO_VFAIL_FMT("DepositField = {} not recognized.\n", DepositField)
   }
  
   /* Error check. */
  
   if (DepositFieldPointer == NULL) {
-    ENZO_VFAIL("DepositFieldPointer (%" ISYM") is NULL, Number = %" ISYM".\n",
-	    DepositField, Number)
+    ENZO_VFAIL_FMT("DepositFieldPointer ({}) is NULL, Number = {}.\n", DepositField, Number)
   }
  
   if (GridRank != 3) {

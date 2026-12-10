@@ -38,7 +38,7 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			  TopGridData &MetaData)
 {
 
-  fprintf(stderr,"Initializing cooling test.\n");
+  enzo::print(stderr, "Initializing cooling test.\n");
 
   const char *DensName = "Density";
   const char *TEName   = "TotalEnergy";
@@ -90,28 +90,28 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     /* read parameters specifically for constant density problem */
 
     /* read in more general test parameters to set species, turn on color fields, etc. */
-    ret += sscanf(line, "CoolingTestMinimumHNumberDensity = %" FSYM, &TestProblemData.MinimumHNumberDensity);
-    ret += sscanf(line, "CoolingTestMaximumHNumberDensity = %" FSYM, &TestProblemData.MaximumHNumberDensity);
-    ret += sscanf(line, "CoolingTestMinimumMetallicity = %" FSYM, &TestProblemData.MinimumMetallicity);
-    ret += sscanf(line, "CoolingTestMaximumMetallicity = %" FSYM, &TestProblemData.MaximumMetallicity);
-    ret += sscanf(line, "CoolingTestMinimumTemperature = %" FSYM, &TestProblemData.MinimumTemperature);
-    ret += sscanf(line, "CoolingTestMaximumTemperature = %" FSYM, &TestProblemData.MaximumTemperature);
+    ret += enzo::read_param(line, "CoolingTestMinimumHNumberDensity", TestProblemData.MinimumHNumberDensity);
+    ret += enzo::read_param(line, "CoolingTestMaximumHNumberDensity", TestProblemData.MaximumHNumberDensity);
+    ret += enzo::read_param(line, "CoolingTestMinimumMetallicity", TestProblemData.MinimumMetallicity);
+    ret += enzo::read_param(line, "CoolingTestMaximumMetallicity", TestProblemData.MaximumMetallicity);
+    ret += enzo::read_param(line, "CoolingTestMinimumTemperature", TestProblemData.MinimumTemperature);
+    ret += enzo::read_param(line, "CoolingTestMaximumTemperature", TestProblemData.MaximumTemperature);
 
-    ret += sscanf(line, "CoolingTestResetEnergies = %" ISYM, &TestProblemData.ResetEnergies);
+    ret += enzo::read_param(line, "CoolingTestResetEnergies", TestProblemData.ResetEnergies);
 
-    ret += sscanf(line, "TestProblemHydrogenFractionByMass = %" FSYM, &TestProblemData.HydrogenFractionByMass);
-    ret += sscanf(line, "TestProblemDeuteriumToHydrogenRatio = %" FSYM, &TestProblemData.DeuteriumToHydrogenRatio);
+    ret += enzo::read_param(line, "TestProblemHydrogenFractionByMass", TestProblemData.HydrogenFractionByMass);
+    ret += enzo::read_param(line, "TestProblemDeuteriumToHydrogenRatio", TestProblemData.DeuteriumToHydrogenRatio);
 
-    ret += sscanf(line, "TestProblemInitialHIFraction  = %" FSYM, &TestProblemData.HI_Fraction);
-    ret += sscanf(line, "TestProblemInitialHIIFraction  = %" FSYM, &TestProblemData.HII_Fraction);
-    ret += sscanf(line, "TestProblemInitialHeIFraction  = %" FSYM, &TestProblemData.HeI_Fraction);
-    ret += sscanf(line, "TestProblemInitialHeIIFraction  = %" FSYM, &TestProblemData.HeII_Fraction);
-    ret += sscanf(line, "TestProblemInitialHeIIIIFraction  = %" FSYM, &TestProblemData.HeIII_Fraction);
-    ret += sscanf(line, "TestProblemInitialHMFraction  = %" FSYM, &TestProblemData.HM_Fraction);
-    ret += sscanf(line, "TestProblemInitialH2IFraction  = %" FSYM, &TestProblemData.H2I_Fraction);
-    ret += sscanf(line, "TestProblemInitialH2IIFraction  = %" FSYM, &TestProblemData.H2II_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHIFraction", TestProblemData.HI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHeIIIIFraction", TestProblemData.HeIII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHMFraction", TestProblemData.HM_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialH2IFraction", TestProblemData.H2I_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialH2IIFraction", TestProblemData.H2II_Fraction);
 
-    ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
+    ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
 
     if (strstr(line, "\"\"\"")              ) comment_count++;
 
@@ -119,9 +119,7 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     if (ret == 0 && strstr(line, "=") && (strstr(line, "CoolingDensity") || strstr(line, "TestProblem")) &&
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr,
-	      "*** warning: the following parameter line was not interpreted:\n%s\n",
-	      line);
+      enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
 
@@ -129,7 +127,7 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* error checking */
   if (Mu != 0.6) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu = 0.6 assumed in initialization; setting Mu = 0.6 for consistency.\n");
+      enzo::print(stderr, "warning: mu = 0.6 assumed in initialization; setting Mu = 0.6 for consistency.\n");
     Mu = 0.6;
   }
 
@@ -141,7 +139,7 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, 0.0) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
@@ -155,7 +153,7 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  //  /* set up grid */
  
   if (TopGrid.GridData->CoolingTestInitializeGrid() == FAIL) {
-    fprintf(stderr, "Error in InitializeCoolingTestGrid.\n");
+    enzo::print(stderr, "Error in InitializeCoolingTestGrid.\n");
     return FAIL;
   }
  
@@ -211,28 +209,28 @@ int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "CoolingTestMinimumHNumberDensity = %" FSYM, TestProblemData.MinimumHNumberDensity);
-    fprintf(Outfptr, "CoolingTestMaximumHNumberDensity = %" FSYM, TestProblemData.MaximumHNumberDensity);
-    fprintf(Outfptr, "CoolingTestMinimumMetallicity = %" FSYM, TestProblemData.MinimumMetallicity);
-    fprintf(Outfptr, "CoolingTestMaximumMetallicity = %" FSYM, TestProblemData.MaximumMetallicity);
-    fprintf(Outfptr, "CoolingTestMinimumTemperature = %" FSYM, TestProblemData.MinimumTemperature);
-    fprintf(Outfptr, "CoolingTestMaximumTemperature = %" FSYM, TestProblemData.MaximumTemperature);
+    enzo::print(Outfptr, "CoolingTestMinimumHNumberDensity = {:f}", TestProblemData.MinimumHNumberDensity);
+    enzo::print(Outfptr, "CoolingTestMaximumHNumberDensity = {:f}", TestProblemData.MaximumHNumberDensity);
+    enzo::print(Outfptr, "CoolingTestMinimumMetallicity = {:f}", TestProblemData.MinimumMetallicity);
+    enzo::print(Outfptr, "CoolingTestMaximumMetallicity = {:f}", TestProblemData.MaximumMetallicity);
+    enzo::print(Outfptr, "CoolingTestMinimumTemperature = {:f}", TestProblemData.MinimumTemperature);
+    enzo::print(Outfptr, "CoolingTestMaximumTemperature = {:f}", TestProblemData.MaximumTemperature);
 
-    fprintf(Outfptr, "CoolingTestResetEnergies = %" ISYM, TestProblemData.ResetEnergies);
+    enzo::print(Outfptr, "CoolingTestResetEnergies = {}", TestProblemData.ResetEnergies);
 
-    fprintf(Outfptr, "TestProblemHydrogenFractionByMass = %" FSYM"\n",   TestProblemData.HydrogenFractionByMass);
-    fprintf(Outfptr, "TestProblemDeuteriumToHydrogenRatio = %" FSYM"\n", TestProblemData.DeuteriumToHydrogenRatio);
+    enzo::print(Outfptr, "TestProblemHydrogenFractionByMass = {:f}\n", TestProblemData.HydrogenFractionByMass);
+    enzo::print(Outfptr, "TestProblemDeuteriumToHydrogenRatio = {:f}\n", TestProblemData.DeuteriumToHydrogenRatio);
 
-    fprintf(Outfptr, "TestProblemInitialHIFraction  = %" FSYM"\n", TestProblemData.HI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHIIFraction  = %" FSYM"\n", TestProblemData.HII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHeIFraction  = %" FSYM"\n", TestProblemData.HeI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHeIIFraction  = %" FSYM"\n", TestProblemData.HeII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHeIIIIFraction  = %" FSYM"\n", TestProblemData.HeIII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHMFraction  = %" FSYM"\n", TestProblemData.HM_Fraction);
-    fprintf(Outfptr, "TestProblemInitialH2IFraction  = %" FSYM"\n", TestProblemData.H2I_Fraction);
-    fprintf(Outfptr, "TestProblemInitialH2IIFraction  = %" FSYM"\n", TestProblemData.H2II_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHIIFraction  = {:f}\n", TestProblemData.HII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHeIFraction  = {:f}\n", TestProblemData.HeI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHeIIFraction  = {:f}\n", TestProblemData.HeII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHeIIIIFraction  = {:f}\n", TestProblemData.HeIII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHMFraction  = {:f}\n", TestProblemData.HM_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialH2IFraction  = {:f}\n", TestProblemData.H2I_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialH2IIFraction  = {:f}\n", TestProblemData.H2II_Fraction);
 
-    fprintf(Outfptr, "TestProblemUseMetallicityField  = %" ISYM"\n", TestProblemData.UseMetallicityField);
+    enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
 
   } //   if (MyProcessorNumber == ROOT_PROCESSOR) 
  

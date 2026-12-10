@@ -98,16 +98,16 @@ int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
  
     /* Read parameters */
  
-    if (sscanf(line, "FDMCollapseRePsiName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "FDMCollapseRePsiName", dummy, MAX_LINE_LENGTH) == 1)
       FDMCollapseRePsiName = dummy;
-    if (sscanf(line, "FDMCollapseImPsiName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "FDMCollapseImPsiName", dummy, MAX_LINE_LENGTH) == 1)
       FDMCollapseImPsiName = dummy;
-    if (sscanf(line, "FDMCollapseAbsBdName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "FDMCollapseAbsBdName", dummy, MAX_LINE_LENGTH) == 1)
       FDMCollapseAbsBdName = dummy;
 
-    ret += sscanf(line, "FDMUseParticles = %" ISYM, &FDMUseParticles);
-    ret += sscanf(line, "FDMParticleMeanDensity = %" FSYM, &FDMParticleMeanDensity);
-    ret += sscanf(line, "FDMCollapseAbsorbingBoundary = %" ISYM, &FDMCollapseAbsorbingBoundary);
+    ret += enzo::read_param(line, "FDMUseParticles", FDMUseParticles);
+    ret += enzo::read_param(line, "FDMParticleMeanDensity", FDMParticleMeanDensity);
+    ret += enzo::read_param(line, "FDMCollapseAbsorbingBoundary", FDMCollapseAbsorbingBoundary);
 
         /* If the dummy char space was used, then make another. */
  
@@ -119,7 +119,7 @@ int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "FDMCollapse") && line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
   } 
 
    /* -------------------------------------------------------------------- */
@@ -168,14 +168,11 @@ int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (FDMCollapseRePsiName)
-    fprintf(Outfptr, "FDMCollapseRePsiName          = %s\n",
-	    FDMCollapseRePsiName);
+    enzo::print(Outfptr, "FDMCollapseRePsiName          = {}\n", FDMCollapseRePsiName);
     if (FDMCollapseImPsiName)
-    fprintf(Outfptr, "FDMCollapseImPsiName      = %s\n",
-	    FDMCollapseImPsiName);
+    enzo::print(Outfptr, "FDMCollapseImPsiName      = {}\n", FDMCollapseImPsiName);
     if (FDMCollapseAbsBdName)
-    fprintf(Outfptr, "FDMCollapseAbsBdName      = %s\n",
-	    FDMCollapseAbsBdName);
+    enzo::print(Outfptr, "FDMCollapseAbsBdName      = {}\n", FDMCollapseAbsBdName);
   }
 
     delete dummy;
@@ -190,18 +187,24 @@ int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaDa
   char *RealPsiName = NULL, *ImagPsiName = NULL, *AbsBdName = NULL;
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
-  printf("FDMCollapse: ReInitializing grid %" ISYM"\n", gridnum);
+  enzo::print("FDMCollapse: ReInitializing grid {}\n", gridnum);
 
   if (FDMCollapseNumberOfInitialGrids > 1) {
     if (FDMCollapseRePsiName)
-      sprintf(RealPsiName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      FDMCollapseRePsiName, gridnum);
+      {
+        RealPsiName = new char[MAX_LINE_LENGTH];
+        enzo::format_to_buf(RealPsiName, MAX_LINE_LENGTH, "{}.{}", FDMCollapseRePsiName, gridnum);
+      }
     if (FDMCollapseImPsiName)
-      sprintf(ImagPsiName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      FDMCollapseRePsiName, gridnum);
+      {
+        ImagPsiName = new char[MAX_LINE_LENGTH];
+        enzo::format_to_buf(ImagPsiName, MAX_LINE_LENGTH, "{}.{}", FDMCollapseRePsiName, gridnum);
+      }
     if (FDMCollapseAbsBdName)
-      sprintf(AbsBdName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      FDMCollapseAbsBdName, gridnum);
+      {
+        AbsBdName = new char[MAX_LINE_LENGTH];
+        enzo::format_to_buf(AbsBdName, MAX_LINE_LENGTH, "{}.{}", FDMCollapseAbsBdName, gridnum);
+      }
   } else {
     RealPsiName            = FDMCollapseRePsiName;
     ImagPsiName            = FDMCollapseImPsiName;

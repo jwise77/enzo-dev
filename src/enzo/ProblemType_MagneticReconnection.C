@@ -151,40 +151,27 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
 
         /* read parameters specifically for radiating shock problem*/
 
-        ret += sscanf(line, "MagneticReconnectionOverdensity  = %" FSYM, &MagneticReconnectionOverdensity);
-        ret += sscanf(line, "MagneticReconnectionSubgridLeft = %" PSYM,
-            &MagneticReconnectionSubgridLeft);
-        ret += sscanf(line, "MagneticReconnectionSubgridRight = %" PSYM,
-            &MagneticReconnectionSubgridRight);
-        ret += sscanf(line, "MagneticReconnectionLambda = %" FSYM,
-            &MagneticReconnectionLambda);
-        ret += sscanf(line, "MagneticReconnectionBperturbation = %" FSYM,
-            &MagneticReconnectionBperturbation);
+        ret += enzo::read_param(line, "MagneticReconnectionOverdensity", MagneticReconnectionOverdensity);
+        ret += enzo::read_param(line, "MagneticReconnectionSubgridLeft", MagneticReconnectionSubgridLeft);
+        ret += enzo::read_param(line, "MagneticReconnectionSubgridRight", MagneticReconnectionSubgridRight);
+        ret += enzo::read_param(line, "MagneticReconnectionLambda", MagneticReconnectionLambda);
+        ret += enzo::read_param(line, "MagneticReconnectionBperturbation", MagneticReconnectionBperturbation);
 
-        ret += sscanf(line, "MagneticReconnectionTotalEnergy = %" FSYM,
-            &MagneticReconnectionTotalEnergy);
+        ret += enzo::read_param(line, "MagneticReconnectionTotalEnergy", MagneticReconnectionTotalEnergy);
 
-        ret += sscanf(line, "MagneticReconnectionCenterPosition = %" PSYM" %" PSYM" %" PSYM,
-            MagneticReconnectionCenterPosition, MagneticReconnectionCenterPosition+1,
-            MagneticReconnectionCenterPosition+2);
-        ret += sscanf(line, "MagneticReconnectionBperturbk = %" PSYM" %" PSYM" %" PSYM,
-            MagneticReconnectionBperturbk, MagneticReconnectionBperturbk+1,
-            MagneticReconnectionBperturbk+2);
-        ret += sscanf(line, "MagneticReconnectionBField = %" PSYM" %" PSYM" %" PSYM,
-            MagneticReconnectionBField, MagneticReconnectionBField+1,
-            MagneticReconnectionBField+2);
-        ret += sscanf(line, "MagneticReconnectionRefineAtStart = %" ISYM, &MagneticReconnectionRefineAtStart);
+        ret += enzo::read_param_array(line, "MagneticReconnectionCenterPosition", MagneticReconnectionCenterPosition, 3);
+        ret += enzo::read_param_array(line, "MagneticReconnectionBperturbk", MagneticReconnectionBperturbk, 3);
+        ret += enzo::read_param_array(line, "MagneticReconnectionBField", MagneticReconnectionBField, 3);
+        ret += enzo::read_param(line, "MagneticReconnectionRefineAtStart", MagneticReconnectionRefineAtStart);
 
-        ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
-        ret += sscanf(line, "TestProblemInitialMetallicityFraction  = %" FSYM, &TestProblemData.MetallicityField_Fraction);
+        ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
+        ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction);
 
         /* if the line is suspicious, issue a warning */
 
         if (ret == 0 && strstr(line, "=") && (strstr(line, "MagneticReconnection") || strstr(line, "TestProblem")) &&
             line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-          fprintf(stderr,
-              "*** warning: the following parameter line was not interpreted:\n%s\n",
-              line);
+          enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
 
       } // end input from parameter file
 
@@ -211,7 +198,7 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
                and re-initialize the level after it is created. */
             for (level = 0; level < MaximumRefinementLevel; level++) {
                if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-                  fprintf(stderr, "Error in RebuildHierarchy.\n");
+                  enzo::print(stderr, "Error in RebuildHierarchy.\n");
                   return FAIL;
                }
                if (LevelArray[level+1] == NULL)
@@ -263,22 +250,16 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
       /* Write parameters to parameter output file */
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-        fprintf(Outfptr, "MagneticReconnectionOverdensity         = %" FSYM"\n"  , MagneticReconnectionOverdensity);
-        fprintf(Outfptr, "MagneticReconnectionLambda         = %" FSYM"\n"  , MagneticReconnectionLambda);
-        fprintf(Outfptr, "MagneticReconnectionBperturbation  = %" FSYM"\n"  , MagneticReconnectionBperturbation);
-        fprintf(Outfptr, "MagneticReconnectionTotalEnergy         = %" FSYM"\n"  , MagneticReconnectionTotalEnergy);
-        fprintf(Outfptr, "MagneticReconnectionCenterPosition = %" PSYM" %" PSYM" %" PSYM"\n",
-            MagneticReconnectionCenterPosition, MagneticReconnectionCenterPosition+1,
-            MagneticReconnectionCenterPosition+2);
-        fprintf(Outfptr, "MagneticReconnectionBperturbk = %" PSYM" %" PSYM" %" PSYM"\n",
-            MagneticReconnectionBperturbk, MagneticReconnectionBperturbk+1,
-            MagneticReconnectionBperturbk+2);
-        fprintf(Outfptr, "MagneticReconnectionBField = %" PSYM" %" PSYM" %" PSYM"\n",
-            MagneticReconnectionBField, MagneticReconnectionBField+1,
-            MagneticReconnectionBField+2);
-        fprintf(Outfptr, "MagneticReconnectionRefineAtStart           = %" ISYM"\n", MagneticReconnectionRefineAtStart);
-        fprintf(Outfptr, "TestProblemUseMetallicityField  = %" ISYM"\n", TestProblemData.UseMetallicityField);
-        fprintf(Outfptr, "TestProblemInitialMetallicityFraction  = %" FSYM"\n", TestProblemData.MetallicityField_Fraction);
+        enzo::print(Outfptr, "MagneticReconnectionOverdensity         = {:f}\n", MagneticReconnectionOverdensity);
+        enzo::print(Outfptr, "MagneticReconnectionLambda         = {:f}\n", MagneticReconnectionLambda);
+        enzo::print(Outfptr, "MagneticReconnectionBperturbation  = {:f}\n", MagneticReconnectionBperturbation);
+        enzo::print(Outfptr, "MagneticReconnectionTotalEnergy         = {:f}\n", MagneticReconnectionTotalEnergy);
+        enzo::print(Outfptr, "MagneticReconnectionCenterPosition = {:f} {:f} {:f}\n", MagneticReconnectionCenterPosition, MagneticReconnectionCenterPosition+1, MagneticReconnectionCenterPosition+2);
+        enzo::print(Outfptr, "MagneticReconnectionBperturbk = {:f} {:f} {:f}\n", MagneticReconnectionBperturbk, MagneticReconnectionBperturbk+1, MagneticReconnectionBperturbk+2);
+        enzo::print(Outfptr, "MagneticReconnectionBField = {:f} {:f} {:f}\n", MagneticReconnectionBField, MagneticReconnectionBField+1, MagneticReconnectionBField+2);
+        enzo::print(Outfptr, "MagneticReconnectionRefineAtStart           = {}\n", MagneticReconnectionRefineAtStart);
+        enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
+        enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n", TestProblemData.MetallicityField_Fraction);
 
       } //   if (MyProcessorNumber == ROOT_PROCESSOR) 
 
@@ -286,7 +267,7 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
       MHD_ProjectB = FALSE;
 
       if(debug){
-        printf("Exiting MagneticReconnectionInitialize\n");
+        enzo::print("Exiting MagneticReconnectionInitialize\n");
         fflush(stdout);
       }
 
@@ -406,7 +387,7 @@ This is the grid-by-grid initializer.
 
 
       if( thisgrid->CenterMagneticField() == FAIL ) {
-         fprintf(stderr," error with CenterMagneticField\n");
+         enzo::print(stderr, " error with CenterMagneticField\n");
          return FAIL;
       }
 

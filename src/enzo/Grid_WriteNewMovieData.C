@@ -134,7 +134,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   /* Get expansion factor */
   if (ComovingCoordinates) {
     if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
-      fprintf(stderr, "Error in CosmologyComputeExpansionFactors.\n");
+      enzo::print(stderr, "Error in CosmologyComputeExpansionFactors.\n");
       return FAIL;
     }
     CurrentRedshift = (1 + InitialRedshift)/a - 1;
@@ -166,8 +166,8 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     fieldtype field_type = SCALAR;
     for (dim = 0; dim < MAX_DIMENSION; dim++) RefineByArray[dim] = RefineBy;
 
-    sprintf(Amira_pid, "_P%3.3" ISYM, MyProcessorNumber);
-    sprintf(Amira_fileID, "%4.4" ISYM, NewMovieDumpNumber);
+    enzo::format_to_buf(Amira_pid, "_P{:03d}", MyProcessorNumber);
+    enzo::format_to_buf(Amira_fileID, "{:04d}", NewMovieDumpNumber);
 
     strcpy(AmiraFileName, NewMovieName);
     strcat(AmiraFileName, Amira_fileID);
@@ -188,7 +188,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
       //printf("NewMovie: Opened movie data file %s\n", AmiraFileName);
 
       if (error) {
-	fprintf(stderr, "Error in AMRHDF5Writer %s.\n", AmiraFileName);
+	enzo::print(stderr, "Error in AMRHDF5Writer {}.\n", AmiraFileName);
 	return FAIL;
       }
 
@@ -208,7 +208,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 						 NumberOfParticleAttributes,  
 						 error);
 	if (error) {
-	  fprintf(stderr, "Error in AMRHDF5Writer.\n");
+	  enzo::print(stderr, "Error in AMRHDF5Writer.\n");
 	  return FAIL;
 	}
 	delete [] AmiraParticleFileName;
@@ -267,7 +267,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     temperature = new float[allsize];
 
     if (this->ComputeTemperatureField(temperature) == FAIL) {
-      fprintf(stderr, "Error in grid->ComputeTemperatureField.\n");
+      enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
       return FAIL;
     }
 
@@ -300,7 +300,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 	/* VERTEX-CENTERED DATA */
 
 	if (this->ComputeVertexCenteredField(field_num) == FAIL) {
-	  fprintf(stderr, "Error in grid->ComputeVertexCenteredField.\n");
+	  enzo::print(stderr, "Error in grid->ComputeVertexCenteredField.\n");
 	  return FAIL;
 	}
 
@@ -348,7 +348,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 			      integerOrigin, ghostzoneFlags, numGhostzones, 
 			      AmiraDims, field, nFields, NumberOfWrittenParticles, 
 			      FieldName, (void*) temp) != 0) {
-	fprintf(stderr, "Error in WriteFlat.\n");fflush(stdout);
+	enzo::print(stderr, "Error in WriteFlat.\n");fflush(stdout);
 	delete [] temp;
 	return FAIL;
       }
@@ -370,7 +370,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 			      integerOrigin, ghostzoneFlags, numGhostzones, 
 			      AmiraDims, field, nFields, NumberOfParticles, 
 			      NULL, NULL) != 0) {
-	fprintf(stderr, "Error in WriteFlat.\n");
+	enzo::print(stderr, "Error in WriteFlat.\n");
 	return FAIL;
       }
 
@@ -390,7 +390,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 				 (void *) ParticleType, (void *) ParticleNumber, 
 				 (void *) ParticleMass,
 				 (void **) ParticleAttribute) != 0) {
-      fprintf(stderr, "Error in AMRHDF5Writer->writeParticles\n");
+      enzo::print(stderr, "Error in AMRHDF5Writer->writeParticles\n");
       return FAIL;
     }
 //  fprintf(stdout, "grid::WriteNewMovieData: NumberOfParticles = %" ISYM "\n", NumberOfParticles); 
@@ -457,7 +457,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 				 (void *) TempType, (void *) TempNumber, 
 				 (void *) TempMass,
 				 (void **) TempAttr) != 0) {
-      fprintf(stderr, "Error in AMRHDF5Writer->writeParticles\n");
+      enzo::print(stderr, "Error in AMRHDF5Writer->writeParticles\n");
       return FAIL;
     }
 
@@ -582,7 +582,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 				    MovieTimestepCounter, doubleTime, doubleRedshift, 
 				    thislevel, delta, doubleGridLeftEdge,
 				    integerOrigin, ghostzoneFlags, numGhostzones) != 0) {
-	fprintf(stderr, "Error in AMRHDF5Writer->writeParticles2\n");
+	enzo::print(stderr, "Error in AMRHDF5Writer->writeParticles2\n");
 	return FAIL;
       }
 

@@ -43,7 +43,7 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
 
   /* error check */
    if (FlaggingField == NULL) {
-    fprintf(stderr, "Flagging Field is undefined.\n");
+    enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
 
@@ -51,7 +51,7 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
-    fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return -1;
   }
 
@@ -59,15 +59,12 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
    int MachNum;
   if ((MachNum = FindField(Mach, FieldType, NumberOfBaryonFields)) != -1){
   } else{
-    fprintf(stderr,"FlagCellsToBeRefinedByShockwaves: no Mach field!\n");
+    enzo::print(stderr, "FlagCellsToBeRefinedByShockwaves: no Mach field!\n");
     return -1;
   } 
 
   if (FindShocksOnlyOnOutput == 1){
-    fprintf(stderr, 
-            "FlagCellsToBeRefinedByShockwaves: Refusing to refine when shocks \n"
-            "are only found during output. Please change FindShocksOnlyOnOutput\n"
-            "to 0 or 2.\n");
+    enzo::print(stderr, "FlagCellsToBeRefinedByShockwaves: Refusing to refine when shocks \nare only found during output. Please change FindShocksOnlyOnOutput\nto 0 or 2.\n");
     ENZO_FAIL("Error in FlagCellsToBeRefinedByShockwaves.");
   } 
 
@@ -92,7 +89,7 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
 
   float *temperature = new float[size]; 
   if (this->ComputeTemperatureField(temperature) == FAIL){
-    fprintf(stderr, "Error in grid->ComputeTemperatureField.\n");
+    enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
     return FAIL;
   }
   float Csound;

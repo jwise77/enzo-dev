@@ -122,7 +122,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       return SUCCESS;
 
    if(debug){
-      printf("Entering RotatingSphereInitializeGrid\n");
+      enzo::print("Entering RotatingSphereInitializeGrid\n");
       fflush(stdout);
       }
  
@@ -152,7 +152,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	    &TimeUnits, &VelocityUnits, &MassUnits, Time);
 
-   printf("Getting ready to set up the sphere.\n");
+   enzo::print("Getting ready to set up the sphere.\n");
 
    // Set the gravitational constant that Enzo uses.
    // This is 4 pi G_Cgs in code units.
@@ -183,7 +183,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
    nfw_v_circular = sqrt(g_code * nfw_mvir_code / (nfw_scale_radius * c));
    nfw_cs = nfw_v_circular * sqrt(Gamma/2.0);
 
-   printf("Finished setting up the NFW halo.\n");
+   enzo::print("Finished setting up the NFW halo.\n");
 
    /* Divide the sphere into radial bins.
     * Set the temperature, density, and rotational velocity in each one.
@@ -211,7 +211,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       this_bin_log_radius += bin_step;
       }
 
-   printf("Done setting up radial bins.\n");
+   enzo::print("Done setting up radial bins.\n");
 
    // Set the density.
    for (int i = 0; i < N_RADIAL_BINS; i++) {
@@ -231,7 +231,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       bin_density[i]  = dens_sum / (float)N_SAMPLES_PER_BIN;
       }
 
-   printf("Done setting up the density.\n");
+   enzo::print("Done setting up the density.\n");
 
    // Set the temperature
    for (int i = 0; i < N_RADIAL_BINS; i++) {
@@ -251,7 +251,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       bin_temperature[i] = temp_sum / (float) N_SAMPLES_PER_BIN;
       }
 
-   printf("Done setting up the temperature.\n");
+   enzo::print("Done setting up the temperature.\n");
 
    // Set up the rotation.
    float* mass_energy;
@@ -285,7 +285,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
          }
       }
 
-   printf("Done setting up rotation.\n");
+   enzo::print("Done setting up rotation.\n");
 
    // Set up the turblence field.
    int pert_size_x = 0;
@@ -301,8 +301,8 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       inf = fopen("turbulence.in", "r");
 
       if (inf == NULL) {
-         printf("Could not open file 'turbulence.in', which is needed for turbulence.\n");
-         printf("If it is not here, try running the file 'turbulence_generator.py'.\n");
+         enzo::print("Could not open file 'turbulence.in', which is needed for turbulence.\n");
+         enzo::print("If it is not here, try running the file 'turbulence_generator.py'.\n");
          exit(1);
          }
       
@@ -314,31 +314,23 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
 
       char* line = NULL;
 
-      char* pert_dim_x_s = new char[line_length];
-      char* pert_dim_y_s = new char[line_length];
-      char* pert_dim_z_s = new char[line_length];
-
       while (lines_read < 2) {
          getline(&line, &line_length, inf);
          
          if (line[0] != '#') {
             if (lines_read == 0) {
-               sscanf(line, "%" ISYM, &pert_dim);
+               enzo::scan_values(line, pert_dim);
                lines_read ++;
                }
 
             else {
-               sscanf(line, "%s %s %s", pert_dim_x_s, pert_dim_y_s, pert_dim_z_s);
+               enzo::scan_values(line, pert_size_x, pert_size_y, pert_size_z);
                lines_read ++;
                }
             }
          }
 
-      pert_size_x = atoi(pert_dim_x_s);
-      pert_size_y = atoi(pert_dim_y_s);
-      pert_size_z = atoi(pert_dim_z_s);
-
-      printf("Reading in a %" ISYM " dim perturbation grid of size %" ISYM " x %" ISYM " x %" ISYM "\n", pert_dim, pert_size_x, pert_size_y, pert_size_z);
+      enzo::print("Reading in a {} dim perturbation grid of size {} x {} x {}\n", pert_dim, pert_size_x, pert_size_y, pert_size_z);
 
       // Create an array to hold the turbulence
       turbulence_field_vx = new float**[pert_size_z];
@@ -366,33 +358,18 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
                }
 
       // Read in the turbulence.
-      char* x_s = new char[line_length];
-      char* y_s = new char[line_length];
-      char* z_s = new char[line_length];
-
-      char* vx_s = new char[line_length];
-      char* vy_s = new char[line_length];
-      char* vz_s = new char[line_length];
-
       while (getline(&line, &line_length, inf) != -1) {
-         int x, y, z;
-         float vx, vy, vz;
+         int x = 0, y = 0, z = 0;
+         float vx = 0.0, vy = 0.0, vz = 0.0;
 
-         sscanf(line, "%s %s %s %s %s %s", x_s, y_s, z_s, vx_s, vy_s, vz_s);
-         x = atoi(x_s);
-         y = atoi(y_s);
-         z = atoi(z_s);
-
-         vx = atof(vx_s);
-         vy = atof(vy_s);
-         vz = atof(vz_s);
+         enzo::scan_values(line, x, y, z, vx, vy, vz);
 
          turbulence_field_vx[z][y][x] = vx;
          turbulence_field_vy[z][y][x] = vy;
          turbulence_field_vz[z][y][x] = vz;
          }
       
-      printf("Done reading in turbulence.\n");
+      enzo::print("Done reading in turbulence.\n");
 
       // Normalize the turbulent field so that the RMS velocity
       // is some fraction of the halo sound speed.
@@ -422,24 +399,13 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       PointSourceGravityConstant *= MassUnits;
       PointSourceGravityCoreRadius *= LengthUnits;
 
-      // Free some memory.
-      delete [] x_s;
-      delete [] y_s;
-      delete [] z_s;
+      // PointSourceGravity fields set earlier; continue grid setup.
 
-      delete [] vx_s;
-      delete [] vy_s;
-      delete [] vz_s;
-
-      delete [] pert_dim_x_s;
-      delete [] pert_dim_y_s;
-      delete [] pert_dim_z_s;
-
-      printf("Finished reading in turbulence.\n");
+      enzo::print("Finished reading in turbulence.\n");
       } // End if RotatingSphereUseTurbulence
 
    // Set grid values.
-   printf("Setting grid values. This might take a minute.\n");
+   enzo::print("Setting grid values. This might take a minute.\n");
 
    int cell_index, bin_index;
    float x, y, z;
@@ -583,7 +549,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
          } //End loop over j
       } //End loop over k
 
-   printf("Finished setting grid values.\n");
+   enzo::print("Finished setting grid values.\n");
 
    // Free the turbulent velocity array
    if (RotatingSphereUseTurbulence) {
@@ -604,11 +570,11 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       delete[] turbulence_field_vz;
       }
 
-   printf("All finished initializing this grid.\n");
+   enzo::print("All finished initializing this grid.\n");
 
    // Done with initialization
    if(debug){
-      printf("Exiting RotatingSphereInitialize\n");
+      enzo::print("Exiting RotatingSphereInitialize\n");
       fflush(stdout);
       }
 
@@ -732,7 +698,7 @@ float integrate_temperature(float r1, float r2, float T1, float dr, float core_r
 
    // Check that the input is valid
    if (r1 < r2) {
-      printf("Error! r2 must be less than r1.");
+      enzo::print("Error! r2 must be less than r1.");
       return 0;
       }
 

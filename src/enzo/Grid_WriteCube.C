@@ -129,7 +129,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
       break;
  
     default:
-      fprintf(stderr, "INCORRECT FLOAT DEFINITION\n");
+      enzo::print(stderr, "INCORRECT FLOAT DEFINITION\n");
  
   }
  
@@ -149,7 +149,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
   if (MyProcessorNumber == ProcessorNumber)
   {
  
-    sprintf(id, "%" GRID_TAG_FORMAT"" ISYM, grid_id);
+    enzo::format_to_buf(id, 16, "{:04d}", grid_id);
  
     strcpy(LogName, base_name);
     strcat(LogName, ".cubelog");
@@ -157,11 +157,11 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
  
     if (io_log) {
       log_fptr = fopen(LogName, "a");
-      fprintf(log_fptr, "Grid_WriteCube\n");
-      fprintf(log_fptr, "  ID %" ISYM"  %s\n", grid_id, id);
-      fprintf(log_fptr, "  BASE %s\n", base_name);
-      fprintf(log_fptr, "  Left  %12.4" FSYM"  %12.4" FSYM"  %12.4" FSYM"\n", GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
-      fprintf(log_fptr, "  Right %12.4" FSYM"  %12.4" FSYM"  %12.4" FSYM"\n", GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);
+      enzo::print(log_fptr, "Grid_WriteCube\n");
+      enzo::print(log_fptr, "  ID {}  {}\n", grid_id, id);
+      enzo::print(log_fptr, "  BASE {}\n", base_name);
+      enzo::print(log_fptr, "  Left  {:12.4f}  {:12.4f}  {:12.4f}\n", GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
+      enzo::print(log_fptr, "  Right {:12.4f}  {:12.4f}  {:12.4f}\n", GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);
     }
  
   }
@@ -292,8 +292,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
     strcat(GlueFile, ".");
     strcat(GlueFile, DataLabel[field]);
  
-    if (io_log) fprintf(log_fptr, "Field name = %s\n", FieldName);
-    if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+    if (io_log) enzo::print(log_fptr, "Field name = {}\n", FieldName);
+    if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
     // Set file access template and switch to MPI I/O mode
  
@@ -313,7 +313,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
       if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Pclose(file_access_template);
-      fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+      enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     dset_id = H5Dcreate(file_id, FieldName, file_type_id, file_dsp_id, H5P_DEFAULT);
@@ -397,7 +397,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Fclose(file_id);
-      fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+      enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     delete temp;
@@ -432,8 +432,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
       strcpy(GlueFile, base_name);
       strcat(GlueFile, ".Temperature");
  
-      if (io_log) fprintf(log_fptr, "Field name = %s\n", FieldName);
-      if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+      if (io_log) enzo::print(log_fptr, "Field name = {}\n", FieldName);
+      if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
       // Set file access template and switch to MPI I/O mode
  
@@ -453,7 +453,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
         if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Pclose(file_access_template);
-        fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+        enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       dset_id = H5Dcreate(file_id, FieldName, file_type_id, file_dsp_id, H5P_DEFAULT);
@@ -546,7 +546,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Fclose(file_id);
-        fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+        enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       delete temperature;
@@ -604,8 +604,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
       strcpy(GlueFile, base_name);
       strcat(GlueFile, ".Dark_Matter_Density");
  
-      if (io_log) fprintf(log_fptr, "Field name = %s\n", FieldName);
-      if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+      if (io_log) enzo::print(log_fptr, "Field name = {}\n", FieldName);
+      if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
       // Set file access template and switch to MPI I/O mode
  
@@ -625,7 +625,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
         if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Pclose(file_access_template);
-        fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+        enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       dset_id = H5Dcreate(file_id, FieldName, file_type_id, file_dsp_id, H5P_DEFAULT);
@@ -713,7 +713,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Fclose(file_id);
-        fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+        enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     } // end of (if GravitatingMassFieldParticles != NULL)
@@ -778,8 +778,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
         strcat(GlueFile, ".");
         strcat(GlueFile, ParticlePositionLabel[dim]);
  
-        if (io_log) fprintf(log_fptr, "Field name = %s\n", PartName);
-        if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+        if (io_log) enzo::print(log_fptr, "Field name = {}\n", PartName);
+        if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
         file_access_template = H5Pcreate (H5P_FILE_ACCESS);
           if( file_access_template == h5_error ){my_exit(EXIT_FAILURE);}
@@ -834,18 +834,18 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(file_access_template);
-          fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(xfer_prop_list);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fflush(file_id, H5F_SCOPE_GLOBAL);
-          fprintf(log_fptr, "H5Fflush: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fflush: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fclose(file_id);
-          fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         } // if output cube active for this dim
@@ -879,8 +879,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
         strcat(GlueFile, ".");
         strcat(GlueFile, ParticleVelocityLabel[dim]);
  
-        if (io_log) fprintf(log_fptr, "Field name = %s\n", PartName);
-        if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+        if (io_log) enzo::print(log_fptr, "Field name = {}\n", PartName);
+        if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
         file_access_template = H5Pcreate (H5P_FILE_ACCESS);
           if( file_access_template == h5_error ){my_exit(EXIT_FAILURE);}
@@ -935,18 +935,18 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(file_access_template);
-          fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(xfer_prop_list);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fflush(file_id, H5F_SCOPE_GLOBAL);
-          fprintf(log_fptr, "H5Fflush: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fflush: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fclose(file_id);
-          fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       } // if output cube active for this dim
@@ -971,8 +971,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
     strcpy(GlueFile, base_name);
     strcat(GlueFile, ".particle_mass");
  
-    if (io_log) fprintf(log_fptr, "Field name = %s\n", PartName);
-    if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+    if (io_log) enzo::print(log_fptr, "Field name = {}\n", PartName);
+    if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
         file_access_template = H5Pcreate (H5P_FILE_ACCESS);
           if( file_access_template == h5_error ){my_exit(EXIT_FAILURE);}
@@ -1027,18 +1027,18 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(file_access_template);
-          fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(xfer_prop_list);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fflush(file_id, H5F_SCOPE_GLOBAL);
-          fprintf(log_fptr, "H5Fflush: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fflush: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fclose(file_id);
-          fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     delete temp;
@@ -1060,8 +1060,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
     strcpy(GlueFile, base_name);
     strcat(GlueFile, ".particle_index");
  
-    if (io_log) fprintf(log_fptr, "Field name = %s\n", PartName);
-    if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+    if (io_log) enzo::print(log_fptr, "Field name = {}\n", PartName);
+    if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
         file_access_template = H5Pcreate (H5P_FILE_ACCESS);
           if( file_access_template == h5_error ){my_exit(EXIT_FAILURE);}
@@ -1116,18 +1116,18 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(file_access_template);
-          fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(xfer_prop_list);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fflush(file_id, H5F_SCOPE_GLOBAL);
-          fprintf(log_fptr, "H5Fflush: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fflush: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fclose(file_id);
-          fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     delete tempint;
@@ -1147,8 +1147,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
     strcpy(GlueFile, base_name);
     strcat(GlueFile, ".particle_type");
  
-    if (io_log) fprintf(log_fptr, "Field name = %s\n", PartName);
-    if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+    if (io_log) enzo::print(log_fptr, "Field name = {}\n", PartName);
+    if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
         file_access_template = H5Pcreate (H5P_FILE_ACCESS);
           if( file_access_template == h5_error ){my_exit(EXIT_FAILURE);}
@@ -1203,18 +1203,18 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(file_access_template);
-          fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(xfer_prop_list);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fflush(file_id, H5F_SCOPE_GLOBAL);
-          fprintf(log_fptr, "H5Fflush: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fflush: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fclose(file_id);
-          fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     delete [] tempint;
@@ -1240,8 +1240,8 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
       strcat(GlueFile, ".");
       strcat(GlueFile, ParticleAttributeLabel[j]);
  
-      if (io_log) fprintf(log_fptr, "Field name = %s\n", PartName);
-      if (io_log) fprintf(log_fptr, "GlueFile name = %s\n", GlueFile);
+      if (io_log) enzo::print(log_fptr, "Field name = {}\n", PartName);
+      if (io_log) enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
  
         file_access_template = H5Pcreate (H5P_FILE_ACCESS);
           if( file_access_template == h5_error ){my_exit(EXIT_FAILURE);}
@@ -1296,18 +1296,18 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(file_access_template);
-          fprintf(log_fptr, "H5Pclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Pclose(xfer_prop_list);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fflush(file_id, H5F_SCOPE_GLOBAL);
-          fprintf(log_fptr, "H5Fflush: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fflush: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Fclose(file_id);
-          fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+          enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       } // if output cube active for this attribute

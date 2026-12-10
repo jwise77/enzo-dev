@@ -55,7 +55,7 @@ int nlines(const char* fname) {
   } while (ch != EOF);
 
   fclose(fptr);
-  if (debug) fprintf(stderr,"Read %" ISYM" lines \n", n);
+  if (debug) enzo::print(stderr, "Read {} lines \n", n);
   return n;
 }
 
@@ -106,7 +106,7 @@ public:
   {
     if(debug)
     {
-      printf("Entering AgoraRestartInitialize\n");
+      enzo::print("Entering AgoraRestartInitialize\n");
       fflush(stdout);
     }
 
@@ -145,8 +145,7 @@ public:
 
     if (MetaData.TopGridRank != 3)
     {
-      printf("Cannot do AcoraRestart in %" ISYM" dimension(s)\n",
-	     MetaData.TopGridRank);
+      enzo::print("Cannot do AcoraRestart in {} dimension(s)\n", MetaData.TopGridRank);
       ENZO_FAIL("Agora Restart simulations must be 3D!");
     }
 
@@ -179,66 +178,41 @@ public:
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     {
       ret = 0;
-      ret += sscanf(line, "AgoraRestartCenterPosition = %" PSYM" %" PSYM" %" PSYM,
-		    CenterPosition, CenterPosition+1, CenterPosition+2);
-      ret += sscanf(line, "AgoraRestartScaleLength = %" PSYM, &ScaleLength);
-      ret += sscanf(line, "AgoraRestartScaleHeight = %" PSYM, &ScaleHeight);
-      ret += sscanf(line, "AgoraRestartDiskMass = %" FSYM, &DiskMass);
-      ret += sscanf(line, "AgoraRestartGasFraction = %" FSYM, &GasFraction);
-      ret += sscanf(line, "AgoraRestartDiskTemperature = %" FSYM,
-		    &DiskTemperature);
-      ret += sscanf(line, "AgoraRestartDiskMetallicity = %" FSYM,
-		    &DiskMetallicity);
-      ret += sscanf(line, "AgoraRestartHaloMass = %" FSYM, &HaloMass);
-      ret += sscanf(line, "AgoraRestartHaloTemperature = %" FSYM,
-		    &HaloTemperature);
-      ret += sscanf(line, "AgoraRestartHaloMetallicity = %" FSYM,
-                    &HaloMetallicity);
-      ret += sscanf(line, "AgoraRestartMagneticField = %" FSYM" %" FSYM" %" FSYM,
-		    Bfield, Bfield+1, Bfield+2);
+      ret += enzo::read_param_array(line, "AgoraRestartCenterPosition", CenterPosition, 3);
+      ret += enzo::read_param(line, "AgoraRestartScaleLength", ScaleLength);
+      ret += enzo::read_param(line, "AgoraRestartScaleHeight", ScaleHeight);
+      ret += enzo::read_param(line, "AgoraRestartDiskMass", DiskMass);
+      ret += enzo::read_param(line, "AgoraRestartGasFraction", GasFraction);
+      ret += enzo::read_param(line, "AgoraRestartDiskTemperature", DiskTemperature);
+      ret += enzo::read_param(line, "AgoraRestartDiskMetallicity", DiskMetallicity);
+      ret += enzo::read_param(line, "AgoraRestartHaloMass", HaloMass);
+      ret += enzo::read_param(line, "AgoraRestartHaloTemperature", HaloTemperature);
+      ret += enzo::read_param(line, "AgoraRestartHaloMetallicity", HaloMetallicity);
+      ret += enzo::read_param_array(line, "AgoraRestartMagneticField", Bfield, 3);
 
-      ret += sscanf(line, "AgoraRestartRefineAtStart = %" ISYM,
-		    &RefineAtStart);
-      ret += sscanf(line, "AgoraRestartHydrogenFractionByMass = %" FSYM,
-		    &TestProblemData.HydrogenFractionByMass);
-      ret += sscanf(line, "AgoraRestartHeliumFractionByMass = %" FSYM,
-		    &TestProblemData.HeliumFractionByMass);
-      ret += sscanf(line, "AgoraRestartMetalFractionByMass = %" FSYM,
-		    &TestProblemData.MetalFractionByMass);
-      ret += sscanf(line, "AgoraRestartDeuteriumToHydrogenRatio = %" FSYM,
-		    &TestProblemData.DeuteriumToHydrogenRatio);
-      ret += sscanf(line, "AgoraRestartInitialHIFraction  = %" FSYM,
-		    &TestProblemData.HI_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialHIIFraction  = %" FSYM,
-		    &TestProblemData.HII_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialHeIFraction  = %" FSYM,
-		    &TestProblemData.HeI_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialHeIIFraction  = %" FSYM,
-		    &TestProblemData.HeII_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialHeIIIFraction  = %" FSYM,
-		    &TestProblemData.HeIII_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialHMFraction  = %" FSYM,
-		    &TestProblemData.HM_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialH2IFraction  = %" FSYM,
-		    &TestProblemData.H2I_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialH2IIFraction  = %" FSYM,
-		    &TestProblemData.H2II_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialDIFraction  = %" FSYM,
-		    &TestProblemData.DI_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialDIIFraction  = %" FSYM,
-		    &TestProblemData.DII_Fraction);
-      ret += sscanf(line, "AgoraRestartInitialHDIFraction  = %" FSYM,
-		    &TestProblemData.HDI_Fraction);
-      ret += sscanf(line, "AgoraRestartUseMetallicityField  = %" ISYM,
-		    &TestProblemData.UseMetallicityField);
+      ret += enzo::read_param(line, "AgoraRestartRefineAtStart", RefineAtStart);
+      ret += enzo::read_param(line, "AgoraRestartHydrogenFractionByMass", TestProblemData.HydrogenFractionByMass);
+      ret += enzo::read_param(line, "AgoraRestartHeliumFractionByMass", TestProblemData.HeliumFractionByMass);
+      ret += enzo::read_param(line, "AgoraRestartMetalFractionByMass", TestProblemData.MetalFractionByMass);
+      ret += enzo::read_param(line, "AgoraRestartDeuteriumToHydrogenRatio", TestProblemData.DeuteriumToHydrogenRatio);
+      ret += enzo::read_param(line, "AgoraRestartInitialHIFraction", TestProblemData.HI_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialHIIFraction", TestProblemData.HII_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialHeIFraction", TestProblemData.HeI_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialHeIIFraction", TestProblemData.HeII_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialHMFraction", TestProblemData.HM_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialH2IFraction", TestProblemData.H2I_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialH2IIFraction", TestProblemData.H2II_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialDIFraction", TestProblemData.DI_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialDIIFraction", TestProblemData.DII_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialHDIFraction", TestProblemData.HDI_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartUseMetallicityField", TestProblemData.UseMetallicityField);
 
 
       if (ret == 0 && strstr(line, "=") &&
 	  (strstr(line, "AgoraRestart") || strstr(line, "TestProblem")) &&
 	  line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-	fprintf(stderr,
-		"*** warning: the following parameter line from AgoraRestart was not interpreted:\n%s\n",
-		line);
+	enzo::print(stderr, "*** warning: the following parameter line from AgoraRestart was not interpreted:\n{}\n", line);
 
     } // end input from parameter file
 
@@ -292,7 +266,7 @@ public:
 	 and re-initialize the level after it is created. */
       for (level = 0; level < MaximumRefinementLevel; level++) {
 	if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	  fprintf(stderr, "Error in RebuildHierarchy.\n");
+	  enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	  return FAIL;
 	}
 	if (LevelArray[level+1] == NULL)
@@ -363,57 +337,31 @@ public:
 
     if (MyProcessorNumber == ROOT_PROCESSOR)
     {
-      fprintf(Outfptr, "AgoraRestartCenterPosition          = %"
-	      PSYM" %" PSYM" %" PSYM"\n",
-	      CenterPosition[0], CenterPosition[1], CenterPosition[2]);
-      fprintf(Outfptr, "AgoraRestartMagneticField           = %" FSYM" %" FSYM" %" FSYM,
-		    Bfield[0], Bfield[1], Bfield[2]);
-      fprintf(Outfptr, "AgoraRestartScaleLength             = %" PSYM"\n",
-	      ScaleLength);
-      fprintf(Outfptr, "AgoraRestartScaleHeight             = %" PSYM"\n",
-	      ScaleHeight);
-      fprintf(Outfptr, "AgoraRestartDiskMass                = %" FSYM"\n",
-	      DiskMass);
-      fprintf(Outfptr, "AgoraRestartGasFraction             = %" FSYM"\n",
-	      GasFraction);
-      fprintf(Outfptr, "AgoraRestartDiskTemperature         = %" FSYM"\n",
-	      DiskTemperature);
-      fprintf(Outfptr, "AgoraRestartHaloMass                = %" FSYM"\n",
-	      HaloMass);
-      fprintf(Outfptr, "AgoraRestartHaloTemperature         = %" FSYM"\n",
-	      HaloTemperature);
-      fprintf(Outfptr, "AgoraRestartRefineAtStart           = %" ISYM"\n",
-	      RefineAtStart);
-      fprintf(Outfptr, "AgoraRestartHydrogenFractionByMass = %" FSYM"\n",
-	      TestProblemData.HydrogenFractionByMass);
-      fprintf(Outfptr, "AgoraRestartHeliumFractionByMass = %" FSYM"\n",
-	      TestProblemData.HeliumFractionByMass);
-      fprintf(Outfptr, "AgoraRestartMetalFractionByMass = %" FSYM"\n",
-	      TestProblemData.MetalFractionByMass);
-      fprintf(Outfptr, "AgoraRestartInitialHIFraction  = %" FSYM"\n",
-	      TestProblemData.HI_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialHIIFraction  = %" FSYM"\n",
-	      TestProblemData.HII_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialHeIFraction  = %" FSYM"\n",
-	      TestProblemData.HeI_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialHeIIFraction  = %" FSYM"\n",
-	      TestProblemData.HeII_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialHeIIIIFraction  = %" FSYM"\n",
-	      TestProblemData.HeIII_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialHMFraction  = %" FSYM"\n",
-	      TestProblemData.HM_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialH2IFraction  = %" FSYM"\n",
-	      TestProblemData.H2I_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialH2IIFraction  = %" FSYM"\n",
-	      TestProblemData.H2II_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialDIFraction  = %" FSYM"\n",
-	      TestProblemData.DI_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialDIIFraction  = %" FSYM"\n",
-	      TestProblemData.DII_Fraction);
-      fprintf(Outfptr, "AgoraRestartInitialHDIFraction  = %" FSYM"\n",
-	      TestProblemData.HDI_Fraction);
-      fprintf(Outfptr, "AgoraRestartUseMetallicityField  = %" ISYM"\n",
-	      TestProblemData.UseMetallicityField);
+      enzo::print(Outfptr, "AgoraRestartCenterPosition          = {:f} {:f} {:f}\n", CenterPosition[0], CenterPosition[1], CenterPosition[2]);
+      enzo::print(Outfptr, "AgoraRestartMagneticField           = {:f} {:f} {:f}", Bfield[0], Bfield[1], Bfield[2]);
+      enzo::print(Outfptr, "AgoraRestartScaleLength             = {:f}\n", ScaleLength);
+      enzo::print(Outfptr, "AgoraRestartScaleHeight             = {:f}\n", ScaleHeight);
+      enzo::print(Outfptr, "AgoraRestartDiskMass                = {:f}\n", DiskMass);
+      enzo::print(Outfptr, "AgoraRestartGasFraction             = {:f}\n", GasFraction);
+      enzo::print(Outfptr, "AgoraRestartDiskTemperature         = {:f}\n", DiskTemperature);
+      enzo::print(Outfptr, "AgoraRestartHaloMass                = {:f}\n", HaloMass);
+      enzo::print(Outfptr, "AgoraRestartHaloTemperature         = {:f}\n", HaloTemperature);
+      enzo::print(Outfptr, "AgoraRestartRefineAtStart           = {}\n", RefineAtStart);
+      enzo::print(Outfptr, "AgoraRestartHydrogenFractionByMass = {:f}\n", TestProblemData.HydrogenFractionByMass);
+      enzo::print(Outfptr, "AgoraRestartHeliumFractionByMass = {:f}\n", TestProblemData.HeliumFractionByMass);
+      enzo::print(Outfptr, "AgoraRestartMetalFractionByMass = {:f}\n", TestProblemData.MetalFractionByMass);
+      enzo::print(Outfptr, "AgoraRestartInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHIIFraction  = {:f}\n", TestProblemData.HII_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHeIFraction  = {:f}\n", TestProblemData.HeI_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHeIIFraction  = {:f}\n", TestProblemData.HeII_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHeIIIIFraction  = {:f}\n", TestProblemData.HeIII_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHMFraction  = {:f}\n", TestProblemData.HM_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialH2IFraction  = {:f}\n", TestProblemData.H2I_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialH2IIFraction  = {:f}\n", TestProblemData.H2II_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialDIFraction  = {:f}\n", TestProblemData.DI_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialDIIFraction  = {:f}\n", TestProblemData.DII_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHDIFraction  = {:f}\n", TestProblemData.HDI_Fraction);
+      enzo::print(Outfptr, "AgoraRestartUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
     }
  
     return SUCCESS;
@@ -425,7 +373,7 @@ public:
   {
 
     if(debug)
-      printf("Entering AgoraRestart InitializeGrid\n");
+      enzo::print("Entering AgoraRestart InitializeGrid\n");
 
     AgoraRestartGrid *thisgrid =
       static_cast<AgoraRestartGrid *>(thisgrid_orig);
@@ -451,7 +399,7 @@ public:
 
     if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					     Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum) == FAIL) {
-      fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+      enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
       ENZO_FAIL("");
     }
 
@@ -712,18 +660,18 @@ public:
     mt_init(thisgrid->ID);
 
     if(debug)
-      printf("Entering AgoraRestart InitializeParticles\n");
+      enzo::print("Entering AgoraRestart InitializeParticles\n");
 
     // Determine the number of particles of each type
     int nBulge, nDisk, nHalo, nParticles;
     nBulge = nlines("bulge.dat");
-    if(debug) fprintf(stderr, "InitializeParticles: Number of Bulge Particles %" ISYM"\n", nBulge);
+    if(debug) enzo::print(stderr, "InitializeParticles: Number of Bulge Particles {}\n", nBulge);
     nDisk = nlines("disk.dat");
-    if(debug) fprintf(stderr, "InitializeParticles: Number of Disk Particles %" ISYM"\n", nDisk);
+    if(debug) enzo::print(stderr, "InitializeParticles: Number of Disk Particles {}\n", nDisk);
     nHalo = nlines("halo.dat");
-    if(debug) fprintf(stderr, "InitializeParticles: Number of Halo Particles %" ISYM"\n", nHalo);
+    if(debug) enzo::print(stderr, "InitializeParticles: Number of Halo Particles {}\n", nHalo);
     nParticles = nBulge + nDisk + nHalo;
-    if(debug) fprintf(stderr, "InitializeParticles: Total Number of Particles %" ISYM"\n", nParticles);
+    if(debug) enzo::print(stderr, "InitializeParticles: Total Number of Particles {}\n", nParticles);
 
 
     // Initialize particle arrays
@@ -763,7 +711,7 @@ public:
     thisgrid->SetParticlePointers(Mass, Number, Type, Position,
 				  Velocity, Attribute);
     MetaData.NumberOfParticles = count;
-    if(debug) fprintf(stderr, "InitializeParticles: Set Number of Particles %" ISYM"\n", count);
+    if(debug) enzo::print(stderr, "InitializeParticles: Set Number of Particles {}\n", count);
 
   }
 
@@ -816,7 +764,7 @@ public:
 
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     {
-      ret += sscanf(line, "%" PSYM" %" FSYM, &rad, &vcirc);
+      ret += enzo::scan_values(line, rad, vcirc);
       this->VCircRadius[i] = rad*kpc_cm; // 3.08567758e21 = kpc/cm
       this->VCircVelocity[i] = vcirc*1e5; // 1e5 = (km/s)/(cm/s)
       i += 1;
@@ -869,10 +817,7 @@ public:
 
     while(fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     {
-      ret +=
-	sscanf(line,
-	       "%" PSYM" %" PSYM" %" PSYM" %" FSYM" %" FSYM" %" FSYM" %" FSYM,
-	       &x, &y, &z, &vx, &vy, &vz, &mass);
+      ret += enzo::scan_values(line, x, y, z, vx, vy, vz, mass);
 
       Position[0][c] = x * kpc_cm / LengthUnits + this->CenterPosition[0];
       Position[1][c] = y * kpc_cm / LengthUnits + this->CenterPosition[1];

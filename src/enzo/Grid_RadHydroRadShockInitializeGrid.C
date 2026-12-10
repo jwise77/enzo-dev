@@ -79,14 +79,14 @@ int grid::RadHydroRadShockInitializeGrid(float DensityConstant,
   double MassUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug) {
-    fprintf(stdout,"  Internal Unit Conversion Factors:\n");
-    fprintf(stdout,"         length = %g\n",LengthUnits);
-    fprintf(stdout,"           mass = %lg\n",MassUnits);
-    fprintf(stdout,"           time = %g\n",TimeUnits);
+    enzo::print(stdout, "  Internal Unit Conversion Factors:\n");
+    enzo::print(stdout, "         length = {:g}\n", LengthUnits);
+    enzo::print(stdout, "           mass = {:g}\n", MassUnits);
+    enzo::print(stdout, "           time = {:g}\n", TimeUnits);
   }
 
   // compute size of fields
@@ -135,21 +135,21 @@ int grid::RadHydroRadShockInitializeGrid(float DensityConstant,
 	BaryonField[IENum][i] = IEConstant/eUnits;
 
     if (debug) {
-      fprintf(stdout,"RadHydroRadShockInitializeGrid:\n");
-      printf("           ShockDir = %" ISYM"\n",ShockDir);
+      enzo::print(stdout, "RadHydroRadShockInitializeGrid:\n");
+      enzo::print("           ShockDir = {}\n", ShockDir);
       
-      printf("    DensityConstant = %g\n",DensityConstant);    
-      printf("         TEConstant = %g\n",TEConstant);    
+      enzo::print("    DensityConstant = {:g}\n", DensityConstant);    
+      enzo::print("         TEConstant = {:g}\n", TEConstant);    
       if (DualEnergyFormalism)
-	printf("         IEConstant = %g\n",IEConstant);    
-      printf("         REConstant = %g\n",REConstant);    
+	enzo::print("         IEConstant = {:g}\n", IEConstant);    
+      enzo::print("         REConstant = {:g}\n", REConstant);    
       
-      printf("Corresponding scaled values:\n");
-      printf("    Density = %g\n",DensityConstant/DensityUnits);
-      printf("         TE = %g\n",TEConstant/eUnits);
+      enzo::print("Corresponding scaled values:\n");
+      enzo::print("    Density = {:g}\n", DensityConstant/DensityUnits);
+      enzo::print("         TE = {:g}\n", TEConstant/eUnits);
       if (DualEnergyFormalism)
-	printf("         IE = %g\n",IEConstant/eUnits);
-      printf("         RE = %g\n",REConstant/EUnits);
+	enzo::print("         IE = {:g}\n", IEConstant/eUnits);
+      enzo::print("         RE = {:g}\n", REConstant/EUnits);
     }
 
   } // end if NewData == TRUE
@@ -158,7 +158,7 @@ int grid::RadHydroRadShockInitializeGrid(float DensityConstant,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

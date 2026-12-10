@@ -38,7 +38,7 @@ int grid::FlagCellsToBeRefinedByMetallicity(int level)
 
   /* error check */
    if (FlaggingField == NULL) {
-    fprintf(stderr, "Flagging Field is undefined.\n");
+    enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
  
@@ -55,7 +55,7 @@ int grid::FlagCellsToBeRefinedByMetallicity(int level)
   SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
 
   if (MetalNum < 0 && SNColourNum < 0) {
-    fprintf(stderr,"FlagCellsToBeRefinedByMetallicity: no metallicity field!\n");
+    enzo::print(stderr, "FlagCellsToBeRefinedByMetallicity: no metallicity field!\n");
     return -1;
   }
 
@@ -63,7 +63,7 @@ int grid::FlagCellsToBeRefinedByMetallicity(int level)
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
-    fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return -1;
   }
 

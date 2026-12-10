@@ -86,7 +86,7 @@ int grid::MHD1DTestWavesInitializeGrid(float rhol,
     BaryonField[ivz  ][i] = vzl * ampl * sin(2*PI*x);
     BaryonField[ietot][i] = etotbg + etotl * ampl * sin(2*PI*x);
     if (DualEnergyFormalism) {
-      fprintf(stderr, "MHD1DTestWavesInitializeGrids: Dual Energy NOT IMPLEMENTED!!\n");
+      enzo::print(stderr, "MHD1DTestWavesInitializeGrids: Dual Energy NOT IMPLEMENTED!!\n");
       //BaryonField[ieint][i] = pl / ((Gamma-1.0)*rhol);
     }
     if (HydroMethod == MHD_RK) {

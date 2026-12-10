@@ -92,7 +92,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int i, j, dim, gridnum, ret;
+  int i, j, dim, gridnum = 0, ret;
  
   char *DensityName = NULL, *TotalEnergyName = NULL, *GasPressureName = NULL, *GasEnergyName = NULL,
        *VelocityNames[MAX_DIMENSION],
@@ -130,11 +130,11 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (DualEnergyFormalism == TRUE && HydroMethod != Zeus_Hydro)
-      fprintf(stderr, "TurbulenceSimulation: DualEnergyFormalism is ON.\n");
+      enzo::print(stderr, "TurbulenceSimulation: DualEnergyFormalism is ON.\n");
     if (!SelfGravity)
-      fprintf(stderr, "TurbulenceSimulation: SelfGravity is OFF\n");
+      enzo::print(stderr, "TurbulenceSimulation: SelfGravity is OFF\n");
     if (RandomForcing && HydroMethod == Zeus_Hydro) {
-      fprintf(stderr, "RandomForcing for Zeus hydro is not tested!\n");
+      enzo::print(stderr, "RandomForcing for Zeus hydro is not tested!\n");
       // ERROR_MESSAGE;
     }
   }
@@ -149,73 +149,47 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
  
     /* Read parameters */
  
-    if (sscanf(line, "TurbulenceSimulationDensityName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationDensityName", dummy, MAX_LINE_LENGTH) == 1)
       TurbulenceSimulationDensityName = dummy;
-    if (sscanf(line, "TurbulenceSimulationTotalEnergyName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationTotalEnergyName", dummy, MAX_LINE_LENGTH) == 1)
       TurbulenceSimulationTotalEnergyName = dummy;
-    if (sscanf(line, "TurbulenceSimulationGasPressureName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationGasPressureName", dummy, MAX_LINE_LENGTH) == 1)
       TurbulenceSimulationGasPressureName = dummy;
-    if (sscanf(line, "TurbulenceSimulationGasEnergyName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationGasEnergyName", dummy, MAX_LINE_LENGTH) == 1)
       TurbulenceSimulationGasEnergyName = dummy;
-    if (sscanf(line, "TurbulenceSimulationVelocity1Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationVelocity1Name", dummy, MAX_LINE_LENGTH) == 1)
       TurbulenceSimulationVelocityNames[0] = dummy;
-    if (sscanf(line, "TurbulenceSimulationVelocity2Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationVelocity2Name", dummy, MAX_LINE_LENGTH) == 1)
       TurbulenceSimulationVelocityNames[1] = dummy;
-    if (sscanf(line, "TurbulenceSimulationVelocity3Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationVelocity3Name", dummy, MAX_LINE_LENGTH) == 1)
       TurbulenceSimulationVelocityNames[2] = dummy;
-    if (sscanf(line, "TurbulenceSimulationRandomForcing1Name = %s", dummy) ==1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationRandomForcing1Name", dummy, MAX_LINE_LENGTH) ==1)
       TurbulenceSimulationRandomForcingNames[0] = dummy;
-    if (sscanf(line, "TurbulenceSimulationRandomForcing2Name = %s", dummy) ==1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationRandomForcing2Name", dummy, MAX_LINE_LENGTH) ==1)
       TurbulenceSimulationRandomForcingNames[1] = dummy;
-    if (sscanf(line, "TurbulenceSimulationRandomForcing3Name = %s", dummy) ==1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationRandomForcing3Name", dummy, MAX_LINE_LENGTH) ==1)
       TurbulenceSimulationRandomForcingNames[2] = dummy;
-    if (sscanf(line, "TurbulenceSimulationMagnetic1Name = %s", dummy) ==1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationMagnetic1Name", dummy, MAX_LINE_LENGTH) ==1)
       TurbulenceSimulationMagneticNames[0] = dummy;
-    if (sscanf(line, "TurbulenceSimulationMagnetic2Name = %s", dummy) ==1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationMagnetic2Name", dummy, MAX_LINE_LENGTH) ==1)
       TurbulenceSimulationMagneticNames[1] = dummy;
-    if (sscanf(line, "TurbulenceSimulationMagnetic3Name = %s", dummy) ==1)
+    if (enzo::read_param_str(line, "TurbulenceSimulationMagnetic3Name", dummy, MAX_LINE_LENGTH) ==1)
       TurbulenceSimulationMagneticNames[2] = dummy;
 
-    ret += sscanf(line, "TurbulenceSimulationInitialTemperature = %" FSYM,
-                  &TurbulenceSimulationInitialTemperature);
-    ret += sscanf(line, "TurbulenceSimulationInitialDensity = %" FSYM,
-                  &TurbulenceSimulationInitialDensity);
-    ret += sscanf(line, "TurbulenceSimulationSoundSpeed = %" FSYM,
-                  &TurbulenceSimulationSoundSpeed);
-    ret += sscanf(line, "TurbulenceSimulationInitialPressure = %" FSYM,
-                  &TurbulenceSimulationInitialPressure);
-    ret += sscanf(line, "TurbulenceSimulationInitialDensityPerturbationAmplitude = %" FSYM,
-                  &TurbulenceSimulationInitialDensityPerturbationAmplitude);
-    ret += sscanf(line, "TurbulenceSimulationNumberOfInitialGrids = %" ISYM,
-                  &TurbulenceSimulationNumberOfInitialGrids);
-    ret += sscanf(line, "TurbulenceSimulationSubgridsAreStatic = %" ISYM,
-                  &TurbulenceSimulationSubgridsAreStatic);
+    ret += enzo::read_param(line, "TurbulenceSimulationInitialTemperature", TurbulenceSimulationInitialTemperature);
+    ret += enzo::read_param(line, "TurbulenceSimulationInitialDensity", TurbulenceSimulationInitialDensity);
+    ret += enzo::read_param(line, "TurbulenceSimulationSoundSpeed", TurbulenceSimulationSoundSpeed);
+    ret += enzo::read_param(line, "TurbulenceSimulationInitialPressure", TurbulenceSimulationInitialPressure);
+    ret += enzo::read_param(line, "TurbulenceSimulationInitialDensityPerturbationAmplitude", TurbulenceSimulationInitialDensityPerturbationAmplitude);
+    ret += enzo::read_param(line, "TurbulenceSimulationNumberOfInitialGrids", TurbulenceSimulationNumberOfInitialGrids);
+    ret += enzo::read_param(line, "TurbulenceSimulationSubgridsAreStatic", TurbulenceSimulationSubgridsAreStatic);
  
-    if (sscanf(line, "TurbulenceSimulationGridLeftEdge[%" ISYM"]", &gridnum) > 0)
-      ret += sscanf(line, "TurbulenceSimulationGridLeftEdge[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM,
-                    &gridnum, &TurbulenceSimulationGridLeftEdge[gridnum][0],
-                    &TurbulenceSimulationGridLeftEdge[gridnum][1],
-                    &TurbulenceSimulationGridLeftEdge[gridnum][2]);
-    if (sscanf(line, "TurbulenceSimulationGridRightEdge[%" ISYM"]", &gridnum) > 0)
-      ret += sscanf(line, "TurbulenceSimulationGridRightEdge[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM,
-                    &gridnum,
-		    &TurbulenceSimulationGridRightEdge[gridnum][0],
-                    &TurbulenceSimulationGridRightEdge[gridnum][1],
-                    &TurbulenceSimulationGridRightEdge[gridnum][2]);
-    if (sscanf(line, "TurbulenceSimulationGridDimension[%" ISYM"]", &gridnum) > 0)
-      ret += sscanf(line, "TurbulenceSimulationGridDimension[%" ISYM"] = %" ISYM" %" ISYM" %" ISYM,
-                    &gridnum,
-		    &TurbulenceSimulationGridDimension[gridnum][0],
-                    &TurbulenceSimulationGridDimension[gridnum][1],
-                    &TurbulenceSimulationGridDimension[gridnum][2]);
-    if (sscanf(line, "TurbulenceSimulationGridLevel[%" ISYM"]", &gridnum) > 0)
-      ret += sscanf(line, "TurbulenceSimulationGridLevel[%" ISYM"] = %" ISYM,
-                    &gridnum, &TurbulenceSimulationGridLevel[gridnum]);
+    ret += enzo::read_param_indexed_array(line, "TurbulenceSimulationGridLeftEdge", TurbulenceSimulationGridLeftEdge);
+    ret += enzo::read_param_indexed_array(line, "TurbulenceSimulationGridRightEdge", TurbulenceSimulationGridRightEdge);
+    ret += enzo::read_param_indexed_array(line, "TurbulenceSimulationGridDimension", TurbulenceSimulationGridDimension);
+    ret += enzo::read_param_indexed(line, "TurbulenceSimulationGridLevel", TurbulenceSimulationGridLevel);
                                                                                 
-    if( sscanf(line, "TurbulenceSimulationInitialMagneticField = %" FSYM " %" FSYM " %" FSYM,
-		  TurbulenceSimulationInitialMagneticField,
-		  TurbulenceSimulationInitialMagneticField+1,
-	       TurbulenceSimulationInitialMagneticField+2) > 0){
+    if( enzo::read_param_array(line, "TurbulenceSimulationInitialMagneticField", TurbulenceSimulationInitialMagneticField, 3) > 0){
       ret++;
       InitialMagneticFieldDefined = TRUE;
     }
@@ -231,8 +205,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "TurbulenceSimulation")
 	&& line[0] != '#')
-      fprintf(stderr,
-   "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
@@ -243,7 +216,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
   }
   */
   if (CellFlaggingMethod[0] != 3)
-      fprintf(stderr, "TurbulenceSimulation: check CellFlaggingMethod.\n");
+      enzo::print(stderr, "TurbulenceSimulation: check CellFlaggingMethod.\n");
  
   /* If density(temperature, actually, c^2) is left unset, set it = 1. */
  
@@ -269,7 +242,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
   if (RandomForcing)
     if (RandomForcingMachNumber <= 0.0) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	printf("Warning: RandomForcing is OFF\n");
+	enzo::print("Warning: RandomForcing is OFF\n");
       RandomForcing = 0;
     }
  
@@ -298,7 +271,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
  
   if (RandomForcing)
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("RandomForcingEdot: %" GOUTSYM "\n", RandomForcingEdot);
+      enzo::print("RandomForcingEdot: {}\n", enzo::full_prec(RandomForcingEdot));
  
   /* -------------------------------------------------------------------- */
   /* Generate the root grid and set-up the hierarchy. */
@@ -374,43 +347,29 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
      ATTENTION: printf %s on sun fails if passed a NULL pointer. */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "TurbulenceSimulationInitialDensity   = %" FSYM"\n\n",
-	    TurbulenceSimulationInitialTemperature);
-    fprintf(Outfptr, "TurbulenceSimulationInitialDensityPerturbationAmplitude = %f\n\n", 
-	    TurbulenceSimulationInitialDensityPerturbationAmplitude);
+    enzo::print(Outfptr, "TurbulenceSimulationInitialDensity   = {:f}\n\n", TurbulenceSimulationInitialTemperature);
+    enzo::print(Outfptr, "TurbulenceSimulationInitialDensityPerturbationAmplitude = {:f}\n\n", TurbulenceSimulationInitialDensityPerturbationAmplitude);
  
-    fprintf(Outfptr, "TurbulenceSimulationInitialTemperature   = %" FSYM"\n\n",
-	    TurbulenceSimulationInitialTemperature);
-    fprintf(Outfptr, "TurbulenceSimulationInitialPressure   = %f\n\n", 
-	    TurbulenceSimulationInitialPressure);
+    enzo::print(Outfptr, "TurbulenceSimulationInitialTemperature   = {:f}\n\n", TurbulenceSimulationInitialTemperature);
+    enzo::print(Outfptr, "TurbulenceSimulationInitialPressure   = {:f}\n\n", TurbulenceSimulationInitialPressure);
  
     if (TurbulenceSimulationDensityName)
-    fprintf(Outfptr, "TurbulenceSimulationDensityName          = %s\n",
-	    TurbulenceSimulationDensityName);
+    enzo::print(Outfptr, "TurbulenceSimulationDensityName          = {}\n", TurbulenceSimulationDensityName);
     if (TurbulenceSimulationTotalEnergyName)
-    fprintf(Outfptr, "TurbulenceSimulationTotalEnergyName      = %s\n",
-	    TurbulenceSimulationTotalEnergyName);
+    enzo::print(Outfptr, "TurbulenceSimulationTotalEnergyName      = {}\n", TurbulenceSimulationTotalEnergyName);
     if (TurbulenceSimulationGasPressureName)
-    fprintf(Outfptr, "TurbulenceSimulationGasPressureName      = %s\n",
-	    TurbulenceSimulationGasPressureName);
+    enzo::print(Outfptr, "TurbulenceSimulationGasPressureName      = {}\n", TurbulenceSimulationGasPressureName);
     if (TurbulenceSimulationGasEnergyName)
-    fprintf(Outfptr, "TurbulenceSimulationGasEnergyName        = %s\n",
-	    TurbulenceSimulationGasEnergyName);
-    fprintf(Outfptr, "TurbulenceSimulationVelocity1Name        = %s\n",
-	    TurbulenceSimulationVelocityNames[0]);
-    fprintf(Outfptr, "TurbulenceSimulationVelocity2Name        = %s\n",
-	    TurbulenceSimulationVelocityNames[1]);
-    fprintf(Outfptr, "TurbulenceSimulationVelocity3Name        = %s\n",
-	    TurbulenceSimulationVelocityNames[2]);
+    enzo::print(Outfptr, "TurbulenceSimulationGasEnergyName        = {}\n", TurbulenceSimulationGasEnergyName);
+    enzo::print(Outfptr, "TurbulenceSimulationVelocity1Name        = {}\n", TurbulenceSimulationVelocityNames[0]);
+    enzo::print(Outfptr, "TurbulenceSimulationVelocity2Name        = {}\n", TurbulenceSimulationVelocityNames[1]);
+    enzo::print(Outfptr, "TurbulenceSimulationVelocity3Name        = {}\n", TurbulenceSimulationVelocityNames[2]);
     if (TurbulenceSimulationRandomForcingNames[0])
-      fprintf(Outfptr, "TurbulenceSimulationRandomForcing1Name = %s\n",
-	    TurbulenceSimulationRandomForcingNames[0]);
+      enzo::print(Outfptr, "TurbulenceSimulationRandomForcing1Name = {}\n", TurbulenceSimulationRandomForcingNames[0]);
     if (TurbulenceSimulationRandomForcingNames[1])
-      fprintf(Outfptr, "TurbulenceSimulationRandomForcing2Name = %s\n",
-	    TurbulenceSimulationRandomForcingNames[1]);
+      enzo::print(Outfptr, "TurbulenceSimulationRandomForcing2Name = {}\n", TurbulenceSimulationRandomForcingNames[1]);
     if (TurbulenceSimulationRandomForcingNames[2])
-      fprintf(Outfptr, "TurbulenceSimulationRandomForcing3Name = %s\n",
-	    TurbulenceSimulationRandomForcingNames[2]);
+      enzo::print(Outfptr, "TurbulenceSimulationRandomForcing3Name = {}\n", TurbulenceSimulationRandomForcingNames[2]);
   }
  
   /* Clean up. */
@@ -460,31 +419,43 @@ int TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid,
   }
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    printf("TurbulenceSimulation: ReInitializing grid %" ISYM"\n", gridnum);
+    enzo::print("TurbulenceSimulation: ReInitializing grid {}\n", gridnum);
  
   /* If there is more than one grid, add the grid number to the name. */
  
   if (TurbulenceSimulationNumberOfInitialGrids > 1) {
  
     if (TurbulenceSimulationDensityName)
-      sprintf(DensityName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      TurbulenceSimulationDensityName, gridnum);
+      {
+        DensityName = new char[MAX_LINE_LENGTH];
+        enzo::format_to_buf(DensityName, MAX_LINE_LENGTH, "{}.{}", TurbulenceSimulationDensityName, gridnum);
+      }
     if (TurbulenceSimulationTotalEnergyName)
-      sprintf(TotalEnergyName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      TurbulenceSimulationTotalEnergyName, gridnum);
+      {
+        TotalEnergyName = new char[MAX_LINE_LENGTH];
+        enzo::format_to_buf(TotalEnergyName, MAX_LINE_LENGTH, "{}.{}", TurbulenceSimulationTotalEnergyName, gridnum);
+      }
     if (TurbulenceSimulationGasPressureName)
-      sprintf(GasPressureName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      TurbulenceSimulationGasPressureName, gridnum);
+      {
+        GasPressureName = new char[MAX_LINE_LENGTH];
+        enzo::format_to_buf(GasPressureName, MAX_LINE_LENGTH, "{}.{}", TurbulenceSimulationGasPressureName, gridnum);
+      }
     if (TurbulenceSimulationGasEnergyName)
-      sprintf(GasEnergyName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      TurbulenceSimulationGasEnergyName, gridnum);
+      {
+        GasEnergyName = new char[MAX_LINE_LENGTH];
+        enzo::format_to_buf(GasEnergyName, MAX_LINE_LENGTH, "{}.{}", TurbulenceSimulationGasEnergyName, gridnum);
+      }
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       if (TurbulenceSimulationVelocityNames[dim])
-	sprintf(VelocityNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		TurbulenceSimulationVelocityNames[dim], gridnum);
+	{
+	  VelocityNames[dim] = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(VelocityNames[dim], MAX_LINE_LENGTH, "{}.{}", TurbulenceSimulationVelocityNames[dim], gridnum);
+	}
       if (TurbulenceSimulationRandomForcingNames[dim])
-	sprintf(RandomForcingNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		TurbulenceSimulationRandomForcingNames[dim], gridnum);
+	{
+	  RandomForcingNames[dim] = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(RandomForcingNames[dim], MAX_LINE_LENGTH, "{}.{}", TurbulenceSimulationRandomForcingNames[dim], gridnum);
+	}
     }
  
   } else {

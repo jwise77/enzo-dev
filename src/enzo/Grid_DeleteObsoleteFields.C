@@ -37,8 +37,7 @@ int grid::DeleteObsoleteFields(int *ObsoleteFields,
       if (FieldType[i] == ObsoleteFields[field]) {
 
 	if (debug && FirstTime)
-	  printf("Deleting unused field %" ISYM " (FieldType = %" ISYM " = %s)\n", 
-		 i, ObsoleteFields[field], DataLabel[i]);
+	  enzo::print("Deleting unused field {} (FieldType = {} = {})\n", i, ObsoleteFields[field], DataLabel[i]);
 
 	/* Delete field */
 

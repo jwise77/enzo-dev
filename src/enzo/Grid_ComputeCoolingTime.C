@@ -183,7 +183,7 @@ int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
   // Double check if there's a metal field when we have metal cooling
   if (MetalCooling && MetalFieldPresent == FALSE) {
     if (debug)
-      fprintf(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
+      enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
     MetalCooling = FALSE;
     MetalNum = 0;
   }

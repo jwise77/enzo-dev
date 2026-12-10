@@ -38,7 +38,7 @@ int MHDCTSetupFieldLabels();
 int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
 
   if(debug){
-    printf("Entering ConductionTestInitialize\n");
+    enzo::print("Entering ConductionTestInitialize\n");
     fflush(stdout);
   }
 
@@ -55,32 +55,31 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   for (int i = 0; i<MetaData.TopGridRank; i++) {ConductionTestVelocity[i] = 0.0;}
  
-  float ConductionTestPulseHeight;
-  FLOAT ConductionTestPulseWidth;
+  float ConductionTestPulseHeight = 0.0;
+  FLOAT ConductionTestPulseWidth = 0.0;
   int ConductionTestPulseType = 0, ConductionTestFieldGeometry=0;
 
   // Read parameters
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
-    ret += sscanf(line, "ConductionTestPulseHeight = %" FSYM, &ConductionTestPulseHeight);
-    ret += sscanf(line, "ConductionTestTotalEnergy = %" FSYM, &ConductionTestTotalEnergy);
-    ret += sscanf(line, "ConductionTestTemperature = %" FSYM, &ConductionTestTemperature);
-    ret += sscanf(line, "ConductionTestDensity = %" FSYM, &ConductionTestDensity);
-    ret += sscanf(line, "ConductionTestPulseWidth = %" PSYM, &ConductionTestPulseWidth);
-    ret += sscanf(line, "ConductionTestPulseCenter = %" PSYM" %" PSYM" %" PSYM, &ConductionTestPulseCenter[0],
-		  &ConductionTestPulseCenter[1], &ConductionTestPulseCenter[2]);
-    ret += sscanf(line, "ConductionTestPulseType = %" ISYM, &ConductionTestPulseType);
-    ret += sscanf(line, "ConductionTestFieldGeometry = %" ISYM, &ConductionTestFieldGeometry);
-    ret += sscanf(line, "ConductionTestPulseBFieldX = %" FSYM,&ConductionTestInitialUniformBField[0]);
-    ret += sscanf(line, "ConductionTestPulseBFieldY = %" FSYM,&ConductionTestInitialUniformBField[1]);
-    ret += sscanf(line, "ConductionTestPulseBFieldZ = %" FSYM,&ConductionTestInitialUniformBField[2]);
-    ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
-    ret += sscanf(line, "TestProblemInitialMetallicityFraction  = %" FSYM, &TestProblemData.MetallicityField_Fraction);
+    ret += enzo::read_param(line, "ConductionTestPulseHeight", ConductionTestPulseHeight);
+    ret += enzo::read_param(line, "ConductionTestTotalEnergy", ConductionTestTotalEnergy);
+    ret += enzo::read_param(line, "ConductionTestTemperature", ConductionTestTemperature);
+    ret += enzo::read_param(line, "ConductionTestDensity", ConductionTestDensity);
+    ret += enzo::read_param(line, "ConductionTestPulseWidth", ConductionTestPulseWidth);
+    ret += enzo::read_param_array(line, "ConductionTestPulseCenter", ConductionTestPulseCenter, 3);
+    ret += enzo::read_param(line, "ConductionTestPulseType", ConductionTestPulseType);
+    ret += enzo::read_param(line, "ConductionTestFieldGeometry", ConductionTestFieldGeometry);
+    ret += enzo::read_param(line, "ConductionTestPulseBFieldX", ConductionTestInitialUniformBField[0]);
+    ret += enzo::read_param(line, "ConductionTestPulseBFieldY", ConductionTestInitialUniformBField[1]);
+    ret += enzo::read_param(line, "ConductionTestPulseBFieldZ", ConductionTestInitialUniformBField[2]);
+    ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
+    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction);
 
     if (ret == 0 && 
 	strstr(line, "=") && strstr(line, "ConductionTest") &&
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "*** warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
     }
   }
 
@@ -101,7 +100,7 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, 0.0) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
@@ -113,7 +112,7 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     ConductionTestTotalEnergy = (kboltz*ConductionTestTemperature)/((Gamma - 1.0)*mu*mh);
     ConductionTestTotalEnergy /= (VelocityUnits*VelocityUnits);
     ConductionTestGasEnergy = ConductionTestTotalEnergy;
-    printf("ConductionTestTotalEnergy is %e and ConductionTestTemperature is %e\n\n",ConductionTestTotalEnergy, ConductionTestTemperature);
+    enzo::print("ConductionTestTotalEnergy is {:e} and ConductionTestTemperature is {:e}\n\n", ConductionTestTotalEnergy, ConductionTestTemperature);
     fflush(stdout);
   }
 
@@ -177,17 +176,17 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "ConductionTestPulseHeight = %" FSYM"\n", ConductionTestPulseHeight);
-    fprintf(Outfptr, "ConductionTestPulseWidth = %" PSYM"\n", ConductionTestPulseWidth);
-    fprintf(Outfptr, "ConductionTestPulseType = %" ISYM"\n", ConductionTestPulseType);
+    enzo::print(Outfptr, "ConductionTestPulseHeight = {:f}\n", ConductionTestPulseHeight);
+    enzo::print(Outfptr, "ConductionTestPulseWidth = {:f}\n", ConductionTestPulseWidth);
+    enzo::print(Outfptr, "ConductionTestPulseType = {}\n", ConductionTestPulseType);
 
-    fprintf(Outfptr, "TestProblemUseMetallicityField  = %" ISYM"\n", TestProblemData.UseMetallicityField);
-    fprintf(Outfptr, "TestProblemInitialMetallicityFraction  = %" FSYM"\n", TestProblemData.MetallicityField_Fraction);
+    enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
+    enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n", TestProblemData.MetallicityField_Fraction);
 
   }
 
   if(debug){
-    printf("Exiting ConductionTestInitialize\n");
+    enzo::print("Exiting ConductionTestInitialize\n");
     fflush(stdout);
   }
 

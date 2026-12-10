@@ -44,7 +44,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    printf("Entering RHIonizationClumpInitialize routine\n");
+    enzo::print("Entering RHIonizationClumpInitialize routine\n");
 
   const char *kphHIName    = "HI_kph";
   const char *kphHeIName   = "HeI_kph";
@@ -101,35 +101,22 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
 	// read relevant problem parameters
-	sscanf(line, "RadHydroVelocity = %" FSYM" %" FSYM" %" FSYM,
-		      &RadHydroX0Velocity, &RadHydroX1Velocity, 
-		      &RadHydroX2Velocity);
-	sscanf(line, "RadHydroChemistry = %" ISYM, 
-		      &RadHydroChemistry);
-	sscanf(line, "RadHydroNumDensityIn = %" FSYM, 
-		      &RadHydroNumDensityIn);
-	sscanf(line, "RadHydroNumDensityOut = %" FSYM, 
-		      &RadHydroNumDensityOut);
-	sscanf(line, "RadHydroTemperatureIn = %" FSYM, 
-		      &RadHydroTemperatureIn);
-	sscanf(line, "RadHydroTemperatureOut = %" FSYM, 
-		      &RadHydroTemperatureOut);
-	sscanf(line, "RadHydroRadiationEnergy = %" FSYM, 
-		      &RadHydroRadiationEnergy);
-	sscanf(line, "RadHydroInitialFractionHII = %" FSYM, 
-		      &RadHydroInitialFractionHII);
-	sscanf(line, "RadHydroHFraction = %" FSYM, 
-		      &RadHydroHydrogenMassFraction);
+	enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity, RadHydroX2Velocity);
+	enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
+	enzo::read_param(line, "RadHydroNumDensityIn", RadHydroNumDensityIn);
+	enzo::read_param(line, "RadHydroNumDensityOut", RadHydroNumDensityOut);
+	enzo::read_param(line, "RadHydroTemperatureIn", RadHydroTemperatureIn);
+	enzo::read_param(line, "RadHydroTemperatureOut", RadHydroTemperatureOut);
+	enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
+	enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
+	enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
 	if ((RadHydroChemistry == 3) || (MultiSpecies == 1)) {
-	  sscanf(line, "RadHydroInitialFractionHeII = %" FSYM, 
-			&RadHydroInitialFractionHeII);
-	  sscanf(line, "RadHydroInitialFractionHeIII = %" FSYM, 
-			&RadHydroInitialFractionHeIII);
+	  enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
+	  enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
 	}
 	
-	sscanf(line, "ClumpCenter = %" FSYM" %" FSYM" %" FSYM,
-		      &ClumpCenterX, &ClumpCenterY, &ClumpCenterZ);
-	sscanf(line, "ClumpRadius = %" FSYM, &ClumpRadius);
+	enzo::read_param_multi(line, "ClumpCenter", ClumpCenterX, ClumpCenterY, ClumpCenterZ);
+	enzo::read_param(line, "ClumpRadius", ClumpRadius);
 
       } // end input from parameter file
       fclose(RHfptr);
@@ -139,14 +126,14 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
   /* error checking */
   if (Mu != DEFAULT_MU) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu =%f assumed in initialization; setting Mu = %f for consistency.\n", Mu, DEFAULT_MU);
+      enzo::print(stderr, "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu, DEFAULT_MU);
     Mu = DEFAULT_MU;
   }
 
   // set up CoolData object if not already set up
   if (CoolData.ceHI == NULL) 
     if (InitializeRateData(MetaData.Time) == FAIL) {
-      fprintf(stderr,"Error in InitializeRateData.\n");
+      enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
@@ -176,7 +163,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
     mu = 1.0/num_dens;
   }
   else {
-    fprintf(stderr,"Initialize error: NChem != {0,1,3}\n");
+    enzo::print(stderr, "Initialize error: NChem != {{0,1,3}}\n");
     return FAIL;	
   }
   // compute the internal energy
@@ -195,7 +182,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
 			RadHydroInitialFractionHII, RadHydroInitialFractionHeII, 
 			RadHydroInitialFractionHeIII, ClumpCenterX, ClumpCenterY, 
 			ClumpCenterZ, ClumpRadius, local) == FAIL) {
-      fprintf(stderr, "Error in RHIonizationClumpInitializeGrid.\n");
+      enzo::print(stderr, "Error in RHIonizationClumpInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
@@ -240,7 +227,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
  
 #endif

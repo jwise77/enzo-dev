@@ -96,32 +96,24 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
  
     /* read parameters */
  
-    ret += sscanf(line, "AdiabaticExpansionOmegaBaryonNow = %" FSYM,
-		  &AdiabaticExpansionOmegaBaryonNow);
-    ret += sscanf(line, "AdiabaticExpansionOmegaCDMNow = %" FSYM,
-		  &AdiabaticExpansionOmegaCDMNow);
-    ret += sscanf(line, "AdiabaticExpansionInitialTemperature = %" FSYM,
-		  &AdiabaticExpansionInitialTemperature);
-    ret += sscanf(line, "AdiabaticExpansionInitialUniformBField = %" FSYM" %" FSYM" %" FSYM,
-		  AdiabaticExpansionInitialUniformBField,
-		  AdiabaticExpansionInitialUniformBField+1,
-		  AdiabaticExpansionInitialUniformBField+2);
-    ret += sscanf(line, "AdiabaticExpansionInitialVelocity = %" FSYM,
-		  &AdiabaticExpansionInitialVelocity);
-    ret += sscanf(line, "AdiabaticExpansionInitialCR = %" FSYM,
-      &AdiabaticExpansionInitialCR);
+    ret += enzo::read_param(line, "AdiabaticExpansionOmegaBaryonNow", AdiabaticExpansionOmegaBaryonNow);
+    ret += enzo::read_param(line, "AdiabaticExpansionOmegaCDMNow", AdiabaticExpansionOmegaCDMNow);
+    ret += enzo::read_param(line, "AdiabaticExpansionInitialTemperature", AdiabaticExpansionInitialTemperature);
+    ret += enzo::read_param_array(line, "AdiabaticExpansionInitialUniformBField", AdiabaticExpansionInitialUniformBField, 3);
+    ret += enzo::read_param(line, "AdiabaticExpansionInitialVelocity", AdiabaticExpansionInitialVelocity);
+    ret += enzo::read_param(line, "AdiabaticExpansionInitialCR", AdiabaticExpansionInitialCR);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "AdiabaticExpansion"))
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
 
   /* error checking */
   if (Mu != DEFAULT_MU) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu = %" FSYM " assumed in initialization; setting Mu = %lf for consistency.\n", Mu, DEFAULT_MU);
+      enzo::print(stderr, "warning: mu = {:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu, DEFAULT_MU);
     Mu = DEFAULT_MU;
   }
 
@@ -222,19 +214,14 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "AdiabaticExpansionOmegaBaryonNow     = %" FSYM"\n",
-	    AdiabaticExpansionOmegaBaryonNow);
-    fprintf(Outfptr, "AdiabaticExpansionOmegaCDMNow        = %" FSYM"\n",
-	    AdiabaticExpansionOmegaCDMNow);
-    fprintf(Outfptr, "AdiabaticExpansionInitialTemperature = %" FSYM"\n",
-	    AdiabaticExpansionInitialTemperature);
-    fprintf(Outfptr, "AdiabaticExpansionInitialUniformBField = ");
+    enzo::print(Outfptr, "AdiabaticExpansionOmegaBaryonNow     = {:f}\n", AdiabaticExpansionOmegaBaryonNow);
+    enzo::print(Outfptr, "AdiabaticExpansionOmegaCDMNow        = {:f}\n", AdiabaticExpansionOmegaCDMNow);
+    enzo::print(Outfptr, "AdiabaticExpansionInitialTemperature = {:f}\n", AdiabaticExpansionInitialTemperature);
+    enzo::print(Outfptr, "AdiabaticExpansionInitialUniformBField = ");
     WriteListOfFloats(Outfptr, 3, AdiabaticExpansionInitialUniformBField);
 
-    fprintf(Outfptr, "AdiabaticExpansionInitialVelocity    = %" FSYM"\n\n",
-	    AdiabaticExpansionInitialVelocity);
-    fprintf(Outfptr, "AdiabaticExpansionInitialCR          = %" FSYM"\n\n",
-      AdiabaticExpansionInitialCR);
+    enzo::print(Outfptr, "AdiabaticExpansionInitialVelocity    = {:f}\n\n", AdiabaticExpansionInitialVelocity);
+    enzo::print(Outfptr, "AdiabaticExpansionInitialCR          = {:f}\n\n", AdiabaticExpansionInitialCR);
   }
  
   return SUCCESS;

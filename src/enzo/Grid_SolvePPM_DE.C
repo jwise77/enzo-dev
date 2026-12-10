@@ -91,7 +91,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids,
 	  if (this->xEulerSweep(k, NumberOfSubgrids, SubgridFluxes, 
 				GridGlobalStart, CellWidthTemp, GravityOn, 
 				NumberOfColours, colnum, Pressure) == FAIL) {
-	    ENZO_VFAIL("Error in xEulerSweep.  k = %" ISYM "\n", k)
+	    ENZO_VFAIL_FMT("Error in xEulerSweep.  k = {}\n", k)
 	      }
 	} // ENDFOR k
       else {
@@ -110,7 +110,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids,
 	  if (this->yEulerSweep(i, NumberOfSubgrids, SubgridFluxes, 
 				GridGlobalStart, CellWidthTemp, GravityOn, 
 				NumberOfColours, colnum, Pressure) == FAIL) {
-	    ENZO_VFAIL("Error in yEulerSweep.  i = %" ISYM "\n", i)
+	    ENZO_VFAIL_FMT("Error in yEulerSweep.  i = {}\n", i)
 	      }
 	} // ENDFOR i
       else {
@@ -129,7 +129,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids,
 	  if (this->zEulerSweep(j, NumberOfSubgrids, SubgridFluxes, 
 				GridGlobalStart, CellWidthTemp, GravityOn, 
 				NumberOfColours, colnum, Pressure) == FAIL) {
-	    ENZO_VFAIL("Error in zEulerSweep.  j = %" ISYM "\n", j)
+	    ENZO_VFAIL_FMT("Error in zEulerSweep.  j = {}\n", j)
 
 	      }
 	} // ENDFOR j

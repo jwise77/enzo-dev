@@ -46,15 +46,15 @@ int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr,
   /* Error check. */
  
   if (ComovingCoordinates)
-    fprintf(stderr, "PressurelessCollapse: ComovingCoordinates are ON?\n");
+    enzo::print(stderr, "PressurelessCollapse: ComovingCoordinates are ON?\n");
   if (!SelfGravity)
-    fprintf(stderr, "PressurelessCollapse: gravity is off!?!");
+    enzo::print(stderr, "PressurelessCollapse: gravity is off!?!");
   if (CellFlaggingMethod[0] < 2)
-    fprintf(stderr, "PressurelessCollapse: check CellFlaggingMethod.\n");
+    enzo::print(stderr, "PressurelessCollapse: check CellFlaggingMethod.\n");
   if (MetaData.GravityBoundary != TopGridIsolated)
-    fprintf(stderr, "PressurelessCollapse: check GravityBoundary.\n");
+    enzo::print(stderr, "PressurelessCollapse: check GravityBoundary.\n");
   if (PressureFree != TRUE)
-    fprintf(stderr, "PressurelessCollapse: PressureFree is not ON!\n");
+    enzo::print(stderr, "PressurelessCollapse: PressureFree is not ON!\n");
  
   /* set default parameters */
  
@@ -70,17 +70,14 @@ int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr,
  
     /* read parameters */
  
-    ret += sscanf(line, "PressurelessCollapseDirection = %" ISYM,
-		  &PressurelessCollapseDirection);
-    ret += sscanf(line, "PressurelessCollapseInitialDensity = %" FSYM,
-		  &PressurelessCollapseInitialDensity);
-    ret += sscanf(line, "PressurelessCollapseNumberOfCells = %" ISYM,
-		  &PressurelessCollapseNumberOfCells);
+    ret += enzo::read_param(line, "PressurelessCollapseDirection", PressurelessCollapseDirection);
+    ret += enzo::read_param(line, "PressurelessCollapseInitialDensity", PressurelessCollapseInitialDensity);
+    ret += enzo::read_param(line, "PressurelessCollapseNumberOfCells", PressurelessCollapseNumberOfCells);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "PressurelessCollapse"))
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
@@ -112,10 +109,8 @@ int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "PressurelessCollapseDirection      = %" ISYM"\n",
-	    PressurelessCollapseDirection);
-    fprintf(Outfptr, "PressurelessCollapseInitialDensity = %" FSYM"\n\n",
-	    PressurelessCollapseInitialDensity);
+    enzo::print(Outfptr, "PressurelessCollapseDirection      = {}\n", PressurelessCollapseDirection);
+    enzo::print(Outfptr, "PressurelessCollapseInitialDensity = {:f}\n\n", PressurelessCollapseInitialDensity);
   }
  
   return SUCCESS;

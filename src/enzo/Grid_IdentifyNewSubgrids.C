@@ -90,7 +90,7 @@ void grid::IdentifyNewSubgrids(GridList &SubGridList)
 	    }
 	    else
 	      if (debug)
-		fprintf(stderr, "Subgrid rejected due to OutsideRegion.\n");
+		enzo::print(stderr, "Subgrid rejected due to OutsideRegion.\n");
 	
 	  }
  

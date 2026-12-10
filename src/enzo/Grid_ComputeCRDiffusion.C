@@ -163,8 +163,8 @@ int grid::ComputeCRDiffusion(){
 	  crOld = cr[idx];
   	  cr[idx] += dCRdt[idx]*dtSubcycle;
           if( cr[idx] < 0.0 ){
-            printf("Negative CR (after diff) i,j,k = %" ISYM", %" ISYM", %" ISYM"\n",i,j,k);
-            printf("\t\t>> Old CR: %" ESYM"\n",crOld);
+            enzo::print("Negative CR (after diff) i,j,k = {}, {}, {}\n", i, j, k);
+            enzo::print("\t\t>> Old CR: {:e}\n", crOld);
           } // end err if
 	} // triple for loop
 
@@ -175,7 +175,7 @@ int grid::ComputeCRDiffusion(){
   } // while(dtSoFar < dtFixed)
 
   if (debug) 
-    printf("Grid::ComputeCRDiffusion:  Nsubcycles = %" ISYM", kappa = %" ESYM", dx=%" ESYM"\n", Nsub, kappa, dx[0]); 
+    enzo::print("Grid::ComputeCRDiffusion:  Nsubcycles = {}, kappa = {:e}, dx={:e}\n", Nsub, kappa, dx[0]); 
 	
   delete [] dCRdt;
   delete [] kdCRdx;	

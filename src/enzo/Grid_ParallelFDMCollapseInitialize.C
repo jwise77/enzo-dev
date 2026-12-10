@@ -86,7 +86,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
 #endif
 
   char pid[MAX_TASK_TAG_SIZE];
-  sprintf(pid, "%" TASK_TAG_FORMAT"" ISYM, MyProcessorNumber);
+  enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
  
   char *logname = new char[MAX_NAME_LENGTH];
   strcpy(logname, "TSlog.");
@@ -94,11 +94,10 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
  
   if (io_log) {
     log_fptr = fopen(logname, "a");
-    fprintf(log_fptr, "\n");
-    fprintf(log_fptr, "TSIG ParallelRootGridIO = %" ISYM"\n", ParallelRootGridIO);
-    fprintf(log_fptr, "Processor %" ISYM", Target processor %" ISYM"\n",
-        MyProcessorNumber, ProcessorNumber);
-    fprintf(log_fptr, "TotalRefinement = %" ISYM"\n", TotalRefinement);
+    enzo::print(log_fptr, "\n");
+    enzo::print(log_fptr, "TSIG ParallelRootGridIO = {}\n", ParallelRootGridIO);
+    enzo::print(log_fptr, "Processor {}, Target processor {}\n", MyProcessorNumber, ProcessorNumber);
+    enzo::print(log_fptr, "TotalRefinement = {}\n", TotalRefinement);
   }
 
   /* Determine if the data should be loaded in or not. */
@@ -108,7 +107,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
   if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
     ReadData = FALSE;
  
-  if (io_log) fprintf(log_fptr, "ReadData = %" ISYM"\n", ReadData);
+  if (io_log) enzo::print(log_fptr, "ReadData = {}\n", ReadData);
 
     /* Calculate buffer Offset (same as Grid unless doing ParallelRootGridIO
      (TotalRefinement = -1 if used as a signal that we should really load
@@ -231,7 +230,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
     return SUCCESS;
     }
 
-    fprintf(stdout, "FDMCollapse: initialize particles on processor %" ISYM " \n", MyProcessorNumber);
+    enzo::print(stdout, "FDMCollapse: initialize particles on processor {} \n", MyProcessorNumber);
     for (SetupLoopCount = 0; SetupLoopCount < 1+min(FDMUseParticles, 1); SetupLoopCount++) {
      if (SetupLoopCount > 0) {
       /* If particles already exist (coarse particles), then delete. */
@@ -342,7 +341,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
       }// end for loop over grid */ 
    } // end loop SetupLoopCount
    NumberOfParticles = npart;
-   printf("FDMCollapseInitialize: Number of Particles = %" ISYM " on Processor %" ISYM "\n", NumberOfParticles, MyProcessorNumber);
+   enzo::print("FDMCollapseInitialize: Number of Particles = {} on Processor {}\n", NumberOfParticles, MyProcessorNumber);
 
 
   // turn off quantum pressure, do a pure CDM sim

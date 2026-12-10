@@ -38,7 +38,7 @@ int grid::ClearParticleAccelerations()
       /* Error check. */
  
       if (ParticleAcceleration[dim] != NULL)
-	fprintf(stderr, "ClearParticleAccelerations: Field not NULL.\n");
+	enzo::print(stderr, "ClearParticleAccelerations: Field not NULL.\n");
  
       /* Allocate accleration field. */
  
@@ -60,7 +60,7 @@ int grid::ClearParticleAccelerations()
       /* Error check. */
       
       if (ActiveParticleAcceleration[dim] != NULL)
-        fprintf(stderr, "ClearParticleAccelerations: Field not NULL.\n");
+        enzo::print(stderr, "ClearParticleAccelerations: Field not NULL.\n");
       
       /* Allocate accleration field. */
       

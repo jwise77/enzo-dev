@@ -229,7 +229,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level)
       case 14:
 	NumberOfFlaggedCells = this->FlagCellsToBeRefinedByShockwaves(level);
 	if (NumberOfFlaggedCells < 0) {
-	  fprintf(stderr, "Error in grid->FlagCellsToBeRefinedByShockwaves.\n");
+	  enzo::print(stderr, "Error in grid->FlagCellsToBeRefinedByShockwaves.\n");
 	  return FAIL;
 	}
 	break;
@@ -252,7 +252,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level)
 	//    this->SolveForPotential(level);
 	NumberOfFlaggedCells = this->FlagCellsToBeRefinedByTotalJeansLength();
 	if (NumberOfFlaggedCells < 0) {
-	  fprintf(stderr, "Error in grid->FlagCellsToBeRefinedByTotalJeansLength.\n");
+	  enzo::print(stderr, "Error in grid->FlagCellsToBeRefinedByTotalJeansLength.\n");
 	  return FAIL;
 	}
 	break;
@@ -274,7 +274,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level)
       case 19:
 	NumberOfFlaggedCells = this->FlagCellsToBeRefinedByMetalMass(level);
 	if (NumberOfFlaggedCells < 0) {
-	  fprintf(stderr, "Error in grid->FlagCellsToBeRefinedByMetalMass.\n");
+	  enzo::print(stderr, "Error in grid->FlagCellsToBeRefinedByMetalMass.\n");
 	  return FAIL;
 	}
 	break;
@@ -298,14 +298,12 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level)
 	break;
 	
       default:
-	ENZO_VFAIL("CellFlaggingMethod[%" ISYM"] = %" ISYM" unknown\n", method,
-		   CellFlaggingMethod[method])
+	ENZO_VFAIL_FMT("CellFlaggingMethod[{}] = {} unknown\n", method, CellFlaggingMethod[method])
  
 	  }
 
       if (debug1 && NumberOfFlaggedCells > 0)
-	printf("SetFlaggingField[method = %" ISYM"]: NumberOfFlaggedCells = %" ISYM".\n",
-	       CellFlaggingMethod[method], NumberOfFlaggedCells);
+	enzo::print("SetFlaggingField[method = {}]: NumberOfFlaggedCells = {}.\n", CellFlaggingMethod[method], NumberOfFlaggedCells);
     } 
   } // ENDFOR methods
  

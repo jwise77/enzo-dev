@@ -72,8 +72,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   
   NumberOfNewPhotonPackages = BasePackages*stype;
   if (MYPROC && DEBUG) 
-    fprintf(stdout, "grid::Shine: Maximum Number of New Photon Packages %lld\n",
-	    NumberOfNewPhotonPackages);
+    enzo::print(stdout, "grid::Shine: Maximum Number of New Photon Packages {}\n", NumberOfNewPhotonPackages);
 
   if (MyProcessorNumber != ProcessorNumber) {
     NumberOfPhotonPackages += NumberOfNewPhotonPackages; 
@@ -98,7 +97,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
     rand_init = 1;
   }
   
-  if (MYPROC && DEBUG) fprintf(stdout, "grid::Shine: Loop over sources and packages \n");
+  if (MYPROC && DEBUG) enzo::print(stdout, "grid::Shine: Loop over sources and packages \n");
 
   int ebin = 0, this_type = 0, type_count = 0;
   FLOAT FuzzyLength = 0.0;
@@ -126,9 +125,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   //ShakeSource[dim] = (-0.01 + 0.02*float(rand())/RAND_MAX) * CellWidth[dim][0];
 
   if (MYPROC && DEBUG)
-    printf("Shine: ramp = %lf, lapsed = %" GOUTSYM "/%" FSYM ", L = %g\n", RampPercent,
-	   PhotonTime-RS->CreationTime+dtPhoton, RS->LifeTime, 
-	   RS->Luminosity);
+    enzo::print("Shine: ramp = {:f}, lapsed = {}/{:f}, L = {:g}\n", RampPercent, enzo::full_prec(PhotonTime-RS->CreationTime+dtPhoton), RS->LifeTime, RS->Luminosity);
 
 
   /* Loop over Energy Bins  - stype is the number of energy bins */ 
@@ -144,7 +141,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   for (ebin=0; ebin < stype; ebin++) {
 
     if (MYPROC && DEBUG)
-      fprintf(stdout, "Shine: Energy = %f eV", RS->Energy[ebin]);
+      enzo::print(stdout, "Shine: Energy = {:f} eV", RS->Energy[ebin]);
     float photons_per_package;
 
     if(RS->Energy[ebin] <= 0)
@@ -181,17 +178,17 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
     else if (RS->Energy[ebin] >= 100.0)
       this_type = XRAYS;
     else {
-      fprintf(stderr, "Undefined energy bin found\n");
+      enzo::print(stderr, "Undefined energy bin found\n");
       return FAIL;
     }
 
     if (MYPROC && DEBUG)
       {
-	fprintf(stdout, "Shine: Photons/package[%" ISYM "]: %g eV, Luminosity = %g\n " \
-		"Ramp Luminosity = %g \n " \
-		"SED = %g\n Photons per Package = %g\n Type = %" ISYM "\n",
-		ebin, RS->Energy[ebin], RS->Luminosity, RampPercent*RS->Luminosity, 
-		RS->SED[ebin], photons_per_package, this_type);
+	enzo::print(stdout, "Shine: Photons/package[{}]: {:g} eV, Luminosity = {:g}\n "
+		    "Ramp Luminosity = {:g} \n "
+		    "SED = {:g}\n Photons per Package = {:g}\n Type = {}\n",
+		    ebin, RS->Energy[ebin], RS->Luminosity, RampPercent*RS->Luminosity,
+		    RS->SED[ebin], photons_per_package, this_type);
       }
 
     /* Loop over each Ray */
@@ -285,7 +282,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   NumberOfPhotonPackages += NumberOfNewPhotonPackages;
 
   if (MYPROC && DEBUG) {
-    printf("Shine: created %" ISYM" packages \n", count);
+    enzo::print("Shine: created {} packages \n", count);
     PhotonPackageEntry *PP;
     PP = PhotonPackages;
     count = 0;
@@ -293,12 +290,11 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
       count++;
       PP = PP->NextPackage;
     }
-    if (DEBUG) fprintf(stdout,"Shine: done.\n");
-    if (DEBUG) fprintf(stdout,"counted %" ISYM" packages\n", count);
+    if (DEBUG) enzo::print(stdout, "Shine: done.\n");
+    if (DEBUG) enzo::print(stdout, "counted {} packages\n", count);
   }
 
-  if (DEBUG) fprintf(stdout, "Shine: PhotonPackages : %p   NextPackage  %p\n", 
-		     PhotonPackages, PhotonPackages->NextPackage);
+  if (DEBUG) enzo::print(stdout, "Shine: PhotonPackages : {:p}   NextPackage  {:p}\n", static_cast<const void*>(PhotonPackages), static_cast<const void*>(PhotonPackages->NextPackage));
   
   return SUCCESS;
 };

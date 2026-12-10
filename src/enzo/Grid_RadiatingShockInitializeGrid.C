@@ -96,7 +96,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 				    OIINum,SiINum,SiIINum,SiIIINum,CHINum,CH2INum,
 				    CH3IINum,C2INum,COINum,HCOIINum,OHINum,H2OINum,
 				    O2INum) == FAIL) {
-      fprintf(stderr,"Error in IdentifyGloverSpeciesFields.\n");
+      enzo::print(stderr, "Error in IdentifyGloverSpeciesFields.\n");
       return FAIL;
     }
 
@@ -111,7 +111,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
   if(RadiatingShockUseSedovProfile){
 
     if(debug)
-      printf("input pressure is %e\n",RadiatingShockPressure);
+      enzo::print("input pressure is {:e}\n", RadiatingShockPressure);
 
     float DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
       VelocityUnits=1.0;
@@ -140,16 +140,15 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
     rho_ambient = double(BaryonField[DensNum][0])*double(DensityUnits);
     p_ambient =  double(RadiatingShockPressure) * double(DensityUnits) * double(VelocityUnits) * double(VelocityUnits);
 
-    printf("explosion_energy is %e\n",explosion_energy);
-    printf("rho_ambient is %e\n",rho_ambient);
-    printf("p_ambient is %e\n",p_ambient);
+    enzo::print("explosion_energy is {:e}\n", explosion_energy);
+    enzo::print("rho_ambient is {:e}\n", rho_ambient);
+    enzo::print("p_ambient is {:e}\n", p_ambient);
 
     shocktime = POW( explosion_energy / rho_ambient, -0.5)
       * POW( double(RadiatingShockSedovBlastRadius) * LengthUnits, 2.5) / POW( 1.15, 2.5);
 
     if(debug)
-      printf("shock time is %e for radius %e\n",
-	     shocktime, double(RadiatingShockSedovBlastRadius) * LengthUnits);
+      enzo::print("shock time is {:e} for radius {:e}\n", shocktime, double(RadiatingShockSedovBlastRadius) * LengthUnits);
     
     for(int i=0; i<numbins; i++){
       sedovradius[i] = POW(10.0, logminrad + (double(i)+1.0)*logdeltar);
@@ -163,8 +162,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
     // convert sedov values (CGS) to Enzo internal energy units!
     for(int i=0; i<numbins; i++){
       if(debug)
-	printf("Pre-conversion (CGS) values: %e %e %e %e  (%" ISYM ")\n",
-	       sedovradius[i],sedovdensity[i],sedovpressure[i],sedovvelocity[i], i);
+	enzo::print("Pre-conversion (CGS) values: {:e} {:e} {:e} {:e}  ({})\n", sedovradius[i], sedovdensity[i], sedovpressure[i], sedovvelocity[i], i);
 
       sedovradius[i] /= double(LengthUnits);
       sedovvelocity[i] /= double(VelocityUnits);
@@ -183,8 +181,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
       if(sedovpressure[i] < 1.0e-10) sedovpressure[i] = 1.0e-10;
 
       if(debug){
-	printf("Post-conversion (enzo units):  %e %e %e %e (%" ISYM ")\n",
-	       sedovradius[i],sedovdensity[i],sedovpressure[i],sedovvelocity[i], i);
+	enzo::print("Post-conversion (enzo units):  {:e} {:e} {:e} {:e} ({})\n", sedovradius[i], sedovdensity[i], sedovpressure[i], sedovvelocity[i], i);
 	fflush(stdout);
       }
 
@@ -237,38 +234,29 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 
 	if ((i+j+k) == 0) {
 	  if (MultiSpecies) {
-	    fprintf(stderr,"External medium: Density: %.2" ESYM, BaryonField[DensNum][cellindex]);
-	    fprintf(stderr,", HI: %.2" ESYM", HII: %.2" ESYM", HeI: %.2" ESYM,BaryonField[HINum][cellindex],
-		    BaryonField[HIINum][cellindex],
-		    BaryonField[HeINum][cellindex]);
-	    fprintf(stderr,", HeII: %.2" ESYM", HeIII: %.2" ESYM", De: %.2" ESYM,BaryonField[HeIINum][cellindex],
-		    BaryonField[HeIIINum][cellindex],BaryonField[DeNum][cellindex]);
+	    enzo::print(stderr, "External medium: Density: {:.2e}", BaryonField[DensNum][cellindex]);
+	    enzo::print(stderr, ", HI: {:.2e}, HII: {:.2e}, HeI: {:.2e}", BaryonField[HINum][cellindex], BaryonField[HIINum][cellindex], BaryonField[HeINum][cellindex]);
+	    enzo::print(stderr, ", HeII: {:.2e}, HeIII: {:.2e}, De: {:.2e}", BaryonField[HeIINum][cellindex], BaryonField[HeIIINum][cellindex], BaryonField[DeNum][cellindex]);
 	    if (MultiSpecies > 1) {
-	      fprintf(stderr,", H2I: %.2" ESYM", H2II: %.2" ESYM", HM: %.2" ESYM,BaryonField[H2INum][cellindex],
-		      BaryonField[H2IINum][cellindex],BaryonField[HMNum][cellindex]);
+	      enzo::print(stderr, ", H2I: {:.2e}, H2II: {:.2e}, HM: {:.2e}", BaryonField[H2INum][cellindex], BaryonField[H2IINum][cellindex], BaryonField[HMNum][cellindex]);
 	    }
 	    if (MultiSpecies > 2) {
-	      fprintf(stderr,", DI: %.2" ESYM", DII: %.2" ESYM", HDI: %.2" ESYM,BaryonField[DINum][cellindex],
-		      BaryonField[DIINum][cellindex],BaryonField[HDINum][cellindex]);
+	      enzo::print(stderr, ", DI: {:.2e}, DII: {:.2e}, HDI: {:.2e}", BaryonField[DINum][cellindex], BaryonField[DIINum][cellindex], BaryonField[HDINum][cellindex]);
 	    }
 	    if (TestProblemData.UseMetallicityField) {
-	      fprintf(stderr,", Metal: %.2" ESYM,BaryonField[MetalNum][cellindex]);
+	      enzo::print(stderr, ", Metal: {:.2e}", BaryonField[MetalNum][cellindex]);
 	    }
-	    fprintf(stderr,"\n");
+	    enzo::print(stderr, "\n");
 	  }
 	  else if (GloverChemistryModel) {
 	    int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
-	    fprintf(stderr,"      External medium: Density: %.2" ESYM, BaryonField[DensNum][cellindex]);
-	    fprintf(stderr,", HI: %.2" ESYM", HII: %.2" ESYM", H2I: %.2" ESYM,BaryonField[HINum][cellindex],
-		    BaryonField[HIINum][cellindex],
-		    BaryonField[H2INum][cellindex]);
+	    enzo::print(stderr, "      External medium: Density: {:.2e}", BaryonField[DensNum][cellindex]);
+	    enzo::print(stderr, ", HI: {:.2e}, HII: {:.2e}, H2I: {:.2e}", BaryonField[HINum][cellindex], BaryonField[HIINum][cellindex], BaryonField[H2INum][cellindex]);
 	    if( (GCM==1) || (GCM==2) || (GCM==3) || (GCM==7) ){
-	      fprintf(stderr,", HeI: %.2" ESYM", HeII: %.2" ESYM", HeIII: %.2" ESYM,BaryonField[HeINum][cellindex],
-		      BaryonField[HeIINum][cellindex],BaryonField[HeIIINum][cellindex]);
-	      fprintf(stderr,", DI: %.2" ESYM", DII: %.2" ESYM", HDI: %.2" ESYM,BaryonField[DINum][cellindex],
-		      BaryonField[DIINum][cellindex],BaryonField[HDINum][cellindex]);
+	      enzo::print(stderr, ", HeI: {:.2e}, HeII: {:.2e}, HeIII: {:.2e}", BaryonField[HeINum][cellindex], BaryonField[HeIINum][cellindex], BaryonField[HeIIINum][cellindex]);
+	      enzo::print(stderr, ", DI: {:.2e}, DII: {:.2e}, HDI: {:.2e}", BaryonField[DINum][cellindex], BaryonField[DIINum][cellindex], BaryonField[HDINum][cellindex]);
 	    }
-	    fprintf(stderr,"\n");
+	    enzo::print(stderr, "\n");
 	  }
 	}
  
@@ -328,8 +316,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 	      if(r >= sedovradius[numbins-1]) sedovindex = numbins-1;
 
 	      if(sedovindex < 0 || sedovindex >= numbins){
-		fprintf(stderr,"Grid:RadiatingShockInitializeGrid: Argh!  %" ISYM "  %" GOUTSYM "  %e  %e\n",
-			sedovindex, r, sedovradius[0], sedovradius[numbins-1]);
+		enzo::print(stderr, "Grid:RadiatingShockInitializeGrid: Argh!  {}  {}  {:e}  {:e}\n", sedovindex, enzo::full_prec(r), sedovradius[0], sedovradius[numbins-1]);
 		return FAIL;
 	      }
 
@@ -576,36 +563,29 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 	} // if(TestProblemData.GloverChemistryModel)
 
 	  if (MultiSpecies) {
-	    fprintf(stderr,"Cell fraction: %.4" FSYM", Density: %.2" ESYM, cellfraction,BaryonField[DensNum][cellindex]);
-	    fprintf(stderr,", HI: %.2" ESYM", HII: %.2" ESYM", HeI: %.2" ESYM,BaryonField[HINum][cellindex],BaryonField[HIINum][cellindex],
-		    BaryonField[HeINum][cellindex]);
-	    fprintf(stderr,", HeII: %.2" ESYM", HeIII: %.2" ESYM", De: %.2" ESYM,BaryonField[HeIINum][cellindex],
-		    BaryonField[HeIIINum][cellindex],BaryonField[DeNum][cellindex]);
+	    enzo::print(stderr, "Cell fraction: {:.4f}, Density: {:.2e}", cellfraction, BaryonField[DensNum][cellindex]);
+	    enzo::print(stderr, ", HI: {:.2e}, HII: {:.2e}, HeI: {:.2e}", BaryonField[HINum][cellindex], BaryonField[HIINum][cellindex], BaryonField[HeINum][cellindex]);
+	    enzo::print(stderr, ", HeII: {:.2e}, HeIII: {:.2e}, De: {:.2e}", BaryonField[HeIINum][cellindex], BaryonField[HeIIINum][cellindex], BaryonField[DeNum][cellindex]);
 	    if (MultiSpecies > 1) {
-	      fprintf(stderr,", H2I: %.2" ESYM", H2II: %.2" ESYM", HM: %.2" ESYM,BaryonField[H2INum][cellindex],
-		      BaryonField[H2IINum][cellindex],BaryonField[HMNum][cellindex]);
+	      enzo::print(stderr, ", H2I: {:.2e}, H2II: {:.2e}, HM: {:.2e}", BaryonField[H2INum][cellindex], BaryonField[H2IINum][cellindex], BaryonField[HMNum][cellindex]);
 	    }
 	    if (MultiSpecies > 2) {
-	      fprintf(stderr,", DI: %.2" ESYM", DII: %.2" ESYM", HDI: %.2" ESYM,BaryonField[DINum][cellindex],
-		      BaryonField[DIINum][cellindex],BaryonField[HDINum][cellindex]);
+	      enzo::print(stderr, ", DI: {:.2e}, DII: {:.2e}, HDI: {:.2e}", BaryonField[DINum][cellindex], BaryonField[DIINum][cellindex], BaryonField[HDINum][cellindex]);
 	    }
 	    if (TestProblemData.UseMetallicityField) {
-	      fprintf(stderr,", Metal: %.2" ESYM,BaryonField[MetalNum][cellindex]);
+	      enzo::print(stderr, ", Metal: {:.2e}", BaryonField[MetalNum][cellindex]);
 	    }
-	    fprintf(stderr,"\n");
+	    enzo::print(stderr, "\n");
 	  }
 	  else if (GloverChemistryModel) {
 	    int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
-	    fprintf(stderr,"Cell fraction: %.4" FSYM", Density: %.2" ESYM, cellfraction,BaryonField[DensNum][cellindex]);
-	    fprintf(stderr,", HI: %.2" ESYM", HII: %.2" ESYM", H2I: %.2" ESYM,BaryonField[HINum][cellindex],BaryonField[HIINum][cellindex],
-		    BaryonField[H2INum][cellindex]);
+	    enzo::print(stderr, "Cell fraction: {:.4f}, Density: {:.2e}", cellfraction, BaryonField[DensNum][cellindex]);
+	    enzo::print(stderr, ", HI: {:.2e}, HII: {:.2e}, H2I: {:.2e}", BaryonField[HINum][cellindex], BaryonField[HIINum][cellindex], BaryonField[H2INum][cellindex]);
 	    if( (GCM==1) || (GCM==2) || (GCM==3) || (GCM==7) ){
-	      fprintf(stderr,", HeI: %.2" ESYM", HeII: %.2" ESYM", HeIII: %.2" ESYM,BaryonField[HeINum][cellindex],
-		      BaryonField[HeIINum][cellindex],BaryonField[HeIIINum][cellindex]);
-	      fprintf(stderr,", DI: %.2" ESYM", DII: %.2" ESYM", HDI: %.2" ESYM,BaryonField[DINum][cellindex],
-		      BaryonField[DIINum][cellindex],BaryonField[HDINum][cellindex]);
+	      enzo::print(stderr, ", HeI: {:.2e}, HeII: {:.2e}, HeIII: {:.2e}", BaryonField[HeINum][cellindex], BaryonField[HeIINum][cellindex], BaryonField[HeIIINum][cellindex]);
+	      enzo::print(stderr, ", DI: {:.2e}, DII: {:.2e}, HDI: {:.2e}", BaryonField[DINum][cellindex], BaryonField[DIINum][cellindex], BaryonField[HDINum][cellindex]);
 	    }
-	    fprintf(stderr,"\n");
+	    enzo::print(stderr, "\n");
 	  }
 	} else { // do this when r > dr
 
@@ -615,7 +595,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 	    therandomfraction =  float((therandominteger%32768)) /  32768.0;
 
 	    if(therandomfraction < 0.0 || therandomfraction > 1.0){
-	      fprintf(stderr,"yarr!  random number generator went bad!  %e\n",therandomfraction);
+	      enzo::print(stderr, "yarr!  random number generator went bad!  {:e}\n", therandomfraction);
 	      return FAIL;
 	    }
 	      
@@ -882,8 +862,8 @@ double compute_sedov_v(double xi, double gamma, double alpha1, double alpha2){
     } // while(!done)
 
     if(n_iter > n_iter_max){
-      printf("compute_sedov_v: exceeded max iters for xi = %e\n",xi);
-      printf("xiL = %e   xiR = %e\n", xiL, xiR);
+      enzo::print("compute_sedov_v: exceeded max iters for xi = {:e}\n", xi);
+      enzo::print("xiL = {:e}   xiR = {:e}\n", xiL, xiR);
       return FAIL;
     }
 

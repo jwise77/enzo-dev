@@ -81,38 +81,22 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
 
 
     /* read parameters */
-    sscanf(line, "RefineAtStart = %" ISYM, 
-		  &RefineAtStart);
-    sscanf(line, "LowerVelocityX = %" FSYM,
-		  &LowerVelocityX);
-    sscanf(line, "LowerVelocityY = %" FSYM,
-		  &LowerVelocityY);
-    sscanf(line, "LowerPressure = %" FSYM, 
-		  &LowerPressure);
-    sscanf(line, "LowerDensity = %" FSYM, 
-		  &LowerDensity);
-    sscanf(line, "LowerBx = %" FSYM,
-		  &LowerBx);
-    sscanf(line, "LowerBy = %" FSYM,
-		  &LowerBy);
-    sscanf(line, "UpperVelocityX = %" FSYM, 
-		  &UpperVelocityX);
-    sscanf(line, "UpperVelocityY = %" FSYM, 
-		  &UpperVelocityY);
-    sscanf(line, "UpperPressure = %" FSYM, 
-		  &UpperPressure);
-    sscanf(line, "UpperDensity = %" FSYM,
-                  &UpperDensity);
-    sscanf(line, "UpperBx = %" FSYM,
-		  &UpperBx);
-    sscanf(line, "UpperBy = %" FSYM,
-		  &UpperBy);
-    sscanf(line, "MHD2DProblemType = %" ISYM,
-		  &MHD2DProblemType);
-    sscanf(line, "RampWidth = %" FSYM,
-		  &RampWidth);
-    sscanf(line, "UseColour = %" ISYM, 
-		  &UseColour);
+    enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    enzo::read_param(line, "LowerVelocityX", LowerVelocityX);
+    enzo::read_param(line, "LowerVelocityY", LowerVelocityY);
+    enzo::read_param(line, "LowerPressure", LowerPressure);
+    enzo::read_param(line, "LowerDensity", LowerDensity);
+    enzo::read_param(line, "LowerBx", LowerBx);
+    enzo::read_param(line, "LowerBy", LowerBy);
+    enzo::read_param(line, "UpperVelocityX", UpperVelocityX);
+    enzo::read_param(line, "UpperVelocityY", UpperVelocityY);
+    enzo::read_param(line, "UpperPressure", UpperPressure);
+    enzo::read_param(line, "UpperDensity", UpperDensity);
+    enzo::read_param(line, "UpperBx", UpperBx);
+    enzo::read_param(line, "UpperBy", UpperBy);
+    enzo::read_param(line, "MHD2DProblemType", MHD2DProblemType);
+    enzo::read_param(line, "RampWidth", RampWidth);
+    enzo::read_param(line, "UseColour", UseColour);
     
     //        fprintf(stderr, "%" ISYM" MHD2DTestInitialize !!!!!!!!!!\n", RefineAtStart);
     /* if the line is suspicious, issue a warning */
@@ -131,7 +115,7 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
@@ -140,7 +124,7 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
   CurrentGrid = &TopGrid;
   int count = 0;
   while (CurrentGrid != NULL) {
-    printf("count %" ISYM " %" ISYM "\n", count++, MyProcessorNumber);
+    enzo::print("count {} {}\n", count++, MyProcessorNumber);
     if (CurrentGrid->GridData->MHD2DTestInitializeGrid(MHD2DProblemType, UseColour,
 						RampWidth,
 						LowerDensity, UpperDensity,
@@ -150,7 +134,7 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
 						LowerBx,  UpperBx,
 						LowerBy,  UpperBy,
 						SetBaryonFields)  == FAIL) {
-    fprintf(stderr, "Error in MHD2DTestInitializeGrid.\n");
+    enzo::print(stderr, "Error in MHD2DTestInitializeGrid.\n");
     return FAIL;
     }
     CurrentGrid = CurrentGrid->NextGridThisLevel;
@@ -183,9 +167,9 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
        and re-initialize the level after it is created. */
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
-      printf("In level %" ISYM"\n", level);
+      enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -201,7 +185,7 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
 						    LowerBx,  UpperBx,
 						    LowerBy,  UpperBy,
 						    SetBaryonFields) == FAIL) {
-	  fprintf(stderr, "Error in MHD2DTestInitializeGrid.\n");
+	  enzo::print(stderr, "Error in MHD2DTestInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -216,7 +200,7 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;

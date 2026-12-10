@@ -28,7 +28,7 @@ void grid::ClearParticleMassFlaggingField()
   /* error check */
  
   if (ParticleMassFlaggingField != NULL) {
-    fprintf(stderr, "ClearParticleMassFlaggingField: Warning, field not deleted.\n");
+    enzo::print(stderr, "ClearParticleMassFlaggingField: Warning, field not deleted.\n");
     delete [] ParticleMassFlaggingField;
   }
  

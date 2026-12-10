@@ -125,8 +125,7 @@ int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
       if (xindex < 0 || xindex > GridDimension[0] || 
 	  yindex < 0 || yindex > GridDimension[1] || 
 	  zindex < 0 || zindex > GridDimension[2])
-	fprintf(stdout, "particle out of grid (C level); xind, yind, zind = %" ISYM ", %" ISYM ", %" ISYM "\n",
-		xindex, yindex, zindex); 
+	enzo::print(stdout, "particle out of grid (C level); xind, yind, zind = {}, {}, {}\n", xindex, yindex, zindex); 
 #endif
 
       /* Now store particle info */

@@ -40,7 +40,7 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(stdout,"Entering RadHydroGreyMarshakWaveInitialize routine\n");
+    enzo::print(stdout, "Entering RadHydroGreyMarshakWaveInitialize routine\n");
 
   const char *DensName  = "Density";
   const char *TEName    = "TotalEnergy";
@@ -67,10 +67,10 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
 	// read relevant problem parameters
-	sscanf(line, "RadHydroDensity = %" FSYM, &RadHydroDensity);
-	sscanf(line, "RadHydroGasEnergy = %" FSYM, &RadHydroGasEnergy);
-	sscanf(line, "RadHydroRadEnergy = %" FSYM, &RadHydroRadEnergy);
-	sscanf(line, "GreyMarshDir = %" ISYM, &GreyMarshDir);
+	enzo::read_param(line, "RadHydroDensity", RadHydroDensity);
+	enzo::read_param(line, "RadHydroGasEnergy", RadHydroGasEnergy);
+	enzo::read_param(line, "RadHydroRadEnergy", RadHydroRadEnergy);
+	enzo::read_param(line, "GreyMarshDir", GreyMarshDir);
       } // end input from parameter file
       fclose(RHfptr);
     }
@@ -80,7 +80,7 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
   // set up CoolData object if not already set up
   if (CoolData.ceHI == NULL) 
     if (InitializeRateData(MetaData.Time) == FAIL) {
-      fprintf(stderr,"Error in InitializeRateData.\n");
+      enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
@@ -91,7 +91,7 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
     if (Temp->GridData->RadHydroGreyMarshakWaveInitializeGrid(RadHydroDensity, 
 	  	        RadHydroGasEnergy, RadHydroRadEnergy, GreyMarshDir, 
 			local) == FAIL) {
-      fprintf(stderr, "Error in RadHydroGreyMarshakWaveInitializeGrid.\n");
+      enzo::print(stderr, "Error in RadHydroGreyMarshakWaveInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
@@ -115,7 +115,7 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
  
 #endif

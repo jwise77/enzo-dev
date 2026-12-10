@@ -124,8 +124,7 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
   /* ------------------------------------------------------------------- */
 
 #ifdef DEBUG_PS
-  fprintf(stdout, "grid::ParticleSplitter:  NumberOfParticles before splitting = %" ISYM ", MyProcessorNumber = %" ISYM "\n", 
-	  NumberOfParticles, MyProcessorNumber); 
+  enzo::print(stdout, "grid::ParticleSplitter:  NumberOfParticles before splitting = {}, MyProcessorNumber = {}\n", NumberOfParticles, MyProcessorNumber); 
 #endif
 
   if (NumberOfParticles > 0) {
@@ -143,8 +142,7 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
       if (xindex < 0 || xindex >= GridDimension[0] || 
 	  yindex < 0 || yindex >= GridDimension[1] || 
 	  zindex < 0 || zindex >= GridDimension[2])
-	fprintf(stdout, "grid::PS: parent particle out of grid (C level): xind, yind, zind, level = %" ISYM ", %" ISYM ", %" ISYM ", %" ISYM "\n",
-		xindex, yindex, zindex, level); 
+	enzo::print(stdout, "grid::PS: parent particle out of grid (C level): xind, yind, zind, level = {}, {}, {}, {}\n", xindex, yindex, zindex, level); 
     }
 #endif
 
@@ -171,7 +169,7 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
                                  MaximumNumberOfNewParticles, iteration, 
 				 &NumberOfNewParticles))
       {
-	fprintf(stdout, "Failed to create child particles in grid %" ISYM "\n", this->GetGridID());
+	enzo::print(stdout, "Failed to create child particles in grid {}\n", this->GetGridID());
 	return FAIL;
       }
 
@@ -182,8 +180,7 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
   if (NumberOfNewParticles > 0) {
 
 #ifdef DEBUG_PS
-    fprintf(stdout, "grid::ParticleSplitter:  NumberOfNewParticles = %" ISYM ", MyProcessorNumber = %" ISYM "\n", 
-	    NumberOfNewParticles, MyProcessorNumber);    
+    enzo::print(stdout, "grid::ParticleSplitter:  NumberOfNewParticles = {}, MyProcessorNumber = {}\n", NumberOfNewParticles, MyProcessorNumber);    
 #endif
 
     /* If specified and no ID list given, set all particle types to
@@ -219,8 +216,7 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
     this->MoveAllParticles(1, &tg);
 
 #ifdef DEBUG_PS
-    fprintf(stdout, "grid::ParticleSplitter:  NumberOfParticles(New) = %" ISYM ", MyProcessorNumber = %" ISYM "\n", 
-	    NumberOfParticles, MyProcessorNumber);
+    enzo::print(stdout, "grid::ParticleSplitter:  NumberOfParticles(New) = {}, MyProcessorNumber = {}\n", NumberOfParticles, MyProcessorNumber);
 #endif
     
   } // end: if (NumberOfNewParticles > 0)

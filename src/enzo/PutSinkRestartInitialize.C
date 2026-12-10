@@ -55,7 +55,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
 			       HierarchyEntry &TopGrid, TopGridData &MetaData,
 			       ExternalBoundary &Exterior)
 {
-  printf("       PutSinkRestart STARTED\n"); 
+  enzo::print("       PutSinkRestart STARTED\n"); 
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
@@ -100,7 +100,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
 //     ret += sscanf(line, "SupernovaRestartColourField = %" ISYM,
 // 		  &SupernovaRestartColourField);
  
-    if (sscanf(line, "PutSinkRestartName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "PutSinkRestartName", dummy, MAX_LINE_LENGTH) == 1)
       PutSinkRestartName = dummy;
  
     /* If the dummy char space was used, then make another. */
@@ -114,7 +114,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "PutSinkRestart") &&
 	line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
@@ -128,30 +128,29 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
   /* Read the restart file. */
  
   if (debug)
-    printf("reading restart parameter file %s\n", PutSinkRestartName);
+    enzo::print("reading restart parameter file {}\n", PutSinkRestartName);
  
 #ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "Error in Group_ReadAllData %s\n",PutSinkRestartName );
-      fprintf(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
+      enzo::print(stderr, "Error in Group_ReadAllData {}\n", PutSinkRestartName);
+      enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
     }
 #endif
     // If not packed-HDF5, then try usual HDF5 or HDF4
     if (ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf)
 	== FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_VFAIL("Error in ParameterFile %s.\n", PutSinkRestartName)
+      ENZO_VFAIL_FMT("Error in ParameterFile {}.\n", PutSinkRestartName)
     }
 #ifdef USE_HDF5_GROUPS
   }
 #endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(stderr, "Successfully read restart file %s.\n",
-	    PutSinkRestartName);
+    enzo::print(stderr, "Successfully read restart file {}.\n", PutSinkRestartName);
  
-  printf("    PutSinkRestartName = %s   \n",PutSinkRestartName ); 
+  enzo::print("    PutSinkRestartName = {}   \n", PutSinkRestartName); 
 
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
@@ -216,7 +215,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   }
   if (debug)
-    printf("PutSinkRestart: NumberOfCellsSet = %" ISYM"\n", NumberOfCellsSet);
+    enzo::print("PutSinkRestart: NumberOfCellsSet = {}\n", NumberOfCellsSet);
  
   /* -------------------------------------------------------------------- */
   /* Loop over grid and project solution to parent to maintain consistency. */
@@ -251,8 +250,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
 // 		      SupernovaRestartEjectaCenter);
 //     fprintf(Outfptr, "SupernovaRestartColourField  = %" ISYM"\n",
 // 	    SupernovaRestartColourField);
-    fprintf(Outfptr, "PutSinkRestartName         = %s\n",
-	    PutSinkRestartName);
+    enzo::print(Outfptr, "PutSinkRestartName         = {}\n", PutSinkRestartName);
  
   }
  

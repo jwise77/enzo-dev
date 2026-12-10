@@ -78,9 +78,9 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
   
   for (int dim=0; dim < GridRank; dim++) 
     if (UseDrivingField && (HydroMethod < 3) && RandomForcingField[dim] == NULL) {
-      fprintf(stderr,"Driving turbulence only implemented for Hydromethod > 2 !\n");
-      fprintf(stderr,"Or turn UseDrivingField off to study decaying turbulence \n");
-      fprintf(stderr,"with this hydro solver. \n");
+      enzo::print(stderr, "Driving turbulence only implemented for Hydromethod > 2 !\n");
+      enzo::print(stderr, "Or turn UseDrivingField off to study decaying turbulence \n");
+      enzo::print(stderr, "with this hydro solver. \n");
       ERROR_MESSAGE;
       //      RandomForcingField[dim] = new float[size];
     }
@@ -102,17 +102,14 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
   }
 
   if (debug) 
-    printf("Begin generating turbulent velocity spectrum... %" ISYM " %" ISYM " %" ISYM "\n",
-	   GridDimension[0]-2*NumberOfGhostZones,
-	   GridDimension[1]-2*NumberOfGhostZones,
-	   GridDimension[2]-2*NumberOfGhostZones);
+    enzo::print("Begin generating turbulent velocity spectrum... {} {} {}\n", GridDimension[0]-2*NumberOfGhostZones, GridDimension[1]-2*NumberOfGhostZones, GridDimension[2]-2*NumberOfGhostZones);
 
   Turbulence_Generator(TurbulenceVelocity, GridDimension[0]-2*NumberOfGhostZones,
 		       GridDimension[1]-2*NumberOfGhostZones,
 		       GridDimension[2]-2*NumberOfGhostZones,
 		       4.0, 1, 5, 1,
 		       CellLeftEdge, CellWidth, seed);
-  printf("Turbulent spectrum generated\n");
+  enzo::print("Turbulent spectrum generated\n");
 
   float VelocityNormalization = 1;
 // for level > 0 grids the CloudMachNumber passed in is actuall the Velocity normalization factor
@@ -223,19 +220,19 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
     }
 
   /* Initialize driving force field = efficiency * density * velocity / t_ff*/
-  printf("UseDrivingField =%" ISYM "\n",UseDrivingField);
+  enzo::print("UseDrivingField ={}\n", UseDrivingField);
   if (UseDrivingField) {
     float k1, k2, dk;
     k1 = 3.0;
     k2 = 4.0;
     dk = 1.0;
-    printf("Begin generating driving force field ...\n");
+    enzo::print("Begin generating driving force field ...\n");
     Turbulence_Generator(DrivingField, GridDimension[0]-2*NumberOfGhostZones, 
 		       GridDimension[1]-2*NumberOfGhostZones,
 		       GridDimension[2]-2*NumberOfGhostZones, 
 			 4.0, k1, k2, dk,
 			 CellLeftEdge, CellWidth, seed);
-    printf("Driving force field generated\n");
+    enzo::print("Driving force field generated\n");
 
 
     /* Renormalize to ensure <F>=0 */

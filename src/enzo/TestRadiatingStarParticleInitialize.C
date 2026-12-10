@@ -104,24 +104,15 @@ int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
     /* read parameters */
 
-    ret += sscanf(line, "TestStarParticleDensity = %" FSYM,
-		  &TestStarParticleDensity);
-    ret += sscanf(line, "TestStarParticleEnergy = %" FSYM,
-		  &TestStarParticleEnergy);
-    ret += sscanf(line, "TestStarParticleStarMass = %" FSYM,
-		  &TestStarParticleStarMass);
-    ret += sscanf(line,"TestStarParticleStarVelocity = %" PSYM" %" PSYM" %" PSYM, 
-		  &TestStarParticleStarVelocity[0],
-		  &TestStarParticleStarVelocity[1],
-		  &TestStarParticleStarVelocity[2]);
-    ret += sscanf(line,"TestStarParticleStarPosition = %" PSYM" %" PSYM" %" PSYM, 
-		  &TestStarParticleStarPosition[0],
-		  &TestStarParticleStarPosition[1],
-		  &TestStarParticleStarPosition[2]);
+    ret += enzo::read_param(line, "TestStarParticleDensity", TestStarParticleDensity);
+    ret += enzo::read_param(line, "TestStarParticleEnergy", TestStarParticleEnergy);
+    ret += enzo::read_param(line, "TestStarParticleStarMass", TestStarParticleStarMass);
+    ret += enzo::read_param_array(line, "TestStarParticleStarVelocity", TestStarParticleStarVelocity, 3);
+    ret += enzo::read_param_array(line, "TestStarParticleStarPosition", TestStarParticleStarPosition, 3);
     
 
-    ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
-    ret += sscanf(line, "TestProblemInitialMetallicityFraction  = %" FSYM, &TestProblemData.MetallicityField_Fraction); 
+    ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
+    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction); 
 
     //ret += sscanf(line, "TestProblemInitialHIFraction  = %" FSYM, &TestProblemData.HI_Fraction);
     //ret += sscanf(line, "TestProblemInitialHIIFraction  = %" FSYM, &TestProblemData.HII_Fraction);
@@ -135,7 +126,7 @@ int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "TestStarParticle") 
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -211,20 +202,14 @@ int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
   
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "TestStarParticleDensity = %" FSYM"\n",
-	    TestStarParticleDensity);
-    fprintf(Outfptr, "TestStarParticleEnergy = %" FSYM"\n",
-	    TestStarParticleEnergy);
-    fprintf(Outfptr, "MetallicityField_Fraction = %" FSYM"\n",
-            TestProblemData.MetallicityField_Fraction);
+    enzo::print(Outfptr, "TestStarParticleDensity = {:f}\n", TestStarParticleDensity);
+    enzo::print(Outfptr, "TestStarParticleEnergy = {:f}\n", TestStarParticleEnergy);
+    enzo::print(Outfptr, "MetallicityField_Fraction = {:f}\n", TestProblemData.MetallicityField_Fraction);
   }
 
-  fprintf(stderr, "TestStarParticleDensity = %" FSYM"\n",
-	  TestStarParticleDensity);
-  fprintf(stderr, "TestStarParticleEnergy = %" FSYM"\n",
-	  TestStarParticleEnergy);
-  fprintf(stderr, "MetallicityField_Fraction = %" FSYM"\n",
-	  TestProblemData.MetallicityField_Fraction);
+  enzo::print(stderr, "TestStarParticleDensity = {:f}\n", TestStarParticleDensity);
+  enzo::print(stderr, "TestStarParticleEnergy = {:f}\n", TestStarParticleEnergy);
+  enzo::print(stderr, "MetallicityField_Fraction = {:f}\n", TestProblemData.MetallicityField_Fraction);
 
 
 

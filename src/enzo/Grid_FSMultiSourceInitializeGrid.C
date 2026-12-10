@@ -74,14 +74,14 @@ int grid::FSMultiSourceInitializeGrid(float DensityConstant,
     TimeUnits=1.0, VelocityUnits=1.0;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug) {
-    fprintf(stdout,"  Internal Unit Conversion Factors:\n");
-    fprintf(stdout,"         length = %g\n",LengthUnits);
-    fprintf(stdout,"           mass = %g\n",MassUnits);
-    fprintf(stdout,"           time = %g\n",TimeUnits);
+    enzo::print(stdout, "  Internal Unit Conversion Factors:\n");
+    enzo::print(stdout, "         length = {:g}\n", LengthUnits);
+    enzo::print(stdout, "           mass = {:g}\n", MassUnits);
+    enzo::print(stdout, "           time = {:g}\n", TimeUnits);
   }
 
   // allocate fields
@@ -109,21 +109,21 @@ int grid::FSMultiSourceInitializeGrid(float DensityConstant,
     }
     
     if (debug) {
-      printf("\n  Initializing constant fields using CGS values:\n");
-      printf("        density = %g\n",DensityConstant);
-      printf("   total energy = %g\n",TEConstant);
-      printf("     x-velocity = %g\n",VxConstant);
-      printf("     y-velocity = %g\n",VyConstant);
-      printf("     z-velocity = %g\n",VzConstant);
-      printf("      radiation = %g\n",RadConstant);
+      enzo::print("\n  Initializing constant fields using CGS values:\n");
+      enzo::print("        density = {:g}\n", DensityConstant);
+      enzo::print("   total energy = {:g}\n", TEConstant);
+      enzo::print("     x-velocity = {:g}\n", VxConstant);
+      enzo::print("     y-velocity = {:g}\n", VyConstant);
+      enzo::print("     z-velocity = {:g}\n", VzConstant);
+      enzo::print("      radiation = {:g}\n", RadConstant);
       
-      printf("Corresponding scaled values:\n");
-      printf("        density = %g\n",DensityConstant/DensityUnits);
-      printf("   total energy = %g\n",TEConstant/eUnits);
-      printf("     x-velocity = %g\n",VxConstant/VelocityUnits);
-      printf("     y-velocity = %g\n",VyConstant/VelocityUnits);
-      printf("     z-velocity = %g\n",VzConstant/VelocityUnits);
-      printf("      radiation = %g\n",RadConstant/rUnits);
+      enzo::print("Corresponding scaled values:\n");
+      enzo::print("        density = {:g}\n", DensityConstant/DensityUnits);
+      enzo::print("   total energy = {:g}\n", TEConstant/eUnits);
+      enzo::print("     x-velocity = {:g}\n", VxConstant/VelocityUnits);
+      enzo::print("     y-velocity = {:g}\n", VyConstant/VelocityUnits);
+      enzo::print("     z-velocity = {:g}\n", VzConstant/VelocityUnits);
+      enzo::print("      radiation = {:g}\n", RadConstant/rUnits);
     }
 
   } // end if NewData == TRUE
@@ -132,7 +132,7 @@ int grid::FSMultiSourceInitializeGrid(float DensityConstant,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

@@ -56,11 +56,11 @@ int grid::CreateParticleTypeGrouping(hid_t ptype_dset,
             if(err<0) ENZO_FAIL("Couldn't select hyperslab.");
             err = H5Rcreate(reference, file_id, ptype_dset_fullname, H5R_DATASET_REGION,
                             ptype_dspace);
-            if(err<0){fprintf(stderr, "dsetname: %s\n", ptype_dset_fullname);
+            if(err<0){enzo::print(stderr, "dsetname: {}\n", ptype_dset_fullname);
 ENZO_FAIL("Couldn't create reference.");}
             new_dspace = H5Screate_simple(1, TempOne, NULL);
             if(err<0) ENZO_FAIL("Couldn't create new dataspace.");
-            snprintf(dset_name, sizeof(dset_name), "AddressParticleType%02" ISYM, CurrentParticleType);
+            enzo::format_to_buf(dset_name, sizeof(dset_name), "AddressParticleType{:02d}", CurrentParticleType);
             new_dset = H5Dcreate(parent_group, dset_name, H5T_STD_REF_DSETREG, 
                             new_dspace, H5P_DEFAULT);
             if(new_dset < 0) ENZO_FAIL("Couldn't create new dataset.");

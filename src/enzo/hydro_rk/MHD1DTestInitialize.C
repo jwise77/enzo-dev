@@ -75,46 +75,29 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr,
     ret = 0;
 
     /* read parameters */
-    ret += sscanf(line, "RefineAtStart = %" ISYM, 
-		  &RefineAtStart);
-    ret += sscanf(line, "LeftVelocityX = %" FSYM,
-		  &LeftVelocityX);
-    ret += sscanf(line, "LeftVelocityY = %" FSYM,
-		  &LeftVelocityY);
-    ret += sscanf(line, "LeftVelocityZ = %" FSYM,
-		  &LeftVelocityZ);
-    ret += sscanf(line, "LeftPressure = %" FSYM, 
-		  &LeftPressure);
-    ret += sscanf(line, "LeftDensity = %" FSYM, 
-		  &LeftDensity);
-    ret += sscanf(line, "LeftBx = %" FSYM,
-		  &LeftBx);
-    ret += sscanf(line, "LeftBy = %" FSYM,
-		  &LeftBy);
-    ret += sscanf(line, "LeftBz = %" FSYM,
-		  &LeftBz);
-    ret += sscanf(line, "RightVelocityX = %" FSYM, 
-		  &RightVelocityX);
-    ret += sscanf(line, "RightVelocityY = %" FSYM, 
-		  &RightVelocityY);
-    ret += sscanf(line, "RightVelocityZ = %" FSYM,
-		  &RightVelocityZ);
-    ret += sscanf(line, "RightPressure = %" FSYM, 
-		  &RightPressure);
-    ret += sscanf(line, "RightDensity = %" FSYM,
-                  &RightDensity);
-    ret += sscanf(line, "RightBx = %" FSYM,
-		  &RightBx);
-    ret += sscanf(line, "RightBy = %" FSYM,
-		  &RightBy);
-    ret += sscanf(line, "RightBz = %" FSYM,
-		  &RightBz);
+    ret += enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    ret += enzo::read_param(line, "LeftVelocityX", LeftVelocityX);
+    ret += enzo::read_param(line, "LeftVelocityY", LeftVelocityY);
+    ret += enzo::read_param(line, "LeftVelocityZ", LeftVelocityZ);
+    ret += enzo::read_param(line, "LeftPressure", LeftPressure);
+    ret += enzo::read_param(line, "LeftDensity", LeftDensity);
+    ret += enzo::read_param(line, "LeftBx", LeftBx);
+    ret += enzo::read_param(line, "LeftBy", LeftBy);
+    ret += enzo::read_param(line, "LeftBz", LeftBz);
+    ret += enzo::read_param(line, "RightVelocityX", RightVelocityX);
+    ret += enzo::read_param(line, "RightVelocityY", RightVelocityY);
+    ret += enzo::read_param(line, "RightVelocityZ", RightVelocityZ);
+    ret += enzo::read_param(line, "RightPressure", RightPressure);
+    ret += enzo::read_param(line, "RightDensity", RightDensity);
+    ret += enzo::read_param(line, "RightBx", RightBx);
+    ret += enzo::read_param(line, "RightBy", RightBy);
+    ret += enzo::read_param(line, "RightBz", RightBz);
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "CollapseTest") 
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
   
@@ -122,14 +105,13 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   double PressureUnits = DensityUnits*pow(VelocityUnits,2);
   double MagneticUnits = sqrt(4.0*M_PI*PressureUnits);
 
-  printf("DensityUnits=%" GSYM",VelocityUnits=%" GSYM",LengthUnits=%" GSYM",TimeUnits=%" GSYM" (%" GSYM" yr),PressureUnits=%" GSYM"\n", 
-	 DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits/3.1558e7, PressureUnits);
+  enzo::print("DensityUnits={:g},VelocityUnits={:g},LengthUnits={:g},TimeUnits={:g} ({:g} yr),PressureUnits={:g}\n", DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits/3.1558e7, PressureUnits);
 
   if (UsePhysicalUnit) {
     LeftDensity /= DensityUnits;
@@ -160,7 +142,7 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr,
 						LeftBx,  RightBx,
 						LeftBy,  RightBy,
 						LeftBz,  RightBz)  == FAIL) {
-    fprintf(stderr, "Error in MHD1DTestInitializeGrid.\n");
+    enzo::print(stderr, "Error in MHD1DTestInitializeGrid.\n");
     return FAIL;
   }
 
@@ -189,9 +171,9 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr,
        and re-initialize the level after it is created. */
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
-      printf("In level %" ISYM"\n", level);
+      enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -206,7 +188,7 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr,
 						    LeftBx,  RightBx,
 						    LeftBy,  RightBy,
 						    LeftBz,  RightBz) == FAIL) {
-	  fprintf(stderr, "Error in MHD1DTestInitializeGrid.\n");
+	  enzo::print(stderr, "Error in MHD1DTestInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -221,7 +203,7 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -275,32 +257,19 @@ int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr,
   /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "RefineAtStart      = %" ISYM"\n",
-	    RefineAtStart);
-    fprintf(Outfptr, "LeftDensity       = %" FSYM"\n",
-	    LeftDensity);
-    fprintf(Outfptr, "RightDensity          = %" FSYM"\n",
-	    RightDensity);
-    fprintf(Outfptr, "LeftVelocityX = %" FSYM"\n",
-	    LeftVelocityX);
-    fprintf(Outfptr, "RightVelocityX = %" FSYM"\n",
-            RightVelocityX);
-    fprintf(Outfptr, "LeftVelocityY = %" FSYM"\n",
-	    LeftVelocityY);
-    fprintf(Outfptr, "RightVelocityY = %" FSYM"\n",
-            RightVelocityY);
-    fprintf(Outfptr, "LeftBx = %" FSYM"\n",
-	    LeftBx);
-    fprintf(Outfptr, "RightBx = %" FSYM"\n",
-	    RightBx);
-    fprintf(Outfptr, "LeftBy = %" FSYM"\n",
-	    LeftBy);
-    fprintf(Outfptr, "RightBy = %" FSYM"\n",
-	    RightBy);
-    fprintf(Outfptr, "LeftPressure = %" FSYM"\n",
-            LeftPressure);
-    fprintf(Outfptr, "RightPressure = %" FSYM"\n",
-            RightPressure);
+    enzo::print(Outfptr, "RefineAtStart      = {}\n", RefineAtStart);
+    enzo::print(Outfptr, "LeftDensity       = {:f}\n", LeftDensity);
+    enzo::print(Outfptr, "RightDensity          = {:f}\n", RightDensity);
+    enzo::print(Outfptr, "LeftVelocityX = {:f}\n", LeftVelocityX);
+    enzo::print(Outfptr, "RightVelocityX = {:f}\n", RightVelocityX);
+    enzo::print(Outfptr, "LeftVelocityY = {:f}\n", LeftVelocityY);
+    enzo::print(Outfptr, "RightVelocityY = {:f}\n", RightVelocityY);
+    enzo::print(Outfptr, "LeftBx = {:f}\n", LeftBx);
+    enzo::print(Outfptr, "RightBx = {:f}\n", RightBx);
+    enzo::print(Outfptr, "LeftBy = {:f}\n", LeftBy);
+    enzo::print(Outfptr, "RightBy = {:f}\n", RightBy);
+    enzo::print(Outfptr, "LeftPressure = {:f}\n", LeftPressure);
+    enzo::print(Outfptr, "RightPressure = {:f}\n", RightPressure);
   }
   //return FAIL;
   return SUCCESS;

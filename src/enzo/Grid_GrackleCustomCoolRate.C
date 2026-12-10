@@ -95,7 +95,7 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, float *cool_rate,
   int metal_cooling = MetalCooling;
   if (metal_cooling && !metaldens) {
     if (debug)
-      fprintf(stderr, "Warning: No metal field passed to GrackleCustomCoolRate. Not using metal cooling.\n");
+      enzo::print(stderr, "Warning: No metal field passed to GrackleCustomCoolRate. Not using metal cooling.\n");
     metal_cooling = FALSE;
   }
 
@@ -231,7 +231,7 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, float *cool_rate,
 
 #else
 
-    printf("WARNING: Calling GrackleCustomCoolRate but USE_GRACKLE is False!\n");
+    enzo::print("WARNING: Calling GrackleCustomCoolRate but USE_GRACKLE is False!\n");
     
 #endif // USE_GRACKLE
     

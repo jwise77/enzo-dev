@@ -21,7 +21,7 @@ int grid::CopyOldBaryonFieldToBaryonField()
   for (int field = 0; field < NumberOfBaryonFields; field++) {
 
     if (OldBaryonField[field] == NULL) {
-      fprintf(stderr, "OldBaryonField missing.\n");
+      enzo::print(stderr, "OldBaryonField missing.\n");
       return FAIL;
     }
 

@@ -58,12 +58,12 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
  
     if ( (Unigrid == 1) && ((ProblemType == 30) || (ProblemType == 60) || (ProblemType >= 400)) ) //AK
     {
-       printf("ZeroSUS - ZERO_UNDER_SUBGRID_FIELD && Subgrid == NULL\n");
-       printf("ZeroSUS - Unigrid: %" ISYM"\n", Unigrid);
-       printf("ZeroSUS - ProblemType: %" ISYM"\n", ProblemType);
-       printf("ZeroSUS - NumberOfBaryonFields: %" ISYM"\n", NumberOfBaryonFields);
-       printf("ZeroSUS - Zero field size: %" ISYM"\n", (int) (size*sizeof(float)));
-       printf("ZeroSUS - CAUTION - allocating bogus BaryonField size = 1\n");
+       enzo::print("ZeroSUS - ZERO_UNDER_SUBGRID_FIELD && Subgrid == NULL\n");
+       enzo::print("ZeroSUS - Unigrid: {}\n", Unigrid);
+       enzo::print("ZeroSUS - ProblemType: {}\n", ProblemType);
+       enzo::print("ZeroSUS - NumberOfBaryonFields: {}\n", NumberOfBaryonFields);
+       enzo::print("ZeroSUS - Zero field size: {}\n", (int) (size*sizeof(float)));
+       enzo::print("ZeroSUS - CAUTION - allocating bogus BaryonField size = 1\n");
        size = 1;
     }
  
@@ -147,7 +147,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
 //    printf("  ZeroSUS == ZERO_ALL_FIELDS\n");
  
     if (RandomForcing) {
-      printf("Forcing Fields will be modified (ZeroSUS == ZERO_ALL_FIELDS)\n");
+      enzo::print("Forcing Fields will be modified (ZeroSUS == ZERO_ALL_FIELDS)\n");
       WARNING_MESSAGE;
     }
  
@@ -174,7 +174,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
  
     if ( (Unigrid == 1) && ((ProblemType == 30) || (ProblemType == 60) || (ProblemType >= 400)) ) //AK
     {
-      printf("    Ignoring BaryonField Assignment!\n");
+      enzo::print("    Ignoring BaryonField Assignment!\n");
     }
     else
     {
@@ -189,7 +189,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
   }
  
   else {
-    ENZO_VFAIL("FieldsToZero = %" ISYM" not recognized.\n", FieldsToZero)
+    ENZO_VFAIL_FMT("FieldsToZero = {} not recognized.\n", FieldsToZero)
   }
  
   return SUCCESS;

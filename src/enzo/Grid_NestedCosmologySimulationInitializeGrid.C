@@ -181,12 +181,12 @@ int grid::NestedCosmologySimulationInitializeGrid(
       if ( (ParallelRootGridIO != TRUE) && (ParallelParticleIO != TRUE) )
 	{
 	  if (MyProcessorNumber == ROOT_PROCESSOR)
-        fprintf(stderr, "WARNING: ParallelRootGridIO and ParallelParticleIO are recommended for > 64 cpus to shrink data read-in time.");
+        enzo::print(stderr, "WARNING: ParallelRootGridIO and ParallelParticleIO are recommended for > 64 cpus to shrink data read-in time.");
 	}
     }
  
   char pid[MAX_TASK_TAG_SIZE];
-  sprintf(pid, "%" TASK_TAG_FORMAT"" ISYM, MyProcessorNumber);
+  enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
  
   char *logname = new char[MAX_NAME_LENGTH];
   strcpy(logname, "CSlog.");
@@ -196,8 +196,8 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
   delete [] logname;
  
-  if (io_log) fprintf(log_fptr, "\n");
-  if (io_log) fprintf(log_fptr, "Processor %" ISYM", Target processor %" ISYM"\n", MyProcessorNumber, ProcessorNumber);
+  if (io_log) enzo::print(log_fptr, "\n");
+  if (io_log) enzo::print(log_fptr, "Processor {}, Target processor {}\n", MyProcessorNumber, ProcessorNumber);
  
   // Determine if the data should be loaded in or not
   // TotalRefinement == 1 indicated the top grid
@@ -214,9 +214,9 @@ int grid::NestedCosmologySimulationInitializeGrid(
   if (ParallelRootGridIO == TRUE && TotalRefinement > 0)
     ReadData = FALSE;
  
-  if (io_log) fprintf(log_fptr, "CSIG ParallelRootGridIO = %" ISYM"\n", ParallelRootGridIO);
-  if (io_log) fprintf(log_fptr, "TotalRefinement = %" ISYM"\n", TotalRefinement);
-  if (io_log) fprintf(log_fptr, "ReadData = %" ISYM"\n", ReadData);
+  if (io_log) enzo::print(log_fptr, "CSIG ParallelRootGridIO = {}\n", ParallelRootGridIO);
+  if (io_log) enzo::print(log_fptr, "TotalRefinement = {}\n", TotalRefinement);
+  if (io_log) enzo::print(log_fptr, "ReadData = {}\n", ReadData);
  
   /* Calculate buffer Offset (same as Grid unless doing ParallelRootGridIO
      (TotalRefinement = -1 if used as a signal that we should really load
@@ -233,27 +233,27 @@ int grid::NestedCosmologySimulationInitializeGrid(
 
     if (CosmologySimulationDensityName != NULL) {
       file_id = H5Fopen(CosmologySimulationDensityName, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+      if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
       if( file_id == h5_error){ENZO_FAIL("IO Problem");}
  
       dset_id = H5Dopen(file_id, CosmologySimulationDensityName);
-      if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
       if( dset_id == h5_error){ENZO_FAIL("IO Problem");}
     } else if (CosmologySimulationParticleVelocityName != NULL) {
       file_id = H5Fopen(CosmologySimulationParticleVelocityName, 
 			H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+      if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
       if (file_id == h5_error){ENZO_FAIL("IO Problem");}
       dset_id = H5Dopen(file_id, CosmologySimulationParticleVelocityName);
-      if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
       if (dset_id == h5_error){ENZO_FAIL("IO Problem");}
     } else if (CosmologySimulationParticleVelocityNames[0] != NULL) {
       file_id = H5Fopen(CosmologySimulationParticleVelocityNames[0], 
 			H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+      if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
       if (file_id == h5_error){ENZO_FAIL("IO Problem");}
       dset_id = H5Dopen(file_id, CosmologySimulationParticleVelocityNames[0]);
-      if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
       if (dset_id == h5_error){ENZO_FAIL("IO Problem");}
     } else
       ENZO_FAIL("Cannot find initial density or particle velocity datafile"
@@ -264,27 +264,27 @@ int grid::NestedCosmologySimulationInitializeGrid(
     /* Read Rank, Dimensions, TopGridStart, TopGridEnd and TopGridDims attributes */
  
     ReadAttribute(dset_id, &field_rank_attr, "Rank", log_fptr, io_log);
-    if (io_log) fprintf(log_fptr, "RANK %" ISYM"\n", field_rank_attr);
+    if (io_log) enzo::print(log_fptr, "RANK {}\n", field_rank_attr);
  
     ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
  
     ReadAttribute(dset_id, TopGridStart, "TopGridStart", log_fptr, io_log);
-    if (io_log) fprintf(log_fptr, "TopGridStart: %" ISYM" %" ISYM" %" ISYM"\n", TopGridStart[0], TopGridStart[1], TopGridStart[2]);
+    if (io_log) enzo::print(log_fptr, "TopGridStart: {} {} {}\n", TopGridStart[0], TopGridStart[1], TopGridStart[2]);
 
     ReadAttribute(dset_id, TopGridEnd, "TopGridEnd", log_fptr, io_log);
-    if (io_log) fprintf(log_fptr, "TopGridEnd: %" ISYM" %" ISYM" %" ISYM"\n", TopGridEnd[0], TopGridEnd[1], TopGridEnd[2]);
+    if (io_log) enzo::print(log_fptr, "TopGridEnd: {} {} {}\n", TopGridEnd[0], TopGridEnd[1], TopGridEnd[2]);
  
     ReadAttribute(dset_id, TopGridDims, "TopGridDims", log_fptr, io_log);
-    if (io_log) fprintf(log_fptr, "TopGridDims: %" ISYM" %" ISYM" %" ISYM"\n", TopGridDims[0], TopGridDims[1], TopGridDims[2]);
+    if (io_log) enzo::print(log_fptr, "TopGridDims: {} {} {}\n", TopGridDims[0], TopGridDims[1], TopGridDims[2]);
 
     /* Close dataset and file. */
  
     h5_status = H5Dclose(dset_id);
-    if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+    if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
     if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
     h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+    if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
     if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
     for (dim = 0; dim < GridRank; dim++) {
@@ -315,13 +315,13 @@ int grid::NestedCosmologySimulationInitializeGrid(
     }
  
     for (dim = 0; dim < GridRank; dim++)
-      if (io_log) fprintf(log_fptr, "DDim %" ISYM " : LHS %10.4" PSYM "  RHS %10.4" PSYM "\n", dim, DomainLeftEdge[dim], DomainRightEdge[dim]);
+      if (io_log) enzo::print(log_fptr, "DDim {} : LHS {:10.4f}  RHS {:10.4f}\n", dim, DomainLeftEdge[dim], DomainRightEdge[dim]);
  
     for (dim = 0; dim < GridRank; dim++)
-      if (io_log) fprintf(log_fptr, "SDim %" ISYM " : LHS %10.4" PSYM "  RHS %10.4" PSYM "\n", dim, SubDomainLeftEdge[dim], SubDomainRightEdge[dim]);
+      if (io_log) enzo::print(log_fptr, "SDim {} : LHS {:10.4f}  RHS {:10.4f}\n", dim, SubDomainLeftEdge[dim], SubDomainRightEdge[dim]);
  
     for (dim = 0; dim < GridRank; dim++)
-      if (io_log) fprintf(log_fptr, "GDim %" ISYM " : LHS %10.4" PSYM "  RHS %10.4" PSYM "\n", dim, GridLeftEdge[dim], GridRightEdge[dim]);
+      if (io_log) enzo::print(log_fptr, "GDim {} : LHS {:10.4f}  RHS {:10.4f}\n", dim, GridLeftEdge[dim], GridRightEdge[dim]);
  
   } // end: if (ParallelRootGridIO == TRUE && TotalRefinement < 0)
  
@@ -334,7 +334,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
     for (dim = 0; dim < GridRank; dim++)
     Offset[dim] = nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/CellWidth[dim][0]);
   */
-  if (io_log) fprintf(log_fptr, "CSIG Offsets %" ISYM" %" ISYM" %" ISYM"\n", Offset[0], Offset[1], Offset[2]);
+  if (io_log) enzo::print(log_fptr, "CSIG Offsets {} {} {}\n", Offset[0], Offset[1], Offset[2]);
  
  
   level = (InitialGridNumber > 0) ? 
@@ -400,7 +400,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
     if (WritePotential)
       FieldType[NumberOfBaryonFields++] = GravPotential;
     if(STARMAKE_METHOD(COLORED_POP3_STAR)){
-      fprintf(stderr, "Initializing Forbidden Refinement color field\n");
+      enzo::print(stderr, "Initializing Forbidden Refinement color field\n");
       FieldType[ForbidNum = NumberOfBaryonFields++] = ForbiddenRefinement;
     }
     if(ShockMethod){
@@ -455,14 +455,14 @@ int grid::NestedCosmologySimulationInitializeGrid(
       // Allocate space for the fields ONLY if ReadData is TRUE!
      
       if (ReadData == TRUE) {
-	if (io_log) fprintf(log_fptr, "Allocate %" ISYM" fields, %" ISYM" floats per field\n", NumberOfBaryonFields, size);
+	if (io_log) enzo::print(log_fptr, "Allocate {} fields, {} floats per field\n", NumberOfBaryonFields, size);
 	for (dim=0; dim < GridRank; dim++) {
-	  if (io_log) fprintf(log_fptr, "  Field dim %" ISYM" size %" ISYM"\n", dim, GridDimension[dim]);
+	  if (io_log) enzo::print(log_fptr, "  Field dim {} size {}\n", dim, GridDimension[dim]);
 	}
       }
  
       if (ReadData == TRUE && debug)
-	printf("Allocating %" ISYM" baryon fields of size %" ISYM"\n", NumberOfBaryonFields, size);
+	enzo::print("Allocating {} baryon fields of size {}\n", NumberOfBaryonFields, size);
  
       if (ReadData == TRUE)
         this->AllocateGrids();
@@ -499,7 +499,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
     ENZO_FAIL("Error reading FDM density.\n");
     } 
 
-  fprintf(stderr, "Successfully Read Wave Function.\n" );
+  enzo::print(stderr, "Successfully Read Wave Function.\n");
   }
  
  
@@ -545,7 +545,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	  if (READFILE(CosmologySimulationVelocityNames[dim], GridRank,
 		       GridDimension, GridStartIndex, GridEndIndex, Offset,
 		       BaryonField[vel+dim], &tempbuffer, idim, ndim) == FAIL) {
-	    ENZO_VFAIL("Error reading velocity field %" ISYM".\n", dim)
+	    ENZO_VFAIL_FMT("Error reading velocity field {}.\n", dim)
 	  }
 	} // ENDFOR dim
       } // ENDIF grid velocities
@@ -641,8 +641,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 
 	if (StringKick > 0.) { // gives only baryons a uniform kick velocity in x direction
 	  // models http://adsabs.harvard.edu/abs/2010PhRvD..82h3520T
-	  printf("adding string kick %" FSYM" %" FSYM"\n", StringKick, 
-		 StringKick/VelocityUnits*1e5);
+	  enzo::print("adding string kick {:f} {:f}\n", StringKick, StringKick/VelocityUnits*1e5);
 	  int dim0 = vel + StringKickDimension;
 	  int dim1 = vel + (StringKickDimension+1) % GridRank;
 	  int dim2 = vel + (StringKickDimension+2) % GridRank;
@@ -742,8 +741,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 		 &TempInt, TempIntArray, &NSeg, &LSeg, log_fptr);
  
 	if (TempInt != 1) {
-	  ENZO_VFAIL("Rank (%" ISYM") is not one in file %s.\n", TempInt,
-		  CosmologySimulationParticlePositionName)
+	  ENZO_VFAIL_FMT("Rank ({}) is not one in file {}.\n", TempInt, CosmologySimulationParticlePositionName)
 	}
  
 	/* If doing parallel root grid IO then read in the full list of particle
@@ -794,7 +792,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	  enzo_layout[idim] = mpi_layout[GridRank-1-idim];
 
 	if (MyProcessorNumber == ROOT_PROCESSOR) {
-	  fprintf(stderr, "ENZO_layout %" ISYM" x %" ISYM" x %" ISYM"\n", enzo_layout[0], enzo_layout[1], enzo_layout[2]);
+	  enzo::print(stderr, "ENZO_layout {} x {} x {}\n", enzo_layout[0], enzo_layout[1], enzo_layout[2]);
 	}
 
 	/* This calculates the I,J,K index of the particle region to read in
@@ -809,11 +807,11 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	//    M = ((I*B*CC) + J*CC) + K;
 	M = ((K*B*A) + J*A) + I;
  
-	if (io_log) fprintf(log_fptr, "ABC %" ISYM" %" ISYM" %" ISYM";  IJK %" ISYM" %" ISYM" %" ISYM";  M = %" ISYM"\n", A,B,CC,I,J,K,M);
+	if (io_log) enzo::print(log_fptr, "ABC {} {} {};  IJK {} {} {};  M = {}\n", A, B, CC, I, J, K, M);
  
-	sprintf(pid, "%" TASK_TAG_FORMAT"" ISYM, M);
+	enzo::format_to_buf(pid, "{:04d}", M);
  
-	printf("PreSortedParticles - ParallelRootGridIO\n");
+	enzo::print("PreSortedParticles - ParallelRootGridIO\n");
 
 	/* Generate names for ring particle files. */
  
@@ -862,8 +860,8 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	if (lex > 0)
 	  strcat(PType, Extension);
  
-	if (io_log) fprintf(log_fptr, "Proc %" ISYM" reads particle grid %s\n", MyProcessorNumber, PPos);
-	if (io_log) fprintf(log_fptr, "Proc %" ISYM" reads particle grid %s\n", MyProcessorNumber, PVel);
+	if (io_log) enzo::print(log_fptr, "Proc {} reads particle grid {}\n", MyProcessorNumber, PPos);
+	if (io_log) enzo::print(log_fptr, "Proc {} reads particle grid {}\n", MyProcessorNumber, PVel);
  
 	if ( fln-ext > 0 )
 	  delete [] Extension;
@@ -871,12 +869,12 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	// Read attributes for parallel particle I/O
  
 	file_id = H5Fopen(PPos, H5F_ACC_RDONLY, H5P_DEFAULT);
-	fprintf(stderr, "H5Fopen %s on proc %" ISYM " status %ld\n", PPos, MyProcessorNumber, file_id);
-	if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+	enzo::print(stderr, "H5Fopen {} on proc {} status {}\n", PPos, MyProcessorNumber, file_id);
+	if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
 	if( file_id == h5_error){ENZO_FAIL("IO Problem");}
  
 	dset_id = H5Dopen(file_id, PPos);
-	if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+	if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	if( dset_id == h5_error ){ENZO_FAIL("IO Problem");}
 
 	ReadAttribute(dset_id, &NumSortedParticles, "NumberOfParticles", log_fptr, io_log);
@@ -884,11 +882,11 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	ReadAttribute(dset_id, &TotParticleCount, "TotalParticleCount", log_fptr, io_log);
  
 	h5_status = H5Dclose(dset_id);
-	if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+	if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
 	if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	h5_status = H5Fclose(file_id);
-	if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+	if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
 	if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	if ( TotParticleCount != TotalParticleCount )
@@ -900,16 +898,16 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
 	// Allocate space for the particles
  
-	printf("Calling AllocateNewParticles with %" ISYM"\n", NumberOfParticles);
+	enzo::print("Calling AllocateNewParticles with {}\n", NumberOfParticles);
  
 	this->AllocateNewParticles(NumberOfParticles);
  
 	// Allocate 32- or 64-bit buffer for ring input
  
-	if (io_log) fprintf(log_fptr, "Allocate %" ISYM" inits_type for RingTemp\n", NumberOfParticles);
+	if (io_log) enzo::print(log_fptr, "Allocate {} inits_type for RingTemp\n", NumberOfParticles);
 
 	if (debug)
-	  printf("Allocating %" ISYM" (NumberOfParticles)\n",NumberOfParticles);
+	  enzo::print("Allocating {} (NumberOfParticles)\n", NumberOfParticles);
  
 	// Allocate buffer for floating point particle data
  
@@ -944,11 +942,11 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	    // 1D memory model
  
 	    mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-	    if (io_log) fprintf(log_fptr, "H5Screate mem_dsp_id: %ld\n", mem_dsp_id);
+	    if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
 	    if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
 	      
 	    h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-	    if (io_log) fprintf(log_fptr, "H5Sselect mem slab: %d\n", h5_status);
+	    if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
 	    if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	    // Data in the file is (1+Rank)D with Npart components per grid point.
@@ -967,42 +965,42 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	      slab_count[1] = 1;
  
 	    file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
-	    if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+	    if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	    if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
 	    
 	    h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-	    if (io_log) fprintf(log_fptr, "H5Sselect file slab: %d\n", h5_status);
+	    if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
 	    if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	    file_id = H5Fopen(PPos, H5F_ACC_RDWR, H5P_DEFAULT);
-	    fprintf(stderr, "H5Fopen %s on proc %" ISYM " status %ld\n", PPos, MyProcessorNumber, file_id);
-	    if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+	    enzo::print(stderr, "H5Fopen {} on proc {} status {}\n", PPos, MyProcessorNumber, file_id);
+	    if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
 	    if( file_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	    dset_id =  H5Dopen(file_id, PPos);
-	    if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+	    if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	    if( dset_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	    if ( NumSortedParticles > 0 ) {
 	      h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) RingTemp);
-	      if (io_log) fprintf(log_fptr, "H5Dread: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
 	    }
  
 	    h5_status = H5Dclose(dset_id);
-	    if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+	    if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
 	    if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	    h5_status = H5Sclose(mem_dsp_id);
-	    if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+	    if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
 	    if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	    h5_status = H5Sclose(file_dsp_id);
-	    if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+	    if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
 	    if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	    h5_status = H5Fclose(file_id);
-	    if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+	    if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
 	    if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	    // Convert to FLOAT
@@ -1044,11 +1042,11 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	      // 1D memory model
  
 	      mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-	      if (io_log) fprintf(log_fptr, "H5Screate mem_dsp_id: %ld\n", mem_dsp_id);
+	      if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
 	      if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-	      if (io_log) fprintf(log_fptr, "H5Sselect mem slab: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      // Data in the file is (1+Rank)D with Npart components per grid point.
@@ -1069,43 +1067,43 @@ int grid::NestedCosmologySimulationInitializeGrid(
 		}
  
 	      file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
-	      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+	      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	      if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-	      if (io_log) fprintf(log_fptr, "H5Sselect file slab: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      file_id = H5Fopen(PVel, H5F_ACC_RDWR, H5P_DEFAULT);
-	      fprintf(stderr, "H5Fopen %s on proc %" ISYM " status %ld\n", PVel, MyProcessorNumber, file_id);
-	      if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+	      enzo::print(stderr, "H5Fopen {} on proc {} status {}\n", PVel, MyProcessorNumber, file_id);
+	      if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
 	      if( file_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      dset_id =  H5Dopen(file_id, PVel);
-	      if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+	      if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	      if( file_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      if ( NumSortedParticles > 0 )
 		{
 		  h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) RingTemp);
-		  if (io_log) fprintf(log_fptr, "H5Dread: %d\n", h5_status);
+		  if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 		  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
 		}
  
 	      h5_status = H5Dclose(dset_id);
-	      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      h5_status = H5Sclose(mem_dsp_id);
-	      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      h5_status = H5Sclose(file_dsp_id);
-	      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      h5_status = H5Fclose(file_id);
-	      if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	      // Convert to float
@@ -1149,11 +1147,11 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	  // 1D memory model
  
 	  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-	  if (io_log) fprintf(log_fptr, "H5Screate mem_dsp_id: %ld\n", mem_dsp_id);
+	  if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
 	  if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-	  if (io_log) fprintf(log_fptr, "H5Sselect mem slab: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  // Data in the file is (1+Rank)D with Npart components per grid point.
@@ -1174,42 +1172,42 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	    }
  
 	  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
-	  if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+	  if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	  if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
 
 	  h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-	  if (io_log) fprintf(log_fptr, "H5Sselect file slab: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  file_id = H5Fopen(PMass, H5F_ACC_RDWR, H5P_DEFAULT);
-	  if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+	  if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
 	  if( file_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  dset_id =  H5Dopen(file_id, PMass);
-	  if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+	  if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	  if( file_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  if ( NumSortedParticles > 0 )
 	    {
 	      h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) RingTemp);
-	      if (io_log) fprintf(log_fptr, "H5Dread: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
 	    }
 
 	  h5_status = H5Dclose(dset_id);
-	  if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
 
 	  h5_status = H5Sclose(mem_dsp_id);
-	  if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
 
 	  h5_status = H5Sclose(file_dsp_id);
-	  if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
 
 	  h5_status = H5Fclose(file_id);
-	  if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
 
 	  // Convert to float
@@ -1250,11 +1248,11 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	  // 1D memory model
  
 	  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
-	  if (io_log) fprintf(log_fptr, "H5Screate mem_dsp_id: %ld\n", mem_dsp_id);
+	  if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
 	  if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-	  if (io_log) fprintf(log_fptr, "H5Sselect mem slab: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  // Data in the file is (1+Rank)D with Npart components per grid point.
@@ -1275,42 +1273,42 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	    }
  
 	  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
-	  if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+	  if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	  if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
-	  if (io_log) fprintf(log_fptr, "H5Sselect file slab: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  file_id = H5Fopen(PType, H5F_ACC_RDWR, H5P_DEFAULT);
-	  if (io_log) fprintf(log_fptr, "H5Fopen id: %ld\n", file_id);
+	  if (io_log) enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
 	  if( file_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  dset_id =  H5Dopen(file_id, PType);
-	  if (io_log) fprintf(log_fptr, "H5Dopen id: %ld\n", dset_id);
+	  if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	  if( file_id == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  if ( NumSortedParticles > 0 )
 	    {
 	      h5_status = H5Dread(dset_id, int_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) IntRingTemp);
-	      if (io_log) fprintf(log_fptr, "H5Dread: %d\n", h5_status);
+	      if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
 	    }
  
 	  h5_status = H5Dclose(dset_id);
-	  if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  h5_status = H5Sclose(mem_dsp_id);
-	  if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  h5_status = H5Sclose(file_dsp_id);
-	  if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  h5_status = H5Fclose(file_id);
-	  if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+	  if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
 	  // Convert to float
@@ -1322,7 +1320,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
 	}
 
-	printf("De-allocate (TotalParticleCount)\n");
+	enzo::print("De-allocate (TotalParticleCount)\n");
  
 	delete [] RingTemp;
 	delete [] IntRingTemp;
@@ -1348,11 +1346,11 @@ int grid::NestedCosmologySimulationInitializeGrid(
 
 	// For regular IO (parallel or non-parallel)
       
-	printf("Standard Parallel or Serial I/O\n");
+	enzo::print("Standard Parallel or Serial I/O\n");
  
 	// This code currently used in reading nested grids below top
  
-	if (io_log) fprintf(log_fptr, "CSIG Parallel/Serial I/O\n");
+	if (io_log) enzo::print(log_fptr, "CSIG Parallel/Serial I/O\n");
  
 	if (ParallelRootGridIO == TRUE && ReadData) {
 
@@ -1362,8 +1360,8 @@ int grid::NestedCosmologySimulationInitializeGrid(
 
 	  Start[0] = nint(double(MyProcessorNumber)*double(TotalParticleCount)/double(NumberOfProcessors));
 	  End[0] = nint(double(MyProcessorNumber+1)*double(TotalParticleCount)/double(NumberOfProcessors)) - 1;
-	  printf("P(%" ISYM "): ParticleCount = %" ISYM "\n", MyProcessorNumber, TotalParticleCount);
-	  printf("P(%" ISYM "): reading particles %" ISYM " to %" ISYM "\n", MyProcessorNumber, Start[0], End[0]);
+	  enzo::print("P({}): ParticleCount = {}\n", MyProcessorNumber, TotalParticleCount);
+	  enzo::print("P({}): reading particles {} to {}\n", MyProcessorNumber, Start[0], End[0]);
 
 	  if (MyProcessorNumber+1 == NumberOfProcessors)
 	    assert (End[0]+1 == TotalParticleCount);
@@ -1397,12 +1395,12 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	for (dim = 0; dim < GridRank; dim++) {
 	  if (READFILE(CosmologySimulationParticlePositionName, 1, Dim,
 		       Start, End, Offset, NULL, &tempbuffer, dim, 3) == FAIL) {
-	    ENZO_VFAIL("Error reading particle position %" ISYM".\n", dim)
+	    ENZO_VFAIL_FMT("Error reading particle position {}.\n", dim)
 	  }
 	  for (i = 0; i < NumberOfParticles; i++)
 	    ParticlePosition[dim][i] = FLOAT(tempbuffer[i]);
  
-	  if (io_log) fprintf(log_fptr, "De-Allocate [] tempbuffer for dim = %" ISYM"\n", dim);
+	  if (io_log) enzo::print(log_fptr, "De-Allocate [] tempbuffer for dim = {}\n", dim);
  
 	  delete [] tempbuffer;
 	}
@@ -1413,7 +1411,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	  for (dim = 0; dim < GridRank; dim++) {
 	    if (READFILE(CosmologySimulationParticleVelocityName, 1, Dim,
 			 Start, End, Offset, ParticleVelocity[dim], &tempbuffer, dim, 3) == FAIL) {
-	      ENZO_VFAIL("Error reading particle velocity %" ISYM".\n", dim)
+	      ENZO_VFAIL_FMT("Error reading particle velocity {}.\n", dim)
 	    }
 	    //        fcol(ParticleVelocity[dim], NumberOfParticles, 10, log_fptr);
 	  }
@@ -1475,15 +1473,14 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	  // being caused)
 	  if( ((ParallelParticleIO == TRUE) || (ParallelRootGridIO == TRUE)) &&
 	      MyProcessorNumber == ROOT_PROCESSOR) {
-	    fprintf(stderr,"\n\n\n*********************************************\n");
-	    fprintf(stderr,"NestedCosmologySimulationInitializeGrid: WARNING!\n");
-	    fprintf(stderr,"ParallelParticleIO or ParallelRootGridIO are ON and\n");
-	    fprintf(stderr,"you are not manually setting particle mass.  You want\n");
-	    fprintf(stderr,"to double-check that particle masses are being \n");
-	    fprintf(stderr,"calculated correctly!\n");
-	    fprintf(stderr,"Your particle mass is being calculated as:  %" GSYM"\n",
-		    UniformParticleMass);
-	    fprintf(stderr,"\n*********************************************\n\n\n");
+	    enzo::print(stderr, "\n\n\n*********************************************\n");
+	    enzo::print(stderr, "NestedCosmologySimulationInitializeGrid: WARNING!\n");
+	    enzo::print(stderr, "ParallelParticleIO or ParallelRootGridIO are ON and\n");
+	    enzo::print(stderr, "you are not manually setting particle mass.  You want\n");
+	    enzo::print(stderr, "to double-check that particle masses are being \n");
+	    enzo::print(stderr, "calculated correctly!\n");
+	    enzo::print(stderr, "Your particle mass is being calculated as:  {:g}\n", UniformParticleMass);
+	    enzo::print(stderr, "\n*********************************************\n\n\n");
 	  }
 
 	} else {
@@ -1491,9 +1488,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	  UniformParticleMass *= CosmologySimulationManualParticleMassRatio;
 
 	  if (debug) {
-	    printf("Particle mass ratio is: %" GSYM" so particle mass is %" GSYM"\n",
-		   CosmologySimulationManualParticleMassRatio,
-		   UniformParticleMass);
+	    enzo::print("Particle mass ratio is: {:g} so particle mass is {:g}\n", CosmologySimulationManualParticleMassRatio, UniformParticleMass);
 	    fflush(stdout);
 	  }
 	}
@@ -1502,8 +1497,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	// Set all particle masses to this value
  
 	if (debug) 
-	  printf("NestedCosmologySimulationInitializeGrid: particle mass = %" GSYM"\n",
-		 UniformParticleMass);
+	  enzo::print("NestedCosmologySimulationInitializeGrid: particle mass = {:g}\n", UniformParticleMass);
  
 	for (i = 0; i < NumberOfParticles; i++)
 	  ParticleMass[i] = UniformParticleMass;
@@ -1540,7 +1534,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	} else {
 	  for (i = 0; i < NumberOfParticles; i++)
 	    ParticleNumber[i] = CurrentParticleNumber + i + Offset[0]; // Unique ID's calculated here!
-          printf("P(%" ISYM "): CurrentParticleNumber = %" PISYM "  Offset = %" ISYM "\n", MyProcessorNumber, CurrentParticleNumber, Offset[0]);
+          enzo::print("P({}): CurrentParticleNumber = {}  Offset = {}\n", MyProcessorNumber, CurrentParticleNumber, Offset[0]);
 	  CurrentParticleNumber += TotalParticleCount; // set this so the calling routine knows the total number of particles on this level
 	}
       } else {

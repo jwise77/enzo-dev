@@ -58,7 +58,7 @@ int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[],
     double time3 = ReturnWallTime();
     if (HydroTimeUpdate_CUDA(Prim, GridDimension, GridStartIndex, GridEndIndex, GridRank,
 		      	      dtdx, dtFixed) == FAIL) {
-      printf("RK2: MHDTimeUpdate_CUDA failed.\n");
+      enzo::print("RK2: MHDTimeUpdate_CUDA failed.\n");
       return FAIL;
     }
     
@@ -139,7 +139,7 @@ int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[],
 
   if (this->UpdatePrim(dU, 0.5, 0.5) == FAIL) {
     // fall back to zero order scheme
-    printf("Falling back to zero order at RK 2nd step\n");
+    enzo::print("Falling back to zero order at RK 2nd step\n");
 
     this->CopyOldBaryonFieldToBaryonField();
     // change species from density to mass fraction
@@ -157,7 +157,7 @@ int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[],
     }
     this->SourceTerms(dU, MinimumSupportEnergyCoefficient);
     if (this->UpdatePrim(dU, 0.5, 0.5) == FAIL) {
-      printf("Fallback failed, give up...\n");
+      enzo::print("Fallback failed, give up...\n");
       return FAIL;
     }
     return FAIL;

@@ -61,7 +61,7 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
   /* Error check. */
  
   if (!SelfGravity)
-    fprintf(stderr, "TestGravitySphere: gravity is off!?!");
+    enzo::print(stderr, "TestGravitySphere: gravity is off!?!");
  
   /* set default parameters */
  
@@ -86,31 +86,21 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
  
     /* read parameters */
  
-    ret += sscanf(line, "TestGravitySphereInteriorDensity = %" FSYM,
-		  &TestGravitySphereInteriorDensity);
-    ret += sscanf(line, "TestGravitySphereExteriorDensity = %" FSYM,
-		  &TestGravitySphereExteriorDensity);
-    ret += sscanf(line, "TestGravitySphereRadius = %" FSYM,
-		  &TestGravitySphereRadius);
-    ret += sscanf(line, "TestGravitySphereType = %" ISYM,
-		  &TestGravitySphereType);
-    ret += sscanf(line, "TestGravitySphereSubgridLeft = %" PSYM,
-		  &TestGravitySphereSubgridLeft);
-    ret += sscanf(line, "TestGravitySphereSubgridRight = %" PSYM,
-		  &TestGravitySphereSubgridRight);
-    ret += sscanf(line, "TestGravitySphereUseBaryons = %" ISYM,
-		  &TestGravitySphereUseBaryons);
-    ret += sscanf(line, "TestGravitySphereRefineAtStart = %" ISYM,
-		  &TestGravitySphereRefineAtStart);
-    ret += sscanf(line, "TestGravitySphereCenter = %" PSYM" %" PSYM" %" PSYM,
-		  TestGravitySphereCenter, TestGravitySphereCenter+1,
-		  TestGravitySphereCenter+2);
+    ret += enzo::read_param(line, "TestGravitySphereInteriorDensity", TestGravitySphereInteriorDensity);
+    ret += enzo::read_param(line, "TestGravitySphereExteriorDensity", TestGravitySphereExteriorDensity);
+    ret += enzo::read_param(line, "TestGravitySphereRadius", TestGravitySphereRadius);
+    ret += enzo::read_param(line, "TestGravitySphereType", TestGravitySphereType);
+    ret += enzo::read_param(line, "TestGravitySphereSubgridLeft", TestGravitySphereSubgridLeft);
+    ret += enzo::read_param(line, "TestGravitySphereSubgridRight", TestGravitySphereSubgridRight);
+    ret += enzo::read_param(line, "TestGravitySphereUseBaryons", TestGravitySphereUseBaryons);
+    ret += enzo::read_param(line, "TestGravitySphereRefineAtStart", TestGravitySphereRefineAtStart);
+    ret += enzo::read_param_array(line, "TestGravitySphereCenter", TestGravitySphereCenter, 3);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "TestGravitySphere")
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -261,23 +251,15 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "TestGravitySphereInteriorDensity   = %" FSYM"\n",
-	    TestGravitySphereInteriorDensity);
-    fprintf(Outfptr, "TestGravitySphereExteriorDensity   = %" FSYM"\n",
-	    TestGravitySphereExteriorDensity);
-    fprintf(Outfptr, "TestGravitySphereRadius            = %" FSYM"\n",
-	    TestGravitySphereRadius);
-    fprintf(Outfptr, "TestGravitySphereType              = %" ISYM"\n",
-	    TestGravitySphereType);
-    fprintf(Outfptr, "TestGravitySphereSubgridLeft       = %" GOUTSYM"\n",
-	    TestGravitySphereSubgridLeft);
-    fprintf(Outfptr, "TestGravitySphereSubgridRight      = %" GOUTSYM"\n",
-	    TestGravitySphereSubgridRight);
-    fprintf(Outfptr, "TestGravitySphereUseBaryons        = %" ISYM"\n",
-	    TestGravitySphereUseBaryons);
-    fprintf(Outfptr, "TestGravitySphereRefineAtStart     = %" ISYM"\n",
-	    TestGravitySphereRefineAtStart);
-    fprintf(Outfptr, "TestGravitySphereCenter            = ");
+    enzo::print(Outfptr, "TestGravitySphereInteriorDensity   = {:f}\n", TestGravitySphereInteriorDensity);
+    enzo::print(Outfptr, "TestGravitySphereExteriorDensity   = {:f}\n", TestGravitySphereExteriorDensity);
+    enzo::print(Outfptr, "TestGravitySphereRadius            = {:f}\n", TestGravitySphereRadius);
+    enzo::print(Outfptr, "TestGravitySphereType              = {}\n", TestGravitySphereType);
+    enzo::print(Outfptr, "TestGravitySphereSubgridLeft       = {}\n", enzo::full_prec(TestGravitySphereSubgridLeft));
+    enzo::print(Outfptr, "TestGravitySphereSubgridRight      = {}\n", enzo::full_prec(TestGravitySphereSubgridRight));
+    enzo::print(Outfptr, "TestGravitySphereUseBaryons        = {}\n", TestGravitySphereUseBaryons);
+    enzo::print(Outfptr, "TestGravitySphereRefineAtStart     = {}\n", TestGravitySphereRefineAtStart);
+    enzo::print(Outfptr, "TestGravitySphereCenter            = ");
     WriteListOfFloats(Outfptr, MetaData.TopGridRank, TestGravitySphereCenter);
   }
  

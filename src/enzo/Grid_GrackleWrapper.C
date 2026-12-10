@@ -288,7 +288,7 @@ int grid::GrackleWrapper()
   /* Call the chemistry solver. */
 
   if (solve_chemistry(&grackle_units, &my_fields, (double) dt_cool) == FAIL){
-    fprintf(stderr, "Error in Grackle solve_chemistry.\n");
+    enzo::print(stderr, "Error in Grackle solve_chemistry.\n");
     return FAIL;
   }
 

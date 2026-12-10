@@ -149,9 +149,7 @@ int grid::ConductHeat(){
   	  e[idx] += dedt[idx]*dtSubcycle;
 
 	  if (e[idx]<0) {
-	    ENZO_VFAIL("Grid_ConductHeat: e=%g dedt=%g (eold=%g) i,j,k=%" ISYM ",%" ISYM ",%" ISYM "  dtFixed,dtSub: %e, %e\n", 
-		       e[ELT(i,j,k)],dedt[idx], eold, i,j,k,
-		       dtFixed, dtSubcycle);
+	    ENZO_VFAIL_FMT("Grid_ConductHeat: e={:g} dedt={:g} (eold={:g}) i,j,k={},{},{}  dtFixed,dtSub: {:e}, {:e}\n", e[ELT(i,j,k)], dedt[idx], eold, i, j, k, dtFixed, dtSubcycle);
 	  }
 
 	  // energy needs to be updated here if hydro is PPM or MHD
@@ -178,7 +176,7 @@ int grid::ConductHeat(){
 
   } // while(dtSoFar < dtFixed)
 
-  if(debug1) printf("Grid::ConductHeat:  Nsubcycles = %" ISYM"\n",Nsub);
+  if(debug1) enzo::print("Grid::ConductHeat:  Nsubcycles = {}\n", Nsub);
 
   if((HydroMethod==PPM_DirectEuler && DualEnergyFormalism==0) || ( UseMHD ))
     delete [] e;

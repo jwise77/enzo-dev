@@ -84,7 +84,7 @@ int grid::GadgetCoolingTime(float *d, float *e, float *ge,
                  float *gamma)
 {
   
-  if(debug) printf("In GadgetCoolingTime\n");
+  if(debug) enzo::print("In GadgetCoolingTime\n");
 
   /* local variables */
   int i,j,k;
@@ -101,10 +101,8 @@ int grid::GadgetCoolingTime(float *d, float *e, float *ge,
 
   GadgetIonizeParamsTable(redshift);
 
-  if(debug) printf("GadgetCoolingTime: loop from %" ISYM" %" ISYM" %" ISYM" to %" ISYM" %" ISYM" %" ISYM"\n",
-		   (*is),(*js),(*ks),(*ie),(*je),(*ke) );
-  if(debug) printf("GadgetCoolingTime: grid dims %" ISYM" %" ISYM" %" ISYM"\n",
-		   (*in),(*jn),(*kn));
+  if(debug) enzo::print("GadgetCoolingTime: loop from {} {} {} to {} {} {}\n", (*is), (*js), (*ks), (*ie), (*je), (*ke));
+  if(debug) enzo::print("GadgetCoolingTime: grid dims {} {} {}\n", (*in), (*jn), (*kn));
 
 
   /* set first guess for electron fraction to be 1% and set a pointer to it. */

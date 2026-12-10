@@ -137,20 +137,20 @@ int grid::TestOrbitInitializeGrid(int NumberOfTestParticles,
     /* JRT 09/13/06  */
   }
 
-  printf("The particle masses are:\n");
-  printf("   (central)   %e\n",ParticleMass[0]);
-  printf("   (test)      %e\n",ParticleMass[1]);
+  enzo::print("The particle masses are:\n");
+  enzo::print("   (central)   {:e}\n", ParticleMass[0]);
+  enzo::print("   (test)      {:e}\n", ParticleMass[1]);
 
-  printf("The particle positions are:\n");
-  printf("  (central)   %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",ParticlePosition[0][0],ParticlePosition[1][0],ParticlePosition[2][0] );
-  printf("  (test)      %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",ParticlePosition[0][1],ParticlePosition[1][1],ParticlePosition[2][1] );
+  enzo::print("The particle positions are:\n");
+  enzo::print("  (central)   {} {} {}\n", enzo::full_prec(ParticlePosition[0][0]), enzo::full_prec(ParticlePosition[1][0]), enzo::full_prec(ParticlePosition[2][0]));
+  enzo::print("  (test)      {} {} {}\n", enzo::full_prec(ParticlePosition[0][1]), enzo::full_prec(ParticlePosition[1][1]), enzo::full_prec(ParticlePosition[2][1]));
 
-  printf("The particle velocities are:\n");
-  printf("  (central)   %e %e %e\n",ParticleVelocity[0][0],ParticleVelocity[1][0],ParticleVelocity[2][0] );
-  printf("  (test)      %e %e %e\n",ParticleVelocity[0][1],ParticleVelocity[1][1],ParticleVelocity[2][1] );
+  enzo::print("The particle velocities are:\n");
+  enzo::print("  (central)   {:e} {:e} {:e}\n", ParticleVelocity[0][0], ParticleVelocity[1][0], ParticleVelocity[2][0]);
+  enzo::print("  (test)      {:e} {:e} {:e}\n", ParticleVelocity[0][1], ParticleVelocity[1][1], ParticleVelocity[2][1]);
 
   if(UseBaryons)
-    printf("\n    ** Baryon fields have been turned on! **\n");
+    enzo::print("\n    ** Baryon fields have been turned on! **\n");
 
   fflush(stdout);
 

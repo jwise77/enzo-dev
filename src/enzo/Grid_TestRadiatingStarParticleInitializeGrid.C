@@ -143,7 +143,7 @@ int grid::TestRadiatingStarParticleInitializeGrid(float TestStarParticleStarMass
   NumberOfParticles = 1;
   NumberOfParticleAttributes = 4;
   this->AllocateNewParticles(NumberOfParticles);
-  printf("Allocated %" ISYM " particles\n", NumberOfParticles);
+  enzo::print("Allocated {} particles\n", NumberOfParticles);
  
   /* Set up the baryon field. */ 
    /* compute size of fields */
@@ -259,7 +259,7 @@ if (MultiSpecies) {
 
   CentralMass = TestStarParticleStarMass*SolarMass* pow(LengthUnits*CellWidth[0][0],-3.0)/DensityUnits;
   
-  printf("Central Mass: %f \n",CentralMass);
+  enzo::print("Central Mass: {:f} \n", CentralMass);
 
   /* Set particle IDs and types */
 

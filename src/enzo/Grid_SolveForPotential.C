@@ -132,9 +132,9 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime)
 			GravitySmooth) == FAIL) {
       ENZO_FAIL("Error in MultigridDriver.\n");
     }
-    printf("%" ISYM" %" GSYM"\n", iteration, norm/mean);
+    enzo::print("{} {:g}\n", iteration, norm/mean);
     if (iteration++ > MAX_ITERATION) {
-      ENZO_VFAIL("exceeding iteration count (%" ISYM")\n", iteration)
+      ENZO_VFAIL_FMT("exceeding iteration count ({})\n", iteration)
     }
   }
 #endif /* UNUSED */
@@ -147,7 +147,7 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime)
 #ifdef POTENTIALDEBUGOUTPUT
   for (int i=0;i<GridDimension[0]; i++) {
     int igrid = GRIDINDEX_NOGHOST(i,(GridEndIndex[0]+GridStartIndex[0])/2,(GridEndIndex[0]+GridStartIndex[0])/2);
-    printf("i: %" ISYM " \t SolvedSub %g\n", i, PotentialField[igrid]);
+    enzo::print("i: {} \t SolvedSub {:g}\n", i, PotentialField[igrid]);
   }
   float maxPot=-1e30, minPot=1e30;    
   float maxGM=-1e30, minGM=1e30;
@@ -157,8 +157,8 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime)
     maxGM = max(maxGM,GravitatingMassField[i]);
     minGM = min(minGM,GravitatingMassField[i]);
   }
-  if (debug1) printf("SolvedPotential: Potential minimum: %g \t maximum: %g\n", minPot, maxPot);
-  if (debug1) printf("SolvedPotential: GM minimum: %g \t maximum: %g\n", minGM, maxGM);
+  if (debug1) enzo::print("SolvedPotential: Potential minimum: {:g} \t maximum: {:g}\n", minPot, maxPot);
+  if (debug1) enzo::print("SolvedPotential: GM minimum: {:g} \t maximum: {:g}\n", minGM, maxGM);
 
 #endif
  

@@ -37,8 +37,8 @@ int grid::PutSinkRestartInitialize(int level, int *NumberOfCellsSet)
   if (UsePhysicalUnit)
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   double MassUnits = DensityUnits*pow(LengthUnits,3);
-  printf("Mass Units = %g \n",MassUnits);
-  printf("Time Units = %g \n",TimeUnits);
+  enzo::print("Mass Units = {:g} \n", MassUnits);
+  enzo::print("Time Units = {:g} \n", TimeUnits);
 
 
   for (dim = 0; dim < GridRank; dim++)
@@ -59,7 +59,7 @@ int grid::PutSinkRestartInitialize(int level, int *NumberOfCellsSet)
 
     NumberOfParticles = 64;
     NumberOfStars = 64;
-    printf("Adding Sink Particles. \n");
+    enzo::print("Adding Sink Particles. \n");
     NumberOfParticleAttributes = 3;
 #ifdef WINDS
     if (StellarWindFeedback) NumberOfParticleAttributes = 6;
@@ -76,7 +76,7 @@ int grid::PutSinkRestartInitialize(int level, int *NumberOfCellsSet)
       for (j=0; j<4; j++){
 	for (i=0; i<4; i++){
 	  l = i+4*j+16*k;
-	  printf("Creating particle %" ISYM " \n",l);
+	  enzo::print("Creating particle {} \n", l);
 	  ParticleMass[l] = den_m;
 	  ParticleNumber[l] = l;
 	  ParticleType[l] = PARTICLE_TYPE_MUST_REFINE;
@@ -100,7 +100,7 @@ int grid::PutSinkRestartInitialize(int level, int *NumberOfCellsSet)
 	  }
 #endif
 	  this->ClearParticleAccelerations();
-	  printf("Completed particle %" ISYM ", position %" GOUTSYM ",%" GOUTSYM ",%" GOUTSYM " \n",l,ParticlePosition[0][l],ParticlePosition[1][l],ParticlePosition[2][l]);
+	  enzo::print("Completed particle {}, position {},{},{} \n", l, enzo::full_prec(ParticlePosition[0][l]), enzo::full_prec(ParticlePosition[1][l]), enzo::full_prec(ParticlePosition[2][l]));
 	}
       }
     }

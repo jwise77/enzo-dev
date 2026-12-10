@@ -205,8 +205,7 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
     if (fabs(u[i]) > dx[0]/dtFixed ||
 	fabs(v[i]) > dy[0]/dtFixed ||
 	fabs(w[i]) > dz[0]/dtFixed) {
-      fprintf(stderr, "u,v,w,d,e=%g,%g,%g,%g,%g  dx=%g  dt=%g\n",
-	      u[i],v[i],w[i],d[i],e[i], dx[0], dtFixed);
+      enzo::print(stderr, "u,v,w,d,e={:g},{:g},{:g},{:g},{:g}  dx={:g}  dt={:g}\n", u[i], v[i], w[i], d[i], e[i], dx[0], dtFixed);
       ENZO_FAIL("Velocity too fast! (pre-call)\n");
     }
   }
@@ -246,8 +245,8 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
 		gravity, AccelerationField[0], AccelerationField[1],
 		AccelerationField[2],
 		minsupecoef,lapcoef) == FAIL) {
-      fprintf(stderr, "P(%" ISYM"): Error in ZeusFDM on step %" ISYM" (dt=%g)\n", MyProcessorNumber, nhy, dtFixed);
-      fprintf(stderr, "  grid dims = %" ISYM" %" ISYM" %" ISYM"\n", GridDimension[0], GridDimension[1], GridDimension[2]);
+      enzo::print(stderr, "P({}): Error in ZeusFDM on step {} (dt={:g})\n", MyProcessorNumber, nhy, dtFixed);
+      enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
       ENZO_FAIL("Error in ZeusFDM!\n");
     }
 
@@ -263,9 +262,8 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
 		 gravity, AccelerationField[0], AccelerationField[1],
 		 AccelerationField[2],
 		 bottom, minsupecoef, CRModel, CRgamma) == FAIL) {
-    fprintf(stderr, "P(%" ISYM"): Error in ZeusSource on step %" ISYM" (dt=%g)\n", MyProcessorNumber,
-	    nhy, dtFixed);
-    fprintf(stderr, "  grid dims = %" ISYM" %" ISYM" %" ISYM"\n", GridDimension[0], GridDimension[1], GridDimension[2]);
+    enzo::print(stderr, "P({}): Error in ZeusSource on step {} (dt={:g})\n", MyProcessorNumber, nhy, dtFixed);
+    enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
     ENZO_FAIL("Error in ZeusSource!\n");
   }
 }
@@ -290,8 +288,7 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
     if (fabs(u[i]) > dx[0]/dtFixed ||
 	fabs(v[i]) > dy[0]/dtFixed ||
 	fabs(w[i]) > dz[0]/dtFixed) {
-      fprintf(stderr, "u,v,w,d,e=%g,%g,%g,%g,%g  dx=%g  dt=%g\n",
-	      u[i],v[i],w[i],d[i],e[i], dx[0], dtFixed);
+      enzo::print(stderr, "u,v,w,d,e={:g},{:g},{:g},{:g},{:g}  dx={:g}  dt={:g}\n", u[i], v[i], w[i], d[i], e[i], dx[0], dtFixed);
       ENZO_FAIL("Velocity too fast! (post-call)\n");
     }
   
@@ -346,9 +343,8 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
 			    NumberOfColours, colnum);
   
     if (ret == FAIL) {
-      fprintf(stderr, "P(%" ISYM"): Error on ZeusTransport dim=%" ISYM" (Cycle = %" ISYM", dt=%g)\n",
-	      MyProcessorNumber, n % GridRank, nhy, dtFixed);
-    fprintf(stderr, "  grid dims = %" ISYM" %" ISYM" %" ISYM"\n", GridDimension[0], GridDimension[1], GridDimension[2]);
+      enzo::print(stderr, "P({}): Error on ZeusTransport dim={} (Cycle = {}, dt={:g})\n", MyProcessorNumber, n % GridRank, nhy, dtFixed);
+    enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
       ENZO_FAIL("Error in ZeusSource!\n");
       }
   

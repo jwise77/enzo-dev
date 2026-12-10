@@ -38,9 +38,9 @@ int grid::DebugActiveParticles(int level)
   /* Check if the active particles are within the grid */
 
   if (ActiveParticles.size() != NumberOfActiveParticles) {
-    printf("Active particle count mismatch!");
-    printf("NumberOfActiveParticles = %" ISYM"\n", NumberOfActiveParticles);
-    printf("ActiveParticles.size() = %" ISYM"\n", ActiveParticles.size());
+    enzo::print("Active particle count mismatch!");
+    enzo::print("NumberOfActiveParticles = {}\n", NumberOfActiveParticles);
+    enzo::print("ActiveParticles.size() = {}\n", ActiveParticles.size());
     ENZO_FAIL("")
   }
 
@@ -48,12 +48,10 @@ int grid::DebugActiveParticles(int level)
     pos = ActiveParticles[i]->ReturnPosition();
     inside = this->PointInGrid(pos);
     if (inside == FALSE) {
-      printf("Active particle outside grid!  level %" ISYM ", grid %" ISYM "\n", level, this->ID);
-      printf("\t pos       = %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n", pos[0], pos[1], pos[2]);
-      printf("\t left edge = %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",
-	     GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
-      printf("\t right edge = %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",
-	     GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);
+      enzo::print("Active particle outside grid!  level {}, grid {}\n", level, this->ID);
+      enzo::print("\t pos       = {} {} {}\n", enzo::full_prec(pos[0]), enzo::full_prec(pos[1]), enzo::full_prec(pos[2]));
+      enzo::print("\t left edge = {} {} {}\n", enzo::full_prec(GridLeftEdge[0]), enzo::full_prec(GridLeftEdge[1]), enzo::full_prec(GridLeftEdge[2]));
+      enzo::print("\t right edge = {} {} {}\n", enzo::full_prec(GridRightEdge[0]), enzo::full_prec(GridRightEdge[1]), enzo::full_prec(GridRightEdge[2]));
       ENZO_FAIL("");
     }
 

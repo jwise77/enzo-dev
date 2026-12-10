@@ -147,13 +147,10 @@ int grid::FlagCellsToBeRefinedByOpticalDepth()
 
   if (NumberOfFlaggedCells_TAU) {
 
-    fprintf(stdout, "FlagCellsOpticalDepth: %" ISYM"\n", NumberOfFlaggedCells_TAU);
-    fprintf(stdout, "FlagCellsOpticalDepth: avg(kph) = %" GSYM", avg(tau) = %" GSYM"\n",
-	    avg_kph/(NumberOfFlaggedCells_TAU), avgTau/NumberOfFlaggedCells_TAU);
-    fprintf(stdout, "FlagCellsOpticalDepth: MIN(kph) = %" GSYM", MAX(kph) = %" GSYM"\n",
-	    minkph, maxkph);
-    fprintf(stdout, "FlagCellsOpticalDepth: MIN(tau) = %" GSYM", MAX(tau) = %" GSYM"\n",
-	    minTau, maxTau);
+    enzo::print(stdout, "FlagCellsOpticalDepth: {}\n", NumberOfFlaggedCells_TAU);
+    enzo::print(stdout, "FlagCellsOpticalDepth: avg(kph) = {:g}, avg(tau) = {:g}\n", avg_kph/(NumberOfFlaggedCells_TAU), avgTau/NumberOfFlaggedCells_TAU);
+    enzo::print(stdout, "FlagCellsOpticalDepth: MIN(kph) = {:g}, MAX(kph) = {:g}\n", minkph, maxkph);
+    enzo::print(stdout, "FlagCellsOpticalDepth: MIN(tau) = {:g}, MAX(tau) = {:g}\n", minTau, maxTau);
   }
 
   return NumberOfFlaggedCells;

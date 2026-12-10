@@ -504,8 +504,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
     /* If NotEjectedMass is still smaller than the threshold, return */
 
     if (cstar->NotEjectedMass <= MBHFeedbackJetsThresholdMass) {
-      fprintf(stdout, "grid::AddFS: MBH_JETS - accumulated mass (%g Ms) not passed threshold.\n",
-	      cstar->NotEjectedMass);       
+      enzo::print(stdout, "grid::AddFS: MBH_JETS - accumulated mass ({:g} Ms) not passed threshold.\n", cstar->NotEjectedMass);       
       return SUCCESS;
     }
 
@@ -514,13 +513,12 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
     if (i < ibuff+SUPERCELL || i > GridDimension[0]-ibuff-SUPERCELL-1 || 
 	j < ibuff+SUPERCELL || j > GridDimension[1]-ibuff-SUPERCELL-1 ||
 	k < ibuff+SUPERCELL || k > GridDimension[2]-ibuff-SUPERCELL-1) {
-      fprintf(stdout, "grid::AddFS: MBH_JETS - supercell not contained; accumulated mass (%g Ms).\n",
-	      cstar->NotEjectedMass); 
+      enzo::print(stdout, "grid::AddFS: MBH_JETS - supercell not contained; accumulated mass ({:g} Ms).\n", cstar->NotEjectedMass); 
       
       // if the supercell issue hasn't allowed the jet injection for too long,
       // issue an warning signal and output the current hierarchy at CheckForOutput
       if (cstar->NotEjectedMass > 2.0 * MBHFeedbackJetsThresholdMass) { 
-	fprintf(stdout, "grid::AddFS: MBH_JETS - jets haven't been ejected for too long!\n");
+	enzo::print(stdout, "grid::AddFS: MBH_JETS - jets haven't been ejected for too long!\n");
 	OutputWhenJetsHaveNotEjected = TRUE;  
       } 
       
@@ -561,7 +559,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
       //find angles in spherical coordinate; n_L's are already normalized
       theta = atan(ny_L/nx_L);  
       phi   = acos(nz_L);
-      printf("before: n_L = (%g, %g, %g) with theta,phi = (%g, %g)\n", nx_L, ny_L, nz_L, theta, phi);
+      enzo::print("before: n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g})\n", nx_L, ny_L, nz_L, theta, phi);
 
       //add random noise to theta and phi
       srand(time(NULL));
@@ -572,9 +570,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
       nx_L = sign(nx_L) * fabs(cos(theta))*sin(phi);  
       ny_L = sign(ny_L) * fabs(sin(theta))*sin(phi);
       nz_L = cos(phi);
-      printf("after : n_L = (%g, %g, %g) with theta,phi = (%g, %g) and random angle example = %g deg\n", 
-	     nx_L, ny_L, nz_L, theta, phi,
-	     MaximumNoiseAngle * ((2.0*(float)rand()/((float)(RAND_MAX)+(float)(1))) - 1.0));
+      enzo::print("after : n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g}) and random angle example = {:g} deg\n", nx_L, ny_L, nz_L, theta, phi, MaximumNoiseAngle * ((2.0*(float)rand()/((float)(RAND_MAX)+(float)(1))) - 1.0));
     }
 
     /* Loop over the supercell around the MBH particle (5 * 5 * 5 = 125 cells, 
@@ -647,9 +643,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 				      / MBHFeedbackMassEjectionFraction ) / VelocityUnits;
 
     if (MBHJetsVelocity * VelocityUnits > 0.99*clight) {
-      ENZO_VFAIL("grid::AddFS: MBHJetsVelocity is ultra-relativistic! (%g/ %g/ %g/ %g c)\n",
-		 MBHFeedbackEnergyCoupling, MBHFeedbackRadiativeEfficiency, 
-		 MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
+      ENZO_VFAIL_FMT("grid::AddFS: MBHJetsVelocity is ultra-relativistic! ({:g}/ {:g}/ {:g}/ {:g} c)\n", MBHFeedbackEnergyCoupling, MBHFeedbackRadiativeEfficiency, MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
     }
 
     /* Finally, add the jet feedback at the edges (outer part of the supercell) */
@@ -744,9 +738,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 //    fprintf(stdout, "grid::AFS:  Mass = %lf -> %lf, vel[1] = %f -> %f\n", 
 //	    old_mass, cstar->Mass, old_vel1, cstar->vel[1]);  
 
-    fprintf(stdout, "grid::AddFS: jets injected (EjectaM = %g Ms, JetsVelocity = %g, grid v = %g, rho_jet = %g) along n_L = (%g, %g, %g)\n", 
-	    EjectaMass * DensityUnits * pow(LengthUnits,3.0) / SolarMass,
-	    MBHJetsVelocity, BaryonField[Vel3Num][n_cell_edge-1], rho_jet, nx_L, ny_L, nz_L); 
+    enzo::print(stdout, "grid::AddFS: jets injected (EjectaM = {:g} Ms, JetsVelocity = {:g}, grid v = {:g}, rho_jet = {:g}) along n_L = ({:g}, {:g}, {:g})\n", EjectaMass * DensityUnits * pow(LengthUnits,3.0) / SolarMass, MBHJetsVelocity, BaryonField[Vel3Num][n_cell_edge-1], rho_jet, nx_L, ny_L, nz_L); 
 
   }  // END MBH_JETS
 
@@ -972,7 +964,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 	}  // END i-direction
       }  // END j-direction
     }  // END k-direction
-    fprintf(stderr, "CellsModified: %" ISYM"\n", CellsModified2);
+    enzo::print(stderr, "CellsModified: {}\n", CellsModified2);
   }
 
   /* Now it's done, unmark. */

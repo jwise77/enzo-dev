@@ -217,7 +217,7 @@ float grid::ComputeTimeStep()
     int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 					 Vel3Num, TENum) == FAIL) {
-      fprintf(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
+      enzo::print(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
       exit(FAIL);
     }
 
@@ -400,7 +400,7 @@ float grid::ComputeTimeStep()
  
   if (ComovingCoordinates)
     if (CosmologyComputeExpansionTimestep(Time, &dtExpansion) == FAIL) {
-      fprintf(stderr, "nudt: Error in ComputeExpansionTimestep.\n");
+      enzo::print(stderr, "nudt: Error in ComputeExpansionTimestep.\n");
       exit(FAIL);
     }
  
@@ -432,13 +432,13 @@ float grid::ComputeTimeStep()
   if(CRModel){
     if(CRDiffusion){
       if( this->ComputeCRDiffusionTimeStep(dtCR) == FAIL) {
-	fprintf(stderr, "Error in ComputeCRDiffusionTimeStep.\n");
+	enzo::print(stderr, "Error in ComputeCRDiffusionTimeStep.\n");
         return FAIL;
       }
     }
     if(CRStreaming){
       if( this->ComputeCRStreamingTimeStep(dtCR) == FAIL) {
-        fprintf(stderr, "Error in ComputeCRStreamingTimeStep.\n");
+        enzo::print(stderr, "Error in ComputeCRStreamingTimeStep.\n");
         return FAIL;
       }
     }
@@ -562,30 +562,30 @@ float grid::ComputeTimeStep()
   /* Debugging info. */
   
   if (debug1) {
-    printf("ComputeTimeStep = %" ESYM" (", dt);
+    enzo::print("ComputeTimeStep = {:e} (", dt);
     if (HydroMethod != MHD_RK && HydroMethod != MHD_Li && NumberOfBaryonFields > 0)
-      printf("Bar = %" ESYM" ", dtBaryons);
+      enzo::print("Bar = {:e} ", dtBaryons);
     if (HydroMethod == MHD_RK || HydroMethod == MHD_Li)
-      printf("dtMHD = %" ESYM" ", dtMHD);
+      enzo::print("dtMHD = {:e} ", dtMHD);
     if (CRModel)
-      printf("dtCR = %" ESYM" ", dtCR);
+      enzo::print("dtCR = {:e} ", dtCR);
     if (HydroMethod == Zeus_Hydro)
-      printf("Vis = %" ESYM" ", dtViscous);
+      enzo::print("Vis = {:e} ", dtViscous);
     if (ComovingCoordinates)
-      printf("Exp = %" ESYM" ", dtExpansion);
+      enzo::print("Exp = {:e} ", dtExpansion);
     if (dtAcceleration != huge_number)
-      printf("Acc = %" ESYM" ", dtAcceleration);
+      enzo::print("Acc = {:e} ", dtAcceleration);
     if (NumberOfParticles)
-      printf("Part = %" ESYM" ", dtParticles);
+      enzo::print("Part = {:e} ", dtParticles);
     if (UseCoolingTimestep)
-      printf("Cool = %" ESYM" ", dtCooling);
+      enzo::print("Cool = {:e} ", dtCooling);
     if (IsotropicConduction || AnisotropicConduction)
-      printf("Cond = %" ESYM" ",(dtConduction));
+      enzo::print("Cond = {:e} ", (dtConduction));
     if (UseGasDrag)
-      printf("Drag = %" ESYM" ",(dtGasDrag));
+      enzo::print("Drag = {:e} ", (dtGasDrag));
     if (QuantumPressure)
-      printf("Quantum = %" ESYM" ",(dtQuantum));//FDM
-    printf(")\n");
+      enzo::print("Quantum = {:e} ", (dtQuantum));//FDM
+    enzo::print(")\n");
   }
  
   return dt;

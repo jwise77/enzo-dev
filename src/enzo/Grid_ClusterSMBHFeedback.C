@@ -68,7 +68,7 @@ int grid::ClusterSMBHFeedback(int level)
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
                &TimeUnits, &VelocityUnits, Time) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   MassUnits = DensityUnits*POW(LengthUnits,3);

@@ -45,8 +45,7 @@ grid::~grid()
  
 #ifdef UNUSED
   if (NumberOfParticles > 0) {
-    fprintf(stderr, "warning: destroying live particles (%" ISYM").\n",
-	    NumberOfParticles);
+    enzo::print(stderr, "warning: destroying live particles ({}).\n", NumberOfParticles);
   /* exit(EXIT_FAILURE); */
   }
 #endif /* UNUSED */

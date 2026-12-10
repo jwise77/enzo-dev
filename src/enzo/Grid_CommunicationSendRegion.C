@@ -230,8 +230,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
     if (MyProcessorNumber == ProcessorNumber) {
 #ifdef MPI_INSTRUMENTATION
       if (traceMPI) 
-	fprintf(tracePtr, "CSR Sending %" ISYM" floats from %" ISYM" to %" ISYM"\n", 
-		TransferSize, MyProcessorNumber, ToProcessor);
+	enzo::print(tracePtr, "CSR Sending {} floats from {} to {}\n", TransferSize, MyProcessorNumber, ToProcessor);
 #endif
       CommunicationBufferedSend(buffer, TransferSize, DataType, ToProcessor, 
 				MPI_SENDREGION_TAG, MPI_COMM_WORLD, BUFFER_IN_PLACE);
@@ -345,7 +344,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
 	for(field=0;field<3;field++){
 	  if( OldMagneticField[field] != NULL )
-	    fprintf(stderr,"Warning: CommSendRegion: OldMagneticField != NULL" );
+	    enzo::print(stderr, "Warning: CommSendRegion: OldMagneticField != NULL");
 	  delete ToGrid->OldMagneticField[field];
 	  ToGrid->OldMagneticField[field] = new float[MHDRegionSize[field]];
 	  FORTRAN_NAME(copy3d)(&buffer[index], OldMagneticField[field],

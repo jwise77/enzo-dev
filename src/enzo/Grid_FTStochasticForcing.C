@@ -49,13 +49,13 @@ int grid::FTStochasticForcing(int FieldDim)
 
     if (size > MAX_FORCING_MODES) {
     if (MyProcessorNumber == ROOT_PROCESSOR) 
-        printf("Number of forcing modes exceeds MAX_FORCING_MODES = %d\n",MAX_FORCING_MODES);
+        enzo::print("Number of forcing modes exceeds MAX_FORCING_MODES = {}\n", MAX_FORCING_MODES);
     return FAIL;
     }
 
     int StochAccelNum;  
     if ((StochAccelNum = FindField(DrivingField1, FieldType, NumberOfBaryonFields)) < 0) {
-        fprintf(stderr, "Cannot find stochastic acceleration field.\n");
+        enzo::print(stderr, "Cannot find stochastic acceleration field.\n");
         return FAIL;
     };
 
@@ -81,8 +81,7 @@ int grid::FTStochasticForcing(int FieldDim)
     }
 
         if (debug)
-            printf("Grid patch: #zones = %" ISYM", #phases = %" ISYM"\n",
-                numberOfGridZones,numberOfPhases);
+            enzo::print("Grid patch: #zones = {}, #phases = {}\n", numberOfGridZones, numberOfPhases);
 
     /* check if memory is allocated */
 

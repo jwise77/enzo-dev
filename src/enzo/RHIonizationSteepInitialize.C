@@ -46,7 +46,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(stdout,"Entering RHIonizationSteepInitialize routine\n");
+    enzo::print(stdout, "Entering RHIonizationSteepInitialize routine\n");
 
   const char *kphHIName    = "HI_kph";
   const char *kphHeIName   = "HeI_kph";
@@ -93,29 +93,17 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
 	// read relevant problem parameters
-	sscanf(line, "RadHydroVelocity = %" FSYM" %" FSYM" %" FSYM,
-		      &RadHydroX0Velocity, &RadHydroX1Velocity, 
-		      &RadHydroX2Velocity);
-	sscanf(line, "RadHydroChemistry = %" ISYM, 
-		      &RadHydroChemistry);
-	sscanf(line, "RadHydroNumDensity = %" FSYM, 
-		      &RadHydroNumDensity);
-	sscanf(line, "RadHydroDensityRadius = %" FSYM, 
-		      &RadHydroDensityRadius);
-	sscanf(line, "RadHydroTemperature = %" FSYM, 
-		      &RadHydroTemperature);
-	sscanf(line, "RadHydroRadiationEnergy = %" FSYM, 
-		      &RadHydroRadiationEnergy);
-	sscanf(line, "RadHydroInitialFractionHII = %" FSYM, 
-		      &RadHydroInitialFractionHII);
-	sscanf(line, "RadHydroHFraction = %" FSYM, 
-		      &RadHydroHydrogenMassFraction);
-	sscanf(line, "RadHydroInitialFractionHeII = %" FSYM, 
-		      &RadHydroInitialFractionHeII);
-	sscanf(line, "RadHydroInitialFractionHeIII = %" FSYM, 
-		      &RadHydroInitialFractionHeIII);
-	sscanf(line, "EtaCenter = %" FSYM" %" FSYM" %" FSYM, 
-		      &DensityCenter0, &DensityCenter1, &DensityCenter2);
+	enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity, RadHydroX2Velocity);
+	enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
+	enzo::read_param(line, "RadHydroNumDensity", RadHydroNumDensity);
+	enzo::read_param(line, "RadHydroDensityRadius", RadHydroDensityRadius);
+	enzo::read_param(line, "RadHydroTemperature", RadHydroTemperature);
+	enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
+	enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
+	enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
+	enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
+	enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
+	enzo::read_param_multi(line, "EtaCenter", DensityCenter0, DensityCenter1, DensityCenter2);
       } // end input from parameter file
       fclose(RHfptr);
     }
@@ -125,7 +113,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
   // set up CoolData object if not already set up
   if (CoolData.ceHI == NULL) 
     if (InitializeRateData(MetaData.Time) == FAIL) {
-      fprintf(stderr,"Error in InitializeRateData.\n");
+      enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
@@ -167,7 +155,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
 			RadHydroInitialFractionHII, 
 			RadHydroInitialFractionHeII, 
 			RadHydroInitialFractionHeIII, local) == FAIL) {
-      fprintf(stderr, "Error in RHIonizationSteepInitializeGrid.\n");
+      enzo::print(stderr, "Error in RHIonizationSteepInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
@@ -213,7 +201,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
  
 #endif

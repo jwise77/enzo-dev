@@ -45,7 +45,7 @@ int grid::MustRefineParticlesFlagFromList()
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     if (line[0] != '#') ParticlesFound++;
    
-  if (debug) printf("P(%" ISYM "): ParticlesFound = %" ISYM "\n",MyProcessorNumber,ParticlesFound);
+  if (debug) enzo::print("P({}): ParticlesFound = {}\n", MyProcessorNumber, ParticlesFound);
   
   ParticleNumberList=new int[ParticlesFound]; //to allocate array space
 
@@ -53,7 +53,7 @@ int grid::MustRefineParticlesFlagFromList()
   i = 0;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     if (line[0] != '#')
-      if (sscanf(line, "%" ISYM, &ParticleNumberList[i]) == 1)
+      if (enzo::scan_values(line, ParticleNumberList[i]) == 1)
         i++;
 
   fclose(fptr);
@@ -85,7 +85,7 @@ int grid::MustRefineParticlesFlagFromList()
 
   } // end: loop over particles
   if (ParticlesFlagged > 0)
-    printf("P(%" ISYM "): MustRefineParticlesFlagFromList:ParticlesFlagged=%" ISYM "\n",MyProcessorNumber,ParticlesFlagged);
+    enzo::print("P({}): MustRefineParticlesFlagFromList:ParticlesFlagged={}\n", MyProcessorNumber, ParticlesFlagged);
   delete [] ParticleNumberList;
   return SUCCESS;
 }

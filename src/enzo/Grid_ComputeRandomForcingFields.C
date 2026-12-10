@@ -57,7 +57,7 @@ int grid::ComputeRandomForcingFields(int mode)
   
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
-    fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
 
@@ -115,8 +115,7 @@ int grid::ComputeRandomForcingFields(int mode)
 	      (*(CellWidth[0])));
 
    if (debug)
-    printf("GCRFF: nbox = %" ISYM " %" ISYM " %" ISYM " %" ISYM "\n",
-            nbox, Offset[0], Offset[1], Offset[2]);
+    enzo::print("GCRFF: nbox = {} {} {} {}\n", nbox, Offset[0], Offset[1], Offset[2]);
 
   FORTRAN_NAME(turboinit)(&GridRank, &nbox, velocity1, velocity2, velocity3,
 			  &GridDimension[0], &GridDimension[1], &GridDimension[2],

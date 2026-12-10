@@ -60,7 +60,7 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
   /* Error check. */
  
   if (!SelfGravity)
-    fprintf(stderr, "SphericalInfall: gravity is off!?!");
+    enzo::print(stderr, "SphericalInfall: gravity is off!?!");
  
   /* set default parameters */
  
@@ -84,34 +84,22 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
     /* read parameters */
  
-    ret += sscanf(line, "SphericalInfallInitialPerturbation = %" FSYM,
-		  &SphericalInfallInitialPerturbation);
-    ret += sscanf(line, "SphericalInfallSubgridLeft = %" PSYM,
-		  &SphericalInfallSubgridLeft);
-    ret += sscanf(line, "SphericalInfallOmegaBaryonNow = %" FSYM,
-		  &SphericalInfallOmegaBaryonNow);
-    ret += sscanf(line, "SphericalInfallOmegaCDMNow = %" FSYM,
-		  &SphericalInfallOmegaCDMNow);
-    ret += sscanf(line, "SphericalInfallSubgridRight = %" PSYM,
-		  &SphericalInfallSubgridRight);
-    ret += sscanf(line, "SphericalInfallUseBaryons = %" ISYM,
-		  &SphericalInfallUseBaryons);
-    ret += sscanf(line, "SphericalInfallSubgridIsStatic = %" ISYM,
-		  &SphericalInfallSubgridIsStatic);
-    ret += sscanf(line, "SphericalInfallFixedAcceleration = %" ISYM,
-		  &SphericalInfallFixedAcceleration);
-    ret += sscanf(line, "SphericalInfallFixedMass = %" FSYM,
-		  &SphericalInfallFixedMass);
-    ret += sscanf(line, "SphericalInfallCenter = %" PSYM" %" PSYM" %" PSYM,
-		  SphericalInfallCenter, SphericalInfallCenter+1,
-
-		  SphericalInfallCenter+2);
+    ret += enzo::read_param(line, "SphericalInfallInitialPerturbation", SphericalInfallInitialPerturbation);
+    ret += enzo::read_param(line, "SphericalInfallSubgridLeft", SphericalInfallSubgridLeft);
+    ret += enzo::read_param(line, "SphericalInfallOmegaBaryonNow", SphericalInfallOmegaBaryonNow);
+    ret += enzo::read_param(line, "SphericalInfallOmegaCDMNow", SphericalInfallOmegaCDMNow);
+    ret += enzo::read_param(line, "SphericalInfallSubgridRight", SphericalInfallSubgridRight);
+    ret += enzo::read_param(line, "SphericalInfallUseBaryons", SphericalInfallUseBaryons);
+    ret += enzo::read_param(line, "SphericalInfallSubgridIsStatic", SphericalInfallSubgridIsStatic);
+    ret += enzo::read_param(line, "SphericalInfallFixedAcceleration", SphericalInfallFixedAcceleration);
+    ret += enzo::read_param(line, "SphericalInfallFixedMass", SphericalInfallFixedMass);
+    ret += enzo::read_param_array(line, "SphericalInfallCenter", SphericalInfallCenter, 3);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "SphericalInfall")
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -259,26 +247,17 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "SphericalInfallInitialPerturbation = %g\n",
-	    SphericalInfallInitialPerturbation);
-    fprintf(Outfptr, "SphericalInfallSubgridLeft         = %" GOUTSYM "\n",
-	    SphericalInfallSubgridLeft);
-    fprintf(Outfptr, "SphericalInfallSubgridRight        = %" GOUTSYM "\n",
-	    SphericalInfallSubgridRight);
-    fprintf(Outfptr, "SphericalInfallOmegaBaryonNow      = %g\n",
-	    SphericalInfallOmegaBaryonNow);
-    fprintf(Outfptr, "SphericalInfallOmegaCDMNow         = %g\n",
-	    SphericalInfallOmegaCDMNow);
-    fprintf(Outfptr, "SphericalInfallUseBaryons          = %" ISYM "\n",
-	    SphericalInfallUseBaryons);
-    fprintf(Outfptr, "SphericalInfallSubgridIsStatic     = %" ISYM "\n",
-	    SphericalInfallSubgridIsStatic);
-    fprintf(Outfptr, "SphericalInfallFixedAcceleration   = %" ISYM "\n",
-	    SphericalInfallFixedAcceleration);
-    fprintf(Outfptr, "SphericalInfallCenter              = ");
+    enzo::print(Outfptr, "SphericalInfallInitialPerturbation = {:g}\n", SphericalInfallInitialPerturbation);
+    enzo::print(Outfptr, "SphericalInfallSubgridLeft         = {}\n", enzo::full_prec(SphericalInfallSubgridLeft));
+    enzo::print(Outfptr, "SphericalInfallSubgridRight        = {}\n", enzo::full_prec(SphericalInfallSubgridRight));
+    enzo::print(Outfptr, "SphericalInfallOmegaBaryonNow      = {:g}\n", SphericalInfallOmegaBaryonNow);
+    enzo::print(Outfptr, "SphericalInfallOmegaCDMNow         = {:g}\n", SphericalInfallOmegaCDMNow);
+    enzo::print(Outfptr, "SphericalInfallUseBaryons          = {}\n", SphericalInfallUseBaryons);
+    enzo::print(Outfptr, "SphericalInfallSubgridIsStatic     = {}\n", SphericalInfallSubgridIsStatic);
+    enzo::print(Outfptr, "SphericalInfallFixedAcceleration   = {}\n", SphericalInfallFixedAcceleration);
+    enzo::print(Outfptr, "SphericalInfallCenter              = ");
     WriteListOfFloats(Outfptr, MetaData.TopGridRank, SphericalInfallCenter);
-    fprintf(Outfptr, "SphericalInfallFixedMass           = %g\n\n",
-	    SphericalInfallFixedMass);
+    enzo::print(Outfptr, "SphericalInfallFixedMass           = {:g}\n\n", SphericalInfallFixedMass);
   }
  
   return SUCCESS;

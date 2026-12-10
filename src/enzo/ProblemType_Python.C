@@ -43,8 +43,7 @@ void ProblemType_Python::SetField(PythonGrid *grid,
     }
     grid->BaryonField[FieldIndex] = data;
     grid->FieldType[FieldIndex] = FieldType;
-    fprintf(stderr, "Seting %" ISYM" to %" ISYM"\n",
-                FieldIndex, FieldType);
+    enzo::print(stderr, "Seting {} to {}\n", FieldIndex, FieldType);
 }
 
 float* ProblemType_Python::GetField(PythonGrid *grid, int FieldIndex) {

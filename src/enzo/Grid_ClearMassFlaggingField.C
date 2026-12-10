@@ -33,7 +33,7 @@ void grid::ClearMassFlaggingField()
   /* error check */
  
   if (MassFlaggingField != NULL) {
-    fprintf(stderr, "ClearMassFlaggingField: Warning, field not deleted.\n");
+    enzo::print(stderr, "ClearMassFlaggingField: Warning, field not deleted.\n");
     delete [] MassFlaggingField;
   }
  

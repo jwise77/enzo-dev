@@ -66,29 +66,18 @@ int Collapse1DInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    sscanf(line, "RefineAtStart = %" ISYM, 
-		  &RefineAtStart);
-    sscanf(line, "UseParticles = %" ISYM, 
-		  &UseParticles);
-    sscanf(line, "MediumDensity = %" FSYM, 
-		  &MediumDensity);
-    sscanf(line, "MediumPressure = %" FSYM,
-		  &MediumPressure);
+    enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    enzo::read_param(line, "UseParticles", UseParticles);
+    enzo::read_param(line, "MediumDensity", MediumDensity);
+    enzo::read_param(line, "MediumPressure", MediumPressure);
 
-    sscanf(line, "SphereType = %" ISYM,
-		  &SphereType);
-    sscanf(line, "SphereRadius = %" PSYM,
-		  &SphereRadius);
-    sscanf(line, "SphereCoreRadius = %" PSYM,
-		  &SphereCoreRadius);
-    sscanf(line, "SphereDensity = %" FSYM,
-		  &SphereDensity);
-    sscanf(line, "SpherePressure = %" FSYM,
-		  &SpherePressure);
-    sscanf(line, "SphereSoundVelocity = %" FSYM,
-		  &SphereSoundVelocity);
-    sscanf(line, "SphereAngVel = %" FSYM,
-		  &SphereAngVel);
+    enzo::read_param(line, "SphereType", SphereType);
+    enzo::read_param(line, "SphereRadius", SphereRadius);
+    enzo::read_param(line, "SphereCoreRadius", SphereCoreRadius);
+    enzo::read_param(line, "SphereDensity", SphereDensity);
+    enzo::read_param(line, "SpherePressure", SpherePressure);
+    enzo::read_param(line, "SphereSoundVelocity", SphereSoundVelocity);
+    enzo::read_param(line, "SphereAngVel", SphereAngVel);
     /* if the line is suspicious, issue a warning */
 
   } // end input from parameter file
@@ -103,7 +92,7 @@ int Collapse1DInitialize(FILE *fptr, FILE *Outfptr,
   }
   
 
-  printf("rhou=%" GSYM",velu=%" GSYM",lenu=%" GSYM",tu=%" GSYM",presu=%" GSYM"\n", rhou, velu,lenu,tu,presu);
+  enzo::print("rhou={:g},velu={:g},lenu={:g},tu={:g},presu={:g}\n", rhou, velu, lenu, tu, presu);
 
   // Bonnor-Ebert sphere: only the sound velocity and sphere radius are free parameters
   if (SphereType == 3) { 
@@ -123,10 +112,10 @@ int Collapse1DInitialize(FILE *fptr, FILE *Outfptr,
     double msun = 1.989e33;
     m_be /= msun;
 
-    printf("rhoc=%" GSYM", cs=%" GSYM", re=%" GSYM", m=%" GSYM"\n", rhoc, cs, re, m_be);
+    enzo::print("rhoc={:g}, cs={:g}, re={:g}, m={:g}\n", rhoc, cs, re, m_be);
   }
 
-  printf("rhoc=%" GSYM", rhom=%" GSYM", pm=%" GSYM"\n", SphereDensity, MediumDensity, MediumPressure);
+  enzo::print("rhoc={:g}, rhom={:g}, pm={:g}\n", SphereDensity, MediumDensity, MediumPressure);
 
   MediumDensity /= rhou;
   MediumPressure /= presu;
@@ -141,7 +130,7 @@ int Collapse1DInitialize(FILE *fptr, FILE *Outfptr,
 	     SphereCoreRadius, SphereDensity,
 	     SpherePressure, SphereSoundVelocity, SphereAngVel, SphereType,
              MediumDensity, MediumPressure) == FAIL) {
-    fprintf(stderr, "Error in CollapseTestInitializeGrid.\n");
+    enzo::print(stderr, "Error in CollapseTestInitializeGrid.\n");
     return FAIL;
   }
 
@@ -170,9 +159,9 @@ int Collapse1DInitialize(FILE *fptr, FILE *Outfptr,
        and re-initialize the level after it is created. */
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
-      printf("In level %" ISYM"\n", level);
+      enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -185,7 +174,7 @@ int Collapse1DInitialize(FILE *fptr, FILE *Outfptr,
 				SphereCoreRadius, SphereDensity,
 				SpherePressure, SphereSoundVelocity, SphereAngVel, SphereType,
 				MediumDensity, MediumPressure) == FAIL) {
-	  fprintf(stderr, "Error in Collapse3DInitializeGrid.\n");
+	  enzo::print(stderr, "Error in Collapse3DInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -199,7 +188,7 @@ int Collapse1DInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;

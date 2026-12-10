@@ -42,7 +42,7 @@ int grid::SourceTerms(float **dU, float min_coeff)
   int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
-    fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
 
@@ -228,7 +228,7 @@ int grid::SourceTerms(float **dU, float min_coeff)
   if (UseDrivingField) {
     int Drive1Num, Drive2Num, Drive3Num;
     if (IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
-      printf("grid::SourceTerms: cannot identify driving fields.\n");
+      enzo::print("grid::SourceTerms: cannot identify driving fields.\n");
       return FAIL;
     }
     int igrid;
@@ -262,7 +262,7 @@ int grid::SourceTerms(float **dU, float min_coeff)
     // grid-scale quantities are used
     if (SGSFilterWidth > 1.) {
       if (this->SGSUtil_FilterFields() == FAIL) {
-        fprintf(stderr, "grid::SourceTerms: Error in SGSUtil_FilterFields.\n");
+        enzo::print(stderr, "grid::SourceTerms: Error in SGSUtil_FilterFields.\n");
         return FAIL;
       }
 
@@ -271,7 +271,7 @@ int grid::SourceTerms(float **dU, float min_coeff)
       if (SGSNeedJacobians) {
         // velocity Jacobian
         if (this->SGSUtil_ComputeJacobian(JacVel,FilteredFields[1],FilteredFields[2],FilteredFields[3]) == FAIL) {
-          fprintf(stderr, "grid::SourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
+          enzo::print(stderr, "grid::SourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
           return FAIL;
         }
       }
@@ -279,7 +279,7 @@ int grid::SourceTerms(float **dU, float min_coeff)
       // Scale-similarity type models need filtered mixed terms, such as flt(u_i u_j), etc.
       if (SGSNeedMixedFilteredQuantities) {
         if (this->SGSUtil_ComputeMixedFilteredQuantities() == FAIL) {
-          fprintf(stderr, "grid::SourceTerms: Error in SGSUtil_ComputeMixedFilteredQuantities().\n");
+          enzo::print(stderr, "grid::SourceTerms: Error in SGSUtil_ComputeMixedFilteredQuantities().\n");
           return FAIL;
         }
       }
@@ -291,13 +291,13 @@ int grid::SourceTerms(float **dU, float min_coeff)
        * always has SGSFilterWidth > 1.
        */
       if (this->SGSUtil_ComputeJacobian(JacVel,BaryonField[Vel1Num],BaryonField[Vel2Num],BaryonField[Vel3Num]) == FAIL) {
-        fprintf(stderr, "grid::SourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
+        enzo::print(stderr, "grid::SourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
         return FAIL;
       }
     }
 
     if (this->SGS_AddMomentumTerms(dU) == FAIL) {
-      fprintf(stderr, "grid::SourceTerms: Error in SGS_AddMomentumTerms(dU).\n");
+      enzo::print(stderr, "grid::SourceTerms: Error in SGS_AddMomentumTerms(dU).\n");
       return FAIL;
     }
   }

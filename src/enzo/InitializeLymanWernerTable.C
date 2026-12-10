@@ -43,21 +43,18 @@ int InitializeLymanWernerTable()
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     if (line[0] != '#')
-      if (sscanf(line, "%" ESYM" %" ESYM,
-		 &RadiationData.LymanWerner_redshift[index],
-		 &RadiationData.LymanWerner_J21[index]) == 2) {
+      if (enzo::scan_values(line,
+                            RadiationData.LymanWerner_redshift[index],
+                            RadiationData.LymanWerner_J21[index]) == 2) {
 	index++;
       }
   RadiationData.NumberOfLWRedshiftBins = index;
   fclose(fptr);
  
   if (debug) {
-    printf("InitializeLymanWernerTable: NumberOfLWRedshiftBins = %" ISYM"\n",
-	   RadiationData.NumberOfLWRedshiftBins);
-    printf("InitializeLymanWernerTable: RedshiftStart = %" ESYM"\n",
-	   RadiationData.LymanWerner_redshift[0]);
-    printf("InitializeLymanWernerTable: RedshiftEnd = %" ESYM"\n",
-	   RadiationData.LymanWerner_redshift[RadiationData.NumberOfLWRedshiftBins-1]);
+    enzo::print("InitializeLymanWernerTable: NumberOfLWRedshiftBins = {}\n", RadiationData.NumberOfLWRedshiftBins);
+    enzo::print("InitializeLymanWernerTable: RedshiftStart = {:e}\n", RadiationData.LymanWerner_redshift[0]);
+    enzo::print("InitializeLymanWernerTable: RedshiftEnd = {:e}\n", RadiationData.LymanWerner_redshift[RadiationData.NumberOfLWRedshiftBins-1]);
   }
  
   return SUCCESS;

@@ -116,11 +116,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
  
   start += GridStartIndex[ProjectionDimension];
   stop += GridStartIndex[ProjectionDimension];
-  if (debug) printf("ProjectToGrid: start = %" ISYM"/%" ISYM" (%5.3" FSYM")  stop = %" ISYM"/%" ISYM" (%5.3" FSYM")  GridLeft/Right = %5.3" PSYM"/%5.3" PSYM"\n",
-		start, GridStartIndex[ProjectionDimension], LeftCellFraction,
-		stop, GridEndIndex[ProjectionDimension], RightCellFraction,
-		    GridLeftEdge[ProjectionDimension],
-		    GridRightEdge[ProjectionDimension]);
+  if (debug) enzo::print("ProjectToGrid: start = {}/{} ({:5.3f})  stop = {}/{} ({:5.3f})  GridLeft/Right = {:5.3f}/{:5.3f}\n", start, GridStartIndex[ProjectionDimension], LeftCellFraction, stop, GridEndIndex[ProjectionDimension], RightCellFraction, GridLeftEdge[ProjectionDimension], GridRightEdge[ProjectionDimension]);
  
   /* Compute the volume factor for each projected cell (projected cell width
      for the plane dimensions and the grid cell width for the projected

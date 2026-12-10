@@ -105,7 +105,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* make sure it is 2D or 3D */
  
   if (MetaData.TopGridRank < 2 || MetaData.TopGridRank > 3) {
-    ENZO_VFAIL("Cannot do RadiatingShock in %" ISYM" dimension(s)\n", MetaData.TopGridRank)
+    ENZO_VFAIL_FMT("Cannot do RadiatingShock in {} dimension(s)\n", MetaData.TopGridRank)
   }
  
   /* There are many parameters:  geometry (cylindrical or spherical symmetry),
@@ -153,115 +153,109 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters specifically for radiating shock problem*/
  
-    ret += sscanf(line, "RadiatingShockInnerDensity  = %" FSYM, &RadiatingShockInnerDensity); // density inside heated region
-    ret += sscanf(line, "RadiatingShockOuterDensity  = %" FSYM, &RadiatingShockOuterDensity); // ambient density
-    ret += sscanf(line, "RadiatingShockPressure = %" FSYM, &RadiatingShockPressure);  // ambient pressure
-    ret += sscanf(line, "RadiatingShockEnergy   = %" FSYM, &RadiatingShockEnergy);  // supernova explosion energy
-    ret += sscanf(line, "RadiatingShockSubgridLeft = %" PSYM,
-		        &RadiatingShockSubgridLeft);
-    ret += sscanf(line, "RadiatingShockSubgridRight = %" PSYM,
-		        &RadiatingShockSubgridRight);
-    ret += sscanf(line, "RadiatingShockUseDensityFluctuations   = %" ISYM, &RadiatingShockUseDensityFluctuations);
-    ret += sscanf(line, "RadiatingShockRandomSeed   = %" ISYM, &RadiatingShockRandomSeed);
-    ret += sscanf(line, "RadiatingShockDensityFluctuationLevel   = %" FSYM, &RadiatingShockDensityFluctuationLevel);
-    ret += sscanf(line, "RadiatingShockInitializeWithKE = %" ISYM, &RadiatingShockInitializeWithKE);
-    ret += sscanf(line, "RadiatingShockUseSedovProfile = %" ISYM, &RadiatingShockUseSedovProfile);
-    ret += sscanf(line, "RadiatingShockSedovBlastRadius = %" PSYM, &RadiatingShockSedovBlastRadius);
-    ret += sscanf(line, "RadiatingShockUseSedovProfile = %" ISYM, &RadiatingShockUseSedovProfile);
+    ret += enzo::read_param(line, "RadiatingShockInnerDensity", RadiatingShockInnerDensity); // density inside heated region
+    ret += enzo::read_param(line, "RadiatingShockOuterDensity", RadiatingShockOuterDensity); // ambient density
+    ret += enzo::read_param(line, "RadiatingShockPressure", RadiatingShockPressure);  // ambient pressure
+    ret += enzo::read_param(line, "RadiatingShockEnergy", RadiatingShockEnergy);  // supernova explosion energy
+    ret += enzo::read_param(line, "RadiatingShockSubgridLeft", RadiatingShockSubgridLeft);
+    ret += enzo::read_param(line, "RadiatingShockSubgridRight", RadiatingShockSubgridRight);
+    ret += enzo::read_param(line, "RadiatingShockUseDensityFluctuations", RadiatingShockUseDensityFluctuations);
+    ret += enzo::read_param(line, "RadiatingShockRandomSeed", RadiatingShockRandomSeed);
+    ret += enzo::read_param(line, "RadiatingShockDensityFluctuationLevel", RadiatingShockDensityFluctuationLevel);
+    ret += enzo::read_param(line, "RadiatingShockInitializeWithKE", RadiatingShockInitializeWithKE);
+    ret += enzo::read_param(line, "RadiatingShockUseSedovProfile", RadiatingShockUseSedovProfile);
+    ret += enzo::read_param(line, "RadiatingShockSedovBlastRadius", RadiatingShockSedovBlastRadius);
+    ret += enzo::read_param(line, "RadiatingShockUseSedovProfile", RadiatingShockUseSedovProfile);
 
-    ret += sscanf(line, "RadiatingShockKineticEnergyFraction = %" FSYM, &RadiatingShockKineticEnergyFraction);
+    ret += enzo::read_param(line, "RadiatingShockKineticEnergyFraction", RadiatingShockKineticEnergyFraction);
 
-    ret += sscanf(line, "RadiatingShockCenterPosition = %" PSYM" %" PSYM" %" PSYM,
-		  RadiatingShockCenterPosition, RadiatingShockCenterPosition+1,
-		  RadiatingShockCenterPosition+2);
+    ret += enzo::read_param_array(line, "RadiatingShockCenterPosition", RadiatingShockCenterPosition, 3);
 
-    ret += sscanf(line, "RadiatingShockSpreadOverNumZones  = %" PSYM, &RadiatingShockSpreadOverNumZones);
+    ret += enzo::read_param(line, "RadiatingShockSpreadOverNumZones", RadiatingShockSpreadOverNumZones);
 
 
     /* read in more general test parameters to set species, turn on color fields, etc. */
-    ret += sscanf(line, "TestProblemHydrogenFractionByMass = %" FSYM, &TestProblemData.HydrogenFractionByMass);
-    ret += sscanf(line, "TestProblemDeuteriumToHydrogenRatio = %" FSYM, &TestProblemData.DeuteriumToHydrogenRatio);
+    ret += enzo::read_param(line, "TestProblemHydrogenFractionByMass", TestProblemData.HydrogenFractionByMass);
+    ret += enzo::read_param(line, "TestProblemDeuteriumToHydrogenRatio", TestProblemData.DeuteriumToHydrogenRatio);
 
-    ret += sscanf(line, "TestProblemInitialHIFractionInner  = %" FSYM, &TestProblemData.HI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialHIIFractionInner  = %" FSYM, &TestProblemData.HII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialHeIFractionInner  = %" FSYM, &TestProblemData.HeI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialHeIIFractionInner  = %" FSYM, &TestProblemData.HeII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialHeIIIFractionInner  = %" FSYM, &TestProblemData.HeIII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialHMFractionInner  = %" FSYM, &TestProblemData.HM_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialH2IFractionInner  = %" FSYM, &TestProblemData.H2I_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialH2IIFractionInner  = %" FSYM, &TestProblemData.H2II_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialHIFractionInner", TestProblemData.HI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialHIIFractionInner", TestProblemData.HII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialHeIFractionInner", TestProblemData.HeI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialHeIIFractionInner", TestProblemData.HeII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialHeIIIFractionInner", TestProblemData.HeIII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialHMFractionInner", TestProblemData.HM_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialH2IFractionInner", TestProblemData.H2I_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialH2IIFractionInner", TestProblemData.H2II_Fraction_Inner);
 
-    ret += sscanf(line, "TestProblemInitialDIFractionInner  = %" FSYM, &TestProblemData.DI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialDIIFractionInner  = %" FSYM, &TestProblemData.DII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialHDIFractionInner  = %" FSYM, &TestProblemData.HDI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialDIFractionInner", TestProblemData.DI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialDIIFractionInner", TestProblemData.DII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialHDIFractionInner", TestProblemData.HDI_Fraction_Inner);
 
-    ret += sscanf(line, "TestProblemInitialCOIFractionInner  = %" FSYM, &TestProblemData.COI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialCIFractionInner  = %" FSYM, &TestProblemData.CI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialCIIFractionInner  = %" FSYM, &TestProblemData.CII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialOIFractionInner  = %" FSYM, &TestProblemData.OI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialOIIFractionInner  = %" FSYM, &TestProblemData.OII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialSiIFractionInner  = %" FSYM, &TestProblemData.SiI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialSiIIFractionInner  = %" FSYM, &TestProblemData.SiII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialSiIIIFractionInner  = %" FSYM, &TestProblemData.SiIII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialCHIFractionInner  = %" FSYM, &TestProblemData.CHI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialCH2IFractionInner  = %" FSYM, &TestProblemData.CH2I_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialCH3IIFractionInner  = %" FSYM, &TestProblemData.CH3II_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialC2IFractionInner  = %" FSYM, &TestProblemData.C2I_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialHCOIIFractionInner  = %" FSYM, &TestProblemData.HCOII_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialOHIFractionInner  = %" FSYM, &TestProblemData.OHI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialH2OIFractionInner  = %" FSYM, &TestProblemData.H2OI_Fraction_Inner);
-    ret += sscanf(line, "TestProblemInitialO2IFractionInner  = %" FSYM, &TestProblemData.O2I_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialCOIFractionInner", TestProblemData.COI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialCIFractionInner", TestProblemData.CI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialCIIFractionInner", TestProblemData.CII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialOIFractionInner", TestProblemData.OI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialOIIFractionInner", TestProblemData.OII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialSiIFractionInner", TestProblemData.SiI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialSiIIFractionInner", TestProblemData.SiII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialSiIIIFractionInner", TestProblemData.SiIII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialCHIFractionInner", TestProblemData.CHI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialCH2IFractionInner", TestProblemData.CH2I_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialCH3IIFractionInner", TestProblemData.CH3II_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialC2IFractionInner", TestProblemData.C2I_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialHCOIIFractionInner", TestProblemData.HCOII_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialOHIFractionInner", TestProblemData.OHI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialH2OIFractionInner", TestProblemData.H2OI_Fraction_Inner);
+    ret += enzo::read_param(line, "TestProblemInitialO2IFractionInner", TestProblemData.O2I_Fraction_Inner);
 
-    ret += sscanf(line, "TestProblemInitialHIFraction  = %" FSYM, &TestProblemData.HI_Fraction);
-    ret += sscanf(line, "TestProblemInitialHIIFraction  = %" FSYM, &TestProblemData.HII_Fraction);
-    ret += sscanf(line, "TestProblemInitialHeIFraction  = %" FSYM, &TestProblemData.HeI_Fraction);
-    ret += sscanf(line, "TestProblemInitialHeIIFraction  = %" FSYM, &TestProblemData.HeII_Fraction);
-    ret += sscanf(line, "TestProblemInitialHeIIIFraction  = %" FSYM, &TestProblemData.HeIII_Fraction);
-    ret += sscanf(line, "TestProblemInitialHMFraction  = %" FSYM, &TestProblemData.HM_Fraction);
-    ret += sscanf(line, "TestProblemInitialH2IFraction  = %" FSYM, &TestProblemData.H2I_Fraction);
-    ret += sscanf(line, "TestProblemInitialH2IIFraction  = %" FSYM, &TestProblemData.H2II_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHIFraction", TestProblemData.HI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHMFraction", TestProblemData.HM_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialH2IFraction", TestProblemData.H2I_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialH2IIFraction", TestProblemData.H2II_Fraction);
 
-    ret += sscanf(line, "TestProblemInitialDIFraction  = %" FSYM, &TestProblemData.DI_Fraction);
-    ret += sscanf(line, "TestProblemInitialDIIFraction  = %" FSYM, &TestProblemData.DII_Fraction);
-    ret += sscanf(line, "TestProblemInitialHDIFraction  = %" FSYM, &TestProblemData.HDI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialDIFraction", TestProblemData.DI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialDIIFraction", TestProblemData.DII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHDIFraction", TestProblemData.HDI_Fraction);
 
-    ret += sscanf(line, "TestProblemInitialCOIFraction  = %" FSYM, &TestProblemData.COI_Fraction);
-    ret += sscanf(line, "TestProblemInitialCIFraction  = %" FSYM, &TestProblemData.CI_Fraction);
-    ret += sscanf(line, "TestProblemInitialCIIFraction  = %" FSYM, &TestProblemData.CII_Fraction);
-    ret += sscanf(line, "TestProblemInitialOIFraction  = %" FSYM, &TestProblemData.OI_Fraction);
-    ret += sscanf(line, "TestProblemInitialOIIFraction  = %" FSYM, &TestProblemData.OII_Fraction);
-    ret += sscanf(line, "TestProblemInitialSiIFraction  = %" FSYM, &TestProblemData.SiI_Fraction);
-    ret += sscanf(line, "TestProblemInitialSiIIFraction  = %" FSYM, &TestProblemData.SiII_Fraction);
-    ret += sscanf(line, "TestProblemInitialSiIIIFraction  = %" FSYM, &TestProblemData.SiIII_Fraction);
-    ret += sscanf(line, "TestProblemInitialCHIFraction  = %" FSYM, &TestProblemData.CHI_Fraction);
-    ret += sscanf(line, "TestProblemInitialCH2IFraction  = %" FSYM, &TestProblemData.CH2I_Fraction);
-    ret += sscanf(line, "TestProblemInitialCH3IIFraction  = %" FSYM, &TestProblemData.CH3II_Fraction);
-    ret += sscanf(line, "TestProblemInitialC2IFraction  = %" FSYM, &TestProblemData.C2I_Fraction);
-    ret += sscanf(line, "TestProblemInitialHCOIIFraction  = %" FSYM, &TestProblemData.HCOII_Fraction);
-    ret += sscanf(line, "TestProblemInitialOHIFraction  = %" FSYM, &TestProblemData.OHI_Fraction);
-    ret += sscanf(line, "TestProblemInitialH2OIFraction  = %" FSYM, &TestProblemData.H2OI_Fraction);
-    ret += sscanf(line, "TestProblemInitialO2IFraction  = %" FSYM, &TestProblemData.O2I_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialCOIFraction", TestProblemData.COI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialCIFraction", TestProblemData.CI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialCIIFraction", TestProblemData.CII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialOIFraction", TestProblemData.OI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialOIIFraction", TestProblemData.OII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialSiIFraction", TestProblemData.SiI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialSiIIFraction", TestProblemData.SiII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialSiIIIFraction", TestProblemData.SiIII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialCHIFraction", TestProblemData.CHI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialCH2IFraction", TestProblemData.CH2I_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialCH3IIFraction", TestProblemData.CH3II_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialC2IFraction", TestProblemData.C2I_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialHCOIIFraction", TestProblemData.HCOII_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialOHIFraction", TestProblemData.OHI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialH2OIFraction", TestProblemData.H2OI_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialO2IFraction", TestProblemData.O2I_Fraction);
 
-    ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
-    ret += sscanf(line, "TestProblemInitialMetallicityFraction  = %" FSYM, &TestProblemData.MetallicityField_Fraction);
+    ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
+    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction);
 
-    ret += sscanf(line, "TestProblemUseMassInjection  = %" ISYM, &TestProblemData.UseMassInjection);
-    ret += sscanf(line, "TestProblemInitialHydrogenMass  = %" FSYM, &TestProblemData.InitialHydrogenMass);
-    ret += sscanf(line, "TestProblemInitialDeuteriumMass  = %" FSYM, &TestProblemData.InitialDeuteriumMass);
-    ret += sscanf(line, "TestProblemInitialHeliumMass  = %" FSYM, &TestProblemData.InitialHeliumMass);
-    ret += sscanf(line, "TestProblemInitialMetalMass  = %" FSYM, &TestProblemData.InitialMetalMass);
+    ret += enzo::read_param(line, "TestProblemUseMassInjection", TestProblemData.UseMassInjection);
+    ret += enzo::read_param(line, "TestProblemInitialHydrogenMass", TestProblemData.InitialHydrogenMass);
+    ret += enzo::read_param(line, "TestProblemInitialDeuteriumMass", TestProblemData.InitialDeuteriumMass);
+    ret += enzo::read_param(line, "TestProblemInitialHeliumMass", TestProblemData.InitialHeliumMass);
+    ret += enzo::read_param(line, "TestProblemInitialMetalMass", TestProblemData.InitialMetalMass);
 
-    ret += sscanf(line, "TestProblemMultiMetals  = %" ISYM, &TestProblemData.MultiMetals);
-    ret += sscanf(line, "TestProblemInitialMultiMetalsField1Fraction  = %" FSYM, &TestProblemData.MultiMetalsField1_Fraction);
-    ret += sscanf(line, "TestProblemInitialMultiMetalsField2Fraction  = %" FSYM, &TestProblemData.MultiMetalsField2_Fraction);
+    ret += enzo::read_param(line, "TestProblemMultiMetals", TestProblemData.MultiMetals);
+    ret += enzo::read_param(line, "TestProblemInitialMultiMetalsField1Fraction", TestProblemData.MultiMetalsField1_Fraction);
+    ret += enzo::read_param(line, "TestProblemInitialMultiMetalsField2Fraction", TestProblemData.MultiMetalsField2_Fraction);
 
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && (strstr(line, "RadiatingShock") || strstr(line, "TestProblem")) &&
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr,
-	 "*** warning: the following parameter line was not interpreted:\n%s\n",
-	      line);
+      enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -304,12 +298,12 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     RadiatingShockEnergy = float(RadiatingShockEnergyDouble);
 
   } else {
-    printf("using sedov profile: using RadiatingShockEnergy alone!\n");
+    enzo::print("using sedov profile: using RadiatingShockEnergy alone!\n");
  
   }
 
   if(debug)
-    printf("RadiatingShockInitialize:  RadiatingShockEnergy is %e in code units\n",RadiatingShockEnergy);
+    enzo::print("RadiatingShockInitialize:  RadiatingShockEnergy is {:e} in code units\n", RadiatingShockEnergy);
 
   float numberInjectionCells = 0;
   double InjectionMass2Density_scaleFactor;
@@ -340,22 +334,22 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     RadiatingShockInnerDensity = (TestProblemData.InitialHydrogenMass + 
 				  TestProblemData.InitialHeliumMass) * 
       float(InjectionMass2Density_scaleFactor);
-    fprintf(stderr,"Setting inner density to %e.\n",RadiatingShockInnerDensity);
+    enzo::print(stderr, "Setting inner density to {:e}.\n", RadiatingShockInnerDensity);
 
     // Adjust H mass fraction
     TestProblemData.InnerHydrogenFractionByMass = TestProblemData.InitialHydrogenMass /
       (TestProblemData.InitialHydrogenMass + TestProblemData.InitialHeliumMass);
-    fprintf(stderr,"Inner H mass fraction is %.2f.\n",TestProblemData.InnerHydrogenFractionByMass);
+    enzo::print(stderr, "Inner H mass fraction is {:.2f}.\n", TestProblemData.InnerHydrogenFractionByMass);
 
     // Adjust D/H ratio
     TestProblemData.InnerDeuteriumToHydrogenRatio = TestProblemData.InitialDeuteriumMass /
       TestProblemData.InitialHydrogenMass;
-    fprintf(stderr,"Inner D/H ratio is %.2e.\n",TestProblemData.InnerDeuteriumToHydrogenRatio);
+    enzo::print(stderr, "Inner D/H ratio is {:.2e}.\n", TestProblemData.InnerDeuteriumToHydrogenRatio);
 
     // Set metal fraction
     TestProblemData.MetallicityField_Fraction = TestProblemData.InitialMetalMass /
       (TestProblemData.InitialHydrogenMass + TestProblemData.InitialHeliumMass);
-    fprintf(stderr,"Inner metal fraction is %.2e.\n",TestProblemData.MetallicityField_Fraction);
+    enzo::print(stderr, "Inner metal fraction is {:.2e}.\n", TestProblemData.MetallicityField_Fraction);
   }
   else {
     TestProblemData.InnerHydrogenFractionByMass = TestProblemData.HydrogenFractionByMass;
@@ -371,7 +365,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   float pjump = RadiatingShockInnerPressure/RadiatingShockPressure;
   if ( pjump < 10.*(Gamma+1)/(Gamma-1) )
-    printf("SBI: WARNING! No self-similarity. Pressure jump %" FSYM".\n", pjump);
+    enzo::print("SBI: WARNING! No self-similarity. Pressure jump {:f}.\n", pjump);
  
   /* Compute energies */
 
@@ -379,7 +373,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   RadiatingShockTotalEnergy = RadiatingShockPressure/((Gamma - 1.0)*RadiatingShockOuterDensity);
 
   if(debug)
-    printf("ambient gas energy should be %e\n",RadiatingShockTotalEnergy);
+    enzo::print("ambient gas energy should be {:e}\n", RadiatingShockTotalEnergy);
 
   // heated gas internal energy
   RadiatingShockInnerTotalEnergy= RadiatingShockInnerPressure/((Gamma - 1.0)*
@@ -410,7 +404,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
       RadiatingShockRhoZero = MassZero / pi / POW(dr,3.0);
 
-      fprintf(stderr,"SBI: RadiatingShockKineticEnergyFraction is %e\n",RadiatingShockKineticEnergyFraction);
+      enzo::print(stderr, "SBI: RadiatingShockKineticEnergyFraction is {:e}\n", RadiatingShockKineticEnergyFraction);
 
       RadiatingShockVelocityZero = POW( 3.0 * (RadiatingShockEnergy*RadiatingShockKineticEnergyFraction) / MassZero, 0.5);
 
@@ -458,8 +452,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
         *int(POW(RefineBy, lev + 1));
  
     if (debug)
-      printf("RadiatingShock:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1,
-	     NumberOfSubgridZones[0]);
+      enzo::print("RadiatingShock:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
  
     if (NumberOfSubgridZones[0] > 0) {
  
@@ -525,7 +518,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       RadiatingShockRandomSeedInitialize = 1;  // random number generator is now seeded - don't do it for topgrid
     }
     else{
-      printf("RadiatingShock: single grid start-up.\n");
+      enzo::print("RadiatingShock: single grid start-up.\n");
     }
   }
 
@@ -667,104 +660,101 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "RadiatingShockInnerDensity         = %" FSYM"\n"  , RadiatingShockInnerDensity);
-    fprintf(Outfptr, "RadiatingShockOuterDensity         = %" FSYM"\n"  , RadiatingShockOuterDensity);
-    fprintf(Outfptr, "RadiatingShockPressure        = %" FSYM"\n"  , RadiatingShockPressure);
-    fprintf(Outfptr, "RadiatingShockEnergy          = %" FSYM"\n"  , RadiatingShockEnergy);
-    fprintf(Outfptr, "RadiatingShockInnerPressure   = %" FSYM"\n"  ,
-	    RadiatingShockInnerPressure);
+    enzo::print(Outfptr, "RadiatingShockInnerDensity         = {:f}\n", RadiatingShockInnerDensity);
+    enzo::print(Outfptr, "RadiatingShockOuterDensity         = {:f}\n", RadiatingShockOuterDensity);
+    enzo::print(Outfptr, "RadiatingShockPressure        = {:f}\n", RadiatingShockPressure);
+    enzo::print(Outfptr, "RadiatingShockEnergy          = {:f}\n", RadiatingShockEnergy);
+    enzo::print(Outfptr, "RadiatingShockInnerPressure   = {:f}\n", RadiatingShockInnerPressure);
  
-    fprintf(Outfptr, "RadiatingShockUseDensityFluctuations   = %" ISYM"\n", RadiatingShockUseDensityFluctuations);
-    fprintf(Outfptr, "RadiatingShockRandomSeed   = %" ISYM"\n", RadiatingShockRandomSeed);
-    fprintf(Outfptr, "RadiatingShockDensityFluctuationLevel   = %" FSYM"\n", RadiatingShockDensityFluctuationLevel);
-    fprintf(Outfptr, "RadiatingShockInitializeWithKE = %" ISYM"\n", RadiatingShockInitializeWithKE);
-    fprintf(Outfptr, "RadiatingShockUseSedovProfile = %" ISYM"\n", RadiatingShockUseSedovProfile);
+    enzo::print(Outfptr, "RadiatingShockUseDensityFluctuations   = {}\n", RadiatingShockUseDensityFluctuations);
+    enzo::print(Outfptr, "RadiatingShockRandomSeed   = {}\n", RadiatingShockRandomSeed);
+    enzo::print(Outfptr, "RadiatingShockDensityFluctuationLevel   = {:f}\n", RadiatingShockDensityFluctuationLevel);
+    enzo::print(Outfptr, "RadiatingShockInitializeWithKE = {}\n", RadiatingShockInitializeWithKE);
+    enzo::print(Outfptr, "RadiatingShockUseSedovProfile = {}\n", RadiatingShockUseSedovProfile);
 
-    fprintf(Outfptr, "RadiatingShockSedovBlastRadius = %" PSYM"\n", RadiatingShockSedovBlastRadius);
+    enzo::print(Outfptr, "RadiatingShockSedovBlastRadius = {:f}\n", RadiatingShockSedovBlastRadius);
 
-    fprintf(Outfptr,  "RadiatingShockKineticEnergyFraction = %" FSYM"\n", RadiatingShockKineticEnergyFraction);
+    enzo::print(Outfptr, "RadiatingShockKineticEnergyFraction = {:f}\n", RadiatingShockKineticEnergyFraction);
 
-    fprintf(Outfptr, "RadiatingShockCenterPosition = %" PSYM" %" PSYM" %" PSYM"\n",
-		  RadiatingShockCenterPosition[0], RadiatingShockCenterPosition[1],
-		  RadiatingShockCenterPosition[2]);
+    enzo::print(Outfptr, "RadiatingShockCenterPosition = {:f} {:f} {:f}\n", RadiatingShockCenterPosition[0], RadiatingShockCenterPosition[1], RadiatingShockCenterPosition[2]);
 
-    fprintf(Outfptr, "RadiatingShockSpreadOverNumZones  = %" PSYM"\n", RadiatingShockSpreadOverNumZones);
+    enzo::print(Outfptr, "RadiatingShockSpreadOverNumZones  = {:f}\n", RadiatingShockSpreadOverNumZones);
 
-    fprintf(Outfptr, "TestProblemHydrogenFractionByMass = %" FSYM"\n",   TestProblemData.HydrogenFractionByMass);
-    fprintf(Outfptr, "TestProblemDeuteriumToHydrogenRatio = %" FSYM"\n", TestProblemData.DeuteriumToHydrogenRatio);
+    enzo::print(Outfptr, "TestProblemHydrogenFractionByMass = {:f}\n", TestProblemData.HydrogenFractionByMass);
+    enzo::print(Outfptr, "TestProblemDeuteriumToHydrogenRatio = {:f}\n", TestProblemData.DeuteriumToHydrogenRatio);
 
-    fprintf(Outfptr, "TestProblemInitialHIFractionInner  = %" FSYM"\n", TestProblemData.HI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialHIIFractionInner  = %" FSYM"\n", TestProblemData.HII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialHeIFractionInner  = %" FSYM"\n", TestProblemData.HeI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialHeIIFractionInner  = %" FSYM"\n", TestProblemData.HeII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialHeIIIFractionInner  = %" FSYM"\n", TestProblemData.HeIII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialHMFractionInner  = %" FSYM"\n", TestProblemData.HM_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialH2IFractionInner  = %" FSYM"\n", TestProblemData.H2I_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialH2IIFractionInner  = %" FSYM"\n", TestProblemData.H2II_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialHIFractionInner  = {:f}\n", TestProblemData.HI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialHIIFractionInner  = {:f}\n", TestProblemData.HII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialHeIFractionInner  = {:f}\n", TestProblemData.HeI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialHeIIFractionInner  = {:f}\n", TestProblemData.HeII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialHeIIIFractionInner  = {:f}\n", TestProblemData.HeIII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialHMFractionInner  = {:f}\n", TestProblemData.HM_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialH2IFractionInner  = {:f}\n", TestProblemData.H2I_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialH2IIFractionInner  = {:f}\n", TestProblemData.H2II_Fraction_Inner);
 
-    fprintf(Outfptr, "TestProblemInitialDIFractionInner  = %" FSYM"\n", TestProblemData.DI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialDIIFractionInner  = %" FSYM"\n", TestProblemData.DII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialHDIFractionInner  = %" FSYM"\n", TestProblemData.HDI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialDIFractionInner  = {:f}\n", TestProblemData.DI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialDIIFractionInner  = {:f}\n", TestProblemData.DII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialHDIFractionInner  = {:f}\n", TestProblemData.HDI_Fraction_Inner);
 
-    fprintf(Outfptr, "TestProblemInitialCOIFractionInner  = %" FSYM"\n", TestProblemData.COI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialCIFractionInner  = %" FSYM"\n", TestProblemData.CI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialCIIFractionInner  = %" FSYM"\n", TestProblemData.CII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialOIFractionInner  = %" FSYM"\n", TestProblemData.OI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialOIIFractionInner  = %" FSYM"\n", TestProblemData.OII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialSiIFractionInner  = %" FSYM"\n", TestProblemData.SiI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialSiIIFractionInner  = %" FSYM"\n", TestProblemData.SiII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialSiIIIFractionInner  = %" FSYM"\n", TestProblemData.SiIII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialCHIFractionInner  = %" FSYM"\n", TestProblemData.CHI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialCH2IFractionInner  = %" FSYM"\n", TestProblemData.CH2I_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialCH3IIFractionInner  = %" FSYM"\n", TestProblemData.CH3II_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialC2IFractionInner  = %" FSYM"\n", TestProblemData.C2I_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialHCOIIFractionInner  = %" FSYM"\n", TestProblemData.HCOII_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialOHIFractionInner  = %" FSYM"\n", TestProblemData.OHI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialH2OIFractionInner  = %" FSYM"\n", TestProblemData.H2OI_Fraction_Inner);
-    fprintf(Outfptr, "TestProblemInitialO2IFractionInner  = %" FSYM"\n", TestProblemData.O2I_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialCOIFractionInner  = {:f}\n", TestProblemData.COI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialCIFractionInner  = {:f}\n", TestProblemData.CI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialCIIFractionInner  = {:f}\n", TestProblemData.CII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialOIFractionInner  = {:f}\n", TestProblemData.OI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialOIIFractionInner  = {:f}\n", TestProblemData.OII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialSiIFractionInner  = {:f}\n", TestProblemData.SiI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialSiIIFractionInner  = {:f}\n", TestProblemData.SiII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialSiIIIFractionInner  = {:f}\n", TestProblemData.SiIII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialCHIFractionInner  = {:f}\n", TestProblemData.CHI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialCH2IFractionInner  = {:f}\n", TestProblemData.CH2I_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialCH3IIFractionInner  = {:f}\n", TestProblemData.CH3II_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialC2IFractionInner  = {:f}\n", TestProblemData.C2I_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialHCOIIFractionInner  = {:f}\n", TestProblemData.HCOII_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialOHIFractionInner  = {:f}\n", TestProblemData.OHI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialH2OIFractionInner  = {:f}\n", TestProblemData.H2OI_Fraction_Inner);
+    enzo::print(Outfptr, "TestProblemInitialO2IFractionInner  = {:f}\n", TestProblemData.O2I_Fraction_Inner);
 
-    fprintf(Outfptr, "TestProblemInitialHIFraction  = %" FSYM"\n", TestProblemData.HI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHIIFraction  = %" FSYM"\n", TestProblemData.HII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHeIFraction  = %" FSYM"\n", TestProblemData.HeI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHeIIFraction  = %" FSYM"\n", TestProblemData.HeII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHeIIIFraction  = %" FSYM"\n", TestProblemData.HeIII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHMFraction  = %" FSYM"\n", TestProblemData.HM_Fraction);
-    fprintf(Outfptr, "TestProblemInitialH2IFraction  = %" FSYM"\n", TestProblemData.H2I_Fraction);
-    fprintf(Outfptr, "TestProblemInitialH2IIFraction  = %" FSYM"\n", TestProblemData.H2II_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHIIFraction  = {:f}\n", TestProblemData.HII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHeIFraction  = {:f}\n", TestProblemData.HeI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHeIIFraction  = {:f}\n", TestProblemData.HeII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHeIIIFraction  = {:f}\n", TestProblemData.HeIII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHMFraction  = {:f}\n", TestProblemData.HM_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialH2IFraction  = {:f}\n", TestProblemData.H2I_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialH2IIFraction  = {:f}\n", TestProblemData.H2II_Fraction);
 
-    fprintf(Outfptr, "TestProblemInitialDIFraction  = %" FSYM"\n", TestProblemData.DI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialDIIFraction  = %" FSYM"\n", TestProblemData.DII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHDIFraction  = %" FSYM"\n", TestProblemData.HDI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialDIFraction  = {:f}\n", TestProblemData.DI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialDIIFraction  = {:f}\n", TestProblemData.DII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHDIFraction  = {:f}\n", TestProblemData.HDI_Fraction);
 
-    fprintf(Outfptr, "TestProblemInitialCOIFraction  = %" FSYM"\n", TestProblemData.COI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialCIFraction  = %" FSYM"\n", TestProblemData.CI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialCIIFraction  = %" FSYM"\n", TestProblemData.CII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialOIFraction  = %" FSYM"\n", TestProblemData.OI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialOIIFraction  = %" FSYM"\n", TestProblemData.OII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialSiIFraction  = %" FSYM"\n", TestProblemData.SiI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialSiIIFraction  = %" FSYM"\n", TestProblemData.SiII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialSiIIIFraction  = %" FSYM"\n", TestProblemData.SiIII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialCHIFraction  = %" FSYM"\n", TestProblemData.CHI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialCH2IFraction  = %" FSYM"\n", TestProblemData.CH2I_Fraction);
-    fprintf(Outfptr, "TestProblemInitialCH3IIFraction  = %" FSYM"\n", TestProblemData.CH3II_Fraction);
-    fprintf(Outfptr, "TestProblemInitialC2IFraction  = %" FSYM"\n", TestProblemData.C2I_Fraction);
-    fprintf(Outfptr, "TestProblemInitialHCOIIFraction  = %" FSYM"\n", TestProblemData.HCOII_Fraction);
-    fprintf(Outfptr, "TestProblemInitialOHIFraction  = %" FSYM"\n", TestProblemData.OHI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialH2OIFraction  = %" FSYM"\n", TestProblemData.H2OI_Fraction);
-    fprintf(Outfptr, "TestProblemInitialO2IFraction  = %" FSYM"\n", TestProblemData.O2I_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialCOIFraction  = {:f}\n", TestProblemData.COI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialCIFraction  = {:f}\n", TestProblemData.CI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialCIIFraction  = {:f}\n", TestProblemData.CII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialOIFraction  = {:f}\n", TestProblemData.OI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialOIIFraction  = {:f}\n", TestProblemData.OII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialSiIFraction  = {:f}\n", TestProblemData.SiI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialSiIIFraction  = {:f}\n", TestProblemData.SiII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialSiIIIFraction  = {:f}\n", TestProblemData.SiIII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialCHIFraction  = {:f}\n", TestProblemData.CHI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialCH2IFraction  = {:f}\n", TestProblemData.CH2I_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialCH3IIFraction  = {:f}\n", TestProblemData.CH3II_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialC2IFraction  = {:f}\n", TestProblemData.C2I_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialHCOIIFraction  = {:f}\n", TestProblemData.HCOII_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialOHIFraction  = {:f}\n", TestProblemData.OHI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialH2OIFraction  = {:f}\n", TestProblemData.H2OI_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialO2IFraction  = {:f}\n", TestProblemData.O2I_Fraction);
 
-    fprintf(Outfptr, "TestProblemUseMetallicityField  = %" ISYM"\n", TestProblemData.UseMetallicityField);
-    fprintf(Outfptr, "TestProblemInitialMetallicityFraction  = %" FSYM"\n", TestProblemData.MetallicityField_Fraction);
+    enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
+    enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n", TestProblemData.MetallicityField_Fraction);
 
-    fprintf(Outfptr, "TestProblemUseMassInjection  = %" ISYM"\n", TestProblemData.UseMassInjection);
-    fprintf(Outfptr, "TestProblemInitialHydrogenMass  = %" ESYM"\n", TestProblemData.InitialHydrogenMass);
-    fprintf(Outfptr, "TestProblemInitialDeuteriumMass  = %" ESYM"\n", TestProblemData.InitialDeuteriumMass);
-    fprintf(Outfptr, "TestProblemInitialHeliumMass  = %" ESYM"\n", TestProblemData.InitialHeliumMass);
-    fprintf(Outfptr, "TestProblemInitialMetalMass  = %" ESYM"\n", TestProblemData.InitialMetalMass);
+    enzo::print(Outfptr, "TestProblemUseMassInjection  = {}\n", TestProblemData.UseMassInjection);
+    enzo::print(Outfptr, "TestProblemInitialHydrogenMass  = {:e}\n", TestProblemData.InitialHydrogenMass);
+    enzo::print(Outfptr, "TestProblemInitialDeuteriumMass  = {:e}\n", TestProblemData.InitialDeuteriumMass);
+    enzo::print(Outfptr, "TestProblemInitialHeliumMass  = {:e}\n", TestProblemData.InitialHeliumMass);
+    enzo::print(Outfptr, "TestProblemInitialMetalMass  = {:e}\n", TestProblemData.InitialMetalMass);
 
-    fprintf(Outfptr, "TestProblemMultiMetals  = %" ISYM"\n", TestProblemData.MultiMetals);
-    fprintf(Outfptr, "TestProblemInitialMultiMetalsField1Fraction  = %" FSYM"\n", TestProblemData.MultiMetalsField1_Fraction);
-    fprintf(Outfptr, "TestProblemInitialMultiMetalsField2Fraction  = %" FSYM"\n", TestProblemData.MultiMetalsField2_Fraction);
+    enzo::print(Outfptr, "TestProblemMultiMetals  = {}\n", TestProblemData.MultiMetals);
+    enzo::print(Outfptr, "TestProblemInitialMultiMetalsField1Fraction  = {:f}\n", TestProblemData.MultiMetalsField1_Fraction);
+    enzo::print(Outfptr, "TestProblemInitialMultiMetalsField2Fraction  = {:f}\n", TestProblemData.MultiMetalsField2_Fraction);
 
   } //   if (MyProcessorNumber == ROOT_PROCESSOR) 
 

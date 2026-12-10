@@ -62,15 +62,13 @@ int DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters */
  
-    ret += sscanf(line, "DoubleMachSubgridLeft = %" PSYM,
-		  &DoubleMachSubgridLeft);
-    ret += sscanf(line, "DoubleMachSubgridRight = %" PSYM,
-		  &DoubleMachSubgridRight);
+    ret += enzo::read_param(line, "DoubleMachSubgridLeft", DoubleMachSubgridLeft);
+    ret += enzo::read_param(line, "DoubleMachSubgridRight", DoubleMachSubgridRight);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "DoubleMach"))
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -159,8 +157,8 @@ int DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "DoubleMachSubgridLeft  = %" GOUTSYM"\n"  ,DoubleMachSubgridLeft);
-    fprintf(Outfptr, "DoubleMachSubgridRight = %" GOUTSYM"\n\n",DoubleMachSubgridRight);
+    enzo::print(Outfptr, "DoubleMachSubgridLeft  = {}\n", enzo::full_prec(DoubleMachSubgridLeft));
+    enzo::print(Outfptr, "DoubleMachSubgridRight = {}\n\n", enzo::full_prec(DoubleMachSubgridRight));
   }
  
   return SUCCESS;

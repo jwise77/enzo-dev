@@ -52,7 +52,7 @@ int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Error check. */
  
   if (!SelfGravity)
-    fprintf(stderr, "TestGravity: gravity is off!?!");
+    enzo::print(stderr, "TestGravity: gravity is off!?!");
  
   /* set default parameters */
  
@@ -70,21 +70,17 @@ int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters */
  
-    ret += sscanf(line, "TestGravityDensity = %" FSYM, &TestGravityDensity);
-    ret += sscanf(line, "TestGravitySubgridLeft = %" PSYM,
-		  &TestGravitySubgridLeft);
-    ret += sscanf(line, "TestGravitySubgridRight = %" PSYM,
-		  &TestGravitySubgridRight);
-    ret += sscanf(line, "TestGravityNumberOfParticles = %" ISYM,
-		  &TestGravityNumberOfParticles);
-    ret += sscanf(line, "TestGravityUseBaryons = %" ISYM,
-		  &TestGravityUseBaryons);
+    ret += enzo::read_param(line, "TestGravityDensity", TestGravityDensity);
+    ret += enzo::read_param(line, "TestGravitySubgridLeft", TestGravitySubgridLeft);
+    ret += enzo::read_param(line, "TestGravitySubgridRight", TestGravitySubgridRight);
+    ret += enzo::read_param(line, "TestGravityNumberOfParticles", TestGravityNumberOfParticles);
+    ret += enzo::read_param(line, "TestGravityUseBaryons", TestGravityUseBaryons);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "TestGravity")
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -168,16 +164,11 @@ int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "TestGravityDensity           = %" FSYM"\n",
-	    TestGravityDensity);
-    fprintf(Outfptr, "TestGravitySubgridLeft       = %" GOUTSYM"\n",
-	    TestGravitySubgridLeft);
-    fprintf(Outfptr, "TestGravitySubgridRight      = %" GOUTSYM"\n",
-	    TestGravitySubgridRight);
-    fprintf(Outfptr, "TestGravityNumberOfParticles = %" ISYM"\n",
-	    TestGravityNumberOfParticles);
-    fprintf(Outfptr, "TestGravityUseBaryons        = %" ISYM"\n\n",
-	    TestGravityUseBaryons);
+    enzo::print(Outfptr, "TestGravityDensity           = {:f}\n", TestGravityDensity);
+    enzo::print(Outfptr, "TestGravitySubgridLeft       = {}\n", enzo::full_prec(TestGravitySubgridLeft));
+    enzo::print(Outfptr, "TestGravitySubgridRight      = {}\n", enzo::full_prec(TestGravitySubgridRight));
+    enzo::print(Outfptr, "TestGravityNumberOfParticles = {}\n", TestGravityNumberOfParticles);
+    enzo::print(Outfptr, "TestGravityUseBaryons        = {}\n\n", TestGravityUseBaryons);
   }
  
   return SUCCESS;

@@ -38,17 +38,14 @@ int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
     return SUCCESS;
 
   if(debug){
-    printf("Entering RotatingCylinderInitializeGrid\n");
+    enzo::print("Entering RotatingCylinderInitializeGrid\n");
     fflush(stdout);
   }
  
-  printf("RotatingCylinderRadius = %" GOUTSYM "\n",RotatingCylinderRadius);
-  printf("RotatingCylinderCenterPosition = %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",
-	 RotatingCylinderCenterPosition[0],
-	 RotatingCylinderCenterPosition[1],
-	 RotatingCylinderCenterPosition[2]);
-  printf("RotatingCylinderLambda = %e\n",RotatingCylinderLambda);
-  printf("RotatingCylinderOverdensity = %e\n",RotatingCylinderOverdensity);
+  enzo::print("RotatingCylinderRadius = {}\n", enzo::full_prec(RotatingCylinderRadius));
+  enzo::print("RotatingCylinderCenterPosition = {} {} {}\n", enzo::full_prec(RotatingCylinderCenterPosition[0]), enzo::full_prec(RotatingCylinderCenterPosition[1]), enzo::full_prec(RotatingCylinderCenterPosition[2]));
+  enzo::print("RotatingCylinderLambda = {:e}\n", RotatingCylinderLambda);
+  enzo::print("RotatingCylinderOverdensity = {:e}\n", RotatingCylinderOverdensity);
 
 
   /* declarations */
@@ -159,7 +156,7 @@ int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 
   if(debug){
 
-    printf("Exiting RotatingCylinderInitialize\n");
+    enzo::print("Exiting RotatingCylinderInitialize\n");
     fflush(stdout);
   }
 

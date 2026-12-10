@@ -43,7 +43,7 @@ int grid::SetFloor()
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
-    fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
 
@@ -101,8 +101,7 @@ int grid::SetFloor()
 	    float rho1 = B2/pow(ca_min,2);
 	    BaryonField[DensNum][igrid] = rho1;
 	    BaryonField[TENum][igrid] += 0.5*B2/rho1;
-	    printf("floor set based on MaximumAlvenSpeed: (%" GOUTSYM " %" GOUTSYM " %" GOUTSYM "), rho: %" GSYM "->%" GSYM "\n", CellLeftEdge[0][i],
-		   CellLeftEdge[1][j], CellLeftEdge[2][k], rho*DensityUnits, rho1*DensityUnits);
+	    enzo::print("floor set based on MaximumAlvenSpeed: ({} {} {}), rho: {:g}->{:g}\n", enzo::full_prec(CellLeftEdge[0][i]), enzo::full_prec(CellLeftEdge[1][j]), enzo::full_prec(CellLeftEdge[2][k]), rho*DensityUnits, rho1*DensityUnits);
 	  }
 	}
       }

@@ -18,7 +18,7 @@ int grid::MHDLoopInitGrid(float LoopDensity,float Pressure, float Vx, float Vy, 
                           FLOAT Center[], int CurrentAxis){ 
 
 
-  fprintf(stderr,"GridDim %" ISYM" %" ISYM" %" ISYM"\n",GridDimension[0],GridDimension[1],GridDimension[2]);
+  enzo::print(stderr, "GridDim {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
   int field=0;
 
   FieldType[NumberOfBaryonFields++] = Density;
@@ -39,7 +39,7 @@ int grid::MHDLoopInitGrid(float LoopDensity,float Pressure, float Vx, float Vy, 
   int Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
   if (this->IdentifyPhysicalQuantities(Eden, Egas, Ev[0], Ev[1], Ev[2], Eeng,
         BxNum, ByNum, BzNum) == FAIL) {
-    fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
 
@@ -47,18 +47,18 @@ int grid::MHDLoopInitGrid(float LoopDensity,float Pressure, float Vx, float Vy, 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"======== Loop ===================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
-  fprintf(stderr,"=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "======== Loop ===================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
+  enzo::print(stderr, "=================================\n");
 
 
 
@@ -127,11 +127,11 @@ int grid::MHDLoopInitGrid(float LoopDensity,float Pressure, float Vx, float Vy, 
 
   //the last argument indicates that this isn't a time update.  See the source for details.
   if( this->MHD_Curl(GridStartIndex, GridEndIndex, 0) == FAIL )
-    {fprintf(stderr," error occored in MHD_Curl\n"); return FAIL;}
+    {enzo::print(stderr, " error occored in MHD_Curl\n"); return FAIL;}
 
 
   if( this->CenterMagneticField() == FAIL ) 
-    {fprintf(stderr," error with CenterMagneticField , second call\n");return FAIL;}
+    {enzo::print(stderr, " error with CenterMagneticField , second call\n");return FAIL;}
 
   //Set the rest of the fields.
   for(k=0;k<GridDimension[2];k++)

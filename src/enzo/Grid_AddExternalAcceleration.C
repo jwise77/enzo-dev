@@ -73,9 +73,7 @@ int grid::AddExternalAcceleration()
 	    rcubed = fabs(xpos*xpos*xpos) + fabs(ypos*ypos*ypos) +
 	             fabs(zpos*zpos*zpos);
             if (rcubed < 1.0e-12)
-	       printf("r3 = %" GOUTSYM" pos:%" GOUTSYM" %" GOUTSYM" %" GOUTSYM" Mid:%" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n", rcubed,
-                      xpos, ypos, zpos, SphericalInfallCenter[0],
-                      SphericalInfallCenter[1], SphericalInfallCenter[2]);
+	       enzo::print("r3 = {} pos:{} {} {} Mid:{} {} {}\n", enzo::full_prec(rcubed), enzo::full_prec(xpos), enzo::full_prec(ypos), enzo::full_prec(zpos), enzo::full_prec(SphericalInfallCenter[0]), enzo::full_prec(SphericalInfallCenter[1]), enzo::full_prec(SphericalInfallCenter[2]));
 	    rcubed = max(rcubed, 1.0e-9);
  
 	    /* Compute force. */

@@ -295,7 +295,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
     if ((Outfptr = fopen(outfilename, "w")) == NULL) {
-      ENZO_VFAIL("Error opening parameter output file %s\n", outfilename)
+      ENZO_VFAIL_FMT("Error opening parameter output file {}\n", outfilename)
     }
  
   // set the default MetaData values
@@ -343,15 +343,14 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
     //printf("This should only run if not a restart!");
  
     if (MetaData.TopGridRank < 0 || MetaData.TopGridRank > 3) {
-      ENZO_VFAIL("TopGridRank = %" ISYM" ill defined.\n", MetaData.TopGridRank)
+      ENZO_VFAIL_FMT("TopGridRank = {} ill defined.\n", MetaData.TopGridRank)
     }
  
   // Error check the dimensions and at the same time add ghost zones
  
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
       if (MetaData.TopGridDims[dim] < 1 || MetaData.TopGridDims[dim] > 8192) {
-	ENZO_VFAIL("TopGridDims[%" ISYM"] = %" ISYM" ill defined.\n", dim,
-		   MetaData.TopGridDims[dim])
+	ENZO_VFAIL_FMT("TopGridDims[{}] = {} ill defined.\n", dim, MetaData.TopGridDims[dim])
       }
       MetaData.TopGridDims[dim] = (MetaData.TopGridDims[dim] > 1) ?
 	MetaData.TopGridDims[dim] + 2*NumberOfGhostZones : 1;
@@ -399,7 +398,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
   int ret = INT_UNDEFINED;
  
   if (debug)
-    printf("InitializeNew: Starting problem initialization.\n");
+    enzo::print("InitializeNew: Starting problem initialization.\n");
   
   // 1) Shocktube problem
  
@@ -776,7 +775,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
   #endif /* TRANSFER */
   
   if (ret == INT_UNDEFINED) {
-    ENZO_VFAIL("Problem Type %" ISYM" undefined.\n", ProblemType)
+    ENZO_VFAIL_FMT("Problem Type {} undefined.\n", ProblemType)
   }
  
   if (ret == FAIL) {
@@ -792,16 +791,14 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
 
   int nFields = TopGrid.GridData->ReturnNumberOfBaryonFields();
   if (nFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-    ENZO_VFAIL("NumberOfBaryonFields (%" ISYM ") + 1 exceeds "
-	       "MAX_NUMBER_OF_BARYON_FIELDS (%d).\n", 
-	       nFields, MAX_NUMBER_OF_BARYON_FIELDS)
+    ENZO_VFAIL_FMT("NumberOfBaryonFields ({}) + 1 exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", nFields, MAX_NUMBER_OF_BARYON_FIELDS)
   }
 
   PrintMemoryUsage("1st Initialization done");
 
 
   if (debug)
-    printf("Initialize Exterior\n");
+    enzo::print("Initialize Exterior\n");
   
   // Initialize the exterior (unless it was set in the problem initializer)
   
@@ -812,11 +809,10 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
     if (MetaData.BoundaryConditionName != NULL) {
       
       if ((BCfptr = fopen(MetaData.BoundaryConditionName, "r")) == NULL) {
-	ENZO_VFAIL("Error opening BC file: %s\n",
-		   MetaData.BoundaryConditionName)
+	ENZO_VFAIL_FMT("Error opening BC file: {}\n", MetaData.BoundaryConditionName)
       }
       
-      fprintf(stderr, "Opened BC file mode r\n");
+      enzo::print(stderr, "Opened BC file mode r\n");
 
       if (Exterior.ReadExternalBoundary(BCfptr) == FAIL) {
 	ENZO_FAIL("Error in ReadExternalBoundary.");
@@ -825,7 +821,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
     } else 
       {
 	if (debug) 
-	  fprintf(stderr, "InitializeExternalBoundaryFace\n");
+	  enzo::print(stderr, "InitializeExternalBoundaryFace\n");
 	
 	SimpleConstantBoundary = TRUE;
 	
@@ -838,9 +834,9 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
 	
 	if (debug) {
 	  if (SimpleConstantBoundary) {
-	    fprintf(stderr, "SimpleConstantBoundary TRUE\n");
+	    enzo::print(stderr, "SimpleConstantBoundary TRUE\n");
 	  } else {
-	    fprintf(stderr, "SimpleConstantBoundary FALSE\n");
+	    enzo::print(stderr, "SimpleConstantBoundary FALSE\n");
 	  }
 	}
 
@@ -874,7 +870,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
   PrintMemoryUsage("Exterior set");
   
   if (debug) {
-    fprintf(stderr, "End of set exterior\n");
+    enzo::print(stderr, "End of set exterior\n");
   }
   
 
@@ -950,7 +946,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
     }
   
   if (debug)
-    printf("InitializeNew: Initial grid hierarchy set\n");
+    enzo::print("InitializeNew: Initial grid hierarchy set\n");
   
   // Walk the grids
   
@@ -964,7 +960,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
   while (CurrentGrid != NULL) {
     
     if (debug)
-      printf("InitializeNew: Partition Initial Grid %" ISYM"\n", gridcounter);
+      enzo::print("InitializeNew: Partition Initial Grid {}\n", gridcounter);
     
     if (CurrentGrid->NextGridThisLevel == NULL)     
       CommunicationPartitionGrid(CurrentGrid, gridcounter);
@@ -984,9 +980,9 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
   if (debug)
     if (ParallelRootGridIO == TRUE && ProblemType == 30) {
       if (PartitionNestedGrids) {
-        printf("InitializeNew: Re-initialize NestedCosmologySimulation\n");
+        enzo::print("InitializeNew: Re-initialize NestedCosmologySimulation\n");
       } else {
-        printf("InitializeNew: Re-initialize CosmologySimulation\n");
+        enzo::print("InitializeNew: Re-initialize CosmologySimulation\n");
       }
     }
   
@@ -1084,7 +1080,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
   MetaData.FirstTimestepAfterRestart = FALSE;
   
   if (debug)
-    printf("InitializeNew: Finished problem initialization.\n");
+    enzo::print("InitializeNew: Finished problem initialization.\n");
 
   /* If requested, initialize streaming data files. */
 

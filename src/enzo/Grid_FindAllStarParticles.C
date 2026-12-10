@@ -98,7 +98,7 @@ int grid::FindAllStarParticles(int level)
 	if((MBHFeedback >= 2 && MBHFeedback <= 5) && 
 	   ParticleType[i] == PARTICLE_TYPE_MBH) {
 	  NewStar->AssignAccretedAngularMomentum();
-	  printf("MBH particle info (for MBHFeedback=2 to 5, check angular momentum): \n"); 
+	  enzo::print("MBH particle info (for MBHFeedback=2 to 5, check angular momentum): \n"); 
 	  NewStar->PrintInfo();
 	}
       } // ENDIF during lifetime

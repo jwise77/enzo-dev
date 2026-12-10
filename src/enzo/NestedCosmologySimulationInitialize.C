@@ -187,9 +187,9 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
   }
  
   if (DualEnergyFormalism == FALSE && HydroMethod != Zeus_Hydro)
-    fprintf(stderr, "CosmologySimulation: DualEnergyFormalism is off!\n");
+    enzo::print(stderr, "CosmologySimulation: DualEnergyFormalism is off!\n");
   if (!SelfGravity)
-    fprintf(stderr, "CosmologySimulation: gravity is off!?!\n");
+    enzo::print(stderr, "CosmologySimulation: gravity is off!?!\n");
  
   // Read keyword input from file
  
@@ -201,103 +201,69 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
  
     ret = 0;
  
-    ret += sscanf(line, "CosmologySimulationOmegaBaryonNow = %" FSYM,
-		  &CosmologySimulationOmegaBaryonNow);
-    ret += sscanf(line, "CosmologySimulationOmegaCDMNow = %" FSYM,
-		  &CosmologySimulationOmegaCDMNow);
-    ret += sscanf(line, "CosmologySimulationInitialTemperature = %" FSYM,
-		  &CosmologySimulationInitialTemperature);
+    ret += enzo::read_param(line, "CosmologySimulationOmegaBaryonNow", CosmologySimulationOmegaBaryonNow);
+    ret += enzo::read_param(line, "CosmologySimulationOmegaCDMNow", CosmologySimulationOmegaCDMNow);
+    ret += enzo::read_param(line, "CosmologySimulationInitialTemperature", CosmologySimulationInitialTemperature);
  
-    if (sscanf(line, "CosmologySimulationDensityName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationDensityName", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationDensityName = dummy;
-    if (sscanf(line, "CosmologySimulationTotalEnergyName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationTotalEnergyName", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationTotalEnergyName = dummy;
-    if (sscanf(line, "CosmologySimulationGasEnergyName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationGasEnergyName", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationGasEnergyName = dummy;
-    if (sscanf(line, "CosmologySimulationVelocity1Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationVelocity1Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationVelocityNames[0] = dummy;
-    if (sscanf(line, "CosmologySimulationVelocity2Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationVelocity2Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationVelocityNames[1] = dummy;
-    if (sscanf(line, "CosmologySimulationVelocity3Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationVelocity3Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationVelocityNames[2] = dummy;
-    if (sscanf(line, "CosmologySimulationParticlePositionName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticlePositionName", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticlePositionName = dummy;
-    if (sscanf(line, "CosmologySimulationParticleVelocityName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleVelocityName", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleVelocityName = dummy;
-    if (sscanf(line, "CosmologySimulationParticleDisplacementName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleDisplacementName", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleDisplacementName = dummy;
-    if (sscanf(line, "CosmologySimulationParticleMassName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleMassName", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleMassName = dummy;
-    if (sscanf(line, "CosmologySimulationParticleTypeName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleTypeName", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleTypeName = dummy;
-    if (sscanf(line, "CosmologySimulationParticleVelocity1Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleVelocity1Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleVelocityNames[0] = dummy;
-    if (sscanf(line, "CosmologySimulationParticleVelocity2Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleVelocity2Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleVelocityNames[1] = dummy;
-    if (sscanf(line, "CosmologySimulationParticleVelocity3Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleVelocity3Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleVelocityNames[2] = dummy;    
-    if (sscanf(line, "CosmologySimulationParticleDisplacement1Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleDisplacement1Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleDisplacementNames[0] = dummy;
-    if (sscanf(line, "CosmologySimulationParticleDisplacement2Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleDisplacement2Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleDisplacementNames[1] = dummy;
-    if (sscanf(line, "CosmologySimulationParticleDisplacement3Name = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "CosmologySimulationParticleDisplacement3Name", dummy, MAX_LINE_LENGTH) == 1)
       CosmologySimulationParticleDisplacementNames[2] = dummy;
 	  
-    ret += sscanf(line, "CosmologySimulationNumberOfInitialGrids = %" ISYM,
-		  &CosmologySimulationNumberOfInitialGrids);
-    ret += sscanf(line, "CosmologySimulationSubgridsAreStatic = %" ISYM,
-		  &CosmologySimulationSubgridsAreStatic);
+    ret += enzo::read_param(line, "CosmologySimulationNumberOfInitialGrids", CosmologySimulationNumberOfInitialGrids);
+    ret += enzo::read_param(line, "CosmologySimulationSubgridsAreStatic", CosmologySimulationSubgridsAreStatic);
  
-    if (sscanf(line, "CosmologySimulationGridLeftEdge[%" ISYM"]", &gridnum) > 0)
-      ret += sscanf(line, "CosmologySimulationGridLeftEdge[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM,
-		    &gridnum, &CosmologySimulationGridLeftEdge[gridnum][0],
-		    &CosmologySimulationGridLeftEdge[gridnum][1],
-		    &CosmologySimulationGridLeftEdge[gridnum][2]);
-    if (sscanf(line, "CosmologySimulationGridRightEdge[%" ISYM"]", &gridnum) > 0)
-      ret += sscanf(line, "CosmologySimulationGridRightEdge[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM,
-		    &gridnum, &CosmologySimulationGridRightEdge[gridnum][0],
-		    &CosmologySimulationGridRightEdge[gridnum][1],
-		    &CosmologySimulationGridRightEdge[gridnum][2]);
-    if (sscanf(line, "CosmologySimulationGridDimension[%" ISYM"]", &gridnum) > 0)
-      ret += sscanf(line, "CosmologySimulationGridDimension[%" ISYM"] = %" ISYM" %" ISYM" %" ISYM,
-		    &gridnum, &CosmologySimulationGridDimension[gridnum][0],
-		    &CosmologySimulationGridDimension[gridnum][1],
-		    &CosmologySimulationGridDimension[gridnum][2]);
-    if (sscanf(line, "CosmologySimulationGridLevel[%" ISYM"]", &gridnum) > 0)
-      ret += sscanf(line, "CosmologySimulationGridLevel[%" ISYM"] = %" ISYM,
-		    &gridnum, &CosmologySimulationGridLevel[gridnum]);
+    ret += enzo::read_param_indexed_array(line, "CosmologySimulationGridLeftEdge", CosmologySimulationGridLeftEdge);
+    ret += enzo::read_param_indexed_array(line, "CosmologySimulationGridRightEdge", CosmologySimulationGridRightEdge);
+    ret += enzo::read_param_indexed_array(line, "CosmologySimulationGridDimension", CosmologySimulationGridDimension);
+    ret += enzo::read_param_indexed(line, "CosmologySimulationGridLevel", CosmologySimulationGridLevel);
  
-    ret += sscanf(line, "CosmologySimulationInitialFractionHII = %" FSYM,
-		  &CosmologySimulationInitialFractionHII);
-    ret += sscanf(line, "CosmologySimulationInitialFractionHeII = %" FSYM,
-		  &CosmologySimulationInitialFractionHeII);
-    ret += sscanf(line, "CosmologySimulationInitialFractionHeIII = %" FSYM,
-		  &CosmologySimulationInitialFractionHeIII);
-    ret += sscanf(line, "CosmologySimulationInitialFractionHM = %" FSYM,
-		  &CosmologySimulationInitialFractionHM);
-    ret += sscanf(line, "CosmologySimulationInitialFractionH2I = %" FSYM,
-		  &CosmologySimulationInitialFractionH2I);
-    ret += sscanf(line, "CosmologySimulationInitialFractionH2II = %" FSYM,
-		  &CosmologySimulationInitialFractionH2II);
-    ret += sscanf(line, "CosmologySimulationInitialFractionMetal = %" FSYM,
-		  &CosmologySimulationInitialFractionMetal);
-    ret += sscanf(line, "CosmologySimulationInitialFractionMetalIa = %" FSYM,
-		  &CosmologySimulationInitialFractionMetalIa);
-    ret += sscanf(line, "CosmologySimulationUseMetallicityField = %" ISYM,
-		  &CosmologySimulationUseMetallicityField);
+    ret += enzo::read_param(line, "CosmologySimulationInitialFractionHII", CosmologySimulationInitialFractionHII);
+    ret += enzo::read_param(line, "CosmologySimulationInitialFractionHeII", CosmologySimulationInitialFractionHeII);
+    ret += enzo::read_param(line, "CosmologySimulationInitialFractionHeIII", CosmologySimulationInitialFractionHeIII);
+    ret += enzo::read_param(line, "CosmologySimulationInitialFractionHM", CosmologySimulationInitialFractionHM);
+    ret += enzo::read_param(line, "CosmologySimulationInitialFractionH2I", CosmologySimulationInitialFractionH2I);
+    ret += enzo::read_param(line, "CosmologySimulationInitialFractionH2II", CosmologySimulationInitialFractionH2II);
+    ret += enzo::read_param(line, "CosmologySimulationInitialFractionMetal", CosmologySimulationInitialFractionMetal);
+    ret += enzo::read_param(line, "CosmologySimulationInitialFractionMetalIa", CosmologySimulationInitialFractionMetalIa);
+    ret += enzo::read_param(line, "CosmologySimulationUseMetallicityField", CosmologySimulationUseMetallicityField);
  
-    ret += sscanf(line, "CosmologySimulationManuallySetParticleMassRatio = %" ISYM,
-		  &CosmologySimulationManuallySetParticleMassRatio);
-    ret += sscanf(line, "CosmologySimulationManualParticleMassRatio = %" FSYM,
-		  &CosmologySimulationManualParticleMassRatio);
+    ret += enzo::read_param(line, "CosmologySimulationManuallySetParticleMassRatio", CosmologySimulationManuallySetParticleMassRatio);
+    ret += enzo::read_param(line, "CosmologySimulationManualParticleMassRatio", CosmologySimulationManualParticleMassRatio);
 
-    ret += sscanf(line, "CosmologySimulationCalculatePositions = %" ISYM,
-		  &CosmologySimulationCalculatePositions);
+    ret += enzo::read_param(line, "CosmologySimulationCalculatePositions", CosmologySimulationCalculatePositions);
 
-    ret += sscanf(line, "CosmologySimulationInitialUniformBField = %" FSYM" %" FSYM" %" FSYM,
-		  CosmologySimulationInitialUniformBField,
-		  CosmologySimulationInitialUniformBField+1,
-		  CosmologySimulationInitialUniformBField+2);
+    ret += enzo::read_param_array(line, "CosmologySimulationInitialUniformBField", CosmologySimulationInitialUniformBField, 3);
 
     // If the dummy char space was used, then make another
  
@@ -310,7 +276,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "CosmologySimulation") && 
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
@@ -324,17 +290,17 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
   }
  
   if (CosmologySimulationDensityName != NULL && CellFlaggingMethod[0] != 2)
-      fprintf(stderr, "CosmologySimulation: check CellFlaggingMethod.\n");
+      enzo::print(stderr, "CosmologySimulation: check CellFlaggingMethod.\n");
  
   if (CosmologySimulationDensityName == NULL && CellFlaggingMethod[0] != 4)
-      fprintf(stderr, "CosmologySimulation: check CellFlaggingMethod.\n");
+      enzo::print(stderr, "CosmologySimulation: check CellFlaggingMethod.\n");
  
   if (CosmologySimulationNumberOfInitialGrids > MAX_INITIAL_GRIDS) {
     ENZO_FAIL("Too many InitialGrids! increase MAX_INITIAL_GRIDS\n");
   }
  
   if (CosmologySimulationDensityName == NULL && MultiSpecies+RadiativeCooling > 0) {
-    fprintf(stderr, "warning: no density field; setting MultiSpecies/RadiativeCooling = 0\n");
+    enzo::print(stderr, "warning: no density field; setting MultiSpecies/RadiativeCooling = 0\n");
     MultiSpecies = RadiativeCooling = 0;
   }
 
@@ -346,7 +312,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
 
   if (Mu != 0.6) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu = 0.6 assumed in initialization; setting mu = 0.6 for consistency.\n");
+      enzo::print(stderr, "warning: mu = 0.6 assumed in initialization; setting mu = 0.6 for consistency.\n");
     Mu = 0.6;
   }
 
@@ -373,8 +339,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
         ENZO_FAIL("UniformBField requested with a non-MHD solver. Please use one of the MHD solvers");
     CosmologySimulationInitialUniformBField[dim] /= MagneticUnits;
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("magnetic field: dim %" ISYM", %" FSYM" %" ESYM" \n", dim, MagneticUnits, 
-	     CosmologySimulationInitialUniformBField[dim]);
+      enzo::print("magnetic field: dim {}, {:f} {:e} \n", dim, MagneticUnits, CosmologySimulationInitialUniformBField[dim]);
   }
   // Generate the grids and set-up the hierarchy
  
@@ -382,12 +347,12 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
   GridsList[0] = &TopGrid;
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    printf("Start loop creating initial grid hierarchy entries, from one\n");
+    enzo::print("Start loop creating initial grid hierarchy entries, from one\n");
  
   for (gridnum = 1; gridnum < CosmologySimulationNumberOfInitialGrids; gridnum++) {
  
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("Create hierarchy entry for initial grid %" ISYM"\n", gridnum);
+      enzo::print("Create hierarchy entry for initial grid {}\n", gridnum);
  
     // Create a spot in the hierarchy
  
@@ -410,7 +375,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
 	}
  
     if (ParentGrid == INT_UNDEFINED) {
-      ENZO_VFAIL("Grid %" ISYM" has no valid parent.\n", gridnum)
+      ENZO_VFAIL_FMT("Grid {} has no valid parent.\n", gridnum)
     }
  
     // Insert this grid at the appropriate position in the subgrid chain
@@ -429,12 +394,11 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
 	      POW(FLOAT(RefineBy), CosmologySimulationGridLevel[gridnum]));
 
       if (debug1) {
-	printf("  %" GOUTSYM "\n", SubgridCellSize);
-	printf("  %" GSYM "\n", POW(FLOAT(RefineBy), CosmologySimulationGridLevel[gridnum]));
-	printf("  %" ISYM " %" ISYM "\n", MetaData.TopGridDims[dim], dim);
-	printf("  %" GOUTSYM " %" GOUTSYM "\n", CosmologySimulationGridRightEdge[gridnum][dim],
-	       CosmologySimulationGridLeftEdge[gridnum][dim]);
-	printf("  %" ISYM"\n", nint((CosmologySimulationGridRightEdge[gridnum][dim] -
+	enzo::print("  {}\n", enzo::full_prec(SubgridCellSize));
+	enzo::print("  {:g}\n", POW(FLOAT(RefineBy), CosmologySimulationGridLevel[gridnum]));
+	enzo::print("  {} {}\n", MetaData.TopGridDims[dim], dim);
+	enzo::print("  {} {}\n", enzo::full_prec(CosmologySimulationGridRightEdge[gridnum][dim]), enzo::full_prec(CosmologySimulationGridLeftEdge[gridnum][dim]));
+	enzo::print("  {}\n", nint((CosmologySimulationGridRightEdge[gridnum][dim] -
 				    CosmologySimulationGridLeftEdge[gridnum][dim]   )
 				   /SubgridCellSize));
       } // ENDIF debug1
@@ -444,11 +408,8 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
       if (nint((CosmologySimulationGridRightEdge[gridnum][dim] -
 		CosmologySimulationGridLeftEdge[gridnum][dim]   )
 	       /SubgridCellSize) != CosmologySimulationGridDimension[gridnum][dim]) {
-	fprintf(stderr, "Subgrid inconsistency: grid %" ISYM", dim %" ISYM"\n",
-		gridnum, dim);
-	fprintf(stderr, " subgrid: %" GOUTSYM" -> %" GOUTSYM", CellSize = %" GOUTSYM"\n",
-	      CosmologySimulationGridLeftEdge[gridnum][dim],
-	      CosmologySimulationGridRightEdge[gridnum][dim], SubgridCellSize);
+	enzo::print(stderr, "Subgrid inconsistency: grid {}, dim {}\n", gridnum, dim);
+	enzo::print(stderr, " subgrid: {} -> {}, CellSize = {}\n", enzo::full_prec(CosmologySimulationGridLeftEdge[gridnum][dim]), enzo::full_prec(CosmologySimulationGridRightEdge[gridnum][dim]), enzo::full_prec(SubgridCellSize));
 	ENZO_FAIL("Subgrid Inconsistency!\n");
       }
  
@@ -460,9 +421,8 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
 	  nint((CosmologySimulationGridRightEdge[gridnum][dim] -
 		CosmologySimulationGridLeftEdge[ParentGrid][dim])/
 	       SubgridCellSize) % RefineBy != 0 ) {
-	fprintf(stderr, "Subgrid inconsistency: grid %" ISYM", dim %" ISYM"\n",
-		gridnum, dim);
-	fprintf(stderr, "left or right edges are not on parent cell edge.\n");
+	enzo::print(stderr, "Subgrid inconsistency: grid {}, dim {}\n", gridnum, dim);
+	enzo::print(stderr, "left or right edges are not on parent cell edge.\n");
 	ENZO_FAIL("Subgrid Inconsistency!\n");
       }
  
@@ -519,60 +479,84 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
  
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    printf("Start loop initializing generated grids, from zero\n");
+    enzo::print("Start loop initializing generated grids, from zero\n");
  
   // Initialize the previously-generated grids
  
   for (gridnum = 0; gridnum < CosmologySimulationNumberOfInitialGrids; gridnum++) {
  
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("RH: CosmologySimulation: Initializing grid %" ISYM"\n", gridnum);
+      enzo::print("RH: CosmologySimulation: Initializing grid {}\n", gridnum);
  
     // If there is more than one grid, add the grid number to the name
  
     if (CosmologySimulationNumberOfInitialGrids > 1) {
  
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	printf("CosmologySimulation: Initializing grid %" ISYM"\n", gridnum);
+	enzo::print("CosmologySimulation: Initializing grid {}\n", gridnum);
  
       if (CosmologySimulationDensityName)
-	sprintf(DensityName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationDensityName, gridnum);
+	{
+	  DensityName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(DensityName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationDensityName, gridnum);
+	}
       if (CosmologySimulationTotalEnergyName)
-	sprintf(TotalEnergyName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationTotalEnergyName, gridnum);
+	{
+	  TotalEnergyName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(TotalEnergyName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationTotalEnergyName, gridnum);
+	}
       if (CosmologySimulationGasEnergyName)
-	sprintf(GasEnergyName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationGasEnergyName, gridnum);
+	{
+	  GasEnergyName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(GasEnergyName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationGasEnergyName, gridnum);
+	}
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
 	if (CosmologySimulationVelocityNames[dim])
-	  sprintf(VelocityNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		  CosmologySimulationVelocityNames[dim], gridnum);
+	  {
+	    VelocityNames[dim] = new char[MAX_LINE_LENGTH];
+	    enzo::format_to_buf(VelocityNames[dim], MAX_LINE_LENGTH, "{}.{}", CosmologySimulationVelocityNames[dim], gridnum);
+	  }
       if (CosmologySimulationParticlePositionName)
-	sprintf(ParticlePositionName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationParticlePositionName, gridnum);
+	{
+	  ParticlePositionName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticlePositionName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticlePositionName, gridnum);
+	}
       if (CosmologySimulationParticleVelocityName)
-	sprintf(ParticleVelocityName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationParticleVelocityName, gridnum);
+	{
+	  ParticleVelocityName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticleVelocityName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleVelocityName, gridnum);
+	}
       if (CosmologySimulationParticleDisplacementName)
-	sprintf(ParticleDisplacementName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationParticleDisplacementName, gridnum);
+	{
+	  ParticleDisplacementName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticleDisplacementName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleDisplacementName, gridnum);
+	}
       if (CosmologySimulationParticleMassName)
-	sprintf(ParticleMassName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationParticleMassName, gridnum);
+	{
+	  ParticleMassName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticleMassName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleMassName, gridnum);
+	}
       if (CosmologySimulationParticleTypeName)
-        sprintf(ParticleTypeName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-                CosmologySimulationParticleTypeName, gridnum);
+        {
+          ParticleTypeName = new char[MAX_LINE_LENGTH];
+          enzo::format_to_buf(ParticleTypeName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleTypeName, gridnum);
+        }
       for (dim = 0; dim < MetaData.TopGridRank; dim++) {
 	if (CosmologySimulationParticlePositionNames[dim])
-	  sprintf(ParticlePositionNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		  CosmologySimulationParticlePositionNames[dim], gridnum);
+	  {
+	    ParticlePositionNames[dim] = new char[MAX_LINE_LENGTH];
+	    enzo::format_to_buf(ParticlePositionNames[dim], MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticlePositionNames[dim], gridnum);
+	  }
 	if (CosmologySimulationParticleVelocityNames[dim])
-	  sprintf(ParticleVelocityNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		  CosmologySimulationParticleVelocityNames[dim], gridnum);
+	  {
+	    ParticleVelocityNames[dim] = new char[MAX_LINE_LENGTH];
+	    enzo::format_to_buf(ParticleVelocityNames[dim], MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleVelocityNames[dim], gridnum);
+	  }
 	if (CosmologySimulationParticleDisplacementNames[dim])
-	  sprintf(ParticleDisplacementNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		  CosmologySimulationParticleDisplacementNames[dim], gridnum);
+	  {
+	    ParticleDisplacementNames[dim] = new char[MAX_LINE_LENGTH];
+	    enzo::format_to_buf(ParticleDisplacementNames[dim], MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleDisplacementNames[dim], gridnum);
+	  }
       }
 	  
  
@@ -608,7 +592,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
 				   CosmologySimulationGridLevel[gridnum]));
  
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("Call CSIG for gridnum %" ISYM" with TR %" ISYM" and Dname %s\n", gridnum, TotalRefinement, DensityName);
+      enzo::print("Call CSIG for gridnum {} with TR {} and Dname {}\n", gridnum, TotalRefinement, DensityName);
  
     if (GridsList[gridnum]->GridData->NestedCosmologySimulationInitializeGrid(
 			     gridnum,
@@ -663,7 +647,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
   } // end loop over initial grids
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    printf("End of loop over initial grids\n");
+    enzo::print("End of loop over initial grids\n");
  
   //---------------------------------------------------------------------------
  
@@ -771,102 +755,70 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
   // Write parameters to parameter output file
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "CosmologySimulationOmegaBaryonNow       = %" FSYM"\n",
-	    CosmologySimulationOmegaBaryonNow);
-    fprintf(Outfptr, "CosmologySimulationOmegaCDMNow          = %" FSYM"\n",
-	    CosmologySimulationOmegaCDMNow);
-    fprintf(Outfptr, "CosmologySimulationInitialTemperature   = %" FSYM"\n\n",
-	    CosmologySimulationInitialTemperature);
+    enzo::print(Outfptr, "CosmologySimulationOmegaBaryonNow       = {:f}\n", CosmologySimulationOmegaBaryonNow);
+    enzo::print(Outfptr, "CosmologySimulationOmegaCDMNow          = {:f}\n", CosmologySimulationOmegaCDMNow);
+    enzo::print(Outfptr, "CosmologySimulationInitialTemperature   = {:f}\n\n", CosmologySimulationInitialTemperature);
  
-    fprintf(Outfptr, "CosmologySimulationDensityName          = %s\n",
-	    CosmologySimulationDensityName);
+    enzo::print(Outfptr, "CosmologySimulationDensityName          = {}\n", CosmologySimulationDensityName);
     if (CosmologySimulationTotalEnergyName)
-    fprintf(Outfptr, "CosmologySimulationTotalEnergyName      = %s\n",
-	    CosmologySimulationTotalEnergyName);
+    enzo::print(Outfptr, "CosmologySimulationTotalEnergyName      = {}\n", CosmologySimulationTotalEnergyName);
     if (CosmologySimulationGasEnergyName)
-    fprintf(Outfptr, "CosmologySimulationGasEnergyName        = %s\n",
-	    CosmologySimulationGasEnergyName);
-    fprintf(Outfptr, "CosmologySimulationVelocity1Name        = %s\n",
-	    CosmologySimulationVelocityNames[0]);
-    fprintf(Outfptr, "CosmologySimulationVelocity2Name        = %s\n",
-	    CosmologySimulationVelocityNames[1]);
-    fprintf(Outfptr, "CosmologySimulationVelocity3Name        = %s\n",
-	    CosmologySimulationVelocityNames[2]);
+    enzo::print(Outfptr, "CosmologySimulationGasEnergyName        = {}\n", CosmologySimulationGasEnergyName);
+    enzo::print(Outfptr, "CosmologySimulationVelocity1Name        = {}\n", CosmologySimulationVelocityNames[0]);
+    enzo::print(Outfptr, "CosmologySimulationVelocity2Name        = {}\n", CosmologySimulationVelocityNames[1]);
+    enzo::print(Outfptr, "CosmologySimulationVelocity3Name        = {}\n", CosmologySimulationVelocityNames[2]);
     if (CosmologySimulationParticlePositionName)
-    fprintf(Outfptr, "CosmologySimulationParticlePositionName = %s\n",
-	    CosmologySimulationParticlePositionName);
+    enzo::print(Outfptr, "CosmologySimulationParticlePositionName = {}\n", CosmologySimulationParticlePositionName);
     if (CosmologySimulationParticleVelocityName)
-      fprintf(Outfptr, "CosmologySimulationParticleVelocityName = %s\n",
-	      CosmologySimulationParticleVelocityName);
+      enzo::print(Outfptr, "CosmologySimulationParticleVelocityName = {}\n", CosmologySimulationParticleVelocityName);
     if (CosmologySimulationParticleDisplacementName)
-	fprintf(Outfptr, "CosmologySimulationParticleDisplacementName = %s\n",
-	    CosmologySimulationParticleDisplacementName);
+	enzo::print(Outfptr, "CosmologySimulationParticleDisplacementName = {}\n", CosmologySimulationParticleDisplacementName);
     if (CosmologySimulationParticleMassName)
-      fprintf(Outfptr, "CosmologySimulationParticleMassName     = %s\n",
-	      CosmologySimulationParticleMassName);
+      enzo::print(Outfptr, "CosmologySimulationParticleMassName     = {}\n", CosmologySimulationParticleMassName);
     if (CosmologySimulationParticleTypeName)
-      fprintf(Outfptr, "CosmologySimulationParticleTypeName     = %s\n\n",
-	      CosmologySimulationParticleTypeName);
-    fprintf(Outfptr, "CosmologySimulationParticleVelocity1Name = %s\n",
-	    CosmologySimulationVelocityNames[0]);
-    fprintf(Outfptr, "CosmologySimulationParticleVelocity2Name = %s\n",
-	    CosmologySimulationVelocityNames[1]);
-    fprintf(Outfptr, "CosmologySimulationParticleVelocity3Name = %s\n",
-	    CosmologySimulationVelocityNames[2]);
+      enzo::print(Outfptr, "CosmologySimulationParticleTypeName     = {}\n\n", CosmologySimulationParticleTypeName);
+    enzo::print(Outfptr, "CosmologySimulationParticleVelocity1Name = {}\n", CosmologySimulationVelocityNames[0]);
+    enzo::print(Outfptr, "CosmologySimulationParticleVelocity2Name = {}\n", CosmologySimulationVelocityNames[1]);
+    enzo::print(Outfptr, "CosmologySimulationParticleVelocity3Name = {}\n", CosmologySimulationVelocityNames[2]);
     if (CosmologySimulationParticleDisplacementNames[0]) {	
-      fprintf(Outfptr, "CosmologySimulationParticleDisplacement1Name = %s\n",
-	      CosmologySimulationParticleDisplacementNames[0]);
-      fprintf(Outfptr, "CosmologySimulationParticleDisplacement2Name = %s\n",
-	      CosmologySimulationParticleDisplacementNames[1]);
-      fprintf(Outfptr, "CosmologySimulationParticleDisplacement3Name = %s\n",
-	      CosmologySimulationParticleDisplacementNames[2]);
+      enzo::print(Outfptr, "CosmologySimulationParticleDisplacement1Name = {}\n", CosmologySimulationParticleDisplacementNames[0]);
+      enzo::print(Outfptr, "CosmologySimulationParticleDisplacement2Name = {}\n", CosmologySimulationParticleDisplacementNames[1]);
+      enzo::print(Outfptr, "CosmologySimulationParticleDisplacement3Name = {}\n", CosmologySimulationParticleDisplacementNames[2]);
     }
-    fprintf(Outfptr, "CosmologySimulationNumberOfInitialGrids = %" ISYM"\n",
-	    CosmologySimulationNumberOfInitialGrids);
-    fprintf(Outfptr, "CosmologySimulationSubgridsAreStatic    = %" ISYM"\n",
-	    CosmologySimulationSubgridsAreStatic);
-    fprintf(Outfptr, "CosmologySimulationCalculatePositions   = %" ISYM"\n",
-	    CosmologySimulationCalculatePositions);
+    enzo::print(Outfptr, "CosmologySimulationNumberOfInitialGrids = {}\n", CosmologySimulationNumberOfInitialGrids);
+    enzo::print(Outfptr, "CosmologySimulationSubgridsAreStatic    = {}\n", CosmologySimulationSubgridsAreStatic);
+    enzo::print(Outfptr, "CosmologySimulationCalculatePositions   = {}\n", CosmologySimulationCalculatePositions);
     
  
     for (gridnum = 1; gridnum < CosmologySimulationNumberOfInitialGrids;
 	 gridnum++) {
-      fprintf(Outfptr, "CosmologySimulationGridLeftEdge[%" ISYM"]     = ", gridnum);
+      enzo::print(Outfptr, "CosmologySimulationGridLeftEdge[{}]     = ", gridnum);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank,
 			CosmologySimulationGridLeftEdge[gridnum]);
-      fprintf(Outfptr, "CosmologySimulationGridRightEdge[%" ISYM"]    = ", gridnum);
+      enzo::print(Outfptr, "CosmologySimulationGridRightEdge[{}]    = ", gridnum);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank,
 			CosmologySimulationGridRightEdge[gridnum]);
-      fprintf(Outfptr, "CosmologySimulationGridDimension[%" ISYM"]    = ", gridnum);
+      enzo::print(Outfptr, "CosmologySimulationGridDimension[{}]    = ", gridnum);
       WriteListOfInts(Outfptr, MetaData.TopGridRank,
 		      CosmologySimulationGridDimension[gridnum]);
     }
  
-    fprintf(Outfptr, "\n");
+    enzo::print(Outfptr, "\n");
  
-    fprintf(Outfptr, "CosmologySimulationInitialFractionHII   = %" GSYM"\n",
-	    CosmologySimulationInitialFractionHII);
-    fprintf(Outfptr, "CosmologySimulationInitialFractionHeII  = %" GSYM"\n",
-	    CosmologySimulationInitialFractionHeII);
-    fprintf(Outfptr, "CosmologySimulationInitialFractionHeIII = %" GSYM"\n",
-	    CosmologySimulationInitialFractionHeIII);
-    fprintf(Outfptr, "CosmologySimulationInitialFractionHM    = %" GSYM"\n",
-	    CosmologySimulationInitialFractionHM);
-    fprintf(Outfptr, "CosmologySimulationInitialFractionH2I   = %" GSYM"\n",
-	    CosmologySimulationInitialFractionH2I);
-    fprintf(Outfptr, "CosmologySimulationInitialFractionH2II  = %" GSYM"\n",
-	    CosmologySimulationInitialFractionH2II);
-    fprintf(Outfptr, "CosmologySimulationInitialFractionMetal = %" GSYM"\n",
-	    CosmologySimulationInitialFractionMetal);
-    fprintf(Outfptr, "CosmologySimulationInitialFractionMetalIa = %" GSYM"\n",
-	    CosmologySimulationInitialFractionMetalIa);
-    fprintf(Outfptr, "CosmologySimulationUseMetallicityField  = %" ISYM"\n\n",
-	    CosmologySimulationUseMetallicityField);
+    enzo::print(Outfptr, "CosmologySimulationInitialFractionHII   = {:g}\n", CosmologySimulationInitialFractionHII);
+    enzo::print(Outfptr, "CosmologySimulationInitialFractionHeII  = {:g}\n", CosmologySimulationInitialFractionHeII);
+    enzo::print(Outfptr, "CosmologySimulationInitialFractionHeIII = {:g}\n", CosmologySimulationInitialFractionHeIII);
+    enzo::print(Outfptr, "CosmologySimulationInitialFractionHM    = {:g}\n", CosmologySimulationInitialFractionHM);
+    enzo::print(Outfptr, "CosmologySimulationInitialFractionH2I   = {:g}\n", CosmologySimulationInitialFractionH2I);
+    enzo::print(Outfptr, "CosmologySimulationInitialFractionH2II  = {:g}\n", CosmologySimulationInitialFractionH2II);
+    enzo::print(Outfptr, "CosmologySimulationInitialFractionMetal = {:g}\n", CosmologySimulationInitialFractionMetal);
+    enzo::print(Outfptr, "CosmologySimulationInitialFractionMetalIa = {:g}\n", CosmologySimulationInitialFractionMetalIa);
+    enzo::print(Outfptr, "CosmologySimulationUseMetallicityField  = {}\n\n", CosmologySimulationUseMetallicityField);
 
     float CSBField[MAX_DIMENSION];  // in proper Gauss
     for (int dim = 0; dim < MAX_DIMENSION; dim++) 
       CSBField[dim] = CosmologySimulationInitialUniformBField[dim] * MagneticUnits;
-    fprintf(Outfptr, "CosmologySimulationInitialUniformBField = ");
+    enzo::print(Outfptr, "CosmologySimulationInitialUniformBField = ");
     WriteListOfFloats(Outfptr, 3, CSBField);
 
   }
@@ -918,52 +870,76 @@ int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
   for (gridnum = 0; gridnum < CosmologySimulationNumberOfInitialGrids; gridnum++) {
  
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("NestedCosmologySimulation: ReInitializing grid %" ISYM"\n", gridnum);
+      enzo::print("NestedCosmologySimulation: ReInitializing grid {}\n", gridnum);
  
     // If there is more than one grid, add the grid number to the name
  
     if (CosmologySimulationNumberOfInitialGrids > 1) {
  
       if (CosmologySimulationDensityName)
-	sprintf(DensityName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      CosmologySimulationDensityName, gridnum);
+	{
+	  DensityName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(DensityName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationDensityName, gridnum);
+	}
       if (CosmologySimulationTotalEnergyName)
-	sprintf(TotalEnergyName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      CosmologySimulationTotalEnergyName, gridnum);
+	{
+	  TotalEnergyName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(TotalEnergyName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationTotalEnergyName, gridnum);
+	}
       if (CosmologySimulationGasEnergyName)
-	sprintf(GasEnergyName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      CosmologySimulationGasEnergyName, gridnum);
+	{
+	  GasEnergyName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(GasEnergyName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationGasEnergyName, gridnum);
+	}
  
       for (dim = 0; dim < MAX_DIMENSION; dim++)
 	if (CosmologySimulationVelocityNames[dim])
-	  sprintf(VelocityNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationVelocityNames[dim], gridnum);
+	  {
+	    VelocityNames[dim] = new char[MAX_LINE_LENGTH];
+	    enzo::format_to_buf(VelocityNames[dim], MAX_LINE_LENGTH, "{}.{}", CosmologySimulationVelocityNames[dim], gridnum);
+	  }
  
       if (CosmologySimulationParticlePositionName)
-	sprintf(ParticlePositionName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      CosmologySimulationParticlePositionName, gridnum);
+	{
+	  ParticlePositionName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticlePositionName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticlePositionName, gridnum);
+	}
       if (CosmologySimulationParticleDisplacementName)
-	sprintf(ParticleDisplacementName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      CosmologySimulationParticleDisplacementName, gridnum);
+	{
+	  ParticleDisplacementName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticleDisplacementName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleDisplacementName, gridnum);
+	}
       if (CosmologySimulationParticleVelocityName)
-	sprintf(ParticleVelocityName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      CosmologySimulationParticleVelocityName, gridnum);
+	{
+	  ParticleVelocityName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticleVelocityName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleVelocityName, gridnum);
+	}
       if (CosmologySimulationParticleMassName)
-	sprintf(ParticleMassName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-	      CosmologySimulationParticleMassName, gridnum);
+	{
+	  ParticleMassName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticleMassName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleMassName, gridnum);
+	}
       if (CosmologySimulationParticleTypeName)
-	sprintf(ParticleTypeName = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-              CosmologySimulationParticleTypeName, gridnum);
+	{
+	  ParticleTypeName = new char[MAX_LINE_LENGTH];
+	  enzo::format_to_buf(ParticleTypeName, MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleTypeName, gridnum);
+	}
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
 	if (CosmologySimulationParticleVelocityNames[dim])
-	  sprintf(ParticleVelocityNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationParticleVelocityNames[dim], gridnum);
+	  {
+	    ParticleVelocityNames[dim] = new char[MAX_LINE_LENGTH];
+	    enzo::format_to_buf(ParticleVelocityNames[dim], MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleVelocityNames[dim], gridnum);
+	  }
 	if (CosmologySimulationParticlePositionNames[dim])
-	  sprintf(ParticlePositionNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationParticlePositionNames[dim], gridnum);
+	  {
+	    ParticlePositionNames[dim] = new char[MAX_LINE_LENGTH];
+	    enzo::format_to_buf(ParticlePositionNames[dim], MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticlePositionNames[dim], gridnum);
+	  }
 	if (CosmologySimulationParticleDisplacementNames[dim])
-	  sprintf(ParticleDisplacementNames[dim] = new char[MAX_LINE_LENGTH], "%s.%1" ISYM,
-		CosmologySimulationParticleDisplacementNames[dim], gridnum);
+	  {
+	    ParticleDisplacementNames[dim] = new char[MAX_LINE_LENGTH];
+	    enzo::format_to_buf(ParticleDisplacementNames[dim], MAX_LINE_LENGTH, "{}.{}", CosmologySimulationParticleDisplacementNames[dim], gridnum);
+	  }
       }
  
     } else {
@@ -1062,7 +1038,7 @@ int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
 
     // Not sure if this works.
     if (ParallelRootGridIO) 
-      printf("Warning: Tracer particles with parallel IO not tested.\n");
+      enzo::print("Warning: Tracer particles with parallel IO not tested.\n");
  
     PINT DummyNumberOfParticles = 0;
  
@@ -1132,7 +1108,7 @@ int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
   }
  
   if (debug)
-    printf("FinalParticleCount = %" PISYM"\n", ParticleCount);
+    enzo::print("FinalParticleCount = {}\n", ParticleCount);
  
   MetaData.NumberOfParticles = ParticleCount;
 

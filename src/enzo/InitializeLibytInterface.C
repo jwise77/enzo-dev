@@ -54,7 +54,7 @@ int InitializeLibytByItself(long long argc, char *argv[])
     params->counter = 0;                 // Fig basename will start from count 0
     params->check_data = false;          // do not check hierarchy
     yt_initialize(argc, argv, params);
-    fprintf(stderr, "Finished calling initialize!\n");
+    enzo::print(stderr, "Finished calling initialize!\n");
     return 0;
 }
 
@@ -91,7 +91,7 @@ int InitializeLibytInterface(int argc, char *argv[])
 int FinalizeLibytInterface()
 {
   yt_finalize();
-  if(debug)fprintf(stdout, "Completed Python interpreter finalization.\n");
+  if(debug)enzo::print(stdout, "Completed Python interpreter finalization.\n");
   free(param_libyt);
   return SUCCESS;
 }

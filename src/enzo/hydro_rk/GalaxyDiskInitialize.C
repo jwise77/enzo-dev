@@ -129,81 +129,38 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    ret += sscanf(line, "NumberOfHalos = %" ISYM,
-		  &NumberOfHalos);
-    ret += sscanf(line, "RefineAtStart = %" ISYM, 
-		  &RefineAtStart);
-    ret += sscanf(line, "UseParticles = %" ISYM, 
-		  &UseParticles);
-    ret += sscanf(line, "UseGas = %" ISYM, 
-		  &UseGas);
-    ret += sscanf(line, "MediumTemperature = %" FSYM, 
-		  &MediumTemperature);
-    ret += sscanf(line, "MediumDensity = %" FSYM,
-		  &MediumDensity);
-    ret += sscanf(line, "HaloMagneticField = %" FSYM,
-		  &HaloMagneticField);
-    ret += sscanf(line, "UniformVelocity = %" FSYM" %" FSYM" %" FSYM, 
-		  UniformVelocity, UniformVelocity+1,
-		  UniformVelocity+2);
-    if (sscanf(line, "GalaxyType[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "GalaxyType[%" ISYM"] = %" ISYM, &sphere,
-		    &GalaxyType[sphere]);
-    if (sscanf(line, "HaloRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "HaloRadius[%" ISYM"] = %" PSYM, &sphere,
-		    &HaloRadius[sphere]);
-    if (sscanf(line, "HaloCoreRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "HaloCoreRadius[%" ISYM"] = %" PSYM, &sphere,
-		    &HaloCoreRadius[sphere]);
-    if (sscanf(line, "HaloDensity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "HaloDensity[%" ISYM"] = %" FSYM, &sphere,
-		    &HaloDensity[sphere]);
-    if (sscanf(line, "HaloTemperature[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "HaloTemperature[%" ISYM"] = %" FSYM, &sphere,
-		    &HaloTemperature[sphere]);
-    if (sscanf(line, "HaloAngVel[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "HaloAngVel[%" ISYM"] = %" FSYM, &sphere,
-		    &HaloAngVel[sphere]);
-    if (sscanf(line, "HaloSpin[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "HaloSpin[%" ISYM"] = %" FSYM, &sphere,
-		    &HaloSpin[sphere]);
-    if (sscanf(line, "HaloPosition[%" ISYM "]", &sphere) > 0)
-      ret += sscanf(line, "HaloPosition[%" ISYM "] = %" PSYM " %" PSYM " %" PSYM,
-		    &sphere, &HaloPosition[sphere][0],
-		    &HaloPosition[sphere][1],
-		    &HaloPosition[sphere][2]);
-    if (sscanf(line, "HaloVelocity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "HaloVelocity[%" ISYM"] = %" FSYM" %" FSYM" %" FSYM, 
-		    &sphere, &HaloVelocity[sphere][0],
-		    &HaloVelocity[sphere][1],
-		    &HaloVelocity[sphere][2]);
-    if (sscanf(line, "DiskRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "DiskRadius[%" ISYM"] = %" PSYM, &sphere,
-		    &DiskRadius[sphere]);
-    if (sscanf(line, "DiskHeight[%" ISYM "]", &sphere) > 0)
-      ret += sscanf(line, "DiskHeight[%" ISYM "] = %" PSYM, &sphere,
-		    &DiskHeight[sphere]);
-    if (sscanf(line, "DiskDensity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "DiskDensity[%" ISYM"] = %" FSYM, &sphere,
-		    &DiskDensity[sphere]);
-    if (sscanf(line, "DiskTemperature[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "DiskTemperature[%" ISYM"] = %" FSYM, &sphere,
-		    &DiskTemperature[sphere]);
+    ret += enzo::read_param(line, "NumberOfHalos", NumberOfHalos);
+    ret += enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    ret += enzo::read_param(line, "UseParticles", UseParticles);
+    ret += enzo::read_param(line, "UseGas", UseGas);
+    ret += enzo::read_param(line, "MediumTemperature", MediumTemperature);
+    ret += enzo::read_param(line, "MediumDensity", MediumDensity);
+    ret += enzo::read_param(line, "HaloMagneticField", HaloMagneticField);
+    ret += enzo::read_param_array(line, "UniformVelocity", UniformVelocity, 3);
+    ret += enzo::read_param_indexed(line, "GalaxyType", GalaxyType);
+    ret += enzo::read_param_indexed(line, "HaloRadius", HaloRadius);
+    ret += enzo::read_param_indexed(line, "HaloCoreRadius", HaloCoreRadius);
+    ret += enzo::read_param_indexed(line, "HaloDensity", HaloDensity);
+    ret += enzo::read_param_indexed(line, "HaloTemperature", HaloTemperature);
+    ret += enzo::read_param_indexed(line, "HaloAngVel", HaloAngVel);
+    ret += enzo::read_param_indexed(line, "HaloSpin", HaloSpin);
+    ret += enzo::read_param_indexed_array(line, "HaloPosition", HaloPosition);
+    ret += enzo::read_param_indexed_array(line, "HaloVelocity", HaloVelocity);
+    ret += enzo::read_param_indexed(line, "DiskRadius", DiskRadius);
+    ret += enzo::read_param_indexed(line, "DiskHeight", DiskHeight);
+    ret += enzo::read_param_indexed(line, "DiskDensity", DiskDensity);
+    ret += enzo::read_param_indexed(line, "DiskTemperature", DiskTemperature);
 
-    if (sscanf(line, "DiskMassFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "DiskMassFraction[%" ISYM"] = %" FSYM, &sphere,
-		    &DiskMassFraction[sphere]);
+    ret += enzo::read_param_indexed(line, "DiskMassFraction", DiskMassFraction);
 
-    if (sscanf(line, "DiskFlaringParameter[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "DiskFlaringParameter[%" ISYM"] = %" FSYM, &sphere,
-		    &DiskFlaringParameter[sphere]);
+    ret += enzo::read_param_indexed(line, "DiskFlaringParameter", DiskFlaringParameter);
 
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "GalaxyDisk") 
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -213,13 +170,10 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
   float MagneticUnits = sqrt(DensityUnits*4.0*M_PI)*VelocityUnits;
   float PressureUnits = DensityUnits*pow(VelocityUnits,2);
 
-  printf("denu=%" GSYM", velu=%" GSYM", timeu=%" GSYM", tempu=%" GSYM", lenu=%" GSYM", bu=%" GSYM", presu=%" GSYM"\n",
-	 DensityUnits, VelocityUnits, TimeUnits, TemperatureUnits, LengthUnits, 
-	 MagneticUnits, PressureUnits);
+  enzo::print("denu={:g}, velu={:g}, timeu={:g}, tempu={:g}, lenu={:g}, bu={:g}, presu={:g}\n", DensityUnits, VelocityUnits, TimeUnits, TemperatureUnits, LengthUnits, MagneticUnits, PressureUnits);
 
-  printf("timeu=%g(year)\n", TimeUnits/3.1558e7);
-  printf("temp=%g, diskmassf=%g diskflarF=%g radius=%" GOUTSYM ", height=%" GOUTSYM ", density=%g\n",
-	 DiskTemperature[0], DiskMassFraction[0], DiskFlaringParameter[0], DiskRadius[0], DiskHeight[0], DiskDensity[0]);
+  enzo::print("timeu={:g}(year)\n", TimeUnits/3.1558e7);
+  enzo::print("temp={:g}, diskmassf={:g} diskflarF={:g} radius={}, height={}, density={:g}\n", DiskTemperature[0], DiskMassFraction[0], DiskFlaringParameter[0], enzo::full_prec(DiskRadius[0]), enzo::full_prec(DiskHeight[0]), DiskDensity[0]);
 
   if (UsePhysicalUnit) {
     MediumDensity /= DensityUnits;
@@ -229,7 +183,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
       DiskDensity[sphere] /= DensityUnits;
     }
     HaloMagneticField /= MagneticUnits;
-    printf("halodensity=%" GSYM"\n", HaloDensity[0]);
+    enzo::print("halodensity={:g}\n", HaloDensity[0]);
   }
 
   HaloVirialRadius  = HaloRadius[0]*LengthUnits;
@@ -241,9 +195,8 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
     if (EOSType == 3)
       tgamma = 1.;
     double c_s = sqrt(tgamma/Mu/mh * kboltz * DiskTemperature[0])/VelocityUnits;
-    printf("EOSSoundSpeed was not set.\n");
-    printf("Setting EOSSoundSpeed based on DiskTemperature[0]=%g K to %g (%g in code units)\n",
-	   DiskTemperature[0], c_s*VelocityUnits, c_s);
+    enzo::print("EOSSoundSpeed was not set.\n");
+    enzo::print("Setting EOSSoundSpeed based on DiskTemperature[0]={:g} K to {:g} ({:g} in code units)\n", DiskTemperature[0], c_s*VelocityUnits, c_s);
     EOSSoundSpeed = c_s;
   }
 
@@ -261,7 +214,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
 	     UseGas,
              UniformVelocity,
              MediumTemperature, MediumDensity, 0) == FAIL) {
-    fprintf(stderr, "Error in GalaxyDiskInitializeGrid.\n");
+    enzo::print(stderr, "Error in GalaxyDiskInitializeGrid.\n");
     return FAIL;
   }
 
@@ -291,7 +244,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -310,7 +263,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
 	     UseGas,
 	     UniformVelocity,
 	     MediumTemperature, MediumDensity, level+1) == FAIL) {
-	  fprintf(stderr, "Error in GalaxyDiskInitializeGrid.\n");
+	  enzo::print(stderr, "Error in GalaxyDiskInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -324,7 +277,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;

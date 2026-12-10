@@ -148,7 +148,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
   /* 5) error */
  
   else {
-    ENZO_VFAIL("DepositField = %" ISYM" not recognized.\n", DepositField)
+    ENZO_VFAIL_FMT("DepositField = {} not recognized.\n", DepositField)
   }  
 
   /* If on different processors, generate a temporary field to hold
@@ -175,28 +175,15 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
       LeftEdge[dim] = (long_int((FLOAT)GridLeftEdge[dim]/CellSize)-2)*CellSize;
       Offset[dim] = nlongint((LeftEdge[dim] - OriginalLeftEdge[dim])/CellSize);
       if (Offset[dim] < 0) {
-	fprintf(stderr, "P(%" ISYM ")(1): dx=%" GOUTSYM"/%" GOUTSYM" = %" GOUTSYM"\n",
-		MyProcessorNumber, CellSize, CellWidth[0][0], 
-		CellSize/CellWidth[0][0]);
-	fprintf(stderr, "P(%" ISYM ")(2): %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",
-		MyProcessorNumber, OriginalLeftEdge[0], OriginalLeftEdge[1], 
-		OriginalLeftEdge[2]);
-	fprintf(stderr, "P(%" ISYM ")(3): %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",
-		MyProcessorNumber, GridLeftEdge[0], GridLeftEdge[1], 
-		GridLeftEdge[2]);
-	fprintf(stderr, "P(%" ISYM ")(4): %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",
-		MyProcessorNumber, GridRightEdge[0], GridRightEdge[1], 
-		GridRightEdge[2]);
-	fprintf(stderr, "P(%" ISYM ")(5): %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",
-		MyProcessorNumber, LeftEdge[0], LeftEdge[1], LeftEdge[2]);
-	fprintf(stderr, "P(%" ISYM ")(6): %lld %lld %lld - %" ISYM " %" ISYM " %" ISYM "\n",
-		MyProcessorNumber, Offset[0], Offset[1], Offset[2],
-		Dimension[0], Dimension[1], Dimension[2]);
-	fprintf(stderr, "P(%" ISYM ")(7): %" GOUTSYM " %" ISYM "\n",
-		MyProcessorNumber, (int(GridLeftEdge[dim]/CellSize)-2)*CellSize, 
-		int(GridLeftEdge[dim]/CellSize));
+	enzo::print(stderr, "P({})(1): dx={}/{} = {}\n", MyProcessorNumber, enzo::full_prec(CellSize), enzo::full_prec(CellWidth[0][0]), enzo::full_prec(CellSize/CellWidth[0][0]));
+	enzo::print(stderr, "P({})(2): {} {} {}\n", MyProcessorNumber, enzo::full_prec(OriginalLeftEdge[0]), enzo::full_prec(OriginalLeftEdge[1]), enzo::full_prec(OriginalLeftEdge[2]));
+	enzo::print(stderr, "P({})(3): {} {} {}\n", MyProcessorNumber, enzo::full_prec(GridLeftEdge[0]), enzo::full_prec(GridLeftEdge[1]), enzo::full_prec(GridLeftEdge[2]));
+	enzo::print(stderr, "P({})(4): {} {} {}\n", MyProcessorNumber, enzo::full_prec(GridRightEdge[0]), enzo::full_prec(GridRightEdge[1]), enzo::full_prec(GridRightEdge[2]));
+	enzo::print(stderr, "P({})(5): {} {} {}\n", MyProcessorNumber, enzo::full_prec(LeftEdge[0]), enzo::full_prec(LeftEdge[1]), enzo::full_prec(LeftEdge[2]));
+	enzo::print(stderr, "P({})(6): {} {} {} - {} {} {}\n", MyProcessorNumber, Offset[0], Offset[1], Offset[2], Dimension[0], Dimension[1], Dimension[2]);
+	enzo::print(stderr, "P({})(7): {} {}\n", MyProcessorNumber, enzo::full_prec((int(GridLeftEdge[dim]/CellSize)-2)*CellSize), int(GridLeftEdge[dim]/CellSize));
 
-	ENZO_VFAIL("Offset[%" ISYM "] = %lld < 0\n", dim, Offset[dim])
+	ENZO_VFAIL_FMT("Offset[{}] = {} < 0\n", dim, Offset[dim])
       }
       Dimension[dim] = int((GridRightEdge[dim] - LeftEdge[dim])/CellSize) + 3;
 #ifdef USE_MPI

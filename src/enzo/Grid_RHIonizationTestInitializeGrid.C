@@ -109,14 +109,14 @@ int grid::RHIonizationTestInitializeGrid(int NumChemicals,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug1  &&  NewData) {
-    fprintf(stdout,"  Internal Unit Conversion Factors:\n");
-    fprintf(stdout,"         length = %g\n",LengthUnits);
-    fprintf(stdout,"           mass = %lg\n",MassUnits);
-    fprintf(stdout,"           time = %g\n",TimeUnits);
+    enzo::print(stdout, "  Internal Unit Conversion Factors:\n");
+    enzo::print(stdout, "         length = {:g}\n", LengthUnits);
+    enzo::print(stdout, "           mass = {:g}\n", MassUnits);
+    enzo::print(stdout, "           time = {:g}\n", TimeUnits);
   }
 
   // compute size of fields
@@ -182,44 +182,44 @@ int grid::RHIonizationTestInitializeGrid(int NumChemicals,
 
     // output some information on the test problem
     if (debug) {
-      fprintf(stdout,"\n  Initializing constant fields using CGS values:\n");
-      fprintf(stdout,"        density = %g\n",DensityConstant);
-      fprintf(stdout,"   total energy = %g\n",TEConstant);
+      enzo::print(stdout, "\n  Initializing constant fields using CGS values:\n");
+      enzo::print(stdout, "        density = {:g}\n", DensityConstant);
+      enzo::print(stdout, "   total energy = {:g}\n", TEConstant);
       if (DualEnergyFormalism)
-	printf("   internal energy = %g\n",IEConstant);
-      fprintf(stdout,"     x-velocity = %g\n",VxConstant);
-      fprintf(stdout,"     y-velocity = %g\n",VyConstant);
-      fprintf(stdout,"     z-velocity = %g\n",VzConstant);
-      fprintf(stdout,"      radiation = %g\n",EgConstant);
+	enzo::print("   internal energy = {:g}\n", IEConstant);
+      enzo::print(stdout, "     x-velocity = {:g}\n", VxConstant);
+      enzo::print(stdout, "     y-velocity = {:g}\n", VyConstant);
+      enzo::print(stdout, "     z-velocity = {:g}\n", VzConstant);
+      enzo::print(stdout, "      radiation = {:g}\n", EgConstant);
       if (NumChemicals > 0) {
-	fprintf(stdout,"      electrons = %g\n",DeConstant);
-	fprintf(stdout,"            nHI = %g\n",HIConstant);
-	fprintf(stdout,"           nHII = %g\n",HIIConstant);
+	enzo::print(stdout, "      electrons = {:g}\n", DeConstant);
+	enzo::print(stdout, "            nHI = {:g}\n", HIConstant);
+	enzo::print(stdout, "           nHII = {:g}\n", HIIConstant);
       }
       if ((NumChemicals == 3) || (MultiSpecies > 0)) {
-	fprintf(stdout,"           nHeI = %g\n",HeIConstant);
-	fprintf(stdout,"          nHeII = %g\n",HeIIConstant);
-	fprintf(stdout,"         nHeIII = %g\n",HeIIIConstant);
+	enzo::print(stdout, "           nHeI = {:g}\n", HeIConstant);
+	enzo::print(stdout, "          nHeII = {:g}\n", HeIIConstant);
+	enzo::print(stdout, "         nHeIII = {:g}\n", HeIIIConstant);
       }
       
-      fprintf(stdout,"\n  Corresponding Enzo internal values:\n");
-      fprintf(stdout,"        density = %g\n",BaryonField[RhoNum][1]);
-      fprintf(stdout,"   total energy = %g\n",BaryonField[TENum][1]);
+      enzo::print(stdout, "\n  Corresponding Enzo internal values:\n");
+      enzo::print(stdout, "        density = {:g}\n", BaryonField[RhoNum][1]);
+      enzo::print(stdout, "   total energy = {:g}\n", BaryonField[TENum][1]);
       if (DualEnergyFormalism)
-	printf("   internal energy = %g\n",BaryonField[IENum][1]);
-      fprintf(stdout,"     x-velocity = %g\n",BaryonField[V0Num][1]);
-      fprintf(stdout,"     y-velocity = %g\n",BaryonField[V1Num][1]);
-      fprintf(stdout,"     z-velocity = %g\n",BaryonField[V2Num][1]);
-      fprintf(stdout,"      radiation = %g\n",BaryonField[EgNum][1]);
+	enzo::print("   internal energy = {:g}\n", BaryonField[IENum][1]);
+      enzo::print(stdout, "     x-velocity = {:g}\n", BaryonField[V0Num][1]);
+      enzo::print(stdout, "     y-velocity = {:g}\n", BaryonField[V1Num][1]);
+      enzo::print(stdout, "     z-velocity = {:g}\n", BaryonField[V2Num][1]);
+      enzo::print(stdout, "      radiation = {:g}\n", BaryonField[EgNum][1]);
       if (NumChemicals > 0) {
-	fprintf(stdout,"      electrons = %g\n",BaryonField[DeNum][1]);
-	fprintf(stdout,"            nHI = %g\n",BaryonField[HINum][1]);
-	fprintf(stdout,"           nHII = %g\n",BaryonField[HIINum][1]);
+	enzo::print(stdout, "      electrons = {:g}\n", BaryonField[DeNum][1]);
+	enzo::print(stdout, "            nHI = {:g}\n", BaryonField[HINum][1]);
+	enzo::print(stdout, "           nHII = {:g}\n", BaryonField[HIINum][1]);
       }
       if ((NumChemicals == 3) || (MultiSpecies > 0)) {
-	fprintf(stdout,"           nHeI = %g\n",BaryonField[HeINum][1]);
-	fprintf(stdout,"          nHeII = %g\n",BaryonField[HeIINum][1]);
-	fprintf(stdout,"         nHeIII = %g\n",BaryonField[HeIIINum][1]);
+	enzo::print(stdout, "           nHeI = {:g}\n", BaryonField[HeINum][1]);
+	enzo::print(stdout, "          nHeII = {:g}\n", BaryonField[HeIINum][1]);
+	enzo::print(stdout, "         nHeIII = {:g}\n", BaryonField[HeIIINum][1]);
       }
     }
 
@@ -229,7 +229,7 @@ int grid::RHIonizationTestInitializeGrid(int NumChemicals,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

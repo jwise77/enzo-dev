@@ -60,7 +60,8 @@ template <typename T, bool IsEnum = std::is_enum_v<remove_cvref_t<T>>>
 struct adapted_type_impl {
   using U = remove_cvref_t<T>;
   using type = std::conditional_t<
-      std::is_same_v<U, char*> || std::is_same_v<U, const char*>,
+      std::is_same_v<U, char*> || std::is_same_v<U, const char*> ||
+          std::is_same_v<U, char[]> || std::is_same_v<U, const char[]>,
       const char*,
       T>;
 };
@@ -80,6 +81,8 @@ inline decltype(auto) adapt_arg(T&& v) noexcept {
     return static_cast<std::underlying_type_t<U>>(v);
   } else if constexpr (std::is_same_v<U, char*> || std::is_same_v<U, const char*>) {
     return (v != nullptr) ? static_cast<const char*>(v) : "(null)";
+  } else if constexpr (std::is_same_v<U, char[]> || std::is_same_v<U, const char[]>) {
+    return static_cast<const char*>(v);
   } else {
     return std::forward<T>(v);
   }

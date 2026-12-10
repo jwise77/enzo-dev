@@ -47,9 +47,9 @@ int grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticle
   float TotalMass = 0;
 
   if (NumberOfActiveParticles != this->ActiveParticles.size()) {
-    printf("Active particle count mismatch!\n");
-    printf("NumberOfActiveParticles = %" ISYM"\n", NumberOfActiveParticles);
-    printf("ActiveParticles.size() = %" ISYM"\n", ActiveParticles.size());
+    enzo::print("Active particle count mismatch!\n");
+    enzo::print("NumberOfActiveParticles = {}\n", NumberOfActiveParticles);
+    enzo::print("ActiveParticles.size() = {}\n", ActiveParticles.size());
     ENZO_FAIL("")
   }
 
@@ -58,16 +58,14 @@ int grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticle
     TotalMass += NewParticles[i]->ReturnMass();
     inside = this->PointInGrid(pos);
     if (inside == FALSE) {
-      fprintf(stderr,"pos[0]: %" PSYM", pos[1]: %" PSYM", pos[2]: %" PSYM"\n",pos[0],pos[1],pos[2]);
-      fprintf(stderr,"mass: %" FSYM"\n");
-      fprintf(stderr,"GridLeftEdge[0]: %" PSYM", GridLeftEdge[1]: %" PSYM", GridLeftEdge[2]: %" PSYM"\n",
-	      GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
-      fprintf(stderr,"GridRightEdge[0]: %" PSYM", GridRightEdge[1]: %" PSYM", GridRightEdge[2]: %" PSYM"\n",
-	      GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);      
+      enzo::print(stderr, "pos[0]: {:f}, pos[1]: {:f}, pos[2]: {:f}\n", pos[0], pos[1], pos[2]);
+      enzo::print(stderr, "mass: {:f}\n", NewParticles[i]->ReturnMass());
+      enzo::print(stderr, "GridLeftEdge[0]: {:f}, GridLeftEdge[1]: {:f}, GridLeftEdge[2]: {:f}\n", GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
+      enzo::print(stderr, "GridRightEdge[0]: {:f}, GridRightEdge[1]: {:f}, GridRightEdge[2]: {:f}\n", GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);      
       ENZO_FAIL("ActiveParticle outside!\n");
     }
   }
-  fprintf(stdout,"AddActiveParticles: Total Mass added to grid = %" FSYM"\n",TotalMass);
+  enzo::print(stdout, "AddActiveParticles: Total Mass added to grid = {:f}\n", TotalMass);
 #endif /* DEBUG */  
 
   return SUCCESS;

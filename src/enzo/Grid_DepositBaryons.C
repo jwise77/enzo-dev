@@ -161,16 +161,16 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
     size *= RegionDim[dim];
  
     if (TargetGrid != this && GridOffset[dim] < 0) {
-      fprintf(stderr, "GridOffsetEnd[%" ISYM"] = %" ISYM" \n", dim, GridOffsetEnd[dim]);
-      fprintf(stderr, "GridOffset[%" ISYM"] = %" ISYM" \n", dim, GridOffset[dim]);
-      ENZO_VFAIL("GridOffset[%" ISYM"] = %" ISYM" < 0.\n", dim,GridOffset[dim])
+      enzo::print(stderr, "GridOffsetEnd[{}] = {} \n", dim, GridOffsetEnd[dim]);
+      enzo::print(stderr, "GridOffset[{}] = {} \n", dim, GridOffset[dim]);
+      ENZO_VFAIL_FMT("GridOffset[{}] = {} < 0.\n", dim, GridOffset[dim])
     }
  
     if (RegionDim[dim] < 2) {
-      fprintf(stderr, "GridStart[%" ISYM"] = %" FSYM" \n", dim, GridStart[dim]);
-      fprintf(stderr, "GridOffsetEnd[%" ISYM"] = %" ISYM"\n", dim, GridOffsetEnd[dim]);
-      fprintf(stderr, "GridOffset[%" ISYM"] = %" ISYM"\n", dim, GridOffset[dim]);
-      ENZO_VFAIL("RegionDim[%" ISYM"] = %" ISYM" < 2!\n", dim, RegionDim[dim])
+      enzo::print(stderr, "GridStart[{}] = {:f} \n", dim, GridStart[dim]);
+      enzo::print(stderr, "GridOffsetEnd[{}] = {}\n", dim, GridOffsetEnd[dim]);
+      enzo::print(stderr, "GridOffset[{}] = {}\n", dim, GridOffset[dim]);
+      ENZO_VFAIL_FMT("RegionDim[{}] = {} < 2!\n", dim, RegionDim[dim])
     }
  
   }

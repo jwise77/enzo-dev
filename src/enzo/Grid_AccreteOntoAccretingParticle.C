@@ -349,12 +349,7 @@ int grid::AccreteOntoAccretingParticle(
 
 #ifdef DEBUG_AP
 	    if (index == cgindex)
-	      printf("Sink Density: %" GOUTSYM", "
-		     "Cell Density: %" GOUTSYM", "
-		     "New Density:  %" GOUTSYM"\n",
-		     maccreted/CellVolume,
-		     BaryonField[DensNum][index],
-		     BaryonField[DensNum][index]-maccreted/CellVolume);
+	      enzo::print("Sink Density: {}, Cell Density: {}, New Density:  {}\n", enzo::full_prec(maccreted/CellVolume), enzo::full_prec(BaryonField[DensNum][index]), enzo::full_prec(BaryonField[DensNum][index]-maccreted/CellVolume));
 #endif
 
 	    // Update the density

@@ -443,7 +443,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
         if(ComovingCoordinates){
           if (MHDCosmologyGetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
           		     &TimeUnits, &VelocityUnits, Time,&BFieldUnits) == FAIL) {
-            fprintf(stderr, "Error in MHD CosmologyGetUnits.\n");
+            enzo::print(stderr, "Error in MHD CosmologyGetUnits.\n");
             return FAIL;
           }
           /* Transform speed of light, hydrogen mass and electron change in units of ENZO */
@@ -491,7 +491,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
                 case CT_None:
                 default:
                     if(MyProcessorNumber == ROOT_PROCESSOR )
-                        fprintf(stderr, "Warning: No CT method used with MHD_Li.\n");
+                        enzo::print(stderr, "Warning: No CT method used with MHD_Li.\n");
                 break;
             }
         MHD_UpdateMagneticField(level, NULL, TRUE);

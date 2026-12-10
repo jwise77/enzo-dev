@@ -115,8 +115,7 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
 	NumberToMove[proc]++;
       }
       if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids-1) {
-	ENZO_VFAIL("particle subgrid (%" ISYM"/%" ISYM") out of range\n", 
-		subgrid[i], NumberOfSubgrids)
+	ENZO_VFAIL_FMT("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
       }
       
     } // ENDFOR particles
@@ -228,7 +227,7 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
       Attribute[i] = new float[TotalNumberOfParticles];
 
     if (Velocity[GridRank-1] == NULL && TotalNumberOfParticles != 0) {
-      fprintf(stderr, "malloc error (out of memory?)\n");
+      enzo::print(stderr, "malloc error (out of memory?)\n");
       ENZO_FAIL("Error in Grid_TransferSubgridParticles.C");
     }
 

@@ -107,7 +107,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
 	  break;
 
 	default:
-	  fprintf(stderr, "G_CFER: Strange dimensionality...\n");
+	  enzo::print(stderr, "G_CFER: Strange dimensionality...\n");
 	  break;
 
 	} /* switch */
@@ -181,7 +181,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
 	  break;
 
 	default:
-	  fprintf(stderr, "G_CFER: Strange dimensionality...\n");
+	  enzo::print(stderr, "G_CFER: Strange dimensionality...\n");
 	  break;
 
 	} /* switch */

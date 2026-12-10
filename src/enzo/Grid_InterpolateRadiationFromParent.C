@@ -163,7 +163,7 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
     if (ParentStartIndex[dim] < 0 ||
 	ParentStartIndex[dim]+ParentTempDim[dim] >
 	ParentGrid->GridDimension[dim]) {
-      ENZO_VFAIL("Parent grid not big enough for interpolation!  ParentStartIndex[%" ISYM"] = %" ISYM"  ParentTempDim = %" ISYM"\n", dim, ParentStartIndex[dim], ParentTempDim[dim])
+      ENZO_VFAIL_FMT("Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  ParentTempDim = {}\n", dim, ParentStartIndex[dim], ParentTempDim[dim])
     }
  
     /* Compute the dimensions of the current grid temporary field. */
@@ -234,21 +234,7 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
 			    &SecondOrderBFlag, &interp_error);
  
     if (interp_error) {
-      ENZO_VFAIL("P%" ISYM ": Error interpolating emissivity.\n"
-		 "ParentGrid ID = %" ISYM"\n"
-		 "\t LeftEdge  = %" PSYM" %" PSYM" %" PSYM"\n"
-		 "\t RightEdge = %" PSYM" %" PSYM" %" PSYM"\n"
-		 "ThisGrid ID = %" ISYM"\n"
-		 "\t LeftEdge  = %" PSYM" %" PSYM" %" PSYM"\n"
-		 "\t RightEdge = %" PSYM" %" PSYM" %" PSYM"\n",
-		 MyProcessorNumber, ParentGrid->ID, 
-		 ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], 
-		 ParentGrid->GridLeftEdge[2], ParentGrid->GridRightEdge[0], 
-		 ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2],
-		 this->ID, 
-		 this->GridLeftEdge[0], this->GridLeftEdge[1], 
-		 this->GridLeftEdge[2], this->GridRightEdge[0], 
-		 this->GridRightEdge[1], this->GridRightEdge[2])
+      ENZO_VFAIL_FMT("P{}: Error interpolating emissivity.\nParentGrid ID = {}\n\t LeftEdge  = {:f} {:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\nThisGrid ID = {}\n\t LeftEdge  = {:f} {:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\n", MyProcessorNumber, ParentGrid->ID, ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], ParentGrid->GridLeftEdge[2], ParentGrid->GridRightEdge[0], ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2], this->ID, this->GridLeftEdge[0], this->GridLeftEdge[1], this->GridLeftEdge[2], this->GridRightEdge[0], this->GridRightEdge[1], this->GridRightEdge[2])
     }
 
  

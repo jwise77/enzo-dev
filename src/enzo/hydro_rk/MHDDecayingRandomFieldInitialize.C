@@ -69,16 +69,16 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    sscanf(line, "RefineAtStart = %" ISYM, &RefineAtStart);
-    sscanf(line, "MHDDRF-Density = %" FSYM, &rho_medium);
-    sscanf(line, "MHDDRF-SoundVelocity = %" FSYM, &cs);
-    sscanf(line, "MHDDRF-InitialBfield = %" FSYM, &Bnaught);
-    sscanf(line, "MHDDRF-RandomSeed = %" ISYM, &RandomSeed);
+    enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    enzo::read_param(line, "MHDDRF-Density", rho_medium);
+    enzo::read_param(line, "MHDDRF-SoundVelocity", cs);
+    enzo::read_param(line, "MHDDRF-InitialBfield", Bnaught);
+    enzo::read_param(line, "MHDDRF-RandomSeed", RandomSeed);
     // parameters that specify the spectrum. See Turbulence_Generator.C for definitions.
-    sscanf(line, "MHDDRF-RMSAlfvenSpeed = %" FSYM, &mach);
-    sscanf(line, "MHDDRF-MinimumWaveNumber = %" FSYM, &Skmin);
-    sscanf(line, "MHDDRF-MaximumWaveNumber = %" FSYM, &Skmax);
-    sscanf(line, "MHDDRF-SpectralIndex = %" FSYM, &Sindex);
+    enzo::read_param(line, "MHDDRF-RMSAlfvenSpeed", mach);
+    enzo::read_param(line, "MHDDRF-MinimumWaveNumber", Skmin);
+    enzo::read_param(line, "MHDDRF-MaximumWaveNumber", Skmax);
+    enzo::read_param(line, "MHDDRF-SpectralIndex", Sindex);
 
   } // end input from parameter file
 
@@ -89,8 +89,8 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
 
   /* Convert to code units */
   
-  if (MyProcessorNumber == ROOT_PROCESSOR)  printf(" RAW:  rho_medium = %" GSYM",cs = %" GSYM", v_alfven_RMS = %" GSYM", Bnaught = %" GSYM" \n",rho_medium,cs,mach,Bnaught);
-   if (MyProcessorNumber == ROOT_PROCESSOR) printf(" Magnetic spectrum: n = %" GSYM",kmin = %" GSYM", kmax = %" GSYM" \n", Sindex, Skmin, Skmax);
+  if (MyProcessorNumber == ROOT_PROCESSOR)  enzo::print(" RAW:  rho_medium = {:g},cs = {:g}, v_alfven_RMS = {:g}, Bnaught = {:g} \n", rho_medium, cs, mach, Bnaught);
+   if (MyProcessorNumber == ROOT_PROCESSOR) enzo::print(" Magnetic spectrum: n = {:g},kmin = {:g}, kmax = {:g} \n", Sindex, Skmin, Skmax);
 
   float rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, 
     presu = 1.0, bfieldu = 1.0;
@@ -103,9 +103,8 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
   cs /= velu;
   Bnaught /= bfieldu;
 
- if (MyProcessorNumber == ROOT_PROCESSOR)  printf("rhou=%" GSYM",velu=%" GSYM",lenu=%" GSYM",tu=%" GSYM",presu=%" GSYM",bfieldu=%" GSYM", tempu=%" GSYM"\n", 
-	 rhou, velu,lenu,tu,presu,bfieldu, tempu);
-  if (MyProcessorNumber == ROOT_PROCESSOR) printf("rho_medium=%" GSYM", cs=%" GSYM", Bnaught=%" GSYM"\n", rho_medium, cs, Bnaught);
+ if (MyProcessorNumber == ROOT_PROCESSOR)  enzo::print("rhou={:g},velu={:g},lenu={:g},tu={:g},presu={:g},bfieldu={:g}, tempu={:g}\n", rhou, velu, lenu, tu, presu, bfieldu, tempu);
+  if (MyProcessorNumber == ROOT_PROCESSOR) enzo::print("rho_medium={:g}, cs={:g}, Bnaught={:g}\n", rho_medium, cs, Bnaught);
 
 
   HierarchyEntry *CurrentGrid;
@@ -116,7 +115,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
 								    Bnaught, RandomSeed, 
 								    Sindex, Skmin, Skmax,
 								    0, SetBaryonFields) == FAIL) {
-      fprintf(stderr, "Error in MHDDecayingRandomFieldInitializeGrid.\n");
+      enzo::print(stderr, "Error in MHDDecayingRandomFieldInitializeGrid.\n");
       return FAIL;
     }
 
@@ -132,18 +131,18 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
     CurrentGrid = &TopGrid;
     while (CurrentGrid != NULL) {
       if (CurrentGrid->GridData->PrepareAlfvenVelocityNormalization(&v_rms, &Volume) == FAIL) {
-	fprintf(stderr, "Error in PrepareVelocityNormalization.\n");
+	enzo::print(stderr, "Error in PrepareVelocityNormalization.\n");
 	return FAIL;
       }
       CurrentGrid = CurrentGrid->NextGridThisLevel;
-      fprintf(stderr, "v_rms, Volume: %" GSYM"  %" GSYM"\n", v_rms, Volume);
+      enzo::print(stderr, "v_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
     }
     
 #ifdef USE_MPI
     CommunicationAllReduceValues(&v_rms, 1, MPI_SUM);
     CommunicationAllReduceValues(&Volume, 1, MPI_SUM);
 #endif
-     if (MyProcessorNumber == ROOT_PROCESSOR) fprintf(stderr, "v_alfven_rms, Volume: %" GSYM"  %" GSYM"\n", v_rms, Volume);
+     if (MyProcessorNumber == ROOT_PROCESSOR) enzo::print(stderr, "v_alfven_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
     // Carry out the Normalization
 
     // Normalize Magnetic Fields now
@@ -153,7 +152,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
     CurrentGrid = &TopGrid;
     while (CurrentGrid != NULL) {
       if (CurrentGrid->GridData->NormalizeMagneticFields(fac) == FAIL) {
-	fprintf(stderr, "Error in grid::NormalizeVelocities.\n");
+	enzo::print(stderr, "Error in grid::NormalizeVelocities.\n");
 	return FAIL;
       }
       CurrentGrid = CurrentGrid->NextGridThisLevel;
@@ -184,9 +183,9 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
        and re-initialize the level after it is created. */
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
-      printf("In level %" ISYM"\n", level);
+      enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -198,7 +197,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
 								 Bnaught, RandomSeed, 
 								 Sindex, Skmin, Skmax,
 								 level, SetBaryonFields) == FAIL) {
-	  fprintf(stderr, "Error in MHDDecayingRandomFieldInitializeGrid.\n");
+	  enzo::print(stderr, "Error in MHDDecayingRandomFieldInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -214,7 +213,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
 	if (Temp->GridData->NormalizeMagneticFields(fac) == FAIL) {
-	  fprintf(stderr, "Error in grid::NormalizeVelocities.\n");
+	  enzo::print(stderr, "Error in grid::NormalizeVelocities.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -228,7 +227,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;

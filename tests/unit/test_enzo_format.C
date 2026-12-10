@@ -170,6 +170,21 @@ int main() {
   REQUIRE(enzo::fscan_param_line(ft, "BoundaryRank", brank) == 1 && brank == 3);
   std::fclose(ft);
 
+  // 11. fscan_param_line & fscan_param_str blank-line skipping + rollback on mismatch
+  std::FILE *fp2 = std::tmpfile();
+  REQUIRE(fp2 != nullptr);
+  std::fputs("\n   \nGridRank = 3\nBaryonFileName = grid0001.cpu0000\n", fp2);
+  std::rewind(fp2);
+  enzo::Int grank = 0;
+  REQUIRE(enzo::fscan_param_line(fp2, "WrongParam", grank) == 0);
+  REQUIRE(grank == 0);
+  REQUIRE(enzo::fscan_param_line(fp2, "GridRank", grank) == 1 && grank == 3);
+  char bname[64] = {0};
+  REQUIRE(enzo::fscan_param_str(fp2, "WrongFile", bname, sizeof(bname)) == 0);
+  REQUIRE(enzo::fscan_param_str(fp2, "BaryonFileName", bname, sizeof(bname)) == 1);
+  REQUIRE(std::strcmp(bname, "grid0001.cpu0000") == 0);
+  std::fclose(fp2);
+
   std::puts("test_enzo_format PASSED");
   return 0;
 }

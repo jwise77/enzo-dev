@@ -142,7 +142,7 @@ if(FDMCollapseAbsorbingBoundary){
     }
 
 
-      fprintf(stderr, "initialize particles \n" );
+      enzo::print(stderr, "initialize particles \n");
     for (SetupLoopCount = 0; SetupLoopCount < 1+min(UseParticles, 1); SetupLoopCount++) {
      if (SetupLoopCount > 0) {
       /* If particles already exist (coarse particles), then delete. */
@@ -250,7 +250,7 @@ if(FDMCollapseAbsorbingBoundary){
       }// end for loop over grid */ 
    } // end loop SetupLoopCount
    NumberOfParticles = npart;
-   printf("Number of Particles %" ISYM " \n", NumberOfParticles);
+   enzo::print("Number of Particles {} \n", NumberOfParticles);
 
   // turn off quantum pressure, do a pure CDM sim
   // QuantumPressure = 0;

@@ -32,8 +32,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
 {
 
   if (NumberOfGrids < 1) {
-    ENZO_VFAIL("grid::MoveAllPhotonPackages: NumberOfGrids(%" ISYM") must be > 0.\n", 
-	    NumberOfGrids)
+    ENZO_VFAIL_FMT("grid::MoveAllPhotonPackages: NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
 
   /* Determine total number of particles. */
@@ -58,8 +57,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
   /* Error check number of photons.  If a bad value, reset photons */
 
   if (NumberOfPhotonPackages < 0) {
-    printf("MoveAllPackages: WARNING. Resetting photons. "
-	   "NumberOfPhotons = %" ISYM"\n", NumberOfPhotonPackages);
+    enzo::print("MoveAllPackages: WARNING. Resetting photons. NumberOfPhotons = {}\n", NumberOfPhotonPackages);
     NumberOfPhotonPackages = 0;
     TotalNumberOfPackages = 0;
     while (PP != NULL) {
@@ -67,7 +65,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
       PP = PP->NextPackage;
       TotalNumberOfPackages++;
     }
-    printf("MoveAllPackages: deleted %" ISYM" photons\n", TotalNumberOfPackages);
+    enzo::print("MoveAllPackages: deleted {} photons\n", TotalNumberOfPackages);
     return SUCCESS;
   }
 
@@ -97,7 +95,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
 	NextFGPP = FGPP->NextPackage;
 
 	if (PP == NULL)
-	  fprintf(stdout, "PP undefined.\n");
+	  enzo::print(stdout, "PP undefined.\n");
 	FGPP->NextPackage = PP->NextPackage;
 	if (PP->NextPackage != NULL)
 	  PP->NextPackage->PreviousPackage = FGPP;
@@ -110,10 +108,8 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
 	count++;
 
 	if (fromcount > FromGrid[gridcount]->ReturnNumberOfPhotonPackages()) {
-	  printf("MoveAllPackages[P%" ISYM"]: WARNING! fromcount > #ph - %" ISYM" %" ISYM"\n",
-		 MyProcessorNumber, fromcount,
-		 FromGrid[gridcount]->ReturnNumberOfPhotonPackages());
-	  printf("--> Ignoring the rest.\n");
+	  enzo::print("MoveAllPackages[P{}]: WARNING! fromcount > #ph - {} {}\n", MyProcessorNumber, fromcount, FromGrid[gridcount]->ReturnNumberOfPhotonPackages());
+	  enzo::print("--> Ignoring the rest.\n");
 	  NextFGPP = NULL;
 	}
 
@@ -129,9 +125,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
 
       if (DEBUG)
 	if (fromcount)
-	  printf("MoveAllPackages[P%" ISYM"]: (LOCAL) counted %" ISYM" PhotonPackages. "
-		 "grid #%" ISYM" of %" ISYM".\n", MyProcessorNumber, fromcount, gridcount, 
-		 NumberOfGrids);
+	  enzo::print("MoveAllPackages[P{}]: (LOCAL) counted {} PhotonPackages. grid #{} of {}.\n", MyProcessorNumber, fromcount, gridcount, NumberOfGrids);
 
     }
     /* Otherwise, communicate. */
@@ -140,10 +134,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
       if (MyProcessorNumber == ProcessorNumber ||
           MyProcessorNumber == FromGrid[gridcount]->ProcessorNumber) {
 	if (DEBUG)
-	  printf("MoveAllPackages(%" ISYM"): (COMM) moving %" ISYM" PhotonPackages. "
-		 "grid #%" ISYM" of %" ISYM".\n", 
-		 MyProcessorNumber, FromGrid[gridcount]->NumberOfPhotonPackages,
-		 gridcount, NumberOfGrids);      
+	  enzo::print("MoveAllPackages({}): (COMM) moving {} PhotonPackages. grid #{} of {}.\n", MyProcessorNumber, FromGrid[gridcount]->NumberOfPhotonPackages, gridcount, NumberOfGrids);      
 	if (FromGrid[gridcount]->CommunicationSendPhotonPackages(this, 
 	       ProcessorNumber, NumberOfPhotonPackages, 
                FromGrid[gridcount]->NumberOfPhotonPackages, &PP) == FAIL) {
@@ -152,8 +143,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
 	count += FromGrid[gridcount]->ReturnNumberOfPhotonPackages();
 	if (DEBUG)
 
-	  printf("MoveAllPackages: (COMM) counted %" ISYM" PhotonPackages. "
-		 "grid #%" ISYM" of %" ISYM".\n", count, gridcount, NumberOfGrids);      
+	  enzo::print("MoveAllPackages: (COMM) counted {} PhotonPackages. grid #{} of {}.\n", count, gridcount, NumberOfGrids);      
       }
     }
 

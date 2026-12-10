@@ -77,24 +77,24 @@ int WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters */
  
-    ret += sscanf(line, "WavePoolAmplitude = %" FSYM, &WavePoolAmplitude);
-    ret += sscanf(line, "WavePoolWavelength = %" FSYM, &WavePoolWavelength);
-    ret += sscanf(line, "WavePoolNumberOfWaves = %" FSYM, &WavePoolNumberOfWaves);
-    ret += sscanf(line, "WavePoolAngle = %" FSYM, &WavePoolAngle);
+    ret += enzo::read_param(line, "WavePoolAmplitude", WavePoolAmplitude);
+    ret += enzo::read_param(line, "WavePoolWavelength", WavePoolWavelength);
+    ret += enzo::read_param(line, "WavePoolNumberOfWaves", WavePoolNumberOfWaves);
+    ret += enzo::read_param(line, "WavePoolAngle", WavePoolAngle);
  
-    ret += sscanf(line, "WavePoolDensity = %" FSYM, &WavePoolDensity);
-    ret += sscanf(line, "WavePoolPressure = %" FSYM, &WavePoolPressure);
-    ret += sscanf(line, "WavePoolVelocity1 = %" FSYM, &WavePoolVelocity[0]);
-    ret += sscanf(line, "WavePoolVelocity2 = %" FSYM, &WavePoolVelocity[1]);
-    ret += sscanf(line, "WavePoolVelocity3 = %" FSYM, &WavePoolVelocity[2]);
+    ret += enzo::read_param(line, "WavePoolDensity", WavePoolDensity);
+    ret += enzo::read_param(line, "WavePoolPressure", WavePoolPressure);
+    ret += enzo::read_param(line, "WavePoolVelocity1", WavePoolVelocity[0]);
+    ret += enzo::read_param(line, "WavePoolVelocity2", WavePoolVelocity[1]);
+    ret += enzo::read_param(line, "WavePoolVelocity3", WavePoolVelocity[2]);
  
-    ret += sscanf(line, "WavePoolSubgridLeft = %" PSYM, &WavePoolSubgridLeft);
-    ret += sscanf(line, "WavePoolSubgridRight = %" PSYM, &WavePoolSubgridRight);
+    ret += enzo::read_param(line, "WavePoolSubgridLeft", WavePoolSubgridLeft);
+    ret += enzo::read_param(line, "WavePoolSubgridRight", WavePoolSubgridRight);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "WavePool"))
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -178,19 +178,19 @@ int WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "WavePoolAmplitude     = %" FSYM"\n", WavePoolAmplitude);
-    fprintf(Outfptr, "WavePoolWavelength    = %" FSYM"\n", WavePoolWavelength);
-    fprintf(Outfptr, "WavePoolNumberOfWaves = %" FSYM"\n", WavePoolNumberOfWaves);
-    fprintf(Outfptr, "WavePoolAngle         = %" FSYM"\n\n", WavePoolAngle);
+    enzo::print(Outfptr, "WavePoolAmplitude     = {:f}\n", WavePoolAmplitude);
+    enzo::print(Outfptr, "WavePoolWavelength    = {:f}\n", WavePoolWavelength);
+    enzo::print(Outfptr, "WavePoolNumberOfWaves = {:f}\n", WavePoolNumberOfWaves);
+    enzo::print(Outfptr, "WavePoolAngle         = {:f}\n\n", WavePoolAngle);
  
-    fprintf(Outfptr, "WavePoolDensity       = %" FSYM"\n", WavePoolDensity);
-    fprintf(Outfptr, "WavePoolPressure      = %" FSYM"\n", WavePoolPressure);
-    fprintf(Outfptr, "WavePoolVelocity1     = %" FSYM"\n", WavePoolVelocity[0]);
-    fprintf(Outfptr, "WavePoolVelocity2     = %" FSYM"\n", WavePoolVelocity[1]);
-    fprintf(Outfptr, "WavePoolVelocity3     = %" FSYM"\n\n", WavePoolVelocity[2]);
+    enzo::print(Outfptr, "WavePoolDensity       = {:f}\n", WavePoolDensity);
+    enzo::print(Outfptr, "WavePoolPressure      = {:f}\n", WavePoolPressure);
+    enzo::print(Outfptr, "WavePoolVelocity1     = {:f}\n", WavePoolVelocity[0]);
+    enzo::print(Outfptr, "WavePoolVelocity2     = {:f}\n", WavePoolVelocity[1]);
+    enzo::print(Outfptr, "WavePoolVelocity3     = {:f}\n\n", WavePoolVelocity[2]);
  
-    fprintf(Outfptr, "WavePoolSubgridLeft   = %" GOUTSYM"\n", WavePoolSubgridLeft);
-    fprintf(Outfptr, "WavePoolSubgridRight  = %" GOUTSYM"\n\n", WavePoolSubgridRight);
+    enzo::print(Outfptr, "WavePoolSubgridLeft   = {}\n", enzo::full_prec(WavePoolSubgridLeft));
+    enzo::print(Outfptr, "WavePoolSubgridRight  = {}\n\n", enzo::full_prec(WavePoolSubgridRight));
   }
  
   return SUCCESS;

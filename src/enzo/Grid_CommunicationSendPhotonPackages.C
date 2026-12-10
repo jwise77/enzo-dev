@@ -71,9 +71,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
     buffer = new PhotonBuffer[FromNumber];
 
   if (DEBUG)
-    printf("SendPhotonPackages(%" ISYM"): Sending %" ISYM" photon packages "
-	   "from P%" ISYM"->P%" ISYM".\n",
-	   MyProcessorNumber, FromNumber, ProcessorNumber, ToProcessor);
+    enzo::print("SendPhotonPackages({}): Sending {} photon packages from P{}->P{}.\n", MyProcessorNumber, FromNumber, ProcessorNumber, ToProcessor);
 
   /* If this is from processor, pack photons */
 
@@ -103,10 +101,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
 	buffer[index].SuperSourceID = -1;
       
       if (PP->CurrentTime < 0 || PP->CurrentTime > 1e10) {
-	ENZO_VFAIL("CTPhotons[0][P%" ISYM "->P%" ISYM "]: "
-		"(%" ISYM " of %" ISYM ") Bad photon time %" GOUTSYM "\n",
-		ProcessorNumber, ToProcessor, index, NumberOfPhotonPackages, 
-		PP->CurrentTime)
+	ENZO_VFAIL_FMT("CTPhotons[0][P{}->P{}]: ({} of {}) Bad photon time {}\n", ProcessorNumber, ToProcessor, index, NumberOfPhotonPackages, enzo::full_prec(PP->CurrentTime))
       }
 
       // Next photon
@@ -116,8 +111,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
     }  /* ENDWHILE PP != NULL */
 
     if (DEBUG)
-      printf("CommSendPhotons(P%" ISYM"): Counted %" ISYM" photons.\n", MyProcessorNumber,
-	     index);
+      enzo::print("CommSendPhotons(P{}): Counted {} photons.\n", MyProcessorNumber, index);
 
     /* Now that we're done packing the photons, delete them */
     
@@ -130,11 +124,9 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
     /* Check if we packed all of the photons */
 
     if (index != FromNumber) {
-      fprintf(stdout, "CommSendPhotons WARNING: Counted %" ISYM" photon packages, but"
-	      " FromNumber = %" ISYM"\n", index, FromNumber);
+      enzo::print(stdout, "CommSendPhotons WARNING: Counted {} photon packages, but FromNumber = {}\n", index, FromNumber);
       FromNumber = min(index, FromNumber);
-      fprintf(stdout, "CommSendPhotons: Correcting FromNumber to %" ISYM"\n", 
-	      FromNumber);
+      enzo::print(stdout, "CommSendPhotons: Correcting FromNumber to {}\n", FromNumber);
       //ENZO_FAIL("Photon package mismatch!\n");
     }
 
@@ -165,8 +157,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
 
     if (MyProcessorNumber == ProcessorNumber) {
       if (DEBUG)
-	printf("PhotonSend(P%" ISYM"): Sending %" ISYM" photons to processor %" ISYM".\n",
-	       MyProcessorNumber, FromNumber, ToProcessor);
+	enzo::print("PhotonSend(P{}): Sending {} photons to processor {}.\n", MyProcessorNumber, FromNumber, ToProcessor);
       CommunicationBufferedSend(buffer, Count, PhotonBufferType, Dest,
 				MPI_PHOTON_TAG, MPI_COMM_WORLD, BUFFER_IN_PLACE);
     }
@@ -174,8 +165,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
     if (MyProcessorNumber == ToProcessor) {
 
       if (DEBUG) 
-	printf("PhotonSend(P%" ISYM"): Receiving %" ISYM" photons from processor %" ISYM".\n",
-	       MyProcessorNumber, FromNumber, ProcessorNumber);
+	enzo::print("PhotonSend(P{}): Receiving {} photons from processor {}.\n", MyProcessorNumber, FromNumber, ProcessorNumber);
 
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
 	MPI_Irecv(buffer, Count, PhotonBufferType, Source, MPI_PHOTON_TAG,
@@ -198,14 +188,12 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
       if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
 	if (MPI_Recv(buffer, Count, PhotonBufferType, Source,
 		     MPI_PHOTON_TAG, MPI_COMM_WORLD, &status) != MPI_SUCCESS) {
-	  fprintf(stderr, "P(%" ISYM "): MPI_Recv error %d\n", MyProcessorNumber,
-		  status.MPI_ERROR);
-	  fprintf(stderr, "P(%" ISYM"): TransferSize = %zu ProcessorNumber = %" ISYM"\n", 
-		  MyProcessorNumber, Count*sizeof(PhotonBuffer), ProcessorNumber);
+	  enzo::print(stderr, "P({}): MPI_Recv error {}\n", MyProcessorNumber, status.MPI_ERROR);
+	  enzo::print(stderr, "P({}): TransferSize = {} ProcessorNumber = {}\n", MyProcessorNumber, Count*sizeof(PhotonBuffer), ProcessorNumber);
 	  char errstr[MPI_MAX_ERROR_STRING];
 	  Eint32 errlen;
 	  MPI_Error_string(status.MPI_ERROR, errstr, &errlen);
-	  ENZO_VFAIL("MPI Error %s\n",errstr)
+	  ENZO_VFAIL_FMT("MPI Error {}\n", errstr)
 	}
 
     } /* ENDIF (MyProcessorNumber == ToProcessor) */
@@ -249,10 +237,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
       NewPP->SourcePositionDiff   = buffer[index].SourcePositionDiff;
 
       if (NewPP->CurrentTime < 0 || NewPP->CurrentTime > 1e10) {
-	ENZO_VFAIL("CTPhotons[1][P%" ISYM "->P%" ISYM "]: "
-		"(%" ISYM " of %" ISYM ") Bad photon time %" GOUTSYM "\n",
-		ProcessorNumber, ToProcessor, index, FromNumber, 
-		NewPP->CurrentTime)
+	ENZO_VFAIL_FMT("CTPhotons[1][P{}->P{}]: ({} of {}) Bad photon time {}\n", ProcessorNumber, ToProcessor, index, FromNumber, enzo::full_prec(NewPP->CurrentTime))
       }
 
       if (RadiativeTransferSourceClustering) {

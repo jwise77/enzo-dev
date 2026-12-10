@@ -54,7 +54,7 @@ static PyObject *PyGetEnzoParameter(PyObject *obj, PyObject *args)
         return PyErr_Format(_parameterFindingError,
                     "FindBindingEnergy: Invalid parameters.");
 
-    fprintf(stderr, "Looking for %s\n", parameter_name);
+    enzo::print(stderr, "Looking for {}\n", parameter_name);
 #include "InitializePythonInterface_finderfunctions.inc"
 
     return Py_None;
@@ -106,7 +106,7 @@ int InitializePythonInterface(int argc, char *argv[])
     PyDict_SetItemString(enzo_module_dict, "conversion_factors", conversion_factors);
     PyDict_SetItemString(enzo_module_dict, "my_processor", my_processor);
     if (PyRun_SimpleString("import user_script\n")) ENZO_FAIL("Importing user_script failed!");
-    if(debug)fprintf(stdout, "Completed Python interpreter initialization\n");
+    if(debug)enzo::print(stdout, "Completed Python interpreter initialization\n");
     PythonEnzoModuleInitialized = 1;
   }
   return SUCCESS;
@@ -115,7 +115,7 @@ int InitializePythonInterface(int argc, char *argv[])
 int FinalizePythonInterface()
 {
   Py_Finalize();
-  if(debug)fprintf(stdout, "Completed Python interpreter finalization.\n");
+  if(debug)enzo::print(stdout, "Completed Python interpreter finalization.\n");
   return SUCCESS;
 }
 

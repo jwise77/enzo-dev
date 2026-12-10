@@ -51,7 +51,7 @@ int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
   /* Error check. */
  
   if (!UniformGravity)
-    fprintf(stderr, "warning: UniformGravity is off, should be on");
+    enzo::print(stderr, "warning: UniformGravity is off, should be on");
  
   /* set default parameters */
  
@@ -65,14 +65,13 @@ int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
  
     /* read parameters */
  
-    ret += sscanf(line, "GravityEquilibriumTestScaleHeight = %" FSYM,
-		  &GravityEquilibriumTestScaleHeight);
+    ret += enzo::read_param(line, "GravityEquilibriumTestScaleHeight", GravityEquilibriumTestScaleHeight);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") &&
 	strstr(line, "GravityEquilibriumTest") && line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -106,8 +105,7 @@ int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
 
-    fprintf(Outfptr, "GravityEquilibriumTestScaleHeight = %" GSYM"\n",
-	    GravityEquilibriumTestScaleHeight);
+    enzo::print(Outfptr, "GravityEquilibriumTestScaleHeight = {:g}\n", GravityEquilibriumTestScaleHeight);
  
   return SUCCESS;
  

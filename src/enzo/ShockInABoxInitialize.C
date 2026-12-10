@@ -82,31 +82,23 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters */
  
-    ret += sscanf(line, "ShockInABoxBoundary = %" PSYM, &ShockInABoxBoundary);
+    ret += enzo::read_param(line, "ShockInABoxBoundary", ShockInABoxBoundary);
  
-    ret += sscanf(line, "ShockInABoxLeftDensity = %" ESYM,
-		  &ShockInABoxDensity[0]);
-    ret += sscanf(line, "ShockInABoxLeftPressure = %" ESYM,
-		  &ShockInABoxPressure[0]);
-    ret += sscanf(line, "ShockInABoxLeftVelocity = %" ESYM,
-		  &ShockInABoxVelocity[0]);
+    ret += enzo::read_param(line, "ShockInABoxLeftDensity", ShockInABoxDensity[0]);
+    ret += enzo::read_param(line, "ShockInABoxLeftPressure", ShockInABoxPressure[0]);
+    ret += enzo::read_param(line, "ShockInABoxLeftVelocity", ShockInABoxVelocity[0]);
  
-    ret += sscanf(line, "ShockInABoxRightDensity = %" ESYM,
-		  &ShockInABoxDensity[1]);
-    ret += sscanf(line, "ShockInABoxRightPressure = %" ESYM,
-		  &ShockInABoxPressure[1]);
-    ret += sscanf(line, "ShockInABoxRightVelocity = %" ESYM,
-		  &ShockInABoxVelocity[1]);
+    ret += enzo::read_param(line, "ShockInABoxRightDensity", ShockInABoxDensity[1]);
+    ret += enzo::read_param(line, "ShockInABoxRightPressure", ShockInABoxPressure[1]);
+    ret += enzo::read_param(line, "ShockInABoxRightVelocity", ShockInABoxVelocity[1]);
  
-    ret += sscanf(line, "ShockInABoxSubgridLeft = %" PSYM,
-		  &ShockInABoxSubgridLeft);
-    ret += sscanf(line, "ShockInABoxSubgridRight = %" PSYM,
-		  &ShockInABoxSubgridRight);
+    ret += enzo::read_param(line, "ShockInABoxSubgridLeft", ShockInABoxSubgridLeft);
+    ret += enzo::read_param(line, "ShockInABoxSubgridRight", ShockInABoxSubgridRight);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "ShockInABox"))
-      fprintf(stderr, "ShockInABox warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "ShockInABox warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
@@ -240,21 +232,16 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "ShockInABoxDirection     = %" ISYM"\n", ShockInABoxDirection);
-    fprintf(Outfptr, "ShockInABoxBoundary      = %" GOUTSYM"\n\n",
-	    ShockInABoxBoundary);
+    enzo::print(Outfptr, "ShockInABoxDirection     = {}\n", ShockInABoxDirection);
+    enzo::print(Outfptr, "ShockInABoxBoundary      = {}\n\n", enzo::full_prec(ShockInABoxBoundary));
  
-    fprintf(Outfptr, "ShockInABoxLeftDensity   = %" ESYM"\n", ShockInABoxDensity[0]);
-    fprintf(Outfptr, "ShockInABoxLeftPressure  = %" ESYM"\n",
-	    ShockInABoxPressure[0]);
-    fprintf(Outfptr, "ShockInABoxLeftVelocity  = %" ESYM"\n\n",
-	    ShockInABoxVelocity[0]);
+    enzo::print(Outfptr, "ShockInABoxLeftDensity   = {:e}\n", ShockInABoxDensity[0]);
+    enzo::print(Outfptr, "ShockInABoxLeftPressure  = {:e}\n", ShockInABoxPressure[0]);
+    enzo::print(Outfptr, "ShockInABoxLeftVelocity  = {:e}\n\n", ShockInABoxVelocity[0]);
  
-    fprintf(Outfptr, "ShockInABoxRightDensity  = %" ESYM"\n", ShockInABoxDensity[1]);
-    fprintf(Outfptr, "ShockInABoxRightPressure = %" ESYM"\n",
-	    ShockInABoxPressure[1]);
-    fprintf(Outfptr, "ShockInABoxRightVelocity = %" ESYM"\n\n",
-	    ShockInABoxVelocity[1]);
+    enzo::print(Outfptr, "ShockInABoxRightDensity  = {:e}\n", ShockInABoxDensity[1]);
+    enzo::print(Outfptr, "ShockInABoxRightPressure = {:e}\n", ShockInABoxPressure[1]);
+    enzo::print(Outfptr, "ShockInABoxRightVelocity = {:e}\n\n", ShockInABoxVelocity[1]);
   }
  
   return SUCCESS;

@@ -81,7 +81,7 @@ int grid::InitializeSource(RadiationSourceEntry *RS)
   } /* ENDFOR dim */
 
   radius = min(radius, MAX_RADIUS);
-  printf("InitializeSource: radius = %" ISYM"\n", radius);
+  enzo::print("InitializeSource: radius = {}\n", radius);
 
   /* Select the correct field if we're using the coupled transfer/rate solver */
 

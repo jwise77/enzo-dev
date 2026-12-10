@@ -100,7 +100,7 @@ int grid::CoolingTestInitializeGrid()
   /* compute size of fields */
 
   if (GridRank < 3) {
-    fprintf(stderr, "GridRank must be 3 for Cooling Test.\n");
+    enzo::print(stderr, "GridRank must be 3 for Cooling Test.\n");
     return FAIL;
   }
 
@@ -112,7 +112,7 @@ int grid::CoolingTestInitializeGrid()
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits,
 	       Time) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 

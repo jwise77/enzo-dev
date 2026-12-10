@@ -48,7 +48,7 @@ int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   // Call local problem initializer
   if (debug)
-    printf("InitializeLocal: Starting problem initialization.\n");
+    enzo::print("InitializeLocal: Starting problem initialization.\n");
 
   // For problem 30 if starting from scratch, using ParallelGridIO,
   // read in data only after partitioning the grid
@@ -57,9 +57,9 @@ int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData)
     if (debug)
       if (ParallelRootGridIO == TRUE && ProblemType == 30) {
 	if (PartitionNestedGrids) {
-	  printf("InitializeLocal: Re-initialize NestedCosmologySimulation\n");
+	  enzo::print("InitializeLocal: Re-initialize NestedCosmologySimulation\n");
 	} else {
-	  printf("InitializeLocal: Re-initialize CosmologySimulation\n");
+	  enzo::print("InitializeLocal: Re-initialize CosmologySimulation\n");
 	}
       }
     
@@ -97,7 +97,7 @@ int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData)
  
   if (debug)
 
-    printf("InitializeLocal: Finished problem initialization.\n");
+    enzo::print("InitializeLocal: Finished problem initialization.\n");
  
 
   return SUCCESS;

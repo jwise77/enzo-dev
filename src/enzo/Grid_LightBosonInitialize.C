@@ -183,7 +183,7 @@ int grid::LightBosonInitializeGrid(float CenterPosition, int LightBosonProblemTy
   // set particles
 
   int SetupLoopCount, npart = 0;
-  fprintf(stderr, "initialize particles \n" );
+  enzo::print(stderr, "initialize particles \n");
   for (SetupLoopCount = 0; SetupLoopCount < 1+min(UseParticles, 1); SetupLoopCount++) {
 
     /* Set particles. */

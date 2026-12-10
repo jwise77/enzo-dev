@@ -45,7 +45,7 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(stdout,"Entering RHIonizationTestInitialize routine\n");
+    enzo::print(stdout, "Entering RHIonizationTestInitialize routine\n");
 
   const char *kphHIName    = "HI_kph";
   const char *kphHeIName   = "HeI_kph";
@@ -99,30 +99,19 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
 	// read relevant problem parameters
-	sscanf(line, "RadHydroVelocity = %" FSYM" %" FSYM" %" FSYM,
-		      &RadHydroX0Velocity, &RadHydroX1Velocity, 
-		      &RadHydroX2Velocity);
-	sscanf(line, "RadHydroChemistry = %" ISYM, 
-		      &RadHydroChemistry);
-	sscanf(line, "RadHydroDensity = %" FSYM, 
-		      &RadHydroDensity);
-	sscanf(line, "RadHydroTemperature = %" FSYM, 
-		      &RadHydroTemperature);
-	sscanf(line, "RadHydroIEnergy = %" FSYM, 
-		      &RadHydroIEnergy);
-	sscanf(line, "RadHydroRadiationEnergy = %" FSYM, 
-		      &RadHydroRadiationEnergy);
+	enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity, RadHydroX2Velocity);
+	enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
+	enzo::read_param(line, "RadHydroDensity", RadHydroDensity);
+	enzo::read_param(line, "RadHydroTemperature", RadHydroTemperature);
+	enzo::read_param(line, "RadHydroIEnergy", RadHydroIEnergy);
+	enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
 	if (RadHydroChemistry > 0) {
-	  sscanf(line, "RadHydroInitialFractionHII = %" FSYM, 
-			&RadHydroInitialFractionHII);
-	  sscanf(line, "RadHydroHFraction = %" FSYM, 
-			&RadHydroHydrogenMassFraction);
+	  enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
+	  enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
 	}
 	if ((RadHydroChemistry == 3) || (MultiSpecies == 1)) {
-	  sscanf(line, "RadHydroInitialFractionHeII = %" FSYM, 
-			&RadHydroInitialFractionHeII);
-	  sscanf(line, "RadHydroInitialFractionHeIII = %" FSYM, 
-			&RadHydroInitialFractionHeIII);
+	  enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
+	  enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
 	}
  
       } // end input from parameter file
@@ -133,21 +122,21 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
   /* error checking */
   if (Mu != DEFAULT_MU) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu =%f assumed in initialization; setting Mu = %f for consistency.\n", Mu, DEFAULT_MU);
+      enzo::print(stderr, "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu, DEFAULT_MU);
     Mu = DEFAULT_MU;
   }
 
   // set up CoolData object if not already set up
   if (CoolData.ceHI == NULL) 
     if (InitializeRateData(MetaData.Time) == FAIL) {
-      fprintf(stderr,"Error in InitializeRateData.\n");
+      enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
   // if temperature specified and not internal energy, perform conversion here
   if (RadHydroIEnergy == -1.0) {
     if (RadHydroTemperature == -1.0) {
-      fprintf(stderr,"Initialize error: either temperature or IEnergy required!\n");
+      enzo::print(stderr, "Initialize error: either temperature or IEnergy required!\n");
       return FAIL;
     }
     else {
@@ -176,7 +165,7 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
 	mu = RadHydroDensity/num_dens;
       }
       else {
-	fprintf(stderr,"Initialize error: NChem != {0,1,3}\n");
+	enzo::print(stderr, "Initialize error: NChem != {{0,1,3}}\n");
 	return FAIL;	
       }
       // compute the internal energy
@@ -193,7 +182,7 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
 			RadHydroRadiationEnergy, RadHydroHydrogenMassFraction,
 			RadHydroInitialFractionHII, RadHydroInitialFractionHeII,
 			RadHydroInitialFractionHeIII, local) == FAIL) {
-      fprintf(stderr, "Error in RHIonizationTestInitializeGrid.\n");
+      enzo::print(stderr, "Error in RHIonizationTestInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
@@ -239,7 +228,7 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
  
 #endif

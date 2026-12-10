@@ -106,7 +106,7 @@ int RadiativeTransferInitialize(char *ParameterFile,
   /* Read and set parameter values and static radiation sources */
 
   if ((fptr = fopen(ParameterFile, "r")) == NULL) {
-    ENZO_VFAIL("Error opening ParameterFile %s\n", ParameterFile)
+    ENZO_VFAIL_FMT("Error opening ParameterFile {}\n", ParameterFile)
   }
 
   RadiativeTransferReadParameters(fptr);
@@ -122,8 +122,8 @@ int RadiativeTransferInitialize(char *ParameterFile,
 
   if (RadiativeTransferPhotonEscapeRadius > 0) {
     PhotonEscapeFilename = new char[80];
-    sprintf(PhotonEscapeFilename, "fesc%4.4d.dat", 
-	    (Eint32) MetaData.DataDumpNumber-1);
+    enzo::format_to_buf(PhotonEscapeFilename, 80, "fesc{:04d}.dat",
+			static_cast<Eint32>(MetaData.DataDumpNumber - 1));
   }
 
 
@@ -280,9 +280,7 @@ int RadiativeTransferInitialize(char *ParameterFile,
 
   // Add the necessary fields
   if (FieldsToAdd > 0 && debug)
-    fprintf(stdout, "RadiativeTransferInitialize: Increasing baryon fields "
-	    "from %" ISYM" to %" ISYM"\n", OldNumberOfBaryonFields, 
-	    OldNumberOfBaryonFields+FieldsToAdd);
+    enzo::print(stdout, "RadiativeTransferInitialize: Increasing baryon fields from {} to {}\n", OldNumberOfBaryonFields, OldNumberOfBaryonFields+FieldsToAdd);
 
   // Add an extra 1 because we will need it for flagging/marking cells.
   if (OldNumberOfBaryonFields+FieldsToAdd+1 > MAX_NUMBER_OF_BARYON_FIELDS)
@@ -358,7 +356,7 @@ int RadiativeTransferInitialize(char *ParameterFile,
       break;
     } // ENDSWITCH
     if (debug) 
-      printf("Adding new field %s\n", DataLabel[OldNumberOfBaryonFields+i]);
+      enzo::print("Adding new field {}\n", DataLabel[OldNumberOfBaryonFields+i]);
   } // ENDFOR fields
 
   /* Check for old gammaHeI and gammaHeII fields.  Delete if they

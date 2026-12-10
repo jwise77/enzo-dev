@@ -96,16 +96,15 @@ float grid::Gadgetconvert_u_to_temp(float u, float rho, float *ne_guess)
       iter++;
       //if(debug) printf("In Gadgetconvert_u_to_temp:5\n");
       if(iter > (MAXITER - 10))
-	printf("-> temp= %e ne=%e\n", temp, *ne_guess);
+	enzo::print("-> temp= {:e} ne={:e}\n", temp, *ne_guess);
     }
   while(fabs(temp - temp_old) > 1.0e-3 * temp && iter < MAXITER);
 
   if(iter >= MAXITER)   /* if it breaks! */
     {
-      printf("failed to converge in convert_u_to_temp()\n");
-      printf("u_input= %e\nrho_input=%e\n ne_input=%e\n", u_input, rho_input, ne_input);
-      printf("DoCool_u_old_input=%e\nDoCool_rho_input= %e\nDoCool_dt_input= %e\nDoCool_ne_guess_input= %e\n",
-	     DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input);
+      enzo::print("failed to converge in convert_u_to_temp()\n");
+      enzo::print("u_input= {:e}\nrho_input={:e}\n ne_input={:e}\n", u_input, rho_input, ne_input);
+      enzo::print("DoCool_u_old_input={:e}\nDoCool_rho_input= {:e}\nDoCool_dt_input= {:e}\nDoCool_ne_guess_input= {:e}\n", DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input);
     }  /* need to think about how to do error-checking here! */
 
   return temp;

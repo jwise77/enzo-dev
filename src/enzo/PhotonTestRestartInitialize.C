@@ -56,7 +56,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
 			       HierarchyEntry &TopGrid, TopGridData &MetaData,
 			       ExternalBoundary &Exterior)
 {
-  printf("       PhotonTestRestart STARTED\n"); 
+  enzo::print("       PhotonTestRestart STARTED\n"); 
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
@@ -85,7 +85,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
  
     ret = 0;
  
-    if (sscanf(line, "PhotonTestRestartName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "PhotonTestRestartName", dummy, MAX_LINE_LENGTH) == 1)
       PhotonTestRestartName = dummy;
  
     /* If the dummy char space was used, then make another. */
@@ -99,7 +99,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "PhotonTestRestart") &&
 	line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
@@ -113,28 +113,27 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
   /* Read the restart file. */
  
   if (debug)
-    printf("reading restart parameter file %s\n", PhotonTestRestartName);
+    enzo::print("reading restart parameter file {}\n", PhotonTestRestartName);
  
 #ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(PhotonTestRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "Error in Group_ReadAllData %s\n",PhotonTestRestartName );
-      fprintf(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
+      enzo::print(stderr, "Error in Group_ReadAllData {}\n", PhotonTestRestartName);
+      enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
     }
 #endif
     // If not packed-HDF5, then try usual HDF5 or HDF4
     if (ReadAllData(PhotonTestRestartName, &TopGrid, MetaData, &Exterior, &dummyf)
 	== FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_VFAIL("Error in ParameterFile %s.\n", PhotonTestRestartName)
+      ENZO_VFAIL_FMT("Error in ParameterFile {}.\n", PhotonTestRestartName)
     }
 #ifdef USE_HDF5_GROUPS
   }
 #endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(stderr, "Successfully read restart file %s.\n",
-	    PhotonTestRestartName);
+    enzo::print(stderr, "Successfully read restart file {}.\n", PhotonTestRestartName);
 
   /* -------------------------------------------------------------------- */
   /* check read of the restart file. */
@@ -155,7 +154,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   PhotonTime = InitialTimeInCodeUnits;
 
-  printf("    PhotonTestRestartName = %s   \n",PhotonTestRestartName ); 
+  enzo::print("    PhotonTestRestartName = {}   \n", PhotonTestRestartName); 
 
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
@@ -197,7 +196,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   }
   if (debug)
-    printf("PhotonTestRestart: NumberOfCellsSet = %" ISYM"\n", NumberOfCellsSet);
+    enzo::print("PhotonTestRestart: NumberOfCellsSet = {}\n", NumberOfCellsSet);
  
   /* -------------------------------------------------------------------- */
   /* Loop over grid and project solution to parent to maintain consistency. */
@@ -221,8 +220,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "PhotonTestRestartName         = %s\n",
-	    PhotonTestRestartName);
+    enzo::print(Outfptr, "PhotonTestRestartName         = {}\n", PhotonTestRestartName);
  
   }
  

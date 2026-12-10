@@ -81,7 +81,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
       if(debug){
-        printf("Entering ExplodingCloudInitialize\n");
+        enzo::print("Entering ExplodingCloudInitialize\n");
         fflush(stdout);
       }
 
@@ -122,26 +122,22 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
 	/* read parameters */
 	
-	ret += sscanf(line, "ExplodingCloudExternalDensity  = %" FSYM, &ExplodingCloudExternalDensity);
-	ret += sscanf(line, "ExplodingCloudInnerDensity = %" FSYM, &ExplodingCloudInnerDensity);
-	ret += sscanf(line, "ExplodingCloudExternalTemperature  = %" FSYM, &ExplodingCloudExternalTemperature);
-	ret += sscanf(line, "ExplodingCloudInnerTemperature = %" FSYM, &ExplodingCloudInnerTemperature);
-	ret += sscanf(line, "ExplodingCloudTotalInputEnergy   = %" FSYM, &ExplodingCloudTotalInputEnergy);
-	ret += sscanf(line, "ExplodingCloudRadius = %" FSYM, &ExplodingCloudRadius);
-	ret += sscanf(line, "ExplodingCloudSubgridLeft = %" FSYM, &ExplodingCloudSubgridLeft);
-	ret += sscanf(line, "ExplodingCloudSubgridRight = %" FSYM, &ExplodingCloudSubgridRight);
-	ret += sscanf(line, "ExplodingCloudEnergyDumpPosition = %" PSYM" %" PSYM" %" PSYM, 
-		      ExplodingCloudEnergyDumpPosition, ExplodingCloudEnergyDumpPosition+1, ExplodingCloudEnergyDumpPosition+2);
-	ret += sscanf(line, "ExplodingCloudCenterPosition = %" PSYM" %" PSYM" %" PSYM, 
-		      ExplodingCloudCenterPosition, ExplodingCloudCenterPosition+1, ExplodingCloudCenterPosition+2);
+	ret += enzo::read_param(line, "ExplodingCloudExternalDensity", ExplodingCloudExternalDensity);
+	ret += enzo::read_param(line, "ExplodingCloudInnerDensity", ExplodingCloudInnerDensity);
+	ret += enzo::read_param(line, "ExplodingCloudExternalTemperature", ExplodingCloudExternalTemperature);
+	ret += enzo::read_param(line, "ExplodingCloudInnerTemperature", ExplodingCloudInnerTemperature);
+	ret += enzo::read_param(line, "ExplodingCloudTotalInputEnergy", ExplodingCloudTotalInputEnergy);
+	ret += enzo::read_param(line, "ExplodingCloudRadius", ExplodingCloudRadius);
+	ret += enzo::read_param(line, "ExplodingCloudSubgridLeft", ExplodingCloudSubgridLeft);
+	ret += enzo::read_param(line, "ExplodingCloudSubgridRight", ExplodingCloudSubgridRight);
+	ret += enzo::read_param_array(line, "ExplodingCloudEnergyDumpPosition", ExplodingCloudEnergyDumpPosition, 3);
+	ret += enzo::read_param_array(line, "ExplodingCloudCenterPosition", ExplodingCloudCenterPosition, 3);
 
 	/* if the line is suspicious, issue a warning */
 
 	if (ret == 0 && strstr(line, "=") && strstr(line, "ExplodingCloud") && 
 	    line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-	  fprintf(stderr, 
-		  "warning: the following parameter line was not interpreted:\n%s\n",
-		  line);
+	  enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
       } // end input from parameter file
       
@@ -190,8 +186,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
             *int(POW(RefineBy, lev + 1));
 
         if (debug)
-          printf("ExplodingCloud:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1,
-              NumberOfSubgridZones[0]);
+          enzo::print("ExplodingCloud:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
 
         if (NumberOfSubgridZones[0] > 0) {
 
@@ -239,7 +234,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
         }
         else {
-          printf("ExplodingCloud: single grid start-up.\n");
+          enzo::print("ExplodingCloud: single grid start-up.\n");
         }
       }
 
@@ -265,22 +260,20 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
 	
-        fprintf(Outfptr, "ExplodingCloudInnerDensity         = %" FSYM"\n"  , ExplodingCloudInnerDensity);
-        fprintf(Outfptr, "ExplodingCloudExternalDensity         = %" FSYM"\n"  , ExplodingCloudExternalDensity);
-        fprintf(Outfptr, "ExplodingCloudInnerTemperature         = %" FSYM"\n"  , ExplodingCloudInnerTemperature);
-        fprintf(Outfptr, "ExplodingCloudExternalTemperature         = %" FSYM"\n"  , ExplodingCloudExternalTemperature);
-	fprintf(Outfptr, "ExplodingCloudRadius         = %" FSYM"\n"  , ExplodingCloudRadius);
-	fprintf(Outfptr, "ExplodingCloudTotalInputEnergy         = %" FSYM"\n"  , ExplodingCloudTotalInputEnergy);
-	fprintf(Outfptr, "ExplodingCloudCenterPosition = %" PSYM" %" PSYM" %" PSYM"\n",
-		ExplodingCloudCenterPosition, ExplodingCloudCenterPosition+1, ExplodingCloudCenterPosition+2);
-	fprintf(Outfptr, "ExplodingCloudEnergyDumpPosition = %" PSYM" %" PSYM" %" PSYM"\n",
-		ExplodingCloudEnergyDumpPosition, ExplodingCloudEnergyDumpPosition+1, ExplodingCloudEnergyDumpPosition+2);
+        enzo::print(Outfptr, "ExplodingCloudInnerDensity         = {:f}\n", ExplodingCloudInnerDensity);
+        enzo::print(Outfptr, "ExplodingCloudExternalDensity         = {:f}\n", ExplodingCloudExternalDensity);
+        enzo::print(Outfptr, "ExplodingCloudInnerTemperature         = {:f}\n", ExplodingCloudInnerTemperature);
+        enzo::print(Outfptr, "ExplodingCloudExternalTemperature         = {:f}\n", ExplodingCloudExternalTemperature);
+	enzo::print(Outfptr, "ExplodingCloudRadius         = {:f}\n", ExplodingCloudRadius);
+	enzo::print(Outfptr, "ExplodingCloudTotalInputEnergy         = {:f}\n", ExplodingCloudTotalInputEnergy);
+	enzo::print(Outfptr, "ExplodingCloudCenterPosition = {:f} {:f} {:f}\n", ExplodingCloudCenterPosition, ExplodingCloudCenterPosition+1, ExplodingCloudCenterPosition+2);
+	enzo::print(Outfptr, "ExplodingCloudEnergyDumpPosition = {:f} {:f} {:f}\n", ExplodingCloudEnergyDumpPosition, ExplodingCloudEnergyDumpPosition+1, ExplodingCloudEnergyDumpPosition+2);
 	
       } //   if (MyProcessorNumber == ROOT_PROCESSOR) 
       
       if ( debug ) 
 	{	
-	  printf("Exiting ExplodingCloudInitialize. \n");
+	  enzo::print("Exiting ExplodingCloudInitialize. \n");
 	  fflush(stdout);
 	}
 
@@ -307,7 +300,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
     if (debug)
       {
-	printf("Entering ExplodingCloudInitializeGrid\n");
+	enzo::print("Entering ExplodingCloudInitializeGrid\n");
 	fflush(stdout);
       }
 
@@ -371,7 +364,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
 
     if ( debug ) {
-      printf("Exiting CollapsingCoolingCloudInitialize\n");
+      enzo::print("Exiting CollapsingCoolingCloudInitialize\n");
       fflush(stdout);
     }
     

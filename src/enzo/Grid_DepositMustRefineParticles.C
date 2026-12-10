@@ -51,7 +51,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
   /* error check */
  
   if (ParticleMassFlaggingField == NULL) {
-    fprintf(stderr, "Particle Mass Flagging Field is undefined.\n");
+    enzo::print(stderr, "Particle Mass Flagging Field is undefined.\n");
     return -1;
   }
 
@@ -201,8 +201,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
   }
 
   if (debug1)
-    printf("DepositMRPs[%" ISYM"]: %" ISYM" flagged cells\n", 
-	   level,NumberOfFlaggedCells);
+    enzo::print("DepositMRPs[{}]: {} flagged cells\n", level, NumberOfFlaggedCells);
 
   /* If refining region before supernova, change particle type back to
      its original value. */

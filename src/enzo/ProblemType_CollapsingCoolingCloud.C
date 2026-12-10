@@ -101,7 +101,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
       if(debug){
-        printf("Entering CollapsingCoolingCloudInitialize\n");
+        enzo::print("Entering CollapsingCoolingCloudInitialize\n");
         fflush(stdout);
       }
 
@@ -135,7 +135,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
       /* make sure it is 3D */
 
       if (MetaData.TopGridRank != 3) {
-        printf("Cannot do CollapsingCoolingCloud in %" ISYM" dimension(s)\n", MetaData.TopGridRank);
+        enzo::print("Cannot do CollapsingCoolingCloud in {} dimension(s)\n", MetaData.TopGridRank);
         ENZO_FAIL("");
       }
 
@@ -177,73 +177,61 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
 
         /* read parameters specifically for radiating shock problem*/
 
-        ret += sscanf(line, "CollapsingCoolingCloudCentralDensity  = %" FSYM, &CollapsingCoolingCloudCentralDensity);
-        ret += sscanf(line, "CollapsingCoolingCloudExternalDensity  = %" FSYM, &CollapsingCoolingCloudExternalDensity);
-        ret += sscanf(line, "CollapsingCoolingCloudCentralTemperature  = %" FSYM, &CollapsingCoolingCloudCentralTemperature);
-        ret += sscanf(line, "CollapsingCoolingCloudExternalTemperature  = %" FSYM, &CollapsingCoolingCloudExternalTemperature);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudCentralDensity", CollapsingCoolingCloudCentralDensity);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudExternalDensity", CollapsingCoolingCloudExternalDensity);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudCentralTemperature", CollapsingCoolingCloudCentralTemperature);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudExternalTemperature", CollapsingCoolingCloudExternalTemperature);
 
-        ret += sscanf(line, "CollapsingCoolingCloudSubgridLeft = %" PSYM,
-            &CollapsingCoolingCloudSubgridLeft);
-        ret += sscanf(line, "CollapsingCoolingCloudSubgridRight = %" PSYM,
-            &CollapsingCoolingCloudSubgridRight);
-        ret += sscanf(line, "CollapsingCoolingCloudLambda = %" FSYM,
-            &CollapsingCoolingCloudLambda);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudSubgridLeft", CollapsingCoolingCloudSubgridLeft);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudSubgridRight", CollapsingCoolingCloudSubgridRight);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudLambda", CollapsingCoolingCloudLambda);
 
-        ret += sscanf(line, "CollapsingCoolingCloudTotalEnergy = %" FSYM,
-            &CollapsingCoolingCloudTotalEnergy);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudTotalEnergy", CollapsingCoolingCloudTotalEnergy);
 
-        ret += sscanf(line, "CollapsingCoolingCloudRadius = %" PSYM,
-            &CollapsingCoolingCloudRadius);
-        ret += sscanf(line, "CollapsingCoolingCloudCenterPosition = %" PSYM" %" PSYM" %" PSYM,
-            CollapsingCoolingCloudCenterPosition, CollapsingCoolingCloudCenterPosition+1,
-            CollapsingCoolingCloudCenterPosition+2);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudRadius", CollapsingCoolingCloudRadius);
+        ret += enzo::read_param_array(line, "CollapsingCoolingCloudCenterPosition", CollapsingCoolingCloudCenterPosition, 3);
 
-        ret += sscanf(line, "CollapsingCoolingCloudUseDensityFluctuations = %" ISYM,
-            &CollapsingCoolingCloudUseDensityFluctuations);
-        ret += sscanf(line, "CollapsingCoolingCloudRandomSeed = %" ISYM,
-            &CollapsingCoolingCloudRandomSeed);
-        ret += sscanf(line, "CollapsingCoolingCloudFluctuationLevel = %" FSYM,
-            &CollapsingCoolingCloudFluctuationLevel);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudUseDensityFluctuations", CollapsingCoolingCloudUseDensityFluctuations);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudRandomSeed", CollapsingCoolingCloudRandomSeed);
+        ret += enzo::read_param(line, "CollapsingCoolingCloudFluctuationLevel", CollapsingCoolingCloudFluctuationLevel);
 
 
-	ret += sscanf(line, "TestProblemInitialHIFraction  = %" FSYM, &TestProblemData.HI_Fraction);
-	ret += sscanf(line, "TestProblemInitialHIIFraction  = %" FSYM, &TestProblemData.HII_Fraction);
-	ret += sscanf(line, "TestProblemInitialHeIFraction  = %" FSYM, &TestProblemData.HeI_Fraction);
-	ret += sscanf(line, "TestProblemInitialHeIIFraction  = %" FSYM, &TestProblemData.HeII_Fraction);
-	ret += sscanf(line, "TestProblemInitialHeIIIFraction  = %" FSYM, &TestProblemData.HeIII_Fraction);
-	ret += sscanf(line, "TestProblemInitialHMFraction  = %" FSYM, &TestProblemData.HM_Fraction);
-	ret += sscanf(line, "TestProblemInitialH2IFraction  = %" FSYM, &TestProblemData.H2I_Fraction);
-	ret += sscanf(line, "TestProblemInitialH2IIFraction  = %" FSYM, &TestProblemData.H2II_Fraction);
-	ret += sscanf(line, "TestProblemInitialDIFraction  = %" FSYM, &TestProblemData.DI_Fraction);
-	ret += sscanf(line, "TestProblemInitialDIIFraction  = %" FSYM, &TestProblemData.DII_Fraction);
-	ret += sscanf(line, "TestProblemInitialHDIFraction  = %" FSYM, &TestProblemData.HDI_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialHIFraction", TestProblemData.HI_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialHMFraction", TestProblemData.HM_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialH2IFraction", TestProblemData.H2I_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialH2IIFraction", TestProblemData.H2II_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialDIFraction", TestProblemData.DI_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialDIIFraction", TestProblemData.DII_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialHDIFraction", TestProblemData.HDI_Fraction);
 
-	ret += sscanf(line, "TestProblemInitialHIFractionInner  = %" FSYM, &TestProblemData.HI_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialHIIFractionInner  = %" FSYM, &TestProblemData.HII_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialHeIFractionInner  = %" FSYM, &TestProblemData.HeI_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialHeIIFractionInner  = %" FSYM, &TestProblemData.HeII_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialHeIIIFractionInner  = %" FSYM, &TestProblemData.HeIII_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialHMFractionInner  = %" FSYM, &TestProblemData.HM_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialH2IFractionInner  = %" FSYM, &TestProblemData.H2I_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialH2IIFractionInner  = %" FSYM, &TestProblemData.H2II_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialDIFractionInner  = %" FSYM, &TestProblemData.DI_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialDIIFractionInner  = %" FSYM, &TestProblemData.DII_Fraction_Inner);
-	ret += sscanf(line, "TestProblemInitialHDIFractionInner  = %" FSYM, &TestProblemData.HDI_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialHIFractionInner", TestProblemData.HI_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialHIIFractionInner", TestProblemData.HII_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialHeIFractionInner", TestProblemData.HeI_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialHeIIFractionInner", TestProblemData.HeII_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialHeIIIFractionInner", TestProblemData.HeIII_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialHMFractionInner", TestProblemData.HM_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialH2IFractionInner", TestProblemData.H2I_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialH2IIFractionInner", TestProblemData.H2II_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialDIFractionInner", TestProblemData.DI_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialDIIFractionInner", TestProblemData.DII_Fraction_Inner);
+	ret += enzo::read_param(line, "TestProblemInitialHDIFractionInner", TestProblemData.HDI_Fraction_Inner);
 
-        ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
-        ret += sscanf(line, "TestProblemInitialMetallicityFraction  = %" FSYM, &TestProblemData.MetallicityField_Fraction);
+        ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
+        ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction);
 
-	ret += sscanf(line, "TestProblemMultiMetals  = %" ISYM, &TestProblemData.MultiMetals);
-	ret += sscanf(line, "TestProblemInitialMultiMetalsField1Fraction  = %" FSYM, &TestProblemData.MultiMetalsField1_Fraction);
-	ret += sscanf(line, "TestProblemInitialMultiMetalsField2Fraction  = %" FSYM, &TestProblemData.MultiMetalsField2_Fraction);
+	ret += enzo::read_param(line, "TestProblemMultiMetals", TestProblemData.MultiMetals);
+	ret += enzo::read_param(line, "TestProblemInitialMultiMetalsField1Fraction", TestProblemData.MultiMetalsField1_Fraction);
+	ret += enzo::read_param(line, "TestProblemInitialMultiMetalsField2Fraction", TestProblemData.MultiMetalsField2_Fraction);
 
         /* if the line is suspicious, issue a warning */
 
         if (ret == 0 && strstr(line, "=") && (strstr(line, "CollapsingCoolingCloud") || strstr(line, "TestProblem")) &&
             line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-          fprintf(stderr,
-              "*** warning: the following parameter line was not interpreted:\n%s\n",
-              line);
+          enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
 
       } // end input from parameter file
 
@@ -279,8 +267,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
       ExternalDensity = numdens_of_r[RADIUS_BINS-1];
       ExternalEnergy = T_of_r[RADIUS_BINS-1];
 
-      printf("internal/external density/energy are:  %e/%e   %e/%e\n",numdens_of_r[0], numdens_of_r[RADIUS_BINS-1],
-	     T_of_r[0],T_of_r[RADIUS_BINS-1]);
+      enzo::print("internal/external density/energy are:  {:e}/{:e}   {:e}/{:e}\n", numdens_of_r[0], numdens_of_r[RADIUS_BINS-1], T_of_r[0], T_of_r[RADIUS_BINS-1]);
 
       CollapsingCoolingCloudRadius *= pc_cm/LengthUnits;  // now in internal length units
 
@@ -314,8 +301,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
             *int(POW(RefineBy, lev + 1));
 
         if (debug)
-          printf("CollapsingCoolingCloud:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1,
-              NumberOfSubgridZones[0]);
+          enzo::print("CollapsingCoolingCloud:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
 
         if (NumberOfSubgridZones[0] > 0) {
 
@@ -363,7 +349,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
 
         }
         else{
-          printf("CollapsingCoolingCloud: single grid start-up.\n");
+          enzo::print("CollapsingCoolingCloud: single grid start-up.\n");
         }
       }
 
@@ -421,58 +407,56 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
       /* Write parameters to parameter output file */
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-        fprintf(Outfptr, "CollapsingCoolingCloudCentralDensity         = %" FSYM"\n"  , CollapsingCoolingCloudCentralDensity);
-        fprintf(Outfptr, "CollapsingCoolingCloudExternalDensity         = %" FSYM"\n"  , CollapsingCoolingCloudExternalDensity);
-        fprintf(Outfptr, "CollapsingCoolingCloudCentralTemperature         = %" FSYM"\n"  , CollapsingCoolingCloudCentralTemperature);
-        fprintf(Outfptr, "CollapsingCoolingCloudExternalTemperature         = %" FSYM"\n"  , CollapsingCoolingCloudExternalTemperature);
+        enzo::print(Outfptr, "CollapsingCoolingCloudCentralDensity         = {:f}\n", CollapsingCoolingCloudCentralDensity);
+        enzo::print(Outfptr, "CollapsingCoolingCloudExternalDensity         = {:f}\n", CollapsingCoolingCloudExternalDensity);
+        enzo::print(Outfptr, "CollapsingCoolingCloudCentralTemperature         = {:f}\n", CollapsingCoolingCloudCentralTemperature);
+        enzo::print(Outfptr, "CollapsingCoolingCloudExternalTemperature         = {:f}\n", CollapsingCoolingCloudExternalTemperature);
 
-        fprintf(Outfptr, "CollapsingCoolingCloudLambda         = %" FSYM"\n"  , CollapsingCoolingCloudLambda);
-        fprintf(Outfptr, "CollapsingCoolingCloudTotalEnergy         = %" FSYM"\n"  , CollapsingCoolingCloudTotalEnergy);
-        fprintf(Outfptr, "CollapsingCoolingCloudRadius         = %" PSYM"\n"  , CollapsingCoolingCloudRadius);
-        fprintf(Outfptr, "CollapsingCoolingCloudCenterPosition = %" PSYM" %" PSYM" %" PSYM"\n",
-            CollapsingCoolingCloudCenterPosition, CollapsingCoolingCloudCenterPosition+1,
-            CollapsingCoolingCloudCenterPosition+2);
+        enzo::print(Outfptr, "CollapsingCoolingCloudLambda         = {:f}\n", CollapsingCoolingCloudLambda);
+        enzo::print(Outfptr, "CollapsingCoolingCloudTotalEnergy         = {:f}\n", CollapsingCoolingCloudTotalEnergy);
+        enzo::print(Outfptr, "CollapsingCoolingCloudRadius         = {:f}\n", CollapsingCoolingCloudRadius);
+        enzo::print(Outfptr, "CollapsingCoolingCloudCenterPosition = {:f} {:f} {:f}\n", CollapsingCoolingCloudCenterPosition, CollapsingCoolingCloudCenterPosition+1, CollapsingCoolingCloudCenterPosition+2);
 
-        fprintf(Outfptr, "CollapsingCoolingCloudUseDensityFluctuations    = %" ISYM"\n"  , CollapsingCoolingCloudUseDensityFluctuations);
-        fprintf(Outfptr, "CollapsingCoolingCloudRandomSeed             = %" ISYM"\n"  , CollapsingCoolingCloudRandomSeed);
-        fprintf(Outfptr, "CollapsingCoolingCloudFluctuationLevel       = %" FSYM"\n"  , CollapsingCoolingCloudFluctuationLevel);
+        enzo::print(Outfptr, "CollapsingCoolingCloudUseDensityFluctuations    = {}\n", CollapsingCoolingCloudUseDensityFluctuations);
+        enzo::print(Outfptr, "CollapsingCoolingCloudRandomSeed             = {}\n", CollapsingCoolingCloudRandomSeed);
+        enzo::print(Outfptr, "CollapsingCoolingCloudFluctuationLevel       = {:f}\n", CollapsingCoolingCloudFluctuationLevel);
 
-	fprintf(Outfptr, "TestProblemInitialHIFraction  = %" FSYM"\n", TestProblemData.HI_Fraction);
-	fprintf(Outfptr, "TestProblemInitialHIIFraction  = %" FSYM"\n", TestProblemData.HII_Fraction);
-	fprintf(Outfptr, "TestProblemInitialHeIFraction  = %" FSYM"\n", TestProblemData.HeI_Fraction);
-	fprintf(Outfptr, "TestProblemInitialHeIIFraction  = %" FSYM"\n", TestProblemData.HeII_Fraction);
-	fprintf(Outfptr, "TestProblemInitialHeIIIFraction  = %" FSYM"\n", TestProblemData.HeIII_Fraction);
-	fprintf(Outfptr, "TestProblemInitialHMFraction  = %" FSYM"\n", TestProblemData.HM_Fraction);
-	fprintf(Outfptr, "TestProblemInitialH2IFraction  = %" FSYM"\n", TestProblemData.H2I_Fraction);
-	fprintf(Outfptr, "TestProblemInitialH2IIFraction  = %" FSYM"\n", TestProblemData.H2II_Fraction);
-	fprintf(Outfptr, "TestProblemInitialDIFraction  = %" FSYM"\n", TestProblemData.DI_Fraction);
-	fprintf(Outfptr, "TestProblemInitialDIIFraction  = %" FSYM"\n", TestProblemData.DII_Fraction);
-	fprintf(Outfptr, "TestProblemInitialHDIFraction  = %" FSYM"\n", TestProblemData.HDI_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialHIIFraction  = {:f}\n", TestProblemData.HII_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialHeIFraction  = {:f}\n", TestProblemData.HeI_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialHeIIFraction  = {:f}\n", TestProblemData.HeII_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialHeIIIFraction  = {:f}\n", TestProblemData.HeIII_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialHMFraction  = {:f}\n", TestProblemData.HM_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialH2IFraction  = {:f}\n", TestProblemData.H2I_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialH2IIFraction  = {:f}\n", TestProblemData.H2II_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialDIFraction  = {:f}\n", TestProblemData.DI_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialDIIFraction  = {:f}\n", TestProblemData.DII_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialHDIFraction  = {:f}\n", TestProblemData.HDI_Fraction);
 
-	fprintf(Outfptr, "TestProblemInitialHIFractionInner  = %" FSYM"\n", TestProblemData.HI_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialHIIFractionInner  = %" FSYM"\n", TestProblemData.HII_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialHeIFractionInner  = %" FSYM"\n", TestProblemData.HeI_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialHeIIFractionInner  = %" FSYM"\n", TestProblemData.HeII_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialHeIIIFractionInner  = %" FSYM"\n", TestProblemData.HeIII_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialHMFractionInner  = %" FSYM"\n", TestProblemData.HM_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialH2IFractionInner  = %" FSYM"\n", TestProblemData.H2I_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialH2IIFractionInner  = %" FSYM"\n", TestProblemData.H2II_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialDIFractionInner  = %" FSYM"\n", TestProblemData.DI_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialDIIFractionInner  = %" FSYM"\n", TestProblemData.DII_Fraction_Inner);
-	fprintf(Outfptr, "TestProblemInitialHDIFractionInner  = %" FSYM"\n", TestProblemData.HDI_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialHIFractionInner  = {:f}\n", TestProblemData.HI_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialHIIFractionInner  = {:f}\n", TestProblemData.HII_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialHeIFractionInner  = {:f}\n", TestProblemData.HeI_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialHeIIFractionInner  = {:f}\n", TestProblemData.HeII_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialHeIIIFractionInner  = {:f}\n", TestProblemData.HeIII_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialHMFractionInner  = {:f}\n", TestProblemData.HM_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialH2IFractionInner  = {:f}\n", TestProblemData.H2I_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialH2IIFractionInner  = {:f}\n", TestProblemData.H2II_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialDIFractionInner  = {:f}\n", TestProblemData.DI_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialDIIFractionInner  = {:f}\n", TestProblemData.DII_Fraction_Inner);
+	enzo::print(Outfptr, "TestProblemInitialHDIFractionInner  = {:f}\n", TestProblemData.HDI_Fraction_Inner);
 
-        fprintf(Outfptr, "TestProblemUseMetallicityField  = %" ISYM"\n", TestProblemData.UseMetallicityField);
-        fprintf(Outfptr, "TestProblemInitialMetallicityFraction  = %" FSYM"\n", TestProblemData.MetallicityField_Fraction);
+        enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
+        enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n", TestProblemData.MetallicityField_Fraction);
 
-	fprintf(Outfptr, "TestProblemMultiMetals  = %" ISYM"\n", TestProblemData.MultiMetals);
-	fprintf(Outfptr, "TestProblemInitialMultiMetalsField1Fraction  = %" FSYM"\n", TestProblemData.MultiMetalsField1_Fraction);
-	fprintf(Outfptr, "TestProblemInitialMultiMetalsField2Fraction  = %" FSYM"\n", TestProblemData.MultiMetalsField2_Fraction);
+	enzo::print(Outfptr, "TestProblemMultiMetals  = {}\n", TestProblemData.MultiMetals);
+	enzo::print(Outfptr, "TestProblemInitialMultiMetalsField1Fraction  = {:f}\n", TestProblemData.MultiMetalsField1_Fraction);
+	enzo::print(Outfptr, "TestProblemInitialMultiMetalsField2Fraction  = {:f}\n", TestProblemData.MultiMetalsField2_Fraction);
 
       } //   if (MyProcessorNumber == ROOT_PROCESSOR) 
 
 
       if(debug){
-        printf("Exiting CollapsingCoolingCloudInitialize\n");
+        enzo::print("Exiting CollapsingCoolingCloudInitialize\n");
         fflush(stdout);
       }
 
@@ -496,17 +480,14 @@ This is the grid-by-grid initializer.
         return SUCCESS;
 
       if(debug){
-        printf("Entering CollapsingCoolingCloudInitializeGrid\n");
+        enzo::print("Entering CollapsingCoolingCloudInitializeGrid\n");
         fflush(stdout);
       }
 
-      printf("CollapsingCoolingCloudRadius = %e\n", this->CollapsingCoolingCloudRadius);
-      printf("CollapsingCoolingCloudCenterPosition = %e %e %e\n", 
-          this->CollapsingCoolingCloudCenterPosition[0],
-          this->CollapsingCoolingCloudCenterPosition[1],
-          this->CollapsingCoolingCloudCenterPosition[2]);
-      printf("CollapsingCoolingCloudLambda = %e\n",this->CollapsingCoolingCloudLambda);
-      printf("CollapsingCoolingCloudCentralDensity = %e\n",this->CollapsingCoolingCloudCentralDensity);
+      enzo::print("CollapsingCoolingCloudRadius = {:e}\n", this->CollapsingCoolingCloudRadius);
+      enzo::print("CollapsingCoolingCloudCenterPosition = {:e} {:e} {:e}\n", this->CollapsingCoolingCloudCenterPosition[0], this->CollapsingCoolingCloudCenterPosition[1], this->CollapsingCoolingCloudCenterPosition[2]);
+      enzo::print("CollapsingCoolingCloudLambda = {:e}\n", this->CollapsingCoolingCloudLambda);
+      enzo::print("CollapsingCoolingCloudCentralDensity = {:e}\n", this->CollapsingCoolingCloudCentralDensity);
 
 
       /* declarations */
@@ -527,7 +508,7 @@ This is the grid-by-grid initializer.
 
       if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
             Vel3Num, TENum) == FAIL) {
-        fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+        enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
         ENZO_FAIL("");
       }
 
@@ -618,7 +599,7 @@ This is the grid-by-grid initializer.
 		therandomfraction =  float((therandominteger%32768)) /  32768.0;
 
 		if(therandomfraction < 0.0 || therandomfraction > 1.0){
-		  fprintf(stderr,"yarr!  random number generator went bad!  %e\n",therandomfraction);
+		  enzo::print(stderr, "yarr!  random number generator went bad!  {:e}\n", therandomfraction);
 		  return FAIL;
 		}
 
@@ -742,7 +723,7 @@ This is the grid-by-grid initializer.
           } // for (i = 0; i < GridDimension[0]; i++)
 
       if(debug){
-        printf("Exiting CollapsingCoolingCloudInitialize\n");
+        enzo::print("Exiting CollapsingCoolingCloudInitialize\n");
         fflush(stdout);
       }
 
@@ -775,7 +756,7 @@ void calculate_radial_profiles(float central_density, float central_temperature,
 
   r_core = r0 * pow( n_core/n0, -1.0/2.2);
 
-  printf("n0,n_c, r0, r_c = %e %e    %e %e\n",n0,n_core,r0,r_core);
+  enzo::print("n0,n_c, r0, r_c = {:e} {:e}    {:e} {:e}\n", n0, n_core, r0, r_core);
 
   dr = (r_outer - 0.0) * pc_cm / RADIUS_BINS;  // dr in cm 
 
@@ -787,7 +768,7 @@ void calculate_radial_profiles(float central_density, float central_temperature,
     numdens_of_r[i]=radius_bins[i]=T_of_r[i]= -1.0;
   }
 
-  printf("%e    %e    %e\n", this_radius/pc_cm, this_temperature, n_of_r(this_radius) );
+  enzo::print("{:e}    {:e}    {:e}\n", this_radius/pc_cm, this_temperature, n_of_r(this_radius));
 
   int counter=0;
 
@@ -810,7 +791,7 @@ void calculate_radial_profiles(float central_density, float central_temperature,
     numdens_of_r[counter]=n_of_r(this_radius);  // particles/CC
     radius_bins[counter]=this_radius;  // in CGS
 
-    printf("%e    %e    %e   %e  %e  %" ISYM "\n", this_radius/pc_cm, this_temperature, n_of_r(this_radius), dr, r_outer*pc_cm, counter );
+    enzo::print("{:e}    {:e}    {:e}   {:e}  {:e}  {}\n", this_radius/pc_cm, this_temperature, n_of_r(this_radius), dr, r_outer*pc_cm, counter);
 
     counter++;
 

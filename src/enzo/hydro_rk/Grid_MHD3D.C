@@ -84,7 +84,7 @@ int grid::MHD3D(float **Prim, float **dU, float dt,
   if (ComovingCoordinates) {
     if (CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt) 
 	== FAIL) {
-      fprintf(stderr, "Error in CosmologyComputeExpansionFactors.\n");
+      enzo::print(stderr, "Error in CosmologyComputeExpansionFactors.\n");
       return FAIL;
     }
   }

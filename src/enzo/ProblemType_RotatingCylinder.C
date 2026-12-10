@@ -76,7 +76,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
       if(debug){
-        printf("Entering RotatingCylinderInitialize\n");
+        enzo::print("Entering RotatingCylinderInitialize\n");
         fflush(stdout);
       }
 
@@ -97,7 +97,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
       /* make sure it is 3D */
 
       if (MetaData.TopGridRank != 3) {
-        printf("Cannot do RotatingCylinder in %" ISYM" dimension(s)\n", MetaData.TopGridRank);
+        enzo::print("Cannot do RotatingCylinder in {} dimension(s)\n", MetaData.TopGridRank);
         ENZO_FAIL("");
       }
 
@@ -129,33 +129,24 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
 
         /* read parameters specifically for radiating shock problem*/
 
-        ret += sscanf(line, "RotatingCylinderOverdensity  = %" FSYM, &RotatingCylinderOverdensity);
-        ret += sscanf(line, "RotatingCylinderSubgridLeft = %" PSYM,
-            &RotatingCylinderSubgridLeft);
-        ret += sscanf(line, "RotatingCylinderSubgridRight = %" PSYM,
-            &RotatingCylinderSubgridRight);
-        ret += sscanf(line, "RotatingCylinderLambda = %" FSYM,
-            &RotatingCylinderLambda);
+        ret += enzo::read_param(line, "RotatingCylinderOverdensity", RotatingCylinderOverdensity);
+        ret += enzo::read_param(line, "RotatingCylinderSubgridLeft", RotatingCylinderSubgridLeft);
+        ret += enzo::read_param(line, "RotatingCylinderSubgridRight", RotatingCylinderSubgridRight);
+        ret += enzo::read_param(line, "RotatingCylinderLambda", RotatingCylinderLambda);
 
-        ret += sscanf(line, "RotatingCylinderTotalEnergy = %" FSYM,
-            &RotatingCylinderTotalEnergy);
+        ret += enzo::read_param(line, "RotatingCylinderTotalEnergy", RotatingCylinderTotalEnergy);
 
-        ret += sscanf(line, "RotatingCylinderRadius = %" PSYM,
-            &RotatingCylinderRadius);
-        ret += sscanf(line, "RotatingCylinderCenterPosition = %" PSYM" %" PSYM" %" PSYM,
-            RotatingCylinderCenterPosition, RotatingCylinderCenterPosition+1,
-            RotatingCylinderCenterPosition+2);
+        ret += enzo::read_param(line, "RotatingCylinderRadius", RotatingCylinderRadius);
+        ret += enzo::read_param_array(line, "RotatingCylinderCenterPosition", RotatingCylinderCenterPosition, 3);
 
-        ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
-        ret += sscanf(line, "TestProblemInitialMetallicityFraction  = %" FSYM, &TestProblemData.MetallicityField_Fraction);
+        ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
+        ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction);
 
         /* if the line is suspicious, issue a warning */
 
         if (ret == 0 && strstr(line, "=") && (strstr(line, "RotatingCylinder") || strstr(line, "TestProblem")) &&
             line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-          fprintf(stderr,
-              "*** warning: the following parameter line was not interpreted:\n%s\n",
-              line);
+          enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
 
       } // end input from parameter file
 
@@ -190,8 +181,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
             *int(POW(RefineBy, lev + 1));
 
         if (debug)
-          printf("RotatingCylinder:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1,
-              NumberOfSubgridZones[0]);
+          enzo::print("RotatingCylinder:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
 
         if (NumberOfSubgridZones[0] > 0) {
 
@@ -239,7 +229,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
 
         }
         else{
-          printf("RotatingCylinder: single grid start-up.\n");
+          enzo::print("RotatingCylinder: single grid start-up.\n");
         }
       }
 
@@ -272,21 +262,19 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
       /* Write parameters to parameter output file */
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-        fprintf(Outfptr, "RotatingCylinderOverdensity         = %" FSYM"\n"  , RotatingCylinderOverdensity);
-        fprintf(Outfptr, "RotatingCylinderLambda         = %" FSYM"\n"  , RotatingCylinderLambda);
-        fprintf(Outfptr, "RotatingCylinderTotalEnergy         = %" FSYM"\n"  , RotatingCylinderTotalEnergy);
-        fprintf(Outfptr, "RotatingCylinderRadius         = %" PSYM"\n"  , RotatingCylinderRadius);
-        fprintf(Outfptr, "RotatingCylinderCenterPosition = %" PSYM" %" PSYM" %" PSYM"\n",
-            RotatingCylinderCenterPosition, RotatingCylinderCenterPosition+1,
-            RotatingCylinderCenterPosition+2);
-        fprintf(Outfptr, "TestProblemUseMetallicityField  = %" ISYM"\n", TestProblemData.UseMetallicityField);
-        fprintf(Outfptr, "TestProblemInitialMetallicityFraction  = %" FSYM"\n", TestProblemData.MetallicityField_Fraction);
+        enzo::print(Outfptr, "RotatingCylinderOverdensity         = {:f}\n", RotatingCylinderOverdensity);
+        enzo::print(Outfptr, "RotatingCylinderLambda         = {:f}\n", RotatingCylinderLambda);
+        enzo::print(Outfptr, "RotatingCylinderTotalEnergy         = {:f}\n", RotatingCylinderTotalEnergy);
+        enzo::print(Outfptr, "RotatingCylinderRadius         = {:f}\n", RotatingCylinderRadius);
+        enzo::print(Outfptr, "RotatingCylinderCenterPosition = {:f} {:f} {:f}\n", RotatingCylinderCenterPosition, RotatingCylinderCenterPosition+1, RotatingCylinderCenterPosition+2);
+        enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
+        enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n", TestProblemData.MetallicityField_Fraction);
 
       } //   if (MyProcessorNumber == ROOT_PROCESSOR) 
 
 
       if(debug){
-        printf("Exiting RotatingCylinderInitialize\n");
+        enzo::print("Exiting RotatingCylinderInitialize\n");
         fflush(stdout);
       }
 
@@ -310,17 +298,14 @@ This is the grid-by-grid initializer.
         return SUCCESS;
 
       if(debug){
-        printf("Entering RotatingCylinderInitializeGrid\n");
+        enzo::print("Entering RotatingCylinderInitializeGrid\n");
         fflush(stdout);
       }
 
-      printf("RotatingCylinderRadius = %e\n", this->RotatingCylinderRadius);
-      printf("RotatingCylinderCenterPosition = %e %e %e\n", 
-          this->RotatingCylinderCenterPosition[0],
-          this->RotatingCylinderCenterPosition[1],
-          this->RotatingCylinderCenterPosition[2]);
-      printf("RotatingCylinderLambda = %e\n",this->RotatingCylinderLambda);
-      printf("RotatingCylinderOverdensity = %e\n",this->RotatingCylinderOverdensity);
+      enzo::print("RotatingCylinderRadius = {:e}\n", this->RotatingCylinderRadius);
+      enzo::print("RotatingCylinderCenterPosition = {:e} {:e} {:e}\n", this->RotatingCylinderCenterPosition[0], this->RotatingCylinderCenterPosition[1], this->RotatingCylinderCenterPosition[2]);
+      enzo::print("RotatingCylinderLambda = {:e}\n", this->RotatingCylinderLambda);
+      enzo::print("RotatingCylinderOverdensity = {:e}\n", this->RotatingCylinderOverdensity);
 
 
       /* declarations */
@@ -338,7 +323,7 @@ This is the grid-by-grid initializer.
 
       if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
             Vel3Num, TENum) == FAIL) {
-        fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+        enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
         ENZO_FAIL("");
       }
 
@@ -442,7 +427,7 @@ This is the grid-by-grid initializer.
           } // for (i = 0; i < GridDimension[0]; i++)
 
       if(debug){
-        printf("Exiting RotatingCylinderInitialize\n");
+        enzo::print("Exiting RotatingCylinderInitialize\n");
         fflush(stdout);
       }
 

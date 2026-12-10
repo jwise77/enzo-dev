@@ -94,11 +94,11 @@ int ShearingBox2DInitialize (FILE *fptr, FILE *Outfptr,
 
 
 /* read parameters */
-    sscanf(line, "ShearingBoxRefineAtStart = %" ISYM, &RefineAtStart); 
-    sscanf(line, "ShearingBoxThermalMagneticRatio= %" FSYM, &ThermalMagneticRatio);
-    sscanf(line, "ShearingBoxFluctuationAmplitudeFraction = %" FSYM, &FluctuationAmplitudeFraction);
-    sscanf(line, "ShearingBoxGeometry = %" FSYM, &ShearingGeometry);  
-    sscanf(line, "ShearingBoxInitialMagneticFieldConfiguration = %" ISYM, &InitialMagneticFieldConfiguration);  
+    enzo::read_param(line, "ShearingBoxRefineAtStart", RefineAtStart); 
+    enzo::read_param(line, "ShearingBoxThermalMagneticRatio", ThermalMagneticRatio);
+    enzo::read_param(line, "ShearingBoxFluctuationAmplitudeFraction", FluctuationAmplitudeFraction);
+    enzo::read_param(line, "ShearingBoxGeometry", ShearingGeometry);  
+    enzo::read_param(line, "ShearingBoxInitialMagneticFieldConfiguration", InitialMagneticFieldConfiguration);  
  
   } 
  

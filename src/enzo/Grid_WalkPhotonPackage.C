@@ -108,9 +108,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
   if ((*PP) == NULL || (*PP)->PreviousPackage == NULL ||
       (*PP)->PreviousPackage->NextPackage != (*PP)) {
-    ENZO_VFAIL("Called grid::WalkPhotonPackage with an invalid pointer.\n"
-	    "\t %p %p %p\n",
-	    (*PP), (*PP)->PreviousPackage, PhotonPackages)
+    ENZO_VFAIL_FMT("Called grid::WalkPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p}\n", static_cast<const void*>((*PP)), static_cast<const void*>((*PP)->PreviousPackage), static_cast<const void*>(PhotonPackages))
   }
   /* Get units. */
   float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
@@ -143,8 +141,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   pix2vec_nest64((int64_t) (1 << (*PP)->level), (*PP)->ipix, dir_vec);
 
   if (DEBUG) 
-    fprintf(stderr,"grid::WalkPhotonPackage: %g %g %g. \n",
-	    dir_vec[0], dir_vec[1], dir_vec[2]);
+    enzo::print(stderr, "grid::WalkPhotonPackage: {:g} {:g} {:g}. \n", dir_vec[0], dir_vec[1], dir_vec[2]);
 
   /***********************************************************************/
   /* Quantities that help finding the cell index and ray characteristics */
@@ -249,15 +246,13 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   double omega_package=4*pi/(n_on_this_level);
   double dtheta = sqrt(omega_package);
   if(n_on_this_level <= 0.0  || omega_package == INFINITY)  {
-    fprintf(stdout, "%s: level = %" ISYM "\n", __FUNCTION__, level);
-    fprintf(stdout, "%s: 2*(*PP)->level-1 = %lu\n", __FUNCTION__, res*(*PP)->level-1);
-    fprintf(stdout, "%s: 12 * (1 << (2*(*PP)->level)) = %lu\n", __FUNCTION__, 
-	    BRP * (1L << (res*(*PP)->level)));
-    fprintf(stdout, "%s: Hlevel = %lu\n", __FUNCTION__, Hlevel);
-    fprintf(stdout, "%s: Nlevel = %lu\n", __FUNCTION__, Nlevel);
-    fprintf(stdout, "%s: n_on_this_level = %lf\n", __FUNCTION__, n_on_this_level);
-    ENZO_VFAIL("Computation of the number of pixels failed.\n"
-	       "\t level = %ld\n", (long)(*PP)->level);
+    enzo::print(stdout, "{}: level = {}\n", __FUNCTION__, level);
+    enzo::print(stdout, "{}: 2*(*PP)->level-1 = {}\n", __FUNCTION__, res*(*PP)->level-1);
+    enzo::print(stdout, "{}: 12 * (1 << (2*(*PP)->level)) = {}\n", __FUNCTION__, BRP * (1L << (res*(*PP)->level)));
+    enzo::print(stdout, "{}: Hlevel = {}\n", __FUNCTION__, Hlevel);
+    enzo::print(stdout, "{}: Nlevel = {}\n", __FUNCTION__, Nlevel);
+    enzo::print(stdout, "{}: n_on_this_level = {:f}\n", __FUNCTION__, n_on_this_level);
+    ENZO_VFAIL_FMT("Computation of the number of pixels failed.\n\t level = {}\n", (long)(*PP)->level);
   }
  
   if (RadiativeTransferAdaptiveTimestep)
@@ -448,7 +443,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     dr = radius - oldr;
 
     if (dr < 0) {
-      printf("dr < 0:   %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n", dr, min_dr, oldr);
+      enzo::print("dr < 0:   {} {} {}\n", enzo::full_prec(dr), enzo::full_prec(min_dr), enzo::full_prec(oldr));
       (*PP)->Photons = -1;
       DeleteMe = TRUE;
       return SUCCESS;
@@ -487,8 +482,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     }  // if (splitting condition)
     
     if (DEBUG > 1) 
-      fprintf(stdout, "%p %" ISYM " %" ISYM " %" ISYM " %" GOUTSYM " %" GOUTSYM "\t|\n",
-	      (*PP), g[0], g[1], g[2], (*PP)->Radius, dr);
+      enzo::print(stdout, "{:p} {} {} {} {} {}\t|\n", static_cast<const void*>((*PP)), g[0], g[1], g[2], enzo::full_prec((*PP)->Radius), enzo::full_prec(dr));
 
     index = cindex;
     ddr    = dr;
@@ -507,8 +501,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
       ddr *= fraction;
       cdt *= fraction;
       if (DEBUG > 1) 
-	fprintf(stderr, "PAUSE: PP->Photons: %g  PP->Radius: %" GOUTSYM "\n",
-		(*PP)->Photons, (*PP)->Radius);
+	enzo::print(stderr, "PAUSE: PP->Photons: {:g}  PP->Radius: {}\n", (*PP)->Photons, enzo::full_prec((*PP)->Radius));
       PauseMe = TRUE;
     }
 
@@ -564,7 +557,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
      *
      */
 #if DEBUG
-    printf("%s: Radiation Type = %" ISYM "\t PhotonEnergy = %f\n", __FUNCTION__, type, (*PP)->Energy);
+    enzo::print("{}: Radiation Type = {}\t PhotonEnergy = {:f}\n", __FUNCTION__, type, (*PP)->Energy);
 #endif
     switch (type) {
 
@@ -585,7 +578,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 					     ExcessEnergyfactor, slice_factor2, kphNum, 
 					     gammaNum))
 	{
-	  fprintf(stderr, "Failed to calculate the ionizing radiation");
+	  enzo::print(stderr, "Failed to calculate the ionizing radiation");
 	  return FAIL;
 	}
       // Exit the loop if everything's been absorbed
@@ -612,7 +605,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 	if(FAIL == RadiativeTransferLWShielding(PP, dP, thisDensity, ddr, index, 
 						LengthUnits, kdissH2INum, TemperatureField,
 						slice_factor2)) {
-	  fprintf(stderr, "Failed to calculate the LW radiation");
+	  enzo::print(stderr, "Failed to calculate the LW radiation");
 	  return FAIL;
 	}
       }
@@ -622,7 +615,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
 	if(FAIL == RadiativeTransferLW(PP, dP, index, tau, factor1, 
 				       slice_factor2, kdissH2INum)) {
-	  fprintf(stderr, "Failed to calculate the LW radiation");
+	  enzo::print(stderr, "Failed to calculate the LW radiation");
 	  return FAIL;
 	}
 	
@@ -644,7 +637,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 	
 	if(FAIL == RadiativeTransferH2II(PP, index, tau, factor1, 
 					 slice_factor2, kdissH2IINum)) {
-	  fprintf(stderr, "Failed to calculate the LW radiation");
+	  enzo::print(stderr, "Failed to calculate the LW radiation");
 	  return FAIL;
 	}
       }
@@ -666,7 +659,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
       if(FAIL == RadiativeTransferIR(PP,dP, index, tau, factor1, 
 				     ExcessEnergyfactor, slice_factor2, 
 				     kphHMNum, gammaNum)) {
-	fprintf(stderr, "Failed to calculate the IR radiation");
+	enzo::print(stderr, "Failed to calculate the IR radiation");
 	return FAIL;
       }
       
@@ -681,7 +674,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 	tau = dN * sigma[H2II];  //[dimensionless]
 	if(FAIL == RadiativeTransferH2II(PP, index, tau, factor1, 
 					 slice_factor2, kdissH2IINum)) {
-	  fprintf(stderr, "Failed to calculate the IR radiation");
+	  enzo::print(stderr, "Failed to calculate the IR radiation");
 	  return FAIL;
 	}
       }
@@ -705,7 +698,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
       }
       else {
 	if(secondary_flag) {
-	  fprintf(stderr, "%s: WARNING - Secondary ionisations NOT turned on\n", __FUNCTION__);
+	  enzo::print(stderr, "{}: WARNING - Secondary ionisations NOT turned on\n", __FUNCTION__);
 	  secondary_flag = 0;
 	}
       }
@@ -726,7 +719,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 					  slice_factor2, factor1, ExcessEnergyfactor, 
 					  ion2_factor, heat_factor, kphNum, gammaNum))
 	  {
-	     fprintf(stderr, "Failed to calculate the LW radiation\n");
+	     enzo::print(stderr, "Failed to calculate the LW radiation\n");
 	     return FAIL;
 	  }
       } // ENDFOR absorber
@@ -741,13 +734,13 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 						   TemperatureField, ddr, dN, slice_factor2, 
 						   gammaNum))
 	  {
-	     fprintf(stderr, "Failed to calculate the Compton Heating\n");
+	     enzo::print(stderr, "Failed to calculate the Compton Heating\n");
 	     return FAIL;
 	  }
       }
       else {
 	if(compton_flag) {
-	  fprintf(stderr, "%s: WARNING - Compton Heating NOT turned on\n", __FUNCTION__);
+	  enzo::print(stderr, "{}: WARNING - Compton Heating NOT turned on\n", __FUNCTION__);
 	  compton_flag = 0;
 	}
       }
@@ -801,8 +794,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
       break;
     default:
-      printf("Photon type = %" ISYM ", radius = %" GOUTSYM ", pos = %" PSYM " %" PSYM " %" PSYM "\n",
-	     type, radius, r[0], r[1], r[2]);
+      enzo::print("Photon type = {}, radius = {}, pos = {:f} {:f} {:f}\n", type, enzo::full_prec(radius), r[0], r[1], r[2]);
       ENZO_FAIL("Bad photon type.");
 
     } // ENDSWITCH type
@@ -849,12 +841,8 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     if ((*PP)->Photons < MinimumPhotonFlux*(solid_angle*Area_inv) || 
 	(*PP)->ColumnDensity > tau_delete) {
       if (DEBUG > 1) {
-	fprintf(stderr, "PP-Photons: %g (%" GOUTSYM "), PP->Radius: %" GOUTSYM
-		"PP->CurrentTime: %" PSYM "\n",
-		(*PP)->Photons, MinimumPhotonFlux*solid_angle*Area_inv, 
-		(*PP)->Radius, (*PP)->CurrentTime);
-	fprintf(stderr, "\tdP: %" GOUTSYM "\tddr: %" GOUTSYM "\t cdt: %" GOUTSYM "\t tau: %g\n",
-		dP, ddr, cdt, tau);
+	enzo::print(stderr, "PP-Photons: {:g} ({}), PP->Radius: {}PP->CurrentTime: {:f}\n", (*PP)->Photons, enzo::full_prec(MinimumPhotonFlux*solid_angle*Area_inv), enzo::full_prec((*PP)->Radius), (*PP)->CurrentTime);
+	enzo::print(stderr, "\tdP: {}\tddr: {}\t cdt: {}\t tau: {:g}\n", enzo::full_prec(dP), enzo::full_prec(ddr), enzo::full_prec(cdt), tau);
       }
       (*PP)->Photons = -1;
       DeleteMe = TRUE;
@@ -870,8 +858,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     if (RadiationFieldType > 0 && RadiativeTransferSourceClustering > 0)
       if ((*PP)->Photons < flux_floor * solid_angle) {
 	if (DEBUG)
-	  printf("Deleting photon %p: r=%" GOUTSYM ", P=%g, limit=%g\n", *PP, radius,
-		 (*PP)->Photons, flux_floor*solid_angle);
+	  enzo::print("Deleting photon {:p}: r={}, P={:g}, limit={:g}\n", static_cast<const void*>(*PP), enzo::full_prec(radius), (*PP)->Photons, flux_floor*solid_angle);
 	(*PP)->Photons = -1;
 	DeleteMe = TRUE;
 	return SUCCESS;

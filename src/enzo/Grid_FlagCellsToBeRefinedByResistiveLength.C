@@ -25,7 +25,7 @@
 int grid::FlagCellsToBeRefinedByResistiveLength()
 {
    if (FlaggingField == NULL) {
-    fprintf(stderr, "Flagging Field is undefined.\n");
+    enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
 
@@ -38,7 +38,7 @@ int grid::FlagCellsToBeRefinedByResistiveLength()
     B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
-    fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
 

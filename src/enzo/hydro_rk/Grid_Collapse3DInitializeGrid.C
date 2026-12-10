@@ -81,7 +81,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
   }
 #ifdef TRANSFER
   if (RadiativeTransfer && (MultiSpecies < 1)) {
-    fprintf(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
+    enzo::print(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
     return FAIL;
   }
   //   Allocate fields for photo ionization and heating rates                           
@@ -116,13 +116,12 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
   /* Initialize radiation fields */
 #ifdef TRANSFER
   if (this->InitializeRadiativeTransferFields() == FAIL) {
-    fprintf(stderr, "\nError in InitializeRadiativeTransferFields.\n");
+    enzo::print(stderr, "\nError in InitializeRadiativeTransferFields.\n");
     return FAIL;
   }
 #endif
 
-  printf("rho_sphere=%g, cs_sphere=%g, rho_medium=%g, p_medium=%g\n",
-	 rho_sphere[0], cs_sphere[0], rho_medium, p_medium);
+  enzo::print("rho_sphere={:g}, cs_sphere={:g}, rho_medium={:g}, p_medium={:g}\n", rho_sphere[0], cs_sphere[0], rho_medium, p_medium);
 
   // if use BE sphere, read in the BE sphere density profile
 
@@ -136,10 +135,10 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
     char line[MAX_LINE_LENGTH];
     for (int i = 0; i < n_bin; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
-        printf("BE sphere data not enough\n");
+        enzo::print("BE sphere data not enough\n");
         return FAIL;
       }
-      sscanf(line, "%" FSYM " %" FSYM, &radius[i], &rho_be[i]);
+      enzo::scan_values(line, radius[i], rho_be[i]);
     }
     fclose(fptr);
   }
@@ -205,7 +204,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
 	      eint = pow(cs_sphere[sphere], 2)/(Gamma-1.0);
 	      vel[0] = -omega_sphere[sphere]*ypos;
 	      vel[1] = omega_sphere[sphere]*xpos;
-	      printf("cs=%g, vel[0]=%g ", cs, vel[0]);
+	      enzo::print("cs={:g}, vel[0]={:g} ", cs, vel[0]);
 	      double mach_turb = 0.0;
 	      vel[0] += mach_turb*Gaussian(cs);
 	      vel[1] += mach_turb*Gaussian(cs);
@@ -376,10 +375,10 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
     ParticleAttribute[0][0] = 0.001; // creation time
     ParticleAttribute[1][0] = t_dyn; // dynamical time
     ParticleAttribute[2][0] = 0.0; // 
-    printf("NumberOfParticles = %" ISYM "\n", NumberOfParticles);
+    enzo::print("NumberOfParticles = {}\n", NumberOfParticles);
   }
 
-  printf("np=%" ISYM "\n", NumberOfParticles);
+  enzo::print("np={}\n", NumberOfParticles);
 
   return SUCCESS;
 }

@@ -90,9 +90,8 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   if(SS->AccretionRate[SS->TimeIndex] <= 0.0) {
     float mdot = SS->AccretionRate[SS->TimeIndex];  //CodeMass/CodeTime
     float accrate = mdot*MassUnits/(SolarMass*TimeUnits)*3.154e7; //in Msolar/s      
-    printf("%s: AccretionRate = %e Msolar/yr %e (code)\n", __FUNCTION__,
-           accrate, SS->AccretionRate[SS->TimeIndex]);
-    printf("%s: Returning until accretion rate is updated\n", __FUNCTION__);
+    enzo::print("{}: AccretionRate = {:e} Msolar/yr {:e} (code)\n", __FUNCTION__, accrate, SS->AccretionRate[SS->TimeIndex]);
+    enzo::print("{}: Returning until accretion rate is updated\n", __FUNCTION__);
     return SUCCESS;
   }
   // Similar to Supernova, but here we assume the followings:
@@ -110,29 +109,27 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
     float accrate = mdot*MassUnits/(SolarMass*TimeUnits)*3.154e7; //in Msolar/yr
     float mdot_cgs = mdot*MassUnits/TimeUnits; //g/s
     //printf("%s: dx = %e\t MassConversion = %e\n", __FUNCTION__, dx, MassConversion);
-    printf("%s: AccretionRate = %e Msolar/yr %e (code) TimeIndex = %" ISYM "\n", __FUNCTION__,
-           accrate, SS->AccretionRate[SS->TimeIndex], SS->TimeIndex);
+    enzo::print("{}: AccretionRate = {:e} Msolar/yr {:e} (code) TimeIndex = {}\n", __FUNCTION__, accrate, SS->AccretionRate[SS->TimeIndex], SS->TimeIndex);
     float newGE = 0.0;
     float maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma-1.0) * 0.6);
    
     FLOAT radius2 = 0.0;
     float EjectaVolume = 4.0/3.0 * PI * pow(SS->AccretionRadius, 3);
-    printf("%s: OuterRadius = %" GOUTSYM "\n", __FUNCTION__, sqrt(outerRadius2)*LengthUnits/pc_cm);
+    enzo::print("{}: OuterRadius = {}\n", __FUNCTION__, enzo::full_prec(sqrt(outerRadius2)*LengthUnits/pc_cm));
     float BHMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
     float eddrate = 4*M_PI*GravConst*BHMass*mh/(SS->eta_disk*clight*sigma_thompson); // Msolar/s
     eddrate = eddrate*3.154e7; //in Msolar/yr
-    printf("%s: Eddrate = %e Msolar/yr AccRate = %e Msolar/yr\n", __FUNCTION__, 
-	   eddrate, accrate);
+    enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\n", __FUNCTION__, eddrate, accrate);
     if(SmartStarSuperEddingtonAdjustment == TRUE) {
       if(accrate > eddrate) {
-	printf("%s: We are accreting at super-Eddington rates. Modifying radiative efficiency\n", __FUNCTION__);
+	enzo::print("{}: We are accreting at super-Eddington rates. Modifying radiative efficiency\n", __FUNCTION__);
 	float mue = 1.22, a = 0.7;
 	float Ledd = 4*M_PI*GravConst*BHMass*SolarMass*mh*mue*clight/sigma_thompson; //cgs
 	float medddot = 16.0*Ledd/(clight*clight); //cgs
 	/* Apply Madau fit to calculate Luminosity */
 	float LSuperEdd = Ledd*MadauFit(a, accrate*SolarMass/3.154e7, medddot); //cgs
 	epsilon = LSuperEdd/(mdot_cgs*clight*clight);
-	printf("%s: Using the Madau fit raditive efficiency calculated as %e\n", __FUNCTION__, epsilon);
+	enzo::print("{}: Using the Madau fit raditive efficiency calculated as {:e}\n", __FUNCTION__, epsilon);
       }
     }
     /* When injected energy is uniform throughout the volume;
@@ -151,7 +148,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
     Age = Age*TimeUnits/3.154e7 - SmartStarSMSLifetime;
     if(Age < RAMPTIME)
       {
-	printf("BH Age = %f yrs, ramp = %f\n", Age, Age/(float)RAMPTIME);
+	enzo::print("BH Age = {:f} yrs, ramp = {:f}\n", Age, Age/(float)RAMPTIME);
 	EjectaThermalEnergy *= Age/(float)RAMPTIME;
       }
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -282,7 +279,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
       j < ibuff || j > this->GridDimension[1]-ibuff-1 || 
       k < ibuff || k > this->GridDimension[2]-ibuff-1 ||
 	SS->level < MaximumRefinementLevel) {
-      fprintf(stdout, "grid::AddFS: MBH_JETS - MBH doesn't belong to this grid.\n"); 
+      enzo::print(stdout, "grid::AddFS: MBH_JETS - MBH doesn't belong to this grid.\n"); 
       return SUCCESS;
   }
     
@@ -301,36 +298,30 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   //AccretionRate *= SS->epsilon_deltat;
 
   /* Debug */
-  printf("%s: Eddrate = %e Msolar/yr AccRate = %e Msolar/yr\t Ratio = %f\n", __FUNCTION__,
-         eddrate, AccretionRate*3.154e7, AccretionRate*3.154e7/eddrate);
-  printf("%s: dx = %e\t MassConversion = %e\n", __FUNCTION__, dx, MassConversion);
-  printf("%s: AccretionRate (*deltat) = %e Msolar/yr %e (code) TimeIndex = %" ISYM "\n", __FUNCTION__,
-	 AccretionRate*3.154e7, SS->AccretionRate[SS->TimeIndex], SS->TimeIndex);
+  enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\t Ratio = {:f}\n", __FUNCTION__, eddrate, AccretionRate*3.154e7, AccretionRate*3.154e7/eddrate);
+  enzo::print("{}: dx = {:e}\t MassConversion = {:e}\n", __FUNCTION__, dx, MassConversion);
+  enzo::print("{}: AccretionRate (*deltat) = {:e} Msolar/yr {:e} (code) TimeIndex = {}\n", __FUNCTION__, AccretionRate*3.154e7, SS->AccretionRate[SS->TimeIndex], SS->TimeIndex);
   float MassEjected = SS->NotEjectedMass + SS->MassToBeEjected; //code mass    
 
 
   SS->NotEjectedMass = MassEjected;
 #if IMPOSETHRESHOLD
 #if SSFEED_DEBUG
-  printf("SSFEED_DEBUG: %s: Mass Accumulated thus far = %e Msolar (Threshold = %e Msolar)\n",
-	 __FUNCTION__, SS->NotEjectedMass*MassUnits/SolarMass, SS->EjectedMassThreshold);
+  enzo::print("SSFEED_DEBUG: {}: Mass Accumulated thus far = {:e} Msolar (Threshold = {:e} Msolar)\n", __FUNCTION__, SS->NotEjectedMass*MassUnits/SolarMass, SS->EjectedMassThreshold);
 #endif
   if (SS->NotEjectedMass*MassUnits/SolarMass <= SS->EjectedMassThreshold) {
-    fprintf(stdout, "grid::AddFS: MBH_JETS - accumulated mass (%f Msolar) not passed threshold (%f Msolar).\n",
-	    SS->NotEjectedMass*MassUnits/SolarMass, SS->EjectedMassThreshold);
+    enzo::print(stdout, "grid::AddFS: MBH_JETS - accumulated mass ({:f} Msolar) not passed threshold ({:f} Msolar).\n", SS->NotEjectedMass*MassUnits/SolarMass, SS->EjectedMassThreshold);
     return SUCCESS;
   }
 #endif
 
   if(AccretionRate*3.154e7/eddrate < 1e-30 || AccretionRate*3.154e7/eddrate > 1.0)
     {
-      printf("%s: AccrateionRateRatio = %f. We are in the right band to release jets\n", __FUNCTION__,
-	     AccretionRate*3.154e7/eddrate);
+      enzo::print("{}: AccrateionRateRatio = {:f}. We are in the right band to release jets\n", __FUNCTION__, AccretionRate*3.154e7/eddrate);
     }
   else
     {
-      printf("%s: AccrateionRateRatio = %f. No jets this time\n", __FUNCTION__,
-	     AccretionRate*3.154e7/eddrate);
+      enzo::print("{}: AccrateionRateRatio = {:f}. No jets this time\n", __FUNCTION__, AccretionRate*3.154e7/eddrate);
       return SUCCESS;
     }
   /*end Debug*/
@@ -338,31 +329,29 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   
 #if SSFEED_DEBUG
  
-  printf("SSFEED_DEBUG: %s: Mass Accreted = %e Msolar\t Mass to be Ejected  = %e Msolar\n",
-	 __FUNCTION__, mdot*dt*MassUnits/SolarMass, MassEjected*MassUnits/SolarMass);
+  enzo::print("SSFEED_DEBUG: {}: Mass Accreted = {:e} Msolar\t Mass to be Ejected  = {:e} Msolar\n", __FUNCTION__, mdot*dt*MassUnits/SolarMass, MassEjected*MassUnits/SolarMass);
 #endif
 
     if (i < ibuff+SUPERCELL || i > this->GridDimension[0]-ibuff-SUPERCELL-1 || 
 	j < ibuff+SUPERCELL || j > this->GridDimension[1]-ibuff-SUPERCELL-1 ||
 	k < ibuff+SUPERCELL || k > this->GridDimension[2]-ibuff-SUPERCELL-1) {
-      fprintf(stdout, "grid::AddFS: MBH_JETS - supercell not contained; accumulated mass (%g MSolar).\n",
-	      SS->NotEjectedMass*MassUnits/SolarMass); 
+      enzo::print(stdout, "grid::AddFS: MBH_JETS - supercell not contained; accumulated mass ({:g} MSolar).\n", SS->NotEjectedMass*MassUnits/SolarMass); 
       
       // if the supercell issue hasn't allowed the jet injection for too long,
       // issue a warning signal and output the current hierarchy at CheckForOutput
       if (SS->NotEjectedMass*MassUnits/SolarMass > 2.0 * SS->EjectedMassThreshold) { 
-	fprintf(stdout, "grid::AddFS: MBH_JETS - jets haven't been ejected for too long!\n");
+	enzo::print(stdout, "grid::AddFS: MBH_JETS - jets haven't been ejected for too long!\n");
       } 
       
       // otherwise, just proceed and do it later
       return SUCCESS;
     }
-    printf("SSFEED_DEBUG: %s: Lets Eject!!!!!!!!!!!\n", __FUNCTION__);
+    enzo::print("SSFEED_DEBUG: {}: Lets Eject!!!!!!!!!!!\n", __FUNCTION__);
 #if IMPOSETHRESHOLD
     float MassKeptInReserve = max(MassEjected - THRESHOLDFRACTION*SolarMass/MassUnits, 0.0);
     MassEjected = MassEjected - MassKeptInReserve;
 #endif
-    printf("Cumulative Mass to be ejected in jet will be %f Msolar\n", MassEjected*MassUnits/SolarMass);
+    enzo::print("Cumulative Mass to be ejected in jet will be {:f} Msolar\n", MassEjected*MassUnits/SolarMass);
     /* Find the directional vector n_L of angular momentum accreted thus far */
     if(SS->CalculateAccretedAngularMomentum() == FAIL) {
       return FAIL;
@@ -375,8 +364,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
     ny_L = L_y/L_s;
     nz_L = L_z/L_s;
     L_s = sqrt(pow(nx_L,2) + pow(ny_L,2) + pow(nz_L,2));
-    printf("%s: Angular momentum = %e %e %e\t L_s = %e\n", __FUNCTION__, 
-	   nx_L, ny_L, nz_L, L_s);
+    enzo::print("{}: Angular momentum = {:e} {:e} {:e}\t L_s = {:e}\n", __FUNCTION__, nx_L, ny_L, nz_L, L_s);
     //nx_L = 0.0;
     //ny_L = 0.0;
     //nz_L = 1.0;
@@ -417,9 +405,9 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
       }  // END jj-direction
     }  // END kk-direction
 #if SSFEED_DEBUG
-     printf("%s: n_cell_inside = %" ISYM "\n", __FUNCTION__,  n_cell_inside);
-     printf("%s: n_cell_edge = %" ISYM "\n", __FUNCTION__, n_cell_edge);
-     printf("%s: nsupercells = %" ISYM "\n",  __FUNCTION__, nsupercells);
+     enzo::print("{}: n_cell_inside = {}\n", __FUNCTION__, n_cell_inside);
+     enzo::print("{}: n_cell_edge = {}\n", __FUNCTION__, n_cell_edge);
+     enzo::print("{}: nsupercells = {}\n", __FUNCTION__, nsupercells);
 #endif
      /* Calculate the jet density 
       * This is the mass of the ejected mass + the mass at the cell edges
@@ -428,7 +416,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
      float  rho_jet = (MassEjected) / 
        ((float)n_cell_edge * pow(this->GetCellWidth(0,0), 3)); //In code units
 #if SSFEED_DEBUG
-     printf("%s: rho_jet (per cell) = %e cc", __FUNCTION__, rho_jet*DensityUnits/mh);
+     enzo::print("{}: rho_jet (per cell) = {:e} cc", __FUNCTION__, rho_jet*DensityUnits/mh);
 #endif
       
    /* Calculate MBHJetsVelocity using energy conservation below:
@@ -455,24 +443,20 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
     Age = Age*TimeUnits/3.154e7;
     if(Age < RAMPTIME)
       {
-	printf("%s: Too early for jets. Age = %f yrs\n", __FUNCTION__, Age);
+	enzo::print("{}: Too early for jets. Age = {:f} yrs\n", __FUNCTION__, Age);
 	return SUCCESS;
 	MBHJetsVelocity = MBHJetsVelocity*Age/(float)RAMPTIME;
       }
 
     float jetenergy = 0.5*MBHJetsVelocity*MBHJetsVelocity;
 #if SSFEED_DEBUG
-    printf("%s: Age = %f yrs\n", __FUNCTION__, Age);
-    printf("%s: Jet Energy = %e (specific = %e)\n", __FUNCTION__, jetenergy*MassEjected, jetenergy);
-    printf("SSFEED_DEBUG: %s: MBHJetsVelocity = %e of clight (%f km/s)\n", __FUNCTION__, 
-	   MBHJetsVelocity * VelocityUnits/clight,
-	   MBHJetsVelocity*VelocityUnits/1e5 );
-    printf("SSFEED_DEBUG: %s: SmartStarJetVelocity = %e\n", __FUNCTION__, SmartStarJetVelocity);
+    enzo::print("{}: Age = {:f} yrs\n", __FUNCTION__, Age);
+    enzo::print("{}: Jet Energy = {:e} (specific = {:e})\n", __FUNCTION__, jetenergy*MassEjected, jetenergy);
+    enzo::print("SSFEED_DEBUG: {}: MBHJetsVelocity = {:e} of clight ({:f} km/s)\n", __FUNCTION__, MBHJetsVelocity * VelocityUnits/clight, MBHJetsVelocity*VelocityUnits/1e5);
+    enzo::print("SSFEED_DEBUG: {}: SmartStarJetVelocity = {:e}\n", __FUNCTION__, SmartStarJetVelocity);
 #endif
     if (MBHJetsVelocity * VelocityUnits > 0.99*clight) {
-      ENZO_VFAIL("grid::AddFS: MBHJetsVelocity is ultra-relativistic! (%g/ %g/ %g/ %g c)\n",
-		 MBHFeedbackEnergyCoupling, MBHFeedbackRadiativeEfficiency, 
-		 MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
+      ENZO_VFAIL_FMT("grid::AddFS: MBHJetsVelocity is ultra-relativistic! ({:g}/ {:g}/ {:g}/ {:g} c)\n", MBHFeedbackEnergyCoupling, MBHFeedbackRadiativeEfficiency, MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
     }
    
     /* Finally, add the jet feedback at the edges (outer part of the supercell) */
@@ -617,14 +601,13 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
     }
 #if IMPOSETHRESHOLD  
     SS->NotEjectedMass = MassKeptInReserve;
-    printf("Mass left over for next jet = %f Msolar\n", SS->NotEjectedMass*MassUnits/SolarMass);
+    enzo::print("Mass left over for next jet = {:f} Msolar\n", SS->NotEjectedMass*MassUnits/SolarMass);
     SS->EjectedMassThreshold = THRESHOLDFRACTION;
     if(SS->EjectedMassThreshold < 1e-3)
       SS->EjectedMassThreshold = 1e-3;
     SS->NotEjectedMass = 0.0;
 #if SSFEED_DEBUG
-    printf("%s: New threshold Mass set to %e Msolar, total BH Mass = %e Msolar\n", __FUNCTION__, 
-	   SS->EjectedMassThreshold, SS->Mass*MassConversion/SolarMass);
+    enzo::print("{}: New threshold Mass set to {:e} Msolar, total BH Mass = {:e} Msolar\n", __FUNCTION__, SS->EjectedMassThreshold, SS->Mass*MassConversion/SolarMass);
 #endif
 #else
     SS->NotEjectedMass = 0.0;

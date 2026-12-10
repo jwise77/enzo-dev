@@ -62,7 +62,7 @@ int grid::ComputeAccelerationsFromExternalPotential(int DifferenceType,
   FLOAT a = 1, dadt;
   if (ComovingCoordinates)
     if (CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt) == FAIL) {
-      fprintf(stderr, "Error in CosmologyComputeExpansionFactor.\n");
+      enzo::print(stderr, "Error in CosmologyComputeExpansionFactor.\n");
       return FAIL;
     }
 

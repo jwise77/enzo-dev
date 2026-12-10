@@ -1398,7 +1398,7 @@ int grid::StarParticleHandler(HierarchyEntry* SubgridPointer, int level,
 	  ENZO_FAIL("Error in star_maker8.\n");
 	}
       } else {
-	  printf("Grid_StarParticleHandler 784 - sink maker called (NOT STAR_MAKER8)\n");
+	  enzo::print("Grid_StarParticleHandler 784 - sink maker called (NOT STAR_MAKER8)\n");
 	if (sink_maker(GridDimension, GridDimension+1, GridDimension+2, &size, 
 		       BaryonField[DensNum], BaryonField[Vel1Num],
 		       BaryonField[Vel2Num], BaryonField[Vel3Num],
@@ -1461,7 +1461,7 @@ int grid::StarParticleHandler(HierarchyEntry* SubgridPointer, int level,
     if (NumberOfNewParticles > 0) {
  
       if (debug)
-	printf("Grid_StarParticleHandler: New StarParticles = %" ISYM"\n", NumberOfNewParticles);
+	enzo::print("Grid_StarParticleHandler: New StarParticles = {}\n", NumberOfNewParticles);
 
       /* Set the particle numbers.  The correct indices will be assigned in 
 	 CommunicationUpdateStarParticleCount in StarParticleFinalize later.*/
@@ -1707,8 +1707,7 @@ int grid::StarParticleHandler(HierarchyEntry* SubgridPointer, int level,
       if (xindex < 0 || xindex > GridDimension[0] || 
 	  yindex < 0 || yindex > GridDimension[1] || 
 	  zindex < 0 || zindex > GridDimension[2])
-	fprintf(stdout, "particle out of grid (C level); xind, yind, zind, level = %" ISYM ", %" ISYM ", %" ISYM ", %" ISYM "\n",
-		xindex, yindex, zindex, level); 
+	enzo::print(stdout, "particle out of grid (C level); xind, yind, zind, level = {}, {}, {}, {}\n", xindex, yindex, zindex, level); 
     }
 #endif
 
@@ -1922,8 +1921,7 @@ int grid::StarParticleHandler(HierarchyEntry* SubgridPointer, int level,
       if (xindex < 0 || xindex > GridDimension[0] || 
 	  yindex < 0 || yindex > GridDimension[1] || 
 	  zindex < 0 || zindex > GridDimension[2])
-	fprintf(stdout, "particle out of grid (C level); xind, yind, zind, level = %" ISYM ", %" ISYM ", %" ISYM ", %" ISYM "\n",
-		xindex, yindex, zindex, level); 
+	enzo::print(stdout, "particle out of grid (C level); xind, yind, zind, level = {}, {}, {}, {}\n", xindex, yindex, zindex, level); 
     }
 #endif
 

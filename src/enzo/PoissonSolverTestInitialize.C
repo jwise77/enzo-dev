@@ -61,9 +61,9 @@ int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    sscanf(line, "PoissonSolverTestType = %" ISYM, &TestType);
-    sscanf(line, "PoissonSolverTestGeometryControl = %" FSYM, &TestGeometryControl);
-    sscanf(line, "PoissonSolverTestRefineAtStart = %" ISYM, &RefineAtStart);
+    enzo::read_param(line, "PoissonSolverTestType", TestType);
+    enzo::read_param(line, "PoissonSolverTestGeometryControl", TestGeometryControl);
+    enzo::read_param(line, "PoissonSolverTestRefineAtStart", RefineAtStart);
     /* if the line is suspicious, issue a warning */
 
   } // end input from parameter file
@@ -71,7 +71,7 @@ int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
  
 
   if (TopGrid.GridData->PoissonSolverTestInitializeGrid(TestType, TestGeometryControl) == FAIL) {
-    fprintf(stderr, "Error in PoissonSolverTestInitializeGrid.\n");
+    enzo::print(stderr, "Error in PoissonSolverTestInitializeGrid.\n");
     return FAIL;
   }
 

@@ -49,7 +49,7 @@ int grid::AddRandomForcing(float * norm, float dtTopGrid)
   } else if (UseDrivingField && HydroMethod == MHD_Li) {
     int Drive1Num, Drive2Num, Drive3Num;
     if (this->IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
-      printf("grid::AddRandomForcing: canot identify driving fields.\n");
+      enzo::print("grid::AddRandomForcing: canot identify driving fields.\n");
       return FAIL;
     }
 

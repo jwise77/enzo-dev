@@ -33,7 +33,7 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
 {
 
   if (NumberOfGrids < 1) {
-    ENZO_VFAIL("NumberOfGrids(%" ISYM") must be > 0.\n", NumberOfGrids)
+    ENZO_VFAIL_FMT("NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
  
   /* Determine total number of local particles. */
@@ -59,10 +59,7 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
   /* Debugging info. */
 
   if (debug1)
-    printf("MoveAllParticles: %" ISYM",%" ISYM
-           " (before: ThisGrid = %" ISYM",%" ISYM").\n",
-           TotalNumberOfParticles, TotalNumberOfActiveParticles,
-           NumberOfParticles, NumberOfActiveParticles);
+    enzo::print("MoveAllParticles: {},{} (before: ThisGrid = {},{}).\n", TotalNumberOfParticles, TotalNumberOfActiveParticles, NumberOfParticles, NumberOfActiveParticles);
  
   /* Allocate space for the particles. */
  
@@ -195,7 +192,7 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
 {
 
   if (NumberOfGrids < 1) {
-    fprintf(stderr, "NumberOfGrids(%" ISYM ") must be > 0.\n", NumberOfGrids);
+    enzo::print(stderr, "NumberOfGrids({}) must be > 0.\n", NumberOfGrids);
     return FAIL;
   }
 
@@ -212,8 +209,7 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
 
   /* Debugging info. */
 
-  if (debug) printf("MoveAllParticles: %" ISYM " (before: ThisGrid = %" ISYM ").\n",
-		    TotalNumberOfParticles, NumberOfParticles);
+  if (debug) enzo::print("MoveAllParticles: {} (before: ThisGrid = {}).\n", TotalNumberOfParticles, NumberOfParticles);
 
   /* Allocate space for the particles. */
 
@@ -233,7 +229,7 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
        Attribute[i] = new float[TotalNumberOfParticles];
 
      if (Velocity[GridRank-1] == NULL) {
-       fprintf(stderr, "malloc error (out of memory?)\n");
+       enzo::print(stderr, "malloc error (out of memory?)\n");
        return FAIL;
      }
   }
@@ -313,7 +309,7 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
           MyProcessorNumber == FromGrid[grid]->ProcessorNumber)
 	if (FromGrid[grid]->CommunicationSendParticles(this, ProcessorNumber,
               0, FromGrid[grid]->NumberOfParticles, Index) == FAIL) {
-	  fprintf(stderr, "Error in grid->CommunicationSendParticles.\n");
+	  enzo::print(stderr, "Error in grid->CommunicationSendParticles.\n");
 	  return FAIL;
         }
 

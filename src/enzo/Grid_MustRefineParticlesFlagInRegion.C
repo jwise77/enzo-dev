@@ -58,7 +58,7 @@ int grid::MustRefineParticlesFlagInRegion()
     }
   }
   if (NumberOfParticlesConverted > 0)
-    printf("MustRefineParticlesFlagInRegion:ParticlesFlagged = %" ISYM "\n", NumberOfParticlesConverted);
+    enzo::print("MustRefineParticlesFlagInRegion:ParticlesFlagged = {}\n", NumberOfParticlesConverted);
 
   return SUCCESS;
 }

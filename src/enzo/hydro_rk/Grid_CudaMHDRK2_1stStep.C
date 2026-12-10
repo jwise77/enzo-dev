@@ -131,7 +131,7 @@ int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[],
   if (UseDrivingField) {
     int Drive1Num, Drive2Num, Drive3Num;
     if (IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
-      printf("grid::CudaMHDRK2_1stStep: canot identify driving fields.\n");
+      enzo::print("grid::CudaMHDRK2_1stStep: canot identify driving fields.\n");
       return FAIL;
     }
     cudaMemcpy(MHDData.DrivingForce[0], BaryonField[Drive1Num], sizebytes, cudaMemcpyHostToDevice);

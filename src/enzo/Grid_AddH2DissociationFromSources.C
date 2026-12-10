@@ -153,10 +153,8 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	LWLuminosity = LWSED * RS->Luminosity / LConv;
 	H2IILuminosity = IRLuminosity + LWLuminosity;
 	if(DEBUG) {
-	  printf("%s: E = %f eV\t IRSED = %f\t IRLuminosity = %g\n", __FUNCTION__, RS->Energy[ebin],
-		 IRSED, IRLuminosity);
-	  printf("%s: E = %f eV\t LWSED = %f\t LWLuminosity = %g\n", __FUNCTION__, RS->Energy[ebin],
-		 LWSED, LWLuminosity);
+	  enzo::print("{}: E = {:f} eV\t IRSED = {:f}\t IRLuminosity = {:g}\n", __FUNCTION__, RS->Energy[ebin], IRSED, IRLuminosity);
+	  enzo::print("{}: E = {:f} eV\t LWSED = {:f}\t LWLuminosity = {:g}\n", __FUNCTION__, RS->Energy[ebin], LWSED, LWLuminosity);
 	}
 	/* Pre-calculate distances from cells to source */
 
@@ -213,12 +211,11 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	      N_H2 = BaryonField[H2INum][index]*l_char*DensityUnits/mh;
 #if DEBUG
 	      if(l_char/(CellWidth[0][0]*LengthUnits) != 1.0) {
-		printf("l_char/cellwidth = %g\n", l_char/(CellWidth[0][0]*LengthUnits));
-		printf("N_H2 = %g (cm^-2)\n", N_H2);
-		printf("H2I Density[%" ISYM "] = %g (code)\n", index, BaryonField[H2INum][index]);
-		printf("Local H2I Density = %g (cgs)\n",
-		BaryonField[H2INum][index]*DensityUnits*CellWidth[0][0]*LengthUnits/mh);
-		printf("Temp = %f\n", BaryonField[TemperatureField][index]);
+		enzo::print("l_char/cellwidth = {:g}\n", l_char/(CellWidth[0][0]*LengthUnits));
+		enzo::print("N_H2 = {:g} (cm^-2)\n", N_H2);
+		enzo::print("H2I Density[{}] = {:g} (code)\n", index, BaryonField[H2INum][index]);
+		enzo::print("Local H2I Density = {:g} (cgs)\n", BaryonField[H2INum][index]*DensityUnits*CellWidth[0][0]*LengthUnits/mh);
+		enzo::print("Temp = {:f}\n", BaryonField[TemperatureField][index]);
 	      }
 #endif
 	      shield = 1.0;
@@ -228,8 +225,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 		XN = N_H2/THRESHOLD_DENSITY_DB37;
 		shield = 0.965/pow(1+XN/b5, alpha) + (0.035/sqrt(1+XN))*exp(-8.5e-4*sqrt(1+XN));
 #if DEBUG		
-		printf("%s: shield = %g\t kdiss = %g\t kdiss*shield = %g\n", __FUNCTION__, 
-		      shield, BaryonField[kdissH2INum][index], BaryonField[kdissH2INum][index]*shield);
+		enzo::print("{}: shield = {:g}\t kdiss = {:g}\t kdiss*shield = {:g}\n", __FUNCTION__, shield, BaryonField[kdissH2INum][index], BaryonField[kdissH2INum][index]*shield);
 #endif
 	      }
 	      BaryonField[kdissH2INum][index] *= shield;
@@ -322,10 +318,8 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	LWLuminosity = LWSED * RS->Luminosity / LConv;
 	H2IILuminosity = IRLuminosity + LWLuminosity;
 #if(DEBUG)
-	printf("MyProcessorNumber %" ISYM ": IRSED = %f\t IRLuminosity = %g\n", MyProcessorNumber, IRSED,
-	       IRLuminosity);
-	printf("MyProcessorNumber %" ISYM ": LWSED = %f\t LWLuminosity = %g\n", MyProcessorNumber, LWSED,
-	       LWLuminosity);
+	enzo::print("MyProcessorNumber {}: IRSED = {:f}\t IRLuminosity = {:g}\n", MyProcessorNumber, IRSED, IRLuminosity);
+	enzo::print("MyProcessorNumber {}: LWSED = {:f}\t LWLuminosity = {:g}\n", MyProcessorNumber, LWSED, LWLuminosity);
 #endif
 	/* Pre-calculate distances from cells to source */
 
@@ -380,14 +374,13 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 #endif
 	      N_H2 = BaryonField[H2INum][index]*l_char*DensityUnits/mh;
 #if(DEBUG)
-		printf("l_char = %g\n", l_char);
-		printf("CellWidth = %g\n", CellWidth[0][0]*LengthUnits);
-		printf("l_char/cellwidth = %g\n", l_char/(CellWidth[0][0]*LengthUnits));
-		printf("N_H2 = %g (cm^-2)\n", N_H2);
-		printf("H2I Density[%" ISYM "] = %g (code)\n", index, BaryonField[H2INum][index]);
-		printf("Local H2I Density = %g (cgs)\n",
-		BaryonField[H2INum][index]*DensityUnits*CellWidth[0][0]*LengthUnits/mh);
-		printf("Temp = %f\n", BaryonField[TemperatureField][index]);
+		enzo::print("l_char = {:g}\n", l_char);
+		enzo::print("CellWidth = {:g}\n", CellWidth[0][0]*LengthUnits);
+		enzo::print("l_char/cellwidth = {:g}\n", l_char/(CellWidth[0][0]*LengthUnits));
+		enzo::print("N_H2 = {:g} (cm^-2)\n", N_H2);
+		enzo::print("H2I Density[{}] = {:g} (code)\n", index, BaryonField[H2INum][index]);
+		enzo::print("Local H2I Density = {:g} (cgs)\n", BaryonField[H2INum][index]*DensityUnits*CellWidth[0][0]*LengthUnits/mh);
+		enzo::print("Temp = {:f}\n", BaryonField[TemperatureField][index]);
 #endif
 	      shield = 1.0;
 	      if(N_H2 >= THRESHOLD_DENSITY_DB37) {

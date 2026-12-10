@@ -220,7 +220,7 @@ int grid::SchrodingerSolver( int nhy )
 	xh = r0*cos(sqrt(worb2)*Time);
 	yh = r0*sin(sqrt(worb2)*Time);
 	if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(stderr, "orbital freq w, host position x,y =%" GOUTSYM ", %" GOUTSYM ",%" GOUTSYM "\n", worb2, xh, yh);
+    enzo::print(stderr, "orbital freq w, host position x,y ={}, {},{}\n", enzo::full_prec(worb2), enzo::full_prec(xh), enzo::full_prec(yh));
 	}
 
     for (k = 0; k < GridDimension[2]; k++) {
@@ -267,9 +267,8 @@ int grid::SchrodingerSolver( int nhy )
   if ( rk4(repsi, impsi, 
           GridDimension[0], GridDimension[1], GridDimension[2], GridRank, 
           dtFixed, CellWidthTemp[0], CellWidthTemp[1], CellWidthTemp[2], hmcoef) == FAIL){
-    fprintf(stderr, "P(%" ISYM"): Error in rk4 on step %" ISYM" (dt=%" GSYM")\n", MyProcessorNumber,
-      nhy, dtFixed);
-    fprintf(stderr, "  grid dims = %" ISYM" %" ISYM" %" ISYM"\n", GridDimension[0], GridDimension[1], GridDimension[2]);
+    enzo::print(stderr, "P({}): Error in rk4 on step {} (dt={:g})\n", MyProcessorNumber, nhy, dtFixed);
+    enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
     ENZO_FAIL("Error in 4th runge kutta advance\n");
   }
 

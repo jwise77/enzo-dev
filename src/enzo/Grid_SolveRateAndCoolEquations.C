@@ -200,7 +200,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
   // Double check if there's a metal field when we have metal cooling
   if (MetalCooling && MetalFieldPresent == FALSE) {
     if (debug)
-      fprintf(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
+      enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
     MetalCooling = FALSE;
     MetalNum = 0;
   }
@@ -324,12 +324,9 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
     CloudyCoolingData.CloudyCooling, CloudyCoolingData.CloudyHeating);
 
   if (ierr) {
-      fprintf(stdout, "GridLeftEdge = %" PSYM " %" PSYM " %" PSYM "\n",
-	      GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
-      fprintf(stdout, "GridRightEdge = %" PSYM " %" PSYM " %" PSYM "\n",
-	      GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);
-      fprintf(stdout, "GridDimension = %" ISYM " %" ISYM " %" ISYM "\n",
-	      GridDimension[0], GridDimension[1], GridDimension[2]);
+      enzo::print(stdout, "GridLeftEdge = {:f} {:f} {:f}\n", GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
+      enzo::print(stdout, "GridRightEdge = {:f} {:f} {:f}\n", GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);
+      enzo::print(stdout, "GridDimension = {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
       ENZO_FAIL("Error in FORTRAN rate/cool solver!\n");
   }
 

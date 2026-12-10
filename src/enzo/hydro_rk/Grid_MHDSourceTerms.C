@@ -223,7 +223,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 	  dU[iEtot][n] += dtFixed*rho*(gx*vx + gy*vy + gz*vz);
 
 	if (i==3 && j==3 && k==4 && GridLeftEdge[0]==0.0 && GridLeftEdge[1]==1.0)
-	  printf("StermStart4 old %g \n", dU[iS2][n])  ;
+	  enzo::print("StermStart4 old {:g} \n", dU[iS2][n])  ;
 	}
       }
     }
@@ -252,7 +252,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 				       GasDragCoefficient*vz*vz);
 
 	if (i==3 && j==3 && k==4 && GridLeftEdge[0]==0.0 && GridLeftEdge[1]==1.0)
-	  printf("StermStart4 old %g \n", dU[iS2][n])  ;
+	  enzo::print("StermStart4 old {:g} \n", dU[iS2][n])  ;
 	}
       }
     }
@@ -324,7 +324,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 
     int Drive1Num, Drive2Num, Drive3Num;
     if (IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
-      printf("grid::SourceTerms: canot identify driving fields.\n");
+      enzo::print("grid::SourceTerms: canot identify driving fields.\n");
       return FAIL;
     }
     int igrid;
@@ -361,7 +361,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
     // grid-scale quantities are used
     if (SGSFilterWidth > 1.) {
       if (this->SGSUtil_FilterFields() == FAIL) {
-        fprintf(stderr, "grid::MHDSourceTerms: Error in SGSUtil_FilterFields.\n");
+        enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_FilterFields.\n");
         return FAIL;
       }
 
@@ -370,12 +370,12 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
       if (SGSNeedJacobians) {
         // velocity Jacobian
         if (this->SGSUtil_ComputeJacobian(JacVel,FilteredFields[1],FilteredFields[2],FilteredFields[3]) == FAIL) {
-          fprintf(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
+          enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
           return FAIL;
         }
         // magnetic field Jacobian
         if (this->SGSUtil_ComputeJacobian(JacB,FilteredFields[4],FilteredFields[5],FilteredFields[6]) == FAIL) {
-          fprintf(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(B).\n");
+          enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(B).\n");
           return FAIL;
         }
       }
@@ -383,7 +383,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
       // Scale-similarity type models need filtered mixed terms, such as flt(u_i B_j), etc.
       if (SGSNeedMixedFilteredQuantities) {
         if (this->SGSUtil_ComputeMixedFilteredQuantities() == FAIL) {
-          fprintf(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeMixedFilteredQuantities().\n");
+          enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeMixedFilteredQuantities().\n");
           return FAIL;
         }
       }
@@ -394,22 +394,22 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
        * always has SGSFilterWidth > 1.
        */
       if (this->SGSUtil_ComputeJacobian(JacVel,BaryonField[Vel1Num],BaryonField[Vel2Num],BaryonField[Vel3Num]) == FAIL) {
-        fprintf(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
+        enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
         return FAIL;
       }
       if (this->SGSUtil_ComputeJacobian(JacB,BaryonField[B1Num],BaryonField[B2Num],BaryonField[B3Num]) == FAIL) {
-        fprintf(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(B).\n");
+        enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(B).\n");
         return FAIL;
       }
     }
 
     if (this->SGS_AddMomentumTerms(dU) == FAIL) {
-      fprintf(stderr, "grid::MHDSourceTerms: Error in SGS_AddMomentumTerms(dU).\n");
+      enzo::print(stderr, "grid::MHDSourceTerms: Error in SGS_AddMomentumTerms(dU).\n");
       return FAIL;
     }
 
     if (this->SGS_AddEMFTerms(dU) == FAIL) {
-      fprintf(stderr, "grid::MHDSourceTerms: Error in SGS_AddEMFTerms(dU).\n");
+      enzo::print(stderr, "grid::MHDSourceTerms: Error in SGS_AddEMFTerms(dU).\n");
       return FAIL;
     }
   }
@@ -489,7 +489,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 
     if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
                &VelocityUnits, Time) == FAIL){
-      fprintf(stderr, "Error in GetUnits.\n");
+      enzo::print(stderr, "Error in GetUnits.\n");
       return FAIL;
     }
 

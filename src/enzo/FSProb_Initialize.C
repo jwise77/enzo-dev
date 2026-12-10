@@ -67,8 +67,7 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     else {foundgrid=1; break;}
   }
   if (foundgrid == 0) {
-    printf("FSProb Initialize ERROR: p%" ISYM" could not locate his grid\n",
-	   MyProcessorNumber);
+    enzo::print("FSProb Initialize ERROR: p{} could not locate his grid\n", MyProcessorNumber);
     return FAIL;
   }
 
@@ -126,38 +125,33 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   // check whether input file is non-null
   if (MetaData.RadHydroParameterFname != NULL) {
     if ((fptr = fopen(MetaData.RadHydroParameterFname, "r")) == NULL)
-      fprintf(stderr,"Error opening RadHydro parameter file %s, using defaults\n",
-	      MetaData.RadHydroParameterFname);
+      enzo::print(stderr, "Error opening RadHydro parameter file {}, using defaults\n", MetaData.RadHydroParameterFname);
     else {
 
       // read until out of lines
       while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-	sscanf(line, "FSRadiationScaling = %" FSYM, &EScale);
-	sscanf(line, "FSRadiationTheta = %" FSYM, &theta);
-	sscanf(line, "FSRadiationOpacity = %" FSYM, &kappa0);
-	sscanf(line, "FSRadiationH2OpacityOn = %" ISYM, &kappa_h2on);
-	sscanf(line, "FSRadiationNGammaDot = %lf", &NGammaDot);
-	sscanf(line, "FSRadiationEtaRadius = %" FSYM, &EtaRadius);
-	sscanf(line, "FSRadiationEtaCenter = %" FSYM" %" FSYM" %" FSYM, 
-		      &(EtaCenter[0]), &(EtaCenter[1]), &(EtaCenter[2]));
-	sscanf(line, "FSRadiationLimiterType = %" ISYM, &LimType);
-	sscanf(line, "FSRadiationBoundaryX0Faces = %" ISYM" %" ISYM, 
-		      BdryType[0], BdryType[0]+1);
+	enzo::read_param(line, "FSRadiationScaling", EScale);
+	enzo::read_param(line, "FSRadiationTheta", theta);
+	enzo::read_param(line, "FSRadiationOpacity", kappa0);
+	enzo::read_param(line, "FSRadiationH2OpacityOn", kappa_h2on);
+	enzo::read_param(line, "FSRadiationNGammaDot", NGammaDot);
+	enzo::read_param(line, "FSRadiationEtaRadius", EtaRadius);
+	enzo::read_param_multi(line, "FSRadiationEtaCenter", (EtaCenter[0]), (EtaCenter[1]), (EtaCenter[2]));
+	enzo::read_param(line, "FSRadiationLimiterType", LimType);
+	enzo::read_param_array(line, "FSRadiationBoundaryX0Faces", BdryType[0], 2);
 	if (rank > 1) {
-	  sscanf(line, "FSRadiationBoundaryX1Faces = %" ISYM" %" ISYM,
-			BdryType[1], BdryType[1]+1);
+	  enzo::read_param_array(line, "FSRadiationBoundaryX1Faces", BdryType[1], 2);
 	  if (rank > 2) {
-	    sscanf(line, "FSRadiationBoundaryX2Faces = %" ISYM" %" ISYM,
-			  BdryType[2], BdryType[2]+1);
+	    enzo::read_param_array(line, "FSRadiationBoundaryX2Faces", BdryType[2], 2);
 	  }
 	}
-	sscanf(line, "FSRadiationMaxDt = %" FSYM, &maxdt);
-	sscanf(line, "FSRadiationInitialGuess = %" ISYM, &initial_guess);
-	sscanf(line, "FSRadiationTolerance = %f", &sol_tolerance);
-	sscanf(line, "FSRadiationMaxMGIters = %i", &sol_maxit);
-	sscanf(line, "FSRadiationMGRelaxType = %i", &sol_rlxtype);
-	sscanf(line, "FSRadiationMGPreRelax = %i", &sol_npre);
-	sscanf(line, "FSRadiationMGPostRelax = %i", &sol_npost);
+	enzo::read_param(line, "FSRadiationMaxDt", maxdt);
+	enzo::read_param(line, "FSRadiationInitialGuess", initial_guess);
+	enzo::read_param(line, "FSRadiationTolerance", sol_tolerance);
+	enzo::read_param(line, "FSRadiationMaxMGIters", sol_maxit);
+	enzo::read_param(line, "FSRadiationMGRelaxType", sol_rlxtype);
+	enzo::read_param(line, "FSRadiationMGPreRelax", sol_npre);
+	enzo::read_param(line, "FSRadiationMGPostRelax", sol_npost);
 	
       }  // end loop over file lines
       fclose(fptr);
@@ -178,7 +172,7 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     for (face=0; face<2; face++)
       /// ADD NEW BOUNDARY CONDITION TYPES HERE!
       if ((BdryType[dim][face] < 0) || (BdryType[dim][face] > 2)) {
-	fprintf(stderr,"FSProb_Initialize Warning: re-setting BC to periodic, dim %" ISYM", face %" ISYM"\n",dim,face);
+	enzo::print(stderr, "FSProb_Initialize Warning: re-setting BC to periodic, dim {}, face {}\n", dim, face);
 	BdryType[dim][face] = 0;
       }
 
@@ -186,7 +180,7 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   for (dim=0; dim<rank; dim++) 
     if ((BdryType[dim][0]*BdryType[dim][1] == 0) && 
 	(BdryType[dim][0]+BdryType[dim][1] != 0)) {
-      fprintf(stderr,"FSProb_Initialize Warning: non-matching periodic BCs, dim %" ISYM"\n",dim);
+      enzo::print(stderr, "FSProb_Initialize Warning: non-matching periodic BCs, dim {}\n", dim);
       BdryType[dim][0] = 0;
       BdryType[dim][1] = 0;
     }
@@ -223,32 +217,30 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   // EScale gives variable scalings for implicit solver
   if (EScale <= 0.0) {
-    fprintf(stderr,"Initialize: illegal FSRadiationScaling = %g\n",EScale);
-    fprintf(stderr,"   re-setting to 1.0\n");
+    enzo::print(stderr, "Initialize: illegal FSRadiationScaling = {:g}\n", EScale);
+    enzo::print(stderr, "   re-setting to 1.0\n");
     EScale = 1.0;  // default is no scaling
   }
   if (debug)
-    printf("FSProb::Initialize: EScale = %g\n", EScale);
+    enzo::print("FSProb::Initialize: EScale = {:g}\n", EScale);
 
   // Theta gives the implicit time-stepping method (1->BE, 0.5->CN, 0->FE)
   if ((theta < 0.0) || (theta > 1.0)) {
-    fprintf(stderr,"FSProb Initialize: illegal FSRadiationTheta = %g\n",
-	    theta);
-    fprintf(stderr,"   re-setting theta to 1.0 (Backwards Euler)\n");
+    enzo::print(stderr, "FSProb Initialize: illegal FSRadiationTheta = {:g}\n", theta);
+    enzo::print(stderr, "   re-setting theta to 1.0 (Backwards Euler)\n");
     theta = 1.0;  // default is backwards Euler
   }
 
   // kappa gives the background opacity
   if (kappa0 < 0.0) {
-    fprintf(stderr,"FSProb Initialize: illegal FSRadiationOpacity = %g < 0\n",
-	    kappa0);
-    fprintf(stderr,"   re-setting to 1e-31\n");
+    enzo::print(stderr, "FSProb Initialize: illegal FSRadiationOpacity = {:g} < 0\n", kappa0);
+    enzo::print(stderr, "   re-setting to 1e-31\n");
     kappa0 = 1.0e-31;
   }
 
   // unless this is used for LW radiation, disable spatially-dependent opacity
   if ((RadiativeTransferFLD > 1) && kappa_h2on) {
-    fprintf(stderr,"FSProb_Initialize Warning: kappa_h2on disabled for FLD-only problem\n");
+    enzo::print(stderr, "FSProb_Initialize Warning: kappa_h2on disabled for FLD-only problem\n");
     kappa_h2on = 0;
   }
   
@@ -441,28 +433,23 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   //   check MG solver parameters
   if (sol_maxit < 0) {
-    fprintf(stderr,"Illegal FSRadiationMaxMGIters = %d. Setting to 20\n",
-	    sol_maxit);
+    enzo::print(stderr, "Illegal FSRadiationMaxMGIters = {}. Setting to 20\n", sol_maxit);
     sol_maxit = 20;
   }
   if ((sol_rlxtype<0) || (sol_rlxtype>3)) {
-    fprintf(stderr,"Illegal FSRadiationMGRelaxType = %d. Setting to 1\n",
-	    sol_rlxtype);
+    enzo::print(stderr, "Illegal FSRadiationMGRelaxType = {}. Setting to 1\n", sol_rlxtype);
     sol_rlxtype = 1;
   }
   if (sol_npre < 0) {
-    fprintf(stderr,"Illegal FSRadiationMGPreRelax = %d. Setting to 1\n",
-	    sol_npre);
+    enzo::print(stderr, "Illegal FSRadiationMGPreRelax = {}. Setting to 1\n", sol_npre);
     sol_npre = 1;
   }
   if (sol_npost < 0) {
-    fprintf(stderr,"Illegal FSRadiationMGPostRelax = %d. Setting to 1\n",
-	    sol_npost);
+    enzo::print(stderr, "Illegal FSRadiationMGPostRelax = {}. Setting to 1\n", sol_npost);
     sol_npost = 1;
   }
   if (sol_tolerance < 1.0e-15) {
-    fprintf(stderr,"Illegal FSRadiationTolerance = %g. Setting to 1e-4\n",
-	    sol_tolerance);
+    enzo::print(stderr, "Illegal FSRadiationTolerance = {:g}. Setting to 1e-4\n", sol_tolerance);
     sol_tolerance = 1.0e-4;
   }
 
@@ -587,37 +574,32 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *outfptr;
     if ((outfptr = fopen(outfilename, "a")) == NULL) {
-      fprintf(stderr,"Error opening parameter output file %s!!\n", 
-	      outfilename);
+      enzo::print(stderr, "Error opening parameter output file {}!!\n", outfilename);
       return FAIL;
     }
     else {
-      fprintf(outfptr, "FSRadiationScaling = %g\n", EScale);
-      fprintf(outfptr, "FSRadiationTheta = %g\n", theta);
-      fprintf(outfptr, "FSRadiationOpacity = %g\n", kappa0);
-      fprintf(outfptr, "FSRadiationH2OpacityOn = %" ISYM"\n", kappa_h2on);
-      fprintf(outfptr, "FSRadiationNGammaDot = %g\n", NGammaDot);
-      fprintf(outfptr, "FSRadiationEtaRadius = %g\n", EtaRadius);
-      fprintf(outfptr, "FSRadiationEtaCenter = %g %g %g\n", 
-	      EtaCenter[0], EtaCenter[1], EtaCenter[2]);
-      fprintf(outfptr, "FSRadiationLimiterType = %" ISYM"\n", LimType);
-      fprintf(outfptr, "FSRadiationBoundaryX0Faces = %" ISYM" %" ISYM"\n", 
-	      BdryType[0][0], BdryType[0][1]);
+      enzo::print(outfptr, "FSRadiationScaling = {:g}\n", EScale);
+      enzo::print(outfptr, "FSRadiationTheta = {:g}\n", theta);
+      enzo::print(outfptr, "FSRadiationOpacity = {:g}\n", kappa0);
+      enzo::print(outfptr, "FSRadiationH2OpacityOn = {}\n", kappa_h2on);
+      enzo::print(outfptr, "FSRadiationNGammaDot = {:g}\n", NGammaDot);
+      enzo::print(outfptr, "FSRadiationEtaRadius = {:g}\n", EtaRadius);
+      enzo::print(outfptr, "FSRadiationEtaCenter = {:g} {:g} {:g}\n", EtaCenter[0], EtaCenter[1], EtaCenter[2]);
+      enzo::print(outfptr, "FSRadiationLimiterType = {}\n", LimType);
+      enzo::print(outfptr, "FSRadiationBoundaryX0Faces = {} {}\n", BdryType[0][0], BdryType[0][1]);
       if (rank > 1) {
-	fprintf(outfptr, "FSRadiationBoundaryX1Faces = %" ISYM" %" ISYM"\n", 
-		BdryType[1][0], BdryType[1][1]);
+	enzo::print(outfptr, "FSRadiationBoundaryX1Faces = {} {}\n", BdryType[1][0], BdryType[1][1]);
 	if (rank > 2) {
-	  fprintf(outfptr, "FSRadiationBoundaryX2Faces = %" ISYM" %" ISYM"\n", 
-		  BdryType[2][0], BdryType[2][1]);
+	  enzo::print(outfptr, "FSRadiationBoundaryX2Faces = {} {}\n", BdryType[2][0], BdryType[2][1]);
 	}
       }
-      fprintf(outfptr, "FSRadiationMaxDt = %g\n", maxdt);
-      fprintf(outfptr, "FSRadiationInitialGuess = %" ISYM"\n", initial_guess);
-      fprintf(outfptr, "FSRadiationTolerance = %g\n", sol_tolerance);    
-      fprintf(outfptr, "FSRadiationMaxMGIters = %d\n", sol_maxit);    
-      fprintf(outfptr, "FSRadiationMGRelaxType = %d\n", sol_rlxtype);    
-      fprintf(outfptr, "FSRadiationMGPreRelax = %d\n", sol_npre);    
-      fprintf(outfptr, "FSRadiationMGPostRelax = %d\n", sol_npost);    
+      enzo::print(outfptr, "FSRadiationMaxDt = {:g}\n", maxdt);
+      enzo::print(outfptr, "FSRadiationInitialGuess = {}\n", initial_guess);
+      enzo::print(outfptr, "FSRadiationTolerance = {:g}\n", sol_tolerance);    
+      enzo::print(outfptr, "FSRadiationMaxMGIters = {}\n", sol_maxit);    
+      enzo::print(outfptr, "FSRadiationMGRelaxType = {}\n", sol_rlxtype);    
+      enzo::print(outfptr, "FSRadiationMGPreRelax = {}\n", sol_npre);    
+      enzo::print(outfptr, "FSRadiationMGPostRelax = {}\n", sol_npost);    
       
       // close parameter file
       fclose(outfptr);

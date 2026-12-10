@@ -112,14 +112,14 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug && NewData) {
-    fprintf(stdout,"  Internal Unit Conversion Factors:\n");
-    fprintf(stdout,"         length = %g\n",LengthUnits);
-    fprintf(stdout,"           mass = %lg\n",MassUnits);
-    fprintf(stdout,"           time = %g\n",TimeUnits);
+    enzo::print(stdout, "  Internal Unit Conversion Factors:\n");
+    enzo::print(stdout, "         length = {:g}\n", LengthUnits);
+    enzo::print(stdout, "           mass = {:g}\n", MassUnits);
+    enzo::print(stdout, "           time = {:g}\n", TimeUnits);
   }
 
   // compute size of fields
@@ -258,21 +258,20 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
     
     // Write parameters to output file
     if (debug  &&  NewData) {
-      printf( "          Total Energy = %g\n", TEConstant);
+      enzo::print("          Total Energy = {:g}\n", TEConstant);
       if (DualEnergyFormalism)
-	printf( "       Internal Energy = %g\n", IEConstant);
-      printf( "       RadiationEnergy = %g\n", EgConstant);
-      printf( "            NumDensity = %g\n", NumDensity);
-      printf( "  HydrogenMassFraction = %g\n", HydrogenMassFraction);
-      printf( "    InitialFractionHII = %g\n", InitialFractionHII);
-      printf( "   InitialFractionHeII = %g\n", InitialFractionHeII);
-      printf( "  InitialFractionHeIII = %g\n", InitialFractionHeIII);
-      printf( "            x-velocity = %g\n", VxConstant);
-      printf( "            y-velocity = %g\n", VyConstant);
-      printf( "            z-velocity = %g\n", VzConstant);
-      printf( "         DensityRadius = %g\n", DensityRadius);
-      printf( "             EtaCenter = %g %g %g\n", 
-	      DensityCenter0, DensityCenter1, DensityCenter2);
+	enzo::print("       Internal Energy = {:g}\n", IEConstant);
+      enzo::print("       RadiationEnergy = {:g}\n", EgConstant);
+      enzo::print("            NumDensity = {:g}\n", NumDensity);
+      enzo::print("  HydrogenMassFraction = {:g}\n", HydrogenMassFraction);
+      enzo::print("    InitialFractionHII = {:g}\n", InitialFractionHII);
+      enzo::print("   InitialFractionHeII = {:g}\n", InitialFractionHeII);
+      enzo::print("  InitialFractionHeIII = {:g}\n", InitialFractionHeIII);
+      enzo::print("            x-velocity = {:g}\n", VxConstant);
+      enzo::print("            y-velocity = {:g}\n", VyConstant);
+      enzo::print("            z-velocity = {:g}\n", VzConstant);
+      enzo::print("         DensityRadius = {:g}\n", DensityRadius);
+      enzo::print("             EtaCenter = {:g} {:g} {:g}\n", DensityCenter0, DensityCenter1, DensityCenter2);
     }
 
   } // end if NewData == TRUE
@@ -281,7 +280,7 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

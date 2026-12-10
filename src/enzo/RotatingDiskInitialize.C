@@ -67,26 +67,18 @@ int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {	
     ret = 0;
     
-    ret += sscanf(line, "RotatingDiskScaleRadius = %" FSYM,
-		  &RotatingDiskScaleRadius);
-    ret += sscanf(line, "RotatingDiskScaleHeight = %" FSYM,
-		  &RotatingDiskScaleHeight);
-    ret += sscanf(line, "RotatingDiskOuterRadius = %" FSYM,
-		  &RotatingDiskOuterRadius);
-    ret += sscanf(line, "RotatingDiskCentralDensity = %" FSYM,
-		  &RotatingDiskCentralDensity);
-    ret += sscanf(line, "RotatingDiskDMConcentration = %" FSYM,
-		  &RotatingDiskDMConcentration);
-    ret += sscanf(line, "RotatingDiskTotalDMMass = %" FSYM,
-		  &RotatingDiskTotalDMMass);
-    ret += sscanf(line, "RotatingDiskTemperature = %" FSYM,
-		  &RotatingDiskTemperature);
-    ret += sscanf(line, "RotatingDiskRefineAtStart = %" ISYM,
-		  &RotatingDiskRefineAtStart);
+    ret += enzo::read_param(line, "RotatingDiskScaleRadius", RotatingDiskScaleRadius);
+    ret += enzo::read_param(line, "RotatingDiskScaleHeight", RotatingDiskScaleHeight);
+    ret += enzo::read_param(line, "RotatingDiskOuterRadius", RotatingDiskOuterRadius);
+    ret += enzo::read_param(line, "RotatingDiskCentralDensity", RotatingDiskCentralDensity);
+    ret += enzo::read_param(line, "RotatingDiskDMConcentration", RotatingDiskDMConcentration);
+    ret += enzo::read_param(line, "RotatingDiskTotalDMMass", RotatingDiskTotalDMMass);
+    ret += enzo::read_param(line, "RotatingDiskTemperature", RotatingDiskTemperature);
+    ret += enzo::read_param(line, "RotatingDiskRefineAtStart", RotatingDiskRefineAtStart);
     
     /* if the line is suspicious, issue a warning */	
     if (ret == 0 && strstr(line, "=") && strstr(line, "RotatingDisk") && line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 		
   } // end input from parameter file
 
@@ -173,22 +165,14 @@ int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 	
-    fprintf(Outfptr, "RotatingDiskRefineAtStart      = %" ISYM"\n",
-	    RotatingDiskRefineAtStart);
-    fprintf(Outfptr, "RotatingDiskScaleRadius        = %" FSYM"\n",
-	    RotatingDiskScaleRadius);
-    fprintf(Outfptr, "RotatingDiskScaleHeight        = %" FSYM"\n",
-	    RotatingDiskScaleHeight);
-    fprintf(Outfptr, "RotatingDiskCentralDensity     = %" FSYM"\n",
-	    RotatingDiskCentralDensity);
-    fprintf(Outfptr, "RotatingDiskDMConcentration    = %" FSYM"\n",
-	    RotatingDiskDMConcentration);
-    fprintf(Outfptr, "RotatingDiskTotalDMMass        = %" FSYM"\n",
-	    RotatingDiskTotalDMMass);
-    fprintf(Outfptr, "RotatingDiskTemperature        = %" FSYM"\n",
-	    RotatingDiskTemperature);
-    fprintf(Outfptr, "RotatingDiskOuterRadius        = %" FSYM"\n",
-	    RotatingDiskOuterRadius);
+    enzo::print(Outfptr, "RotatingDiskRefineAtStart      = {}\n", RotatingDiskRefineAtStart);
+    enzo::print(Outfptr, "RotatingDiskScaleRadius        = {:f}\n", RotatingDiskScaleRadius);
+    enzo::print(Outfptr, "RotatingDiskScaleHeight        = {:f}\n", RotatingDiskScaleHeight);
+    enzo::print(Outfptr, "RotatingDiskCentralDensity     = {:f}\n", RotatingDiskCentralDensity);
+    enzo::print(Outfptr, "RotatingDiskDMConcentration    = {:f}\n", RotatingDiskDMConcentration);
+    enzo::print(Outfptr, "RotatingDiskTotalDMMass        = {:f}\n", RotatingDiskTotalDMMass);
+    enzo::print(Outfptr, "RotatingDiskTemperature        = {:f}\n", RotatingDiskTemperature);
+    enzo::print(Outfptr, "RotatingDiskOuterRadius        = {:f}\n", RotatingDiskOuterRadius);
     
   }
 

@@ -44,7 +44,7 @@ void GadgetIonizeParamsTable(float redshift);
 int InitializeGadgetEquilibriumCoolData(FLOAT Time)
 {
 
-  if(debug) fprintf(stderr,"in InitializeGadgetEquilibriumCoolData\n");
+  if(debug) enzo::print(stderr, "in InitializeGadgetEquilibriumCoolData\n");
 
   FLOAT a = 1.0, dadt, redshift=0.;
   
@@ -61,7 +61,7 @@ int InitializeGadgetEquilibriumCoolData(FLOAT Time)
   GadgetReadIonizeParams("TREECOOL");
   GadgetIonizeParamsTable(redshift);
   
-  if(debug) printf("InitializeGadgetEquilibriumCoolData:  Cooling tables initialized.  Done\n");
+  if(debug) enzo::print("InitializeGadgetEquilibriumCoolData:  Cooling tables initialized.  Done\n");
 
   return SUCCESS;
 }

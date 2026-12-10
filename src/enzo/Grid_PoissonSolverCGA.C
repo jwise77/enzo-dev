@@ -463,7 +463,7 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
 //    printf("Iteration times = %" ISYM "\n", counter); 
   
     if (counter == size)
-      printf("Iterations reached limit, maxnr = %g\n", dotnr);
+      enzo::print("Iterations reached limit, maxnr = {:g}\n", dotnr);
   }
 
  

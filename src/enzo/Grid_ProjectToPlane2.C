@@ -144,12 +144,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
   start += GridStartIndex[ProjectionDimension];
   stop += GridStartIndex[ProjectionDimension];
   if (debug) 
-    printf("ProjectToGrid: start = %" ISYM "/%" ISYM " (%5.3f)  stop = %" ISYM "/%" ISYM " (%5.3f)  "
-	   "GridLeft/Right = %5.3" PSYM "/%5.3" PSYM "\n",
-	   start, GridStartIndex[ProjectionDimension], LeftCellFraction,
-	   stop, GridEndIndex[ProjectionDimension], RightCellFraction,
-	   GridLeftEdge[ProjectionDimension],
-	   GridRightEdge[ProjectionDimension]);
+    enzo::print("ProjectToGrid: start = {}/{} ({:5.3f})  stop = {}/{} ({:5.3f})  GridLeft/Right = {:5.3f}/{:5.3f}\n", start, GridStartIndex[ProjectionDimension], LeftCellFraction, stop, GridEndIndex[ProjectionDimension], RightCellFraction, GridLeftEdge[ProjectionDimension], GridRightEdge[ProjectionDimension]);
 
   /* Compute the volume factor for each projected cell (projected cell width
      for the plane dimensions and the grid cell width for the projected
@@ -548,9 +543,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
       temp_field[i] = powf(10.0f, a0 + a1*log_temp + a2*log_temp2) * nelec*nelec;
       if (isnan(temp_field[i]))
-	printf("NaN: %" ISYM " %g %g %g %g %g %g %g\n", 
-	       i, a0, a1, a2, temperature[i], nelec,
-	       log_temp, log_nelec);
+	enzo::print("NaN: {} {:g} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, a0, a1, a2, temperature[i], nelec, log_temp, log_nelec);
     }
 
     first_field = temp_field;

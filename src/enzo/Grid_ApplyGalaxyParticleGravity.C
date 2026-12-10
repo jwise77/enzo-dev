@@ -67,12 +67,8 @@ int grid::ApplyGalaxyParticleGravity(ActiveParticleType** ThisParticle){
 
   rad2dx = (rad + dx) * (rad + dx);
   
-  printf("I would be applying gravity to this grid:\n");
-  printf("%" PSYM " %" PSYM " %" PSYM " : %" PSYM " %" PSYM " %" PSYM "\n", GravitatingMassFieldLeftEdge[0],
-    GravitatingMassFieldLeftEdge[1], GravitatingMassFieldLeftEdge[2],
-    GravitatingMassFieldLeftEdge[0] + GravitatingMassFieldDimension[0]* GravitatingMassFieldCellSize,
-    GravitatingMassFieldLeftEdge[1] + GravitatingMassFieldDimension[1]* GravitatingMassFieldCellSize,
-    GravitatingMassFieldLeftEdge[2] + GravitatingMassFieldDimension[2]* GravitatingMassFieldCellSize);
+  enzo::print("I would be applying gravity to this grid:\n");
+  enzo::print("{:f} {:f} {:f} : {:f} {:f} {:f}\n", GravitatingMassFieldLeftEdge[0], GravitatingMassFieldLeftEdge[1], GravitatingMassFieldLeftEdge[2], GravitatingMassFieldLeftEdge[0] + GravitatingMassFieldDimension[0]* GravitatingMassFieldCellSize, GravitatingMassFieldLeftEdge[1] + GravitatingMassFieldDimension[1]* GravitatingMassFieldCellSize, GravitatingMassFieldLeftEdge[2] + GravitatingMassFieldDimension[2]* GravitatingMassFieldCellSize);
 //   printf("%" ISYM " %" ISYM " %" ISYM " : %" ISYM " %" ISYM " %" ISYM "\n", this->GridStartIndex[0], this->GridStartIndex[1],
 //     this->GridStartIndex[2], this->GridEndIndex[0], this->GridEndIndex[1],
 //     this->GridEndIndex[2]);

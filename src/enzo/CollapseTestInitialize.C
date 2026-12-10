@@ -157,123 +157,55 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    ret += sscanf(line, "CollapseTestNumberOfSpheres = %" ISYM,
-		  &CollapseTestNumberOfSpheres);
-    ret += sscanf(line, "CollapseTestRefineAtStart = %" ISYM, 
-		  &CollapseTestRefineAtStart);
-    ret += sscanf(line, "CollapseTestUseParticles = %" ISYM, 
-		  &CollapseTestUseParticles);
-    ret += sscanf(line, "CollapseTestParticleMeanDensity = %" FSYM,
-		  &CollapseTestParticleMeanDensity);
-    ret += sscanf(line, "CollapseTestUseColour = %" ISYM, 
-		  &CollapseTestUseColour);
-    ret += sscanf(line, "CollapseTestUseMetals = %" ISYM, 
-		  &CollapseTestUseMetals);
-    ret += sscanf(line, "CollapseTestWind = %" ISYM, 
-                  &CollapseTestWind);
-    ret += sscanf(line, "CollapseTestInitialTemperature = %" FSYM, 
-		  &CollapseTestInitialTemperature);
-    ret += sscanf(line, "CollapseTestInitialDensity = %" FSYM,
-		  &CollapseTestInitialDensity);
-    ret += sscanf(line, "CollapseTestUniformVelocity = %" FSYM" %" FSYM" %" FSYM, 
-		  CollapseTestUniformVelocity, CollapseTestUniformVelocity+1,
-		  CollapseTestUniformVelocity+2);
-    if (sscanf(line, "CollapseTestSphereType[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereType[%" ISYM"] = %" ISYM, &sphere,
-		    &CollapseTestSphereType[sphere]);
-    if (sscanf(line, "CollapseTestSphereRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereRadius[%" ISYM"] = %" PSYM, &sphere,
-		    &CollapseTestSphereRadius[sphere]);
-    if (sscanf(line, "CollapseTestSphereCoreRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereCoreRadius[%" ISYM"] = %" PSYM, &sphere,
-		    &CollapseTestSphereCoreRadius[sphere]);
-    if (sscanf(line, "CollapseTestSphereDensity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereDensity[%" ISYM"] = %" FSYM, &sphere,
-		    &CollapseTestSphereDensity[sphere]);
-    if (sscanf(line, "CollapseTestSphereTemperature[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereTemperature[%" ISYM"] = %" FSYM, &sphere,
-		    &CollapseTestSphereTemperature[sphere]);
-    if (sscanf(line, "CollapseTestSphereMetallicity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereMetallicity[%" ISYM"] = %" FSYM, &sphere,
-		    &CollapseTestSphereMetallicity[sphere]);
-    if (sscanf(line, "CollapseTestSpherePosition[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSpherePosition[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM, 
-		    &sphere, &CollapseTestSpherePosition[sphere][0],
-		    &CollapseTestSpherePosition[sphere][1],
-		    &CollapseTestSpherePosition[sphere][2]);
-    if (sscanf(line, "CollapseTestSphereVelocity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereVelocity[%" ISYM"] = %" FSYM" %" FSYM" %" FSYM, 
-		    &sphere, &CollapseTestSphereVelocity[sphere][0],
-		    &CollapseTestSphereVelocity[sphere][1],
-		    &CollapseTestSphereVelocity[sphere][2]);
-    if (sscanf(line, "CollapseTestFracKeplerianRot[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestFracKeplerianRot[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestFracKeplerianRot[sphere]);
-    if (sscanf(line, "CollapseTestSphereTurbulence[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereTurbulence[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereTurbulence[sphere]);
-    if (sscanf(line, "CollapseTestSphereDispersion[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereDispersion[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereDispersion[sphere]);
-    if (sscanf(line, "CollapseTestSphereCutOff[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereCutOff[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereCutOff[sphere]);
-    if (sscanf(line, "CollapseTestSphereAng1[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereAng1[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereAng1[sphere]);
-    if (sscanf(line, "CollapseTestSphereAng2[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereAng2[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereAng2[sphere]);
-    if (sscanf(line, "CollapseTestSphereNumShells[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereNumShells[%" ISYM"] = %" ISYM, &sphere,
-                    &CollapseTestSphereNumShells[sphere]);
-    if (sscanf(line, "CollapseTestSphereInitialLevel[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereInitialLevel[%" ISYM"] = %" ISYM, &sphere,
-                    &CollapseTestSphereInitialLevel[sphere]);
-    if (sscanf(line, "CollapseTestSphereConstantPressure[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereConstantPressure[%" ISYM"] = %" ISYM, &sphere,
-		    &CollapseTestSphereConstantPressure[sphere]);
-    if (sscanf(line, "CollapseTestSphereSmoothSurface[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereSmoothSurface[%" ISYM"] = %" ISYM, &sphere,
-		    &CollapseTestSphereSmoothSurface[sphere]);
-    if (sscanf(line, "CollapseTestSphereSmoothRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereSmoothRadius[%" ISYM"] = %" FSYM, &sphere,
-		    &CollapseTestSphereSmoothRadius[sphere]);
-    if (sscanf(line, "CollapseTestSphereHIIFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereHIIFraction[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereHIIFraction[sphere]);
-    if (sscanf(line, "CollapseTestSphereHeIIFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereHeIIFraction[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereHeIIFraction[sphere]);
-    if (sscanf(line, "CollapseTestSphereHeIIIFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereHeIIIFraction[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereHeIIIFraction[sphere]);
-    if (sscanf(line, "CollapseTestSphereH2IFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "CollapseTestSphereH2IFraction[%" ISYM"] = %" FSYM, &sphere,
-                    &CollapseTestSphereH2IFraction[sphere]);
+    ret += enzo::read_param(line, "CollapseTestNumberOfSpheres", CollapseTestNumberOfSpheres);
+    ret += enzo::read_param(line, "CollapseTestRefineAtStart", CollapseTestRefineAtStart);
+    ret += enzo::read_param(line, "CollapseTestUseParticles", CollapseTestUseParticles);
+    ret += enzo::read_param(line, "CollapseTestParticleMeanDensity", CollapseTestParticleMeanDensity);
+    ret += enzo::read_param(line, "CollapseTestUseColour", CollapseTestUseColour);
+    ret += enzo::read_param(line, "CollapseTestUseMetals", CollapseTestUseMetals);
+    ret += enzo::read_param(line, "CollapseTestWind", CollapseTestWind);
+    ret += enzo::read_param(line, "CollapseTestInitialTemperature", CollapseTestInitialTemperature);
+    ret += enzo::read_param(line, "CollapseTestInitialDensity", CollapseTestInitialDensity);
+    ret += enzo::read_param_array(line, "CollapseTestUniformVelocity", CollapseTestUniformVelocity, 3);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereType", CollapseTestSphereType);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereRadius", CollapseTestSphereRadius);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereCoreRadius", CollapseTestSphereCoreRadius);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereDensity", CollapseTestSphereDensity);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereTemperature", CollapseTestSphereTemperature);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereMetallicity", CollapseTestSphereMetallicity);
+    ret += enzo::read_param_indexed_array(line, "CollapseTestSpherePosition", CollapseTestSpherePosition);
+    ret += enzo::read_param_indexed_array(line, "CollapseTestSphereVelocity", CollapseTestSphereVelocity);
+    ret += enzo::read_param_indexed(line, "CollapseTestFracKeplerianRot", CollapseTestFracKeplerianRot);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereTurbulence", CollapseTestSphereTurbulence);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereDispersion", CollapseTestSphereDispersion);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereCutOff", CollapseTestSphereCutOff);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereAng1", CollapseTestSphereAng1);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereAng2", CollapseTestSphereAng2);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereNumShells", CollapseTestSphereNumShells);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereInitialLevel", CollapseTestSphereInitialLevel);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereConstantPressure", CollapseTestSphereConstantPressure);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereSmoothSurface", CollapseTestSphereSmoothSurface);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereSmoothRadius", CollapseTestSphereSmoothRadius);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereHIIFraction", CollapseTestSphereHIIFraction);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereHeIIFraction", CollapseTestSphereHeIIFraction);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereHeIIIFraction", CollapseTestSphereHeIIIFraction);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereH2IFraction", CollapseTestSphereH2IFraction);
 
-    ret += sscanf(line, "CollapseTestInitialFractionHII = %" FSYM,
-		  &CollapseTestInitialFractionHII);
-    ret += sscanf(line, "CollapseTestInitialFractionHeII = %" FSYM,
-		  &CollapseTestInitialFractionHeII);
-    ret += sscanf(line, "CollapseTestInitialFractionHeIII = %" FSYM,
-		  &CollapseTestInitialFractionHeIII);
-    ret += sscanf(line, "CollapseTestInitialFractionHM = %" FSYM,
-		  &CollapseTestInitialFractionHM);
-    ret += sscanf(line, "CollapseTestInitialFractionH2I = %" FSYM,
-		  &CollapseTestInitialFractionH2I);
-    ret += sscanf(line, "CollapseTestInitialFractionH2II = %" FSYM,
-		  &CollapseTestInitialFractionH2II);
+    ret += enzo::read_param(line, "CollapseTestInitialFractionHII", CollapseTestInitialFractionHII);
+    ret += enzo::read_param(line, "CollapseTestInitialFractionHeII", CollapseTestInitialFractionHeII);
+    ret += enzo::read_param(line, "CollapseTestInitialFractionHeIII", CollapseTestInitialFractionHeIII);
+    ret += enzo::read_param(line, "CollapseTestInitialFractionHM", CollapseTestInitialFractionHM);
+    ret += enzo::read_param(line, "CollapseTestInitialFractionH2I", CollapseTestInitialFractionH2I);
+    ret += enzo::read_param(line, "CollapseTestInitialFractionH2II", CollapseTestInitialFractionH2II);
 
-    ret += sscanf(line, "CollapseTestWindVelocity = %" FSYM" %" FSYM" %" FSYM, 
-                  &CollapseTestWindVelocity[0],&CollapseTestWindVelocity[1],&CollapseTestWindVelocity[2]);
+    ret += enzo::read_param_array(line, "CollapseTestWindVelocity", CollapseTestWindVelocity, 3);
 
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "CollapseTest") 
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -359,8 +291,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 	    } // ENDFOR dims
 
 	    if (debug)
-	      printf("CollapseTest:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n",
-		     lev+1, NumberOfSubgridDims[0]);
+	      enzo::print("CollapseTest:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridDims[0]);
 	    
 	    if (NumberOfSubgridDims[0] > 0) {
 
@@ -493,7 +424,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     double MassUnits;
     if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
                &VelocityUnits, &MassUnits, MetaData.Time) == FAIL){
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
     }
     float EnergyUnits;
@@ -517,7 +448,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 
     if (Exterior.InitializeExternalBoundaryFace(0, inflow, outflow, InflowValue,
                                                 Dummy) == FAIL) {
-      fprintf(stderr, "Error in InitializeExternalBoundaryFace.\n");
+      enzo::print(stderr, "Error in InitializeExternalBoundaryFace.\n");
       return FAIL;
     }
     if (MetaData.TopGridRank > 1)
@@ -570,73 +501,42 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
   /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "CollapseTestNumberOfSpheres    = %" ISYM"\n",
-	    CollapseTestNumberOfSpheres);
-    fprintf(Outfptr, "CollapseTestRefineAtStart      = %" ISYM"\n",
-	    CollapseTestRefineAtStart);
-    fprintf(Outfptr, "CollapseTestUseParticles       = %" ISYM"\n",
-	    CollapseTestUseParticles);
-    fprintf(Outfptr, "CollapseTestUseColour          = %" ISYM"\n",
-	    CollapseTestUseColour);
-    fprintf(Outfptr, "CollapseTestUseMetals          = %" ISYM"\n",
-	    CollapseTestUseMetals);
-    fprintf(Outfptr, "CollapseTestWind               = %" ISYM"\n",
-            CollapseTestWind);
-    fprintf(Outfptr, "CollapseTestInitialTemperature = %" FSYM"\n",
-	    CollapseTestInitialTemperature);
-    fprintf(Outfptr, "CollapseTestInitialDensity     = %" FSYM"\n",
-	    CollapseTestInitialDensity);
-    fprintf(Outfptr, "CollapseTestUniformVelocity    = %" FSYM" %" FSYM" %" FSYM"\n",
-	    CollapseTestUniformVelocity[0], CollapseTestUniformVelocity[1],
-	    CollapseTestUniformVelocity[2]);
-    fprintf(Outfptr, "CollapseTestWindVelocity    = %" FSYM" %" FSYM" %" FSYM"\n",
-            CollapseTestWindVelocity[0], CollapseTestWindVelocity[1],
-            CollapseTestWindVelocity[2]);
+    enzo::print(Outfptr, "CollapseTestNumberOfSpheres    = {}\n", CollapseTestNumberOfSpheres);
+    enzo::print(Outfptr, "CollapseTestRefineAtStart      = {}\n", CollapseTestRefineAtStart);
+    enzo::print(Outfptr, "CollapseTestUseParticles       = {}\n", CollapseTestUseParticles);
+    enzo::print(Outfptr, "CollapseTestUseColour          = {}\n", CollapseTestUseColour);
+    enzo::print(Outfptr, "CollapseTestUseMetals          = {}\n", CollapseTestUseMetals);
+    enzo::print(Outfptr, "CollapseTestWind               = {}\n", CollapseTestWind);
+    enzo::print(Outfptr, "CollapseTestInitialTemperature = {:f}\n", CollapseTestInitialTemperature);
+    enzo::print(Outfptr, "CollapseTestInitialDensity     = {:f}\n", CollapseTestInitialDensity);
+    enzo::print(Outfptr, "CollapseTestUniformVelocity    = {:f} {:f} {:f}\n", CollapseTestUniformVelocity[0], CollapseTestUniformVelocity[1], CollapseTestUniformVelocity[2]);
+    enzo::print(Outfptr, "CollapseTestWindVelocity    = {:f} {:f} {:f}\n", CollapseTestWindVelocity[0], CollapseTestWindVelocity[1], CollapseTestWindVelocity[2]);
     for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++) {
-      fprintf(Outfptr, "CollapseTestSphereType[%" ISYM"] = %" ISYM"\n", sphere,
-	      CollapseTestSphereType[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereRadius[%" ISYM"] = %" GOUTSYM"\n", sphere,
-	      CollapseTestSphereRadius[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereCoreRadius[%" ISYM"] = %" GOUTSYM"\n", sphere,
-	      CollapseTestSphereCoreRadius[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereDensity[%" ISYM"] = %" FSYM"\n", sphere,
-	      CollapseTestSphereDensity[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereTemperature[%" ISYM"] = %" FSYM"\n", sphere,
-	      CollapseTestSphereTemperature[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereMetallicity[%" ISYM"] = %" FSYM"\n", sphere,
-	      CollapseTestSphereMetallicity[sphere]);
-      fprintf(Outfptr, "CollapseTestSpherePosition[%" ISYM"] = ", sphere);
+      enzo::print(Outfptr, "CollapseTestSphereType[{}] = {}\n", sphere, CollapseTestSphereType[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereRadius[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereRadius[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereCoreRadius[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereCoreRadius[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereDensity[{}] = {:f}\n", sphere, CollapseTestSphereDensity[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereTemperature[{}] = {:f}\n", sphere, CollapseTestSphereTemperature[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereMetallicity[{}] = {:f}\n", sphere, CollapseTestSphereMetallicity[sphere]);
+      enzo::print(Outfptr, "CollapseTestSpherePosition[{}] = ", sphere);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank,
 			CollapseTestSpherePosition[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereVelocity[%" ISYM"] = ", sphere);
+      enzo::print(Outfptr, "CollapseTestSphereVelocity[{}] = ", sphere);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank,
 			CollapseTestSphereVelocity[sphere]);
-      fprintf(Outfptr, "CollapseTestFracKeplerianRot[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) CollapseTestFracKeplerianRot[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereTurbulence[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) CollapseTestSphereTurbulence[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereCutOff[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) CollapseTestSphereCutOff[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereAng1[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) CollapseTestSphereAng1[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereAng2[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) CollapseTestSphereAng2[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereNumShells[%" ISYM"] = %" ISYM"\n", sphere,
-              CollapseTestSphereNumShells[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereConstantPressure[%" ISYM"] = %" ISYM"\n", sphere,
-	      CollapseTestSphereConstantPressure[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereSmoothSurface[%" ISYM"] = %" ISYM"\n", sphere,
-	      CollapseTestSphereSmoothSurface[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereSmoothRadius[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) CollapseTestSphereSmoothRadius[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereHIIFraction[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) CollapseTestSphereHIIFraction[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereHeIIFraction[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) CollapseTestSphereHeIIFraction[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereHeIIIFraction[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) CollapseTestSphereHeIIIFraction[sphere]);
-      fprintf(Outfptr, "CollapseTestSphereH2IFraction[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) CollapseTestSphereH2IFraction[sphere]);
+      enzo::print(Outfptr, "CollapseTestFracKeplerianRot[{}] = {}\n", sphere, enzo::full_prec(CollapseTestFracKeplerianRot[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereTurbulence[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereTurbulence[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereCutOff[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereCutOff[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereAng1[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereAng1[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereAng2[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereAng2[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereNumShells[{}] = {}\n", sphere, CollapseTestSphereNumShells[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereConstantPressure[{}] = {}\n", sphere, CollapseTestSphereConstantPressure[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereSmoothSurface[{}] = {}\n", sphere, CollapseTestSphereSmoothSurface[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereSmoothRadius[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereSmoothRadius[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereHIIFraction[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereHIIFraction[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereHeIIFraction[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereHeIIFraction[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereHeIIIFraction[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereHeIIIFraction[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereH2IFraction[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereH2IFraction[sphere]));
     }
   }
 

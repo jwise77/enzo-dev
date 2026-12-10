@@ -42,7 +42,7 @@ int grid::FlagCellsToBeRefinedByMustRefineRegion(int level)
 
   /* error check */
    if (FlaggingField == NULL) {
-    fprintf(stderr, "Flagging Field is undefined.\n");
+    enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
  
@@ -62,7 +62,7 @@ int grid::FlagCellsToBeRefinedByMustRefineRegion(int level)
   /* NOTE:  This _only_ works for GridRank = 3 (i.e. 3D calculations).  It could be
      easily extended to 1 and 2D if necessary.  */
   if(GridRank < 3){
-    fprintf(stderr, "FlagCellsToBeRefinedByMustRefineRegion only works in 3D!\n");
+    enzo::print(stderr, "FlagCellsToBeRefinedByMustRefineRegion only works in 3D!\n");
     return -1;
   }
   

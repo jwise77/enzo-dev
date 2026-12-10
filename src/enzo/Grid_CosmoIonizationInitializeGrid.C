@@ -110,14 +110,14 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug && NewData) {
-    printf("  Internal Unit Conversion Factors:\n");
-    printf("         length = %g\n",LengthUnits);
-    printf("           mass = %lg\n",MassUnits);
-    printf("           time = %g\n",TimeUnits);
+    enzo::print("  Internal Unit Conversion Factors:\n");
+    enzo::print("         length = {:g}\n", LengthUnits);
+    enzo::print("           mass = {:g}\n", MassUnits);
+    enzo::print("           time = {:g}\n", TimeUnits);
   }
 
   // compute size of fields
@@ -176,40 +176,40 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
     }
 
     if (debug && NewData) {
-      printf("\n  Initializing constant fields using CGS values:\n");
-      printf("        density = %g\n",rhoConstant);
-      printf("   total energy = %g\n",TEConstant);
+      enzo::print("\n  Initializing constant fields using CGS values:\n");
+      enzo::print("        density = {:g}\n", rhoConstant);
+      enzo::print("   total energy = {:g}\n", TEConstant);
       if (DualEnergyFormalism)
-	printf("   internal energy = %g\n",IEConstant);
-      printf("     x-velocity = %g\n",VxConstant);
-      printf("     y-velocity = %g\n",VyConstant);
-      printf("     z-velocity = %g\n",VzConstant);
-      printf("      radiation = %g\n",EgConstant);
-      printf("      electrons = %g\n",DeConstant);
-      printf("            nHI = %g\n",HIConstant);
-      printf("           nHII = %g\n",HIIConstant);
+	enzo::print("   internal energy = {:g}\n", IEConstant);
+      enzo::print("     x-velocity = {:g}\n", VxConstant);
+      enzo::print("     y-velocity = {:g}\n", VyConstant);
+      enzo::print("     z-velocity = {:g}\n", VzConstant);
+      enzo::print("      radiation = {:g}\n", EgConstant);
+      enzo::print("      electrons = {:g}\n", DeConstant);
+      enzo::print("            nHI = {:g}\n", HIConstant);
+      enzo::print("           nHII = {:g}\n", HIIConstant);
       if ((NumChemicals == 3) || (MultiSpecies > 0)) {
-	printf("           nHeI = %g\n",HeIConstant);
-	printf("          nHeII = %g\n",HeIIConstant);
-	printf("         nHeIII = %g\n",HeIIIConstant);
+	enzo::print("           nHeI = {:g}\n", HeIConstant);
+	enzo::print("          nHeII = {:g}\n", HeIIConstant);
+	enzo::print("         nHeIII = {:g}\n", HeIIIConstant);
       }
       
-      printf("Corresponding scaled values:\n");
-      printf("        density = %g\n",rhoConstant/DensityUnits);
-      printf("   total energy = %g\n",TEConstant/eUnits);
+      enzo::print("Corresponding scaled values:\n");
+      enzo::print("        density = {:g}\n", rhoConstant/DensityUnits);
+      enzo::print("   total energy = {:g}\n", TEConstant/eUnits);
       if (DualEnergyFormalism)
-	printf("   internal energy = %g\n",IEConstant/eUnits);
-      printf("     x-velocity = %g\n",VxConstant/VelocityUnits);
-      printf("     y-velocity = %g\n",VyConstant/VelocityUnits);
-      printf("     z-velocity = %g\n",VzConstant/VelocityUnits);
-      printf("      radiation = %g\n",EgConstant/EUnits);
-      printf("      electrons = %g\n",DeConstant/DensityUnits);
-      printf("            nHI = %g\n",HIConstant/DensityUnits);
-      printf("           nHII = %g\n",HIIConstant/DensityUnits);
+	enzo::print("   internal energy = {:g}\n", IEConstant/eUnits);
+      enzo::print("     x-velocity = {:g}\n", VxConstant/VelocityUnits);
+      enzo::print("     y-velocity = {:g}\n", VyConstant/VelocityUnits);
+      enzo::print("     z-velocity = {:g}\n", VzConstant/VelocityUnits);
+      enzo::print("      radiation = {:g}\n", EgConstant/EUnits);
+      enzo::print("      electrons = {:g}\n", DeConstant/DensityUnits);
+      enzo::print("            nHI = {:g}\n", HIConstant/DensityUnits);
+      enzo::print("           nHII = {:g}\n", HIIConstant/DensityUnits);
       if ((NumChemicals == 3) || (MultiSpecies > 0)) {
-	printf("           nHeI = %g\n",BaryonField[HeINum][1]);
-	printf("          nHeII = %g\n",BaryonField[HeIINum][1]);
-	printf("         nHeIII = %g\n",BaryonField[HeIIINum][1]);
+	enzo::print("           nHeI = {:g}\n", BaryonField[HeINum][1]);
+	enzo::print("          nHeII = {:g}\n", BaryonField[HeIINum][1]);
+	enzo::print("         nHeIII = {:g}\n", BaryonField[HeIIINum][1]);
       }
     }
 
@@ -219,7 +219,7 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

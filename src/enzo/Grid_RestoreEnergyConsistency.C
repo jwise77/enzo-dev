@@ -43,7 +43,7 @@ int grid::RestoreEnergyConsistency(int Region)
   /* Error check */
  
   if (Region != ENTIRE_REGION && Region != ONLY_BOUNDARY) {
-    ENZO_VFAIL("Region type %" ISYM" unknown.\n", Region)
+    ENZO_VFAIL_FMT("Region type {} unknown.\n", Region)
   }
  
   /* If there is no work, we're done. */
@@ -56,7 +56,7 @@ int grid::RestoreEnergyConsistency(int Region)
   int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,B2Num,B3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum, B1Num,B2Num,B3Num) == FAIL) {
-    fprintf(stderr, "\n");
+    enzo::print(stderr, "\n");
     ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
   }
  

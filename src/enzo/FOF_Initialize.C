@@ -140,8 +140,8 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   }
 
   if (debug && !SmoothData) {
-    fprintf(stdout, "Inline halo finder starting...\n");
-    fprintf(stdout, "FOF: Comoving linking length: %g kpc\n", D.SearchRadius);
+    enzo::print(stdout, "Inline halo finder starting...\n");
+    enzo::print(stdout, "FOF: Comoving linking length: {:g} kpc\n", D.SearchRadius);
   }
 
 

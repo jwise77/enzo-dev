@@ -54,7 +54,7 @@ int grid::ConductionBubbleInitialize (FLOAT BubbleRadius, int PulseType, float D
 				      float MidpointTemperature, FLOAT BubbleCenter[MAX_DIMENSION]) {
 
   if (debug) {
-    printf("Entering ConductionBubbleInitialize\n");
+    enzo::print("Entering ConductionBubbleInitialize\n");
     fflush(stdout);
   }
 
@@ -127,12 +127,12 @@ int grid::ConductionBubbleInitialize (FLOAT BubbleRadius, int PulseType, float D
   r_mid_cgs = r_mid * LengthUnits;
   r_max_cgs = 2.0*r_mid_cgs;
 
-  printf("g, UGC = %e %e\n",g,UniformGravityConstant);
-  printf("dKdr / cgs  %e  %e\n",dKdr, dKdr_cgs);
-  printf("K_mid:  %e\n", K_mid);
-  printf("T_mid:  %e\n",T_mid);
-  printf("r_mid_cgs, r_max_cgs:  %e %e\n", r_mid_cgs, r_max_cgs);
-  printf("\n");
+  enzo::print("g, UGC = {:e} {:e}\n", g, UniformGravityConstant);
+  enzo::print("dKdr / cgs  {:e}  {:e}\n", dKdr, dKdr_cgs);
+  enzo::print("K_mid:  {:e}\n", K_mid);
+  enzo::print("T_mid:  {:e}\n", T_mid);
+  enzo::print("r_mid_cgs, r_max_cgs:  {:e} {:e}\n", r_mid_cgs, r_max_cgs);
+  enzo::print("\n");
 
   // get density, temperature assuming hydrostatic equilibrium in
   // constant gravitational field.  Returns 1D arrays rad, nofr, Tofr
@@ -213,7 +213,7 @@ int grid::ConductionBubbleInitialize (FLOAT BubbleRadius, int PulseType, float D
 	  this_delta = 1.0 + (delta-1.0)*(1.0 - tanh((10.*(celldist/BubbleRadius-1.0)))) / 2.0;
 
 	} else {
-	  ENZO_VFAIL("PulseType is not specified correctly: choose 1,2 or 3 (your val %" ISYM ")\n", PulseType);
+	  ENZO_VFAIL_FMT("PulseType is not specified correctly: choose 1,2 or 3 (your val {})\n", PulseType);
 
 	}
 
@@ -305,7 +305,7 @@ int grid::ConductionBubbleInitialize (FLOAT BubbleRadius, int PulseType, float D
   delete [] Tofr;
 
   if (debug) {
-    printf("Exiting ConductionBubbleInitialize\n");
+    enzo::print("Exiting ConductionBubbleInitialize\n");
   }
 
   return SUCCESS;
@@ -387,7 +387,7 @@ static void get_dens_temp(void){
     if(this_t < 1.0e+6){
       this_n = last_n;
       this_t = last_t;
-      printf("***** WARNING: FIXED TEMPERATURE AND DENSITY *****\n");
+      enzo::print("***** WARNING: FIXED TEMPERATURE AND DENSITY *****\n");
     }
 
     //if(this_n <= 0.0) this_n = last_n;
@@ -452,7 +452,7 @@ static void get_dens_temp(void){
   for(i=0;i<ncells;i++){
     this_entropy = Tofr[i] / POW(nofr[i], 2.0/3.0);
     dkdr=(this_entropy-last_entropy)/(-dr);
-    printf("%" ISYM " r,n,t:  %e  %e  %e  K, dkdkr:  %e  %e\n",i,rad[i],nofr[i],Tofr[i],this_entropy,dkdr);
+    enzo::print("{} r,n,t:  {:e}  {:e}  {:e}  K, dkdkr:  {:e}  {:e}\n", i, rad[i], nofr[i], Tofr[i], this_entropy, dkdr);
 
     last_entropy = this_entropy;
   }

@@ -38,7 +38,7 @@ int GetUnits(float *DensityUnits, float *LengthUnits,
 int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
 
   if(debug){
-    printf("Entering StratifiedMediumExplosionInitialize\n");
+    enzo::print("Entering StratifiedMediumExplosionInitialize\n");
     fflush(stdout);
   }
 
@@ -64,25 +64,20 @@ int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
-    ret += sscanf(line, "StratifiedMediumExplosionRadiusOfBubble = %" PSYM, &StratifiedMediumExplosionRadiusOfBubble);
-    ret += sscanf(line, "StratifiedMediumExplosionEnergy = %" FSYM, &StratifiedMediumExplosionEnergy);
-    ret += sscanf(line, "StratifiedMediumExplosionPulseType = %" ISYM, &StratifiedMediumExplosionPulseType);
-    ret += sscanf(line, "StratifiedMediumExplosionCenter = %" PSYM" %" PSYM" %" PSYM, &StratifiedMediumExplosionCenter[0],
-		  &StratifiedMediumExplosionCenter[1],&StratifiedMediumExplosionCenter[2]);
-    ret += sscanf(line, "StratifiedMediumExplosionSubgridLeft = %" PSYM" %" PSYM" %" PSYM,
-		  StratifiedMediumExplosionSubgridLeft,StratifiedMediumExplosionSubgridLeft+1,
-		  StratifiedMediumExplosionSubgridLeft+2);
-    ret += sscanf(line, "StratifiedMediumExplosionSubgridRight = %" PSYM" %" PSYM" %" PSYM,
-		  StratifiedMediumExplosionSubgridRight,StratifiedMediumExplosionSubgridRight+1,
-		  StratifiedMediumExplosionSubgridRight+2);
+    ret += enzo::read_param(line, "StratifiedMediumExplosionRadiusOfBubble", StratifiedMediumExplosionRadiusOfBubble);
+    ret += enzo::read_param(line, "StratifiedMediumExplosionEnergy", StratifiedMediumExplosionEnergy);
+    ret += enzo::read_param(line, "StratifiedMediumExplosionPulseType", StratifiedMediumExplosionPulseType);
+    ret += enzo::read_param_array(line, "StratifiedMediumExplosionCenter", StratifiedMediumExplosionCenter, 3);
+    ret += enzo::read_param_array(line, "StratifiedMediumExplosionSubgridLeft", StratifiedMediumExplosionSubgridLeft, 3);
+    ret += enzo::read_param_array(line, "StratifiedMediumExplosionSubgridRight", StratifiedMediumExplosionSubgridRight, 3);
 
-    ret += sscanf(line, "TestProblemUseMetallicityField  = %" ISYM, &TestProblemData.UseMetallicityField);
-    ret += sscanf(line, "TestProblemInitialMetallicityFraction  = %" FSYM, &TestProblemData.MetallicityField_Fraction);
+    ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
+    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction);
 
     if (ret == 0 && 
 	strstr(line, "=") && strstr(line, "StratifiedMediumExplosion") &&
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "*** warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
     }
   }
 
@@ -94,7 +89,7 @@ int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, 0.0) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
@@ -141,8 +136,7 @@ int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
         *int(POW(RefineBy, lev + 1));
  
     if (debug)
-      printf("StratifiedMediumExplosion:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1,
-	     NumberOfSubgridZones[0]);
+      enzo::print("StratifiedMediumExplosion:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
  
     if (NumberOfSubgridZones[0] > 0) {
  
@@ -195,7 +189,7 @@ int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
     }
     else{
-      printf("StratifiedMediumExplosion: single grid start-up.\n");
+      enzo::print("StratifiedMediumExplosion: single grid start-up.\n");
     }
   }
 
@@ -248,17 +242,16 @@ int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "StratifiedMediumExplosionRadiusOfBubble = %" PSYM"\n", StratifiedMediumExplosionRadiusOfBubble);
-    fprintf(Outfptr, "StratifiedMediumExplosionPulseType = %" ISYM"\n", StratifiedMediumExplosionPulseType);
-    fprintf(Outfptr, "StratifiedMediumExplosionEnergy = %" FSYM"\n", StratifiedMediumExplosionEnergy);
-    fprintf(Outfptr, "StratifiedMediumExplosionCenter = %" PSYM" %" PSYM" %" PSYM"\n", StratifiedMediumExplosionCenter[0],
-		  StratifiedMediumExplosionCenter[1], StratifiedMediumExplosionCenter[2]);
-    fprintf(Outfptr, "TestProblemUseMetallicityField  = %" ISYM"\n", TestProblemData.UseMetallicityField);
-    fprintf(Outfptr, "TestProblemInitialMetallicityFraction  = %" FSYM"\n", TestProblemData.MetallicityField_Fraction);
+    enzo::print(Outfptr, "StratifiedMediumExplosionRadiusOfBubble = {:f}\n", StratifiedMediumExplosionRadiusOfBubble);
+    enzo::print(Outfptr, "StratifiedMediumExplosionPulseType = {}\n", StratifiedMediumExplosionPulseType);
+    enzo::print(Outfptr, "StratifiedMediumExplosionEnergy = {:f}\n", StratifiedMediumExplosionEnergy);
+    enzo::print(Outfptr, "StratifiedMediumExplosionCenter = {:f} {:f} {:f}\n", StratifiedMediumExplosionCenter[0], StratifiedMediumExplosionCenter[1], StratifiedMediumExplosionCenter[2]);
+    enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
+    enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n", TestProblemData.MetallicityField_Fraction);
   }
 
   if(debug){
-    printf("Exiting StratifiedMediumExplosionInitialize\n");
+    enzo::print("Exiting StratifiedMediumExplosionInitialize\n");
     fflush(stdout);
   }
 

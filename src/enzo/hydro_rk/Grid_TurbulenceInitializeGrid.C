@@ -94,7 +94,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
   //  FieldType[ColourNum = NumberOfBaryonFields++] = Metallicity;
 
   if (RadiativeTransfer && (MultiSpecies < 1)) {
-    fprintf(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
+    enzo::print(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
     return FAIL;
   }
 
@@ -145,9 +145,9 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
   if (UsePhysicalUnit)
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   double MassUnits = DensityUnits*pow(LengthUnits,3);
-  printf("Mass Units = %g \n",MassUnits);
-  printf("Time Units = %g \n",TimeUnits);
-  printf("Density Units = %g \n",DensityUnits);
+  enzo::print("Mass Units = {:g} \n", MassUnits);
+  enzo::print("Time Units = {:g} \n", TimeUnits);
+  enzo::print("Density Units = {:g} \n", DensityUnits);
 
   GravitationalConstant = 4.0*pi*GravConst*MassUnits*pow(TimeUnits,2)/pow(LengthUnits,3);
 
@@ -171,7 +171,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
   /* Initialize radiation fields */
 #ifdef TRANSFER
   if (this->InitializeRadiativeTransferFields() == FAIL) {
-    fprintf(stderr, "\nError in InitializeRadiativeTransferFields.\n");
+    enzo::print(stderr, "\nError in InitializeRadiativeTransferFields.\n");
     return FAIL;
   }
 #endif
@@ -353,7 +353,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 	}
 	
 	if(Velx != 0.0) 
-	  printf("    PROBLEM!!!! eint = %g, Velx = %g, Vely = %g, Velz = %g \n", eint, Velx, Vely, Velz);
+	  enzo::print("    PROBLEM!!!! eint = {:g}, Velx = {:g}, Vely = {:g}, Velz = {:g} \n", eint, Velx, Vely, Velz);
 
 	if (UseMHD) {
 	  BaryonField[iBx  ][n]  = 0.0;//-InitialBField*sinphi;
@@ -451,7 +451,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
     if (CloudType == 4 || CloudType == 6) {
       k1 = 2.0;
       k2 = min(34.0, int(GridDimension[0]/10));
-      printf("                GridDimension[0] = %" ISYM "\n",GridDimension[0] );
+      enzo::print("                GridDimension[0] = {}\n", GridDimension[0]);
       dk = max(1.0,int((k2-k1)/10));
     }
     if (CloudType == 7) {
@@ -461,7 +461,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
     }
 
 
-    printf("Begin generating turbulent velocity spectrum...\n");
+    enzo::print("Begin generating turbulent velocity spectrum...\n");
     Turbulence_Generator(TurbulenceVelocity, GridDimension[0], 
 			 GridDimension[1],
 			 GridDimension[2],
@@ -473,12 +473,12 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 			 4.0, k1, k2, dk,
 			 CellLeftEdge, CellWidth, TurbulenceSeed);    */
 
-    printf("Turbulent spectrum generated\n");
+    enzo::print("Turbulent spectrum generated\n");
 
     float VelocityNormalization = 1;
 // for level > 0 grids the CloudMachNumber passed in is actuall the Velocity normalization factor
   if (level > 0) VelocityNormalization = CloudMachNumber; 
-  printf("Cloud Mach Number = %g \n",CloudMachNumber);
+  enzo::print("Cloud Mach Number = {:g} \n", CloudMachNumber);
   for (i = 0; i < 3; i++) {
     for (n = 0; n < activesize; n++) {
       TurbulenceVelocity[i][n] *= VelocityNormalization;
@@ -526,13 +526,13 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
     k1 = 3.0;
     k2 = 4.0;
     dk = 1.0;
-    printf("Begin generating driving force field ...\n");
+    enzo::print("Begin generating driving force field ...\n");
     Turbulence_Generator(DrivingField, GridDimension[0]-2*NumberOfGhostZones, 
 			 GridDimension[1]-2*NumberOfGhostZones,
 			 GridDimension[2]-2*NumberOfGhostZones,
 			 4.0, k1, k2, dk,
 			 CellLeftEdge, CellWidth, TurbulenceSeed);
-    printf("Driving force field generated\n");
+    enzo::print("Driving force field generated\n");
 
 
     /* Renormalize to ensure <F>=0 */
@@ -623,7 +623,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 
     double dxm = dx / pow(RefineBy, MaximumRefinementLevel);
 
-    printf("Adding a Sink Particle. \n");
+    enzo::print("Adding a Sink Particle. \n");
 
     NumberOfParticles = 1;
     NumberOfStars = 1;    
@@ -669,7 +669,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
     NumberOfParticles = 64;
     NumberOfStars = 64;
 
-    printf("Adding Sink Particles. \n");
+    enzo::print("Adding Sink Particles. \n");
     NumberOfParticleAttributes = 3;
 #ifdef WINDS
     if (StellarWindFeedback) NumberOfParticleAttributes = 6;
@@ -692,7 +692,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
       for (j=0; j<4; j++){
 	for (i=0; i<4; i++){
 	  l = i+4*j+16*k;
-	  printf("Creating particle %" ISYM " \n",l);
+	  enzo::print("Creating particle {} \n", l);
 	  ParticleMass[l] = den_m;
 	  ParticleNumber[l] = l;
 	  ParticleType[l] = PARTICLE_TYPE_MUST_REFINE;
@@ -722,7 +722,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 	    }*/
 
 	  this->ClearParticleAccelerations();
-	  printf("Completed particle %" ISYM ", position %" GOUTSYM ",%" GOUTSYM ",%" GOUTSYM " \n",l,ParticlePosition[0][l],ParticlePosition[1][l],ParticlePosition[2][l]);
+	  enzo::print("Completed particle {}, position {},{},{} \n", l, enzo::full_prec(ParticlePosition[0][l]), enzo::full_prec(ParticlePosition[1][l]), enzo::full_prec(ParticlePosition[2][l]));
 	  //printf("Domain Right Edge = %g %g %g, dx = %g\n",DomainRightEdge[0],DomainRightEdge[1],DomainRightEdge[2],dx);
 	}
       }
@@ -735,7 +735,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
     NumberOfParticles = 64;
     NumberOfStars = 64;
 
-    printf("Adding Dummy Sink Particles. \n");
+    enzo::print("Adding Dummy Sink Particles. \n");
     NumberOfParticleAttributes = 3;
 #ifdef WINDS
     if (StellarWindFeedback) NumberOfParticleAttributes = 6;
@@ -752,7 +752,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
       for (j=0; j<4; j++){
 	for (i=0; i<4; i++){
 	  l = i+4*j+16*k;
-	  printf("Creating particle %" ISYM " \n",l);
+	  enzo::print("Creating particle {} \n", l);
 	  ParticleMass[l] = den_m;
 	  ParticleNumber[l] = l;
 	  ParticleType[l] = PARTICLE_TYPE_MUST_REFINE;
@@ -782,7 +782,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 	    }*/
 
 	  this->ClearParticleAccelerations();
-	  printf("Completed particle %" ISYM ", position %" GOUTSYM ",%" GOUTSYM ",%" GOUTSYM " \n",l,ParticlePosition[0][l],ParticlePosition[1][l],ParticlePosition[2][l]);
+	  enzo::print("Completed particle {}, position {},{},{} \n", l, enzo::full_prec(ParticlePosition[0][l]), enzo::full_prec(ParticlePosition[1][l]), enzo::full_prec(ParticlePosition[2][l]));
 	  //printf("Domain Right Edge = %g %g %g, dx = %g\n",DomainRightEdge[0],DomainRightEdge[1],DomainRightEdge[2],dx);
 	}
       }

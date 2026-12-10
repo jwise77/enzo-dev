@@ -43,7 +43,7 @@ int grid::SetNumberOfColours(void)
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, 
 				 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
-    fprintf(stderr, "Error in grid->IdentifyColourFields.\n");
+    enzo::print(stderr, "Error in grid->IdentifyColourFields.\n");
     return FAIL;
   }
   
@@ -80,8 +80,7 @@ int grid::SetNumberOfColours(void)
     NoMultiSpeciesButColors = 1;
 
   if (debug) 
-    fprintf(stdout, "grid:SetNumberOfColours: NEQ_HYDRO = %" ISYM", NSpecies = %" ISYM", NColor = %" ISYM"\n", 
-  	  NEQ_HYDRO, NSpecies, NColor); 
+    enzo::print(stdout, "grid:SetNumberOfColours: NEQ_HYDRO = {}, NSpecies = {}, NColor = {}\n", NEQ_HYDRO, NSpecies, NColor); 
 
 
   return SUCCESS;

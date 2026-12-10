@@ -28,7 +28,7 @@
 int grid::ConductionTestInitialize (float PulseHeight, FLOAT PulseWidth, int PulseType, FLOAT PulseCenter[MAX_DIMENSION], int FieldGeometry, float BField) {
 
   if (debug) {
-    printf("Entering ConductionTestInitialize\n");
+    enzo::print("Entering ConductionTestInitialize\n");
     fflush(stdout);
   }
 
@@ -152,7 +152,7 @@ int grid::ConductionTestInitialize (float PulseHeight, FLOAT PulseWidth, int Pul
       } // for(i...)  (loop over grid and set values)
 
   if (debug) {
-    printf("Exiting ConductionTestInitialize\n");
+    enzo::print("Exiting ConductionTestInitialize\n");
     fflush(stdout);
   }
 

@@ -46,17 +46,16 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
 
   FILE *fptr;
   if ((fptr = fopen(SedovBlastFileName, "r")) == NULL) {
-    ENZO_VFAIL("Cannot open SedovBlast Initial Data File %s\n", 
-	   SedovBlastFileName)
+    ENZO_VFAIL_FMT("Cannot open SedovBlast Initial Data File {}\n", SedovBlastFileName)
   }
 
-  int nl = 0, nlines;
+  int nl = 0, nlines = 0;
   char line[MAX_LINE_LENGTH];
   if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL)
     ERROR_MESSAGE;
-  sscanf(line, "%" ISYM, &nlines);
+  enzo::scan_values(line, nlines);
   if (debug)
-    printf("GSBIG: %" ISYM" lines\n", nlines);
+    enzo::print("GSBIG: {} lines\n", nlines);
   fgets(line, MAX_LINE_LENGTH, fptr); // skip variable names
   float * rad = new float[nlines];
   float * den = new float[nlines];
@@ -67,16 +66,8 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     if (nl > nlines)
       ERROR_MESSAGE;
-    sscanf(line, "%" ISYM" %" ISYM" %" ISYM" %" FSYM" %" FSYM" %" FSYM" %" FSYM" %" FSYM,
-	   &idummy, // nt   - skip
-	   &idummy, // l    - skip
-	   &idummy, // lev  - skip
-	   rad+nl,  // x    = radial coordinate
-	   vel+nl,  // xdot = radial velocity
-	   den+nl,  // rho  = density
-	   &dummy,  // tev  - skip temperature (eV)
-	   pre+nl   // p    = pressure
-	   );
+    enzo::scan_values(line, idummy, idummy, idummy,
+                      rad[nl], vel[nl], den[nl], dummy, pre[nl]);
 
     /* Normalization corrections for Explosion Energy != 1.
        P ~ E, V ~ sqrt(E)
@@ -85,11 +76,7 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
     pre[nl] *= 2.0259759e-16;
     vel[nl] *= 1.4233680e-8;
     if (debug)
-      printf("%" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", 
-	     rad[nl], 
-	     den[nl], 
-	     pre[nl], 
-	     vel[nl]);
+      enzo::print("{:g} {:g} {:g} {:g}\n", rad[nl], den[nl], pre[nl], vel[nl]);
     nl++;
   }
   fclose(fptr);

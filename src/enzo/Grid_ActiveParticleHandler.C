@@ -96,7 +96,7 @@ int grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, int level,
   if (NumberOfNewParticles > 0) {
     this->AddActiveParticles(supplemental_data.NewParticles, 0, NumberOfNewParticles);
     if (debug2)
-      printf("Creating %" ISYM " new active particles\n", NumberOfNewParticles);
+      enzo::print("Creating {} new active particles\n", NumberOfNewParticles);
   }
 
   /******************** FEEDBACK ********************/
@@ -205,10 +205,9 @@ int grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, int leve
   }  
 #if H_DEBUG  
 if(particles2convert) {
-    printf("%s: P%" ISYM ": particles2convert = %" ISYM "\t NumberOfParticles = %" ISYM "\n", __FUNCTION__, 
-	   MyProcessorNumber, particles2convert, NumberOfParticles);
-    printf("%s: NumberOfStars = %" ISYM "\n", __FUNCTION__, ReturnNumberOfStars());
-    printf("%s: NumberOfStarParticles = %" ISYM "\n", __FUNCTION__, ReturnNumberOfStarParticles());
+    enzo::print("{}: P{}: particles2convert = {}\t NumberOfParticles = {}\n", __FUNCTION__, MyProcessorNumber, particles2convert, NumberOfParticles);
+    enzo::print("{}: NumberOfStars = {}\n", __FUNCTION__, ReturnNumberOfStars());
+    enzo::print("{}: NumberOfStarParticles = {}\n", __FUNCTION__, ReturnNumberOfStarParticles());
   } 
 #endif
   if(particles2convert > 0) {
@@ -239,8 +238,7 @@ if(particles2convert) {
   LCAPERF_STOP("grid_ActiveParticleHandler_Convert");
 #if H_DEBUG
   if(particles2convert) {
-    printf("P%" ISYM ": NumberOfParticles now on grid = %" ISYM "\t Number of Star Particles = %" ISYM "\n", 
-	   MyProcessorNumber, NumberOfParticles, NumberOfStarParticles);
+    enzo::print("P{}: NumberOfParticles now on grid = {}\t Number of Star Particles = {}\n", MyProcessorNumber, NumberOfParticles, NumberOfStarParticles);
   }
 #endif
   return SUCCESS;

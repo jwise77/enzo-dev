@@ -102,24 +102,18 @@ int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters */
  
-    ret += sscanf(line, "ImplosionDensity  = %" FSYM, &ImplosionDensity);
-    ret += sscanf(line, "ImplosionPressure = %" FSYM, &ImplosionPressure);
-    ret += sscanf(line, "ImplosionDiamondDensity  = %" FSYM,
-		        &ImplosionDiamondDensity);
-    ret += sscanf(line, "ImplosionDiamondPressure = %" FSYM,
-		        &ImplosionDiamondPressure);
-    ret += sscanf(line, "ImplosionSubgridLeft = %" PSYM,
-		        &ImplosionSubgridLeft);
-    ret += sscanf(line, "ImplosionSubgridRight = %" PSYM,
-		        &ImplosionSubgridRight);
+    ret += enzo::read_param(line, "ImplosionDensity", ImplosionDensity);
+    ret += enzo::read_param(line, "ImplosionPressure", ImplosionPressure);
+    ret += enzo::read_param(line, "ImplosionDiamondDensity", ImplosionDiamondDensity);
+    ret += enzo::read_param(line, "ImplosionDiamondPressure", ImplosionDiamondPressure);
+    ret += enzo::read_param(line, "ImplosionSubgridLeft", ImplosionSubgridLeft);
+    ret += enzo::read_param(line, "ImplosionSubgridRight", ImplosionSubgridRight);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "Implosion") &&
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr,
-	 "warning: the following parameter line was not interpreted:\n%s\n",
-	      line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -178,8 +172,7 @@ int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
         *POW(RefineBy, lev + 1);
  
     if (debug)
-      printf("Implosion:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1,
-	     NumberOfSubgridZones[0]);
+      enzo::print("Implosion:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
  
     if (NumberOfSubgridZones[0] > 0) {
  
@@ -228,7 +221,7 @@ int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       }
     }
     else
-      printf("Implosion: single grid start-up.\n");
+      enzo::print("Implosion: single grid start-up.\n");
   }
  
   /* set up field names and units */
@@ -248,12 +241,10 @@ int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "ImplosionDensity         = %" FSYM"\n"  , ImplosionDensity);
-    fprintf(Outfptr, "ImplosionPressure        = %" FSYM"\n"  , ImplosionPressure);
-    fprintf(Outfptr, "ImplosionDiamondDensity  = %" FSYM"\n",
-	    ImplosionDiamondDensity);
-    fprintf(Outfptr, "ImplosionDiamondPressure = %" FSYM"\n",
-	    ImplosionDiamondPressure);
+    enzo::print(Outfptr, "ImplosionDensity         = {:f}\n", ImplosionDensity);
+    enzo::print(Outfptr, "ImplosionPressure        = {:f}\n", ImplosionPressure);
+    enzo::print(Outfptr, "ImplosionDiamondDensity  = {:f}\n", ImplosionDiamondDensity);
+    enzo::print(Outfptr, "ImplosionDiamondPressure = {:f}\n", ImplosionDiamondPressure);
   }
  
   return SUCCESS;

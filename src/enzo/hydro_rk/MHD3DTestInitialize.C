@@ -85,34 +85,20 @@ int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
 
 
     /* read parameters */
-    sscanf(line, "RefineAtStart = %" ISYM, 
-		  &RefineAtStart);
-    sscanf(line, "LeftVelocityX = %" FSYM,
-		  &vxl);
-    sscanf(line, "LeftVelocityY = %" FSYM,
-		  &vyl);
-    sscanf(line, "LeftPressure = %" FSYM, 
-		  &pl);
-    sscanf(line, "LeftDensity = %" FSYM, 
-		  &rhol);
-    sscanf(line, "LeftBx = %" FSYM,
-		  &Bxl);
-    sscanf(line, "LeftBy = %" FSYM,
-		  &Byl);
-    sscanf(line, "RightVelocityX = %" FSYM, 
-		  &vxu);
-    sscanf(line, "RightVelocityY = %" FSYM, 
-		  &vyu);
-    sscanf(line, "RightPressure = %" FSYM, 
-		  &pu);
-    sscanf(line, "RightDensity = %" FSYM,
-                  &rhou);
-    sscanf(line, "RightBx = %" FSYM,
-		  &Bxu);
-    sscanf(line, "RightBy = %" FSYM,
-		  &Byu);
-    sscanf(line, "MHD3DProblemType = %" ISYM,
-		  &MHD3DProblemType);
+    enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    enzo::read_param(line, "LeftVelocityX", vxl);
+    enzo::read_param(line, "LeftVelocityY", vyl);
+    enzo::read_param(line, "LeftPressure", pl);
+    enzo::read_param(line, "LeftDensity", rhol);
+    enzo::read_param(line, "LeftBx", Bxl);
+    enzo::read_param(line, "LeftBy", Byl);
+    enzo::read_param(line, "RightVelocityX", vxu);
+    enzo::read_param(line, "RightVelocityY", vyu);
+    enzo::read_param(line, "RightPressure", pu);
+    enzo::read_param(line, "RightDensity", rhou);
+    enzo::read_param(line, "RightBx", Bxu);
+    enzo::read_param(line, "RightBy", Byu);
+    enzo::read_param(line, "MHD3DProblemType", MHD3DProblemType);
 
   } // end input from parameter file
 
@@ -120,7 +106,7 @@ int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
@@ -133,7 +119,7 @@ int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
 						pl,   pu,
 						Bxl,  Bxu,
 						Byl,  Byu)  == FAIL) {
-    fprintf(stderr, "Error in MHD3DTestInitializeGrid.\n");
+    enzo::print(stderr, "Error in MHD3DTestInitializeGrid.\n");
     return FAIL;
   }
 
@@ -162,9 +148,9 @@ int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
        and re-initialize the level after it is created. */
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
-      printf("In level %" ISYM"\n", level);
+      enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -178,7 +164,7 @@ int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
 						    pl,   pu,
 						    Bxl,  Bxu,
 						    Byl,  Byu) == FAIL) {
-	  fprintf(stderr, "Error in MHD3DTestInitializeGrid.\n");
+	  enzo::print(stderr, "Error in MHD3DTestInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -193,7 +179,7 @@ int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;

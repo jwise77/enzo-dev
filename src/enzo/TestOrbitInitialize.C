@@ -51,7 +51,7 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Error check. */
 
   if (!SelfGravity)
-    fprintf(stderr, "TestGravity: gravity is off!?!");
+    enzo::print(stderr, "TestGravity: gravity is off!?!");
 
   /* set default parameters */
 
@@ -88,29 +88,24 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     /* read parameters */
 
-    ret += sscanf(line, "TestOrbitNumberOfParticles = %" ISYM,
-		  &TestOrbitNumberOfParticles);
-    ret += sscanf(line, "TestOrbitRadius = %" PSYM,
-		  &TestOrbitRadius);
-    ret += sscanf(line, "TestOrbitCentralMass = %" FSYM,
-		  &TestOrbitCentralMass);
-    ret += sscanf(line, "TestOrbitTestMass = %" FSYM,
-		  &TestOrbitTestMass);
-    ret += sscanf(line, "TestOrbitUseBaryons = %" ISYM,
-		  &TestOrbitUseBaryons);
+    ret += enzo::read_param(line, "TestOrbitNumberOfParticles", TestOrbitNumberOfParticles);
+    ret += enzo::read_param(line, "TestOrbitRadius", TestOrbitRadius);
+    ret += enzo::read_param(line, "TestOrbitCentralMass", TestOrbitCentralMass);
+    ret += enzo::read_param(line, "TestOrbitTestMass", TestOrbitTestMass);
+    ret += enzo::read_param(line, "TestOrbitUseBaryons", TestOrbitUseBaryons);
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "TestOrbit") 
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
 
   if(TestOrbitUseBaryons == TRUE && UseHydro == TRUE){
     UseHydro = FALSE;
-    fprintf(stderr,"TestOrbit: UseBaryons = TRUE, turning off hydro!\n");
+    enzo::print(stderr, "TestOrbit: UseBaryons = TRUE, turning off hydro!\n");
   }
 
   /* set up uniform top grid if we're using baryon fields (this
@@ -156,16 +151,11 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "TestOrbitNumberOfParticles = %" ISYM"\n",
-	    TestOrbitNumberOfParticles);
-    fprintf(Outfptr, "TestOrbitRadius            = %" GOUTSYM "\n",
-	    TestOrbitRadius);
-    fprintf(Outfptr, "TestOrbitCentralMass       = %" GOUTSYM "\n",
-	    (FLOAT) TestOrbitCentralMass);
-    fprintf(Outfptr, "TestOrbitTestMass          = %" GOUTSYM "\n",
-	    (FLOAT) TestOrbitTestMass);
-    fprintf(Outfptr, "TestOrbitUseBaryons        = %" ISYM"\n\n",
-	    TestOrbitUseBaryons);
+    enzo::print(Outfptr, "TestOrbitNumberOfParticles = {}\n", TestOrbitNumberOfParticles);
+    enzo::print(Outfptr, "TestOrbitRadius            = {}\n", enzo::full_prec(TestOrbitRadius));
+    enzo::print(Outfptr, "TestOrbitCentralMass       = {}\n", enzo::full_prec(TestOrbitCentralMass));
+    enzo::print(Outfptr, "TestOrbitTestMass          = {}\n", enzo::full_prec(TestOrbitTestMass));
+    enzo::print(Outfptr, "TestOrbitUseBaryons        = {}\n\n", TestOrbitUseBaryons);
   }
 
   return SUCCESS;

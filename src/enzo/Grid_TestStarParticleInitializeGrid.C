@@ -59,14 +59,14 @@ int grid::TestStarParticleInitializeGrid(float TestStarParticleStarMass,
 
   CentralMass = TestStarParticleStarMass*1.99e33* pow(LengthUnits*CellWidth[0][0],-3.0)/DensityUnits;
 
-  printf("Central Mass: %f \n",CentralMass);
+  enzo::print("Central Mass: {:f} \n", CentralMass);
 
   /* Set number of particles for this grid and allocate space. */
 
   NumberOfParticles = 1;
   NumberOfParticleAttributes = 4;
   this->AllocateNewParticles(NumberOfParticles);
-  printf("Allocated %" ISYM " particles\n", NumberOfParticles);
+  enzo::print("Allocated {} particles\n", NumberOfParticles);
 
   /* Set particle IDs and types */
 

@@ -132,10 +132,9 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
   // Set default values
   if (debug) {
     if (Reinitialize){
-      fprintf(stderr, "PhotonTestInitialize: Reinitializing after root "
-	      "grid split.\n");
+      enzo::print(stderr, "PhotonTestInitialize: Reinitializing after root grid split.\n");
     } else {
-      fprintf(stderr, "PhotonTestInitialize: Set up test problem.\n");
+      enzo::print(stderr, "PhotonTestInitialize: Set up test problem.\n");
     }
   }
 
@@ -174,127 +173,67 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
     ret = 0;
     /* read parameters */
 
-    ret += sscanf(line, "PhotonTestNumberOfSpheres = %" ISYM,
-		  &PhotonTestNumberOfSpheres);
-    ret += sscanf(line, "PhotonTestRefineAtStart = %" ISYM, 
-		  &PhotonTestRefineAtStart);
-    ret += sscanf(line, "PhotonTestUseParticles = %" ISYM, 
-		  &PhotonTestUseParticles);
-    ret += sscanf(line, "PhotonTestUseColour = %" ISYM, 
-		  &PhotonTestUseColour);
-    ret += sscanf(line, "PhotonTestInitialTemperature = %" FSYM, 
-		  &PhotonTestInitialTemperature);
-    if (sscanf(line, "PhotonTestDensityFilename = %s", dummy) == 1) {
+    ret += enzo::read_param(line, "PhotonTestNumberOfSpheres", PhotonTestNumberOfSpheres);
+    ret += enzo::read_param(line, "PhotonTestRefineAtStart", PhotonTestRefineAtStart);
+    ret += enzo::read_param(line, "PhotonTestUseParticles", PhotonTestUseParticles);
+    ret += enzo::read_param(line, "PhotonTestUseColour", PhotonTestUseColour);
+    ret += enzo::read_param(line, "PhotonTestInitialTemperature", PhotonTestInitialTemperature);
+    if (enzo::read_param_str(line, "PhotonTestDensityFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestDensityFilename = new char[MAX_LINE_LENGTH];
       strcpy(PhotonTestDensityFilename, dummy);
     }
-    if (sscanf(line, "PhotonTestHIIFractionFilename = %s", dummy) == 1) {
+    if (enzo::read_param_str(line, "PhotonTestHIIFractionFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestHIIFractionFilename = new char[MAX_LINE_LENGTH];
       strcpy(PhotonTestHIIFractionFilename, dummy);
     }
-    if (sscanf(line, "PhotonTestHeIIFractionFilename = %s", dummy) == 1) {
+    if (enzo::read_param_str(line, "PhotonTestHeIIFractionFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestHeIIFractionFilename = new char[MAX_LINE_LENGTH];
       strcpy(PhotonTestHeIIFractionFilename, dummy);
     }
-    if (sscanf(line, "PhotonTestHeIIIFractionFilename = %s", dummy) == 1) {
+    if (enzo::read_param_str(line, "PhotonTestHeIIIFractionFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestHeIIIFractionFilename = new char[MAX_LINE_LENGTH];
       strcpy(PhotonTestHeIIIFractionFilename, dummy);
     }
-    if (sscanf(line, "PhotonTestTemperatureFilename = %s", dummy) == 1) {
+    if (enzo::read_param_str(line, "PhotonTestTemperatureFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestTemperatureFilename = new char[MAX_LINE_LENGTH];
       strcpy(PhotonTestTemperatureFilename, dummy);
     }
-    ret += sscanf(line, "PhotonTestUniformVelocity = %" FSYM" %" FSYM" %" FSYM, 
-		  PhotonTestUniformVelocity, PhotonTestUniformVelocity+1,
-		  PhotonTestUniformVelocity+2);
-    if (sscanf(line, "PhotonTestSphereType[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereType[%" ISYM"] = %" ISYM, &sphere,
-		    &PhotonTestSphereType[sphere]);
-    if (sscanf(line, "PhotonTestSphereConstantPressure[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereConstantPressure[%" ISYM"] = %" ISYM, &sphere,
-		    &PhotonTestSphereConstantPressure[sphere]);
-    if (sscanf(line, "PhotonTestSphereSmoothSurface[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereSmoothSurface[%" ISYM"] = %" ISYM, &sphere,
-		    &PhotonTestSphereSmoothSurface[sphere]);
-    if (sscanf(line, "PhotonTestSphereSmoothRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereSmoothRadius[%" ISYM"] = %" FSYM, &sphere,
-		    &PhotonTestSphereSmoothRadius[sphere]);
-    if (sscanf(line, "PhotonTestSphereRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereRadius[%" ISYM"] = %" FSYM, &sphere,
-		    &PhotonTestSphereRadius[sphere]);
-    if (sscanf(line, "PhotonTestSphereCoreRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereCoreRadius[%" ISYM"] = %" FSYM, &sphere,
-		    &PhotonTestSphereCoreRadius[sphere]);
-    if (sscanf(line, "PhotonTestSphereDensity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereDensity[%" ISYM"] = %" FSYM, &sphere,
-		    &PhotonTestSphereDensity[sphere]);
-    if (sscanf(line, "PhotonTestSphereTemperature[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereTemperature[%" ISYM"] = %" FSYM, &sphere,
-		    &PhotonTestSphereTemperature[sphere]);
-    if (sscanf(line, "PhotonTestSpherePosition[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSpherePosition[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM, 
-		    &sphere, &PhotonTestSpherePosition[sphere][0],
-		    &PhotonTestSpherePosition[sphere][1],
-		    &PhotonTestSpherePosition[sphere][2]);
-    if (sscanf(line, "PhotonTestSphereVelocity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereVelocity[%" ISYM"] = %" FSYM" %" FSYM" %" FSYM, 
-		    &sphere, &PhotonTestSphereVelocity[sphere][0],
-		    &PhotonTestSphereVelocity[sphere][1],
-		    &PhotonTestSphereVelocity[sphere][2]);
-    if (sscanf(line, "PhotonTestFracKeplerianRot[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestFracKeplerianRot[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestFracKeplerianRot[sphere]);
-    if (sscanf(line, "PhotonTestSphereTurbulence[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereTurbulence[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestSphereTurbulence[sphere]);
-    if (sscanf(line, "PhotonTestSphereCutOff[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereCutOff[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestSphereCutOff[sphere]);
-    if (sscanf(line, "PhotonTestSphereAng1[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereAng1[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestSphereAng1[sphere]);
-    if (sscanf(line, "PhotonTestSphereAng2[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereAng2[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestSphereAng2[sphere]);
-    if (sscanf(line, "PhotonTestSphereNumShells[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereNumShells[%" ISYM"] = %" ISYM, &sphere,
-                    &PhotonTestSphereNumShells[sphere]);
-    if (sscanf(line, "PhotonTestSphereHIIFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereHIIFraction[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestSphereHIIFraction[sphere]);
-    if (sscanf(line, "PhotonTestSphereHeIIFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereHeIIFraction[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestSphereHeIIFraction[sphere]);
-    if (sscanf(line, "PhotonTestSphereHeIIIFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereHeIIIFraction[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestSphereHeIIIFraction[sphere]);
-    if (sscanf(line, "PhotonTestSphereH2IFraction[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "PhotonTestSphereH2IFraction[%" ISYM"] = %" FSYM, &sphere,
-                    &PhotonTestSphereH2IFraction[sphere]);
+    ret += enzo::read_param_array(line, "PhotonTestUniformVelocity", PhotonTestUniformVelocity, 3);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereType", PhotonTestSphereType);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereConstantPressure", PhotonTestSphereConstantPressure);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereSmoothSurface", PhotonTestSphereSmoothSurface);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereSmoothRadius", PhotonTestSphereSmoothRadius);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereRadius", PhotonTestSphereRadius);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereCoreRadius", PhotonTestSphereCoreRadius);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereDensity", PhotonTestSphereDensity);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereTemperature", PhotonTestSphereTemperature);
+    ret += enzo::read_param_indexed_array(line, "PhotonTestSpherePosition", PhotonTestSpherePosition);
+    ret += enzo::read_param_indexed_array(line, "PhotonTestSphereVelocity", PhotonTestSphereVelocity);
+    ret += enzo::read_param_indexed(line, "PhotonTestFracKeplerianRot", PhotonTestFracKeplerianRot);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereTurbulence", PhotonTestSphereTurbulence);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereCutOff", PhotonTestSphereCutOff);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereAng1", PhotonTestSphereAng1);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereAng2", PhotonTestSphereAng2);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereNumShells", PhotonTestSphereNumShells);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereHIIFraction", PhotonTestSphereHIIFraction);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereHeIIFraction", PhotonTestSphereHeIIFraction);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereHeIIIFraction", PhotonTestSphereHeIIIFraction);
+    ret += enzo::read_param_indexed(line, "PhotonTestSphereH2IFraction", PhotonTestSphereH2IFraction);
 
-    ret += sscanf(line, "PhotonTestRefineAtStart = %" ISYM,
-		  &PhotonTestRefineAtStart);
-    ret += sscanf(line, "PhotonTimeStep = %" FSYM,
-		  &dtPhoton);
-    ret += sscanf(line, "PhotonTestOmegaBaryonNow = %" FSYM,
-		  &PhotonTestOmegaBaryonNow);
-    ret += sscanf(line, "PhotonTestInitialFractionHII = %" FSYM,
-		  &PhotonTestInitialFractionHII);
-    ret += sscanf(line, "PhotonTestInitialFractionHeII = %" FSYM,
-		  &PhotonTestInitialFractionHeII);
-    ret += sscanf(line, "PhotonTestInitialFractionHeIII = %" FSYM,
-		  &PhotonTestInitialFractionHeIII);
-    ret += sscanf(line, "PhotonTestInitialFractionHM = %" FSYM,
-		  &PhotonTestInitialFractionHM);
-    ret += sscanf(line, "PhotonTestInitialFractionH2I = %" FSYM,
-		  &PhotonTestInitialFractionH2I);
-    ret += sscanf(line, "PhotonTestInitialFractionH2II = %" FSYM,
-		  &PhotonTestInitialFractionH2II);
+    ret += enzo::read_param(line, "PhotonTestRefineAtStart", PhotonTestRefineAtStart);
+    ret += enzo::read_param(line, "PhotonTimeStep", dtPhoton);
+    ret += enzo::read_param(line, "PhotonTestOmegaBaryonNow", PhotonTestOmegaBaryonNow);
+    ret += enzo::read_param(line, "PhotonTestInitialFractionHII", PhotonTestInitialFractionHII);
+    ret += enzo::read_param(line, "PhotonTestInitialFractionHeII", PhotonTestInitialFractionHeII);
+    ret += enzo::read_param(line, "PhotonTestInitialFractionHeIII", PhotonTestInitialFractionHeIII);
+    ret += enzo::read_param(line, "PhotonTestInitialFractionHM", PhotonTestInitialFractionHM);
+    ret += enzo::read_param(line, "PhotonTestInitialFractionH2I", PhotonTestInitialFractionH2I);
+    ret += enzo::read_param(line, "PhotonTestInitialFractionH2II", PhotonTestInitialFractionH2II);
 
     /* if the line is suspicious, issue a warning */
 
@@ -302,7 +241,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
 	(strstr(line, "PhotonTest") && (strstr(line, "Source") == NULL) 
 	 && line[0] != '#'))
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	fprintf(stderr, "warning0: %" ISYM", the following parameter line was not interpreted:\n%s\n", ret, line);
+	enzo::print(stderr, "warning0: {}, the following parameter line was not interpreted:\n{}\n", ret, line);
     
   } // end input from parameter file
 
@@ -561,62 +500,37 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "PhotonTestNumberOfSpheres    = %" ISYM"\n",
-	    PhotonTestNumberOfSpheres);
-    fprintf(Outfptr, "PhotonTestRefineAtStart      = %" ISYM"\n",
-	    PhotonTestRefineAtStart);
-    fprintf(Outfptr, "PhotonTestUseParticles       = %" ISYM"\n",
-	    PhotonTestUseParticles);
-    fprintf(Outfptr, "PhotonTestUseColour          = %" ISYM"\n",
-	    PhotonTestUseColour);
-    fprintf(Outfptr, "PhotonTestInitialTemperature = %" FSYM"\n",
-	    PhotonTestInitialTemperature);
-    fprintf(Outfptr, "PhotonTestUniformVelocity    = %" FSYM" %" FSYM" %" FSYM"\n",
-	    PhotonTestUniformVelocity[0], PhotonTestUniformVelocity[1],
-	    PhotonTestUniformVelocity[2]);
+    enzo::print(Outfptr, "PhotonTestNumberOfSpheres    = {}\n", PhotonTestNumberOfSpheres);
+    enzo::print(Outfptr, "PhotonTestRefineAtStart      = {}\n", PhotonTestRefineAtStart);
+    enzo::print(Outfptr, "PhotonTestUseParticles       = {}\n", PhotonTestUseParticles);
+    enzo::print(Outfptr, "PhotonTestUseColour          = {}\n", PhotonTestUseColour);
+    enzo::print(Outfptr, "PhotonTestInitialTemperature = {:f}\n", PhotonTestInitialTemperature);
+    enzo::print(Outfptr, "PhotonTestUniformVelocity    = {:f} {:f} {:f}\n", PhotonTestUniformVelocity[0], PhotonTestUniformVelocity[1], PhotonTestUniformVelocity[2]);
     for (sphere = 0; sphere < PhotonTestNumberOfSpheres; sphere++) {
-      fprintf(Outfptr, "PhotonTestSphereType[%" ISYM"] = %" ISYM"\n", sphere,
-	      PhotonTestSphereType[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereConstantPressure[%" ISYM"] = %" ISYM"\n", sphere,
-	      PhotonTestSphereConstantPressure[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereSmoothSurface[%" ISYM"] = %" ISYM"\n", sphere,
-	      PhotonTestSphereSmoothSurface[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereSmoothRadius[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) PhotonTestSphereSmoothRadius[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereRadius[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) PhotonTestSphereRadius[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereCoreRadius[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) PhotonTestSphereCoreRadius[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereDensity[%" ISYM "] = %" FSYM "\n", sphere,
-	      PhotonTestSphereDensity[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereTemperature[%" ISYM "] = %" FSYM "\n", sphere,
-	      PhotonTestSphereTemperature[sphere]);
-      fprintf(Outfptr, "PhotonTestSpherePosition[%" ISYM "] = ", sphere);
+      enzo::print(Outfptr, "PhotonTestSphereType[{}] = {}\n", sphere, PhotonTestSphereType[sphere]);
+      enzo::print(Outfptr, "PhotonTestSphereConstantPressure[{}] = {}\n", sphere, PhotonTestSphereConstantPressure[sphere]);
+      enzo::print(Outfptr, "PhotonTestSphereSmoothSurface[{}] = {}\n", sphere, PhotonTestSphereSmoothSurface[sphere]);
+      enzo::print(Outfptr, "PhotonTestSphereSmoothRadius[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereSmoothRadius[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereRadius[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereRadius[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereCoreRadius[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereCoreRadius[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereDensity[{}] = {:f}\n", sphere, PhotonTestSphereDensity[sphere]);
+      enzo::print(Outfptr, "PhotonTestSphereTemperature[{}] = {:f}\n", sphere, PhotonTestSphereTemperature[sphere]);
+      enzo::print(Outfptr, "PhotonTestSpherePosition[{}] = ", sphere);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank,
 			PhotonTestSpherePosition[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereVelocity[%" ISYM "] = ", sphere);
+      enzo::print(Outfptr, "PhotonTestSphereVelocity[{}] = ", sphere);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank,
 			PhotonTestSphereVelocity[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereHIIFraction[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) PhotonTestSphereHIIFraction[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereHeIIFraction[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) PhotonTestSphereHeIIFraction[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereHeIIIFraction[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) PhotonTestSphereHeIIIFraction[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereH2IFraction[%" ISYM "] = %" GOUTSYM "\n", sphere,
-	      (FLOAT) PhotonTestSphereH2IFraction[sphere]);
-      fprintf(Outfptr, "PhotonTestFracKeplerianRot[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) PhotonTestFracKeplerianRot[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereTurbulence[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) PhotonTestSphereTurbulence[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereCutOff[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) PhotonTestSphereCutOff[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereAng1[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) PhotonTestSphereAng1[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereAng2[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) PhotonTestSphereAng2[sphere]);
-      fprintf(Outfptr, "PhotonTestSphereNumShells[%" ISYM"] = %" ISYM"\n\n", sphere,
-              PhotonTestSphereNumShells[sphere]);
+      enzo::print(Outfptr, "PhotonTestSphereHIIFraction[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereHIIFraction[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereHeIIFraction[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereHeIIFraction[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereHeIIIFraction[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereHeIIIFraction[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereH2IFraction[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereH2IFraction[sphere]));
+      enzo::print(Outfptr, "PhotonTestFracKeplerianRot[{}] = {}\n", sphere, enzo::full_prec(PhotonTestFracKeplerianRot[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereTurbulence[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereTurbulence[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereCutOff[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereCutOff[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereAng1[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereAng1[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereAng2[{}] = {}\n", sphere, enzo::full_prec(PhotonTestSphereAng2[sphere]));
+      enzo::print(Outfptr, "PhotonTestSphereNumShells[{}] = {}\n\n", sphere, PhotonTestSphereNumShells[sphere]);
     }
   }
   } // ENDIF !Reinitialize

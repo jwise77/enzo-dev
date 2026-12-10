@@ -125,8 +125,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
  
   /* Open output file. */
  
-  sprintf(ProfileName, "%s.L%1.1" ISYM ".%4.4" ISYM, "SphericalInfallProfile", level,
-	  SphericalInfallGetProfileNumber);
+  enzo::format_to_buf(ProfileName, "{}.L{:01d}.{:04d}", "SphericalInfallProfile", level, SphericalInfallGetProfileNumber);
  
   if (level >= SphericalInfallGetProfileLowestLevel) {
     SphericalInfallGetProfileLowestLevel = level;
@@ -144,13 +143,10 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
   }
  
   if ((fptr = fopen(SphericalInfallReportName, mode)) == FAIL) {
-    ENZO_VFAIL("Error opening %s.\n", SphericalInfallReportName)
+    ENZO_VFAIL_FMT("Error opening {}.\n", SphericalInfallReportName)
   }
  
-  fprintf(fptr, "# l %" ISYM " t = %" PSYM " L = %g %g %g %g d(max) = %g S(min) = %g v_dmax = %g div_v_max = %g  dt/dt_divv = %g\n",
-	  level, Time,
-	  AngularMomentum[0], AngularMomentum[1], AngularMomentum[2], LMod,
-	  MaxDens, MinEntropy, MaxDensVel, MaxDivVel, MaxDivVel*dtFixed);
+  enzo::print(fptr, "# l {} t = {:f} L = {:g} {:g} {:g} {:g} d(max) = {:g} S(min) = {:g} v_dmax = {:g} div_v_max = {:g}  dt/dt_divv = {:g}\n", level, Time, AngularMomentum[0], AngularMomentum[1], AngularMomentum[2], LMod, MaxDens, MinEntropy, MaxDensVel, MaxDivVel, MaxDivVel*dtFixed);
 //	  MaxVel[0], MaxVel[1], MaxVel[2], MinVel[0], MinVel[1], MinVel[2]);
  
   /* Find center index. */
@@ -170,11 +166,11 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
 
     int Offset = GridDimension[0]*(Index[1] + Index[2]*GridDimension[1]);
     for (i = Index[0]; i < GridDimension[0]; i++) {
-      fprintf(fptr, "%" PSYM " ", CellLeftEdge[0][i] + 0.5*CellWidth[0][i] -
+      enzo::print(fptr, "{:f} ", CellLeftEdge[0][i] + 0.5*CellWidth[0][i] -
 	                   SphericalInfallCenter[0]);
       for (n = 0; n < NumberOfBaryonFields; n++)
-	fprintf(fptr, "%e ", BaryonField[n][i + Offset]);
-      fprintf(fptr, "\n");
+	enzo::print(fptr, "{:e} ", BaryonField[n][i + Offset]);
+      enzo::print(fptr, "\n");
     }
   }
  

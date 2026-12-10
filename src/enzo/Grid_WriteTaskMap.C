@@ -41,7 +41,7 @@ int grid::WriteTaskMap(FILE *fptr, char *base_name, int grid_id)
 */
 
   if ( this->ProcessorNumber == MyProcessorNumber )
-    fprintf(fptr, "Grid %8" ISYM"  PN %8" ISYM"\n", grid_id, MyProcessorNumber);
+    enzo::print(fptr, "Grid {:8d}  PN {:8d}\n", grid_id, MyProcessorNumber);
 
   return SUCCESS;
  

@@ -334,8 +334,7 @@ int SendAllBaryonFields = FALSE;
     if (MyProcessorNumber == FromProcessor) {
 #ifdef MPI_INSTRUMENTATION
       if (traceMPI) 
-	fprintf(tracePtr, "CRR RF: Sending %" ISYM" floats from %" ISYM" to %" ISYM"\n", 
-		TransferSize, FromProcessor, ProcessorNumber);
+	enzo::print(tracePtr, "CRR RF: Sending {} floats from {} to {}\n", TransferSize, FromProcessor, ProcessorNumber);
 #endif
       CommunicationBufferedSend(buffer, TransferSize, DataType, ProcessorNumber, 
 				0, MPI_COMM_WORLD, BUFFER_IN_PLACE);

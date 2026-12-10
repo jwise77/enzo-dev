@@ -205,13 +205,11 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
     NFWSigma[i] = sqrt(kboltz * NFWTemp[i] / (mu * mh));  // in cm/s
     float mean_overdensity = 3.0*SphereDensity[sphere] / (x1*x1*x1) *
       (log(1.0+x1) - x1/(x1+1.0));
-    fprintf(fptr, "%" ISYM" %" GOUTSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", i, NFWRadius[i], 
-	    NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i],
-	    mean_overdensity);
+    enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]), NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i], mean_overdensity);
     if (mean_overdensity > 200 && m200 == 0)
       m200 = NFWMass[i];
   }
-  fprintf(fptr, "#m200 = %" GSYM"\n", m200);
+  enzo::print(fptr, "#m200 = {:g}\n", m200);
   fclose(fptr);
 
   /* Loop over the set-up twice, once to count the particles, the second
@@ -310,9 +308,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
       case 1:
 	SphereMass = (4*pi/3.0)*POW((SphereRadius[sphere]*LengthUnits), 3) *
 	  (SphereDensity[sphere]*DensityUnits);
-	printf("mass = %" GSYM ", lunit = %" GSYM ", dunit = %" GSYM ", rho = %" GSYM ", r = %" GOUTSYM "\n",
-	       SphereMass, LengthUnits, DensityUnits, SphereDensity[sphere],
-	       SphereRadius[sphere]);
+	enzo::print("mass = {:g}, lunit = {:g}, dunit = {:g}, rho = {:g}, r = {}\n", SphereMass, LengthUnits, DensityUnits, SphereDensity[sphere], enzo::full_prec(SphereRadius[sphere]));
 	break;
 
       case 3:
@@ -351,8 +347,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 	break;
 
       case 7:
-	printf("PointSourceGravityConstant[P%" ISYM"][0] = %" GSYM"\n", MyProcessorNumber,
-	       PointSourceGravityConstant);
+	enzo::print("PointSourceGravityConstant[P{}][0] = {:g}\n", MyProcessorNumber, PointSourceGravityConstant);
 	if (level == 0)
 	  SphereMass = PointSourceGravityConstant * SolarMass;
 	else
@@ -361,8 +356,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 	// Convert to code units (accel = vel^2 = 1 at dr = 1)
 	PointSourceGravityConstant = GravConst * SphereMass / 
 	  (LengthUnits*VelocityUnits*VelocityUnits);
-	printf("PointSourceGravityConstant[P%" ISYM"][1] = %" GSYM"\n", MyProcessorNumber,
-	       PointSourceGravityConstant);
+	enzo::print("PointSourceGravityConstant[P{}][1] = {:g}\n", MyProcessorNumber, PointSourceGravityConstant);
 	break;
 
       case 8:
@@ -377,8 +371,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
       // Circumbinary BH accretion disk (Lippai et al. 2008)
       case 9:
-	printf("PointSourceGravityConstant[P%" ISYM"][0] = %" GSYM"\n", MyProcessorNumber,
-	       PointSourceGravityConstant);
+	enzo::print("PointSourceGravityConstant[P{}][0] = {:g}\n", MyProcessorNumber, PointSourceGravityConstant);
 	if (level == 0)
 	  SphereMass = PointSourceGravityConstant * SolarMass;
 	else
@@ -387,8 +380,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 	// Convert to code units (accel = vel^2 = 1 at dr = 1)
 	PointSourceGravityConstant = GravConst * SphereMass / 
 	  (LengthUnits*VelocityUnits*VelocityUnits);
-	printf("PointSourceGravityConstant[P%" ISYM"][1] = %" GSYM"\n", MyProcessorNumber,
-	       PointSourceGravityConstant);
+	enzo::print("PointSourceGravityConstant[P{}][1] = {:g}\n", MyProcessorNumber, PointSourceGravityConstant);
 
 	BHMass = SphereMass / SolarMass;  // in solar masses
 	SchwarzschildRadius = 2.0 * GravConst * SphereMass / 
@@ -402,18 +394,13 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 	ThickenTransitionRadius = 1.9e3 * SchwarzschildRadius * 
 	  POW((BHMass/1e6), 2.0/21) / LengthUnits;
 	CavityRadius /= LengthUnits;
-	printf("cgs: %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", SchwarzschildRadius, 
-	       CavityRadius*LengthUnits, InnerDensity*DensityUnits, 
-	       InnerTemperature, ThickenTransitionRadius*LengthUnits,
-	       InnerScaleHeight*LengthUnits);
-	printf("code: %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", SchwarzschildRadius/LengthUnits, 
-	       CavityRadius, InnerDensity, InnerTemperature, 
-	       ThickenTransitionRadius, InnerScaleHeight);
+	enzo::print("cgs: {:g} {:g} {:g} {:g} {:g} {:g}\n", SchwarzschildRadius, CavityRadius*LengthUnits, InnerDensity*DensityUnits, InnerTemperature, ThickenTransitionRadius*LengthUnits, InnerScaleHeight*LengthUnits);
+	enzo::print("code: {:g} {:g} {:g} {:g} {:g} {:g}\n", SchwarzschildRadius/LengthUnits, CavityRadius, InnerDensity, InnerTemperature, ThickenTransitionRadius, InnerScaleHeight);
 	break;
 
       } // ENDSWITCH SphereType
       
-      printf("\nSphere Mass (M_sun): %" FSYM"\n", SphereMass/SolarMass);
+      enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass/SolarMass);
       VelocityKep = sqrt(GravConst*SphereMass/(SphereRadius[sphere]*(LengthUnits)));
 
       if (SphereFracKeplerianRot[sphere] > 0) {
@@ -423,15 +410,15 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
       } else
 	SphereRotationalPeriod[sphere] = 0.0;
 
-      printf("\nKeplerian Rotation Period (s): %" GSYM"\n", SphereRotationalPeriod[sphere] 
+      enzo::print("\nKeplerian Rotation Period (s): {:g}\n", SphereRotationalPeriod[sphere] 
 	     * SphereFracKeplerianRot[sphere]*TimeUnits);
-      printf("\nSphere Rotation Period (s): %" GSYM"\n", SphereRotationalPeriod[sphere]
+      enzo::print("\nSphere Rotation Period (s): {:g}\n", SphereRotationalPeriod[sphere]
 	     * TimeUnits);
 
       // Calculate speed of sound for this sphere
       VelocitySound[sphere] = sqrt((SphereTemperature[sphere] * Gamma * kboltz) / 
 				   (mu * mh)) / VelocityUnits;
-      printf("\nVelocitySound (cm s^-1): %" GSYM"\n", VelocitySound[sphere] * 
+      enzo::print("\nVelocitySound (cm s^-1): {:g}\n", VelocitySound[sphere] * 
 	     VelocityUnits);
 
     } // ENDFOR sphere
@@ -1015,8 +1002,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
   } // end loop SetupLoopCount
 
   if (SphereUseParticles && debug)
-    printf("CollapseTestInitialize: NumberOfParticles = %" ISYM"\n", 
-	   NumberOfParticles);
+    enzo::print("CollapseTestInitialize: NumberOfParticles = {}\n", NumberOfParticles);
 
   return SUCCESS;
 }

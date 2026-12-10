@@ -104,8 +104,8 @@ int grid::TransportPhotonPackages(int level, int finest_level,
       count++;
       PP=PP->NextPackage;
     }
-    fprintf(stdout, "TransportPhotonPackage: done initializing.\n");
-    fprintf(stdout, "[%" ISYM "] counted %" ISYM" packages\n", this->ID, count);
+    enzo::print(stdout, "TransportPhotonPackage: done initializing.\n");
+    enzo::print(stdout, "[{}] counted {} packages\n", this->ID, count);
   }
 
   /* If requested, make vertex centered field (only when it doesn't
@@ -115,8 +115,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
     for (i = 0; i < NumberOfBaryonFields; i++)
       if (FieldsToInterpolate[i] == TRUE)
 	if (this->ComputeVertexCenteredField(i) == FAIL) {
-	  ENZO_VFAIL("Error in grid->ComputeVertexCenteredField "
-		  "(field %" ISYM").\n", i)
+	  ENZO_VFAIL_FMT("Error in grid->ComputeVertexCenteredField (field {}).\n", i)
 	}
 
   /* Calculate minimum photon flux before a ray is deleted */
@@ -156,8 +155,8 @@ int grid::TransportPhotonPackages(int level, int finest_level,
     (clight * RadiativeTransferPropagationSpeedFraction); 
   FLOAT EndTime;
  if (MYPROC && DEBUG) {
-   printf("RadiativeTransferRayMaximumLength = %g\t  RadiativeTransferPropagationSpeedFraction= %g\n",  RadiativeTransferRayMaximumLength, RadiativeTransferPropagationSpeedFraction);
-   printf("LightCrossingTime = %f\n", LightCrossingTime);
+   enzo::print("RadiativeTransferRayMaximumLength = {:g}\t  RadiativeTransferPropagationSpeedFraction= {:g}\n", RadiativeTransferRayMaximumLength, RadiativeTransferPropagationSpeedFraction);
+   enzo::print("LightCrossingTime = {:f}\n", LightCrossingTime);
  }
   if (RadiativeTransferAdaptiveTimestep)
     EndTime = PhotonTime+LightCrossingTime;
@@ -166,14 +165,14 @@ int grid::TransportPhotonPackages(int level, int finest_level,
 
   while (PP != NULL) {
     if (PP->PreviousPackage == NULL)
-      printf("Bad package.\n");
+      enzo::print("Bad package.\n");
     DeleteMe = FALSE;
     PauseMe = FALSE;
     MoveToGrid = NULL;
     AdvancePhotonPointer = TRUE;
     if (MYPROC && DEBUG) {
       if(prev_type != PP->Type) {
-	fprintf(stdout, "%s: Radiation type = %" ISYM "\n", __FUNCTION__, PP->Type);
+	enzo::print(stdout, "{}: Radiation type = {}\n", __FUNCTION__, PP->Type);
 	prev_type = PP->Type;
       }
     }
@@ -196,12 +195,10 @@ int grid::TransportPhotonPackages(int level, int finest_level,
     }
 
     if (DEBUG > 1) 
-      fprintf(stdout, "photon #%" ISYM" %p %p %p\n",
-	      tcount,  PP,  PhotonPackages, 
-	      MoveToGrid); 
+      enzo::print(stdout, "photon #{} {:p} {:p} {:p}\n", tcount, static_cast<const void*>(PP), static_cast<const void*>(PhotonPackages), static_cast<const void*>(MoveToGrid)); 
 
     if (PauseMe == TRUE) {
-      if (DEBUG > 1) fprintf(stdout, "paused photon %p\n", PP);
+      if (DEBUG > 1) enzo::print(stdout, "paused photon {:p}\n", static_cast<const void*>(PP));
       this->RegridPausedPhotonPackage(&PP, ParentGrid, &MoveToGrid, DeltaLevel,
 				      DeleteMe, DomainWidth, LightSpeed);
 
@@ -216,7 +213,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
     }
 
     if (DeleteMe == TRUE) {
-      if (DEBUG > 1) fprintf(stdout, "delete photon %p\n", PP);
+      if (DEBUG > 1) enzo::print(stdout, "delete photon {:p}\n", static_cast<const void*>(PP));
       dcount++;
       PP = DeletePhotonPackage(PP);
       MoveToGrid = NULL;
@@ -224,11 +221,8 @@ int grid::TransportPhotonPackages(int level, int finest_level,
 
     if (MoveToGrid != NULL) {
       if (DEBUG > 1) {
-	fprintf(stdout, "moving photon from %p to %p\n", 
-		 CurrentGrid,  MoveToGrid);
-	fprintf(stdout, "moving photon %p %p %p %p\n", 
-		 PP,  PP->PreviousPackage, 
-		 PP->NextPackage,  PhotonPackages);
+	enzo::print(stdout, "moving photon from {:p} to {:p}\n", static_cast<const void*>(CurrentGrid), static_cast<const void*>(MoveToGrid));
+	enzo::print(stdout, "moving photon {:p} {:p} {:p} {:p}\n", static_cast<const void*>(PP), static_cast<const void*>(PP->PreviousPackage), static_cast<const void*>(PP->NextPackage), static_cast<const void*>(PhotonPackages));
       }
       ListOfPhotonsToMove *NewEntry = new ListOfPhotonsToMove;
       NewEntry->NextPackageToMove = (*PhotonsToMove)->NextPackageToMove;
@@ -246,8 +240,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
       if (NewEntry->ToProcessor >= NumberOfProcessors ||
 	  NewEntry->ToProcessor < 0) {
 	PP->PrintInfo();
-	ENZO_VFAIL("Grid %" ISYM ", Invalid ToProcessor P%" ISYM "", GridNum, 
-		   NewEntry->ToProcessor)
+	ENZO_VFAIL_FMT("Grid {}, Invalid ToProcessor P{}", GridNum, NewEntry->ToProcessor)
       }
 
       if (PP->PreviousPackage != NULL) 
@@ -263,9 +256,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
   } // ENDWHILE photons
 
   if (DEBUG)
-    fprintf(stdout, "grid::TransportPhotonPackage[%" ISYM "]: "
-	    "transported %" ISYM" deleted %" ISYM" paused %" ISYM" moved %" ISYM"\n",
-	    this->ID, tcount, dcount, pcount, trcount);
+    enzo::print(stdout, "grid::TransportPhotonPackage[{}]: transported {} deleted {} paused {} moved {}\n", this->ID, tcount, dcount, pcount, trcount);
   NumberOfPhotonPackages -= dcount;
 
 #ifdef UNUSED
@@ -288,27 +279,9 @@ int grid::TransportPhotonPackages(int level, int finest_level,
   // Debug xyz-axis for a unigrid 64^3 with a source in the corner.
 #define NO_DEBUG_AXES
 #ifdef DEBUG_AXES
-  printf("PHDebug(x): kph= %" GSYM" %" GSYM" %" GSYM", Nph = %" GSYM" %" GSYM" %" GSYM"\n, HI = %" GSYM" %" GSYM" %" GSYM"\n",
-	 BaryonField[kphHINum][14914], BaryonField[kphHINum][14915], 
-	 BaryonField[kphHINum][14916], 
-	 BaryonField[kphHeIINum][14914], BaryonField[kphHeIINum][14915], 
-	 BaryonField[kphHeIINum][14916], 
-	 BaryonField[HINum][14914], BaryonField[HINum][14915], 
-	 BaryonField[HINum][14916]);
-  printf("PHDebug(y): kph= %" GSYM" %" GSYM" %" GSYM", Nph = %" GSYM" %" GSYM" %" GSYM"\n, HI = %" GSYM" %" GSYM" %" GSYM"\n",
-	 BaryonField[kphHINum][14983], BaryonField[kphHINum][15053], 
-	 BaryonField[kphHINum][15123], 
-	 BaryonField[kphHeIINum][14983], BaryonField[kphHeIINum][15053], 
-	 BaryonField[kphHeIINum][15123], 
-	 BaryonField[HINum][14983], BaryonField[HINum][15053], 
-	 BaryonField[HINum][15123]);
-  printf("PHDebug(z): kph= %" GSYM" %" GSYM" %" GSYM", Nph = %" GSYM" %" GSYM" %" GSYM"\n, HI = %" GSYM" %" GSYM" %" GSYM"\n",
-	 BaryonField[kphHINum][19813], BaryonField[kphHINum][24713], 
-	 BaryonField[kphHINum][29613], 
-	 BaryonField[kphHeIINum][19813], BaryonField[kphHeIINum][24713], 
-	 BaryonField[kphHeIINum][29613], 
-	 BaryonField[HINum][19813], BaryonField[HINum][24713], 
-	 BaryonField[HINum][29613]);
+  enzo::print("PHDebug(x): kph= {:g} {:g} {:g}, Nph = {:g} {:g} {:g}\n, HI = {:g} {:g} {:g}\n", BaryonField[kphHINum][14914], BaryonField[kphHINum][14915], BaryonField[kphHINum][14916], BaryonField[kphHeIINum][14914], BaryonField[kphHeIINum][14915], BaryonField[kphHeIINum][14916], BaryonField[HINum][14914], BaryonField[HINum][14915], BaryonField[HINum][14916]);
+  enzo::print("PHDebug(y): kph= {:g} {:g} {:g}, Nph = {:g} {:g} {:g}\n, HI = {:g} {:g} {:g}\n", BaryonField[kphHINum][14983], BaryonField[kphHINum][15053], BaryonField[kphHINum][15123], BaryonField[kphHeIINum][14983], BaryonField[kphHeIINum][15053], BaryonField[kphHeIINum][15123], BaryonField[HINum][14983], BaryonField[HINum][15053], BaryonField[HINum][15123]);
+  enzo::print("PHDebug(z): kph= {:g} {:g} {:g}, Nph = {:g} {:g} {:g}\n, HI = {:g} {:g} {:g}\n", BaryonField[kphHINum][19813], BaryonField[kphHINum][24713], BaryonField[kphHINum][29613], BaryonField[kphHeIINum][19813], BaryonField[kphHeIINum][24713], BaryonField[kphHeIINum][29613], BaryonField[HINum][19813], BaryonField[HINum][24713], BaryonField[HINum][29613]);
 #endif /* DEBUG_AXES */
 	 
   return SUCCESS;

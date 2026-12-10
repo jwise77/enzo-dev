@@ -92,8 +92,7 @@ int grid::DrivenFlowInitializeGrid(float DrivenFlowDensity,
     for (int i = 0; i < size; i++) {
       BaryonField[ieint][i] = Energy;
     }
-  printf("DrivenFlowInitializeGrid %" FSYM" %" FSYM" %" FSYM" %" FSYM"\n",
-    DrivenFlowDensity,DrivenFlowPressure,Gamma,Energy);
+  enzo::print("DrivenFlowInitializeGrid {:f} {:f} {:f} {:f}\n", DrivenFlowDensity, DrivenFlowPressure, Gamma, Energy);
   
   if (HydroMethod == MHD_RK) {
       for (int i = 0; i < size; i++) {

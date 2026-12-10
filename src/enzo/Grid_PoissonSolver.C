@@ -122,7 +122,7 @@ int grid::PoissonSolver(int level)
   }
 
   if (monopoleDensity<PoissonDivergenceCleaningThreshold){
-    if (debug) printf("Monopole Density %g < %g\n", monopoleDensity, PoissonDivergenceCleaningThreshold);
+    if (debug) enzo::print("Monopole Density {:g} < {:g}\n", monopoleDensity, PoissonDivergenceCleaningThreshold);
     return SUCCESS;
   }
 //  else
@@ -518,15 +518,14 @@ int grid::PoissonSolverSOR2()
       if (sumerror>0.00001) notconverge=true;
 	  
       if (debug&& counter%maxdim== maxdim-1) 
-	 if (debug) printf("Div Cleaning %" ISYM " Iterations, Error %f\n", 
-		counter, sumerror);
+	 if (debug) enzo::print("Div Cleaning {} Iterations, Error {:f}\n", counter, sumerror);
       //  if (counter%2== 1) printf(stderr, "Div Cleaning %" ISYM " Iterations, Error %f\n", counter, sumerror);
 
 
 
   }
   
-  if (debug) printf(stderr, "Div Cleaning Takes %" ISYM " Steps\n", counter);
+  if (debug) enzo::print(stderr, "Div Cleaning Takes {} Steps\n", counter);
 
 #endif  
     
@@ -687,7 +686,7 @@ int grid::PrintToScreenBoundaries(float *field, const char *display, int directi
 //       return SUCCESS;}
 
   if (ProcessorNumber != MyProcessorNumber) {
-    printf("PrintToScreen wrong processor %" ISYM " Proc != %" ISYM " MyProc \n", ProcessorNumber, MyProcessorNumber);
+    enzo::print("PrintToScreen wrong processor {} Proc != {} MyProc \n", ProcessorNumber, MyProcessorNumber);
     return SUCCESS;
   }
 
@@ -724,11 +723,11 @@ int grid::PrintToScreenBoundaries(float *field, const char *display, int directi
   }
 
    if (fail){
-    printf("\n\n\n\n");
-    printf("%s\n", display); 	  
-    printf("Grid Edges %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n", GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
-    printf( "\n\n*******Processor # %" ISYM " ********\n", ProcessorNumber);
-    printf( "\n\n*******Displaying Data (Slice in %" ISYM " on cell %" ISYM ") (TopGrid %d)  ********\n", direction, slice, isTopGrid() );
+    enzo::print("\n\n\n\n");
+    enzo::print("{}\n", display); 	  
+    enzo::print("Grid Edges {} {} {}\n", enzo::full_prec(GridLeftEdge[0]), enzo::full_prec(GridLeftEdge[1]), enzo::full_prec(GridLeftEdge[2]));
+    enzo::print("\n\n*******Processor # {} ********\n", ProcessorNumber);
+    enzo::print("\n\n*******Displaying Data (Slice in {} on cell {}) (TopGrid {})  ********\n", direction, slice, isTopGrid());
     
     
     int ind1 = 1, ind2 = 2;
@@ -750,10 +749,10 @@ int grid::PrintToScreenBoundaries(float *field, const char *display, int directi
 
 	 index=ijk[0]+ijk[1]*(GridDimension[0])+ ijk[2]*(GridDimension[0])*(GridDimension[1]);
 	 //printf( "%2.1E \t", field[index]);
-	 printf( "%.4g \t", field[index]);
+	 enzo::print("{:.4g} \t", field[index]);
 	 //printf( "%" ISYM "\t%" ISYM "\t%g\t1.0\t1.0\n", ijk[ind1],ijk[ind2], field[index]);
        }
-      printf( "\n");
+      enzo::print("\n");
      }
     
    
@@ -797,7 +796,7 @@ int grid::PrintToScreenBoundaries(){
 
  
   for (int i=0; i< NumberOfBaryonFields; i++){
-    printf("\n\n\n\n\n\n-------------Displaying %" ISYM " (%" ISYM ")\n", FieldType[i], i);
+    enzo::print("\n\n\n\n\n\n-------------Displaying {} ({})\n", FieldType[i], i);
     PrintToScreenBoundaries(OldBaryonField[i], "old", 1, NumberOfGhostZones, 0, 0.0);
     PrintToScreenBoundaries(BaryonField[i], "new", 1, NumberOfGhostZones, 0, 0.0);
     PrintToScreenBoundaries(OldBaryonField[i], "old", 0, NumberOfGhostZones, 0, 0.0);

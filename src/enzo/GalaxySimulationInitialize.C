@@ -87,7 +87,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
   /* make sure it is 3D */
   
   if (MetaData.TopGridRank != 3) {
-    ENZO_VFAIL("Cannot do GalaxySimulation in %" ISYM" dimension(s)\n", MetaData.TopGridRank)
+    ENZO_VFAIL_FMT("Cannot do GalaxySimulation in {} dimension(s)\n", MetaData.TopGridRank)
   }
 
   /* set default parameters */
@@ -194,96 +194,54 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
     
     ret = 0;
    
-    ret += sscanf(line, "GalaxySimulationRefineAtStart = %" ISYM,
-		  &GalaxySimulationRefineAtStart);
-    ret += sscanf(line, "GalaxySimulationUseMetallicityField = %" ISYM,
-		  &GalaxySimulationUseMetallicityField);
-    ret += sscanf(line, "GalaxySimulationInitialTemperature = %lf",
-		  &GalaxySimulationInitialTemperature);
-    ret += sscanf(line, "GalaxySimulationUniformDensity = %lf",
-		  &GalaxySimulationUniformDensity);
-    ret += sscanf(line, "GalaxySimulationUniformVelocity = %lf %lf %lf",
-                  &GalaxySimulationUniformVelocity[0], &GalaxySimulationUniformVelocity[1],
-                  &GalaxySimulationUniformVelocity[2]);
-    ret += sscanf(line, "GalaxySimulationDiskRadius = %lf",
-		  &GalaxySimulationDiskRadius);
-    ret += sscanf(line, "GalaxySimulationGalaxyMass = %lf",
-		  &GalaxySimulationGalaxyMass);
-    ret += sscanf(line, "GalaxySimulationGasMass = %lf",
-		  &GalaxySimulationGasMass);
-    ret += sscanf(line, "GalaxySimulationCR = %lf",
-		  &GalaxySimulationCR);
-    ret += sscanf(line, "GalaxySimulationDiskPosition = %" PSYM " %" PSYM " %" PSYM,
-		  &GalaxySimulationDiskPosition[0],
-		  &GalaxySimulationDiskPosition[1],
-		  &GalaxySimulationDiskPosition[2]);
-    ret += sscanf(line, "GalaxySimulationDiskScaleHeightz = %lf",
-		  &GalaxySimulationDiskScaleHeightz);
-    ret += sscanf(line, "GalaxySimulationDiskScaleHeightR = %lf",
-		  &GalaxySimulationDiskScaleHeightR);
-    ret += sscanf(line, "GalaxySimulationTruncationRadius = %lf",
-		  &GalaxySimulationTruncationRadius);
-    ret += sscanf(line, "GalaxySimulationDiskDensityCap = %lf",
-		  &GalaxySimulationDiskDensityCap);    
-    ret += sscanf(line, "GalaxySimulationDarkMatterConcentrationParameter = %lf",
-		  &GalaxySimulationDarkMatterConcentrationParameter);
-    ret += sscanf(line, "GalaxySimulationDiskTemperature = %lf",
-		  &GalaxySimulationDiskTemperature);
-    ret += sscanf(line, "GalaxySimulationDiskPressureBalance = %" ISYM,
-      &GalaxySimulationDiskPressureBalance);
-    ret += sscanf(line, "GalaxySimulationEquilibrateChem = %lf",
-		  &GalaxySimulationEquilibrateChem);
-    if (sscanf(line, "GalaxySimulationEquilibriumFile = %s", filename_holder) == 1) {
+    ret += enzo::read_param(line, "GalaxySimulationRefineAtStart", GalaxySimulationRefineAtStart);
+    ret += enzo::read_param(line, "GalaxySimulationUseMetallicityField", GalaxySimulationUseMetallicityField);
+    ret += enzo::read_param(line, "GalaxySimulationInitialTemperature", GalaxySimulationInitialTemperature);
+    ret += enzo::read_param(line, "GalaxySimulationUniformDensity", GalaxySimulationUniformDensity);
+    ret += enzo::read_param_array(line, "GalaxySimulationUniformVelocity", GalaxySimulationUniformVelocity, 3);
+    ret += enzo::read_param(line, "GalaxySimulationDiskRadius", GalaxySimulationDiskRadius);
+    ret += enzo::read_param(line, "GalaxySimulationGalaxyMass", GalaxySimulationGalaxyMass);
+    ret += enzo::read_param(line, "GalaxySimulationGasMass", GalaxySimulationGasMass);
+    ret += enzo::read_param(line, "GalaxySimulationCR", GalaxySimulationCR);
+    ret += enzo::read_param_array(line, "GalaxySimulationDiskPosition", GalaxySimulationDiskPosition, 3);
+    ret += enzo::read_param(line, "GalaxySimulationDiskScaleHeightz", GalaxySimulationDiskScaleHeightz);
+    ret += enzo::read_param(line, "GalaxySimulationDiskScaleHeightR", GalaxySimulationDiskScaleHeightR);
+    ret += enzo::read_param(line, "GalaxySimulationTruncationRadius", GalaxySimulationTruncationRadius);
+    ret += enzo::read_param(line, "GalaxySimulationDiskDensityCap", GalaxySimulationDiskDensityCap);    
+    ret += enzo::read_param(line, "GalaxySimulationDarkMatterConcentrationParameter", GalaxySimulationDarkMatterConcentrationParameter);
+    ret += enzo::read_param(line, "GalaxySimulationDiskTemperature", GalaxySimulationDiskTemperature);
+    ret += enzo::read_param(line, "GalaxySimulationDiskPressureBalance", GalaxySimulationDiskPressureBalance);
+    ret += enzo::read_param(line, "GalaxySimulationEquilibrateChem", GalaxySimulationEquilibrateChem);
+    if (enzo::read_param_str(line, "GalaxySimulationEquilibriumFile", filename_holder, MAX_LINE_LENGTH) == 1) {
       strcpy(GalaxySimulationEquilibriumFile, filename_holder);
       ret++;
     }
-    ret += sscanf(line, "GalaxySimulationGasHalo = %" ISYM,
-		  &GalaxySimulationGasHalo);
-    ret += sscanf(line, "GalaxySimulationGasHaloScaleRadius = %lf",
-		  &GalaxySimulationGasHaloScaleRadius);
-    ret += sscanf(line, "GalaxySimulationGasHaloDensity = %lf",
-		  &GalaxySimulationGasHaloDensity);
-    ret += sscanf(line, "GalaxySimulationGasHaloDensity2 = %lf",
-		  &GalaxySimulationGasHaloDensity2);
-    ret += sscanf(line, "GalaxySimulationGasHaloTemperature = %lf",
-		  &GalaxySimulationGasHaloTemperature);
-    ret += sscanf(line, "GalaxySimulationGasHaloAlpha = %lf",
-		  &GalaxySimulationGasHaloAlpha);
-    ret += sscanf(line, "GalaxySimulationGasHaloZeta = %lf",
-		  &GalaxySimulationGasHaloZeta);
-    ret += sscanf(line, "GalaxySimulationGasHaloZeta2 = %lf",
-		  &GalaxySimulationGasHaloZeta2);
-    ret += sscanf(line, "GalaxySimulationGasHaloCoreEntropy = %lf",
-		  &GalaxySimulationGasHaloCoreEntropy);
-    ret += sscanf(line, "GalaxySimulationGasHaloRatio = %lf",
-		  &GalaxySimulationGasHaloRatio);
-    ret += sscanf(line, "GalaxySimulationGasHaloMetallicity = %lf",
-		  &GalaxySimulationGasHaloMetallicity);
-    ret += sscanf(line, "GalaxySimulationGasHaloRotation = %" ISYM,
-		  &GalaxySimulationGasHaloRotation);
-    ret += sscanf(line, "GalaxySimulationGasHaloRotationScaleVelocity = %lf",
-		  &GalaxySimulationGasHaloRotationScaleVelocity);
-    ret += sscanf(line, "GalaxySimulationGasHaloRotationScaleRadius = %lf",
-		  &GalaxySimulationGasHaloRotationScaleRadius);
-    ret += sscanf(line, "GalaxySimulationGasHaloRotationIndex = %lf",
-		  &GalaxySimulationGasHaloRotationIndex);
-    ret += sscanf(line, "GalaxySimulationDiskMetallicityEnhancementFactor = %lf",
-		  &GalaxySimulationDiskMetallicityEnhancementFactor);
-    ret += sscanf(line, "GalaxySimulationInflowTime = %" PSYM,
-		  &GalaxySimulationInflowTime);
-    ret += sscanf(line, "GalaxySimulationInflowDensity = %lf",
-		  &GalaxySimulationInflowDensity);
-    ret += sscanf(line, "GalaxySimulationAngularMomentum = %lf %lf %lf",
-		  &GalaxySimulationAngularMomentum[0],
-		  &GalaxySimulationAngularMomentum[1],
-		  &GalaxySimulationAngularMomentum[2]);
+    ret += enzo::read_param(line, "GalaxySimulationGasHalo", GalaxySimulationGasHalo);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloScaleRadius", GalaxySimulationGasHaloScaleRadius);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloDensity", GalaxySimulationGasHaloDensity);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloDensity2", GalaxySimulationGasHaloDensity2);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloTemperature", GalaxySimulationGasHaloTemperature);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloAlpha", GalaxySimulationGasHaloAlpha);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloZeta", GalaxySimulationGasHaloZeta);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloZeta2", GalaxySimulationGasHaloZeta2);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloCoreEntropy", GalaxySimulationGasHaloCoreEntropy);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloRatio", GalaxySimulationGasHaloRatio);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloMetallicity", GalaxySimulationGasHaloMetallicity);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloRotation", GalaxySimulationGasHaloRotation);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloRotationScaleVelocity", GalaxySimulationGasHaloRotationScaleVelocity);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloRotationScaleRadius", GalaxySimulationGasHaloRotationScaleRadius);
+    ret += enzo::read_param(line, "GalaxySimulationGasHaloRotationIndex", GalaxySimulationGasHaloRotationIndex);
+    ret += enzo::read_param(line, "GalaxySimulationDiskMetallicityEnhancementFactor", GalaxySimulationDiskMetallicityEnhancementFactor);
+    ret += enzo::read_param(line, "GalaxySimulationInflowTime", GalaxySimulationInflowTime);
+    ret += enzo::read_param(line, "GalaxySimulationInflowDensity", GalaxySimulationInflowDensity);
+    ret += enzo::read_param_array(line, "GalaxySimulationAngularMomentum", GalaxySimulationAngularMomentum, 3);
     
     /* if the line is suspicious, issue a warning */
     if (ret == 0 && strstr(line, "=") && line[0] != '#' 
         && strstr(line, "GalaxySimulation") && !strstr(line, "DiskGravityDarkMatter")
         && !strstr(line,"RPSWind") && !strstr(line,"PreWind") 
         )
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -303,7 +261,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
   double MassUnits;
   if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
                &VelocityUnits, &MassUnits, MetaData.Time) == FAIL){
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
       
@@ -394,7 +352,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        fprintf(stderr, "Error in RebuildHierarchy.\n");
+        enzo::print(stderr, "Error in RebuildHierarchy.\n");
         return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -454,7 +412,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
 	      if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level-1]->GridData) == FAIL) {
-          fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
           return FAIL;
         }
 	    Temp = Temp->NextGridThisLevel;
@@ -484,7 +442,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
   
     if (Exterior.InitializeExternalBoundaryFace(0, inflow, outflow, InflowValue,
 						Dummy) == FAIL) {
-      fprintf(stderr, "Error in InitializeExternalBoundaryFace.\n");
+      enzo::print(stderr, "Error in InitializeExternalBoundaryFace.\n");
       return FAIL;
     }
     if (MetaData.TopGridRank > 1)
@@ -580,64 +538,36 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
 
  if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-   fprintf(Outfptr, "GalaxySimulationRefineAtStart      = %" ISYM "\n",
-	   GalaxySimulationRefineAtStart);
-   fprintf(Outfptr, "GalaxySimulationUseMetallicityField          = %" ISYM "\n",
-	   GalaxySimulationUseMetallicityField);
-   fprintf(Outfptr, "GalaxySimulationInitialTemperature = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationInitialTemperature);
-   fprintf(Outfptr, "GalaxySimulationUniformDensity = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationUniformDensity);
-   fprintf(Outfptr, "GalaxySimulationUniformVelocity    = %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationUniformVelocity[0], (FLOAT) GalaxySimulationUniformVelocity[1],
-	   (FLOAT) GalaxySimulationUniformVelocity[2]);
-   fprintf(Outfptr, "GalaxySimulationDiskRadius = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationDiskRadius);
-   fprintf(Outfptr, "GalaxySimulationGalaxyMass = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationGalaxyMass);
-   fprintf(Outfptr, "GalaxySimulationGasMass = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationGasMass);
-   fprintf(Outfptr, "GalaxySimulationCR = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationCR);
-   fprintf(Outfptr, "GalaxySimulationDiskScaleHeightz = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationDiskScaleHeightz);
-   fprintf(Outfptr, "GalaxySimulationDiskScaleHeightR = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationDiskScaleHeightR);
-   fprintf(Outfptr, "GalaxySimulationTruncationRadius = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationTruncationRadius);
-   fprintf(Outfptr, "GalaxySimulationDarkMatterConcentrationParameter = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationDarkMatterConcentrationParameter);
-   fprintf(Outfptr, "GalaxySimulationDiskTemperature = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationDiskTemperature);
-   fprintf(Outfptr, "GalaxySimulationGasHalo = %" ISYM "\n",
-     GalaxySimulationGasHalo);
-   fprintf(Outfptr, "GalaxySimulationGasHaloScaleRadius = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloScaleRadius);
-   fprintf(Outfptr, "GalaxySimulationGasHaloDensity = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloDensity);
-   fprintf(Outfptr, "GalaxySimulationGasHaloDensity2 = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloDensity2);
-   fprintf(Outfptr, "GalaxySimulationGasHaloTemperature = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloTemperature);
-   fprintf(Outfptr, "GalaxySimulationGasHaloAlpha = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloAlpha);
-   fprintf(Outfptr, "GalaxySimulationGasHaloZeta = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloZeta);
-   fprintf(Outfptr, "GalaxySimulationGasHaloZeta2 = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloZeta2);
-   fprintf(Outfptr, "GalaxySimulationGasHaloCoreEntropy = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloCoreEntropy);
-   fprintf(Outfptr, "GalaxySimulationGasHaloMetallicity = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationGasHaloMetallicity);
-   fprintf(Outfptr, "GalaxySimulationDiskMetallicityEnhancementFactor = %" GOUTSYM "\n",
-     (FLOAT) GalaxySimulationDiskMetallicityEnhancementFactor);
-   fprintf(Outfptr, "GalaxySimulationInflowTime = %" GOUTSYM "\n",
-	   GalaxySimulationInflowTime);
-   fprintf(Outfptr, "GalaxySimulationInflowDensity = %" GOUTSYM "\n",
-	   (FLOAT) GalaxySimulationInflowDensity);
-   fprintf(Outfptr, "GalaxySimulationDiskPosition = ");
+   enzo::print(Outfptr, "GalaxySimulationRefineAtStart      = {}\n", GalaxySimulationRefineAtStart);
+   enzo::print(Outfptr, "GalaxySimulationUseMetallicityField          = {}\n", GalaxySimulationUseMetallicityField);
+   enzo::print(Outfptr, "GalaxySimulationInitialTemperature = {}\n", enzo::full_prec(GalaxySimulationInitialTemperature));
+   enzo::print(Outfptr, "GalaxySimulationUniformDensity = {}\n", enzo::full_prec(GalaxySimulationUniformDensity));
+   enzo::print(Outfptr, "GalaxySimulationUniformVelocity    = {} {} {}\n", enzo::full_prec(GalaxySimulationUniformVelocity[0]), enzo::full_prec(GalaxySimulationUniformVelocity[1]), enzo::full_prec(GalaxySimulationUniformVelocity[2]));
+   enzo::print(Outfptr, "GalaxySimulationDiskRadius = {}\n", enzo::full_prec(GalaxySimulationDiskRadius));
+   enzo::print(Outfptr, "GalaxySimulationGalaxyMass = {}\n", enzo::full_prec(GalaxySimulationGalaxyMass));
+   enzo::print(Outfptr, "GalaxySimulationGasMass = {}\n", enzo::full_prec(GalaxySimulationGasMass));
+   enzo::print(Outfptr, "GalaxySimulationCR = {}\n", enzo::full_prec(GalaxySimulationCR));
+   enzo::print(Outfptr, "GalaxySimulationDiskScaleHeightz = {}\n", enzo::full_prec(GalaxySimulationDiskScaleHeightz));
+   enzo::print(Outfptr, "GalaxySimulationDiskScaleHeightR = {}\n", enzo::full_prec(GalaxySimulationDiskScaleHeightR));
+   enzo::print(Outfptr, "GalaxySimulationTruncationRadius = {}\n", enzo::full_prec(GalaxySimulationTruncationRadius));
+   enzo::print(Outfptr, "GalaxySimulationDarkMatterConcentrationParameter = {}\n", enzo::full_prec(GalaxySimulationDarkMatterConcentrationParameter));
+   enzo::print(Outfptr, "GalaxySimulationDiskTemperature = {}\n", enzo::full_prec(GalaxySimulationDiskTemperature));
+   enzo::print(Outfptr, "GalaxySimulationGasHalo = {}\n", GalaxySimulationGasHalo);
+   enzo::print(Outfptr, "GalaxySimulationGasHaloScaleRadius = {}\n", enzo::full_prec(GalaxySimulationGasHaloScaleRadius));
+   enzo::print(Outfptr, "GalaxySimulationGasHaloDensity = {}\n", enzo::full_prec(GalaxySimulationGasHaloDensity));
+   enzo::print(Outfptr, "GalaxySimulationGasHaloDensity2 = {}\n", enzo::full_prec(GalaxySimulationGasHaloDensity2));
+   enzo::print(Outfptr, "GalaxySimulationGasHaloTemperature = {}\n", enzo::full_prec(GalaxySimulationGasHaloTemperature));
+   enzo::print(Outfptr, "GalaxySimulationGasHaloAlpha = {}\n", enzo::full_prec(GalaxySimulationGasHaloAlpha));
+   enzo::print(Outfptr, "GalaxySimulationGasHaloZeta = {}\n", enzo::full_prec(GalaxySimulationGasHaloZeta));
+   enzo::print(Outfptr, "GalaxySimulationGasHaloZeta2 = {}\n", enzo::full_prec(GalaxySimulationGasHaloZeta2));
+   enzo::print(Outfptr, "GalaxySimulationGasHaloCoreEntropy = {}\n", enzo::full_prec(GalaxySimulationGasHaloCoreEntropy));
+   enzo::print(Outfptr, "GalaxySimulationGasHaloMetallicity = {}\n", enzo::full_prec(GalaxySimulationGasHaloMetallicity));
+   enzo::print(Outfptr, "GalaxySimulationDiskMetallicityEnhancementFactor = {}\n", enzo::full_prec(GalaxySimulationDiskMetallicityEnhancementFactor));
+   enzo::print(Outfptr, "GalaxySimulationInflowTime = {}\n", enzo::full_prec(GalaxySimulationInflowTime));
+   enzo::print(Outfptr, "GalaxySimulationInflowDensity = {}\n", enzo::full_prec(GalaxySimulationInflowDensity));
+   enzo::print(Outfptr, "GalaxySimulationDiskPosition = ");
    WriteListOfFloats(Outfptr, MetaData.TopGridRank, GalaxySimulationDiskPosition);
-   fprintf(Outfptr, "GalaxySimulationAngularMomentum = ");
+   enzo::print(Outfptr, "GalaxySimulationAngularMomentum = ");
    WriteListOfFloats(Outfptr, MetaData.TopGridRank, GalaxySimulationAngularMomentum);
  }
 

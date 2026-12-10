@@ -126,9 +126,8 @@ int grid::AccreteOntoSmartStarParticle(
 		     &AccretedMass, delta_vpart,
 		     KernelRadius, SumOfWeights, MaxAccretionRate);
 #if  ACCRETE_DEBUG
-  printf("%s: DeltaV = %e %e %e\n", __FUNCTION__,
-	 delta_vpart[0], delta_vpart[1], delta_vpart[2]);
-  printf("%s: AccretedMass = %e\n", __FUNCTION__, AccretedMass);
+  enzo::print("{}: DeltaV = {:e} {:e} {:e}\n", __FUNCTION__, delta_vpart[0], delta_vpart[1], delta_vpart[2]);
+  enzo::print("{}: AccretedMass = {:e}\n", __FUNCTION__, AccretedMass);
 #endif
   float *Vel = SS->vel;
   /* 
@@ -185,8 +184,7 @@ int grid::AccreteOntoSmartStarParticle(
     SS->epsilon_deltat = min(1.0, accretion_ratio*(1.0/(1.0 - SS->eta_disk))*(1.0/(1.0 + SS->beta_jet)));
     SS->MassToBeEjected = 0.0;
 #if  ACCRETE_DEBUG
-    printf("%s: Eddrate = %e Msolar/yr AccRate = %e Msolar/yr\t Ratio = %f\n", __FUNCTION__,
-	   eddrate, accrate_msolar, accrate_msolar/eddrate);
+    enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\t Ratio = {:f}\n", __FUNCTION__, eddrate, accrate_msolar, accrate_msolar/eddrate);
 #endif
     if(accrate_msolar > eddrate) {
       
@@ -194,25 +192,20 @@ int grid::AccreteOntoSmartStarParticle(
       SS->MassToBeEjected = SS->beta_jet*(*AccretionRate)*this->dtFixed*dx*dx*dx; //Code Mass
       *AccretionRate *= (1 - eta_jet);
 #if  ACCRETE_DEBUG
-      printf("%s: eta_disk = %f\n", __FUNCTION__, SS->eta_disk);
-      printf("%s: eta_jet = %f\t beta_jet = %f\t ParticleClass = %" ISYM "\n", __FUNCTION__, eta_jet,  SS->beta_jet,SS->ParticleClass );
-      printf("%s: Mass in surrounding sphere = %e Msolar\n", __FUNCTION__, SS->mass_in_accretion_sphere*MassConversion/SolarMass);
-      printf("%s: Macc = %e Msolar\t Mjet = %e Msolar\n", __FUNCTION__,
-	     (*AccretionRate)*this->dtFixed*MassConversion/SolarMass,
-	     SS->MassToBeEjected*MassUnits/SolarMass);
-      printf("%s: accretion_ratio = %f\n", __FUNCTION__, accretion_ratio);
-      printf("%s: epsilon_deltat = %e\n", __FUNCTION__, SS->epsilon_deltat);
-      printf("%s: Mass to be ejected = %f Msolar (%e code)\n",  __FUNCTION__, SS->MassToBeEjected*MassUnits/SolarMass, SS->MassToBeEjected);
-      printf("%s: Updated Accretion rate = %e Msolar/yr\n", __FUNCTION__,
-	     (*AccretionRate)*3.154e7*MassConversion/(SolarMass*TimeUnits));
-      printf("%s: No update would be = %e Msolar/yr\n", __FUNCTION__,
-	     (*AccretionRate/SS->epsilon_deltat)*3.154e7*MassConversion/(SolarMass*TimeUnits));
+      enzo::print("{}: eta_disk = {:f}\n", __FUNCTION__, SS->eta_disk);
+      enzo::print("{}: eta_jet = {:f}\t beta_jet = {:f}\t ParticleClass = {}\n", __FUNCTION__, eta_jet, SS->beta_jet, SS->ParticleClass);
+      enzo::print("{}: Mass in surrounding sphere = {:e} Msolar\n", __FUNCTION__, SS->mass_in_accretion_sphere*MassConversion/SolarMass);
+      enzo::print("{}: Macc = {:e} Msolar\t Mjet = {:e} Msolar\n", __FUNCTION__, (*AccretionRate)*this->dtFixed*MassConversion/SolarMass, SS->MassToBeEjected*MassUnits/SolarMass);
+      enzo::print("{}: accretion_ratio = {:f}\n", __FUNCTION__, accretion_ratio);
+      enzo::print("{}: epsilon_deltat = {:e}\n", __FUNCTION__, SS->epsilon_deltat);
+      enzo::print("{}: Mass to be ejected = {:f} Msolar ({:e} code)\n", __FUNCTION__, SS->MassToBeEjected*MassUnits/SolarMass, SS->MassToBeEjected);
+      enzo::print("{}: Updated Accretion rate = {:e} Msolar/yr\n", __FUNCTION__, (*AccretionRate)*3.154e7*MassConversion/(SolarMass*TimeUnits));
+      enzo::print("{}: No update would be = {:e} Msolar/yr\n", __FUNCTION__, (*AccretionRate/SS->epsilon_deltat)*3.154e7*MassConversion/(SolarMass*TimeUnits));
 #endif
     }
     else {
 #if  ACCRETE_DEBUG
-      printf("%s: AccrateionRateRatio = %f. No jets this time\n", __FUNCTION__,
-	     accrate_msolar/eddrate);
+      enzo::print("{}: AccrateionRateRatio = {:f}. No jets this time\n", __FUNCTION__, accrate_msolar/eddrate);
 #endif
       ;
     }
@@ -221,10 +214,8 @@ int grid::AccreteOntoSmartStarParticle(
   AccretedMass = (*AccretionRate)*this->dtFixed;
   ThisParticle->AddMass(AccretedMass);
 #if  ACCRETE_DEBUG
-  printf("%s: AccretedMass = %e Msolar\n", __FUNCTION__, AccretedMass*MassConversion/SolarMass);
-  printf("%s: PrevMass = %e Msolar\t NewMass = %e Msolar\n", __FUNCTION__,
-	 (SS->ReturnMass() - AccretedMass)*MassConversion/SolarMass,
-	 SS->ReturnMass()*MassConversion/SolarMass);
+  enzo::print("{}: AccretedMass = {:e} Msolar\n", __FUNCTION__, AccretedMass*MassConversion/SolarMass);
+  enzo::print("{}: PrevMass = {:e} Msolar\t NewMass = {:e} Msolar\n", __FUNCTION__, (SS->ReturnMass() - AccretedMass)*MassConversion/SolarMass, SS->ReturnMass()*MassConversion/SolarMass);
 #endif
   return SUCCESS;
 }

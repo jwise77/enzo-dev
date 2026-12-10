@@ -49,49 +49,49 @@ int grid::MHD_DCheck(int * ChildDim, const char * mess){
 
   for(i=0; i<dXsize; i++)
     if( DyBx[i] != DyBx[i] ){
-      fprintf(stderr,"DCheckFail: DyBx\n");
+      enzo::print(stderr, "DCheckFail: DyBx\n");
       return FAIL;
     }
   for(i=0; i<dXsize; i++)
     if( DzBx[i] !=DzBx[i] ){
-      fprintf(stderr,"Dcheck Fail: DzBx\n");
+      enzo::print(stderr, "Dcheck Fail: DzBx\n");
       return FAIL;
     }
 
   for(i=0; i<dXsize; i++)
     if(DyzBx[i] != DyzBx[i] ){
-      fprintf( stderr,"Dcheck Fail: 3\n");
+      enzo::print(stderr, "Dcheck Fail: 3\n");
       return FAIL;
     }
 
   
   for(i=0; i<dYsize; i++)
     if(DxBy[i] !=DxBy[i] ){
-      fprintf(stderr,"Dcheck Fail: 5\n");
+      enzo::print(stderr, "Dcheck Fail: 5\n");
       return FAIL;
     }
 
   for(i=0; i<dYsize; i++){
     if( DzBy[i] != DzBy[i]){
-      fprintf(stderr,"Dcheck Fail::6\n");
+      enzo::print(stderr, "Dcheck Fail::6\n");
       return FAIL;
     }
     if( DxzBy[i] != DxzBy[i] ){
-      fprintf(stderr,"Dcheck Fail: 7\n");
+      enzo::print(stderr, "Dcheck Fail: 7\n");
       return FAIL;
     }
   }
   for(i=0; i<dZsize; i++){
     if(DxBz[i] != DxBz[i] ){
-      fprintf(stderr, "Dcheck Fail 8\n");
+      enzo::print(stderr, "Dcheck Fail 8\n");
       return FAIL;
     }
     if(DyBz[i] != DyBz[i] ){
-      fprintf(stderr,"Dcheck Fail9\n");
+      enzo::print(stderr, "Dcheck Fail9\n");
       return FAIL;
     }
     if(DxyBz[i] !=DxyBz[i] ){
-      fprintf(stderr,"Dcheck Fail10\n");
+      enzo::print(stderr, "Dcheck Fail10\n");
       return FAIL;
     }
   }

@@ -62,7 +62,7 @@ int grid::MHD_Diagnose(const char * label, float * &DivB)
 
   for(i=0;i<3;i++)
     if( MagneticField[i]==NULL ){
-      fprintf(stderr, "MHD_Diag called with null MagField\n");
+      enzo::print(stderr, "MHD_Diag called with null MagField\n");
       return SUCCESS;
     }
 
@@ -82,7 +82,7 @@ int grid::MHD_Diagnose(const char * label, float * &DivB)
     if( fabs(divergence) > MaxDivB ) MaxDivB = fabs(divergence);
 
     if( divergence != divergence ) {
-      fprintf(stderr,"Nan in divergence.  That's too bad...\n");
+      enzo::print(stderr, "Nan in divergence.  That's too bad...\n");
       if( Crash == TRUE )
         return FAIL;
     }
@@ -101,11 +101,9 @@ int grid::MHD_Diagnose(const char * label, float * &DivB)
       if( k > max[2] ) max[2] = k;
       if( k < min[2] ) min[2] = k;
       if ( debug1 && debug2 && debug ){
-        fprintf(stderr, "++++ DivB larger than tollerable.  Some stats: ++++\n");
-        fprintf(stderr, " ++++ L1 norm             L0 norm           L1/GridSize        Max    %s\n",
-            label);
-        fprintf(stderr, " ++++ %13.12e %13.12e %13.12e %13.12e\n", 
-            AbsDivB, TotalDivB, AbsDivB/size, MaxDivB);
+        enzo::print(stderr, "++++ DivB larger than tollerable.  Some stats: ++++\n");
+        enzo::print(stderr, " ++++ L1 norm             L0 norm           L1/GridSize        Max    {}\n", label);
+        enzo::print(stderr, " ++++ {:13.12e} {:13.12e} {:13.12e} {:13.12e}\n", AbsDivB, TotalDivB, AbsDivB/size, MaxDivB);
       }
     }
     

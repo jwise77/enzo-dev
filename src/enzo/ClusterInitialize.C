@@ -91,52 +91,26 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    ret += sscanf(line, "ClusterNumberOfSpheres = %" ISYM,
-                  &ClusterNumberOfSpheres);
-    ret += sscanf(line, "ClusterRefineAtStart = %" ISYM, 
-                  &ClusterRefineAtStart);
-    ret += sscanf(line, "ClusterUseParticles = %" ISYM, 
-                  &ClusterUseParticles);
-    ret += sscanf(line, "ClusterUseColour = %" ISYM, 
-                  &ClusterUseColour);
-    ret += sscanf(line, "ClusterInitialTemperature = %" FSYM, 
-                  &ClusterInitialTemperature);
-    ret += sscanf(line, "ClusterInitialSpinParameter = %" FSYM,
-		  &ClusterInitialSpinParameter);
-    ret += sscanf(line, "ClusterUniformVelocity = %" FSYM" %" FSYM" %" FSYM, 
-                  ClusterUniformVelocity, ClusterUniformVelocity+1,
-                  ClusterUniformVelocity+2);
-    if (sscanf(line, "ClusterSphereType[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "ClusterSphereType[%" ISYM"] = %" ISYM, &sphere,
-                    &ClusterSphereType[sphere]);
-    if (sscanf(line, "ClusterSphereRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "ClusterSphereRadius[%" ISYM"] = %" PSYM, &sphere,
-                    &ClusterSphereRadius[sphere]);
-    if (sscanf(line, "ClusterSphereCoreRadius[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "ClusterSphereCoreRadius[%" ISYM"] = %" PSYM, &sphere,
-                    &ClusterSphereCoreRadius[sphere]);
-    if (sscanf(line, "ClusterSphereDensity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "ClusterSphereDensity[%" ISYM"] = %" FSYM, &sphere,
-                    &ClusterSphereDensity[sphere]);
-    if (sscanf(line, "ClusterSphereTemperature[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "ClusterSphereTemperature[%" ISYM"] = %" FSYM, &sphere,
-                    &ClusterSphereTemperature[sphere]);
-    if (sscanf(line, "ClusterSpherePosition[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "ClusterSpherePosition[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM, 
-                    &sphere, &ClusterSpherePosition[sphere][0],
-                    &ClusterSpherePosition[sphere][1],
-                    &ClusterSpherePosition[sphere][2]);
-    if (sscanf(line, "ClusterSphereVelocity[%" ISYM"]", &sphere) > 0)
-      ret += sscanf(line, "ClusterSphereVelocity[%" ISYM"] = %" FSYM" %" FSYM" %" FSYM, 
-                    &sphere, &ClusterSphereVelocity[sphere][0],
-                    &ClusterSphereVelocity[sphere][1],
-                    &ClusterSphereVelocity[sphere][2]);
+    ret += enzo::read_param(line, "ClusterNumberOfSpheres", ClusterNumberOfSpheres);
+    ret += enzo::read_param(line, "ClusterRefineAtStart", ClusterRefineAtStart);
+    ret += enzo::read_param(line, "ClusterUseParticles", ClusterUseParticles);
+    ret += enzo::read_param(line, "ClusterUseColour", ClusterUseColour);
+    ret += enzo::read_param(line, "ClusterInitialTemperature", ClusterInitialTemperature);
+    ret += enzo::read_param(line, "ClusterInitialSpinParameter", ClusterInitialSpinParameter);
+    ret += enzo::read_param_array(line, "ClusterUniformVelocity", ClusterUniformVelocity, 3);
+    ret += enzo::read_param_indexed(line, "ClusterSphereType", ClusterSphereType);
+    ret += enzo::read_param_indexed(line, "ClusterSphereRadius", ClusterSphereRadius);
+    ret += enzo::read_param_indexed(line, "ClusterSphereCoreRadius", ClusterSphereCoreRadius);
+    ret += enzo::read_param_indexed(line, "ClusterSphereDensity", ClusterSphereDensity);
+    ret += enzo::read_param_indexed(line, "ClusterSphereTemperature", ClusterSphereTemperature);
+    ret += enzo::read_param_indexed_array(line, "ClusterSpherePosition", ClusterSpherePosition);
+    ret += enzo::read_param_indexed_array(line, "ClusterSphereVelocity", ClusterSphereVelocity);
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "Cluster") 
         && line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -150,7 +124,7 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
              ClusterSphereType, ClusterUseParticles,
              ClusterUniformVelocity, ClusterUseColour,
              ClusterInitialTemperature, ClusterInitialSpinParameter, 0) == FAIL) {
-    fprintf(stderr, "Error in ClusterInitializeGrid.\n");
+    enzo::print(stderr, "Error in ClusterInitializeGrid.\n");
     return FAIL;
   }
 
@@ -173,7 +147,7 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
                                                 MetaData.RightFaceBoundaryCondition[dim],
                                                 Dummy, Dummy)
         == FAIL) {
-      fprintf(stderr, "Error in InitializeExternalBoundaryFace.\n");
+      enzo::print(stderr, "Error in InitializeExternalBoundaryFace.\n");
       return FAIL;
     }
 
@@ -199,7 +173,7 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        fprintf(stderr, "Error in RebuildHierarchy.\n");
+        enzo::print(stderr, "Error in RebuildHierarchy.\n");
         return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -214,7 +188,7 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
              ClusterSphereType, ClusterUseParticles,
              ClusterUniformVelocity, ClusterUseColour,
              ClusterInitialTemperature, ClusterInitialSpinParameter, level+1) == FAIL) {
-          fprintf(stderr, "Error in ClusterInitializeGrid.\n");
+          enzo::print(stderr, "Error in ClusterInitializeGrid.\n");
           return FAIL;
         }
         Temp = Temp->NextGridThisLevel;
@@ -228,7 +202,7 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
         if (Temp->GridData->ProjectSolutionToParentGrid(*Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
 //                                 *LevelArray[level-1]->GridData) == FAIL) {
-          fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
           return FAIL;
         }
         Temp = Temp->NextGridThisLevel;
@@ -256,36 +230,23 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
   /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "ClusterNumberOfSpheres    = %" ISYM"\n",
-            ClusterNumberOfSpheres);
-    fprintf(Outfptr, "ClusterRefineAtStart      = %" ISYM"\n",
-            ClusterRefineAtStart);
-    fprintf(Outfptr, "ClusterUseParticles       = %" ISYM"\n",
-            ClusterUseParticles);
-    fprintf(Outfptr, "ClusterUseColour          = %" ISYM"\n",
-            ClusterUseColour);
-    fprintf(Outfptr, "ClusterInitialTemperature = %" GOUTSYM "\n",
-            (FLOAT) ClusterInitialTemperature);
-    fprintf(fptr, "ClusterInitialSpinParameter   = %" FSYM"\n",
-	    ClusterInitialSpinParameter);
-    fprintf(Outfptr, "ClusterUniformVelocity    = %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",
-            (FLOAT) ClusterUniformVelocity[0], (FLOAT) ClusterUniformVelocity[1],
-            (FLOAT) ClusterUniformVelocity[2]);
+    enzo::print(Outfptr, "ClusterNumberOfSpheres    = {}\n", ClusterNumberOfSpheres);
+    enzo::print(Outfptr, "ClusterRefineAtStart      = {}\n", ClusterRefineAtStart);
+    enzo::print(Outfptr, "ClusterUseParticles       = {}\n", ClusterUseParticles);
+    enzo::print(Outfptr, "ClusterUseColour          = {}\n", ClusterUseColour);
+    enzo::print(Outfptr, "ClusterInitialTemperature = {}\n", enzo::full_prec(ClusterInitialTemperature));
+    enzo::print(fptr, "ClusterInitialSpinParameter   = {:f}\n", ClusterInitialSpinParameter);
+    enzo::print(Outfptr, "ClusterUniformVelocity    = {} {} {}\n", enzo::full_prec(ClusterUniformVelocity[0]), enzo::full_prec(ClusterUniformVelocity[1]), enzo::full_prec(ClusterUniformVelocity[2]));
     for (sphere = 0; sphere < ClusterNumberOfSpheres; sphere++) {
-      fprintf(Outfptr, "ClusterSphereType[%" ISYM"] = %" ISYM"\n", sphere,
-              ClusterSphereType[sphere]);
-      fprintf(Outfptr, "ClusterSphereRadius[%" ISYM"] = %" GOUTSYM"\n", sphere,
-              ClusterSphereRadius[sphere]);
-      fprintf(Outfptr, "ClusterSphereCoreRadius[%" ISYM"] = %" GOUTSYM"\n", sphere,
-              ClusterSphereCoreRadius[sphere]);
-      fprintf(Outfptr, "ClusterSphereDensity[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) ClusterSphereDensity[sphere]);
-      fprintf(Outfptr, "ClusterSphereTemperature[%" ISYM "] = %" GOUTSYM "\n", sphere,
-              (FLOAT) ClusterSphereTemperature[sphere]);
-      fprintf(Outfptr, "ClusterSpherePosition[%" ISYM"] = ", sphere);
+      enzo::print(Outfptr, "ClusterSphereType[{}] = {}\n", sphere, ClusterSphereType[sphere]);
+      enzo::print(Outfptr, "ClusterSphereRadius[{}] = {}\n", sphere, enzo::full_prec(ClusterSphereRadius[sphere]));
+      enzo::print(Outfptr, "ClusterSphereCoreRadius[{}] = {}\n", sphere, enzo::full_prec(ClusterSphereCoreRadius[sphere]));
+      enzo::print(Outfptr, "ClusterSphereDensity[{}] = {}\n", sphere, enzo::full_prec(ClusterSphereDensity[sphere]));
+      enzo::print(Outfptr, "ClusterSphereTemperature[{}] = {}\n", sphere, enzo::full_prec(ClusterSphereTemperature[sphere]));
+      enzo::print(Outfptr, "ClusterSpherePosition[{}] = ", sphere);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank,
                         ClusterSpherePosition[sphere]);
-      fprintf(Outfptr, "ClusterSphereVelocity[%" ISYM"] = ", sphere);
+      enzo::print(Outfptr, "ClusterSphereVelocity[{}] = ", sphere);
       WriteListOfFloats(Outfptr, MetaData.TopGridRank,
                         ClusterSphereVelocity[sphere]);
     }

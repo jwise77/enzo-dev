@@ -207,7 +207,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid
       if (ParentStartIndex[dim] < 0 ||
           ParentStartIndex[dim]+ParentTempDim[dim] >
           ParentGrid->GridDimension[dim]) {
-        ENZO_VFAIL("Parent grid not big enough for interpolation!  ParentStartIndex[%" ISYM"] = %" ISYM"  ParentTempDim = %" ISYM"\n", dim, ParentStartIndex[dim], ParentTempDim[dim])
+        ENZO_VFAIL_FMT("Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  ParentTempDim = {}\n", dim, ParentStartIndex[dim], ParentTempDim[dim])
       }
  
       /* Compute the dimensions of the current grid temporary field. */
@@ -318,21 +318,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid
 			      &InterpolationMethod,
 			      &SecondOrderBFlag[densfield], &interp_error);
     if (interp_error) {
-      printf("P%" ISYM ": Error interpolating density.\n"
-		 "ParentGrid ID = %" ISYM "\n"
-		 "\t LeftEdge  = %" PSYM" %" PSYM" %" PSYM"\n"
-		 "\t RightEdge = %" PSYM" %" PSYM" %" PSYM"\n"
-		 "ThisGrid ID = %" ISYM "\n"
-		 "\t LeftEdge  = %" PSYM" %" PSYM" %" PSYM"\n"
-		 "\t RightEdge = %" PSYM" %" PSYM" %" PSYM"\n",
-		 MyProcessorNumber, ParentGrid->ID, 
-		 ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], 
-		 ParentGrid->GridLeftEdge[2], ParentGrid->GridRightEdge[0], 
-		 ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2],
-		 this->ID, 
-		 this->GridLeftEdge[0], this->GridLeftEdge[1], 
-		 this->GridLeftEdge[2], this->GridRightEdge[0], 
-	     this->GridRightEdge[1], this->GridRightEdge[2]);
+      enzo::print("P{}: Error interpolating density.\nParentGrid ID = {}\n\t LeftEdge  = {:f} {:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\nThisGrid ID = {}\n\t LeftEdge  = {:f} {:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\n", MyProcessorNumber, ParentGrid->ID, ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], ParentGrid->GridLeftEdge[2], ParentGrid->GridRightEdge[0], ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2], this->ID, this->GridLeftEdge[0], this->GridLeftEdge[1], this->GridLeftEdge[2], this->GridRightEdge[0], this->GridRightEdge[1], this->GridRightEdge[2]);
       ENZO_FAIL("interpolation error");
     }
 
@@ -368,21 +354,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid
 				  &FieldInterpolationMethod,
 				  &SecondOrderBFlag[field], &interp_error);
 	if (interp_error) {
-	  printf("P%" ISYM ": Error interpolating field %" ISYM " (%s).\n"
-		     "ParentGrid ID = %" ISYM "\n"
-		     "\t LeftEdge  = %" PSYM" %" PSYM" %" PSYM"\n"
-		     "\t RightEdge = %" PSYM" %" PSYM" %" PSYM"\n"
-		     "ThisGrid ID = %" ISYM "\n"
-		     "\t LeftEdge  = %" PSYM" %" PSYM" %" PSYM"\n"
-		     "\t RightEdge = %" PSYM" %" PSYM" %" PSYM"\n",
-		     MyProcessorNumber, field, DataLabel[field], ParentGrid->ID, 
-		     ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], 
-		     ParentGrid->GridLeftEdge[2], ParentGrid->GridRightEdge[0], 
-		     ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2],
-		     this->ID, 
-		     this->GridLeftEdge[0], this->GridLeftEdge[1], 
-		 this->GridLeftEdge[2], this->GridRightEdge[0],
-		 this->GridRightEdge[1], this->GridRightEdge[2]);
+	  enzo::print("P{}: Error interpolating field {} ({}).\nParentGrid ID = {}\n\t LeftEdge  = {:f} {:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\nThisGrid ID = {}\n\t LeftEdge  = {:f} {:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\n", MyProcessorNumber, field, DataLabel[field], ParentGrid->ID, ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], ParentGrid->GridLeftEdge[2], ParentGrid->GridRightEdge[0], ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2], this->ID, this->GridLeftEdge[0], this->GridLeftEdge[1], this->GridLeftEdge[2], this->GridRightEdge[0], this->GridRightEdge[1], this->GridRightEdge[2]);
 	  ENZO_FAIL("interpolation error");
 	}
       }
@@ -541,7 +513,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid
       for(field=0;field<3;field++)
 	for(i=0;i<MHDParentTempSize[field];i++){
 	  if( MHDParentTemp[field][i] != MHDParentTemp[field][i]  ){
-	    fprintf(stderr,"MHDParentTemp nan \n");
+	    enzo::print(stderr, "MHDParentTemp nan \n");
 	  }
 	}
 
@@ -549,7 +521,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid
       for(field=0;field<3;field++)
 	for(i=0;i<MHDChildTempSize[field];i++)
 	  if( MHDChildTemp[field][i] != MHDChildTemp[field][i] )
-	    fprintf(stderr,"Error: nan. in MHDCHildTemp\n");
+	    enzo::print(stderr, "Error: nan. in MHDCHildTemp\n");
 
       mhd_interpolate_face = 0;
       FORTRAN_NAME(mhd_interpolate)(MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2],
@@ -570,7 +542,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid
 	
 	for(i=0;i<MHDChildTempSize[field];i++)
 	  if( MHDChildTemp[field][i] != MHDChildTemp[field][i] )
-	    fprintf(stderr,"Nan in MHDChildTemp\n");
+	    enzo::print(stderr, "Nan in MHDChildTemp\n");
       }//field
 
       if( MHD_DCheck(TempDim, "I can't believe this thing doesnt work") == FAIL )

@@ -81,14 +81,14 @@ int grid::RadHydroStreamTestInitializeGrid(float DensityConstant,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug) {
-    fprintf(stdout,"  Internal Unit Conversion Factors:\n");
-    fprintf(stdout,"         length = %g\n",LengthUnits);
-    fprintf(stdout,"           mass = %lg\n",MassUnits);
-    fprintf(stdout,"           time = %g\n",TimeUnits);
+    enzo::print(stdout, "  Internal Unit Conversion Factors:\n");
+    enzo::print(stdout, "         length = {:g}\n", LengthUnits);
+    enzo::print(stdout, "           mass = {:g}\n", MassUnits);
+    enzo::print(stdout, "           time = {:g}\n", TimeUnits);
   }
 
   // compute size of fields
@@ -124,23 +124,23 @@ int grid::RadHydroStreamTestInitializeGrid(float DensityConstant,
 	BaryonField[IENum][i] = IEConstant/eUnits;
 
     if (debug) {
-      printf("RadHydroStreamTestInitializeGrid:\n");
-      printf("       RadStreamDim = %" ISYM"\n", RadStreamDim);
-      printf("       RadStreamDir = %" ISYM"\n", RadStreamDir);
-      printf("     MaxRadiationDt = %g\n", MaxRadiationDt);
+      enzo::print("RadHydroStreamTestInitializeGrid:\n");
+      enzo::print("       RadStreamDim = {}\n", RadStreamDim);
+      enzo::print("       RadStreamDir = {}\n", RadStreamDir);
+      enzo::print("     MaxRadiationDt = {:g}\n", MaxRadiationDt);
 
-      printf("    DensityConstant = %g\n",DensityConstant);    
-      printf("         TEConstant = %g\n",TEConstant);    
+      enzo::print("    DensityConstant = {:g}\n", DensityConstant);    
+      enzo::print("         TEConstant = {:g}\n", TEConstant);    
       if (DualEnergyFormalism)
-	printf("   internal energy = %g\n",IEConstant);
-      printf("         EgConstant = %g\n",EgConstant);    
+	enzo::print("   internal energy = {:g}\n", IEConstant);
+      enzo::print("         EgConstant = {:g}\n", EgConstant);    
       
-      printf("Corresponding scaled values:\n");
-      printf("    Density = %g\n",DensityConstant/DensityUnits);
-      printf("         TE = %g\n",TEConstant/eUnits);
+      enzo::print("Corresponding scaled values:\n");
+      enzo::print("    Density = {:g}\n", DensityConstant/DensityUnits);
+      enzo::print("         TE = {:g}\n", TEConstant/eUnits);
       if (DualEnergyFormalism)
-	printf("   internal energy = %g\n",IEConstant/eUnits);
-      printf("         Eg = %g\n",EgConstant/EUnits);
+	enzo::print("   internal energy = {:g}\n", IEConstant/eUnits);
+      enzo::print("         Eg = {:g}\n", EgConstant/EUnits);
     }
 
     // adjust Radiation Energy Density BC at streaming input edge
@@ -167,8 +167,7 @@ int grid::RadHydroStreamTestInitializeGrid(float DensityConstant,
 	}
       }
       else {
-	fprintf(stderr,"RHStreamTest Error: illegal direction = %" ISYM"\n",
-		RadStreamDir);
+	enzo::print(stderr, "RHStreamTest Error: illegal direction = {}\n", RadStreamDir);
 	return FAIL;
       }
     }
@@ -194,8 +193,7 @@ int grid::RadHydroStreamTestInitializeGrid(float DensityConstant,
 	}
       }
       else {
-	fprintf(stderr,"RHStreamTest Error: illegal direction = %" ISYM"\n",
-		RadStreamDir);
+	enzo::print(stderr, "RHStreamTest Error: illegal direction = {}\n", RadStreamDir);
 	return FAIL;
       }
     }
@@ -221,14 +219,12 @@ int grid::RadHydroStreamTestInitializeGrid(float DensityConstant,
 	}
       }
       else {
-	fprintf(stderr,"RHStreamTest Error: illegal direction = %" ISYM"\n",
-		RadStreamDir);
+	enzo::print(stderr, "RHStreamTest Error: illegal direction = {}\n", RadStreamDir);
 	return FAIL;
       }
     }
     else {
-      fprintf(stderr,"RHStreamTest Error: illegal dimension = %" ISYM"\n",
-	      RadStreamDim);
+      enzo::print(stderr, "RHStreamTest Error: illegal dimension = {}\n", RadStreamDim);
       return FAIL;    
     }
   } // end if NewData == TRUE
@@ -237,7 +233,7 @@ int grid::RadHydroStreamTestInitializeGrid(float DensityConstant,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;  
   
 #endif

@@ -40,7 +40,7 @@ int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(stdout,"Entering RadHydroPulseTestInitialize routine\n");
+    enzo::print(stdout, "Entering RadHydroPulseTestInitialize routine\n");
 
   const char *DensName  = "Density";
   const char *TEName    = "TotalEnergy";
@@ -54,8 +54,7 @@ int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
 
   // make sure it is 3D
   if (MetaData.TopGridRank != 3) {
-    printf("Cannot do Rad-Hydro Tests in %" ISYM" dimension(s)\n", 
-	   MetaData.TopGridRank);
+    enzo::print("Cannot do Rad-Hydro Tests in {} dimension(s)\n", MetaData.TopGridRank);
     return FAIL;
   }    
 
@@ -77,9 +76,9 @@ int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
 	// read relevant problem parameters
-	sscanf(line, "RadHydroDensity = %" FSYM, &RadHydroDensity);
-	sscanf(line, "RadHydroRadEnergy = %" FSYM, &RadHydroRadEnergy);
-	sscanf(line, "RadPulseDim = %" ISYM, &RadPulseDim);
+	enzo::read_param(line, "RadHydroDensity", RadHydroDensity);
+	enzo::read_param(line, "RadHydroRadEnergy", RadHydroRadEnergy);
+	enzo::read_param(line, "RadPulseDim", RadPulseDim);
       } // end input from parameter file
       fclose(RHfptr);
     }
@@ -89,14 +88,14 @@ int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
   /* error checking */
   if (Mu != 0.6) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu = 0.6 assumed in initialization; setting Mu = 0.6 for consistency.\n");
+      enzo::print(stderr, "warning: mu = 0.6 assumed in initialization; setting Mu = 0.6 for consistency.\n");
     Mu = 0.6;
   }
 
   // set up CoolData object if not already set up
   if (CoolData.ceHI == NULL) 
     if (InitializeRateData(MetaData.Time) == FAIL) {
-      fprintf(stderr,"Error in InitializeRateData.\n");
+      enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
@@ -105,7 +104,7 @@ int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
   while (Temp != NULL) {
     if (Temp->GridData->RadHydroPulseTestInitializeGrid(RadHydroDensity, 
 			RadHydroRadEnergy, RadPulseDim, local) == FAIL) {
-      fprintf(stderr, "Error in RadHydroPulseTestInitializeGrid.\n");
+      enzo::print(stderr, "Error in RadHydroPulseTestInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
@@ -129,7 +128,7 @@ int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
  
 #endif

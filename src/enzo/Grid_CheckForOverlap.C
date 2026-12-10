@@ -181,7 +181,7 @@ int grid::CheckForOverlap(grid *OtherGrid,
 
 	    
 		if ((this->*CopyFunction)(OtherGrid, EdgeOffset) == FAIL) {
-		  printf("Error in grid->*CopyFunction (2)\n");
+		  enzo::print("Error in grid->*CopyFunction (2)\n");
 		  ENZO_FAIL("CopyFunctionFail(2)");
 		}
 	  }

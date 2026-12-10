@@ -85,8 +85,7 @@ int grid::MoveSubgridStars(int NumberOfSubgrids, grid* ToGrids[],
       subgrid = nint(BaryonField[NumberOfBaryonFields][index])-1;
 
       if (subgrid < -1 || subgrid > NumberOfSubgrids-1) {
-	ENZO_VFAIL("particle subgrid (%" ISYM"/%" ISYM") out of range\n", subgrid,
-		NumberOfSubgrids)
+	ENZO_VFAIL_FMT("particle subgrid ({}/{}) out of range\n", subgrid, NumberOfSubgrids)
       }
 
       MoveStar = PopStar(cstar);  // also advances to NextStar

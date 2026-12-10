@@ -71,7 +71,7 @@ const  char *Vel3Name = "z-velocity";
   /* make sure this is 2D or 3D */
 
   if (MetaData.TopGridRank < 2 || MetaData.TopGridRank > 3) {
-    ENZO_VFAIL("Cannot model SedovBlast in %" ISYM" dimension(s)\n", MetaData.TopGridRank)
+    ENZO_VFAIL_FMT("Cannot model SedovBlast in {} dimension(s)\n", MetaData.TopGridRank)
   }    
 
   /* There are four parameters:
@@ -109,25 +109,21 @@ const  char *Vel3Name = "z-velocity";
 
     /* read parameters */
 
-    ret += sscanf(line, "SedovBlastFullBox  = %" ISYM, &SedovBlastFullBox);
-    ret += sscanf(line, "SedovBlastType  = %" ISYM, &SedovBlastType);
-    ret += sscanf(line, "SedovBlastInitialTime  = %" PSYM, &SedovBlastInitialTime);
-    ret += sscanf(line, "SedovBlastDensity  = %" FSYM, &SedovBlastDensity);
-    ret += sscanf(line, "SedovBlastPressure = %" FSYM, &SedovBlastPressure);
-    ret += sscanf(line, "SedovBlastInputEnergy   = %" FSYM, &SedovBlastInputEnergy);
-    ret += sscanf(line, "SedovBlastEnergyZones = %" FSYM, &SedovBlastEnergyZones);
-    ret += sscanf(line, "SedovBlastSubgridLeft = %" PSYM, 
-		        &SedovBlastSubgridLeft);
-    ret += sscanf(line, "SedovBlastSubgridRight = %" PSYM, 
-		        &SedovBlastSubgridRight);
+    ret += enzo::read_param(line, "SedovBlastFullBox", SedovBlastFullBox);
+    ret += enzo::read_param(line, "SedovBlastType", SedovBlastType);
+    ret += enzo::read_param(line, "SedovBlastInitialTime", SedovBlastInitialTime);
+    ret += enzo::read_param(line, "SedovBlastDensity", SedovBlastDensity);
+    ret += enzo::read_param(line, "SedovBlastPressure", SedovBlastPressure);
+    ret += enzo::read_param(line, "SedovBlastInputEnergy", SedovBlastInputEnergy);
+    ret += enzo::read_param(line, "SedovBlastEnergyZones", SedovBlastEnergyZones);
+    ret += enzo::read_param(line, "SedovBlastSubgridLeft", SedovBlastSubgridLeft);
+    ret += enzo::read_param(line, "SedovBlastSubgridRight", SedovBlastSubgridRight);
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "SedovBlast") && 
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, 
-	 "warning: the following parameter line was not interpreted:\n%s\n", 
-	      line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -163,7 +159,7 @@ const  char *Vel3Name = "z-velocity";
 
     float pjump = SedovBlastInnerPressure/SedovBlastPressure;
     if ( pjump < 10.0*(Gamma+1)/(Gamma-1) )
-      printf("SBI: WARNING! No self-similarity. Pressure jump %g.\n", pjump);
+      enzo::print("SBI: WARNING! No self-similarity. Pressure jump {:g}.\n", pjump);
 
     /* Compute total energy in the explosion region. */
 
@@ -215,8 +211,7 @@ const  char *Vel3Name = "z-velocity";
     }
     
       if (debug)
-	printf("SedovBlast:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1, 
-	       NumberOfSubgridZones[0]);
+	enzo::print("SedovBlast:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
 
 
       if (NumberOfSubgridZones[0] > 0) {
@@ -294,7 +289,7 @@ const  char *Vel3Name = "z-velocity";
 	}
       }
       else
-	printf("SedovBlast: single grid start-up.\n");
+	enzo::print("SedovBlast: single grid start-up.\n");
     }
 
   /* set up subgrids from level 1 to max refinement level -1 */
@@ -309,8 +304,7 @@ const  char *Vel3Name = "z-velocity";
   /* set up the root grid */
 
   if (SedovBlastInitialTime != 0.0) 
-    printf("SBI: Setting up the top grid at time = %" GOUTSYM " based on data from %s.\n",
-	   SedovBlastInitialTime, "sedov.in");
+    enzo::print("SBI: Setting up the top grid at time = {} based on data from {}.\n", enzo::full_prec(SedovBlastInitialTime), "sedov.in");
 
   if (MaximumRefinementLevel > 0) {
     if (Subgrid[0]->GridData->ProjectSolutionToParentGrid(*(TopGrid.GridData))
@@ -363,14 +357,14 @@ const  char *Vel3Name = "z-velocity";
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "SedovBlastFullBox         = %" ISYM"\n"  , SedovBlastFullBox);
-    fprintf(Outfptr, "SedovBlastDensity         = %" FSYM"\n"  , SedovBlastDensity);
-    fprintf(Outfptr, "SedovBlastPressure        = %" FSYM"\n"  , SedovBlastPressure);
-    fprintf(Outfptr, "SedovBlastInputEnergy     = %" FSYM"\n"  , SedovBlastInputEnergy);
-    fprintf(Outfptr, "SedovBlastInnerPressure   = %" FSYM"\n"  , SedovBlastInnerPressure);
-    fprintf(Outfptr, "SedovBlastEnergyZonesUsed = %" ISYM"\n"  , SedovBlastEnergyZonesUsed);
-    fprintf(Outfptr, "SedovBlastEnergyRadius  = %" FSYM"\n", dr);
-    fprintf(Outfptr, "SedovBlastType         = %" ISYM"\n"  , SedovBlastType);
+    enzo::print(Outfptr, "SedovBlastFullBox         = {}\n", SedovBlastFullBox);
+    enzo::print(Outfptr, "SedovBlastDensity         = {:f}\n", SedovBlastDensity);
+    enzo::print(Outfptr, "SedovBlastPressure        = {:f}\n", SedovBlastPressure);
+    enzo::print(Outfptr, "SedovBlastInputEnergy     = {:f}\n", SedovBlastInputEnergy);
+    enzo::print(Outfptr, "SedovBlastInnerPressure   = {:f}\n", SedovBlastInnerPressure);
+    enzo::print(Outfptr, "SedovBlastEnergyZonesUsed = {}\n", SedovBlastEnergyZonesUsed);
+    enzo::print(Outfptr, "SedovBlastEnergyRadius  = {:f}\n", dr);
+    enzo::print(Outfptr, "SedovBlastType         = {}\n", SedovBlastType);
   }
 
   return SUCCESS;

@@ -97,7 +97,7 @@ int grid::AddAmbipolarDiffusion()
     }
   }
 
-  printf("AD time step = %" GOUTSYM "\n", dt_ad);
+  enzo::print("AD time step = {}\n", enzo::full_prec(dt_ad));
   
   FLOAT dt_total = 0;
   while (dt_total < dtFixed) {

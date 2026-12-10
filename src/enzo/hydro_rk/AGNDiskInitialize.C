@@ -84,26 +84,16 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    sscanf(line, "DiskType = %" ISYM,
-		  &DiskType);
-    sscanf(line, "RefineAtStart = %" ISYM, 
-		  &RefineAtStart);
-    sscanf(line, "BlackHoleMass = %" FSYM,
-		  &BlackHoleMass);
-    sscanf(line, "DiskType = %" ISYM, 
-		  &DiskType);
-    sscanf(line, "BlackHoleType = %" ISYM, 
-		  &BlackHoleType);
-    sscanf(line, "UseGas = %" ISYM, 
-		  &UseGas);
-    sscanf(line, "DiskDensity = %" FSYM, 
-		  &DiskDensity);
-    sscanf(line, "DiskTemperature = %" FSYM, 
-		  &DiskTemperature);
-    sscanf(line, "DiskRadius = %" PSYM, 
-		  &DiskRadius);
-    sscanf(line, "DiskHeight = %" PSYM, 
-		  &DiskHeight);
+    enzo::read_param(line, "DiskType", DiskType);
+    enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    enzo::read_param(line, "BlackHoleMass", BlackHoleMass);
+    enzo::read_param(line, "DiskType", DiskType);
+    enzo::read_param(line, "BlackHoleType", BlackHoleType);
+    enzo::read_param(line, "UseGas", UseGas);
+    enzo::read_param(line, "DiskDensity", DiskDensity);
+    enzo::read_param(line, "DiskTemperature", DiskTemperature);
+    enzo::read_param(line, "DiskRadius", DiskRadius);
+    enzo::read_param(line, "DiskHeight", DiskHeight);
 
   } // end input from parameter file
 
@@ -113,11 +103,9 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
   float MagneticUnits = sqrt(DensityUnits*4.0*M_PI)*VelocityUnits;
   float PressureUnits = DensityUnits*pow(VelocityUnits,2);
 
-  printf("denu=%" GSYM", velu=%" GSYM", timeu=%" GSYM", tempu=%" GSYM", lenu=%" GSYM", bu=%" GSYM", presu=%" GSYM"\n",
-	 DensityUnits, VelocityUnits, TimeUnits, TemperatureUnits, LengthUnits, 
-	 MagneticUnits, PressureUnits);
+  enzo::print("denu={:g}, velu={:g}, timeu={:g}, tempu={:g}, lenu={:g}, bu={:g}, presu={:g}\n", DensityUnits, VelocityUnits, TimeUnits, TemperatureUnits, LengthUnits, MagneticUnits, PressureUnits);
 
-  printf("timeu=%" GSYM"(year)\n", TimeUnits/3.1558e7);
+  enzo::print("timeu={:g}(year)\n", TimeUnits/3.1558e7);
   //printf("temp=%" GSYM", radius=%" GSYM", height=%" GSYM", density=%" GSYM"\n",
   // DiskTemperature[0], DiskRadius[0], DiskHeight[0], DiskDensity[0]);
 
@@ -133,7 +121,7 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
 	     DiskDensity,
 	     DiskTemperature,
 	     DiskRadius, DiskHeight, UseGas, 0) == FAIL) {
-    fprintf(stderr, "Error in GalaxyDiskInitializeGrid.\n");
+    enzo::print(stderr, "Error in GalaxyDiskInitializeGrid.\n");
     return FAIL;
   }
 
@@ -163,7 +151,7 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -175,7 +163,7 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
 	     DiskDensity,
 	     DiskTemperature,
 	     DiskRadius, DiskHeight, UseGas, level+1) == FAIL) {
-	  fprintf(stderr, "Error in GalaxyDiskInitializeGrid.\n");
+	  enzo::print(stderr, "Error in GalaxyDiskInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -189,7 +177,7 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;

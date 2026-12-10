@@ -43,7 +43,7 @@ int grid::FlagCellsToBeRefinedByCoolingTime()
   /* error check */
  
   if (FlaggingField == NULL) {
-    fprintf(stderr, "Flagging Field is undefined.\n");
+    enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
 
@@ -81,7 +81,7 @@ int grid::FlagCellsToBeRefinedByCoolingTime()
  
   float *cooling_time = new float[size];
   if (this->ComputeCoolingTime(cooling_time) == FAIL) {
-    fprintf(stderr, "Error in grid->ComputeCoolingTime.\n");
+    enzo::print(stderr, "Error in grid->ComputeCoolingTime.\n");
     return -1;
   }
  

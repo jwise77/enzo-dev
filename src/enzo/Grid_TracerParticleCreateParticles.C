@@ -221,7 +221,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
     } // end: loop over k
  
     if (ParallelRootGridIO == TRUE && debug1) {
-      fprintf(stderr, "PG %" ISYM" actual count %" ISYM"\n", MyProcessorNumber, count);
+      enzo::print(stderr, "PG {} actual count {}\n", MyProcessorNumber, count);
     }
  
     /* Update number of particles and set velocity (note: TracerParticleSetVelocity takes 

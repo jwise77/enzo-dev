@@ -83,20 +83,13 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
  
     /* Read parameters */
  
-    ret += sscanf(line, "SupernovaRestartEjectaMass = %" FSYM,
-		  &SupernovaRestartEjectaMass);
-    ret += sscanf(line, "SupernovaRestartEjectaRadius = %" FSYM,
-		  &SupernovaRestartEjectaRadius);
-    ret += sscanf(line, "SupernovaRestartEjectaEnergy = %" FSYM,
-		  &SupernovaRestartEjectaEnergy);
-    ret += sscanf(line, "SupernovaRestartEjectaCenter = %" PSYM" %" PSYM" %" PSYM,
-		  SupernovaRestartEjectaCenter,
-		  SupernovaRestartEjectaCenter+1,
-		  SupernovaRestartEjectaCenter+2);
-    ret += sscanf(line, "SupernovaRestartColourField = %" ISYM,
-		  &SupernovaRestartColourField);
+    ret += enzo::read_param(line, "SupernovaRestartEjectaMass", SupernovaRestartEjectaMass);
+    ret += enzo::read_param(line, "SupernovaRestartEjectaRadius", SupernovaRestartEjectaRadius);
+    ret += enzo::read_param(line, "SupernovaRestartEjectaEnergy", SupernovaRestartEjectaEnergy);
+    ret += enzo::read_param_array(line, "SupernovaRestartEjectaCenter", SupernovaRestartEjectaCenter, 3);
+    ret += enzo::read_param(line, "SupernovaRestartColourField", SupernovaRestartColourField);
  
-    if (sscanf(line, "SupernovaRestartName = %s", dummy) == 1)
+    if (enzo::read_param_str(line, "SupernovaRestartName", dummy, MAX_LINE_LENGTH) == 1)
       SupernovaRestartName = dummy;
  
     /* If the dummy char space was used, then make another. */
@@ -110,7 +103,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "SupernovaRestart") &&
 	line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
  
@@ -124,15 +117,14 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
   /* Read the restart file. */
  
   if (debug)
-    printf("reading restart parameter file %s\n", SupernovaRestartName);
+    enzo::print("reading restart parameter file {}\n", SupernovaRestartName);
   if (ReadAllData(SupernovaRestartName, &TopGrid, MetaData, &Exterior, &dummyf)
       == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-    ENZO_VFAIL("Error in ParameterFile %s.\n", SupernovaRestartName)
+    ENZO_VFAIL_FMT("Error in ParameterFile {}.\n", SupernovaRestartName)
   }
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(stderr, "Successfully read restart file %s.\n",
-	    SupernovaRestartName);
+    enzo::print(stderr, "Successfully read restart file {}.\n", SupernovaRestartName);
  
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
@@ -175,10 +167,9 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
   EjectaThermalEnergy /= VelocityUnits*VelocityUnits;
  
   if (debug) {
-    printf("SupernovaRestart: initial T = %" GSYM" K\n",
-	   EjectaThermalEnergy*TemperatureUnits*(Gamma-1.0)*0.6);
-    printf("SupernovaRestart: r (code units) = %" GSYM"\n", EjectaRadius);
-    printf("SupernovaRestart: density (code units) = %" GSYM"\n", EjectaDensity);
+    enzo::print("SupernovaRestart: initial T = {:g} K\n", EjectaThermalEnergy*TemperatureUnits*(Gamma-1.0)*0.6);
+    enzo::print("SupernovaRestart: r (code units) = {:g}\n", EjectaRadius);
+    enzo::print("SupernovaRestart: density (code units) = {:g}\n", EjectaDensity);
   }
  
   /* -------------------------------------------------------------------- */
@@ -205,7 +196,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   }
   if (debug)
-    printf("SupernovaRestart: NumberOfCellsSet = %" ISYM"\n", NumberOfCellsSet);
+    enzo::print("SupernovaRestart: NumberOfCellsSet = {}\n", NumberOfCellsSet);
  
   /* -------------------------------------------------------------------- */
   /* Loop over grid and project solution to parent to maintain consistency. */
@@ -229,19 +220,14 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "SupernovaRestartEjectaMass   = %" FSYM"\n",
-	    SupernovaRestartEjectaMass);
-    fprintf(Outfptr, "SupernovaRestartEjectaRadius = %" FSYM"\n",
-	    SupernovaRestartEjectaRadius);
-    fprintf(Outfptr, "SupernovaRestartEjectaEnergy = %" FSYM"\n",
-	    SupernovaRestartEjectaEnergy);
-    fprintf(Outfptr, "SupernovaRestartEjectaCenter = ");
+    enzo::print(Outfptr, "SupernovaRestartEjectaMass   = {:f}\n", SupernovaRestartEjectaMass);
+    enzo::print(Outfptr, "SupernovaRestartEjectaRadius = {:f}\n", SupernovaRestartEjectaRadius);
+    enzo::print(Outfptr, "SupernovaRestartEjectaEnergy = {:f}\n", SupernovaRestartEjectaEnergy);
+    enzo::print(Outfptr, "SupernovaRestartEjectaCenter = ");
     WriteListOfFloats(Outfptr, MetaData.TopGridRank,
 		      SupernovaRestartEjectaCenter);
-    fprintf(Outfptr, "SupernovaRestartColourField  = %" ISYM"\n",
-	    SupernovaRestartColourField);
-    fprintf(Outfptr, "SupernovaRestartName         = %s\n",
-	    SupernovaRestartName);
+    enzo::print(Outfptr, "SupernovaRestartColourField  = {}\n", SupernovaRestartColourField);
+    enzo::print(Outfptr, "SupernovaRestartName         = {}\n", SupernovaRestartName);
  
   }
  

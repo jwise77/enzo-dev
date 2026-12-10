@@ -169,13 +169,13 @@ int grid::CosmologyInitializeParticles(
       if (ReadFile(CosmologySimulationParticleVelocityNames[dim], GridRank,
 		   GridDimension, GridStartIndex, GridEndIndex, Offset,
 		   NULL, &tempbuffer, 0, 1) == FAIL) {
-	ENZO_VFAIL("Error reading particle velocity field %" ISYM".\n", dim)
+	ENZO_VFAIL_FMT("Error reading particle velocity field {}.\n", dim)
       }
     } else {
       if (ReadFile(CosmologySimulationParticleVelocityName, GridRank,
 		   GridDimension, GridStartIndex, GridEndIndex, Offset,
 		   NULL, &tempbuffer, dim, 3) == FAIL) {
-      ENZO_VFAIL("Error reading particle velocity field %" ISYM".\n", dim)
+      ENZO_VFAIL_FMT("Error reading particle velocity field {}.\n", dim)
       }
     } // ENDELSE OneComponentPerFile
     temp_vel[dim] = new float[size];
@@ -267,13 +267,13 @@ int grid::CosmologyInitializeParticles(
 	  if (ReadFile(CosmologySimulationParticleDisplacementNames[dim], GridRank,
 		       GridDimension, GridStartIndex, GridEndIndex, Offset,
 		       NULL, &tempbuffer, 0, 1) == FAIL) {
-	    ENZO_VFAIL("Error reading particle displacement field %" ISYM".\n", dim)
+	    ENZO_VFAIL_FMT("Error reading particle displacement field {}.\n", dim)
 	      }
 	} else {
 	  if (ReadFile(CosmologySimulationParticleDisplacementName, GridRank,
 		       GridDimension, GridStartIndex, GridEndIndex, Offset,
 		       NULL, &tempbuffer, dim, 3) == FAIL) {
-	    ENZO_VFAIL("Error reading particle displacement field %" ISYM".\n", dim)
+	    ENZO_VFAIL_FMT("Error reading particle displacement field {}.\n", dim)
 	      }
 	} // ENDELSE OneComponentPerFile
 
@@ -339,7 +339,7 @@ int grid::CosmologyInitializeParticles(
 	  } // ENDIF mask
       } // ENDFOR j
   } // ENDIF types
-  printf("Number of MRPs created on level %" ISYM " is %" ISYM ".\n",level,num_flip);
+  enzo::print("Number of MRPs created on level {} is {}.\n", level, num_flip);
   
 #ifdef ICPART_SHIFT8
   /* Check to see if the particle is adjacent to static grid boundary

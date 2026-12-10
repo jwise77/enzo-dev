@@ -42,7 +42,7 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
 #ifdef TRANSFER
 
   if (debug)
-    fprintf(stdout,"Entering RadHydroStreamTestInitialize routine\n");
+    enzo::print(stdout, "Entering RadHydroStreamTestInitialize routine\n");
 
   const char *DensName  = "Density";
   const char *TEName    = "TotalEnergy";
@@ -54,7 +54,7 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
 
   // local declarations
 
-  printf("Setting up problem with rank = %" ISYM"\n",MetaData.TopGridRank);
+  enzo::print("Setting up problem with rank = {}\n", MetaData.TopGridRank);
 
   // Setup and parameters:
   //  1. ambient density (should be very small) - free parameter
@@ -74,10 +74,10 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
 	// read relevant problem parameters
-	sscanf(line, "RadHydroDensity = %" FSYM, &RadHydroDensity);
-	sscanf(line, "RadHydroRadEnergy = %" FSYM, &RadHydroRadEnergy);
-	sscanf(line, "RadStreamDim = %" ISYM, &RadStreamDim);
-	sscanf(line, "RadStreamDir = %" ISYM, &RadStreamDir);
+	enzo::read_param(line, "RadHydroDensity", RadHydroDensity);
+	enzo::read_param(line, "RadHydroRadEnergy", RadHydroRadEnergy);
+	enzo::read_param(line, "RadStreamDim", RadStreamDim);
+	enzo::read_param(line, "RadStreamDir", RadStreamDir);
       } // end input from parameter file
       fclose(RHfptr);
     }
@@ -87,21 +87,20 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
   // ensure molecular weight is consistent
   if (Mu != 0.6) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: mu = 0.6 assumed in initialization; setting mu = 0.6 for consistency.\n");
+      enzo::print(stderr, "warning: mu = 0.6 assumed in initialization; setting mu = 0.6 for consistency.\n");
     Mu = 0.6;
   }
 
   // ensure that streaming dimension is active for this rank
   if (RadStreamDim >= MetaData.TopGridRank) {
-    fprintf(stderr,"RadStreamDim = %" ISYM" illegal for rank = %" ISYM"!\n",
-	    RadStreamDim,MetaData.TopGridRank);
+    enzo::print(stderr, "RadStreamDim = {} illegal for rank = {}!\n", RadStreamDim, MetaData.TopGridRank);
     return FAIL;
   }
 
   // set up CoolData object if not already set up
   if (CoolData.ceHI == NULL) 
     if (InitializeRateData(MetaData.Time) == FAIL) {
-      fprintf(stderr,"Error in InitializeRateData.\n");
+      enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
@@ -112,7 +111,7 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
     if (Temp->GridData->RadHydroStreamTestInitializeGrid(RadHydroDensity, 
 		        RadHydroRadEnergy, RadStreamDim, RadStreamDir, 
 			local) == FAIL) {
-      fprintf(stderr, "Error in RadHydroStreamTestInitializeGrid.\n");
+      enzo::print(stderr, "Error in RadHydroStreamTestInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
@@ -136,7 +135,7 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

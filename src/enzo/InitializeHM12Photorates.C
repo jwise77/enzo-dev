@@ -58,15 +58,15 @@ int InitializeHM12Photorates()
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     if (line[0] != '#')
-      if (sscanf(line, "%" ESYM" %" ESYM" %" ESYM" %" ESYM" %" ESYM" %" ESYM" %" ESYM" %" ESYM,
-		 &RateData.HM12Redshifts[index],
-		 &RateData.HM12GH1[index],
-		 &RateData.HM12GhH1[index],
-		 &RateData.HM12GHe1[index],
-		 &RateData.HM12GhHe1[index],
-		 &RateData.HM12GHe2[index],
-		 &RateData.HM12GhHe2[index], 
-		 &RateData.HM12Compton[index]) == 8) {
+      if (enzo::scan_values(line,
+                            RateData.HM12Redshifts[index],
+                            RateData.HM12GH1[index],
+                            RateData.HM12GhH1[index],
+                            RateData.HM12GHe1[index],
+                            RateData.HM12GhHe1[index],
+                            RateData.HM12GHe2[index],
+                            RateData.HM12GhHe2[index],
+                            RateData.HM12Compton[index]) == 8) {
 	
 	RateData.HM12GH1[index] = log10( RateData.HM12GH1[index] ); 
 	RateData.HM12GhH1[index] = log10( RateData.HM12GhH1[index]*erg_eV ); 
@@ -90,12 +90,9 @@ int InitializeHM12Photorates()
   RateData.HM12RedshiftHi = RateData.HM12Redshifts[RateData.HM12NumberOfRedshiftBins-1];
 
   if (debug) {
-    printf("InitializeHM12Photorates: HM12NumberOfRedshiftBins = %" ISYM"\n",
-	   RateData.HM12NumberOfRedshiftBins);
-    printf("InitializeHM12Photorates: HM12RedshiftLo = %" ESYM"\n",
-	   RateData.HM12RedshiftLo);
-    printf("InitializeHM12Photorates: HM12RedshiftHi = %" ESYM"\n",
-	   RateData.HM12RedshiftHi);
+    enzo::print("InitializeHM12Photorates: HM12NumberOfRedshiftBins = {}\n", RateData.HM12NumberOfRedshiftBins);
+    enzo::print("InitializeHM12Photorates: HM12RedshiftLo = {:e}\n", RateData.HM12RedshiftLo);
+    enzo::print("InitializeHM12Photorates: HM12RedshiftHi = {:e}\n", RateData.HM12RedshiftHi);
   }
 
  

@@ -163,29 +163,27 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     //I changed some nomenclature, to make things easier on myself
     //This checks for old nominclature.
     
-    sscanf(line, "MHDBlastDA = %" FSYM, &DensityA);
-    sscanf(line, "MHDBlastDB = %" FSYM, &DensityB);
+    enzo::read_param(line, "MHDBlastDA", DensityA);
+    enzo::read_param(line, "MHDBlastDB", DensityB);
 
-    sscanf(line, "MHDBlastBA = %" FSYM" %" FSYM" %" FSYM, BA, BA+1, BA+2);
-    sscanf(line, "MHDBlastBB = %" FSYM" %" FSYM" %" FSYM, BB, BB+1, BB+2);
+    enzo::read_param_array(line, "MHDBlastBA", BA, 3);
+    enzo::read_param_array(line, "MHDBlastBB", BB, 3);
 
-    sscanf(line, "MHDBlastVelocityA = %" FSYM" %" FSYM" %" FSYM,
-		  VelocityA, VelocityA+1,VelocityA+2);
-    sscanf(line, "MHDBlastVelocityB = %" FSYM" %" FSYM" %" FSYM,
-		  VelocityB, VelocityB+1,VelocityB+2);
+    enzo::read_param_array(line, "MHDBlastVelocityA", VelocityA, 3);
+    enzo::read_param_array(line, "MHDBlastVelocityB", VelocityB, 3);
     
-    Pflag += sscanf(line, "MHDBlastPA = %" FSYM, &Pressure0);
-    Pflag += sscanf(line, "MHDBlastPB = %" FSYM, &Pressure1);
+    Pflag += enzo::read_param(line, "MHDBlastPA", Pressure0);
+    Pflag += enzo::read_param(line, "MHDBlastPB", Pressure1);
 
-    GasFlag += sscanf(line, "MHDBlastGasEnergyA = %" FSYM, &GasEnergyA);
-    GasFlag += sscanf(line, "MHDBlastGasEnergyB = %" FSYM, &GasEnergyB);
+    GasFlag += enzo::read_param(line, "MHDBlastGasEnergyA", GasEnergyA);
+    GasFlag += enzo::read_param(line, "MHDBlastGasEnergyB", GasEnergyB);
 
-    TotalFlag += sscanf(line, "MHDBlastTotalEnergyA = %" FSYM, &TotalEnergyA);
-    TotalFlag += sscanf(line, "MHDBlastTotalEnergyB = %" FSYM, &TotalEnergyB);
+    TotalFlag += enzo::read_param(line, "MHDBlastTotalEnergyA", TotalEnergyA);
+    TotalFlag += enzo::read_param(line, "MHDBlastTotalEnergyB", TotalEnergyB);
     
-    metal_ret += sscanf(line, "MHDBlastMetalDensityA = %" FSYM, &MetalDensityA);
-    metal_ret += sscanf(line, "MHDBlastMetalDensityB = %" FSYM, &MetalDensityB);
-    sscanf(line, "MHDBlastMetalOffsetInX = %" FSYM, &MetalOffsetInX);
+    metal_ret += enzo::read_param(line, "MHDBlastMetalDensityA", MetalDensityA);
+    metal_ret += enzo::read_param(line, "MHDBlastMetalDensityB", MetalDensityB);
+    enzo::read_param(line, "MHDBlastMetalOffsetInX", MetalOffsetInX);
     //shift the metal density by this fraction of the box.
     if( metal_ret > 0){
         UseMetal = TRUE;
@@ -193,24 +191,20 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     
     ////
 
-    sscanf(line, "MHDBlastRadius = %" FSYM, &Radius);
+    enzo::read_param(line, "MHDBlastRadius", Radius);
 
-    sscanf(line, "MHDBlastInitStyle = %" ISYM"", &InitStyle);
+    enzo::read_param(line, "MHDBlastInitStyle", InitStyle);
 
-    sscanf(line, "MHDBlastCenter = %" FSYM" %" FSYM" %" FSYM,
-		  MHDBlastCenter, MHDBlastCenter+1,MHDBlastCenter+2);
+    enzo::read_param_array(line, "MHDBlastCenter", MHDBlastCenter, 3);
 
-    sscanf(line, "MHDBlastSubgridLeft  = %" PSYM" %" PSYM" %" PSYM,
-		  MHDBlastSubgridLeft, MHDBlastSubgridLeft +1 , MHDBlastSubgridLeft +2);
-    sscanf(line, "MHDBlastSubgridRight = %" PSYM" %" PSYM" %" PSYM,
-		  MHDBlastSubgridRight, MHDBlastSubgridRight +1 , MHDBlastSubgridRight +2);
+    enzo::read_param_array(line, "MHDBlastSubgridLeft", MHDBlastSubgridLeft, 3);
+    enzo::read_param_array(line, "MHDBlastSubgridRight", MHDBlastSubgridRight, 3);
 
-    sscanf(line, "MHDBlastPerturbAmplitude      = %" FSYM, &PerturbAmplitude);
-    sscanf(line, "MHDBlastPerturbMethod         = %" ISYM"", &PerturbMethod);
-    sscanf(line, "MHDBlastPerturbWavelength      = %" FSYM" %" FSYM" %" FSYM,
-                  PerturbWavelength,PerturbWavelength+1,PerturbWavelength+2);
+    enzo::read_param(line, "MHDBlastPerturbAmplitude", PerturbAmplitude);
+    enzo::read_param(line, "MHDBlastPerturbMethod", PerturbMethod);
+    enzo::read_param_array(line, "MHDBlastPerturbWavelength", PerturbWavelength, 3);
 
-    sscanf(line, "MHDBlastRefineOnStartup  = %" ISYM"", &RefineOnStartup);
+    enzo::read_param(line, "MHDBlastRefineOnStartup", RefineOnStartup);
 
   }//line loop
 
@@ -237,9 +231,9 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   if( RefineOnStartup == 1 ){
-    fprintf(stderr,"Subgrid Left %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n", MHDBlastSubgridLeft[0], MHDBlastSubgridLeft[1], MHDBlastSubgridLeft[2]);
-    fprintf(stderr,"Subgrid Right %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",MHDBlastSubgridRight[0],MHDBlastSubgridRight[1],MHDBlastSubgridRight[2]);
-    fprintf(stderr,"nCells %" ISYM " %" ISYM " %" ISYM "\n", nCells[0], nCells[1], nCells[2]);
+    enzo::print(stderr, "Subgrid Left {} {} {}\n", enzo::full_prec(MHDBlastSubgridLeft[0]), enzo::full_prec(MHDBlastSubgridLeft[1]), enzo::full_prec(MHDBlastSubgridLeft[2]));
+    enzo::print(stderr, "Subgrid Right {} {} {}\n", enzo::full_prec(MHDBlastSubgridRight[0]), enzo::full_prec(MHDBlastSubgridRight[1]), enzo::full_prec(MHDBlastSubgridRight[2]));
+    enzo::print(stderr, "nCells {} {} {}\n", nCells[0], nCells[1], nCells[2]);
   }
 
   // Long Dimension is used to convert the radius from Physical units to Grid Units;
@@ -325,8 +319,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
 	NumberOfSubgridZones[dim] = nCells[dim]*POW(RefineBy, lev + 1);
       
-      fprintf(stderr,"uncle MHDBlast:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1, 
-	      NumberOfSubgridZones[0]);
+      enzo::print(stderr, "uncle MHDBlast:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
       
       if (NumberOfSubgridZones[0] > 0) {
 	
@@ -370,7 +363,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 	
       }//NumberOfSubgridZones > 0
       else{
-	printf("SedovBlast: single grid start-up.\n");
+	enzo::print("SedovBlast: single grid start-up.\n");
       }
       
     }//level

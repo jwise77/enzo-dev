@@ -153,8 +153,7 @@ int grid::ComputeLuminosity(float *luminosity, int NumberOfLuminosityFields)
     if (MetalNum != -1)
       MetalCoolingType = JHW_METAL_COOLING;
     else {
-      fprintf(stderr, 
-	      "Warning: No metal field found.  Turning OFF MetalCooling.\n");
+      enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
       MetalCooling = FALSE;
       MetalNum = 0;
     }
@@ -163,16 +162,14 @@ int grid::ComputeLuminosity(float *luminosity, int NumberOfLuminosityFields)
     if (MetalNum != 1) {
       MetalCoolingType = CEN_METAL_COOLING;
     } else {
-      fprintf(stderr, 
-	      "Warning: No metal field found.  Turning OFF MetalCooling.\n");
+      enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
       MetalCooling = FALSE;
       MetalNum = 0;
     }
   }
 
   if (MetalCooling == CLOUDY_METAL_COOLING) {
-    fprintf(stderr, 
-	    "Warning: Cloudy cooling not implemented into projections.\n");
+    enzo::print(stderr, "Warning: Cloudy cooling not implemented into projections.\n");
     MetalCooling = FALSE;
     MetalCoolingType = FALSE;
     MetalFieldPresent = FALSE;

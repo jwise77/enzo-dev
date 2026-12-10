@@ -65,17 +65,16 @@ int grid::Collapse1DInitializeGrid(FLOAT r_sphere,
     char line[MAX_LINE_LENGTH];
     for (int i = 0; i < n_bin; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
-        printf("BE sphere data not enough\n");
+        enzo::print("BE sphere data not enough\n");
         return FAIL;
       }
-      sscanf(line, "%" FSYM " %" FSYM, &radius[i], &rho_be[i]);
+      enzo::scan_values(line, radius[i], rho_be[i]);
     }
     fclose(fptr);
   }
 
 
-  printf("rho_sphere=%" GSYM", cs_sphere=%" GSYM", rho_medium=%" GSYM", p_medium=%" GSYM"\n",
-	 rho_sphere, cs_sphere, rho_medium, p_medium);
+  enzo::print("rho_sphere={:g}, cs_sphere={:g}, rho_medium={:g}, p_medium={:g}\n", rho_sphere, cs_sphere, rho_medium, p_medium);
   
   float rho, vel[3], eint, h, cs, dpdrho, dpde, v2;
   for (i = 0; i < GridDimension[0]; i++) {

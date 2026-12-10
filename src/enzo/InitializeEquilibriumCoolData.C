@@ -35,7 +35,7 @@ int InitializeEquilibriumCoolData(FLOAT Time)
   /* Declarations. */
  
   FLOAT a = 1, dadt;
-  float temp, dummy;
+  float temp = 0.0, dummy = 0.0;
  
   /* Set relevant CoolData parameters. */
  
@@ -61,8 +61,8 @@ int InitializeEquilibriumCoolData(FLOAT Time)
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     if (line[0] != '#')
-      if (sscanf(line, "%" FSYM" %" FSYM" %" FSYM, &temp, &dummy,
-		 &CoolData.EquilibriumRate[index]) == 3) {
+      if (enzo::scan_values(line, temp, dummy,
+                            CoolData.EquilibriumRate[index]) == 3) {
 	CoolData.EquilibriumRate[index] =
 	  POW(10, CoolData.EquilibriumRate[index]);
 	if (index == 0)
@@ -74,12 +74,9 @@ int InitializeEquilibriumCoolData(FLOAT Time)
   fclose(fptr);
  
   if (debug) {
-    printf("InitializeEqCoolData: NumberOfTemperatureBins = %" ISYM"\n",
-		    CoolData.NumberOfTemperatureBins);
-    printf("InitializeEqCoolData: TemperatureStart = %" GSYM"\n",
-		    CoolData.TemperatureStart);
-    printf("InitializeEqCoolData: TemperatureEnd = %" GSYM"\n",
-		    CoolData.TemperatureEnd);
+    enzo::print("InitializeEqCoolData: NumberOfTemperatureBins = {}\n", CoolData.NumberOfTemperatureBins);
+    enzo::print("InitializeEqCoolData: TemperatureStart = {:g}\n", CoolData.TemperatureStart);
+    enzo::print("InitializeEqCoolData: TemperatureEnd = {:g}\n", CoolData.TemperatureEnd);
   }
  
   /* If using cosmology, compute the expansion factor and get units. */
@@ -141,11 +138,10 @@ int InitializeEquilibriumCoolData(FLOAT Time)
   if( MyProcessorNumber == ROOT_PROCESSOR ){
     fptr = fopen("cool_rates.out", "w");
     for (index = 0; index < CoolData.NumberOfTemperatureBins; index++)
-      fprintf(fptr, "%" GSYM" %" GSYM"\n", log10(CoolData.TemperatureStart) +
+      enzo::print(fptr, "{:g} {:g}\n", log10(CoolData.TemperatureStart) +
        (log10(CoolData.TemperatureEnd)-
         log10(CoolData.TemperatureStart)) * float(index)/
-       float(CoolData.NumberOfTemperatureBins-1),
-       CoolData.EquilibriumRate[index]);
+       float(CoolData.NumberOfTemperatureBins-1), CoolData.EquilibriumRate[index]);
     fclose(fptr);
   } // end rootgrid if
 

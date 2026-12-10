@@ -188,17 +188,14 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
     NFWVelc[i] = f_s*sqrt(GravConst*NFWMass[i]/(NFWRadius[i]*LengthUnits));
     
     mean_overdensity = 3.0*delta_c/pow(x1,3)*(log(1.0+x1)-x1/(x1+1.0));
-    fprintf(fptr, "%" ISYM " %" GOUTSYM " %g %g %g %g %g %g %g\n", i, NFWRadius[i]*LengthUnits,
-	 NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i],
-         mean_overdensity, NFWVelc[i]);
+    enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]*LengthUnits), NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i], mean_overdensity, NFWVelc[i]);
     if (mean_overdensity > 199 && m200 == 0) {
       m200 = NFWMass[i]/SolarMass;
       rhomean = mean_overdensity;
       r_vir = NFWRadius[i]*LengthUnits;
       i_vir = i;
       if (i_vir != 0) {
-	printf("Halo parameters wrong: mean_overdensity=%g\n",
-	       mean_overdensity);
+	enzo::print("Halo parameters wrong: mean_overdensity={:g}\n", mean_overdensity);
 	return FAIL;
       }
     }
@@ -221,8 +218,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
     NFWSigma[i] *= vfac;
   }
   double T_vir = 0.5*mh/kboltz*GravConst*m200*SolarMass/r_vir; 
-  fprintf(fptr, "#m200 = %g, r_vir = %g, T_vir=%g, r_sphere=%" GOUTSYM ", vfac=%g,rhomean=%g\n",
-	  m200, r_vir, T_vir, HaloRadius[0]*LengthUnits, vfac, rhomean);
+  enzo::print(fptr, "#m200 = {:g}, r_vir = {:g}, T_vir={:g}, r_sphere={}, vfac={:g},rhomean={:g}\n", m200, r_vir, T_vir, enzo::full_prec(HaloRadius[0]*LengthUnits), vfac, rhomean);
   fclose(fptr);
 
   float CosmologySimulationInitialFractionHII   = 1.2e-5;
@@ -247,8 +243,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
     double ParticleMeanDensity = NFWMass[i_vir]/1e4/pow(dx,3);
     ParticleMeanDensity /= DensityUnits;
     
-    printf("rho_sphere = %g, rho_p = %g\n", HaloDensity[0],
-	   ParticleMeanDensity);
+    enzo::print("rho_sphere = {:g}, rho_p = {:g}\n", HaloDensity[0], ParticleMeanDensity);
     
     /* Set particles. */
     
@@ -265,7 +260,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
       npart = 0;
       
       /* Allocate space. */
-      printf("npart=%" ISYM "\n", NumberOfParticles);
+      enzo::print("npart={}\n", NumberOfParticles);
       this->AllocateNewParticles(NumberOfParticles);
       
       /* Particle values will be set below. */
@@ -310,14 +305,10 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
     double rhoc, SigmaR, Omega, Mdr, hr, Vrot, ToomreQ, yd, vphidisk, vdm, vpress;
     if (GalaxyType[sphere] == 5) { 
       fptr = fopen("DiskProfile.out", "w");
-      printf("#mdisk= %g, r_disk = %g kpc, T_disk=%g K, central height h_0=%g kpc, \nrho_0=%g [g/cm3], c_s=%g km/s, Sigma_0=%g Msun/pc^2\n", 
-	     DiskMassFraction[sphere]*NFWMass[0]/SolarMass, 
-	     R_D/kpc_cm, DiskTemperature[0], h_0/kpc_cm, rho_0, c_s/1e5, Sigma_0/SolarMass*pc_cm*pc_cm); 
-      fprintf(fptr, "#mdisk= %g, r_disk = %g kpc, T_disk=%g K, central height h_0=%g kpc, \nrho_0=%g [g/cm3], c_s=%g km/s, Sigma_0=%g Msun/pc^2\n", 
-	     DiskMassFraction[sphere]*NFWMass[0]/SolarMass, 
-	     R_D/kpc_cm, DiskTemperature[0], h_0/kpc_cm, rho_0, c_s/1e5, Sigma_0/SolarMass*pc_cm*pc_cm); 
+      enzo::print("#mdisk= {:g}, r_disk = {:g} kpc, T_disk={:g} K, central height h_0={:g} kpc, \nrho_0={:g} [g/cm3], c_s={:g} km/s, Sigma_0={:g} Msun/pc^2\n", DiskMassFraction[sphere]*NFWMass[0]/SolarMass, R_D/kpc_cm, DiskTemperature[0], h_0/kpc_cm, rho_0, c_s/1e5, Sigma_0/SolarMass*pc_cm*pc_cm); 
+      enzo::print(fptr, "#mdisk= {:g}, r_disk = {:g} kpc, T_disk={:g} K, central height h_0={:g} kpc, \nrho_0={:g} [g/cm3], c_s={:g} km/s, Sigma_0={:g} Msun/pc^2\n", DiskMassFraction[sphere]*NFWMass[0]/SolarMass, R_D/kpc_cm, DiskTemperature[0], h_0/kpc_cm, rho_0, c_s/1e5, Sigma_0/SolarMass*pc_cm*pc_cm); 
 
-      fprintf(fptr, "   Radius [kpc]  Sigma(R) [Msun/pc^2]  n(R,z=0) [cm^{-3}]  M_disk(<R) [Msun] M_tot(<R) [Msun]  h(r) [pc] V_rot [km/s] V_dm [km/s] V_disk [km/s]  Vpress [km/s]  Toomre-Q    \n" );
+      enzo::print(fptr, "   Radius [kpc]  Sigma(R) [Msun/pc^2]  n(R,z=0) [cm^{{-3}}]  M_disk(<R) [Msun] M_tot(<R) [Msun]  h(r) [pc] V_rot [km/s] V_dm [km/s] V_disk [km/s]  Vpress [km/s]  Toomre-Q    \n");
 
       for (i = 0; i < NFW_POINTS; i++) {
 	R = HaloRadius[sphere]*pow(10, -3*(float(i)/NFW_POINTS))*LengthUnits;
@@ -333,10 +324,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 	Vrot = max(vdm + vphidisk - vpress,0); // do not go below 0
 	Omega = Vrot/2/M_PI/R;
 	ToomreQ = c_s*Omega/SigmaR/GravConst;
-	fprintf(fptr, "%" ISYM " %" GOUTSYM "\t %g   \t %g\t  %g\t  %g\t  %g\t       %g\t  %g\t   %g\t %g \t %g\n",
-		i, (FLOAT) (R/kpc_cm), SigmaR/SolarMass*pc_cm*pc_cm, rhoc/Mu/mh, Mdr/SolarMass, (NFWMass[i]+Mdr)/SolarMass,
-		hr/pc_cm, Vrot/1e5, vdm/1e5,  vphidisk/1e5, -vpress/1e5,ToomreQ
-		  );
+	enzo::print(fptr, "{} {}\t {:g}   \t {:g}\t  {:g}\t  {:g}\t  {:g}\t       {:g}\t  {:g}\t   {:g}\t {:g} \t {:g}\n", i, enzo::full_prec(R/kpc_cm), SigmaR/SolarMass*pc_cm*pc_cm, rhoc/Mu/mh, Mdr/SolarMass, (NFWMass[i]+Mdr)/SolarMass, hr/pc_cm, Vrot/1e5, vdm/1e5, vphidisk/1e5, -vpress/1e5, ToomreQ);
 	
       }	
       fclose(fptr);
@@ -663,8 +651,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
   } // end loop SetupLoopCount
 
   if (UseParticles) {
-    printf("GalaxyDiskInitialize: NumberOfParticles = %" ISYM "\n", 
-	   NumberOfParticles);
+    enzo::print("GalaxyDiskInitialize: NumberOfParticles = {}\n", NumberOfParticles);
   }
   
   if (level == 0 && UseBH) {

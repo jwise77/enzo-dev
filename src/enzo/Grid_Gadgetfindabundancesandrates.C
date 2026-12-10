@@ -169,17 +169,16 @@ void grid::Gadgetfind_abundances_and_rates(float logT, float rho, float *ne_gues
 	break;
 
       if(niter > (MAXITER - 10))
-	printf("ne= %e  niter=%" ISYM"\n", ne, niter);
+	enzo::print("ne= {:e}  niter={}\n", ne, niter);
       //if(debug) printf("In Gadget_find_abundances_and_rates:9\n");
     }
   while(niter < MAXITER);
 
   if(niter >= MAXITER)
     {
-      printf("no convergence reached in find_abundances_and_rates()\n");
-      printf("logT_input= %e  rho_input= %e  ne_input= %e\n", logT_input, rho_input, ne_input);
-      printf("DoCool_u_old_input=%e\nDoCool_rho_input= %e\nDoCool_dt_input= %e\nDoCool_ne_guess_input= %e\n",
-	     DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input);
+      enzo::print("no convergence reached in find_abundances_and_rates()\n");
+      enzo::print("logT_input= {:e}  rho_input= {:e}  ne_input= {:e}\n", logT_input, rho_input, ne_input);
+      enzo::print("DoCool_u_old_input={:e}\nDoCool_rho_input= {:e}\nDoCool_dt_input= {:e}\nDoCool_ne_guess_input= {:e}\n", DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input);
       /* endrun(13); */
     }
 

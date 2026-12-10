@@ -115,14 +115,14 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug) {
-    fprintf(stdout,"  Internal Unit Conversion Factors:\n");
-    fprintf(stdout,"         length = %g\n",LengthUnits);
-    fprintf(stdout,"           mass = %lg\n",MassUnits);
-    fprintf(stdout,"           time = %g\n",TimeUnits);
+    enzo::print(stdout, "  Internal Unit Conversion Factors:\n");
+    enzo::print(stdout, "         length = {:g}\n", LengthUnits);
+    enzo::print(stdout, "           mass = {:g}\n", MassUnits);
+    enzo::print(stdout, "           time = {:g}\n", TimeUnits);
   }
 
   // compute size of fields
@@ -237,52 +237,48 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
     // output debugging values to stdout
     if (debug) {
       
-      printf("\n  Initializing constant fields using CGS values:\n");
-      printf("  Total overall density = %g\n",TotDens);
-      printf("  Grid bounds = [%g,%g]x[%g,%g]x[%g,%g]\n",
-	     gridx0l, gridx0r, gridx1l, gridx1r, gridx2l, gridx2r );
-      printf("  Grid dims = %" ISYM"x%" ISYM"x%" ISYM"\n",
-	     (GridEndIndex[0]-GridStartIndex[0]+1), 
-	     (GridEndIndex[1]-GridStartIndex[1]+1), 
-	     (GridEndIndex[2]-GridStartIndex[2]+1) );
-      printf("  dx, dy, dz = %g, %g, %g\n", dx0, dx1, dx2);
-      printf("  ClumpCenter = %g, %g, %g\n", ClumpCenterX, ClumpCenterY, ClumpCenterZ);
-      printf("  ClumpRadius = %g\n",ClumpRadius);
+      enzo::print("\n  Initializing constant fields using CGS values:\n");
+      enzo::print("  Total overall density = {:g}\n", TotDens);
+      enzo::print("  Grid bounds = [{:g},{:g}]x[{:g},{:g}]x[{:g},{:g}]\n", gridx0l, gridx0r, gridx1l, gridx1r, gridx2l, gridx2r);
+      enzo::print("  Grid dims = {}x{}x{}\n", (GridEndIndex[0]-GridStartIndex[0]+1), (GridEndIndex[1]-GridStartIndex[1]+1), (GridEndIndex[2]-GridStartIndex[2]+1));
+      enzo::print("  dx, dy, dz = {:g}, {:g}, {:g}\n", dx0, dx1, dx2);
+      enzo::print("  ClumpCenter = {:g}, {:g}, {:g}\n", ClumpCenterX, ClumpCenterY, ClumpCenterZ);
+      enzo::print("  ClumpRadius = {:g}\n", ClumpRadius);
 
-      printf("  Outside the clump:\n");
-      printf("        density = %g\n",RhoConstOut);
-      printf("   total energy = %g\n",TEConstOut);
+      enzo::print("  Outside the clump:\n");
+      enzo::print("        density = {:g}\n", RhoConstOut);
+      enzo::print("   total energy = {:g}\n", TEConstOut);
       if (DualEnergyFormalism)
-	printf("   internal energy = %g\n",IEConstOut);
-      printf("     x-velocity = %g\n",VxConst);
-      printf("     y-velocity = %g\n",VyConst);
-      printf("     z-velocity = %g\n",VzConst);
-      printf("      radiation = %g\n",EgConst);
-      printf("      electrons = %g\n",DeConstOut);
-      printf("            nHI = %g\n",HIConstOut);
-      printf("           nHII = %g\n",HIIConstOut);
+	enzo::print("   internal energy = {:g}\n", IEConstOut);
+      enzo::print("     x-velocity = {:g}\n", VxConst);
+      enzo::print("     y-velocity = {:g}\n", VyConst);
+      enzo::print("     z-velocity = {:g}\n", VzConst);
+      enzo::print("      radiation = {:g}\n", EgConst);
+      enzo::print("      electrons = {:g}\n", DeConstOut);
+      enzo::print("            nHI = {:g}\n", HIConstOut);
+      enzo::print("           nHII = {:g}\n", HIIConstOut);
       if ((NumChemicals == 3) || (MultiSpecies > 0)) {
-	printf("           nHeI = %g\n",HeIConstOut);
-	printf("          nHeII = %g\n",HeIIConstOut);
-	printf("         nHeIII = %g\n",HeIIIConstOut);
+	enzo::print("           nHeI = {:g}\n", HeIConstOut);
+	enzo::print("          nHeII = {:g}\n", HeIIConstOut);
+	enzo::print("         nHeIII = {:g}\n", HeIIIConstOut);
       }
       
-      printf("\n  Inside the clump:\n");
-      printf("        density = %g\n",RhoConstIn);
-      printf("   total energy = %g\n",TEConstIn);
+      enzo::print("\n  Inside the clump:\n");
+      enzo::print("        density = {:g}\n", RhoConstIn);
+      enzo::print("   total energy = {:g}\n", TEConstIn);
       if (DualEnergyFormalism)
-	printf("   internal energy = %g\n",IEConstIn);
-      printf("     x-velocity = %g\n",VxConst);
-      printf("     y-velocity = %g\n",VyConst);
-      printf("     z-velocity = %g\n",VzConst);
-      printf("      radiation = %g\n",EgConst);
-      printf("      electrons = %g\n",DeConstIn);
-      printf("            nHI = %g\n",HIConstIn);
-      printf("           nHII = %g\n",HIIConstIn);
+	enzo::print("   internal energy = {:g}\n", IEConstIn);
+      enzo::print("     x-velocity = {:g}\n", VxConst);
+      enzo::print("     y-velocity = {:g}\n", VyConst);
+      enzo::print("     z-velocity = {:g}\n", VzConst);
+      enzo::print("      radiation = {:g}\n", EgConst);
+      enzo::print("      electrons = {:g}\n", DeConstIn);
+      enzo::print("            nHI = {:g}\n", HIConstIn);
+      enzo::print("           nHII = {:g}\n", HIIConstIn);
       if ((NumChemicals == 3) || (MultiSpecies > 0)) {
-	printf("           nHeI = %g\n",HeIConstIn);
-	printf("          nHeII = %g\n",HeIIConstIn);
-	printf("         nHeIII = %g\n",HeIIIConstIn);
+	enzo::print("           nHeI = {:g}\n", HeIConstIn);
+	enzo::print("          nHeII = {:g}\n", HeIIConstIn);
+	enzo::print("         nHeIII = {:g}\n", HeIIIConstIn);
       }
     }
 
@@ -292,7 +288,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
 
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

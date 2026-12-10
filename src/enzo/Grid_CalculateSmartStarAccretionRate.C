@@ -159,7 +159,7 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
     AverageT = Temperature[cgindex];
   AverageDensity = WeightedSum / (*SumOfWeights);
 #ifdef DEBUG_AP
-  printf("AverageDensity = %g\n", AverageDensity);
+  enzo::print("AverageDensity = {:g}\n", AverageDensity);
 #endif
   /* Calculate the accretion rate based on prescription specified */
   float AccretionRate = 0.0;
@@ -175,7 +175,7 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
   if(SmartStarAccretion == SPHERICAL_BONDI_HOYLE_FORMALISM ||
      SmartStarAccretion == SPHERICAL_BONDI_HOYLE_FORMALISM_WITH_VORTICITY) {
 #ifdef DEBUG_AP
-    printf("Doing SPHERICAL_BONDI_HOYLE_FORMALISM, SmartStarAccretion = %" ISYM "\n", SmartStarAccretion);
+    enzo::print("Doing SPHERICAL_BONDI_HOYLE_FORMALISM, SmartStarAccretion = {}\n", SmartStarAccretion);
 #endif
     RhoInfinity = AverageDensity /
       bondi_alpha(1.2*CellWidth[0][0] / BondiHoyleRadius);
@@ -186,8 +186,7 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
     /* Include Vorticity component if specified */
     if(SPHERICAL_BONDI_HOYLE_FORMALISM_WITH_VORTICITY == SmartStarAccretion) {
 #ifdef DEBUG_AP
-      printf("Doing SPHERICAL_BONDI_HOYLE_FORMALISM_WIDTH_VORTICITY, SmartStarAccretion = %" ISYM "\n",
-	     SmartStarAccretion);
+      enzo::print("Doing SPHERICAL_BONDI_HOYLE_FORMALISM_WIDTH_VORTICITY, SmartStarAccretion = {}\n", SmartStarAccretion);
 #endif
       /* Include Vorticity Component */
       FLOAT vorticity[3] = {0.0, 0.0, 0.0};
@@ -211,7 +210,7 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
    */
   if(SmartStarAccretion == VISCOUS_ANGULAR_MOMENTUM_TRANSPORT) {
 #ifdef DEBUG_AP
-    printf("Doing VISCOUS_ANGULAR_MOMENTUM_TRANSPORT, SmartStarAccretion = %" ISYM "\n", SmartStarAccretion);
+    enzo::print("Doing VISCOUS_ANGULAR_MOMENTUM_TRANSPORT, SmartStarAccretion = {}\n", SmartStarAccretion);
 #endif
   float alpha = 0.1;
   float c_s = sqrt(Gamma * kboltz * AverageT / (Mu * mh)) /
@@ -230,7 +229,7 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
    */
   if(SmartStarAccretion == ALPHA_DISK_CEN_2012) {
 #ifdef DEBUG_AP
-     printf("Doing ALPHA_DISK_CEN_2012, SmartStarAccretion = %" ISYM "\n", SmartStarAccretion);
+     enzo::print("Doing ALPHA_DISK_CEN_2012, SmartStarAccretion = {}\n", SmartStarAccretion);
 #endif
     AccretionRate = CenAccretionRate(AverageDensity, AccretionRadius,
 				     xparticle, vparticle, mparticle);
@@ -243,7 +242,7 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
    */
   if(SmartStarAccretion == ANGULAR_MOMENTUM_LIMITED_ACCRETION) {
 #ifdef DEBUG_AP
-    printf("Doing ANGULAR_MOMENTUM_LIMITED_ACCRETION, SmartStarAccretion = %" ISYM "\n", SmartStarAccretion);
+    enzo::print("Doing ANGULAR_MOMENTUM_LIMITED_ACCRETION, SmartStarAccretion = {}\n", SmartStarAccretion);
 #endif
     float c_s = sqrt(Gamma * kboltz * AverageT / (Mu * mh))*TimeUnits/LengthUnits;
     float V_phi = CalculateCirculisationSpeed(Vel1Num, AccretionRadius, xparticle, vparticle);
@@ -270,13 +269,12 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
    */
   if(SmartStarAccretion ==  CONVERGING_MASS_FLOW) {
 #ifdef DEBUG_AP
-    printf("Doing CONVERGING_MASS_FLOW, SmartStarAccretion = %" ISYM "\n", SmartStarAccretion);
+    enzo::print("Doing CONVERGING_MASS_FLOW, SmartStarAccretion = {}\n", SmartStarAccretion);
 #endif
     AccretionRate = ConvergentMassFlow(DensNum, Vel1Num, AccretionRadius, xparticle, vparticle, 
 				       mparticle, Gcode, GENum);
 #ifdef DEBUG_AP
-    printf("%s: Calculated (mass flux) accretion rate is %e Msolar/yr\n", __FUNCTION__, 
-	   AccretionRate*3.154e7*MassUnits/(SolarMass*TimeUnits));
+    enzo::print("{}: Calculated (mass flux) accretion rate is {:e} Msolar/yr\n", __FUNCTION__, AccretionRate*3.154e7*MassUnits/(SolarMass*TimeUnits));
 #endif
   }
   
@@ -436,8 +434,7 @@ float grid::CenAccretionRate(float density, FLOAT AccretionRadius,
   lambda = fabs(gas_angmom[2]) / Keplerian_angmom;
   
 
-  fprintf(stdout, "Star::CalculateMassAccretion: method=7: lambda = %g, gas_angmom[2] = %g, "
-	  "Keplerian_angmom = %g\n", lambda, gas_angmom[2], Keplerian_angmom);
+  enzo::print(stdout, "Star::CalculateMassAccretion: method=7: lambda = {:g}, gas_angmom[2] = {:g}, Keplerian_angmom = {:g}\n", lambda, gas_angmom[2], Keplerian_angmom);
 
   // Calculate accretion rate in Msun/s
   // mdot = 3pi*alpha * c_s^2 * Sigma / Omega
@@ -540,8 +537,7 @@ float grid::ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
   // mdot = -4*pi*rho*R^2*V_radial
   mdot = fabs(4*M_PI*mdot); //return the accretion rate as a positive quantity
 #ifdef DEBUG_AP
-  printf("%s: Num InFlow cells = %" ISYM "\t Num OutflowCells = %" ISYM "\t mdot = %e\n", __FUNCTION__, numincells,
-	 numoutcells, mdot);
+  enzo::print("{}: Num InFlow cells = {}\t Num OutflowCells = {}\t mdot = {:e}\n", __FUNCTION__, numincells, numoutcells, mdot);
 #endif
   return mdot;
 }
@@ -624,10 +620,10 @@ FLOAT grid::CalculateBondiHoyleRadius(float mparticle, float *vparticle, float *
     LengthUnits*TimeUnits;
   float Gcode = GravConst*DensityUnits*TimeUnits*TimeUnits;
 #ifdef DEBUG_AP
-  printf("%s: vInfinity = %f km/s\n", __FUNCTION__,  (vInfinity*LengthUnits/TimeUnits)/1e5);
-  printf("%s: cInfinity = %f km/s\n", __FUNCTION__,  (cInfinity*LengthUnits/TimeUnits)/1e5);
-  printf("%s: CellTemperature = %f K\n", __FUNCTION__, CellTemperature);
-  printf("%s: Celllength = %e pc\n", __FUNCTION__, CellWidth[0][0]*LengthUnits/pc_cm);
+  enzo::print("{}: vInfinity = {:f} km/s\n", __FUNCTION__, (vInfinity*LengthUnits/TimeUnits)/1e5);
+  enzo::print("{}: cInfinity = {:f} km/s\n", __FUNCTION__, (cInfinity*LengthUnits/TimeUnits)/1e5);
+  enzo::print("{}: CellTemperature = {:f} K\n", __FUNCTION__, CellTemperature);
+  enzo::print("{}: Celllength = {:e} pc\n", __FUNCTION__, CellWidth[0][0]*LengthUnits/pc_cm);
 #endif
   return Gcode*mparticle/
     (pow(vInfinity,2) + pow(cInfinity,2));

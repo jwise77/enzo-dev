@@ -101,24 +101,24 @@ int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters */
  
-    ret += sscanf(line, "ShockPoolAngle = %" FSYM, &ShockPoolAngle);
-    ret += sscanf(line, "ShockPoolMachNumber = %" FSYM, &ShockPoolMachNumber);
+    ret += enzo::read_param(line, "ShockPoolAngle", ShockPoolAngle);
+    ret += enzo::read_param(line, "ShockPoolMachNumber", ShockPoolMachNumber);
  
-    ret += sscanf(line, "ShockPoolDensity = %" FSYM, &ShockPoolDensity);
-    ret += sscanf(line, "ShockPoolPressure = %" FSYM, &ShockPoolPressure);
-    ret += sscanf(line, "ShockPoolVelocity1 = %" FSYM, &ShockPoolVelocity[0]);
-    ret += sscanf(line, "ShockPoolVelocity2 = %" FSYM, &ShockPoolVelocity[1]);
-    ret += sscanf(line, "ShockPoolVelocity3 = %" FSYM, &ShockPoolVelocity[2]);
+    ret += enzo::read_param(line, "ShockPoolDensity", ShockPoolDensity);
+    ret += enzo::read_param(line, "ShockPoolPressure", ShockPoolPressure);
+    ret += enzo::read_param(line, "ShockPoolVelocity1", ShockPoolVelocity[0]);
+    ret += enzo::read_param(line, "ShockPoolVelocity2", ShockPoolVelocity[1]);
+    ret += enzo::read_param(line, "ShockPoolVelocity3", ShockPoolVelocity[2]);
  
-    ret += sscanf(line, "ShockPoolSubgridLeft = %" PSYM, &ShockPoolSubgridLeft);
-    ret += sscanf(line, "ShockPoolSubgridRight = %" PSYM, &ShockPoolSubgridRight);
-    ret += sscanf(line, "ShockPoolDelay = %" FSYM, &ShockPoolDelay);
+    ret += enzo::read_param(line, "ShockPoolSubgridLeft", ShockPoolSubgridLeft);
+    ret += enzo::read_param(line, "ShockPoolSubgridRight", ShockPoolSubgridRight);
+    ret += enzo::read_param(line, "ShockPoolDelay", ShockPoolDelay);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "ShockPool") &&
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -224,17 +224,17 @@ int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Write parameters to parameter output file */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "ShockPoolAngle        = %" FSYM"\n"  , ShockPoolAngle);
-    fprintf(Outfptr, "ShockPoolMachNumber   = %" FSYM"\n\n", ShockPoolMachNumber);
+    enzo::print(Outfptr, "ShockPoolAngle        = {:f}\n", ShockPoolAngle);
+    enzo::print(Outfptr, "ShockPoolMachNumber   = {:f}\n\n", ShockPoolMachNumber);
  
-    fprintf(Outfptr, "ShockPoolDensity      = %" FSYM"\n"  , ShockPoolDensity);
-    fprintf(Outfptr, "ShockPoolPressure     = %" FSYM"\n"  , ShockPoolPressure);
-    fprintf(Outfptr, "ShockPoolVelocity1    = %" FSYM"\n"  , ShockPoolVelocity[0]);
-    fprintf(Outfptr, "ShockPoolVelocity2    = %" FSYM"\n"  , ShockPoolVelocity[1]);
-    fprintf(Outfptr, "ShockPoolVelocity3    = %" FSYM"\n\n", ShockPoolVelocity[2]);
+    enzo::print(Outfptr, "ShockPoolDensity      = {:f}\n", ShockPoolDensity);
+    enzo::print(Outfptr, "ShockPoolPressure     = {:f}\n", ShockPoolPressure);
+    enzo::print(Outfptr, "ShockPoolVelocity1    = {:f}\n", ShockPoolVelocity[0]);
+    enzo::print(Outfptr, "ShockPoolVelocity2    = {:f}\n", ShockPoolVelocity[1]);
+    enzo::print(Outfptr, "ShockPoolVelocity3    = {:f}\n\n", ShockPoolVelocity[2]);
  
-    fprintf(Outfptr, "ShockPoolSubgridLeft  = %" GOUTSYM"\n"  , ShockPoolSubgridLeft);
-    fprintf(Outfptr, "ShockPoolSubgridRight = %" GOUTSYM"\n\n", ShockPoolSubgridRight);
+    enzo::print(Outfptr, "ShockPoolSubgridLeft  = {}\n", enzo::full_prec(ShockPoolSubgridLeft));
+    enzo::print(Outfptr, "ShockPoolSubgridRight = {}\n\n", enzo::full_prec(ShockPoolSubgridRight));
   }
  
   /* For Zeus solver, subtract kinetic component from TotalEnergy. */

@@ -107,29 +107,25 @@ int grid::MergePausedPhotonPackages() {
      pixel number, last on photon type. */
 
   if (DEBUG) {
-    printf("========== BEFORE SORTING ==========\n");
+    enzo::print("========== BEFORE SORTING ==========\n");
     for (i = 0; i < nphotons; i++)
-      printf("photon %" ISYM ": type %" ISYM ", lvl %ld, pix %ld, r=%" GOUTSYM ", L=%" GSYM ", CSRC=%p\n", i, TempPP[i].Type, (long)TempPP[i].level,
-	     (long)TempPP[i].ipix, TempPP[i].Radius, TempPP[i].Photons, 
-	     (void*)TempPP[i].CurrentSource);
+      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", i, TempPP[i].Type, (long)TempPP[i].level, (long)TempPP[i].ipix, enzo::full_prec(TempPP[i].Radius), TempPP[i].Photons, static_cast<const void*>((void*)TempPP[i].CurrentSource));
   }
 
   qsort(TempPP, nphotons, sizeof(PhotonPackageEntry), compare_ss);
   //std::sort(TempPP, TempPP+nphotons, cmp_ss());
 
   if (DEBUG) {
-    printf("========== AFTER ALL SORTING ==========\n");
+    enzo::print("========== AFTER ALL SORTING ==========\n");
     for (i = 0; i < nphotons; i++)
-      printf("photon %" ISYM ": type %" ISYM ", lvl %ld, pix %ld, r=%" GOUTSYM ", L=%" GSYM ", CSRC=%p\n", i, TempPP[i].Type, (long)TempPP[i].level,
-	     (long)TempPP[i].ipix, TempPP[i].Radius, TempPP[i].Photons, 
-	     (void*)TempPP[i].CurrentSource);
+      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", i, TempPP[i].Type, (long)TempPP[i].level, (long)TempPP[i].ipix, enzo::full_prec(TempPP[i].Radius), TempPP[i].Photons, static_cast<const void*>((void*)TempPP[i].CurrentSource));
   }
 
   /* Now that the list is sorted, we can easily merge pixels with the
      same pixel number, level, and type */
 
   if (DEBUG)
-    printf("========== AFTER MERGING ==========\n");
+    enzo::print("========== AFTER MERGING ==========\n");
 
   PhotonPackageEntry *NewPack = NULL;
   int match, merges = 0;
@@ -164,10 +160,7 @@ int grid::MergePausedPhotonPackages() {
 	NewPack->EmissionTimeInterval /= NewPack->Photons;
 	NewPack->ColumnDensity /= NewPack->Photons;
 	if (DEBUG)
-	  printf("photon %" ISYM ": type %" ISYM ", lvl %ld, pix %ld, r=%" GOUTSYM ", L=%" GSYM ", CSRC=%p\n", merges,
-		 NewPack->Type, (long)NewPack->level,
-		 (long)NewPack->ipix, NewPack->Radius, NewPack->Photons, 
-		 (void*)NewPack->CurrentSource);
+	  enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", merges, NewPack->Type, (long)NewPack->level, (long)NewPack->ipix, enzo::full_prec(NewPack->Radius), NewPack->Photons, static_cast<const void*>((void*)NewPack->CurrentSource));
 	InsertPhotonAfter(this->PhotonPackages, NewPack);
       }
 
@@ -202,10 +195,7 @@ int grid::MergePausedPhotonPackages() {
     NewPack->EmissionTimeInterval /= NewPack->Photons;
     NewPack->ColumnDensity /= NewPack->Photons;
     if (DEBUG)
-      printf("photon %" ISYM ": type %" ISYM ", lvl %ld, pix %ld, r=%" GOUTSYM ", L=%" GSYM ", CSRC=%p\n", merges,
-	     NewPack->Type, (long)NewPack->level,
-	     (long)NewPack->ipix, NewPack->Radius, NewPack->Photons, 
-	     (void*)NewPack->CurrentSource);
+      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", merges, NewPack->Type, (long)NewPack->level, (long)NewPack->ipix, enzo::full_prec(NewPack->Radius), NewPack->Photons, static_cast<const void*>((void*)NewPack->CurrentSource));
     InsertPhotonAfter(this->PhotonPackages, NewPack);
   }
 
@@ -221,8 +211,7 @@ int grid::MergePausedPhotonPackages() {
   delete [] TempPP;
 
   if (DEBUG)
-    printf("P%" ISYM ": MergePausedPhotonPackages: %" ISYM" => %" ISYM" photons\n", 
-	   MyProcessorNumber, nphotons, merges);
+    enzo::print("P{}: MergePausedPhotonPackages: {} => {} photons\n", MyProcessorNumber, nphotons, merges);
 
   return merges;
 }

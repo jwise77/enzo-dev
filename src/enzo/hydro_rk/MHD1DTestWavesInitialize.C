@@ -75,29 +75,20 @@ int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
     ret = 0;
 
     /* read parameters */
-    ret += sscanf(line, "RefineAtStart = %" ISYM, 
-		  &RefineAtStart);
-    ret += sscanf(line, "VelocityXPert = %" FSYM,
-		  &VelocityXPert);
-    ret += sscanf(line, "VelocityYPert = %" FSYM,
-		  &VelocityYPert);
-    ret += sscanf(line, "VelocityZPert = %" FSYM,
-		  &VelocityZPert);
-    ret += sscanf(line, "EtotPert = %" FSYM, 
-		  &EtotPert);
-    ret += sscanf(line, "DensityPert = %" FSYM, 
-		  &DensityPert);
-    ret += sscanf(line, "BxPert = %" FSYM,
-		  &BxPert);
-    ret += sscanf(line, "ByPert = %" FSYM,
-		  &ByPert);
-    ret += sscanf(line, "BzPert = %" FSYM,
-		  &BzPert);
+    ret += enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    ret += enzo::read_param(line, "VelocityXPert", VelocityXPert);
+    ret += enzo::read_param(line, "VelocityYPert", VelocityYPert);
+    ret += enzo::read_param(line, "VelocityZPert", VelocityZPert);
+    ret += enzo::read_param(line, "EtotPert", EtotPert);
+    ret += enzo::read_param(line, "DensityPert", DensityPert);
+    ret += enzo::read_param(line, "BxPert", BxPert);
+    ret += enzo::read_param(line, "ByPert", ByPert);
+    ret += enzo::read_param(line, "BzPert", BzPert);
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "CollapseTest") 
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
   
@@ -105,14 +96,13 @@ int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   double PressureUnits = DensityUnits*pow(VelocityUnits,2);
   double MagneticUnits = sqrt(4.0*M_PI*PressureUnits);
 
-  printf("DensityUnits=%" GSYM",VelocityUnits=%" GSYM",LengthUnits=%" GSYM",TimeUnits=%" GSYM" (%" GSYM" yr),PressureUnits=%" GSYM"\n", 
-	 DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits/3.1558e7, PressureUnits);
+  enzo::print("DensityUnits={:g},VelocityUnits={:g},LengthUnits={:g},TimeUnits={:g} ({:g} yr),PressureUnits={:g}\n", DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits/3.1558e7, PressureUnits);
 
   if (UsePhysicalUnit) {
     DensityPert /= DensityUnits;
@@ -135,7 +125,7 @@ int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
 						BxPert,
 						ByPert,
 						BzPert)  == FAIL) {
-    fprintf(stderr, "Error in MHD1DTestInitializeGrid.\n");
+    enzo::print(stderr, "Error in MHD1DTestInitializeGrid.\n");
     return FAIL;
   }
 
@@ -164,9 +154,9 @@ int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
        and re-initialize the level after it is created. */
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
-      printf("In level %" ISYM"\n", level);
+      enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -181,7 +171,7 @@ int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
 						    BxPert,
 						    ByPert,
 						    BzPert) == FAIL) {
-	  fprintf(stderr, "Error in MHD1DTestInitializeGrid.\n");
+	  enzo::print(stderr, "Error in MHD1DTestInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -196,7 +186,7 @@ int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -231,24 +221,15 @@ int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
   /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "RefineAtStart      = %" ISYM"\n",
-	    RefineAtStart);
-    fprintf(Outfptr, "DensityPert       = %" FSYM"\n",
-	    DensityPert);
-    fprintf(Outfptr, "VelocityXPert = %" FSYM"\n",
-	    VelocityXPert);
-    fprintf(Outfptr, "VelocityYPert = %" FSYM"\n",
-	    VelocityYPert);
-    fprintf(Outfptr, "VelocityZPert = %" FSYM"\n",
-	    VelocityZPert);
-    fprintf(Outfptr, "BxPert = %" FSYM"\n",
-	    BxPert);
-    fprintf(Outfptr, "ByPert = %" FSYM"\n",
-	    ByPert);
-    fprintf(Outfptr, "BzPert = %" FSYM"\n",
-	    BzPert);
-    fprintf(Outfptr, "EtotPert = %" FSYM"\n",
-            EtotPert);
+    enzo::print(Outfptr, "RefineAtStart      = {}\n", RefineAtStart);
+    enzo::print(Outfptr, "DensityPert       = {:f}\n", DensityPert);
+    enzo::print(Outfptr, "VelocityXPert = {:f}\n", VelocityXPert);
+    enzo::print(Outfptr, "VelocityYPert = {:f}\n", VelocityYPert);
+    enzo::print(Outfptr, "VelocityZPert = {:f}\n", VelocityZPert);
+    enzo::print(Outfptr, "BxPert = {:f}\n", BxPert);
+    enzo::print(Outfptr, "ByPert = {:f}\n", ByPert);
+    enzo::print(Outfptr, "BzPert = {:f}\n", BzPert);
+    enzo::print(Outfptr, "EtotPert = {:f}\n", EtotPert);
   }
   //return FAIL;
   return SUCCESS;

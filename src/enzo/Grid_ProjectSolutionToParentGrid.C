@@ -268,7 +268,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
 
       if(MHD_ProjectB == TRUE){
 
-	fprintf(stderr, "PROJB my proc %" ISYM" parent proc %" ISYM"\n", MyProcessorNumber, ParentGrid.ReturnProcessorNumber());
+	enzo::print(stderr, "PROJB my proc {} parent proc {}\n", MyProcessorNumber, ParentGrid.ReturnProcessorNumber());
 	int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3]={1,1,1};
 	
 	for(field=0;field<3;field++){
@@ -278,7 +278,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
 	    MHDParentSize[field] *= MHDParentDim[field][dim];
 	  }
 	  if( ParentGrid.ProcessorNumber != MyProcessorNumber) {
-	    fprintf(stderr,"allocating magnetic field\n");
+	    enzo::print(stderr, "allocating magnetic field\n");
 	    delete ParentGrid.MagneticField[field];
 	    ParentGrid.MagneticField[field] = new float[MHDParentSize[field]];
 	    

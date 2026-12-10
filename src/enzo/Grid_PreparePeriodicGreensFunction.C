@@ -37,8 +37,7 @@ int grid::PreparePeriodicGreensFunction(region *GreensRegion)
   /* Error check. */
  
   if (GravityBoundaryType != TopGridPeriodic) {
-    ENZO_VFAIL("GravityBoundaryType %" ISYM" not supported.\n",
-	    GravityBoundaryType)
+    ENZO_VFAIL_FMT("GravityBoundaryType {} not supported.\n", GravityBoundaryType)
   }
  
   /* -------------------------------------------------- */
@@ -76,11 +75,7 @@ int grid::PreparePeriodicGreensFunction(region *GreensRegion)
  
   if (MyProcessorNumber == GreensRegion->Processor) {
  
-    if (debug) printf("PrepareGreens: Start = %" ISYM" %" ISYM" %" ISYM"  Dim = %" ISYM" %" ISYM" %" ISYM"\n",
-		      GreensRegion->StartIndex[0], GreensRegion->StartIndex[1],
-		      GreensRegion->StartIndex[2],
-		      GreensRegion->RegionDim[0], GreensRegion->RegionDim[1],
-		      GreensRegion->RegionDim[2]);
+    if (debug) enzo::print("PrepareGreens: Start = {} {} {}  Dim = {} {} {}\n", GreensRegion->StartIndex[0], GreensRegion->StartIndex[1], GreensRegion->StartIndex[2], GreensRegion->RegionDim[0], GreensRegion->RegionDim[1], GreensRegion->RegionDim[2]);
  
     GreensRegion->Data = new float[size];
  

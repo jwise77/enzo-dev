@@ -98,7 +98,7 @@ int grid::TurbulenceSimulationInitializeGrid(
   */
  
   char pid[MAX_TASK_TAG_SIZE];
-  sprintf(pid, "%" TASK_TAG_FORMAT"" ISYM, MyProcessorNumber);
+  enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
  
   char *logname = new char[MAX_NAME_LENGTH];
   strcpy(logname, "TSlog.");
@@ -106,11 +106,10 @@ int grid::TurbulenceSimulationInitializeGrid(
  
   if (io_log) {
     log_fptr = fopen(logname, "a");
-    fprintf(log_fptr, "\n");
-    fprintf(log_fptr, "TSIG ParallelRootGridIO = %" ISYM"\n", ParallelRootGridIO);
-    fprintf(log_fptr, "Processor %" ISYM", Target processor %" ISYM"\n",
-        MyProcessorNumber, ProcessorNumber);
-    fprintf(log_fptr, "TotalRefinement = %" ISYM"\n", TotalRefinement);
+    enzo::print(log_fptr, "\n");
+    enzo::print(log_fptr, "TSIG ParallelRootGridIO = {}\n", ParallelRootGridIO);
+    enzo::print(log_fptr, "Processor {}, Target processor {}\n", MyProcessorNumber, ProcessorNumber);
+    enzo::print(log_fptr, "TotalRefinement = {}\n", TotalRefinement);
   }
  
   /* Determine if the data should be loaded in or not. */
@@ -120,7 +119,7 @@ int grid::TurbulenceSimulationInitializeGrid(
   if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
     ReadData = FALSE;
  
-  if (io_log) fprintf(log_fptr, "ReadData = %" ISYM"\n", ReadData);
+  if (io_log) enzo::print(log_fptr, "ReadData = {}\n", ReadData);
  
   /* Calculate buffer Offset (same as Grid unless doing ParallelRootGridIO
      (TotalRefinement = -1 if used as a signal that we should really load
@@ -258,7 +257,7 @@ int grid::TurbulenceSimulationInitializeGrid(
       if (ReadFile(TurbulenceSimulationVelocityNames[dim], GridRank,
            GridDimension, GridStartIndex, GridEndIndex, Offset,
            BaryonField[Vel1Num+dim], &tempbuffer, part, npart) == FAIL) {
-    ENZO_VFAIL("Error reading velocity field %" ISYM".\n", dim)
+    ENZO_VFAIL_FMT("Error reading velocity field {}.\n", dim)
       }
       }
   /* Read the magnetic fields. */
@@ -277,14 +276,14 @@ int grid::TurbulenceSimulationInitializeGrid(
       if (ReadFile(TurbulenceSimulationMagneticNames[dim], GridRank,
                         MagneticDims[dim], MHDStartIndex[dim], MHDEndIndex[dim], Offset,
                         MagneticField[dim], &tempbuffer, part, npart) == FAIL) {
-    ENZO_VFAIL("Error reading magnetic field %" ISYM".\n", dim)
+    ENZO_VFAIL_FMT("Error reading magnetic field {}.\n", dim)
       }
   }//MHDCT
   if( UseMHD ){
       if (ReadFile(TurbulenceSimulationMagneticNames[dim], GridRank,
            GridDimension, GridStartIndex, GridEndIndex, Offset,
            BaryonField[B1Num+dim], &tempbuffer, part, npart) == FAIL) {
-    ENZO_VFAIL("Error reading magnetic field %" ISYM".\n", dim)
+    ENZO_VFAIL_FMT("Error reading magnetic field {}.\n", dim)
       }
       }//UseMHD
 
@@ -304,7 +303,7 @@ int grid::TurbulenceSimulationInitializeGrid(
     if (ReadFile(TurbulenceSimulationRandomForcingNames[dim], GridRank,
               GridDimension, GridStartIndex, GridEndIndex, Offset,
               RandomForcingField[dim], &tempbuffer, 0, 1) == FAIL) {
-      ENZO_VFAIL("Error reading RandomForcing field %" ISYM".\n", dim)
+      ENZO_VFAIL_FMT("Error reading RandomForcing field {}.\n", dim)
       }
   } else {
  
@@ -313,7 +312,7 @@ int grid::TurbulenceSimulationInitializeGrid(
         if (TurbulenceSimulationVelocityNames[0] == NULL) {
           //OR compute a brand new one!
           if( this->ComputeRandomForcingFields(0) == FAIL ){
-            fprintf(stderr," Error in ComputeRandomForcingFields\n"); return FAIL;}
+            enzo::print(stderr, " Error in ComputeRandomForcingFields\n"); return FAIL;}
           
         }
       }//read

@@ -140,7 +140,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 		(RefinedFluxes->LeftFluxes[field][dim] == NULL) ||
 		(InitialFluxes->RightFluxes[field][dim] == NULL) ||
 		(RefinedFluxes->RightFluxes[field][dim] == NULL)) {
-	      fprintf(stderr,"Some Flux data is not present.\n");
+	      enzo::print(stderr, "Some Flux data is not present.\n");
 	    return FAIL;
 	  }
 	}
@@ -254,11 +254,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	
 	
 	    if (Start[i] < 0 || End[i] > GridDimension[i]) {
-	      fprintf(stderr, "Start/End[%" ISYM"] = %" ISYM"/%" ISYM"\n",
-		      dim, Start[i], End[i]);
-	      fprintf(stderr, "%" GOUTSYM " %" GOUTSYM " %lld\n",
-		      CellLeftEdge[i][0], CellWidth[i][0],
-		      InitialFluxes->LeftFluxStartGlobalIndex[dim][i]);
+	      enzo::print(stderr, "Start/End[{}] = {}/{}\n", dim, Start[i], End[i]);
+	      enzo::print(stderr, "{} {} {}\n", enzo::full_prec(CellLeftEdge[i][0]), enzo::full_prec(CellWidth[i][0]), InitialFluxes->LeftFluxStartGlobalIndex[dim][i]);
 	      ENZO_FAIL("Error in FluxFix_Grid_CorrectForRefinedFluxes!\n");
 	    }
 	  }
@@ -571,13 +568,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 
 			if (SUBlingGrid == FALSE) {
 			  if (debug)
-			    printf("P(%" ISYM ") -- CFRFl warn: %e %e %e %e %" ISYM
-				   " %" ISYM" %" ISYM" %" ISYM" [%" ISYM"]\n",
-				   MyProcessorNumber, BaryonField[field][FieldIndex],
-				   InitialFluxes->LeftFluxes[field][dim][FluxIndex],
-				   RefinedFluxes->LeftFluxes[field][dim][FluxIndex],
-				   CorrectionAmountLeft,
-				   i, j, k, dim, field);
+			    enzo::print("P({}) -- CFRFl warn: {:e} {:e} {:e} {:e} {} {} {} {} [{}]\n", MyProcessorNumber, BaryonField[field][FieldIndex], InitialFluxes->LeftFluxes[field][dim][FluxIndex], RefinedFluxes->LeftFluxes[field][dim][FluxIndex], CorrectionAmountLeft, i, j, k, dim, field);
 			  for (size_t undoIndex = 0; undoIndex < fieldNumberList.size(); ++undoIndex) {
                 ffield = fieldNumberList[undoIndex];
                 // If the flux correction was already applied, then undo it.
@@ -593,13 +584,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
               }
 			} else {
 			  if (debug)
-			    printf("P(%" ISYM ") -- CFRFlS warn: %e %e %e %e %" ISYM
-				   " %" ISYM" %" ISYM" %" ISYM" [%" ISYM"]\n",
-				   MyProcessorNumber, BaryonField[field][FieldIndex],
-				   InitialFluxes->LeftFluxes[field][dim][FluxIndex],
-				   RefinedFluxes->RightFluxes[field][dim][RefinedFluxIndex],
-				   CorrectionAmountLeft,
-				   i, j, k, dim, field);
+			    enzo::print("P({}) -- CFRFlS warn: {:e} {:e} {:e} {:e} {} {} {} {} [{}]\n", MyProcessorNumber, BaryonField[field][FieldIndex], InitialFluxes->LeftFluxes[field][dim][FluxIndex], RefinedFluxes->RightFluxes[field][dim][RefinedFluxIndex], CorrectionAmountLeft, i, j, k, dim, field);
 			  for (size_t undoIndex = 0; undoIndex < fieldNumberList.size(); ++undoIndex) {
                 ffield = fieldNumberList[undoIndex];
                 // If the flux correction was already applied, then undo it.
@@ -621,13 +606,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 
 			if (SUBlingGrid == FALSE) {
 			  if (debug)
-			    printf("P(%" ISYM ") -- CFRFr warn: %e %e %e %e %" ISYM
-				   " %" ISYM" %" ISYM" %" ISYM" [%" ISYM"]\n",
-				   MyProcessorNumber, BaryonField[field][FieldIndex],
-				   InitialFluxes->RightFluxes[field][dim][FluxIndex],
-				   RefinedFluxes->RightFluxes[field][dim][FluxIndex],
-				   CorrectionAmountRight,
-				   i, j, k, dim, field);
+			    enzo::print("P({}) -- CFRFr warn: {:e} {:e} {:e} {:e} {} {} {} {} [{}]\n", MyProcessorNumber, BaryonField[field][FieldIndex], InitialFluxes->RightFluxes[field][dim][FluxIndex], RefinedFluxes->RightFluxes[field][dim][FluxIndex], CorrectionAmountRight, i, j, k, dim, field);
 			  for (size_t undoIndex = 0; undoIndex < fieldNumberList.size(); ++undoIndex) {
                 ffield = fieldNumberList[undoIndex];
                 // If the flux correction was already applied, then undo it.
@@ -643,13 +622,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
               }
 			} else {
 			  if (debug)
-			    printf("P(%" ISYM ") -- CFRFrS warn: %e %e %e %e %" ISYM
-				   " %" ISYM" %" ISYM" %" ISYM" [%" ISYM"]\n",
-				   MyProcessorNumber, BaryonField[field][FieldIndex],
-				   InitialFluxes->LeftFluxes[field][dim][FluxIndex],
-				   RefinedFluxes->RightFluxes[field][dim][RefinedFluxIndex],
-				   CorrectionAmountRight,
-				   i, j, k, dim, field);
+			    enzo::print("P({}) -- CFRFrS warn: {:e} {:e} {:e} {:e} {} {} {} {} [{}]\n", MyProcessorNumber, BaryonField[field][FieldIndex], InitialFluxes->LeftFluxes[field][dim][FluxIndex], RefinedFluxes->RightFluxes[field][dim][RefinedFluxIndex], CorrectionAmountRight, i, j, k, dim, field);
 			  for (size_t undoIndex = 0; undoIndex < fieldNumberList.size(); ++undoIndex) {
                 ffield = fieldNumberList[undoIndex];
                 // If the flux correction was already applied, then undo it.

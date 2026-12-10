@@ -133,7 +133,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
   //  for (i=0; i< NumberOfBaryonFields; i++)    BaryonField[i] = NULL;
 
 
-  printf("Grid_CollapseMHD3DInitialize: Setting up grid variables.\n");
+  enzo::print("Grid_CollapseMHD3DInitialize: Setting up grid variables.\n");
 
   /* Units and parameters */
 
@@ -161,10 +161,9 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   this->AllocateGrids(); 
 
-  printf("rho_sphere=%g, cs_sphere=%g, rho_medium=%g, p_medium=%g\n",
-	 rho_sphere[0], cs_sphere[0], rho_medium, p_medium);
-  printf("r_sphere: %" GOUTSYM "\n", r_sphere[0]);
-  printf("turb_sphere: %g\n", turb_sphere[0]);
+  enzo::print("rho_sphere={:g}, cs_sphere={:g}, rho_medium={:g}, p_medium={:g}\n", rho_sphere[0], cs_sphere[0], rho_medium, p_medium);
+  enzo::print("r_sphere: {}\n", enzo::full_prec(r_sphere[0]));
+  enzo::print("turb_sphere: {:g}\n", turb_sphere[0]);
 
   // if use BE sphere, read in the BE sphere density profile
 
@@ -174,17 +173,17 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
   float rho_be[n_bin];
 
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
-    printf("Opening ./be.dat\n");
+    enzo::print("Opening ./be.dat\n");
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
     for (int i = 0; i < n_bin; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
-        printf("BE sphere data not enough\n");
+        enzo::print("BE sphere data not enough\n");
         return FAIL;
       }
-      sscanf(line, "%" FSYM " %" FSYM, &radius[i], &rho_be[i]);
+      enzo::scan_values(line, radius[i], rho_be[i]);
     }
-    printf("Reading ./be.dat finished.\n");
+    enzo::print("Reading ./be.dat finished.\n");
     fclose(fptr);
   }
 
@@ -202,13 +201,13 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
     fgets(line, MAX_LINE_LENGTH, fptr);
     for (int i = 0; i < n_bin; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
-        printf("SIT data not enough\n");
+        enzo::print("SIT data not enough\n");
         return FAIL;
       }
-      sscanf(line, "%" FSYM " %" FSYM " %" FSYM " %" FSYM, &theta_sit[i], &R_sit[i], &phi_sit[i], &dphi_sit[i]);
+      enzo::scan_values(line, theta_sit[i], R_sit[i], phi_sit[i], dphi_sit[i]);
     }
     fgets(line, MAX_LINE_LENGTH, fptr);
-    sscanf(line, "%" FSYM, &v_sit);
+    enzo::scan_values(line, v_sit);
     fclose(fptr);
   }
 
@@ -506,7 +505,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
       k2 = 8.0;
       dk = 1.0;
 
-    printf("Begin generating turbulent velocity spectrum...\n");
+    enzo::print("Begin generating turbulent velocity spectrum...\n");
     Turbulence_Generator(TurbulenceVelocity, 
 			 GridDimension[0]-2*NumberOfGhostZones, 
 			 GridDimension[1]-2*NumberOfGhostZones,
@@ -514,12 +513,12 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 			 4.0, k1, k2, dk,
 			 CellLeftEdge, CellWidth, TurbulenceSeed);    
 
-    printf("Turbulent spectrum generated\n");
+    enzo::print("Turbulent spectrum generated\n");
 
     float VelocityNormalization = 1;
 // for level > 0 grids the CloudMachNumber passed in is actuall the Velocity normalization factor
     if (level > 0) VelocityNormalization = turb_sphere[0];
-    printf("Cloud Mach Number = %g \n",turb_sphere[0]);
+    enzo::print("Cloud Mach Number = {:g} \n", turb_sphere[0]);
     for (i = 0; i < 3; i++) {
       for (n = 0; n < activesize; n++) {
 	TurbulenceVelocity[i][n] *= VelocityNormalization;
@@ -678,6 +677,6 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	}
   }
 
-  printf("Grid_CollapseMHD3DInitiailize: done with this grid\n");
+  enzo::print("Grid_CollapseMHD3DInitiailize: done with this grid\n");
   return SUCCESS;
 }

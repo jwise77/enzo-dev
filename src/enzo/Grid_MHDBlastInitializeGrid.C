@@ -139,7 +139,7 @@ float blaststyle(int i,int j, int k, int InitStyle, FLOAT BlastCenterLocal[], fl
     
   default:
     which = -1;
-    fprintf(stderr,"MHDBlast: Invalid Init Style %" ISYM"\n",InitStyle);
+    enzo::print(stderr, "MHDBlast: Invalid Init Style {}\n", InitStyle);
     break;
 
   }//switch
@@ -311,7 +311,7 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
   if ( PerturbMethod == 100 )
       srand( 3449653 ); //please don't change this number.
 
-    fprintf(stderr,"GridDim %" ISYM" %" ISYM" %" ISYM"\n",GridDimension[0],GridDimension[1],GridDimension[2]);
+    enzo::print(stderr, "GridDim {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
     FieldType[NumberOfBaryonFields++] = Density;
   if( EquationOfState == 0 ){
     FieldType[NumberOfBaryonFields++] = TotalEnergy;
@@ -386,8 +386,7 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
   
   Radius /= CellWidth[LongDimension][0];
   
-  fprintf(stderr, "Center %" PSYM " %" PSYM " %" PSYM ", Radius, %" FSYM "\n",
-	  BlastCenterLocal[0], BlastCenterLocal[1], BlastCenterLocal[2], Radius);
+  enzo::print(stderr, "Center {:f} {:f} {:f}, Radius, {:f}\n", BlastCenterLocal[0], BlastCenterLocal[1], BlastCenterLocal[2], Radius);
   
 
   //Variable names.
@@ -458,8 +457,8 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	  BA[InitStyle-1], BA[B2num], BA[B3num], EnergyA, Right);
 
     for( field=0; field<7; field++)
-      fprintf(stderr, "EigenVector[%" ISYM"][%" ISYM"] %" FSYM" \n", field, wave, Right[field][wave]);
-    fprintf(stderr,"EigenVector: B2 %" ISYM" B3 %" ISYM" \n", B2num, B3num);
+      enzo::print(stderr, "EigenVector[{}][{}] {:f} \n", field, wave, Right[field][wave]);
+    enzo::print(stderr, "EigenVector: B2 {} B3 {} \n", B2num, B3num);
   }
 
   //

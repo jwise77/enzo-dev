@@ -205,7 +205,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 	    
 	    maccreted = mcell - mnew;
 #if DEBUG_AP
-	    printf("Keeping cell mass above density floor: mnew = %e mcell = %e maccreted = %e\n",mnew, mcell, maccreted);
+	    enzo::print("Keeping cell mass above density floor: mnew = {:e} mcell = {:e} maccreted = {:e}\n", mnew, mcell, maccreted);
 #endif
 	  }
 
@@ -306,10 +306,8 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 					       - ypos*vgas[0]);
 #endif
 	  if(*AccretedMass*CellVolume > MaxAccretionRate*this->dtFixed) {
-	    printf("%s: We have removed the maximum allowed mass from the grid", __FUNCTION__);
-	    printf("%s: Accreted Mass = %e Msolar\t Max Allowed = %e\n", __FUNCTION__,
-		   *AccretedMass*CellVolume*MassUnits/SolarMass,  
-		   MaxAccretionRate*this->dtFixed*MassUnits/SolarMass);
+	    enzo::print("{}: We have removed the maximum allowed mass from the grid", __FUNCTION__);
+	    enzo::print("{}: Accreted Mass = {:e} Msolar\t Max Allowed = {:e}\n", __FUNCTION__, *AccretedMass*CellVolume*MassUnits/SolarMass, MaxAccretionRate*this->dtFixed*MassUnits/SolarMass);
 	    return SUCCESS;
 	  }
 	}
@@ -367,12 +365,10 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
   
 
 #if DEBUG_AP
-    printf("cumulative_maaccreted = %e\t totalmass_before - totalmass_after = %e\t Delta = %e\n",
-  	 cumulative_accreted_mass, totalmass_before - totalmass_after,
-  	 fabs(cumulative_accreted_mass - (totalmass_before - totalmass_after)));
-  printf("%s: Old Vel = %e %e %e\n", __FUNCTION__, vparticle[0], vparticle[1], vparticle[2]);
-  printf("%s: DeltaV = %e %e %e\n", __FUNCTION__, DeltaV[0], DeltaV[1], DeltaV[2]);
-  printf("%s: New Vel = %e %e %e\n", __FUNCTION__, NewVelocity[0], NewVelocity[1], NewVelocity[2]);
+    enzo::print("cumulative_maaccreted = {:e}\t totalmass_before - totalmass_after = {:e}\t Delta = {:e}\n", cumulative_accreted_mass, totalmass_before - totalmass_after, fabs(cumulative_accreted_mass - (totalmass_before - totalmass_after)));
+  enzo::print("{}: Old Vel = {:e} {:e} {:e}\n", __FUNCTION__, vparticle[0], vparticle[1], vparticle[2]);
+  enzo::print("{}: DeltaV = {:e} {:e} {:e}\n", __FUNCTION__, DeltaV[0], DeltaV[1], DeltaV[2]);
+  enzo::print("{}: New Vel = {:e} {:e} {:e}\n", __FUNCTION__, NewVelocity[0], NewVelocity[1], NewVelocity[2]);
   
  
   SSAngularMomentumAfter[0] = (mparticle + cumulative_accreted_mass)*(xparticle[1]*NewVelocity[2]
@@ -408,9 +404,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
   if(DeltaTotalLinearMomentum[0] > 0.0 ||
      DeltaTotalLinearMomentum[1] > 0.0 ||
      DeltaTotalLinearMomentum[2] > 0.0) {
-    printf("%s: Delta Total Linear Momentum = %e %e %e, mag = %e\n", __FUNCTION__, 
-	   DeltaTotalLinearMomentum[0], DeltaTotalLinearMomentum[1], DeltaTotalLinearMomentum[2],
-	   sqrt(DeltaTotalLinearMomentum[0]*DeltaTotalLinearMomentum[0] +
+    enzo::print("{}: Delta Total Linear Momentum = {:e} {:e} {:e}, mag = {:e}\n", __FUNCTION__, DeltaTotalLinearMomentum[0], DeltaTotalLinearMomentum[1], DeltaTotalLinearMomentum[2], sqrt(DeltaTotalLinearMomentum[0]*DeltaTotalLinearMomentum[0] +
 		DeltaTotalLinearMomentum[1]*DeltaTotalLinearMomentum[1] +
 		DeltaTotalLinearMomentum[2]*DeltaTotalLinearMomentum[2]));
     
@@ -420,30 +414,25 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
   if(DeltaTotalAngularMomentum[0] > 0.0 ||
      DeltaTotalAngularMomentum[1] > 0.0 ||
      DeltaTotalAngularMomentum[2] > 0.0) {
-    printf("%s: Delta Total Angular Momentum = %e %e %e, mag = %e\n", __FUNCTION__, 
-	   DeltaTotalAngularMomentum[0], DeltaTotalAngularMomentum[1], DeltaTotalAngularMomentum[2],
-	   sqrt(DeltaTotalAngularMomentum[0]*DeltaTotalAngularMomentum[0] +
+    enzo::print("{}: Delta Total Angular Momentum = {:e} {:e} {:e}, mag = {:e}\n", __FUNCTION__, DeltaTotalAngularMomentum[0], DeltaTotalAngularMomentum[1], DeltaTotalAngularMomentum[2], sqrt(DeltaTotalAngularMomentum[0]*DeltaTotalAngularMomentum[0] +
 		DeltaTotalAngularMomentum[1]*DeltaTotalAngularMomentum[1] +
 		DeltaTotalAngularMomentum[2]*DeltaTotalAngularMomentum[2]));
    
   }
   double RelativeError = fabs(DeltaTotalLinearMomentum[0]/TotalLinearMomentumBefore[0]);
-  printf("Relative Error in Linear Momentum Conservation = %e\n", RelativeError);
+  enzo::print("Relative Error in Linear Momentum Conservation = {:e}\n", RelativeError);
   RelativeError = fabs(DeltaTotalAngularMomentum[0]/TotalAngularMomentumBefore[0]);
-  printf("Relative Error in Angular Momentum Conservation = %e\n", RelativeError);
-  printf("NumCells = %" ISYM "\n", numcells);
+  enzo::print("Relative Error in Angular Momentum Conservation = {:e}\n", RelativeError);
+  enzo::print("NumCells = {}\n", numcells);
 
 
-  printf("Gas Angular Momentum Before = %e\n",
-	 sqrt(GasAngularMomentumBefore[0]*GasAngularMomentumBefore[0] +
+  enzo::print("Gas Angular Momentum Before = {:e}\n", sqrt(GasAngularMomentumBefore[0]*GasAngularMomentumBefore[0] +
 	      GasAngularMomentumBefore[1]*GasAngularMomentumBefore[1] +
 	      GasAngularMomentumBefore[2]*GasAngularMomentumBefore[2]));	 
-  printf("SS Angular Momentum After = %e\n",
-	 sqrt(SSAngularMomentumAfter[0]*SSAngularMomentumAfter[0] +
+  enzo::print("SS Angular Momentum After = {:e}\n", sqrt(SSAngularMomentumAfter[0]*SSAngularMomentumAfter[0] +
 	      SSAngularMomentumAfter[1]*SSAngularMomentumAfter[1] +
 	      SSAngularMomentumAfter[2]*SSAngularMomentumAfter[2]));
-  printf("Gas Angular Momentum After = %e\n",
-	 sqrt(GasAngularMomentumAfter[0]*GasAngularMomentumAfter[0] +
+  enzo::print("Gas Angular Momentum After = {:e}\n", sqrt(GasAngularMomentumAfter[0]*GasAngularMomentumAfter[0] +
 	      GasAngularMomentumAfter[1]*GasAngularMomentumAfter[1] +
 	      GasAngularMomentumAfter[2]*GasAngularMomentumAfter[2]));	 
   

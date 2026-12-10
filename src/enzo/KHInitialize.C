@@ -79,25 +79,22 @@ int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     /* read parameters */
 
-    ret += sscanf(line, "KHInnerDensity  = %" FSYM, &KHInnerDensity);
-    ret += sscanf(line, "KHOuterDensity  = %" FSYM, &KHOuterDensity);
-    ret += sscanf(line, "KHInnerPressure = %" FSYM, &KHInnerPressure);
-    ret += sscanf(line, "KHOuterPressure = %" FSYM, &KHOuterPressure);
-    ret += sscanf(line, "KHVelocityJump  = %" FSYM, &KHVelocityJump);
-    ret += sscanf(line, "KHPerturbationAmplitude = %" FSYM, 
-                  &KHPerturbationAmplitude);
-    ret += sscanf(line, "KHBulkVelocity  = %" FSYM, &KHBulkVelocity);
-    ret += sscanf(line, "KHRamp = %" ISYM, &KHRamp);
-    ret += sscanf(line, "KHRampWidth     = %" FSYM, &KHRampWidth);
-    ret += sscanf(line, "KHRandomSeed    = %" ISYM, &KHRandomSeed);
+    ret += enzo::read_param(line, "KHInnerDensity", KHInnerDensity);
+    ret += enzo::read_param(line, "KHOuterDensity", KHOuterDensity);
+    ret += enzo::read_param(line, "KHInnerPressure", KHInnerPressure);
+    ret += enzo::read_param(line, "KHOuterPressure", KHOuterPressure);
+    ret += enzo::read_param(line, "KHVelocityJump", KHVelocityJump);
+    ret += enzo::read_param(line, "KHPerturbationAmplitude", KHPerturbationAmplitude);
+    ret += enzo::read_param(line, "KHBulkVelocity", KHBulkVelocity);
+    ret += enzo::read_param(line, "KHRamp", KHRamp);
+    ret += enzo::read_param(line, "KHRampWidth", KHRampWidth);
+    ret += enzo::read_param(line, "KHRandomSeed", KHRandomSeed);
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "KH") && 
         line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, 
-            "warning: the following parameter line was not interpreted:\n%s\n", 
-            line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -236,7 +233,7 @@ int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       }
     } // end: if RefineAtStart
   }
-  printf("KH: single grid start-up.\n");
+  enzo::print("KH: single grid start-up.\n");
 
   /* set up field names and units */
 
@@ -255,10 +252,10 @@ int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "KHInnerDensity  = %" FSYM"\n", KHInnerDensity);
-    fprintf(Outfptr, "KHInnerPressure = %" FSYM"\n", KHInnerPressure);
-    fprintf(Outfptr, "KHOuterDensity  = %" FSYM"\n", KHOuterDensity);
-    fprintf(Outfptr, "KHOuterPressure = %" FSYM"\n", KHOuterPressure);
+    enzo::print(Outfptr, "KHInnerDensity  = {:f}\n", KHInnerDensity);
+    enzo::print(Outfptr, "KHInnerPressure = {:f}\n", KHInnerPressure);
+    enzo::print(Outfptr, "KHOuterDensity  = {:f}\n", KHOuterDensity);
+    enzo::print(Outfptr, "KHOuterPressure = {:f}\n", KHOuterPressure);
   }
 
   return SUCCESS;

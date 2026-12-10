@@ -41,7 +41,7 @@ int grid::FlagBufferZones()
   /* error check */
  
   if (FlaggingField == NULL) {
-    fprintf(stderr, "Flagging Field is undefined.\n");
+    enzo::print(stderr, "Flagging Field is undefined.\n");
     exit(EXIT_FAILURE);
   }
  
@@ -209,8 +209,7 @@ int grid::FlagBufferZones()
     size *= GridEndIndex[dim] - GridStartIndex[dim] + 1;
  
   if (debug1)
-    printf("FlagBufferZones: NumberOfFlaggedCells = %" ISYM" (%.1" FSYM"%%)\n",
-	   NumberOfFlaggedCells, float(NumberOfFlaggedCells)*100.0/
+    enzo::print("FlagBufferZones: NumberOfFlaggedCells = {} ({:.1f}%)\n", NumberOfFlaggedCells, float(NumberOfFlaggedCells)*100.0/
 	   float(size));
  
   return NumberOfFlaggedCells;

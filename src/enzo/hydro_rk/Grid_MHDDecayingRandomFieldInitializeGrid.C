@@ -84,17 +84,14 @@ int grid::MHDDecayingRandomFieldInitializeGrid(float rho_medium, float cs_medium
   }
 
   if (debug && (MyProcessorNumber == ROOT_PROCESSOR)) 
-    printf("Begin generating random magnetic field  spectrum... %" ISYM" %" ISYM" %" ISYM"\n", 
-	   GridDimension[0]-2*NumberOfGhostZones,
-	   GridDimension[1]-2*NumberOfGhostZones,
-	   GridDimension[2]-2*NumberOfGhostZones);
+    enzo::print("Begin generating random magnetic field  spectrum... {} {} {}\n", GridDimension[0]-2*NumberOfGhostZones, GridDimension[1]-2*NumberOfGhostZones, GridDimension[2]-2*NumberOfGhostZones);
 
   Turbulence_Generator(RandomBField, GridDimension[0]-2*NumberOfGhostZones,
 		       GridDimension[1]-2*NumberOfGhostZones,
 		       GridDimension[2]-2*NumberOfGhostZones,
 		       Sindex, Skmin, Skmax, 1,
 		       CellLeftEdge, CellWidth, seed);
-  if (MyProcessorNumber == ROOT_PROCESSOR) printf("Random B field spectrum generated\n");
+  if (MyProcessorNumber == ROOT_PROCESSOR) enzo::print("Random B field spectrum generated\n");
 
   float BFieldNormalization = 1;
 // for level > 0 grids the MachNumber passed in is actuall the Bfield normalization factor

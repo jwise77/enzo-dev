@@ -78,14 +78,14 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
-    fprintf(stderr,"Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   if (debug) {
-    fprintf(stdout,"  Internal Unit Conversion Factors:\n");
-    fprintf(stdout,"         length = %g\n",LengthUnits);
-    fprintf(stdout,"           mass = %lg\n",MassUnits);
-    fprintf(stdout,"           time = %g\n",TimeUnits);
+    enzo::print(stdout, "  Internal Unit Conversion Factors:\n");
+    enzo::print(stdout, "         length = {:g}\n", LengthUnits);
+    enzo::print(stdout, "           mass = {:g}\n", MassUnits);
+    enzo::print(stdout, "           time = {:g}\n", TimeUnits);
   }
 
   // compute size of fields
@@ -125,22 +125,22 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
 	BaryonField[IENum][i] = IEConstant/eUnits;
     
     if (debug) {
-      fprintf(stdout,"RadHydroPulseTestInitializeGrid:\n");
-      printf("        RadPulseDim = %" ISYM"\n", RadPulseDim);
-      printf("     MaxRadiationDt = %g\n", MaxRadiationDt);
+      enzo::print(stdout, "RadHydroPulseTestInitializeGrid:\n");
+      enzo::print("        RadPulseDim = {}\n", RadPulseDim);
+      enzo::print("     MaxRadiationDt = {:g}\n", MaxRadiationDt);
 
-      printf("    DensityConstant = %g\n",DensityConstant);    
-      printf("         TEConstant = %g\n",TEConstant);    
+      enzo::print("    DensityConstant = {:g}\n", DensityConstant);    
+      enzo::print("         TEConstant = {:g}\n", TEConstant);    
       if (DualEnergyFormalism)
-	printf("         IEConstant = %g\n",IEConstant);    
-      printf("         EgConstant = %g\n",EgConstant);    
+	enzo::print("         IEConstant = {:g}\n", IEConstant);    
+      enzo::print("         EgConstant = {:g}\n", EgConstant);    
       
-      printf("Corresponding scaled values:\n");
-      printf("    Density = %g\n",DensityConstant/DensityUnits);
-      printf("         TE = %g\n",TEConstant/eUnits);
+      enzo::print("Corresponding scaled values:\n");
+      enzo::print("    Density = {:g}\n", DensityConstant/DensityUnits);
+      enzo::print("         TE = {:g}\n", TEConstant/eUnits);
       if (DualEnergyFormalism)
-	printf("         IE = %g\n",IEConstant/eUnits);
-      printf("         Eg = %g\n",EgConstant/EUnits);
+	enzo::print("         IE = {:g}\n", IEConstant/eUnits);
+      enzo::print("         Eg = {:g}\n", EgConstant/EUnits);
     }
 
     int idx;
@@ -199,8 +199,7 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
 	  }
     }
     else {
-      fprintf(stderr,"RHPulseTest Error: illegal dimension = %" ISYM"\n",
-	      RadPulseDim);
+      enzo::print(stderr, "RHPulseTest Error: illegal dimension = {}\n", RadPulseDim);
       return FAIL;    
     }
     
@@ -211,7 +210,7 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
     
 #else
 
-  fprintf(stderr,"Error: TRANSFER must be enabled for this test!\n");
+  enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif

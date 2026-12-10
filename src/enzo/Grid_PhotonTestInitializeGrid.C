@@ -225,13 +225,11 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
     NFWSigma[i] = sqrt(kboltz * NFWTemp[i] / (mu * mh));  // in cm/s
     float mean_overdensity = 3.0*SphereDensity[sphere] / (x1*x1*x1) *
         (log(1.0+x1) - x1/(x1+1.0));
-    fprintf(fptr, "%" ISYM" %" GOUTSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", i, NFWRadius[i], 
-	 NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i],
-         mean_overdensity);
+    enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]), NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i], mean_overdensity);
     if (mean_overdensity > 200 && m200 == 0)
       m200 = NFWMass[i];
   }
-  fprintf(fptr, "#m200 = %" GSYM"\n", m200);
+  enzo::print(fptr, "#m200 = {:g}\n", m200);
   fclose(fptr);
 
   /* Loop over the set-up twice, once to count the particles, the second
@@ -401,13 +399,13 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 		      pow(SphereRadius[sphere]*LengthUnits, 2) *
 		      ((SphereRadius[sphere] - SphereCoreRadius[sphere]) * 
 		       LengthUnits)) + SphereCoreMass;
-	printf("\nSphere Mass (M_sun): %" FSYM"\n", SphereMass/SolarMass);
+	enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass/SolarMass);
       }
       else if (SphereType[sphere] == 1 || SphereType[sphere] == 7) {
 	SphereMass = double(4*pi/3) *
 	  pow((SphereRadius[sphere]*LengthUnits), 3) *
 	  double(SphereDensity[sphere]*DensityUnits);
-	printf("\nSphere Mass (M_sun): %" FSYM"\n", SphereMass/SolarMass);
+	enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass/SolarMass);
       } 
       else if (SphereType[sphere] == 6) {
 	VelocitySound[sphere] = sqrt((SphereTemperature[sphere] * Gamma)/mu);
@@ -416,7 +414,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 		(SphereDensity[sphere]))) * 
 	  ph_q(SphereCutOff[sphere]);
 	SphereMass = SphereMass*DensityUnits*pow(LengthUnits,3);
-	printf("\nSphere Mass (M_sun): %" FSYM"\n", SphereMass/SolarMass);
+	enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass/SolarMass);
       }
       
       VelocityKep = sqrt(GravConst*SphereMass/(SphereRadius[sphere]*(LengthUnits)));
@@ -424,9 +422,9 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 	(SphereFracKeplerianRot[sphere]*VelocityKep);
       SphereRotationalPeriod[sphere] = SphereRotationalPeriod[sphere]/(TimeUnits);
 
-      printf("\nKeplerian Rotation Period (s): %" FSYM"\n", SphereRotationalPeriod[sphere] 
+      enzo::print("\nKeplerian Rotation Period (s): {:f}\n", SphereRotationalPeriod[sphere] 
 	     * SphereFracKeplerianRot[sphere]*TimeUnits);
-      printf("\nSphere Rotation Period (s): %" FSYM"\n", SphereRotationalPeriod[sphere]
+      enzo::print("\nSphere Rotation Period (s): {:f}\n", SphereRotationalPeriod[sphere]
 	     * TimeUnits);
     } else
       SphereRotationalPeriod[sphere] = 0.0;
@@ -435,7 +433,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 
     // Calculate speed of sound for this sphere
     VelocitySound[sphere] = sqrt((SphereTemperature[sphere] * Gamma)/mu);
-    printf("\nVelocitySound (cm s^-1): %" FSYM"\n", VelocitySound[sphere] * 
+    enzo::print("\nVelocitySound (cm s^-1): {:f}\n", VelocitySound[sphere] * 
 	   (LengthUnits/TimeUnits));
 
   } // ENDFOR sphere
@@ -594,7 +592,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 			     (3.0 * M_ej * (DensitySlope-3)) );
 	      normalization = (10.0 * (DensitySlope-5) * E_ej) / 
 		(4.0 * pi * DensitySlope) / POW(v_core, 5.0);
-	      printf("v_max = %g\n", v_max * VelocityUnits * 1e-5);
+	      enzo::print("v_max = {:g}\n", v_max * VelocityUnits * 1e-5);
 	      
 	      v_core /= VelocityUnits;
 	      speed = r / BlastTime;
@@ -910,10 +908,8 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 	ci[dim] = int((pos[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
       }
 
-      printf("PhotonTest[%" ISYM "]: Left edge = %" PSYM " %" PSYM " %" PSYM "\n", level, GridLeftEdge[0],
-	     GridLeftEdge[1], GridLeftEdge[2]);
-      printf("PhotonTest[%" ISYM "]: source (%" PSYM " %" PSYM " %" PSYM ") in %" ISYM " %" ISYM " %" ISYM "\n",
-	     level, pos[0], pos[1], pos[2], ci[0], ci[1], ci[2]);
+      enzo::print("PhotonTest[{}]: Left edge = {:f} {:f} {:f}\n", level, GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
+      enzo::print("PhotonTest[{}]: source ({:f} {:f} {:f}) in {} {} {}\n", level, pos[0], pos[1], pos[2], ci[0], ci[1], ci[2]);
 
       if (pos[0] >= GridLeftEdge[0] && pos[0] <= GridRightEdge[0] &&
 	  pos[1] >= GridLeftEdge[1] && pos[1] <= GridRightEdge[1] &&
@@ -922,8 +918,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 	index = GRIDINDEX(ci[0], ci[1], ci[2]);
 	BaryonField[kphHINum][index] = 1;
 
-	printf("PhotonTest[%" ISYM"]: set kphHI in %" ISYM" %" ISYM" %" ISYM" (%" ISYM")\n", 
-	       level, ci[0], ci[1], ci[2], index);
+	enzo::print("PhotonTest[{}]: set kphHI in {} {} {} ({})\n", level, ci[0], ci[1], ci[2], index);
 
       } /* ENDIF inside grid */
 
@@ -934,8 +929,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
   } /* ENDIF RefineByOpticalDepth */
 
   if (SphereUseParticles && debug)
-    printf("PhotonTestInitialize: DM NumberOfParticles = %" ISYM"\n", 
-	   NumberOfParticles);
+    enzo::print("PhotonTestInitialize: DM NumberOfParticles = {}\n", NumberOfParticles);
 
   delete [] density_field;
   delete [] HII_field;

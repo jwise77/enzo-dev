@@ -92,29 +92,23 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     /* read parameters */
 
-    ret += sscanf(line, "FreeExpansionFullBox  = %" ISYM, &FreeExpansionFullBox);
-    ret += sscanf(line, "FreeExpansionMass  = %" FSYM, &FreeExpansionMass);
-    ret += sscanf(line, "FreeExpansionRadius  = %" FSYM, &FreeExpansionRadius);
-    ret += sscanf(line, "FreeExpansionDensity  = %" FSYM, &FreeExpansionDensity);
-    ret += sscanf(line, "FreeExpansionEnergy   = %lf", &FreeExpansionEnergy);
-    ret += sscanf(line, "FreeExpansionMaxVelocity   = %" FSYM, &FreeExpansionMaxVelocity);
-    ret += sscanf(line, "FreeExpansionTemperature   = %" FSYM, &FreeExpansionTemperature);
-    ret += sscanf(line, "FreeExpansionVelocity = %" FSYM" %" FSYM" %" FSYM, 
-		  FreeExpansionVelocity, FreeExpansionVelocity+1, FreeExpansionVelocity+2);
-    ret += sscanf(line, "FreeExpansionBField = %" FSYM" %" FSYM" %" FSYM, 
-		  FreeExpansionBField, FreeExpansionBField+1, FreeExpansionBField+2);
-    ret += sscanf(line, "FreeExpansionSubgridLeft = %" PSYM,
-		  &FreeExpansionSubgridLeft);
-    ret += sscanf(line, "FreeExpansionSubgridRight = %" PSYM,
-		  &FreeExpansionSubgridRight);
+    ret += enzo::read_param(line, "FreeExpansionFullBox", FreeExpansionFullBox);
+    ret += enzo::read_param(line, "FreeExpansionMass", FreeExpansionMass);
+    ret += enzo::read_param(line, "FreeExpansionRadius", FreeExpansionRadius);
+    ret += enzo::read_param(line, "FreeExpansionDensity", FreeExpansionDensity);
+    ret += enzo::read_param(line, "FreeExpansionEnergy", FreeExpansionEnergy);
+    ret += enzo::read_param(line, "FreeExpansionMaxVelocity", FreeExpansionMaxVelocity);
+    ret += enzo::read_param(line, "FreeExpansionTemperature", FreeExpansionTemperature);
+    ret += enzo::read_param_array(line, "FreeExpansionVelocity", FreeExpansionVelocity, 3);
+    ret += enzo::read_param_array(line, "FreeExpansionBField", FreeExpansionBField, 3);
+    ret += enzo::read_param(line, "FreeExpansionSubgridLeft", FreeExpansionSubgridLeft);
+    ret += enzo::read_param(line, "FreeExpansionSubgridRight", FreeExpansionSubgridRight);
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "FreeExpansion") && 
 	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, 
-	 "warning: the following parameter line was not interpreted:\n%s\n", 
-	      line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
 
@@ -132,9 +126,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     FreeExpansionBField[dim] /= MagneticUnits;
 
   if (debug) 
-    printf("Bunits = %" GSYM" G, Bfield(code) = %" GSYM" %" GSYM" %" GSYM"\n",
-	   MagneticUnits, FreeExpansionBField[0], FreeExpansionBField[1],
-	   FreeExpansionBField[2]);
+    enzo::print("Bunits = {:g} G, Bfield(code) = {:g} {:g} {:g}\n", MagneticUnits, FreeExpansionBField[0], FreeExpansionBField[1], FreeExpansionBField[2]);
 
   /* Set up current problem time, ambient total energy. */
 
@@ -195,8 +187,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
         *POW(RefineBy, lev + 1);
 
     if (debug)
-      printf("FreeExpansion:: Level[%" ISYM"]: NumberOfSubgridZones[0] = %" ISYM"\n", lev+1, 
-	     NumberOfSubgridZones[0]);
+      enzo::print("FreeExpansion:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
 
     if (NumberOfSubgridZones[0] > 0) {
 
@@ -245,7 +236,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 				      TimeUnits);
 
     } else
-      printf("FreeExpansion: single grid start-up.\n");
+      enzo::print("FreeExpansion: single grid start-up.\n");
   } // ENDFOR levels
 
   /* set up subgrids from level 1 to max refinement level -1 */
@@ -291,13 +282,13 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(Outfptr, "FreeExpansionFullBox         = %" ISYM"\n", FreeExpansionFullBox);
-    fprintf(Outfptr, "FreeExpansionDensity         = %" FSYM"\n", FreeExpansionDensity);
-    fprintf(Outfptr, "FreeExpansionMass            = %" FSYM"\n", FreeExpansionMass);
-    fprintf(Outfptr, "FreeExpansionRadius          = %" FSYM"\n", FreeExpansionRadius);
-    fprintf(Outfptr, "FreeExpansionTemperature     = %" GSYM"\n", FreeExpansionTemperature);
-    fprintf(Outfptr, "FreeExpansionEnergy          = %lg\n"    , FreeExpansionEnergy);
-    fprintf(Outfptr, "FreeExpansionMaxVelocity     = %" FSYM"\n", FreeExpansionMaxVelocity);
+    enzo::print(Outfptr, "FreeExpansionFullBox         = {}\n", FreeExpansionFullBox);
+    enzo::print(Outfptr, "FreeExpansionDensity         = {:f}\n", FreeExpansionDensity);
+    enzo::print(Outfptr, "FreeExpansionMass            = {:f}\n", FreeExpansionMass);
+    enzo::print(Outfptr, "FreeExpansionRadius          = {:f}\n", FreeExpansionRadius);
+    enzo::print(Outfptr, "FreeExpansionTemperature     = {:g}\n", FreeExpansionTemperature);
+    enzo::print(Outfptr, "FreeExpansionEnergy          = {:g}\n", FreeExpansionEnergy);
+    enzo::print(Outfptr, "FreeExpansionMaxVelocity     = {:f}\n", FreeExpansionMaxVelocity);
   }
 
   return SUCCESS;

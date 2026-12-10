@@ -28,7 +28,7 @@
 int grid::ConductionCloudInitialize (float CloudOverdensity, FLOAT CloudWidth, int CloudType) {
 
   if (debug) {
-    printf("Entering ConductionCloudInitialize\n");
+    enzo::print("Entering ConductionCloudInitialize\n");
     fflush(stdout);
   }
 
@@ -135,7 +135,7 @@ int grid::ConductionCloudInitialize (float CloudOverdensity, FLOAT CloudWidth, i
 	}
 
 	if(TestProblemData.MultiSpecies>1){
-	  fprintf(stderr,"This problem type is not set up for MultiSpecies > 1.  Oops!\n");
+	  enzo::print(stderr, "This problem type is not set up for MultiSpecies > 1.  Oops!\n");
 	  ENZO_FAIL("Error in Grid::ConductionCloudInitialize.");
 	}
 
@@ -178,7 +178,7 @@ int grid::ConductionCloudInitialize (float CloudOverdensity, FLOAT CloudWidth, i
       } // for(i...)  (loop over grid and set values)
 
   if (debug) {
-    printf("Exiting ConductionCloudInitialize\n");
+    enzo::print("Exiting ConductionCloudInitialize\n");
     fflush(stdout);
   }
 

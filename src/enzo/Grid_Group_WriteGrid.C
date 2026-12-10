@@ -94,11 +94,11 @@ int WriteDataset(hid_t WriteLoc, float * data_buffer, io_type * tmp_buffer,
   h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tmp_buffer);
   if( h5_status == h5_error ){my_exit(EXIT_FAILURE);} 
   h5_status = H5Sclose(file_dsp_id);
-  if (log_fptr) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+  if (log_fptr) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
   if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 	  
   h5_status = H5Dclose(dset_id);
-  if (log_fptr) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+  if (log_fptr) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
   if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
   return SUCCESS;
@@ -164,7 +164,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   /* initialize */
  
   char id[MAX_GROUP_TAG_SIZE];
-  sprintf(id, "%" GROUP_TAG_FORMAT"" ISYM, grid_id);
+  enzo::format_to_buf(id, "{:08d}", grid_id);
  
   /* make sure quantities defined at least for 3d */
  
@@ -196,38 +196,38 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0) {
 
-    fprintf(fptr, "Task              = %" ISYM"\n", ProcessorNumber);
+    enzo::print(fptr, "Task              = {}\n", ProcessorNumber);
  
-    fprintf(fptr, "GridRank          = %" ISYM"\n", GridRank);
+    enzo::print(fptr, "GridRank          = {}\n", GridRank);
  
-    fprintf(fptr, "GridDimension     = ");
+    enzo::print(fptr, "GridDimension     = ");
     WriteListOfInts(fptr, GridRank, GridDimension);
  
-    fprintf(fptr, "GridStartIndex    = ");
+    enzo::print(fptr, "GridStartIndex    = ");
     WriteListOfInts(fptr, GridRank, GridStartIndex);
  
-    fprintf(fptr, "GridEndIndex      = ");
+    enzo::print(fptr, "GridEndIndex      = ");
     WriteListOfInts(fptr, GridRank, GridEndIndex);
  
-    fprintf(fptr, "GridLeftEdge      = ");
+    enzo::print(fptr, "GridLeftEdge      = ");
     WriteListOfFloats(fptr, GridRank, GridLeftEdge);
  
-    fprintf(fptr, "GridRightEdge     = ");
+    enzo::print(fptr, "GridRightEdge     = ");
     WriteListOfFloats(fptr, GridRank, GridRightEdge);
  
-    fprintf(fptr, "Time              = %" GOUTSYM"\n", Time);
+    enzo::print(fptr, "Time              = {}\n", enzo::full_prec(Time));
  
-    fprintf(fptr, "SubgridsAreStatic = %" ISYM"\n", SubgridsAreStatic);
+    enzo::print(fptr, "SubgridsAreStatic = {}\n", SubgridsAreStatic);
  
-    fprintf(fptr, "NumberOfBaryonFields = %" ISYM"\n", NumberOfBaryonFields);
+    enzo::print(fptr, "NumberOfBaryonFields = {}\n", NumberOfBaryonFields);
  
   }
  
   char pid[MAX_TASK_TAG_SIZE];
-  sprintf(pid, "%" TASK_TAG_FORMAT"" ISYM, MyProcessorNumber);
+  enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
  
   char gpid[MAX_TASK_TAG_SIZE];
-  sprintf(gpid, "%" TASK_TAG_FORMAT"" ISYM, ProcessorNumber);
+  enzo::format_to_buf(gpid, "{:04d}", ProcessorNumber);
  
   char *groupfilename = new char[MAX_LINE_LENGTH];
   strcpy(groupfilename, base_name);
@@ -251,10 +251,10 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
     if (io_log) log_fptr = fopen(logname, "a");
     delete [] logname;
  
-    if (io_log) fprintf(log_fptr, "Grid_WriteGrid\n");
-    if (io_log) fprintf(log_fptr, "  ID %" ISYM"  %s\n", grid_id, id);
-    if (io_log) fprintf(log_fptr, "  File %s\n", groupfilename);
-    if (io_log) fprintf(log_fptr, "  Group %s\n", name);
+    if (io_log) enzo::print(log_fptr, "Grid_WriteGrid\n");
+    if (io_log) enzo::print(log_fptr, "  ID {}  {}\n", grid_id, id);
+    if (io_log) enzo::print(log_fptr, "  File {}\n", groupfilename);
+    if (io_log) enzo::print(log_fptr, "  Group {}\n", name);
 
 /* 
     char *procmap = new char[MAX_LINE_LENGTH];
@@ -278,10 +278,10 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 //    file_id = H5Fopen(groupfilename, H5F_ACC_RDWR, H5P_DEFAULT);
 //      if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    if (io_log) fprintf(log_fptr,"H5Gcreate with Name = %s\n",name);
+    if (io_log) enzo::print(log_fptr, "H5Gcreate with Name = {}\n", name);
  
     group_id = H5Gcreate(file_id, name, 0);
-      if (io_log) fprintf(log_fptr, "H5Gcreate id: %ld\n", group_id);
+      if (io_log) enzo::print(log_fptr, "H5Gcreate id: {}\n", group_id);
       if( group_id == h5_error ){my_exit(EXIT_FAILURE);}
  
   }
@@ -332,7 +332,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       break;
  
     default:
-      printf("INCORRECT FLOAT DEFINITION\n");
+      enzo::print("INCORRECT FLOAT DEFINITION\n");
  
   }
  
@@ -340,16 +340,16 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
     if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0) {
  
-      fprintf(fptr, "FieldType = ");
+      enzo::print(fptr, "FieldType = ");
  
       WriteListOfInts(fptr, NumberOfBaryonFields, FieldType);
  
-      fprintf(fptr, "BaryonFileName = %s\n", procfilename);
+      enzo::print(fptr, "BaryonFileName = {}\n", procfilename);
  
-      fprintf(fptr, "CourantSafetyNumber    = %" FSYM"\n", CourantSafetyNumber);
-      fprintf(fptr, "PPMFlatteningParameter = %" ISYM"\n", PPMFlatteningParameter);
-      fprintf(fptr, "PPMDiffusionParameter  = %" ISYM"\n", PPMDiffusionParameter);
-      fprintf(fptr, "PPMSteepeningParameter = %" ISYM"\n", PPMSteepeningParameter);
+      enzo::print(fptr, "CourantSafetyNumber    = {:f}\n", CourantSafetyNumber);
+      enzo::print(fptr, "PPMFlatteningParameter = {}\n", PPMFlatteningParameter);
+      enzo::print(fptr, "PPMDiffusionParameter  = {}\n", PPMDiffusionParameter);
+      enzo::print(fptr, "PPMSteepeningParameter = {}\n", PPMSteepeningParameter);
  
     }
  
@@ -400,13 +400,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
  
 	file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-        if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-	if (io_log) fprintf(log_fptr,"H5Dcreate with Name = %s\n",DataLabel[field]);
+	if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", DataLabel[field]);
  
 	dset_id =  H5Dcreate(group_id, DataLabel[field], file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
 	/* set datafield name and units, etc. */
@@ -424,15 +424,15 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
  
 	h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 	
 	h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
 	h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       }   // end of loop over fields
@@ -502,7 +502,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 			 MHDeLabel[field],MHDeUnits[0], file_type_id, float_type_id,log_fptr);
 	    if( AvgElectricField[field] != NULL ){
 	      char name[30];
-	      sprintf(name, "AvgElec%" ISYM"",field);
+	      enzo::format_to_buf(name, "AvgElec{}", field);
 	      WriteDataset(group_id,AvgElectricField[field],MHDtmp,
 			   ElectricDims[field],GridRank,
 			   MHDWriteStartIndex,MHDWriteEndIndex,MHDActive,
@@ -541,13 +541,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 		      );
       
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-        if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = Temperature\n");
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = Temperature\n");
  
       dset_id = H5Dcreate(group_id, "Temperature", file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       if ( DataUnits[field] == NULL )
@@ -561,15 +561,15 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
 	// If outputing dust temperature, keep temperature field for the calculation.
@@ -618,13 +618,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
  
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-        if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = Dust_Temperature\n");
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = Dust_Temperature\n");
  
       dset_id = H5Dcreate(group_id, "Dust_Temperature", file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       if ( DataUnits[field] == NULL )
@@ -638,15 +638,15 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       if (!OutputTemperature) {
@@ -781,13 +781,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       for (int field=0; field<tFields; field++){
 
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = %s\n",DataLabelN[field]);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", DataLabelN[field]);
  
       dset_id =  H5Dcreate(file_id, DataLabelN[field], file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       /* set datafield name and units, etc. */
@@ -819,15 +819,15 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       }
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp_VelAnyl);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
 
@@ -878,13 +878,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 			     );
  
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-        if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = Cooling_Time\n");
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = Cooling_Time\n");
  
       dset_id = H5Dcreate(group_id, "Cooling_Time", file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       if ( DataUnits[field] == NULL )
@@ -898,15 +898,15 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       delete [] cooling_time;
@@ -960,13 +960,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
  
 	file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-        if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-	if (io_log) fprintf(log_fptr,"H5Dcreate with Name = Dark_Matter_Density\n");
+	if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = Dark_Matter_Density\n");
  
 	dset_id =  H5Dcreate(group_id, "Dark_Matter_Density", file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
 	if ( DataUnits[field] == NULL )
@@ -980,15 +980,15 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 	WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
 	h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
 	h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
 	h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       } // end of (if GravitatingMassFieldParticles != NULL)
@@ -1035,13 +1035,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 	temp[i] = io_type(InterpolatedField[field][i]);
 
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = %s\n", SmoothedDMLabel[field]);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", SmoothedDMLabel[field]);
  
       dset_id = H5Dcreate(group_id, SmoothedDMLabel[field], file_type_id, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       WriteStringAttr(dset_id, "Label", SmoothedDMLabel[field], log_fptr);
@@ -1051,15 +1051,15 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
 			   (VOIDP) temp);
-      if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       delete [] InterpolatedField[field];
@@ -1091,9 +1091,8 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
     case 1: NumberOfSPFields = 1; break;  // particle density
     case 2: NumberOfSPFields = 4; break;  // + forming star particle density + SFR density, etc. 
     default: 
-      fprintf(stdout, "Unrecognized value for OutputGriddedStarParticle = %" ISYM"\n",
-	      OutputGriddedStarParticle);
-      fprintf(stdout, "Setting to 1.  Outputting particle density only.\n");
+      enzo::print(stdout, "Unrecognized value for OutputGriddedStarParticle = {}\n", OutputGriddedStarParticle);
+      enzo::print(stdout, "Setting to 1.  Outputting particle density only.\n");
       OutputGriddedStarParticle = 1;
       NumberOfSPFields = 1;
       break;
@@ -1112,13 +1111,13 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 	temp[i] = io_type(InterpolatedField[field][i]);
 
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = %s\n", GriddedSPLabel[field-NumberOfInterpolatedFieldsForDM]);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", GriddedSPLabel[field-NumberOfInterpolatedFieldsForDM]);
 
       dset_id = H5Dcreate(group_id, GriddedSPLabel[field-NumberOfInterpolatedFieldsForDM], file_type_id, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       WriteStringAttr(dset_id, "Label", GriddedSPLabel[field-NumberOfInterpolatedFieldsForDM], log_fptr);
@@ -1127,15 +1126,15 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-      if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       delete [] InterpolatedField[field];
@@ -1151,16 +1150,16 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   /* 4) Save particle quantities. */
  
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0)
-    fprintf(fptr, "NumberOfParticles   = %" ISYM"\n", NumberOfParticles);
+    enzo::print(fptr, "NumberOfParticles   = {}\n", NumberOfParticles);
   if (MyProcessorNumber == ROOT_PROCESSOR && 
       HierarchyFileOutputFormat > 0 && 
       OutputSmoothedDarkMatter > 0 && NumberOfParticles == 0)
-    fprintf(fptr, "ParticleFileName = %s\n", procfilename);
+    enzo::print(fptr, "ParticleFileName = {}\n", procfilename);
  
   if (NumberOfParticles > 0) {
  
     if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0)
-      fprintf(fptr, "ParticleFileName = %s\n", procfilename); // must be same as above
+      enzo::print(fptr, "ParticleFileName = {}\n", procfilename); // must be same as above
  
     if (MyProcessorNumber == ProcessorNumber) {
  
@@ -1197,19 +1196,19 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
  
       file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
-        if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = %s\n", ParticlePositionLabel[dim]);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", ParticlePositionLabel[dim]);
  
       dset_id =  H5Dcreate(group_id, ParticlePositionLabel[dim],  FILE_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       if (sizeof(FLOAT) == 16) {
 //                                  NOTE: for 128bits this must be FILE_type_id and NOT FLOAT_type_id!
       h5_status = H5Dwrite(dset_id, FILE_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) long_temp_pointer);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       }
@@ -1217,17 +1216,17 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       {
  
       h5_status = H5Dwrite(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp_pointer);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       }
  
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     }
@@ -1243,25 +1242,25 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 	temp[i] = io_type(ParticleVelocity[dim][i]);
  
       file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
-        if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = %s\n",ParticleVelocityLabel[dim]);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", ParticleVelocityLabel[dim]);
  
       dset_id =  H5Dcreate(group_id, ParticleVelocityLabel[dim], file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     }
@@ -1273,25 +1272,25 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
  
     file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    if (io_log) fprintf(log_fptr,"H5Dcreate with Name = particle_mass\n");
+    if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = particle_mass\n");
  
     dset_id =  H5Dcreate(group_id, "particle_mass", file_type_id, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-      if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
     /* Copy number (ID) to temp and write it. */
@@ -1303,25 +1302,25 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
  
     file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    if (io_log) fprintf(log_fptr,"H5Dcreate with Name = particle_index\n");
+    if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = particle_index\n");
  
     dset_id =  H5Dcreate(group_id, "particle_index", HDF5_FILE_PINT, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Dwrite(dset_id, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tempPINT);
-      if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     /* Copy type to temp and write it. */
@@ -1337,28 +1336,28 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       tempint[i] = ParticleType[i];
  
     file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    if (io_log) fprintf(log_fptr,"H5Dcreate with Name = particle_type\n");
+    if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = particle_type\n");
  
     dset_id =  H5Dcreate(group_id, "particle_type", HDF5_FILE_INT, file_dsp_id, H5P_DEFAULT);
-      if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Dwrite(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tempint);
-      if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
     if(OutputParticleTypeGrouping)
         this->CreateParticleTypeGrouping(dset_id, file_dsp_id, group_id, file_id);
  
     h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
     h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
     delete [] tempint;
@@ -1374,25 +1373,25 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
  
       file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
-        if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      if (io_log) fprintf(log_fptr,"H5Dcreate with Name = %s\n",ParticleAttributeLabel[j]);
+      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", ParticleAttributeLabel[j]);
  
       dset_id =  H5Dcreate(group_id, ParticleAttributeLabel[j], file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
-        if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
-        if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     }
@@ -1410,7 +1409,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   if (MyProcessorNumber == ProcessorNumber)
   {
      h5_status = H5Gclose(group_id);
-       if (io_log) fprintf(log_fptr, "H5Gclose: %d\n", h5_status);
+       if (io_log) enzo::print(log_fptr, "H5Gclose: {}\n", h5_status);
 
 //     h5_status = H5Fclose(file_id);
 //       if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
@@ -1427,7 +1426,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0)
     if (SelfGravity)
 
-      fprintf(fptr, "GravityBoundaryType = %" ISYM"\n", GravityBoundaryType);
+      enzo::print(fptr, "GravityBoundaryType = {}\n", GravityBoundaryType);
  
   /* Clean up. */
  

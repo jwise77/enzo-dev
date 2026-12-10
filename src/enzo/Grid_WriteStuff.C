@@ -48,28 +48,28 @@ int grid::WriteStuff(FILE *fptr, char *base_name, int grid_id)
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
  
-    fprintf(fptr, "GridRank          = %" ISYM"\n", GridRank);
+    enzo::print(fptr, "GridRank          = {}\n", GridRank);
  
-    fprintf(fptr, "GridDimension     = ");
+    enzo::print(fptr, "GridDimension     = ");
     WriteListOfInts(fptr, GridRank, GridDimension);
  
-    fprintf(fptr, "GridStartIndex    = ");
+    enzo::print(fptr, "GridStartIndex    = ");
     WriteListOfInts(fptr, GridRank, GridStartIndex);
  
-    fprintf(fptr, "GridEndIndex      = ");
+    enzo::print(fptr, "GridEndIndex      = ");
     WriteListOfInts(fptr, GridRank, GridEndIndex);
  
-    fprintf(fptr, "GridLeftEdge      = ");
+    enzo::print(fptr, "GridLeftEdge      = ");
     WriteListOfFloats(fptr, GridRank, GridLeftEdge);
  
-    fprintf(fptr, "GridRightEdge     = ");
+    enzo::print(fptr, "GridRightEdge     = ");
     WriteListOfFloats(fptr, GridRank, GridRightEdge);
  
-    fprintf(fptr, "Time              = %" GOUTSYM"\n", Time);
+    enzo::print(fptr, "Time              = {}\n", enzo::full_prec(Time));
  
-    fprintf(fptr, "SubgridsAreStatic = %" ISYM"\n", SubgridsAreStatic);
+    enzo::print(fptr, "SubgridsAreStatic = {}\n", SubgridsAreStatic);
  
-    fprintf(fptr, "NumberOfBaryonFields = %" ISYM"\n", NumberOfBaryonFields);
+    enzo::print(fptr, "NumberOfBaryonFields = {}\n", NumberOfBaryonFields);
  
   }
  
@@ -77,16 +77,16 @@ int grid::WriteStuff(FILE *fptr, char *base_name, int grid_id)
  
     if (MyProcessorNumber == ROOT_PROCESSOR) {
  
-      fprintf(fptr, "FieldType = ");
+      enzo::print(fptr, "FieldType = ");
  
       WriteListOfInts(fptr, NumberOfBaryonFields, FieldType);
  
-      fprintf(fptr, "BaryonFileName = %s\n", name);
+      enzo::print(fptr, "BaryonFileName = {}\n", name);
  
-      fprintf(fptr, "CourantSafetyNumber    = %" FSYM"\n", CourantSafetyNumber);
-      fprintf(fptr, "PPMFlatteningParameter = %" ISYM"\n", PPMFlatteningParameter);
-      fprintf(fptr, "PPMDiffusionParameter  = %" ISYM"\n", PPMDiffusionParameter);
-      fprintf(fptr, "PPMSteepeningParameter = %" ISYM"\n", PPMSteepeningParameter);
+      enzo::print(fptr, "CourantSafetyNumber    = {:f}\n", CourantSafetyNumber);
+      enzo::print(fptr, "PPMFlatteningParameter = {}\n", PPMFlatteningParameter);
+      enzo::print(fptr, "PPMDiffusionParameter  = {}\n", PPMDiffusionParameter);
+      enzo::print(fptr, "PPMSteepeningParameter = {}\n", PPMSteepeningParameter);
  
     }
  
@@ -95,12 +95,12 @@ int grid::WriteStuff(FILE *fptr, char *base_name, int grid_id)
   /* 3) Save particle quantities. */
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    fprintf(fptr, "NumberOfParticles   = %" ISYM"\n", NumberOfParticles);
+    enzo::print(fptr, "NumberOfParticles   = {}\n", NumberOfParticles);
  
   if (NumberOfParticles > 0) {
  
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(fptr, "ParticleFileName = %s\n", name); // must be same as above
+      enzo::print(fptr, "ParticleFileName = {}\n", name); // must be same as above
  
   } // end: if (NumberOfParticles > 0)
  
@@ -108,7 +108,7 @@ int grid::WriteStuff(FILE *fptr, char *base_name, int grid_id)
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
     if (SelfGravity)
-      fprintf(fptr, "GravityBoundaryType = %" ISYM"\n", GravityBoundaryType);
+      enzo::print(fptr, "GravityBoundaryType = {}\n", GravityBoundaryType);
  
   return SUCCESS;
  

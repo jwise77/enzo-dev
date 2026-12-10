@@ -71,23 +71,23 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    sscanf(line, "RefineAtStart = %" ISYM, &RefineAtStart);
-    sscanf(line, "Density = %" FSYM, &rho_medium);
-    sscanf(line, "SoundVelocity = %" FSYM, &cs);
-    sscanf(line, "MachNumber = %" FSYM, &mach);
-    sscanf(line, "InitialBfield = %" FSYM, &Bnaught);
-    sscanf(line, "RandomSeed = %" ISYM, &RandomSeed);
+    enzo::read_param(line, "RefineAtStart", RefineAtStart);
+    enzo::read_param(line, "Density", rho_medium);
+    enzo::read_param(line, "SoundVelocity", cs);
+    enzo::read_param(line, "MachNumber", mach);
+    enzo::read_param(line, "InitialBfield", Bnaught);
+    enzo::read_param(line, "RandomSeed", RandomSeed);
 
   } // end input from parameter file
 
   /* Convert to code units */
   if (HydroMethod != MHD_RK) {// if its not with B-field make sure it is zero
     if (Bnaught != 0.) 
-      printf("InitialBField was non-zero in paramterfile but hydromethod does not support a magnetic field. Proceeding with setting the initial field to zero.\n");
+      enzo::print("InitialBField was non-zero in paramterfile but hydromethod does not support a magnetic field. Proceeding with setting the initial field to zero.\n");
     Bnaught = 0.0;
   }
 
-  printf(" RAW:  rho_medium = %" GSYM",cs = %" GSYM", mach = %" GSYM", Bnaught = %" GSYM" \n",rho_medium,cs,mach,Bnaught);
+  enzo::print(" RAW:  rho_medium = {:g},cs = {:g}, mach = {:g}, Bnaught = {:g} \n", rho_medium, cs, mach, Bnaught);
 
   float rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, 
     presu = 1.0, bfieldu = 1.0;
@@ -100,9 +100,8 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
   cs /= velu;
   Bnaught /= bfieldu;
 
-  printf("rhou=%" GSYM",velu=%" GSYM",lenu=%" GSYM",tu=%" GSYM",presu=%" GSYM",bfieldu=%" GSYM", tempu=%" GSYM"\n", 
-	 rhou, velu,lenu,tu,presu,bfieldu, tempu);
-  printf("rho_medium=%" GSYM", cs=%" GSYM", Bnaught=%" GSYM"\n", rho_medium, cs, Bnaught);
+  enzo::print("rhou={:g},velu={:g},lenu={:g},tu={:g},presu={:g},bfieldu={:g}, tempu={:g}\n", rhou, velu, lenu, tu, presu, bfieldu, tempu);
+  enzo::print("rho_medium={:g}, cs={:g}, Bnaught={:g}\n", rho_medium, cs, Bnaught);
 
 
   HierarchyEntry *CurrentGrid;
@@ -111,7 +110,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
   while (CurrentGrid != NULL) {
     if (CurrentGrid->GridData->MHDTurbulenceInitializeGrid(rho_medium, cs, mach, 
 				   Bnaught, RandomSeed, 0, SetBaryonFields) == FAIL) {
-      fprintf(stderr, "Error in MHDTurbulenceInitializeGrid.\n");
+      enzo::print(stderr, "Error in MHDTurbulenceInitializeGrid.\n");
       return FAIL;
     }
 
@@ -127,18 +126,18 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
     CurrentGrid = &TopGrid;
     while (CurrentGrid != NULL) {
       if (CurrentGrid->GridData->PrepareVelocityNormalization(&v_rms, &Volume) == FAIL) {
-	fprintf(stderr, "Error in PrepareVelocityNormalization.\n");
+	enzo::print(stderr, "Error in PrepareVelocityNormalization.\n");
 	return FAIL;
       }
       CurrentGrid = CurrentGrid->NextGridThisLevel;
-      fprintf(stderr, "v_rms, Volume: %" GSYM"  %" GSYM"\n", v_rms, Volume);
+      enzo::print(stderr, "v_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
     }
     
 #ifdef USE_MPI
     CommunicationAllReduceValues(&v_rms, 1, MPI_SUM);
     CommunicationAllReduceValues(&Volume, 1, MPI_SUM);
 #endif
-    fprintf(stderr, "v_rms, Volume: %" GSYM"  %" GSYM"\n", v_rms, Volume);
+    enzo::print(stderr, "v_rms, Volume: {:g}  {:g}\n", v_rms, Volume);
     // Carry out the Normalization
 
     // Normalize Velocities now
@@ -148,7 +147,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
     CurrentGrid = &TopGrid;
     while (CurrentGrid != NULL) {
       if (CurrentGrid->GridData->NormalizeVelocities(fac) == FAIL) {
-	fprintf(stderr, "Error in grid::NormalizeVelocities.\n");
+	enzo::print(stderr, "Error in grid::NormalizeVelocities.\n");
 	return FAIL;
       }
       CurrentGrid = CurrentGrid->NextGridThisLevel;
@@ -179,9 +178,9 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
        and re-initialize the level after it is created. */
 
     for (level = 0; level < MaximumRefinementLevel; level++) {
-      printf("In level %" ISYM"\n", level);
+      enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	fprintf(stderr, "Error in RebuildHierarchy.\n");
+	enzo::print(stderr, "Error in RebuildHierarchy.\n");
 	return FAIL;
       }
       if (LevelArray[level+1] == NULL)
@@ -191,7 +190,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->MHDTurbulenceInitializeGrid(rho_medium, cs, fac, 
 							Bnaught, RandomSeed, level, SetBaryonFields) == FAIL) {
-	  fprintf(stderr, "Error in MHDTurbulenceInitializeGrid.\n");
+	  enzo::print(stderr, "Error in MHDTurbulenceInitializeGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -207,7 +206,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
 	if (Temp->GridData->NormalizeVelocities(fac) == FAIL) {
-	  fprintf(stderr, "Error in grid::NormalizeVelocities.\n");
+	  enzo::print(stderr, "Error in grid::NormalizeVelocities.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;
@@ -221,7 +220,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
       while (Temp != NULL) {
 	if (Temp->GridData->ProjectSolutionToParentGrid(
 				   *LevelArray[level-1]->GridData) == FAIL) {
-	  fprintf(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
 	  return FAIL;
 	}
 	Temp = Temp->NextGridThisLevel;

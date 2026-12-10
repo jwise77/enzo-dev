@@ -35,7 +35,7 @@ int grid::MoveAllStars(int NumberOfGrids, grid* FromGrid[], int TopGridDimension
   Star *NewStar, *cstar;
 
   if (NumberOfGrids < 1) {
-    ENZO_VFAIL("NumberOfGrids(%" ISYM") must be > 0.\n", NumberOfGrids)
+    ENZO_VFAIL_FMT("NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
 
   /* Determine total number of stars. */
@@ -128,7 +128,7 @@ int grid::MoveAllStarsOld(int NumberOfGrids, grid* FromGrid[], int TopGridDimens
   Star *NewStar, *cstar;
 
   if (NumberOfGrids < 1) {
-    ENZO_VFAIL("NumberOfGrids(%" ISYM") must be > 0.\n", NumberOfGrids)
+    ENZO_VFAIL_FMT("NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
 
   /* Determine total number of stars. */

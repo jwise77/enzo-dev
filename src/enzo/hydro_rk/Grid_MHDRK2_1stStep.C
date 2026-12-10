@@ -139,7 +139,7 @@ int grid::MHDRK2_1stStep(fluxes *SubgridFluxes[],
   /* Update primitive variables */
 
   if (this->UpdateMHDPrim(dU, 1, 1) == FAIL) {
-    fprintf(stderr, "Grid_MHDRK2_1stStep: Falling back to zero order at RK 1st step\n");
+    enzo::print(stderr, "Grid_MHDRK2_1stStep: Falling back to zero order at RK 1st step\n");
         // fall back to zero order scheme
     this->CopyOldBaryonFieldToBaryonField();
     for (int ns = NEQ_MHD; ns < NEQ_MHD+NSpecies+NColor; ns++) {
@@ -156,7 +156,7 @@ int grid::MHDRK2_1stStep(fluxes *SubgridFluxes[],
     }
     this->MHDSourceTerms(dU, MinimumSupportEnergyCoefficient);
     if (this->UpdateMHDPrim(dU, 1, 1) == FAIL) {
-      fprintf(stderr, "Grid_MHDRK2_1stStep: Fallback failed, give up...\n");
+      enzo::print(stderr, "Grid_MHDRK2_1stStep: Fallback failed, give up...\n");
       return FAIL;
     }
   }

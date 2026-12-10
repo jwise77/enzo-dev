@@ -78,9 +78,7 @@ int grid::ChangeParticleTypeBeforeSN(int _type, int level,
 	      /* If resetting, put particle type back to its original
 		 value, which is stored in the Star class. */
 
-	      printf("Changing particle type %" ISYM "->%" ISYM "(%" ISYM ").  Lived %" PSYM "\n",
-		     ParticleType[i], _type, ThisStar->type,
-		     this->Time - ThisStar->BirthTime);
+	      enzo::print("Changing particle type {}->{}({}).  Lived {:f}\n", ParticleType[i], _type, ThisStar->type, this->Time - ThisStar->BirthTime);
 
 	      if (_type == PARTICLE_TYPE_RESET)
 		ParticleType[i] = ThisStar->type;
@@ -122,10 +120,7 @@ int grid::ChangeParticleTypeBeforeSN(int _type, int level,
 		MustRefineParticlesRefineToLevel = level +
 		  nint(ceil(logf(CellWidth[0][0]/DesiredResolution) /
 			    logf(RefineBy)));
-		printf("Diameter = %g, factor = %f, Need_dx = %g (%" GOUTSYM "), "
-		       "MustRefineTo = %" ISYM "\n",
-		       Diameter, factor, DesiredResolution, CellWidth[0][0],
-		       MustRefineParticlesRefineToLevel);
+		enzo::print("Diameter = {:g}, factor = {:f}, Need_dx = {:g} ({}), MustRefineTo = {}\n", Diameter, factor, DesiredResolution, enzo::full_prec(CellWidth[0][0]), MustRefineParticlesRefineToLevel);
 		MustRefineParticlesRefineToLevel =
 		  min(max(MustRefineParticlesRefineToLevel, 0),
 		      MaximumRefinementLevel);
@@ -134,8 +129,7 @@ int grid::ChangeParticleTypeBeforeSN(int _type, int level,
 		// around the particle.
 		*ParticleBufferSize = int(Diameter / CellWidth[0][0]);
 		*ParticleBufferSize = max(*ParticleBufferSize, 1) + 1;
-		printf("ParticleBufferSize = %" ISYM " (%" PSYM ")\n",
-		       *ParticleBufferSize, Diameter/CellWidth[0][0]);
+		enzo::print("ParticleBufferSize = {} ({:f})\n", *ParticleBufferSize, Diameter/CellWidth[0][0]);
 
 	      } // ENDIF ParticleBufferSize != NULL
 	    } // ENDIF matching ID
@@ -193,25 +187,19 @@ double CalculateBlastWaveRadius(double Mass, double n0, double Time)
   // units in cm
   STradius = 3.62e19 * powf(Mass/100., 1./3.) * powf(n0, -1./3.);
 
-  printf("Mass=%g, n0=%g, Time=%g\n", Mass, n0, Time);
-  printf("SNenergy = %lg\n"
-	 "TransitionTime = %g\n"
-	 "SoundCrossingTime = %" GOUTSYM "\n"
-	 "ShockVelocity = %g\n"
-	 "StartTime = %" GOUTSYM "\n"
-	 "STradius = %g\n", SNenergy, TransitionTime, SoundCrossingTime,
-	 ShockVelocity, StartTime, STradius);
+  enzo::print("Mass={:g}, n0={:g}, Time={:g}\n", Mass, n0, Time);
+  enzo::print("SNenergy = {:g}\nTransitionTime = {:g}\nSoundCrossingTime = {}\nShockVelocity = {:g}\nStartTime = {}\nSTradius = {:g}\n", SNenergy, TransitionTime, enzo::full_prec(SoundCrossingTime), ShockVelocity, enzo::full_prec(StartTime), STradius);
 
   // Correct the time by a sound crossing time and StartTime (see above)
   //Time = max(Time-StartTime-SoundCrossingTime, 0);
-  printf("\t Time = %g\n", Time);
+  enzo::print("\t Time = {:g}\n", Time);
 
   // Free expansion (for now, assume a constant velocity.  In reality,
   // it slows by a factor of 2 near the transition to the ST phase)
   if (Time < TransitionTime) {
 
     BlastWaveRadius = PopIIISupernovaRadius * pc_cm + ShockVelocity * Time;
-    printf("Free expansion\n");
+    enzo::print("Free expansion\n");
 
   } // ENDIF Free expansion phase
 
@@ -220,7 +208,7 @@ double CalculateBlastWaveRadius(double Mass, double n0, double Time)
 
     Time2 = Time*Time;
     BlastWaveRadius = 1.165 * pow(SNenergy*Time2 / double(n0*mh), 0.2);
-    printf("Sedov-Taylor, radius = %g\n", BlastWaveRadius);
+    enzo::print("Sedov-Taylor, radius = {:g}\n", BlastWaveRadius);
 
   } // ENDELSE ST phase
 

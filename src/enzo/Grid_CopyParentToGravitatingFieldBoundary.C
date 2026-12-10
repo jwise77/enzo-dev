@@ -95,8 +95,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid)
     size *= GravitatingMassFieldDimension[dim];
     if (ParentStartIndex[dim] < 0 ||
 	ParentStartIndex[dim]+ParentTempDim[dim] > ParentDim[dim]) {
-      ENZO_VFAIL("ParentStartIndex[%" ISYM"] = %" ISYM" ParentTempDim = %" ISYM"(%" ISYM").\n",
-	      dim, ParentStartIndex[dim], ParentTempDim[dim], ParentDim[dim])
+      ENZO_VFAIL_FMT("ParentStartIndex[{}] = {} ParentTempDim = {}({}).\n", dim, ParentStartIndex[dim], ParentTempDim[dim], ParentDim[dim])
     }
   }
  

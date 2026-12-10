@@ -449,17 +449,58 @@ inline int fscan_values(std::FILE *fp, Args&... args) {
   return parsed;
 }
 
-// Reads one line from fp and parses a `Name = val1 val2 ...` parameter line.
+// Reads lines from fp (skipping leading whitespace-only lines) and parses `Name = val1 val2 ...`.
+// Restores stream position on mismatch, matching fscanf failure semantics.
 template <typename... Args>
 inline int fscan_param_line(std::FILE *fp, std::string_view name, Args&... args) {
   if (fp == nullptr) {
     return 0;
   }
+  std::fpos_t pos{};
+  const bool have_pos = (std::fgetpos(fp, &pos) == 0);
   char buf[4096];
-  if (std::fgets(buf, sizeof(buf), fp) == nullptr) {
+  while (std::fgets(buf, sizeof(buf), fp) != nullptr) {
+    const char *p = detail::skip_ws(buf);
+    if (*p == '\n' || *p == '\r' || *p == '\0') {
+      continue;
+    }
+    const int res = read_param_multi(buf, name, args...);
+    if (res == 0 && have_pos) {
+      std::fsetpos(fp, &pos);
+    }
+    return res;
+  }
+  if (have_pos) {
+    std::fsetpos(fp, &pos);
+  }
+  return 0;
+}
+
+// Reads lines from fp (skipping leading whitespace-only lines) and parses `Name = token` into buf.
+// Restores stream position on mismatch.
+inline int fscan_param_str(std::FILE *fp, std::string_view name,
+                           char *buf, std::size_t buf_size) noexcept {
+  if (fp == nullptr || buf == nullptr || buf_size == 0) {
     return 0;
   }
-  return read_param_multi(buf, name, args...);
+  std::fpos_t pos{};
+  const bool have_pos = (std::fgetpos(fp, &pos) == 0);
+  char line[4096];
+  while (std::fgets(line, sizeof(line), fp) != nullptr) {
+    const char *p = detail::skip_ws(line);
+    if (*p == '\n' || *p == '\r' || *p == '\0') {
+      continue;
+    }
+    const int res = read_param_str(line, name, buf, buf_size);
+    if (res == 0 && have_pos) {
+      std::fsetpos(fp, &pos);
+    }
+    return res;
+  }
+  if (have_pos) {
+    std::fsetpos(fp, &pos);
+  }
+  return 0;
 }
 
 // --- Parameter Writers ---
