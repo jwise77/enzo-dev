@@ -33,9 +33,6 @@ set(ENZO_CORE_SOURCES
     arcsinh.C
     AssignActiveParticlesToGrids.C
     AssignGridToTaskMap.C
-    auto_show_config.C
-    auto_show_flags.C
-    auto_show_version.C
     BlockSolve.F
     bondi_alpha.C
     calcdiss.F

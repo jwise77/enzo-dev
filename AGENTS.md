@@ -81,10 +81,11 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 8` or `-j 12`, ne
 
 1. **Full Clean `Release` Build (0 Warnings Required)**:
    ```bash
-   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
    cmake --build build --parallel 8 2>&1 | tee build.log
    grep -iE "warning:" build.log   # Must produce 0 matches
    ```
+   Also verify `-DENZO_ENABLE_PCH=OFF` whenever adding or editing headers so precompiled headers never mask missing `#include` directives.
 2. **Configuration Matrix Check (When Touching Type- or `#ifdef`-Sensitive Code)**:
    Verify zero warnings across non-default CMake configurations (each in its own build directory):
    - `-DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32` (matches CircleCI `test-suite`)

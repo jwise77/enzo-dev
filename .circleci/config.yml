@@ -14,6 +14,9 @@ commands:
             echo 'export ENZOTEST_DIR=$HOME/enzo_test' >> $BASH_ENV
             echo 'export ANSWER_NAME="push_suite"' >> $BASH_ENV
             echo 'export HYPRE=2.20.0' >> $BASH_ENV
+            echo 'export CCACHE_DIR=$HOME/.cache/ccache' >> $BASH_ENV
+            echo 'export CCACHE_MAXSIZE=2G' >> $BASH_ENV
+            echo 'export CCACHE_COMPRESS=true' >> $BASH_ENV
             source $BASH_ENV
             # get tags from the main and PR repository (for the current gold standard)
             git fetch --tags https://github.com/enzo-project/enzo-dev
@@ -31,7 +34,7 @@ commands:
           command: |
             source $BASH_ENV
             sudo apt-get update
-            sudo apt-get install -y cmake csh libhdf5-serial-dev libopenmpi-dev openmpi-bin gfortran libtool-bin xutils-dev
+            sudo apt-get install -y cmake ninja-build ccache csh libhdf5-serial-dev libopenmpi-dev openmpi-bin gfortran libtool-bin xutils-dev
             python3 -m venv $HOME/venv
             source $HOME/venv/bin/activate
             pip install --upgrade pip
@@ -111,8 +114,9 @@ commands:
             if [ ! -e << parameters.skipfile >> ]; then
               git checkout << parameters.tag >>
               if [ -f CMakeLists.txt ]; then
-                cmake -B build -S . -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DCMAKE_BUILD_TYPE=Release -DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32 -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON
+                cmake -B build -S . -G Ninja -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DCMAKE_BUILD_TYPE=Release -DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32 -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON
                 cmake --build build --parallel 6
+                command -v ccache >/dev/null 2>&1 && ccache -s || true
               else
                 # tags that predate the CMake build (e.g. the gold-standard answers) use the legacy Makefiles
                 ./configure
@@ -134,7 +138,7 @@ commands:
             # from earlier steps cannot leak into later ones
             try_config() {
               name=$1; shift
-              cmake -B build-$name -S . -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON "$@" || exit 1
+              cmake -B build-$name -S . -G Ninja -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON "$@" || exit 1
               cmake --build build-$name --parallel 6 || exit 1
               rm -rf build-$name
             }
@@ -144,13 +148,14 @@ commands:
             do
             try_config prec$prec-part$part -DENZO_PRECISION=$prec -DENZO_PARTICLES=$part
             done ; done
-            # test 32-bit integers and 32-bit particle IDs
-            try_config ints32 -DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32
+            # test 32-bit integers and 32-bit particle IDs (with PCH disabled to catch missing includes)
+            try_config ints32 -DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32 -DENZO_ENABLE_PCH=OFF
             # test without mpi
             # hypre is built against MPI, so it cannot be used without it
             try_config nompi -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF
             # test without radiative transfer
             try_config notransfer -DENZO_TRANSFER=OFF
+            command -v ccache >/dev/null 2>&1 && ccache -s || true
 
   build-docs:
     description: "Test the docs build."
@@ -193,6 +198,13 @@ jobs:
       - download-test-data
 
       - restore_cache:
+          name: "Restore ccache."
+          keys:
+            - ccache-v1-testsuite-{{ .Branch }}-{{ .Revision }}
+            - ccache-v1-testsuite-{{ .Branch }}-
+            - ccache-v1-testsuite-
+
+      - restore_cache:
           name: "Restore test answers."
           key: test-answers-v17
 
@@ -211,6 +223,12 @@ jobs:
           tag: tip
           skipfile: notafile
           flags: --clobber
+
+      - save_cache:
+          name: "Save ccache."
+          key: ccache-v1-testsuite-{{ .Branch }}-{{ .Revision }}
+          paths:
+            - ~/.cache/ccache
 
       - store_artifacts:
           path: ~/enzo-dev/build/CMakeFiles/CMakeOutput.log
@@ -241,7 +259,21 @@ jobs:
             - ~/local
 
       - install-grackle
+
+      - restore_cache:
+          name: "Restore ccache."
+          keys:
+            - ccache-v1-compile-{{ .Branch }}-{{ .Revision }}
+            - ccache-v1-compile-{{ .Branch }}-
+            - ccache-v1-compile-
+
       - compile-test
+
+      - save_cache:
+          name: "Save ccache."
+          key: ccache-v1-compile-{{ .Branch }}-{{ .Revision }}
+          paths:
+            - ~/.cache/ccache
 
       - store_artifacts:
           path: ~/enzo-dev/build/CMakeFiles/CMakeOutput.log

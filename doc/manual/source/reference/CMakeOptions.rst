@@ -66,6 +66,17 @@ Option                  Default      Description
 **ENZO_USE_UUID**       ``ON``       Enable libuuid unique run identifier generation.
 ======================  ===========  ==============================================================
 
+Build Performance Options
+-------------------------
+
+==========================  ===========  ==============================================================
+Option                      Default      Description
+==========================  ===========  ==============================================================
+**ENZO_ENABLE_PCH**         ``ON``       Enable CMake precompiled headers for C++ on host builds (automatically disabled with CUDA).
+**ENZO_USE_CCACHE**         ``ON``       Auto-enable ``ccache``/``sccache`` on host C/C++ builds when available and cache-writable.
+**ENZO_USE_FAST_LINKER**    ``ON``       Auto-select ``mold``, ``lld``, or ``gold`` linker when supported.
+==========================  ===========  ==============================================================
+
 Physics & Algorithmic Options
 -----------------------------
 

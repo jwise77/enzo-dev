@@ -12,7 +12,7 @@ set(ENZO_AUTOGEN_SOURCES
     "${CMAKE_CURRENT_BINARY_DIR}/auto_show_version.C"
 )
 
-set(ENZO_ALL_LIB_SOURCES ${ENZO_CORE_SOURCES})
+set(ENZO_ALL_LIB_SOURCES ${ENZO_CORE_SOURCES} ${ENZO_AUTOGEN_SOURCES})
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})
 endif()
@@ -22,6 +22,7 @@ endif()
 
 # Build enzo core library for reuse by tools (enzohop, anyl, etc.)
 add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES})
+add_dependencies(enzo_lib enzo_version)
 
 target_compile_definitions(enzo_lib PUBLIC ${ENZO_COMPILE_DEFINITIONS})
 
@@ -73,7 +74,44 @@ endif()
 
 target_link_libraries(enzo_lib PUBLIC m dl)
 
+# Precompile macro-safe standard C/C++ and MPI headers on host C++ builds.
+# Never include macros_and_parameters.h or global_data.h here because Enzo
+# redefines `int`/`float` and toggles `DEFINE_STORAGE` per translation unit.
+if (ENZO_ENABLE_PCH AND NOT ENZO_USE_CUDA
+    AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
+    include(WriteIfDifferent)
+    set(_enzo_pch_content
+"#ifndef ENZO_PCH_HXX_
+#define ENZO_PCH_HXX_
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <cassert>
+#include <unistd.h>
+#include <execinfo.h>
+#include <exception>
+#include <vector>
+")
+    if (ENZO_USE_MPI)
+        string(APPEND _enzo_pch_content "#include <mpi.h>\n")
+    endif()
+    string(APPEND _enzo_pch_content "#endif\n")
+    set(_enzo_pch_file "${CMAKE_CURRENT_BINARY_DIR}/enzo_pch.hxx")
+    write_if_different("${_enzo_pch_file}" "${_enzo_pch_content}")
+    target_precompile_headers(enzo_lib PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_enzo_pch_file}>")
+    if (ENZO_CCACHE_ACTIVE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(enzo_lib PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fpch-preprocess>)
+    elseif (ENZO_CCACHE_ACTIVE AND (CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+            OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"))
+        target_compile_options(enzo_lib PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:-Xclang;-fno-pch-timestamp>")
+    endif()
+    message(STATUS "Host Precompiled Headers (PCH) for enzo_lib: ON")
+else()
+    message(STATUS "Host Precompiled Headers (PCH) for enzo_lib: OFF")
+endif()
+
 # Build main enzo executable
-add_executable(enzo enzo.C ${ENZO_AUTOGEN_SOURCES})
+add_executable(enzo enzo.C)
 target_link_libraries(enzo PRIVATE enzo_lib)
-add_dependencies(enzo enzo_version)

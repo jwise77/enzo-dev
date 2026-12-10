@@ -41,6 +41,74 @@ endif()
 # Include configuration options and preprocessor definitions
 include(EnzoOptions)
 
+# Compile-time optimization switches (evaluated before add_subdirectory(src) so
+# enzo_lib, enzo, and all auxiliary tools inherit launcher and linker settings).
+option(ENZO_USE_CCACHE "Auto-enable ccache/sccache compiler launcher on host C/C++ builds" ON)
+option(ENZO_ENABLE_PCH "Enable CMake precompiled headers for C++ on host builds" ON)
+option(ENZO_USE_FAST_LINKER "Use mold/lld/gold linker when available" ON)
+
+# Auto-detect ccache or sccache on host C/C++ builds when no explicit launcher
+# is configured and CUDA is inactive. Probe an actual cached compile so builds
+# fall back cleanly inside containers/sandboxes with a read-only $HOME/.cache.
+set(ENZO_CCACHE_ACTIVE OFF)
+if (ENZO_USE_CCACHE
+    AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER
+    AND NOT ENZO_USE_CUDA
+    AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc|hipcc")
+    find_program(ENZO_CCACHE_PROGRAM NAMES ccache sccache)
+    if (ENZO_CCACHE_PROGRAM)
+        set(_enzo_ccache_sloppiness
+            "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime")
+        set(_enzo_probe_src "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/ccache_probe.cpp")
+        set(_enzo_probe_obj "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/ccache_probe.o")
+        file(WRITE "${_enzo_probe_src}" "int enzo_ccache_probe = 0;\n")
+        execute_process(
+            COMMAND "${CMAKE_COMMAND}" -E env
+                    "${_enzo_ccache_sloppiness}"
+                    "${ENZO_CCACHE_PROGRAM}" "${CMAKE_CXX_COMPILER}"
+                    -c "${_enzo_probe_src}" -o "${_enzo_probe_obj}"
+            RESULT_VARIABLE _enzo_ccache_rc
+            OUTPUT_QUIET ERROR_QUIET)
+        file(REMOVE "${_enzo_probe_src}" "${_enzo_probe_obj}")
+        if (_enzo_ccache_rc EQUAL 0)
+            set(_enzo_launcher
+                "${CMAKE_COMMAND}" -E env
+                "${_enzo_ccache_sloppiness}"
+                "${ENZO_CCACHE_PROGRAM}")
+            set(CMAKE_C_COMPILER_LAUNCHER "${_enzo_launcher}")
+            set(CMAKE_CXX_COMPILER_LAUNCHER "${_enzo_launcher}")
+            set(ENZO_CCACHE_ACTIVE ON)
+            message(STATUS "Compiler launcher enabled: ${ENZO_CCACHE_PROGRAM}")
+        else()
+            message(STATUS "Compiler launcher skipped (${ENZO_CCACHE_PROGRAM} cache directory is not writable; set CCACHE_DIR to enable)")
+        endif()
+    endif()
+elseif (DEFINED CMAKE_CXX_COMPILER_LAUNCHER
+        AND CMAKE_CXX_COMPILER_LAUNCHER MATCHES "ccache|sccache")
+    set(ENZO_CCACHE_ACTIVE ON)
+    message(STATUS "Compiler launcher active (explicit): ${CMAKE_CXX_COMPILER_LAUNCHER}")
+endif()
+
+# Auto-select a fast linker (mold -> lld -> gold) on non-Apple Unix platforms
+# when no explicit -fuse-ld= flag was provided.
+if (ENZO_USE_FAST_LINKER AND UNIX AND NOT APPLE
+    AND NOT CMAKE_EXE_LINKER_FLAGS MATCHES "-fuse-ld=")
+    include(CheckLinkerFlag)
+    foreach(_enzo_ld IN ITEMS mold lld gold)
+        string(TOUPPER "${_enzo_ld}" _enzo_ld_upper)
+        find_program(ENZO_LINKER_BIN_${_enzo_ld_upper} NAMES ld.${_enzo_ld} ${_enzo_ld})
+        if (ENZO_LINKER_BIN_${_enzo_ld_upper})
+            check_linker_flag(CXX "-fuse-ld=${_enzo_ld}" ENZO_HAS_CXX_LINKER_${_enzo_ld_upper})
+            check_linker_flag(C "-fuse-ld=${_enzo_ld}" ENZO_HAS_C_LINKER_${_enzo_ld_upper})
+            if (ENZO_HAS_CXX_LINKER_${_enzo_ld_upper} AND ENZO_HAS_C_LINKER_${_enzo_ld_upper})
+                add_link_options("-fuse-ld=${_enzo_ld}")
+                message(STATUS "Fast linker enabled: ${_enzo_ld}")
+                break()
+            endif()
+        endif()
+    endforeach()
+endif()
+
 # Include dependency search
 include(FindDependencies)
 

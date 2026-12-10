@@ -83,12 +83,12 @@ To build Enzo with default options (64-bit precision, MPI enabled, HDF5 enabled)
 
 This wrapper ``Makefile`` automatically invokes CMake with parallel build jobs matching your available CPU cores.
 
-Alternatively, you can call CMake directly from the top-level directory:
+Alternatively, you can call CMake directly from the top-level directory (using ``-G Ninja`` when Ninja is installed for faster incremental and parallel builds):
 
 ::
 
-    ~/enzo-dev $ cmake -B build -S .
-    ~/enzo-dev $ cmake --build build
+    ~/enzo-dev $ cmake -B build -S . -G Ninja
+    ~/enzo-dev $ cmake --build build --parallel 8
 
 All output executables will be generated in the ``bin/`` directory:
 
