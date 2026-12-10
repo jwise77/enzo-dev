@@ -152,6 +152,13 @@ inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noe
     }
     next_out = endptr;
     return true;
+  } else if constexpr (std::is_enum_v<T>) {
+    std::underlying_type_t<T> tmp{};
+    if (!parse_scalar_token(p, tmp, next_out)) {
+      return false;
+    }
+    out = static_cast<T>(tmp);
+    return true;
   } else {
     static_assert(!std::is_same_v<T, T>, "Unsupported scalar type for parse_scalar_token");
   }
@@ -196,6 +203,43 @@ inline bool parse_cstr_token(const char *p, char *buf, std::size_t buf_size,
   buf[copy_len] = '\0';
   next_out = end;
   return true;
+}
+
+template <typename T>
+inline bool parse_one_arg(const char *&p, T &out) {
+  const char *next = nullptr;
+  bool ok = false;
+  if constexpr (std::is_same_v<T, std::string>) {
+    ok = parse_string_token(p, out, next);
+  } else {
+    ok = parse_scalar_token(p, out, next);
+  }
+  if (ok) {
+    p = next;
+  }
+  return ok;
+}
+
+inline bool read_file_token(std::FILE *fp, std::string &tok) {
+  tok.clear();
+  if (fp == nullptr) {
+    return false;
+  }
+  int c = std::fgetc(fp);
+  while (c != EOF && std::isspace(static_cast<unsigned char>(c))) {
+    c = std::fgetc(fp);
+  }
+  if (c == EOF) {
+    return false;
+  }
+  while (c != EOF && !std::isspace(static_cast<unsigned char>(c))) {
+    tok.push_back(static_cast<char>(c));
+    c = std::fgetc(fp);
+  }
+  if (c != EOF) {
+    std::ungetc(c, fp);
+  }
+  return !tok.empty();
 }
 
 } // namespace detail
@@ -321,6 +365,101 @@ inline int read_param_indexed_array(const char *line, std::string_view name,
     p = next;
   }
   return parsed;
+}
+
+// Indexed scalar parameter reader returning parsed index and value for custom bounds checks.
+template <typename IdxT, typename T>
+inline int read_param_indexed_scalar(const char *line, std::string_view name,
+                                     IdxT &idx_out, T &val_out) {
+  std::ptrdiff_t idx = -1;
+  const char *p = nullptr;
+  if (!detail::match_indexed_param_name(line, name, idx, p)) {
+    return 0;
+  }
+  if (!detail::parse_one_arg(p, val_out)) {
+    return 0;
+  }
+  idx_out = static_cast<IdxT>(idx);
+  return 1;
+}
+
+// Indexed string parameter reader (`Name[idx] = token`).
+template <typename IdxT>
+inline int read_param_indexed_str(const char *line, std::string_view name,
+                                  IdxT &idx_out, char *buf, std::size_t buf_size) noexcept {
+  if (buf == nullptr || buf_size == 0) {
+    return 0;
+  }
+  std::ptrdiff_t idx = -1;
+  const char *val = nullptr;
+  if (!detail::match_indexed_param_name(line, name, idx, val)) {
+    return 0;
+  }
+  const char *next = nullptr;
+  if (!detail::parse_cstr_token(val, buf, buf_size, next)) {
+    return 0;
+  }
+  idx_out = static_cast<IdxT>(idx);
+  return 1;
+}
+
+// Multi-variable parameter reader (`Name = val1 val2 ...`).
+template <typename... Args>
+inline int read_param_multi(const char *line, std::string_view name, Args&... args) {
+  const char *p = nullptr;
+  if (!detail::match_param_name(line, name, p)) {
+    return 0;
+  }
+  int parsed = 0;
+  bool ok = true;
+  ((ok = ok && detail::parse_one_arg(p, args), parsed += ok ? 1 : 0), ...);
+  return parsed;
+}
+
+// Free-form whitespace-separated token parser (replaces non-`Name = val` sscanf calls).
+template <typename... Args>
+inline int scan_values(const char *str, Args&... args) {
+  if (str == nullptr) {
+    return 0;
+  }
+  const char *p = str;
+  int parsed = 0;
+  bool ok = true;
+  ((ok = ok && detail::parse_one_arg(p, args), parsed += ok ? 1 : 0), ...);
+  return parsed;
+}
+
+// Stream token parser (replaces numeric-table and mid-line fscanf calls without over-reading).
+template <typename... Args>
+inline int fscan_values(std::FILE *fp, Args&... args) {
+  if (fp == nullptr) {
+    return 0;
+  }
+  int parsed = 0;
+  bool ok = true;
+  std::string tok;
+  auto parse_next = [&](auto &out) -> bool {
+    if (!detail::read_file_token(fp, tok)) {
+      return false;
+    }
+    const char *p = tok.c_str();
+    return detail::parse_one_arg(p, out);
+  };
+  ((ok = ok && parse_next(args), parsed += ok ? 1 : 0), ...);
+  return parsed;
+}
+
+// Reads one line from fp and parses a `Name = val1 val2 ...` parameter line.
+template <typename... Args>
+inline int fscan_param_line(std::FILE *fp, std::string_view name, Args&... args) {
+  if (fp == nullptr) {
+    return 0;
+  }
+  char buf[4096];
+  if (std::fgets(buf, sizeof(buf), fp) == nullptr) {
+    return 0;
+  }
+  return read_param_multi(buf, name, args...);
 }
 
 // --- Parameter Writers ---

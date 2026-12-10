@@ -40,7 +40,7 @@ int GrackleSetDefaultParameters(FILE *fptr){
   /* First, check if Grackle is actually being used in this problem */
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    sscanf(line, "use_grackle = %" ISYM, &use_grackle);
+    enzo::read_param(line, "use_grackle", use_grackle);
   }
 
 #ifndef USE_GRACKLE
@@ -113,41 +113,29 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime)
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
 
-    sscanf(line, "with_radiative_cooling = %d",
-           &grackle_data->with_radiative_cooling);
-    sscanf(line, "use_volumetric_heating_rate = %d",
-           &grackle_data->use_volumetric_heating_rate);
-    sscanf(line, "use_specific_heating_rate = %d",
-           &grackle_data->use_specific_heating_rate);
-    sscanf(line, "self_shielding_method = %d",
-           &grackle_data->self_shielding_method);
-    sscanf(line, "H2_self_shielding = %d",
-           &grackle_data->H2_self_shielding);
+    enzo::read_param(line, "with_radiative_cooling", grackle_data->with_radiative_cooling);
+    enzo::read_param(line, "use_volumetric_heating_rate", grackle_data->use_volumetric_heating_rate);
+    enzo::read_param(line, "use_specific_heating_rate", grackle_data->use_specific_heating_rate);
+    enzo::read_param(line, "self_shielding_method", grackle_data->self_shielding_method);
+    enzo::read_param(line, "H2_self_shielding", grackle_data->H2_self_shielding);
 
-    if (sscanf(line, "grackle_data_file = %s", dummy) == 1) {
+    if (enzo::read_param_str(line, "grackle_data_file", dummy, MAX_LINE_LENGTH) == 1) {
       grackle_data->grackle_data_file = dummy;
     }
-    sscanf(line, "UVbackground = %d", &grackle_data->UVbackground);
-    sscanf(line, "Compton_xray_heating = %d",
-           &grackle_data->Compton_xray_heating);
-    sscanf(line, "LWbackground_intensity = %lf",
-           &grackle_data->LWbackground_intensity);
-    sscanf(line, "LWbackground_sawtooth_suppression = %d",
-           &grackle_data->LWbackground_sawtooth_suppression);
+    enzo::read_param(line, "UVbackground", grackle_data->UVbackground);
+    enzo::read_param(line, "Compton_xray_heating", grackle_data->Compton_xray_heating);
+    enzo::read_param(line, "LWbackground_intensity", grackle_data->LWbackground_intensity);
+    enzo::read_param(line, "LWbackground_sawtooth_suppression", grackle_data->LWbackground_sawtooth_suppression);
 
-    sscanf(line, "local_dust_to_gas_ratio = %lf",
-           &grackle_data->local_dust_to_gas_ratio);
+    enzo::read_param(line, "local_dust_to_gas_ratio", grackle_data->local_dust_to_gas_ratio);
 
-    sscanf(line, "dust_chemistry = %d",
-           &grackle_data->dust_chemistry);
+    enzo::read_param(line, "dust_chemistry", grackle_data->dust_chemistry);
 
     /* functionality for below two are not yet implemented but are
        involved in options for other Grackle settings. Read in
        here to do error checking to make sure these are not used */
-    sscanf(line, "use_isrf_field = %d",
-           &grackle_data->use_isrf_field);
-    sscanf(line, "use_dust_density_field = %d",
-           &grackle_data->use_dust_density_field);
+    enzo::read_param(line, "use_isrf_field", grackle_data->use_isrf_field);
+    enzo::read_param(line, "use_dust_density_field", grackle_data->use_dust_density_field);
 
     /* If the dummy char space was used, then make another. */
     if (*dummy != 0) {

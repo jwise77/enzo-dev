@@ -121,6 +121,55 @@ int main() {
           std::fabs(pos[1][2] - 0.3) < 1e-12);
   REQUIRE(enzo::read_param_indexed_array("SpherePosition[4] = 1.0 2.0 3.0\n", "SpherePosition", pos) == 0);
 
+  // 9. Enum formatting/parsing & nullable char* adaptation
+  enum LegacyEnum { OPT_ZERO = 0, OPT_TWO = 2 };
+  LegacyEnum ev = OPT_TWO;
+  REQUIRE(enzo::format("enum={} ptr1={} ptr2={}",
+                       ev,
+                       static_cast<const char*>(nullptr),
+                       static_cast<char*>(nullptr)) ==
+          "enum=2 ptr1=(null) ptr2=(null)");
+  LegacyEnum ev_parsed = OPT_ZERO;
+  REQUIRE(enzo::read_param("HydroMethod = 2\n", "HydroMethod", ev_parsed) == 1);
+  REQUIRE(ev_parsed == OPT_TWO);
+
+  // 10. Indexed scalar/str returning index, multi, scan_values, fscan_values, fscan_param_line
+  enzo::Int idx_out = -1;
+  double val_out = 0.0;
+  REQUIRE(enzo::read_param_indexed_scalar("TimeActionTime[5] = 12.5\n",
+                                          "TimeActionTime", idx_out, val_out) == 1);
+  REQUIRE(idx_out == 5 && std::fabs(val_out - 12.5) < 1e-12);
+
+  char str_out[16] = {0};
+  REQUIRE(enzo::read_param_indexed_str("DataLabel[3] = Density\n",
+                                       "DataLabel", idx_out, str_out, sizeof(str_out)) == 1);
+  REQUIRE(idx_out == 3 && std::strcmp(str_out, "Density") == 0);
+
+  double m1 = 0.0, m2 = 0.0;
+  REQUIRE(enzo::read_param_multi("PopIIIMassRange = 10.0 300.0\n",
+                                 "PopIIIMassRange", m1, m2) == 2);
+  REQUIRE(std::fabs(m1 - 10.0) < 1e-12 && std::fabs(m2 - 300.0) < 1e-12);
+
+  enzo::Int sv_i = 0;
+  double sv_d = 0.0;
+  REQUIRE(enzo::scan_values("  42   3.5  ", sv_i, sv_d) == 2);
+  REQUIRE(sv_i == 42 && std::fabs(sv_d - 3.5) < 1e-12);
+
+  std::FILE *ft = std::tmpfile();
+  REQUIRE(ft != nullptr);
+  std::fputs("10 20 30\nBoundaryRank = 3\n", ft);
+  std::rewind(ft);
+  enzo::Int a = 0, b = 0, c = 0;
+  REQUIRE(enzo::fscan_values(ft, a, b) == 2);
+  REQUIRE(a == 10 && b == 20);
+  // Stream should still be on the first line before " 30\n"
+  REQUIRE(enzo::fscan_values(ft, c) == 1 && c == 30);
+  int next_ch = std::fgetc(ft);
+  REQUIRE(next_ch == '\n');
+  enzo::Int brank = 0;
+  REQUIRE(enzo::fscan_param_line(ft, "BoundaryRank", brank) == 1 && brank == 3);
+  std::fclose(ft);
+
   std::puts("test_enzo_format PASSED");
   return 0;
 }

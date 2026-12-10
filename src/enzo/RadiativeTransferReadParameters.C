@@ -93,73 +93,41 @@ int RadiativeTransferReadParameters(FILE *fptr)
 
     /* read parameters */
     
-    ret += sscanf(line, "RadiativeTransferRadiationPressure = %" ISYM, 
-		  &RadiationPressure);
-    ret += sscanf(line, "RadiativeTransferRadiationPressureScale = %" FSYM, 
-		  &RadiationPressureScale);
-    ret += sscanf(line, "RadiativeTransferSourceRadius = %" FSYM, 
-		  &RadiativeTransferSourceRadius);
-    ret += sscanf(line, "RadiativeTransferPropagationSpeedFraction = %" FSYM, 
-		  &RadiativeTransferPropagationSpeedFraction);
-    ret += sscanf(line, "RadiativeTransferPropagationDistance = %" PSYM,
-		  &RadiativeTransferPropagationDistance);
-    ret += sscanf(line, "RadiativeTransferCoupledRateSolver = %" ISYM, 
-		  &RadiativeTransferCoupledRateSolver);
-    ret += sscanf(line, "RadiativeTransferOpticallyThinH2 = %" ISYM, 
-		  &RadiativeTransferOpticallyThinH2);
-    ret += sscanf(line, "RadiativeTransferOpticallyThinH2CharLength = %" FSYM, 
-		  &RadiativeTransferOpticallyThinH2CharLength);
-    ret += sscanf(line, "RadiativeTransferPeriodicBoundary = %" ISYM, 
-		  &RadiativeTransferPeriodicBoundary);
-    ret += sscanf(line, "RadiativeTransferSplitPhotonRadius = %" FSYM, 
-		  &RadiativeTransferSplitPhotonRadius);
-    ret += sscanf(line, "RadiativeTransferFluxBackgroundLimit = %" FSYM, 
-		  &RadiativeTransferFluxBackgroundLimit);
-    ret += sscanf(line, "RadiativeTransferRaysPerCell = %" FSYM, 
-		  &RadiativeTransferRaysPerCell);
-    ret += sscanf(line, "RadiativeTransferTimestepVelocityLimit = %" FSYM, 
-		  &RadiativeTransferTimestepVelocityLimit);
-    ret += sscanf(line, "RadiativeTransferTimestepVelocityLevel = %" ISYM, 
-		  &RadiativeTransferTimestepVelocityLevel);
-    ret += sscanf(line, "RadiativeTransferInitialHEALPixLevel = %" ISYM, 
-		  &RadiativeTransferInitialHEALPixLevel);
-    ret += sscanf(line, "RadiativeTransferPhotonEscapeRadius = %" FSYM, 
-		  &RadiativeTransferPhotonEscapeRadius);
-    ret += sscanf(line, "RadiativeTransferInterpolateField = %" ISYM, 
-		  &RadiativeTransferInterpolateField);
-    ret += sscanf(line, "RadiativeTransferSourceClustering = %" ISYM, 
-		  &RadiativeTransferSourceClustering);
-    ret += sscanf(line, "RadiativeTransferOpticallyThinSourceClustering = %" ISYM,
-                  &RadiativeTransferOpticallyThinSourceClustering);
-    ret += sscanf(line, "RadiativeTransferPhotonMergeRadius = %" FSYM, 
-		  &RadiativeTransferPhotonMergeRadius);
-    ret += sscanf(line, "RadiativeTransferFLDCallOnLevel = %" ISYM, 
-		  &RadiativeTransferFLDCallOnLevel);
-    ret += sscanf(line, "RadiativeTransferSourceBeamAngle = %" FSYM, 
-		  &RadiativeTransferSourceBeamAngle);
-    ret += sscanf(line, "RadiativeTransferHIIRestrictedTimestep = %" ISYM, 
-		  &RadiativeTransferHIIRestrictedTimestep);
-    ret += sscanf(line, "RadiativeTransferAdaptiveTimestep = %" ISYM, 
-		  &RadiativeTransferAdaptiveTimestep);
-    ret += sscanf(line, "RadiativeTransferHydrogenOnly = %" ISYM, 
-		  &RadiativeTransferHydrogenOnly);
-    ret += sscanf(line, "RadiativeTransferH2ShieldType = %" ISYM, 
-		  &RadiativeTransferH2ShieldType);
-    ret += sscanf(line, "RadiativeTransferH2IIDiss = %" ISYM, 
-		  &RadiativeTransferH2IIDiss);
-    ret += sscanf(line, "RadiativeTransferUseH2Shielding = %" ISYM, 
-		  &RadiativeTransferUseH2Shielding);
-    ret += sscanf(line, "RadiativeTransferTraceSpectrum = %" ISYM, 
-		  &RadiativeTransferTraceSpectrum);
-    ret += sscanf(line, "RadiativeTransferLoadBalance = %" ISYM, 
-		  &RadiativeTransferLoadBalance);
-    ret += sscanf(line, "RadiativeTransferRayMaximumLength = %" FSYM, 
-		  &RadiativeTransferRayMaximumLength);
-    ret += sscanf(line, "RadiativeTransferHubbleTimeFraction = %" FSYM, 
-		  &RadiativeTransferHubbleTimeFraction);
-    if (sscanf(line, "RadiativeTransferTraceSpectrumTable = %s", dummy) == 1)
+    ret += enzo::read_param(line, "RadiativeTransferRadiationPressure", RadiationPressure);
+    ret += enzo::read_param(line, "RadiativeTransferRadiationPressureScale", RadiationPressureScale);
+    ret += enzo::read_param(line, "RadiativeTransferSourceRadius", RadiativeTransferSourceRadius);
+    ret += enzo::read_param(line, "RadiativeTransferPropagationSpeedFraction", RadiativeTransferPropagationSpeedFraction);
+    ret += enzo::read_param(line, "RadiativeTransferPropagationDistance", RadiativeTransferPropagationDistance);
+    ret += enzo::read_param(line, "RadiativeTransferCoupledRateSolver", RadiativeTransferCoupledRateSolver);
+    ret += enzo::read_param(line, "RadiativeTransferOpticallyThinH2", RadiativeTransferOpticallyThinH2);
+    ret += enzo::read_param(line, "RadiativeTransferOpticallyThinH2CharLength", RadiativeTransferOpticallyThinH2CharLength);
+    ret += enzo::read_param(line, "RadiativeTransferPeriodicBoundary", RadiativeTransferPeriodicBoundary);
+    ret += enzo::read_param(line, "RadiativeTransferSplitPhotonRadius", RadiativeTransferSplitPhotonRadius);
+    ret += enzo::read_param(line, "RadiativeTransferFluxBackgroundLimit", RadiativeTransferFluxBackgroundLimit);
+    ret += enzo::read_param(line, "RadiativeTransferRaysPerCell", RadiativeTransferRaysPerCell);
+    ret += enzo::read_param(line, "RadiativeTransferTimestepVelocityLimit", RadiativeTransferTimestepVelocityLimit);
+    ret += enzo::read_param(line, "RadiativeTransferTimestepVelocityLevel", RadiativeTransferTimestepVelocityLevel);
+    ret += enzo::read_param(line, "RadiativeTransferInitialHEALPixLevel", RadiativeTransferInitialHEALPixLevel);
+    ret += enzo::read_param(line, "RadiativeTransferPhotonEscapeRadius", RadiativeTransferPhotonEscapeRadius);
+    ret += enzo::read_param(line, "RadiativeTransferInterpolateField", RadiativeTransferInterpolateField);
+    ret += enzo::read_param(line, "RadiativeTransferSourceClustering", RadiativeTransferSourceClustering);
+    ret += enzo::read_param(line, "RadiativeTransferOpticallyThinSourceClustering", RadiativeTransferOpticallyThinSourceClustering);
+    ret += enzo::read_param(line, "RadiativeTransferPhotonMergeRadius", RadiativeTransferPhotonMergeRadius);
+    ret += enzo::read_param(line, "RadiativeTransferFLDCallOnLevel", RadiativeTransferFLDCallOnLevel);
+    ret += enzo::read_param(line, "RadiativeTransferSourceBeamAngle", RadiativeTransferSourceBeamAngle);
+    ret += enzo::read_param(line, "RadiativeTransferHIIRestrictedTimestep", RadiativeTransferHIIRestrictedTimestep);
+    ret += enzo::read_param(line, "RadiativeTransferAdaptiveTimestep", RadiativeTransferAdaptiveTimestep);
+    ret += enzo::read_param(line, "RadiativeTransferHydrogenOnly", RadiativeTransferHydrogenOnly);
+    ret += enzo::read_param(line, "RadiativeTransferH2ShieldType", RadiativeTransferH2ShieldType);
+    ret += enzo::read_param(line, "RadiativeTransferH2IIDiss", RadiativeTransferH2IIDiss);
+    ret += enzo::read_param(line, "RadiativeTransferUseH2Shielding", RadiativeTransferUseH2Shielding);
+    ret += enzo::read_param(line, "RadiativeTransferTraceSpectrum", RadiativeTransferTraceSpectrum);
+    ret += enzo::read_param(line, "RadiativeTransferLoadBalance", RadiativeTransferLoadBalance);
+    ret += enzo::read_param(line, "RadiativeTransferRayMaximumLength", RadiativeTransferRayMaximumLength);
+    ret += enzo::read_param(line, "RadiativeTransferHubbleTimeFraction", RadiativeTransferHubbleTimeFraction);
+    if (enzo::read_param_str(line, "RadiativeTransferTraceSpectrumTable", dummy, MAX_LINE_LENGTH) == 1)
       RadiativeTransferTraceSpectrumTable = dummy;  
-    ret += sscanf(line, "dtPhoton = %" FSYM, &dtPhoton);
+    ret += enzo::read_param(line, "dtPhoton", dtPhoton);
 
     /* If the dummy char space was used, then make another. */
  
@@ -174,8 +142,7 @@ int RadiativeTransferReadParameters(FILE *fptr)
 	MyProcessorNumber == ROOT_PROCESSOR &&
 	strstr(line, "RadiativeTransfer") && !strstr(line, "RadiativeTransfer ")
 	&& !strstr(line, "RadiativeTransferFLD "))
-      fprintf(stderr, "warning: the following parameter line was not "
-	      "interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
   }
 
   /* Error check */
@@ -184,8 +151,7 @@ int RadiativeTransferReadParameters(FILE *fptr)
 
   if (RadiativeTransferOpticallyThinH2 && MultiSpecies < 2) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "Warning: optically thin Lyman-Werner radiation turned on "
-	      "without H2 cooling.  Setting LW radiation OFF.\n");
+      enzo::print(stderr, "Warning: optically thin Lyman-Werner radiation turned on without H2 cooling.  Setting LW radiation OFF.\n");
     RadiativeTransferOpticallyThinH2 = FALSE;
   }
 
@@ -193,15 +159,13 @@ int RadiativeTransferReadParameters(FILE *fptr)
 
   if (RadiativeTransferOpticallyThinH2 && RadiativeTransferFLD) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "Warning: optically thin Lyman-Werner radiation and FLD "
-	      "turned on.  Turning the optically thin radiation OFF.\n");
+      enzo::print(stderr, "Warning: optically thin Lyman-Werner radiation and FLD turned on.  Turning the optically thin radiation OFF.\n");
     RadiativeTransferOpticallyThinH2 = FALSE;
   }
 
   if (RadiativeTransferFLDCallOnLevel < 0) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "Warning: RadiativeTransferFLDCallOnLevel = %" ISYM
-	      " cannot be negative!  Setting to 0.\n", RadiativeTransferFLDCallOnLevel);
+      enzo::print(stderr, "Warning: RadiativeTransferFLDCallOnLevel = {} cannot be negative!  Setting to 0.\n", RadiativeTransferFLDCallOnLevel);
     RadiativeTransferFLDCallOnLevel = 0;
   }
 
@@ -209,8 +173,7 @@ int RadiativeTransferReadParameters(FILE *fptr)
   // If RadiativeTransferFLD > 1, turn off RadiativeTransfer
   if (RadiativeTransferFLD > 1  &&  RadiativeTransfer) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "Warning: RadiativeTransferFLD > 1 cannot be used with "
-	      "RadiativeTransfer.  Turning ray-tracing solver OFF.\n");
+      enzo::print(stderr, "Warning: RadiativeTransferFLD > 1 cannot be used with RadiativeTransfer.  Turning ray-tracing solver OFF.\n");
     RadiativeTransfer = FALSE;
   }
 
@@ -226,8 +189,7 @@ int RadiativeTransferReadParameters(FILE *fptr)
   // If RadiativeTransferFLD > 1, reset RadiationFieldType (if necessary)
   if (RadiativeTransferFLD > 1  &&  (RadiationFieldType != 0)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "Warning: RadiativeTransferFLD > 1 cannot be used with "
-	      "RadiationFieldType != 0.  Resetting RadiationFieldType.\n");
+      enzo::print(stderr, "Warning: RadiativeTransferFLD > 1 cannot be used with RadiationFieldType != 0.  Resetting RadiationFieldType.\n");
     RadiationFieldType = 0;
   }
 
@@ -242,9 +204,7 @@ int RadiativeTransferReadParameters(FILE *fptr)
 
   if (RadiativeTransferOpticallyThinSourceClustering &&
       (RadiativeTransferPhotonMergeRadius > 5.0)){
-    fprintf(stderr, "Warning: Caution when using optically thin source clustering and "
-                    "values for RadiativeTransferPhotonMergeRadius > 5. This may result in missing "
-                    "radiation near sources.\n");
+    enzo::print(stderr, "Warning: Caution when using optically thin source clustering and values for RadiativeTransferPhotonMergeRadius > 5. This may result in missing radiation near sources.\n");
   }
 
 #ifdef USE_GRACKLE

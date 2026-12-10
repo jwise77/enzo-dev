@@ -25,72 +25,39 @@
 int RadiativeTransferWriteParameters(FILE *fptr)
 {
 
-  fprintf(fptr, "dtPhoton                                  = %" GOUTSYM "\n",
-	  (FLOAT) dtPhoton);
-  fprintf(fptr, "RadiativeTransferLoadBalance              = %" ISYM"\n", 
-	  RadiativeTransferLoadBalance);
-  fprintf(fptr, "RadiativeTransferRadiationPressure        = %" ISYM"\n", 
-	  RadiationPressure);
-  fprintf(fptr, "RadiativeTransferRadiationPressureScale   = %" FSYM"\n", 
-	  RadiationPressureScale);
-  fprintf(fptr, "RadiativeTransferSourceRadius             = %" GSYM"\n", 
-	  RadiativeTransferSourceRadius);
-  fprintf(fptr, "RadiativeTransferPropagationSpeedFraction = %" GSYM"\n", 
-	  RadiativeTransferPropagationSpeedFraction);
-  fprintf(fptr, "RadiativeTransferPropagationDistance      = %" GOUTSYM"\n", 
-	  RadiativeTransferPropagationDistance);
-  fprintf(fptr, "RadiativeTransferCoupledRateSolver        = %" ISYM"\n", 
-	  RadiativeTransferCoupledRateSolver);
-  fprintf(fptr, "RadiativeTransferOpticallyThinH2          = %" ISYM"\n", 
-	  RadiativeTransferOpticallyThinH2);
-  fprintf(fptr, "RadiativeTransferOpticallyThinH2CharLength = %" GOUTSYM "\n",
-	  (FLOAT) RadiativeTransferOpticallyThinH2CharLength);
-  fprintf(fptr, "RadiativeTransferFLDCallOnLevel           = %" ISYM"\n", 
-	  RadiativeTransferFLDCallOnLevel);
-  fprintf(fptr, "RadiativeTransferPeriodicBoundary         = %" ISYM"\n", 
-	  RadiativeTransferPeriodicBoundary);
-  fprintf(fptr, "RadiativeTransferSplitPhotonRadius        = %" FSYM"\n", 
-	  RadiativeTransferSplitPhotonRadius);
-  fprintf(fptr, "RadiativeTransferFluxBackgroundLimit      = %" FSYM"\n", 
-	  RadiativeTransferFluxBackgroundLimit);
-  fprintf(fptr, "RadiativeTransferHubbleTimeFraction       = %" FSYM"\n", 
-	  RadiativeTransferHubbleTimeFraction);
-  fprintf(fptr, "RadiativeTransferRaysPerCell              = %" FSYM"\n", 
-	  RadiativeTransferRaysPerCell);
-  fprintf(fptr, "RadiativeTransferTimestepVelocityLimit    = %" FSYM"\n", 
-	  RadiativeTransferTimestepVelocityLimit);
-  fprintf(fptr, "RadiativeTransferTimestepVelocityLevel    = %" ISYM"\n", 
-	  RadiativeTransferTimestepVelocityLevel);
-  fprintf(fptr, "RadiativeTransferInitialHEALPixLevel      = %" ISYM"\n", 
-	  RadiativeTransferInitialHEALPixLevel);
-  fprintf(fptr, "RadiativeTransferPhotonEscapeRadius       = %" FSYM"\n", 
-	  RadiativeTransferPhotonEscapeRadius);
-  fprintf(fptr, "RadiativeTransferInterpolateField         = %" ISYM"\n", 
-	  RadiativeTransferInterpolateField);
-  fprintf(fptr, "RadiativeTransferSourceClustering         = %" ISYM"\n", 
-	  RadiativeTransferSourceClustering);
-  fprintf(fptr, "RadiativeTransferPhotonMergeRadius        = %" FSYM"\n", 
-	  RadiativeTransferPhotonMergeRadius);
-  fprintf(fptr, "RadiativeTransferSourceBeamAngle          = %" FSYM"\n", 
-	  RadiativeTransferSourceBeamAngle);
-  fprintf(fptr, "RadiativeTransferHIIRestrictedTimestep    = %" ISYM"\n", 
-	  RadiativeTransferHIIRestrictedTimestep);
-  fprintf(fptr, "RadiativeTransferAdaptiveTimestep         = %" ISYM"\n",
-	  RadiativeTransferAdaptiveTimestep);
-  fprintf(fptr, "RadiativeTransferHydrogenOnly             = %" ISYM"\n", 
-	  RadiativeTransferHydrogenOnly);
-  fprintf(fptr, "RadiativeTransferTraceSpectrum            = %" ISYM"\n", 
-	  RadiativeTransferTraceSpectrum);
-  fprintf(fptr, "RadiativeTransferRayMaximumLength         = %" FSYM"\n", 
-	  RadiativeTransferRayMaximumLength);
-  fprintf(fptr, "RadiativeTransferH2ShieldType             = %" ISYM"\n", 
-	  RadiativeTransferH2ShieldType);
-  fprintf(fptr, "RadiativeTransferUseH2Shielding           = %" ISYM"\n", 
-	  RadiativeTransferUseH2Shielding);
-  fprintf(fptr, "RadiativeTransferH2IIDiss                 = %" ISYM"\n", 
-	  RadiativeTransferH2IIDiss);
-  fprintf(fptr, "RadiativeTransferTraceSpectrumTable       = %s\n\n", 
-	  RadiativeTransferTraceSpectrumTable);
+  enzo::print(fptr, "dtPhoton                                  = {}\n", enzo::full_prec(dtPhoton));
+  enzo::print(fptr, "RadiativeTransferLoadBalance              = {}\n", RadiativeTransferLoadBalance);
+  enzo::print(fptr, "RadiativeTransferRadiationPressure        = {}\n", RadiationPressure);
+  enzo::print(fptr, "RadiativeTransferRadiationPressureScale   = {:f}\n", RadiationPressureScale);
+  enzo::print(fptr, "RadiativeTransferSourceRadius             = {:g}\n", RadiativeTransferSourceRadius);
+  enzo::print(fptr, "RadiativeTransferPropagationSpeedFraction = {:g}\n", RadiativeTransferPropagationSpeedFraction);
+  enzo::print(fptr, "RadiativeTransferPropagationDistance      = {}\n", enzo::full_prec(RadiativeTransferPropagationDistance));
+  enzo::print(fptr, "RadiativeTransferCoupledRateSolver        = {}\n", RadiativeTransferCoupledRateSolver);
+  enzo::print(fptr, "RadiativeTransferOpticallyThinH2          = {}\n", RadiativeTransferOpticallyThinH2);
+  enzo::print(fptr, "RadiativeTransferOpticallyThinH2CharLength = {}\n", enzo::full_prec(RadiativeTransferOpticallyThinH2CharLength));
+  enzo::print(fptr, "RadiativeTransferFLDCallOnLevel           = {}\n", RadiativeTransferFLDCallOnLevel);
+  enzo::print(fptr, "RadiativeTransferPeriodicBoundary         = {}\n", RadiativeTransferPeriodicBoundary);
+  enzo::print(fptr, "RadiativeTransferSplitPhotonRadius        = {:f}\n", RadiativeTransferSplitPhotonRadius);
+  enzo::print(fptr, "RadiativeTransferFluxBackgroundLimit      = {:f}\n", RadiativeTransferFluxBackgroundLimit);
+  enzo::print(fptr, "RadiativeTransferHubbleTimeFraction       = {:f}\n", RadiativeTransferHubbleTimeFraction);
+  enzo::print(fptr, "RadiativeTransferRaysPerCell              = {:f}\n", RadiativeTransferRaysPerCell);
+  enzo::print(fptr, "RadiativeTransferTimestepVelocityLimit    = {:f}\n", RadiativeTransferTimestepVelocityLimit);
+  enzo::print(fptr, "RadiativeTransferTimestepVelocityLevel    = {}\n", RadiativeTransferTimestepVelocityLevel);
+  enzo::print(fptr, "RadiativeTransferInitialHEALPixLevel      = {}\n", RadiativeTransferInitialHEALPixLevel);
+  enzo::print(fptr, "RadiativeTransferPhotonEscapeRadius       = {:f}\n", RadiativeTransferPhotonEscapeRadius);
+  enzo::print(fptr, "RadiativeTransferInterpolateField         = {}\n", RadiativeTransferInterpolateField);
+  enzo::print(fptr, "RadiativeTransferSourceClustering         = {}\n", RadiativeTransferSourceClustering);
+  enzo::print(fptr, "RadiativeTransferPhotonMergeRadius        = {:f}\n", RadiativeTransferPhotonMergeRadius);
+  enzo::print(fptr, "RadiativeTransferSourceBeamAngle          = {:f}\n", RadiativeTransferSourceBeamAngle);
+  enzo::print(fptr, "RadiativeTransferHIIRestrictedTimestep    = {}\n", RadiativeTransferHIIRestrictedTimestep);
+  enzo::print(fptr, "RadiativeTransferAdaptiveTimestep         = {}\n", RadiativeTransferAdaptiveTimestep);
+  enzo::print(fptr, "RadiativeTransferHydrogenOnly             = {}\n", RadiativeTransferHydrogenOnly);
+  enzo::print(fptr, "RadiativeTransferTraceSpectrum            = {}\n", RadiativeTransferTraceSpectrum);
+  enzo::print(fptr, "RadiativeTransferRayMaximumLength         = {:f}\n", RadiativeTransferRayMaximumLength);
+  enzo::print(fptr, "RadiativeTransferH2ShieldType             = {}\n", RadiativeTransferH2ShieldType);
+  enzo::print(fptr, "RadiativeTransferUseH2Shielding           = {}\n", RadiativeTransferUseH2Shielding);
+  enzo::print(fptr, "RadiativeTransferH2IIDiss                 = {}\n", RadiativeTransferH2IIDiss);
+  enzo::print(fptr, "RadiativeTransferTraceSpectrumTable       = {}\n\n", RadiativeTransferTraceSpectrumTable);
 
   return SUCCESS;
 }

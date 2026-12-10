@@ -51,6 +51,42 @@ inline constexpr int coord_print_digits = 14;
 
 inline constexpr int pfloat_digits = detail::coord_print_digits;
 
+namespace detail {
+
+template <typename T>
+using remove_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
+
+template <typename T, bool IsEnum = std::is_enum_v<remove_cvref_t<T>>>
+struct adapted_type_impl {
+  using U = remove_cvref_t<T>;
+  using type = std::conditional_t<
+      std::is_same_v<U, char*> || std::is_same_v<U, const char*>,
+      const char*,
+      T>;
+};
+
+template <typename T>
+struct adapted_type_impl<T, true> {
+  using type = std::underlying_type_t<remove_cvref_t<T>>;
+};
+
+template <typename T>
+using adapted_t = typename adapted_type_impl<T>::type;
+
+template <typename T>
+inline decltype(auto) adapt_arg(T&& v) noexcept {
+  using U = remove_cvref_t<T>;
+  if constexpr (std::is_enum_v<U>) {
+    return static_cast<std::underlying_type_t<U>>(v);
+  } else if constexpr (std::is_same_v<U, char*> || std::is_same_v<U, const char*>) {
+    return (v != nullptr) ? static_cast<const char*>(v) : "(null)";
+  } else {
+    return std::forward<T>(v);
+  }
+}
+
+} // namespace detail
+
 // Type-agnostic full-precision wrapper replacing GOUTSYM and (FLOAT) casts.
 template <typename T>
 struct FullPrec {
@@ -65,48 +101,56 @@ constexpr FullPrec<std::remove_cv_t<T>> full_prec(T v) noexcept {
 }
 
 template <typename... Args>
-inline std::string format(ENZO_FMT_NS::format_string<Args...> fmt, Args&&... args) {
-  return ENZO_FMT_NS::format(fmt, std::forward<Args>(args)...);
+inline std::string format(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
+                          Args&&... args) {
+  return ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 template <typename... Args>
-inline void print(std::FILE *fp, ENZO_FMT_NS::format_string<Args...> fmt, Args&&... args) {
-  const std::string s = ENZO_FMT_NS::format(fmt, std::forward<Args>(args)...);
+inline void print(std::FILE *fp,
+                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
+                  Args&&... args) {
+  const std::string s = ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
   if (!s.empty()) {
     std::fwrite(s.data(), 1, s.size(), fp);
   }
 }
 
 template <typename... Args>
-inline void print(ENZO_FMT_NS::format_string<Args...> fmt, Args&&... args) {
-  print(stdout, fmt, std::forward<Args>(args)...);
+inline void print(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
+                  Args&&... args) {
+  enzo::print(stdout, fmt, std::forward<Args>(args)...);
 }
 
 template <std::size_t N, typename... Args>
 inline std::size_t format_to_buf(char (&buf)[N],
-                                 ENZO_FMT_NS::format_string<Args...> fmt,
+                                 ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                                  Args&&... args) {
   static_assert(N > 0, "Buffer size must be > 0");
-  auto res = ENZO_FMT_NS::format_to_n(buf, N - 1, fmt, std::forward<Args>(args)...);
+  auto res = ENZO_FMT_NS::format_to_n(
+      buf, N - 1, fmt, detail::adapt_arg(std::forward<Args>(args))...);
   *res.out = '\0';
   return static_cast<std::size_t>(res.out - buf);
 }
 
 template <typename... Args>
 inline std::size_t format_to_buf(char *buf, std::size_t size,
-                                 ENZO_FMT_NS::format_string<Args...> fmt,
+                                 ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                                  Args&&... args) {
   if (buf == nullptr || size == 0) {
     return 0;
   }
-  auto res = ENZO_FMT_NS::format_to_n(buf, size - 1, fmt, std::forward<Args>(args)...);
+  auto res = ENZO_FMT_NS::format_to_n(
+      buf, size - 1, fmt, detail::adapt_arg(std::forward<Args>(args))...);
   *res.out = '\0';
   return static_cast<std::size_t>(res.out - buf);
 }
 
 template <typename... Args>
-inline std::string format_error_msg(ENZO_FMT_NS::format_string<Args...> fmt, Args&&... args) {
-  return ENZO_FMT_NS::format(fmt, std::forward<Args>(args)...);
+inline std::string format_error_msg(
+    ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
+    Args&&... args) {
+  return ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 } // namespace enzo

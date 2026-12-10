@@ -23,10 +23,10 @@ int WriteUnits(FILE *fptr)
 
   /* write output to file */
 
-  fprintf(fptr, "MassUnits = %" GOUTSYM "\n", (FLOAT) GlobalMassUnits);
-  fprintf(fptr, "DensityUnits    = %" GOUTSYM "\n", (FLOAT) GlobalDensityUnits);
-  fprintf(fptr, "TimeUnits    = %" GOUTSYM "\n", (FLOAT) GlobalTimeUnits);
-  fprintf(fptr, "LengthUnits  = %" GOUTSYM "\n", (FLOAT) GlobalLengthUnits);
+  enzo::print(fptr, "MassUnits = {}\n", enzo::full_prec(GlobalMassUnits));
+  enzo::print(fptr, "DensityUnits    = {}\n", enzo::full_prec(GlobalDensityUnits));
+  enzo::print(fptr, "TimeUnits    = {}\n", enzo::full_prec(GlobalTimeUnits));
+  enzo::print(fptr, "LengthUnits  = {}\n", enzo::full_prec(GlobalLengthUnits));
      
   return SUCCESS;
 }
