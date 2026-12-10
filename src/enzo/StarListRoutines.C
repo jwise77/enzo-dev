@@ -17,7 +17,7 @@ void InsertStarAfter(Star * &Node, Star * &NewNode)
     Node = NewNode;
   else {
     if (NewNode == Node->NextStar) {
-      printf("Node already in list?!\n");
+      enzo::print("Node already in list?!\n");
       exit(1);
     }
     NewNode->PrevStar = Node;

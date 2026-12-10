@@ -66,7 +66,7 @@ Eint64 mused(void)
   Eint64 kb, res;
   FILE* ptr;
 
-  sprintf(procname, "/proc/%lld/statm", ((Eint64) this_pid));
+  enzo::format_to_buf(procname, "/proc/{}/statm", ((Eint64) this_pid));
   ptr = fopen(procname, "r");
   fscanf(ptr, "%lld %lld", &kb, &res);
   fclose(ptr);
@@ -106,10 +106,9 @@ void PrintMemoryUsage(const char *str)
   MeanMem = MemInUse;
   CommunicationSumValues(&MeanMem, 1);
   MeanMem /= NumberOfProcessors;
-  fprintf(memtracePtr, "%s  %16lld\n", str, MemInUse);
+  enzo::print(memtracePtr, "{}  {:16d}\n", str, MemInUse);
   if (debug) 
-    printf("MEM %s :: mean/min/max = %lld/%lld/%lld\n", 
-	   str, MeanMem, MinMem, MaxMem);
+    enzo::print("MEM {} :: mean/min/max = {}/{}/{}\n", str, MeanMem, MinMem, MaxMem);
 #endif
   return;
 }

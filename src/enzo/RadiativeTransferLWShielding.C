@@ -134,9 +134,8 @@ int grid::RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP,
     dP = (*PP)->Photons * (1 - shield2/shield1);
     if (MYPROC && DEBUG) 
       {
-	fprintf(stdout, "%s: Column Density = %e\t dP(D&B) = %" GOUTSYM "\n", __FUNCTION__,
-		(*PP)->ColumnDensity, dP);
-	fprintf(stdout, "%s: shield = %g\n",  __FUNCTION__, shield2);
+	enzo::print(stdout, "{}: Column Density = {:e}\t dP(D&B) = {}\n", __FUNCTION__, (*PP)->ColumnDensity, enzo::full_prec(dP));
+	enzo::print(stdout, "{}: shield = {:g}\n", __FUNCTION__, shield2);
       }
   }
   
@@ -150,8 +149,8 @@ int grid::RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP,
    if(BaryonField[kdissH2INum][cellindex] < tiny_number)
     {
 #if DEBUG
-      fprintf(stdout, "Changing kdissH2I  from %g to %g\n", BaryonField[kdissH2INum][cellindex], tiny_number);
-      fprintf(stdout, "(*PP)->Photons = %g\t shield2 = %g\t dP = %" GOUTSYM "\n", (*PP)->Photons, shield2, dP );
+      enzo::print(stdout, "Changing kdissH2I  from {:g} to {:g}\n", BaryonField[kdissH2INum][cellindex], tiny_number);
+      enzo::print(stdout, "(*PP)->Photons = {:g}\t shield2 = {:g}\t dP = {}\n", (*PP)->Photons, shield2, enzo::full_prec(dP));
 #endif
       BaryonField[kdissH2INum][cellindex] = tiny_number;
     }

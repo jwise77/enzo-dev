@@ -123,8 +123,7 @@ int KeepTransportingInitialize(char* &kt_global, bool initial_call)
 				       KeepTransMessageMaxIndex);
       }
       if (DEBUG)
-	printf("P%" ISYM ": Sending KT=%d to P%" ISYM "\n", MyProcessorNumber, 
-	       kt_global[MyProcessorNumber], proc);
+	enzo::print("P{}: Sending KT={} to P{}\n", MyProcessorNumber, kt_global[MyProcessorNumber], proc);
       CommunicationBufferedSend(kt_global+MyProcessorNumber, 1, MPI_CHAR, proc,
 				MPI_KEEPTRANSPORTING_TAG, MPI_COMM_WORLD, 1);
 
@@ -216,8 +215,7 @@ int CommunicationNumberOfPhotonSends(int *nPhoton, int size)
       NumberOfMessages = nPhoton[proc] / size;
       if (nPhoton[proc] % size > 0) NumberOfMessages++;
       if (DEBUG)
-	printf("CRP[%" ISYM "]: Sending %d messages, %" ISYM " photons to P%d\n", MyProcessorNumber,
-	       NumberOfMessages, nPhoton[proc], proc);
+	enzo::print("CRP[{}]: Sending {} messages, {} photons to P{}\n", MyProcessorNumber, NumberOfMessages, nPhoton[proc], proc);
       CommunicationBufferedSend(&NumberOfMessages, 1, MPI_INT, proc,
 				MPI_NPHOTON_TAG, MPI_COMM_WORLD, sizeof(Eint32));
     }
@@ -238,10 +236,7 @@ int PostPhotonReceives(Eint32 index, Eint32 proc, int size, MPI_Datatype type)
   NumberOfMessages = PhotonMessageBuffer[index];
   for (i = 0; i < NumberOfMessages; i++) {
     if (DEBUG)
-      printf("CTPh[P%" ISYM "]: Receiving photons from P%d "
-	     "(message %" ISYM", %" ISYM"/%d, index %d)\n", 
-	     MyProcessorNumber, proc, i, i+1, NumberOfMessages,
-	     PH_CommunicationReceiveIndex);
+      enzo::print("CTPh[P{}]: Receiving photons from P{} (message {}, {}/{}, index {})\n", MyProcessorNumber, proc, i, i+1, NumberOfMessages, PH_CommunicationReceiveIndex);
     ReceiveBuffer = new GroupPhotonList[size];
 
     MPI_Irecv(ReceiveBuffer, size, type, proc,
@@ -264,8 +259,7 @@ int PostPhotonReceives(Eint32 index, Eint32 proc, int size, MPI_Datatype type)
 #endif
 
     if (DEBUG)
-      printf("P%" ISYM ": PHCRIndex/Max = %d/%d\n", MyProcessorNumber, 
-	     PH_CommunicationReceiveIndex, PH_CommunicationReceiveMaxIndex);
+      enzo::print("P{}: PHCRIndex/Max = {}/{}\n", MyProcessorNumber, PH_CommunicationReceiveIndex, PH_CommunicationReceiveMaxIndex);
 
   } // ENDFOR i (messages)
 
@@ -294,7 +288,7 @@ int CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
       i++;
       i = i % nrequests;
       if (count++ > MAX_PH_RECEIVE_BUFFERS)
-	ENZO_VFAIL("Exceeded number (%" ISYM ") of comm. buffers MAX_PH_RECEIVE_BUFFERS :: %d %" ISYM " %d %p", count, last_free, i, nrequests, (void*)requests[i]);
+	ENZO_VFAIL_FMT("Exceeded number ({}) of comm. buffers MAX_PH_RECEIVE_BUFFERS :: {} {} {} {:p}", count, last_free, i, nrequests, static_cast<const void*>((void*)requests[i]));
     }
   } // ENDWHILE
 
@@ -325,9 +319,7 @@ int InitializePhotonReceive(int max_size, bool local_transport,
   }
 
   if (DEBUG && NumberOfReceives > 0)
-    printf("P%" ISYM ": Received %d header messages, Index/MaxIndex = %d/%d.\n", 
-	   MyProcessorNumber, NumberOfReceives, PhotonMessageIndex, 
-	   PhotonMessageMaxIndex);
+    enzo::print("P{}: Received {} header messages, Index/MaxIndex = {}/{}.\n", MyProcessorNumber, NumberOfReceives, PhotonMessageIndex, PhotonMessageMaxIndex);
 
   for (i = 0; i < NumberOfReceives; i++) {
 
@@ -339,10 +331,7 @@ int InitializePhotonReceive(int max_size, bool local_transport,
     RecvProc = PH_ListOfStatuses[i].MPI_SOURCE;
 
     if (DEBUG)
-      printf("P%" ISYM ": Processing header message %" ISYM " (null=%d) from P%" ISYM ".\n", 
-	     MyProcessorNumber, index, 
-	     (PhotonMessageRequest[index] == MPI_REQUEST_NULL),
-	     RecvProc);
+      enzo::print("P{}: Processing header message {} (null={}) from P{}.\n", MyProcessorNumber, index, (PhotonMessageRequest[index] == MPI_REQUEST_NULL), RecvProc);
 
     PostPhotonReceives(index, RecvProc, max_size, MPI_PhotonType);
 
@@ -384,8 +373,7 @@ int KeepTransportingSend(int keep_transporting)
   for (proc = 0; proc < NumberOfProcessors; proc++)
     if (proc != MyProcessorNumber) {
       if (DEBUG)
-	printf("P%" ISYM ": Sending KT=%d to P%" ISYM "\n", MyProcessorNumber,
-	       value, proc);
+	enzo::print("P{}: Sending KT={} to P{}\n", MyProcessorNumber, value, proc);
       CommunicationBufferedSend(&value, 1, MPI_CHAR, proc,
 				MPI_KEEPTRANSPORTING_TAG,
 				MPI_COMM_WORLD, 1);
@@ -412,9 +400,7 @@ int KeepTransportingCheck(char* &kt_global, int &keep_transporting)
 	       &NumberOfReceives, PH_ListOfIndices, PH_ListOfStatuses);
 
   if (DEBUG && NumberOfReceives > 0)
-    printf("P%" ISYM ": Received %d KT messages, Index/MaxIndex = %d/%d.\n", 
-	   MyProcessorNumber, NumberOfReceives, KeepTransMessageIndex, 
-	   KeepTransMessageMaxIndex);
+    enzo::print("P{}: Received {} KT messages, Index/MaxIndex = {}/{}.\n", MyProcessorNumber, NumberOfReceives, KeepTransMessageIndex, KeepTransMessageMaxIndex);
 
   int second_recv, next_kt;
   for (i = 0; i < NumberOfReceives; i++) {
@@ -439,9 +425,7 @@ int KeepTransportingCheck(char* &kt_global, int &keep_transporting)
       next_kt = 2;
 
     if (DEBUG)
-      printf("P%" ISYM ": Primary KT receive, P%" ISYM ", = %d\n",
-	     MyProcessorNumber, RecvProc,
-	     KeepTransMessageBuffer[KeepTransMessageIndex]);
+      enzo::print("P{}: Primary KT receive, P{}, = {}\n", MyProcessorNumber, RecvProc, KeepTransMessageBuffer[KeepTransMessageIndex]);
 
     /* Post another receive for the next loop.  Immediately test if
        there's already a message waiting.  If so, post another
@@ -479,9 +463,7 @@ int KeepTransportingCheck(char* &kt_global, int &keep_transporting)
 	  next_kt = 2;
 
 	if (DEBUG)
-	  printf("P%" ISYM ": Secondary KT receive, P%" ISYM ", Recv %" ISYM ", = %d\n",
-		 MyProcessorNumber, RecvProc, second_recv,
-		 KeepTransMessageBuffer[KeepTransMessageIndex]);
+	  enzo::print("P{}: Secondary KT receive, P{}, Recv {}, = {}\n", MyProcessorNumber, RecvProc, second_recv, KeepTransMessageBuffer[KeepTransMessageIndex]);
 	second_recv++;
       }
     } while (MessageReceived);
@@ -500,8 +482,7 @@ int KeepTransportingCheck(char* &kt_global, int &keep_transporting)
       kt_global[RecvProc] = TRANSPORT;
 
     if (DEBUG)
-      printf("P%" ISYM ": Setting kt_global[%" ISYM "] = %d.  %" ISYM " secondary receives\n", 
-	     MyProcessorNumber, RecvProc, kt_global[RecvProc], second_recv);
+      enzo::print("P{}: Setting kt_global[{}] = {}.  {} secondary receives\n", MyProcessorNumber, RecvProc, kt_global[RecvProc], second_recv);
 
   } // ENDFOR i (receives)
 
@@ -521,10 +502,7 @@ int KeepTransportingCheck(char* &kt_global, int &keep_transporting)
     keep_transporting = 1;
 
   if (DEBUG && NumberOfReceives > 0)
-    printf("P%" ISYM ": keep_transporting = %d/%" ISYM ", kt_global = %d %d %d %d %d %d %d %d\n",
-	   MyProcessorNumber, value, keep_transporting, kt_global[0],
-	   kt_global[1], kt_global[2], kt_global[3], kt_global[4], 
-	   kt_global[5], kt_global[6], kt_global[7]);
+    enzo::print("P{}: keep_transporting = {}/{}, kt_global = {} {} {} {} {} {} {} {}\n", MyProcessorNumber, value, keep_transporting, kt_global[0], kt_global[1], kt_global[2], kt_global[3], kt_global[4], kt_global[5], kt_global[6], kt_global[7]);
 #endif /* USE_MPI */
   return SUCCESS;
 }

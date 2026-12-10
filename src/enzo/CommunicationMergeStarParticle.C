@@ -241,25 +241,21 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[],
   float r2, r2min, dx[MAX_DIMENSION];
   if (total != NumberOfGroups) {
     if (debug)
-      printf("CommunicationMergeParticle: total %" ISYM" != NumberOfGroups %" ISYM"\n", 
-	     total, NumberOfGroups);
+      enzo::print("CommunicationMergeParticle: total {} != NumberOfGroups {}\n", total, NumberOfGroups);
     for (i = 0; i < NumberOfGroups; i++) {
       if (!TotalAdded[i]) {
 	float v = sqrt(pow(NewList[i].Velocity[0],2) + pow(NewList[i].Velocity[1],2) +
 		       pow(NewList[i].Velocity[2],2));
 	if (debug) {
-	  printf("Group %" PISYM " failed to be added.\n", NewList[i].Number);
-	  printf("m=%" GSYM ", x=(%" GOUTSYM ", %" GOUTSYM ", %" GOUTSYM "), v=%" GSYM "\n",
-		 NewList[i].Mass*MassUnits, NewList[i].Position[0],
-		 NewList[i].Position[1], NewList[i].Position[2], v*VelocityUnits/1e5);
+	  enzo::print("Group {} failed to be added.\n", NewList[i].Number);
+	  enzo::print("m={:g}, x=({}, {}, {}), v={:g}\n", NewList[i].Mass*MassUnits, enzo::full_prec(NewList[i].Position[0]), enzo::full_prec(NewList[i].Position[1]), enzo::full_prec(NewList[i].Position[2]), v*VelocityUnits/1e5);
 	}
 	found = false;
 	for (grid = 0; grid < NumberOfGrids; grid++)
 	  found |= Grids[grid]->GridData->CheckGridBoundaries(NewList[i].Position);
 	if (!found) {
 	  if (debug)
-	    printf("Inserting merged particle into nearest grid.  RebuildHierarchy will place it\n"
-		   "into the correct grid in the next call.\n");
+	    enzo::print("Inserting merged particle into nearest grid.  RebuildHierarchy will place it\ninto the correct grid in the next call.\n");
 	  closest = 0;
 	  r2min = huge_number;
 	  for (grid = 0; grid < NumberOfGrids; grid++) {
@@ -276,11 +272,7 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[],
 	  } // ENDFOR grids
 	  if (debug) {
 	    Grids[closest]->GridData->ReturnGridInfo(&Rank, Dims, Left, Right);
-	    printf("Adding particle to grid %" ISYM"\n"
-		   "left edge  = %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n"
-		   "right edge = %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",		   
-		   closest, Left[0], Left[1], Left[2],
-		   Right[0], Right[1], Right[2]);
+	    enzo::print("Adding particle to grid {}\nleft edge  = {} {} {}\nright edge = {} {} {}\n", closest, enzo::full_prec(Left[0]), enzo::full_prec(Left[1]), enzo::full_prec(Left[2]), enzo::full_prec(Right[0]), enzo::full_prec(Right[1]), enzo::full_prec(Right[2]));
 	  }
 	  Grids[closest]->GridData->AddOneParticleFromList(NewList, i);
 	} // ENDIF !found
@@ -318,12 +310,12 @@ int CheckMergeFlagList(ParticleEntry *List, const int &Size, int *Flag, const in
 {
   int i, group;
   for (group = 0; group < GroupSize; group++) {
-    printf("group %" ISYM" ", group);
+    enzo::print("group {} ", group);
     for (i = 0; i < Size; i++) {
       if (Flag[i] == group)
-	printf("%" GSYM" ", List[i].Mass*MassUnits);
+	enzo::print("{:g} ", List[i].Mass*MassUnits);
     }
-    printf("\n");
+    enzo::print("\n");
   }
 
   return 1;

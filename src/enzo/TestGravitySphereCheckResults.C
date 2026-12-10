@@ -41,14 +41,13 @@ int TestGravitySphereCheckResults(LevelHierarchyEntry *LevelArray[])
   /* Open output file. */
  
   if ((fptr = fopen(TGSOutputFileName, "w")) == NULL) {
-    fprintf(stderr, "TestGravitySphereCheckResults:\nError opening file %s.\n",
-	    TGSOutputFileName);
+    enzo::print(stderr, "TestGravitySphereCheckResults:\nError opening file {}.\n", TGSOutputFileName);
     exit(FAIL);
   }
  
   /* Output header. */
  
-  fprintf(fptr, "#     r         f_tang         f_radial        f_analytic\n");
+  enzo::print(fptr, "#     r         f_tang         f_radial        f_analytic\n");
  
   /* For each grid on each level, check the results. */
  
@@ -59,7 +58,7 @@ int TestGravitySphereCheckResults(LevelHierarchyEntry *LevelArray[])
     while (Level != NULL) {
  
       if (Level->GridData->TestGravitySphereCheckResults(fptr) == FAIL) {
-	fprintf(stderr, "Error in grid->TestGravitySphereCheckResults\n");
+	enzo::print(stderr, "Error in grid->TestGravitySphereCheckResults\n");
 	exit(FAIL);
       }
  

@@ -39,7 +39,7 @@ int CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *M
 #else
 
   if (yt_run_InteractiveMode("LIBYT_STOP") != YT_SUCCESS) {
-      printf("yt_interactive_mode failed!\n");
+      enzo::print("yt_interactive_mode failed!\n");
       return 1;
   }
 

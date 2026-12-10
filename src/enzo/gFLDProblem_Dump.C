@@ -29,36 +29,36 @@ int gFLDProblem::Dump(EnzoVector *ucur)
 {
 
   if (debug) 
-    fprintf(stderr,"\n\nDumping gFLDProblem:\n");
+    enzo::print(stderr, "\n\nDumping gFLDProblem:\n");
 
   if (debug) {
-    fprintf(stderr,"  told = %g\n",told);
-    fprintf(stderr,"  tnew = %g\n",tnew);
-    fprintf(stderr,"  dt = %g\n",dt);
-    fprintf(stderr,"  theta = %g\n",theta);
-    fprintf(stderr,"  LimType = %" ISYM"\n",LimType);
-    fprintf(stderr,"  Nchem = %" ISYM"\n",Nchem);
-    fprintf(stderr,"  Model = %" ISYM"\n",Model);
-    fprintf(stderr,"  AnalyticChem = %" ISYM"\n",AnalyticChem);
-    fprintf(stderr,"  AprxJacobian = %" ISYM"\n",approx_jac);
-    fprintf(stderr,"  ESpectrum = %" ISYM"\n",ESpectrum);
-    fprintf(stderr,"  aUnits = %g\n",aUnits);
-    fprintf(stderr,"  ErUnits = %g\n",ErUnits);
-    fprintf(stderr,"  ecUnits = %g\n",ecUnits);
-    fprintf(stderr,"  NiUnits = %g\n",NiUnits);
-    fprintf(stderr,"  ErScale = %g\n",ErScale);
-    fprintf(stderr,"  ecScale = %g\n",ecScale);
-    fprintf(stderr,"  NiScale = %g\n",NiScale);
-    fprintf(stderr,"  DenUnits = %g\n",DenUnits);
-    fprintf(stderr,"  LenUnits = %g\n",LenUnits);
-    fprintf(stderr,"  TimeUnits = %g\n",TimeUnits);
-    fprintf(stderr,"  TempUnits = %g\n",TempUnits);
-    fprintf(stderr,"  VelUnits = %g\n",VelUnits);
-    fprintf(stderr,"  MassUnits = %g\n",MassUnits);
+    enzo::print(stderr, "  told = {:g}\n", told);
+    enzo::print(stderr, "  tnew = {:g}\n", tnew);
+    enzo::print(stderr, "  dt = {:g}\n", dt);
+    enzo::print(stderr, "  theta = {:g}\n", theta);
+    enzo::print(stderr, "  LimType = {}\n", LimType);
+    enzo::print(stderr, "  Nchem = {}\n", Nchem);
+    enzo::print(stderr, "  Model = {}\n", Model);
+    enzo::print(stderr, "  AnalyticChem = {}\n", AnalyticChem);
+    enzo::print(stderr, "  AprxJacobian = {}\n", approx_jac);
+    enzo::print(stderr, "  ESpectrum = {}\n", ESpectrum);
+    enzo::print(stderr, "  aUnits = {:g}\n", aUnits);
+    enzo::print(stderr, "  ErUnits = {:g}\n", ErUnits);
+    enzo::print(stderr, "  ecUnits = {:g}\n", ecUnits);
+    enzo::print(stderr, "  NiUnits = {:g}\n", NiUnits);
+    enzo::print(stderr, "  ErScale = {:g}\n", ErScale);
+    enzo::print(stderr, "  ecScale = {:g}\n", ecScale);
+    enzo::print(stderr, "  NiScale = {:g}\n", NiScale);
+    enzo::print(stderr, "  DenUnits = {:g}\n", DenUnits);
+    enzo::print(stderr, "  LenUnits = {:g}\n", LenUnits);
+    enzo::print(stderr, "  TimeUnits = {:g}\n", TimeUnits);
+    enzo::print(stderr, "  TempUnits = {:g}\n", TempUnits);
+    enzo::print(stderr, "  VelUnits = {:g}\n", VelUnits);
+    enzo::print(stderr, "  MassUnits = {:g}\n", MassUnits);
   }
 
   if (debug) {
-    fprintf(stderr,"Dumping FLD module parameters to file RTdump.params\n");
+    enzo::print(stderr, "Dumping FLD module parameters to file RTdump.params\n");
     FILE *fptr = fopen("RTdump.params", "w");
     this->WriteParameters(fptr);
     fclose(fptr);
@@ -70,28 +70,27 @@ int gFLDProblem::Dump(EnzoVector *ucur)
     rmstmp = U0->rmsnorm_component(ns);
     inftmp = U0->infnorm_component(ns);
     if (debug) 
-      fprintf(stderr,"\n  U0(%" ISYM"): rms = %g, max = %g\n",ns,rmstmp,inftmp);
+      enzo::print(stderr, "\n  U0({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     rmstmp = ucur->rmsnorm_component(ns);
     inftmp = ucur->infnorm_component(ns);
     if (debug) 
-      fprintf(stderr,"  u(%" ISYM"): rms = %g, max = %g\n",ns,rmstmp,inftmp);
+      enzo::print(stderr, "  u({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     rmstmp = rhs0->rmsnorm_component(ns);
     inftmp = rhs0->infnorm_component(ns);
     if (debug) 
-      fprintf(stderr,"  rhs0(%" ISYM"): rms = %g, max = %g\n",ns,rmstmp,inftmp);
+      enzo::print(stderr, "  rhs0({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     rmstmp = rhs->rmsnorm_component(ns);
     inftmp = rhs->infnorm_component(ns);
     if (debug) 
-      fprintf(stderr,"  rhs(%" ISYM"): rms = %g, max = %g\n",ns,rmstmp,inftmp);
+      enzo::print(stderr, "  rhs({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     for (int ns2=0; ns2<=Nchem+1; ns2++) {
       rmstmp = (L[ns])->rmsnorm_component(ns2);
       inftmp = (L[ns])->infnorm_component(ns2);
-      if (debug)  fprintf(stderr,"  Lblock(%" ISYM",%" ISYM"): rms = %g, max = %g\n",
-			  ns,ns2,rmstmp,inftmp);
+      if (debug)  enzo::print(stderr, "  Lblock({},{}): rms = {:g}, max = {:g}\n", ns, ns2, rmstmp, inftmp);
     }
   }
   
@@ -101,40 +100,40 @@ int gFLDProblem::Dump(EnzoVector *ucur)
   char *tmp_str2 = new char[64];
   for (int ns=0; ns<=Nchem+1; ns++) {
 
-    sprintf(tmp_str,"%" ISYM,ns);
+    enzo::format_to_buf(tmp_str, 64, "{}", ns);
 
     strcpy(ofile,"u0_");
     strcat(strcat(ofile,tmp_str),".vec");
     if (debug) 
-      fprintf(stderr,"  writing U0(%" ISYM") to %s\n",ns,ofile);
+      enzo::print(stderr, "  writing U0({}) to {}\n", ns, ofile);
     U0->writeall(ofile,ns);
 
     strcpy(ofile,"u_");
     strcat(strcat(ofile,tmp_str),".vec");
     if (debug) 
-      fprintf(stderr,"  writing u(%" ISYM") to %s\n",ns,ofile);
+      enzo::print(stderr, "  writing u({}) to {}\n", ns, ofile);
     ucur->writeall(ofile,ns);
 
     strcpy(ofile,"rhs0_");
     strcat(strcat(ofile,tmp_str),".vec");
     if (debug) 
-      fprintf(stderr,"  writing rhs0(%" ISYM") to %s\n",ns,ofile);
+      enzo::print(stderr, "  writing rhs0({}) to {}\n", ns, ofile);
     rhs0->writeall(ofile,ns);
 
     strcpy(ofile,"rhs_");
     strcat(strcat(ofile,tmp_str),".vec");
     if (debug) 
-      fprintf(stderr,"  writing rhs(%" ISYM") to %s\n",ns,ofile);
+      enzo::print(stderr, "  writing rhs({}) to {}\n", ns, ofile);
     rhs->writeall(ofile,ns);
  
     for (int ns2=0; ns2<=Nchem+1; ns2++) {
-      sprintf(tmp_str2,"%" ISYM,ns2);
+      enzo::format_to_buf(tmp_str2, 64, "{}", ns2);
       strcpy(ofile,"Lblock_");
       strcat(ofile,tmp_str);
       strcat(ofile,tmp_str2);
       strcat(ofile,".vec");
       if (debug) 
-	fprintf(stderr,"  writing Lblock(%" ISYM",%" ISYM") to %s\n",ns,ns2,ofile);
+	enzo::print(stderr, "  writing Lblock({},{}) to {}\n", ns, ns2, ofile);
       (L[ns])->writeall(ofile,ns2);
     }
   }
@@ -151,21 +150,21 @@ int gFLDProblem::Dump(EnzoVector *ucur)
   rmstmp = Opacities.rmsnorm_component(0);
   inftmp = Opacities.infnorm_component(0);
   if (debug) 
-    fprintf(stderr,"\n  Planck mean opacity: rms = %g, max = %g\n",rmstmp,inftmp);
+    enzo::print(stderr, "\n  Planck mean opacity: rms = {:g}, max = {:g}\n", rmstmp, inftmp);
   rmstmp = Opacities.rmsnorm_component(1);
   inftmp = Opacities.infnorm_component(1);
   if (debug) 
-    fprintf(stderr,"  Energy mean opacity: rms = %g, max = %g\n",rmstmp,inftmp);
+    enzo::print(stderr, "  Energy mean opacity: rms = {:g}, max = {:g}\n", rmstmp, inftmp);
 
   strcpy(ofile,"opacityP");
   strcat(ofile,".vec");
   if (debug) 
-    fprintf(stderr,"  writing Planck mean opacity to %s\n",ofile);
+    enzo::print(stderr, "  writing Planck mean opacity to {}\n", ofile);
   Opacities.writeall(ofile,0);
   strcpy(ofile,"opacityE");
   strcat(ofile,".vec");
   if (debug) 
-    fprintf(stderr,"  writing Energy mean opacity to %s\n",ofile);
+    enzo::print(stderr, "  writing Energy mean opacity to {}\n", ofile);
   Opacities.writeall(ofile,1);
 
   // output current residual (store in tmp3)
@@ -174,12 +173,12 @@ int gFLDProblem::Dump(EnzoVector *ucur)
     rmstmp = tmp3->rmsnorm_component(ns);
     inftmp = tmp3->infnorm_component(ns);
     if (debug)
-      fprintf(stderr,"  f(%" ISYM"): rms = %g, max = %g\n",ns,rmstmp, inftmp);
-    sprintf(tmp_str,"%" ISYM,ns);
+      enzo::print(stderr, "  f({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
+    enzo::format_to_buf(tmp_str, 64, "{}", ns);
     strcpy(ofile,"fu_");
     strcat(strcat(ofile,tmp_str),".vec");
     if (debug) 
-      fprintf(stderr,"  writing f(%" ISYM") to %s\n",ns,ofile);
+      enzo::print(stderr, "  writing f({}) to {}\n", ns, ofile);
     tmp3->writeall(ofile,ns);
   }
   delete[] ofile;

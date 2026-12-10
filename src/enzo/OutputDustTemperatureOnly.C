@@ -61,14 +61,13 @@ int OutputDustTemperatureOnly(char *ParameterFile,
 
   if (OutputDustTemperature == TRUE) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("OutputDustTemperature is already on.  "
-	     "Change to 0 in %s to recompute.\n", ParameterFile);
+      enzo::print("OutputDustTemperature is already on.  Change to 0 in {} to recompute.\n", ParameterFile);
     return SUCCESS;
   }
 
   if (MetalCooling == FALSE)
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("Metal cooling is OFF.  Dust temperatures may be inaccurate.\n");
+      enzo::print("Metal cooling is OFF.  Dust temperatures may be inaccurate.\n");
 
   /* Determine the parameter name prefix */
 
@@ -106,7 +105,7 @@ int OutputDustTemperatureOnly(char *ParameterFile,
   FILE *fptr;
 
   if ((fptr = fopen(ParameterFile, "r")) == NULL) {
-    ENZO_VFAIL("Error opening ParameterFile %s\n", ParameterFile)
+    ENZO_VFAIL_FMT("Error opening ParameterFile {}\n", ParameterFile)
   }
 
   RadiativeTransferReadParameters(fptr);

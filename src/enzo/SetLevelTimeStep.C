@@ -91,8 +91,7 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level,
       int my_cycle_skip = max(1, (int) (*dtThisLevel / dt_conduction));
       dtRebuildHierarchy[level] = *dtThisLevel;
       if (debug)
-        fprintf(stderr, "Conduction dt[%" ISYM"] = %" GSYM", will rebuild hierarchy in about %" ISYM" cycles.\n",
-                         level, dt_conduction, my_cycle_skip);
+        enzo::print(stderr, "Conduction dt[{}] = {:g}, will rebuild hierarchy in about {} cycles.\n", level, dt_conduction, my_cycle_skip);
 
       /* Set actual timestep correctly. */
       *dtThisLevel = min(*dtThisLevel, dt_conduction);
@@ -124,8 +123,7 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level,
   }
 
   if (debug) 
-    printf("Level[%" ISYM"]: dt = %" GSYM"  %" GSYM" (%" GSYM"/%" GSYM")\n", 
-	   level, *dtThisLevel, dtActual, *dtThisLevelSoFar, dtLevelAbove);
+    enzo::print("Level[{}]: dt = {:g}  {:g} ({:g}/{:g})\n", level, *dtThisLevel, dtActual, *dtThisLevelSoFar, dtLevelAbove);
  
   /* Set all grid's timestep to this minimum dt. */
  

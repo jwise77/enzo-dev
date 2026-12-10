@@ -32,7 +32,7 @@ void StochasticForcing::CommunicationBroadcastSpectrum(void)
 
 #ifdef USE_MPI
 
-  if (debug) printf("Broadcasting spectrum, proc # %" ISYM" \n",MyProcessorNumber);
+  if (debug) enzo::print("Broadcasting spectrum, proc # {} \n", MyProcessorNumber);
 
   int dim, m, n;
   int TransferSize = 2*SpectralRank*NumNonZeroModes;

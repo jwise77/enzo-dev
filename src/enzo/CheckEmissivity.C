@@ -38,7 +38,7 @@ int grid::CheckEmissivity(){
 
   // Copying what's done in Grid_IdentifyPhysicalQuantities to check
   if ((EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields)) < 0) {
-    fprintf(stderr, "Cannot find Emissivity0.\n");
+    enzo::print(stderr, "Cannot find Emissivity0.\n");
     return FAIL;
   }
   int emis_x=0, emis_y=0, emis_z=0, emis_index=0;
@@ -47,8 +47,8 @@ int grid::CheckEmissivity(){
 	for(int emis_x=0; emis_x< GridDimension[0]; emis_x++){
 	  emis_index = emis_x + GridDimension[0]*(emis_y + GridDimension[1]*emis_z);
 	  if(BaryonField[EtaNum][emis_index] != 0){
-	    printf("Check Emiss %0.12" GSYM" at %" ISYM" %" ISYM" %" ISYM"\n", BaryonField[EtaNum][emis_index], emis_x, emis_y, emis_z);
-	    printf("This is processor %" ISYM" in EvolveLevel\n", MyProcessorNumber);
+	    enzo::print("Check Emiss {:0.12g} at {} {} {}\n", BaryonField[EtaNum][emis_index], emis_x, emis_y, emis_z);
+	    enzo::print("This is processor {} in EvolveLevel\n", MyProcessorNumber);
 	  }
 	}
     //  printf("DONE \n");

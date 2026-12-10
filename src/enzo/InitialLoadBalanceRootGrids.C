@@ -108,7 +108,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
       NumberOfRootGrids = 0;
       while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
 	
-	if (sscanf(line, "Grid = %" ISYM, &dummy) > 0)
+	if (enzo::read_param(line, "Grid", dummy) > 0)
 	  NumberOfRootGrids++;
 	
 	// Reached the last root grid
@@ -168,7 +168,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
       if (HierarchyFileInputFormat % 2 == 0) {
 	GridID = i+1;
 	
-	sprintf(group_name,"/Level0/Grid%" GROUP_TAG_FORMAT"" ISYM, GridID);
+	enzo::format_to_buf(group_name, "/Level0/Grid{:08d}", GridID);
 	group_id = H5Gopen(Hfile_id, group_name);
 	
 	attr_id = H5Aopen_name(group_id, "Task");
@@ -199,7 +199,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
 	  H5Aclose(attr_id);
 	  
 	  for (j=0;j<NumberOfDaughterGrids;j++) {
-	    sprintf(group_name,"DaughterGrids/DaughterGrid%" ISYM, j);
+	    enzo::format_to_buf(group_name, "DaughterGrids/DaughterGrid{}", j);
 	    daughter_group_id = H5Gopen(group_id, group_name);
 
 	    dset_id = H5Dopen(daughter_group_id, "GridDimensions");
@@ -226,27 +226,24 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
 	  fgets(line, MAX_LINE_LENGTH, fptr);
 	  if (feof(fptr)) break;
 	  
-	  sscanf(line, "Grid = %" ISYM, &GridID);
-	  sscanf(line, "Task = %" ISYM, &ThisTask);
-	  sscanf(line, "GridRank = %" ISYM, &Rank);
+	  enzo::read_param(line, "Grid", GridID);
+	  enzo::read_param(line, "Task", ThisTask);
+	  enzo::read_param(line, "GridRank", Rank);
 	  switch (Rank) {
 	  case 1:
-	    sscanf(line, "GridDimension = %" ISYM, GridDims);
-	    sscanf(line, "GridLeftEdge = %" PSYM, LeftEdge);
-	    sscanf(line, "GridRightEdge = %" PSYM, RightEdge);
+	    enzo::read_param(line, "GridDimension", *(GridDims));
+	    enzo::read_param(line, "GridLeftEdge", *(LeftEdge));
+	    enzo::read_param(line, "GridRightEdge", *(RightEdge));
 	    break;
 	  case 2:
-	    sscanf(line, "GridDimension = %" ISYM" %" ISYM, GridDims, GridDims+1);
-	    sscanf(line, "GridLeftEdge = %" PSYM" %" PSYM, LeftEdge, LeftEdge+1);
-	    sscanf(line, "GridRightEdge = %" PSYM" %" PSYM, RightEdge, RightEdge+1);
+	    enzo::read_param_array(line, "GridDimension", GridDims, 2);
+	    enzo::read_param_array(line, "GridLeftEdge", LeftEdge, 2);
+	    enzo::read_param_array(line, "GridRightEdge", RightEdge, 2);
 	    break;
 	  case 3:
-	    sscanf(line, "GridDimension = %" ISYM" %" ISYM" %" ISYM,
-		   GridDims, GridDims+1, GridDims+2);
-	    sscanf(line, "GridLeftEdge = %" PSYM" %" PSYM" %" PSYM,
-		   LeftEdge, LeftEdge+1, LeftEdge+2);
-	    sscanf(line, "GridRightEdge = %" PSYM" %" PSYM" %" PSYM,
-		   RightEdge, RightEdge+1, RightEdge+2);
+	    enzo::read_param_array(line, "GridDimension", GridDims, 3);
+	    enzo::read_param_array(line, "GridLeftEdge", LeftEdge, 3);
+	    enzo::read_param_array(line, "GridRightEdge", RightEdge, 3);
 	    break;
 	  default:
 	    ENZO_FAIL("Bad grid rank!");
@@ -310,27 +307,24 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
 	  fgets(line, MAX_LINE_LENGTH, fptr);
 	  if (feof(fptr)) break;
 	  
-	  sscanf(line, "Grid = %" ISYM, &GridID);
-	  sscanf(line, "Task = %" ISYM, &ThisTask);
-	  sscanf(line, "GridRank = %" ISYM, &Rank);
+	  enzo::read_param(line, "Grid", GridID);
+	  enzo::read_param(line, "Task", ThisTask);
+	  enzo::read_param(line, "GridRank", Rank);
 	  switch (Rank) {
 	  case 1:
-	    sscanf(line, "GridDimension = %" ISYM, GridDims);
-	    sscanf(line, "GridLeftEdge = %" PSYM, LeftEdge);
-	    sscanf(line, "GridRightEdge = %" PSYM, RightEdge);
+	    enzo::read_param(line, "GridDimension", *(GridDims));
+	    enzo::read_param(line, "GridLeftEdge", *(LeftEdge));
+	    enzo::read_param(line, "GridRightEdge", *(RightEdge));
 	    break;
 	  case 2:
-	    sscanf(line, "GridDimension = %" ISYM" %" ISYM, GridDims, GridDims+1);
-	    sscanf(line, "GridLeftEdge = %" PSYM" %" PSYM, LeftEdge, LeftEdge+1);
-	    sscanf(line, "GridRightEdge = %" PSYM" %" PSYM, RightEdge, RightEdge+1);
+	    enzo::read_param_array(line, "GridDimension", GridDims, 2);
+	    enzo::read_param_array(line, "GridLeftEdge", LeftEdge, 2);
+	    enzo::read_param_array(line, "GridRightEdge", RightEdge, 2);
 	    break;
 	  case 3:
-	    sscanf(line, "GridDimension = %" ISYM" %" ISYM" %" ISYM,
-		   GridDims, GridDims+1, GridDims+2);
-	    sscanf(line, "GridLeftEdge = %" PSYM" %" PSYM" %" PSYM,
-		   LeftEdge, LeftEdge+1, LeftEdge+2);
-	    sscanf(line, "GridRightEdge = %" PSYM" %" PSYM" %" PSYM,
-		   RightEdge, RightEdge+1, RightEdge+2);
+	    enzo::read_param_array(line, "GridDimension", GridDims, 3);
+	    enzo::read_param_array(line, "GridLeftEdge", LeftEdge, 3);
+	    enzo::read_param_array(line, "GridRightEdge", RightEdge, 3);
 	    break;
 	  default:
 	    ENZO_FAIL("Bad grid rank!");

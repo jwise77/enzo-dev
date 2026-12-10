@@ -108,11 +108,7 @@ int Star::Accrete(void)
 
   if (n > 0)  last_accretion_rate = accretion_rate[n-1]; 
 
-  fprintf(stdout, "star::Accrete:  last_accretion_rate = %" GOUTSYM
-	  " SolarMass/yr, time = %" GOUTSYM ", "
-	  "accretion_time[0] = %" GOUTSYM ", this_dt = %" GOUTSYM
-	  ", DeltaMass = %" GOUTSYM ", Mass = %lf\n",
-	  (FLOAT) (last_accretion_rate*yr_s), time, accretion_time[0], (FLOAT) this_dt, (FLOAT) DeltaMass, Mass);
+  enzo::print(stdout, "star::Accrete:  last_accretion_rate = {} SolarMass/yr, time = {}, accretion_time[0] = {}, this_dt = {}, DeltaMass = {}, Mass = {:f}\n", enzo::full_prec(last_accretion_rate*yr_s), enzo::full_prec(time), enzo::full_prec(accretion_time[0]), enzo::full_prec(this_dt), enzo::full_prec(DeltaMass), Mass);
 
   /* Remove these entries in the accretion table */
 

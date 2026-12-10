@@ -40,7 +40,7 @@ int CopyOverlappingParticleMassFields(grid* CurrentGrid,
 				     MetaData->RightFaceBoundaryCondition,
 				     &grid::AddOverlappingParticleMassField)
 	== FAIL) {
-      fprintf(stderr, "Error in grid->AddOverlappingParticleMassFields.\n");
+      enzo::print(stderr, "Error in grid->AddOverlappingParticleMassFields.\n");
     }
     Temp = Temp->NextGridThisLevel;
   }

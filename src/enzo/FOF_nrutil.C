@@ -20,9 +20,9 @@
 void nrerror(const char error_text[])
 /* Numerical Recipes standard error handler */
 {
-	fprintf(stderr,"Numerical Recipes run-time error...\n");
-	fprintf(stderr,"%s\n",error_text);
-	fprintf(stderr,"...now exiting to system...\n");
+	enzo::print(stderr, "Numerical Recipes run-time error...\n");
+	enzo::print(stderr, "{}\n", error_text);
+	enzo::print(stderr, "...now exiting to system...\n");
 	exit(1);
 }
 

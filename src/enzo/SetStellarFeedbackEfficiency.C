@@ -119,13 +119,12 @@ int SetStellarFeedbackEfficiency(FLOAT time)
     }
 
   } else {  // user has made a poor choice
-    fprintf(stderr,"SetStellarFeedbackEfficiency:  StarFeedbackThermalEfficiencyRamp improperly set!\n");
+    enzo::print(stderr, "SetStellarFeedbackEfficiency:  StarFeedbackThermalEfficiencyRamp improperly set!\n");
     my_exit(EXIT_FAILURE);
   }
   
   if(debug){
-    printf("SetStellarFeedbackEfficiency:  StarEnergyToThermalFeedback set to %" FSYM" at time %" PSYM" (redshift %" PSYM")\n",
-	   StarEnergyToThermalFeedback, time, redshift);
+    enzo::print("SetStellarFeedbackEfficiency:  StarEnergyToThermalFeedback set to {:f} at time {:f} (redshift {:f})\n", StarEnergyToThermalFeedback, time, redshift);
   }
   
   return SUCCESS;

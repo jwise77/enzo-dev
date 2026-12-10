@@ -361,8 +361,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   HYPRE_StructPFMGGetNumIterations(preconditioner, &Pits);
   totIters += Sits;
   if (debug)
-    printf("   HYPRE resid = %g (tol = %g), PCG = %" ISYM ", PFMG = %" ISYM "\n",
-	   finalresid,delta,Sits,Pits);
+    enzo::print("   HYPRE resid = {:g} (tol = {:g}), PCG = {}, PFMG = {}\n", finalresid, delta, Sits, Pits);
 
   //       extract values from solution vector 
 //   if (debug)  printf("lsolve: calling HYPRE_StructVectorGetBoxValues\n");

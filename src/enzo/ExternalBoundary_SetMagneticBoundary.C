@@ -58,7 +58,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
   else if(FieldType == Bfield2) {Add[1] = 1; field = 1;}
   else if(FieldType == Bfield3) {Add[2] = 1; field = 2;}
   else{
-    fprintf(stderr, "Non magnetic field passed to SetMagneticBoundary.\n");
+    enzo::print(stderr, "Non magnetic field passed to SetMagneticBoundary.\n");
     return FAIL;
     
   }
@@ -75,7 +75,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
   switch(MagneticBoundaryType[field][0][0])
     {
     case inflow: 
-      if( verbose ) fprintf(stderr,"inflow?\n");
+      if( verbose ) enzo::print(stderr, "inflow?\n");
       for(k=ks;k<ke;k++)
 	for(j=js;j<je;j++)
 	  for(i=0;i<nb+Add[0];i++)
@@ -87,7 +87,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
       break;
       
     case outflow:
-      if( verbose ) fprintf(stderr,"Outflow?\n");
+      if( verbose ) enzo::print(stderr, "Outflow?\n");
       for(k=ks;k<ke;k++)
 	for(j=js;j<je;j++)
 	  for(i=0;i<nb;i++)
@@ -111,7 +111,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
       break;
 
     case periodic:
-      if( verbose ) fprintf(stderr,"Periodic?\n");
+      if( verbose ) enzo::print(stderr, "Periodic?\n");
       break;
       if( GridOffset[0]+GridDims[0] == BoundaryDimension[0]){
 	for(k=ks;k<ke;k++)
@@ -146,7 +146,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
       break;
 	
       case outflow:
-	if( verbose ) fprintf(stderr,"Right Outflow X\n");
+	if( verbose ) enzo::print(stderr, "Right Outflow X\n");
 	for(k=ks;k<ke;k++)
 	  for(j=js;j<je;j++)
 	    for(i=0;i<nb;i++){
@@ -185,7 +185,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
 
       default:
       case BoundaryUndefined:
-	  if(verbose) fprintf(stderr,"Undefined Boundary\n");
+	  if(verbose) enzo::print(stderr, "Undefined Boundary\n");
       break;
 	
       }
@@ -302,7 +302,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
 	
       default:
       case BoundaryUndefined:
-	  if(verbose) fprintf(stderr,"Undefined Boundary\n");
+	  if(verbose) enzo::print(stderr, "Undefined Boundary\n");
 
       break;
 	
@@ -363,7 +363,7 @@ int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int Gri
     default:
 
     case BoundaryUndefined:
-	if(verbose) fprintf(stderr,"Undefined Boundary\n");
+	if(verbose) enzo::print(stderr, "Undefined Boundary\n");
       break;
 
     }

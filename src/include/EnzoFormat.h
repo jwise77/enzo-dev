@@ -162,18 +162,32 @@ inline std::string format_error_msg(
 namespace ENZO_FMT_NS {
 template <typename T>
 struct formatter<enzo::FullPrec<T>, char> {
+  int width = 0;
+  char align = '>';
+
   constexpr auto parse(format_parse_context &ctx) {
     auto it = ctx.begin();
-    if (it != ctx.end() && *it != '}') {
-      // Only default `{}` is expected for FullPrec; reject unknown format specs cleanly.
-      return it;
+    if (it != ctx.end() && (*it == '<' || *it == '>' || *it == '^')) {
+      align = *it++;
+    }
+    while (it != ctx.end() && *it >= '0' && *it <= '9') {
+      width = width * 10 + (*it - '0');
+      ++it;
     }
     return it;
   }
 
   template <typename FormatContext>
   auto format(const enzo::FullPrec<T> &v, FormatContext &ctx) const {
-    return format_to(ctx.out(), "{:.{}g}", v.value, enzo::pfloat_digits);
+    if (width <= 0) {
+      return format_to(ctx.out(), "{:.{}g}", v.value, enzo::pfloat_digits);
+    }
+    if (align == '<') {
+      return format_to(ctx.out(), "{:<{}.{}g}", v.value, width, enzo::pfloat_digits);
+    } else if (align == '^') {
+      return format_to(ctx.out(), "{:^{}.{}g}", v.value, width, enzo::pfloat_digits);
+    }
+    return format_to(ctx.out(), "{:>{}.{}g}", v.value, width, enzo::pfloat_digits);
   }
 };
 } // namespace ENZO_FMT_NS

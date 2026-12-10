@@ -76,7 +76,7 @@ int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
                &TimeUnits, &VelocityUnits, Time) == FAIL) {
-    fprintf(stderr, "Error in GetUnits.\n");
+    enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
   MassUnits = DensityUnits*POW(LengthUnits,3);
@@ -119,7 +119,7 @@ int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *fptr=fopen("MT.out","a");
-    fprintf(fptr,"Time, ClusterSMBHJetMdot, ClusterSMBHAccretionTime, and Total ClusterSMBHColdGasMass in Msun = %" GOUTSYM " %" ESYM " %" ESYM " %" ESYM "\n", Time, ClusterSMBHJetMdot, ClusterSMBHAccretionTime, ColdGasMassMsun);
+    enzo::print(fptr, "Time, ClusterSMBHJetMdot, ClusterSMBHAccretionTime, and Total ClusterSMBHColdGasMass in Msun = {} {:e} {:e} {:e}\n", enzo::full_prec(Time), ClusterSMBHJetMdot, ClusterSMBHAccretionTime, ColdGasMassMsun);
     fclose(fptr);
   }
   return SUCCESS;

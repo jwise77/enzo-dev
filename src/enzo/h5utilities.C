@@ -13,6 +13,7 @@
  *
  *********************************************************************/
 
+#include "EnzoFormat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
@@ -34,7 +35,7 @@
 
 int checkErr(int arg, const char* name, const bool callAssert) {
   if (arg<0) {
-    fprintf(stderr,"Error accessing %s. \n",name); 
+    enzo::print(stderr, "Error accessing {}. \n", name); 
     assert(!callAssert);
     return 1;
   }

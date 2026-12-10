@@ -64,7 +64,7 @@
 int gFLDSplit::ComputeRadiationIntegrals()
 {
 
-  if (debug)  printf("Entering gFLDSplit::ComputeRadiationIntegrals\n");
+  if (debug)  enzo::print("Entering gFLDSplit::ComputeRadiationIntegrals\n");
 
   // set necessary constants
   float nu0_HI = hnu0_HI*erg_eV/h_planck;       // ionization threshold of HI (hz)
@@ -105,10 +105,10 @@ int gFLDSplit::ComputeRadiationIntegrals()
     intSigESigHInu = this->CrossSections(nu_m,0) / nu_m;
 
     if (debug) {
-      printf("  Computed Radiation Integrals:\n");
-      printf("    intSigE          = %22.16e\n",intSigE);
-      printf("    intSigESigHI     = %22.16e\n",intSigESigHI);
-      printf("    intSigESigHInu   = %22.16e\n",intSigESigHInu);
+      enzo::print("  Computed Radiation Integrals:\n");
+      enzo::print("    intSigE          = {:22.16e}\n", intSigE);
+      enzo::print("    intSigESigHI     = {:22.16e}\n", intSigESigHI);
+      enzo::print("    intSigESigHInu   = {:22.16e}\n", intSigESigHInu);
     }
 
     // (integrals using sigHeI and sigHeII are zero at nu0_HI)
@@ -136,12 +136,12 @@ int gFLDSplit::ComputeRadiationIntegrals()
     intSigESigHeInu = this->CrossSections(nu_m,1) / nu_m;
 
     if (debug) {
-      printf("  Computed Radiation Integrals:\n");
-      printf("    intSigE          = %22.16e\n",intSigE);
-      printf("    intSigESigHI     = %22.16e\n",intSigESigHI);
-      printf("    intSigESigHInu   = %22.16e\n",intSigESigHInu);
-      printf("    intSigESigHeI    = %22.16e\n",intSigESigHeI);
-      printf("    intSigESigHeInu  = %22.16e\n",intSigESigHeInu);
+      enzo::print("  Computed Radiation Integrals:\n");
+      enzo::print("    intSigE          = {:22.16e}\n", intSigE);
+      enzo::print("    intSigESigHI     = {:22.16e}\n", intSigESigHI);
+      enzo::print("    intSigESigHInu   = {:22.16e}\n", intSigESigHInu);
+      enzo::print("    intSigESigHeI    = {:22.16e}\n", intSigESigHeI);
+      enzo::print("    intSigESigHeInu  = {:22.16e}\n", intSigESigHeInu);
     }
 
     // (integrals using sigHeII are zero at nu0_HeI)
@@ -175,14 +175,14 @@ int gFLDSplit::ComputeRadiationIntegrals()
     intSigESigHeIInu = this->CrossSections(nu_m,2) / nu_m;
 
     if (debug) {
-      printf("  Computed Radiation Integrals:\n");
-      printf("    intSigE          = %22.16e\n",intSigE);
-      printf("    intSigESigHI     = %22.16e\n",intSigESigHI);
-      printf("    intSigESigHInu   = %22.16e\n",intSigESigHInu);
-      printf("    intSigESigHeI    = %22.16e\n",intSigESigHeI);
-      printf("    intSigESigHeInu  = %22.16e\n",intSigESigHeInu);
-      printf("    intSigESigHeII   = %22.16e\n",intSigESigHeII);
-      printf("    intSigESigHeIInu = %22.16e\n",intSigESigHeIInu);
+      enzo::print("  Computed Radiation Integrals:\n");
+      enzo::print("    intSigE          = {:22.16e}\n", intSigE);
+      enzo::print("    intSigESigHI     = {:22.16e}\n", intSigESigHI);
+      enzo::print("    intSigESigHInu   = {:22.16e}\n", intSigESigHInu);
+      enzo::print("    intSigESigHeI    = {:22.16e}\n", intSigESigHeI);
+      enzo::print("    intSigESigHeInu  = {:22.16e}\n", intSigESigHeInu);
+      enzo::print("    intSigESigHeII   = {:22.16e}\n", intSigESigHeII);
+      enzo::print("    intSigESigHeIInu = {:22.16e}\n", intSigESigHeIInu);
     }
     return SUCCESS;
   }
@@ -203,10 +203,10 @@ int gFLDSplit::ComputeRadiationIntegrals()
     intSigESigHInu = this->CrossSections(nu_m,0) / nu_m;
 
     if (debug) {
-      printf("  Computed Radiation Integrals:\n");
-      printf("    intSigE          = %22.16e\n",intSigE);
-      printf("    intSigESigHI     = %22.16e\n",intSigESigHI);
-      printf("    intSigESigHInu   = %22.16e\n",intSigESigHInu);
+      enzo::print("  Computed Radiation Integrals:\n");
+      enzo::print("    intSigE          = {:22.16e}\n", intSigE);
+      enzo::print("    intSigESigHI     = {:22.16e}\n", intSigESigHI);
+      enzo::print("    intSigESigHInu   = {:22.16e}\n", intSigESigHInu);
     }
 
     // (integrals using sigHeI and sigHeII are zero at nu0_HI)
@@ -398,14 +398,14 @@ int gFLDSplit::ComputeRadiationIntegrals()
   
 
   if (debug) {
-    printf("  Computed Radiation Integrals:\n");
-    printf("    intSigE          = %22.16e\n",intSigE);
-    printf("    intSigESigHI     = %22.16e\n",intSigESigHI);
-    printf("    intSigESigHInu   = %22.16e\n",intSigESigHInu);
-    printf("    intSigESigHeI    = %22.16e\n",intSigESigHeI);
-    printf("    intSigESigHeInu  = %22.16e\n",intSigESigHeInu);
-    printf("    intSigESigHeII   = %22.16e\n",intSigESigHeII);
-    printf("    intSigESigHeIInu = %22.16e\n",intSigESigHeIInu);
+    enzo::print("  Computed Radiation Integrals:\n");
+    enzo::print("    intSigE          = {:22.16e}\n", intSigE);
+    enzo::print("    intSigESigHI     = {:22.16e}\n", intSigESigHI);
+    enzo::print("    intSigESigHInu   = {:22.16e}\n", intSigESigHInu);
+    enzo::print("    intSigESigHeI    = {:22.16e}\n", intSigESigHeI);
+    enzo::print("    intSigESigHeInu  = {:22.16e}\n", intSigESigHeInu);
+    enzo::print("    intSigESigHeII   = {:22.16e}\n", intSigESigHeII);
+    enzo::print("    intSigESigHeIInu = {:22.16e}\n", intSigESigHeIInu);
   }
 
   return SUCCESS;

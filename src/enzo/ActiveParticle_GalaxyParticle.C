@@ -86,14 +86,14 @@ int ActiveParticleType_GalaxyParticle::EvaluateFormation
   FILE *fptr;
   char line[MAX_LINE_LENGTH];
   char fname[20];
-  sprintf(fname, "gp%04" ISYM".txt", LevelCycleCount[0]);
+  enzo::format_to_buf(fname, "gp{:04d}.txt", LevelCycleCount[0]);
 
   if ((fptr = fopen(fname, "r")) == NULL) {
     //fprintf(stderr, "galaxy particle text file not found for this cycle.\n");
     return SUCCESS;
   }
 
-  float x, y, z, dens, radius, vx, vy, vz;
+  float x = 0.0, y = 0.0, z = 0.0, dens = 0.0, radius = 0.0, vx = 0.0, vy = 0.0, vz = 0.0;
 
   GalaxyParticleGrid *thisGrid =
     static_cast<GalaxyParticleGrid *>(thisgrid_orig);
@@ -102,8 +102,7 @@ int ActiveParticleType_GalaxyParticle::EvaluateFormation
   //float *tvel;
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    sscanf(line, "%" FSYM" %" FSYM" %" FSYM" %" FSYM" %" FSYM" %" FSYM" %" FSYM" %" FSYM,
-      &x, &y, &z, &vx, &vy, &vz, &dens, &radius);
+    enzo::scan_values(line, x, y, z, vx, vy, vz, dens, radius);
 
     // If this particle is outside this grid,
     // we don't do anything.
@@ -113,8 +112,7 @@ int ActiveParticleType_GalaxyParticle::EvaluateFormation
       continue;
     }
 
-    fprintf(stderr,"%" ISYM " %" ISYM " inserting particle %" FSYM" %" FSYM" %" FSYM" %" FSYM" %" FSYM"\n",
-        MyProcessorNumber, data.GridID, x, y, z, dens, radius);
+    enzo::print(stderr, "{} {} inserting particle {:f} {:f} {:f} {:f} {:f}\n", MyProcessorNumber, data.GridID, x, y, z, dens, radius);
 
 	// If no more room for particles, throw an ENZO_FAIL
 	if (data.NumberOfNewParticles >= data.MaxNumberOfNewParticles)

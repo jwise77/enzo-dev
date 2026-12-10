@@ -300,7 +300,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   int OutputNow = FALSE;
 
   char level_name[MAX_LINE_LENGTH];
-  sprintf(level_name, "Level_%02" ISYM, level);
+  enzo::format_to_buf(level_name, "Level_{:02d}", level);
     
   // Update lcaperf "level" attribute
 #ifdef USE_LCAPERF
@@ -322,7 +322,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Initialize the chaining mesh used in the FastSiblingLocator. */
 
-  if (dbx) fprintf(stderr, "EL: Initialize FSL \n"); 
+  if (dbx) enzo::print(stderr, "EL: Initialize FSL \n"); 
   SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
   SiblingGridListStorage[level] = SiblingList;
   CreateSiblingList(Grids, NumberOfGrids, SiblingList, StaticLevelZero,MetaData,level);
@@ -476,8 +476,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       ComputeDednerWaveSpeeds(MetaData, LevelArray, level, dt0);
 	
     if (debug1 && HydroMethod == MHD_RK && (MyProcessorNumber == ROOT_PROCESSOR)) 
-      fprintf(stderr, "wave speeds: timestep: %" GOUTSYM "  C_h: %" GSYM "  C_p: %" GSYM "\n ",
-	       dt0, C_h, C_p);
+      enzo::print(stderr, "wave speeds: timestep: {}  C_h: {:g}  C_p: {:g}\n ", enzo::full_prec(dt0), C_h, C_p);
     /* ------------------------------------------------------- */
     /* Prepare the density field (including particle density). */
 
@@ -499,7 +498,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     /* Compute stochastic force field via FFT from the spectrum. */
     if (DrivenFlowProfile) {
         if (ComputeStochasticForcing(MetaData, Grids, NumberOfGrids) == FAIL) {
-            fprintf(stderr, "Error in ComputeStochasticForcing.\n");
+            enzo::print(stderr, "Error in ComputeStochasticForcing.\n");
             return FAIL;
         }
     }
@@ -716,19 +715,19 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       if(CRModel){
         if(CRDiffusion == 1){ // isotropic diffusion                                                                               
           if(Grids[grid1]->GridData->ComputeCRDiffusion() == FAIL){
-            fprintf(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
+            enzo::print(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
             return FAIL;
           }
         }
         else if(CRDiffusion == 2){ // anisotripic diffusion                                                                        
           if(Grids[grid1]->GridData->ComputeAnisotropicCRDiffusion() == FAIL){
-            fprintf(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
+            enzo::print(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
             return FAIL;
           }
         }
         if(CRStreaming){ // cosmic ray streaming                                                                                   
           if(Grids[grid1]->GridData->ComputeCRStreaming() == FAIL){
-            fprintf(stderr, "Error in grid->ComputeCRStreaming .\n");
+            enzo::print(stderr, "Error in grid->ComputeCRStreaming .\n");
             return FAIL;
           }
         }
@@ -825,7 +824,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 #endif
           ,dt0,SiblingGridListStorage
 		      ) == FAIL) {
-	ENZO_VFAIL("Error in EvolveLevel (%" ISYM").\n", level)
+	ENZO_VFAIL_FMT("Error in EvolveLevel ({}).\n", level)
       }
     }
 
@@ -988,8 +987,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
  
     EXTRA_OUTPUT_MACRO(6, "After Subcycle Loop")
   if (debug)
-    fprintf(stdout, "EvolveLevel[%" ISYM"]: NumberOfSubCycles = %" ISYM" (%" ISYM" total, %" ISYM" sub)\n", 
-            level, cycle, LevelCycleCount[level], LevelSubCycleCount[level]);
+    enzo::print(stdout, "EvolveLevel[{}]: NumberOfSubCycles = {} ({} total, {} sub)\n", level, cycle, LevelCycleCount[level], LevelSubCycleCount[level]);
  
   /* If possible & desired, report on memory usage. */
  

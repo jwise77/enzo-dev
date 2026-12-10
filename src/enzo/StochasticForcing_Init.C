@@ -96,21 +96,7 @@ int StochasticForcing::Init(int my_spectral_rank,
     if (SpectralRank == 1) SolenoidalWeight = 0.0;
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-        printf("\n### STOCHASTIC FORCING CONFIG ###\n"
-"Spectral profile %" ISYM"\n"
-"Weight of solenoidal component %" FSYM"\n"
-"Alpha %" ISYM" %" ISYM" %" ISYM"\n"
-"Band width %" FSYM" %" FSYM" %" FSYM"\n"
-"Integral velocity %" FSYM" %" FSYM" %" FSYM"\n"
-"Integral length %" FSYM" %" FSYM" %" FSYM"\n"
-"Integral time %" FSYM" %" FSYM" %" FSYM"\n"
-"Autocorrelation time %" FSYM" %" FSYM" %" FSYM"\n\n",
-SpectProfile,SolenoidalWeight,
-alpha[0],alpha[1],alpha[2],BandWidth[0],BandWidth[1],BandWidth[2],
-IntgrVelocity[0],IntgrVelocity[1],IntgrVelocity[2],
-IntgrLength[0],IntgrLength[1],IntgrLength[2],
-IntgrTime[0],IntgrTime[1],IntgrTime[2],
-AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
+        enzo::print("\n### STOCHASTIC FORCING CONFIG ###\nSpectral profile {}\nWeight of solenoidal component {:f}\nAlpha {} {} {}\nBand width {:f} {:f} {:f}\nIntegral velocity {:f} {:f} {:f}\nIntegral length {:f} {:f} {:f}\nIntegral time {:f} {:f} {:f}\nAutocorrelation time {:f} {:f} {:f}\n\n", SpectProfile, SolenoidalWeight, alpha[0], alpha[1], alpha[2], BandWidth[0], BandWidth[1], BandWidth[2], IntgrVelocity[0], IntgrVelocity[1], IntgrVelocity[2], IntgrLength[0], IntgrLength[1], IntgrLength[2], IntgrTime[0], IntgrTime[1], IntgrTime[2], AutoCorrlTime[0], AutoCorrlTime[1], AutoCorrlTime[2]);
     }
     /* determine boundary indices of spectral domain */
 
@@ -135,7 +121,7 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-	if (debug) printf("Total number of stochastic forcing modes = %" ISYM"\n",NumModes);
+	if (debug) enzo::print("Total number of stochastic forcing modes = {}\n", NumModes);
 
 	/* determine forcing field amplitudes */
 
@@ -164,8 +150,8 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
 	    a1 = 1.0-BandWidth[0];
 	    a2 = 1.0+BandWidth[0];
 	    if (debug) {
-		    printf("i1 = %" ISYM", i2 = %" ISYM"\n",i1,i2);
-		    printf("a1 = %" FSYM", a2 = %" FSYM"\n\n",a1,a2);
+		    enzo::print("i1 = {}, i2 = {}\n", i1, i2);
+		    enzo::print("a1 = {:f}, a2 = {:f}\n\n", a1, a2);
 	    }
 
 	    /* compute amplitude factors for wave numbers within the interval [a1, a2] */
@@ -183,9 +169,9 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
             else Amplitude[0][i-1] = 0.0;
 		}
 		if (debug) {
-		    printf("i = %" ISYM", a = %" FSYM"\n",i,a);
-		    printf("x1 = %" FSYM", x2 = %" FSYM"\n",x1,x2);
-		    printf("n = %" ISYM", Amplitude = %" FSYM"\n",i-1,Amplitude[0][i-1]);
+		    enzo::print("i = {}, a = {:f}\n", i, a);
+		    enzo::print("x1 = {:f}, x2 = {:f}\n", x1, x2);
+		    enzo::print("n = {}, Amplitude = {:f}\n", i-1, Amplitude[0][i-1]);
 		}
 	    }
 
@@ -206,12 +192,7 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
 		    g2 = a2/b2; g2 *= g2;
 		}
         
-		if (debug) {printf("\n"
-		    "j1 = %" ISYM", j2 = %" ISYM"\n"
-		    "b1 = %" FSYM", b2 = %" FSYM"\n"
-		    "f1 = %" FSYM", f2 = %" FSYM"\n"
-		    "g1 = %" FSYM", g2 = %" FSYM"\n\n",
-            j1,j2,b1,b2,f1,f2,g1,g2);
+		if (debug) {enzo::print("\nj1 = {}, j2 = {}\nb1 = {:f}, b2 = {:f}\nf1 = {:f}, f2 = {:f}\ng1 = {:f}, g2 = {:f}\n\n", j1, j2, b1, b2, f1, f2, g1, g2);
 		}
 
 		/* compute amplitude factors for wave numbers bounded by the
@@ -234,11 +215,7 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
 			}
             
 			if (debug) {
-                printf(
-			    "i = %" ISYM", a = %" FSYM", j = %" ISYM", b = %" FSYM"\n"
-			    "x1 = %" FSYM", x2 = %" FSYM"\n"
-			    "n = %" ISYM", Amplitude = %" FSYM"\n",
-                i,a,j,b,x1,x2,n,Amplitude[0][n]);
+                enzo::print("i = {}, a = {:f}, j = {}, b = {:f}\nx1 = {:f}, x2 = {:f}\nn = {}, Amplitude = {:f}\n", i, a, j, b, x1, x2, n, Amplitude[0][n]);
 			}
             
 			++n;
@@ -260,8 +237,7 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
 		    }
             
 		    if (debug) {
-                printf("\nc1 = %" FSYM", c2 = %" FSYM"\nh1 = %" FSYM", h2 = %" FSYM"\n\n",
-                    c1,c2,h1,h2);
+                enzo::print("\nc1 = {:f}, c2 = {:f}\nh1 = {:f}, h2 = {:f}\n\n", c1, c2, h1, h2);
 		    }
 		    
 		    /* compute amplitude factors for wave numbers bounded by the
@@ -285,11 +261,7 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
 				}
                 
 				if (debug) {
-                    printf(
-    			    "i = %" ISYM", a = %" FSYM", j = %" ISYM", b = %" FSYM", k = %" ISYM
-    			    ", c = %" FSYM", x1 = %" FSYM", x2 = %" FSYM"\n"
-    			    "n = %" ISYM", Amplitude = %" FSYM"\n",
-                    i,a,j,b,k,c,x1,x2,n,Amplitude[0][n]);
+                    enzo::print("i = {}, a = {:f}, j = {}, b = {:f}, k = {}, c = {:f}, x1 = {:f}, x2 = {:f}\nn = {}, Amplitude = {:f}\n", i, a, j, b, k, c, x1, x2, n, Amplitude[0][n]);
 				}
                 
 				++n;
@@ -320,7 +292,7 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
 	    if (SpectralRank > 2) Amplitude[2][n] = Amplitude[1][n];
 	    //if (debug) cout << n << "   " << Amplitude[0][n] << " " << mask[n] << "\n";
 	}	    	    
-	printf("Number of non-zero stochastic forcing modes = %" ISYM"\n",NumNonZeroModes);
+	enzo::print("Number of non-zero stochastic forcing modes = {}\n", NumNonZeroModes);
 	
 	if (NumNonZeroModes == 0) return FAIL;
 	
@@ -360,8 +332,7 @@ AutoCorrlTime[0],AutoCorrlTime[1],AutoCorrlTime[2]);
 	for (int n = 0; n < NumModes; n++)
 	    if (mask[n]) ++NumNonZeroModes;
 	if (debug) 
-        printf("Number of non-zero stochastic forcing modes = %" ISYM", proc # %" ISYM"\n",
-            NumNonZeroModes, MyProcessorNumber);
+        enzo::print("Number of non-zero stochastic forcing modes = {}, proc # {}\n", NumNonZeroModes, MyProcessorNumber);
     }
 
     /* allocate memory for the forcing spectrum and set inital random deviates */

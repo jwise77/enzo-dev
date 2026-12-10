@@ -95,8 +95,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level,
 	  GridData->ReturnTimeStep();
       
       if (debug)
-	fprintf(stdout, "CallFLD: level %" ISYM", dtFLD = %g\n",
-		level, MetaData->dtFLD);
+	enzo::print(stdout, "CallFLD: level {}, dtFLD = {:g}\n", level, MetaData->dtFLD);
       
       /* Construct emissivity field on each root grid from the star
 	 particles (objects) */
@@ -168,8 +167,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level,
 	  GridData->ReturnTimeStep();
       
       if (debug)
-	fprintf(stdout, "CallFLD: level %" ISYM", dtFLD = %g\n",
-		level, MetaData->dtFLD);
+	enzo::print(stdout, "CallFLD: level {}, dtFLD = {:g}\n", level, MetaData->dtFLD);
 
       
       // Construct emissivity field on grid from star particles (Geoffrey?)

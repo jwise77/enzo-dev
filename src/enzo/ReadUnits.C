@@ -40,18 +40,17 @@ int ReadUnits(FILE *fptr)
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
 
     /* read parameters */
-    sscanf(line, "MassUnits = %lf", &GlobalMassUnits);
-    sscanf(line, "DensityUnits = %" FSYM, &GlobalDensityUnits);
-    sscanf(line, "LengthUnits = %" FSYM, &GlobalLengthUnits);
-    sscanf(line, "TimeUnits = %" FSYM, &GlobalTimeUnits);
+    enzo::read_param(line, "MassUnits", GlobalMassUnits);
+    enzo::read_param(line, "DensityUnits", GlobalDensityUnits);
+    enzo::read_param(line, "LengthUnits", GlobalLengthUnits);
+    enzo::read_param(line, "TimeUnits", GlobalTimeUnits);
   }
 
   /* If both mass and density units specified, use only mass and print warning */
 
   if (GlobalDensityUnits != 1.0 && GlobalMassUnits != 1.0) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "Warning! Density and Mass units are both defined. "
-	      "Using only MassUnits.\n");
+      enzo::print(stderr, "Warning! Density and Mass units are both defined. Using only MassUnits.\n");
     GlobalDensityUnits = 1.0;
   }
 
@@ -69,21 +68,18 @@ int ReadUnits(FILE *fptr)
     if(SelfGravity) {
       GlobalTimeUnits =  1/sqrt(GravConst*GlobalDensityUnits);
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	fprintf(stderr, "****** ReadUnits: Set Time Units based on Density Units "
-		"u_t = 1./sqrt(G u_rho).\n");
+	enzo::print(stderr, "****** ReadUnits: Set Time Units based on Density Units u_t = 1./sqrt(G u_rho).\n");
     }
     else {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-	fprintf(stderr, "****** Warning! TimeUnits = 1.0 at the moment! \n");      
-	fprintf(stderr, "****** You have to choose your own TimeUnits when SelfGravity = 0.\n");      
+	enzo::print(stderr, "****** Warning! TimeUnits = 1.0 at the moment! \n");      
+	enzo::print(stderr, "****** You have to choose your own TimeUnits when SelfGravity = 0.\n");      
       }
     }
   }
 
   if (debug)
-    fprintf(stderr,"****** ReadUnits:  %e %e %e %e *******\n",
-	    GlobalMassUnits, GlobalDensityUnits, GlobalLengthUnits,
-	    GlobalTimeUnits);
+    enzo::print(stderr, "****** ReadUnits:  {:e} {:e} {:e} {:e} *******\n", GlobalMassUnits, GlobalDensityUnits, GlobalLengthUnits, GlobalTimeUnits);
 
   return SUCCESS;
 }

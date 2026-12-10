@@ -28,7 +28,7 @@ Eint64 FreeRealMem( char *node )
 
 #ifdef SEABORG
     sscanf(node, "s%5d", &node_number);
-    fprintf(stderr, "Seaborg Node %s number %" ISYM "\n", node, node_number);
+    enzo::print(stderr, "Seaborg Node {} number {}\n", node, node_number);
 
     if ( 701 <= node_number && node_number <= 713 ) {
       def_mem = (Eint64)(56.0);
@@ -45,7 +45,7 @@ Eint64 FreeRealMem( char *node )
 
 #ifdef DATASTAR
     sscanf(node, "ds%3d", &node_number);
-    fprintf(stderr, "DataStar Node %s number %" ISYM "\n", node, node_number);
+    enzo::print(stderr, "DataStar Node {} number {}\n", node, node_number);
 
     if ( 4 <= node_number && node_number <= 11 ) {
       def_mem = (Eint64)(120.0);
@@ -61,7 +61,7 @@ Eint64 FreeRealMem( char *node )
 #endif
 
   def_mem = def_mem * 1024.0;
-  fprintf(stderr,"Default node memory on node %s [%" ISYM "] is %" ISYM" MBytes\n", node, node_number, def_mem);
+  enzo::print(stderr, "Default node memory on node {} [{}] is {} MBytes\n", node, node_number, def_mem);
 
   ok = 0;
 
@@ -70,7 +70,7 @@ Eint64 FreeRealMem( char *node )
   queryObject = ll_query(MACHINES); 
 
   if (!queryObject) {
-    fprintf(stderr, "Query MACHINES: ll_query() returns NULL.\n");
+    enzo::print(stderr, "Query MACHINES: ll_query() returns NULL.\n");
     freemem = def_mem;
     return(freemem);
   }
@@ -86,7 +86,7 @@ Eint64 FreeRealMem( char *node )
   rc = ll_set_request(queryObject, QUERY_HOST, nodelist, ALL_DATA);
 
   if (rc) {
-    fprintf(stderr, "Query MACHINES: ll_set_request() return code is non-zero.\n");
+    enzo::print(stderr, "Query MACHINES: ll_set_request() return code is non-zero.\n");
     freemem = def_mem;
     return(freemem);
   }
@@ -98,7 +98,7 @@ Eint64 FreeRealMem( char *node )
   rc = ll_get_data(job, LL_MachineFreeRealMemory64, &free);
 
   if (rc) {
-    fprintf(stderr, "Get data: ll_get_data() return code is non-zero: %" ISYM "\n", rc);
+    enzo::print(stderr, "Get data: ll_get_data() return code is non-zero: {}\n", rc);
     freemem = def_mem;
     return(freemem);
   }
@@ -135,7 +135,7 @@ Eint64 FreeRealMem( char *node )
 
 #ifdef SEABORG
     sscanf(node, "s%5d", &node_number);
-    fprintf(stderr, "Seaborg Node %s number %" ISYM "\n", node, node_number);
+    enzo::print(stderr, "Seaborg Node {} number {}\n", node, node_number);
 
     if ( 701 <= node_number && node_number <= 713 ) {
       def_mem = (Eint64)(56.0);
@@ -152,7 +152,7 @@ Eint64 FreeRealMem( char *node )
 
 #ifdef DATASTAR
     sscanf(node, "ds%3d", &node_number);
-    fprintf(stderr, "DataStarNode %s number %" ISYM "\n", node, node_number);
+    enzo::print(stderr, "DataStarNode {} number {}\n", node, node_number);
 
     if ( 4 <= node_number && node_number <= 11 ) {
       def_mem = (Eint64)(120.0);
@@ -168,7 +168,7 @@ Eint64 FreeRealMem( char *node )
 #endif
 
   def_mem = def_mem * 1024.0;
-  fprintf(stderr,"Default node memory on node %s [%" ISYM "] is %" ISYM" MBytes\n", node, node_number, def_mem);
+  enzo::print(stderr, "Default node memory on node {} [{}] is {} MBytes\n", node, node_number, def_mem);
 
   freemem = def_mem;
 
@@ -189,7 +189,7 @@ Eint64 FreeRealMem( char *node )
 
   Eint64 freemem;
 
-  fprintf(stderr, "Error in FreeRealMem - the TASKMAP macro is not defined! Default to 12.0 GBytes.\n");
+  enzo::print(stderr, "Error in FreeRealMem - the TASKMAP macro is not defined! Default to 12.0 GBytes.\n");
 
   freemem = (Eint64)(12.0*1024.0); /* minimum memory on DataStar */
 

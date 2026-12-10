@@ -132,7 +132,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   */
 
   if (traceMPI) 
-    fprintf(tracePtr, "PrepareDensityField: Enter DepositParticleMassField (Send)\n");
+    enzo::print(tracePtr, "PrepareDensityField: Enter DepositParticleMassField (Send)\n");
 
 #ifdef FORCE_MSG_PROGRESS 
   CommunicationBarrier();
@@ -156,8 +156,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
 #endif
 
     if (traceMPI) 
-      fprintf(tracePtr, "PrepareDensityField: Enter DepositParticleMassField"
-	      " (Receive)\n");
+      enzo::print(tracePtr, "PrepareDensityField: Enter DepositParticleMassField (Receive)\n");
  
     /* Next, send data and process grids on the same processor. */
 
@@ -186,8 +185,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   /*   This is now split into two section. */
  
   if (traceMPI) 
-    fprintf(tracePtr, "PrepareDensityField: P(%" ISYM"): PGMF1 (send)\n", 
-	    MyProcessorNumber);
+    enzo::print(tracePtr, "PrepareDensityField: P({}): PGMF1 (send)\n", MyProcessorNumber);
  
   TIME_MSG("PrepareGravitatingMassField1");
   LCAPERF_START("PrepareGravitatingMassField1");
@@ -223,8 +221,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
 #endif
 
   if (traceMPI) 
-    fprintf(tracePtr, "PrepareDensityField: P(%" ISYM"): PGMF2 (receive)\n", 
-	    MyProcessorNumber);
+    enzo::print(tracePtr, "PrepareDensityField: P({}): PGMF2 (receive)\n", MyProcessorNumber);
  
   TIME_MSG("PrepareGravitatingMassField2");
   LCAPERF_START("PrepareGravitatingMassField2a");
@@ -312,8 +309,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   //  if (level > 0)
  
   if (traceMPI) 
-    fprintf(tracePtr, "PrepareDensityField: P(%" ISYM"): COMF1 (send)\n", 
-	    MyProcessorNumber);
+    enzo::print(tracePtr, "PrepareDensityField: P({}): COMF1 (send)\n", MyProcessorNumber);
  
   TIME_MSG("CopyOverlappingMassField");
   LCAPERF_START("CopyOverlappingMassField");
@@ -393,8 +389,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
     LCAPERF_START("ComputePotentialFieldLevelZero");
     TIMER_START("ComputePotentialFieldLevelZero");
     if (traceMPI) 
-      fprintf(tracePtr, "PrepareDensityField: P(%" ISYM"): CPFLZero "
-	      "(send-receive)\n", MyProcessorNumber);
+      enzo::print(tracePtr, "PrepareDensityField: P({}): CPFLZero (send-receive)\n", MyProcessorNumber);
 #ifdef FAST_SIB
     ComputePotentialFieldLevelZero(MetaData, SiblingList,
 				   Grids, NumberOfGrids);
@@ -425,7 +420,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
 	  Grids[grid1]->GridData->CopyPotentialToBaryonField();
       }
  
-      if (traceMPI) fprintf(tracePtr, "ITPOT post-recv\n");
+      if (traceMPI) enzo::print(tracePtr, "ITPOT post-recv\n");
 	
 #ifdef FORCE_MSG_PROGRESS 
       CommunicationBarrier();
@@ -479,7 +474,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
 	CommunicationBarrier();
 #endif
 
-	if (traceMPI) fprintf(tracePtr, "ITPOT send\n");
+	if (traceMPI) enzo::print(tracePtr, "ITPOT send\n");
  
 	CommunicationDirection = COMMUNICATION_SEND;
 

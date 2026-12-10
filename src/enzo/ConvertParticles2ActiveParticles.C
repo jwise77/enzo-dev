@@ -126,7 +126,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
 #ifdef TRANSFER
   if (RadiativeTransferInitialize(ParameterFile, *TopGrid, MetaData, Exterior, 
 				  ImplicitSolver, LevelArray) == FAIL) {
-    fprintf(stderr, "Error in RadiativeTransferInitialize.\n");
+    enzo::print(stderr, "Error in RadiativeTransferInitialize.\n");
     my_exit(EXIT_FAILURE);
   }
 #endif
@@ -157,7 +157,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
     RMasterarray[i] = Masterarray[i];
 #endif
   if(MyProcessorNumber == ROOT_PROCESSOR)
-    printf("%s: Number of particles found = %" ISYM "\n", __FUNCTION__, global_active_particles);
+    enzo::print("{}: Number of particles found = {}\n", __FUNCTION__, global_active_particles);
 
 #if DEBUG
   /* Now lets collect up the active particle types */
@@ -208,7 +208,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
   GlobalTotalNumberOfNewParticles = TotalNumberOfNewParticles;
 #endif
   if(GlobalTotalNumberOfNewParticles && MyProcessorNumber == ROOT_PROCESSOR)
-    printf("%s: TotalNumberOfNewParticles = %" ISYM "\n", __FUNCTION__, GlobalTotalNumberOfNewParticles);
+    enzo::print("{}: TotalNumberOfNewParticles = {}\n", __FUNCTION__, GlobalTotalNumberOfNewParticles);
   /* 
    * The new active particle types have now been created and the star objects destroyed.
    * Write the particles and active particles back to disk
@@ -254,7 +254,7 @@ void CollectParticleTypes(char **active_particle_types, int global_active_partic
  
   for(int i=0; i<global_active_particles*my_gsize; i++) {
     if(MyProcessorNumber == 75) {
-      printf("P%" ISYM ": ap_types[%" ISYM "] = %s\n", MyProcessorNumber, i, ap_types[i]);
+      enzo::print("P{}: ap_types[{}] = {}\n", MyProcessorNumber, i, ap_types[i]);
     }
   }
   return;
@@ -269,7 +269,7 @@ void CollectParticleTypes(char **active_particle_types, int global_active_partic
 	if(strcmp(active_particle_types[j], ap_types2[i]) == 0)
 	  continue;
       }
-      printf("Populating array with %s\n", ap_types2[i]);
+      enzo::print("Populating array with {}\n", ap_types2[i]);
       strcpy(active_particle_types[k++], ap_types2[i]);
     // fprintf(stdout, "P%" ISYM ": Enabling particle type[%" ISYM "] =  %s\n", MyProcessorNumber, i, active_particle_types[i]); fflush(stdout);
     //MPI_Barrier(MPI_COMM_WORLD);

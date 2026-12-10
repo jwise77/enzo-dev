@@ -269,8 +269,7 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
   /* Quick error check. */
  
   if (NumberOfOutRegions != NumberOfGreensRegions) {
-    ENZO_VFAIL("OutRegion(%" ISYM") != GreensRegion(%" ISYM")\n", NumberOfOutRegions,
-	    NumberOfGreensRegions)
+    ENZO_VFAIL_FMT("OutRegion({}) != GreensRegion({})\n", NumberOfOutRegions, NumberOfGreensRegions)
   }
  
   /* Compute coefficient for Greens function. */

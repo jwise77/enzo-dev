@@ -78,16 +78,16 @@ int WriteTracerParticleData(char *basename, int dumpnumber,
   /* Create output filename */
  
   strcpy(name, basename);
-  sprintf(id, "%-" ISYM, MyProcessorNumber);  /* create processor # */
+  enzo::format_to_buf(id, "{:<d}", MyProcessorNumber);  /* create processor # */
   strcat(name, id);
  
   if (debug)
-    printf("WriteTracerParticleData: writing file %s.\n", name);
+    enzo::print("WriteTracerParticleData: writing file {}.\n", name);
  
   /* Open file. */
  
   if ((fptr = fopen(name, "ab")) == NULL) {
-    ENZO_VFAIL("Error opening output file %s\n", name)
+    ENZO_VFAIL_FMT("Error opening output file {}\n", name)
   }
  
   /* Output header information to the file :

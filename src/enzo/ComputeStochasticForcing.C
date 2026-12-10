@@ -38,7 +38,7 @@ int ComputeStochasticForcing(TopGridData *MetaData,
       if (debug) cout << "ComputeStochasticForcing: computing force field for grid " << grid << endl;
       for (int dim = 0; dim < MetaData->TopGridRank; dim++)
       if (Grids[grid]->GridData->FTStochasticForcing(dim) == FAIL) {
-          fprintf(stderr, "Error in grid->FTStochasticForcing\n");
+          enzo::print(stderr, "Error in grid->FTStochasticForcing\n");
           return FAIL;
       }
   }

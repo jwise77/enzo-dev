@@ -101,12 +101,12 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
 #ifdef UNUSED
   if (MyProcessorNumber == ROOT_PROCESSOR)
     for (grid = 0; grid < NumberOfGrids; grid++) {
-      fprintf(stdout, "PartialParticleCount[%" ISYM "] = %" ISYM "\n", grid, PartialParticleCount[grid]); 
-      fprintf(stdout, "TotalParticleCount[%" ISYM "]   = %" ISYM "\n", grid, TotalParticleCount[grid]);
-      fprintf(stdout, "PartialStarParticleCount[%" ISYM "] = %" ISYM "\n", grid, PartialStarParticleCount[grid]); 
-      fprintf(stdout, "TotalStarParticleCount[%" ISYM "]   = %" ISYM "\n", grid, TotalStarParticleCount[grid]);
+      enzo::print(stdout, "PartialParticleCount[{}] = {}\n", grid, PartialParticleCount[grid]); 
+      enzo::print(stdout, "TotalParticleCount[{}]   = {}\n", grid, TotalParticleCount[grid]);
+      enzo::print(stdout, "PartialStarParticleCount[{}] = {}\n", grid, PartialStarParticleCount[grid]); 
+      enzo::print(stdout, "TotalStarParticleCount[{}]   = {}\n", grid, TotalStarParticleCount[grid]);
       //fprintf(stdout, "TotalParticleCountPrevious[%" ISYM "]   = %" ISYM "\n", grid, TotalParticleCountPrevious[grid]);
-      fprintf(stdout, "TotalStarParticleCountPrevious[%" ISYM "]   = %" ISYM "\n\n", grid, TotalStarParticleCountPrevious[grid]);
+      enzo::print(stdout, "TotalStarParticleCountPrevious[{}]   = {}\n\n", grid, TotalStarParticleCountPrevious[grid]);
     }
 #endif
 
@@ -153,10 +153,10 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
   }
 
 #ifdef UNUSED
-  fprintf(stdout, "\nin CUSPC.C \n", MetaData->NumberOfParticles); 
-  fprintf(stdout, "MetaData->NumberOfParticles = %" ISYM "\n", MetaData->NumberOfParticles); 
-  fprintf(stdout, "NumberOfStarParticles now = %" ISYM "\n", NumberOfStarParticles);
-  fprintf(stdout, "NumberOfOtherParticles now = %" ISYM "\n", NumberOfOtherParticles);
+  enzo::print(stdout, "\nin CUSPC.C {}\n", MetaData->NumberOfParticles); 
+  enzo::print(stdout, "MetaData->NumberOfParticles = {}\n", MetaData->NumberOfParticles); 
+  enzo::print(stdout, "NumberOfStarParticles now = {}\n", NumberOfStarParticles);
+  enzo::print(stdout, "NumberOfOtherParticles now = {}\n", NumberOfOtherParticles);
 #endif
 
   /* Clean up. */

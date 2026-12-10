@@ -107,7 +107,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
       GridStartIndex[dim] = 0;
       GridEndIndex[dim] = 0;
     }
-    if (fscanf(fptr, "GridRank = %" ISYM"\n", &GridRank) != 1) {
+    if (enzo::fscan_param_line(fptr, "GridRank", GridRank) != 1) {
             ENZO_FAIL("Error reading GridRank.");
     }
  
@@ -143,22 +143,22 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
             ENZO_FAIL("Error reading GridRightEdge.");
     }
  
-    if (fscanf(fptr, "Time = %" PSYM"\n", &Time) != 1) {
+    if (enzo::fscan_param_line(fptr, "Time", Time) != 1) {
             ENZO_FAIL("Error reading Time.");
     }
     if (ReadEverything == TRUE && 
-       (fscanf(fptr, "OldTime = %" PSYM"\n", &OldTime) != 1)) {
+       (enzo::fscan_param_line(fptr, "OldTime", OldTime) != 1)) {
             ENZO_FAIL("Error reading OldTime.");
     }
  
-    if (fscanf(fptr, "SubgridsAreStatic = %" ISYM"\n", &SubgridsAreStatic) != 1) {
+    if (enzo::fscan_param_line(fptr, "SubgridsAreStatic", SubgridsAreStatic) != 1) {
             ENZO_FAIL("Error reading SubgridsAreStatic.");
     }
  
     /* Read baryon field quantities. */
  
-    if (fscanf(fptr, "NumberOfBaryonFields = %" ISYM"\n",
-	       &NumberOfBaryonFields) != 1) {
+    if (enzo::fscan_param_line(fptr, "NumberOfBaryonFields",
+			       NumberOfBaryonFields) != 1) {
             ENZO_FAIL("Error reading NumberOfBaryonFields.");
     }
     if (NumberOfBaryonFields > 0) {
@@ -171,21 +171,21 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
  
       fgetpos(fptr, &BaryonFileNamePosition); //AK
  
-      if (fscanf(fptr, "BaryonFileName = %s\n", procfilename) != 1) {
+      if (enzo::fscan_param_str(fptr, "BaryonFileName", procfilename, MAX_LINE_LENGTH) != 1) {
 		ENZO_FAIL("Error reading BaryonFileName.");
       }
 
       // Read in hydro parameters but set to NULL since these should
       // come from the simulation parameter file.
-      fscanf(fptr, "CourantSafetyNumber    = %*s\n");
-      fscanf(fptr, "PPMFlatteningParameter = %*s\n");
-      fscanf(fptr, "PPMDiffusionParameter  = %*s\n");
-      fscanf(fptr, "PPMSteepeningParameter = %*s\n");
+      enzo::fscan_param_str(fptr, "CourantSafetyNumber", unused_string, MAX_LINE_LENGTH);
+      enzo::fscan_param_str(fptr, "PPMFlatteningParameter", unused_string, MAX_LINE_LENGTH);
+      enzo::fscan_param_str(fptr, "PPMDiffusionParameter", unused_string, MAX_LINE_LENGTH);
+      enzo::fscan_param_str(fptr, "PPMSteepeningParameter", unused_string, MAX_LINE_LENGTH);
     }
 
     /* 3) Read particle info */
  
-    if (fscanf(fptr, "NumberOfParticles = %" ISYM"\n", &NumberOfParticles) != 1) {
+    if (enzo::fscan_param_line(fptr, "NumberOfParticles", NumberOfParticles) != 1) {
             ENZO_FAIL("error reading NumberOfParticles.");
     }
 
@@ -194,7 +194,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
        need to be read (but which are not currently used).  If fscanf does not return 1 this particular line 
        doesn't have any active particle information in it, and thus we have to manually set NumberOfActiveParticles
        to zero. */
-    if (fscanf(fptr, "NumberOfActiveParticles = %" ISYM"\n", &NumberOfActiveParticles) == 1) {
+    if (enzo::fscan_param_line(fptr, "NumberOfActiveParticles", NumberOfActiveParticles) == 1) {
       // read but unused
       fgets(unused_string, MAX_LINE_LENGTH, fptr);
       fgets(unused_string, MAX_LINE_LENGTH, fptr);
@@ -207,7 +207,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
  
       /* Read particle file name. */
     
-      if (fscanf(fptr, "ParticleFileName = %s\n", procfilename) != 1) {
+      if (enzo::fscan_param_str(fptr, "ParticleFileName", procfilename, MAX_LINE_LENGTH) != 1) {
 		ENZO_FAIL("Error reading ParticleFileName.");
       }
     }
@@ -217,7 +217,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     if (SelfGravity) {
       // Don't fail if not there because self-gravity may be turned on during restart. In that 
       // case, we set the gravity boundary in Group_ReadDataHierarchy().
-      fscanf(fptr, "GravityBoundaryType = %" ISYM"\n",&GravityBoundaryType);
+      enzo::fscan_param_line(fptr, "GravityBoundaryType", GravityBoundaryType);
     }
 
     // If HierarchyFile has different Ghostzones (which should be a parameter not a macro ...)
@@ -225,13 +225,12 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     int ghosts =NumberOfGhostZones;
     if (GridStartIndex[0] != ghosts)  {
 	if (GridID < 2)
-     fprintf(stderr,"Grid_Group_ReadGrid: Adjusting Ghostzones which in the hierarchy file did not match the selected HydroMethod.\n");
+     enzo::print(stderr, "Grid_Group_ReadGrid: Adjusting Ghostzones which in the hierarchy file did not match the selected HydroMethod.\n");
       for (int dim=0; dim < GridRank; dim++) {
 	GridDimension[dim]  = GridEndIndex[dim]-GridStartIndex[dim]+1+2*ghosts;
 	GridStartIndex[dim] = ghosts;
 	GridEndIndex[dim]   = GridStartIndex[dim]+GridDimension[dim]-1-2*ghosts;
-	 if (GridID < 2) fprintf(stderr, "dim: GridStart,GridEnd,GridDim:  %" ISYM ": %" ISYM " %" ISYM " %" ISYM "\n",
-				  dim, GridStartIndex[dim], GridEndIndex[dim], GridDimension[dim]);
+	 if (GridID < 2) enzo::print(stderr, "dim: GridStart,GridEnd,GridDim:  {}: {} {} {}\n", dim, GridStartIndex[dim], GridEndIndex[dim], GridDimension[dim]);
       }
     }
 
@@ -243,7 +242,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     strcpy(procfilename, DataFilename);
   }
 
-  snprintf(name, MAX_LINE_LENGTH-1, "/Grid%" GROUP_TAG_FORMAT"" ISYM, GridID);
+  enzo::format_to_buf(name, MAX_LINE_LENGTH-1, "/Grid{:08d}", GridID);
 
   if (UseMHDCT) {
       //
@@ -259,11 +258,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
     file_id = H5Fopen(procfilename,  H5F_ACC_RDONLY, H5P_DEFAULT);
-    if( file_id == h5_error ) ENZO_VFAIL("Error opening %s", procfilename)
+    if( file_id == h5_error ) ENZO_VFAIL_FMT("Error opening {}", procfilename)
 #endif
  
     group_id = H5Gopen(file_id, name);
-    if( group_id == h5_error )ENZO_VFAIL("Error opening group %s", name)
+    if( group_id == h5_error )ENZO_VFAIL_FMT("Error opening group {}", name)
  
     /* fill in ActiveDim for dims up to 3d */
  
@@ -387,8 +386,8 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     /* if we restart from a different solvers output without a Phi Field create here and set to zero */
     int PhiNum; 
     if ((PhiNum = FindField(PhiField, FieldType, NumberOfBaryonFields)) < 0) {
-      fprintf(stderr, "Starting with Dedner MHD method with no Phi field. \n");
-      fprintf(stderr, "Adding it in Grid_ReadGrid.C \n");
+      enzo::print(stderr, "Starting with Dedner MHD method with no Phi field. \n");
+      enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
       const char *PhiName = "Phi";
       PhiNum = NumberOfBaryonFields;
       int PhiToAdd = PhiField;
@@ -400,8 +399,8 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     if (UsePoissonDivergenceCleaning) {
       int Phi_pNum; 
       if ((Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields)) < 0) {
-        fprintf(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
-        fprintf(stderr, "Adding it in Grid_ReadGrid.C \n");
+        enzo::print(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
+        enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
         const char *Phi_pName = "Phi_p";
         Phi_pNum = NumberOfBaryonFields;
         int Phi_pToAdd = Phi_pField;
@@ -423,7 +422,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
       this->AddFields(&GravToAdd, 1);
       if (DataLabel[GravNum] == NULL) {
         if (debug)
-          fprintf(stdout, "Adding Grav_Potential field.\n");
+          enzo::print(stdout, "Adding Grav_Potential field.\n");
         DataLabel[GravNum] = GPotName;
       }
     }
@@ -444,11 +443,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
  
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT 
       file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if( file_id == h5_error )ENZO_VFAIL("Error opening file %s", name)
+      if( file_id == h5_error )ENZO_VFAIL_FMT("Error opening file {}", name)
 #endif
  
       group_id = H5Gopen(file_id, name);
-      if( group_id == h5_error )ENZO_VFAIL("Error opening group %s", name)
+      if( group_id == h5_error )ENZO_VFAIL_FMT("Error opening group {}", name)
  
     } // end: if (group_id < 0)
  
@@ -501,7 +500,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 	abs_type = ABS(ParticleType[i]);
         if (abs_type < PARTICLE_TYPE_GAS ||
             abs_type > NUM_PARTICLE_TYPES-1) {
-          ENZO_VFAIL("file: %s: particle %" ISYM" has unknown type %" ISYM"\n", name, i, ParticleType[i])
+          ENZO_VFAIL_FMT("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
         }
       }
  
@@ -556,11 +555,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
       file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if( file_id == h5_error )ENZO_VFAIL("Error opening file %s", name)
+      if( file_id == h5_error )ENZO_VFAIL_FMT("Error opening file {}", name)
 #endif
 
       group_id = H5Gopen(file_id, name);
-      if( group_id == h5_error )ENZO_VFAIL("Error opening group %s", name)
+      if( group_id == h5_error )ENZO_VFAIL_FMT("Error opening group {}", name)
 
     }
 
@@ -636,16 +635,16 @@ int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group,
   if( file_dsp_id == h5_error ){ENZO_FAIL("Error creating file dataspace");}
 
   dset_id =  H5Dopen(group, name);
-  if( dset_id == h5_error )ENZO_VFAIL("Error opening %s", name)
+  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error opening {}", name)
 
   H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) read_to);
-  if( dset_id == h5_error )ENZO_VFAIL("Error reading %s", name)
+  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error reading {}", name)
 
   H5Sclose(file_dsp_id);
-  if( dset_id == h5_error )ENZO_VFAIL("Error closing dataspace %s", name)
+  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error closing dataspace {}", name)
 
   H5Dclose(dset_id);
-  if( dset_id == h5_error )ENZO_VFAIL("Error closing %s", name)
+  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error closing {}", name)
 
   if(copy_back_active == TRUE) {
     /* copy active region into whole grid */
@@ -696,9 +695,9 @@ int grid::ReadAllFluxes(hid_t grid_node)
   if(flux_group == h5_error) ENZO_FAIL("Can't open Fluxes group");
 
   for(i = 0; i < this->NumberOfSubgrids; i++) {
-    snprintf(name, 254, "Subgrid%08" ISYM, i);
+    enzo::format_to_buf(name, 254, "Subgrid{:08d}", i);
     subgrid_group = H5Gopen(flux_group, name);
-    if(subgrid_group == h5_error)ENZO_VFAIL("IO Problem opening %s", name)
+    if(subgrid_group == h5_error)ENZO_VFAIL_FMT("IO Problem opening {}", name)
 
       this->SubgridFluxStorage[i] = new fluxes;
     this->ReadFluxGroup(subgrid_group, this->SubgridFluxStorage[i]);
@@ -728,9 +727,9 @@ int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
   for (dim = 0; dim < GridRank; dim++) {
     /* compute size (in floats) of flux storage */
 
-    snprintf(name, 254, "Axis%" ISYM, dim);
+    enzo::format_to_buf(name, 254, "Axis{}", dim);
     axis_group = H5Gopen(flux_group, name);
-    if(axis_group == h5_error)ENZO_VFAIL("Can't open %s", name)
+    if(axis_group == h5_error)ENZO_VFAIL_FMT("Can't open {}", name)
 
     size = 1;
 
@@ -812,7 +811,7 @@ int grid::ReadExtraFields(hid_t group_id)
       if(this->AccelerationField[dim] != NULL) {
         delete this->AccelerationField[dim];
       }
-      snprintf(acc_name, 254, "AccelerationField%" ISYM, dim);
+      enzo::format_to_buf(acc_name, 254, "AccelerationField{}", dim);
       this->read_dataset(GridRank, FullOutDims, acc_name,
           acc_node, HDF5_REAL, (VOIDP) AccelerationField[dim],
           FALSE, NULL, NULL);

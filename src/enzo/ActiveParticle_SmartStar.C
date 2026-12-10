@@ -69,7 +69,7 @@ int ActiveParticleType_SmartStar::InitializeParticleType()
   FeedbackDistCellStep = StarFeedbackDistCellStep;
 
 #if SSDEBUG
-  printf("%s: Initialising SmartStar\n", __FUNCTION__);
+  enzo::print("{}: Initialising SmartStar\n", __FUNCTION__);
 #endif
 
   // Need to turn on particle mass flagging if it isn't already turned on.
@@ -111,7 +111,7 @@ int ActiveParticleType_SmartStar::InitializeParticleType()
   //ah.push_back(new ArrayHandler<ap, float, 3, &ap::acc>("particle_acceleration_x", 0));
   //ah.push_back(new ArrayHandler<ap, float, 3, &ap::acc>("particle_acceleration_y", 1));
   //ah.push_back(new ArrayHandler<ap, float, 3, &ap::acc>("particle_acceleration_z", 2));
-  printf("SmartStar Initialisation complete\n"); fflush(stdout);
+  enzo::print("SmartStar Initialisation complete\n"); fflush(stdout);
   return SUCCESS;
 }
 
@@ -162,7 +162,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation
       JeansRefinement = true;
   }
 #if SSDEBUG
-  fprintf(stdout, "%s: Right half thinking of creating a SmartSink particle\n", __FUNCTION__); fflush(stdout);
+  enzo::print(stdout, "{}: Right half thinking of creating a SmartSink particle\n", __FUNCTION__); fflush(stdout);
 #endif
 #if MASSTHRESHOLDCHECK
   thisGrid->CalculateJeansMass(data.DensNum, data.Temperature, data.DensityUnits);  //In Msolar
@@ -190,18 +190,14 @@ int ActiveParticleType_SmartStar::EvaluateFormation
 	  DensityThreshold = min(DensityThreshold,JeansDensity);
 	}
 	if (DensityThreshold == huge_number)
-	  ENZO_VFAIL("Error in Accreting Particles: DensityThreshold = huge_number! \n"
-		     "JeansDensity = %" GOUTSYM " \n"
-		     "data.DensityUnits = %" GOUTSYM " \n"
-		     "CellTemperature = %" GOUTSYM " \n",
-		     (FLOAT) JeansDensity, (FLOAT) data.DensityUnits, (FLOAT) CellTemperature);
+	  ENZO_VFAIL_FMT("Error in Accreting Particles: DensityThreshold = huge_number! \nJeansDensity = {} \ndata.DensityUnits = {} \nCellTemperature = {} \n", enzo::full_prec(JeansDensity), enzo::full_prec(data.DensityUnits), enzo::full_prec(CellTemperature));
 #endif
 
 	if (density[index] <= DensityThreshold)
 	  continue;
 #if SSDEBUG
-	printf("Density = %g\t DensityThreshold = %g\n", density[index]*data.DensityUnits/mh, DensityThreshold*data.DensityUnits/mh);
-	printf("JeansDensity = %g\t APThreshold = %g\n", JeansDensity*data.DensityUnits/mh, ActiveParticleDensityThreshold);
+	enzo::print("Density = {:g}\t DensityThreshold = {:g}\n", density[index]*data.DensityUnits/mh, DensityThreshold*data.DensityUnits/mh);
+	enzo::print("JeansDensity = {:g}\t APThreshold = {:g}\n", JeansDensity*data.DensityUnits/mh, ActiveParticleDensityThreshold);
 #endif
 
 #if SSDEBUG
@@ -243,8 +239,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation
 	  continue;
 	}
 #if SSDEBUG_TOTALMASS
-	printf("%s: Total Mass in Accretion Region = %g Msolar (Threshold = %g)\n", __FUNCTION__,
-	       TotalMass*ConverttoSolar, (double)MASSTHRESHOLD);
+	enzo::print("{}: Total Mass in Accretion Region = {:g} Msolar (Threshold = {:g})\n", __FUNCTION__, TotalMass*ConverttoSolar, (double)MASSTHRESHOLD);
 #endif
 #endif
 #if MINIMUMPOTENTIAL
@@ -348,8 +343,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation
 	 * to change to a bluer spectrum.
 	 */
 #if SSDEBUG
-	printf("Forming a SMS - H2Fraction (Threshold) = %e (%e) \n",
-	       data.H2Fraction[index],  PopIIIH2CriticalFraction);
+	enzo::print("Forming a SMS - H2Fraction (Threshold) = {:e} ({:e}) \n", data.H2Fraction[index], PopIIIH2CriticalFraction);
 #endif
 	np->ParticleClass = SMS;      //1
 	np->RadiationLifetime=SmartStarSMSLifetime*yr_s/data.TimeUnits;
@@ -362,7 +356,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation
     } // j
   } // k
   if(data.NumberOfNewParticles > 0) {
-    printf("Particles (%" ISYM ") Created and done in Evaulate Formation\n", data.NumberOfNewParticles);
+    enzo::print("Particles ({}) Created and done in Evaulate Formation\n", data.NumberOfNewParticles);
     fflush(stdout);
   }
 
@@ -438,29 +432,25 @@ int ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
       float SpecificL = GravConst * AccretionRate * SolarMass / (StarRadius * SolarRadius);
       SpecificL = SpecificL/LumConvert;  /* Convert (specific) Luminosity to code units */
 #if SSDEBUG
-      printf("%s: dx = %e\t MassConversion = %e\n", __FUNCTION__, dx, MassConversion);
-      printf("%s: AccretionRate = %e Msolar/yr (Code = %e)\n", __FUNCTION__,
-	     AccretionRate*yr_s, ThisParticle->AccretionRate[ThisParticle->TimeIndex]);
-      printf("%s: Mass = %e Msolar\n", __FUNCTION__, StarMass);
-      printf("%s: Radius = %e Rsolar\n", __FUNCTION__, StarRadius);
-      printf("%s: SpecificL Total = %e Lsolar\n", __FUNCTION__, SpecificL*LumConvert * StarMass * SolarMass/SolarLuminosity);
+      enzo::print("{}: dx = {:e}\t MassConversion = {:e}\n", __FUNCTION__, dx, MassConversion);
+      enzo::print("{}: AccretionRate = {:e} Msolar/yr (Code = {:e})\n", __FUNCTION__, AccretionRate*yr_s, ThisParticle->AccretionRate[ThisParticle->TimeIndex]);
+      enzo::print("{}: Mass = {:e} Msolar\n", __FUNCTION__, StarMass);
+      enzo::print("{}: Radius = {:e} Rsolar\n", __FUNCTION__, StarRadius);
+      enzo::print("{}: SpecificL Total = {:e} Lsolar\n", __FUNCTION__, SpecificL*LumConvert * StarMass * SolarMass/SolarLuminosity);
 #endif
     /* Now calculate the energy over the timestep */
       LThisTimestep = SpecificL*dt/float(StarFeedbackDistTotalCells);
 #if SSDEBUG
-      printf("%s: StarFeedbackDistTotalCells = %f\n", __FUNCTION__,
-	     float(StarFeedbackDistTotalCells));
-      printf("%s: dt = %e yrs\n", __FUNCTION__,
-	     dt*TimeUnits/yr_s);
-      printf("%s: L Total = %e Lsolar [ergs]\n", __FUNCTION__,
-	     LThisTimestep*(StarMass * SolarMass));
+      enzo::print("{}: StarFeedbackDistTotalCells = {:f}\n", __FUNCTION__, float(StarFeedbackDistTotalCells));
+      enzo::print("{}: dt = {:e} yrs\n", __FUNCTION__, dt*TimeUnits/yr_s);
+      enzo::print("{}: L Total = {:e} Lsolar [ergs]\n", __FUNCTION__, LThisTimestep*(StarMass * SolarMass));
 #endif   
       
       float Age = Time - ThisParticle->BirthTime;
 #if SSDEBUG      
-      printf("%s: Star Age = %e yrs\n", __FUNCTION__, Age*TimeUnits/yr_s);
-      printf("%s: Radiation Lifetime =  %e yrs\n", __FUNCTION__, ThisParticle->RadiationLifetime*TimeUnits/yr_s);
-      printf("%s: Particle Class = %" ISYM "\t POPIII = %d\n", __FUNCTION__, ThisParticle->ParticleClass, POPIII);
+      enzo::print("{}: Star Age = {:e} yrs\n", __FUNCTION__, Age*TimeUnits/yr_s);
+      enzo::print("{}: Radiation Lifetime =  {:e} yrs\n", __FUNCTION__, ThisParticle->RadiationLifetime*TimeUnits/yr_s);
+      enzo::print("{}: Particle Class = {}\t POPIII = {}\n", __FUNCTION__, ThisParticle->ParticleClass, POPIII);
 #endif
       /* Check for star death and transition to BH */
       if(ThisParticle->RadiationLifetime < Age) {/* Star needs to go supernovae and change type */
@@ -470,17 +460,16 @@ int ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
 	if(POPIII == ThisParticle->ParticleClass) {
 	  float he_core = (13.0/24.0) * (StarMass - 20.0);
 	  sn_nrg_thistimestep = (5.0 + 1.304 * (he_core - 64.0)) * 1e51; //ergs
-	  printf("%s: Supernova Energy = %e [ergs]\n", __FUNCTION__, sn_nrg_thistimestep);
+	  enzo::print("{}: Supernova Energy = {:e} [ergs]\n", __FUNCTION__, sn_nrg_thistimestep);
 	  fflush(stdout);
 	  //code energy (specific units)
 	  //sn_nrg_thistimestep /= (TimeUnits*LumConvert*ThisParticle->Mass; //specific energy
 	  sn_nrg_thistimestep /= (TimeUnits*LumConvert*StarMass*SolarMass);
 	}
 #endif
-	printf("%s: !!!!!!!!!!!!!!!Transition from %" ISYM " particle to BH (Particle Type = %d)\n", 
-	       __FUNCTION__, ThisParticle->ParticleClass, BH); fflush(stdout);
-	printf("%s: Star Age = %e yrs\n", __FUNCTION__, Age*TimeUnits/yr_s);
-	printf("%s: Radiation Lifetime =  %e yrs\n", __FUNCTION__, ThisParticle->RadiationLifetime*TimeUnits/yr_s);
+	enzo::print("{}: !!!!!!!!!!!!!!!Transition from {} particle to BH (Particle Type = {})\n", __FUNCTION__, ThisParticle->ParticleClass, BH); fflush(stdout);
+	enzo::print("{}: Star Age = {:e} yrs\n", __FUNCTION__, Age*TimeUnits/yr_s);
+	enzo::print("{}: Radiation Lifetime =  {:e} yrs\n", __FUNCTION__, ThisParticle->RadiationLifetime*TimeUnits/yr_s);
 	ThisParticle->ParticleClass = BH;
       }
     }
@@ -501,7 +490,7 @@ int ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
     // Check bounds - if star particle is outside of this grid then give a warning and continue
     //printf("%s: GridDimension = %" ISYM " %" ISYM " %" ISYM "\n", __FUNCTION__, GridDimension[0], GridDimension[1], GridDimension[2]);
     if (i < 0 || i > GridXSize-1 || j < 0 || j > GridYSize-1 || k < 0 || k > GridZSize-1){
-      fprintf(stdout, "Particle out of grid; xind, yind, zind = %" ISYM", %" ISYM", %" ISYM"\n",i,j,k);
+      enzo::print(stdout, "Particle out of grid; xind, yind, zind = {}, {}, {}\n", i, j, k);
       continue;
     }
     // Calculate serial index
@@ -632,17 +621,10 @@ int ActiveParticleType_SmartStar::BeforeEvolveLevel
 	}
 #if SSDEBUG
 	if(ThisParticle->ParticleClass == BH) {
-	  printf("%s: !!!!!!!!!!!!!!!!!!!!!!!!SRC Luminosity: L=%lg Lcode=%g M=%g Mcode=%g\n", __FUNCTION__, 
-		 ThisParticle->LuminosityPerSolarMass * ThisParticle->Mass * MassConversion, 
-		 source->Luminosity, ThisParticle->Mass * MassConversion, ThisParticle->Mass);
-	  printf("TimeIndex = %" ISYM "\n", ThisParticle->TimeIndex);
-	  printf("%s: BH Mass = %e Msolar AccretionRate = %e Msolar/yr\n", __FUNCTION__,
-		 ThisParticle->Mass * MassConversion, 
-		 (ThisParticle->AccretionRate[ThisParticle->TimeIndex]*MassConversion/TimeUnits)*yr_s);
-	  printf("%s: ParticleClass = %" ISYM "\t SEDs = [%f, %f, %f, %f, %f]\n", __FUNCTION__,
-		 ThisParticle->ParticleClass, ThisParticle->RadiationSED[0], ThisParticle->RadiationSED[1],
-		 ThisParticle->RadiationSED[2], ThisParticle->RadiationSED[3],
-		 ThisParticle->RadiationSED[4]);
+	  enzo::print("{}: !!!!!!!!!!!!!!!!!!!!!!!!SRC Luminosity: L={:g} Lcode={:g} M={:g} Mcode={:g}\n", __FUNCTION__, ThisParticle->LuminosityPerSolarMass * ThisParticle->Mass * MassConversion, source->Luminosity, ThisParticle->Mass * MassConversion, ThisParticle->Mass);
+	  enzo::print("TimeIndex = {}\n", ThisParticle->TimeIndex);
+	  enzo::print("{}: BH Mass = {:e} Msolar AccretionRate = {:e} Msolar/yr\n", __FUNCTION__, ThisParticle->Mass * MassConversion, (ThisParticle->AccretionRate[ThisParticle->TimeIndex]*MassConversion/TimeUnits)*yr_s);
+	  enzo::print("{}: ParticleClass = {}\t SEDs = [{:f}, {:f}, {:f}, {:f}, {:f}]\n", __FUNCTION__, ThisParticle->ParticleClass, ThisParticle->RadiationSED[0], ThisParticle->RadiationSED[1], ThisParticle->RadiationSED[2], ThisParticle->RadiationSED[3], ThisParticle->RadiationSED[4]);
 	}
 #endif
 	if (GlobalRadiationSources->NextSource != NULL)
@@ -720,9 +702,7 @@ int ActiveParticleType_SmartStar::Accrete(int nParticles,
       FLOAT BondiHoyleRadius = APGrid->CalculateBondiHoyleRadius(mparticle, vparticle, Temperature);
       if(static_cast<ActiveParticleType_SmartStar*>(ParticleList[i])->AccretionRadius < BondiHoyleRadius) {
 	static_cast<ActiveParticleType_SmartStar*>(ParticleList[i])->AccretionRadius = BondiHoyleRadius;
-	printf("%s: Updating accretion radius to Bondi-Hoyle radius = %e pc (%f cells)\n", __FUNCTION__,
-	       static_cast<ActiveParticleType_SmartStar*>(ParticleList[i])->AccretionRadius*LengthUnits/pc,
-	       static_cast<ActiveParticleType_SmartStar*>(ParticleList[i])->AccretionRadius/dx);
+	enzo::print("{}: Updating accretion radius to Bondi-Hoyle radius = {:e} pc ({:f} cells)\n", __FUNCTION__, static_cast<ActiveParticleType_SmartStar*>(ParticleList[i])->AccretionRadius*LengthUnits/pc, static_cast<ActiveParticleType_SmartStar*>(ParticleList[i])->AccretionRadius/dx);
       }
 #endif
 	// No need to communicate the accretion rate to the other CPUs since this particle is already local.
@@ -898,9 +878,7 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
       ActiveParticleType_SmartStar* SS;
       SS = static_cast<ActiveParticleType_SmartStar*>(ParticleList[i]);
 #if SSDEBUG
-      printf("%s: deltatime = %f years\t TIMEGAP = %0.2f years\n",
-	     __FUNCTION__, (ctime - SS->AccretionRateTime[SS->TimeIndex])*TimeUnits/yr_s, 
-	     (float)TIMEGAP);
+      enzo::print("{}: deltatime = {:f} years\t TIMEGAP = {:0.2f} years\n", __FUNCTION__, (ctime - SS->AccretionRateTime[SS->TimeIndex])*TimeUnits/yr_s, (float)TIMEGAP);
 #endif
       //We should update when the time between stored rates exceeds TIMEGAP
       if(ctime - SS->AccretionRateTime[SS->TimeIndex] > (TIMEGAP*yr_s/TimeUnits)) {
@@ -928,15 +906,8 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
 	SS->AccretionRateTime[timeindex] = ctime;
 	SS->oldmass = cmass;
 	SS->TimeIndex = timeindex;
-	fprintf(stdout, "old_mass = %e Msolar\t cmass = %e Msolar\n", omass*MassConversion,
-		cmass*MassConversion);
-	fprintf(stdout, "accrate = %e Msolar/yr\t accratetime = %e yrs \t deltatime = %f yrs\t index = %" ISYM "\t Particle Mass = %e Msolar\t Class = %" ISYM "\n",
-		(SS->AccretionRate[timeindex]*MassUnits/TimeUnits)*yr_s/SolarMass,
-		(SS->AccretionRateTime[timeindex]*TimeUnits)/yr_s,
-		deltatime*TimeUnits/yr_s,
-		SS->TimeIndex,
-		SS->ReturnMass()*MassConversion,
-		SS->ParticleClass);
+	enzo::print(stdout, "old_mass = {:e} Msolar\t cmass = {:e} Msolar\n", omass*MassConversion, cmass*MassConversion);
+	enzo::print(stdout, "accrate = {:e} Msolar/yr\t accratetime = {:e} yrs \t deltatime = {:f} yrs\t index = {}\t Particle Mass = {:e} Msolar\t Class = {}\n", (SS->AccretionRate[timeindex]*MassUnits/TimeUnits)*yr_s/SolarMass, (SS->AccretionRateTime[timeindex]*TimeUnits)/yr_s, deltatime*TimeUnits/yr_s, SS->TimeIndex, SS->ReturnMass()*MassConversion, SS->ParticleClass);
 	if(SS->ParticleClass < BH) {
 	  /*
 	   * Using the time-averaged accretion rates determine if the SMS is accreting fast enough or
@@ -949,11 +920,8 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
 	  else {
 	    float Age = Time - SS->BirthTime;
 	    if(Age*TimeUnits/yr_s > 1e4) { /* Don't do this at very start */
-	      printf("%s: WARNING: ParticleClass switching from SMS to POPIII (deltatime = %f kyrs)\n", __FUNCTION__,
-		     deltatime*TimeUnits/(yr_s*1e3));
-	      printf("%s: WARNING: Accretion Rate = %f Msolar/yr. Critical rate = %f Msolar/yr\n", __FUNCTION__,
-		     (SS->AccretionRate[SS->TimeIndex]*MassUnits/TimeUnits)*yr_s/SolarMass,
-		     CRITICAL_ACCRETION_RATE);
+	      enzo::print("{}: WARNING: ParticleClass switching from SMS to POPIII (deltatime = {:f} kyrs)\n", __FUNCTION__, deltatime*TimeUnits/(yr_s*1e3));
+	      enzo::print("{}: WARNING: Accretion Rate = {:f} Msolar/yr. Critical rate = {:f} Msolar/yr\n", __FUNCTION__, (SS->AccretionRate[SS->TimeIndex]*MassUnits/TimeUnits)*yr_s/SolarMass, CRITICAL_ACCRETION_RATE);
 	      SS->ParticleClass = POPIII;
 	    }
 	  }

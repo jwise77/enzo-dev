@@ -203,7 +203,7 @@ int CountRadiationCells(void) {
   int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				      kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum) == FAIL) {
-    fprintf(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
+    enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
     return 0;
   }
   
@@ -228,7 +228,7 @@ float Max_kph(int &ncells) {
   int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				      kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum) == FAIL) {
-    fprintf(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
+    enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
     return 0;
   }
   
@@ -256,7 +256,7 @@ float Min_kph(int &ncells) {
   int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				      kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum) == FAIL) {
-    fprintf(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
+    enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
     return 0;
   }
   

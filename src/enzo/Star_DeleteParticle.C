@@ -55,8 +55,7 @@ int Star::DeleteParticle(LevelHierarchyEntry *LevelArray[])
 
   if (changedGrid == INT_UNDEFINED) {
     if (debug)
-      fprintf(stdout, "RemoveParticles: WARNING -- "
-	      "particle %" PISYM " not found...\n", this->Identifier);
+      enzo::print(stdout, "RemoveParticles: WARNING -- particle {} not found...\n", this->Identifier);
     delete [] Grids;
     return SUCCESS;
   }

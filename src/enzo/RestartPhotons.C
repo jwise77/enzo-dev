@@ -90,8 +90,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   }
 
   if (debug)
-    printf("Restarting radiative transfer.  Light-crossing time = %" GSYM"\n", 
-	   LightCrossingTime);
+    enzo::print("Restarting radiative transfer.  Light-crossing time = {:g}\n", LightCrossingTime);
 
   /* Solve radiative transfer */
 
@@ -103,8 +102,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 	 (MetaData->Time >= PhotonTime))  {
 
     if (debug) 
-      printf("EvolvePhotons[restart]: dt = %" GSYM ", Time = %" PSYM ", ",
-	     dtPhoton, PhotonTime);
+      enzo::print("EvolvePhotons[restart]: dt = {:g}, Time = {:f}, ", dtPhoton, PhotonTime);
     EvolvePhotons(MetaData, LevelArray, AllStars, MetaData->Time, 0, FALSE);
 
     PhotonCount = 0;

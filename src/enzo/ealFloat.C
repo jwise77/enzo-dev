@@ -26,8 +26,8 @@ ealFloat::ealFloat(int size,
   }else if(!strcmp(axis_type,"log")){
     Log(start, end);
   }else{
-    fprintf(stderr, "ealFloat::ealFloat, invalid axis type.\n");
-    fprintf(stderr, "Given %s, valid arguments are \"log\" or \"linear\".\n", axis_type);
+    enzo::print(stderr, "ealFloat::ealFloat, invalid axis type.\n");
+    enzo::print(stderr, "Given {}, valid arguments are \"log\" or \"linear\".\n", axis_type);
     my_exit(EXIT_FAILURE);
   }
 }
@@ -46,22 +46,24 @@ ealFloat::~ealFloat(){
 }
 
 void ealFloat::Print(const char *fmt, FILE *stream){
-  if(stream){
+  FILE *out = stream ? stream : stdout;
+  if (fmt == NULL) {
     for(int i = 0; i < Size; i++)
-      fprintf(stream, fmt, Array[i]);
-  }else{
+      enzo::print(out, "{:6.3f}", Array[i]);
+  } else {
     for(int i = 0; i < Size; i++)
-      printf(fmt, Array[i]);
+      fprintf(out, fmt, Array[i]);
   }
 }
 
 void ealFloat::PrintWithIndex(const char *fmt, FILE *stream){
-  if(stream){
+  FILE *out = stream ? stream : stdout;
+  if (fmt == NULL) {
     for(int i = 0; i < Size; i++)
-      fprintf(stream, fmt, i, Array[i]);
-  }else{
+      enzo::print(out, "{}  {:6.3f}", i, Array[i]);
+  } else {
     for(int i = 0; i < Size; i++)
-      printf(fmt, i, Array[i]);
+      fprintf(out, fmt, i, Array[i]);
   }
 }
 
@@ -132,7 +134,7 @@ void ealFloat::ReduceSum(){
 			       FloatDataType, MPI_SUM, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
-    fprintf(stderr, "ealFloat::ReduceSum, mpi_err = %" ISYM", exiting.\n", mpi_err);
+    enzo::print(stderr, "ealFloat::ReduceSum, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
@@ -153,7 +155,7 @@ void ealFloat::ReduceMin(){
 			       FloatDataType, MPI_MIN, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
-    fprintf(stderr, "ealFloat::ReduceMax, mpi_err = %" ISYM", exiting.\n", mpi_err);
+    enzo::print(stderr, "ealFloat::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
@@ -174,7 +176,7 @@ void ealFloat::ReduceMax(){
 			       FloatDataType, MPI_MAX, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
-    fprintf(stderr, "ealFloat::ReduceMax, mpi_err = %" ISYM", exiting.\n", mpi_err);
+    enzo::print(stderr, "ealFloat::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
@@ -225,7 +227,7 @@ void ealFloat::Bcast(int FromProcessor){
 			     MPI_COMM_WORLD);
 
   if( mpi_err != MPI_SUCCESS ){
-    fprintf(stderr, "ealFloat::Bcast, mpi_err = %" ISYM", exiting.\n", mpi_err);
+    enzo::print(stderr, "ealFloat::Bcast, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 #endif
@@ -236,7 +238,7 @@ void ealFloat::Bcast(int FromProcessor){
 float &ealFloat::operator[](int subscript){
 
   if(subscript < 0 || subscript >=Size){
-    fprintf(stderr, "ealFloat: subscript %" ISYM" out of range.\n", subscript);
+    enzo::print(stderr, "ealFloat: subscript {} out of range.\n", subscript);
     my_exit(EXIT_FAILURE);
   }
 
@@ -248,7 +250,7 @@ float ealFloat::operator[](int subscript) const
 { 
 
   if(subscript < 0 || subscript >=Size){
-    fprintf(stderr, "ealFloat: subscript %" ISYM" out of range.\n", subscript);
+    enzo::print(stderr, "ealFloat: subscript {} out of range.\n", subscript);
     my_exit(EXIT_FAILURE);
   }
 
@@ -258,7 +260,7 @@ float ealFloat::operator[](int subscript) const
 const ealFloat &ealFloat::operator=(const ealFloat &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealFloat::assignment Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealFloat::assignment Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -289,7 +291,7 @@ const ealFloat
 &ealFloat::operator+=(const ealFloat &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealFloat::Math Error Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealFloat::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -319,7 +321,7 @@ const ealFloat
 &ealFloat::operator-=(const ealFloat &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealFloat::Math Error Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealFloat::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -349,7 +351,7 @@ const ealFloat
 &ealFloat::operator*=(const ealFloat &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealFloat::Math Error Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealFloat::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -379,7 +381,7 @@ const ealFloat
 &ealFloat::operator/=(const ealFloat &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealFloat::Math Error Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealFloat::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 

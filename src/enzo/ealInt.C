@@ -32,23 +32,25 @@ ealInt::~ealInt(){
 }
 
 void ealInt::Print(const char *fmt, FILE *stream){
-  if(stream){
+  FILE *out = stream ? stream : stdout;
+  if (fmt == NULL) {
     for(int i = 0; i < Size; i++)
-      fprintf(stream, fmt, Array[i]);
-  }else{
+      enzo::print(out, "{:6d}", Array[i]);
+  } else {
     for(int i = 0; i < Size; i++)
-      printf(fmt, Array[i]);
+      fprintf(out, fmt, Array[i]);
   }
 }
 
 
 void ealInt::PrintWithIndex(const char *fmt, FILE *stream){
-  if(stream){
+  FILE *out = stream ? stream : stdout;
+  if (fmt == NULL) {
     for(int i = 0; i < Size; i++)
-      fprintf(stream, fmt, i, Array[i]);
-  }else{
+      enzo::print(out, "{}  {:6d}", i, Array[i]);
+  } else {
     for(int i = 0; i < Size; i++)
-      printf(fmt, i, Array[i]);
+      fprintf(out, fmt, i, Array[i]);
   }
 }
 
@@ -95,7 +97,7 @@ void ealInt::ReduceSum(){
 			       IntDataType, MPI_SUM, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
-    fprintf(stderr, "ealInt::ReduceSum, mpi_err = %" ISYM", exiting.\n", mpi_err);
+    enzo::print(stderr, "ealInt::ReduceSum, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
@@ -116,7 +118,7 @@ void ealInt::ReduceMin(){
 			       IntDataType, MPI_MIN, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
-    fprintf(stderr, "ealInt::ReduceMax, mpi_err = %" ISYM", exiting.\n", mpi_err);
+    enzo::print(stderr, "ealInt::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
@@ -137,7 +139,7 @@ void ealInt::ReduceMax(){
 			       IntDataType, MPI_MAX, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
-    fprintf(stderr, "ealInt::ReduceMax, mpi_err = %" ISYM", exiting.\n", mpi_err);
+    enzo::print(stderr, "ealInt::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
@@ -188,7 +190,7 @@ void ealInt::Bcast(int FromProcessor){
 			     MPI_COMM_WORLD);
 
   if( mpi_err != MPI_SUCCESS ){
-    fprintf(stderr, "ealInt::Bcast, mpi_err = %" ISYM", exiting.\n", mpi_err);
+    enzo::print(stderr, "ealInt::Bcast, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 #endif
@@ -199,7 +201,7 @@ void ealInt::Bcast(int FromProcessor){
 int &ealInt::operator[](int subscript){
 
   if(subscript < 0 || subscript >= Size){
-    fprintf(stderr, "ealInt: subscript %" ISYM" out of range. Size = %" ISYM".\n", subscript, Size);
+    enzo::print(stderr, "ealInt: subscript {} out of range. Size = {}.\n", subscript, Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -211,7 +213,7 @@ int ealInt::operator[](int subscript) const
 { 
 
   if(subscript < 0 || subscript >=Size){
-    fprintf(stderr, "ealInt: subscript %" ISYM" out of range. Size = %" ISYM".\n", subscript, Size);
+    enzo::print(stderr, "ealInt: subscript {} out of range. Size = {}.\n", subscript, Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -221,7 +223,7 @@ int ealInt::operator[](int subscript) const
 const ealInt &ealInt::operator=(const ealInt &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealInt::assignment Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealInt::assignment Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -252,7 +254,7 @@ const ealInt
 &ealInt::operator+=(const ealInt &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealInt::Math Error Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealInt::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -282,7 +284,7 @@ const ealInt
 &ealInt::operator-=(const ealInt &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealInt::Math Error Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealInt::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -312,7 +314,7 @@ const ealInt
 &ealInt::operator*=(const ealInt &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealInt::Math Error Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealInt::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
@@ -342,7 +344,7 @@ const ealInt
 &ealInt::operator/=(const ealInt &right){
 
   if(Size != right.Size && right.Size != 1){
-    fprintf(stderr, "ealInt::Math Error Size %" ISYM" != right.Size %" ISYM".\n", Size, right.Size);
+    enzo::print(stderr, "ealInt::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 

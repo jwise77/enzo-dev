@@ -223,9 +223,7 @@ int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
   CommunicationSumValues(&TotalAPNumberOfReceives, 1);
 
   if (debug)
-    printf("TransferSubgridParticles[%" ISYM"]: Moved %" ISYM" particles, "
-	   "%" ISYM" stars, %" ISYM" active particles.\n", level, TotalNumberOfReceives,
-           TotalStarNumberOfReceives, TotalAPNumberOfReceives);
+    enzo::print("TransferSubgridParticles[{}]: Moved {} particles, {} stars, {} active particles.\n", level, TotalNumberOfReceives, TotalStarNumberOfReceives, TotalAPNumberOfReceives);
 	   
 
   /*******************************************************************/

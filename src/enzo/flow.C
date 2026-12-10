@@ -1,3 +1,4 @@
+#include "EnzoFormat.h"
 #include <stdio.h>
  
 #include "flowdefs.h"
@@ -45,6 +46,6 @@ int ll;
   }
 */
  
-fprintf(flow_trace_fptr, "%8d %s\n", flow_trace_level, name);
+enzo::print(flow_trace_fptr, "{:8d} {}\n", flow_trace_level, name);
  
 }

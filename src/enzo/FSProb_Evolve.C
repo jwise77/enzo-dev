@@ -57,8 +57,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   MPI_Arg MPI_id;
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
-    fprintf(stderr, "ERROR: Enzo PID %" ISYM" doesn't match MPI ID %" ISYM"\n", 
-	    MyProcessorNumber, int(MPI_id));
+    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber, int(MPI_id));
     ENZO_FAIL(" ");
   }
 #endif
@@ -125,8 +124,8 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // begin diagnostics
   if (debug) {
-    printf("\n  =====================================================================\n");
-    printf("  Free-Streaming Radiation Solver:\n");
+    enzo::print("\n  =====================================================================\n");
+    enzo::print("  Free-Streaming Radiation Solver:\n");
   }
 
   // fill in the emissivity source array
@@ -175,7 +174,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   float srcNorm = extsrc->rmsnorm();
   float srcMax  = extsrc->infnorm();
   if (debug) 
-    printf("    emissivity norm = %g,  max = %g\n",srcNorm,srcMax);
+    enzo::print("    emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
 
   // rescale Enzo units with input scalings to non-dimensionalize within solver
   U0->scale_component(0,1.0/EScale);
@@ -184,9 +183,8 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   float Efs_rms = U0->rmsnorm();
   float Efs_max = U0->infnorm();
   if (debug) {
-    printf("    current internal (physical) values:\n");
-    printf("       Efs rms = %10.4e (%8.2e), max = %10.4e (%8.2e)\n",
-	   Efs_rms, Efs_rms*EUnits0, Efs_max, Efs_max*EUnits0);
+    enzo::print("    current internal (physical) values:\n");
+    enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms, Efs_rms*EUnits0, Efs_max, Efs_max*EUnits0);
   }
 
   // enforce boundary conditions on the state U0
@@ -219,11 +217,10 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
     }
     else  kappa_max = kappa_min = kappa_rms = kappa0;
     if (debug) 
-      printf("    max(kappa) = %10.4e, min(kappa) = %10.4e, mean(kappa) = %10.4e\n",
-	     kappa_max, kappa_min, kappa_rms);
+      enzo::print("    max(kappa) = {:10.4e}, min(kappa) = {:10.4e}, mean(kappa) = {:10.4e}\n", kappa_max, kappa_min, kappa_rms);
   }
   else
-    if (debug)  printf("    kappa = %10.4e\n", kappa0);
+    if (debug)  enzo::print("    kappa = {:10.4e}\n", kappa0);
 
   // set up the linear system matrix & rhs
   float *Efnew = sol->GetData(0);
@@ -313,14 +310,13 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   HYPRE_StructPFMGGetNumIterations(preconditioner, &Pits);
   totIters += Sits;
   if (debug)
-    printf("    lin resid = %.1e (tol = %.1e, init = %.1e), its = (%" ISYM ",%" ISYM ")\n",
-	   finalresid*rhsnorm, sol_tolerance, rhsnorm, Sits, Pits);
+    enzo::print("    lin resid = {:.1e} (tol = {:.1e}, init = {:.1e}), its = ({},{})\n", finalresid*rhsnorm, sol_tolerance, rhsnorm, Sits, Pits);
   if ((sol_tolerance != 0.0) || (finalresid != finalresid)) {
     // if the final actual residual is too large, or is nan, quit
     if ((finalresid*rhsnorm > sol_tolerance) || (finalresid != finalresid)) {
-      fprintf(stderr," ----------------------------------------------------------------------\n");
-      fprintf(stderr,"   Error: could not achieve prescribed tolerance!\n");
-      fprintf(stderr," ======================================================================\n\n");
+      enzo::print(stderr, " ----------------------------------------------------------------------\n");
+      enzo::print(stderr, "   Error: could not achieve prescribed tolerance!\n");
+      enzo::print(stderr, " ======================================================================\n\n");
       ENZO_FAIL(" ");
     }
   }
@@ -359,9 +355,8 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   Efs_rms = sol->rmsnorm();
   Efs_max = sol->infnorm();
   if (debug) {
-    printf("    resulting internal (physical) values:\n");
-    printf("       Efs rms = %10.4e (%8.2e), max = %10.4e (%8.2e)\n",
-	   Efs_rms, Efs_rms*EUnits, Efs_max, Efs_max*EUnits);
+    enzo::print("    resulting internal (physical) values:\n");
+    enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms, Efs_rms*EUnits, Efs_max, Efs_max*EUnits);
   }
 
   // estimate the next time step size (in case it is asked)
@@ -436,14 +431,14 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
     dt_suggest = max(dt_suggest, mindt);
     dt_suggest = min(dt_suggest, maxdt);
 
-    if (debug)  printf("    dt_suggest = %8.2e\n",dt_suggest);
+    if (debug)  enzo::print("    dt_suggest = {:8.2e}\n", dt_suggest);
     if (dt_suggest > 0.0)
       ThisGrid->GridData->SetMaxRadiationDt(dt_suggest);
 
   } // end if (dtfac > 0.0)
   else if (maxdt > 0.0) {
     dt_suggest = maxdt;
-    if (debug)  printf("    dt_suggest = %8.2e\n",dt_suggest);
+    if (debug)  enzo::print("    dt_suggest = {:8.2e}\n", dt_suggest);
     if (dt_suggest > 0.0)
       ThisGrid->GridData->SetMaxRadiationDt(dt_suggest);
   }
@@ -468,10 +463,10 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   float ftime = 0.0;
 #endif
   FStime += ftime-stime;
-  if (debug)  printf("    FS cumulative wall time = %g\n",FStime);
+  if (debug)  enzo::print("    FS cumulative wall time = {:g}\n", FStime);
 
   if (debug)
-    printf("  =====================================================================\n");
+    enzo::print("  =====================================================================\n");
 
   // return success
   return SUCCESS;

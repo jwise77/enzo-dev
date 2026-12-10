@@ -197,7 +197,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 			if( loadTable ){
 	
 				/* Find units */
-				float DensityUnits,LengthUnits,TemperatureUnits,TimeUnits,VelocityUnits,temperature;
+				float DensityUnits,LengthUnits,TemperatureUnits,TimeUnits,VelocityUnits,temperature = 0.0;
 				double MassUnits;
 				GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 				         &TimeUnits, &VelocityUnits, &MassUnits, time);
@@ -208,7 +208,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 				int f_index = 0;
 				while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
 					if (line[0] == 'N') {
-						(sscanf(line, "NumberOfSteps = %" ISYM"\n", &ICMTableSize));
+						(enzo::read_param(line, "NumberOfSteps", ICMTableSize));
 						ICMTimeTable        = new double[ICMTableSize];
 						ICMDensityTable     = new double[ICMTableSize];
 						ICMTotalEnergyTable = new double[ICMTableSize];
@@ -219,8 +219,8 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 					if (line[0] != '#' && line[0] != 'N') {
 						
 						// read values
-						sscanf(line, "%lf %lf %" FSYM " %lf %lf %lf", &ICMTimeTable[f_index], &ICMDensityTable[f_index],
-						       &temperature, &ICMVelocityXTable[f_index], &ICMVelocityYTable[f_index], &ICMVelocityZTable[f_index]);
+						enzo::scan_values(line, ICMTimeTable[f_index], ICMDensityTable[f_index],
+								  temperature, ICMVelocityXTable[f_index], ICMVelocityYTable[f_index], ICMVelocityZTable[f_index]);
 						
 						// convert to code units
 						ICMTimeTable[f_index]        /= TimeUnits;

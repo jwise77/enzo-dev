@@ -50,8 +50,7 @@ int Star::DeleteCopyInGridGlobal(LevelHierarchyEntry *LevelArray[])
 
   if (changedGrid == INT_UNDEFINED) {
     if (debug)
-      fprintf(stdout, "Star::DeleteCopyInGridGlobal: WARNING -- "
-	      "star %" PISYM " not found...\n", this->Identifier);
+      enzo::print(stdout, "Star::DeleteCopyInGridGlobal: WARNING -- star {} not found...\n", this->Identifier);
     delete [] Grids;
     return SUCCESS;
   }

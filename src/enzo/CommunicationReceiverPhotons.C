@@ -73,8 +73,7 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
     return SUCCESS;
 
 #ifdef DEBUG_CRP
-  printf("P(%" ISYM") in PH_CRH with %" ISYM" requests (local=%" ISYM ")\n", 
-	 MyProcessorNumber, TotalReceives, local_transport);
+  enzo::print("P({}) in PH_CRH with {} requests (local={})\n", MyProcessorNumber, TotalReceives, local_transport);
 #endif
 
   CompletedRequests = new bool[TotalReceives];
@@ -103,10 +102,7 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
 		 PH_ListOfIndices, PH_ListOfStatuses);
   
 #ifdef DEBUG_CRP
-  printf("PH_CRH[%" ISYM"][b]: %" ISYM" %" ISYM" %" ISYM" (%" ISYM" %" ISYM" %" ISYM")\n", 
-	 MyProcessorNumber, TotalReceives, ReceivesCompletedToDate, 
-	 NumberOfCompletedRequests, 
-	 PH_ListOfIndices[0], PH_ListOfIndices[1], PH_ListOfIndices[2]);
+  enzo::print("PH_CRH[{}][b]: {} {} {} ({} {} {})\n", MyProcessorNumber, TotalReceives, ReceivesCompletedToDate, NumberOfCompletedRequests, PH_ListOfIndices[0], PH_ListOfIndices[1], PH_ListOfIndices[2]);
   fflush(stdout);
 #endif
 
@@ -133,8 +129,7 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
       continue;
 
 #ifdef DEBUG_CRP
-    printf("PH_CRH[P%" ISYM"][%" ISYM"]: processing request %" ISYM"\n",
-	   MyProcessorNumber, irecv, index);
+    enzo::print("PH_CRH[P{}][{}]: processing request {}\n", MyProcessorNumber, irecv, index);
     fflush(stdout);
 #endif
 
@@ -154,8 +149,7 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
     TotalReceivedPhotons += NumberReceives;
 
 #ifdef DEBUG_CRP
-    printf("CTPhR(P%" ISYM"): Received %" ISYM" photons\n", MyProcessorNumber, 
-	   NumberReceives);
+    enzo::print("CTPhR(P{}): Received {} photons\n", MyProcessorNumber, NumberReceives);
 #endif
 
     /* Insert received photons in the photon list of the receiving
@@ -169,17 +163,12 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
       // Double check if the grids exists on this processor and if the
       // grid number is valid.  If not, skip and warn the user.
       if (gi >= nGrids[lvl]) {
-	printf("P%" ISYM ": WARNING: CommunicationReceiverPhotons: Bad grid number = %" ISYM "\n"
-	       "\t Receive %" ISYM ", level %" ISYM ", NumberOfGrids = %" ISYM ".  SKIPPING!\n",
-	       MyProcessorNumber, gi, i, lvl, nGrids[lvl]);
+	enzo::print("P{}: WARNING: CommunicationReceiverPhotons: Bad grid number = {}\n\t Receive {}, level {}, NumberOfGrids = {}.  SKIPPING!\n", MyProcessorNumber, gi, i, lvl, nGrids[lvl]);
 	continue;
       }
       else if (Grids[lvl][gi]->GridData->ReturnProcessorNumber() != 
 	       MyProcessorNumber) {
-	printf("P%" ISYM ": WARNING: CommunicationReceiverPhotons: This grid isn't on this processor!\n"
-	       "\t Grid %" ISYM " (P%" ISYM "), Receive %" ISYM ", level %" ISYM ", NumberOfGrids = %" ISYM ". SKIPPING!\n",
-	       MyProcessorNumber, gi, Grids[lvl][gi]->GridData->ReturnProcessorNumber(), 
-	       i, lvl, nGrids[lvl]);
+	enzo::print("P{}: WARNING: CommunicationReceiverPhotons: This grid isn't on this processor!\n\t Grid {} (P{}), Receive {}, level {}, NumberOfGrids = {}. SKIPPING!\n", MyProcessorNumber, gi, Grids[lvl][gi]->GridData->ReturnProcessorNumber(), i, lvl, nGrids[lvl]);
 	continue;
       }
       ToGrid = Grids[lvl][gi]->GridData;
@@ -212,10 +201,7 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
 	 on the tree */
 
 #ifdef DEBUG_CRP2
-      printf("CTPhR(P%" ISYM"): Photon %" ISYM" :: lvl %" ISYM", grid %" ISYM
-	     ", srcid=%" ISYM", L = %" GSYM"\n",
-	     MyProcessorNumber, i, lvl, gi, 
-	     RecvBuffer[i].buffer.SuperSourceID, NewPack->Photons);
+      enzo::print("CTPhR(P{}): Photon {} :: lvl {}, grid {}, srcid={}, L = {:g}\n", MyProcessorNumber, i, lvl, gi, RecvBuffer[i].buffer.SuperSourceID, NewPack->Photons);
 #endif
 
       if (RadiativeTransferSourceClustering)
@@ -231,11 +217,7 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
       ToGrid->SetNumberOfPhotonPackages(ToCount+1);
 
 #ifdef DEBUG_CRP2
-      printf("CTPhR(P%" ISYM"): Photon %" ISYM" :: lvl %" ISYM", grid %" ISYM
-	     ", srcid=%" ISYM", L = %" GSYM" (%" GSYM")\n",
-	     MyProcessorNumber, i, lvl, gi, 
-	     RecvBuffer[i].buffer.SuperSourceID, NewPack->Photons,
-	     ToPP->NextPackage->Photons);
+      enzo::print("CTPhR(P{}): Photon {} :: lvl {}, grid {}, srcid={}, L = {:g} ({:g})\n", MyProcessorNumber, i, lvl, gi, RecvBuffer[i].buffer.SuperSourceID, NewPack->Photons, ToPP->NextPackage->Photons);
 #endif
 
     } // ENDFOR transferred photons (i)
@@ -275,9 +257,7 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
     keep_transporting = 1;
   
 #ifdef DEBUG_CRP
-  printf("P(%" ISYM") out of PH_CRH with %" ISYM" requests. nphotons=%" ISYM ", kt=%" ISYM "\n",
-	 MyProcessorNumber, PH_CommunicationReceiveMaxIndex, 
-	 TotalReceivedPhotons, keep_transporting);
+  enzo::print("P({}) out of PH_CRH with {} requests. nphotons={}, kt={}\n", MyProcessorNumber, PH_CommunicationReceiveMaxIndex, TotalReceivedPhotons, keep_transporting);
 #endif
 
 #endif /* USE_MPI */

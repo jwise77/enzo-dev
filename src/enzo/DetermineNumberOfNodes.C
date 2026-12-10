@@ -90,8 +90,7 @@ int DetermineNumberOfNodes(void)
   CoresPerNode = NumberOfProcessors / NumberOfNodes;
 
   if (debug)
-    printf("DetermineNumberOfNodes: %" ISYM" nodes, %" ISYM" cores per node\n", 
-	   NumberOfNodes, CoresPerNode);
+    enzo::print("DetermineNumberOfNodes: {} nodes, {} cores per node\n", NumberOfNodes, CoresPerNode);
 
   return NumberOfNodes;
 

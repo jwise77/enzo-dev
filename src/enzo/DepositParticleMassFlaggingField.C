@@ -201,8 +201,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 #ifdef TIMING
     double t0, t1;
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("--> DPMFF: Before Alltoall, TotalNumberOfSends = %" ISYM"\n",
-	     TotalNumberOfSends);
+      enzo::print("--> DPMFF: Before Alltoall, TotalNumberOfSends = {}\n", TotalNumberOfSends);
     t0 = ReturnWallTime();
 #endif
 
@@ -212,7 +211,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 #ifdef TIMING
     t1 = ReturnWallTime();
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("--> DPMFF: Sorted list by processor in %lg seconds.\n", t1-t0);
+      enzo::print("--> DPMFF: Sorted list by processor in {:g} seconds.\n", t1-t0);
     t0 = ReturnWallTime();
 #endif
 
@@ -230,8 +229,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 #ifdef TIMING
     t1 = ReturnWallTime();
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("--> DPMFF: After Alltoall, TotalNumberOfRecv = %" ISYM" :: %lg seconds\n",
-	     TotalNumberOfRecv, t1-t0);
+      enzo::print("--> DPMFF: After Alltoall, TotalNumberOfRecv = {} :: {:g} seconds\n", TotalNumberOfRecv, t1-t0);
 #endif
 
     SharedList = new two_int[TotalNumberOfRecv];
@@ -261,7 +259,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 #ifdef TIMING
     t1 = ReturnWallTime();
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("--> DPMFF: After Alltoallv :: %lg seconds\n", t1-t0);
+      enzo::print("--> DPMFF: After Alltoallv :: {:g} seconds\n", t1-t0);
 #endif
 
 //    for (i = 0; i < TotalNumberOfRecv; i++)
@@ -371,9 +369,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 #ifdef TIMING
 	tt1 = ReturnWallTime();
 	if (MyProcessorNumber == ROOT_PROCESSOR)
-	  printf("DPMFlag: Finished comm. loop from procs %" ISYM" to %" ISYM", "
-		 "grids %" ISYM" to %" ISYM" in %lg seconds.\n", 
-		 StartProc, EndProc-1, StartGrid, EndGrid-1, tt1-tt0);
+	  enzo::print("DPMFlag: Finished comm. loop from procs {} to {}, grids {} to {} in {:g} seconds.\n", StartProc, EndProc-1, StartGrid, EndGrid-1, tt1-tt0);
 #endif
 
 	CommunicationBufferPurge();

@@ -42,7 +42,7 @@ int TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Error check. */
  
   if (!SelfGravity)
-    fprintf(stderr, "TestGravityMotion: gravity is off!?!");
+    enzo::print(stderr, "TestGravityMotion: gravity is off!?!");
  
   /* set default parameters */
  
@@ -56,14 +56,13 @@ int TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
     /* read parameters */
  
-    ret += sscanf(line, "TestGravityMotionParticleVelocity = %" FSYM,
-		  &TestGravityParticleVelocity);
+    ret += enzo::read_param(line, "TestGravityMotionParticleVelocity", TestGravityParticleVelocity);
  
     /* if the line is suspicious, issue a warning */
  
     if (ret == 0 && strstr(line, "=") && strstr(line, "TestGravityMotion")
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   } // end input from parameter file
  
@@ -77,8 +76,7 @@ int TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    fprintf(Outfptr, "TestGravityMotionParticleVelocity = %" GSYM"\n",
-	    TestGravityParticleVelocity);
+    enzo::print(Outfptr, "TestGravityMotionParticleVelocity = {:g}\n", TestGravityParticleVelocity);
   }
  
   return SUCCESS;

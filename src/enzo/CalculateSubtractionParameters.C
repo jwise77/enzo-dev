@@ -57,7 +57,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
   /* This routine is invoked only when there is a MBH accretion */
 
   if (star_type != MBH || MBHAccretion <= 0 || MBHAccretionRadius == 0) {
-    fprintf(stderr, "You're not supposed to be coming in here; something's wrong!\n");
+    enzo::print(stderr, "You're not supposed to be coming in here; something's wrong!\n");
     return SUCCESS;
   }
 
@@ -90,7 +90,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
     
     if (star_CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 						     Vel3Num, TENum) == FAIL) {
-      fprintf(stderr, "Error in IdentifyPhysicalQuantities.\n");
+      enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
       ENZO_FAIL("");
     }
 
@@ -101,7 +101,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
 	  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
 				HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) 
 	  == FAIL) {
-	fprintf(stderr, "Error in grid->IdentifySpeciesFields.\n");
+	enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
 	ENZO_FAIL("");
       }
     
@@ -115,7 +115,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
     
     temperature = new float[size];
     if (star_CurrentGrid->ComputeTemperatureField(temperature) == FAIL) {
-      fprintf(stderr, "Error in ComputeTemperatureField.\n");
+      enzo::print(stderr, "Error in ComputeTemperatureField.\n");
       ENZO_FAIL("");
     }
 
@@ -158,8 +158,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
     
     c_s = (int)(sqrt(Gamma * kboltz * temperature[index] / (mu * mh)));
 
-    fprintf(stdout, "index = %" ISYM ", temp = %g, mu = %g, density = %g, number_density = %g, c_s = %" ISYM "\n",
-	    index, temperature[index], mu, density, number_density, c_s);  
+    enzo::print(stdout, "index = {}, temp = {:g}, mu = {:g}, density = {:g}, number_density = {:g}, c_s = {}\n", index, temperature[index], mu, density, number_density, c_s);  
 
     delete [] temperature;
 
@@ -170,8 +169,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
 
   CommunicationBroadcastValue(&c_s, star_CurrentGrid->ReturnProcessorNumber());
 
-  fprintf(stdout, "MyProc = %" ISYM ", star_CurrentGrid_ProcNum = %" ISYM ", c_s = %" ISYM "\n", 
-	  MyProcessorNumber, star_CurrentGrid->ReturnProcessorNumber(), c_s);
+  enzo::print(stdout, "MyProc = {}, star_CurrentGrid_ProcNum = {}, c_s = {}\n", MyProcessorNumber, star_CurrentGrid->ReturnProcessorNumber(), c_s);
 #endif // UNUSED
 
 

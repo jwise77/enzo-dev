@@ -19,15 +19,15 @@ if (io_log)
     nrow = nrow+1;
   }
  
-  fprintf(log_fptr,"\n");
+  enzo::print(log_fptr, "\n");
  
   for(j=0;j<n;j=j+m)
   {
     for(i=j;i<min(j+m,n);i++)
     {
-      fprintf(log_fptr, "%12.4g", x[i]);
+      enzo::print(log_fptr, "{:12.4g}", x[i]);
     }
-    fprintf(log_fptr,"\n");
+    enzo::print(log_fptr, "\n");
   }
 }
  
@@ -49,15 +49,15 @@ if (io_log)
     nrow = nrow+1;
   }
  
-  fprintf(log_fptr,"\n");
+  enzo::print(log_fptr, "\n");
  
   for(j=0;j<n;j=j+m)
   {
     for(i=j;i<min(j+m,n);i++)
     {
-      fprintf(log_fptr, "%12.4lg", x[i]);
+      enzo::print(log_fptr, "{:12.4g}", x[i]);
     }
-    fprintf(log_fptr,"\n");
+    enzo::print(log_fptr, "\n");
   }
 }
  

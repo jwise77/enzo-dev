@@ -176,7 +176,7 @@ int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Tar
   /* Error check. */
  
   if (index >= MAX_NUMBER_OF_MPI_BUFFERS-1) {
-    fprintf(stderr, "CommunicationBufferedSend: increase MAX_NUMBER_OF_MPI_BUFFERs\n");
+    enzo::print(stderr, "CommunicationBufferedSend: increase MAX_NUMBER_OF_MPI_BUFFERs\n");
     exit(EXIT_FAILURE);
   }
  

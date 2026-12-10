@@ -55,7 +55,7 @@ int FindSinkParticles(LevelHierarchyEntry *LevelArray[])
 
       if (Temp->GridData->GetShiningParticles(ShiningParticles, nShine)
 	  == FAIL) {
-	fprintf(stderr, "Error in GetShiningParticles\n");
+	enzo::print(stderr, "Error in GetShiningParticles\n");
 	return FAIL;
       }
 
@@ -129,8 +129,7 @@ int FindSinkParticles(LevelHierarchyEntry *LevelArray[])
 #endif /* USE_MPI */
 
   if (debug)
-    printf("FindShiningParticles: found %" ISYM" shining particles\n", 
-	   NumberOfShineParticles);
+    enzo::print("FindShiningParticles: found {} shining particles\n", NumberOfShineParticles);
   
   return SUCCESS;
 

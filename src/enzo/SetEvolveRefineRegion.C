@@ -33,10 +33,10 @@ int SetEvolveRefineRegion (FLOAT time)
     return SUCCESS;
 
   if(debug1){
-    printf("SetEvolveRefineRegion: setting region.\n");
-    printf("SetEvolveRefineRegion: EvolveRefineRegionTime[0]:        %" PSYM "\n",EvolveRefineRegionTime[0]);
-    printf("SetEvolveRefineRegion: EvolveMustRefineRegionTime[0]:    %" PSYM "\n",EvolveMustRefineRegionTime[0]);
-    printf("SetEvolveRefineRegion: EvolveCoolingRefineRegionTime[0]: %" PSYM "\n",EvolveCoolingRefineRegionTime[0]);
+    enzo::print("SetEvolveRefineRegion: setting region.\n");
+    enzo::print("SetEvolveRefineRegion: EvolveRefineRegionTime[0]:        {:f}\n", EvolveRefineRegionTime[0]);
+    enzo::print("SetEvolveRefineRegion: EvolveMustRefineRegionTime[0]:    {:f}\n", EvolveMustRefineRegionTime[0]);
+    enzo::print("SetEvolveRefineRegion: EvolveCoolingRefineRegionTime[0]: {:f}\n", EvolveCoolingRefineRegionTime[0]);
   }
   
   /* If TimeType is redshift, calculate redshift */
@@ -59,7 +59,7 @@ int SetEvolveRefineRegion (FLOAT time)
 	 that EvolveRefineRegionTime[0] is the highest redshift and the last output is the lowest (for the 
 	 given track file).  */
       if(time > EvolveRefineRegionTime[0] || time < EvolveRefineRegionTime[EvolveRefineRegionNtimes-1]){
-	fprintf(stderr,"SetEvolveRefineRegion ERROR: current simulation redshift is outside of range of track file redshifts!");
+	enzo::print(stderr, "SetEvolveRefineRegion ERROR: current simulation redshift is outside of range of track file redshifts!");
 	my_exit(EXIT_FAILURE);
       }
 
@@ -74,7 +74,7 @@ int SetEvolveRefineRegion (FLOAT time)
 	 that EvolveRefineRegionTime[0] is the earliest time and the last output is the latest time (for
 	 the given track file). */
       if(time < EvolveRefineRegionTime[0] || time > EvolveRefineRegionTime[EvolveRefineRegionNtimes-1]){
-	fprintf(stderr,"SetEvolveRefineRegion ERROR: current simulation time is outside of range of track file times!");
+	enzo::print(stderr, "SetEvolveRefineRegion ERROR: current simulation time is outside of range of track file times!");
 	my_exit(EXIT_FAILURE);
       }
 
@@ -128,10 +128,7 @@ int SetEvolveRefineRegion (FLOAT time)
       } // if (staticRegion < 0) {
 
     if (debug1)
-      fprintf(stdout, "SetEvolveRefineRegion: EvolveRegion: %" PSYM" %" PSYM" %" PSYM" %" PSYM" %" PSYM" %" PSYM"\n",
-	      RefineRegionLeftEdge[0], RefineRegionLeftEdge[1], 
-	      RefineRegionLeftEdge[2], RefineRegionRightEdge[0],
-	      RefineRegionRightEdge[1], RefineRegionRightEdge[2]);
+      enzo::print(stdout, "SetEvolveRefineRegion: EvolveRegion: {:f} {:f} {:f} {:f} {:f} {:f}\n", RefineRegionLeftEdge[0], RefineRegionLeftEdge[1], RefineRegionLeftEdge[2], RefineRegionRightEdge[0], RefineRegionRightEdge[1], RefineRegionRightEdge[2]);
 
     for (int flag_method = 0; flag_method < MAX_FLAGGING_METHODS; flag_method++) {
       if( CellFlaggingMethod[flag_method] == 12 ){
@@ -158,7 +155,7 @@ int SetEvolveRefineRegion (FLOAT time)
 	 that EvolveMustRefineRegionTime[0] is the highest redshift and the last output is the lowest (for the 
 	 given track file).  */
       if(time > EvolveMustRefineRegionTime[0] || time < EvolveMustRefineRegionTime[EvolveMustRefineRegionNtimes-1]){
-	fprintf(stderr,"SetEvolveRefineRegion ERROR for EvolveMustRefineRegions: current simulation redshift is outside of range of track file redshifts!");
+	enzo::print(stderr, "SetEvolveRefineRegion ERROR for EvolveMustRefineRegions: current simulation redshift is outside of range of track file redshifts!");
 	my_exit(EXIT_FAILURE);
       }
 
@@ -174,7 +171,7 @@ int SetEvolveRefineRegion (FLOAT time)
 	 that EvolveMustRefineRegionTime[0] is the earliest time and the last output is the latest time (for
 	 the given track file). */
       if(time < EvolveMustRefineRegionTime[0] || time > EvolveMustRefineRegionTime[EvolveMustRefineRegionNtimes-1]){
-	fprintf(stderr,"SetEvolveRefineRegion ERROR for EvolveMustRefineRegion: current simulation time is outside of range of track file times!");
+	enzo::print(stderr, "SetEvolveRefineRegion ERROR for EvolveMustRefineRegion: current simulation time is outside of range of track file times!");
 	my_exit(EXIT_FAILURE);
       }
 
@@ -212,11 +209,7 @@ int SetEvolveRefineRegion (FLOAT time)
     MustRefineRegionMinRefinementLevel = EvolveMustRefineRegionMinLevel[timestep];
 
     if (debug1)
-      fprintf(stdout, "SetEvolveRefineRegion: EvolveMustRefineRegion: %" PSYM" %" PSYM" %" PSYM" %" PSYM" %" PSYM" %" PSYM" %" ISYM"\n",
-	      MustRefineRegionLeftEdge[0], MustRefineRegionLeftEdge[1], 
-	      MustRefineRegionLeftEdge[2], MustRefineRegionRightEdge[0],
-	      MustRefineRegionRightEdge[1], MustRefineRegionRightEdge[2],
-	      MustRefineRegionMinRefinementLevel);
+      enzo::print(stdout, "SetEvolveRefineRegion: EvolveMustRefineRegion: {:f} {:f} {:f} {:f} {:f} {:f} {}\n", MustRefineRegionLeftEdge[0], MustRefineRegionLeftEdge[1], MustRefineRegionLeftEdge[2], MustRefineRegionRightEdge[0], MustRefineRegionRightEdge[1], MustRefineRegionRightEdge[2], MustRefineRegionMinRefinementLevel);
 
   } // if((MustRefineRegionTimeType == 1) || (MustRefineRegionTimeType == 0) )
 
@@ -234,7 +227,7 @@ int SetEvolveRefineRegion (FLOAT time)
 	 that EvolveCoolingRefineRegionTime[0] is the highest redshift and the last output is the lowest (for the 
 	 given track file).  */
       if(time > EvolveCoolingRefineRegionTime[0] || time < EvolveCoolingRefineRegionTime[EvolveCoolingRefineRegionNtimes-1]){
-	fprintf(stderr,"SetEvolveRefineRegion ERROR: current simulation redshift is outside of range of track file redshifts!  (Cooling time box)");
+	enzo::print(stderr, "SetEvolveRefineRegion ERROR: current simulation redshift is outside of range of track file redshifts!  (Cooling time box)");
 	my_exit(EXIT_FAILURE);
       }
 
@@ -249,7 +242,7 @@ int SetEvolveRefineRegion (FLOAT time)
 	 that EvolveRefineRegionTime[0] is the earliest time and the last output is the latest time (for
 	 the given track file). */
       if(time < EvolveCoolingRefineRegionTime[0] || time > EvolveCoolingRefineRegionTime[EvolveCoolingRefineRegionNtimes-1]){
-	fprintf(stderr,"SetEvolveRefineRegion ERROR: current simulation time is outside of range of track file times! (Cooling time box)");
+	enzo::print(stderr, "SetEvolveRefineRegion ERROR: current simulation time is outside of range of track file times! (Cooling time box)");
 	my_exit(EXIT_FAILURE);
       }
 
@@ -294,10 +287,7 @@ int SetEvolveRefineRegion (FLOAT time)
     } // for (i = 0; i < MAX_DIMENSION; i++){
 
     if (debug1)
-      fprintf(stdout, "SetEvolveRefineRegion: EvolveCoolingRefineRegion: %" PSYM" %" PSYM" %" PSYM" %" PSYM" %" PSYM" %" PSYM"\n",
-	      CoolingRefineRegionLeftEdge[0], CoolingRefineRegionLeftEdge[1], 
-	      CoolingRefineRegionLeftEdge[2], CoolingRefineRegionRightEdge[0],
-	      CoolingRefineRegionRightEdge[1], CoolingRefineRegionRightEdge[2]);
+      enzo::print(stdout, "SetEvolveRefineRegion: EvolveCoolingRefineRegion: {:f} {:f} {:f} {:f} {:f} {:f}\n", CoolingRefineRegionLeftEdge[0], CoolingRefineRegionLeftEdge[1], CoolingRefineRegionLeftEdge[2], CoolingRefineRegionRightEdge[0], CoolingRefineRegionRightEdge[1], CoolingRefineRegionRightEdge[2]);
 
   } // if((CoolingRefineRegionTimeType == 1) || (CoolingRefineRegionTimeType == 0) )
 

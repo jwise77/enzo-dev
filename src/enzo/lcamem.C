@@ -10,6 +10,7 @@
  *                                                                           *
  *****************************************************************************/
 
+#include "EnzoFormat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <new>
@@ -95,15 +96,13 @@ void *operator new (size_t bytes) throw (std::bad_alloc)
 {
 
 #ifdef TRACE
-  printf ("Entering lcamem new (%d) (%lld,%lld)\n",(int) bytes,
-	  lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem new ({}) ({},{})\n", (int) bytes, lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   long long * p = (long long *) lcamem::new_(bytes);
 
 #ifdef TRACE
-  printf ("Exiting lcamem new (%p) (%lld,%lld)\n",p,
-	  lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Exiting lcamem new ({:p}) ({},{})\n", static_cast<const void*>(p), lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   // Return pointer to new storage
@@ -120,15 +119,13 @@ void operator delete (void *p) throw ()
   if (p==0) return;
 
 #ifdef TRACE
-  printf ("Entering lcamem delete (%lld,%p) (%lld,%lld)\n",*((long long *)(p)-1),p,
-	  lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem delete ({},{:p}) ({},{})\n", *((long long *)(p)-1), static_cast<const void*>(p), lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   lcamem::delete_(p);
 
 #ifdef TRACE
-  printf ("Exiting lcamem delete (%lld) (%lld,%lld)\n",*((long long *)(p)-1),
-	  lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Exiting lcamem delete ({}) ({},{})\n", *((long long *)(p)-1), lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 }
 
@@ -139,15 +136,13 @@ void operator delete (void *p) throw ()
 void *operator new [] (size_t bytes) throw (std::bad_alloc)
 {
 #ifdef TRACE
-  printf ("Entering lcamem new [] (%d) (%lld,%lld)\n",(int)bytes,
-	  lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem new [] ({}) ({},{})\n", (int)bytes, lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   long long * p = (long long *) lcamem::new_(bytes);
 
 #ifdef TRACE
-  printf ("Exiting lcamem new [] (%p) (%lld,%lld)\n",p,
-	  lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Exiting lcamem new [] ({:p}) ({},{})\n", static_cast<const void*>(p), lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   // Return pointer to new storage
@@ -163,15 +158,13 @@ void operator delete [] (void *p) throw ()
   if (p==0) return;
 
 #ifdef TRACE
-  printf ("Entering lcamem delete [] (%lld,%p) (%lld,%lld)\n",*((long long *)(p)-1),p,
-	  lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem delete [] ({},{:p}) ({},{})\n", *((long long *)(p)-1), static_cast<const void*>(p), lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   lcamem::delete_(p);
 
 #ifdef TRACE
-  printf ("Exiting lcamem delete [] (%lld) (%lld,%lld)\n",*((long long *)(p)-1),
-	  lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Exiting lcamem delete [] ({}) ({},{})\n", *((long long *)(p)-1), lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 }
 

@@ -46,8 +46,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   MPI_Arg MPI_id;
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
-    fprintf(stderr, "ERROR: Enzo PID %" ISYM" doesn't match MPI ID %" ISYM"\n", 
-	    MyProcessorNumber, int(MPI_id));
+    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber, int(MPI_id));
     ENZO_FAIL("Error in gFLDProblem_Evolve");
   }
 #endif
@@ -143,7 +142,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
     float srcNorm = extsrc->rmsnorm_component(0);
     if (debug)
-      printf("gFLDProblem_Evolve: ||Emissivity||_rms = %g\n",srcNorm);
+      enzo::print("gFLDProblem_Evolve: ||Emissivity||_rms = {:g}\n", srcNorm);
   }
 #endif
 
@@ -260,20 +259,15 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   UMaxVals[1] /= ecScale;
 
   if (debug) {
-    printf("\n  gFLDProblem Evolve: current internal (physical) quantities:\n");
-    printf("      Eg rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	   UTypVals[0],UTypVals[0]*ErUnits, UMaxVals[0],UMaxVals[0]*ErUnits);
-    printf("      ec rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	   UTypVals[1],UTypVals[1]*ecUnits, UMaxVals[1],UMaxVals[1]*ecUnits);
+    enzo::print("\n  gFLDProblem Evolve: current internal (physical) quantities:\n");
+    enzo::print("      Eg rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[0], UTypVals[0]*ErUnits, UMaxVals[0], UMaxVals[0]*ErUnits);
+    enzo::print("      ec rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[1], UTypVals[1]*ecUnits, UMaxVals[1], UMaxVals[1]*ecUnits);
     if (Nchem == 1) {
-      printf("     nHI rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	     UTypVals[2],UTypVals[2]*NiUnits, UMaxVals[2],UMaxVals[2]*NiUnits);
+      enzo::print("     nHI rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[2], UTypVals[2]*NiUnits, UMaxVals[2], UMaxVals[2]*NiUnits);
     }
     if (Nchem == 3) {
-      printf("    nHeI rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	     UTypVals[3],UTypVals[3]*NiUnits, UMaxVals[3],UMaxVals[3]*NiUnits);
-      printf("   nHeII rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	     UTypVals[4],UTypVals[4]*NiUnits, UMaxVals[4],UMaxVals[4]*NiUnits);
+      enzo::print("    nHeI rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[3], UTypVals[3]*NiUnits, UMaxVals[3], UMaxVals[3]*NiUnits);
+      enzo::print("   nHeII rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[4], UTypVals[4]*NiUnits, UMaxVals[4], UMaxVals[4]*NiUnits);
     }
   }
 
@@ -452,7 +446,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   float ftime = 0.0;
 #endif
   RTtime += ftime-stime;
-  if (debug)  printf("RadHydro cumulative wall time = %g\n",RTtime);
+  if (debug)  enzo::print("RadHydro cumulative wall time = {:g}\n", RTtime);
 
   // Return
   return SUCCESS;

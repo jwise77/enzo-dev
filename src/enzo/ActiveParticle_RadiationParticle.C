@@ -77,9 +77,9 @@ int ActiveParticleType_RadiationParticle::InitializeParticleType() {
   if (RadiativeTransfer == FALSE)
     ENZO_FAIL("RadiativeTransfer must be turned on with RadiationParticle.");
 
-  fprintf(stdout, "%s: Initialize RadiationParticle\n", __FUNCTION__);
+  enzo::print(stdout, "{}: Initialize RadiationParticle\n", __FUNCTION__);
   if(SUCCESS != ReadRadiationParameterFile()) {
-    fprintf(stderr, "ERROR: Failure to read Radiation Source File.\n");
+    enzo::print(stderr, "ERROR: Failure to read Radiation Source File.\n");
     ENZO_FAIL("Failure in ActiveParticle_RadiationParticle.\n");
   }
       
@@ -125,17 +125,17 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel
     // creation time is given w.r.t. the current time
     if (current_redshift > node->Redshift) {
 #if APDEBUG
-      fprintf(stderr, "%s: Not ready to create Radiation source yet "	\
-	      " - please try again later\n", __FUNCTION__);
+      enzo::print(stderr, "{}: Not ready to create Radiation source yet "
+		  " - please try again later\n", __FUNCTION__);
 #endif
       node->Create = false;
     }
     else if (current_redshift <= node->Redshift_end) {
 #if APDEBUG
       if(node->Alive == true)
-	fprintf(stderr, "%s: P[%" ISYM"]: Deleting Radiation Particle, "	\
-		"current redshift (created at z = %" FSYM") = %" FSYM"\n", 
-		__FUNCTION__, MyProcessorNumber,node->Redshift, current_redshift);
+	enzo::print(stderr, "{}: P[{}]: Deleting Radiation Particle, "
+		    "current redshift (created at z = {:f}) = {:f}\n",
+		    __FUNCTION__, MyProcessorNumber, node->Redshift, current_redshift);
 #endif
       node->Deleteme = true;
       node->Create = false;
@@ -273,18 +273,18 @@ int ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig,
 	  np->GridID = data.GridID;
 	  np->CurrentGrid = thisGrid;
 	  
-	  fprintf(stdout, "%s: A radiation particle inserted at (%" PSYM",%" PSYM",%" PSYM") " \
-		  "with v=(%" FSYM",%" FSYM",%" FSYM"), m=%" FSYM", type=%" ISYM", " \
-		  "redshift = %" FSYM"\n", __FUNCTION__,
-		  np->pos[0], 
-		  np->pos[1],
-		  np->pos[2],
-		  np->vel[0],
-		  np->vel[1],
-		  np->vel[2],
-		  np->Mass,
-		  np->type,
-		  CR);
+	  enzo::print(stdout, "{}: A radiation particle inserted at ({:f},{:f},{:f}) "
+		      "with v=({:f},{:f},{:f}), m={:f}, type={}, "
+		      "redshift = {:f}\n", __FUNCTION__,
+		      np->pos[0],
+		      np->pos[1],
+		      np->pos[2],
+		      np->vel[0],
+		      np->vel[1],
+		      np->vel[2],
+		      np->Mass,
+		      np->type,
+		      CR);
 	  np->Metallicity = 0.0;
 	  node->Alive = true;
 	} // refinement field
@@ -293,13 +293,13 @@ int ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig,
     curnode = node;
     node = node->next;
     if(curnode->Deleteme == true && curnode->Alive == true) {
-      fprintf(stderr, "%s: A radiation particle was made inactive "	\
-	      "(%" PSYM",%" PSYM",%" PSYM") "				\
-	      "redshift = %" FSYM"\n", __FUNCTION__,
-	      curnode->Position[0], 
-	      curnode->Position[1],
-	      curnode->Position[2],
-	      CR);
+      enzo::print(stderr, "{}: A radiation particle was made inactive "
+		  "({:f},{:f},{:f}) "
+		  "redshift = {:f}\n", __FUNCTION__,
+		  curnode->Position[0],
+		  curnode->Position[1],
+		  curnode->Position[2],
+		  CR);
       fflush(stderr);
       curnode->Alive = false;
       /* Delete Radiation Source from Global List */
@@ -317,8 +317,7 @@ int ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig,
   SetRadiationDefaults();
 
   if (APDEBUG && data.NumberOfNewParticles > 0) {
-    fprintf(stdout, "AP_RadiationParticle: Have created %" ISYM" new particles\n",
-	    data.NumberOfNewParticles);
+    enzo::print(stdout, "AP_RadiationParticle: Have created {} new particles\n", data.NumberOfNewParticles);
   }
 
 
@@ -463,8 +462,7 @@ int ActiveParticleType_RadiationParticle::ReadRadiationParameterFile()
   while(i < RadiationNumSources) {
     /* Open the file and read in the MBH masses and locations */
     if ((fd = fopen(RadiationSourcesFileName, "r")) == NULL) {
-      fprintf(stderr, "%s: Error opening file %s\n", __FUNCTION__, 
-	      RadiationSourcesFileName);
+      enzo::print(stderr, "{}: Error opening file {}\n", __FUNCTION__, RadiationSourcesFileName);
       delete Root;	      
       return FAIL;     
     } 
@@ -473,21 +471,18 @@ int ActiveParticleType_RadiationParticle::ReadRadiationParameterFile()
       while (fgets(line, MAX_LINE_LENGTH, fd) != NULL) {
 	if (line[0] != '#' && strlen(line) > 1) {  
 	  /* order: Position[3], Creation redshift, Deletion Redshift */
-	  fprintf(stdout, "line = %s\n", line);
-	  if (sscanf(line, " %" PSYM"  %" PSYM"  %" PSYM"  %" FSYM" %" FSYM"", 
-		     &(cnode->Position[0]), &(cnode->Position[1]), 
-		     &(cnode->Position[2]), &(cnode->Redshift), &(cnode->Redshift_end)) < NUMPARAMS) {
-	    fprintf(stderr, "%s: Unrecognised line found in %s - ignoring\n", 
-		    __FUNCTION__, RadiationSourcesFileName);
-	    fprintf(stderr, "%s: line = %s\t length = %zu\n", __FUNCTION__, line, 
-		    strlen(line));
+	  enzo::print(stdout, "line = {}\n", line);
+	  if (enzo::scan_values(line,
+				cnode->Position[0], cnode->Position[1],
+				cnode->Position[2], cnode->Redshift, cnode->Redshift_end) < NUMPARAMS) {
+	    enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__, RadiationSourcesFileName);
+	    enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
 	    continue;
 	  }
 	  else {
-	    fprintf(stdout, "Particle Positions = (%" PSYM", %" PSYM", %" PSYM")\n", 
-		    cnode->Position[0], cnode->Position[1], cnode->Position[2]);
-	    fprintf(stdout,"Particle will be created at z <= %" FSYM"\n", cnode->Redshift);
-	    fprintf(stdout,"Particle will be deleted at z <= %" FSYM"\n", cnode->Redshift_end);
+	    enzo::print(stdout, "Particle Positions = ({:f}, {:f}, {:f})\n", cnode->Position[0], cnode->Position[1], cnode->Position[2]);
+	    enzo::print(stdout, "Particle will be created at z <= {:f}\n", cnode->Redshift);
+	    enzo::print(stdout, "Particle will be deleted at z <= {:f}\n", cnode->Redshift_end);
 	  }  
 	}
       }

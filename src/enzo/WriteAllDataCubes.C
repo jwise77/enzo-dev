@@ -63,7 +63,7 @@ int WriteAllDataCubes(char *basename, int filenumber,
   MetaData.Time = (WriteTime < 0) ? MetaData.Time : WriteTime;
 
   //  cycle number
-  sprintf(cycle_id, "%8.8" ISYM, MetaData.CycleNumber);
+  enzo::format_to_buf(cycle_id, "{:08d}", MetaData.CycleNumber);
  
   strcpy(name, "TS");
   strcat(name, cycle_id);

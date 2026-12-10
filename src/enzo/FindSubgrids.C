@@ -72,7 +72,7 @@ int FindSubgrids(HierarchyEntry *Grid, int level, int &TotalFlaggedCells,
 
   if (CurrentGrid->SetFlaggingFieldMultiRefineRegions(level)
       == FAIL) {
-    fprintf(stderr, "Error in grid->SetFlaggingFieldMultiRefineRegions.\n");
+    enzo::print(stderr, "Error in grid->SetFlaggingFieldMultiRefineRegions.\n");
     return FAIL;
   }
 
@@ -97,8 +97,7 @@ int FindSubgrids(HierarchyEntry *Grid, int level, int &TotalFlaggedCells,
   if (NumberOfFlaggedCells > 0)
     FlaggedGrids++;
   if (debug1)
-    printf("RebuildHierarchy[%" ISYM"]: NumberOfFlaggedCells = %" ISYM".\n",
-	   level, NumberOfFlaggedCells);
+    enzo::print("RebuildHierarchy[{}]: NumberOfFlaggedCells = {}.\n", level, NumberOfFlaggedCells);
  
 #ifdef MPI_INSTRUMENTATION
   Grid->GridData->CollectGridInformation
@@ -135,7 +134,7 @@ int FindSubgrids(HierarchyEntry *Grid, int level, int &TotalFlaggedCells,
     HierarchyEntry *PreviousGrid = Grid, *ThisGrid;
 
     if ( NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS ) {
-      ENZO_VFAIL("PE %" ISYM" NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS\n", MyProcessorNumber)
+      ENZO_VFAIL_FMT("PE {} NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS\n", MyProcessorNumber)
     }
  
     for (i = 0; i < NumberOfSubgrids; i++) {

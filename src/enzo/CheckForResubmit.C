@@ -36,19 +36,18 @@ int CheckForResubmit(TopGridData &MetaData, int &Stop)
 
   if (MetaData.CPUTime + MetaData.LastCycleCPUTime > MetaData.StopCPUTime) {
     if (debug)
-      printf("Next topgrid timestep will exceed StopCPUTime.  Stopping.\n"
-	     "Executing resubmission script, %s\n", MetaData.ResubmitCommand);
+      enzo::print("Next topgrid timestep will exceed StopCPUTime.  Stopping.\nExecuting resubmission script, {}\n", MetaData.ResubmitCommand);
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       if (MetaData.DataDumpDir != NULL)
-	sprintf(cmd, "%s/%s %" ISYM" %s%" CYCLE_TAG_FORMAT"" ISYM"/%s%" CYCLE_TAG_FORMAT"" ISYM,
-		MetaData.GlobalDir, MetaData.ResubmitCommand, NumberOfProcessors, 
-		MetaData.DataDumpDir, MetaData.DataDumpNumber-1, 
-		MetaData.DataDumpName, MetaData.DataDumpNumber-1);
+	enzo::format_to_buf(cmd, 512, "{}/{} {} {}{:04d}/{}{:04d}",
+			    MetaData.GlobalDir, MetaData.ResubmitCommand, NumberOfProcessors,
+			    MetaData.DataDumpDir, MetaData.DataDumpNumber-1,
+			    MetaData.DataDumpName, MetaData.DataDumpNumber-1);
       else
-	sprintf(cmd, "%s/%s %" ISYM" %s%" CYCLE_TAG_FORMAT"" ISYM, 
-		MetaData.GlobalDir, MetaData.ResubmitCommand, NumberOfProcessors, 
-		MetaData.DataDumpName, MetaData.DataDumpNumber-1);
-      printf("command: %s\n", cmd);
+	enzo::format_to_buf(cmd, 512, "{}/{} {} {}{:04d}",
+			    MetaData.GlobalDir, MetaData.ResubmitCommand, NumberOfProcessors,
+			    MetaData.DataDumpName, MetaData.DataDumpNumber-1);
+      enzo::print("command: {}\n", cmd);
       system(cmd);
     }
     Stop = TRUE;

@@ -295,8 +295,8 @@ static inline FLOAT fof_distsqr(const FLOAT *a, const FLOAT *b) {
 
 static void ErrorHandler(const char *errstr) {
   /* Error handler */
-  fprintf(stderr, "Fatal error in Foflib.c: %s.\n", errstr);
-  fprintf(stderr, "Exiting to system.\n");
+  enzo::print(stderr, "Fatal error in Foflib.c: {}.\n", errstr);
+  enzo::print(stderr, "Exiting to system.\n");
   exit(1);
 }
 

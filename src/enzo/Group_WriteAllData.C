@@ -193,18 +193,18 @@ int Group_WriteAllData(char *basename, int filenumber,
   }
   
   if (( local == 1) && (global == 1))
-    fprintf(stdout, "Local AND Global !!\n");
+    enzo::print(stdout, "Local AND Global !!\n");
  
   // Create main name
  
   if (ComovingCoordinates && (cptr = strstr(name, "RRRR"))) {
     FLOAT a, dadt;
     CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
-    sprintf(cptr, "%" CYCLE_TAG_FORMAT"" ISYM, nint(100*((1 + InitialRedshift)/a - 1)));
+    enzo::format_to_buf(cptr, 5, "{:04d}", nint(100*((1 + InitialRedshift)/a - 1)));
   } else {
  
-    sprintf(id, "%" CYCLE_TAG_FORMAT"" ISYM, filenumber);
-    sprintf(pid, "%" TASK_TAG_FORMAT"" ISYM, MyProcessorNumber);
+    enzo::format_to_buf(id, "{:04d}", filenumber);
+    enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
     /******************** Extra Output ********************/
 
@@ -262,7 +262,7 @@ int Group_WriteAllData(char *basename, int filenumber,
         strcpy(name, basename);
       } // else DataDumpDir
  
-      if (debug) fprintf(stdout, "Extra dump: %s\n", name);
+      if (debug) enzo::print(stdout, "Extra dump: {}\n", name);
 
     } // if ExtraDumpName
     /******************** CYCLE / DT BASED OUTPUTS ********************/
@@ -321,7 +321,7 @@ int Group_WriteAllData(char *basename, int filenumber,
         strcpy(name, basename);
       } // else DataDumpDir
  
-      if (debug) fprintf(stdout, "DATA dump: %s\n", name);
+      if (debug) enzo::print(stdout, "DATA dump: {}\n", name);
  
     } // if DataDumpName
 
@@ -382,7 +382,7 @@ int Group_WriteAllData(char *basename, int filenumber,
       } // else RedshiftDumpDir
 
       if (debug)
-	fprintf(stdout, "REDSHIFT dump: %s\n", name);
+	enzo::print(stdout, "REDSHIFT dump: {}\n", name);
  
     } // if RedshiftDumpName
 
@@ -443,7 +443,7 @@ int Group_WriteAllData(char *basename, int filenumber,
       } // else RedshiftDumpDir
 
       if (debug)
-	fprintf(stdout, "RESTART dump: %s\n", name);
+	enzo::print(stdout, "RESTART dump: {}\n", name);
  
     } // if RestartDumpName
  
@@ -458,7 +458,7 @@ int Group_WriteAllData(char *basename, int filenumber,
   strcat(groupfilename, pid);
  
   if (debug)
-    fprintf(stdout, "WriteAllData: writing group file %s\n", groupfilename);
+    enzo::print(stdout, "WriteAllData: writing group file {}\n", groupfilename);
  
 //  Synchronization point for directory creation
  
@@ -499,11 +499,11 @@ int Group_WriteAllData(char *basename, int filenumber,
             if (MetaData.ExtraDumpDir != NULL) {
 #ifdef SYSCALL
               unixresult = SysMkdir("", dumpdirname);
-              if (debug) fprintf(stdout, "Extra dump: dumpdirname=(%s) == unixresult=%" ISYM"\n", dumpdirname, unixresult);
+              if (debug) enzo::print(stdout, "Extra dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
 #else
               strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
               unixresult = system(unixcommand);
-              if (debug) fprintf(stdout, "DATA dump: %s == %" ISYM"\n", unixcommand, unixresult);
+              if (debug) enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
 #endif
             }
 
@@ -513,11 +513,11 @@ int Group_WriteAllData(char *basename, int filenumber,
             if (MetaData.DataDumpDir != NULL) {
 #ifdef SYSCALL
               unixresult = SysMkdir("", dumpdirname);
-              if (debug) fprintf(stdout, "DATA dump: dumpdirname=(%s) == unixresult=%" ISYM"\n", dumpdirname, unixresult);
+              if (debug) enzo::print(stdout, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
 #else
               strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
               unixresult = system(unixcommand);
-              if (debug) fprintf(stdout, "DATA dump: %s == %" ISYM"\n", unixcommand, unixresult);
+              if (debug) enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
 #endif
             }
           } // ENDIF datadump
@@ -526,11 +526,11 @@ int Group_WriteAllData(char *basename, int filenumber,
             if (MetaData.RedshiftDumpDir != NULL) {
 #ifdef SYSCALL
               unixresult = SysMkdir("", dumpdirname);
-              fprintf(stdout, "REDSHIFT dump: dumpdirname=(%s) == unixresult=%" ISYM"\n", dumpdirname, unixresult);
+              enzo::print(stdout, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
 #else
               strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
               unixresult = system(unixcommand);
-              fprintf(stdout, "REDSHIFT dump: %s == %" ISYM"\n", unixcommand, unixresult);
+              enzo::print(stdout, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
 #endif
             }
           } // ENDIF redshift
@@ -539,11 +539,11 @@ int Group_WriteAllData(char *basename, int filenumber,
             if (MetaData.RestartDumpDir != NULL) {
 #ifdef SYSCALL
               unixresult = SysMkdir("", dumpdirname);
-              fprintf(stdout, "RESTART dump: dumpdirname=(%s) == unixresult=%" ISYM"\n", dumpdirname, unixresult);
+              enzo::print(stdout, "RESTART dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
 #else
               strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
               unixresult = system(unixcommand);
-              fprintf(stdout, "RESTART dump: %s == %" ISYM"\n", unixcommand, unixresult);
+              enzo::print(stdout, "RESTART dump: {} == {}\n", unixcommand, unixresult);
 #endif
             }
           } // ENDIF restart
@@ -560,11 +560,11 @@ int Group_WriteAllData(char *basename, int filenumber,
           if (MetaData.ExtraDumpDir != NULL) {
 #ifdef SYSCALL
             unixresult = SysMkdir("", dumpdirname);
-            if (debug) fprintf(stdout, "Extra dump: dumpdirname=(%s) == unixresult=%" ISYM"\n", dumpdirname, unixresult);
+            if (debug) enzo::print(stdout, "Extra dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
 #else
             strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
             unixresult = system(unixcommand);
-            if (debug) fprintf(stdout, "Extra dump: %s == %" ISYM"\n", unixcommand, unixresult);
+            if (debug) enzo::print(stdout, "Extra dump: {} == {}\n", unixcommand, unixresult);
 #endif
           }
         } // ENDIF datadump
@@ -573,11 +573,11 @@ int Group_WriteAllData(char *basename, int filenumber,
           if (MetaData.DataDumpDir != NULL) {
 #ifdef SYSCALL
             unixresult = SysMkdir("", dumpdirname);
-            if (debug) fprintf(stdout, "DATA dump: dumpdirname=(%s) == unixresult=%" ISYM"\n", dumpdirname, unixresult);
+            if (debug) enzo::print(stdout, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
 #else
             strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
             unixresult = system(unixcommand);
-            if (debug) fprintf(stdout, "DATA dump: %s == %" ISYM"\n", unixcommand, unixresult);
+            if (debug) enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
 #endif
           }
         } // ENDIF datadump
@@ -586,11 +586,11 @@ int Group_WriteAllData(char *basename, int filenumber,
           if (MetaData.RedshiftDumpDir != NULL) {
 #ifdef SYSCALL
             unixresult = SysMkdir("", dumpdirname);
-            fprintf(stdout, "REDSHIFT dump: dumpdirname=(%s) == unixresult=%" ISYM"\n", dumpdirname, unixresult);
+            enzo::print(stdout, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
 #else
             strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
             unixresult = system(unixcommand);
-            fprintf(stdout, "REDSHIFT dump: %s == %" ISYM"\n", unixcommand, unixresult);
+            enzo::print(stdout, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
 #endif
           }
         } // ENDIF redshift
@@ -599,11 +599,11 @@ int Group_WriteAllData(char *basename, int filenumber,
           if (MetaData.RestartDumpDir != NULL) {
 #ifdef SYSCALL
             unixresult = SysMkdir("", dumpdirname);
-            fprintf(stdout, "RESTART dump: dumpdirname=(%s) == unixresult=%" ISYM"\n", dumpdirname, unixresult);
+            enzo::print(stdout, "RESTART dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
 #else
             strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
             unixresult = system(unixcommand);
-            fprintf(stdout, "RESTART dump: %s == %" ISYM"\n", unixcommand, unixresult);
+            enzo::print(stdout, "RESTART dump: {} == {}\n", unixcommand, unixresult);
 #endif
           }
         } // ENDIF restart
@@ -647,9 +647,9 @@ int Group_WriteAllData(char *basename, int filenumber,
       strcpy(forcingname, name);
       strcat(forcingname, ForcingSuffix);
       if (debug)
-          printf("Group_WriteAllData: writing file %s.\n", forcingname);
+          enzo::print("Group_WriteAllData: writing file {}.\n", forcingname);
       if (Forcing.WriteSpectrum(forcingname) == FAIL) {
-          fprintf(stderr, "Error in WriteSpectrum.\n");
+          enzo::print(stderr, "Error in WriteSpectrum.\n");
           return FAIL;
       }
       
@@ -657,9 +657,9 @@ int Group_WriteAllData(char *basename, int filenumber,
       strcpy(mtname, name);
       strcat(mtname, MTSuffix);
       if (debug)
-          printf("Group_WriteAllData: writing file %s.\n", mtname);
+          enzo::print("Group_WriteAllData: writing file {}.\n", mtname);
       if (mt_save(mtname) == FAIL) {
-          fprintf(stderr, "Error in mt_save.\n");
+          enzo::print(stderr, "Error in mt_save.\n");
           return FAIL;
       }
     }
@@ -692,14 +692,13 @@ int Group_WriteAllData(char *basename, int filenumber,
     
     // Open RT module parameter file
     if ((fptr = fopen(MetaData.RadHydroParameterFname, "w")) == NULL) {
-      fprintf(stderr, "Error opening RT module parameter file: %s\n",
-	      MetaData.RadHydroParameterFname);
+      enzo::print(stderr, "Error opening RT module parameter file: {}\n", MetaData.RadHydroParameterFname);
       return FAIL;
     }
     
     // Write RT module parameters to file
     if (ImplicitSolver->WriteParameters(fptr) == FAIL) {
-      fprintf(stderr, "Error in ImplicitSolver::WriteParameters\n");
+      enzo::print(stderr, "Error in ImplicitSolver::WriteParameters\n");
       return FAIL;
     }
     fclose(fptr);
@@ -711,13 +710,12 @@ int Group_WriteAllData(char *basename, int filenumber,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if ((fptr = fopen(name, "w")) == NULL) 
-      ENZO_VFAIL("Error opening output file %s\n", name)
+      ENZO_VFAIL_FMT("Error opening output file {}\n", name)
     if (CheckpointDump == TRUE) {
-      fprintf(fptr, "# WARNING! This is a checkpoint dump! Lots of data!\n");
+      enzo::print(fptr, "# WARNING! This is a checkpoint dump! Lots of data!\n");
     }
     else if (WriteTime >= 0) {
-      fprintf(fptr, "# WARNING! Interpolated output: level = %" ISYM"\n",
-	      MetaData.OutputFirstTimeAtLevel-1);
+      enzo::print(fptr, "# WARNING! Interpolated output: level = {}\n", MetaData.OutputFirstTimeAtLevel-1);
     }
     if (WriteParameterFile(fptr, MetaData, name) == FAIL)
       ENZO_FAIL("Error in WriteParameterFile");
@@ -731,8 +729,7 @@ int Group_WriteAllData(char *basename, int filenumber,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if ((fptr = fopen(MetaData.BoundaryConditionName, "w")) == NULL) 
-      ENZO_VFAIL("Error opening boundary condition file: %s\n",
-	      MetaData.BoundaryConditionName)
+      ENZO_VFAIL_FMT("Error opening boundary condition file: {}\n", MetaData.BoundaryConditionName)
     strcat(MetaData.BoundaryConditionName, hdfsuffix);
     if (Exterior->WriteExternalBoundary(fptr, MetaData.BoundaryConditionName)
 	== FAIL)
@@ -800,7 +797,7 @@ int Group_WriteAllData(char *basename, int filenumber,
     
     if (HierarchyFileOutputFormat > 0)
       if ((fptr = fopen(hierarchyname, "w")) == NULL) 
-	ENZO_VFAIL("Error opening hierarchy file %s\n", hierarchyname);
+	ENZO_VFAIL_FMT("Error opening hierarchy file {}\n", hierarchyname);
   }
 
   /* Clean-up LevelArray */
@@ -854,7 +851,7 @@ int Group_WriteAllData(char *basename, int filenumber,
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
     if ((mptr = fopen(memorymapname, "w")) == NULL) 
-      ENZO_VFAIL("Error opening memory map file %s\n", memorymapname)
+      ENZO_VFAIL_FMT("Error opening memory map file {}\n", memorymapname)
 
   if (WriteMemoryMap(mptr, TempTopGrid, gridbasename, GridKD, WriteTime) == FAIL)
     ENZO_FAIL("Error in WriteMemoryMap");
@@ -863,8 +860,8 @@ int Group_WriteAllData(char *basename, int filenumber,
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if ((optr = fopen(configurename, "w")) == NULL) {
-      fprintf(stdout, "Error opening configure file %s\n", configurename);
-      fprintf(stdout, "Not crucial but worrysome. Will continue.\n" );
+      enzo::print(stdout, "Error opening configure file {}\n", configurename);
+      enzo::print(stdout, "Not crucial but worrysome. Will continue.\n");
       //      ENZO_VFAIL("Error opening configure file %s\n", configurename)
     }
 
@@ -877,7 +874,7 @@ int Group_WriteAllData(char *basename, int filenumber,
 
 #ifdef TASKMAP
   if ((tptr = fopen(taskmapname, "w")) == NULL)
-    ENZO_VFAIL("Error opening task map file %s\n", taskmapname)
+    ENZO_VFAIL_FMT("Error opening task map file {}\n", taskmapname)
 
   if (WriteTaskMap(tptr, TempTopGrid, gridbasename, GridLD, WriteTime) == FAIL)
     ENZO_FAIL("Error in WriteTaskMap");
@@ -916,16 +913,12 @@ int Group_WriteAllData(char *basename, int filenumber,
     FILE *MBHfptr;
 
     if ((MBHfptr = fopen(MBHParticleIOFilename, "a")) == NULL) {
-      ENZO_VFAIL("Error opening file %s\n", MBHParticleIOFilename)
+      ENZO_VFAIL_FMT("Error opening file {}\n", MBHParticleIOFilename)
     }
     
     // printing order: time, regular star count, MBH id, MBH mass, MBH angular momentum
     for (int i = 0; i < G_TotalNumberOfStars; i++) { 
-      fprintf(MBHfptr, " %" PSYM"  %" ISYM"  %" ISYM"  %lf  %" FSYM"  %" FSYM"  %" FSYM"  %lf\n",
-	      MetaData.Time, NumberOfStarParticles, (int)(MBHParticleIOTemp[i][0]), 
-	      MBHParticleIOTemp[i][1], (float)(MBHParticleIOTemp[i][2]), 
-	      (float)(MBHParticleIOTemp[i][3]), (float)(MBHParticleIOTemp[i][4]),
-	      MBHParticleIOTemp[i][5]);
+      enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time, NumberOfStarParticles, (int)(MBHParticleIOTemp[i][0]), MBHParticleIOTemp[i][1], (float)(MBHParticleIOTemp[i][2]), (float)(MBHParticleIOTemp[i][3]), (float)(MBHParticleIOTemp[i][4]), MBHParticleIOTemp[i][5]);
     }
     
     fclose(MBHfptr);
@@ -944,7 +937,7 @@ int Group_WriteAllData(char *basename, int filenumber,
     strcat(radiationname, RadiationSuffix);
  
     if ((Radfptr = fopen(radiationname, "w")) == NULL) {
-      ENZO_VFAIL("Error opening radiation file %s\n", radiationname)
+      ENZO_VFAIL_FMT("Error opening radiation file {}\n", radiationname)
     }
     if (WriteRadiationData(Radfptr) == FAIL)
       ENZO_FAIL("Error in WriteRadiationData");
@@ -990,8 +983,8 @@ int Group_WriteAllData(char *basename, int filenumber,
 
   if ( MyProcessorNumber == ROOT_PROCESSOR ){
     sptr = fopen("OutputLog", "a");
-    fprintf(sptr, "DATASET WRITTEN %s %8" ISYM " %18" GOUTSYM " %18.8" FSYM " %18.8" FSYM "\n",
-	    name, MetaData.CycleNumber, MetaData.Time, twrite0, (twrite1-twrite0));
+    enzo::print(sptr, "DATASET WRITTEN {} {:8d} {:18} {:18.8f} {:18.8f}\n",
+	    name, MetaData.CycleNumber, enzo::full_prec(MetaData.Time), twrite0, (twrite1-twrite0));
     fclose(sptr);
   }
 

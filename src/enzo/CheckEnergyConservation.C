@@ -114,21 +114,19 @@ int CheckEnergyConservation(HierarchyEntry *Grids[], int grid,
     }
  
     if (PrintHeader) {
-      fprintf(fptr, "# Time       ");
-      if (ComovingCoordinates) fprintf(fptr, "a/ai     ");
-      fprintf(fptr, "E_tot    E_kin (gas)  E_gas     E_kin (dm)    E_grav");
-      if (ComovingCoordinates) fprintf(fptr,  "   LI term");
-      fprintf(fptr, "\n");
+      enzo::print(fptr, "# Time       ");
+      if (ComovingCoordinates) enzo::print(fptr, "a/ai     ");
+      enzo::print(fptr, "E_tot    E_kin (gas)  E_gas     E_kin (dm)    E_grav");
+      if (ComovingCoordinates) enzo::print(fptr, "   LI term");
+      enzo::print(fptr, "\n");
       PrintHeader = FALSE;
     }
-    fprintf(fptr, "%8.4" PSYM "  ", Time);
-    if (ComovingCoordinates) fprintf(fptr, "%8.3" PSYM "  ", a);
-    fprintf(fptr, "%8.3e  %8.3e  %8.3e  %8.3e  %8.3e", Energy[4],
-	    (double)(a*Energy[0]), (double)(a*Energy[1]),
-	    (double)(a*Energy[2]), (double)(a*Energy[3]));
-    if (ComovingCoordinates) fprintf(fptr, "  %8.3e", Energy[6]);
+    enzo::print(fptr, "{:8.4f}  ", Time);
+    if (ComovingCoordinates) enzo::print(fptr, "{:8.3f}  ", a);
+    enzo::print(fptr, "{:8.3e}  {:8.3e}  {:8.3e}  {:8.3e}  {:8.3e}", Energy[4], (double)(a*Energy[0]), (double)(a*Energy[1]), (double)(a*Energy[2]), (double)(a*Energy[3]));
+    if (ComovingCoordinates) enzo::print(fptr, "  {:8.3e}", Energy[6]);
 
-    fprintf(fptr, "\n");
+    enzo::print(fptr, "\n");
  
     fclose(fptr);
  

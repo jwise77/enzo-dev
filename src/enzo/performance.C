@@ -57,16 +57,16 @@ void lcaperfInitialize (int max_level)
 
     char lcaperf_counter_name[30];
 
-    sprintf (lcaperf_counter_name,"count-zones-local-%" ISYM,level);
+    enzo::format_to_buf(lcaperf_counter_name, "count-zones-local-{}", level);
     lcaperf.new_counter(lcaperf_counter_name,LCAPERF_COUNTER_TYPE_USER_ABS);
 
-    sprintf (lcaperf_counter_name,"count-ghosts-local-%" ISYM,level);
+    enzo::format_to_buf(lcaperf_counter_name, "count-ghosts-local-{}", level);
     lcaperf.new_counter(lcaperf_counter_name,LCAPERF_COUNTER_TYPE_USER_ABS);
 
-    sprintf (lcaperf_counter_name,"count-grids-local-%" ISYM,level);
+    enzo::format_to_buf(lcaperf_counter_name, "count-grids-local-{}", level);
     lcaperf.new_counter(lcaperf_counter_name,LCAPERF_COUNTER_TYPE_USER_ABS);
 
-    sprintf (lcaperf_counter_name,"count-particles-local-%" ISYM,level);
+    enzo::format_to_buf(lcaperf_counter_name, "count-particles-local-{}", level);
     lcaperf.new_counter(lcaperf_counter_name,LCAPERF_COUNTER_TYPE_USER_ABS);
 
   }

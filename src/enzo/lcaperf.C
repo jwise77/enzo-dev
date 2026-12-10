@@ -1,3 +1,4 @@
+#include "EnzoFormat.h"
 //======================================================================
 //
 // File:        lcaperf.C
@@ -164,8 +165,7 @@ LcaPerf::LcaPerf () // + Initialize the LcaPerf object
   //             "thread_init",PAPI_OK,retval),
 
 #ifdef LCAMEM
-  printf ("lcamem ARRAYS_ONLY = %s\n", 
-	  lcamem_define_arrays_only ? "True" : "False");
+  enzo::print("lcamem ARRAYS_ONLY = {}\n", lcamem_define_arrays_only ? "True" : "False");
 #endif
 
   _TRACE_LCAPERF("LcaPerf");
@@ -676,16 +676,16 @@ void LcaPerf::attribute (const char * attribute_name,
     std::string attribute_format;
     switch (attribute_type) {
     case LCAPERF_STRING: 
-      sprintf (attribute_string,"%s",(char *) attribute_value);
+      enzo::format_to_buf(attribute_string, "{}", (char *) attribute_value);
       break;
     case LCAPERF_INT:
-      sprintf (attribute_string,"%d",*((int *)attribute_value));
+      enzo::format_to_buf(attribute_string, "{}", *((int *)attribute_value));
       break;
     case LCAPERF_FLOAT:
-      sprintf (attribute_string,"%f",*((float *)attribute_value));
+      enzo::format_to_buf(attribute_string, "{:f}", *((float *)attribute_value));
       break;
     case LCAPERF_DOUBLE:
-      sprintf (attribute_string,"%lf",*((double *)attribute_value));
+      enzo::format_to_buf(attribute_string, "{:f}", *((double *)attribute_value));
       break;
     case LCAPERF_NULL:
       strcpy (attribute_string,LCAPERF_NULL_STRING);
@@ -724,7 +724,7 @@ long long LcaPerf::counter (const char * counter_name,
 
 #endif
 
-  fprintf (stderr,"LcaPerf::counter() is not implemented yet!\n");
+  enzo::print(stderr, "LcaPerf::counter() is not implemented yet!\n");
   fflush(stderr);
   
   _OVERHEAD_STOP(13); // counter
@@ -1228,9 +1228,9 @@ void LcaPerf::write_ (std::string suffix)
     // Store filename for future begin(suffix) calls
     char filename[40];
     if (suffix == "") {
-      sprintf (filename,"%d",ip_ % 10);
+      enzo::format_to_buf(filename, "{}", ip_ % 10);
     } else {
-      sprintf (filename,"%d.%s",ip_ % 10,suffix.c_str());
+      enzo::format_to_buf(filename, "{}.{}", ip_ % 10, suffix.c_str());
     }
     filename_[suffix] = filename;
     fp_[suffix] = fopen (filename, "a");
@@ -1580,17 +1580,16 @@ std::string LcaPerf::merge_augmented_regions_ (std::string region1,
 void LcaPerf::write_globals_ (FILE *fp) const
 //----------------------------------------------------------------------
 {
-  fprintf (fp,"global processor-count %d\n",np_);
-  fprintf (fp,"global processor-rank %d\n",ip_);
-  fprintf (fp,"global lcaperf-version %d.%d\n",
-	   LCAPERF_VERSION_MAJOR,LCAPERF_VERSION_MINOR);
+  enzo::print(fp, "global processor-count {}\n", np_);
+  enzo::print(fp, "global processor-rank {}\n", ip_);
+  enzo::print(fp, "global lcaperf-version {}.{}\n", LCAPERF_VERSION_MAJOR, LCAPERF_VERSION_MINOR);
   std::map<std::string,long long>::const_iterator g = global_values_.begin();
   while (g != global_values_.end()) {
-    fprintf (fp,"global %s %lld\n",(g->first).c_str(),(g->second));
+    enzo::print(fp, "global {} {}\n", (g->first).c_str(), (g->second));
     ++g;
   }
 
-  fprintf (fp,"\n");
+  enzo::print(fp, "\n");
 }
 
 //----------------------------------------------------------------------
@@ -1599,60 +1598,60 @@ void LcaPerf::write_header_ (FILE *fp) const
 {
   
   int i;
-  fprintf (fp,"attribute region\n");
+  enzo::print(fp, "attribute region\n");
   for (i=0; i<num_attributes_; i++) {
-    fprintf (fp,"attribute %s\n",attribute_names_[i].c_str());
+    enzo::print(fp, "attribute {}\n", attribute_names_[i].c_str());
   }
 
   // Basic counters
 
-  fprintf (fp,"basic call-count\n");
+  enzo::print(fp, "basic call-count\n");
 
-  fprintf (fp,"basic time-real-start\n");
-  fprintf (fp,"basic time-real-stop\n");
-  fprintf (fp,"basic time-real-incl\n");
-  fprintf (fp,"basic time-real-excl\n");
+  enzo::print(fp, "basic time-real-start\n");
+  enzo::print(fp, "basic time-real-stop\n");
+  enzo::print(fp, "basic time-real-incl\n");
+  enzo::print(fp, "basic time-real-excl\n");
 
   // Basic counters available for free with PAPI
 
 #ifdef USE_PAPI
-  fprintf (fp,"basic time-virt-start\n");
-  fprintf (fp,"basic time-virt-stop\n");
-  fprintf (fp,"basic time-virt-incl\n");
-  fprintf (fp,"basic time-virt-excl\n");
+  enzo::print(fp, "basic time-virt-start\n");
+  enzo::print(fp, "basic time-virt-stop\n");
+  enzo::print(fp, "basic time-virt-incl\n");
+  enzo::print(fp, "basic time-virt-excl\n");
 #endif
 
   // Basic counters available with USE_PMPI
 
 #ifdef USE_PMPI
-  fprintf (fp,"basic MPI-global-calls\n");
-  fprintf (fp,"basic MPI-global-recv-bytes\n");
-  fprintf (fp,"basic MPI-global-send-bytes\n");
-  fprintf (fp,"basic MPI-global-synch\n");
-  fprintf (fp,"basic MPI-recv-bytes\n");
-  fprintf (fp,"basic MPI-recv-calls\n");
-  fprintf (fp,"basic MPI-send-bytes\n");
-  fprintf (fp,"basic MPI-send-calls\n");
-  fprintf (fp,"basic MPI-time\n");
+  enzo::print(fp, "basic MPI-global-calls\n");
+  enzo::print(fp, "basic MPI-global-recv-bytes\n");
+  enzo::print(fp, "basic MPI-global-send-bytes\n");
+  enzo::print(fp, "basic MPI-global-synch\n");
+  enzo::print(fp, "basic MPI-recv-bytes\n");
+  enzo::print(fp, "basic MPI-recv-calls\n");
+  enzo::print(fp, "basic MPI-send-bytes\n");
+  enzo::print(fp, "basic MPI-send-calls\n");
+  enzo::print(fp, "basic MPI-time\n");
 #endif
 
   // Basic counters available with lcamem
 
 #ifdef LCAMEM
-  fprintf (fp,"basic lcamem-bytes-curr\n");
-  fprintf (fp,"basic lcamem-bytes-high\n");
-  fprintf (fp,"basic lcamem-delete-bytes\n");
-  fprintf (fp,"basic lcamem-delete-calls\n");
-  fprintf (fp,"basic lcamem-new-bytes\n");
-  fprintf (fp,"basic lcamem-new-calls\n");
+  enzo::print(fp, "basic lcamem-bytes-curr\n");
+  enzo::print(fp, "basic lcamem-bytes-high\n");
+  enzo::print(fp, "basic lcamem-delete-bytes\n");
+  enzo::print(fp, "basic lcamem-delete-calls\n");
+  enzo::print(fp, "basic lcamem-new-bytes\n");
+  enzo::print(fp, "basic lcamem-new-calls\n");
 #endif
 
   // Papi counters
 
 #ifdef USE_PAPI
   for (i=0; i<num_papi_counters_; i++) {
-    fprintf (fp,"papi %s-incl\n",papi_counter_names_[i].c_str());
-    fprintf (fp,"papi %s-excl\n",papi_counter_names_[i].c_str());
+    enzo::print(fp, "papi {}-incl\n", papi_counter_names_[i].c_str());
+    enzo::print(fp, "papi {}-excl\n", papi_counter_names_[i].c_str());
   }
 #endif
 	    
@@ -1660,10 +1659,10 @@ void LcaPerf::write_header_ (FILE *fp) const
 
   for (i=0; i<num_user_counters_; i++) {
     if (user_counter_types_[i] == LCAPERF_COUNTER_TYPE_USER_ABS) {
-      fprintf (fp,"user %s-abs\n",user_counter_names_[i].c_str());
+      enzo::print(fp, "user {}-abs\n", user_counter_names_[i].c_str());
     } else if (user_counter_types_[i] == LCAPERF_COUNTER_TYPE_USER_REL) {
-      fprintf (fp,"user %s-incl\n",user_counter_names_[i].c_str());
-      fprintf (fp,"user %s-excl\n",user_counter_names_[i].c_str());
+      enzo::print(fp, "user {}-incl\n", user_counter_names_[i].c_str());
+      enzo::print(fp, "user {}-excl\n", user_counter_names_[i].c_str());
     } else {
       fprintf (stderr, _ERROR 
 	       "write_header_() called with unknown user counter type %d for user counter %d!\n",
@@ -1672,7 +1671,7 @@ void LcaPerf::write_header_ (FILE *fp) const
     }
   }
 
-  fprintf (fp,"\n");
+  enzo::print(fp, "\n");
 }
 
 //----------------------------------------------------------------------
@@ -1688,53 +1687,53 @@ void LcaPerf::write_field_ (FILE *fp,
 
     // write region name
 
-    fprintf (fp,"%s\n",ar.substr(0,ar.find(":")).c_str());
+    enzo::print(fp, "{}\n", ar.substr(0,ar.find(":")).c_str());
 
     // write attribute values
 
     ar = ar.substr(ar.find(":")+1,ar.size());
     while (ar != "") {
-      fprintf (fp,"%s\n",ar.substr(0,ar.find(":")).c_str());
+      enzo::print(fp, "{}\n", ar.substr(0,ar.find(":")).c_str());
       ar = ar.substr(ar.find(":")+1,ar.size());
     }
 
     // write basic counters
 
-    fprintf (fp,"%lld\n",counters[IND_CALL_COUNT]);
+    enzo::print(fp, "{}\n", counters[IND_CALL_COUNT]);
 
-    fprintf (fp,"%lld\n",counters[IND_TIME_BEGIN] - rtime_begin_);
-    fprintf (fp,"%lld\n",counters[IND_TIME_END]   - rtime_begin_);
-    fprintf (fp,"%lld\n",counters[IND_TIME_ACTIVE_INCL]);
-    fprintf (fp,"%lld\n",counters[IND_TIME_ACTIVE_EXCL]);
+    enzo::print(fp, "{}\n", counters[IND_TIME_BEGIN] - rtime_begin_);
+    enzo::print(fp, "{}\n", counters[IND_TIME_END]   - rtime_begin_);
+    enzo::print(fp, "{}\n", counters[IND_TIME_ACTIVE_INCL]);
+    enzo::print(fp, "{}\n", counters[IND_TIME_ACTIVE_EXCL]);
 
     // write basic counters if PAPI is available
 
 #ifdef USE_PAPI
-    fprintf (fp,"%lld\n",counters[IND_VTIME_BEGIN] - vtime_begin_);
-    fprintf (fp,"%lld\n",counters[IND_VTIME_END]   - vtime_begin_);
-    fprintf (fp,"%lld\n",counters[IND_VTIME_ACTIVE_INCL]);
-    fprintf (fp,"%lld\n",counters[IND_VTIME_ACTIVE_EXCL]);
+    enzo::print(fp, "{}\n", counters[IND_VTIME_BEGIN] - vtime_begin_);
+    enzo::print(fp, "{}\n", counters[IND_VTIME_END]   - vtime_begin_);
+    enzo::print(fp, "{}\n", counters[IND_VTIME_ACTIVE_INCL]);
+    enzo::print(fp, "{}\n", counters[IND_VTIME_ACTIVE_EXCL]);
 #endif
 
 #ifdef USE_PMPI
-    fprintf (fp,"%lld\n",counters[IND_MPI_GLOBAL_CALLS]);
-    fprintf (fp,"%lld\n",counters[IND_MPI_GLOBAL_RECV_BYTES]);
-    fprintf (fp,"%lld\n",counters[IND_MPI_GLOBAL_SEND_BYTES]);
-    fprintf (fp,"%lld\n",counters[IND_MPI_GLOBAL_SYNCH]);
-    fprintf (fp,"%lld\n",counters[IND_MPI_RECV_BYTES]);
-    fprintf (fp,"%lld\n",counters[IND_MPI_RECV_CALLS]);
-    fprintf (fp,"%lld\n",counters[IND_MPI_SEND_BYTES]);
-    fprintf (fp,"%lld\n",counters[IND_MPI_SEND_CALLS]);
-    fprintf (fp,"%lld\n",counters[IND_MPI_TIME]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_GLOBAL_CALLS]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_GLOBAL_RECV_BYTES]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_GLOBAL_SEND_BYTES]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_GLOBAL_SYNCH]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_RECV_BYTES]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_RECV_CALLS]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_SEND_BYTES]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_SEND_CALLS]);
+    enzo::print(fp, "{}\n", counters[IND_MPI_TIME]);
 #endif
 
 #ifdef LCAMEM
-    fprintf (fp,"%lld\n",counters[IND_LCAMEM_BYTES_CURR]);
-    fprintf (fp,"%lld\n",counters[IND_LCAMEM_BYTES_HIGH]);
-    fprintf (fp,"%lld\n",counters[IND_LCAMEM_DELETE_BYTES]);
-    fprintf (fp,"%lld\n",counters[IND_LCAMEM_DELETE_CALLS]);
-    fprintf (fp,"%lld\n",counters[IND_LCAMEM_NEW_BYTES]);
-    fprintf (fp,"%lld\n",counters[IND_LCAMEM_NEW_CALLS]);
+    enzo::print(fp, "{}\n", counters[IND_LCAMEM_BYTES_CURR]);
+    enzo::print(fp, "{}\n", counters[IND_LCAMEM_BYTES_HIGH]);
+    enzo::print(fp, "{}\n", counters[IND_LCAMEM_DELETE_BYTES]);
+    enzo::print(fp, "{}\n", counters[IND_LCAMEM_DELETE_CALLS]);
+    enzo::print(fp, "{}\n", counters[IND_LCAMEM_NEW_BYTES]);
+    enzo::print(fp, "{}\n", counters[IND_LCAMEM_NEW_CALLS]);
 #endif
 
 #ifdef USE_PAPI
@@ -1744,8 +1743,8 @@ void LcaPerf::write_field_ (FILE *fp,
     for (i=0; i<num_papi_counters_; i++) {
       int k = ifirst_papi_ + 2*i;
       if (papi_counter_is_active_[i]) {
-	fprintf (fp,"%lld\n",counters[k]);
-	fprintf (fp,"%lld\n",counters[k+1]);
+	enzo::print(fp, "{}\n", counters[k]);
+	enzo::print(fp, "{}\n", counters[k+1]);
       }
     }
 #endif
@@ -1754,13 +1753,13 @@ void LcaPerf::write_field_ (FILE *fp,
 
     for (i=0; i<num_user_counters_; i++) {
       int k = ifirst_user_ + 2*i;
-      fprintf (fp,"%lld\n",counters[k]);
+      enzo::print(fp, "{}\n", counters[k]);
       if (user_counter_types_[i] == LCAPERF_COUNTER_TYPE_USER_REL) {
-	fprintf (fp,"%lld\n",counters[k+1]);
+	enzo::print(fp, "{}\n", counters[k+1]);
       }
     }
 
-    fprintf (fp,"\n");
+    enzo::print(fp, "\n");
   }
 }
 
@@ -1814,8 +1813,7 @@ void LcaPerf::create_directories_()
     }
 
     if (mkdir_error) {
-      fprintf (stderr,"Error %d creating %s directory: %s!\n",
-	       errno, LCAPERF_DIR,strerror(errno));
+      enzo::print(stderr, "Error {} creating {} directory: {}!\n", errno, LCAPERF_DIR, strerror(errno));
       fflush(stderr);
     }
   }
@@ -1840,19 +1838,19 @@ void LcaPerf::create_directories_()
 
     bool error_mkdir = false;
     for (i0 = 0; i0 <= n0; i0++) {
-      sprintf (path_rest,"/%1d",i0);
+      enzo::format_to_buf(path_rest, "/{:1d}", i0);
       path = (std::string(path_base) + path_rest);
       error_mkdir |= mkdir (path.c_str(),0755);
       for (i1 = 0; i1 <= n1; i1++) {
-	sprintf (path_rest,"/%1d/%1d",i0,i1);
+	enzo::format_to_buf(path_rest, "/{:1d}/{:1d}", i0, i1);
 	path = (std::string(path_base) + path_rest);
 	error_mkdir |= mkdir (path.c_str(),0755);
 	for (i2 = 0; i2 <= n2; i2++) {
-	  sprintf (path_rest,"/%1d/%1d/%1d",i0,i1,i2);
+	  enzo::format_to_buf(path_rest, "/{:1d}/{:1d}/{:1d}", i0, i1, i2);
 	  path = (std::string(path_base) + path_rest);
 	  error_mkdir |= mkdir (path.c_str(),0755);
 	  for (i3 = 0; i3 <= n3; i3++) {
-	    sprintf (path_rest,"/%1d/%1d/%1d/%1d",i0,i1,i2,i3);
+	    enzo::format_to_buf(path_rest, "/{:1d}/{:1d}/{:1d}/{:1d}", i0, i1, i2, i3);
 	    path = (std::string(path_base) + path_rest);
 	    error_mkdir |= mkdir (path.c_str(),0755);
 	  }
@@ -1886,7 +1884,7 @@ void LcaPerf::create_directories_()
   ip3 = ip /10;
   ip -= ip3*10;
 
-  sprintf (path_rest,"/%1d/%1d/%1d/%1d",ip0,ip1,ip2,ip3);
+  enzo::format_to_buf(path_rest, "/{:1d}/{:1d}/{:1d}/{:1d}", ip0, ip1, ip2, ip3);
   strcpy (path_,path_base);
   strcat (path_,path_rest);
 

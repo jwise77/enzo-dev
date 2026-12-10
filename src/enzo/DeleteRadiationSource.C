@@ -22,7 +22,7 @@
 RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS)
 {
   if (RS->PreviousSource == NULL) {
-    fprintf(stderr, "DeleteRadiationSource: Warning Previous Radiation Source == NULL");
+    enzo::print(stderr, "DeleteRadiationSource: Warning Previous Radiation Source == NULL");
   }
 
   RadiationSourceEntry* dummy;
@@ -38,7 +38,7 @@ RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS)
   } 
   // beginning
   else if (RS->PreviousSource == NULL) { 
-    fprintf(stderr,"delete head of list???\n");
+    enzo::print(stderr, "delete head of list???\n");
     return RS;
   } else {
     (RS->PreviousSource)->NextSource = RS->NextSource;

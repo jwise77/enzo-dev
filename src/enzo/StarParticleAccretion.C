@@ -81,7 +81,7 @@ int StarParticleAccretion(TopGridData *MetaData,
     /* Calculate accreting mass */
 
     if (ThisStar->CalculateMassAccretion(BondiRadius, density) == FAIL) {
-      fprintf(stderr, "Error in star::CalculateMassAccretion.\n");
+      enzo::print(stderr, "Error in star::CalculateMassAccretion.\n");
       ENZO_FAIL("");
     }
     
@@ -98,8 +98,7 @@ int StarParticleAccretion(TopGridData *MetaData,
       RecalibrateAccretingMassRatio = 1.0;
       RecalibrateAccretingMass(ThisStar->ReturnPosition(), LevelArray, level, 
       			       BondiRadius, density, RecalibrateAccretingMassRatio);
-      fprintf(stdout, "BondiRadius = %g, RecalibrateAccretingMassRatio = %g\n", 
-	      BondiRadius, RecalibrateAccretingMassRatio);
+      enzo::print(stdout, "BondiRadius = {:g}, RecalibrateAccretingMassRatio = {:g}\n", BondiRadius, RecalibrateAccretingMassRatio);
 
       if ((BondiRadius > 0.0) && (ThisStar->ReturnType() == MBH) && 
 	  (ThisStar->ReturnCurrentGrid() != NULL)) 

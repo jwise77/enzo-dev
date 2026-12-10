@@ -39,7 +39,7 @@ int WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *Grid,
   /* Write out header info for this grid */
  
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0)
-    fprintf(fptr, "\nGrid = %" ISYM"\n", GridID);
+    enzo::print(fptr, "\nGrid = {}\n", GridID);
 
   OriginalID = GridID;
  
@@ -72,8 +72,7 @@ int WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *Grid,
   NextGridThisLevelID = GridID + 1;
   if (Grid->NextGridThisLevel == NULL) NextGridThisLevelID = 0;
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0)
-    fprintf(fptr, "Pointer: Grid[%" ISYM"]->NextGridThisLevel = %" ISYM"\n", OriginalID,
-	    NextGridThisLevelID);
+    enzo::print(fptr, "Pointer: Grid[{}]->NextGridThisLevel = {}\n", OriginalID, NextGridThisLevelID);
  
   if (NextGridThisLevelID != 0) {
     GridID++;
@@ -88,8 +87,7 @@ int WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *Grid,
   NextGridNextLevelID = GridID + 1;
   if (Grid->NextGridNextLevel == NULL) NextGridNextLevelID = 0;
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0)
-    fprintf(fptr, "Pointer: Grid[%" ISYM"]->NextGridNextLevel = %" ISYM"\n", OriginalID,
-	    NextGridNextLevelID);
+    enzo::print(fptr, "Pointer: Grid[{}]->NextGridNextLevel = {}\n", OriginalID, NextGridNextLevelID);
  
   if (NextGridNextLevelID != 0) {
     GridID++;

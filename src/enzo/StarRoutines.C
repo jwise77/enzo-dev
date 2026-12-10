@@ -481,24 +481,19 @@ void Star::DeleteCopyInGrid(void)
 
 void Star::PrintInfo(void)
 {
-  printf("[P%" ISYM "] Star %" PISYM ": pos = %" PSYM " %" PSYM " %" PSYM ", vel = %" FSYM " %" FSYM " %" FSYM "\n",
-	 MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
-  printf("\t delta_vel = %" FSYM" %" FSYM" %" FSYM"\n", delta_vel[0], delta_vel[1],
-	 delta_vel[2]);
-  printf("\t naccr = %" ISYM, naccretions);
+  enzo::print("[P{}] Star {}: pos = {:f} {:f} {:f}, vel = {:f} {:f} {:f}\n", MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
+  enzo::print("\t delta_vel = {:f} {:f} {:f}\n", delta_vel[0], delta_vel[1], delta_vel[2]);
+  enzo::print("\t naccr = {}", naccretions);
   if (naccretions > 0)
-    printf(", accr_rate[0] = %" GSYM ", accr_time[0] = %" GOUTSYM "\n",
-	   accretion_rate[0], accretion_time[0]);
+    enzo::print(", accr_rate[0] = {:g}, accr_time[0] = {}\n", accretion_rate[0], enzo::full_prec(accretion_time[0]));
   else
-    printf("\n");
-  printf("\t birthtime = %" FSYM", lifetime = %" FSYM"\n", BirthTime, LifeTime);
-  printf("\t Z = %" GSYM", deltaZ = %" GSYM"\n", Metallicity, deltaZ);
-  printf("\t mass = %" GSYM", dmass = %" GSYM", fmass = %" GSYM", type = %" ISYM", grid %" ISYM","
-	 " lvl %" ISYM"\n", Mass, DeltaMass, FinalMass, type, GridID, level);
-  printf("\t FeedbackFlag = %" ISYM"\n", FeedbackFlag);
-  printf("\t accreted_angmom = %" FSYM" %" FSYM" %" FSYM"\n", accreted_angmom[0],
-	 accreted_angmom[1], accreted_angmom[2]);
-  printf("\t this = %p, PrevStar = %p, NextStar = %p\n", this, PrevStar, NextStar);
+    enzo::print("\n");
+  enzo::print("\t birthtime = {:f}, lifetime = {:f}\n", BirthTime, LifeTime);
+  enzo::print("\t Z = {:g}, deltaZ = {:g}\n", Metallicity, deltaZ);
+  enzo::print("\t mass = {:g}, dmass = {:g}, fmass = {:g}, type = {}, grid {}, lvl {}\n", Mass, DeltaMass, FinalMass, type, GridID, level);
+  enzo::print("\t FeedbackFlag = {}\n", FeedbackFlag);
+  enzo::print("\t accreted_angmom = {:f} {:f} {:f}\n", accreted_angmom[0], accreted_angmom[1], accreted_angmom[2]);
+  enzo::print("\t this = {:p}, PrevStar = {:p}, NextStar = {:p}\n", static_cast<const void*>(this), static_cast<const void*>(PrevStar), static_cast<const void*>(NextStar));
   return;
 }
 

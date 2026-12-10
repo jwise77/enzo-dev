@@ -120,7 +120,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       break;
  
     default:
-      printf("INCORRECT FLOAT DEFINITION\n");
+      enzo::print("INCORRECT FLOAT DEFINITION\n");
  
   }
  
@@ -189,14 +189,12 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
   }
  
   if (debug)
-    printf("ProjectToPlane: Left = %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"   Right = %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",
-	   ProjectLeft[0], ProjectLeft[1], ProjectLeft[2],
-	   ProjectRight[0], ProjectRight[1], ProjectRight[2]);
+    enzo::print("ProjectToPlane: Left = {} {} {}   Right = {} {} {}\n", enzo::full_prec(ProjectLeft[0]), enzo::full_prec(ProjectLeft[1]), enzo::full_prec(ProjectLeft[2]), enzo::full_prec(ProjectRight[0]), enzo::full_prec(ProjectRight[1]), enzo::full_prec(ProjectRight[2]));
  
   /* Error check. */
  
   if (ProjectionDimension < 0 || ProjectionDimension > MetaData.TopGridRank) {
-    ENZO_VFAIL("Invalid ProjectionDimension (%" ISYM").\n",ProjectionDimension)
+    ENZO_VFAIL_FMT("Invalid ProjectionDimension ({}).\n", ProjectionDimension)
   }
  
   /* Check to see if the file ProjectParameters exists.  If it does, read
@@ -211,14 +209,14 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
   if ((fptr = fopen("ProjectionParameters", "r")) != NULL) {
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-      sscanf(line, "XrayLowerCutoffkeV = %" FSYM, &XrayLowerCutoffkeV);
-      sscanf(line, "XrayUpperCutoffkeV = %" FSYM, &XrayUpperCutoffkeV);
-      sscanf(line, "XrayTableFileName = %s", XrayTableFileName);
+      enzo::read_param(line, "XrayLowerCutoffkeV", XrayLowerCutoffkeV);
+      enzo::read_param(line, "XrayUpperCutoffkeV", XrayUpperCutoffkeV);
+      enzo::read_param(line, "XrayTableFileName", XrayTableFileName);
     }
     fclose(fptr);
-    printf("XrayLowerCutoffkeV = %" GSYM"\n", XrayLowerCutoffkeV);
-    printf("XrayUpperCutoffkeV = %" GSYM"\n", XrayUpperCutoffkeV);
-    printf("XrayTableFileName = %s\n", XrayTableFileName);
+    enzo::print("XrayLowerCutoffkeV = {:g}\n", XrayLowerCutoffkeV);
+    enzo::print("XrayUpperCutoffkeV = {:g}\n", XrayUpperCutoffkeV);
+    enzo::print("XrayTableFileName = {}\n", XrayTableFileName);
     XrayUseLookupTable = TRUE;
   }
  
@@ -344,7 +342,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
   /* Write out the projected planes. */
  
-  if (debug) printf("Writing projected planes to %s.\n", ProjectionFileName);
+  if (debug) enzo::print("Writing projected planes to {}.\n", ProjectionFileName);
  
   char *logname = new char[MAX_NAME_LENGTH];
   strcpy(logname, ProjectionFileName);
@@ -352,10 +350,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
   log_fptr = fopen(logname, "a");
   delete [] logname;
  
-  if (io_log) fprintf(log_fptr, "H5Fopen with Name = %s\n", ProjectionFileName);
+  if (io_log) enzo::print(log_fptr, "H5Fopen with Name = {}\n", ProjectionFileName);
  
   file_id = H5Fcreate(ProjectionFileName, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-    if (io_log) fprintf(log_fptr, "H5Fcreate id: %ld\n", file_id);
+    if (io_log) enzo::print(log_fptr, "H5Fcreate id: {}\n", file_id);
     if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
  
   /* Set dimensions (reversed since this is c and we're using f77 order). */
@@ -407,7 +405,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
     /* Write data. */
  
     file_dsp_id = H5Screate_simple((Eint32) 2, OutDims, NULL);
-      if (io_log) fprintf(log_fptr, "H5Screate file_dsp_id: %ld\n", file_dsp_id);
+      if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
     switch(i)
@@ -416,10 +414,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 0:
         dset_name = "projected_gas_density";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "projected_gas_density", log_fptr);
@@ -431,10 +429,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 1:
         dset_name = "projected_x-ray_luminosity_div1e23";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "projected_x-ray_luminosity_div1e23", log_fptr);
@@ -446,10 +444,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 2:
         dset_name = "projected_dm_density";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "projected_dm_density", log_fptr);
@@ -461,10 +459,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 3:
         dset_name = "projected_x-ray_weighted_temperature";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "projected_x-ray_weighted_temperature", log_fptr);
@@ -476,10 +474,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 4:
         dset_name = "projected_level";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "projected_level", log_fptr);
@@ -491,10 +489,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 5:
         dset_name = "SZ_y_effect";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "SZ y effect", log_fptr);
@@ -506,10 +504,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 6:
         dset_name = "DT_over_T_Doppler_effect";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "DT/T Doppler effect", log_fptr);
@@ -521,10 +519,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 7:
         dset_name = "Metallicity";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "Metallicity", log_fptr);
@@ -536,10 +534,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 8:
         dset_name = "projected_star_density";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "projected_star_density", log_fptr);
@@ -551,10 +549,10 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       case 9:
         dset_name = "OVII column density";
  
-        if (io_log) fprintf(log_fptr, "H5Dcreate with Name = %s\n", dset_name);
+        if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
  
         dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (io_log) fprintf(log_fptr, "H5Dcreate id: %ld\n", dset_id);
+          if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         WriteStringAttr(dset_id, "Label", "OVII column density", log_fptr);
@@ -564,28 +562,28 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
         break;
  
       default:
-        fprintf(stderr, "No such case in ProjectToPlane\n");
+        enzo::print(stderr, "No such case in ProjectToPlane\n");
  
     }
  
  
     h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) float_temp);
-      if (io_log) fprintf(log_fptr, "H5Dwrite: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Sclose(file_dsp_id);
-      if (io_log) fprintf(log_fptr, "H5Sclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Dclose(dset_id);
-      if (io_log) fprintf(log_fptr, "H5Dclose: %d\n", h5_status);
+      if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
   }
   delete [] float_temp;
  
   h5_status = H5Fclose(file_id);
-    if (io_log) fprintf(log_fptr, "H5Fclose: %d\n", h5_status);
+    if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
  

@@ -106,7 +106,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
    break;
  default:
    if (debug)
-     printf("Warning: unknown value for LoadBalancing.  Setting to 1.\n");
+     enzo::print("Warning: unknown value for LoadBalancing.  Setting to 1.\n");
    StartProc = 0;
    EndProc = NumberOfProcessors;
    LoadBalancing = 1;
@@ -159,7 +159,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
     }
 
     if ((MinProc == -1 || MaxProc == -1) && LoadBalancing == 1)
-      fprintf(stderr, "TERRIBLE ERROR [P%" ISYM"]: CommunicationLoadBalance unable to find processors.\n", MyProcessorNumber);
+      enzo::print(stderr, "TERRIBLE ERROR [P{}]: CommunicationLoadBalance unable to find processors.\n", MyProcessorNumber);
     
     /* Mark a grid transfer if the ratio is large enough. */
  
@@ -302,14 +302,13 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
 #endif
   if (MyProcessorNumber == ROOT_PROCESSOR && GridsMoved > 0) {
     tt1 = ReturnWallTime();
-    printf("LoadBalance: Number of grids moved = %" ISYM" out of %" ISYM" "
-	   "(%lg seconds elapsed)\n", GridsMoved, NumberOfGrids, tt1-tt0);
+    enzo::print("LoadBalance: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n", GridsMoved, NumberOfGrids, tt1-tt0);
   }
 #ifdef UNUSED
   CommunicationSumValues(ProcessorComputeTime, NumberOfProcessors);
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    printf("LoadBalance (grids=%" ISYM"): \n", NumberOfGrids);
+    enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
     float norm = ProcessorComputeTime[0];
     for (i = 1; i < NumberOfProcessors; i++)
       norm = max(norm, ProcessorComputeTime[i]);

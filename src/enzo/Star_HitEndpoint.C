@@ -84,9 +84,7 @@ int Star::HitEndpoint(FLOAT Time)
       result = NO_DEATH;
 
     if (debug)
-      printf("HitEndpoint[%" PISYM "]: type = %" ISYM ", mass = %" GOUTSYM ", result = %" ISYM ", feedback = %" ISYM ", Time = %" PSYM "/%" FSYM "\n",
-	     this->Identifier, this->type, (FLOAT) this->Mass, result, this->FeedbackFlag, Time,
-	     this->BirthTime+this->LifeTime);
+      enzo::print("HitEndpoint[{}]: type = {}, mass = {}, result = {}, feedback = {}, Time = {:f}/{:f}\n", this->Identifier, this->type, enzo::full_prec(this->Mass), result, this->FeedbackFlag, Time, this->BirthTime+this->LifeTime);
 
     break;
     

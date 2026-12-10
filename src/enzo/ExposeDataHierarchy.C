@@ -83,7 +83,7 @@ int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid,
     GridID++;
     if (ExposeDataHierarchy(MetaData, Grid->NextGridThisLevel, GridID,
 			   WriteTime, 0, ParentID, level) == FAIL) {
-      fprintf(stderr, "Error in ExposeDataHierarchy(1).\n");
+      enzo::print(stderr, "Error in ExposeDataHierarchy(1).\n");
       return FAIL;
     }
   }
@@ -97,7 +97,7 @@ int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid,
     GridID++;
     if (ExposeDataHierarchy(MetaData, Grid->NextGridNextLevel, GridID,
 			   WriteTime, 0, OriginalID, level+1) == FAIL) {
-      fprintf(stderr, "Error in ExposeDataHierarchy(1).\n");
+      enzo::print(stderr, "Error in ExposeDataHierarchy(1).\n");
       return FAIL;
     }
   }

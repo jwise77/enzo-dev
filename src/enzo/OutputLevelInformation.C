@@ -166,11 +166,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
   /* Write output (memory in MB). */
 
   if (isRoot) {
-    fprintf(fptr, "Cycle %" ISYM"  Time %" GOUTSYM"  MaxDepth %" ISYM"  Grids %" ISYM"  Memory(MB) %" GSYM"  Ratio %" GSYM"\n",
-      MetaData.CycleNumber,
-      MetaData.Time, maxdepth, HierarchyGrids,
-      float(HierarchyMemory)/1.049e6,
-      HierarchyAxialRatio/float(HierarchyGrids) );
+    enzo::print(fptr, "Cycle {}  Time {}  MaxDepth {}  Grids {}  Memory(MB) {:g}  Ratio {:g}\n", MetaData.CycleNumber, enzo::full_prec(MetaData.Time), maxdepth, HierarchyGrids, float(HierarchyMemory)/1.049e6, HierarchyAxialRatio/float(HierarchyGrids));
   }
  
 #ifdef USE_LCAPERF
@@ -183,10 +179,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
   for (level = 0; level <= MaximumRefinementLevel; level++) {
 
     if (isRoot) {
-      fprintf(fptr, "  Level %" ISYM"  Grids %" ISYM"  Memory(MB) %" GSYM"  Coverage %" GSYM"  Ratio %" GSYM"  Flagged %" GSYM"  Active %lld\n",
-      level, Grids[level], float(Memory[level])/1.049e6,
-      Coverage[level], MeanAxialRatio[level], FractionFlagged[level],
-      CellsActive[level]);
+      enzo::print(fptr, "  Level {}  Grids {}  Memory(MB) {:g}  Coverage {:g}  Ratio {:g}  Flagged {:g}  Active {}\n", level, Grids[level], float(Memory[level])/1.049e6, Coverage[level], MeanAxialRatio[level], FractionFlagged[level], CellsActive[level]);
     }
 
 #ifdef USE_LCAPERF
@@ -200,25 +193,25 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
 
       // lcaperf count-zones-local-<level>
 
-      sprintf (jb_counter_name,"count-zones-local-%" ISYM,level);
+      enzo::format_to_buf(jb_counter_name, "count-zones-local-{}", level);
       value = LocalCellsActive[level];
       lcaperf.assign(jb_counter_name, value);
 
       // lcaperf count-ghosts-local-<level>
 
-      sprintf (jb_counter_name,"count-ghosts-local-%" ISYM,level);
+      enzo::format_to_buf(jb_counter_name, "count-ghosts-local-{}", level);
       value = LocalCellsTotal[level]-LocalCellsActive[level];
       lcaperf.assign(jb_counter_name, value);
 
       // lcaperf count-grids-local-<level>
 
-      sprintf (jb_counter_name,"count-grids-local-%" ISYM,level);
+      enzo::format_to_buf(jb_counter_name, "count-grids-local-{}", level);
       value = LocalGrids[level];
       lcaperf.assign(jb_counter_name, value);
 
       // lcaperf count-particles-local-<level>
 
-      sprintf (jb_counter_name,"count-particles-local-%" ISYM,level);
+      enzo::format_to_buf(jb_counter_name, "count-particles-local-{}", level);
       value = LocalParticles[level];
       lcaperf.assign(jb_counter_name, value);
     }
@@ -245,7 +238,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
   
 #endif
 
-  if (isRoot) fprintf(fptr, "\n");
+  if (isRoot) enzo::print(fptr, "\n");
 
  
   return SUCCESS;

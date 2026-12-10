@@ -45,6 +45,32 @@ extern std::map<HierarchyEntry *, int> OriginalTaskID;
  
 static int ReadDataGridCounter = 0;
 
+namespace {
+inline bool ReadGridPointerLine(FILE *fptr, const char *field_name,
+                                int &grid_id, int &next_id) {
+  char line[MAX_LINE_LENGTH];
+  while (fgets(line, sizeof(line), fptr) != NULL) {
+    const char *p = line;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p == '\n' || *p == '\r' || *p == '\0') continue;
+    const char prefix[] = "Pointer: Grid[";
+    if (std::strncmp(p, prefix, sizeof(prefix) - 1) != 0) return false;
+    p += sizeof(prefix) - 1;
+    if (enzo::scan_values(p, grid_id) != 1) return false;
+    const char *arrow = std::strstr(p, "]->");
+    if (arrow == NULL) return false;
+    p = arrow + 3;
+    const std::size_t flen = std::strlen(field_name);
+    if (std::strncmp(p, field_name, flen) != 0) return false;
+    p += flen;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p != '=') return false;
+    return enzo::scan_values(p + 1, next_id) == 1;
+  }
+  return false;
+}
+} // namespace
+
 
 int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
                             TopGridData &MetaData, int GridID,
@@ -53,8 +79,8 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
                             bool ReadParticlesOnly, FILE *log_fptr)
 {
  
-  int TestGridID, NextGridThisLevelID, NextGridNextLevelID;
-  int Task;
+  int TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
+  int Task = 0;
  
   char DataFilename[MAX_LINE_LENGTH];
   for(int i=0;i<MAX_LINE_LENGTH;i++) DataFilename[i] = 0;
@@ -63,15 +89,14 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
 
     /* Read header info for this grid */
     
-    if (fscanf(fptr, "\nGrid = %" ISYM"\n", &TestGridID) != 1) {
-      ENZO_VFAIL("Error reading Grid # in grid %" ISYM".\n", GridID)
+    if (enzo::fscan_param_line(fptr, "Grid", TestGridID) != 1) {
+      ENZO_VFAIL_FMT("Error reading Grid # in grid {}.\n", GridID)
 	}
     if (TestGridID != GridID) {
-      ENZO_VFAIL("Unexpected GridID = %" ISYM" while reading grid %" ISYM".\n",
-		 TestGridID, GridID)
+      ENZO_VFAIL_FMT("Unexpected GridID = {} while reading grid {}.\n", TestGridID, GridID)
 	}
     
-    fscanf(fptr, "Task = %" ISYM"\n", &Task);
+    enzo::fscan_param_line(fptr, "Task", Task);
   }
 
  
@@ -171,7 +196,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
   Grid->GridData->SetProcessorNumber(NewProc);
 
   if ( MyProcessorNumber == 0 )
-    fprintf(stderr, "TASKMAP DISABLED: Grid->Processor assignment:  GridID = %" ISYM"  MPI Task = %" ISYM"\n", GridID, NewProc);
+    enzo::print(stderr, "TASKMAP DISABLED: Grid->Processor assignment:  GridID = {}  MPI Task = {}\n", GridID, NewProc);
 
 #endif
 
@@ -180,7 +205,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
   Grid->GridData->SetProcessorNumber(ProcMap);
 
   if ( MyProcessorNumber == 0 )
-    fprintf(stderr, "TASKMAP DISABLED: Grid->Processor assignment:  GridID = %" ISYM"  MPI Task = %" ISYM"\n", GridID, ProcMap);
+    enzo::print(stderr, "TASKMAP DISABLED: Grid->Processor assignment:  GridID = {}  MPI Task = {}\n", GridID, ProcMap);
 
 #endif
 
@@ -204,11 +229,11 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
                 , CheckpointRestart
 #endif
         ) == FAIL) {
-      ENZO_VFAIL("Error in grid->Group_ReadGrid (grid %" ISYM").\n", GridID)
+      ENZO_VFAIL_FMT("Error in grid->Group_ReadGrid (grid {}).\n", GridID)
     }
   }else{
     if (Grid->GridData->Group_ReadGrid(fptr, GridID, file_id, DataFilename, TRUE, FALSE) == FAIL) {
-      ENZO_VFAIL("Error in grid->Group_ReadGrid (grid %" ISYM").\n", GridID)
+      ENZO_VFAIL_FMT("Error in grid->Group_ReadGrid (grid {}).\n", GridID)
     }
     // Store grid and task id for later grid opening
     if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber){
@@ -238,21 +263,17 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
   if (RandomForcing && ParentGrid == NULL && extract != TRUE 
       && LoadGridDataAtStart )
     if (Grid->GridData->ReadRandomForcingFields(fptr, DataFilename) == FAIL) {
-      ENZO_VFAIL("Error in grid->ReadRandomForcingFields (grid %" ISYM").\n",
-              GridID)
+      ENZO_VFAIL_FMT("Error in grid->ReadRandomForcingFields (grid {}).\n", GridID)
     }
 
   if (HierarchyFileInputFormat == 1) {
     /* Read pointer information for the next grid this level. */
  
-    if (fscanf(fptr, "Pointer: Grid[%" ISYM"]->NextGridThisLevel = %" ISYM"\n",
-	       &TestGridID, &NextGridThisLevelID) != 2) {
-      ENZO_VFAIL("Error reading NextGridThisLevel pointer for grid %" ISYM".\n",
-		 GridID)
+    if (!ReadGridPointerLine(fptr, "NextGridThisLevel", TestGridID, NextGridThisLevelID)) {
+      ENZO_VFAIL_FMT("Error reading NextGridThisLevel pointer for grid {}.\n", GridID)
 	}
     if (TestGridID != GridID) {
-      ENZO_VFAIL("GridID = %" ISYM" does not match grid(1) %" ISYM".\n",
-		 TestGridID, GridID)
+      ENZO_VFAIL_FMT("GridID = {} does not match grid(1) {}.\n", TestGridID, GridID)
 	}
   }
  
@@ -271,14 +292,11 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
   if (HierarchyFileInputFormat == 1) {
     /* Read pointer information for the next grid next level. */
     
-    if (fscanf(fptr, "Pointer: Grid[%" ISYM"]->NextGridNextLevel = %" ISYM"\n",
-	       &TestGridID, &NextGridNextLevelID) != 2) {
-      ENZO_VFAIL("Error reading NextGridNextLevel pointer for grid %" ISYM".\n",
-		 GridID)
+    if (!ReadGridPointerLine(fptr, "NextGridNextLevel", TestGridID, NextGridNextLevelID)) {
+      ENZO_VFAIL_FMT("Error reading NextGridNextLevel pointer for grid {}.\n", GridID)
 	}
     if (TestGridID != GridID) {
-      ENZO_VFAIL("GridID = %" ISYM" does not match grid(2) %" ISYM".\n",
-		 TestGridID, GridID)
+      ENZO_VFAIL_FMT("GridID = {} does not match grid(2) {}.\n", TestGridID, GridID)
 	}
   }
 

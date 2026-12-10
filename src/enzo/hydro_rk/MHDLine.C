@@ -46,7 +46,7 @@ int MHDLine(float **Prim, float **priml, float **primr,
 
   if (fallback > 0) {
     if (LLF_Zero_MHD(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, jj, kk) == FAIL) {
-      printf("HydroLine: LLF_Zero failed\n");
+      enzo::print("HydroLine: LLF_Zero failed\n");
       return FAIL;
     }
     return SUCCESS;
@@ -54,43 +54,43 @@ int MHDLine(float **Prim, float **priml, float **primr,
 
   if (RiemannSolver == HLL && ReconstructionMethod == PLM) {
     if (HLL_PLM_MHD(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, jj, kk) == FAIL) {
-      printf("HydroLineMHD: HLL_PLM failed\n");
+      enzo::print("HydroLineMHD: HLL_PLM failed\n");
       return FAIL;
     }
   }
   else if (RiemannSolver == LLF && ReconstructionMethod == PLM) {
     if (LLF_PLM_MHD(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, jj, kk) == FAIL) {
-      printf("HydroLineMHD: HLL_PLM failed\n");
+      enzo::print("HydroLineMHD: HLL_PLM failed\n");
       return FAIL;
     }
   }
   else if (RiemannSolver == HLL && ReconstructionMethod == PPM) {
     if (HLL_PPM_MHD(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, jj, kk) == FAIL) {
-      printf("HydroLineMHD: HLL_PPM failed\n");
+      enzo::print("HydroLineMHD: HLL_PPM failed\n");
       return FAIL;
     }
   }
   else if (RiemannSolver == HLLD && ReconstructionMethod == ZERO) {
     if (HLLD_Zero_MHD(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, jj, kk) == FAIL) {
-      printf("HydroLineMHD: HLLD_Zero failed\n");
+      enzo::print("HydroLineMHD: HLLD_Zero failed\n");
       return FAIL;
     }
   }
   else if (RiemannSolver == HLLD && ReconstructionMethod == PLM) {
     if (HLLD_PLM_MHD(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, jj, kk) == FAIL) {
-      printf("HydroLineMHD: HLLD_PLM failed\n");
+      enzo::print("HydroLineMHD: HLLD_PLM failed\n");
       return FAIL;
     }
   }
   else if (RiemannSolver == LLF && ReconstructionMethod == ZERO) {
     if (LLF_Zero_MHD(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, jj, kk) == FAIL) {
-      printf("HydroLine: LLF_Zero failed\n");
+      enzo::print("HydroLine: LLF_Zero failed\n");
       return FAIL;
     }
   }
 
   else {
-    printf("MHD solver undefined\n");
+    enzo::print("MHD solver undefined\n");
     return FAIL;
     //throw(EnzoFatalException("MHD solver undefined.: " __FILE__));
   }

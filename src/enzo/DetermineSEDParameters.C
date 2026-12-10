@@ -246,7 +246,7 @@ int DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT d
     }
   }
   else {
-    fprintf(stderr, "%s: Particle Class = %" ISYM " but no Radiative Feedback\n", __FUNCTION__, SS->ParticleClass);
+    enzo::print(stderr, "{}: Particle Class = {} but no Radiative Feedback\n", __FUNCTION__, SS->ParticleClass);
     return SUCCESS;
   }
 

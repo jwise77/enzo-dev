@@ -60,16 +60,14 @@ int FDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
     /* read parameters */
 
-    ret += sscanf(line, "CollapseTestUseParticles = %" ISYM, 
-		  &CollapseTestUseParticles);
-    ret += sscanf(line, "CollapseTestParticleMeanDensity = %" FSYM,
-		  &CollapseTestParticleMeanDensity);
+    ret += enzo::read_param(line, "CollapseTestUseParticles", CollapseTestUseParticles);
+    ret += enzo::read_param(line, "CollapseTestParticleMeanDensity", CollapseTestParticleMeanDensity);
       
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "CollapseTest") 
 	&& line[0] != '#')
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } 
 

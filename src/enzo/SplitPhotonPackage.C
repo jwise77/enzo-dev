@@ -13,10 +13,10 @@ int SplitPhotonPackage(PhotonPackageEntry *PP)
   PhotonPackageEntry *NewPack;
 
   if (PP->PreviousPackage == NULL)
-    fprintf(stderr, "SplitPhotonPackage: Warning Previous Photon Package == NULL");
+    enzo::print(stderr, "SplitPhotonPackage: Warning Previous Photon Package == NULL");
   
   if (DEBUG) 
-    fprintf(stdout, "split package ipix:%ld level:%ld\n", (long)PP->ipix, (long)PP->level);
+    enzo::print(stdout, "split package ipix:{} level:{}\n", (long)PP->ipix, (long)PP->level);
 
   nipix = (PP->ipix)*4;
   for (childrays=0; childrays < 4; childrays++) {
@@ -28,9 +28,7 @@ int SplitPhotonPackage(PhotonPackageEntry *PP)
     if (PP->NextPackage != NULL) PP->NextPackage->PreviousPackage = NewPack;
     PP->NextPackage      = NewPack;
     if (DEBUG) 
-      fprintf(stdout, "split package %ld %p %p %p %p\n",
-	      (long)PP->ipix, (void*)PP->PreviousPackage,
-	      (void*)NewPack->PreviousPackage, (void*)NewPack, (void*)NewPack->NextPackage);
+      enzo::print(stdout, "split package {} {:p} {:p} {:p} {:p}\n", (long)PP->ipix, static_cast<const void*>((void*)PP->PreviousPackage), static_cast<const void*>((void*)NewPack->PreviousPackage), static_cast<const void*>((void*)NewPack), static_cast<const void*>((void*)NewPack->NextPackage));
 
     NewPack->Photons         = 0.25*PP->Photons;
     NewPack->Type            = PP->Type;
@@ -49,9 +47,7 @@ int SplitPhotonPackage(PhotonPackageEntry *PP)
     NewPack->CurrentSource   = PP->CurrentSource;
 
     if ((NewPack->PreviousPackage->NextPackage != NewPack)) {
-      ENZO_VFAIL("SplitPhotonPackage: Problem splitting %p %p %p %p %p \n",
-	      (void*)PP, (void*)NewPack, (void*)NewPack->PreviousPackage,
-	      (void*)NewPack->PreviousPackage->NextPackage, (void*)NewPack->NextPackage)
+      ENZO_VFAIL_FMT("SplitPhotonPackage: Problem splitting {:p} {:p} {:p} {:p} {:p} \n", static_cast<const void*>((void*)PP), static_cast<const void*>((void*)NewPack), static_cast<const void*>((void*)NewPack->PreviousPackage), static_cast<const void*>((void*)NewPack->PreviousPackage->NextPackage), static_cast<const void*>((void*)NewPack->NextPackage))
 
     }
   } // for childrays=0,3

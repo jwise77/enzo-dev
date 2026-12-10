@@ -111,8 +111,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
     CommunicationReduceValues(&TotalMass, 1, MPI_SUM);
 #endif
     if (debug)
-      fprintf(stdout, "SinkParticle: Time = %" GOUTSYM", TotalMass = %" GSYM"\n", 
-	      TimeNow, TotalMass);
+      enzo::print(stdout, "SinkParticle: Time = {}, TotalMass = {:g}\n", enzo::full_prec(TimeNow), TotalMass);
   }
 
   /* Subtract gas from the grids that has accreted on to the star particles */
@@ -174,7 +173,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
 
   if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) {  
     if (CommunicationMergeStarParticle(Grids, NumberOfGrids) == FAIL) {
-      printf("CommunicationMergeStarParticle failed.\n");
+      enzo::print("CommunicationMergeStarParticle failed.\n");
       return FAIL;
     }
   }

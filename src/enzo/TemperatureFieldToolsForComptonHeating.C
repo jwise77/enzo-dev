@@ -40,7 +40,7 @@ int grid::InitializeTemperatureFieldForComptonHeating()
   temperature = new float[size];
   
   if (this->ComputeTemperatureField(temperature) == FAIL) {
-    fprintf(stderr, "Error in grid->ComputeTemperatureField.\n");
+    enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
     return FAIL;
   }
 

@@ -183,7 +183,7 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
 		  /* Remove mass from grid */
 	    
 // 		  d[index] = maxdens;
-		  printf("BigStarFormation: Star made at %" PSYM ", %" PSYM ", %" PSYM " \n ", xpos, ypos, zpos);
+		  enzo::print("BigStarFormation: Star made at {:f}, {:f}, {:f} \n ", xpos, ypos, zpos);
 		  //printf("now BigStarFormation = %" ISYM"\n", BigStarFormation);
 
 		  if (*imethod == 2) {
@@ -214,7 +214,7 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
 		  }
 
 
-		  printf("star_maker9: making new star, type = %" ISYM "\n",*ctype );
+		  enzo::print("star_maker9: making new star, type = {}\n", *ctype);
 		  mp[ii] = 0.0; //adddens;
 		  type[ii] = -*ctype;
 	      
@@ -239,7 +239,7 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
 
 		}
 		else {
-		  printf("star_maker 9 called but not BigStarFormation \n");
+		  enzo::print("star_maker 9 called but not BigStarFormation \n");
 		}
 
 	      } // ENDIF create a new sink
@@ -254,10 +254,10 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
   } // if BigStarForm
 
   if (ii > 0)
-    printf("P(%" ISYM "): star_maker9[add]: %" ISYM " new sink particles\n", *nproc, ii);
+    enzo::print("P({}): star_maker9[add]: {} new sink particles\n", *nproc, ii);
 
   if (ii >= *nmax) {
-    fprintf(stdout, "star_maker9: reached max new particle count");
+    enzo::print(stdout, "star_maker9: reached max new particle count");
     return FAIL;
   }
 

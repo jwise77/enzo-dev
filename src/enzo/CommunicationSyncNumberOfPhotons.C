@@ -66,8 +66,7 @@ int CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[])
   int total = 0;
   for (i = 0; i < NumberOfGrids; i++)
     total += NumberOfPhotons[i];
-  printf("P%" ISYM ": SyncPhotons, total NumberOfPhotons = %" ISYM "\n",
-	 MyProcessorNumber, total);
+  enzo::print("P{}: SyncPhotons, total NumberOfPhotons = {}\n", MyProcessorNumber, total);
 #endif
 
   /* Put back into grids */

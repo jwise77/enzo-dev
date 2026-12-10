@@ -116,15 +116,13 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
       /* Make sure we are all synced up across processors. */
       CurrentMaximumDensity = CommunicationMaxValue(CurrentMaximumDensity);
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-        fprintf(stderr, "Current maximum density is %" GSYM" g/cm^3.\n",
-                (CurrentMaximumDensity*DensityUnits));
+        enzo::print(stderr, "Current maximum density is {:g} g/cm^3.\n", (CurrentMaximumDensity*DensityUnits));
       }
 
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
         CurrentMaximumMetalEnrichedDensity = CommunicationMaxValue(CurrentMaximumMetalEnrichedDensity);
         if (MyProcessorNumber == ROOT_PROCESSOR) {
-          fprintf(stderr, "Current maximum metal enriched density is %" GSYM" g/cm^3.\n",
-                  (CurrentMaximumMetalEnrichedDensity*DensityUnits));
+          enzo::print(stderr, "Current maximum metal enriched density is {:g} g/cm^3.\n", (CurrentMaximumMetalEnrichedDensity*DensityUnits));
         }
       }
 
@@ -133,8 +131,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
           while (log10(CurrentMaximumDensity*DensityUnits) > CurrentDensityOutput) {
             CurrentDensityOutput += IncrementDensityOutput;
           }
-          fprintf(stderr, "Outputting based on DensMax == %" FSYM" (now set to %" FSYM")\n",
-                  log10(CurrentMaximumDensity*DensityUnits), CurrentDensityOutput);
+          enzo::print(stderr, "Outputting based on DensMax == {:f} (now set to {:f})\n", log10(CurrentMaximumDensity*DensityUnits), CurrentDensityOutput);
           WriteOutput = TRUE;
         }
       }
@@ -142,8 +139,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
       if (StopFirstTimeAtDensity > 0. && 
           CurrentMaximumDensity*DensityUnits >= StopFirstTimeAtDensity) {
         if (MyProcessorNumber == ROOT_PROCESSOR) {
-          fprintf(stderr, "Exiting after reaching max density of %" GSYM" g/cm^3.\n",
-                  (StopFirstTimeAtDensity));
+          enzo::print(stderr, "Exiting after reaching max density of {:g} g/cm^3.\n", (StopFirstTimeAtDensity));
         }
         ExitEnzo = TRUE;
         WriteOutput = TRUE;
@@ -152,8 +148,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
       if (StopFirstTimeAtMetalEnrichedDensity > 0. && 
           CurrentMaximumMetalEnrichedDensity*DensityUnits >= StopFirstTimeAtMetalEnrichedDensity) {
         if (MyProcessorNumber == ROOT_PROCESSOR) {
-          fprintf(stderr, "Exiting after reaching max density of %" GSYM" g/cm^3.\n",
-                  (StopFirstTimeAtMetalEnrichedDensity));
+          enzo::print(stderr, "Exiting after reaching max density of {:g} g/cm^3.\n", (StopFirstTimeAtMetalEnrichedDensity));
         }
         ExitEnzo = TRUE;
         WriteOutput = TRUE;
@@ -181,12 +176,12 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
       checkpointDumpNow = access("checkpointDump", F_OK);
 
       if ( outputNow != -1 ){
-	printf("Detected outputNow\n");
+	enzo::print("Detected outputNow\n");
 	WriteOutput = TRUE;
       }
 
       if( stopNow != -1 ) {
-	printf("Detected stopNow\n");
+	enzo::print("Detected stopNow\n");
 	ExitEnzo = TRUE;
 	WriteOutput = TRUE;
       }
@@ -200,19 +195,19 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
       /* Check to see if new subcycle information has been given to us */
       
       if ( subcycleCount != -1 ){
-	printf("Detected subcycleCount\n");
+	enzo::print("Detected subcycleCount\n");
 	
 	FILE *fptr; 
 	if ((fptr = fopen("subcycleCount", "r")) == NULL) {
-	  fprintf(stderr, "Error opening subcycle file subcycleCount.  Continuing.\n");
+	  enzo::print(stderr, "Error opening subcycle file subcycleCount.  Continuing.\n");
 	}
 	else {
 	  /* Grab the number of cycles to dump on */
 	  char line[MAX_LINE_LENGTH];
 	  if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
-	    fprintf(stderr, "Error reading subcycle file subcycleCount.  Skipping.\n");
+	    enzo::print(stderr, "Error reading subcycle file subcycleCount.  Skipping.\n");
 	  } else {
-	    sscanf(line, "%" ISYM, &MetaData->SubcycleSkipDataDump);
+	    enzo::scan_values(line, MetaData->SubcycleSkipDataDump);
 	    MetaData->SubcycleLastDataDump = MetaData->SubcycleNumber;
 	  }
 	  fclose(fptr);
@@ -225,7 +220,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
 	}
       if( subcycleCount != -1 )
 	if (unlink("subcycleCount")) {
-	  fprintf(stderr, "Error deleting subcycleCount.\n");
+	  enzo::print(stderr, "Error deleting subcycleCount.\n");
 	}
       if( stopNow != -1 )
 	if (unlink("stopNow")) {
@@ -268,9 +263,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
     if (LevelArray[level]->GridData->ReturnTime() >= 
 	MetaData->TimeLastInterpolatedDataDump + MetaData->dtInterpolatedDataDump   && 
 	MetaData->dtInterpolatedDataDump > 0.0) {
-      printf("Writing data based on dtInterpolatedDataDump (%" PSYM " %" PSYM " %" PSYM ")\n",
-	     LevelArray[level]->GridData->ReturnTime(), MetaData->TimeLastInterpolatedDataDump,
-	     MetaData->dtInterpolatedDataDump);
+      enzo::print("Writing data based on dtInterpolatedDataDump ({:f} {:f} {:f})\n", LevelArray[level]->GridData->ReturnTime(), MetaData->TimeLastInterpolatedDataDump, MetaData->dtInterpolatedDataDump);
       MetaData->TimeLastInterpolatedDataDump += MetaData->dtInterpolatedDataDump;
       WriteOutput = TRUE;
     }
@@ -281,9 +274,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
     if (MetaData->SubcycleNumber >= MetaData->SubcycleLastDataDump +
 	MetaData->SubcycleSkipDataDump   &&
 	MetaData->SubcycleSkipDataDump > 0) {
-      printf("Writing data based on SubcycleDumpSkipping (%" ISYM" %" ISYM" %" ISYM")\n",
-	     MetaData->SubcycleNumber, MetaData->SubcycleLastDataDump,
-	     MetaData->SubcycleSkipDataDump);
+      enzo::print("Writing data based on SubcycleDumpSkipping ({} {} {})\n", MetaData->SubcycleNumber, MetaData->SubcycleLastDataDump, MetaData->SubcycleSkipDataDump);
       MetaData->SubcycleLastDataDump += MetaData->SubcycleSkipDataDump;
       WriteOutput= TRUE;
     } 
@@ -327,8 +318,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
       MetaData->OutputsLeftBeforeExit--;
       if (MetaData->OutputsLeftBeforeExit <= 0){
         if (MyProcessorNumber == ROOT_PROCESSOR) {
-          fprintf(stderr, "Exiting after writing%" ISYM" datadumps.\n",
-                  MetaData->NumberOfOutputsBeforeExit);
+          enzo::print(stderr, "Exiting after writing{} datadumps.\n", MetaData->NumberOfOutputsBeforeExit);
         }
         ExitEnzo = TRUE;
       }
@@ -338,13 +328,13 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
 
   if( ExitEnzo == TRUE ){
     if (MovieSkipTimestep != INT_UNDEFINED) {
-      fprintf(stderr, "Closing movie file.\n");
+      enzo::print(stderr, "Closing movie file.\n");
       MetaData->AmiraGrid.AMRHDF5Close();
       MetaData->AmiraGrid.AMRHDF5CloseSeparateParticles();
     }
     if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-      fprintf(stderr, "Stopping due to request on level %" ISYM"\n", level);
+      enzo::print(stderr, "Stopping due to request on level {}\n", level);
       Exit_fptr = fopen("RunFinished", "w");
       fclose(Exit_fptr);
     }

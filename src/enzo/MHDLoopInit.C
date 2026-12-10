@@ -88,16 +88,15 @@ int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    sscanf(line, "MHDLoopDensity = %" FSYM, &Density);
-    sscanf(line, "MHDLoopPressure = %" FSYM, &Pressure);
-    sscanf(line, "MHDLoopVx = %" FSYM, &Vx);
-    sscanf(line, "MHDLoopVy = %" FSYM, &Vy);
-    sscanf(line, "MHDLoopVz = %" FSYM, &Vz);
-    sscanf(line, "MHDLoopB0 = %" FSYM, &B0);
-    sscanf(line, "MHDLoopR0 = %" PSYM, &R0);
-    sscanf(line, "MHDLoopCurrentAxis = %" ISYM, &CurrentAxis);
-    sscanf(line, "MHDLoopCenter = %" PSYM " %" PSYM " %" PSYM, 
-		  Center, Center+1, Center+2);
+    enzo::read_param(line, "MHDLoopDensity", Density);
+    enzo::read_param(line, "MHDLoopPressure", Pressure);
+    enzo::read_param(line, "MHDLoopVx", Vx);
+    enzo::read_param(line, "MHDLoopVy", Vy);
+    enzo::read_param(line, "MHDLoopVz", Vz);
+    enzo::read_param(line, "MHDLoopB0", B0);
+    enzo::read_param(line, "MHDLoopR0", R0);
+    enzo::read_param(line, "MHDLoopCurrentAxis", CurrentAxis);
+    enzo::read_param_array(line, "MHDLoopCenter", Center, 3);
     
   }  
   if( TopGrid.GridData->MHDLoopInitGrid(Density,Pressure,Vx,Vy, Vz, B0, R0,Center, CurrentAxis) == FAIL ){

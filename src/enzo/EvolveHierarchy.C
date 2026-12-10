@@ -352,7 +352,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 #endif
 
 #ifdef MEM_TRACE
-    fprintf(memtracePtr, "==== CYCLE %" ISYM" ====\n", MetaData.CycleNumber);
+    enzo::print(memtracePtr, "==== CYCLE {} ====\n", MetaData.CycleNumber);
 #endif    
     PrintMemoryUsage("Top");
 
@@ -394,11 +394,11 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
       dt = RootGridCourantSafetyNumber*CommunicationMinValue(dtProc);
       dt = min(MetaData.MaximumTopGridTimeStep, dt);
 
-      if (debug) fprintf(stderr, "dt, Initialdt: %g %g \n", dt, Initialdt);
+      if (debug) enzo::print(stderr, "dt, Initialdt: {:g} {:g} \n", dt, Initialdt);
       if (Initialdt != 0) {
       
 	dt = min(dt, Initialdt);
-	if (debug) fprintf(stderr, "dt, Initialdt: %g %g \n", dt, Initialdt);
+	if (debug) enzo::print(stderr, "dt, Initialdt: {:g} {:g} \n", dt, Initialdt);
         Initialdt = 0;
       }
 
@@ -449,23 +449,22 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
  
 #ifdef CONFIG_TESTING
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      printf("enzo-test: MetaData.CycleNumber %" ISYM"\n", MetaData.CycleNumber);
-      printf("enzo-test: dt %.14g\n",dt);
-      printf("enzo-test: MetaData.Time %" GOUTSYM"\n", MetaData.Time);
+      enzo::print("enzo-test: MetaData.CycleNumber {}\n", MetaData.CycleNumber);
+      enzo::print("enzo-test: dt {:.14g}\n", dt);
+      enzo::print("enzo-test: MetaData.Time {}\n", enzo::full_prec(MetaData.Time));
       fflush(stdout);
     }
 #endif
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "TopGrid dt = %" ESYM"     time = %" GOUTSYM"    cycle = %" ISYM,
-	     dt, MetaData.Time, MetaData.CycleNumber);
+      enzo::print(stderr, "TopGrid dt = {:e}     time = {}    cycle = {}", dt, enzo::full_prec(MetaData.Time), MetaData.CycleNumber);
 
       if (ComovingCoordinates) {
 	FLOAT a, dadt;
 	CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
-	fprintf(stderr, "    z = %" GOUTSYM, (1 + InitialRedshift)/a - 1);
+	enzo::print(stderr, "    z = {}", enzo::full_prec((1 + InitialRedshift)/a - 1));
       }
-      fprintf(stderr, "\n");
+      enzo::print(stderr, "\n");
     }
     //}
  
@@ -530,9 +529,8 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
                 ,dt, SiblingGridListStorage
                 ) == FAIL) {
         if (NumberOfProcessors == 1) {
-            fprintf(stderr, "Error in EvolveLevel.\n");
-            fprintf(stderr, "--> Dumping data (output number %" ISYM ").\n",
-                    MetaData.DataDumpNumber);
+            enzo::print(stderr, "Error in EvolveLevel.\n");
+            enzo::print(stderr, "--> Dumping data (output number {}).\n", MetaData.DataDumpNumber);
             Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
                     &TopGrid, MetaData, Exterior
 #ifdef TRANSFER
@@ -564,17 +562,17 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 	
     if (MetaData.Time >= MetaData.StopTime) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	printf("Stopping on top grid time limit.\n");
+	enzo::print("Stopping on top grid time limit.\n");
       Stop = TRUE;
     } else
     if (MetaData.CycleNumber >= MetaData.StopCycle) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	printf("Stopping on top grid cycle limit.\n");
+	enzo::print("Stopping on top grid cycle limit.\n");
       Stop = TRUE;
     } else
     if (MetaData.CPUTime >= MetaData.StopCPUTime) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	printf("Stopping on CPU time limit.\n");
+	enzo::print("Stopping on CPU time limit.\n");
       Stop = TRUE;
     } else
     if ((ReturnWallTime() - MetaData.StartCPUTime >= MetaData.dtRestartDump &&
@@ -583,7 +581,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 	 MetaData.CycleSkipRestartDump &&
 	 MetaData.CycleSkipRestartDump > 0)) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	printf("Stopping to restart.\n");
+	enzo::print("Stopping to restart.\n");
       Stop = TRUE;
       Restart = TRUE;
     }
@@ -694,7 +692,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       evlog = fopen("Evtime", "a");
-      fprintf(evlog, "%8" ISYM"  %16.9e  %16.9e  %16.9e\n", MetaData.CycleNumber, tlev1-tlev0, treb1-treb0, tloop1-tloop0);
+      enzo::print(evlog, "{:8d}  {:16.9e}  {:16.9e}  {:16.9e}\n", MetaData.CycleNumber, tlev1-tlev0, treb1-treb0, tloop1-tloop0);
       fclose(evlog);
     }
 
@@ -705,7 +703,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
       MemInUse = CommunicationMaxValue(MemInUse);
       if (MemInUse > MemoryLimit) {
         if (MyProcessorNumber == ROOT_PROCESSOR)
-          printf("Stopping due to memory limit.\n");
+          enzo::print("Stopping due to memory limit.\n");
         Stop = TRUE;
       }
     }
@@ -723,8 +721,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
       MetaData.OutputsLeftBeforeExit--;
       if (MetaData.OutputsLeftBeforeExit <= 0) {
         if (MyProcessorNumber == ROOT_PROCESSOR) {
-          fprintf(stderr, "Exiting after writing %" ISYM" datadumps.\n",
-                  MetaData.NumberOfOutputsBeforeExit);
+          enzo::print(stderr, "Exiting after writing {} datadumps.\n", MetaData.NumberOfOutputsBeforeExit);
         }      
         Stop = TRUE;
         StoppedByOutput = TRUE;
@@ -743,10 +740,8 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
   /* Done, so report on current time, etc. */
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    printf("Time     = %9" PSYM "   CycleNumber = %6" ISYM "    Wallclock   = %9" FSYM "\n",
-	   MetaData.Time, MetaData.CycleNumber, MetaData.CPUTime);
-    printf("StopTime = %9" PSYM "   StopCycle   = %6" ISYM "\n",
-	   MetaData.StopTime, MetaData.StopCycle);
+    enzo::print("Time     = {:9f}   CycleNumber = {:6d}    Wallclock   = {:9f}\n", MetaData.Time, MetaData.CycleNumber, MetaData.CPUTime);
+    enzo::print("StopTime = {:9f}   StopCycle   = {:6d}\n", MetaData.StopTime, MetaData.StopCycle);
   }
  
   /* If we are running problem 23, TestGravity, then check the results. */
@@ -785,14 +780,13 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
   if (!Restart && !StoppedByOutput && MyProcessorNumber == ROOT_PROCESSOR) {
     if ((Exit_fptr = fopen("RunFinished", "w")) == NULL)
       ENZO_FAIL("Error opening RunFinished.");
-    fprintf(Exit_fptr, "Finished on cycle %" ISYM"\n", MetaData.CycleNumber);
+    enzo::print(Exit_fptr, "Finished on cycle {}\n", MetaData.CycleNumber);
     fclose(Exit_fptr);
   }
 
   if (NumberOfProcessors > 1)
 
-    printf("Communication: processor %" ISYM" CommunicationTime = %" FSYM"\n",
-	   MyProcessorNumber, CommunicationTime);
+    enzo::print("Communication: processor {} CommunicationTime = {:f}\n", MyProcessorNumber, CommunicationTime);
  
   /* done */
 

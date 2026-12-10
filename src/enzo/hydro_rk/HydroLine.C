@@ -44,7 +44,7 @@ int HydroLine(float **Prim, float **priml, float **primr,
 
   if (fallback > 0) {
     if (LLF_Zero(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, ij, ik) == FAIL) {
-      printf("HydroLine: LLF_Zero failed\n");
+      enzo::print("HydroLine: LLF_Zero failed\n");
       return FAIL;
     }
     return SUCCESS;
@@ -53,30 +53,30 @@ int HydroLine(float **Prim, float **priml, float **primr,
 
   if (RiemannSolver == HLL && ReconstructionMethod == PLM) {
     if (HLL_PLM(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, ij, ik) == FAIL) {
-      printf("HydroLine: HLL_PLM failed\n");
+      enzo::print("HydroLine: HLL_PLM failed\n");
       return FAIL;
     }
   }
   else if (RiemannSolver == LLF && ReconstructionMethod == PLM) {
     if (LLF_PLM(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, ij, ik) == FAIL) {
-      printf("HydroLine: LLF_PLM failed\n");
+      enzo::print("HydroLine: LLF_PLM failed\n");
       return FAIL;
     }
   }
   else if (RiemannSolver == HLLC && ReconstructionMethod == PLM) {
     if (HLLC_PLM(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, ij, ik) == FAIL) {
-      printf("HydroLine: HLLC_PLM failed\n");
+      enzo::print("HydroLine: HLLC_PLM failed\n");
       return FAIL;
     }
   }
   else if (RiemannSolver == HLL && ReconstructionMethod == PPM) {
     if (HLL_PPM(Prim, priml, primr, species, colors, FluxLine, ActiveSize, direc, ij, ik) == FAIL) {
-      printf("HydroLine: HLL_PPM failed\n");
+      enzo::print("HydroLine: HLL_PPM failed\n");
       return FAIL;
     }
   }
   else {
-    printf("Hydro solver undefined\n");
+    enzo::print("Hydro solver undefined\n");
     return FAIL;
   }
 

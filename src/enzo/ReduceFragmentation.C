@@ -55,7 +55,7 @@ int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData,
   float dummy;
   /* Delete hierarchy, level array data and grids themselves. */
  
-  fprintf(stderr, "Fragmentation reduction: deleting...");
+  enzo::print(stderr, "Fragmentation reduction: deleting...");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     Temp = LevelArray[level];
     while (Temp != NULL) {
@@ -81,14 +81,14 @@ int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData,
  
   /* Reload data (unfortunately also reads in ExternalBoundary). */
  
-  fprintf(stderr, "reading %s...", LastFileNameWritten);
+  enzo::print(stderr, "reading {}...", LastFileNameWritten);
   CommunicationBarrier();
   if (ReadAllData(LastFileNameWritten, &TopGrid,
 		  MetaData, Exterior, &dummy) == FAIL) {
-    ENZO_VFAIL("Error reloading data: %s\n", LastFileNameWritten)
+    ENZO_VFAIL_FMT("Error reloading data: {}\n", LastFileNameWritten)
   }
   AddLevel(LevelArray, &TopGrid, 0);
-  fprintf(stderr, "done\n");
+  enzo::print(stderr, "done\n");
  
   /* Set top grid boundary conditions. */
  

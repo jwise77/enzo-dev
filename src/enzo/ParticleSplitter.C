@@ -115,8 +115,7 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY-1; level++) {
 
 #ifdef DEBUG_PS
-      fprintf(stdout, "MetaData->NumberOfParticles when ParticleSplitter [level=%" ISYM "] starts = %" ISYM "\n", 
-	      level, MetaData->NumberOfParticles);
+      enzo::print(stdout, "MetaData->NumberOfParticles when ParticleSplitter [level={}] starts = {}\n", level, MetaData->NumberOfParticles);
 #endif
 
       NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
@@ -134,8 +133,7 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
 
 #ifdef DEBUG_PS
-	fprintf(stdout, "ParticleSplitter [grid->NumberOfParticles=%" ISYM "] starts. \n", 
-		Grids[grid1]->GridData->ReturnNumberOfParticles());
+	enzo::print(stdout, "ParticleSplitter [grid->NumberOfParticles={}] starts. \n", Grids[grid1]->GridData->ReturnNumberOfParticles());
 #endif
 	
 	if (Grids[grid1]->GridData->ParticleSplitter(level, i, NumberOfIDs,
@@ -168,9 +166,9 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
     MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
 
 #ifdef DEBUG_PS
-    fprintf(stdout, "ParticleSplitter 1 cycle done!\n");
-    fprintf(stdout, "MetaData->NumberOfParticles = %" ISYM "\n", MetaData->NumberOfParticles);
-    fprintf(stdout, "NumberOfStarParticles now = %" ISYM "\n", NumberOfStarParticles);
+    enzo::print(stdout, "ParticleSplitter 1 cycle done!\n");
+    enzo::print(stdout, "MetaData->NumberOfParticles = {}\n", MetaData->NumberOfParticles);
+    enzo::print(stdout, "NumberOfStarParticles now = {}\n", NumberOfStarParticles);
 #endif
 
   }  // loop for i

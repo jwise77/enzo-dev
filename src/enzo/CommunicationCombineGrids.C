@@ -61,8 +61,7 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
                    + ((dim < Rank) ? 2*NumberOfGhostZones : 0);
   }
   if (debug)
-    printf("CombineGrids: NewDims = %" ISYM" %" ISYM" %" ISYM"\n",
-	   NewDims[0], NewDims[1], NewDims[2]);
+    enzo::print("CombineGrids: NewDims = {} {} {}\n", NewDims[0], NewDims[1], NewDims[2]);
 
   switch (OutputSmoothedDarkMatter) {
   case 1: NumberOfInterpolatedFields = 1; break;  // density

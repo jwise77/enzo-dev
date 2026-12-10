@@ -28,17 +28,14 @@ int WriteRadiationData(FILE *fptr)
  
   /* write scalar data. */
  
-  fprintf(fptr, "TimeFieldLastUpdated = %" GOUTSYM"\n",
-	  RadiationData.TimeFieldLastUpdated);
+  enzo::print(fptr, "TimeFieldLastUpdated = {}\n", enzo::full_prec(RadiationData.TimeFieldLastUpdated));
  
   /* write field. */
 
   if (RadiationFieldType >= 10 && RadiationFieldType <= 11) {
 
     for (i = 0; i < RadiationData.NumberOfFrequencyBins; i++)
-      fprintf(fptr, "%" GSYM" %" GSYM" %" GSYM" %" GSYM"\n",
-	      RadiationData.Spectrum[0][i], RadiationData.Spectrum[1][i],
-	      RadiationData.Spectrum[2][i], RadiationData.Spectrum[3][i]);
+      enzo::print(fptr, "{:g} {:g} {:g} {:g}\n", RadiationData.Spectrum[0][i], RadiationData.Spectrum[1][i], RadiationData.Spectrum[2][i], RadiationData.Spectrum[3][i]);
     
   }
  

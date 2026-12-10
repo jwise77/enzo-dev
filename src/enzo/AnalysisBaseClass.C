@@ -71,7 +71,7 @@ AnalysisBaseClass::AnalysisBaseClass( TopGridData *metadata,
     FLOAT a =1.0, dadt, t = topgrid->GridData->ReturnTime();
     
     if (CosmologyComputeExpansionFactor(t, &a, &dadt) == FAIL) {
-      fprintf(stderr, "Error in ComputeExpansionFactor.\n");
+      enzo::print(stderr, "Error in ComputeExpansionFactor.\n");
       my_exit(EXIT_FAILURE);
     }
 
@@ -106,8 +106,8 @@ AnalysisBaseClass::~AnalysisBaseClass(){
 void AnalysisBaseClass::PrintParameters(){
 
   //printf("Enzo Analysis class parameters:\n");
-  printf("MaximumAnalysisLevel                 = %" ISYM"\n", MaximumAnalysisLevel);
-  printf("CurrentRedshift                      = %" FSYM"\n", CurrentRedshift); 
+  enzo::print("MaximumAnalysisLevel                 = {}\n", MaximumAnalysisLevel);
+  enzo::print("CurrentRedshift                      = {:f}\n", CurrentRedshift); 
 }
 
 void AnalysisBaseClass::PrintGridInfo(grid *Grid){
@@ -120,22 +120,22 @@ void AnalysisBaseClass::PrintGridInfo(grid *Grid){
 
   Grid->ReturnGridInfo(&grid_rank, grid_dims, grid_left, grid_right);
 
-  printf("Grid information:\n");
-  printf("  Rank      = %" ISYM"\n", grid_rank);
-  printf("  Dims      = " );
+  enzo::print("Grid information:\n");
+  enzo::print("  Rank      = {}\n", grid_rank);
+  enzo::print("  Dims      = ");
   for( i = 0; i < MAX_DIMENSION; i++ )
-    printf(" %4" ISYM, grid_dims[i]);
-  printf("\n" );
+    enzo::print(" {:4d}", grid_dims[i]);
+  enzo::print("\n");
 
-  printf("  LeftEdge  = " );
+  enzo::print("  LeftEdge  = ");
   for( i = 0; i < MAX_DIMENSION; i++ )
-    printf(" %8.6" PSYM, grid_left[i]);
-  printf("\n" );
+    enzo::print(" {:8.6f}", grid_left[i]);
+  enzo::print("\n");
 
-  printf("  RightEdge = " );
+  enzo::print("  RightEdge = ");
   for( i = 0; i < MAX_DIMENSION; i++ )
-    printf(" %8.6" PSYM, grid_right[i]);
-  printf("\n" );
+    enzo::print(" {:8.6f}", grid_right[i]);
+  enzo::print("\n");
 }
 
 void AnalysisBaseClass::PrintTrueFalse(FILE *buffer, bool testvalue,

@@ -28,35 +28,35 @@ int gFLDSplit::Dump(EnzoVector *ucur)
 {
 
   if (debug) 
-    fprintf(stderr,"\n\nDumping gFLDSplit:\n");
+    enzo::print(stderr, "\n\nDumping gFLDSplit:\n");
 
   if (debug) {
-    fprintf(stderr,"  told = %g\n",told);
-    fprintf(stderr,"  tnew = %g\n",tnew);
-    fprintf(stderr,"  dt = %g\n",dt);
-    fprintf(stderr,"  dtrad = %g\n",dtrad);
-    fprintf(stderr,"  dtchem = %g\n",dtchem);
-    fprintf(stderr,"  maxsubcycles = %g\n",maxsubcycles);
-    fprintf(stderr,"  maxchemsub = %g\n",maxchemsub);
-    fprintf(stderr,"  theta = %g\n",theta);
-    fprintf(stderr,"  Nchem = %" ISYM"\n",Nchem);
-    fprintf(stderr,"  Model = %" ISYM"\n",Model);
-    fprintf(stderr,"  ESpectrum = %" ISYM"\n",ESpectrum);
-    fprintf(stderr,"  aUnits = %g\n",aUnits);
-    fprintf(stderr,"  ErUnits = %g\n",ErUnits);
-    fprintf(stderr,"  ecUnits = %g\n",ecUnits);
-    fprintf(stderr,"  NiUnits = %g\n",NiUnits);
-    fprintf(stderr,"  ErScale = %g\n",ErScale);
-    fprintf(stderr,"  ecScale = %g\n",ecScale);
-    fprintf(stderr,"  NiScale = %g\n",NiScale);
-    fprintf(stderr,"  DenUnits = %g\n",DenUnits);
-    fprintf(stderr,"  LenUnits = %g\n",LenUnits);
-    fprintf(stderr,"  TimeUnits = %g\n",TimeUnits);
-    fprintf(stderr,"  VelUnits = %g\n",VelUnits);
+    enzo::print(stderr, "  told = {:g}\n", told);
+    enzo::print(stderr, "  tnew = {:g}\n", tnew);
+    enzo::print(stderr, "  dt = {:g}\n", dt);
+    enzo::print(stderr, "  dtrad = {:g}\n", dtrad);
+    enzo::print(stderr, "  dtchem = {:g}\n", dtchem);
+    enzo::print(stderr, "  maxsubcycles = {:g}\n", maxsubcycles);
+    enzo::print(stderr, "  maxchemsub = {:g}\n", maxchemsub);
+    enzo::print(stderr, "  theta = {:g}\n", theta);
+    enzo::print(stderr, "  Nchem = {}\n", Nchem);
+    enzo::print(stderr, "  Model = {}\n", Model);
+    enzo::print(stderr, "  ESpectrum = {}\n", ESpectrum);
+    enzo::print(stderr, "  aUnits = {:g}\n", aUnits);
+    enzo::print(stderr, "  ErUnits = {:g}\n", ErUnits);
+    enzo::print(stderr, "  ecUnits = {:g}\n", ecUnits);
+    enzo::print(stderr, "  NiUnits = {:g}\n", NiUnits);
+    enzo::print(stderr, "  ErScale = {:g}\n", ErScale);
+    enzo::print(stderr, "  ecScale = {:g}\n", ecScale);
+    enzo::print(stderr, "  NiScale = {:g}\n", NiScale);
+    enzo::print(stderr, "  DenUnits = {:g}\n", DenUnits);
+    enzo::print(stderr, "  LenUnits = {:g}\n", LenUnits);
+    enzo::print(stderr, "  TimeUnits = {:g}\n", TimeUnits);
+    enzo::print(stderr, "  VelUnits = {:g}\n", VelUnits);
   }
 
   if (debug) {
-    fprintf(stderr,"Dumping FLD module parameters to file RTdump.params\n");
+    enzo::print(stderr, "Dumping FLD module parameters to file RTdump.params\n");
     FILE *fptr = fopen("RTdump.params", "w");
     this->WriteParameters(fptr);
     fclose(fptr);
@@ -68,12 +68,12 @@ int gFLDSplit::Dump(EnzoVector *ucur)
     rmstmp = U0->rmsnorm_component(ns);
     inftmp = U0->infnorm_component(ns);
     if (debug) 
-      fprintf(stderr,"\n  U0(%" ISYM"): rms = %g, max = %g\n",ns,rmstmp,inftmp);
+      enzo::print(stderr, "\n  U0({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     rmstmp = ucur->rmsnorm_component(ns);
     inftmp = ucur->infnorm_component(ns);
     if (debug) 
-      fprintf(stderr,"  u(%" ISYM"): rms = %g, max = %g\n",ns,rmstmp,inftmp);
+      enzo::print(stderr, "  u({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
   }
   
 
@@ -81,18 +81,18 @@ int gFLDSplit::Dump(EnzoVector *ucur)
   char *tmp_str = new char[64];
   for (int ns=0; ns<=Nchem+1; ns++) {
 
-    sprintf(tmp_str,"%" ISYM,ns);
+    enzo::format_to_buf(tmp_str, 64, "{}", ns);
 
     strcpy(ofile,"u0_");
     strcat(strcat(ofile,tmp_str),".vec");
     if (debug) 
-      fprintf(stderr,"  writing U0(%" ISYM") to %s\n",ns,ofile);
+      enzo::print(stderr, "  writing U0({}) to {}\n", ns, ofile);
     U0->writeall(ofile,ns);
 
     strcpy(ofile,"u_");
     strcat(strcat(ofile,tmp_str),".vec");
     if (debug) 
-      fprintf(stderr,"  writing u(%" ISYM") to %s\n",ns,ofile);
+      enzo::print(stderr, "  writing u({}) to {}\n", ns, ofile);
     ucur->writeall(ofile,ns);
   }
 

@@ -1142,8 +1142,7 @@ gradient force to gravitational force for one-zone collapse test. */
    };
 
    void PrintBaryonFieldValues(int field, int index)
-     {fprintf(stdout, "Baryonfield[field = %" ISYM "][index = %" ISYM "] = %g\n", 
-	      field, index, BaryonField[field][index]);};
+     {enzo::print(stdout, "Baryonfield[field = {}][index = {}] = {:g}\n", field, index, BaryonField[field][index]);};
 
 // -------------------------------------------------------------------------
 // Functions for use with gravity.
@@ -1407,10 +1406,10 @@ gradient force to gravitational force for one-zone collapse test. */
    int GetProcessorLayout(int Dimension) {return ProcLayout[Dimension];}
    void SetProcessorLayout(int Dimension, int procs) {
      if (Dimension < 0 || Dimension > MAX_DIMENSION)
-       fprintf(stderr,"SetProcessorLayout: invalid Dimension.\n");
+       enzo::print(stderr, "SetProcessorLayout: invalid Dimension.\n");
      else
        if (procs > 0)  ProcLayout[Dimension] = procs; 
-       else fprintf(stderr,"SetProcessorLayout: invalid procs value.\n");
+       else enzo::print(stderr, "SetProcessorLayout: invalid procs value.\n");
    }
 
 /* Processor location: get and set the location of this grid's proc
@@ -1419,10 +1418,10 @@ gradient force to gravitational force for one-zone collapse test. */
    int GetProcessorLocation(int Dimension) {return ProcLocation[Dimension];}
    void SetProcessorLocation(int Dimension, int location) {
      if (Dimension < 0 || Dimension > MAX_DIMENSION)
-       fprintf(stderr,"SetProcessorLocation: invalid Dimension.\n");
+       enzo::print(stderr, "SetProcessorLocation: invalid Dimension.\n");
      else
        if (location >= 0)  ProcLocation[Dimension] = location; 
-       else fprintf(stderr,"SetProcessorLocation: invalid location.\n");     
+       else enzo::print(stderr, "SetProcessorLocation: invalid location.\n");     
    }
 
 /* Processor neighbors: get and set the grid IDs (not MPI process IDs) of this
@@ -1433,13 +1432,13 @@ gradient force to gravitational force for one-zone collapse test. */
      return ProcNeighbors[Dimension][LR];}
    void SetProcessorNeighbors(int Dimension, int LR, int NBid) { 
      if (Dimension < 0 || Dimension > MAX_DIMENSION)
-       fprintf(stderr,"SetProcessorNeighbors: invalid Dimension.\n");
+       enzo::print(stderr, "SetProcessorNeighbors: invalid Dimension.\n");
      else
        if (LR < 0 || LR > 1) 
-	 fprintf(stderr,"SetProcessorNeighbors: invalid neighbor.\n");    
+	 enzo::print(stderr, "SetProcessorNeighbors: invalid neighbor.\n");    
        else
 	 if (NBid >= 0)  ProcNeighbors[Dimension][LR] = NBid; 
-	 else fprintf(stderr,"SetProcessorNeighbors: invalid grid ID.\n");    
+	 else enzo::print(stderr, "SetProcessorNeighbors: invalid grid ID.\n");    
    }
 
 

@@ -99,7 +99,7 @@ extern "C" int smooth_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim
     coef = r__1 * (r__1 * r__1) * ((FLOAT).9549304651466296);
 
     if (*ndim != 3) {
-      fprintf(stderr, "SMOOTH_DEPOSIT: only ndim=3 supported.");
+      enzo::print(stderr, "SMOOTH_DEPOSIT: only ndim=3 supported.");
       exit(c__1);
     }
 

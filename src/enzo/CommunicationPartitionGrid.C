@@ -67,7 +67,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
  
-  if (debug) printf("Enter CommunicationPartitionGrid.\n");
+  if (debug) enzo::print("Enter CommunicationPartitionGrid.\n");
 
   /* Initialize storage for grid left edges */
 
@@ -136,7 +136,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   }
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    fprintf(stderr, "ENZO_layout %" ISYM" x %" ISYM" x %" ISYM"\n", Layout[0], Layout[1], Layout[2]);
+    enzo::print(stderr, "ENZO_layout {} x {} x {}\n", Layout[0], Layout[1], Layout[2]);
   }
 
 #endif /* USE_MPI */
@@ -249,8 +249,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
     } // ENDELSE ThisLevel == 1
 
     if (ParentGridNum == INT_UNDEFINED) {
-      ENZO_VFAIL("CommunicationPartitionGrid: grid %" ISYM" (%" ISYM"), Parent not found?\n",
-	      gridnum, ThisLevel)
+      ENZO_VFAIL_FMT("CommunicationPartitionGrid: grid {} ({}), Parent not found?\n", gridnum, ThisLevel)
     }
 
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -366,27 +365,26 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
   {
-    printf("PartitionGrid (on all processors): Layout = %" ISYM" %" ISYM" %" ISYM"\n",
-      Layout[0], Layout[1], Layout[2]);
-    printf("NumberOfNewGrids = %" ISYM"\n",NumberOfNewGrids);
+    enzo::print("PartitionGrid (on all processors): Layout = {} {} {}\n", Layout[0], Layout[1], Layout[2]);
+    enzo::print("NumberOfNewGrids = {}\n", NumberOfNewGrids);
  
     for (dim = 0; dim < MAX_DIMENSION; dim++)
     {
-      printf("GridDims[%" ISYM"]: ",dim);
+      enzo::print("GridDims[{}]: ", dim);
       for (i = 0; i < Layout[dim]; i++)
       {
-        printf(" %" ISYM,GridDims[dim][i]);
+        enzo::print(" {}", GridDims[dim][i]);
       }
-      printf("\n");
+      enzo::print("\n");
     }
     for (dim = 0; dim < MAX_DIMENSION; dim++)
     {
-      printf("StartIndex[%" ISYM"]: ",dim);
+      enzo::print("StartIndex[{}]: ", dim);
       for (i = 0; i < Layout[dim]; i++)
       {
-        printf(" %" ISYM,StartIndex[dim][i]);
+        enzo::print(" {}", StartIndex[dim][i]);
       }
-      printf("\n");
+      enzo::print("\n");
     }
     }
 
@@ -402,7 +400,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   /* Initialize the under subgrid field for particle movement. */
  
   if (!ParallelRootGridIO) {
-    if (debug) printf("Call ZeroSUS on TopGrid\n");
+    if (debug) enzo::print("Call ZeroSUS on TopGrid\n");
     Grid->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
   }
  
@@ -413,8 +411,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   if (debug) printf("Re-set Unigrid = 0\n");
 */
  
-  if (debug) printf("Grid structure: %" ISYM"\n", (int) (sizeof(grid)));
-  if (debug) printf("SubGrids structure: %" ISYM"\n", (int) ((Layout[0]*Layout[1]*Layout[2])*sizeof(grid)));
+  if (debug) enzo::print("Grid structure: {}\n", (int) (sizeof(grid)));
+  if (debug) enzo::print("SubGrids structure: {}\n", (int) ((Layout[0]*Layout[1]*Layout[2])*sizeof(grid)));
  
   grid *NewGrid, *OldGrid = Grid->GridData;
   grid **SubGrids = new grid*[Layout[0]*Layout[1]*Layout[2]];
@@ -482,7 +480,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
  
  
   Unigrid = 0;
-  if (debug) printf("Re-set Unigrid = 0\n");
+  if (debug) enzo::print("Re-set Unigrid = 0\n");
  
   /* Move Particles (while still on same processor). */
 
@@ -506,7 +504,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   ThisGrid = Grid;
 
   if (MyProcessorNumber == ROOT_PROCESSOR) 
-    printf("Grid distribution\n");
+    enzo::print("Grid distribution\n");
  
   for (k = 0; k < Layout[2]; k++)
     for (j = 0; j < Layout[1]; j++)
@@ -582,10 +580,9 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 
 	// some debug output
         if (MyProcessorNumber == ROOT_PROCESSOR && debug1) {
-          printf("Grid = %" ISYM", K J I: [%" ISYM",%" ISYM",%" ISYM"] Proc = %" ISYM"\n", gridcounter, k, j, i, NewProc);
+          enzo::print("Grid = {}, K J I: [{},{},{}] Proc = {}\n", gridcounter, k, j, i, NewProc);
           for (dim = 0; dim < Rank; dim++) {
-            printf("  %" ISYM" ::  LeftEdge[%" ISYM"] = %8.4" PSYM"  RightEdge[%" ISYM"] = %8.4" PSYM"\n",
-                   NewProc, dim, LeftEdge[dim], dim, RightEdge[dim]);
+            enzo::print("  {} ::  LeftEdge[{}] = {:8.4f}  RightEdge[{}] = {:8.4f}\n", NewProc, dim, LeftEdge[dim], dim, RightEdge[dim]);
           }
 	}
 
@@ -607,12 +604,12 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
     OldGrid->RemoveForcingFromBaryonFields();
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    printf("Delete OldGrid\n");
+    enzo::print("Delete OldGrid\n");
  
   delete OldGrid;
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    printf("OldGrid deleted\n");
+    enzo::print("OldGrid deleted\n");
 
   delete [] PartitionProcessorNumbers;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -620,7 +617,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
     delete [] StartIndex[dim];
   }
 
-  if (debug) printf("Exit CommunicationPartitionGrid.\n");
+  if (debug) enzo::print("Exit CommunicationPartitionGrid.\n");
 
   CommunicationBarrier();
  

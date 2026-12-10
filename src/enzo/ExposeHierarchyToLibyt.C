@@ -58,7 +58,7 @@ int ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid,
     GridID++;
     if (ExposeHierarchyToLibyt(MetaData, Grid->NextGridThisLevel, GridID, LocalGridID,
 			   WriteTime, ParentID, level, GridInfoArray) == FAIL) {
-      fprintf(stderr, "Error in ExposeHierarchyToLibyt(1).\n");
+      enzo::print(stderr, "Error in ExposeHierarchyToLibyt(1).\n");
       return FAIL;
     }
   }
@@ -67,7 +67,7 @@ int ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid,
     GridID++;
     if (ExposeHierarchyToLibyt(MetaData, Grid->NextGridNextLevel, GridID, LocalGridID,
 			   WriteTime, OriginalID, level+1, GridInfoArray) == FAIL) {
-      fprintf(stderr, "Error in ExposeDataHierarchy(2).\n");
+      enzo::print(stderr, "Error in ExposeDataHierarchy(2).\n");
       return FAIL;
     }
   }

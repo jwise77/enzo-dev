@@ -361,12 +361,10 @@ void ActiveParticleType::CopyFromParticle(grid *_grid, int _id, int _level)
 
 void ActiveParticleType::PrintInfo(void)
 {
-  printf("[P%" ISYM "] ActiveParticle %" PISYM ": pos = %" PSYM " %" PSYM " %" PSYM ", vel = %" FSYM " %" FSYM " %" FSYM "\n",
-	 MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
-  printf("\t birthtime = %" FSYM", tdyn = %" FSYM"\n", BirthTime, DynamicalTime);
-  printf("\t Z = %" GSYM"\n", Metallicity);
-  printf("\t mass = %" GSYM", type = %" ISYM", grid %" ISYM", lvl %" ISYM"\n", 
-	 Mass, type, GridID, level);
+  enzo::print("[P{}] ActiveParticle {}: pos = {:f} {:f} {:f}, vel = {:f} {:f} {:f}\n", MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
+  enzo::print("\t birthtime = {:f}, tdyn = {:f}\n", BirthTime, DynamicalTime);
+  enzo::print("\t Z = {:g}\n", Metallicity);
+  enzo::print("\t mass = {:g}, type = {}, grid {}, lvl {}\n", Mass, type, GridID, level);
   return;
 }
 

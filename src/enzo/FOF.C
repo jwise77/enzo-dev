@@ -70,8 +70,7 @@ int FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       return SUCCESS;
 
     if (NumberOfProcessors & 1 && NumberOfProcessors > 1) {
-      fprintf(stdout, "FOF: Number of processors (in parallel) must be "
-	      "EVEN to run inline halo finder.  Turning OFF.\n");
+      enzo::print(stdout, "FOF: Number of processors (in parallel) must be EVEN to run inline halo finder.  Turning OFF.\n");
       InlineHaloFinder = FALSE;
       return SUCCESS;
     }
@@ -81,8 +80,7 @@ int FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   LCAPERF_START("InlineHaloFinder");
 
   if (!ComovingCoordinates)
-    fprintf(stdout, "FOF: Warning -- you're running the halo finder on a"
-	    "non-cosmology run!\n");
+    enzo::print(stdout, "FOF: Warning -- you're running the halo finder on anon-cosmology run!\n");
 
   FOFData AllVars;
 
@@ -209,13 +207,13 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime)
   char   particle_fname[200];
   char   halo_name[200];
 
-  sprintf(catalogue_fname, "%s/groups_%5.5" ISYM ".dat", FOF_dirname, CycleNumber);
-  sprintf(particle_fname, "%s/particles_%5.5" ISYM ".h5", FOF_dirname, CycleNumber);
+  enzo::format_to_buf(catalogue_fname, "{}/groups_{:05d}.dat", FOF_dirname, CycleNumber);
+  enzo::format_to_buf(particle_fname, "{}/particles_{:05d}.h5", FOF_dirname, CycleNumber);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
     if (debug)
-      fprintf(stdout, "FOF: Saving halo list to %s\n", catalogue_fname);
+      enzo::print(stdout, "FOF: Saving halo list to {}\n", catalogue_fname);
 
     if ((fd = fopen(catalogue_fname, "w")) == NULL)
       ENZO_FAIL("Unable to open FOF group file.");
@@ -223,50 +221,50 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime)
     // Write header
 
     redshift = 1.0 / AllVars.Time - 1.0;
-    fprintf(fd, "# Time     = %" PSYM"\n", EnzoTime);
-    fprintf(fd, "# Redshift = %" FSYM"\n", redshift);
-    fprintf(fd, "# Number of halos = %" ISYM"\n", AllVars.NgroupsAll);
-    fprintf(fd, "#\n");
-    fprintf(fd, "# Column 1.  Center of mass (x)\n");
-    fprintf(fd, "# Column 2.  Center of mass (y)\n");
-    fprintf(fd, "# Column 3.  Center of mass (z)\n");
-    fprintf(fd, "# Column 4.  Halo number\n");
-    fprintf(fd, "# Column 5.  Number of particles\n");
-    fprintf(fd, "# Column 6.  Halo mass [solar masses]\n");
-    fprintf(fd, "# Column 7.  Virial mass [solar masses]\n");
-    fprintf(fd, "# Column 8.  Stellar mass [solar masses]\n");
-    fprintf(fd, "# Column 9.  Virial radius (r200) [kpc]\n");
-    fprintf(fd, "# Column 10. Mean x-velocity [km/s]\n");
-    fprintf(fd, "# Column 11. Mean y-velocity [km/s]\n");
-    fprintf(fd, "# Column 12. Mean z-velocity [km/s]\n");
-    fprintf(fd, "# Column 13. Velocity dispersion [km/s]\n");
-    fprintf(fd, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
-    fprintf(fd, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
-    fprintf(fd, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
-    fprintf(fd, "# Column 17. Spin parameter\n");
-    fprintf(fd, "#\n");
-    fprintf(fd, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
-    fprintf(fd, "#\n");
-    fprintf(fd, "datavar 0 halo_number\n");
-    fprintf(fd, "datavar 1 number_of_particles\n");
-    fprintf(fd, "datavar 2 halo_mass\n");
-    fprintf(fd, "datavar 3 virial_mass\n");
-    fprintf(fd, "datavar 4 stellar_mass\n");
-    fprintf(fd, "datavar 5 virial_radius\n");
-    fprintf(fd, "datavar 6 x_velocity\n");
-    fprintf(fd, "datavar 7 y_velocity\n");
-    fprintf(fd, "datavar 8 z_velocity\n");
-    fprintf(fd, "datavar 9 velocity_dispersion\n");
-    fprintf(fd, "datavar 10 x_angular_momentum\n");
-    fprintf(fd, "datavar 11 y_angular_momentum\n");
-    fprintf(fd, "datavar 12 z_angular_momentum\n");
-    fprintf(fd, "datavar 13 spin\n");
-    fprintf(fd, "\n");
+    enzo::print(fd, "# Time     = {:f}\n", EnzoTime);
+    enzo::print(fd, "# Redshift = {:f}\n", redshift);
+    enzo::print(fd, "# Number of halos = {}\n", AllVars.NgroupsAll);
+    enzo::print(fd, "#\n");
+    enzo::print(fd, "# Column 1.  Center of mass (x)\n");
+    enzo::print(fd, "# Column 2.  Center of mass (y)\n");
+    enzo::print(fd, "# Column 3.  Center of mass (z)\n");
+    enzo::print(fd, "# Column 4.  Halo number\n");
+    enzo::print(fd, "# Column 5.  Number of particles\n");
+    enzo::print(fd, "# Column 6.  Halo mass [solar masses]\n");
+    enzo::print(fd, "# Column 7.  Virial mass [solar masses]\n");
+    enzo::print(fd, "# Column 8.  Stellar mass [solar masses]\n");
+    enzo::print(fd, "# Column 9.  Virial radius (r200) [kpc]\n");
+    enzo::print(fd, "# Column 10. Mean x-velocity [km/s]\n");
+    enzo::print(fd, "# Column 11. Mean y-velocity [km/s]\n");
+    enzo::print(fd, "# Column 12. Mean z-velocity [km/s]\n");
+    enzo::print(fd, "# Column 13. Velocity dispersion [km/s]\n");
+    enzo::print(fd, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
+    enzo::print(fd, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
+    enzo::print(fd, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
+    enzo::print(fd, "# Column 17. Spin parameter\n");
+    enzo::print(fd, "#\n");
+    enzo::print(fd, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
+    enzo::print(fd, "#\n");
+    enzo::print(fd, "datavar 0 halo_number\n");
+    enzo::print(fd, "datavar 1 number_of_particles\n");
+    enzo::print(fd, "datavar 2 halo_mass\n");
+    enzo::print(fd, "datavar 3 virial_mass\n");
+    enzo::print(fd, "datavar 4 stellar_mass\n");
+    enzo::print(fd, "datavar 5 virial_radius\n");
+    enzo::print(fd, "datavar 6 x_velocity\n");
+    enzo::print(fd, "datavar 7 y_velocity\n");
+    enzo::print(fd, "datavar 8 z_velocity\n");
+    enzo::print(fd, "datavar 9 velocity_dispersion\n");
+    enzo::print(fd, "datavar 10 x_angular_momentum\n");
+    enzo::print(fd, "datavar 11 y_angular_momentum\n");
+    enzo::print(fd, "datavar 12 z_angular_momentum\n");
+    enzo::print(fd, "datavar 13 spin\n");
+    enzo::print(fd, "\n");
 
     if (HaloFinderOutputParticleList && !HaloFinderSubfind) {
 
       if (debug)
-	fprintf(stdout, "FOF: Saving halo particle list to %s\n", particle_fname);
+	enzo::print(stdout, "FOF: Saving halo particle list to {}\n", particle_fname);
 
       file_id = H5Fcreate(particle_fname, H5F_ACC_TRUNC, H5P_DEFAULT, 
 			  H5P_DEFAULT);
@@ -296,13 +294,14 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime)
 		     AM, &vrms, &spin);
 
       if (debug && gr == AllVars.NgroupsAll-1)
-	fprintf(stdout, "FOF: Largest group has %" ISYM" particles"
-		" (%" GSYM" M_sun)\n", len, mtot);
+	enzo::print(stdout, "FOF: Largest group has {} particles ({:g} M_sun)\n", len, mtot);
 
 
-      fprintf(fd, "%12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" ISYM " %12" ISYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM "\n",
-	      (FLOAT) cm[0], (FLOAT) cm[1], (FLOAT) cm[2], AllVars.NgroupsAll-1-gr, len,
-	      (FLOAT) mtot, (FLOAT) mvir, (FLOAT) mstars, (FLOAT) rvir, (FLOAT) cmv[0], (FLOAT) cmv[1], (FLOAT) cmv[2], (FLOAT) vrms, (FLOAT) AM[0], (FLOAT) AM[1], (FLOAT) AM[2], (FLOAT) spin);
+      enzo::print(fd, "{:12} {:12} {:12} {:12d} {:12d} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12}\n",
+	      enzo::full_prec(cm[0]), enzo::full_prec(cm[1]), enzo::full_prec(cm[2]), AllVars.NgroupsAll-1-gr, len,
+	      enzo::full_prec(mtot), enzo::full_prec(mvir), enzo::full_prec(mstars), enzo::full_prec(rvir),
+	      enzo::full_prec(cmv[0]), enzo::full_prec(cmv[1]), enzo::full_prec(cmv[2]), enzo::full_prec(vrms),
+	      enzo::full_prec(AM[0]), enzo::full_prec(AM[1]), enzo::full_prec(AM[2]), enzo::full_prec(spin));
 
       if (HaloFinderOutputParticleList && !HaloFinderSubfind) {
 
@@ -315,7 +314,7 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime)
 	for (i = 0; i < len; i++)
 	  TempPINT[i] = Pbuf[i].PartID;
 
-	sprintf(halo_name, "Halo%8.8" ISYM, AllVars.NgroupsAll-1-gr);
+	enzo::format_to_buf(halo_name, "Halo{:08d}", AllVars.NgroupsAll-1-gr);
 	group_id = H5Gcreate(file_id, halo_name, 0);
 	writeScalarAttribute(group_id, HDF5_REAL, "Total Mass", &mtot);
 	writeScalarAttribute(group_id, HDF5_REAL, "Stellar Mass", &mstars);
@@ -477,7 +476,7 @@ int get_particles(int dest, int minid, int len, FOF_particle_data *buf,
   delete [] localbuf;
 
   if (MyProcessorNumber == dest && nlocal != len) {
-    ENZO_VFAIL("local= %" ISYM"  len=%" ISYM"\n", nlocal, len)
+    ENZO_VFAIL_FMT("local= {}  len={}\n", nlocal, len)
   }
 
   return len;
@@ -701,8 +700,7 @@ void compile_group_catalogue(FOFData &AllVars)
     qsort(AllVars.GroupDatAll, AllVars.NgroupsAll, sizeof(gr_data), 
 	  comp_func_gr);
     if (AllVars.NgroupsAll > 0)
-      fprintf(stderr, "FOF: Found %" ISYM" groups, %" ISYM" bound particles\n",
-	      AllVars.NgroupsAll, Nbound);
+      enzo::print(stderr, "FOF: Found {} groups, {} bound particles\n", AllVars.NgroupsAll, Nbound);
   } // ENDIF debug
 
 #ifdef USE_MPI
@@ -940,17 +938,11 @@ void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData)
   } // ENDFOR particles
 
   if (nl != AllVars.NtoLeft[MyProcessorNumber]) {
-    ENZO_VFAIL("[proc %" ISYM "] error: shadows don't match! "
-	    "nl = %" ISYM ", NtoLeft[%" ISYM "] = %" PISYM "\n", 
-	    MyProcessorNumber, nl, MyProcessorNumber, 
-	    AllVars.NtoLeft[MyProcessorNumber])
+    ENZO_VFAIL_FMT("[proc {}] error: shadows don't match! nl = {}, NtoLeft[{}] = {}\n", MyProcessorNumber, nl, MyProcessorNumber, AllVars.NtoLeft[MyProcessorNumber])
   }
   
   if (nr != AllVars.NtoRight[MyProcessorNumber]) {
-    ENZO_VFAIL("[proc %" ISYM "] error: shadows don't match! "
-	    "nr = %" ISYM ", NtoRight[%" ISYM "] = %" PISYM "\n",
-	    MyProcessorNumber, nr, MyProcessorNumber, 
-	    AllVars.NtoRight[MyProcessorNumber])
+    ENZO_VFAIL_FMT("[proc {}] error: shadows don't match! nr = {}, NtoRight[{}] = {}\n", MyProcessorNumber, nr, MyProcessorNumber, AllVars.NtoRight[MyProcessorNumber])
   }
 
   rightTask = MyProcessorNumber + 1;
@@ -1205,7 +1197,7 @@ int coarse_binning(FOFData &AllVars)
   } // ENDFOR n
 
   if (debug1)
-    printf("done.  (count=%" ISYM")\n",count);
+    enzo::print("done.  (count={})\n", count);
 
   return count;
 }
@@ -1375,8 +1367,7 @@ void *mymalloc(size_t size)
   p = malloc(size);
   
   if (!p) {
-    ENZO_VFAIL("Failed to alloc %" ISYM" bytes on process %" ISYM".\n", 
-	    (int) size, MyProcessorNumber)
+    ENZO_VFAIL_FMT("Failed to alloc {} bytes on process {}.\n", (int) size, MyProcessorNumber)
   }
   return p;
 }
@@ -1419,14 +1410,9 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname,
 
     out = fopen(cataloguetxt, "w");
     assert(out != NULL);
-    fprintf(out, "#%7s %12s %12s %12s %12s %12s\n",
-	    "Halo", "Npart", "Mass [Msun]", "CM(x)", "CM(y)", "CM(z)");
+    enzo::print(out, "#{:>7s} {:>12s} {:>12s} {:>12s} {:>12s} {:>12s}\n", "Halo", "Npart", "Mass [Msun]", "CM(x)", "CM(y)", "CM(z)");
     for (i = 0; i < Ngroups; i++)
-      fprintf(out, "%8d %12d %12.6g %12.6f %12.6f %12.6f\n",
-	      i, Npart_g[i], Mass[i]*Msun,
-	      CM[3*i+0] / RootBoxSize[0] + leftEdge[0],
-	      CM[3*i+1] / RootBoxSize[1] + leftEdge[1],
-	      CM[3*i+2] / RootBoxSize[2] + leftEdge[2]);
+      enzo::print(out, "{:8d} {:12d} {:12.6g} {:12.6f} {:12.6f} {:12.6f}\n", i, Npart_g[i], Mass[i]*Msun, CM[3*i+0] / RootBoxSize[0] + leftEdge[0], CM[3*i+1] / RootBoxSize[1] + leftEdge[1], CM[3*i+2] / RootBoxSize[2] + leftEdge[2]);
     fclose(out);
 
   } // ENDIF root task

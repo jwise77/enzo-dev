@@ -117,8 +117,7 @@ void Star::CalculateFeedbackParameters(float &Radius,
 #ifdef DEBUG
     if (MyProcessorNumber == ROOT_PROCESSOR)
       if (Radius > 10*PopIIISupernovaRadius * pc_cm / LengthUnits) {
-	printf("WARNING: Inserting PISN into a large radius!  %g pc\n",
-	       Radius * LengthUnits / pc_cm);
+	enzo::print("WARNING: Inserting PISN into a large radius!  {:g} pc\n", Radius * LengthUnits / pc_cm);
       }
 #endif    
 

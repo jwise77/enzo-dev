@@ -72,7 +72,7 @@ int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 
   if ((fptr = fopen(MBHInsertLocationFilename, "r")) == NULL) {
 
-    fprintf(stderr, "mbh_maker: Error opening file %s\n", MBHInsertLocationFilename);
+    enzo::print(stderr, "mbh_maker: Error opening file {}\n", MBHInsertLocationFilename);
     return FAIL;
 
   } else {
@@ -84,10 +84,10 @@ int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 
 	/* order: MBH mass (in Ms), MBH position[3], MBH creation time (w.r.t. the current time) */
 
-	if (sscanf(line, " %" FSYM "  %lf  %lf  %lf  %" FSYM,
-		   &dummy_float[0], &dummy_double[0], &dummy_double[1],
-		   &dummy_double[2], &dummy_float[1]) != 5) {
-	  fprintf(stderr, "mbh_maker: File structure wrong in %s\n", MBHInsertLocationFilename);
+	if (enzo::scan_values(line,
+			      dummy_float[0], dummy_double[0], dummy_double[1],
+			      dummy_double[2], dummy_float[1]) != 5) {
+	  enzo::print(stderr, "mbh_maker: File structure wrong in {}\n", MBHInsertLocationFilename);
 	  return FAIL;
 	}
 
@@ -121,7 +121,7 @@ int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 	    
 	    // creation time is given w.r.t. the current time
 	    if (dummy_float[1] < 0.0) {
-	      fprintf(stderr, "mbh_maker: creation time should be given w.r.t the current time (only + possible)\n");
+	      enzo::print(stderr, "mbh_maker: creation time should be given w.r.t the current time (only + possible)\n");
 	      return FAIL;
 	    }
 	    else
@@ -142,14 +142,12 @@ int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 	    // probably your choice of the MBH position was horribly wrong! 
 	    d[index] -= mp[ii];
 	    if (d[index] <= 0) {
-	      fprintf(stderr, "mbh_maker: check the MBH position; not dense enough for your MBH mass. (mp[]=%g, d[]=%g)\n",
-		      mp[ii], d[index]);
+	      enzo::print(stderr, "mbh_maker: check the MBH position; not dense enough for your MBH mass. (mp[]={:g}, d[]={:g})\n", mp[ii], d[index]);
 	      return FAIL;
 	    }
 #endif
 
-	    fprintf(stdout, "mbh_maker: A MBH inserted at (%" PSYM ",%" PSYM ",%" PSYM ") with v=(%f,%f,%f), m=%f (d=%f), tc=%f, type=%" ISYM "\n",
-		    xp[ii], yp[ii], zp[ii], up[ii], vp[ii], wp[ii], mp[ii], d[index], tcp[ii], type[ii]);
+	    enzo::print(stdout, "mbh_maker: A MBH inserted at ({:f},{:f},{:f}) with v=({:f},{:f},{:f}), m={:f} (d={:f}), tc={:f}, type={}\n", xp[ii], yp[ii], zp[ii], up[ii], vp[ii], wp[ii], mp[ii], d[index], tcp[ii], type[ii]);
 
 	    // increase the counter
 	    ii++;
@@ -166,10 +164,10 @@ int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 
 
   if ((ii-*np) > 0)
-    fprintf(stdout, "mbh_maker: %" ISYM" new mbh particle(s)\n", ii-*np);
+    enzo::print(stdout, "mbh_maker: {} new mbh particle(s)\n", ii-*np);
 
   if ((ii-*np) >= *nmax) {
-    fprintf(stdout, "mbh_maker: reached max new particle count");
+    enzo::print(stdout, "mbh_maker: reached max new particle count");
     return FAIL;
   }
 

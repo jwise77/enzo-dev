@@ -27,29 +27,28 @@ int FSProb::Dump(EnzoVector *ucur)
 {
 
   if (debug) 
-    fprintf(stderr,"\n\nDumping FSProb:\n");
+    enzo::print(stderr, "\n\nDumping FSProb:\n");
 
   if (debug) {
-    fprintf(stderr,"  told = %g\n",told);
-    fprintf(stderr,"  tnew = %g\n",tnew);
-    fprintf(stderr,"  dt = %g\n",dt);
-    fprintf(stderr,"  theta = %g\n",theta);
-    fprintf(stderr,"  kappa = %g\n",kappa0);
-    fprintf(stderr,"  NGammaDot = %g\n", NGammaDot);
-    fprintf(stderr,"  EtaRadius = %g\n", EtaRadius);
-    fprintf(stderr,"  EtaCenter = %g %g %g\n", 
-	    EtaCenter[0], EtaCenter[1], EtaCenter[2]);
-    fprintf(stderr,"  LimType = %" ISYM"\n",LimType);
-    fprintf(stderr,"  dt_suggest = %g\n",dt_suggest);
-    fprintf(stderr,"  aUnits = %g\n",aUnits);
-    fprintf(stderr,"  EUnits = %g\n",EUnits);
-    fprintf(stderr,"  EScale = %g\n",EScale);
-    fprintf(stderr,"  LenUnits = %g\n",LenUnits);
-    fprintf(stderr,"  TimeUnits = %g\n",TimeUnits);
+    enzo::print(stderr, "  told = {:g}\n", told);
+    enzo::print(stderr, "  tnew = {:g}\n", tnew);
+    enzo::print(stderr, "  dt = {:g}\n", dt);
+    enzo::print(stderr, "  theta = {:g}\n", theta);
+    enzo::print(stderr, "  kappa = {:g}\n", kappa0);
+    enzo::print(stderr, "  NGammaDot = {:g}\n", NGammaDot);
+    enzo::print(stderr, "  EtaRadius = {:g}\n", EtaRadius);
+    enzo::print(stderr, "  EtaCenter = {:g} {:g} {:g}\n", EtaCenter[0], EtaCenter[1], EtaCenter[2]);
+    enzo::print(stderr, "  LimType = {}\n", LimType);
+    enzo::print(stderr, "  dt_suggest = {:g}\n", dt_suggest);
+    enzo::print(stderr, "  aUnits = {:g}\n", aUnits);
+    enzo::print(stderr, "  EUnits = {:g}\n", EUnits);
+    enzo::print(stderr, "  EScale = {:g}\n", EScale);
+    enzo::print(stderr, "  LenUnits = {:g}\n", LenUnits);
+    enzo::print(stderr, "  TimeUnits = {:g}\n", TimeUnits);
   }
 
   if (debug) {
-    fprintf(stderr,"Dumping FS module parameters to file FSdump.params\n");
+    enzo::print(stderr, "Dumping FS module parameters to file FSdump.params\n");
     FILE *fptr = fopen("FSdump.params", "w");
     this->WriteParameters(fptr);
     fclose(fptr);
@@ -58,7 +57,7 @@ int FSProb::Dump(EnzoVector *ucur)
   char *ofile = new char[12];
   strcpy(ofile,"Ef.vec");
   if (debug) 
-    fprintf(stderr,"  writing FS radiation to %s\n",ofile);
+    enzo::print(stderr, "  writing FS radiation to {}\n", ofile);
   sol->writeall(ofile,0);
 
   return SUCCESS;

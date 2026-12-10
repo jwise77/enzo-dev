@@ -59,10 +59,8 @@ void find_subgroups(FOFData &D)
 	      listofdifferent[ndiff++] = D.Head[ind];
 	  }
 	  else {
-	    fprintf(stderr, "\nFOF: this may not occur. %g %g %g\n",
-		   D.Density[ind], D.Density[D.Index[i]], 
-		   D.Density[ind] - D.Density[D.Index[i]]);
-	    fprintf(stderr, "\n%" ISYM" %" ISYM"\n", ind, D.Index[i] );
+	    enzo::print(stderr, "\nFOF: this may not occur. {:g} {:g} {:g}\n", D.Density[ind], D.Density[D.Index[i]], D.Density[ind] - D.Density[D.Index[i]]);
+	    enzo::print(stderr, "\n{} {}\n", ind, D.Index[i]);
 	    ENZO_FAIL("Error in FOF_subgroups!\n");
 	  } // ENDELSE
 	} // ENDIF larger density
@@ -109,7 +107,7 @@ void find_subgroups(FOFData &D)
 	if (D.Len[head_s] >= D.DesLinkNgb && D.Len[head_p] >= D.DesLinkNgb) {
 	  D.AnzNodes++;
 	  if (D.AnzNodes >= D.MaxNodes) {
-	    ENZO_VFAIL("MaxNodes=%" ISYM" reached.\n", D.MaxNodes)
+	    ENZO_VFAIL_FMT("MaxNodes={} reached.\n", D.MaxNodes)
 
 	  }
 		  

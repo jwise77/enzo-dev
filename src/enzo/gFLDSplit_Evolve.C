@@ -61,8 +61,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   MPI_Arg MPI_id;
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
-    fprintf(stderr, "ERROR: Enzo PID %" ISYM" doesn't match MPI ID %" ISYM"\n", 
-	    MyProcessorNumber, int(MPI_id));
+    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber, int(MPI_id));
     ENZO_FAIL("Error in gFLDSplit_Evolve");
   }
 #endif
@@ -82,7 +81,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   ////////////////////////////////////
   // Problem Setup Phase
 
-  if (debug)  printf("\n gFLDSplit Evolve:\n");
+  if (debug)  enzo::print("\n gFLDSplit Evolve:\n");
 
   // Set pointers to each variable (zero out fluid energy correction 
   // since that is not internal to Enzo)
@@ -234,20 +233,15 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   ecUnits = VelUnits*VelUnits*ecScale;
   NiUnits = (Nchem == 0) ? NiScale : DenUnits/mh*NiScale;
   if (debug) {
-    printf("   current internal (physical) quantities:\n");
-    printf("      Eg rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	   UTypVals[0],UTypVals[0]*ErUnits, UMaxVals[0],UMaxVals[0]*ErUnits);
-    printf("      ec rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	   UTypVals[1],UTypVals[1]*ecUnits, UMaxVals[1],UMaxVals[1]*ecUnits);
+    enzo::print("   current internal (physical) quantities:\n");
+    enzo::print("      Eg rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[0], UTypVals[0]*ErUnits, UMaxVals[0], UMaxVals[0]*ErUnits);
+    enzo::print("      ec rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[1], UTypVals[1]*ecUnits, UMaxVals[1], UMaxVals[1]*ecUnits);
     if (Nchem >= 1) {
-      printf("     nHI rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	     UTypVals[2],UTypVals[2]*NiUnits, UMaxVals[2],UMaxVals[2]*NiUnits);
+      enzo::print("     nHI rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[2], UTypVals[2]*NiUnits, UMaxVals[2], UMaxVals[2]*NiUnits);
     }
     if (Nchem == 3) {
-      printf("    nHeI rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	     UTypVals[3],UTypVals[3]*NiUnits, UMaxVals[3],UMaxVals[3]*NiUnits);
-      printf("   nHeII rms = %13.7e (%8.2e), max = %13.7e (%8.2e)\n",
-	     UTypVals[4],UTypVals[4]*NiUnits, UMaxVals[4],UMaxVals[4]*NiUnits);
+      enzo::print("    nHeI rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[3], UTypVals[3]*NiUnits, UMaxVals[3], UMaxVals[3]*NiUnits);
+      enzo::print("   nHeII rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[4], UTypVals[4]*NiUnits, UMaxVals[4], UMaxVals[4]*NiUnits);
     }
   }
 
@@ -319,8 +313,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
       }
       dt = tnew - told;
       if (debug) 
-       printf("\n subcycled rad %" ISYM": dt=%7.1e, t=%7.1e (hydro dt=%7.1e, t=%7.1e)\n",
-        radstep,dt,tnew,dthydro,end_time);
+       enzo::print("\n subcycled rad {}: dt={:7.1e}, t={:7.1e} (hydro dt={:7.1e}, t={:7.1e})\n", radstep, dt, tnew, dthydro, end_time);
       
       // take a radiation step
       recompute_step = this->RadStep(ThisGrid, eta_set);
@@ -368,8 +361,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
           chemstop = 1;
         }
         if (debug) 
-          printf("   subcycled chem %" ISYM": dt=%7.1e, t=%7.1e (rad dt=%7.1e, t=%7.1e)\n",
-            chemstep,thisdt,tchem,dt,tnew);
+          enzo::print("   subcycled chem {}: dt={:7.1e}, t={:7.1e} (rad dt={:7.1e}, t={:7.1e})\n", chemstep, thisdt, tchem, dt, tnew);
 
         //   take a chemistry step
         if (this->ChemStep(ThisGrid, thisdt, tchem) != SUCCESS)
@@ -480,8 +472,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   float ftime = 0.0;
 #endif
   RTtime += ftime-stime;
-  if (debug)  printf("RadHydro cumulative time = %g (HYPRE = %g,  Chem = %g)\n\n",
-		     RTtime, HYPREtime, ChemTime);
+  if (debug)  enzo::print("RadHydro cumulative time = {:g} (HYPRE = {:g},  Chem = {:g})\n\n", RTtime, HYPREtime, ChemTime);
 
   // Return
   return SUCCESS;
@@ -736,7 +727,7 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
   // compute emissivity statistics  
   float srcNorm = extsrc->rmsnorm_component(0);
   float srcMax  = extsrc->infnorm_component(0);
-  if (debug)  printf("   emissivity norm = %g,  max = %g\n",srcNorm,srcMax);
+  if (debug)  enzo::print("   emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
     
   // turn on automatic scaling for next step if this step has nontrivial emissivity
   float ScaleCorrTol = 1.e-2;
@@ -773,9 +764,9 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
   // skip solve if ||rhs|| < sol_tolerance  (i.e. old solution is fine)
   if (rhsnorm < sol_tolerance) {
     if (debug) {
-      printf(" ----------------------------------------------------------------------\n");
-      printf("   no solve required: |rhs| = %.1e  <  tol = %.1e\n", rhsnorm, sol_tolerance);
-      printf(" ======================================================================\n\n");
+      enzo::print(" ----------------------------------------------------------------------\n");
+      enzo::print("   no solve required: |rhs| = {:.1e}  <  tol = {:.1e}\n", rhsnorm, sol_tolerance);
+      enzo::print(" ======================================================================\n\n");
     }
     // rescale dt, told, tnew, adot back to normalized values
     dt   /= TimeUnits;
@@ -939,7 +930,7 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
   
   // solve the linear system
   if (debug)
-    printf(" ----------------------------------------------------------------------\n");
+    enzo::print(" ----------------------------------------------------------------------\n");
   switch (Krylov_method) {
   case 0:   // PCG
     HYPRE_StructPCGSolve(solver, P, rhsvec, solvec);
@@ -971,8 +962,7 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
   }
   HYPRE_StructPFMGGetNumIterations(preconditioner, &Pits);
   totIters += Sits;
-  if (debug) printf("   lin resid = %.1e (tol = %.1e, |rhs| = %.1e), its = (%" ISYM ",%" ISYM ")\n",
-		    finalresid, delta, rhsnorm, Sits, Pits);
+  if (debug) enzo::print("   lin resid = {:.1e} (tol = {:.1e}, |rhs| = {:.1e}), its = ({},{})\n", finalresid, delta, rhsnorm, Sits, Pits);
   int recompute_step = 0;
   if ((sol_tolerance != 0.0) || (finalresid != finalresid)) {
 //   if ((sol_tolerance != 0.0) || isnan(finalresid)) {
@@ -989,14 +979,14 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
       }
       else {
 #endif
-	fprintf(stderr,"gFLDSplit_RadStep: could not achieve prescribed tolerance!\n");
+	enzo::print(stderr, "gFLDSplit_RadStep: could not achieve prescribed tolerance!\n");
 	
 	// output linear system to disk
-	if (debug)  printf("Writing out matrix to file P.mat\n");
+	if (debug)  enzo::print("Writing out matrix to file P.mat\n");
 	HYPRE_StructMatrixPrint("P.mat",P,0);
-	if (debug)  printf("Writing out rhs to file b.vec\n");
+	if (debug)  enzo::print("Writing out rhs to file b.vec\n");
 	HYPRE_StructVectorPrint("b.vec",rhsvec,0);
-	if (debug)  printf("Writing out current solution to file x.vec\n");
+	if (debug)  enzo::print("Writing out current solution to file x.vec\n");
 	HYPRE_StructVectorPrint("x.vec",solvec,0);
 	
 	// dump module parameters to disk
@@ -1007,7 +997,7 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
 #endif
     }
   }
-  if (debug)  printf(" ======================================================================\n\n");
+  if (debug)  enzo::print(" ======================================================================\n\n");
   
   
   // if solve was successful: extract values and add to current solution

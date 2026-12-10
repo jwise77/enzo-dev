@@ -80,7 +80,7 @@ int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     dtFixed = LevelArray[level]->GridData->ReturnTimeStep();
     if (ExposeDataHierarchy(MetaData, Temp2->GridHierarchyEntry, start_index,
                 CurrentTime, 1, 0, 0) == FAIL) {
-        fprintf(stderr, "Error in ExposeDataHierarchy\n");
+        enzo::print(stderr, "Error in ExposeDataHierarchy\n");
         return FAIL;
     }
 

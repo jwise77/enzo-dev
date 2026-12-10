@@ -113,11 +113,11 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
     while (Temp != NULL) {
       if (Temp->GridHierarchyEntry->ParentGrid->GridData->MoveAllParticles
 	                                      (1, &Temp->GridData) == FAIL) {
-	fprintf(stderr, "Error in grid->MoveAllParticles.\n");
+	enzo::print(stderr, "Error in grid->MoveAllParticles.\n");
 	my_exit(EXIT_FAILURE);
       }
       if (ProblemType != 60) //AK no unwanted output, please...
-	printf("Called MoveAllParticles \n");
+	enzo::print("Called MoveAllParticles \n");
       Temp = Temp->NextGridThisLevel;
     }
   } // end: loop over levels
@@ -216,7 +216,7 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
     if (level > 0)
       if (Grids[level]->InterpolateFieldValues(Grids[level-1]
 			,NULL, &MetaData) == FAIL) {
-	fprintf(stderr, "Error in grid->InterpolateFieldValues.\n");
+	enzo::print(stderr, "Error in grid->InterpolateFieldValues.\n");
 	my_exit(EXIT_FAILURE);
       }
  
@@ -224,7 +224,7 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
  
     if (CopyOverlappingZones(Grids[level], &MetaData, LevelArray, level)
 	== FAIL) {
-      fprintf(stderr, "Error in CopyOverlappingZones.\n");
+      enzo::print(stderr, "Error in CopyOverlappingZones.\n");
       my_exit(EXIT_FAILURE);
     }
  
@@ -234,7 +234,7 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
 //#ifdef HENRY_FIX
     if (level == 0 && SetTopGridBoundary == TRUE)
       if (Grids[0]->SetExternalBoundaryValues(Exterior) == FAIL) {
-	fprintf(stderr, "Error in grid->SetExternalBoundaryValues.\n");
+	enzo::print(stderr, "Error in grid->SetExternalBoundaryValues.\n");
 	my_exit(EXIT_FAILURE);
       }
 //#endif /* HENRY_FIX */
@@ -256,7 +256,7 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
     RHC = RHC + RHN;
     Temp = Temp->NextGridThisLevel;
   }
-  printf("Allocate N %" ISYM"\n",RHC);
+  enzo::print("Allocate N {}\n", RHC);
  
 // Allocate arrays for entire particle subgrid data
  
@@ -299,10 +299,10 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
                                                   Velocity,
                                                   Attribute) == FAIL)
     {
-      fprintf(stderr, "Error in grid->MoveSubgridParticles.\n");
+      enzo::print(stderr, "Error in grid->MoveSubgridParticles.\n");
       my_exit(EXIT_FAILURE);
     }
-    printf("Called MoveSubgridParticles %" ISYM"\n",RHP);
+    enzo::print("Called MoveSubgridParticles {}\n", RHP);
     Temp = Temp->NextGridThisLevel;
   }
  
@@ -335,14 +335,14 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
   if (ExtractFieldsOnly)
   {
     if (Grids[ExtractLevel]->WriteGridX(output, ExtractOutputName, 0) == FAIL) {
-      fprintf(stderr, "Error in grid->WriteGridX.\n");
+      enzo::print(stderr, "Error in grid->WriteGridX.\n");
       my_exit(EXIT_FAILURE);
     }
   }
   else
   {
     if (Grids[ExtractLevel]->WriteGrid(output, ExtractOutputName, 0) == FAIL) {
-      fprintf(stderr, "Error in grid->WriteGrid.\n");
+      enzo::print(stderr, "Error in grid->WriteGrid.\n");
       my_exit(EXIT_FAILURE);
     }
   }
@@ -366,7 +366,7 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
   /* Write out a grid plot file. */
  
   if ((output = fopen("amr.grid", "w")) == NULL) {
-    fprintf(stderr, "Error opening amr.grid for writing.\n");
+    enzo::print(stderr, "Error opening amr.grid for writing.\n");
     my_exit(EXIT_FAILURE);
   }
  
@@ -389,7 +389,7 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
  
       /* Write out grid data. */
  
-      fprintf(output, "Level %" ISYM"   Grid %" ISYM"\n", Level, grid);
+      enzo::print(output, "Level {}   Grid {}\n", Level, grid);
  
 #define CORNERS
  
@@ -397,10 +397,10 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
       for (i = 0; i < NumberOfLinks[Rank-1]; i++) {
 	for (dim = 0; dim < Rank; dim++)
 	  if (LinkSide[i][dim] == 0)
-	    fprintf(output, "%" FSYM" ", Left[dim]);
+	    enzo::print(output, "{:f} ", Left[dim]);
 	  else
-	    fprintf(output, "%" FSYM" ", Right[dim]);
-	fprintf(output, "\n");
+	    enzo::print(output, "{:f} ", Right[dim]);
+	enzo::print(output, "\n");
       }
 #endif /* LINES */
  

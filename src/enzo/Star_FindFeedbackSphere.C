@@ -76,7 +76,7 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
       (StarType == PopIII && FeedbackFlag == FORMATION &&
        Mass >= this->FinalMass)) {
     if (debug)
-      printf("StarParticle[%" PISYM "]: Accreted mass = %g SolarMass.\n", Identifier, Mass);
+      enzo::print("StarParticle[{}]: Accreted mass = {:g} SolarMass.\n", Identifier, Mass);
     SkipMassRemoval = TRUE;
     return SUCCESS;
   }
@@ -239,9 +239,9 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
 	 the density in Ostriker & McKee test problem (1 SolarMass/pc^3 = 6.77e-23 g/cm3 = 40/cm3) */
       MBHFeedbackThermalRadiusTooSmall = MassEnclosed < 
 	4*pi/3.0 * pow(MBHFeedbackThermalRadius, 3) * 1.0; 
-      fprintf(stderr, "MassEnclosed = %g\n", MassEnclosed);
-      fprintf(stderr, "MassEnclosed_ought_to_be = %g\n", 4*pi/3.0 * pow(MBHFeedbackThermalRadius, 3) * 1.0);
-      fprintf(stderr, "Radius = %g\n", Radius);
+      enzo::print(stderr, "MassEnclosed = {:g}\n", MassEnclosed);
+      enzo::print(stderr, "MassEnclosed_ought_to_be = {:g}\n", 4*pi/3.0 * pow(MBHFeedbackThermalRadius, 3) * 1.0);
+      enzo::print(stderr, "Radius = {:g}\n", Radius);
 #endif
       break;
 
@@ -309,22 +309,10 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
   if (SphereContained && FeedbackFlag == FORMATION) {
 
     if (debug) {
-      printf("StarParticle[birth]: L%" ISYM ", r = %g pc, M = %g"
-	     ", Z2/Z3 = %g/%g\n",
-	     level, Radius*LengthUnits/pc_cm, MassEnclosed, Metallicity2,
-	     Metallicity3);
+      enzo::print("StarParticle[birth]: L{}, r = {:g} pc, M = {:g}, Z2/Z3 = {:g}/{:g}\n", level, Radius*LengthUnits/pc_cm, MassEnclosed, Metallicity2, Metallicity3);
       if (StarType == PopII || StarType == PopIII)
-	printf("\t mass = %g (%g%% cold) SolarMass, \n"
-	       "\t rho = %g g/cm3, tdyn = %g Myr\n"
-	       "\t vel = %" FSYM " %" FSYM " %" FSYM " (%" FSYM " %" FSYM " %" FSYM ")\n"
-	       "\t pos = %" PSYM " %" PSYM " %" PSYM "\n",
-	       this->Mass+AccretedMass, 100*ColdGasFraction, 
-	       AvgDensity, DynamicalTime*TimeUnits/Myr_s,
-	       AvgVelocity[0], AvgVelocity[1], AvgVelocity[2],
-	       vel[0], vel[1], vel[2],
-	       pos[0], pos[1], pos[2]);
-      printf("FindFeedbackSphere[%" ISYM "][%" PISYM "]: Adding sphere for feedback type = %" ISYM "\n",
-	     level, Identifier, FeedbackFlag);
+	enzo::print("\t mass = {:g} ({:g}% cold) SolarMass, \n\t rho = {:g} g/cm3, tdyn = {:g} Myr\n\t vel = {:f} {:f} {:f} ({:f} {:f} {:f})\n\t pos = {:f} {:f} {:f}\n", this->Mass+AccretedMass, 100*ColdGasFraction, AvgDensity, DynamicalTime*TimeUnits/Myr_s, AvgVelocity[0], AvgVelocity[1], AvgVelocity[2], vel[0], vel[1], vel[2], pos[0], pos[1], pos[2]);
+      enzo::print("FindFeedbackSphere[{}][{}]: Adding sphere for feedback type = {}\n", level, Identifier, FeedbackFlag);
     }
     //if (abs(type) == SimpleSource){
     //  EjectaDensity = (float) 
@@ -340,9 +328,7 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
     if (StarType == PopII && this->Mass < StarClusterMinimumMass &&
 	Time-this->BirthTime > 0.1*tdyn_code) {
       if (debug) 
-	printf("star::FindFeedbackSphere: Old protostar: lived %" GOUTSYM " yr. "
-	       "Particle mass = %g. Star particle %" PISYM ".  Turning on.\n",
-	       (Time-this->BirthTime)*TimeUnits/yr_s, this->Mass, this->Identifier);
+	enzo::print("star::FindFeedbackSphere: Old protostar: lived {} yr. Particle mass = {:g}. Star particle {}.  Turning on.\n", enzo::full_prec((Time-this->BirthTime)*TimeUnits/yr_s), this->Mass, this->Identifier);
       this->BirthTime = Time;
       this->type = PopII;
     }

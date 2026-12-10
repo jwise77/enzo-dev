@@ -39,11 +39,11 @@ int WriteStarParticleData(FILE *fptr, TopGridData &MetaData)
 
     /* Write out particle number data. */
 
-    fprintf(fptr, "\n");    
-    fprintf(fptr, "NumberOfStarParticles      = %" ISYM"\n", NumberOfStarParticles);
-    fprintf(fptr, "NumberOfActiveParticles    = %" ISYM"\n", NumberOfActiveParticles);
-    fprintf(fptr, "NextActiveParticleID       = %" PISYM "\n", NextActiveParticleID);
-    fprintf(fptr, "NumberOfOtherParticles     = %" PISYM "\n", NumberOfOtherParticles); 
+    enzo::print(fptr, "\n");    
+    enzo::print(fptr, "NumberOfStarParticles      = {}\n", NumberOfStarParticles);
+    enzo::print(fptr, "NumberOfActiveParticles    = {}\n", NumberOfActiveParticles);
+    enzo::print(fptr, "NextActiveParticleID       = {}\n", NextActiveParticleID);
+    enzo::print(fptr, "NumberOfOtherParticles     = {}\n", NumberOfOtherParticles); 
 
     /* mqk 12/04/2010: moved MBH particle data output to
        (Group_)WriteAllData, since this routine is not called when

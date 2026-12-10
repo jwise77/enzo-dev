@@ -124,7 +124,7 @@ int RebuildHierarchy(TopGridData *MetaData,
   LCAPERF_START("RebuildHierarchy");
   TIMER_START("RebuildHierarchy");
 
-  if (debug) printf("RebuildHierarchy: level = %" ISYM"\n", level);
+  if (debug) enzo::print("RebuildHierarchy: level = {}\n", level);
   ReportMemoryUsage("Rebuild pos 1");
  
   bool ParticlesAreLocal, SyncNumberOfParticles = true;
@@ -266,7 +266,7 @@ int RebuildHierarchy(TopGridData *MetaData,
   /* if this is level 0 then transfer particles between grids. */
 
   tt0 = ReturnWallTime();
-  if (dbx) fprintf(stderr, "Rebuild pos 2\n");
+  if (dbx) enzo::print(stderr, "Rebuild pos 2\n");
   ReportMemoryUsage("Rebuild pos 2");
   if (level == 0) {
     grids = 0;
@@ -318,7 +318,7 @@ int RebuildHierarchy(TopGridData *MetaData,
   /* --------------------------------------------------------------------- */
   /* For dynamic hierarchies, rebuild the grid structure. */
  
-  if (dbx) fprintf(stderr, "Rebuild pos 3\n");
+  if (dbx) enzo::print(stderr, "Rebuild pos 3\n");
   ReportMemoryUsage("Rebuild pos 3");
   if (MetaData->StaticHierarchy == FALSE) {
 
@@ -425,9 +425,7 @@ int RebuildHierarchy(TopGridData *MetaData,
       CommunicationSumValues(&TotalFlaggedCells, 1);
       CommunicationSumValues(&FlaggedGrids, 1);
       if (debug)
-	printf("RebuildHierarchy[%" ISYM"]: "
-	       "Flagged %" ISYM"/%" ISYM" grids. %" ISYM" flagged cells\n", 
-	       i, FlaggedGrids, grids, TotalFlaggedCells);
+	enzo::print("RebuildHierarchy[{}]: Flagged {}/{} grids. {} flagged cells\n", i, FlaggedGrids, grids, TotalFlaggedCells);
       tt1 = ReturnWallTime();
       RHperf[4] += tt1-tt0;
 
@@ -541,7 +539,7 @@ int RebuildHierarchy(TopGridData *MetaData,
 	     sibling list for each of the old grids, and copy the data. */
 
       tt0 = ReturnWallTime();
-      if (dbx) fprintf(stderr, "RH: Initialize FSL \n");
+      if (dbx) enzo::print(stderr, "RH: Initialize FSL \n");
       ChainingMeshStructure ChainingMesh;
       FastSiblingLocatorInitialize(&ChainingMesh, MetaData->TopGridRank,
 				   MetaData->TopGridDims);
@@ -550,7 +548,7 @@ int RebuildHierarchy(TopGridData *MetaData,
  
       /*  Add all the new subgrids to the chaining mesh. */
 
-      if (dbx) fprintf(stderr, "RH: FSL AddGrid entry \n");
+      if (dbx) enzo::print(stderr, "RH: FSL AddGrid entry \n");
 
       tt0 = ReturnWallTime();
       for (j = 0; j < subgrids; j++)
@@ -558,7 +556,7 @@ int RebuildHierarchy(TopGridData *MetaData,
       tt1 = ReturnWallTime();
       RHperf[10] += tt1-tt0;
 
-      if (dbx) fprintf(stderr, "RH: FSL AddGrid exit \n");
+      if (dbx) enzo::print(stderr, "RH: FSL AddGrid exit \n");
 
       /* Copy data from old to new grids */
  

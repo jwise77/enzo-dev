@@ -35,8 +35,7 @@ float gFLDProblem::RadiationSpectrum(float nu)
 
   // check that frequency is within the allowed range
   if (nu < nu0) {
-    fprintf(stderr,"gFLDProblem::RadiationSpectrum Error: (nu = %g) < (nu0 = %g)\n",
-	    nu,nu0);
+    enzo::print(stderr, "gFLDProblem::RadiationSpectrum Error: (nu = {:g}) < (nu0 = {:g})\n", nu, nu0);
     return -1.0;
   }
 

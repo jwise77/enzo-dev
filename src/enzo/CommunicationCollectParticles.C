@@ -138,21 +138,9 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
 
 #ifdef DEBUG_CCP
     for (i = 0; i < NumberOfGrids; i++)
-      printf("CCP[P%" ISYM"B]: grid %" ISYM", %" ISYM" proc, %" ISYM" particles, "
-             "%" ISYM" stars, %" ISYM" active particles\n",
-             MyProcessorNumber, i,
-             GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfStars(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+      enzo::print("CCP[P{}B]: grid {}, {} proc, {} particles, {} stars, {} active particles\n", MyProcessorNumber, i, GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(), GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(), GridHierarchyPointer[i]->GridData->ReturnNumberOfStars(), GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
     for (i = 0; i < NumberOfSubgrids; i++)
-      printf("CCP[P%" ISYM"B]: subgrid %" ISYM", %" ISYM" proc, %" ISYM" particles, "
-             "%" ISYM" stars, %" ISYM" active particles\n",
-             MyProcessorNumber, i,
-             SubgridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-             SubgridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-             SubgridHierarchyPointer[i]->GridData->ReturnNumberOfStars(),
-             SubgridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+      enzo::print("CCP[P{}B]: subgrid {}, {} proc, {} particles, {} stars, {} active particles\n", MyProcessorNumber, i, SubgridHierarchyPointer[i]->GridData->ReturnProcessorNumber(), SubgridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(), SubgridHierarchyPointer[i]->GridData->ReturnNumberOfStars(), SubgridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
 #endif /* DEBUG_CCP */
 
     for (i = 0; i < NumberOfProcessors; i++) {
@@ -385,21 +373,9 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
 
 #ifdef DEBUG_CCP
     for (i = 0; i < NumberOfGrids; i++)
-      printf("CCP[P%" ISYM"A]: grid %" ISYM", %" ISYM" proc, %" ISYM" particles, "
-             "%" ISYM" stars, %" ISYM" active particles\n",
-             MyProcessorNumber, i,
-             GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfStars(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+      enzo::print("CCP[P{}A]: grid {}, {} proc, {} particles, {} stars, {} active particles\n", MyProcessorNumber, i, GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(), GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(), GridHierarchyPointer[i]->GridData->ReturnNumberOfStars(), GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
     for (i = 0; i < NumberOfSubgrids; i++)
-      printf("CCP[P%" ISYM"A]: subgrid %" ISYM", %" ISYM" proc, %" ISYM" particles, "
-             "%" ISYM" stars, %" ISYM" active particles\n",
-             MyProcessorNumber, i,
-             SubgridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-             SubgridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-             SubgridHierarchyPointer[i]->GridData->ReturnNumberOfStars(),
-             SubgridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+      enzo::print("CCP[P{}A]: subgrid {}, {} proc, {} particles, {} stars, {} active particles\n", MyProcessorNumber, i, SubgridHierarchyPointer[i]->GridData->ReturnProcessorNumber(), SubgridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(), SubgridHierarchyPointer[i]->GridData->ReturnNumberOfStars(), SubgridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
 #endif /* DEBUG_CCP */
 
 #ifdef DEBUG_AP
@@ -510,17 +486,10 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
 #endif
 
 #ifdef DEBUG_CCP
-      printf("CCP[%" ISYM "]: Collecting a total of %" ISYM" (%" ISYM" local) "
-	     "particles and %" ISYM" active particles over grids %" ISYM"->%" ISYM".\n", 
-         MyProcessorNumber, AllMovedParticles, TotalNumberToMove, TotalActiveParticlesToMove,
-	     StartGrid, EndGrid-1);  
+      enzo::print("CCP[{}]: Collecting a total of {} ({} local) particles and {} active particles over grids {}->{}.\n", MyProcessorNumber, AllMovedParticles, TotalNumberToMove, TotalActiveParticlesToMove, StartGrid, EndGrid-1);  
 
     for (i = StartGrid; i < EndGrid; i++)
-      printf("CCP[P%" ISYM"BB]: grid %" ISYM", %" ISYM" proc, %" ISYM" particles, %" ISYM" active particles\n",
-	     MyProcessorNumber, i,
-	     GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-         GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-         GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+      enzo::print("CCP[P{}BB]: grid {}, {} proc, {} particles, {} active particles\n", MyProcessorNumber, i, GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(), GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(), GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
 #endif /* DEBUG_CCP */
 
     /* Count the number of particles needed to move */
@@ -586,11 +555,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
 
 #ifdef DEBUG_CCP
     for (i = StartGrid; i < EndGrid; i++)
-      printf("CCP[P%" ISYM"CC]: grid %" ISYM", %" ISYM" proc, %" ISYM" particles, %" ISYM" active particles\n",
-             MyProcessorNumber, i,
-             GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+      enzo::print("CCP[P{}CC]: grid {}, {} proc, {} particles, {} active particles\n", MyProcessorNumber, i, GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(), GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(), GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
 #endif /* DEBUG_CCP */
 
     /*******************************************************************/
@@ -642,11 +607,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
     
 #ifdef DEBUG_CCP
     for (i = StartGrid; i < EndGrid; i++)
-      printf("CCP[P%" ISYM"DD]: grid %" ISYM", %" ISYM" proc, %" ISYM" particles, %" ISYM" active particles\n",
-             MyProcessorNumber, i,
-             GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-             GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+      enzo::print("CCP[P{}DD]: grid {}, {} proc, {} particles, {} active particles\n", MyProcessorNumber, i, GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(), GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(), GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
 #endif /* DEBUG_CCP */
 
     /* Cleanup. */

@@ -34,22 +34,21 @@ int InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob,
   // check whether linesearch needed
   LSsize = 1.0;
   if (tmp1->copy(x) != SUCCESS) {
-    fprintf(stderr, "Error in EnzoVector copy routine!\n");
+    enzo::print(stderr, "Error in EnzoVector copy routine!\n");
     return FAIL;
   }
   if (tmp1->axpy(-LSsize, s) != SUCCESS) {
-    fprintf(stderr, "Error in EnzoVector axpy routine!\n");
+    enzo::print(stderr, "Error in EnzoVector axpy routine!\n");
     return FAIL;
   }
   if (prob->nlresid(fvec, tmp1) != SUCCESS) {
-    fprintf(stderr, "Error in Problem nlresid routine!\n");
+    enzo::print(stderr, "Error in Problem nlresid routine!\n");
     return FAIL;
   }
   fnorm = fvec->rmsnorm();
 
   if (fnorm < fnorm0) {
-    if (debug) printf( "   lambda = %g  ->  fnorm = %g (relchange = %g)\n", 
-		       LSsize, fnorm, fnorm/fnorm0);
+    if (debug) enzo::print("   lambda = {:g}  ->  fnorm = {:g} (relchange = {:g})\n", LSsize, fnorm, fnorm/fnorm0);
     return SUCCESS;
   }
 
@@ -61,22 +60,21 @@ int InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob,
     
     // check residual with this step length
     if (tmp1->copy(x) != SUCCESS) {
-      fprintf(stderr, "Error in EnzoVector copy routine!\n");
+      enzo::print(stderr, "Error in EnzoVector copy routine!\n");
       return FAIL;
     }
     if (tmp1->axpy(-LSsize, s) != SUCCESS) {
-      fprintf(stderr, "Error in EnzoVector axpy routine!\n");
+      enzo::print(stderr, "Error in EnzoVector axpy routine!\n");
       return FAIL;
     }
     if (prob->nlresid(fvec, tmp1) != SUCCESS) {
-      fprintf(stderr, "Error in Problem nlresid routine!\n");
+      enzo::print(stderr, "Error in Problem nlresid routine!\n");
       return FAIL;
     }
     fnorm = fvec->rmsnorm();
 
     if (fnorm < fnorm0) {
-      if (debug) printf("   lambda = %g  ->  fnorm = %g (relchange = %g)\n",
-			LSsize, fnorm, fnorm/fnorm0);
+      if (debug) enzo::print("   lambda = {:g}  ->  fnorm = {:g} (relchange = {:g})\n", LSsize, fnorm, fnorm/fnorm0);
       return SUCCESS;
     }
   }
@@ -84,7 +82,7 @@ int InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob,
   // if we've made it to this point, then LSsize < LSmin, 
   // so set LSsize = LSmin and return with error
   if (debug)
-    printf("   line search failure: returning with minimum search length\n");
+    enzo::print("   line search failure: returning with minimum search length\n");
   return FAIL;
   
 }

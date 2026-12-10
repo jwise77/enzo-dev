@@ -69,7 +69,7 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
 
   // get initial nonlinear residual and norm
   if (prob->nlresid(fvec, x) != SUCCESS) {
-    fprintf(stderr,"Error in problem nlresid routine.\n");
+    enzo::print(stderr, "Error in problem nlresid routine.\n");
      return FAIL;
   }
   fnorm = fnorm0 = fvec->rmsnorm();
@@ -103,15 +103,14 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
     for (Niters=0; Niters<Nmax_it; Niters++) {
     
       if (debug) {
-	printf("  -----------------------------------------------------------------------\n");	
-	printf("   Newton iteration %" ISYM", ||f|| = %g (tol = %g)\n",
-	       Niters,fnormtest,Ntol);
-	printf("  -----------------------------------------------------------------------\n");	
+	enzo::print("  -----------------------------------------------------------------------\n");	
+	enzo::print("   Newton iteration {}, ||f|| = {:g} (tol = {:g})\n", Niters, fnormtest, Ntol);
+	enzo::print("  -----------------------------------------------------------------------\n");	
       }
       
       // obtain inexact Newton force
       if (InexactNewtonForce() != SUCCESS) {
-	fprintf(stderr, "Error: Inexact Newton Force error\n");
+	enzo::print(stderr, "Error: Inexact Newton Force error\n");
 	return FAIL;
       }
       
@@ -121,7 +120,7 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
       
       // set up Jacobian for Newton solve
       if (prob->lsetup(x) != SUCCESS) {
-	fprintf(stderr,"Error: Newton linear system setup error\n");
+	enzo::print(stderr, "Error: Newton linear system setup error\n");
 	return FAIL;
       }
       
@@ -131,7 +130,7 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
       
       // solve problem-specific inexact Newton system, J(u)*dx=f
       if (prob->lsolve(dx, fvec, x, INforce) != SUCCESS) {
-	fprintf(stderr,"Error: Newton linear solver error\n");
+	enzo::print(stderr, "Error: Newton linear solver error\n");
 	return FAIL;
       }
       
@@ -152,7 +151,7 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
 
 	// copy vtmp1 to x
 	if (x->copy(tmp1) != SUCCESS) {
-	  fprintf(stderr,"Error in EnzoVector copy routine\n");
+	  enzo::print(stderr, "Error in EnzoVector copy routine\n");
 	  return FAIL;
 	}
       }
@@ -160,11 +159,11 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
 	// perform the update manually
 	LSsize = 1.0;
 	if (x->axpy(-LSsize, dx) != SUCCESS) {
-	  fprintf(stderr, "Error in EnzoVector axpy routine!\n");
+	  enzo::print(stderr, "Error in EnzoVector axpy routine!\n");
 	  return FAIL;
 	}
 	if (prob->nlresid(fvec, x) != SUCCESS) {
-	  fprintf(stderr, "Error in Problem nlresid routine!\n");
+	  enzo::print(stderr, "Error in Problem nlresid routine!\n");
 	  return FAIL;
 	}
 	fnorm = fvec->rmsnorm();
@@ -191,10 +190,9 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
   
   // output final residual and return
   if (debug) {
-    printf("  -----------------------------------------------------------------------\n");
-    printf("   Final Newton residual: %d iters, ||f|| = %g (tol = %g)\n", 
-	   Eint32(Niters), fnormtest, Ntol);
-    printf("  =======================================================================\n");
+    enzo::print("  -----------------------------------------------------------------------\n");
+    enzo::print("   Final Newton residual: {} iters, ||f|| = {:g} (tol = {:g})\n", Eint32(Niters), fnormtest, Ntol);
+    enzo::print("  =======================================================================\n");
   }
 
   return SUCCESS;

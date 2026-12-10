@@ -80,12 +80,8 @@ int Zeus_xTransport_FDM(float *d, float *e, float *u, float *v, float *w,
       for (i = is-2; i <= ie+3; i++) {
 	f1[IDX(i,j,k)] = dstar[i]*ueff[i];
 	if (fabs(u[IDX(i,j,k)]) > 0.5*dx[i]/dt) {
-	  printf("xt warning 1: u=%" GSYM",%" GSYM",%" GSYM"  dstar=%" GSYM",%" GSYM",%" GSYM"  i,j,k=%" ISYM",%" ISYM",%" ISYM"\n",
-                 u[IDX(i-1,j,k)],u[IDX(i,j,k)],u[IDX(i+1,j,k)], 
-		 dstar[i-1], dstar[i],dstar[i+1],i,j,k);
-	  printf("  d=%" GSYM",%" GSYM",%" GSYM"  dx=%" GSYM",%" GSYM"   dt=%" GSYM"\n",
-		 d[IDX(i-1,j,k)],d[IDX(i,j,k)],d[IDX(i+1,j,k)],
-		 dx[i],dx[i+1],dt);
+	  enzo::print("xt warning 1: u={:g},{:g},{:g}  dstar={:g},{:g},{:g}  i,j,k={},{},{}\n", u[IDX(i-1,j,k)], u[IDX(i,j,k)], u[IDX(i+1,j,k)], dstar[i-1], dstar[i], dstar[i+1], i, j, k);
+	  enzo::print("  d={:g},{:g},{:g}  dx={:g},{:g}   dt={:g}\n", d[IDX(i-1,j,k)], d[IDX(i,j,k)], d[IDX(i+1,j,k)], dx[i], dx[i+1], dt);
 	}
       }
 
@@ -153,11 +149,10 @@ int Zeus_xTransport_FDM(float *d, float *e, float *u, float *v, float *w,
 	dnew = d[IDX(i,j,k)] + dt*(f1[IDX(i,j,k)] - f1[IDX(i+1,j,k)])/dx[i];
 
 	if (dnew/d[IDX(i,j,k)] < 0.15)
-	  printf("zeus_x d warning: d,dnew=%" GSYM",%" GSYM"  i,j,k=%" ISYM",%" ISYM",%" ISYM"  f1=%" GSYM",%" GSYM"\n",
-		 d[IDX(i,j,k)],dnew,i,j,k,f1[IDX(i,j,k)],f1[IDX(i+1,j,k)]);
+	  enzo::print("zeus_x d warning: d,dnew={:g},{:g}  i,j,k={},{},{}  f1={:g},{:g}\n", d[IDX(i,j,k)], dnew, i, j, k, f1[IDX(i,j,k)], f1[IDX(i+1,j,k)]);
 
 	if ( dnew <= 0.0) {
-	  ENZO_VFAIL("zeus_x negative d error: d,e,dnew,dt=%" GSYM",%" GSYM",%" GSYM",%" GSYM"\n",d[IDX(i,j,k)],e[IDX(i,j,k)],dnew,dt)
+	  ENZO_VFAIL_FMT("zeus_x negative d error: d,e,dnew,dt={:g},{:g},{:g},{:g}\n", d[IDX(i,j,k)], e[IDX(i,j,k)], dnew, dt)
 	}
 
 	d[IDX(i,j,k)] = dnew;
@@ -170,11 +165,10 @@ int Zeus_xTransport_FDM(float *d, float *e, float *u, float *v, float *w,
 	u[IDX(i,j,k)] = u[IDX(i,j,k)]/(0.5*(d[IDX(i,j,k)] + d[IDX(i-1,j,k)]));
 
 	if (fabs(u[IDX(i,j,k)]) > dx[i]/dt) {
-	  printf("zeus_x ux error: i,j,k=%" ISYM",%" ISYM",%" ISYM"  ie,je,ke=%" ISYM",%" ISYM",%" ISYM"  dx,dt=%" GSYM",%" GSYM"\n", i,j,k,ie,je,ke,dx[i],dt);
-          printf("               : u,d,d=%" GSYM",%" GSYM"%" GSYM"\n", u[IDX(i,j,k)],d[IDX(i,j,k)],d[IDX(i-1,j,k)]);
+	  enzo::print("zeus_x ux error: i,j,k={},{},{}  ie,je,ke={},{},{}  dx,dt={:g},{:g}\n", i, j, k, ie, je, ke, dx[i], dt);
+          enzo::print("               : u,d,d={:g},{:g}{:g}\n", u[IDX(i,j,k)], d[IDX(i,j,k)], d[IDX(i-1,j,k)]);
 	  for (i1=1; i1 <= in; i1++)
-	    printf("%" ISYM" d,u,v,e,w,d-1,f2,u*,f1,uav=%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM"\n", 
-		   i1, d[IDX(i1,j,k)],u[IDX(i1,j,k)],v[IDX(i1,j,k)], e[IDX(i1,j,k)],w[IDX(i1,j,k)],d[IDX(i1-1,j,k)], f2[i1],ustar[i1],f1[IDX(i1,j,k)],uavgi[i1]);
+	    enzo::print("{} d,u,v,e,w,d-1,f2,u*,f1,uav={:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g}\n", i1, d[IDX(i1,j,k)], u[IDX(i1,j,k)], v[IDX(i1,j,k)], e[IDX(i1,j,k)], w[IDX(i1,j,k)], d[IDX(i1-1,j,k)], f2[i1], ustar[i1], f1[IDX(i1,j,k)], uavgi[i1]);
 	  ENZO_FAIL("Velocity too fast!\n");
 	}
       }
@@ -222,14 +216,12 @@ int Zeus_xTransport_FDM(float *d, float *e, float *u, float *v, float *w,
 	  v[IDX(i,j,k)] = v[IDX(i,j,k)]/(0.5*(d[IDX(i,j,k)] + d[IDX(i,jm1,k)]));
 	  w[IDX(i,j,k)] = w[IDX(i,j,k)]/(0.5*(d[IDX(i,j,k)] + d[IDX(i,j,km1)]));
 	  if (fabs(v[IDX(i,j,k)]) > dx[i]/dt) {
-	    printf("zeus_x vx warning: i,j,k=%" ISYM",%" ISYM",%" ISYM"  ie,je,ke,jm1 = %" ISYM",%" ISYM",%" ISYM",%" ISYM"\n",
-		   i,j,k,ie,je,ke,jm1);
-	    printf("zeus_x vx warning: v,d,d-1=%" GSYM",%" GSYM",%" GSYM"  dx,dt=%" GSYM",%" GSYM"\n", v[IDX(i,j,k)],d[IDX(i,j,k)],d[IDX(i,jm1,k)], dx[i], dt);
+	    enzo::print("zeus_x vx warning: i,j,k={},{},{}  ie,je,ke,jm1 = {},{},{},{}\n", i, j, k, ie, je, ke, jm1);
+	    enzo::print("zeus_x vx warning: v,d,d-1={:g},{:g},{:g}  dx,dt={:g},{:g}\n", v[IDX(i,j,k)], d[IDX(i,j,k)], d[IDX(i,jm1,k)], dx[i], dt);
 	  }
 	  if (fabs(w[IDX(i,j,k)]) > dx[i]/dt) {
-	    printf("zeus_x wx warning: i,j,k=%" ISYM",%" ISYM",%" ISYM"  ie,je,ke,km1 = %" ISYM",%" ISYM",%" ISYM",%" ISYM"\n",
-		   i,j,k,ie,je,ke,km1);
-	    printf("zeus_x wx warning: v,d,d-1=%" GSYM",%" GSYM",%" GSYM"\n", w[IDX(i,j,k)],d[IDX(i,j,k)],d[IDX(i,j,km1)]);
+	    enzo::print("zeus_x wx warning: i,j,k={},{},{}  ie,je,ke,km1 = {},{},{},{}\n", i, j, k, ie, je, ke, km1);
+	    enzo::print("zeus_x wx warning: v,d,d-1={:g},{:g},{:g}\n", w[IDX(i,j,k)], d[IDX(i,j,k)], d[IDX(i,j,km1)]);
 	  }
 	} // end: loop over i
       } // end: loop over j

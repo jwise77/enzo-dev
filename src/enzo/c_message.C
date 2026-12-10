@@ -42,10 +42,9 @@ void c_error (const char *sourcefile, Eint32 linenumber)
   Eint32 id = 0;
 #endif
  
-  printf ("==================\n");
-  printf ("=== ENZO ERROR ===   %s: %d   node %d\n",
-	  sourcefile,linenumber,id);
-  printf ("==================\n");
+  enzo::print("==================\n");
+  enzo::print("=== ENZO ERROR ===   {}: {}   node {}\n", sourcefile, linenumber, id);
+  enzo::print("==================\n");
   fflush(stdout);
  
   error_code = -1;
@@ -72,8 +71,7 @@ void c_warning (const char *sourcefile, Eint32 linenumber)
   Eint32 id = 0;
 #endif
  
-  printf ("--- ENZO WARNING #%" ISYM " ---   %s: %d   node %d\n",
-	  warning_count,sourcefile,linenumber,id);
+  enzo::print("--- ENZO WARNING #{} ---   {}: {}   node {}\n", warning_count, sourcefile, linenumber, id);
   fflush(stdout);
  
 }

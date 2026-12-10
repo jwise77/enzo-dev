@@ -135,10 +135,8 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
       index_c[1] = (ypold[closest] - *ystart) / (*dx);
       index_c[2] = (zpold[closest] - *zstart) / (*dx);
 
-      printf("star_maker3[merge1]: %" ISYM " %" FSYM " %" FSYM " %" FSYM " %g %" FSYM "\n", bb,
-	     index_b[0], index_b[1], index_b[2], mpold[bb], mfrac_b);
-      printf("star_maker3[merge2]: %" ISYM " %" FSYM " %" FSYM " %" FSYM " %g %" FSYM "\n", closest,
-	     index_c[0], index_c[1], index_c[2], mpold[closest], mfrac_c);
+      enzo::print("star_maker3[merge1]: {} {:f} {:f} {:f} {:g} {:f}\n", bb, index_b[0], index_b[1], index_b[2], mpold[bb], mfrac_b);
+      enzo::print("star_maker3[merge2]: {} {:f} {:f} {:f} {:g} {:f}\n", closest, index_c[0], index_c[1], index_c[2], mpold[closest], mfrac_c);
 
       xpold[bb] = *xstart + (*dx) * 
 	(FLOAT) (index_b[0]*mfrac_b + index_c[0]*mfrac_c);
@@ -152,11 +150,7 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
       wpold[bb] = wpold[bb]*(FLOAT)mfrac_b + wpold[closest]*(FLOAT)mfrac_c;
       mpold[bb] = total_mass;
     
-      printf("star_maker3[merge3]: %" FSYM " %" FSYM " %" FSYM " %g\n",
-	     (float) ((xpold[bb] - *xstart) / (*dx)), 
-	     (float) ((ypold[bb] - *ystart) / (*dx)),
-	     (float) ((zpold[bb] - *zstart) / (*dx)), 
-	     mpold[bb]);
+      enzo::print("star_maker3[merge3]: {:f} {:f} {:f} {:g}\n", (float) ((xpold[bb] - *xstart) / (*dx)), (float) ((ypold[bb] - *ystart) / (*dx)), (float) ((zpold[bb] - *zstart) / (*dx)), mpold[bb]);
 
       // Set second particle to be ignored (no mass)
       tcpold[closest]                                  = 0.0;
@@ -350,13 +344,13 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
   } // ENDFOR k
 
   if (ii > 0)
-    printf("sink_maker[add]: %" ISYM " new sink particles\n", ii);
+    enzo::print("sink_maker[add]: {} new sink particles\n", ii);
 
 //  if (nsinks > 0)
 //    printf("sink_maker[sink]: %" ISYM" old sink particles\n", nsinks);
 
   if (ii >= *nmax) {
-    fprintf(stdout, "sink_maker: reached max new particle count");
+    enzo::print(stdout, "sink_maker: reached max new particle count");
     return FAIL;
   }
 

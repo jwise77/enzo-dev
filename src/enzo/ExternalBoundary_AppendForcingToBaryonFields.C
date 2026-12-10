@@ -37,7 +37,7 @@ int ExternalBoundary::AppendForcingToBaryonFields()
  
  
   if (debug)
-    printf("ForcingAppendedToBoundary NBF %" ISYM"\n", NumberOfBaryonFields);
+    enzo::print("ForcingAppendedToBoundary NBF {}\n", NumberOfBaryonFields);
  
   return SUCCESS;
  

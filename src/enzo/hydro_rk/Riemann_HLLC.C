@@ -152,14 +152,10 @@ int hllc(float **FluxLine, float **priml, float **primr, int ActiveSize)
     
 
     if (isnan(FluxLine[iD][n])) {
-      printf("F[iS1] NaN at n=%" ISYM": fl[iS1]=%lf, fr[iS1]=%lf, Ul[iS1]=%lf, Ur[iS1]=%lf, ap=%lf, am = %lf\n",
-	     n, Fl[iD], Fr[iD], Ul[iD], Ur[iD], ap, am);
-      printf("lp_l=%lf, lm_l=%lf, lp_r=%lf, lm_r=%lf, cs_l=%lf, cs_r=%lf\n",
-	     lp_l, lm_l, lp_r, lm_r, cs_l, cs_r);
-      printf("priml: rho = %" GSYM", eint = %" GSYM", vx = %" GSYM", vy = %" GSYM", vz = %" GSYM"\n",
-	     priml[0][n], priml[1][n], priml[2][n], priml[3][n], priml[4][n]);
-      printf("primr: rho = %" GSYM", eint = %" GSYM", vx = %" GSYM", vy = %" GSYM", vz = %" GSYM"\n",
-	     primr[0][n], primr[1][n], primr[2][n], primr[3][n], primr[4][n]);
+      enzo::print("F[iS1] NaN at n={}: fl[iS1]={:f}, fr[iS1]={:f}, Ul[iS1]={:f}, Ur[iS1]={:f}, ap={:f}, am = {:f}\n", n, Fl[iD], Fr[iD], Ul[iD], Ur[iD], ap, am);
+      enzo::print("lp_l={:f}, lm_l={:f}, lp_r={:f}, lm_r={:f}, cs_l={:f}, cs_r={:f}\n", lp_l, lm_l, lp_r, lm_r, cs_l, cs_r);
+      enzo::print("priml: rho = {:g}, eint = {:g}, vx = {:g}, vy = {:g}, vz = {:g}\n", priml[0][n], priml[1][n], priml[2][n], priml[3][n], priml[4][n]);
+      enzo::print("primr: rho = {:g}, eint = {:g}, vx = {:g}, vy = {:g}, vz = {:g}\n", primr[0][n], primr[1][n], primr[2][n], primr[3][n], primr[4][n]);
       return FAIL;
     }
   }

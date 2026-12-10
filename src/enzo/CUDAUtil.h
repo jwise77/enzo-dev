@@ -9,8 +9,8 @@
 #define CUDA_SAFE_CALL(call) {                                    \
     cudaError err = call;                                                    \
     if( cudaSuccess != err) {                                                \
-      fprintf(stderr, "Cuda error in file '%s' in line %" ISYM " : %s.\n",        \
-              __FILE__, __LINE__, cudaGetErrorString( err) );              \
+      enzo::print(stderr, "Cuda error in file '{}' in line {} : {}.\n",      \
+                  __FILE__, __LINE__, cudaGetErrorString( err) );            \
       fflush(stderr); \
       exit(1);                                                  \
     } }
@@ -140,7 +140,7 @@ inline void gpu_print_sum(float *a, size_t size)
   float sum = 0;
   for (int i = 0; i < size; i++)
     sum += tmp[i];
-  printf("%f ", sum);
+  enzo::print("{:f} ", sum);
   free(tmp);
 }
 

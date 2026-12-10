@@ -68,10 +68,11 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	dim = 0;
 	while (dim < MAX_DIMENSION && argc > 1 && hide_isdigit(*argv[1])) {
 	  argc--;
-	  if (sscanf((*++argv), "%" PSYM, &RegionStartCoordinate[dim++]) != 1) {
+	  if (enzo::scan_values((*++argv), RegionStartCoordinate[dim]) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL("%s: error reading Begin coordinates\n", myname)
+	    ENZO_VFAIL_FMT("{}: error reading Begin coordinates\n", myname)
 	  }
+	  dim++;
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
@@ -102,10 +103,11 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	dim = 0;
 	while (dim < MAX_DIMENSION && argc > 1 && hide_isdigit(*argv[1])) {
 	  argc--;
-	  if (sscanf((*++argv), "%" ISYM, &RegionEnd[dim++]) != 1) {
+	  if (enzo::scan_values((*++argv), RegionEnd[dim]) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL("%s: error reading End indexes.\n", myname)
+	    ENZO_VFAIL_FMT("{}: error reading End indexes.\n", myname)
 	  }
+	  dim++;
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
@@ -117,10 +119,11 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	dim = 0;
 	while (dim < MAX_DIMENSION && argc > 1 && hide_isdigit(*argv[1])) {
 	  argc--;
-	  if (sscanf((*++argv), "%" PSYM, &RegionEndCoordinate[dim++]) != 1) {
+	  if (enzo::scan_values((*++argv), RegionEndCoordinate[dim]) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL("%s: error reading Finish coordinates\n",myname)
+	    ENZO_VFAIL_FMT("{}: error reading Finish coordinates\n", myname)
 	  }
+	  dim++;
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
@@ -163,16 +166,16 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
  
       case 'l':
 	if (--argc > 0) {
-	  if (sscanf((*++argv), "%" ISYM, &RegionLevel) != 1) {
+	  if (enzo::scan_values((*++argv), RegionLevel) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL("%s: error reading level.\n", myname)
+	    ENZO_VFAIL_FMT("{}: error reading level.\n", myname)
 	  }
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
 	else {
 	  if (MyProcessorNumber == ROOT_PROCESSOR)
-	  ENZO_VFAIL("%s: Need to specify level.\n", myname)
+	  ENZO_VFAIL_FMT("{}: Need to specify level.\n", myname)
 	}
 	break;
  
@@ -198,34 +201,32 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
  
       case 'p':
 	if (--argc > 0) {
-	  if (sscanf((*++argv), "%" ISYM, &ProjectionDimension) != 1) {
+	  if (enzo::scan_values((*++argv), ProjectionDimension) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL("%s: error reading ProjectionDimension.\n",
-		      myname)
+	    ENZO_VFAIL_FMT("{}: error reading ProjectionDimension.\n", myname)
 	  }
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
 	else {
 	  if (MyProcessorNumber == ROOT_PROCESSOR)
-	  ENZO_VFAIL("%s: Need to specify dimension.\n", myname)
+	  ENZO_VFAIL_FMT("{}: Need to specify dimension.\n", myname)
 	}
 	project = 1;
 	break;
 
       case 'P':
 	if (--argc > 0) {
-	  if (sscanf((*++argv), "%" ISYM, &ProjectionDimension) != 1) {
+	  if (enzo::scan_values((*++argv), ProjectionDimension) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL("%s: error reading ProjectionDimension.\n",
-		      myname)
+	    ENZO_VFAIL_FMT("{}: error reading ProjectionDimension.\n", myname)
 	  }
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
 	else {
 	  if (MyProcessorNumber == ROOT_PROCESSOR)
-	  ENZO_VFAIL("%s: Need to specify dimension.\n", myname)
+	  ENZO_VFAIL_FMT("{}: Need to specify dimension.\n", myname)
 	}
 	project = 2;
 	break;
@@ -242,10 +243,11 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	dim = 0;
 	while (dim < MAX_DIMENSION && argc > 1 && hide_isdigit(*argv[1])) {
 	  argc--;
-	  if (sscanf((*++argv), "%" ISYM, &RegionStart[dim++]) != 1) {
+	  if (enzo::scan_values((*++argv), RegionStart[dim]) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL("%s: error reading Start indexes.\n", myname)
+	    ENZO_VFAIL_FMT("{}: error reading Start indexes.\n", myname)
 	  }
+	  dim++;
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
@@ -265,7 +267,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
  
       default:
 	if (MyProcessorNumber == ROOT_PROCESSOR)
-	ENZO_VFAIL("%s: unknown command-line option: -%s.\n",myname,&c)
+	ENZO_VFAIL_FMT("{}: unknown command-line option: -{}.\n", myname, &c)
 	
       } // end of switch(c)
  
@@ -287,27 +289,5 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
  
 void PrintUsage(char *myname)
 {
-  fprintf(stderr, "usage: %s [options] param_file\n"
-	          "   options are:\n"
-	          "      -d(ebug)\n"
-	          "      -r(estart)\n"
-	          "      -x(extract)\n"
-	          "         -l(evel_of_extract) level\n"
-	          "      -p(roject_to_plane) dimension\n"
-	          "      -P(roject_to_plane version 2) dimension\n"
-                  "         -m(smooth projection)\n"
-	          "      -o(utput as particle data)\n"
-	          "      -g (Write Potential field only)\n"
-	          "      -M (Write smoothed DM field only)\n"
-	          "      -F(riends-of-friends halo finder only)\n"
-	          "      -C(ooling time write only)\n"
-	          "      -D(ust temperature write only)\n"
-                  "      -h(elp)\n"
-	          "      -i(nformation output)\n"
-	          "      -V (show compiler options and flags)\n"
-	          "      -s(tart  index region) dim0 [dim1] [dim2]\n"
-	          "      -e(nd    index region) dim0 [dim1] [dim2]\n"
-	          "      -b(egin  coordinate region) dim0 [dim1] [dim2]\n"
-	          "      -f(inish coordinate region) dim0 [dim1] [dim2]\n"
-          ,myname);
+  enzo::print(stderr, "usage: {} [options] param_file\n   options are:\n      -d(ebug)\n      -r(estart)\n      -x(extract)\n         -l(evel_of_extract) level\n      -p(roject_to_plane) dimension\n      -P(roject_to_plane version 2) dimension\n         -m(smooth projection)\n      -o(utput as particle data)\n      -g (Write Potential field only)\n      -M (Write smoothed DM field only)\n      -F(riends-of-friends halo finder only)\n      -C(ooling time write only)\n      -D(ust temperature write only)\n      -h(elp)\n      -i(nformation output)\n      -V (show compiler options and flags)\n      -s(tart  index region) dim0 [dim1] [dim2]\n      -e(nd    index region) dim0 [dim1] [dim2]\n      -b(egin  coordinate region) dim0 [dim1] [dim2]\n      -f(inish coordinate region) dim0 [dim1] [dim2]\n", myname);
 }

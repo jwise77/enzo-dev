@@ -100,7 +100,7 @@ int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
   if(!SelfGravityGasOff){
     if (DepositBaryons(Grid, When) == FAIL) {
       ENZO_FAIL("Error in DepositBaryons\n");
-      printf("      Potential calculated for the gas\n");
+      enzo::print("      Potential calculated for the gas\n");
     }
   }
  
@@ -117,7 +117,7 @@ int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
                                      MetaData->RightFaceBoundaryCondition,
                                      &grid::AddOverlappingParticleMassField)
         == FAIL) {
-      fprintf(stderr, "Error in grid->AddOverlappingParticleMassFields.\n");
+      enzo::print(stderr, "Error in grid->AddOverlappingParticleMassFields.\n");
     }
   //  for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
   //fprintf(stderr,"grid %" ISYM " %" ISYM "\n", grid1, grid2);

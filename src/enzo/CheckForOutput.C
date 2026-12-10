@@ -84,7 +84,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
 
     MetaData.CycleLastRestartDump = MetaData.CycleNumber;
 
-    if (debug) printf("Writing restart dump.\n");
+    if (debug) enzo::print("Writing restart dump.\n");
     Group_WriteAllData(MetaData.RestartDumpName, MetaData.RestartDumpNumber++,
 		       TopGrid, MetaData, Exterior
 #ifdef TRANSFER
@@ -100,16 +100,16 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       param = new char[512];
       if (MetaData.RestartDumpDir != NULL)
-	sprintf(param, "%s%" CYCLE_TAG_FORMAT"" ISYM"/%s%" CYCLE_TAG_FORMAT"" ISYM,
-		MetaData.RestartDumpDir, MetaData.RestartDumpNumber-1,
-		MetaData.RestartDumpName, MetaData.RestartDumpNumber-1);
+	enzo::format_to_buf(param, 512, "{}{:04d}/{}{:04d}",
+			    MetaData.RestartDumpDir, MetaData.RestartDumpNumber-1,
+			    MetaData.RestartDumpName, MetaData.RestartDumpNumber-1);
       else
-	sprintf(param, "%s%" CYCLE_TAG_FORMAT"" ISYM,
-		MetaData.RestartDumpName, MetaData.RestartDumpNumber-1);
+	enzo::format_to_buf(param, 512, "{}{:04d}",
+			    MetaData.RestartDumpName, MetaData.RestartDumpNumber-1);
 
       if ((pfptr = fopen("RestartParamFile", "w")) == NULL)
 	ENZO_FAIL("Error opening RestartParamFile");
-      fprintf(pfptr, "%s", param);
+      enzo::print(pfptr, "{}", param);
       fclose(pfptr);
       
       delete [] param;
@@ -128,18 +128,14 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
   float FractionalCPUTime = 1.0 - MetaData.LastCycleCPUTime / MetaData.StopCPUTime;
 
   if (debug)
-    printf("CPUTime-output: Frac = %" FSYM", Current = %lg (%lg), Stop = %" FSYM", "
-	   "Last = %lg\n",
-	   FractionalCPUTime, ReturnWallTime()-MetaData.StartCPUTime, 
-	   MetaData.CPUTime, 
-	   MetaData.StopCPUTime, MetaData.LastCycleCPUTime);
+    enzo::print("CPUTime-output: Frac = {:f}, Current = {:g} ({:g}), Stop = {:f}, Last = {:g}\n", FractionalCPUTime, ReturnWallTime()-MetaData.StartCPUTime, MetaData.CPUTime, MetaData.StopCPUTime, MetaData.LastCycleCPUTime);
   if (MetaData.CPUTime + MetaData.LastCycleCPUTime > 
       FractionalCPUTime*MetaData.StopCPUTime && MetaData.StartCPUTime > 0 &&
       MetaData.WroteData == FALSE) {
     MetaData.CycleLastDataDump = MetaData.CycleNumber;
     SavedCPUTime = MetaData.CPUTime;
     MetaData.CPUTime = 0.0;
-    if (debug) printf("CPUtime-based output!\n");
+    if (debug) enzo::print("CPUtime-based output!\n");
     Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
 		       TopGrid, MetaData, Exterior
 #ifdef TRANSFER
@@ -256,7 +252,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
   if ((MBHFeedback >= 2 && MBHFeedback <= 5) && 
       OutputWhenJetsHaveNotEjected == TRUE) {
 
-    fprintf(stdout, "CheckForOutput: MBH_JETS - file output complete; restart with the dump!\n");
+    enzo::print(stdout, "CheckForOutput: MBH_JETS - file output complete; restart with the dump!\n");
     Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
 		       TopGrid, MetaData, Exterior);
 

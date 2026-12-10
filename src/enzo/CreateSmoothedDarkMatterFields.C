@@ -128,7 +128,7 @@ int CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGri
 
   CommunicationDirection = COMMUNICATION_SEND;
   if (debug)
-    fprintf(stdout, "CreateSmoothedDarkMatterFields: interpolating...\n");
+    enzo::print(stdout, "CreateSmoothedDarkMatterFields: interpolating...\n");
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)

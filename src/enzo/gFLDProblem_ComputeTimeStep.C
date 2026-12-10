@@ -240,9 +240,9 @@ float gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
     dt_est = min(dt_est, maxdt);
 
     if (debug) {
-      printf("gFLDProblem_ComputeTimestep: (E, e, ni) dt_est = (");
-      for (l=0; l<Nvar; l++)  printf(" %8.2e ",dt_est_var[l]);
-      printf(")\ngFLDProblem_ComputeTimeStep: dt_est = %g\n",dt_est);
+      enzo::print("gFLDProblem_ComputeTimestep: (E, e, ni) dt_est = (");
+      for (l=0; l<Nvar; l++)  enzo::print(" {:8.2e} ", dt_est_var[l]);
+      enzo::print(")\ngFLDProblem_ComputeTimeStep: dt_est = {:g}\n", dt_est);
     }
   }
 

@@ -34,7 +34,7 @@ int ExternalBoundary::DetachForcingFromBaryonFields()
   NumberOfBaryonFields -= BoundaryRank;
  
   if (debug)
-    printf("ForcingDetachedFromBoundary NBF %" ISYM"\n", NumberOfBaryonFields);
+    enzo::print("ForcingDetachedFromBoundary NBF {}\n", NumberOfBaryonFields);
  
   return SUCCESS;
  

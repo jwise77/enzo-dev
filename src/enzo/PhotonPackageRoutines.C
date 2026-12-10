@@ -69,12 +69,11 @@ void PhotonPackageEntry::PrintInfo(void)
   pix2vec_nest64((int64_t)(1 << level), ipix, u);
   for (int dim = 0; dim < 3; dim++)
     r[dim] = SourcePosition[dim] + u[dim] * Radius;
-  printf("Photons = %g, Type = %" ISYM ", Radius = %" PSYM "\n", Photons, Type, Radius);
-  printf("ipix = %ld, level = %ld\n", ipix, level);
-  printf("normal = %lf %lf %lf\n", u[0], u[1], u[2]);
-  printf("SourcePosition = %" PSYM " %" PSYM " %" PSYM "\n",
-         SourcePosition[0], SourcePosition[1], SourcePosition[2]);
-  printf("RayPosition = %" PSYM " %" PSYM " %" PSYM "\n", r[0], r[1], r[2]);
+  enzo::print("Photons = {:g}, Type = {}, Radius = {:f}\n", Photons, Type, Radius);
+  enzo::print("ipix = {}, level = {}\n", ipix, level);
+  enzo::print("normal = {:f} {:f} {:f}\n", u[0], u[1], u[2]);
+  enzo::print("SourcePosition = {:f} {:f} {:f}\n", SourcePosition[0], SourcePosition[1], SourcePosition[2]);
+  enzo::print("RayPosition = {:f} {:f} {:f}\n", r[0], r[1], r[2]);
 }
 
 /**********************************************************************/
@@ -155,7 +154,7 @@ int grid::ErrorCheckSource(void)
       if ((PP->CurrentSource->LeafID < 0 ||
            PP->CurrentSource->LeafID > 10000) &&
           PP->CurrentSource->LeafID != INT_UNDEFINED) {
-        printf("Bad merge...\n");
+        enzo::print("Bad merge...\n");
         return FAIL;
       }
     }
@@ -165,7 +164,7 @@ int grid::ErrorCheckSource(void)
       if ((PP->CurrentSource->LeafID < 0 ||
            PP->CurrentSource->LeafID > 10000) &&
           PP->CurrentSource->LeafID != INT_UNDEFINED) {
-        printf("Bad merge...\n");
+        enzo::print("Bad merge...\n");
         return FAIL;
       }
     }
@@ -184,10 +183,8 @@ int grid::ErrorCheckPhotonNumber(int level)
   for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
     fcount++;
   if (count + fcount != NumberOfPhotonPackages) {
-    printf("level %" ISYM ", grid %" ISYM " (%p)\n", level, this->ID, this);
-    printf("-> Mismatch between photon count (%" ISYM ", %" ISYM ") and "
-           "NumberOfPhotonPackages (%" ISYM ")\n",
-           count, fcount, NumberOfPhotonPackages);
+    enzo::print("level {}, grid {} ({:p})\n", level, this->ID, static_cast<const void*>(this));
+    enzo::print("-> Mismatch between photon count ({}, {}) and NumberOfPhotonPackages ({})\n", count, fcount, NumberOfPhotonPackages);
     return FAIL;
   }
   return SUCCESS;

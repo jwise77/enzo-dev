@@ -93,7 +93,7 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions,
 	 ToRegion, NumberOfToRegions, TransposeOrder);
       break;
     default:
-      ENZO_VFAIL("Invalid value for UnigridTranspose = %" ISYM "", UnigridTranspose);
+      ENZO_VFAIL_FMT("Invalid value for UnigridTranspose = {}", UnigridTranspose);
     } // ENDSWITCH
     TIMER_STOP("CommunicationTranspose");
     return retval;
@@ -534,15 +534,14 @@ int OptimizedUnigridCommunicationTranspose(
     for ( n = 0; n < 6; n++ ) {
 
     for ( m = 0; m < NumberOfProcessors; m++ ) {
-      fprintf(stderr, "  %" ISYM"  %" ISYM"  %" ISYM"  %" ISYM"\n",
-              n, m, cSndRcv[n*NumberOfProcessors+m].ReceiveSize, cSndRcv[n*NumberOfProcessors+m].receives);
+      enzo::print(stderr, "  {}  {}  {}  {}\n", n, m, cSndRcv[n*NumberOfProcessors+m].ReceiveSize, cSndRcv[n*NumberOfProcessors+m].receives);
     }
 
     for ( m = 0; m < NumberOfProcessors; m++ ) {
       for ( l = 0; l < NumberOfToRegions; l++ ) {
-        fprintf(stderr, "  %" ISYM, cSndRcv[n*NumberOfProcessors+m].Receives[l].Processor);
+        enzo::print(stderr, "  {}", cSndRcv[n*NumberOfProcessors+m].Receives[l].Processor);
       }
-      fprintf(stderr, "\n");
+      enzo::print(stderr, "\n");
     }
 /*
     for ( m = 0; m < NumberOfProcessors; m++ ) {
@@ -801,8 +800,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
   MPI_Arg Dest;
  
 #ifdef DEBUG_NONBLOCKCT
-    fprintf(stderr, "CT(%" ISYM"): start From=%" ISYM"  To=%" ISYM"\n", 
-	    MyProcessorNumber, NumberOfFromRegions, NumberOfToRegions);
+    enzo::print(stderr, "CT({}): start From={}  To={}\n", MyProcessorNumber, NumberOfFromRegions, NumberOfToRegions);
 #endif
 
   int NumberOfRegions = max(NumberOfFromRegions, NumberOfToRegions);
@@ -910,8 +908,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
     index = 0;
  
 #ifdef DEBUG_NONBLOCKCT
-    fprintf(stderr, "CT(%" ISYM"): sends = %" ISYM"  SendSize = %" ISYM"\n", 
-	    MyProcessorNumber, sends, SendSize);
+    enzo::print(stderr, "CT({}): sends = {}  SendSize = {}\n", MyProcessorNumber, sends, SendSize);
 #endif
  
     for (i = 0; i < sends; i++) {
@@ -964,8 +961,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
 #endif
  
 #ifdef DEBUG_NONBLOCKCT
-      fprintf(stderr, "CT(%" ISYM"): MPI SS/RS = %" ISYM"/%" ISYM" From/To = %" ISYM" %" ISYM"\n",
-	      MyProcessorNumber, SendSize, ReceiveSize, FromProc, ToProc);
+      enzo::print(stderr, "CT({}): MPI SS/RS = {}/{} From/To = {} {}\n", MyProcessorNumber, SendSize, ReceiveSize, FromProc, ToProc);
 #endif
 
       Count = SendSize;
@@ -1021,9 +1017,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
       TotalCompletedRequests = 0;
 
 #ifdef DEBUG_NONBLOCKCT
-      printf("CT(%" ISYM"): TotalCompletedRequests = %" ISYM ", NumberOfRequests = %" ISYM "\n",
-	     MyProcessorNumber, TotalCompletedRequests, 
-	     NumberOfRequests);
+      enzo::print("CT({}): TotalCompletedRequests = {}, NumberOfRequests = {}\n", MyProcessorNumber, TotalCompletedRequests, NumberOfRequests);
 #endif
       
       while (TotalCompletedRequests < NumberOfRequests) {
@@ -1033,8 +1027,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
 	  MPI_Waitsome(NumberOfRequests, RequestHandle, &CompletedRequests,
 		       ListOfIndices, ListOfStatuses);
 #ifdef DEBUG_NONBLOCKCT
-	  printf("P%" ISYM ": CompletedRequests = %" ISYM "/%" ISYM "\n", MyProcessorNumber, 
-		 CompletedRequests, NumberOfRequests);
+	  enzo::print("P{}: CompletedRequests = {}/{}\n", MyProcessorNumber, CompletedRequests, NumberOfRequests);
 #endif
 
 	} // ENDIF n > 0
@@ -1050,8 +1043,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
 	      (n == 0 && request == 0)) {
 
 #ifdef DEBUG_NONBLOCKCT
-	    fprintf(stderr, "CT(%" ISYM"): request = %" ISYM ", receives = %" ISYM"\n", 
-		    MyProcessorNumber, request, receives);
+	    enzo::print(stderr, "CT({}): request = {}, receives = {}\n", MyProcessorNumber, request, receives);
 #endif
 
 	    index = 0;
@@ -1104,8 +1096,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
 	  } // ENDIF completed request
 	} // ENDFOR requests
 #ifdef DEBUG_NONBLOCKCT
-	printf("CT(%" ISYM"): (n=%" ISYM ") -- completed %" ISYM " out of %" ISYM " requests\n",
-	       MyProcessorNumber, n, TotalCompletedRequests, NumberOfRequests);
+	enzo::print("CT({}): (n={}) -- completed {} out of {} requests\n", MyProcessorNumber, n, TotalCompletedRequests, NumberOfRequests);
 #endif
       } // ENDWHILE
 
@@ -1121,7 +1112,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
     } // ENDIF ReceiveMode
 
 #ifdef DEBUG_NONBLOCKCT
-    fprintf(stderr, "CT(%" ISYM"): end jump %" ISYM"\n", MyProcessorNumber, n);
+    enzo::print(stderr, "CT({}): end jump {}\n", MyProcessorNumber, n);
 #endif
  
   } // end: loop over processors jumps

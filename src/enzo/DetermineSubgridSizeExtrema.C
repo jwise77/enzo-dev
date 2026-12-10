@@ -53,9 +53,7 @@ int DetermineSubgridSizeExtrema(long_int NumberOfCells, int level, int MaximumSt
   MinimumSubgridEdge = max(MinimumSubgridEdge, MINIMUM_EDGE);
 
   if (debug)
-    printf("DetermineSGSize: MaxSubgridSize = %" ISYM ", MinSubgridEdge = %"
-	   ISYM ", ncells = %lld\n",
-	   MaximumSubgridSize, MinimumSubgridEdge, NumberOfCells);
+    enzo::print("DetermineSGSize: MaxSubgridSize = {}, MinSubgridEdge = {}, ncells = {}\n", MaximumSubgridSize, MinimumSubgridEdge, NumberOfCells);
 
   return SUCCESS;
 

@@ -65,7 +65,7 @@ int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   if (DualEnergyFormalism){
     DataLabel[count++] = GEName;
     //<dbg>
-    fprintf(stderr,"MHDORszagTangInit: Dual Energy Formailism not completely installed.\n");
+    enzo::print(stderr, "MHDORszagTangInit: Dual Energy Formailism not completely installed.\n");
     return FAIL;
   }  
   DataLabel[count++] = Vel1Name;
@@ -89,7 +89,7 @@ int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
 
   if( TopGrid.GridData->MHDOrszagTangInitGrid(Density,Pressure,V0,B0) == FAIL ){
-    fprintf(stderr, " Error in Orszag Tang\n");
+    enzo::print(stderr, " Error in Orszag Tang\n");
     return FAIL;
   }
 

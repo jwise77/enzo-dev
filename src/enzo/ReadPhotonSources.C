@@ -72,7 +72,6 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
   }
 
   char line[MAX_LINE_LENGTH];
-  char *numbers;
   char *delims = (char*) " ";
   char *value;
   int count;
@@ -81,48 +80,31 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
   /* read input from file */
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
      ret = 0;
-    ret += sscanf(line, "PhotonTestNumberOfSources = %" ISYM,
-		  &PhotonTestNumberOfSources);
-     if (sscanf(line, "PhotonTestSourceType[%" ISYM"]", &source) > 0) {
-      ret += sscanf(line, "PhotonTestSourceType[%" ISYM"] = %" ISYM, &source,
-		    &PhotonTestSourceType[source]);
+    ret += enzo::read_param(line, "PhotonTestNumberOfSources", PhotonTestNumberOfSources);
+    if (enzo::read_param_indexed(line, "PhotonTestSourceType", PhotonTestSourceType) == 1) {
+      ret++;
       if (debug)
-	fprintf(stdout, "ReadPhotonSources: Reading Parameters of "
-		"Source %" ISYM"...\n", source);
+	enzo::print(stdout, "ReadPhotonSources: Reading Parameters of Source...\n");
     }
-    if (sscanf(line, "PhotonTestSourcePosition[%" ISYM"]", &source) > 0)
-      ret += sscanf(line, "PhotonTestSourcePosition[%" ISYM"] = %" PSYM" %" PSYM" %" PSYM, 
-		    &source, &PhotonTestSourcePosition[source][0],
-		    &PhotonTestSourcePosition[source][1],
-		    &PhotonTestSourcePosition[source][2]);
-    if (sscanf(line, "PhotonTestSourceLuminosity[%" ISYM"]", &source) > 0)
-      ret += sscanf(line, "PhotonTestSourceLuminosity[%" ISYM"] = %lf", &source,
-		    &PhotonTestSourceLuminosity[source]);
-    if (sscanf(line, "PhotonTestSourceCreationTime[%" ISYM"]", &source) > 0)
-      ret += sscanf(line, "PhotonTestSourceCreationTime[%" ISYM"] = %" FSYM, &source,
-		    &PhotonTestSourceCreationTime[source]);
-    if (sscanf(line, "PhotonTestSourceLifeTime[%" ISYM"]", &source) > 0)
-      ret += sscanf(line, "PhotonTestSourceLifeTime[%" ISYM"] = %" FSYM, &source,
-		    &PhotonTestSourceLifeTime[source]);
-    if (sscanf(line, "PhotonTestSourceRampTime[%" ISYM"]", &source) > 0)
-      ret += sscanf(line, "PhotonTestSourceRampTime[%" ISYM"] = %" FSYM, &source,
-		    &PhotonTestSourceRampTime[source]);
-    if (sscanf(line, "PhotonTestSourceOrientation[%" ISYM"]", &source) > 0)
-      ret += sscanf(line, "PhotonTestSourceOrientation[%" ISYM"] = %" FSYM" %" FSYM" %" FSYM, 
-		    &source, &PhotonTestSourceOrientation[source][0],
-		    &PhotonTestSourceOrientation[source][1],
-		    &PhotonTestSourceOrientation[source][2]);
-    if (sscanf(line, "PhotonTestSourceEnergyBins[%" ISYM"]", &source) > 0) {
-      ret += sscanf(line, "PhotonTestSourceEnergyBins[%" ISYM"] = %" ISYM, &source,
-		    &PhotonTestSourceEnergyBins[source]);
+    ret += enzo::read_param_indexed_array(line, "PhotonTestSourcePosition", PhotonTestSourcePosition);
+    ret += enzo::read_param_indexed(line, "PhotonTestSourceLuminosity", PhotonTestSourceLuminosity);
+    ret += enzo::read_param_indexed(line, "PhotonTestSourceCreationTime", PhotonTestSourceCreationTime);
+    ret += enzo::read_param_indexed(line, "PhotonTestSourceLifeTime", PhotonTestSourceLifeTime);
+    ret += enzo::read_param_indexed(line, "PhotonTestSourceRampTime", PhotonTestSourceRampTime);
+    ret += enzo::read_param_indexed_array(line, "PhotonTestSourceOrientation", PhotonTestSourceOrientation);
+    if (enzo::read_param_indexed(line, "PhotonTestSourceEnergyBins", PhotonTestSourceEnergyBins) == 1) {
+      ret++;
       EnergyBinsDefined = true;
     }
-    if (sscanf(line, "PhotonTestSourceSED[%" ISYM"]", &source) > 0) {
+    const char *sed_vals = nullptr;
+    if (enzo::match_indexed_param(line, "PhotonTestSourceSED", source, sed_vals) &&
+        source >= 0 && source < MAX_SOURCES) {
       if (!EnergyBinsDefined)
 	ENZO_FAIL("Must define PhotonTestSourceEnergyBins before SED!");
       PhotonTestSourceSED[source] = new float[PhotonTestSourceEnergyBins[source]+1];
-      numbers = strstr(line, "=")+2;
-      value = strtok(numbers, delims);
+      char sed_buf[MAX_LINE_LENGTH];
+      enzo::format_to_buf(sed_buf, "{}", sed_vals);
+      value = strtok(sed_buf, delims);
       count = 0;
       while (value != NULL) {
 	PhotonTestSourceSED[source][count++] = atof(value);
@@ -130,12 +112,15 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
 	ret++;
       }
     }
-    if (sscanf(line, "PhotonTestSourceEnergy[%" ISYM"]", &source) > 0) {
+    const char *energy_vals = nullptr;
+    if (enzo::match_indexed_param(line, "PhotonTestSourceEnergy", source, energy_vals) &&
+        source >= 0 && source < MAX_SOURCES) {
       if (!EnergyBinsDefined)
 	ENZO_FAIL("Must define PhotonTestSourceEnergyBins before Energies!");
       PhotonTestSourceEnergy[source] = new float[PhotonTestSourceEnergyBins[source]+1];
-      numbers = strstr(line, "=")+2;
-      value = strtok(numbers, delims);
+      char energy_buf[MAX_LINE_LENGTH];
+      enzo::format_to_buf(energy_buf, "{}", energy_vals);
+      value = strtok(energy_buf, delims);
       count = 0;
       while (value != NULL) {
 	PhotonTestSourceEnergy[source][count++] = atof(value);
@@ -149,8 +134,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
     if (ret == 0 && strstr(line, "=") &&
 	strstr(line, "PhotonTestSource") && line[0] != '#')
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	fprintf(stderr, "warning: the following parameter line was not"
-		" interpreted:\n%s\n", line);
+	enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
     
   } // ENDWHILE line
 
@@ -187,11 +171,9 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
   GlobalRadiationSources->NextSource = NULL;
   GlobalRadiationSources->PreviousSource = NULL;
   for (i=0; i<PhotonTestNumberOfSources; i++) {
-    if (debug) fprintf(stdout, "ReadPhotonSources: %" ISYM" %" GSYM" %" GSYM" %" GSYM"\n", 
-		       i, PhotonTestSourceLuminosity[i], TimeUnits, LengthUnits);
+    if (debug) enzo::print(stdout, "ReadPhotonSources: {} {:g} {:g} {:g}\n", i, PhotonTestSourceLuminosity[i], TimeUnits, LengthUnits);
     PhotonTestSourceLuminosity[i] *= TimeUnits/pow(LengthUnits,3);
-    if (debug) fprintf(stdout, "ReadPhotonSources: %" ISYM"  %" GSYM"\n", 
-		       i, PhotonTestSourceLuminosity[i]);
+    if (debug) enzo::print(stdout, "ReadPhotonSources: {}  {:g}\n", i, PhotonTestSourceLuminosity[i]);
     RadiationSourceEntry *RadSources;
     RadSources = new RadiationSourceEntry;
     RadSources->PreviousSource = GlobalRadiationSources;
@@ -233,7 +215,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
     if (RadSources->Type != Isotropic && RadSources->Type != Beamed &&
 	RadSources->Type != Episodic) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	fprintf(stderr, "PhotonTestSourceType must be 1, -2, -3.\n\tChanging to 1 (isotropic)\n");
+	enzo::print(stderr, "PhotonTestSourceType must be 1, -2, -3.\n\tChanging to 1 (isotropic)\n");
       RadSources->Type = Isotropic;
     }
 

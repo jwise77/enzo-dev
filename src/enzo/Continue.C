@@ -45,11 +45,11 @@ void ContinueExecution(void)
     con = fopen("ContinueFlag", "r");
 
     if (con != NULL) {
-      fscanf(con, "Continue = %" ISYM, &flag);
+      enzo::fscan_param_line(con, "Continue", flag);
       fclose(con);
     }
 
-    fprintf(stderr, "Continuation Flag = %" ISYM"\n", flag);
+    enzo::print(stderr, "Continuation Flag = {}\n", flag);
 
   }
 

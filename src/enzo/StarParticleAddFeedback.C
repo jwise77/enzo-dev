@@ -263,21 +263,14 @@ int StarParticleAddFeedback(TopGridData *MetaData,
 
     if (debug) {
       if (cstar->ReturnFeedbackFlag() != FORMATION)
-	fprintf(stdout, "StarParticleAddFeedback[%" ISYM"][%" ISYM"]: "
-		"Radius = %" GSYM" pc\n",
-		cstar->ReturnID(), level, influenceRadius*LengthUnits/pc_cm);
+	enzo::print(stdout, "StarParticleAddFeedback[{}][{}]: Radius = {:g} pc\n", cstar->ReturnID(), level, influenceRadius*LengthUnits/pc_cm);
       if (cstar->ReturnFeedbackFlag() == DEATH || 
 
 	  cstar->ReturnFeedbackFlag() == CONT_SUPERNOVA ||
 	  cstar->ReturnFeedbackFlag() == MBH_THERMAL ||
 	  cstar->ReturnFeedbackFlag() == MBH_JETS )
-	fprintf(stdout, "StarParticleAddFeedback[%" ISYM"][%" ISYM"]: "
-		"Energy = %" GSYM"  , skip = %" ISYM"\n",
-		cstar->ReturnID(), level, EjectaThermalEnergy, SkipMassRemoval);
-      fprintf(stdout, "StarParticleAddFeedback[%" ISYM"][%" ISYM"]: "
-	      "changed %" ISYM" cells.  AddedFeedback[%d] = %d\n", 
-	      cstar->ReturnID(), level, CellsModified, 
-	      count, AddedFeedback[count]);
+	enzo::print(stdout, "StarParticleAddFeedback[{}][{}]: Energy = {:g}  , skip = {}\n", cstar->ReturnID(), level, EjectaThermalEnergy, SkipMassRemoval);
+      enzo::print(stdout, "StarParticleAddFeedback[{}][{}]: changed {} cells.  AddedFeedback[{}] = {}\n", cstar->ReturnID(), level, CellsModified, count, AddedFeedback[count]);
     }
 #endif
     

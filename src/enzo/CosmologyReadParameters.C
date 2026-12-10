@@ -63,27 +63,24 @@ int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime)
  
     /* read parameters */
  
-    ret += sscanf(line, "CosmologyHubbleConstantNow = %" FSYM,
-		  &HubbleConstantNow);
-    ret += sscanf(line, "CosmologyOmegaMatterNow = %" FSYM, &OmegaMatterNow);
-    ret += sscanf(line, "CosmologyOmegaDarkMatterNow = %" FSYM, &OmegaDarkMatterNow);
-    ret += sscanf(line, "CosmologyOmegaLambdaNow = %" FSYM, &OmegaLambdaNow);
-    ret += sscanf(line, "CosmologyOmegaRadiationNow = %" FSYM, &OmegaRadiationNow);
-    ret += sscanf(line, "CosmologyComovingBoxSize = %" FSYM, &ComovingBoxSize);
-    ret += sscanf(line, "CosmologyMaxExpansionRate = %" FSYM,
-		  &MaxExpansionRate);
-    ret += sscanf(line, "CosmologyInitialRedshift = %" PSYM, &InitialRedshift);
-    ret += sscanf(line, "CosmologyFinalRedshift = %" PSYM, &FinalRedshift);
-    ret += sscanf(line, "CosmologyCurrentRedshift = %" PSYM, &CurrentRedshift);
-    ret += sscanf(line, "CosmologyTableNumberOfBins = %" ISYM, &CosmologyTableNumberOfBins);
-    ret += sscanf(line, "CosmologyTableLogaInitial = %" PSYM, &CosmologyTableLogaInitial);
-    ret += sscanf(line, "CosmologyTableLogaFinal = %" PSYM, &CosmologyTableLogaFinal);
+    ret += enzo::read_param(line, "CosmologyHubbleConstantNow", HubbleConstantNow);
+    ret += enzo::read_param(line, "CosmologyOmegaMatterNow", OmegaMatterNow);
+    ret += enzo::read_param(line, "CosmologyOmegaDarkMatterNow", OmegaDarkMatterNow);
+    ret += enzo::read_param(line, "CosmologyOmegaLambdaNow", OmegaLambdaNow);
+    ret += enzo::read_param(line, "CosmologyOmegaRadiationNow", OmegaRadiationNow);
+    ret += enzo::read_param(line, "CosmologyComovingBoxSize", ComovingBoxSize);
+    ret += enzo::read_param(line, "CosmologyMaxExpansionRate", MaxExpansionRate);
+    ret += enzo::read_param(line, "CosmologyInitialRedshift", InitialRedshift);
+    ret += enzo::read_param(line, "CosmologyFinalRedshift", FinalRedshift);
+    ret += enzo::read_param(line, "CosmologyCurrentRedshift", CurrentRedshift);
+    ret += enzo::read_param(line, "CosmologyTableNumberOfBins", CosmologyTableNumberOfBins);
+    ret += enzo::read_param(line, "CosmologyTableLogaInitial", CosmologyTableLogaInitial);
+    ret += enzo::read_param(line, "CosmologyTableLogaFinal", CosmologyTableLogaFinal);
  
-    if (sscanf(line, "CosmologyOutputRedshift[%" ISYM"] =", &OutputNumber) == 1)
-      ret += sscanf(line, "CosmologyOutputRedshift[%" ISYM"] = %" PSYM,
-		    &OutputNumber, &CosmologyOutputRedshift[OutputNumber]);
-    if (sscanf(line, "CosmologyOutputRedshiftName[%" ISYM"] = %s",
-	       &OutputNumber, dummy) == 2)
+    ret += enzo::read_param_indexed(line, "CosmologyOutputRedshift", CosmologyOutputRedshift);
+    if (enzo::read_param_indexed_str(line, "CosmologyOutputRedshiftName",
+				     OutputNumber, dummy, MAX_LINE_LENGTH) == 1 &&
+        OutputNumber >= 0 && OutputNumber < MAX_NUMBER_OF_OUTPUT_REDSHIFTS)
       CosmologyOutputRedshiftName[OutputNumber] = dummy;
  
     /* If the dummy char space was used, then make another. */
@@ -98,7 +95,7 @@ int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime)
     if (ret == 0 && strstr(line, "=") != NULL && line[0] != '#' &&
 	strstr(line, "Cosmology") && !strstr(line, "CosmologySimulation") &&
 	MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "warning: the following parameter line was not interpreted:\n%s\n", line);
+      enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
  
   }
 

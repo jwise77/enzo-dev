@@ -3,6 +3,7 @@
 //   leading slash is required!
  
  
+#include "EnzoFormat.h"
 #include <sys/stat.h>
 #include <stdio.h>
 #include <errno.h>
@@ -31,7 +32,7 @@ int SysMkdir (const char *startDir, const char *directory)
             if (statbuf.st_mode & S_IFDIR) {
                 break;
             } else {
-                fprintf(stderr, "SysMkdir: A local non-directory %s already exists \n", tmpPath);
+                enzo::print(stderr, "SysMkdir: A local non-directory {} already exists \n", tmpPath);
                 return (1);
             }
         }
@@ -54,8 +55,7 @@ int SysMkdir (const char *startDir, const char *directory)
         status = mkdir(tmpPath, 0755);
  
         if (status < 0) {
-            fprintf (stderr, "SysMkdir: mkdir failed for %s, errno = %d\n", 
-		     tmpPath, errno);
+            enzo::print(stderr, "SysMkdir: mkdir failed for {}, errno = {}\n", tmpPath, errno);
             return (-1);
         }
  

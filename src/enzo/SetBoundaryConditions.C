@@ -89,7 +89,7 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
   
     for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
 	
-      if (traceMPI) fprintf(tracePtr, "SBC loop\n");
+      if (traceMPI) enzo::print(tracePtr, "SBC loop\n");
 	
       EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 	

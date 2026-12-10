@@ -99,7 +99,7 @@ void QSprintlist(PhotonPackageEntry *Node)
 {
   PhotonPackageEntry *t = Node;
   while (t) {
-    printf("Photon %x :: level %" ISYM", ipix %" ISYM"\n", t, t->level, t->ipix);
+    enzo::print("Photon {:x} :: level {}, ipix {}\n", t, t->level, t->ipix);
     t = t->NextPackage;
   }
   return;

@@ -107,7 +107,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   /* initialize */
  
   char id[MAX_GROUP_TAG_SIZE];
-  sprintf(id, "%" GROUP_TAG_FORMAT"" ISYM, grid_id);
+  enzo::format_to_buf(id, "{:08d}", grid_id);
  
   /* make sure quantities defined at least for 3d */
  
@@ -140,10 +140,10 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   /* 1) Save general grid class data */
 
   char pid[MAX_TASK_TAG_SIZE];
-  sprintf(pid, "%" TASK_TAG_FORMAT"" ISYM, MyProcessorNumber);
+  enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
   char gpid[MAX_TASK_TAG_SIZE];
-  sprintf(gpid, "%" TASK_TAG_FORMAT"" ISYM, ProcessorNumber);
+  enzo::format_to_buf(gpid, "{:04d}", ProcessorNumber);
 
   char *groupfilename = new char[MAX_LINE_LENGTH];
   strcpy(groupfilename, base_name);
@@ -161,76 +161,76 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0) {
 
-    fprintf(fptr, "Task              = %" ISYM"\n", ProcessorNumber);
+    enzo::print(fptr, "Task              = {}\n", ProcessorNumber);
  
-    fprintf(fptr, "GridRank          = %" ISYM"\n", GridRank);
+    enzo::print(fptr, "GridRank          = {}\n", GridRank);
  
-    fprintf(fptr, "GridDimension     = ");
+    enzo::print(fptr, "GridDimension     = ");
     WriteListOfInts(fptr, GridRank, GridDimension);
  
-    fprintf(fptr, "GridStartIndex    = ");
+    enzo::print(fptr, "GridStartIndex    = ");
     WriteListOfInts(fptr, GridRank, GridStartIndex);
  
-    fprintf(fptr, "GridEndIndex      = ");
+    enzo::print(fptr, "GridEndIndex      = ");
     WriteListOfInts(fptr, GridRank, GridEndIndex);
  
-    fprintf(fptr, "GridLeftEdge      = ");
+    enzo::print(fptr, "GridLeftEdge      = ");
     WriteListOfFloats(fptr, GridRank, GridLeftEdge);
  
-    fprintf(fptr, "GridRightEdge     = ");
+    enzo::print(fptr, "GridRightEdge     = ");
     WriteListOfFloats(fptr, GridRank, GridRightEdge);
  
-    fprintf(fptr, "Time              = %" GOUTSYM"\n", Time);
+    enzo::print(fptr, "Time              = {}\n", enzo::full_prec(Time));
 
     if(WriteEverything == TRUE)
-    fprintf(fptr, "OldTime           = %" GOUTSYM"\n", OldTime);
+    enzo::print(fptr, "OldTime           = {}\n", enzo::full_prec(OldTime));
  
-    fprintf(fptr, "SubgridsAreStatic = %" ISYM"\n", SubgridsAreStatic);
+    enzo::print(fptr, "SubgridsAreStatic = {}\n", SubgridsAreStatic);
  
-    fprintf(fptr, "NumberOfBaryonFields = %" ISYM"\n", NumberOfBaryonFields);
+    enzo::print(fptr, "NumberOfBaryonFields = {}\n", NumberOfBaryonFields);
  
     if (NumberOfBaryonFields > 0) {
-      fprintf(fptr, "FieldType = ");
+      enzo::print(fptr, "FieldType = ");
 
       WriteListOfInts(fptr, NumberOfBaryonFields, FieldType);
 
-      fprintf(fptr, "BaryonFileName = %s\n", procfilename);
+      enzo::print(fptr, "BaryonFileName = {}\n", procfilename);
 
-      fprintf(fptr, "CourantSafetyNumber    = %" FSYM"\n", CourantSafetyNumber);
-      fprintf(fptr, "PPMFlatteningParameter = %" ISYM"\n", PPMFlatteningParameter);
-      fprintf(fptr, "PPMDiffusionParameter  = %" ISYM"\n", PPMDiffusionParameter);
-      fprintf(fptr, "PPMSteepeningParameter = %" ISYM"\n", PPMSteepeningParameter);
+      enzo::print(fptr, "CourantSafetyNumber    = {:f}\n", CourantSafetyNumber);
+      enzo::print(fptr, "PPMFlatteningParameter = {}\n", PPMFlatteningParameter);
+      enzo::print(fptr, "PPMDiffusionParameter  = {}\n", PPMDiffusionParameter);
+      enzo::print(fptr, "PPMSteepeningParameter = {}\n", PPMSteepeningParameter);
 
     }
 
-    fprintf(fptr, "NumberOfParticles   = %" ISYM"\n", NumberOfParticles);
-    fprintf(fptr, "NumberOfActiveParticles = %" ISYM"\n", NumberOfActiveParticles);
+    enzo::print(fptr, "NumberOfParticles   = {}\n", NumberOfParticles);
+    enzo::print(fptr, "NumberOfActiveParticles = {}\n", NumberOfActiveParticles);
         // Now write out which kind of active particles we have in this grid.
-    fprintf(fptr, "PresentParticleTypes = ");
+    enzo::print(fptr, "PresentParticleTypes = ");
     if (NumberOfParticles)
-      fprintf(fptr, "DarkMatter ");
+      enzo::print(fptr, "DarkMatter ");
     for (int i = 0; i<EnabledActiveParticlesCount; i++){
       if (ActiveParticleTypeCount[i] > 0) {
-        fprintf(fptr, "%s ", EnabledActiveParticles[i]->particle_name.c_str());
+        enzo::print(fptr, "{} ", EnabledActiveParticles[i]->particle_name.c_str());
       }
     }
-    fprintf(fptr, "\n");
+    enzo::print(fptr, "\n");
     // And their counts
-    fprintf(fptr, "ParticleTypeCounts = ");
+    enzo::print(fptr, "ParticleTypeCounts = ");
     if (NumberOfParticles)
-      fprintf(fptr, "%" ISYM" ", NumberOfParticles);
+      enzo::print(fptr, "{} ", NumberOfParticles);
     for (int i = 0; i<EnabledActiveParticlesCount; i++){
       if (ActiveParticleTypeCount[i] > 0) {
-        fprintf(fptr, "%" ISYM" ", ActiveParticleTypeCount[i]);
+        enzo::print(fptr, "{} ", ActiveParticleTypeCount[i]);
       }
     }
-    fprintf(fptr, "\n");
+    enzo::print(fptr, "\n");
 
     if ((NumberOfParticles > 0) || (NumberOfActiveParticles > 0))
-      fprintf(fptr, "ParticleFileName = %s\n", procfilename); // must be same as above
+      enzo::print(fptr, "ParticleFileName = {}\n", procfilename); // must be same as above
  
     if (SelfGravity)
-      fprintf(fptr, "GravityBoundaryType = %" ISYM"\n", GravityBoundaryType);
+      enzo::print(fptr, "GravityBoundaryType = {}\n", GravityBoundaryType);
 
   }
 
@@ -333,7 +333,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
              the AccelerationField */
 
           for(dim = 0; dim < GridRank; dim++) {
-            snprintf(node_name, 254, "AccelerationField%" ISYM"", dim);
+            enzo::format_to_buf(node_name, 254, "AccelerationField{}", dim);
             this->write_dataset(GridRank, FullOutDims, node_name,
                 acc_node, file_type_id, (VOIDP) AccelerationField[dim],
                 FALSE);
@@ -406,14 +406,14 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
           delete [] curl_y;
         }
       } else if (UseMHDCT) {
-        fprintf(stdout, "Outputting DivB\n");
+        enzo::print(stdout, "Outputting DivB\n");
         float *DivB = NULL;
         this->MHD_Diagnose("WriteGrid", DivB);
         float max_div_b = 0.0;
         for ( i=0;i<size;i++ ){
           if ( DivB[i] > max_div_b ) max_div_b = DivB[i];
         }
-        fprintf(stdout, "max(DivB) = %10.5e\n", max_div_b);
+        enzo::print(stdout, "max(DivB) = {:10.5e}\n", max_div_b);
         if(CopyOnlyActive == TRUE) {
           this->write_dataset(GridRank, OutDims, "DivB",
                               group_id, file_type_id, (VOIDP) DivB,
@@ -531,7 +531,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
                             MHDActive, ElectricDims[field]);
           if( AvgElectricField[field] != NULL ){
             char name[30];
-            sprintf(name, "AvgElec%" ISYM "",field);
+            enzo::format_to_buf(name, "AvgElec{}", field);
             this->write_dataset(GridRank, MHDOutDims, name,
                             group_id, file_type_id, (VOIDP) ElectricField[field],
                             TRUE, MHDtmp, MHDWriteStartIndex, MHDWriteEndIndex, 
@@ -728,7 +728,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
       // Only the active part was calculated, so no copying in the routine
       if (debug1)
-	fprintf(stdout, "DM field = %" ISYM "\n", field);
+	enzo::print(stdout, "DM field = {}\n", field);
       this->write_dataset(GridRank, OutDims, SmoothedDMLabel[field],
                     group_id, file_type_id, (VOIDP) InterpolatedField[field], FALSE);
 
@@ -922,24 +922,24 @@ int grid::write_dataset(int ndims, hsize_t *dims, const char *name,
 
     file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);
     if( file_dsp_id == h5_error )
-        ENZO_VFAIL("Error creating dataspace for %s", name)
+        ENZO_VFAIL_FMT("Error creating dataspace for {}", name)
 
     dset_id =  H5Dcreate(group, name, data_type, file_dsp_id, H5P_DEFAULT);
     if( dset_id == h5_error )
-        ENZO_VFAIL("Error creating dataset %s", name)
+        ENZO_VFAIL_FMT("Error creating dataset {}", name)
 
     h5_status = H5Dwrite(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT,
                         (VOIDP) temp);
     if( h5_status == h5_error )
-        ENZO_VFAIL("Error writing dataset %s", name)
+        ENZO_VFAIL_FMT("Error writing dataset {}", name)
 
     h5_status = H5Sclose(file_dsp_id);
     if( h5_status == h5_error )
-        ENZO_VFAIL("Error closing dataspace %s", name)
+        ENZO_VFAIL_FMT("Error closing dataspace {}", name)
 
     h5_status = H5Dclose(dset_id);
     if( h5_status == h5_error )
-        ENZO_VFAIL("Error closing dataset %s", name)
+        ENZO_VFAIL_FMT("Error closing dataset {}", name)
 
     return SUCCESS;
 
@@ -966,10 +966,10 @@ int grid::WriteAllFluxes(hid_t grid_node)
 
     /* Make our group here */
 
-    snprintf(name, 254, "Subgrid%08" ISYM, i);
+    enzo::format_to_buf(name, 254, "Subgrid{:08d}", i);
 
     subgrid_group = H5Gcreate(fluxes_node, name, 0);
-    if(subgrid_group == h5_error)ENZO_VFAIL("IO Problem creating %s", name)
+    if(subgrid_group == h5_error)ENZO_VFAIL_FMT("IO Problem creating {}", name)
 
     this->WriteFluxGroup(subgrid_group, this->SubgridFluxStorage[i]);
 
@@ -1000,9 +1000,9 @@ int grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup)
   for (dim = 0; dim < GridRank; dim++) {
     /* compute size (in floats) of flux storage */
 
-    snprintf(name, 254, "Axis%" ISYM, dim);
+    enzo::format_to_buf(name, 254, "Axis{}", dim);
     axis_group = H5Gcreate(top_group, name, 0);
-    if(axis_group == h5_error)ENZO_VFAIL("Can't create %s", name)
+    if(axis_group == h5_error)ENZO_VFAIL_FMT("Can't create {}", name)
 
     size = 1;
 

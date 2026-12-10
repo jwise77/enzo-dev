@@ -67,7 +67,7 @@ int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID,
   if (DatabaseInitialized == 0) {
     retval = sqlite3_open(DatabaseLocation, &handle);
     if(retval){
-      fprintf(stderr, "Database connection failed to: %s\n", DatabaseLocation);
+      enzo::print(stderr, "Database connection failed to: {}\n", DatabaseLocation);
       /* Seems kind of silly to kill the simulation over such a trivial thing ...
        */
       DatabaseInitialized = -1;
@@ -76,7 +76,7 @@ int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID,
 
     retval = sqlite3_exec(handle, creation_query,0,0,0);
     if(retval){
-      fprintf(stderr, "Failed executing table query.");
+      enzo::print(stderr, "Failed executing table query.");
       DatabaseInitialized = -1;
       return SUCCESS;
     }
@@ -114,20 +114,12 @@ int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID,
   char *errmsg;
   char *Fullpath = realpath(Filename, NULL);
   char insertion_query[1024];
-  snprintf(insertion_query, 1023,
-           "INSERT INTO simulation_outputs VALUES ('%s',"
-           "'EnzoStaticOutput',"
-           "'%s', %" ISYM", %" ISYM", '%s', %" GOUTSYM", %" ESYM","
-           "%" ISYM", %" ISYM", %" ISYM")",
-           dset_uuid, Fullpath, CurrentTimeID, CurrentTimeID,
-           MetaData.SimulationUUID,
-           CurrentRedshift, this_time,
-           topgrid[0], topgrid[1], topgrid[2]);
+  enzo::format_to_buf(insertion_query, 1023, "INSERT INTO simulation_outputs VALUES ('{}','EnzoStaticOutput','{}', {}, {}, '{}', {}, {:e},{}, {}, {})", dset_uuid, Fullpath, CurrentTimeID, CurrentTimeID, MetaData.SimulationUUID, enzo::full_prec(CurrentRedshift), this_time, topgrid[0], topgrid[1], topgrid[2]);
   free(Fullpath);
   retval = sqlite3_exec(handle, insertion_query, 0,0,&errmsg);
   if(retval){
-    fprintf(stderr, "Failed to insert the current output.\n");
-    fprintf(stderr, "ERR: %s\n", errmsg);
+    enzo::print(stderr, "Failed to insert the current output.\n");
+    enzo::print(stderr, "ERR: {}\n", errmsg);
     return SUCCESS;
   }
  

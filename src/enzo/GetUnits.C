@@ -65,7 +65,7 @@ int GetUnits(float *DensityUnits, float *LengthUnits,
     if (CosmologyGetUnits(DensityUnits, LengthUnits, TemperatureUnits,
 
                           TimeUnits, VelocityUnits, Time) == FAIL) {
-      fprintf(stderr, "Error in CosmologyGetUnits.\n");
+      enzo::print(stderr, "Error in CosmologyGetUnits.\n");
       return FAIL;
     }
   }

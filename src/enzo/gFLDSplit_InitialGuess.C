@@ -54,8 +54,7 @@ int gFLDSplit::InitialGuess(EnzoVector *uvec)
 
   default:  // illegal choice
 
-    fprintf(stderr,"InitialGuess Error: illegal initial_guess choice = %" ISYM"\n",
-	    initial_guess);
+    enzo::print(stderr, "InitialGuess Error: illegal initial_guess choice = {}\n", initial_guess);
     ENZO_FAIL("Error in gFLDSplit_InitialGuess");
 
   }

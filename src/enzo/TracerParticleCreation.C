@@ -69,17 +69,10 @@ int TracerParticleCreation(FILE *fptr, HierarchyEntry &TopGrid,
  
     // Read tracer particle parameters
  
-    sscanf(line, "TracerParticleCreation = %" ISYM, &MetaData.CycleNumber);
-    sscanf(line, "TracerParticleCreationSpacing = %" PSYM,
-	   &TracerParticleCreationSpacing);
-    sscanf(line, "TracerParticleCreationLeftEdge = %" PSYM" %" PSYM" %" PSYM,
-		  TracerParticleCreationLeftEdge,
-		  TracerParticleCreationLeftEdge+1,
-		  TracerParticleCreationLeftEdge+2);
-    sscanf(line, "TracerParticleCreationRightEdge = %" PSYM" %" PSYM" %" PSYM,
-		  TracerParticleCreationRightEdge,
-		  TracerParticleCreationRightEdge+1,
-		  TracerParticleCreationRightEdge+2);
+    enzo::read_param(line, "TracerParticleCreation", MetaData.CycleNumber);
+    enzo::read_param(line, "TracerParticleCreationSpacing", TracerParticleCreationSpacing);
+    enzo::read_param_array(line, "TracerParticleCreationLeftEdge", TracerParticleCreationLeftEdge, 3);
+    enzo::read_param_array(line, "TracerParticleCreationRightEdge", TracerParticleCreationRightEdge, 3);
  
   }
  

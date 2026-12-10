@@ -162,14 +162,12 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
   }
 
   if (debug)
-    printf("ProjectToPlane: Left = %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"   Right = %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",
-	   ProjectLeft[0], ProjectLeft[1], ProjectLeft[2],
-	   ProjectRight[0], ProjectRight[1], ProjectRight[2]);
+    enzo::print("ProjectToPlane: Left = {} {} {}   Right = {} {} {}\n", enzo::full_prec(ProjectLeft[0]), enzo::full_prec(ProjectLeft[1]), enzo::full_prec(ProjectLeft[2]), enzo::full_prec(ProjectRight[0]), enzo::full_prec(ProjectRight[1]), enzo::full_prec(ProjectRight[2]));
 
   /* Error check. */
 
   if (ProjectionDimension < 0 || ProjectionDimension > MetaData.TopGridRank) {
-    ENZO_VFAIL("Invalid ProjectionDimension (%" ISYM ").\n",ProjectionDimension)
+    ENZO_VFAIL_FMT("Invalid ProjectionDimension ({}).\n", ProjectionDimension)
   }
 
   /* Check to see if a metal cooling rates (and ratios of line and total
@@ -314,7 +312,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
     /* Write out the projected planes. */
 
-    if (debug) printf("Writing projected planes to %s.\n", ProjectionFileName);
+    if (debug) enzo::print("Writing projected planes to {}.\n", ProjectionFileName);
 
     /* Set dimensions (reversed since this is c and we're using f77 order). */
 
@@ -604,7 +602,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 			  H5P_DEFAULT);
       if ((status = H5Dwrite(dset_id, h5_floattype, H5S_ALL, H5S_ALL, 
 			     H5P_DEFAULT, ProjectedField[i])) < 0)
-	fprintf(stderr, "Error in writing dataset for %s.\n", FieldName);
+	enzo::print(stderr, "Error in writing dataset for {}.\n", FieldName);
       err |= writeStringAttribute(dset_id, "units", Units);
       err |= writeScalarAttribute(dset_id, h5_inttype, "Luminosity", &LuminosityField);
       err |= writeScalarAttribute(dset_id, h5_inttype, "Submm", &SubmmField);
@@ -612,15 +610,15 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 				  &total_lum);
 
       if (err)
-	ENZO_VFAIL("Error writing attributes for %s!\n", FieldName)
+	ENZO_VFAIL_FMT("Error writing attributes for {}!\n", FieldName)
       
       if ((status = H5Dclose(dset_id)) < 0)
-	ENZO_VFAIL("Error in closing dataset for %s!\n", FieldName)
+	ENZO_VFAIL_FMT("Error in closing dataset for {}!\n", FieldName)
 
     } // ENDFOR fields
 
     if (H5Fclose(file_id) < 0) {
-      ENZO_VFAIL("Error closing HDF file %s.\n", ProjectionFileName)
+      ENZO_VFAIL_FMT("Error closing HDF file {}.\n", ProjectionFileName)
     }
 
 	//    delete [] float_temp;

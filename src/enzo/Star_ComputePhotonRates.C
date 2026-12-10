@@ -218,7 +218,7 @@ int Star::ComputePhotonRates(const float TimeUnits, int &nbins, float E[], doubl
 
       //better check the initial mean energy when tracing spectrum
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	fprintf(stdout, "star::CPP: check initial mean E of photon SED: E[0] = %g\n", E[0]); 
+	enzo::print(stdout, "star::CPP: check initial mean E of photon SED: E[0] = {:g}\n", E[0]); 
     }
 
 #endif
@@ -248,7 +248,7 @@ int Star::ComputePhotonRates(const float TimeUnits, int &nbins, float E[], doubl
     break;
 
   default:
-    ENZO_VFAIL("Star type = %" ISYM" not understood.\n", this->type)
+    ENZO_VFAIL_FMT("Star type = {} not understood.\n", this->type)
 
   } // ENDSWITCH
 

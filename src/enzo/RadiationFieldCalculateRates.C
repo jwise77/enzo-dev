@@ -568,13 +568,11 @@ int RadiationFieldCalculateRates(FLOAT Time)
 
 /* ------------------------------------------------------------------ */
   if (RadiationFieldType < 0 || RadiationFieldType > 15) {
-    ENZO_VFAIL("RadiationFieldType %" ISYM " not recognized.\n", 
-	    RadiationFieldType)
+    ENZO_VFAIL_FMT("RadiationFieldType {} not recognized.\n", RadiationFieldType)
    }
 
   if (AdjustUVBackground < 0 || AdjustUVBackground > 2 ) {
-   ENZO_VFAIL("AdjustUVBackground Type %" ISYM " not recognized.\n",
-            AdjustUVBackground)
+   ENZO_VFAIL_FMT("AdjustUVBackground Type {} not recognized.\n", AdjustUVBackground)
   }
 
   if (AdjustUVBackground == 0 ) {
@@ -584,7 +582,7 @@ int RadiationFieldCalculateRates(FLOAT Time)
 
 #ifdef NO_HEII_UVB
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    printf("WARNING: Not using a radiation background for HeIII\n");
+    enzo::print("WARNING: Not using a radiation background for HeIII\n");
   RateData.k25 = 0.0;
   CoolData.piHeII = 0.0;
 #endif /* NO_HEII_UVB */

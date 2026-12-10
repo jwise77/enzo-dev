@@ -86,7 +86,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   }
   maxLevel = CommunicationMaxValue(maxLevel);
   if (debug)
-    fprintf(stdout, "EvolvePhotons: Maximum level with radiation = %" ISYM "\n", maxLevel);
+    enzo::print(stdout, "EvolvePhotons: Maximum level with radiation = {}\n", maxLevel);
   // If no radiation, find the maximum level
   if (maxLevel < 0) {
     for (l = MAX_DEPTH_OF_HIERARCHY-1; l >= 0; l--) {
@@ -150,9 +150,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
        allowed to vary a lot (>factor of a few). */
 
     if (debug)
-      printf("dtPhoton=%g, LastPhotonDT=%g %g, dtHydro/dtPhoton=%g\n",
-	     dtPhoton, LastPhotonDT[0], LastPhotonDT[1],
-	     dtLevelAbove/dtPhoton); 
+      enzo::print("dtPhoton={:g}, LastPhotonDT={:g} {:g}, dtHydro/dtPhoton={:g}\n", dtPhoton, LastPhotonDT[0], LastPhotonDT[1], dtLevelAbove/dtPhoton); 
 
     if (RadiativeTransferHIIRestrictedTimestep)
       if (LastPhotonDT[0] > 0 && LastPhotonDT[1] > 0 && 
@@ -196,9 +194,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   float dtTol = PFLOAT_EPSILON * HydroTime;
   if ((HydroTime+dtTol - PhotonTime) < dtPhoton) {
     if (debug) 
-      printf("HydroTime = %" PSYM", PhotonTime = %" PSYM
-	     ", dtPhoton = %g, dtPhoton0 = %g\n",
-	     HydroTime, PhotonTime, dtPhoton, Saved_dtPhoton);
+      enzo::print("HydroTime = {:f}, PhotonTime = {:f}, dtPhoton = {:g}, dtPhoton0 = {:g}\n", HydroTime, PhotonTime, dtPhoton, Saved_dtPhoton);
     dtPhoton = min(1.01 * (HydroTime - PhotonTime), Saved_dtPhoton);
     dtPhoton = max(dtPhoton, 1e-4*Saved_dtPhoton);
     //LastTimestepUseHII = FALSE;
@@ -210,8 +206,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   //  dtPhoton = min(dtPhoton, dtLevelAbove);
 
   if (RadiativeTransferAdaptiveTimestep == FALSE && debug)
-    printf("RadiativeTransfer: Setting dtPhoton = %g = %g years\n",
-	   dtPhoton, dtPhoton*TimeUnits/yr_s);
+    enzo::print("RadiativeTransfer: Setting dtPhoton = {:g} = {:g} years\n", dtPhoton, dtPhoton*TimeUnits/yr_s);
   
   return SUCCESS;
 

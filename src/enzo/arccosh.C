@@ -1,3 +1,4 @@
+#include "EnzoFormat.h"
 #include <stdio.h>
 #include <math.h>
  
@@ -9,7 +10,7 @@ double arccosh(double x)
     return (0.0);
   }
   if( x < 1.0 ) {
-    printf("ArcCosh argument < 1; x = %16.9e\n", x);
+    enzo::print("ArcCosh argument < 1; x = {:16.9e}\n", x);
     return (0.0);
   }
  

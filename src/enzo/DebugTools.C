@@ -64,43 +64,30 @@ int TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
  
     // Read tracer particle parameters
  
-    sscanf(line, "TracerParticleCreationSpacing = %" PSYM,
-	   &TracerParticleCreationSpacing);
-    sscanf(line, "TracerParticleCreationLeftEdge = %" PSYM" %" PSYM" %" PSYM,
-		  TracerParticleCreationLeftEdge,
-		  TracerParticleCreationLeftEdge+1,
-		  TracerParticleCreationLeftEdge+2);
-    sscanf(line, "TracerParticleCreationRightEdge = %" PSYM" %" PSYM" %" PSYM,
-		  TracerParticleCreationRightEdge,
-		  TracerParticleCreationRightEdge+1,
-		  TracerParticleCreationRightEdge+2);
+    enzo::read_param(line, "TracerParticleCreationSpacing", TracerParticleCreationSpacing);
+    enzo::read_param_array(line, "TracerParticleCreationLeftEdge", TracerParticleCreationLeftEdge, 3);
+    enzo::read_param_array(line, "TracerParticleCreationRightEdge", TracerParticleCreationRightEdge, 3);
  
   }
   fclose(fptr);
  
   if(debug){
-    fprintf(stderr, "TracerParticleCreation = %" ISYM"\n", MetaData->CycleNumber);
-    fprintf(stderr, "TracerParticleCreationSpacing = %" PSYM"\n", TracerParticleCreationSpacing);
-    fprintf(stderr, "TracerParticleCreationLeftEdge = %" PSYM" %" PSYM" %" PSYM"\n",
-	    TracerParticleCreationLeftEdge[0],
-	    TracerParticleCreationLeftEdge[1],
-	    TracerParticleCreationLeftEdge[2]);
-    fprintf(stderr, "TracerParticleCreationRightEdge = %" PSYM" %" PSYM" %" PSYM"\n",
-	    TracerParticleCreationRightEdge[0],
-	    TracerParticleCreationRightEdge[1],
-	    TracerParticleCreationRightEdge[2]);
+    enzo::print(stderr, "TracerParticleCreation = {}\n", MetaData->CycleNumber);
+    enzo::print(stderr, "TracerParticleCreationSpacing = {:f}\n", TracerParticleCreationSpacing);
+    enzo::print(stderr, "TracerParticleCreationLeftEdge = {:f} {:f} {:f}\n", TracerParticleCreationLeftEdge[0], TracerParticleCreationLeftEdge[1], TracerParticleCreationLeftEdge[2]);
+    enzo::print(stderr, "TracerParticleCreationRightEdge = {:f} {:f} {:f}\n", TracerParticleCreationRightEdge[0], TracerParticleCreationRightEdge[1], TracerParticleCreationRightEdge[2]);
   }
 
   HierarchyEntry * Temp = TopGrid;
   if (TracerParticleCreationSpacing > 0) {
     while( Temp != NULL ){
-      fprintf(stderr,"adding tracer particles\n");
+      enzo::print(stderr, "adding tracer particles\n");
       if (Temp->GridData->TracerParticleCreateParticles(
 					      TracerParticleCreationLeftEdge,
 					      TracerParticleCreationRightEdge,
 					      TracerParticleCreationSpacing,
 					      MetaData->NumberOfParticles) == FAIL) {
-        fprintf(stderr, "Error in grid->TracerParticleCreateParticles.\n");
+        enzo::print(stderr, "Error in grid->TracerParticleCreateParticles.\n");
         ENZO_FAIL("");
       }
       Temp = Temp->NextGridThisLevel;
@@ -115,7 +102,7 @@ int TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
  
     LocalNumberOfParticles = 0;
     LocalNumberOfParticles = Temp->GridData->ReturnNumberOfParticles();
-    if(debug) printf("OldLocalParticleCount: %" ISYM"\n", LocalNumberOfParticles );
+    if(debug) enzo::print("OldLocalParticleCount: {}\n", LocalNumberOfParticles);
 
 #ifdef USE_MPI 
     CommunicationAllReduceValues(&LocalNumberOfParticles, 1, MPI_SUM);
@@ -123,7 +110,7 @@ int TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
     Temp->GridData->SetNumberOfParticles(LocalNumberOfParticles);
  
     LocalNumberOfParticles = Temp->GridData->ReturnNumberOfParticles();
-    if(debug) printf("NewLocalParticleCount: %" ISYM"\n", LocalNumberOfParticles );
+    if(debug) enzo::print("NewLocalParticleCount: {}\n", LocalNumberOfParticles);
  
     Temp = Temp->NextGridThisLevel;
   }
@@ -157,8 +144,8 @@ void WriteSingleCube(float * array, int Dims[], char* string, int dNum, int gNum
   
   char filename[64];
   
-  sprintf(filename, "data111%4.4" ISYM ".grid%4.4" ISYM, dNum, gNum);
-  fprintf(stderr,"GPFS WriteCube: %s %s [%" ISYM",%" ISYM",%" ISYM"]\n", string, filename, Dims[0],Dims[1],Dims[2]);
+  enzo::format_to_buf(filename, "data111{:04d}.grid{:04d}", dNum, gNum);
+  enzo::print(stderr, "GPFS WriteCube: {} {} [{},{},{}]\n", string, filename, Dims[0], Dims[1], Dims[2]);
   
 #define floatdcc double  
   int jj = sizeof(floatdcc);
@@ -177,14 +164,14 @@ void WriteSingleCube(float * array, int Dims[], char* string, int dNum, int gNum
       float_type_id = HDF5_R16;
       break;
     default:
-      printf("INCORRECT FLOAT DEFINITION\n");
+      enzo::print("INCORRECT FLOAT DEFINITION\n");
     }
   
   
   //file_id = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
   file_id = H5Fcreate(filename, H5F_ACC_EXCL, H5P_DEFAULT, H5P_DEFAULT);
   if( file_id == -1 ){
-      fprintf(stderr,"ERROR IN ERROR: ignore previous warning.  Opening hdf5 file.\n");
+      enzo::print(stderr, "ERROR IN ERROR: ignore previous warning.  Opening hdf5 file.\n");
       file_id = H5Fopen(filename, H5F_ACC_RDWR, H5P_DEFAULT);
   }
   for(int moo=0;moo<FieldRankOut;moo++)
@@ -200,7 +187,7 @@ void WriteSingleCube(float * array, int Dims[], char* string, int dNum, int gNum
   
   //Write the Data Set
   //                (set, memory type, mem. space, file space, transfer details, actual data)
-  fprintf(stderr,"Writing set\n");
+  enzo::print(stderr, "Writing set\n");
   H5Dwrite(dataset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
 		    array);
   

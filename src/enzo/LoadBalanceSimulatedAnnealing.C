@@ -120,10 +120,10 @@ int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes,
 
   if (debug) {
 #ifdef LB_DEBUG
-    printf("BEFORE LB proc:");
+    enzo::print("BEFORE LB proc:");
     fpcol(ProcWork, NumberOfProcessors, 16, stdout);
 #endif /* LB_DEBUG */
-    printf("BEFORE LB nodes:");
+    enzo::print("BEFORE LB nodes:");
     fpcol(NodeWork, NumberOfNodes, 16, stdout);
   }
 
@@ -149,8 +149,7 @@ int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes,
 			  NumberOfCells, NumberOfSubcells, node_balance_weight); 
 
     if (debug)
-      printf("iter %3d / %3d: T = %8.3g, H = %8.4g, nsucc = %" ISYM "\n",
-	     i, j, temperature, H, nsucc);
+      enzo::print("iter {:3d} / {:3d}: T = {:8.3g}, H = {:8.4g}, nsucc = {}\n", i, j, temperature, H, nsucc);
 #endif /* LB_DEBUG */
 
     temperature *= TemperatureReduce;
@@ -170,10 +169,10 @@ int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes,
 
   if (debug) {
 #ifdef LB_DEBUG
-    printf("AFTER LB proc:");
+    enzo::print("AFTER LB proc:");
     fpcol(ProcWork, NumberOfProcessors, 16, stdout);
 #endif /* LB_DEBUG */
-    printf("AFTER LB nodes:");
+    enzo::print("AFTER LB nodes:");
     fpcol(NodeWork, NumberOfNodes, 16, stdout);
   }
 

@@ -287,7 +287,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
     int impi = 0;
     char hostname[256];
     gethostname(hostname, sizeof(hostname));
-    printf("PID %" ISYM " on %s ready for debugger attach\n", getpid(), hostname);
+    enzo::print("PID {} on {} ready for debugger attach\n", getpid(), hostname);
     fflush(stdout);
     while (impi == 0)
       sleep(5);
@@ -413,7 +413,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
 #ifdef FLOW_TRACE
   char pid[MAX_TASK_TAG_SIZE];
   char flow_trace_log[MAX_NAME_LENGTH];
-  sprintf(pid, "%" TASK_TAG_FORMAT"" ISYM, MyProcessorNumber);
+  enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
   strcpy(flow_trace_log, "FlowTrace.");
   strcat(flow_trace_log, pid);
   flow_trace_fptr = fopen( flow_trace_log, "w" );
@@ -446,10 +446,10 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
     counter[i] = 0;
   }
  
-  sprintf(perfname, "perfdata_%" ISYM".%" ISYM, NumberOfProcessors, MyProcessorNumber);
+  enzo::format_to_buf(perfname, "perfdata_{}.{}", NumberOfProcessors, MyProcessorNumber);
   perfname[strlen(perfname)] = '\0';
  
-  sprintf(tracename, "trace_%" ISYM".%" ISYM, NumberOfProcessors, MyProcessorNumber);
+  enzo::format_to_buf(tracename, "trace_{}.{}", NumberOfProcessors, MyProcessorNumber);
   tracename[strlen(tracename)] = '\0';
 
 #ifdef MPI_TRACE
@@ -463,7 +463,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
 #endif /* MPI_INSTRUMENTATION */
 
 #ifdef MEM_TRACE
-  sprintf(memtracename, "mem_%" ISYM".%" ISYM, NumberOfProcessors, MyProcessorNumber);
+  enzo::format_to_buf(memtracename, "mem_{}.{}", NumberOfProcessors, MyProcessorNumber);
   memtracename[strlen(memtracename)] = '\0';
   memtracePtr = fopen(memtracename, "w");
   traceMEM = TRUE;
@@ -503,7 +503,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
  
     SetDefaultGlobalValues(MetaData);
  
-    if (debug) printf("Reading parameter file %s\n", ParameterFile);
+    if (debug) enzo::print("Reading parameter file {}\n", ParameterFile);
 
 
   // First expect to read in packed-HDF5
@@ -513,14 +513,14 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
     if (Group_ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &Initialdt,
 			  ReadParticlesOnly) == FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-	fprintf(stderr, "Error in Group_ReadAllData %s\n", ParameterFile);
-	fprintf(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
+	enzo::print(stderr, "Error in Group_ReadAllData {}\n", ParameterFile);
+	enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
       }
 #endif
       // If not packed-HDF5, then try usual HDF5 or HDF4
       if (ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &Initialdt) == FAIL) {
 	if (MyProcessorNumber == ROOT_PROCESSOR)
-	  fprintf(stderr, "Error in ReadAllData %s.\n", ParameterFile);
+	  enzo::print(stderr, "Error in ReadAllData {}.\n", ParameterFile);
 	my_exit(EXIT_FAILURE);
       }
 #ifdef USE_HDF5_GROUPS
@@ -554,7 +554,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
     }
  
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "Successfully read ParameterFile %s.\n", ParameterFile);
+      enzo::print(stderr, "Successfully read ParameterFile {}.\n", ParameterFile);
     }
  
     AddLevel(LevelArray, &TopGrid, 0);    // recursively add levels
@@ -613,9 +613,9 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
     dim2 = (ProjectionDimension == -1) ? 
       MetaData.TopGridRank : ProjectionDimension+1;
     for (dim = dim1; dim < dim2; dim++) {
-      sprintf(proj_name, "project_%4.4" ISYM "_%c.h5", MetaData.CycleNumber, (Eint32)(120+dim));
+      enzo::format_to_buf(proj_name, "project_{:04d}_{:c}.h5", MetaData.CycleNumber, (Eint32)(120+dim));
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	printf("ProjectToPlane: dimension %" ISYM ".  Output %s\n", dim, proj_name);
+	enzo::print("ProjectToPlane: dimension {}.  Output {}\n", dim, proj_name);
       if (ProjectToPlane2(ParameterFile, TopGrid, MetaData, LevelArray, 
 			  RegionStart, RegionEnd,
 			  RegionStartCoordinates, RegionEndCoordinates,
@@ -748,12 +748,12 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
 
     if (InitializeNew(ParameterFile, TopGrid, MetaData, Exterior, &Initialdt) == FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	fprintf(stderr, "Error in Parameter File %s.\n", ParameterFile);
+	enzo::print(stderr, "Error in Parameter File {}.\n", ParameterFile);
       my_exit(EXIT_FAILURE);
     }
     else {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	fprintf(stderr, "Successfully read in parameter file %s.\n", ParameterFile);
+	enzo::print(stderr, "Successfully read in parameter file {}.\n", ParameterFile);
       //      Exterior.Prepare(TopGrid.GridData);
       AddLevel(LevelArray, &TopGrid, 0);    // recursively add levels
     }
@@ -763,7 +763,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
     CommunicationBarrier();
     t_init1 = MPI_Wtime();
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      fprintf(stderr, "INITIALIZATION TIME = %16.8e\n", (t_init1-t_init0));
+      enzo::print(stderr, "INITIALIZATION TIME = {:16.8e}\n", (t_init1-t_init0));
     CommunicationBarrier();
 #endif /* USE_MPI */
 
@@ -772,7 +772,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
 #ifdef ECUDA
   if (UseCUDA) {
     if (InitGPU(MyProcessorNumber) != SUCCESS) {
-      printf("InitGPU failed\n");
+      enzo::print("InitGPU failed\n");
       exit(1);
     }
   }
@@ -783,7 +783,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
 #ifdef TRANSFER
   if (RadiativeTransferInitialize(ParameterFile, TopGrid, MetaData, Exterior, 
 				  ImplicitSolver, LevelArray) == FAIL) {
-    fprintf(stderr, "Error in RadiativeTransferInitialize.\n");
+    enzo::print(stderr, "Error in RadiativeTransferInitialize.\n");
     my_exit(EXIT_FAILURE);
   }
 #endif
@@ -792,20 +792,20 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
 
 #ifdef USE_PYTHON
   // We initialize our Python interface now
-  if(debug)fprintf(stdout, "Initializing Python interface\n");
+  if(debug)enzo::print(stdout, "Initializing Python interface\n");
   InitializePythonInterface(argc, argv);
 #endif 
 
 #ifdef USE_LIBYT
   // libyt handles the python initialization for us
-  if(debug)fprintf(stdout, "Initializing libyt interface\n");
+  if(debug)enzo::print(stdout, "Initializing libyt interface\n");
   InitializeLibytInterface(argc, argv);
 #endif
 
   MHDCT_EnergyToggle(TopGrid, MetaData, &Exterior, LevelArray);
 
   // Call the main evolution routine
-  if (debug) fprintf(stderr, "INITIALDT ::::::::::: %16.8e\n", Initialdt);
+  if (debug) enzo::print(stderr, "INITIALDT ::::::::::: {:16.8e}\n", Initialdt);
   try {
   if (EvolveHierarchy(TopGrid, MetaData, &Exterior, 
 #ifdef TRANSFER
@@ -813,11 +813,11 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
 #endif
 		      LevelArray, Initialdt) == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "Error in EvolveHierarchy.\n");
+      enzo::print(stderr, "Error in EvolveHierarchy.\n");
     }
     // Close the streaming files
     if (MovieSkipTimestep != INT_UNDEFINED) {
-      fprintf(stderr, "Closing movie file.\n");
+      enzo::print(stderr, "Closing movie file.\n");
       MetaData.AmiraGrid.AMRHDF5Close();
       MetaData.AmiraGrid.AMRHDF5CloseSeparateParticles();
     }
@@ -826,12 +826,11 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
   else
   {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      fprintf(stderr, "Successful run, exiting.\n");
+      enzo::print(stderr, "Successful run, exiting.\n");
     }
   }
   } catch(EnzoFatalException&) {
-    fprintf(stderr, "Failure reported on processor %" ISYM"\n",
-                MyProcessorNumber);
+    enzo::print(stderr, "Failure reported on processor {}\n", MyProcessorNumber);
     CommunicationAbort(EXIT_FAILURE);
   }
 
@@ -849,48 +848,46 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
   WallTime = End_Wall_Time - Start_Wall_Time;
  
   filePtr = fopen(perfname, "w");
-  fprintf(filePtr, "Elapsed wall time:                   %12.6e\n", WallTime);
-  fprintf(filePtr, "Communication time:                  %12.6e\n", CommunicationTime);
-  fprintf(filePtr, "Global communication time:           %12.6e\n", GlobalCommunication);
-  fprintf(filePtr, "Receive communication time:          %12.6e\n", RecvComm);
-  fprintf(filePtr, "Waiting communication time:          %12.6e\n", WaitComm);
+  enzo::print(filePtr, "Elapsed wall time:                   {:12.6e}\n", WallTime);
+  enzo::print(filePtr, "Communication time:                  {:12.6e}\n", CommunicationTime);
+  enzo::print(filePtr, "Global communication time:           {:12.6e}\n", GlobalCommunication);
+  enzo::print(filePtr, "Receive communication time:          {:12.6e}\n", RecvComm);
+  enzo::print(filePtr, "Waiting communication time:          {:12.6e}\n", WaitComm);
  
-  fprintf(filePtr, "\n\n");
-  fprintf(filePtr, "Transferring region       (%8" ISYM" times) %12.6e\n", counter[5],  timer[5]);
-  fprintf(filePtr, "Sending particles         (%8" ISYM" times) %12.6e\n", counter[7],  timer[7]);
-  fprintf(filePtr, "Transferring particles    (%8" ISYM" times) %12.6e\n", counter[9],  timer[9]);
-  fprintf(filePtr, "Transferring Fluxes       (%8" ISYM" times) %12.6e\n", counter[12], timer[12]);
-  fprintf(filePtr, "ShareGrids                (%8" ISYM" times) %12.6e\n", counter[13], timer[13]);
-  fprintf(filePtr, "Transpose                 (%8" ISYM" times) %12.6e\n", counter[14], timer[14]);
-  fprintf(filePtr, "BroadcastValue            (%8" ISYM" times) %12.6e\n", counter[15], timer[15]);
-  fprintf(filePtr, "MinValue                  (%8" ISYM" times) %12.6e\n", counter[16], timer[16]);
-  fprintf(filePtr, "UpdateStarParticleCount   (%8" ISYM" times) %12.6e\n", counter[11], timer[11]);
+  enzo::print(filePtr, "\n\n");
+  enzo::print(filePtr, "Transferring region       ({:8d} times) {:12.6e}\n", counter[5], timer[5]);
+  enzo::print(filePtr, "Sending particles         ({:8d} times) {:12.6e}\n", counter[7], timer[7]);
+  enzo::print(filePtr, "Transferring particles    ({:8d} times) {:12.6e}\n", counter[9], timer[9]);
+  enzo::print(filePtr, "Transferring Fluxes       ({:8d} times) {:12.6e}\n", counter[12], timer[12]);
+  enzo::print(filePtr, "ShareGrids                ({:8d} times) {:12.6e}\n", counter[13], timer[13]);
+  enzo::print(filePtr, "Transpose                 ({:8d} times) {:12.6e}\n", counter[14], timer[14]);
+  enzo::print(filePtr, "BroadcastValue            ({:8d} times) {:12.6e}\n", counter[15], timer[15]);
+  enzo::print(filePtr, "MinValue                  ({:8d} times) {:12.6e}\n", counter[16], timer[16]);
+  enzo::print(filePtr, "UpdateStarParticleCount   ({:8d} times) {:12.6e}\n", counter[11], timer[11]);
  
-  fprintf(filePtr, "\n\n");
-  fprintf(filePtr, "RebuildHierarchy          (%8" ISYM" times) %12.6e\n", counter[1],  timer[1]);
-  fprintf(filePtr, "RebuildHierarchy interval (%8" ISYM" times) %12.6e\n", counter[0],  timer[0]);
-  fprintf(filePtr, "Load balancing            (%8" ISYM" times) %12.6e\n", counter[2],  timer[2]);
-  fprintf(filePtr, "Region transfer size      (%8" ISYM" times) %12.6e\n", counter[5],  timer[6]);
-  fprintf(filePtr, "Particles sent            (%8" ISYM" times) %12.6e\n", counter[7],  timer[8]);
-  fprintf(filePtr, "Particle transfer size    (%8" ISYM" times) %12.6e\n", counter[9],  timer[10]);
+  enzo::print(filePtr, "\n\n");
+  enzo::print(filePtr, "RebuildHierarchy          ({:8d} times) {:12.6e}\n", counter[1], timer[1]);
+  enzo::print(filePtr, "RebuildHierarchy interval ({:8d} times) {:12.6e}\n", counter[0], timer[0]);
+  enzo::print(filePtr, "Load balancing            ({:8d} times) {:12.6e}\n", counter[2], timer[2]);
+  enzo::print(filePtr, "Region transfer size      ({:8d} times) {:12.6e}\n", counter[5], timer[6]);
+  enzo::print(filePtr, "Particles sent            ({:8d} times) {:12.6e}\n", counter[7], timer[8]);
+  enzo::print(filePtr, "Particle transfer size    ({:8d} times) {:12.6e}\n", counter[9], timer[10]);
  
-  fprintf(filePtr, "\n\n");
-  fprintf(filePtr, "Number of load balancing calls %" ISYM"/%" ISYM" (LOAD_BALANCE_RATIO=%" FSYM")\n",counter[3], counter[2], timer[3]);
-  fprintf(filePtr, "Number of flagging cells  (%8" ISYM" times) %12.6e\n", counter[4], timer[4]);
+  enzo::print(filePtr, "\n\n");
+  enzo::print(filePtr, "Number of load balancing calls {}/{} (LOAD_BALANCE_RATIO={:f})\n", counter[3], counter[2], timer[3]);
+  enzo::print(filePtr, "Number of flagging cells  ({:8d} times) {:12.6e}\n", counter[4], timer[4]);
  
-  fprintf(filePtr, "\n\n");
+  enzo::print(filePtr, "\n\n");
 
   if ( flagging_count != 0 )
-    fprintf(filePtr, "Average percentage of flagging cells %12.6e(= %12.6e/%" ISYM")\n",
-            flagging_pct/flagging_count, flagging_pct, flagging_count);
+    enzo::print(filePtr, "Average percentage of flagging cells {:12.6e}(= {:12.6e}/{})\n", flagging_pct/flagging_count, flagging_pct, flagging_count);
   else
-    fprintf(filePtr, "Average percentage of flagging cells 0\n");
+    enzo::print(filePtr, "Average percentage of flagging cells 0\n");
  
   if ( moving_count != 0 )
-    fprintf(filePtr, "Average percentage of moving cells   %12.6e(= %12.6e/%" ISYM")\n",
-            moving_pct/moving_count, moving_pct,moving_count);
+    enzo::print(filePtr, "Average percentage of moving cells   {:12.6e}(= {:12.6e}/{})\n", moving_pct/moving_count, moving_pct, moving_count);
   else
-    fprintf(filePtr, "Average percentage of moving cells 0\n");
+    enzo::print(filePtr, "Average percentage of moving cells 0\n");
  
   fclose(filePtr);
  
@@ -926,7 +923,7 @@ void my_exit(int status)
   if (status == EXIT_SUCCESS) {
 
     if (MyProcessorNumber==0) {
-      fprintf (stdout,"%s:%d Exiting.\n", __FILE__,__LINE__);
+      enzo::print(stdout, "{}:{} Exiting.\n", __FILE__, __LINE__);
     }
 
     CommunicationFinalize();
@@ -935,16 +932,14 @@ void my_exit(int status)
 
   } else if (status == EXIT_FAILURE) {
 
-    fprintf (stderr,"%s:%d %" ISYM" ABORT ON EXIT_FAILURE!\n",
-	     __FILE__,__LINE__,MyProcessorNumber);
+    enzo::print(stderr, "{}:{} {} ABORT ON EXIT_FAILURE!\n", __FILE__, __LINE__, MyProcessorNumber);
 
     ENZO_FAIL("my_exit has been called.");
     CommunicationAbort(status);
 
   } else {
 
-    fprintf (stderr,"%s:%d %" ISYM" ABORT ON UNKNOWN EXIT VALUE %" ISYM"!\n",
-	     __FILE__,__LINE__,MyProcessorNumber,status);
+    enzo::print(stderr, "{}:{} {} ABORT ON UNKNOWN EXIT VALUE {}!\n", __FILE__, __LINE__, MyProcessorNumber, status);
 
     ENZO_FAIL("my_exit has been called without a known exit value.");
     CommunicationAbort(status);

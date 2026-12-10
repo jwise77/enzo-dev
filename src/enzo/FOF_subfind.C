@@ -53,13 +53,13 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
   float  *bufmsub = NULL;
 #endif
 
-  sprintf(catalogue_fname, "%s/subgroups_%5.5" ISYM ".dat", FOF_dirname, CycleNumber);
-  sprintf(particle_fname, "%s/subparticles_%5.5" ISYM ".h5", FOF_dirname, CycleNumber);
+  enzo::format_to_buf(catalogue_fname, "{}/subgroups_{:05d}.dat", FOF_dirname, CycleNumber);
+  enzo::format_to_buf(particle_fname, "{}/subparticles_{:05d}.h5", FOF_dirname, CycleNumber);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
     if (debug)
-      fprintf(stdout, "FOF: Saving subhalo list to %s\n", catalogue_fname);
+      enzo::print(stdout, "FOF: Saving subhalo list to {}\n", catalogue_fname);
 
     if ((fd = fopen(catalogue_fname, "w")) == NULL)
       ENZO_FAIL("Unable to open FOF group file.");
@@ -67,53 +67,52 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
     // Write header
 
     redshift = 1.0 / D.Time - 1.0;
-    fprintf(fd, "# Time     = %" PSYM "\n", EnzoTime);
-    fprintf(fd, "# Redshift = %" FSYM "\n", redshift);
+    enzo::print(fd, "# Time     = {:f}\n", EnzoTime);
+    enzo::print(fd, "# Redshift = {:f}\n", redshift);
     //fprintf(fd, "# Number of subhalos = %" ISYM"\n", AllVars.NgroupsAll);
-    fprintf(fd, "#\n");
-    fprintf(fd, "# Column 1.  Center of mass (x)\n");
-    fprintf(fd, "# Column 2.  Center of mass (y)\n");
-    fprintf(fd, "# Column 3.  Center of mass (z)\n");
-    fprintf(fd, "# Column 4.  Subhalo number\n");
-    fprintf(fd, "# Column 5.  Parent halo number\n");
-    fprintf(fd, "# Column 6.  First particle in halo particle list\n");
-    fprintf(fd, "#            --> All subgroup particles are consecutively listed in\n");
-    fprintf(fd, "#                particle list (if written)\n");
-    fprintf(fd, "# Column 7.  Number of particles\n");
-    fprintf(fd, "# Column 8.  Halo mass [solar masses]\n");
-    fprintf(fd, "# Column 9.  Stellar mass [solar masses]\n");
-    fprintf(fd, "# Column 10. Mean x-velocity [km/s]\n");
-    fprintf(fd, "# Column 11. Mean y-velocity [km/s]\n");
-    fprintf(fd, "# Column 12. Mean z-velocity [km/s]\n");
-    fprintf(fd, "# Column 13. Velocity dispersion [km/s]\n");
-    fprintf(fd, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
-    fprintf(fd, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
-    fprintf(fd, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
-    fprintf(fd, "# Column 17. Spin parameter\n");
-    fprintf(fd, "#\n");
-    fprintf(fd, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
-    fprintf(fd, "#\n");
-    fprintf(fd, "datavar 1 subhalo_number\n");
-    fprintf(fd, "datavar 2 parent_number\n");
-    fprintf(fd, "datavar 3 particle_offset\n");
-    fprintf(fd, "datavar 4 number_of_particles\n");
-    fprintf(fd, "datavar 5 halo_mass\n");
-    fprintf(fd, "datavar 6 stellar_mass\n");
-    fprintf(fd, "datavar 7 x_velocity\n");
-    fprintf(fd, "datavar 8 y_velocity\n");
-    fprintf(fd, "datavar 9 z_velocity\n");
-    fprintf(fd, "datavar 10 velocity_dispersion\n");
-    fprintf(fd, "datavar 11 x_angular_momentum\n");
-    fprintf(fd, "datavar 12 y_angular_momentum\n");
-    fprintf(fd, "datavar 13 z_angular_momentum\n");
-    fprintf(fd, "datavar 14 spin\n");
-    fprintf(fd, "\n");
+    enzo::print(fd, "#\n");
+    enzo::print(fd, "# Column 1.  Center of mass (x)\n");
+    enzo::print(fd, "# Column 2.  Center of mass (y)\n");
+    enzo::print(fd, "# Column 3.  Center of mass (z)\n");
+    enzo::print(fd, "# Column 4.  Subhalo number\n");
+    enzo::print(fd, "# Column 5.  Parent halo number\n");
+    enzo::print(fd, "# Column 6.  First particle in halo particle list\n");
+    enzo::print(fd, "#            --> All subgroup particles are consecutively listed in\n");
+    enzo::print(fd, "#                particle list (if written)\n");
+    enzo::print(fd, "# Column 7.  Number of particles\n");
+    enzo::print(fd, "# Column 8.  Halo mass [solar masses]\n");
+    enzo::print(fd, "# Column 9.  Stellar mass [solar masses]\n");
+    enzo::print(fd, "# Column 10. Mean x-velocity [km/s]\n");
+    enzo::print(fd, "# Column 11. Mean y-velocity [km/s]\n");
+    enzo::print(fd, "# Column 12. Mean z-velocity [km/s]\n");
+    enzo::print(fd, "# Column 13. Velocity dispersion [km/s]\n");
+    enzo::print(fd, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
+    enzo::print(fd, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
+    enzo::print(fd, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
+    enzo::print(fd, "# Column 17. Spin parameter\n");
+    enzo::print(fd, "#\n");
+    enzo::print(fd, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
+    enzo::print(fd, "#\n");
+    enzo::print(fd, "datavar 1 subhalo_number\n");
+    enzo::print(fd, "datavar 2 parent_number\n");
+    enzo::print(fd, "datavar 3 particle_offset\n");
+    enzo::print(fd, "datavar 4 number_of_particles\n");
+    enzo::print(fd, "datavar 5 halo_mass\n");
+    enzo::print(fd, "datavar 6 stellar_mass\n");
+    enzo::print(fd, "datavar 7 x_velocity\n");
+    enzo::print(fd, "datavar 8 y_velocity\n");
+    enzo::print(fd, "datavar 9 z_velocity\n");
+    enzo::print(fd, "datavar 10 velocity_dispersion\n");
+    enzo::print(fd, "datavar 11 x_angular_momentum\n");
+    enzo::print(fd, "datavar 12 y_angular_momentum\n");
+    enzo::print(fd, "datavar 13 z_angular_momentum\n");
+    enzo::print(fd, "datavar 14 spin\n");
+    enzo::print(fd, "\n");
 
     if (HaloFinderOutputParticleList) {
 
       if (debug)
-	fprintf(stdout, "FOF: Saving (sub)halo particle list to %s\n", 
-		particle_fname);
+	enzo::print(stdout, "FOF: Saving (sub)halo particle list to {}\n", particle_fname);
 
       file_id = H5Fcreate(particle_fname, H5F_ACC_TRUNC, H5P_DEFAULT, 
 			  H5P_DEFAULT);
@@ -180,10 +179,10 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 			   &mvir, &rvir, AM, &vrms, &spin);
 	    msub[i] = mtot;
 
-	    fprintf(fd, "%12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" ISYM " %12" ISYM " %12" ISYM " %12" ISYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM "\n",
-		    (FLOAT) cm[0], (FLOAT) cm[1], (FLOAT) cm[2], i, parent, suboffset[i], sublen[i],
-		    (FLOAT) mtot, (FLOAT) mstars, (FLOAT) cmv[0], (FLOAT) cmv[1], (FLOAT) cmv[2], (FLOAT) vrms, (FLOAT) AM[0],
-		    (FLOAT) AM[1], (FLOAT) AM[2], (FLOAT) spin);
+	    enzo::print(fd, "{:12} {:12} {:12} {:12d} {:12d} {:12d} {:12d} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12}\n",
+		    enzo::full_prec(cm[0]), enzo::full_prec(cm[1]), enzo::full_prec(cm[2]), i, parent, suboffset[i], sublen[i],
+		    enzo::full_prec(mtot), enzo::full_prec(mstars), enzo::full_prec(cmv[0]), enzo::full_prec(cmv[1]), enzo::full_prec(cmv[2]),
+		    enzo::full_prec(vrms), enzo::full_prec(AM[0]), enzo::full_prec(AM[1]), enzo::full_prec(AM[2]), enzo::full_prec(spin));
 
 	  } // ENDFOR subgroups
 
@@ -209,7 +208,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 	    get_properties(D, Pbuf, len, true, cm, cmv, &mtot, &mstars, &mvir, &rvir, AM,
 			   &vrms, &spin);
 	    
-	    sprintf(halo_name, "Halo%8.8" ISYM, parent);
+	    enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
 	    group_id = H5Gcreate(file_id, halo_name, 0);
 	    writeScalarAttribute(group_id, HDF5_INT, "NumberOfSubhalos", &nsubs);
 	    writeScalarAttribute(group_id, HDF5_REAL, "Total Mass", &mtot);
@@ -316,10 +315,10 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 			   cmv, &mtot, &mstars, &mvir, &rvir, AM, &vrms, &spin);
 	    bufmsub[i] = mtot;
 
-	    fprintf(fd, "%12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" ISYM " %12" ISYM " %12" ISYM " %12" ISYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM " %12" GOUTSYM "\n",
-		    (FLOAT) cm[0], (FLOAT) cm[1], (FLOAT) cm[2], i, parent, suboffset[i], sublen[i],
-		    (FLOAT) mtot, (FLOAT) mstars, (FLOAT) cmv[0], (FLOAT) cmv[1], (FLOAT) cmv[2], (FLOAT) vrms, (FLOAT) AM[0],
-		    (FLOAT) AM[1], (FLOAT) AM[2], (FLOAT) spin);
+	    enzo::print(fd, "{:12} {:12} {:12} {:12d} {:12d} {:12d} {:12d} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12} {:12}\n",
+		    enzo::full_prec(cm[0]), enzo::full_prec(cm[1]), enzo::full_prec(cm[2]), i, parent, suboffset[i], sublen[i],
+		    enzo::full_prec(mtot), enzo::full_prec(mstars), enzo::full_prec(cmv[0]), enzo::full_prec(cmv[1]), enzo::full_prec(cmv[2]),
+		    enzo::full_prec(vrms), enzo::full_prec(AM[0]), enzo::full_prec(AM[1]), enzo::full_prec(AM[2]), enzo::full_prec(spin));
 	  } // ENDFOR subgroups
 
 	  if (HaloFinderOutputParticleList) {
@@ -336,7 +335,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 	    get_properties(D, partbuf, len, true, cm, cmv, &mtot, &mstars, &mvir, &rvir, AM,
 			   &vrms, &spin);
 	    
-	    sprintf(halo_name, "Halo%8.8" ISYM, parent);
+	    enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
 	    group_id = H5Gcreate(file_id, halo_name, 0);
 	    writeScalarAttribute(group_id, HDF5_INT, "NumberOfSubhalos", &nsubs);
 	    writeScalarAttribute(group_id, HDF5_REAL, "Total Mass", &mtot);
@@ -466,8 +465,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
   } // ENDIF ROOT_PROCESSOR
 
   if (debug)
-    fprintf(stdout, "FOF: Found %" ISYM" subgroups.\n",
-	    D.NSubGroupsAll - D.NgroupsAll);
+    enzo::print(stdout, "FOF: Found {} subgroups.\n", D.NSubGroupsAll - D.NgroupsAll);
 
 }
 

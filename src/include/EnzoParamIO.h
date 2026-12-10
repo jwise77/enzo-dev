@@ -367,6 +367,18 @@ inline int read_param_indexed_array(const char *line, std::string_view name,
   return parsed;
 }
 
+// Expose bracket-indexed matcher for custom value tokenizers (`Name[idx] = ...`).
+template <typename IdxT>
+inline bool match_indexed_param(const char *line, std::string_view name,
+                                IdxT &idx_out, const char *&value_out) noexcept {
+  std::ptrdiff_t idx = -1;
+  if (!detail::match_indexed_param_name(line, name, idx, value_out)) {
+    return false;
+  }
+  idx_out = static_cast<IdxT>(idx);
+  return true;
+}
+
 // Indexed scalar parameter reader returning parsed index and value for custom bounds checks.
 template <typename IdxT, typename T>
 inline int read_param_indexed_scalar(const char *line, std::string_view name,

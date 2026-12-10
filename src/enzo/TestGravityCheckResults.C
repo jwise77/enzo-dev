@@ -44,18 +44,17 @@ int TestGravityCheckResults(LevelHierarchyEntry *LevelArray[])
  
   strcpy(name, TGOutputFileName);
   if (NumberOfProcessors > 1) {
-    sprintf(proc, "%" TASK_TAG_FORMAT"" ISYM, MyProcessorNumber);
+    enzo::format_to_buf(proc, "{:04d}", MyProcessorNumber);
     strcat(name, proc);
   }
   if ((fptr = fopen(name, "w")) == NULL) {
-    fprintf(stderr, "TestGravityCheckResults:\n  Error opening file %s.\n",
-	    name);
+    enzo::print(stderr, "TestGravityCheckResults:\n  Error opening file {}.\n", name);
     exit(FAIL);
   }
  
   /* Output header. */
  
-  fprintf(fptr, "#     r         f_tang         f_radial        f_analytic\n");
+  enzo::print(fptr, "#     r         f_tang         f_radial        f_analytic\n");
  
   /* For each grid on each level, check the results. */
  
@@ -67,7 +66,7 @@ int TestGravityCheckResults(LevelHierarchyEntry *LevelArray[])
  
       if (Level->GridData->TestGravityCheckResults(fptr,
 				          LevelArray[0]->GridData) == FAIL) {
-	fprintf(stderr, "Error in grid->TestGravityCheckResults\n");
+	enzo::print(stderr, "Error in grid->TestGravityCheckResults\n");
 	exit(FAIL);
       }
  

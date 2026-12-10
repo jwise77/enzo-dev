@@ -33,10 +33,9 @@ int FindSuperSource(PhotonPackageEntry **PP, int &LeafID,
 	FILE *fptr = fopen("sources.dat", "w");
 	PrintSourceClusteringTree(SourceClusteringTree, fptr);
 	fclose(fptr);
-	fprintf(stdout, "WARNING: NULL leaf in clustering tree. Source was deleted? "
-		"LeafID = %" ISYM", temp = %p, last = %p\n", LeafID, temp, last);
+	enzo::print(stdout, "WARNING: NULL leaf in clustering tree. Source was deleted? LeafID = {}, temp = {:p}, last = {:p}\n", LeafID, static_cast<const void*>(temp), static_cast<const void*>(last));
 	if (last != NULL)
-	  fprintf(stdout, "\t last->leafID = %" ISYM "\n", last->LeafID);
+	  enzo::print(stdout, "\t last->leafID = {}\n", last->LeafID);
       }
       // Will search by position in grid::ReassignSuperSources
       LeafID = INT_UNDEFINED;

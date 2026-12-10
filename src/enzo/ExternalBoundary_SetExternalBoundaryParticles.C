@@ -37,8 +37,7 @@ int ExternalBoundary::SetExternalBoundaryParticles(int FieldRank,
   /* Error check: grid ranks. */
  
   if (FieldRank != BoundaryRank) {
-    ENZO_VFAIL("FieldRank(%" ISYM") != BoundaryRank(%" ISYM").\n",
-            FieldRank, BoundaryRank)
+    ENZO_VFAIL_FMT("FieldRank({}) != BoundaryRank({}).\n", FieldRank, BoundaryRank)
   }
  
   /* Error check: allowed boundary types. */

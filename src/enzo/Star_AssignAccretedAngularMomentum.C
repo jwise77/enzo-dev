@@ -37,19 +37,19 @@ void Star::AssignAccretedAngularMomentum(void)
   char line[MAX_LINE_LENGTH];
   
   if ((fptr = fopen(MBHParticleIOFilename, "r")) == NULL) {
-    fprintf(stderr, "Error opening file %s\n", MBHParticleIOFilename);
-    fprintf(stderr, "Assume zero angular momentum accreted onto MBH so far.\n");
+    enzo::print(stderr, "Error opening file {}\n", MBHParticleIOFilename);
+    enzo::print(stderr, "Assume zero angular momentum accreted onto MBH so far.\n");
   } else {
 
     // naturally, the last line in the file matching the ID is used for angular momentum
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) 
       if (line[0] != '#') {
 	// order: time, regular star count, MBH id, MBH mass, MBH angular momentum 
-	if (sscanf(line, " %" FSYM"  %" ISYM"  %" ISYM"  %lf  %" FSYM"  %" FSYM"  %" FSYM"  %lf", 
-		   &dummy[0], &dummy_int[0], &dummy_int[1], &dummy_double[0], 
-		   &AccretedAngularMomentum[0], &AccretedAngularMomentum[1], 
-		   &AccretedAngularMomentum[2], &dummy_double[1]) != 8) {
-	  ENZO_VFAIL("star::AAAM: File structure wrong: %s\n", MBHParticleIOFilename)
+	if (enzo::scan_values(line,
+			      dummy[0], dummy_int[0], dummy_int[1], dummy_double[0],
+			      AccretedAngularMomentum[0], AccretedAngularMomentum[1],
+			      AccretedAngularMomentum[2], dummy_double[1]) != 8) {
+	  ENZO_VFAIL_FMT("star::AAAM: File structure wrong: {}\n", MBHParticleIOFilename)
 	}
 
 	// go through the file and pick the right one that matches the ID

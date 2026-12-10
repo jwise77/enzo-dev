@@ -58,7 +58,7 @@ int CreateSiblingList(HierarchyEntry ** Grids, int NumberOfGrids, SiblingGridLis
     
     if (!StaticSiblingListInitialized) {
       
-      if (debug) fprintf(stderr, "INITIALIZE Level 0 StaticSiblingList\n");
+      if (debug) enzo::print(stderr, "INITIALIZE Level 0 StaticSiblingList\n");
       
       ChainingMeshStructure StaticChainingMesh;
       

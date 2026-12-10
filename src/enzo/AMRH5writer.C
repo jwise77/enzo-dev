@@ -74,7 +74,7 @@ void AMRHDF5Writer::AMRHDF5Create( const char*      fileName,
     rootDelta[i] = -1.0;
     relRef[i] = relativeRefinement[i];
     if (relRef[i]!=2) {
-      fprintf(stderr,"AMRHDF5Writer: Only relative refinement factors of 2,2,2 are supported yet. \n");
+      enzo::print(stderr, "AMRHDF5Writer: Only relative refinement factors of 2,2,2 are supported yet. \n");
       error=true;
     }
   }  
@@ -82,7 +82,7 @@ void AMRHDF5Writer::AMRHDF5Create( const char*      fileName,
   fileId = H5Fcreate(fileName, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
 
   if (fileId<0) {
-    fprintf(stderr,"Can't open file %s for writing.\n", fileName);
+    enzo::print(stderr, "Can't open file {} for writing.\n", fileName);
     error = true;
   }
 
@@ -146,7 +146,7 @@ void AMRHDF5Writer::AMRHDF5Create( const char*      fileName,
   strcpy(str, fileName);
   strcat(str, ".idx");
   if ((index_file = fopen(str, "w")) == NULL) {
-    fprintf(stderr, "Error opening movie index file %s\n", str);
+    enzo::print(stderr, "Error opening movie index file {}\n", str);
     error = true;
   }
 
@@ -176,9 +176,9 @@ void AMRHDF5Writer::AMRHDF5Create( const char*      fileName,
     assert(fptr != NULL);
 
     if (overwrite)
-      fprintf(fptr, "# %10s %20s %20s\n", "Cycle", "Time", "Redshift");
+      enzo::print(fptr, "# {:>10s} {:>20s} {:>20s}\n", "Cycle", "Time", "Redshift");
 
-    fprintf(fptr, "  %10" ISYM " %20.15lf %20.15lf\n", cycle, time, redshift);
+    enzo::print(fptr, "  {:10d} {:20.15f} {:20.15f}\n", cycle, time, redshift);
     fclose(fptr);
 
   } // ENDIF writeTimeFile
@@ -211,7 +211,7 @@ herr_t AMRHDF5Writer::WriteTextures(  const int    timeStep,
 {
   
   char gridDataName[512], fieldName[1024];
-  sprintf(gridDataName, "/grid-%" ISYM "", gridId);
+  enzo::format_to_buf(gridDataName, "/grid-{}", gridId);
 
   hid_t gridGrp, dataspace, dataset;
   hsize_t hdims[2] = { (hsize_t) dims[0], (hsize_t) dims[1] };
@@ -272,7 +272,7 @@ herr_t AMRHDF5Writer::WriteTextures(  const int    timeStep,
 
   for (i = 0; i < nFields; i++) {
 
-    snprintf(fieldName, sizeof(fieldName), "%s/%s-dim%" ISYM, gridDataName, names[i], dim);
+    enzo::format_to_buf(fieldName, sizeof(fieldName), "{}/{}-dim{}", gridDataName, names[i], dim);
 
     dataspace = H5Screate_simple(2, hdims, NULL);
     dataset = H5Dcreate(fileId, fieldName, h5DataType, dataspace, H5P_DEFAULT);
@@ -330,8 +330,8 @@ herr_t AMRHDF5Writer::WriteFlat(  const int    timeStep,
 {
   
   char gridDataName[512], fieldName[1024];
-  sprintf(gridDataName, "/grid-%" ISYM "", gridId);
-  snprintf(fieldName, sizeof(fieldName), "%s/%s", gridDataName, name);
+  enzo::format_to_buf(gridDataName, "/grid-{}", gridId);
+  enzo::format_to_buf(fieldName, sizeof(fieldName), "{}/{}", gridDataName, name);
 
   hid_t gridGrp, dataspace, dataset;
   hsize_t hdims[3] = { (hsize_t) dims[2], (hsize_t) dims[1], (hsize_t) dims[0] };
@@ -446,7 +446,7 @@ herr_t AMRHDF5Writer::writeParticles ( const int nPart,
     {"creation_time", "dynamical_time", "metallicity_fraction", "typeia_fraction"};
 #endif
 
-  sprintf(gridDataName, "/grid-%" ISYM "", gridId);
+  enzo::format_to_buf(gridDataName, "/grid-{}", gridId);
   if (nBaryonFields > 0) 
     gridGrp = H5Gopen(fileId, gridDataName);
   else
@@ -621,9 +621,8 @@ herr_t AMRHDF5Writer::writeParticles2( const int nPart,
   if (nPart == 0 && levelIndex != 0)
     return 0;
 
-  sprintf(gridDataName, "/particlegrid-%" ISYM "", particlegridId);
-  fprintf(stdout, "AMRH5writer: nPart = %" ISYM " (NofSP_OnProcOnLvl = %" ISYM "), alreadyopenedentry = %" ISYM ", gridDataName = %s\n",
-	  nPart, NumberOfStarParticlesOnProcOnLvlEntry, alreadyopenedentry, gridDataName); //#####
+  enzo::format_to_buf(gridDataName, "/particlegrid-{}", particlegridId);
+  enzo::print(stdout, "AMRH5writer: nPart = {} (NofSP_OnProcOnLvl = {}), alreadyopenedentry = {}, gridDataName = {}\n", nPart, NumberOfStarParticlesOnProcOnLvlEntry, alreadyopenedentry, gridDataName); //#####
 
   if (alreadyopenedentry == FALSE) {
     gridGrp = H5Gcreate(fileId_particle, gridDataName, 0);
@@ -662,8 +661,7 @@ herr_t AMRHDF5Writer::writeParticles2( const int nPart,
     H5Awrite(attrname, H5T_NATIVE_INT, &nPart_recorded_here_new);
     H5Aclose(attrname);
 
-    fprintf(stdout, "nPart_recorded_here was %" ISYM ", is now %" ISYM " \n",
-	    nPart_recorded_here, nPart_recorded_here_new); //#####
+    enzo::print(stdout, "nPart_recorded_here was {}, is now {} \n", nPart_recorded_here, nPart_recorded_here_new); //#####
   }
 
   assert(err==0);
@@ -867,7 +865,7 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles( const char*      fileName,
   fileId_particle = H5Fcreate(fileName, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
 
   if (fileId_particle<0) {
-    fprintf(stderr,"Can't open file %s for writing.\n", fileName);
+    enzo::print(stderr, "Can't open file {} for writing.\n", fileName);
     error = true;
   }
 
@@ -960,7 +958,7 @@ herr_t AMRHDF5Writer::writeSeparateParticles ( const int nPart,
   if (nPart == 0) 
     return 0;
 
-  sprintf(partDataName, "/Timestep-%" ISYM "", output_particle);
+  enzo::format_to_buf(partDataName, "/Timestep-{}", output_particle);
   //  fprintf(stdout, "AMRH5writer: nPart = %" ISYM ", alreadyopenedentry = %" ISYM ", partDataName = %s\n",
   //	  nPart, alreadyopenedentry, partDataName); 
   //  fprintf(stdout, "fileId_particle = %g\n", fileId_particle);

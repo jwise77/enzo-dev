@@ -140,8 +140,7 @@ int CommunicationTransferStars(grid *GridPointer[], int NumberOfGrids,
 #ifdef DEBUG_CTP
   if (MyProcessorNumber == ROOT_PROCESSOR) 
   for (j = 0; j < NumberOfGrids; j++)
-    fprintf(stderr, "Pa(%" ISYM") CTP grid[%" ISYM"] = %" ISYM"\n",
-	    MyProcessorNumber, j, GridPointer[j]->ReturnNumberOfStars());
+    enzo::print(stderr, "Pa({}) CTP grid[{}] = {}\n", MyProcessorNumber, j, GridPointer[j]->ReturnNumberOfStars());
 #endif
  
   /* Generate the list of star moves. */
@@ -219,8 +218,7 @@ int CommunicationTransferStars(grid *GridPointer[], int NumberOfGrids,
 
   CommunicationSumValues(&TotalNumberToMove, 1);
   if (debug)
-    printf("CommunicationTransferStars: moved = %" ISYM"\n",
-  	   TotalNumberToMove);
+    enzo::print("CommunicationTransferStars: moved = {}\n", TotalNumberToMove);
 
   return SUCCESS;
 }

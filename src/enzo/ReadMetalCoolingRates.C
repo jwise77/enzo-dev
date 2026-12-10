@@ -39,7 +39,7 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
   float TemperatureRange[2];
 
   if ((fptr = fopen(MetalCoolingTable, "r")) == NULL) {
-    ENZO_VFAIL("Error opening metal cooling table %s\n", MetalCoolingTable)
+    ENZO_VFAIL_FMT("Error opening metal cooling table {}\n", MetalCoolingTable)
   }
 
   // The second and third lines have the number of bins and temp/x_e
@@ -47,31 +47,27 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
 
   fgets(line, MAX_LINE_LENGTH, fptr);
   fgets(line, MAX_LINE_LENGTH, fptr);
-  if ((sscanf(line, "# %" ISYM" %" ISYM, &NumberOfTemperatureBins, 
-	      &CoolData.NumberOfElectronFracBins)) != 2) {
+  if (line[0] != '#' ||
+      enzo::scan_values(line + 1, NumberOfTemperatureBins,
+			CoolData.NumberOfElectronFracBins) != 2) {
     ENZO_FAIL("Error reading number of bins (line 2)\n");
   }
 
   if (NumberOfTemperatureBins != CoolData.NumberOfTemperatureBins) {
-    ENZO_VFAIL("Number of temperature bins (=%" ISYM") in metal cooling table MUST equal\n"
-	    "NumberOfTemperatureBins in other rate tables (=%" ISYM")\n",
-	    NumberOfTemperatureBins, CoolData.NumberOfTemperatureBins)
+    ENZO_VFAIL_FMT("Number of temperature bins (={}) in metal cooling table MUST equal\nNumberOfTemperatureBins in other rate tables (={})\n", NumberOfTemperatureBins, CoolData.NumberOfTemperatureBins)
   }
 
   fgets(line, MAX_LINE_LENGTH, fptr);
-  if ((sscanf(line, "# %" FSYM" %" FSYM" %" FSYM" %" FSYM, 
-  //if ((sscanf(line, "# %e %e %e %e", 
-	      TemperatureRange, TemperatureRange+1,
-	      &CoolData.ElectronFracStart, &CoolData.ElectronFracEnd)) != 4) {
+  if (line[0] != '#' ||
+      enzo::scan_values(line + 1,
+			TemperatureRange[0], TemperatureRange[1],
+			CoolData.ElectronFracStart, CoolData.ElectronFracEnd) != 4) {
     ENZO_FAIL("Error reading number of ranges (line 3)\n");
   }
 
   if (TemperatureRange[0] != CoolData.TemperatureStart ||
       TemperatureRange[1] != CoolData.TemperatureEnd) {
-    ENZO_VFAIL("Temperature range [%" GSYM", %" GSYM"] in metal cooling table MUST equal the\n"
-	    "temperature range [%" GSYM", %" GSYM"] in the other rate tables.\n",
-	    TemperatureRange[0], TemperatureRange[1], CoolData.TemperatureStart,
-	    CoolData.TemperatureEnd)
+    ENZO_VFAIL_FMT("Temperature range [{:g}, {:g}] in metal cooling table MUST equal the\ntemperature range [{:g}, {:g}] in the other rate tables.\n", TemperatureRange[0], TemperatureRange[1], CoolData.TemperatureStart, CoolData.TemperatureEnd)
   }
 
   long prev_pos = ftell(fptr);
@@ -93,9 +89,8 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
   for (itemp = 0; itemp < CoolData.NumberOfTemperatureBins; itemp++)
     for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
       index = ixe*CoolData.NumberOfTemperatureBins + itemp;
-      if ((fscanf(fptr, "%" FSYM, &CoolData.metals[index])) == EOF) {
-	ENZO_VFAIL("EOF reached at itemp = %" ISYM", ixe = %" ISYM"\n", 
-		itemp, ixe)
+      if (enzo::fscan_values(fptr, CoolData.metals[index]) != 1) {
+	ENZO_VFAIL_FMT("EOF reached at itemp = {}, ixe = {}\n", itemp, ixe)
 
       }
     }
@@ -124,15 +119,15 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
 
   fptr2 = fopen("metal_cool_rates.out", "w");
   for (itemp = 0; itemp < CoolData.NumberOfTemperatureBins; itemp++) {
-    fprintf(fptr2, "%" GSYM"\t", log10(CoolData.TemperatureStart) +
+    enzo::print(fptr2, "{:g}\t", log10(CoolData.TemperatureStart) +
 	   (log10(CoolData.TemperatureEnd)-
 	    log10(CoolData.TemperatureStart)) * float(itemp)/
 	    float(CoolData.NumberOfTemperatureBins-1));
     for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
       index = ixe*CoolData.NumberOfTemperatureBins + itemp;
-      fprintf(fptr2, "%" GSYM"\t", CoolData.metals[index]);
+      enzo::print(fptr2, "{:g}\t", CoolData.metals[index]);
     }
-    fprintf(fptr2, "\n");
+    enzo::print(fptr2, "\n");
   }
   fclose(fptr2);
 #endif

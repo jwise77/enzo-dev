@@ -82,10 +82,10 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 	 OtherStar = OtherStar->NextStar) {
       if (ThisStar->ReturnID() == OtherStar->ReturnID()) {
 	if (debug) {
-	  printf("%" ISYM" -- merging duplicate particle??\n", ThisStar->ReturnID());
-	  printf("ThisStar:\n");
+	  enzo::print("{} -- merging duplicate particle??\n", ThisStar->ReturnID());
+	  enzo::print("ThisStar:\n");
 	  ThisStar->PrintInfo();
-	  printf("OtherStar:\n");
+	  enzo::print("OtherStar:\n");
 	  OtherStar->PrintInfo();
 	}
 	ENZO_FAIL("Merging Duplicate Particle!?\n");

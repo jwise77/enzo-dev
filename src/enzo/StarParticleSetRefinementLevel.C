@@ -83,10 +83,7 @@ int StarParticleSetRefinementLevel(Star *AllStars)
 	RefinementLevel = 
 	  nint(ceil(logf(TopGridDx[0]/DesiredResolution) / logf(RefineBy)));
 
-	printf("Diameter = %g, factor = %f, Need_dx = %g (lvl %" ISYM "), "
-	       "MustRefineTo = %" ISYM "\n",
-	       Diameter, factor, DesiredResolution, cstar->ReturnLevel(),
-	       RefinementLevel);
+	enzo::print("Diameter = {:g}, factor = {:f}, Need_dx = {:g} (lvl {}), MustRefineTo = {}\n", Diameter, factor, DesiredResolution, cstar->ReturnLevel(), RefinementLevel);
 	RefinementLevel = min(max(RefinementLevel, 0), RefinementLevel);
 
       } // ENDIF recent SN

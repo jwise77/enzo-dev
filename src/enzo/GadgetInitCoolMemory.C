@@ -41,7 +41,7 @@
 void GadgetInitCoolMemory(void)
 {
 
-  if(debug) printf("in GadgetInitCoolMemory\n");
+  if(debug) enzo::print("in GadgetInitCoolMemory\n");
 
   /* the executive decision was made to use 'new' rather
      than 'malloc' because it's easier.  As of 27 June 2002

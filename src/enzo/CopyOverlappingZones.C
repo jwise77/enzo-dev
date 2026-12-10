@@ -38,7 +38,7 @@ int CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
 				     MetaData->RightFaceBoundaryCondition,
 				     &grid::CopyZonesFromGrid)
 	== FAIL) {
-      fprintf(stderr, "Error in grid->CopyZonesFromGrid.\n");
+      enzo::print(stderr, "Error in grid->CopyZonesFromGrid.\n");
     }
     Temp = Temp->NextGridThisLevel;
   }

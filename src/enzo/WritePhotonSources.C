@@ -39,27 +39,23 @@ int WritePhotonSources(FILE *fptr, FLOAT CurrentTime)
 
   RS = GlobalRadiationSources->NextSource;
 
-  fprintf(fptr, "PhotonTestNumberOfSources       = %" ISYM"\n", nSources);
+  enzo::print(fptr, "PhotonTestNumberOfSources       = {}\n", nSources);
   for (i = 0; i < nSources; i++) {
-    fprintf(fptr, "PhotonTestSourceType[%" ISYM"]         = %" ISYM"\n", i, RS->Type);
-    fprintf(fptr, "PhotonTestSourcePosition[%" ISYM"]     = %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",
-	    i, RS->Position[0], RS->Position[1], RS->Position[2]);
+    enzo::print(fptr, "PhotonTestSourceType[{}]         = {}\n", i, RS->Type);
+    enzo::print(fptr, "PhotonTestSourcePosition[{}]     = {} {} {}\n", i, enzo::full_prec(RS->Position[0]), enzo::full_prec(RS->Position[1]), enzo::full_prec(RS->Position[2]));
     if (RS->Orientation != NULL) {
-      fprintf(fptr, "PhotonTestSourceOrientation[%" ISYM"]     = %" GSYM" %" GSYM" %" GSYM"\n",
-	      i, RS->Orientation[0], RS->Orientation[1], RS->Orientation[2]);
+      enzo::print(fptr, "PhotonTestSourceOrientation[{}]     = {:g} {:g} {:g}\n", i, RS->Orientation[0], RS->Orientation[1], RS->Orientation[2]);
     }
-    fprintf(fptr, "PhotonTestSourceLuminosity[%" ISYM"]   = %" GSYM"\n",
-	    i, RS->Luminosity/TimeUnits*pow(LengthUnits,3));
-    fprintf(fptr, "PhotonTestSourceLifeTime[%" ISYM"]     = %" GSYM"\n", i, RS->LifeTime);
-    fprintf(fptr, "PhotonTestSourceCreationTime[%" ISYM"] = %" GSYM"\n", i, 
-	    RS->CreationTime);
-    fprintf(fptr, "PhotonTestSourceRampTime[%" ISYM"]     = %" GSYM"\n", i, RS->RampTime);
-    fprintf(fptr, "PhotonTestSourceEnergyBins[%" ISYM"]   = %" ISYM"\n", i, RS->EnergyBins);
-    fprintf(fptr, "PhotonTestSourceSED[%" ISYM"]          = ", i);
+    enzo::print(fptr, "PhotonTestSourceLuminosity[{}]   = {:g}\n", i, RS->Luminosity/TimeUnits*pow(LengthUnits,3));
+    enzo::print(fptr, "PhotonTestSourceLifeTime[{}]     = {:g}\n", i, RS->LifeTime);
+    enzo::print(fptr, "PhotonTestSourceCreationTime[{}] = {:g}\n", i, RS->CreationTime);
+    enzo::print(fptr, "PhotonTestSourceRampTime[{}]     = {:g}\n", i, RS->RampTime);
+    enzo::print(fptr, "PhotonTestSourceEnergyBins[{}]   = {}\n", i, RS->EnergyBins);
+    enzo::print(fptr, "PhotonTestSourceSED[{}]          = ", i);
     WriteListOfFloats(fptr, RS->EnergyBins, RS->SED);
-    fprintf(fptr, "PhotonTestSourceEnergy[%" ISYM"]       = ", i);
+    enzo::print(fptr, "PhotonTestSourceEnergy[{}]       = ", i);
     WriteListOfFloats(fptr, RS->EnergyBins, RS->Energy);
-    fprintf(fptr, "\n");
+    enzo::print(fptr, "\n");
     RS = RS->NextSource;
   }
 

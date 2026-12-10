@@ -109,13 +109,12 @@ int SetStellarMassThreshold(FLOAT time)
     }
 
   } else {  // user has made a poor choice
-    fprintf(stderr,"SetStellarMassThreshold:  StarMakerMinimumMassRamp improperly set!\n");
+    enzo::print(stderr, "SetStellarMassThreshold:  StarMakerMinimumMassRamp improperly set!\n");
     my_exit(EXIT_FAILURE);
   }
   
   if(debug){
-    printf("SetStellarMassThreshold:  StarMakerMinimumMass set to %" FSYM" at time %" PSYM" (redshift %" PSYM")\n",
-	   StarMakerMinimumMass, time, redshift);
+    enzo::print("SetStellarMassThreshold:  StarMakerMinimumMass set to {:f} at time {:f} (redshift {:f})\n", StarMakerMinimumMass, time, redshift);
   }
   
   return SUCCESS;

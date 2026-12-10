@@ -95,11 +95,8 @@ int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
     *norm = ( sqrt(GlobVal[0]*GlobVal[0] + GlobVal[1]*dt*RandomForcingEdot*2.0*
 		 numberOfGridZones) - GlobVal[0] )/GlobVal[1];
  
-  if (debug) printf("RandomForcingNormalization %.10" GSYM"\n", *norm);
-  if (debug) printf("RandomForcingGlobals: E_k %" GSYM" M_m %" GSYM" M_v %" GSYM" \n",
-		    0.5*GlobVal[4]/numberOfGridZones,
-		    sqrt(GlobVal[2]/numberOfGridZones),
-		    sqrt(GlobVal[3]/numberOfGridZones));
+  if (debug) enzo::print("RandomForcingNormalization {:.10g}\n", *norm);
+  if (debug) enzo::print("RandomForcingGlobals: E_k {:g} M_m {:g} M_v {:g} \n", 0.5*GlobVal[4]/numberOfGridZones, sqrt(GlobVal[2]/numberOfGridZones), sqrt(GlobVal[3]/numberOfGridZones));
  
  
   /* Output results for level 0 grids. */
@@ -110,22 +107,22 @@ int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
       FILE * Fptr;
       if ((Fptr = fopen("randomForcing.out", "a")) == NULL)
 	ERROR_MESSAGE;
-      fprintf( Fptr, "%" ISYM " %9.6" PSYM " ", MetaData->CycleNumber, MetaData->Time);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[0]);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[1]);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[2]);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[3]);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[4]);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[5]);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[6]);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[7]);
-      fprintf( Fptr, " %9.3" GSYM, GlobVal[8]);
-      fprintf( Fptr, " %9.6" FSYM, 0.50*GlobVal[4]/numberOfGridZones);   // kinetic energy
-      fprintf( Fptr, " %9.6" FSYM, sqrt(GlobVal[2]/numberOfGridZones));  // mass weighted rms Mach
-      fprintf( Fptr, " %9.6" FSYM, sqrt(GlobVal[3]/numberOfGridZones));  // volume weighed rms Mach
-      fprintf( Fptr, " %9.6" FSYM, sqrt(GlobVal[5]/numberOfGridZones));  // rms Velocity
-      fprintf( Fptr, " %9.6" FSYM, sqrt(GlobVal[6]/numberOfGridZones));  // Density variance
-      fprintf( Fptr, " %9.6" FSYM" %10.5" FSYM"\n", minDens, maxDens );                  // min/max Density
+      enzo::print(Fptr, "{} {:9.6f} ", MetaData->CycleNumber, MetaData->Time);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[0]);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[1]);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[2]);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[3]);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[4]);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[5]);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[6]);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[7]);
+      enzo::print(Fptr, " {:9.3g}", GlobVal[8]);
+      enzo::print(Fptr, " {:9.6f}", 0.50*GlobVal[4]/numberOfGridZones);   // kinetic energy
+      enzo::print(Fptr, " {:9.6f}", sqrt(GlobVal[2]/numberOfGridZones));  // mass weighted rms Mach
+      enzo::print(Fptr, " {:9.6f}", sqrt(GlobVal[3]/numberOfGridZones));  // volume weighed rms Mach
+      enzo::print(Fptr, " {:9.6f}", sqrt(GlobVal[5]/numberOfGridZones));  // rms Velocity
+      enzo::print(Fptr, " {:9.6f}", sqrt(GlobVal[6]/numberOfGridZones));  // Density variance
+      enzo::print(Fptr, " {:9.6f} {:10.5f}\n", minDens, maxDens);                  // min/max Density
       fclose(Fptr);
     }
  

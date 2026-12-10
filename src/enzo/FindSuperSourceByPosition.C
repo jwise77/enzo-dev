@@ -31,8 +31,7 @@ int FindSuperSourceByPosition(PhotonPackageEntry **PP)
   while (1) {
 
     if (temp == NULL) {
-      ENZO_VFAIL("FindSuperSourceByPosition: NULL leaf in clustering tree.  "
-	      "This shouldn't happen. LeafID = %" ISYM"\n", temp->LeafID)
+      ENZO_VFAIL_FMT("FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID = {}\n", temp->LeafID)
     }
 
     //dim_search = loop_count % MAX_DIMENSION;
@@ -84,8 +83,7 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
   while (1) {
 
     if (temp == NULL) {
-      ENZO_VFAIL("FindSuperSourceByPosition: NULL leaf in clustering tree.  "
-	      "This shouldn't happen. LeafID = %" ISYM"\n", temp->LeafID)
+      ENZO_VFAIL_FMT("FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID = {}\n", temp->LeafID)
     }
 
     //dim_search = loop_count % MAX_DIMENSION;
@@ -95,14 +93,11 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
       dim_search = temp->ParentSource->LeafID % MAX_DIMENSION;
 
     if (DEBUG)
-      printf("leaf %" ISYM ": dim = %" ISYM ", pos = %" PSYM " %" PSYM " %" PSYM ", leafpos = %" PSYM " %" PSYM " %" PSYM "\n",
-	     temp->LeafID, dim_search, pos[0], pos[1], pos[2],
-	     temp->Position[0], temp->Position[1],
-	     temp->Position[2]);
+      enzo::print("leaf {}: dim = {}, pos = {:f} {:f} {:f}, leafpos = {:f} {:f} {:f}\n", temp->LeafID, dim_search, pos[0], pos[1], pos[2], temp->Position[0], temp->Position[1], temp->Position[2]);
 
     // Left leaf
     if (pos[dim_search] < temp->Position[dim_search]) {
-      if (DEBUG) printf("--> Picking left leaf\n");
+      if (DEBUG) enzo::print("--> Picking left leaf\n");
       if (temp->ChildSource[0] == NULL)
 	break;
       // Compute distance from position to the first child
@@ -113,8 +108,7 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
       }
       SearchRadius = merge_inv * sqrt(SearchRadius);
       if (DEBUG)
-	printf("->> cluster_radius = %" GSYM ", search = %" GOUTSYM "\n",
-	       temp->ChildSource[0]->ClusteringRadius, SearchRadius);
+	enzo::print("->> cluster_radius = {:g}, search = {}\n", temp->ChildSource[0]->ClusteringRadius, enzo::full_prec(SearchRadius));
       if (temp->ChildSource[0]->ClusteringRadius < SearchRadius &&
 	  temp->ChildSource[0]->ClusteringRadius > 0)
 	break;
@@ -123,7 +117,7 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
 
     // Right leaf
     else {
-      if (DEBUG) printf("--> Picking right leaf\n");
+      if (DEBUG) enzo::print("--> Picking right leaf\n");
       if (temp->ChildSource[1] == NULL)
 	break;
       // Compute distance from position to the second child
@@ -134,8 +128,7 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
       }
       SearchRadius = merge_inv * sqrt(SearchRadius);
       if (DEBUG)
-	printf("->> cluster_radius = %" GSYM ", search = %" GOUTSYM "\n",
-	       temp->ChildSource[1]->ClusteringRadius, SearchRadius);
+	enzo::print("->> cluster_radius = {:g}, search = {}\n", temp->ChildSource[1]->ClusteringRadius, enzo::full_prec(SearchRadius));
       if (temp->ChildSource[1]->ClusteringRadius < SearchRadius &&
 	  temp->ChildSource[1]->ClusteringRadius > 0)
 	break;

@@ -213,8 +213,8 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
         )
 {
 
-    fprintf(stderr,"The Runge-Kutta EvolveLevel calls have been moved to the main EvolveLevel.\n");
-    fprintf(stderr,"Please contact the Enzo team for assistance if you have added functionality here");
+    enzo::print(stderr, "The Runge-Kutta EvolveLevel calls have been moved to the main EvolveLevel.\n");
+    enzo::print(stderr, "Please contact the Enzo team for assistance if you have added functionality here");
     ENZO_FAIL("EvolveLevel_RK2 has been downsized.")
 
   int cycle = 0, counter = 0, grid1;
@@ -222,7 +222,7 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   int OutputNow = FALSE;
 
   char level_name[MAX_LINE_LENGTH];
-  sprintf(level_name, "Level_%02" ISYM, level);
+  enzo::format_to_buf(level_name, "Level_{:02d}", level);
 
 
 
@@ -270,7 +270,7 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   Grids[0]->GridData->SetNumberOfColours();
   if (debug)
-  	fprintf(stdout, "EvolveLevel_RK2: NColor = %" ISYM", NSpecies = %" ISYM"\n", NColor, NSpecies); 
+  	enzo::print(stdout, "EvolveLevel_RK2: NColor = {}, NSpecies = {}\n", NColor, NSpecies); 
 
   /* Clear the boundary fluxes for all Grids (this will be accumulated over
      the subcycles below (i.e. during one current grid step) and used to by the
@@ -334,8 +334,7 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       ComputeDednerWaveSpeeds(MetaData, LevelArray, level, dt0);
 	
     if (debug1 && HydroMethod == MHD_RK && (MyProcessorNumber == ROOT_PROCESSOR)) 
-      fprintf(stderr, "wave speeds: timestep: %" GOUTSYM "  C_h: %" GSYM "  C_p: %" GSYM "\n ",
-	       dt0, C_h, C_p);
+      enzo::print(stderr, "wave speeds: timestep: {}  C_h: {:g}  C_p: {:g}\n ", enzo::full_prec(dt0), C_h, C_p);
 
 
     When = 0.5;
@@ -357,15 +356,14 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
    if (DrivenFlowProfile) {
      if (MyProcessorNumber == ROOT_PROCESSOR)
-         if (debug) printf("Level %" ISYM": computing stochastic force field on %" ISYM" grids...\n",
-             level,NumberOfGrids);
+         if (debug) enzo::print("Level {}: computing stochastic force field on {} grids...\n", level, NumberOfGrids);
      if (ComputeStochasticForcing(MetaData, Grids, NumberOfGrids)
          == FAIL) {
-       fprintf(stderr, "Error in ComputeStochasticForcing.\n");
+       enzo::print(stderr, "Error in ComputeStochasticForcing.\n");
        return FAIL;
      }
      if (MyProcessorNumber == ROOT_PROCESSOR)
-         if (debug) printf("finished\n");
+         if (debug) enzo::print("finished\n");
    }
 
     /* Solve the radiative transfer */
@@ -517,7 +515,7 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       /* Compute and apply thermal conduction. */
       if(IsotropicConduction || AnisotropicConduction){
 	if(Grids[grid1]->GridData->ConductHeat() == FAIL){
-	  fprintf(stderr, "Error in grid->ConductHeat.\n");
+	  enzo::print(stderr, "Error in grid->ConductHeat.\n");
 	  return FAIL;
 	}
       }
@@ -589,7 +587,7 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 #endif
 			  dt0, SiblingGridListStorage) 
 	  == FAIL) {
-	fprintf(stderr, "Error in EvolveLevel_RK2 (%" ISYM").\n", level);
+	enzo::print(stderr, "Error in EvolveLevel_RK2 ({}).\n", level);
 	ENZO_FAIL("");
       }
     }
@@ -695,8 +693,7 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   } // while (dtThisLevelSoFar < dtLevelAbove)
 
   if (debug)
-    printf("EvolveLevelRK2[%" ISYM"]: NumberOfSubCycles = %" ISYM" (%" ISYM" total)\n", level, 
-           cycle, LevelCycleCount[level]);
+    enzo::print("EvolveLevelRK2[{}]: NumberOfSubCycles = {} ({} total)\n", level, cycle, LevelCycleCount[level]);
 
   /* If possible & desired, report on memory usage. */
 

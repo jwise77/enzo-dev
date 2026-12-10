@@ -97,19 +97,11 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
     for (index = 0; index < NumberOfCompleteRequests; index++)
       if (ListOfStatuses[index].MPI_ERROR != 0) {
 	if (NoErrorSoFar) {
-	  fprintf(stderr, "MPI Error on processor %" ISYM ". "
-		  "Error number %d on request %" ISYM"\n",
-		  MyProcessorNumber, ListOfStatuses[index].MPI_ERROR, index);
+	  enzo::print(stderr, "MPI Error on processor {}. Error number {} on request {}\n", MyProcessorNumber, ListOfStatuses[index].MPI_ERROR, index);
 	  NoErrorSoFar = FALSE;
 	}
-	fprintf(stdout, "P(%" ISYM ") index %" ISYM " -- mpi error %d\n", 
-		MyProcessorNumber, index, ListOfStatuses[index].MPI_ERROR);
-	fprintf(stdout, "%" ISYM": Type = %" ISYM", Grid1 = %p, Request = %p, "
-		"DependsOn = %" ISYM"\n", index, 
-		CommunicationReceiveCallType[index],
-		CommunicationReceiveGridOne[index],
-		(void*)CommunicationReceiveMPI_Request[index],
-		CommunicationReceiveDependsOn[index]);
+	enzo::print(stdout, "P({}) index {} -- mpi error {}\n", MyProcessorNumber, index, ListOfStatuses[index].MPI_ERROR);
+	enzo::print(stdout, "{}: Type = {}, Grid1 = {:p}, Request = {:p}, DependsOn = {}\n", index, CommunicationReceiveCallType[index], static_cast<const void*>(CommunicationReceiveGridOne[index]), static_cast<const void*>((void*)CommunicationReceiveMPI_Request[index]), CommunicationReceiveDependsOn[index]);
       }
 
     /* Here we loop over the handles looking only for the ones for
@@ -306,16 +298,14 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
 	  break;
 
 	default:
-	  ENZO_VFAIL("Unrecognized call type %" ISYM"\n", 
-		  CommunicationReceiveCallType[index])
+	  ENZO_VFAIL_FMT("Unrecognized call type {}\n", CommunicationReceiveCallType[index])
 
 	} // end: switch on call type
     
 	/* Report error if there has been one in any of the above calls. */
     
 	if (errcode == FAIL) {
-	  ENZO_VFAIL("Error in CommunicationReceiveHandler, method %" ISYM"\n",
-                 CommunicationReceiveCallType[index])
+	  ENZO_VFAIL_FMT("Error in CommunicationReceiveHandler, method {}\n", CommunicationReceiveCallType[index])
         
         }
     

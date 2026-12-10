@@ -91,13 +91,13 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
     if (MovieSkipTimestep != INT_UNDEFINED) {
       if ((header = fopen(headerName, "w")) == NULL)
 	ENZO_FAIL("Error in opening movie header.\n");
-      fprintf(header, "MovieVersion = %s\n", movieVersion);
-      fprintf(header, "RootReso = %" ISYM "\n", MetaData->TopGridDims[0]);
-      fprintf(header, "FLOATSize = %" ISYM "\n", sizeOfFLOAT);
-      fprintf(header, "RecordSize = %" ISYM "\n", sizeOfRecord);
-      fprintf(header, "NumFields = %" ISYM "\n", nMovieFields);
-      fprintf(header, "NumCPUs = %" ISYM "\n", NumberOfProcessors);
-      fprintf(header, "FileStem = %s\n", NewMovieName);
+      enzo::print(header, "MovieVersion = {}\n", movieVersion);
+      enzo::print(header, "RootReso = {}\n", MetaData->TopGridDims[0]);
+      enzo::print(header, "FLOATSize = {}\n", sizeOfFLOAT);
+      enzo::print(header, "RecordSize = {}\n", sizeOfRecord);
+      enzo::print(header, "NumFields = {}\n", nMovieFields);
+      enzo::print(header, "NumCPUs = {}\n", NumberOfProcessors);
+      enzo::print(header, "FileStem = {}\n", NewMovieName);
       fclose(header);
     } /* END: write movie header file */
 
@@ -138,8 +138,8 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
     // previous data
     //    int RestartFileNumber = -1;
 
-    sprintf(pid, "_P%3.3" ISYM, MyProcessorNumber);
-    sprintf(fileID, "%4.4" ISYM, NewMovieDumpNumber);
+    enzo::format_to_buf(pid, "_P{:03d}", MyProcessorNumber);
+    enzo::format_to_buf(fileID, "{:04d}", NewMovieDumpNumber);
     
     strcpy(AmiraFileName, NewMovieName);
     strcat(AmiraFileName, fileID);
@@ -175,7 +175,7 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
 							   NumberOfParticleAttributes,  
 							   error);
 	if (error) {
-	  fprintf(stderr, "Error in AMRHDF5Writer.\n");
+	  enzo::print(stderr, "Error in AMRHDF5Writer.\n");
 	  return FAIL;
 	}
 	delete [] AmiraParticleFileName;
@@ -294,8 +294,7 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
   } // ENDIF NON_DM_PARTICLES_MERGED_LEVEL
 
   if (debug)
-    printf("WriteStreamData: level = %" ISYM ", StartLevel = %" ISYM ", timestep = %" ISYM "\n", 
-	   level, StartLevel, MetaData->MovieTimestepCounter);
+    enzo::print("WriteStreamData: level = {}, StartLevel = {}, timestep = {}\n", level, StartLevel, MetaData->MovieTimestepCounter);
 
   for (ilvl = StartLevel; ilvl < MAX_DEPTH_OF_HIERARCHY; ilvl++) {
 
@@ -496,14 +495,12 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
     if (open == TRUE) {
       if ((fptr = fopen("densestPoint.dat", "w")) == NULL)
 	ENZO_FAIL("Error in opening file densestPoint.dat\n");
-      fprintf(fptr, "# Time   Density   Densest_Point    Left_Bounding_Box    Right_Bounding_Box\n");
+      enzo::print(fptr, "# Time   Density   Densest_Point    Left_Bounding_Box    Right_Bounding_Box\n");
     } else
       if ((fptr = fopen("densestPoint.dat", "a")) == NULL)
 	ENZO_FAIL("Error in opening file densestPoint.dat\n");
 
-    fprintf(fptr, "%" GOUTSYM" %15.6g %" GOUTSYM" %" GOUTSYM" %" GOUTSYM" %" GOUTSYM" %" GOUTSYM" %" GOUTSYM" %" GOUTSYM" %" GOUTSYM" %" GOUTSYM"\n",
-	    MetaData->Time, MaxDensity, pos[0], pos[1], pos[2],
-	    lbbox[0], lbbox[1], lbbox[2], rbbox[0], rbbox[1], rbbox[2]);
+    enzo::print(fptr, "{} {:15.6g} {} {} {} {} {} {} {} {} {}\n", enzo::full_prec(MetaData->Time), MaxDensity, enzo::full_prec(pos[0]), enzo::full_prec(pos[1]), enzo::full_prec(pos[2]), enzo::full_prec(lbbox[0]), enzo::full_prec(lbbox[1]), enzo::full_prec(lbbox[2]), enzo::full_prec(rbbox[0]), enzo::full_prec(rbbox[1]), enzo::full_prec(rbbox[2]));
     fclose(fptr);
   } // ENDIF ROOT PROCESSOR
 

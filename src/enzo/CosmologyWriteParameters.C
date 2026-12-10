@@ -36,27 +36,25 @@ int CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime)
  
   for (int i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
     if (CosmologyOutputRedshift[i] != -1) {
-      fprintf(fptr, "CosmologyOutputRedshift[%" ISYM"] = %" GOUTSYM"\n", i,
-	      CosmologyOutputRedshift[i]);
+      enzo::print(fptr, "CosmologyOutputRedshift[{}] = {}\n", i, enzo::full_prec(CosmologyOutputRedshift[i]));
       if (CosmologyOutputRedshiftName[i] != NULL)
 
-	fprintf(fptr, "CosmologyOutputRedshiftName[%" ISYM"] = %s\n", i,
-		CosmologyOutputRedshiftName[i]);
+	enzo::print(fptr, "CosmologyOutputRedshiftName[{}] = {}\n", i, CosmologyOutputRedshiftName[i]);
     }
  
-  fprintf(fptr, "CosmologyHubbleConstantNow  = %" GSYM"\n", HubbleConstantNow);
-  fprintf(fptr, "CosmologyOmegaMatterNow     = %" GSYM"\n", OmegaMatterNow);
-  fprintf(fptr, "CosmologyOmegaDarkMatterNow = %" GSYM"\n", OmegaDarkMatterNow);
-  fprintf(fptr, "CosmologyOmegaLambdaNow     = %" GSYM"\n", OmegaLambdaNow);
-  fprintf(fptr, "CosmologyOmegaRadiationNow  = %" GSYM"\n", OmegaRadiationNow);
-  fprintf(fptr, "CosmologyComovingBoxSize    = %" GSYM"\n", ComovingBoxSize);
-  fprintf(fptr, "CosmologyMaxExpansionRate   = %" GSYM"\n", MaxExpansionRate);
-  fprintf(fptr, "CosmologyInitialRedshift    = %" GOUTSYM"\n", InitialRedshift);
-  fprintf(fptr, "CosmologyFinalRedshift      = %" GOUTSYM"\n", FinalRedshift);
-  fprintf(fptr, "CosmologyTableNumberOfBins  = %" ISYM"\n", CosmologyTableNumberOfBins);
-  fprintf(fptr, "CosmologyTableLogaInitial   = %" GOUTSYM"\n", CosmologyTableLogaInitial);
-  fprintf(fptr, "CosmologyTableLogaFinal     = %" GOUTSYM"\n", CosmologyTableLogaFinal);
-  fprintf(fptr, "CosmologyCurrentRedshift    = %" GOUTSYM"\n\n", CurrentRedshift);
+  enzo::print(fptr, "CosmologyHubbleConstantNow  = {:g}\n", HubbleConstantNow);
+  enzo::print(fptr, "CosmologyOmegaMatterNow     = {:g}\n", OmegaMatterNow);
+  enzo::print(fptr, "CosmologyOmegaDarkMatterNow = {:g}\n", OmegaDarkMatterNow);
+  enzo::print(fptr, "CosmologyOmegaLambdaNow     = {:g}\n", OmegaLambdaNow);
+  enzo::print(fptr, "CosmologyOmegaRadiationNow  = {:g}\n", OmegaRadiationNow);
+  enzo::print(fptr, "CosmologyComovingBoxSize    = {:g}\n", ComovingBoxSize);
+  enzo::print(fptr, "CosmologyMaxExpansionRate   = {:g}\n", MaxExpansionRate);
+  enzo::print(fptr, "CosmologyInitialRedshift    = {}\n", enzo::full_prec(InitialRedshift));
+  enzo::print(fptr, "CosmologyFinalRedshift      = {}\n", enzo::full_prec(FinalRedshift));
+  enzo::print(fptr, "CosmologyTableNumberOfBins  = {}\n", CosmologyTableNumberOfBins);
+  enzo::print(fptr, "CosmologyTableLogaInitial   = {}\n", enzo::full_prec(CosmologyTableLogaInitial));
+  enzo::print(fptr, "CosmologyTableLogaFinal     = {}\n", enzo::full_prec(CosmologyTableLogaFinal));
+  enzo::print(fptr, "CosmologyCurrentRedshift    = {}\n\n", enzo::full_prec(CurrentRedshift));
  
   return SUCCESS;
 }

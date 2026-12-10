@@ -581,7 +581,7 @@ namespace ActiveParticleHelpers {
       const char *_ap_name = name.c_str();
       hid_t node = H5Gopen(grid_node, _ap_name);
       if(node < 0) {
-	printf("%s: group %s does not exist - continuing.\n", __FUNCTION__, _ap_name);
+	enzo::print("{}: group {} does not exist - continuing.\n", __FUNCTION__, _ap_name);
 	return offset;
       }
       /* We now have a reference to the top level node. */

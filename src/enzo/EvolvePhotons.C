@@ -231,8 +231,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     }
 
     if (debug && LoopTime == TRUE)
-      printf("EvolvePhotons[%" ISYM "]: dt = %" GSYM ", Time = %" PSYM ", ",
-	     level, dtPhoton, PhotonTime);
+      enzo::print("EvolvePhotons[{}]: dt = {:g}, Time = {:f}, ", level, dtPhoton, PhotonTime);
       
     /* delete source if we are passed (or before) their lifetime (only
        if not restarting).  We must remove the host grid from the grid
@@ -250,9 +249,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       if ( ((RS->CreationTime + RS->LifeTime) < PhotonTime) && LoopTime == TRUE &&
 	   DeleteSources) {
 	if (debug) {
-	  fprintf(stdout, "\nEvolvePhotons: Deleted Source on lifetime limit \n");
-	  fprintf(stdout, "EvolvePhotons:  %" GSYM " %" GSYM " %" GOUTSYM " \n",
-		  RS->CreationTime, RS->LifeTime, PhotonTime);
+	  enzo::print(stdout, "\nEvolvePhotons: Deleted Source on lifetime limit \n");
+	  enzo::print(stdout, "EvolvePhotons:  {:g} {:g} {} \n", RS->CreationTime, RS->LifeTime, enzo::full_prec(PhotonTime));
 	}
 	RS = DeleteRadiationSource(RS);
 	
@@ -271,7 +269,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       }
     }
 
-    if (debug) fprintf(stdout, "%" ISYM" SRC(s)\n", NumberOfSources);
+    if (debug) enzo::print(stdout, "{} SRC(s)\n", NumberOfSources);
 
     if (NumberOfSources == 0) {
       PhotonTime += dtPhoton;
@@ -539,24 +537,19 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
 	if (TotalEscapedPhotonCount[0] <= 0) {
 	  if ((fptr = fopen(PhotonEscapeFilename, "w")) == NULL) {
-	    ENZO_VFAIL("Error opening file %s\n", PhotonEscapeFilename)
+	    ENZO_VFAIL_FMT("Error opening file {}\n", PhotonEscapeFilename)
 	  }
-	  fprintf(fptr, 
-		  "# Time TotalPhotons fesc(0.5rvir) fesc(rvir) fesc(2rvir)\n");
+	  enzo::print(fptr, "# Time TotalPhotons fesc(0.5rvir) fesc(rvir) fesc(2rvir)\n");
 	} else {
 	  if ((fptr = fopen(PhotonEscapeFilename, "a")) == NULL) {
-	    ENZO_VFAIL("Error opening file %s\n", PhotonEscapeFilename)
+	    ENZO_VFAIL_FMT("Error opening file {}\n", PhotonEscapeFilename)
 	  }
 	}
 
 	for (i = 0; i < 4; i++)
 	  TotalEscapedPhotonCount[i] += EscapedPhotonCount[i];
 
-	fprintf(fptr, "%" GOUTSYM" %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", 
-		PhotonTime, TotalEscapedPhotonCount[0],
-		TotalEscapedPhotonCount[1] / TotalEscapedPhotonCount[0], 
-		TotalEscapedPhotonCount[2] / TotalEscapedPhotonCount[0], 
-		TotalEscapedPhotonCount[3] / TotalEscapedPhotonCount[0]);
+	enzo::print(fptr, "{} {:g} {:g} {:g} {:g}\n", enzo::full_prec(PhotonTime), TotalEscapedPhotonCount[0], TotalEscapedPhotonCount[1] / TotalEscapedPhotonCount[0], TotalEscapedPhotonCount[2] / TotalEscapedPhotonCount[0], TotalEscapedPhotonCount[3] / TotalEscapedPhotonCount[0]);
 
 	fclose(fptr);
 
@@ -708,12 +701,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   END_PERF(13);
 
 #ifdef REPORT_PERF
-  if (debug) printf("EvolvePhotons: total time = %g\n", ReturnWallTime()-ep0);
+  if (debug) enzo::print("EvolvePhotons: total time = {:g}\n", ReturnWallTime()-ep0);
   for (int i = 0; i < 1; i++) {  // Only report on ROOT, not all
     CommunicationBarrier();
     if (MyProcessorNumber == i) {
 
-      printf("P%" ISYM ":", MyProcessorNumber);
+      enzo::print("P{}:", MyProcessorNumber);
       fpcol(PerfCounter, 14, 14, stdout);
       fflush(stdout);
     }
@@ -731,9 +724,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
              DeleteSources) {
 
         if (debug) {
-          fprintf(stdout, "\nEvolvePhotons: Deleted Source on lifetime limit \n");
-          fprintf(stdout, "EvolvePhotons:  %" GSYM " %" GSYM " %" GOUTSYM " \n",
-                                             RS->CreationTime, RS->LifeTime, PhotonTime);
+          enzo::print(stdout, "\nEvolvePhotons: Deleted Source on lifetime limit \n");
+          enzo::print(stdout, "EvolvePhotons:  {:g} {:g} {} \n", RS->CreationTime, RS->LifeTime, enzo::full_prec(PhotonTime));
         }
 
         RS = DeleteRadiationSource(RS);

@@ -183,8 +183,7 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
     qsort(SourceList, nShine, sizeof(SuperSourceData), compare_z);
     break;
   default:
-    ENZO_VFAIL("sort_dim = %" ISYM" ?!  This should never be greater than 2.\n",
-	    sort_dim)
+    ENZO_VFAIL_FMT("sort_dim = {} ?!  This should never be greater than 2.\n", sort_dim)
   } // ENDSWITCH
   loop_count++;
 
@@ -300,13 +299,7 @@ void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr)
   if (leaf == NULL)
     return;
 
-  fprintf(fptr, 
-	 "Source clustering[P%" ISYM "]: leaf %" ISYM ", SRC = %p, parent = %p,\n"
-	 "                        children = %p %p\n"
-	 "                        pos = %" PSYM " %" PSYM " %" PSYM ", cradius = %" GSYM "\n",
-	 MyProcessorNumber, leaf->LeafID, leaf, leaf->ParentSource,
-	 leaf->ChildSource[0], leaf->ChildSource[1], leaf->Position[0],
-	 leaf->Position[1], leaf->Position[2], leaf->ClusteringRadius);
+  enzo::print(fptr, "Source clustering[P{}]: leaf {}, SRC = {:p}, parent = {:p},\n                        children = {:p} {:p}\n                        pos = {:f} {:f} {:f}, cradius = {:g}\n", MyProcessorNumber, leaf->LeafID, static_cast<const void*>(leaf), static_cast<const void*>(leaf->ParentSource), static_cast<const void*>(leaf->ChildSource[0]), static_cast<const void*>(leaf->ChildSource[1]), leaf->Position[0], leaf->Position[1], leaf->Position[2], leaf->ClusteringRadius);
 
   for (i = 0; i < MAX_LEAF; i++)
     if (leaf->ChildSource[i] != NULL)

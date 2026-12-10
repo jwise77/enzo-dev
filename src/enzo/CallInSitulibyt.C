@@ -219,7 +219,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     params->par_type_list = par_type_list;
 
     if (yt_set_Parameters(params) != YT_SUCCESS){
-        fprintf(stderr, "Error in libyt API yt_set_Parameters\n");
+        enzo::print(stderr, "Error in libyt API yt_set_Parameters\n");
         return FAIL;
     }
 
@@ -423,13 +423,13 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
         Temp2 = Temp2->NextGridThisLevel; /* ugh: find last in linked list */
     if(ExposeHierarchyToLibyt(MetaData, Temp2->GridHierarchyEntry, 
                 GlobalGridID, LocalGridID, CurrentTime, 0, 0, GridInfoArray) == FAIL) {
-        fprintf(stderr, "Error in ExposeHierarchyToLibyt\n");
+        enzo::print(stderr, "Error in ExposeHierarchyToLibyt\n");
         return FAIL;
     }
 
     /* Commit all settings to libyt. */
     if (yt_commit() != YT_SUCCESS){
-        fprintf(stderr, "Error in libyt API yt_commit\n");
+        enzo::print(stderr, "Error in libyt API yt_commit\n");
         return FAIL;
     }
 
@@ -457,33 +457,30 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 #ifdef USE_LIBYT_INTERACTIVE
     /* Call interactive Python prompt. */
     if (yt_run_InteractiveMode("LIBYT_STOP") != YT_SUCCESS) {
-        fprintf(stderr, "Error in libyt API yt_run_InteractiveMode\n");
-        fprintf(stderr, "One reason might be compiling libyt without -DINTERACTIVE_MODE=ON, "
-                        "which does not support yt_run_InteractiveMode.\n");
+        enzo::print(stderr, "Error in libyt API yt_run_InteractiveMode\n");
+        enzo::print(stderr, "One reason might be compiling libyt without -DINTERACTIVE_MODE=ON, which does not support yt_run_InteractiveMode.\n");
     }
 #endif
 
 #ifdef USE_LIBYT_RELOAD
     /* Reloading script */
     if (yt_run_ReloadScript("LIBYT_STOP", "RELOAD", "reload.py") != YT_SUCCESS) {
-        fprintf(stderr, "Error in libyt API yt_run_ReloadScript\n");
-        fprintf(stderr, "One reason might be compiling libyt without -DINTERACTIVE_MODE=ON, "
-                        "which does not support yt_run_ReloadScript.\n");
+        enzo::print(stderr, "Error in libyt API yt_run_ReloadScript\n");
+        enzo::print(stderr, "One reason might be compiling libyt without -DINTERACTIVE_MODE=ON, which does not support yt_run_ReloadScript.\n");
     }
 #endif
 
 #ifdef USE_LIBYT_JUPYTER
     /* Launch libyt Jupyter kernel */
     if (yt_run_JupyterKernel("LIBYT_STOP", false) != YT_SUCCESS) {
-         fprintf(stderr, "Error in libyt API yt_run_JupyterKernel\n");
-         fprintf(stderr, "One reason might be compiling libyt without -DJUPYTER_KERNEL=ON, "
-                         "which does not support yt_run_JupyterKernel.\n");
+         enzo::print(stderr, "Error in libyt API yt_run_JupyterKernel\n");
+         enzo::print(stderr, "One reason might be compiling libyt without -DJUPYTER_KERNEL=ON, which does not support yt_run_JupyterKernel.\n");
     }
 #endif
 
     /* Free resources allocated for libyt. */
     if (yt_free() != YT_SUCCESS) {
-        fprintf(stderr, "Error in libyt API yt_free\n");
+        enzo::print(stderr, "Error in libyt API yt_free\n");
         return FAIL;
     }
 

@@ -150,11 +150,7 @@ int ActiveParticleType_AccretingParticle::EvaluateFormation
 	  DensityThreshold = min(DensityThreshold,JeansDensity);
 	}
 	if (DensityThreshold == huge_number)
-	  ENZO_VFAIL("Error in Accreting Particles: DensityThreshold = huge_number! \n"
-		     "JeansDensity = %" GOUTSYM " \n"
-		     "data.DensityUnits = %" GOUTSYM " \n"
-		     "CellTemperature = %" GOUTSYM " \n",
-		     (FLOAT) JeansDensity, (FLOAT) data.DensityUnits, (FLOAT) CellTemperature);
+	  ENZO_VFAIL_FMT("Error in Accreting Particles: DensityThreshold = huge_number! \nJeansDensity = {} \ndata.DensityUnits = {} \nCellTemperature = {} \n", enzo::full_prec(JeansDensity), enzo::full_prec(data.DensityUnits), enzo::full_prec(CellTemperature));
 
 	if (density[index] <= DensityThreshold)
 	  continue;

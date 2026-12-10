@@ -45,8 +45,7 @@ float gFLDSplit::CrossSections(float nu, int species)
 
     // check that frequency is within the allowed range
     if (nu < nu0_HI) {
-      fprintf(stderr,"gFLDSplit::CrossSections Error: (nu = %g) < %g\n",
-	      nu,nu0_HI);
+      enzo::print(stderr, "gFLDSplit::CrossSections Error: (nu = {:g}) < {:g}\n", nu, nu0_HI);
       sigma = -1.0;
       break;
     }
@@ -65,8 +64,7 @@ float gFLDSplit::CrossSections(float nu, int species)
 
     // check that frequency is within the allowed range
     if (nu < nu0_HeI) {
-      fprintf(stderr,"gFLDSplit::CrossSections Error: (nu = %g) < %g\n",
-	      nu,nu0_HeI);
+      enzo::print(stderr, "gFLDSplit::CrossSections Error: (nu = {:g}) < {:g}\n", nu, nu0_HeI);
       sigma = -1.0;
       break;
     }
@@ -88,8 +86,7 @@ float gFLDSplit::CrossSections(float nu, int species)
 
     // check that frequency is within the allowed range
     if (nu < nu0_HeII) {
-      fprintf(stderr,"gFLDSplit::CrossSections Error: (nu = %g) < %g\n",
-	      nu,nu0_HeII);
+      enzo::print(stderr, "gFLDSplit::CrossSections Error: (nu = {:g}) < {:g}\n", nu, nu0_HeII);
       sigma = -1.0;
       break;
     }
@@ -105,8 +102,7 @@ float gFLDSplit::CrossSections(float nu, int species)
 
 
   default:   // illegal input
-    fprintf(stderr,"gFLDSplit::CrossSections Error: species %" ISYM" undefined\n",
-	    species);
+    enzo::print(stderr, "gFLDSplit::CrossSections Error: species {} undefined\n", species);
     sigma = -1.0;
   }
 

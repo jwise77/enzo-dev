@@ -45,8 +45,7 @@ double Gaussian(double cs);
      }
    }
 
-   printf("Turbulence_Generator: seed=%" ISYM", kmin=%" GSYM", kmax=%" GSYM", dk = %" GSYM"\n", 
-	  seed, kmin, kmax, dk);
+   enzo::print("Turbulence_Generator: seed={}, kmin={:g}, kmax={:g}, dk = {:g}\n", seed, kmin, kmax, dk);
    srand(seed);
 
    double phix, phiy, phiz, Ax, Ay, Az, AA, Ak0;
@@ -54,7 +53,7 @@ double Gaussian(double cs);
    double k_wave;
    float kx, ky, kz, k2;
    for (kz = 0; kz <= kmax; kz+=dk) {
-     printf("kz=%" GSYM"\n", kz);
+     enzo::print("kz={:g}\n", kz);
      for (ky = 0; ky <= kmax; ky+=dk) {
        for (kx = 0; kx <= kmax; kx+=dk) {
 

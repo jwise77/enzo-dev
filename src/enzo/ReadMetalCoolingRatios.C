@@ -34,7 +34,7 @@ int ReadMetalCoolingRatios(char *filename)
   int nbins;
 
   if ((fptr = fopen(filename, "r")) == NULL) {
-    ENZO_VFAIL("Error opening metal cooling table %s\n", filename)
+    ENZO_VFAIL_FMT("Error opening metal cooling table {}\n", filename)
   }
 
   // The second and third lines have the number of bins and temp/x_e
@@ -42,15 +42,17 @@ int ReadMetalCoolingRatios(char *filename)
 
   fgets(line, MAX_LINE_LENGTH, fptr);
   fgets(line, MAX_LINE_LENGTH, fptr);
-  if ((sscanf(line, "# %" ISYM" %" ISYM, &CoolData.MR_NumberOfTemperatureBins, 
-	      &CoolData.MR_NumberOfElectronFracBins)) != 2) {
+  if (line[0] != '#' ||
+      enzo::scan_values(line + 1, CoolData.MR_NumberOfTemperatureBins,
+			CoolData.MR_NumberOfElectronFracBins) != 2) {
     ENZO_FAIL("Error reading number of bins (line 2)\n");
   }
 
   fgets(line, MAX_LINE_LENGTH, fptr);
-  if ((sscanf(line, "# %" FSYM " %" FSYM " %" FSYM " %" FSYM, 
-	      &CoolData.MR_TemperatureStart, &CoolData.MR_TemperatureEnd,
-	      &CoolData.MR_ElectronFracStart, &CoolData.MR_ElectronFracEnd)) != 4) {
+  if (line[0] != '#' ||
+      enzo::scan_values(line + 1,
+			CoolData.MR_TemperatureStart, CoolData.MR_TemperatureEnd,
+			CoolData.MR_ElectronFracStart, CoolData.MR_ElectronFracEnd) != 4) {
     ENZO_FAIL("Error reading number of ranges (line 3)\n");
   }
 
@@ -76,20 +78,19 @@ int ReadMetalCoolingRatios(char *filename)
   for (ixe = 0; ixe < CoolData.MR_NumberOfElectronFracBins; ixe++) {
 
     // Throw away line that indicates electron fraction bin and value
-    fscanf(fptr, "%" FSYM, &dummy);
-    fscanf(fptr, "%" FSYM, &dummy);
+    enzo::fscan_values(fptr, dummy);
+    enzo::fscan_values(fptr, dummy);
     //fgets(line, MAX_LINE_LENGTH, fptr);
 
     for (itemp = 0; itemp < CoolData.MR_NumberOfTemperatureBins; itemp++) {
 
       // Throw away first column (temperature)
-      fscanf(fptr, "%" FSYM, &dummy);
+      enzo::fscan_values(fptr, dummy);
 
       // Read ratios
       for (icool = 0; icool < NUMBER_OF_COOLANTS; icool++, index++) {
-	if ((fscanf(fptr, "%" FSYM, &CoolData.metal_ratios[index])) == EOF) {
-	  ENZO_VFAIL("EOF reached at itemp = %" ISYM", ixe = %" ISYM", icool = %" ISYM"\n", 
-		  itemp, ixe, icool)
+	if (enzo::fscan_values(fptr, CoolData.metal_ratios[index]) != 1) {
+	  ENZO_VFAIL_FMT("EOF reached at itemp = {}, ixe = {}, icool = {}\n", itemp, ixe, icool)
 
 	}
       } // ENDFOR icool

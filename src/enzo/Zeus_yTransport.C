@@ -87,12 +87,8 @@ int Zeus_yTransport(float *d, float *e, float *u, float *v, float *w,
       for (j = js-2; j <= je+3; j++) {
 	f1[IDX(i,j,k)] = dstar[j]*ueff[j];
 	if (fabs(v[IDX(i,j,k)]) > 0.5*dy[j]/dt) {
-	  printf("yt problem 1: v=%" GSYM",%" GSYM",%" GSYM"  dstar=%" GSYM",%" GSYM",%" GSYM"  i,j,k=%" ISYM",%" ISYM",%" ISYM"\n",
-                 v[IDX(i,j-1,k)],v[IDX(i,j,k)],v[IDX(i,j+1,k)], 
-		 dstar[j-1], dstar[j],dstar[j+1],i,j,k);
-	  printf("  d=%" GSYM",%" GSYM",%" GSYM"  dy=%" GSYM",%" GSYM"   dt=%" GSYM"\n",
-		 d[IDX(i,j-1,k)],d[IDX(i,j,k)],d[IDX(i,j+1,k)],
-		 dy[j],dy[j+1],dt);
+	  enzo::print("yt problem 1: v={:g},{:g},{:g}  dstar={:g},{:g},{:g}  i,j,k={},{},{}\n", v[IDX(i,j-1,k)], v[IDX(i,j,k)], v[IDX(i,j+1,k)], dstar[j-1], dstar[j], dstar[j+1], i, j, k);
+	  enzo::print("  d={:g},{:g},{:g}  dy={:g},{:g}   dt={:g}\n", d[IDX(i,j-1,k)], d[IDX(i,j,k)], d[IDX(i,j+1,k)], dy[j], dy[j+1], dt);
 	}
       }
 
@@ -182,7 +178,7 @@ int Zeus_yTransport(float *d, float *e, float *u, float *v, float *w,
 	e[IDX(i,j,k)] = (e[IDX(i,j,k)]*d[IDX(i,j,k)] + dt*(f5[j] - f5[j+1])/dy[j])/dnew;
 
 	if (e[IDX(i,j,k)] <= 0.0 || dnew <= 0.0) {
-	  ENZO_VFAIL("zeus_y negative e or d error: d,e,dnew,dt=%" GSYM",%" GSYM",%" GSYM",%" GSYM"\n",d[IDX(i,j,k)],e[IDX(i,j,k)],dnew,dt)
+	  ENZO_VFAIL_FMT("zeus_y negative e or d error: d,e,dnew,dt={:g},{:g},{:g},{:g}\n", d[IDX(i,j,k)], e[IDX(i,j,k)], dnew, dt)
 	}
 
 	d[IDX(i,j,k)] = dnew;
@@ -195,11 +191,10 @@ int Zeus_yTransport(float *d, float *e, float *u, float *v, float *w,
 	v[IDX(i,j,k)] = v[IDX(i,j,k)]/(0.5*(d[IDX(i,j,k)] + d[IDX(i,j-1,k)]));
 
 	if (fabs(v[IDX(i,j,k)]) > dy[j]/dt) {
-	  printf("zeus_y uy error: i,j,k=%" ISYM",%" ISYM",%" ISYM"  ie,je,ke=%" ISYM",%" ISYM",%" ISYM"  dy,dt=%" GSYM",%" GSYM"\n", i,j,k,ie,je,ke,dy[j],dt);
-          printf("               : u,d,d=%" GSYM",%" GSYM"%" GSYM"\n", v[IDX(i,j,k)],d[IDX(i,j,k)],d[IDX(i,j-1,k)]);
+	  enzo::print("zeus_y uy error: i,j,k={},{},{}  ie,je,ke={},{},{}  dy,dt={:g},{:g}\n", i, j, k, ie, je, ke, dy[j], dt);
+          enzo::print("               : u,d,d={:g},{:g}{:g}\n", v[IDX(i,j,k)], d[IDX(i,j,k)], d[IDX(i,j-1,k)]);
 	  for (j1=0; j1 < jn; j1++)
-	    printf("%" ISYM" d,u,v,e,w,d-1,f2,u*,f1,uav=%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM",%" GSYM"\n", 
-		   j1, d[IDX(i,j1,k)],u[IDX(i,j1,k)],v[IDX(i,j1,k)], e[IDX(i,j1,k)],w[IDX(i,j1,k)],d[IDX(i,j1-1,k)], f2[j1],ustar[j1],f1[IDX(i,j1,k)],uavgi[j1]);
+	    enzo::print("{} d,u,v,e,w,d-1,f2,u*,f1,uav={:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g}\n", j1, d[IDX(i,j1,k)], u[IDX(i,j1,k)], v[IDX(i,j1,k)], e[IDX(i,j1,k)], w[IDX(i,j1,k)], d[IDX(i,j1-1,k)], f2[j1], ustar[j1], f1[IDX(i,j1,k)], uavgi[j1]);
 	  ENZO_FAIL("Velocity too fast!\n");
 	}
       }
@@ -260,15 +255,13 @@ int Zeus_yTransport(float *d, float *e, float *u, float *v, float *w,
 	u[IDX(i,j,k)] = u[IDX(i,j,k)]/(0.5*(d[IDX(i,j,k)] + d[IDX(im1,j,k)]));
 	w[IDX(i,j,k)] = w[IDX(i,j,k)]/(0.5*(d[IDX(i,j,k)] + d[IDX(i,j,km1)]));
 	if (fabs(u[IDX(i,j,k)]) > dy[j]/dt) {
-	  printf("zeus_y ux warning: i,j,k=%" ISYM",%" ISYM",%" ISYM"  ie,je,ke,im1 = %" ISYM",%" ISYM",%" ISYM",%" ISYM"\n",
-		 i,j,k,ie,je,ke,im1);
-	  printf("zeus_y ux warning: u,d,d-1=%" GSYM",%" GSYM",%" GSYM"\n", u[IDX(i,j,k)],d[IDX(i,j,k)],d[IDX(im1,j,k)]);
+	  enzo::print("zeus_y ux warning: i,j,k={},{},{}  ie,je,ke,im1 = {},{},{},{}\n", i, j, k, ie, je, ke, im1);
+	  enzo::print("zeus_y ux warning: u,d,d-1={:g},{:g},{:g}\n", u[IDX(i,j,k)], d[IDX(i,j,k)], d[IDX(im1,j,k)]);
 	}
 	if (fabs(w[IDX(i,j,k)]) > dy[j]/dt) {
 
-	  printf("zeus_y wx warning: i,j,k=%" ISYM",%" ISYM",%" ISYM"  ie,je,ke,km1 = %" ISYM",%" ISYM",%" ISYM",%" ISYM"\n",
-		 i,j,k,ie,je,ke,km1);
-	  printf("zeus_y wx warning: v,d,d-1=%" GSYM",%" GSYM",%" GSYM"\n", w[IDX(i,j,k)],d[IDX(i,j,k)],d[IDX(i,j,km1)]);
+	  enzo::print("zeus_y wx warning: i,j,k={},{},{}  ie,je,ke,km1 = {},{},{},{}\n", i, j, k, ie, je, ke, km1);
+	  enzo::print("zeus_y wx warning: v,d,d-1={:g},{:g},{:g}\n", w[IDX(i,j,k)], d[IDX(i,j,k)], d[IDX(i,j,km1)]);
 	}
       } // end: loop over j
     } // end: loop over i

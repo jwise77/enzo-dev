@@ -50,7 +50,7 @@ int MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
   HierarchyEntry **Grids;
   int NumberOfGrids;
   
-  fprintf(stdout, "Resetting magnetic fields at the start.\n");
+  enzo::print(stdout, "Resetting magnetic fields at the start.\n");
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY-1; level++) {
     

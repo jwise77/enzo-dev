@@ -133,7 +133,7 @@ int MHDSweepX(float **Prim, float **Flux3D, int GridDimension[],
       // compute FluxLine from U1 and Prim1
       if (MHDLine(Prim1, priml, primr, species, colors, 
 		  FluxLine, Xactivesize, dtdx, 'x', j, k, fallback) == FAIL) {
-	printf("MHDSweepX: MHDLine failed.\n");
+	enzo::print("MHDSweepX: MHDLine failed.\n");
 	return FAIL;
       }
 

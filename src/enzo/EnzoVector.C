@@ -321,15 +321,14 @@ EnzoVector* EnzoVector::clone(float **userdata) const
 int EnzoVector::write(const char *outfile, int species) const
 {
   if ((species<0) || (species >= Nspecies)) {
-    fprintf(stderr,"EnzoVector::write ERROR, illegal species %" ISYM"\n",
-	    species);
+    enzo::print(stderr, "EnzoVector::write ERROR, illegal species {}\n", species);
     ENZO_FAIL("EnzoVector::write error");
   }
 
   // append processor number to file name
   char *filename = new char[strlen(outfile)+7];
   char *tmp_str  = new char[6];
-  sprintf(tmp_str,"%" ISYM,MyProcessorNumber);
+  enzo::format_to_buf(tmp_str, 6, "{}", MyProcessorNumber);
   strcpy(filename, outfile);
   strcat(strcat(filename,"."),tmp_str);
   FILE *filePtr;
@@ -341,8 +340,7 @@ int EnzoVector::write(const char *outfile, int species) const
     for (int j=0; j<Nx1; j++)
       for (int i=0; i<Nx0; i++) {
 	idx = ((k+Ng2l)*x1len + j+Ng1l)*x0len + i+Ng0l;
-	fprintf(filePtr,"%" ISYM" %" ISYM" %" ISYM" %24.16g\n", 
-		i+1, j+1, k+1, data[species][idx]);
+	enzo::print(filePtr, "{} {} {} {:24.16g}\n", i+1, j+1, k+1, data[species][idx]);
       }
   fclose(filePtr);
   delete[] tmp_str;
@@ -355,15 +353,14 @@ int EnzoVector::write(const char *outfile, int species) const
 int EnzoVector::writeall(const char *outfile, int species) const
 {
   if ((species<0) || (species >= Nspecies)) {
-    fprintf(stderr,"EnzoVector::writeall ERROR, illegal species %" ISYM"\n",
-	    species);
+    enzo::print(stderr, "EnzoVector::writeall ERROR, illegal species {}\n", species);
     ENZO_FAIL("EnzoVector::writeall error");
   }
 
   // append processor number to file name
   char *filename = new char[strlen(outfile)+7];
   char *tmp_str  = new char[6];
-  sprintf(tmp_str,"%" ISYM,MyProcessorNumber);
+  enzo::format_to_buf(tmp_str, 6, "{}", MyProcessorNumber);
   strcpy(filename, outfile);
   strcat(strcat(filename,"."),tmp_str);
   FILE *filePtr;
@@ -376,8 +373,7 @@ int EnzoVector::writeall(const char *outfile, int species) const
     for (int j=0; j<x1len; j++)
       for (int i=0; i<x0len; i++) {
 	idx = (k*x1len + j)*x0len + i;
-	fprintf(filePtr,"%" ISYM" %" ISYM" %" ISYM" %24.16g\n", 
-		i+1, j+1, k+1, data[species][idx]);
+	enzo::print(filePtr, "{} {} {} {:24.16g}\n", i+1, j+1, k+1, data[species][idx]);
       }
   fclose(filePtr);
   delete[] tmp_str;
@@ -402,8 +398,7 @@ int EnzoVector::SetData(int species, float *NewPtr)
 {
   // check that species within range 
   if ((species < 0) || (species >= Nspecies)) {
-    fprintf(stderr,"EnzoVector::SetData ERROR, illegal species %" ISYM"\n",
-	    species);
+    enzo::print(stderr, "EnzoVector::SetData ERROR, illegal species {}\n", species);
     ENZO_FAIL("EnzoVector::SetData error");
   }
 
@@ -455,7 +450,7 @@ int EnzoVector::copy_component(EnzoVector *x, int c)
       (x->Nspecies != Nspecies)) 
     ENZO_FAIL("EnzoVector copy_component ERROR: vector sizes do not match");
   if ((c<0) || (c>=Nspecies)) {
-    fprintf(stderr,"copy_component ERROR: illegal component %" ISYM"\n",c);
+    enzo::print(stderr, "copy_component ERROR: illegal component {}\n", c);
     ENZO_FAIL("EnzoVector copy_component ERROR");
   }
   for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)  
@@ -510,7 +505,7 @@ int EnzoVector::axpy_component(float a, EnzoVector *x, int c)
       (x->Nspecies != Nspecies)) 
     ENZO_FAIL("EnzoVector axpy_component ERROR: vector sizes do not match");
   if ((c<0) || (c>=Nspecies)) {
-    fprintf(stderr,"axpy_component ERROR: illegal component %" ISYM"\n",c);
+    enzo::print(stderr, "axpy_component ERROR: illegal component {}\n", c);
     ENZO_FAIL("EnzoVector axpy_component ERROR");
   }
   for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)
@@ -524,7 +519,7 @@ int EnzoVector::axpy_component(float a, EnzoVector *x, int c)
 int EnzoVector::scale_component(int idat, float a)
 {
   if ((idat < 0) || (idat >= Nspecies)) {
-    fprintf(stderr,"scale_component error: illegal var = %" ISYM"\n",idat);
+    enzo::print(stderr, "scale_component error: illegal var = {}\n", idat);
     return -1.0;
   }
   for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)  
@@ -537,7 +532,7 @@ int EnzoVector::scale_component(int idat, float a)
 int EnzoVector::log_component(int idat)
 {
   if ((idat < 0) || (idat >= Nspecies)) {
-    fprintf(stderr,"log_component error: illegal var = %" ISYM"\n",idat);
+    enzo::print(stderr, "log_component error: illegal var = {}\n", idat);
     return -1.0;
   }
   for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)  
@@ -550,7 +545,7 @@ int EnzoVector::log_component(int idat)
 int EnzoVector::exp_component(int idat)
 {
   if ((idat < 0) || (idat >= Nspecies)) {
-    fprintf(stderr,"exp_component error: illegal var = %" ISYM"\n",idat);
+    enzo::print(stderr, "exp_component error: illegal var = {}\n", idat);
     return -1.0;
   }
   for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)  
@@ -597,7 +592,7 @@ int EnzoVector::addconst(float a)
 int EnzoVector::addconst_component(int idat, float a)
 {
   if ((idat < 0) || (idat >= Nspecies)) {
-    fprintf(stderr,"addconst_component error: illegal var = %" ISYM"\n",idat);
+    enzo::print(stderr, "addconst_component error: illegal var = {}\n", idat);
     return -1.0;
   }
   for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)  
@@ -797,7 +792,7 @@ float EnzoVector::dot(EnzoVector *x) const
       (x->Ng0l != Ng0l) || (x->Ng1l != Ng1l) || (x->Ng2l != Ng2l) ||
       (x->Ng0r != Ng0r) || (x->Ng1r != Ng1r) || (x->Ng2r != Ng2r) || 
       (x->Nspecies != Nspecies)) {
-    fprintf(stderr,"EnzoVector dot ERROR: vector sizes do not match\n");
+    enzo::print(stderr, "EnzoVector dot ERROR: vector sizes do not match\n");
     return 0.0;
   }
   float sum=0.0, gsum;
@@ -863,7 +858,7 @@ float EnzoVector::rmsnorm() const
 float EnzoVector::rmsnorm_component(int idat) const
 {
   if ((idat < 0) || (idat >= Nspecies)) {
-    fprintf(stderr,"rmsnorm_component error: illegal var = %" ISYM"\n",idat);
+    enzo::print(stderr, "rmsnorm_component error: illegal var = {}\n", idat);
     return -1.0;
   }
   float sum=0.0, gsum;
@@ -908,7 +903,7 @@ float EnzoVector::wl2norm(EnzoVector *w) const
       (w->Ng0l != Ng0l) || (w->Ng1l != Ng1l) || (w->Ng2l != Ng2l) ||
       (w->Ng0r != Ng0r) || (w->Ng1r != Ng1r) || (w->Ng2r != Ng2r) || 
       (w->Nspecies != Nspecies)) {
-    fprintf(stderr,"EnzoVector wl2norm ERROR: vector sizes do not match\n");
+    enzo::print(stderr, "EnzoVector wl2norm ERROR: vector sizes do not match\n");
     return 0.0;
   }
 
@@ -1004,7 +999,7 @@ float EnzoVector::infnorm() const
 float EnzoVector::infnorm_component(int var) const
 {
   if ((var < 0) || (var >= Nspecies)) {
-    fprintf(stderr,"infnorm_component error: illegal var = %" ISYM"\n",var);
+    enzo::print(stderr, "infnorm_component error: illegal var = {}\n", var);
     return -1.0;
   }
 
@@ -1039,7 +1034,7 @@ float EnzoVector::infnorm_component(int var) const
 float EnzoVector::relative_difference(float *x, int var) const
 {
   if ((var < 0) || (var >= Nspecies)) {
-    fprintf(stderr,"relative_difference error: illegal var = %" ISYM"\n",var);
+    enzo::print(stderr, "relative_difference error: illegal var = {}\n", var);
     return -1.0;
   }
 
@@ -1077,7 +1072,7 @@ float EnzoVector::relative_difference(float *x, int var) const
 float EnzoVector::relative_vol_difference(float *x, int var) const
 {
   if ((var < 0) || (var >= Nspecies)) {
-    fprintf(stderr,"relative_vol_difference error: illegal var = %" ISYM"\n",var);
+    enzo::print(stderr, "relative_vol_difference error: illegal var = {}\n", var);
     return -1.0;
   }
 

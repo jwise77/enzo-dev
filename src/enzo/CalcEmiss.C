@@ -193,7 +193,7 @@ int CalcEmiss(int *nx, int *ny, int *nz,
 	  }
 	}
 	else {
-	  printf("warning star particle out of grid in C %" ISYM", %" ISYM", %" ISYM" \n", i, j, k);
+	  enzo::print("warning star particle out of grid in C {}, {}, {} \n", i, j, k);
 	}
 
       }

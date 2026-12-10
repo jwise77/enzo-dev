@@ -381,7 +381,7 @@ int ActiveParticleType_SmartStar::AfterEvolveLevel(
       ParticleList.clear();
       
       if (debug)
-        printf("Number of particles after merging: %" ISYM"\n",NumberOfMergedParticles);
+        enzo::print("Number of particles after merging: {}\n", NumberOfMergedParticles);
       
       /* Assign local particles to grids */
       

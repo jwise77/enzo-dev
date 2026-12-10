@@ -87,16 +87,16 @@ int ActiveParticleType::ReadDataset(int ndims, hsize_t *dims, const char *name,
   if( file_dsp_id == h5_error ){ENZO_FAIL("Error creating file dataspace");}
 
   dset_id =  H5Dopen(group, name);
-  if( dset_id == h5_error )ENZO_VFAIL("Error opening %s", name)
+  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error opening {}", name)
 
   H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) read_to);
-  if( dset_id == h5_error )ENZO_VFAIL("Error reading %s", name)
+  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error reading {}", name)
 
   H5Sclose(file_dsp_id);
-  if( dset_id == h5_error )ENZO_VFAIL("Error closing dataspace %s", name)
+  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error closing dataspace {}", name)
 
   H5Dclose(dset_id);
-  if( dset_id == h5_error )ENZO_VFAIL("Error closing %s", name)
+  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error closing {}", name)
 
   return SUCCESS;
 }
@@ -112,24 +112,24 @@ int ActiveParticleType::WriteDataset(int ndims, hsize_t *dims, const char *name,
 
   file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);
   if( file_dsp_id == h5_error )
-    ENZO_VFAIL("Error creating dataspace for %s", name)
+    ENZO_VFAIL_FMT("Error creating dataspace for {}", name)
 
   dset_id =  H5Dcreate(group, name, data_type, file_dsp_id, H5P_DEFAULT);
   if( dset_id == h5_error )
-    ENZO_VFAIL("Error creating dataset %s", name)
+    ENZO_VFAIL_FMT("Error creating dataset {}", name)
 
   h5_status = H5Dwrite(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT,
 		       (VOIDP) data);
   if( h5_status == h5_error )
-    ENZO_VFAIL("Error writing dataset %s", name)
+    ENZO_VFAIL_FMT("Error writing dataset {}", name)
 
   h5_status = H5Sclose(file_dsp_id);
   if( h5_status == h5_error )
-    ENZO_VFAIL("Error closing dataspace %s", name)
+    ENZO_VFAIL_FMT("Error closing dataspace {}", name)
 
   h5_status = H5Dclose(dset_id);
   if( h5_status == h5_error )
-    ENZO_VFAIL("Error closing dataset %s", name)
+    ENZO_VFAIL_FMT("Error closing dataset {}", name)
 
   return SUCCESS;
 }

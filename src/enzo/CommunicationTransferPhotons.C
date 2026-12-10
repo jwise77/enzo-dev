@@ -248,9 +248,7 @@ int CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
 //	     SendList[ToProc][ToCount].buffer.SuperSourceID,
 //	     SendList[ToProc][ToCount].buffer.Photons);
       if (DEBUG > 1)
-	printf("CTPh(P%" ISYM"): Photon %" ISYM" (=>P%" ISYM") :: lvl %" ISYM", grid %" ISYM", L = %" GSYM"\n",
-	       MyProcessorNumber, ToCount, ToProc, TempLevel, TempGridNum,
-	       SendList[ToProc][ToCount].buffer.Photons);
+	enzo::print("CTPh(P{}): Photon {} (=>P{}) :: lvl {}, grid {}, L = {:g}\n", MyProcessorNumber, ToCount, ToProc, TempLevel, TempGridNum, SendList[ToProc][ToCount].buffer.Photons);
 
     }  /* ENDELSE different processor */
 
@@ -268,11 +266,9 @@ int CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
   if (DEBUG) {
     for (proc = 0; proc < NumberOfProcessors; proc++)
       if (PhotonCounter[proc])
-	printf("CTPh(P%" ISYM"): Packed %" ISYM" photons into COMM buffer #%" ISYM".\n", 
-	       MyProcessorNumber, PhotonCounter[proc], proc);
+	enzo::print("CTPh(P{}): Packed {} photons into COMM buffer #{}.\n", MyProcessorNumber, PhotonCounter[proc], proc);
     if (localCounter)
-      printf("CTPh(P%" ISYM"): Transferred %" ISYM" photons locally.\n", 
-	     MyProcessorNumber, localCounter);  
+      enzo::print("CTPh(P{}): Transferred {} photons locally.\n", MyProcessorNumber, localCounter);  
   }
 
   /* Now that we're done reading the photon move list, delete it */
@@ -322,8 +318,7 @@ int CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
       //tag = MPI_PHOTONGROUP_TAG*10 + nPhoton[proc];
       tag = MPI_PHOTONGROUP_TAG;
       if (DEBUG && NumberOfMessages > 0)
-	printf("CTPh(P%" ISYM "): Sending %" ISYM " photons to P%" ISYM " (%" ISYM " messages, TAG=%d)\n", 
-	       MyProcessorNumber, nPhoton[proc], proc, NumberOfMessages, tag);
+	enzo::print("CTPh(P{}): Sending {} photons to P{} ({} messages, TAG={})\n", MyProcessorNumber, nPhoton[proc], proc, NumberOfMessages, tag);
       for (i = 0; i < NumberOfMessages; i++) {
 	Offset = i*PHOTON_BUFFER_SIZE;
 	Size = (i < NumberOfMessages-1) ? PHOTON_BUFFER_SIZE : (nPhoton[proc]-Offset);

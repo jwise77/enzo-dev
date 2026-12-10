@@ -45,7 +45,7 @@ static const double inv_halfpi=0.6366197723675813430755350534900574;
 static void util_fail_ (const char *file, int line, const char *func,
   const char *msg)
   {
-  fprintf(stderr,"%s, %" ISYM " (%s):\n%s\n",file,line,func,msg);
+  enzo::print(stderr, "{}, {} ({}):\n{}\n", file, line, func, msg);
   exit(1);
   }
 
@@ -948,9 +948,7 @@ static void setCoordSysHP(char coordsys,char *coordsys9)
   else if (coordsys=='E')
     strcpy (coordsys9,"E       ");
   else if ((coordsys!='C')&&(coordsys!='Q'))
-    fprintf(stderr, "%s (%" ISYM "): System Cordinates are not correct"
-                    "(Galactic,Ecliptic,Celestial=Equatorial). "
-                    " Celestial system was set.\n", __FILE__, __LINE__);
+    enzo::print(stderr, "{} ({}): System Cordinates are not correct(Galactic,Ecliptic,Celestial=Equatorial).  Celestial system was set.\n", __FILE__, __LINE__);
   }
 
 float *read_healpix_map(const char *infile, long *nside, char *coordsys,
@@ -984,14 +982,12 @@ float *read_healpix_map(const char *infile, long *nside, char *coordsys,
   UTIL_ASSERT((npix%naxis[1])==0,"Problem with npix.");
 
   if (fits_read_key(fptr, TSTRING, "COORDSYS",coordsys, NULL, &status)) {
-    fprintf(stderr, "WARNING: Could not find %s keyword in in file %s\n",
-            "COORDSYS",infile);
+    enzo::print(stderr, "WARNING: Could not find {} keyword in in file {}\n", "COORDSYS", infile);
     status = 0;
   }
 
   if (fits_read_key(fptr, TSTRING, "ORDERING", ordering, NULL, &status)) {
-    fprintf(stderr, "WARNING: Could not find %s keyword in in file %s\n",
-            "ORDERING",infile);
+    enzo::print(stderr, "WARNING: Could not find {} keyword in in file {}\n", "ORDERING", infile);
     status = 0;
   }
 

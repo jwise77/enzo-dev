@@ -36,18 +36,16 @@ int ExternalBoundary::SetShockPoolBoundary(FLOAT time)
 {
 
 	if( MyProcessorNumber == ROOT_PROCESSOR ){
-	  fprintf(stderr,"ShockPoolAngle = %" GSYM"\n",ShockPoolAngle);
-	  fprintf(stderr,"ShockPoolShockSpeed = %" GSYM"\n",ShockPoolShockSpeed);
+	  enzo::print(stderr, "ShockPoolAngle = {:g}\n", ShockPoolAngle);
+	  enzo::print(stderr, "ShockPoolShockSpeed = {:g}\n", ShockPoolShockSpeed);
 
-	  fprintf(stderr,"ShockPoolShockDensity = %" GSYM"\n",ShockPoolShockDensity);
-	  fprintf(stderr,"ShockPoolShockTotalEnergy = %" GSYM"\n",ShockPoolShockTotalEnergy);
-	  fprintf(stderr,"ShockPoolShockVelocity = %" GSYM", %" GSYM", %" GSYM"\n",
-			ShockPoolShockVelocity[0],ShockPoolShockVelocity[1], ShockPoolShockVelocity[2]);
+	  enzo::print(stderr, "ShockPoolShockDensity = {:g}\n", ShockPoolShockDensity);
+	  enzo::print(stderr, "ShockPoolShockTotalEnergy = {:g}\n", ShockPoolShockTotalEnergy);
+	  enzo::print(stderr, "ShockPoolShockVelocity = {:g}, {:g}, {:g}\n", ShockPoolShockVelocity[0], ShockPoolShockVelocity[1], ShockPoolShockVelocity[2]);
 
-	  fprintf(stderr,"ShockPoolDensity = %" GSYM"\n",ShockPoolDensity);
-	  fprintf(stderr,"ShockPoolTotalEnergy = %" GSYM"\n",ShockPoolTotalEnergy);
-	  fprintf(stderr,"ShockPoolVelocity = %" GSYM", %" GSYM", %" GSYM"\n",
-			ShockPoolVelocity[0],ShockPoolVelocity[1],ShockPoolVelocity[2]);
+	  enzo::print(stderr, "ShockPoolDensity = {:g}\n", ShockPoolDensity);
+	  enzo::print(stderr, "ShockPoolTotalEnergy = {:g}\n", ShockPoolTotalEnergy);
+	  enzo::print(stderr, "ShockPoolVelocity = {:g}, {:g}, {:g}\n", ShockPoolVelocity[0], ShockPoolVelocity[1], ShockPoolVelocity[2]);
 	} // end if
 
   /* declarations */

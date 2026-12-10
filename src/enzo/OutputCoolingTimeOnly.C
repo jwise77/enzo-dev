@@ -61,8 +61,7 @@ int OutputCoolingTimeOnly(char *ParameterFile,
 
   if (OutputCoolingTime == TRUE) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      printf("OutputCoolingTime is already on.  "
-	     "Change to 0 in %s to recompute.\n", ParameterFile);
+      enzo::print("OutputCoolingTime is already on.  Change to 0 in {} to recompute.\n", ParameterFile);
     return SUCCESS;
   }
 
@@ -102,7 +101,7 @@ int OutputCoolingTimeOnly(char *ParameterFile,
   FILE *fptr;
 
   if ((fptr = fopen(ParameterFile, "r")) == NULL) {
-    ENZO_VFAIL("Error opening ParameterFile %s\n", ParameterFile)
+    ENZO_VFAIL_FMT("Error opening ParameterFile {}\n", ParameterFile)
   }
 
   RadiativeTransferReadParameters(fptr);

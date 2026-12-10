@@ -38,10 +38,10 @@ int ExternalBoundary::Prepare(grid *TopGrid)
     TopGrid->NumberOfBaryonFields = 0; /* bad kludge! */
  
   if (debug) {
-    printf("ExtBndry: BoundaryRank = %" ISYM"\n", BoundaryRank);
-    printf("ExtBndry: GridDimension = ");
+    enzo::print("ExtBndry: BoundaryRank = {}\n", BoundaryRank);
+    enzo::print("ExtBndry: GridDimension = ");
     WriteListOfInts(stdout, BoundaryRank, TopGrid->GridDimension);
-    printf("ExtBndry: NumberOfBaryonFields = %" ISYM"\n", NumberOfBaryonFields);
+    enzo::print("ExtBndry: NumberOfBaryonFields = {}\n", NumberOfBaryonFields);
   }
  
   int size = 1;
