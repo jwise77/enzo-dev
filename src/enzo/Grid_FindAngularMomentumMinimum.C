@@ -21,18 +21,18 @@
 #include "Hierarchy.h"
 #include "phys_constants.h"
 
-float grid::FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, int DensNum, int Vel1Num,
+Real grid::FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, int DensNum, int Vel1Num,
 				       int Vel2Num, int Vel3Num)
 {
 
   int i = 0, j = 0, k = 0;
   FLOAT pos[3];
   FLOAT dx = CellWidth[0][0];
-  float AngularMinimum = 1e20;
+  Real AngularMinimum = 1e20;
   int index = 0;
-  float* velx = BaryonField[Vel1Num];
-  float* vely = BaryonField[Vel2Num];
-  float* velz = BaryonField[Vel3Num];
+  Real* velx = BaryonField[Vel1Num];
+  Real* vely = BaryonField[Vel2Num];
+  Real* velz = BaryonField[Vel3Num];
   FLOAT AngularMomentum[3] = {0.0, 0.0, 0.0};
   double rhocell = 0.0, mcell = 0.0;
   double CellVolume = dx*dx*dx;

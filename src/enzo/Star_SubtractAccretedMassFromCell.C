@@ -34,9 +34,9 @@
 
 int FindField(int field, int farray[], int numfields);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int Star::SubtractAccretedMassFromCell(void)
 {
@@ -50,7 +50,7 @@ int Star::SubtractAccretedMassFromCell(void)
   int dim, igrid[MAX_DIMENSION], index;
   FLOAT time = CurrentGrid->Time;
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, time);
 
@@ -94,9 +94,9 @@ int Star::SubtractAccretedMassFromCell(void)
      igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
      igrid[0] + CurrentGrid->GridStartIndex[0];
 
-  float MassConversion = (float) (pow(LengthUnits * CurrentGrid->CellWidth[0][0], 3.0)
+  Real MassConversion = (Real) (pow(LengthUnits * CurrentGrid->CellWidth[0][0], 3.0)
 				  * double(DensityUnits));
-  float ugrid, vgrid, wgrid, denssink, usink, vsink, wsink, drho;
+  Real ugrid, vgrid, wgrid, denssink, usink, vsink, wsink, drho;
   double OldDensity, NewDensity, factor;
 
 
@@ -106,7 +106,7 @@ int Star::SubtractAccretedMassFromCell(void)
   NewDensity = OldDensity - this->DeltaMass / MassConversion;  
   factor = NewDensity / OldDensity;
 
-  denssink  = (float(this->Mass) - this->DeltaMass) / MassConversion; //check below
+  denssink  = (Real(this->Mass) - this->DeltaMass) / MassConversion; //check below
   usink     = this->vel[0];
   vsink     = this->vel[1];
   wsink     = this->vel[2];

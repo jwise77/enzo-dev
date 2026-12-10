@@ -26,12 +26,12 @@
 #include "phys_constants.h"
 
 
-float gFLDProblem::RadiationSpectrum(float nu)
+Real gFLDProblem::RadiationSpectrum(Real nu)
 {
 
   // set necessary constants
-  float nu0 = hnu0_HI*erg_eV/h_planck;     // ionization threshold of Hydrogen (hz)
-  float sigma;
+  Real nu0 = hnu0_HI*erg_eV/h_planck;     // ionization threshold of Hydrogen (hz)
+  Real sigma;
 
   // check that frequency is within the allowed range
   if (nu < nu0) {

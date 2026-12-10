@@ -26,7 +26,7 @@
 #include "CosmologyParameters.h"
 
 int grid::RadiativeTransferH2II(PhotonPackageEntry **PP, int cellindex, 
-				float tau, FLOAT photonrate, float geo_correction,
+				Real tau, FLOAT photonrate, Real geo_correction,
 				int kdissH2IINum)
 {
   FLOAT dPH2II = 0.0;

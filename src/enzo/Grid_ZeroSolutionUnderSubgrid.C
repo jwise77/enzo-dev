@@ -26,7 +26,7 @@
  
  
 int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
-				   float Value, int AllProcessors,
+				   Real Value, int AllProcessors,
 				   int IncludeGhostZones)
 {
  
@@ -62,7 +62,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
        enzo::print("ZeroSUS - Unigrid: {}\n", Unigrid);
        enzo::print("ZeroSUS - ProblemType: {}\n", ProblemType);
        enzo::print("ZeroSUS - NumberOfBaryonFields: {}\n", NumberOfBaryonFields);
-       enzo::print("ZeroSUS - Zero field size: {}\n", (int) (size*sizeof(float)));
+       enzo::print("ZeroSUS - Zero field size: {}\n", (int) (size*sizeof(Real)));
        enzo::print("ZeroSUS - CAUTION - allocating bogus BaryonField size = 1\n");
        size = 1;
     }
@@ -73,7 +73,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
 //       printf("ZeroSUS - Zero field size: %" ISYM"\n", (int) (size*sizeof(float)));
 //    }
  
-    BaryonField[NumberOfBaryonFields] = new float[size];
+    BaryonField[NumberOfBaryonFields] = new Real[size];
     for (i = 0; i < size; i++)
       BaryonField[NumberOfBaryonFields][i] = 0.0;
     return SUCCESS;

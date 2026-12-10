@@ -75,7 +75,7 @@ int grid::FlagCellsToAvoidRefinementRegion(int level)
      So we go though each cell, calculate its center, and if it is within the
      avoid refinement region, we unflag it. */
 
-  float half_dx = 0.5 * CellWidth[0][0];
+  Real half_dx = 0.5 * CellWidth[0][0];
   
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     zpos = CellLeftEdge[2][k] + half_dx;

@@ -67,9 +67,9 @@ public:
 
   PINT   ReturnID(void) { return Identifier; };
   double ReturnMass(void) { return Mass; };
-  float ReturnBirthTime(void) { return BirthTime; };
-  float ReturnDynamicalTime(void) { return DynamicalTime; };
-  float ReturnMetallicity(void) { return Metallicity; };
+  Real ReturnBirthTime(void) { return BirthTime; };
+  Real ReturnDynamicalTime(void) { return DynamicalTime; };
+  Real ReturnMetallicity(void) { return Metallicity; };
   int   ReturnType(void) { return type; };
   int   ReturnLevel(void) { return level; };
   int   ReturnGridID(void) { return GridID; };
@@ -84,25 +84,25 @@ public:
   void  AssignCurrentGrid(grid *a) { this->CurrentGrid = a; };
   void  AddMass(double dM) { Mass += dM; };
   void  AdjustMassByFactor(double factor) { Mass *= factor; };
-  void  AdjustVelocity(float VelocityIncrement[]);
-  void  SetVelocity(float NewVelocity[]);
+  void  AdjustVelocity(Real VelocityIncrement[]);
+  void  SetVelocity(Real NewVelocity[]);
   void  SetPosition(FLOAT NewPosition[]);
   void  SetPositionPeriod(FLOAT period[]);
 
   FLOAT *ReturnPosition(void) { return pos; };
-  float *ReturnVelocity(void) { return vel; };
-  float ReturnMomentum(int dim) { return Mass*vel[dim]; };
+  Real *ReturnVelocity(void) { return vel; };
+  Real ReturnMomentum(int dim) { return Mass*vel[dim]; };
   void   ConvertMassToSolar(void);
   void   Merge(ActiveParticleType *a);
-  float Separation(ActiveParticleType *a);
-  float Separation2(ActiveParticleType *a);
-  float RelativeVelocity2(ActiveParticleType *a);
+  Real Separation(ActiveParticleType *a);
+  Real Separation2(ActiveParticleType *a);
+  Real RelativeVelocity2(ActiveParticleType *a);
   void  UpdatePositionVelocity(void);
   void  MirrorToParticle(void);
   void  CopyFromParticle(grid *_grid, int _id, int _level);
   int   DisableParticle(LevelHierarchyEntry *LevelArray[], int NewProcessorNumber);
   int   SphereContained(LevelHierarchyEntry *LevelArray[], int level,
-			float Radius);
+			Real Radius);
   void  PrintInfo(void);
   bool  ShouldDelete(void);
   //void  ActivateNewStar(FLOAT Time, float Timestep);
@@ -123,11 +123,11 @@ public:
 protected:
   grid *CurrentGrid;
   FLOAT	pos[MAX_DIMENSION];
-  float vel[MAX_DIMENSION];
+  Real vel[MAX_DIMENSION];
   double Mass;
-  float BirthTime;
-  float DynamicalTime;
-  float Metallicity;
+  Real BirthTime;
+  Real DynamicalTime;
+  Real Metallicity;
   PINT Identifier;
   int level;
   int GridID;
@@ -327,17 +327,17 @@ struct ActiveParticleFormationData {
    * formation routines gets placed. Things like fractional h2, dark
    * matter density, etc etc. Anything that's derived.  It's okay to
    * add to this.  */
-  float *DarkMatterDensity;
-  float *H2Fraction;
-  float *CoolingTime;
-  float *CoolingRate;
-  float *Temperature;
-  float *TotalMetals;
-  float DensityUnits;
-  float LengthUnits;
-  float TemperatureUnits;
-  float TimeUnits;
-  float VelocityUnits;
+  Real *DarkMatterDensity;
+  Real *H2Fraction;
+  Real *CoolingTime;
+  Real *CoolingRate;
+  Real *Temperature;
+  Real *TotalMetals;
+  Real DensityUnits;
+  Real LengthUnits;
+  Real TemperatureUnits;
+  Real TimeUnits;
+  Real VelocityUnits;
   double MassUnits;
   int DensNum;
   int Vel1Num;
@@ -739,7 +739,7 @@ public:
                          const std::string name, hid_t node),
    int (*read_particles)(ActiveParticleList<ActiveParticleType> &particles, int &offset, const
                          std::string name, hid_t node),
-   int (*reset_acceleration)(float *ActiveParticleAcceleration),
+   int (*reset_acceleration)(Real *ActiveParticleAcceleration),
    int (create_particle)(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
 			 int particle_index),
    ActiveParticleType *particle)
@@ -794,7 +794,7 @@ public:
   int (*DepositMass)(HierarchyEntry *Grids[], TopGridData *MetaData,
 		     int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
 		     int ThisLevel, int ActiveParticleID);
-  int (*ResetAcceleration)(float *ActiveParticleAcceleration);
+  int (*ResetAcceleration)(Real *ActiveParticleAcceleration);
   int (*CreateParticle)(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
 			int particle_index);
   int (*SetFlaggingField)(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[], int ActiveParticleID);

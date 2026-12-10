@@ -28,16 +28,16 @@
 #include "EOS.h"
 #include "hydro_rk/SuperNova.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int FindField(int field, int farray[], int numfields);
 
 void mt_init(unsigned_int seed);
 unsigned_long_int mt_random();
 
-int grid::MHDSourceTerms(float **dU, float min_coeff)
+int grid::MHDSourceTerms(Real **dU, Real min_coeff)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
@@ -69,7 +69,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
     FLOAT dtdx = coef*dtFixed/CellWidth[0][0]/a,
       dtdy = (GridRank > 1) ? coef*dtFixed/CellWidth[1][0]/a : 0.0,
       dtdz = (GridRank > 2) ? coef*dtFixed/CellWidth[2][0]/a : 0.0;
-    float rho, eint, p, divVdt, h, cs, dpdrho, dpde;
+    Real rho, eint, p, divVdt, h, cs, dpdrho, dpde;
     int n = 0;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -97,10 +97,10 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
   if (CRModel){
 
     int igrid, ip1, im1, jp1, jm1, kp1, km1;
-    float coef = 0.5;
-    float dtdx = coef*dtFixed/CellWidth[0][0]/a;
-    float dtdy = (GridRank > 1) ? coef*dtFixed/CellWidth[1][0]/a : 0.0;
-    float dtdz = (GridRank > 2) ? coef*dtFixed/CellWidth[2][0]/a : 0.0;
+    Real coef = 0.5;
+    Real dtdx = coef*dtFixed/CellWidth[0][0]/a;
+    Real dtdy = (GridRank > 1) ? coef*dtFixed/CellWidth[1][0]/a : 0.0;
+    Real dtdz = (GridRank > 2) ? coef*dtFixed/CellWidth[2][0]/a : 0.0;
 
     FLOAT divVdt, dtdEcrdx, dtdEcrdy, dtdEcrdz, dHeatCR, rho, inv_sqrt_rho;
     FLOAT va_x, va_y, va_z;
@@ -161,7 +161,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
   }
 
   if (Coordinate == Cylindrical) {
-    float rho, etot, eint, vx, vy, vz, v2, h, cs, p, dpdrho, dpde, Bx, By, Bz, B2;
+    Real rho, etot, eint, vx, vy, vz, v2, h, cs, p, dpdrho, dpde, Bx, By, Bz, B2;
     FLOAT x, dtxinv;
     int n = 0, igrid;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -201,8 +201,8 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 
   if (UseConstantAcceleration) {
     int igrid;
-    float rho, gx, gy, gz;
-    float vx, vy, vz;
+    Real rho, gx, gy, gz;
+    Real vx, vy, vz;
     int n = 0;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -231,8 +231,8 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 
   if ((UseGasDrag != 0) && (GasDragCoefficient != 0.)) {
     int igrid;
-    float rho;
-    float vx, vy, vz;
+    Real rho;
+    Real vx, vy, vz;
     int n = 0;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -261,8 +261,8 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 
   if ((SelfGravity) || ExternalGravity || UniformGravity || PointSourceGravity) {
     int igrid;
-    float rho, gx, gy, gz;
-    float vx, vy, vz;
+    Real rho, gx, gy, gz;
+    Real vx, vy, vz;
     int n = 0;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -292,7 +292,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
   if (ComovingCoordinates == 1) { // add some B related cosmological expansion terms here
 
     int igrid;
-    float coef=0.;
+    Real coef=0.;
     int n = 0;
     coef = -0.5*dadt/a;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -328,7 +328,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
       return FAIL;
     }
     int igrid;
-    float drivex, drivey, drivez, vx, vy, vz, rho;
+    Real drivex, drivey, drivez, vx, vy, vz, rho;
     int n = 0;
     
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -420,9 +420,9 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 
 
  int igrid;
-    float rho;
+    Real rho;
     FLOAT xPos[3];
-    float vels[3]; 
+    Real vels[3]; 
     int n = 0;
 
     int iden=FindField(Density, FieldType, NumberOfBaryonFields);
@@ -433,12 +433,12 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
  
     int indexNumbers[3]={iS1,iS2,iS3};
 
-    float A[3]={0,0,0};//Omega
+    Real A[3]={0,0,0};//Omega
     A[ShearingOtherDirection]=AngularVelocity;
     
-    float lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
-    float lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
-    float lengthz;
+    Real lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
+    Real lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
+    Real lengthz;
     if (GridRank==3) lengthz=DomainRightEdge[2]-DomainLeftEdge[2];
     else lengthz=0.0;
     
@@ -484,8 +484,8 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
  
     int n, active_x, active_y, center_i, center_j, center_k, num_sn_cells_x, num_sn_cells_y, num_sn_cells_z; 
     snsf_source_terms S;
-    float dx, dy, dz;
-    float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+    Real dx, dy, dz;
+    Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
 
     if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
                &VelocityUnits, Time) == FAIL){
@@ -494,7 +494,7 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
     }
 
     // Converting radius from parsecs to cm, then internal units   
-    float sn_radius = MagneticSupernovaRadius * pc_cm / LengthUnits;
+    Real sn_radius = MagneticSupernovaRadius * pc_cm / LengthUnits;
 
     active_x = GridDimension[0] - 2*NumberOfGhostZones; 
     active_y = GridDimension[1] - 2*NumberOfGhostZones;
@@ -523,9 +523,9 @@ int grid::MHDSourceTerms(float **dU, float min_coeff)
 		(j >= GridStartIndex[1]) && (j <= GridEndIndex[1]) &&
 		(i >= GridStartIndex[0]) && (i <= GridEndIndex[0])){
 	      
-	      dx = CellWidth[0][0] * (float)(i-center_i); 
-	      dy = CellWidth[1][0] * (float)(j-center_j);
-	      dz = CellWidth[2][0] * (float)(k-center_k);
+	      dx = CellWidth[0][0] * (Real)(i-center_i); 
+	      dy = CellWidth[1][0] * (Real)(j-center_j);
+	      dz = CellWidth[2][0] * (Real)(k-center_k);
 	 
 	      S = current_sn->getSourceTerms(dx, dy, dz, Time);
 	    

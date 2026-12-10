@@ -27,11 +27,11 @@
 #include "phys_constants.h"
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int Star::CalculateMassAccretion(float &BondiRadius, float &density)
+int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 {
 
   if ((this->type != BlackHole && this->type != MBH) || 
@@ -47,7 +47,7 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
   if (time <= 0)
     time = CurrentGrid->Time - CurrentGrid->dtFixed;
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, time);
@@ -74,9 +74,9 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
     }
 
   int igrid[MAX_DIMENSION], dim, index, size = 1;
-  float c_s, mu, number_density, old_mass, mdot;
-  float mdot_original = 0.0, mdot_Edd;
-  float *temperature, v_rel;
+  Real c_s, mu, number_density, old_mass, mdot;
+  Real mdot_original = 0.0, mdot_Edd;
+  Real *temperature, v_rel;
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= CurrentGrid->GridDimension[dim];
@@ -84,7 +84,7 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
 			CurrentGrid->CellWidth[0][0]);
   }
 
-  temperature = new float[size];
+  temperature = new Real[size];
   if (CurrentGrid->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in ComputeTemperatureField.\n");
   }
@@ -121,7 +121,7 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
     }
 
     c_s = sqrt(Gamma * kboltz * temperature[index] / (mu * mh));
-    old_mass = (float)(this->Mass);
+    old_mass = (Real)(this->Mass);
 
     // Calculate gas relative velocity (cm/s)
     v_rel = 0.0;
@@ -139,7 +139,7 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
 
     this->naccretions = 1;
     if (this->accretion_rate == NULL) {
-      this->accretion_rate = new float[naccretions];
+      this->accretion_rate = new Real[naccretions];
       this->accretion_time = new FLOAT[naccretions];
     }
     this->accretion_rate[0] = mdot;
@@ -219,7 +219,7 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
 
     c_s = sqrt(Gamma * kboltz * temperature[index] / (mu * mh));
 
-    old_mass = (float)(this->Mass);
+    old_mass = (Real)(this->Mass);
 
     // Calculate accretion rate in SolarMass/s
     mdot = 4.0 * PI * GravConst*GravConst * (old_mass * old_mass * SolarMass) * 
@@ -264,7 +264,7 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
 	ENZO_FAIL("Devised only for three dimension.");
 
       double vorticity;
-      float curl_x, curl_y, curl_z;
+      Real curl_x, curl_y, curl_z;
       int index_yp1, index_ym1, index_zp1, index_zm1;
       FLOAT dx = CurrentGrid->CellWidth[0][0], 
 	dy = CurrentGrid->CellWidth[1][0], 
@@ -287,13 +287,13 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
 	 igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
 	igrid[0] + CurrentGrid->GridStartIndex[0];      
       curl_x = 
-	float((0.5*(CurrentGrid->BaryonField[Vel3Num][index_yp1] - CurrentGrid->BaryonField[Vel3Num][index_ym1])/dy -
+	Real((0.5*(CurrentGrid->BaryonField[Vel3Num][index_yp1] - CurrentGrid->BaryonField[Vel3Num][index_ym1])/dy -
 	       0.5*(CurrentGrid->BaryonField[Vel2Num][index_zp1] - CurrentGrid->BaryonField[Vel2Num][index_zm1])/dz));
       curl_y = 
-	float((0.5*(CurrentGrid->BaryonField[Vel1Num][index_zp1] - CurrentGrid->BaryonField[Vel1Num][index_zm1])/dz -
+	Real((0.5*(CurrentGrid->BaryonField[Vel1Num][index_zp1] - CurrentGrid->BaryonField[Vel1Num][index_zm1])/dz -
 	       0.5*(CurrentGrid->BaryonField[Vel3Num][index+1] - CurrentGrid->BaryonField[Vel3Num][index-1])/dx));
       curl_z = 
-	float((0.5*(CurrentGrid->BaryonField[Vel2Num][index+1] - CurrentGrid->BaryonField[Vel2Num][index-1])/dx -
+	Real((0.5*(CurrentGrid->BaryonField[Vel2Num][index+1] - CurrentGrid->BaryonField[Vel2Num][index-1])/dx -
 	       0.5*(CurrentGrid->BaryonField[Vel1Num][index_yp1] - CurrentGrid->BaryonField[Vel1Num][index_ym1])/dy));
 
       // Calculate dimensionless vorticity described in Krumholz et al.
@@ -505,7 +505,7 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
     
     this->naccretions = 1;
     if (this->accretion_rate == NULL) {
-      this->accretion_rate = new float[naccretions];
+      this->accretion_rate = new Real[naccretions];
       this->accretion_time = new FLOAT[naccretions];
     }
     this->accretion_rate[0] = mdot;

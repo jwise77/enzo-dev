@@ -41,13 +41,13 @@ int grid::ConductHeat(){
   // Some locals
   int size = 1, idx, i,j,k, Nsub=0; 
   int DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-  float *e, eold;
-  float dtSubcycle, dtSoFar;
+  Real *e, eold;
+  Real dtSubcycle, dtSoFar;
 
   for (int dim = 0; dim < GridRank; dim++) 
     size *= GridDimension[dim];
 
-  float *dedt = new float[size];
+  Real *dedt = new Real[size];
 
   // Get internal energy field
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) 
@@ -73,10 +73,10 @@ int grid::ConductHeat(){
     }
     else {
       // energy will be calculated below inside time loop.
-      e = new float[size];
+      e = new Real[size];
     } 
   } else if ( UseMHD ) {
-    e = new float[size];
+    e = new Real[size];
   } else {  // fails for PPM_LR, HD_RK
     ENZO_FAIL("Error in Grid::ConductHeat - your Hydro/MHD method is not supported!\n");
   }

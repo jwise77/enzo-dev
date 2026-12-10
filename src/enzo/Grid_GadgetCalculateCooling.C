@@ -46,12 +46,12 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-float Gadget_EquilibriumCooling(float u_old, float rho, float dt, 
-		       float *ne_guess, 
-		       float *utem, float *uxyz, float *uaye, float *urho, 
-		       float *utim, float redshift);
+Real Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt, 
+		       Real *ne_guess, 
+		       Real *utem, Real *uxyz, Real *uaye, Real *urho, 
+		       Real *utim, Real redshift);
 
-void GadgetIonizeParamsTable(float redshift);
+void GadgetIonizeParamsTable(Real redshift);
 
 //void GadgetIonizeParams(float redshift);
 
@@ -81,15 +81,15 @@ void GadgetIonizeParamsTable(float redshift);
  */
 
 
-int grid::GadgetCalculateCooling(float *d, float *e, float *ge, 
-                 float *u, float *v, float *w,
+int grid::GadgetCalculateCooling(Real *d, Real *e, Real *ge, 
+                 Real *u, Real *v, Real *w,
                  int *in, int *jn, int *kn, 
                  int *iexpand, hydro_method *imethod, int *idual, int *idim,
                  int *is, int *js, int *ks, int *ie, int *je, 
-                 int *ke, float *dt, float *aye,
-                  float *fh, float *utem, float *uxyz, 
-                 float *uaye, float *urho, float *utim,
-                 float *gamma)
+                 int *ke, Real *dt, Real *aye,
+                  Real *fh, Real *utem, Real *uxyz, 
+                 Real *uaye, Real *urho, Real *utim,
+                 Real *gamma)
 {
   
   int GADGETDEBUG = 0;
@@ -99,13 +99,13 @@ int grid::GadgetCalculateCooling(float *d, float *e, float *ge,
   /* local variables */
   int i,j,k,index;
 
-  float u_new,u_old,  /* u_new, u_old are internal energy per unit mass*/
+  Real u_new,u_old,  /* u_new, u_old are internal energy per unit mass*/
     totalenergypermass, gasenergypermass,
     density,
     vx,vy,vz,ne_guess,
     redshift;
 
-  float *fne_guess;  /* guess for electron fraction */
+  Real *fne_guess;  /* guess for electron fraction */
 
   redshift = (1.0 + InitialRedshift)/(*aye) - 1.0;
 

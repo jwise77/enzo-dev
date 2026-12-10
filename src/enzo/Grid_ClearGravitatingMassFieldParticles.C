@@ -51,7 +51,7 @@ int grid::ClearGravitatingMassFieldParticles()
 //    fprintf(stderr, "ClearGravitatingMassField: Warning! Field not NULL.\n");
  
   if (GravitatingMassFieldParticles == NULL)
-    GravitatingMassFieldParticles = new float[size];
+    GravitatingMassFieldParticles = new Real[size];
   if (GravitatingMassFieldParticles == NULL) {
     ENZO_FAIL("malloc error (out of memory?)\n");
 

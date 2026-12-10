@@ -48,7 +48,7 @@ int EnzoVector::exchange()
   // some local variables
   int i, j, k, l, idx;
   MPI_Arg myrank;
-  MPI_Datatype FDataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype FDataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   int x2len = Nx2 + Ng2l + Ng2r;
@@ -281,28 +281,28 @@ int EnzoVector::exchange()
     x2Lrecvsize = x0len*x1len*Ng2l*Nspecies;
     x2Rrecvsize = x0len*x1len*Ng2r*Nspecies;
     
-    SendBufX0l = new float[x0Lsendsize];
-    SendBufX0r = new float[x0Rsendsize];
+    SendBufX0l = new Real[x0Lsendsize];
+    SendBufX0r = new Real[x0Rsendsize];
 
-    SendBufX1l = new float[x1Lsendsize];
-    SendBufX1r = new float[x1Rsendsize];
+    SendBufX1l = new Real[x1Lsendsize];
+    SendBufX1r = new Real[x1Rsendsize];
 
-    SendBufX2l = new float[x2Lsendsize];
-    SendBufX2r = new float[x2Rsendsize];
+    SendBufX2l = new Real[x2Lsendsize];
+    SendBufX2r = new Real[x2Rsendsize];
 
-    RecvBufX0l = new float[x0Lrecvsize];
-    RecvBufX0r = new float[x0Rrecvsize];
+    RecvBufX0l = new Real[x0Lrecvsize];
+    RecvBufX0r = new Real[x0Rrecvsize];
 
-    RecvBufX1l = new float[x1Lrecvsize];
-    RecvBufX1r = new float[x1Rrecvsize];
+    RecvBufX1l = new Real[x1Lrecvsize];
+    RecvBufX1r = new Real[x1Rrecvsize];
 
-    RecvBufX2l = new float[x2Lrecvsize];
-    RecvBufX2r = new float[x2Rrecvsize];
+    RecvBufX2l = new Real[x2Lrecvsize];
+    RecvBufX2r = new Real[x2Rrecvsize];
 
   }  // end if NborGhosts[0][0] == 0  (first call to Exchange)
 
 
-  float *mydata=NULL;
+  Real *mydata=NULL;
 
   /////////////////////////
   // open receive buffer communication channels 
@@ -648,7 +648,7 @@ int EnzoVector::exchange()
 
   // iterate over all of the species, filling ghosts with opposite face data
 
-  float *mydata;
+  Real *mydata;
   for (int idat=0; idat<Nspecies; idat++) {
 
     // extract this variable from the vector array
@@ -724,7 +724,7 @@ int EnzoVector::exchange_component(int ivar)
   // some local variables
   int i, j, k, idx;
   MPI_Arg myrank;
-  MPI_Datatype FDataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype FDataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   int x2len = Nx2 + Ng2l + Ng2r;
@@ -777,28 +777,28 @@ int EnzoVector::exchange_component(int ivar)
 
     /////////////////////////////////////////////////////////
     // allocate send/receive buffers
-    SendBufX0l_comp = new float[x0Lsendsize_comp];
-    SendBufX0r_comp = new float[x0Rsendsize_comp];
+    SendBufX0l_comp = new Real[x0Lsendsize_comp];
+    SendBufX0r_comp = new Real[x0Rsendsize_comp];
 
-    SendBufX1l_comp = new float[x1Lsendsize_comp];
-    SendBufX1r_comp = new float[x1Rsendsize_comp];
+    SendBufX1l_comp = new Real[x1Lsendsize_comp];
+    SendBufX1r_comp = new Real[x1Rsendsize_comp];
 
-    SendBufX2l_comp = new float[x2Lsendsize_comp];
-    SendBufX2r_comp = new float[x2Rsendsize_comp];
+    SendBufX2l_comp = new Real[x2Lsendsize_comp];
+    SendBufX2r_comp = new Real[x2Rsendsize_comp];
 
-    RecvBufX0l_comp = new float[x0Lrecvsize_comp];
-    RecvBufX0r_comp = new float[x0Rrecvsize_comp];
+    RecvBufX0l_comp = new Real[x0Lrecvsize_comp];
+    RecvBufX0r_comp = new Real[x0Rrecvsize_comp];
 
-    RecvBufX1l_comp = new float[x1Lrecvsize_comp];
-    RecvBufX1r_comp = new float[x1Rrecvsize_comp];
+    RecvBufX1l_comp = new Real[x1Lrecvsize_comp];
+    RecvBufX1r_comp = new Real[x1Rrecvsize_comp];
 
-    RecvBufX2l_comp = new float[x2Lrecvsize_comp];
-    RecvBufX2r_comp = new float[x2Rrecvsize_comp];
+    RecvBufX2l_comp = new Real[x2Lrecvsize_comp];
+    RecvBufX2r_comp = new Real[x2Rrecvsize_comp];
 
   }  // end if NborGhosts[0][0] == 0  (first call to Exchange)
 
 
-  float *mydata = data[ivar];
+  Real *mydata = data[ivar];
 
   /////////////////////////
   // open receive buffer communication channels 
@@ -1107,7 +1107,7 @@ int EnzoVector::exchange_component(int ivar)
   }
 
   // extract this variable from the vector array; fill ghosts with opposite face data
-  float *mydata = data[ivar];
+  Real *mydata = data[ivar];
     
   // Update x0L boundaries
   if (Nbors[0][0] != MPI_PROC_NULL) 

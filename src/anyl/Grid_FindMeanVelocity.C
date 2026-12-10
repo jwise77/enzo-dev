@@ -28,12 +28,12 @@
 /* function prototypes */
 
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 
 
-int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], float SphereRadius,
+int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
 			   FLOAT NewCenter[MAX_DIMENSION], FLOAT &NewCenterWeight,
 			   FLOAT MeanVelocity[MAX_DIMENSION][3],
 			   FLOAT MeanVelocityWeight[MAX_DIMENSION][3])
@@ -45,7 +45,7 @@ int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], float Sph
     return SUCCESS;
   
   int i, j, k, index, dim;
-  float radius2, delx, dely, delz;
+  Real radius2, delx, dely, delz;
   const double Mpc = 3.086e24;
 
   if (ComovingCoordinates != 1) {  
@@ -67,9 +67,9 @@ int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], float Sph
 
   /* Find the units if we are using comoving coordinates. */
 
-  float VelocityConversion = 1;
+  Real VelocityConversion = 1;
 
-  float DensityUnits, LengthUnits, VelocityUnits, TimeUnits, TemperatureUnits;
+  Real DensityUnits, LengthUnits, VelocityUnits, TimeUnits, TemperatureUnits;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 			  &TimeUnits, &VelocityUnits, Time) == FAIL) {
@@ -81,16 +81,16 @@ int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], float Sph
     /* Convert cgs units to more reasonable values.
        density:   M(solar)/Mpc^3 
        velocity:  km/s */
-    VelocityConversion = float(double(VelocityUnits) / 1.0e5);
+    VelocityConversion = Real(double(VelocityUnits) / 1.0e5);
   }
   else
   {
-    VelocityConversion = float(double(VelocityUnits) / 1.0e5);
+    VelocityConversion = Real(double(VelocityUnits) / 1.0e5);
   }
 
   /* Compute cell volume. */
 
-  float BoxSize = 1, CellVolume = 1, vel[MAX_DIMENSION];
+  Real BoxSize = 1, CellVolume = 1, vel[MAX_DIMENSION];
   if (ComovingCoordinates) 
     BoxSize = ComovingBoxSize/HubbleConstantNow;
   else

@@ -69,15 +69,15 @@ int gFLDProblem::ComputeRadiationIntegrals()
   if (debug)  enzo::print("Entering gFLDProblem::ComputeRadiationIntegrals\n");
 
   // set necessary constants
-  float nu0_HI = hnu0_HI*erg_eV/h_planck;       // ionization threshold of HI (hz)
-  float nu0_HeI = hnu0_HeI*erg_eV/h_planck;     // ionization threshold of HeI (hz)
-  float nu0_HeII = hnu0_HeII*erg_eV/h_planck;   // ionization threshold of HeII (hz)
-  float epsilon = 1.0;                   // floating point roundoff
+  Real nu0_HI = hnu0_HI*erg_eV/h_planck;       // ionization threshold of HI (hz)
+  Real nu0_HeI = hnu0_HeI*erg_eV/h_planck;     // ionization threshold of HeI (hz)
+  Real nu0_HeII = hnu0_HeII*erg_eV/h_planck;   // ionization threshold of HeII (hz)
+  Real epsilon = 1.0;                   // floating point roundoff
   while ((1.0 + epsilon) > 1.0)  epsilon*=0.5;
 
   // set integration parameters
-  float FreqH = 1e-4;        // normalized width of quadrature bins
-  float Llimit, Ulimit;           // limits of integration, shift away 
+  Real FreqH = 1e-4;        // normalized width of quadrature bins
+  Real Llimit, Ulimit;           // limits of integration, shift away 
   Llimit = POW(epsilon,0.35);     // from [0,1] to avoid overflow/underflow
   Ulimit = 1.0-POW(epsilon,0.47); //  errors in calculations.
 
@@ -86,8 +86,8 @@ int gFLDProblem::ComputeRadiationIntegrals()
   intSigESigHInu = intSigESigHeInu = intSigESigHeIInu = 0.0;
 
   // initialize quadrature points and values
-  float xl, xm, xr, nu_m, nu_r, fl, fm, fr;
-  float fl_E, fm_E, fr_E, fl_ni, fm_ni, fr_ni, fl_nu, fm_nu, fr_nu;
+  Real xl, xm, xr, nu_m, nu_r, fl, fm, fr;
+  Real fl_E, fm_E, fr_E, fl_ni, fm_ni, fr_ni, fl_nu, fm_nu, fr_nu;
 
 
   // for monochromatic problems, integration uses delta function

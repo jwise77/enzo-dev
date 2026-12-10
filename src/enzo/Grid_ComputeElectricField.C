@@ -123,9 +123,9 @@
 //    Bs[LR] is the [Left/Right] coefficient to use, as prescribed in
 //    Gardiner & Stone 2005.
 
-inline void SSSe(float * BsL, float * BsR, float WindDirection){       
+inline void SSSe(Real * BsL, Real * BsR, Real WindDirection){       
   
-  float Tolerance = 1e-10;
+  Real Tolerance = 1e-10;
 
   if( WindDirection > Tolerance ){
     *BsR = 0; *BsL=2;
@@ -138,7 +138,7 @@ inline void SSSe(float * BsL, float * BsR, float WindDirection){
 }
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int grid::ComputeElectricField(float dT, float ** Fluxes){  
+int grid::ComputeElectricField(Real dT, Real ** Fluxes){  
 
   //loop variables.
   int i,j,k,dimX, dimY, dimZ, flag;
@@ -151,7 +151,7 @@ int grid::ComputeElectricField(float dT, float ** Fluxes){
   int Edex;                             // Corner centered field being updated.
   
   //inverse timestep.
-  float dTi = 1.0/dT;
+  Real dTi = 1.0/dT;
 
   //Expansion factor at t^{n+1/2}
   //dB/dt - 1/a curl(E) = 0
@@ -204,16 +204,16 @@ int grid::ComputeElectricField(float dT, float ** Fluxes){
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
                              TENum, B1Num, B2Num, B3Num);
 
-  float *Bc[3] = {BaryonField[B1Num], BaryonField[B2Num], BaryonField[B3Num]};
-  float *Bf[3] = {MagneticField[0], MagneticField[1], MagneticField[2]};
-  float *Vel[3] = {BaryonField[ Vel1Num ], BaryonField[ Vel2Num ], BaryonField[ Vel3Num ] };
+  Real *Bc[3] = {BaryonField[B1Num], BaryonField[B2Num], BaryonField[B3Num]};
+  Real *Bf[3] = {MagneticField[0], MagneticField[1], MagneticField[2]};
+  Real *Vel[3] = {BaryonField[ Vel1Num ], BaryonField[ Vel2Num ], BaryonField[ Vel3Num ] };
 #define Ec(index) (Bc[ dimY ][index]*Vel[ dimZ ][index] - Bc[ dimZ ][index]*Vel[ dimY ][index] )
   
    
    //Default reconstructon coefficents.
-   float As[4] = {1.0,1.0,1.0,1.0};  
-   float Bs[8] = {1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0};
-   float Cs[4] = {1.0,1.0,1.0,1.0};
+   Real As[4] = {1.0,1.0,1.0,1.0};  
+   Real Bs[8] = {1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0};
+   Real Cs[4] = {1.0,1.0,1.0,1.0};
 
    //
    // Alterations for 2.5, 1.5d

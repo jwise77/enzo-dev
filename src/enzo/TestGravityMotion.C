@@ -46,7 +46,7 @@ int TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   /* set default parameters */
  
-  float TestGravityParticleVelocity  = 1.0;
+  Real TestGravityParticleVelocity  = 1.0;
  
   /* read input from file */
  

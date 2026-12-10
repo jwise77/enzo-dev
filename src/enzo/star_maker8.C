@@ -60,36 +60,36 @@
 /* function prototypes */
 int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
 
-int  GetUnits(float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int star_maker8(int *nx, int *ny, int *nz, int *size, float *d, float *te, float *ge, 
-		float *u, float *v, float *w, float *bx, float *by, float *bz,
-		float *dt, float *r, float *dx, FLOAT *t, 
-		float *z, int *procnum, float *d1, float *x1, float *v1, 
-		float *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, 
+int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, 
+		Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz,
+		Real *dt, Real *r, Real *dx, FLOAT *t, 
+		Real *z, int *procnum, Real *d1, Real *x1, Real *v1, 
+		Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, 
 		FLOAT *zstart, int *ibuff, int *imethod, int *idual,
-		float *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, 
-		FLOAT *zp, float *up, float *vp, float *wp, float *mp, 
-		float *tcp, float *tdp, float *dm, 
+		Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, 
+		FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, 
+		Real *tcp, Real *tdp, Real *dm, 
 		int *type, int *npold, FLOAT *xpold, 
-		FLOAT *ypold, FLOAT *zpold, float *upold, float *vpold, 
-		float *wpold, float *mpold, float *tcpold, float *tdpold, float *dmold,
-		float *nx_jet, float *ny_jet, float *nz_jet,
-		int *typeold, PINT *idold, int *ctype, float *jlrefine, 
-		float *temp, float *gamma, float *mu, int *nproc, int *nstar)
+		FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, 
+		Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, Real *dmold,
+		Real *nx_jet, Real *ny_jet, Real *nz_jet,
+		int *typeold, PINT *idold, int *ctype, Real *jlrefine, 
+		Real *temp, Real *gamma, Real *mu, int *nproc, int *nstar)
 {
 
   int i, j, k, index, ii, n, bb, cc, nsinks;
   int           xo, yo, zo;
 #define MAX_SUPERCELL_NUMBER 1000
   int           n_cell, ind_cell[MAX_SUPERCELL_NUMBER];
-  float		densthresh, maxdens, adddens, ugrid, vgrid, wgrid, m_cell;
+  Real		densthresh, maxdens, adddens, ugrid, vgrid, wgrid, m_cell;
   double	jeansthresh = 0.0, jlsquared = 0.0, dx2, dist2, total_density, nearestdx2;
   FLOAT		xpos, ypos, zpos, delx, dely, delz;
   double        DensityFloor;
-  float nx_cell[MAX_SUPERCELL_NUMBER], 
+  Real nx_cell[MAX_SUPERCELL_NUMBER], 
     ny_cell[MAX_SUPERCELL_NUMBER], nz_cell[MAX_SUPERCELL_NUMBER];
 
 
@@ -163,7 +163,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
      double G = GravConst*(*d1)*POW(*t1,2);    //MassUnits*POW(TimeUnits,2)/POW(LengthUnits,3)
      //printf("note:   G = %" FSYM" in code units \n",G);
      double csgrid2, radius2, radius;
-  float densgrid, tempgrid, msink, drho, usink, vsink, wsink, vrel2, vrelc2, vreld2, mdot;
+  Real densgrid, tempgrid, msink, drho, usink, vsink, wsink, vrel2, vrelc2, vreld2, mdot;
   FLOAT r_bh, r_k, x_cell, y_cell, z_cell, weight_total, density_sum, dens_sum, del_rho;
   FLOAT ugridc,vgridc,wgridc; 
   FLOAT radius_cell[MAX_SUPERCELL_NUMBER];
@@ -395,14 +395,14 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
   /* Add stellar wind feedback */
 
   //  double umass = (*d1)*POW(*x1,3)/SolarMass;
-  float StellarWindThresholdMass = 22.1;
-  float StellarWindMomentumPerStellarMass = 5e6;
-  float StellarWindEjectionFraction = 0.2;
-  float fe = StellarWindEjectionFraction;
-  float p_star = StellarWindMomentumPerStellarMass/(*v1);
-  float m_wind = StellarWindThresholdMass/umass;
-  float p_wind;
-  float b_c, bx_c, by_c, bz_c, costheta = cos(pi/3.9), v_wind, rho_wind,
+  Real StellarWindThresholdMass = 22.1;
+  Real StellarWindMomentumPerStellarMass = 5e6;
+  Real StellarWindEjectionFraction = 0.2;
+  Real fe = StellarWindEjectionFraction;
+  Real p_star = StellarWindMomentumPerStellarMass/(*v1);
+  Real m_wind = StellarWindThresholdMass/umass;
+  Real p_wind;
+  Real b_c, bx_c, by_c, bz_c, costheta = cos(pi/3.9), v_wind, rho_wind,
     nx_b, ny_b, nz_b;
   FLOAT r_cell;
 
@@ -644,9 +644,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
 
   /* StellarWindFeedback 3: Isotropic wind */
 
-  float mdot_wind = 1e-5*(*dt)*(*t1)/(yr_s*umass);  /* 10^-5 solar mases per year - this is in code units: density x length^3*/
+  Real mdot_wind = 1e-5*(*dt)*(*t1)/(yr_s*umass);  /* 10^-5 solar mases per year - this is in code units: density x length^3*/
   //printf("Adding Stellar wind 3: dt =%e, mdot =%e, Vwind =%e, rho_wind =%e \n",dt,mdot_wind*umass/(*t1),v_wind*(*v1),rho_wind*(*d1));
-  float SolidAngle;
+  Real SolidAngle;
   FLOAT mdot_wind1, mdot_wind2;
   if (StellarWindFeedback == 3 || StellarWindFeedback == 6 ) {
     enzo::print("Feedback 3 (or 6) working.........\n");
@@ -716,12 +716,12 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
       /* Do the feedback */
 
       //printf("n_cell = %" ISYM " \n", n_cell);
-      float m_wind = 0.0;
+      Real m_wind = 0.0;
       for (int ic = 0; ic < n_cell; ic++) {
 	//v_wind = mdot_wind/(4.0*pi*POW(radius_cell[ic],2)*rho_wind);
 	//rho_wind = mdot_wind/(4.0*pi*POW(radius_cell[ic],2)*v_wind);
 	// m_wind += rho_wind*POW(*dx,3);;
-	float u1 = u[ind_cell[ic]], 
+	Real u1 = u[ind_cell[ic]], 
 	  v1 = v[ind_cell[ic]],
 	  w1 = v[ind_cell[ic]];
 	if (radius2_cell[ic] == 9.0) SolidAngle = 0.101796321; /*requires -3 -> 3 for suppercell */
@@ -785,9 +785,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
 	  if (r[index] == 0 && (d[index] > densthresh ||
 				(*jlrefine > 0 && dx2 > jeansthresh))) {
 	    //printf("star_maker8: density above thresh-hold - will now make a new star?!\n");
-	    xpos = *xstart + ((float) i - 0.5)*(*dx);
-	    ypos = *ystart + ((float) j - 0.5)*(*dx);
-	    zpos = *zstart + ((float) k - 0.5)*(*dx);
+	    xpos = *xstart + ((Real) i - 0.5)*(*dx);
+	    ypos = *ystart + ((Real) j - 0.5)*(*dx);
+	    zpos = *zstart + ((Real) k - 0.5)*(*dx);
 
 	    nearestdx2 = 1e20;
 	    //float BigStarSeparation = (*x1)/4;
@@ -869,7 +869,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
 
 	      /* Set creation time */
 	      
-	      tcp[ii] = (float) *t;
+	      tcp[ii] = (Real) *t;
 	      tdp[ii] = 0.0;
 	      dm[ii]  = adddens*POW(*dx,3);
 

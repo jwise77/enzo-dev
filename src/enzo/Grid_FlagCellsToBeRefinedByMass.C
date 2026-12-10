@@ -59,7 +59,7 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
  
   /* Compute the ModifiedMinimumMass */
  
-  float ModifiedMinimumMassForRefinement =
+  Real ModifiedMinimumMassForRefinement =
     MinimumMassForRefinement[method]*POW(RefineBy,
 		    level*MinimumMassForRefinementLevelExponent[method]);
   if (ProblemType == 28)
@@ -67,7 +67,7 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
  
   /* Flag points */
 
-  float *ffield;
+  Real *ffield;
   if (ThisFlaggingMethod == 2)
     ffield = MassFlaggingField;
   else if (ThisFlaggingMethod == 4)

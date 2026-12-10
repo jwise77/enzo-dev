@@ -38,31 +38,31 @@
 int FindField(int f, int farray[], int n);
 
 extern "C" void FORTRAN_NAME(mhd_interpolate)
-  (float *parentx, float *parenty, float *parentz,
+  (Real *parentx, Real *parenty, Real *parentz,
    int parentdim[], int refine[],
-   float * childx, float * childy, float *childz,
+   Real * childx, Real * childy, Real *childz,
    int childdim[], int childstart[], int refinedim[],
-   float * otherbx, float * otherby, float * otherbz,
+   Real * otherbx, Real * otherby, Real * otherbz,
    int otherdim[], int otherstart[],
-   float* DyBx, float* DzBx, float* DyzBx,
-   float* DxBy, float* DzBy, float* DxzBy,
-   float* DxBz, float* DyBz, float* DxyBz,
+   Real* DyBx, Real* DzBx, Real* DyzBx,
+   Real* DxBy, Real* DzBy, Real* DxzBy,
+   Real* DxBz, Real* DyBz, Real* DxyBz,
    int* DBxFlag,int* DByFlag,int* DBzFlag,
    FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
    int * face, int * step, int * counter);
 
 extern "C" void FORTRAN_NAME(interpolate)
-                             (int *rank, float *pfield, int pdim[],
+                             (int *rank, Real *pfield, int pdim[],
 			      int pis[], int pie[], int r[],
-			      float *field, int dim[], int is[], float *work,
+			      Real *field, int dim[], int is[], Real *work,
 			      interpolation_type *imethod, int *posflag,
 			      int *ierror);
-extern "C" void FORTRAN_NAME(mult3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest,
 				     int *sdim1, int *sdim2, int *sdim3,
 				     int *ddim1, int *ddim2, int *ddim3,
 				     int *sstart1, int *sstart2, int *sstart3,
 				     int *dstart1, int *dstart2, int *dstart3);
-extern "C" void FORTRAN_NAME(div3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest,
 				    int *sdim1, int *sdim2, int *sdim3,
 				    int *ddim1, int *ddim2, int *ddim3,
 				    int *sstart1, int *sstart2, int *sstart3,
@@ -70,8 +70,8 @@ extern "C" void FORTRAN_NAME(div3d)(float *source, float *dest,
                                     int *rstart1, int *rstart2, int *rstart3,
                                     int *rend1, int *rend2, int *rend3);
 extern "C" void FORTRAN_NAME(combine3d)(
-               float *source1, float *weight1, float *source2, float *weight2,
-	       float *dest, int *sdim1, int *sdim2, int *sdim3,
+               Real *source1, Real *weight1, Real *source2, Real *weight2,
+	       Real *dest, int *sdim1, int *sdim2, int *sdim3,
 	       int *ddim1, int *ddim2, int *ddim3,
 	       int *sstart1, int *sstart2, int *sstart3,
 	       int *dstart1, int *dstart2, int *dstart3,
@@ -97,7 +97,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
   int ParentDim[MAX_DIMENSION];
   int ParentTempSize, WorkSize, TempSize, One = 1, Zero = 0;
   int i, j, k, dim, field, fieldindex, tempindex, interp_error;
-  float *TemporaryField, *TemporaryDensityField, *Work,
+  Real *TemporaryField, *TemporaryDensityField, *Work,
         *ParentTemp[MAX_NUMBER_OF_BARYON_FIELDS], *FieldPointer;
   interpolation_type FieldInterpolationMethod;
 
@@ -158,7 +158,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
     /* Compute coefficient factors for linear interpolation in time.
        Note: interp = coef1*Old + coef2*New. */
  
-    float coef1 = 0, coef2 = 1;
+    Real coef1 = 0, coef2 = 1;
     if (Time != ParentGrid->Time) {
       if (ParentGrid->Time <= ParentGrid->OldTime) {
 	ENZO_FAIL("ParentGrid fields are at the same time or worse.\n");
@@ -284,11 +284,11 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
  
     /* Allocate temporary space. */
  
-    TemporaryField        = new float[TempSize]();
-    TemporaryDensityField = new float[TempSize]();
-    Work                  = new float[WorkSize]();
+    TemporaryField        = new Real[TempSize]();
+    TemporaryDensityField = new Real[TempSize]();
+    Work                  = new Real[WorkSize]();
     for (field = 0; field < NumberOfBaryonFields; field++)
-      ParentTemp[field]     = new float[ParentTempSize]();
+      ParentTemp[field]     = new Real[ParentTempSize]();
  
     /* Copy just the required section from the parent fields to the temp
        space, doing the linear interpolation in time as we do it. */
@@ -302,7 +302,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
 	  FieldType[field] >= Velocity1 && FieldType[field] <= Velocity3)
 	  VelocityShiftFlag = FieldType[field] - Velocity1 + 1; */
 
-      float *ParentOld = ParentGrid->OldBaryonField[field];
+      Real *ParentOld = ParentGrid->OldBaryonField[field];
       if (Time == ParentGrid->Time)
 	ParentOld = ParentGrid->BaryonField[field]; // not used
 
@@ -479,7 +479,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
 
      if(UseMHDCT == TRUE) {
       
-       float  *MHDChildTemp[3], *dummy = new float;;
+       Real  *MHDChildTemp[3], *dummy = new Real;;
       
        int MHDParentTempDims[3][3], MHDChildTempDims[3][3], MHDParentDims[3][3];
 
@@ -522,12 +522,12 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
 	 if(MHDParentTemp[field] != NULL ) 
 	   delete MHDParentTemp[field];
 
-	 MHDParentTemp[field] = new float[ MHDParentTempSize[field] ];
-	 MHDChildTemp[field] = new float[ MHDChildTempSize[field] ];
+	 MHDParentTemp[field] = new Real[ MHDParentTempSize[field] ];
+	 MHDChildTemp[field] = new Real[ MHDChildTempSize[field] ];
 	 
 	 for(i=0;i<MHDParentTempSize[field];i++) MHDParentTemp[field][i] = -10000000.0;
 	
-	 float *ParentOld = ParentGrid->OldMagneticField[field];
+	 Real *ParentOld = ParentGrid->OldMagneticField[field];
 
 	 if (Time == ParentGrid->Time)
 	   ParentOld = ParentGrid->MagneticField[field];

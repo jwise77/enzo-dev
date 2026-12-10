@@ -30,7 +30,7 @@ void my_exit(int status);
  
 // function prototypes
  
-void fcol(float *x, int n, int m, FILE *log_fptr);
+void fcol(Real *x, int n, int m, FILE *log_fptr);
  
 // HDF5 function prototypes
  
@@ -40,7 +40,7 @@ void fcol(float *x, int n, int m, FILE *log_fptr);
  
  
 int ReadGridFile(char *name, int Rank, int Dim[], int StartIndex[],
-                      int EndIndex[], int BufferOffset[], float *buffer,
+                      int EndIndex[], int BufferOffset[], Real *buffer,
                       inits_type **tempbuffer, int Part, int Npart)
 {
  
@@ -387,13 +387,13 @@ int ReadGridFile(char *name, int Rank, int Dim[], int StartIndex[],
   if (Rank == 1)
     for (i = StartIndex[0]; i <= EndIndex[0]; i++)
       buffer[i] =
-	(float) ((*tempbuffer)[i-StartIndex[0]]);
+	(Real) ((*tempbuffer)[i-StartIndex[0]]);
  
   if (Rank == 2)
     for (j = StartIndex[1]; j <= EndIndex[1]; j++)
       for (i = StartIndex[0]; i <= EndIndex[0]; i++)
 	buffer[j*Dim[0] + i] =
-	  (float) ((*tempbuffer)[(j-StartIndex[1])*TempIntArray[0] +
+	  (Real) ((*tempbuffer)[(j-StartIndex[1])*TempIntArray[0] +
 		                 (i-StartIndex[0])]);
 
   if (Rank == 3)
@@ -401,7 +401,7 @@ int ReadGridFile(char *name, int Rank, int Dim[], int StartIndex[],
       for (j = StartIndex[1]; j <= EndIndex[1]; j++)
 	for (i = StartIndex[0]; i <= EndIndex[0]; i++)
 	  buffer[k*Dim[0]*Dim[1] + j*Dim[0] + i] =
-	    (float) ((*tempbuffer)[(k-StartIndex[2])*TempIntArray[0]*TempIntArray[1] +
+	    (Real) ((*tempbuffer)[(k-StartIndex[2])*TempIntArray[0]*TempIntArray[1] +
 	                           (j-StartIndex[1])*TempIntArray[0] +
 	                           (i-StartIndex[0])]);
  

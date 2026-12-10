@@ -35,13 +35,13 @@ void mt_init(unsigned_int seed);
 
 unsigned_long_int mt_random();
 
-int grid::KHInitializeGrid(float KHInnerDensity, 
-                           float KHInnerInternalEnergy,
-                           float KHOuterInternalEnergy,
-                           float KHPerturbationAmplitude,
-                           float KHInnerVx, float KHOuterVx,
-                           float KHInnerPressure,
-                           float KHOuterPressure,
+int grid::KHInitializeGrid(Real KHInnerDensity, 
+                           Real KHInnerInternalEnergy,
+                           Real KHOuterInternalEnergy,
+                           Real KHPerturbationAmplitude,
+                           Real KHInnerVx, Real KHOuterVx,
+                           Real KHInnerPressure,
+                           Real KHOuterPressure,
                            int   KHRandomSeed)
 {
 
@@ -51,7 +51,7 @@ int grid::KHInitializeGrid(float KHInnerDensity,
   /* declarations */
 
   int size = 1, dim;
-  float rand_x, rand_y;
+  Real rand_x, rand_y;
 
   /* initialize random number generator from seed */
   mt_init(((unsigned_int) KHRandomSeed)); 
@@ -74,8 +74,8 @@ int grid::KHInitializeGrid(float KHInnerDensity,
     index = i % GridDimension[0];
     jndex = (i-index)/GridDimension[0];
 
-    rand_x = (float)(mt_random()%32768)/(32768.0) - 0.5;
-    rand_y = (float)(mt_random()%32768)/(32768.0) - 0.5;
+    rand_x = (Real)(mt_random()%32768)/(32768.0) - 0.5;
+    rand_y = (Real)(mt_random()%32768)/(32768.0) - 0.5;
 
     BaryonField[Vel2Num][i] = KHPerturbationAmplitude * rand_y;
     BaryonField[TENum][i] = POW(BaryonField[Vel2Num][i],2) / 2.0;

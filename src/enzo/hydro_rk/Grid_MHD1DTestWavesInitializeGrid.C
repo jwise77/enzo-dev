@@ -22,14 +22,14 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int grid::MHD1DTestWavesInitializeGrid(float rhol, 
-				  float vxl,
-				  float vyl,
-				  float vzl,
-				  float etotl,
-				  float Bxl,
-				  float Byl,
-				  float Bzl)
+int grid::MHD1DTestWavesInitializeGrid(Real rhol, 
+				  Real vxl,
+				  Real vyl,
+				  Real vzl,
+				  Real etotl,
+				  Real Bxl,
+				  Real Byl,
+				  Real Bzl)
 {  
 
   /* create fields */

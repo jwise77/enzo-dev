@@ -41,7 +41,7 @@ int   GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
  
 int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
 				      int level, TopGridData *MetaData,
-				      float * norm, float * pTopGridTimeStep)
+				      Real * norm, Real * pTopGridTimeStep)
 {
   /* Return if this does not concern us */
   if (!RandomForcing) return SUCCESS;
@@ -64,7 +64,7 @@ int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
   /* Loop over level 0 grids and compute sums over each of the grids. */
  
   int grid, GlobNum = 9;
-  float * GlobVal = new float[GlobNum];
+  Real * GlobVal = new Real[GlobNum];
   for (int num = 0; num < GlobNum; num++)
     GlobVal[num] = 0.0;
   for (grid = 0; grid < NumberOfGrids; grid++)
@@ -78,8 +78,8 @@ int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
      also communicate min/max Density values. */
  
   CommunicationAllSumValues(GlobVal, GlobNum-2);
-  float minDens = CommunicationMinValue(*(GlobVal+GlobNum-2));
-  float maxDens = CommunicationMaxValue(*(GlobVal+GlobNum-1));
+  Real minDens = CommunicationMinValue(*(GlobVal+GlobNum-2));
+  Real maxDens = CommunicationMaxValue(*(GlobVal+GlobNum-1));
  
   /* Compute normalization. */
  
@@ -87,7 +87,7 @@ int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
   for (int dim = 0; dim <  MetaData->TopGridRank; dim++)
     numberOfGridZones *= MetaData->TopGridDims[dim];
  
-  float dt = LevelArray[level]->GridData->ReturnTimeStep();
+  Real dt = LevelArray[level]->GridData->ReturnTimeStep();
   *pTopGridTimeStep = dt;
   if (RandomForcingEdot == 0.0)
     *norm = 0.0;

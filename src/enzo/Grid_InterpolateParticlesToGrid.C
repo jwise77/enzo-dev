@@ -38,9 +38,9 @@
 #include "FOF_proto.h"
 
 int FindField(int field, int farray[], int numfields);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 #ifdef USE_MPI
@@ -66,11 +66,11 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
 
 #ifdef USE_MPI
   int proc;
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   MPI_Arg Count;
   MPI_Arg Source;
   MPI_Arg Tag;
-  float *buffer;
+  Real *buffer;
 #endif /* USE_MPI */
 
   /* Calculate the overlapping slabs */
@@ -125,7 +125,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
 	Source = proc;
 	for (field = 0; field < NumberOfFields; field++) {
 
-	  buffer = new float[size];
+	  buffer = new Real[size];
 	  Tag = MPI_SENDPARTFIELD_TAG+field;
 	  MPI_Irecv(buffer, Count, DataType, Source, Tag, MPI_COMM_WORLD,
 		    CommunicationReceiveMPI_Request+CommunicationReceiveIndex);
@@ -150,7 +150,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
 
   if (CommunicationDirection == COMMUNICATION_SEND) {
 
-    float *r2list = NULL;
+    Real *r2list = NULL;
     int *ngblist = NULL;
 
 
@@ -161,9 +161,9 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
     double *wk = NULL;
 
     FLOAT a, dadt, CurrentRedshift = 0.0;
-    float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
+    Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
       DensityUnits, LengthConversion;
-    float UnitConversion[MAX_NUMBER_OF_BARYON_FIELDS];
+    Real UnitConversion[MAX_NUMBER_OF_BARYON_FIELDS];
 
 
     // Exit if not overlapping.  But we still need to allocate memory if
@@ -172,7 +172,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
     if (MyProcessorNumber < min_slab || MyProcessorNumber > max_slab) {
       if (MyProcessorNumber == ProcessorNumber)
 	for (field = 0; field < NumberOfFields; field++) {
-	  InterpolatedField[field] = new float[size];
+	  InterpolatedField[field] = new Real[size];
 	  for (i = 0; i < size; i++)
 	    InterpolatedField[field][i] = 0.0;
 	}
@@ -212,7 +212,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
 
     // Allocate and zero memory
     for (field = 0; field < NumberOfFields; field++) {
-      InterpolatedField[field] = new float[size];
+      InterpolatedField[field] = new Real[size];
       for (i = 0; i < size; i++)
 	InterpolatedField[field][i] = 0.0;
     }
@@ -301,7 +301,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
 	Tag = MPI_SENDPARTFIELD_TAG + field;
 	CommunicationBufferedSend(InterpolatedField[field], size, DataType,
 				  ProcessorNumber, Tag, MPI_COMM_WORLD,
-				  size * sizeof(float));
+				  size * sizeof(Real));
 	delete [] InterpolatedField[field];
 	InterpolatedField[field] = NULL;
       } // ENDFOR field

@@ -22,9 +22,9 @@
 #include "Grid.h"
 
 double ReturnWallTime();
-int HydroTimeUpdate_CUDA(float **Prim, int GridDimension[], 
+int HydroTimeUpdate_CUDA(Real **Prim, int GridDimension[], 
 			 int GridStartIndex[], int GridEndIndex[], int GridRank,
-			 float dtdx, float dt);
+			 Real dtdx, Real dt);
 
 int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], 
 			      int NumberOfSubgrids, int level,
@@ -61,10 +61,10 @@ int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[],
        
       for (int field = 0; field < NumberOfBaryonFields; field++) {
 	if (SubgridFluxes[subgrid]->LeftFluxes[field][flux] == NULL) {
-	  SubgridFluxes[subgrid]->LeftFluxes[field][flux]  = new float[fluxsize];
+	  SubgridFluxes[subgrid]->LeftFluxes[field][flux]  = new Real[fluxsize];
 	}
 	if (SubgridFluxes[subgrid]->RightFluxes[field][flux] == NULL)
-	  SubgridFluxes[subgrid]->RightFluxes[field][flux] = new float[fluxsize];
+	  SubgridFluxes[subgrid]->RightFluxes[field][flux] = new Real[fluxsize];
 	for (int n = 0; n < fluxsize; n++) {
 	  SubgridFluxes[subgrid]->LeftFluxes[field][flux][n] = 0.0;
 	  SubgridFluxes[subgrid]->RightFluxes[field][flux][n] = 0.0;
@@ -88,7 +88,7 @@ int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[],
   } // end of loop over subgrids
 
 
-  float *Prim[NEQ_HYDRO+NSpecies+NColor];
+  Real *Prim[NEQ_HYDRO+NSpecies+NColor];
   this->ReturnHydroRKPointers(Prim, false);  
 
   // RK2 first step
@@ -113,9 +113,9 @@ int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[],
   for (int dim = 0; dim < GridRank; dim++)
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
 
-  float *dU[NEQ_HYDRO+NSpecies+NColor];
+  Real *dU[NEQ_HYDRO+NSpecies+NColor];
   for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-    dU[field] = new float[activesize];
+    dU[field] = new Real[activesize];
     for (int i = 0; i < activesize; i++) {
       dU[field][i] = 0.0;
     }
@@ -123,7 +123,7 @@ int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[],
 
   this->ReturnHydroRKPointers(Prim, true);  //##### added! because Hydro3D needs fractions for species
 
-  float MinimumSupportEnergyCoefficient = 0;
+  Real MinimumSupportEnergyCoefficient = 0;
   if (UseMinimumPressureSupport == TRUE && level == MaximumRefinementLevel)
     if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL) {
       ENZO_FAIL("Error in grid->SetMinimumSupport");

@@ -44,7 +44,7 @@ int ReadListOfInts(FILE *fptr, int N, int nums[]);
 // extern int ParticleTypeInFile; // declared and set in ReadParameterFile
  
 #ifdef USE_HDF4 //Ji-hoon Kim
-int ReadField(float *temp, int Dims[], int Rank, char *name, char *field_name);
+int ReadField(Real *temp, int Dims[], int Rank, char *name, char *field_name);
 static Eint32 sd_id, sds_index; // HDF4 (SD) handlers                                               
 #endif 
 
@@ -336,11 +336,11 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
       /* allocate temporary space */
  
 #ifdef USE_HDF4 // will use float also for HDF5 if USE_HDF4
-      float *temp = NULL;
-      if (sizeof(Eflt) == 4)
-	temp = new float[active_size]; 
+      Real *temp = NULL;
+      if (sizeof(Real) == 4)
+	temp = new Real[active_size]; 
       else
-	temp = new float[active_size*2];  	
+	temp = new Real[active_size*2];  	
 #else
       io_type *temp = new io_type[active_size];
 #endif
@@ -383,7 +383,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
  
 	/* copy active region into whole grid */
  
-	BaryonField[field] = new float[size];
+	BaryonField[field] = new Real[size];
  
 	for (i = 0; i < size; i++)
 	  BaryonField[field][i] = 0;
@@ -393,7 +393,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	    for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
 	      BaryonField[field][i + j*GridDimension[0] +
 				 k*GridDimension[0]*GridDimension[1]] =
-		float(temp[(i-GridStartIndex[0])                         +
+		Real(temp[(i-GridStartIndex[0])                         +
 			   (j-GridStartIndex[1])*ActiveDim[0]            +
 			   (k-GridStartIndex[2])*ActiveDim[0]*ActiveDim[1] ]);
 
@@ -539,7 +539,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
       h5_status = H5Dclose(dset_id);
       if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
 
-      MagneticField[field] = new float[MagneticSize[field]];
+      MagneticField[field] = new Real[MagneticSize[field]];
       if( MagneticField[field] == NULL )
 	ENZO_FAIL("ReadGridHDF5: Not enough memory! Lost it on the MagneticField read.");
       for( i=0;i<MagneticSize[field]; i++) MagneticField[field][i] = 0.0;
@@ -549,7 +549,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	    {
 	      MagneticField[field][i + j*MagneticDims[field][0] + 
 				   k*MagneticDims[field][0]*MagneticDims[field][1]] =
-		float( MHDtmp[(i-MHDStartIndex[field][0])+
+		Real( MHDtmp[(i-MHDStartIndex[field][0])+
 			      (j-MHDStartIndex[field][1])*MHDActive[0]+
 			      (k-MHDStartIndex[field][2])*MHDActive[0]*MHDActive[1] ] );
 	    }
@@ -561,7 +561,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
       ENZO_FAIL("error with CenterMagneticField , second call");
 
     for(field=0;field<3;field++)
-      ElectricField[field] = new float[ElectricSize[field]];
+      ElectricField[field] = new Real[ElectricSize[field]];
     
     }//processor
     }
@@ -656,15 +656,15 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	
       /* Create a temporary buffer (32 bit or twice the size for 64). */
       
-      float *temp = NULL;
+      Real *temp = NULL;
       if (num_type2 != HDFDataType) {
 	if (num_type2 == DFNT_FLOAT64)
-	  temp = new float[NumberOfParticles*2];
+	  temp = new Real[NumberOfParticles*2];
 	if (num_type2 == DFNT_FLOAT128)
-	  temp = new float[NumberOfParticles*4];
+	  temp = new Real[NumberOfParticles*4];
       }
       if (temp == NULL)
-	temp = new float[NumberOfParticles];
+	temp = new Real[NumberOfParticles];
 
 	/* Read ParticlePosition (use temporary buffer). */ 
 	
@@ -674,7 +674,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	    
 	    /* same data type: just read. */
 	    
-	    if (ReadField((float *) ParticlePosition[dim], &NumberOfParticles, 1, name, 
+	    if (ReadField((Real *) ParticlePosition[dim], &NumberOfParticles, 1, name, 
 			  ParticlePositionLabel[dim]) == FAIL) {
 	      enzo::print(stderr, "Error reading ParticlePosition {}\n", dim);
 	      return FAIL;
@@ -729,7 +729,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	
 	/* Read ParticleNumber */
 	
-	if (ReadField((float *) ParticleNumber, &NumberOfParticles, 1, name,
+	if (ReadField((Real *) ParticleNumber, &NumberOfParticles, 1, name,
 		      "particle_index") == FAIL)
 	  return FAIL;
 	
@@ -737,7 +737,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	
 	if (ParticleTypeInFile == TRUE) {
 	  
-	  if (ReadField((float *) ParticleType, &NumberOfParticles, 1, name,
+	  if (ReadField((Real *) ParticleType, &NumberOfParticles, 1, name,
 			"particle_type") == FAIL)
 	    return FAIL;
 	  
@@ -865,7 +865,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	  if( h5_status == h5_error ){ENZO_FAIL("line 737  Grid_ReadGrid \n");}
 	  
 	  for (i = 0; i < NumberOfParticles; i++)
-	    ParticleVelocity[dim][i] = float(temp[i]);
+	    ParticleVelocity[dim][i] = Real(temp[i]);
 	}
 	
 	/* Read ParticleMass into temporary buffer and Copy to ParticleMass. */
@@ -893,7 +893,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	if( h5_status == h5_error ){ENZO_FAIL("line 765  Grid_ReadGrid \n");}
 	
 	for (i = 0; i < NumberOfParticles; i++)
-	  ParticleMass[i] = float(temp[i]);
+	  ParticleMass[i] = Real(temp[i]);
 	
 	/* Read ParticleNumber into temporary buffer and Copy to ParticleNumber. */
 	
@@ -977,7 +977,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	/* Read ParticleAttributes. */
 	if (AddParticleAttributes) {
 	  for (j = 0; j < NumberOfParticleAttributes; j++) {
-	    ParticleAttribute[j] = new float[NumberOfParticles];
+	    ParticleAttribute[j] = new Real[NumberOfParticles];
 	    for (i=0; i < NumberOfParticles; i++)
 	      ParticleAttribute[j][i] = 0;
 	  }
@@ -1007,7 +1007,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	    if( h5_status == h5_error ){ENZO_FAIL("line 881  Grid_ReadGrid \n");}
 	    
 	    for (i = 0; i < NumberOfParticles; i++)
-	      ParticleAttribute[j][i] = float(temp[i]);
+	      ParticleAttribute[j][i] = Real(temp[i]);
 	    
 	  }
 	} // ENDELSE AddParticleAttributes 
@@ -1055,7 +1055,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
    data model.  Note that it uses file pointers/handlers that are statically
    declared above. */
 
-int ReadField(float *temp, int Dims[], int Rank, char *name,
+int ReadField(Real *temp, int Dims[], int Rank, char *name,
 	      char *field_name)
 {
   int dim;

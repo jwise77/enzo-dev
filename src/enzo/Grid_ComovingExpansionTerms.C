@@ -29,17 +29,17 @@
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 extern "C" void FORTRAN_NAME(expand_terms)(
-   int *rank, int *isize, int *idual, float *coef, int *imethod, float *gamma,
-   float *p,  float *d, float *e, float *ge, 
-      float *u, float *v, float *w,
-   float *dold, float *eold, float *geold, float *uold, float *vold, 
-   float *wold, int *icr, float *ecr, float *ecrold);
+   int *rank, int *isize, int *idual, Real *coef, int *imethod, Real *gamma,
+   Real *p,  Real *d, Real *e, Real *ge, 
+      Real *u, Real *v, Real *w,
+   Real *dold, Real *eold, Real *geold, Real *uold, Real *vold, 
+   Real *wold, int *icr, Real *ecr, Real *ecrold);
 extern "C" void FORTRAN_NAME(expand_mhd_terms)(
-   int *rank, int *isize, int *idual, float *coef, int *imethod, float *gamma,
-   float *p, float *pdual, float *d, float *e, float *ge, 
-   float *u, float *v, float *w, float *bx, float *by, float *bz,
-   float *dold, float *eold, float *geold, float *uold, float *vold, 
-      float *wold, float *bxold, float *byold, float *bzold);
+   int *rank, int *isize, int *idual, Real *coef, int *imethod, Real *gamma,
+   Real *p, Real *pdual, Real *d, Real *e, Real *ge, 
+   Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz,
+   Real *dold, Real *eold, Real *geold, Real *uold, Real *vold, 
+      Real *wold, Real *bxold, Real *byold, Real *bzold);
 
 
 int grid::ComovingExpansionTerms()
@@ -62,7 +62,7 @@ int grid::ComovingExpansionTerms()
 	== FAIL) {
             ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
     }
-    float Coefficient = dtFixed*dadt/a;
+    Real Coefficient = dtFixed*dadt/a;
 
     /* Determine the size of the grids. */
 
@@ -80,7 +80,7 @@ int grid::ComovingExpansionTerms()
             ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
     }
 
-    float *Pressure = new float[size];
+    Real *Pressure = new Real[size];
 
     /* If we can, compute the pressure at the mid-point. */
 

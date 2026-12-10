@@ -32,9 +32,9 @@
 /* function prototypes */
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
  
 
@@ -56,12 +56,12 @@ int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
   int ActiveDim[MAX_DIMENSION];
   int NumberOfStarParticlesInGrid = 0;
   double xv1 = 0.0, xv2 = 0.0, minitial = 0.0, mform = 0.0;
-  float CellWidthTemp = float(CellWidth[0][0]);
+  Real CellWidthTemp = Real(CellWidth[0][0]);
   FLOAT dtForSFR; 
 
   /* Set the units. */
  
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
     TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
@@ -92,7 +92,7 @@ int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
   if (MyProcessorNumber == ProcessorNumber)
     for (field = NumberOfInterpolatedFieldsForDM; 
 	 field < NumberOfInterpolatedFieldsForDM+NumberOfSPFields; field++) {
-      InterpolatedField[field] = new float[size];  
+      InterpolatedField[field] = new Real[size];  
       if (field == CreationTimeNum) 
 	for (i = 0; i < size; i++)
 	  InterpolatedField[field][i] = 0.0;
@@ -159,10 +159,10 @@ int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
 	    mform = max(min(mform, ParticleMass[i]), 0.0);
 	    
 	    // (11) forming stellar mass density (in code density unit)
-	    InterpolatedField[FormingStarDensNum][index] += (float)((1.0 - StarMassEjectionFraction)*mform); 
+	    InterpolatedField[FormingStarDensNum][index] += (Real)((1.0 - StarMassEjectionFraction)*mform); 
 	    
 	    // (12) SFR density in current timestep 'dtFixed'
-	    InterpolatedField[SFRDensNum][index] += (float)((1.0 - StarMassEjectionFraction)*mform);
+	    InterpolatedField[SFRDensNum][index] += (Real)((1.0 - StarMassEjectionFraction)*mform);
 	  }
 
 	  // (13) average creation time 

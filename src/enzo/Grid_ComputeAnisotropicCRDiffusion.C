@@ -27,14 +27,14 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-            float *TemperatureUnits, float *TimeUnits,
-            float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+            Real *TemperatureUnits, Real *TimeUnits,
+            Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 /* Limiter functions */
-static float minmod(float var1, float var2);  /* minmod limiter */
-static float mcd(float var1, float var2);     /* monotonized central diff. limiter */
+static Real minmod(Real var1, Real var2);  /* minmod limiter */
+static Real mcd(Real var1, Real var2);     /* monotonized central diff. limiter */
 
 int grid::ComputeAnisotropicCRDiffusion(){
 
@@ -47,13 +47,13 @@ int grid::ComputeAnisotropicCRDiffusion(){
 
   // Some locals
   int size = 1, idx, i,j,k;
-  float *cr, *Bx, *By, *Bz, B2 = 0.0, crOld, dCRdt, dCRdt_tan, kappa;
-  float dEcrdy_x = 0.0, dEcrdz_x = 0.0, dEcrdx_y = 0.0, dEcrdz_y = 0.0, dEcrdx_z = 0.0, dEcrdy_z = 0.0;
-  float bx_xface, by_xface, bz_xface;
-  float bx_yface, by_yface, bz_yface;
-  float bx_zface, by_zface, bz_zface;
+  Real *cr, *Bx, *By, *Bz, B2 = 0.0, crOld, dCRdt, dCRdt_tan, kappa;
+  Real dEcrdy_x = 0.0, dEcrdz_x = 0.0, dEcrdx_y = 0.0, dEcrdz_y = 0.0, dEcrdx_z = 0.0, dEcrdy_z = 0.0;
+  Real bx_xface, by_xface, bz_xface;
+  Real bx_yface, by_yface, bz_yface;
+  Real bx_zface, by_zface, bz_zface;
 
-  float *dx = new float[GridRank];
+  Real *dx = new Real[GridRank];
 
   dx[0] = CellWidth[0][0];
   dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
@@ -61,14 +61,14 @@ int grid::ComputeAnisotropicCRDiffusion(){
 
   for (int dim = 0; dim < GridRank; dim++) 
     size *= GridDimension[dim];
-  float *dEcrdx         = new float[size];
-  float *dEcrdy         = new float[size];
-  float *dEcrdz         = new float[size];
-  float *BdotDelEcr     = new float[size];
-  float *BdotDelEcr_tan = new float[size];
-  float *bx             = new float[size];
-  float *by             = new float[size];
-  float *bz             = new float[size];
+  Real *dEcrdx         = new Real[size];
+  Real *dEcrdy         = new Real[size];
+  Real *dEcrdz         = new Real[size];
+  Real *BdotDelEcr     = new Real[size];
+  Real *BdotDelEcr_tan = new Real[size];
+  Real *bx             = new Real[size];
+  Real *by             = new Real[size];
+  Real *bz             = new Real[size];
 
 
   int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
@@ -82,8 +82,8 @@ int grid::ComputeAnisotropicCRDiffusion(){
   Bz = BaryonField[B3Num]; 
 
   // Some locals
-  float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  float VelocityUnits = 1.0, TimeUnits = 1.0;
+  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+  Real VelocityUnits = 1.0, TimeUnits = 1.0;
   double MassUnits = 1.0;
 
   // Get system of units
@@ -237,18 +237,18 @@ int grid::ComputeAnisotropicCRDiffusion(){
 
 /* monotonized central difference limiter - Van Leer 1977. Uses minmod                                                                   
    limiter for convenience. */
-static float mcd(float var1, float var2){
-  float limited, temp;
+static Real mcd(Real var1, Real var2){
+  Real limited, temp;
   temp = 2.0*minmod(var1, var2);
   limited = minmod(temp,(var1+var2)/2.0);
   return limited;
 }
 
 /* minmod limiter (Roe 1986) */
-static float minmod(float var1, float var2){
+static Real minmod(Real var1, Real var2){
   /*if the variables are of the same sign, return the minimum,                                                                           
    *if the variables are of opposite sign, return zero*/
-  float limited;
+  Real limited;
   if(var1*var2 > 0.0){
     if(fabs(var1) > fabs(var2))
       limited = var2;

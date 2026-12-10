@@ -27,9 +27,9 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::AddAmbipolarDiffusion()
 {
@@ -47,7 +47,7 @@ int grid::AddAmbipolarDiffusion()
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
 				   TENum, B1Num, B2Num, B3Num, PhiNum);
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
     TimeUnits = 1.0, VelocityUnits = 1.0;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);

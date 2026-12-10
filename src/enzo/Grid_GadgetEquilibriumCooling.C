@@ -45,20 +45,20 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-float GadgetCoolingRateFromU(float u, float rho, float *ne_guess, float redshift);
+Real GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess, Real redshift);
 
-float grid::Gadget_EquilibriumCooling(float u_old, float rho, float dt, 
-		       float *ne_guess, 
-		       float *utem, float *uxyz, float *uaye, float *urho, 
-		       float *utim, float redshift)
+Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt, 
+		       Real *ne_guess, 
+		       Real *utem, Real *uxyz, Real *uaye, Real *urho, 
+		       Real *utim, Real redshift)
 {
 
   //if(debug) printf("in Gadget_EquilibriumCooling\n");
 
-  float u, du;
-  float u_lower, u_upper;
-  float ratefact;
-  float LambdaNet;
+  Real u, du;
+  Real u_lower, u_upper;
+  Real ratefact;
+  Real LambdaNet;
   int iter = 0;
 
 

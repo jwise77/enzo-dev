@@ -39,20 +39,20 @@ class RadiationParticleGrid : private grid {
 int ActiveParticleType_RadiationParticle::RadiationNumSources          = INT_UNDEFINED;
 InitData *ActiveParticleType_RadiationParticle::Root                   = NULL;
 int ActiveParticleType_RadiationParticle::RadiationSEDNumberOfBins     = INT_UNDEFINED;
-float* ActiveParticleType_RadiationParticle::RadiationEnergyBins       = NULL;
-float* ActiveParticleType_RadiationParticle::RadiationSED              = NULL;
-float ActiveParticleType_RadiationParticle::RadiationLifetime          = FLOAT_UNDEFINED;
-float ActiveParticleType_RadiationParticle::RadiationPhotonsPerSecond  = FLOAT_UNDEFINED;
+Real* ActiveParticleType_RadiationParticle::RadiationEnergyBins       = NULL;
+Real* ActiveParticleType_RadiationParticle::RadiationSED              = NULL;
+Real ActiveParticleType_RadiationParticle::RadiationLifetime          = FLOAT_UNDEFINED;
+Real ActiveParticleType_RadiationParticle::RadiationPhotonsPerSecond  = FLOAT_UNDEFINED;
 bool ActiveParticleType_RadiationParticle::FixedInSpace                = TRUE;
 //Redshift
-float CR = 0.0;
+Real CR = 0.0;
 
 int ActiveParticleType_RadiationParticle::InitializeParticleType() {
 
   RadiationNumSources = NumberOfRadiationParticles;
   RadiationSEDNumberOfBins = NumberOfEnergyBins;
-  RadiationEnergyBins = new float[RadiationSEDNumberOfBins];
-  RadiationSED = new float[RadiationSEDNumberOfBins];
+  RadiationEnergyBins = new Real[RadiationSEDNumberOfBins];
+  RadiationSED = new Real[RadiationSEDNumberOfBins];
   for(int i = 0; i < RadiationSEDNumberOfBins; i++) {
     RadiationEnergyBins[i] = RadiationEnergyInBin[i];
     RadiationSED[i] = RadiationBinSED[i];
@@ -102,12 +102,12 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel
 {
   
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
   
-  float current_redshift = 0.0;
+  Real current_redshift = 0.0;
   FLOAT  a = 0.0, dadt = 0.0;
   InitData *node = Root;
   ActiveParticleList<ActiveParticleType> RadiationParticleList;
@@ -162,8 +162,8 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel
 	    source->LifeTime   = RadiationLifetime;
 	    source->Luminosity = RadiationPhotonsPerSecond * LConv;
 	    source->EnergyBins = RadiationSEDNumberOfBins;
-	    source->Energy = new float[RadiationSEDNumberOfBins];
-	    source->SED = new float[RadiationSEDNumberOfBins];
+	    source->Energy = new Real[RadiationSEDNumberOfBins];
+	    source->SED = new Real[RadiationSEDNumberOfBins];
 	    source->Type = Isotropic; //Can be Isotropic, Beamed or Episodic
 	    source->IsActiveParticle = true;
 	    for (int j = 0; j < RadiationSEDNumberOfBins; j++) {
@@ -341,7 +341,7 @@ int ActiveParticleType_RadiationParticle::SetFlaggingField(LevelHierarchyEntry *
 /* 
  * Reset the acceleration here if the particle is going to be fixed in space
  */
-int ActiveParticleType_RadiationParticle::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   if(FixedInSpace == TRUE) {
     *ActiveParticleAcceleration = 0.0;
@@ -386,7 +386,7 @@ void ActiveParticleType_RadiationParticle::DescribeSupplementalData(ActivePartic
 /*
  * Get the Cell indices given the positions and the cell bounds. 
  */
-int* ActiveParticleType_RadiationParticle::GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge, float CellWidth)
+int* ActiveParticleType_RadiationParticle::GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge, Real CellWidth)
 {
   static int ind[3];
   ind[0] = (int) ((position[0] - GridLeftEdge[0]) / CellWidth);

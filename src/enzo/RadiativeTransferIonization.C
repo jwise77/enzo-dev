@@ -28,8 +28,8 @@
 
 #define DEVCODE 1
 int grid::RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, int cellindex, 
-				      int species, float tau, FLOAT photonrate, 
-				      FLOAT *excessrate, float geo_correction,
+				      int species, Real tau, FLOAT photonrate, 
+				      FLOAT *excessrate, Real geo_correction,
 				      const int *kphNum, int gammaNum)
 {
   FLOAT dP1 = 0.0;

@@ -30,9 +30,9 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 				  TopGridData &MetaData)
@@ -73,11 +73,11 @@ int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
   MaximumRefinementLevel = 0;
 
 
-  float OneZoneFreefallTestInitialDensity = 1.0;
-  float OneZoneFreefallTestMinimumEnergy = 10.0;
-  float OneZoneFreefallTestMaximumEnergy = 1000.0;
-  float OneZoneFreefallTestMinimumMetallicity = 1e-6;
-  float OneZoneFreefallTestMaximumMetallicity = 1e-2;
+  Real OneZoneFreefallTestInitialDensity = 1.0;
+  Real OneZoneFreefallTestMinimumEnergy = 10.0;
+  Real OneZoneFreefallTestMaximumEnergy = 1000.0;
+  Real OneZoneFreefallTestMinimumMetallicity = 1e-6;
+  Real OneZoneFreefallTestMaximumMetallicity = 1e-2;
   TestProblemData.OneZoneFreefallTimestepFraction = 1e-3;
   TestProblemData.OneZoneFreefallUseEffectiveGamma = FALSE;
 
@@ -134,7 +134,7 @@ int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
   /* Set constant for analytical free-fall collapse. */
   TestProblemData.OneZoneFreefallConstant = pow(OneZoneFreefallTestInitialDensity, -0.5);
 
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,

@@ -21,12 +21,12 @@
 #include "Grid.h"
  
  
-int grid::CollectGridInformation(int &GridMemory, float &GridVolume,
-				 int &CellsActive, float &AxialRatio,
+int grid::CollectGridInformation(int &GridMemory, Real &GridVolume,
+				 int &CellsActive, Real &AxialRatio,
 				 int &CellsTotal, int &Particles)
 {
  
-  GridMemory    = NumberOfBaryonFields*sizeof(float);
+  GridMemory    = NumberOfBaryonFields*sizeof(Real);
   GridVolume    = 1;
   CellsTotal    = 1;
   CellsActive = 1;
@@ -46,10 +46,10 @@ int grid::CollectGridInformation(int &GridMemory, float &GridVolume,
   Particles = NumberOfParticles;
  
   GridMemory = GridMemory + NumberOfParticles*
-               (sizeof(float)*(GridRank+2+NumberOfParticleAttributes) +
+               (sizeof(Real)*(GridRank+2+NumberOfParticleAttributes) +
                 sizeof(FLOAT)*GridRank);
  
-  AxialRatio = float(MaxDim)/float(MinDim);
+  AxialRatio = Real(MaxDim)/Real(MinDim);
  
   return SUCCESS;
  

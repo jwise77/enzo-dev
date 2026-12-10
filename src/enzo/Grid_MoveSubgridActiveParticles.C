@@ -91,7 +91,7 @@ int grid::MoveSubgridActiveParticles(int NumberOfSubgrids, grid* ToGrids[],
 
     } // ENDFOR particles
 
-    float RefinementFactors[MAX_DIMENSION], MassIncrease = 1.0;
+    Real RefinementFactors[MAX_DIMENSION], MassIncrease = 1.0;
     this->ComputeRefinementFactorsFloat(ToGrids[0], RefinementFactors);
     for (dim = 0; dim < GridRank; dim++)
       MassIncrease *= RefinementFactors[dim];

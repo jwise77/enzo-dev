@@ -76,7 +76,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
   int SubgridStartIndex[MAX_DIMENSION];
   int i1, j1, k1, pindex, gindex;
   int ParentRegionDim[MAX_DIMENSION];
-  float RelativeVolume = 1.0;
+  Real RelativeVolume = 1.0;
 
   FLOAT MovedSubRight[3], MovedSubLeft[3], OverlapLeft, OverlapRight;
   FLOAT Some;  
@@ -288,7 +288,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 
 	RelativeVolume = 1.0;
 	for(dim=0;dim<3;dim++)
-	  RelativeVolume /= float(Refinement[dim]);
+	  RelativeVolume /= Real(Refinement[dim]);
 
 	//If this is the subgrid processor, fill the parent (or dummy parent) with the 
 	//projected field.
@@ -299,7 +299,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 
 	    int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3]={1,1,1};
 	    int MHDeParentEndIndex[3][3];
-	    float RefineInv;
+	    Real RefineInv;
 	    
 	    for(field=0;field<3;field++){
 	      
@@ -340,7 +340,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 		if(ParentGrid.ElectricField[field] != NULL ){
 		  delete [] ParentGrid.ElectricField[field];
 		}
-		ParentGrid.ElectricField[field]=new float[ MHDeParentSize[field] ];
+		ParentGrid.ElectricField[field]=new Real[ MHDeParentSize[field] ];
 		for(i=0;i<MHDeParentSize[field];i++)
 		  ParentGrid.ElectricField[field][i]=0.0;
 	      }
@@ -436,7 +436,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 		//allocate new (if different procs)
 		if( ParentGrid.ProcessorNumber != MyProcessorNumber) {
 		  delete [] ParentGrid.MagneticField[field];
-		  ParentGrid.MagneticField[field] = new float[MHDParentSize[field]];
+		  ParentGrid.MagneticField[field] = new Real[MHDParentSize[field]];
 		}
 		
 		//zero parent.  (always necessary)
@@ -450,7 +450,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 		    }
 		
 		skipi = skipj = skipk = 1;
-		float weight = RelativeVolume*Refinement[field];
+		Real weight = RelativeVolume*Refinement[field];
 
 		if (field == 0) skipi = Refinement[0];
 		if (field == 1) skipj = Refinement[1];

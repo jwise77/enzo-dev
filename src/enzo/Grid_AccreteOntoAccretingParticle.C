@@ -27,11 +27,11 @@
 
 #define NO_DEBUG_AP
 
-float bondi_alpha(float x);
+Real bondi_alpha(Real x);
 
 int grid::AccreteOntoAccretingParticle(
   ActiveParticleType* ThisParticle,FLOAT AccretionRadius,
-  float* AccretionRate)
+  Real* AccretionRate)
 {
 
   /* Return if this doesn't involve us */
@@ -59,7 +59,7 @@ int grid::AccreteOntoAccretingParticle(
 
   int i, j, k, dim, index;
   int size = this->GetGridSize();
-  float lambda_c = 0.25*exp(1.5), CellVolume = 1., SmallRhoFac = 10., SmallEFac = 10., SmEint = 0, AccretedMass = 0, AccretedMomentum[3], RhoInfinity, vgas[3], mcell, etot, eint, Weight, maccreted, rhocell, pcell[3], etotnew, reff[3], rsqr, eintnew, kenew, WeightedSum = 0, SumOfWeights = 0, AverageDensity = 0, PressureUnits = 0, GEUnits = 0;
+  Real lambda_c = 0.25*exp(1.5), CellVolume = 1., SmallRhoFac = 10., SmallEFac = 10., SmEint = 0, AccretedMass = 0, AccretedMomentum[3], RhoInfinity, vgas[3], mcell, etot, eint, Weight, maccreted, rhocell, pcell[3], etotnew, reff[3], rsqr, eintnew, kenew, WeightedSum = 0, SumOfWeights = 0, AverageDensity = 0, PressureUnits = 0, GEUnits = 0;
 
   int offset[] =
     {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
@@ -72,19 +72,19 @@ int grid::AccreteOntoAccretingParticle(
     reff[i] = 0;
   }
 
-  float **pnew = new float*[MAX_DIMENSION];
-  float **pold = new float*[MAX_DIMENSION];
-  float **ovel = new float*[MAX_DIMENSION];
-  float **paccrete = new float*[MAX_DIMENSION];
+  Real **pnew = new Real*[MAX_DIMENSION];
+  Real **pold = new Real*[MAX_DIMENSION];
+  Real **ovel = new Real*[MAX_DIMENSION];
+  Real **paccrete = new Real*[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++)
   {
-    pnew[dim] = new float[size]();
-    pold[dim] = new float[size]();
-    ovel[dim] = new float[size]();
-    paccrete[dim] = new float[size]();
+    pnew[dim] = new Real[size]();
+    pold[dim] = new Real[size]();
+    ovel[dim] = new Real[size]();
+    paccrete[dim] = new Real[size]();
   }
-  float *mnew = new float[size]();
-  float *mold = new float[size]();
+  Real *mnew = new Real[size]();
+  Real *mold = new Real[size]();
   int cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
   int cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
 
@@ -115,9 +115,9 @@ int grid::AccreteOntoAccretingParticle(
 
   /* Find sink properties */
 
-  float msink = ThisParticle->ReturnMass()*CellVolume;
+  Real msink = ThisParticle->ReturnMass()*CellVolume;
 
-  float vsink[3] =
+  Real vsink[3] =
     {
       ThisParticle->ReturnVelocity()[0],
       ThisParticle->ReturnVelocity()[1],
@@ -125,19 +125,19 @@ int grid::AccreteOntoAccretingParticle(
     };
 
   /* Find the Bondi-Hoyle radius */
-  float *Temperature = new float[size]();
+  Real *Temperature = new Real[size]();
 
   this->ComputeTemperatureField(Temperature);
 
-  float vInfinity = sqrt(pow(vsink[0] - BaryonField[Vel1Num][cgindex],2) +
+  Real vInfinity = sqrt(pow(vsink[0] - BaryonField[Vel1Num][cgindex],2) +
 			 pow(vsink[1] - BaryonField[Vel2Num][cgindex],2) +
 			 pow(vsink[2] - BaryonField[Vel3Num][cgindex],2));
 
-  float CellTemperature = Temperature[cgindex];
+  Real CellTemperature = Temperature[cgindex];
   if (JeansRefinementColdTemperature > 0)
     CellTemperature = JeansRefinementColdTemperature;
 
-  float cInfinity = sqrt(Gamma * kboltz * CellTemperature / (Mu * mh)) /
+  Real cInfinity = sqrt(Gamma * kboltz * CellTemperature / (Mu * mh)) /
     GlobalLengthUnits*GlobalTimeUnits;
 
   FLOAT BondiHoyleRadius = GravitationalConstant*msink/
@@ -423,10 +423,10 @@ int grid::AccreteOntoAccretingParticle(
     }
   }
 
-  float Mass = ThisParticle->Mass*CellVolume;
-  float *Vel = ThisParticle->vel;
+  Real Mass = ThisParticle->Mass*CellVolume;
+  Real *Vel = ThisParticle->vel;
 
-  float NewVelocity[3] =
+  Real NewVelocity[3] =
     {
     (Mass*Vel[0]+AccretedMomentum[0])/(Mass+AccretedMass*CellVolume),
     (Mass*Vel[1]+AccretedMomentum[1])/(Mass+AccretedMass*CellVolume),

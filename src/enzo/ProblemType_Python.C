@@ -32,7 +32,7 @@ ProblemType_Python::ProblemType_Python() : EnzoProblemType() {
 ProblemType_Python::~ProblemType_Python() { }
 
 void ProblemType_Python::SetField(PythonGrid *grid,
-        int FieldIndex, float *data, int FieldType) {
+        int FieldIndex, Real *data, int FieldType) {
 
     if (grid->BaryonField[FieldIndex] != NULL) {
         delete grid->BaryonField[FieldIndex];
@@ -46,7 +46,7 @@ void ProblemType_Python::SetField(PythonGrid *grid,
     enzo::print(stderr, "Seting {} to {}\n", FieldIndex, FieldType);
 }
 
-float* ProblemType_Python::GetField(PythonGrid *grid, int FieldIndex) {
+Real* ProblemType_Python::GetField(PythonGrid *grid, int FieldIndex) {
     if (FieldIndex > MAX_NUMBER_OF_BARYON_FIELDS) return NULL;
     return grid->BaryonField[FieldIndex]; /* Should be NULL if not allocated */
 }

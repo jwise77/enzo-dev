@@ -64,7 +64,7 @@
 
 
 
-int FSProb::SetupBoundary(int Dim, int Face, int BdryConst, float *BdryData) 
+int FSProb::SetupBoundary(int Dim, int Face, int BdryConst, Real *BdryData) 
 {
 //   if (debug)
 //     printf("Entering FSProb::SetupBoundary routine\n");
@@ -92,7 +92,7 @@ int FSProb::SetupBoundary(int Dim, int Face, int BdryConst, float *BdryData)
     delete[] BdryVals[Dim][Face];
   
   // initialize and set boundary conditions
-  BdryVals[Dim][Face] = new float[facesize];
+  BdryVals[Dim][Face] = new Real[facesize];
   
   // set constant face conditions
   if (BdryConst) {

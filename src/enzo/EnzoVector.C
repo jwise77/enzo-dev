@@ -96,10 +96,10 @@ EnzoVector::EnzoVector(int N0, int N1, int N2, int G0l, int G0r,
 
   // allocate internal arrays
 //  data = (float **) malloc(Nspecies * sizeof(float *));
-  data = new float *[Nspecies];
+  data = new Real *[Nspecies];
   int loclen = (Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r);
   for (int idat=0; idat<Nspecies; idat++)
-    data[idat] = new float[loclen];
+    data[idat] = new Real[loclen];
 
   // set flag denoting array ownership
   owndata = true;
@@ -110,7 +110,7 @@ EnzoVector::EnzoVector(int N0, int N1, int N2, int G0l, int G0r,
 EnzoVector::EnzoVector(int N0, int N1, int N2, int G0l, int G0r, 
 		       int G1l, int G1r, int G2l, int G2r, int Ns,
 		       int NBx0L, int NBx0R, int NBx1L, int NBx1R,
-		       int NBx2L, int NBx2R, float **userdata)
+		       int NBx2L, int NBx2R, Real **userdata)
 {
   // set internal length specifications
   Nx0 = N0;
@@ -161,7 +161,7 @@ EnzoVector::EnzoVector(int N0, int N1, int N2, int G0l, int G0r,
 
   // set internal arrays to point at arguments
 //  data = (float **) malloc(Nspecies * sizeof(float *));
-  data = new float *[Nspecies];
+  data = new Real *[Nspecies];
   for (int idat=0; idat<Nspecies; idat++)
     data[idat] = userdata[idat];
 
@@ -225,7 +225,7 @@ EnzoVector::EnzoVector(int N0, int N1, int N2, int G0l, int G0r,
 
   // set internal arrays to point at arguments
 //  data = (float **) malloc(Nspecies * sizeof(float *));
-  data = new float *[Nspecies];
+  data = new Real *[Nspecies];
   for (int idat=0; idat<Nspecies; idat++)
     data[idat] = NULL;
 
@@ -307,7 +307,7 @@ EnzoVector* EnzoVector::clone() const
 
 
 //  Vector clone using pre-defined data
-EnzoVector* EnzoVector::clone(float **userdata) const
+EnzoVector* EnzoVector::clone(Real **userdata) const
 {
   return new EnzoVector(Nx0, Nx1, Nx2, Ng0l, Ng0r, Ng1l, 
 			Ng1r, Ng2l, Ng2r, Nspecies, 
@@ -383,7 +383,7 @@ int EnzoVector::writeall(const char *outfile, int species) const
 
 
 //  Get data array for a given species 
-float* EnzoVector::GetData(int species)
+Real* EnzoVector::GetData(int species)
 {
   if ((species >= 0) && (species < Nspecies))
     return &(data[species][0]);
@@ -394,7 +394,7 @@ float* EnzoVector::GetData(int species)
 
 
 //  Get data array for a given species 
-int EnzoVector::SetData(int species, float *NewPtr)
+int EnzoVector::SetData(int species, Real *NewPtr)
 {
   // check that species within range 
   if ((species < 0) || (species >= Nspecies)) {
@@ -461,7 +461,7 @@ int EnzoVector::copy_component(EnzoVector *x, int c)
 
 //  Vector linear sum (assumes vectors have same size)
 //  [operates on ghost zones as well as active data]
-int EnzoVector::linearsum(float a, EnzoVector *x, float b, EnzoVector *y)
+int EnzoVector::linearsum(Real a, EnzoVector *x, Real b, EnzoVector *y)
 {
   if ((x->Nx0 != Nx0) || (x->Nx1 != Nx1) || (x->Nx2 != Nx2) ||
       (x->Ng0l != Ng0l) || (x->Ng1l != Ng1l) || (x->Ng2l != Ng2l) ||
@@ -481,7 +481,7 @@ int EnzoVector::linearsum(float a, EnzoVector *x, float b, EnzoVector *y)
 
 //  Vector axpy (assumes vectors have same size)
 //  [operates on ghost zones as well as active data]
-int EnzoVector::axpy(float a, EnzoVector *x)
+int EnzoVector::axpy(Real a, EnzoVector *x)
 {
   if ((x->Nx0 != Nx0) || (x->Nx1 != Nx1) || (x->Nx2 != Nx2) ||
       (x->Ng0l != Ng0l) || (x->Ng1l != Ng1l) || (x->Ng2l != Ng2l) ||
@@ -497,7 +497,7 @@ int EnzoVector::axpy(float a, EnzoVector *x)
 
 //  Single component vector axpy (assumes vectors have same size)
 //  [operates on ghost zones as well as active data]
-int EnzoVector::axpy_component(float a, EnzoVector *x, int c)
+int EnzoVector::axpy_component(Real a, EnzoVector *x, int c)
 {
   if ((x->Nx0 != Nx0) || (x->Nx1 != Nx1) || (x->Nx2 != Nx2) ||
       (x->Ng0l != Ng0l) || (x->Ng1l != Ng1l) || (x->Ng2l != Ng2l) ||
@@ -516,7 +516,7 @@ int EnzoVector::axpy_component(float a, EnzoVector *x, int c)
 
 //  Vector component scale operation, y *= a
 //  [operates on ghost zones as well as active data]
-int EnzoVector::scale_component(int idat, float a)
+int EnzoVector::scale_component(int idat, Real a)
 {
   if ((idat < 0) || (idat >= Nspecies)) {
     enzo::print(stderr, "scale_component error: illegal var = {}\n", idat);
@@ -556,7 +556,7 @@ int EnzoVector::exp_component(int idat)
 
 //  Vector scale operation, y *= a
 //  [operates on ghost zones as well as active data]
-int EnzoVector::scale(float a)
+int EnzoVector::scale(Real a)
 {
   for (int idat=0; idat<Nspecies; idat++)
     for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)  
@@ -567,7 +567,7 @@ int EnzoVector::scale(float a)
 
 //  Vector constant operation, y(i) = a
 //  [operates on ghost zones as well as active data]
-int EnzoVector::constant(float a)
+int EnzoVector::constant(Real a)
 {
   for (int idat=0; idat<Nspecies; idat++)
     for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)  
@@ -578,7 +578,7 @@ int EnzoVector::constant(float a)
 
 //  Vector add const operation, y(i) = y(i) + a
 //  [operates on ghost zones as well as active data]
-int EnzoVector::addconst(float a)
+int EnzoVector::addconst(Real a)
 {
   for (int idat=0; idat<Nspecies; idat++)
     for (int i=0; i<((Nx0+Ng0l+Ng0r)*(Nx1+Ng1l+Ng1r)*(Nx2+Ng2l+Ng2r)); i++)  
@@ -589,7 +589,7 @@ int EnzoVector::addconst(float a)
 
 //  Vector component add const operation, y(i) = y(i) + a
 //  [operates on ghost zones as well as active data]
-int EnzoVector::addconst_component(int idat, float a)
+int EnzoVector::addconst_component(int idat, Real a)
 {
   if ((idat < 0) || (idat >= Nspecies)) {
     enzo::print(stderr, "addconst_component error: illegal var = {}\n", idat);
@@ -676,7 +676,7 @@ int EnzoVector::quotient(EnzoVector *x, EnzoVector *y)
 
 //  Vector minquotient operation, min(this(i)/y(i)), where y(i)!=0
 //  [operates on active data only]
-float EnzoVector::minquotient(EnzoVector *y)
+Real EnzoVector::minquotient(EnzoVector *y)
 {
   if ((y->Nx0 != Nx0) || (y->Nx1 != Nx1) || (y->Nx2 != Nx2) ||
       (y->Ng0l != Ng0l) || (y->Ng1l != Ng1l) || (y->Ng2l != Ng2l) ||
@@ -684,8 +684,8 @@ float EnzoVector::minquotient(EnzoVector *y)
       (y->Nspecies != Nspecies)) 
     ENZO_FAIL("EnzoVector minquotient ERROR: vector sizes do not match");
 
-  float minquot = huge_number;
-  float quotient, numer, denom;
+  Real minquot = huge_number;
+  Real quotient, numer, denom;
   bool noneyet=true;
   int idx;
   int x0len = Nx0 + Ng0l + Ng0r;
@@ -717,7 +717,7 @@ int EnzoVector::inverse(EnzoVector *x)
       (x->Nspecies != Nspecies)) 
     ENZO_FAIL("EnzoVector inverse ERROR: vector sizes do not match");
 
-  float value;
+  Real value;
   int idx;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
@@ -786,7 +786,7 @@ bool EnzoVector::constraintcheck(EnzoVector *c, EnzoVector *x)
 
 
 //  Vector dot product
-float EnzoVector::dot(EnzoVector *x) const
+Real EnzoVector::dot(EnzoVector *x) const
 {
   if ((x->Nx0 != Nx0) || (x->Nx1 != Nx1) || (x->Nx2 != Nx2) ||
       (x->Ng0l != Ng0l) || (x->Ng1l != Ng1l) || (x->Ng2l != Ng2l) ||
@@ -795,7 +795,7 @@ float EnzoVector::dot(EnzoVector *x) const
     enzo::print(stderr, "EnzoVector dot ERROR: vector sizes do not match\n");
     return 0.0;
   }
-  float sum=0.0, gsum;
+  Real sum=0.0, gsum;
   int idx;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
@@ -811,7 +811,7 @@ float EnzoVector::dot(EnzoVector *x) const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -824,9 +824,9 @@ float EnzoVector::dot(EnzoVector *x) const
 
 
 //  Vector rmsnorm
-float EnzoVector::rmsnorm() const
+Real EnzoVector::rmsnorm() const
 {
-  float sum=0.0, gsum;
+  Real sum=0.0, gsum;
   int idx;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
@@ -842,7 +842,7 @@ float EnzoVector::rmsnorm() const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -855,13 +855,13 @@ float EnzoVector::rmsnorm() const
 
 
 //   Component RMS norm,  sqrt(dot(this,this)/Nglobal)
-float EnzoVector::rmsnorm_component(int idat) const
+Real EnzoVector::rmsnorm_component(int idat) const
 {
   if ((idat < 0) || (idat >= Nspecies)) {
     enzo::print(stderr, "rmsnorm_component error: illegal var = {}\n", idat);
     return -1.0;
   }
-  float sum=0.0, gsum;
+  Real sum=0.0, gsum;
   int idx;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
@@ -876,7 +876,7 @@ float EnzoVector::rmsnorm_component(int idat) const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -889,15 +889,15 @@ float EnzoVector::rmsnorm_component(int idat) const
 
 
 //  Vector weighted RMS norm
-float EnzoVector::wrmsnorm(EnzoVector *w) const
+Real EnzoVector::wrmsnorm(EnzoVector *w) const
 {
-  float wl2 = this->wl2norm(w);
+  Real wl2 = this->wl2norm(w);
   return( sqrt(wl2*wl2/Nglobal) );
 }
 
 
 //  Vector weighted L-2 norm
-float EnzoVector::wl2norm(EnzoVector *w) const
+Real EnzoVector::wl2norm(EnzoVector *w) const
 {
   if ((w->Nx0 != Nx0) || (w->Nx1 != Nx1) || (w->Nx2 != Nx2) ||
       (w->Ng0l != Ng0l) || (w->Ng1l != Ng1l) || (w->Ng2l != Ng2l) ||
@@ -907,7 +907,7 @@ float EnzoVector::wl2norm(EnzoVector *w) const
     return 0.0;
   }
 
-  float sum=0.0, gsum, prod;
+  Real sum=0.0, gsum, prod;
   int idx;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
@@ -924,7 +924,7 @@ float EnzoVector::wl2norm(EnzoVector *w) const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -937,9 +937,9 @@ float EnzoVector::wl2norm(EnzoVector *w) const
 
 
 //  Vector L-1 norm
-float EnzoVector::l1norm() const
+Real EnzoVector::l1norm() const
 {
-  float sum=0.0, gsum;
+  Real sum=0.0, gsum;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   for (int idat=0; idat<Nspecies; idat++)
@@ -952,7 +952,7 @@ float EnzoVector::l1norm() const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -965,10 +965,10 @@ float EnzoVector::l1norm() const
 
 
 //  Vector infnorm
-float EnzoVector::infnorm() const
+Real EnzoVector::infnorm() const
 {
-  float max=0.0, gmax;
-  float tmp;
+  Real max=0.0, gmax;
+  Real tmp;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   for (int idat=0; idat<Nspecies; idat++)
@@ -983,7 +983,7 @@ float EnzoVector::infnorm() const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gmax = max;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&max, &gmax, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   }
@@ -996,15 +996,15 @@ float EnzoVector::infnorm() const
 
 
 //  Component infnorm
-float EnzoVector::infnorm_component(int var) const
+Real EnzoVector::infnorm_component(int var) const
 {
   if ((var < 0) || (var >= Nspecies)) {
     enzo::print(stderr, "infnorm_component error: illegal var = {}\n", var);
     return -1.0;
   }
 
-  float max=0.0, gmax;
-  float tmp;
+  Real max=0.0, gmax;
+  Real tmp;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   for (int k=Ng2l; k<Nx2+Ng2l; k++) 
@@ -1018,7 +1018,7 @@ float EnzoVector::infnorm_component(int var) const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gmax = max;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&max, &gmax, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   }
@@ -1031,15 +1031,15 @@ float EnzoVector::infnorm_component(int var) const
 
 
 //   Relative pointwise difference,  max(abs(this-that)/abs(this))
-float EnzoVector::relative_difference(float *x, int var) const
+Real EnzoVector::relative_difference(Real *x, int var) const
 {
   if ((var < 0) || (var >= Nspecies)) {
     enzo::print(stderr, "relative_difference error: illegal var = {}\n", var);
     return -1.0;
   }
 
-  float max=0.0, gmax;
-  float tmp, diff, val;
+  Real max=0.0, gmax;
+  Real tmp, diff, val;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   for (int k=Ng2l; k<Nx2+Ng2l; k++) 
@@ -1056,7 +1056,7 @@ float EnzoVector::relative_difference(float *x, int var) const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gmax = max;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&max, &gmax, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   }
@@ -1069,15 +1069,15 @@ float EnzoVector::relative_difference(float *x, int var) const
 
 
 //   Relative volumetric difference, rmsnorm((abs(this-that)/abs(this)))
-float EnzoVector::relative_vol_difference(float *x, int var) const
+Real EnzoVector::relative_vol_difference(Real *x, int var) const
 {
   if ((var < 0) || (var >= Nspecies)) {
     enzo::print(stderr, "relative_vol_difference error: illegal var = {}\n", var);
     return -1.0;
   }
 
-  float sum=0.0, gsum;
-  float tmp, diff, val;
+  Real sum=0.0, gsum;
+  Real tmp, diff, val;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   for (int k=Ng2l; k<Nx2+Ng2l; k++) 
@@ -1094,7 +1094,7 @@ float EnzoVector::relative_vol_difference(float *x, int var) const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -1108,10 +1108,10 @@ float EnzoVector::relative_vol_difference(float *x, int var) const
 
 
 //  Vector minimum value
-float EnzoVector::minval() const
+Real EnzoVector::minval() const
 {
-  float min, gmin;
-  float tmp;
+  Real min, gmin;
+  Real tmp;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   min = data[0][(Ng2l*x1len + Ng1l)*x0len + Ng0l];
@@ -1127,7 +1127,7 @@ float EnzoVector::minval() const
   if (Nglobal == Nx0*Nx1*Nx2*Nspecies) 
     gmin = min;
   else {
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg one = 1;
     MPI_Allreduce(&min, &gmin, one, DataType, MPI_MIN, MPI_COMM_WORLD);
   }

@@ -28,9 +28,9 @@
 /* function prototypes */
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
 
 int grid::GrackleWrapper()
@@ -90,18 +90,18 @@ int grid::GrackleWrapper()
  
   /* Get easy to handle pointers for each variable. */
  
-  float *density     = BaryonField[DensNum];
-  float *velocity1   = BaryonField[Vel1Num];
-  float *velocity2   = BaryonField[Vel2Num];
-  float *velocity3   = BaryonField[Vel3Num];
+  Real *density     = BaryonField[DensNum];
+  Real *velocity1   = BaryonField[Vel1Num];
+  Real *velocity2   = BaryonField[Vel2Num];
+  Real *velocity3   = BaryonField[Vel3Num];
 
-  float *volumetric_heating_rate = NULL;
-  float *specific_heating_rate   = NULL;
+  Real *volumetric_heating_rate = NULL;
+  Real *specific_heating_rate   = NULL;
 
   /* Compute the cooling time. */
 
   FLOAT a = 1.0, dadt;
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -145,11 +145,11 @@ int grid::GrackleWrapper()
   /* If both metal fields (Pop I/II and III) exist, create a field
      that contains their sum */
 
-  float *MetalPointer = NULL;
-  float *TotalMetals = NULL;
+  Real *MetalPointer = NULL;
+  Real *TotalMetals = NULL;
 
   if (MetalNum != -1 && SNColourNum != -1) {
-    TotalMetals = new float[size];
+    TotalMetals = new Real[size];
     for (i = 0; i < size; i++)
       TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
     MetalPointer = TotalMetals;
@@ -173,7 +173,7 @@ int grid::GrackleWrapper()
   }
  
   int temp_thermal = FALSE;
-  float *thermal_energy;
+  Real *thermal_energy;
   if ( UseMHD ){
     iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
     iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
@@ -188,7 +188,7 @@ int grid::GrackleWrapper()
   }
   else {
     temp_thermal = TRUE;
-    thermal_energy = new float[size];
+    thermal_energy = new Real[size];
     for (i = 0; i < size; i++) {
       thermal_energy[i] = BaryonField[TENum][i] - 
         0.5 * POW(BaryonField[Vel1Num][i], 2.0);
@@ -263,7 +263,7 @@ int grid::GrackleWrapper()
                                   kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
   /* unit conversion from Enzo RT units to CGS */
-  float rtunits = erg_eV / TimeUnits;
+  Real rtunits = erg_eV / TimeUnits;
 
   if( RadiativeTransfer ){
     my_fields.RT_HI_ionization_rate   = buf_rt_hi.prepare(BaryonField[kphHINum], size);

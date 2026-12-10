@@ -43,9 +43,9 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-void GadgetIonizeParamsTable(float redshift);
+void GadgetIonizeParamsTable(Real redshift);
 
-float GadgetCoolingRateFromU(float u, float rho, float *ne_guess, float redshift);
+Real GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess, Real redshift);
 
 /*
   inputs:
@@ -72,16 +72,16 @@ float GadgetCoolingRateFromU(float u, float rho, float *ne_guess, float redshift
  */
 
 
-int grid::GadgetCoolingTime(float *d, float *e, float *ge, 
-                 float *u, float *v, float *w,
-		   float *cooltime,
+int grid::GadgetCoolingTime(Real *d, Real *e, Real *ge, 
+                 Real *u, Real *v, Real *w,
+		   Real *cooltime,
                  int *in, int *jn, int *kn, 
                  int *iexpand, hydro_method *imethod, int *idual, int *idim,
                  int *is, int *js, int *ks, int *ie, int *je, 
-                 int *ke, float *dt, float *aye,
-                  float *fh, float *utem, float *uxyz, 
-                 float *uaye, float *urho, float *utim,
-                 float *gamma)
+                 int *ke, Real *dt, Real *aye,
+                  Real *fh, Real *utem, Real *uxyz, 
+                 Real *uaye, Real *urho, Real *utim,
+                 Real *gamma)
 {
   
   if(debug) enzo::print("In GadgetCoolingTime\n");
@@ -89,9 +89,9 @@ int grid::GadgetCoolingTime(float *d, float *e, float *ge,
   /* local variables */
   int i,j,k;
 
-  float u_old, totalenergypermass, gasenergypermass, density, vx, vy, vz, ne_guess, redshift, energy, ratefact, LambdaNet, coolingtime;
+  Real u_old, totalenergypermass, gasenergypermass, density, vx, vy, vz, ne_guess, redshift, energy, ratefact, LambdaNet, coolingtime;
 
-  float *fne_guess;  /* guess for electron fraction */
+  Real *fne_guess;  /* guess for electron fraction */
 
   redshift = (1.0 + InitialRedshift)/(*aye) - 1.0;
 

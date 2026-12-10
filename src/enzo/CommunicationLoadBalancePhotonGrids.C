@@ -37,7 +37,7 @@
 /* function prototypes */
 
 int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, 
-			    float *InputGridWork, int *NewProcessorNumber);
+			    Real *InputGridWork, int *NewProcessorNumber);
 int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 				int NumberOfSubgrids[] = NULL,
 				int FluxFlag = FALSE,
@@ -49,7 +49,7 @@ void icol(int *x, int n, int m, FILE *log_fptr);
 
 Eint32 _compare(const void * a, const void * b)
 {
-  return ( *(float*)a - *(float*)b );
+  return ( *(Real*)a - *(Real*)b );
 }
 
 int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfGrids,
@@ -71,7 +71,7 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
 
   /* Initialize */
 
-  float *NonZeroComputeTime, *ComputeTime;
+  Real *NonZeroComputeTime, *ComputeTime;
   int *NewProcessorNumber, *NonZeroList;
   grid **NonZeroGrids;
 
@@ -87,7 +87,7 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
 
   /* Allocate memory */
 
-  ComputeTime = new float[TotalNumberOfGrids];
+  ComputeTime = new Real[TotalNumberOfGrids];
   NewProcessorNumber = new int[TotalNumberOfGrids];
 
   for (i = 0; i < TotalNumberOfGrids; i++)
@@ -140,7 +140,7 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
   /* Find grids with non-zero amount of work and only load balance
      those grids.  Construct a contiguous grid list with work. */
 
-  NonZeroComputeTime = new float[Nonzero];
+  NonZeroComputeTime = new Real[Nonzero];
   NonZeroList = new int[Nonzero];
   for (i = 0, index = 0; i < TotalNumberOfGrids; i++)
     if (ComputeTime[i] > 0) {

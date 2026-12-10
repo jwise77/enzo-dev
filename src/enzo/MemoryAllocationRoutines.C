@@ -64,11 +64,11 @@ void* operator new(size_t NumberOfBytes)
  
 #ifdef MALLOC_REPORT
   if (NumberOfCalls % MALLOC_REPORT_FREQUENCY == 0)
-    enzo::print("new_malloc: Current = {:g}   Max = {:g}\n", float(CurrentMemoryUsage), float(MaximumMemoryUsage));
+    enzo::print("new_malloc: Current = {:g}   Max = {:g}\n", Real(CurrentMemoryUsage), Real(MaximumMemoryUsage));
 #endif /* MALLOC_REPORT */
 #endif /* MEMORY_TRACE */
  
-  void *pointer = malloc(NumberOfBytes+sizeof(float));
+  void *pointer = malloc(NumberOfBytes+sizeof(Real));
  
   if (pointer == NULL) {
     enzo::print(stderr, "Error allocating {} bytes.\n", NumberOfBytes);
@@ -81,9 +81,9 @@ void* operator new(size_t NumberOfBytes)
   LargestAddress = max(LargestAddress, pointer);
 #endif /* MEMORY_TRACE */
 
-  *((float *) pointer) = float(NumberOfBytes);
+  *((Real *) pointer) = Real(NumberOfBytes);
  
-  return (void *) (((float *) pointer) + 1);
+  return (void *) (((Real *) pointer) + 1);
  
 }
  
@@ -94,10 +94,10 @@ void operator delete(void *pointer)
     return;}
  
 #ifdef MEMORY_TRACE
-  CurrentMemoryUsage -= *(((float *) pointer) - 1);
+  CurrentMemoryUsage -= *(((Real *) pointer) - 1);
 #endif /* MEMORY_TRACE */
  
-  free(((float *) pointer) - 1);
+  free(((Real *) pointer) - 1);
  
   return;
 }

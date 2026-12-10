@@ -35,7 +35,7 @@ void my_exit(int status);
 
 
 int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
-int WRITE_BV(float         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
+int WRITE_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
 
 
 
@@ -45,8 +45,8 @@ int WRITE_BV(float         *bv_buffer, int field, int dim, int face, int slabsiz
 int ExternalBoundary::InitializeExternalBoundaryFace(int dim,
 					     boundary_type LeftBoundaryType,
 					     boundary_type RightBoundaryType,
-					     float LeftBoundaryValue[],
-					     float RightBoundaryValue[])
+					     Real LeftBoundaryValue[],
+					     Real RightBoundaryValue[])
 {
   int field, index;
 
@@ -66,7 +66,7 @@ int ExternalBoundary::InitializeExternalBoundaryFace(int dim,
   herr_t      h5_error = -1;
 
   int slabsize;
-  float *bv_buffer;
+  Real *bv_buffer;
   boundary_type *bt_buffer;
 #endif
  
@@ -153,7 +153,7 @@ int ExternalBoundary::InitializeExternalBoundaryFace(int dim,
 #ifdef OOC_BOUNDARY
 
     slabsize = size/BoundaryDimension[dim];
-    bv_buffer = new float[size/BoundaryDimension[dim]];
+    bv_buffer = new Real[size/BoundaryDimension[dim]];
 
     for (field = 0; field < NumberOfBaryonFields; field++) {
 
@@ -182,14 +182,14 @@ int ExternalBoundary::InitializeExternalBoundaryFace(int dim,
     for (field = 0; field < NumberOfBaryonFields; field++) {
  
       if (LeftBoundaryType == inflow) {
-	BoundaryValue[field][dim][0] = new float[size/BoundaryDimension[dim]];
+	BoundaryValue[field][dim][0] = new Real[size/BoundaryDimension[dim]];
 	for (index = 0; index < size/BoundaryDimension[dim]; index++)
 	  BoundaryValue[field][dim][0][index] = LeftBoundaryValue[field];
       }
  
       if (RightBoundaryType == inflow) {
 
-	BoundaryValue[field][dim][1] = new float[size/BoundaryDimension[dim]];
+	BoundaryValue[field][dim][1] = new Real[size/BoundaryDimension[dim]];
 	for (index = 0; index < size/BoundaryDimension[dim]; index++)
 	  BoundaryValue[field][dim][1][index] = RightBoundaryValue[field];
       }

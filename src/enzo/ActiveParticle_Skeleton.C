@@ -26,8 +26,8 @@ class SkeletonGrid : private grid {
 
 // Static member variables in C++ need to be initialized with a default value
 // to prevent a compilation error.
-float ActiveParticleType_Skeleton::OverdensityThreshold = FLOAT_UNDEFINED;
-float ActiveParticleType_Skeleton::MassEfficiency = FLOAT_UNDEFINED;
+Real ActiveParticleType_Skeleton::OverdensityThreshold = FLOAT_UNDEFINED;
+Real ActiveParticleType_Skeleton::MassEfficiency = FLOAT_UNDEFINED;
 
 int ActiveParticleType_Skeleton::InitializeParticleType() {
 
@@ -48,7 +48,7 @@ int ActiveParticleType_Skeleton::InitializeParticleType() {
 
   // Register instance member variables here.  Warning: if you do not do this,
   // this data will not be saved to disk or communicated over MPI.
-  ah.push_back(new Handler<ActiveParticleType_Skeleton, float,
+  ah.push_back(new Handler<ActiveParticleType_Skeleton, Real,
       &ActiveParticleType_Skeleton::AccretionRate>("AccretionRate"));
 
   return SUCCESS;
@@ -62,10 +62,10 @@ int ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActivePa
 
   int i, j, k, index, offset_y, offset_z;
 
-  float *density = thisGrid->BaryonField[data.DensNum];
-  float *velx = thisGrid->BaryonField[data.Vel1Num];
-  float *vely = thisGrid->BaryonField[data.Vel2Num];
-  float *velz = thisGrid->BaryonField[data.Vel3Num];
+  Real *density = thisGrid->BaryonField[data.DensNum];
+  Real *velx = thisGrid->BaryonField[data.Vel1Num];
+  Real *vely = thisGrid->BaryonField[data.Vel2Num];
+  Real *velz = thisGrid->BaryonField[data.Vel3Num];
 
 
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
@@ -79,8 +79,8 @@ int ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActivePa
   offset_y = thisGrid->GridDimension[0];
   offset_z = thisGrid->GridDimension[0] * thisGrid->GridDimension[1];
 
-  float StarFraction = 0.1;
-  float DynamicalTime = -1;
+  Real StarFraction = 0.1;
+  Real DynamicalTime = -1;
 
   for (k = thisGrid->GridStartIndex[2]; k <= thisGrid->GridEndIndex[2]; k++)
   {
@@ -236,7 +236,7 @@ int ActiveParticleType_Skeleton::SetFlaggingField(LevelHierarchyEntry *LevelArra
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_Skeleton::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_Skeleton::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }

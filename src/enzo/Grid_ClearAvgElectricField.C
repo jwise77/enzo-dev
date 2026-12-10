@@ -42,7 +42,7 @@ int grid::ClearAvgElectricField(){
     if( AvgElectricField[field] != NULL )
       delete AvgElectricField[field];
     
-    AvgElectricField[field] = new float[ ElectricSize[field] ];
+    AvgElectricField[field] = new Real[ ElectricSize[field] ];
     
     for(int i=0; i<ElectricSize[field]; i++)
       AvgElectricField[field][i] = 0.0;

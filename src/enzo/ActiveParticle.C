@@ -37,12 +37,12 @@ template class ActiveParticleList<ActiveParticleType>;
 /* function prototypes */
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
 
-extern "C" void FORTRAN_NAME(copy3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,
                                    int *sstart1, int *sstart2, int *sstart3,
@@ -190,11 +190,11 @@ void ActiveParticleType::ConstructData(grid *_grid,
 
   if (HydroMethod == MHD_RK) {
     for (int n = 0; n < size; n++) {
-      float den = _grid->BaryonField[DensNum][n];
-      float Bx  = _grid->BaryonField[B1Num  ][n];
-      float By  = _grid->BaryonField[B2Num  ][n];
-      float Bz  = _grid->BaryonField[B3Num  ][n];
-      float B2 = Bx*Bx + By*By + Bz*Bz;
+      Real den = _grid->BaryonField[DensNum][n];
+      Real Bx  = _grid->BaryonField[B1Num  ][n];
+      Real By  = _grid->BaryonField[B2Num  ][n];
+      Real Bz  = _grid->BaryonField[B3Num  ][n];
+      Real B2 = Bx*Bx + By*By + Bz*Bz;
       _grid->BaryonField[TENum][n] -= 0.5*B2/den;
     }
   }
@@ -227,7 +227,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
 
   /* Compute the redshift. */
 
-  float zred;
+  Real zred;
   FLOAT a = 1, dadt;
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(_grid->Time, &a, &dadt);
@@ -237,7 +237,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
   if (flags.Temperature) {
     /* Compute the temperature field. */
 
-    float *temperature = new float[size];
+    Real *temperature = new Real[size];
     _grid->ComputeTemperatureField(temperature);
     data.Temperature = temperature;
   }
@@ -248,7 +248,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
        field is not valid, so just make it zero - by _grid time, the
        evolution will be dominated by baryonic matter anyway). */
 
-    float *dmfield = new float[size];
+    Real *dmfield = new Real[size];
     int StartIndex[MAX_DIMENSION], Zero[] = {0,0,0};
     if (data.level <= MaximumGravityRefinementLevel &&
         _grid->GravitatingMassFieldParticles != NULL) {
@@ -274,9 +274,9 @@ void ActiveParticleType::ConstructData(grid *_grid,
 
   /* If creating primordial stars, make a total H2 density field */
 
-  float *h2field = NULL;
+  Real *h2field = NULL;
   if (flags.H2Fraction) {
-    h2field = new float[size];
+    h2field = new Real[size];
     for (k = _grid->GridStartIndex[2]; k <= _grid->GridEndIndex[2]; k++)
       for (j = _grid->GridStartIndex[1]; j <= _grid->GridEndIndex[1]; j++) {
 	index = (k*_grid->GridDimension[1] + j)*_grid->GridDimension[0] +
@@ -290,7 +290,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
   if (flags.CoolingTime) {
     /* Compute the cooling time. */
 
-    data.CoolingTime = new float[size];
+    data.CoolingTime = new Real[size];
     _grid->ComputeCoolingTime(data.CoolingTime);
   }
 
@@ -298,10 +298,10 @@ void ActiveParticleType::ConstructData(grid *_grid,
 
     /* Compute the cooling rate. */
 
-    data.CoolingRate = new float[size];
-    float cgsdensity;
-    float *electronguessptr;
-    float electronguess = 0.01;
+    data.CoolingRate = new Real[size];
+    Real cgsdensity;
+    Real *electronguessptr;
+    Real electronguess = 0.01;
     electronguessptr = &electronguess;
     for (i = 0; i < size; i++) {
       cgsdensity = data.DensityUnits*_grid->BaryonField[DensNum][i];
@@ -314,12 +314,12 @@ void ActiveParticleType::ConstructData(grid *_grid,
   /* If both metal fields exist, make a total metal field */
 
   if (flags.MetalField) {
-    float *MetalPointer = NULL;
-    float *TotalMetals = NULL;
+    Real *MetalPointer = NULL;
+    Real *TotalMetals = NULL;
 
 
     if (MetalNum != -1 && SNColourNum != -1) {
-      TotalMetals = new float[size];
+      TotalMetals = new Real[size];
       for (i = 0; i < size; i++)
         TotalMetals[i] = _grid->BaryonField[MetalNum][i]
                        + _grid->BaryonField[SNColourNum][i];
@@ -375,14 +375,14 @@ void ActiveParticleType::SetupBaseParticleAttributes(
     handlers.push_back(new ArrayHandler<ap, FLOAT, 3, &ap::pos>("particle_position_y", 1));
     handlers.push_back(new ArrayHandler<ap, FLOAT, 3, &ap::pos>("particle_position_z", 2));
 
-    handlers.push_back(new ArrayHandler<ap, float, 3, &ap::vel>("particle_velocity_x", 0));
-    handlers.push_back(new ArrayHandler<ap, float, 3, &ap::vel>("particle_velocity_y", 1));
-    handlers.push_back(new ArrayHandler<ap, float, 3, &ap::vel>("particle_velocity_z", 2));
+    handlers.push_back(new ArrayHandler<ap, Real, 3, &ap::vel>("particle_velocity_x", 0));
+    handlers.push_back(new ArrayHandler<ap, Real, 3, &ap::vel>("particle_velocity_y", 1));
+    handlers.push_back(new ArrayHandler<ap, Real, 3, &ap::vel>("particle_velocity_z", 2));
 
     handlers.push_back(new Handler<ap, double, &ap::Mass>("particle_mass"));
-    handlers.push_back(new Handler<ap, float, &ap::BirthTime>("creation_time"));
-    handlers.push_back(new Handler<ap, float, &ap::DynamicalTime>("dynamical_time"));
-    handlers.push_back(new Handler<ap, float, &ap::Metallicity>("metallicity"));
+    handlers.push_back(new Handler<ap, Real, &ap::BirthTime>("creation_time"));
+    handlers.push_back(new Handler<ap, Real, &ap::DynamicalTime>("dynamical_time"));
+    handlers.push_back(new Handler<ap, Real, &ap::Metallicity>("metallicity"));
     handlers.push_back(new Handler<ap, PINT, &ap::Identifier>("identifier"));
     handlers.push_back(new Handler<ap, int, &ap::level>("level"));
     handlers.push_back(new Handler<ap, int, &ap::GridID>("GridID"));

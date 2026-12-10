@@ -41,10 +41,10 @@ void my_exit(int status);
 // function prototypes
  
 int ReadListOfInts(FILE *fptr, int N, int nums[]);
-int ReadListOfFloats(FILE *fptr, int N, float floats[]);
+int ReadListOfFloats(FILE *fptr, int N, Real floats[]);
  
 int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
-int WRITE_BV(float         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
+int WRITE_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
  
  
  
@@ -82,7 +82,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 
 #ifdef OOC_BOUNDARY
   boundary_type *bt_buffer;
-  float *bv_buffer;
+  Real *bv_buffer;
 
   int face;
   int slabsize;
@@ -336,7 +336,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 
 #ifdef OOC_BOUNDARY
         bt_buffer = new boundary_type[size];
-        bv_buffer = new float[size];
+        bv_buffer = new Real[size];
 #endif
 
 	/*
@@ -416,7 +416,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 	      if( h5_status == h5_error ){return FAIL;}
 
               for (j = 0; j < size; j++)
-                bv_buffer[j] = float(buffer[j]);
+                bv_buffer[j] = Real(buffer[j]);
 
               face = i;
               slabsize = size;
@@ -429,14 +429,14 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 
             if (BoundaryValuePresent[2*dim+i]) {
 
-              BoundaryValue[field][dim][i] = new float[size];
+              BoundaryValue[field][dim][i] = new Real[size];
 
               h5_status = H5Dread(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) buffer);
 	      if (io_log) enzo::print(log_fptr, "H5Dread boundary value: {}\n", h5_status);
 	      if( h5_status == h5_error ){return FAIL;}
  
 	      for (j = 0; j < size; j++)
-		BoundaryValue[field][dim][i][j] = float(buffer[j]);
+		BoundaryValue[field][dim][i][j] = Real(buffer[j]);
 
             }
 
@@ -621,7 +621,7 @@ int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
 	    /* read BoundaryValue */
 
 	    if (BoundaryValuePresent[2*dim+i]) {
-	      BoundaryValue[field][dim][i] = new float[size];
+	      BoundaryValue[field][dim][i] = new Real[size];
 	      if (DFSDgetdata(hdfname, TempInt2, TempIntArray, (VOIDP)
 			      buffer) == HDF_FAIL) {
 		enzo::print(stderr, "Error in DFSDgetdata(1).\n");
@@ -629,7 +629,7 @@ int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
 		return FAIL;
 	      }
 	      for (j = 0; j < size; j++){
-		BoundaryValue[field][dim][i][j] = float(buffer[j]);
+		BoundaryValue[field][dim][i][j] = Real(buffer[j]);
 	        if(i==0&&j==0) enzo::print(stderr, "BoundaryValue[{}][{}][0][0]={:f}\n", field, dim, BoundaryValue[field][dim][0][0]);
 	      }		
 	    }

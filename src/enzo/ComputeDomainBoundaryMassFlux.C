@@ -52,7 +52,7 @@ int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level,
 
   int grid1;
 
-  float allgrid_BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS];
+  Real allgrid_BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS];
   for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i ++) allgrid_BoundaryMassFluxContainer[i] = 0.0;
 
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++){

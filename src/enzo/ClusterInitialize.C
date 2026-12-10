@@ -27,7 +27,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
@@ -57,10 +57,10 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
   int ClusterRefineAtStart   = TRUE;
   int ClusterUseParticles    = FALSE;
   int ClusterUseColour       = FALSE;
-  float ClusterInitialTemperature = 1000;
-  float ClusterInitialSpinParameter = 0.05;
+  Real ClusterInitialTemperature = 1000;
+  Real ClusterInitialSpinParameter = 0.05;
   int   ClusterSphereType[MAX_SPHERES];
-  float ClusterSphereDensity[MAX_SPHERES],
+  Real ClusterSphereDensity[MAX_SPHERES],
         ClusterSphereTemperature[MAX_SPHERES],
         ClusterSphereVelocity[MAX_SPHERES][MAX_DIMENSION],
         ClusterUniformVelocity[MAX_DIMENSION];
@@ -135,12 +135,12 @@ int ClusterInitialize(FILE *fptr, FILE *Outfptr,
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (int dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-        float(MetaData.TopGridDims[dim]);
+        Real(MetaData.TopGridDims[dim]);
   }
 
   Exterior.Prepare(TopGrid.GridData);
 
-  float Dummy[MAX_DIMENSION];
+  Real Dummy[MAX_DIMENSION];
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     if (Exterior.InitializeExternalBoundaryFace(dim, 
                                                 MetaData.LeftFaceBoundaryCondition[dim],

@@ -14,7 +14,7 @@
 #include "phys_constants.h"
 
 
-int grid::MHDLoopInitGrid(float LoopDensity,float Pressure, float Vx, float Vy, float Vz, float B0, FLOAT R0, 
+int grid::MHDLoopInitGrid(Real LoopDensity,Real Pressure, Real Vx, Real Vy, Real Vz, Real B0, FLOAT R0, 
                           FLOAT Center[], int CurrentAxis){ 
 
 
@@ -62,9 +62,9 @@ int grid::MHDLoopInitGrid(float LoopDensity,float Pressure, float Vx, float Vy, 
 
 
 
-  float R,X, Y, GasEnergy=Pressure/(Gamma-1), LoopTotalEnergy=0; 
+  Real R,X, Y, GasEnergy=Pressure/(Gamma-1), LoopTotalEnergy=0; 
   int index, i, j, k;
-  float Scale[3];
+  Real Scale[3];
 
   //In order to ensure a good comparison, we use the MHD-CT initialization
   //for both MHDCT and Dedner.  Temporarily, we make this code think that MHD-CT is on.

@@ -32,15 +32,15 @@
 #include "LevelHierarchy.h"
 
 extern "C" void FORTRAN_NAME(mhd_interpolate)
-                               (float *parentx, float *parenty, float *parentz,
+                               (Real *parentx, Real *parenty, Real *parentz,
 				int parentdim[], int refine[],
-				float * childx, float * childy, float *childz,
+				Real * childx, Real * childy, Real *childz,
 				int childdim[], int childstart[], int refinedim[],
-				float * otherbx, float * otherby, float * otherbz,
+				Real * otherbx, Real * otherby, Real * otherbz,
 				int otherdim[], int otherstart[],
-				float* DyBx, float* DzBx, float* DyzBx,
-				float* DxBy, float* DzBy, float* DxzBy,
-				float* DxBz, float* DyBz, float* DxyBz,
+				Real* DyBx, Real* DzBx, Real* DyzBx,
+				Real* DxBy, Real* DzBy, Real* DxzBy,
+				Real* DxBz, Real* DyBz, Real* DxyBz,
 				int* DBxFlag,int* DByFlag,int* DBzFlag,
 				FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
                                 int *face, int * step, int * counter);
@@ -193,7 +193,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
       for(dim=0;dim<3;dim++)
 	Size*=Dim[dim] + ((field==dim)? 1:0);
       
-      OldFineGrid->MagneticField[field] = new float[Size];
+      OldFineGrid->MagneticField[field] = new Real[Size];
       for(i=0;i<Size;i++)
 	OldFineGrid->MagneticField[field][i]=0.0;
     }

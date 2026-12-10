@@ -12,12 +12,12 @@
 #include "CosmologyParameters.h"
 #include "hydro_rk/EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-int grid::PoissonSolverTestInitializeGrid(int TestType, float GeometryControl)
+int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl)
 {
   /* declarations */
 
@@ -48,7 +48,7 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, float GeometryControl)
     return SUCCESS;
   }
 
-  float rhou, lenu, tempu, tu, velu;
+  Real rhou, lenu, tempu, tu, velu;
   
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
 
@@ -59,9 +59,9 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, float GeometryControl)
   int p,n=0;
   double x,y,z, magnitude;
 
-  float sized[3]={(float)(DomainRightEdge[0]-DomainLeftEdge[0]),
-		  (float)(DomainRightEdge[1]-DomainLeftEdge[1]),
-		  (float)(DomainRightEdge[2]-DomainLeftEdge[2])};
+  Real sized[3]={(Real)(DomainRightEdge[0]-DomainLeftEdge[0]),
+		  (Real)(DomainRightEdge[1]-DomainLeftEdge[1]),
+		  (Real)(DomainRightEdge[2]-DomainLeftEdge[2])};
   
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
@@ -148,8 +148,8 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, float GeometryControl)
 	  
 	    FLOAT r;
 	    FLOAT r0 = 0.1, r1 = 0.115, v0=2.0;
-	    float pres = 1.0, eint, h, cs, dpdrho, dpde, etot;
-	    float rho0 = 10.0, rho1 = 1.0, Bx0 = 1.41047;
+	    Real pres = 1.0, eint, h, cs, dpdrho, dpde, etot;
+	    Real rho0 = 10.0, rho1 = 1.0, Bx0 = 1.41047;
 	    //float Bx0= 5.0;
 
 	    /* Compute position */

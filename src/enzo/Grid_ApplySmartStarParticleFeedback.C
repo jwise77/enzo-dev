@@ -60,11 +60,11 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
      return SUCCESS;
 
   
-  float dx = float(this->CellWidth[0][0]);
-  float dt = float(this->ReturnTimeStep());
+  Real dx = Real(this->CellWidth[0][0]);
+  Real dt = Real(this->ReturnTimeStep());
   /* Set the units. */
  
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
     TimeUnits = 1, VelocityUnits = 1, MassUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, this->ReturnTime()) == FAIL) {
@@ -88,8 +88,8 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
         ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
     }
   if(SS->AccretionRate[SS->TimeIndex] <= 0.0) {
-    float mdot = SS->AccretionRate[SS->TimeIndex];  //CodeMass/CodeTime
-    float accrate = mdot*MassUnits/(SolarMass*TimeUnits)*3.154e7; //in Msolar/s      
+    Real mdot = SS->AccretionRate[SS->TimeIndex];  //CodeMass/CodeTime
+    Real accrate = mdot*MassUnits/(SolarMass*TimeUnits)*3.154e7; //in Msolar/s      
     enzo::print("{}: AccretionRate = {:e} Msolar/yr {:e} (code)\n", __FUNCTION__, accrate, SS->AccretionRate[SS->TimeIndex]);
     enzo::print("{}: Returning until accretion rate is updated\n", __FUNCTION__);
     return SUCCESS;
@@ -99,35 +99,35 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   // EjectaMetalDensity = 0.0
   // The unit of EjectaThermalEnergy = ergs/cm^3, not ergs/g
   if (SmartStarBHThermalFeedback == TRUE) {
-    float epsilon = SS->eta_disk;
+    Real epsilon = SS->eta_disk;
     FLOAT outerRadius2 = POW(1.2*rad, 2.0);
     /* find mdot */
-    float mdot = SS->AccretionRate[SS->TimeIndex];  //CodeMass/CodeTime
+    Real mdot = SS->AccretionRate[SS->TimeIndex];  //CodeMass/CodeTime
     
      /* Debug */
-    float MassConversion = (float) (dx*dx*dx * double(MassUnits));  //convert to g                                                                    
-    float accrate = mdot*MassUnits/(SolarMass*TimeUnits)*3.154e7; //in Msolar/yr
-    float mdot_cgs = mdot*MassUnits/TimeUnits; //g/s
+    Real MassConversion = (Real) (dx*dx*dx * double(MassUnits));  //convert to g                                                                    
+    Real accrate = mdot*MassUnits/(SolarMass*TimeUnits)*3.154e7; //in Msolar/yr
+    Real mdot_cgs = mdot*MassUnits/TimeUnits; //g/s
     //printf("%s: dx = %e\t MassConversion = %e\n", __FUNCTION__, dx, MassConversion);
     enzo::print("{}: AccretionRate = {:e} Msolar/yr {:e} (code) TimeIndex = {}\n", __FUNCTION__, accrate, SS->AccretionRate[SS->TimeIndex], SS->TimeIndex);
-    float newGE = 0.0;
-    float maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma-1.0) * 0.6);
+    Real newGE = 0.0;
+    Real maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma-1.0) * 0.6);
    
     FLOAT radius2 = 0.0;
-    float EjectaVolume = 4.0/3.0 * PI * pow(SS->AccretionRadius, 3);
+    Real EjectaVolume = 4.0/3.0 * PI * pow(SS->AccretionRadius, 3);
     enzo::print("{}: OuterRadius = {}\n", __FUNCTION__, enzo::full_prec(sqrt(outerRadius2)*LengthUnits/pc_cm));
-    float BHMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
-    float eddrate = 4*M_PI*GravConst*BHMass*mh/(SS->eta_disk*clight*sigma_thompson); // Msolar/s
+    Real BHMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
+    Real eddrate = 4*M_PI*GravConst*BHMass*mh/(SS->eta_disk*clight*sigma_thompson); // Msolar/s
     eddrate = eddrate*3.154e7; //in Msolar/yr
     enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\n", __FUNCTION__, eddrate, accrate);
     if(SmartStarSuperEddingtonAdjustment == TRUE) {
       if(accrate > eddrate) {
 	enzo::print("{}: We are accreting at super-Eddington rates. Modifying radiative efficiency\n", __FUNCTION__);
-	float mue = 1.22, a = 0.7;
-	float Ledd = 4*M_PI*GravConst*BHMass*SolarMass*mh*mue*clight/sigma_thompson; //cgs
-	float medddot = 16.0*Ledd/(clight*clight); //cgs
+	Real mue = 1.22, a = 0.7;
+	Real Ledd = 4*M_PI*GravConst*BHMass*SolarMass*mh*mue*clight/sigma_thompson; //cgs
+	Real medddot = 16.0*Ledd/(clight*clight); //cgs
 	/* Apply Madau fit to calculate Luminosity */
-	float LSuperEdd = Ledd*MadauFit(a, accrate*SolarMass/3.154e7, medddot); //cgs
+	Real LSuperEdd = Ledd*MadauFit(a, accrate*SolarMass/3.154e7, medddot); //cgs
 	epsilon = LSuperEdd/(mdot_cgs*clight*clight);
 	enzo::print("{}: Using the Madau fit raditive efficiency calculated as {:e}\n", __FUNCTION__, epsilon);
       }
@@ -139,17 +139,17 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
      * We calculate the SmartStarDiskEnergyCoupling as (v_wind/(2*c)). To do this we
      * must fix v_wind. For v_wind we choose 0.1 c (C.-A. Faucher-Giguere, E. Quataert Arxiv:1204.2547)
      */
-    float SmartStarDiskEnergyCoupling = 0.05;
-    float EjectaThermalEnergy = SmartStarDiskEnergyCoupling * epsilon * dt * 
+    Real SmartStarDiskEnergyCoupling = 0.05;
+    Real EjectaThermalEnergy = SmartStarDiskEnergyCoupling * epsilon * dt * 
        mdot*clight*clight/(VelocityUnits*VelocityUnits*EjectaVolume); 
 
     /* Ramp up over RAMPTIME yrs */
-    float Age = this->ReturnTime() - SS->BirthTime;
+    Real Age = this->ReturnTime() - SS->BirthTime;
     Age = Age*TimeUnits/3.154e7 - SmartStarSMSLifetime;
     if(Age < RAMPTIME)
       {
-	enzo::print("BH Age = {:f} yrs, ramp = {:f}\n", Age, Age/(float)RAMPTIME);
-	EjectaThermalEnergy *= Age/(float)RAMPTIME;
+	enzo::print("BH Age = {:f} yrs, ramp = {:f}\n", Age, Age/(Real)RAMPTIME);
+	EjectaThermalEnergy *= Age/(Real)RAMPTIME;
       }
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -160,16 +160,16 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 	    POW(CellLeftEdge[1][j] + 0.5*dx - pos[1],2.0) +
 	    POW(CellLeftEdge[2][k] + 0.5*dx - pos[2],2.0);
 	  if (radius2 < outerRadius2) {
-	    float r1 = sqrt(radius2) / rad;
-	    float norm = 0.98;
-	    float ramp = norm*(0.5 - 0.5 * tanh(10.0*(r1-1.0)));
+	    Real r1 = sqrt(radius2) / rad;
+	    Real norm = 0.98;
+	    Real ramp = norm*(0.5 - 0.5 * tanh(10.0*(r1-1.0)));
 	    /* 1/1.2^3 factor to dilute the density since we're
 	       depositing a uniform ejecta in a sphere of 1.2*radius
 	       without a ramp.  The ramp is only applied to the
 	       energy*density factor. */
-	    float factor = 0.578704;
+	    Real factor = 0.578704;
 	    
-	    float Density = this->BaryonField[DensNum][index];
+	    Real Density = this->BaryonField[DensNum][index];
 	    /* Get specific energy */
 	    if (GENum >= 0 && DualEnergyFormalism) {
 
@@ -205,9 +205,9 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 
 	    /* Update species and colour fields */
 
-	    float fh = CoolData.HydrogenFractionByMass;
-	    float fhez = (1-fh);
-	    float ionizedFraction = 0.999;
+	    Real fh = CoolData.HydrogenFractionByMass;
+	    Real fhez = (1-fh);
+	    Real ionizedFraction = 0.999;
 	    if (MultiSpecies) {
 	      this->BaryonField[DeNum][index] =
 		this->BaryonField[DensNum][index] * ionizedFraction;
@@ -259,10 +259,10 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   #define MAX_SUPERCELL_NUMBER 1000
   int SUPERCELL = 1; //2 for supercell of 5 cells wide = 5^3  
   int ind_cell_edge[MAX_SUPERCELL_NUMBER];
-  float nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER], nz_cell_edge[MAX_SUPERCELL_NUMBER];
+  Real nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER], nz_cell_edge[MAX_SUPERCELL_NUMBER];
   int n_cell_inside = 0, n_cell_edge = 0, ibuff = NumberOfGhostZones;
   int ii = 0, jj = 0, kk = 0, r_s = 0, ic = 0, sign = 0;
-  float L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(OPENING_ANGLE);
+  Real L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(OPENING_ANGLE);
  
   if (SmartStarBHJetFeedback == FALSE || SS->MassToBeEjected*MassUnits/SolarMass < 1e-10) {
     return SUCCESS;
@@ -283,14 +283,14 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
       return SUCCESS;
   }
     
-  float MassConversion = (float) (dx*dx*dx * double(MassUnits));  //convert to g      
+  Real MassConversion = (Real) (dx*dx*dx * double(MassUnits));  //convert to g      
   /* find mdot */
-  float mdot = SS->AccretionRate[SS->TimeIndex];
-  float BHMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
-  float eddrate = 4*M_PI*GravConst*BHMass*SolarMass*mh/(SS->eta_disk*clight*sigma_thompson); // g/s
+  Real mdot = SS->AccretionRate[SS->TimeIndex];
+  Real BHMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
+  Real eddrate = 4*M_PI*GravConst*BHMass*SolarMass*mh/(SS->eta_disk*clight*sigma_thompson); // g/s
   eddrate = eddrate*3.154e7/SolarMass; //in Msolar/yr
 
-  float AccretionRate = mdot*MassUnits/(SolarMass*TimeUnits); //in Msolar/s
+  Real AccretionRate = mdot*MassUnits/(SolarMass*TimeUnits); //in Msolar/s
   /* 
    * Now in the case where we are subgriding the accretion formalism
    * re-calculate the actual accretion rate and check if we are in the correct band
@@ -301,7 +301,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\t Ratio = {:f}\n", __FUNCTION__, eddrate, AccretionRate*3.154e7, AccretionRate*3.154e7/eddrate);
   enzo::print("{}: dx = {:e}\t MassConversion = {:e}\n", __FUNCTION__, dx, MassConversion);
   enzo::print("{}: AccretionRate (*deltat) = {:e} Msolar/yr {:e} (code) TimeIndex = {}\n", __FUNCTION__, AccretionRate*3.154e7, SS->AccretionRate[SS->TimeIndex], SS->TimeIndex);
-  float MassEjected = SS->NotEjectedMass + SS->MassToBeEjected; //code mass    
+  Real MassEjected = SS->NotEjectedMass + SS->MassToBeEjected; //code mass    
 
 
   SS->NotEjectedMass = MassEjected;
@@ -348,7 +348,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
     }
     enzo::print("SSFEED_DEBUG: {}: Lets Eject!!!!!!!!!!!\n", __FUNCTION__);
 #if IMPOSETHRESHOLD
-    float MassKeptInReserve = max(MassEjected - THRESHOLDFRACTION*SolarMass/MassUnits, 0.0);
+    Real MassKeptInReserve = max(MassEjected - THRESHOLDFRACTION*SolarMass/MassUnits, 0.0);
     MassEjected = MassEjected - MassKeptInReserve;
 #endif
     enzo::print("Cumulative Mass to be ejected in jet will be {:f} Msolar\n", MassEjected*MassUnits/SolarMass);
@@ -413,8 +413,8 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
       * This is the mass of the ejected mass + the mass at the cell edges
       */
  
-     float  rho_jet = (MassEjected) / 
-       ((float)n_cell_edge * pow(this->GetCellWidth(0,0), 3)); //In code units
+     Real  rho_jet = (MassEjected) / 
+       ((Real)n_cell_edge * pow(this->GetCellWidth(0,0), 3)); //In code units
 #if SSFEED_DEBUG
      enzo::print("{}: rho_jet (per cell) = {:e} cc", __FUNCTION__, rho_jet*DensityUnits/mh);
 #endif
@@ -436,19 +436,19 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 
    /* This is really a bit of a cod and it may be better to set the jet velocity as some fraction of the 
     * speed of light. */
-     float MBHJetsVelocity = clight * SmartStarJetVelocity/VelocityUnits; //code velocity
+     Real MBHJetsVelocity = clight * SmartStarJetVelocity/VelocityUnits; //code velocity
 
     /* Ramp up over RAMPTIME yrs */
-    float Age = this->ReturnTime() - SS->BirthTime;
+    Real Age = this->ReturnTime() - SS->BirthTime;
     Age = Age*TimeUnits/3.154e7;
     if(Age < RAMPTIME)
       {
 	enzo::print("{}: Too early for jets. Age = {:f} yrs\n", __FUNCTION__, Age);
 	return SUCCESS;
-	MBHJetsVelocity = MBHJetsVelocity*Age/(float)RAMPTIME;
+	MBHJetsVelocity = MBHJetsVelocity*Age/(Real)RAMPTIME;
       }
 
-    float jetenergy = 0.5*MBHJetsVelocity*MBHJetsVelocity;
+    Real jetenergy = 0.5*MBHJetsVelocity*MBHJetsVelocity;
 #if SSFEED_DEBUG
     enzo::print("{}: Age = {:f} yrs\n", __FUNCTION__, Age);
     enzo::print("{}: Jet Energy = {:e} (specific = {:e})\n", __FUNCTION__, jetenergy*MassEjected, jetenergy);
@@ -486,22 +486,22 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 	    this->BaryonField[Vel1Num+dim][index];
       
       this->BaryonField[Vel1Num][index] = (this->BaryonField[DensNum][index] *  this->BaryonField[Vel1Num][index] +
-					       MassEjected / ((float)n_cell_edge*pow(this->GetCellWidth(0,0), 3)) *
+					       MassEjected / ((Real)n_cell_edge*pow(this->GetCellWidth(0,0), 3)) *
 					       sign * nx_L * MBHJetsVelocity) / 
                                                (this->BaryonField[DensNum][index] + 
-						MassEjected / ((float)n_cell_edge*pow(this->GetCellWidth(0,0), 3)));  
+						MassEjected / ((Real)n_cell_edge*pow(this->GetCellWidth(0,0), 3)));  
       this->BaryonField[Vel2Num][index] = (this->BaryonField[DensNum][index] * 
 					       this->BaryonField[Vel2Num][index] +
-					       MassEjected / ((float)n_cell_edge*pow(this->GetCellWidth(0,0), 3)) *
+					       MassEjected / ((Real)n_cell_edge*pow(this->GetCellWidth(0,0), 3)) *
 					       sign * ny_L * MBHJetsVelocity) / 
 	                                       (this->BaryonField[DensNum][index] + 
-						MassEjected / ((float)n_cell_edge*pow(this->GetCellWidth(0,0), 3)));
+						MassEjected / ((Real)n_cell_edge*pow(this->GetCellWidth(0,0), 3)));
       this->BaryonField[Vel3Num][index] = (this->BaryonField[DensNum][index] * 
 					       this->BaryonField[Vel3Num][index] +
-					       MassEjected / ((float)n_cell_edge*pow(this->GetCellWidth(0,0), 3)) *
+					       MassEjected / ((Real)n_cell_edge*pow(this->GetCellWidth(0,0), 3)) *
 					       sign * nz_L * MBHJetsVelocity) / 
 	                                       (this->BaryonField[DensNum][index] + 
-					       MassEjected / ((float)n_cell_edge*pow(this->GetCellWidth(0,0), 3)));
+					       MassEjected / ((Real)n_cell_edge*pow(this->GetCellWidth(0,0), 3)));
 
 
 
@@ -515,11 +515,11 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
       this->BaryonField[Vel1Num][index] += sign * nx_L * MBHJetsVelocity * angle;
       this->BaryonField[Vel2Num][index] += sign * ny_L * MBHJetsVelocity * angle;
       this->BaryonField[Vel3Num][index] += sign * nz_L * MBHJetsVelocity * angle;
-      float v_ejecta[3] = { sign * nx_L * MBHJetsVelocity * angle, 
+      Real v_ejecta[3] = { sign * nx_L * MBHJetsVelocity * angle, 
 			    sign * ny_L * MBHJetsVelocity * angle, 
 			    sign * nz_L * MBHJetsVelocity * angle};
-      float v_ejectamag = sqrt(v_ejecta[0]*v_ejecta[0] + v_ejecta[1]*v_ejecta[1] + v_ejecta[2]*v_ejecta[2]);
-      float keadded = 0.5*(MassEjected/(float)n_cell_edge)*v_ejectamag*v_ejectamag;
+      Real v_ejectamag = sqrt(v_ejecta[0]*v_ejecta[0] + v_ejecta[1]*v_ejecta[1] + v_ejecta[2]*v_ejecta[2]);
+      Real keadded = 0.5*(MassEjected/(Real)n_cell_edge)*v_ejectamag*v_ejectamag;
 
       /* Update the new total energy. 
        * keadded is due to the new grid velocities. 
@@ -534,18 +534,18 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
       this->BaryonField[Vel1Num][index] += sign * nx_L * MBHJetsVelocity;
       this->BaryonField[Vel2Num][index] += sign * ny_L * MBHJetsVelocity;
       this->BaryonField[Vel3Num][index] += sign * nz_L * MBHJetsVelocity;
-      float newvel[3] = {this->BaryonField[Vel1Num][index], 
+      Real newvel[3] = {this->BaryonField[Vel1Num][index], 
 			 this->BaryonField[Vel2Num][index],
 			 this->BaryonField[Vel3Num][index]};
-      float oldvelmag = sqrt(oldvel[0]*oldvel[0] + oldvel[1]*oldvel[1] + oldvel[2]*oldvel[2]);
-      float newvelmag = sqrt(newvel[0]*newvel[0] + newvel[1]*newvel[1] + newvel[2]*newvel[2]);
-      float kebefore = 0.5*(oldcellmass)*oldvelmag*oldvelmag;
-      float keafter = 0.5*(oldcellmass + (MassEjected/(float)n_cell_edge))*newvelmag*newvelmag;
-      float v_ejecta[3] = { sign * nx_L * MBHJetsVelocity, 
+      Real oldvelmag = sqrt(oldvel[0]*oldvel[0] + oldvel[1]*oldvel[1] + oldvel[2]*oldvel[2]);
+      Real newvelmag = sqrt(newvel[0]*newvel[0] + newvel[1]*newvel[1] + newvel[2]*newvel[2]);
+      Real kebefore = 0.5*(oldcellmass)*oldvelmag*oldvelmag;
+      Real keafter = 0.5*(oldcellmass + (MassEjected/(Real)n_cell_edge))*newvelmag*newvelmag;
+      Real v_ejecta[3] = { sign * nx_L * MBHJetsVelocity, 
 			    sign * ny_L * MBHJetsVelocity, 
 			    sign * nz_L * MBHJetsVelocity};
-      float v_ejectamag = sqrt(v_ejecta[0]*v_ejecta[0] + v_ejecta[1]*v_ejecta[1] + v_ejecta[2]*v_ejecta[2]);
-      float keadded = 0.5*(MassEjected/(float)n_cell_edge)*v_ejectamag*v_ejectamag;
+      Real v_ejectamag = sqrt(v_ejecta[0]*v_ejecta[0] + v_ejecta[1]*v_ejecta[1] + v_ejecta[2]*v_ejecta[2]);
+      Real keadded = 0.5*(MassEjected/(Real)n_cell_edge)*v_ejectamag*v_ejectamag;
 
       /* Update the new total energy. 
        * keadded is due to the new grid velocities. 
@@ -573,8 +573,8 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
       //printf("DeltaGrid = %e\n",  this->BaryonField[TENum][index] - energybefore);
 
       /* Update density, species and colour fields */
-      float OldDensity = this->BaryonField[DensNum][index];
-      float increase = (OldDensity + rho_jet) / OldDensity;
+      Real OldDensity = this->BaryonField[DensNum][index];
+      Real increase = (OldDensity + rho_jet) / OldDensity;
       this->BaryonField[DensNum][index] += rho_jet;
       //printf("%s: Increase in Density due to Jet = %e\n", __FUNCTION__, increase);
       if (MultiSpecies) {

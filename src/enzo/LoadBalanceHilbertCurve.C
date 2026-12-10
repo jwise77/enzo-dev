@@ -42,7 +42,7 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 				int FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 double ReturnWallTime(void);
-void fpcol(float *x, int n, int m, FILE *fptr);
+void fpcol(Real *x, int n, int m, FILE *fptr);
 
 #define FUZZY_BOUNDARY 0.1
 #define FUZZY_ITERATIONS 10
@@ -68,7 +68,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
   FLOAT GridCenter[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT BoundingBox[2][MAX_DIMENSION];
-  float GridVolume, AxialRatio;
+  Real GridVolume, AxialRatio;
   int GridMemory, NumberOfCells, CellsTotal, NumberOfParticles;
   int iter;
 
@@ -190,7 +190,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
   char direction;
   int LoadedBlock, UnloadedBlock, WorkDifference;
   int MinWork, MaxWork;
-  float WorkImbalance;
+  Real WorkImbalance;
 
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
     MinWork = 0x7FFFFFFF;
@@ -250,21 +250,21 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
 
     MinWork = min(MinWork, ProcessorWork[NumberOfProcessors-1]);
     MaxWork = max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
-    WorkImbalance = float(MaxWork - MinWork) / float(MinWork);
+    WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;
 
   } // ENDFOR iterations
 
 #ifdef UNUSED
-  float *ww = new float[NumberOfProcessors];
+  Real *ww = new Real[NumberOfProcessors];
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
-    float norm = ProcessorWork[0];
+    Real norm = ProcessorWork[0];
     for (i = 1; i < NumberOfProcessors; i++)
       norm = max(norm, ProcessorWork[i]);
     for (i = 0; i < NumberOfProcessors; i++)
-      ww[i] = float(ProcessorWork[i]) / max(norm, 1.0e-10);
+      ww[i] = Real(ProcessorWork[i]) / max(norm, 1.0e-10);
     // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
     fpcol(ww, NumberOfProcessors, 16, stdout);
   }
@@ -363,7 +363,7 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids,
   FLOAT GridCenter[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT BoundingBox[2][MAX_DIMENSION];
-  float GridVolume, AxialRatio;
+  Real GridVolume, AxialRatio;
   int GridMemory, NumberOfCells, CellsTotal, NumberOfParticles;
   int iter;
 
@@ -479,7 +479,7 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids,
   char direction;
   int LoadedBlock, UnloadedBlock, WorkDifference;
   int MinWork, MaxWork;
-  float WorkImbalance;
+  Real WorkImbalance;
 
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
     MinWork = 0x7FFFFFFF;
@@ -539,22 +539,22 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids,
 
     MinWork = min(MinWork, ProcessorWork[NumberOfProcessors-1]);
     MaxWork = max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
-    WorkImbalance = float(MaxWork - MinWork) / float(MinWork);
+    WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;
 
   } // ENDFOR iterations
 
 #ifdef UNUSED
-  float *ww = new float[NumberOfProcessors];
+  Real *ww = new Real[NumberOfProcessors];
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
     enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
-    float norm = ProcessorWork[0];
+    Real norm = ProcessorWork[0];
     for (i = 1; i < NumberOfProcessors; i++)
       norm = max(norm, ProcessorWork[i]);
     for (i = 0; i < NumberOfProcessors; i++)
-      ww[i] = float(ProcessorWork[i]) / max(norm, 1.0e-10);
+      ww[i] = Real(ProcessorWork[i]) / max(norm, 1.0e-10);
     // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
     fpcol(ww, NumberOfProcessors, 16, stdout);
   }
@@ -579,7 +579,7 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids,
 ************************************************************************/
 
 int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, 
-			    float *InputGridWork, int *NewProcessorNumber)
+			    Real *InputGridWork, int *NewProcessorNumber)
 {
 
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
@@ -587,17 +587,17 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids,
 
   /* Initialize */
   
-  float *GridWork = new float[NumberOfGrids];
+  Real *GridWork = new Real[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
   int *BlockDivisions = new int[NumberOfProcessors];
-  float *ProcessorWork = new float[NumberOfProcessors];
+  Real *ProcessorWork = new Real[NumberOfProcessors];
 
   int GridsLeft;
   int i, dim, grid_num, Rank, block_num, Dims[MAX_DIMENSION];
   FLOAT GridCenter[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT BoundingBox[2][MAX_DIMENSION];
-  float TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
+  Real TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
   int GridsThisProcessor;
 
 
@@ -782,7 +782,7 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids,
 
     MinWork = min(MinWork, ProcessorWork[NumberOfProcessors-1]);
     MaxWork = max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
-    WorkImbalance = float(MaxWork - MinWork) / float(MinWork);
+    WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;
 
@@ -790,15 +790,15 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids,
 #endif /* UNUSED */
 
 #ifdef UNUSED
-  float *ww = new float[NumberOfProcessors];
+  Real *ww = new Real[NumberOfProcessors];
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
     enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
-    float norm = ProcessorWork[0];
+    Real norm = ProcessorWork[0];
     for (i = 1; i < NumberOfProcessors; i++)
       norm = max(norm, ProcessorWork[i]);
     for (i = 0; i < NumberOfProcessors; i++)
-      ww[i] = float(ProcessorWork[i]) / max(norm, 1.0e-10);
+      ww[i] = Real(ProcessorWork[i]) / max(norm, 1.0e-10);
     // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
     fpcol(ww, NumberOfProcessors, 16, stdout);
   }

@@ -10,11 +10,11 @@
 /* Radius of that sphere in cell-widths of the finest grid on which the source is found  */
 /* Radius = 0 : pointsource */
 
-EXTERN float RadiativeTransferSourceRadius;
+EXTERN Real RadiativeTransferSourceRadius;
 
 /* Fraction of speed of Light to evolve photons on */
 
-EXTERN float RadiativeTransferPropagationSpeedFraction;
+EXTERN Real RadiativeTransferPropagationSpeedFraction;
 
 /* Fraction of box length packages move in one time step */
 
@@ -22,11 +22,11 @@ EXTERN FLOAT RadiativeTransferPropagationDistance;
 
 /* Only split photon packages within this radius (kpc) */
 
-EXTERN float RadiativeTransferSplitPhotonRadius;
+EXTERN Real RadiativeTransferSplitPhotonRadius;
 
 /* Criteron for splitting (rays per cell) */
 
-EXTERN float RadiativeTransferRaysPerCell;
+EXTERN Real RadiativeTransferRaysPerCell;
 
 /* Initial HEALPix level from point source */
 
@@ -34,7 +34,7 @@ EXTERN int RadiativeTransferInitialHEALPixLevel;
 
 /* Base radius from which to measure photon escape fractions (kpc) */
 
-EXTERN float RadiativeTransferPhotonEscapeRadius;
+EXTERN Real RadiativeTransferPhotonEscapeRadius;
 
 /* Whether to use the interpolated densities (i.e. ray segment
    centers) for calculating the optical depth */
@@ -44,7 +44,7 @@ EXTERN int RadiativeTransferInterpolateField;
 /* Associated velocity in km/s to limit the photon timestep.  
    min(dt) = dx_min / v_limit on the specified level */
 
-EXTERN float RadiativeTransferTimestepVelocityLimit;
+EXTERN Real RadiativeTransferTimestepVelocityLimit;
 EXTERN int RadiativeTransferTimestepVelocityLevel;
 
 /* Flag whether to cluster sources on a binary tree and merge rays at
@@ -62,12 +62,12 @@ EXTERN int RadiativeTransferOpticallyThinSourceClustering;
 /* Radius to merge rays in units of separation of the two sources
    associated with a super source. */
 
-EXTERN float RadiativeTransferPhotonMergeRadius;
+EXTERN Real RadiativeTransferPhotonMergeRadius;
 
 /* Radiative pressure flag and scale factor */
 
 EXTERN int RadiationPressure;
-EXTERN float RadiationPressureScale;
+EXTERN Real RadiationPressureScale;
 
 /* Flag to turn on a 1/r^2 Lyman-Werner radiation field */
 
@@ -75,7 +75,7 @@ EXTERN int RadiativeTransferOpticallyThinH2;
 
 /* Sets the characteristic length for the self-shielding of Lyman-Werner Radiation */
 
-EXTERN float RadiativeTransferOpticallyThinH2CharLength;
+EXTERN Real RadiativeTransferOpticallyThinH2CharLength;
 
 /* Periodic boundary conditions for the photon packages */
 
@@ -96,11 +96,11 @@ EXTERN int RadiativeTransferHIIRestrictedTimestep;
 
 EXTERN int RadiativeTransferAdaptiveTimestep;
 
-EXTERN float GlobalMaximumkphIfront;
+EXTERN Real GlobalMaximumkphIfront;
 
 /* Angle (in degrees) to collimate radiation for PhotonSourceType = 2 */
 
-EXTERN float RadiativeTransferSourceBeamAngle;
+EXTERN Real RadiativeTransferSourceBeamAngle;
 
 /* Flag to trace the spectrum in ray tracing */
 
@@ -115,14 +115,14 @@ EXTERN int RadiativeTransferLoadBalance;
 /* Flux threshold when rays are deleted in units of the UV background
    flux (RadiationFieldType > 0) */
 
-EXTERN float RadiativeTransferFluxBackgroundLimit;
+EXTERN Real RadiativeTransferFluxBackgroundLimit;
 
 /* The maximum distance a ray can travel. By default this will 
  * be set to sqrt(3.0) meaning that the ray can travel at most from one 
  * corner of the box to another. To avoid rays hitting the same cell 
  * twice this should be set to be <= 0.5.
  */
-EXTERN float RadiativeTransferRayMaximumLength;
+EXTERN Real RadiativeTransferRayMaximumLength;
 
 /* 
  * If set to TRUE use the shielding fitting function to 
@@ -151,4 +151,4 @@ EXTERN int RadiativeTransferH2IIDiss;
    photo-ionization rate becomes as long as the Hubble time times this
    constant. */
 
-EXTERN float RadiativeTransferHubbleTimeFraction;
+EXTERN Real RadiativeTransferHubbleTimeFraction;

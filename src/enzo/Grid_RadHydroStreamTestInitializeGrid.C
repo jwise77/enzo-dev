@@ -30,14 +30,14 @@
 
 
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits, 
-	     float *TemperatureUnits, float *TimeUnits, 
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+	     Real *TemperatureUnits, Real *TimeUnits, 
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RadHydroStreamTestInitializeGrid(float DensityConstant, 
-					   float EgConstant, 
+int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, 
+					   Real EgConstant, 
 					   int RadStreamDim,
 					   int RadStreamDir,
 					   int local)
@@ -77,7 +77,7 @@ int grid::RadHydroStreamTestInitializeGrid(float DensityConstant,
 
   // Get various units
   double MassUnits=1;
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
@@ -106,11 +106,11 @@ int grid::RadHydroStreamTestInitializeGrid(float DensityConstant,
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
     int i, j, k;
-    float StBz = 5.6704e-5;
-    float IEConstant = 1.0/(Gamma-1.0)/DEFAULT_MU*sqrt(sqrt((0.25*clight*EgConstant/StBz)));
-    float TEConstant = IEConstant;
-    float eUnits = VelocityUnits*VelocityUnits;
-    float EUnits = DensityUnits*eUnits;
+    Real StBz = 5.6704e-5;
+    Real IEConstant = 1.0/(Gamma-1.0)/DEFAULT_MU*sqrt(sqrt((0.25*clight*EgConstant/StBz)));
+    Real TEConstant = IEConstant;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real EUnits = DensityUnits*eUnits;
     for (i=0; i<size; i++) {
       BaryonField[RhoNum][i] = DensityConstant/DensityUnits;
       BaryonField[TENum][i]  = TEConstant/eUnits;

@@ -54,7 +54,7 @@ int ProtoSubgrid::AcceptableSubgrid()
         return FALSE;
   }
  
-  float efficiency = float(NumberFlagged)/float(size);
+  Real efficiency = Real(NumberFlagged)/Real(size);
 
   /* For size restrictions, use the number of child cells */
  
@@ -64,7 +64,7 @@ int ProtoSubgrid::AcceptableSubgrid()
      but if we are using multiple processors, then make sure it is
      not too big (for good load balancing). */
  
-  if (size <= POW(float(MinimumSubgridEdge), GridRank))
+  if (size <= POW(Real(MinimumSubgridEdge), GridRank))
     return TRUE;
  
   if (size > MaximumSubgridSize && NumberOfProcessors > 1)

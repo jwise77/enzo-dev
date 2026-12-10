@@ -26,7 +26,7 @@
 /* function prototypes */
  
 void QuickSortAndDrag(PINT List[], int left, int right,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, int   *DragList3[]);
  
@@ -44,7 +44,7 @@ void grid::SortParticlesByNumber()
   /* Allocate arrays of pointer, one for float type and one for FLOAT type,
      and file them up with pointers to the particle data. */
  
-  float **DragList1 = new float*[GridRank+1+NumberOfParticleAttributes];
+  Real **DragList1 = new Real*[GridRank+1+NumberOfParticleAttributes];
   FLOAT **DragList2 = new FLOAT*[GridRank];
   int   **DragList3 = new int*[1];
   for (dim = 0; dim < GridRank; dim++) {

@@ -28,9 +28,9 @@
 
 /* function prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 #define MAX_TAU 1
 
@@ -69,7 +69,7 @@ int grid::FlagCellsToBeRefinedByOpticalDepth()
 
   /* Get density units. */
 
-  float DensityUnits, LengthUnits, VelocityUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, VelocityUnits, TimeUnits,
         TemperatureUnits;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -79,20 +79,20 @@ int grid::FlagCellsToBeRefinedByOpticalDepth()
 
   /* Calculate conversion factor to optical depth */
 
-  float ConvertToProperNumberDensity =
-    (float) (double(DensityUnits)/double(mh));
-  float OpticalDepthConversion = 
+  Real ConvertToProperNumberDensity =
+    (Real) (double(DensityUnits)/double(mh));
+  Real OpticalDepthConversion = 
     ConvertToProperNumberDensity * CellWidth[0][0] * sigmaHI * LengthUnits;
 
-  float tau1;
+  Real tau1;
 
   /* Loop over grid. */
 
   int NumberOfFlaggedCells_TAU = 0;
   int index;
-  float avgTau = 0, avg_kph = 0;
-  float minTau = 1e20, maxTau = -1e20;
-  float minkph = 1e20, maxkph = -1e20;
+  Real avgTau = 0, avg_kph = 0;
+  Real minTau = 1e20, maxTau = -1e20;
+  Real minkph = 1e20, maxkph = -1e20;
 
   //  for (dim = 0; dim < GridRank; dim++) {
 

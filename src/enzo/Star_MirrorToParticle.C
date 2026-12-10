@@ -24,9 +24,9 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 void Star::MirrorToParticle(void)
 {
@@ -35,15 +35,15 @@ void Star::MirrorToParticle(void)
     return;
 
   int i, dim, place = -1;
-  float MassConversion;
+  Real MassConversion;
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, CurrentGrid->Time);
 
   double dx = LengthUnits * CurrentGrid->CellWidth[0][0];
-  MassConversion = (float) (dx*dx*dx * double(DensityUnits) / SolarMass);
+  MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / SolarMass);
 
   // Find where this star particle is stored in main arrays
   for (i = 0; i < CurrentGrid->NumberOfParticles; i++) 
@@ -65,7 +65,7 @@ void Star::MirrorToParticle(void)
     CurrentGrid->ParticlePosition[dim][place] = this->pos[dim];
     CurrentGrid->ParticleVelocity[dim][place] = this->vel[dim];
   }
-  CurrentGrid->ParticleMass[place] = (float)(this->Mass) / MassConversion;
+  CurrentGrid->ParticleMass[place] = (Real)(this->Mass) / MassConversion;
   CurrentGrid->ParticleType[place] = this->type;
   CurrentGrid->ParticleAttribute[0][place] = this->BirthTime;
   CurrentGrid->ParticleAttribute[1][place] = this->LifeTime;

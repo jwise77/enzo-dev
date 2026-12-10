@@ -26,9 +26,9 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 // Below
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
@@ -42,18 +42,18 @@ int grid::ChangeParticleTypeBeforeSN(int _type, int level,
   if (Stars == NULL)
     return SUCCESS;
 
-  const float PISNLowerMass = 140.0, PISNUpperMass = 260.0;
-  const float StartRefineAtTime = 0.99;  // Percentage of stellar lifetime
-  const float EndRefineAtTime = 1.0;
-  const float AmbientDensity = 1.0;  // For SN shock radius (cm^-3)
+  const Real PISNLowerMass = 140.0, PISNUpperMass = 260.0;
+  const Real StartRefineAtTime = 0.99;  // Percentage of stellar lifetime
+  const Real EndRefineAtTime = 1.0;
+  const Real AmbientDensity = 1.0;  // For SN shock radius (cm^-3)
 
   // The refined region will be 2*BufferZone*SNradius wide
-  const float BufferZone = 1.1;  
+  const Real BufferZone = 1.1;  
 
   int i;
-  float factor, Diameter, DesiredResolution;
+  Real factor, Diameter, DesiredResolution;
   Star *ThisStar;
-  float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
     DensityUnits;
 
   /* Currently only works for Pop III pair-instability SN! */
@@ -106,7 +106,7 @@ int grid::ChangeParticleTypeBeforeSN(int _type, int level,
 		else {
 
 		  Diameter = 2*BufferZone *
-		    float(CalculateBlastWaveRadius
+		    Real(CalculateBlastWaveRadius
 			  (ThisStar->FinalMass, AmbientDensity, 
 			   (factor-1)*TimeUnits) 
 			  / double(LengthUnits));
@@ -162,8 +162,8 @@ double CalculateBlastWaveRadius(double Mass, double n0, double Time)
   /* ASSUMES POP III PAIR-INSTABILITY SUPERNOVA FOR ENERGY */
 
   FLOAT StartTime, SoundCrossingTime;
-  float HeliumCoreMass, TransitionTime, ShockVelocity, STradius;
-  float BlastWaveRadius, SoundSpeed, SNTemperature;
+  Real HeliumCoreMass, TransitionTime, ShockVelocity, STradius;
+  Real BlastWaveRadius, SoundSpeed, SNTemperature;
   double SNenergy, Time2;
 
   HeliumCoreMass = (13.0/24.0) * (Mass - 20);

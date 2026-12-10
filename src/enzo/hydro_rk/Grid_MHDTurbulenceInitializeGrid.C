@@ -23,16 +23,16 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-void Turbulence_Generator(float **vel, int dim0, int dim1, int dim2, int ind, 
-			  float kmin, float kmax, float dk,
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, 
+			  Real kmin, Real kmax, Real dk,
 			  FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
-int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float mach, 
-				      float Bnaught, int seed, int level, int SetBaryonFields)
+int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach, 
+				      Real Bnaught, int seed, int level, int SetBaryonFields)
 {
 
   NumberOfBaryonFields = 0;
@@ -68,7 +68,7 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
     return SUCCESS;
   
 
-  float rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0,
+  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0,
     velu = 1.0;
   if (UsePhysicalUnit)
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
@@ -91,10 +91,10 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
   }
 
-  float *TurbulenceVelocity[3] = {NULL, NULL, NULL}, *DrivingField[3] = {NULL, NULL, NULL};
+  Real *TurbulenceVelocity[3] = {NULL, NULL, NULL}, *DrivingField[3] = {NULL, NULL, NULL};
   for (int dim = 0; dim < 3; dim++) {
-    TurbulenceVelocity[dim] = new float[activesize];
-    if (UseDrivingField) DrivingField[dim] = new float[activesize];
+    TurbulenceVelocity[dim] = new Real[activesize];
+    if (UseDrivingField) DrivingField[dim] = new Real[activesize];
     for (n = 0; n < activesize; n++) {
       TurbulenceVelocity[dim][n] = 0.0;
     if (UseDrivingField) DrivingField[dim][n] = 0.0;
@@ -111,7 +111,7 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
 		       CellLeftEdge, CellWidth, seed);
   enzo::print("Turbulent spectrum generated\n");
 
-  float VelocityNormalization = 1;
+  Real VelocityNormalization = 1;
 // for level > 0 grids the CloudMachNumber passed in is actuall the Velocity normalization factor
   if (level > 0) VelocityNormalization = mach; 
 
@@ -128,7 +128,7 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
   // For coding efficiency, we set the radius, density contrast of the 
   // initial cloud by hand below. Should be changed in the future
   // Initialize field without turbulent velocity field
-  float eint;
+  Real eint;
   eint = cs_medium*cs_medium/(Gamma-1.0);
   FLOAT xc = 0.5, yc = 0.5, zc = 0.5, x, y, z, r;
   FLOAT rs = 1.; // 0.3;
@@ -154,8 +154,8 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
           }
         }
 	else {
-	  float rho_out = rho_medium/10.0;
-	  float eint_out = eint*10.0;
+	  Real rho_out = rho_medium/10.0;
+	  Real eint_out = eint*10.0;
 	  BaryonField[iden ][n] = rho_out;
           BaryonField[ivx  ][n] = 0.0;
           BaryonField[ivy  ][n] = 0.0;
@@ -222,7 +222,7 @@ int grid::MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float m
   /* Initialize driving force field = efficiency * density * velocity / t_ff*/
   enzo::print("UseDrivingField ={}\n", UseDrivingField);
   if (UseDrivingField) {
-    float k1, k2, dk;
+    Real k1, k2, dk;
     k1 = 3.0;
     k2 = 4.0;
     dk = 1.0;

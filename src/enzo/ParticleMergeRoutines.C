@@ -30,7 +30,7 @@
 #include "StarParticleData.h"
 
 void ParticleMergeSmallToBig(ParticleEntry *List, const int &Size, 
-			     const float &MergeMass, const FLOAT &MergeDistance, 
+			     const Real &MergeMass, const FLOAT &MergeDistance, 
 			     int *Flag, int &GroupSize)
 {
   int *Center = new int[Size];
@@ -130,7 +130,7 @@ int fof(FLOAT *x, FLOAT *y, FLOAT *z, const int &np, const FLOAT &l,
         int *group, int &ng);
 
 void ParticleMergeSmallGroup(ParticleEntry *List, const int &Size, 
-			     const float &MergeMass, const FLOAT &MergeDistance, 
+			     const Real &MergeMass, const FLOAT &MergeDistance, 
 			     int *Flag, int &GroupSize)
 {
   /* count the number of remaining small particles */
@@ -208,10 +208,10 @@ void MergeToNewList(ParticleEntry *List, const int &Size, int *Flag,
   //printf("\n Particle Merge to new list \n \n");
   for (int group = 0; group < NewSize; group++) {
 
-    float mass = 0.0, maxmass = -1.0;
+    Real mass = 0.0, maxmass = -1.0;
     FLOAT position[3] = {0.0, 0.0, 0.0};
-    float velocity[3] = {0.0, 0.0, 0.0};
-    float dm = 0.0;
+    Real velocity[3] = {0.0, 0.0, 0.0};
+    Real dm = 0.0;
     int index = 0;
     
     /* transverse the List to calculate the properties of the ith new particle */

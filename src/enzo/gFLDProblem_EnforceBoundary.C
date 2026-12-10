@@ -79,7 +79,7 @@ int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag)
   int x1len = udims[1] + ugh[1][0] + ugh[1][1];
 
   // flag == 0: set BCs into udata
-  float *udata;
+  Real *udata;
   if (flag == 0) {
 
     //////////////////////////////////////////////
@@ -87,7 +87,7 @@ int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag)
     udata = u->GetData(0);
 
 //     float dxa = dx[0]*a*aUnits;
-    float dxa = dx[0]*LenUnits/a;
+    Real dxa = dx[0]*LenUnits/a;
     // x0 left boundary
     //   Dirichlet
     if (OnBdry[0][0] && (BdryType[0][0]==1)) {
@@ -136,7 +136,7 @@ int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag)
 
     if (rank > 1) {
 //       float dya = dx[1]*a*aUnits;
-      float dya = dx[1]*LenUnits/a;
+      Real dya = dx[1]*LenUnits/a;
       // x1 left boundary
       //   Dirichlet
       if (OnBdry[1][0] && (BdryType[1][0]==1)) {
@@ -186,7 +186,7 @@ int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag)
      
     if (rank > 2) {
 //       float dza = dx[2]*a*aUnits;
-      float dza = dx[2]*LenUnits/a;
+      Real dza = dx[2]*LenUnits/a;
       // x2 left boundary
       //   Dirichlet
       if (OnBdry[2][0] && (BdryType[2][0]==1)) {

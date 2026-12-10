@@ -29,7 +29,7 @@
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int grid::SetMinimumSupport(float &MinimumSupportEnergyCoefficient)
+int grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient)
 {
 
   if (NumberOfBaryonFields > 0) {
@@ -41,7 +41,7 @@ int grid::SetMinimumSupport(float &MinimumSupportEnergyCoefficient)
       if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
 	ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
       }
-    float CosmoFactor = 1.0/a;
+    Real CosmoFactor = 1.0/a;
  
     /* Calculate scaling factor for minimum pressure */
  

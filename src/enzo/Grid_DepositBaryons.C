@@ -39,28 +39,28 @@ int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Tar
 #endif /* USE_MPI */
  
 extern "C" void FORTRAN_NAME(dep_grid_cic)(
-                               float *source, float *dest, float *temp,
-			       float *velx, float *vely, float *velz,
-			       float *dt, float *rfield, int *ndim,
+                               Real *source, Real *dest, Real *temp,
+			       Real *velx, Real *vely, Real *velz,
+			       Real *dt, Real *rfield, int *ndim,
                                    hydro_method *ihydro,
-			       float *delx, float *dely, float *delz,
+			       Real *delx, Real *dely, Real *delz,
 			       int *sdim1, int *sdim2, int *sdim3,
 			       int *sstart1, int *sstart2, int *sstart3,
 			       int *send1, int *send2, int *send3,
-			       float *offset1, float *offset2, float *offset3,
+			       Real *offset1, Real *offset2, Real *offset3,
 			       int *ddim1, int *ddim2, int *ddim3,
 			       int *refine1, int *refine2, int *refine3);
  
 extern "C" void FORTRAN_NAME(dep_grid_ngp)(
-                               float *source, float *dest, float *temp,
-			       float *velx, float *vely, float *velz,
-			       float *dt, float *rfield, int *ndim,
+                               Real *source, Real *dest, Real *temp,
+			       Real *velx, Real *vely, Real *velz,
+			       Real *dt, Real *rfield, int *ndim,
                                    hydro_method *ihydro,
-			       float *delx, float *dely, float *delz,
+			       Real *delx, Real *dely, Real *delz,
 			       int *sdim1, int *sdim2, int *sdim3,
 			       int *sstart1, int *sstart2, int *sstart3,
 			       int *send1, int *send2, int *send3,
-			       float *offset1, float *offset2, float *offset3,
+			       Real *offset1, Real *offset2, Real *offset3,
 			       int *ddim1, int *ddim2, int *ddim3,
 			       int *refine1, int *refine2, int *refine3);
   
@@ -82,7 +82,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
  
   /* Declarations. */
  
-  float GridStart[MAX_DIMENSION] = {0,0,0};
+  Real GridStart[MAX_DIMENSION] = {0,0,0};
   int GridOffset[MAX_DIMENSION] = {0,0,0}, Refinement[MAX_DIMENSION],
       RegionDim[MAX_DIMENSION] = {1,1,1}, GridOffsetEnd[MAX_DIMENSION],
       i, j, k, index, gmindex, dim, size = 1;
@@ -140,7 +140,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
     GridStart[dim] = (GridLeftEdge[dim] -
 		      TargetGrid->GravitatingMassFieldLeftEdge[dim])/
                       TargetGrid->GravitatingMassFieldCellSize -
-                      float(GridOffset[dim]);
+                      Real(GridOffset[dim]);
  
     /* RegionDim is the size, in TargetGrid cell units, of the region (patch)
        to be deposited. It must not extend beyond the edge of the active
@@ -177,13 +177,13 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
  
   /* Prepare the density field. */
  
-  float *dens_field = NULL;
+  Real *dens_field = NULL;
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
     dens_field = CommunicationReceiveBuffer[CommunicationReceiveIndex];
   else
 #endif /* USE_MPI */
-    dens_field = new float[size];
+    dens_field = new Real[size];
  
   if (ProcessorNumber == MyProcessorNumber) {
  
@@ -195,19 +195,19 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
 	  == FAIL) {
       ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
     }
-    float dt = (DepositTime - Time)/a;
+    Real dt = (DepositTime - Time)/a;
     if (HydroMethod < 3) dt = 0;
     //    dt = 0;
 
     /* Set up a float version of cell size to pass to fortran. */
  
-    float dxfloat[MAX_DIMENSION] = {0,0,0};
+    Real dxfloat[MAX_DIMENSION] = {0,0,0};
     for (dim = 0; dim < GridRank; dim++)
-      dxfloat[dim] = float(CellWidth[dim][0]);
+      dxfloat[dim] = Real(CellWidth[dim][0]);
  
     /* Allocate a density and velocity mesh for this grid. */
  
-    float *vel_field = new float[size*4];
+    Real *vel_field = new Real[size*4];
  
     /* Generate the density field advanced by dt using smoothed
        velocity field. */
@@ -215,15 +215,15 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
 //  fprintf(stderr, "Grid_DepositBaryons - call dep_grid_cic\n");
     int c_size = 1;
     for (dim = 0; dim < GridRank; dim++) c_size *= GridDimension[dim];
-    float *input_density = new float[c_size];
+    Real *input_density = new Real[c_size];
 	for (int i = 0; i < c_size; i++){
 		input_density[i] = BaryonField[DensNum][i];
 	} 
-    float *input_velx    = BaryonField[Vel1Num];
-    float *input_vely    = BaryonField[Vel2Num];
-    float *input_velz    = BaryonField[Vel3Num];
+    Real *input_velx    = BaryonField[Vel1Num];
+    Real *input_vely    = BaryonField[Vel2Num];
+    Real *input_velz    = BaryonField[Vel3Num];
   
-    float *av_dens = NULL;
+    Real *av_dens = NULL;
     // supply zero velocity field and the time averaged density to the deposit routine for second step
     if (RK2SecondStepBaryonDeposit == 1) { 
       int current_size = 1;
@@ -232,7 +232,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
 	current_size *= GridDimension[dim];
 
       if (OldBaryonField[DensNum] != NULL) {
-	av_dens = new float[current_size];
+	av_dens = new Real[current_size];
 	for (int i=0; i<current_size; i++) 
 	  av_dens[i] = (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]) / 2.;
       } else 	
@@ -307,7 +307,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
 #ifdef USE_MPI
  
     MPI_Status status;
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
 
  
     double time1 = MPI_Wtime();

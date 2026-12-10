@@ -25,7 +25,7 @@
 int UpdateParticlePositions(grid *Grid)
 {
 
-  float dt = Grid->ReturnTimeStep();
+  Real dt = Grid->ReturnTimeStep();
 
   LCAPERF_START("UpdateParticlePositions");
 

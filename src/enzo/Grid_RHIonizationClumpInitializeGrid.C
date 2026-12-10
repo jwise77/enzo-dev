@@ -28,29 +28,29 @@
 
 
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits, 
-	     float *TemperatureUnits, float *TimeUnits, 
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+	     Real *TemperatureUnits, Real *TimeUnits, 
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
 int grid::RHIonizationClumpInitializeGrid(int NumChemicals, 
-					  float NumDensityIn, 
-					  float NumDensityOut, 
-					  float VxConst, 
-					  float VyConst, 
-					  float VzConst, 
-					  float IEConstIn, 
-					  float IEConstOut, 
-					  float EgConst, 
-					  float HMassFrac, 
-					  float InitFracHII, 
-					  float InitFracHeII, 
-					  float InitFracHeIII, 
-					  float ClumpCenterX,
-					  float ClumpCenterY,
-					  float ClumpCenterZ,
-					  float ClumpRadius,
+					  Real NumDensityIn, 
+					  Real NumDensityOut, 
+					  Real VxConst, 
+					  Real VyConst, 
+					  Real VzConst, 
+					  Real IEConstIn, 
+					  Real IEConstOut, 
+					  Real EgConst, 
+					  Real HMassFrac, 
+					  Real InitFracHII, 
+					  Real InitFracHeII, 
+					  Real InitFracHeIII, 
+					  Real ClumpCenterX,
+					  Real ClumpCenterY,
+					  Real ClumpCenterZ,
+					  Real ClumpRadius,
 					  int   local)
 {
 #ifdef TRANSFER
@@ -111,7 +111,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
 
   // Get various units
   double MassUnits=1;
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
@@ -136,28 +136,28 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
     int i, j, k;
-    float TEConstIn = (IEConstIn + 0.5*(VxConst*VxConst + 
+    Real TEConstIn = (IEConstIn + 0.5*(VxConst*VxConst + 
 					VyConst*VyConst + 
 					VzConst*VzConst));
-    float TEConstOut = (IEConstOut + 0.5*(VxConst*VxConst + 
+    Real TEConstOut = (IEConstOut + 0.5*(VxConst*VxConst + 
 					  VyConst*VyConst + 
 					  VzConst*VzConst));
-    float RhoConstIn    = NumDensityIn * mh;
-    float RhoConstOut   = NumDensityOut * mh;
-    float HIIConstIn    = InitFracHII * HMassFrac * RhoConstIn;
-    float HIIConstOut   = InitFracHII * HMassFrac * RhoConstOut;
-    float HIConstIn     = HMassFrac * RhoConstIn - HIIConstIn;
-    float HIConstOut    = HMassFrac * RhoConstOut - HIIConstOut;
-    float HeIIConstIn   = InitFracHeII * (1.0 - HMassFrac) * RhoConstIn;
-    float HeIIConstOut  = InitFracHeII * (1.0 - HMassFrac) * RhoConstOut;
-    float HeIIIConstIn  = InitFracHeIII * (1.0 - HMassFrac) * RhoConstIn;
-    float HeIIIConstOut = InitFracHeIII * (1.0 - HMassFrac) * RhoConstOut;
-    float HeIConstIn    = (1.0 - HMassFrac) * RhoConstIn - HeIIConstIn - HeIIIConstIn;
-    float HeIConstOut   = (1.0 - HMassFrac) * RhoConstOut - HeIIConstOut - HeIIIConstOut;
-    float DeConstIn     = HIIConstIn + 0.25*HeIIConstIn + 0.5*HeIIIConstIn;
-    float DeConstOut    = HIIConstOut + 0.25*HeIIConstOut + 0.5*HeIIIConstOut;
-    float eUnits = VelocityUnits*VelocityUnits;
-    float EUnits = DensityUnits*eUnits;
+    Real RhoConstIn    = NumDensityIn * mh;
+    Real RhoConstOut   = NumDensityOut * mh;
+    Real HIIConstIn    = InitFracHII * HMassFrac * RhoConstIn;
+    Real HIIConstOut   = InitFracHII * HMassFrac * RhoConstOut;
+    Real HIConstIn     = HMassFrac * RhoConstIn - HIIConstIn;
+    Real HIConstOut    = HMassFrac * RhoConstOut - HIIConstOut;
+    Real HeIIConstIn   = InitFracHeII * (1.0 - HMassFrac) * RhoConstIn;
+    Real HeIIConstOut  = InitFracHeII * (1.0 - HMassFrac) * RhoConstOut;
+    Real HeIIIConstIn  = InitFracHeIII * (1.0 - HMassFrac) * RhoConstIn;
+    Real HeIIIConstOut = InitFracHeIII * (1.0 - HMassFrac) * RhoConstOut;
+    Real HeIConstIn    = (1.0 - HMassFrac) * RhoConstIn - HeIIConstIn - HeIIIConstIn;
+    Real HeIConstOut   = (1.0 - HMassFrac) * RhoConstOut - HeIIConstOut - HeIIIConstOut;
+    Real DeConstIn     = HIIConstIn + 0.25*HeIIConstIn + 0.5*HeIIIConstIn;
+    Real DeConstOut    = HIIConstOut + 0.25*HeIIConstOut + 0.5*HeIIIConstOut;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real EUnits = DensityUnits*eUnits;
     // initialize clump-independent quantities
     for (i=0; i<size; i++) {
       BaryonField[V0Num][i]  = VxConst/VelocityUnits;
@@ -178,19 +178,19 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
     }
     
     // initialize clump-dependent quantities
-    float TotDens=0.0;
-    float gridx0l = GridLeftEdge[0];
-    float gridx0r = GridRightEdge[0];
-    float gridx1l = GridLeftEdge[1];
-    float gridx1r = GridRightEdge[1];
-    float gridx2l = GridLeftEdge[2];
-    float gridx2r = GridRightEdge[2];
-    float dx0 = (gridx0r-gridx0l)/(GridEndIndex[0]-GridStartIndex[0]+1);
-    float dx1 = (gridx1r-gridx1l)/(GridEndIndex[1]-GridStartIndex[1]+1);
-    float dx2 = (gridx2r-gridx2l)/(GridEndIndex[2]-GridStartIndex[2]+1);
+    Real TotDens=0.0;
+    Real gridx0l = GridLeftEdge[0];
+    Real gridx0r = GridRightEdge[0];
+    Real gridx1l = GridLeftEdge[1];
+    Real gridx1r = GridRightEdge[1];
+    Real gridx2l = GridLeftEdge[2];
+    Real gridx2r = GridRightEdge[2];
+    Real dx0 = (gridx0r-gridx0l)/(GridEndIndex[0]-GridStartIndex[0]+1);
+    Real dx1 = (gridx1r-gridx1l)/(GridEndIndex[1]-GridStartIndex[1]+1);
+    Real dx2 = (gridx2r-gridx2l)/(GridEndIndex[2]-GridStartIndex[2]+1);
     int idx, l;
-    float x0l, x0r, x1l, x1r, x2l, x2r, Vin, Vout;
-    float d[8];
+    Real x0l, x0r, x1l, x1r, x2l, x2r, Vin, Vout;
+    Real d[8];
     for (k=0; k<GridDimension[2]; k++) {
       x2l = gridx2l + (k-GridStartIndex[2])*dx2 - ClumpCenterZ;
       x2r = x2l + dx2;

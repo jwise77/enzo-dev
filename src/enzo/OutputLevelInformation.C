@@ -48,7 +48,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
   /* Declarations */
  
   int level, maxdepth = 0, GridMemory, Cells, TotalCells, NumParticles;
-  float AxialRatio, GridVolume;
+  Real AxialRatio, GridVolume;
   int Grids[MAX_DEPTH_OF_HIERARCHY];
   int LocalGrids[MAX_DEPTH_OF_HIERARCHY];
 
@@ -60,7 +60,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
   long long LocalCellsTotal[MAX_DEPTH_OF_HIERARCHY]; 
   long long CellsFlagged[MAX_DEPTH_OF_HIERARCHY];
 
-  float Coverage[MAX_DEPTH_OF_HIERARCHY], Memory[MAX_DEPTH_OF_HIERARCHY],
+  Real Coverage[MAX_DEPTH_OF_HIERARCHY], Memory[MAX_DEPTH_OF_HIERARCHY],
         MeanAxialRatio[MAX_DEPTH_OF_HIERARCHY],
         FractionFlagged[MAX_DEPTH_OF_HIERARCHY];
 
@@ -69,7 +69,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
   /* Zero Hierarchy sums. */
  
   int   HierarchyGrids = 0;
-  float HierarchyAxialRatio    = 0, HierarchyMemory = 0;
+  Real HierarchyAxialRatio    = 0, HierarchyMemory = 0;
  
   /* Loop over levels, counting grids & approx memory used. */
  
@@ -106,7 +106,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
 
       Grids[level]++;
       Particles[level]      += NumParticles;
-      Memory[level]         += float(GridMemory);
+      Memory[level]         += Real(GridMemory);
       Coverage[level]       += GridVolume;
       CellsActive[level]    += Cells;
       CellsTotal[level]     += TotalCells;
@@ -147,9 +147,9 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
       MeanAxialRatio[level] = 0;
       FractionFlagged[level] = 0;
     } else {
-      MeanAxialRatio[level] /= float(Grids[level]);
-      FractionFlagged[level] = float(CellsFlagged[level])/
-	float(max(CellsActive[level], 1));
+      MeanAxialRatio[level] /= Real(Grids[level]);
+      FractionFlagged[level] = Real(CellsFlagged[level])/
+	Real(max(CellsActive[level], 1));
     }
 
   }
@@ -159,14 +159,14 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
 #if defined(MALLOC_IRIS4)
   struct mallinfo proc;
   proc = mallinfo();
-  TotalMemoryDeclared = float(proc.arena)/1.049e6;
-  TotalMemoryUsed     = float(proc.usmblks+proc.uordblks)/1.049e6;
+  TotalMemoryDeclared = Real(proc.arena)/1.049e6;
+  TotalMemoryUsed     = Real(proc.usmblks+proc.uordblks)/1.049e6;
 #endif /* MALLOC_IRIS4 */
  
   /* Write output (memory in MB). */
 
   if (isRoot) {
-    enzo::print(fptr, "Cycle {}  Time {}  MaxDepth {}  Grids {}  Memory(MB) {:g}  Ratio {:g}\n", MetaData.CycleNumber, enzo::full_prec(MetaData.Time), maxdepth, HierarchyGrids, float(HierarchyMemory)/1.049e6, HierarchyAxialRatio/float(HierarchyGrids));
+    enzo::print(fptr, "Cycle {}  Time {}  MaxDepth {}  Grids {}  Memory(MB) {:g}  Ratio {:g}\n", MetaData.CycleNumber, enzo::full_prec(MetaData.Time), maxdepth, HierarchyGrids, Real(HierarchyMemory)/1.049e6, HierarchyAxialRatio/Real(HierarchyGrids));
   }
  
 #ifdef USE_LCAPERF
@@ -179,7 +179,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
   for (level = 0; level <= MaximumRefinementLevel; level++) {
 
     if (isRoot) {
-      enzo::print(fptr, "  Level {}  Grids {}  Memory(MB) {:g}  Coverage {:g}  Ratio {:g}  Flagged {:g}  Active {}\n", level, Grids[level], float(Memory[level])/1.049e6, Coverage[level], MeanAxialRatio[level], FractionFlagged[level], CellsActive[level]);
+      enzo::print(fptr, "  Level {}  Grids {}  Memory(MB) {:g}  Coverage {:g}  Ratio {:g}  Flagged {:g}  Active {}\n", level, Grids[level], Real(Memory[level])/1.049e6, Coverage[level], MeanAxialRatio[level], FractionFlagged[level], CellsActive[level]);
     }
 
 #ifdef USE_LCAPERF

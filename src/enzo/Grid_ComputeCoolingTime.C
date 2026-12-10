@@ -35,63 +35,63 @@ extern int RadiationFieldRecomputeMetalRates;
 /* function prototypes */
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int RadiationFieldCalculateRates(FLOAT Time);
 int FindField(int field, int farray[], int numfields);
-int GadgetCoolingTime(float *d, float *e, float *ge, 
-		      float *u, float *v, float *w,
-		      float *cooltime,
+int GadgetCoolingTime(Real *d, Real *e, Real *ge, 
+		      Real *u, Real *v, Real *w,
+		      Real *cooltime,
 		      int *in, int *jn, int *kn, int *iexpand, 
 		      hydro_method *imethod, int *idual, int *idim,
 		      int *is, int *js, int *ks, int *ie, int *je, 
-		      int *ke, float *dt, float *aye,
-		      float *fh, float *utem, float *uxyz, 
-		      float *uaye, float *urho, float *utim,
-		      float *gamma);
+		      int *ke, Real *dt, Real *aye,
+		      Real *fh, Real *utem, Real *uxyz, 
+		      Real *uaye, Real *urho, Real *utim,
+		      Real *gamma);
 
 extern "C" void FORTRAN_NAME(cool_multi_time)(
-	float *d, float *e, float *ge, float *u, float *v, float *w, float *de,
-	float *HI, float *HII, float *HeI, float *HeII, float *HeIII,
-	float *cooltime, int *coolonly,
+	Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de,
+	Real *HI, Real *HII, Real *HeI, Real *HeII, Real *HeIII,
+	Real *cooltime, int *coolonly,
 	int *in, int *jn, int *kn, int *nratec, int *iexpand,
 	hydro_method *imethod,
         int *idual, int *ispecies, int *imetal, int *imcool, int *idust, int *idim,
 	int *is, int *js, int *ks, int *ie, int *je, int *ke, int *ih2co,
 	int *ipiht, int *igammah,
-	float *dt, float *aye, float *redshift, float *temstart, float *temend,
-	float *utem, float *uxyz, float *uaye, float *urho, float *utim,
-	float *eta1, float *eta2, float *gamma, float *z_solar,
-	float *ceHIa, float *ceHeIa, float *ceHeIIa, float *ciHIa, float *ciHeIa,
-	float *ciHeISa, float *ciHeIIa, float *reHIIa, float *reHeII1a,
-	float *reHeII2a, float *reHeIIIa, float *brema, float *compa, float *gammaha,
-	float *comp_xraya, float *comp_temp, float *piHI, float *piHeI, float *piHeII,
-	float *HM, float *H2I, float *H2II, float *DI, float *DII, float *HDI, float *metal,
-	float *hyd01ka, float *h2k01a, float *vibha, float *rotha, float *rotla,
-	float *gpldl, float *gphdl, float *HDltea, float *HDlowa,
-	float *gaHIa, float *gaH2a, float *gaHea, float *gaHpa, float *gaela,
-	float *gasgra, float *metala, int *n_xe, float *xe_start, float *xe_end,
-	float *inutot, int *iradfield, int *nfreq, int *imetalregen,
-	int *iradshield, float *avgsighp, float *avgsighep, float *avgsighe2p,
-	int *iradtrans, float *photogamma,
-	int *ih2optical, int *iciecool, float *ciecoa,
+	Real *dt, Real *aye, Real *redshift, Real *temstart, Real *temend,
+	Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
+	Real *eta1, Real *eta2, Real *gamma, Real *z_solar,
+	Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa,
+	Real *ciHeISa, Real *ciHeIIa, Real *reHIIa, Real *reHeII1a,
+	Real *reHeII2a, Real *reHeIIIa, Real *brema, Real *compa, Real *gammaha,
+	Real *comp_xraya, Real *comp_temp, Real *piHI, Real *piHeI, Real *piHeII,
+	Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI, Real *metal,
+	Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla,
+	Real *gpldl, Real *gphdl, Real *HDltea, Real *HDlowa,
+	Real *gaHIa, Real *gaH2a, Real *gaHea, Real *gaHpa, Real *gaela,
+	Real *gasgra, Real *metala, int *n_xe, Real *xe_start, Real *xe_end,
+	Real *inutot, int *iradfield, int *nfreq, int *imetalregen,
+	int *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p,
+	int *iradtrans, Real *photogamma,
+	int *ih2optical, int *iciecool, Real *ciecoa,
  	int *icmbTfloor, int *iClHeat,
- 	float *clEleFra, int *clGridRank, int *clGridDim,
- 	float *clPar1, float *clPar2, float *clPar3, float *clPar4, float *clPar5,
- 	int *clDataSize, float *clCooling, float *clHeating);
+ 	Real *clEleFra, int *clGridRank, int *clGridDim,
+ 	Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4, Real *clPar5,
+ 	int *clDataSize, Real *clCooling, Real *clHeating);
 
 extern "C" void FORTRAN_NAME(cool_time)(
-	float *d, float *e, float *ge, float *u, float *v, float *w,
-           float *cooltime,
+	Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w,
+           Real *cooltime,
 	int *in, int *jn, int *kn, int *nratec, int *iexpand,
 	hydro_method *imethod, int *idual, int *idim, int *igammah,
 	int *is, int *js, int *ks, int *ie, int *je, int *ke,
-	float *dt, float *aye, float *temstart, float *temend,
-	float *fh, float *utem, float *urho, 
-	float *eta1, float *eta2, float *gamma, float *coola, float *gammaha, float *mu);
+	Real *dt, Real *aye, Real *temstart, Real *temend,
+	Real *fh, Real *utem, Real *urho, 
+	Real *eta1, Real *eta2, Real *gamma, Real *coola, Real *gammaha, Real *mu);
  
-int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
+int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly)
 {
  
   /* Return if this doesn't concern us. */
@@ -138,23 +138,23 @@ int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
 
   /* Get easy to handle pointers for each variable. */
  
-  float *density     = BaryonField[DensNum];
-  float *totalenergy = BaryonField[TENum];
-  float *gasenergy   = BaryonField[GENum];
-  float *velocity1   = BaryonField[Vel1Num];
-  float *velocity2   = BaryonField[Vel2Num];
-  float *velocity3   = BaryonField[Vel3Num];
+  Real *density     = BaryonField[DensNum];
+  Real *totalenergy = BaryonField[TENum];
+  Real *gasenergy   = BaryonField[GENum];
+  Real *velocity1   = BaryonField[Vel1Num];
+  Real *velocity2   = BaryonField[Vel2Num];
+  Real *velocity3   = BaryonField[Vel3Num];
 
 #ifdef USE_GRACKLE
-  float *volumetric_heating_rate = NULL;
-  float *specific_heating_rate   = NULL;
+  Real *volumetric_heating_rate = NULL;
+  Real *specific_heating_rate   = NULL;
 #endif
 
  
   /* Compute the cooling time. */
  
   FLOAT a = 1.0, dadt;
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -167,7 +167,7 @@ int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
     a       = 1.0 / (1.0 + RadiationFieldRedshift);
     aUnits  = 1.0;
   }
-  float afloat = float(a);
+  Real afloat = Real(a);
  
   /* Metal cooling codes. */
  
@@ -191,11 +191,11 @@ int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
   /* If both metal fields (Pop I/II and III) exist, create a field
      that contains their sum */
 
-  float *MetalPointer = NULL;
-  float *TotalMetals = NULL;
+  Real *MetalPointer = NULL;
+  Real *TotalMetals = NULL;
 
   if (MetalNum != -1 && SNColourNum != -1) {
-    TotalMetals = new float[size];
+    TotalMetals = new Real[size];
     for (i = 0; i < size; i++)
       TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
     MetalPointer = TotalMetals;
@@ -232,7 +232,7 @@ int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
     grackle_units.a_value              = (double) a;
 
     int temp_thermal = FALSE;
-    float *thermal_energy;
+    Real *thermal_energy;
     if ( UseMHD ){
       iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
       iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
@@ -247,7 +247,7 @@ int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
     }
     else {
       temp_thermal = TRUE;
-      thermal_energy = new float[size];
+      thermal_energy = new Real[size];
       for (i = 0; i < size; i++) {
         thermal_energy[i] = BaryonField[TENum][i] - 
           0.5 * POW(BaryonField[Vel1Num][i], 2.0);
@@ -313,7 +313,7 @@ int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
 #ifdef TRANSFER
 
     /* unit conversion from Enzo RT units to CGS */
-    float rtunits = erg_eV / TimeUnits;
+    Real rtunits = erg_eV / TimeUnits;
 
     if ( RadiativeTransfer ){
       my_fields.RT_HI_ionization_rate = buf_rt_hi.prepare(BaryonField[kphHINum], size);
@@ -375,11 +375,11 @@ int grid::ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly)
   /* Set up information for rates which depend on the radiation field. 
      Precompute factors for self shielding (this is the cross section * dx). */
  
-  float HIShieldFactor = RadiationData.HIAveragePhotoHeatingCrossSection *
+  Real HIShieldFactor = RadiationData.HIAveragePhotoHeatingCrossSection *
                          double(LengthUnits) * CellWidth[0][0];
-  float HeIShieldFactor = RadiationData.HeIAveragePhotoHeatingCrossSection *
+  Real HeIShieldFactor = RadiationData.HeIAveragePhotoHeatingCrossSection *
                           double(LengthUnits) * CellWidth[0][0];
-  float HeIIShieldFactor = RadiationData.HeIIAveragePhotoHeatingCrossSection *
+  Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoHeatingCrossSection *
                            double(LengthUnits) * CellWidth[0][0];
 
   /* Calculate start and end indices for cooling time calculations and feed 

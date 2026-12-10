@@ -75,19 +75,19 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
  
   /* Compute angular momentum. */
  
-  float AngularMomentum[MAX_DIMENSION], MeanVelocity[MAX_DIMENSION],
+  Real AngularMomentum[MAX_DIMENSION], MeanVelocity[MAX_DIMENSION],
         DMVelocity[MAX_DIMENSION];
   FLOAT CenterOfMass[MAX_DIMENSION], DMCofM[MAX_DIMENSION];
   this->CalculateAngularMomentum(SphericalInfallCenter, AngularMomentum,
 			     MeanVelocity, DMVelocity, CenterOfMass, DMCofM);
-  float LMod = sqrt(AngularMomentum[0]*AngularMomentum[0] +
+  Real LMod = sqrt(AngularMomentum[0]*AngularMomentum[0] +
 		    AngularMomentum[1]*AngularMomentum[1] +
 		    AngularMomentum[2]*AngularMomentum[2]  );
  
   /* Calculate Div-v. */
  
   int index, offset1 = GridDimension[0], offset2 = offset1*GridDimension[1];
-  float DivVel, MaxDivVel = 0;
+  Real DivVel, MaxDivVel = 0;
   for (k = GridStartIndex[2]+1; k <= GridEndIndex[2]-1; k++)
     for (j = GridStartIndex[1]+1; j <= GridEndIndex[1]-1; j++) {
       index = (j+k*GridDimension[1])*GridDimension[0] + GridStartIndex[0];
@@ -106,7 +106,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
  
   /* Compute max/min vel x,y,z. */
  
-  float MinVel[MAX_DIMENSION], MaxVel[MAX_DIMENSION];
+  Real MinVel[MAX_DIMENSION], MaxVel[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
     MinVel[dim] = MaxVel[dim] = 0;
     for (i = 0; i < GridDimension[0]*GridDimension[1]*GridDimension[2]; i++) {
@@ -114,7 +114,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
       MaxVel[dim] = max(MaxVel[dim], BaryonField[Vel1Num+dim][i]);
     }
   }
-  float MaxDens = 0, MinEntropy = huge_number, MaxDensVel = 0;
+  Real MaxDens = 0, MinEntropy = huge_number, MaxDensVel = 0;
   for (i = 0; i < GridDimension[0]*GridDimension[1]*GridDimension[2]; i++) {
     MaxDens = max(MaxDens, BaryonField[DensNum][i]);
     if (MaxDens == BaryonField[DensNum][i])

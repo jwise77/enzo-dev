@@ -22,24 +22,24 @@
 #include "macros_and_parameters.h"
 #include "Gadget.h"
 
- float *BetaH0, *BetaHep, *Betaff;
- float *AlphaHp, *AlphaHep, *Alphad, *AlphaHepp;
- float *GammaeH0, *GammaeHe0, *GammaeHep;
- float nH0, nHp, nHep, nHe0, nHepp;
- float bH0, bHep, bff, aHp, aHep, aHepp, ad, geH0, geHe0, geHep;
- float J_UV, gJH0, gJHep, gJHe0, epsH0, epsHep, epsHe0;
- float a0, planck, ev, e0_H, e0_He, e0_Hep;
- float Tmin,Tmax,deltaT;
- float nHcgs, XH;
- float yhelium;
- float ne;
- float DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input;
- float inlogz[TABLESIZE];
- float gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
- float eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
+ Real *BetaH0, *BetaHep, *Betaff;
+ Real *AlphaHp, *AlphaHep, *Alphad, *AlphaHepp;
+ Real *GammaeH0, *GammaeHe0, *GammaeHep;
+ Real nH0, nHp, nHep, nHe0, nHepp;
+ Real bH0, bHep, bff, aHp, aHep, aHepp, ad, geH0, geHe0, geHep;
+ Real J_UV, gJH0, gJHep, gJHe0, epsH0, epsHep, epsHe0;
+ Real a0, planck, ev, e0_H, e0_He, e0_Hep;
+ Real Tmin,Tmax,deltaT;
+ Real nHcgs, XH;
+ Real yhelium;
+ Real ne;
+ Real DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input;
+ Real inlogz[TABLESIZE];
+ Real gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
+ Real eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
  int nheattab;                /* length of table */
- float ethmin;                /* minimum internal energy for neutral gas */
- float mhboltz;               /* hydrogen mass over Boltzmann constant */
+ Real ethmin;                /* minimum internal energy for neutral gas */
+ Real mhboltz;               /* hydrogen mass over Boltzmann constant */
 
 
 

@@ -21,7 +21,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::FindMassiveParticles(float min_mass, int level, FLOAT *pos[], int &npart,
+int grid::FindMassiveParticles(Real min_mass, int level, FLOAT *pos[], int &npart,
 			       int CountOnly)
 {
 
@@ -32,7 +32,7 @@ int grid::FindMassiveParticles(float min_mass, int level, FLOAT *pos[], int &npa
     return SUCCESS;
 
   int i, dim;
-  float AdjustedMass;
+  Real AdjustedMass;
   bool inside;
 
   // Factor of 1.5 to avoid any round-off errors

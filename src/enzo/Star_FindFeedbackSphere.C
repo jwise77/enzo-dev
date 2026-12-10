@@ -35,20 +35,20 @@
 #include "phys_constants.h"
 
 int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
-			     float &Radius, double &EjectaDensity, double &EjectaThermalEnergy,
+			     Real &Radius, double &EjectaDensity, double &EjectaThermalEnergy,
 			     int &SphereContained, int &SkipMassRemoval,
-			     float DensityUnits, float LengthUnits, 
-			     float TemperatureUnits, float TimeUnits,
-			     float VelocityUnits, FLOAT Time,
+			     Real DensityUnits, Real LengthUnits, 
+			     Real TemperatureUnits, Real TimeUnits,
+			     Real VelocityUnits, FLOAT Time,
 			     bool &MarkedSubgrids)
 {
 
-  float values[7];
-  float AccretedMass = 0.0, DynamicalTime = 0.0, AvgDensity = 0.0, AvgVelocity[MAX_DIMENSION];
+  Real values[7];
+  Real AccretedMass = 0.0, DynamicalTime = 0.0, AvgDensity = 0.0, AvgVelocity[MAX_DIMENSION];
   int StarType, l, dim, SphereTooSmall;
-  float MassEnclosed, Metallicity2, Metallicity3, ColdGasMass, 
+  Real MassEnclosed, Metallicity2, Metallicity3, ColdGasMass, 
     ColdGasFraction = 0.0, initialRadius, tdyn_code;
-  float ShellMass, ShellMetallicity2, ShellMetallicity3, ShellColdGasMass, 
+  Real ShellMass, ShellMetallicity2, ShellMetallicity3, ShellColdGasMass, 
     ShellVelocity[MAX_DIMENSION];
   LevelHierarchyEntry *Temp;
   HierarchyEntry *Temp2;
@@ -56,7 +56,7 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
   /* Get cell width */
 
   int Rank, Dims[MAX_DIMENSION];
-  float CellWidth;
+  Real CellWidth;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   LevelArray[level]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
   CellWidth = (RightEdge[0] - LeftEdge[0]) / (Dims[0] - 2*NumberOfGhostZones);
@@ -206,23 +206,23 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
       SphereTooSmall = MassEnclosed < 2*this->FinalMass;
       ColdGasFraction = 1.0;
       // to make the total mass PopIIIStarMass
-      AccretedMass = this->FinalMass - float(Mass);
+      AccretedMass = this->FinalMass - Real(Mass);
       break;
 
     case SimpleSource:  // Single star
       SphereTooSmall = MassEnclosed < 2*this->FinalMass;
       ColdGasFraction = 1.0;
       // to make the total mass PopIIIStarMass
-      AccretedMass = this->FinalMass - float(Mass);
+      AccretedMass = this->FinalMass - Real(Mass);
       break;
 
     case PopII:  // Star Cluster Formation
-      AvgDensity = (float) 
+      AvgDensity = (Real) 
 	(double(SolarMass * (MassEnclosed + Mass)) / 
 	 double(4*pi/3.0 * pow(Radius*LengthUnits, 3)));
       DynamicalTime = sqrt((3.0 * pi) / (32.0 * GravConst * AvgDensity)) /
 	TimeUnits;
-      ColdGasFraction = ColdGasMass / (MassEnclosed + float(Mass));
+      ColdGasFraction = ColdGasMass / (MassEnclosed + Real(Mass));
       AccretedMass = ColdGasFraction * StarClusterFormEfficiency * MassEnclosed;
       SphereTooSmall = DynamicalTime < tdyn_code;
       break;
@@ -251,7 +251,7 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
       // gas evenly in the sphere since this is what will happen once
       // the I-front passes through it.
       //EjectaDensity = (MassEnclosed - AccretedMass) / MassEnclosed;
-      EjectaDensity = (float) 
+      EjectaDensity = (Real) 
 	(double(SolarMass * (MassEnclosed - AccretedMass)) / 
 	 double(4.0*pi/3.0 * POW(Radius*LengthUnits, 3)) /
 	 DensityUnits);
@@ -269,17 +269,17 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
 
   /* Don't allow the sphere to be too large (2x leeway) */
 
-  const float epsMass = 9.0;
-  float eps_tdyn;
+  const Real epsMass = 9.0;
+  Real eps_tdyn;
   if (FeedbackFlag == FORMATION) {
     // single Pop III star
     if (StarType == PopIII && LevelArray[level+1] != NULL)
-      if (MassEnclosed > (1.0+epsMass)*(AccretedMass+float(Mass))) {
+      if (MassEnclosed > (1.0+epsMass)*(AccretedMass+Real(Mass))) {
 	SphereContained = FALSE;
 	return SUCCESS;
       }
     if (StarType == SimpleSource && LevelArray[level+1] != NULL)
-      if (MassEnclosed > (1.0+epsMass)*(AccretedMass+float(Mass))) {
+      if (MassEnclosed > (1.0+epsMass)*(AccretedMass+Real(Mass))) {
 	SphereContained = FALSE;
 	return SUCCESS;
       }
@@ -353,7 +353,7 @@ int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
     // Add a bit of a cushion, so we exceed Pop III stellar mass in
     // the accretion.  Mass > PopIIIMass is required for star
     // activation.
-    this->accretion_rate = new float[2];
+    this->accretion_rate = new Real[2];
     this->accretion_rate[0] = (1.0001) * AccretedMass / (Time * TimeUnits);
     this->accretion_rate[1] = 0.0;
     

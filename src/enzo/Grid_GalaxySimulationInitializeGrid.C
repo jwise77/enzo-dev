@@ -35,22 +35,22 @@
 #define CM_PER_KPC (3.0856e21)
 #define KEV_PER_ERG (6.242e8)
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
-int CosmologyGetUnits(float *DensityUnits, float *LengthUnits,
-                      float *TemperatureUnits, float *TimeUnits,
-                      float *VelocityUnits, FLOAT Time);
+int CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits,
+                      Real *TemperatureUnits, Real *TimeUnits,
+                      Real *VelocityUnits, FLOAT Time);
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 /* Internal routines */
-void setup_chem(float density, float temperature, int equilibrate,
-		float& DEdest, float&  HIdest, float& HIIdest,
-		float& HeIdest, float& HeIIdest, float& HeIIIdest,
-		float& HMdest, float& H2Idest, float& H2IIdest,
-		float& DIdest, float& DIIdest, float& HDIdest);
+void setup_chem(Real density, Real temperature, int equilibrate,
+		Real& DEdest, Real&  HIdest, Real& HIIdest,
+		Real& HeIdest, Real& HeIIdest, Real& HeIIIdest,
+		Real& HMdest, Real& H2Idest, Real& H2IIdest,
+		Real& DIdest, Real& DIIdest, Real& HDIdest);
 double gasvel(FLOAT radius, double DiskDensity, FLOAT ExpansionFactor, 
              double GalaxyMass, double ScaleHeightR, double ScaleHeightz, 
              double DMConcentration, FLOAT Time);
@@ -110,7 +110,7 @@ double qromb(double (*func)(double), double a, double b);
 void polint(double xa[],double ya[],int n,double x,double *y,double *dy);
 static FLOAT r2;
 
-static float DensityUnits, LengthUnits, TemperatureUnits = 1,
+static Real DensityUnits, LengthUnits, TemperatureUnits = 1,
              TimeUnits, VelocityUnits;
 
 double gScaleHeightR, gScaleHeightz, densicm, MgasScale, Picm,
@@ -635,7 +635,7 @@ int grid::GalaxySimulationInitializeGrid(double DiskRadius,
 		       BaryonField[HMNum][n], BaryonField[H2INum][n], BaryonField[H2IINum][n],
 		       BaryonField[DINum][n], BaryonField[DIINum][n], BaryonField[HDINum][n]);
 	  else if (MultiSpecies == 2) {
-	    float temp;
+	    Real temp;
 	    setup_chem(BaryonField[DensNum][n], temperature, EquilibrateChem,
 		       BaryonField[DeNum][n], BaryonField[HINum][n], BaryonField[HIINum][n],
 		       BaryonField[HeINum][n], BaryonField[HeIINum][n], BaryonField[HeIIINum][n],
@@ -643,7 +643,7 @@ int grid::GalaxySimulationInitializeGrid(double DiskRadius,
 		       temp, temp, temp);
 	  }
 	  else {
-	    float temp;
+	    Real temp;
 	    setup_chem(BaryonField[DensNum][n], temperature, EquilibrateChem,
 		       BaryonField[DeNum][n], BaryonField[HINum][n], BaryonField[HIINum][n],
 		       BaryonField[HeINum][n], BaryonField[HeIINum][n], BaryonField[HeIIINum][n],
@@ -725,7 +725,7 @@ double gauss_mass(FLOAT r, FLOAT z, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT in
     FLOAT Weights [5] = {0.23692689,0.47862867,0.56888889,0.47862867,0.23692689};
     FLOAT xResult [5];
     FLOAT yResult [5];
-    float Mass = 0;
+    Real Mass = 0;
     FLOAT xrot,yrot,zrot;
     int i,j,k;
     FLOAT rrot;
@@ -806,7 +806,7 @@ double gasvel(FLOAT radius, double DiskDensity, FLOAT ExpansionFactor,
         M_Tot=M_DM;
      }
 
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
     TemperatureUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -889,7 +889,7 @@ double DiskGravityCircularVelocity(FLOAT rsph, FLOAT rcyl, FLOAT z) {
   Assumes Burkert 95 DM potential. Originally designed for galaxies in an ICM wind. See Tonnesen & Bryan 09.
 */
 
-float DiskPotentialGasDensity(FLOAT r,FLOAT z){
+Real DiskPotentialGasDensity(FLOAT r,FLOAT z){
 /*
  *  computes gas density within galaxy disk, according to eq
  *
@@ -1180,9 +1180,9 @@ double PDMComp_general(double rvalue, double zint){
  * times the force on the gas due to the dark matter
  * --------------------------------------------------------- */
 
-  float gas_density;
-  float F;             // dark matter force
-  float rsph; // 3D, spherical radius
+  Real gas_density;
+  Real F;             // dark matter force
+  Real rsph; // 3D, spherical radius
 
 
   /* compute gas density */
@@ -1305,11 +1305,11 @@ double qromb(double (*func)(double), double a, double b)
 /* -------------------- END of Functions for thermal pressure balance in the disk -------------------- */
 
 /* --------------------Functions for initializing chemistry ------------------------------- */
-void setup_chem(float density, float temperature, int equilibrate,
-		float& DEdest, float& HIdest, float& HIIdest,
-		float& HeIdest, float& HeIIdest, float& HeIIIdest,
-		float& HMdest, float& H2Idest, float& H2IIdest,
-		float& DIdest, float& DIIdest, float& HDIdest)
+void setup_chem(Real density, Real temperature, int equilibrate,
+		Real& DEdest, Real& HIdest, Real& HIIdest,
+		Real& HeIdest, Real& HeIIdest, Real& HeIIIdest,
+		Real& HMdest, Real& H2Idest, Real& H2IIdest,
+		Real& DIdest, Real& DIIdest, Real& HDIdest)
 {
   if (equilibrate) {
     /*  What temperature and density bins does the cell fall between? 
@@ -2032,7 +2032,7 @@ double halo_S_of_r(FLOAT r, grid* Grid){
 #ifdef USE_GRACKLE
     double M, C, r_vir, r_max, rho_crit = 1.8788e-29*0.49;
     double vcirc2, vcirc2_max;
-    float Tgrav, Tgrav_therm;
+    Real Tgrav, Tgrav_therm;
     
     M = GalaxySimulationGalaxyMass * SolarMass;  // halo total mass in CGS
     C = GalaxySimulationDMConcentration;  // concentration parameter for NFW halo
@@ -2046,10 +2046,10 @@ double halo_S_of_r(FLOAT r, grid* Grid){
     Tgrav_therm = Tgrav / TemperatureUnits / ((Gamma-1.0)*mu); // code
   
     /* Calculate the cooling function Lambda using Grackle */
-    float Lambda;
-    float dens = mh/DensityUnits; // code
-    float vx=0, vy=0, vz=0;
-    float hi, hii, hei, heii, heiii, de, hm, h2i, h2ii, di, dii, hdi, metal; // species
+    Real Lambda;
+    Real dens = mh/DensityUnits; // code
+    Real vx=0, vy=0, vz=0;
+    Real hi, hii, hei, heii, heiii, de, hm, h2i, h2ii, di, dii, hdi, metal; // species
     int dim=1;
 
     // setup_chem has densities in code, temperature in K

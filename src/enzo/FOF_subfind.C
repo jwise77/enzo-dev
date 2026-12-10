@@ -30,9 +30,9 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
   int i, k, Index, dim, gr, task, head = 0, len = 0, nsubs = 0;
   int    start=0;
   int parent;
-  float  cm[3], cmv[3], AM[3], mtot, mstars, redshift, spin, vrms;
-  float  mvir, rvir;
-  float  corner[3];
+  Real  cm[3], cmv[3], AM[3], mtot, mstars, redshift, spin, vrms;
+  Real  mvir, rvir;
+  Real  corner[3];
   FOF_particle_data *Pbuf = NULL;
   int    *sublen = NULL, *suboffset = NULL;
   int    *fsuboffset = NULL;
@@ -44,13 +44,13 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 
   PINT    *TempPINT = NULL;
   double *temp = NULL;
-  float  *msub = NULL;
+  Real  *msub = NULL;
 
 #ifdef USE_MPI
   MPI_Status status;
   FOF_particle_data *partbuf = NULL;
   int    *bufsublen = NULL, *bufsuboffset = NULL, *fbufsuboffset = NULL;
-  float  *bufmsub = NULL;
+  Real  *bufmsub = NULL;
 #endif
 
   enzo::format_to_buf(catalogue_fname, "{}/subgroups_{:05d}.dat", FOF_dirname, CycleNumber);
@@ -139,7 +139,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 	sublen	   = new int[len/D.DesLinkNgb];
 	suboffset  = new int[len/D.DesLinkNgb];
 	fsuboffset = new int[len/D.DesLinkNgb];
-	msub	   = new float[len/D.DesLinkNgb];
+	msub	   = new Real[len/D.DesLinkNgb];
 	Pbuf	   = new FOF_particle_data[len];
       } // ENDIF this task
 
@@ -285,7 +285,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 	  MPI_Recv(&nsubs, 1, MPI_INT, task, task, MPI_COMM_WORLD, &status);
 	  if (nsubs > 0) {
 
-	    bufmsub      = new float[nsubs];
+	    bufmsub      = new Real[nsubs];
 	    bufsublen	 = new int[nsubs];
 	    bufsuboffset = new int[nsubs];
 	    fbufsuboffset = new int[nsubs];

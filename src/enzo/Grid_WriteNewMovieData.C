@@ -84,12 +84,12 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   int ActiveDim[MAX_DIMENSION];
   int dataWritten;
   FLOAT CurrentRedshift, Left[MAX_DIMENSION], Right[MAX_DIMENSION], a = 1, dadt;
-  float *temp = NULL, *ThisField = NULL;
-  float *temperature = NULL;
+  Real *temp = NULL, *ThisField = NULL;
+  Real *temperature = NULL;
   const double ln2 = 0.69314718;
   int TemperatureField = NumberOfBaryonFields+1;
   int thislevel;   
-  float root_dx = 1.0 / RootResolution;
+  Real root_dx = 1.0 / RootResolution;
   
   double doubleTime, doubleRedshift;
 
@@ -264,14 +264,14 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   }
 
   if (NeedTemperature == TRUE) {
-    temperature = new float[allsize];
+    temperature = new Real[allsize];
 
     if (this->ComputeTemperatureField(temperature) == FAIL) {
       enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
       return FAIL;
     }
 
-    BaryonField[TemperatureField] = new float[allsize];
+    BaryonField[TemperatureField] = new Real[allsize];
     for (i = 0; i < allsize; i++)
       BaryonField[TemperatureField][i] = temperature[i];
 
@@ -304,7 +304,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 	  return FAIL;
 	}
 
-	temp = new float[vcsize];
+	temp = new Real[vcsize];
 	for (i = 0; i < vcsize; i++)
 	  temp[i] = InterpolatedField[field_num][i];
 
@@ -312,7 +312,7 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
 	/* CELL-CENTERED DATA */
 
-	temp = new float[size];
+	temp = new Real[size];
 	ThisField = BaryonField[field_num];
       
 	for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
@@ -408,8 +408,8 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     int iattr;
 
     FLOAT *TempPosition[3] = {NULL, NULL, NULL};
-    float *TempVelocity[3] = {NULL, NULL, NULL}, *TempMass = NULL;
-    float *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+    Real *TempVelocity[3] = {NULL, NULL, NULL}, *TempMass = NULL;
+    Real *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     int *TempType = NULL;
     PINT *TempNumber = NULL;
     
@@ -424,11 +424,11 @@ int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     if (NumberOfNonDMParticles > 0) {
       for (dim = 0; dim < GridRank; dim++) {
 	TempPosition[dim] = new FLOAT[NumberOfNonDMParticles];
-	TempVelocity[dim] = new float[NumberOfNonDMParticles];
+	TempVelocity[dim] = new Real[NumberOfNonDMParticles];
       }
-      TempMass = new float[NumberOfNonDMParticles];
+      TempMass = new Real[NumberOfNonDMParticles];
       for (i = 0; i < NumberOfParticleAttributes; i++)
-	TempAttr[i] = new float[NumberOfNonDMParticles];
+	TempAttr[i] = new Real[NumberOfNonDMParticles];
       TempType = new int[NumberOfNonDMParticles];
       TempNumber = new PINT[NumberOfNonDMParticles];
     } // ENDIF non-DM particles > 0

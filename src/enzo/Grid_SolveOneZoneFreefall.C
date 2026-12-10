@@ -28,9 +28,9 @@
 #include "phys_constants.h"
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
 
 int grid::SolveOneZoneFreefall()
@@ -77,7 +77,7 @@ int grid::SolveOneZoneFreefall()
 
   /* If using cosmology, compute the expansion factor and get units. */
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
     VelocityUnits = 1, TimeUnits = 1;
 
   if (ComovingCoordinates) {
@@ -97,13 +97,13 @@ int grid::SolveOneZoneFreefall()
 
   /* Get gamma field for updating densities and energies. */
 
-  float *gamma_field = new float[size];
+  Real *gamma_field = new Real[size];
   if (this->ComputeGammaField(gamma_field) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeGammaField.\n");
   }
 
   /* Compute pressure field. */
-  float *pressure = new float[size];
+  Real *pressure = new Real[size];
   if (this->ComputePressure(Time, pressure) == FAIL) {
     ENZO_FAIL("Error in grid->ComputePressure.\n");
   }
@@ -111,7 +111,7 @@ int grid::SolveOneZoneFreefall()
   /* Compute ratio of pressure gradient force to graviational force.
      Equation 9 of Omukai et al (2005). */
 
-  float *force_factor = new float[size];
+  Real *force_factor = new Real[size];
   if (this->ComputeOneZoneCollapseFactor(force_factor) == FAIL) {
     ENZO_FAIL("Error in ComputeOneZoneCollapseFactor.\n");
   }
@@ -129,15 +129,15 @@ int grid::SolveOneZoneFreefall()
 
   /* Calculate new density and energy. */
 
-  float NewDensity, DensityRatio;
-  float FreefallTimeConstant = POW(((32 * GravitationalConstant) /
+  Real NewDensity, DensityRatio;
+  Real FreefallTimeConstant = POW(((32 * GravitationalConstant) /
                                     (3 * pi)), 0.5);
 
   /* Initialize pressure and density history. */
   for (t = 0; t < 3; t++) {
     if (freefall_density[t] == NULL) {
-      freefall_density[t] = new float[size];
-      freefall_pressure[t] = new float[size];
+      freefall_density[t] = new Real[size];
+      freefall_pressure[t] = new Real[size];
       break;
     }
   }
@@ -156,7 +156,7 @@ int grid::SolveOneZoneFreefall()
   }
 
   int max_rho_index = -1;
-  float max_rho = -1.0;
+  Real max_rho = -1.0;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) { // nothing
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) { // metallicity
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) { // energy

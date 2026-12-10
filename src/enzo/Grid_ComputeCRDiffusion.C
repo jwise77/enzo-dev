@@ -27,9 +27,9 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-            float *TemperatureUnits, float *TimeUnits,
-            float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+            Real *TemperatureUnits, Real *TimeUnits,
+            Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 int grid::ComputeCRDiffusion(){
@@ -43,10 +43,10 @@ int grid::ComputeCRDiffusion(){
 
   // Some locals
   int size = 1, idx, i,j,k, Nsub=0; 
-  float *cr = NULL, crOld = 0.0, kappa = 0.0;
-  float dtSubcycle, dtSoFar;
+  Real *cr = NULL, crOld = 0.0, kappa = 0.0;
+  Real dtSubcycle, dtSoFar;
 
-  float *dx = new float[GridRank];
+  Real *dx = new Real[GridRank];
 
   dx[0] = CellWidth[0][0];
   dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
@@ -55,10 +55,10 @@ int grid::ComputeCRDiffusion(){
   for (int dim = 0; dim < GridRank; dim++) 
     size *= GridDimension[dim];
 
-  float *dCRdt = new float[size];
-  float *kdCRdx  = new float[size];
-  float *kdCRdy = new float[size];
-  float *kdCRdz = new float[size];
+  Real *dCRdt = new Real[size];
+  Real *kdCRdx  = new Real[size];
+  Real *kdCRdy = new Real[size];
+  Real *kdCRdz = new Real[size];
 
   // We obtain the current cr field ...
 	int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
@@ -69,8 +69,8 @@ int grid::ComputeCRDiffusion(){
   cr = BaryonField[CRNum];
 
  // Some locals
-  float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  float VelocityUnits = 1.0, TimeUnits = 1.0;
+  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+  Real VelocityUnits = 1.0, TimeUnits = 1.0;
   double MassUnits = 1.0;
 
   // Get system of units

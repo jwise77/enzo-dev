@@ -34,7 +34,7 @@
 #include "CosmologyParameters.h"
 
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS);
@@ -42,12 +42,12 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
 
-static float PhotonTestInitialFractionHII   = 1.2e-5;
-static float PhotonTestInitialFractionHeII  = 1.0e-14;
-static float PhotonTestInitialFractionHeIII = 1.0e-17;
-static float PhotonTestInitialFractionHM    = 2.0e-9;
-static float PhotonTestInitialFractionH2I   = 2.0e-20;
-static float PhotonTestInitialFractionH2II  = 3.0e-14;
+static Real PhotonTestInitialFractionHII   = 1.2e-5;
+static Real PhotonTestInitialFractionHeII  = 1.0e-14;
+static Real PhotonTestInitialFractionHeIII = 1.0e-17;
+static Real PhotonTestInitialFractionHM    = 2.0e-9;
+static Real PhotonTestInitialFractionH2I   = 2.0e-20;
+static Real PhotonTestInitialFractionH2II  = 3.0e-14;
 
 int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, 
 			 HierarchyEntry &TopGrid, TopGridData &MetaData,
@@ -101,11 +101,11 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
   int PhotonTestNumberOfSpheres = 1;
   int PhotonTestUseParticles    = FALSE;
   int PhotonTestUseColour       = FALSE;
-  float PhotonTestInitialTemperature = 1000;
+  Real PhotonTestInitialTemperature = 1000;
   int   PhotonTestSphereType[MAX_SPHERES],
     PhotonTestSphereConstantPressure[MAX_SPHERES],
     PhotonTestSphereSmoothSurface[MAX_SPHERES];
-  float PhotonTestSphereDensity[MAX_SPHERES],
+  Real PhotonTestSphereDensity[MAX_SPHERES],
     PhotonTestSphereTemperature[MAX_SPHERES],
     PhotonTestSphereVelocity[MAX_SPHERES][MAX_DIMENSION],
     PhotonTestUniformVelocity[MAX_DIMENSION],
@@ -124,7 +124,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
   int PhotonTestSphereNumShells[MAX_SPHERES];
   FLOAT PhotonTestSpherePosition[MAX_SPHERES][MAX_DIMENSION];
 
-  float PhotonTestOmegaBaryonNow=0.05;
+  Real PhotonTestOmegaBaryonNow=0.05;
   int   PhotonTestRefineAtStart = 0;
 
   rewind(fptr);
@@ -301,7 +301,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	float(MetaData.TopGridDims[dim]);
+	Real(MetaData.TopGridDims[dim]);
   }
 
 

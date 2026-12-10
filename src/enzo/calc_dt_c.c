@@ -18,20 +18,20 @@
 /* Subroutine */ 
 extern "C" int calc_dt_c(int *rank, int *idim, int *jdim, 
 	    int *kdim, int *i1, int *i2, int *j1, int *j2, 
-	    int *k1, int *k2, int *ihydro, float *c2, FLOAT *dx, FLOAT *dy, 
-	    FLOAT *dz, float *vgx, float *vgy, float *vgz, float *gamma, 
-	    int * ipfree, float *aye, float *d__, float *p, float *u, float *v, 
-	    float *w, float *dt, float *dtviscous)
+	    int *k1, int *k2, int *ihydro, Real *c2, FLOAT *dx, FLOAT *dy, 
+	    FLOAT *dz, Real *vgx, Real *vgy, Real *vgz, Real *gamma, 
+	    int * ipfree, Real *aye, Real *d__, Real *p, Real *u, Real *v, 
+	    Real *w, Real *dt, Real *dtviscous)
 {
   /* System generated locals */
   int d_dim1, d_dim2, d_offset, p_dim1, p_dim2, p_offset, u_dim1, 
     u_dim2, u_offset, v_dim1, v_dim2, v_offset, w_dim1, w_dim2, 
     w_offset, i__1, i__2, i__3;
-  float r__1, r__2, r__3, r__4, r__5;
+  Real r__1, r__2, r__3, r__4, r__5;
 
   /* Local variables */
   static int i__, j, k;
-  static float cs, dt1;
+  static Real cs, dt1;
 
 /*  COMPUTES TIME STEP FOR NEXT CYCLE */
 

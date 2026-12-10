@@ -177,7 +177,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
 	CommunicationReceiveCallType[CommunicationReceiveIndex] = 15;
 	CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = ToNumber;
 	CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] = FromNumber;
-	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (float *) buffer;
+	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *) buffer;
 	CommunicationReceiveDependsOn[CommunicationReceiveIndex] = 
 	  CommunicationReceiveCurrentDependsOn;
 	CommunicationReceiveIndex++;

@@ -470,7 +470,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
       for (dim = 0; dim < GridRank; dim++)
         tsize *= GridDimension[dim];
  
-      float *temperature = new float[tsize];
+      Real *temperature = new Real[tsize];
  
       if (this->ComputeTemperatureField(temperature) == FAIL) {
 	ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");

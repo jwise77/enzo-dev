@@ -209,8 +209,8 @@ int grid::FlagBufferZones()
     size *= GridEndIndex[dim] - GridStartIndex[dim] + 1;
  
   if (debug1)
-    enzo::print("FlagBufferZones: NumberOfFlaggedCells = {} ({:.1f}%)\n", NumberOfFlaggedCells, float(NumberOfFlaggedCells)*100.0/
-	   float(size));
+    enzo::print("FlagBufferZones: NumberOfFlaggedCells = {} ({:.1f}%)\n", NumberOfFlaggedCells, Real(NumberOfFlaggedCells)*100.0/
+	   Real(size));
  
   return NumberOfFlaggedCells;
  

@@ -43,12 +43,12 @@
 void fpcol(Eflt64 *x, int n, int m, FILE *log_fptr);
 
 int anneal(int ngrids, int nnodes, int* &proc, double* cells, double* scells, 
-	   float temperature, float node_weight, float same_node_prob);
+	   Real temperature, Real node_weight, Real same_node_prob);
 double TotalCostFunction(int ngrids, int nnodes, int* proc, double* cells, 
-			 double* scells, float node_weight);
+			 double* scells, Real node_weight);
 double ProcessorCostFunction(int ngrids, int* proc, double* cells);
 double NodeCostFunction(int ngrids, int nnodes, int* proc, double* scells, 
-			float weight);
+			Real weight);
 int DetermineNodeNumber(int pp, int nnodes);
 
 #define NO_LB_DEBUG
@@ -65,18 +65,18 @@ int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes,
   // configuration is forgotten.  1e-3 is a good value because we want
   // to keep the grid transfers to a minimum.  This parameter is
   // expressed in the fraction of the initial cost function.
-  const float initial_temperature = 1e-3;
+  const Real initial_temperature = 1e-3;
 
   // Preference to which the nodes are balanced with the number of
   // subgrid cells over the balance of the cells on processors.  4 is
   // a good value.
-  const float node_balance_weight = 1.0;
+  const Real node_balance_weight = 1.0;
 
   // In the random choice of a new processor, this is the probability
   // that this processor will be on the same node as before.
   // Currently I haven't tested how good this parameter works, so I'm
   // setting it to zero.
-  const float same_node_prob = 0.0;
+  const Real same_node_prob = 0.0;
 
   // Number of iterations (i.e. temperature reductions)
   const int NumberOfIterations = 100;
@@ -88,7 +88,7 @@ int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes,
   int MoveLimit = NumberOfTries / 5;
 
   // Factor to reduce the temperature each iteration
-  const float TemperatureReduce = 0.95;
+  const Real TemperatureReduce = 0.95;
 
   /************************************************************************/
 
@@ -101,7 +101,7 @@ int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes,
   }
 
   int i, j, node, nsucc;
-  float temperature;
+  Real temperature;
   double *ProcWork, *NodeWork;
 
   ProcWork = new double[NumberOfProcessors];
@@ -185,12 +185,12 @@ int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes,
 /************************************************************************/
 
 int anneal(int ngrids, int nnodes, int* &proc, double* cells, double* scells, 
-	   float temperature, float node_weight, float same_node_prob)
+	   Real temperature, Real node_weight, Real same_node_prob)
 {
 
   int change_grid, old_proc, new_proc, old_node;
   int random_proc_on_node = 0;
-  float prob;
+  Real prob;
   double H0, H1, dH;
 
   // Choose a random grid
@@ -209,7 +209,7 @@ int anneal(int ngrids, int nnodes, int* &proc, double* cells, double* scells,
 	random_proc_on_node = (rand() % CoresPerNode) + old_node * CoresPerNode;
       else if (LoadBalancing == 3)
 	random_proc_on_node = (rand() % CoresPerNode) * nnodes + old_node;
-      if (float(rand()) / RAND_MAX > same_node_prob)
+      if (Real(rand()) / RAND_MAX > same_node_prob)
 	new_proc = random_proc_on_node;
     } // ENDIF same_node_prob > 0
   } // ENDWHILE
@@ -230,7 +230,7 @@ int anneal(int ngrids, int nnodes, int* &proc, double* cells, double* scells,
   else
     prob = exp(-dH / temperature);
   
-  if (float(rand()) / RAND_MAX < prob) {
+  if (Real(rand()) / RAND_MAX < prob) {
     // Accept and return true
     return TRUE;
   } else {
@@ -246,7 +246,7 @@ int anneal(int ngrids, int nnodes, int* &proc, double* cells, double* scells,
 /************************************************************************/
 
 double TotalCostFunction(int ngrids, int nnodes, int* proc, double* cells, 
-			 double* scells, float node_weight)
+			 double* scells, Real node_weight)
 {
   return ProcessorCostFunction(ngrids, proc, cells) +
     NodeCostFunction(ngrids, nnodes, proc, scells, node_weight);
@@ -282,7 +282,7 @@ double ProcessorCostFunction(int ngrids, int* proc, double* cells)
 }
 
 double NodeCostFunction(int ngrids, int nnodes, int* proc, double* scells, 
-			float weight)
+			Real weight)
 {
 
   int i, node;

@@ -57,7 +57,7 @@ int grid::AddViscosity()
 
   /* Compute the kinematic viscosity */
 
-  float *viscosity = new float[activesize];
+  Real *viscosity = new Real[activesize];
 
   this->ComputeViscosity(viscosity, DensNum);
 
@@ -173,13 +173,13 @@ int grid::AddViscosity()
 
 }
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int grid::ComputeViscosity(float *viscosity, int DensNum)
+int grid::ComputeViscosity(Real *viscosity, int DensNum)
 {
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
     TimeUnits = 1.0, VelocityUnits = 1.0;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
@@ -200,7 +200,7 @@ int grid::ComputeViscosity(float *viscosity, int DensNum)
     if (ExternalGravity == 4) M = 2.0*ExternalGravityDensity*Msun;
     if (ExternalGravity == 5) M = ExternalGravityDensity*Msun;
     
-    float Omega = 0.0, rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
+    Real Omega = 0.0, rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
     FLOAT x, y, R;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {

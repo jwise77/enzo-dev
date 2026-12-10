@@ -63,8 +63,8 @@ int FSProb::EnforceBoundary(EnzoVector *u)
   int x0len = udims[0] + ugh[0][0] + ugh[0][1];
   int x1len = udims[1] + ugh[1][0] + ugh[1][1];
 
-  float *udata = u->GetData(0);
-  float dxa = dx[0]*LenUnits/a;
+  Real *udata = u->GetData(0);
+  Real dxa = dx[0]*LenUnits/a;
   // x0 left boundary
   //   Dirichlet
   if (OnBdry[0][0] && (BdryType[0][0]==1)) 
@@ -110,7 +110,7 @@ int FSProb::EnforceBoundary(EnzoVector *u)
   }
 
   if (rank > 1) {
-    float dya = dx[1]*LenUnits/a;
+    Real dya = dx[1]*LenUnits/a;
     // x1 left boundary
     //   Dirichlet
     if (OnBdry[1][0] && (BdryType[1][0]==1)) 
@@ -157,7 +157,7 @@ int FSProb::EnforceBoundary(EnzoVector *u)
   }  // end if rank > 1
   
   if (rank > 2) {
-    float dza = dx[2]*LenUnits/a;
+    Real dza = dx[2]*LenUnits/a;
     // x2 left boundary
     //   Dirichlet
     if (OnBdry[2][0] && (BdryType[2][0]==1)) 

@@ -25,7 +25,7 @@
 /* function prototypes */
 
 extern "C" void FORTRAN_NAME(turboinit)(int *rank, int *nbox,
-                          float *u, float *v, float *w,
+                          Real *u, Real *v, Real *w,
                           int *in, int *jn, int *kn,
 					int *ig, int *jg, int *kg, FLOAT * RandomMachNumber);
 
@@ -64,12 +64,12 @@ int grid::ComputeRandomForcingFields(int mode)
   /* Velocity1 must exist, but if 2 & 3 aren't present, then create blank
      buffers for them. */
 
-  float *velocity1 = NULL, *velocity2 = NULL, *velocity3 = NULL;
+  Real *velocity1 = NULL, *velocity2 = NULL, *velocity3 = NULL;
   if (mode == 0)
     velocity1 = BaryonField[Vel1Num];
   if (mode == 1) {
     if (RandomForcingField[0] == NULL)
-      RandomForcingField[0] = new float[size];
+      RandomForcingField[0] = new Real[size];
     velocity1 = RandomForcingField[0];
   }
   if (mode < 0 || mode > 1)
@@ -80,11 +80,11 @@ int grid::ComputeRandomForcingFields(int mode)
       velocity2 = BaryonField[Vel2Num];
     else {
       if (RandomForcingField[1] == NULL)
-	RandomForcingField[1] = new float[size];
+	RandomForcingField[1] = new Real[size];
       velocity2 = RandomForcingField[1];
     }
   } else {
-    velocity2 = new float[size];
+    velocity2 = new Real[size];
     for (i = 0; i < size; i++)
       velocity2[i] = 0.0;
   }
@@ -94,11 +94,11 @@ int grid::ComputeRandomForcingFields(int mode)
       velocity3 = BaryonField[Vel3Num];
     else {
       if (RandomForcingField[2] == NULL)
-	RandomForcingField[2] = new float[size];
+	RandomForcingField[2] = new Real[size];
       velocity3 = RandomForcingField[2];
     }
   } else {
-    velocity3 = new float[size];
+    velocity3 = new Real[size];
     for (i = 0; i < size; i++)
       velocity3[i] = 0.0;
   }

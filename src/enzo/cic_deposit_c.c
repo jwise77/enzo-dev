@@ -14,9 +14,9 @@
 /* //////////////////////  SUBROUTINE CIC_DEPOSIT  \\\\\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
 extern "C" int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, 
-		int *ndim, int *npositions, float *mass, float *field, 
+		int *ndim, int *npositions, Real *mass, Real *field, 
 		FLOAT *leftedge, int *dim1, int *dim2, int *dim3, 
-		float *cellsize)
+		Real *cellsize)
 {
     /* System generated locals */
     int field_dim1, field_dim2, field_offset, i__1;
@@ -105,7 +105,7 @@ extern "C" int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
 
 /*           Compute the weights */
 
-	    dx = (float) i1 + ((FLOAT) 0.5) - xpos;
+	    dx = (Real) i1 + ((FLOAT) 0.5) - xpos;
 
 /*           Interpolate from field into sumfield */
 
@@ -144,8 +144,8 @@ extern "C" int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
 
 /*           Compute the weights */
 
-	    dx = (float) i1 + ((FLOAT) 0.5) - xpos;
-	    dy = (float) j1 + ((FLOAT) 0.5) - ypos;
+	    dx = (Real) i1 + ((FLOAT) 0.5) - xpos;
+	    dy = (Real) j1 + ((FLOAT) 0.5) - ypos;
 
 /*           Interpolate from field into sumfield */
 

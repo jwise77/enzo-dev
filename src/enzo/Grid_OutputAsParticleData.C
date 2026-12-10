@@ -27,15 +27,15 @@
 #include "ListOfParticles.h"
 #include "phys_constants.h"
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
 int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 			  ListOfParticles *ParticleList[NUM_PARTICLE_TYPES],
-			       float BaseRadius)
+			       Real BaseRadius)
 {
  
   if (BaryonField[NumberOfBaryonFields] == NULL) {
@@ -48,9 +48,9 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
  
   /* Set the Conversion factor for velocity. */
  
-  float DensityConversion = 1, VelocityConversion = 1;
+  Real DensityConversion = 1, VelocityConversion = 1;
   FLOAT a = 1, dadt;
-  float TemperatureUnits=1, DensityUnits=1, LengthUnits=1, VelocityUnits=1, 
+  Real TemperatureUnits=1, DensityUnits=1, LengthUnits=1, VelocityUnits=1, 
     TimeUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -67,7 +67,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
        velocity:  km/s */
  
     VelocityConversion = VelocityUnits / km_cm;
-    DensityConversion = float(double(DensityUnits) / SolarMass * POW(Mpc_cm, 3));
+    DensityConversion = Real(double(DensityUnits) / SolarMass * POW(Mpc_cm, 3));
   }
  
   /* Set number of values for particle lists. */
@@ -81,7 +81,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
  
   /* Check To see if grid overlaps the projected field. */
  
-  float BoxSize = 1, CellVolume = 1;
+  Real BoxSize = 1, CellVolume = 1;
   if (ComovingCoordinates)
     BoxSize = ComovingBoxSize/HubbleConstantNow*a/(1+InitialRedshift);
   int size = 1;
@@ -108,7 +108,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
  
     /* Compute the temperature. */
  
-    float *temperature = new float[size];
+    Real *temperature = new Real[size];
     if (this->ComputeTemperatureField(temperature) == FAIL) {
       ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
     }
@@ -139,12 +139,12 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     /* Allocate space for particles. */
  
     for (dim = 0; dim < GridRank; dim++) {
-      ParticleList[0]->ParticlePosition[dim] = new float[size];
-      ParticleList[0]->ParticleVelocity[dim] = new float[size];
+      ParticleList[0]->ParticlePosition[dim] = new Real[size];
+      ParticleList[0]->ParticleVelocity[dim] = new Real[size];
     }
-    ParticleList[0]->ParticleRadius = new float[size];
+    ParticleList[0]->ParticleRadius = new Real[size];
     for (field = 0; field < ParticleList[0]->NumberOfValues; field++)
-      ParticleList[0]->ParticleValue[field] = new float[size];
+      ParticleList[0]->ParticleValue[field] = new Real[size];
  
     /* Create particles. */
  
@@ -226,12 +226,12 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
  
     if (size > 0) {
       for (dim = 0; dim < GridRank; dim++) {
-	ParticleList[ntype]->ParticlePosition[dim] = new float[size];
-	ParticleList[ntype]->ParticleVelocity[dim] = new float[size];
+	ParticleList[ntype]->ParticlePosition[dim] = new Real[size];
+	ParticleList[ntype]->ParticleVelocity[dim] = new Real[size];
       }
-      ParticleList[ntype]->ParticleRadius    = new float[size];
-      ParticleList[ntype]->ParticleValue[0]  = new float[size];
-      ParticleList[ntype]->ParticleValue[1]  = new float[size];
+      ParticleList[ntype]->ParticleRadius    = new Real[size];
+      ParticleList[ntype]->ParticleValue[0]  = new Real[size];
+      ParticleList[ntype]->ParticleValue[1]  = new Real[size];
       ParticleList[ntype]->ParticleIndex     = new PINT[size];
       ParticleList[ntype]->NumberOfParticles = size;
     } // end: if (size > 0)
@@ -241,7 +241,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   /* Create Particles. */
  
   int FieldPosition[MAX_DIMENSION], index, count, itype;
-  float density;
+  Real density;
   for (n = 0; n < NumberOfParticles; n++) {
  
     /* Check to see if particle is inside region. */
@@ -280,7 +280,7 @@ int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
       count = ParticleCount[itype];
       for (dim = 0; dim < GridRank; dim++) {
 	ParticleList[itype]->ParticlePosition[dim][count] =
-	  float(ParticlePosition[dim][n]);
+	  Real(ParticlePosition[dim][n]);
 	ParticleList[itype]->ParticleVelocity[dim][count] =
 	  ParticleVelocity[dim][n] * VelocityConversion;
       }

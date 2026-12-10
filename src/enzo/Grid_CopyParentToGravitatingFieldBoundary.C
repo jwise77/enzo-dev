@@ -35,7 +35,7 @@
  
 /* function prototypes */
  
-extern "C" void FORTRAN_NAME(prolong)(float *source, float *dest, int *ndim,
+extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, int *ndim,
 				      int *sdim1, int *sdim2, int *sdim3,
 				      int *ddim1, int *ddim2, int *ddim3,
 				      int *start1, int *start2, int *start3,

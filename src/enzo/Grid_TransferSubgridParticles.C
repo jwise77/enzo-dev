@@ -146,7 +146,7 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
 
       /* Compute the increase in mass for particles moving to the subgrid. */
  
-      float RefinementFactors[MAX_DIMENSION], MassIncrease = 1.0;
+      Real RefinementFactors[MAX_DIMENSION], MassIncrease = 1.0;
       this->ComputeRefinementFactorsFloat(Subgrids[0], RefinementFactors);
       for (dim = 0; dim < GridRank; dim++)
 	MassIncrease *= RefinementFactors[dim];
@@ -209,22 +209,22 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
     /* Allocate space for the particles. */
 
     FLOAT *Position[MAX_DIMENSION] = {NULL};
-    float *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
+    Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
           *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
     PINT *Number = NULL;
     int  *Type = NULL;
  
     if (TotalNumberOfParticles > 0) {
 
-    Mass = new float[TotalNumberOfParticles];
+    Mass = new Real[TotalNumberOfParticles];
     Number = new PINT[TotalNumberOfParticles];
     Type = new int[TotalNumberOfParticles];
     for (dim = 0; dim < GridRank; dim++) {
       Position[dim] = new FLOAT[TotalNumberOfParticles];
-      Velocity[dim] = new float[TotalNumberOfParticles];
+      Velocity[dim] = new Real[TotalNumberOfParticles];
     }
     for (i = 0; i < NumberOfParticleAttributes; i++)
-      Attribute[i] = new float[TotalNumberOfParticles];
+      Attribute[i] = new Real[TotalNumberOfParticles];
 
     if (Velocity[GridRank-1] == NULL && TotalNumberOfParticles != 0) {
       enzo::print(stderr, "malloc error (out of memory?)\n");

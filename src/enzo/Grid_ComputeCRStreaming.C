@@ -27,9 +27,9 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-            float *TemperatureUnits, float *TimeUnits,
-            float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+            Real *TemperatureUnits, Real *TimeUnits,
+            Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 int grid::ComputeCRStreaming(){
@@ -43,10 +43,10 @@ int grid::ComputeCRStreaming(){
 
   // Some locals
   int size = 1, idx, i,j,k; 
-  float *cr, *Bx, *By, *Bz, rho, inv_sqrt_rho, stability_factor;
-  float dCRdt, dCRdx, dCRdy, dCRdz, va_x, va_y, va_z, ecr;
+  Real *cr, *Bx, *By, *Bz, rho, inv_sqrt_rho, stability_factor;
+  Real dCRdt, dCRdx, dCRdy, dCRdz, va_x, va_y, va_z, ecr;
   
-  float *dx = new float[GridRank];
+  Real *dx = new Real[GridRank];
 
   dx[0] = CellWidth[0][0];
   dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
@@ -55,9 +55,9 @@ int grid::ComputeCRStreaming(){
   for (int dim = 0; dim < GridRank; dim++) 
     size *= GridDimension[dim];
 
-  float *Fcx = new float[size];
-  float *Fcy = new float[size];
-  float *Fcz = new float[size];
+  Real *Fcx = new Real[size];
+  Real *Fcy = new Real[size];
+  Real *Fcz = new Real[size];
 
   // We obtain the current cr field ...
   int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
@@ -71,8 +71,8 @@ int grid::ComputeCRStreaming(){
   Bz = BaryonField[B3Num]; 
 
 
-  float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  float VelocityUnits = 1.0, TimeUnits = 1.0;
+  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+  Real VelocityUnits = 1.0, TimeUnits = 1.0;
   double MassUnits = 1.0;
 
   // Get system of units

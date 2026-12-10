@@ -30,27 +30,27 @@
 #include "phys_constants.h"
  
 extern "C" void FORTRAN_NAME(projplane)(
-          float *grid1, float *grid2, float *flaggrid, int *iflag,
+          Real *grid1, Real *grid2, Real *flaggrid, int *iflag,
               int *ismooth,
           int *gdim1, int *gdim2, int *gdim3, FLOAT *gcellsize,
-          float *plane, int *pdim1, int *pdim2, FLOAT *pcellsize,
-          int *projdim, int *ifield, float *weight,
+          Real *plane, int *pdim1, int *pdim2, FLOAT *pcellsize,
+          int *projdim, int *ifield, Real *weight,
           FLOAT *gleft, FLOAT *gfarleft, FLOAT *gright, FLOAT *pleft,
               FLOAT *pright,
-          int *npstart, int *npend, float *fracleft, float *fracright);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+          int *npstart, int *npend, Real *fracleft, Real *fracright);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
  
  
 int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
 			 FLOAT ProjectedFieldRightEdge[],
-			 int ProjectedFieldDims[], float *ProjectedField[],
+			 int ProjectedFieldDims[], Real *ProjectedField[],
 			 int ProjectionDimension, int ProjectionSmooth,
 			 int NumberOfProjectedFields, int level,
-			 int XrayUseLookupTable, float XrayLowerCutoffkeV,
-			 float XrayUpperCutoffkeV, char *XrayTableFileName)
+			 int XrayUseLookupTable, Real XrayLowerCutoffkeV,
+			 Real XrayUpperCutoffkeV, char *XrayTableFileName)
 {
  
   if (GridRank != 3)
@@ -63,9 +63,9 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
   /* Declarations */
  
   int i, j, k, dim, start, stop, Index[MAX_DIMENSION];
-  float LeftCellFraction, RightCellFraction, ConversionFactor;
-  float *temperature = NULL;
-  float *xray_emissivity = NULL, *first_field, *second_field;
+  Real LeftCellFraction, RightCellFraction, ConversionFactor;
+  Real *temperature = NULL;
+  Real *xray_emissivity = NULL, *first_field, *second_field;
  
   /* Check To see if grid overlaps the projected field. */
  
@@ -122,16 +122,16 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
      for the plane dimensions and the grid cell width for the projected
      dimension). */
  
-  float CellLength = CellWidth[ProjectionDimension][0];
+  Real CellLength = CellWidth[ProjectionDimension][0];
  
   /* Set the Conversion factors for Density and X-rays.  If using comoving
      coordinates use solar masses and Mpc as the intrinsic units.
      Note: The X-ray units have been multiplied by 1.0e-20 to stop overflow.
      Note: The temperature field already has units of K. */
  
-  float DensityConversion, XrayConversion, TempXrayConversion;
+  Real DensityConversion, XrayConversion, TempXrayConversion;
   DensityConversion = XrayConversion = TempXrayConversion = CellLength;
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -139,9 +139,9 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
     ENZO_FAIL("Error in GetUnits.\n");
   }
   if (ComovingCoordinates) {
-    DensityConversion *= float(double(DensityUnits)*double(LengthUnits)/
+    DensityConversion *= Real(double(DensityUnits)*double(LengthUnits)/
 			       SolarMass*Mpc_cm*Mpc_cm);
-    XrayConversion *= float(1.0e-20*POW(double(DensityUnits),2)
+    XrayConversion *= Real(1.0e-20*POW(double(DensityUnits),2)
 			      /POW(SolarMass,2)*POW(Mpc_cm,6)
 			    *double(LengthUnits)/Mpc_cm);
     TempXrayConversion = XrayConversion;
@@ -169,7 +169,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
  
   /* Compute the temperature. */
  
-  temperature = new float[size];
+  temperature = new Real[size];
   if (NumberOfBaryonFields > 0) {
     if (this->ComputeTemperatureField(temperature) == FAIL) {
       ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
@@ -206,7 +206,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
     /* Compute the real X-ray emissivity.  Units will be in 10^-23 erg/cm^2/s
        (actually, the units depend on XrayTableFileName). */
  
-      xray_emissivity = new float[size];
+      xray_emissivity = new Real[size];
       this->ComputeXrayEmissivity(temperature, xray_emissivity,
 				  XrayLowerCutoffkeV, XrayUpperCutoffkeV,
 				  XrayTableFileName);
@@ -243,7 +243,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
  
   if (GravitatingMassFieldParticles != NULL) {
  
-    float *temp = new float[size];
+    Real *temp = new Real[size];
     for (i = 0; i < size; i++)
       temp[i] = 0.0;
     int Offset[MAX_DIMENSION], bfindex, dmindex;
@@ -335,14 +335,14 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
  
   for (j = PFStart[bdim]; j <= PFStop[bdim]; j++)
     for (i = PFStart[adim]; i <= PFStop[adim]; i++)
-      ProjectedField[4][j*ProjectedFieldDims[adim] + i] = float(level);
+      ProjectedField[4][j*ProjectedFieldDims[adim] + i] = Real(level);
  
   if (NumberOfBaryonFields > 0 && ComovingCoordinates) {
  
     /* 6) y parameter for the SZ effect
        electron pressure (assumes fh=0.24, all ionized) */
  
-    float *sz = new float[size];
+    Real *sz = new Real[size];
     for (i = 0; i < size; i++)
       sz[i] = BaryonField[DensNum][i]*temperature[i];
  
@@ -409,7 +409,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
   /* 10/11/12/13/14/15) OVII/OVIII/SiXIII/SiXIV/FeXXV/FeXXVI column density. */
  
   if (NumberOfBaryonFields > 0 && NumberOfProjectedFields > 9) {
-    float *elemental_density = new float[size];
+    Real *elemental_density = new Real[size];
     ConversionFactor = LengthUnits*CellLength;
  
     for (i = 0; i < NumberOfProjectedFields-9; i++) {
@@ -438,7 +438,7 @@ int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
  
  StarParticleLabel:
  
-  float weight = DensityConversion*
+  Real weight = DensityConversion*
     POW(CellWidth[0][0]/ProjectedFieldCellSize, FLOAT(2.0));
   if (StarParticleCreation && NumberOfParticleAttributes > 0)
     for (i = 0; i < NumberOfParticles; i++)

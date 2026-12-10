@@ -79,7 +79,7 @@ int grid::FlagCellsToBeRefinedByCoolingTime()
  
   /* Compute the cooling time. */
  
-  float *cooling_time = new float[size];
+  Real *cooling_time = new Real[size];
   if (this->ComputeCoolingTime(cooling_time) == FAIL) {
     enzo::print(stderr, "Error in grid->ComputeCoolingTime.\n");
     return -1;
@@ -96,8 +96,8 @@ int grid::FlagCellsToBeRefinedByCoolingTime()
   /* Loop over grid, looking for cells for which tcool/tsound < 1
      where tsound = dx/csound. */
  
-  float Coef = Gamma*(Gamma - 1.0) / POW(a*CellWidth[0][0], 2);
-  float gas_energy;
+  Real Coef = Gamma*(Gamma - 1.0) / POW(a*CellWidth[0][0], 2);
+  Real gas_energy;
  
   int FieldIndex = TENum;
   if (DualEnergyFormalism)

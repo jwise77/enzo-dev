@@ -25,54 +25,54 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int search_lower_bound(float *arr, float value, int low, int high, 
+int search_lower_bound(Real *arr, Real value, int low, int high, 
 		       int total);
 
-void Star::CalculateFeedbackParameters(float &Radius, 
-				       float RootCellWidth,
-				       float SNe_dt, double &EjectaDensity,
+void Star::CalculateFeedbackParameters(Real &Radius, 
+				       Real RootCellWidth,
+				       Real SNe_dt, double &EjectaDensity,
 				       double &EjectaThermalEnergy,
 				       double &EjectaMetalDensity,
-				       float DensityUnits, float LengthUnits, 
-				       float TemperatureUnits, float TimeUnits,
-				       float VelocityUnits, float dtForThisStar,
+				       Real DensityUnits, Real LengthUnits, 
+				       Real TemperatureUnits, Real TimeUnits,
+				       Real VelocityUnits, Real dtForThisStar,
 				       FLOAT Time, bool &SphereCheck)
 {
 
   // Parameters for the Stroemgren sphere in Whalen et al. (2004)
-  const float	BirthRadius	  = 50;		// pc
-  const float	WhalenTemperature = 20000;	// K
-  const float	WhalenDensity	  = 1;	        // cm^-3
+  const Real	BirthRadius	  = 50;		// pc
+  const Real	WhalenTemperature = 20000;	// K
+  const Real	WhalenDensity	  = 1;	        // cm^-3
 
 
-  const float TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
-  const float PISNLowerMass = 140, PISNUpperMass = 260;
+  const Real TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
+  const Real PISNLowerMass = 140, PISNUpperMass = 260;
 
   // From Nomoto et al. (2006)
-  const float HypernovaMetals[] = {3.36, 3.53, 5.48, 7.03, 8.59}; // SolarMass
-  const float HypernovaEnergy[] = {10, 10, 20, 25, 30}; // 1e51 erg 
-  const float CoreCollapseMetals[] = {3.63, 4.41, 6.71, 8.95, 11.19}; // SolarMass
-  const float CoreCollapseEnergy[] = {1, 1, 1, 1, 1}; // 1e51 erg
+  const Real HypernovaMetals[] = {3.36, 3.53, 5.48, 7.03, 8.59}; // SolarMass
+  const Real HypernovaEnergy[] = {10, 10, 20, 25, 30}; // 1e51 erg 
+  const Real CoreCollapseMetals[] = {3.63, 4.41, 6.71, 8.95, 11.19}; // SolarMass
+  const Real CoreCollapseEnergy[] = {1, 1, 1, 1, 1}; // 1e51 erg
 
-  const float SNExplosionMass[] = {19.99, 25, 30, 35, 40.01};  // SolarMass
-  const float *SNExplosionMetals = (PopIIIUseHypernova ==TRUE) ? 
+  const Real SNExplosionMass[] = {19.99, 25, 30, 35, 40.01};  // SolarMass
+  const Real *SNExplosionMetals = (PopIIIUseHypernova ==TRUE) ? 
     HypernovaMetals : CoreCollapseMetals;
-  const float *SNExplosionEnergy = (PopIIIUseHypernova ==TRUE) ? 
+  const Real *SNExplosionEnergy = (PopIIIUseHypernova ==TRUE) ? 
     HypernovaEnergy : CoreCollapseEnergy;
 
-  float StarLevelCellWidth, tdyn, frac;
+  Real StarLevelCellWidth, tdyn, frac;
   double EjectaVolume = 0.0, SNEnergy = 0.0, HeliumCoreMass = 0.0, Delta_SF = 0.0, MetalMass = 0.0;
 
 
   int bin;
-  float mdot;
+  Real mdot;
 
   SphereCheck = true;
   Radius = 0.0;
   EjectaDensity = 0.0;
   EjectaThermalEnergy = 0.0;
   EjectaMetalDensity = 0.0;
-  StarLevelCellWidth = RootCellWidth / powf(float(RefineBy), float(this->level));
+  StarLevelCellWidth = RootCellWidth / powf(Real(RefineBy), Real(this->level));
 
   switch (this->FeedbackFlag) {
   case SUPERNOVA:  // Single thermal bubble of SN feedback
@@ -95,7 +95,7 @@ void Star::CalculateFeedbackParameters(float &Radius,
 	SNEnergy = 1e51;
 	MetalMass = 0.1077 + 0.3383 * (this->Mass - 11.0);  // Fit to Nomoto+06
       } else { // Hypernova (should we add the "failed" SNe?)
-	bin = search_lower_bound((float*)SNExplosionMass, this->Mass, 0, 5, 5);
+	bin = search_lower_bound((Real*)SNExplosionMass, this->Mass, 0, 5, 5);
 	frac = (SNExplosionMass[bin+1] - this->Mass) / 
 	  (SNExplosionMass[bin+1] - SNExplosionMass[bin]);
 	SNEnergy = 1e51 * (SNExplosionEnergy[bin] + 

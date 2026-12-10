@@ -25,7 +25,7 @@
 #include "Grid.h"
 #include "TestGravitySphereGlobalData.h"
  
-float TestGravitySphereComputeRadialForce(float r, int GridRank);
+Real TestGravitySphereComputeRadialForce(Real r, int GridRank);
  
 int grid::TestGravitySphereCheckResults(FILE *fptr)
 {
@@ -40,8 +40,8 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
   /* declarations */
  
   int dim, i;
-  float dist[MAX_DIMENSION], Middle[MAX_DIMENSION];
-  float r, fanalytic, fradial, ftang;
+  Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION];
+  Real r, fanalytic, fradial, ftang;
  
   /* Set constants. */
  
@@ -99,15 +99,15 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
  
-    BaryonField[NumberOfBaryonFields++] = new float[size];
-    BaryonField[NumberOfBaryonFields++] = new float[size];
-    BaryonField[NumberOfBaryonFields++] = new float[size];
+    BaryonField[NumberOfBaryonFields++] = new Real[size];
+    BaryonField[NumberOfBaryonFields++] = new Real[size];
+    BaryonField[NumberOfBaryonFields++] = new Real[size];
  
     DataLabel[NumberOfBaryonFields-3] = TGSTangName;
     DataLabel[NumberOfBaryonFields-2] = TGSRadialName;
     DataLabel[NumberOfBaryonFields-1] = TGSAnalyticName;
  
-    float r, GridPos[MAX_DIMENSION];
+    Real r, GridPos[MAX_DIMENSION];
     int n = 0;
  
     /* Loop over grid. */
@@ -170,10 +170,10 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
 /* This function compute the correct radial force given the radius and
    sphere type (and other parameters). */
  
-float TestGravitySphereComputeRadialForce(float r, int GridRank)
+Real TestGravitySphereComputeRadialForce(Real r, int GridRank)
 {
  
-  float fanalytic = 0;
+  Real fanalytic = 0;
  
   if (GridRank == 3) {
  
@@ -210,11 +210,11 @@ float TestGravitySphereComputeRadialForce(float r, int GridRank)
       if (r < TestGravitySphereRadius)
 	fanalytic = GravitationalConstant*POW(TestGravitySphereRadius, 2)*
 	  TestGravitySphereInteriorDensity/
-	  POW(r, float(5.0/4.0))/(float(3.0/4.0));
+	  POW(r, Real(5.0/4.0))/(Real(3.0/4.0));
       else
 	fanalytic = 1.0/3.0*GravitationalConstant/(r*r)*
-	  (3.0*TestGravitySphereInteriorDensity/(float(3.0/4.0))*
-                                 POW(TestGravitySphereRadius, float(11.0/4.0)) +
+	  (3.0*TestGravitySphereInteriorDensity/(Real(3.0/4.0))*
+                                 POW(TestGravitySphereRadius, Real(11.0/4.0)) +
 	   TestGravitySphereExteriorDensity*POW(r                      , 3) -
 	   TestGravitySphereExteriorDensity*POW(TestGravitySphereRadius, 3));
     }

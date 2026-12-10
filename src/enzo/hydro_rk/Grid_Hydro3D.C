@@ -25,16 +25,16 @@
 
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int HydroSweepX(float **Prim,  float **Flux3D, int GridDimension[], 
-		int GridStartIndex[], FLOAT **CellWidth, float dtdx, float min_coeff, int fallback);
-int HydroSweepY(float **Prim,  float **Flux3D, int GridDimension[], 
-		int GridStartIndex[], FLOAT **CellWidth, float dtdx, float min_coeff, int fallback);
-int HydroSweepZ(float **Prim,  float **Flux3D, int GridDimension[], 
-		int GridStartIndex[], FLOAT **CellWidth, float dtdx, float min_coeff, int fallback);
+int HydroSweepX(Real **Prim,  Real **Flux3D, int GridDimension[], 
+		int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
+int HydroSweepY(Real **Prim,  Real **Flux3D, int GridDimension[], 
+		int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
+int HydroSweepZ(Real **Prim,  Real **Flux3D, int GridDimension[], 
+		int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
 
-int grid::Hydro3D(float **Prim, float **dU, float dt,
+int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
 		  fluxes *SubgridFluxes[], int NumberOfSubgrids, 
-		  float fluxcoef, float min_coeff, int fallback)
+		  Real fluxcoef, Real min_coeff, int fallback)
   /* 
      Input:  U[NEQ_SRHYDRO][GridDimension^3]: the conserved variables vector 
                                               including ghost zones.
@@ -50,7 +50,7 @@ int grid::Hydro3D(float **Prim, float **dU, float dt,
   }
 
   int iflux, ifluxp1, fluxsize = 1;
-  float *Flux3D[NEQ_HYDRO+NSpecies+NColor];
+  Real *Flux3D[NEQ_HYDRO+NSpecies+NColor];
 
   for (int dim = 0; dim < GridRank; dim++) {
     fluxsize *= (GridDimension[dim]-2*NumberOfGhostZones+1);
@@ -64,7 +64,7 @@ int grid::Hydro3D(float **Prim, float **dU, float dt,
   int Zactivesize = GridDimension[2] > 1 ? GridDimension[2]-2*NumberOfGhostZones : 1;
 
   for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-    Flux3D[field] = new float[fluxsize];
+    Flux3D[field] = new Real[fluxsize];
   }
   for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
     for (int i = 0; i < fluxsize; i++) {
@@ -88,7 +88,7 @@ int grid::Hydro3D(float **Prim, float **dU, float dt,
   }
 
   // compute flux at cell faces in x direction
-  float dtdx = dt/(a*CellWidth[0][0]);
+  Real dtdx = dt/(a*CellWidth[0][0]);
   if (HydroSweepX(Prim, Flux3D, GridDimension, GridStartIndex, CellWidth, dtdx, min_coeff, fallback) == FAIL) {
     return FAIL;
   }

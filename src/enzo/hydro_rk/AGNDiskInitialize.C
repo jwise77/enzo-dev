@@ -13,10 +13,10 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
@@ -70,7 +70,7 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
 
   int RefineAtStart = 0;
   int DiskType = 1, BlackHoleType = 0;
-  float DiskDensity = 1.0,
+  Real DiskDensity = 1.0,
     DiskTemperature = 1.0,
     BlackHoleMass = 0.0; 
   FLOAT DiskRadius = 1.0, 
@@ -97,11 +97,11 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
 
   } // end input from parameter file
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, 1);
-  float MagneticUnits = sqrt(DensityUnits*4.0*M_PI)*VelocityUnits;
-  float PressureUnits = DensityUnits*pow(VelocityUnits,2);
+  Real MagneticUnits = sqrt(DensityUnits*4.0*M_PI)*VelocityUnits;
+  Real PressureUnits = DensityUnits*pow(VelocityUnits,2);
 
   enzo::print("denu={:g}, velu={:g}, timeu={:g}, tempu={:g}, lenu={:g}, bu={:g}, presu={:g}\n", DensityUnits, VelocityUnits, TimeUnits, TemperatureUnits, LengthUnits, MagneticUnits, PressureUnits);
 
@@ -132,7 +132,7 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (int dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	float(MetaData.TopGridDims[dim]);
+	Real(MetaData.TopGridDims[dim]);
   }
 
   /* If requested, refine the grid to the desired level. */

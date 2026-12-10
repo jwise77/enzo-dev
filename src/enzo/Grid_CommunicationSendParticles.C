@@ -113,7 +113,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
   /* Allocate Number field on from processor. */
  
   FLOAT *TempPos[MAX_DIMENSION] = {NULL};
-  float  *TempVel[MAX_DIMENSION] = {NULL}, *TempMass = NULL,
+  Real  *TempVel[MAX_DIMENSION] = {NULL}, *TempMass = NULL,
         *TempAttribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
   PINT *TempNumber = NULL;
   int NewNumber = FromNumber, *TempType = NULL;
@@ -228,7 +228,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
 	CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] = FromNumber;
 	CommunicationReceiveArgumentInt[2][CommunicationReceiveIndex] = ToStart;
 
-	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (float *) buffer;
+	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *) buffer;
 	CommunicationReceiveDependsOn[CommunicationReceiveIndex] = 
 	  CommunicationReceiveCurrentDependsOn;
 	CommunicationReceiveIndex++;

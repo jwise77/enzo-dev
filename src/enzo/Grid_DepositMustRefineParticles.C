@@ -70,7 +70,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
     size *= GridDimension[dim];
   }
 
-  CellSize = float(CellWidth[0][0]);
+  CellSize = Real(CellWidth[0][0]);
 
   /* Temporarily set the flagging field, then we will increase the
      particle mass flagging field above the refinement criteron. */
@@ -79,7 +79,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
   for (i = 0; i < size; i++)
     FlaggingField[i] = 0;
 
-  float UniformParticleMass = 0.0;
+  Real UniformParticleMass = 0.0;
   if (ProblemType == 30 &&
       (MustRefineParticlesCreateParticles == 3 ||
        MustRefineParticlesCreateParticles == 4))
@@ -178,7 +178,7 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
 
   /* Increase particle mass flagging field for definite refinement */
 
-  float MustRefineMass = 
+  Real MustRefineMass = 
     1.001*MinimumMassForRefinement[pmethod] * 
     POW(RefineBy, level * MinimumMassForRefinementLevelExponent[pmethod]);
   if (ProblemType == 28)

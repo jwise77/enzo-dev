@@ -41,7 +41,7 @@
 #include "phys_constants.h"
 
 
-int gFLDProblem::UpdateBoundary(EnzoVector *u, float time, int flag)
+int gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, int flag)
 {
 //   if (debug)
 //     printf("Entering gFLDProblem::UpdateBoundary routine\n");
@@ -91,7 +91,7 @@ int gFLDProblem::UpdateBoundary(EnzoVector *u, float time, int flag)
     if (flag == 0) {
 
       // set some relevant constants
-      float bval, kap, tau, so_eps;
+      Real bval, kap, tau, so_eps;
       idx = ((ugh[2][0])*x1len+ugh[1][0])*x0len;  // first interior cell index
       kap = OpacityE[idx];                        // opacity (constant)
       so_eps = MarshakParms[0];                   // 'epsilon' for Su & Olson
@@ -107,10 +107,10 @@ int gFLDProblem::UpdateBoundary(EnzoVector *u, float time, int flag)
       // otherwise use M-level Romberg numerical integration of 
       // analytical solution [Su & Olson, eq (36)-(38) after x=0 manipulations]
       else {
-	float integral1, integral2;
+	Real integral1, integral2;
 	int M=19;
-	float R1[M+1][M+1], R2[M+1][M+1];
-	float a=1.0e-15, b=1.0-a, h, x, g1, g2, f1, f2;
+	Real R1[M+1][M+1], R2[M+1][M+1];
+	Real a=1.0e-15, b=1.0-a, h, x, g1, g2, f1, f2;
 	for (k=0; k<M+1; k++)
 	  for (l=0; l<M+1; l++) {
 	    R1[k][l] = 0.0;

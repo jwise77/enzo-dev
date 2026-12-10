@@ -27,14 +27,14 @@
 #include "phys_constants.h"
 
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits, 
-	     float *TemperatureUnits, float *TimeUnits, 
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+	     Real *TemperatureUnits, Real *TimeUnits, 
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RadHydroGreyMarshakWaveInitializeGrid(float DensityConstant, 
-					        float IEConstant, float EgConstant,
+int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, 
+					        Real IEConstant, Real EgConstant,
                                                 int GreyMarshDir, int local)
 {
 
@@ -72,7 +72,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(float DensityConstant,
     return SUCCESS;
 
   // Get various units
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   double MassUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -100,13 +100,13 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(float DensityConstant,
     
     int i, j, k;
 
-    float Vxconstant = 0.0;
-    float Vyconstant = 0.0;
-    float Vzconstant = 0.0;
-    float TEConstant = IEConstant + 0.5 * (Vxconstant*Vxconstant 
+    Real Vxconstant = 0.0;
+    Real Vyconstant = 0.0;
+    Real Vzconstant = 0.0;
+    Real TEConstant = IEConstant + 0.5 * (Vxconstant*Vxconstant 
 		       + Vyconstant*Vyconstant +Vzconstant*Vzconstant);
-    float eUnits = VelocityUnits*VelocityUnits;
-    float EUnits = DensityUnits*eUnits;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real EUnits = DensityUnits*eUnits;
     
     for (i=0; i<size; i++) {
       BaryonField[RhoNum][i]   = DensityConstant/DensityUnits;

@@ -42,18 +42,18 @@
 /* function prototypes */
  
 int FindField(int f, int farray[], int n);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 static int TableRead = FALSE;
-static float *LookupTable, *TableDensity, *TableTemperature;
+static Real *LookupTable, *TableDensity, *TableTemperature;
 static int TableSize[2];
  
 /* Look-up table for collisional ionization; the first column is log T, in K,
    the second is fraction abundance, in log. */
  
-float OVIILookupTable[] = {
+Real OVIILookupTable[] = {
 5.2,     4.845,
 5.3,     2.554,
 5.4,     0.937,
@@ -78,7 +78,7 @@ float OVIILookupTable[] = {
 7.3,     4.730
 };
  
-float OVIIILookupTable[] = {
+Real OVIIILookupTable[] = {
 5.8,     4.656,
 5.9,     3.310,
 6.0,     2.234,
@@ -101,7 +101,7 @@ float OVIIILookupTable[] = {
 7.7,     2.687
 };
  
-float SiXIIILookupTable[] = {
+Real SiXIIILookupTable[] = {
 6.00,  4.675,
 6.10,  2.376,
 6.20,  0.926,
@@ -126,7 +126,7 @@ float SiXIIILookupTable[] = {
 };
  
  
-float SiXIVLookupTable[] = {
+Real SiXIVLookupTable[] = {
 6.40,  4.447,
 6.50,  3.268,
 6.60,  2.342,
@@ -147,7 +147,7 @@ float SiXIVLookupTable[] = {
 };
  
  
-float FeXXVLookupTable[] = {
+Real FeXXVLookupTable[] = {
 6.9,  4.755,
 7.0,  2.865,
 7.1,  1.601,
@@ -173,7 +173,7 @@ float FeXXVLookupTable[] = {
 };
  
  
-float FeXXVILookupTable[] = {
+Real FeXXVILookupTable[] = {
 7.10,  4.891,
 7.20,  3.523,
 7.30,  2.620,
@@ -198,27 +198,27 @@ float FeXXVILookupTable[] = {
  
  
 int ElementalTableSizes[6] = {
-                     sizeof(OVIILookupTable)/(2*sizeof(float)),
-                     sizeof(OVIIILookupTable)/(2*sizeof(float)),
-                     sizeof(SiXIIILookupTable)/(2*sizeof(float)),
-                     sizeof(SiXIVLookupTable)/(2*sizeof(float)),
-                     sizeof(FeXXVLookupTable)/(2*sizeof(float)),
-                     sizeof(FeXXVILookupTable)/(2*sizeof(float)) };
+                     sizeof(OVIILookupTable)/(2*sizeof(Real)),
+                     sizeof(OVIIILookupTable)/(2*sizeof(Real)),
+                     sizeof(SiXIIILookupTable)/(2*sizeof(Real)),
+                     sizeof(SiXIVLookupTable)/(2*sizeof(Real)),
+                     sizeof(FeXXVLookupTable)/(2*sizeof(Real)),
+                     sizeof(FeXXVILookupTable)/(2*sizeof(Real)) };
  
 /* Solar abundances ratio of O/H by number (first line),
    Si/H by number (second line), Fe/H by number (third line). */
  
-float ElementalBaseAbundance[7] = {8.53e-4, 8.53e-4,
+Real ElementalBaseAbundance[7] = {8.53e-4, 8.53e-4,
 			           3.58e-5, 3.58e-5,
 			           3.23e-5, 3.23e-5,
                                    8.53e-4};
 			
  
-int grid::ComputeElementalDensity(float *temperature,
-				  float *elemental_density, int Type)
+int grid::ComputeElementalDensity(Real *temperature,
+				  Real *elemental_density, int Type)
 {
  
-  const float DefaultMetallicity = 0.3;
+  const Real DefaultMetallicity = 0.3;
  
   /* Return if this doesn't concern us. */
  
@@ -248,7 +248,7 @@ int grid::ComputeElementalDensity(float *temperature,
  
   /* Find the temperature units if we are using comoving coordinates. */
  
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
     TemperatureUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -286,7 +286,7 @@ int grid::ComputeElementalDensity(float *temperature,
  
       char filename[] = "fraction_data.out";
       FILE *fptr;
-      float DummyFloat;
+      Real DummyFloat;
  
       enzo::print("reading {}\n", filename);
       if ((fptr = fopen(filename, "r")) == NULL) {
@@ -300,9 +300,9 @@ int grid::ComputeElementalDensity(float *temperature,
       }
       enzo::print("NumberOfBins (temp,dens) = {},{}\n", TableSize[0], TableSize[1]);
  
-      TableDensity     = new float[TableSize[0]];
-      TableTemperature = new float[TableSize[1]];
-      LookupTable      = new float[TableSize[0]*TableSize[1]];
+      TableDensity     = new Real[TableSize[0]];
+      TableTemperature = new Real[TableSize[1]];
+      LookupTable      = new Real[TableSize[0]*TableSize[1]];
       for (n = 0, j = 0; j < TableSize[1]; j++)
 	for (i = 0; i < TableSize[0]; i++, n++)
 	  if (enzo::fscan_values(fptr, TableDensity[i], TableTemperature[j],
@@ -318,8 +318,8 @@ int grid::ComputeElementalDensity(float *temperature,
   /* Loop over grid and compute emissivity
      (fh is hydrogen fraction by mass; mh is proton mass). */
  
-  float fh = 0.76, ConvertToNumberDensity = DensityUnits/mh;
-  float nElement, nH, LogFraction, Metallicity, Fraction,
+  Real fh = 0.76, ConvertToNumberDensity = DensityUnits/mh;
+  Real nElement, nH, LogFraction, Metallicity, Fraction,
         deld, delt, logd, logt, dd, dt;
   int ilogd, ilogt;
  
@@ -342,7 +342,7 @@ int grid::ComputeElementalDensity(float *temperature,
  
     /* This is a fit to Cen & Ostriker metallicity function from simul. */
  
-    float baryonfraction = 0.1333;
+    Real baryonfraction = 0.1333;
     Metallicity = POW(10.0,
               0.34*log10(BaryonField[DensNum][i]/baryonfraction) - 1.62);
  

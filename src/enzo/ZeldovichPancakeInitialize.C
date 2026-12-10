@@ -32,11 +32,11 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
  
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int MHDCTSetupFieldLabels();
 int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
@@ -74,13 +74,13 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
   /* set default parameters */
  
   int   ZeldovichPancakeDirection          = 0;    // along the x-axis
-  float ZeldovichPancakeCentralOffset      = 0.0;  // no offset
-  float ZeldovichPancakeOmegaBaryonNow     = 1.0;  // standard
-  float ZeldovichPancakeOmegaCDMNow        = 0.0;  // no dark matter
-  float ZeldovichPancakeCollapseRedshift   = 1.0;  // free parameter
-  float ZeldovichPancakeInitialTemperature = 100;  // whatever
-  float ZeldovichPancakeInitialGasVelocity = 0.0;  // km/s
-  float ZeldovichPancakeInitialUniformBField[MAX_DIMENSION];  // in Gauss
+  Real ZeldovichPancakeCentralOffset      = 0.0;  // no offset
+  Real ZeldovichPancakeOmegaBaryonNow     = 1.0;  // standard
+  Real ZeldovichPancakeOmegaCDMNow        = 0.0;  // no dark matter
+  Real ZeldovichPancakeCollapseRedshift   = 1.0;  // free parameter
+  Real ZeldovichPancakeInitialTemperature = 100;  // whatever
+  Real ZeldovichPancakeInitialGasVelocity = 0.0;  // km/s
+  Real ZeldovichPancakeInitialUniformBField[MAX_DIMENSION];  // in Gauss
 
   for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     ZeldovichPancakeInitialUniformBField[dim] = 0.0;
@@ -113,7 +113,7 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
   }
 
   /* Convert from Gauss */
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1, VelocityUnits=1, PressureUnits=1., MagneticUnits=1.;
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1, VelocityUnits=1, PressureUnits=1., MagneticUnits=1.;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, InitialTimeInCodeUnits) == FAIL) {

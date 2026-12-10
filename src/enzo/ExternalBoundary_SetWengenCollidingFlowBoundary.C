@@ -66,10 +66,10 @@ int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftE
       for (int field = 0; field < NumberOfBaryonFields; field++) {
 	if (BoundaryValue[field][dim][0] == NULL)
 	  BoundaryValue[field][dim][0] =
-	    new float[size/BoundaryDimension[dim]];
+	    new Real[size/BoundaryDimension[dim]];
 	if (BoundaryValue[field][dim][1] == NULL)
 	  BoundaryValue[field][dim][1] =
-	    new float[size/BoundaryDimension[dim]];
+	    new Real[size/BoundaryDimension[dim]];
       }
       /* Compute quantities needed for boundary face loop (below). */
  
@@ -88,19 +88,19 @@ int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftE
  
       for (i = 0; i < BoundaryDimension[dim1]; i++)
 	for (j = 0; j < BoundaryDimension[dim2]; j++) {
- 	  x = (float(i-Offset[dim1]) -0.5 )*
+ 	  x = (Real(i-Offset[dim1]) -0.5 )*
 	    ((DomainRightEdge[dim1]-DomainLeftEdge[dim1]) /
-	    float(NumberOfZones[dim1])) ;
-	  y = (float(j-Offset[dim2]) -0.5)*
+	    Real(NumberOfZones[dim1])) ;
+	  y = (Real(j-Offset[dim2]) -0.5)*
 	    ((DomainRightEdge[dim]-DomainLeftEdge[dim]) /
-	     float(NumberOfZones[dim])) ;
+	     Real(NumberOfZones[dim])) ;
 
 	  /* Set the field values. */
 	  //	  fprintf(stdout, "lower: %g %g \n", x ,y);
 
 	  index = j*BoundaryDimension[dim1] + i;
-	  float pres, eintl, h, cs, dpdrho, dpde, ramp;
-	  float rho, vx, vy, bx,by, f, vxu, vxl, vyu, vyl, Bxl, Byl, Bxu, Byu, etotl;
+	  Real pres, eintl, h, cs, dpdrho, dpde, ramp;
+	  Real rho, vx, vy, bx,by, f, vxu, vxl, vyu, vyl, Bxl, Byl, Bxu, Byu, etotl;
 	  rho = LowerDensity;
 	  vxl = LowerVelocityX;
 	  vxu = UpperVelocityX;
@@ -141,9 +141,9 @@ int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftE
 
 	  // upper y boundary
 
-	  y = DomainRightEdge[dim] + (float(j-Offset[dim2]) + 0.5)*
+	  y = DomainRightEdge[dim] + (Real(j-Offset[dim2]) + 0.5)*
 	    ((DomainRightEdge[dim]-DomainLeftEdge[dim]) /
-	     float(NumberOfZones[dim])) ;
+	     Real(NumberOfZones[dim])) ;
 
 	  //	  fprintf(stdout, "upper: %g %g \n", x,y);
 

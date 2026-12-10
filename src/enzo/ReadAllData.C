@@ -44,7 +44,7 @@ void my_exit(int status);
 /* function prototypes */
  
 int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid, int GridID, HierarchyEntry *ParentGrid, FILE *log_fptr);
-int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt);
+int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 int ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
 int ReadRadiationData(FILE *fptr);
 int AssignGridToTaskMap(Eint64 *GridIndex, Eint64 *Mem, int Ngrids);
@@ -71,7 +71,7 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute
 int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr);
 
 int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
-		ExternalBoundary *Exterior, float *Initialdt)
+		ExternalBoundary *Exterior, Real *Initialdt)
  
 {
  
@@ -286,7 +286,7 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   */
   if (BRerr) {
     enzo::print(stderr, "Setting External Boundaries.\n");
-    float Dummy[MAX_DIMENSION];
+    Real Dummy[MAX_DIMENSION];
     int dim;
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       Dummy[dim] = 0.0;

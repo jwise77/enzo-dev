@@ -16,14 +16,14 @@
 int WriteAllData(char *basename, int filenumber,
 		 HierarchyEntry *TopGrid, TopGridData &MetaData, 
 		 ExternalBoundary *Exterior, FLOAT WriteTime);
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
 			      HierarchyEntry &TopGrid, TopGridData &MetaData) 
@@ -50,7 +50,7 @@ int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
   int RefineAtStart   = FALSE;
   int TestType  = 0; 
 
-  float Center = 0.5, GasDensity = 1.0, VelocityX = 0.0, VelocityY = 0.0, 
+  Real Center = 0.5, GasDensity = 1.0, VelocityX = 0.0, VelocityY = 0.0, 
     VelocityZ = 0.0, GasPressure = 0.0, CREnergyDensity = 1.0,
     Bx = 0.0, By = 0.0, Bz = 0.0; 
 
@@ -78,7 +78,7 @@ int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   } // end input from parameter file
-  float DensityUnits = 1, LengthUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
@@ -98,7 +98,7 @@ int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr,
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (int dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	float(MetaData.TopGridDims[dim]);
+	Real(MetaData.TopGridDims[dim]);
   }
 
   /* If requested, refine the grid to the desired level. */

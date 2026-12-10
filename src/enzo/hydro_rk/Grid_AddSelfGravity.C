@@ -11,11 +11,11 @@
 #include "TopGridData.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int grid::AddSelfGravity(float coef)
+int grid::AddSelfGravity(Real coef)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
@@ -31,8 +31,8 @@ int grid::AddSelfGravity(float coef)
 
   if (Coordinate == Cartesian) {
     int i, j, k, igrid;
-    float temp1, temp2, gx, gy, gz;
-    float vx, vy, vz, vx_old, vy_old, vz_old;
+    Real temp1, temp2, gx, gy, gz;
+    Real vx, vy, vz, vx_old, vy_old, vz_old;
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
 	igrid = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);

@@ -34,10 +34,10 @@
 
 /* function prototypes */
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
-int RadiationGetUnits(float *RadiationUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+int RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
 
 
@@ -47,7 +47,7 @@ int RadiationGetUnits(float *RadiationUnits, FLOAT Time);
 // Prior to completion, the routine also updates the maximum time step the 
 // overall Grid module can take to meet a maximum subcycling ratio of 
 // radiation to hydrodynamics.
-int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
+int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro)
 {
 
 //   if (debug)  printf("Entering gFLDSplit::Evolve routine\n");
@@ -73,9 +73,9 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
 
   // start MPI timer for overall solver
 #ifdef USE_MPI
-  float stime = MPI_Wtime();
+  Real stime = MPI_Wtime();
 #else
-  float stime = 0.0;
+  Real stime = 0.0;
 #endif
 
   ////////////////////////////////////
@@ -85,7 +85,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
 
   // Set pointers to each variable (zero out fluid energy correction 
   // since that is not internal to Enzo)
-  float *RadiationEnergy = NULL;
+  Real *RadiationEnergy = NULL;
   int i;
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
     FluidEnergyCorrection[i] = 0.0;
@@ -117,12 +117,12 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   // "access" all chemical species (some will be NULL); this helps for 
   // problems in which we only do Hydrogen chemistry internally to this 
   // module, but Helium species are present.
-  float *nHI    = NULL;
-  float *nHII   = NULL;
-  float *nHeI   = NULL;
-  float *nHeII  = NULL;
-  float *nHeIII = NULL;
-  float *ne     = NULL;
+  Real *nHI    = NULL;
+  Real *nHII   = NULL;
+  Real *nHeI   = NULL;
+  Real *nHeII  = NULL;
+  Real *nHeIII = NULL;
+  Real *ne     = NULL;
   nHI    = ThisGrid->GridData->AccessHIDensity();
   nHII   = ThisGrid->GridData->AccessHIIDensity();
   nHeI   = ThisGrid->GridData->AccessHeIDensity();
@@ -147,7 +147,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   extsrc->constant(0.0);
 
   // access/fill radiation source array (if provided externally)
-  float *RadSrc = extsrc->GetData(0);
+  Real *RadSrc = extsrc->GetData(0);
   if (RadSrc == NULL) 
     ENZO_FAIL("gFLDSplit Evolve: could not access Radiaton source");
   int eta_set = 0;
@@ -155,7 +155,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   // if using external Emissivity field source, copy into extsrc
   if (StarMakerEmissivityField > 0) {
     // access external emissivity field 
-    float *EmissivitySource = ThisGrid->GridData->AccessEmissivity0();
+    Real *EmissivitySource = ThisGrid->GridData->AccessEmissivity0();
     if (EmissivitySource == NULL) 
       ENZO_FAIL("gFLDSplit Evolve: could not access emissivity field");
     // copy data
@@ -191,8 +191,8 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
     ENZO_FAIL("gFLDSplit Evolve: vector exchange_start error");
 
   // output typical/maximum values
-  float UTypVals[Nchem+2];
-  float UMaxVals[Nchem+2];
+  Real UTypVals[Nchem+2];
+  Real UMaxVals[Nchem+2];
   UTypVals[0] = U0->rmsnorm_component(0);
   UMaxVals[0] = U0->infnorm_component(0);
   for (ns=1; ns<=Nchem; ns++) {
@@ -209,9 +209,9 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   UTypVals[1] = sqrt(UTypVals[1]/ArrDims[0]/ArrDims[1]/ArrDims[2]);
   UMaxVals[1] = sqrt(UMaxVals[1]);
 #ifdef USE_MPI
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   MPI_Arg one = 1;
-  float dtmp;
+  Real dtmp;
   MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   UMaxVals[1] = dtmp;
   MPI_Allreduce(&(UTypVals[1]), &dtmp, one, DataType, MPI_SUM, MPI_COMM_WORLD);
@@ -221,7 +221,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   UMaxVals[1] /= ecScale;
 
   // update internal Enzo units for current times
-  float TempUnits, RadUnits;
+  Real TempUnits, RadUnits;
   double MassUnits;
   DenUnits = LenUnits = TempUnits = TimeUnits = VelUnits = MassUnits = 1.0;
   if (GetUnits(&DenUnits, &LenUnits, &TempUnits, &TimeUnits, 
@@ -246,18 +246,18 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   }
 
   // if autoScale enabled, determine scaling factor updates here
-  float ScaleCorrTol = 1.e-2;
-  float ErScaleCorr = 1.0;
-  float ecScaleCorr = 1.0;
-  float NiScaleCorr = 1.0;
+  Real ScaleCorrTol = 1.e-2;
+  Real ErScaleCorr = 1.0;
+  Real ecScaleCorr = 1.0;
+  Real NiScaleCorr = 1.0;
   if (StartAutoScale && autoScale) {
     if ((UMaxVals[0] - UTypVals[0]) > ScaleCorrTol*UMaxVals[0])
       ErScaleCorr = UMaxVals[0];
     if ((UMaxVals[1] - UTypVals[1]) > ScaleCorrTol*UMaxVals[1])
       ecScaleCorr = UMaxVals[1];
     if (Nchem > 0) {
-      float NiMax = UMaxVals[2];
-      float NiTyp = UTypVals[2];
+      Real NiMax = UMaxVals[2];
+      Real NiTyp = UTypVals[2];
       if (Nchem > 1) {
         NiMax = max(NiMax, UMaxVals[3]);
         NiTyp = max(NiTyp, UTypVals[3]);
@@ -270,10 +270,10 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   }
 
   // initialize variables that we'll use throughout the time subcycling
-  float stime2, ftime2, stime3, ftime3;   // radiation, chemistry timers
-  float thisdt, dtchem2, tchem;   // chemistry time-stepping variables
+  Real stime2, ftime2, stime3, ftime3;   // radiation, chemistry timers
+  Real thisdt, dtchem2, tchem;   // chemistry time-stepping variables
   int radstep, chemstep, radstop, chemstop;  // subcycle iterators
-  float *sol_ec = sol->GetData(1);
+  Real *sol_ec = sol->GetData(1);
 
   // have U0 finish communication of neighbor information
   if (U0->exchange_end() != SUCCESS) 
@@ -285,7 +285,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
   // Problem Solve Phase
 
   // internal time-stepping loop to catch up with Hydro time
-  float end_time = tnew + dthydro;
+  Real end_time = tnew + dthydro;
   radstop = 0;
   for (radstep=0; radstep<=maxsubcycles*100; radstep++) {
       
@@ -403,7 +403,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
     
     // update the radiation time step size for next time step
     //   (limit growth at each cycle)
-    float dt_est = this->ComputeTimeStep(U0,sol,0);
+    Real dt_est = this->ComputeTimeStep(U0,sol,0);
     dtrad = min(dt_est, dtgrowth*dtrad);
 
     // update Enzo radiation field with new values
@@ -425,11 +425,11 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
 
   // if chemistry and cooling handled elsewhere, fill the rates
   if (RadiativeCooling) {
-    float *phHI       = ThisGrid->GridData->AccessKPhHI();
-    float *phHeI      = ThisGrid->GridData->AccessKPhHeI();
-    float *phHeII     = ThisGrid->GridData->AccessKPhHeII();
-    float *photogamma = ThisGrid->GridData->AccessPhotoGamma();
-    float *dissH2I    = ThisGrid->GridData->AccessKDissH2I();
+    Real *phHI       = ThisGrid->GridData->AccessKPhHI();
+    Real *phHeI      = ThisGrid->GridData->AccessKPhHeI();
+    Real *phHeII     = ThisGrid->GridData->AccessKPhHeII();
+    Real *photogamma = ThisGrid->GridData->AccessPhotoGamma();
+    Real *dissH2I    = ThisGrid->GridData->AccessKDissH2I();
     this->FillRates(sol, U0, phHI, phHeI, phHeII, photogamma, dissH2I);
   }
 
@@ -467,9 +467,9 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
 
   // stop MPI timer, add to cumulative clock, output to stdout
 #ifdef USE_MPI
-  float ftime = MPI_Wtime();
+  Real ftime = MPI_Wtime();
 #else
-  float ftime = 0.0;
+  Real ftime = 0.0;
 #endif
   RTtime += ftime-stime;
   if (debug)  enzo::print("RadHydro cumulative time = {:g} (HYPRE = {:g},  Chem = {:g})\n\n", RTtime, HYPREtime, ChemTime);
@@ -483,11 +483,11 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, float dthydro)
 
 // This routine evolves one time step of the chemistry and gas energy subsystem 
 // within the gFLDSplit module.  
-int gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, float thisdt, float tcur)
+int gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur)
 {
 
   // update internal Enzo units for current times
-  float TempUnits, RadUnits;
+  Real TempUnits, RadUnits;
   double MassUnits;
   DenUnits0 = LenUnits0 = TempUnits = TimeUnits = VelUnits = MassUnits = 1.0;
   if (GetUnits(&DenUnits0, &LenUnits0, &TempUnits, &TimeUnits, 
@@ -521,16 +521,16 @@ int gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, float thisdt, float tcur)
   tcur   *= TimeUnits;
 
   // set pointers to relevant data arrays
-  float *ecsrc = extsrc->GetData(1);
-  float *HIsrc   = NULL;
-  float *HeIsrc  = NULL;
-  float *HeIIsrc = NULL;
-  float *sol_ec   = sol->GetData(1);
-  float *sol_HI   = NULL;
-  float *sol_HeI  = NULL;
-  float *sol_HeII = NULL;
-  float *eh_tot = ThisGrid->GridData->AccessTotalEnergy();
-  float *eh_gas = NULL;
+  Real *ecsrc = extsrc->GetData(1);
+  Real *HIsrc   = NULL;
+  Real *HeIsrc  = NULL;
+  Real *HeIIsrc = NULL;
+  Real *sol_ec   = sol->GetData(1);
+  Real *sol_HI   = NULL;
+  Real *sol_HeI  = NULL;
+  Real *sol_HeII = NULL;
+  Real *eh_tot = ThisGrid->GridData->AccessTotalEnergy();
+  Real *eh_gas = NULL;
   if (DualEnergyFormalism)  
     eh_gas = ThisGrid->GridData->AccessGasEnergy();
   if (Nchem > 0) {
@@ -558,7 +558,7 @@ int gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, float thisdt, float tcur)
     ENZO_FAIL("gFLDSplit_Chemstep: Error in AnalyticChemistry routine");
   
   // enforce a solution floor on number densities
-  float epsilon2 = 0.0;    // put a hard floor of 0 on these fields
+  Real epsilon2 = 0.0;    // put a hard floor of 0 on these fields
   int i;
   if (Nchem > 0)
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
@@ -594,12 +594,12 @@ int gFLDSplit::ChemBounds(HierarchyEntry *ThisGrid)
 {
 
   // Set pointers to each variable
-  float *nHI    = NULL;
-  float *nHII   = NULL;
-  float *nHeI   = NULL;
-  float *nHeII  = NULL;
-  float *nHeIII = NULL;
-  float *ne     = NULL;
+  Real *nHI    = NULL;
+  Real *nHII   = NULL;
+  Real *nHeI   = NULL;
+  Real *nHeII  = NULL;
+  Real *nHeIII = NULL;
+  Real *ne     = NULL;
   rho = ThisGrid->GridData->AccessDensity();
   if (rho == NULL)  ENZO_FAIL("gFLDSplit_ChemBounds: could not obtain density");
   nHI    = ThisGrid->GridData->AccessHIDensity();
@@ -621,7 +621,7 @@ int gFLDSplit::ChemBounds(HierarchyEntry *ThisGrid)
 
   // Hydrogen chemistry 
   int i;
-  float rhochem;
+  Real rhochem;
   if (Nchem > 0) {
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++) {
       // first ensure that no densities are negative
@@ -683,7 +683,7 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
 {
    
   // update internal Enzo units for current times
-  float TempUnits, RadUnits;
+  Real TempUnits, RadUnits;
   double MassUnits;
   DenUnits0 = LenUnits0 = TempUnits = TimeUnits = VelUnits = MassUnits = 1.0;
   if (GetUnits(&DenUnits0, &LenUnits0, &TempUnits, &TimeUnits, 
@@ -718,19 +718,19 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
   tnew *= TimeUnits;
 
   // compute emissivity at this internal time step (if provided internally)
-  float *RadSrc = extsrc->GetData(0);
+  Real *RadSrc = extsrc->GetData(0);
   if (eta_set == 0) {
     if (this->RadiationSource(RadSrc, &tnew) != SUCCESS) 
       ENZO_FAIL("gFLDSplit_RadStep: Error in RadiationSource routine");
   }
 
   // compute emissivity statistics  
-  float srcNorm = extsrc->rmsnorm_component(0);
-  float srcMax  = extsrc->infnorm_component(0);
+  Real srcNorm = extsrc->rmsnorm_component(0);
+  Real srcMax  = extsrc->infnorm_component(0);
   if (debug)  enzo::print("   emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
     
   // turn on automatic scaling for next step if this step has nontrivial emissivity
-  float ScaleCorrTol = 1.e-2;
+  Real ScaleCorrTol = 1.e-2;
   if ((srcMax - srcNorm) > ScaleCorrTol*srcMax)  
     StartAutoScale = true;
 
@@ -754,9 +754,9 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
 #ifdef USE_HYPRE
   
   // set up and solve radiation equation
-  float *RadiationEnergy = U0->GetData(0);    // old radiation energy array
-  float *Eg_new = sol->GetData(0);    // updated radiation energy array
-  float rhsnorm;   // used for setting HYPRE solver tolerance
+  Real *RadiationEnergy = U0->GetData(0);    // old radiation energy array
+  Real *Eg_new = sol->GetData(0);    // updated radiation energy array
+  Real rhsnorm;   // used for setting HYPRE solver tolerance
   if (this->SetupSystem(matentries, rhsentries, &rhsnorm, RadiationEnergy, Eg_new, 
 			OpacityE, Temperature, Temperature0, RadSrc) != SUCCESS) 
     ENZO_FAIL("gFLDSplit_RadStep: Error in SetupSystem routine");
@@ -1029,7 +1029,7 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set)
   HYPRE_StructPFMGDestroy(preconditioner);
   
   // enforce a solution floor on radiation
-  float epsilon=1.0;      // radiation floor
+  Real epsilon=1.0;      // radiation floor
   while (epsilon*0.25 > 0.0)  epsilon*=0.5;
   for (int i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
     Eg_new[i] = max(Eg_new[i],epsilon);

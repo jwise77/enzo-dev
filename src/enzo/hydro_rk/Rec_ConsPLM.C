@@ -22,9 +22,9 @@
 #include "global_data.h"
 #include "ReconstructionRoutines.h"
 
-inline void dv_plm_point(float &vm1, float &v, float &vp1, float &dv_plm)
+inline void dv_plm_point(Real &vm1, Real &v, Real &vp1, Real &dv_plm)
 {
-  float dv_l, dv_r, dv_m;
+  Real dv_l, dv_r, dv_m;
   
   dv_l = (v-vm1) * Theta_Limiter;
   dv_r = (vp1-v) * Theta_Limiter;
@@ -34,13 +34,13 @@ inline void dv_plm_point(float &vm1, float &v, float &vp1, float &dv_plm)
 
 }
 
-int cons_plm(float **prim, float **priml, float **primr, int ActiveSize, int Neq, char direc)
+int cons_plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq, char direc)
 {
   int iprim;
   int idual = (DualEnergyFormalism) ? 1 : 0;
-  float *dv[NEQ_MHD-idual];
+  Real *dv[NEQ_MHD-idual];
   for (int field = 0; field < NEQ_MHD-idual; field++) 
-    dv[field] = new float[ActiveSize+1];
+    dv[field] = new Real[ActiveSize+1];
 
   for (int i = 0; i < ActiveSize+1; i++) {
     iprim = i + NumberOfGhostZones - 1;

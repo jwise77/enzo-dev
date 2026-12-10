@@ -21,7 +21,7 @@ struct CloudyCoolingDataType
      N = Atomic number of heaviest element in cooling model.
      For solar abundance patters and N = 30 (Zn), f = 9.153959e-3.
    */
-  float CloudyElectronFractionFactor;
+  Real CloudyElectronFractionFactor;
 
   // Cooling grid file.
   const char *CloudyCoolingGridFile;
@@ -34,13 +34,13 @@ struct CloudyCoolingDataType
 
   // Dataset parameter values.
   //  float *CloudyCoolingGridParameters[CLOUDY_COOLING_MAX_DIMENSION];
-  float **CloudyCoolingGridParameters;
+  Real **CloudyCoolingGridParameters;
 
   // Heating values
-  float *CloudyHeating;
+  Real *CloudyHeating;
 
   // Cooling values
-  float *CloudyCooling;
+  Real *CloudyCooling;
 
   // Length of 1D flattened Cloudy data
   int CloudyDataSize;

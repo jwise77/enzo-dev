@@ -40,12 +40,12 @@ c
 #define GIDX(a,b,c) ( ((c)*gjn + (b))*gin + (a) )
 
 
-int SchrodingerAddPotential(float *repsi, float *impsi,
+int SchrodingerAddPotential(Real *repsi, Real *impsi,
          int in, int jn, int kn, int rank,
          int gin, int gjn, int gkn,
-         float dt, 
+         Real dt, 
          double hmcoef,
-         float *p, int start1, int start2, int start3)
+         Real *p, int start1, int start2, int start3)
 {
 
   /* Local declarations */
@@ -54,7 +54,7 @@ int SchrodingerAddPotential(float *repsi, float *impsi,
 
   /* ======================================================================= */
 
-  float auxre, auxim;  
+  Real auxre, auxim;  
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {

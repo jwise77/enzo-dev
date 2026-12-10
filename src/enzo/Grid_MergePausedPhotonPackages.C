@@ -129,7 +129,7 @@ int grid::MergePausedPhotonPackages() {
 
   PhotonPackageEntry *NewPack = NULL;
   int match, merges = 0;
-  float weight;
+  Real weight;
   for (i = 0; i < nphotons; i++) {
 
 //    if (TempPP[i].Photons <= tiny_number)

@@ -20,19 +20,19 @@
 /* function prototypes */
  
 extern "C" void FORTRAN_NAME(mg_restrict)(
-				       float *source, float *dest, int *ndim,
+				       Real *source, Real *dest, int *ndim,
 				       int *sdim1, int *sdim2, int *sdim3,
 				       int *ddim1, int *ddim2, int *ddim3);
-extern "C" void FORTRAN_NAME(mg_prolong)(float *source, float *dest, int *ndim,
+extern "C" void FORTRAN_NAME(mg_prolong)(Real *source, Real *dest, int *ndim,
 					 int *sdim1, int *sdim2, int *sdim3,
 					 int *ddim1, int *ddim2, int *ddim3);
-extern "C" void FORTRAN_NAME(mg_prolong2)(float *source,float *dest, int *ndim,
+extern "C" void FORTRAN_NAME(mg_prolong2)(Real *source,Real *dest, int *ndim,
 					 int *sdim1, int *sdim2, int *sdim3,
 					 int *ddim1, int *ddim2, int *ddim3);
 extern "C" void FORTRAN_NAME(mg_calc_defect)(
-			float *solution, float *rhs, float *defect, int *ndim,
-			int *sdim1, int *sdim2, int *sdim3, float *norm);
-extern "C" void FORTRAN_NAME(mg_relax)(float *solution, float *rhs, int *ndim,
+			Real *solution, Real *rhs, Real *defect, int *ndim,
+			int *sdim1, int *sdim2, int *sdim3, Real *norm);
+extern "C" void FORTRAN_NAME(mg_relax)(Real *solution, Real *rhs, int *ndim,
 				       int *sdim1, int *sdim2, int *sdim3);
  
  
@@ -41,16 +41,16 @@ extern "C" void FORTRAN_NAME(mg_relax)(float *solution, float *rhs, int *ndim,
 #define POST_SMOOTH 3
 #define NUM_CYCLES 1
  
-int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
-		    float &norm, float &mean, int start_depth,
-		    float tolerance, int max_iter)
+int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[],
+		    Real &norm, Real &mean, int start_depth,
+		    Real tolerance, int max_iter)
 {
  
   /* declarations. */
  
   int i, dim, MinDim, bottom, cycle, smooth,
       Dims[MAX_DIMENSION][MAX_DEPTH], Size[MAX_DEPTH];
-  float *Solution[MAX_DEPTH], *RHS[MAX_DEPTH], *defect[MAX_DEPTH];
+  Real *Solution[MAX_DEPTH], *RHS[MAX_DEPTH], *defect[MAX_DEPTH];
   double lmean = 0.0;
 
   for (Size[0] = 1, dim = 0; dim < Rank; dim++)
@@ -101,7 +101,7 @@ int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
   /* Initial smoothing of density field, if requested. */
  
   for (depth = 0; depth < start_depth; depth++) {
-    RHS[depth+1]      = new float[Size[depth+1]];
+    RHS[depth+1]      = new Real[Size[depth+1]];
     FORTRAN_NAME(mg_prolong2)(RHS[depth], RHS[depth+1], &Rank,
     		     &Dims[0][depth  ], &Dims[1][depth  ], &Dims[2][depth  ],
     		     &Dims[0][depth+1], &Dims[1][depth+1], &Dims[2][depth+1]);
@@ -119,7 +119,7 @@ int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
   /* Iterate to convergence */
  
   int iter = 0;
-  float tol_check = 2*tolerance;
+  Real tol_check = 2*tolerance;
  
   while (iter < max_iter && tol_check > tolerance) {
  
@@ -134,9 +134,9 @@ int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
       /* Allocate memory. */
  
       if (cycle == 0 && iter == 0) {
-	defect[depth]     = new float[Size[depth]];
-	RHS[depth+1]      = new float[Size[depth+1]];
-	Solution[depth+1] = new float[Size[depth+1]];
+	defect[depth]     = new Real[Size[depth]];
+	RHS[depth+1]      = new Real[Size[depth+1]];
+	Solution[depth+1] = new Real[Size[depth+1]];
       }
  
       /* Pre-smoothing. */
@@ -208,7 +208,7 @@ int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
   lmean = 0;
   for (i = 0; i < Size[0]; i++)
     lmean += fabs(Solution[0][i]);
-  lmean /= float(Size[0]);
+  lmean /= Real(Size[0]);
   mean = lmean;
 
   iter++;
@@ -228,7 +228,7 @@ int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
     lmean = 0;
     for (i = 0; i < Size[0]; i++)
       lmean += fabs(Solution[0][i]);
-    lmean /= float(Size[0]);
+    lmean /= Real(Size[0]);
     mean = lmean;
     tol_check = norm/mean;
     //    printf("%" ISYM" (%" ISYM" %" ISYM" %" ISYM") %" GSYM" %" GSYM" %" GSYM"\n", repeat, Dims[0][0], Dims[1][0],

@@ -64,11 +64,11 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set default parameters */
  
-  float SphericalInfallInitialPerturbation = 0.1;  // density of central peak
+  Real SphericalInfallInitialPerturbation = 0.1;  // density of central peak
   FLOAT SphericalInfallSubgridLeft         = 0.0;  // start of subgrid
   FLOAT SphericalInfallSubgridRight        = 0.0;  // end of subgrid
-  float SphericalInfallOmegaBaryonNow      = 1.0;
-  float SphericalInfallOmegaCDMNow         = 0.0;
+  Real SphericalInfallOmegaBaryonNow      = 1.0;
+  Real SphericalInfallOmegaCDMNow         = 0.0;
   int   SphericalInfallUseBaryons          = TRUE;
   int   SphericalInfallSubgridIsStatic     = FALSE;
         SphericalInfallFixedAcceleration   = FALSE;
@@ -117,7 +117,7 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
     if (SphericalInfallFixedMass == FLOAT_UNDEFINED)
       SphericalInfallFixedMass = SphericalInfallInitialPerturbation /
-	POW(float(MetaData.TopGridDims[0]), MetaData.TopGridRank);
+	POW(Real(MetaData.TopGridDims[0]), MetaData.TopGridRank);
  
     SphericalInfallInitialPerturbation = 0.0;
  
@@ -125,9 +125,9 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
   /* If there is a subgrid, decrease the perturbation by RefineBy^Rank. */
  
-  float TempPerturbation = SphericalInfallInitialPerturbation;
+  Real TempPerturbation = SphericalInfallInitialPerturbation;
   if (SphericalInfallSubgridLeft != 0.0 || SphericalInfallSubgridRight != 0.0)
-    TempPerturbation /= POW(float(RefineBy), MetaData.TopGridRank);
+    TempPerturbation /= POW(Real(RefineBy), MetaData.TopGridRank);
  
   /* Set up grid. */
  
@@ -218,7 +218,7 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
 	MinimumMassForRefinement[i] *=
 	  (DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	  float(MetaData.TopGridDims[dim]);
+	  Real(MetaData.TopGridDims[dim]);
     }
   }
  

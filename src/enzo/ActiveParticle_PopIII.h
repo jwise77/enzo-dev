@@ -69,16 +69,16 @@ public:
 			      int TopGridDims[], int ActiveParticleID);
   static int InitializeParticleType();
   bool IsARadiationSource(FLOAT Time);
-  static int ResetAcceleration(float *ActiveParticleAcceleration);
+  static int ResetAcceleration(Real *ActiveParticleAcceleration);
   static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
 			    int particle_index);
   ENABLED_PARTICLE_ID_ACCESSOR
 
   // Pop III specific active particle parameters
-  static float OverDensityThreshold, MetalCriticalFraction, 
+  static Real OverDensityThreshold, MetalCriticalFraction, 
     H2CriticalFraction, StarMass;
 
-  float Lifetime;
+  Real Lifetime;
 
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
 };

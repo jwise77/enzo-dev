@@ -32,9 +32,9 @@
 
 int FindField(int field, int farray[], int numfields);
 
-int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, float radius, float DensityUnits, 
-					 float LengthUnits, float VelocityUnits, 
-					 float TemperatureUnits, float TimeUnits, double Subtraction, 
+int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Real DensityUnits, 
+					 Real LengthUnits, Real VelocityUnits, 
+					 Real TemperatureUnits, Real TimeUnits, double Subtraction, 
 					 int &CellsModified)
 {
 
@@ -97,8 +97,8 @@ int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, float radius, f
 
   // Correct if the volume with 27 cells is larger than the bubble volume 
   // from which we subtract the mass
-  float BoxVolume = 27 * CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
-  float BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
+  Real BoxVolume = 27 * CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
+  Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
   if (BoxVolume > BubbleVolume) {
     enzo::print(stdout, "grid::SAMFS: level({}) probably too coarse, rescaling Subtraction!\n", level);
     Subtraction *= BubbleVolume/BoxVolume;

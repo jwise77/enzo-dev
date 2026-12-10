@@ -34,19 +34,19 @@
 
 /* function prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::GadgetComputeTemperatureDEF(FLOAT time, float *temperature)
+int grid::GadgetComputeTemperatureDEF(FLOAT time, Real *temperature)
 {
 
   /* declarations */
 
-  float density, gas_energy;
+  Real density, gas_energy;
   int i, size = 1;
 
-  float *ne_guess,guess;
+  Real *ne_guess,guess;
   guess=0.01;
   ne_guess = &guess;
 
@@ -58,7 +58,7 @@ int grid::GadgetComputeTemperatureDEF(FLOAT time, float *temperature)
 
   /* Compute interpolation coefficients. */
 
-  float coef, coefold;
+  Real coef, coefold;
   if (Time - OldTime > 0)
     coef    = (time - OldTime)/(Time - OldTime);
   else
@@ -80,7 +80,7 @@ int grid::GadgetComputeTemperatureDEF(FLOAT time, float *temperature)
   }
 
   // get physical units
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1, 
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1, 
     TemperatureUnits=1;
   double MassUnits=1;
 

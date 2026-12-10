@@ -25,11 +25,11 @@
 #include "Grid.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int grid::UpdateMHDPrim(float **dU, float c1, float c2)
+int grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
@@ -56,21 +56,21 @@ int grid::UpdateMHDPrim(float **dU, float c1, float c2)
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
   }
 
-  float *D = NULL, *sum = NULL;
-  float SmallX = 1e-20;
+  Real *D = NULL, *sum = NULL;
+  Real SmallX = 1e-20;
 
   // ORIGINAL
   if ( (NSpecies+NColor) > 0) {
-    D = new float[activesize];
-    sum = new float[activesize];
+    D = new Real[activesize];
+    sum = new Real[activesize];
     for (i = 0; i < activesize; i++) {
       D[i] = 0.0;
       sum[i] = 0.0;
     }
   }
 
-  float *Prim[NEQ_MHD+NSpecies+NColor];
-  float *OldPrim[NEQ_MHD+NSpecies+NColor];
+  Real *Prim[NEQ_MHD+NSpecies+NColor];
+  Real *OldPrim[NEQ_MHD+NSpecies+NColor];
   this->ReturnHydroRKPointers(Prim, false);   
   this->ReturnOldHydroRKPointers(OldPrim, false);
 
@@ -134,9 +134,9 @@ int grid::UpdateMHDPrim(float **dU, float c1, float c2)
   } //close if (NoMultiSpeciesButColors == 1)
   /* Update conserved variables */
 
-  float rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old, eint_old = 0.0, rho, vx, vy, vz, etot, Tau, eint = 0.0, p = 0.0, v2 = 0.0, D_new, S1_new, S2_new, S3_new, Tau_new, h, cs, dpdrho, dpde, Eint_new = 0.0, Bx_old, By_old, Bz_old, Bx, By, Bz, Bx_new, By_new, Bz_new, Phi_old, Phi, Phi_new, B2, ecr_old = 0.0, ecr = 0.0, ECR_new = 0.0;
+  Real rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old, eint_old = 0.0, rho, vx, vy, vz, etot, Tau, eint = 0.0, p = 0.0, v2 = 0.0, D_new, S1_new, S2_new, S3_new, Tau_new, h, cs, dpdrho, dpde, Eint_new = 0.0, Bx_old, By_old, Bz_old, Bx, By, Bz, Bx_new, By_new, Bz_new, Phi_old, Phi, Phi_new, B2, ecr_old = 0.0, ecr = 0.0, ECR_new = 0.0;
 
-  float rhou, lenu, tempu, tu, velu;
+  Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
 
   n = 0;
@@ -221,8 +221,8 @@ int grid::UpdateMHDPrim(float **dU, float c1, float c2)
 	
 	if (etot < 0 && EOSType == 0) {
 	  v2 = vx*vx + vy*vy + vz*vz;
-	  float v2_old = vx_old*vx_old + vy_old*vy_old + vz_old*vz_old;
-	  float B2_old = Bx_old*vx_old + By_old*By_old + Bz_old*Bz_old;
+	  Real v2_old = vx_old*vx_old + vy_old*vy_old + vz_old*vz_old;
+	  Real B2_old = Bx_old*vx_old + By_old*By_old + Bz_old*Bz_old;
 	  enzo::print("UpdateMHDPrim: tau < 0. etot_old={:g}, etot={:g}, etot_new={:g}, v2={:g}, v2old={:g}, dU[iTau] = {}, dtFixed = {:g}\n", Tau_old/rho_old, Tau/rho, Tau_new/D_new, v2, v2_old, enzo::full_prec(dU[iEtot][n]*CellWidth[0][0]/dtFixed), dtFixed);
 	  enzo::print("rho_new={:g}, rho={:g}, rho_old={:g}, B2_old/rho_old={:g}\n", D_new, rho, rho_old, B2_old/rho_old);
 	  //return FAIL;
@@ -254,9 +254,9 @@ int grid::UpdateMHDPrim(float **dU, float c1, float c2)
 	  v2 = vx*vx + vy*vy + vz*vz;
 	  B2 = Bx_new*Bx_new + By_new*By_new + Bz_new*Bz_new;
 	  eint = Eint_new/D_new;
-	  float emin = SmallT/(Mu*(Gamma-1.0));
+	  Real emin = SmallT/(Mu*(Gamma-1.0));
 
-	  float eint1 = etot - 0.5*v2 - 0.5*B2/D_new;
+	  Real eint1 = etot - 0.5*v2 - 0.5*B2/D_new;
 	  if (eint1 > 0) {
 	    EOS(p, D_new, eint1, h, cs, dpdrho, dpde, EOSType, 2);
 	  }

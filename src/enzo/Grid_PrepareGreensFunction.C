@@ -48,11 +48,11 @@ int grid::PrepareGreensFunction()
   for (dim = 0; dim < GridRank; dim++)
     size *= GravitatingMassFieldDimension[dim];
  
-  PotentialField = new float[size];
+  PotentialField = new Real[size];
  
   /* Set the constant to be used. */
  
-  float GravConst_factor = 0.0;
+  Real GravConst_factor = 0.0;
   if (GridRank == 3)
     GravConst_factor = -GravitationalConstant/(4.0*pi);
   if (GridRank == 2)
@@ -63,16 +63,16 @@ int grid::PrepareGreensFunction()
   /* Set Greens' function. */
  
   int n = 0;
-  float xpos, ypos, zpos, r;
+  Real xpos, ypos, zpos, r;
   for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
     zpos = GravitatingMassFieldLeftEdge[2] +
-            float(k)*GravitatingMassFieldCellSize;
+            Real(k)*GravitatingMassFieldCellSize;
     for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
       ypos = GravitatingMassFieldLeftEdge[1] +
-	     float(j)*GravitatingMassFieldCellSize;
+	     Real(j)*GravitatingMassFieldCellSize;
       for (i = 0; i < GravitatingMassFieldDimension[0]; i++, n++) {
 	xpos = GravitatingMassFieldLeftEdge[0] +
-	       float(i)*GravitatingMassFieldCellSize;
+	       Real(i)*GravitatingMassFieldCellSize;
 	r = sqrt(xpos*xpos + ypos*ypos + zpos*zpos);
 	r = max(r, GravitatingMassFieldCellSize);
 	r *= GravitatingMassFieldCellSize;

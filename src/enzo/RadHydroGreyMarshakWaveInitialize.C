@@ -55,9 +55,9 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
   //  2. ambient radiation energy
   //  3. initial time step size
   //  4. propagation coordinate for marshak problem {0,1,2}
-  float RadHydroDensity   = 1.0;
-  float RadHydroGasEnergy = 1.0;
-  float RadHydroRadEnergy = 1.0;
+  Real RadHydroDensity   = 1.0;
+  Real RadHydroGasEnergy = 1.0;
+  Real RadHydroRadEnergy = 1.0;
   int   GreyMarshDir      = 0;
 
   // overwrite parameters from RadHydroParamFile file, if it exists

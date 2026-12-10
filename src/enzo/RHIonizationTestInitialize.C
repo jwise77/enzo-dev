@@ -80,17 +80,17 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
   //  8. initial fraction HeIII
   //  9. Number of chemical species
   // 10. mesh spacing
-  float RadHydroX0Velocity           = 0.0;
-  float RadHydroX1Velocity           = 0.0;
-  float RadHydroX2Velocity           = 0.0;
-  float RadHydroDensity              = 10.0;
-  float RadHydroTemperature          = 1.0;
-  float RadHydroIEnergy              = -1.0;
-  float RadHydroRadiationEnergy      = 10.0;
-  float RadHydroHydrogenMassFraction = 1.0;
-  float RadHydroInitialFractionHII   = 0.0;
-  float RadHydroInitialFractionHeII  = 0.0;
-  float RadHydroInitialFractionHeIII = 0.0;
+  Real RadHydroX0Velocity           = 0.0;
+  Real RadHydroX1Velocity           = 0.0;
+  Real RadHydroX2Velocity           = 0.0;
+  Real RadHydroDensity              = 10.0;
+  Real RadHydroTemperature          = 1.0;
+  Real RadHydroIEnergy              = -1.0;
+  Real RadHydroRadiationEnergy      = 10.0;
+  Real RadHydroHydrogenMassFraction = 1.0;
+  Real RadHydroInitialFractionHII   = 0.0;
+  Real RadHydroInitialFractionHeII  = 0.0;
+  Real RadHydroInitialFractionHeIII = 0.0;
   int   RadHydroChemistry            = 1;
 
   // overwrite input from RadHydroParamFile file, if it exists
@@ -141,7 +141,7 @@ int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
     }
     else {
       RadHydroTemperature = max(RadHydroTemperature,MIN_TEMP); // enforce minimum
-      float nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu;
+      Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu;
       if (RadHydroChemistry == 0) 
 	mu = DEFAULT_MU;
       else if (RadHydroChemistry == 1) {

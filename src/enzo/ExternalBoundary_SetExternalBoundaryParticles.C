@@ -27,7 +27,7 @@
 int ExternalBoundary::SetExternalBoundaryParticles(int FieldRank,
 						  int NumberOfParticles,
 						  FLOAT *Position[],
-						  float *Velocity[])
+						  Real *Velocity[])
 {
  
   /* declarations */

@@ -21,12 +21,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-              float *TemperatureUnits, float *TimeUnits,
-              float *VelocityUnits, FLOAT *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+              Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT *MassUnits, FLOAT Time);
 
-int grid::DrivenFlowInitializeGrid(float DrivenFlowDensity,
-                   float DrivenFlowPressure, float DrivenFlowMagField, int SetBaryonFields)
+int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity,
+                   Real DrivenFlowPressure, Real DrivenFlowMagField, int SetBaryonFields)
 {
   /* create fields */
 
@@ -81,7 +81,7 @@ int grid::DrivenFlowInitializeGrid(float DrivenFlowDensity,
 
   /* set density, total energy and velocity in problem dimension */
 
-  float Energy = DrivenFlowPressure / ((Gamma-1.0) * DrivenFlowDensity);
+  Real Energy = DrivenFlowPressure / ((Gamma-1.0) * DrivenFlowDensity);
 
   for (int i = 0; i < size; i++) {
     BaryonField[iden][i] = DrivenFlowDensity;

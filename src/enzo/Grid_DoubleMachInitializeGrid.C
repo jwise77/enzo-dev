@@ -23,13 +23,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::DoubleMachInitializeGrid(float d0, float e0, float u0, float v0,
-				   float w0)
+int grid::DoubleMachInitializeGrid(Real d0, Real e0, Real u0, Real v0,
+				   Real w0)
 {
   /* declarations */
  
   int index, i, j, k;
-  float xx;
+  Real xx;
  
   /* error check */
  

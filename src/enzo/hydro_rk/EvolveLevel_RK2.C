@@ -59,7 +59,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 		  Star *&AllStars, FLOAT GridTime, int level, int LoopTime = TRUE);
 int RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], int level,
 			     TopGridData *MetaData, Star *&AllStars,
-			     float dtLevelAbove);
+			     Real dtLevelAbove);
 #endif
 
 int CreateSiblingList(HierarchyEntry ** Grids, int NumberOfGrids, 
@@ -71,18 +71,18 @@ int  RebuildHierarchy(TopGridData *MetaData,
 int  ReportMemoryUsage(const char *header = NULL);
 int  UpdateParticlePositions(grid *Grid);
 int  CheckEnergyConservation(HierarchyEntry *Grids[], int grid, 
-			     int NumberOfGrids, int level, float dt);
+			     int NumberOfGrids, int level, Real dt);
 #ifdef USE_MPI
-int CommunicationReduceValues(float *Values, int Number, MPI_Op ReduceOperation);
+int CommunicationReduceValues(Real *Values, int Number, MPI_Op ReduceOperation);
 #endif
-int CommunicationAllSumValues(float *Values, int Number);
-float CommunicationMinValue(float Value);
-float CommunicationMaxValue(float Value);
+int CommunicationAllSumValues(Real *Values, int Number);
+Real CommunicationMinValue(Real Value);
+Real CommunicationMaxValue(Real Value);
 int CommunicationBarrier();
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
 		      HierarchyEntry **Grids[]);
 int CallProblemSpecificRoutines(TopGridData * MetaData, HierarchyEntry *ThisGrid,
-				int GridNum, float *norm, float TopGridTimeStep, 
+				int GridNum, Real *norm, Real TopGridTimeStep, 
 				int level, int LevelCycleCount[]);  //moo
 
 #ifdef FAST_SIB
@@ -174,8 +174,8 @@ double ReturnWallTime();
 int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                int level, int from_topgrid);
 int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, 
-		     float *dtThisLevelSoFar, float *dtThisLevel, 
-		     float dtLevelAbove);
+		     Real *dtThisLevelSoFar, Real *dtThisLevel, 
+		     Real dtLevelAbove);
 
 void my_exit(int status);
 
@@ -187,9 +187,9 @@ static double LevelZoneCycleCountPerProc[MAX_DEPTH_OF_HIERARCHY];
  
 int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
                                       int level, TopGridData *MetaData,
-                                      float * norm, float * pTopGridTimeStep);
-static float norm = 0.0;            //AK
-static float TopGridTimeStep = 0.0; //AK
+                                      Real * norm, Real * pTopGridTimeStep);
+static Real norm = 0.0;            //AK
+static Real TopGridTimeStep = 0.0; //AK
 
 int ComputeStochasticForcing(TopGridData *MetaData,HierarchyEntry *Grids[], int NumberOfGrids);
 
@@ -205,7 +205,7 @@ extern int RK2SecondStepBaryonDeposit;
 /* EvolveGrid function */
 
 int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		    int level, float dtLevelAbove, ExternalBoundary *Exterior, 
+		    int level, Real dtLevelAbove, ExternalBoundary *Exterior, 
 #ifdef TRANSFER
 		    ImplicitProblemABC *ImplicitSolver,
 #endif
@@ -675,7 +675,7 @@ int EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     /* Count up number of grids on this level. */
 
     int GridMemory, NumberOfCells, CellsTotal, Particles;
-    float AxialRatio, GridVolume;
+    Real AxialRatio, GridVolume;
 
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       Grids[grid1]->GridData->CollectGridInformation

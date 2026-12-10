@@ -25,7 +25,7 @@
 #include "phys_constants.h"
 
 // Grid Initializer
-int grid::ConductionCloudInitialize (float CloudOverdensity, FLOAT CloudWidth, int CloudType) {
+int grid::ConductionCloudInitialize (Real CloudOverdensity, FLOAT CloudWidth, int CloudType) {
 
   if (debug) {
     enzo::print("Entering ConductionCloudInitialize\n");
@@ -94,7 +94,7 @@ int grid::ConductionCloudInitialize (float CloudOverdensity, FLOAT CloudWidth, i
 
 	celldist = POW(r2,0.5);
 
-	float val=1.0;
+	Real val=1.0;
 
 	/* now we select between our different pulse options */
 

@@ -37,11 +37,11 @@ class ExplodingCloudGrid : private grid
 
 int FindField(int field, int farray[], int numfields);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0, VelocityUnits = 1.0, EnergyUnits = 1.0, TempToEnergyConversion = 1.0;
+Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0, VelocityUnits = 1.0, EnergyUnits = 1.0, TempToEnergyConversion = 1.0;
 double MassUnits=1.0;
 
 class ProblemType_ExplodingCloud : public EnzoProblemType
@@ -55,11 +55,11 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
         FLOAT ExplodingCloudRadius;
    
-        float ExplodingCloudExternalDensity;
-        float ExplodingCloudInnerDensity;
-        float ExplodingCloudExternalTemperature;
-        float ExplodingCloudInnerTemperature;
-        float ExplodingCloudTotalInputEnergy;
+        Real ExplodingCloudExternalDensity;
+        Real ExplodingCloudInnerDensity;
+        Real ExplodingCloudExternalTemperature;
+        Real ExplodingCloudInnerTemperature;
+        Real ExplodingCloudTotalInputEnergy;
 
   public:
     ProblemType_ExplodingCloud() : EnzoProblemType()
@@ -151,9 +151,9 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
       TempToEnergyConversion =  kboltz/((Gamma - 1.0)*Mu*mh); 
       TempToEnergyConversion /= EnergyUnits;  // this times temperature gives you energy units in ENZO UNITS (K -> Enzo)
 
-      float ExternalEnergy = ExplodingCloudExternalTemperature*TempToEnergyConversion;
-      float ExternalVelocity[] = {0.0, 0.0, 0.0};
-      float ExternalBField[] = {0.0, 0.0, 0.0};
+      Real ExternalEnergy = ExplodingCloudExternalTemperature*TempToEnergyConversion;
+      Real ExternalVelocity[] = {0.0, 0.0, 0.0};
+      Real ExternalBField[] = {0.0, 0.0, 0.0};
 
       this->InitializeUniformGrid(TopGrid.GridData,
 				  ExplodingCloudExternalDensity,
@@ -182,7 +182,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
           NumberOfSubgridZones[dim] =
             nint((ExplodingCloudSubgridRight - ExplodingCloudSubgridLeft)/
 		 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-                 float(MetaData.TopGridDims[dim])))
+                 Real(MetaData.TopGridDims[dim])))
             *int(POW(RefineBy, lev + 1));
 
         if (debug)
@@ -312,7 +312,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
      /* declarations */
 
     int i, j, k, n = 0, size = 1, dim,  cellindex;
-    float x, y, z, r, cellvolume = 1.0;
+    Real x, y, z, r, cellvolume = 1.0;
 
     // Calculate size of baryon field
     for (dim = 0; dim < thisgrid->GridRank; dim++) {

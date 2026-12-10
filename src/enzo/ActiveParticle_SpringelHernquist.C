@@ -24,10 +24,10 @@ class SpringelHernquistGrid : private grid {
  *    SpringelHernquistGrid *thisgrid =
  *      static_cast<SpringelHernquistGrid *>(thisgrid_orig); */
 
-float ActiveParticleType_SpringelHernquist::OverDensityThreshold = FLOAT_UNDEFINED;
-float ActiveParticleType_SpringelHernquist::PhysicalDensityThreshold = FLOAT_UNDEFINED;
-float ActiveParticleType_SpringelHernquist::MinimumDynamicalTime = FLOAT_UNDEFINED;
-float ActiveParticleType_SpringelHernquist::MinimumMass = FLOAT_UNDEFINED;
+Real ActiveParticleType_SpringelHernquist::OverDensityThreshold = FLOAT_UNDEFINED;
+Real ActiveParticleType_SpringelHernquist::PhysicalDensityThreshold = FLOAT_UNDEFINED;
+Real ActiveParticleType_SpringelHernquist::MinimumDynamicalTime = FLOAT_UNDEFINED;
+Real ActiveParticleType_SpringelHernquist::MinimumMass = FLOAT_UNDEFINED;
 
 int ActiveParticleType_SpringelHernquist::InitializeParticleType() {
   // get some parameters from the Param object
@@ -59,11 +59,11 @@ int ActiveParticleType_SpringelHernquist::EvaluateFormation
   SpringelHernquistGrid *tg =
     static_cast<SpringelHernquistGrid *>(thisgrid_orig);
 
-  float bmass, tstar;
+  Real bmass, tstar;
   int i, j, k, index;
   int NumberOfNewParticles = 0;
-  float r_float, y, x, pstar, starfraction, usn;
-  float msolar=SolarMass, mproton=mh, beta=0.1,
+  Real r_float, y, x, pstar, starfraction, usn;
+  Real msolar=SolarMass, mproton=mh, beta=0.1,
     sqrtepssn=2.0e24, kb=kboltz;
 
   // Define the energy output from supernovae
@@ -73,7 +73,7 @@ int ActiveParticleType_SpringelHernquist::EvaluateFormation
 
   /* Make it pretty */
 
-  float *density = tg->BaryonField[supp_data.DensNum];
+  Real *density = tg->BaryonField[supp_data.DensNum];
 
   bool HasMetalField = (supp_data.MetalNum != -1 ||
 			supp_data.ColourNum != -1);
@@ -131,7 +131,7 @@ int ActiveParticleType_SpringelHernquist::EvaluateFormation
 		    supp_data.TimeUnits / tstar)); // Eq(39)
 
 	// Make the random number.
-	r_float = float(rand())/float(RAND_MAX);
+	r_float = Real(rand())/Real(RAND_MAX);
 
 	// Finally, if this random number is smaller than pstar, make a star.
 	if (r_float > pstar) continue;
@@ -168,7 +168,7 @@ int ActiveParticleType_SpringelHernquist::EvaluateFormation
 	*/
 
 
-	float *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum,
+	Real *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum,
 						 supp_data.Vel1Num);
 	np->vel[0] = tvel[0];
 	np->vel[1] = tvel[1];
@@ -214,7 +214,7 @@ int ActiveParticleType_SpringelHernquist::SetFlaggingField(LevelHierarchyEntry *
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_SpringelHernquist::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_SpringelHernquist::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }

@@ -8,34 +8,34 @@
 
 /* The Hubble constant at z=0 (now) in units of 100 km/s/Mpc. */
 
-EXTERN float HubbleConstantNow;
+EXTERN Real HubbleConstantNow;
 
 /* The value of Omega due to non-relativistic particles at z=0. */
 
-EXTERN float OmegaMatterNow;
+EXTERN Real OmegaMatterNow;
 
 /* The value of Omega due to non-relativistic collisionless particles at z=0. */
 
-EXTERN float OmegaDarkMatterNow;
+EXTERN Real OmegaDarkMatterNow;
 
 /* The value of Omega due to lamba (the cosmological constant) at z=0. */
 
-EXTERN float OmegaLambdaNow;
+EXTERN Real OmegaLambdaNow;
 
 /* The value of Omega due to relativistic particles at z=0.
    rad = photon + neutrino; neutrinos are considered relativistic here.
    At z>~100, all neutrinos are close to relativistic, and later their
    impact on the Friedmann equation diminishes.                         */
 
-EXTERN float OmegaRadiationNow;
+EXTERN Real OmegaRadiationNow;
 
 /* The comoving size of the simulation box (along the x-dir) in h^{-1} Mpc. */
 
-EXTERN float ComovingBoxSize;
+EXTERN Real ComovingBoxSize;
 
 /* The maximum allowed fractional increase of the expansion. */
 
-EXTERN float MaxExpansionRate;
+EXTERN Real MaxExpansionRate;
 
 /* The time in code units at the initial redshift. */
 

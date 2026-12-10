@@ -79,17 +79,17 @@ class InexactNewtonSolver
   int    Nmax_it;   // maximum number of Newton iterations
   int    INChoice;  // inexact Newton method
   int    NtolNorm;  // choice of norm for testing nonlinear convergence:
-  float  Ntol;      // nonlinear solver tolerance
-  float  IN1;       // inexact Newton parameter
-  float  IN2;       // inexact Newton parameter
-  float  LSmin;     // minimum line-search step size
+  Real  Ntol;      // nonlinear solver tolerance
+  Real  IN1;       // inexact Newton parameter
+  Real  IN2;       // inexact Newton parameter
+  Real  LSmin;     // minimum line-search step size
 
   // solver diagnostics and internal constants 
   int    Niters;    // number of Newton iterations performed
-  float  INforce;   // inexact Newton force
-  float  fnorm;     // nonlinear residual norm
-  float  fnorm0;    // temporary nonlinear residual norm
-  float  LSsize;    // line-search step size
+  Real  INforce;   // inexact Newton force
+  Real  fnorm;     // nonlinear residual norm
+  Real  fnorm0;    // temporary nonlinear residual norm
+  Real  LSsize;    // line-search step size
 
 
   // internal utility routines:
@@ -117,22 +117,22 @@ class InexactNewtonSolver
   //   number of nonlinear iterations
   int GetNonlinearIterations();
   //   final nonlinear residual value
-  float GetNonlinearResidual();
+  Real GetNonlinearResidual();
   //   final linesearch step size
-  float GetLinesearchStepsize();
+  Real GetLinesearchStepsize();
 
   // Newton solver set-parameter routine
   //   Maximum number of Newton iterations, must be >= 1
   int SetMaxIters(int maxit);
   //   Choice of Inexact Newton forcing method.  See 
   //   InexactNewton_InexactNewtonForce for options.
-  int SetInexactNewton(int choice, float p1, float p2);
+  int SetInexactNewton(int choice, Real p1, Real p2);
   //   Choice of nonlinear convergence measure, as described above.
   int SetNewtonNorm(int NormChoice);
   //   Nonlinear tolerance value, as described above.
-  int SetNewtonTolerance(float tol);
+  int SetNewtonTolerance(Real tol);
   //   Minimum value for line-search step size, must be > 0.
-  int SetMinLinesearch(float min);
+  int SetMinLinesearch(Real min);
   //   Damped Newton
   int SetDampedNewton(int choice);
 

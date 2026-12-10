@@ -37,7 +37,7 @@
  * or Vlaykov et al 2016 Phys. Plasmas 23 062316 doi: 10.1063/1.4954303 for
  * the derivation.
  */
-void grid::SGS_AddEMF_nonlinear_compressive(float **EMF) {
+void grid::SGS_AddEMF_nonlinear_compressive(Real **EMF) {
     if (debug1)
         enzo::print("[{}] grid::SGS_AddEMF_nonlinear_compressive start\n", MyProcessorNumber);
 
@@ -46,7 +46,7 @@ void grid::SGS_AddEMF_nonlinear_compressive(float **EMF) {
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
             TENum, B1Num, B2Num, B3Num, PhiNum);
 
-    float *rho, *Bx, *By, *Bz;
+    Real *rho, *Bx, *By, *Bz;
 
     // if an explicit filter should be used
     // (at this point the fields are already filtered, 
@@ -78,15 +78,15 @@ void grid::SGS_AddEMF_nonlinear_compressive(float **EMF) {
 
 
     // the combined prefactor
-    float CDeltaSqr = 1./12. * SGScoeffNLemfCompr * POW(SGSFilterWidth,2.) *
+    Real CDeltaSqr = 1./12. * SGScoeffNLemfCompr * POW(SGSFilterWidth,2.) *
         POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
     int igrid, ip1, im1, jp1, jm1, kp1, km1;
-    float facX = 1. / (2. * CellWidth[0][0]);
-    float facY = 1. / (2. * CellWidth[1][0]);
-    float facZ = 1. / (2. * CellWidth[2][0]);
+    Real facX = 1. / (2. * CellWidth[0][0]);
+    Real facY = 1. / (2. * CellWidth[1][0]);
+    Real facZ = 1. / (2. * CellWidth[2][0]);
     // partial derivatives of ln(rho)
-    float lnRhod[MAX_DIMENSION];
+    Real lnRhod[MAX_DIMENSION];
 
     for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
         for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
@@ -135,7 +135,7 @@ void grid::SGS_AddEMF_nonlinear_compressive(float **EMF) {
  *
  * See equation (23) and (13) in Grete2016a for details (such as coefficient values)
  */
-void grid::SGS_AddEMF_eddy_resistivity(float **EMF) {
+void grid::SGS_AddEMF_eddy_resistivity(Real **EMF) {
     if (debug1)
         enzo::print("[{}] grid::SGS_AddEMF_eddy_resistivity start\n", MyProcessorNumber);
 
@@ -144,7 +144,7 @@ void grid::SGS_AddEMF_eddy_resistivity(float **EMF) {
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
             TENum, B1Num, B2Num, B3Num, PhiNum);
 
-    float* rho; 
+    Real* rho; 
     // if an explicit filter should be used
     // (at this point the fields are already filtered, 
     // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
@@ -169,13 +169,13 @@ void grid::SGS_AddEMF_eddy_resistivity(float **EMF) {
 
 
     // the combined prefactor
-    float MinusCDeltaSqr = -SGScoeffERS2M2Star * POW(SGSFilterWidth,2.) *
+    Real MinusCDeltaSqr = -SGScoeffERS2M2Star * POW(SGSFilterWidth,2.) *
         POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
     int igrid;
 
-    float traceSthird, traceMthird;
-    float sqrtS2StarplusM2overRho;
+    Real traceSthird, traceMthird;
+    Real sqrtS2StarplusM2overRho;
 
     for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
         for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
@@ -220,7 +220,7 @@ void grid::SGS_AddEMF_eddy_resistivity(float **EMF) {
  *
  * See equation (32) in Grete2016a for details (such as coefficient values)
  */
-void grid::SGS_AddEMF_scale_similarity(float **EMF) {
+void grid::SGS_AddEMF_scale_similarity(Real **EMF) {
     if (debug1)
         enzo::print("[{}] grid::SGS_AddEMF_scale_similarity start\n", MyProcessorNumber);
 
@@ -263,7 +263,7 @@ void grid::SGS_AddEMF_scale_similarity(float **EMF) {
  * Finally, the curl of the EMF is added to the dU vector used by
  * the MUSCL framework in hydro_rk/Grid_MHDSourceTerms.C 
  */
-int grid::SGS_AddEMFTerms(float **dU) {
+int grid::SGS_AddEMFTerms(Real **dU) {
     if (ProcessorNumber != MyProcessorNumber) {
         return SUCCESS;
     }
@@ -280,14 +280,14 @@ int grid::SGS_AddEMFTerms(float **dU) {
             TENum, B1Num, B2Num, B3Num, PhiNum);
 
     int size = 1;
-    float *EMF[MAX_DIMENSION];
+    Real *EMF[MAX_DIMENSION];
 
     for (int dim = 0; dim < MAX_DIMENSION; dim++) {
         size *= GridDimension[dim];
     }
 
     for (int dim = 0; dim < MAX_DIMENSION; dim++) {
-        EMF[dim] = new float[size];
+        EMF[dim] = new Real[size];
         for (int i = 0; i < size; i++)
             EMF[dim][i] = 0.;
     }
@@ -306,11 +306,11 @@ int grid::SGS_AddEMFTerms(float **dU) {
 
     int n = 0;
     int igrid, ip1, im1, jp1, jm1, kp1, km1;
-    float BxIncr = 0., ByIncr = 0., BzIncr = 0., EtotIncr = 0.;
+    Real BxIncr = 0., ByIncr = 0., BzIncr = 0., EtotIncr = 0.;
 
-    float facX = 1. / (2. * CellWidth[0][0]);
-    float facY = 1. / (2. * CellWidth[1][0]);
-    float facZ = 1. / (2. * CellWidth[2][0]);
+    Real facX = 1. / (2. * CellWidth[0][0]);
+    Real facY = 1. / (2. * CellWidth[1][0]);
+    Real facZ = 1. / (2. * CellWidth[2][0]);
 
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)

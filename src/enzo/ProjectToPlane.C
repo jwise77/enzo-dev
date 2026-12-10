@@ -38,7 +38,7 @@ void my_exit(int status);
 // function prototypes
  
 int  WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 int  DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
 int  CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
 			 LevelHierarchyEntry *LevelArray[], int level);
@@ -61,7 +61,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
   int i, j, dim, field, level, size = 1;
   int ProjectDim[MAX_DIMENSION];
-  float *ProjectedField[NUMBER_OF_PROJECTED_FIELDS], TempCellWidth;
+  Real *ProjectedField[NUMBER_OF_PROJECTED_FIELDS], TempCellWidth;
   FLOAT ProjectLeft[MAX_DIMENSION], ProjectRight[MAX_DIMENSION];
  
   FILE *log_fptr;
@@ -150,7 +150,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
        indexes. */
  
     TempCellWidth = (DomainRightEdge[dim] - DomainLeftEdge[dim])/
-      float(MetaData.TopGridDims[dim]*TotalRefineBy);
+      Real(MetaData.TopGridDims[dim]*TotalRefineBy);
  
     if (ProjectStartCoordinate[dim] != FLOAT_UNDEFINED)
       ProjectStart[dim] = nlongint((ProjectStartCoordinate[dim] -
@@ -204,7 +204,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
   char line[MAX_LINE_LENGTH],
     XrayTableFileName[MAX_LINE_LENGTH] = "lookup_metal0.3.data";
-  float XrayLowerCutoffkeV = 0.5, XrayUpperCutoffkeV = 2.5;
+  Real XrayLowerCutoffkeV = 0.5, XrayUpperCutoffkeV = 2.5;
   int XrayUseLookupTable = FALSE;
  
   if ((fptr = fopen("ProjectionParameters", "r")) != NULL) {
@@ -224,7 +224,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
   for (field = 0; field < NUMBER_OF_PROJECTED_FIELDS; field++) {
  
-    ProjectedField[field] = new float[size];
+    ProjectedField[field] = new Real[size];
  
     for (i = 0; i < size; i++)
       ProjectedField[field][i] = 0;
@@ -373,8 +373,8 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
       for (j = 0; j < ProjectDim[dim]; j++)
 	float_temp[j] = float32(ProjectLeft[dim] +
-	  (float(j)+0.5) * (ProjectRight[dim]-ProjectLeft[dim]) /
-	    float(ProjectDim[dim]));
+	  (Real(j)+0.5) * (ProjectRight[dim]-ProjectLeft[dim]) /
+	    Real(ProjectDim[dim]));
  
       delete [] float_temp;
     }

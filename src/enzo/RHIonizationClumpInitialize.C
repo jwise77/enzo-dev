@@ -77,23 +77,23 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
   //  6. initial fraction HII
   //  7. Number of chemical species
   //  8. mesh spacing
-  float RadHydroX0Velocity           = 0.0;
-  float RadHydroX1Velocity           = 0.0;
-  float RadHydroX2Velocity           = 0.0;
-  float RadHydroNumDensityIn         = 0.04;
-  float RadHydroNumDensityOut        = 0.0002;
-  float RadHydroTemperatureIn        = 40.0;     // K
-  float RadHydroTemperatureOut       = 8000.0;   // K
-  float RadHydroRadiationEnergy      = 1.0e-20;  // erg/cm^3
-  float RadHydroHydrogenMassFraction = 1.0;
-  float RadHydroInitialFractionHII   = 0.0;
-  float RadHydroInitialFractionHeII  = 0.0;
-  float RadHydroInitialFractionHeIII = 0.0;
+  Real RadHydroX0Velocity           = 0.0;
+  Real RadHydroX1Velocity           = 0.0;
+  Real RadHydroX2Velocity           = 0.0;
+  Real RadHydroNumDensityIn         = 0.04;
+  Real RadHydroNumDensityOut        = 0.0002;
+  Real RadHydroTemperatureIn        = 40.0;     // K
+  Real RadHydroTemperatureOut       = 8000.0;   // K
+  Real RadHydroRadiationEnergy      = 1.0e-20;  // erg/cm^3
+  Real RadHydroHydrogenMassFraction = 1.0;
+  Real RadHydroInitialFractionHII   = 0.0;
+  Real RadHydroInitialFractionHeII  = 0.0;
+  Real RadHydroInitialFractionHeIII = 0.0;
   int   RadHydroChemistry            = 1;
-  float ClumpCenterX                 = 5.0;  // normalized units
-  float ClumpCenterY                 = 3.3;
-  float ClumpCenterZ                 = 3.3;
-  float ClumpRadius                  = 0.8;
+  Real ClumpCenterX                 = 5.0;  // normalized units
+  Real ClumpCenterY                 = 3.3;
+  Real ClumpCenterZ                 = 3.3;
+  Real ClumpRadius                  = 0.8;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
@@ -140,7 +140,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
   // if temperature specified and not internal energy, perform conversion here
   RadHydroTemperatureIn  = max(RadHydroTemperatureIn, MIN_TEMP); // enforce minimum
   RadHydroTemperatureOut = max(RadHydroTemperatureOut,MIN_TEMP); // enforce minimum
-  float nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu;
+  Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu;
   if (RadHydroChemistry == 0) 
     mu = DEFAULT_MU;
   else if (RadHydroChemistry == 1) {
@@ -167,8 +167,8 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
     return FAIL;	
   }
   // compute the internal energy
-  float RadHydroIEnergyIn  = kboltz*RadHydroTemperatureIn/mu/mh/(Gamma-1.0);
-  float RadHydroIEnergyOut = kboltz*RadHydroTemperatureOut/mu/mh/(Gamma-1.0);
+  Real RadHydroIEnergyIn  = kboltz*RadHydroTemperatureIn/mu/mh/(Gamma-1.0);
+  Real RadHydroIEnergyOut = kboltz*RadHydroTemperatureOut/mu/mh/(Gamma-1.0);
 
   // set up the grid(s) on this level
   HierarchyEntry *Temp = &TopGrid;

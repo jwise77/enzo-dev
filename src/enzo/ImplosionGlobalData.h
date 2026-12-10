@@ -19,12 +19,12 @@
 
 /* Density, pressure and velocity of the surrounding state. */
 
-IMPLOSION_EXTERN float ImplosionDensity;
-IMPLOSION_EXTERN float ImplosionTotalEnergy;
+IMPLOSION_EXTERN Real ImplosionDensity;
+IMPLOSION_EXTERN Real ImplosionTotalEnergy;
 
 /* Density and pressure of the "diamond" state. */
 
-IMPLOSION_EXTERN float ImplosionDiamondDensity;
-IMPLOSION_EXTERN float ImplosionDiamondTotalEnergy;
+IMPLOSION_EXTERN Real ImplosionDiamondDensity;
+IMPLOSION_EXTERN Real ImplosionDiamondTotalEnergy;
 
  

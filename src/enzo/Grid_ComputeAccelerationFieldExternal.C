@@ -34,9 +34,9 @@
  
 /* function prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-       	      float *TemperatureUnits, float *TimeUnits,
-       	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+       	      Real *TemperatureUnits, Real *TimeUnits,
+       	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
@@ -64,7 +64,7 @@ int grid::ComputeAccelerationFieldExternal()
  
   if (AccelerationField[0] == NULL) {
     for (dim = 0; dim < GridRank; dim++) {
-      AccelerationField[dim] = new float[size];
+      AccelerationField[dim] = new Real[size];
       for (i = 0; i < size; i++)
         AccelerationField[dim][i] = 0;
 
@@ -86,7 +86,7 @@ int grid::ComputeAccelerationFieldExternal()
      actually a mass in code units (that needs to be converted to CGS).  If this
      problem type is used, make this conversion.  Otherwise, don't worry about it. */
   double MassUnitsDouble;
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
     VelocityUnits = 1, AccelUnits = 1;
   double MassUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -375,7 +375,7 @@ int grid::ComputeAccelerationFieldExternal()
     DMDens = DiskGravityDarkMatterDensity;
 
     /* Compute adot/a at time = t+1/2dt (time-centered). */
-    float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+    Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
           VelocityUnits=1, AccelUnits=1;
     double MassUnits=1;
 
@@ -588,7 +588,7 @@ int grid::ComputeAccelerationFieldExternal()
     double rs = rvir / c;
     double Mvir = 4.0*pi*rhoc*POW(rs,3)*(log(1.0+c)-c/(1.0+c));
     
-    float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
+    Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
       TimeUnits = 1.0, VelocityUnits = 1.0;
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	     &TimeUnits, &VelocityUnits, &MassUnits, Time);
@@ -692,7 +692,7 @@ int grid::ComputeAccelerationFieldExternal()
 	size1 *= GravitatingMassFieldDimension[dim];
 
       /* Array for storying the external potential field */
-      float *expotential = new float[size1];
+      Real *expotential = new Real[size1];
       for (i = 0; i < size1; i++)
 	expotential[i] = 0.0;
 
@@ -702,12 +702,12 @@ int grid::ComputeAccelerationFieldExternal()
 	return FAIL;
       }
 
-      float *accel_field[MAX_DIMENSION];
+      Real *accel_field[MAX_DIMENSION];
 
       if (NumberOfBaryonFields > 0) {
     
 	for (dim = 0; dim < GridRank; dim++)
-	  accel_field[dim] = new float[size];   
+	  accel_field[dim] = new Real[size];   
 
 	if (this->ComputeAccelerationsFromExternalPotential(
 		  (HydroMethod == Zeus_Hydro) ? ZEUS_GRIDS : GRIDS, 
@@ -730,7 +730,7 @@ int grid::ComputeAccelerationFieldExternal()
       if (NumberOfParticles > 0) {
 
 	for (dim = 0; dim < GridRank; dim++)
-          accel_field[dim] = new float[NumberOfParticles];
+          accel_field[dim] = new Real[NumberOfParticles];
 
 	if (this->ComputeAccelerationsFromExternalPotential(PARTICLES, 
 				  expotential, accel_field) == FAIL) {
@@ -775,7 +775,7 @@ int grid::ComputeAccelerationFieldExternal()
  
       /* Set constant for this dimension. */
  
-      float Constant = 0.0;
+      Real Constant = 0.0;
       if (dim == UniformGravityDirection)
 	Constant = UniformGravityConstant;
 	

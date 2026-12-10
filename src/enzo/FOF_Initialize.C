@@ -41,9 +41,9 @@
 
 /************************************************************************/
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int SysMkdir (const char *startDir, const char *directory);
 
@@ -66,7 +66,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Get enzo units */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, 
+  Real TemperatureUnits, DensityUnits, LengthUnits, 
     VelocityUnits, TimeUnits;
   double MassUnits=1;
 
@@ -109,7 +109,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   // length for potential computation.  Be careful about nested grid
   // simulations.
 
-  float StaticRegionCellWidth[MAX_STATIC_REGIONS+1];
+  Real StaticRegionCellWidth[MAX_STATIC_REGIONS+1];
   int i, level, FinestStaticLevel = 0;
   LevelHierarchyEntry *Temp;
   

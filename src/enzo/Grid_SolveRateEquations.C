@@ -31,32 +31,32 @@
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int FindField(int f, int farray[], int n);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int RadiationFieldCalculateRates(FLOAT Time);
 extern "C" void FORTRAN_NAME(solve_rate)(
-	float *de, float *HI, float *HII, float *HeI, float *HeII,
-	   float *HeIII, float *tgas, float *dens,
+	Real *de, Real *HI, Real *HII, Real *HeI, Real *HeII,
+	   Real *HeIII, Real *tgas, Real *dens,
 	int *in, int *jn, int *kn, int *nratec, int *iuse_hm,
 	int *is, int *js, int *ks, int *ie, int *je, int *ke,
-	float *dt, float *aye, float *temstart, float *temend,
-	float *uaye, float *utim, float *urho, float *uxyz,
-           float *fh, float *dtoh,
-	float *k1a, float *k2a, float *k3a, float *k4a, float *k5a,
-	   float *k6a, float *k7a, float *k8a, float *k9a, float *k10a,
-	float *k11a, float *k12a, float *k13a, float *k13dda, float *k14a,
-           float *k15a,
-        float *k16a, float *k17a, float *k18a, float *k19a, float *k22a,
-	float *k24, float *k25, float *k26, float *k27, float *k28, float *k29,
-	   float *k30, float *k31,
-	float *k50a, float *k51a, float *k52a, float *k53a, float *k54a,
-	   float *k55a, float *k56a,
-	float *HM, float *H2I, float *H2II, float *DI, float *DII, float *HDI,
-	int *iradshield, float *avgsigh, float *avgsighe, float *avgsighe2,
-	int *iradfield, float *piHI, float *piHeI,
-	int *iradtrans, int *irt_honly, float *kphHI, float *kphHeI, 
-	float *kphHeII, float *kdissH2I);
+	Real *dt, Real *aye, Real *temstart, Real *temend,
+	Real *uaye, Real *utim, Real *urho, Real *uxyz,
+           Real *fh, Real *dtoh,
+	Real *k1a, Real *k2a, Real *k3a, Real *k4a, Real *k5a,
+	   Real *k6a, Real *k7a, Real *k8a, Real *k9a, Real *k10a,
+	Real *k11a, Real *k12a, Real *k13a, Real *k13dda, Real *k14a,
+           Real *k15a,
+        Real *k16a, Real *k17a, Real *k18a, Real *k19a, Real *k22a,
+	Real *k24, Real *k25, Real *k26, Real *k27, Real *k28, Real *k29,
+	   Real *k30, Real *k31,
+	Real *k50a, Real *k51a, Real *k52a, Real *k53a, Real *k54a,
+	   Real *k55a, Real *k56a,
+	Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI,
+	int *iradshield, Real *avgsigh, Real *avgsighe, Real *avgsighe2,
+	int *iradfield, Real *piHI, Real *piHeI,
+	int *iradtrans, int *irt_honly, Real *kphHI, Real *kphHeI, 
+	Real *kphHeII, Real *kdissH2I);
  
  
 int grid::SolveRateEquations()
@@ -109,7 +109,7 @@ int grid::SolveRateEquations()
  
   /* If using cosmology, compute the expansion factor and get units. */
  
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -127,7 +127,7 @@ int grid::SolveRateEquations()
     aUnits = 1.0/(1.0 + InitialRedshift);
  
   }
-  float afloat = float(a);
+  Real afloat = Real(a);
  
   /* Calculate the rates due to the radiation field. */
  
@@ -142,18 +142,18 @@ int grid::SolveRateEquations()
      (the factor of a^3 comes from cancelling a factor of 1/a^3 in
       multi_cool.src) */
  
-  float ToCGS = double(DensityUnits)*a*a*a/double(mh);
-  float HIShieldFactor = RadiationData.HIAveragePhotoionizationCrossSection *
+  Real ToCGS = double(DensityUnits)*a*a*a/double(mh);
+  Real HIShieldFactor = RadiationData.HIAveragePhotoionizationCrossSection *
                    double(LengthUnits) * CellWidth[0][0] * ToCGS;
-  float HeIShieldFactor = RadiationData.HeIAveragePhotoionizationCrossSection*
+  Real HeIShieldFactor = RadiationData.HeIAveragePhotoionizationCrossSection*
                     double(LengthUnits) * CellWidth[0][0] * ToCGS;
-  float HeIIShieldFactor = RadiationData.HeIIAveragePhotoionizationCrossSection *
+  Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoionizationCrossSection *
                      double(LengthUnits) * CellWidth[0][0] * ToCGS;
  
   /* Allocate space for the temperature and compute it. */
  
   int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
 

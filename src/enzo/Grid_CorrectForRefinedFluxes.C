@@ -82,9 +82,9 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
   int CorrectLeftBaryonField, CorrectRightBaryonField;
   //For correction of the Parent Grid (this grid) boundary flux.
   int CorrectLeftBoundaryFlux, CorrectRightBoundaryFlux;
-  float CorrectionAmountLeft = 0.0, CorrectionAmountRight = 0.0;
+  Real CorrectionAmountLeft = 0.0, CorrectionAmountRight = 0.0;
   //Floor for colour fields, the same as min_color in euler.F
-  const float min_color = 1e-5*tiny_number;
+  const Real min_color = 1e-5*tiny_number;
  
   long_int GlobalDim;
  
@@ -790,7 +790,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	     energy in corrected faces. */
 	
 	  if (DualEnergyFormalism == TRUE){
-	    float B2 = 0.0;
+	    Real B2 = 0.0;
 	    for (k = Start[2]; k <= End[2]; k++)
 	      for (j = Start[1]; j <= End[1]; j++) {
 		i1 = (k*GridDimension[1] + j)*GridDimension[0] + Start[0];

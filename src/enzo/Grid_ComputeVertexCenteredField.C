@@ -52,7 +52,7 @@ int grid::ComputeVertexCenteredField(int Num)
   for (dim = 0; dim < GridRank; dim++)
     size *= GridEndIndex[dim]-GridStartIndex[dim]+2 ;
 
-  InterpolatedField[Num] = new float[size];
+  InterpolatedField[Num] = new Real[size];
 
   int ci = 0;
   int vi[8];
@@ -91,15 +91,15 @@ int grid::ComputeVertexCenteredField(int Num)
 
 /***********************************************************************/
 
-float grid::ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, 
-				     float mx, float my, float mz)
+Real grid::ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, 
+				     Real mx, Real my, Real mz)
 {
 
   if (InterpolatedField[Num] == NULL)
 
     return FLOAT_UNDEFINED;
 
-  float *vc = InterpolatedField[Num];
+  Real *vc = InterpolatedField[Num];
   int index, vi[8];
   index = VCGRIDINDEX(vci,vcj,vck);
   this->NeighborVertexIndices(index, vi);

@@ -22,7 +22,7 @@ class GalaxyParticleGrid : private grid {
 FLOAT calc_dist2(FLOAT x1, FLOAT y1, FLOAT z1,
     FLOAT x2, FLOAT y2, FLOAT z2, FLOAT period[])
 {
-    float part_dist2, xdist, ydist, zdist;
+    Real part_dist2, xdist, ydist, zdist;
     // Periodicity
     xdist = fabs(x1 - x2);
     xdist = min(xdist, period[0] - xdist);
@@ -65,7 +65,7 @@ int ActiveParticleType_GalaxyParticle::InitializeParticleType(void)
   AttributeVector &ah = ap::AttributeHandlers;
   ActiveParticleType::SetupBaseParticleAttributes(ah);
 
-  ah.push_back(new Handler<ap, float, &ap::Radius>("Radius"));
+  ah.push_back(new Handler<ap, Real, &ap::Radius>("Radius"));
   ah.push_back(new Handler<ap, int, &ap::initialized>("initialized"));
 
   return SUCCESS;
@@ -93,7 +93,7 @@ int ActiveParticleType_GalaxyParticle::EvaluateFormation
     return SUCCESS;
   }
 
-  float x = 0.0, y = 0.0, z = 0.0, dens = 0.0, radius = 0.0, vx = 0.0, vy = 0.0, vz = 0.0;
+  Real x = 0.0, y = 0.0, z = 0.0, dens = 0.0, radius = 0.0, vx = 0.0, vy = 0.0, vz = 0.0;
 
   GalaxyParticleGrid *thisGrid =
     static_cast<GalaxyParticleGrid *>(thisgrid_orig);
@@ -405,7 +405,7 @@ int ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(int nParticles,
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_GalaxyParticle::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_GalaxyParticle::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }

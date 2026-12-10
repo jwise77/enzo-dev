@@ -84,11 +84,11 @@ grid *EnzoProblemType::CreateNewUniformGrid(
                 grid *ParentGrid,
                 int Rank, int Dimensions[],
                 FLOAT LeftEdge[], FLOAT RightEdge[], int NumParticles,
-                float UniformDensity,
-				float UniformTotalEnergy,
-				float UniformInternalEnergy,
-				float UniformVelocity[], 
-				float UniformBField[])
+                Real UniformDensity,
+				Real UniformTotalEnergy,
+				Real UniformInternalEnergy,
+				Real UniformVelocity[], 
+				Real UniformBField[])
 {
     grid *grid_data = new grid;
     grid_data->InheritProperties(ParentGrid);
@@ -105,11 +105,11 @@ grid *EnzoProblemType::CreateNewUniformGrid(
 
 int EnzoProblemType::InitializeUniformGrid(
                 grid *tg,
-                float UniformDensity,
-				float UniformTotalEnergy,
-				float UniformInternalEnergy,
-				float UniformVelocity[], 
-				float UniformBField[])
+                Real UniformDensity,
+				Real UniformTotalEnergy,
+				Real UniformInternalEnergy,
+				Real UniformVelocity[], 
+				Real UniformBField[])
 {
   /* declarations */
  
@@ -364,7 +364,7 @@ int EnzoProblemType::InitializeUniformGrid(
 
         // simon glover chemistry stuff
     if(TestProblemData.GloverChemistryModel){
-      float tempHM, tempH2II;
+      Real tempHM, tempH2II;
 
       GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 

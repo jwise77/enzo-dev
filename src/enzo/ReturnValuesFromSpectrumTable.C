@@ -36,9 +36,9 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-FLOAT FindCrossSection(int type, float energy);
+FLOAT FindCrossSection(int type, Real energy);
 
-float ReturnValuesFromSpectrumTable(float ColumnDensity, float dColumnDensity, 
+Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, 
 				    int mode)
 {
 
@@ -47,9 +47,9 @@ float ReturnValuesFromSpectrumTable(float ColumnDensity, float dColumnDensity,
   }
     
   int index_in, index_out;
-  float frac_in = 0.0, frac_out = 0.0, photon_fraction = 0.0, mean_energy;
-  float change, tau;
-  float logC_start, logC_end, logC_step, logC_in, logC_out;
+  Real frac_in = 0.0, frac_out = 0.0, photon_fraction = 0.0, mean_energy;
+  Real change, tau;
+  Real logC_start, logC_end, logC_step, logC_in, logC_out;
   FLOAT pseudo_CrossSection;
 
   int nbins  = RadiativeTransferSpectrumTable.NumberOfColumnDensityBins;
@@ -133,7 +133,7 @@ float ReturnValuesFromSpectrumTable(float ColumnDensity, float dColumnDensity,
 
     // optical depth of ray segment (by HI, note that dColumnDensity already has LengthUnits in it)
 
-    float tau = dColumnDensity * FindCrossSection(0, mean_energy);
+    Real tau = dColumnDensity * FindCrossSection(0, mean_energy);
   
     // calculate the fraction of photons absorbed at this column density
     if (tau > 2.e1) 

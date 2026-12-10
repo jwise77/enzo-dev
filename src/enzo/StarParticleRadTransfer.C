@@ -32,9 +32,9 @@
 
 #define NO_MEAN_ENERGY
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 void DeleteGlobalRadiationSources(void);
 
@@ -48,7 +48,7 @@ int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
 
   int j, nbins;
   double Q[MAX_ENERGY_BINS], QTotal;
-  float energies[MAX_ENERGY_BINS];
+  Real energies[MAX_ENERGY_BINS];
   Star *cstar;
 
   /* If sources exist, delete them */
@@ -65,7 +65,7 @@ int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
   /* Retrieve the units */
 
   //FLOAT Time = LevelArray[level]->GridData->ReturnTime();
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, PhotonTime);
@@ -74,7 +74,7 @@ int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
   double LConv = (double) TimeUnits / pow(LengthUnits,3);
 
   // Convert to years
-  float TimeInYears = yr_s / TimeUnits;
+  Real TimeInYears = yr_s / TimeUnits;
 
   for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
 
@@ -103,7 +103,7 @@ int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
 
       /* (TODO) If requested, calculate ramping time for the luminosity */
 
-      float ramptime = 0.0;   // zero for no ramp
+      Real ramptime = 0.0;   // zero for no ramp
       if (cstar->ReturnType() == PopII) {
 	if (StarClusterUnresolvedModel) {  // Cen & Ostriker
 	  ramptime = cstar->ReturnLifetime();
@@ -124,8 +124,8 @@ int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
       RadSource->Luminosity     = QTotal * LConv;
       RadSource->RampTime       = ramptime;
       RadSource->EnergyBins     = nbins;
-      RadSource->Energy         = new float[nbins];
-      RadSource->SED            = new float[nbins];
+      RadSource->Energy         = new Real[nbins];
+      RadSource->SED            = new Real[nbins];
       if (RadiativeTransferOpticallyThinH2)
 	RadSource->LWLuminosity = Q[3] * LConv;
       else

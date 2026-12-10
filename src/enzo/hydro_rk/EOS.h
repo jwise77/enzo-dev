@@ -1,9 +1,9 @@
 void my_exit(int status);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
-inline void EOS(float &p, float &rho, float &e, float &h, float &cs, float &dpdrho,
-	       float &dpde, int eostype, int mode)
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
+inline void EOS(Real &p, Real &rho, Real &e, Real &h, Real &cs, Real &dpdrho,
+	       Real &dpde, int eostype, int mode)
   /* 
      eostype: 
        0: ideal gas
@@ -24,7 +24,7 @@ inline void EOS(float &p, float &rho, float &e, float &h, float &cs, float &dpdr
   */
 {
 
-  float poverrho = 0.0;
+  Real poverrho = 0.0;
 
   if (eostype == 0) {
     
@@ -44,7 +44,7 @@ inline void EOS(float &p, float &rho, float &e, float &h, float &cs, float &dpdr
   }
 
   if (eostype == 1) {
-    float lenu, denu, tu, velu, tempu;
+    Real lenu, denu, tu, velu, tempu;
     GetUnits(&denu, &lenu, &tempu, &tu, &velu, 1);
     double c_s = EOSSoundSpeed;
     double rho_cr = EOSCriticalDensity;
@@ -61,7 +61,7 @@ inline void EOS(float &p, float &rho, float &e, float &h, float &cs, float &dpdr
   }
 
   if (eostype == 2) {
-    float lenu, denu, tu, velu, tempu;
+    Real lenu, denu, tu, velu, tempu;
     GetUnits(&denu, &lenu, &tempu, &tu, &velu, 1);
     double c_s = EOSSoundSpeed;
     double rho_cr = EOSCriticalDensity;
@@ -120,7 +120,7 @@ inline void EOS(float &p, float &rho, float &e, float &h, float &cs, float &dpdr
   }
 
   if (eostype == 6) {
-    float lenu, denu, tu, velu, tempu;
+    Real lenu, denu, tu, velu, tempu;
     GetUnits(&denu, &lenu, &tempu, &tu, &velu, 1);
     double rho_cr = EOSCriticalDensity;
     //    c_s /= velu;
@@ -149,7 +149,7 @@ inline void EOS(float &p, float &rho, float &e, float &h, float &cs, float &dpdr
     if (mode == 2) {
         my_exit(EXIT_FAILURE);
     }
-    float lenu, denu, tu, velu, tempu;
+    Real lenu, denu, tu, velu, tempu;
     GetUnits(&denu, &lenu, &tempu, &tu, &velu, 1);
     double rho_cr = 1e-15;
     double new_gamma = 0.0;

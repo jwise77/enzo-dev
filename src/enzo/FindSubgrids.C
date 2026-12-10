@@ -39,7 +39,7 @@ int FindSubgrids(HierarchyEntry *Grid, int level, int &TotalFlaggedCells,
   /* declarations */
 #ifdef MPI_INSTRUMENTATION
   int GridMemory,NumberOfCells,CellsTotal,Particles;
-  float AxialRatio, GridVolume;
+  Real AxialRatio, GridVolume;
 #endif /* MPI_INSTRUMENTATION */
   int NumberOfFlaggedCells = INT_UNDEFINED, i;
   grid *CurrentGrid = Grid->GridData;
@@ -103,7 +103,7 @@ int FindSubgrids(HierarchyEntry *Grid, int level, int &TotalFlaggedCells,
   Grid->GridData->CollectGridInformation
     (GridMemory,GridVolume, NumberOfCells,AxialRatio,CellsTotal, Particles);
   flagging_count ++;
-  flagging_pct += float(NumberOfFlaggedCells) / NumberOfCells;
+  flagging_pct += Real(NumberOfFlaggedCells) / NumberOfCells;
 #endif
  
   if (NumberOfFlaggedCells != 0) {

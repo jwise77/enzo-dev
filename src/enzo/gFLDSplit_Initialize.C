@@ -39,9 +39,9 @@ EXTERN char outfilename[];
 int InitializeRateData(FLOAT Time);
 int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Function prototypes
 int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
@@ -446,7 +446,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   // get the current units values (used to help set the time step size)
   double MassUnits;
-  float TempUnits;
+  Real TempUnits;
   DenUnits=LenUnits=TempUnits=MassUnits=TimeUnits=VelUnits=aUnits=1.0;
   if (GetUnits(&DenUnits, &LenUnits, &TempUnits, 
 	       &TimeUnits, &VelUnits, &MassUnits, MetaData.Time) == FAIL) 
@@ -485,7 +485,7 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     dx[dim] = (EdgeVals[dim][1]-EdgeVals[dim][0])/LocDims[dim];
 
   // compute global index information for this subdomain
-  float fCellsLeft;
+  Real fCellsLeft;
   for (dim=0; dim<rank; dim++) {
 
     // the global indexing is easy if we're at the left edge
@@ -552,10 +552,10 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   // set up vectors for temporary storage and Jacobian components
   sol  = U0->clone();
   extsrc = U0->clone();
-  FluidEnergyCorrection = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  OpacityE = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  Temperature = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  Temperature0 = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  FluidEnergyCorrection = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  OpacityE = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  Temperature = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  Temperature0 = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
 
 
 //   if (debug)  printf("  Initialize: setting up CoolData object\n");
@@ -569,12 +569,12 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   // if performing chemistry in this module, un-scale rates for use 
   // within RadHydro solver (handles its own units) 
   if (RadiativeCooling == 0) {
-    float tbase1 = TimeUnits;
-    float xbase1 = LenUnits/(a*aUnits);
-    float dbase1 = DenUnits*a*a*a*aUnits*aUnits*aUnits;
-    float kunit  = (aUnits*aUnits*aUnits*mh) / (dbase1*tbase1);
-    float kunit_3bdy  = kunit * (aUnits*aUnits*aUnits*mh) / dbase1;
-    float coolunit = (aUnits*aUnits*aUnits*aUnits*aUnits*xbase1*xbase1*mh*mh) 
+    Real tbase1 = TimeUnits;
+    Real xbase1 = LenUnits/(a*aUnits);
+    Real dbase1 = DenUnits*a*a*a*aUnits*aUnits*aUnits;
+    Real kunit  = (aUnits*aUnits*aUnits*mh) / (dbase1*tbase1);
+    Real kunit_3bdy  = kunit * (aUnits*aUnits*aUnits*mh) / dbase1;
+    Real coolunit = (aUnits*aUnits*aUnits*aUnits*aUnits*xbase1*xbase1*mh*mh) 
                      / (tbase1*tbase1*tbase1*dbase1);
     for (i=0; i<CoolData.NumberOfTemperatureBins; i++) {
       RateData.k1[i]      *= kunit;
@@ -637,9 +637,9 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 #ifdef USE_HYPRE
 
 #ifdef USE_MPI
-  float stime = MPI_Wtime();
+  Real stime = MPI_Wtime();
 #else
-  float stime = 0.0;
+  Real stime = 0.0;
 #endif
   // initialize HYPRE stuff
   //    initialize the diagnostic information
@@ -736,9 +736,9 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   HYPRE_StructVectorInitialize(solvec);
 
 #ifdef USE_MPI
-  float ftime = MPI_Wtime();
+  Real ftime = MPI_Wtime();
 #else
-  float ftime = 0.0;
+  Real ftime = 0.0;
 #endif
   HYPREtime += ftime-stime;
 
@@ -782,8 +782,8 @@ int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   ////////////////////////////////
   // set up the boundary conditions on the radiation field, 
   // depending on the ProblemType
-  float ZERO = 0.0;
-  float ONE  = 1.0;
+  Real ZERO = 0.0;
+  Real ONE  = 1.0;
   fptr = NULL;
 
   // set boundary conditions based on problem type

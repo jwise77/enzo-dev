@@ -39,9 +39,9 @@
 /* function prototypes */
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
  
@@ -64,7 +64,7 @@ int WriteTracerParticleData(char *basename, int dumpnumber,
   /* Compute redshift and units. */
  
   FLOAT a = 1, dadt, Redshift = 0;
-  float DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
     TemperatureUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, WriteTime) == FAIL) {
@@ -101,14 +101,14 @@ int WriteTracerParticleData(char *basename, int dumpnumber,
            This is currently either 2 + simulation dimensionality (density and temperature
 	   plus position), or 2 + 2*simulation dimensionality (as before, but with velocity).  */
  
-  float float_temp = float(WriteTime);  // convert from FLOAT to float
-  fwrite((void*) &float_temp, sizeof(float), 1, fptr);
-  float_temp = float(Redshift);
-  fwrite((void*) &float_temp, sizeof(float), 1, fptr);
-  fwrite((void*) &TimeUnits, sizeof(float), 1, fptr);
-  fwrite((void*) &LengthUnits, sizeof(float), 1, fptr);
-  fwrite((void*) &DensityUnits, sizeof(float), 1, fptr);
-  fwrite((void*) &VelocityUnits, sizeof(float), 1, fptr);
+  Real float_temp = Real(WriteTime);  // convert from FLOAT to float
+  fwrite((void*) &float_temp, sizeof(Real), 1, fptr);
+  float_temp = Real(Redshift);
+  fwrite((void*) &float_temp, sizeof(Real), 1, fptr);
+  fwrite((void*) &TimeUnits, sizeof(Real), 1, fptr);
+  fwrite((void*) &LengthUnits, sizeof(Real), 1, fptr);
+  fwrite((void*) &DensityUnits, sizeof(Real), 1, fptr);
+  fwrite((void*) &VelocityUnits, sizeof(Real), 1, fptr);
 
   int int_temp;
   

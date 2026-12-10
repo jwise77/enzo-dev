@@ -24,7 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::PrepareRandomForcingNormalization(float * GlobVal, int GlobNum)
+int grid::PrepareRandomForcingNormalization(Real * GlobVal, int GlobNum)
 {
  
   /* Return if this doesn't concern us. */
@@ -46,7 +46,7 @@ int grid::PrepareRandomForcingNormalization(float * GlobVal, int GlobNum)
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
 

@@ -23,10 +23,10 @@
 #include "FSProb.h"
 #include "phys_constants.h"
 
-int FSProb::ComputeOpacityLW(float *H2Density)
+int FSProb::ComputeOpacityLW(Real *H2Density)
 {
 
-  const float H2ISigma = 3.71e-18;  // cm^-2
+  const Real H2ISigma = 3.71e-18;  // cm^-2
   double factor = H2ISigma * (DenUnits/mh);
 
   int i, dim, size;
@@ -37,7 +37,7 @@ int FSProb::ComputeOpacityLW(float *H2Density)
   for (dim = 0, size = 1; dim < rank; dim++)
     size *= ArrDims[dim];
 
-  float *opacity = kappa->GetData(0);
+  Real *opacity = kappa->GetData(0);
   for (i = 0; i < size; i++)
     opacity[i] = H2Density[i] * factor;
 

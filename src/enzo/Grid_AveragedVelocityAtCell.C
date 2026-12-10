@@ -21,16 +21,16 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-float* grid::AveragedVelocityAtCell(int index, int DensNum, int Vel1Num)
+Real* grid::AveragedVelocityAtCell(int index, int DensNum, int Vel1Num)
 {
 
   const int offset[] = {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
 
   int i, dim, indices[7];
-  float weight;
-  float *vel = new float[MAX_DIMENSION];
-  float *rho = BaryonField[DensNum];
-  float *allv[] = {BaryonField[Vel1Num], 
+  Real weight;
+  Real *vel = new Real[MAX_DIMENSION];
+  Real *rho = BaryonField[DensNum];
+  Real *allv[] = {BaryonField[Vel1Num], 
 		   BaryonField[Vel1Num+1], 
 		   BaryonField[Vel1Num+2]};
 

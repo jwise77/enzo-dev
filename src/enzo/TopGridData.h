@@ -36,15 +36,15 @@ struct TopGridData
   FLOAT StopTime;            // time to stop at
   int   StopCycle;           // timestep number to stop at
   int   StopSteps;           // stop after N steps (for heap fragmentation fix)
-  float StopCPUTime;         // Maximum CPU time to be used
+  Real StopCPUTime;         // Maximum CPU time to be used
 
   /* Time step limit */
-  float MaximumTopGridTimeStep; // limit the topgrid time step to be smaller than this
+  Real MaximumTopGridTimeStep; // limit the topgrid time step to be smaller than this
 
   /* Parameters governing when output is done. */
 
-  float TimeLastRestartDump;  // CPU time of the last restart dump (seconds)
-  float dtRestartDump;        // CPU time between restart dumps (0 = never)
+  Real TimeLastRestartDump;  // CPU time of the last restart dump (seconds)
+  Real dtRestartDump;        // CPU time between restart dumps (0 = never)
 
   FLOAT TimeLastDataDump;     // Problem time of the last data dump
   FLOAT dtDataDump;           // Problem time between data dumps (0 = never)
@@ -138,7 +138,7 @@ struct TopGridData
   /* Implicit solver data */
   char *RadHydroParameterFname;
   FLOAT FLDTime;
-  float dtFLD;
+  Real dtFLD;
 #endif
 
   /* Particle and Particle boundary data. (real one in ExternalBoundary). */
@@ -149,7 +149,7 @@ struct TopGridData
   /* Hydro Parameters.  
      These are here out of convenience, the real ones are in the grids. */
 
-  float  CourantSafetyNumber;                       // Hydro parameter
+  Real  CourantSafetyNumber;                       // Hydro parameter
   int    PPMFlatteningParameter;                    // PPM parameter
   int    PPMDiffusionParameter;                     // PPM parameter
   int    PPMSteepeningParameter;                    // PPM parameter
@@ -157,7 +157,7 @@ struct TopGridData
   AMRHDF5Writer AmiraGrid;
   int FirstTimestepAfterRestart;
   int MovieTimestepCounter;
-  float GlobalMaximumkphIfront;
+  Real GlobalMaximumkphIfront;
 
 };
 

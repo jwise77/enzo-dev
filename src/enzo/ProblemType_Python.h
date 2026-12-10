@@ -62,8 +62,8 @@ class ProblemType_Python : public EnzoProblemType
     virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr,
             HierarchyEntry &TopGrid, TopGridData &MetaData);
 
-    void SetField(PythonGrid *grid, int FieldIndex, float *data, int FieldType);
-    float* GetField(PythonGrid *grid, int FieldIndex);
+    void SetField(PythonGrid *grid, int FieldIndex, Real *data, int FieldType);
+    Real* GetField(PythonGrid *grid, int FieldIndex);
 
     void GetGridInformation(PythonGrid *grid,
         int ActiveDimensions[MAX_DIMENSION],

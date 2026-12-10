@@ -56,7 +56,7 @@ class NonlinearProblemABC : public virtual ImplicitProblemABC {
   // Problem-specific Linear solver function 
   //   solves ||J(u)*s - b|| to tolerance delta
   virtual int lsolve(EnzoVector *s, EnzoVector *b, 
-		     EnzoVector *u, float delta) = 0;
+		     EnzoVector *u, Real delta) = 0;
   
 };
   

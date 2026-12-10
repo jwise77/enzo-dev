@@ -56,7 +56,7 @@ int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   /* set default parameters */
  
-  float TestGravityDensity           = 1.0;  // density of central peak
+  Real TestGravityDensity           = 1.0;  // density of central peak
   FLOAT TestGravitySubgridLeft       = 0.0;  // start of subgrid
   FLOAT TestGravitySubgridRight      = 0.0;  // end of subgrid
   int   TestGravityNumberOfParticles = 0;    // number of test particles
@@ -127,7 +127,7 @@ int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     Subgrid->GridData->PrepareGrid(MetaData.TopGridRank, SubgridDims,
 				   LeftEdge, RightEdge, 0);
     if (Subgrid->GridData->TestGravityInitializeGrid(TestGravityDensity*
-	 POW(float(RefineBy), MetaData.TopGridRank), 0, TestGravityUseBaryons)
+	 POW(Real(RefineBy), MetaData.TopGridRank), 0, TestGravityUseBaryons)
 	== FAIL) {
       ENZO_FAIL("Error in TestGravityInitializeGrid.\n");
     }			

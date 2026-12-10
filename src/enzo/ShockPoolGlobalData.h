@@ -19,24 +19,24 @@
 
 /* Angle of the vector of propogation with respect to the x-axis.  */
 
-SHOCK_POOL_EXTERN float ShockPoolAngle;
+SHOCK_POOL_EXTERN Real ShockPoolAngle;
 
 /* Speed of shock itself. */
 
-SHOCK_POOL_EXTERN float ShockPoolShockSpeed;
+SHOCK_POOL_EXTERN Real ShockPoolShockSpeed;
 
 /* Density, pressure and velocity of the pre shock state. */
 
-SHOCK_POOL_EXTERN float ShockPoolDensity;
-SHOCK_POOL_EXTERN float ShockPoolTotalEnergy;
-SHOCK_POOL_EXTERN float ShockPoolVelocity[MAX_DIMENSION];
+SHOCK_POOL_EXTERN Real ShockPoolDensity;
+SHOCK_POOL_EXTERN Real ShockPoolTotalEnergy;
+SHOCK_POOL_EXTERN Real ShockPoolVelocity[MAX_DIMENSION];
 
 /* Density, pressure and velocity of the post shock state. */
 
-SHOCK_POOL_EXTERN float ShockPoolShockDensity;
-SHOCK_POOL_EXTERN float ShockPoolShockTotalEnergy;
-SHOCK_POOL_EXTERN float ShockPoolShockVelocity[MAX_DIMENSION];
+SHOCK_POOL_EXTERN Real ShockPoolShockDensity;
+SHOCK_POOL_EXTERN Real ShockPoolShockTotalEnergy;
+SHOCK_POOL_EXTERN Real ShockPoolShockVelocity[MAX_DIMENSION];
 
 /* Delay of shock */
 
-SHOCK_POOL_EXTERN float ShockPoolDelay; 
+SHOCK_POOL_EXTERN Real ShockPoolDelay; 

@@ -48,13 +48,13 @@ public:
 				int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
 				int ThisLevel, int GalaxyParticleID) {return SUCCESS; };
   static int SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[], int ActiveParticleID);
-  static int ResetAcceleration(float *ActiveParticleAcceleration);
+  static int ResetAcceleration(Real *ActiveParticleAcceleration);
   static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
 			    int particle_index);
   static int InitializeParticleType(void);
   ENABLED_PARTICLE_ID_ACCESSOR
 
-  static float DensityThreshold, StarFormationTimeConstant, MinimumStarMass;
+  static Real DensityThreshold, StarFormationTimeConstant, MinimumStarMass;
 
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
 

@@ -19,9 +19,9 @@ class KravtsovGrid : private grid {
  *    SampleParticleGrid *thisgrid =
  *      static_cast<SampleParticleGrid *>(thisgrid_orig); */
 
-float ActiveParticleType_Kravtsov::DensityThreshold = FLOAT_UNDEFINED;
-float ActiveParticleType_Kravtsov::StarFormationTimeConstant = FLOAT_UNDEFINED;
-float ActiveParticleType_Kravtsov::MinimumStarMass = FLOAT_UNDEFINED;
+Real ActiveParticleType_Kravtsov::DensityThreshold = FLOAT_UNDEFINED;
+Real ActiveParticleType_Kravtsov::StarFormationTimeConstant = FLOAT_UNDEFINED;
+Real ActiveParticleType_Kravtsov::MinimumStarMass = FLOAT_UNDEFINED;
 
 int ActiveParticleType_Kravtsov::InitializeParticleType(void) {
 
@@ -55,12 +55,12 @@ int ActiveParticleType_Kravtsov::EvaluateFormation
 
   /* Make it pretty */
 
-  float *density = tg->BaryonField[supp_data.DensNum];
+  Real *density = tg->BaryonField[supp_data.DensNum];
 //  float *velx = tg->BaryonField[supp_data.Vel1Num];
 //  float *vely = tg->BaryonField[supp_data.Vel2Num];
 //  float *velz = tg->BaryonField[supp_data.Vel3Num];
 
-  float CellWidthTemp = float(tg->CellWidth[0][0]);
+  Real CellWidthTemp = Real(tg->CellWidth[0][0]);
 
   bool HasMetalField = (supp_data.MetalNum != -1 ||
 			supp_data.ColourNum != -1);
@@ -69,7 +69,7 @@ int ActiveParticleType_Kravtsov::EvaluateFormation
                           tg->GridDimension[1],
                           tg->GridDimension[2]};
 
-  float gasfrac, starmass, densthresh, timeconstant;
+  Real gasfrac, starmass, densthresh, timeconstant;
   int i,j,k,index;
   int NumberOfNewParticles = 0;
 
@@ -150,7 +150,7 @@ int ActiveParticleType_Kravtsov::EvaluateFormation
 	  otherwise PPM
 	*/
 
-	float *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum,
+	Real *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum,
 						  supp_data.Vel1Num);
 	np->vel[0] = tvel[0];
 	np->vel[1] = tvel[1];
@@ -194,7 +194,7 @@ int ActiveParticleType_Kravtsov::SetFlaggingField(LevelHierarchyEntry *LevelArra
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_Kravtsov::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_Kravtsov::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }

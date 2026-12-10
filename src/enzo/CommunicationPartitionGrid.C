@@ -86,8 +86,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   for (dim = 0; dim < Rank; dim++)
     Dims[dim] -= 2*NumberOfGhostZones;
  
-  float Edge = POW(float(Dims[0]*Dims[1]*Dims[2])/float(NumberOfProcessors),
-		   1/float(Rank));
+  Real Edge = POW(Real(Dims[0]*Dims[1]*Dims[2])/Real(NumberOfProcessors),
+		   1/Real(Rank));
  
  
   /* If using MPI, use their routine to calculate layout. */
@@ -146,21 +146,21 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
  
   int NumberOfNewGrids = 1;
   int DisplacementCount;
-  float ExactDims, ExactCount;
+  Real ExactDims, ExactCount;
  
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
  
     /* Compute number of new grids along this dimension. */
  
     if (Layout[dim] == 0)
-      Layout[dim] = max(nint((float)(Dims[dim])/Edge), 1);
+      Layout[dim] = max(nint((Real)(Dims[dim])/Edge), 1);
  
     GridDims[dim] = new int[Layout[dim]];
     StartIndex[dim] = new int[Layout[dim]];
  
     /* Compute dims and start indexes of the grids along this dim. */
  
-    ExactDims = float(Dims[dim])/float(Layout[dim]);
+    ExactDims = Real(Dims[dim])/Real(Layout[dim]);
     ExactCount = 0;
     DisplacementCount = 0;
  
@@ -194,7 +194,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   int NumberOfCoarseSlabsLeft, ThisLevel;
   int ParentDims[MAX_DIMENSION];
   int *CoarseEdges;
-  float ExactDimsLeft, ThisExactDims;
+  Real ExactDimsLeft, ThisExactDims;
   FLOAT ParentLeftEdge[MAX_DIMENSION], ParentRightEdge[MAX_DIMENSION];
   bool FoundIt;
   HierarchyEntry *TempGrid;
@@ -308,8 +308,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 	NumberOfCoarseSlabsLeft = NumberOfCoarseSlabs - (CoarseSlab - FirstCoarseSlab);
 	
 	// Optimal splitting size and number of blocks within this coarse slab
-	ExactDimsLeft = float(Dims[dim] - ThisStartIndex) / (Layout[dim] - ThisSlab);
-	NumberOfSlabs = max( nint( float(ThisWidth) / ExactDimsLeft ), 1);
+	ExactDimsLeft = Real(Dims[dim] - ThisStartIndex) / (Layout[dim] - ThisSlab);
+	NumberOfSlabs = max( nint( Real(ThisWidth) / ExactDimsLeft ), 1);
 	  
 	// Ensure that we don't over-split the current coarse slab so
 	// we have enough slabs left for the remaining coarse slabs.
@@ -318,7 +318,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 	  NumberOfSlabs = min(NumberOfSlabs, CoarseLimit);
 	
 	// Now we can split the coarse slab
-	ThisExactDims = float(ThisWidth) / NumberOfSlabs;
+	ThisExactDims = Real(ThisWidth) / NumberOfSlabs;
 	ExactCount = 0.0;
 	DisplacementCount = 0;
 
@@ -469,7 +469,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 //      printf("Call ZeroSUS on OldGrid with Value = %10.4e\n", float(gridcounter+1));
 	if (!ParallelRootGridIO)
 	  if (OldGrid->ZeroSolutionUnderSubgrid(NewGrid,
-		   ZERO_UNDER_SUBGRID_FIELD, float(gridcounter+1)) == FAIL) {
+		   ZERO_UNDER_SUBGRID_FIELD, Real(gridcounter+1)) == FAIL) {
 	    ENZO_FAIL("Error in grid->ZeroSolutionUnderSubgrid.");
 	  }
 	SubGrids[gridcounter] = NewGrid;

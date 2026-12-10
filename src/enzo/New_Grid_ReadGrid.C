@@ -289,7 +289,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
  
     /* allocate temporary space */
  
-    float *temp = new float[active_size];
+    Real *temp = new Real[active_size];
  
     if(ReadEverything == TRUE) {
       old_fields = H5Gopen(group_id, "OldFields");
@@ -303,7 +303,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     /* loop over fields, reading each one */
 
     for (field = 0; field < NumberOfBaryonFields; field++) {
-      BaryonField[field] = new float[size];
+      BaryonField[field] = new Real[size];
       for (i = 0; i < size; i++)
         BaryonField[field][i] = 0;
 
@@ -316,7 +316,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
             group_id, HDF5_REAL, BaryonField[field],
             FALSE, NULL, NULL);
 
-        OldBaryonField[field] = new float[size];
+        OldBaryonField[field] = new Real[size];
         for (i = 0; i < size; i++)
           OldBaryonField[field][i] = 0;
 
@@ -338,7 +338,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
         int MHDActive[3];
         hsize_t MHDOutDims[3];
         int BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
-        float *MHDtmp = new float[BiggieSize];	
+        Real *MHDtmp = new Real[BiggieSize];	
 
         //
         // Read Magnetic Field.
@@ -350,7 +350,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
           for (int dim = 0; dim < GridRank; dim++)
             MHDOutDims[GridRank-dim-1] = MHDActive[dim];
 
-          MagneticField[field] = new float[MagneticSize[field]];
+          MagneticField[field] = new Real[MagneticSize[field]];
           if( MagneticField[field] == NULL ){
             ENZO_FAIL("ReadGridHDF5: Not enough memory! Lost it on the MagneticField read.");
           }
@@ -368,7 +368,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
           ENZO_FAIL("error with CenterMagneticField , second call.");
 
         for(field=0;field<3;field++)
-          ElectricField[field] = new float[ElectricSize[field]];
+          ElectricField[field] = new Real[ElectricSize[field]];
 
         delete [] MHDtmp;
 
@@ -517,7 +517,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     /* Read ParticleAttributes. */
     if (AddParticleAttributes) {
       for (j = 0; j < NumberOfParticleAttributes; j++) {
-	ParticleAttribute[j] = new float[NumberOfParticles];
+	ParticleAttribute[j] = new Real[NumberOfParticles];
 	for (i=0; i < NumberOfParticles; i++)
 	  ParticleAttribute[j][i] = 0;
       }
@@ -534,7 +534,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 			   group_id, HDF5_REAL, (VOIDP) ParticleAttribute[j], 
 			   FALSE);
       } else {
-	ParticleAttribute[j] = new float[NumberOfParticles];
+	ParticleAttribute[j] = new Real[NumberOfParticles];
 	for (i=0; i < NumberOfParticles; i++)
 	  ParticleAttribute[j][i] = 0;
       }
@@ -588,7 +588,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
        /* Assign the active particle buffer to this grid. */
 
-    float dx = (GridRightEdge[0] - GridLeftEdge[0]) /
+    Real dx = (GridRightEdge[0] - GridLeftEdge[0]) /
       (GridEndIndex[0] - GridStartIndex[0] + 1);
     int level = nint(logf(TopGridDx[0]/dx) / logf(RefineBy));
 
@@ -622,7 +622,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
 int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group,
                   hid_t data_type, void *read_to, int copy_back_active,
-                  float *copy_to, int *active_dims, int *grid_start_index,
+                  Real *copy_to, int *active_dims, int *grid_start_index,
                   int *grid_end_index, int *data_dims)
 {
   hid_t file_dsp_id;
@@ -664,7 +664,7 @@ int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group,
         for (i = grid_start_index[0]; i <= grid_end_index[0]; i++){
           copy_to[i + j*data_dims[0] +
             k*data_dims[0]*data_dims[1]] =
-	      ((float *)read_to)[(i-grid_start_index[0])                             +
+	      ((Real *)read_to)[(i-grid_start_index[0])                             +
 	                         (j-grid_start_index[1])*active_dims[0]              +
 	                         (k-grid_start_index[2])*active_dims[0]*active_dims[1] ];   
         }
@@ -759,8 +759,8 @@ int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
          and if they don't, we need a hard failure. */
       /* Note also that if you pass a pre-initialized fluxgroup, this will leak
          memory. */
-      fluxgroup->LeftFluxes[field][dim]  = new float[size];
-      fluxgroup->RightFluxes[field][dim]  = new float[size];
+      fluxgroup->LeftFluxes[field][dim]  = new Real[size];
+      fluxgroup->RightFluxes[field][dim]  = new Real[size];
 
       this->read_dataset(1, &size, DataLabel[field], left_group,
           HDF5_REAL, (void *) fluxgroup->LeftFluxes[field][dim],
@@ -806,7 +806,7 @@ int grid::ReadExtraFields(hid_t group_id)
     char acc_name[255];
     size = 1;
     for (dim = 0; dim < GridRank; dim++) size *= GridDimension[dim];
-    float *temp = new float[size];
+    Real *temp = new Real[size];
     for (dim = 0; dim < GridRank; dim++) {
       if(this->AccelerationField[dim] != NULL) {
         delete this->AccelerationField[dim];
@@ -833,7 +833,7 @@ int grid::ReadExtraFields(hid_t group_id)
       if(this->GravitatingMassField != NULL)
         delete this->GravitatingMassField;
       //fprintf(stderr, "ALLOCATING %" ISYM" for GMF\n", size);
-      this->GravitatingMassField = new float[size];
+      this->GravitatingMassField = new Real[size];
       this->read_dataset(GridRank, GMFOutDims, "GravitatingMassField",
           group_id, HDF5_REAL, (VOIDP) this->GravitatingMassField, FALSE);
   }
@@ -851,7 +851,7 @@ int grid::ReadExtraFields(hid_t group_id)
       if(this->PotentialField != NULL)
         delete this->PotentialField;
       //fprintf(stderr, "ALLOCATING %" ISYM" for PF\n", size);
-      this->PotentialField = new float[size];
+      this->PotentialField = new Real[size];
       this->read_dataset(GridRank, GMFOutDims, "PotentialField",
           group_id, HDF5_REAL, (VOIDP) this->PotentialField, FALSE);
   }

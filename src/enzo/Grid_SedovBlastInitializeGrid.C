@@ -23,8 +23,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::SedovBlastInitializeGrid(float dr,
-				   float SedovBlastInnerTotalEnergy)
+int grid::SedovBlastInitializeGrid(Real dr,
+				   Real SedovBlastInnerTotalEnergy)
 {
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -39,7 +39,7 @@ int grid::SedovBlastInitializeGrid(float dr,
   /* set fields in the initial explosion region: x^2+y^2 < dr^2. */
 
   int index, jndex, i;
-  float zonex, zoney, dr2 = dr*dr;
+  Real zonex, zoney, dr2 = dr*dr;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];
     jndex = (i-index)/GridDimension[0];

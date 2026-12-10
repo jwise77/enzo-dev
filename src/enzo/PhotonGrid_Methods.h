@@ -18,12 +18,12 @@ void DeleteSubgridMarker() { delete [] SubgridMarker; SubgridMarker = NULL; };
 
 /* Photons: Computes photon timestep */
 
-   float ComputePhotonTimestep(void);
-   float ComputePhotonTimestepHII(float DensityUnits, float LengthUnits,
-				  float VelocityUnits, float aye, 
-				  float Ifront_kph);
-   float ComputePhotonTimestepTau(float DensityUnits, float LengthUnits,
-				  float VelocityUnits, float aye);
+   Real ComputePhotonTimestep(void);
+   Real ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
+				  Real VelocityUnits, Real aye, 
+				  Real Ifront_kph);
+   Real ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
+				  Real VelocityUnits, Real aye);
 
 /* Photons: return number of PhotonPackages. */
 
@@ -77,41 +77,41 @@ void DeleteSubgridMarker() { delete [] SubgridMarker; SubgridMarker = NULL; };
 /* Function that handle the dissociation/ionization effects of photons */
 int RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP,
 				 FLOAT thisDensity, FLOAT ddr, 
-				 int cellindex,  float LengthUnits,
+				 int cellindex,  Real LengthUnits,
 				 int kdissH2INum, int TemperatureField,
-				 float geo_correction);
+				 Real geo_correction);
 
 int RadiativeTransferLW(PhotonPackageEntry **PP, FLOAT &dP,
-			int cellindex, float tau, FLOAT photonrate, 
-			float geo_correction, int kdissH2INum);
+			int cellindex, Real tau, FLOAT photonrate, 
+			Real geo_correction, int kdissH2INum);
 
 int RadiativeTransferH2II(PhotonPackageEntry **PP,
-			  int cellindex, float tau, FLOAT photonrate, 
-			  float geo_correction, int kdissH2IINum);
+			  int cellindex, Real tau, FLOAT photonrate, 
+			  Real geo_correction, int kdissH2IINum);
 
 
 int RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dP,
-			int cellindex, float tau, FLOAT photonrate, 
-			FLOAT *excessrate, float geo_correction, 
+			int cellindex, Real tau, FLOAT photonrate, 
+			FLOAT *excessrate, Real geo_correction, 
 			int kphHMNum, int gammaNum);
 
 int RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, int cellindex, 
-				int species, float tau, FLOAT photonrate, 
-				FLOAT *excessrate, float geo_correction,
+				int species, Real tau, FLOAT photonrate, 
+				FLOAT *excessrate, Real geo_correction,
 				const int *kphNum, int gammaNum);
 
 int RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPi, int cellindex, 
-			   int species, FLOAT ddr, float tau, FLOAT geo_correction,
-			   FLOAT photonrate, FLOAT *excessrate, float *ion_factor2,
-			   float heat_factor, const int *kphNum, int gammaNum);
+			   int species, FLOAT ddr, Real tau, FLOAT geo_correction,
+			   FLOAT photonrate, FLOAT *excessrate, Real *ion_factor2,
+			   Real heat_factor, const int *kphNum, int gammaNum);
 
 int RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPi, int cellindex, 
-				    float LengthUnits, FLOAT photonrate, 
+				    Real LengthUnits, FLOAT photonrate, 
 				    int TemperatureField, FLOAT ddr, double dN, 
-				    float geo_correction, int gammaNum);
+				    Real geo_correction, int gammaNum);
 
 /* Functions to calculate the H2II cross section */
-float LookUpCrossSectionH2II(float hnu, float T);
+Real LookUpCrossSectionH2II(Real hnu, Real T);
 
 /* Tools for setting up temperature field for H2I Shielding */
 
@@ -158,7 +158,7 @@ int TransportPhotonPackages(int level, int finest_level,
 			    int GridNum, grid **Grids0, int nGrids0, 
 			    grid *ParentGrid, grid *CurrentGrid);
 
-int ElectronFractionEstimate(float dt);
+int ElectronFractionEstimate(Real dt);
 int RadiationPresent(void) { return HasRadiation; }
 void SetRadiation(char value) { HasRadiation = value; }
 
@@ -166,8 +166,8 @@ void InitializePhotonPackages(void);
 void ResetPhotonPackagePointer(void);
 int MoveFinishedPhotonsBack(void);
 
-float ReturnTotalNumberOfRaySegments(int RaySegNum) {
-  float result = 0.0;
+Real ReturnTotalNumberOfRaySegments(int RaySegNum) {
+  Real result = 0.0;
   int i,j,k,index;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -215,13 +215,13 @@ int CountRadiationCells(void) {
   return ncells;
 }
 
-float Max_kph(int &ncells) {
+Real Max_kph(int &ncells) {
 
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
   int i, dim, size = 1;
-  float max_kph = 0;
+  Real max_kph = 0;
 
   ncells = 0;
 
@@ -243,13 +243,13 @@ float Max_kph(int &ncells) {
 
 };
 
-float Min_kph(int &ncells) {
+Real Min_kph(int &ncells) {
 
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
   int i, dim, size = 1;
-  float min_kph = 1e20;
+  Real min_kph = 1e20;
 
   ncells = 0;
 
@@ -273,7 +273,7 @@ float Min_kph(int &ncells) {
 
 };
 
-float ReturnMaximumkphIfront(void) { 
+Real ReturnMaximumkphIfront(void) { 
   if (MyProcessorNumber == ProcessorNumber)
     return MaximumkphIfront;
   else
@@ -283,7 +283,7 @@ float ReturnMaximumkphIfront(void) {
 /* Compares min/max radiation field to estimate if there is an
    ionization front present in this grid. */
 
-int DetectIonizationFrontApprox(float TemperatureUnits);
+int DetectIonizationFrontApprox(Real TemperatureUnits);
 
 /* Merge any paused photons that have been stopped at the merging
    radius */
@@ -296,8 +296,8 @@ int MergePausedPhotonPackages(void);
 
 int RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
 			      grid** MoveToGrid, int &DeltaLevel,
-			      int &DeleteMe, const float *DomainWidth,
-			      const float LightSpeed);
+			      int &DeleteMe, const Real *DomainWidth,
+			      const Real LightSpeed);
 
 /* Trace a line thorugh the grid */
 
@@ -313,18 +313,18 @@ int TraceRay(int NumberOfSegments,
 int WalkPhotonPackage(PhotonPackageEntry **PP, 
 		      grid **MoveToGrid, grid *ParentGrid, grid *CurrentGrid,
 		      grid **Grids0, int nGrids0, int &DeleteMe, int &PauseMe, 
-		      int &DeltaLevel, float LightCrossingTime,float LightSpeed,
-		      int level, float MinimumPhotonFlux);
+		      int &DeltaLevel, Real LightCrossingTime,Real LightSpeed,
+		      int level, Real MinimumPhotonFlux);
 
 int FindPhotonNewGrid(int cindex, FLOAT *r, double *u, int *g,
 		      PhotonPackageEntry* &PP,
 		      grid* &MoveToGrid, int &DeltaLevel,
-		      const float *DomainWidth, int &DeleteMe,
+		      const Real *DomainWidth, int &DeleteMe,
 		      grid *ParentGrid);
 
 int PhotonPeriodicBoundary(int &cindex, FLOAT *r, int *g, FLOAT *s,
 			   PhotonPackageEntry* &PP, grid* &MoveToGrid, 
-			   const float *DomainWidth, int &DeleteMe);
+			   const Real *DomainWidth, int &DeleteMe);
 
 /* Create PhotonPackages for a given radiation sources   */
 
@@ -334,36 +334,36 @@ int Shine(RadiationSourceEntry *RadiationSource);
 
 #define MAX_SPHERES 10
 int PhotonTestInitializeGrid(int NumberOfSpheres,
-			     float SphereRadius[MAX_SPHERES],
-			     float SphereCoreRadius[MAX_SPHERES],
-			     float SphereDensity[MAX_SPHERES],
-			     float SphereTemperature[MAX_SPHERES],
+			     Real SphereRadius[MAX_SPHERES],
+			     Real SphereCoreRadius[MAX_SPHERES],
+			     Real SphereDensity[MAX_SPHERES],
+			     Real SphereTemperature[MAX_SPHERES],
 			     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-			     float SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-			     float SphereFracKeplarianRot[MAX_SPHERES],
-			     float SphereTurbulence[MAX_SPHERES],
-			     float SphereCutOff[MAX_SPHERES],
-			     float SphereAng1[MAX_SPHERES],
-			     float SphereAng2[MAX_SPHERES],
+			     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
+			     Real SphereFracKeplarianRot[MAX_SPHERES],
+			     Real SphereTurbulence[MAX_SPHERES],
+			     Real SphereCutOff[MAX_SPHERES],
+			     Real SphereAng1[MAX_SPHERES],
+			     Real SphereAng2[MAX_SPHERES],
 			     int   SphereNumShells[MAX_SPHERES],
 			     int   SphereType[MAX_SPHERES],
 			     int   SphereConstantPressure[MAX_SPHERES],
 			     int   SphereSmoothSurface[MAX_SPHERES],
-			     float SphereSmoothRadius[MAX_SPHERES],
-			     float SphereHII[MAX_SPHERES],
-			     float SphereHeII[MAX_SPHERES],
-			     float SphereHeIII[MAX_SPHERES],
-			     float SphereH2I[MAX_SPHERES],
+			     Real SphereSmoothRadius[MAX_SPHERES],
+			     Real SphereHII[MAX_SPHERES],
+			     Real SphereHeII[MAX_SPHERES],
+			     Real SphereHeIII[MAX_SPHERES],
+			     Real SphereH2I[MAX_SPHERES],
 			     int   SphereUseParticles,
-			     float UniformVelocity[MAX_DIMENSION],
+			     Real UniformVelocity[MAX_DIMENSION],
 			     int   SphereUseColour,
-			     float InitialTemperature, int level, 
-			     float PhotonTestInitialFractionHII, 
-			     float PhotonTestInitialFractionHeII,
-			     float PhotonTestInitialFractionHeIII, 
-			     float PhotonTestInitialFractionHM,
-			     float PhotonTestInitialFractionH2I, 
-			     float PhotonTestInitialFractionH2II,
+			     Real InitialTemperature, int level, 
+			     Real PhotonTestInitialFractionHII, 
+			     Real PhotonTestInitialFractionHeII,
+			     Real PhotonTestInitialFractionHeIII, 
+			     Real PhotonTestInitialFractionHM,
+			     Real PhotonTestInitialFractionH2I, 
+			     Real PhotonTestInitialFractionH2II,
 			     int RefineByOpticalDepth,
 			     int TotalRefinement,
 			     char *DensityFilename,
@@ -372,13 +372,13 @@ int PhotonTestInitializeGrid(int NumberOfSpheres,
 			     char *HeIIIFractionFilename,
 			     char *TemperatureFilename);
 
-int TestRadiatingStarParticleInitializeGrid(float TestStarParticleStarMass, 
-					 float *Initialdt,
+int TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, 
+					 Real *Initialdt,
 					 FLOAT TestStarParticleStarVelocity[],
 					 FLOAT TestStarParticleStarPosition[],
-           float TestStarParticleDensity,
-           float TestStarParticleEnergy,
-           float TestStarParticleVelocity[]);
+           Real TestStarParticleDensity,
+           Real TestStarParticleEnergy,
+           Real TestStarParticleVelocity[]);
 
 /************************************************************************/
 
@@ -394,6 +394,6 @@ int FinalizeRadiationFields(void);
 // Routines for coupling to FLD solver
 
 int DeleteEmissivity(void);
-int CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, float dtFLD);
+int CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD);
 int AddRadiationImpulse(int field, double Luminosity, double sigma, 
 			FLOAT BirthTime, FLOAT* pos);

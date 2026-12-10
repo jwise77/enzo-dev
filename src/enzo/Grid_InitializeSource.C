@@ -28,9 +28,9 @@
 
 /* function prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 #define MAX_RADIUS 5
 
@@ -59,7 +59,7 @@ int grid::InitializeSource(RadiationSourceEntry *RS)
 
   /* Get units. */
 
-  float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
     DensityUnits; 
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -85,7 +85,7 @@ int grid::InitializeSource(RadiationSourceEntry *RS)
 
   /* Select the correct field if we're using the coupled transfer/rate solver */
 
-  float *density, *HI, *HII, *f_e;
+  Real *density, *HI, *HII, *f_e;
 
   //  if (RadiativeTransferCoupledRateSolver) {
 //  if (0) {
@@ -102,14 +102,14 @@ int grid::InitializeSource(RadiationSourceEntry *RS)
     f_e     = BaryonField[DeNum];
     //  }
 
-  float HIRecombinationRate = 2.6e-13;
+  Real HIRecombinationRate = 2.6e-13;
 
   int delk, delj, deli, index;
   FLOAT delr, delCell;
   double Luminosity= (double) RS->Luminosity * (double) POW(LengthUnits,3) / 
     (double) TimeUnits;
   double ConvertToProperDensity = double(DensityUnits)/double(mh);
-  float fH, fHI, Old_fHII;
+  Real fH, fHI, Old_fHII;
 
   for (k = pos[2]-radius; k <= pos[2]+radius; k++) {
     delk = k - pos[2];

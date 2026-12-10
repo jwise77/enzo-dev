@@ -35,7 +35,7 @@ int SetStellarMassThreshold(FLOAT time)
 {
 
   FLOAT a, dadt, redshift=0.0;
-  float early_mass, late_mass, current_mass, float_time=0.0, float_redshift=0.0;
+  Real early_mass, late_mass, current_mass, float_time=0.0, float_redshift=0.0;
 
   /* Return if not used */
   if (StarMakerMinimumMassRamp == 0)
@@ -49,8 +49,8 @@ int SetStellarMassThreshold(FLOAT time)
 
   /* recast redshift and time to be the same precision as everything else; only important if
      the two different floating-point precisions are different. */
-  float_redshift = (float) redshift;
-  float_time = (float) time;
+  float_redshift = (Real) redshift;
+  float_time = (Real) time;
 
   if(StarMakerMinimumMassRamp == 1 || StarMakerMinimumMassRamp == 3){  // interpolation in time
 

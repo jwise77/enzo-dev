@@ -19,14 +19,14 @@ unsigned_long_int mt_random();
 //
 // generate couple of normally distributed random deviates (Box-Muller-Algorithm)
 //
-void StochasticForcing::GaussDeviate(float amplt, float *x, float *y)
+void StochasticForcing::GaussDeviate(Real amplt, Real *x, Real *y)
 {
-	float v_sqr, v1, v2;
-	float norm;
+	Real v_sqr, v1, v2;
+	Real norm;
 
 	do {
-	    v1 = 2.0* (float)(mt_random()%2147483563)/(2147483563.0) - 1.0;
-	    v2 = 2.0* (float)(mt_random()%2147483563)/(2147483563.0) - 1.0;
+	    v1 = 2.0* (Real)(mt_random()%2147483563)/(2147483563.0) - 1.0;
+	    v2 = 2.0* (Real)(mt_random()%2147483563)/(2147483563.0) - 1.0;
 	    v_sqr = v1*v1+v2*v2;
 	} while (v_sqr >= 1.0 || v_sqr == 0.0);
 	

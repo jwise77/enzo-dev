@@ -52,7 +52,7 @@
  
 /* Start routine. */
  
-int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
+int FastFourierTransformSGIMATH(Real *buffer, int Rank, int DimensionReal[],
 				int Dimension[], int dir, int type)
 {
  
@@ -64,20 +64,20 @@ int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
   /* 1D transform. */
  
   if (Rank == 1) {
-    float *Work = new float[4*(DimensionReal[0]+15)];
+    Real *Work = new Real[4*(DimensionReal[0]+15)];
     if (type == REAL_TO_COMPLEX) {
       RTOC(1di)(Dimension[0], Work);
       if (dir == FFT_FORWARD)
 	RTOC(1du)(dir*-1, Dimension[0], buffer, 1, Work);
       else {
 	RTOC_INVERSE(1du)(dir*-1, Dimension[0], buffer, 1, Work);
-	RTOC_SCALE(1d)(Dimension[0], 1.0/float(Dimension[0]), buffer, 1);
+	RTOC_SCALE(1d)(Dimension[0], 1.0/Real(Dimension[0]), buffer, 1);
       }
     } else {
       CTOC(1di)(Dimension[0], CMPLX_CAST Work);
       CTOC(1d)(dir*-1, Dimension[0], CMPLX_CAST buffer, 1, CMPLX_CAST Work);
       if (dir == FFT_INVERSE)
-	CTOC_SCALE(1d)(Dimension[0], 1.0/float(Dimension[0]),
+	CTOC_SCALE(1d)(Dimension[0], 1.0/Real(Dimension[0]),
 		       CMPLX_CAST buffer, 1);
     }
     delete Work;
@@ -86,7 +86,7 @@ int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
   /* 2D transform. */
  
   if (Rank == 2) {
-    float *Work = new float[4*(DimensionReal[0]+15 + 2*DimensionReal[1]+15)];
+    Real *Work = new Real[4*(DimensionReal[0]+15 + 2*DimensionReal[1]+15)];
     if (type == REAL_TO_COMPLEX) {
       RTOC(2dui)(Dimension[0], Dimension[1], Work);
       if (dir == FFT_FORWARD)
@@ -96,7 +96,7 @@ int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
 	RTOC_INVERSE(2du)(dir*-1, Dimension[0], Dimension[1], buffer,
 		  DimensionReal[0], Work);
 	RTOC_SCALE(2d)(Dimension[0], Dimension[1],
-		       1.0/float(Dimension[0]*Dimension[1]), buffer,
+		       1.0/Real(Dimension[0]*Dimension[1]), buffer,
 		       DimensionReal[0]);
       }
     } else {
@@ -105,7 +105,7 @@ int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
 		  DimensionReal[0], CMPLX_CAST Work);
       if (dir == FFT_INVERSE)
 	CTOC_SCALE(2d)(Dimension[0], Dimension[1],
-		       1.0/float(Dimension[0]*Dimension[1]), CMPLX_CAST buffer,
+		       1.0/Real(Dimension[0]*Dimension[1]), CMPLX_CAST buffer,
 		       DimensionReal[0]);
     }
     delete Work;
@@ -114,7 +114,7 @@ int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
   /* 3D transform. */
  
   if (Rank == 3) {
-    float *Work = new float[4*(  DimensionReal[0]+15 + 2*DimensionReal[1]+15 +
+    Real *Work = new Real[4*(  DimensionReal[0]+15 + 2*DimensionReal[1]+15 +
 			       2*DimensionReal[2]+15)];
     if (type == REAL_TO_COMPLEX) {
       RTOC(3dui)(Dimension[0], Dimension[1], Dimension[2], Work);
@@ -125,7 +125,7 @@ int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
 	RTOC_INVERSE(3du)(dir*-1, Dimension[0], Dimension[1], Dimension[2],
 		  buffer, DimensionReal[0], DimensionReal[1], Work);
 	RTOC_SCALE(3d)(Dimension[0], Dimension[1], Dimension[2],
-		       1.0/float(Dimension[0]*Dimension[1]*Dimension[2]),
+		       1.0/Real(Dimension[0]*Dimension[1]*Dimension[2]),
 		       buffer, DimensionReal[0], DimensionReal[1]);
       }
     } else {
@@ -135,7 +135,7 @@ int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
 	       CMPLX_CAST Work);
       if (dir == FFT_FORWARD)
 	CTOC_SCALE(3d)(Dimension[0], Dimension[1], Dimension[2],
-		       1.0/float(Dimension[0]*Dimension[1]*Dimension[2]),
+		       1.0/Real(Dimension[0]*Dimension[1]*Dimension[2]),
 		       CMPLX_CAST buffer, DimensionReal[0], DimensionReal[1]);
     }
     delete Work;

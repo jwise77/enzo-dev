@@ -157,7 +157,7 @@ int EnzoVector::test()
 #endif
 
   // test the communication routine
-  float *xdata = x->GetData(0);
+  Real *xdata = x->GetData(0);
   int i, j, k, idx;
   for (k=0; k<Nx2+Ng2l+Ng2r; k++) 
     for (j=0; j<Nx1+Ng1l+Ng1r; j++) 

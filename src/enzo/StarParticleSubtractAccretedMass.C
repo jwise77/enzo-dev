@@ -35,14 +35,14 @@
 
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level, FLOAT star_pos[],
-				   double star_mass, float star_last_accretion_rate, star_type star_type,
+				   double star_mass, Real star_last_accretion_rate, star_type star_type,
 				   grid *star_CurrentGrid, 
-				   float StarLevelCellWidth, float dtForThisStar,
-				   float &Radius, double &Subtraction);
+				   Real StarLevelCellWidth, Real dtForThisStar,
+				   Real &Radius, double &Subtraction);
 
 int StarParticleSubtractAccretedMass(TopGridData *MetaData, 
 				     LevelHierarchyEntry *LevelArray[], int level, 
@@ -52,8 +52,8 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData,
   Star *cstar;
   bool MarkedSubgrids = false;
   int l, SphereContained, SphereContainedNextLevel, dummy;
-  float influenceRadius, RootCellWidth;
-  float dtForThisStar, StarLevelCellWidth;
+  Real influenceRadius, RootCellWidth;
+  Real dtForThisStar, StarLevelCellWidth;
   double Subtraction, dummy_float = 0;
   FLOAT Time;
   LevelHierarchyEntry *Temp;
@@ -76,7 +76,7 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData,
 
   /* Set the units. */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
@@ -112,7 +112,7 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData,
       /* If MBH, subtract mass from multiple cells defined by MBHAccretionRadius */
 
       dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
-      StarLevelCellWidth = RootCellWidth / powf(float(RefineBy), float(cstar->ReturnLevel()));
+      StarLevelCellWidth = RootCellWidth / powf(Real(RefineBy), Real(cstar->ReturnLevel()));
 
       /* Compute some parameters, similar to Star_CalculateFeedbackParameters */
 

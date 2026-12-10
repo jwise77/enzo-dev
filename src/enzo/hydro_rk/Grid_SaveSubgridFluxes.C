@@ -26,7 +26,7 @@
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 int grid::SaveSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids,
-			    float *Flux3D[], int flux, float fluxcoef, float dt)
+			    Real *Flux3D[], int flux, Real fluxcoef, Real dt)
 {
 
   if (ProcessorNumber != MyProcessorNumber)

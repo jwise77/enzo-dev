@@ -21,12 +21,12 @@
 #include "Hierarchy.h"
 #include "phys_constants.h"
 
-float grid::FindMinimumPotential(FLOAT *cellpos, FLOAT radius, float *PotentialField)
+Real grid::FindMinimumPotential(FLOAT *cellpos, FLOAT radius, Real *PotentialField)
 {
 
   int i = 0, j = 0, k = 0;
   FLOAT pos[3];
-  float GravitationalMinimum = 1e20;
+  Real GravitationalMinimum = 1e20;
   int index = 0;
  
   /* Need to find gravitational minimum of this grid in advance */
@@ -60,17 +60,17 @@ float grid::FindMinimumPotential(FLOAT *cellpos, FLOAT radius, float *PotentialF
  * This is an N^2 problem - be careful how frequently you call it. 
  * Phi = -G m_j / (x - x_j)
  */
-void grid::CalculatePotentialField(float *PotentialField, int DensNum, float DensityUnits,
-				   float TimeUnits, float LengthUnits)
+void grid::CalculatePotentialField(Real *PotentialField, int DensNum, Real DensityUnits,
+				   Real TimeUnits, Real LengthUnits)
 {
   int i = 0, j = 0, k = 0, ii = 0, jj = 0, kk = 0;
   FLOAT sep = 0;
   FLOAT dx = CellWidth[0][0], pos[3], pos_j[3];
   //float G = 4*M_PI*GravConst*DensityUnits*TimeUnits*TimeUnits;
-  float G = GravitationalConstant;
-  float mass_j = 0;
+  Real G = GravitationalConstant;
+  Real mass_j = 0;
   int index = 0, lindex = 0;
-  float *density = BaryonField[DensNum];
+  Real *density = BaryonField[DensNum];
   
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {

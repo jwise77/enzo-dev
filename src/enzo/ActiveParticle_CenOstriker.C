@@ -17,13 +17,13 @@ class CenOstrikerGrid : private grid {
 
 /* Defaults for parameters */
 
-float ActiveParticleType_CenOstriker::OverdensityThreshold = FLOAT_UNDEFINED;
-float ActiveParticleType_CenOstriker::MassEfficiency = FLOAT_UNDEFINED;
-float ActiveParticleType_CenOstriker::MinimumDynamicalTime = FLOAT_UNDEFINED;
-float ActiveParticleType_CenOstriker::MinimumStarMass = FLOAT_UNDEFINED;
-float ActiveParticleType_CenOstriker::MassEjectionFraction = FLOAT_UNDEFINED;
-float ActiveParticleType_CenOstriker::EnergyToThermalFeedback = FLOAT_UNDEFINED;
-float ActiveParticleType_CenOstriker::MetalYield = FLOAT_UNDEFINED;
+Real ActiveParticleType_CenOstriker::OverdensityThreshold = FLOAT_UNDEFINED;
+Real ActiveParticleType_CenOstriker::MassEfficiency = FLOAT_UNDEFINED;
+Real ActiveParticleType_CenOstriker::MinimumDynamicalTime = FLOAT_UNDEFINED;
+Real ActiveParticleType_CenOstriker::MinimumStarMass = FLOAT_UNDEFINED;
+Real ActiveParticleType_CenOstriker::MassEjectionFraction = FLOAT_UNDEFINED;
+Real ActiveParticleType_CenOstriker::EnergyToThermalFeedback = FLOAT_UNDEFINED;
+Real ActiveParticleType_CenOstriker::MetalYield = FLOAT_UNDEFINED;
 
 int ActiveParticleType_CenOstriker::FeedbackDistTotalCells = INT_UNDEFINED;
 int ActiveParticleType_CenOstriker::FeedbackDistRadius = INT_UNDEFINED;
@@ -97,15 +97,15 @@ int ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig, Activ
   CenOstrikerGrid *thisGrid =
     static_cast<CenOstrikerGrid *>(thisgrid_orig);
   
-  float BaryonMass, VelocityDivergence, TotalDensity, DynamicalTime, IsothermalSoundSpeedSquared, JeansMass, StarFraction;
-  float SoundSpeedConstant = 1.3095e8;
+  Real BaryonMass, VelocityDivergence, TotalDensity, DynamicalTime, IsothermalSoundSpeedSquared, JeansMass, StarFraction;
+  Real SoundSpeedConstant = 1.3095e8;
   int i, j, k, index, offset_y, offset_z;
 
 
-  float *density = thisGrid->BaryonField[data.DensNum];
-  float *velx = thisGrid->BaryonField[data.Vel1Num];
-  float *vely = thisGrid->BaryonField[data.Vel2Num];
-  float *velz = thisGrid->BaryonField[data.Vel3Num];
+  Real *density = thisGrid->BaryonField[data.DensNum];
+  Real *velx = thisGrid->BaryonField[data.Vel1Num];
+  Real *vely = thisGrid->BaryonField[data.Vel2Num];
+  Real *velz = thisGrid->BaryonField[data.Vel3Num];
 
   FLOAT dx = data.LengthUnits * thisGrid->CellWidth[0][0];
 
@@ -266,23 +266,23 @@ int ActiveParticleType_CenOstriker::EvaluateFeedback
   CenOstrikerGrid *thisGrid =
     static_cast<CenOstrikerGrid *>(thisGrid_orig);
   
-  float *density = thisGrid->BaryonField[data.DensNum];
-  float *velx = thisGrid->BaryonField[data.Vel1Num];
-  float *vely = thisGrid->BaryonField[data.Vel2Num];
-  float *velz = thisGrid->BaryonField[data.Vel3Num];
-  float *totalenergy = thisGrid->BaryonField[data.TENum];
-  float *gasenergy = thisGrid->BaryonField[data.GENum];
-  float *metals = thisGrid->BaryonField[data.MetalNum];
-  float dt = thisGrid->dtFixed;
+  Real *density = thisGrid->BaryonField[data.DensNum];
+  Real *velx = thisGrid->BaryonField[data.Vel1Num];
+  Real *vely = thisGrid->BaryonField[data.Vel2Num];
+  Real *velz = thisGrid->BaryonField[data.Vel3Num];
+  Real *totalenergy = thisGrid->BaryonField[data.TENum];
+  Real *gasenergy = thisGrid->BaryonField[data.GENum];
+  Real *metals = thisGrid->BaryonField[data.MetalNum];
+  Real dt = thisGrid->dtFixed;
 
-  float xv1, xv2, ParticleBirthTime, ParticleDynamicalTimeAtBirth,
+  Real xv1, xv2, ParticleBirthTime, ParticleDynamicalTimeAtBirth,
     ParticleMass, ParticleInitialMass, ParticleMetalFraction, 
     StarFormationDensityThisTimestep, SupernovaEnergyThisTimestep, 
     DensityToAddToEachCell, DensityRatio;
 
 
   FLOAT xpos, ypos, zpos;
-  float xvel, yvel, zvel;
+  Real xvel, yvel, zvel;
 
   FLOAT CurrentTime = thisGrid->Time;
   FLOAT xstart = thisGrid->CellLeftEdge[0][0];
@@ -481,7 +481,7 @@ void ActiveParticleType_CenOstriker::DescribeSupplementalData(ActiveParticleForm
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_CenOstriker::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_CenOstriker::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }

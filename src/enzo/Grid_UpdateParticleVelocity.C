@@ -30,7 +30,7 @@
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int grid::UpdateParticleVelocity(float TimeStep)
+int grid::UpdateParticleVelocity(Real TimeStep)
 {
  
   /* Return if this doesn't concern us. */
@@ -43,7 +43,7 @@ int grid::UpdateParticleVelocity(float TimeStep)
  
   FLOAT a = 1.0, dadt;
 #if defined(VELOCITY_METHOD1) || defined(VELOCITY_METHOD2)
-  float VelocityMidStep;
+  Real VelocityMidStep;
 #endif
   int i, dim;
 
@@ -144,7 +144,7 @@ int grid::UpdateParticleVelocity(float TimeStep)
         
         for (i = 0; i < NumberOfActiveParticles; i++) {
 
-          float* apvel = ActiveParticles[i]->ReturnVelocity();
+          Real* apvel = ActiveParticles[i]->ReturnVelocity();
           
           for (dim = 0; dim < GridRank; dim++) {
             
@@ -189,7 +189,7 @@ int grid::UpdateParticleVelocity(float TimeStep)
       /* Otherwise, just add the acceleration. */
       
         for (i = 0; i < NumberOfActiveParticles; i++) {
-          float* apvel = ActiveParticles[i]->ReturnVelocity();
+          Real* apvel = ActiveParticles[i]->ReturnVelocity();
           
           for (dim = 0; dim < GridRank; dim++)
             apvel[dim] += ActiveParticleAcceleration[dim][i] * TimeStep;

@@ -77,7 +77,7 @@ public:
 
 #ifndef EnzoArrayFLOAT
 #define EnzoArrayFLOAT EnzoArray<FLOAT>
-#define EnzoArrayFloat EnzoArray<float>
+#define EnzoArrayFloat EnzoArray<Real>
 #define EnzoArrayInt   EnzoArray<int>
 #define EnzoArrayPINT  EnzoArray<PINT>
 #define EnzoArrayBool  EnzoArray<bool>

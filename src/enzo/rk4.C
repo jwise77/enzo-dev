@@ -38,9 +38,9 @@ c
 
 #define IDX(a,b,c) ( ((c)*jn + (b))*in + (a) )
 
-int rk4(float *repsi, float *impsi,
+int rk4(Real *repsi, Real *impsi,
          int in, int jn, int kn, int rank,
-         float dt, float dx[], float dy[], float dz[],
+         Real dt, Real dx[], Real dy[], Real dz[],
          double hmcoef)
 
 {
@@ -50,14 +50,14 @@ int rk4(float *repsi, float *impsi,
   int i, j, k;
   int size = in*jn*kn;
 
-  float *r1 = new float[size];
-  float *i1 = new float[size];
-  float *r2 = new float[size];
-  float *i2 = new float[size];
-  float *r3 = new float[size];
-  float *i3 = new float[size];
-  float *r4 = new float[size];
-  float *i4 = new float[size];
+  Real *r1 = new Real[size];
+  Real *i1 = new Real[size];
+  Real *r2 = new Real[size];
+  Real *i2 = new Real[size];
+  Real *r3 = new Real[size];
+  Real *i3 = new Real[size];
+  Real *r4 = new Real[size];
+  Real *i4 = new Real[size];
 
   /* ======================================================================= */
 

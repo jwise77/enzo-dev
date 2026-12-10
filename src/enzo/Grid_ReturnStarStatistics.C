@@ -24,7 +24,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-int grid::ReturnStarStatistics(int &Number, float &minLife)
+int grid::ReturnStarStatistics(int &Number, Real &minLife)
 {
 
   if (MyProcessorNumber != ProcessorNumber)

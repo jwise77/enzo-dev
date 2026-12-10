@@ -24,9 +24,9 @@
  
 /* function prototypes */
  
-extern "C" void FORTRAN_NAME(chtable)(int *NFREQ, float *FREQDEL,
-				      float *SIGH, float *SIGHE, float *SIGHE2,
-				      float *SPSTAR1, float *SPSTAR2);
+extern "C" void FORTRAN_NAME(chtable)(int *NFREQ, Real *FREQDEL,
+				      Real *SIGH, Real *SIGHE, Real *SIGHE2,
+				      Real *SPSTAR1, Real *SPSTAR2);
  
 int InitializeRadiationFieldData(FLOAT Time)
 {
@@ -49,23 +49,23 @@ int InitializeRadiationFieldData(FLOAT Time)
  
   /* Allocate space. */
  
-  RadiationData.HICrossSection = new float[nfbins];
-  RadiationData.HeICrossSection = new float[nfbins];
-  RadiationData.HeIICrossSection = new float[nfbins];
+  RadiationData.HICrossSection = new Real[nfbins];
+  RadiationData.HeICrossSection = new Real[nfbins];
+  RadiationData.HeIICrossSection = new Real[nfbins];
  
-  RadiationData.StellarSpectrum = new float[nfbins];
-  RadiationData.QuasarSpectrum = new float[nfbins];
+  RadiationData.StellarSpectrum = new Real[nfbins];
+  RadiationData.QuasarSpectrum = new Real[nfbins];
  
   for (i = 0; i < 4; i++) {
-    RadiationData.Spectrum[i] = new float[nfbins];
-    RadiationData.Emissivity[i] = new float[nfbins];
+    RadiationData.Spectrum[i] = new Real[nfbins];
+    RadiationData.Emissivity[i] = new Real[nfbins];
   }
  
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    RadiationData.FreeFreeDensity[level] = new float[ntbins];
-    RadiationData.HIIFreeBoundDensity[level] = new float[ntbins];
-    RadiationData.HeIIFreeBoundDensity[level] = new float[ntbins];
-    RadiationData.HeIIIFreeBoundDensity[level] = new float[ntbins];
+    RadiationData.FreeFreeDensity[level] = new Real[ntbins];
+    RadiationData.HIIFreeBoundDensity[level] = new Real[ntbins];
+    RadiationData.HeIIFreeBoundDensity[level] = new Real[ntbins];
+    RadiationData.HeIIIFreeBoundDensity[level] = new Real[ntbins];
   }
  
   /* Zero fields. */

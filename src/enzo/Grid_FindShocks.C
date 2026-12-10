@@ -27,9 +27,9 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 //Use Unsplit Temperature Jump Identification
 int grid::FindShocks()
@@ -44,9 +44,9 @@ int grid::FindShocks()
  
   this->DebugCheck((char *)"FindShocks");
 
-  float invdx = 1./(CellWidth[0][0]);
-  float inv2dx = 1./(2.*CellWidth[0][0]);
-  float inv2dx2 = invdx*invdx;
+  Real invdx = 1./(CellWidth[0][0]);
+  Real inv2dx = 1./(2.*CellWidth[0][0]);
+  Real inv2dx2 = invdx*invdx;
 
   int is=GridStartIndex[0];
   int js=GridStartIndex[1];
@@ -57,10 +57,10 @@ int grid::FindShocks()
 
   int i, j, k, index,
     tempi = 0, posti = 0, prei = 0;
-  float preT, postT, tempjumpmag,
+  Real preT, postT, tempjumpmag,
     gradtx, gradty, gradtz,
     maxdiv, temprat, tempmach;
-  float num;
+  Real num;
 
   int DensNum, TENum, GENum, 
     Vel1Num, Vel2Num, Vel3Num;
@@ -84,26 +84,26 @@ int grid::FindShocks()
 
   /* Get easy to handle pointers for each variable. */
  
-  float *density     = BaryonField[DensNum];
-  float *velocity1   = BaryonField[Vel1Num];
-  float *velocity2   = BaryonField[Vel2Num];
-  float *velocity3   = BaryonField[Vel3Num];
-  float *mach        = BaryonField[MachNum];
-  float *pstemp      = BaryonField[PSTempNum];
-  float *psden       = BaryonField[PSDenNum];
+  Real *density     = BaryonField[DensNum];
+  Real *velocity1   = BaryonField[Vel1Num];
+  Real *velocity2   = BaryonField[Vel2Num];
+  Real *velocity3   = BaryonField[Vel3Num];
+  Real *mach        = BaryonField[MachNum];
+  Real *pstemp      = BaryonField[PSTempNum];
+  Real *psden       = BaryonField[PSDenNum];
 
   /* Create temperature, entropy fields */
-  float *entropy = new float[size];
-  float *tempgrad_dot_entropygrad = new float[size];
+  Real *entropy = new Real[size];
+  Real *tempgrad_dot_entropygrad = new Real[size];
   double *flowdivergence = new double[size];
     /* If using cosmology, compute the expansion factor and get units. */
   
-  float *temperature = new float[size]; 
+  Real *temperature = new Real[size]; 
   if (this->ComputeTemperatureField(temperature) == FAIL){
     ENZO_FAIL("Error in grid->ComputeTemperatureField.");
   }
   
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -428,7 +428,7 @@ int grid::FindVelShocks()
  
   this->DebugCheck((char *)"FindShocks");
 
-  float inv2dx = 1./(2.*CellWidth[0][0]);
+  Real inv2dx = 1./(2.*CellWidth[0][0]);
 
   int is=GridStartIndex[0];
   int js=GridStartIndex[1];
@@ -439,8 +439,8 @@ int grid::FindVelShocks()
 
   int i, j, k, index,
     tempi = 0, posti = 0, prei = 0;
-  float Csound, centervelx, centervely, centervelz, veljumpmag, v1jump, v2jump, v3jump, gradvx, gradvy, gradvz, maxdiv, thisjump, oldjump, velmach;
-  float num;
+  Real Csound, centervelx, centervely, centervelz, veljumpmag, v1jump, v2jump, v3jump, gradvx, gradvy, gradvz, maxdiv, thisjump, oldjump, velmach;
+  Real num;
 
   int DensNum, TENum, GENum, 
     Vel1Num, Vel2Num, Vel3Num;
@@ -465,27 +465,27 @@ int grid::FindVelShocks()
 
   /* Get easy to handle pointers for each variable. */
  
-  float *density     = BaryonField[DensNum];
-  float *velocity1   = BaryonField[Vel1Num];
-  float *velocity2   = BaryonField[Vel2Num];
-  float *velocity3   = BaryonField[Vel3Num];
-  float *mach        = BaryonField[MachNum];
-  float *pstemp      = BaryonField[PSTempNum];
-  float *psden       = BaryonField[PSDenNum];
+  Real *density     = BaryonField[DensNum];
+  Real *velocity1   = BaryonField[Vel1Num];
+  Real *velocity2   = BaryonField[Vel2Num];
+  Real *velocity3   = BaryonField[Vel3Num];
+  Real *mach        = BaryonField[MachNum];
+  Real *pstemp      = BaryonField[PSTempNum];
+  Real *psden       = BaryonField[PSDenNum];
 
   /* Create temperature, entropy fields */
-  float *entropy = new float[size];
-  float *tempgrad_dot_entropygrad = new float[size];
+  Real *entropy = new Real[size];
+  Real *tempgrad_dot_entropygrad = new Real[size];
   double *flowdivergence = new double[size];
     /* If using cosmology, compute the expansion factor and get units. */
   
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   
   if (this->ComputeTemperatureField(temperature) == FAIL){
     ENZO_FAIL("Error in grid->ComputeTemperatureField.");
   }
   
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -864,7 +864,7 @@ int grid::FindVelSplitShocks()
  
   this->DebugCheck((char *)"FindShocks");
 
-  float inv2dx = 1./(2.*CellWidth[0][0]);
+  Real inv2dx = 1./(2.*CellWidth[0][0]);
 
   int is=GridStartIndex[0];
   int js=GridStartIndex[1];
@@ -875,7 +875,7 @@ int grid::FindVelSplitShocks()
 
   int i, j, k, index,
     prei;
-  float v1jump, v2jump, v3jump, Csound;
+  Real v1jump, v2jump, v3jump, Csound;
 
   int DensNum, TENum, GENum, 
     Vel1Num, Vel2Num, Vel3Num;
@@ -900,27 +900,27 @@ int grid::FindVelSplitShocks()
 
   /* Get easy to handle pointers for each variable. */
  
-  float *density     = BaryonField[DensNum];
-  float *velocity1   = BaryonField[Vel1Num];
-  float *velocity2   = BaryonField[Vel2Num];
-  float *velocity3   = BaryonField[Vel3Num];
-  float *mach        = BaryonField[MachNum];
-  float *pstemp      = BaryonField[PSTempNum];
-  float *psden       = BaryonField[PSDenNum];
+  Real *density     = BaryonField[DensNum];
+  Real *velocity1   = BaryonField[Vel1Num];
+  Real *velocity2   = BaryonField[Vel2Num];
+  Real *velocity3   = BaryonField[Vel3Num];
+  Real *mach        = BaryonField[MachNum];
+  Real *pstemp      = BaryonField[PSTempNum];
+  Real *psden       = BaryonField[PSDenNum];
 
   /* Create temperature, entropy fields */
-  float *entropy = new float[size];
-  float *tempgrad_dot_entropygrad = new float[size];
+  Real *entropy = new Real[size];
+  Real *tempgrad_dot_entropygrad = new Real[size];
   double *flowdivergence = new double[size];
     /* If using cosmology, compute the expansion factor and get units. */
   
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   
   if (this->ComputeTemperatureField(temperature) == FAIL){
     ENZO_FAIL("Error in grid->ComputeTemperatureField.");
   }
   
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -1097,9 +1097,9 @@ int grid::FindTempSplitShocks()
  
   this->DebugCheck((char *)"FindShocks");
 
-  float invdx = 1./(CellWidth[0][0]);
-  float inv2dx = 1./(2.*CellWidth[0][0]);
-  float inv2dx2 = invdx*invdx;
+  Real invdx = 1./(CellWidth[0][0]);
+  Real inv2dx = 1./(2.*CellWidth[0][0]);
+  Real inv2dx2 = invdx*invdx;
 
   int is=GridStartIndex[0];
   int js=GridStartIndex[1];
@@ -1109,10 +1109,10 @@ int grid::FindTempSplitShocks()
   int ke=GridEndIndex[2];
 
   int i, j, k, index,posti, prei;
-  float maxdiv;
+  Real maxdiv;
 
   //Specific for Split Temperature:
-  float tempden, temptemp, mach1,
+  Real tempden, temptemp, mach1,
     postT, preT,
     temprat;
   int centerfound;
@@ -1140,27 +1140,27 @@ int grid::FindTempSplitShocks()
 
   /* Get easy to handle pointers for each variable. */
  
-  float *density     = BaryonField[DensNum];
-  float *velocity1   = BaryonField[Vel1Num];
-  float *velocity2   = BaryonField[Vel2Num];
-  float *velocity3   = BaryonField[Vel3Num];
-  float *mach        = BaryonField[MachNum];
-  float *pstemp      = BaryonField[PSTempNum];
-  float *psden       = BaryonField[PSDenNum];
+  Real *density     = BaryonField[DensNum];
+  Real *velocity1   = BaryonField[Vel1Num];
+  Real *velocity2   = BaryonField[Vel2Num];
+  Real *velocity3   = BaryonField[Vel3Num];
+  Real *mach        = BaryonField[MachNum];
+  Real *pstemp      = BaryonField[PSTempNum];
+  Real *psden       = BaryonField[PSDenNum];
 
   /* Create temperature, entropy fields */
-  float *entropy = new float[size];
-  float *tempgrad_dot_entropygrad = new float[size];
+  Real *entropy = new Real[size];
+  Real *tempgrad_dot_entropygrad = new Real[size];
   double *flowdivergence = new double[size];
     /* If using cosmology, compute the expansion factor and get units. */
   
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   
   if (this->ComputeTemperatureField(temperature) == FAIL){
     ENZO_FAIL("Error in grid->ComputeTemperatureField.");
   }
   
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,

@@ -20,15 +20,15 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-float grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, int DensNum)
+Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, int DensNum)
 {
 
   int i = 0, j = 0, k = 0;
   FLOAT pos[3];
   FLOAT dx = CellWidth[0][0];
-  float TotalMass = 0.0;
+  Real TotalMass = 0.0;
   int index = 0;
-  float *density = BaryonField[DensNum];
+  Real *density = BaryonField[DensNum];
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
@@ -50,13 +50,13 @@ float grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, int DensNum)
   return TotalMass;
 }
 
-float grid::FindMassinGrid(int DensNum)
+Real grid::FindMassinGrid(int DensNum)
 {
   int i = 0, j = 0, k = 0;
   FLOAT dx = CellWidth[0][0];
-  float TotalMass = 0.0;
+  Real TotalMass = 0.0;
   int index = 0;
-  float *density = BaryonField[DensNum];
+  Real *density = BaryonField[DensNum];
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {

@@ -19,11 +19,11 @@
 #include "global_data.h"
 
 
-void StochasticForcing::Evolve(float dt)
+void StochasticForcing::Evolve(Real dt)
 {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-	float DriftCoeff[MAX_DIMENSION], DiffCoeff[MAX_DIMENSION];
+	Real DriftCoeff[MAX_DIMENSION], DiffCoeff[MAX_DIMENSION];
 
 	if (decay == 0) {
 
@@ -74,7 +74,7 @@ void StochasticForcing::Inject(void)
     if (MyProcessorNumber == ROOT_PROCESSOR) {
 
 	int i, j, k, n, dim;
-	float a, b, contr;
+	Real a, b, contr;
 
 	/* compute Gaussian deviates */
 
@@ -110,12 +110,12 @@ void StochasticForcing::Inject(void)
 		for (i = i1; i <= i2; i++) {
 		    contr = (1.0 - 2.0 * SolenoidalWeight) * 
 			(i*InjectionEven[0][n] + 
-			 j*InjectionEven[1][n]) / float(i*i + j*j);
+			 j*InjectionEven[1][n]) / Real(i*i + j*j);
 		    InjectionEven[0][n] = SolenoidalWeight * InjectionEven[0][n] + i*contr;
 		    InjectionEven[1][n] = SolenoidalWeight * InjectionEven[1][n] + j*contr;
 		    contr = (1.0 - 2.0 * SolenoidalWeight) * 
 			(i*InjectionOdd[0][n] + 
-			 j*InjectionOdd[1][n]) / float(i*i + j*j);
+			 j*InjectionOdd[1][n]) / Real(i*i + j*j);
 		    InjectionOdd[0][n] = SolenoidalWeight * InjectionOdd[0][n] + i*contr;
 		    InjectionOdd[1][n] = SolenoidalWeight * InjectionOdd[1][n] + j*contr;
 		    ++n;
@@ -135,14 +135,14 @@ void StochasticForcing::Inject(void)
 			    contr = (1.0 - 2.0 * SolenoidalWeight) * 
 				(i*InjectionEven[0][n] + 
 				 j*InjectionEven[1][n] + 
-				 k*InjectionEven[2][n] ) / float(i*i + j*j + k*k);
+				 k*InjectionEven[2][n] ) / Real(i*i + j*j + k*k);
 			    InjectionEven[0][n] = SolenoidalWeight * InjectionEven[0][n] + i*contr;
 			    InjectionEven[1][n] = SolenoidalWeight * InjectionEven[1][n] + j*contr;
 			    InjectionEven[2][n] = SolenoidalWeight * InjectionEven[2][n] + k*contr;
 			    contr = (1.0 - 2.0 * SolenoidalWeight) * 
 				(i*InjectionOdd[0][n] + 
 				 j*InjectionOdd[1][n] +
-				 k*InjectionOdd[2][n]) / float(i*i + j*j + k*k);
+				 k*InjectionOdd[2][n]) / Real(i*i + j*j + k*k);
 			    InjectionOdd[0][n] = SolenoidalWeight * InjectionOdd[0][n] + i*contr;
 			    InjectionOdd[1][n] = SolenoidalWeight * InjectionOdd[1][n] + j*contr;
 			    InjectionOdd[2][n] = SolenoidalWeight * InjectionOdd[2][n] + k*contr;
@@ -157,10 +157,10 @@ void StochasticForcing::Inject(void)
     }
 }
 
-float StochasticForcing::RMS(void)
+Real StochasticForcing::RMS(void)
 {
     int m;
-    float sum_even = 0.0, sum_odd = 0.0;
+    Real sum_even = 0.0, sum_odd = 0.0;
 
     for (int dim = 0; dim < SpectralRank; dim++) {
         for (m = 0; m < NumNonZeroModes; m++)

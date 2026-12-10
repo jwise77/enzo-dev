@@ -45,7 +45,7 @@
 // 		      float *TemperatureUnits, float *TimeUnits,
 // 		      float *VelocityUnits, EFLOAT Time);
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
@@ -81,9 +81,9 @@ int ShearingBox2DInitialize (FILE *fptr, FILE *Outfptr,
   /* read input from file */
  
 
-  float ThermalMagneticRatio=400; 
-  float FluctuationAmplitudeFraction=0.1;
-  float ShearingGeometry=2.0;
+  Real ThermalMagneticRatio=400; 
+  Real FluctuationAmplitudeFraction=0.1;
+  Real ShearingGeometry=2.0;
   int InitialMagneticFieldConfiguration=0;
   int RefineAtStart=1;
 

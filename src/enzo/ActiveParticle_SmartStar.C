@@ -41,29 +41,29 @@ class SmartStarGrid : private grid {
  *
  *    SmartStarGrid *thisgrid =
  *      static_cast<SmartStarGrid *>(thisgrid_orig); */
-float ActiveParticleType_SmartStar::EjectedMassThreshold = FLOAT_UNDEFINED;
+Real ActiveParticleType_SmartStar::EjectedMassThreshold = FLOAT_UNDEFINED;
 int ActiveParticleType_SmartStar::RadiationParticle = INT_UNDEFINED;
 double ActiveParticleType_SmartStar::LuminosityPerSolarMass = FLOAT_UNDEFINED;
 int ActiveParticleType_SmartStar::RadiationSEDNumberOfBins = INT_UNDEFINED;
-float* ActiveParticleType_SmartStar::RadiationEnergyBins = NULL;
-float* ActiveParticleType_SmartStar::RadiationSED = NULL;
-float ActiveParticleType_SmartStar::RadiationLifetime = FLOAT_UNDEFINED;
+Real* ActiveParticleType_SmartStar::RadiationEnergyBins = NULL;
+Real* ActiveParticleType_SmartStar::RadiationSED = NULL;
+Real ActiveParticleType_SmartStar::RadiationLifetime = FLOAT_UNDEFINED;
 int ActiveParticleType_SmartStar::FeedbackDistRadius = INT_UNDEFINED;
 int ActiveParticleType_SmartStar::FeedbackDistTotalCells = INT_UNDEFINED;
 int ActiveParticleType_SmartStar::FeedbackDistCellStep = INT_UNDEFINED;
-static inline double JeansLength(float T, float dens, float density_units);
-static inline void UpdateAccretionRadius(ActiveParticleType*  ThisParticle, float newmass,
-				  FLOAT AccretionRadius, FLOAT dx, float avgtemp,
-				  float mass_units, float length_units);
-static float GetStellarRadius(float cmass, float accrate);
+static inline double JeansLength(Real T, Real dens, Real density_units);
+static inline void UpdateAccretionRadius(ActiveParticleType*  ThisParticle, Real newmass,
+				  FLOAT AccretionRadius, FLOAT dx, Real avgtemp,
+				  Real mass_units, Real length_units);
+static Real GetStellarRadius(Real cmass, Real accrate);
 int ActiveParticleType_SmartStar::InitializeParticleType()
 {
 
   EjectedMassThreshold = 1.0;
   RadiationParticle = 1;
   RadiationSEDNumberOfBins = NUMRADIATIONBINS;
-  RadiationEnergyBins = new float[RadiationSEDNumberOfBins];
-  RadiationSED = new float[RadiationSEDNumberOfBins];
+  RadiationEnergyBins = new Real[RadiationSEDNumberOfBins];
+  RadiationSED = new Real[RadiationSEDNumberOfBins];
   RadiationLifetime = 1e60;
   FeedbackDistRadius = StarFeedbackDistRadius;
   FeedbackDistCellStep = StarFeedbackDistCellStep;
@@ -97,17 +97,17 @@ int ActiveParticleType_SmartStar::InitializeParticleType()
 
   ah.push_back(new Handler<ap, FLOAT, &ap::AccretionRadius>("AccretionRadius"));
   ah.push_back(new Handler<ap, int, &ap::ParticleClass>("ParticleClass"));
-  ah.push_back(new Handler<ap, float, &ap::NotEjectedMass>("NotEjectedMass"));
-  ah.push_back(new Handler<ap, float, &ap::MassToBeEjected>("MassToBeEjected"));
-  ah.push_back(new Handler<ap, float, &ap::eta_disk>("eta_disk"));
-  ah.push_back(new Handler<ap, float, &ap::beta_jet>("beta_jet"));
-  ah.push_back(new Handler<ap, float, &ap::epsilon_deltat>("epsilon_deltat"));
-  ah.push_back(new Handler<ap, float, &ap::mass_in_accretion_sphere>("mass_in_accretion_sphere"));
-  ah.push_back(new ArrayHandler<ap, float, MAX_DIMENSION, &ap::Accreted_angmom>("Accreted_angmom", 0));
-  ah.push_back(new ArrayHandler<ap, float, NTIMES, &ap::AccretionRate>("AccretionRate", 0));
-  ah.push_back(new ArrayHandler<ap, float, NTIMES, &ap::AccretionRateTime>("AccretionRateTime", 0));
+  ah.push_back(new Handler<ap, Real, &ap::NotEjectedMass>("NotEjectedMass"));
+  ah.push_back(new Handler<ap, Real, &ap::MassToBeEjected>("MassToBeEjected"));
+  ah.push_back(new Handler<ap, Real, &ap::eta_disk>("eta_disk"));
+  ah.push_back(new Handler<ap, Real, &ap::beta_jet>("beta_jet"));
+  ah.push_back(new Handler<ap, Real, &ap::epsilon_deltat>("epsilon_deltat"));
+  ah.push_back(new Handler<ap, Real, &ap::mass_in_accretion_sphere>("mass_in_accretion_sphere"));
+  ah.push_back(new ArrayHandler<ap, Real, MAX_DIMENSION, &ap::Accreted_angmom>("Accreted_angmom", 0));
+  ah.push_back(new ArrayHandler<ap, Real, NTIMES, &ap::AccretionRate>("AccretionRate", 0));
+  ah.push_back(new ArrayHandler<ap, Real, NTIMES, &ap::AccretionRateTime>("AccretionRateTime", 0));
   ah.push_back(new Handler<ap, int, &ap::TimeIndex>("TimeIndex"));
-  ah.push_back(new Handler<ap, float, &ap::oldmass>("oldmass"));
+  ah.push_back(new Handler<ap, Real, &ap::oldmass>("oldmass"));
   //ah.push_back(new ArrayHandler<ap, float, 3, &ap::acc>("particle_acceleration_x", 0));
   //ah.push_back(new ArrayHandler<ap, float, 3, &ap::acc>("particle_acceleration_y", 1));
   //ah.push_back(new ArrayHandler<ap, float, 3, &ap::acc>("particle_acceleration_z", 2));
@@ -127,28 +127,28 @@ int ActiveParticleType_SmartStar::EvaluateFormation
 
   int i, j, k, index, method;
  
-  float *density = thisGrid->BaryonField[data.DensNum];
+  Real *density = thisGrid->BaryonField[data.DensNum];
 
-  float* velx = thisGrid->BaryonField[data.Vel1Num];
-  float* vely = thisGrid->BaryonField[data.Vel2Num];
-  float* velz = thisGrid->BaryonField[data.Vel3Num];
-  float divx = 0.0, divy = 0.0, divz = 0.0;
-  float JeansDensityUnitConversion = (Gamma*pi*kboltz) / (Mu*mh*GravConst);
-  float CellTemperature = 0;
-  float JeansDensity = 0;
-  float DensityThreshold = ActiveParticleDensityThreshold*mh/data.DensityUnits;   //in code density
-  float ExtraDensity = 0;
-  float TotalMass = 0.0;
+  Real* velx = thisGrid->BaryonField[data.Vel1Num];
+  Real* vely = thisGrid->BaryonField[data.Vel2Num];
+  Real* velz = thisGrid->BaryonField[data.Vel3Num];
+  Real divx = 0.0, divy = 0.0, divz = 0.0;
+  Real JeansDensityUnitConversion = (Gamma*pi*kboltz) / (Mu*mh*GravConst);
+  Real CellTemperature = 0;
+  Real JeansDensity = 0;
+  Real DensityThreshold = ActiveParticleDensityThreshold*mh/data.DensityUnits;   //in code density
+  Real ExtraDensity = 0;
+  Real TotalMass = 0.0;
   int GridDimension[3] = {thisGrid->GridDimension[0],
                           thisGrid->GridDimension[1],
                           thisGrid->GridDimension[2]};
-  float ConverttoSolar = data.DensityUnits*POW(data.LengthUnits, 3.0)/SolarMass;
+  Real ConverttoSolar = data.DensityUnits*POW(data.LengthUnits, 3.0)/SolarMass;
   FLOAT dx = thisGrid->CellWidth[0][0];
 
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
   bool JeansRefinement = false;
 #if CACLDIRECTPOTENTIAL
-  float *PotentialField  = NULL;
+  Real *PotentialField  = NULL;
 #else
 #endif
   
@@ -245,7 +245,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation
 #if MINIMUMPOTENTIAL
 #if CALCDIRECTPOTENTIAL
 	if(PotentialField == NULL) {
-	  PotentialField = new float[size];
+	  PotentialField = new Real[size];
 	  thisGrid->CalculatePotentialField(PotentialField, data.DensNum, data.DensityUnits, data.TimeUnits,data.LengthUnits);
 	}
 #endif
@@ -379,12 +379,12 @@ int ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
   SmartStarGrid *thisGrid =
     static_cast<SmartStarGrid *>(thisgrid_orig);
  
-  float *density = thisGrid->BaryonField[data.DensNum];
-  float *totalenergy = thisGrid->BaryonField[data.TENum];
-  float *gasenergy = thisGrid->BaryonField[data.GENum];
+  Real *density = thisGrid->BaryonField[data.DensNum];
+  Real *totalenergy = thisGrid->BaryonField[data.TENum];
+  Real *gasenergy = thisGrid->BaryonField[data.GENum];
   FLOAT Time = thisGrid->ReturnTime();
-  float dt = thisGrid->dtFixed;
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real dt = thisGrid->dtFixed;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   double MassUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -419,17 +419,17 @@ int ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
      * This is given by L = G M_acc M_* / R_*
      */
     /* StarMass in units of Msolar */
-    float StarMass = ThisParticle->Mass * MassConversion / SolarMass;
+    Real StarMass = ThisParticle->Mass * MassConversion / SolarMass;
     /* Accretion Rate in units of Msolar/s */
-    float AccretionRate = ThisParticle->AccretionRate[ThisParticle->TimeIndex]*MassUnits/(SolarMass*TimeUnits);
+    Real AccretionRate = ThisParticle->AccretionRate[ThisParticle->TimeIndex]*MassUnits/(SolarMass*TimeUnits);
     if(AccretionRate*yr_s < 1e-30) /* Takes care of any negative accretion rates */
       AccretionRate = 1e-30/yr_s;
     /* Star Radius in units of Rsolar */
-    float StarRadius = GetStellarRadius(StarMass, AccretionRate);
-    float LThisTimestep=0.0, sn_nrg_thistimestep = 0.0;
+    Real StarRadius = GetStellarRadius(StarMass, AccretionRate);
+    Real LThisTimestep=0.0, sn_nrg_thistimestep = 0.0;
     if((POPIII == ThisParticle->ParticleClass) || (SMS == ThisParticle->ParticleClass)) {
       /* Calculate SpecificL [ergs s^-1 g^-1] */
-      float SpecificL = GravConst * AccretionRate * SolarMass / (StarRadius * SolarRadius);
+      Real SpecificL = GravConst * AccretionRate * SolarMass / (StarRadius * SolarRadius);
       SpecificL = SpecificL/LumConvert;  /* Convert (specific) Luminosity to code units */
 #if SSDEBUG
       enzo::print("{}: dx = {:e}\t MassConversion = {:e}\n", __FUNCTION__, dx, MassConversion);
@@ -439,14 +439,14 @@ int ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
       enzo::print("{}: SpecificL Total = {:e} Lsolar\n", __FUNCTION__, SpecificL*LumConvert * StarMass * SolarMass/SolarLuminosity);
 #endif
     /* Now calculate the energy over the timestep */
-      LThisTimestep = SpecificL*dt/float(StarFeedbackDistTotalCells);
+      LThisTimestep = SpecificL*dt/Real(StarFeedbackDistTotalCells);
 #if SSDEBUG
-      enzo::print("{}: StarFeedbackDistTotalCells = {:f}\n", __FUNCTION__, float(StarFeedbackDistTotalCells));
+      enzo::print("{}: StarFeedbackDistTotalCells = {:f}\n", __FUNCTION__, Real(StarFeedbackDistTotalCells));
       enzo::print("{}: dt = {:e} yrs\n", __FUNCTION__, dt*TimeUnits/yr_s);
       enzo::print("{}: L Total = {:e} Lsolar [ergs]\n", __FUNCTION__, LThisTimestep*(StarMass * SolarMass));
 #endif   
       
-      float Age = Time - ThisParticle->BirthTime;
+      Real Age = Time - ThisParticle->BirthTime;
 #if SSDEBUG      
       enzo::print("{}: Star Age = {:e} yrs\n", __FUNCTION__, Age*TimeUnits/yr_s);
       enzo::print("{}: Radiation Lifetime =  {:e} yrs\n", __FUNCTION__, ThisParticle->RadiationLifetime*TimeUnits/yr_s);
@@ -458,7 +458,7 @@ int ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
 	/* Based on the stellar mass calculate the SN energy and ejecta mass.
        Fitted from Heger & Woosley (2002) */
 	if(POPIII == ThisParticle->ParticleClass) {
-	  float he_core = (13.0/24.0) * (StarMass - 20.0);
+	  Real he_core = (13.0/24.0) * (StarMass - 20.0);
 	  sn_nrg_thistimestep = (5.0 + 1.304 * (he_core - 64.0)) * 1e51; //ergs
 	  enzo::print("{}: Supernova Energy = {:e} [ergs]\n", __FUNCTION__, sn_nrg_thistimestep);
 	  fflush(stdout);
@@ -566,7 +566,7 @@ int ActiveParticleType_SmartStar::BeforeEvolveLevel
 {
 
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
@@ -605,7 +605,7 @@ int ActiveParticleType_SmartStar::BeforeEvolveLevel
 
 	source = ThisParticle->RadiationSourceInitialize();
 	dx = LevelArray[ThisParticle->level]->GridData->GetCellWidth(0,0);
-	MassConversion = (float) (dx*dx*dx * mfactor); //Converts to Solar Masses
+	MassConversion = (Real) (dx*dx*dx * mfactor); //Converts to Solar Masses
 	/* Call Function to return SED parameters */
 	if(DetermineSEDParameters(ThisParticle, Time, dx) == FAIL)
 	  return FAIL;
@@ -613,8 +613,8 @@ int ActiveParticleType_SmartStar::BeforeEvolveLevel
 	source->Luminosity = (ThisParticle->LuminosityPerSolarMass * LConv) *
 	  (ThisParticle->Mass * MassConversion);	
 	source->EnergyBins = RadiationSEDNumberOfBins;
-	source->Energy = new float[RadiationSEDNumberOfBins];
-	source->SED = new float[RadiationSEDNumberOfBins];
+	source->Energy = new Real[RadiationSEDNumberOfBins];
+	source->SED = new Real[RadiationSEDNumberOfBins];
 	for (j = 0; j < RadiationSEDNumberOfBins; j++) {
 	  source->Energy[j] = ThisParticle->RadiationEnergyBins[j];
 	  source->SED[j] = ThisParticle->RadiationSED[j];
@@ -660,7 +660,7 @@ int ActiveParticleType_SmartStar::Accrete(int nParticles,
   if (ThisLevel < MaximumRefinementLevel)
     return SUCCESS;
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
@@ -682,7 +682,7 @@ int ActiveParticleType_SmartStar::Accrete(int nParticles,
 					       dx, Grids, NumberOfGrids, ALL_FIELDS);
     if (MyProcessorNumber == FeedbackZone->ReturnProcessorNumber()) {
 
-      float AccretionRate = 0;
+      Real AccretionRate = 0;
 
       if (FeedbackZone->AccreteOntoSmartStarParticle(ParticleList[i],
 			      AccretionRadius, &AccretionRate) == FAIL)
@@ -692,11 +692,11 @@ int ActiveParticleType_SmartStar::Accrete(int nParticles,
 
 #if BONDIHOYLERADIUS
       /* Check what the Bondi-Hoyle radius - we should accrete out to that if required */
-      float mparticle = ParticleList[i]->ReturnMass()*dx*dx*dx;
-      float *vparticle = new float[3];
+      Real mparticle = ParticleList[i]->ReturnMass()*dx*dx*dx;
+      Real *vparticle = new Real[3];
       vparticle = ParticleList[i]->ReturnVelocity();
       int size = APGrid->GetGridSize();
-      float *Temperature = new float[size]();
+      Real *Temperature = new Real[size]();
  
       APGrid->ComputeTemperatureField(Temperature);
       FLOAT BondiHoyleRadius = APGrid->CalculateBondiHoyleRadius(mparticle, vparticle, Temperature);
@@ -795,7 +795,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(int nParticles,
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_SmartStar::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_SmartStar::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }
@@ -825,9 +825,9 @@ bool ActiveParticleType_SmartStar::IsARadiationSource(FLOAT Time)
  * Calculate the Jeans Length of a gas cell and return in cgs 
 */
 
-static inline double JeansLength(float T, float dens, float density_units)
+static inline double JeansLength(Real T, Real dens, Real density_units)
 {
-  float jeans_length = 0.0;
+  Real jeans_length = 0.0;
 
   jeans_length = 15*kboltz*T/(4.0*M_PI*GravConst*mh*dens*density_units);
   return sqrt(jeans_length);
@@ -838,16 +838,16 @@ static inline double JeansLength(float T, float dens, float density_units)
  * The accretion radius is updated as mass is accreted. 
  * The accretion radius is to the gravitational radius of the star.
  */
-static inline void UpdateAccretionRadius(ActiveParticleType*  ThisParticle, float newmass,
-				  FLOAT OldAccretionRadius, FLOAT dx, float avgtemp,
-				  float mass_units, float length_units)
+static inline void UpdateAccretionRadius(ActiveParticleType*  ThisParticle, Real newmass,
+				  FLOAT OldAccretionRadius, FLOAT dx, Real avgtemp,
+				  Real mass_units, Real length_units)
 {
   ActiveParticleType_SmartStar* SS;
   SS = static_cast<ActiveParticleType_SmartStar*>(ThisParticle);
 
-  float Temperature = avgtemp;
+  Real Temperature = avgtemp;
   FLOAT soundspeed2 = kboltz*Temperature*Gamma/(Mu*mh); 
-  float MassConversion = (float) (dx*dx*dx * double(mass_units));  //convert to g
+  Real MassConversion = (Real) (dx*dx*dx * double(mass_units));  //convert to g
   FLOAT NewAccretionRadius = (2 * GravConst * newmass * MassConversion / soundspeed2) / length_units; //in code_length
   if(NewAccretionRadius > OldAccretionRadius)
     SS->AccretionRadius = NewAccretionRadius;
@@ -862,7 +862,7 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
 {
 
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   double MassUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -870,7 +870,7 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
   MassUnits = DensityUnits * POW(LengthUnits,3);
   double MassConversion = (double) (dx*dx*dx * double(MassUnits));  //convert to g
   MassConversion = MassConversion/SolarMass;
-  float ctime = LevelArray[ThisLevel]->GridData->ReturnTime();
+  Real ctime = LevelArray[ThisLevel]->GridData->ReturnTime();
   for (int i = 0; i < nParticles; i++) {
     grid* APGrid = ParticleList[i]->ReturnCurrentGrid();
     
@@ -878,12 +878,12 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
       ActiveParticleType_SmartStar* SS;
       SS = static_cast<ActiveParticleType_SmartStar*>(ParticleList[i]);
 #if SSDEBUG
-      enzo::print("{}: deltatime = {:f} years\t TIMEGAP = {:0.2f} years\n", __FUNCTION__, (ctime - SS->AccretionRateTime[SS->TimeIndex])*TimeUnits/yr_s, (float)TIMEGAP);
+      enzo::print("{}: deltatime = {:f} years\t TIMEGAP = {:0.2f} years\n", __FUNCTION__, (ctime - SS->AccretionRateTime[SS->TimeIndex])*TimeUnits/yr_s, (Real)TIMEGAP);
 #endif
       //We should update when the time between stored rates exceeds TIMEGAP
       if(ctime - SS->AccretionRateTime[SS->TimeIndex] > (TIMEGAP*yr_s/TimeUnits)) {
-	float omass = SS->oldmass;
-	float cmass = ParticleList[i]->ReturnMass();
+	Real omass = SS->oldmass;
+	Real cmass = ParticleList[i]->ReturnMass();
 	if(cmass - omass < 0.0) { //Can happen after a restart due to rounding
 	  break;
 	}
@@ -893,14 +893,14 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
 	int otimeindex = timeindex - 1;
 	if(otimeindex == -1) //loop back
 	  otimeindex = NTIMES -1;
-	float otime = SS->AccretionRateTime[otimeindex];
+	Real otime = SS->AccretionRateTime[otimeindex];
 	if(otime == -1.0) {
 	  otimeindex = 0;
 	  otime = SS->AccretionRateTime[otimeindex]; 
 	}
 
-	float deltatime = ctime - otime;
-	float accrate = (cmass - omass)/deltatime;
+	Real deltatime = ctime - otime;
+	Real accrate = (cmass - omass)/deltatime;
 
 	SS->AccretionRate[timeindex] = accrate*dx*dx*dx;
 	SS->AccretionRateTime[timeindex] = ctime;
@@ -918,7 +918,7 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
 	    SS->ParticleClass = SMS;
 	  }
 	  else {
-	    float Age = Time - SS->BirthTime;
+	    Real Age = Time - SS->BirthTime;
 	    if(Age*TimeUnits/yr_s > 1e4) { /* Don't do this at very start */
 	      enzo::print("{}: WARNING: ParticleClass switching from SMS to POPIII (deltatime = {:f} kyrs)\n", __FUNCTION__, deltatime*TimeUnits/(yr_s*1e3));
 	      enzo::print("{}: WARNING: Accretion Rate = {:f} Msolar/yr. Critical rate = {:f} Msolar/yr\n", __FUNCTION__, (SS->AccretionRate[SS->TimeIndex]*MassUnits/TimeUnits)*yr_s/SolarMass, CRITICAL_ACCRETION_RATE);
@@ -935,12 +935,12 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(int nParticles,
 
 
 /* Find the stellar radius of the sink particle using the SAM from Smith et al. (2011) */
-static float GetStellarRadius(float cmass, float accrate)
+static Real GetStellarRadius(Real cmass, Real accrate)
 {
-  float p1 = 0, p2 = 0;
-  float A1 = 1.0, A2 = 1.0;
-  float stellar_radius = 0.0;
-  float R_ms = 0.28*POW(cmass, 0.61);
+  Real p1 = 0, p2 = 0;
+  Real A1 = 1.0, A2 = 1.0;
+  Real stellar_radius = 0.0;
+  Real R_ms = 0.28*POW(cmass, 0.61);
   p1 = 5.0*POW(accrate, 0.27);   //in mass units
   p2 = 7.0*POW(accrate, 0.27);   //in mass units
 

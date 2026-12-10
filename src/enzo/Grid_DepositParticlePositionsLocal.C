@@ -33,7 +33,7 @@
 /* This controls the maximum particle mass which will be deposited in
    the MASS_FLAGGING_FIELD.  Only set in Grid_SetFlaggingField. */
  
-extern float DepositParticleMaximumParticleMass;
+extern Real DepositParticleMaximumParticleMass;
  
 int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
 					bool BothFlags)
@@ -42,7 +42,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
   /* Declarations. */
  
   int dim, i, size;
-  float MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
+  Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
  
   /* If there are no particles, don't deposit anything. */
  
@@ -60,7 +60,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
   /* If required, Change the mass of particles in this grid. */
  
   if (MassFactor != 1.0) {
-    ParticleMassTemp = new float[NumberOfParticles];
+    ParticleMassTemp = new Real[NumberOfParticles];
     for (i = 0; i < NumberOfParticles; i++)
       ParticleMassTemp[i] = ParticleMass[i]*MassFactor;
     ParticleMassPointer = ParticleMassTemp;
@@ -70,7 +70,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
   /* Allocate and fill the ActiveParticleMassPointer, obtain
      ActiveParticlePosition from the grid object */
   
-  float* ActiveParticleMassPointer = new float[NumberOfActiveParticles];
+  Real* ActiveParticleMassPointer = new Real[NumberOfActiveParticles];
   for (i = 0; i < NumberOfActiveParticles; i++)
     ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass()*MassFactor;
 
@@ -96,7 +96,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
  
   /* Compute difference between current time and DepositTime. */
  
-  float TimeDifference = DepositTime - Time;
+  Real TimeDifference = DepositTime - Time;
  
   /* Move particles to positions at Time + TimeDifference. */
  
@@ -120,7 +120,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
 
   if (BothFlags) {
 
-    float *DepositFieldPointer = NULL;
+    Real *DepositFieldPointer = NULL;
     switch (DepositField) {
     case GRAVITATING_MASS_FIELD:
       DepositFieldPointer = GravitatingMassField;

@@ -261,7 +261,7 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level)
 	MPI_Irecv(buffer, gzsize, MPI_INT, Parent->ProcessorNumber,
 		  MPI_SENDMARKER_TAG, MPI_COMM_WORLD,
 		  CommunicationReceiveMPI_Request+CommunicationReceiveIndex);
-	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (float*) buffer;
+	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real*) buffer;
 	CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
 	CommunicationReceiveGridTwo[CommunicationReceiveIndex] = Parent;
 	CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = level;

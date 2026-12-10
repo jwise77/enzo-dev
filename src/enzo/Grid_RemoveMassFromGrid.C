@@ -32,29 +32,29 @@
 #define N 8
 #define ANGULAR_MOMENTUM_ACCRETION 0
 #define DEBUG_AP 0
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
-			     FLOAT AccretionRadius, float AccretionRate,
-			     float *AccretedMass, float *DeltaV,
+			     FLOAT AccretionRadius, Real AccretionRate,
+			     Real *AccretedMass, Real *DeltaV,
 			     FLOAT KernelRadius, FLOAT SumOfWeights,
-			     float MaxAccretionRate)
+			     Real MaxAccretionRate)
 {
 
   int index = 0, numcells = 0;
   double rhocell = 0.0, mcell = 0.0;
   FLOAT radius2 = 0.0;
-  float SmallRhoFac = 1e-10, Weight = 0.0, SmallEFac = 10., SmEint = 0, vgas[3], etot, eint, ke, etotnew, eintnew, kenew;
+  Real SmallRhoFac = 1e-10, Weight = 0.0, SmallEFac = 10., SmEint = 0, vgas[3], etot, eint, ke, etotnew, eintnew, kenew;
   double maccreted = 0, mnew = 0.0, cumulative_accreted_mass = 0.0;
  
-  float AveragedVelocity[3] = {0.0, 0.0, 0.0};
+  Real AveragedVelocity[3] = {0.0, 0.0, 0.0};
   double totalmass_before = 0.0;
   int offset[] =
     {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
    /* Set the units. */
  
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
     TimeUnits = 1, VelocityUnits = 1;
   double MassUnits = 1, CellVolume = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -72,7 +72,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
     ThisParticle->ReturnPosition()[1],
     ThisParticle->ReturnPosition()[2]
   };
-  float vparticle[3] = {
+  Real vparticle[3] = {
     ThisParticle->ReturnVelocity()[0],
     ThisParticle->ReturnVelocity()[1],
     ThisParticle->ReturnVelocity()[2]
@@ -162,7 +162,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 
 	  FLOAT CLEdge[3] = {CellLeftEdge[0][i], CellLeftEdge[1][j], CellLeftEdge[2][k]};
 	  if(radius < CellWidth[0][0]) { /* Host cell */
-	    numpoints = (float)(N*N*N);
+	    numpoints = (Real)(N*N*N);
 	  }
 	  else {
 	    if(!this->CalculateSpecificQuantities(xparticle, CLEdge, vgas, mparticle, vparticle, 
@@ -172,7 +172,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 	  }
 	  if(numpoints == 0)
 	    continue;
-	  float reduceaccby = (float)numpoints/(float)(N*N*N);
+	  Real reduceaccby = (Real)numpoints/(Real)(N*N*N);
 #endif
 	
 	  // Calculate mass we need to subtract from this cell
@@ -353,7 +353,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 				    fabs(GasLinearMomentumAfter[2] - GasLinearMomentumBefore[2])};
 #endif
  
-  float NewVelocity[3] = {0.0, 0.0, 0.0};
+  Real NewVelocity[3] = {0.0, 0.0, 0.0};
 
 
  

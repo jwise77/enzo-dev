@@ -98,8 +98,8 @@ int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regio
     int iattr;
 
     FLOAT *TempPosition[3] = {NULL, NULL, NULL};
-    float *TempVelocity[3] = {NULL, NULL, NULL}, *TempMass = NULL;
-    float *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+    Real *TempVelocity[3] = {NULL, NULL, NULL}, *TempMass = NULL;
+    Real *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     int *TempType = NULL;
     PINT *TempNumber = NULL;
     
@@ -114,11 +114,11 @@ int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regio
     if (NumberOfNonDMParticles > 0) {
       for (dim = 0; dim < GridRank; dim++) {
 	TempPosition[dim] = new FLOAT[NumberOfNonDMParticles];
-	TempVelocity[dim] = new float[NumberOfNonDMParticles];
+	TempVelocity[dim] = new Real[NumberOfNonDMParticles];
       }
-      TempMass = new float[NumberOfNonDMParticles];
+      TempMass = new Real[NumberOfNonDMParticles];
       for (i = 0; i < NumberOfParticleAttributes; i++)
-	TempAttr[i] = new float[NumberOfNonDMParticles];
+	TempAttr[i] = new Real[NumberOfNonDMParticles];
       TempType = new int[NumberOfNonDMParticles];
       TempNumber = new PINT[NumberOfNonDMParticles];
     } // ENDIF non-DM particles > 0

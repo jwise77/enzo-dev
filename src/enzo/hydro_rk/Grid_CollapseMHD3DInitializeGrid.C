@@ -23,40 +23,40 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
-void Turbulence_Generator(float **vel, int dim0, int dim1, int dim2, int ind, 
-			  float kmin, float kmax, float dk,
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, 
+			  Real kmin, Real kmax, Real dk,
 			  FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
 
 int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 				      FLOAT r_sphere[MAX_SPHERES],
 				      FLOAT rc_sphere[MAX_SPHERES],
-				      float rho_sphere[MAX_SPHERES],
-				      float p_sphere[MAX_SPHERES],
-				      float cs_sphere[MAX_SPHERES],
+				      Real rho_sphere[MAX_SPHERES],
+				      Real p_sphere[MAX_SPHERES],
+				      Real cs_sphere[MAX_SPHERES],
 				      FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
-				      float omega_sphere[MAX_SPHERES], 
-				      float turb_sphere[MAX_SPHERES], 
-				      float Bnaught, float theta_B,
+				      Real omega_sphere[MAX_SPHERES], 
+				      Real turb_sphere[MAX_SPHERES], 
+				      Real Bnaught, Real theta_B,
 				      int Bdirection,
 				      int   sphere_type[MAX_SPHERES],
-				      float rho_medium, float p_medium, int level,
+				      Real rho_medium, Real p_medium, int level,
 				      int SetBaryonFields)
 {
 
-  const float HIIFraction = 1.2e-5;
-  const float HeIIFraction = 1.0e-14;
-  const float HeIIIFraction = 1.0e-17;
-  const float HMFraction = 2.0e-9;
-  const float H2IFraction = 2.0e-4;
-  const float H2IIFraction = 3.0e-14;
+  const Real HIIFraction = 1.2e-5;
+  const Real HeIIFraction = 1.0e-14;
+  const Real HeIIIFraction = 1.0e-17;
+  const Real HMFraction = 2.0e-9;
+  const Real H2IFraction = 2.0e-4;
+  const Real H2IIFraction = 3.0e-14;
   int TurbulenceSeed = 191105;
-  float *TurbulenceVelocity[3];
-  float HIFraction, HeIFraction, eFraction;
+  Real *TurbulenceVelocity[3];
+  Real HIFraction, HeIFraction, eFraction;
   HIFraction = CoolData.HydrogenFractionByMass - HIIFraction;
   if (MultiSpecies > 1)
     HIFraction -= HMFraction + H2IFraction + H2IIFraction;
@@ -137,12 +137,12 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   /* Units and parameters */
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, 
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, 
     TimeUnits = 1.0, VelocityUnits = 1.0;
   if (UsePhysicalUnit)
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   double MassUnits = DensityUnits*pow(LengthUnits,3);
-  float MagneticUnits = sqrt(4.0*M_PI*DensityUnits)*VelocityUnits;
+  Real MagneticUnits = sqrt(4.0*M_PI*DensityUnits)*VelocityUnits;
   double G = 6.67e-8;
 
   for (dim = 0; dim < GridRank; dim++) {
@@ -153,7 +153,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
   }
 
   for (dim = 0; dim < GridRank; dim++) {
-    TurbulenceVelocity[dim] = new float[activesize];
+    TurbulenceVelocity[dim] = new Real[activesize];
     for (int n = 0; n < activesize; n++) {
       TurbulenceVelocity[dim][n] = 0.0;
     }
@@ -169,8 +169,8 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   const char *filename = "be.dat";
   int n_bin = 6401;
-  float radius[n_bin];
-  float rho_be[n_bin];
+  Real radius[n_bin];
+  Real rho_be[n_bin];
 
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
     enzo::print("Opening ./be.dat\n");
@@ -189,8 +189,8 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   /* If use SIT, read in the SIT sphere density profile */
 
-  float theta_sit[n_bin];
-  float R_sit[n_bin], phi_sit[n_bin], dphi_sit[n_bin], v_sit = 0.0;
+  Real theta_sit[n_bin];
+  Real R_sit[n_bin], phi_sit[n_bin], dphi_sit[n_bin], v_sit = 0.0;
 
   if (sphere_type[0] == 5) {
     filename = "sit.dat";
@@ -211,7 +211,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
     fclose(fptr);
   }
 
-  float rho, vel[3], eint, h, cs, dpdrho, dpde, v2, B2, Bx, By, Bz;
+  Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2, B2, Bx, By, Bz;
   FLOAT phi, theta, x=0., y=0., z=0.;
   int n = 0;
   
@@ -291,12 +291,12 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	      rho  = rho_sphere[sphere];
 	      //	      rho *= (1.0 + 0.2*cos2phi);
 	      // Burkert & Bodenheimer (1993) m=2 perturbation: 	      
-	      float m2mode = 1. + 0.1*cos(2.*phi);
+	      Real m2mode = 1. + 0.1*cos(2.*phi);
 	      rho *= m2mode;
 	      // BUT keep the pressure constant everywhere
 	      // to avoid discontinuities at the sphere boundaries
 	      eint = pow(cs_sphere[sphere], 2)/(Gamma-1.0)/m2mode;
-	      float p, cs, h, dpdrho, dpde;
+	      Real p, cs, h, dpdrho, dpde;
 	      p = pow(cs_sphere[sphere], 2)*rho/Gamma;
 	      EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1); 
 	      // for the B-field we put it along x to slow the 
@@ -345,7 +345,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 		n = n_bin -1;
 	      }
 	      rho = rho_sphere[sphere]*rho_be[n];
-	      float p, cs, h, dpdrho, dpde;
+	      Real p, cs, h, dpdrho, dpde;
 	      p = rho*pow(cs_sphere[sphere], 2)/Gamma;
 	      EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1); 
 	      //	      eint = pow(cs_sphere[sphere], 2)/(Gamma-1.0);
@@ -361,10 +361,10 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	    /* 5. Singular Isothermal Toroid */
 
 	    if (sphere_type[sphere] == 5) {
-	      float Br, Btheta;
+	      Real Br, Btheta;
 	      FLOAT dis_theta_old = 1e10, dis_theta;
 	      int ii;
-	      float theta1 = (theta < M_PI/2.0) ? theta : M_PI - theta;
+	      Real theta1 = (theta < M_PI/2.0) ? theta : M_PI - theta;
 	      for (ii = 0; ii < n_bin; ii++) {
 		dis_theta = fabs(theta_sit[ii] - theta1);
 		if (dis_theta > dis_theta_old) {
@@ -408,7 +408,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	      rho = rho_sphere[sphere] * exp(-pow(r/r_sphere[sphere]/0.58,2));
 
 	      //	      rho *= m2mode;
-	      float p, cs, h, dpdrho, dpde;
+	      Real p, cs, h, dpdrho, dpde;
 	      p = rho*pow(cs_sphere[sphere], 2)/Gamma;
 	      EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1); 
 	      vel[0] = -omega_sphere[sphere]*ypos;
@@ -419,7 +419,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
 	    if (sphere_type[sphere] == 8) {
 	      rho = rho_sphere[sphere] * exp(-pow(r/r_sphere[sphere]/0.58,2));
-	      float p, cs, h, dpdrho, dpde;
+	      Real p, cs, h, dpdrho, dpde;
 	      p = rho*pow(cs_sphere[sphere], 2)/Gamma;
 	      EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1); 
 	      vel[0] = -omega_sphere[sphere]*ypos;
@@ -431,7 +431,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	      // Uniform Burkert Bodenheimer test
 	      // BUT keep the pressure constant everywhere
 	      // to avoid discontinuities at the sphere boundaries
-	      float p, cs, h, dpdrho, dpde;
+	      Real p, cs, h, dpdrho, dpde;
 	      p = pow(cs_sphere[sphere], 2)*rho/Gamma;
 	      EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1); 
 	      // for the B-field we put it along x to slow the 
@@ -448,7 +448,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	      // Cooling Sphere from Volker Springel
 	      // 
 	      // 
-	      float a2;
+	      Real a2;
 	      a2 = PointSourceGravityCoreRadius*PointSourceGravityCoreRadius;
 	      rho = rho_sphere[sphere]*a2/(a2+xpos*xpos);
 	      eint = .75 * PointSourceGravityConstant;
@@ -500,7 +500,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   if (SetBaryonFields && (turb_sphere[0] > 0.)) {
 
-    float k1, k2, dk;
+    Real k1, k2, dk;
       k1 = 5;
       k2 = 8.0;
       dk = 1.0;
@@ -515,7 +515,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
     enzo::print("Turbulent spectrum generated\n");
 
-    float VelocityNormalization = 1;
+    Real VelocityNormalization = 1;
 // for level > 0 grids the CloudMachNumber passed in is actuall the Velocity normalization factor
     if (level > 0) VelocityNormalization = turb_sphere[0];
     enzo::print("Cloud Mach Number = {:g} \n", turb_sphere[0]);
@@ -599,7 +599,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
 
   int PutSinkParticle = 0;
-  float ppos[3];
+  Real ppos[3];
   ppos[0] = 0.50001;
   ppos[1] = 0.50001;
   ppos[2] = 0.50001;

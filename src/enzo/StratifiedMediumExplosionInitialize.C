@@ -30,9 +30,9 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem Initializer
 int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
@@ -46,12 +46,12 @@ int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   int i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
-  float StratifiedMediumExplosionDensity = 1.0;
-  float StratifiedMediumExplosionTotalEnergy = 1.0;
-  float StratifiedMediumExplosionGasEnergy = 1.0;
-  float StratifiedMediumExplosionEnergy = 1.0;
-  float StratifiedMediumExplosionVelocity[3] = {0.0,0.0,0.0};
-  float StratifiedMediumExplosionInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
+  Real StratifiedMediumExplosionDensity = 1.0;
+  Real StratifiedMediumExplosionTotalEnergy = 1.0;
+  Real StratifiedMediumExplosionGasEnergy = 1.0;
+  Real StratifiedMediumExplosionEnergy = 1.0;
+  Real StratifiedMediumExplosionVelocity[3] = {0.0,0.0,0.0};
+  Real StratifiedMediumExplosionInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
 
   FLOAT StratifiedMediumExplosionRadiusOfBubble = 0.1;  // units of box size
   int   StratifiedMediumExplosionPulseType = 1;  // pulse type
@@ -83,7 +83,7 @@ int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
   StratifiedMediumExplosionGasEnergy = StratifiedMediumExplosionTotalEnergy;
 
-  float DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
+  Real DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
     VelocityUnits=1.0;
   double MassUnits=1.0;
 
@@ -132,7 +132,7 @@ int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
       NumberOfSubgridZones[dim] =
 	nint((StratifiedMediumExplosionSubgridRight[dim] - StratifiedMediumExplosionSubgridLeft[dim])/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	      float(MetaData.TopGridDims[dim])))
+	      Real(MetaData.TopGridDims[dim])))
         *int(POW(RefineBy, lev + 1));
  
     if (debug)

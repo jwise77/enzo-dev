@@ -37,15 +37,15 @@
 Star *PopStar(Star * &Node);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 void DeleteStar(Star * &Node);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 {
 
   Star *ThisStar, *OtherStar, *LastStar, *MoveStar;
-  float rmerge2, rmerge2o, dx, dx2;
+  Real rmerge2, rmerge2o, dx, dx2;
   FLOAT TimeNow = 0.0;
   int level;
 
@@ -59,7 +59,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 
   /* Set the units. */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
 	   &VelocityUnits, TimeNow);
@@ -105,7 +105,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
      binaries.  Set StarClusterCombineRadius => 0 to ignore this. */
 
   // Should be a parameter (10 kyr).  Used in StarParticleRadTransfer.C.
-  const float PopIIIRampTime = 0.01 * Myr_s / TimeUnits;
+  const Real PopIIIRampTime = 0.01 * Myr_s / TimeUnits;
 
 #define NO_POP3_BINARIES
 #ifdef NO_POP3_BINARIES

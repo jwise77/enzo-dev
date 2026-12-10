@@ -116,7 +116,7 @@ int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor)
 	CommunicationReceiveCallType[CommunicationReceiveIndex] = 18;
 	CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = NumberOfStars;
 
-	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (float *) buffer;
+	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *) buffer;
 	CommunicationReceiveDependsOn[CommunicationReceiveIndex] = 
 	  CommunicationReceiveCurrentDependsOn;
 	CommunicationReceiveIndex++;

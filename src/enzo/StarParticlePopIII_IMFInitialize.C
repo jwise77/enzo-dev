@@ -30,18 +30,18 @@ unsigned_long_int mt_random(void);
 int StarParticlePopIII_IMFInitialize(void)
 {
 
-  const float CutoffExponent = 1.6;
+  const Real CutoffExponent = 1.6;
 
   if (IMFData != NULL)
     return SUCCESS;
 
-  IMFData = new float[IMF_TABLE_ENTRIES];
+  IMFData = new Real[IMF_TABLE_ENTRIES];
 
   int i;
-  float m, m0, dm, total_fn;
+  Real m, m0, dm, total_fn;
 
   dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / 
-    (float) (IMF_TABLE_ENTRIES-1);
+    (Real) (IMF_TABLE_ENTRIES-1);
   m0 = log10(PopIIILowerMassCutoff);
   total_fn = 0;
   for (i = 0; i < IMF_TABLE_ENTRIES; i++) {

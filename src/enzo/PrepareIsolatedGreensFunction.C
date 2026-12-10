@@ -33,7 +33,7 @@ int PrepareIsolatedGreensFunction(region *GreensFunction, int proc,
   /* Declarations. */
 
   int i, j, k, dim, GridRank = MetaData->TopGridRank;
-  float x, DomainCellSize;
+  Real x, DomainCellSize;
 
   /* Create DomainDim and double it. */
 
@@ -48,13 +48,13 @@ int PrepareIsolatedGreensFunction(region *GreensFunction, int proc,
 
   /* Compute the domain cell size. */
 
-  DomainCellSize = 1.0/float(DomainDim[0]);
+  DomainCellSize = 1.0/Real(DomainDim[0]);
 
   /* Create a slab of size DomainDim[0]/nproc * DomainDim[1] * DomainDim[2]. */
 
-  x = float(proc) / float(NumberOfProcessors);
+  x = Real(proc) / Real(NumberOfProcessors);
   GreensFunction->StartIndex[0] = nint(x/(2.0*DomainCellSize))*2;
-  x += 1.0/float(NumberOfProcessors);
+  x += 1.0/Real(NumberOfProcessors);
   GreensFunction->RegionDim[0] = nint(x/(2.0*DomainCellSize))*2 - 
                                  GreensFunction->StartIndex[0];
   for (dim = 1; dim < MAX_DIMENSION; dim++) {
@@ -77,21 +77,21 @@ int PrepareIsolatedGreensFunction(region *GreensFunction, int proc,
   for (dim = 0; dim < GridRank; dim++)
     size *= GreensFunction->RegionDim[dim];
 
-  GreensFunction->Data = new float[size];
+  GreensFunction->Data = new Real[size];
 
   /* Compute the real cell widths. */
 
-  float RealCellWidth[MAX_DIMENSION], RealCellVolume = 1.0;
+  Real RealCellWidth[MAX_DIMENSION], RealCellVolume = 1.0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     RealCellWidth[dim] = (DomainRightEdge[dim]-DomainLeftEdge[dim])/
-      float(MetaData->TopGridDims[dim]);
+      Real(MetaData->TopGridDims[dim]);
     if (dim < GridRank)
       RealCellVolume *= RealCellWidth[dim];
   }
 
   /* Set the constant to be used. */
 
-  float GravConst_factor = 0.0;
+  Real GravConst_factor = 0.0;
   if (GridRank == 3) 
     GravConst_factor = -GravitationalConstant*RealCellVolume/(4.0*pi);
   if (GridRank == 2)
@@ -102,22 +102,22 @@ int PrepareIsolatedGreensFunction(region *GreensFunction, int proc,
   /* Set Greens' function. */
 
   int n = 0, i1, j1, k1;
-  float xpos, ypos, zpos, r;
+  Real xpos, ypos, zpos, r;
   for (k = 0; k < GreensFunction->RegionDim[2]; k++) {
     k1 = k+GreensFunction->StartIndex[2];
     if (k1 >= MetaData->TopGridDims[2])
       k1 = k1 - 2*MetaData->TopGridDims[2];
-    zpos = (GridRank > 2) ? ((float(k1))*RealCellWidth[2]) : 0;
+    zpos = (GridRank > 2) ? ((Real(k1))*RealCellWidth[2]) : 0;
     for (j = 0; j < GreensFunction->RegionDim[1]; j++) {
       j1 = j+GreensFunction->StartIndex[1];
       if (j1 >= MetaData->TopGridDims[1])
 	j1 = j1 - 2*MetaData->TopGridDims[1];
-      ypos = (GridRank > 1) ? ((float(j1))*RealCellWidth[1]) : 0;
+      ypos = (GridRank > 1) ? ((Real(j1))*RealCellWidth[1]) : 0;
       for (i = 0; i < GreensFunction->RegionDim[0]; i++, n++) {
 	i1 = i+GreensFunction->StartIndex[0];
 	if (i1 >= MetaData->TopGridDims[0])
 	  i1 = i1 - 2*MetaData->TopGridDims[0];
-	xpos = (float(i1))*RealCellWidth[0];
+	xpos = (Real(i1))*RealCellWidth[0];
 	r = sqrt(xpos*xpos + ypos*ypos + zpos*zpos);
 	r = max(r, 0.38*RealCellWidth[0]);
 	//	r *= GravitatingMassFieldCellSize;

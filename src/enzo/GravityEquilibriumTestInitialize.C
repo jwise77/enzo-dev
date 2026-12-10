@@ -30,7 +30,7 @@
 #include "TopGridData.h"
  
  
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
  
  
 int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
@@ -55,7 +55,7 @@ int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set default parameters */
  
-  float GravityEquilibriumTestScaleHeight = 0.1;
+  Real GravityEquilibriumTestScaleHeight = 0.1;
  
   /* read input from file */
  

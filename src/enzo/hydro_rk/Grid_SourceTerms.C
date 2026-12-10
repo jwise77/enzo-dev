@@ -28,11 +28,11 @@
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int grid::SourceTerms(float **dU, float min_coeff)
+int grid::SourceTerms(Real **dU, Real min_coeff)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
@@ -66,7 +66,7 @@ int grid::SourceTerms(float **dU, float min_coeff)
       FLOAT dtdx = 0.5*dtFixed/CellWidth[0][0]/a,
 	dtdy = (GridRank > 1) ? 0.5*dtFixed/CellWidth[1][0]/a : 0.0,
 	dtdz = (GridRank > 2) ? 0.5*dtFixed/CellWidth[2][0]/a : 0.0;
-      float rho, eint, p = 0.0, divVdt, h, cs, dpdrho, dpde;
+      Real rho, eint, p = 0.0, divVdt, h, cs, dpdrho, dpde;
       int n = 0;
       for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
 	for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -100,7 +100,7 @@ int grid::SourceTerms(float **dU, float min_coeff)
       FLOAT dtdx = 0.5*dtFixed/dx,
 	dtdy = (GridRank > 1) ? 0.5*dtFixed/dy : 0.0,
 	dtdz = (GridRank > 2) ? 0.5*dtFixed/dz : 0.0;
-      float rho, eint, p = 0.0, divVdt, h, cs, dpdrho, dpde;
+      Real rho, eint, p = 0.0, divVdt, h, cs, dpdrho, dpde;
       int n = 0;
       for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
 	for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -132,9 +132,9 @@ int grid::SourceTerms(float **dU, float min_coeff)
   }
 
   if (Coordinate == Spherical) {
-    float rho, etot, eint, vx, vy, vz, v2, h, cs, p = 0.0, dpdrho, dpde, coty;
+    Real rho, etot, eint, vx, vy, vz, v2, h, cs, p = 0.0, dpdrho, dpde, coty;
     FLOAT x, y, dtxinv;
-    float pi = 4.0*atan(1.0);
+    Real pi = 4.0*atan(1.0);
     int n = 0, igrid;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -170,8 +170,8 @@ int grid::SourceTerms(float **dU, float min_coeff)
 
   if ((SelfGravity) || ExternalGravity || UniformGravity || (PointSourceGravity > 0)) {
     int igrid;
-    float rho, gx, gy, gz;
-    float vx, vy, vz;
+    Real rho, gx, gy, gz;
+    Real vx, vy, vz;
     int n = 0;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -232,7 +232,7 @@ int grid::SourceTerms(float **dU, float min_coeff)
       return FAIL;
     }
     int igrid;
-    float drivex, drivey, drivez, vx, vy, vz, rho;
+    Real drivex, drivey, drivez, vx, vy, vz, rho;
     int n = 0;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -307,9 +307,9 @@ int grid::SourceTerms(float **dU, float min_coeff)
 
   if ((ProblemType == 35 || ProblemType == 36 ||ProblemType == 37) && ShearingBoxProblemType !=0) {
     int igrid;
-    float rho;
+    Real rho;
     FLOAT xPos[3];
-    float vels[3]; 
+    Real vels[3]; 
     int n = 0;
 
     int iden=FindField(Density, FieldType, NumberOfBaryonFields);
@@ -320,12 +320,12 @@ int grid::SourceTerms(float **dU, float min_coeff)
  
     int indexNumbers[3]={iS1,iS2,iS3};
 
-    float A[3]={0,0,0};//Omega
+    Real A[3]={0,0,0};//Omega
     A[ShearingOtherDirection]=AngularVelocity;
     
-    float lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
-    float lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
-    float lengthz;
+    Real lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
+    Real lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
+    Real lengthz;
     if (GridRank==3) lengthz=DomainRightEdge[2]-DomainLeftEdge[2];
     else lengthz=0.0;
     

@@ -918,7 +918,7 @@ int Group_WriteAllData(char *basename, int filenumber,
     
     // printing order: time, regular star count, MBH id, MBH mass, MBH angular momentum
     for (int i = 0; i < G_TotalNumberOfStars; i++) { 
-      enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time, NumberOfStarParticles, (int)(MBHParticleIOTemp[i][0]), MBHParticleIOTemp[i][1], (float)(MBHParticleIOTemp[i][2]), (float)(MBHParticleIOTemp[i][3]), (float)(MBHParticleIOTemp[i][4]), MBHParticleIOTemp[i][5]);
+      enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time, NumberOfStarParticles, (int)(MBHParticleIOTemp[i][0]), MBHParticleIOTemp[i][1], (Real)(MBHParticleIOTemp[i][2]), (Real)(MBHParticleIOTemp[i][3]), (Real)(MBHParticleIOTemp[i][4]), MBHParticleIOTemp[i][5]);
     }
     
     fclose(MBHfptr);

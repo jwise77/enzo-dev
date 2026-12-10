@@ -27,10 +27,10 @@
  
 extern "C" void PFORTRAN_NAME(cic_interp)(FLOAT *posx, FLOAT *posy,
 			FLOAT *posz, int *ndim, int *npositions,
-                        float *sumfield, float *field, FLOAT *leftedge,
+                        Real *sumfield, Real *field, FLOAT *leftedge,
                         int *dim1, int *dim2, int *dim3, FLOAT *cellsize);
  
-int grid::InterpolatePositions(FLOAT *Position[], int dim, float *Field,
+int grid::InterpolatePositions(FLOAT *Position[], int dim, Real *Field,
 			       int Number)
 {
   if (Number == 0 || MyProcessorNumber != ProcessorNumber)
@@ -38,7 +38,7 @@ int grid::InterpolatePositions(FLOAT *Position[], int dim, float *Field,
  
   /* Set the pointer to the AccelerationField or the PotentialField. */
  
-  float *InterpolationField = AccelerationField[dim];
+  Real *InterpolationField = AccelerationField[dim];
   if (dim == GridRank)
     InterpolationField = PotentialField;
  

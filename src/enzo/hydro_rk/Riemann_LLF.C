@@ -20,10 +20,10 @@
 #include "ReconstructionRoutines.h"
 #include "EOS.h"  
 
-int llf(float **FluxLine, float **priml, float **primr, int ActiveSize)
+int llf(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
 {
-  float Ul[NEQ_HYDRO], Ur[NEQ_HYDRO], Fl[NEQ_HYDRO], Fr[NEQ_HYDRO];
-  float etot, eintl, eintr, h, dpdrho, dpde, ap, am, cs_l, cs_r, v2, vx, vy, vz, rho, p, lm_l, lp_l, lm_r, lp_r, a0;
+  Real Ul[NEQ_HYDRO], Ur[NEQ_HYDRO], Fl[NEQ_HYDRO], Fr[NEQ_HYDRO];
+  Real etot, eintl, eintr, h, dpdrho, dpde, ap, am, cs_l, cs_r, v2, vx, vy, vz, rho, p, lm_l, lp_l, lm_r, lp_r, a0;
 
   for (int n = 0; n < ActiveSize+1; n++) {
     // First, compute Fl and Ul

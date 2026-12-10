@@ -29,24 +29,24 @@
  
 /* function prototypes */
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
  
 int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
-				      float ZeldovichPancakeCentralOffset,
-				      float ZeldovichPancakeOmegaBaryonNow,
-				      float ZeldovichPancakeOmegaCDMNow,
-				      float ZeldovichPancakeCollapseRedshift,
-				      float ZeldovichPancakeInitialTemperature,
-				      float ZeldovichPancakeInitialGasVelocity,
-				      float ZeldovichPancakeInitialUniformBField[]
+				      Real ZeldovichPancakeCentralOffset,
+				      Real ZeldovichPancakeOmegaBaryonNow,
+				      Real ZeldovichPancakeOmegaCDMNow,
+				      Real ZeldovichPancakeCollapseRedshift,
+				      Real ZeldovichPancakeInitialTemperature,
+				      Real ZeldovichPancakeInitialGasVelocity,
+				      Real ZeldovichPancakeInitialUniformBField[]
 					 )
 {
   /* declarations */
  
-  float Amplitude, AmplitudeVel, kx, xLagrange, xEulerian, xEulerianOld;
+  Real Amplitude, AmplitudeVel, kx, xLagrange, xEulerian, xEulerianOld;
   int   dim, field, i, j, k, index;
  
   /* error check */
@@ -90,7 +90,7 @@ int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
  
   /* Get the cosmology units so we can convert temperature later. */
  
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -131,11 +131,11 @@ int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
   Amplitude    = (1+ZeldovichPancakeCollapseRedshift) / (1+InitialRedshift);
   AmplitudeVel = -sqrt(2.0/3.0)*(1.0+ZeldovichPancakeCollapseRedshift) /
                  ((1.0+InitialRedshift) * 2.0*pi);
-  kx           = 2*pi/float(NumberOfZones);
+  kx           = 2*pi/Real(NumberOfZones);
 
   /* set density, total energy and velocity in problem dimension */
 
-  float bulkv = ZeldovichPancakeInitialGasVelocity*km_cm / VelocityUnits;
+  Real bulkv = ZeldovichPancakeInitialGasVelocity*km_cm / VelocityUnits;
  
   for (i = 0; i < size; i++) {
  
@@ -145,8 +145,8 @@ int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
     index     = (i/Divisor % GridDimension[ZeldovichPancakeDirection]) -
                 GridStartIndex[ZeldovichPancakeDirection];
     index     = (index+NumberOfZones) % NumberOfZones;
-    xLagrange = float(index) + (0.5-ZeldovichPancakeCentralOffset) -
-                0.5*float(NumberOfZones);
+    xLagrange = Real(index) + (0.5-ZeldovichPancakeCentralOffset) -
+                0.5*Real(NumberOfZones);
  
     /* Convert this Lagrangean position into an Eulerian one using
        a Newton-Raphson method. */

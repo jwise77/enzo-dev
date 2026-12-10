@@ -12,18 +12,18 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::Collapse1DInitializeGrid(FLOAT r_sphere,
 				   FLOAT rc_sphere,
-				   float rho_sphere,
-				   float p_sphere,
-				   float cs_sphere,
-				   float omega_sphere,
+				   Real rho_sphere,
+				   Real p_sphere,
+				   Real cs_sphere,
+				   Real omega_sphere,
 				   int   sphere_type,
-				   float rho_medium, float p_medium)
+				   Real rho_medium, Real p_medium)
 {
   /* declarations */
 
@@ -47,7 +47,7 @@ int grid::Collapse1DInitializeGrid(FLOAT r_sphere,
   }
 
 
-  float rhou, lenu, tempu, tu, velu;
+  Real rhou, lenu, tempu, tu, velu;
   
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
 
@@ -57,8 +57,8 @@ int grid::Collapse1DInitializeGrid(FLOAT r_sphere,
 
   const char *filename = "be.dat";
   int n_bin = 6401;
-  float radius[n_bin];
-  float rho_be[n_bin];
+  Real radius[n_bin];
+  Real rho_be[n_bin];
 
   if (sphere_type == 3) {
     FILE *fptr = fopen(filename, "r");
@@ -76,7 +76,7 @@ int grid::Collapse1DInitializeGrid(FLOAT r_sphere,
 
   enzo::print("rho_sphere={:g}, cs_sphere={:g}, rho_medium={:g}, p_medium={:g}\n", rho_sphere, cs_sphere, rho_medium, p_medium);
   
-  float rho, vel[3], eint, h, cs, dpdrho, dpde, v2;
+  Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2;
   for (i = 0; i < GridDimension[0]; i++) {
     
     FLOAT r = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];

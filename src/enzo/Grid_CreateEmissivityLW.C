@@ -25,11 +25,11 @@
 #include "RadiationSource.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, float dtFLD)
+int grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD)
 {
 
   if (RadiativeTransfer == FALSE || RadiativeTransferFLD == FALSE) 
@@ -37,7 +37,7 @@ int grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, float dtFLD)
 
   Star *cstar;
   int i, j, k, index, dim, size, EtaNum, nbins;
-  float energies[MAX_ENERGY_BINS], E_LW, TimeFraction;
+  Real energies[MAX_ENERGY_BINS], E_LW, TimeFraction;
   double Luminosity[MAX_ENERGY_BINS], L_LW, CellVolume;
 
   /* Allocate and compute emissivity field */
@@ -56,14 +56,14 @@ int grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, float dtFLD)
 
     /* Get units */
 
-    float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+    Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
       VelocityUnits;
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits,
 	     &VelocityUnits, Time);
 
     CellVolume *= POW(LengthUnits, 3.0);
 
-    BaryonField[EtaNum] = new float[size];
+    BaryonField[EtaNum] = new Real[size];
     for (i = 0; i < size; i++)
       BaryonField[EtaNum][i] = 0.0;
 

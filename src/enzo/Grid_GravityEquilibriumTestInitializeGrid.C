@@ -26,12 +26,12 @@
 /* function prototypes */
  
 int grid::GravityEquilibriumTestInitializeGrid(
-				   float ScaleHeight)
+				   Real ScaleHeight)
 {
   /* declarations */
  
   int dim, field, i, index, j, k;
-  float density, density_old, pressure;
+  Real density, density_old, pressure;
  
   /* error check */
  

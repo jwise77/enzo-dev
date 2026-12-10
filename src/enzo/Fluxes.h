@@ -32,8 +32,8 @@ struct fluxes
   long_int LeftFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
   long_int RightFluxStartGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
   long_int RightFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
-  float *LeftFluxes[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
-  float *RightFluxes[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
+  Real *LeftFluxes[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
+  Real *RightFluxes[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
 };
 
 void InitializeFluxes(fluxes *Fluxes);

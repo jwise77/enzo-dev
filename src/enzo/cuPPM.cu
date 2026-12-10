@@ -35,8 +35,8 @@ void cuPPMInitParameter(cuPPMParameter *Para,
                         int GridStartIndex[],
                         int GridEndIndex[],
                         int GridDimension[], 
-                        float dxx, float dxy, float dxz,
-                        float Gamma,
+                        Real dxx, Real dxy, Real dxz,
+                        Real Gamma,
                         int PPMDiffusionParameter,
                         int PPMFlatteningParameter,
                         int PPMSteepeningParameter,
@@ -44,10 +44,10 @@ void cuPPMInitParameter(cuPPMParameter *Para,
                         int PositiveReconstruction,
                         int GravityOn,
                         int DualEnergyFormalism,
-                        float DualEnergyFormalismEta1,
-                        float DualEnergyFormalismEta2,
+                        Real DualEnergyFormalismEta1,
+                        Real DualEnergyFormalismEta2,
                         int PressureFree,
-                        float MinimumPressure,
+                        Real MinimumPressure,
                         int RiemannSolver,
                         int RiemannSolverFallback,
                         int NumberOfColours, int *colnum)
@@ -114,7 +114,7 @@ void cuPPMInitData(cuPPMData *Data, cuPPMParameter &Para)
   for (int i = 0; i < 3; i++) {
     size *= Para.GridDimension[i];
   }
-  const size_t sizebytes = size*sizeof(float);
+  const size_t sizebytes = size*sizeof(Real);
   // input variables
   cumalloc((void**)&Data->d, sizebytes);
   cumalloc((void**)&Data->e, sizebytes);
@@ -264,13 +264,13 @@ void cuPPMDestroy(cuPPMData &Data, cuPPMParameter &Para)
 //            
 extern "C"
 void cuPPMSetBaryon(cuPPMData &Data, cuPPMParameter &Para,
-                    float *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS],
-                    float *Pressure,
-                    float *AccelerationField[MAX_DIMENSION])
+                    Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS],
+                    Real *Pressure,
+                    Real *AccelerationField[MAX_DIMENSION])
 {
   const size_t size = 
     Para.GridDimension[0]*Para.GridDimension[1]*Para.GridDimension[2];
-  const size_t sizebytes = size*sizeof(float);
+  const size_t sizebytes = size*sizeof(Real);
   cudaMemcpy(Data.d, BaryonField[Para.DensNum], sizebytes, cudaMemcpyHostToDevice);
   cudaMemcpy(Data.e, BaryonField[Para.TENum], sizebytes, cudaMemcpyHostToDevice);
   cudaMemcpy(Data.p, Pressure, sizebytes, cudaMemcpyHostToDevice);
@@ -295,11 +295,11 @@ void cuPPMSetBaryon(cuPPMData &Data, cuPPMParameter &Para,
 //
 extern "C"
 void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
-                    float *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS])
+                    Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS])
 {
   const size_t size = 
     Para.GridDimension[0]*Para.GridDimension[1]*Para.GridDimension[2];
-  const size_t sizebytes = size*sizeof(float);
+  const size_t sizebytes = size*sizeof(Real);
   cudaMemcpy(BaryonField[Para.DensNum], Data.d, sizebytes, cudaMemcpyDeviceToHost);
   cudaMemcpy(BaryonField[Para.TENum], Data.e, sizebytes, cudaMemcpyDeviceToHost);
   cudaMemcpy(BaryonField[Para.Vel1Num], Data.u, sizebytes, cudaMemcpyDeviceToHost);
@@ -309,7 +309,7 @@ void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
     cudaMemcpy(BaryonField[Para.GENum], Data.ge, sizebytes, cudaMemcpyDeviceToHost);
   if (Para.NumberOfColours > 0) {
     for (int i = 0; i < Para.NumberOfColours; i++)
-      cudaMemcpy(BaryonField[Para.colnum[i]], Data.col+i*size, size*sizeof(float),
+      cudaMemcpy(BaryonField[Para.colnum[i]], Data.col+i*size, size*sizeof(Real),
                  cudaMemcpyDeviceToHost);
   }
 }
@@ -318,7 +318,7 @@ void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
 // PPM sweep on GPU
 //
 extern "C"
-void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, float dtFixed, int dir)
+void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, int dir)
 {
   //
   // Prepare parameter for calling 1D PPM solver
@@ -350,7 +350,7 @@ void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, float dtFixed, int dir)
     jdim = Para.GridDimension[0];
     kdim = Para.GridDimension[1];
   }
-  float dx = Para.dx[dir];
+  Real dx = Para.dx[dir];
 
   //
   // Copy data into transpoed storage
@@ -440,7 +440,7 @@ void cuPPMSaveSubgridFluxes(
   const int size = 
     Para.GridDimension[0]*Para.GridDimension[1]*Para.GridDimension[2];
   int *FluxId = (int*)malloc(Para.MaxNumberOfBaryonFields*sizeof(int));
-  float **Flux3D = (float**)malloc(Para.MaxNumberOfBaryonFields*sizeof(float*));
+  Real **Flux3D = (Real**)malloc(Para.MaxNumberOfBaryonFields*sizeof(Real*));
   int FluxCount = 5;
   FluxId[0] = Para.DensNum, FluxId[1] = Para.TENum;
   FluxId[2] = Para.Vel1Num, FluxId[3] = Para.Vel2Num, FluxId[4] = Para.Vel3Num;
@@ -477,9 +477,9 @@ void cuPPMSaveSubgridFluxes(
     int nfi = fiend - fistart + 1;
     int nfj = fjend - fjstart + 1;
     int nf = nfi*nfj;
-    float *LeftFlux, *RightFlux;
-    cumalloc((void**)&LeftFlux, nf*sizeof(float));
-    cumalloc((void**)&RightFlux, nf*sizeof(float));
+    Real *LeftFlux, *RightFlux;
+    cumalloc((void**)&LeftFlux, nf*sizeof(Real));
+    cumalloc((void**)&RightFlux, nf*sizeof(Real));
 
     for (int i = 0; i < FluxCount; i++)
       SaveSubgridFluxCUDA(SubgridFluxes[n]->LeftFluxes[FluxId[i]][dim],

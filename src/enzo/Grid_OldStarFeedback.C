@@ -25,9 +25,9 @@
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int grid::OldStarFeedback()
 {
@@ -46,9 +46,9 @@ int grid::OldStarFeedback()
 
 
   int i, j, k;
-  float a=0;   
+  Real a=0;   
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
     TimeUnits = 1.0, VelocityUnits = 1.0;
   double MassUnits=1.0 ;
 
@@ -58,7 +58,7 @@ int grid::OldStarFeedback()
     return FAIL;
   }
 
-  float EnergyUnits;
+  Real EnergyUnits;
   EnergyUnits = MassUnits* POW(VelocityUnits, 2.0);
 
   a=(EllipticalGalaxyRe*kpc_cm/1.8153)/LengthUnits;  // in code unit

@@ -35,7 +35,7 @@ void my_exit(int status);
  
 // function prototypes
  
-void fcol(float *x, int n, int m, FILE *log_fptr);
+void fcol(Real *x, int n, int m, FILE *log_fptr);
  
 // HDF5 function prototypes
  

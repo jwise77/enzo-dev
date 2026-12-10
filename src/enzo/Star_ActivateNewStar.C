@@ -24,7 +24,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-void Star::ActivateNewStar(FLOAT Time, float Timestep)
+void Star::ActivateNewStar(FLOAT Time, Real Timestep)
 {
   int StarType;
   if (this->IsUnborn()) {  // unborn

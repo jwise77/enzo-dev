@@ -28,8 +28,8 @@ class AnalysisBaseClass{
   void IndexGridsByProcessor();
   void BuildMyGridArray();
   void CountGridsPerProcessor();
-  HierarchyEntry *FindGrid(float *point);
-  HierarchyEntry *FastFindGrid(float *point);
+  HierarchyEntry *FindGrid(Real *point);
+  HierarchyEntry *FastFindGrid(Real *point);
 
  protected:
 
@@ -59,7 +59,7 @@ class AnalysisBaseClass{
 
   void FlagGridCells(HierarchyEntry *Grid);
 
-  float CurrentRedshift;
+  Real CurrentRedshift;
 
   void HDF5CreateFile( char *name );
   hid_t HDF5OpenFile( char *name );
@@ -70,7 +70,7 @@ class AnalysisBaseClass{
   void HDF5MakeDataset( hid_t loc_id, 
 			char *dset_name,
 			int rank, hsize_t dims[], 
-			float *data,
+			Real *data,
 			char *units = NULL);
   void HDF5MakeDataset( hid_t group_id, 
 			char *dset_name,
@@ -80,15 +80,15 @@ class AnalysisBaseClass{
 
   void HDF5ReadDataset( hid_t group_id,
 			char *dset_name,
-			float *data );
+			Real *data );
  
   void HDF5WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String);
 
-  HierarchyEntry *ContainingGrid( HierarchyEntry *Grid, float *point);
+  HierarchyEntry *ContainingGrid( HierarchyEntry *Grid, Real *point);
 
   HierarchyEntry **FastFindGridArray;
   int *FastFindDeltaN;
-  float *FastFindCellWidth;
+  Real *FastFindCellWidth;
 
   HierarchyEntry **MyGridArray;
 
@@ -96,7 +96,7 @@ class AnalysisBaseClass{
   Eint32 *GridsPerProcessor;
 
  public:
-  inline float ReturnCurrentRedshift(void){ return CurrentRedshift;};
+  inline Real ReturnCurrentRedshift(void){ return CurrentRedshift;};
   inline int ReturnMaximumAnalysisLevel(void){ return MaximumAnalysisLevel;};
   inline void SetMaximumAnalysisLevel(int max_level)
   { MaximumAnalysisLevel = max_level;};

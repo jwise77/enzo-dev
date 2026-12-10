@@ -24,7 +24,7 @@
 
 int FindField(int field, int farray[], int numfields);
 
-int grid::ReturnHydroRKPointers(float **Prim, bool ReturnMassFractions)
+int grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions)
 {
 
   if (ProcessorNumber != MyProcessorNumber)

@@ -99,7 +99,7 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
     if(UseMHDCT == TRUE  && MyProcessorNumber == OldGrid->ReturnProcessorNumber() ){
       for(int field=0;field<3;field++)
         if( OldGrid->ElectricField[field] == NULL ){
-          OldGrid->ElectricField[field] = new float[OldGrid->ElectricSize[field]];
+          OldGrid->ElectricField[field] = new Real[OldGrid->ElectricSize[field]];
           for(int i=0;i<OldGrid->ElectricSize[field];i++)
             OldGrid->ElectricField[field][i]=0.0;
         }

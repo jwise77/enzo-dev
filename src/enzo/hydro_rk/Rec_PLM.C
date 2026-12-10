@@ -21,10 +21,10 @@
 #include "fortran.def"
 
 
-inline float plm_l(float vm1, float v, float vp1)
+inline Real plm_l(Real vm1, Real v, Real vp1)
 {
 
-  float dv_l, dv_r, dv_m, dv;
+  Real dv_l, dv_r, dv_m, dv;
   
   dv_l = (v-vm1) * Theta_Limiter;
   dv_r = (vp1-v) * Theta_Limiter;
@@ -35,10 +35,10 @@ inline float plm_l(float vm1, float v, float vp1)
   return v + 0.5*dv;
 }
 
-inline float plm_r(float vm1, float v, float vp1)
+inline Real plm_r(Real vm1, Real v, Real vp1)
 {
 
-  float dv_l, dv_r, dv_m, dv;
+  Real dv_l, dv_r, dv_m, dv;
   
   dv_l = (v-vm1) * Theta_Limiter;
   dv_r = (vp1-v) * Theta_Limiter;
@@ -49,10 +49,10 @@ inline float plm_r(float vm1, float v, float vp1)
   return v - 0.5*dv;
 }
 
-inline float plm_point(float vm1, float v, float vp1)
+inline Real plm_point(Real vm1, Real v, Real vp1)
 {
 
-  float dv_l, dv_r, dv_m, dv;
+  Real dv_l, dv_r, dv_m, dv;
   
   dv_l = (v-vm1) * Theta_Limiter;
   dv_r = (vp1-v) * Theta_Limiter;
@@ -64,7 +64,7 @@ inline float plm_point(float vm1, float v, float vp1)
   
 }
 
-int plm(float **prim, float **priml, float **primr, int ActiveSize, int Neq)
+int plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq)
 {
   int iprim;
 
@@ -87,13 +87,13 @@ int plm(float **prim, float **priml, float **primr, int ActiveSize, int Neq)
   return SUCCESS;
 }
 
-int plm_species(float **prim, int is, float **species, float *flux0, int ActiveSize)
+int plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize)
   /* is : starting index of species field in prim */
 {
 
   int iprim;
   const int offset = NumberOfGhostZones - 1;
-  static float sum[MAX_ANY_SINGLE_DIRECTION];
+  static Real sum[MAX_ANY_SINGLE_DIRECTION];
 
   for (int field = 0; field < NSpecies; field++) {
     iprim = offset;
@@ -126,7 +126,7 @@ int plm_species(float **prim, int is, float **species, float *flux0, int ActiveS
   
 }
 
-int plm_color(float **prim, int is, float **color, float *flux0, int ActiveSize)
+int plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize)
   /* is : starting index of *species* field in prim */
 {
 

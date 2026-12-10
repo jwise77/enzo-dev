@@ -14,15 +14,15 @@
 
 /**************************** Functions Prototypes ******************************/
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 // Read Equilibrium Table
 int ReadEquilibriumTable(char* name, FLOAT Time)
 {
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
         VelocityUnits = 1, TimeUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	            &TimeUnits, &VelocityUnits, Time) == FAIL) {

@@ -39,16 +39,16 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-void Gadgetfind_abundances_and_rates(float logT, float rho, float *ne_guess);
+void Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess);
 
-float grid::Gadgetconvert_u_to_temp(float u, float rho, float *ne_guess)
+Real grid::Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess)
 {
 
-  float temp, temp_old, temp_new, max = 0, ne_old;
-  float mu;
+  Real temp, temp_old, temp_new, max = 0, ne_old;
+  Real mu;
   int iter = 0;
 
-  float u_input, rho_input, ne_input;
+  Real u_input, rho_input, ne_input;
 
   //if(debug) printf("In Gadgetconvert_u_to_temp:1\n");
 

@@ -40,14 +40,14 @@
  
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		ExternalBoundary *Exterior, float *Initialdt);
+		ExternalBoundary *Exterior, Real *Initialdt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		      ExternalBoundary *Exterior, float *Initialdt,
+		      ExternalBoundary *Exterior, Real *Initialdt,
 		      bool ReadParticlesOnly=false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
  
  
@@ -60,7 +60,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   char line[MAX_LINE_LENGTH];
   int level, ret;
-  float dummyf;
+  Real dummyf;
   /* Set default supernova parameters. */
  
 //   float SupernovaRestartEjectaMass   = 1.0;   // in solar masses
@@ -164,7 +164,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
      radius in pc, and energy in 10^51 erg; otherwise do no conversion.*/
  
  
-  float DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
     TemperatureUnits = 1;
  
   FLOAT Time = TopGrid.GridData->ReturnTime();

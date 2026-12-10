@@ -54,7 +54,7 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   bool prepared;
 
   // overall time spent in solver
-  float RTtime;
+  Real RTtime;
   
   // HYPRE Struct-specific data
   Eint32 mattype;                // HYPRE matrix type for solve
@@ -112,9 +112,9 @@ class gFLDProblem : public virtual NonlinearProblemABC {
                                  //  !=0 -> linesearch (i.e. damped Newton)
   int newt_maxit;                // maximum number of iterations
   int newt_norm;                 // norm for convergence measurement
-  float newt_INconst;            // Inexact-Newton constant
-  float newt_tol;                // Newton tolerance
-  float newt_MinLinesearch;      // minimum allowed line-search length
+  Real newt_INconst;            // Inexact-Newton constant
+  Real newt_tol;                // Newton tolerance
+  Real newt_MinLinesearch;      // minimum allowed line-search length
 
   // General problem grid information
   bool OnBdry[3][2]; // denotes if proc owns piece of boundary
@@ -126,24 +126,24 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   int ArrDims[3];    // local array sizes (includes ghost and bdry cells)
   int GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
   int GlobDims[3];   // implicit problem global dimensions (active cells only)
-  float dx[3];             // mesh size in each dimension
-  float EdgeVals[3][2];    // L/R edges of this proc's subdomain
-  float *EBdryVals[3][2];  // boundary values for radiation BCs
-  float *FBdryVals[3][2];  // additional boundary values for mixed BCs
+  Real dx[3];             // mesh size in each dimension
+  Real EdgeVals[3][2];    // L/R edges of this proc's subdomain
+  Real *EBdryVals[3][2];  // boundary values for radiation BCs
+  Real *FBdryVals[3][2];  // additional boundary values for mixed BCs
 
   // time-stepping related data
-  float initdt;        // initial radiation time step size
-  float maxdt;         // maximum radiation time step size
-  float mindt;         // minimum radiation time step size
-  float dtfac[3];      // desired relative change in fields per step
-  float dtnorm;        // norm choice for computing relative change:
+  Real initdt;        // initial radiation time step size
+  Real maxdt;         // maximum radiation time step size
+  Real mindt;         // minimum radiation time step size
+  Real dtfac[3];      // desired relative change in fields per step
+  Real dtnorm;        // norm choice for computing relative change:
                        //    0 -> max pointwise norm (default)
                        //   >0 -> rms p-norm over entire domain
   int dtsolver;        // enable solver heuristic-based time step selection
-  float tnew;          // new time
-  float told;          // old time
-  float dt;            // time step size
-  float theta;         // implicitness parameter (1->BE, 0.5->CN, 0->FE)
+  Real tnew;          // new time
+  Real told;          // old time
+  Real dt;            // time step size
+  Real theta;         // implicitness parameter (1->BE, 0.5->CN, 0->FE)
   int LimType;         // flux limiter formulation:
                        //    0 -> standard Levermore-Pomraning limiter (LP, 1981)
                        //    1 -> rational approx. to LP limiter (LP, 1981)
@@ -162,7 +162,7 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   int AnalyticChem;    // use analytical reaction solver instead of theta-method
   
   // problem defining data
-  float *UTypVals;     // constants giving typical values for each species
+  Real *UTypVals;     // constants giving typical values for each species
   int Nchem;           // number of chemical species (non-negative integer)
   int Model;           // model choice, 0=>decoupled ODE test case
                        //               1=>case B HII recomb, no emissivity
@@ -174,118 +174,118 @@ class gFLDProblem : public virtual NonlinearProblemABC {
                        //              20=>Marshak-style (Su & Olson) coupling
                        //                  specific heat ~ T^3; 
                        //                  constant opacity
-  float *MarshakParms; // parameters used to configure Marshak-type problems
-  float IonizationParms[5];  // parameters for configuring ionization problems
+  Real *MarshakParms; // parameters used to configure Marshak-type problems
+  Real IonizationParms[5];  // parameters for configuring ionization problems
 
   // cosmology and scaling constants
   FLOAT a;             // cosmology expansion coefficient
   FLOAT adot;          // time-derivative of a
-  float aUnits;        // expansion parameter scaling
-  float ErScale;       // radiation energy density scaling factor
-  float ecScale;       // specific energy correction scaling factor
-  float NiScale;       // species density scaling factor
-  float ErUnits;       // radiation energy density unit conversion factor
-  float ecUnits;       // specific energy correction unit conversion factor
-  float NiUnits;       // species density unit conversion factor
+  Real aUnits;        // expansion parameter scaling
+  Real ErScale;       // radiation energy density scaling factor
+  Real ecScale;       // specific energy correction scaling factor
+  Real NiScale;       // species density scaling factor
+  Real ErUnits;       // radiation energy density unit conversion factor
+  Real ecUnits;       // specific energy correction unit conversion factor
+  Real NiUnits;       // species density unit conversion factor
 
-  float DenUnits;      // density scaling factor
-  float LenUnits;      // length scaling factor
-  float TimeUnits;     // time scaling factor
-  float TempUnits;     // temperature scaling factor
-  float VelUnits;      // velocity scaling factor
+  Real DenUnits;      // density scaling factor
+  Real LenUnits;      // length scaling factor
+  Real TimeUnits;     // time scaling factor
+  Real TempUnits;     // temperature scaling factor
+  Real VelUnits;      // velocity scaling factor
   double MassUnits;    // mass scaling factor
 
   // chemistry constants
-  float HFrac;         // Fraction of matter composed of Hydrogen
+  Real HFrac;         // Fraction of matter composed of Hydrogen
 
   // opacity constants
   //   opacities computed as C0 * (rho/C1)^C2 & (T/C3)^C4
-  float PlanckOpacityC0;
-  float PlanckOpacityC1;
-  float PlanckOpacityC2;
-  float PlanckOpacityC3;
-  float PlanckOpacityC4;
-  float EnergyOpacityC0;
-  float EnergyOpacityC1;
-  float EnergyOpacityC2;
-  float EnergyOpacityC3;
-  float EnergyOpacityC4;
+  Real PlanckOpacityC0;
+  Real PlanckOpacityC1;
+  Real PlanckOpacityC2;
+  Real PlanckOpacityC3;
+  Real PlanckOpacityC4;
+  Real EnergyOpacityC0;
+  Real EnergyOpacityC1;
+  Real EnergyOpacityC2;
+  Real EnergyOpacityC3;
+  Real EnergyOpacityC4;
 
   // storage for integrals over radiation spectrum (set during initialization)
-  float hnu0_HI;            // HI ionization threshold (eV)
-  float hnu0_HeI;           // HeI ionization threshold (eV)
-  float hnu0_HeII;          // HeII ionization threshold (eV)
+  Real hnu0_HI;            // HI ionization threshold (eV)
+  Real hnu0_HeI;           // HeI ionization threshold (eV)
+  Real hnu0_HeII;          // HeII ionization threshold (eV)
   int ESpectrum;            // integer flag determining spectrum choice
                             //   1 -> 1e5 black body spectrum
                             //   0 -> simple power law spectrum
                             //  -1 -> monochromatic spectrum
-  float intSigE;            // int_{nu0}^{inf} sigma_E(nu) d nu
-  float intSigESigHI;       // int_{nu0}^{inf} sigma_E(nu)*sigma_HI(nu) d nu
-  float intSigESigHeI;      // int_{nu0}^{inf} sigma_E(nu)*sigma_HeI(nu) d nu
-  float intSigESigHeII;     // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu) d nu
-  float intSigESigHInu;     // int_{nu0}^{inf} sigma_E(nu)*sigma_HI(nu)/nu d nu
-  float intSigESigHeInu;    // int_{nu0}^{inf} sigma_E(nu)*sigma_HeI(nu)/nu d nu
-  float intSigESigHeIInu;   // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu)/nu d nu
+  Real intSigE;            // int_{nu0}^{inf} sigma_E(nu) d nu
+  Real intSigESigHI;       // int_{nu0}^{inf} sigma_E(nu)*sigma_HI(nu) d nu
+  Real intSigESigHeI;      // int_{nu0}^{inf} sigma_E(nu)*sigma_HeI(nu) d nu
+  Real intSigESigHeII;     // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu) d nu
+  Real intSigESigHInu;     // int_{nu0}^{inf} sigma_E(nu)*sigma_HI(nu)/nu d nu
+  Real intSigESigHeInu;    // int_{nu0}^{inf} sigma_E(nu)*sigma_HeI(nu)/nu d nu
+  Real intSigESigHeIInu;   // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu)/nu d nu
 
   // linear solver/Jacobian arrays
   EnzoVector **L;    // local Jacobian components 
 
   // access to Enzo data
-  float *vx;         // x0-directional velocity
-  float *vy;         // x1-directional velocity
-  float *vz;         // x2-directional velocity
-  float *rho;        // density
-  float *eh;         // fluid energy (total or internal, depending on DualEnergyFormalism)
+  Real *vx;         // x0-directional velocity
+  Real *vy;         // x1-directional velocity
+  Real *vz;         // x2-directional velocity
+  Real *rho;        // density
+  Real *eh;         // fluid energy (total or internal, depending on DualEnergyFormalism)
 
   // stored arrays for increased efficiency
-  float *FluidEnergyCorrection;    // gas energy correction
-  float *Temp;      // gas temperature
-  float *OpacityP;  // Planck mean opacity
-  float *OpacityE;  // Energy mean opacity
+  Real *FluidEnergyCorrection;    // gas energy correction
+  Real *Temp;      // gas temperature
+  Real *OpacityP;  // Planck mean opacity
+  Real *OpacityE;  // Energy mean opacity
 
   // private computation routines
-  int LocRHS(EnzoVector *locrhs, float time, EnzoVector *u);
-  int ComputeRHS(EnzoVector *rhsval, float time, EnzoVector *u);
-  int ComputeTemperature(float *Temperature, float time, 
+  int LocRHS(EnzoVector *locrhs, Real time, EnzoVector *u);
+  int ComputeRHS(EnzoVector *rhsval, Real time, EnzoVector *u);
+  int ComputeTemperature(Real *Temperature, Real time, 
 			 FLOAT a, EnzoVector *u);
-  int MatrixEntries(Eflt64 *matentries, float *Eg, float *Eg0, 
-		    float *Temperature, float *OpacityE, float *adjvec);
-  int SetNewtonBCs(Eflt64 *matentries, float *rhsentries);
-  int DiffRHS(float *drhs, float *Eg, float *Eg0, float *Temperature, 
-	      float *OpacityE);
-  int LocalRHS(float *Egrhs, float *ecrhs, float *HIrhs, float *HeIrhs, 
-	       float *HeIIrhs, float *Egsrc, float *ecsrc, float *HIsrc, 
-	       float *HeIsrc, float *HeIIsrc, float *time, float *ec, 
-	       float *Eg, float *Temperature, float *kappaP, 
-	       float *kappaE, float *nHI, float *nHeI, float *nHeII);
-  int LocalJac(float *Egjac_Eg, float *Egjac_ec, float *Egjac_HI, 
-	       float *Egjac_HeI, float *Egjac_HeII, float *ecjac_Eg, 
-	       float *ecjac_ec, float *ecjac_HI, float *ecjac_HeI, 
-	       float *ecjac_HeII, float *HIjac_Eg, float *HIjac_ec, 
-	       float *HIjac_HI, float *HIjac_HeI, float *HIjac_HeII, 
-	       float *HeIjac_Eg, float *HeIjac_ec, float *HeIjac_HI, 
-	       float *HeIjac_HeI, float *HeIjac_HeII, float *HeIIjac_Eg, 
-	       float *HeIIjac_ec, float *HeIIjac_HI, float *HeIIjac_HeI, 
-	       float *HeIIjac_HeII, float *time, float *ec, float *Eg, 
-	       float *nHI, float *nHeI, float *nHeII);
-  int BlockSolve(float *Amat, float *xvec, float *bvec, int *N, int *M);
-  int Opacity(float *OpacityP, float *OpacityE, float *time, float *n_HI, 
-	      float *n_HeI, float *n_HeII, float *Temperature);
-  int RadiationSource(float *Egsrc, float *time, float *Eg, float *ec, 
-		      float *n_HI, float *n_HeI, float *n_HeII, 
-		      float *Temperature);
-  int GasEnergySource(float *ecsrc, float *time, float *Eg, float *ec, 
-		      float *n_HI, float *n_HeI, float *n_HeII, 
-		      float *Temperature);
-  int ChemistrySource(float *HIsrc, float *HeIsrc, float *HeIIsrc, 
-		      float *time, float *Eg, float *ec, float *n_HI, 
-		      float *n_HeI, float *n_HeII, float *Temperature);
-  float RadiationSpectrum(float nu);
-  float CrossSections(float nu, int species);
+  int MatrixEntries(Eflt64 *matentries, Real *Eg, Real *Eg0, 
+		    Real *Temperature, Real *OpacityE, Real *adjvec);
+  int SetNewtonBCs(Eflt64 *matentries, Real *rhsentries);
+  int DiffRHS(Real *drhs, Real *Eg, Real *Eg0, Real *Temperature, 
+	      Real *OpacityE);
+  int LocalRHS(Real *Egrhs, Real *ecrhs, Real *HIrhs, Real *HeIrhs, 
+	       Real *HeIIrhs, Real *Egsrc, Real *ecsrc, Real *HIsrc, 
+	       Real *HeIsrc, Real *HeIIsrc, Real *time, Real *ec, 
+	       Real *Eg, Real *Temperature, Real *kappaP, 
+	       Real *kappaE, Real *nHI, Real *nHeI, Real *nHeII);
+  int LocalJac(Real *Egjac_Eg, Real *Egjac_ec, Real *Egjac_HI, 
+	       Real *Egjac_HeI, Real *Egjac_HeII, Real *ecjac_Eg, 
+	       Real *ecjac_ec, Real *ecjac_HI, Real *ecjac_HeI, 
+	       Real *ecjac_HeII, Real *HIjac_Eg, Real *HIjac_ec, 
+	       Real *HIjac_HI, Real *HIjac_HeI, Real *HIjac_HeII, 
+	       Real *HeIjac_Eg, Real *HeIjac_ec, Real *HeIjac_HI, 
+	       Real *HeIjac_HeI, Real *HeIjac_HeII, Real *HeIIjac_Eg, 
+	       Real *HeIIjac_ec, Real *HeIIjac_HI, Real *HeIIjac_HeI, 
+	       Real *HeIIjac_HeII, Real *time, Real *ec, Real *Eg, 
+	       Real *nHI, Real *nHeI, Real *nHeII);
+  int BlockSolve(Real *Amat, Real *xvec, Real *bvec, int *N, int *M);
+  int Opacity(Real *OpacityP, Real *OpacityE, Real *time, Real *n_HI, 
+	      Real *n_HeI, Real *n_HeII, Real *Temperature);
+  int RadiationSource(Real *Egsrc, Real *time, Real *Eg, Real *ec, 
+		      Real *n_HI, Real *n_HeI, Real *n_HeII, 
+		      Real *Temperature);
+  int GasEnergySource(Real *ecsrc, Real *time, Real *Eg, Real *ec, 
+		      Real *n_HI, Real *n_HeI, Real *n_HeII, 
+		      Real *Temperature);
+  int ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, 
+		      Real *time, Real *Eg, Real *ec, Real *n_HI, 
+		      Real *n_HeI, Real *n_HeII, Real *Temperature);
+  Real RadiationSpectrum(Real nu);
+  Real CrossSections(Real nu, int species);
   int ComputeRadiationIntegrals();
-  int AnalyticInitGuess(EnzoVector *u, float dt);
-  int AnalyticInitGuess2(EnzoVector *u, float dt);
-  int AnalyticResid(EnzoVector *u0, EnzoVector *u, EnzoVector *fu, float dt);
+  int AnalyticInitGuess(EnzoVector *u, Real dt);
+  int AnalyticInitGuess2(EnzoVector *u, Real dt);
+  int AnalyticResid(EnzoVector *u0, EnzoVector *u, EnzoVector *fu, Real dt);
 
 
  public:
@@ -309,7 +309,7 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   int Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
   
   // Problem Evolver
-  int Evolve(HierarchyEntry *ThisGrid, float deltat);
+  int Evolve(HierarchyEntry *ThisGrid, Real deltat);
   
   // Write module parameters to file
   int WriteParameters(FILE *fptr);
@@ -319,20 +319,20 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   
   // Problem Boundary Condition setup (called once or at each time step, 
   //    must be called for each locally-owned external face separately)
-  int SetupBoundary(int Dimension, int Face, int BdryConst, float *BdryData);
+  int SetupBoundary(int Dimension, int Face, int BdryConst, Real *BdryData);
 
   // Enforce boundary conditions onto a vector
   int EnforceBoundary(EnzoVector *vec, int flag);
 
   // Update boundary conditions (for time-dependent BCs)
-  int UpdateBoundary(EnzoVector *vec, float time, int flag);
+  int UpdateBoundary(EnzoVector *vec, Real time, int flag);
 
   // Fill in initial guess for time-evolved solution
   int InitialGuess(EnzoVector *uvec);
   
   // Return the maximum rad-hydro time step size
-  float ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, 
-			int NewtIts, float FStep, float FResid);
+  Real ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, 
+			int NewtIts, Real FStep, Real FResid);
 
   ///////////////////////////////////////
   // Nonlinear Solver Interface Routines
@@ -348,7 +348,7 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   // Problem-specific Linear solver function 
   //   solves J(u)*s = b to tolerance delta
   //   (called once per Newton iteration)
-  int lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, float delta);
+  int lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta);
   
 };
 

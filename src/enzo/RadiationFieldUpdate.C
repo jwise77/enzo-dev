@@ -40,32 +40,32 @@ extern int RadiationFieldRecomputeMetalRates;
  
 /* function prototypes */
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
 extern "C" void FORTRAN_NAME(calc_rad)(
-                      int *NFREQ, float *FREQDEL,
-                      float *AAA, float *ANEW, float *OMEGA0, float *H,
-		         float *DT1, float *UTIM,
-		      int *NFREQT, float *FREQTDEL, float *TMIN,
-                      float *JUSTBURN, float *EUVSTAR, float *EUVQUASAR,
-		      float *SPSTAR1, float *SPSTAR2,
-		      float *INU, float *INUG, float *INUS, float *INUQ,
-		      float *JNU, float *JNUG, float *JNUS, float *JNUQ,
-		      float *DENSQ, float *DSH2, float *DSHE2, float *DSHE3,
-		      float *H1DEN, float *HE1DEN, float *HE2DEN,
-		      float *SIGH, float *SIGHE, float *SIGHE2);
+                      int *NFREQ, Real *FREQDEL,
+                      Real *AAA, Real *ANEW, Real *OMEGA0, Real *H,
+		         Real *DT1, Real *UTIM,
+		      int *NFREQT, Real *FREQTDEL, Real *TMIN,
+                      Real *JUSTBURN, Real *EUVSTAR, Real *EUVQUASAR,
+		      Real *SPSTAR1, Real *SPSTAR2,
+		      Real *INU, Real *INUG, Real *INUS, Real *INUQ,
+		      Real *JNU, Real *JNUG, Real *JNUS, Real *JNUQ,
+		      Real *DENSQ, Real *DSH2, Real *DSHE2, Real *DSHE3,
+		      Real *H1DEN, Real *HE1DEN, Real *HE2DEN,
+		      Real *SIGH, Real *SIGHE, Real *SIGHE2);
 extern "C" void FORTRAN_NAME(calc_photo_rates)(
-                      int *NFREQ, float *FREQDEL, int *iradshield, float *aye,
-		      float *SIGH, float *SIGHE, float *SIGHE2, float *INUTOT,
-		      float *PHTH, float *PHTHE, float *PHTHE2,
-		          float *EXRY, float *TXRY,
-		      float *PHTLAMH, float *PHTLAMHE, float *PHTLAMHE2,
-		      float *AVGSIGH, float *AVGSIGHE, float *AVGSIGHE2,
-		      float *AVGSIGHP, float *AVGSIGHEP, float *AVGSIGHE2P,
-		      float *utim, float *uxyz, float *urho, float *uaye);
+                      int *NFREQ, Real *FREQDEL, int *iradshield, Real *aye,
+		      Real *SIGH, Real *SIGHE, Real *SIGHE2, Real *INUTOT,
+		      Real *PHTH, Real *PHTHE, Real *PHTHE2,
+		          Real *EXRY, Real *TXRY,
+		      Real *PHTLAMH, Real *PHTLAMHE, Real *PHTLAMHE2,
+		      Real *AVGSIGH, Real *AVGSIGHE, Real *AVGSIGHE2,
+		      Real *AVGSIGHP, Real *AVGSIGHEP, Real *AVGSIGHE2P,
+		      Real *utim, Real *uxyz, Real *urho, Real *uaye);
  
 /* EvolveHierarchy function */
  
@@ -142,11 +142,11 @@ int RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], int level,
   /* Compute the expansion factor at old and new times. */
  
   FLOAT a = 1, dadt;
-  float aaa = 1, aaanew = 1, DensityUnits = 1, LengthUnits = 1, afloat = 1,
+  Real aaa = 1, aaanew = 1, DensityUnits = 1, LengthUnits = 1, afloat = 1,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1, aUnits = 1;
 
   FLOAT Time = LevelArray[level]->GridData->ReturnTime();
-  float dt = Time - RadiationData.TimeFieldLastUpdated;
+  Real dt = Time - RadiationData.TimeFieldLastUpdated;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
@@ -159,34 +159,34 @@ int RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], int level,
     if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
       ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
     }
-    aaanew = float(a)*aUnits;
+    aaanew = Real(a)*aUnits;
  
     if (CosmologyComputeExpansionFactor(Time-dt, &a, &dadt) == FAIL) {
       ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
     }
-    aaa    = float(a)*aUnits;
-    afloat = float(a);
+    aaa    = Real(a)*aUnits;
+    afloat = Real(a);
   }
  
   /* Sum up the density signatures over all the levels
      (also multiply of DensityUnits/mh to convert to particles/cm^3). */
  
-  float ToCGS = double(DensityUnits)/double(mh);
+  Real ToCGS = double(DensityUnits)/double(mh);
  
   /* Allocate a single buffer to store all of the data to be summed (this
      makes the parallel sum much easier). */
  
   int size = RadiationData.NumberOfTemperatureBins*4+4;
-  float *buffer = new float[size];
+  Real *buffer = new Real[size];
  
-  float *HIMeanDensitySum = buffer;
-  float *HeIMeanDensitySum = buffer+1;
-  float *HeIIMeanDensitySum = buffer+2;
+  Real *HIMeanDensitySum = buffer;
+  Real *HeIMeanDensitySum = buffer+1;
+  Real *HeIIMeanDensitySum = buffer+2;
  
-  float *FreeFreeSum = buffer+3;
-  float *HIIFreeBoundSum = buffer+3+RadiationData.NumberOfTemperatureBins;
-  float *HeIIFreeBoundSum = buffer+3+RadiationData.NumberOfTemperatureBins*2;
-  float *HeIIIFreeBoundSum = buffer+3+RadiationData.NumberOfTemperatureBins*3;
+  Real *FreeFreeSum = buffer+3;
+  Real *HIIFreeBoundSum = buffer+3+RadiationData.NumberOfTemperatureBins;
+  Real *HeIIFreeBoundSum = buffer+3+RadiationData.NumberOfTemperatureBins*2;
+  Real *HeIIIFreeBoundSum = buffer+3+RadiationData.NumberOfTemperatureBins*3;
  
   for (i = 0; i < size; i++)
     buffer[i] = 0;
@@ -215,12 +215,12 @@ int RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], int level,
  
 #ifdef USE_MPI
  
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
  
     /* allocate a seperate buffer (include one increase spot for the
        integrated star formation) */
  
-    float *buffer1 = new float[size];
+    Real *buffer1 = new Real[size];
     for (i = 0; i < size-1; i++)
       buffer1[i] = buffer[i];
     buffer1[size-1] = RadiationData.IntegratedStarFormation;

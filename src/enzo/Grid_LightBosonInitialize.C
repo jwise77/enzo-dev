@@ -27,11 +27,11 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 
-int grid::LightBosonInitializeGrid(float CenterPosition, int LightBosonProblemType)
+int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemType)
 {  
 
   NumberOfBaryonFields = 0;
@@ -64,9 +64,9 @@ int grid::LightBosonInitializeGrid(float CenterPosition, int LightBosonProblemTy
   int field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (BaryonField[field] == NULL)
-      BaryonField[field] = new float[size];
+      BaryonField[field] = new Real[size];
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -82,15 +82,15 @@ int grid::LightBosonInitializeGrid(float CenterPosition, int LightBosonProblemTy
   double coef = (5.9157166856e27*TimeUnits/POW(LengthUnits,2));
 
   FLOAT x=0,y=0,z=0;
-  float xv;
+  Real xv;
 
-  float alpha = 1./500;
-  float initialtime=-0.1;
-  float sumsquare = pow(alpha,2)+POW(coef*initialtime,2);
+  Real alpha = 1./500;
+  Real initialtime=-0.1;
+  Real sumsquare = pow(alpha,2)+POW(coef*initialtime,2);
 
-  float a = 0.1;  // offset of Gaussian packets for (4) collision
-  float expa, expb;
-  float k1 = 2*pi;
+  Real a = 0.1;  // offset of Gaussian packets for (4) collision
+  Real expa, expb;
+  Real k1 = 2*pi;
 
   int i,j,k;
   for (k = 0; k < GridDimension[2]; k++) {
@@ -107,7 +107,7 @@ int grid::LightBosonInitializeGrid(float CenterPosition, int LightBosonProblemTy
     // 1) Gaussian Density Field
 
     if (LightBosonProblemType == 1) {
-      float r1,i1,phase,r2,i2;
+      Real r1,i1,phase,r2,i2;
       phase = -POW(x,2)/sumsquare/2*coef*initialtime;
       r1 = cos(phase);
       i1 = -sin(phase);
@@ -163,7 +163,7 @@ int grid::LightBosonInitializeGrid(float CenterPosition, int LightBosonProblemTy
     if (LightBosonProblemType == 4) {
       expa = exp(-alpha*pow((x+a),2)/sumsquare/2.)*50;
       expb = exp(-alpha*pow((x-a),2)/sumsquare/2.)*50;
-      float rho = expa*expa + expb*expb + expa*expb*2*cos(2*k*x);
+      Real rho = expa*expa + expb*expb + expa*expb*2*cos(2*k*x);
 
       BaryonField[RePsiNum][index] = 25+sin(16*pi*x);//expa*cos(k1*(x+a)) + expb*cos(k2*(x-a)) ;
       BaryonField[ImPsiNum][index] = 0;//expa*sin(k1*(x+a)) - expb*sin(k2*(x-a)) ;

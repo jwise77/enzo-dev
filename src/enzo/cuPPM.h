@@ -3,18 +3,20 @@
 
 #include "CUDAUtil.h"
 #include "fortran.def"
+#include "EnzoTypes.h"
+using enzo::Real;
 #define tiny 1e-20
 
 typedef struct {
   // Input variables
-  float *d, *e, *p, *u, *v, *w, *ge, *col, *gr[3];
+  Real *d, *e, *p, *u, *v, *w, *ge, *col, *gr[3];
   // Transposed storage
-  float *dslice, *eslice, *pslice, *uslice, *vslice, *wslice, 
+  Real *dslice, *eslice, *pslice, *uslice, *vslice, *wslice, 
     *geslice, *colslice, *grslice;
   // Flux variables
-  float *df, *ef, *uf, *vf, *wf, *gef, *colf;
+  Real *df, *ef, *uf, *vf, *wf, *gef, *colf;
   // PPM temporaray variables
-  float *dls, *drs, *pls, *prs, *gels, *gers, *uls, *urs,
+  Real *dls, *drs, *pls, *prs, *gels, *gers, *uls, *urs,
     *vls, *vrs, *wls, *wrs, *pbar, *ubar, *colls, *colrs, *ges, *gesf,
     *diffcoef, *flatten;
   int *fallback;
@@ -29,9 +31,9 @@ typedef struct {
   int GridStartIndex[3];
   int GridEndIndex[3];
   int GridDimension[3];
-  float dx[3];
+  Real dx[3];
   // Hydro parameters
-  float Gamma;
+  Real Gamma;
   int PPMDiffusionParameter;
   int PPMFlatteningParameter;
   int PPMSteepeningParameter;
@@ -39,10 +41,10 @@ typedef struct {
   int PositiveReconstruction;
   int GravityOn;
   int DualEnergyFormalism;
-  float DualEnergyFormalismEta1;
-  float DualEnergyFormalismEta2;
+  Real DualEnergyFormalismEta1;
+  Real DualEnergyFormalismEta2;
   int PressureFree;
-  float MinimumPressure;
+  Real MinimumPressure;
   int RiemannSolver;
   int RiemannSolverFallback;
   // Color parameters
@@ -59,8 +61,8 @@ void cuPPMInitParameter(cuPPMParameter *Para,
                         int GridStartIndex[],
                         int GridEndIndex[],
                         int GridDimension[], 
-                        float dxx, float dxy, float dxz,
-                        float Gamma,
+                        Real dxx, Real dxy, Real dxz,
+                        Real Gamma,
                         int PPMDiffusionParameter,
                         int PPMFlatteningParameter,
                         int PPMSteepeningParameter,
@@ -68,10 +70,10 @@ void cuPPMInitParameter(cuPPMParameter *Para,
                         int PositiveReconstruction,
                         int GravityOn,
                         int DualEnergyFormalism,
-                        float DualEnergyFormalismEta1,
-                        float DualEnergyFormalismEta2,
+                        Real DualEnergyFormalismEta1,
+                        Real DualEnergyFormalismEta2,
                         int PressureFree,
-                        float MinimumPressure,
+                        Real MinimumPressure,
                         int RiemannSolver,
                         int RiemannSolverFallback,
                         int NumberOfColours, int *colnum);
@@ -85,16 +87,16 @@ void cuPPMDestroy(cuPPMData &Data, cuPPMParameter &Para);
 
 extern "C"
 void cuPPMSetBaryon(cuPPMData &Data, cuPPMParameter &Para,
-                    float *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS],
-                    float *Pressure,
-                    float *AccelerationField[MAX_DIMENSION]);
+                    Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS],
+                    Real *Pressure,
+                    Real *AccelerationField[MAX_DIMENSION]);
 
 extern "C"
 void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
-                    float *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS]);
+                    Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS]);
 
 extern "C"
-void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, float dtFixed, int dir);
+void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, int dir);
 
 extern "C"
 void cuPPMSaveSubgridFluxes(

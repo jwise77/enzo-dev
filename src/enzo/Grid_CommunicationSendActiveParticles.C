@@ -135,7 +135,7 @@ int grid::CommunicationSendActiveParticles(
 	    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
 	    CommunicationReceiveCallType[CommunicationReceiveIndex] = 22;
 
-	    CommunicationReceiveBuffer[CommunicationReceiveIndex] = (float *) type_count;
+	    CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *) type_count;
 	    CommunicationReceiveDependsOn[CommunicationReceiveIndex] = 
 	      CommunicationReceiveCurrentDependsOn;
 	    CommunicationReceiveIndex++;
@@ -218,7 +218,7 @@ int grid::CommunicationSendActiveParticles(
 	CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
 	CommunicationReceiveCallType[CommunicationReceiveIndex] = 22;
 
-	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (float *) buffer;
+	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *) buffer;
 	CommunicationReceiveDependsOn[CommunicationReceiveIndex] = 
 	  CommunicationReceiveCurrentDependsOn;
 	CommunicationReceiveIndex++;

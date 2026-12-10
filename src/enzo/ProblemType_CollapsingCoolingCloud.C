@@ -36,28 +36,28 @@ class CollapsingCoolingCloudGrid : private grid {
 
 int FindField(int field, int farray[], int numfields);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 /* stuff from BWO for this problem type */
 void mt_init(unsigned_int seed);
 
 unsigned_long_int mt_random();
 
-void calculate_radial_profiles(float central_density, float central_temperature, FLOAT outer_radius);
-float dTdr(float r, float T);
-float Mass_of_r(float r);
-float n_of_r(float r);
-float dn_dr(float r);
-float g_of_r(float r);
+void calculate_radial_profiles(Real central_density, Real central_temperature, FLOAT outer_radius);
+Real dTdr(Real r, Real T);
+Real Mass_of_r(Real r);
+Real n_of_r(Real r);
+Real dn_dr(Real r);
+Real g_of_r(Real r);
 
 #define RADIUS_BINS 2048
 
 double mu = 1.22;
 
-float n_core, r_core, n0, r0, r_outer, T_center, this_radius;
-float numdens_of_r[RADIUS_BINS],radius_bins[RADIUS_BINS],T_of_r[RADIUS_BINS];
+Real n_core, r_core, n0, r0, r_outer, T_center, this_radius;
+Real numdens_of_r[RADIUS_BINS],radius_bins[RADIUS_BINS],T_of_r[RADIUS_BINS];
 
 /* end of BWO stuff */
 
@@ -67,19 +67,19 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
         FLOAT CollapsingCoolingCloudSubgridLeft, CollapsingCoolingCloudSubgridRight;
         FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
         FLOAT CollapsingCoolingCloudCenterPosition[MAX_DIMENSION];
-        float CollapsingCoolingCloudVelocity[3];   // gas initally at rest
-        float CollapsingCoolingCloudBField[3];   // gas initally at rest
+        Real CollapsingCoolingCloudVelocity[3];   // gas initally at rest
+        Real CollapsingCoolingCloudBField[3];   // gas initally at rest
         FLOAT CollapsingCoolingCloudRadius;
-        float CollapsingCoolingCloudLambda;
-        float CollapsingCoolingCloudExternalDensity;
-        float CollapsingCoolingCloudCentralDensity;
-        float CollapsingCoolingCloudExternalTemperature;
-        float CollapsingCoolingCloudCentralTemperature;
-        float CollapsingCoolingCloudTotalEnergy;
+        Real CollapsingCoolingCloudLambda;
+        Real CollapsingCoolingCloudExternalDensity;
+        Real CollapsingCoolingCloudCentralDensity;
+        Real CollapsingCoolingCloudExternalTemperature;
+        Real CollapsingCoolingCloudCentralTemperature;
+        Real CollapsingCoolingCloudTotalEnergy;
         int CollapsingCoolingCloudUseDensityFluctuations;
         int CollapsingCoolingCloudRandomSeedInitialize;
         int CollapsingCoolingCloudRandomSeed;
-        float CollapsingCoolingCloudFluctuationLevel;
+        Real CollapsingCoolingCloudFluctuationLevel;
 
     public:
     ProblemType_CollapsingCoolingCloud() : EnzoProblemType()
@@ -237,7 +237,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
 
       /* Set the units. */
       
-      float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0,
+      Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0,
 	TimeUnits = 1.0, VelocityUnits = 1.0;
       double MassUnits=1.0;
       FLOAT Time=0.0;
@@ -245,8 +245,8 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
 		   &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
       }
-      float EnergyUnits;
-      float TempToEnergyConversion;
+      Real EnergyUnits;
+      Real TempToEnergyConversion;
       EnergyUnits = POW(LengthUnits, 2.0) / POW(TimeUnits, 2.0);
       TempToEnergyConversion =  kboltz/((Gamma - 1.0)*mu*mh);
 
@@ -262,7 +262,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
 	radius_bins[i] /= LengthUnits;
       }
 
-      float ExternalDensity, ExternalEnergy;
+      Real ExternalDensity, ExternalEnergy;
 
       ExternalDensity = numdens_of_r[RADIUS_BINS-1];
       ExternalEnergy = T_of_r[RADIUS_BINS-1];
@@ -297,7 +297,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
           NumberOfSubgridZones[dim] =
             nint((CollapsingCoolingCloudSubgridRight - CollapsingCoolingCloudSubgridLeft)/
                 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-                 float(MetaData.TopGridDims[dim])))
+                 Real(MetaData.TopGridDims[dim])))
             *int(POW(RefineBy, lev + 1));
 
         if (debug)
@@ -499,7 +499,7 @@ This is the grid-by-grid initializer.
 
       FLOAT r,x,y,z, radius, xyradius, zdist;
 
-      float sintheta, costheta, omega;
+      Real sintheta, costheta, omega;
 
       int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
@@ -525,7 +525,7 @@ This is the grid-by-grid initializer.
       else
         MetalNum = 0;
 
-      float therandomfraction;
+      Real therandomfraction;
 
       if( CollapsingCoolingCloudRandomSeedInitialize == 0)
 	mt_init(((unsigned_int) CollapsingCoolingCloudRandomSeed));
@@ -535,7 +535,7 @@ This is the grid-by-grid initializer.
       /* set fields in the cylinder region */
 
       int index, jndex, i, j, k;
-      float outside_rho, outside_TE, outside_GE;
+      Real outside_rho, outside_TE, outside_GE;
 
       outside_rho =  thisgrid->BaryonField[DensNum][0];
 
@@ -596,7 +596,7 @@ This is the grid-by-grid initializer.
 	      if(CollapsingCoolingCloudUseDensityFluctuations){
 		therandominteger = mt_random();
 
-		therandomfraction =  float((therandominteger%32768)) /  32768.0;
+		therandomfraction =  Real((therandominteger%32768)) /  32768.0;
 
 		if(therandomfraction < 0.0 || therandomfraction > 1.0){
 		  enzo::print(stderr, "yarr!  random number generator went bad!  {:e}\n", therandomfraction);
@@ -741,7 +741,7 @@ namespace{
 
 
 
-void calculate_radial_profiles(float central_density, float central_temperature, FLOAT outer_radius){
+void calculate_radial_profiles(Real central_density, Real central_temperature, FLOAT outer_radius){
 
   // user sets these
   n_core = central_density;  // n_H: particles/cc
@@ -799,29 +799,29 @@ void calculate_radial_profiles(float central_density, float central_temperature,
 
 }
 
-float dTdr(float r, float T){
+Real dTdr(Real r, Real T){
   return (-1.0*dn_dr(r) * (T / n_of_r(r)) - g_of_r(r) * mu*mh/kboltz);
 }
 
-float n_of_r(float r){
+Real n_of_r(Real r){
   if(r <= r_core)
     return n_core;
   else
     return n0*pow(r/r0, -2.2);
 }
 
-float dn_dr(float r){
+Real dn_dr(Real r){
   if(r <= r_core)
     return 0.0;
   else
     return -2.2*(n0/r0)*pow(r/r0, -3.2);
 }
 
-float g_of_r(float r){
+Real g_of_r(Real r){
   return -GravConst*Mass_of_r(r)/(r*r);
 }
 
-float Mass_of_r(float r){
+Real Mass_of_r(Real r){
   if(r <= r_core)
     return ( (4.0/3.0) * pi * pow(r, 3.0) * mu * mh * n_core);
    else

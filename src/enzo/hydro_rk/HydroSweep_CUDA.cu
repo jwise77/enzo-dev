@@ -42,34 +42,34 @@
 
 
 // forward declarations
-__global__ void ComputeInternalEnergy_kernel(float *Vx, float *Vy, float *Vz, float *Etot, float *Eneint, int size );
-__global__ void HydroSweepX_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float *Vz, float *Etot, float *Eneint, 
-				         float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3, float *FluxTau, 
+__global__ void ComputeInternalEnergy_kernel(Real *Vx, Real *Vy, Real *Vz, Real *Etot, Real *Eneint, int size );
+__global__ void HydroSweepX_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot, Real *Eneint, 
+				         Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3, Real *FluxTau, 
 					 int size);
-__global__ void HydroSweepY_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float *Vz, float *Etot, float *Eneint, 
-			   	         float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3,
-				         float *FluxTau, int size, int dim0, int dim1, int dim2);
-__global__ void HydroSweepZ_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float *Vz, float *Etot, float *Eneint, 
-					 float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3,
-				         float *FluxTau, int size, int dim0, int dim1, int dim2);
-__global__ void HydroComputedUx_CUDA3_kernel(float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3, float *FluxTau,
-					     float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau, 
-					     float dtdx, int size);
-__global__ void HydroComputedUy_CUDA3_kernel(float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3, float *FluxTau, 
-					     float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau, 
-					     float dtdx, int size, int dim0, int dim1, int dim2);
-__global__ void HydroComputedUz_CUDA3_kernel(float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3, float *FluxTau, 
-					     float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau, 
-					     float dtdx, int size, int dim0, int dim1, int dim2);
-__global__ void HydroUpdatePrim_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float *Vz, float *Etot,
-					     float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau,
-					     float dt, int size);
-__device__ void LLF_PLM_CUDA3(float *Prim, float *Flux, const int &tx);
-__device__ void plm_point(const float &vm1, const float &v, const float &vp1, float &vl_plm);
-__device__ void EOS(float &p, float &rho, float &e, float &cs, const int &eostype, const int &mode);
-__device__ float minmod_cu(const float &a, const float &b, const float &c);
-__device__ float Max_cu(const float &a, const float &b, const float &c);
-__device__ float Min_cu(const float &a, const float &b, const float &c);
+__global__ void HydroSweepY_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot, Real *Eneint, 
+			   	         Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
+				         Real *FluxTau, int size, int dim0, int dim1, int dim2);
+__global__ void HydroSweepZ_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot, Real *Eneint, 
+					 Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
+				         Real *FluxTau, int size, int dim0, int dim1, int dim2);
+__global__ void HydroComputedUx_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3, Real *FluxTau,
+					     Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau, 
+					     Real dtdx, int size);
+__global__ void HydroComputedUy_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3, Real *FluxTau, 
+					     Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau, 
+					     Real dtdx, int size, int dim0, int dim1, int dim2);
+__global__ void HydroComputedUz_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3, Real *FluxTau, 
+					     Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau, 
+					     Real dtdx, int size, int dim0, int dim1, int dim2);
+__global__ void HydroUpdatePrim_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot,
+					     Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau,
+					     Real dt, int size);
+__device__ void LLF_PLM_CUDA3(Real *Prim, Real *Flux, const int &tx);
+__device__ void plm_point(const Real &vm1, const Real &v, const Real &vp1, Real &vl_plm);
+__device__ void EOS(Real &p, Real &rho, Real &e, Real &cs, const int &eostype, const int &mode);
+__device__ Real minmod_cu(const Real &a, const Real &b, const Real &c);
+__device__ Real Max_cu(const Real &a, const Real &b, const Real &c);
+__device__ Real Min_cu(const Real &a, const Real &b, const Real &c);
 
 
 /******************************************************************************
@@ -88,9 +88,9 @@ __device__ float Min_cu(const float &a, const float &b, const float &c);
 /
 *******************************************************************************/
 
-int HydroTimeUpdate_CUDA(float **Prim, int GridDimension[], 
+int HydroTimeUpdate_CUDA(Real **Prim, int GridDimension[], 
 			 int GridStartIndex[], int GridEndIndex[], int GridRank,
-		          float dtdx, float dt)
+		          Real dtdx, Real dt)
 {
 
   // compute grid size
@@ -106,22 +106,22 @@ int HydroTimeUpdate_CUDA(float **Prim, int GridDimension[],
   cudaEventRecord(start, 0);
 
   // allocate device memory for primitive variables, with an additional field for internal energy
-  float *PrimDevice = 0;
-  int totalsize = sizeof(float)*(NEQ_HYDRO+1)*size;
+  Real *PrimDevice = 0;
+  int totalsize = sizeof(Real)*(NEQ_HYDRO+1)*size;
   if (cudaMalloc((void**)&PrimDevice, totalsize) != cudaSuccess) {
     printf("cudaMalloc for PrimDevice with size %d failed.\n", totalsize);
     return FAIL;
   }
 
   // copy primitives to device memory
-  cudaMemcpy(PrimDevice,        Prim[0], sizeof(float)*size, cudaMemcpyHostToDevice); // density
-  cudaMemcpy(PrimDevice+size,   Prim[1], sizeof(float)*size, cudaMemcpyHostToDevice); // vx
-  cudaMemcpy(PrimDevice+2*size, Prim[2], sizeof(float)*size, cudaMemcpyHostToDevice); // vy
-  cudaMemcpy(PrimDevice+3*size, Prim[3], sizeof(float)*size, cudaMemcpyHostToDevice); // vz
-  cudaMemcpy(PrimDevice+4*size, Prim[4], sizeof(float)*size, cudaMemcpyHostToDevice); // energy
+  cudaMemcpy(PrimDevice,        Prim[0], sizeof(Real)*size, cudaMemcpyHostToDevice); // density
+  cudaMemcpy(PrimDevice+size,   Prim[1], sizeof(Real)*size, cudaMemcpyHostToDevice); // vx
+  cudaMemcpy(PrimDevice+2*size, Prim[2], sizeof(Real)*size, cudaMemcpyHostToDevice); // vy
+  cudaMemcpy(PrimDevice+3*size, Prim[3], sizeof(Real)*size, cudaMemcpyHostToDevice); // vz
+  cudaMemcpy(PrimDevice+4*size, Prim[4], sizeof(Real)*size, cudaMemcpyHostToDevice); // energy
 
   // set pointers of primitives on device
-  float *Rho_Device  = PrimDevice, 
+  Real *Rho_Device  = PrimDevice, 
         *Vx_Device   = PrimDevice + size, 
 	*Vy_Device   = PrimDevice + 2*size, 
 	*Vz_Device   = PrimDevice + 3*size, 
@@ -134,29 +134,29 @@ int HydroTimeUpdate_CUDA(float **Prim, int GridDimension[],
   cudaEventRecord(start, 0);
 
   // allocate device memory for flux
-  float *FluxDevice = 0;
-  if (cudaMalloc((void**)&FluxDevice, sizeof(float)*NEQ_HYDRO*size) != cudaSuccess) {
+  Real *FluxDevice = 0;
+  if (cudaMalloc((void**)&FluxDevice, sizeof(Real)*NEQ_HYDRO*size) != cudaSuccess) {
     cudaFree(PrimDevice);
-    printf("cuda Malloc failed for FluxDevice with size %d\n", sizeof(float)*NEQ_HYDRO*size);
+    printf("cuda Malloc failed for FluxDevice with size %d\n", sizeof(Real)*NEQ_HYDRO*size);
     return FAIL;
   }
 
-  float *FluxD_Device   = FluxDevice, 
+  Real *FluxD_Device   = FluxDevice, 
         *FluxS1_Device  = FluxDevice + size, 
 	*FluxS2_Device  = FluxDevice + 2*size, 
 	*FluxS3_Device  = FluxDevice + 3*size, 
 	*FluxTau_Device = FluxDevice + 4*size;
 
   // allocate device memory for dU
-  float *dUDevice = 0;
-  if (cudaMalloc((void**)&dUDevice, sizeof(float)*NEQ_HYDRO*size) != cudaSuccess) {
+  Real *dUDevice = 0;
+  if (cudaMalloc((void**)&dUDevice, sizeof(Real)*NEQ_HYDRO*size) != cudaSuccess) {
     cudaFree(PrimDevice);
     cudaFree(FluxDevice);
-    printf("cuda Malloc failed for dUDevice with size %d\n", sizeof(float)*NEQ_HYDRO*size);
+    printf("cuda Malloc failed for dUDevice with size %d\n", sizeof(Real)*NEQ_HYDRO*size);
     return FAIL;
   }
 
-  float *dUD_Device   = dUDevice, 
+  Real *dUD_Device   = dUDevice, 
         *dUS1_Device  = dUDevice + size, 
 	*dUS2_Device  = dUDevice + 2*size, 
 	*dUS3_Device  = dUDevice + 3*size, 
@@ -230,11 +230,11 @@ int HydroTimeUpdate_CUDA(float **Prim, int GridDimension[],
   // copy prim back to cpu
   cudaEventRecord(start, 0);
   
-  CUDA_SAFE_CALL(cudaMemcpy(Prim[0], PrimDevice,        sizeof(float)*size, cudaMemcpyDeviceToHost)); // density
-  CUDA_SAFE_CALL(cudaMemcpy(Prim[1], PrimDevice+size,   sizeof(float)*size, cudaMemcpyDeviceToHost)); // vx
-  CUDA_SAFE_CALL(cudaMemcpy(Prim[2], PrimDevice+2*size, sizeof(float)*size, cudaMemcpyDeviceToHost)); // vy
-  CUDA_SAFE_CALL(cudaMemcpy(Prim[3], PrimDevice+3*size, sizeof(float)*size, cudaMemcpyDeviceToHost)); // vz
-  CUDA_SAFE_CALL(cudaMemcpy(Prim[4], PrimDevice+4*size, sizeof(float)*size, cudaMemcpyDeviceToHost)); // energy
+  CUDA_SAFE_CALL(cudaMemcpy(Prim[0], PrimDevice,        sizeof(Real)*size, cudaMemcpyDeviceToHost)); // density
+  CUDA_SAFE_CALL(cudaMemcpy(Prim[1], PrimDevice+size,   sizeof(Real)*size, cudaMemcpyDeviceToHost)); // vx
+  CUDA_SAFE_CALL(cudaMemcpy(Prim[2], PrimDevice+2*size, sizeof(Real)*size, cudaMemcpyDeviceToHost)); // vy
+  CUDA_SAFE_CALL(cudaMemcpy(Prim[3], PrimDevice+3*size, sizeof(Real)*size, cudaMemcpyDeviceToHost)); // vz
+  CUDA_SAFE_CALL(cudaMemcpy(Prim[4], PrimDevice+4*size, sizeof(Real)*size, cudaMemcpyDeviceToHost)); // energy
   
   cudaEventRecord(stop, 0);
   cudaEventSynchronize(stop);
@@ -259,7 +259,7 @@ int HydroTimeUpdate_CUDA(float **Prim, int GridDimension[],
 
 }
 
-__global__ void ComputeInternalEnergy_kernel(float *Vx, float *Vy, float *Vz, float *Etot, float *Eneint, int size)
+__global__ void ComputeInternalEnergy_kernel(Real *Vx, Real *Vy, Real *Vz, Real *Etot, Real *Eneint, int size)
 {
   // get thread and block index
   const long tx = threadIdx.x;
@@ -278,9 +278,9 @@ __global__ void ComputeInternalEnergy_kernel(float *Vx, float *Vy, float *Vz, fl
 }
   
 // kernel: compute flux in the x direction
-__global__ void HydroSweepX_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float *Vz, float *Etot, float *Eneint, 
-				         float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3,
-				         float *FluxTau, int size)
+__global__ void HydroSweepX_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot, Real *Eneint, 
+				         Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
+				         Real *FluxTau, int size)
 {
   // get thread and block index
   const long tx = threadIdx.x;
@@ -292,8 +292,8 @@ __global__ void HydroSweepX_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float
   // Every flux which is at cell interface is calculated 
   // by the cell to its right. This leads to the weird-looking asymmetry
   // in boundary condition loading below.
-  __shared__ float PrimLine[NEQ_HYDRO*(CUDA_BLOCK_SIZE+3)]; // input primitive variable
-  __shared__ float FluxLine[NEQ_HYDRO*CUDA_BLOCK_SIZE]; // output flux
+  __shared__ Real PrimLine[NEQ_HYDRO*(CUDA_BLOCK_SIZE+3)]; // input primitive variable
+  __shared__ Real FluxLine[NEQ_HYDRO*CUDA_BLOCK_SIZE]; // output flux
 
   if (igrid >= 2 && igrid <= size - 2) { // only do flux computation for active cells
 
@@ -349,9 +349,9 @@ __global__ void HydroSweepX_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float
 }
 
 // kernel: compute flux in the y direction
-__global__ void HydroSweepY_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float *Vz, float *Etot, float *Eneint, 
-			   	         float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3,
-				         float *FluxTau, int size, int dim0, int dim1, int dim2)
+__global__ void HydroSweepY_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot, Real *Eneint, 
+			   	         Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
+				         Real *FluxTau, int size, int dim0, int dim1, int dim2)
 {
   // get thread and block index
   const long tx = threadIdx.x;
@@ -369,8 +369,8 @@ __global__ void HydroSweepY_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float
   // Every flux which is at cell interface is calculated 
   // by the cell to its right. This leads to the weird-looking asymmetry
   // in boundary condition loading below.
-  __shared__ float PrimLine[NEQ_HYDRO*(CUDA_BLOCK_SIZE+3)]; // input primitive variable
-  __shared__ float FluxLine[NEQ_HYDRO*CUDA_BLOCK_SIZE]; // output flux
+  __shared__ Real PrimLine[NEQ_HYDRO*(CUDA_BLOCK_SIZE+3)]; // input primitive variable
+  __shared__ Real FluxLine[NEQ_HYDRO*CUDA_BLOCK_SIZE]; // output flux
 
   if (igridy >= 2 && igridy <= size - 2) {
 
@@ -436,9 +436,9 @@ __global__ void HydroSweepY_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float
 }
 
 // kernel: compute flux in z direction
-__global__ void HydroSweepZ_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float *Vz, float *Etot, float *Eneint, 
-					 float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3,
-				         float *FluxTau, int size, int dim0, int dim1, int dim2)
+__global__ void HydroSweepZ_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot, Real *Eneint, 
+					 Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
+				         Real *FluxTau, int size, int dim0, int dim1, int dim2)
 {
   // get thread and block index
   const long tx = threadIdx.x;
@@ -456,8 +456,8 @@ __global__ void HydroSweepZ_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float
   // Every flux which is at cell interface is calculated 
   // by the cell to its right. This leads to the weird-looking asymmetry
   // in boundary condition loading below.
-  __shared__ float PrimLine[NEQ_HYDRO*(CUDA_BLOCK_SIZE+3)]; // input primitive variable
-  __shared__ float FluxLine[NEQ_HYDRO*CUDA_BLOCK_SIZE]; // output flux
+  __shared__ Real PrimLine[NEQ_HYDRO*(CUDA_BLOCK_SIZE+3)]; // input primitive variable
+  __shared__ Real FluxLine[NEQ_HYDRO*CUDA_BLOCK_SIZE]; // output flux
 
   if (igridz >= 2 && igridz <= size - 2) {
 
@@ -523,9 +523,9 @@ __global__ void HydroSweepZ_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float
 }
 
 // compute flux difference in x direction
-__global__ void HydroComputedUx_CUDA3_kernel(float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3, float *FluxTau,
-					     float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau, 
-					     float dtdx, int size)
+__global__ void HydroComputedUx_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3, Real *FluxTau,
+					     Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau, 
+					     Real dtdx, int size)
 {
   // get thread and block index
   const long tx = threadIdx.x;
@@ -547,9 +547,9 @@ __global__ void HydroComputedUx_CUDA3_kernel(float *FluxD, float *FluxS1, float 
 }
 
 // compute flux difference in y direction
-__global__ void HydroComputedUy_CUDA3_kernel(float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3, float *FluxTau, 
-					     float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau, 
-					     float dtdx, int size, int dim0, int dim1, int dim2)
+__global__ void HydroComputedUy_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3, Real *FluxTau, 
+					     Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau, 
+					     Real dtdx, int size, int dim0, int dim1, int dim2)
 {
   // get thread and block index
   const long tx = threadIdx.x;
@@ -582,9 +582,9 @@ __global__ void HydroComputedUy_CUDA3_kernel(float *FluxD, float *FluxS1, float 
 }
 
 // compute flux difference in z direction
-__global__ void HydroComputedUz_CUDA3_kernel(float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3, float *FluxTau, 
-					     float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau, 
-					     float dtdx, int size, int dim0, int dim1, int dim2)
+__global__ void HydroComputedUz_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3, Real *FluxTau, 
+					     Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau, 
+					     Real dtdx, int size, int dim0, int dim1, int dim2)
 {
   // get thread and block index
   const long tx = threadIdx.x;
@@ -615,9 +615,9 @@ __global__ void HydroComputedUz_CUDA3_kernel(float *FluxD, float *FluxS1, float 
 
 }
 
-__global__ void HydroUpdatePrim_CUDA3_kernel(float *Rho, float *Vx, float *Vy, float *Vz, float *Etot,
-					     float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau,
-					     float dt, int size)
+__global__ void HydroUpdatePrim_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot,
+					     Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau,
+					     Real dt, int size)
 {
   // get thread and block index
   const long tx = threadIdx.x;
@@ -629,7 +629,7 @@ __global__ void HydroUpdatePrim_CUDA3_kernel(float *Rho, float *Vx, float *Vy, f
   if (igrid < 2 || igrid > size - 3)
     return;
 
-  float D, S1, S2, S3, Tau;
+  Real D, S1, S2, S3, Tau;
   D   = Rho[igrid];
   S1  = D*Vx[igrid];
   S2  = D*Vy[igrid];
@@ -651,17 +651,17 @@ __global__ void HydroUpdatePrim_CUDA3_kernel(float *Rho, float *Vx, float *Vy, f
 }
 
 // the main computation routine: compute Flux at the left cell interface given Prim at the center
-__device__ void LLF_PLM_CUDA3(float *Prim, float *Flux, const int &tx)
+__device__ void LLF_PLM_CUDA3(Real *Prim, Real *Flux, const int &tx)
 {
   // those crazily many fields are defined in stead of using arrays
   // to avoid letting the compiler putting arrays in local memory
-  float Priml_rho, Priml_eint, Priml_vx, Priml_vy, Priml_vz;
-  float Primr_rho, Primr_eint, Primr_vx, Primr_vy, Primr_vz;
-  float Ul_D, Ul_S1, Ul_S2, Ul_S3, Ul_Etot;
-  float Ur_D, Ur_S1, Ur_S2, Ur_S3, Ur_Etot;
-  float Fl_D, Fl_S1, Fl_S2, Fl_S3, Fl_Etot;
-  float Fr_D, Fr_S1, Fr_S2, Fr_S3, Fr_Etot;
-  float cs, v2, p, lm_l, lp_l, lm_r, lp_r;
+  Real Priml_rho, Priml_eint, Priml_vx, Priml_vy, Priml_vz;
+  Real Primr_rho, Primr_eint, Primr_vx, Primr_vy, Primr_vz;
+  Real Ul_D, Ul_S1, Ul_S2, Ul_S3, Ul_Etot;
+  Real Ur_D, Ur_S1, Ur_S2, Ur_S3, Ur_Etot;
+  Real Fl_D, Fl_S1, Fl_S2, Fl_S3, Fl_Etot;
+  Real Fr_D, Fr_S1, Fr_S2, Fr_S3, Fr_Etot;
+  Real cs, v2, p, lm_l, lp_l, lm_r, lp_r;
 
   // 1. do PLM reconstruction for all primitive fields
 
@@ -740,26 +740,26 @@ __device__ void LLF_PLM_CUDA3(float *Prim, float *Flux, const int &tx)
 }
 
 // minmod_cu limiter function
-__device__ float minmod_cu(const float &a, const float &b, const float &c)
+__device__ Real minmod_cu(const Real &a, const Real &b, const Real &c)
 {
   return 0.25*(sign(a)+sign(b))*ABS((sign(a)+sign(c)))*Min_cu(ABS(a), ABS(b), ABS(c));
 }
 
 // do PLM reconstruction for a point
-__device__ void plm_point(const float &vm1, const float &v, const float &vp1, float &vl_plm)
+__device__ void plm_point(const Real &vm1, const Real &v, const Real &vp1, Real &vl_plm)
 {
 
-  float dv_l = (v-vm1) * Theta_Limiter;
-  float dv_r = (vp1-v) * Theta_Limiter;
-  float dv_m = 0.5*(vp1-vm1);
+  Real dv_l = (v-vm1) * Theta_Limiter;
+  Real dv_r = (vp1-v) * Theta_Limiter;
+  Real dv_m = 0.5*(vp1-vm1);
   
-  float dv = minmod_cu(dv_l, dv_r, dv_m);
+  Real dv = minmod_cu(dv_l, dv_r, dv_m);
 
   vl_plm = v + 0.5*dv;
 }
 
 // return the maximum of a, b, c
-__device__ float Max_cu(const float &a, const float &b, const float &c)  
+__device__ Real Max_cu(const Real &a, const Real &b, const Real &c)  
 {
   if (a > b) {
     if (a > c)
@@ -775,7 +775,7 @@ __device__ float Max_cu(const float &a, const float &b, const float &c)
 }
 
 // return the minimum of a, b, c
-__device__ float Min_cu(const float &a, const float &b, const float &c)
+__device__ Real Min_cu(const Real &a, const Real &b, const Real &c)
 {
   if (a<b) {
     if (c<a)
@@ -803,7 +803,7 @@ __device__ float Min_cu(const float &a, const float &b, const float &c)
 /
 ************************************************************/
 
-__device__ void EOS(float &p, float &rho, float &e, float &cs, const int &eostype, const int &mode)
+__device__ void EOS(Real &p, Real &rho, Real &e, Real &cs, const int &eostype, const int &mode)
 {
 
   if (eostype == 0) {

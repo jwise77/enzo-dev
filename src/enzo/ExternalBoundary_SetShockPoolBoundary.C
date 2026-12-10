@@ -52,8 +52,8 @@ int ExternalBoundary::SetShockPoolBoundary(FLOAT time)
  
   int i, j, dim, index;
   int NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
-  float deltime, distance, pos[MAX_DIMENSION];
-  const float TwoPi = 6.283185;
+  Real deltime, distance, pos[MAX_DIMENSION];
+  const Real TwoPi = 6.283185;
  
   /* Compute size of entire mesh. */
  
@@ -79,7 +79,7 @@ int ExternalBoundary::SetShockPoolBoundary(FLOAT time)
       for (int field = 0; field < NumberOfBaryonFields; field++)
 	if (BoundaryValue[field][dim][0] == NULL)
 	  BoundaryValue[field][dim][0] =
-	    new float[size/BoundaryDimension[dim]];
+	    new Real[size/BoundaryDimension[dim]];
  
       /* Compute quantities needed for boundary face loop (below). */
  
@@ -104,12 +104,12 @@ int ExternalBoundary::SetShockPoolBoundary(FLOAT time)
  
 	  /* Find the 3D vector from the corner to the current location. */
  
-	  pos[dim1] = (float(i-Offset[dim1]))*
+	  pos[dim1] = (Real(i-Offset[dim1]))*
 	    (DomainRightEdge[dim1]-DomainLeftEdge[dim1]) /
-	      float(NumberOfZones[dim1]);
-	  pos[dim2] = (float(j-Offset[dim2]))*
+	      Real(NumberOfZones[dim1]);
+	  pos[dim2] = (Real(j-Offset[dim2]))*
 	    (DomainRightEdge[dim2]-DomainLeftEdge[dim2]) /
-	      float(NumberOfZones[dim2]);
+	      Real(NumberOfZones[dim2]);
  
 	  /* Compute the distance along the wave propogation vector
 	     (cos(angle), sin(angle), 0). Convert to radians. */

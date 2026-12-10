@@ -34,10 +34,10 @@ int grid::InitializeTemperatureFieldForH2Shield()
     return SUCCESS;
 
   int TemperatureField, size = 1;
-  float *temperature;
+  Real *temperature;
 
   for (int dim=0; dim<GridRank; dim++) size *= GridDimension[dim];
-  temperature = new float[size];
+  temperature = new Real[size];
   
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
@@ -46,7 +46,7 @@ int grid::InitializeTemperatureFieldForH2Shield()
 
   TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
   
-  BaryonField[TemperatureField] = new float[size];
+  BaryonField[TemperatureField] = new Real[size];
   
   for (int i = 0; i < size; i++)
     BaryonField[TemperatureField][i] = temperature[i];

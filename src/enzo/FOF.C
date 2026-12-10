@@ -196,8 +196,8 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime)
 
   int i, gr, dim, index;
   int    head = 0, len = 0;
-  float cm[3], cmv[3], AM[3], vrms, spin, mtot, mstars, redshift;
-  float mvir, rvir;
+  Real cm[3], cmv[3], AM[3], vrms, spin, mtot, mstars, redshift;
+  Real mvir, rvir;
   double *temp;
   PINT   *TempPINT;
 
@@ -874,7 +874,7 @@ void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData)
   int    leftTask, rightTask;
   bool inside;
   double sr;
-  float StaticRegionCellWidth[MAX_STATIC_REGIONS+1];
+  Real StaticRegionCellWidth[MAX_STATIC_REGIONS+1];
 
 //  if (debug)
 //    fprintf(stdout, "FOF: exchanging shadows ...\n");
@@ -1381,9 +1381,9 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname,
 
   FILE *in, *out;
   int i, Ngroups, *Npart_g;
-  float *CM, *Mass;
+  Real *CM, *Mass;
   double Msun = UnitMass_in_g / SolarMass;
-  float RootBoxSize[3];
+  Real RootBoxSize[3];
 
   if (MyProcessorNumber == 0) {
 
@@ -1395,10 +1395,10 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname,
     assert(in != NULL);
 
     fread(&Ngroups, sizeof(int), 1, in);
-    CM = malloc(sizeof(float) * 3 * Ngroups);
-    Mass = malloc(sizeof(float) * Ngroups);
-    fread(CM, sizeof(float), 3*Ngroups, in);
-    fread(Mass, sizeof(float), Ngroups, in);
+    CM = malloc(sizeof(Real) * 3 * Ngroups);
+    Mass = malloc(sizeof(Real) * Ngroups);
+    fread(CM, sizeof(Real), 3*Ngroups, in);
+    fread(Mass, sizeof(Real), Ngroups, in);
     fclose(in);
 
     in = fopen(catalogue_fname, "r");

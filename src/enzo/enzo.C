@@ -74,16 +74,16 @@ int FinalizeLibytInterface();
 // Function prototypes
  
 int InitializeNew(  char *filename, HierarchyEntry &TopGrid, TopGridData &tgd,
-		    ExternalBoundary &Exterior, float *Initialdt);
+		    ExternalBoundary &Exterior, Real *Initialdt);
 int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
 
 int InitializeLocal(int restart, HierarchyEntry &TopGrid, 
 		    TopGridData &MetaData);
 
 int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		ExternalBoundary *Exterior, float *Inititaldt);
+		ExternalBoundary *Exterior, Real *Inititaldt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		      ExternalBoundary *Exterior, float *Initialdt,
+		      ExternalBoundary *Exterior, Real *Initialdt,
 		      bool ReadParticlesOnly=false);
 
 int  MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *LevelArray[]);
@@ -93,7 +93,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &tgd,
 #ifdef TRANSFER
 		    ImplicitProblemABC *ImplicitSolver,
 #endif
-		    LevelHierarchyEntry *Array[], float Initialdt);
+		    LevelHierarchyEntry *Array[], Real Initialdt);
 
 void ExtractSection(HierarchyEntry &TopGrid, TopGridData &tgd,
 		    LevelHierarchyEntry *Array[], ExternalBoundary *Exterior,
@@ -408,7 +408,7 @@ Eint32 MAIN_NAME(Eint32 argc, char *argv[])
   FLOAT RegionStartCoordinates[MAX_DIMENSION],
         RegionEndCoordinates[MAX_DIMENSION];
 
-  float Initialdt = 0;
+  Real Initialdt = 0;
  
 #ifdef FLOW_TRACE
   char pid[MAX_TASK_TAG_SIZE];

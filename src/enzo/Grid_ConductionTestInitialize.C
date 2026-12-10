@@ -25,7 +25,7 @@
 #include "phys_constants.h"
 
 // Grid Initializer
-int grid::ConductionTestInitialize (float PulseHeight, FLOAT PulseWidth, int PulseType, FLOAT PulseCenter[MAX_DIMENSION], int FieldGeometry, float BField) {
+int grid::ConductionTestInitialize (Real PulseHeight, FLOAT PulseWidth, int PulseType, FLOAT PulseCenter[MAX_DIMENSION], int FieldGeometry, Real BField) {
 
   if (debug) {
     enzo::print("Entering ConductionTestInitialize\n");
@@ -91,7 +91,7 @@ int grid::ConductionTestInitialize (float PulseHeight, FLOAT PulseWidth, int Pul
 
 	celldist = POW(r2,0.5);
 
-	float val=1.0;
+	Real val=1.0;
 
 	/* now we select between our different pulse options */
 

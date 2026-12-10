@@ -34,15 +34,15 @@
 
 extern int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 //int LastTimestepUseHII = FALSE;
-float LastPhotonDT[2] = {-1,-1};
+Real LastPhotonDT[2] = {-1,-1};
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
-				     TopGridData *MetaData, float dtLevelAbove,
+				     TopGridData *MetaData, Real dtLevelAbove,
 				     int level)
 {
 
@@ -51,7 +51,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
     return SUCCESS;
 
   const int MaxStepsPerHydroStep = 8;
-  float PhotonCourantFactor;
+  Real PhotonCourantFactor;
 
   switch (RadiativeTransferAdaptiveTimestep) {
   case 1:  PhotonCourantFactor = 1.0;  break;
@@ -60,16 +60,16 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   }
 
   // Restrict the increase in dtPhoton to this factor
-  const float MaxDTChange = 30.0;
+  const Real MaxDTChange = 30.0;
   // Restrict the decrease in dtPhoton to this factor
-  const float MaxDTDecrease = 1e-10;
+  const Real MaxDTDecrease = 1e-10;
 
   LevelHierarchyEntry *Temp;
   int l, maxLevel, ncells_rad;
   FLOAT HydroTime;
-  float ThisPhotonDT;
-  const float unchangedLimit = 0.1*PhotonCourantFactor*huge_number;
-  const float lowerLimit = MaxDTDecrease * LastPhotonDT[0];
+  Real ThisPhotonDT;
+  const Real unchangedLimit = 0.1*PhotonCourantFactor*huge_number;
+  const Real lowerLimit = MaxDTDecrease * LastPhotonDT[0];
 
   // Search for the maximum level with radiation
   maxLevel = -1;
@@ -105,9 +105,9 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
 
   dtPhoton = 10*huge_number;
 
-  float AvgLastTimestep;
+  Real AvgLastTimestep;
   FLOAT TimeNow = LevelArray[level]->GridData->ReturnTime();
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits,
 	   &VelocityUnits, TimeNow);
@@ -115,7 +115,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   FLOAT a = 1, dadt;
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(TimeNow, &a, &dadt);
-  float afloat = float(a);
+  Real afloat = Real(a);
 
   if (RadiativeTransferHIIRestrictedTimestep || 
       RadiativeTransferAdaptiveTimestep == 2) {
@@ -187,11 +187,11 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
 
   /* Do not go past the level-0 time (+timestep) */
 
-  float Saved_dtPhoton = dtPhoton;
+  Real Saved_dtPhoton = dtPhoton;
   HydroTime = LevelArray[0]->GridData->ReturnTime();
   if (level == 0)
     HydroTime += LevelArray[0]->GridData->ReturnTimeStep();
-  float dtTol = PFLOAT_EPSILON * HydroTime;
+  Real dtTol = PFLOAT_EPSILON * HydroTime;
   if ((HydroTime+dtTol - PhotonTime) < dtPhoton) {
     if (debug) 
       enzo::print("HydroTime = {:f}, PhotonTime = {:f}, dtPhoton = {:g}, dtPhoton0 = {:g}\n", HydroTime, PhotonTime, dtPhoton, Saved_dtPhoton);

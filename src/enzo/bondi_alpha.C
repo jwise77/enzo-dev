@@ -9,13 +9,13 @@
    Details can be found in https://ui.adsabs.harvard.edu/abs/2004ApJ...611..399K)
 */
 
-float bondi_alpha(float x) {
+Real bondi_alpha(Real x) {
 
 #define XMIN 0.01
 #define XMAX 2.0
 #define NTABLE 51
 
-  float lambda_c, xtable, xtablep1, alpha_exp;
+  Real lambda_c, xtable, xtablep1, alpha_exp;
   int idx;
 
   /* This is a precomputed table of alpha values.  These correspond to x values
@@ -23,7 +23,7 @@ float bondi_alpha(float x) {
      this choice of range is that the asymptotic expressions are accurate to
      better than 2% outside this range */
 
-  float alphatable[NTABLE] = {820.254, 701.882, 600.752, 514.341, 440.497, 377.381, 323.427,
+  Real alphatable[NTABLE] = {820.254, 701.882, 600.752, 514.341, 440.497, 377.381, 323.427,
 			      277.295, 237.845, 204.1, 175.23, 150.524, 129.377, 111.27, 95.7613,
 			      82.4745, 71.0869, 61.3237, 52.9498, 45.7644, 39.5963, 34.2989,
 			      29.7471, 25.8338, 22.4676, 19.5705, 17.0755, 14.9254, 13.0714,

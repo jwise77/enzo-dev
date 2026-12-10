@@ -38,7 +38,7 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
   /* declarations */
 
   int   i, j, k, dim, field, GhostZones = NumberOfGhostZones;
-  float *index, Sign;
+  Real *index, Sign;
   int GridLeftOffset[MAX_DIMENSION], GridRightOffset[MAX_DIMENSION];
 
 

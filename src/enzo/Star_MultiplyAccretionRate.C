@@ -34,10 +34,10 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-void Star::MultiplyAccretionRate(float &RecalibrateAccretingMassRatio)
+void Star::MultiplyAccretionRate(Real &RecalibrateAccretingMassRatio)
 {
 
-  float mdot, mdot_Edd;
+  Real mdot, mdot_Edd;
 
   // Multiplication
   mdot = accretion_rate[0] * RecalibrateAccretingMassRatio; 

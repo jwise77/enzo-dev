@@ -25,9 +25,9 @@
 #include "Grid.h"
 #include "phys_constants.h" 
  
-int grid::TestGravitySphereInitializeGrid(float SphereInteriorDensity,
-					  float SphereExteriorDensity,
-					  float SphereRadius,
+int grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity,
+					  Real SphereExteriorDensity,
+					  Real SphereRadius,
 					  int   SphereType,
 					  int   UseBaryons,
 					  FLOAT SphereCenter[])
@@ -35,7 +35,7 @@ int grid::TestGravitySphereInitializeGrid(float SphereInteriorDensity,
   /* declarations */
  
   int dim, i, j, k, size, vel = 0;
-  float phi, r, theta;
+  Real phi, r, theta;
  
   if (UseBaryons) {
  
@@ -90,15 +90,15 @@ int grid::TestGravitySphereInitializeGrid(float SphereInteriorDensity,
  
     /* Set positions randomly distributed in log r from center. */
  
-    float r1 = log10(0.2*CellWidth[0][0]);
-    float r2 = log10(0.45*(DomainRightEdge[0] - DomainLeftEdge[0]));
+    Real r1 = log10(0.2*CellWidth[0][0]);
+    Real r2 = log10(0.45*(DomainRightEdge[0] - DomainLeftEdge[0]));
     for (i = 0; i < NumberOfParticles; i++) {
  
       /* Compute random r, phi and theta. */
  
-      r     = POW(10, (r2 - r1)*float(rand())/float(RAND_MAX) + r1);
-      phi   = 2.0*pi*float(rand())/float(RAND_MAX);
-      theta =     pi*float(rand())/float(RAND_MAX);
+      r     = POW(10, (r2 - r1)*Real(rand())/Real(RAND_MAX) + r1);
+      phi   = 2.0*pi*Real(rand())/Real(RAND_MAX);
+      theta =     pi*Real(rand())/Real(RAND_MAX);
  
       /* Turn these into x/y/z. */
  
@@ -146,7 +146,7 @@ int grid::TestGravitySphereInitializeGrid(float SphereInteriorDensity,
  
     /* Set densities. */
  
-    float density = SphereExteriorDensity, r, x, y = 0, z = 0;
+    Real density = SphereExteriorDensity, r, x, y = 0, z = 0;
  
     for (k = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)
@@ -175,7 +175,7 @@ int grid::TestGravitySphereInitializeGrid(float SphereInteriorDensity,
 	      density = SphereInteriorDensity*POW(r/SphereRadius, -2);
 	    if (SphereType == 2)
 	      density = SphereInteriorDensity*POW(r/SphereRadius,
-						  float(-2.25));
+						  Real(-2.25));
 	  }
 	  else
 	    density = SphereExteriorDensity;

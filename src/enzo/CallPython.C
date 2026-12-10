@@ -29,7 +29,7 @@
 int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, 
 		       int &GridID, FLOAT WriteTime, int reset, int ParentID, int level);
 void ExposeGridHierarchy(int NumberOfGrids);
-void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, float dtFixed);
+void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
 void CommunicationBarrier();
 
 int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
@@ -54,7 +54,7 @@ int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     }
 
     FLOAT CurrentTime, OldTime;
-    float dtFixed;
+    Real dtFixed;
     int num_grids, start_index;
     num_grids = 0; start_index = 1;
 

@@ -42,29 +42,29 @@
 #include "macros_and_parameters.h"
 #include "phys_constants.h"
 
-int sink_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u, 
-		float *v, float *w, float *dt, float *r, float *dx, FLOAT *t, 
-		float *z, int *procnum, float *d1, float *x1, float *v1, 
-		float *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, 
+int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, 
+		Real *v, Real *w, Real *dt, Real *r, Real *dx, FLOAT *t, 
+		Real *z, int *procnum, Real *d1, Real *x1, Real *v1, 
+		Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, 
 		FLOAT *zstart, int *ibuff, int *imethod, 
-		float *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, 
-		FLOAT *zp, float *up, float *vp, float *wp, float *mp, 
-		float *tcp, float *tdp, int *type, int *npold, FLOAT *xpold, 
-		FLOAT *ypold, FLOAT *zpold, float *upold, float *vpold, 
-		float *wpold, float *mpold, float *tcpold, float *tdpold, 
-		int *typeold, int *ctype, float *jlrefine, float *temp, float *JRCT)
+		Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, 
+		FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, 
+		Real *tcp, Real *tdp, int *type, int *npold, FLOAT *xpold, 
+		FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, 
+		Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, 
+		int *typeold, int *ctype, Real *jlrefine, Real *temp, Real *JRCT)
 {
 
   int i, j, k, index, ii, inew, n, bb, cc, nsinks, closest = 0;
   int           xo, yo, zo;
-  float         huge_number = 1e20;
-  float		densthresh, maxdens, adddens, ugrid, vgrid, wgrid, my_temp;
+  Real         huge_number = 1e20;
+  Real		densthresh, maxdens, adddens, ugrid, vgrid, wgrid, my_temp;
   double jeansthresh = 0.0, jlsquared = 0.0, dx2, dist2, nearestdx2;
   FLOAT		xpos, ypos, zpos, delx, dely, delz;
 
   // When refining by Jeans, make a sink particle when the density
   // exceeds the critical value times by this factor
-  float         overflowFactor = 1.01;
+  Real         overflowFactor = 1.01;
 
   /* Convert mass threshold to density */
 
@@ -90,7 +90,7 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
   /* Merge any sink particles that are within 5 cells of each other */
 
   double mfrac_b, mfrac_c, total_mass;
-  float index_b[3], index_c[3];
+  Real index_b[3], index_c[3];
 
   for (i = 0; i < nsinks-1; i++) {
     
@@ -150,7 +150,7 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
       wpold[bb] = wpold[bb]*(FLOAT)mfrac_b + wpold[closest]*(FLOAT)mfrac_c;
       mpold[bb] = total_mass;
     
-      enzo::print("star_maker3[merge3]: {:f} {:f} {:f} {:g}\n", (float) ((xpold[bb] - *xstart) / (*dx)), (float) ((ypold[bb] - *ystart) / (*dx)), (float) ((zpold[bb] - *zstart) / (*dx)), mpold[bb]);
+      enzo::print("star_maker3[merge3]: {:f} {:f} {:f} {:g}\n", (Real) ((xpold[bb] - *xstart) / (*dx)), (Real) ((ypold[bb] - *ystart) / (*dx)), (Real) ((zpold[bb] - *zstart) / (*dx)), mpold[bb]);
 
       // Set second particle to be ignored (no mass)
       tcpold[closest]                                  = 0.0;
@@ -200,9 +200,9 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 	if (r[index] == 0 && (d[index] > densthresh ||
 			      (*jlrefine > 0 && dx2 > jeansthresh))) {
 
-	  xpos = *xstart + ((float) i - 0.5)*(*dx);
-	  ypos = *ystart + ((float) j - 0.5)*(*dx);
-	  zpos = *zstart + ((float) k - 0.5)*(*dx);
+	  xpos = *xstart + ((Real) i - 0.5)*(*dx);
+	  ypos = *ystart + ((Real) j - 0.5)*(*dx);
+	  zpos = *zstart + ((Real) k - 0.5)*(*dx);
 	  
 	  /* Calculate change in density */
 
@@ -329,7 +329,7 @@ int sink_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 
 	    /* Set creation time */
 
-	    tcp[ii] = (float) *t;
+	    tcp[ii] = (Real) *t;
 	    tdp[ii] = 0.0;
 
 //	    printf("star_maker3[d]: Created new particle %" ISYM"\n", ii);

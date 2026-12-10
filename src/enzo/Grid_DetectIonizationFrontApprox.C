@@ -23,7 +23,7 @@
 #include "GridList.h"
 #include "Grid.h"
 
-int grid::DetectIonizationFrontApprox(float TemperatureUnits)
+int grid::DetectIonizationFrontApprox(Real TemperatureUnits)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -34,8 +34,8 @@ int grid::DetectIonizationFrontApprox(float TemperatureUnits)
 
   int i, j, k, n, index, ret, off[3];
   //  float max_kph = 0, min_kph = 1e20;
-  float maxDT, dT;
-  float TOLERANCE = 5e3;  // if abs[dT(i+1) - dT(i)] > TOLERANCE, then we return TRUE
+  Real maxDT, dT;
+  Real TOLERANCE = 5e3;  // if abs[dT(i+1) - dT(i)] > TOLERANCE, then we return TRUE
 
   int eNum, kphHINum, gammaNum, kphHeINum, kphHeIINum, 
     kdissH2INum, kphHMNum, kdissH2IINum;

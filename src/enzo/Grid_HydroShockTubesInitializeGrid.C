@@ -11,16 +11,16 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 
-int grid::HydroShockTubesInitializeGrid(float x0, 
-					float rhol, float rhor,
-					float vxl,  float vxr,
-					float vyl,  float vyr,
-					float vzl,  float vzr,
-					float pl,   float pr
+int grid::HydroShockTubesInitializeGrid(Real x0, 
+					Real rhol, Real rhor,
+					Real vxl,  Real vxr,
+					Real vyl,  Real vyr,
+					Real vzl,  Real vzr,
+					Real pl,   Real pr
 					)
 {  
 
@@ -69,7 +69,7 @@ int grid::HydroShockTubesInitializeGrid(float x0,
 
   
   /* transform pressure to total energy */
-  float etotl, etotr, v2;
+  Real etotl, etotr, v2;
   v2 = vxl * vxl + vyl * vyl + vzl * vzl;
   etotl = pl / ((Gamma-1.0)*rhol) + 0.5*v2;
 
@@ -131,12 +131,12 @@ int grid::HydroShockTubesInitializeGrid(float x0,
 
 /* Version to specify three regions */
 
-int grid::HydroShockTubesInitializeGrid(float x0, float x1,
-					float rhol, float rhor, float rhoc,
-					float vxl,  float vxr, float vxc,
-					float vyl,  float vyr, float vyc,
-					float vzl,  float vzr, float vzc,
-					float pl,   float pr, float pc
+int grid::HydroShockTubesInitializeGrid(Real x0, Real x1,
+					Real rhol, Real rhor, Real rhoc,
+					Real vxl,  Real vxr, Real vxc,
+					Real vyl,  Real vyr, Real vyc,
+					Real vzl,  Real vzr, Real vzc,
+					Real pl,   Real pr, Real pc
 					)
 {  
 
@@ -183,7 +183,7 @@ int grid::HydroShockTubesInitializeGrid(float x0, float x1,
   this->AllocateGrids();
   
   /* transform pressure to total energy */
-  float etotl, etotr, etotc, v2;
+  Real etotl, etotr, etotc, v2;
   v2 = vxl * vxl + vyl * vyl + vzl * vzl;
   etotl = pl / ((Gamma-1.0)*rhol) + 0.5*v2;
 

@@ -74,7 +74,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
   double *NumberOfCells = NULL, *NumberOfSubgridCells = NULL;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT *GridCenters[MAX_DIMENSION] = {NULL};
-  float ThisCellWidth;
+  Real ThisCellWidth;
 
   int NumberOfDaughterGrids;
   int DaughterGridDims[MAX_DIMENSION];

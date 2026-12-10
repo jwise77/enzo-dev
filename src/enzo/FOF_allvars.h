@@ -46,15 +46,15 @@ struct gr_data
 struct FOF_particle_data 
 {
   double  	Pos[3];
-  float  	Vel[3];
+  Real  	Vel[3];
   char    	Type;
   PINT    	ID;
   PINT    	MinID;
   Eint32    	GrLen;
-  float  	Mass;
-  float  	Attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-  float  	Energy;
-  float  	Rho;
+  Real  	Mass;
+  Real  	Attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+  Real  	Energy;
+  Real  	Rho;
   PINT    	PartID;
   Eint32        slab;
   //int           level;
@@ -137,12 +137,12 @@ struct FOFData {
 
   int    DesDensityNgb;
   int    DesLinkNgb;
-  float  Theta;
+  Real  Theta;
 
   double Omega;
   double OmegaLambda;
   double H0;
-  float  Epsilon;
+  Real  Epsilon;
 
   grouptree_data *GroupTree;
 
@@ -159,9 +159,9 @@ struct FOFData {
   int   *NewHead;
   int   *Node;
   int   *SortId;
-  float *Density;
-  float *Potential;
-  float *Energy;
+  Real *Density;
+  Real *Potential;
+  Real *Energy;
 
   /* tabulated smoothing kernel */
 

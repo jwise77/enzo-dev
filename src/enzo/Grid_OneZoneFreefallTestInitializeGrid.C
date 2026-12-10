@@ -24,15 +24,15 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int grid::OneZoneFreefallTestInitializeGrid(float InitialDensity,
-					    float MinimumEnergy,
-					    float MaximumEnergy,
-					    float MinimumMetallicity,
-					    float MaximumMetallicity)
+int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity,
+					    Real MinimumEnergy,
+					    Real MaximumEnergy,
+					    Real MinimumMetallicity,
+					    Real MaximumMetallicity)
 {
   /* declarations */
 
@@ -45,8 +45,8 @@ int grid::OneZoneFreefallTestInitializeGrid(float InitialDensity,
   int ExtraField[2];
 
   /* initialize density and pressure history storage */
-  freefall_density = new float*[3];
-  freefall_pressure = new float*[3];
+  freefall_density = new Real*[3];
+  freefall_pressure = new Real*[3];
 
   for (i = 0;i < 3;i++) {
     freefall_density[i] = NULL;
@@ -110,7 +110,7 @@ int grid::OneZoneFreefallTestInitializeGrid(float InitialDensity,
 
   // Get the units so we can convert temperature later
  
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
  
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -142,7 +142,7 @@ int grid::OneZoneFreefallTestInitializeGrid(float InitialDensity,
 
 	/* set energy */
 	BaryonField[1][index] = MinimumEnergy * 
-	  POW((MaximumEnergy / MinimumEnergy), (float(i - GridStartIndex[0]) / 
+	  POW((MaximumEnergy / MinimumEnergy), (Real(i - GridStartIndex[0]) / 
 						(GridEndIndex[0] - GridStartIndex[0])));
 	if (DualEnergyFormalism) 
 	  BaryonField[2][index] = BaryonField[1][index];
@@ -152,7 +152,7 @@ int grid::OneZoneFreefallTestInitializeGrid(float InitialDensity,
 	  BaryonField[MetalNum][index] = BaryonField[0][index] * 
 	    CoolData.SolarMetalFractionByMass *
 	    MinimumMetallicity * POW((MaximumMetallicity / MinimumMetallicity), 
-				     (float(j - GridStartIndex[1]) / 
+				     (Real(j - GridStartIndex[1]) / 
 				      (GridEndIndex[1] - GridStartIndex[1])));
 	  if (MultiMetals) {
 	    BaryonField[MetalNum+1][index] = BaryonField[MetalNum][index];

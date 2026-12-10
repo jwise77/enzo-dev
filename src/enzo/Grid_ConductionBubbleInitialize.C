@@ -25,9 +25,9 @@
 #include "phys_constants.h"
 
 // Function prototypes
-int GetUnits (float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits (Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int FindField(int field, int farray[], int numfields);
 
@@ -49,9 +49,9 @@ static int ncells;
 // Grid Initializer: all input values are in Enzo internal units _except_ 
 // for MidpointEntropy, EntropyGradient and MidpointTemperature, which
 // are assumed to be in CGS
-int grid::ConductionBubbleInitialize (FLOAT BubbleRadius, int PulseType, float DeltaEntropy, 
-				      float MidpointEntropy, float EntropyGradient,
-				      float MidpointTemperature, FLOAT BubbleCenter[MAX_DIMENSION]) {
+int grid::ConductionBubbleInitialize (FLOAT BubbleRadius, int PulseType, Real DeltaEntropy, 
+				      Real MidpointEntropy, Real EntropyGradient,
+				      Real MidpointTemperature, FLOAT BubbleCenter[MAX_DIMENSION]) {
 
   if (debug) {
     enzo::print("Entering ConductionBubbleInitialize\n");
@@ -67,11 +67,11 @@ int grid::ConductionBubbleInitialize (FLOAT BubbleRadius, int PulseType, float D
 
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
-  float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  float VelocityUnits = 1.0, TimeUnits = 1.0;
+  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+  Real VelocityUnits = 1.0, TimeUnits = 1.0;
   double MassUnits = 1.0;
 
-  float delta, this_delta;
+  Real delta, this_delta;
   
   delta = POW(DeltaEntropy, 0.6);
 

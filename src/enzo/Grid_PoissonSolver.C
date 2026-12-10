@@ -25,13 +25,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int FastFourierTransform(float *buffer, int Rank, int DimensionReal[], 
+int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[], 
 			 int Dimension[], int direction, int type);
 int FindField(int field, int farray[], int numfields);
 
-int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
-		    float &norm, float &mean, int start_depth, 
-		    float tolerance, int max_iter);
+int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[],
+		    Real &norm, Real &mean, int start_depth, 
+		    Real tolerance, int max_iter);
 
 int grid::PoissonSolver(int level) 
  /* 
@@ -74,7 +74,7 @@ int grid::PoissonSolver(int level)
     size *= GridDimension[dim];
   }
 
-  float monopoleDensity = 0.0, current = 0.0, Bdiff;
+  Real monopoleDensity = 0.0, current = 0.0, Bdiff;
 
   double *divB_p = new double[size];
 
@@ -187,7 +187,7 @@ int grid::PoissonCleanStep(int level)
   dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
   dx[2] = (GridRank > 2) ? CellWidth[2][0] : 1.0;
 
-  float Bx, By, Bz, B2, rho;
+  Real Bx, By, Bz, B2, rho;
   
   int x=PoissonDivergenceCleaningBoundaryBuffer;
 
@@ -224,7 +224,7 @@ int grid::PoissonCleanStep(int level)
   /* Clean B */
 
   int Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields);
-  float *Phi_p = BaryonField[Phi_pNum];
+  Real *Phi_p = BaryonField[Phi_pNum];
 
   for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
     for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
@@ -437,23 +437,23 @@ int grid::PoissonSolverSOR2()
   int index, activeIndex;
   int diffs[3]={1, GridDimension[0], GridDimension[0]*GridDimension[1]};
   int size=GridDimension[0]*GridDimension[1]*GridDimension[2];
-  float dx[3]={CellWidth[0][0],CellWidth[1][0],CellWidth[2][0]};
-  float dx2[3]={dx[0]*dx[0],dx[1]*dx[1],dx[2]*dx[2]};
+  Real dx[3]={CellWidth[0][0],CellWidth[1][0],CellWidth[2][0]};
+  Real dx2[3]={dx[0]*dx[0],dx[1]*dx[1],dx[2]*dx[2]};
  
 
    //Calculating poisson solution, SOR method
 
  
 
-    float newvalue;
+    Real newvalue;
     //float converge=max(GridDimension[0]+1, max(GridDimension[1]+1, GridDimension[2]+1))/(Pi*2)+1;
-    bool notconverge=true; float old;
+    bool notconverge=true; Real old;
     int counter=0;
 
     int maxdim=max(GridDimension[0]+1, max(GridDimension[1]+1, GridDimension[2]+1));
     
-    float srad=(cos(Pi/GridDimension[0])+cos(Pi/GridDimension[1])+cos(Pi/GridDimension[2]))/3;
-  float w=2/(1+pow(1-pow(srad,2),0.5));
+    Real srad=(cos(Pi/GridDimension[0])+cos(Pi/GridDimension[1])+cos(Pi/GridDimension[2]))/3;
+  Real w=2/(1+pow(1-pow(srad,2),0.5));
   // printf(stderr, "w= %f\n", w); 
   //  w=1;
 
@@ -465,9 +465,9 @@ int grid::PoissonSolverSOR2()
         
   while(notconverge && counter<size){
       notconverge=false;
-      float maxerror=0;
-      float sumerror=0;
-      float aii, delta;
+      Real maxerror=0;
+      Real sumerror=0;
+      Real aii, delta;
 
       //Red points
       for (ijk[2] = GridStartIndex[2]; ijk[2] <= GridEndIndex[2]; ijk[2]=ijk[2]+1){
@@ -551,7 +551,7 @@ int grid::PoissonSolverMultigrid()
   int size=GridDimension[0]*GridDimension[1]*GridDimension[2];
   int diff[3]={1, GridDimension[0], GridDimension[0]*GridDimension[1]};
  
-  float* divB_plarger=new float [size];
+  Real* divB_plarger=new Real [size];
 
    for (ijk[2] = 0; ijk[2] < GridDimension[2]; ijk[2]=ijk[2]+1){
       for (ijk[1] = 0; ijk[1] < GridDimension[1]; ijk[1]=ijk[1]+1){
@@ -575,10 +575,10 @@ int grid::PoissonSolverMultigrid()
 
 
 
-  float tol_dim = (5.0e-4) * POW(0.1, 3-GridRank);
-  tol_dim = max(sqrt(float(size))*1e-6, tol_dim);
+  Real tol_dim = (5.0e-4) * POW(0.1, 3-GridRank);
+  tol_dim = max(sqrt(Real(size))*1e-6, tol_dim);
 
-  float norm = huge_number, mean = norm;
+  Real norm = huge_number, mean = norm;
 
   MultigridSolver(divB_plarger, Phi_p, 3, dims, 
 		  norm, mean, 0,
@@ -670,8 +670,8 @@ int grid::PoissonSolverMultigrid()
 
 
 
-int grid::PrintToScreenBoundaries(float *field, const char *display, int direction, int slice,
-				   int check, float diffvalue){
+int grid::PrintToScreenBoundaries(Real *field, const char *display, int direction, int slice,
+				   int check, Real diffvalue){
 
   
   // return SUCCESS;
@@ -762,13 +762,13 @@ int grid::PrintToScreenBoundaries(float *field, const char *display, int directi
  return true;
 }
 
-int grid::PrintToScreenBoundaries(float *field, const char *display, int direction, int slice){
+int grid::PrintToScreenBoundaries(Real *field, const char *display, int direction, int slice){
   PrintToScreenBoundaries(field, display, direction, slice, 0, 0.0); 
   return true;
 }
 
 
-int grid::PrintToScreenBoundaries(float *field, const char *display){
+int grid::PrintToScreenBoundaries(Real *field, const char *display){
  if (!debug) return SUCCESS;
 
   //return SUCCESS;

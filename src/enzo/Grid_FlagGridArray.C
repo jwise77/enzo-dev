@@ -13,7 +13,7 @@
 #include "Hierarchy.h"
 
 void grid::FlagGridArray( HierarchyEntry ***GridArray, int *dx,
-			  float *cell_width, HierarchyEntry *my_HE ){
+			  Real *cell_width, HierarchyEntry *my_HE ){
 
   int index_start[MAX_DIMENSION];
   int index_end[MAX_DIMENSION];	 

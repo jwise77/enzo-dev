@@ -31,7 +31,7 @@
 #include "ActiveParticle.h"
 
 int ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], int level, 
-					float Radius)
+					Real Radius)
 {
 
   LevelHierarchyEntry *Temp;

@@ -35,9 +35,9 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			    TopGridData &MetaData)
@@ -56,7 +56,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* parameter declarations */
 
-  float FreeExpansionTotalEnergy, FreeExpansionGasEnergy, B2, V2;
+  Real FreeExpansionTotalEnergy, FreeExpansionGasEnergy, B2, V2;
   FLOAT FreeExpansionSubgridLeft, FreeExpansionSubgridRight;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   
@@ -67,14 +67,14 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           SubgridDims[MAX_DIMENSION];
 
   int   FreeExpansionFullBox     = FALSE;
-  float FreeExpansionVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally (t=0) at rest
-  float FreeExpansionBField[3]   = {0.0, 0.0, 0.0};     // Gauss
-  float FreeExpansionDensity    = 1.0;
-  float FreeExpansionMaxVelocity = FLOAT_UNDEFINED;  // km/s
-  float FreeExpansionRadius    = 0.1;
-  float FreeExpansionMass    = 1.0;   // Msun
+  Real FreeExpansionVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally (t=0) at rest
+  Real FreeExpansionBField[3]   = {0.0, 0.0, 0.0};     // Gauss
+  Real FreeExpansionDensity    = 1.0;
+  Real FreeExpansionMaxVelocity = FLOAT_UNDEFINED;  // km/s
+  Real FreeExpansionRadius    = 0.1;
+  Real FreeExpansionMass    = 1.0;   // Msun
   double FreeExpansionEnergy        = 1e51;   // ergs
-  float FreeExpansionTemperature = 100;  // K
+  Real FreeExpansionTemperature = 100;  // K
 
   /* Use 3.5 zones on the finest level to resolve the initial explosion at t=0. */
 
@@ -115,7 +115,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* get units */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
     VelocityUnits, PressureUnits, MagneticUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
 	   &VelocityUnits, 0.0);
@@ -183,7 +183,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       NumberOfSubgridZones[dim] =
 	nint((FreeExpansionSubgridRight - FreeExpansionSubgridLeft)/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	      float(MetaData.TopGridDims[dim])))
+	      Real(MetaData.TopGridDims[dim])))
         *POW(RefineBy, lev + 1);
 
     if (debug)

@@ -110,7 +110,7 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
 
   FLOAT center[MAX_DIMENSION];
   double weight = 0.0;
-  float lw_lum = 0.0;
+  Real lw_lum = 0.0;
   
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     center[dim] = 0.0;
@@ -127,7 +127,7 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
   /* Now calculate the maximum separation of the center and particles */
   
   FLOAT dx;
-  float radius2, max_separation = -1e20;
+  Real radius2, max_separation = -1e20;
   for (i = 0; i < nShine; i++) {
     radius2 = 0.0;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {

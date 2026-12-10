@@ -25,7 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::NormalizeVelocities(Eflt fac)
+int grid::NormalizeVelocities(Real fac)
 {
  
   /* Return if this doesn't concern us. */

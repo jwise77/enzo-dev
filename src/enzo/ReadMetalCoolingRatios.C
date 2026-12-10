@@ -58,11 +58,11 @@ int ReadMetalCoolingRatios(char *filename)
 
   long prev_pos = ftell(fptr);
   int icool, ixe, itemp, index;
-  float dummy;
+  Real dummy;
 
   nbins = NUMBER_OF_COOLANTS * CoolData.MR_NumberOfTemperatureBins * 
     CoolData.MR_NumberOfElectronFracBins;
-  CoolData.metal_ratios = new float[nbins];
+  CoolData.metal_ratios = new Real[nbins];
 
   // Pass comments
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {

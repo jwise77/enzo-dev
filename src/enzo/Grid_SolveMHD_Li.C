@@ -26,26 +26,26 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(float * wx, float* colours, int * idim,int * nu,
+extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(Real * wx, Real* colours, int * idim,int * nu,
            int * startindex, int * endindex, int * numberofcolours,
-           float * dx, float * dtstrang,
-           float * fluxBx, //remove
-           float * fluxx, 
-           float * fluxEx, //remove
-           float * fluxcolour,
-           float * diffcoefx, 
-           float * gamma, float * csmin, float * rhomin, 
+           Real * dx, Real * dtstrang,
+           Real * fluxBx, //remove
+           Real * fluxx, 
+           Real * fluxEx, //remove
+           Real * fluxcolour,
+           Real * diffcoefx, 
+           Real * gamma, Real * csmin, Real * rhomin, 
            int * MHDCTDualEnergyMethod, int * MHDCTSlopeLimiter,int * RiemannSolver, 
            int * ReconstructionMethod, int * idiffusion, int * MHDCTPowellSource,
-           float * Theta,
-           int * nhy, int * gravityon, float * gravityx, 
-           FLOAT * a, int * EquationOfState, float * SoundSpeed, int * hack2);
+           Real * Theta,
+           int * nhy, int * gravityon, Real * gravityx, 
+           FLOAT * a, int * EquationOfState, Real * SoundSpeed, int * hack2);
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-void TransverseMagneticFlux(float *Vx, float * Vy , float * Vz,
-                           float *Bx, float * By , float * Bz,
-                           float * F1, float * F2, int * CellDims, int* FaceDims)
+void TransverseMagneticFlux(Real *Vx, Real * Vy , Real * Vz,
+                           Real *Bx, Real * By , Real * Bz,
+                           Real * F1, Real * F2, int * CellDims, int* FaceDims)
 {
   //For GridRank<3, the electric field still needs to be computed from transverse velocity and magnetic field.
   //This routine fills only the transverse fluxes necessary for electric field computation.
@@ -62,10 +62,10 @@ void TransverseMagneticFlux(float *Vx, float * Vy , float * Vz,
 }
 
 int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, 
-		      fluxes *SubgridFluxes[], float *CellWidthTemp[], 
+		      fluxes *SubgridFluxes[], Real *CellWidthTemp[], 
 		      Elong_int GridGlobalStart[], int GravityOn, 
 		      int NumberOfColours, int colnum[],
-          float ** Fluxes)
+          Real ** Fluxes)
 {
     
 
@@ -93,22 +93,22 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
   nzz = GridEndIndex[2] - GridStartIndex[2] + 1;
   int n, ii, jj, kk, index_bf,  dim, subgrid;
   int hack = 0; //a flag for testing the solver.
-  float dtdx;
+  Real dtdx;
 
   int nu = 6;
-  float csmin = 1e-13, rhomin = 1e-6;
+  Real csmin = 1e-13, rhomin = 1e-6;
 
   int line_width = 9;  //the number of conserved quantities.
-  float * field_line     = new float[line_size * line_width];
-  float * flux_line      = new float[line_size * line_width];
-  float * colour_line    = new float[line_size * NumberOfColours];
-  float * flux_colour    = new float[line_size * NumberOfColours];
-  float * gravity_line   = new float[line_size];
-  float * diffusion_line = new float[line_size];
+  Real * field_line     = new Real[line_size * line_width];
+  Real * flux_line      = new Real[line_size * line_width];
+  Real * colour_line    = new Real[line_size * NumberOfColours];
+  Real * flux_colour    = new Real[line_size * NumberOfColours];
+  Real * gravity_line   = new Real[line_size];
+  Real * diffusion_line = new Real[line_size];
 
   //Both of these need to be convolved with the above.
-  float * flux_magnetic_line = new float[ line_size ]; //for Powell fluxes
-  float * flux_def_line = new float[ line_size ]; //For dual energy.  Get rid of this.
+  Real * flux_magnetic_line = new Real[ line_size ]; //for Powell fluxes
+  Real * flux_def_line = new Real[ line_size ]; //For dual energy.  Get rid of this.
   int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
                                    TENum, B1Num, B2Num, B3Num);
@@ -116,7 +116,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
 
  
 
-  float * pressure;
+  Real * pressure;
   if( DualEnergyFormalism ){
     //Pressure is computed in-place for "historical reasons"
     //DO clean this up.
@@ -124,7 +124,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
     for ( ii=0; ii<size; ii++)
       pressure[ii] *= BaryonField[DensNum][ii] * (Gamma - 1);
   }else{
-    pressure = new float[size];
+    pressure = new Real[size];
     if( EquationOfState == 0 ){
       for( ii=0; ii<size; ii++){
         pressure[ii] = (Gamma-1)*(BaryonField[TENum][ii] -
@@ -139,7 +139,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
   }
 
   //Pointers to magnetic fluxes for simplicity below.  
-  float * MagFluxX1 = Fluxes[0],
+  Real * MagFluxX1 = Fluxes[0],
         * MagFluxX2 = Fluxes[0]+MagneticSize[0],
         * MagFluxY1 = Fluxes[1],
         * MagFluxY2 = Fluxes[1]+MagneticSize[1],

@@ -30,12 +30,12 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
-	     int EndIndex[], int BufferOffset[], float *buffer,
+	     int EndIndex[], int BufferOffset[], Real *buffer,
 	     inits_type **tempbuffer, int Part, int Npart);
 
 int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
@@ -50,13 +50,13 @@ int grid::CosmologyReadParticles3D(
 		   char *CosmologySimulationParticleTypeName,
 		   char *CosmologySimulationParticlePositionNames[],
 		   char *CosmologySimulationParticleVelocityNames[],
-		   float CosmologySimulationOmegaBaryonNow,
+		   Real CosmologySimulationOmegaBaryonNow,
 		   int *Offset, int level)
 {
 
   int dim, i, j, k, index;
 
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -123,9 +123,9 @@ int grid::CosmologyReadParticles3D(
   /* Read in particle velocities, positions (with displacements),
      store velocities, and then clean up. */
 
-  float *temp_vel[MAX_DIMENSION];
+  Real *temp_vel[MAX_DIMENSION];
   FLOAT *temp_pos[MAX_DIMENSION];
-  float *mass = NULL;
+  Real *mass = NULL;
   int  *types = NULL;
   inits_type *tempbuffer = NULL;
   int *int_tempbuffer = NULL;
@@ -145,9 +145,9 @@ int grid::CosmologyReadParticles3D(
 		 GridDimension, GridStartIndex, GridEndIndex, Offset,
 		 NULL, &tempbuffer, 0, 1) == FAIL)
       ENZO_VFAIL("Error reading particle velocity field {}.\n", dim)
-    temp_vel[dim] = new float[size];
+    temp_vel[dim] = new Real[size];
     for (i = 0; i < size; i++)
-      temp_vel[dim][i] = (float) tempbuffer[i];
+      temp_vel[dim][i] = (Real) tempbuffer[i];
 
   }
 
@@ -157,9 +157,9 @@ int grid::CosmologyReadParticles3D(
 		 NULL, &tempbuffer, 0, 1) == FAIL) {
       ENZO_FAIL("Error reading particle mass.\n");
     }
-    mass = new float[size];
+    mass = new Real[size];
     for (i = 0; i < size; i++)
-      mass[i] = (float) tempbuffer[i];
+      mass[i] = (Real) tempbuffer[i];
   } // ENDIF read masses
 
   if (CosmologySimulationParticleTypeName != NULL) {

@@ -30,20 +30,20 @@
 
 
 // Function prototypes
-int GetUnits (float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits (Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Member functions
-int grid::ComputeCRDiffusionTimeStep (float &dt) {
+int grid::ComputeCRDiffusionTimeStep (Real &dt) {
   if (ProcessorNumber != MyProcessorNumber) {return SUCCESS;}
   if (NumberOfBaryonFields == 0) {return SUCCESS;}
   this->DebugCheck("ComputeCRDiffusionTimeStep");
 
   // Some locals
-  float kappa, dt_est;
-  float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  float VelocityUnits = 1.0, TimeUnits = 1.0;
+  Real kappa, dt_est;
+  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+  Real VelocityUnits = 1.0, TimeUnits = 1.0;
   double MassUnits = 1.0;
 
   // Get system of units

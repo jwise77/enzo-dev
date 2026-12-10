@@ -27,18 +27,18 @@
  
 extern "C" void PFORTRAN_NAME(cic_deposit)(FLOAT *posx, FLOAT *posy,
 			FLOAT *posz, int *ndim, int *npositions,
-                        float *densfield, float *field, FLOAT *leftedge,
-			int *dim1, int *dim2, int *dim3, float *cellsize,
-					   float *cloudsize);
+                        Real *densfield, Real *field, FLOAT *leftedge,
+			int *dim1, int *dim2, int *dim3, Real *cellsize,
+					   Real *cloudsize);
  
 extern "C" void PFORTRAN_NAME(smooth_deposit)(FLOAT *posx, FLOAT *posy,
 			FLOAT *posz, int *ndim, int *npositions,
-                        float *densfield, float *field, FLOAT *leftedge,
-                        int *dim1, int *dim2, int *dim3, float *cellsize,
-			       float *rsmooth);
+                        Real *densfield, Real *field, FLOAT *leftedge,
+                        int *dim1, int *dim2, int *dim3, Real *cellsize,
+			       Real *rsmooth);
  
  
-int grid::DepositPositions(FLOAT *Position[], float *Mass, int Number,
+int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number,
 			   int DepositField)
 {
   if (Number == 0) return SUCCESS;
@@ -46,7 +46,7 @@ int grid::DepositPositions(FLOAT *Position[], float *Mass, int Number,
   /* DepositField specifies where the particles should go.  Set LeftEdge,
      Dimension, CellSize, DepositFieldPointer according to it. */
  
-  float *DepositFieldPointer, CellSize;
+  Real *DepositFieldPointer, CellSize;
   FLOAT LeftEdge[MAX_DIMENSION];
   int   dim, Dimension[MAX_DIMENSION];
  
@@ -54,7 +54,7 @@ int grid::DepositPositions(FLOAT *Position[], float *Mass, int Number,
  
   if (DepositField == GRAVITATING_MASS_FIELD) {
     DepositFieldPointer = GravitatingMassField;
-    CellSize            = float(GravitatingMassFieldCellSize);
+    CellSize            = Real(GravitatingMassFieldCellSize);
     for (dim = 0; dim < GridRank; dim++) {
       LeftEdge[dim]  = GravitatingMassFieldLeftEdge[dim];
       Dimension[dim] = GravitatingMassFieldDimension[dim];
@@ -65,7 +65,7 @@ int grid::DepositPositions(FLOAT *Position[], float *Mass, int Number,
  
   else if (DepositField == GRAVITATING_MASS_FIELD_PARTICLES) {
     DepositFieldPointer = GravitatingMassFieldParticles;
-    CellSize            = float(GravitatingMassFieldParticlesCellSize);
+    CellSize            = Real(GravitatingMassFieldParticlesCellSize);
     for (dim = 0; dim < GridRank; dim++) {
       LeftEdge[dim]  = GravitatingMassFieldParticlesLeftEdge[dim];
       Dimension[dim] = GravitatingMassFieldParticlesDimension[dim];
@@ -76,7 +76,7 @@ int grid::DepositPositions(FLOAT *Position[], float *Mass, int Number,
  
   else if (DepositField == MASS_FLAGGING_FIELD) {
     DepositFieldPointer = MassFlaggingField;
-    CellSize            = float(CellWidth[0][0]);
+    CellSize            = Real(CellWidth[0][0]);
     for (dim = 0; dim < GridRank; dim++) {
       LeftEdge[dim]  = CellLeftEdge[dim][0];
       Dimension[dim] = GridDimension[dim];
@@ -87,7 +87,7 @@ int grid::DepositPositions(FLOAT *Position[], float *Mass, int Number,
  
   else if (DepositField == PARTICLE_MASS_FLAGGING_FIELD) {
     DepositFieldPointer = ParticleMassFlaggingField;
-    CellSize            = float(CellWidth[0][0]);
+    CellSize            = Real(CellWidth[0][0]);
     for (dim = 0; dim < GridRank; dim++) {
       LeftEdge[dim]  = CellLeftEdge[dim][0];
       Dimension[dim] = GridDimension[dim];
@@ -116,7 +116,7 @@ int grid::DepositPositions(FLOAT *Position[], float *Mass, int Number,
     /* Deposit to field using CIC. */
  
 //  fprintf(stderr, "------DP Call Fortran cic_deposit with CellSize = %" GSYM"\n", CellSize);
-    float CloudSize = CellSize;  // we assume deposit is only on self
+    Real CloudSize = CellSize;  // we assume deposit is only on self
  
     PFORTRAN_NAME(cic_deposit)(Position[0], Position[1], Position[2], &GridRank,
 			      &Number, Mass, DepositFieldPointer, LeftEdge,

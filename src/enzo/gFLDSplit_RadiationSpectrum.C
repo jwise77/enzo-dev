@@ -25,15 +25,15 @@
  
  
 
-float gFLDSplit::RadiationSpectrum(float nu)
+Real gFLDSplit::RadiationSpectrum(Real nu)
 {
 
   // set necessary constants
-  float nu0 = hnu0_HI*erg_eV/h_planck;     // ionization threshold of Hydrogen (hz)
-  float nu1 = 2.5*nu0;              // ionization of Wolf Reyet stars + HeliumI
-  float nu2 = 4.0*nu0;              // ionization threshold of HeliumII
-  float GBbrk = 2.5;                // parameters in Ricotti 2002 fig.4 fit
-  float sigma = 0.0;
+  Real nu0 = hnu0_HI*erg_eV/h_planck;     // ionization threshold of Hydrogen (hz)
+  Real nu1 = 2.5*nu0;              // ionization of Wolf Reyet stars + HeliumI
+  Real nu2 = 4.0*nu0;              // ionization threshold of HeliumII
+  Real GBbrk = 2.5;                // parameters in Ricotti 2002 fig.4 fit
+  Real sigma = 0.0;
 
   // check that frequency is within the allowed range
   if (nu < nu0) {

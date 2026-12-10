@@ -27,9 +27,9 @@
  
 int FindField(int field, int farray[], int numfields);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 int grid::FlagCellsToBeRefinedByShockwaves(int level)
 {
@@ -78,7 +78,7 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -87,12 +87,12 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
   }
 
 
-  float *temperature = new float[size]; 
+  Real *temperature = new Real[size]; 
   if (this->ComputeTemperatureField(temperature) == FAIL){
     enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
     return FAIL;
   }
-  float Csound;
+  Real Csound;
   for(i=0; i<size; i++){
     Csound = sqrt(Gamma*kboltz*temperature[i]/(Mu*mh));
     if( (BaryonField[MachNum][i]*Csound >= ShockwaveRefinementMinVelocity) &&

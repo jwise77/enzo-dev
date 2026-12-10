@@ -44,7 +44,7 @@ int FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr,
 
 
 // Short routine to reset emissivity source magnitude
-int FSProb::SetEmissivity(float NGammaDot_new)
+int FSProb::SetEmissivity(Real NGammaDot_new)
 {
   NGammaDot = NGammaDot_new;
   return SUCCESS;
@@ -276,7 +276,7 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     dx[dim] = (EdgeVals[dim][1]-EdgeVals[dim][0])/LocDims[dim];
 
   // compute global index information for this subdomain
-  float fCellsLeft;
+  Real fCellsLeft;
   for (dim=0; dim<rank; dim++) {
 
     // the global indexing is easy if we're at the left edge
@@ -459,8 +459,8 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   ////////////////////////////////
   // set up any problem-specific local data initializers here, 
   // depending on the ProblemType
-  float ZERO = 0.0;
-  float ONE = 1.0;
+  Real ZERO = 0.0;
+  Real ONE = 1.0;
   fptr = NULL;
   switch (ProblemType) {
     

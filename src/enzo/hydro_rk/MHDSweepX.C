@@ -24,12 +24,12 @@
 #include "Grid.h"
 #include "EOS.h"
 
-int MHDLine(float **Prim, float **priml, float **primr,
-	    float **species, float **colors, float **FluxLine, int ActiveSize,
-	    float dtdx, char direc, int jj, int kk, int fallback);
+int MHDLine(Real **Prim, Real **priml, Real **primr,
+	    Real **species, Real **colors, Real **FluxLine, int ActiveSize,
+	    Real dtdx, char direc, int jj, int kk, int fallback);
 
-int MHDSweepX(float **Prim, float **Flux3D, int GridDimension[], 
-	      int GridStartIndex[], FLOAT **CellWidth, float dtdx, float min_coeff, int fallback)
+int MHDSweepX(Real **Prim, Real **Flux3D, int GridDimension[], 
+	      int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback)
   /*
     Input: U[NEQ_MHD][GridDimension^3].
            Prim[NEQ_MHD+1][GridDimension^3].
@@ -40,9 +40,9 @@ int MHDSweepX(float **Prim, float **Flux3D, int GridDimension[],
   int i, j, k, iflux, igrid;
   int idual = (DualEnergyFormalism) ? 1 : 0;
 //  int icons = (ConservativeReconstruction) ? 1 : 0;  // not implemented properly yet, TA
-  float *FluxLine[NEQ_MHD+NSpecies+NColor];
-  float *Prim1[NEQ_MHD+NSpecies+NColor-idual]; 
-  float *priml[NEQ_MHD-idual], *primr[NEQ_MHD-idual], *species[NSpecies], *colors[NColor];
+  Real *FluxLine[NEQ_MHD+NSpecies+NColor];
+  Real *Prim1[NEQ_MHD+NSpecies+NColor-idual]; 
+  Real *priml[NEQ_MHD-idual], *primr[NEQ_MHD-idual], *species[NSpecies], *colors[NColor];
   
   int Xactivesize = GridDimension[0]-2*NumberOfGhostZones;
   int Yactivesize = GridDimension[1] > 1 ? GridDimension[1]-2*NumberOfGhostZones : 1;
@@ -50,29 +50,29 @@ int MHDSweepX(float **Prim, float **Flux3D, int GridDimension[],
 
 
   for (int field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
-    FluxLine[field] = new float[Xactivesize+1];
+    FluxLine[field] = new Real[Xactivesize+1];
   }
 
   //+icons may be needed for ConservativeReconstruction implementation
   for (int field = 0; field < NEQ_MHD+NSpecies+NColor-idual; field++) {
-    Prim1[field] = new float[GridDimension[0]];
+    Prim1[field] = new Real[GridDimension[0]];
   }
 
   int extra = (ReconstructionMethod == PPM);
   for (int field = 0; field < NEQ_MHD-idual; field++) {
-    priml[field] = new float[Xactivesize+1+extra];
-    primr[field] = new float[Xactivesize+1+extra];
+    priml[field] = new Real[Xactivesize+1+extra];
+    primr[field] = new Real[Xactivesize+1+extra];
   }
 
   for (int field = 0; field < NSpecies; field ++) {
-    species[field] = new float[Xactivesize+1];
+    species[field] = new Real[Xactivesize+1];
   }
 
   for (int field = 0; field < NColor; field ++) {
-    colors[field] = new float[Xactivesize+1];
+    colors[field] = new Real[Xactivesize+1];
   }
 
-  float etot, vx, vy, vz, v2, p = 0.0, Bx, By, Bz, B2, rho;
+  Real etot, vx, vy, vz, v2, p = 0.0, Bx, By, Bz, B2, rho;
   
   for (k = 0; k < Zactivesize; k++) {
     for (j = 0; j < Yactivesize; j++) {
@@ -100,7 +100,7 @@ int MHDSweepX(float **Prim, float **Flux3D, int GridDimension[],
 	}
         
 	if (EOSType > 0) {
-	  float h, cs, dpdrho, dpde;
+	  Real h, cs, dpdrho, dpde;
 	  EOS(p, Prim[iden][igrid], Prim1[1][i], h, cs, dpdrho, dpde, EOSType, 0);
 	  Prim1[1][i] = p;
 	}

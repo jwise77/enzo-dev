@@ -44,7 +44,7 @@ int grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticle
 #ifdef DEBUG_APs
   int dim, inside;
   FLOAT *pos;
-  float TotalMass = 0;
+  Real TotalMass = 0;
 
   if (NumberOfActiveParticles != this->ActiveParticles.size()) {
     enzo::print("Active particle count mismatch!\n");

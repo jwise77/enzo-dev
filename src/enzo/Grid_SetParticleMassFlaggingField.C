@@ -35,7 +35,7 @@ int Return_MPI_Tag(int grid_num, int proc);
 
 /* The following is defined in Grid_DepositParticlePositions.C. */
  
-extern float DepositParticleMaximumParticleMass;
+extern Real DepositParticleMaximumParticleMass;
  
 int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level, 
 				       int ParticleMassMethod, int MustRefineMethod,
@@ -65,10 +65,10 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
 
 #ifdef USE_MPI
   int i, dim, size = 1, proc;
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   MPI_Arg Count;
   MPI_Arg Source;
-  float *buffer = NULL;
+  Real *buffer = NULL;
 
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
@@ -164,7 +164,7 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
 //	     MyProcessorNumber, ProcessorNumber, size);
       CommunicationBufferedSend(ParticleMassFlaggingField, size, DataType,
 				ProcessorNumber, MPI_SENDPMFLAG_TAG, 
-				MPI_COMM_WORLD, size*sizeof(float));
+				MPI_COMM_WORLD, size*sizeof(Real));
       delete [] ParticleMassFlaggingField;
       ParticleMassFlaggingField = NULL;
     }
@@ -198,7 +198,7 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
 //	     MyProcessorNumber, ProcessorNumber, size, Source);
 
       if (Source >= StartProc && Source < EndProc) {
-	buffer = new float[size];
+	buffer = new Real[size];
 	MPI_Irecv(buffer, Count, DataType, Source, MPI_SENDPMFLAG_TAG, MPI_COMM_WORLD, 
 		  CommunicationReceiveMPI_Request+CommunicationReceiveIndex);
 

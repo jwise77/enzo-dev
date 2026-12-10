@@ -62,8 +62,8 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
   //  3. initial time step size
   //  4. dimension for streaming test problem {0,1,2}
   //  5. direction for streaming radiation {0:l->r, 1:r->l}
-  float RadHydroDensity   = 1.0;
-  float RadHydroRadEnergy = 1.0e-10;
+  Real RadHydroDensity   = 1.0;
+  Real RadHydroRadEnergy = 1.0e-10;
   int RadStreamDim        = 0;
   int RadStreamDir        = 0;
 

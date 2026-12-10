@@ -24,15 +24,15 @@ class AccretingParticleGrid : private grid {
  *    AccretingParticleGrid *thisgrid =
  *      static_cast<AccretingParticleGrid *>(thisgrid_orig); */
 
-float ActiveParticleType_AccretingParticle::OverflowFactor = FLOAT_UNDEFINED;
+Real ActiveParticleType_AccretingParticle::OverflowFactor = FLOAT_UNDEFINED;
 int ActiveParticleType_AccretingParticle::AccretionRadius = INT_UNDEFINED;
 int ActiveParticleType_AccretingParticle::LinkingLength = INT_UNDEFINED;
 int ActiveParticleType_AccretingParticle::RadiationParticle = INT_UNDEFINED;
 double ActiveParticleType_AccretingParticle::LuminosityPerSolarMass = FLOAT_UNDEFINED;
 int ActiveParticleType_AccretingParticle::RadiationSEDNumberOfBins = INT_UNDEFINED;
-float* ActiveParticleType_AccretingParticle::RadiationEnergyBins = NULL;
-float* ActiveParticleType_AccretingParticle::RadiationSED = NULL;
-float ActiveParticleType_AccretingParticle::RadiationLifetime = FLOAT_UNDEFINED;
+Real* ActiveParticleType_AccretingParticle::RadiationEnergyBins = NULL;
+Real* ActiveParticleType_AccretingParticle::RadiationSED = NULL;
+Real ActiveParticleType_AccretingParticle::RadiationLifetime = FLOAT_UNDEFINED;
 
 
 int ActiveParticleType_AccretingParticle::InitializeParticleType()
@@ -45,8 +45,8 @@ int ActiveParticleType_AccretingParticle::InitializeParticleType()
   RadiationParticle = AccretingParticleRadiation;
   LuminosityPerSolarMass = AccretingParticleLuminosity;
   RadiationSEDNumberOfBins = 1;
-  RadiationEnergyBins = new float[RadiationSEDNumberOfBins];
-  RadiationSED = new float[RadiationSEDNumberOfBins];
+  RadiationEnergyBins = new Real[RadiationSEDNumberOfBins];
+  RadiationSED = new Real[RadiationSEDNumberOfBins];
   RadiationEnergyBins[0] = 21.0;
   RadiationSED[0] = 1.0;
   RadiationLifetime = 1000;
@@ -83,7 +83,7 @@ int ActiveParticleType_AccretingParticle::InitializeParticleType()
   AttributeVector &ah = ap::AttributeHandlers;
   ActiveParticleType::SetupBaseParticleAttributes(ah);
 
-  ah.push_back(new Handler<ap, float, &ap::AccretionRate>("AccretionRate"));
+  ah.push_back(new Handler<ap, Real, &ap::AccretionRate>("AccretionRate"));
 
   return SUCCESS;
 }
@@ -100,17 +100,17 @@ int ActiveParticleType_AccretingParticle::EvaluateFormation
 
   int i, j, k, index, method;
 
-  float *density = thisGrid->BaryonField[data.DensNum];
+  Real *density = thisGrid->BaryonField[data.DensNum];
 
-  float* velx = thisGrid->BaryonField[data.Vel1Num];
-  float* vely = thisGrid->BaryonField[data.Vel2Num];
-  float* velz = thisGrid->BaryonField[data.Vel3Num];
+  Real* velx = thisGrid->BaryonField[data.Vel1Num];
+  Real* vely = thisGrid->BaryonField[data.Vel2Num];
+  Real* velz = thisGrid->BaryonField[data.Vel3Num];
 
-  float JeansDensityUnitConversion = (Gamma*pi*kboltz) / (Mu*mh*GravConst);
-  float CellTemperature = 0;
-  float JeansDensity = 0;
-  float DensityThreshold = huge_number;
-  float ExtraDensity = 0;
+  Real JeansDensityUnitConversion = (Gamma*pi*kboltz) / (Mu*mh*GravConst);
+  Real CellTemperature = 0;
+  Real JeansDensity = 0;
+  Real DensityThreshold = huge_number;
+  Real ExtraDensity = 0;
 
   int GridDimension[3] = {thisGrid->GridDimension[0],
                           thisGrid->GridDimension[1],
@@ -241,7 +241,7 @@ int ActiveParticleType_AccretingParticle::BeforeEvolveLevel
 {
 
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
@@ -261,7 +261,7 @@ int ActiveParticleType_AccretingParticle::BeforeEvolveLevel
     int j, ipart;
     RadiationSourceEntry* source;
     double dx;
-    float MassConversion;
+    Real MassConversion;
     const double LConv = (double) TimeUnits / pow(LengthUnits,3);
     const double mfactor = double(DensityUnits) / SolarMass;
 
@@ -274,13 +274,13 @@ int ActiveParticleType_AccretingParticle::BeforeEvolveLevel
 	source = ThisParticle->RadiationSourceInitialize();
 	dx = LengthUnits * 
       LevelArray[ThisParticle->level]->GridData->GetCellWidth(0,0);
-	MassConversion = (float) (dx*dx*dx * mfactor);
+	MassConversion = (Real) (dx*dx*dx * mfactor);
 	source->LifeTime       = RadiationLifetime;
 	source->Luminosity = (LuminosityPerSolarMass * LConv) *
 	  (ThisParticle->Mass * MassConversion); 
 	source->EnergyBins = RadiationSEDNumberOfBins;
-	source->Energy = new float[RadiationSEDNumberOfBins];
-	source->SED = new float[RadiationSEDNumberOfBins];
+	source->Energy = new Real[RadiationSEDNumberOfBins];
+	source->SED = new Real[RadiationSEDNumberOfBins];
 	for (j = 0; j < RadiationSEDNumberOfBins; j++) {
 	  source->Energy[j] = RadiationEnergyBins[j];
 	  source->SED[j] = RadiationSED[j];
@@ -338,7 +338,7 @@ int ActiveParticleType_AccretingParticle::Accrete(int nParticles,
 
     if (MyProcessorNumber == FeedbackZone->ReturnProcessorNumber()) {
 
-      float AccretionRate = 0;
+      Real AccretionRate = 0;
 
       if (FeedbackZone->AccreteOntoAccretingParticle(ParticleList[i],
 			      AccretionRadius*dx, &AccretionRate) == FAIL)
@@ -394,7 +394,7 @@ int ActiveParticleType_AccretingParticle::SetFlaggingField(
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_AccretingParticle::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_AccretingParticle::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }

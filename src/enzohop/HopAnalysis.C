@@ -51,13 +51,13 @@ extern "C" {
 /* function prototypes */
 
 int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		ExternalBoundary *Exterior, float *Inititaldt);
+		ExternalBoundary *Exterior, Real *Inititaldt);
 int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		      ExternalBoundary *Exterior, float *Initialdt,
+		      ExternalBoundary *Exterior, Real *Initialdt,
 		      bool ReadParticlesOnly=false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int SetDefaultGlobalValues(TopGridData &MetaData);
-int  DepositParticleMassField(HierarchyEntry *Grid, float RequestTime = -1.0);
+int  DepositParticleMassField(HierarchyEntry *Grid, Real RequestTime = -1.0);
 int  CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData, 
 			 LevelHierarchyEntry *LevelArray[], int level);
 int  CopyOverlappingParticleMassFields(grid* CurrentGrid, 
@@ -68,7 +68,7 @@ int CommunicationInitialize(Eint32 *argc, char **argv[]);
 int CommunicationFinalize();
 void my_exit(int status);
 void hop_main(KD kd);
-void regroup_main(float dens_outer);
+void regroup_main(Real dens_outer);
 int kdInit(KD *kd, int nBucket);
 Eint32 hide_isdigit(Eint32 c);
 
@@ -85,7 +85,7 @@ main(int argc, char *argv[])
 
   /* Initialize */
 
-  float HopDensityThreshold    = 160;   // reproduces FOF b=0.2
+  Real HopDensityThreshold    = 160;   // reproduces FOF b=0.2
   debug                        = FALSE;
   char *ParameterFile          = NULL;
   char *myname                 = argv[0];
@@ -218,7 +218,7 @@ main(int argc, char *argv[])
 
 
   // First expect to read in packed-HDF5
-  float dummy;
+  Real dummy;
 #ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -241,8 +241,8 @@ main(int argc, char *argv[])
 
   /* Set the Cell width of the root grid. */
 
-  float BaseRadius = (DomainRightEdge[0] - DomainLeftEdge[0])/
-      float(MetaData.TopGridDims[0]);
+  Real BaseRadius = (DomainRightEdge[0] - DomainLeftEdge[0])/
+      Real(MetaData.TopGridDims[0]);
 
   /* If undefined, set parameters. */
 
@@ -380,7 +380,7 @@ main(int argc, char *argv[])
     my_exit(EXIT_FAILURE);
   }
 
-  float DensityFactor = 1.0/(2.78e11*OmegaMatterNow*pow(HubbleConstantNow, 2) *
+  Real DensityFactor = 1.0/(2.78e11*OmegaMatterNow*pow(HubbleConstantNow, 2) *
 			     pow(ComovingBoxSize/HubbleConstantNow, 3));
   ListOfParticles FullList[NUM_PARTICLE_TYPES];
 
@@ -395,13 +395,13 @@ main(int argc, char *argv[])
 	enzo::print("NumberOfValues[{}] = {}\n", i, FullList[i].NumberOfValues);
       for (dim = 0; dim < MetaData.TopGridRank; dim++) {
 	FullList[i].ParticlePosition[dim] = new 
-	  float[TotalNumberOfParticles[i]];
+	  Real[TotalNumberOfParticles[i]];
 	FullList[i].ParticleVelocity[dim] = new 
-	  float[TotalNumberOfParticles[i]];
+	  Real[TotalNumberOfParticles[i]];
       }
-      FullList[i].ParticleRadius = new float[TotalNumberOfParticles[i]];
+      FullList[i].ParticleRadius = new Real[TotalNumberOfParticles[i]];
       for (j = 0; j < FullList[i].NumberOfValues; j++)
-	FullList[i].ParticleValue[j] = new float[TotalNumberOfParticles[i]];
+	FullList[i].ParticleValue[j] = new Real[TotalNumberOfParticles[i]];
       if (i >= 1)
 	FullList[i].ParticleIndex = new int[TotalNumberOfParticles[i]];
 
@@ -506,7 +506,7 @@ main(int argc, char *argv[])
 
   /* Allocate space and read group memberships for the particles. */
 
-  float *Density = new float[nActive];
+  Real *Density = new Real[nActive];
   if ((fptr = fopen("output_hop.den", "r")) == NULL) {
     enzo::print(stderr, "Error opening regroup output output_hop.den\n");
     my_exit(EXIT_FAILURE);
@@ -531,9 +531,9 @@ main(int argc, char *argv[])
   /* Allocate and initialize group information. */
 
   int const NumberOfGroupProperties = 14;
-  float *GroupProperties[NumberOfGroupProperties];
+  Real *GroupProperties[NumberOfGroupProperties];
   for (i = 0; i < NumberOfGroupProperties; i++) {
-    GroupProperties[i] = new float[nGroups];
+    GroupProperties[i] = new Real[nGroups];
     for (j = 0; j < nGroups; j++)
       GroupProperties[i][j] = 0;
   }
@@ -544,7 +544,7 @@ main(int argc, char *argv[])
 #ifdef PARTICLE_OUTPUT
   int ParticleIndex, GroupIndex, DensityValue;
 #endif /* PARTICLE_OUTPUT */
-  float Luminosity, Mass;
+  Real Luminosity, Mass;
   for (i = 0; i < nActive; i++)
     if ((j = GroupID[i]) >= 0) {
 

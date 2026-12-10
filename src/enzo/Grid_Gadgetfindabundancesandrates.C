@@ -46,17 +46,17 @@
   float bH0, bHep, bff, aHp, aHep, aHepp, ad, geH0, geHe0, geHep;
   float nH0,nHe0,nHp,nHep,nHepp,ne;
 */
-void grid::Gadgetfind_abundances_and_rates(float logT, float rho, float *ne_guess)
+void grid::Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess)
 {
 
-  float neold, nenew;
+  Real neold, nenew;
   int j, niter;
-  float flow, fhi, t;
-  float necgs;
-  float logT_input, rho_input, ne_input;
+  Real flow, fhi, t;
+  Real necgs;
+  Real logT_input, rho_input, ne_input;
 
 
-  float gJH0ne, gJHe0ne, gJHepne;
+  Real gJH0ne, gJHe0ne, gJHepne;
 
   logT_input = logT;
   rho_input = rho;

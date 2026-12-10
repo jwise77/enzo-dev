@@ -76,7 +76,7 @@ int grid::CopyPotentialToBaryonField()
   int index;
   int jj = 0;
  
-  float maxPot=-1e30, minPot=1e30;
+  Real maxPot=-1e30, minPot=1e30;
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++)
     {

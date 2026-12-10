@@ -15,7 +15,7 @@
 
 void density(FOFData &A)
 {
-  float  *r2list;
+  Real  *r2list;
   int    *ngblist;
   int i, k, ii, ind;
   double h, h2, hinv3, wk, u, r;
@@ -73,7 +73,7 @@ void set_sph_kernel(FOFData &A)
   int i;
 
   for (i = 0; i <= KERNEL_TABLE; i++)
-    A.KernelRad[i] = ((float) i) / KERNEL_TABLE;
+    A.KernelRad[i] = ((Real) i) / KERNEL_TABLE;
   
   for (i = 0;i <= KERNEL_TABLE; i++) {
     if (A.KernelRad[i] <= 0.5) {

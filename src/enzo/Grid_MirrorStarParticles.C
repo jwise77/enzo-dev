@@ -21,9 +21,9 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::MirrorStarParticles(void)
 {
@@ -32,15 +32,15 @@ int grid::MirrorStarParticles(void)
     return SUCCESS;
 
   int i, dim, place = -1;
-  float MassConversion;
+  Real MassConversion;
   Star *cstar;
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
 
-  MassConversion = (float) (double(LengthUnits*CellWidth[0][0]) *
+  MassConversion = (Real) (double(LengthUnits*CellWidth[0][0]) *
 			    double(LengthUnits*CellWidth[0][0]) *
 			    double(LengthUnits*CellWidth[0][0]) *
 			    double(DensityUnits) / SolarMass);
@@ -63,7 +63,7 @@ int grid::MirrorStarParticles(void)
       ParticlePosition[dim][place] = cstar->pos[dim];
       ParticleVelocity[dim][place] = cstar->vel[dim];
     }
-    ParticleMass[place] = (float) (cstar->Mass / MassConversion);
+    ParticleMass[place] = (Real) (cstar->Mass / MassConversion);
     ParticleType[place] = cstar->type;
     ParticleAttribute[0][place] = cstar->BirthTime;
     ParticleAttribute[1][place] = cstar->LifeTime;

@@ -321,7 +321,7 @@ const star_type
 union float_int {
   long_int ival;
   PINT IVAL;
-  float fval;
+  Real fval;
   FLOAT FVAL;
 };
 
@@ -334,9 +334,9 @@ union float_int {
 
 struct particle_data {
   FLOAT pos[MAX_DIMENSION];
-  float vel[MAX_DIMENSION];
-  float mass;
-  float attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+  Real vel[MAX_DIMENSION];
+  Real mass;
+  Real attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
   PINT  id;
   int   type;
   int   grid;

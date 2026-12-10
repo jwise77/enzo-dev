@@ -28,12 +28,12 @@
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction, float ShearingGeometry, int InitialMagneticFieldConfiguration)
+int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, int InitialMagneticFieldConfiguration)
 {
 
  // 1 to 5 :2D shearing box
@@ -75,25 +75,25 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 
   this->AllocateGrids();
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, 
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, 
     TimeUnits = 1.0, VelocityUnits = 1.0;
   if (UsePhysicalUnit)
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   
   /* Problem parameters */
-  float rho = 1.0;
-  float cs = 1e-3;
-  float pres = rho*cs*cs;
-  float Bnaught = 0.0;
-  float c_s=1e-3;
+  Real rho = 1.0;
+  Real cs = 1e-3;
+  Real pres = rho*cs*cs;
+  Real Bnaught = 0.0;
+  Real c_s=1e-3;
 
-  float rhou, lenu, tempu, tu, velu;
+  Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
-  float PressureUnits = rhou*pow(velu,2);
-  float bunit=sqrt(4.0*pi*rhou*velu*velu);
+  Real PressureUnits = rhou*pow(velu,2);
+  Real bunit=sqrt(4.0*pi*rhou*velu*velu);
  
-  const float q = VelocityGradient;
-  const float Omega = AngularVelocity;
+  const Real q = VelocityGradient;
+  const Real Omega = AngularVelocity;
 
  
 
@@ -125,9 +125,9 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 	BaryonField[iden][n] = rho;
 
 
-	float vx = 0.0;
-	float vy = -x*q*Omega;
-	float vz = 0.0;
+	Real vx = 0.0;
+	Real vy = -x*q*Omega;
+	Real vz = 0.0;
 
 	BaryonField[ivx][n] = vx;
 	BaryonField[ivy][n] = vy;
@@ -136,11 +136,11 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 
 
 	if (ShearingBoxProblemType==2){  //KH instability
-	  float deltaRho=1.0;
+	  Real deltaRho=1.0;
 	  FLOAT x1 = 0.3*Lx/2.0;
 	  FLOAT delx = x1 * 0.1;
   	  FLOAT ramp =  1./((1.+exp(-2/delx*(x+x1)))*(1.+exp(-2/delx*(x1-x))));
-	  float drho=deltaRho*ramp;
+	  Real drho=deltaRho*ramp;
 	 
 	  BaryonField[ivy][n]+=(x*q*Omega)*ramp;
 	  BaryonField[ivx][n]+=Omega*sin(2.*pi*ShearingGeometry*y)*fraction;
@@ -150,12 +150,12 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 
 
 	if (ShearingBoxProblemType==3){  //sheared sphere
-	  float radius= ShearingGeometry;
-	  float deltaRho=1.0;
+	  Real radius= ShearingGeometry;
+	  Real deltaRho=1.0;
 	  FLOAT delx = radius * 0.1;
-	  float r=sqrt(x*x+y*y);
+	  Real r=sqrt(x*x+y*y);
 	  FLOAT ramp =  1./(1.+exp(-2/delx*(radius-r)));
-	  float drho=deltaRho*ramp;
+	  Real drho=deltaRho*ramp;
 	  
 	  BaryonField[iden][n] += drho;
 	 
@@ -163,19 +163,19 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 
 
 	if (ShearingBoxProblemType==4){  //rotating sphere, no density difference
-	  float radius= ShearingGeometry;
+	  Real radius= ShearingGeometry;
 	  //float deltaRho=1.0;
 	  FLOAT delx = radius * 0.1;
-	  float r=sqrt(x*x+y*y);
-	  float theta=atan2(y,x);
+	  Real r=sqrt(x*x+y*y);
+	  Real theta=atan2(y,x);
 	  //if (theta<0) theta=theta+pi*2;
 
-	  float vx=r*sin(theta);
-	  float vy=r*cos(theta);
+	  Real vx=r*sin(theta);
+	  Real vy=r*cos(theta);
 
 	  FLOAT ramp =  1./(1.+exp(-2/delx*(radius-r)));
-	  float dvx=vx*ramp;	  
-	  float dvy=vy*ramp;
+	  Real dvx=vx*ramp;	  
+	  Real dvy=vy*ramp;
 	  
 	  BaryonField[ivx][n] += dvx;
 	  BaryonField[ivy][n] += dvy;
@@ -185,19 +185,19 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 
 	if (ShearingBoxProblemType==5){  //rotating sphere, density difference
 	  FLOAT radius=(FLOAT) ShearingGeometry;
-	  float deltaRho=1.0;
+	  Real deltaRho=1.0;
 	  FLOAT delx = radius * 0.1;
 	
-	  float r=sqrt(x*x+y*y);
-	  float theta=atan(y/x);
+	  Real r=sqrt(x*x+y*y);
+	  Real theta=atan(y/x);
 
-	  float vx=r*sin(theta);
-	  float vy=r*cos(theta);
+	  Real vx=r*sin(theta);
+	  Real vy=r*cos(theta);
 	  
 	  FLOAT ramp =  1./(1.+exp(-2/delx*(radius-r)));
-	  float dvx=vx*ramp;	  
-	  float dvy=vy*ramp;
-	  float drho=deltaRho*ramp;
+	  Real dvx=vx*ramp;	  
+	  Real dvy=vy*ramp;
+	  Real drho=deltaRho*ramp;
 
 	  BaryonField[ivx][n] += dvx;
 	  BaryonField[ivy][n] += dvy;
@@ -211,7 +211,7 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 	vy =BaryonField[ivy][n];
 	vz= BaryonField[ivz][n];
 
-	float eint = 0.0, h = 0.0, cs_temp = 0.0, dpdrho = 0.0, dpde = 0.0;
+	Real eint = 0.0, h = 0.0, cs_temp = 0.0, dpdrho = 0.0, dpde = 0.0;
 	EOS(pres, BaryonField[iden][n], eint, h, cs_temp, dpdrho, dpde, EOSType, 1);
   	//EOS(pres, rho, eint, h, cs_temp, dpdrho, dpde, EOSType, 1);
 
@@ -223,10 +223,10 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 
 	if (HydroMethod == MHD_RK) {
 
-	  float rhoActual=BaryonField[iden ][n];
-	  float pressure=c_s*c_s*rhoActual/Gamma;
-	  float realpressure=pressure*PressureUnits;  
-	  float InitialBField=sqrt((8*pi*realpressure/(ThermalMagneticRatio)))/bunit;
+	  Real rhoActual=BaryonField[iden ][n];
+	  Real pressure=c_s*c_s*rhoActual/Gamma;
+	  Real realpressure=pressure*PressureUnits;  
+	  Real InitialBField=sqrt((8*pi*realpressure/(ThermalMagneticRatio)))/bunit;
 	  if (InitialMagneticFieldConfiguration == 0) Bnaught = InitialBField;
 	  else if (InitialMagneticFieldConfiguration == 1) Bnaught = InitialBField*sin(2*pi*x);
 
@@ -248,7 +248,7 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 
     const FLOAT kx0 = (-8.0*2.0*pi/Lx)/(8.0);
     const FLOAT ky = 2.0*2.0*pi/Ly;
-    const float vx0 = 1e-4; // in unit of cs
+    const Real vx0 = 1e-4; // in unit of cs
     n = 0;  
     for (int k = 0; k < GridDimension[2]; k++) {
       for (int j = 0; j < GridDimension[1]; j++) {
@@ -257,8 +257,8 @@ int grid::ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction
 	  FLOAT x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
 	  FLOAT y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
 	  
-	  float dvx = vx0 * cs * cos(kx0 * x + ky * y);
-	  float dvy = -kx0 / ky * dvx;
+	  Real dvx = vx0 * cs * cos(kx0 * x + ky * y);
+	  Real dvy = -kx0 / ky * dvx;
 	  
 	  //BaryonField[iden][igrid] += drho;
 	 

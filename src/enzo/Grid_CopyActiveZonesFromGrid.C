@@ -35,7 +35,7 @@
 #include "Grid.h"
 #include "communication.h"
 
-extern "C" void FORTRAN_NAME(copy3drel)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest,
                                    int *dim1, int *dim2, int *dim3,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,

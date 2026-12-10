@@ -23,10 +23,10 @@
 #include "Grid.h"
 
 int grid::ProtostellarCollapseInitializeGrid(
-	    float ProtostellarCollapseCoreDensity,
-            float ProtostellarCollapseCoreEnergy,
-            float ProtostellarCollapseCoreRadius,
-	    float ProtostellarCollapseAnguarVelocity)
+	    Real ProtostellarCollapseCoreDensity,
+            Real ProtostellarCollapseCoreEnergy,
+            Real ProtostellarCollapseCoreRadius,
+	    Real ProtostellarCollapseAnguarVelocity)
 {
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -41,11 +41,11 @@ int grid::ProtostellarCollapseInitializeGrid(
   /* set fields in the rotating core region: x^2+y^2+z^2 < dr^2. */
 
   int index, jndex, kndex, i;
-  float zonex, zoney, zonez;
-  float r2 = ProtostellarCollapseCoreRadius*ProtostellarCollapseCoreRadius;
-  float xcenter = (DomainRightEdge[0] - DomainLeftEdge[0])/2.0;
-  float ycenter = (DomainRightEdge[1] - DomainLeftEdge[1])/2.0;
-  float zcenter = (DomainRightEdge[2] - DomainLeftEdge[2])/2.0;
+  Real zonex, zoney, zonez;
+  Real r2 = ProtostellarCollapseCoreRadius*ProtostellarCollapseCoreRadius;
+  Real xcenter = (DomainRightEdge[0] - DomainLeftEdge[0])/2.0;
+  Real ycenter = (DomainRightEdge[1] - DomainLeftEdge[1])/2.0;
+  Real zcenter = (DomainRightEdge[2] - DomainLeftEdge[2])/2.0;
   for (i = 0; i < size; i++) {
 
     index = i % GridDimension[0];

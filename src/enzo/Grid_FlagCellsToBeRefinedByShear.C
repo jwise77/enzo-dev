@@ -31,7 +31,7 @@ int grid::FlagCellsToBeRefinedByShear()
   /* declarations */
  
   int i, j, k, index, dim, LeftOffset, RightOffset;
-  float Shear2, Denom, c_sound2;
+  Real Shear2, Denom, c_sound2;
  
   /* error check */
  
@@ -48,9 +48,9 @@ int grid::FlagCellsToBeRefinedByShear()
  
   /* Allocate temp arrays and fill with zeroes */
  
-  float *DelVel1 = new float[size];
-  float *DelVel2 = new float[size];
-  float *DelVel3 = new float[size];
+  Real *DelVel1 = new Real[size];
+  Real *DelVel2 = new Real[size];
+  Real *DelVel3 = new Real[size];
 
   for (i = 0; i < size; i++) {
     DelVel1[i] = 0.0;
@@ -68,7 +68,7 @@ int grid::FlagCellsToBeRefinedByShear()
 
   /* Create pressure field for calculating local sound speed */
 
-  float *pressure = new float[size];
+  Real *pressure = new Real[size];
 
   if (this->ComputePressure(Time, pressure) == FAIL){
     ENZO_FAIL("Error in grid->ComputePressure.");
@@ -207,7 +207,7 @@ int grid::FlagCellsToBeRefinedByShear()
               index = i + j*GridDimension[0] +
                       k*GridDimension[1]*GridDimension[0];
 
-              float DelVel1 = 0.0, DelVel2 = 0.0;
+              Real DelVel1 = 0.0, DelVel2 = 0.0;
               switch (dim) {
                 case 0:
                   if (GridRank > 1)

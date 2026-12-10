@@ -28,9 +28,9 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 void Star::SetFeedbackFlag(int flag)
 {
@@ -49,15 +49,15 @@ void Star::SetFeedbackFlag(Eint32 flag)
 int Star::SetFeedbackFlag(FLOAT Time)
 {
 
-  const float TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
-  const float PISNLowerMass = 140, PISNUpperMass = 260;
-  const float StarClusterSNeStart = 4.0;   // Myr after cluster is born
-  const float StarClusterSNeEnd = 20.0; // Myr (lifetime of a 8 SolarMass star)
+  const Real TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
+  const Real PISNLowerMass = 140, PISNUpperMass = 260;
+  const Real StarClusterSNeStart = 4.0;   // Myr after cluster is born
+  const Real StarClusterSNeEnd = 20.0; // Myr (lifetime of a 8 SolarMass star)
 
   int abs_type;
-  float AgeInMyr;
+  Real AgeInMyr;
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);

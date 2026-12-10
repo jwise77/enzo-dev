@@ -65,7 +65,7 @@ int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   /* parameter declarations */
  
-  float ShockPoolMachNumber;
+  Real ShockPoolMachNumber;
   FLOAT ShockPoolSubgridLeft, ShockPoolSubgridRight;
  
   /* local declarations */
@@ -74,10 +74,10 @@ int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   int  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
        SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
-  float MachSquared, SoundSpeed1;
-  float ShockPoolShockVel, ShockPoolPressure, ShockPoolShockPressure;
-  const float TwoPi = 6.283185;
-  float ZeroBField[3] = {0.0, 0.0, 0.0} ;
+  Real MachSquared, SoundSpeed1;
+  Real ShockPoolShockVel, ShockPoolPressure, ShockPoolShockPressure;
+  const Real TwoPi = 6.283185;
+  Real ZeroBField[3] = {0.0, 0.0, 0.0} ;
 
   /* set default parameters */
  
@@ -172,7 +172,7 @@ int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     NumberOfSubgridZones[dim] =
       nint((ShockPoolSubgridRight - ShockPoolSubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	    float(MetaData.TopGridDims[dim])))
+	    Real(MetaData.TopGridDims[dim])))
 	*RefineBy;
  
   if (NumberOfSubgridZones[0] > 0) {

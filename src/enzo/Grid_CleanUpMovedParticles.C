@@ -34,7 +34,7 @@ int grid::CleanUpMovedParticles()
     *Type;
   PINT *Number;
   FLOAT *Position[MAX_DIMENSION];
-  float *Velocity[MAX_DIMENSION], *Mass,
+  Real *Velocity[MAX_DIMENSION], *Mass,
         *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
  
   /* Count the number of unmoved particles. */
@@ -58,15 +58,15 @@ int grid::CleanUpMovedParticles()
  
     /* Allocate space for the new set of particles. */
  
-    Mass = new float[NumberOfParticlesRemaining];
+    Mass = new Real[NumberOfParticlesRemaining];
     Number = new PINT[NumberOfParticlesRemaining];
     Type = new int[NumberOfParticlesRemaining];
     for (dim = 0; dim < GridRank; dim++) {
       Position[dim] = new FLOAT[NumberOfParticlesRemaining];
-      Velocity[dim] = new float[NumberOfParticlesRemaining];
+      Velocity[dim] = new Real[NumberOfParticlesRemaining];
     }
     for (i = 0; i < NumberOfParticleAttributes; i++)
-      Attribute[i] = new float[NumberOfParticlesRemaining];
+      Attribute[i] = new Real[NumberOfParticlesRemaining];
  
     /* Copy unmoved particles to their new home. */
  

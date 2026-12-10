@@ -33,10 +33,10 @@ int MHDCTSetupFieldLabels();
 int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 		      TopGridData &MetaData, ExternalBoundary &Exterior){
 
-  float Density = 25.0/(36*pi); 
-  float Pressure = 5.0/(12*pi);
-  float V0=1.0;
-  float B0=1/sqrt(4*pi);
+  Real Density = 25.0/(36*pi); 
+  Real Pressure = 5.0/(12*pi);
+  Real V0=1.0;
+  Real B0=1/sqrt(4*pi);
   //The Isothermal initial conditions come from Mignone, JCP, 2007
   if( EquationOfState == 1 ){
     Density = 1;

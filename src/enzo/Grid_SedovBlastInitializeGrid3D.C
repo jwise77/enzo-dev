@@ -57,11 +57,11 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
   if (debug)
     enzo::print("GSBIG: {} lines\n", nlines);
   fgets(line, MAX_LINE_LENGTH, fptr); // skip variable names
-  float * rad = new float[nlines];
-  float * den = new float[nlines];
-  float * pre = new float[nlines];
-  float * vel = new float[nlines];
-  float dummy;
+  Real * rad = new Real[nlines];
+  Real * den = new Real[nlines];
+  Real * pre = new Real[nlines];
+  Real * vel = new Real[nlines];
+  Real dummy;
   int idummy;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     if (nl > nlines)
@@ -86,8 +86,8 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
 
   /* get prepared to "interpolate" */
 
-  float r0 = rad[0];
-  float dr = (rad[nlines-1] - r0)/(nlines-1);
+  Real r0 = rad[0];
+  Real dr = (rad[nlines-1] - r0)/(nlines-1);
 
   /* Set fields as a function of radius: x^2+y^2+z^2 = r^2. 
      To avoid interpolation here, provide as detailed initial data
@@ -95,7 +95,7 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
    */
 
   int index, jndex, kndex, i;
-  float zonex, zoney, zonez, radius;
+  Real zonex, zoney, zonez, radius;
   for (i = 0; i < size; i++) {
     index  = i % GridDimension[0];
     jndex  = (i-index) % (GridDimension[0]*GridDimension[1]);

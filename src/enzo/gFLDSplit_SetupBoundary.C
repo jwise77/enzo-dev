@@ -59,7 +59,7 @@
 
 
 int gFLDSplit::SetupBoundary(int Dim, int Face, 
-			     int BdryConst, float *BdryData) 
+			     int BdryConst, Real *BdryData) 
 {
 //   if (debug)
 //     printf("Entering gFLDSplit::SetupBoundary routine\n");
@@ -87,7 +87,7 @@ int gFLDSplit::SetupBoundary(int Dim, int Face,
     delete[] BdryVals[Dim][Face];
   
   // initialize and set boundary conditions
-  BdryVals[Dim][Face] = new float[facesize];
+  BdryVals[Dim][Face] = new Real[facesize];
   
   // set constant face conditions
   if (BdryConst) {

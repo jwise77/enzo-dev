@@ -38,9 +38,9 @@ class MagneticReconnectionGrid : private grid {
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits (float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits (Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int FindField(int field, int farray[], int numfields);
 
@@ -50,14 +50,14 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
         FLOAT MagneticReconnectionSubgridLeft, MagneticReconnectionSubgridRight;
         FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
         FLOAT MagneticReconnectionCenterPosition[MAX_DIMENSION];
-        float MagneticReconnectionVelocity[3];   // gas initally at rest
-        float MagneticReconnectionBField[3];   
-        float MagneticReconnectionBperturbk[MAX_DIMENSION];   // perturbation wavenumbers
-        float MagneticReconnectionLambda;
-        float MagneticReconnectionBperturbation;
-        float MagneticReconnectionOverdensity;
-        float MagneticReconnectionDensity;
-        float MagneticReconnectionTotalEnergy;
+        Real MagneticReconnectionVelocity[3];   // gas initally at rest
+        Real MagneticReconnectionBField[3];   
+        Real MagneticReconnectionBperturbk[MAX_DIMENSION];   // perturbation wavenumbers
+        Real MagneticReconnectionLambda;
+        Real MagneticReconnectionBperturbation;
+        Real MagneticReconnectionOverdensity;
+        Real MagneticReconnectionDensity;
+        Real MagneticReconnectionTotalEnergy;
         int MagneticReconnectionRefineAtStart;
 
     public:
@@ -300,8 +300,8 @@ This is the grid-by-grid initializer.
       FLOAT r, x, y, z, xy, yx;
 
 
-      float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-      float VelocityUnits = 1.0, TimeUnits = 1.0;
+      Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+      Real VelocityUnits = 1.0, TimeUnits = 1.0;
       double MassUnits = 1.0;
       
       // Get system of units
@@ -310,7 +310,7 @@ This is the grid-by-grid initializer.
          ENZO_FAIL("Error in GetUnits.");
       }
 
-      float lambda_scaled = MagneticReconnectionLambda/LengthUnits;
+      Real lambda_scaled = MagneticReconnectionLambda/LengthUnits;
 
       int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, MetalNum;
       thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -326,7 +326,7 @@ This is the grid-by-grid initializer.
       /* set fields in the cylinder region */
 
       int index, jndex, i, j, k;
-      float outside_rho, outside_TE, outside_GE, kx, ky;
+      Real outside_rho, outside_TE, outside_GE, kx, ky;
       kx = MagneticReconnectionBperturbk[0];
       ky = MagneticReconnectionBperturbk[1];
 

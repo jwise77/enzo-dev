@@ -28,9 +28,9 @@
 #define DEBUG 1
 /* Prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 class ActiveParticleType_AccretingParticle : public ActiveParticleType
 {
@@ -75,7 +75,7 @@ public:
       int TopGridDims[], 
       int ActiveParticleID);
 
-  static int ResetAcceleration(float *ActiveParticleAcceleration);
+  static int ResetAcceleration(Real *ActiveParticleAcceleration);
   static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
 			    int particle_index);
   static int InitializeParticleType();
@@ -100,16 +100,16 @@ public:
 					  ActiveParticleType_AccretingParticle* ThisParticle,
 					  FLOAT AccretionRadius);
 
-  static float OverflowFactor;
+  static Real OverflowFactor;
   static int AccretionRadius;   // in units of CellWidth on the maximum refinement level
   static int LinkingLength;     // Should be equal to AccretionRadius
   static int RadiationParticle;
   static double LuminosityPerSolarMass;
   static int RadiationSEDNumberOfBins;
-  static float* RadiationEnergyBins;
-  static float* RadiationSED;
-  static float RadiationLifetime;
-  float AccretionRate;
+  static Real* RadiationEnergyBins;
+  static Real* RadiationSED;
+  static Real RadiationLifetime;
+  Real AccretionRate;
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
 };
 

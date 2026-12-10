@@ -44,7 +44,7 @@
 // Function prototypes
  
 int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
-int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt);
+int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename=NULL);
 void ConvertTotalEnergyToGasEnergy(HierarchyEntry *Grid);
 int SetDefaultGlobalValues(TopGridData &MetaData);
@@ -91,7 +91,7 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			     TopGridData &MetaData);
 int TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-			       TopGridData &MetaData, float *Initialdt);
+			       TopGridData &MetaData, Real *Initialdt);
 int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData);
 int NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
@@ -203,7 +203,7 @@ int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
 			      HierarchyEntry &TopGrid,
 			      TopGridData &MetaData, int local);
 int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-			       TopGridData &MetaData, float *Initialdt);
+			       TopGridData &MetaData, Real *Initialdt);
 #endif /* TRANSFER */
 
 
@@ -252,9 +252,9 @@ int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
 void PrintMemoryUsage(const char *str);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
  
@@ -267,7 +267,7 @@ char outfilename[] = "amr.out";
  
 int InitializeNew(char *filename, HierarchyEntry &TopGrid,
 		  TopGridData &MetaData, ExternalBoundary &Exterior,
-		  float *Initialdt)
+		  Real *Initialdt)
 {
 
   
@@ -840,7 +840,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
 	  }
 	}
 
-        float Dummy[TopGrid.GridData->ReturnNumberOfBaryonFields()];
+        Real Dummy[TopGrid.GridData->ReturnNumberOfBaryonFields()];
         for (
           int fieldIndex = 0; 
           fieldIndex < TopGrid.GridData->ReturnNumberOfBaryonFields(); 
@@ -928,7 +928,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
 	MinimumMassForRefinement[i] *=
 	  (DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	  float(MetaData.TopGridDims[dim]);
+	  Real(MetaData.TopGridDims[dim]);
     }
   
   // Check for the creation of tracer particles

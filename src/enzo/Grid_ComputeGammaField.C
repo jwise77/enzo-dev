@@ -31,7 +31,7 @@
  
  
  
-int grid::ComputeGammaField(float *GammaField)
+int grid::ComputeGammaField(Real *GammaField)
 {
  
   int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
@@ -67,7 +67,7 @@ int grid::ComputeGammaField(float *GammaField)
     /* Compute Gamma with molecular Hydrogen formula from Omukau \& Nishi
        astro-ph/9811308. */
  
-    float x, nH2, number_density, GammaH2Inverse, GammaInverse = 1/(Gamma-1.0);
+    Real x, nH2, number_density, GammaH2Inverse, GammaInverse = 1/(Gamma-1.0);
     for (i = 0; i < size; i++) {
  
       /* Compute relative number abundence of molecular hydrogen. */

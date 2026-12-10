@@ -12,20 +12,20 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 
-int grid::CRShockTubesInitializeGrid(   float x0, 
-					float rhol, float rhor,
-					float vxl,  float vxr,
-					float vyl,  float vyr,
-					float vzl,  float vzr,
-					float pl,   float pr,
-					float crl,  float crr,
-					float bxl,  float bxr, 
-					float byl,  float byr, 
-					float bzl,  float bzr
+int grid::CRShockTubesInitializeGrid(   Real x0, 
+					Real rhol, Real rhor,
+					Real vxl,  Real vxr,
+					Real vyl,  Real vyr,
+					Real vzl,  Real vzr,
+					Real pl,   Real pr,
+					Real crl,  Real crr,
+					Real bxl,  Real bxr, 
+					Real byl,  Real byr, 
+					Real bzl,  Real bzr
 					)
 {  
 
@@ -64,11 +64,11 @@ int grid::CRShockTubesInitializeGrid(   float x0,
   int field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (BaryonField[field] == NULL)
-      BaryonField[field] = new float[size];
+      BaryonField[field] = new Real[size];
   
   /* transform pressure to total energy */
 
-  float etotl, etotr, v2, B2;
+  Real etotl, etotr, v2, B2;
   v2 = vxl * vxl + vyl * vyl + vzl * vzl;
   etotl = pl / ((Gamma-1.0)*rhol) + 0.5*v2;
 
@@ -125,16 +125,16 @@ int grid::CRShockTubesInitializeGrid(   float x0,
 
 /* Version to specify three regions */
 
-int grid::CRShockTubesInitializeGrid(   float x0,   float x1,
-					float rhol, float rhor, float rhoc,
-					float vxl,  float vxr,  float vxc,
-					float vyl,  float vyr,  float vyc,
-					float vzl,  float vzr,  float vzc,
-					float pl,   float pr,   float pc,
-					float crl,  float crr,  float crc, 
-					float bxl,  float bxr,  float bxc, 
-					float byl,  float byr,  float byc, 
-					float bzl,  float bzr,  float bzc
+int grid::CRShockTubesInitializeGrid(   Real x0,   Real x1,
+					Real rhol, Real rhor, Real rhoc,
+					Real vxl,  Real vxr,  Real vxc,
+					Real vyl,  Real vyr,  Real vyc,
+					Real vzl,  Real vzr,  Real vzc,
+					Real pl,   Real pr,   Real pc,
+					Real crl,  Real crr,  Real crc, 
+					Real bxl,  Real bxr,  Real bxc, 
+					Real byl,  Real byr,  Real byc, 
+					Real bzl,  Real bzr,  Real bzc
 					)
 {  
 
@@ -172,11 +172,11 @@ int grid::CRShockTubesInitializeGrid(   float x0,   float x1,
   int field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (BaryonField[field] == NULL)
-      BaryonField[field] = new float[size];
+      BaryonField[field] = new Real[size];
 
   /* transform pressure to total energy */
 
-  float etotl, etotr, etotc, v2, B2;
+  Real etotl, etotr, etotc, v2, B2;
   v2 = vxl * vxl + vyl * vyl + vzl * vzl;
   etotl = pl / ((Gamma-1.0)*rhol) + 0.5*v2;
 

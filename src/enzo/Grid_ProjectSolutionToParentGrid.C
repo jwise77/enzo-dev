@@ -33,12 +33,12 @@
 /* function prototypes */
  
 int FindField(int f, int farray[], int n);
-extern "C" void FORTRAN_NAME(mult3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest,
 				     int *sdim1, int *sdim2, int *sdim3,
 				     int *ddim1, int *ddim2, int *ddim3,
 				     int *sstart1, int *sstart2, int *sstart3,
 				     int *dstart1, int *dstart2, int *dstart3);
-extern "C" void FORTRAN_NAME(div3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest,
 				    int *sdim1, int *sdim2, int *sdim3,
 				    int *ddim1, int *ddim2, int *ddim3,
 				    int *sstart1, int *sstart2, int *sstart3,
@@ -109,9 +109,9 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
  
   /* Compute the ratio Volume[ThisGridCell]/Volume[ParentCell]. */
  
-  float RelativeVolume = 1.0;
+  Real RelativeVolume = 1.0;
   for (dim = 0; dim < GridRank; dim++)
-    RelativeVolume /= float(Refinement[dim]);
+    RelativeVolume /= Real(Refinement[dim]);
  
   /* Multiply all fields by the density to get conserved quantities. */
  
@@ -133,7 +133,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
     }
     for (field = 0; field < NumberOfBaryonFields; field++) {
       delete [] ParentGrid.BaryonField[field];
-      ParentGrid.BaryonField[field] = new float[ParentSize];
+      ParentGrid.BaryonField[field] = new Real[ParentSize];
     }
   }
  
@@ -161,14 +161,14 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
       if (FieldTypeNoInterpolate(FieldType[field]) == TRUE)
 	continue;
       skipi = skipj = skipk = 1;
-      float weight = RelativeVolume;
+      Real weight = RelativeVolume;
       if (HydroMethod == Zeus_Hydro) {
 	if (FieldType[field] == Velocity1) skipi = Refinement[0];
 	if (FieldType[field] == Velocity2) skipj = Refinement[1];
 	if (FieldType[field] == Velocity3) skipk = Refinement[2];
       }
       if (skipi*skipj*skipk != 1)
-	weight *= float(skipi*skipj*skipk);
+	weight *= Real(skipi*skipj*skipk);
       for (k = 0; k < Dim[2]; k += skipk) {
 	k1 = k/Refinement[2];
 	for (j = 0; j < Dim[1]; j += skipj) {
@@ -196,7 +196,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
       if(MHD_ProjectE == TRUE ){
        
         int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3]={1,1,1};
-        float RefineInv;
+        Real RefineInv;
         for(field=0;field<3;field++){
           for(dim=0;dim<3;dim++){
             MHDeDim[field][dim]=Dim[dim]+((field==dim)?0:1);
@@ -210,7 +210,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
 //             fprintf(stderr,"Find out why, and where.\n");
               delete [] ParentGrid.ElectricField[field];
             }
-	    ParentGrid.ElectricField[field]=new float[ MHDeParentSize[field] ];
+	    ParentGrid.ElectricField[field]=new Real[ MHDeParentSize[field] ];
 	    
           }
 	  
@@ -280,7 +280,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
 	  if( ParentGrid.ProcessorNumber != MyProcessorNumber) {
 	    enzo::print(stderr, "allocating magnetic field\n");
 	    delete ParentGrid.MagneticField[field];
-	    ParentGrid.MagneticField[field] = new float[MHDParentSize[field]];
+	    ParentGrid.MagneticField[field] = new Real[MHDParentSize[field]];
 	    
 	  }
 	  
@@ -298,13 +298,13 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
 	
 	for (field = 0; field < 3; field++) {
 	  skipi = skipj = skipk = 1;
-	  float weight = RelativeVolume;
+	  Real weight = RelativeVolume;
 	  
 	  if (field == 0) skipi = Refinement[0];
 	  if (field == 1) skipj = Refinement[1];
 	  if (field == 2) skipk = Refinement[2];
 	  
-	  weight *= float(skipi*skipj*skipk);
+	  weight *= Real(skipi*skipj*skipk);
 	  
 	  for (k = 0; k < MHDDim[field][2]; k += skipk) {
 	    k1 = k/Refinement[2];
@@ -435,7 +435,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
 	      ParentGrid.BaryonField[Vel3Num][i1];
 
 	if ( UseMHD ) {
-	  float B2;
+	  Real B2;
 	  i1 = (k*ParentDim[1] + j)*ParentDim[0] + ParentStartIndex[0];
 	  for (i = ParentStartIndex[0]; i <= ParentEndIndex[0]; i++, i1++) {
 	    B2 = pow(ParentGrid.BaryonField[B1Num][i1],2) + 

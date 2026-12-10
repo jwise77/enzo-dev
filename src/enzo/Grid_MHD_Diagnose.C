@@ -21,9 +21,9 @@
 #include "Grid.h"
 #include "fortran.def"
 
-float PreviousEnergy;
+Real PreviousEnergy;
 
-int grid::MHD_Diagnose(const char * label, float * &DivB)
+int grid::MHD_Diagnose(const char * label, Real * &DivB)
 {
 
   if( MyProcessorNumber != ProcessorNumber )
@@ -34,11 +34,11 @@ int grid::MHD_Diagnose(const char * label, float * &DivB)
   int Crash = FALSE;
 
   int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  float AbsDivB = 0;
-  float TotalDivB = 0;
-  float divergence;
-  float MaxDivB = -1;
-  float dx = 1, dy = 1, dz = 1;
+  Real AbsDivB = 0;
+  Real TotalDivB = 0;
+  Real divergence;
+  Real MaxDivB = -1;
+  Real dx = 1, dy = 1, dz = 1;
 
   if( 0 == 0 ){
     dx = CellWidth[0][0];
@@ -51,10 +51,10 @@ int grid::MHD_Diagnose(const char * label, float * &DivB)
   int i,j,k, index;
 
   int max[3]={-1,-1,-1}, min[3] = {GridDimension[0],GridDimension[1],GridDimension[2]};
-  float MaxTolerance = 1e-8;
+  Real MaxTolerance = 1e-8;
 
   if( DivB == NULL) {
-    DivB = new float[size];
+    DivB = new Real[size];
     for(i=0;i<size;i++) DivB[i] = 0.0;
     
   }

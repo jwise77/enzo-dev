@@ -55,7 +55,7 @@ void my_exit(int status);
 // Function prototypes
  
 int ReadFile(const char *name, int Rank, int Dims[], int StartIndex[],
-	     int EndIndex[], int BufferOffset[], float *buffer,
+	     int EndIndex[], int BufferOffset[], Real *buffer,
 	     inits_type **tempbuffer, int Part, int Npart);
  
 int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
@@ -65,13 +65,13 @@ int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
 void ReadAttribute(hid_t dset_id, int *Attribute, const char *AttributeName, FILE *log_fptr, int io_log);
 int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
  
-void fcol(float *x, int n, int m, FILE *log_fptr);
+void fcol(Real *x, int n, int m, FILE *log_fptr);
 void pcol(FLOAT *x, int n, int m, FILE *log_fptr);
 void icol(int *x, int n, int m, FILE *log_fptr);
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
  
 int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
  
@@ -80,9 +80,9 @@ int Enzo_Dims_create(int nnodes, int ndims, int *dims);
 
 int grid::NestedCosmologySimulationInitializeGrid(
                           int   InitialGridNumber,
-                          float CosmologySimulationOmegaBaryonNow,
-                          float CosmologySimulationOmegaCDMNow,
-                          float CosmologySimulationInitialTemperature,
+                          Real CosmologySimulationOmegaBaryonNow,
+                          Real CosmologySimulationOmegaCDMNow,
+                          Real CosmologySimulationInitialTemperature,
                           char *CosmologySimulationDensityName,
                           char *CosmologySimulationTotalEnergyName,
                           char *CosmologySimulationGasEnergyName,
@@ -96,22 +96,22 @@ int grid::NestedCosmologySimulationInitializeGrid(
  			  char *CosmologySimulationParticleDisplacementNames[],
                           int   CosmologySimulationSubgridsAreStatic,
                           int   TotalRefinement,
-                          float CosmologySimulationInitialFractionHII,
-                          float CosmologySimulationInitialFractionHeII,
-                          float CosmologySimulationInitialFractionHeIII,
-                          float CosmologySimulationInitialFractionHM,
-                          float CosmologySimulationInitialFractionH2I,
-                          float CosmologySimulationInitialFractionH2II,
-			  float CosmologySimulationInitialFractionMetal,
-			  float CosmologySimulationInitialFractionMetalIa,
+                          Real CosmologySimulationInitialFractionHII,
+                          Real CosmologySimulationInitialFractionHeII,
+                          Real CosmologySimulationInitialFractionHeIII,
+                          Real CosmologySimulationInitialFractionHM,
+                          Real CosmologySimulationInitialFractionH2I,
+                          Real CosmologySimulationInitialFractionH2II,
+			  Real CosmologySimulationInitialFractionMetal,
+			  Real CosmologySimulationInitialFractionMetalIa,
                           int   UseMetallicityField,
                           PINT &CurrentParticleNumber,
                           int CosmologySimulationManuallySetParticleMassRatio,
-                          float CosmologySimulationManualParticleMassRatio,
+                          Real CosmologySimulationManualParticleMassRatio,
                           int CosmologySimulationCalculatePositions,
 			  FLOAT SubDomainLeftEdge[],
 			  FLOAT SubDomainRightEdge[],
-			  float CosmologySimulationInitialUniformBField[])
+			  Real CosmologySimulationInitialUniformBField[])
 
 { 
  
@@ -158,7 +158,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
   //  float SubDomainLeftEdge[3];
   //  float SubDomainRightEdge[3];
-  float SubCellWidth[3] = {0.0, 0.0, 0.0};
+  Real SubCellWidth[3] = {0.0, 0.0, 0.0};
  
   int enzo_layout[3];
   int A,B,CC,I,J,K,M;
@@ -311,7 +311,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
       //      SubDomainRightEdge[dim] = (TopGridEnd[dim]+1) * (DomainRightEdge[dim]-DomainLeftEdge[dim])/((float) TopGridDims[dim]);
 
 
-      SubCellWidth[dim] = (SubDomainRightEdge[dim]-SubDomainLeftEdge[dim])/((float) field_dims_attr[dim]);
+      SubCellWidth[dim] = (SubDomainRightEdge[dim]-SubDomainLeftEdge[dim])/((Real) field_dims_attr[dim]);
     }
  
     for (dim = 0; dim < GridRank; dim++)
@@ -435,7 +435,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
       // Get the units so we can convert temperature later
  
-      float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+      Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
 	VelocityUnits=1;
       double MassUnits=1;
  
@@ -571,13 +571,13 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	  if (MultiSpecies > 1) {
 	    BaryonField[HMNum][i] = CosmologySimulationInitialFractionHM*
 	      BaryonField[HIINum][i]*
-	      POW(CosmologySimulationInitialTemperature,float(0.88));
+	      POW(CosmologySimulationInitialTemperature,Real(0.88));
 	    BaryonField[H2IINum][i] = CosmologySimulationInitialFractionH2II*2.0*
 	      BaryonField[HIINum][i]*
-	      POW(CosmologySimulationInitialTemperature,float(1.8));
+	      POW(CosmologySimulationInitialTemperature,Real(1.8));
 	    BaryonField[H2INum][i] = CosmologySimulationInitialFractionH2I*
 	      BaryonField[0][i]*CoolData.HydrogenFractionByMass*POW(301.0,5.1)*
-	      POW(OmegaMatterNow, float(1.5))/
+	      POW(OmegaMatterNow, Real(1.5))/
 	      CosmologySimulationOmegaBaryonNow/HubbleConstantNow*2.0;
 	  }
  
@@ -801,9 +801,9 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	A = enzo_layout[0];
 	B = enzo_layout[1];
 	CC = enzo_layout[2];
-	I = nint( (GridLeftEdge[0]-SubDomainLeftEdge[0])/((SubDomainRightEdge[0]-SubDomainLeftEdge[0])/((float) A)));
-	J = nint( (GridLeftEdge[1]-SubDomainLeftEdge[1])/((SubDomainRightEdge[1]-SubDomainLeftEdge[1])/((float) B)));
-	K = nint( (GridLeftEdge[2]-SubDomainLeftEdge[2])/((SubDomainRightEdge[2]-SubDomainLeftEdge[2])/((float) CC)));
+	I = nint( (GridLeftEdge[0]-SubDomainLeftEdge[0])/((SubDomainRightEdge[0]-SubDomainLeftEdge[0])/((Real) A)));
+	J = nint( (GridLeftEdge[1]-SubDomainLeftEdge[1])/((SubDomainRightEdge[1]-SubDomainLeftEdge[1])/((Real) B)));
+	K = nint( (GridLeftEdge[2]-SubDomainLeftEdge[2])/((SubDomainRightEdge[2]-SubDomainLeftEdge[2])/((Real) CC)));
 	//    M = ((I*B*CC) + J*CC) + K;
 	M = ((K*B*A) + J*A) + I;
  
@@ -1461,7 +1461,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
 	// Compute mass of each particle
  
-	float UniformParticleMass = CosmologySimulationOmegaCDMNow/
+	Real UniformParticleMass = CosmologySimulationOmegaCDMNow/
 	  OmegaMatterNow;
  
 	// if user wants to manually specify the mass ratio, great.  Otherwise,

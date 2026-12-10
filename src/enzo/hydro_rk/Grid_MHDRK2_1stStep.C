@@ -75,10 +75,10 @@ int grid::MHDRK2_1stStep(fluxes *SubgridFluxes[],
        
       for (int field = 0; field < NumberOfBaryonFields; field++) {
 	if (SubgridFluxes[subgrid]->LeftFluxes[field][flux] == NULL) {
-	  SubgridFluxes[subgrid]->LeftFluxes[field][flux]  = new float[fluxsize];
+	  SubgridFluxes[subgrid]->LeftFluxes[field][flux]  = new Real[fluxsize];
 	}
 	if (SubgridFluxes[subgrid]->RightFluxes[field][flux] == NULL)
-	  SubgridFluxes[subgrid]->RightFluxes[field][flux] = new float[fluxsize];
+	  SubgridFluxes[subgrid]->RightFluxes[field][flux] = new Real[fluxsize];
 	for (int n = 0; n < fluxsize; n++) {
 	  SubgridFluxes[subgrid]->LeftFluxes[field][flux][n] = 0.0;
 	  SubgridFluxes[subgrid]->RightFluxes[field][flux][n] = 0.0;
@@ -101,24 +101,24 @@ int grid::MHDRK2_1stStep(fluxes *SubgridFluxes[],
     
   } // end of loop over subgrids
 
-  float *Prim[NEQ_MHD+NSpecies+NColor];
+  Real *Prim[NEQ_MHD+NSpecies+NColor];
   this->ReturnHydroRKPointers(Prim, false); 
 
   /* RK2 first step */
 
 
-  float *dU[NEQ_MHD+NSpecies+NColor];
+  Real *dU[NEQ_MHD+NSpecies+NColor];
 
   int activesize = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
 
   for (int field = 0; field < NEQ_MHD+NSpecies+NColor; field++)
-    dU[field] = new float[activesize];
+    dU[field] = new Real[activesize];
 
   this->ReturnHydroRKPointers(Prim, true); //##### added! because Hydro3D needs fractions for species
 
-  float MinimumSupportEnergyCoefficient = 0;
+  Real MinimumSupportEnergyCoefficient = 0;
   if (UseMinimumPressureSupport && level == MaximumRefinementLevel)             
     if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL) {
       ENZO_FAIL("Error in grid->SetMinimumSupport");

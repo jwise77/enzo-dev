@@ -25,9 +25,9 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int Star::Accrete(void)
 {
@@ -38,10 +38,10 @@ int Star::Accrete(void)
 
   int dim, i, n, count;
   FLOAT time = CurrentGrid->Time;
-  float dt = CurrentGrid->dtFixed;
-  float this_dt = 0.0;
+  Real dt = CurrentGrid->dtFixed;
+  Real this_dt = 0.0;
   
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, time);
@@ -116,7 +116,7 @@ int Star::Accrete(void)
   naccretions -= n;
   if (naccretions > 0) {
     FLOAT *temp_time = new FLOAT[naccretions];
-    float *temp_rate = new float[naccretions];
+    Real *temp_rate = new Real[naccretions];
     for (i = 0; i < naccretions+n; i++)
       if (accretion_time[i] <= time+dt) {
 	temp_rate[count] = accretion_rate[i];

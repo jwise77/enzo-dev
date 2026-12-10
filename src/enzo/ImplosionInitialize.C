@@ -85,10 +85,10 @@ int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   /* set default parameters */
  
-  float ImplosionVelocity[3]     = {0.0, 0.0, 0.0};   // gas initally at rest
-  float ImplosionBField[3]      = {0.0, 0.0, 0.0};   // no magnetic field
-  float ImplosionPressure        = 1.0;
-  float ImplosionDiamondPressure = 0.14;
+  Real ImplosionVelocity[3]     = {0.0, 0.0, 0.0};   // gas initally at rest
+  Real ImplosionBField[3]      = {0.0, 0.0, 0.0};   // no magnetic field
+  Real ImplosionPressure        = 1.0;
+  Real ImplosionDiamondPressure = 0.14;
   ImplosionDensity               = 1.0;
   ImplosionDiamondDensity        = 0.125;
   ImplosionSubgridLeft           = 0.0;    // start of subgrid(s)
@@ -168,7 +168,7 @@ int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       NumberOfSubgridZones[dim] =
 	nint((ImplosionSubgridRight - ImplosionSubgridLeft)/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	      float(MetaData.TopGridDims[dim])))
+	      Real(MetaData.TopGridDims[dim])))
         *POW(RefineBy, lev + 1);
  
     if (debug)

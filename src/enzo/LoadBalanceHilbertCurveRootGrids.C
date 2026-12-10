@@ -138,7 +138,7 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount,
   char direction;
   int LoadedBlock, UnloadedBlock, WorkDifference;
   int MinWork, MaxWork;
-  float WorkImbalance;
+  Real WorkImbalance;
 
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
     MinWork = 0x7FFFFFFF;
@@ -195,7 +195,7 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount,
 
     MinWork = min(MinWork, ProcessorWork[NumberOfProcessors-1]);
     MaxWork = max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
-    WorkImbalance = float(MaxWork - MinWork) / float(MinWork);
+    WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;
 

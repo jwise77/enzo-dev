@@ -19,26 +19,26 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-int HLL_PLM(float **prim, float **priml, float **primr,
-	    float **species, float **colors,  float **FluxLine, int ActiveSize,
+int HLL_PLM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 	    char direc, int ij, int ik);
-int HLL_PPM(float **prim, float **priml, float **primr,
-	    float **species, float **colors,  float **FluxLine, int ActiveSize,
+int HLL_PPM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 	    char direc, int ij, int ik);
-int HLLC_PLM(float **prim, float **priml, float **primr,
-	     float **species, float **colors,  float **FluxLine, int ActiveSize,
+int HLLC_PLM(Real **prim, Real **priml, Real **primr,
+	     Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 	     char direc, int ij, int ik);
-int LLF_PLM(float **prim, float **priml, float **primr,
-	    float **species, float **colors,  float **FluxLine, int ActiveSize,
+int LLF_PLM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 	    char direc, int ij, int ik);
-int LLF_Zero(float **prim, float **priml, float **primr,
-	    float **species, float **colors,  float **FluxLine, int ActiveSize,
+int LLF_Zero(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 	     char direc, int ij, int ik);
 double ReturnWallTime();
 
-int HydroLine(float **Prim, float **priml, float **primr,
-	      float **species, float **colors, float **FluxLine, int ActiveSize,
-	      float dtdx, char direc, int ij, int ik, int fallback)
+int HydroLine(Real **Prim, Real **priml, Real **primr,
+	      Real **species, Real **colors, Real **FluxLine, int ActiveSize,
+	      Real dtdx, char direc, int ij, int ik, int fallback)
 {
 
 

@@ -24,8 +24,8 @@
 #include "CosmologyParameters.h"
 
 int grid::RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dPIR, int cellindex, 
-			      float tau, FLOAT photonrate, 
-			      FLOAT *excessrate, float geo_correction,
+			      Real tau, FLOAT photonrate, 
+			      FLOAT *excessrate, Real geo_correction,
 			      int kphHMNum, int gammaNum)
 {
 

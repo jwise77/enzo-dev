@@ -15,7 +15,7 @@
 /* Subroutine */ 
 extern "C" int cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, int *npositions, 
 	     int *itype, int *ffield, FLOAT *leftedge, int *dim1, int *dim2, 
-	       int *dim3, float *cellsize, int *imatch1, int *imatch2,
+	       int *dim3, Real *cellsize, int *imatch1, int *imatch2,
 	       int *buffersize)
 {
     /* System generated locals */

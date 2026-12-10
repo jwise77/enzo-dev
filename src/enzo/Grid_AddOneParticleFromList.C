@@ -38,19 +38,19 @@ int grid::AddOneParticleFromList(ParticleEntry *List, const int place)
   PINT *Number;
   int *Type;
   FLOAT *Position[MAX_DIMENSION];
-  float *Velocity[MAX_DIMENSION];
-  float *Mass;
-  float *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+  Real *Velocity[MAX_DIMENSION];
+  Real *Mass;
+  Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 
   Number = new PINT[NumberOfParticles];
   Type = new int[NumberOfParticles];
-  Mass = new float[NumberOfParticles];
+  Mass = new Real[NumberOfParticles];
   for (dim = 0; dim < GridRank; dim++) {
     Position[dim] = new FLOAT[NumberOfParticles];
-    Velocity[dim] = new float[NumberOfParticles];
+    Velocity[dim] = new Real[NumberOfParticles];
   }
   for (i = 0; i < NumberOfParticleAttributes; i++)
-    Attribute[i] = new float[NumberOfParticles];
+    Attribute[i] = new Real[NumberOfParticles];
 
   /* copy old particles to their new home. */
 

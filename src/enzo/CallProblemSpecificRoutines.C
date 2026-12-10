@@ -25,7 +25,7 @@
 //variables  for RandomForcing
 
 int CallProblemSpecificRoutines(TopGridData * MetaData, HierarchyEntry *ThisGrid,
-				int GridNum, float *norm, float TopGridTimeStep, 
+				int GridNum, Real *norm, Real TopGridTimeStep, 
 				int level, int LevelCycleCount[])
 {
 
@@ -44,7 +44,7 @@ int CallProblemSpecificRoutines(TopGridData * MetaData, HierarchyEntry *ThisGrid
     ThisGrid->GridData->AnalyzeTrackPeaks(level, 0);
   if (ProblemType == 27 && debug){
     if (ThisGrid->GridData->ReturnProcessorNumber()==MyProcessorNumber){
-      float AM[3], MeanVelocity[3], DMVelocity[3];
+      Real AM[3], MeanVelocity[3], DMVelocity[3];
       FLOAT Center[] = {0,0,0}, CenterOfMass[3], DMCofM[3];
       ThisGrid->GridData->CalculateAngularMomentum
 	(Center, AM, MeanVelocity, DMVelocity, CenterOfMass, DMCofM);

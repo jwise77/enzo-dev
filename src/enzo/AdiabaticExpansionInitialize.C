@@ -37,11 +37,11 @@
  
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
@@ -75,14 +75,14 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set default parameters */
  
-  float AdiabaticExpansionOmegaBaryonNow     = 1.0;  // standard
-  float AdiabaticExpansionOmegaCDMNow        = 0.0;  // no dark matter
-  float AdiabaticExpansionInitialTemperature = 200;  // degrees K
-  float AdiabaticExpansionInitialUniformBField[MAX_DIMENSION];  // in Gauss
-  float AdiabaticExpansionInitialVelocity    = 100;  // km/s
-	float AdiabaticExpansionInitialCR          = 1.8e-15; // ergs/cm^3
+  Real AdiabaticExpansionOmegaBaryonNow     = 1.0;  // standard
+  Real AdiabaticExpansionOmegaCDMNow        = 0.0;  // no dark matter
+  Real AdiabaticExpansionInitialTemperature = 200;  // degrees K
+  Real AdiabaticExpansionInitialUniformBField[MAX_DIMENSION];  // in Gauss
+  Real AdiabaticExpansionInitialVelocity    = 100;  // km/s
+	Real AdiabaticExpansionInitialCR          = 1.8e-15; // ergs/cm^3
  
-  float InitialVels[MAX_DIMENSION];  // Initialize arrays
+  Real InitialVels[MAX_DIMENSION];  // Initialize arrays
   for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     AdiabaticExpansionInitialUniformBField[dim] = 0.0;
     InitialVels[dim] = 0.0;
@@ -120,7 +120,7 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
  
   /* Get the units so we can convert temperature later. */
  
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1, VelocityUnits=1, PressureUnits=1., MagneticUnits=1., CRUnits=1;
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1, VelocityUnits=1, PressureUnits=1., MagneticUnits=1., CRUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, InitialTimeInCodeUnits) == FAIL) {
@@ -137,7 +137,7 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
 
   /* Put inputs in a form that will be understood by InitializeUniformGrid. */
  
-  float InitialTotalEnergy, InitialGasEnergy;
+  Real InitialTotalEnergy, InitialGasEnergy;
   InitialGasEnergy = AdiabaticExpansionInitialTemperature/TemperatureUnits /
     (Gamma - 1.0);
   if (MultiSpecies == FALSE) InitialGasEnergy /=  DEFAULT_MU;

@@ -25,19 +25,19 @@
  
 // Function prototypes
  
-extern "C" void FORTRAN_NAME(prefort)(float *data, float *work,
+extern "C" void FORTRAN_NAME(prefort)(Real *data, Real *work,
 				      int *dim1, int *dim2, int *dim3,
 				      int *rdim1, int *rdim2, int *rdim3,
 				      int *rank, int *isign);
  
-extern "C" void FORTRAN_NAME(fortfft)(float *data,
+extern "C" void FORTRAN_NAME(fortfft)(Real *data,
                                       int *dim1, int *dim2, int *dim3,
                                       int *ndim, int *isign);
  
  
  
  
-int FastFourierTransformPrepareComplex(float *buffer, int Rank,
+int FastFourierTransformPrepareComplex(Real *buffer, int Rank,
                                        int DimensionReal[],
                                        int Dimension[], int direction, int type)
 {
@@ -75,7 +75,7 @@ int FastFourierTransformPrepareComplex(float *buffer, int Rank,
  
     // Allocate temporary buffer.
  
-    float *tempbuffer = new float[2*size];
+    Real *tempbuffer = new Real[2*size];
  
     // Prepare and carry out transform.
  

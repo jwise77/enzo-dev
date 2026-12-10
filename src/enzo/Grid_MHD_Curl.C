@@ -63,8 +63,8 @@ int grid::MHD_Curl(int * Start, int * End, int Method){
   //Set up physical variables.
   //Note that dtUsed is 1 because dt was moved to the ElectricField, for Flux Correction.
   //It has been left here just in case...
-  float dtUsed = 1;
-  float dTdX[3] = {0,0,0};
+  Real dtUsed = 1;
+  Real dTdX[3] = {0,0,0};
   
   for( dimX=0;dimX<GridRank; dimX++ )
     dTdX[dimX] = (CellWidth[dimX][0] != 0.0) ? (dtUsed/CellWidth[dimX][0]) : 0.0;

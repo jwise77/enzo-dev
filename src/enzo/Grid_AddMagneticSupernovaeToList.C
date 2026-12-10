@@ -27,9 +27,9 @@
 #include "Grid.h"
 #include "hydro_rk/SuperNova.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 void mt_init(unsigned_int seed);
 unsigned_long_int mt_random();
@@ -41,10 +41,10 @@ int grid::AddMagneticSupernovaeToList()
     return SUCCESS;
   }
 
-  float random_u, random_v, random_phi, random_theta, phi_x, phi_y, phi_z;
-  float sn_birthtime, sn_duration, sn_radius, sn_energy, star_birthtime, star_lifetime;
+  Real random_u, random_v, random_phi, random_theta, phi_x, phi_y, phi_z;
+  Real sn_birthtime, sn_duration, sn_radius, sn_energy, star_birthtime, star_lifetime;
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   double  MassUnits;
   if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
                &VelocityUnits, &MassUnits, Time) == FAIL){
@@ -92,8 +92,8 @@ int grid::AddMagneticSupernovaeToList()
 	SuperNova P = SuperNova();
         mt_init((unsigned_int) this->ParticleNumber[star_id]);
 
-	random_u = (float)(mt_random()%32768)/32768.0; // random variable from 0 to 1                               
-        random_v = (float)(mt_random()%32768)/32768.0;
+	random_u = (Real)(mt_random()%32768)/32768.0; // random variable from 0 to 1                               
+        random_v = (Real)(mt_random()%32768)/32768.0;
         random_phi = 2*pi*random_u; // 0 to 2pi                                                                   
         random_theta = acos(2*random_v-1); // 0 to pi                          
 

@@ -140,7 +140,7 @@ int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
       if (Grids[grid1]->GridData != SiblingList.GridList[grid2])
 	Grids[grid1]->GridData->ZeroSolutionUnderSubgrid
 	  (SiblingList.GridList[grid2], ZERO_UNDER_SUBGRID_FIELD,
-	   float(ID+1), FALSE, TRUE);
+	   Real(ID+1), FALSE, TRUE);
     }
 
     /* 

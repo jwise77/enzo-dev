@@ -37,16 +37,16 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, double floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-       float *TemperatureUnits, float *TimeUnits,
-       float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+       Real *TemperatureUnits, Real *TimeUnits,
+       Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int ReadEquilibriumTable(char * name, FLOAT Time);
 
@@ -257,7 +257,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
   delete [] filename_holder;
 
   /* fix wind values wrt units */
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   double MassUnits;
   if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
                &VelocityUnits, &MassUnits, MetaData.Time) == FAIL){
@@ -333,7 +333,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
         MinimumMassForRefinement[i] *=
         (DomainRightEdge[dim]-DomainLeftEdge[dim])/
-        float(MetaData.TopGridDims[dim]);
+        Real(MetaData.TopGridDims[dim]);
     }
 
   /* If requested, refine the grid to the desired level. */
@@ -426,7 +426,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
     Exterior.Prepare(TopGrid.GridData);
 	
     const int MAX_BNDRY_VARS = 6;
-    float InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
+    Real InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
     InflowValue[0] = GalaxySimulationRPSWindDensity;
     InflowValue[1] = GalaxySimulationRPSWindPressure/(Gamma-1.0)/GalaxySimulationRPSWindDensity;
     if (HydroMethod != 2) {
@@ -577,7 +577,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
  // parameters between processors.  If this is not done, things go to pieces!
 
  MPI_Barrier(MPI_COMM_WORLD);
- MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+ MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
  MPI_Bcast(&PointSourceGravityConstant,1,DataType,ROOT_PROCESSOR, MPI_COMM_WORLD);
  MPI_Bcast(&PointSourceGravityCoreRadius,1,DataType,ROOT_PROCESSOR, MPI_COMM_WORLD);
 

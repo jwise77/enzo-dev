@@ -27,7 +27,7 @@
 #include "Star.h"
 
 int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
-				     TopGridData *MetaData, float dtLevelAbove,
+				     TopGridData *MetaData, Real dtLevelAbove,
 				     int level);
 int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
 			    Star *AllStars);
@@ -36,7 +36,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
 int RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], int level,
 			     TopGridData *MetaData, Star *&AllStars,
-			     float dtLevelAbove)
+			     Real dtLevelAbove)
 {
 
   /* Return if this does not concern us */

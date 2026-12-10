@@ -26,8 +26,8 @@
 #include "Grid.h"
  
  
-int grid::CalculateAngularMomentum(FLOAT Center[], float AngularMomentum[],
-				   float MeanVelocity[], float DMVelocity[],
+int grid::CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[],
+				   Real MeanVelocity[], Real DMVelocity[],
 				   FLOAT CenterOfMass[], FLOAT DMCofM[])
 {
  
@@ -38,7 +38,7 @@ int grid::CalculateAngularMomentum(FLOAT Center[], float AngularMomentum[],
  
   /* Declarations */
  
-  float mass, TotalMass = 0;
+  Real mass, TotalMass = 0;
   FLOAT xpos, ypos, zpos;
   int dim, i, j, k, index;
  
@@ -69,7 +69,7 @@ int grid::CalculateAngularMomentum(FLOAT Center[], float AngularMomentum[],
  
     /* Loop over grid. */
  
-    float vel[] = {0, 0, 0};
+    Real vel[] = {0, 0, 0};
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       zpos = Center[2] - (CellLeftEdge[2][k] + 0.5*CellWidth[2][k]);
       for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -125,7 +125,7 @@ int grid::CalculateAngularMomentum(FLOAT Center[], float AngularMomentum[],
  
   /* Compute Particle mean velocity */
  
-  float DMMass;
+  Real DMMass;
   for (dim = 0; dim < GridRank; dim++) {
     DMVelocity[dim] = DMCofM[dim] = DMMass = 0;
     for (i = 0; i < NumberOfParticles; i++) {

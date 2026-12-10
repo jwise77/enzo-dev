@@ -27,23 +27,23 @@
 #include "phys_constants.h"
  
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
 
 int grid::CosmoIonizationInitializeGrid(int NumChemicals,
-					float VxConstant, 
-					float VyConstant, 
-					float VzConstant, 
-					float IEConstant, 
-					float EgConstant, 
-					float HydrogenMassFraction,
-					float InitialFractionHII, 
-					float InitialFractionHeII, 
-					float InitialFractionHeIII, 
-					float OmegaBaryonNow,
+					Real VxConstant, 
+					Real VyConstant, 
+					Real VzConstant, 
+					Real IEConstant, 
+					Real EgConstant, 
+					Real HydrogenMassFraction,
+					Real InitialFractionHII, 
+					Real InitialFractionHeII, 
+					Real InitialFractionHeIII, 
+					Real OmegaBaryonNow,
 					int local)
 {
 #ifdef TRANSFER
@@ -106,7 +106,7 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
 
   // Get various units
   double MassUnits=1;
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
@@ -131,18 +131,18 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
  
     // set field data
     int i;
-    float TEConstant = (IEConstant + 0.5*(VxConstant*VxConstant + 
+    Real TEConstant = (IEConstant + 0.5*(VxConstant*VxConstant + 
 					  VyConstant*VyConstant + 
 					  VzConstant*VzConstant));
-    float rhoConstant = OmegaBaryonNow/OmegaMatterNow*DensityUnits;
-    float HIIConstant = rhoConstant*InitialFractionHII*HydrogenMassFraction;
-    float HIConstant = rhoConstant*HydrogenMassFraction - HIIConstant;
-    float HeIIConstant = rhoConstant*InitialFractionHeII*(1.0-HydrogenMassFraction);
-    float HeIIIConstant = rhoConstant*InitialFractionHeIII*(1.0-HydrogenMassFraction);
-    float HeIConstant = (1.0-HydrogenMassFraction)*rhoConstant - HeIIConstant - HeIIIConstant;
-    float DeConstant = HIIConstant + 0.25*HeIIConstant + 0.5*HeIIIConstant;
-    float eUnits = VelocityUnits*VelocityUnits;
-    float EUnits = DensityUnits*eUnits;
+    Real rhoConstant = OmegaBaryonNow/OmegaMatterNow*DensityUnits;
+    Real HIIConstant = rhoConstant*InitialFractionHII*HydrogenMassFraction;
+    Real HIConstant = rhoConstant*HydrogenMassFraction - HIIConstant;
+    Real HeIIConstant = rhoConstant*InitialFractionHeII*(1.0-HydrogenMassFraction);
+    Real HeIIIConstant = rhoConstant*InitialFractionHeIII*(1.0-HydrogenMassFraction);
+    Real HeIConstant = (1.0-HydrogenMassFraction)*rhoConstant - HeIIConstant - HeIIIConstant;
+    Real DeConstant = HIIConstant + 0.25*HeIIConstant + 0.5*HeIIIConstant;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real EUnits = DensityUnits*eUnits;
     // initialize constant fields
     for (i=0; i<size; i++) {
       BaryonField[TENum][i]    = TEConstant/eUnits;

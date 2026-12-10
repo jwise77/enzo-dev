@@ -68,8 +68,8 @@ int grid::FlagCellsToBeRefinedBySecondDerivative()
  
   /* allocate a temporary second derivative and normalization field. */
  
-  float *TopBuffer = new float[size];
-  float *BottomBuffer = new float[size];
+  Real *TopBuffer = new Real[size];
+  Real *BottomBuffer = new Real[size];
  
   /* some problems do not need to check all the fields, in particular
      the velocity components */
@@ -82,7 +82,7 @@ int grid::FlagCellsToBeRefinedBySecondDerivative()
   }
 
   bool doField=false;
-  float MinimumSecondDerivativeForRefinementThis;
+  Real MinimumSecondDerivativeForRefinementThis;
   int Offsets[3];
   for (dim=0; dim<GridRank; dim++)
     Offsets[dim] = 1;

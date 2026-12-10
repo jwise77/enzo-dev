@@ -27,7 +27,7 @@
 
 
 
-int gFLDProblem::LocRHS(EnzoVector *locrhs, float time, EnzoVector *u) 
+int gFLDProblem::LocRHS(EnzoVector *locrhs, Real time, EnzoVector *u) 
 {
 //   if (debug)  printf("Entering gFLDProblem::LocRHS routine\n");
 
@@ -51,9 +51,9 @@ int gFLDProblem::LocRHS(EnzoVector *locrhs, float time, EnzoVector *u)
     ENZO_FAIL("LocRHS error: x2 vector sizes do not match");
 
   // extract fluid energy, radiation energy and chemistry arrays
-  float *Er = u->GetData(0);
-  float *ec = u->GetData(1);
-  float *n_HI = NULL, *n_HeI = NULL, *n_HeII = NULL;
+  Real *Er = u->GetData(0);
+  Real *ec = u->GetData(1);
+  Real *n_HI = NULL, *n_HeI = NULL, *n_HeII = NULL;
   if (Nchem == 0) {
     n_HI   = NULL;
     n_HeI  = NULL;
@@ -83,9 +83,9 @@ int gFLDProblem::LocRHS(EnzoVector *locrhs, float time, EnzoVector *u)
     ENZO_FAIL("LocRHS: Error in Opacity routine");
 
   // compute local rhs source terms over domain
-  float *src_E = extsrc->GetData(0);
-  float *src_e = extsrc->GetData(1);
-  float *src_HI = NULL, *src_HeI = NULL, *src_HeII = NULL;
+  Real *src_E = extsrc->GetData(0);
+  Real *src_e = extsrc->GetData(1);
+  Real *src_HI = NULL, *src_HeI = NULL, *src_HeII = NULL;
   if (Nchem == 0) {
     src_HI   = NULL;
     src_HeI  = NULL;
@@ -124,9 +124,9 @@ int gFLDProblem::LocRHS(EnzoVector *locrhs, float time, EnzoVector *u)
     ENZO_FAIL("LocRHS: Error in ChemistrySource routine");
 
   //    set pointers to the rhs vectors
-  float *rhs_E = locrhs->GetData(0);
-  float *rhs_e = locrhs->GetData(1);
-  float *rhs_HI = NULL, *rhs_HeI = NULL, *rhs_HeII = NULL;
+  Real *rhs_E = locrhs->GetData(0);
+  Real *rhs_e = locrhs->GetData(1);
+  Real *rhs_HI = NULL, *rhs_HeI = NULL, *rhs_HeII = NULL;
   if (Nchem == 0) {
     rhs_HI   = NULL;                        // no chemistry case
     rhs_HeI  = NULL;

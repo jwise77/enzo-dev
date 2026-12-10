@@ -51,7 +51,7 @@ int grid::Group_WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_nam
   /* Compute coefficient factors for linear interpolation in time.
      Note: interp = coef1*Old + coef2*New. */
  
-  float coef1 = 0, coef2 = 1;
+  Real coef1 = 0, coef2 = 1;
   if (Time != WriteTime) {
     if (Time <= OldTime) {
       ENZO_FAIL("WGI: fields are at the same time or worse.\n");
@@ -64,11 +64,11 @@ int grid::Group_WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_nam
  
   /* Interpolate grid to given time and save old variables. */
  
-  float *SavedBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
+  Real *SavedBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
   if (coef2 != 1 && MyProcessorNumber == ProcessorNumber)
     for (field = 0; field < NumberOfBaryonFields; field++) {
       SavedBaryonField[field] = BaryonField[field];
-      BaryonField[field] = new float[size];
+      BaryonField[field] = new Real[size];
       for (i = 0; i < size; i++)
 	BaryonField[field][i] = coef1*OldBaryonField[field][i] +
 	                        coef2*SavedBaryonField[field][i];
@@ -76,7 +76,7 @@ int grid::Group_WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_nam
  
   /* Move particles to given time. */
  
-  float TimeDifference = WriteTime - Time;
+  Real TimeDifference = WriteTime - Time;
   if (this->UpdateParticlePosition(TimeDifference) == FAIL) {
     ENZO_FAIL("Error in grid->UpdateParticlePosition.\n");
   }

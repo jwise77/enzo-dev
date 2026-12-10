@@ -71,7 +71,7 @@ int ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData,
     /* Determine whether EvolvePhotons will be called this timestep */
 
     FLOAT GridTime = LevelArray[ThisLevel]->GridData->ReturnTime();
-    float dt = LevelArray[ThisLevel]->GridData->ReturnTimeStep();
+    Real dt = LevelArray[ThisLevel]->GridData->ReturnTimeStep();
     if ((GridTime+dt > PhotonTime && LevelArray[ThisLevel+1] == NULL)
 	|| MetaData->FirstTimestepAfterRestart)
       CallEvolvePhotons = true;

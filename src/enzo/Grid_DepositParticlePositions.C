@@ -39,19 +39,19 @@
  
 extern "C" void PFORTRAN_NAME(cic_deposit)(FLOAT *posx, FLOAT *posy,
 			FLOAT *posz, int *ndim, int *npositions,
-                        float *densfield, float *field, FLOAT *leftedge,
-			int *dim1, int *dim2, int *dim3, float *cellsize,
-					   float *cloudsize);
+                        Real *densfield, Real *field, FLOAT *leftedge,
+			int *dim1, int *dim2, int *dim3, Real *cellsize,
+					   Real *cloudsize);
 extern "C" void PFORTRAN_NAME(ngp_deposit)(FLOAT *posx, FLOAT *posy,
 			FLOAT *posz, int *ndim, int *npositions,
-                        float *densfield, float *field, FLOAT *leftedge,
-		        int *dim1, int *dim2, int *dim3, float *cellsize);
+                        Real *densfield, Real *field, FLOAT *leftedge,
+		        int *dim1, int *dim2, int *dim3, Real *cellsize);
  
 extern "C" void PFORTRAN_NAME(smooth_deposit)(FLOAT *posx, FLOAT *posy,
 			FLOAT *posz, int *ndim, int *npositions,
-                        float *densfield, float *field, FLOAT *leftedge,
-                        int *dim1, int *dim2, int *dim3, float *cellsize,
-			float *rsmooth);
+                        Real *densfield, Real *field, FLOAT *leftedge,
+                        int *dim1, int *dim2, int *dim3, Real *cellsize,
+			Real *rsmooth);
 
 #ifdef USE_MPI
 int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, 
@@ -63,7 +63,7 @@ double ReturnWallTime(void);
 /* This controls the maximum particle mass which will be deposited in
    the MASS_FLAGGING_FIELD.  Only set in Grid_SetFlaggingField. */
  
-float DepositParticleMaximumParticleMass = 0;
+Real DepositParticleMaximumParticleMass = 0;
  
 int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
 				   int DepositField)
@@ -87,12 +87,12 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
   int Dimension[] = {1,1,1};
   int OriginalDimension[] = {1,1,1};
   long_int Offset[] = {0,0,0};
-  float MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
+  Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
   FLOAT CellSize, CloudSize;
-  float *ParticleMassPointerSink = NULL;
-  float TimeDifference = 0;
+  Real *ParticleMassPointerSink = NULL;
+  Real TimeDifference = 0;
   FLOAT LeftEdge[MAX_DIMENSION], OriginalLeftEdge[MAX_DIMENSION];
-  float *DepositFieldPointer = NULL, *OriginalDepositFieldPointer = NULL;
+  Real *DepositFieldPointer = NULL, *OriginalDepositFieldPointer = NULL;
 
   /* 1) GravitatingMassField. */
  
@@ -199,7 +199,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
       DepositFieldPointer = 
 	CommunicationReceiveBuffer[CommunicationReceiveIndex];
     else {
-      DepositFieldPointer = new float[size];
+      DepositFieldPointer = new Real[size];
       if (MyProcessorNumber == ProcessorNumber)
 	for (i = 0; i < size; i++)
 	  DepositFieldPointer[i] = 0;
@@ -229,7 +229,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
  
       /* Find the difference in resolution between this grid and TargetGrid. */
  
-      float RefinementFactors[MAX_DIMENSION];
+      Real RefinementFactors[MAX_DIMENSION];
       this->ComputeRefinementFactorsFloat(TargetGrid, RefinementFactors);
  
       /* Compute the implied difference in 'mass' between particles in this
@@ -249,7 +249,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
     if (MassFactor != 1.0 || 
 	((StarParticleCreation == (1 << SINK_PARTICLE)) && 
 	 SmoothField == TRUE)) {
-      ParticleMassTemp = new float[NumberOfParticles];
+      ParticleMassTemp = new Real[NumberOfParticles];
       for (i = 0; i < NumberOfParticles; i++)
 	ParticleMassTemp[i] = ParticleMass[i]*MassFactor;
       ParticleMassPointer = ParticleMassTemp;
@@ -282,8 +282,8 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
       Will need to come back to this to optionally add smoothing.
 
     */
-    float FCellSize = (float)CellSize;
-    float FCloudSize = (float)CloudSize;
+    Real FCellSize = (Real)CellSize;
+    Real FCloudSize = (Real)CloudSize;
     /* If using sink particles, then create a second field of unsmoothed sink particles
        (since we don't want sink particles smoothed -- they are stellar sized). */
 
@@ -291,7 +291,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
          but they will have to be added if needed. */
     if ((this->ReturnNumberOfStarParticles() > 0) && 
 	(StarParticleCreation == (1 << SINK_PARTICLE)) && SmoothField == TRUE) {
-      ParticleMassPointerSink = new float[NumberOfParticles];
+      ParticleMassPointerSink = new Real[NumberOfParticles];
       for (i = 0; i < NumberOfParticles; i++) {
 	if (ParticleType[i] == PARTICLE_TYPE_STAR) {
 	  ParticleMassPointerSink[i] = ParticleMassPointer[i];
@@ -368,7 +368,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
         ActiveParticlePosition[dim] = new FLOAT[NumberOfActiveParticles];
       this->GetActiveParticlePosition(ActiveParticlePosition);
       
-      float* ActiveParticleMassPointer = new float[NumberOfActiveParticles];
+      Real* ActiveParticleMassPointer = new Real[NumberOfActiveParticles];
       for (i = 0; i < NumberOfActiveParticles; i++) {
         if ((MassFactor != 1.0) || (SmoothField == TRUE))
           ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass()*MassFactor;
@@ -425,7 +425,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
     }
 
     MPI_Status status;
-    MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
     MPI_Arg Count = size;
     MPI_Arg Source = ProcessorNumber;
     MPI_Arg Dest = TargetGrid->ProcessorNumber;

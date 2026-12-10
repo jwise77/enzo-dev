@@ -55,15 +55,15 @@ void my_exit(int status);
 // function prototypes
  
 int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
-                  int EndIndex[], int BufferOffset[], float *buffer,
+                  int EndIndex[], int BufferOffset[], Real *buffer,
                   inits_type **tempbuffer, int Part, int Npart);
  
 int grid::TurbulenceSimulationInitializeGrid(
-                          float TurbulenceSimulationInitialDensity,
-              float TurbulenceSimulationInitialDensityPerturbationAmplitude,
-                          float TurbulenceSimulationInitialTemperature,
-                          float TurbulenceSimulationInitialPressure,
-                          float TurbulenceSimulationInitialMagneticField[],
+                          Real TurbulenceSimulationInitialDensity,
+              Real TurbulenceSimulationInitialDensityPerturbationAmplitude,
+                          Real TurbulenceSimulationInitialTemperature,
+                          Real TurbulenceSimulationInitialPressure,
+                          Real TurbulenceSimulationInitialMagneticField[],
                           char *TurbulenceSimulationMagneticNames[],
                           char *TurbulenceSimulationDensityName,
                           char *TurbulenceSimulationTotalEnergyName,
@@ -201,7 +201,7 @@ int grid::TurbulenceSimulationInitializeGrid(
   if (RandomForcing == TRUE && ReadData == TRUE)
       for (int dim = 0; dim < GridRank; dim++)
         if (RandomForcingField[dim] == NULL)
-          RandomForcingField[dim] = new float[size];
+          RandomForcingField[dim] = new Real[size];
  
   /* Read the density field. */
  
@@ -335,7 +335,7 @@ int grid::TurbulenceSimulationInitializeGrid(
 
     for (i = 0; i < size; i++){
       BaryonField[DensNum][i] *= 1 + TurbulenceSimulationInitialDensityPerturbationAmplitude*
-          ( (float)rand()/(float)(RAND_MAX)   - 0.5 );
+          ( (Real)rand()/(Real)(RAND_MAX)   - 0.5 );
     }
 
     if( UseMHD ){
@@ -351,7 +351,7 @@ int grid::TurbulenceSimulationInitializeGrid(
     }
     if( UseMHDCT == TRUE && TurbulenceSimulationMagneticNames[0] == NULL ){
       for(int field=0;field<3;field++){
-        MagneticField[field] = new float[MagneticSize[field]];
+        MagneticField[field] = new Real[MagneticSize[field]];
         for(i=0;i<MagneticSize[field];i++)
           MagneticField[field][i]=TurbulenceSimulationInitialMagneticField[field];
       }//field

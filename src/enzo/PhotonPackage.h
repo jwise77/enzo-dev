@@ -22,19 +22,19 @@ public:
   PhotonPackageEntry *NextPackage; // Next Link
   PhotonPackageEntry *PreviousPackage; // Previous Link
   SuperSourceEntry *CurrentSource;  // Currently used (super)source  
-  float Photons;                // number of photons in package
+  Real Photons;                // number of photons in package
   int   Type;                   // 0 = HI, 1=HeI, 2=HeII, 3=H2I_LW, 4=Xray
-  float Energy;                 // Mean energy of photons in this package [eV]
+  Real Energy;                 // Mean energy of photons in this package [eV]
   double CrossSection; // Cross-section of absorber [cm^2]
   FLOAT EmissionTimeInterval;   // Time over which package was emitted
   FLOAT EmissionTime;           // Time when package was emitted
   FLOAT CurrentTime;            // Current Time
   FLOAT Radius;                 // Distance travelled
-  float ColumnDensity;          // Column Density (for shielding functions)
+  Real ColumnDensity;          // Column Density (for shielding functions)
   long level;                   // level in HEALPIX terminology
   int64_t ipix;                 // pixel in HEALPIX terminology
   FLOAT SourcePosition[3];      // Position where package was emitted
-  float SourcePositionDiff;     // Radius at which it was radiated (0 = pt src)
+  Real SourcePositionDiff;     // Radius at which it was radiated (0 = pt src)
 
   /* CONSTRUCTOR AND DESTRUCTOR */
 

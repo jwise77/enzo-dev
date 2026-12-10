@@ -29,12 +29,12 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
-	     int EndIndex[], int BufferOffset[], float *buffer,
+	     int EndIndex[], int BufferOffset[], Real *buffer,
 	     inits_type **tempbuffer, int Part, int Npart);
 
 int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
@@ -50,14 +50,14 @@ int grid::CosmologyInitializeParticles(
 		   char *CosmologySimulationParticleTypeName,
 		   char *CosmologySimulationParticleVelocityNames[],
 		   char *CosmologySimulationParticleDisplacementNames[],
-		   float CosmologySimulationOmegaBaryonNow,
+		   Real CosmologySimulationOmegaBaryonNow,
 		   int *Offset, int level)
 {
 
   int dim, i, j, k, index;
   bool OneComponentPerFile;
 
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -145,7 +145,7 @@ int grid::CosmologyInitializeParticles(
   */
 
   float32 vfact;
-  float disp_factor;
+  Real disp_factor;
   hid_t grp_id = H5Gopen(file_id,"/");
   err |= readAttribute(grp_id, H5T_NATIVE_FLOAT, "vfact", &vfact);
   H5Gclose(grp_id);
@@ -159,8 +159,8 @@ int grid::CosmologyInitializeParticles(
   /* Read in velocities, compute particle positions (with
      displacements), store velocities, and then clean up. */
 
-  float *temp_vel[MAX_DIMENSION];
-  float *mass = NULL;
+  Real *temp_vel[MAX_DIMENSION];
+  Real *mass = NULL;
   int  *types = NULL;
   inits_type *tempbuffer = NULL;
   int *int_tempbuffer = NULL;
@@ -178,9 +178,9 @@ int grid::CosmologyInitializeParticles(
       ENZO_VFAIL("Error reading particle velocity field {}.\n", dim)
       }
     } // ENDELSE OneComponentPerFile
-    temp_vel[dim] = new float[size];
+    temp_vel[dim] = new Real[size];
     for (i = 0; i < size; i++)
-      temp_vel[dim][i] = (float) tempbuffer[i];
+      temp_vel[dim][i] = (Real) tempbuffer[i];
   }
 
   if (CosmologySimulationParticleMassName != NULL) {
@@ -189,9 +189,9 @@ int grid::CosmologyInitializeParticles(
 		 NULL, &tempbuffer, 0, 1) == FAIL) {
       ENZO_FAIL("Error reading particle mass.\n");
     }
-    mass = new float[size];
+    mass = new Real[size];
     for (i = 0; i < size; i++)
-      mass[i] = (float) tempbuffer[i];
+      mass[i] = (Real) tempbuffer[i];
   } // ENDIF read masses
 
   

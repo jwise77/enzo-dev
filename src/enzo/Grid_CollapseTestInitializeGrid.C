@@ -31,11 +31,11 @@
 
 /********************* PROTOTYPES *********************/
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-float gasdev();
+Real gasdev();
 
 // Used to compute Bonner-Ebert density profile
 double BE(double r);
@@ -46,55 +46,55 @@ double Ang(double a1, double a2, double R, double r);
 double Maxwellian(double c_tilda, double vel_unit, double mu, double gamma);
 double ERF(double x);
 
-int ComputeRadialVelocity(float density, double mass, float r_init, 
+int ComputeRadialVelocity(Real density, double mass, Real r_init, 
 			  double VelocityUnits, double LengthUnits,
-			  float dm_velrot_corr, double radius_vr[], double Vr[], 
+			  Real dm_velrot_corr, double radius_vr[], double Vr[], 
 			  double exterior_rho[], int Npts);
 
 /*******************************************************/
 
 static int CollapseTestParticleCount = 0;
 
-static float CosmologySimulationOmegaBaryonNow       = 0.0463;
-static float CollapseTestInitialMetallicity = 1e-6;
-static float SphereColour = 1e-6;
+static Real CosmologySimulationOmegaBaryonNow       = 0.0463;
+static Real CollapseTestInitialMetallicity = 1e-6;
+static Real SphereColour = 1e-6;
 
 int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 				     FLOAT SphereRadius[MAX_SPHERES],
 				     FLOAT SphereCoreRadius[MAX_SPHERES],
-				     float SphereDensity[MAX_SPHERES],
-				     float SphereTemperature[MAX_SPHERES],
-				     float SphereMetallicity[MAX_SPHERES],
+				     Real SphereDensity[MAX_SPHERES],
+				     Real SphereTemperature[MAX_SPHERES],
+				     Real SphereMetallicity[MAX_SPHERES],
 				     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-				     float SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-				     float SphereFracKeplerianRot[MAX_SPHERES],
-				     float SphereTurbulence[MAX_SPHERES],
-				     float SphereDispersion[MAX_SPHERES],
-				     float SphereCutOff[MAX_SPHERES],
-				     float SphereAng1[MAX_SPHERES],
-				     float SphereAng2[MAX_SPHERES],
+				     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
+				     Real SphereFracKeplerianRot[MAX_SPHERES],
+				     Real SphereTurbulence[MAX_SPHERES],
+				     Real SphereDispersion[MAX_SPHERES],
+				     Real SphereCutOff[MAX_SPHERES],
+				     Real SphereAng1[MAX_SPHERES],
+				     Real SphereAng2[MAX_SPHERES],
 				     int   SphereNumShells[MAX_SPHERES],
 				     int   SphereType[MAX_SPHERES],
 				     int   SphereConstantPressure[MAX_SPHERES],
 				     int   SphereSmoothSurface[MAX_SPHERES],
-				     float SphereSmoothRadius[MAX_SPHERES],
-				     float SphereHII[MAX_SPHERES],
-				     float SphereHeII[MAX_SPHERES],
-				     float SphereHeIII[MAX_SPHERES],
-				     float SphereH2I[MAX_SPHERES],
+				     Real SphereSmoothRadius[MAX_SPHERES],
+				     Real SphereHII[MAX_SPHERES],
+				     Real SphereHeII[MAX_SPHERES],
+				     Real SphereHeIII[MAX_SPHERES],
+				     Real SphereH2I[MAX_SPHERES],
 				     int   SphereUseParticles,
-				     float ParticleMeanDensity,
-				     float UniformVelocity[MAX_DIMENSION],
+				     Real ParticleMeanDensity,
+				     Real UniformVelocity[MAX_DIMENSION],
 				     int   SphereUseColour,
 				     int   SphereUseMetals,
-				     float InitialTemperature, 
-				     float InitialDensity, int level,
-				     float CollapseTestInitialFractionHII, 
-				     float CollapseTestInitialFractionHeII,
-				     float CollapseTestInitialFractionHeIII, 
-				     float CollapseTestInitialFractionHM,
-				     float CollapseTestInitialFractionH2I, 
-				     float CollapseTestInitialFractionH2II)
+				     Real InitialTemperature, 
+				     Real InitialDensity, int level,
+				     Real CollapseTestInitialFractionHII, 
+				     Real CollapseTestInitialFractionHeII,
+				     Real CollapseTestInitialFractionHeIII, 
+				     Real CollapseTestInitialFractionHM,
+				     Real CollapseTestInitialFractionH2I, 
+				     Real CollapseTestInitialFractionH2II)
 {
   /* declarations */
 
@@ -102,7 +102,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
   int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
     HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0,
     MetalNum = 0;
-  float xdist,ydist,zdist;
+  Real xdist,ydist,zdist;
 
   /* create fields */
 
@@ -153,7 +153,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
   /* Set various units. */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
     VelocityUnits, CriticalDensity = 1, BoxLength = 1, mu = 0.6;
 
   FLOAT a, dadt, ExpansionFactor = 1;
@@ -178,7 +178,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
      dispersion. */
 
 #define NFW_POINTS 500
-  float NFWMass[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1,
+  Real NFWMass[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1,
     NFWDensity[NFW_POINTS], NFWSigma[NFW_POINTS], m200;
   FLOAT NFWRadius[NFW_POINTS];
   double dpdr = 0, dpdr_old;
@@ -187,7 +187,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
   NFWPressure[0] = 1.0 * kboltz * InitialTemperature / (mu * mh);
   FILE *fptr = fopen("NFWProfile.out", "w");
   for (i = 0; i < NFW_POINTS; i++) {
-    NFWRadius[i] = SphereRadius[sphere]*POW(10, -3*(float(i)/NFW_POINTS));
+    NFWRadius[i] = SphereRadius[sphere]*POW(10, -3*(Real(i)/NFW_POINTS));
     x1 = NFWRadius[i]/SphereCoreRadius[sphere];
     NFWDensity[i] = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));
     NFWMass[i] = 4.0*pi*SphereDensity[sphere]*
@@ -203,7 +203,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 	0.5*(dpdr+dpdr_old)*(NFWRadius[i]-NFWRadius[i-1])*BoxLength*Mpc_cm;
     NFWTemp[i] = NFWPressure[i]*mu*mh/(kboltz*NFWDensity[i]); // in K
     NFWSigma[i] = sqrt(kboltz * NFWTemp[i] / (mu * mh));  // in cm/s
-    float mean_overdensity = 3.0*SphereDensity[sphere] / (x1*x1*x1) *
+    Real mean_overdensity = 3.0*SphereDensity[sphere] / (x1*x1*x1) *
       (log(1.0+x1) - x1/(x1+1.0));
     enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]), NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i], mean_overdensity);
     if (mean_overdensity > 200 && m200 == 0)
@@ -221,7 +221,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
     /* Set densities */
 
-    float BaryonMeanDensity, ParticleCount = 0;
+    Real BaryonMeanDensity, ParticleCount = 0;
     switch (SphereUseParticles) {
     case 1:
       BaryonMeanDensity = CosmologySimulationOmegaBaryonNow / OmegaMatterNow;
@@ -272,25 +272,25 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
     /* Loop over the mesh. */
 
-    float density, dens1 = 0.0, Velocity[MAX_DIMENSION], DiskVelocity[MAX_DIMENSION] = {0.0, 0.0, 0.0}, temperature, temp1, sigma, sigma1, colour, weight, a = 0.0, DMVelocity[MAX_DIMENSION], metallicity, outer_radius;
+    Real density, dens1 = 0.0, Velocity[MAX_DIMENSION], DiskVelocity[MAX_DIMENSION] = {0.0, 0.0, 0.0}, temperature, temp1, sigma, sigma1, colour, weight, a = 0.0, DMVelocity[MAX_DIMENSION], metallicity, outer_radius;
     FLOAT r, rcyl, x, y = 0, z = 0;
     int n = 0, ibin;
 
     double SphereRotationalPeriod[MAX_SPHERES];
     double VelocityKep = 0;
     double RotVelocity[MAX_DIMENSION];
-    float  DMRotVelocityCorrection = 1, GasRotVelocityCorrection = 1;
+    Real  DMRotVelocityCorrection = 1, GasRotVelocityCorrection = 1;
     double VelocitySound[MAX_SPHERES];
     double SphereMass = 0.0, SphereCoreMass = 0.0, SphereCoreDens = 0.0;
     double Scale_Factor[MAX_SPHERES];
     double term1, term2;
     double radius_vr[NR], vr[NR], exterior_rho[NR], radial_velocity;
-    float sin_deltaDisk[MAX_SPHERES];
+    Real sin_deltaDisk[MAX_SPHERES];
     double SchwarzschildRadius = 0.0, CavityRadius = 0.0, InnerDensity = 0.0,
       InnerTemperature = 0.0, ThickenTransitionRadius = 0.0, BHMass = 0.0,
       ScaleHeight = 0.0, InnerScaleHeight = 0.0;
     double MidplaneDensity, MidplaneTemperature;
-    float HII_Fraction, HeII_Fraction, HeIII_Fraction, H2I_Fraction;
+    Real HII_Fraction, HeII_Fraction, HeIII_Fraction, H2I_Fraction;
 
     /* Pre-compute cloud properties before looping over mesh */
 
@@ -697,7 +697,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
 		  //		float vel = sqrt(PointSourceGravityConstant/drad)/drad;
 
-		  float accel = PointSourceGravityConstant;
+		  Real accel = PointSourceGravityConstant;
 		  if (PointSourceGravity == 1)
 		    accel = PointSourceGravityConstant/
 		      (POW(drad,3) + POW(PointSourceGravityCoreRadius, 3));
@@ -707,7 +707,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 		      POW(drad, 3);
 		  }
 		
-		  float vel = sqrt(accel);
+		  Real vel = sqrt(accel);
 		
 		  /* Compute velocty: L x r_perp. */
 
@@ -842,7 +842,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 	    if (SphereSmoothSurface[sphere] == TRUE && 
 		r < SphereSmoothRadius[sphere]*SphereRadius[sphere] &&
 		    r > SphereRadius[sphere]) {
-	      float ramp = 1.0 - 1.0 * tanh((3.0/(SphereSmoothRadius[sphere]-1.0))*
+	      Real ramp = 1.0 - 1.0 * tanh((3.0/(SphereSmoothRadius[sphere]-1.0))*
 					    (r/SphereRadius[sphere] - 1.0));
 	      ramp = max(ramp, 1.0/density);
 	      density *= ramp;
@@ -877,13 +877,13 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
 	    if (MultiSpecies > 1) {
 	      BaryonField[HMNum][n] = CollapseTestInitialFractionHM *
-		BaryonField[HIINum][n]* POW(temperature,float(0.88));
+		BaryonField[HIINum][n]* POW(temperature,Real(0.88));
 	      BaryonField[H2IINum][n] = CollapseTestInitialFractionH2II *
-		2.0*BaryonField[HIINum][n]* POW(temperature,float(1.8));
+		2.0*BaryonField[HIINum][n]* POW(temperature,Real(1.8));
 	      if (ComovingCoordinates)
 		BaryonField[H2INum][n] = H2I_Fraction *
 		  BaryonField[0][n]*CoolData.HydrogenFractionByMass*POW(301.0,5.1)*
-		  POW(OmegaMatterNow, float(1.5))/
+		  POW(OmegaMatterNow, Real(1.5))/
 		  (OmegaMatterNow*BaryonMeanDensity)/
 		  //	      CosmologySimulationOmegaBaryonNow/
 		  HubbleConstantNow*2.0;
@@ -952,11 +952,11 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 	    if (i >= GridStartIndex[0] && i <= GridEndIndex[0] &&
 		j >= GridStartIndex[1] && j <= GridEndIndex[1] &&
 		k >= GridStartIndex[2] && k <= GridEndIndex[2]  ) {
-	      ParticleCount += density/POW(float(RefineBy), GridRank*level);
+	      ParticleCount += density/POW(Real(RefineBy), GridRank*level);
 	      while (ParticleCount > 1) {
 		if (SetupLoopCount > 0) {
 		  ParticleMass[npart] = ParticleMeanDensity*
-		    POW(float(RefineBy), GridRank*level);
+		    POW(Real(RefineBy), GridRank*level);
 		  ParticleNumber[npart] = CollapseTestParticleCount++;
 		  ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
 
@@ -1012,15 +1012,15 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
    variance (adapted from Numerical Recipes). */
 
 static int gasdev_iset = 0;
-static float gasdev_gset;
+static Real gasdev_gset;
 
-float gasdev()
+Real gasdev()
 {
-  float v1 = 0.0, v2 = 0.0, r = 0, fac, gasdev_ret;
+  Real v1 = 0.0, v2 = 0.0, r = 0, fac, gasdev_ret;
   if (gasdev_iset == 0) {
     while (r >= 1 || r == 0) {
-      v1 = 2.0*float(rand())/(float(RAND_MAX)) - 1.0;
-      v2 = 2.0*float(rand())/(float(RAND_MAX)) - 1.0;
+      v1 = 2.0*Real(rand())/(Real(RAND_MAX)) - 1.0;
+      v2 = 2.0*Real(rand())/(Real(RAND_MAX)) - 1.0;
       r = v1*v1 + v2*v2;
     }
     fac = sqrt(-2.0*log(r)/r);
@@ -1088,20 +1088,20 @@ double ERF(double x)
     (x - POW(x,3)/3.0 + POW(x,5)/10.0 - POW(x,7)/42.0 + POW(x,9)/216.0);
 }
 
-int ComputeRadialVelocity(float density, double mass, float r_init, 
+int ComputeRadialVelocity(Real density, double mass, Real r_init, 
 			  double VelocityUnits, double LengthUnits,
-			  float dm_rotvel_corr, double radius_vr[], double Vr[], 
+			  Real dm_rotvel_corr, double radius_vr[], double Vr[], 
 			  double exterior_rho[], int Npts)
 {
 
-  const float theta0 = 0.5*pi, theta1 = 1.9*pi;
-  const float delta_i = 0.5;
-  float dtheta, delta_t[NTHETA], Theta[NTHETA], Lambda[NTHETA], Chi;
-  float beta[NTHETA], little_d[NTHETA];
-  float local_Vr[NTHETA], local_radius[NTHETA], local_rho[NTHETA], vmax, Vl;
-  float t_init, t_i, r_i, dr;
-  float z_vir, t_vir;
-  float t_ta, rho_ci, r_ta_now;
+  const Real theta0 = 0.5*pi, theta1 = 1.9*pi;
+  const Real delta_i = 0.5;
+  Real dtheta, delta_t[NTHETA], Theta[NTHETA], Lambda[NTHETA], Chi;
+  Real beta[NTHETA], little_d[NTHETA];
+  Real local_Vr[NTHETA], local_radius[NTHETA], local_rho[NTHETA], vmax, Vl;
+  Real t_init, t_i, r_i, dr;
+  Real z_vir, t_vir;
+  Real t_ta, rho_ci, r_ta_now;
   int i, n, iinit = 0, i_boundary = 0, ithis = 0;
 
   dtheta = (theta1 - theta0) / (NTHETA-1.0);

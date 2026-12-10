@@ -25,10 +25,10 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
@@ -84,9 +84,9 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
   int RefineAtStart   = TRUE;
   int UseParticles    = FALSE,
     UseGas = TRUE;
-  float MediumTemperature = 1000, MediumDensity = 1.0;
+  Real MediumTemperature = 1000, MediumDensity = 1.0;
   int   GalaxyType[MAX_SPHERES];
-  float HaloDensity[MAX_SPHERES],
+  Real HaloDensity[MAX_SPHERES],
     HaloTemperature[MAX_SPHERES],
     HaloVelocity[MAX_SPHERES][MAX_DIMENSION],
     HaloSpin[MAX_SPHERES],
@@ -101,7 +101,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
     HaloPosition[MAX_SPHERES][MAX_DIMENSION],
     DiskRadius[MAX_SPHERES],
     DiskHeight[MAX_SPHERES];
-  float HaloMagneticField = 0.0;
+  Real HaloMagneticField = 0.0;
 
   for (sphere = 0; sphere < MAX_SPHERES; sphere++) {
     HaloRadius[sphere]     = 1.0;
@@ -164,11 +164,11 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
 
   } // end input from parameter file
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, 1);
-  float MagneticUnits = sqrt(DensityUnits*4.0*M_PI)*VelocityUnits;
-  float PressureUnits = DensityUnits*pow(VelocityUnits,2);
+  Real MagneticUnits = sqrt(DensityUnits*4.0*M_PI)*VelocityUnits;
+  Real PressureUnits = DensityUnits*pow(VelocityUnits,2);
 
   enzo::print("denu={:g}, velu={:g}, timeu={:g}, tempu={:g}, lenu={:g}, bu={:g}, presu={:g}\n", DensityUnits, VelocityUnits, TimeUnits, TemperatureUnits, LengthUnits, MagneticUnits, PressureUnits);
 
@@ -225,7 +225,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (int dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	float(MetaData.TopGridDims[dim]);
+	Real(MetaData.TopGridDims[dim]);
   }
 
   /* If requested, refine the grid to the desired level. */

@@ -44,21 +44,21 @@
 // Function prototypes
  
 void MHDCTSetupFieldLabels();
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 void PrintMemoryUsage(const char *str);
 int InitializeRateData(FLOAT Time);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 
 // Cosmology Parameters (that need to be shared)
  
-static float CosmologySimulationOmegaBaryonNow       = 1.0;  // standard
-static float CosmologySimulationOmegaCDMNow          = 0.0;  // no dark matter
-static float CosmologySimulationInitialTemperature   = FLOAT_UNDEFINED;
+static Real CosmologySimulationOmegaBaryonNow       = 1.0;  // standard
+static Real CosmologySimulationOmegaCDMNow          = 0.0;  // no dark matter
+static Real CosmologySimulationInitialTemperature   = FLOAT_UNDEFINED;
  
 static char *CosmologySimulationDensityName          = NULL;
 static char *CosmologySimulationTotalEnergyName      = NULL;
@@ -75,25 +75,25 @@ static char *CosmologySimulationParticleDisplacementNames[MAX_DIMENSION];
 
 static int   CosmologySimulationSubgridsAreStatic    = TRUE;
  
-static float CosmologySimulationInitialFractionHII   = 1.2e-5;
-static float CosmologySimulationInitialFractionHeII  = 1.0e-14;
-static float CosmologySimulationInitialFractionHeIII = 1.0e-17;
-static float CosmologySimulationInitialFractionHM    = 2.0e-9;
-static float CosmologySimulationInitialFractionH2I   = 2.0e-20;
-static float CosmologySimulationInitialFractionH2II  = 3.0e-14;
-static float CosmologySimulationInitialFractionMetal = 1.0e-10;
-static float CosmologySimulationInitialFractionMetalIa = 1.0e-12;
+static Real CosmologySimulationInitialFractionHII   = 1.2e-5;
+static Real CosmologySimulationInitialFractionHeII  = 1.0e-14;
+static Real CosmologySimulationInitialFractionHeIII = 1.0e-17;
+static Real CosmologySimulationInitialFractionHM    = 2.0e-9;
+static Real CosmologySimulationInitialFractionH2I   = 2.0e-20;
+static Real CosmologySimulationInitialFractionH2II  = 3.0e-14;
+static Real CosmologySimulationInitialFractionMetal = 1.0e-10;
+static Real CosmologySimulationInitialFractionMetalIa = 1.0e-12;
 static int   CosmologySimulationUseMetallicityField  = FALSE;
  
 static int CosmologySimulationManuallySetParticleMassRatio = FALSE;
-static float CosmologySimulationManualParticleMassRatio = 1.0;
+static Real CosmologySimulationManualParticleMassRatio = 1.0;
 
 static int   CosmologySimulationCalculatePositions   = FALSE; 
 
-static float CosmologySimulationInitialUniformBField[MAX_DIMENSION];  // in proper Gauss
+static Real CosmologySimulationInitialUniformBField[MAX_DIMENSION];  // in proper Gauss
 
 #ifdef TRANSFER
-static float RadHydroInitialRadiationEnergy = 1.0e-32;
+static Real RadHydroInitialRadiationEnergy = 1.0e-32;
 #endif
 
 #define MAX_INITIAL_GRIDS 10
@@ -378,7 +378,7 @@ int CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
     CosmologySimulationInitialTemperature = 550.0 *
       POW((1.0 + InitialRedshift)/(1.0 + 200), 2);
  /* Convert from Gauss */
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1, VelocityUnits=1, PressureUnits=1., MagneticUnits=1.;
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1, VelocityUnits=1, PressureUnits=1., MagneticUnits=1.;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, InitialTimeInCodeUnits) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
@@ -697,7 +697,7 @@ int CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
 	MinimumMassForRefinement[i] *=
 	  (DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	  float(MetaData.TopGridDims[dim]);
+	  Real(MetaData.TopGridDims[dim]);
     }
   }
  
@@ -881,7 +881,7 @@ int CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
     enzo::print(Outfptr, "CosmologySimulationInitialFractionMetalIa = {:g}\n", CosmologySimulationInitialFractionMetalIa);
     enzo::print(Outfptr, "CosmologySimulationUseMetallicityField  = {}\n\n", CosmologySimulationUseMetallicityField);
 
-    float CSBField[MAX_DIMENSION];  // in proper Gauss
+    Real CSBField[MAX_DIMENSION];  // in proper Gauss
     for (int dim = 0; dim < MAX_DIMENSION; dim++) 
       CSBField[dim] = CosmologySimulationInitialUniformBField[dim] * MagneticUnits;
     enzo::print(Outfptr, "CosmologySimulationInitialUniformBField = ");

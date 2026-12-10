@@ -28,12 +28,12 @@
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-int grid::ShearingBoxStratifiedInitializeGrid(float ThermalMagneticRatio, float fraction, float ShearingGeometry, int InitialMagneticFieldConfiguration)
+int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, int InitialMagneticFieldConfiguration)
 {
 
   
@@ -88,24 +88,24 @@ int grid::ShearingBoxStratifiedInitializeGrid(float ThermalMagneticRatio, float 
 
   int i,j,k; 
   int n=0; 
-  float eint, v2;
+  Real eint, v2;
 
-  float rhou, lenu, tempu, tu, velu;
+  Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
-  float PressureUnits = rhou*pow(velu,2);
+  Real PressureUnits = rhou*pow(velu,2);
 
   
-  float magnitude=AngularVelocity*fraction;
-  float rho=1.0;
+  Real magnitude=AngularVelocity*fraction;
+  Real rho=1.0;
 
-  float c_s=1e-3;
+  Real c_s=1e-3;
  
-  float lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
-  float lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
-  float lengthz=DomainRightEdge[2]-DomainLeftEdge[2];
+  Real lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
+  Real lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
+  Real lengthz=DomainRightEdge[2]-DomainLeftEdge[2];
 
-  float h, cs, dpdrho, dpde, pressure;
-  float bunit=sqrt(4.0*pi*rhou*velu*velu);
+  Real h, cs, dpdrho, dpde, pressure;
+  Real bunit=sqrt(4.0*pi*rhou*velu*velu);
 
   FLOAT x,y,z;
 
@@ -127,7 +127,7 @@ int grid::ShearingBoxStratifiedInitializeGrid(float ThermalMagneticRatio, float 
 	}
 	
 
-	float xVel[3] ={0,0,0};
+	Real xVel[3] ={0,0,0};
 
 	if (ShearingBoxProblemType == 0){
 	  if (x*x+y*y+z*z<0.25*ShearingGeometry*ShearingGeometry){
@@ -150,10 +150,10 @@ int grid::ShearingBoxStratifiedInitializeGrid(float ThermalMagneticRatio, float 
 	  
 	}
 
-	float rhoActual=BaryonField[iden ][n];
+	Real rhoActual=BaryonField[iden ][n];
 	pressure=c_s*c_s*rhoActual/Gamma;
-	float realpressure=pressure*PressureUnits;  
-	float InitialBField=sqrt((8*pi*realpressure/(ThermalMagneticRatio)))/bunit;
+	Real realpressure=pressure*PressureUnits;  
+	Real InitialBField=sqrt((8*pi*realpressure/(ThermalMagneticRatio)))/bunit;
 
 	eint=0.0;
 	

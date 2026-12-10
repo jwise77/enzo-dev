@@ -24,9 +24,9 @@
 #include "phys_constants.h"
  
 /* function prototypes */
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
 int InitializeEquilibriumCoolData(FLOAT Time)
@@ -35,7 +35,7 @@ int InitializeEquilibriumCoolData(FLOAT Time)
   /* Declarations. */
  
   FLOAT a = 1, dadt;
-  float temp = 0.0, dummy = 0.0;
+  Real temp = 0.0, dummy = 0.0;
  
   /* Set relevant CoolData parameters. */
  
@@ -57,7 +57,7 @@ int InitializeEquilibriumCoolData(FLOAT Time)
   CoolData.NumberOfTemperatureBins = 0;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     if (line[0] != '#') CoolData.NumberOfTemperatureBins++;
-  CoolData.EquilibriumRate = new float[CoolData.NumberOfTemperatureBins];
+  CoolData.EquilibriumRate = new Real[CoolData.NumberOfTemperatureBins];
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     if (line[0] != '#')
@@ -81,7 +81,7 @@ int InitializeEquilibriumCoolData(FLOAT Time)
  
   /* If using cosmology, compute the expansion factor and get units. */
  
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -140,14 +140,14 @@ int InitializeEquilibriumCoolData(FLOAT Time)
     for (index = 0; index < CoolData.NumberOfTemperatureBins; index++)
       enzo::print(fptr, "{:g} {:g}\n", log10(CoolData.TemperatureStart) +
        (log10(CoolData.TemperatureEnd)-
-        log10(CoolData.TemperatureStart)) * float(index)/
-       float(CoolData.NumberOfTemperatureBins-1), CoolData.EquilibriumRate[index]);
+        log10(CoolData.TemperatureStart)) * Real(index)/
+       Real(CoolData.NumberOfTemperatureBins-1), CoolData.EquilibriumRate[index]);
     fclose(fptr);
   } // end rootgrid if
 
   }else if( RadiativeCoolingModel == 3){
       CoolData.NumberOfTemperatureBins = 2;
-      CoolData.EquilibriumRate = new float[CoolData.NumberOfTemperatureBins];
+      CoolData.EquilibriumRate = new Real[CoolData.NumberOfTemperatureBins];
       CoolData.TemperatureEnd = 1e4  ;
       CoolData.TemperatureStart = 18;
   }

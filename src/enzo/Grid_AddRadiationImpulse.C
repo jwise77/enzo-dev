@@ -26,16 +26,16 @@
 #include "phys_constants.h"
 
 int FindField(int f, int farray[], int n);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::AddRadiationImpulse(int field, double Luminosity, double sigma, 
 			      FLOAT BirthTime, FLOAT* pos)
 {
 
   int i, j, k, index, dim, FieldNum;
-  float kdiss_r2;
+  Real kdiss_r2;
   FLOAT delx, dely, delz, DomainWidth[MAX_DIMENSION];
   FLOAT innerFront, outerFront;
   double radius2;
@@ -48,7 +48,7 @@ int grid::AddRadiationImpulse(int field, double Luminosity, double sigma,
 
   /* If using cosmology, get units. */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, 
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, 
     TimeUnits;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -61,9 +61,9 @@ int grid::AddRadiationImpulse(int field, double Luminosity, double sigma,
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
   // Dilution factor (prevent breaking in the rate solver near the star)
-  float dilutionRadius = 10.0 * pc_cm / (double) LengthUnits;
-  float dilRadius2 = dilutionRadius * dilutionRadius;
-  float LightTravelDist = TimeUnits * clight / LengthUnits;
+  Real dilutionRadius = 10.0 * pc_cm / (double) LengthUnits;
+  Real dilRadius2 = dilutionRadius * dilutionRadius;
+  Real LightTravelDist = TimeUnits * clight / LengthUnits;
 
   // Determine the inner and outer radiation fronts
   innerFront = 0;
@@ -72,7 +72,7 @@ int grid::AddRadiationImpulse(int field, double Luminosity, double sigma,
   /* Loop over cells */
 
   index = 0;
-  kdiss_r2 = (float) (Luminosity * sigma / (4.0 * pi));
+  kdiss_r2 = (Real) (Luminosity * sigma / (4.0 * pi));
   for (k = 0; k < GridDimension[2]; k++) {
     delz = fabs(CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - pos[2]);
     delz = min(delz, DomainWidth[2]-delz);

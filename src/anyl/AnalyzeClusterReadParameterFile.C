@@ -47,7 +47,7 @@ int AnalyzeClusterReadParameterFile(char *filename, int &NumberOfCenters,
     //    float MaxExpansionRate = 1;
   }  
 
-  float BoxSize = 1;
+  Real BoxSize = 1;
 
   if (ComovingCoordinates)
     BoxSize = ComovingBoxSize/HubbleConstantNow;

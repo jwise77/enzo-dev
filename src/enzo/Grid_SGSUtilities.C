@@ -73,14 +73,14 @@ int grid::SGSUtil_FilterFields() {
 
     for (int m = 0; m < NumFilteredFields; m++)
         if (FilteredFields[m] == NULL) {
-            FilteredFields[m] = new float[size];
+            FilteredFields[m] = new Real[size];
             for (int o = 0; o < size; o++)
                 FilteredFields[m][o] = 0.;
         }
 
     int N = SGSFilterStencil/2;
     int igrid, ifilter;
-    float totalWeight;
+    Real totalWeight;
 
     for (int k = StartIndex[2]; k <= EndIndex[2]; k++) {
       for (int j = StartIndex[1]; j <= EndIndex[1]; j++) {
@@ -133,7 +133,7 @@ int grid::SGSUtil_FilterFields() {
  * field (components given by field1, field2, and field3).
  * The result is stored in the Jac array.
  */
-int grid::SGSUtil_ComputeJacobian(float *Jac[][MAX_DIMENSION],float *field1,float* field2,float* field3) {
+int grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION],Real *field1,Real* field2,Real* field3) {
     if (ProcessorNumber != MyProcessorNumber) {
         return SUCCESS;
     }
@@ -154,7 +154,7 @@ int grid::SGSUtil_ComputeJacobian(float *Jac[][MAX_DIMENSION],float *field1,floa
     for (int m = 0; m < MAX_DIMENSION; m++) 
         for (int n = 0; n < MAX_DIMENSION; n++) {
             if (Jac[m][n] == NULL) {
-                Jac[m][n] = new float[size];
+                Jac[m][n] = new Real[size];
                 for (int o = 0; o < size; o++)
                     Jac[m][n][o] = 0.;
             }
@@ -162,9 +162,9 @@ int grid::SGSUtil_ComputeJacobian(float *Jac[][MAX_DIMENSION],float *field1,floa
 
 
     int igrid, ip1, im1, jp1, jm1, kp1, km1;
-    float facX = 1. / (2. * CellWidth[0][0]);
-    float facY = 1. / (2. * CellWidth[1][0]);
-    float facZ = 1. / (2. * CellWidth[2][0]);
+    Real facX = 1. / (2. * CellWidth[0][0]);
+    Real facY = 1. / (2. * CellWidth[1][0]);
+    Real facZ = 1. / (2. * CellWidth[2][0]);
 
     for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
         for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
@@ -236,7 +236,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
 
     for (int m = 0; m < 6; m++) {
         if (FltrhoUU[m] == NULL) {
-            FltrhoUU[m] = new float[size];
+            FltrhoUU[m] = new Real[size];
             for (int o = 0; o < size; o++)
                 FltrhoUU[m][o] = 0.;
         }
@@ -245,14 +245,14 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
     if (UseMHD) {
       for (int m = 0; m < 6; m++) {
           if (FltBB[m] == NULL) {
-              FltBB[m] = new float[size];
+              FltBB[m] = new Real[size];
               for (int o = 0; o < size; o++)
                   FltBB[m][o] = 0.;
           }
       }
       for (int m = 0; m < 3; m++) {
           if (FltUB[m] == NULL) {
-              FltUB[m] = new float[size];
+              FltUB[m] = new Real[size];
               for (int o = 0; o < size; o++)
                   FltUB[m][o] = 0.;
           }
@@ -261,7 +261,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
 
     int N = SGSFilterStencil/2;
     int igrid, ifilter;
-    float totalWeight;
+    Real totalWeight;
 
     /* this is !highly! inefficient, just making sure it's working */
     for (int k = StartIndex[2]; k <= EndIndex[2]; k++) {

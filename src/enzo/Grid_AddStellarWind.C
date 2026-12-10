@@ -25,9 +25,9 @@
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int grid::AddStellarWind()
 {
@@ -43,7 +43,7 @@ int grid::AddStellarWind()
   int i, j, k;
   Mu = 0.6;
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
     TimeUnits = 1.0, VelocityUnits = 1.0;
   double MassUnits=1.0 ;
 

@@ -27,15 +27,15 @@
 
 /* function prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int FindField(int field, int farray[], int numfields);
 
 
 int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], 
-			     float SphereRadius,
+			     Real SphereRadius,
 			     FLOAT MeanVelocity[MAX_DIMENSION][3],
 			     int NumberOfBins,
 			     FLOAT ProfileRadius[], 
@@ -77,7 +77,7 @@ int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION],
   /* Find the units if we are using comoving coordinates. */
 
   FLOAT DensityConversion = 1, VelocityConversion = 1;
-  float DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
         TemperatureUnits = 1; 
   FLOAT a = 1, dadt;
 
@@ -160,22 +160,22 @@ int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   /* Calculate cooling time */
 
-  float *cooling_time = NULL;
+  Real *cooling_time = NULL;
   if (RadiativeCooling) {
-    cooling_time = new float[size];
+    cooling_time = new Real[size];
     this->ComputeCoolingTime(cooling_time);
   }
 
   /* Compute the temperature. */
 
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   this->ComputeTemperatureField(temperature);
 
   /* If requested, compute emissivity field. */
 
-  float *xray_emissivity = NULL;
+  Real *xray_emissivity = NULL;
   if (parameters->XrayTableFileName != NULL) {
-    xray_emissivity = new float[size];
+    xray_emissivity = new Real[size];
     if (this->ComputeXrayEmissivity(temperature, xray_emissivity,
 				    parameters->XrayLowerCutoffkeV,
 				    parameters->XrayUpperCutoffkeV,
@@ -267,13 +267,13 @@ int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION],
 	            free-free only   [new:  10^44 erg/s] */
 
 #ifdef OLD_WAY
-	      float xray = sqrt(temperature[index]) * gas_mass * 
+	      Real xray = sqrt(temperature[index]) * gas_mass * 
 				BaryonField[DensNum][index]*DensityConversion;
 	      ProfileWeight[n][3] += CellVolume;
 	      if (ProfileName[3] == NULL) 
 		ProfileName[3] = "x-ray_lum ((Ms/Mpc^3)^2*K^0.5)";
 #else /* OLD_WAY */
-	      float xray;
+	      Real xray;
 	      if (xray_emissivity == NULL) {
 		xray = xray_const1 * BaryonField[DensNum][index] *
 		  BaryonField[DensNum][index] * sqrt(temperature[index]);
@@ -312,7 +312,7 @@ int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION],
 	      /* 5) mass-weighted entropy. */
 
 	      ProfileValue[n][5] += temperature[index]/
-		pow(BaryonField[DensNum][index], float(Gamma-1.0)) * gas_mass;
+		pow(BaryonField[DensNum][index], Real(Gamma-1.0)) * gas_mass;
 	      ProfileWeight[n][5] += gas_mass;
 	      if (ProfileName[5] == NULL) ProfileName[5] = "S_gas";
 
@@ -599,7 +599,7 @@ int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION],
       for (n = 0; n < NumberOfBins; n++)
 	if (radius2 <= ProfileRadius[n+1]*ProfileRadius[n+1]) {
 
-	  float part_mass = ParticleMass[i]*DensityConversion*CellVolume;
+	  Real part_mass = ParticleMass[i]*DensityConversion*CellVolume;
 
 	  if (part_mass == 0)
 	    break;

@@ -25,7 +25,7 @@
 #include "Grid.h"
 #include "EOS.h"
 
-int grid::UpdatePrim(float **dU, float c1, float c2)
+int grid::UpdatePrim(Real **dU, Real c1, Real c2)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
@@ -41,8 +41,8 @@ int grid::UpdatePrim(float **dU, float c1, float c2)
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
   }
 
-  float *D = NULL, *sum = NULL;
-  float SmallX = 1e-20;
+  Real *D = NULL, *sum = NULL;
+  Real SmallX = 1e-20;
 
   /*
   if ( (NSpecies+NColor) > 0) {
@@ -57,16 +57,16 @@ int grid::UpdatePrim(float **dU, float c1, float c2)
 
   // ORIGINAL
   if ( (NSpecies+NColor) > 0) {
-    D = new float[activesize];
-    sum = new float[activesize];
+    D = new Real[activesize];
+    sum = new Real[activesize];
     for (i = 0; i < activesize; i++) {
       D[i] = 0.0;
       sum[i] = 0.0;
     }
   }
 
-  float *Prim[NEQ_HYDRO+NSpecies+NColor];
-  float *OldPrim[NEQ_HYDRO+NSpecies+NColor];
+  Real *Prim[NEQ_HYDRO+NSpecies+NColor];
+  Real *OldPrim[NEQ_HYDRO+NSpecies+NColor];
   this->ReturnHydroRKPointers(Prim, false);         //##### species in Prim[] are already fractions fractionalized in Grid_RK2_[12]Step -> ReturnHydroRKPointer, thus no need for ReturnMassFraction
   this->ReturnOldHydroRKPointers(OldPrim, false);   //##### whereas species in OldPrim[] are not
 
@@ -189,7 +189,7 @@ int grid::UpdatePrim(float **dU, float c1, float c2)
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
-  float rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old, eint_old = 0.0, rho, vx, vy, vz, etot, Tau, eint = 0.0, p = 0.0, v2, D_new, S1_new, S2_new, S3_new, Tau_new, h, cs, dpdrho, dpde, Eint_new = 0.0;
+  Real rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old, eint_old = 0.0, rho, vx, vy, vz, etot, Tau, eint = 0.0, p = 0.0, v2, D_new, S1_new, S2_new, S3_new, Tau_new, h, cs, dpdrho, dpde, Eint_new = 0.0;
 
   n = 0;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -264,7 +264,7 @@ int grid::UpdatePrim(float **dU, float c1, float c2)
 
 
 	if (etot < 0 && EOSType == 0) {
-	  float v2_old = vx_old*vx_old + vy_old*vy_old + vz_old*vz_old;
+	  Real v2_old = vx_old*vx_old + vy_old*vy_old + vz_old*vz_old;
 	  enzo::print("UpdatePrim: tau < 0. etot_old={:g}, etot={:g}, etot_new={:g}, v2={:g}, v2old={:g}, dU[iTau] = {}\n", Tau_old/rho_old, Tau/rho, Tau_new/D_new, v2, v2_old, enzo::full_prec(dU[iEtot][n]*CellWidth[0][0]/dtFixed));
 	  enzo::print("rho_new={:g}, rho={:g}, rho_old={:g}\n", D_new, rho, rho_old);
 	  enzo::print("i={}, j={}, k={}\n", i, j, k);
@@ -284,9 +284,9 @@ int grid::UpdatePrim(float **dU, float c1, float c2)
 	if (DualEnergyFormalism) {
 	  v2 = vx*vx + vy*vy + vz*vz;
 	  eint = Eint_new/D_new;
-	  float eint_du = eint;
-	  float eint1 = etot - 0.5*v2;
-          float emin = SmallT/(Mu*(Gamma-1.0));
+	  Real eint_du = eint;
+	  Real eint1 = etot - 0.5*v2;
+          Real emin = SmallT/(Mu*(Gamma-1.0));
 	  //float emin = 4.0*0.48999*D_new*pow(CellWidth[0][0],2)/(Gamma*(Gamma-1.0));
 
 	  if (eint1 > 0) {

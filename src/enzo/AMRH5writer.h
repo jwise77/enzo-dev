@@ -50,7 +50,7 @@ class AMRHDF5Writer
 		const int        cycle,
 		const double     time,
 		const double     redshift,
-		const float      root_dx,
+		const Real      root_dx,
 		const int        overwrite,
 		const int        writeTimeFile,
 		const int        nFields,

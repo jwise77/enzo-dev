@@ -47,7 +47,7 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
 
   int i, dim, idim, level;
   LevelHierarchyEntry *Temp;
-  float MinParticleMass, dx;
+  Real MinParticleMass, dx;
   int MaximumStaticRegionLevel = 0;
 
   /* First find the highest resolution particle in the whole

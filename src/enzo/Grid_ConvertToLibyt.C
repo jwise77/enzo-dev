@@ -30,7 +30,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits, float *TemperatureUnits, float *TimeUnits, float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
 
 /* Note that previously we allowed WriteTime to be supplied and we do not now */
 void grid::ConvertToLibyt(int LocalGridID, int GlobalGridID, int ParentID, int level, yt_grid &GridInfo)
@@ -52,7 +52,7 @@ void grid::ConvertToLibyt(int LocalGridID, int GlobalGridID, int ParentID, int l
      * In here, we'll happily do whatever we're told.
      *
      * */
-    float cell_width[MAX_DIMENSION] = {1.0, 1.0, 1.0};
+    Real cell_width[MAX_DIMENSION] = {1.0, 1.0, 1.0};
     for (int i = 0; i < MAX_DIMENSION; i++) {
         GridInfo.grid_dimensions[i] = (this->GridEndIndex[i]) - (this->GridStartIndex[i]) + 1; // this is active dimension
         GridInfo.left_edge[i] = this->GridLeftEdge[i];
@@ -102,10 +102,10 @@ void grid::ConvertToLibyt(int LocalGridID, int GlobalGridID, int ParentID, int l
     }
 
     long grid_size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-    float *temp_field = new float[grid_size];
-    float *cooling_time_field = new float[grid_size];
+    Real *temp_field = new Real[grid_size];
+    Real *cooling_time_field = new Real[grid_size];
 
-    float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
+    Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, this->Time);
 
     if (this->ComputeTemperatureField(temp_field) == SUCCESS) {
@@ -124,7 +124,7 @@ void grid::ConvertToLibyt(int LocalGridID, int GlobalGridID, int ParentID, int l
     /* par_count_list can take multiple particle types */
     if (this->ReturnNumberOfParticles() > 0) {
         // Get real particle mass
-        float *particle_mass = new float [this->ReturnNumberOfParticles()];
+        Real *particle_mass = new Real [this->ReturnNumberOfParticles()];
         for (int i = 0; i < this->ReturnNumberOfParticles(); i++) {
             particle_mass[i] = this->ParticleMass[i] * cell_width[0] * cell_width[1] * cell_width[2];
         }

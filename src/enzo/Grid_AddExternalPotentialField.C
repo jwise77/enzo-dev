@@ -27,11 +27,11 @@
 
 #define GINDEX(i1,i2,i3) (((i3)*GravitatingMassFieldDimension[1]+(i2))*GravitatingMassFieldDimension[0]+(i1))
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-       	      float *TemperatureUnits, float *TimeUnits,
-       	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+       	      Real *TemperatureUnits, Real *TimeUnits,
+       	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::AddExternalPotentialField(float *potential)
+int grid::AddExternalPotentialField(Real *potential)
 {
 
   /* Return if this grid is not on this processor. */
@@ -48,7 +48,7 @@ int grid::AddExternalPotentialField(float *potential)
 
   /* Get unit conversions */
 
-  float DensityUnits = 1 , LengthUnits = 1, TemperatureUnits, 
+  Real DensityUnits = 1 , LengthUnits = 1, TemperatureUnits, 
     TimeUnits = 1, VelocityUnits = 1, PotentialUnits = 1;
   double MassUnits = 1;
 
@@ -60,18 +60,18 @@ int grid::AddExternalPotentialField(float *potential)
    for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
      
      if (GridRank > 2) 
-       zpos = GravitatingMassFieldLeftEdge[2] + (float(k)+0.5)*GravitatingMassFieldCellSize -
+       zpos = GravitatingMassFieldLeftEdge[2] + (Real(k)+0.5)*GravitatingMassFieldCellSize -
 	 ExternalGravityPosition[2];
  
      for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
 	
       if (GridRank > 1) 
-	ypos = GravitatingMassFieldLeftEdge[1] + (float(j)+0.5)*GravitatingMassFieldCellSize -
+	ypos = GravitatingMassFieldLeftEdge[1] + (Real(j)+0.5)*GravitatingMassFieldCellSize -
 	  ExternalGravityPosition[1];
        
       for (i = 0; i < GravitatingMassFieldDimension[0]; i++) {
 
-	xpos = GravitatingMassFieldLeftEdge[0] + (float(i)+0.5)*GravitatingMassFieldCellSize -
+	xpos = GravitatingMassFieldLeftEdge[0] + (Real(i)+0.5)*GravitatingMassFieldCellSize -
 	  ExternalGravityPosition[0];
 	
 	if (ExternalGravity == 10) {
@@ -80,7 +80,7 @@ int grid::AddExternalPotentialField(float *potential)
 	     ExternalGravityConstant is the circular velocity in code units
 	     ExternalGravityRadius is radius of inner region where velocity drops to zero, in code units */
 
-	  float q = 0.7; // controls shape of potential, see B+T
+	  Real q = 0.7; // controls shape of potential, see B+T
 	 	  
 	  /* 0.5 kpc for Tasker&Tan disk model */
 	  rcore = ExternalGravityRadius*LengthUnits; // [cm]
@@ -113,7 +113,7 @@ int grid::AddExternalPotentialField(float *potential)
 
 	}
 
-	potential[GINDEX(i,j,k)] = float(ExternalPotential/PotentialUnits); 
+	potential[GINDEX(i,j,k)] = Real(ExternalPotential/PotentialUnits); 
 
       }
     }

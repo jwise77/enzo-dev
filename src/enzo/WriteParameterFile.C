@@ -32,13 +32,13 @@
 /* function prototypes */
  
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 int  CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime);
 int  WriteUnits(FILE *fptr);
-int  GetUnits(float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MAssUnits, FLOAT Time);
+int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MAssUnits, FLOAT Time);
 void get_uuid(char *buffer);
 #ifdef TRANSFER
 int RadiativeTransferWriteParameters(FILE *fptr);
@@ -51,14 +51,14 @@ int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID,
 int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
 {
  
-  MustRefineParticlesMinimumMass *= POW(1/(float(MetaData.TopGridDims[0])
-				       *POW(float(RefineBy), float(MustRefineParticlesRefineToLevel))),3);
+  MustRefineParticlesMinimumMass *= POW(1/(Real(MetaData.TopGridDims[0])
+				       *POW(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
 
   int dim;
  
   /* Compute Units. */
  
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
     VelocityUnits = 1;
   double MassUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -66,7 +66,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
     ENZO_FAIL("Error in GetUnits.\n");
   }
  
-  float rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, presu = 1.0;
+  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, presu = 1.0;
   double massu = 1.0;
   if (UsePhysicalUnit) {
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, &massu, MetaData.Time);
@@ -1045,8 +1045,8 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
 
   }
 
-  MustRefineParticlesMinimumMass /= POW(1/(float(MetaData.TopGridDims[0])
-				       *POW(float(RefineBy), float(MustRefineParticlesRefineToLevel))),3);
+  MustRefineParticlesMinimumMass /= POW(1/(Real(MetaData.TopGridDims[0])
+				       *POW(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
   //MHDCT variables
   enzo::print(fptr, "MHDCTSlopeLimiter          = {}\n", MHDCTSlopeLimiter);
   enzo::print(fptr, "MHDCTDualEnergyMethod          = {}\n", MHDCTDualEnergyMethod);

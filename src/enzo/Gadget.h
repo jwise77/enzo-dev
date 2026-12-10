@@ -40,21 +40,21 @@
 
 #endif  /* #ifndef __Gadget_h_ */
 
-extern float *BetaH0, *BetaHep, *Betaff;
-extern float *AlphaHp, *AlphaHep, *Alphad, *AlphaHepp;
-extern float *GammaeH0, *GammaeHe0, *GammaeHep;
-extern float nH0, nHp, nHep, nHe0, nHepp;
-extern float bH0, bHep, bff, aHp, aHep, aHepp, ad, geH0, geHe0, geHep;
-extern float J_UV, gJH0, gJHep, gJHe0, epsH0, epsHep, epsHe0;
-extern float a0, planck, ev, e0_H, e0_He, e0_Hep;
-extern float Tmin,Tmax,deltaT;
-extern float nHcgs, XH;
-extern float yhelium;
-extern float ne;
-extern float DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input;
-extern float inlogz[TABLESIZE];
-extern float gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
-extern float eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
+extern Real *BetaH0, *BetaHep, *Betaff;
+extern Real *AlphaHp, *AlphaHep, *Alphad, *AlphaHepp;
+extern Real *GammaeH0, *GammaeHe0, *GammaeHep;
+extern Real nH0, nHp, nHep, nHe0, nHepp;
+extern Real bH0, bHep, bff, aHp, aHep, aHepp, ad, geH0, geHe0, geHep;
+extern Real J_UV, gJH0, gJHep, gJHe0, epsH0, epsHep, epsHe0;
+extern Real a0, planck, ev, e0_H, e0_He, e0_Hep;
+extern Real Tmin,Tmax,deltaT;
+extern Real nHcgs, XH;
+extern Real yhelium;
+extern Real ne;
+extern Real DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input;
+extern Real inlogz[TABLESIZE];
+extern Real gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
+extern Real eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
 extern int nheattab;		/* length of table */
-extern float ethmin;		/* minimum internal energy for neutral gas */
-extern float mhboltz;		/* hydrogen mass over Boltzmann constant */
+extern Real ethmin;		/* minimum internal energy for neutral gas */
+extern Real mhboltz;		/* hydrogen mass over Boltzmann constant */

@@ -22,7 +22,7 @@
 FLOAT myageint(FLOAT a)
 {
   FLOAT a2 = a * a;
-  float OmegaCurvatureNow = 1 - OmegaMatterNow -
+  Real OmegaCurvatureNow = 1 - OmegaMatterNow -
     OmegaLambdaNow - OmegaRadiationNow;
   return POW(((OmegaMatterNow / a) + (OmegaRadiationNow / a2) +
               (OmegaLambdaNow * a2) + OmegaCurvatureNow), -0.5);

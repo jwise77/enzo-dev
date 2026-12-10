@@ -27,18 +27,18 @@
 
 
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits, 
-	     float *TemperatureUnits, float *TimeUnits, 
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+	     Real *TemperatureUnits, Real *TimeUnits, 
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::FSMultiSourceInitializeGrid(float DensityConstant, 
-				      float VxConstant, 
-				      float VyConstant, 
-				      float VzConstant, 
-				      float TEConstant, 
-				      float RadConstant, 
+int grid::FSMultiSourceInitializeGrid(Real DensityConstant, 
+				      Real VxConstant, 
+				      Real VyConstant, 
+				      Real VzConstant, 
+				      Real TEConstant, 
+				      Real RadConstant, 
 				      int   local)
 {
 #ifdef TRANSFER
@@ -70,7 +70,7 @@ int grid::FSMultiSourceInitializeGrid(float DensityConstant,
 
   // Get various units
   double MassUnits = 1.0;
-  float DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, 
+  Real DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, 
     TimeUnits=1.0, VelocityUnits=1.0;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
@@ -97,8 +97,8 @@ int grid::FSMultiSourceInitializeGrid(float DensityConstant,
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
     int i;
-    float eUnits = VelocityUnits*VelocityUnits;
-    float rUnits = DensityUnits*eUnits;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real rUnits = DensityUnits*eUnits;
     for (i=0; i<size; i++) {
       BaryonField[RhoNum][i] = DensityConstant/DensityUnits;
       BaryonField[TENum][i]  = TEConstant/eUnits;

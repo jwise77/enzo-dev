@@ -40,7 +40,7 @@ struct HierarchyEntry;
 template <typename T> class EnzoArray;
 #ifndef EnzoArrayFLOAT
 #define EnzoArrayFLOAT EnzoArray<FLOAT>
-#define EnzoArrayFloat EnzoArray<float>
+#define EnzoArrayFloat EnzoArray<Real>
 #define EnzoArrayInt   EnzoArray<int>
 #define EnzoArrayPINT  EnzoArray<PINT>
 #define EnzoArrayBool  EnzoArray<bool>
@@ -103,7 +103,7 @@ class grid
   FLOAT GridLeftEdge[MAX_DIMENSION];   // starting pos (active problem space)
   FLOAT GridRightEdge[MAX_DIMENSION];  // ending pos (active problem space)
   int GridLevel;                       // hierarchy level where this grid lives
-  float dtFixed;                       // current (fixed) timestep
+  Real dtFixed;                       // current (fixed) timestep
   FLOAT Time;                          // current problem time
   FLOAT OldTime;                       // time corresponding to OldBaryonField
   int   SubgridsAreStatic;             // 
@@ -113,14 +113,14 @@ class grid
 //  Baryon grid data
 //
   int    NumberOfBaryonFields;                        // active baryon fields
-  float *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS];    // pointers to arrays
-  float *OldBaryonField[MAX_NUMBER_OF_BARYON_FIELDS]; // pointers to old arrays
-  float *InterpolatedField[MAX_NUMBER_OF_BARYON_FIELDS]; // For RT and movies
-  float *RandomForcingField[MAX_DIMENSION];           // pointers to arrays //AK
+  Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS];    // pointers to arrays
+  Real *OldBaryonField[MAX_NUMBER_OF_BARYON_FIELDS]; // pointers to old arrays
+  Real *InterpolatedField[MAX_NUMBER_OF_BARYON_FIELDS]; // For RT and movies
+  Real *RandomForcingField[MAX_DIMENSION];           // pointers to arrays //AK
   int    FieldType[MAX_NUMBER_OF_BARYON_FIELDS];
   FLOAT *CellLeftEdge[MAX_DIMENSION];
   FLOAT *CellWidth[MAX_DIMENSION];
-  float  grid_BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS]; // locally stores mass flux across domain boundary
+  Real  grid_BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS]; // locally stores mass flux across domain boundary
   fluxes *BoundaryFluxes;
 
   // For restart dumps
@@ -128,7 +128,7 @@ class grid
   int NumberOfSubgrids;
   fluxes **SubgridFluxStorage;
 
-  float  CourantSafetyNumber;                       // Hydro parameter
+  Real  CourantSafetyNumber;                       // Hydro parameter
   int    PPMFlatteningParameter;                    // PPM parameter
   int    PPMDiffusionParameter;                     // PPM parameter
   int    PPMSteepeningParameter;                    // PPM parameter
@@ -137,12 +137,12 @@ class grid
 //
   int    NumberOfParticles;
   FLOAT *ParticlePosition[MAX_DIMENSION];  // pointers to position arrays
-  float *ParticleVelocity[MAX_DIMENSION];  // pointers to velocity arrays
-  float *ParticleAcceleration[MAX_DIMENSION+1];  // 
-  float *ParticleMass;                     // pointer to mass array
+  Real *ParticleVelocity[MAX_DIMENSION];  // pointers to velocity arrays
+  Real *ParticleAcceleration[MAX_DIMENSION+1];  // 
+  Real *ParticleMass;                     // pointer to mass array
   PINT  *ParticleNumber;                   // unique identifier
   int   *ParticleType;                     // type of particle
-  float *ParticleAttribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+  Real *ParticleAttribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 
 //
 //  Star particle data
@@ -153,7 +153,7 @@ class grid
   //
 //  Active particle data
 //
-  float* ActiveParticleAcceleration[MAX_DIMENSION+1];
+  Real* ActiveParticleAcceleration[MAX_DIMENSION+1];
   int NumberOfActiveParticles;
   ActiveParticleList<ActiveParticleType> ActiveParticles;
   // At present this is synched up in CommunicationSyncNumberOfParticles.
@@ -170,31 +170,31 @@ class grid
 //
 //  Gravity data
 // 
-  float *PotentialField;
-  float *AccelerationField[MAX_DIMENSION]; // cell cntr acceleration at n+1/2
-  float *GravitatingMassField;
+  Real *PotentialField;
+  Real *AccelerationField[MAX_DIMENSION]; // cell cntr acceleration at n+1/2
+  Real *GravitatingMassField;
   FLOAT  GravitatingMassFieldLeftEdge[MAX_DIMENSION];
   int    GravitatingMassFieldDimension[MAX_DIMENSION];
   FLOAT  GravitatingMassFieldCellSize;     // all dimensions must be the same
-  float *GravitatingMassFieldParticles;     // for particles only
+  Real *GravitatingMassFieldParticles;     // for particles only
   FLOAT  GravitatingMassFieldParticlesLeftEdge[MAX_DIMENSION];
   FLOAT  GravitatingMassFieldParticlesCellSize;
   int    GravitatingMassFieldParticlesDimension[MAX_DIMENSION];
   gravity_boundary_type GravityBoundaryType;
-  float  PotentialSum;
+  Real  PotentialSum;
 
 
   //
   //  WS: total energy injection by stochastic forcing
   //
-  float* EnergyInjection;
+  Real* EnergyInjection;
   //
   //  WS: Initial phase factors and multiplicators for stochastic forcing
   //
-  float* PhaseFctInitEven;
-  float* PhaseFctInitOdd;
-  float* PhaseFctMultEven[MAX_DIMENSION];
-  float* PhaseFctMultOdd[MAX_DIMENSION];
+  Real* PhaseFctInitEven;
+  Real* PhaseFctInitOdd;
+  Real* PhaseFctMultEven[MAX_DIMENSION];
+  Real* PhaseFctMultOdd[MAX_DIMENSION];
 
 //
 //  Top grid parallelism (for implicit solvers)
@@ -206,14 +206,14 @@ class grid
 //  Radiation data
 //
 #ifdef TRANSFER
-  float MaxRadiationDt;
+  Real MaxRadiationDt;
 #endif
 //
 //  Rebuild Hierarchy Temporaries
 //
   int   *FlaggingField;             // Boolean flagging field (for refinement)
-  float *MassFlaggingField;         // Used by mass flagging criteria
-  float *ParticleMassFlaggingField; // Used by particle mass flagging criteria
+  Real *MassFlaggingField;         // Used by mass flagging criteria
+  Real *ParticleMassFlaggingField; // Used by particle mass flagging criteria
 //
 //  Parallel Information
 //
@@ -226,8 +226,8 @@ class grid
 
 // density and pressure history for one-zone collapse
 // for calculating effective gamma
-  float **freefall_density;
-  float **freefall_pressure;
+  Real **freefall_density;
+  Real **freefall_pressure;
 
 //
 // Friends
@@ -384,17 +384,17 @@ class grid
                             char *base_name, int grid_id, HDF5_hid_t file_id);
 
    int ComputeVectorAnalysisFields(field_type fx, field_type fy, field_type fz,
-                                   float* &curl_x, float* &curl_y, float* &curl_z,
-                                   float* &div);
+                                   Real* &curl_x, Real* &curl_y, Real* &curl_z,
+                                   Real* &div);
 
 private:
    int write_dataset(int ndims, hsize_t *dims, const char *name, hid_t group, 
        hid_t data_type, void *data, int active_only = TRUE,
-       float *temp=NULL, int *grid_start_index=NULL, int *grid_end_index=NULL,
+       Real *temp=NULL, int *grid_start_index=NULL, int *grid_end_index=NULL,
        int *active_dims=NULL, int *data_dims=NULL);
    int read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group,
        hid_t data_type, void *read_to, int copy_back_active=FALSE,
-       float *copy_to=NULL, int *active_dims=NULL, int *grid_start_index=NULL,
+       Real *copy_to=NULL, int *active_dims=NULL, int *grid_start_index=NULL,
        int *grid_end_index=NULL, int *data_dims=NULL);
    int ReadExtraFields(hid_t group_id);
 public:
@@ -402,23 +402,23 @@ public:
 /* Compute the timestep constraint for this grid
     (for steps #3 and #4) */
 
-   float ComputeTimeStep();
+   Real ComputeTimeStep();
 
 /* Set the timestep in this grid to the timestep in the argument
     (for step #3) */
 
-   void SetTimeStep(float dt) {dtFixed = dt;};
+   void SetTimeStep(Real dt) {dtFixed = dt;};
 
 /* Check timestep (dtFixed) against argument (return fail if dtFixed > dt).
     (for step #4) */
 
-   int CheckTimeStep(float dt) {return ((dtFixed > dt) ? FAIL : SUCCESS);};
+   int CheckTimeStep(Real dt) {return ((dtFixed > dt) ? FAIL : SUCCESS);};
 
 /* Return time, timestep */
 
    FLOAT ReturnTime() {return Time;};
    FLOAT ReturnOldTime() {return OldTime;};
-   float ReturnTimeStep() {return dtFixed;};
+   Real ReturnTimeStep() {return dtFixed;};
 
   /* Return, set grid ID */
 
@@ -451,12 +451,12 @@ public:
    int InterpolateBoundaryFromParent(grid *ParentGrid);
 
 /* Member functions for dealing with thermal conduction */
-   int ComputeHeat(float dedt[]);	     /* Compute Heat */
+   int ComputeHeat(Real dedt[]);	     /* Compute Heat */
    int ConductHeat();			     /* Conduct Heat */
-   float ComputeConductionTimeStep(float &dt); /* Estimate conduction time-step */
+   Real ComputeConductionTimeStep(Real &dt); /* Estimate conduction time-step */
 
 /* FDM: functions for lightboson dark matter */
-  int ComputeQuantumTimeStep(float &dt); /* Estimate quantum time-step */
+  int ComputeQuantumTimeStep(Real &dt); /* Estimate quantum time-step */
   /* Solver for Schrodinger Equation */ 
   int SchrodingerSolver( int nhy);
 
@@ -464,9 +464,9 @@ public:
 
   int ComputeAnisotropicCRDiffusion(); // Anisotropic CR Diffusion Method
   int ComputeCRDiffusion();            // Isotropic CR Diffusion Method 
-  int ComputeCRDiffusionTimeStep(float &dt);
+  int ComputeCRDiffusionTimeStep(Real &dt);
   int ComputeCRStreaming();            // Anisotropic CR Streaming Method
-  int ComputeCRStreamingTimeStep(float &dt);
+  int ComputeCRStreamingTimeStep(Real &dt);
 
 /* Baryons: Copy current solution to Old solution (returns success/fail)
     (for step #16) */
@@ -529,7 +529,7 @@ public:
 /* Return the refinement factors as compared to the grid in the argument
    (float version) (for step #19) */
 
-   void ComputeRefinementFactorsFloat(grid *SubGrid, float Factors[]) {
+   void ComputeRefinementFactorsFloat(grid *SubGrid, Real Factors[]) {
      int dim;
      for (dim = 0; dim < GridRank; dim++) Factors[dim] = 
        (*CellWidth[dim]) / (*(SubGrid->CellWidth[dim]));;
@@ -573,7 +573,7 @@ public:
 
 /* set hydro parameters (used in setup) */
 
-   void SetHydroParameters(float co, int p1, int p2, int p3) 
+   void SetHydroParameters(Real co, int p1, int p2, int p3) 
      {
        CourantSafetyNumber    = co;
        PPMFlatteningParameter = p1;
@@ -584,69 +584,69 @@ public:
 /* Problem-type-specific: compute approximate ratio of pressure 
 gradient force to gravitational force for one-zone collapse test. */
 
-   int ComputeOneZoneCollapseFactor(float *force_factor);
+   int ComputeOneZoneCollapseFactor(Real *force_factor);
 
 /* Baryons: compute the pressure at the requested time. */
 
-  int ComputePressure(FLOAT time, float *pressure,
-                      float MinimumSupportEnergyCoefficient=0,
+  int ComputePressure(FLOAT time, Real *pressure,
+                      Real MinimumSupportEnergyCoefficient=0,
                       int IncludeCRs=0);
 
 /* Baryons: compute the pressure at the requested time using the dual energy
             formalism. */
 
-   int ComputePressureDualEnergyFormalism(FLOAT time, float *pressure);
+   int ComputePressureDualEnergyFormalism(FLOAT time, Real *pressure);
 
 /* Baryons: compute the temperature. */
 
-   int ComputeTemperatureField(float *temperature,int IncludeCRs=0);
+   int ComputeTemperatureField(Real *temperature,int IncludeCRs=0);
 
 /* Baryons: compute the temperature at the requested time using
    Gadget equilibrium cooling. */
 
-   int GadgetComputeTemperature(FLOAT time, float *temperature);
+   int GadgetComputeTemperature(FLOAT time, Real *temperature);
 
 /* Baryons: compute the temperatre at the requested time using the dual energy
    formalism when using Gadget equilibrium cooling. */
 
-   int GadgetComputeTemperatureDEF(FLOAT time, float *temperature);
+   int GadgetComputeTemperatureDEF(FLOAT time, Real *temperature);
 
 /* Baryons: compute the dust temperature. */
 
-   int ComputeDustTemperatureField(float *temperature, float *dust_temperature);
+   int ComputeDustTemperatureField(Real *temperature, Real *dust_temperature);
 
 /* Baryons: compute X-ray emissivity in specified band. */
 
-   int ComputeXrayEmissivity(float *temperature,
-			     float *xray_emissivity, float keV1, float keV2,
+   int ComputeXrayEmissivity(Real *temperature,
+			     Real *xray_emissivity, Real keV1, Real keV2,
 			     char *XrayFileName);
 
 /* Baryons: compute number density of ionized elements (just O7 and O8). */
 
-   int ComputeElementalDensity(float *temperature, float *elemental_density,
+   int ComputeElementalDensity(Real *temperature, Real *elemental_density,
 			       int Type);
 
 /* Baryons: compute the ratio of specific heats. */
 
-   int ComputeGammaField(float *GammaField);
+   int ComputeGammaField(Real *GammaField);
 
 /* Baryons: compute the cooling time. */
 
-   int ComputeCoolingTime(float *cooling_time, int CoolingTimeOnly=FALSE);
+   int ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly=FALSE);
 
 /* Baryons: compute cooling rate for user supplied data */
 
-   int GrackleCustomCoolRate(int rank, int *dim, float *cool_rate,
-			     float *dens, float *thrmeng,
-			     float *velx, float *vely, float *velz,
-			     float *HIdens=NULL, float *HIIdens=NULL,
-			     float *HeIdens=NULL, float *HeIIdens=NULL, float *HeIIIdens=NULL,
-			     float *edens=NULL,
-			     float *HMdens=NULL, float *H2Idens=NULL, float *H2IIdens=NULL,
-			     float *DIdens=NULL, float *DIIdens=NULL, float *HDIdens=NULL,
-			     float *metaldens=NULL,
-			     float *kphHI=NULL, float *kphHeI=NULL, float *kphHeII=NULL,
-			     float *kdissH2I=NULL, float *gamma=NULL);
+   int GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate,
+			     Real *dens, Real *thrmeng,
+			     Real *velx, Real *vely, Real *velz,
+			     Real *HIdens=NULL, Real *HIIdens=NULL,
+			     Real *HeIdens=NULL, Real *HeIIdens=NULL, Real *HeIIIdens=NULL,
+			     Real *edens=NULL,
+			     Real *HMdens=NULL, Real *H2Idens=NULL, Real *H2IIdens=NULL,
+			     Real *DIdens=NULL, Real *DIIdens=NULL, Real *HDIdens=NULL,
+			     Real *metaldens=NULL,
+			     Real *kphHI=NULL, Real *kphHeI=NULL, Real *kphHeII=NULL,
+			     Real *kdissH2I=NULL, Real *gamma=NULL);
 
 /* Baryons & DualEnergyFormalism: Restore consistency between total and
                                   internal energy fields. */
@@ -663,7 +663,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
 /* Sets the energy to provide Jean's level support (Zeus: returns coeff). */
    
-   int SetMinimumSupport(float &MinimumSupportEnergyCoefficient);
+   int SetMinimumSupport(Real &MinimumSupportEnergyCoefficient);
 
 /* Debugging support. */
 
@@ -681,8 +681,8 @@ gradient force to gravitational force for one-zone collapse test. */
 
 /* Calculate the angular momentum of a grid (given center). */
 
-   int CalculateAngularMomentum(FLOAT Center[], float AngularMomentum[],
-				float MeanVelocity[], float DMVelocity[],
+   int CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[],
+				Real MeanVelocity[], Real DMVelocity[],
 				FLOAT CenterOfMass[], FLOAT DMCofM[]);
 
 /* Find and track density peaks. */
@@ -693,15 +693,15 @@ gradient force to gravitational force for one-zone collapse test. */
 
    int ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], 
 		      FLOAT ProjectedFieldRightEdge[],
-		      int ProjectedFieldDims[], float *ProjectedField[], 
+		      int ProjectedFieldDims[], Real *ProjectedField[], 
 		      int ProjectionDimension, int ProjectionSmooth,
                       int NumberOfProjectedFields, int level,
-		      int XrayUseLookupTable, float XrayLowerCutoffkeV,
-		      float XrayUpperCutoffkeV, char *XrayFileName);
+		      int XrayUseLookupTable, Real XrayLowerCutoffkeV,
+		      Real XrayUpperCutoffkeV, char *XrayFileName);
 
    int ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[], 
 		       FLOAT ProjectedFieldRightEdge[],
-		       int ProjectedFieldDims[], float *ProjectedField[], 
+		       int ProjectedFieldDims[], Real *ProjectedField[], 
 		       int ProjectionDimension, int ProjectionSmooth,
 		       int NumberOfProjectedFields, int level,
 		       int MetalLinesUseLookupTable, char *MetalLinesFilename);
@@ -709,14 +709,14 @@ gradient force to gravitational force for one-zone collapse test. */
 /* Set the fields to zero under the active region of the specified subgrid. */
 
    int ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero, 
-                                float Value = 1.0, int AllProcessors = FALSE,
+                                Real Value = 1.0, int AllProcessors = FALSE,
 				int IncludeGhostZones = FALSE);
 
 /* Convert the grid data to particle data for output. */
 
    int OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
                            ListOfParticles *ParticleList[NUM_PARTICLE_TYPES],
-                           float BaseRadius);
+                           Real BaseRadius);
 
 /* Output star particles to a binary file */
 
@@ -724,8 +724,8 @@ gradient force to gravitational force for one-zone collapse test. */
 
 /* Return some information about the grid. */
 
-   int CollectGridInformation(int &GridMemory, float &GridVolume, 
-                              int &NumberOfCells, float &AxialRatio,
+   int CollectGridInformation(int &GridMemory, Real &GridVolume, 
+                              int &NumberOfCells, Real &AxialRatio,
                               int &CellsTotal, int &Particles);
 
 /* Output grid information (for movie generation). */
@@ -734,7 +734,7 @@ gradient force to gravitational force for one-zone collapse test. */
 			   FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 			   FLOAT WriteOutTime, int NumberOfPoints[3],
 			   int NumberOfValuesPerPoint[3],
-			   char *PointValueNames[3][20], float BaseRadius);
+			   char *PointValueNames[3][20], Real BaseRadius);
 
 /* Output movie data (sequential format) */
 
@@ -796,56 +796,56 @@ gradient force to gravitational force for one-zone collapse test. */
 
 /* Driving routine for Gadget equilibrium cooling */
 
-   int GadgetCalculateCooling(float *d, float *e, float *ge,
-			      float *u, float *v, float *w,
+   int GadgetCalculateCooling(Real *d, Real *e, Real *ge,
+			      Real *u, Real *v, Real *w,
 			      int *in, int *jn, int *kn,
 			      int *iexpand, hydro_method *imethod, 
 			      int *idual, int *idim,
 			      int *is, int *js, int *ks, int *ie, int *je,
-			      int *ke, float *dt, float *aye,
-			      float *fh, float *utem, float *uxyz,
-			      float *uaye, float *urho, float *utim,
-			      float *gamma);
+			      int *ke, Real *dt, Real *aye,
+			      Real *fh, Real *utem, Real *uxyz,
+			      Real *uaye, Real *urho, Real *utim,
+			      Real *gamma);
 
 /* Computes cooling time using gadget equilibrium cooling */
 
-   int GadgetCoolingTime(float *d, float *e, float *ge,
-			 float *u, float *v, float *w,
-			 float *cooltime,
+   int GadgetCoolingTime(Real *d, Real *e, Real *ge,
+			 Real *u, Real *v, Real *w,
+			 Real *cooltime,
 			 int *in, int *jn, int *kn,
 			 int *iexpand, hydro_method *imethod, int *idual, int *idim,
 			 int *is, int *js, int *ks, int *ie, int *je,
-			 int *ke, float *dt, float *aye,
-			 float *fh, float *utem, float *uxyz,
-			 float *uaye, float *urho, float *utim,
-			 float *gamma);
+			 int *ke, Real *dt, Real *aye,
+			 Real *fh, Real *utem, Real *uxyz,
+			 Real *uaye, Real *urho, Real *utim,
+			 Real *gamma);
 
 
 /* calculates abundances and rates using Gadget equilibrium cooling */
 
-   void Gadgetfind_abundances_and_rates(float logT, float rho, float *ne_guess);
+   void Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess);
 
 /* calculates temperature using Gadget equilibrium cooling */
 
-   float Gadgetconvert_u_to_temp(float u, float rho, float *ne_guess);
+   Real Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess);
 
 /* calculates cooling rates (not cooling time) using Gadget equilibrium cooling 
    and gas temperature */
 
-   float GadgetCoolingRate(float logT, float rho, float *nelec, float redshift);
+   Real GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift);
 
 /* wrapper for GadgetCoolingRate */
 
-   float Gadget_EquilibriumCooling(float u_old, float rho, float dt,
-				   float *ne_guess, float *utem, float *uxyz, 
-				   float *uaye, float *urho,
-				   float *utim, float redshift);
+   Real Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt,
+				   Real *ne_guess, Real *utem, Real *uxyz, 
+				   Real *uaye, Real *urho,
+				   Real *utim, Real redshift);
 
 /* calculates cooling rate (not cooling time) using energy instead of temperature 
    for Gadget equil. cooling */
 
-   float GadgetCoolingRateFromU(float u, float rho, float *ne_guess, 
-				float redshift);
+   Real GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess, 
+				Real redshift);
 
 // Functions for shock finding
 //
@@ -1117,7 +1117,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
 /* Check the energy conservation. */
 
-   int ComputeEnergy(float EnergySum[]);
+   int ComputeEnergy(Real EnergySum[]);
 
 /* These two routines add grids to the chaining mesh used in the
    FastSiblingLocator method and use the chaining mesh to find
@@ -1134,7 +1134,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
    void CreateDensitySquaredField() {
      int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-     BaryonField[NumberOfBaryonFields] = new float[size];
+     BaryonField[NumberOfBaryonFields] = new Real[size];
      for (int i = 0; i < size; i++)
        BaryonField[NumberOfBaryonFields][i] = 
 	 BaryonField[0][i]*BaryonField[0][i];
@@ -1184,7 +1184,7 @@ gradient force to gravitational force for one-zone collapse test. */
 /* Generic deposit particles/grids to grid (either GravitatingMassField or
    GravitatingMassFieldParticles depending on the value of DepositField). */
 
-   int DepositPositions(FLOAT *Positions[], float *Mass, int Number, 
+   int DepositPositions(FLOAT *Positions[], Real *Mass, int Number, 
 			int DepositField);
 
 /* deposit particles/grids to grid (if they are on the grid). */
@@ -1238,12 +1238,12 @@ gradient force to gravitational force for one-zone collapse test. */
 /* Gravity: Set the external acceleration fields from external potential. */
 
    int ComputeAccelerationsFromExternalPotential(int DifferenceType,
-                                                 float *ExternalPotential,
-                                                 float *Field[]);
+                                                 Real *ExternalPotential,
+                                                 Real *Field[]);
 
 /* Gravity: Add fixed, external potential to baryons & particles. */
 
-   int AddExternalPotentialField(float *field);
+   int AddExternalPotentialField(Real *field);
    
 
 /* Particles + Gravity: Clear ParticleAccleration. */
@@ -1262,7 +1262,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
 /* Generic routine for interpolating particles/grid. */
 
-   int InterpolatePositions(FLOAT *Positions[], int dim, float *Field, 
+   int InterpolatePositions(FLOAT *Positions[], int dim, Real *Field, 
 			    int Number);
 
 /* Gravity: Delete GravitatingMassField. */
@@ -1275,7 +1275,7 @@ gradient force to gravitational force for one-zone collapse test. */
 /* Gravity: Init GravitatingMassField. */
 
    void InitGravitatingMassField(int size) {
-     GravitatingMassField = new float[size];
+     GravitatingMassField = new Real[size];
    }
 
 /* Gravity */
@@ -1329,14 +1329,14 @@ gradient force to gravitational force for one-zone collapse test. */
 
 
   int PrepareBoundaryMassFluxFieldNumbers();
-  int ComputeDomainBoundaryMassFlux(float *allgrid_BoundaryMassFluxContainer,
+  int ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer,
                                     TopGridData *MetaData);
 
 #ifdef TRANSFER
 // -------------------------------------------------------------------------
 // Functions for use with coupled radiation-hydrodynamics solver.
 //
-   void SetMaxRadiationDt(float MaxRadDt) {MaxRadiationDt = MaxRadDt;}
+   void SetMaxRadiationDt(Real MaxRadDt) {MaxRadiationDt = MaxRadDt;}
 #endif
 
 
@@ -1344,55 +1344,55 @@ gradient force to gravitational force for one-zone collapse test. */
 // Functions for accessing specific baryon fields 
 // (all sources combined in the file Grid_AccessBaryonFields.C)
 //
-   float* AccessDensity();
-   float* AccessTotalEnergy();
-   float* AccessGasEnergy();
-   float* AccessVelocity1();
-   float* AccessVelocity2();
-   float* AccessVelocity3();
-   float* AccessElectronDensity();
-   float* AccessHIDensity();
-   float* AccessHIIDensity();
-   float* AccessHeIDensity();
-   float* AccessHeIIDensity();
-   float* AccessHeIIIDensity();
-   float* AccessHMDensity();
-   float* AccessH2IDensity();
-   float* AccessH2IIDensity();
-   float* AccessDIDensity();
-   float* AccessDIIDensity();
-   float* AccessHDIDensity();
-   float* AccessSNColour();
-   float* AccessMetallicity();
-   float* AccessExtraType0();
-   float* AccessExtraType1();
-   float* AccessKPhHI();
-   float* AccessPhotoGamma();
-   float* AccessKPhHeI();
-   float* AccessGammaHeI();
-   float* AccessKPhHeII();
-   float* AccessGammaHeII();
-   float* AccessKDissH2I();
-   float* AccessKPhHM();
-   float* AccessKDissH2II();
-   float* AccessGravPotential();
-   float* AccessAcceleration0();
-   float* AccessAcceleration1();
-   float* AccessAcceleration2();
-   float* AccessRadPressure0();
-   float* AccessRadPressure1();
-   float* AccessRadPressure2();
-   float* AccessEmissivity0();
-   float* AccessRadiationFrequency0();
-   float* AccessRadiationFrequency1();
-   float* AccessRadiationFrequency2();
-   float* AccessRadiationFrequency3();
-   float* AccessRadiationFrequency4();
-   float* AccessRadiationFrequency5();
-   float* AccessRadiationFrequency6();
-   float* AccessRadiationFrequency7();
-   float* AccessRadiationFrequency8();
-   float* AccessRadiationFrequency9();
+   Real* AccessDensity();
+   Real* AccessTotalEnergy();
+   Real* AccessGasEnergy();
+   Real* AccessVelocity1();
+   Real* AccessVelocity2();
+   Real* AccessVelocity3();
+   Real* AccessElectronDensity();
+   Real* AccessHIDensity();
+   Real* AccessHIIDensity();
+   Real* AccessHeIDensity();
+   Real* AccessHeIIDensity();
+   Real* AccessHeIIIDensity();
+   Real* AccessHMDensity();
+   Real* AccessH2IDensity();
+   Real* AccessH2IIDensity();
+   Real* AccessDIDensity();
+   Real* AccessDIIDensity();
+   Real* AccessHDIDensity();
+   Real* AccessSNColour();
+   Real* AccessMetallicity();
+   Real* AccessExtraType0();
+   Real* AccessExtraType1();
+   Real* AccessKPhHI();
+   Real* AccessPhotoGamma();
+   Real* AccessKPhHeI();
+   Real* AccessGammaHeI();
+   Real* AccessKPhHeII();
+   Real* AccessGammaHeII();
+   Real* AccessKDissH2I();
+   Real* AccessKPhHM();
+   Real* AccessKDissH2II();
+   Real* AccessGravPotential();
+   Real* AccessAcceleration0();
+   Real* AccessAcceleration1();
+   Real* AccessAcceleration2();
+   Real* AccessRadPressure0();
+   Real* AccessRadPressure1();
+   Real* AccessRadPressure2();
+   Real* AccessEmissivity0();
+   Real* AccessRadiationFrequency0();
+   Real* AccessRadiationFrequency1();
+   Real* AccessRadiationFrequency2();
+   Real* AccessRadiationFrequency3();
+   Real* AccessRadiationFrequency4();
+   Real* AccessRadiationFrequency5();
+   Real* AccessRadiationFrequency6();
+   Real* AccessRadiationFrequency7();
+   Real* AccessRadiationFrequency8();
+   Real* AccessRadiationFrequency9();
 
 
 // -------------------------------------------------------------------------
@@ -1465,12 +1465,12 @@ gradient force to gravitational force for one-zone collapse test. */
               grid
     (for step #9) */
 
-   int UpdateParticleVelocity(float TimeStep);
+   int UpdateParticleVelocity(Real TimeStep);
 
 /* Particles: Update particle positions (push)
     (for step #13) */
 
-   int UpdateParticlePosition(float TimeStep, int OffProcessorUpdate = FALSE);
+   int UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate = FALSE);
 
 /* Particles: Move particles from TargetGrid to this grid. */
 
@@ -1488,10 +1488,10 @@ gradient force to gravitational force for one-zone collapse test. */
                             int *Counter,
                             PINT *Number,
                             int *Type,
-                            float *Mass,
+                            Real *Mass,
                             FLOAT *Position[],
-                            float *Velocity[],
-                            float *Attribute[]);
+                            Real *Velocity[],
+                            Real *Attribute[]);
 
 
 /* Particles: same as above, but a version that is much more efficient. */
@@ -1573,22 +1573,22 @@ iveParticles;};
 /* Particles: allocate new particle fields. */
 
    void AllocateNewParticles(int NumberOfNewParticles) {
-     ParticleMass = new float[NumberOfNewParticles];
+     ParticleMass = new Real[NumberOfNewParticles];
      ParticleNumber = new PINT[NumberOfNewParticles];
      ParticleType = new int[NumberOfNewParticles];
      for (int dim = 0; dim < GridRank; dim++) {
        ParticlePosition[dim] = new FLOAT[NumberOfNewParticles];
-       ParticleVelocity[dim] = new float[NumberOfNewParticles];
+       ParticleVelocity[dim] = new Real[NumberOfNewParticles];
      }
      for (int i = 0; i < NumberOfParticleAttributes; i++)
-       ParticleAttribute[i] = new float[NumberOfNewParticles];
+       ParticleAttribute[i] = new Real[NumberOfNewParticles];
    };
 
 /* Particles: Copy pointers passed into into grid. */
 
-   void SetParticlePointers(float *Mass, PINT *Number, int *Type,
+   void SetParticlePointers(Real *Mass, PINT *Number, int *Type,
                             FLOAT *Position[], 
-			    float *Velocity[], float *Attribute[]) {
+			    Real *Velocity[], Real *Attribute[]) {
     ParticleMass   = Mass;
     ParticleNumber = Number;
     ParticleType   = Type;
@@ -1622,8 +1622,8 @@ iveParticles;};
      *Count += NumberOfParticles;
    }
 
-  float ReturnTotalSinkMass() {
-    float total = 0;
+  Real ReturnTotalSinkMass() {
+    Real total = 0;
     double dx3 = CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
     if (MyProcessorNumber == ProcessorNumber)
       for (int n = 0; n < NumberOfParticles; n++)
@@ -1869,32 +1869,32 @@ int TransferSubgridActiveParticles(grid* Subgrids[], int NumberOfSubgrids,
 
 /* Zeus Solver. */
 
-  int ZeusSolver(float *gamma, int igamfield, int nhy, 
-		 float dx[], float dy[], float dz[], 
+  int ZeusSolver(Real *gamma, int igamfield, int nhy, 
+		 Real dx[], Real dy[], Real dz[], 
 		 int gravity, int NumberOfSubgrids, long_int GridGlobalStart[],
 		 fluxes *SubgridFluxes[],
 		 int NumberOfColours, int colnum[], int bottom,
-		 float minsupecoef);
+		 Real minsupecoef);
 
 /* PPM Direct Euler Solver. */
 
 int SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, 
-                fluxes *SubgridFluxes[], float *CellWidthTemp[],
+                fluxes *SubgridFluxes[], Real *CellWidthTemp[],
                 Elong_int GridGlobalStart[], int GravityOn,
                 int NumberOfColours, int colnum[],
-                float MinimumSupportEnergyCoefficient);
+                Real MinimumSupportEnergyCoefficient);
 
 int xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[], 
-		Elong_int GridGlobalStart[], float *CellWidthTemp[], 
-		int GravityOn, int NumberOfColours, int colnum[], float *pressure);
+		Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
+		int GravityOn, int NumberOfColours, int colnum[], Real *pressure);
 
 int yEulerSweep(int i, int NumberOfSubgrids, fluxes *SubgridFluxes[], 
-		Elong_int GridGlobalStart[], float *CellWidthTemp[], 
-		int GravityOn, int NumberOfColours, int colnum[], float *pressure);
+		Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
+		int GravityOn, int NumberOfColours, int colnum[], Real *pressure);
 
 int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[], 
-		Elong_int GridGlobalStart[], float *CellWidthTemp[], 
-		int GravityOn, int NumberOfColours, int colnum[], float *pressure);
+		Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
+		int GravityOn, int NumberOfColours, int colnum[], Real *pressure);
 
 // AccelerationHack
 
@@ -1908,9 +1908,9 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int DetachAcceleration();
 
   int    ActualFieldType[MAX_NUMBER_OF_BARYON_FIELDS];
-  float *ActualBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
-  float *ActualOldBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
-  float *OldAccelerationField[3];
+  Real *ActualBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
+  Real *ActualOldBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
+  Real *OldAccelerationField[3];
 #endif
 
 // -------------------------------------------------------------------------
@@ -1921,207 +1921,207 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int InitializeTestProblemGrid(int field_counter);
 
 /* Protostellar Collapse problem: initialize grid (returns SUCCESS or FAIL) */
-  int ProtostellarCollapseInitializeGrid(float CoreDensity,
-					 float CoreEnergy,
-					 float CoreRadius,
-					 float AngularVelocity);
+  int ProtostellarCollapseInitializeGrid(Real CoreDensity,
+					 Real CoreEnergy,
+					 Real CoreRadius,
+					 Real AngularVelocity);
 
 /* HydroShockTubes problems: initialize grid (returns SUCCESS or FAIL) */
 
-  int HydroShockTubesInitializeGrid(float InitialDiscontinuity,
-				    float LeftDensity, float RightDensity,
-				    float LeftVelocityX, float RightVelocityX,
-				    float LeftVelocityY, float RightVelocityY,
-				    float LeftVelocityZ, float RightVelocityZ,
-				    float LeftPressure, float RightPressure);
-  int HydroShockTubesInitializeGrid(float InitialDiscontinuity,
-				    float SecondDiscontinuity,
-				    float LeftDensity, float RightDensity,
-				    float CenterDensity,
-				    float LeftVelocityX, float RightVelocityX,
-				    float CenterVelocityX,
-				    float LeftVelocityY, float RightVelocityY,
-				    float CenterVelocityY,
-				    float LeftVelocityZ, float RightVelocityZ,
-				    float CenterVelocityZ,
-				    float LeftPressure, float RightPressure,
-				    float CenterPressure);
+  int HydroShockTubesInitializeGrid(Real InitialDiscontinuity,
+				    Real LeftDensity, Real RightDensity,
+				    Real LeftVelocityX, Real RightVelocityX,
+				    Real LeftVelocityY, Real RightVelocityY,
+				    Real LeftVelocityZ, Real RightVelocityZ,
+				    Real LeftPressure, Real RightPressure);
+  int HydroShockTubesInitializeGrid(Real InitialDiscontinuity,
+				    Real SecondDiscontinuity,
+				    Real LeftDensity, Real RightDensity,
+				    Real CenterDensity,
+				    Real LeftVelocityX, Real RightVelocityX,
+				    Real CenterVelocityX,
+				    Real LeftVelocityY, Real RightVelocityY,
+				    Real CenterVelocityY,
+				    Real LeftVelocityZ, Real RightVelocityZ,
+				    Real CenterVelocityZ,
+				    Real LeftPressure, Real RightPressure,
+				    Real CenterPressure);
 
 /* Cosmic Ray Shock Tube Problems: Initialize grid (returns SUCCESS or FAIL) */
 
-  int CRShockTubesInitializeGrid(float InitialDiscontinuity,
-                                 float LeftDensity, float RightDensity,
-                                 float LeftVelocityX, float RightVelocityX,
-                                 float LeftVelocityY, float RightVelocityY,
-                                 float LeftVelocityZ, float RightVelocityZ,
-                                 float LeftPressure, float RightPressure,
-                                 float LeftCRDensity, float RightCRDensity,
-                                 float LeftBx, float RightBx,
-                                 float LeftBy, float RightBy,
-                                 float LeftBz, float RightBz);
-  int CRShockTubesInitializeGrid(float InitialDiscontinuity,
-                                 float SecondDiscontinuity,
-                                 float LeftDensity, float RightDensity,
-                                 float CenterDensity,
-                                 float LeftVelocityX, float RightVelocityX,
-                                 float CenterVelocityX,
-                                 float LeftVelocityY, float RightVelocityY,
-                                 float CenterVelocityY,
-                                 float LeftVelocityZ, float RightVelocityZ,
-                                 float CenterVelocityZ,
-                                 float LeftPressure, float RightPressure,
-                                 float CenterPressure,
-                                 float LeftCRDensity, float RightCRDensity,
-                                 float CenterCRDensity,
-                                 float LeftBx, float RightBx,
-                                 float CenterBx,
-                                 float LeftBy, float RightBy,
-                                 float CenterBy,
-                                 float LeftBz, float RightBz,
-                                 float CenterBz);
+  int CRShockTubesInitializeGrid(Real InitialDiscontinuity,
+                                 Real LeftDensity, Real RightDensity,
+                                 Real LeftVelocityX, Real RightVelocityX,
+                                 Real LeftVelocityY, Real RightVelocityY,
+                                 Real LeftVelocityZ, Real RightVelocityZ,
+                                 Real LeftPressure, Real RightPressure,
+                                 Real LeftCRDensity, Real RightCRDensity,
+                                 Real LeftBx, Real RightBx,
+                                 Real LeftBy, Real RightBy,
+                                 Real LeftBz, Real RightBz);
+  int CRShockTubesInitializeGrid(Real InitialDiscontinuity,
+                                 Real SecondDiscontinuity,
+                                 Real LeftDensity, Real RightDensity,
+                                 Real CenterDensity,
+                                 Real LeftVelocityX, Real RightVelocityX,
+                                 Real CenterVelocityX,
+                                 Real LeftVelocityY, Real RightVelocityY,
+                                 Real CenterVelocityY,
+                                 Real LeftVelocityZ, Real RightVelocityZ,
+                                 Real CenterVelocityZ,
+                                 Real LeftPressure, Real RightPressure,
+                                 Real CenterPressure,
+                                 Real LeftCRDensity, Real RightCRDensity,
+                                 Real CenterCRDensity,
+                                 Real LeftBx, Real RightBx,
+                                 Real CenterBx,
+                                 Real LeftBy, Real RightBy,
+                                 Real CenterBy,
+                                 Real LeftBz, Real RightBz,
+                                 Real CenterBz);
 
-  int  CRTransportTestInitializeGrid(int test_type, float center,
-                                     float rho, float vx,
-                                     float vy,  float vz,
-                                     float pg,  float ecr,
-                                     float bx,  float by,
-                                     float bz);
+  int  CRTransportTestInitializeGrid(int test_type, Real center,
+                                     Real rho, Real vx,
+                                     Real vy,  Real vz,
+                                     Real pg,  Real ecr,
+                                     Real bx,  Real by,
+                                     Real bz);
 
 /* Initialize for a uniform grid (returns SUCCESS or FAIL) */
 
-  int InitializeUniformGrid(float UniformDensity, float UniformTotalEnergy,
-			    float UniformGasEnergy, float UniformVelocity[], 
-			    float UniformBField[], float UniformCR = 0.0);
+  int InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
+			    Real UniformGasEnergy, Real UniformVelocity[], 
+			    Real UniformBField[], Real UniformCR = 0.0);
 
 
 /* Initialize a grid for the Double Mach reflection problem. */
 
-  int DoubleMachInitializeGrid(float d0, float e0, float u0,float v0,float w0);
+  int DoubleMachInitializeGrid(Real d0, Real e0, Real u0,Real v0,Real w0);
 
 
 /* Initialize a grid for Implosion test problem */
 
-  int ImplosionInitializeGrid(float ImplosionDiamondDensity,
-			      float ImplosionDiamondTotalEnergy);
+  int ImplosionInitializeGrid(Real ImplosionDiamondDensity,
+			      Real ImplosionDiamondTotalEnergy);
 
 
 /* Initialize a grid for Sedov Explosion */
 
-  int SedovBlastInitializeGrid(float SedovBlastInitialRadius,
-                               float SedovBlastInnerTotalEnergy);
+  int SedovBlastInitializeGrid(Real SedovBlastInitialRadius,
+                               Real SedovBlastInnerTotalEnergy);
 
   int SedovBlastInitializeGrid3D(const char * fname);
 
-  int SedovBlastInitializeGrid3DFixedR(float dr);
+  int SedovBlastInitializeGrid3DFixedR(Real dr);
 
 
 /* Initialize a grid for RadiatingShock (Sedov+Cooling) Explosion */
 
   int RadiatingShockInitializeGrid(FLOAT RadiatingShockInitialRadius,
-				   float RadiatingShockInnerDensity,
-				   float RadiatingShockInnerTotalEnergy,
+				   Real RadiatingShockInnerDensity,
+				   Real RadiatingShockInnerTotalEnergy,
 				   int RadiatingShockUseDensityFluctuations,
 				   int RadiatingShockRandomSeed,
-				   float RadiatingShockDensityFluctuationLevel,
+				   Real RadiatingShockDensityFluctuationLevel,
 				   int RadiatingShockInitializeWithKE,
 				   int RadiatingShockUseSedovProfile,
 				   FLOAT RadiatingShockSedovBlastRadius,
-				   float RadiatingShockEnergy,
-				   float RadiatingShockPressure,
-				   float RadiatingShockKineticEnergyFraction,
-				   float RadiatingShockRhoZero,
-				   float RadiatingShockVelocityZero,
+				   Real RadiatingShockEnergy,
+				   Real RadiatingShockPressure,
+				   Real RadiatingShockKineticEnergyFraction,
+				   Real RadiatingShockRhoZero,
+				   Real RadiatingShockVelocityZero,
 				   int RadiatingShockRandomSeedInitialize,
 				   FLOAT RadiatingShockCenterPosition[MAX_DIMENSION]);
 
   /* Initialize a grid for a rotating cylinder collapse */
   int RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 				     FLOAT RotatingCylinderCenterPosition[MAX_DIMENSION],
-				     float RotatingCylinderLambda,
-				     float RotatingCylinderOverdensity);
+				     Real RotatingCylinderLambda,
+				     Real RotatingCylinderOverdensity);
 
-  int RotatingDiskInitializeGrid(float RDScaleRadius,
-				 float RDScaleHeight, 
-				 float RDTemperature,
-				 float RDDMConcentration, 
-				 float RDTotalDMMass,
-				 float RDCentralDensity,
-				 float RDOuterEdge);
+  int RotatingDiskInitializeGrid(Real RDScaleRadius,
+				 Real RDScaleHeight, 
+				 Real RDTemperature,
+				 Real RDDMConcentration, 
+				 Real RDTotalDMMass,
+				 Real RDCentralDensity,
+				 Real RDOuterEdge);
 
-  int RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
-                                   float RotatingSphereNFWConcentration,
-                                   float RotatingSphereCoreRadius,
-                                   float RotatingSphereCentralDensity,
-                                   float RotatingSphereCoreDensityExponent,
-                                   float RotatingSphereOuterDensityExponent,
-                                   float RotatingSphereExternalTemperature,
-                                   float RotatingSphereSpinParameter,
-                                   float RotatingSphereAngularMomentumExponent,
+  int RotatingSphereInitializeGrid(Real RotatingSphereNFWMass,
+                                   Real RotatingSphereNFWConcentration,
+                                   Real RotatingSphereCoreRadius,
+                                   Real RotatingSphereCentralDensity,
+                                   Real RotatingSphereCoreDensityExponent,
+                                   Real RotatingSphereOuterDensityExponent,
+                                   Real RotatingSphereExternalTemperature,
+                                   Real RotatingSphereSpinParameter,
+                                   Real RotatingSphereAngularMomentumExponent,
                                    int RotatingSphereUseTurbulence,
-				   float RotatingSphereTurbulenceRMS,
-                                   float RotatingSphereRedshift);
+				   Real RotatingSphereTurbulenceRMS,
+                                   Real RotatingSphereRedshift);
 
   /* Initialize a grid for the KH instability problem. */
 
-  int KHInitializeGrid(float KHInnerDensity,
-                       float KHInnerInternalEnergy,
-                       float KHOuterInternalEnergy,
-                       float KHPerturbationAmplitude,
-                       float KHInnerVx, float KHOuterVx,
-                       float KHInnerPressure,
-                       float KHOuterPressure,
+  int KHInitializeGrid(Real KHInnerDensity,
+                       Real KHInnerInternalEnergy,
+                       Real KHOuterInternalEnergy,
+                       Real KHPerturbationAmplitude,
+                       Real KHInnerVx, Real KHOuterVx,
+                       Real KHInnerPressure,
+                       Real KHOuterPressure,
                        int   KHRandomSeed);
 
   /* Initialize a grid for the KH instability problem including a ramp. */
 
-  int KHInitializeGridRamp(float KHInnerDensity,
-                           float KHOuterDensity,
-                           float KHInnerInternalEnergy,
-                           float KHOuterInternalEnergy,
-                           float KHPerturbationAmplitude,
-                           float KHInnerVx, float KHOuterVx,
-                           float KHInnerPressure,
-                           float KHOuterPressure,
-                           float KHRampWidth);
+  int KHInitializeGridRamp(Real KHInnerDensity,
+                           Real KHOuterDensity,
+                           Real KHInnerInternalEnergy,
+                           Real KHOuterInternalEnergy,
+                           Real KHPerturbationAmplitude,
+                           Real KHInnerVx, Real KHOuterVx,
+                           Real KHInnerPressure,
+                           Real KHOuterPressure,
+                           Real KHRampWidth);
 
   /* Initialize a grid and set boundary for the 2D/3D Noh problem. */
 
-  int NohInitializeGrid(float d0, float p0, float u0);
+  int NohInitializeGrid(Real d0, Real p0, Real u0);
   int ComputeExternalNohBoundary();
 
 /* Zeldovich Pancake: initial grid (returns SUCCESS or FAIL). */
 
   int ZeldovichPancakeInitializeGrid(int   ZeldovichPancakeDirection,
-				     float ZeldovichPancakeCentralOffset,
-				     float ZeldovichPancakeOmegaBaryonNow,
-				     float ZeldovichPancakeOmegaCDMNow,
-				     float ZeldovichPancakeCollapseRedshift,
-				     float ZeldovichPancakeInitialTemperature,
-				     float ZeldovichPancakeInitialGasVelocity,
-				     float ZeldovichPancakeInitialUniformBField[]);
+				     Real ZeldovichPancakeCentralOffset,
+				     Real ZeldovichPancakeOmegaBaryonNow,
+				     Real ZeldovichPancakeOmegaCDMNow,
+				     Real ZeldovichPancakeCollapseRedshift,
+				     Real ZeldovichPancakeInitialTemperature,
+				     Real ZeldovichPancakeInitialGasVelocity,
+				     Real ZeldovichPancakeInitialUniformBField[]);
 
 /* 1D Pressureless Collapse: initialize grid. */
 
   int PressurelessCollapseInitializeGrid(int PressurelessCollapseDirection,
-				    float PressurelessCollapseInitialDensity,
+				    Real PressurelessCollapseInitialDensity,
 				      int PressurelessCollapseNumberOfCells);
 
 /* Gravity Test: particles in isolated boundaries */
   int TestOrbitInitializeGrid(int NumberOfTestParticles,
 			      FLOAT TestRadius,
-			      float CentralMass,
-			      float TestMass,
+			      Real CentralMass,
+			      Real TestMass,
 			      int UseBaryons);
 
 /* Star Particle test: initialize particle */
-  int TestStarParticleInitializeGrid(float TestStarParticleStarMass, 
-				     float *Initialdt,
+  int TestStarParticleInitializeGrid(Real TestStarParticleStarMass, 
+				     Real *Initialdt,
 				     FLOAT TestStarParticleStarVelocity[],
 				     FLOAT TestStarParticleStarPosition[]);
 
 /* Gravity Test: initialize grid. */
 
-  int TestGravityInitializeGrid(float CentralDensity, 
+  int TestGravityInitializeGrid(Real CentralDensity, 
 				int NumberOfNewParticles, int UseBaryons);
 
 /* Gravity Test: check results. */
@@ -2130,13 +2130,13 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
 /* Gravity Test Motion: initialize grid. */
 
-  int TestGravityMotionInitializeGrid(float InitialVelocity);
+  int TestGravityMotionInitializeGrid(Real InitialVelocity);
 
 /* Gravity Test (Sphere): initialize grid. */
 
-  int TestGravitySphereInitializeGrid(float InteriorDensity, 
-				      float ExteriorDensity,
-				      float SphereRadius, 
+  int TestGravitySphereInitializeGrid(Real InteriorDensity, 
+				      Real ExteriorDensity,
+				      Real SphereRadius, 
 				      int SphereType, int UseBaryons,
 				      FLOAT SphereCenter[]);
 
@@ -2146,28 +2146,28 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
 /* Conduction Test: initialize grid. */
 
-  int ConductionTestInitialize(float PulseHeight, FLOAT PulseWidth, int PulseType, FLOAT PulseCenter[MAX_DIMENSION], int FieldGeometry, float Bfield);
+  int ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, int PulseType, FLOAT PulseCenter[MAX_DIMENSION], int FieldGeometry, Real Bfield);
 
 /* Conduction Cloud: initialize grid. */
 
-  int ConductionCloudInitialize(float CloudOverdensity, FLOAT CloudWidth, int CloudType);
+  int ConductionCloudInitialize(Real CloudOverdensity, FLOAT CloudWidth, int CloudType);
 
 /* Conducting Bubble Test: initialize grid. */
 
-  int ConductionBubbleInitialize(FLOAT BubbleRadius, int PulseType, float DeltaEntropy, 
-				 float MidpointEntropy, float EntropyGradient,
-				 float MidpointTemperature, FLOAT BubbleCenter[MAX_DIMENSION]);
+  int ConductionBubbleInitialize(FLOAT BubbleRadius, int PulseType, Real DeltaEntropy, 
+				 Real MidpointEntropy, Real EntropyGradient,
+				 Real MidpointTemperature, FLOAT BubbleCenter[MAX_DIMENSION]);
 
 /* Exploding Stratified Medium Test: initialize grid. */
 
   int StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
-					  float ExplosionEnergy, FLOAT BubbleCenter[MAX_DIMENSION]);
+					  Real ExplosionEnergy, FLOAT BubbleCenter[MAX_DIMENSION]);
 
 /* Spherical Infall Test: initialize grid. */
 
-  int SphericalInfallInitializeGrid(float InitialPerturbation, int UseBaryons,
-				    float SphericalInfallOmegaBaryonNow,
-				    float SphericalInfallOmegaCDMNow,
+  int SphericalInfallInitializeGrid(Real InitialPerturbation, int UseBaryons,
+				    Real SphericalInfallOmegaBaryonNow,
+				    Real SphericalInfallOmegaCDMNow,
 				    int SubgridIsStatic);
 
 
@@ -2177,7 +2177,7 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
 /* GravityEquilibriumTest: initialize grid. */
 
-  int GravityEquilibriumTestInitializeGrid(float ScaleHeight);
+  int GravityEquilibriumTestInitializeGrid(Real ScaleHeight);
 
 /* CollapseTest: initialize grid. */
 
@@ -2186,39 +2186,39 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int CollapseTestInitializeGrid(int NumberOfSpheres,
 			     FLOAT SphereRadius[MAX_SPHERES],
 			     FLOAT SphereCoreRadius[MAX_SPHERES],
-			     float SphereDensity[MAX_SPHERES],
-			     float SphereTemperature[MAX_SPHERES],
-			     float SphereMetallicity[MAX_SPHERES],
+			     Real SphereDensity[MAX_SPHERES],
+			     Real SphereTemperature[MAX_SPHERES],
+			     Real SphereMetallicity[MAX_SPHERES],
 			     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-			     float SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-			     float SphereFracKeplarianRot[MAX_SPHERES],
-			     float SphereTurbulence[MAX_SPHERES],
-			     float SphereDispersion[MAX_SPHERES],
-			     float SphereCutOff[MAX_SPHERES],
-			     float SphereAng1[MAX_SPHERES],
-			     float SphereAng2[MAX_SPHERES],
+			     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
+			     Real SphereFracKeplarianRot[MAX_SPHERES],
+			     Real SphereTurbulence[MAX_SPHERES],
+			     Real SphereDispersion[MAX_SPHERES],
+			     Real SphereCutOff[MAX_SPHERES],
+			     Real SphereAng1[MAX_SPHERES],
+			     Real SphereAng2[MAX_SPHERES],
 			     int   SphereNumShells[MAX_SPHERES],
 			     int   SphereType[MAX_SPHERES],
 			     int   SphereConstantPressure[MAX_SPHERES],
 			     int   SphereSmoothSurface[MAX_SPHERES],
-			     float SphereSmoothRadius[MAX_SPHERES],
-			     float SphereHII[MAX_SPHERES],
-			     float SphereHeII[MAX_SPHERES],
-			     float SphereHeIII[MAX_SPHERES],
-			     float SphereH2I[MAX_SPHERES],
+			     Real SphereSmoothRadius[MAX_SPHERES],
+			     Real SphereHII[MAX_SPHERES],
+			     Real SphereHeII[MAX_SPHERES],
+			     Real SphereHeIII[MAX_SPHERES],
+			     Real SphereH2I[MAX_SPHERES],
 			     int   SphereUseParticles,
-			     float ParticleMeanDensity,
-			     float UniformVelocity[MAX_DIMENSION],
+			     Real ParticleMeanDensity,
+			     Real UniformVelocity[MAX_DIMENSION],
 			     int   SphereUseColour,
 			     int   SphereUseMetals,
-			     float InitialTemperature, 
-			     float InitialDensity, int level,
-			     float CollapseTestInitialFractionHII, 
-			     float CollapseTestInitialFractionHeII,
-			     float CollapseTestInitialFractionHeIII, 
-			     float CollapseTestInitialFractionHM,
-			     float CollapseTestInitialFractionH2I, 
-			     float CollapseTestInitialFractionH2II);
+			     Real InitialTemperature, 
+			     Real InitialDensity, int level,
+			     Real CollapseTestInitialFractionHII, 
+			     Real CollapseTestInitialFractionHeII,
+			     Real CollapseTestInitialFractionHeIII, 
+			     Real CollapseTestInitialFractionHM,
+			     Real CollapseTestInitialFractionH2I, 
+			     Real CollapseTestInitialFractionH2II);
 
 
 /* Cluster: initialize grid. */
@@ -2226,23 +2226,23 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int ClusterInitializeGrid(int NumberOfSpheres,
                              FLOAT SphereRadius[MAX_SPHERES],
                              FLOAT SphereCoreRadius[MAX_SPHERES],
-                             float SphereDensity[MAX_SPHERES],
-                             float SphereTemperature[MAX_SPHERES],
+                             Real SphereDensity[MAX_SPHERES],
+                             Real SphereTemperature[MAX_SPHERES],
                              FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-                             float SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
+                             Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
                              int   SphereType[MAX_SPHERES],
                              int   SphereUseParticles,
-                             float UniformVelocity[MAX_DIMENSION],
+                             Real UniformVelocity[MAX_DIMENSION],
                              int   SphereUseColour,
-                             float InitialTemperature, 
-			     float ClusterInitialSpinParameter, int level);
+                             Real InitialTemperature, 
+			     Real ClusterInitialSpinParameter, int level);
 
   /* CosmologySimulation: initialize grid. */
   int CosmologySimulationInitializeGrid(
 			  int   InitialGridNumber,
-			  float CosmologySimulationOmegaBaryonNow,
-			  float CosmologySimulationOmegaCDMNow,
-			  float CosmologySimulationInitialTemperature,
+			  Real CosmologySimulationOmegaBaryonNow,
+			  Real CosmologySimulationOmegaCDMNow,
+			  Real CosmologySimulationInitialTemperature,
 			  char *CosmologySimulationDensityName,
 			  char *CosmologySimulationTotalEnergyName,
 			  char *CosmologySimulationGasEnergyName,
@@ -2257,23 +2257,23 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
  			  char *CosmologySimulationParticleDisplacementNames[],
 			  int   CosmologySimulationSubgridsAreStatic,
 			  int   TotalRefinement,
-			  float CosmologySimulationInitialFractionHII,
-			  float CosmologySimulationInitialFractionHeII,
-			  float CosmologySimulationInitialFractionHeIII,
-			  float CosmologySimulationInitialFractionHM,
-			  float CosmologySimulationInitialFractionH2I,
-			  float CosmologySimulationInitialFractionH2II,
-			  float CosmologySimulationInitialFractionMetal,
-			  float CosmologySimulationInitialFractionMetalIa,
+			  Real CosmologySimulationInitialFractionHII,
+			  Real CosmologySimulationInitialFractionHeII,
+			  Real CosmologySimulationInitialFractionHeIII,
+			  Real CosmologySimulationInitialFractionHM,
+			  Real CosmologySimulationInitialFractionH2I,
+			  Real CosmologySimulationInitialFractionH2II,
+			  Real CosmologySimulationInitialFractionMetal,
+			  Real CosmologySimulationInitialFractionMetalIa,
 #ifdef TRANSFER
-			  float RadHydroInitialRadiationEnergy,
+			  Real RadHydroInitialRadiationEnergy,
 #endif
 			  int   CosmologySimulationUseMetallicityField,
 			  PINT &CurrentNumberOfParticles,
 			  int CosmologySimulationManuallySetParticleMassRatio,
-			  float CosmologySimulationManualParticleMassRatio,
+			  Real CosmologySimulationManualParticleMassRatio,
 			  int CosmologySimulationCalculatePositions,
-			  float CosmologySimulationInitialUniformBField[]);
+			  Real CosmologySimulationInitialUniformBField[]);
 
   int CosmologyReadParticles3D(
 		   char *CosmologySimulationParticleVelocityName,
@@ -2281,7 +2281,7 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 		   char *CosmologySimulationParticleTypeName,
 		   char *CosmologySimulationParticleParticleNames[],
 		   char *CosmologySimulationParticleVelocityNames[],
-		   float CosmologySimulationOmegaBaryonNow,
+		   Real CosmologySimulationOmegaBaryonNow,
 		   int *Offset, int level);
 
   int CosmologyInitializeParticles(
@@ -2291,15 +2291,15 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 		   char *CosmologySimulationParticleTypeName,
 		   char *CosmologySimulationParticleVelocityNames[],
  		   char *CosmologySimulationParticleDisplacementNames[],
-		   float CosmologySimulationOmegaBaryonNow,
+		   Real CosmologySimulationOmegaBaryonNow,
 		   int *Offset, int level);
 
   /* CosmologySimulation: initialize partitioned nested grids. */
   int NestedCosmologySimulationInitializeGrid(
 			  int   InitialGridNumber,
-			  float CosmologySimulationOmegaBaryonNow,
-			  float CosmologySimulationOmegaCDMNow,
-			  float CosmologySimulationInitialTemperature,
+			  Real CosmologySimulationOmegaBaryonNow,
+			  Real CosmologySimulationOmegaCDMNow,
+			  Real CosmologySimulationInitialTemperature,
 			  char *CosmologySimulationDensityName,
 			  char *CosmologySimulationTotalEnergyName,
 			  char *CosmologySimulationGasEnergyName,
@@ -2313,22 +2313,22 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 			  char *CosmologySimulationParticleDisplacementNames[],
 			  int   CosmologySimulationSubgridsAreStatic,
 			  int   TotalRefinement,
-			  float CosmologySimulationInitialFractionHII,
-			  float CosmologySimulationInitialFractionHeII,
-			  float CosmologySimulationInitialFractionHeIII,
-			  float CosmologySimulationInitialFractionHM,
-			  float CosmologySimulationInitialFractionH2I,
-			  float CosmologySimulationInitialFractionH2II,
-			  float CosmologySimulationInitialFractionMetal,
-			  float CosmologySimulationInitialFractionMetalIa,
+			  Real CosmologySimulationInitialFractionHII,
+			  Real CosmologySimulationInitialFractionHeII,
+			  Real CosmologySimulationInitialFractionHeIII,
+			  Real CosmologySimulationInitialFractionHM,
+			  Real CosmologySimulationInitialFractionH2I,
+			  Real CosmologySimulationInitialFractionH2II,
+			  Real CosmologySimulationInitialFractionMetal,
+			  Real CosmologySimulationInitialFractionMetalIa,
 			  int   CosmologySimulationUseMetallicityField,
 			  PINT &CurrentNumberOfParticles,
 			  int CosmologySimulationManuallySetParticleMassRatio,
-			  float CosmologySimulationManualParticleMassRatio,
+			  Real CosmologySimulationManualParticleMassRatio,
 			  int CosmologySimulationCalculatePositions,
 			  FLOAT SubDomainLeftEdge[],
 			  FLOAT SubDomainRightEdge[],
-			  float CosmologySimulationInitialUniformBField[]);
+			  Real CosmologySimulationInitialUniformBField[]);
 
 
   /* Initialization for isolated galaxy sims */
@@ -2375,17 +2375,17 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
   /* Free expansion test */
   int FreeExpansionInitializeGrid(int FreeExpansionFullBox,
-				  float FreeExpansionDensity,
+				  Real FreeExpansionDensity,
 				  double FreeExpansionEnergy,
-				  float FreeExpansionMaxVelocity,
-				  float FreeExpansionMass,
-				  float FreeExpansionRadius,
-				  float DensityUnits, float VelocityUnits,
-				  float LengthUnits, float TimeUnits);
+				  Real FreeExpansionMaxVelocity,
+				  Real FreeExpansionMass,
+				  Real FreeExpansionRadius,
+				  Real DensityUnits, Real VelocityUnits,
+				  Real LengthUnits, Real TimeUnits);
 
   /* Supernova restart initialize grid. */
-  int SupernovaRestartInitialize(float EjectaDensity, float EjectaRadius,
-				 float EjectaThermalEnergy, 
+  int SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
+				 Real EjectaThermalEnergy, 
 				 FLOAT EjectaCenter[3], int ColourField,
 				 int *NumberOfCellsSet);
 
@@ -2396,72 +2396,72 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int PhotonTestRestartInitialize(int level ,int *NumberOfCellsSet);
 
   /* Free-streaming radiation test problem: initialize grid (SUCCESS or FAIL) */
-  int FSMultiSourceInitializeGrid(float DensityConst, float V0Const, 
-				  float V1Const, float V2Const, float TEConst, 
-				  float RadConst, int local);
+  int FSMultiSourceInitializeGrid(Real DensityConst, Real V0Const, 
+				  Real V1Const, Real V2Const, Real TEConst, 
+				  Real RadConst, int local);
 
   /* FLD Radiation test problem: initialize grid (SUCCESS or FAIL) */
-  int RadHydroConstTestInitializeGrid(int NumChem, float DensityConst, 
-				      float V0Const, float V1Const, 
-				      float V2Const, float IEConst, 
-				      float EgConst, float HMassFrac, 
-				      float InitFracHII, float InitFracHeII, 
-				      float InitFracHeIII, int local);
+  int RadHydroConstTestInitializeGrid(int NumChem, Real DensityConst, 
+				      Real V0Const, Real V1Const, 
+				      Real V2Const, Real IEConst, 
+				      Real EgConst, Real HMassFrac, 
+				      Real InitFracHII, Real InitFracHeII, 
+				      Real InitFracHeIII, int local);
 
   /* FLD Radiation ionization test problem: initialize grid (SUCCESS or FAIL) */
-  int RHIonizationTestInitializeGrid(int NumChem, float DensityConst, 
-				     float V0Const, float V1Const, 
-				     float V2Const, float IEConst, 
-				     float EgConst, float HMassFrac, 
-				     float InitFracHII, float InitFracHeII, 
-				     float InitFracHeIII, int local);
+  int RHIonizationTestInitializeGrid(int NumChem, Real DensityConst, 
+				     Real V0Const, Real V1Const, 
+				     Real V2Const, Real IEConst, 
+				     Real EgConst, Real HMassFrac, 
+				     Real InitFracHII, Real InitFracHeII, 
+				     Real InitFracHeIII, int local);
 
   /* FLD Radiation clump ionization problem: initialize grid (SUCCESS or FAIL) */
-  int RHIonizationClumpInitializeGrid(int NumChem, float NumDensityIn, 
-				      float NumDensityOut, float V0Const,
-				      float V1Const, float V2Const,
-				      float IEConstIn, float IEConstOut, 
-				      float EgConst, float HMassFrac, 
-				      float InitFracHII, float InitFracHeII, 
-				      float InitFracHeIII, float ClumpCenterX0, 
-				      float ClumpCenterX1, float ClumpCenterX2, 
-				      float ClumpRadius, int local);
+  int RHIonizationClumpInitializeGrid(int NumChem, Real NumDensityIn, 
+				      Real NumDensityOut, Real V0Const,
+				      Real V1Const, Real V2Const,
+				      Real IEConstIn, Real IEConstOut, 
+				      Real EgConst, Real HMassFrac, 
+				      Real InitFracHII, Real InitFracHeII, 
+				      Real InitFracHeIII, Real ClumpCenterX0, 
+				      Real ClumpCenterX1, Real ClumpCenterX2, 
+				      Real ClumpRadius, int local);
 
   /* FLD Rad r^{-2} density ionization problem: initialize grid (SUCCESS or FAIL) */
-  int RHIonizationSteepInitializeGrid(int NumChem, float NumDensity, 
-				      float DensityRadius, float DensityCenter0, 
-				      float DensityCenter1, float DensityCenter2, 
-				      float V0Const, float V1Const, 
-				      float V2Const, float IEConst, 
-				      float EgConst, float HMassFrac, 
-				      float InitFracHII, float InitFracHeII, 
-				      float InitFracHeIII, int local);
+  int RHIonizationSteepInitializeGrid(int NumChem, Real NumDensity, 
+				      Real DensityRadius, Real DensityCenter0, 
+				      Real DensityCenter1, Real DensityCenter2, 
+				      Real V0Const, Real V1Const, 
+				      Real V2Const, Real IEConst, 
+				      Real EgConst, Real HMassFrac, 
+				      Real InitFracHII, Real InitFracHeII, 
+				      Real InitFracHeIII, int local);
 
   /* FLD Radiation test problem: cosmological HII ioniztion (SUCCESS or FAIL) */
-  int CosmoIonizationInitializeGrid(int NumChem, float VxConst, float VyConst, 
-				    float VzConst, float IEConst, 
-				    float EgConst, float HMassFrac, 
-				    float InitFracHII, float InitFracHeII, 
-				    float InitFracHeIII, float OmegaBaryonNow, 
+  int CosmoIonizationInitializeGrid(int NumChem, Real VxConst, Real VyConst, 
+				    Real VzConst, Real IEConst, 
+				    Real EgConst, Real HMassFrac, 
+				    Real InitFracHII, Real InitFracHeII, 
+				    Real InitFracHeIII, Real OmegaBaryonNow, 
 				    int local);
 
   /* FLD Radiation test problem: stream test (SUCCESS or FAIL) */
-  int RadHydroStreamTestInitializeGrid(float DensityConst, float EgConst,
+  int RadHydroStreamTestInitializeGrid(Real DensityConst, Real EgConst,
 				       int RadStreamDim, int RadStreamDir,
 				       int local);
 
   /* FLD Radiation test problem: pulse test (SUCCESS or FAIL) */
-  int RadHydroPulseTestInitializeGrid(float DensityConst, float EgConst,
+  int RadHydroPulseTestInitializeGrid(Real DensityConst, Real EgConst,
 				      int RadPulseDim, int local);
 
   /* FLD Radiation test problem: grey Marshak wave test (SUCCESS or FAIL) */
-  int RadHydroGreyMarshakWaveInitializeGrid(float DensityConst, float IEConst, 
-			      	            float EgConst, int GreyMarshDir,
+  int RadHydroGreyMarshakWaveInitializeGrid(Real DensityConst, Real IEConst, 
+			      	            Real EgConst, int GreyMarshDir,
 					    int local);
 
   /* FLD Radiation test problem: radiating shock test (SUCCESS or FAIL) */
-  int RadHydroRadShockInitializeGrid(float DensityConst, float TEConst, 
-			      	     float REConst, float VelocityConst,
+  int RadHydroRadShockInitializeGrid(Real DensityConst, Real TEConst, 
+			      	     Real REConst, Real VelocityConst,
                                      int ShockDir, int local);
 
   /* Cooling test initialization */
@@ -2471,11 +2471,11 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int CoolingTestResetEnergies();
 
   /* One-zone free-fall test initialization */
-  int OneZoneFreefallTestInitializeGrid(float InitialDensity,
-					float MinimumTemperature,
-					float MaximumTemperature,
-					float MinimumMetallicity,
-					float MaximumMetallicity);
+  int OneZoneFreefallTestInitializeGrid(Real InitialDensity,
+					Real MinimumTemperature,
+					Real MaximumTemperature,
+					Real MinimumMetallicity,
+					Real MaximumMetallicity);
 
   /* Solve free-fall analytical solution. */
   int SolveOneZoneFreefall();
@@ -2498,13 +2498,13 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
     int size = this->GetGridSize();
 
     for (int field = 0; field < NumberOfBaryonFields; field++) {
-      BaryonField[field] = new float[size]();
+      BaryonField[field] = new Real[size]();
     }
 
     return SUCCESS;
   };
-  int AddRandomForcing(float * norm, float dtTopGrid);
-  int PrepareRandomForcingNormalization(float * GlobVal, int GlobNum);
+  int AddRandomForcing(Real * norm, Real dtTopGrid);
+  int PrepareRandomForcingNormalization(Real * GlobVal, int GlobNum);
   int ReadRandomForcingFields(FILE *main_file_pointer, char DataFilename[]);
 
   int AddFields(int TypesToAdd[], int NumberOfFields);
@@ -2520,11 +2520,11 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 /* TurbulenceSimulation: initialize grid. */
 
 #define TURBULENCE_INIT_PARAMETERS_DECL \
-     float TurbulenceSimulationInitialDensity, \
-     float TurbulenceSimulationInitialDensityPerturbationAmplitude, \
-     float TurbulenceSimulationInitialTemperature, \
-     float TurbulenceSimulationInitialPressure, \
-     float TurbulenceSimulationInitialMagneticField[], \
+     Real TurbulenceSimulationInitialDensity, \
+     Real TurbulenceSimulationInitialDensityPerturbationAmplitude, \
+     Real TurbulenceSimulationInitialTemperature, \
+     Real TurbulenceSimulationInitialPressure, \
+     Real TurbulenceSimulationInitialMagneticField[], \
      char *TurbulenceSimulationMagneticNames[], \
      char *TurbulenceSimulationDensityName, \
      char *TurbulenceSimulationTotalEnergyName, \
@@ -2566,8 +2566,8 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
     /* Stochastic forcing: initialization. */
 
-    int DrivenFlowInitializeGrid(float StochasticFlowDensity,
-    float StochasticFlowPressure, float InitialBField,int SetBaryonFields); // WS
+    int DrivenFlowInitializeGrid(Real StochasticFlowDensity,
+    Real StochasticFlowPressure, Real InitialBField,int SetBaryonFields); // WS
 
     /* Stochastic forcing: Calculate initial phase factors and phase multiplicators
     for the inverse FT of the forcing spectrum onto a particular grid domain */
@@ -2582,34 +2582,34 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
     /* START Subgrid-scale modeling framework by P. Grete */
 
     // Jacobians to be used in SGS model
-    float *JacVel[MAX_DIMENSION][MAX_DIMENSION];
-    float *JacB[MAX_DIMENSION][MAX_DIMENSION];
+    Real *JacVel[MAX_DIMENSION][MAX_DIMENSION];
+    Real *JacB[MAX_DIMENSION][MAX_DIMENSION];
 
-    float *FilteredFields[7]; // filtered fields: rho, xyz-vel, Bxyz
+    Real *FilteredFields[7]; // filtered fields: rho, xyz-vel, Bxyz
     
     // the scale-similarity model needs mixed filtered quantities
-    float *FltrhoUU[6];
-    float *FltBB[6];
-    float *FltUB[3];
+    Real *FltrhoUU[6];
+    Real *FltBB[6];
+    Real *FltUB[3];
 
-    int SGSUtil_ComputeJacobian(float *Jac[][MAX_DIMENSION],float* field1,float* field2,float* field3);
+    int SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION],Real* field1,Real* field2,Real* field3);
     int SGSUtil_ComputeMixedFilteredQuantities();
     int SGSUtil_FilterFields();
     
     // the general functions that add the SGS terms to the dynamic eqns.
-    int SGS_AddEMFTerms(float **dU);
-    int SGS_AddMomentumTerms(float **dU);
+    int SGS_AddEMFTerms(Real **dU);
+    int SGS_AddMomentumTerms(Real **dU);
     
     // the different SGS models
-    void SGS_AddEMF_eddy_resistivity(float **EMF);
-    void SGS_AddEMF_nonlinear_compressive(float **EMF);
-    void SGS_AddMom_nonlinear_kinetic(float **Tau);
-    void SGS_AddMom_nonlinear_kinetic_scaled(float **Tau);
-    void SGS_AddMom_nonliner_magnetic(float **Tau);
-    void SGS_AddMom_eddy_viscosity_scaled(float **Tau);
-    void SGS_AddMom_scale_similarity_kinetic(float **Tau);
-    void SGS_AddMom_scale_similarity_magnetic(float **Tau);
-    void SGS_AddEMF_scale_similarity(float **EMF);
+    void SGS_AddEMF_eddy_resistivity(Real **EMF);
+    void SGS_AddEMF_nonlinear_compressive(Real **EMF);
+    void SGS_AddMom_nonlinear_kinetic(Real **Tau);
+    void SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau);
+    void SGS_AddMom_nonliner_magnetic(Real **Tau);
+    void SGS_AddMom_eddy_viscosity_scaled(Real **Tau);
+    void SGS_AddMom_scale_similarity_kinetic(Real **Tau);
+    void SGS_AddMom_scale_similarity_magnetic(Real **Tau);
+    void SGS_AddEMF_scale_similarity(Real **EMF);
     
     /* END Subgrid-scale modeling framework by P. Grete */
 
@@ -2624,10 +2624,10 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 /* Star Particle handler routine. */
 
   int StarParticleHandler(HierarchyEntry* SubgridPointer, int level,
-			  float dtLevelAbove, float TopGridTimeStep);
+			  Real dtLevelAbove, Real TopGridTimeStep);
 
   int ActiveParticleHandler(HierarchyEntry* SubgridPointer, int level,
-                float dtLevelAbove, int &NumberOfNewActiveParticles);
+                Real dtLevelAbove, int &NumberOfNewActiveParticles);
 
   int ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, int level,
                 int gridnum, int &NumberOfNewActiveParticles);
@@ -2649,46 +2649,46 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
   /* Get the active particle mass as a flat array (1D) */
 
-  void GetActiveParticleMass(float * ActiveParticleMass);
+  void GetActiveParticleMass(Real * ActiveParticleMass);
   void GetActiveParticleFixedInSpace(int * ActiveParticleFixedInSpace);
 
 
 /* Calculate the potential across the grid. */
-  void CalculatePotentialField(float *PotentialField, int DensNum, float DensityUnits,
-			       float TimeUnits, float LengthUnits);
+  void CalculatePotentialField(Real *PotentialField, int DensNum, Real DensityUnits,
+			       Real TimeUnits, Real LengthUnits);
   
   /* Find the minumum of the potential in a given region */
-  float FindMinimumPotential(FLOAT *cellpos, FLOAT radius, float *PotentialField);
+  Real FindMinimumPotential(FLOAT *cellpos, FLOAT radius, Real *PotentialField);
 
   /* Find the Jeans mass for the grid */
-  float CalculateJeansMass(int DensNum, float *T, float DensityUnits);
+  Real CalculateJeansMass(int DensNum, Real *T, Real DensityUnits);
   /* Find the total thermal energy in a given region */
-  float FindTotalThermalEnergy(FLOAT *cellpos, FLOAT radius, int GENum);
+  Real FindTotalThermalEnergy(FLOAT *cellpos, FLOAT radius, int GENum);
 
   /* Find the total  energy in a given region */
-  float FindTotalEnergy(FLOAT *cellpos, FLOAT radius, int TENum);
+  Real FindTotalEnergy(FLOAT *cellpos, FLOAT radius, int TENum);
 
   /* Find the total mass in the control region */
-  float FindMassinRegion(FLOAT *cellpos, FLOAT radius, int DensNum);
-  float FindMassinGrid(int DensNum);
+  Real FindMassinRegion(FLOAT *cellpos, FLOAT radius, int DensNum);
+  Real FindMassinGrid(int DensNum);
 
   /* Find the average temperature in the control region */
-  float FindAverageTemperatureinRegion(float *temperature, FLOAT *cellpos, FLOAT radius);
+  Real FindAverageTemperatureinRegion(Real *temperature, FLOAT *cellpos, FLOAT radius);
   
   /* Find the total gravitational energy in a given region */
-  float FindTotalGravitationalEnergy(FLOAT *cellpos, FLOAT radius, int gpotNum, int densNum,
-				     float DensityUnits, float LengthUnits, float VelocityUnits);
+  Real FindTotalGravitationalEnergy(FLOAT *cellpos, FLOAT radius, int gpotNum, int densNum,
+				     Real DensityUnits, Real LengthUnits, Real VelocityUnits);
 
   /* Find the total kinetic energy in a given region */
-  float FindTotalKineticEnergy(FLOAT *cellpos, FLOAT radius, int densNum,
+  Real FindTotalKineticEnergy(FLOAT *cellpos, FLOAT radius, int densNum,
 			       int vel1Num, int vel2Num, int vel3Num);
   
   /* Returns averaged velocity from the 6 neighbor cells and itself */
 
-  float* AveragedVelocityAtCell(int index, int DensNum, int Vel1Num);
+  Real* AveragedVelocityAtCell(int index, int DensNum, int Vel1Num);
 
   /* Find the minumum of the angular momentum in a given region */
-  float FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, int DensNum, int Vel1Num,
+  Real FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, int DensNum, int Vel1Num,
 				   int Vel2Num, int Vel3Num);
 
   
@@ -2697,9 +2697,9 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int ParticleSplitter(int level, int iter, int NumberOfIDs,
 		       long *MustRefineIDs);
 
-  int CreateChildParticles(float dx, int NumberOfParticles, float *ParticleMass,
+  int CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMass,
 			   int *ParticleType, FLOAT *ParticlePosition[],
-			   float *ParticleVelocity[], float *ParticleAttribute[],
+			   Real *ParticleVelocity[], Real *ParticleAttribute[],
 			   FLOAT *CellLeftEdge[], int *GridDimension, 
                            int MaximumNumberOfNewParticles, int iter, 
 			   int *NumberOfNewParticles);
@@ -2710,7 +2710,7 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
 /* Apply a time-action to a grid. */
 
-  int ApplyTimeAction(int Type, float Parameter);
+  int ApplyTimeAction(int Type, Real Parameter);
 
 /* Routine to set the tracer particle velocities from the grid velocity. */
 
@@ -2724,28 +2724,28 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
 /* ShearingBox: initialize grid. */
 
-  int ShearingBoxInitializeGrid(float ThermalMagneticRatio, float fraction, 
-				float ShearingGeometry, 
+  int ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction, 
+				Real ShearingGeometry, 
 				int InitialMagneticFieldConfiguration);
 
-  int ShearingBox2DInitializeGrid(float ThermalMagneticRatio, float fraction, 
-				float ShearingGeometry, 
+  int ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction, 
+				Real ShearingGeometry, 
 			       int InitialMagneticFieldConfiguration);
 
-  int ShearingBoxStratifiedInitializeGrid(float ThermalMagneticRatio, float fraction, 
-				float ShearingGeometry, 
+  int ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fraction, 
+				Real ShearingGeometry, 
 				int InitialMagneticFieldConfiguration);
 
 /* FDM: Test Problem Initialize Grid for Fuzzy Dark Matter */
-  int LightBosonInitializeGrid(float CenterPosition, int LightBosonProblemType);
+  int LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemType);
 /* FDM: Test Problem Initialize Grid for Fuzzy Dark Matter */
-  int FDMCollapseInitializeGrid(int UseParticles, float ParticleMeanDensity);
+  int FDMCollapseInitializeGrid(int UseParticles, Real ParticleMeanDensity);
 /* FDM: ParallelIO version of the problem */
   int ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, 
                                     char *FDMCollapseImPsiName,
                                     char *FDMCollapseAbsBdName,
                                     int FDMUseParticles,
-                                    float FDMParticleMeanDensity,
+                                    Real FDMParticleMeanDensity,
                                     int FDMCollapseSubgridsAreStatic,
                                     int TotalRefinement);
 // -------------------------------------------------------------------------
@@ -2840,7 +2840,7 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   // Flags a 3D array where the grid overlaps.
   // Very similar to the FastSib stuff. (I think.)
   void FlagGridArray( HierarchyEntry ***GridArray, int *dx,
-		      float *cell_width, HierarchyEntry *my_HE );
+		      Real *cell_width, HierarchyEntry *my_HE );
 
   /* Includes for analysis tools */
 
@@ -2868,30 +2868,30 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
   /* Calculate enclosed mass within a radius */
 
-  int GetEnclosedMass(Star *star, float radius, float &mass,
-		      float &metallicity, float &coldgas_mass, 
-		      float AvgVelocity[]);
-  int GetEnclosedMass(FLOAT star_pos[], float radius, float &mass,
-		      float &metallicity, float &coldgas_mass, 
-		      float AvgVelocity[], float &OneOverRSquaredSum);
-  int GetEnclosedMassInShell(Star *star, float radius0, float radius1, 
-			     float &mass, float &metallicity2, 
-			     float &metallicity3,
-			     float &coldgas_mass, float AvgVelocity[]);
+  int GetEnclosedMass(Star *star, Real radius, Real &mass,
+		      Real &metallicity, Real &coldgas_mass, 
+		      Real AvgVelocity[]);
+  int GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass,
+		      Real &metallicity, Real &coldgas_mass, 
+		      Real AvgVelocity[], Real &OneOverRSquaredSum);
+  int GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, 
+			     Real &mass, Real &metallicity2, 
+			     Real &metallicity3,
+			     Real &coldgas_mass, Real AvgVelocity[]);
 
   int RemoveParticle(int ID, bool disable=false);
 
   int RemoveActiveParticle(PINT ID, int NewProcessorNumber);
   
-  int AddFeedbackSphere(Star *cstar, int level, float radius, float DensityUnits,
-			float LengthUnits, float VelocityUnits, 
-			float TemperatureUnits, float TimeUnits, double EjectaDensity, 
+  int AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUnits,
+			Real LengthUnits, Real VelocityUnits, 
+			Real TemperatureUnits, Real TimeUnits, double EjectaDensity, 
 			double EjectaMetalDensity, double EjectaThermalEnergy,
-			double Q_HI, double sigma_HI, float deltaE, int &CellsModified);
+			double Q_HI, double sigma_HI, Real deltaE, int &CellsModified);
 
-  int SubtractAccretedMassFromSphere(Star *cstar, int level, float radius, float DensityUnits,
-				     float LengthUnits, float VelocityUnits, 
-				     float TemperatureUnits, float TimeUnits, double EjectaDensity, 
+  int SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Real DensityUnits,
+				     Real LengthUnits, Real VelocityUnits, 
+				     Real TemperatureUnits, Real TimeUnits, double EjectaDensity, 
 				     int &CellsModified);
 
   int MoveAllStars(int NumberOfGrids, grid* FromGrid[], int TopGridDimension);
@@ -2915,38 +2915,38 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int AddH2DissociationFromTree(void);
   int AddH2DissociationFromSources(Star *AllStars);
 
-  int ReturnStarStatistics(int &Number, float &minLife);
+  int ReturnStarStatistics(int &Number, Real &minLife);
 
   int AccreteOntoAccretingParticle(ActiveParticleType* ThisParticle, 
       FLOAT AccretionRadius,
-      float* AccretionRate);
+      Real* AccretionRate);
   
   int AccreteOntoSmartStarParticle(ActiveParticleType* ThisParticle, 
       FLOAT AccretionRadius,
-      float* AccretionRate);
+      Real* AccretionRate);
 
-  float CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
+  Real CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
 					FLOAT AccretionRadius, 
 					FLOAT *KernelRadius,
 					FLOAT *SumOfWeights);
   int CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge,
-				  float *vgas, float msink,  
-				  float *vsink, int *numpoints);
+				  Real *vgas, Real msink,  
+				  Real *vsink, int *numpoints);
   int RemoveMassFromGrid(ActiveParticleType* ThisParticle,
-			 FLOAT AccretionRadius, float AccretionRate,
-			 float *AccretedMass, float *DeltaV,
-			 FLOAT KernelRadius, FLOAT SumOfWeights, float MaxAccretionRate);
+			 FLOAT AccretionRadius, Real AccretionRate,
+			 Real *AccretedMass, Real *DeltaV,
+			 FLOAT KernelRadius, FLOAT SumOfWeights, Real MaxAccretionRate);
 
   int GetVorticityComponent(FLOAT *pos, FLOAT *vorticity);
-  float CenAccretionRate(float density, FLOAT AccretionRadius,
-			 FLOAT *pos, float *vel, float mparticle);
-  float ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
-			   FLOAT *pos, float *vel, float SSmass, float Gcode, int GENum);
-  float CalculateCirculisationSpeed(int Vel1Num, FLOAT AccretionRadius,
-				    FLOAT *pos, float *vel);
-  FLOAT CalculateBondiHoyleRadius(float mparticle, float *vparticle, float *Temperature);
-  int AddMassAndMomentumToAccretingParticle(float GlobalSubtractedMass,
-					    float GlobalSubtractedMomentum[], 
+  Real CenAccretionRate(Real density, FLOAT AccretionRadius,
+			 FLOAT *pos, Real *vel, Real mparticle);
+  Real ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
+			   FLOAT *pos, Real *vel, Real SSmass, Real Gcode, int GENum);
+  Real CalculateCirculisationSpeed(int Vel1Num, FLOAT AccretionRadius,
+				    FLOAT *pos, Real *vel);
+  FLOAT CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real *Temperature);
+  int AddMassAndMomentumToAccretingParticle(Real GlobalSubtractedMass,
+					    Real GlobalSubtractedMomentum[], 
 					    ActiveParticleType* ThisParticle,
 					    LevelHierarchyEntry *LevelArray[]);
 
@@ -2976,8 +2976,8 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int ComputeVertexCenteredField(int Num);
   int ComputeCellCenteredField(int Num);
   
-  float ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, 
-				 float mx, float my, float mz);
+  Real ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, 
+				 Real mx, Real my, Real mz);
   
   int NeighborIndices(int index, int vi[]);
   int NeighborVertexIndices(int index, int vi[]);
@@ -2998,9 +2998,9 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 //  Returns radiative cooling by component
 //-----------------------------------------------------------------------
 
-  int ComputeLuminosity(float *luminosity, int NumberOfLuminosityFields);
-  int ComputeMetalLineLuminosity(float *total_luminosity, float *all_emis, 
-				 float *temperature);
+  int ComputeLuminosity(Real *luminosity, int NumberOfLuminosityFields);
+  int ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis, 
+				 Real *temperature);
 
 
 //------------------------------------------------------------------------
@@ -3018,9 +3018,9 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 //  Misc.
 //------------------------------------------------------------------------
 
-  int FindMinimumParticleMass(float &min_mass, int level);
+  int FindMinimumParticleMass(Real &min_mass, int level);
 
-  int FindMassiveParticles(float min_mass, int level, FLOAT *pos[], int &npart,
+  int FindMassiveParticles(Real min_mass, int level, FLOAT *pos[], int &npart,
 			   int CountOnly);
 
 //------------------------------------------------------------------------
@@ -3028,7 +3028,7 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 //------------------------------------------------------------------------
 
   int MoveParticlesFOF(int level, FOF_particle_data* &P, 
-		       int &Index, FOFData AllVars, float VelocityUnits, 
+		       int &Index, FOFData AllVars, Real VelocityUnits, 
 		       double MassUnits, int CopyDirection);
 
   int InterpolateParticlesToGrid(FOFData *D);
@@ -3049,7 +3049,7 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int AddStellarWind();
   int SetNumberOfColours(void);
   int SaveSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids,
-                        float *Flux3D[], int flux, float fluxcoef, float dt);
+                        Real *Flux3D[], int flux, Real fluxcoef, Real dt);
   void ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids);
   int RungeKutta2_1stStep(fluxes *SubgridFluxes[],
                           int NumberOfSubgrids, int level,
@@ -3057,120 +3057,120 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int RungeKutta2_2ndStep(fluxes *SubgridFluxes[],
                           int NumberOfSubgrids, int level,
                           ExternalBoundary *Exterior);
-  int ReturnHydroRKPointers(float **Prim, bool ReturnMassFractions = true);
-  int ReturnOldHydroRKPointers(float **Prim, bool ReturnMassFractions = true);
+  int ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions = true);
+  int ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions = true);
   int UpdateElectronDensity(void);
-  int UpdatePrim(float **dU, float c1, float c2);
-  int Hydro3D(float **Prim, float **dU, float dt,
+  int UpdatePrim(Real **dU, Real c1, Real c2);
+  int Hydro3D(Real **Prim, Real **dU, Real dt,
 	      fluxes *SubgridFluxes[], int NumberOfSubgrids,
-	      float fluxcoef, float min_coeff, int fallback);
-  int TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FLOAT CloudRadius, 
-			       float CloudMachNumber, float CloudAngularVelocity, float InitialBField,
+	      Real fluxcoef, Real min_coeff, int fallback);
+  int TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius, 
+			       Real CloudMachNumber, Real CloudAngularVelocity, Real InitialBField,
 			       int SetTurbulence, int CloudType, int TurbulenceSeed, int PutSink, 
 			       int level, int SetBaryonFields);
   int Collapse3DInitializeGrid(int n_sphere,
 			       FLOAT r_sphere[MAX_SPHERES],
 			       FLOAT rc_sphere[MAX_SPHERES],
-			       float rho_sphere[MAX_SPHERES],
-			       float p_sphere[MAX_SPHERES],
-			       float cs_sphere[MAX_SPHERES],
+			       Real rho_sphere[MAX_SPHERES],
+			       Real p_sphere[MAX_SPHERES],
+			       Real cs_sphere[MAX_SPHERES],
 			       FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
-			       float omega_sphere[MAX_SPHERES],
+			       Real omega_sphere[MAX_SPHERES],
 			       int   sphere_type[MAX_SPHERES],
-			       float rho_medium, float p_medium, int level);
+			       Real rho_medium, Real p_medium, int level);
   int Collapse1DInitializeGrid(FLOAT r_sphere,
 			       FLOAT rc_sphere,
-			       float rho_sphere,
-			       float p_sphere,
-			       float cs_sphere,
-			       float omega_sphere,
+			       Real rho_sphere,
+			       Real p_sphere,
+			       Real cs_sphere,
+			       Real omega_sphere,
 			       int   sphere_type,
-			       float rho_medium, float p_medium);
-  int AddSelfGravity(float coef);
-  int SourceTerms(float **dU, float min_coeff);
-  int MHD1DTestInitializeGrid(float rhol, float rhor,
-			      float vxl,  float vxr,
-			      float vyl,  float vyr,
-			      float vzl,  float vzr,
-			      float pl,   float pr,
-			      float Bxl,  float Bxr,
-			      float Byl,  float Byr,
-			      float Bzl,  float Bzr);
-  int MHD1DTestWavesInitializeGrid(float rhol, 
-                                   float vxl,
-                                   float vyl,
-                                   float vzl,
-                                   float etotl,
-                                   float Bxl,
-                                   float Byl,
-                                   float Bzl);
+			       Real rho_medium, Real p_medium);
+  int AddSelfGravity(Real coef);
+  int SourceTerms(Real **dU, Real min_coeff);
+  int MHD1DTestInitializeGrid(Real rhol, Real rhor,
+			      Real vxl,  Real vxr,
+			      Real vyl,  Real vyr,
+			      Real vzl,  Real vzr,
+			      Real pl,   Real pr,
+			      Real Bxl,  Real Bxr,
+			      Real Byl,  Real Byr,
+			      Real Bzl,  Real Bzr);
+  int MHD1DTestWavesInitializeGrid(Real rhol, 
+                                   Real vxl,
+                                   Real vyl,
+                                   Real vzl,
+                                   Real etotl,
+                                   Real Bxl,
+                                   Real Byl,
+                                   Real Bzl);
   int MHD2DTestInitializeGrid(int MHD2DProblemType, 
 			      int UseColour,
-			      float RampWidth,
-			      float rhol, float rhou,
-			      float vxl,  float vxu,
-			      float vyl,  float vyu,
-			      float pl,   float pu,
-			      float Bxl,  float Bxu,
-			      float Byl,  float Byu, int SetBaryonFields);
+			      Real RampWidth,
+			      Real rhol, Real rhou,
+			      Real vxl,  Real vxu,
+			      Real vyl,  Real vyu,
+			      Real pl,   Real pu,
+			      Real Bxl,  Real Bxu,
+			      Real Byl,  Real Byu, int SetBaryonFields);
   int MHD3DTestInitializeGrid(int MHD3DProblemType,
-			      float rhol, float rhou,
-			      float vxl,  float vxu,
-			      float vyl,  float vyu,
-			      float pl,   float pu,
-			      float Bxl,  float Bxu,
-			      float Byl,  float Byu);
+			      Real rhol, Real rhou,
+			      Real vxl,  Real vxu,
+			      Real vyl,  Real vyu,
+			      Real pl,   Real pu,
+			      Real Bxl,  Real Bxu,
+			      Real Byl,  Real Byu);
   int CollapseMHD3DInitializeGrid(int n_sphere,
 				  FLOAT r_sphere[MAX_SPHERES],
 				  FLOAT rc_sphere[MAX_SPHERES],
-				  float rho_sphere[MAX_SPHERES],
-				  float p_sphere[MAX_SPHERES],
-				  float cs_sphere[MAX_SPHERES],
+				  Real rho_sphere[MAX_SPHERES],
+				  Real p_sphere[MAX_SPHERES],
+				  Real cs_sphere[MAX_SPHERES],
 				  FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
-				  float omega_sphere[MAX_SPHERES], 
-				  float turb_sphere[MAX_SPHERES], 
-				  float Bnaught, float theta_B,
+				  Real omega_sphere[MAX_SPHERES], 
+				  Real turb_sphere[MAX_SPHERES], 
+				  Real Bnaught, Real theta_B,
 				  int Bdirection,
 				  int   sphere_type[MAX_SPHERES],
-				  float rho_medium, float p_medium, int level, int SetBaryonFields);
-  int MHDTurbulenceInitializeGrid(float rho_medium, float cs_medium, float mach, 
-				  float Bnaught, int seed, int level, int SetBaryonFields);
-  int MHDDecayingRandomFieldInitializeGrid(float rho_medium, float cs_medium, float mach, 
-					   float Bnaught, int seed, 
-					   float Sindex, float Skmin, float Skmax, 
+				  Real rho_medium, Real p_medium, int level, int SetBaryonFields);
+  int MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach, 
+				  Real Bnaught, int seed, int level, int SetBaryonFields);
+  int MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, Real mach, 
+					   Real Bnaught, int seed, 
+					   Real Sindex, Real Skmin, Real Skmax, 
 					   int level, int SetBaryonFields);
 
   int PrepareVelocityNormalization(double *v_rms, double *Volume);
-  int NormalizeVelocities(Eflt factor);
+  int NormalizeVelocities(Real factor);
 
   int PrepareAlfvenVelocityNormalization(double *v_rms, double *Volume);
-  int NormalizeMagneticFields(Eflt factor);
+  int NormalizeMagneticFields(Real factor);
 
   int GalaxyDiskInitializeGrid(int NumberOfHalos,
 			       FLOAT HaloRadius[MAX_SPHERES],
 			       FLOAT HaloCoreRadius[MAX_SPHERES],
-			       float HaloDensity[MAX_SPHERES],
-			       float HaloTemperature[MAX_SPHERES],
+			       Real HaloDensity[MAX_SPHERES],
+			       Real HaloTemperature[MAX_SPHERES],
 			       FLOAT HaloPosition[MAX_SPHERES][MAX_DIMENSION],
-			       float HaloSpin[MAX_SPHERES],
-			       float HaloVelocity[MAX_SPHERES][MAX_DIMENSION],
-			       float HaloAngVel[MAX_SPHERES],
-			       float HaloMagneticField,
+			       Real HaloSpin[MAX_SPHERES],
+			       Real HaloVelocity[MAX_SPHERES][MAX_DIMENSION],
+			       Real HaloAngVel[MAX_SPHERES],
+			       Real HaloMagneticField,
 			       FLOAT DiskRadius[MAX_SPHERES],
 			       FLOAT DiskHeight[MAX_SPHERES],
-			       float DiskDensity[MAX_SPHERES],
-			       float DiskTemperature[MAX_SPHERES],
-			       float DiskMassFraction[MAX_SPHERES],
-			       float DiskFlaringParameter[MAX_SPHERES],
+			       Real DiskDensity[MAX_SPHERES],
+			       Real DiskTemperature[MAX_SPHERES],
+			       Real DiskMassFraction[MAX_SPHERES],
+			       Real DiskFlaringParameter[MAX_SPHERES],
 			       int   GalaxyType[MAX_SPHERES],
 			       int   UseParticles, int UseGas,
-			       float UniformVelocity[MAX_DIMENSION],
-			       float MediumTemperature, float MediumDensity, int level);
-  int AGNDiskInitializeGrid(float BlackHoleMass,
+			       Real UniformVelocity[MAX_DIMENSION],
+			       Real MediumTemperature, Real MediumDensity, int level);
+  int AGNDiskInitializeGrid(Real BlackHoleMass,
 			    int BlackHoleType,
 			    int DiskType,
-			    float DiskDensity,
-			    float DiskTemperature,
+			    Real DiskDensity,
+			    Real DiskTemperature,
 			    FLOAT DiskRadius,
 			    FLOAT DiskHeight, 
 			    int UseGas, int level);
@@ -3180,13 +3180,13 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int MHDRK2_2ndStep(fluxes *SubgridFluxes[], 
 		     int NumberOfSubgrids, int level,
 		     ExternalBoundary *Exterior);
-  int MHD3D(float **Prim, float **dU, float dt,
+  int MHD3D(Real **Prim, Real **dU, Real dt,
 	    fluxes *SubgridFluxes[], int NumberOfSubgrids,
-	    float fluxcoef, float min_coeff, int fallback);
-  int MHDSourceTerms(float **dU, float min_coeff);
-  int UpdateMHDPrim(float **dU, float c1, float c2);
+	    Real fluxcoef, Real min_coeff, int fallback);
+  int MHDSourceTerms(Real **dU, Real min_coeff);
+  int UpdateMHDPrim(Real **dU, Real c1, Real c2);
   int SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids,
-			   float *Flux3D[], int flux, float fluxcoef, float dt);
+			   Real *Flux3D[], int flux, Real fluxcoef, Real dt);
   int SetFloor();
 
 
@@ -3213,14 +3213,14 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
       + k*(GridDimension[0])*(GridDimension[1]);
   }
   
-  int PoissonSolverTestInitializeGrid(int TestType, float GeometryControl);
+  int PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl);
 
   
 
-  int PrintToScreenBoundaries(float *field, const char *display, int direction, int slice,
-			      int check, float diffvalue);  
-  int PrintToScreenBoundaries(float *field, const char *display, int direction, int slice);
-  int PrintToScreenBoundaries(float *field, const char *display);
+  int PrintToScreenBoundaries(Real *field, const char *display, int direction, int slice,
+			      int check, Real diffvalue);  
+  int PrintToScreenBoundaries(Real *field, const char *display, int direction, int slice);
+  int PrintToScreenBoundaries(Real *field, const char *display);
   int PrintToScreenBoundaries();
   int PrintToScreenBoundaries(int field);
 
@@ -3243,12 +3243,12 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   /* Non-ideal effects */
 
   int AddViscosity();
-  int ComputeViscosity(float *viscosity, int DensNum);
+  int ComputeViscosity(Real *viscosity, int DensNum);
 
   int AddAmbipolarDiffusion();
 
   int AddResistivity();
-  int ComputeResistivity(float *resistivity, int DensNum);
+  int ComputeResistivity(Real *resistivity, int DensNum);
   /* END OF NEW STANFORD HYDRO/MHD ROUTINES */
 
 //------------------------------------------------------------------------
@@ -3273,20 +3273,20 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 #endif
 
   int SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
-                 fluxes *SubgridFluxes[], float *CellWidthTemp[],
+                 fluxes *SubgridFluxes[], Real *CellWidthTemp[],
                  Elong_int GridGlobalStart[], int GravityOn,
                  int NumberOfColours, int colnum[],
-                 float ** Fluxes);
+                 Real ** Fluxes);
 
   //Variables
     //CenteredB is used in the Riemann solver (SolveMHDequations) and the timestep (dtMagnetic)
   //MagneticField is the face centered magnetic field, and is the quantity ultimately updated by the 
   //CT style algorithm.
-  float *MagneticField[3]; 
-  float *ElectricField[3];
-  float *AvgElectricField[3];
-  float *OldMagneticField[3];
-  float *OldElectricField[3];
+  Real *MagneticField[3]; 
+  Real *ElectricField[3];
+  Real *AvgElectricField[3];
+  Real *OldMagneticField[3];
+  Real *OldElectricField[3];
   //Magnetic dimensions: MagneticDims[field][axis]
   int MagneticDims[3][3], ElectricDims[3][3];
   int MHDStartIndex[3][3], MHDEndIndex[3][3];//For the MagneticField
@@ -3295,24 +3295,24 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   int MagneticSize[3];
   int ElectricSize[3];
 
-  float dtParent; //used for the Electric Field update.
+  Real dtParent; //used for the Electric Field update.
 
   //MHDParentTemp is used for the interpolation.
   //It's a member of the grid class because it's also used in CopyZonesFromGrid,
   //for the prolongation (see Balsara's AMR MHD paper), which has no knowledge of the parent.
 
-  float *MHDParentTemp[3];
+  Real *MHDParentTemp[3];
   int MHDParentTempPermanent[3];
   int    MHDRefinementFactors[3];
   FLOAT ParentDx, ParentDy, ParentDz;
 
   
-  float *DyBx, *DzBx, *DyzBx;
-  float *DxBy, *DzBy, *DxzBy;
-  float *DxBz, *DyBz, *DxyBz;
+  Real *DyBx, *DzBx, *DyzBx;
+  Real *DxBy, *DzBy, *DxzBy;
+  Real *DxBz, *DyBz, *DxyBz;
   int * DBxFlag, *DByFlag, *DBzFlag;
 
-  int MHD_Diagnose(const char * message, float * &DivB);
+  int MHD_Diagnose(const char * message, Real * &DivB);
   inline int indexb1(int i, int j, int k)    {return i+MagneticDims[0][0]*(j+MagneticDims[0][1]*k);}  
   inline int indexb2(int i, int j, int k)    {return i+MagneticDims[1][0]*(j+MagneticDims[1][1]*k);}  
   inline int indexb3(int i, int j, int k)    {return i+MagneticDims[2][0]*(j+MagneticDims[2][1]*k);}
@@ -3326,7 +3326,7 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   //Evolution/AMR routines
   int SolveMHDEquations(int CycleNumber, int NumberOfSubgrids,
 			fluxes *SubgridFluxes[], int level, int grid);
-  int ComputeElectricField(float dT, float ** Fluxes);
+  int ComputeElectricField(Real dT, Real ** Fluxes);
   int MHD_Curl( int * Start, int * End, int Method);
   int CenterMagneticField(int * Start = NULL, int * End = NULL);
 
@@ -3338,21 +3338,21 @@ int zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 		      boundary_type RightFaceBoundaryCondition[]);
 
   //Test Problems
-  int MHDBlastInitializeGrid(float Density0, float Density1,
-                             float Energy0,  float Energy1,
-                             float Velocity0[], float Velocity1[],
-                             float B0[], float B1[],
-                             float MetalDensity0, float MetalDensity1, int UseMetal, float MetalOffsetInX,
-                             float Radius, float MHDBlastCenter[], int LongDimension,
-                             float PerturbAmplitude, int PerturbMethod, float PerturbWavelength[],
+  int MHDBlastInitializeGrid(Real Density0, Real Density1,
+                             Real Energy0,  Real Energy1,
+                             Real Velocity0[], Real Velocity1[],
+                             Real B0[], Real B1[],
+                             Real MetalDensity0, Real MetalDensity1, int UseMetal, Real MetalOffsetInX,
+                             Real Radius, Real MHDBlastCenter[], int LongDimension,
+                             Real PerturbAmplitude, int PerturbMethod, Real PerturbWavelength[],
                              int InitStyle);
-  int MHDOrszagTangInitGrid(float Density,float Pressure, float V0, float B0 );
-  int MHDLoopInitGrid(float LoopDensity,float Pressure, float Vx, float Vy, float Vz, float B0, FLOAT R0, 
+  int MHDOrszagTangInitGrid(Real Density,Real Pressure, Real V0, Real B0 );
+  int MHDLoopInitGrid(Real LoopDensity,Real Pressure, Real Vx, Real Vy, Real Vz, Real B0, FLOAT R0, 
                       FLOAT Center[], int CurrentAxis);
 
 
   //See Grid_MHDCTEnergyToggle.C for details on these functions.
-  float *MHDCT_temp_conserved_energy;
+  Real *MHDCT_temp_conserved_energy;
   int MHDCT_ConvertEnergyToConservedC();
   int MHDCT_ConvertEnergyToSpecificC();
   int MHDCT_ConvertEnergyToConservedS();

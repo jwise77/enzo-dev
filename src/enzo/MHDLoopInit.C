@@ -17,10 +17,10 @@
 int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData, ExternalBoundary &Exterior)
 {
-  float Density = 25.0/(36*pi); 
-  float Pressure = 5.0/(12*pi);
-  float Vx=0.0, Vy = 0.0, Vz = 0.0;
-  float B0=1e-3;
+  Real Density = 25.0/(36*pi); 
+  Real Pressure = 5.0/(12*pi);
+  Real Vx=0.0, Vy = 0.0, Vz = 0.0;
+  Real B0=1e-3;
   FLOAT R0 = 0.3;
   FLOAT Center[3];
   int CurrentAxis = 2;

@@ -152,7 +152,7 @@ namespace MPool
 
   size_t MemoryPool::CalculateNeededChunks(const size_t &MemorySize)
   {
-    float f = ((float) MemorySize) / ((float) MemoryChunkSize);
+    Real f = ((Real) MemorySize) / ((Real) MemoryChunkSize);
     return ((size_t) ceil(f));
   }
   

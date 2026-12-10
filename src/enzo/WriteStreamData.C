@@ -33,9 +33,9 @@
 #include "CommunicationUtilities.h"
 
 /****************************** Prototypes ******************************/
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 /************************************************************************/
 
@@ -43,7 +43,7 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
 		    TopGridData *MetaData, int *CycleCount, int open=FALSE) 
 {
 
-  float root_dx = 1.0 / MetaData->TopGridDims[0];
+  Real root_dx = 1.0 / MetaData->TopGridDims[0];
   FLOAT *pos;
   int i, j;
 
@@ -81,7 +81,7 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
     FILE *header;
     char *headerName = (char*) "movieHeader.dat";
     int sizeOfFLOAT = sizeof(FLOAT);
-    int sizeOfRecord = (7+MAX_MOVIE_FIELDS)*sizeof(int) + sizeof(float) + 
+    int sizeOfRecord = (7+MAX_MOVIE_FIELDS)*sizeof(int) + sizeof(Real) + 
       6*sizeof(FLOAT);
     char *movieVersion = (char*) "1.3";
     int nMovieFields = 0;
@@ -192,7 +192,7 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
 
   /* Get units. */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, 
+  Real TemperatureUnits, DensityUnits, LengthUnits, 
     VelocityUnits, TimeUnits;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -310,11 +310,11 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
       if (NumberOfStarParticlesOnProcOnLvl[l][ilvl] > 0) {
 	for (int dim = 0; dim < 3; dim++) {
 	  StarParticlesOnProcOnLvl_Position[l][dim] = new FLOAT[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
-	  StarParticlesOnProcOnLvl_Velocity[l][dim] = new float[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+	  StarParticlesOnProcOnLvl_Velocity[l][dim] = new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
 	}
-	StarParticlesOnProcOnLvl_Mass[l] = new float[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+	StarParticlesOnProcOnLvl_Mass[l] = new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
 	for (int nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
-	  StarParticlesOnProcOnLvl_Attr[l][nattr] = new float[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+	  StarParticlesOnProcOnLvl_Attr[l][nattr] = new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
 	StarParticlesOnProcOnLvl_Type[l] = new int[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
 	StarParticlesOnProcOnLvl_Number[l] = new PINT[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
 
@@ -473,7 +473,7 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level,
   }
 
 #ifdef FIND_DENSEST
-  float value = MaxDensity;
+  Real value = MaxDensity;
   int haveMax = FALSE;
   int procWithMax = -1;
   int tempProcNum = 0;

@@ -65,7 +65,7 @@ int grid::CopyBaryonFieldToOldBaryonField()
     /* Create OldBaryonField if necessary. */
  
     if (OldBaryonField[field] == NULL)
-      OldBaryonField[field] = new float[size];
+      OldBaryonField[field] = new Real[size];
  
     /* Copy. */
  
@@ -81,7 +81,7 @@ int grid::CopyBaryonFieldToOldBaryonField()
 	ENZO_FAIL("MagneticField mising in CopyBaryonFieldToOldBaryonField");
       
       if(OldMagneticField[field] == NULL) {
-	OldMagneticField[field] = new float[MagneticSize[field]];
+	OldMagneticField[field] = new Real[MagneticSize[field]];
       }
       
       for(i=0;i<MagneticSize[field];i++){
@@ -106,7 +106,7 @@ int grid::CopyBaryonFieldToOldBaryonField()
 
       if(AccelerationField[field] != NULL) {
         if( OldAccelerationField[field] == NULL ) {
-          OldAccelerationField[field] = new float[size];
+          OldAccelerationField[field] = new Real[size];
         }
         for(i=0;i<size;i++) {
           OldAccelerationField[field][i] = AccelerationField[field][i];

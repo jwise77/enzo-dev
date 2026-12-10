@@ -25,23 +25,23 @@
 #include "phys_constants.h"
 
 int grid::FreeExpansionInitializeGrid(int FreeExpansionFullBox,
-				      float FreeExpansionDensity,
+				      Real FreeExpansionDensity,
 				      double FreeExpansionEnergy,
-				      float FreeExpansionMaxVelocity,
-				      float FreeExpansionMass,
-				      float FreeExpansionRadius,
-				      float DensityUnits, float VelocityUnits,
-				      float LengthUnits, float TimeUnits)
+				      Real FreeExpansionMaxVelocity,
+				      Real FreeExpansionMass,
+				      Real FreeExpansionRadius,
+				      Real DensityUnits, Real VelocityUnits,
+				      Real LengthUnits, Real TimeUnits)
 {
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  const float DensitySlope = 9.0;  // density decreases as (v/vcore)^n
+  const Real DensitySlope = 9.0;  // density decreases as (v/vcore)^n
 				   // outside the core.
 
   int i, j, k, dim, index;
-  float delx, dely, delz, r2, radius, router2, speed,
+  Real delx, dely, delz, r2, radius, router2, speed,
     density = FreeExpansionDensity;
   FLOAT Center[] = {0,0,0};
 

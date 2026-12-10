@@ -25,9 +25,9 @@
 #include "phys_constants.h"
 
 void InsertStarAfter(Star * &Node, Star * &NewNode);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
 #define RESET_BH_LIFETIMES
 #define NO_RESET_MBH_MASS  //#####
@@ -42,7 +42,7 @@ int grid::FindAllStarParticles(int level)
     return SUCCESS;
 
   int i;
-  float LifetimeFactor;
+  Real LifetimeFactor;
   Star *NewStar;
   
   /* Read only active star particles.  Unborn stars will be read later
@@ -75,13 +75,13 @@ int grid::FindAllStarParticles(int level)
 #endif /* RESET_BH_LIFETIMES */
 
 #ifdef RESET_MBH_MASS // Edit MBH Mass; only for test purpose
-	float MassConversion, DensityUnits, LengthUnits, TemperatureUnits, 
+	Real MassConversion, DensityUnits, LengthUnits, TemperatureUnits, 
 	  TimeUnits, VelocityUnits;
 	GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 		 &TimeUnits, &VelocityUnits, this->Time);
 
 	double dx = LengthUnits * this->CellWidth[0][0];
-	MassConversion = (float) (dx*dx*dx * double(DensityUnits) / SolarMass);
+	MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / SolarMass);
 
 	if (ParticleType[i] == PARTICLE_TYPE_MBH)
 	  ParticleMass[i] = 1.0e5 / MassConversion;

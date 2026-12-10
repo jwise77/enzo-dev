@@ -7,129 +7,129 @@
 struct TestProblemDataType
 {
 
-  float HydrogenFractionByMass;
-  float HeliumFractionByMass;
-  float MetalFractionByMass;
-  float DeuteriumToHydrogenRatio;
+  Real HydrogenFractionByMass;
+  Real HeliumFractionByMass;
+  Real MetalFractionByMass;
+  Real DeuteriumToHydrogenRatio;
 
   /* multispecies */
   int MultiSpecies;
 
   // fractions in the interior (where the blast wave energy is injected)
-  float HI_Fraction_Inner;
-  float HII_Fraction_Inner;
-  float HeI_Fraction_Inner;
-  float HeII_Fraction_Inner;
-  float HeIII_Fraction_Inner;
-  float HM_Fraction_Inner;
-  float H2I_Fraction_Inner;
-  float H2II_Fraction_Inner;
-  float DI_Fraction_Inner;
-  float DII_Fraction_Inner;
-  float HDI_Fraction_Inner;
+  Real HI_Fraction_Inner;
+  Real HII_Fraction_Inner;
+  Real HeI_Fraction_Inner;
+  Real HeII_Fraction_Inner;
+  Real HeIII_Fraction_Inner;
+  Real HM_Fraction_Inner;
+  Real H2I_Fraction_Inner;
+  Real H2II_Fraction_Inner;
+  Real DI_Fraction_Inner;
+  Real DII_Fraction_Inner;
+  Real HDI_Fraction_Inner;
 
   // fractions in the surrouding medium
-  float HI_Fraction;
-  float HII_Fraction;
-  float HeI_Fraction;
-  float HeII_Fraction;
-  float HeIII_Fraction;
-  float HM_Fraction;
-  float H2I_Fraction;
-  float H2II_Fraction;
-  float DI_Fraction;
-  float DII_Fraction;
-  float HDI_Fraction;
+  Real HI_Fraction;
+  Real HII_Fraction;
+  Real HeI_Fraction;
+  Real HeII_Fraction;
+  Real HeIII_Fraction;
+  Real HM_Fraction;
+  Real H2I_Fraction;
+  Real H2II_Fraction;
+  Real DI_Fraction;
+  Real DII_Fraction;
+  Real HDI_Fraction;
   
   int UseMassInjection;
-  float InitialHydrogenMass;
-  float InitialHeliumMass;
-  float InitialDeuteriumMass;
+  Real InitialHydrogenMass;
+  Real InitialHeliumMass;
+  Real InitialDeuteriumMass;
 
   // H mass fraction for inner region in blast wave problem
-  float InnerHydrogenFractionByMass;
+  Real InnerHydrogenFractionByMass;
   // D/H for inner region in blast wave problem
-  float InnerDeuteriumToHydrogenRatio;
+  Real InnerDeuteriumToHydrogenRatio;
 
   /*  metallicity fields */
   int UseMetallicityField;
-  float MetallicityField_Fraction;
-  float MetallicitySNIaField_Fraction;
-  float MetallicitySNIIField_Fraction;
-  float MetallicityNormalization;
+  Real MetallicityField_Fraction;
+  Real MetallicitySNIaField_Fraction;
+  Real MetallicitySNIIField_Fraction;
+  Real MetallicityNormalization;
 
-  float InitialMetalMass;
+  Real InitialMetalMass;
 
   int MultiMetals;
-  float MultiMetalsField1_Fraction;
-  float MultiMetalsField2_Fraction;
+  Real MultiMetalsField1_Fraction;
+  Real MultiMetalsField2_Fraction;
 
   /* simon glover chemistry+cooling */
   int GloverChemistryModel;
   
-  float StartOfHighTempRegime;
+  Real StartOfHighTempRegime;
 
   // fractions in the interior (where the blast wave energy is injected)
-  float CI_Fraction_Inner;
-  float CII_Fraction_Inner;
-  float OI_Fraction_Inner;
-  float OII_Fraction_Inner;
-  float SiI_Fraction_Inner;
-  float SiII_Fraction_Inner;
-  float SiIII_Fraction_Inner;
-  float CHI_Fraction_Inner;
-  float CH2I_Fraction_Inner;
-  float CH3II_Fraction_Inner;
-  float C2I_Fraction_Inner;
-  float COI_Fraction_Inner;
-  float HCOII_Fraction_Inner;
-  float OHI_Fraction_Inner;
-  float H2OI_Fraction_Inner;
-  float O2I_Fraction_Inner;
+  Real CI_Fraction_Inner;
+  Real CII_Fraction_Inner;
+  Real OI_Fraction_Inner;
+  Real OII_Fraction_Inner;
+  Real SiI_Fraction_Inner;
+  Real SiII_Fraction_Inner;
+  Real SiIII_Fraction_Inner;
+  Real CHI_Fraction_Inner;
+  Real CH2I_Fraction_Inner;
+  Real CH3II_Fraction_Inner;
+  Real C2I_Fraction_Inner;
+  Real COI_Fraction_Inner;
+  Real HCOII_Fraction_Inner;
+  Real OHI_Fraction_Inner;
+  Real H2OI_Fraction_Inner;
+  Real O2I_Fraction_Inner;
 
   // fractions in the surrouding medium
   // these are also the fractions used in the uniform grid setup 
   // and constant density problem.
-  float CI_Fraction;
-  float CII_Fraction;
-  float OI_Fraction;
-  float OII_Fraction;
-  float SiI_Fraction;
-  float SiII_Fraction;
-  float SiIII_Fraction;
-  float CHI_Fraction;
-  float CH2I_Fraction;
-  float CH3II_Fraction;
-  float C2I_Fraction;
-  float COI_Fraction;
-  float HCOII_Fraction;
-  float OHI_Fraction;
-  float H2OI_Fraction;
-  float O2I_Fraction;
+  Real CI_Fraction;
+  Real CII_Fraction;
+  Real OI_Fraction;
+  Real OII_Fraction;
+  Real SiI_Fraction;
+  Real SiII_Fraction;
+  Real SiIII_Fraction;
+  Real CHI_Fraction;
+  Real CH2I_Fraction;
+  Real CH3II_Fraction;
+  Real C2I_Fraction;
+  Real COI_Fraction;
+  Real HCOII_Fraction;
+  Real OHI_Fraction;
+  Real H2OI_Fraction;
+  Real O2I_Fraction;
 
   /* Cooling Test parameters */
-  float MinimumHNumberDensity;
-  float MaximumHNumberDensity;
-  float MinimumMetallicity;
-  float MaximumMetallicity;
-  float MinimumTemperature;
-  float MaximumTemperature;
+  Real MinimumHNumberDensity;
+  Real MaximumHNumberDensity;
+  Real MinimumMetallicity;
+  Real MaximumMetallicity;
+  Real MinimumTemperature;
+  Real MaximumTemperature;
   int ResetEnergies;
 
   /* Cosmic Ray Fields */
   int CRModel;
   int CRDiffusion;
-  float CRkappa;
-  float CRgamma;
+  Real CRkappa;
+  Real CRgamma;
   
   /* Shock Fields */
   int ShockMethod;
   int StorePreShockFields;
-  float ShockTemperatureFloor;
+  Real ShockTemperatureFloor;
 
   /* constant for analytical solution to free-fall collapse */
-  float OneZoneFreefallConstant;
+  Real OneZoneFreefallConstant;
   /* fraction of free-fall time for timestep */
-  float OneZoneFreefallTimestepFraction;
-  float OneZoneFreefallUseEffectiveGamma;
+  Real OneZoneFreefallTimestepFraction;
+  Real OneZoneFreefallUseEffectiveGamma;
 };

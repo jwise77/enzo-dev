@@ -48,10 +48,10 @@ int WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
   int  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
        SubgridDims[MAX_DIMENSION];
-  float WavePoolTotalEnergy;
+  Real WavePoolTotalEnergy;
   FLOAT WavePoolSubgridLeft, WavePoolSubgridRight;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
-  float ZeroBField[3] = {0.0, 0.0, 0.0};
+  Real ZeroBField[3] = {0.0, 0.0, 0.0};
  
   /* set default parameters */
  

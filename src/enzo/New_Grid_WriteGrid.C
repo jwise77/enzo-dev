@@ -50,9 +50,9 @@ void WriteListOfInts(FILE *fptr, int N, int nums[]);
 int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 int FindField(int field, int farray[], int numfields);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 #ifdef NEW_GRID_IO
 int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t file_id,
@@ -63,8 +63,8 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
   int WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
 
-  float *temp;
-  float *temperature = NULL, *dust_temperature = NULL,
+  Real *temp;
+  Real *temperature = NULL, *dust_temperature = NULL,
     *cooling_time = NULL;
  
  
@@ -291,7 +291,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
     /* create temporary buffer */
  
-    temp = new float[size];
+    temp = new Real[size];
  
     /* 2c) Loop over fields, writing each one. */
  
@@ -355,7 +355,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
     if (VelAnyl==1){
 
-      float *curl_x, *curl_y, *curl_z, *div;
+      Real *curl_x, *curl_y, *curl_z, *div;
 
         this->ComputeVectorAnalysisFields(Velocity1, Velocity2, Velocity3,
             curl_x, curl_y, curl_z, div);
@@ -382,7 +382,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
     if (BAnyl==1){
       if (HydroMethod == MHD_RK) {
-      float *curl_x, *curl_y, *curl_z, *div;
+      Real *curl_x, *curl_y, *curl_z, *div;
 
         this->ComputeVectorAnalysisFields(Bfield1, Bfield2, Bfield3,
             curl_x, curl_y, curl_z, div);
@@ -407,9 +407,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
         }
       } else if (UseMHDCT) {
         enzo::print(stdout, "Outputting DivB\n");
-        float *DivB = NULL;
+        Real *DivB = NULL;
         this->MHD_Diagnose("WriteGrid", DivB);
-        float max_div_b = 0.0;
+        Real max_div_b = 0.0;
         for ( i=0;i<size;i++ ){
           if ( DivB[i] > max_div_b ) max_div_b = DivB[i];
         }
@@ -450,7 +450,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
       /* Allocate field and compute temperature. */
  
-      temperature = new float[size];
+      temperature = new Real[size];
  
       if (this->ComputeTemperatureField(temperature) == FAIL) {
 		ENZO_FAIL("Error in grid->ComputeTemperatureField.");
@@ -483,7 +483,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       int MHDActive[3]; 
       int MHDWriteStartIndex[3], MHDWriteEndIndex[3];
       int BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
-      float *MHDtmp = new float[BiggieSize];
+      Real *MHDtmp = new Real[BiggieSize];
 
       for(field=0;field<nBfields;field++){
         if( WriteBoundary == TRUE){
@@ -550,7 +550,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       /* Get temperature field if we do not already have it. */
 
       if (!OutputTemperature) {
-	temperature = new float[size];
+	temperature = new Real[size];
 
 	if (this->ComputeTemperatureField(temperature) == FAIL) {
 	  ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
@@ -559,7 +559,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
       /* Allocate field and compute temperature. */
  
-      dust_temperature = new float[size];
+      dust_temperature = new Real[size];
  
       if (this->ComputeDustTemperatureField(temperature,
 					    dust_temperature) == FAIL) {
@@ -592,9 +592,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
       /* Allocate field and compute cooling time. */
 
-      cooling_time = new float[size];
+      cooling_time = new Real[size];
  
-      float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+      Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
 	VelocityUnits = 1, TimeUnits = 1;
 
       GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -715,7 +715,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       active_size *= ActiveDim[dim];
     }
  
-    temp = new float[active_size];
+    temp = new Real[active_size];
 
     int NumberOfDMFields = 0;
     switch (OutputSmoothedDarkMatter) {
@@ -759,7 +759,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
     /* Create a temporary buffer (64 bit). */
 
-    temp = new float[NumberOfParticles];
+    temp = new Real[NumberOfParticles];
 
     /* "128-bit" particle positions are stored as what HDF5 calls
        'native long double.' */
@@ -878,7 +878,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
 int grid::write_dataset(int ndims, hsize_t *dims, const char *name,
                   hid_t group, hid_t data_type, void *data, int active_only,
-                  float *temp, int *grid_start_index, int *grid_end_index, 
+                  Real *temp, int *grid_start_index, int *grid_end_index, 
                   int *grid_active_dim, int *data_dims)
 {
     hid_t file_dsp_id;
@@ -907,7 +907,7 @@ int grid::write_dataset(int ndims, hsize_t *dims, const char *name,
  
     if(active_only == TRUE) {
       if (data_type != HDF5_REAL) ENZO_FAIL("Can't cast to float!");
-      float *data_float = (float *) data;
+      Real *data_float = (Real *) data;
       for (k = grid_start_index[2]; k <= grid_end_index[2]; k++)
         for (j = grid_start_index[1]; j <= grid_end_index[1]; j++)
           for (i = grid_start_index[0]; i <= grid_end_index[0]; i++)
@@ -917,7 +917,7 @@ int grid::write_dataset(int ndims, hsize_t *dims, const char *name,
                 data_float[i + j*data_dims[0] +
                 k*data_dims[0]*data_dims[1]];
     } else { 
-      temp = (float *) data; /* Should be fine, since we re-cast back to VOID */
+      temp = (Real *) data; /* Should be fine, since we re-cast back to VOID */
     }
 
     file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);

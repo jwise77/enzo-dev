@@ -14,11 +14,11 @@
 void my_exit(int exit_status);
 
 ealFloat::ealFloat(int size,
-			 float start, float end,
+			 Real start, Real end,
 			 const char *axis_type){
 
   Size = size;
-  Array = new float[size];
+  Array = new Real[size];
   if(!strcmp(axis_type,"none")){
     Zero();
   }else if(!strcmp(axis_type,"linear")){
@@ -36,7 +36,7 @@ ealFloat::ealFloat(int size,
 ealFloat::ealFloat( const ealFloat & orig)
   :Size(orig.Size)
 {
-  Array = new float[Size];
+  Array = new Real[Size];
   for(int i = 0; i < Size; i++)
     Array[i] = orig.Array[i];
 }
@@ -73,10 +73,10 @@ void ealFloat::Zero(){
     Array[i] = 0.0;
 }
 
-void ealFloat::Log(float start, float end){
+void ealFloat::Log(Real start, Real end){
 
   int i;
-  float step = 1./((float)(Size-1))*log10(end/start);
+  Real step = 1./((Real)(Size-1))*log10(end/start);
 
   Array[0] = start;
   Array[Size - 1] = end;
@@ -86,10 +86,10 @@ void ealFloat::Log(float start, float end){
 }
 
 
-void ealFloat::Linear(float start, float end){
+void ealFloat::Linear(Real start, Real end){
 
   int i;
-  float step = (end - start)/((float)(Size-1));
+  Real step = (end - start)/((Real)(Size-1));
 
   Array[0] = start;
   Array[Size - 1] = end;
@@ -98,8 +98,8 @@ void ealFloat::Linear(float start, float end){
     Array[i] = i*step + Array[0]; 
 }
 
-float ealFloat::Sum(){
-  float result = 0;
+Real ealFloat::Sum(){
+  Real result = 0;
 
   for( int i=0; i < Size; i++)
     result+=Array[i];
@@ -107,8 +107,8 @@ float ealFloat::Sum(){
   return result;
 }
 
-float ealFloat::Min(){
-  float min_element = Array[0];
+Real ealFloat::Min(){
+  Real min_element = Array[0];
 
   for( int i=1; i < Size; i++)
     min_element = min( min_element, Array[i] );
@@ -116,8 +116,8 @@ float ealFloat::Min(){
   return min_element;
 }
 
-float ealFloat::Max(){
-  float max_element = Array[0];
+Real ealFloat::Max(){
+  Real max_element = Array[0];
 
   for( int i=1; i < Size; i++)
     max_element = max( max_element, Array[i] );
@@ -128,7 +128,7 @@ float ealFloat::Max(){
 void ealFloat::ReduceSum(){
 
 #ifdef USE_MPI
-  float *RecvBuffer = new float[Size];
+  Real *RecvBuffer = new Real[Size];
   Eint32 array_size = (Eint32) Size;
   int mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
 			       FloatDataType, MPI_SUM, MPI_COMM_WORLD );
@@ -149,7 +149,7 @@ void ealFloat::ReduceSum(){
 void ealFloat::ReduceMin(){
 
 #ifdef USE_MPI
-  float *RecvBuffer = new float[Size];
+  Real *RecvBuffer = new Real[Size];
   Eint32 array_size = (Eint32) Size;
   int mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
 			       FloatDataType, MPI_MIN, MPI_COMM_WORLD );
@@ -170,7 +170,7 @@ void ealFloat::ReduceMin(){
 void ealFloat::ReduceMax(){
 
 #ifdef USE_MPI
-  float *RecvBuffer = new float[Size];
+  Real *RecvBuffer = new Real[Size];
   Eint32 array_size = (Eint32) Size;
   int mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
 			       FloatDataType, MPI_MAX, MPI_COMM_WORLD );
@@ -188,7 +188,7 @@ void ealFloat::ReduceMax(){
 
 }
 
-float ealFloat::GlobalSum(){
+Real ealFloat::GlobalSum(){
 #ifdef USE_MPI
   ealFloat temp( *this );
   temp.ReduceSum();
@@ -198,7 +198,7 @@ float ealFloat::GlobalSum(){
 #endif
 }
 
-float ealFloat::GlobalMin(){
+Real ealFloat::GlobalMin(){
 #ifdef USE_MPI
   ealFloat temp( *this );
   temp.ReduceMin();
@@ -208,7 +208,7 @@ float ealFloat::GlobalMin(){
 #endif
 }
 
-float ealFloat::GlobalMax(){
+Real ealFloat::GlobalMax(){
 #ifdef USE_MPI
   ealFloat temp( *this );
   temp.ReduceMax();
@@ -235,7 +235,7 @@ void ealFloat::Bcast(int FromProcessor){
 }
 
 
-float &ealFloat::operator[](int subscript){
+Real &ealFloat::operator[](int subscript){
 
   if(subscript < 0 || subscript >=Size){
     enzo::print(stderr, "ealFloat: subscript {} out of range.\n", subscript);
@@ -246,7 +246,7 @@ float &ealFloat::operator[](int subscript){
 }
 
 
-float ealFloat::operator[](int subscript) const
+Real ealFloat::operator[](int subscript) const
 { 
 
   if(subscript < 0 || subscript >=Size){
@@ -277,7 +277,7 @@ const ealFloat &ealFloat::operator=(const ealFloat &right){
   return *this;
 }
 
-const ealFloat &ealFloat::operator=(const float &right){
+const ealFloat &ealFloat::operator=(const Real &right){
 
   for( int i = 0; i < Size; i++ )
       Array[i] = right;
@@ -308,7 +308,7 @@ const ealFloat
   return *this;
 }
 
-const ealFloat &ealFloat::operator+=(const float &right){
+const ealFloat &ealFloat::operator+=(const Real &right){
 
   for( int i = 0; i < Size; i++ )
     Array[i] += right;
@@ -338,7 +338,7 @@ const ealFloat
   return *this;
 }
 
-const ealFloat &ealFloat::operator-=(const float &right){
+const ealFloat &ealFloat::operator-=(const Real &right){
 
   for( int i = 0; i < Size; i++ )
     Array[i] -= right;
@@ -368,7 +368,7 @@ const ealFloat
   return *this;
 }
 
-const ealFloat &ealFloat::operator*=(const float &right){
+const ealFloat &ealFloat::operator*=(const Real &right){
 
   for( int i = 0; i < Size; i++ )
     Array[i] *= right;
@@ -398,7 +398,7 @@ const ealFloat
   return *this;
 }
 
-const ealFloat &ealFloat::operator/=(const float &right){
+const ealFloat &ealFloat::operator/=(const Real &right){
 
   for( int i = 0; i < Size; i++ )
     Array[i] /= right;
@@ -415,7 +415,7 @@ ealFloat::operator+(const ealFloat &right){
   return result;
 }
 
-const ealFloat ealFloat::operator+(const float &right){
+const ealFloat ealFloat::operator+(const Real &right){
   ealFloat result( *this );
   result += right;
   return result;
@@ -428,7 +428,7 @@ ealFloat::operator-(const ealFloat &right){
   return result;
 }
 
-const ealFloat ealFloat::operator-(const float &right){
+const ealFloat ealFloat::operator-(const Real &right){
   ealFloat result( *this );
   result -= right;
   return result;
@@ -441,7 +441,7 @@ ealFloat::operator*(const ealFloat &right){
   return result;
 }
 
-const ealFloat ealFloat::operator*(const float &right){
+const ealFloat ealFloat::operator*(const Real &right){
   ealFloat result( *this );
   result *= right;
   return result;
@@ -454,7 +454,7 @@ ealFloat::operator/(const ealFloat &right){
   return result;
 }
 
-const ealFloat ealFloat::operator/(const float &right){
+const ealFloat ealFloat::operator/(const Real &right){
   ealFloat result( *this );
   result /= right;
   return result;

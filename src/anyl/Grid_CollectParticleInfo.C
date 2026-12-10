@@ -30,9 +30,9 @@
 
 
 int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
-			      float SphereRadius,
-			      int *ParticleCount, float *ParticleRadius,
-			      float *ParticleDensity, float *ParticleVolume)
+			      Real SphereRadius,
+			      int *ParticleCount, Real *ParticleRadius,
+			      Real *ParticleDensity, Real *ParticleVolume)
 {  
 
   /* Return if the data is not on this processor. */
@@ -41,7 +41,7 @@ int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
     return SUCCESS;
   
   int dim, i, j, k, index;
-  float radius2, delx, dely, delz;
+  Real radius2, delx, dely, delz;
   FLOAT DomainWidth[MAX_DIMENSION];
 
   if (ComovingCoordinates != 1) {  

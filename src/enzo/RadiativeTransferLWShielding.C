@@ -34,12 +34,12 @@
 
 int grid::RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP, 
 				       FLOAT thisDensity, FLOAT ddr,
-				       int cellindex, float LengthUnits, int kdissH2INum, 
-				       int TemperatureField, float geo_correction)
+				       int cellindex, Real LengthUnits, int kdissH2INum, 
+				       int TemperatureField, Real geo_correction)
 {
   int H2Thin = 0;
-  float shield1 = 0.0, shield2 = 0.0;
-  float emission_dt_inv = 1.0 / (*PP)->EmissionTimeInterval;
+  Real shield1 = 0.0, shield2 = 0.0;
+  Real emission_dt_inv = 1.0 / (*PP)->EmissionTimeInterval;
   FLOAT dx = 0.0, dx2 = 0.0, dx3 = 0.0, Area_inv = 0.0;
   double cross_section = 0.0;
   int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
@@ -84,11 +84,11 @@ int grid::RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP,
      * Equation 37 from Draine & Beltoldi with the exception that the 
      * power in the first term is 1.1 as per Wolcott-Green 2011
      */
-    float b = 0;                      //doppler parameter
-    float b5 = 0;
-    float x = 0;
-    float alpha = 1.1;
-    float H2mass = 2.0*mh; //grams
+    Real b = 0;                      //doppler parameter
+    Real b5 = 0;
+    Real x = 0;
+    Real alpha = 1.1;
+    Real H2mass = 2.0*mh; //grams
     /*
      * The Wallcott-Green 2011 paper indicates that  a modified form
      * of the Draine & Bertoldi fitting formaula for H2 self shielding may be 

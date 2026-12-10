@@ -71,20 +71,20 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
   char line[MAX_LINE_LENGTH];
 
   // Setup and parameters:
-  float RadHydroX0Velocity           = 0.0;
-  float RadHydroX1Velocity           = 0.0;
-  float RadHydroX2Velocity           = 0.0;
-  float RadHydroNumDensity           = 3.2;           // [cm^{-3}]
-  float RadHydroDensityRadius        = 1.14375e-1;    // [code units]
-  float DensityCenter0               = 0.0;
-  float DensityCenter1               = 0.0;
-  float DensityCenter2               = 0.0;
-  float RadHydroTemperature          = 100.0;         // [K]
-  float RadHydroRadiationEnergy      = 1.0e-20;
-  float RadHydroHydrogenMassFraction = 1.0;
-  float RadHydroInitialFractionHII   = 0.0;
-  float RadHydroInitialFractionHeII  = 0.0;
-  float RadHydroInitialFractionHeIII = 0.0;
+  Real RadHydroX0Velocity           = 0.0;
+  Real RadHydroX1Velocity           = 0.0;
+  Real RadHydroX2Velocity           = 0.0;
+  Real RadHydroNumDensity           = 3.2;           // [cm^{-3}]
+  Real RadHydroDensityRadius        = 1.14375e-1;    // [code units]
+  Real DensityCenter0               = 0.0;
+  Real DensityCenter1               = 0.0;
+  Real DensityCenter2               = 0.0;
+  Real RadHydroTemperature          = 100.0;         // [K]
+  Real RadHydroRadiationEnergy      = 1.0e-20;
+  Real RadHydroHydrogenMassFraction = 1.0;
+  Real RadHydroInitialFractionHII   = 0.0;
+  Real RadHydroInitialFractionHeII  = 0.0;
+  Real RadHydroInitialFractionHeIII = 0.0;
   int   RadHydroChemistry            = 1;
 
   // overwrite input from RadHydroParamFile file, if it exists
@@ -119,7 +119,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
 
   // convert input temperature to internal energy
   RadHydroTemperature = max(RadHydroTemperature,MIN_TEMP); // enforce minimum
-  float nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu = DEFAULT_MU;
+  Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu = DEFAULT_MU;
   if (RadHydroChemistry == 1) {
     HI = 1.0 - RadHydroInitialFractionHII;
     HII = RadHydroInitialFractionHII;
@@ -140,7 +140,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
     mu = 1.0/num_dens;
   }
   // compute the internal energy
-  float RadHydroIEnergy = kboltz*RadHydroTemperature/mu/mh/(Gamma-1.0);	
+  Real RadHydroIEnergy = kboltz*RadHydroTemperature/mu/mh/(Gamma-1.0);	
 
   // set up the grid(s) on this level
   HierarchyEntry *Temp = &TopGrid;

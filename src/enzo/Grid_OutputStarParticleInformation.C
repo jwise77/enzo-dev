@@ -28,9 +28,9 @@
 #include "Grid.h"
 #include "phys_constants.h"
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 int grid::OutputStarParticleInformation(FILE *StarFile)
 {
@@ -42,7 +42,7 @@ int grid::OutputStarParticleInformation(FILE *StarFile)
  
   /* Compute the volume factor. */
  
-  float CellVolume = 1.0;
+  Real CellVolume = 1.0;
   for (dim = 0; dim < GridRank; dim++)
     CellVolume *= CellWidth[dim][0];
  
@@ -51,8 +51,8 @@ int grid::OutputStarParticleInformation(FILE *StarFile)
      Note: The X-ray units have been multiplied by 1.0e-20 to stop overflow.
      Note: The temperature field already has units of K. */
  
-  float MassConversion = CellVolume;
-  float TemperatureUnits=1, DensityUnits=1, LengthUnits=1, VelocityUnits=1, 
+  Real MassConversion = CellVolume;
+  Real TemperatureUnits=1, DensityUnits=1, LengthUnits=1, VelocityUnits=1, 
     TimeUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -61,7 +61,7 @@ int grid::OutputStarParticleInformation(FILE *StarFile)
   }
 
   if (ComovingCoordinates) {
-    MassConversion *= float(double(DensityUnits)*POW(double(LengthUnits), 3)/
+    MassConversion *= Real(double(DensityUnits)*POW(double(LengthUnits), 3)/
 			   SolarMass);
   }
  

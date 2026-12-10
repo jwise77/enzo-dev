@@ -2,10 +2,10 @@
 //#include <math.h>
 //#include <stdio.h>
 
-inline float Max(float a1, float a2, float a3, float a4, float a5, float a6,
-	  float a7, float a8, float a9, float a10, float a11, float a12)
+inline Real Max(Real a1, Real a2, Real a3, Real a4, Real a5, Real a6,
+	  Real a7, Real a8, Real a9, Real a10, Real a11, Real a12)
 {
-  float a = a1;
+  Real a = a1;
 
   if (a2 > a)
     a = a2;
@@ -43,10 +43,10 @@ inline float Max(float a1, float a2, float a3, float a4, float a5, float a6,
   return a;
 }
 
-inline float Max(float a1, float a2, float a3, float a4, float a5, float a6,
-		    float a7, float a8)
+inline Real Max(Real a1, Real a2, Real a3, Real a4, Real a5, Real a6,
+		    Real a7, Real a8)
 {
-  float a = a1;
+  Real a = a1;
 
   if (a2 > a)
     a = a2;
@@ -73,7 +73,7 @@ inline float Max(float a1, float a2, float a3, float a4, float a5, float a6,
 }
 
 
-inline float Max(float a, float b, float c)  
+inline Real Max(Real a, Real b, Real c)  
 {
   if (a > b) {
     if (a > c)
@@ -88,7 +88,7 @@ inline float Max(float a, float b, float c)
   }
 }
 
-inline float Min(float a, float b, float c)
+inline Real Min(Real a, Real b, Real c)
 {
   if (a<b) {
     if (c<a)
@@ -104,7 +104,7 @@ inline float Min(float a, float b, float c)
 }
 
 
-inline float minmod(float a, float b)
+inline Real minmod(Real a, Real b)
 {
   /*if (a*b <= 0) {
     return 0.0;
@@ -113,7 +113,7 @@ inline float minmod(float a, float b)
 }  
   
 
-inline float minmod(float a, float b, float c)
+inline Real minmod(Real a, Real b, Real c)
 {
 
   /*if (a*b <=0)
@@ -131,7 +131,7 @@ inline float minmod(float a, float b, float c)
   return 0.25*(sign(a)+sign(b))*ABS((sign(a)+sign(c)))*Min(fabs(a), fabs(b), fabs(c));
 }
 
-inline int same_sign(float a, float b, float c)
+inline int same_sign(Real a, Real b, Real c)
 {
   /*
   if (a*b <= 0)
@@ -142,7 +142,7 @@ inline int same_sign(float a, float b, float c)
   return 0.25*(sign(a)+sign(b))*(sign(a)+sign(c));
 }
 
-inline int which_MIN(float a, float b, float c)
+inline int which_MIN(Real a, Real b, Real c)
 {
   if (a < b) {
     if (c < a)

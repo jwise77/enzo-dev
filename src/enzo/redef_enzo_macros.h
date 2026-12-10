@@ -12,5 +12,4 @@
 ************************************************************************/
 #pragma pop_macro("max")
 #pragma pop_macro("min")
-#pragma pop_macro("float")
 #pragma pop_macro("int")

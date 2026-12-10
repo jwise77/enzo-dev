@@ -38,9 +38,9 @@ EXTERN char outfilename[];
 // function prototypes
 int InitializeRateData(FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem initializer prototypes
 int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
@@ -239,7 +239,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
       // if doing a Marshak-type problem (20 <= Model < 30), input 
       // additional Marshak parameters from the input file
       if ( Model >= 20 && Model <= 29 ) {
-        MarshakParms = new float[numMarshakParms];
+        MarshakParms = new Real[numMarshakParms];
 	rewind(fptr);
         while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
 	  enzo::read_param(line, "SuOlsonGreyEps", MarshakParms[0]);
@@ -471,7 +471,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     dx[dim] = (EdgeVals[dim][1]-EdgeVals[dim][0])/LocDims[dim];
 
   // compute global index information for this subdomain
-  float fCellsLeft;
+  Real fCellsLeft;
   for (dim=0; dim<rank; dim++) {
 
     // the global indexing is easy if we're at the left edge
@@ -547,10 +547,10 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   rhs  = U0->clone();
   rhs0 = U0->clone();
   extsrc = U0->clone();
-  FluidEnergyCorrection = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  Temp = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  OpacityP = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  OpacityE = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  FluidEnergyCorrection = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  Temp = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  OpacityP = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  OpacityE = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
 //   Eta = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
   L = (EnzoVector **) new EnzoVector*[2+Nchem];
   for (i=0; i<(2+Nchem); i++)  L[i] = U0->clone();
@@ -577,12 +577,12 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
         ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
       aUnits = 1.0/(1.0 + InitialRedshift);
     }
-    float tbase1 = TimeUnits;
-    float xbase1 = LenUnits/(a*aUnits);
-    float dbase1 = DenUnits*a*a*a*aUnits*aUnits*aUnits;
-    float kunit  = (aUnits*aUnits*aUnits*mh) / (dbase1*tbase1);
-    float kunit_3bdy  = kunit * (aUnits*aUnits*aUnits*mh) / dbase1;
-    float coolunit = (aUnits*aUnits*aUnits*aUnits*aUnits*xbase1*xbase1*mh*mh) 
+    Real tbase1 = TimeUnits;
+    Real xbase1 = LenUnits/(a*aUnits);
+    Real dbase1 = DenUnits*a*a*a*aUnits*aUnits*aUnits;
+    Real kunit  = (aUnits*aUnits*aUnits*mh) / (dbase1*tbase1);
+    Real kunit_3bdy  = kunit * (aUnits*aUnits*aUnits*mh) / dbase1;
+    Real coolunit = (aUnits*aUnits*aUnits*aUnits*aUnits*xbase1*xbase1*mh*mh) 
                      / (tbase1*tbase1*tbase1*dbase1);
     for (i=0; i<CoolData.NumberOfTemperatureBins; i++) {
       RateData.k1[i]      *= kunit;
@@ -799,9 +799,9 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   ////////////////////////////////
   // set up the boundary conditions on the radiation field, 
   // depending on the ProblemType
-  float ZERO = 0.0;
-  float ONE  = 1.0;
-  float SMALL = 1.0e-6;
+  Real ZERO = 0.0;
+  Real ONE  = 1.0;
+  Real SMALL = 1.0e-6;
   fptr = NULL;
 
   // set boundary conditions based on problem type

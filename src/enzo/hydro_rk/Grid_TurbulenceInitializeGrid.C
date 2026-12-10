@@ -25,15 +25,15 @@
 #include "EOS.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
-void Turbulence_Generator(float **vel, int dim0, int dim1, int dim2, int ind, 
-			  float kmin, float kmax, float dk,
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, 
+			  Real kmin, Real kmax, Real dk,
 			  FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
-int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FLOAT CloudRadius, 
-				   float CloudMachNumber, float CloudAngularVelocity, float InitialBField,
+int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius, 
+				   Real CloudMachNumber, Real CloudAngularVelocity, Real InitialBField,
 				   int SetTurbulence, int CloudType, int TurbulenceSeed, int PutSink, int level,
 				   int SetBaryonFields)
 {
@@ -140,7 +140,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
   }
 
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
     VelocityUnits = 1.0;
   if (UsePhysicalUnit)
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
@@ -176,16 +176,16 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
   }
 #endif
   
-  float *TurbulenceVelocity[3] = {NULL, NULL, NULL}, *DrivingField[3] = {NULL, NULL, NULL};
-  float CloudInternalEnergy = 0.0, CloudPressure = 0.0;
+  Real *TurbulenceVelocity[3] = {NULL, NULL, NULL}, *DrivingField[3] = {NULL, NULL, NULL};
+  Real CloudInternalEnergy = 0.0, CloudPressure = 0.0;
   activesize = 1;
   for (dim = 0; dim < GridRank; dim++) {
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
   }
 
   for (dim = 0; dim < GridRank; dim++) {
-    TurbulenceVelocity[dim] = new float[size];
-    DrivingField[dim] = new float[size];
+    TurbulenceVelocity[dim] = new Real[size];
+    DrivingField[dim] = new Real[size];
     for (n = 0; n < activesize; n++) {
       TurbulenceVelocity[dim][n] = 0.0;
       DrivingField[dim][n] = 0.0;
@@ -199,12 +199,12 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 
   CloudPressure = CloudDensity * pow(CloudSoundSpeed,2);
   //  CloudInternalEnergy = pow(CloudSoundSpeed,2) / (Gamma - 1.0);
-  float h, cs, dpdrho, dpde;
+  Real h, cs, dpdrho, dpde;
   EOS(CloudPressure, CloudDensity, CloudInternalEnergy, h, cs, dpdrho, dpde, EOSType, 1);
 
-  float InitialFractionHII = 1.2e-5;
-  float InitialFractionHeII = 1.0e-14;
-  float InitialFractionHeIII = 1.0e-17;  
+  Real InitialFractionHII = 1.2e-5;
+  Real InitialFractionHeII = 1.0e-14;
+  Real InitialFractionHeIII = 1.0e-17;  
 
   /* if (CloudType == 3) {
     CloudRadius = 10.0;
@@ -212,7 +212,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 
   /* Cloud center is box center. */
   FLOAT xc = 0.5, yc = 0.5, zc = 0.5, xpos, ypos, x, y, z, r;
-  float Density, eint, Velx, Vely, Velz;
+  Real Density, eint, Velx, Vely, Velz;
   n = 0;
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
@@ -286,7 +286,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 	  }
 
 	  if (CloudType == 5) {
-	    float drho = rand();
+	    Real drho = rand();
 	    drho = 0.0;//drho/RAND_MAX;
 	    if (r < 5) {
 	      Density = CloudDensity*(1.0+0.1*drho);
@@ -426,7 +426,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 
   if (SetTurbulence) {
 
-    float k1 = 0.0, k2 = 0.0, dk = 0.0;
+    Real k1 = 0.0, k2 = 0.0, dk = 0.0;
     if (CloudType == 0) {
       k1 = 2.0;
       k2 = 10.0;
@@ -475,7 +475,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 
     enzo::print("Turbulent spectrum generated\n");
 
-    float VelocityNormalization = 1;
+    Real VelocityNormalization = 1;
 // for level > 0 grids the CloudMachNumber passed in is actuall the Velocity normalization factor
   if (level > 0) VelocityNormalization = CloudMachNumber; 
   enzo::print("Cloud Mach Number = {:g} \n", CloudMachNumber);
@@ -522,7 +522,7 @@ int grid::TurbulenceInitializeGrid(float CloudDensity, float CloudSoundSpeed, FL
 
 
   if (UseDrivingField) {
-    float k1, k2, dk;
+    Real k1, k2, dk;
     k1 = 3.0;
     k2 = 4.0;
     dk = 1.0;

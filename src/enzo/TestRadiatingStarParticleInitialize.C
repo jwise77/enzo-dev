@@ -34,7 +34,7 @@
 
 
 int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-			       TopGridData &MetaData,float *Initialdt)
+			       TopGridData &MetaData,Real *Initialdt)
 {
   const char *DensName = "Density";   
   const char *TEName   = "TotalEnergy";
@@ -79,14 +79,14 @@ int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
   /* set default parameters */
 
-  float TestStarParticleDensity     = 1.0;
-  float TestStarParticleEnergy      = 1.0;
-  float TestStarParticleVelocity[3] = {0.0, 0.0, 0.0};
+  Real TestStarParticleDensity     = 1.0;
+  Real TestStarParticleEnergy      = 1.0;
+  Real TestStarParticleVelocity[3] = {0.0, 0.0, 0.0};
   FLOAT TestStarParticleStarVelocity[3] = {0.0, 0.0, 0.0};
   FLOAT TestStarParticleStarPosition[3] = {0.5, 0.5, 0.5};
-  float TestStarParticleStarMass    = 100.0;
+  Real TestStarParticleStarMass    = 100.0;
   int TestProblemUseMetallicityField = 1;
-  float TestProblemInitialMetallicityFraction = 2e-3; // 0.1 Zsun
+  Real TestProblemInitialMetallicityFraction = 2e-3; // 0.1 Zsun
 
 
 

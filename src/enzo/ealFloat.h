@@ -5,8 +5,8 @@ class ealFloat{
 
  public:
   ealFloat(int size=1,
-			 float start=0.,
-			 float end=1.,
+			 Real start=0.,
+			 Real end=1.,
 			 const char *axis_type="none");
 
   ~ealFloat();
@@ -14,55 +14,55 @@ class ealFloat{
   ealFloat( const ealFloat & );
 
   void Zero();
-  void Log(float start, float end);
-  void Linear(float start, float end);
-  float Sum();
-  float Min();
-  float Max();
+  void Log(Real start, Real end);
+  void Linear(Real start, Real end);
+  Real Sum();
+  Real Min();
+  Real Max();
   void ReduceSum();
   void ReduceMin();
   void ReduceMax();
-  float GlobalSum();
-  float GlobalMin();
-  float GlobalMax();
+  Real GlobalSum();
+  Real GlobalMin();
+  Real GlobalMax();
 
   void Bcast(int FromProcessor);
   void Print(const char *fmt=NULL, FILE *stream=NULL);
   void PrintWithIndex(const char *fmt=NULL, FILE *stream=NULL);
-  float *Array;
+  Real *Array;
  
-  float &operator[](int);
-  float operator[](int) const;
+  Real &operator[](int);
+  Real operator[](int) const;
 
   /******** Assignment ********/
   const ealFloat &operator=(const ealFloat &);
-  const ealFloat &operator=(const float &);
+  const ealFloat &operator=(const Real &);
 
   const ealFloat &operator+=(const ealFloat &);
-  const ealFloat &operator+=(const float &);
+  const ealFloat &operator+=(const Real &);
 
   const ealFloat &operator-=(const ealFloat &);
-  const ealFloat &operator-=(const float &);
+  const ealFloat &operator-=(const Real &);
 
   const ealFloat &operator*=(const ealFloat &);
-  const ealFloat &operator*=(const float &);
+  const ealFloat &operator*=(const Real &);
 
   const ealFloat &operator/=(const ealFloat &);
-  const ealFloat &operator/=(const float &);
+  const ealFloat &operator/=(const Real &);
 
 
   /******** Mathematical ********/
   const ealFloat operator+(const ealFloat &);
-  const ealFloat operator+(const float &);
+  const ealFloat operator+(const Real &);
 
   const ealFloat operator-(const ealFloat &);
-  const ealFloat operator-(const float &);
+  const ealFloat operator-(const Real &);
 
   const ealFloat operator*(const ealFloat &);
-  const ealFloat operator*(const float &);
+  const ealFloat operator*(const Real &);
 
   const ealFloat operator/(const ealFloat &);
-  const ealFloat operator/(const float &);
+  const ealFloat operator/(const Real &);
 
   inline int ReturnSize(){ return Size; };
 

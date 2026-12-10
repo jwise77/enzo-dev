@@ -124,7 +124,7 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (int dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	float(MetaData.TopGridDims[dim]);
+	Real(MetaData.TopGridDims[dim]);
   }
  
   /* If requested, refine the grid to the desired level. */

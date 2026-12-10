@@ -37,10 +37,10 @@ dim3 CudaBlock, CudaGrid;
 ************************************************************/
 
 __forceinline__ __device__ 
-void EOSDevice(float &p, float &rho, float &e, float &h, float &cs, 
-               const float &Gamma, const int &eostype, const int &mode)
+void EOSDevice(Real &p, Real &rho, Real &e, Real &h, Real &cs, 
+               const Real &Gamma, const int &eostype, const int &mode)
 {
-  float poverrho;
+  Real poverrho;
   
   if (eostype == 0) {
     
@@ -66,7 +66,7 @@ void EOSDevice(float &p, float &rho, float &e, float &h, float &cs,
 
 // return the maximum of a, b, c
 __forceinline__ __device__ 
-float Max3Device(const float &a, const float &b, const float &c)  
+Real Max3Device(const Real &a, const Real &b, const Real &c)  
 {
   if (a > b) {
     if (a > c)
@@ -84,7 +84,7 @@ float Max3Device(const float &a, const float &b, const float &c)
 
 // return the minimum of a, b, c
 __forceinline__ __device__ 
-float Min3Device(const float &a, const float &b, const float &c)
+Real Min3Device(const Real &a, const Real &b, const Real &c)
 {
   if (a<b) {
     if (c<a)
@@ -103,7 +103,7 @@ float Min3Device(const float &a, const float &b, const float &c)
 
 // minmod limiter function
 __forceinline__ __device__ 
-float MinmodDevice(const float &a, const float &b, const float &c)
+Real MinmodDevice(const Real &a, const Real &b, const Real &c)
 {
   return 0.25f*(sign(a)+sign(b))*
     FABS((sign(a)+sign(c)))*Min3Device(FABS(a), FABS(b), FABS(c));
@@ -112,72 +112,72 @@ float MinmodDevice(const float &a, const float &b, const float &c)
 
 // do PLM reconstruction for a point
 __forceinline__ __device__ 
-void PLMPointDevice(float &vl_plm, 
-                    const float &vm1, const float &v, const float &vp1, 
-                    const float &ThetaLimiter)
+void PLMPointDevice(Real &vl_plm, 
+                    const Real &vm1, const Real &v, const Real &vp1, 
+                    const Real &ThetaLimiter)
 {
-  float dv_l = (v-vm1) * ThetaLimiter;
-  float dv_r = (vp1-v) * ThetaLimiter;
-  float dv_m = 0.5f*(vp1-vm1);
+  Real dv_l = (v-vm1) * ThetaLimiter;
+  Real dv_r = (vp1-v) * ThetaLimiter;
+  Real dv_m = 0.5f*(vp1-vm1);
   
-  float dv = MinmodDevice(dv_l, dv_r, dv_m);
+  Real dv = MinmodDevice(dv_l, dv_r, dv_m);
 
   vl_plm = v + 0.5f*dv;
   //vl_plm = ThetaLimiter;
 }
 
 __forceinline__ __device__ 
-void PLMLeftDevice(float &vl_plm, 
-                   const float &vm1, const float &v, const float &vp1,
-                   const float &ThetaLimiter)
+void PLMLeftDevice(Real &vl_plm, 
+                   const Real &vm1, const Real &v, const Real &vp1,
+                   const Real &ThetaLimiter)
 {
-  float dv_l = (v-vm1) * ThetaLimiter;
-  float dv_r = (vp1-v) * ThetaLimiter;
-  float dv_m = 0.5f*(vp1-vm1);
+  Real dv_l = (v-vm1) * ThetaLimiter;
+  Real dv_r = (vp1-v) * ThetaLimiter;
+  Real dv_m = 0.5f*(vp1-vm1);
   
-  float dv = MinmodDevice(dv_l, dv_r, dv_m);
+  Real dv = MinmodDevice(dv_l, dv_r, dv_m);
 
   vl_plm = v + 0.5f*dv;
 }
 
 __forceinline__ __device__ 
-void PLMRightDevice(float &vr_plm, 
-                    const float &vm1, const float &v, const float &vp1,
-                    const float &ThetaLimiter)
+void PLMRightDevice(Real &vr_plm, 
+                    const Real &vm1, const Real &v, const Real &vp1,
+                    const Real &ThetaLimiter)
 {
-  float dv_l = (v-vm1) * ThetaLimiter;
-  float dv_r = (vp1-v) * ThetaLimiter;
-  float dv_m = 0.5f*(vp1-vm1);
+  Real dv_l = (v-vm1) * ThetaLimiter;
+  Real dv_r = (vp1-v) * ThetaLimiter;
+  Real dv_m = 0.5f*(vp1-vm1);
   
-  float dv = MinmodDevice(dv_l, dv_r, dv_m);
+  Real dv = MinmodDevice(dv_l, dv_r, dv_m);
 
   vr_plm = v - 0.5f*dv;
 }
 
 // HLL Riemann solver
 __forceinline__ __device__ 
-void HLLDevice(float &UD, float &US1, float &US2, float &US3, 
-               float &UTau, float &UB1, float &UB2, float &UB3, 
-               float &UPhi, float &UGE,
-               float &FD, float &FS1, float &FS2, float &FS3, 
-               float &FTau, float &FB1, float &FB2, float &FB3, 
-               float &FPhi, float &FGE,
-               float &lp, float &lm,
-               float D, float Ein, float V1, float V2, float V3, 
-               float B1, float B2, float B3, float Phi,
-               int EOSType, float Gamma, int DualEnergyFormalism, int idx3d)
+void HLLDevice(Real &UD, Real &US1, Real &US2, Real &US3, 
+               Real &UTau, Real &UB1, Real &UB2, Real &UB3, 
+               Real &UPhi, Real &UGE,
+               Real &FD, Real &FS1, Real &FS2, Real &FS3, 
+               Real &FTau, Real &FB1, Real &FB2, Real &FB3, 
+               Real &FPhi, Real &FGE,
+               Real &lp, Real &lm,
+               Real D, Real Ein, Real V1, Real V2, Real V3, 
+               Real B1, Real B2, Real B3, Real Phi,
+               int EOSType, Real Gamma, int DualEnergyFormalism, int idx3d)
 {
-  float BSq = B1*B1 + B2*B2 + B3*B3;
-  float BV = B1*V1 + B2*V2 + B3*V3;
-  float VSq = V1*V1 + V2*V2 + V3*V3;
-  float TE = Ein + 0.5f*VSq + 0.5f*BSq/D;
-  float p, h, cs;
+  Real BSq = B1*B1 + B2*B2 + B3*B3;
+  Real BV = B1*V1 + B2*V2 + B3*V3;
+  Real VSq = V1*V1 + V2*V2 + V3*V3;
+  Real TE = Ein + 0.5f*VSq + 0.5f*BSq/D;
+  Real p, h, cs;
   EOSDevice(p, D, Ein, h, cs, Gamma, EOSType, 2);
   if (EOSType > 0) {
     p = Ein;
     cs = sqrt(p/D);
   }
-  float cs2 = cs*cs;
+  Real cs2 = cs*cs;
 
   UD  = D;
   US1 = D * V1;
@@ -203,10 +203,10 @@ void HLLDevice(float &UD, float &US1, float &US2, float &US3,
     FGE = UGE * V1; 
 
   /* largest and smallest eigenvectors */
-  float ca2 = B1*B1/D;
-  float temp1 = cs2 + BSq/D;
-  float cf2 = 0.5f * (temp1 + sqrt(fabs(temp1*temp1 - 4.0f*cs2*ca2)));
-  float cf = sqrt(cf2);
+  Real ca2 = B1*B1/D;
+  Real temp1 = cs2 + BSq/D;
+  Real cf2 = 0.5f * (temp1 + sqrt(fabs(temp1*temp1 - 4.0f*cs2*ca2)));
+  Real cf = sqrt(cf2);
  
   lp = V1 + cf;
   lm = V1 - cf;
@@ -216,29 +216,29 @@ void HLLDevice(float &UD, float &US1, float &US2, float &US3,
 // We will use the same 1D solver for sweeps in all 3 directions
 __forceinline__ __device__ 
 void MHD_HLL_PLM_1D(
-  float &FD, float &FS1, float &FS2, float &FS3,
-  float &FTau, float &FB1, float &FB2,
-  float &FB3, float &FPhi, float &FGE,
-  float D0, float D1, float D2, float D3,
-  float Ein0, float Ein1, float Ein2, float Ein3,
-  float V10, float V11, float V12, float V13,
-  float V20, float V21, float V22, float V23,
-  float V30, float V31, float V32, float V33,
-  float B10, float B11, float B12, float B13,
-  float B20, float B21, float B22, float B23,
-  float B30, float B31, float B32, float B33,
-  float Phi0, float Phi1, float Phi2, float Phi3,
-  int EOSType, float Ch, float Gamma, float ThetaLimiter, 
+  Real &FD, Real &FS1, Real &FS2, Real &FS3,
+  Real &FTau, Real &FB1, Real &FB2,
+  Real &FB3, Real &FPhi, Real &FGE,
+  Real D0, Real D1, Real D2, Real D3,
+  Real Ein0, Real Ein1, Real Ein2, Real Ein3,
+  Real V10, Real V11, Real V12, Real V13,
+  Real V20, Real V21, Real V22, Real V23,
+  Real V30, Real V31, Real V32, Real V33,
+  Real B10, Real B11, Real B12, Real B13,
+  Real B20, Real B21, Real B22, Real B23,
+  Real B30, Real B31, Real B32, Real B33,
+  Real Phi0, Real Phi1, Real Phi2, Real Phi3,
+  int EOSType, Real Ch, Real Gamma, Real ThetaLimiter, 
   int NeqMHD, int DualEnergyFormalism,
   int i, int j, int k, int idx3d)
 {
-  float Dl, V1l, V2l, V3l, Einl, B1l, B2l, B3l, Phil;
-  float Dr, V1r, V2r, V3r, Einr, B1r, B2r, B3r, Phir;
-  float UlD, UlS1, UlS2, UlS3, UlTau, UlB1, UlB2, UlB3, UlPhi, UlGE;
-  float UrD, UrS1, UrS2, UrS3, UrTau, UrB1, UrB2, UrB3, UrPhi, UrGE;
-  float FlD, FlS1, FlS2, FlS3, FlTau, FlB1, FlB2, FlB3, FlPhi, FlGE;
-  float FrD, FrS1, FrS2, FrS3, FrTau, FrB1, FrB2, FrB3, FrPhi, FrGE;
-  float lp_l, lp_r, lm_l, lm_r;
+  Real Dl, V1l, V2l, V3l, Einl, B1l, B2l, B3l, Phil;
+  Real Dr, V1r, V2r, V3r, Einr, B1r, B2r, B3r, Phir;
+  Real UlD, UlS1, UlS2, UlS3, UlTau, UlB1, UlB2, UlB3, UlPhi, UlGE;
+  Real UrD, UrS1, UrS2, UrS3, UrTau, UrB1, UrB2, UrB3, UrPhi, UrGE;
+  Real FlD, FlS1, FlS2, FlS3, FlTau, FlB1, FlB2, FlB3, FlPhi, FlGE;
+  Real FrD, FrS1, FrS2, FrS3, FrTau, FrB1, FrB2, FrB3, FrPhi, FrGE;
+  Real lp_l, lp_r, lm_l, lm_r;
   
   PLMPointDevice(Dl  , D0, D1, D2, ThetaLimiter);
   PLMPointDevice(Einl, Ein0, Ein1, Ein2, ThetaLimiter);
@@ -272,8 +272,8 @@ void MHD_HLL_PLM_1D(
             Dr, Einr, V1r, V2r, V3r, B1r, B2r, B3r, Phir, 
             EOSType, Gamma, DualEnergyFormalism, idx3d);
 
-  float ap = Max3Device(0.0f, lp_l, lp_r);
-  float am = Max3Device(0.0f, -lm_l, -lm_r);
+  Real ap = Max3Device(0.0f, lp_l, lp_r);
+  Real am = Max3Device(0.0f, -lm_l, -lm_r);
 
   FD   = (ap*FlD   + am*FrD   - ap*am*(UrD  -UlD  )) / (ap+am);
   FS1  = (ap*FlS1  + am*FrS1  - ap*am*(UrS1 -UlS1 )) / (ap+am);
@@ -297,12 +297,12 @@ void MHD_HLL_PLM_1D(
 // 1 thread corresponds to 1 flux at cell interface
 __global__ 
 void MHD_HLL_PLMKernel(
-  float *FluxD, float *FluxS1, float *FluxS2, float *FluxS3, float *FluxTau, 
-  float *FluxB1, float *FluxB2, float *FluxB3, float *FluxPhi, float *FluxGE,
-  float *D, float *V1, float *V2, float *V3, float *TE, 
-  float *B1, float *B2, float *B3, float *Phi, float *GE,
-  int EOSType, float Ch, float ThetaLimiter, float Gamma, int NeqMHD, 
-  int DualEnergyFormalism, float min_coeff,
+  Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3, Real *FluxTau, 
+  Real *FluxB1, Real *FluxB2, Real *FluxB3, Real *FluxPhi, Real *FluxGE,
+  Real *D, Real *V1, Real *V2, Real *V3, Real *TE, 
+  Real *B1, Real *B2, Real *B3, Real *Phi, Real *GE,
+  int EOSType, Real Ch, Real ThetaLimiter, Real Gamma, int NeqMHD, 
+  int DualEnergyFormalism, Real min_coeff,
   int dimx, int dimy, int dimz, 
   int i1, int i2, int j1, int j2, int k1, int k2, int dir)
 {
@@ -310,7 +310,7 @@ void MHD_HLL_PLMKernel(
   int idx3d = blockIdx.y*blockDim.x*gridDim.x + 
     blockIdx.x*blockDim.x + threadIdx.x + i1 + j1*dimx + k1*dimx*dimy;
 
-  float D0, D1, D2, D3,
+  Real D0, D1, D2, D3,
     Ein0, Ein1, Ein2, Ein3,
     V10, V11, V12, V13,
     V20, V21, V22, V23,
@@ -319,7 +319,7 @@ void MHD_HLL_PLMKernel(
     B20, B21, B22, B23,
     B30, B31, B32, B33,
     Phi0, Phi1, Phi2, Phi3;
-  float FD, FS1, FS2, FS3, FTau, FB1, FB2, FB3, FPhi, FGE;
+  Real FD, FS1, FS2, FS3, FTau, FB1, FB2, FB3, FPhi, FGE;
 
   int i = idx3d % dimx;
   int j = (idx3d % (dimx*dimy)) / dimx;
@@ -330,10 +330,10 @@ void MHD_HLL_PLMKernel(
   if (dir == 2) jend = j2+1;
   if (dir == 3) kend = k2+1;
   int idx;
-  float Vsq, Bsq;
+  Real Vsq, Bsq;
   if (i >= i1 && i <= iend && j >= j1 && j <= jend && k >= k1 && k <= kend) {
     int m2, m1, p1;
-    float *V1R, *V2R, *V3R, *B1R, *B2R, *B3R;
+    Real *V1R, *V2R, *V3R, *B1R, *B2R, *B3R;
 
     // Rotate directions to reuse the 1D MHD solver
     if (dir == 1) {
@@ -463,9 +463,9 @@ void MHD_HLL_PLMKernel(
 }
 
 extern "C"
-void MHD_HLL_PLMGPU(cuMHDData &Data, int dir, float dx)
+void MHD_HLL_PLMGPU(cuMHDData &Data, int dir, Real dx)
 {
-  float min_coeff = 0;
+  Real min_coeff = 0;
   if (UseMinimumPressureSupport)
     min_coeff = MinimumPressureSupportParameter*0.32*dx*dx/(Gamma*(Gamma-1.0f));
 
@@ -490,8 +490,8 @@ void MHD_HLL_PLMGPU(cuMHDData &Data, int dir, float dx)
 
 // Solve for advecting species fields
 __global__ void ComputeFluxSpeciesKernel(
-  float **FluxSpecies, float **Species, float *FluxD,
-  int NSpecies, float ThetaLimiter,
+  Real **FluxSpecies, Real **Species, Real *FluxD,
+  int NSpecies, Real ThetaLimiter,
   int dimx, int dimy, int dimz, int i1, int i2, int j1, int j2, int k1, int k2, int dir)
 {
 //  int size = dimx*dimy*dimz;
@@ -508,7 +508,7 @@ __global__ void ComputeFluxSpeciesKernel(
   if (dir == 3) kend = k2 + 1;
 
   if (i >= i1 && i <= iend && j >= j1 && j <= jend && k >= k1 && k <= kend) {
-    float s0, s1, s2, s3, s;
+    Real s0, s1, s2, s3, s;
     int m2, m1, p1;
     if (dir == 1) m2 = -2, m1 = -1, p1 = 1;
     if (dir == 2) m2 = -2*dimx, m1 = -dimx, p1 = dimx;
@@ -526,7 +526,7 @@ __global__ void ComputeFluxSpeciesKernel(
       FluxSpecies[f][idx3d] = s;
     }
     // renormalize
-    float norm = 0;
+    Real norm = 0;
     for (int f = 0; f < NSpecies; f++)
       norm += FluxSpecies[f][idx3d];
     for (int f = 0; f < NSpecies; f++)
@@ -551,16 +551,16 @@ void ComputeFluxSpeciesGPU(cuMHDData &Data, int dir)
 
 // Differentiate fluxes to get dU
 __global__ void ComputedUKernel(
-  float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau,
-  float *dUB1, float *dUB2, float *dUB3, float *dUPhi, float *dUGE,
-  float **dUSpecies,
-  const float* __restrict FluxD, const float* __restrict FluxS1, 
-  const float* __restrict FluxS2, const float* __restrict FluxS3, 
-  const float* __restrict FluxTau, const float* __restrict FluxB1, 
-  const float* __restrict FluxB2, const float* __restrict FluxB3, 
-  const float* __restrict FluxPhi, const float* __restrict FluxGE,
-  float **FluxSpecies, int DualEnergyFormalism,
-  int NSpecies, float dt, float dx, float Ch,
+  Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau,
+  Real *dUB1, Real *dUB2, Real *dUB3, Real *dUPhi, Real *dUGE,
+  Real **dUSpecies,
+  const Real* __restrict FluxD, const Real* __restrict FluxS1, 
+  const Real* __restrict FluxS2, const Real* __restrict FluxS3, 
+  const Real* __restrict FluxTau, const Real* __restrict FluxB1, 
+  const Real* __restrict FluxB2, const Real* __restrict FluxB3, 
+  const Real* __restrict FluxPhi, const Real* __restrict FluxGE,
+  Real **FluxSpecies, int DualEnergyFormalism,
+  int NSpecies, Real dt, Real dx, Real Ch,
   int dimx, int dimy, int dimz, 
   int i1, int i2, int j1, int j2, int k1, int k2, int dir)
 {
@@ -572,7 +572,7 @@ __global__ void ComputedUKernel(
   int j = (idx3d % (dimx*dimy)) / dimx;
   int k = idx3d / (dimx*dimy);
  
-  float dtdx = dt/dx;
+  Real dtdx = dt/dx;
 
   if (i >= i1 && i <= i2 && j >= j1 && j <= j2 && k >= k1 && k <= k2) {
     int iflux = idx3d, ifluxp1;
@@ -597,7 +597,7 @@ __global__ void ComputedUKernel(
 }
 
 extern "C"
-void ComputedUGPU(cuMHDData &Data, float dt, float dx, int dir)
+void ComputedUGPU(cuMHDData &Data, Real dt, Real dx, int dir)
 {
   ComputedUKernel<<<CudaGrid, CudaBlock>>>(
     Data.dU[IdxD], Data.dU[IdxS1], Data.dU[IdxS2], Data.dU[IdxS3],
@@ -621,11 +621,11 @@ void ComputedUGPU(cuMHDData &Data, float dt, float dx, int dir)
 
 __global__ 
 void MHDGravitySourceKernel(
-  float *dUS1, float *dUS2, float *dUS3, float *dUTau,
-  float *D, float *V1, float *V2, float *V3, float dt,
-  float *AccelerationField0, 
-  float *AccelerationField1, 
-  float *AccelerationField2,
+  Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau,
+  Real *D, Real *V1, Real *V2, Real *V3, Real dt,
+  Real *AccelerationField0, 
+  Real *AccelerationField1, 
+  Real *AccelerationField2,
   int dimx, int dimy, int dimz, 
   int i1, int i2, int j1, int j2, int k1, int k2)
 {
@@ -637,13 +637,13 @@ void MHDGravitySourceKernel(
   int k = idx3d / (dimx*dimy);
 
   if (i >= i1 && i <= i2 && j >= j1 && j <= j2 && k >= k1 && k <= k2) {
-    float density = D[idx3d];
-    float gx = AccelerationField0[idx3d];
-    float gy = AccelerationField1[idx3d];
-    float gz = AccelerationField2[idx3d];
-    float vx = V1[idx3d];
-    float vy = V2[idx3d];
-    float vz = V3[idx3d];
+    Real density = D[idx3d];
+    Real gx = AccelerationField0[idx3d];
+    Real gy = AccelerationField1[idx3d];
+    Real gz = AccelerationField2[idx3d];
+    Real vx = V1[idx3d];
+    Real vy = V2[idx3d];
+    Real vz = V3[idx3d];
     dUS1[idx3d] += dt*gx*density;
     dUS2[idx3d] += dt*gy*density;
     dUS3[idx3d] += dt*gz*density;
@@ -652,7 +652,7 @@ void MHDGravitySourceKernel(
 }
 
 extern "C"
-void MHDGravitySourceGPU(cuMHDData &Data, float dt)
+void MHDGravitySourceGPU(cuMHDData &Data, Real dt)
 {
   MHDGravitySourceKernel<<<CudaGrid, CudaBlock>>>(
     Data.dU[IdxS1], Data.dU[IdxS2], Data.dU[IdxS3], Data.dU[IdxTau], 
@@ -671,10 +671,10 @@ void MHDGravitySourceGPU(cuMHDData &Data, float dt)
 
 __global__ 
 void MHDDualEnergySourceKernel(
-  float *dUGE,
-  float *D, float *V1, float *V2, float *V3, float *GE,
-  float dtdx, float dtdy, float dtdz, 
-  float Gamma, int EOSType, float min_coeff,
+  Real *dUGE,
+  Real *D, Real *V1, Real *V2, Real *V3, Real *GE,
+  Real dtdx, Real dtdy, Real dtdz, 
+  Real Gamma, int EOSType, Real min_coeff,
   int dimx, int dimy, int dimz, 
   int i1, int i2, int j1, int j2, int k1, int k2)
 {
@@ -686,8 +686,8 @@ void MHDDualEnergySourceKernel(
   int k = idx3d / (dimx*dimy);
 
   if (i >= i1 && i <= i2 && j >= j1 && j <= j2 && k >= k1 && k <= k2) {
-    float density = D[idx3d];
-    float eint = GE[idx3d];
+    Real density = D[idx3d];
+    Real eint = GE[idx3d];
     eint = max(eint, min_coeff*density);
     int ip1 = idx3d + 1;
     int im1 = idx3d - 1;
@@ -695,23 +695,23 @@ void MHDDualEnergySourceKernel(
     int jm1 = idx3d - dimx;
     int kp1 = idx3d + dimx*dimy;
     int km1 = idx3d - dimx*dimy;
-    float divVdt = dtdx*(V1[ip1] - V1[im1]) + 
+    Real divVdt = dtdx*(V1[ip1] - V1[im1]) + 
       dtdy*(V2[jp1] - V2[jm1]) + 
       dtdz*(V3[kp1] - V3[km1]);
-    float p, h, cs;
+    Real p, h, cs;
     EOSDevice(p, density, eint, h, cs, Gamma, EOSType, 2);
     dUGE[idx3d] -= p*divVdt;
   }
 }
 
 extern "C"
-void MHDDualEnergySourceGPU(cuMHDData &Data, float dt, float a,
-                            float dx, float dy, float dz)
+void MHDDualEnergySourceGPU(cuMHDData &Data, Real dt, Real a,
+                            Real dx, Real dy, Real dz)
 {
-  float dtdx = dt/dx/a;
-  float dtdy = dt/dy/a;
-  float dtdz = dt/dz/a;
-  float min_coeff = 0;
+  Real dtdx = dt/dx/a;
+  Real dtdy = dt/dy/a;
+  Real dtdz = dt/dz/a;
+  Real min_coeff = 0;
   if (UseMinimumPressureSupport)
     min_coeff = MinimumPressureSupportParameter*0.32*dx*dx/(Gamma*(Gamma-1.0f));
   MHDDualEnergySourceKernel<<<CudaGrid, CudaBlock>>>(
@@ -729,8 +729,8 @@ void MHDDualEnergySourceGPU(cuMHDData &Data, float dt, float a,
 
 __global__ 
 void MHDComovingSourceKernel(
-  float *dUTau, float *dUB1, float *dUB2, float *dUB3, float *dUPhi,
-  float *B1, float *B2, float *B3, float dt, float coef,
+  Real *dUTau, Real *dUB1, Real *dUB2, Real *dUB3, Real *dUPhi,
+  Real *B1, Real *B2, Real *B3, Real dt, Real coef,
   int dimx, int dimy, int dimz, 
   int i1, int i2, int j1, int j2, int k1, int k2)
 {
@@ -742,9 +742,9 @@ void MHDComovingSourceKernel(
   int k = idx3d / (dimx*dimy);
 
   if (i >= i1 && i <= i2 && j >= j1 && j <= j2 && k >= k1 && k <= k2) {
-    float bx = B1[idx3d];
-    float by = B2[idx3d];
-    float bz = B3[idx3d];
+    Real bx = B1[idx3d];
+    Real by = B2[idx3d];
+    Real bz = B3[idx3d];
     dUB1[idx3d] += dt*coef*bx;
     dUB2[idx3d] += dt*coef*by;
     dUB3[idx3d] += dt*coef*bz;
@@ -754,7 +754,7 @@ void MHDComovingSourceKernel(
 }
 
 extern "C"
-void MHDComovingSourceGPU(cuMHDData &Data, float dt, float coef)
+void MHDComovingSourceGPU(cuMHDData &Data, Real dt, Real coef)
 {
   MHDComovingSourceKernel<<<CudaGrid, CudaBlock>>>(
     Data.dU[IdxTau], Data.dU[IdxB1], Data.dU[IdxB2], Data.dU[IdxB3], 
@@ -770,12 +770,12 @@ void MHDComovingSourceGPU(cuMHDData &Data, float dt, float coef)
 
 __global__ 
 void MHDDrivingSourceKernel(
-  float *dUS1, float *dUS2, float *dUS3, float *dUTau,
-  float *D, float *V1, float *V2, float *V3, 
-  float *TE, float *B1, float *B2, float *B3,
-  float *DrivingForce1, float *DrivingForce2, 
-  float *DrivingForce3, float DrivingEfficiency,
-  float dt, int dimx, int dimy, int dimz, 
+  Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau,
+  Real *D, Real *V1, Real *V2, Real *V3, 
+  Real *TE, Real *B1, Real *B2, Real *B3,
+  Real *DrivingForce1, Real *DrivingForce2, 
+  Real *DrivingForce3, Real DrivingEfficiency,
+  Real dt, int dimx, int dimy, int dimz, 
   int i1, int i2, int j1, int j2, int k1, int k2)
 {
   int idx3d = blockIdx.y*blockDim.x*gridDim.x + 
@@ -786,14 +786,14 @@ void MHDDrivingSourceKernel(
   int k = idx3d / (dimx*dimy);
 
   if (i >= i1 && i <= i2 && j >= j1 && j <= j2 && k >= k1 && k <= k2) {
-    float density = D[idx3d];
-    float vx = V1[idx3d];
-    float vy = V2[idx3d];
-    float vz = V3[idx3d];
-    float fx = DrivingForce1[idx3d];
-    float fy = DrivingForce2[idx3d];
-    float fz = DrivingForce3[idx3d];
-    float eint = TE[idx3d] - 0.5f*sqrt(vx*vx + vy*vy + vz*vz) - 
+    Real density = D[idx3d];
+    Real vx = V1[idx3d];
+    Real vy = V2[idx3d];
+    Real vz = V3[idx3d];
+    Real fx = DrivingForce1[idx3d];
+    Real fy = DrivingForce2[idx3d];
+    Real fz = DrivingForce3[idx3d];
+    Real eint = TE[idx3d] - 0.5f*sqrt(vx*vx + vy*vy + vz*vz) - 
       0.5f*sqrt(pow(B1[idx3d],2)+pow(B2[idx3d],2)+pow(B3[idx3d],2))/density;
     dUS1[idx3d] += dt*density*fx*DrivingEfficiency;
     dUS2[idx3d] += dt*density*fy*DrivingEfficiency;
@@ -803,7 +803,7 @@ void MHDDrivingSourceKernel(
 }
   
 extern "C"
-void MHDDrivingSourceGPU(cuMHDData &Data, float dt)
+void MHDDrivingSourceGPU(cuMHDData &Data, Real dt)
 {
   MHDDrivingSourceKernel<<<CudaGrid, CudaBlock>>>(
     Data.dU[IdxS1], Data.dU[IdxS2], Data.dU[IdxS3], Data.dU[IdxTau], 
@@ -821,8 +821,8 @@ void MHDDrivingSourceGPU(cuMHDData &Data, float dt)
 }
 
 __global__ 
-void Density2FractionKernel(float **Species, float *Density, 
-                            float NSpecies, int size)
+void Density2FractionKernel(Real **Species, Real *Density, 
+                            Real NSpecies, int size)
 {
   int idx3d = blockIdx.y*blockDim.x*gridDim.x + blockIdx.x*blockDim.x + 
     threadIdx.x;
@@ -845,8 +845,8 @@ void Density2FractionGPU(cuMHDData &Data)
 }
 
 __global__ 
-void Fraction2DensityKernel(float **Species, float *Density, 
-                            float NSpecies, int size)
+void Fraction2DensityKernel(Real **Species, Real *Density, 
+                            Real NSpecies, int size)
 {
   int idx3d = blockIdx.y*blockDim.x*gridDim.x + blockIdx.x*blockDim.x + 
     threadIdx.x;
@@ -868,26 +868,26 @@ void Fraction2DensityGPU(cuMHDData &Data)
 
 __global__ 
 void UpdateMHDPrimKernel(
-  float *D, float *V1, float *V2, float *V3, float *TE,
-  float *B1, float *B2, float *B3, float *Phi, float *GE, float **Species,
-  float *OldD, float *OldV1, float *OldV2, float *OldV3, float *OldTE,
-  float *OldB1, float *OldB2, float *OldB3, float *OldPhi, 
-  float *OldGE, float **OldSpecies,
-  float *dUD, float *dUS1, float *dUS2, float *dUS3, float *dUTau,
-  float *dUB1, float *dUB2, float *dUB3, float *dUPhi, 
-  float *dUGE, float **dUSpecies,
+  Real *D, Real *V1, Real *V2, Real *V3, Real *TE,
+  Real *B1, Real *B2, Real *B3, Real *Phi, Real *GE, Real **Species,
+  Real *OldD, Real *OldV1, Real *OldV2, Real *OldV3, Real *OldTE,
+  Real *OldB1, Real *OldB2, Real *OldB3, Real *OldPhi, 
+  Real *OldGE, Real **OldSpecies,
+  Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3, Real *dUTau,
+  Real *dUB1, Real *dUB2, Real *dUB3, Real *dUPhi, 
+  Real *dUGE, Real **dUSpecies,
   int DualEnergyFormalism, int DualEnergyFormalismEta1,
-  float Gamma, int EOSType, float SmallT, float Mu,
-  int NSpecies, int RKStep, float dt, float Ch, float Cp,
+  Real Gamma, int EOSType, Real SmallT, Real Mu,
+  int NSpecies, int RKStep, Real dt, Real Ch, Real Cp,
   int dimx, int dimy, int dimz,
   int i1, int i2, int j1, int j2, int k1, int k2)
 {
   //const int size = dimx*dimy*dimz;
-  float D_n, V1_n, V2_n, V3_n, TE_n, B1_n, B2_n, B3_n, Phi_n, GE_n,
+  Real D_n, V1_n, V2_n, V3_n, TE_n, B1_n, B2_n, B3_n, Phi_n, GE_n,
     Tau_n, S1_n, S2_n, S3_n;
-  float D_1, V1_1, V2_1, V3_1, TE_1, B1_1, B2_1, B3_1, Phi_1, Tau_1, GE_1,
+  Real D_1, V1_1, V2_1, V3_1, TE_1, B1_1, B2_1, B3_1, Phi_1, Tau_1, GE_1,
     S1_1, S2_1, S3_1;
-  float D_np1, B1_np1, B2_np1, B3_np1, Phi_np1, Tau_np1, GE_np1,
+  Real D_np1, B1_np1, B2_np1, B3_np1, Phi_np1, Tau_np1, GE_np1,
     S1_np1, S2_np1, S3_np1;
   int idx3d = blockIdx.y*blockDim.x*gridDim.x + 
     blockIdx.x*blockDim.x + threadIdx.x + i1 + j1*dimx + k1*dimx*dimy;
@@ -898,7 +898,7 @@ void UpdateMHDPrimKernel(
 
   if (i >= i1 && i <= i2 && j >= j1 && j <= j2 && k >= k1 && k <= k2) {
     // update species
-    float sp, sum = 0, norm = 0;
+    Real sp, sum = 0, norm = 0;
     for (int f = 0; f < NSpecies; f++) {
       if (RKStep == 1) {
         sp = Species[f][idx3d]*D[idx3d] + dUSpecies[f][idx3d];
@@ -979,10 +979,10 @@ void UpdateMHDPrimKernel(
     if (D_np1 < 0 || isnan(D_np1))
       printf("UpdateMHDPrimKernel: rho < 0 at (%d,%d,%d)\n", i, j, k);
 
-    float vx = S1_np1 / D_np1;
-    float vy = S2_np1 / D_np1;
-    float vz = S3_np1 / D_np1;
-    float etot = Tau_np1 / D_np1;
+    Real vx = S1_np1 / D_np1;
+    Real vy = S2_np1 / D_np1;
+    Real vz = S3_np1 / D_np1;
+    Real etot = Tau_np1 / D_np1;
 
     D  [idx3d] = D_np1;
     V1 [idx3d] = vx;
@@ -995,12 +995,12 @@ void UpdateMHDPrimKernel(
     Phi[idx3d] = Phi_np1 * exp(-dt*(Ch/Cp)*(Ch/Cp));
 
     if (DualEnergyFormalism) {
-      float v2 = vx*vx + vy*vy + vz*vz;
-      float B2 = B1_np1*B1_np1 + B2_np1*B2_np1 + B3_np1*B3_np1;
+      Real v2 = vx*vx + vy*vy + vz*vz;
+      Real B2 = B1_np1*B1_np1 + B2_np1*B2_np1 + B3_np1*B3_np1;
 
-      float eint = GE_np1 / D_np1;
-      float eint1 = etot - 0.5f*v2 - 0.5f*B2/D_np1;
-      float p, h, cs;
+      Real eint = GE_np1 / D_np1;
+      Real eint1 = etot - 0.5f*v2 - 0.5f*B2/D_np1;
+      Real p, h, cs;
       if (eint1 > 0) 
         EOSDevice(p, D_np1, eint1, h, cs, Gamma, EOSType, 2);
       else
@@ -1009,7 +1009,7 @@ void UpdateMHDPrimKernel(
           cs*cs > DualEnergyFormalismEta1*B2/D_np1 &&
           eint1 > 0.5f*eint)
         eint = eint1;
-      float emin = SmallT/(Mu*(Gamma-1.0f));
+      Real emin = SmallT/(Mu*(Gamma-1.0f));
       eint = max(eint, emin);
       GE[idx3d] = eint;
       TE[idx3d] = eint + 0.5f*v2 + 0.5f*B2/D_np1;
@@ -1018,7 +1018,7 @@ void UpdateMHDPrimKernel(
 }
 
 extern "C"
-void UpdateMHDPrimGPU(cuMHDData &Data, int RKStep, float dt)
+void UpdateMHDPrimGPU(cuMHDData &Data, int RKStep, Real dt)
 {
   UpdateMHDPrimKernel<<<CudaGrid, CudaBlock>>>(
     Data.Baryon[IdxD], 
@@ -1047,8 +1047,8 @@ void UpdateMHDPrimGPU(cuMHDData &Data, int RKStep, float dt)
 
 __global__ 
 void MHDSaveSubgridFluxKernel(
-  float *LeftFluxes,  float *RightFluxes, const float* __restrict Flux,
-  float dtdx, int dimx, int dimy, int dimz,
+  Real *LeftFluxes,  Real *RightFluxes, const Real* __restrict Flux,
+  Real dtdx, int dimx, int dimy, int dimz,
   int fistart, int fiend, int fjstart, int fjend, 
   int lface, int rface, int dir)
 {
@@ -1077,9 +1077,9 @@ void MHDSaveSubgridFluxKernel(
 }
 
 extern "C"
-void MHDSaveSubgridFluxGPU(float *LeftFlux, float *RightFlux, float *Flux,
-                          float *Tmp1, float *Tmp2, float *Tmp3, float *Tmp4, 
-                          float dtdx,
+void MHDSaveSubgridFluxGPU(Real *LeftFlux, Real *RightFlux, Real *Flux,
+                          Real *Tmp1, Real *Tmp2, Real *Tmp3, Real *Tmp4, 
+                          Real dtdx,
                           const int dimx, const int dimy, const int dimz,
                           const int fistart, const int fiend,
                           const int fjstart, const int fjend,
@@ -1090,8 +1090,8 @@ void MHDSaveSubgridFluxGPU(float *LeftFlux, float *RightFlux, float *Flux,
   MHDSaveSubgridFluxKernel<<<(nf+127)/128, 128>>>
     (Tmp1, Tmp2, Flux, dtdx, dimx, dimy, dimz,
      fistart, fiend, fjstart, fjend, lface, rface, dir);
-  cudaMemcpy(Tmp3, Tmp1, nf*sizeof(float), cudaMemcpyDeviceToHost);
-  cudaMemcpy(Tmp4, Tmp2, nf*sizeof(float), cudaMemcpyDeviceToHost);  
+  cudaMemcpy(Tmp3, Tmp1, nf*sizeof(Real), cudaMemcpyDeviceToHost);
+  cudaMemcpy(Tmp4, Tmp2, nf*sizeof(Real), cudaMemcpyDeviceToHost);  
   CUDA_SAFE_CALL( cudaGetLastError() );
   for (int i = 0; i < nf; i++) {
     LeftFlux[i] += Tmp3[i];

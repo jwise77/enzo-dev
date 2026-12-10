@@ -25,16 +25,16 @@
 #include "phys_constants.h"
 
 // Function prototypes
-int GetUnits (float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits (Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int FindField(int field, int farray[], int numfields);
 
 
 // Grid Initializer: all input values are in Enzo internal units
 int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
-				      float ExplosionEnergy, FLOAT BubbleCenter[MAX_DIMENSION]) {
+				      Real ExplosionEnergy, FLOAT BubbleCenter[MAX_DIMENSION]) {
 
   if (debug) {
     enzo::print("Entering ConductionBubbleInitialize\n");
@@ -50,8 +50,8 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
 
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
-  float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  float VelocityUnits = 1.0, TimeUnits = 1.0;
+  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+  Real VelocityUnits = 1.0, TimeUnits = 1.0;
   double MassUnits = 1.0;
 
   // Get system of units
@@ -62,10 +62,10 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
 
 
   FLOAT ScaleHeight = 8.0e+5;  // scale height in cm
-  float GroundTemp = 300.0;   // ground temperature in K
-  float GroundEnergy, GroundDensity;
+  Real GroundTemp = 300.0;   // ground temperature in K
+  Real GroundEnergy, GroundDensity;
 
-  float mu = 1.2;
+  Real mu = 1.2;
 
   GroundEnergy = (kboltz*GroundTemp)/((Gamma - 1.0)*mu*mh);
   GroundEnergy /= (VelocityUnits*VelocityUnits);
@@ -86,7 +86,7 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
  
   enzo::print("ExplosionEnergy is {:e} (post-conversion)\n", ExplosionEnergy);
 
-  float Mass = 1.0;
+  Real Mass = 1.0;
 
   if(GridRank==1){
     Mass = GroundDensity * 2.0 * BubbleRadius;

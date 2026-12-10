@@ -36,7 +36,7 @@
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int grid::UpdateParticlePosition(float TimeStep, int OffProcessorUpdate)
+int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate)
 {
  
   /* Return if this doesn't concern us. */
@@ -64,7 +64,7 @@ int grid::UpdateParticlePosition(float TimeStep, int OffProcessorUpdate)
             ENZO_FAIL("Error in CsomologyComputeExpansionFactors.");
     }
  
-  float Coefficient = TimeStep/a;
+  Real Coefficient = TimeStep/a;
   /* Loop over dimensions. */
 
   if (NumberOfParticles > 0) {
@@ -94,7 +94,7 @@ int grid::UpdateParticlePosition(float TimeStep, int OffProcessorUpdate)
     for (i = 0; i < NumberOfActiveParticles; i++) {
 
       FLOAT* appos;
-      float* apvel;
+      Real* apvel;
       appos = ActiveParticles[i]->ReturnPosition();
       apvel = ActiveParticles[i]->ReturnVelocity();
 

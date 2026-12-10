@@ -9,13 +9,13 @@
 #include "ActiveParticle_SmartStar.h"
 #include "phys_constants.h"
 
-float PopIIIEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 14.0, 25.0, 200.0};
-float PopIIISEDFracBins[NUMRADIATIONBINS] = {0.3261, 0.1073, 0.3686, 0.1965, 0.0};
+Real PopIIIEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 14.0, 25.0, 200.0};
+Real PopIIISEDFracBins[NUMRADIATIONBINS] = {0.3261, 0.1073, 0.3686, 0.1965, 0.0};
 //float PopIIISEDFracBins[NUMRADIATIONBINS] = {0.3261, 0.1073, 0.0, 0.0, 0.0};
-float SMSEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 14.0, 25.0, 200.0};
-float SMSSEDFracBins[NUMRADIATIONBINS] = {0.9992, 0.0008, 0.0, 0.0, 0.0};
-float BHEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 19.1, 217.3, 5190.0};
-float BHSEDFracBins[NUMRADIATIONBINS] = {0.0, 0.0, 0.0, 0.0, 0.0};
+Real SMSEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 14.0, 25.0, 200.0};
+Real SMSSEDFracBins[NUMRADIATIONBINS] = {0.9992, 0.0008, 0.0, 0.0, 0.0};
+Real BHEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 19.1, 217.3, 5190.0};
+Real BHSEDFracBins[NUMRADIATIONBINS] = {0.0, 0.0, 0.0, 0.0, 0.0};
 #define RAMPAGE 1e5
 #define STELLAR 0
 /* BHArray is the photonspersecond, IR Radiation, LW Radiation, Ionising Radiation, Soft X-ray, Hard X-ray */
@@ -124,8 +124,8 @@ double BHArray[100][6] = {{8.536889e+47, 1.444555e-04, 3.879133e-05, 2.669210e-0
 			 {1.746463e+58, 6.558310e-01, 2.931956e-02, 1.960125e-01, 6.487986e-03, 2.781257e-04},
 			 {1.016622e+59, 4.899245e-01, 3.021142e-02, 2.987737e-01, 5.118229e-02, 4.777958e-04}};
 		
-static int CalculateArrayIndex(float Mass, float AccRate);	
-extern "C" void FORTRAN_NAME(stellar)(float *smdot, float *dt_enzo, float *slum, float *rad);
+static int CalculateArrayIndex(Real Mass, Real AccRate);	
+extern "C" void FORTRAN_NAME(stellar)(Real *smdot, Real *dt_enzo, Real *slum, Real *rad);
 	
 int DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT dx)
 {
@@ -137,22 +137,22 @@ int DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT d
       }
       return SUCCESS;
     }
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   double MassUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
   MassUnits = DensityUnits * POW(LengthUnits,3);
-  double MassConversion = (float) (dx*dx*dx * double(MassUnits));  //convert to g from a density
+  double MassConversion = (Real) (dx*dx*dx * double(MassUnits));  //convert to g from a density
   double ParticleMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
 
 #if STELLAR
-  static float ptime=0.0;
+  static Real ptime=0.0;
   if(SS->ParticleClass == POPIII || SS->ParticleClass == SMS) {
     SS->RadiationLifetime = 1e6*yr_s/TimeUnits; //Code Time
     SS->LuminosityPerSolarMass = 6.696798e49/40.0; //In physical units
 
-    float smdot, dt_enzo, slum, rad;
+    Real smdot, dt_enzo, slum, rad;
     smdot=SS->AccretionRate[SS->TimeIndex]*MassUnits/TimeUnits;
     dt_enzo=Time-ptime;
 
@@ -207,7 +207,7 @@ int DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT d
     SS->RadiationLifetime = 1e14*yr_s/TimeUnits; //code time
     double accrate = (SS->AccretionRate[SS->TimeIndex]*(MassUnits/SolarMass)/TimeUnits)*yr_s; //Msolar/yr
     double BHMass = ParticleMass;
-    float epsilon = SS->eta_disk;
+    Real epsilon = SS->eta_disk;
     double eddrate = 4*M_PI*GravConst*BHMass*SolarMass*mh/(epsilon*clight*sigma_thompson); // g/s
     eddrate = eddrate*yr_s/SolarMass; //in Msolar/yr
     accrate = max(accrate, 1e-6);
@@ -218,7 +218,7 @@ int DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT d
     if(SmartStarSuperEddingtonAdjustment == TRUE) {
       if(accrate > eddrate) {
 	//printf("%s: Super Eddington Accretion rate detected (%f Medd) - need to modify feedback!!!!!!!!!\n", __FUNCTION__, accrate/eddrate);
-	float mue = 1.22, a = 0.5;
+	Real mue = 1.22, a = 0.5;
 	double Ledd = 4*M_PI*GravConst*BHMass*SolarMass*mh*mue*clight/sigma_thompson; //cgs
 	double medddot = 16.0*Ledd/(clight*clight); //cgs
 	double accrate_cgs = accrate*SolarMass/yr_s; 
@@ -232,10 +232,10 @@ int DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT d
     }
  
     /* Employ some ramping to stop numerical meltdown */
-    float Age = (Time - SS->ReturnBirthTime())*TimeUnits/yr_s;
+    Real Age = (Time - SS->ReturnBirthTime())*TimeUnits/yr_s;
     //printf("%s: BH Age = %e yrs\n", __FUNCTION__, Age);
     if(Age < RAMPAGE) {
-      float ramp = (Age/RAMPAGE);
+      Real ramp = (Age/RAMPAGE);
       //printf("%s: ramp = %g\n", __FUNCTION__, ramp);
       SS->LuminosityPerSolarMass = SS->LuminosityPerSolarMass*ramp;
     }
@@ -262,9 +262,9 @@ int DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT d
  * The matrix is set to be 10x10 for simplicity as it makes the 
  * indexing very easy. 
  */
-static int CalculateArrayIndex(float Mass, float AccRate)
+static int CalculateArrayIndex(Real Mass, Real AccRate)
 {
-  float logmass = log10(Mass), logaccrate = log10(AccRate);
+  Real logmass = log10(Mass), logaccrate = log10(AccRate);
   int rowlength = 10;
   int accrate_offset = 5;
   int column = floor(logaccrate) + accrate_offset + 1;
@@ -274,16 +274,16 @@ static int CalculateArrayIndex(float Mass, float AccRate)
   return index;
 }
 
-float MadauFit(float a, float mdot, float medddot)
+Real MadauFit(Real a, Real mdot, Real medddot)
 {
 
-  float A = 0.0, B = 0.0, C = 0.0;
+  Real A = 0.0, B = 0.0, C = 0.0;
 
   A = POW(0.9663 - 0.9292*a, -0.5639);
   B = POW(4.627 - 4.445*a, -0.5524);
   C = POW(827.3 - 718.1*a, -0.7060);
-  float m_ratio = medddot/mdot;
-  float L = A*(0.985/ (m_ratio + B) + 0.015/(m_ratio + C));
+  Real m_ratio = medddot/mdot;
+  Real L = A*(0.985/ (m_ratio + B) + 0.015/(m_ratio + C));
 
   return L;
 }

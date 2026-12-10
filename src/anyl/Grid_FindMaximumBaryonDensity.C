@@ -28,7 +28,7 @@
 
 
 int grid::FindMaximumBaryonDensity(FLOAT Position[MAX_DIMENSION],
-				   float *MaxDensity)
+				   Real *MaxDensity)
 {
 
   if (MyProcessorNumber != ProcessorNumber)

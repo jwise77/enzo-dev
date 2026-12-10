@@ -25,38 +25,38 @@
 #include "CosmologyParameters.h"
  
 /* function prototypes */
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int InitializeCloudyCooling(FLOAT Time);
 int InitializeLymanWernerTable();
 int InitializeHM12Photorates();
-int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits, 
-			  float aUnits, float DensityUnits, float TimeUnits, 
-			  float aye);
+int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, 
+			  Real aUnits, Real DensityUnits, Real TimeUnits, 
+			  Real aye);
 extern "C" void FORTRAN_NAME(calc_rates)(
-     int *nratec, float *aye, float *temstart, float *temend, float *alpha0,
-     float *f3, int *iradtype, int *casebrates, int *threebody,
-     float *utem, float *uxyz, float *uaye, float *urho, float *utim,
-     float *ceHIa, float *ceHeIa, float *ceHeIIa, float *ciHIa, float *ciHeIa,
-     float *ciHeISa, float *ciHeIIa, float *reHIIa, float *reHeII1a,
-     float *reHeII2a, float *reHeIIIa, float *brema, float *compa, 
-     float *gammahacgs, float *gammaha,
-     float *piHI, float *piHeI, float *piHeII,
-     float *hyd01ka, float *h2k01a, float *vibha, float *rotha, float *rotla,
-     float *gpldl, float *gphdl, float *hdlte, float *hdlow, float *hdcool, float *cieco,
-     float *gaHIa, float *gaH2a, float *gaHea, float *gaHpa, float *gaela, float *gasgr, 
-     float *k1a, float *k2a, float *k3a, float *k4a, float *k5a, float *k6a,
-        float *k7a, float *k8a, float *k9a, float *k10a,
-     float *k11a, float *k12a, float *k13a, float *k13dda, float *k14a,
-        float *k15a, float *k16a, float *k17a, float *k18a,
-     float *k19a, float *k20a, float *k21a, float *k22, float *k23,
-     float *k24, float *k25, float *k26, float *k27, float *k28, float *k29,
-        float *k30, float *k31,
-     float *k50, float *k51, float *k52, float *k53, float *k54, float *k55,
-        float *k56, int *ndratec, float *dtemstart, float *dtemend, float *h2dusta, 
-     float *ncrca, float *ncrd1a, float *ncrd2a, int *ioutput);
+     int *nratec, Real *aye, Real *temstart, Real *temend, Real *alpha0,
+     Real *f3, int *iradtype, int *casebrates, int *threebody,
+     Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
+     Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa,
+     Real *ciHeISa, Real *ciHeIIa, Real *reHIIa, Real *reHeII1a,
+     Real *reHeII2a, Real *reHeIIIa, Real *brema, Real *compa, 
+     Real *gammahacgs, Real *gammaha,
+     Real *piHI, Real *piHeI, Real *piHeII,
+     Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla,
+     Real *gpldl, Real *gphdl, Real *hdlte, Real *hdlow, Real *hdcool, Real *cieco,
+     Real *gaHIa, Real *gaH2a, Real *gaHea, Real *gaHpa, Real *gaela, Real *gasgr, 
+     Real *k1a, Real *k2a, Real *k3a, Real *k4a, Real *k5a, Real *k6a,
+        Real *k7a, Real *k8a, Real *k9a, Real *k10a,
+     Real *k11a, Real *k12a, Real *k13a, Real *k13dda, Real *k14a,
+        Real *k15a, Real *k16a, Real *k17a, Real *k18a,
+     Real *k19a, Real *k20a, Real *k21a, Real *k22, Real *k23,
+     Real *k24, Real *k25, Real *k26, Real *k27, Real *k28, Real *k29,
+        Real *k30, Real *k31,
+     Real *k50, Real *k51, Real *k52, Real *k53, Real *k54, Real *k55,
+        Real *k56, int *ndratec, Real *dtemstart, Real *dtemend, Real *h2dusta, 
+     Real *ncrca, Real *ncrd1a, Real *ncrd2a, int *ioutput);
 
 
 // character strings
@@ -81,35 +81,35 @@ int InitializeRateData(FLOAT Time)
 
   /* Allocate CoolData space for rates. */
  
-  CoolData.ceHI    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.ceHeI   = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.ceHeII  = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.ciHI    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.ciHeI   = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.ciHeIS  = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.ciHeII  = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.reHII   = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.reHeII1 = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.reHeII2 = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.reHeIII = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.brem    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.hyd01k  = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.h2k01   = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.vibh    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.roth    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.rotl    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.GP99LowDensityLimit  = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.GP99HighDensityLimit = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.HDlte   = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.HDlow   = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.HDcool  = new float[CoolData.NumberOfTemperatureBins*5];
-  CoolData.cieco   = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.GAHI    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.GAH2    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.GAHe    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.GAHp    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.GAel    = new float[CoolData.NumberOfTemperatureBins];
-  CoolData.gas_grain = new float[CoolData.NumberOfTemperatureBins]; 
+  CoolData.ceHI    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.ceHeI   = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.ceHeII  = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.ciHI    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.ciHeI   = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.ciHeIS  = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.ciHeII  = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.reHII   = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.reHeII1 = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.reHeII2 = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.reHeIII = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.brem    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.hyd01k  = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.h2k01   = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.vibh    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.roth    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.rotl    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.GP99LowDensityLimit  = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.GP99HighDensityLimit = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.HDlte   = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.HDlow   = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.HDcool  = new Real[CoolData.NumberOfTemperatureBins*5];
+  CoolData.cieco   = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.GAHI    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.GAH2    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.GAHe    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.GAHp    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.GAel    = new Real[CoolData.NumberOfTemperatureBins];
+  CoolData.gas_grain = new Real[CoolData.NumberOfTemperatureBins]; 
 
   /* Set RateData parameters. */
   // NOTE: calc_rates expects these to be the same size as CoolData
@@ -123,46 +123,46 @@ int InitializeRateData(FLOAT Time)
    
   /* Allocate space in RateData for rates. */
  
-  RateData.k1 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k2 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k3 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k4 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k5 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k6 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k7 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k8 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k9 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k10 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k11 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k12 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k13 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k13dd = new float[RateData.NumberOfTemperatureBins*7];
-  RateData.k14 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k15 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k16 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k17 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k18 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k19 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k20 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k21 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k22 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k23 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k50 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k51 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k52 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k53 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k54 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k55 = new float[RateData.NumberOfTemperatureBins];
-  RateData.k56 = new float[RateData.NumberOfTemperatureBins];
-  RateData.h2dust = new float[RateData.NumberOfTemperatureBins * 
+  RateData.k1 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k2 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k3 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k4 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k5 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k6 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k7 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k8 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k9 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k10 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k11 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k12 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k13 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k13dd = new Real[RateData.NumberOfTemperatureBins*7];
+  RateData.k14 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k15 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k16 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k17 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k18 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k19 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k20 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k21 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k22 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k23 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k50 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k51 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k52 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k53 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k54 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k55 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.k56 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.h2dust = new Real[RateData.NumberOfTemperatureBins * 
 			      RateData.NumberOfDustTemperatureBins];
-  RateData.n_cr_n = new float[RateData.NumberOfTemperatureBins];
-  RateData.n_cr_d1 = new float[RateData.NumberOfTemperatureBins];
-  RateData.n_cr_d2 = new float[RateData.NumberOfTemperatureBins]; 
+  RateData.n_cr_n = new Real[RateData.NumberOfTemperatureBins];
+  RateData.n_cr_d1 = new Real[RateData.NumberOfTemperatureBins];
+  RateData.n_cr_d2 = new Real[RateData.NumberOfTemperatureBins]; 
 
   /* If using cosmology, compute the expansion factor and get units. */
  
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
  
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -180,7 +180,7 @@ int InitializeRateData(FLOAT Time)
     aUnits = 1.0/(1.0 + InitialRedshift);
  
   }
-  float afloat = float(a);
+  Real afloat = Real(a);
   int ioutput = (( MyProcessorNumber == ROOT_PROCESSOR ) ? 1 : 0);
  
   /* Call FORTRAN routine to do the hard work. */

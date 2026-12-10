@@ -116,13 +116,13 @@ int grid::MHD_ProlongAllocate(int * ChildDim){
   //delete the derivatives, if they exist.  
   MHD_ProlongFree();
 
-  DyBx = new float[ dXsize ];
+  DyBx = new Real[ dXsize ];
   for(i=0; i<dXsize; i++)
     DyBx[i] = 0;
-  DzBx = new float[ dXsize ];
+  DzBx = new Real[ dXsize ];
   for(i=0; i<dXsize; i++)
     DzBx[i] = 0;
-  DyzBx = new float[ dXsize ];
+  DyzBx = new Real[ dXsize ];
   for(i=0; i<dXsize; i++)
     DyzBx[i] = 0;
 
@@ -130,13 +130,13 @@ int grid::MHD_ProlongAllocate(int * ChildDim){
   for(i=0; i<dXsize; i++)
     DBxFlag[i] = 0;
 
-  DxBy = new float[ dYsize ];
+  DxBy = new Real[ dYsize ];
   for(i=0; i<dYsize; i++)
     DxBy[i] = 0.01;
-  DzBy = new float[ dYsize ];
+  DzBy = new Real[ dYsize ];
   for(i=0; i<dYsize; i++)
     DzBy[i] = 0;
-  DxzBy = new float[ dYsize ];
+  DxzBy = new Real[ dYsize ];
   for(i=0; i<dYsize; i++)
     DxzBy[i] = 0;
   DByFlag=new int [dYsize];
@@ -144,13 +144,13 @@ int grid::MHD_ProlongAllocate(int * ChildDim){
     DByFlag[i] = 0;
 
 
-  DxBz = new float[ dZsize ];
+  DxBz = new Real[ dZsize ];
   for(i=0; i<dZsize; i++)
     DxBz[i] = 0;
-  DyBz = new float[ dZsize ];
+  DyBz = new Real[ dZsize ];
   for(i=0; i<dZsize; i++)
     DyBz[i] = 0;
-  DxyBz = new float[ dZsize ];
+  DxyBz = new Real[ dZsize ];
   for(i=0; i<dZsize; i++)
     DxyBz[i] = 0;
   DBzFlag = new int [dZsize];

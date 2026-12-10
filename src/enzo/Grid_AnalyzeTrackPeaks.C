@@ -31,7 +31,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
 {
  
   static int PeakActive[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
-  static float PeakDensity[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
+  static Real PeakDensity[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
   static FLOAT PeakPosition[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS][MAX_DIMENSION];
  
   /* Return if this grid is not on this processor
@@ -64,7 +64,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
   /* Allocate field and compute temperature. */
  
   int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
   }
@@ -87,10 +87,10 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
  
   /* Compute the MinimumPeakDensity. */
  
-  float MinimumPeakDensity = 0.9*MinimumMassForRefinement[0]/
+  Real MinimumPeakDensity = 0.9*MinimumMassForRefinement[0]/
     (CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0]);
   if (level > 0)
-    MinimumPeakDensity /= POW(float(RefineBy), GridRank);
+    MinimumPeakDensity /= POW(Real(RefineBy), GridRank);
  
   /* Remove old peaks (more than 30 timesteps ago). */
  
@@ -192,7 +192,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
 		            (pos[dim] - PeakPosition[l][n1][dim]);
 		radius = sqrt(radius);
  
-		if (radius < CellWidth[0][0]*POW(float(RefineBy), level-l))
+		if (radius < CellWidth[0][0]*POW(Real(RefineBy), level-l))
 		  enzo::print(fptr, "{}l{} ", l, n1);
 	      }
  

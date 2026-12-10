@@ -30,21 +30,21 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-float ReturnValuesFromSpectrumTable(float ColumnDensity, float dColumnDensity, int mode);
-float CalculateRotationalPhotonRates(float Mass, float age, int species);
-float CalculateNonRotationalPhotonRates(float Mass, float age, int species);
+Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, int mode);
+Real CalculateRotationalPhotonRates(Real Mass, Real age, int species);
+Real CalculateNonRotationalPhotonRates(Real Mass, Real age, int species);
 
-int Star::ComputePhotonRates(const float TimeUnits, int &nbins, float E[], double Q[])
+int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[])
 {
 
 
   int i;
   double _mass, _age;
-  float x, x2, EnergyFractionLW, MeanEnergy, XrayLuminosityFraction;
-  float EnergyFractionHeI, EnergyFractionHeII;
+  Real x, x2, EnergyFractionLW, MeanEnergy, XrayLuminosityFraction;
+  Real EnergyFractionHeI, EnergyFractionHeII;
 #ifdef TRANSFER
   double L_UV, cgs_convert;
-  float Mform;
+  Real Mform;
 #endif
   if (this->Mass < 0.1)  // Not "born" yet
     _mass = this->FinalMass;
@@ -53,7 +53,7 @@ int Star::ComputePhotonRates(const float TimeUnits, int &nbins, float E[], doubl
   
   _age = this->ReturnAge()/this->LifeTime; //Percentage of lifetime
   
-  x = log10((float)(_mass));
+  x = log10((Real)(_mass));
   x2 = x*x;
 
   switch(ABS(this->type)) {
@@ -70,7 +70,7 @@ int Star::ComputePhotonRates(const float TimeUnits, int &nbins, float E[], doubl
     E[1] = 30.0;
     E[2] = 58.0;
     E[3] = 12.8;
-    _mass = max(min((float)(_mass), 500), 5);
+    _mass = max(min((Real)(_mass), 500), 5);
 
     if (PopIIIRotating == 0) {
       if (_mass > 9 && _mass <= 500) {

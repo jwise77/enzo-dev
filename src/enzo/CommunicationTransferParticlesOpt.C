@@ -55,7 +55,7 @@ int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids,
     return SUCCESS;
  
   int i, j, jstart, jend, dim, grid, proc, DisplacementCount, ThisCount;
-  float ExactDims, ExactCount;
+  Real ExactDims, ExactCount;
 
   /* Assume that the grid was split by Enzo_Dims_create, and create a
      map from grid number to an index that is determined from (i,j,k)
@@ -89,7 +89,7 @@ int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids,
   for (dim = 0; dim < Rank; dim++) {
 
     StartIndex[dim] = new int[Layout[dim]+1];
-    ExactDims = float(TopGridDims[dim]) / float(Layout[dim]);
+    ExactDims = Real(TopGridDims[dim]) / Real(Layout[dim]);
     ExactCount = 0.0;
     DisplacementCount = 0;
 

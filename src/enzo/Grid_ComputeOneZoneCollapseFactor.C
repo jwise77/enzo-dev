@@ -29,12 +29,12 @@
 /* function prototypes */
  
 int FindField(int f, int farray[], int n);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
  
-int grid::ComputeOneZoneCollapseFactor(float *force_factor)
+int grid::ComputeOneZoneCollapseFactor(Real *force_factor)
 {
   /* Return if this doesn't concern us. */
  
@@ -71,7 +71,7 @@ int grid::ComputeOneZoneCollapseFactor(float *force_factor)
   if ((DensNum = FindField(Density, FieldType, NumberOfBaryonFields)) < 0)
     ENZO_FAIL("Cannot find density.");
 
-  float gamma_eff;
+  Real gamma_eff;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) { // nothing
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) { // metallicity
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) { // energy

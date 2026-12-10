@@ -63,10 +63,10 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
   //  6. Problem Type (1 = astrophysical setup parameters;
   //                   2=  "lab" setup parameters, after Lowrie)
 
-  float DensityConstant  = 1.0;
-  float GasTempConstant  = 1.0;
-  float RadTempConstant  = 1.0;
-  float VelocityConstant = 1.0;
+  Real DensityConstant  = 1.0;
+  Real GasTempConstant  = 1.0;
+  Real RadTempConstant  = 1.0;
+  Real VelocityConstant = 1.0;
   int   ShockDir    = 0;
   int   CGSType     = 1;
 
@@ -103,26 +103,26 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
     }
 
   // set some physical constants
-  float rc_lab = 137.20172;         // radiation constant [erg/cc/eV^4] 
-  float rc_ast = 7.56e-15;          // radiation constant [erg/cc/K^4]
-  float Cv     = 2.218056e+12;      // specific heat [erg/g/eV]  (From Lowrie setup)
+  Real rc_lab = 137.20172;         // radiation constant [erg/cc/eV^4] 
+  Real rc_ast = 7.56e-15;          // radiation constant [erg/cc/K^4]
+  Real Cv     = 2.218056e+12;      // specific heat [erg/g/eV]  (From Lowrie setup)
 
   // Compute total gas energy (erg/gm) and radiation energy 
   // density (erg/cc) from input temperatures
-  float gas_pressure = 0.0;
+  Real gas_pressure = 0.0;
   if ( CGSType == 1 ) 
     gas_pressure  = DensityConstant * kboltz * GasTempConstant / DEF_MU / mh;
   if ( CGSType == 2 ) 
     gas_pressure  = (Gamma - 1.0) * Cv * DensityConstant * GasTempConstant;
 
-  float TEConstant = gas_pressure/(Gamma-1.0)/DensityConstant 
+  Real TEConstant = gas_pressure/(Gamma-1.0)/DensityConstant 
                    + 0.5 * VelocityConstant * VelocityConstant;
 
-  float rc = 0.0;
+  Real rc = 0.0;
   if ( CGSType == 1 ) rc = rc_ast;
   if ( CGSType == 2 ) rc = rc_lab;
 
-  float REConstant = rc * POW(RadTempConstant,4.0);
+  Real REConstant = rc * POW(RadTempConstant,4.0);
 
   // set up the grid(s) on this level
   HierarchyEntry *Temp = &TopGrid;

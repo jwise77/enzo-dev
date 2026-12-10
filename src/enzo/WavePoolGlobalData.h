@@ -19,23 +19,23 @@
 
 /* Angle of the vector of propogation with respect to the x-axis.  */
 
-WPEXTERN float WavePoolAngle;
+WPEXTERN Real WavePoolAngle;
 
 /* Amplitude of the wave, in terms of maximal density perturbation. */
 
-WPEXTERN float WavePoolAmplitude;
+WPEXTERN Real WavePoolAmplitude;
 
 /* Wavelength of one complete wave in problem units. */
 
-WPEXTERN float WavePoolWavelength;
+WPEXTERN Real WavePoolWavelength;
 
 /* Number of full waves to enter */
 
-WPEXTERN float WavePoolNumberOfWaves;
+WPEXTERN Real WavePoolNumberOfWaves;
 
 /* Density, pressure and initial velocity of the wave pool. */
 
-WPEXTERN float WavePoolDensity;
-WPEXTERN float WavePoolPressure;
-WPEXTERN float WavePoolVelocity[MAX_DIMENSION];
+WPEXTERN Real WavePoolDensity;
+WPEXTERN Real WavePoolPressure;
+WPEXTERN Real WavePoolVelocity[MAX_DIMENSION];
 

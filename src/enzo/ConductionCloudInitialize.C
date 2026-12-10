@@ -27,9 +27,9 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem Initializer
 int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
@@ -42,15 +42,15 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   char line[MAX_LINE_LENGTH];
   int i, j, ret;
 
-  float ConductionCloudDensity = 1.0;
-  float ConductionCloudTemperature = 1.0;
-  float ConductionCloudTotalEnergy = 1.0;
-  float ConductionCloudVelocity[3] = {0.0,0.0,0.0};
-  float ConductionCloudInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
+  Real ConductionCloudDensity = 1.0;
+  Real ConductionCloudTemperature = 1.0;
+  Real ConductionCloudTotalEnergy = 1.0;
+  Real ConductionCloudVelocity[3] = {0.0,0.0,0.0};
+  Real ConductionCloudInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
 
   for (int i = 0; i<MetaData.TopGridRank; i++) {ConductionCloudVelocity[i] = 0.0;}
  
-  float ConductionCloudPulseHeight = 0.0;
+  Real ConductionCloudPulseHeight = 0.0;
   FLOAT ConductionCloudPulseWidth = 0.0;
   int ConductionCloudPulseType = 0;
 
@@ -113,7 +113,7 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     }
   }
 
-  float DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
+  Real DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
     VelocityUnits=1.0;
   double MassUnits=1.0;
 
@@ -123,7 +123,7 @@ int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     return FAIL;
   }
 
-  float mu = 0.6;
+  Real mu = 0.6;
 
   if(ConductionCloudTemperature > 1.0){
 

@@ -26,14 +26,14 @@
 /* function prototypes */
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-extern "C" void FORTRAN_NAME(comp_accel)(float *source, float *dest1,
-			    float *dest2, float *dest3, int *ndim, int *iflag,
+extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1,
+			    Real *dest2, Real *dest3, int *ndim, int *iflag,
                            int *sdim1, int *sdim2, int *sdim3, int *ddim1,
 			    int *ddim2, int *ddim3,
                            int *start1, int *start2, int *start3,
-			    float *delx, float *dely, float *delz);
-extern "C" void FORTRAN_NAME(smooth)(float *source1, float *source2,
-				     float *source3, int *ndim, int *sdim1,
+			    Real *delx, Real *dely, Real *delz);
+extern "C" void FORTRAN_NAME(smooth)(Real *source1, Real *source2,
+				     Real *source3, int *ndim, int *sdim1,
 				     int *sdim2, int *sdim3, int *nsmooth);
  
  
@@ -51,7 +51,7 @@ int grid::ComputeAccelerationField(int DifferenceType, int level)
   /* declarations */
  
   int dim, size = 1, Offset[MAX_DIMENSION] = {0,0,0};
-  float CellSize[MAX_DIMENSION] = {1,1,1};
+  Real CellSize[MAX_DIMENSION] = {1,1,1};
  
   /* Compute adot/a at time = t+1/2dt (time-centered). */
  
@@ -80,7 +80,7 @@ int grid::ComputeAccelerationField(int DifferenceType, int level)
       delete [] AccelerationField[dim];
     }
  
-    AccelerationField[dim] = new float[size];
+    AccelerationField[dim] = new Real[size];
  
   }
  

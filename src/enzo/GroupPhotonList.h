@@ -1,8 +1,8 @@
 struct PhotonBuffer {
-  float		Photons;
+  Real		Photons;
   int		Type;
-  float		Energy;                   
-  float		ColumnDensity;
+  Real		Energy;                   
+  Real		ColumnDensity;
   double	CrossSection;
   FLOAT		EmissionTimeInterval;
   FLOAT		EmissionTime;
@@ -11,7 +11,7 @@ struct PhotonBuffer {
   long		ipix;
   int		level;
   FLOAT		SourcePosition[3];
-  float		SourcePositionDiff;
+  Real		SourcePositionDiff;
   int		SuperSourceID;
 };
 

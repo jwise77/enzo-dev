@@ -28,9 +28,9 @@
 
 /* function prototypes */
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-         float *TemperatureUnits, float *TimeUnits,
-         float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+         Real *TemperatureUnits, Real *TimeUnits,
+         Real *VelocityUnits, FLOAT Time);
  
  
 int grid::FlagCellsToBeRefinedByJeansLength()
@@ -54,8 +54,8 @@ int grid::FlagCellsToBeRefinedByJeansLength()
  
   /* Compute the temperature field. */
  
-  float *temperature = NULL;
-  temperature = new float[size];
+  Real *temperature = NULL;
+  temperature = new Real[size];
   for( i=0;i<size;i++){
     temperature[i] = 1;
   }
@@ -82,7 +82,7 @@ int grid::FlagCellsToBeRefinedByJeansLength()
  
   /* Get density units. */
  
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
     TemperatureUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -102,7 +102,7 @@ int grid::FlagCellsToBeRefinedByJeansLength()
 
   if (EOSType > 0)
     {
-      float cs = 0.0, dpdrho = 0.0, dpde = 0.0, eint = 0.0, h = 0.0,
+      Real cs = 0.0, dpdrho = 0.0, dpde = 0.0, eint = 0.0, h = 0.0,
             rho = 1.0, p = 1.0;
       EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1) ;
       JLSquared = cs*cs*pi/GravConst/DensityUnits*VelocityUnits*VelocityUnits/LengthUnits/LengthUnits; // TA

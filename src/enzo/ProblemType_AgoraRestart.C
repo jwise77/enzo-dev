@@ -37,9 +37,9 @@ void mt_init(unsigned_int seed);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 inline int nlines(const char* fname);
 
 int nlines(const char* fname) {
@@ -71,18 +71,18 @@ class ProblemType_AgoraRestart : public EnzoProblemType
 private:
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT CenterPosition[MAX_DIMENSION];
-  float Bfield[MAX_DIMENSION];
+  Real Bfield[MAX_DIMENSION];
   FLOAT ScaleLength;
   FLOAT ScaleHeight;
-  float DiskMass;
-  float GasFraction;
-  float DiskTemperature;
-  float DiskMetallicity;
-  float HaloMass;
-  float HaloTemperature;
-  float HaloMetallicity;
+  Real DiskMass;
+  Real GasFraction;
+  Real DiskTemperature;
+  Real DiskMetallicity;
+  Real HaloMass;
+  Real HaloTemperature;
+  Real HaloMetallicity;
   FLOAT VCircRadius[VCIRC_TABLE_LENGTH];
-  float VCircVelocity[VCIRC_TABLE_LENGTH];
+  Real VCircVelocity[VCIRC_TABLE_LENGTH];
   int RefineAtStart;
 
 public:
@@ -225,11 +225,11 @@ public:
 
     /* set up top grid */
 
-    float dummy_density = 1.0;
-    float dummy_gas_energy = 1.0; // Only used if DualEnergyFormalism is True
-    float dummy_total_energy = 1.0;
-    float dummy_velocity[3] = {0.0, 0.0, 0.0};
-    float dummy_b_field[3] = {1e-20, 1e-20, 1e-20}; // Only set if HydroMethod = mhd_rk
+    Real dummy_density = 1.0;
+    Real dummy_gas_energy = 1.0; // Only used if DualEnergyFormalism is True
+    Real dummy_total_energy = 1.0;
+    Real dummy_velocity[3] = {0.0, 0.0, 0.0};
+    Real dummy_b_field[3] = {1e-20, 1e-20, 1e-20}; // Only set if HydroMethod = mhd_rk
 
     if (this->InitializeUniformGrid(
 	  TopGrid.GridData, dummy_density, dummy_total_energy,
@@ -249,7 +249,7 @@ public:
       MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
       for (int dim = 0; dim < MetaData.TopGridRank; dim++)
 	MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	  float(MetaData.TopGridDims[dim]);
+	  Real(MetaData.TopGridDims[dim]);
     }
 
     /* If requested, refine the grid to the desired level. */
@@ -382,7 +382,7 @@ public:
       return SUCCESS;
 
     /* Get units */
-    float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
+    Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
       TemperatureUnits=1;
     double MassUnits=1;
 
@@ -418,7 +418,7 @@ public:
       MetalNum = 0;
 
     int dim, i, j, k, size, index=0;
-    float RhoZero, DiskGasEnergy, DiskDensity, HaloGasEnergy, HaloDensity,
+    Real RhoZero, DiskGasEnergy, DiskDensity, HaloGasEnergy, HaloDensity,
       BoxVolume, vcirc, mu;
     FLOAT x, y, z, radius, xy_radius, cellwidth;
 
@@ -678,17 +678,17 @@ public:
     PINT *Number = new PINT[nParticles];
     int *Type = new int[nParticles];
     FLOAT *Position[MAX_DIMENSION];
-    float *Velocity[MAX_DIMENSION];
+    Real *Velocity[MAX_DIMENSION];
     for (int i = 0; i < thisgrid->GridRank; i++)
     {
       Position[i] = new FLOAT[nParticles];
-      Velocity[i] = new float[nParticles];
+      Velocity[i] = new Real[nParticles];
     }
-    float *Mass = new float[nParticles];
-    float *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+    Real *Mass = new Real[nParticles];
+    Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     for (int i = 0; i < NumberOfParticleAttributes; i++)
     {
-      Attribute[i] = new float[nParticles];
+      Attribute[i] = new Real[nParticles];
       for (int j = 0; j < nParticles; j++)
 	Attribute[i][j] = FLOAT_UNDEFINED;
     }
@@ -715,8 +715,8 @@ public:
 
   }
 
-  float gauss_mass(
-    float RhoZero, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT cellwidth)
+  Real gauss_mass(
+    Real RhoZero, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT cellwidth)
   {
     // Computes the total mass in a given cell by integrating the density
     // profile using 5-point Gaussian quadrature.
@@ -726,7 +726,7 @@ public:
     FLOAT xResult [5];
     FLOAT yResult [5];
     FLOAT r, z;
-    float Mass = 0;
+    Real Mass = 0;
     int i,j,k;
 
     for (i=0;i<5;i++)
@@ -757,7 +757,7 @@ public:
     FILE *fptr;
     char line[MAX_LINE_LENGTH];
     int i=0, ret;
-    float vcirc;
+    Real vcirc;
     FLOAT rad;
 
     fptr = fopen("vcirc.dat" , "r");
@@ -773,7 +773,7 @@ public:
     fclose(fptr);
   } // ReadInVcircData
 
-  float InterpolateVcircTable(FLOAT radius)
+  Real InterpolateVcircTable(FLOAT radius)
   {
     int i;
 
@@ -794,17 +794,17 @@ public:
   }
 
   int ReadParticlesFromFile(PINT *Number, int *Type, FLOAT *Position[],
-			    float *Velocity[], float* Mass, const char* fname,
+			    Real *Velocity[], Real* Mass, const char* fname,
 			    Eint32 particle_type, int &c, FLOAT dx)
   {
     FILE *fptr;
     char line[MAX_LINE_LENGTH];
     int ret;
     FLOAT x, y, z;
-    float vx, vy, vz;
+    Real vx, vy, vz;
     double mass;
 
-    float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
+    Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
       TemperatureUnits=1;
     double MassUnits=1;
 

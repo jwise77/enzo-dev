@@ -55,29 +55,29 @@ c     minsupecoef - coefficient for minimum pressure support (0 - not used)
 #include "Grid.h"
 #include "fortran.def"
 
-int rk3tvd(float *repsi, float *impsi, float *repsi0, float *impsi0,
-         float alpha, float beta,
+int rk3tvd(Real *repsi, Real *impsi, Real *repsi0, Real *impsi0,
+         Real alpha, Real beta,
 	       int in, int jn, int kn, int rank,
 	       int is, int ie, int js, int je, int ks, int ke, 
-	       float dt, float dx[], float dy[], float dz[],
-	       float hmcoef,
+	       Real dt, Real dx[], Real dy[], Real dz[],
+	       Real hmcoef,
          int gravity, double *p);
 
-int rk4(float *repsi, float *impsi,
+int rk4(Real *repsi, Real *impsi,
          int in, int jn, int kn, int rank,
-         float dt, float dx[], float dy[], float dz[],
+         Real dt, Real dx[], Real dy[], Real dz[],
          double hmcoef);
 
-int SchrodingerAddPotential(float *repsi, float *impsi,
+int SchrodingerAddPotential(Real *repsi, Real *impsi,
          int in, int jn, int kn, int rank,
          int gin, int gjn, int gkn,
-         float dt, 
+         Real dt, 
          double hmcoef,
-         float *p, int start1, int start2, int start3);
+         Real *p, int start1, int start2, int start3);
 
-int GetUnits (float *DensityUnits, float *LengthUnits,
-         float *TemperatureUnits, float *TimeUnits,
-         float *VelocityUnits, FLOAT Time);
+int GetUnits (Real *DensityUnits, Real *LengthUnits,
+         Real *TemperatureUnits, Real *TimeUnits,
+         Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
@@ -109,12 +109,12 @@ int grid::SchrodingerSolver( int nhy )
 
   /* Create a cell width array to pass (and convert to absolute coords). */
 
-  float *CellWidthTemp[MAX_DIMENSION];
+  Real *CellWidthTemp[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    CellWidthTemp[dim] = new float[GridDimension[dim]];
+    CellWidthTemp[dim] = new Real[GridDimension[dim]];
     for (i = 0; i < GridDimension[dim]; i++)
       if (dim < GridRank)
-	CellWidthTemp[dim][i] = float(a*CellWidth[dim][i]);
+	CellWidthTemp[dim][i] = Real(a*CellWidth[dim][i]);
       else
 	CellWidthTemp[dim][i] = 1.0;
   }
@@ -144,7 +144,7 @@ int grid::SchrodingerSolver( int nhy )
 
   /* get code units */
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
          &TimeUnits, &VelocityUnits, Time) == FAIL) {
@@ -171,7 +171,7 @@ int grid::SchrodingerSolver( int nhy )
   ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
   FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
 
-  float *repsi, *impsi, *d;
+  Real *repsi, *impsi, *d;
   repsi = BaryonField[RePsiNum];
   impsi = BaryonField[ImPsiNum];
   d = BaryonField[FDMDensNum];
@@ -300,7 +300,7 @@ int grid::SchrodingerSolver( int nhy )
  // add a few dissipation, dens acts as absorbing layer, only work for FDMCollapse !!
 	if (FDMCollapseAbsorbingBoundary){
       int DensNum;
-      float *dens;
+      Real *dens;
       DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
       dens = BaryonField[DensNum];
      

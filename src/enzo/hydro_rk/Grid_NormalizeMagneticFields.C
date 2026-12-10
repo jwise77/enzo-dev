@@ -25,7 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::NormalizeMagneticFields(Eflt fac)
+int grid::NormalizeMagneticFields(Real fac)
 {
  
   /* Return if this doesn't concern us. */

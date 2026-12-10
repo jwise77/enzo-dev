@@ -23,7 +23,7 @@
 #include "Grid.h"
  
 int grid::PressurelessCollapseInitializeGrid(int PressurelessCollapseDirection,
-				      float PressurelessCollapseInitialDensity,
+				      Real PressurelessCollapseInitialDensity,
 				        int PressurelessCollapseNumberOfCells)
 {
   /* declarations */

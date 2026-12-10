@@ -30,8 +30,8 @@
 
 /* function prototypes */
 
-void QuickSortAndDragFloat(float List[], int left, int right, int NumberToDrag,
-			   float *DragList[]);
+void QuickSortAndDragFloat(Real List[], int left, int right, int NumberToDrag,
+			   Real *DragList[]);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 
@@ -43,14 +43,14 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
 					int NumberOfGridPoints,
 					int NumberOfParticles,
 					FLOAT SphereCenter[], 
-					float SphereRadius, char *Name)
+					Real SphereRadius, char *Name)
 {
 
   /* Declarations */
 
   int i, j, level;
   char ClumpingName[MAX_LINE_LENGTH];
-  const float pi = 3.14159;
+  const Real pi = 3.14159;
 
   if (ComovingCoordinates != 1) {  
     InitialRedshift = 0; 
@@ -64,12 +64,12 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
 
   /* First, allocate space. */
 
-  float *ParticleRadius, *ParticleDensity, *ParticleVolume;
+  Real *ParticleRadius, *ParticleDensity, *ParticleVolume;
   int TotalNumber = NumberOfGridPoints + NumberOfParticles;
 
-  ParticleRadius = new float[TotalNumber];
-  ParticleDensity = new float[TotalNumber];
-  ParticleVolume = new float[TotalNumber];
+  ParticleRadius = new Real[TotalNumber];
+  ParticleDensity = new Real[TotalNumber];
+  ParticleVolume = new Real[TotalNumber];
   if (ParticleVolume == NULL) {
     enzo::print(stderr, "malloc problem (out of memory?)\n");
     return FAIL;
@@ -98,7 +98,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
 
   /* Sort particles by radius. */
 
-  float *DragList[2];
+  Real *DragList[2];
   DragList[0] = ParticleDensity;
   DragList[1] = ParticleVolume;
   QuickSortAndDragFloat(ParticleRadius, 0, TotalNumber-1, 2, DragList);
@@ -106,7 +106,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   /* Compute ratio of mean density to crital density. */
 
   FLOAT a = 1, dadt, CurrentRedshift = 0;
-  float OmegaCurvatureNow = 0.0, Esquared, MeanToCriticalDensityRatio = 1;
+  Real OmegaCurvatureNow = 0.0, Esquared, MeanToCriticalDensityRatio = 1;
 
   if (ComovingCoordinates) {
     if (CosmologyComputeExpansionFactor(LevelArray[0]->GridData->ReturnTime(),
@@ -127,17 +127,17 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
 
   /* Compute run of density as a function of radius. */
 
-  float BinDelta[NUMBER_OF_BINS], BinRadius[NUMBER_OF_BINS], 
+  Real BinDelta[NUMBER_OF_BINS], BinRadius[NUMBER_OF_BINS], 
         BinDensity[NUMBER_OF_BINS], BinDensity2[NUMBER_OF_BINS],
         BinVolume[NUMBER_OF_BINS];
   int   BinNumber[NUMBER_OF_BINS];
   for (j = 0; j < NUMBER_OF_BINS; j++) {
-    BinDelta[j] = pow(10.0, 4.3-float(j)*0.2);
+    BinDelta[j] = pow(10.0, 4.3-Real(j)*0.2);
     BinNumber[j] = 0;
     BinDensity[j] = BinDensity2[j] = BinVolume[j] = 0.0;
   }
 
-  float Mass = 0, Volume, delta;
+  Real Mass = 0, Volume, delta;
   j = 0;
   for (i = 0; i < TotalNumber; i++) {
 
@@ -170,7 +170,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   strcpy(ClumpingName, Name);
   strcat(ClumpingName, ".ClumpingFactor");
   FILE *fptr = fopen(ClumpingName, "w");
-  float VolumeShell, Clump, MeanClump = 0, TotalMass = 0;
+  Real VolumeShell, Clump, MeanClump = 0, TotalMass = 0;
   enzo::print(fptr, "# bin #   radius    delta    density  density^2  volume1  volume2  f_clump  # points\n");
   for (j = 0; j < NUMBER_OF_BINS; j++) 
     if (BinNumber[j] > 0) {

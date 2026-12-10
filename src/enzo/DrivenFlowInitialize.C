@@ -57,22 +57,22 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr,
 
   int DrivenFlowAlpha[3]       = {1, 1, 1};       // ratio of domain size to characteristic length
   int DrivenFlowSeed = 20150418;                  // seed of random number generator
-  float DrivenFlowBandWidth[3] = {1.0, 1.0, 1.0}; // band width (1.0 = maximal)
-  float DrivenFlowAutoCorrl[3] = {1.0, 1.0, 1.0}; // ratio auto-correlation to large-eddy turn-over time scale
-  float DrivenFlowMach[3]      = {1.0, 1.0, 1.0}; // Mach number
-  float DrivenFlowWeight       = 1.0;             // weight of solenoidal components
+  Real DrivenFlowBandWidth[3] = {1.0, 1.0, 1.0}; // band width (1.0 = maximal)
+  Real DrivenFlowAutoCorrl[3] = {1.0, 1.0, 1.0}; // ratio auto-correlation to large-eddy turn-over time scale
+  Real DrivenFlowMach[3]      = {1.0, 1.0, 1.0}; // Mach number
+  Real DrivenFlowWeight       = 1.0;             // weight of solenoidal components
 
   /* set other default parameters */
 
-  float DrivenFlowDensity     = 1.0; // initial mass density
-  float DrivenFlowPressure    = 1.0; // initial pressure
+  Real DrivenFlowDensity     = 1.0; // initial mass density
+  Real DrivenFlowPressure    = 1.0; // initial pressure
 
-  float DrivenFlowMagField           = 0.0; // initial magnetic field
+  Real DrivenFlowMagField           = 0.0; // initial magnetic field
 
   forcing_type DrivenFlowProfile = None;            //defined in typedefs.h
-  float DrivenFlowDomainLength[3];
-  float DrivenFlowVelocity[3];
-  float SoundSpeed;
+  Real DrivenFlowDomainLength[3];
+  Real DrivenFlowVelocity[3];
+  Real SoundSpeed;
 
   /* read input from file */
   if (debug) enzo::print("DrivenFlowInitialize: reading problem-specific parameters.\n");

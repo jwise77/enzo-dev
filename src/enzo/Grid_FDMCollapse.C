@@ -31,7 +31,7 @@
 
 /********************* PROTOTYPES *********************/
 int ReadFile(const char *name, int Rank, int Dims[], int StartIndex[],
-       int EndIndex[], int BufferOffset[], float *buffer,
+       int EndIndex[], int BufferOffset[], Real *buffer,
        inits_type **tempbuffer, int Part, int Npart);
  
 int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
@@ -41,15 +41,15 @@ int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
 void ReadAttribute(hid_t dset_id, int *Attribute, char *AttributeName, FILE *log_fptr, int io_log);
 int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 /*******************************************************/
 #define READFILE ReadFile
 
-int grid::FDMCollapseInitializeGrid(int UseParticles, float ParticleMeanDensity)
+int grid::FDMCollapseInitializeGrid(int UseParticles, Real ParticleMeanDensity)
 {
   /* declarations */
 
@@ -77,7 +77,7 @@ int grid::FDMCollapseInitializeGrid(int UseParticles, float ParticleMeanDensity)
     FieldType[NumberOfBaryonFields++] = GravPotential;
 
   /* Set various units. */
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
 
   FLOAT a, dadt;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
@@ -101,7 +101,7 @@ int grid::FDMCollapseInitializeGrid(int UseParticles, float ParticleMeanDensity)
   
 // Allocate Fields
   for (int field = 0; field < NumberOfBaryonFields; field++)
-    BaryonField[field] = new float[size];
+    BaryonField[field] = new Real[size];
 
 if(FDMCollapseAbsorbingBoundary){
 // Read Density, use it as the absorption coefficient on the boundary

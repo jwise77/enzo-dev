@@ -25,7 +25,7 @@
 #include "Grid.h"
  
  
-int grid::TestGravityMotionInitializeGrid(float InitialVelocity)
+int grid::TestGravityMotionInitializeGrid(Real InitialVelocity)
 {
   /* Return if this doesn't concern us. */
  

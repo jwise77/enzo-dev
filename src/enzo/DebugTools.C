@@ -136,7 +136,7 @@ int TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
 // 3.5) invert array dimensions
 // 4.) create dataspace, set
 // 5.) close file,space,set.
-void WriteSingleCube(float * array, int Dims[], char* string, int dNum, int gNum, char * label){
+void WriteSingleCube(Real * array, int Dims[], char* string, int dNum, int gNum, char * label){
   
   hid_t       file_id, dataset_id, dataspace_id, float_type_id;
   int FieldRankOut = 3;

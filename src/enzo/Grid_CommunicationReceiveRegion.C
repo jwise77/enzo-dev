@@ -34,7 +34,7 @@
 
 // function prototypes
  
-extern "C" void FORTRAN_NAME(copy3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,
                                    int *sstart1, int *sstart2, int *sstart3,
@@ -53,7 +53,7 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor,
 {
 #ifdef USE_MPI 
   MPI_Status Status;
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
 
   int i, index, field, dim, Zero[] = {0, 0, 0};
 
@@ -239,11 +239,11 @@ int SendAllBaryonFields = FALSE;
 
   // Allocate buffer
  
-  float *buffer = NULL;
+  Real *buffer = NULL;
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
     buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
   else
-    buffer = new float[TransferSize];
+    buffer = new Real[TransferSize];
 
   if (MyProcessorNumber == FromProcessor) {
  
@@ -394,7 +394,7 @@ int SendAllBaryonFields = FALSE;
       for (field = 0; field < NumberOfBaryonFields; field++)
 	if (field == SendField || SendField == ALL_FIELDS || SendAllBaryonFields == TRUE ){
 	  if (BaryonField[field] == NULL) {
-	    BaryonField[field] = new float[GridSize];
+	    BaryonField[field] = new Real[GridSize];
 	    for (i = 0; i < GridSize; i++)
 	      BaryonField[field][i] = 0;
           }
@@ -411,7 +411,7 @@ int SendAllBaryonFields = FALSE;
       for (field = 0; field < NumberOfBaryonFields; field++)
 	if (field == SendField || SendField == ALL_FIELDS || SendAllBaryonFields == TRUE) {
 	  if (OldBaryonField[field] == NULL) {
-	    OldBaryonField[field] = new float[GridSize];
+	    OldBaryonField[field] = new Real[GridSize];
 	    for (i = 0; i < GridSize; i++)
 	      BaryonField[field][i] = 0;
           }
@@ -427,7 +427,7 @@ int SendAllBaryonFields = FALSE;
     if (SendField == INTERPOLATED_FIELDS)
       for (field = 0; field < NumberOfFields; field++) {
 	if (InterpolatedField[field] == NULL) {
-	  InterpolatedField[field] = new float[ActiveSize];
+	  InterpolatedField[field] = new Real[ActiveSize];
 	  for (i = 0; i < ActiveSize; i++)
 	    InterpolatedField[field][i] = 0;
 	}
@@ -447,7 +447,7 @@ int SendAllBaryonFields = FALSE;
 	for(field = 0; field<3; field++)
 	  if( MHD_SendBFlag[field]==TRUE){
 	    if(MagneticField[field] == NULL){
-	      MagneticField[field] = new float[MagneticSize[field] ];
+	      MagneticField[field] = new Real[MagneticSize[field] ];
 	      for(i=0;i<MagneticSize[field];i++) MagneticField[field][i] = 0.0;
 	    }//allocate Bf
 	    
@@ -463,7 +463,7 @@ int SendAllBaryonFields = FALSE;
 	for(field = 0; field<3; field++)
 	  if( MHD_SendBFlag[field]==TRUE ){
 	    if(OldMagneticField[field] == NULL){
-	      OldMagneticField[field] = new float[MagneticSize[field] ];
+	      OldMagneticField[field] = new Real[MagneticSize[field] ];
 	      for(i=0;i<MagneticSize[field];i++) OldMagneticField[field][i] = 0.0;
 	    }//allocate Bf
 	    
@@ -479,7 +479,7 @@ int SendAllBaryonFields = FALSE;
 	if(MHD_SendEFlag[field]==TRUE){
 
 	  if( ElectricField[field] == NULL){
-	    ElectricField[field] = new float[ ElectricSize[field] ];
+	    ElectricField[field] = new Real[ ElectricSize[field] ];
 	    for(i=0;i<ElectricSize[field];i++)
 	      ElectricField[field][i] = 0.0;
 	  }

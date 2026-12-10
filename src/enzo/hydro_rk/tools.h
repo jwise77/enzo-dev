@@ -27,9 +27,9 @@ inline Eflt128 my_MIN(Eflt128 a, Eflt128 b, Eflt128 c)
   return r;
 }
 
-inline float my_MAX(float a, float b, float c)
+inline Real my_MAX(Real a, Real b, Real c)
 {
-  float r;
+  Real r;
   r = (a > b) ? a : b;
   r = (r > c) ? r : c;
   return r;

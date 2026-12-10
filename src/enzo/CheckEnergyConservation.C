@@ -28,7 +28,7 @@ int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
 int CheckEnergyConservation(HierarchyEntry *Grids[], int grid,
-			    int NumberOfGrids, int level, float dt)
+			    int NumberOfGrids, int level, Real dt)
 {
  
   /* Preserves the energy values:
@@ -40,8 +40,8 @@ int CheckEnergyConservation(HierarchyEntry *Grids[], int grid,
       5 - Old dt
       6 - Layzer-Irvine energy term */
  
-  static float EnergySum[MAX_DEPTH_OF_HIERARCHY][7];
-  static float EnergySumOld[MAX_DEPTH_OF_HIERARCHY][7];
+  static Real EnergySum[MAX_DEPTH_OF_HIERARCHY][7];
+  static Real EnergySumOld[MAX_DEPTH_OF_HIERARCHY][7];
   static int   PrintHeader = TRUE;
  
   int i, l;
@@ -99,7 +99,7 @@ int CheckEnergyConservation(HierarchyEntry *Grids[], int grid,
  
     /* Sum over levels. */
  
-    float Energy[7];
+    Real Energy[7];
     for (i = 0; i < 7; i++) {
       Energy[i] = 0;
       for (l = 0; l < MAX_DEPTH_OF_HIERARCHY; l++)

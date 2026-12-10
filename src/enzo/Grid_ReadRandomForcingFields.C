@@ -275,7 +275,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
          put zeroes into ghost zones. */
  
       if (RandomForcingField[dim] == NULL)
-        RandomForcingField[dim] = new float[size];
+        RandomForcingField[dim] = new Real[size];
       for (i = 0; i < size; i++)
         RandomForcingField[dim][i] = 0;
  
@@ -284,7 +284,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
 	  for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
 	    RandomForcingField[dim][i + j*GridDimension[0] +
 				      k*GridDimension[0]*GridDimension[1]] =
-	      float(temp[(i-GridStartIndex[0])                         +
+	      Real(temp[(i-GridStartIndex[0])                         +
 	                 (j-GridStartIndex[1])*ActiveDim[0]            +
 	                 (k-GridStartIndex[2])*ActiveDim[0]*ActiveDim[1] ]);
  

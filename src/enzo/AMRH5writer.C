@@ -42,7 +42,7 @@ void AMRHDF5Writer::AMRHDF5Create( const char*      fileName,
 				   const int        cycle,
 				   const double     time,
 				   const double     redshift,
-				   const float      root_dx,
+				   const Real      root_dx,
 				   const int        overwrite,
 				   const int        writeTimeFile,
 				   const int        nFields,
@@ -157,8 +157,8 @@ void AMRHDF5Writer::AMRHDF5Create( const char*      fileName,
   char stag8bit = (char) stag;
   int field;
   double test_pi = pi;
-  fwrite(&test_pi, sizeof(float), 1, index_file);
-  fwrite(&root_dx, sizeof(float), 1, index_file);
+  fwrite(&test_pi, sizeof(Real), 1, index_file);
+  fwrite(&root_dx, sizeof(Real), 1, index_file);
   fwrite(&nFields8bit, sizeof(char), 1, index_file);
   fwrite(&stag8bit, sizeof(char), 1, index_file);
   for (field = 0; field < NumberOfAllFields; field++)

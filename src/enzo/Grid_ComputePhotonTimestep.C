@@ -33,22 +33,22 @@
 
 /* function prototypes */
 
-int CosmologyComputeExpansionTimestep(FLOAT time, float *dtExpansion);
+int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 extern "C" void FORTRAN_NAME(calc_dt)(
                   int *rank, int *idim, int *jdim, int *kdim,
                   int *i1, int *i2, int *j1, int *j2, int *k1, int *k2,
-			     hydro_method *ihydro, float *C2,
-                  FLOAT *dx, FLOAT *dy, FLOAT *dz, float *vgx, float *vgy,
-                             float *vgz, float *gamma, int *ipfree, float *aye,
-                  float *d, float *p, float *u, float *v, float *w,
-			     float *dt, float *dtviscous);
+			     hydro_method *ihydro, Real *C2,
+                  FLOAT *dx, FLOAT *dy, FLOAT *dz, Real *vgx, Real *vgy,
+                             Real *vgz, Real *gamma, int *ipfree, Real *aye,
+                  Real *d, Real *p, Real *u, Real *v, Real *w,
+			     Real *dt, Real *dtviscous);
 
 
-float grid::ComputePhotonTimestep()
+Real grid::ComputePhotonTimestep()
 {
 
   /* Return if this doesn't concern us. */
@@ -60,17 +60,17 @@ float grid::ComputePhotonTimestep()
 
   /* initialize */
 
-  float dt, dtTemp;
-  float dtBaryons      = huge_number;
-  float dtViscous      = huge_number;
-  float dtParticles    = huge_number;
-  float dtExpansion    = huge_number;
-  float dtAcceleration = huge_number;
+  Real dt, dtTemp;
+  Real dtBaryons      = huge_number;
+  Real dtViscous      = huge_number;
+  Real dtParticles    = huge_number;
+  Real dtExpansion    = huge_number;
+  Real dtAcceleration = huge_number;
   int dim, i, result;
 
   /* If using cosmology, get units. */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
@@ -89,7 +89,7 @@ float grid::ComputePhotonTimestep()
   FLOAT a = 1, dadt;
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
-  float afloat = float(a);
+  Real afloat = Real(a);
 
   /* 1) Compute Courant condition for baryons. */
 
@@ -106,7 +106,7 @@ float grid::ComputePhotonTimestep()
 
     /* Compute the pressure. */
 
-    float *pressure_field = new float[size];
+    Real *pressure_field = new Real[size];
     result = this->ComputePressure(Time, pressure_field);
 
     if (result == FAIL) {
@@ -153,7 +153,7 @@ float grid::ComputePhotonTimestep()
     /* Compute dt constraint from particle velocities. */
 
     for (dim = 0; dim < GridRank; dim++) {
-      float dCell = CellWidth[dim][0]*a;
+      Real dCell = CellWidth[dim][0]*a;
       for (i = 0; i < NumberOfParticles; i++) {
         dtTemp = dCell/max(fabs(ParticleVelocity[dim][i]), tiny_number);
 	dtParticles = min(dtParticles, dtTemp);
@@ -198,9 +198,9 @@ float grid::ComputePhotonTimestep()
   /* 6) If star formation (Pop III for now), set a minimum timestep */
 
 #ifdef UNUSED
-  float mindtNOstars;  // Myr
+  Real mindtNOstars;  // Myr
   const int NumberOfStepsInLifetime = 5;
-  float dtStar = huge_number;
+  Real dtStar = huge_number;
 
   if (STARFEED_METHOD(POP3_STAR))
     mindtNOstars = 3;  // Myr
@@ -220,7 +220,7 @@ float grid::ComputePhotonTimestep()
   
   /* 7) If using radiation pressure, calculate minimum dt */
 
-  float dtRadPressure = huge_number;
+  Real dtRadPressure = huge_number;
 
   if (RadiationPressure && RadiativeTransfer) {
 
@@ -246,7 +246,7 @@ float grid::ComputePhotonTimestep()
 
   /* 8) Safety Velocity to limit timesteps */
 
-  float dtSafetyVelocity = huge_number;
+  Real dtSafetyVelocity = huge_number;
   if (TimestepSafetyVelocity > 0)
     dtSafetyVelocity = a*CellWidth[0][0] / 
       (TimestepSafetyVelocity*1e5 / VelocityUnits);    // parameter in km/s
@@ -257,8 +257,8 @@ float grid::ComputePhotonTimestep()
      affect hydro dt). */
 
   // parameter in km/s
-  float dx_level, dx_ratio;
-  float dtPhotonSafety = tiny_number;
+  Real dx_level, dx_ratio;
+  Real dtPhotonSafety = tiny_number;
 
   if (RadiativeTransferTimestepVelocityLimit > 0)
     dtPhotonSafety = a*CellWidth[0][0] / 

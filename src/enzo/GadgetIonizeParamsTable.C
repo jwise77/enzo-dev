@@ -37,11 +37,11 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-void GadgetIonizeParamsTable(float redshift)
+void GadgetIonizeParamsTable(Real redshift)
 {
 
   int i, ilow;
-  float logz, dzlow, dzhi;
+  Real logz, dzlow, dzhi;
 
 
   J_UV=gJH0=gJHep=gJHe0=epsH0=epsHep=epsHe0=0.;

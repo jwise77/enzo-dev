@@ -38,7 +38,7 @@ int SetStellarFeedbackEfficiency(FLOAT time)
 
   FLOAT a, dadt, redshift=0.0;
   FLOAT fb_avg, tdiff; // for option 5 to make the code more legible
-  float early_fbeff, late_fbeff, current_fbeff, float_time=0.0, float_redshift=0.0;
+  Real early_fbeff, late_fbeff, current_fbeff, float_time=0.0, float_redshift=0.0;
 
   /* Return if not used */
   if (StarFeedbackThermalEfficiencyRamp == 0)
@@ -52,8 +52,8 @@ int SetStellarFeedbackEfficiency(FLOAT time)
 
   /* recast redshift and time to be the same precision as everything else; only important if
      the two different floating-point precisions are different. */
-  float_redshift = (float) redshift;
-  float_time = (float) time;
+  float_redshift = (Real) redshift;
+  float_time = (Real) time;
 
   if(StarFeedbackThermalEfficiencyRamp == 1
      || StarFeedbackThermalEfficiencyRamp == 3

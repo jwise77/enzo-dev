@@ -33,7 +33,7 @@
 
 // function prototypes
  
-extern "C" void FORTRAN_NAME(copy3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,
                                    int *sstart1, int *sstart2, int *sstart3,
@@ -50,7 +50,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
 {
 #ifdef USE_MPI 
   MPI_Status Status;
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
 
   /* Return if not on processor. */
 
@@ -101,11 +101,11 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
 
   // Allocate buffer
  
-  float *buffer = NULL;
+  Real *buffer = NULL;
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
     buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
   else	   
-    buffer = new float[TransferSize];
+    buffer = new Real[TransferSize];
  
   // If this is the from processor, pack fields
  
@@ -298,7 +298,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
       for (field = 0; field < max(NumberOfBaryonFields, SendField+1); field++)
 	if (field == SendField || SendField == ALL_FIELDS) {
 	  delete ToGrid->BaryonField[field];
-	  ToGrid->BaryonField[field] = new float[RegionSize];
+	  ToGrid->BaryonField[field] = new Real[RegionSize];
 	  FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->BaryonField[field],
 			       RegionDim, RegionDim+1, RegionDim+2,
 			       RegionDim, RegionDim+1, RegionDim+2,
@@ -311,7 +311,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
       for (field = 0; field < max(NumberOfBaryonFields, SendField+1); field++)
 	if (field == SendField || SendField == ALL_FIELDS) {
 	  delete ToGrid->OldBaryonField[field];
-	  ToGrid->OldBaryonField[field] = new float[RegionSize];
+	  ToGrid->OldBaryonField[field] = new Real[RegionSize];
 	  FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->OldBaryonField[field],
 			       RegionDim, RegionDim+1, RegionDim+2,
 			       RegionDim, RegionDim+1, RegionDim+2,
@@ -327,7 +327,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
 	for(field=0;field<3;field++){
 
 	  delete ToGrid->MagneticField[field];
-	  ToGrid->MagneticField[field] = new float[MHDRegionSize[field] ];
+	  ToGrid->MagneticField[field] = new Real[MHDRegionSize[field] ];
 	  FORTRAN_NAME(copy3d)(&buffer[index], MagneticField[field],
 			       &MHDRegionDim[field][0],
 			       &MHDRegionDim[field][1],
@@ -346,7 +346,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
 	  if( OldMagneticField[field] != NULL )
 	    enzo::print(stderr, "Warning: CommSendRegion: OldMagneticField != NULL");
 	  delete ToGrid->OldMagneticField[field];
-	  ToGrid->OldMagneticField[field] = new float[MHDRegionSize[field]];
+	  ToGrid->OldMagneticField[field] = new Real[MHDRegionSize[field]];
 	  FORTRAN_NAME(copy3d)(&buffer[index], OldMagneticField[field],
 			       &MHDRegionDim[field][0],
 			       &MHDRegionDim[field][1],
@@ -362,7 +362,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
 
     if (SendField == GRAVITATING_MASS_FIELD_PARTICLES) {
       delete ToGrid->GravitatingMassFieldParticles;
-      ToGrid->GravitatingMassFieldParticles = new float[RegionSize];
+      ToGrid->GravitatingMassFieldParticles = new Real[RegionSize];
       FORTRAN_NAME(copy3d)(buffer, ToGrid->GravitatingMassFieldParticles,
 			   RegionDim, RegionDim+1, RegionDim+2,
 			   RegionDim, RegionDim+1, RegionDim+2,
@@ -372,7 +372,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
  
     if (SendField == GRAVITATING_MASS_FIELD) {
       delete ToGrid->GravitatingMassField;
-      ToGrid->GravitatingMassField = new float[RegionSize];
+      ToGrid->GravitatingMassField = new Real[RegionSize];
       FORTRAN_NAME(copy3d)(buffer, ToGrid->GravitatingMassField,
     			   RegionDim, RegionDim+1, RegionDim+2,
     			   RegionDim, RegionDim+1, RegionDim+2,
@@ -382,7 +382,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
  
     if (SendField == POTENTIAL_FIELD) {
       delete ToGrid->PotentialField;
-      ToGrid->PotentialField = new float[RegionSize];
+      ToGrid->PotentialField = new Real[RegionSize];
       FORTRAN_NAME(copy3d)(buffer, ToGrid->PotentialField,
 			   RegionDim, RegionDim+1, RegionDim+2,
 			   RegionDim, RegionDim+1, RegionDim+2,
@@ -393,7 +393,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
     if (SendField == ACCELERATION_FIELDS)
       for (dim = 0; dim < GridRank; dim++) {
 	delete ToGrid->AccelerationField[dim];
-	ToGrid->AccelerationField[dim] = new float[RegionSize];
+	ToGrid->AccelerationField[dim] = new Real[RegionSize];
 	FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->AccelerationField[dim],
 			     RegionDim, RegionDim+1, RegionDim+2,
 			     RegionDim, RegionDim+1, RegionDim+2,

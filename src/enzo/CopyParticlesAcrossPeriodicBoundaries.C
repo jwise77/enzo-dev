@@ -36,7 +36,7 @@ int CopyParticlesAcrossPeriodicBoundaries(FOFData &D, int TopGridResolution)
 {
 
   int i, dim;
-  float sr;
+  Real sr;
   double Edge;
   int nflag = 3*D.Nlocal;
   bool *flag = new bool[nflag];

@@ -34,14 +34,14 @@
 
 /* function prototypes */
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
 
-int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat) 
+int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) 
 {
   //  if (debug)  printf("Entering FSProb::Evolve routine\n");
 
@@ -67,9 +67,9 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // start MPI timer
 #ifdef USE_MPI
-  float stime = MPI_Wtime();
+  Real stime = MPI_Wtime();
 #else
-  float stime = 0.0;
+  Real stime = 0.0;
 #endif
 
   // get information from Grid
@@ -78,7 +78,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   tnew = told+dt;
 
   // attach radiation array to U0 vector (depends on how called)
-  float *Efold;
+  Real *Efold;
   if (RadiativeTransferFLD == 1)
     Efold = ThisGrid->GridData->AccessKDissH2I();
   else
@@ -91,7 +91,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // get internal Enzo units (old and new time steps)
   double MassUnits;
-  float TempUnits, VelUnits, RadUnits;
+  Real TempUnits, VelUnits, RadUnits;
   LenUnits0 = TimeUnits0 = LenUnits = TimeUnits = 1.0;
   DenUnits0 = TempUnits = VelUnits = MassUnits = RadUnits = 1.0;
   if (GetUnits(&DenUnits0, &LenUnits0, &TempUnits, 
@@ -130,8 +130,8 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // fill in the emissivity source array
   int src_set = 0;
-  float *RadSrc = extsrc->GetData(0);
-  float *EmissivitySource;
+  Real *RadSrc = extsrc->GetData(0);
+  Real *EmissivitySource;
   if (RadSrc == NULL)
     ENZO_FAIL("FSProb Evolve: could not access Radiation source.");
   //   access emissivity field provided by RadiativeTransfer module (John Wise)
@@ -171,8 +171,8 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
     ENZO_FAIL("FSProb Evolve: vector exchange_end error");
 
   // output norm of radiation sources
-  float srcNorm = extsrc->rmsnorm();
-  float srcMax  = extsrc->infnorm();
+  Real srcNorm = extsrc->rmsnorm();
+  Real srcMax  = extsrc->infnorm();
   if (debug) 
     enzo::print("    emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
 
@@ -180,8 +180,8 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   U0->scale_component(0,1.0/EScale);
 
   // output status of current solution
-  float Efs_rms = U0->rmsnorm();
-  float Efs_max = U0->infnorm();
+  Real Efs_rms = U0->rmsnorm();
+  Real Efs_max = U0->infnorm();
   if (debug) {
     enzo::print("    current internal (physical) values:\n");
     enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms, Efs_rms*EUnits0, Efs_max, Efs_max*EUnits0);
@@ -205,11 +205,11 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // Calculate the spatially-dependent opacity (if used as LW solver).
   if (RadiativeTransferFLD == 1) {
-    float *H2 = ThisGrid->GridData->AccessH2IDensity();
+    Real *H2 = ThisGrid->GridData->AccessH2IDensity();
     this->ComputeOpacityLW(H2);
-    float kappa_max;
-    float kappa_min;
-    float kappa_rms;
+    Real kappa_max;
+    Real kappa_min;
+    Real kappa_rms;
     if (kappa_h2on) {
       kappa_max = kappa->infnorm();
       kappa_min = kappa->minval();
@@ -223,9 +223,9 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
     if (debug)  enzo::print("    kappa = {:10.4e}\n", kappa0);
 
   // set up the linear system matrix & rhs
-  float *Efnew = sol->GetData(0);
-  float *opacity = kappa->GetData(0);
-  float rhsnorm;
+  Real *Efnew = sol->GetData(0);
+  Real *opacity = kappa->GetData(0);
+  Real rhsnorm;
   if (this->SetupSystem(matentries, rhsentries, &rhsnorm, 
 			Efnew, Efold, RadSrc, opacity) != SUCCESS)
     ENZO_FAIL("FSProb Evolve: Error in SetupSystem routine");
@@ -347,7 +347,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
 #endif
 
   // enforce a solution floor on the radiation values
-  float Ef_floor = 1.0e-50;
+  Real Ef_floor = 1.0e-50;
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
     Efnew[i] = max(Efnew[i], Ef_floor);
 
@@ -360,17 +360,17 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
   }
 
   // estimate the next time step size (in case it is asked)
-  float diff, w, tmp;
+  Real diff, w, tmp;
   int x0len = LocDims[0] + GhDims[0][0] + GhDims[0][1];
   int x1len = LocDims[1] + GhDims[1][0] + GhDims[1][1];
 
   // perform local estimates for the radiation energy relative change
-  float dtfac = 0.0;    //// change this to an input parameter ////
-  float dtnorm = 2.0;   //// change this to an input parameter ////
-  float atol = 1.0;     //// change this to an input parameter ////
-  float mindt = 0.0;    //// change this to an input parameter ////
+  Real dtfac = 0.0;    //// change this to an input parameter ////
+  Real dtnorm = 2.0;   //// change this to an input parameter ////
+  Real atol = 1.0;     //// change this to an input parameter ////
+  Real mindt = 0.0;    //// change this to an input parameter ////
   if (dtfac > 0.0) { 
-    float loc_est = 0.0;
+    Real loc_est = 0.0;
     if (dtnorm > 0.0) {
       for (k=GhDims[2][0]; k<LocDims[2]+GhDims[2][0]; k++) 
 	for (j=GhDims[1][0]; j<LocDims[1]+GhDims[1][0]; j++)
@@ -399,12 +399,12 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
     }
     
     // communicate to obtain overall sum/max
-    float glob_est;
+    Real glob_est;
     int Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
 #ifdef USE_MPI
     if (Nglobal == LocDims[0]*LocDims[1]*LocDims[2])  glob_est = loc_est;
     else {
-      MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
       if (dtnorm > 0.0) 
 	MPI_Allreduce(&loc_est,&glob_est,1,DataType,MPI_SUM,MPI_COMM_WORLD);
       else
@@ -458,9 +458,9 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // stop MPI timer, add to cumulative clock, output to stdout
 #ifdef USE_MPI
-  float ftime = MPI_Wtime();
+  Real ftime = MPI_Wtime();
 #else
-  float ftime = 0.0;
+  Real ftime = 0.0;
 #endif
   FStime += ftime-stime;
   if (debug)  enzo::print("    FS cumulative wall time = {:g}\n", FStime);

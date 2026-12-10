@@ -20,7 +20,7 @@
 
 void find_subgroups(FOFData &D)
 {
-  float  *r2list;
+  Real  *r2list;
   int    *ngblist;
   int i, j, k, ind;
   int    *listofdifferent;

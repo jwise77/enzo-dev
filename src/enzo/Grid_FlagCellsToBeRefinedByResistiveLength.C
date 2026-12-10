@@ -47,15 +47,15 @@ int grid::FlagCellsToBeRefinedByResistiveLength()
     
   int igrid;
   
-  float l_res, curlBx, curlBy, curlBz, absB2, curlB2;
+  Real l_res, curlBx, curlBy, curlBz, absB2, curlB2;
   int xmo, xpo, ymo, ypo, zmo, zpo;
 
   int iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
   int iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
   int iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
-  float *Bx = BaryonField[iBx];
-  float *By = BaryonField[iBy];
-  float *Bz = BaryonField[iBz];
+  Real *Bx = BaryonField[iBx];
+  Real *By = BaryonField[iBy];
+  Real *Bz = BaryonField[iBz];
 
       
   for (int k = GridStartIndex[2]; k < GridEndIndex[2]; k++) {

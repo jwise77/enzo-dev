@@ -30,19 +30,19 @@
  
 /* function prototypes */
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
-int grid::ComputePressure(FLOAT time, float *pressure,
-                          float MinimumSupportEnergyCoefficient,
+int grid::ComputePressure(FLOAT time, Real *pressure,
+                          Real MinimumSupportEnergyCoefficient,
                           int IncludeCRs)
 {
  
   /* declarations */
  
-  float density, gas_energy, total_energy = 0, min_pressure;
-  float velocity1, velocity2 = 0, velocity3 = 0;
+  Real density, gas_energy, total_energy = 0, min_pressure;
+  Real velocity1, velocity2 = 0, velocity3 = 0;
   int i, size = 1;
 
   /* Error Check */
@@ -53,7 +53,7 @@ int grid::ComputePressure(FLOAT time, float *pressure,
  
   /* Compute interpolation coefficients. */
  
-  float coef, coefold;
+  Real coef, coefold;
   if (Time - OldTime > 0)
     coef    = (time - OldTime)/(Time - OldTime);
   else
@@ -84,7 +84,7 @@ int grid::ComputePressure(FLOAT time, float *pressure,
      subtract the kinetic energy term. */
 
  
-  float OneHalf = 0.5;
+  Real OneHalf = 0.5;
   if (HydroMethod == Zeus_Hydro)
     OneHalf = 0.0;
  
@@ -113,17 +113,17 @@ int grid::ComputePressure(FLOAT time, float *pressure,
 
 	  /* If using polytropic EOS, calculate pressure directly from density */
 
-	  float e, h, cs, dpdrho, dpde;
+	  Real e, h, cs, dpdrho, dpde;
 	  EOS(pressure[i], density, e, h, cs, dpdrho, dpde, EOSType, 0);
 	  
 	  /* also reset energy */
-	  float kineticE = OneHalf * (
+	  Real kineticE = OneHalf * (
 	    velocity1*velocity1 + velocity2*velocity2 + velocity3*velocity3
 	  );
 	  BaryonField[TENum][i] = e + kineticE;
 
 	  if (HydroMethod == MHD_RK || UseMHDCT) {
-	    float B2 = pow(BaryonField[B1Num][i],2)
+	    Real B2 = pow(BaryonField[B1Num][i],2)
 	      + pow(BaryonField[B2Num][i],2)
 	      + pow(BaryonField[B3Num][i],2);
 	    BaryonField[TENum][i] += OneHalf * B2 / density;
@@ -137,7 +137,7 @@ int grid::ComputePressure(FLOAT time, float *pressure,
 						    velocity3*velocity3);
 
 	    if (UseMHD) {
-	      float B2 = pow(BaryonField[B1Num][i],2)
+	      Real B2 = pow(BaryonField[B1Num][i],2)
 	        + pow(BaryonField[B2Num][i],2)
 	        + pow(BaryonField[B3Num][i],2);
 	      gas_energy -= OneHalf * B2 / density;
@@ -192,17 +192,17 @@ int grid::ComputePressure(FLOAT time, float *pressure,
 	if (EOSType > 0) {
 	
 	  /* If using polytropic EOS, calculate pressure directly from density */
-	  float e, h, cs, dpdrho, dpde;
+	  Real e, h, cs, dpdrho, dpde;
 	  EOS(pressure[i], density, e, h, cs, dpdrho, dpde, EOSType, 0);
 
 	  /* also reset energy */
-	  float kineticE = OneHalf * (
+	  Real kineticE = OneHalf * (
 	    velocity1*velocity1 + velocity2*velocity2 + velocity3*velocity3
 	  );
 	  BaryonField[TENum][i] = e + kineticE;
 
 	  if (HydroMethod == MHD_RK || UseMHDCT) {
-	    float B2 = pow(BaryonField[B1Num][i],2) 
+	    Real B2 = pow(BaryonField[B1Num][i],2) 
 	      + pow(BaryonField[B2Num][i],2) + pow(BaryonField[B3Num][i],2);
 	    BaryonField[TENum][i] += OneHalf * B2 / density;
 	  }
@@ -210,13 +210,13 @@ int grid::ComputePressure(FLOAT time, float *pressure,
 	} else {
 	  /* gas energy = E - 1/2 v^2. */
 	  if (DualEnergyFormalism == 0) {
-	    float kineticE = OneHalf * (
+	    Real kineticE = OneHalf * (
 	      velocity1*velocity1 + velocity2*velocity2 + velocity3*velocity3
 	    );
 	    gas_energy = total_energy - kineticE;
 
 	    if (HydroMethod == MHD_RK || UseMHDCT) {
-	      float B2 = pow(BaryonField[B1Num][i],2) 
+	      Real B2 = pow(BaryonField[B1Num][i],2) 
 	        + pow(BaryonField[B2Num][i],2) + pow(BaryonField[B3Num][i],2);
 	      gas_energy -= OneHalf * B2 / density;
 	    }
@@ -247,9 +247,9 @@ int grid::ComputePressure(FLOAT time, float *pressure,
  
   if (MultiSpecies > 1) {
  
-    float TemperatureUnits=1, number_density, nH2, GammaH2Inverse,
+    Real TemperatureUnits=1, number_density, nH2, GammaH2Inverse,
       GammaInverse = 1.0/(Gamma-1.0), x, Gamma1, temp;
-    float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1; 
+    Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1; 
  
     /* Find Multi-species fields. */
  
@@ -308,7 +308,7 @@ int grid::ComputePressure(FLOAT time, float *pressure,
   /* To emulate the opacity limit in turbulent star formation 
      simulations */
   
-  float Gamma1 = Gamma;
+  Real Gamma1 = Gamma;
   if ((ProblemType == 60 || ProblemType == 61) && SelfGravity == 1)
 
     for (i=0; i<size; i++) {
@@ -318,7 +318,7 @@ int grid::ComputePressure(FLOAT time, float *pressure,
 
    /* If cosmic rays present, add pressure contribution */
    if( CRModel && IncludeCRs){
-     float crDensity;
+     Real crDensity;
      for (i=0; i<size; i++) {
        crDensity = BaryonField[CRNum][i];
        pressure[i] += max((CRgamma-1.0)*crDensity,0.0);

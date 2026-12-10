@@ -34,15 +34,15 @@
 #ifdef SPLINE
  
 extern "C" void FORTRAN_NAME(int_spline)(
-                                      float *source, float *dest, int *ndim,
+                                      Real *source, Real *dest, int *ndim,
 				      int *sdim1, int *sdim2, int *sdim3,
 				      int *ddim1, int *ddim2, int *ddim3,
 				      int *start1, int *start2, int *start3,
 				      int *refine1, int *refine2, int *refine3,
-				      float *temp1, float *temp2);
+				      Real *temp1, Real *temp2);
 #else /* SPLINE */
  
-extern "C" void FORTRAN_NAME(prolong)(float *source, float *dest, int *ndim,
+extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, int *ndim,
 				      int *sdim1, int *sdim2, int *sdim3,
 				      int *ddim1, int *ddim2, int *ddim3,
 				      int *start1, int *start2, int *start3,
@@ -79,7 +79,7 @@ int grid::PreparePotentialField(grid *ParentGrid)
       CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
     if (PotentialField != NULL)
       delete [] PotentialField;
-    PotentialField = new float[size];
+    PotentialField = new Real[size];
   }
  
   /* Declarations. */
@@ -157,8 +157,8 @@ int grid::PreparePotentialField(grid *ParentGrid)
   int size2 = GravitatingMassFieldDimension[0] *
               GravitatingMassFieldDimension[1] *
               (GravitatingMassFieldDimension[2]/Refinement[2] + 2);
-  float *Temp1 = new float[size1];
-  float *Temp2 = new float[size2];
+  Real *Temp1 = new Real[size1];
+  Real *Temp2 = new Real[size2];
  
   FORTRAN_NAME(int_spline)(ParentGrid->PotentialField,
 			   PotentialField, &GridRank,
@@ -193,7 +193,7 @@ int grid::PreparePotentialField(grid *ParentGrid)
     enzo::print("i: {} \tParent {:g}  \t Sub {:g}\n", i, ParentGrid->PotentialField[igrid2], PotentialField[igrid]);
   }
 
-  float maxPot=-1e30, minPot=1e30;    
+  Real maxPot=-1e30, minPot=1e30;    
   for (int i=0;i<size; i++) {
     maxPot = max(maxPot,PotentialField[i]);
     minPot = min(minPot,PotentialField[i]);

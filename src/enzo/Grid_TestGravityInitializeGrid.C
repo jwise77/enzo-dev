@@ -30,14 +30,14 @@
 void mt_init(unsigned_int seed);
 unsigned_long_int mt_random();
  
-int grid::TestGravityInitializeGrid(float CentralDensity,
+int grid::TestGravityInitializeGrid(Real CentralDensity,
 				    int NumberOfNewParticles,
 				    int UseBaryons)
 {
   /* declarations */
  
   int dim, i, size, vel = 0;
-  float phi, r, theta;
+  Real phi, r, theta;
   int mt_random_seed = 123456789;
   int max_random = (1<<16);
   mt_init((unsigned_int) mt_random_seed);
@@ -96,15 +96,15 @@ int grid::TestGravityInitializeGrid(float CentralDensity,
  
     /* Set positions randomly distributed in log r from center. */
  
-    float r1 = log10(0.2*(*CellWidth[0]));
-    float r2 = log10(0.45*(DomainRightEdge[0] - DomainLeftEdge[0]));
+    Real r1 = log10(0.2*(*CellWidth[0]));
+    Real r2 = log10(0.45*(DomainRightEdge[0] - DomainLeftEdge[0]));
     for (i = 0; i < NumberOfParticles; i++) {
  
       /* Compute random r, phi and theta. */
  
-      r     = POW(10, (r2 - r1)*(float(mt_random() % max_random) /  float(max_random)) + r1);
-      phi   = 2.0*pi*float(mt_random() % max_random) /  float(max_random);
-      theta =     pi*float(mt_random() % max_random) /  float(max_random);
+      r     = POW(10, (r2 - r1)*(Real(mt_random() % max_random) /  Real(max_random)) + r1);
+      phi   = 2.0*pi*Real(mt_random() % max_random) /  Real(max_random);
+      theta =     pi*Real(mt_random() % max_random) /  Real(max_random);
  
       /* Turn these into x/y/z. */
  
@@ -178,7 +178,7 @@ int grid::TestGravityInitializeGrid(float CentralDensity,
       Middle[dim] = max(GridDimension[dim]/2 - 1, 0);
       Size[dim]   = min(GridDimension[dim], 2);
     }
-    float SpikeDensity = CentralDensity/float(Size[0]*Size[1]*Size[2]);
+    Real SpikeDensity = CentralDensity/Real(Size[0]*Size[1]*Size[2]);
  
     for (int k = 0; k < Size[2]; k++)
       for (int j = 0; j < Size[1]; j++)

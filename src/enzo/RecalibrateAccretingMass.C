@@ -41,17 +41,17 @@
 
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-			     int level, float &BondiRadius, float &density,
-			     float &RecalibrateAccretingMassRatio)
+			     int level, Real &BondiRadius, Real &density,
+			     Real &RecalibrateAccretingMassRatio)
 {
 
-  float AvgVelocity[MAX_DIMENSION], MassEnclosed[2], Metallicity = 0, ColdGasMass = 0;
-  float OneOverRSquaredSum, average_density_at_Bondi_radius = 0.0;
+  Real AvgVelocity[MAX_DIMENSION], MassEnclosed[2], Metallicity = 0, ColdGasMass = 0;
+  Real OneOverRSquaredSum, average_density_at_Bondi_radius = 0.0;
   int l, dim, count, FirstLoop = TRUE;
   LevelHierarchyEntry *Temp, *Temp2;
   FLOAT Time;
@@ -71,7 +71,7 @@ int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[]
 
   Temp = LevelArray[level];
   Time = Temp->GridData->ReturnTime();
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   double MassUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, &MassUnits, Time);
@@ -85,7 +85,7 @@ int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[]
   /* Get the cell width */
 
   int Rank, Dims[MAX_DIMENSION];
-  float CellWidth;
+  Real CellWidth;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   LevelArray[level]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
   CellWidth = (RightEdge[0] - LeftEdge[0]) / (Dims[0] - 2*NumberOfGhostZones);

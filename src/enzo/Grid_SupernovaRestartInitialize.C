@@ -23,8 +23,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::SupernovaRestartInitialize(float EjectaDensity, float EjectaRadius,
-				     float EjectaThermalEnergy,
+int grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
+				     Real EjectaThermalEnergy,
 				     FLOAT EjectaCenter[3], int ColourField,
                                      int *NumberOfCellsSet)
 {
@@ -78,8 +78,8 @@ int grid::SupernovaRestartInitialize(float EjectaDensity, float EjectaRadius,
  
 	if (radius2 <= EjectaRadius*EjectaRadius*1.2*1.2) {
  
-	  float r1 = sqrt(radius2)/EjectaRadius;
-	  float ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
+	  Real r1 = sqrt(radius2)/EjectaRadius;
+	  Real ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
  
 	  /* Cell is within ejecta, so set density, etc. */
  

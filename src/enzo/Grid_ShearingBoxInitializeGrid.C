@@ -28,12 +28,12 @@
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-int grid::ShearingBoxInitializeGrid(float ThermalMagneticRatio, float fraction, float ShearingGeometry, int InitialMagneticFieldConfiguration)
+int grid::ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, int InitialMagneticFieldConfiguration)
 {
   /* declarations */
   NumberOfBaryonFields = 0;
@@ -75,22 +75,22 @@ int grid::ShearingBoxInitializeGrid(float ThermalMagneticRatio, float fraction, 
 
   int i,j,k; 
   int n=0; 
-  float eint, v2;
+  Real eint, v2;
 
-  float rhou, lenu, tempu, tu, velu;
+  Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
-  float PressureUnits = rhou*pow(velu,2);
+  Real PressureUnits = rhou*pow(velu,2);
 
-  float magnitude=AngularVelocity*fraction;
-  float rho=1.0;
-  float c_s=1e-3;
+  Real magnitude=AngularVelocity*fraction;
+  Real rho=1.0;
+  Real c_s=1e-3;
  
-  float lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
-  float lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
-  float lengthz=DomainRightEdge[2]-DomainLeftEdge[2];
+  Real lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
+  Real lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
+  Real lengthz=DomainRightEdge[2]-DomainLeftEdge[2];
 
-  float h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0, pressure = c_s*c_s*rho/Gamma;
-  float bunit=sqrt(4.0*pi*rhou*velu*velu);
+  Real h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0, pressure = c_s*c_s*rho/Gamma;
+  Real bunit=sqrt(4.0*pi*rhou*velu*velu);
 
   FLOAT x,y,z;
 
@@ -111,7 +111,7 @@ int grid::ShearingBoxInitializeGrid(float ThermalMagneticRatio, float fraction, 
 	}
 	
 
-	float xVel[3] ={0,0,0};
+	Real xVel[3] ={0,0,0};
 
 	if (ShearingBoxProblemType == 0){
           /* put the overdensity in pressure equilibrium */
@@ -138,7 +138,7 @@ int grid::ShearingBoxInitializeGrid(float ThermalMagneticRatio, float fraction, 
           /* Balbus & Hawley 2006 3D Shearing wave test. 
              ApJ, 652:1020-1027, 2006 December 1
            */
-          float N_x = 0., N_y = 1., N_z = 4.;
+          Real N_x = 0., N_y = 1., N_z = 4.;
           c_s = 4.08*AngularVelocity;
           xVel[ShearingBoundaryDirection] = magnitude*sin(2.0*pi*(N_x* xPos[ShearingBoundaryDirection] + N_y * xPos[ShearingVelocityDirection] + N_z * xPos[ShearingOtherDirection]));
           BaryonField[iden][n] = rho;
@@ -155,9 +155,9 @@ int grid::ShearingBoxInitializeGrid(float ThermalMagneticRatio, float fraction, 
           pressure = c_s*c_s*rho/Gamma;
         }
 
-        float realpressure=pressure*PressureUnits;  
-	float InitialBField=sqrt((8.0*pi*realpressure/(ThermalMagneticRatio)))/bunit;
-	float rhoActual=BaryonField[iden ][n];
+        Real realpressure=pressure*PressureUnits;  
+	Real InitialBField=sqrt((8.0*pi*realpressure/(ThermalMagneticRatio)))/bunit;
+	Real rhoActual=BaryonField[iden ][n];
 
 	eint=0.0;
 	

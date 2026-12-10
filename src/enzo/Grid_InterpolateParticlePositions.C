@@ -25,7 +25,7 @@
 #define APDEBUG 0
 
 /* function prototypes */
-void ActiveParticleResetAccelerations(float *ActiveParticleAcceleration);
+void ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration);
  
 int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType)
 {

@@ -34,23 +34,23 @@ extern int RadiationFieldRecomputeMetalRates;
 /* function prototypes */
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int RadiationFieldCalculateRates(FLOAT Time);
 int FindField(int field, int farray[], int numfields);
 
-int grid::GrackleCustomCoolRate(int rank, int *dim, float *cool_rate,
-				float *dens, float *thrmeng,
-				float *velx, float *vely, float *velz,
-				float *HIdens, float *HIIdens,
-				float *HeIdens, float *HeIIdens, float *HeIIIdens,
-				float *edens,
-				float *HMdens, float *H2Idens, float *H2IIdens,
-				float *DIdens, float *DIIdens, float *HDIdens,
-				float *metaldens,
-				float *kphHI, float *kphHeI, float *kphHeII,
-				float *kdissH2I, float *gamma)
+int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate,
+				Real *dens, Real *thrmeng,
+				Real *velx, Real *vely, Real *velz,
+				Real *HIdens, Real *HIIdens,
+				Real *HeIdens, Real *HeIIdens, Real *HeIIIdens,
+				Real *edens,
+				Real *HMdens, Real *H2Idens, Real *H2IIdens,
+				Real *DIdens, Real *DIIdens, Real *HDIdens,
+				Real *metaldens,
+				Real *kphHI, Real *kphHeI, Real *kphHeII,
+				Real *kdissH2I, Real *gamma)
 {
 
   // All passed fields should be in code units
@@ -74,7 +74,7 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, float *cool_rate,
   /* Compute the cooling time. */
  
   FLOAT a = 1.0, dadt;
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -88,8 +88,8 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, float *cool_rate,
     aUnits  = 1.0;
   }
 
-  float *volumetric_heating_rate = NULL;
-  float *specific_heating_rate   = NULL;
+  Real *volumetric_heating_rate = NULL;
+  Real *specific_heating_rate   = NULL;
 
   // Double check if there's a metal field when we have metal cooling
   int metal_cooling = MetalCooling;
@@ -183,8 +183,8 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, float *cool_rate,
 #ifdef TRANSFER
 
   /* unit conversion from Enzo RT units to CGS */
-  const float ev2erg = 1.60217653E-12;
-  float rtunits = ev2erg / TimeUnits;
+  const Real ev2erg = 1.60217653E-12;
+  Real rtunits = ev2erg / TimeUnits;
 
   if ( RadiativeTransfer ){
     my_fields.RT_HI_ionization_rate = buf_rt_hi.prepare(kphHI, size);

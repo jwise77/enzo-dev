@@ -12,14 +12,14 @@
 
 /* ===================================================================== */
 
-int vanlr1_zc(float *q, int idim, int jdim, int kdim, int is, int ie, 
-	      int j, int k, float dx[], float dt, float u[], float qstar[])
+int vanlr1_zc(Real *q, int idim, int jdim, int kdim, int is, int ie, 
+	      int j, int k, Real dx[], Real dt, Real u[], Real qstar[])
 {
 
   /* Definitions */
 
   int i;
-  float dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
+  Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (i = is-2; i <= ie; i++)
     dq1[i] = (q[IDX(i+1,j,k)] - q[IDX(i,j,k)])*dt/dx[i];
@@ -50,14 +50,14 @@ int vanlr1_zc(float *q, int idim, int jdim, int kdim, int is, int ie,
 
 /* ===================================================================== */
 
-int vanlr1_fc(float *q, int idim, int jdim, int kdim, int is, int ie, 
-	      int j, int k, float dx[], float dt, float u[], float qstar[])
+int vanlr1_fc(Real *q, int idim, int jdim, int kdim, int is, int ie, 
+	      int j, int k, Real dx[], Real dt, Real u[], Real qstar[])
 {
 
   /* Definitions */
 
   int i;
-  float dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
+  Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (i = is-1; i <= ie+1; i++) 
     dq1[i] = (q[IDX(i+1,j,k)] - q[IDX(i,j,k)])*dt/dx[i];
@@ -87,14 +87,14 @@ int vanlr1_fc(float *q, int idim, int jdim, int kdim, int is, int ie,
 
 /* ===================================================================== */
 
-int vanlr2_zc(float *q, int idim, int jdim, int kdim, int js, int je, 
-	      int i, int k, float dy[], float dt, float v[], float qstar[])
+int vanlr2_zc(Real *q, int idim, int jdim, int kdim, int js, int je, 
+	      int i, int k, Real dy[], Real dt, Real v[], Real qstar[])
 {
 
   /* Definitions */
 
   int j;
-  float dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
+  Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (j = js-2; j <= je; j++)
     dq1[j] = (q[IDX(i,j+1,k)] - q[IDX(i,j,k)])*dt/dy[j];
@@ -125,14 +125,14 @@ int vanlr2_zc(float *q, int idim, int jdim, int kdim, int js, int je,
 
 /* ===================================================================== */
 
-int vanlr2_fc(float *q, int idim, int jdim, int kdim, int js, int je, 
-	      int i, int k, float dy[], float dt, float v[], float qstar[])
+int vanlr2_fc(Real *q, int idim, int jdim, int kdim, int js, int je, 
+	      int i, int k, Real dy[], Real dt, Real v[], Real qstar[])
 {
 
   /* Definitions */
 
   int j;
-  float dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
+  Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (j = js-1; j <= je+1; j++)
     dq1[j] = (q[IDX(i,j+1,k)] - q[IDX(i,j,k)])*dt/dy[j];
@@ -162,14 +162,14 @@ int vanlr2_fc(float *q, int idim, int jdim, int kdim, int js, int je,
 
 /* ===================================================================== */
 
-int vanlr3_zc(float *q, int idim, int jdim, int kdim, int ks, int ke, 
-	      int i, int j, float dz[], float dt, float w[], float qstar[])
+int vanlr3_zc(Real *q, int idim, int jdim, int kdim, int ks, int ke, 
+	      int i, int j, Real dz[], Real dt, Real w[], Real qstar[])
 {
 
   /* Definitions */
 
   int k;
-  float dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
+  Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (k = ks-2; k <= ke; k++)
     dq1[k] = (q[IDX(i,j,k+1)] - q[IDX(i,j,k)])*dt/dz[k];
@@ -200,14 +200,14 @@ int vanlr3_zc(float *q, int idim, int jdim, int kdim, int ks, int ke,
 
 /* ===================================================================== */
 
-int vanlr3_fc(float *q, int idim, int jdim, int kdim, int ks, int ke, 
-	      int i, int j, float dz[], float dt, float w[], float qstar[])
+int vanlr3_fc(Real *q, int idim, int jdim, int kdim, int ks, int ke, 
+	      int i, int j, Real dz[], Real dt, Real w[], Real qstar[])
 {
 
   /* Definitions */
 
   int k;
-  float dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
+  Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (k = ks-1; k <= ke+1; k++)
     dq1[k] = (q[IDX(i,j,k+1)] - q[IDX(i,j,k)])*dt/dz[k];

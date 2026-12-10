@@ -8,9 +8,9 @@
 // Converted from ngp_deposit.F by hand.
 
 extern "C" int ngp_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
-    int *ndim, int *npositions, float *mass, float *field,
+    int *ndim, int *npositions, Real *mass, Real *field,
     FLOAT *leftedge, int *dim1, int *dim2, int *dim3,
-    float *cellsize)
+    Real *cellsize)
 {
     /* Local variables */
     int index;

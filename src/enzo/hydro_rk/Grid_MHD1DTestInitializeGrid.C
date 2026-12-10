@@ -22,14 +22,14 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int grid::MHD1DTestInitializeGrid(float rhol, float rhor,
-				  float vxl,  float vxr,
-				  float vyl,  float vyr,
-				  float vzl,  float vzr,
-				  float pl,   float pr,
-				  float Bxl,  float Bxr,
-				  float Byl,  float Byr,
-				  float Bzl,  float Bzr)
+int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor,
+				  Real vxl,  Real vxr,
+				  Real vyl,  Real vyr,
+				  Real vzl,  Real vzr,
+				  Real pl,   Real pr,
+				  Real Bxl,  Real Bxr,
+				  Real Byl,  Real Byr,
+				  Real Bzl,  Real Bzr)
 {  
 
   /* create fields */
@@ -66,7 +66,7 @@ int grid::MHD1DTestInitializeGrid(float rhol, float rhor,
 
   
   /* transform pressure to total energy */
-  float etotl, etotr, v2, B2=0;
+  Real etotl, etotr, v2, B2=0;
   v2 = vxl * vxl + vyl * vyl + vzl*vzl;
   if ( UseMHD ) B2 = Bxl*Bxl + Byl*Byl + Bzl*Bzl;
   etotl = pl / ((Gamma-1.0)*rhol) + 0.5*v2 + 0.5*B2/rhol; 

@@ -65,10 +65,10 @@ int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[],
        
       for (int field = 0; field < NumberOfBaryonFields; field++) {
 	if (SubgridFluxes[subgrid]->LeftFluxes[field][flux] == NULL) {
-	  SubgridFluxes[subgrid]->LeftFluxes[field][flux]  = new float[fluxsize];
+	  SubgridFluxes[subgrid]->LeftFluxes[field][flux]  = new Real[fluxsize];
 	}
 	if (SubgridFluxes[subgrid]->RightFluxes[field][flux] == NULL)
-	  SubgridFluxes[subgrid]->RightFluxes[field][flux] = new float[fluxsize];
+	  SubgridFluxes[subgrid]->RightFluxes[field][flux] = new Real[fluxsize];
 	for (int n = 0; n < fluxsize; n++) {
 	  SubgridFluxes[subgrid]->LeftFluxes[field][flux][n] = 0.0;
 	  SubgridFluxes[subgrid]->RightFluxes[field][flux][n] = 0.0;
@@ -106,7 +106,7 @@ int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[],
     this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
                                 HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
 
-  const size_t sizebytes = size*sizeof(float);
+  const size_t sizebytes = size*sizeof(Real);
   //
   // Allocate memory on GPU
   //

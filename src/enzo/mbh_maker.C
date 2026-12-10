@@ -47,20 +47,20 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u, 
-	      float *v, float *w, float *dt, float *r, float *dx, FLOAT *t, 
-	      float *d1, float *x1, float *v1, float *t1, 
+int mbh_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, 
+	      Real *v, Real *w, Real *dt, Real *r, Real *dx, FLOAT *t, 
+	      Real *d1, Real *x1, Real *v1, Real *t1, 
 	      int *nmax, FLOAT *xstart, FLOAT *ystart, 
 	      FLOAT *zstart, int *ibuff, 
 	      int *level, int *np, FLOAT *xp, FLOAT *yp, 
-	      FLOAT *zp, float *up, float *vp, float *wp, float *mp, 
-	      float *tcp, float *tdp, int *type, int *ctype)
+	      FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, 
+	      Real *tcp, Real *tdp, int *type, int *ctype)
 {
 
   int i, j, k, ii, index;
   FILE *fptr;
   double dummy_double[3];
-  float dummy_float[3];
+  Real dummy_float[3];
   char line[MAX_LINE_LENGTH];
 
   /* Set new particle index to number of created star particles */
@@ -93,9 +93,9 @@ int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 
 	/* Find the indices in the grid */
 
-	i = (float) ((dummy_double[0] - *xstart) / (*dx));
-	j = (float) ((dummy_double[1] - *ystart) / (*dx));
-	k = (float) ((dummy_double[2] - *zstart) / (*dx));
+	i = (Real) ((dummy_double[0] - *xstart) / (*dx));
+	j = (Real) ((dummy_double[1] - *ystart) / (*dx));
+	k = (Real) ((dummy_double[2] - *zstart) / (*dx));
 
 	/* Only if the indices are all good-looking, and if this grid is at the 
 	   finest level in the hierarchy, then insert the particles; otherwise,
@@ -113,7 +113,7 @@ int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 	  if (r[index] == 0.0) {
 	  
 	    // MBH mass and position
-	    mp[ii] = (float) ( dummy_float[0] * SolarMass / 
+	    mp[ii] = (Real) ( dummy_float[0] * SolarMass / 
 			       ((double)(*d1) * pow((double)((*x1)*(*dx)), 3)) );
 	    xp[ii] = dummy_double[0]; 
 	    yp[ii] = dummy_double[1];
@@ -125,7 +125,7 @@ int mbh_maker(int *nx, int *ny, int *nz, int *size, float *d, float *u,
 	      return FAIL;
 	    }
 	    else
-	      tcp[ii] = (float) ((*t) + dummy_float[1]);
+	      tcp[ii] = (Real) ((*t) + dummy_float[1]);
 
 	    // MBH other attributes 
 	    up[ii] = u[index];

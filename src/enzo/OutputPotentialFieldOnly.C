@@ -69,7 +69,7 @@ int OutputPotentialFieldOnly(char *ParameterFile,
 {
 
   int level;
-  const float When = 0.5;
+  const Real When = 0.5;
   LevelHierarchyEntry *Temp;
   HierarchyEntry **Grids;
 

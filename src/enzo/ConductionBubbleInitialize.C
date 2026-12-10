@@ -31,9 +31,9 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem Initializer
 int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
@@ -46,18 +46,18 @@ int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   char line[MAX_LINE_LENGTH];
   int i, j, ret;
 
-  float ConductionBubbleDensity = 1.0;
-  float ConductionBubbleTotalEnergy = 1.0;
-  float ConductionBubbleGasEnergy = 1.0;
-  float ConductionBubbleVelocity[3] = {0.0,0.0,0.0};
-  float ConductionBubbleInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
+  Real ConductionBubbleDensity = 1.0;
+  Real ConductionBubbleTotalEnergy = 1.0;
+  Real ConductionBubbleGasEnergy = 1.0;
+  Real ConductionBubbleVelocity[3] = {0.0,0.0,0.0};
+  Real ConductionBubbleInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
 
   FLOAT ConductionBubbleRadiusOfBubble = 0.1;  // units of box size
   int   ConductionBubblePulseType = 1;  // pulse type
-  float ConductionBubbleDeltaEntropy = 0.1;    // multiple of entropy
-  float ConductionBubbleMidpointEntropy = 20.0;  // entropy in kev*cm^2
-  float ConductionBubbleEntropyGradient = 1.0;   // kev*cm^2 / kpc
-  float ConductionBubbleMidpointTemperature = 5.0e+7;  // Kelvin
+  Real ConductionBubbleDeltaEntropy = 0.1;    // multiple of entropy
+  Real ConductionBubbleMidpointEntropy = 20.0;  // entropy in kev*cm^2
+  Real ConductionBubbleEntropyGradient = 1.0;   // kev*cm^2 / kpc
+  Real ConductionBubbleMidpointTemperature = 5.0e+7;  // Kelvin
   FLOAT ConductionBubbleCenter[MAX_DIMENSION] = {0.5,0.5,0.5};
 
   // Read parameters
@@ -91,7 +91,7 @@ int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 
   ConductionBubbleGasEnergy = ConductionBubbleTotalEnergy;
 
-  float DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
+  Real DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
     VelocityUnits=1.0;
   double MassUnits=1.0;
 
@@ -106,7 +106,7 @@ int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
      total energy (that's not done automatically, since we don't know for sure
      what the user is going to do). */
   if (HydroMethod == MHD_RK){
-    float MagneticUnits = sqrt(DensityUnits*4.0*pi)*VelocityUnits;
+    Real MagneticUnits = sqrt(DensityUnits*4.0*pi)*VelocityUnits;
     ConductionBubbleInitialUniformBField[0] /= MagneticUnits;
     ConductionBubbleInitialUniformBField[1] /= MagneticUnits;
     ConductionBubbleInitialUniformBField[2] /= MagneticUnits;

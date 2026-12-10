@@ -14,9 +14,9 @@
 //#include "macros_and_parameters.h"
 #include "CUDAUtil.h"
  
-__global__ void SaveSubgridFluxKernel(float *LeftFluxes,
-                                      float *RightFluxes,
-                                      const float* __restrict Flux,
+__global__ void SaveSubgridFluxKernel(Real *LeftFluxes,
+                                      Real *RightFluxes,
+                                      const Real* __restrict Flux,
                                       int dimx, int dimy, int dimz,
                                       int fistart, int fiend,
                                       int fjstart, int fjend,
@@ -46,8 +46,8 @@ __global__ void SaveSubgridFluxKernel(float *LeftFluxes,
   }
 }
 
-void SaveSubgridFluxCUDA(float *LeftFlux, float *RightFlux, float *Flux,
-                         float *Tmp1, float *Tmp2,
+void SaveSubgridFluxCUDA(Real *LeftFlux, Real *RightFlux, Real *Flux,
+                         Real *Tmp1, Real *Tmp2,
                          const int dimx, const int dimy, const int dimz,
                          const int fistart, const int fiend,
                          const int fjstart, const int fjend,
@@ -58,8 +58,8 @@ void SaveSubgridFluxCUDA(float *LeftFlux, float *RightFlux, float *Flux,
   SaveSubgridFluxKernel<<<(nf+127)/128, 128>>>
     (Tmp1, Tmp2, Flux, dimx, dimy, dimz, 
      fistart, fiend, fjstart, fjend, lface, rface, dir);
-  cudaMemcpy(LeftFlux, Tmp1, nf*sizeof(float), cudaMemcpyDeviceToHost);
-  cudaMemcpy(RightFlux, Tmp2, nf*sizeof(float), cudaMemcpyDeviceToHost);  
+  cudaMemcpy(LeftFlux, Tmp1, nf*sizeof(Real), cudaMemcpyDeviceToHost);
+  cudaMemcpy(RightFlux, Tmp2, nf*sizeof(Real), cudaMemcpyDeviceToHost);  
   //  CUDA_SAFE_CALL( cudaGetLastError() );
 }                     
 

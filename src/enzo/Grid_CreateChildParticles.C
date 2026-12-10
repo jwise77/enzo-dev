@@ -40,9 +40,9 @@ void mt_init(unsigned_int seed);
 
 unsigned_long_int mt_random();
 
-int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleMass,
+int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMass,
 			       int *ParticleType, FLOAT *ParticlePosition[],
-			       float *ParticleVelocity[], float *ParticleAttribute[],
+			       Real *ParticleVelocity[], Real *ParticleAttribute[],
 			       FLOAT *CellLeftEdge[], int *GridDimension, 
 			       int MaximumNumberOfNewParticles, int iter, 
 			       int *NumberOfNewParticles)
@@ -50,17 +50,17 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
 {
   int partnum = 0, i = 0, child = 0, m = 0, innerchild = 0;
   int xindex=0, yindex=0, zindex=0;
-  float rad = 0.0, sin60 = 0.0;
+  Real rad = 0.0, sin60 = 0.0;
   FLOAT NewPos[3][CHILDRENPERPARENT];
   FLOAT LeftEdge[3], RightEdge[3];
   int ChildrenPerParent = CHILDRENPERPARENT, total_children = 0;
-  float alpha[3];
-  float l11 = 0.0, l12 = 0.0, l13 = 0.0;
-  float l21 = 0.0, l22 = 0.0, l23 = 0.0;
-  float l31 = 0.0, l32 = 0.0, l33 = 0.0;
-  float  separation =  ParticleSplitterChildrenParticleSeparation;
+  Real alpha[3];
+  Real l11 = 0.0, l12 = 0.0, l13 = 0.0;
+  Real l21 = 0.0, l22 = 0.0, l23 = 0.0;
+  Real l31 = 0.0, l32 = 0.0, l33 = 0.0;
+  Real  separation =  ParticleSplitterChildrenParticleSeparation;
   int iterations = ParticleSplitterIterations;
-  float therandomfraction = 0.0;
+  Real therandomfraction = 0.0;
   unsigned_long_int therandominteger = 0;
   /*
    *   The distance to the children particles rad is the same for all. It is 
@@ -177,7 +177,7 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
 	   * CREATE CHILDREN PARTICLES 
 	   */
 	  /* First reduce the mass of the parent down to 1/(children+parent) = 1/13 */
-	  ParticleMass[partnum] = ParticleMass[partnum] / (float)(ChildrenPerParent + 1.0);
+	  ParticleMass[partnum] = ParticleMass[partnum] / (Real)(ChildrenPerParent + 1.0);
 	  /*
 	   * ===================================
 	   * Step I - Positioning
@@ -271,8 +271,8 @@ int grid::CreateChildParticles(float dx, int NumberOfParticles, float *ParticleM
 	  for(m = 0; m < 3; m++)
 	  {
 	      therandominteger = mt_random();
-	      therandomfraction =  float((therandominteger%32768)) /  32768.0;
-	      alpha[m] = (float)(therandomfraction*pi*2.0);
+	      therandomfraction =  Real((therandominteger%32768)) /  32768.0;
+	      alpha[m] = (Real)(therandomfraction*pi*2.0);
 	  }
 	  
 	  /* 

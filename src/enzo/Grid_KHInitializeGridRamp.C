@@ -32,15 +32,15 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int grid::KHInitializeGridRamp(float KHInnerDensity, 
-                               float KHOuterDensity,
-                               float KHInnerInternalEnergy,
-                               float KHOuterInternalEnergy,
-                               float KHPerturbationAmplitude,
-                               float KHInnerVx, float KHOuterVx,
-                               float KHInnerPressure,
-                               float KHOuterPressure,
-                               float KHRampWidth)
+int grid::KHInitializeGridRamp(Real KHInnerDensity, 
+                               Real KHOuterDensity,
+                               Real KHInnerInternalEnergy,
+                               Real KHOuterInternalEnergy,
+                               Real KHPerturbationAmplitude,
+                               Real KHInnerVx, Real KHOuterVx,
+                               Real KHInnerPressure,
+                               Real KHOuterPressure,
+                               Real KHRampWidth)
 {
 
   if (ProcessorNumber != MyProcessorNumber)

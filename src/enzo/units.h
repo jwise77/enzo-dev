@@ -12,7 +12,7 @@
 
 /* Units of length is centimetres */
 
-EXTERN float GlobalLengthUnits;
+EXTERN Real GlobalLengthUnits;
 
 /* Units of mass in grams */
 
@@ -20,10 +20,10 @@ EXTERN double GlobalMassUnits;
 
 /* Units of density in g/cm^3 */
 
-EXTERN float GlobalDensityUnits;
+EXTERN Real GlobalDensityUnits;
 
 /* Units of time in seconds */
 
-EXTERN float GlobalTimeUnits;
+EXTERN Real GlobalTimeUnits;
 
 #endif

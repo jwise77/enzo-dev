@@ -25,14 +25,14 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int grid::TestOrbitInitializeGrid(int NumberOfTestParticles,
 				  FLOAT TestRadius,
-				  float CentralMass,
-				  float TestMass,
+				  Real CentralMass,
+				  Real TestMass,
 				  int UseBaryons)
 {
   /* declarations */
@@ -48,7 +48,7 @@ int grid::TestOrbitInitializeGrid(int NumberOfTestParticles,
 
   /* Get Units. */
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
     VelocityUnits = 1, TimeUnits = 1;
   double MassUnits = 1;
   
@@ -91,9 +91,9 @@ int grid::TestOrbitInitializeGrid(int NumberOfTestParticles,
 
 /* float circular_velocity = sqrt(BigGee*MassCGS/(TestRadius*LengthUnits)) / VelocityUnits; */
   double MassTotal = (CentralMass+TestMass) ;
-  float circular_velocity = sqrt(float(BigGee*MassTotal)*MassUnits/(float(TestRadius)*LengthUnits)) / VelocityUnits;
-  float CentralVelocity = circular_velocity  * TestMass / float(MassTotal) ;
-  float TestVelocity = circular_velocity  * CentralMass / float(MassTotal) ;
+  Real circular_velocity = sqrt(Real(BigGee*MassTotal)*MassUnits/(Real(TestRadius)*LengthUnits)) / VelocityUnits;
+  Real CentralVelocity = circular_velocity  * TestMass / Real(MassTotal) ;
+  Real TestVelocity = circular_velocity  * CentralMass / Real(MassTotal) ;
 /* JRT 09/13/06  replace following line by */
 
   /* Create test particle(s). */

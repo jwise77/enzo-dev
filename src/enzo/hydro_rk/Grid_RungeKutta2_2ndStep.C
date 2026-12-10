@@ -24,8 +24,8 @@
 
 
 double ReturnWallTime();
-int HydroTimeUpdate_CUDA(float **Prim, int GridDimension[], int GridStartIndex[], int GridEndIndex[], int GridRank,
-		          float dtdx, float dt);
+int HydroTimeUpdate_CUDA(Real **Prim, int GridDimension[], int GridStartIndex[], int GridEndIndex[], int GridRank,
+		          Real dtdx, Real dt);
 
 
 int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[], 
@@ -46,8 +46,8 @@ int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[],
   }
 
 
-  float *Prim[NEQ_HYDRO+NSpecies+NColor];
-  float *OldPrim[NEQ_HYDRO+NSpecies+NColor];
+  Real *Prim[NEQ_HYDRO+NSpecies+NColor];
+  Real *OldPrim[NEQ_HYDRO+NSpecies+NColor];
   this->ReturnHydroRKPointers(Prim, false); 
   this->ReturnOldHydroRKPointers(OldPrim, false); 
 
@@ -112,9 +112,9 @@ int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[],
   for (int dim = 0; dim < GridRank; dim++)
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
 
-  float *dU[NEQ_HYDRO+NSpecies+NColor];
+  Real *dU[NEQ_HYDRO+NSpecies+NColor];
   for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-    dU[field] = new float[activesize];
+    dU[field] = new Real[activesize];
     for (int i = 0; i < activesize; i++) {
       dU[field][i] = 0.0;
     }
@@ -122,7 +122,7 @@ int grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[],
 
   this->ReturnHydroRKPointers(Prim, true);  //##### added! because Hydro3D needs fractions for species
 
-  float MinimumSupportEnergyCoefficient = 0;
+  Real MinimumSupportEnergyCoefficient = 0;
   if (UseMinimumPressureSupport == TRUE && level == MaximumRefinementLevel)
     if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL) {
       ENZO_FAIL("Error in grid->SetMinimumSupport");

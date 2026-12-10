@@ -28,9 +28,9 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::FinalizeRadiationFields(void)
 {
@@ -41,7 +41,7 @@ int grid::FinalizeRadiationFields(void)
 #ifdef TRANSFER
 
   int i, j, k, index, dim;
-  float CellVolume = 1;
+  Real CellVolume = 1;
 
   for (dim = 0; dim < GridRank; dim++)
     CellVolume *= CellWidth[dim][0];
@@ -63,15 +63,15 @@ int grid::FinalizeRadiationFields(void)
 
   /* Get units. */
 
-  float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
     DensityUnits; 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, PhotonTime) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  float DensityConversion = DensityUnits / mh;
-  float factor = DensityConversion * CellVolume;
+  Real DensityConversion = DensityUnits / mh;
+  Real factor = DensityConversion * CellVolume;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {

@@ -27,8 +27,8 @@
 #include "CosmologyParameters.h"
 
 int grid::RadiativeTransferLW(PhotonPackageEntry **PP, FLOAT &dPLW, int cellindex, 
-			      float tau, FLOAT photonrate, 
-			      float geo_correction, int kdissH2INum)
+			      Real tau, FLOAT photonrate, 
+			      Real geo_correction, int kdissH2INum)
 {
   // at most use all photons for photo-ionizations
   if (tau > 2.e1) //Completely Optically Thick

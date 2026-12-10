@@ -13,14 +13,14 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 
 int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, 
 			    HierarchyEntry &TopGrid, TopGridData &MetaData)
@@ -50,7 +50,7 @@ int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
   /* set default parameters */
 
   int TestType=0;
-  float TestGeometryControl=1;
+  Real TestGeometryControl=1;
   int RefineAtStart=0;
 
   /* read input from file */

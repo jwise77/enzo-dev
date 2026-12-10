@@ -13,14 +13,14 @@
 /************************************************************************/
 
 void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup,
-		    float *pcm, 
-		    float *pcmv, float *pmtot, float *pmstars, float *pmvir,
-		    float *prvir, float *pL, float *pvrms, float *pspin)
+		    Real *pcm, 
+		    Real *pcmv, Real *pmtot, Real *pmstars, Real *pmvir,
+		    Real *prvir, Real *pL, Real *pvrms, Real *pspin)
 {
   int i, k, dim, irvir;
   double s[3], sv[3], L[3], delx[3], delv[3], vrms, spin, mvir, rvir, del;
   double mtot, mtot0, mstars, menc, rho, factor, rho178, r3, e2;
-  float *radius;
+  Real *radius;
   int *pindex;
   
   vrms = 0;
@@ -62,13 +62,13 @@ void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup,
 
   mtot0 = mtot;
   pindex = new int[len];
-  radius = new float[len];
+  radius = new Real[len];
 
   /* Search for iterative center of mass, decreasing sphere radius by
      5% in each step */
 
   int ninside = len;
-  float rmax;
+  Real rmax;
   bool first = true;
   while (ninside > 2) {
     for (i = 0; i < len; i++) {
@@ -197,8 +197,8 @@ void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup,
     pcm[dim] /= D.BoxSize;
 
   // Spin parameter
-  float ang_mom = 0;
-  float SpinUnits = (CM_PER_MPC * 1.0e5 * 1.0e5) / (GRAVITY * SOLAR_MASS);
+  Real ang_mom = 0;
+  Real SpinUnits = (CM_PER_MPC * 1.0e5 * 1.0e5) / (GRAVITY * SOLAR_MASS);
   for (dim = 0; dim < 3; dim++)
     ang_mom += L[dim] * L[dim];
   ang_mom = sqrt(ang_mom);

@@ -36,9 +36,9 @@
  
 int FindField(int f, int farray[], int n);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 /* The following variables are used only in computing the emissivity,
    and are read in from the specified file which is created with a
@@ -48,15 +48,15 @@ int GetUnits(float *DensityUnits, float *LengthUnits,
    temp1, temp2 are log10(K) of the first and last temperature bins. */
  
 static int FirstTimeCalled = TRUE;
-static float *SpectrumEnergykeV, *SpectrumEmissivity, *TotalEmissivity;
+static Real *SpectrumEnergykeV, *SpectrumEmissivity, *TotalEmissivity;
 static int NumberOfSpectralBins;
 static int NumberOfTemperatureBins;
-static float temp1, temp2;
+static Real temp1, temp2;
  
  
  
-int grid::ComputeXrayEmissivity(float *temperature,
-				float *xray_emissivity, float keV1, float keV2,
+int grid::ComputeXrayEmissivity(Real *temperature,
+				Real *xray_emissivity, Real keV1, Real keV2,
 				char *XrayTableFileName)
 {
   /* Return if this doesn't concern us. */
@@ -76,7 +76,7 @@ int grid::ComputeXrayEmissivity(float *temperature,
     ENZO_FAIL("Cannot find density.\n");
   }
  
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
     TemperatureUnits=1, CurrentRedshift = 1.0;
   FLOAT a, dadt;
  
@@ -126,9 +126,9 @@ int grid::ComputeXrayEmissivity(float *temperature,
  
     for (j = 0; j < 5; j++)
       fgets(dummy, MAX_LINE_LENGTH, fptr);
-    SpectrumEnergykeV = new float[NumberOfSpectralBins];
+    SpectrumEnergykeV = new Real[NumberOfSpectralBins];
     SpectrumEmissivity =
-              new float[NumberOfTemperatureBins*NumberOfSpectralBins];
+              new Real[NumberOfTemperatureBins*NumberOfSpectralBins];
  
     for (j = 0; j < NumberOfSpectralBins; j++)
       if (enzo::fscan_values(fptr, SpectrumEnergykeV[j]) != 1) {
@@ -145,9 +145,9 @@ int grid::ComputeXrayEmissivity(float *temperature,
  
     /* Create a single look-up table (to speed integration over bins). */
  
-    float keV1_shifted = keV1*(1.0+CurrentRedshift),
+    Real keV1_shifted = keV1*(1.0+CurrentRedshift),
           keV2_shifted = keV2*(1.0+CurrentRedshift);
-    TotalEmissivity = new float[NumberOfTemperatureBins];
+    TotalEmissivity = new Real[NumberOfTemperatureBins];
     for (i = 0; i < NumberOfTemperatureBins; i++) {
       TotalEmissivity[i] = 0;
       for (j = 0; j < NumberOfSpectralBins; j++)
@@ -163,9 +163,9 @@ int grid::ComputeXrayEmissivity(float *temperature,
   /* Loop over grid and compute emissivity
      (fh is hydrogen fraction by mass). */
  
-  float temp, ne, nH, frac, fh = 0.76;
-  float ConvertToNumberDensity = DensityUnits/mh;
-  float deltemp = (temp2-temp1)/float(NumberOfTemperatureBins-1);
+  Real temp, ne, nH, frac, fh = 0.76;
+  Real ConvertToNumberDensity = DensityUnits/mh;
+  Real deltemp = (temp2-temp1)/Real(NumberOfTemperatureBins-1);
   for (i = 0; i < size; i++) {
  
     /* Get temperature and electron number density (assume fully ionized). */

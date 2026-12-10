@@ -6,11 +6,11 @@
 struct ListOfParticles {
   int NumberOfParticles;
   int NumberOfValues;
-  float *ParticlePosition[MAX_DIMENSION];
-  float *ParticleVelocity[MAX_DIMENSION];
+  Real *ParticlePosition[MAX_DIMENSION];
+  Real *ParticleVelocity[MAX_DIMENSION];
   PINT   *ParticleIndex;
-  float *ParticleRadius;
-  float *ParticleValue[MAX_NUMBER_OF_BARYON_FIELDS];
+  Real *ParticleRadius;
+  Real *ParticleValue[MAX_NUMBER_OF_BARYON_FIELDS];
   ListOfParticles *NextList;
 };
 

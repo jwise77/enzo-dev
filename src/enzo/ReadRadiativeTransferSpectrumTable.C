@@ -28,8 +28,8 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
-int ReadRadiativeTransferSpectrumTable(float TemperatureUnits, float LengthUnits, 
-				       float aUnits, float DensityUnits, float TimeUnits)
+int ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, 
+				       Real aUnits, Real DensityUnits, Real TimeUnits)
 {
 
   FILE *fptr;
@@ -53,11 +53,11 @@ int ReadRadiativeTransferSpectrumTable(float TemperatureUnits, float LengthUnits
   // Initialize
 
   RadiativeTransferSpectrumTable.NumberOfColumnDensityBins = nbins;
-  RadiativeTransferSpectrumTable.columndensity_table = new float[nbins];
-  RadiativeTransferSpectrumTable.fractionphotons_table[0] = new float[nbins];
-  RadiativeTransferSpectrumTable.fractionphotons_table[1] = new float[nbins];
-  RadiativeTransferSpectrumTable.fractionphotons_table[2] = new float[nbins];
-  RadiativeTransferSpectrumTable.meanenergy_table = new float[nbins];
+  RadiativeTransferSpectrumTable.columndensity_table = new Real[nbins];
+  RadiativeTransferSpectrumTable.fractionphotons_table[0] = new Real[nbins];
+  RadiativeTransferSpectrumTable.fractionphotons_table[1] = new Real[nbins];
+  RadiativeTransferSpectrumTable.fractionphotons_table[2] = new Real[nbins];
+  RadiativeTransferSpectrumTable.meanenergy_table = new Real[nbins];
 
   // Read the spectrum table
 

@@ -34,12 +34,12 @@
 
 int FindField(int field, int farray[], int numfields);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int Star::RemoveMassFromStarAfterFeedback(float &Radius, double &EjectaDensity, 
-					  float DensityUnits, float LengthUnits,
+int Star::RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, 
+					  Real DensityUnits, Real LengthUnits,
 					  int &CellsModified)
 {
 
@@ -59,7 +59,7 @@ int Star::RemoveMassFromStarAfterFeedback(float &Radius, double &EjectaDensity,
       this->CurrentGrid == NULL)
     return SUCCESS;
 
-  float BubbleVolume = (4.0 * pi / 3.0) * Radius * Radius * Radius;
+  Real BubbleVolume = (4.0 * pi / 3.0) * Radius * Radius * Radius;
 
   old_mass = this->Mass;
 //  printf("star::RMFSAF: before: old_mass = %lf\n", old_mass);  

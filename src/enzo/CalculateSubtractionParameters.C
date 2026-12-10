@@ -33,21 +33,21 @@
 
 int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);   
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level, FLOAT star_pos[],
-				   double star_mass, float star_last_accretion_rate, star_type star_type,
+				   double star_mass, Real star_last_accretion_rate, star_type star_type,
 				   grid *star_CurrentGrid,
-				   float StarLevelCellWidth, float dtForThisStar,
-				   float &Radius, double &Subtraction)
+				   Real StarLevelCellWidth, Real dtForThisStar,
+				   Real &Radius, double &Subtraction)
 {
 
 
-  float mdot, AccretedMass, SafetyFactor;
-  float MassEnclosed = 0, Metallicity = 0, ColdGasMass = 0, OneOverRSquaredSum, AvgVelocity[MAX_DIMENSION];
-  float old_mass;
+  Real mdot, AccretedMass, SafetyFactor;
+  Real MassEnclosed = 0, Metallicity = 0, ColdGasMass = 0, OneOverRSquaredSum, AvgVelocity[MAX_DIMENSION];
+  Real old_mass;
   
   int dim, l, c_s;
   int FirstLoop = TRUE;
@@ -65,7 +65,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
 
   Temp = LevelArray[level];
   Time = Temp->GridData->ReturnTime();
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
 
@@ -113,7 +113,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
 			  StarLevelCellWidth);
     }
     
-    temperature = new float[size];
+    temperature = new Real[size];
     if (star_CurrentGrid->ComputeTemperatureField(temperature) == FAIL) {
       enzo::print(stderr, "Error in ComputeTemperatureField.\n");
       ENZO_FAIL("");
@@ -187,7 +187,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
   /* Find mdot and Radius (from c_s);
      for negative MBHAccretionRadius, then use Bondi accretion radius instead */
 
-  old_mass = (float)(star_mass);
+  old_mass = (Real)(star_mass);
   mdot = isnan(star_last_accretion_rate) ? 0.0 : star_last_accretion_rate;  
   AccretedMass = mdot * dtForThisStar * TimeUnits; //in SolarMass
 

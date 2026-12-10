@@ -63,12 +63,12 @@ int grid::FTStochasticForcing(int FieldDim)
 
     if (MyProcessorNumber == ProcessorNumber) {
 
-    float sum;
-    float buf[size];
-    float ModeEven[size];
-    float ModeOdd[size];
-    float* PhaseFctEven[GridRank];
-    float* PhaseFctOdd[GridRank];
+    Real sum;
+    Real buf[size];
+    Real ModeEven[size];
+    Real ModeOdd[size];
+    Real* PhaseFctEven[GridRank];
+    Real* PhaseFctOdd[GridRank];
 
     /* copy modes from Forcing object */
 
@@ -89,8 +89,8 @@ int grid::FTStochasticForcing(int FieldDim)
 
         for (dim = 0; dim < GridRank; dim++) {
 
-        PhaseFctEven[dim] = new float[numberOfPhases];
-        PhaseFctOdd[dim]  = new float[numberOfPhases];
+        PhaseFctEven[dim] = new Real[numberOfPhases];
+        PhaseFctOdd[dim]  = new Real[numberOfPhases];
 
         // initialize phase factors
         if (dim == GridRank-1) {
@@ -174,8 +174,8 @@ int grid::FTStochasticForcing(int FieldDim)
     } else {
 
         for (dim = 0; dim < GridRank; dim++) {
-        PhaseFctEven[dim] = new float[size];
-        PhaseFctOdd[dim]  = new float[size];
+        PhaseFctEven[dim] = new Real[size];
+        PhaseFctOdd[dim]  = new Real[size];
         }
 
         switch (GridRank) {

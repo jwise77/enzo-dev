@@ -26,10 +26,10 @@ int grid::MoveSubgridParticles(grid* FromGrid,
                                int *Counter,
                                PINT *X_Number,
                                int *X_Type,
-                               float *X_Mass,
+                               Real *X_Mass,
                                FLOAT *X_Position[],
-                               float *X_Velocity[],
-                               float *X_Attribute[])
+                               Real *X_Velocity[],
+                               Real *X_Attribute[])
 {
  
 int start;
@@ -97,9 +97,9 @@ int start;
  
   /* Compute the increase in mass for particles moving to the subgrid. */
  
-  float RefinementFactors[MAX_DIMENSION];
+  Real RefinementFactors[MAX_DIMENSION];
   FromGrid->ComputeRefinementFactorsFloat(this, RefinementFactors);
-  float MassIncrease = 1.0;
+  Real MassIncrease = 1.0;
   for (dim = 0; dim < GridRank; dim++)
     MassIncrease *= RefinementFactors[dim];
  

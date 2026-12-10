@@ -36,20 +36,20 @@
 /* Translating everything from star_maker2.src feedback section including paraphrasing the comments from that section */
 
 int CalcEmiss(int *nx, int *ny, int *nz,
-             float *d, float *dm, float *te, float *ge, float *u, float *v,
-		       float *w, float *metal,
-             int *idual, int *imetal, hydro_method *imethod, float *dt,
-		       float *r, float *dx, FLOAT *t, float *z,
-             float *d1, float *x1, float *v1, float *t1,
-                       float *sn_param, float *m_eject, float *yield,
+             Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v,
+		       Real *w, Real *metal,
+             int *idual, int *imetal, hydro_method *imethod, Real *dt,
+		       Real *r, Real *dx, FLOAT *t, Real *z,
+             Real *d1, Real *x1, Real *v1, Real *t1,
+                       Real *sn_param, Real *m_eject, Real *yield,
              int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
 		       int *ibuff,
-             FLOAT *xp, FLOAT *yp, FLOAT *zp, float *up, float *vp, float *wp,
-             float *mp, float *tdp, float *tcp, float *metalf,
-	      float *justburn, float *EmissivityArray, float dtLevelAbove) {
+             FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp,
+             Real *mp, Real *tdp, Real *tcp, Real *metalf,
+	      Real *justburn, Real *EmissivityArray, Real dtLevelAbove) {
 
   int i, j, k, n;
-  float mform, uv_energy, minitial, xv1, xv2;
+  Real mform, uv_energy, minitial, xv1, xv2;
 
   /* disabling clear of Emissivity field until a way to do it in AMR is found 
      in EvolveHierarchy and EvolveLevel.  Instead put the clear here manually

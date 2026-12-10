@@ -23,6 +23,6 @@ int HasRadiation;
 // For adaptive timestep control while restricting the change in HII
 // to 50%, we need to record the minimum kph for which a ray passes
 // through with a cumulative optical depth >0.1.
-float MaximumkphIfront;
+Real MaximumkphIfront;
 int IndexOfMaximumkph;
 int OriginalProcessorNumber;

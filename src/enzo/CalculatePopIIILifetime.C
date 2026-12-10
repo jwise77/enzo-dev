@@ -21,15 +21,15 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-float CalculatePopIIILifetime(float Mass)
+Real CalculatePopIIILifetime(Real Mass)
 {
 
-  const float min_mass = 5.0;
-  const float max_mass = 1000.0;
+  const Real min_mass = 5.0;
+  const Real max_mass = 1000.0;
   const int nentries = 996;
 
   // Table for stellar lifetimes.  Mass = 5->1000 Msun.  dM = 1 Msun
-  static float lifetimes[] =
+  static Real lifetimes[] =
     {6.190E+07,4.536E+07,3.366E+07,2.560E+07,2.022E+07,1.673E+07,
      1.443E+07,1.288E+07,1.181E+07,1.102E+07,1.040E+07,9.853E+06,
      9.357E+06,8.907E+06,8.494E+06,8.114E+06,7.762E+06,7.432E+06,
@@ -197,7 +197,7 @@ float CalculatePopIIILifetime(float Mass)
      1.800E+06,1.800E+06,1.800E+06,1.800E+06,1.800E+06,1.800E+06,
      1.800E+06,1.800E+06,1.800E+06,1.800E+06,1.800E+06,1.800E+06};
 
-  float result;
+  Real result;
 
   if (Mass < min_mass)
     result = lifetimes[0];

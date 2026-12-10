@@ -58,18 +58,18 @@ int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* set default parameters */
 
   int RefineAtStart             = TRUE; 
-  float KHInnerPressure         = 2.5;
-  float KHOuterPressure         = 2.5;
-  float KHVelocityJump          = 1.0;
-  float KHPerturbationAmplitude = 0.1;
-  float KHInnerDensity          = 2.0;
-  float KHOuterDensity          = 1.0;
-  float KHBulkVelocity          = 0.0;
+  Real KHInnerPressure         = 2.5;
+  Real KHOuterPressure         = 2.5;
+  Real KHVelocityJump          = 1.0;
+  Real KHPerturbationAmplitude = 0.1;
+  Real KHInnerDensity          = 2.0;
+  Real KHOuterDensity          = 1.0;
+  Real KHBulkVelocity          = 0.0;
   int   KHRamp                  = 1;    // Convergent ICs with Ramp
-  float KHRampWidth             = 0.05;
+  Real KHRampWidth             = 0.05;
   int   KHRandomSeed            = 123456789;
 
-  float KHInnerInternalEnergy, KHOuterInternalEnergy;
+  Real KHInnerInternalEnergy, KHOuterInternalEnergy;
 
   /* read input from file */
 
@@ -103,9 +103,9 @@ int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   KHInnerInternalEnergy    = KHInnerPressure/((Gamma - 1.0)*KHInnerDensity);
   KHOuterInternalEnergy    = KHOuterPressure/((Gamma - 1.0)*KHOuterDensity);
-  float KHInnerVelocity[3] = {0.0, 0.0, 0.0};
-  float KHOuterVelocity[3] = {0.0, 0.0, 0.0};
-  float KHBField[3] = {0.0, 0.0, 0.0};
+  Real KHInnerVelocity[3] = {0.0, 0.0, 0.0};
+  Real KHOuterVelocity[3] = {0.0, 0.0, 0.0};
+  Real KHBField[3] = {0.0, 0.0, 0.0};
   /* gas initally moving right */
   KHInnerVelocity[0]      += 0.5*KHVelocityJump + KHBulkVelocity; 
   /* gas initally moving left */

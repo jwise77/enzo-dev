@@ -25,14 +25,14 @@
 #include "EOS.h"
 #include "ReconstructionRoutines.h"
 
-int ppm(float **prim, float **priml, float **primr, int ActiveSize, int Neq);
-int plm(float **prim, float **priml, float **primr, int ActiveSize, int Neq);
-int plm_species(float **prim, int is, float **species, float *flux0, int ActiveSize);
-int plm_color(float **prim, int is, float **color, float *flux0, int ActiveSize);
-int hll(float **FluxLine, float **priml, float **primr, int ActiveSize);
+int ppm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq);
+int plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq);
+int plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize);
+int plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize);
+int hll(Real **FluxLine, Real **priml, Real **primr, int ActiveSize);
 
-int HLL_PPM(float **prim, float **priml, float **primr,
-	    float **species, float **colors,  float **FluxLine, int ActiveSize,
+int HLL_PPM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 	    char direc, int ij, int ik)
 {
 

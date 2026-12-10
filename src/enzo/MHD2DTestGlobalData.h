@@ -21,18 +21,18 @@
 
 /* Smoothing width  */
 
-MHD2DEXTERN float RampWidth;
+MHD2DEXTERN Real RampWidth;
 
-MHD2DEXTERN float LowerDensity;
-MHD2DEXTERN float UpperDensity;
-MHD2DEXTERN float LowerVelocityX;
-MHD2DEXTERN float UpperVelocityX;
-MHD2DEXTERN float LowerVelocityY;
-MHD2DEXTERN float UpperVelocityY;
-MHD2DEXTERN float LowerPressure; 
-MHD2DEXTERN float UpperPressure;
-MHD2DEXTERN float LowerBx; 
-MHD2DEXTERN float UpperBx;
-MHD2DEXTERN float LowerBy;
-MHD2DEXTERN float UpperBy;
+MHD2DEXTERN Real LowerDensity;
+MHD2DEXTERN Real UpperDensity;
+MHD2DEXTERN Real LowerVelocityX;
+MHD2DEXTERN Real UpperVelocityX;
+MHD2DEXTERN Real LowerVelocityY;
+MHD2DEXTERN Real UpperVelocityY;
+MHD2DEXTERN Real LowerPressure; 
+MHD2DEXTERN Real UpperPressure;
+MHD2DEXTERN Real LowerBx; 
+MHD2DEXTERN Real UpperBx;
+MHD2DEXTERN Real LowerBy;
+MHD2DEXTERN Real UpperBy;
 MHD2DEXTERN int UseColour;

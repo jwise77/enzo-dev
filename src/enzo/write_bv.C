@@ -13,7 +13,7 @@ void my_exit(int status);
 
 // function prototypes
 
-int WRITE_BV(float *bv_buffer,
+int WRITE_BV(Real *bv_buffer,
              int field, int dim, int face, int slabsize,
              int BoundaryDimension[], int BoundaryRank,
              int NumberOfBaryonFields)

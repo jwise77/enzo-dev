@@ -46,13 +46,13 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
         FLOAT RotatingCylinderSubgridLeft, RotatingCylinderSubgridRight;
         FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
         FLOAT RotatingCylinderCenterPosition[MAX_DIMENSION];
-        float RotatingCylinderVelocity[3];   // gas initally at rest
-        float RotatingCylinderBField[3];   // gas initally at rest
+        Real RotatingCylinderVelocity[3];   // gas initally at rest
+        Real RotatingCylinderBField[3];   // gas initally at rest
         FLOAT RotatingCylinderRadius;
-        float RotatingCylinderLambda;
-        float RotatingCylinderOverdensity;
-        float RotatingCylinderDensity;
-        float RotatingCylinderTotalEnergy;
+        Real RotatingCylinderLambda;
+        Real RotatingCylinderOverdensity;
+        Real RotatingCylinderDensity;
+        Real RotatingCylinderTotalEnergy;
 
     public:
     ProblemType_RotatingCylinder() : EnzoProblemType()
@@ -177,7 +177,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
           NumberOfSubgridZones[dim] =
             nint((RotatingCylinderSubgridRight - RotatingCylinderSubgridLeft)/
                 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-                 float(MetaData.TopGridDims[dim])))
+                 Real(MetaData.TopGridDims[dim])))
             *int(POW(RefineBy, lev + 1));
 
         if (debug)
@@ -317,7 +317,7 @@ This is the grid-by-grid initializer.
 
       FLOAT r,x,y,z, radius, zdist;
 
-      float sintheta, costheta, omega;
+      Real sintheta, costheta, omega;
 
       int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
@@ -337,7 +337,7 @@ This is the grid-by-grid initializer.
       /* set fields in the cylinder region */
 
       int index, jndex, i, j, k;
-      float outside_rho, outside_TE, outside_GE;
+      Real outside_rho, outside_TE, outside_GE;
 
       outside_rho =  thisgrid->BaryonField[DensNum][0];
 

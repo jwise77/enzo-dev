@@ -34,8 +34,8 @@ int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
   /* declarations */
  
   int dim, i;
-  float dist[MAX_DIMENSION], Middle[MAX_DIMENSION], Width[MAX_DIMENSION];
-  float r, fanalytic = 0.0, fradial, ftang;
+  Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION], Width[MAX_DIMENSION];
+  Real r, fanalytic = 0.0, fradial, ftang;
  
   /* Set constants. */
  
@@ -46,7 +46,7 @@ int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
  
   /* Set top grid cell size. */
  
-  float TopGridCellWidth = TopGrid->CellWidth[0][0];
+  Real TopGridCellWidth = TopGrid->CellWidth[0][0];
   dtFixed = max(dtFixed, TopGrid->dtFixed);
  
   /* Loop over particles, computing radial distance from the center and
@@ -85,7 +85,7 @@ int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
  
     ftang = 0.0;
     for (dim = 0; dim < GridRank; dim++)
-      ftang += POW(ParticleVelocity[dim][i]/dtFixed, float(2.0));
+      ftang += POW(ParticleVelocity[dim][i]/dtFixed, Real(2.0));
     ftang = sqrt(max(ftang - fradial*fradial, 0.0));
  
     /* Compute analytic acceleration. */

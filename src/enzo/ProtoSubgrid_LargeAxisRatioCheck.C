@@ -21,7 +21,7 @@
 #include "Grid.h"
  
  
-int ProtoSubgrid::LargeAxisRatioCheck(int &SplitDim, int GridEnds[MAX_DIMENSION*2][2], float CriticalRatio)
+int ProtoSubgrid::LargeAxisRatioCheck(int &SplitDim, int GridEnds[MAX_DIMENSION*2][2], Real CriticalRatio)
 {
 
   SplitDim = -1;
@@ -37,7 +37,7 @@ int ProtoSubgrid::LargeAxisRatioCheck(int &SplitDim, int GridEnds[MAX_DIMENSION*
   /* If ratio of longest to shortest is above a critical value, then split grid
      in half along longest dimension. */
 
-  if (float(GridDimension[DimLong])/float(GridDimension[DimShort]) > CriticalRatio) {
+  if (Real(GridDimension[DimLong])/Real(GridDimension[DimShort]) > CriticalRatio) {
 
 
     SplitDim = DimLong;

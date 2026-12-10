@@ -46,7 +46,7 @@ int grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[],
   int size = 1;
   for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  int sizebytes = size * sizeof(float);
+  int sizebytes = size * sizeof(Real);
 
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   int B1Num, B2Num, B3Num, PhiNum;

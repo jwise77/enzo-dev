@@ -26,16 +26,16 @@
  
  
 
-float gFLDSplit::CrossSections(float nu, int species)
+Real gFLDSplit::CrossSections(Real nu, int species)
 {
 
   // set necessary constants
-  float nu0_HI   = hnu0_HI*erg_eV/h_planck;     // ionization threshold of HI (hz)
-  float nu0_HeI  = hnu0_HeI*erg_eV/h_planck;    // ionization threshold of HeI (hz)
-  float nu0_HeII = hnu0_HeII*erg_eV/h_planck;   // ionization threshold of HeII (hz)
-  float nuscaled;                        // normalized frequency
-  float eps;                             // constant in cross section definition
-  float sigma;
+  Real nu0_HI   = hnu0_HI*erg_eV/h_planck;     // ionization threshold of HI (hz)
+  Real nu0_HeI  = hnu0_HeI*erg_eV/h_planck;    // ionization threshold of HeI (hz)
+  Real nu0_HeII = hnu0_HeII*erg_eV/h_planck;   // ionization threshold of HeII (hz)
+  Real nuscaled;                        // normalized frequency
+  Real eps;                             // constant in cross section definition
+  Real sigma;
 
 
   // evaluate the radiation spectrum based on the species

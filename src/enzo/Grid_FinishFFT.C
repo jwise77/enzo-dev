@@ -20,7 +20,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-extern "C" void FORTRAN_NAME(copy3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,
                                    int *sstart1, int *sstart2, int *sstart3,
@@ -31,7 +31,7 @@ int grid::FinishFFT(region *InitialRegion, int Field, int DomainDim[])
 {
  
   int dim, size;
-  float DomainCellSize[MAX_DIMENSION];
+  Real DomainCellSize[MAX_DIMENSION];
  
   /* Set Domain parameters. */
  
@@ -62,10 +62,10 @@ int grid::FinishFFT(region *InitialRegion, int Field, int DomainDim[])
  
     /* Set FieldPointer to the appropriate field. */
  
-    float *FieldPointer;
+    Real *FieldPointer;
     if (Field == POTENTIAL_FIELD) {
       if (PotentialField == NULL)
-	PotentialField = new float[size]();
+	PotentialField = new Real[size]();
       FieldPointer = PotentialField;
     } else {
       ENZO_VFAIL("Field {} not recognized.\n", Field)

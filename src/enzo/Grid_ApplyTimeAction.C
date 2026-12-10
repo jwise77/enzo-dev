@@ -25,13 +25,13 @@
  
 /* function prototypes */
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
  
  
-int grid::ApplyTimeAction(int Type, float Parameter)
+int grid::ApplyTimeAction(int Type, Real Parameter)
 {
  
   /* Return if this doesn't concern us. */
@@ -41,7 +41,7 @@ int grid::ApplyTimeAction(int Type, float Parameter)
  
   /* Get the cosmology units so we can convert temperature later. */
  
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -76,7 +76,7 @@ int grid::ApplyTimeAction(int Type, float Parameter)
       /* Set energy increase (per particle) in code units
 	 (Note: assumes mu=0.59). */
  
-      float EnergyIncrease = Parameter/TemperatureUnits/
+      Real EnergyIncrease = Parameter/TemperatureUnits/
 	                     ((Gamma - 1.0)*0.59);
  
       /* Add to total energy field (if zeus -- thermal energy). */

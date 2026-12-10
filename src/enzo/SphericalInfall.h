@@ -22,7 +22,7 @@ SIEXTERN int SphericalInfallFixedAcceleration;
 
 /* Perturbation mass. */
 
-SIEXTERN float SphericalInfallFixedMass;
+SIEXTERN Real SphericalInfallFixedMass;
 
 /* Center of peturbation. */
 

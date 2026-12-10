@@ -40,19 +40,19 @@ protected:
     grid *CreateNewUniformGrid(grid *ParentGrid,
             int Rank, int Dimensions[], 
 		    FLOAT LeftEdge[], FLOAT RightEdge[], int NumParticles,
-            float UniformDensity,
-			float UniformTotalEnergy,
-			float UniformInternalEnergy,
-			float UniformVelocity[], 
-			float UniformBField[]);
+            Real UniformDensity,
+			Real UniformTotalEnergy,
+			Real UniformInternalEnergy,
+			Real UniformVelocity[], 
+			Real UniformBField[]);
 
     int InitializeUniformGrid(
                 grid *thisgrid,
-                float UniformDensity,
-				float UniformTotalEnergy,
-				float UniformInternalEnergy,
-                float UniformVelocity[], 
-                float UniformBField[]);
+                Real UniformDensity,
+				Real UniformTotalEnergy,
+				Real UniformInternalEnergy,
+                Real UniformVelocity[], 
+                Real UniformBField[]);
 
     void FinalizeGrids(HierarchyEntry **RefLevels, HierarchyEntry &TopGrid,
                        TopGridData &MetaData);

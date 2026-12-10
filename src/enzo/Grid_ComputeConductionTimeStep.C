@@ -31,12 +31,12 @@
 
 // Function prototypes
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits (float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits (Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Member functions
-float grid::ComputeConductionTimeStep (float &dt) {
+Real grid::ComputeConductionTimeStep (Real &dt) {
 
   dt = huge_number;
 
@@ -48,15 +48,15 @@ float grid::ComputeConductionTimeStep (float &dt) {
 
   // Some locals
   int DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-  float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  float VelocityUnits = 1.0, TimeUnits = 1.0;
+  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+  Real VelocityUnits = 1.0, TimeUnits = 1.0;
   FLOAT a = 1.0, dadt;
   double MassUnits = 1.0;
-  float *rho;
-  float dt_est, light_cross_time;
+  Real *rho;
+  Real dt_est, light_cross_time;
   double all_units;
 
-  float SpitzerFraction;
+  Real SpitzerFraction;
   if (IsotropicConduction && AnisotropicConduction) {
     SpitzerFraction = max(IsotropicConductionSpitzerFraction, 
 			  AnisotropicConductionSpitzerFraction);
@@ -76,7 +76,7 @@ float grid::ComputeConductionTimeStep (float &dt) {
     size *= GridDimension[dim];
   }
 
-  float *Temp = new float[size];
+  Real *Temp = new Real[size];
   FLOAT dx = CellWidth[0][0];
 
   // Get system of units
@@ -115,7 +115,7 @@ float grid::ComputeConductionTimeStep (float &dt) {
   rho = BaryonField[DensNum];
 
   // Set up a struct to hold properties defined on cell faces
-  struct cellface {float T, dT, kappa, dedt, rho;} l, r, cfzero;
+  struct cellface {Real T, dT, kappa, dedt, rho;} l, r, cfzero;
 
   // zero struct
   cfzero.T = cfzero.dT = cfzero.kappa = cfzero.dedt = cfzero.rho = 0.0;
@@ -239,7 +239,7 @@ float grid::ComputeConductionTimeStep (float &dt) {
   all_units = POW(dx,2.0)*POW(LengthUnits,2.0)*DensityUnits*kboltz /
     ( 6.0e-7 * SpitzerFraction * mh * TimeUnits );
   
-  dt *= float(all_units);
+  dt *= Real(all_units);
   dt *= ConductionCourantSafetyNumber;  // for stability, this has to be < 0.5
 
   if (SpeedOfLightTimeStepLimit) {

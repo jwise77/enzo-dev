@@ -105,7 +105,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
 	for (dim = 0; dim < GridRank; dim++)
 	  size *= GridDimension[dim];
     /* NumPy will clean up this memory */
-	float *YT_TemperatureField = new float[size];
+	Real *YT_TemperatureField = new Real[size];
 	if (this->ComputeTemperatureField(YT_TemperatureField) == FAIL) {
 	  ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
 	}

@@ -58,12 +58,12 @@ int FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
 
   // Setup and parameters:
-  float Density              = 10.0;
-  float X0Velocity           = 0.0;
-  float X1Velocity           = 0.0;
-  float X2Velocity           = 0.0;
-  float TEnergy              = 1.0;
-  float RadiationEnergy      = 10.0;
+  Real Density              = 10.0;
+  Real X0Velocity           = 0.0;
+  Real X1Velocity           = 0.0;
+  Real X2Velocity           = 0.0;
+  Real TEnergy              = 1.0;
+  Real RadiationEnergy      = 10.0;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {

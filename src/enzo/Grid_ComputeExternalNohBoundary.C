@@ -39,7 +39,7 @@
 int grid::ComputeExternalNohBoundary()
 {
 
-  float d0 = 1.0, p0 = 1.0e-6, u0 = -1.0;
+  Real d0 = 1.0, p0 = 1.0e-6, u0 = -1.0;
 
   /* Return if this doesn't involve us. */
 
@@ -105,8 +105,8 @@ int grid::ComputeExternalNohBoundary()
     /* k-sweeps, LEFT boundary. */
 
   int i, j, k, index;
-  float radius, xx, yy, zz = 0.0;
-  float time = Time;
+  Real radius, xx, yy, zz = 0.0;
+  Real time = Time;
   
   if (GridRank == 3 && GridOffsetLeft[2] == 0 && NohProblemFullBox == 1)
     for (k = 0; k < GridStartIndex[2]; k++) {

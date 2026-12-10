@@ -66,7 +66,7 @@ class Handler : public ParticleAttributeHandler
             this->mpitype = IntDataType;
 #endif
             this->hdf5type = HDF5_INT;
-        } else if (typeid(Type) == typeid(float)) {
+        } else if (typeid(Type) == typeid(Real)) {
 #ifdef USE_MPI
             this->mpitype = FloatDataType;
 #endif
@@ -124,7 +124,7 @@ class ArrayHandler : public ParticleAttributeHandler
             this->mpitype = IntDataType;
 #endif
             this->hdf5type = HDF5_INT;
-        } else if (typeid(Type) == typeid(float)) {
+        } else if (typeid(Type) == typeid(Real)) {
 #ifdef USE_MPI
             this->mpitype = FloatDataType;
 #endif

@@ -58,12 +58,12 @@ void add_particle_props_to_node(FOFData &D, FNODE *no, int p)
 
 /* packs the particles of group 'gr' into into BH-trees */
 
-int force_treebuild(FOFData &D, int first, int len, float thetamax)
+int force_treebuild(FOFData &D, int first, int len, Real thetamax)
 {
   int i, j, ip;
   int subp, subi, p, subnode, fak;
-  float length;
-  float dx,dy,dz;
+  Real length;
+  Real dx,dy,dz;
   FNODE *nfree,*th,*nn,*ff;
   void force_setupnonrecursive(FNODE *no);
   //double drand48();
@@ -311,14 +311,14 @@ void force_setupnonrecursive(FNODE *no)
  
 
 
-void force_treeevaluate_potential(double *pos, float *pot, float epsilon)
+void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon)
 {
   FNODE *no;
   int p, ii;
-  float r2, dx, dy, dz, r, u, h, ff;
-  float wp;
-  float r_inv;
-  float h_inv;
+  Real r2, dx, dy, dz, r, u, h, ff;
+  Real wp;
+  Real r_inv;
+  Real h_inv;
 
 
   h = 2.8*epsilon;
@@ -387,10 +387,10 @@ void force_treeevaluate_potential(double *pos, float *pot, float epsilon)
 void force_setkernel(void) 
 {
   int i;
-  float u;
+  Real u;
 
   for (i = 0; i <= KERNEL_TABLE; i++) {
-    u = ((float) i) / KERNEL_TABLE;
+    u = ((Real) i) / KERNEL_TABLE;
     _TopData.knlrad[i] = u;
 
     if (u <= 0.5)

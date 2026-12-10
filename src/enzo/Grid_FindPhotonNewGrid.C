@@ -29,7 +29,7 @@
 int grid::FindPhotonNewGrid(int cindex, FLOAT *r, double *u, int *g,
 			    PhotonPackageEntry* &PP,
 			    grid* &MoveToGrid, int &DeltaLevel,
-			    const float *DomainWidth, int &DeleteMe,
+			    const Real *DomainWidth, int &DeleteMe,
 			    grid *ParentGrid)
 {
 

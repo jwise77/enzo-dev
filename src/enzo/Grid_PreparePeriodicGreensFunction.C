@@ -32,7 +32,7 @@ int grid::PreparePeriodicGreensFunction(region *GreensRegion)
   /* Declarations. */
  
   int i, j, k, ii, jj, kk, dim, size;
-  const float twopi = 2.0*pi;
+  const Real twopi = 2.0*pi;
  
   /* Error check. */
  
@@ -77,17 +77,17 @@ int grid::PreparePeriodicGreensFunction(region *GreensRegion)
  
     if (debug) enzo::print("PrepareGreens: Start = {} {} {}  Dim = {} {} {}\n", GreensRegion->StartIndex[0], GreensRegion->StartIndex[1], GreensRegion->StartIndex[2], GreensRegion->RegionDim[0], GreensRegion->RegionDim[1], GreensRegion->RegionDim[2]);
  
-    GreensRegion->Data = new float[size];
+    GreensRegion->Data = new Real[size];
  
     /* Set Greens' function. */
  
     int n = 0, DomainDim[] = {1,1,1};
-    float DomainSize[] = {1,1,1};
+    Real DomainSize[] = {1,1,1};
     for (dim = 0; dim < GridRank; dim++) {
       DomainSize[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
       DomainDim[dim] = nint(DomainSize[dim]/GravitatingMassFieldCellSize);
     }
-    float kx, ky, kz, ksqr, value;
+    Real kx, ky, kz, ksqr, value;
     for (k = 0; k < GreensRegion->RegionDim[2]; k++) {
       kk = k + GreensRegion->StartIndex[2];
       kk = (kk > DomainDim[2]/2 + 1) ? kk - DomainDim[2] : kk;

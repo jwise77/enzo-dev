@@ -45,8 +45,8 @@ void GadgetMakeCoolingTable(void)
 {
 
   int i;
-  float Tfact;
-  float T;
+  Real Tfact;
+  Real T;
 
   /* Tmin, Tmax are somewhat arbitrary, but for logged temperature,
      these are reasonable bounds */

@@ -49,7 +49,7 @@ class EnzoVector {
   int Ng2r;       // x2 right face ghost cells
   int Nspecies;   // number of species in this vector
   int Nglobal;    // total active cells (all procs)
-  float **data;   // array of data arrays
+  Real **data;   // array of data arrays
   bool owndata;   // flag denoting whether vector or calling routine owns data
   
   // parallelism information (see EnzoVector_Exchange* for more info.)
@@ -64,12 +64,12 @@ class EnzoVector {
   int x1Lsendsize_comp, x1Rsendsize_comp, x1Lrecvsize_comp, x1Rrecvsize_comp;
   int x2Lsendsize_comp, x2Rsendsize_comp, x2Lrecvsize_comp, x2Rrecvsize_comp;
                     // send/recv buffers
-  float *SendBufX0l, *RecvBufX0l, *SendBufX0r, *RecvBufX0r;
-  float *SendBufX1l, *RecvBufX1l, *SendBufX1r, *RecvBufX1r;
-  float *SendBufX2l, *RecvBufX2l, *SendBufX2r, *RecvBufX2r;
-  float *SendBufX0l_comp, *RecvBufX0l_comp, *SendBufX0r_comp, *RecvBufX0r_comp;
-  float *SendBufX1l_comp, *RecvBufX1l_comp, *SendBufX1r_comp, *RecvBufX1r_comp;
-  float *SendBufX2l_comp, *RecvBufX2l_comp, *SendBufX2r_comp, *RecvBufX2r_comp;
+  Real *SendBufX0l, *RecvBufX0l, *SendBufX0r, *RecvBufX0r;
+  Real *SendBufX1l, *RecvBufX1l, *SendBufX1r, *RecvBufX1r;
+  Real *SendBufX2l, *RecvBufX2l, *SendBufX2r, *RecvBufX2r;
+  Real *SendBufX0l_comp, *RecvBufX0l_comp, *SendBufX0r_comp, *RecvBufX0r_comp;
+  Real *SendBufX1l_comp, *RecvBufX1l_comp, *SendBufX1r_comp, *RecvBufX1r_comp;
+  Real *SendBufX2l_comp, *RecvBufX2l_comp, *SendBufX2r_comp, *RecvBufX2r_comp;
                     // MPI_Request handles (must declare as void* here since 
                     // Enzo re-maps int types, making include files messy)
   void *id_recv_x0l, *id_send_x0l, *id_recv_x0l_comp, *id_send_x0l_comp;
@@ -95,7 +95,7 @@ class EnzoVector {
 	     int Ng1r, int Ng2l, int Ng2r, int Ns,
 	     int NBx0L, int NBx0R, int NBx1L, 
 	     int NBx1R, int NBx2L, int NBx2R,
-	     float **userdata);
+	     Real **userdata);
   
   // Constructor (overloaded -- sets data arrays to NULL)
   EnzoVector(int Nx0, int Nx1, int Nx2, 
@@ -114,7 +114,7 @@ class EnzoVector {
   EnzoVector* clone() const;
 
   //   Clone a vector, using provided data arrays
-  EnzoVector* clone(float **userdata) const;
+  EnzoVector* clone(Real **userdata) const;
 
   //   Writes a given species to file (no ghosts)
   int write(const char *outfile, int species) const;
@@ -135,11 +135,11 @@ class EnzoVector {
   int exchange_end_component(int species);
 
   //   Set/Get data array for a given species
-  float* GetData(int species);
-  int SetData(int species, float *NewArray);
+  Real* GetData(int species);
+  int SetData(int species, Real *NewArray);
 
   //   Returns data values by location in 3-space and by species
-  float operator()(int i, int j, int k, int s) {
+  Real operator()(int i, int j, int k, int s) {
     return data[s][(k*(Nx1+Ng1l+Ng1r)+j)*(Nx0+Ng0l+Ng0r)+i];
   };
 
@@ -154,19 +154,19 @@ class EnzoVector {
   int copy_component(EnzoVector *x, int c);
 
   //   Vector linear sum operation, this = a*x + b*y
-  int linearsum(float a, EnzoVector *x, float b, EnzoVector *y);
+  int linearsum(Real a, EnzoVector *x, Real b, EnzoVector *y);
 
   //   Vector axpy operation, this += a*x
-  int axpy(float a, EnzoVector *x);
+  int axpy(Real a, EnzoVector *x);
 
   //   Vector axpy operation (single component), this += a*x
-  int axpy_component(float a, EnzoVector *x, int c);
+  int axpy_component(Real a, EnzoVector *x, int c);
 
   //   Vector scale operation, this *= a
-  int scale(float a);
+  int scale(Real a);
 
   //   Vector component scale operation, this *= a
-  int scale_component(int var, float a);
+  int scale_component(int var, Real a);
 
   //   Vector component log operation, this = log(this) || -12000 (if value == 0)
   int log_component(int var);
@@ -175,13 +175,13 @@ class EnzoVector {
   int exp_component(int var);
 
   //   Vector constant operation, this(i) = a
-  int constant(float a);
+  int constant(Real a);
 
   //   Vector add const operation, this(i) += a
-  int addconst(float a);
+  int addconst(Real a);
 
   //   Vector component add const operation, this(i) += a
-  int addconst_component(int var, float a);
+  int addconst_component(int var, Real a);
 
   //   Vector absolute value,  this(i) = |x(i)|
   int abs(EnzoVector *x);
@@ -195,7 +195,7 @@ class EnzoVector {
 
   //   Vector minquotient operation, returns
   //   min(this(i)/y(i)) over all y(i)!=0
-  float minquotient(EnzoVector *y);
+  Real minquotient(EnzoVector *y);
 
   //   Vector inverse operation, this(i) = 1.0/x(i)
   //   [assumes x(i) != 0]
@@ -211,39 +211,39 @@ class EnzoVector {
   bool constraintcheck(EnzoVector *c, EnzoVector *x);
 
   //   Vector dot-product,  dot(this,x)
-  float dot(EnzoVector *x) const;
+  Real dot(EnzoVector *x) const;
 
   //   Vector RMS norm,  sqrt(dot(this,this)/Nglobal)
-  float rmsnorm() const;
+  Real rmsnorm() const;
 
   //   Component RMS norm,  sqrt(dot(this,this)/Nglobal)
-  float rmsnorm_component(int var) const;
+  Real rmsnorm_component(int var) const;
 
   //   Vector weighted RMS norm,  sqrt(dot(this*w,this*w)/Nglobal)
-  float wrmsnorm(EnzoVector *w) const;
+  Real wrmsnorm(EnzoVector *w) const;
 
   //   Vector weighted L-2 norm, sqrt(dot(this*w,this*w))
-  float wl2norm(EnzoVector *w) const;
+  Real wl2norm(EnzoVector *w) const;
 
   //   Vector L-1 norm,  sum(abs(this))
-  float l1norm() const;
+  Real l1norm() const;
 
   //   Vector infinity (max) norm,  max(abs(this))
-  float infnorm() const;
+  Real infnorm() const;
   
   //   Component infinity (max) norm,  max(abs(this[var]))
-  float infnorm_component(int var) const;
+  Real infnorm_component(int var) const;
   
   //   Relative pointwise difference,  max(abs(this(var)-x)/abs(this(var)))
   //   (assumes this vector is nonzero everywhere)
-  float relative_difference(float *x, int var) const;
+  Real relative_difference(Real *x, int var) const;
   
   //   Relative volumetric difference,  rmsnorm(abs(this(var)-x)/abs(this(var)))
   //   (assumes this vector is nonzero everywhere)
-  float relative_vol_difference(float *x, int var) const;
+  Real relative_vol_difference(Real *x, int var) const;
   
   //   Vector minimum value,  min(this)
-  float minval() const;
+  Real minval() const;
   
   //   Vector test routine
   int test();

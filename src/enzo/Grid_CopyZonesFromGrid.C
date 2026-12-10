@@ -36,7 +36,7 @@
 #include "Grid.h"
 #include "communication.h"
 
-extern "C" void FORTRAN_NAME(copy3drel)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest,
                                    int *dim1, int *dim2, int *dim3,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,
@@ -66,9 +66,9 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
   /* declarations */
  
   int i, j, k, dim, loop, iLoop, field, otherindexB;
-  float vx, vy, vz, v2, rho, bx, by, bz, b2;
+  Real vx, vy, vz, v2, rho, bx, by, bz, b2;
 
-  bool shiftPos = false, shiftNeg = false; float delta = 0.0; FLOAT L = 0.0;
+  bool shiftPos = false, shiftNeg = false; Real delta = 0.0; FLOAT L = 0.0;
 
   if (ShearingBoundaryDirection!=-1){
     L=(DomainRightEdge[ShearingBoundaryDirection]-DomainLeftEdge[ShearingBoundaryDirection]);
@@ -343,7 +343,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
 	      }  
 	    }
 	    
-	    BaryonField[field][thisindex] = (float) (b*val1+a*val2);
+	    BaryonField[field][thisindex] = (Real) (b*val1+a*val2);
 		     
 
 	    if (FieldType[field]==velocityTypes[ShearingVelocityDirection]){ 

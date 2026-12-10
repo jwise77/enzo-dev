@@ -46,7 +46,7 @@ int FDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
   const char *FDMDensName = "FDMDensity"; 
   const char *GravPotName = "GravPotential";
   int CollapseTestUseParticles    = FALSE;
-  float CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
+  Real CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
 
   /* declarations */
 

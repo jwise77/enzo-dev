@@ -28,8 +28,8 @@
 /* Structures */
 struct InitData {   //LL used to store Radiation Particle Data
   FLOAT Position[3];
-  float Redshift;
-  float Redshift_end;
+  Real Redshift;
+  Real Redshift_end;
   bool Alive;
   bool Create;
   bool Deleteme;
@@ -38,9 +38,9 @@ struct InitData {   //LL used to store Radiation Particle Data
 /* Function prototypes */
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 bool CheckForParticleAction(InitData *Root);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 
 
@@ -137,7 +137,7 @@ public:
        if(DEBUG)
 	 {
 	   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-	   float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+	   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
 	     VelocityUnits;
 	   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 		    &TimeUnits, &VelocityUnits, Time);
@@ -198,10 +198,10 @@ public:
   static int InitializeParticleType();
   bool IsARadiationSource(FLOAT Time);
   static void SetRadiationDefaults();
-  static int* GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge, float CellWidth);
+  static int* GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge, Real CellWidth);
   static int ReadRadiationParameterFile();
 
-  static int ResetAcceleration(float *ActiveParticleAcceleration);
+  static int ResetAcceleration(Real *ActiveParticleAcceleration);
   static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
 			    int particle_index);
   /*
@@ -217,8 +217,8 @@ public:
    * useful for storing the value of a runtime parameter, for example.
    */
   static int RadiationNumSources, RadiationSEDNumberOfBins;
-  static float *RadiationEnergyBins, *RadiationSED, RadiationLifetime; 
-  static float RadiationPhotonsPerSecond;
+  static Real *RadiationEnergyBins, *RadiationSED, RadiationLifetime; 
+  static Real RadiationPhotonsPerSecond;
   static InitData *Root;
   static bool FixedInSpace;
   /*

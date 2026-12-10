@@ -29,12 +29,12 @@
 #include "DebugTools.h"
 #include "phys_constants.h"
 
-float blaststyle(int i,int j, int k, int InitStyle, FLOAT BlastCenterLocal[], float Radius){
+Real blaststyle(int i,int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Real Radius){
   int which;
-  float iF ,jF,kF;
-  iF= (float) i + 0.5;
-  jF= (float) j + 0.5;
-  kF= (float) k + 0.5;
+  Real iF ,jF,kF;
+  iF= (Real) i + 0.5;
+  jF= (Real) j + 0.5;
+  kF= (Real) k + 0.5;
   switch( InitStyle ){
   case 0:
     
@@ -147,21 +147,21 @@ float blaststyle(int i,int j, int k, int InitStyle, FLOAT BlastCenterLocal[], fl
   return which;
 }//blaststyle
 
-void eigen( float d, float vx, float vy, float vz, 
-	    float bx, float by, float bz, float eng, 
-	    float right[][7])
+void eigen( Real d, Real vx, Real vy, Real vz, 
+	    Real bx, Real by, Real bz, Real eng, 
+	    Real right[][7])
 	    //, float Speeds[])
 {  
   //Eigen vectors taken from Ryu & Jones, ApJ 442:228-258, 1995
   //Normalization starting on p. 231.
-  float p;
-  float bp = 0.5*(bx*bx + by*by + bz*bz );
-  float sqrt2 = sqrt(2.0);
-  float sqrt2i= 1.0/sqrt2;
-  float sqrtD = sqrt(d);
-  float sqrtDi = 1.0/sqrtD;
-  float sbx  = sign(bx);
-  float og1  = 1.0/(Gamma - 1);
+  Real p;
+  Real bp = 0.5*(bx*bx + by*by + bz*bz );
+  Real sqrt2 = sqrt(2.0);
+  Real sqrt2i= 1.0/sqrt2;
+  Real sqrtD = sqrt(d);
+  Real sqrtDi = 1.0/sqrtD;
+  Real sbx  = sign(bx);
+  Real og1  = 1.0/(Gamma - 1);
 
   if( EquationOfState == 0 ){
     p = (Gamma -1 ) * (eng - 0.5* d * (vx*vx + vy*vy + vz * vz ) - 0.5*(bx*bx + by*by + bz*bz));
@@ -170,20 +170,20 @@ void eigen( float d, float vx, float vy, float vz,
   }
   
   //compute wave speeds
-  float aa;
+  Real aa;
     if( EquationOfState == 0 ){
     aa = sqrt( Gamma* p/d );
   }else{
     aa = IsothermalSoundSpeed;
   }
-  float cs = sqrt( 0.5*( aa*aa + 2*bp/d - sqrt( pow( (aa*aa + 2*bp/d ),2) - 4* aa*aa*bx*bx/d ) ) );
-  float ca = sqrt( bx*bx/d ); 
-  float cf = sqrt( 0.5*( aa*aa + 2*bp/d + sqrt( pow( (aa*aa + 2*bp/d ),2) - 4* aa*aa*bx*bx/d ) ) );
+  Real cs = sqrt( 0.5*( aa*aa + 2*bp/d - sqrt( pow( (aa*aa + 2*bp/d ),2) - 4* aa*aa*bx*bx/d ) ) );
+  Real ca = sqrt( bx*bx/d ); 
+  Real cf = sqrt( 0.5*( aa*aa + 2*bp/d + sqrt( pow( (aa*aa + 2*bp/d ),2) - 4* aa*aa*bx*bx/d ) ) );
 
   //compute ancilary values
   //The normalization of alph_f may change. This normalization uses Ryu
   //& Jones, but Balsara may be more robust.
-  float betay, betaz, alph_f, alph_s, bt;
+  Real betay, betaz, alph_f, alph_s, bt;
   
   if( (by == 0.0) && (bz == 0.0) ){
     betay = sqrt2i;
@@ -293,20 +293,20 @@ void eigen( float d, float vx, float vy, float vz,
 }
 
 
-int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
-				 float EnergyA,  float EnergyB,
-				 float VelocityA[], float VelocityB[],
-				 float BA[], float BB[], 
-                 float MetalDensityA, float MetalDensityB, int UseMetal,float MetalOffsetInX,
-				 float Radius, float MHDBlastCenter[], int LongDimension,
-				 float PerturbAmplitude, int PerturbMethod, float PerturbWavelength[],
+int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB,
+				 Real EnergyA,  Real EnergyB,
+				 Real VelocityA[], Real VelocityB[],
+				 Real BA[], Real BB[], 
+                 Real MetalDensityA, Real MetalDensityB, int UseMetal,Real MetalOffsetInX,
+				 Real Radius, Real MHDBlastCenter[], int LongDimension,
+				 Real PerturbAmplitude, int PerturbMethod, Real PerturbWavelength[],
 				 int InitStyle)
   
 {
   //Every processor needs to know this for every grid,
   //WHETHER OR NOT IT HAS THE DATA.
 
-  float zscale;
+  Real zscale;
 
   if ( PerturbMethod == 100 )
       srand( 3449653 ); //please don't change this number.
@@ -344,12 +344,12 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
   //Parameters
 
   int i, j, k, field, size=1, index, index2, dim, which = 0;
-  float value = 0.0, Xp = 0.0;
+  Real value = 0.0, Xp = 0.0;
   
   // Declare and initialize all fields.
   int InitStartIndex[3]={0,0,0};
   int InitEndIndex[3] = {GridDimension[0]-1,GridDimension[1]-1,GridDimension[2]-1};
-  float fraction = 0.0; //Linear combination fraction of FieldA and FieldB
+  Real fraction = 0.0; //Linear combination fraction of FieldA and FieldB
   FLOAT BlastCenterLocal[3];
   
   this->AllocateGrids();
@@ -363,7 +363,7 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
   
   if(RandomForcing == TRUE){
     for(dim=0;dim<GridRank;dim++){
-      RandomForcingField[dim]= new float[size];
+      RandomForcingField[dim]= new Real[size];
       for(i=0;i<size;i++)
 	RandomForcingField[dim][i] = 1.0;
     }
@@ -406,7 +406,7 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
   //4 right slow
   //5 right alfven
   //6 right fast
-  float Right[7][7], Pos = 0.0, Amp = 0.0;
+  Real Right[7][7], Pos = 0.0, Amp = 0.0;
 
   int B2num=1, B3num= 2, wave = 1, Map[8];
   for( i=0; i<7; i++)
@@ -547,10 +547,10 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 
 	switch( PerturbMethod ){
 	case 1:
-	  BaryonField[ Ev[0] ][index]+= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) 
+	  BaryonField[ Ev[0] ][index]+= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) 
 							   - .5);
 	  
-	  BaryonField[ Ev[1] ][index]+= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) 
+	  BaryonField[ Ev[1] ][index]+= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) 
 							   - .5);
 	  break;
 
@@ -558,9 +558,9 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	case 2: 
 
 	    if( k == InitStartIndex[2] ){
-	    BaryonField[ Ev[0] ][index]+= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) 
+	    BaryonField[ Ev[0] ][index]+= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) 
 						       - .5);
-	    BaryonField[ Ev[1] ][index]+= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) 
+	    BaryonField[ Ev[1] ][index]+= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) 
 						       - .5);
 	  }else{
 	    index2 = i+GridDimension[0]*(j+GridDimension[1]*InitStartIndex[2]);
@@ -578,9 +578,9 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	    int modj = j % (int) PerturbWavelength[1];
 
 	    if( modi == 0 && modj == 0 ){
-	      BaryonField[ Ev[0] ][index]+= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) 
+	      BaryonField[ Ev[0] ][index]+= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) 
 							 - .5);
-	      BaryonField[ Ev[1] ][index]+= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) 
+	      BaryonField[ Ev[1] ][index]+= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) 
 							 - .5);
 	    }else{
 	      index2 = i-modi+GridDimension[0]*(j-modj+GridDimension[1]*k);
@@ -603,9 +603,9 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	    
 	  }
 	    if( k == InitStartIndex[2] ){
-	    BaryonField[ Ev[0] ][index]+= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) 
+	    BaryonField[ Ev[0] ][index]+= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) 
 						       - .5);
-	    BaryonField[ Ev[1] ][index]+= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) 
+	    BaryonField[ Ev[1] ][index]+= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) 
 						       - .5);
 	  }else{
 	    index2 = i+GridDimension[0]*(j+GridDimension[1]*InitStartIndex[2]);
@@ -624,7 +624,7 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	case 5:
 	case 6:
 
-	  Xp = (float) (i-GridStartIndex[0])/GridDimension[0] *(GridRightEdge[0]-GridLeftEdge[0]) 
+	  Xp = (Real) (i-GridStartIndex[0])/GridDimension[0] *(GridRightEdge[0]-GridLeftEdge[0]) 
 	    + GridLeftEdge[0] + 0.5*CellWidth[0][i];
 	  
 	  BaryonField[ Ev[1] ][index] += PerturbAmplitude*sin(2*pi*Xp / PerturbWavelength[1]);
@@ -633,7 +633,7 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	case 8:
 	  //Z velocity perturbation, as in Stone & Gardiner 2007 Rayleigh Taylor
 	  index2 = i+GridDimension[0]*(j+GridDimension[1]*k);
-	  BaryonField[ Ev[2] ][index] = PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) - .5);
+	  BaryonField[ Ev[2] ][index] = PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) - .5);
 	  zscale = (1.0*k - BlastCenterLocal[2])/(InitEndIndex[2]-InitStartIndex[2]);
 	  BaryonField[ Ev[2] ][index]  *= 1+cos(2*pi*zscale);
 	  break;
@@ -655,13 +655,13 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	  //characteristic advection
 
     if ( InitStyle == 1 ){
-      Pos = (float) (i-GridStartIndex[0])/(GridDimension[0]-2*NumberOfGhostZones)
+      Pos = (Real) (i-GridStartIndex[0])/(GridDimension[0]-2*NumberOfGhostZones)
         *(GridRightEdge[0]-GridLeftEdge[0]) + GridLeftEdge[0] + 0.5*CellWidth[0][i];
     }else if(InitStyle == 2 && GridRank > 1){
-      Pos = (float) (j-GridStartIndex[1])/(GridDimension[1]-2*NumberOfGhostZones)
+      Pos = (Real) (j-GridStartIndex[1])/(GridDimension[1]-2*NumberOfGhostZones)
         *(GridRightEdge[1]-GridLeftEdge[1]) + GridLeftEdge[1] + 0.5*CellWidth[1][i];
     }else if (InitStyle == 3 && GridRank > 2){
-      Pos = (float) (k-GridStartIndex[2])/(GridDimension[2]-2*NumberOfGhostZones)
+      Pos = (Real) (k-GridStartIndex[2])/(GridDimension[2]-2*NumberOfGhostZones)
         *(GridRightEdge[2]-GridLeftEdge[2]) + GridLeftEdge[2] + 0.5*CellWidth[2][i];
     }
 	  Amp = sin(2*pi* Pos);
@@ -724,8 +724,8 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
         
       case 100:
 	    for(field=0;field<3;field++)
-        BaryonField[ Ev[field] ][index] *= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) );
-        BaryonField[ Eden ][index] *= PerturbAmplitude* ((float)rand()/(float)(RAND_MAX) );
+        BaryonField[ Ev[field] ][index] *= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) );
+        BaryonField[ Eden ][index] *= PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX) );
         break;
 
         
@@ -814,13 +814,13 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	      //characteristic advection
 	    
         if ( InitStyle == 1 ){
-          Pos = (float) (i-GridStartIndex[0])/(GridDimension[0]-2*NumberOfGhostZones)
+          Pos = (Real) (i-GridStartIndex[0])/(GridDimension[0]-2*NumberOfGhostZones)
             *(GridRightEdge[0]-GridLeftEdge[0]) + GridLeftEdge[0] + 0.5*CellWidth[0][i];
         }else if(InitStyle == 2 && GridRank > 1){
-          Pos = (float) (j-GridStartIndex[1])/(GridDimension[1]-2*NumberOfGhostZones)
+          Pos = (Real) (j-GridStartIndex[1])/(GridDimension[1]-2*NumberOfGhostZones)
             *(GridRightEdge[1]-GridLeftEdge[1]) + GridLeftEdge[1] + 0.5*CellWidth[1][i];
         }else if (InitStyle == 3 && GridRank > 2){
-          Pos = (float) (k-GridStartIndex[2])/(GridDimension[2]-2*NumberOfGhostZones)
+          Pos = (Real) (k-GridStartIndex[2])/(GridDimension[2]-2*NumberOfGhostZones)
             *(GridRightEdge[2]-GridLeftEdge[2]) + GridLeftEdge[2] + 0.5*CellWidth[2][i];
         }
         Amp = sin(2*pi* Pos);
@@ -870,7 +870,7 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
 	    switch( PerturbMethod ){
 	    case 100:
             do_periodic=FALSE;
-	      ElectricField[field][index] =  PerturbAmplitude* ((float)rand()/(float)(RAND_MAX));
+	      ElectricField[field][index] =  PerturbAmplitude* ((Real)rand()/(Real)(RAND_MAX));
           k1 = k; j1 = j; i1=i;
           
           if( k >= GridEndIndex[2] && field != 2 ){
@@ -898,7 +898,7 @@ int grid::MHDBlastInitializeGrid(float DensityA, float DensityB,
       this->MHD_Curl(GridStartIndex, GridEndIndex, 0);
       CenterMagneticField();
   }
-  float *DivB=NULL;
+  Real *DivB=NULL;
   MHD_Diagnose("Post Initialize Grid", DivB);
 
   if(DualEnergyFormalism )

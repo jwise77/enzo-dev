@@ -42,7 +42,7 @@
 
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 int CommunicationAllSumIntegerValues(int *Values, int Number);
@@ -53,7 +53,7 @@ static char *FDMCollapseAbsBdName          = NULL;
 static int   FDMCollapseSubgridsAreStatic    = TRUE;
 static int   FDMCollapseNumberOfInitialGrids = 1;
 static int   FDMUseParticles               = FALSE;
-static float FDMParticleMeanDensity        = FLOAT_UNDEFINED;
+static Real FDMParticleMeanDensity        = FLOAT_UNDEFINED;
 #define MAX_INITIAL_GRIDS 10
 
 int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, 

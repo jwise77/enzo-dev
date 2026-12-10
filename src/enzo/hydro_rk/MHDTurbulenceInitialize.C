@@ -29,14 +29,14 @@
 #include "CommunicationUtilities.h"
 
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 
 int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, 
 			    HierarchyEntry &TopGrid, TopGridData &MetaData, int SetBaryonFields)
@@ -62,7 +62,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
 
   int RefineAtStart   = TRUE;
   int RandomSeed = 1;
-  float rho_medium=1.0, cs=1.0, mach=1.0, Bnaught=0.0;
+  Real rho_medium=1.0, cs=1.0, mach=1.0, Bnaught=0.0;
 
   /* read input from file */
   rewind(fptr);
@@ -89,7 +89,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
 
   enzo::print(" RAW:  rho_medium = {:g},cs = {:g}, mach = {:g}, Bnaught = {:g} \n", rho_medium, cs, mach, Bnaught);
 
-  float rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, 
+  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, 
     presu = 1.0, bfieldu = 1.0;
   if (UsePhysicalUnit) 
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, MetaData.Time);
@@ -121,7 +121,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
     // Compute Normalization
     double v_rms  = 0;
     double Volume = 0;
-    Eflt fac = 1;    
+    Real fac = 1;    
 
     CurrentGrid = &TopGrid;
     while (CurrentGrid != NULL) {
@@ -160,7 +160,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (int dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	float(MetaData.TopGridDims[dim]);
+	Real(MetaData.TopGridDims[dim]);
   }
 
   /* If requested, refine the grid to the desired level. */

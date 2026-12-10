@@ -12,11 +12,11 @@
 #define M 7
 #define NSTACK 50
 
-void sort2_flt_int(unsigned long n, float arr[], int brr[])
+void sort2_flt_int(unsigned long n, Real arr[], int brr[])
 {
 	unsigned long i,ir=n,j,k,l=1;
 	int *istack,jstack=0;
-	float a,temp;
+	Real a,temp;
 	int   b,temp2;
 
 	istack=ivector(1,NSTACK);

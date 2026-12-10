@@ -36,9 +36,9 @@
 
 #define CONVERGE 0.001
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 		  Star *&AllStars, FLOAT GridTime, int level, int LoopTime = TRUE);
 int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
@@ -58,7 +58,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Get units. */
 
-  float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
     DensityUnits; 
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -69,10 +69,10 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   /* Light crossing time */
 
 
-  float LightCrossingTime = (VelocityUnits) / 
+  Real LightCrossingTime = (VelocityUnits) / 
     (clight * RadiativeTransferPropagationSpeedFraction);
   FLOAT SavedPhotonTime = PhotonTime;
-  float SavedPhotonTimestep = dtPhoton;
+  Real SavedPhotonTimestep = dtPhoton;
   int savedCoupledChemistrySolver = RadiativeTransferCoupledRateSolver;
   int savedAdaptiveTimestep = RadiativeTransferAdaptiveTimestep;
   PhotonTime -= LightCrossingTime;
@@ -120,7 +120,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 #endif /* USE_MPI */    
 
     if (LastPhotonCount > 0)
-      if (float(PhotonCount-LastPhotonCount)/float(LastPhotonCount) < CONVERGE) {
+      if (Real(PhotonCount-LastPhotonCount)/Real(LastPhotonCount) < CONVERGE) {
 	PhotonTime = SavedPhotonTime + PFLOAT_EPSILON;
 	break;
       }

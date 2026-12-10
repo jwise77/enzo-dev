@@ -19,12 +19,12 @@
 
 /* Inside and outside densities. */
 
-TGEXTERN float TestGravitySphereInteriorDensity;
-TGEXTERN float TestGravitySphereExteriorDensity;
+TGEXTERN Real TestGravitySphereInteriorDensity;
+TGEXTERN Real TestGravitySphereExteriorDensity;
 
 /* Sphere radius. */
 
-TGEXTERN float TestGravitySphereRadius;
+TGEXTERN Real TestGravitySphereRadius;
 
 /* Type of sphere:
    0 - uniform inside and outside

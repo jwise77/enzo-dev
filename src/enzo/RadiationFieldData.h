@@ -13,53 +13,53 @@ struct RadiationFieldDataType
   /* Frequency dependant information (constant). */
 
   int NumberOfFrequencyBins;
-  float FrequencyBinWidth;    // in log10(eV)
+  Real FrequencyBinWidth;    // in log10(eV)
 
-  float *HICrossSection;
-  float *HeICrossSection;
-  float *HeIICrossSection;
+  Real *HICrossSection;
+  Real *HeICrossSection;
+  Real *HeIICrossSection;
 
-  float *StellarSpectrum;
-  float *QuasarSpectrum;
+  Real *StellarSpectrum;
+  Real *QuasarSpectrum;
 
   /* Frequency dependant information (current spectra)
       0 - Total, 1 - Gas only, 2 - stars only, 3 - Quasar only. */
 
-  float *Spectrum[4];
-  float *Emissivity[4];
+  Real *Spectrum[4];
+  Real *Emissivity[4];
 
   /* Temperature dependant information. */
 
   int NumberOfTemperatureBins;
-  float TemperatureBinWidth;
-  float TemperatureBinMinimum;
+  Real TemperatureBinWidth;
+  Real TemperatureBinMinimum;
 
-  float *FreeFreeDensity[MAX_DEPTH_OF_HIERARCHY];
-  float *HIIFreeBoundDensity[MAX_DEPTH_OF_HIERARCHY];
-  float *HeIIFreeBoundDensity[MAX_DEPTH_OF_HIERARCHY];
-  float *HeIIIFreeBoundDensity[MAX_DEPTH_OF_HIERARCHY];
+  Real *FreeFreeDensity[MAX_DEPTH_OF_HIERARCHY];
+  Real *HIIFreeBoundDensity[MAX_DEPTH_OF_HIERARCHY];
+  Real *HeIIFreeBoundDensity[MAX_DEPTH_OF_HIERARCHY];
+  Real *HeIIIFreeBoundDensity[MAX_DEPTH_OF_HIERARCHY];
 
   /* global averages */
 
-  float HIMeanDensity[MAX_DEPTH_OF_HIERARCHY];
-  float HeIMeanDensity[MAX_DEPTH_OF_HIERARCHY];
-  float HeIIMeanDensity[MAX_DEPTH_OF_HIERARCHY];
+  Real HIMeanDensity[MAX_DEPTH_OF_HIERARCHY];
+  Real HeIMeanDensity[MAX_DEPTH_OF_HIERARCHY];
+  Real HeIIMeanDensity[MAX_DEPTH_OF_HIERARCHY];
 
-  float HIAveragePhotoionizationCrossSection;
-  float HeIAveragePhotoionizationCrossSection;
-  float HeIIAveragePhotoionizationCrossSection;
-  float HIAveragePhotoHeatingCrossSection;
-  float HeIAveragePhotoHeatingCrossSection;
-  float HeIIAveragePhotoHeatingCrossSection;
+  Real HIAveragePhotoionizationCrossSection;
+  Real HeIAveragePhotoionizationCrossSection;
+  Real HeIIAveragePhotoionizationCrossSection;
+  Real HIAveragePhotoHeatingCrossSection;
+  Real HeIAveragePhotoHeatingCrossSection;
+  Real HeIIAveragePhotoHeatingCrossSection;
 
-  float ComptonXrayTemperature;
-  float ComptonXrayEnergyDensity;
+  Real ComptonXrayTemperature;
+  Real ComptonXrayEnergyDensity;
 
-  float IntegratedStarFormation;
+  Real IntegratedStarFormation;
 
   /* tabulated LW background vs. redshift */
   int NumberOfLWRedshiftBins;
-  float *LymanWerner_J21;
-  float *LymanWerner_redshift;
+  Real *LymanWerner_J21;
+  Real *LymanWerner_redshift;
 
 };

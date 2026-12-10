@@ -21,9 +21,9 @@ void my_exit(int status);
 /* //////////////////////  SUBROUTINE SMOOTH_DEPOSIT  \\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
 extern "C" int smooth_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, 
-		   int *npositions, float *mass, float *field, FLOAT *leftedge, 
-		   int *dim1, int *dim2, int *dim3, float *cellsize, 
-		   float *rsmooth)
+		   int *npositions, Real *mass, Real *field, FLOAT *leftedge, 
+		   int *dim1, int *dim2, int *dim3, Real *cellsize, 
+		   Real *rsmooth)
 {
 
   /* Table of constant values */

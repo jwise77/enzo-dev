@@ -25,32 +25,32 @@ class StochasticForcing {
     int NumNonZeroModes;                // number of non-zero Fourier modes
     int i1, i2, j1, j2, k1, k2;         // index boundaries specifying the range of wave numbers
     int decay;                          // if set to non-zero value, the force field decays
-    float AmpltThresh;                  // threshold value for the normalised amplitude of modes counted as non-zero
+    Real AmpltThresh;                  // threshold value for the normalised amplitude of modes counted as non-zero
 //
 //  Integral scale parameters (these are generally NOT the expectation values but characteristic quantities!)
 //
     int alpha[MAX_DIMENSION];           // ratio of domain size to integral scale
-    float BandWidth[MAX_DIMENSION];     // bandwidth of the forcing spectrum in units of 2*alpha
-    float IntgrVelocity[MAX_DIMENSION]; // integral velocity V in the statistically stationary regime
-    float IntgrTime[MAX_DIMENSION];     // integral (large-eddy turn-over) time T=L/V of the flow evolution
-    float IntgrLength[MAX_DIMENSION];   // integral length L of the force field
-    float WaveNumber[MAX_DIMENSION];    // characteristic wave number = 2 pi/L
+    Real BandWidth[MAX_DIMENSION];     // bandwidth of the forcing spectrum in units of 2*alpha
+    Real IntgrVelocity[MAX_DIMENSION]; // integral velocity V in the statistically stationary regime
+    Real IntgrTime[MAX_DIMENSION];     // integral (large-eddy turn-over) time T=L/V of the flow evolution
+    Real IntgrLength[MAX_DIMENSION];   // integral length L of the force field
+    Real WaveNumber[MAX_DIMENSION];    // characteristic wave number = 2 pi/L
 //  
 //  Stochastic process parameters (in Fourier space)
 // 
     forcing_type SpectProfile;          // profile of forcing spectrum
-    float AutoCorrlTime[MAX_DIMENSION]; // autocorrelation time of the stochastic process
-    float SolenoidalWeight;             // determines weight of solenoidal relative to dilatational components
-    float DecayInitTime;                // time at which the decay of the force field is initiated
+    Real AutoCorrlTime[MAX_DIMENSION]; // autocorrelation time of the stochastic process
+    Real SolenoidalWeight;             // determines weight of solenoidal relative to dilatational components
+    Real DecayInitTime;                // time at which the decay of the force field is initiated
 //
 //  Spectral data
 //
     int *mask;                           // flags identifying non-zero modes
-    float *Amplitude[MAX_DIMENSION];     // amplitudes of forcing modes
-    float *InjectionEven[MAX_DIMENSION]; // random increments (cos modes)
-    float *InjectionOdd[MAX_DIMENSION];  // random increments (sin modes)
-    float *SpectrumEven[MAX_DIMENSION];  // forcing cos modes
-    float *SpectrumOdd[MAX_DIMENSION];   // forcing sin modes
+    Real *Amplitude[MAX_DIMENSION];     // amplitudes of forcing modes
+    Real *InjectionEven[MAX_DIMENSION]; // random increments (cos modes)
+    Real *InjectionOdd[MAX_DIMENSION];  // random increments (sin modes)
+    Real *SpectrumEven[MAX_DIMENSION];  // forcing cos modes
+    Real *SpectrumOdd[MAX_DIMENSION];   // forcing sin modes
 
  public:
 
@@ -64,11 +64,11 @@ class StochasticForcing {
     int Init(int my_spectral_rank,
 	     forcing_type my_spect_profile, 
 	     int *my_alpha, 
-	     float *domain_length,
-	     float *my_band_width_fct,
-	     float *my_intgr_vel,
-	     float *my_auto_corrl_time,
-	     float my_soln_weight,
+	     Real *domain_length,
+	     Real *my_band_width_fct,
+	     Real *my_intgr_vel,
+	     Real *my_auto_corrl_time,
+	     Real my_soln_weight,
        int my_seed);
 //
 // Destructor
@@ -77,11 +77,11 @@ class StochasticForcing {
 //
 // Evolve the force field over a time step which is small compared to the autocorrelation time
 //
-    void Evolve(float dt);
+    void Evolve(Real dt);
 //
 // Calculate the instantaneous RMS force
 //
-    float RMS(void);
+    Real RMS(void);
 //
 // Write/read forcing spectrum to/from output file
 //
@@ -114,15 +114,15 @@ class StochasticForcing {
 //
 // Get the characteristic wave number
 //
-    float get_WaveNumber(int dim);
+    Real get_WaveNumber(int dim);
 //
 // Get the integral length scale
 //
-    float get_IntgrLength(int dim);
+    Real get_IntgrLength(int dim);
 //
 // Get the integral time scale
 //
-    float get_IntgrTime(int dim);
+    Real get_IntgrTime(int dim);
 //
 // Copy flags identifying non-zero modes
 //
@@ -130,12 +130,12 @@ class StochasticForcing {
 //
 // Copy non-zero modes of the forcing spectrum
 //
-    void copy_SpectrumEven(int dim, float* target);
-    void copy_SpectrumOdd(int dim, float* target);
+    void copy_SpectrumEven(int dim, Real* target);
+    void copy_SpectrumOdd(int dim, Real* target);
 //
 // Copy complete forcing spectrum into a single array for subsequent processing
 //
-    void copy_ExpandedSpectrum(int dim, float* target);
+    void copy_ExpandedSpectrum(int dim, Real* target);
 
  private:
 
@@ -146,7 +146,7 @@ class StochasticForcing {
 //
 // Random number generator
 //
-    void GaussDeviate(float amplt, float *x, float *y);
+    void GaussDeviate(Real amplt, Real *x, Real *y);
     double RandUni(int &idum);
 
 //
@@ -215,17 +215,17 @@ inline forcing_type StochasticForcing::get_SpectProfile(void)
     return SpectProfile;
 }
 
-inline float StochasticForcing::get_WaveNumber(int dim)
+inline Real StochasticForcing::get_WaveNumber(int dim)
 {
     return WaveNumber[dim];
 }
 
-inline float StochasticForcing::get_IntgrLength(int dim)
+inline Real StochasticForcing::get_IntgrLength(int dim)
 {
     return IntgrLength[dim];
 }
 
-inline float StochasticForcing::get_IntgrTime(int dim)
+inline Real StochasticForcing::get_IntgrTime(int dim)
 {
     return IntgrTime[dim];
 }
@@ -236,19 +236,19 @@ inline void StochasticForcing::copy_mask(int* target)
 	target[n] = mask[n];
 }
 
-inline void StochasticForcing::copy_SpectrumOdd(int dim, float* target)
+inline void StochasticForcing::copy_SpectrumOdd(int dim, Real* target)
 {
     for (int m = 0; m < NumNonZeroModes; m++) 
 	target[m] = SpectrumOdd[dim][m];
 }
 
-inline void StochasticForcing::copy_SpectrumEven(int dim, float* target)
+inline void StochasticForcing::copy_SpectrumEven(int dim, Real* target)
 {
     for (int m = 0; m < NumNonZeroModes; m++) 
 	target[m] = SpectrumEven[dim][m];
 }
 
-inline void StochasticForcing::copy_ExpandedSpectrum(int dim, float* target)
+inline void StochasticForcing::copy_ExpandedSpectrum(int dim, Real* target)
 {
     for (int n = 0, m = NumNonZeroModes-1; n < NumModes; n++) 
 	target[n] = mask[NumModes-1-n] ? SpectrumOdd[dim][m--] : 0.0;

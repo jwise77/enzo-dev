@@ -30,7 +30,7 @@
 int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions,
 			   region *ToRegion, int NumberOfToRegions,
 			   int TransposeOrder);
-int FastFourierTransform(float *buffer, int Rank, int DimensionReal[],
+int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[],
 			 int Dimension[], int direction, int type);
 void PrintMemoryUsage(const char *str);
  
@@ -43,12 +43,12 @@ int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
   /* Definitions. */
  
   int i, j, k, dim, size;
-  float x, DomainCellSize[MAX_DIMENSION];
+  Real x, DomainCellSize[MAX_DIMENSION];
 
   PrintMemoryUsage("Enter FFT");
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
-    DomainCellSize[dim] = (DomainRightEdge[dim]-DomainLeftEdge[dim])/float(DomainDim[dim]);
+    DomainCellSize[dim] = (DomainRightEdge[dim]-DomainLeftEdge[dim])/Real(DomainDim[dim]);
  
   /* -------------------------------------- */
   /* Generate a description striped along dim 0. */
@@ -56,7 +56,7 @@ int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
   region *strip0 = new region[NumberOfProcessors];
   for (i = 0, x = 0; i < NumberOfProcessors; i++) {
     strip0[i].StartIndex[0] = nint(x/(2.0*DomainCellSize[0]))*2;
-    x += (DomainRightEdge[0]-DomainLeftEdge[0])/float(NumberOfProcessors);
+    x += (DomainRightEdge[0]-DomainLeftEdge[0])/Real(NumberOfProcessors);
     strip0[i].RegionDim[0] = nint(x/(2.0*DomainCellSize[0]))*2 -
       strip0[i].StartIndex[0];
     for (dim = 1; dim < MAX_DIMENSION; dim++) {
@@ -75,7 +75,7 @@ int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
   for (i = 0, x = 0; i < NumberOfProcessors; i++) {
     strip1[i].StartIndex[LastIndex] = nint(x/DomainCellSize[LastIndex]);
     x += (DomainRightEdge[LastIndex] - DomainLeftEdge[LastIndex])/
-      float(NumberOfProcessors);
+      Real(NumberOfProcessors);
     strip1[i].RegionDim[LastIndex] = nint(x/DomainCellSize[LastIndex]) -
                                    strip1[i].StartIndex[LastIndex];
     for (dim = 0; dim < MAX_DIMENSION; dim++)

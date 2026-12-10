@@ -24,15 +24,15 @@
 
 /* function prototypes */
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
-int RadiationGetUnits(float *RadiationUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+int RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
 
 
 
-int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
+int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
 {
 
 //   if (debug)  printf("Entering gFLDProblem::Evolve routine\n");
@@ -53,9 +53,9 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // start MPI timer
 #ifdef USE_MPI
-  float stime = MPI_Wtime();
+  Real stime = MPI_Wtime();
 #else
-  float stime = 0.0;
+  Real stime = 0.0;
 #endif
 
   ////////////////////////////////////
@@ -63,7 +63,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // Set pointers to each variable (zero out fluid energy correction 
   // since that is not internal to Enzo)
-  float *RadiationEnergy = NULL;
+  Real *RadiationEnergy = NULL;
   int i;
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
     FluidEnergyCorrection[i] = 0.0;
@@ -95,12 +95,12 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   // "access" all chemical species (some will be NULL); this helps for 
   // problems in which we only do Hydrogen chemistry internally to this 
   // module, but Helium species are present.
-  float *nHI    = NULL;
-  float *nHII   = NULL;
-  float *nHeI   = NULL;
-  float *nHeII  = NULL;
-  float *nHeIII = NULL;
-  float *ne     = NULL;
+  Real *nHI    = NULL;
+  Real *nHII   = NULL;
+  Real *nHeI   = NULL;
+  Real *nHeII  = NULL;
+  Real *nHeIII = NULL;
+  Real *ne     = NULL;
   nHI    = ThisGrid->GridData->AccessHIDensity();
   nHII   = ThisGrid->GridData->AccessHIIDensity();
   nHeI   = ThisGrid->GridData->AccessHeIDensity();
@@ -129,18 +129,18 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   // if using external Emissivity field source, copy into extsrc
   if (StarMakerEmissivityField > 0) {
     // access external emissivity field 
-    float *EmissivitySource = ThisGrid->GridData->AccessEmissivity0();
+    Real *EmissivitySource = ThisGrid->GridData->AccessEmissivity0();
     if (EmissivitySource == NULL) 
       ENZO_FAIL("gFLDProblem Evolve: could not access emissivity field");
     // access radiation source array 
-    float *RadSrc = extsrc->GetData(0);
+    Real *RadSrc = extsrc->GetData(0);
     if (RadSrc == NULL) 
       ENZO_FAIL("gFLDProblem Evolve: could not access Radiaton source");
     // copy data
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
       RadSrc[i] = EmissivitySource[i];
 
-    float srcNorm = extsrc->rmsnorm_component(0);
+    Real srcNorm = extsrc->rmsnorm_component(0);
     if (debug)
       enzo::print("gFLDProblem_Evolve: ||Emissivity||_rms = {:g}\n", srcNorm);
   }
@@ -149,7 +149,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // adjust chemical species HI, HeI, HeII to correspond to rho (since 
   // rho and ni are advected differently in hydro solver for some reason)
-  float rhochem;
+  Real rhochem;
   // Hydrogen chemistry 
   if (Nchem > 0) {
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++) {
@@ -191,7 +191,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // get internal Enzo units (old time step)
   DenUnits = LenUnits = TempUnits = TimeUnits = VelUnits = MassUnits = 1.0;
-  float RadUnits;
+  Real RadUnits;
   if (GetUnits(&DenUnits, &LenUnits, &TempUnits, 
 	       &TimeUnits, &VelUnits, &MassUnits, told) == FAIL) 
     ENZO_FAIL("Error in GetUnits.");
@@ -229,8 +229,8 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
     ENZO_FAIL("gFLDProblem Evolve: vector exchange_start error");
 
   // output typical/maximum values
-  float UTypVals[Nchem+2];
-  float UMaxVals[Nchem+2];
+  Real UTypVals[Nchem+2];
+  Real UMaxVals[Nchem+2];
   UTypVals[0] = U0->rmsnorm_component(0);
   UMaxVals[0] = U0->infnorm_component(0);
   for (ns=1; ns<=Nchem; ns++) {
@@ -240,7 +240,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   //    set fluid energy correction "typical" value (since ec0=0)
   UTypVals[1] = 0.0;  UMaxVals[1] = 0.0;
-  float dtmp;
+  Real dtmp;
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++) {
     UTypVals[1] += eh[i]*eh[i];
     UMaxVals[1] = max(UMaxVals[1],eh[i]*eh[i]);
@@ -248,7 +248,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   UTypVals[1] = sqrt(UTypVals[1]/ArrDims[0]/ArrDims[1]/ArrDims[2]);
   UMaxVals[1] = sqrt(UMaxVals[1]);
 #ifdef USE_MPI
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   MPI_Arg one = 1;
   MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   UMaxVals[1] = dtmp;
@@ -354,8 +354,8 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   }
   // get Newton solver diagnostics
   int NewtIts = INSolve->GetNonlinearIterations();
-  float FStep = INSolve->GetLinesearchStepsize();
-  float FRes = INSolve->GetNonlinearResidual();
+  Real FStep = INSolve->GetLinesearchStepsize();
+  Real FRes = INSolve->GetNonlinearResidual();
   if (FRes > newt_tol) {
     this->Dump(sol);
     ENZO_FAIL("ERROR: non-convergent Newton method!");
@@ -366,30 +366,30 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   // Problem Cleanup and Preparation for Next Call Phase
 
   // update the radiation time step size for next time step
-  float RadDt = this->ComputeTimeStep(U0,sol,NewtIts,FStep,FRes);
+  Real RadDt = this->ComputeTimeStep(U0,sol,NewtIts,FStep,FRes);
   if (RadDt != huge_number)
     ThisGrid->GridData->SetMaxRadiationDt(RadDt);
 
 
   // enforce a solution floor on radiation, number densities
   //   first determine minimum floating-point roundoff
-  float epsilon=1.0;
+  Real epsilon=1.0;
   while (epsilon*0.25 > 0.0)  epsilon*=0.5;   // smallest representable number
-  float epsilon2=0.0;
+  Real epsilon2=0.0;
   //   enforce minimum values on solution (not yet copied into Enzo data)
-  float *sol_Er = sol->GetData(0);
+  Real *sol_Er = sol->GetData(0);
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
     sol_Er[i] = max(sol_Er[i],epsilon);
   if (Nchem > 0) {
-    float *sol_HI = sol->GetData(2);
+    Real *sol_HI = sol->GetData(2);
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
       sol_HI[i] = min(max(sol_HI[i],epsilon2),rho[i]*HFrac);
   }
   if (Nchem > 1) {
-    float *sol_HeI = sol->GetData(3);
+    Real *sol_HeI = sol->GetData(3);
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
       sol_HeI[i] = max(sol_HeI[i],epsilon2);
-    float *sol_HeII = sol->GetData(4);
+    Real *sol_HeII = sol->GetData(4);
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
       sol_HeII[i] = max(sol_HeII[i],epsilon2);
   }
@@ -405,11 +405,11 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
   U0->copy(sol);
 
   //   Add fluid correction to fluid energy field (with floor)
-  float *eh_tot = ThisGrid->GridData->AccessTotalEnergy();
+  Real *eh_tot = ThisGrid->GridData->AccessTotalEnergy();
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
     eh_tot[i] = max(eh_tot[i]+FluidEnergyCorrection[i],tiny_number);
   if (DualEnergyFormalism) {
-    float *eh_gas = ThisGrid->GridData->AccessGasEnergy();
+    Real *eh_gas = ThisGrid->GridData->AccessGasEnergy();
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
       eh_gas[i] = max(eh_gas[i]+FluidEnergyCorrection[i],tiny_number);
   }
@@ -441,9 +441,9 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, float deltat)
 
   // stop MPI timer, add to cumulative clock, output to stdout
 #ifdef USE_MPI
-  float ftime = MPI_Wtime();
+  Real ftime = MPI_Wtime();
 #else
-  float ftime = 0.0;
+  Real ftime = 0.0;
 #endif
   RTtime += ftime-stime;
   if (debug)  enzo::print("RadHydro cumulative wall time = {:g}\n", RTtime);

@@ -11,10 +11,8 @@
 /
 ************************************************************************/
 #pragma push_macro("int")
-#pragma push_macro("float")
 #pragma push_macro("min")
 #pragma push_macro("max")
 #undef int
-#undef float
 #undef min
 #undef max

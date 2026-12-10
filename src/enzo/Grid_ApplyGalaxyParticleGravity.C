@@ -36,7 +36,7 @@ int grid::ApplyGalaxyParticleGravity(ActiveParticleType** ThisParticle){
   /* Check whether the cube that circumscribes the accretion zone intersects with this grid */
 
    FLOAT *ParticlePosition = (*ThisParticle)->ReturnPosition();
-   float rad = static_cast<ActiveParticleType_GalaxyParticle*>(*ThisParticle)->Radius;
+   Real rad = static_cast<ActiveParticleType_GalaxyParticle*>(*ThisParticle)->Radius;
    
    if ((GridLeftEdge[0] > ParticlePosition[0]+rad) || (GridRightEdge[0] < ParticlePosition[0]-rad) ||
        (GridLeftEdge[1] > ParticlePosition[1]+rad) || (GridRightEdge[1] < ParticlePosition[1]-rad) ||
@@ -45,9 +45,9 @@ int grid::ApplyGalaxyParticleGravity(ActiveParticleType** ThisParticle){
 
   
   int i, j, k, index;
-  float rad2dx, dist2;
-  float dx = float(this->CellWidth[0][0]);
-  float max_gmf = 0.;
+  Real rad2dx, dist2;
+  Real dx = Real(this->CellWidth[0][0]);
+  Real max_gmf = 0.;
   FLOAT xx, yy, zz;
 
   int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
@@ -87,12 +87,12 @@ int grid::ApplyGalaxyParticleGravity(ActiveParticleType** ThisParticle){
     // We actually need the distance from a cell to the particle, so these
     // heavy loops are required.
     for (k = 0; k < GravitatingMassFieldDimension[0]; k++) {
-      zz = this->GravitatingMassFieldLeftEdge[2] + (float(k) + 0.5)*this->CellWidth[2][k];
+      zz = this->GravitatingMassFieldLeftEdge[2] + (Real(k) + 0.5)*this->CellWidth[2][k];
       for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
-        yy = this->GravitatingMassFieldLeftEdge[1] + (float(j) + 0.5)*this->CellWidth[1][j];
+        yy = this->GravitatingMassFieldLeftEdge[1] + (Real(j) + 0.5)*this->CellWidth[1][j];
         index = GRIDINDEX_NOGHOST(0, j, k);
         for (i = 0; i < this->GravitatingMassFieldDimension[0]; i++, index++) {
-          xx = this->GravitatingMassFieldLeftEdge[0] + (float(i) + 0.5)*this->CellWidth[0][i];
+          xx = this->GravitatingMassFieldLeftEdge[0] + (Real(i) + 0.5)*this->CellWidth[0][i];
           // Don't need to consider periodicity because this grid is contiguous.
           dist2 = ((xx - ParticlePosition[0]) * (xx - ParticlePosition[0]) + 
                    (yy - ParticlePosition[1]) * (yy - ParticlePosition[1]) + 

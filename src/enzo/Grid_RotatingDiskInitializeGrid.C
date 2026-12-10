@@ -29,29 +29,29 @@
 
 /* External routines */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
 
 /* Internal routines */
 
-float gas_velocity(FLOAT r, FLOAT cdensity, 
+Real gas_velocity(FLOAT r, FLOAT cdensity, 
 		  FLOAT totaldmmass, FLOAT rs, FLOAT hs, 
 		  FLOAT dmc, FLOAT router);
 	     
-float average_density(FLOAT r, float cdensity, float rs, float hs, 
+Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, 
 		      FLOAT cellwidth, FLOAT xpos, FLOAT ypos, FLOAT zpos);
 
 
-int grid::RotatingDiskInitializeGrid(float RDScaleRadius,
-				     float RDScaleHeight, 
-				     float RDTemperature,
-				     float RDDMConcentration, 
-				     float RDTotalDMMass,
-				     float RDCentralDensity,
-				     float RDOuterRadius)
+int grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
+				     Real RDScaleHeight, 
+				     Real RDTemperature,
+				     Real RDDMConcentration, 
+				     Real RDTotalDMMass,
+				     Real RDCentralDensity,
+				     Real RDOuterRadius)
 {
 
   
@@ -73,7 +73,7 @@ int grid::RotatingDiskInitializeGrid(float RDScaleRadius,
 
    /* Set various units. */
 
-   float DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
+   Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
    double MassUnits;
    
    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -193,7 +193,7 @@ int grid::RotatingDiskInitializeGrid(float RDScaleRadius,
 }
 
 
-float average_density(FLOAT r, float cdensity, float rs, float hs, 
+Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, 
 	     FLOAT cellwidth, FLOAT xpos, FLOAT ypos, FLOAT zpos)
 {
 	// routine to return the average gas density in a grid cell
@@ -220,7 +220,7 @@ float average_density(FLOAT r, float cdensity, float rs, float hs,
 	
 }
 
-float gas_velocity(FLOAT radius, FLOAT cdensity, FLOAT totaldmmass, FLOAT rscale, 
+Real gas_velocity(FLOAT radius, FLOAT cdensity, FLOAT totaldmmass, FLOAT rscale, 
 		   FLOAT hscale, FLOAT DMC, FLOAT router)
 {
 
@@ -236,7 +236,7 @@ float gas_velocity(FLOAT radius, FLOAT cdensity, FLOAT totaldmmass, FLOAT rscale
 
   // units 
 	
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
     TemperatureUnits=1, time1=0.0;
   double MassUnits=1;
   

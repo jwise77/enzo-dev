@@ -372,7 +372,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
  
       /* copy active region into whole grid */
  
-      BaryonField[field] = new float[size];
+      BaryonField[field] = new Real[size];
  
       for (i = 0; i < size; i++)
 	BaryonField[field][i] = 0;
@@ -382,7 +382,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 	  for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
 	    BaryonField[field][i + j*GridDimension[0] +
 			       k*GridDimension[0]*GridDimension[1]] =
-	      float(temp[(i-GridStartIndex[0])                         +
+	      Real(temp[(i-GridStartIndex[0])                         +
 	                 (j-GridStartIndex[1])*ActiveDim[0]            +
 	                 (k-GridStartIndex[2])*ActiveDim[0]*ActiveDim[1] ]);
  
@@ -530,7 +530,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
       h5_status = H5Dclose(dset_id);
       if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
       
-      MagneticField[field] = new float[MagneticSize[field]];
+      MagneticField[field] = new Real[MagneticSize[field]];
       if( MagneticField[field] == NULL )
 	ENZO_FAIL("ReadGridHDF5: Not enough memory! Lost it on the MagneticField read.");
       for( i=0;i<MagneticSize[field]; i++) MagneticField[field][i] = 0.0;
@@ -540,7 +540,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 	    {
 	      MagneticField[field][i + j*MagneticDims[field][0] + 
 				   k*MagneticDims[field][0]*MagneticDims[field][1]] =
-		float( MHDtmp[(i-MHDStartIndex[field][0])+
+		Real( MHDtmp[(i-MHDStartIndex[field][0])+
 			      (j-MHDStartIndex[field][1])*MHDActive[0]+
 			      (k-MHDStartIndex[field][2])*MHDActive[0]*MHDActive[1] ] );
 	    }
@@ -550,7 +550,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     if( this->CenterMagneticField() == FAIL )
       ENZO_FAIL("error with CenterMagneticField , second call");
     for(field=0;field<3;field++)
-      ElectricField[field] = new float[ElectricSize[field]];
+      ElectricField[field] = new Real[ElectricSize[field]];
 
     }//processor
   }
@@ -720,7 +720,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
       if( h5_status == h5_error ){ENZO_FAIL("Error in IO");}
  
       for (i = 0; i < NumberOfParticles; i++)
-	ParticleVelocity[dim][i] = float(temp[i]);
+	ParticleVelocity[dim][i] = Real(temp[i]);
     }
  
  
@@ -749,7 +749,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     if( h5_status == h5_error ){ENZO_FAIL("Error in IO");}
  
     for (i = 0; i < NumberOfParticles; i++)
-      ParticleMass[i] = float(temp[i]);
+      ParticleMass[i] = Real(temp[i]);
  
     /* Read ParticleNumber into temporary buffer and Copy to ParticleNumber. */
  
@@ -844,7 +844,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     /* Read ParticleAttributes. */
     if (AddParticleAttributes) {
       for (j = 0; j < NumberOfParticleAttributes; j++) {
-	ParticleAttribute[j] = new float[NumberOfParticles];
+	ParticleAttribute[j] = new Real[NumberOfParticles];
 	for (i=0; i < NumberOfParticles; i++)
 	  ParticleAttribute[j][i] = 0;
       }
@@ -882,12 +882,12 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
       if( h5_status == h5_error ){ENZO_FAIL("Error in IO");}
  
       for (i = 0; i < NumberOfParticles; i++)
-	ParticleAttribute[j][i] = float(temp[i]);
+	ParticleAttribute[j][i] = Real(temp[i]);
 
       } // ENDIF dset_id != h5_error
       else {
 	
-	ParticleAttribute[j] = new float[NumberOfParticles];
+	ParticleAttribute[j] = new Real[NumberOfParticles];
 	for (i=0; i < NumberOfParticles; i++)
 	  ParticleAttribute[j][i] = 0;
 

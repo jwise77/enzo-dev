@@ -23,7 +23,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-bool Star::ApplyFeedbackTrue(float dt)
+bool Star::ApplyFeedbackTrue(Real dt)
 {
 
   bool result = true;

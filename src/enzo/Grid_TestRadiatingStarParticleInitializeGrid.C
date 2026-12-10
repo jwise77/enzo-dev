@@ -28,22 +28,22 @@
 #include "PhotonPackage.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
-int grid::TestRadiatingStarParticleInitializeGrid(float TestStarParticleStarMass, 
-					 float *Initialdt,
+int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, 
+					 Real *Initialdt,
 					 FLOAT TestStarParticleStarVelocity[],
 					 FLOAT TestStarParticleStarPosition[],
-           float TestStarParticleDensity,
-           float TestStarParticleEnergy,
-           float TestStarParticleVelocity[])
+           Real TestStarParticleDensity,
+           Real TestStarParticleEnergy,
+           Real TestStarParticleVelocity[])
 {
   /* declarations */
 
-  float CentralMass = 1.0;
+  Real CentralMass = 1.0;
   int dim, i, size;
 
   int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
@@ -55,7 +55,7 @@ int grid::TestRadiatingStarParticleInitializeGrid(float TestStarParticleStarMass
       RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
 
 
-  float *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL, *Temperature_field = NULL;
+  Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL, *Temperature_field = NULL;
 
    /* create fields */
 
@@ -129,7 +129,7 @@ int grid::TestRadiatingStarParticleInitializeGrid(float TestStarParticleStarMass
 
   /* Get Units. */
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
     VelocityUnits = 1, TimeUnits = 1, mu = 0.6, mu_data;
   double MassUnits = 1;
   

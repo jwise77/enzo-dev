@@ -19,7 +19,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::FindMinimumParticleMass(float &min_mass, int level)
+int grid::FindMinimumParticleMass(Real &min_mass, int level)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -31,10 +31,10 @@ int grid::FindMinimumParticleMass(float &min_mass, int level)
   /* Don't consider anything under this mass (most likely for disabled
      particles) */
 
-  const float threshold = 1e-10;
+  const Real threshold = 1e-10;
 
   int i;
-  float MassFactor = pow(8.0, -level);
+  Real MassFactor = pow(8.0, -level);
 
   if (NumberOfParticleAttributes == 0) {
     for (i = 0; i < NumberOfParticles; i++)

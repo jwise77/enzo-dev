@@ -26,26 +26,26 @@ class Star
  private:
   grid		*CurrentGrid;
   FLOAT	 pos[MAX_DIMENSION];
-  float		 vel[MAX_DIMENSION];
-  float		 delta_vel[MAX_DIMENSION];
+  Real		 vel[MAX_DIMENSION];
+  Real		 delta_vel[MAX_DIMENSION];
   int		 naccretions;
-  float		*accretion_rate;	// prescribed Mdot(t) [Msun / s]
-  float          last_accretion_rate;
+  Real		*accretion_rate;	// prescribed Mdot(t) [Msun / s]
+  Real          last_accretion_rate;
   FLOAT	*accretion_time;	// corresponding time for Mdot(t)
   double       	 Mass;		// Msun
   double       	 FinalMass;	// Msun
-  float		 DeltaMass;	// Msun (to be added to ParticleMass[])
-  float		 BirthTime;
-  float		 LifeTime;
-  float          Metallicity;
-  float          deltaZ;
+  Real		 DeltaMass;	// Msun (to be added to ParticleMass[])
+  Real		 BirthTime;
+  Real		 LifeTime;
+  Real          Metallicity;
+  Real          deltaZ;
   int		 FeedbackFlag;
   PINT		 Identifier;
   int		 level;
   int		 GridID;
   bool           AddedEmissivity;
   star_type	 type;
-  float          accreted_angmom[MAX_DIMENSION];  // used for MBH_JETS feedback
+  Real          accreted_angmom[MAX_DIMENSION];  // used for MBH_JETS feedback
   double         NotEjectedMass;                  // Msun, used for MBH_JETS feedback
 
   friend class grid;
@@ -74,12 +74,12 @@ public:
   star_type ReturnType(void) { return type; };
   int   ReturnID(void) { return Identifier; };
   double ReturnMass(void) { return Mass; };
-  float ReturnBirthTime(void) { return BirthTime; };
+  Real ReturnBirthTime(void) { return BirthTime; };
   double ReturnFinalMass(void) { return FinalMass; };
   void  AssignFinalMass(double value) { FinalMass = value; };
-  float ReturnAge(void) { return ( Time - BirthTime ); };
-  float ReturnLifetime(void) { return LifeTime; };
-  float ReturnBirthtime(void) { return BirthTime; };
+  Real ReturnAge(void) { return ( Time - BirthTime ); };
+  Real ReturnLifetime(void) { return LifeTime; };
+  Real ReturnBirthtime(void) { return BirthTime; };
   int   ReturnLevel(void) { return level; };
   void  ReduceLevel(void) { level--; };
   void  IncreaseLevel(void) { level++; };
@@ -93,7 +93,7 @@ public:
   void  AddMass(double dM) { Mass += dM; };
   bool  HasAccretion(void) { return (DeltaMass > 0); };
   void  ResetAccretion(void) { DeltaMass = 0.0; };
-  void  SetAccretionMass(const float value) { DeltaMass = value; };
+  void  SetAccretionMass(const Real value) { DeltaMass = value; };
   void  ResetNotEjectedMass(void) { NotEjectedMass = 0.0; };
   double ReturnNotEjectedMass(void) { return NotEjectedMass; };
   void  ResetAccretionPointers(void) 
@@ -103,15 +103,15 @@ public:
   bool  ReturnEmissivityFlag(void) { return AddedEmissivity; };
   void  AddEmissivityFlag(void) { this->AddedEmissivity = true; };
   FLOAT *ReturnPosition(void) { return pos; }
-  float *ReturnVelocity(void) { return vel; }
-  float *ReturnAccretedAngularMomentum(void) { return accreted_angmom; }
-  float ReturnLastAccretionRate(void) { return last_accretion_rate; }
-  void  MultiplyAccretionRate(float &RecalibrateAccretingMassRatio);
+  Real *ReturnVelocity(void) { return vel; }
+  Real *ReturnAccretedAngularMomentum(void) { return accreted_angmom; }
+  Real ReturnLastAccretionRate(void) { return last_accretion_rate; }
+  void  MultiplyAccretionRate(Real &RecalibrateAccretingMassRatio);
   void	ConvertAllMassesToSolar(void);
   void	ConvertMassToSolar(void);
-  int   CalculateMassAccretion(float &BondiRadius, float &density);
-  float CalculateMassLoss(const float dt);
-  int   ComputePhotonRates(const float TimeUnits, int &nbins, float E[], double Q[]);
+  int   CalculateMassAccretion(Real &BondiRadius, Real &density);
+  Real CalculateMassLoss(const Real dt);
+  int   ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[]);
   int	SetFeedbackFlag(FLOAT Time);
   void  SetFeedbackFlag(int flag);
 #ifdef LARGE_INTS
@@ -126,12 +126,12 @@ public:
   bool  Mergable(Star *a);
   bool	MergableMBH(Star a);
   bool  MergableMBH(Star *a);
-  float Separation(Star a);
-  float Separation(Star *a);
-  float Separation2(Star a);
-  float Separation2(Star *a);
-  float RelativeVelocity2(Star a);
-  float RelativeVelocity2(Star *a);
+  Real Separation(Star a);
+  Real Separation(Star *a);
+  Real Separation2(Star a);
+  Real Separation2(Star *a);
+  Real RelativeVelocity2(Star a);
+  Real RelativeVelocity2(Star *a);
   void  UpdatePositionVelocity(void);
   void	CopyFromParticle(grid *_grid, int _id, int _level);
   void	AssignAccretedAngularMomentum(void);
@@ -142,35 +142,35 @@ public:
   bool  IsARadiationSource(FLOAT Time);
   int   DeleteParticle(LevelHierarchyEntry *LevelArray[]);
   int   DisableParticle(LevelHierarchyEntry *LevelArray[]);
-  void  ActivateNewStar(FLOAT Time, float Timestep);
-  bool  ApplyFeedbackTrue(float dt);
+  void  ActivateNewStar(FLOAT Time, Real Timestep);
+  bool  ApplyFeedbackTrue(Real dt);
   int   HitEndpoint(FLOAT Time);
   void  PrintInfo(void);
 
-  void  CalculateFeedbackParameters(float &Radius, 
-				    float RootCellWidth, float SNe_dt, 
+  void  CalculateFeedbackParameters(Real &Radius, 
+				    Real RootCellWidth, Real SNe_dt, 
 				    double &EjectaDensity,
 				    double &EjectaThermalEnergy,
 				    double &EjectaMetalDensity,
-				    float DensityUnits, float LengthUnits, 
-				    float TemperatureUnits, float TimeUnits,
-				    float VelocityUnits, float dtForThisStar,
+				    Real DensityUnits, Real LengthUnits, 
+				    Real TemperatureUnits, Real TimeUnits,
+				    Real VelocityUnits, Real dtForThisStar,
 				    FLOAT Time, bool &SphereCheck);
-  int RemoveMassFromStarAfterFeedback(float &Radius, double &EjectaDensity, 
-				      float DensityUnits, float LengthUnits,
+  int RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, 
+				      Real DensityUnits, Real LengthUnits,
 				      int &CellsModified);
 
   int FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
-			 float &Radius, double &EjectaDensity, double &EjectaThermalEnergy,
+			 Real &Radius, double &EjectaDensity, double &EjectaThermalEnergy,
 			 int &SphereContained, int &SkipMassRemoval,
-			 float DensityUnits, float LengthUnits, 
-			 float TemperatureUnits, float TimeUnits,
-			 float VelocityUnits, FLOAT Time,
+			 Real DensityUnits, Real LengthUnits, 
+			 Real TemperatureUnits, Real TimeUnits,
+			 Real VelocityUnits, FLOAT Time,
 			 bool &MarkedSubgrids);
 
   int SphereContained(LevelHierarchyEntry *LevelArray[], int level, 
-		      float Radius);
-  int AssignFinalMassFromIMF(float TimeUnits);
+		      Real Radius);
+  int AssignFinalMassFromIMF(Real TimeUnits);
 
 #ifdef TRANSFER
   RadiationSourceEntry* RadiationSourceInitialize(void);

@@ -26,13 +26,13 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int grid::GetEnclosedMass(Star *star, float radius, float &mass,
-			  float &metallicity, float &coldgas_mass, 
-			  float AvgVelocity[])
+int grid::GetEnclosedMass(Star *star, Real radius, Real &mass,
+			  Real &metallicity, Real &coldgas_mass, 
+			  Real AvgVelocity[])
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -58,15 +58,15 @@ int grid::GetEnclosedMass(Star *star, float radius, float &mass,
 
   /* Set the units. */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, 
     TimeUnits, VelocityUnits;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
 	   &VelocityUnits, Time);
 
-  float CellWidthTemp = float(CellWidth[0][0]);
+  Real CellWidthTemp = Real(CellWidth[0][0]);
 
-  float MassConversion = (float) (double(LengthUnits*CellWidthTemp) *
+  Real MassConversion = (Real) (double(LengthUnits*CellWidthTemp) *
 				  double(LengthUnits*CellWidthTemp) *
 				  double(LengthUnits*CellWidthTemp) *
 				  double(DensityUnits) / SolarMass);
@@ -104,16 +104,16 @@ int grid::GetEnclosedMass(Star *star, float radius, float &mass,
 
   // Cold gas temperature threshold = 10^4 for no H2 cooling and 10^3
   // with H2 cooling
-  float ColdTemperature = (MultiSpecies > 1) ? 1e3 : 1e4;
+  Real ColdTemperature = (MultiSpecies > 1) ? 1e3 : 1e4;
  
-  float *ThresholdField = NULL;
-  float ColdThreshold;
+  Real *ThresholdField = NULL;
+  Real ColdThreshold;
   if (DualEnergyFormalism) {
     ColdThreshold = ColdTemperature / (TemperatureUnits * (Gamma-1.0) * 0.6);
     ThresholdField = BaryonField[GENum];
   } else {
     ColdThreshold = ColdTemperature;
-    ThresholdField = new float[size];  // i.e. temperature
+    ThresholdField = new Real[size];  // i.e. temperature
     this->ComputeTemperatureField(ThresholdField);
   }
 
@@ -121,7 +121,7 @@ int grid::GetEnclosedMass(Star *star, float radius, float &mass,
 
 
   FLOAT delx, dely, delz;
-  float gasmass, dr2, radius2 = radius*radius;
+  Real gasmass, dr2, radius2 = radius*radius;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - star->pos[2];
@@ -174,9 +174,9 @@ int grid::GetEnclosedMass(Star *star, float radius, float &mass,
 
 // GetEnclosedMass when not using Star object - Ji-hoon Kim, Jan, 2010
 
-int grid::GetEnclosedMass(FLOAT star_pos[], float radius, float &mass,
-			  float &metallicity, float &coldgas_mass, 
-			  float AvgVelocity[], float &OneOverRSquaredSum)
+int grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass,
+			  Real &metallicity, Real &coldgas_mass, 
+			  Real AvgVelocity[], Real &OneOverRSquaredSum)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -202,15 +202,15 @@ int grid::GetEnclosedMass(FLOAT star_pos[], float radius, float &mass,
 
   /* Set the units. */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, 
     TimeUnits, VelocityUnits;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
 	   &VelocityUnits, Time);
 
-  float CellWidthTemp = float(CellWidth[0][0]);
+  Real CellWidthTemp = Real(CellWidth[0][0]);
 
-  float MassConversion = (float) (double(LengthUnits*CellWidthTemp) *
+  Real MassConversion = (Real) (double(LengthUnits*CellWidthTemp) *
 				  double(LengthUnits*CellWidthTemp) *
 				  double(LengthUnits*CellWidthTemp) *
 				  double(DensityUnits) / SolarMass);
@@ -245,16 +245,16 @@ int grid::GetEnclosedMass(FLOAT star_pos[], float radius, float &mass,
 
   // Cold gas temperature threshold = 10^4 for no H2 cooling and 10^3
   // with H2 cooling
-  float ColdTemperature = (MultiSpecies > 1) ? 1e3 : 1e4;
+  Real ColdTemperature = (MultiSpecies > 1) ? 1e3 : 1e4;
  
-  float *ThresholdField = NULL;
-  float ColdThreshold;
+  Real *ThresholdField = NULL;
+  Real ColdThreshold;
   if (DualEnergyFormalism) {
     ColdThreshold = ColdTemperature / (TemperatureUnits * (Gamma-1.0) * 0.6);
     ThresholdField = BaryonField[GENum];
   } else {
     ColdThreshold = ColdTemperature;
-    ThresholdField = new float[size];  // i.e. temperature
+    ThresholdField = new Real[size];  // i.e. temperature
     this->ComputeTemperatureField(ThresholdField);
   }
 
@@ -262,7 +262,7 @@ int grid::GetEnclosedMass(FLOAT star_pos[], float radius, float &mass,
 
 
   FLOAT delx, dely, delz;
-  float gasmass, dr2, radius2 = radius*radius;
+  Real gasmass, dr2, radius2 = radius*radius;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - star_pos[2];

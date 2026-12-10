@@ -52,31 +52,31 @@
 /* function prototypes */
 int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
 
-int  GetUnits(float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int star_maker9(int *nx, int *ny, int *nz, int *size, float *d, float *te, float *ge, 
-		float *u, float *v, float *w, float *bx, float *by, float *bz,
-		float *dt, float *r, float *dx, FLOAT *t, 
-		float *z, int *procnum, float *d1, float *x1, float *v1, 
-		float *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, 
+int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, 
+		Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz,
+		Real *dt, Real *r, Real *dx, FLOAT *t, 
+		Real *z, int *procnum, Real *d1, Real *x1, Real *v1, 
+		Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, 
 		FLOAT *zstart, int *ibuff, int *imethod, int *idual,
-		float *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, 
-		FLOAT *zp, float *up, float *vp, float *wp, float *mp, 
-		float *tcp, float *tdp, float *dm, 
+		Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, 
+		FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, 
+		Real *tcp, Real *tdp, Real *dm, 
 		int *type, int *npold, FLOAT *xpold, 
-		FLOAT *ypold, FLOAT *zpold, float *upold, float *vpold, 
-		float *wpold, float *mpold, float *tcpold, float *tdpold, float *dmold,
-		float *nx_jet, float *ny_jet, float *nz_jet,
-		int *typeold, PINT *idold, int *ctype, float *jlrefine, 
-		float *temp, float *gamma, float *mu, int *nproc, int *nstar)
+		FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, 
+		Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, Real *dmold,
+		Real *nx_jet, Real *ny_jet, Real *nz_jet,
+		int *typeold, PINT *idold, int *ctype, Real *jlrefine, 
+		Real *temp, Real *gamma, Real *mu, int *nproc, int *nstar)
 {
 
   int i, j, k, index, ii, n, cc, nsinks;
   int           xo, yo, zo;
 #define MAX_SUPERCELL_NUMBER 1000
-  float densthresh, ugrid, vgrid, wgrid;
+  Real densthresh, ugrid, vgrid, wgrid;
   double	jeansthresh = 0.0, jlsquared = 0.0, dx2, dist2, total_density, nearestdx2;
   FLOAT		xpos, ypos, zpos, delx, dely, delz;
   double umass = (*d1)*POW(*x1,3)/SolarMass;
@@ -135,9 +135,9 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
 	    if (r[index] == 0 && (d[index] > densthresh ||
 				  (*jlrefine > 0 && dx2 > jeansthresh))) {
 	      //printf("star_maker9: density above thresh-hold - will now make a new star?!\n");
-	      xpos = *xstart + ((float) i - 0.5)*(*dx);
-	      ypos = *ystart + ((float) j - 0.5)*(*dx);
-	      zpos = *zstart + ((float) k - 0.5)*(*dx);
+	      xpos = *xstart + ((Real) i - 0.5)*(*dx);
+	      ypos = *ystart + ((Real) j - 0.5)*(*dx);
+	      zpos = *zstart + ((Real) k - 0.5)*(*dx);
 
 	      nearestdx2 = 1e20;
 	      //float BigStarSeparation = (*x1)/4;
@@ -229,7 +229,7 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, float *d, float *te, float
 
 		  /* Set creation time */
 	      
-		  tcp[ii] = (float) *t;
+		  tcp[ii] = (Real) *t;
 		  tdp[ii] = 1.0e20;
 		  dm[ii]  = 0.0; //adddens*POW(*dx,3);
 

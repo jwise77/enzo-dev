@@ -32,22 +32,22 @@
  
 int FindField(int f, int farray[], int n);
 extern "C" void FORTRAN_NAME(interpolate)
-                             (int *rank, float *pfield, int pdim[],
+                             (int *rank, Real *pfield, int pdim[],
 			      int pis[], int pie[], int r[],
-			      float *field, int dim[], int is[], float *work,
+			      Real *field, int dim[], int is[], Real *work,
 			      interpolation_type *imethod, int *posflag,
 			      int *ierror);
-extern "C" void FORTRAN_NAME(copy3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
 				     int *sdim1, int *sdim2, int *sdim3,
 				     int *ddim1, int *ddim2, int *ddim3,
 				     int *sstart1, int *sstart2, int *sstart3,
 				     int *dstart1, int *dstart2, int *dstart3);
-extern "C" void FORTRAN_NAME(mult3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest,
 				     int *sdim1, int *sdim2, int *sdim3,
 				     int *ddim1, int *ddim2, int *ddim3,
 				     int *sstart1, int *sstart2, int *sstart3,
 				     int *dstart1, int *dstart2, int *dstart3);
-extern "C" void FORTRAN_NAME(div3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest,
 				    int *sdim1, int *sdim2, int *sdim3,
 				    int *ddim1, int *ddim2, int *ddim3,
 				    int *sstart1, int *sstart2, int *sstart3,
@@ -55,8 +55,8 @@ extern "C" void FORTRAN_NAME(div3d)(float *source, float *dest,
                                     int *rstart1, int *rstart2, int *rstart3,
                                     int *rend1, int *rend2, int *rend3);
 extern "C" void FORTRAN_NAME(combine3d)(
-               float *source1, float *weight1, float *source2, float *weight2,
-	       float *dest, int *sdim1, int *sdim2, int *sdim3,
+               Real *source1, Real *weight1, Real *source2, Real *weight2,
+	       Real *dest, int *sdim1, int *sdim2, int *sdim3,
 	       int *ddim1, int *ddim2, int *ddim3,
 	       int *sstart1, int *sstart2, int *sstart3,
 	       int *dstart1, int *dstart2, int *dstart3,
@@ -86,7 +86,7 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
   int ParentDim[MAX_DIMENSION];
   int ParentTempSize, WorkSize, TempSize, GridSize, Zero = 0;
   int dim, interp_error;
-  float *TemporaryField, *Work, *ParentTemp;
+  Real *TemporaryField, *Work, *ParentTemp;
 
   interp_error = FALSE;
 
@@ -209,9 +209,9 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
  
   /* Allocate temporary space. */
  
-  TemporaryField = new float[TempSize];
-  Work           = new float[WorkSize];
-  ParentTemp     = new float[ParentTempSize];
+  TemporaryField = new Real[TempSize];
+  Work           = new Real[WorkSize];
+  ParentTemp     = new Real[ParentTempSize];
  
   /* Copy just the required section from the parent fields to the
      temp space. */
@@ -241,7 +241,7 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
   /* Copy needed portion of temp field to current grid. */
  
   if (BaryonField[Field] == NULL)
-    BaryonField[Field] = new float[GridSize];
+    BaryonField[Field] = new Real[GridSize];
   if (BaryonField[Field] == NULL)
     ENZO_FAIL("malloc error (out of memory?)");
 

@@ -20,8 +20,8 @@ extern int NumberOfGhostZones;
 
 double Gaussian(double cs); 
 
- void Turbulence_Generator(float **vel, int dim0, int dim1, int dim2, int ind,  
-			   float kmin, float kmax, float dk,
+ void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind,  
+			   Real kmin, Real kmax, Real dk,
 			   FLOAT **LeftEdge, FLOAT **CellWidth, int seed)
    /* 
       vel[3][ActiveSize]
@@ -51,7 +51,7 @@ double Gaussian(double cs);
    double phix, phiy, phiz, Ax, Ay, Az, AA, Ak0;
    double pi = 4.0*atan(1.0);
    double k_wave;
-   float kx, ky, kz, k2;
+   Real kx, ky, kz, k2;
    for (kz = 0; kz <= kmax; kz+=dk) {
      enzo::print("kz={:g}\n", kz);
      for (ky = 0; ky <= kmax; ky+=dk) {

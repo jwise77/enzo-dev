@@ -35,7 +35,7 @@
 
 
 RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS);
-FLOAT FindCrossSection(int type, float energy);
+FLOAT FindCrossSection(int type, Real energy);
 
 int grid::Shine(RadiationSourceEntry *RadiationSource)
 {
@@ -43,7 +43,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  const float EnergyThresholds[] = {13.6, 24.6, 54.4, 100.0}; //Only used for determining HI,HeI,HeII
+  const Real EnergyThresholds[] = {13.6, 24.6, 54.4, 100.0}; //Only used for determining HI,HeI,HeII
  
   RadiationSourceEntry *RS = RadiationSource;
   FLOAT min_beam_zvec = 0.0, dot_prod = 0.0;
@@ -105,15 +105,15 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   double RampPercent = 1;
 
   if (RS->Type == Episodic) {
-    const float sigma_inv = 4.0;
-    float t = PhotonTime - RS->CreationTime + dtPhoton;
-    float frac = 2.0 * fabs(t - round(t/RS->RampTime) * RS->RampTime) /
+    const Real sigma_inv = 4.0;
+    Real t = PhotonTime - RS->CreationTime + dtPhoton;
+    Real frac = 2.0 * fabs(t - round(t/RS->RampTime) * RS->RampTime) /
       RS->RampTime;
     RampPercent = exp((frac-1)*sigma_inv);
   } // ENDIF episodic
   else if (PhotonTime < (RS->CreationTime + RS->RampTime)) {   
-    float t = PhotonTime-RS->CreationTime+dtPhoton;
-    float frac = t / (RS->RampTime+dtPhoton);
+    Real t = PhotonTime-RS->CreationTime+dtPhoton;
+    Real frac = t / (RS->RampTime+dtPhoton);
     RampPercent = (exp(frac)-1) / (M_E-1);   // M_E = e = 2.71828...
     RampPercent = max(min(RampPercent, 1), 0);
   }
@@ -142,7 +142,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
 
     if (MYPROC && DEBUG)
       enzo::print(stdout, "Shine: Energy = {:f} eV", RS->Energy[ebin]);
-    float photons_per_package;
+    Real photons_per_package;
 
     if(RS->Energy[ebin] <= 0)
       continue;
@@ -151,7 +151,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
       continue;
     
     photons_per_package = RampPercent * RS->Luminosity * 
-      RS->SED[ebin] * dtPhoton / float(BasePackages);
+      RS->SED[ebin] * dtPhoton / Real(BasePackages);
 
     if (ebin == 0)
       EscapedPhotonCount[0] += photons_per_package * BasePackages;

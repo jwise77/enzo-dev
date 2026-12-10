@@ -72,16 +72,16 @@ int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
   char  line[MAX_LINE_LENGTH];
  
   // Setup and parameters:
-  float RadHydroX0Velocity           = 0.0;
-  float RadHydroX1Velocity           = 0.0;
-  float RadHydroX2Velocity           = 0.0;
-  float RadHydroTemperature          = 10000.0;       // [K]
-  float RadHydroRadiationEnergy      = 1.0e-32;
-  float RadHydroHydrogenMassFraction = 1.0;
-  float RadHydroInitialFractionHII   = 0.0;
-  float RadHydroInitialFractionHeII  = 0.0;
-  float RadHydroInitialFractionHeIII = 0.0;
-  float RadHydroOmegaBaryonNow       = 0.2;
+  Real RadHydroX0Velocity           = 0.0;
+  Real RadHydroX1Velocity           = 0.0;
+  Real RadHydroX2Velocity           = 0.0;
+  Real RadHydroTemperature          = 10000.0;       // [K]
+  Real RadHydroRadiationEnergy      = 1.0e-32;
+  Real RadHydroHydrogenMassFraction = 1.0;
+  Real RadHydroInitialFractionHII   = 0.0;
+  Real RadHydroInitialFractionHeII  = 0.0;
+  Real RadHydroInitialFractionHeIII = 0.0;
+  Real RadHydroOmegaBaryonNow       = 0.2;
   int   RadHydroChemistry            = 1;
 
   // overwrite input from RadHydroParamFile file, if it exists
@@ -124,7 +124,7 @@ int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
   // convert input temperature to internal energy
   RadHydroTemperature = max(RadHydroTemperature,MIN_TEMP); // enforce minimum
 
-  float nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu = DEFAULT_MU;
+  Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu = DEFAULT_MU;
   if (RadHydroChemistry == 1) {
     HI = 1.0 - RadHydroInitialFractionHII;
     HII = RadHydroInitialFractionHII;
@@ -145,7 +145,7 @@ int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
     mu = 1.0/num_dens;
   }
   // compute the internal energy
-  float RadHydroIEnergy = kboltz*RadHydroTemperature/mu/mh/(Gamma-1.0);	
+  Real RadHydroIEnergy = kboltz*RadHydroTemperature/mu/mh/(Gamma-1.0);	
 
   // set up the grid(s) on this level
   HierarchyEntry *Temp = &TopGrid;

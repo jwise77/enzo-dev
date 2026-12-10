@@ -44,7 +44,7 @@ int grid::ComputeCellCenteredField(int Num)
   int i, j, k, index, dim, size = 1;
 #ifdef TRANSFER
   int vc_index, vi[8];
-  float weight;
+  Real weight;
 #endif
 
   /* Compute the size of the new grid adds one cell to the active region */
@@ -61,7 +61,7 @@ int grid::ComputeCellCenteredField(int Num)
 #ifdef TRANSFER
   if (SubgridMarker != NULL && 
       InterpolatedField[NumberOfBaryonFields] == NULL) {
-    BaryonField[NumberOfBaryonFields] = new float[size];
+    BaryonField[NumberOfBaryonFields] = new Real[size];
     for (i = 0; i < size; i++)
       BaryonField[NumberOfBaryonFields][i] = 0.0f;
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)

@@ -78,7 +78,7 @@ int grid::CommunicationTransferStars(grid* Grids[], int NumberOfGrids,
  
     ToGrid = new int[NumberOfStars];
 
-    float DomainWidth[MAX_DIMENSION], DomainWidthInv[MAX_DIMENSION];
+    Real DomainWidth[MAX_DIMENSION], DomainWidthInv[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
       DomainWidthInv[dim] = 1.0/DomainWidth[dim];

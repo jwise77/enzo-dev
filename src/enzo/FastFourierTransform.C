@@ -29,20 +29,20 @@
  
 //  Function prototypes
  
-int FastFourierTransformSGIMATH(float *buffer, int Rank, int DimensionReal[],
+int FastFourierTransformSGIMATH(Real *buffer, int Rank, int DimensionReal[],
                                 int Dimension[], int direction, int type);
-int FastFourierTransformSUNMATH(float *buffer, int Rank, int DimensionReal[],
+int FastFourierTransformSUNMATH(Real *buffer, int Rank, int DimensionReal[],
                                 int Dimension[], int direction, int type);
-int FastFourierTransformIBMMATH(float *buffer, int Rank, int DimensionReal[],
+int FastFourierTransformIBMMATH(Real *buffer, int Rank, int DimensionReal[],
                                 int Dimension[], int direction, int type);
  
-int FastFourierTransformPrepareComplex(float *buffer, int Rank, int DimensionReal[],
+int FastFourierTransformPrepareComplex(Real *buffer, int Rank, int DimensionReal[],
                                      int Dimension[], int direction, int type);
  
  
  
  
-int FastFourierTransform(float *buffer, int Rank, int DimensionReal[],
+int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[],
 			 int Dimension[], int direction, int type)
 {
  

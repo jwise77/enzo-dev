@@ -39,9 +39,9 @@ void DeleteStar(Star * &Node);
 Star *PopStar(Star * &Node);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 /*******************************
 
@@ -117,7 +117,7 @@ Star::Star(StarBuffer *buffer, int n)
   naccretions = min(buffer[n].naccretions, MAX_ACCR);
   if (naccretions > 0) {
     accretion_time = new FLOAT[naccretions];
-    accretion_rate = new float[naccretions];
+    accretion_rate = new Real[naccretions];
     for (i = 0; i < naccretions; i++) {
       accretion_time[i] = buffer[n].accretion_time[i];
       accretion_rate[i] = buffer[n].accretion_rate[i];
@@ -158,7 +158,7 @@ Star::Star(StarBuffer buffer)
   naccretions = min(buffer.naccretions, MAX_ACCR);
   if (naccretions > 0) {
     accretion_time = new FLOAT[naccretions];
-    accretion_rate = new float[naccretions];
+    accretion_rate = new Real[naccretions];
     for (i = 0; i < naccretions; i++) {
       accretion_time[i] = buffer.accretion_time[i];
       accretion_rate[i] = buffer.accretion_rate[i];
@@ -237,7 +237,7 @@ void Star::operator=(Star a)
   if (accretion_time != NULL)
     delete [] accretion_time;
   if (naccretions > 0) {
-    accretion_rate = new float[naccretions];
+    accretion_rate = new Real[naccretions];
     accretion_time = new FLOAT[naccretions];
     for (i = 0; i < naccretions; i++) {
       accretion_rate[i] = a.accretion_rate[i];
@@ -299,7 +299,7 @@ Star *Star::copy(void)
   a->type = type;
   a->AddedEmissivity = AddedEmissivity;
   if (naccretions > 0) {
-    a->accretion_rate = new float[naccretions];
+    a->accretion_rate = new Real[naccretions];
     a->accretion_time = new FLOAT[naccretions];
     for (i = 0; i < naccretions; i++) {
       a->accretion_rate[i] = accretion_rate[i];
@@ -315,12 +315,12 @@ Star *Star::copy(void)
 void Star::ConvertAllMassesToSolar(void)
 {
   double dx;
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits, MassConversion;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, CurrentGrid->Time);
   dx = LengthUnits * CurrentGrid->CellWidth[0][0];
-  MassConversion = (float) (dx*dx*dx * double(DensityUnits) / SolarMass);
+  MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / SolarMass);
   this->Mass *= MassConversion;
   this->FinalMass *= MassConversion;
   return;
@@ -329,12 +329,12 @@ void Star::ConvertAllMassesToSolar(void)
 void Star::ConvertMassToSolar(void)
 {
   double dx;
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits, MassConversion;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, CurrentGrid->Time);
   dx = LengthUnits * CurrentGrid->CellWidth[0][0];
-  MassConversion = (float) (dx*dx*dx * double(DensityUnits) / SolarMass);
+  MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / SolarMass);
   this->Mass *= MassConversion;
   return;
 }
@@ -374,32 +374,32 @@ bool Star::MergableMBH(Star a)
 }
 bool Star::MergableMBH(Star *a) { return this->MergableMBH(*a); }
 
-float Star::Separation2(Star a)
+Real Star::Separation2(Star a)
 {
   int dim;
-  float dr, result = 0;
+  Real dr, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dr = pos[dim] - a.pos[dim];
     result += dr*dr;
   }
   return result;
 }
-float Star::Separation2(Star *a) { return this->Separation2(*a); };
+Real Star::Separation2(Star *a) { return this->Separation2(*a); };
 
-float Star::Separation(Star a)  { return sqrt(this->Separation2(a)); }
-float Star::Separation(Star *a) { return this->Separation(*a); };
+Real Star::Separation(Star a)  { return sqrt(this->Separation2(a)); }
+Real Star::Separation(Star *a) { return this->Separation(*a); };
 
-float Star::RelativeVelocity2(Star a)
+Real Star::RelativeVelocity2(Star a)
 {
   int dim;
-  float dv, result = 0;
+  Real dv, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dv = vel[dim] - a.vel[dim];
     result += dv*dv;
   }
   return result;
 }
-float Star::RelativeVelocity2(Star *a) { return this->RelativeVelocity2(*a); };
+Real Star::RelativeVelocity2(Star *a) { return this->RelativeVelocity2(*a); };
 
 void Star::CopyToGrid()
 {

@@ -42,7 +42,7 @@ int grid::ClearParticleAccelerations()
  
       /* Allocate accleration field. */
  
-      ParticleAcceleration[dim] = new float[NumberOfParticles];
+      ParticleAcceleration[dim] = new Real[NumberOfParticles];
  
       /* Clear it. */
  
@@ -64,7 +64,7 @@ int grid::ClearParticleAccelerations()
       
       /* Allocate accleration field. */
       
-      ActiveParticleAcceleration[dim] = new float[NumberOfActiveParticles];
+      ActiveParticleAcceleration[dim] = new Real[NumberOfActiveParticles];
       
       /* Clear it. */
       

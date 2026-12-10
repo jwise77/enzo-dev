@@ -63,7 +63,7 @@ int gFLDSplit::Dump(EnzoVector *ucur)
   }
 
 
-  float rmstmp, inftmp;
+  Real rmstmp, inftmp;
   for (int ns=0; ns<=Nchem+1; ns++) {
     rmstmp = U0->rmsnorm_component(ns);
     inftmp = U0->infnorm_component(ns);

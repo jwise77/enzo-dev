@@ -30,9 +30,9 @@
 #include "gFLDSplit.h"
 #include "phys_constants.h"
 
-int gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, float *phHI, 
-			 float *phHeI, float *phHeII, float *photogamma, 
-			 float *dissH2I)
+int gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, 
+			 Real *phHeI, Real *phHeII, Real *photogamma, 
+			 Real *dissH2I)
 {
 
 //   if (debug)
@@ -58,49 +58,49 @@ int gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, float *phHI,
     ENZO_FAIL("FillRates error: x2 vector sizes do not match");
 
   // set some physical constants
-  float dom = DenUnits*a*a*a/mh;
-  float tbase1 = TimeUnits;
-  float xbase1 = LenUnits/a/aUnits;
-  float dbase1 = DenUnits*a*a*a*aUnits*aUnits*aUnits;
-  float coolunit = aUnits*aUnits*aUnits*aUnits*aUnits * xbase1*xbase1
+  Real dom = DenUnits*a*a*a/mh;
+  Real tbase1 = TimeUnits;
+  Real xbase1 = LenUnits/a/aUnits;
+  Real dbase1 = DenUnits*a*a*a*aUnits*aUnits*aUnits;
+  Real coolunit = aUnits*aUnits*aUnits*aUnits*aUnits * xbase1*xbase1
     * mh*mh / tbase1/tbase1/tbase1 / dbase1;
-  float rtunits = erg_eV/TimeUnits/coolunit/dom;
+  Real rtunits = erg_eV/TimeUnits/coolunit/dom;
 
   // float ErUn = ErUnits;  // original
-  float ErUn = (ErUnits+ErUnits0)*0.5;   // arithmetic mean
+  Real ErUn = (ErUnits+ErUnits0)*0.5;   // arithmetic mean
   // float ErUn = sqrt(ErUnits*ErUnits0);   // geometric mean
   // float ErUn = 2.0*ErUnits*ErUnits0/(ErUnits+ErUnits0);  // harmonic mean
   
   // access radiation energy density array
-  float *Er = u->GetData(0);
+  Real *Er = u->GetData(0);
 
   // compute the size of the fields
   int i, dim, size=1;
   for (dim=0; dim<rank; dim++)  size *= ArrDims[dim];
 
   // fill HI photo-ionization rate
-  float pHIconst = clight*TimeUnits*intSigESigHInu/h_planck/intSigE;
+  Real pHIconst = clight*TimeUnits*intSigESigHInu/h_planck/intSigE;
   for (i=0; i<size; i++)  phHI[i] = Er[i]*ErUn*pHIconst;
 
   // fill HeI and HeII photo-ionization rates
-  float pHeIconst  = clight*TimeUnits*intSigESigHeInu/h_planck/intSigE;
-  float pHeIIconst = clight*TimeUnits*intSigESigHeIInu/h_planck/intSigE;
+  Real pHeIconst  = clight*TimeUnits*intSigESigHeInu/h_planck/intSigE;
+  Real pHeIIconst = clight*TimeUnits*intSigESigHeIInu/h_planck/intSigE;
   if (RadiativeTransferHydrogenOnly == FALSE) {
     for (i=0; i<size; i++)  phHeI[i]  = Er[i]*ErUn*pHeIconst;
     for (i=0; i<size; i++)  phHeII[i] = Er[i]*ErUn*pHeIIconst;
   }
    
   // fill photo-heating rate
-  float phScale    = clight*TimeUnits/intSigE/VelUnits/VelUnits/mh/rtunits;
-  float GHIconst   = phScale*(intSigESigHI   - 13.6*erg_eV/h_planck*intSigESigHInu);
-  float GHeIconst  = phScale*(intSigESigHeI  - 24.6*erg_eV/h_planck*intSigESigHeInu);
-  float GHeIIconst = phScale*(intSigESigHeII - 54.4*erg_eV/h_planck*intSigESigHeIInu);
+  Real phScale    = clight*TimeUnits/intSigE/VelUnits/VelUnits/mh/rtunits;
+  Real GHIconst   = phScale*(intSigESigHI   - 13.6*erg_eV/h_planck*intSigESigHInu);
+  Real GHeIconst  = phScale*(intSigESigHeI  - 24.6*erg_eV/h_planck*intSigESigHeInu);
+  Real GHeIIconst = phScale*(intSigESigHeII - 54.4*erg_eV/h_planck*intSigESigHeIInu);
   if (Nchem == 1)
     for (i=0; i<size; i++)  photogamma[i] = Er[i]*ErUn*GHIconst;
   if (Nchem == 3) {
-    float *HI = U0->GetData(2);
-    float *HeI = U0->GetData(3);
-    float *HeII = U0->GetData(4);
+    Real *HI = U0->GetData(2);
+    Real *HeI = U0->GetData(3);
+    Real *HeII = U0->GetData(4);
     for (i=0; i<size; i++)  photogamma[i] = Er[i]*ErUn *
 	      (GHIconst*HI[i] + GHeIconst*HeI[i] + GHeIIconst*HeII[i])/HI[i];
   }

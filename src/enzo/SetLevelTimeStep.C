@@ -26,13 +26,13 @@
 #include "LevelHierarchy.h"
 
  
-float CommunicationMinValue(float Value);
+Real CommunicationMinValue(Real Value);
 
 int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-		     float *dtThisLevelSoFar, float *dtThisLevel,
-		     float dtLevelAbove)
+		     Real *dtThisLevelSoFar, Real *dtThisLevel,
+		     Real dtLevelAbove)
 {
-  float dtGrid, dtActual;
+  Real dtGrid, dtActual;
   int grid1;
 
   LCAPERF_START("SetLevelTimeStep"); // SetTimeStep()
@@ -77,8 +77,8 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level,
       IsotropicConduction = my_isotropic_conduction;
       AnisotropicConduction = my_anisotropic_conduction;
 
-      float dt_conduction;
-      float dt_cond_temp;
+      Real dt_conduction;
+      Real dt_cond_temp;
       dt_conduction = huge_number;
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
         if (Grids[grid1]->GridData->ComputeConductionTimeStep(dt_cond_temp) == FAIL) 
@@ -86,7 +86,7 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level,
 	dt_conduction = min(dt_conduction,dt_cond_temp);
       }
       dt_conduction = CommunicationMinValue(dt_conduction);
-      dt_conduction *= float(NumberOfGhostZones);  // for subcycling
+      dt_conduction *= Real(NumberOfGhostZones);  // for subcycling
 
       int my_cycle_skip = max(1, (int) (*dtThisLevel / dt_conduction));
       dtRebuildHierarchy[level] = *dtThisLevel;

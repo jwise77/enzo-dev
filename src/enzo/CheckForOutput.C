@@ -125,7 +125,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
      the last cycle's CPU time, output the data to ensure we get the
      last data dump for restarting! */
 
-  float FractionalCPUTime = 1.0 - MetaData.LastCycleCPUTime / MetaData.StopCPUTime;
+  Real FractionalCPUTime = 1.0 - MetaData.LastCycleCPUTime / MetaData.StopCPUTime;
 
   if (debug)
     enzo::print("CPUTime-output: Frac = {:f}, Current = {:g} ({:g}), Stop = {:f}, Last = {:g}\n", FractionalCPUTime, ReturnWallTime()-MetaData.StartCPUTime, MetaData.CPUTime, MetaData.StopCPUTime, MetaData.LastCycleCPUTime);

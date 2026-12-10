@@ -38,20 +38,20 @@ c
 
 #define IDX(a,b,c) ( ((c)*jn + (b))*in + (a) )
 
-int ZeusSource(float *d, float *e, float *u, float *v, float *w, float *p, float *cr, 
+int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
 	       int in, int jn, int kn, int rank, int igamfield,
 	       int is, int ie, int js, int je, int ks, int ke, 
-	       float C1, float C2, int ipresfree,
-	       float *gamma, float dt, float pmin, float dx[], float dy[], float dz[],
-	       int gravity, float *gr_xacc, float *gr_yacc, float *gr_zacc, 
-	       int bottom, float minsupecoef, int CRModel, float CRgamma )
+	       Real C1, Real C2, int ipresfree,
+	       Real *gamma, Real dt, Real pmin, Real dx[], Real dy[], Real dz[],
+	       int gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
+	       int bottom, Real minsupecoef, int CRModel, Real CRgamma )
 {
   int ijk = MAX_ANY_SINGLE_DIRECTION;
 
   /* Local declarations */
 
   int i, j, k, jep1, kep1, jsm2, ksm2, n, nstep;
-  float alpha, q[ijk], div[ijk], deltav, e1, gamma1, dt1, CRalpha;
+  Real alpha, q[ijk], div[ijk], deltav, e1, gamma1, dt1, CRalpha;
 
   /* ======================================================================= */
 
@@ -161,7 +161,7 @@ int ZeusSource(float *d, float *e, float *u, float *v, float *w, float *p, float
 
   //      nstep = 1;
   nstep = 5;
-  dt1 = dt/float(nstep);
+  dt1 = dt/Real(nstep);
 
   for (n = 0; n < nstep; n++) {
     for (k = ksm2; k < kn; k++) {

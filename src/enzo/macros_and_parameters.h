@@ -45,9 +45,6 @@ using FLOAT = enzo::Coord;
 // CUDA hates LARGE_INTS, and who can blame it?
 #error "Sorry, you need to be using 32 bit integers with CUDA because of #define int!"
 #endif // LARGE_INTS
-#ifdef CONFIG_BFLOAT_8
-#error "Sorry, you need to be using 32 bit precision with CUDA because of #define float!"
-#endif
 #endif
 
 /* Modifiable Parameters */
@@ -246,7 +243,6 @@ typedef long long int   HDF5_hid_t;
 
 #ifdef CONFIG_BFLOAT_4
 #define BFLOAT_EPSILON 1e-6f
-#define Eflt float
 #define FloatDataType MPI_FLOAT
 #ifdef COMPACT_IO
 #define HDF5_REAL HDF5_R4
@@ -266,13 +262,7 @@ typedef long long int   HDF5_hid_t;
 
 #ifdef CONFIG_BFLOAT_8
 #define BFLOAT_EPSILON 1e-12f
-#define Eflt double
 #define FloatDataType MPI_DOUBLE
-#ifndef ENZO_NO_FLOAT_MACRO
-#define float32 TEMP_HOLD_NAME
-#define float double
-#define TEMP_HOLD_NAME float32
-#endif
 #define HDF5_REAL HDF5_R8
 #define HDF5_FILE_REAL HDF5_FILE_R8
 #ifdef USE_PYTHON

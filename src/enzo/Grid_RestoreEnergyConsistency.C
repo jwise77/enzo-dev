@@ -87,7 +87,7 @@ int grid::RestoreEnergyConsistency(int Region)
 	         0.5*(BaryonField[Vel3Num][i])*(BaryonField[Vel3Num][i]);
 
     if (HydroMethod == MHD_RK) {
-      float B2 = 0;
+      Real B2 = 0;
       for (i = 0; i < size; i++) {
 	B2 = pow(BaryonField[B1Num][i],2) + pow(BaryonField[B2Num][i],2) +
 	  pow(BaryonField[B3Num][i],2);
@@ -125,7 +125,7 @@ int grid::RestoreEnergyConsistency(int Region)
  
 	    if (HydroMethod == MHD_RK) {
 
-	      float B2; 
+	      Real B2; 
 	      B2 = pow(BaryonField[B1Num][n],2) + pow(BaryonField[B2Num][n],2) +
 		pow(BaryonField[B3Num][n],2);
 	      BaryonField[TENum][n] += 0.5 * B2 / BaryonField[DensNum][n];

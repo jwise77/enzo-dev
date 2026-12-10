@@ -1,6 +1,9 @@
 #ifndef _CUMHD_H_
 #define _CUMHD_H_
 
+#include "EnzoTypes.h"
+using enzo::Real;
+
 #define NMHD 10
 #define MAX_SPECIES 20
 #define NBLOCK 128
@@ -11,24 +14,24 @@ enum {IdxS1 = 1, IdxS2 = 2, IdxS3 = 3, IdxTau = 4};
 
 typedef struct {
   // baryon fields (primitives)
-  float *Baryon[NMHD];
+  Real *Baryon[NMHD];
   // old baryon fields
-  float *OldBaryon[NMHD];
+  Real *OldBaryon[NMHD];
   // fluxes
-  float *Flux[NMHD];
+  Real *Flux[NMHD];
   // dU
-  float *dU[NMHD];
+  Real *dU[NMHD];
   // source terms
-  float  *AccelerationField[3], *DrivingForce[3];
+  Real  *AccelerationField[3], *DrivingForce[3];
   // Color
-  float *Species[MAX_SPECIES];
-  float *OldSpecies[MAX_SPECIES];
-  float *FluxSpecies[MAX_SPECIES];
-  float *dUSpecies[MAX_SPECIES];
-  float **SpeciesArray;
-  float **OldSpeciesArray;
-  float **FluxSpeciesArray;
-  float **dUSpeciesArray;
+  Real *Species[MAX_SPECIES];
+  Real *OldSpecies[MAX_SPECIES];
+  Real *FluxSpecies[MAX_SPECIES];
+  Real *dUSpecies[MAX_SPECIES];
+  Real **SpeciesArray;
+  Real **OldSpeciesArray;
+  Real **FluxSpeciesArray;
+  Real **dUSpeciesArray;
   // Parameters
   int Dimension[3], StartIndex[3], EndIndex[3];
   void *GPUMem;
@@ -37,26 +40,26 @@ typedef struct {
 } cuMHDData;
 
 extern "C"
-void MHD_HLL_PLMGPU(cuMHDData &Data,  int dir, float dx);
+void MHD_HLL_PLMGPU(cuMHDData &Data,  int dir, Real dx);
 
 extern "C"
 void ComputeFluxSpeciesGPU(cuMHDData &Data, int dir);
 
 extern "C"
-void ComputedUGPU(cuMHDData &Data, float dt, float dx, int dir);
+void ComputedUGPU(cuMHDData &Data, Real dt, Real dx, int dir);
 
 extern "C"
-void MHDGravitySourceGPU(cuMHDData &Data, float dt);
+void MHDGravitySourceGPU(cuMHDData &Data, Real dt);
 
 extern "C"
-void MHDComovingSourceGPU(cuMHDData &Data, float dt, float coef);
+void MHDComovingSourceGPU(cuMHDData &Data, Real dt, Real coef);
 
 extern "C"
-void MHDDrivingSourceGPU(cuMHDData &Data, float dt);
+void MHDDrivingSourceGPU(cuMHDData &Data, Real dt);
 
 extern "C"
-void MHDDualEnergySourceGPU(cuMHDData &Data, float dt, float a,
-                            float dx, float dy, float dz);
+void MHDDualEnergySourceGPU(cuMHDData &Data, Real dt, Real a,
+                            Real dx, Real dy, Real dz);
 
 extern "C"
 void Density2FractionGPU(cuMHDData &Data);
@@ -65,12 +68,12 @@ extern "C"
 void Fraction2DensityGPU(cuMHDData &Data);
 
 extern "C"
-void UpdateMHDPrimGPU(cuMHDData &Data, int RKStep, float dt);
+void UpdateMHDPrimGPU(cuMHDData &Data, int RKStep, Real dt);
 
 extern "C"
-void MHDSaveSubgridFluxGPU(float *LeftFlux, float *RightFlux, float *Flux,
-                           float *Tmp1, float *Tmp2, float *Tmp3, float *Tmp4, 
-                           float dtdx,
+void MHDSaveSubgridFluxGPU(Real *LeftFlux, Real *RightFlux, Real *Flux,
+                           Real *Tmp1, Real *Tmp2, Real *Tmp3, Real *Tmp4, 
+                           Real dtdx,
                            const int dimx, const int dimy, const int dimz,
                            const int fistart, const int fiend,
                            const int fjstart, const int fjend,

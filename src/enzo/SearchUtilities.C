@@ -50,7 +50,7 @@ int search_lower_bound(int *arr, int value, int low, int high,
 
 /* float version */
 
-int search_lower_bound(float *arr, float value, int low, int high, 
+int search_lower_bound(Real *arr, Real value, int low, int high, 
 		       int total)
 {
   int mid, width;

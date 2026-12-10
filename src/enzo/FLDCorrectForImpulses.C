@@ -32,14 +32,14 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
-float CommunicationMinValue(float Value);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
+Real CommunicationMinValue(Real Value);
 
 int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[],
 			  int level, Star *AllStars, FLOAT FLDTime, 
-			  float dtFLD)
+			  Real dtFLD)
 {
 
   RadiationSourceEntry *RS = NULL;
@@ -48,7 +48,7 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[],
   int nbins;
   FLOAT BirthTime, *Position;
   double Luminosity, LConv, LL[MAX_ENERGY_BINS], sigma;
-  float TimeFraction, Lifetime, energies[MAX_ENERGY_BINS];
+  Real TimeFraction, Lifetime, energies[MAX_ENERGY_BINS];
   LevelHierarchyEntry *Temp;
 
 
@@ -72,7 +72,7 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[],
 
   /* If using cosmology, get units. */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, 
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, 
     TimeUnits;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,

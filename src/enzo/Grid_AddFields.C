@@ -28,7 +28,7 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields)
 {
 
   int dim, i, j, n, size = 1;
-  float value;
+  Real value;
 
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
@@ -43,7 +43,7 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields)
 	ENZO_VFAIL("BaryonField[{}] already assigned?\n", n)
 
       }
-      BaryonField[n] = new float[size];
+      BaryonField[n] = new Real[size];
       value = (TypesToAdd[i] == SNColour || TypesToAdd[i] == Metallicity ||
 	       TypesToAdd[i] == MetalSNIaDensity || TypesToAdd[i]==MetalSNIIDensity) ? tiny_number : 0.0;
       for (j = 0; j < size; j++)

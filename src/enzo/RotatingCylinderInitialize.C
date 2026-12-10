@@ -66,13 +66,13 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   for(i=0; i<MAX_DIMENSION; i++)
     RotatingCylinderCenterPosition[i] = 0.5;  // right in the middle of the box
 
-  float RotatingCylinderVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
-  float RotatingCylinderBField[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
+  Real RotatingCylinderVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
+  Real RotatingCylinderBField[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
   FLOAT RotatingCylinderRadius = 0.3;
-  float RotatingCylinderLambda = 0.05;
-  float RotatingCylinderOverdensity = 20.0;
-  float RotatingCylinderDensity = 1.0;
-  float RotatingCylinderTotalEnergy = 1.0;
+  Real RotatingCylinderLambda = 0.05;
+  Real RotatingCylinderOverdensity = 20.0;
+  Real RotatingCylinderDensity = 1.0;
+  Real RotatingCylinderTotalEnergy = 1.0;
 
   /* set no subgrids by default. */
  
@@ -139,7 +139,7 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
       NumberOfSubgridZones[dim] =
 	nint((RotatingCylinderSubgridRight[dim] - RotatingCylinderSubgridLeft[dim])/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	      float(MetaData.TopGridDims[dim])))
+	      Real(MetaData.TopGridDims[dim])))
         *int(POW(RefineBy, lev + 1));
  
     if (debug)

@@ -24,7 +24,7 @@ int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
  
-int CosmologyComputeExpansionTimestep(FLOAT time, float *dtExpansion)
+int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion)
 {
  
   /* Error check. */

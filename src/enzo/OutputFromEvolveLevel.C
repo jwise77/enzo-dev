@@ -55,9 +55,9 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 void my_exit(int status);
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
 		      HierarchyEntry **Grids[]);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 void CommunicationBroadcastValues(int *Value, int Number, int BroadcastProcessor);
 
 #define TIME_MESSAGING 
@@ -105,7 +105,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaDat
         StopFirstTimeAtMetalEnrichedDensity > 0.) {
 
       /* Get our units, but only if we need to. */
-      float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
+      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
             TimeUnits = 1, VelocityUnits = 1;
       FLOAT Time = LevelArray[level]->GridData->ReturnTime();
       if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,

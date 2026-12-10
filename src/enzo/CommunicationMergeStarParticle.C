@@ -38,14 +38,14 @@
 /* function prototypes */
 
 int CommunicationBarrier();
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 void ParticleMergeSmallToBig(ParticleEntry *List, const int &Size, 
-			     const float &MergeMass, const FLOAT &MergeDistance, 
+			     const Real &MergeMass, const FLOAT &MergeDistance, 
 			     int *Flag, int &GroupSize);
 void ParticleMergeSmallGroup(ParticleEntry *List, const int &Size, 
-			     const float &MergeMass, const FLOAT &MergeDistance, 
+			     const Real &MergeMass, const FLOAT &MergeDistance, 
 			     int *Flag, int &GroupSize);
 void MergeToNewList(ParticleEntry *List, const int &Size, int *Flag, 
 		    const int &NewSize, ParticleEntry *NewList);
@@ -54,7 +54,7 @@ int CheckMergeFlagList(ParticleEntry *List, const int &Size, int *Flag, const in
 int CommunicationAllSumValues(int *Values, int Number);
 int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
 				       int NumberOfGrids);
-float ReturnCPUTime();
+Real ReturnCPUTime();
 double ReturnWallTime();
 
 #ifdef USE_MPI
@@ -141,7 +141,7 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[],
 		 SharedList, SendListCount, SendListDisplacements, MPI_ParticleEntry,
 		 MPI_COMM_WORLD);
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
     TimeUnits = 1.0, VelocityUnits = 1.0;
   double MassUnits = 1.0;
 
@@ -212,7 +212,7 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[],
 
   /* Adjust for periodic boundary conditions */
 
-  float DomainWidth[MAX_DIMENSION];
+  Real DomainWidth[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
   for (i = 0; i < NumberOfGroups; i++)
@@ -238,13 +238,13 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[],
   int Rank, closest, Dims[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
   bool found;
-  float r2, r2min, dx[MAX_DIMENSION];
+  Real r2, r2min, dx[MAX_DIMENSION];
   if (total != NumberOfGroups) {
     if (debug)
       enzo::print("CommunicationMergeParticle: total {} != NumberOfGroups {}\n", total, NumberOfGroups);
     for (i = 0; i < NumberOfGroups; i++) {
       if (!TotalAdded[i]) {
-	float v = sqrt(pow(NewList[i].Velocity[0],2) + pow(NewList[i].Velocity[1],2) +
+	Real v = sqrt(pow(NewList[i].Velocity[0],2) + pow(NewList[i].Velocity[1],2) +
 		       pow(NewList[i].Velocity[2],2));
 	if (debug) {
 	  enzo::print("Group {} failed to be added.\n", NewList[i].Number);

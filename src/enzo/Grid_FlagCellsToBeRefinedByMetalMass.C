@@ -28,7 +28,7 @@ int grid::FlagCellsToBeRefinedByMetalMass(int level)
 {
 
   int i, dim, size, method;
-  const float Zsun = CoolData.SolarMetalFractionByMass;
+  const Real Zsun = CoolData.SolarMetalFractionByMass;
  
   /* Return if this grid is not on this processor. */
  
@@ -62,13 +62,13 @@ int grid::FlagCellsToBeRefinedByMetalMass(int level)
 
   /* Compute cell volume */
  
-  float CellVolume = 1.0;
+  Real CellVolume = 1.0;
   for (dim = 0; dim < GridRank; dim++)
     CellVolume *= CellWidth[dim][0];
  
   /* Compute the ModifiedMinimumMass */
  
-  float ModifiedMinimumMassForRefinement =
+  Real ModifiedMinimumMassForRefinement =
     (MetallicityRefinementMinMetallicity*Zsun) * 
     MinimumMassForRefinement[MassFlaggingMethod] * 
     POW(RefineBy, level*MinimumMassForRefinementLevelExponent[MassFlaggingMethod]);
@@ -92,11 +92,11 @@ int grid::FlagCellsToBeRefinedByMetalMass(int level)
   /* If both metal fields (Pop I/II and III) exist, create a field
      that contains their sum */
 
-  float *MetalPointer = NULL;
-  float *TotalMetals = NULL;
+  Real *MetalPointer = NULL;
+  Real *TotalMetals = NULL;
 
   if (MetalNum != -1 && SNColourNum != -1) {
-    TotalMetals = new float[size];
+    TotalMetals = new Real[size];
     for (i = 0; i < size; i++)
       TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
     MetalPointer = TotalMetals;

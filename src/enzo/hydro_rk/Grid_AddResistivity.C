@@ -27,9 +27,9 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 
 int grid::AddResistivity()
@@ -69,7 +69,7 @@ int grid::AddResistivity()
 
   /* Compute the kinematic viscosity */
 
-  float *resistivity = new float[activesize];
+  Real *resistivity = new Real[activesize];
 
   this->ComputeResistivity(resistivity, DensNum);
 
@@ -156,17 +156,17 @@ int grid::AddResistivity()
 
 }
 
-int grid::ComputeResistivity(float *resistivity, int DensNum)
+int grid::ComputeResistivity(Real *resistivity, int DensNum)
 {
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
     TimeUnits = 1.0, VelocityUnits = 1.0;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
   double ResistivityUnits = pow(LengthUnits,2)/TimeUnits;
 
   int n = 0, igrid;
-  float rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0, T = 0.0, nH2 = 0.0;
+  Real rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0, T = 0.0, nH2 = 0.0;
   double mp = 1.67e-24;
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {

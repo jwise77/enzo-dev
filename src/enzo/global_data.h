@@ -114,12 +114,12 @@ EXTERN hydro_method HydroMethod;
 /* Large and small numbers (i.e. compared to any real quantity).  This may
    be machine and problem dependent. */
 
-EXTERN float huge_number;
-EXTERN float tiny_number;
+EXTERN Real huge_number;
+EXTERN Real tiny_number;
 
 /* Gamma: Ideal gas law constant. */
 
-EXTERN float Gamma;
+EXTERN Real Gamma;
 
 /* Flag indicating if the gas is pressureless. */
 
@@ -131,7 +131,7 @@ EXTERN int QuantumPressure;
 
 /* FDM: Parameter for FDM Mass, in unit of 1e-22 eV */
 
-EXTERN float FDMMass;
+EXTERN Real FDMMass;
 
 /* FDM: Whether Adding Absorbing Boundary in FDMCollapse */
 
@@ -189,12 +189,12 @@ EXTERN int MustRefineRegionMinRefinementLevel;
 EXTERN int MetallicityRefinementMinLevel;
 
 /* threshold metallicity and density for FlagGridCellsToBeRefinedByMetallicity */
-EXTERN float MetallicityRefinementMinMetallicity;
-EXTERN float MetallicityRefinementMinDensity;
+EXTERN Real MetallicityRefinementMinMetallicity;
+EXTERN Real MetallicityRefinementMinDensity;
 
 /* Velocity to limit timesteps */
 
-EXTERN float TimestepSafetyVelocity;
+EXTERN Real TimestepSafetyVelocity;
 
 /* Flag indicating if the flux correction should be applied. */
 
@@ -203,7 +203,7 @@ EXTERN int FluxCorrection;
 /* Cooling time timestep limit. */
 
 EXTERN int UseCoolingTimestep;
-EXTERN float CoolingTimestepSafetyFactor;
+EXTERN Real CoolingTimestepSafetyFactor;
 
 /* This specifies the interpolation method (see typedefs.h). */
 
@@ -213,7 +213,7 @@ EXTERN int ConservativeInterpolation;
 /* This is the minimum efficiency of combined grid needs to achieve in
    order to be considered better than the two grids from which it formed. */
 
-EXTERN float MinimumEfficiency;
+EXTERN Real MinimumEfficiency;
 
 /* This flag will automatically adjust MinimumSubgridEdge and
    MaximumSubgridSize.  It will select MaximumSubgridSize from
@@ -232,7 +232,7 @@ EXTERN int MaximumSubgridSize;
 
 /* This is the maximum allowed ratio for a new subgrid */
 
-EXTERN float CriticalGridRatio;
+EXTERN Real CriticalGridRatio;
 
 /* The number of zones that will be refined around each flagged zone. */
 
@@ -245,7 +245,7 @@ EXTERN FLOAT DomainRightEdge[MAX_DIMENSION];
 
 /* Velocity of entire computational domain. */
 
-EXTERN float GridVelocity[MAX_DIMENSION];
+EXTERN Real GridVelocity[MAX_DIMENSION];
 
 /* HDF names for labels and scales. */
 
@@ -278,14 +278,14 @@ EXTERN FLOAT MultiRefineRegionStaggeredRefinement[MAX_STATIC_REGIONS];
 
 EXTERN int UniformGravity;
 EXTERN int UniformGravityDirection;
-EXTERN float UniformGravityConstant;
+EXTERN Real UniformGravityConstant;
 
 /* point source gravity: on/off flag position, and strength. */
 
 EXTERN int PointSourceGravity;
 EXTERN FLOAT PointSourceGravityPosition[MAX_DIMENSION];
-EXTERN float PointSourceGravityConstant;
-EXTERN float PointSourceGravityCoreRadius;
+EXTERN Real PointSourceGravityConstant;
+EXTERN Real PointSourceGravityCoreRadius;
 
 /* disk gravity */
 EXTERN int DiskGravity;
@@ -326,7 +326,7 @@ EXTERN int BaryonSelfGravityApproximation;
 /* Coefficient in front of source term in Poisson's equations.
    (i.e. Del^phi = GravitationConstant * density, usually 4*Pi*G). */
 
-EXTERN float GravitationalConstant;
+EXTERN Real GravitationalConstant;
 
 /* Flag to indicate if gravitational potential field should be computed
    and stored. */
@@ -351,18 +351,18 @@ EXTERN int DualEnergyFormalism;
 
 /* Two parameters for the dual energy formalism. */
 
-EXTERN float DualEnergyFormalismEta1;
-EXTERN float DualEnergyFormalismEta2;
+EXTERN Real DualEnergyFormalismEta1;
+EXTERN Real DualEnergyFormalismEta2;
 
 /* This is the particle equivalent of the Courant factor.  It is the maximum
    number of cells a particle is allowed to travel in a single timestep. */
 
-EXTERN float ParticleCourantSafetyNumber;
+EXTERN Real ParticleCourantSafetyNumber;
 
 /* This is a parameter to control root grid time steps, and is basically
    a hack to ensure that star particles don't get ejected out of grids. */
 
-EXTERN float RootGridCourantSafetyNumber;
+EXTERN Real RootGridCourantSafetyNumber;
 
 /* Radiative cooling on/off flag and associated data. */
 
@@ -395,29 +395,29 @@ EXTERN fpos_t  BaryonFileNamePosition;
 EXTERN forcing_type DrivenFlowProfile;
 EXTERN int DrivenFlowAlpha[MAX_DIMENSION];
 EXTERN int DrivenFlowSeed;
-EXTERN float DrivenFlowWeight;
-EXTERN float DrivenFlowBandWidth[MAX_DIMENSION];
-EXTERN float DrivenFlowAutoCorrl[MAX_DIMENSION];
-EXTERN float DrivenFlowVelocity[MAX_DIMENSION];
-EXTERN float DrivenFlowDomainLength[MAX_DIMENSION];
+EXTERN Real DrivenFlowWeight;
+EXTERN Real DrivenFlowBandWidth[MAX_DIMENSION];
+EXTERN Real DrivenFlowAutoCorrl[MAX_DIMENSION];
+EXTERN Real DrivenFlowVelocity[MAX_DIMENSION];
+EXTERN Real DrivenFlowDomainLength[MAX_DIMENSION];
 
 /* Subgrid-scale model variables */
 EXTERN int UseSGSModel;
 EXTERN int SGSFilterStencil;
 EXTERN int SGSNeedJacobians;
 EXTERN int SGSNeedMixedFilteredQuantities;
-EXTERN float SGSFilterWidth;
-EXTERN float SGSFilterWeights[4];
-EXTERN float SGScoeffERS2M2Star;
-EXTERN float SGScoeffEVStarEnS2Star;
-EXTERN float SGScoeffEnS2StarTrace;
-EXTERN float SGScoeffNLemfCompr;
-EXTERN float SGScoeffNLu;
-EXTERN float SGScoeffNLuNormedEnS2Star;
-EXTERN float SGScoeffNLb;
-EXTERN float SGScoeffSSu;
-EXTERN float SGScoeffSSb;
-EXTERN float SGScoeffSSemf;
+EXTERN Real SGSFilterWidth;
+EXTERN Real SGSFilterWeights[4];
+EXTERN Real SGScoeffERS2M2Star;
+EXTERN Real SGScoeffEVStarEnS2Star;
+EXTERN Real SGScoeffEnS2StarTrace;
+EXTERN Real SGScoeffNLemfCompr;
+EXTERN Real SGScoeffNLu;
+EXTERN Real SGScoeffNLuNormedEnS2Star;
+EXTERN Real SGScoeffNLb;
+EXTERN Real SGScoeffSSu;
+EXTERN Real SGScoeffSSb;
+EXTERN Real SGScoeffSSemf;
 
 /* Multi-species rate equation flag and associated data. */
 
@@ -452,18 +452,18 @@ EXTERN int CRDiffusion;
  *    0.0 -- No CR feedback
  *    1.0 -- All feedback into CR field
  */
-EXTERN float CRFeedback;
+EXTERN Real CRFeedback;
 
 EXTERN int CRHeating; // 0 is off, 1 is on
 EXTERN int CRStreaming; // 0 is off, 1 is on 
-EXTERN float CRStreamVelocityFactor;
-EXTERN float CRStreamStabilityFactor;
-EXTERN float CRkappa;
-EXTERN float CRCourantSafetyNumber;
-EXTERN float CRdensFloor;
-EXTERN float CRmaxSoundSpeed;
-EXTERN float CRgamma;
-EXTERN float CosmologySimulationUniformCR; // FIXME
+EXTERN Real CRStreamVelocityFactor;
+EXTERN Real CRStreamStabilityFactor;
+EXTERN Real CRkappa;
+EXTERN Real CRCourantSafetyNumber;
+EXTERN Real CRdensFloor;
+EXTERN Real CRmaxSoundSpeed;
+EXTERN Real CRgamma;
+EXTERN Real CosmologySimulationUniformCR; // FIXME
 
 /* Shock Finding Method
  * 0: Off - default
@@ -473,7 +473,7 @@ EXTERN float CosmologySimulationUniformCR; // FIXME
  * 4: velocity split
  */
 EXTERN int ShockMethod; 
-EXTERN float ShockTemperatureFloor;
+EXTERN Real ShockTemperatureFloor;
 EXTERN int StorePreShockFields;
 EXTERN int FindShocksOnlyOnOutput;
 
@@ -486,19 +486,19 @@ EXTERN int FindShocksOnlyOnOutput;
 EXTERN int RadiationFieldType;
 EXTERN int AdjustUVBackground; 
 EXTERN int AdjustUVBackgroundHighRedshift; 
-EXTERN float SetUVBAmplitude;
-EXTERN float SetHeIIHeatingScale;
+EXTERN Real SetUVBAmplitude;
+EXTERN Real SetHeIIHeatingScale;
 EXTERN RadiationFieldDataType RadiationData;
 EXTERN int RadiationFieldLevelRecompute;
 EXTERN int RadiationXRaySecondaryIon;
 EXTERN int RadiationXRayComptonHeating;
 EXTERN int TabulatedLWBackground;
-EXTERN float RadiationFieldRedshift;
+EXTERN Real RadiationFieldRedshift;
 
 /* Photoelectric cooling turn on/off */
 
 EXTERN int PhotoelectricHeating;
-EXTERN float PhotoelectricHeatingRate;
+EXTERN Real PhotoelectricHeatingRate;
 
 /* Output cooling time with grid data. */
 
@@ -523,13 +523,13 @@ EXTERN int OutputGriddedStarParticle;
 
 /* ZEUS Hydro artificial viscosity parameters (C1, C2 of Stone & Norman). */
 
-EXTERN float ZEUSLinearArtificialViscosity;
-EXTERN float ZEUSQuadraticArtificialViscosity;
+EXTERN Real ZEUSLinearArtificialViscosity;
+EXTERN Real ZEUSQuadraticArtificialViscosity;
 
 /* Parameters for MinimumPressureSupport. */
 
 EXTERN int UseMinimumPressureSupport;
-EXTERN float MinimumPressureSupportParameter;
+EXTERN Real MinimumPressureSupportParameter;
 
 /* Parameters for statically refined regions. */
 EXTERN FLOAT StaticRefineRegionLeftEdge[MAX_STATIC_REGIONS][MAX_DIMENSION];
@@ -574,7 +574,7 @@ EXTERN FLOAT EvolveCoolingRefineRegionRightEdge[MAX_REFINE_REGIONS][3]; // right
 
 EXTERN int MyProcessorNumber;
 EXTERN int NumberOfProcessors;
-EXTERN float CommunicationTime;
+EXTERN Real CommunicationTime;
 
 /* Parameter to indicate if top grid should do parallel IO
    (currently only works for ProblemType == 30). */
@@ -595,14 +595,14 @@ EXTERN int UserDefinedRootGridLayout[3];
 /* Parameters that control density dex output */
 
 EXTERN int OutputOnDensity;
-EXTERN float StartDensityOutputs;
-EXTERN float CurrentDensityOutput;
-EXTERN float CurrentMaximumDensity;
-EXTERN float IncrementDensityOutput;
-EXTERN float StopFirstTimeAtDensity;
-EXTERN float StopFirstTimeAtMetalEnrichedDensity;
-EXTERN float CurrentMaximumMetalEnrichedDensity;
-EXTERN float EnrichedMetalFraction;
+EXTERN Real StartDensityOutputs;
+EXTERN Real CurrentDensityOutput;
+EXTERN Real CurrentMaximumDensity;
+EXTERN Real IncrementDensityOutput;
+EXTERN Real StopFirstTimeAtDensity;
+EXTERN Real StopFirstTimeAtMetalEnrichedDensity;
+EXTERN Real CurrentMaximumMetalEnrichedDensity;
+EXTERN Real EnrichedMetalFraction;
 
 /* Parameter(s) for embedded python execution */
 EXTERN int PythonTopGridSkip;
@@ -617,8 +617,8 @@ EXTERN int HaloFinderOutputParticleList;
 EXTERN int HaloFinderMinimumSize;
 EXTERN int HaloFinderCycleSkip;
 EXTERN int HaloFinderRunAfterOutput;
-EXTERN float HaloFinderLinkingLength;
-EXTERN float HaloFinderTimestep;
+EXTERN Real HaloFinderLinkingLength;
+EXTERN Real HaloFinderTimestep;
 EXTERN FLOAT HaloFinderLastTime;
 
 /************************************************/
@@ -628,7 +628,7 @@ EXTERN FLOAT HaloFinderLastTime;
 /* For CellFlaggingMethod = 1,
    The minimum relative slope (da/dx over a) required for refinement. */
 
-EXTERN float MinimumSlopeForRefinement[MAX_FLAGGING_METHODS];
+EXTERN Real MinimumSlopeForRefinement[MAX_FLAGGING_METHODS];
 EXTERN int SlopeFlaggingFields[MAX_FLAGGING_METHODS];
 
 /* For CellFlaggingMethod = 2,
@@ -638,26 +638,26 @@ EXTERN int SlopeFlaggingFields[MAX_FLAGGING_METHODS];
    The LevelExponent is used to change the minimum mass with level,
    the formula is MinimumMassForRefinement*pow(RefineBy, level*LevelExponent)*/
 
-EXTERN float MinimumOverDensityForRefinement[MAX_FLAGGING_METHODS];
-EXTERN float MinimumMassForRefinement[MAX_FLAGGING_METHODS];
-EXTERN float MinimumMassForRefinementLevelExponent[MAX_FLAGGING_METHODS];
-EXTERN float DepositPositionsParticleSmoothRadius;
+EXTERN Real MinimumOverDensityForRefinement[MAX_FLAGGING_METHODS];
+EXTERN Real MinimumMassForRefinement[MAX_FLAGGING_METHODS];
+EXTERN Real MinimumMassForRefinementLevelExponent[MAX_FLAGGING_METHODS];
+EXTERN Real DepositPositionsParticleSmoothRadius;
 
 /* For CellFlaggingMethod = 3,
    The minimum pressure jump required to be a shock.
    The minimum internal/total energy ratio for a shock. */
 
-EXTERN float MinimumPressureJumpForRefinement;
-EXTERN float MinimumEnergyRatioForRefinement;
+EXTERN Real MinimumPressureJumpForRefinement;
+EXTERN Real MinimumEnergyRatioForRefinement;
 
 /* For CellFlaggingMethod = 6,
    The number of cells by which the Jeans length should be resolved. */
 
-EXTERN float RefineByJeansLengthSafetyFactor;
+EXTERN Real RefineByJeansLengthSafetyFactor;
 
 /* If > 0, this will be used instead of the temperature at all locations */
 
-EXTERN float JeansRefinementColdTemperature;
+EXTERN Real JeansRefinementColdTemperature;
 
 /* For CellFlaggingMethod = 8,
    The level to which the must refine particles apply */
@@ -673,7 +673,7 @@ EXTERN int   MustRefineParticlesRefineToLevelAutoAdjust;
 /* For CellFlaggingMethod = 8,
    For new particle system only refine around particles above the minimum mass */
 
-EXTERN float MustRefineParticlesMinimumMass;
+EXTERN Real MustRefineParticlesMinimumMass;
 
 /* For CellFlaggingMethod = 8,
    region in which particles are flagged as MustRefine particles */
@@ -690,7 +690,7 @@ EXTERN int MustRefineParticlesCreateParticles;
    The minimum shear (roughly, dv accross two zones) required for 
    refinement.    */
 
-EXTERN float MinimumShearForRefinement;
+EXTERN Real MinimumShearForRefinement;
 
 /* For CellFlaggingMethod = 9,   
    Whether to use the old method for calculating shear refinement.    */
@@ -701,20 +701,20 @@ EXTERN int OldShearMethod;
    The number of cells by which the Resistive length abs(B)/abs(curl(B)) 
    should be resolved. */
 
-EXTERN float RefineByResistiveLengthSafetyFactor;
+EXTERN Real RefineByResistiveLengthSafetyFactor;
 
 /* For CellFlaggingMethod = 14,   
    Minimum mach number required for refinement.    */
 
-EXTERN float ShockwaveRefinementMinMach;
-EXTERN float ShockwaveRefinementMinVelocity;
+EXTERN Real ShockwaveRefinementMinMach;
+EXTERN Real ShockwaveRefinementMinVelocity;
 EXTERN int ShockwaveRefinementMaxLevel;
 
 /* For CellFlaggingMethod = 15,   
    Minimum second derivative required for refinement.    */
-EXTERN float MinimumSecondDerivativeForRefinement[MAX_FLAGGING_METHODS];
+EXTERN Real MinimumSecondDerivativeForRefinement[MAX_FLAGGING_METHODS];
 EXTERN int SecondDerivativeFlaggingFields[MAX_FLAGGING_METHODS];
-EXTERN float SecondDerivativeEpsilon;
+EXTERN Real SecondDerivativeEpsilon;
 
 /* Noh problem switch: Upper-Right quadrant or full domain */
 
@@ -734,9 +734,9 @@ EXTERN int   NumberOfParticleAttributes;
 EXTERN int   AddParticleAttributes;
 EXTERN int   BigStarFormation;
 EXTERN int   BigStarFormationDone;
-EXTERN float BigStarSeparation;
+EXTERN Real BigStarSeparation;
 EXTERN double SimpleQ;
-EXTERN float SimpleRampTime;
+EXTERN Real SimpleRampTime;
 
 /* Set this flag to allow star formation only once per root grid time
    step (at the beginning) and with a SFR proportional to the full
@@ -750,7 +750,7 @@ EXTERN int   StarFormationOncePerRootGridTimeStep;
 EXTERN int   TimeActionType[MAX_TIME_ACTIONS];
 EXTERN FLOAT TimeActionTime[MAX_TIME_ACTIONS];
 EXTERN FLOAT TimeActionRedshift[MAX_TIME_ACTIONS];
-EXTERN float TimeActionParameter[MAX_TIME_ACTIONS];
+EXTERN Real TimeActionParameter[MAX_TIME_ACTIONS];
 
 /* Parameters for direct unigrid dumps of entire top grid */
 
@@ -775,7 +775,7 @@ EXTERN int   SimpleConstantBoundary;
 
 EXTERN int   StoreDomainBoundaryMassFlux;
 EXTERN int   BoundaryMassFluxFieldNumbers[MAX_NUMBER_OF_BARYON_FIELDS];
-EXTERN float BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS];
+EXTERN Real BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS];
 EXTERN const char *BoundaryMassFluxFilename;
 
 EXTERN Eint64 TaskMemory[MAX_NUMBER_OF_TASKS];
@@ -814,8 +814,8 @@ EXTERN int flagging_count;
 EXTERN int in_count;
 EXTERN int out_count;
 EXTERN int moving_count;
-EXTERN float flagging_pct;
-EXTERN float moving_pct;
+EXTERN Real flagging_pct;
+EXTERN Real moving_pct;
 #endif /* MPI_INSTRUMENTATION */
 EXTERN char name[MAX_NAME_LENGTH];
 EXTERN FILE *tracePtr;
@@ -836,9 +836,9 @@ EXTERN char *NewMovieName;
 EXTERN int NewMovieDumpNumber;
 EXTERN int NewMovieParticleOn;
 EXTERN FLOAT *StarParticlesOnProcOnLvl_Position[128][3]; 
-EXTERN float *StarParticlesOnProcOnLvl_Velocity[128][3];
-EXTERN float *StarParticlesOnProcOnLvl_Mass[128];
-EXTERN float *StarParticlesOnProcOnLvl_Attr[128][MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+EXTERN Real *StarParticlesOnProcOnLvl_Velocity[128][3];
+EXTERN Real *StarParticlesOnProcOnLvl_Mass[128];
+EXTERN Real *StarParticlesOnProcOnLvl_Attr[128][MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 EXTERN int *StarParticlesOnProcOnLvl_Type[128];
 EXTERN PINT *StarParticlesOnProcOnLvl_Number[128];
 
@@ -850,7 +850,7 @@ EXTERN int UseHydro;
 EXTERN int Coordinate;
 EXTERN int NSpecies;
 EXTERN int NColor;
-EXTERN float Theta_Limiter;
+EXTERN Real Theta_Limiter;
 EXTERN int UsePhysicalUnit;
 EXTERN int iden;
 EXTERN int ietot;
@@ -869,11 +869,11 @@ EXTERN int iS2;
 EXTERN int iS3;
 EXTERN int iEint;
 EXTERN int iCR;
-EXTERN float SmallRho;
-EXTERN float SmallP;
-EXTERN float SmallEint;
-EXTERN float SmallT;
-EXTERN float MaximumAlvenSpeed;
+EXTERN Real SmallRho;
+EXTERN Real SmallP;
+EXTERN Real SmallEint;
+EXTERN Real SmallT;
+EXTERN Real MaximumAlvenSpeed;
 EXTERN int NEQ_HYDRO;
 EXTERN int NEQ_MHD;
 EXTERN int ReconstructionMethod;
@@ -882,33 +882,33 @@ EXTERN int RiemannSolverFallback;
 EXTERN int RiemannSolver;
 EXTERN int ConservativeReconstruction;
 EXTERN int EOSType;
-EXTERN float EOSSoundSpeed;
-EXTERN float EOSCriticalDensity;
-EXTERN float EOSGamma;
-EXTERN float C_h;
-EXTERN float C_p;
-EXTERN float DivBDampingLength;
+EXTERN Real EOSSoundSpeed;
+EXTERN Real EOSCriticalDensity;
+EXTERN Real EOSGamma;
+EXTERN Real C_h;
+EXTERN Real C_p;
+EXTERN Real DivBDampingLength;
 EXTERN int UseConstantAcceleration;
-EXTERN float ConstantAcceleration[3];
-EXTERN float Mu;
+EXTERN Real ConstantAcceleration[3];
+EXTERN Real Mu;
 EXTERN int ExternalGravity;
-EXTERN float StringKick;
+EXTERN Real StringKick;
 EXTERN int StringKickDimension;
 EXTERN int UseFloor;
 EXTERN int UseViscosity;
-EXTERN float ViscosityCoefficient;
+EXTERN Real ViscosityCoefficient;
 EXTERN int UseAmbipolarDiffusion;
 EXTERN int UseResistivity;
 
 /* Gravity parameters */
 
 EXTERN double HaloMass;
-EXTERN float HaloConcentration;
-EXTERN float HaloRedshift;
+EXTERN Real HaloConcentration;
+EXTERN Real HaloRedshift;
 EXTERN double HaloCentralDensity;
 EXTERN double HaloVirialRadius;
-EXTERN float ExternalGravityConstant;
-EXTERN float ExternalGravityDensity;
+EXTERN Real ExternalGravityConstant;
+EXTERN Real ExternalGravityDensity;
 EXTERN FLOAT ExternalGravityPosition[MAX_DIMENSION];
 EXTERN double ExternalGravityRadius;
 EXTERN FLOAT ExternalGravityOrientation[MAX_DIMENSION];
@@ -917,8 +917,8 @@ EXTERN FLOAT ExternalGravityOrientation[MAX_DIMENSION];
 
 EXTERN int UsePoissonDivergenceCleaning;
 EXTERN int PoissonDivergenceCleaningBoundaryBuffer;
-EXTERN float PoissonDivergenceCleaningThreshold;
-EXTERN float PoissonApproximationThreshold;
+EXTERN Real PoissonDivergenceCleaningThreshold;
+EXTERN Real PoissonApproximationThreshold;
 EXTERN int PoissonBoundaryType;
 
 
@@ -926,17 +926,17 @@ EXTERN int PoissonBoundaryType;
 /* Star Particle paramters */
 
 EXTERN int ShiningParticleID;
-EXTERN float SinkMergeDistance;
-EXTERN float SinkMergeMass;
-EXTERN float TotalSinkMass;
+EXTERN Real SinkMergeDistance;
+EXTERN Real SinkMergeMass;
+EXTERN Real TotalSinkMass;
 EXTERN int StellarWindFeedback;
-EXTERN float StellarWindTurnOnMass;
-EXTERN float MSStellarWindTurnOnMass;
+EXTERN Real StellarWindTurnOnMass;
+EXTERN Real MSStellarWindTurnOnMass;
 EXTERN int NBodyDirectSummation;
 
 /* Turbulence simulation parameters */
 EXTERN int UseDrivingField;
-EXTERN float DrivingEfficiency;
+EXTERN Real DrivingEfficiency;
 
 /* Parameters to use CUDA extensions */ 
 EXTERN int UseCUDA;
@@ -985,8 +985,8 @@ EXTERN char libyt_script_name[512];
 EXTERN char libyt_fig_basename[512];
 EXTERN int CycleSkipLibytCall;
 EXTERN int CycleLastLibytCall;
-EXTERN float dtLibytCall;
-EXTERN float TimeLastLibytCall;
+EXTERN Real dtLibytCall;
+EXTERN Real TimeLastLibytCall;
 EXTERN void *param_libyt;
 EXTERN void *param_yt;
 EXTERN std::vector<void*> libyt_generated_data;
@@ -1009,7 +1009,7 @@ EXTERN int RadiativeTransfer;
 EXTERN int RadiativeTransferHydrogenOnly;
 #ifdef TRANSFER
 EXTERN FLOAT PhotonTime;
-EXTERN float dtPhoton;
+EXTERN Real dtPhoton;
 struct RadiationSourceEntry;
 struct SuperSourceEntry;
 #include "RadiativeTransferParameters.h"
@@ -1037,10 +1037,10 @@ EXTERN RadiativeTransferSpectrumTableType RadiativeTransferSpectrumTable;
 
 EXTERN int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 EXTERN int LevelSubCycleCount[MAX_DEPTH_OF_HIERARCHY];
-EXTERN float dtRebuildHierarchy[MAX_DEPTH_OF_HIERARCHY];
-EXTERN float TimeSinceRebuildHierarchy[MAX_DEPTH_OF_HIERARCHY];
-EXTERN float dtThisLevelSoFar[MAX_DEPTH_OF_HIERARCHY];
-EXTERN float dtThisLevel[MAX_DEPTH_OF_HIERARCHY];
+EXTERN Real dtRebuildHierarchy[MAX_DEPTH_OF_HIERARCHY];
+EXTERN Real TimeSinceRebuildHierarchy[MAX_DEPTH_OF_HIERARCHY];
+EXTERN Real dtThisLevelSoFar[MAX_DEPTH_OF_HIERARCHY];
+EXTERN Real dtThisLevel[MAX_DEPTH_OF_HIERARCHY];
 
 /* RebuildHierarchy on this level every N cycles. */
 EXTERN int RebuildHierarchyCycleSkip[MAX_DEPTH_OF_HIERARCHY];
@@ -1070,12 +1070,12 @@ EXTERN int ImplicitProblem;
 /* Star-Maker emissivity field generator and uv_param used in calculating Geoffrey's Emissivity0 baryon field */
 
 EXTERN int StarMakerEmissivityField;
-EXTERN float uv_param;
+EXTERN Real uv_param;
 
 /* Shearing Boundary Conditions */
 
-EXTERN float AngularVelocity;
-EXTERN float VelocityGradient;
+EXTERN Real AngularVelocity;
+EXTERN Real VelocityGradient;
 EXTERN int ShearingBoundaryDirection;
 EXTERN int ShearingVelocityDirection;
 EXTERN int ShearingOtherDirection;
@@ -1084,7 +1084,7 @@ EXTERN int MaxVelocityIndex;
 EXTERN FLOAT TopGridDx[MAX_DIMENSION];
 EXTERN int ShearingBoxProblemType; // 0 = advecting sphere; 1 = shearing box; 2 = vortex wave ; 3 = stratified
 
-EXTERN float IsothermalSoundSpeed;
+EXTERN Real IsothermalSoundSpeed;
 
 
 
@@ -1093,18 +1093,18 @@ EXTERN int MoveParticlesBetweenSiblings;
 /* Particle Splitter */
 
 EXTERN int ParticleSplitterIterations;
-EXTERN float ParticleSplitterChildrenParticleSeparation;
+EXTERN Real ParticleSplitterChildrenParticleSeparation;
 EXTERN int ParticleSplitterRandomSeed;
 EXTERN int ParticleSplitterMustRefine;
 EXTERN char *ParticleSplitterMustRefineIDFile;
-EXTERN float ParticleSplitterFraction[MAX_SPLIT_ITERATIONS];
+EXTERN Real ParticleSplitterFraction[MAX_SPLIT_ITERATIONS];
 EXTERN FLOAT ParticleSplitterCenter[MAX_DIMENSION];
-EXTERN float ParticleSplitterCenterRegion[MAX_SPLIT_ITERATIONS];
+EXTERN Real ParticleSplitterCenterRegion[MAX_SPLIT_ITERATIONS];
 
 /* Magnetic Field Resetter */
 
 EXTERN int ResetMagneticField;
-EXTERN float ResetMagneticFieldAmplitude[MAX_DIMENSION];
+EXTERN Real ResetMagneticFieldAmplitude[MAX_DIMENSION];
 
 /* Star Class MBH Particle IO (PARTICLE_TYPE_MBH) */
 
@@ -1119,8 +1119,8 @@ EXTERN char *RadiationSourcesFileName;
 EXTERN int   NumberOfRadiationParticles;
 EXTERN double PhotonsPerSecond;
 EXTERN int   NumberOfEnergyBins;
-EXTERN float RadiationEnergyInBin[255];
-EXTERN float RadiationBinSED[255];
+EXTERN Real RadiationEnergyInBin[255];
+EXTERN Real RadiationBinSED[255];
 
 /* Vorticity Calculations */
 
@@ -1132,53 +1132,53 @@ EXTERN int WriteExternalAccel;
 
 /* Gas drag */
 EXTERN int UseGasDrag;
-EXTERN float GasDragCoefficient;
+EXTERN Real GasDragCoefficient;
 
 /* Thermal conduction */
 
 EXTERN int IsotropicConduction;  // TRUE OR FALSE
 EXTERN int AnisotropicConduction;  // TRUE OR FALSE
-EXTERN float IsotropicConductionSpitzerFraction;  // f_Spitzer
-EXTERN float AnisotropicConductionSpitzerFraction;  // f_Spitzer
-EXTERN float ConductionCourantSafetyNumber;
+EXTERN Real IsotropicConductionSpitzerFraction;  // f_Spitzer
+EXTERN Real AnisotropicConductionSpitzerFraction;  // f_Spitzer
+EXTERN Real ConductionCourantSafetyNumber;
 EXTERN int SpeedOfLightTimeStepLimit; // TRUE OR FALSE
 
 /* SMBH Feedback in galaxy clusters*/
 EXTERN int ClusterSMBHFeedback;  // TRUE OR FALSE
-EXTERN float ClusterSMBHJetMdot;  // JetMdot in SolarMass/yr 
-EXTERN float ClusterSMBHJetVelocity;  // JetVelocity in km/s 
-EXTERN float ClusterSMBHJetRadius;  // JetRadius in cellwidth 
-EXTERN float ClusterSMBHJetLaunchOffset;  //in cellwidth
-EXTERN float ClusterSMBHStartTime;  // in codeunits, usually is InitialTime of restart 
-EXTERN float ClusterSMBHTramp;  // in Myr
-EXTERN float ClusterSMBHJetOpenAngleRadius;  // in cellwidth 
-EXTERN float ClusterSMBHFastJetRadius;  // FastJetRadius in cellwidth 
-EXTERN float ClusterSMBHFastJetVelocity;  // FastJetVelocity in km/s 
-EXTERN float ClusterSMBHJetEdot;  // Total feedback Edot in 10^44 ergs/s 
-EXTERN float ClusterSMBHKineticFraction;  // fraction of kinetic feedback (0-1)
-EXTERN float ClusterSMBHJetAngleTheta;  // from 0 to 1/2, in pi
-EXTERN float ClusterSMBHJetAnglePhi;  // from 0 to 2, in pi
-EXTERN float ClusterSMBHJetPrecessionPeriod;  //in Myr
+EXTERN Real ClusterSMBHJetMdot;  // JetMdot in SolarMass/yr 
+EXTERN Real ClusterSMBHJetVelocity;  // JetVelocity in km/s 
+EXTERN Real ClusterSMBHJetRadius;  // JetRadius in cellwidth 
+EXTERN Real ClusterSMBHJetLaunchOffset;  //in cellwidth
+EXTERN Real ClusterSMBHStartTime;  // in codeunits, usually is InitialTime of restart 
+EXTERN Real ClusterSMBHTramp;  // in Myr
+EXTERN Real ClusterSMBHJetOpenAngleRadius;  // in cellwidth 
+EXTERN Real ClusterSMBHFastJetRadius;  // FastJetRadius in cellwidth 
+EXTERN Real ClusterSMBHFastJetVelocity;  // FastJetVelocity in km/s 
+EXTERN Real ClusterSMBHJetEdot;  // Total feedback Edot in 10^44 ergs/s 
+EXTERN Real ClusterSMBHKineticFraction;  // fraction of kinetic feedback (0-1)
+EXTERN Real ClusterSMBHJetAngleTheta;  // from 0 to 1/2, in pi
+EXTERN Real ClusterSMBHJetAnglePhi;  // from 0 to 2, in pi
+EXTERN Real ClusterSMBHJetPrecessionPeriod;  //in Myr
 EXTERN int ClusterSMBHCalculateGasMass;  // TRUE OR FALSE
 EXTERN int ClusterSMBHFeedbackSwitch;  // TRUE OR FALSE
-EXTERN float ClusterSMBHEnoughColdGas;  // To turn jet on, in SolarMass 
-EXTERN float ClusterSMBHAccretionTime;  // Used only when CalculateGasMass=2
+EXTERN Real ClusterSMBHEnoughColdGas;  // To turn jet on, in SolarMass 
+EXTERN Real ClusterSMBHAccretionTime;  // Used only when CalculateGasMass=2
 EXTERN int ClusterSMBHJetDim;  // Jet dimension
-EXTERN float ClusterSMBHAccretionEpsilon;  // Edot=epsilon*Mdot(accreted/removed)*c^2
-EXTERN float ClusterSMBHDiskRadius; // The size of the "disk" (actually a cube) in kpc
-EXTERN float ClusterSMBHBCG; // 1.0 is including BCG gravity; 0.0 makes it 0
-EXTERN float ClusterSMBHMass; // The mass of the SMBH in SolarMass
+EXTERN Real ClusterSMBHAccretionEpsilon;  // Edot=epsilon*Mdot(accreted/removed)*c^2
+EXTERN Real ClusterSMBHDiskRadius; // The size of the "disk" (actually a cube) in kpc
+EXTERN Real ClusterSMBHBCG; // 1.0 is including BCG gravity; 0.0 makes it 0
+EXTERN Real ClusterSMBHMass; // The mass of the SMBH in SolarMass
 
 /* Stellar Feedback in Elliptical galaxies*/
-EXTERN float EllipticalGalaxyRe;
-EXTERN float OldStarFeedbackAlpha;
-EXTERN float SNIaFeedbackEnergy;
+EXTERN Real EllipticalGalaxyRe;
+EXTERN Real OldStarFeedbackAlpha;
+EXTERN Real SNIaFeedbackEnergy;
 
 /* Stellar Wind from a single AGB star */
-EXTERN float StellarWindRadius;
-EXTERN float StellarWindDensity;
-EXTERN float StellarWindSpeed;
-EXTERN float StellarWindTemperature;
+EXTERN Real StellarWindRadius;
+EXTERN Real StellarWindDensity;
+EXTERN Real StellarWindSpeed;
+EXTERN Real StellarWindTemperature;
 EXTERN FLOAT StellarWindCenterPosition[3];
 
 EXTERN int MHDCTSlopeLimiter;
@@ -1190,9 +1190,9 @@ EXTERN int WriteAcceleration;
 EXTERN int TracerParticlesAddToRestart;// forces addition of tracer particles to already initialized simulations
 EXTERN int MHD_ProjectThisFace[3]; //Used for determining face projection/communication needs for 
                                    //face centered fields
-EXTERN float CT_AthenaDissipation;
+EXTERN Real CT_AthenaDissipation;
 EXTERN int MHD_WriteElectric;
-EXTERN float tiny_pressure;
+EXTERN Real tiny_pressure;
 EXTERN int MHD_CT_Method;
 EXTERN int MHD_ProjectB;// Should always be FALSE for the evoloution. May be used in initialization.
 EXTERN int MHD_ProjectE;// Should always be TRUE for the evoloution
@@ -1212,7 +1212,7 @@ EXTERN int CorrectParentBoundaryFlux;
 class ActiveParticleType_info;
 EXTERN ActiveParticleType_info *EnabledActiveParticles[MAX_ACTIVE_PARTICLE_TYPES];
 EXTERN int EnabledActiveParticlesCount;
-EXTERN float ActiveParticleDensityThreshold;
+EXTERN Real ActiveParticleDensityThreshold;
 EXTERN int SmartStarAccretion;
 EXTERN int SmartStarFeedback;
 EXTERN int SmartStarEddingtonCap;
@@ -1221,12 +1221,12 @@ EXTERN int SmartStarBHJetFeedback;
 EXTERN int SmartStarBHThermalFeedback;
 EXTERN int SmartStarBHRadiativeFeedback;
 EXTERN int SmartStarStellarRadiativeFeedback;
-EXTERN float SmartStarFeedbackEnergyCoupling;
-EXTERN float SmartStarFeedbackJetsThresholdMass;
-EXTERN float SmartStarJetVelocity;
-EXTERN float SmartStarSpin; 
+EXTERN Real SmartStarFeedbackEnergyCoupling;
+EXTERN Real SmartStarFeedbackJetsThresholdMass;
+EXTERN Real SmartStarJetVelocity;
+EXTERN Real SmartStarSpin; 
 EXTERN int SmartStarSuperEddingtonAdjustment;
-EXTERN float SmartStarSMSLifetime;
+EXTERN Real SmartStarSMSLifetime;
 
 /* For EnzoTiming Behavior */
 EXTERN int TimingCycleSkip; // Frequency of timing data dumps.
@@ -1238,23 +1238,23 @@ EXTERN int GalaxySimulationRPSWind;
  *   1 - Simple Shock w/ angle and delay 
  *   2 - Lookup table of density and velocity
  */
-EXTERN float GalaxySimulationRPSWindShockSpeed;
-EXTERN float GalaxySimulationRPSWindDelay;
+EXTERN Real GalaxySimulationRPSWindShockSpeed;
+EXTERN Real GalaxySimulationRPSWindDelay;
 
-EXTERN float GalaxySimulationRPSWindDensity;
-EXTERN float GalaxySimulationRPSWindTotalEnergy;
-EXTERN float GalaxySimulationRPSWindVelocity[MAX_DIMENSION];
-EXTERN float GalaxySimulationRPSWindPressure;
+EXTERN Real GalaxySimulationRPSWindDensity;
+EXTERN Real GalaxySimulationRPSWindTotalEnergy;
+EXTERN Real GalaxySimulationRPSWindVelocity[MAX_DIMENSION];
+EXTERN Real GalaxySimulationRPSWindPressure;
 
-EXTERN float GalaxySimulationPreWindDensity;
-EXTERN float GalaxySimulationPreWindTotalEnergy; 
-EXTERN float GalaxySimulationPreWindVelocity[MAX_DIMENSION];
+EXTERN Real GalaxySimulationPreWindDensity;
+EXTERN Real GalaxySimulationPreWindTotalEnergy; 
+EXTERN Real GalaxySimulationPreWindVelocity[MAX_DIMENSION];
 
 /* Supernova magnetic seed field */
 EXTERN int UseMagneticSupernovaFeedback;
-EXTERN float MagneticSupernovaRadius;
-EXTERN float MagneticSupernovaDuration;
-EXTERN float MagneticSupernovaEnergy;
+EXTERN Real MagneticSupernovaRadius;
+EXTERN Real MagneticSupernovaDuration;
+EXTERN Real MagneticSupernovaEnergy;
 
 /* Rotating Pop III Stars Model */
 EXTERN int PopIIIRotating;

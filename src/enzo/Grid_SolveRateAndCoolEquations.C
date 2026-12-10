@@ -35,58 +35,58 @@ extern int RadiationFieldRecomputeMetalRates;
 /* function prototypes */
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int RadiationFieldCalculateRates(FLOAT Time);
 int FindField(int field, int farray[], int numfields);
 double ReturnWallTime();
 extern "C" void FORTRAN_NAME(solve_rate_cool)(
-	float *d, float *e, float *ge, float *u, float *v, float *w, float *de,
-	float *HI, float *HII, float *HeI, float *HeII, float *HeIII,
+	Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de,
+	Real *HI, Real *HII, Real *HeI, Real *HeII, Real *HeIII,
 	int *in, int *jn, int *kn, int *nratec, int *iexpand, 
 	hydro_method *imethod,
         int *idual, int *ispecies, int *imetal, int *imcool, int *idust, int *idim,
 	int *is, int *js, int *ks, int *ie, int *je, int *ke, int *ih2co, 
 	int *ipiht, int *igammah,
-	FLOAT *dx, float *dt, float *aye, float *redshift, float *temstart, float *temend,
-	float *utem, float *uxyz, float *uaye, float *urho, float *utim,
-	float *eta1, float *eta2, float *gamma, float *fh, float *dtoh,
-	float *z_solar,
-	float *k1a, float *k2a, float *k3a, float *k4a, float *k5a, 
-	float *k6a, float *k7a, float *k8a, float *k9a, float *k10a,
-	float *k11a, float *k12a, float *k13a, float *k13dda, float *k14a, 
-	float *k15a,
-        float *k16a, float *k17a, float *k18a, float *k19a, float *k22a,
-	float *k24, float *k25, float *k26, float *k27, float *k28, float *k29,
-	float *k30, float *k31,
-	float *k50a, float *k51a, float *k52a, float *k53a, float *k54a,
-	float *k55a, float *k56a,
-	int *ndratec, float *dtemstart, float *dtemend, float *h2dusta, 
-	float *ncrna, float *ncrd1a, float *ncrd2a,
-	float *ceHIa, float *ceHeIa, float *ceHeIIa, float *ciHIa, 
-	float *ciHeIa, 
-	float *ciHeISa, float *ciHeIIa, float *reHIIa, float *reHeII1a, 
-	float *reHeII2a, float *reHeIIIa, float *brema, float *compa, float *gammaha,
-	float *comp_xraya, float *comp_temp, 
-	float *piHI, float *piHeI, float *piHeII,
-	float *HM, float *H2I, float *H2II, float *DI, float *DII, float *HDI,
-	float *metal,
-	float *hyd01ka, float *h2k01a, float *vibha, float *rotha, float *rotla,
-	float *gpldl, float *gphdl, float *HDltea, float *HDlowa,
-	float *gaHIa, float *gaH2a, float *gaHea, float *gaHpa, float *gaela,
-	float *gasgra, float *metala, int *n_xe, float *xe_start, float *xe_end,
-	float *inutot, int *iradtype, int *nfreq, int *imetalregen,
-	int *iradshield, float *avgsighp, float *avgsighep, float *avgsighe2p,
+	FLOAT *dx, Real *dt, Real *aye, Real *redshift, Real *temstart, Real *temend,
+	Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
+	Real *eta1, Real *eta2, Real *gamma, Real *fh, Real *dtoh,
+	Real *z_solar,
+	Real *k1a, Real *k2a, Real *k3a, Real *k4a, Real *k5a, 
+	Real *k6a, Real *k7a, Real *k8a, Real *k9a, Real *k10a,
+	Real *k11a, Real *k12a, Real *k13a, Real *k13dda, Real *k14a, 
+	Real *k15a,
+        Real *k16a, Real *k17a, Real *k18a, Real *k19a, Real *k22a,
+	Real *k24, Real *k25, Real *k26, Real *k27, Real *k28, Real *k29,
+	Real *k30, Real *k31,
+	Real *k50a, Real *k51a, Real *k52a, Real *k53a, Real *k54a,
+	Real *k55a, Real *k56a,
+	int *ndratec, Real *dtemstart, Real *dtemend, Real *h2dusta, 
+	Real *ncrna, Real *ncrd1a, Real *ncrd2a,
+	Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, 
+	Real *ciHeIa, 
+	Real *ciHeISa, Real *ciHeIIa, Real *reHIIa, Real *reHeII1a, 
+	Real *reHeII2a, Real *reHeIIIa, Real *brema, Real *compa, Real *gammaha,
+	Real *comp_xraya, Real *comp_temp, 
+	Real *piHI, Real *piHeI, Real *piHeII,
+	Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI,
+	Real *metal,
+	Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla,
+	Real *gpldl, Real *gphdl, Real *HDltea, Real *HDlowa,
+	Real *gaHIa, Real *gaH2a, Real *gaHea, Real *gaHpa, Real *gaela,
+	Real *gasgra, Real *metala, int *n_xe, Real *xe_start, Real *xe_end,
+	Real *inutot, int *iradtype, int *nfreq, int *imetalregen,
+	int *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p,
 	int *iradtrans, int *iradcoupled, int *iradstep, int *ierr,
 	int *irt_honly,
-	float *kphHI, float *kphHeI, float *kphHeII, 
-	float *kdissH2I, float *photogamma,
-	int *ih2optical, int *iciecool, int *ithreebody, float *ciecoa,
+	Real *kphHI, Real *kphHeI, Real *kphHeII, 
+	Real *kdissH2I, Real *photogamma,
+	int *ih2optical, int *iciecool, int *ithreebody, Real *ciecoa,
  	int *icmbTfloor, int *iClHeat,
- 	float *clEleFra, int *clGridRank, int *clGridDim,
- 	float *clPar1, float *clPar2, float *clPar3, float *clPar4, float *clPar5,
- 	int *clDataSize, float *clCooling, float *clHeating);
+ 	Real *clEleFra, int *clGridRank, int *clGridDim,
+ 	Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4, Real *clPar5,
+ 	int *clDataSize, Real *clCooling, Real *clHeating);
 
 
 int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
@@ -142,17 +142,17 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
 
   /* Get easy to handle pointers for each variable. */
 
-  float *density     = BaryonField[DensNum];
-  float *totalenergy = BaryonField[TENum];
-  float *gasenergy   = BaryonField[GENum];
-  float *velocity1   = BaryonField[Vel1Num];
-  float *velocity2   = BaryonField[Vel2Num];
-  float *velocity3   = BaryonField[Vel3Num];
+  Real *density     = BaryonField[DensNum];
+  Real *totalenergy = BaryonField[TENum];
+  Real *gasenergy   = BaryonField[GENum];
+  Real *velocity1   = BaryonField[Vel1Num];
+  Real *velocity2   = BaryonField[Vel2Num];
+  Real *velocity3   = BaryonField[Vel3Num];
 
   /* Compute total gas energy if using MHD */
   if ( UseMHD ) {
-    totalenergy = new float[size];
-    float B2;
+    totalenergy = new Real[size];
+    Real B2;
     for (int n=0; n<size; n++) {
       B2 = pow(BaryonField[B1Num][n],2) + pow(BaryonField[B2Num][n],2) + pow(BaryonField[B3Num][n],2);
       totalenergy[n] = BaryonField[TENum][n] - 0.5*B2/BaryonField[DensNum][n];
@@ -165,7 +165,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
 
   /* If using cosmology, compute the expansion factor and get units. */
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
 
   if (ComovingCoordinates) {
@@ -184,7 +184,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
         ENZO_FAIL("Error in GetUnits.");
   }
 
-  float afloat = float(a);
+  Real afloat = Real(a);
 
   /* Metal cooling codes. */
 
@@ -208,11 +208,11 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
   /* If both metal fields (Pop I/II and III) exist, create a field
      that contains their sum */
 
-  float *MetalPointer = NULL;
-  float *TotalMetals = NULL;
+  Real *MetalPointer = NULL;
+  Real *TotalMetals = NULL;
 
   if (MetalNum != -1 && SNColourNum != -1) {
-    TotalMetals = new float[size];
+    TotalMetals = new Real[size];
     for (i = 0; i < size; i++)
       TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
     MetalPointer = TotalMetals;
@@ -235,14 +235,14 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
   /* Set up information for rates which depend on the radiation field. 
      Precompute factors for self shielding (this is the cross section * dx). */
 
-  float HIShieldFactor = RadiationData.HIAveragePhotoHeatingCrossSection * 
+  Real HIShieldFactor = RadiationData.HIAveragePhotoHeatingCrossSection * 
                          double(LengthUnits) * CellWidth[0][0];
-  float HeIShieldFactor = RadiationData.HeIAveragePhotoHeatingCrossSection * 
+  Real HeIShieldFactor = RadiationData.HeIAveragePhotoHeatingCrossSection * 
                           double(LengthUnits) * CellWidth[0][0];
-  float HeIIShieldFactor = RadiationData.HeIIAveragePhotoHeatingCrossSection * 
+  Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoHeatingCrossSection * 
                            double(LengthUnits) * CellWidth[0][0];
 
-  float dtCool = dtFixed;
+  Real dtCool = dtFixed;
 #ifdef TRANSFER
   dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : dtFixed;
 #endif
@@ -331,7 +331,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep)
   }
 
   if ( UseMHD ) {
-    float B2, v2;
+    Real B2, v2;
     for (int n = 0; n < size; n++) {
       B2 = pow(BaryonField[B1Num][n],2) + pow(BaryonField[B2Num][n],2) + pow(BaryonField[B3Num][n],2);
 

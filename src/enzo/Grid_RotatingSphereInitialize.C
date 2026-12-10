@@ -38,85 +38,85 @@
 int FindField(int field, int farray[], int numfields);
 
 // Function prototypes
-float get_gas_density(float r, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift);
-float get_drhodr(float r, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift);
-float get_gas_temperature(float r, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature);
-float get_critical_density(float redshift);
+Real get_gas_density(Real r, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift);
+Real get_drhodr(Real r, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift);
+Real get_gas_temperature(Real r, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature);
+Real get_critical_density(Real redshift);
 
-float integrate_temperature(float r1, float r2, float T1, float dr, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature);
+Real integrate_temperature(Real r1, Real r2, Real T1, Real dr, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature);
 
-float rk4(float (*dydt)(float r, float T, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature), float y, float t, float dt, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature);
+Real rk4(Real (*dydt)(Real r, Real T, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature), Real y, Real t, Real dt, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature);
 
-float dTdr(float r, float T, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature);
+Real dTdr(Real r, Real T, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature);
 
-float get_grav_accel(float r);
+Real get_grav_accel(Real r);
 
-float* integrate_mass_energy(float r_final,
-                             float core_radius,
-                             float core_density,
-                             float core_exponent,
-                             float outer_exponent,
-                             float redshift);
+Real* integrate_mass_energy(Real r_final,
+                             Real core_radius,
+                             Real core_density,
+                             Real core_exponent,
+                             Real outer_exponent,
+                             Real redshift);
 
-void mass_energy_rk4(float r,
-                     float* (*derivs)(float r,
-                                      float* mass_energy,
-                                      float core_radius,
-                                      float core_density,
-                                      float core_exponent,
-                                      float outer_exponent,
-                                      float redshift),
-                     float* mass_energy,
-                     float core_radius,
-                     float core_density,
-                     float core_exponent,
-                     float outer_exponent,
-                     float redshift,
-                     float dr);
+void mass_energy_rk4(Real r,
+                     Real* (*derivs)(Real r,
+                                      Real* mass_energy,
+                                      Real core_radius,
+                                      Real core_density,
+                                      Real core_exponent,
+                                      Real outer_exponent,
+                                      Real redshift),
+                     Real* mass_energy,
+                     Real core_radius,
+                     Real core_density,
+                     Real core_exponent,
+                     Real outer_exponent,
+                     Real redshift,
+                     Real dr);
 
-float* mass_energy_derivs(float r,
-                          float* mass_energy,
-                          float core_radius,
-                          float core_density,
-                          float core_exponent,
-                          float outer_exponent,
-                          float redshift);
+Real* mass_energy_derivs(Real r,
+                          Real* mass_energy,
+                          Real core_radius,
+                          Real core_density,
+                          Real core_exponent,
+                          Real outer_exponent,
+                          Real redshift);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Physical Constants
-const float VIRIAL_COEFFICIENT = 200.0; // Use r_200
-const float AMU_CGS = 1.6605402e-24;
+const Real VIRIAL_COEFFICIENT = 200.0; // Use r_200
+const Real AMU_CGS = 1.6605402e-24;
 
 // Cosmological parameters, used for computing the critical density
 // and setting up the NFW halo. The setup should not be very sensitive
 // to changes in these parameters.
-const float HUBBLE_CONSTANT_NOW = 70.0; // km/s/Mpc
-const float OMEGA_MATTER = 0.3;
-const float OMEGA_LAMBDA = 0.7;
+const Real HUBBLE_CONSTANT_NOW = 70.0; // km/s/Mpc
+const Real OMEGA_MATTER = 0.3;
+const Real OMEGA_LAMBDA = 0.7;
 
 // Simulation constants
 // Shouldn't need to change these unless the setup isn't working right.
 const int N_RADIAL_BINS = 2048;
 const int N_SAMPLES_PER_BIN = 10;
-const float MIN_BIN_RADIUS = 1.0e-1; // Code units
-const float MAX_BIN_RADIUS = 2.0e3; // Code units
-const float RS_INTEGRATION_INTERVAL = 1.0e-2; // Code units
+const Real MIN_BIN_RADIUS = 1.0e-1; // Code units
+const Real MAX_BIN_RADIUS = 2.0e3; // Code units
+const Real RS_INTEGRATION_INTERVAL = 1.0e-2; // Code units
 
-int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
-                                       float RotatingSphereNFWConcentration,
-                                       float RotatingSphereCoreRadius,
-                                       float RotatingSphereCentralDensity,
-                                       float RotatingSphereCoreDensityExponent,
-                                       float RotatingSphereOuterDensityExponent,
-                                       float RotatingSphereExternalTemperature,
-                                       float RotatingSphereSpinParameter,
-                                       float RotatingSphereAngularMomentumExponent,
+int grid::RotatingSphereInitializeGrid(Real RotatingSphereNFWMass,
+                                       Real RotatingSphereNFWConcentration,
+                                       Real RotatingSphereCoreRadius,
+                                       Real RotatingSphereCentralDensity,
+                                       Real RotatingSphereCoreDensityExponent,
+                                       Real RotatingSphereOuterDensityExponent,
+                                       Real RotatingSphereExternalTemperature,
+                                       Real RotatingSphereSpinParameter,
+                                       Real RotatingSphereAngularMomentumExponent,
                                        int RotatingSphereUseTurbulence,
-                                       float RotatingSphereTurbulenceRMS,
-                                       float RotatingSphereRedshift)
+                                       Real RotatingSphereTurbulenceRMS,
+                                       Real RotatingSphereRedshift)
 {
    if (ProcessorNumber != MyProcessorNumber)
       return SUCCESS;
@@ -146,7 +146,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       MetalNum = 0;
 
    // Get the units
-   float DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
+   Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
    double MassUnits;
    
    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -159,8 +159,8 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
    GravitationalConstant = 4.0 * pi * GravConst * DensityUnits * pow(TimeUnits, 2.0);
 
    // Set up the NFW halo.
-   float g_code, nfw_mvir_code, critical_density_code, c, nfw_scale_density, nfw_scale_radius;
-   float nfw_v_circular, nfw_cs;
+   Real g_code, nfw_mvir_code, critical_density_code, c, nfw_scale_density, nfw_scale_radius;
+   Real nfw_v_circular, nfw_cs;
 
    g_code = GravConst * DensityUnits * pow(TimeUnits, 2.0);
 
@@ -190,19 +190,19 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
     * All values are in code units.
     */
 
-   float bin_left_edge[N_RADIAL_BINS];
-   float bin_right_edge[N_RADIAL_BINS];
-   float bin_center[N_RADIAL_BINS];
-   float bin_density[N_RADIAL_BINS];
-   float bin_temperature[N_RADIAL_BINS];
-   float bin_angular_velocity[N_RADIAL_BINS];
+   Real bin_left_edge[N_RADIAL_BINS];
+   Real bin_right_edge[N_RADIAL_BINS];
+   Real bin_center[N_RADIAL_BINS];
+   Real bin_density[N_RADIAL_BINS];
+   Real bin_temperature[N_RADIAL_BINS];
+   Real bin_angular_velocity[N_RADIAL_BINS];
    
    // Set up the radial bins.
-   float log_r_min = log10(MIN_BIN_RADIUS);
-   float log_r_max = log10(MAX_BIN_RADIUS);
+   Real log_r_min = log10(MIN_BIN_RADIUS);
+   Real log_r_max = log10(MAX_BIN_RADIUS);
 
-   float bin_step = (log_r_max - log_r_min) / (float)(N_RADIAL_BINS);
-   float this_bin_log_radius = log_r_min;
+   Real bin_step = (log_r_max - log_r_min) / (Real)(N_RADIAL_BINS);
+   Real this_bin_log_radius = log_r_min;
 
    for (int i = 0; i < N_RADIAL_BINS; i++) {
       bin_left_edge[i] = pow(10.0, this_bin_log_radius);
@@ -215,11 +215,11 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
 
    // Set the density.
    for (int i = 0; i < N_RADIAL_BINS; i++) {
-      float dens_sum = 0.0;
-      float rad;
+      Real dens_sum = 0.0;
+      Real rad;
 
       for (int s = 0; s < N_SAMPLES_PER_BIN; s++) {
-         rad = bin_left_edge[i] + (bin_right_edge[i] - bin_left_edge[i]) * (float)s/((float)N_SAMPLES_PER_BIN);
+         rad = bin_left_edge[i] + (bin_right_edge[i] - bin_left_edge[i]) * (Real)s/((Real)N_SAMPLES_PER_BIN);
          dens_sum += get_gas_density(rad,
                                      RotatingSphereCoreRadius,
                                      RotatingSphereCentralDensity,
@@ -228,18 +228,18 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
                                      RotatingSphereRedshift);
          }
 
-      bin_density[i]  = dens_sum / (float)N_SAMPLES_PER_BIN;
+      bin_density[i]  = dens_sum / (Real)N_SAMPLES_PER_BIN;
       }
 
    enzo::print("Done setting up the density.\n");
 
    // Set the temperature
    for (int i = 0; i < N_RADIAL_BINS; i++) {
-      float temp_sum = 0.0;
-      float rad;
+      Real temp_sum = 0.0;
+      Real rad;
 
       for (int s = 0; s < N_SAMPLES_PER_BIN; s++) {
-        rad = bin_left_edge[i] + (bin_right_edge[i] - bin_left_edge[i]) * (float)s/((float)N_SAMPLES_PER_BIN);
+        rad = bin_left_edge[i] + (bin_right_edge[i] - bin_left_edge[i]) * (Real)s/((Real)N_SAMPLES_PER_BIN);
         temp_sum += get_gas_temperature(rad,
                                          RotatingSphereCoreRadius,
                                          RotatingSphereCentralDensity,
@@ -248,14 +248,14 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
                                          RotatingSphereRedshift,
                                          RotatingSphereExternalTemperature);
          }
-      bin_temperature[i] = temp_sum / (float) N_SAMPLES_PER_BIN;
+      bin_temperature[i] = temp_sum / (Real) N_SAMPLES_PER_BIN;
       }
 
    enzo::print("Done setting up the temperature.\n");
 
    // Set up the rotation.
-   float* mass_energy;
-   float r_sphere = RotatingSphereCoreRadius * pow(RotatingSphereCentralDensity / get_critical_density(RotatingSphereRedshift), 1.0 / RotatingSphereOuterDensityExponent);
+   Real* mass_energy;
+   Real r_sphere = RotatingSphereCoreRadius * pow(RotatingSphereCentralDensity / get_critical_density(RotatingSphereRedshift), 1.0 / RotatingSphereOuterDensityExponent);
 
    mass_energy = integrate_mass_energy(r_sphere,
                                        RotatingSphereCoreRadius,
@@ -264,8 +264,8 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
                                        RotatingSphereOuterDensityExponent,
                                        RotatingSphereRedshift);
 
-   float total_angular_momentum = RotatingSphereSpinParameter * g_code * pow(mass_energy[0], 5.0/2.0) / pow(fabs(mass_energy[2]), 0.5);
-   float total_gas_mass = mass_energy[0];
+   Real total_angular_momentum = RotatingSphereSpinParameter * g_code * pow(mass_energy[0], 5.0/2.0) / pow(fabs(mass_energy[2]), 0.5);
+   Real total_gas_mass = mass_energy[0];
 
    for (int i = 0; i < N_RADIAL_BINS; i++) {
       if (bin_center[i] < r_sphere) {
@@ -292,9 +292,9 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
    int pert_size_y = 0;
    int pert_size_z = 0;
 
-   float*** turbulence_field_vx = NULL;
-   float*** turbulence_field_vy = NULL;
-   float*** turbulence_field_vz = NULL;
+   Real*** turbulence_field_vx = NULL;
+   Real*** turbulence_field_vy = NULL;
+   Real*** turbulence_field_vz = NULL;
 
    if (RotatingSphereUseTurbulence) {
       FILE* inf;
@@ -333,19 +333,19 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       enzo::print("Reading in a {} dim perturbation grid of size {} x {} x {}\n", pert_dim, pert_size_x, pert_size_y, pert_size_z);
 
       // Create an array to hold the turbulence
-      turbulence_field_vx = new float**[pert_size_z];
-      turbulence_field_vy = new float**[pert_size_z];
-      turbulence_field_vz = new float**[pert_size_z];
+      turbulence_field_vx = new Real**[pert_size_z];
+      turbulence_field_vy = new Real**[pert_size_z];
+      turbulence_field_vz = new Real**[pert_size_z];
 
       for (int j = 0; j < pert_size_z; j++) {
-         turbulence_field_vx[j] = new float*[pert_size_y];
-         turbulence_field_vy[j] = new float*[pert_size_y];
-         turbulence_field_vz[j] = new float*[pert_size_y];
+         turbulence_field_vx[j] = new Real*[pert_size_y];
+         turbulence_field_vy[j] = new Real*[pert_size_y];
+         turbulence_field_vz[j] = new Real*[pert_size_y];
 
          for (int i = 0; i < pert_size_y; i++){
-            turbulence_field_vx[j][i] = new float[pert_size_x];
-            turbulence_field_vy[j][i] = new float[pert_size_x];
-            turbulence_field_vz[j][i] = new float[pert_size_x];
+            turbulence_field_vx[j][i] = new Real[pert_size_x];
+            turbulence_field_vy[j][i] = new Real[pert_size_x];
+            turbulence_field_vz[j][i] = new Real[pert_size_x];
             }
          }
 
@@ -360,7 +360,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
       // Read in the turbulence.
       while (getline(&line, &line_length, inf) != -1) {
          int x = 0, y = 0, z = 0;
-         float vx = 0.0, vy = 0.0, vz = 0.0;
+         Real vx = 0.0, vy = 0.0, vz = 0.0;
 
          enzo::scan_values(line, x, y, z, vx, vy, vz);
 
@@ -373,7 +373,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
 
       // Normalize the turbulent field so that the RMS velocity
       // is some fraction of the halo sound speed.
-      float ssum = 0.0;
+      Real ssum = 0.0;
 
       for (int k = 0; k < pert_size_z; k++)
          for (int j = 0; j < pert_size_y; j++)
@@ -382,7 +382,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
                       + pow(turbulence_field_vy[k][j][i], 2.0)
                       + pow(turbulence_field_vz[k][j][i], 2.0);
                }
-      ssum /= (float)(pert_size_z * pert_size_y * pert_size_x);
+      ssum /= (Real)(pert_size_z * pert_size_y * pert_size_x);
       ssum = sqrt(ssum);
 
       for (int k = 0; k < pert_size_z; k++)
@@ -408,8 +408,8 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
    enzo::print("Setting grid values. This might take a minute.\n");
 
    int cell_index, bin_index;
-   float x, y, z;
-   float radius, radius_in_plane;
+   Real x, y, z;
+   Real radius, radius_in_plane;
 
    for (int k = 0; k < GridDimension[2]; k++) {
       for (int j = 0; j < GridDimension[1]; j++) {
@@ -424,7 +424,7 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
             radius = sqrt(x*x + y*y + z*z);
             radius_in_plane = sqrt(x*x + y*y);
 
-            float sin_theta, cos_theta, sin_phi;
+            Real sin_theta, cos_theta, sin_phi;
 
             sin_theta = x / radius_in_plane;
             cos_theta = y / radius_in_plane;
@@ -456,9 +456,9 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
             if (RotatingSphereUseTurbulence) {
                int pert_index[3];
 
-               pert_index[0] = floor((float)pert_size_x * (x - DomainLeftEdge[0]) / (DomainRightEdge[0] - DomainLeftEdge[0]));
-               pert_index[1] = floor((float)pert_size_y * (y - DomainLeftEdge[1]) / (DomainRightEdge[1] - DomainLeftEdge[1]));
-               pert_index[2] = floor((float)pert_size_z * (z - DomainLeftEdge[2]) / (DomainRightEdge[2] - DomainLeftEdge[2]));
+               pert_index[0] = floor((Real)pert_size_x * (x - DomainLeftEdge[0]) / (DomainRightEdge[0] - DomainLeftEdge[0]));
+               pert_index[1] = floor((Real)pert_size_y * (y - DomainLeftEdge[1]) / (DomainRightEdge[1] - DomainLeftEdge[1]));
+               pert_index[2] = floor((Real)pert_size_z * (z - DomainLeftEdge[2]) / (DomainRightEdge[2] - DomainLeftEdge[2]));
 
                //printf("x, y, z: %e %e %e\n", x, y, z);
                //printf("size x, size y, size z: %" ISYM " %" ISYM " %" ISYM "\n", pert_size_x, pert_size_y, pert_size_z);
@@ -594,8 +594,8 @@ int grid::RotatingSphereInitializeGrid(float RotatingSphereNFWMass,
  * Returns:
  *   The density at r in code units
  */
-float get_gas_density(float r, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift) {
-   float r_hat, dens, critical_density;
+Real get_gas_density(Real r, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift) {
+   Real r_hat, dens, critical_density;
 
    r_hat = r / core_radius;
 
@@ -621,8 +621,8 @@ float get_gas_density(float r, float core_radius, float core_density, float core
  * Returns:
  *   The density derivative d_rho/dr at r in code units
  */
-float get_drhodr(float r, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift) {
-   float r_hat, density, critical_density;
+Real get_drhodr(Real r, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift) {
+   Real r_hat, density, critical_density;
    r_hat = r / core_radius;
 
    // Need to calculate density to check if we are outside the sphere.
@@ -653,8 +653,8 @@ float get_drhodr(float r, float core_radius, float core_density, float core_expo
  * Returns:
  *   The temperature in K
  */
-float get_gas_temperature(float r, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature) {
-   float critical_density, core_boundary_temperature, core_outer_density, density, sphere_radius;
+Real get_gas_temperature(Real r, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature) {
+   Real critical_density, core_boundary_temperature, core_outer_density, density, sphere_radius;
 
    // Figure out the sphere radius
    critical_density = get_critical_density(redshift);
@@ -692,9 +692,9 @@ float get_gas_temperature(float r, float core_radius, float core_density, float 
  * Returns:
  *   The temperature at r2 in K
  */
-float integrate_temperature(float r1, float r2, float T1, float dr, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature) {
-   float T = T1;
-   float r = r1;
+Real integrate_temperature(Real r1, Real r2, Real T1, Real dr, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature) {
+   Real T = T1;
+   Real r = r1;
 
    // Check that the input is valid
    if (r1 < r2) {
@@ -721,8 +721,8 @@ float integrate_temperature(float r1, float r2, float T1, float dr, float core_r
  * Returns:
  *    y(t+dt)
  */
-float rk4(float (*dydt)(float r, float T, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature), float T, float r, float dr, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature) {
-   float k1, k2, k3, k4;
+Real rk4(Real (*dydt)(Real r, Real T, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature), Real T, Real r, Real dr, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature) {
+   Real k1, k2, k3, k4;
 
    k1 = (*dydt)(r, T, core_radius, core_density, core_exponent, outer_exponent, redshift, exterior_temperature);
    k2 = (*dydt)(r + 0.5*dr, T + 0.5*dr * k1, core_radius, core_density, core_exponent, outer_exponent, redshift, exterior_temperature);
@@ -747,12 +747,12 @@ float rk4(float (*dydt)(float r, float T, float core_radius, float core_density,
  * Returns:
  *   dT/dr at r
  */
-float dTdr(float r, float T, float core_radius, float core_density, float core_exponent, float outer_exponent, float redshift, float exterior_temperature) {
-   float density, grav_accel, drhodr;
-   float amu_code, kb_code;
+Real dTdr(Real r, Real T, Real core_radius, Real core_density, Real core_exponent, Real outer_exponent, Real redshift, Real exterior_temperature) {
+   Real density, grav_accel, drhodr;
+   Real amu_code, kb_code;
 
    // Get the units
-   float DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
+   Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
    double MassUnits;
    FLOAT Time = 0.0;
    
@@ -782,11 +782,11 @@ float dTdr(float r, float T, float core_radius, float core_density, float core_e
  * Returns:
  *   The acceleration in code units.
  */
-float get_grav_accel(float r) {
-   float dm_mass;
+Real get_grav_accel(Real r) {
+   Real dm_mass;
 
    // Get the units
-   float DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
+   Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
    double MassUnits;
    FLOAT Time = 0.0;
    
@@ -794,7 +794,7 @@ float get_grav_accel(float r) {
 	    &TimeUnits, &VelocityUnits, &MassUnits, Time);
 
    // Calculate G (in cm^3 g^-1 s^-2) code units
-   float g_code;
+   Real g_code;
    g_code = GravConst * DensityUnits * pow(TimeUnits, 2.0);
 
    dm_mass = PointSourceGravityConstant
@@ -812,9 +812,9 @@ float get_grav_accel(float r) {
  * Returns:
  *   The critical density at r in code units
  */
-float get_critical_density(float redshift) {
+Real get_critical_density(Real redshift) {
    // Get the units
-   float DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
+   Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
    double MassUnits;
    FLOAT Time = 0.0;
    
@@ -822,13 +822,13 @@ float get_critical_density(float redshift) {
 	    &TimeUnits, &VelocityUnits, &MassUnits, Time);
 
    // Calculate G (in cm^3 g^-1 s^-2) code units
-   float g_code, h_code;
+   Real g_code, h_code;
    g_code = GravConst / (1.0 / (DensityUnits * pow(TimeUnits, 2.0)));
 
    h_code = HUBBLE_CONSTANT_NOW * (km_cm / Mpc_cm); // Now in cgs
    h_code *= TimeUnits; // Now in code units
 
-   float E = sqrt(OMEGA_MATTER * pow(1.0 + redshift, 3.0) + OMEGA_LAMBDA);
+   Real E = sqrt(OMEGA_MATTER * pow(1.0 + redshift, 3.0) + OMEGA_LAMBDA);
 
    return 3.0 * pow(h_code * E, 2.0) / (8.0 * pi * g_code);
 }
@@ -843,17 +843,17 @@ float get_critical_density(float redshift) {
  *   An array containing the gas mass, total mass, and binding energy of the
  *   gas.
  */
-float* integrate_mass_energy(float r_final,
-                             float core_radius,
-                             float core_density,
-                             float core_exponent,
-                             float outer_exponent,
-                             float redshift)
+Real* integrate_mass_energy(Real r_final,
+                             Real core_radius,
+                             Real core_density,
+                             Real core_exponent,
+                             Real outer_exponent,
+                             Real redshift)
 {
-   float dr = RS_INTEGRATION_INTERVAL;
-   float r = RS_INTEGRATION_INTERVAL;
+   Real dr = RS_INTEGRATION_INTERVAL;
+   Real r = RS_INTEGRATION_INTERVAL;
 
-   float* mass_energy = new float[3];
+   Real* mass_energy = new Real[3];
 
    mass_energy[0] = (4.0 * pi * core_density) * pow(r, 3.0) * pow(r/core_radius, -core_exponent) / (3.0 - core_exponent);
    mass_energy[1] = PointSourceGravityConstant * (log((r + PointSourceGravityCoreRadius) / PointSourceGravityCoreRadius) - r / (r+PointSourceGravityCoreRadius)) / (log(2) - 0.5);
@@ -892,30 +892,30 @@ float* integrate_mass_energy(float r_final,
  *   Does not return- modifies the array in place.
  */
 
-void mass_energy_rk4(float r,
-                     float* (*derivs)(float r,
-                                      float* mass_energy,
-                                      float core_radius,
-                                      float core_density,
-                                      float core_exponent,
-                                      float outer_exponent,
-                                      float redshift),
-                     float* mass_energy,
-                     float core_radius,
-                     float core_density,
-                     float core_exponent,
-                     float outer_exponent,
-                     float redshift,
-                     float dr)
+void mass_energy_rk4(Real r,
+                     Real* (*derivs)(Real r,
+                                      Real* mass_energy,
+                                      Real core_radius,
+                                      Real core_density,
+                                      Real core_exponent,
+                                      Real outer_exponent,
+                                      Real redshift),
+                     Real* mass_energy,
+                     Real core_radius,
+                     Real core_density,
+                     Real core_exponent,
+                     Real outer_exponent,
+                     Real redshift,
+                     Real dr)
 {
-   float temp_mass_energy[3];
+   Real temp_mass_energy[3];
 
-   float k1[3];
-   float k2[3];
-   float k3[3];
-   float k4[3];
+   Real k1[3];
+   Real k2[3];
+   Real k3[3];
+   Real k4[3];
 
-   float* temp_derivs;
+   Real* temp_derivs;
 
    temp_mass_energy[0] = mass_energy[0];
    temp_mass_energy[1] = mass_energy[1];
@@ -989,16 +989,16 @@ void mass_energy_rk4(float r,
  * Returns:
  *   An array of the derivatives at r.
  */
-float* mass_energy_derivs(float r,
-                          float* mass_energy,
-                          float core_radius,
-                          float core_density,
-                          float core_exponent,
-                          float outer_exponent,
-                          float redshift)
+Real* mass_energy_derivs(Real r,
+                          Real* mass_energy,
+                          Real core_radius,
+                          Real core_density,
+                          Real core_exponent,
+                          Real outer_exponent,
+                          Real redshift)
 {
    // Get the units
-   float DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
+   Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
    double MassUnits;
    FLOAT Time = 0.0;
    
@@ -1006,18 +1006,18 @@ float* mass_energy_derivs(float r,
 	    &TimeUnits, &VelocityUnits, &MassUnits, Time);
 
    // Calculate G (in cm^3 g^-1 s^-2) code units
-   float g_code;
+   Real g_code;
    g_code = GravConst * DensityUnits * pow(TimeUnits, 2.0);
 
    // Calculate the dark matter density at r
-   float dm_scale_density, rho_dm, r_hat;
+   Real dm_scale_density, rho_dm, r_hat;
 
    r_hat = r / PointSourceGravityCoreRadius;
    dm_scale_density = PointSourceGravityConstant / (4.0 * pi * pow(PointSourceGravityCoreRadius, 3.0) * (log(2.0) - 0.5));
    rho_dm =  dm_scale_density * pow(r_hat, -1.0) * pow(1.0 + r_hat, -2.0);
 
    // Calculate the derivatives
-   float* derivs = new float[3];
+   Real* derivs = new Real[3];
 
    derivs[0] = 4.0 * pi * pow(r, 2.0) * get_gas_density(r, core_radius, core_density, core_exponent, outer_exponent, redshift);
    derivs[1] = 4.0 * pi * pow(r, 2.0) * (get_gas_density(r, core_radius, core_density, core_exponent, outer_exponent, redshift) + rho_dm);

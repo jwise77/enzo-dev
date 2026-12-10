@@ -33,7 +33,7 @@ inline int indgen(int i,int j,int k,int nx,int ny,int nz){return i+(nx)*(j+(ny)*
 
 int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int GridOffset[],
                           int StartIndex[], int EndIndex[],
-                          float *A, int FieldType)
+                          Real *A, int FieldType)
 {
   
   //Al

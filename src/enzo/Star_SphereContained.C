@@ -34,7 +34,7 @@
 #include "CommunicationUtilities.h"
 
 int Star::SphereContained(LevelHierarchyEntry *LevelArray[], int level, 
-			  float Radius)
+			  Real Radius)
 {
 
   LevelHierarchyEntry *Temp;

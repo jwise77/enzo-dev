@@ -63,13 +63,13 @@ int grid::AllocateInterpolatedRadiation()
       } // ENDSWITCH field
       if (rkph != FieldUndefined) {
 	if (InterpolatedField[rkph] == NULL)
-	  InterpolatedField[rkph] = new float[vcsize];
+	  InterpolatedField[rkph] = new Real[vcsize];
 	for (i = 0; i < vcsize; i++)
 	  InterpolatedField[rkph][i] = 0.0f;
       }
       if (rgamma != FieldUndefined) {
 	if (InterpolatedField[rgamma] == NULL)
-	  InterpolatedField[rgamma] = new float[vcsize];
+	  InterpolatedField[rgamma] = new Real[vcsize];
 	for (i = 0; i < vcsize; i++)
 	  InterpolatedField[rgamma][i] = 0.0f;
       }

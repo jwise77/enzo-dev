@@ -50,15 +50,15 @@ void GadgetInitCoolMemory(void)
      will be freed when the simulation finishes anyhow.
   */
 
-  BetaH0 = new float [(NCOOLTAB + 1)];
-  BetaHep = new float [(NCOOLTAB + 1)];
-  AlphaHp = new float [(NCOOLTAB + 1)];
-  AlphaHep = new float [(NCOOLTAB + 1)];
-  Alphad = new float [(NCOOLTAB + 1)];
-  AlphaHepp = new float [(NCOOLTAB + 1)];
-  GammaeH0 = new float [(NCOOLTAB + 1)];
-  GammaeHe0 = new float [(NCOOLTAB + 1)];
-  GammaeHep = new float [(NCOOLTAB + 1)];
-  Betaff = new float [(NCOOLTAB + 1)];
+  BetaH0 = new Real [(NCOOLTAB + 1)];
+  BetaHep = new Real [(NCOOLTAB + 1)];
+  AlphaHp = new Real [(NCOOLTAB + 1)];
+  AlphaHep = new Real [(NCOOLTAB + 1)];
+  Alphad = new Real [(NCOOLTAB + 1)];
+  AlphaHepp = new Real [(NCOOLTAB + 1)];
+  GammaeH0 = new Real [(NCOOLTAB + 1)];
+  GammaeHe0 = new Real [(NCOOLTAB + 1)];
+  GammaeHep = new Real [(NCOOLTAB + 1)];
+  Betaff = new Real [(NCOOLTAB + 1)];
   
 }

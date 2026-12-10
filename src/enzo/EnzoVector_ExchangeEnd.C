@@ -56,7 +56,7 @@ int EnzoVector::exchange_end()
   // allocate MPI status object
   MPI_Status status;
 
-  float *mydata=NULL;
+  Real *mydata=NULL;
 
   /////////////////////////
   // wait for receives to complete
@@ -227,7 +227,7 @@ int EnzoVector::exchange_end_component(int ivar)
   // allocate MPI status object
   MPI_Status status;
 
-  float *mydata = data[ivar];
+  Real *mydata = data[ivar];
 
   /////////////////////////
   // wait for receives to complete

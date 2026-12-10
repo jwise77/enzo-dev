@@ -23,8 +23,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::ImplosionInitializeGrid(float ImplosionDiamondDensity,
-				  float ImplosionDiamondTotalEnergy)
+int grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity,
+				  Real ImplosionDiamondTotalEnergy)
 {
  
   if (ProcessorNumber != MyProcessorNumber)

@@ -36,9 +36,9 @@ void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode
 PhotonPackageEntry *PopPhoton(PhotonPackageEntry * &Node);
 PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
 int FindField(int field, int farray[], int numfields);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::TransportPhotonPackages(int level, int finest_level, 
 				  ListOfPhotonsToMove **PhotonsToMove, 
@@ -67,7 +67,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
 
   /* Get units. */
   double MassUnits, RT_Units;
-  float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
     DensityUnits;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, PhotonTime) == FAIL) {
@@ -80,11 +80,11 @@ int grid::TransportPhotonPackages(int level, int finest_level,
      a(t), and Modify the photon propagation speed by this
      parameter */
 
-  float LightSpeed;
+  Real LightSpeed;
   LightSpeed = RadiativeTransferPropagationSpeedFraction * 
     (clight/VelocityUnits);
 
-  float DomainWidth[MAX_DIMENSION];
+  Real DomainWidth[MAX_DIMENSION];
   //double FinestCellVolume = pow(RefineBy, -3*(finest_level-level));
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
@@ -121,7 +121,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
   /* Calculate minimum photon flux before a ray is deleted */
   
   const double alphaB = 2.6e-13;
-  float MinimumPhotonFlux, RecombinationTime;
+  Real MinimumPhotonFlux, RecombinationTime;
   int gmethod = INT_UNDEFINED;
   for (i = 0; i < MAX_FLAGGING_METHODS; i++)
     if (CellFlaggingMethod[i] == 2) gmethod = i;
@@ -131,11 +131,11 @@ int grid::TransportPhotonPackages(int level, int finest_level,
     MinimumPhotonFlux = MinimumMassForRefinement[gmethod] * 
       POW(RefineBy, level*MinimumMassForRefinementLevelExponent[gmethod]);
   if (ComovingCoordinates)
-    MinimumPhotonFlux *= (float) ((RT_Units / TimeUnits) * (MassUnits / mh) * dtPhoton / 
+    MinimumPhotonFlux *= (Real) ((RT_Units / TimeUnits) * (MassUnits / mh) * dtPhoton / 
 				  (PhotonTime * RadiativeTransferHubbleTimeFraction));
   else {
     RecombinationTime = 1.0 / (alphaB * DensityUnits / mh) / TimeUnits;
-    MinimumPhotonFlux *= (float) ((RT_Units / TimeUnits) * (MassUnits / mh) * dtPhoton / 
+    MinimumPhotonFlux *= (Real) ((RT_Units / TimeUnits) * (MassUnits / mh) * dtPhoton / 
 				  (10*RecombinationTime));
   }
   
@@ -151,7 +151,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
   int AdvancePhotonPointer;
   int DeleteMe, DeltaLevel, PauseMe;
   int prev_type = -1;
-  float LightCrossingTime = RadiativeTransferRayMaximumLength * (VelocityUnits) /
+  Real LightCrossingTime = RadiativeTransferRayMaximumLength * (VelocityUnits) /
     (clight * RadiativeTransferPropagationSpeedFraction); 
   FLOAT EndTime;
  if (MYPROC && DEBUG) {

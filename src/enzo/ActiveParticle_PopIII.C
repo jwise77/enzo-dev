@@ -13,7 +13,7 @@
 #include "ActiveParticle_PopIII.h"
 #include "ActiveParticle.h"
 
-float CalculatePopIIILifetime(float Mass);
+Real CalculatePopIIILifetime(Real Mass);
 
 /* We need to make sure that we can operate on the grid, so this dance is
  * necessary to make sure that grid is 'friend' to this particle type. */
@@ -22,10 +22,10 @@ class PopIIIGrid : private grid {
   friend class ActiveParticleType_PopIII;
 };
 
-float ActiveParticleType_PopIII::OverDensityThreshold = FLOAT_UNDEFINED;
-float ActiveParticleType_PopIII::MetalCriticalFraction = FLOAT_UNDEFINED;
-float ActiveParticleType_PopIII::H2CriticalFraction = FLOAT_UNDEFINED;
-float ActiveParticleType_PopIII::StarMass = FLOAT_UNDEFINED;
+Real ActiveParticleType_PopIII::OverDensityThreshold = FLOAT_UNDEFINED;
+Real ActiveParticleType_PopIII::MetalCriticalFraction = FLOAT_UNDEFINED;
+Real ActiveParticleType_PopIII::H2CriticalFraction = FLOAT_UNDEFINED;
+Real ActiveParticleType_PopIII::StarMass = FLOAT_UNDEFINED;
 
 // get some parameters from the Param object
 int ActiveParticleType_PopIII::InitializeParticleType() {
@@ -47,16 +47,16 @@ int ActiveParticleType_PopIII::EvaluateFormation
 {
   PopIIIGrid *tg = static_cast<PopIIIGrid *>(thisgrid_orig);
 
-  float bmass, div, dtot, tdyn, LifetimeInYears;
+  Real bmass, div, dtot, tdyn, LifetimeInYears;
   int i, j, k, index, offset_y, offset_z;
   int NumberOfNewParticles = 0;
 
   /* Make it pretty */
 
-  float *density = tg->BaryonField[supp_data.DensNum];
-  float *velx = tg->BaryonField[supp_data.Vel1Num];
-  float *vely = tg->BaryonField[supp_data.Vel2Num];
-  float *velz = tg->BaryonField[supp_data.Vel3Num];
+  Real *density = tg->BaryonField[supp_data.DensNum];
+  Real *velx = tg->BaryonField[supp_data.Vel1Num];
+  Real *vely = tg->BaryonField[supp_data.Vel2Num];
+  Real *velz = tg->BaryonField[supp_data.Vel3Num];
 
   bool HasMetalField = (supp_data.MetalNum != -1 ||
 			supp_data.ColourNum != -1);
@@ -162,7 +162,7 @@ int ActiveParticleType_PopIII::EvaluateFormation
 	*/
 
 
-	float *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum,
+	Real *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum,
 						 supp_data.Vel1Num);
 	np->vel[0] = tvel[0];
 	np->vel[1] = tvel[1];
@@ -216,7 +216,7 @@ bool ActiveParticleType_PopIII::IsARadiationSource(FLOAT Time)
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_PopIII::ResetAcceleration(float *ActiveParticleAcceleration)
+int ActiveParticleType_PopIII::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }

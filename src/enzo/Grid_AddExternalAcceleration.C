@@ -40,7 +40,7 @@ int grid::AddExternalAcceleration()
  
   if (ProblemType == 24) {
  
-    float accel;
+    Real accel;
     FLOAT a = 1, dadt, rcubed, xpos, ypos = 0, zpos = 0;
     int   i, j, k, n = 0;
  

@@ -35,9 +35,9 @@
 
 /**************************** Functions Prototypes ******************************/
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 // Initialize Cloudy Cooling
@@ -53,7 +53,7 @@ int InitializeCloudyCooling(FLOAT Time)
 
   // Initialize things needed even if cloudy cooling is not used.
 
-    CloudyCoolingData.CloudyCoolingGridParameters = new float*[CLOUDY_COOLING_MAX_DIMENSION];
+    CloudyCoolingData.CloudyCoolingGridParameters = new Real*[CLOUDY_COOLING_MAX_DIMENSION];
     CloudyCoolingData.CloudyCoolingGridDimension = new int[CLOUDY_COOLING_MAX_DIMENSION];
     for (q = 0;q < CLOUDY_COOLING_MAX_DIMENSION;q++) {
       CloudyCoolingData.CloudyCoolingGridDimension[q] = 0; 
@@ -75,7 +75,7 @@ int InitializeCloudyCooling(FLOAT Time)
 
   /* If using cosmology, compute the expansion factor and get units. */
 
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
@@ -178,9 +178,9 @@ int InitializeCloudyCooling(FLOAT Time)
     return FAIL;
   }
 
-  CloudyCoolingData.CloudyCooling = new float[CloudyCoolingData.CloudyDataSize];
+  CloudyCoolingData.CloudyCooling = new Real[CloudyCoolingData.CloudyDataSize];
   for (q = 0;q < CloudyCoolingData.CloudyDataSize;q++) {
-    CloudyCoolingData.CloudyCooling[q] = temp_data[q] > 0 ? (float) log10(temp_data[q]) : (float) SMALL_LOG_VALUE;
+    CloudyCoolingData.CloudyCooling[q] = temp_data[q] > 0 ? (Real) log10(temp_data[q]) : (Real) SMALL_LOG_VALUE;
 
     // Convert to code units.
     CloudyCoolingData.CloudyCooling[q] -= log10(CoolUnit);
@@ -211,9 +211,9 @@ int InitializeCloudyCooling(FLOAT Time)
       return FAIL;
     }
 
-    CloudyCoolingData.CloudyHeating = new float[CloudyCoolingData.CloudyDataSize];
+    CloudyCoolingData.CloudyHeating = new Real[CloudyCoolingData.CloudyDataSize];
     for (q = 0;q < CloudyCoolingData.CloudyDataSize;q++) {
-      CloudyCoolingData.CloudyHeating[q] = temp_data[q] > 0 ? (float) log10(temp_data[q]) : (float) SMALL_LOG_VALUE;
+      CloudyCoolingData.CloudyHeating[q] = temp_data[q] > 0 ? (Real) log10(temp_data[q]) : (Real) SMALL_LOG_VALUE;
 
       // Convert to code units.
       CloudyCoolingData.CloudyHeating[q] -= log10(CoolUnit);
@@ -252,14 +252,14 @@ int InitializeCloudyCooling(FLOAT Time)
       return FAIL;
     }
 
-    CloudyCoolingData.CloudyCoolingGridParameters[q] = new float[CloudyCoolingData.CloudyCoolingGridDimension[q]];
+    CloudyCoolingData.CloudyCoolingGridParameters[q] = new Real[CloudyCoolingData.CloudyCoolingGridDimension[q]];
     for (w = 0;w < CloudyCoolingData.CloudyCoolingGridDimension[q];w++) {
       if (q < CloudyCoolingData.CloudyCoolingGridRank - 1) {
-	CloudyCoolingData.CloudyCoolingGridParameters[q][w] = (float) temp_data[w];
+	CloudyCoolingData.CloudyCoolingGridParameters[q][w] = (Real) temp_data[w];
       }
       else {
 	// convert temeperature to log
-	CloudyCoolingData.CloudyCoolingGridParameters[q][w] = (float) log10(temp_data[w]);
+	CloudyCoolingData.CloudyCoolingGridParameters[q][w] = (Real) log10(temp_data[w]);
       }
     }
     delete [] temp_data;

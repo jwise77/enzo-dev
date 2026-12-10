@@ -45,7 +45,7 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc,
 #ifdef USE_MPI
   int TotalSize = 0;
 #endif
-  float *buffer = NULL;
+  Real *buffer = NULL;
   for (dim1 = 0; dim1 < Rank; dim1++) {
     int size = 1;
     for (dim2 = 0; dim2 < Rank; dim2++) {
@@ -67,13 +67,13 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc,
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
     buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
   else
-    buffer = new float[TotalSize];
+    buffer = new Real[TotalSize];
 
  
   /* Receive into buffer. */
  
   MPI_Status status;
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
  
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();

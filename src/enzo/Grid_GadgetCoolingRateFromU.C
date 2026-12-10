@@ -40,12 +40,12 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-float Gadgetconvert_u_to_temp(float u, float rho, float *ne_guess);
-float GadgetCoolingRate(float logT, float rho, float *nelec, float redshift);
+Real Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess);
+Real GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift);
 
-float grid::GadgetCoolingRateFromU(float u, float rho, float *ne_guess,float redshift)
+Real grid::GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess,Real redshift)
 {
-  float temp;
+  Real temp;
 
   //if(debug) printf("In GadgetCoolingRateFromU:1\n");
 

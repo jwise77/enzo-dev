@@ -29,15 +29,15 @@
 
 /* function prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 int FindField(int field, int farray[], int numfields); 
 
 int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], 
-			   float SphereRadius,
+			   Real SphereRadius,
 			   FLOAT MeanVelocity[MAX_DIMENSION][3],
 			   int NumberOfBins,
 			   FLOAT ProfileRadius[], 
@@ -45,7 +45,7 @@ int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION],
 			   FLOAT ProfileWeight[][MAX_PROFILES],
 			   const char *ProfileName[MAX_PROFILES],
 			   AnalyzeClusterParameters *parameters,
-			   float *DiskVector)
+			   Real *DiskVector)
 {
 
   /* Return if the data is not on this processor. */
@@ -78,9 +78,9 @@ int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   /* Find the units if we are using comoving coordinates. */
 
-  float DensityConversion = 1, VelocityConversion = 1;
+  Real DensityConversion = 1, VelocityConversion = 1;
 
-  float DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
         TemperatureUnits = 1; 
 
   FLOAT a = 1, dadt;
@@ -98,15 +98,15 @@ int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION],
        density:   M(solar)/Mpc^3 
        velocity:  km/s */
 
-    DensityConversion = float(double(DensityUnits) / SolarMass * pow(Mpc, 3));
-    VelocityConversion = float(double(VelocityUnits) / 1.0e5);
+    DensityConversion = Real(double(DensityUnits) / SolarMass * pow(Mpc, 3));
+    VelocityConversion = Real(double(VelocityUnits) / 1.0e5);
 
   }
 
   else {   
 
-    DensityConversion = float(double(DensityUnits) / SolarMass * pow(Mpc, 3));
-    VelocityConversion = float(double(VelocityUnits) / 1.0e5);
+    DensityConversion = Real(double(DensityUnits) / SolarMass * pow(Mpc, 3));
+    VelocityConversion = Real(double(VelocityUnits) / 1.0e5);
 
     //    DensityConversion = double(DensityUnits);
     //    VelocityConversion = double(VelocityUnits);
@@ -115,7 +115,7 @@ int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   /* Compute cell volume and total grid size. */
 
-  float BoxSize = 1, CellVolume = 1;
+  Real BoxSize = 1, CellVolume = 1;
   FLOAT DomainWidth[MAX_DIMENSION];
   if (ComovingCoordinates) 
     BoxSize = ComovingBoxSize/HubbleConstantNow*a/(1+InitialRedshift);
@@ -133,7 +133,7 @@ int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   int MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);  //Ji-hoon Kim
 
-  float tang[3], plane[3];
+  Real tang[3], plane[3];
 
   /* Find fields: density, total energy, velocity1-3. */
 
@@ -155,7 +155,7 @@ int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   /* Compute the temperature. */
 
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   this->ComputeTemperatureField(temperature);
 
   /* Loop over grid. */
@@ -184,7 +184,7 @@ int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION],
 	if (BaryonField[NumberOfBaryonFields][index] != 0.0)
 	  continue;
 
-	float gas_mass =   
+	Real gas_mass =   
 	  BaryonField[DensNum][index]*CellVolume*DensityConversion;  
 
 	/* if the cell is not dense and cold, then ignore. */
@@ -391,7 +391,7 @@ int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION],
       for (n = 0; n < NumberOfBins; n++)
 	if (height*height <= ProfileRadius[n+1]*ProfileRadius[n+1]) {
 
-	  float part_mass = ParticleMass[i]*DensityConversion*CellVolume;
+	  Real part_mass = ParticleMass[i]*DensityConversion*CellVolume;
 
 	  if (part_mass == 0)
 	    break;

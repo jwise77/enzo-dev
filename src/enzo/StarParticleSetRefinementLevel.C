@@ -31,9 +31,9 @@
 #include "CommunicationUtilities.h"
 
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int StarParticleSetRefinementLevel(Star *AllStars)
 {
@@ -42,13 +42,13 @@ int StarParticleSetRefinementLevel(Star *AllStars)
     return SUCCESS;
 
   // End metallicity refinement after 1% of the star's lifetime
-  const float EndRefineAtTime = 1.01;
-  const float AmbientDensity = 1.0;
+  const Real EndRefineAtTime = 1.01;
+  const Real AmbientDensity = 1.0;
 
   FLOAT GridTime;
   int RefinementLevel = -1;
-  float factor, Diameter, DesiredResolution;
-  float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
+  Real factor, Diameter, DesiredResolution;
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
     DensityUnits;
   Star *cstar;
 
@@ -71,7 +71,7 @@ int StarParticleSetRefinementLevel(Star *AllStars)
 		 &TimeUnits, &VelocityUnits, GridTime);
 
 	Diameter = 2.0 *
-	  float(CalculateBlastWaveRadius(cstar->ReturnFinalMass(), 
+	  Real(CalculateBlastWaveRadius(cstar->ReturnFinalMass(), 
 					 AmbientDensity,
 					 (factor-1)*TimeUnits) 
 		/ double(LengthUnits));

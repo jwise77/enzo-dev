@@ -32,13 +32,13 @@
 
 
 // Member functions
-int grid::ComputeCRStreamingTimeStep (float &dt) {
+int grid::ComputeCRStreamingTimeStep (Real &dt) {
   if (ProcessorNumber != MyProcessorNumber) {return SUCCESS;}
   if (NumberOfBaryonFields == 0) {return SUCCESS;}
   this->DebugCheck("ComputeCRDiffusionTimeStep");
 
   // Some locals
-  float rho, v_stream,B2,dt_est;
+  Real rho, v_stream,B2,dt_est;
 
   int idx;
 

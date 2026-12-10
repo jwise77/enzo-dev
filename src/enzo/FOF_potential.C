@@ -20,8 +20,8 @@ void order_subgroups_by_potential(FOFData &D)
   double s[3], dx[3], v[3], dv[3];
   double minpot;
   int minindex;
-  float  sqa, H_of_a;
-  void   sort2_flt_int(unsigned long n, float arr[], int brr[]);
+  Real  sqa, H_of_a;
+  void   sort2_flt_int(unsigned long n, Real arr[], int brr[]);
   int    subgr;
 
 

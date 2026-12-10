@@ -39,12 +39,12 @@
 /* function prototypes */
  
 int FindField(int f, int farray[], int n);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
  
-int grid::ComputeTemperatureField(float *temperature,int IncludeCRs)
+int grid::ComputeTemperatureField(Real *temperature,int IncludeCRs)
 {
   /* Return if this doesn't concern us. */
  
@@ -89,7 +89,7 @@ int grid::ComputeTemperatureField(float *temperature,int IncludeCRs)
 
   int MetalNum = 0;
   bool MetalFieldPresent = false;
-  float inv_metal_mol = 1.0 / MU_METAL;
+  Real inv_metal_mol = 1.0 / MU_METAL;
 
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) == -1)
     MetalNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
@@ -105,8 +105,8 @@ int grid::ComputeTemperatureField(float *temperature,int IncludeCRs)
     return SUCCESS;
   }
 
-  float TemperatureUnits = 1, number_density;
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1;
+  Real TemperatureUnits = 1, number_density;
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1;
  
   /* Find the temperature units. */
  
@@ -115,7 +115,7 @@ int grid::ComputeTemperatureField(float *temperature,int IncludeCRs)
 
   /* For Sedov Explosion compute temperature without floor */
 
-  float mol_weight = Mu, min_temperature = 1.0;   // Mu is now read from parameter file
+  Real mol_weight = Mu, min_temperature = 1.0;   // Mu is now read from parameter file
 
   // this : would not be needed as we can specify it in parameter file:
   if (ProblemType == 7) {//AK for Sedov explosion test

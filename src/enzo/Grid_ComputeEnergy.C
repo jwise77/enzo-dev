@@ -26,14 +26,14 @@
 /* function prototypes */
  
  
-int grid::ComputeEnergy(float EnergySum[])
+int grid::ComputeEnergy(Real EnergySum[])
 {
  
   /* declarations */
  
   int i, j, k, n, dim, index;
  
-  float CellVolume = 1, KineticEnergy, mass;
+  Real CellVolume = 1, KineticEnergy, mass;
   for (dim = 0; dim < GridRank; dim++)
     CellVolume *= CellWidth[dim][0];
  

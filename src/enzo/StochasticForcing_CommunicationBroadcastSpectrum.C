@@ -36,9 +36,9 @@ void StochasticForcing::CommunicationBroadcastSpectrum(void)
 
   int dim, m, n;
   int TransferSize = 2*SpectralRank*NumNonZeroModes;
-  float* buffer = NULL;
+  Real* buffer = NULL;
 
-  buffer = new float[TransferSize];
+  buffer = new Real[TransferSize];
 
   n = 0;
   for (dim = 0; dim < SpectralRank; dim++) {
@@ -50,7 +50,7 @@ void StochasticForcing::CommunicationBroadcastSpectrum(void)
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeFloat = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataTypeFloat = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   MPI_Arg stat;
 
   stat = MPI_Bcast(buffer, TransferSize, DataTypeFloat, ROOT_PROCESSOR, MPI_COMM_WORLD);

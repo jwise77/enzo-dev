@@ -34,19 +34,19 @@
 
 /* function prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::GadgetComputeTemperature(FLOAT time, float *temperature)
+int grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
 {
 
   /* declarations */
 
-  float density, gas_energy, total_energy;
-  float velocity1, velocity2 = 0.0, velocity3 = 0.0;
+  Real density, gas_energy, total_energy;
+  Real velocity1, velocity2 = 0.0, velocity3 = 0.0;
 
-  float *ne_guess,guess;
+  Real *ne_guess,guess;
 
   // set electron fraction guess to be 1% for the first one, after that we just use
   // the previous cell
@@ -64,7 +64,7 @@ int grid::GadgetComputeTemperature(FLOAT time, float *temperature)
 
   /* Compute interpolation coefficients. */
 
-  float coef, coefold;
+  Real coef, coefold;
   if (Time - OldTime > 0)
     coef    = (time - OldTime)/(Time - OldTime);
   else
@@ -86,7 +86,7 @@ int grid::GadgetComputeTemperature(FLOAT time, float *temperature)
   }
 
   // get physical units
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1, 
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1, 
     TemperatureUnits=1;
   double MassUnits=1;
 
@@ -99,7 +99,7 @@ int grid::GadgetComputeTemperature(FLOAT time, float *temperature)
   /* If using Zeus_Hydro, then TotalEnergy is really GasEnergy so don't
      subtract the kinetic energy term. */
 
-  float OneHalf = 0.5;
+  Real OneHalf = 0.5;
   if (HydroMethod == Zeus_Hydro)
     OneHalf = 0.0;
 

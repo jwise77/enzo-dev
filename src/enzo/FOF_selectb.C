@@ -9,10 +9,10 @@
 #define SWAP(a,b)  temp =(a);(a)=(b);(b)=temp;
 #define SWAPI(a,b) tempi=(a);(a)=(b);(b)=tempi;
 
-float selectb(unsigned long k, unsigned long n, float arr[], int ind[])
+Real selectb(unsigned long k, unsigned long n, Real arr[], int ind[])
 {
 	unsigned long i,ir,j,l,mid;
-	float a,temp;
+	Real a,temp;
 	int    ai,tempi;
 
 

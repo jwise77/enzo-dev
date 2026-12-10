@@ -48,9 +48,9 @@ class gFLDSplit : public virtual ImplicitProblemABC {
  private:
   
   // overall time spent in solver and components
-  float RTtime;
-  float HYPREtime;
-  float ChemTime;
+  Real RTtime;
+  Real HYPREtime;
+  Real ChemTime;
   
   // HYPRE Struct-specific data
   Eint32 mattype;                // HYPRE matrix type for solve
@@ -61,7 +61,7 @@ class gFLDSplit : public virtual ImplicitProblemABC {
 #endif
 
   // HYPRE Solver-specific data
-  float  sol_tolerance;          // desired solver tolerance
+  Real  sol_tolerance;          // desired solver tolerance
   Eint32 sol_maxit;              // maximum number of iterations
   Eint32 sol_rlxtype;            // relaxation type:
                                  //    0,1 -> weighted Jacobi
@@ -105,28 +105,28 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   int ArrDims[3];    // local array sizes (includes ghost and bdry cells)
   int GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
   int GlobDims[3];   // implicit problem global dimensions (active cells only)
-  float dx[3];             // mesh size in each dimension
-  float EdgeVals[3][2];    // L/R edges of this proc's subdomain
-  float *BdryVals[3][2];   // boundary values for radiation BCs
+  Real dx[3];             // mesh size in each dimension
+  Real EdgeVals[3][2];    // L/R edges of this proc's subdomain
+  Real *BdryVals[3][2];   // boundary values for radiation BCs
 
   // time-stepping related data
   int initial_guess;   // parameter for setting the initial guess:
-  float initdt;        // initial radiation time step size
-  float maxdt;         // maximum radiation/chemistry/heating time step size
-  float mindt;         // minimum radiation/chemistry/heating time step size
-  float maxsubcycles;  // max subcycle factor for rad time step within hydro step
-  float maxchemsub;    // max subcycle factor for chem time step within rad step
-  float dtfac[3];      // desired relative change in fields per step
-  float dtnorm;        // norm choice for computing relative change:
+  Real initdt;        // initial radiation time step size
+  Real maxdt;         // maximum radiation/chemistry/heating time step size
+  Real mindt;         // minimum radiation/chemistry/heating time step size
+  Real maxsubcycles;  // max subcycle factor for rad time step within hydro step
+  Real maxchemsub;    // max subcycle factor for chem time step within rad step
+  Real dtfac[3];      // desired relative change in fields per step
+  Real dtnorm;        // norm choice for computing relative change:
                        //    0 -> max pointwise norm (default)
                        //   >0 -> rms p-norm over entire domain
-  float dtgrowth;      // time step growth factor (1 < dtgrowth < 10)
-  float tnew;          // new time
-  float told;          // old time
-  float dt;            // time step size
-  float dtrad;         // radiation time step size (subcycled)
-  float dtchem;        // chemistry/gas time step size (subcycled)
-  float theta;         // implicitness parameter (1->BE, 0.5->CN, 0->FE)
+  Real dtgrowth;      // time step growth factor (1 < dtgrowth < 10)
+  Real tnew;          // new time
+  Real told;          // old time
+  Real dt;            // time step size
+  Real dtrad;         // radiation time step size (subcycled)
+  Real dtchem;        // chemistry/gas time step size (subcycled)
+  Real theta;         // implicitness parameter (1->BE, 0.5->CN, 0->FE)
   EnzoVector *sol;     // solution vector
   EnzoVector *U0;      // old time-level state
   EnzoVector *extsrc;  // temporary vector holding external forcing sources
@@ -137,47 +137,47 @@ class gFLDSplit : public virtual ImplicitProblemABC {
                        //    1 => case B HII recombination rates
                        //    4 => isothermal, case B HII recombination
                        //   10 => LTE couplings (ZEUS), constant opacity
-  float NGammaDot;     // ionization strength (photons/sec)
-  float EtaRadius;     // ionization source radius
-  float EtaCenter[3];  // ionization source location
+  Real NGammaDot;     // ionization strength (photons/sec)
+  Real EtaRadius;     // ionization source radius
+  Real EtaCenter[3];  // ionization source location
 
   // cosmology and scaling constants
   FLOAT a;             // cosmology expansion coefficient
   FLOAT a0;            // cosmology expansion coefficient (old time)
   FLOAT adot;          // time-derivative of a
   FLOAT adot0;         // time-derivative of a (old time)
-  float aUnits;        // expansion parameter scaling
-  float ErScale;       // radiation energy density scaling factor
-  float ecScale;       // specific energy correction scaling factor
-  float NiScale;       // species density scaling factor
+  Real aUnits;        // expansion parameter scaling
+  Real ErScale;       // radiation energy density scaling factor
+  Real ecScale;       // specific energy correction scaling factor
+  Real NiScale;       // species density scaling factor
   bool  autoScale;     // flag to enable/disable automatic scaling factors
   bool  StartAutoScale;  // flag to turn begin automatic scaling in a run
-  float ErUnits;       // radiation energy density unit conversion factor
-  float ecUnits;       // specific energy correction unit conversion factor
-  float NiUnits;       // species density unit conversion factor
-  float ErUnits0;      // radiation energy density unit conversion factor
-  float NiUnits0;      // species density unit conversion factor
+  Real ErUnits;       // radiation energy density unit conversion factor
+  Real ecUnits;       // specific energy correction unit conversion factor
+  Real NiUnits;       // species density unit conversion factor
+  Real ErUnits0;      // radiation energy density unit conversion factor
+  Real NiUnits0;      // species density unit conversion factor
 
-  float DenUnits;      // density scaling factor
-  float LenUnits;      // length scaling factor
-  float TimeUnits;     // time scaling factor
-  float VelUnits;      // velocity scaling factor
-  float DenUnits0;     // density scaling factor
-  float LenUnits0;     // length scaling factor
+  Real DenUnits;      // density scaling factor
+  Real LenUnits;      // length scaling factor
+  Real TimeUnits;     // time scaling factor
+  Real VelUnits;      // velocity scaling factor
+  Real DenUnits0;     // density scaling factor
+  Real LenUnits0;     // length scaling factor
 
   // chemistry constants
-  float HFrac;         // Fraction of matter composed of Hydrogen
+  Real HFrac;         // Fraction of matter composed of Hydrogen
 
   // opacity constants
   //   opacity computed as C0 * (rho/C1)^C2
-  float EnergyOpacityC0;
-  float EnergyOpacityC1;
-  float EnergyOpacityC2;
+  Real EnergyOpacityC0;
+  Real EnergyOpacityC1;
+  Real EnergyOpacityC2;
 
   // storage for integrals over radiation spectrum (set during initialization)
-  float hnu0_HI;            // HI ionization threshold (eV)
-  float hnu0_HeI;           // HeI ionization threshold (eV)
-  float hnu0_HeII;          // HeII ionization threshold (eV)
+  Real hnu0_HI;            // HI ionization threshold (eV)
+  Real hnu0_HeI;           // HeI ionization threshold (eV)
+  Real hnu0_HeII;          // HeII ionization threshold (eV)
   int ESpectrum;            // integer flag determining spectrum choice, 
                             // negative values imply monochromatic SED
                             //   1 -> 1e5 black body spectrum
@@ -185,46 +185,46 @@ class gFLDSplit : public virtual ImplicitProblemABC {
                             //  -1 -> monochromatic spectrum @ hnu0_HI
                             //  -2 -> monochromatic spectrum @ hnu0_HeI
                             //  -3 -> monochromatic spectrum @ hnu0_HeII
-  float intSigE;            // int_{nu0}^{inf} sigma_E(nu) d nu
-  float intSigESigHI;       // int_{nu0}^{inf} sigma_E(nu)*sigma_HI(nu) d nu
-  float intSigESigHeI;      // int_{nu0}^{inf} sigma_E(nu)*sigma_HeI(nu) d nu
-  float intSigESigHeII;     // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu) d nu
-  float intSigESigHInu;     // int_{nu0}^{inf} sigma_E(nu)*sigma_HI(nu)/nu d nu
-  float intSigESigHeInu;    // int_{nu0}^{inf} sigma_E(nu)*sigma_HeI(nu)/nu d nu
-  float intSigESigHeIInu;   // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu)/nu d nu
+  Real intSigE;            // int_{nu0}^{inf} sigma_E(nu) d nu
+  Real intSigESigHI;       // int_{nu0}^{inf} sigma_E(nu)*sigma_HI(nu) d nu
+  Real intSigESigHeI;      // int_{nu0}^{inf} sigma_E(nu)*sigma_HeI(nu) d nu
+  Real intSigESigHeII;     // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu) d nu
+  Real intSigESigHInu;     // int_{nu0}^{inf} sigma_E(nu)*sigma_HI(nu)/nu d nu
+  Real intSigESigHeInu;    // int_{nu0}^{inf} sigma_E(nu)*sigma_HeI(nu)/nu d nu
+  Real intSigESigHeIInu;   // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu)/nu d nu
 
   // access to Enzo data
-  float *vx;         // x0-directional velocity
-  float *vy;         // x1-directional velocity
-  float *vz;         // x2-directional velocity
-  float *rho;        // density
-  float *eh;         // fluid energy (total or internal, see DualEnergyFormalism)
+  Real *vx;         // x0-directional velocity
+  Real *vy;         // x1-directional velocity
+  Real *vz;         // x2-directional velocity
+  Real *rho;        // density
+  Real *eh;         // fluid energy (total or internal, see DualEnergyFormalism)
 
   // stored arrays for increased efficiency
-  float *Temperature;              // gas 'Temperature' (for black-body radiation)
-  float *Temperature0;             // gas 'Temperature' (old time)
-  float *FluidEnergyCorrection;    // gas energy correction
-  float *OpacityE;                 // Energy mean opacity
+  Real *Temperature;              // gas 'Temperature' (for black-body radiation)
+  Real *Temperature0;             // gas 'Temperature' (old time)
+  Real *FluidEnergyCorrection;    // gas energy correction
+  Real *OpacityE;                 // Energy mean opacity
 
   // private computation routines
   int EnforceBoundary(EnzoVector *u);
-  int ComputeTemperature(float *Temperature, EnzoVector *u);
-  int SetupSystem(Eflt64 *matentries, Eflt64 *rhsentries, float *rhsnorm, 
-		  float *Eg0, float *Eg, float *OpacityE, float *Temp, 
-		  float *Temp0, float *eta);
-  int Opacity(float *OpacityE, float *time, EnzoVector *u);
-  int RadiationSource(float *Egsrc, float *time);
-  int GasEnergySource(float *ecsrc, float *time);
-  int ChemistrySource(float *HIsrc, float *HeIsrc, float *HeIIsrc, float *time);
-  float RadiationSpectrum(float nu);
-  float CrossSections(float nu, int species);
+  int ComputeTemperature(Real *Temperature, EnzoVector *u);
+  int SetupSystem(Eflt64 *matentries, Eflt64 *rhsentries, Real *rhsnorm, 
+		  Real *Eg0, Real *Eg, Real *OpacityE, Real *Temp, 
+		  Real *Temp0, Real *eta);
+  int Opacity(Real *OpacityE, Real *time, EnzoVector *u);
+  int RadiationSource(Real *Egsrc, Real *time);
+  int GasEnergySource(Real *ecsrc, Real *time);
+  int ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time);
+  Real RadiationSpectrum(Real nu);
+  Real CrossSections(Real nu, int species);
   int ComputeRadiationIntegrals();
-  int AnalyticInitGuess(EnzoVector *u, float dt);
-  int AnalyticChemistry(EnzoVector *u0, EnzoVector *u, EnzoVector *src, float dt);
-  int FillRates(EnzoVector *u, EnzoVector *u0, float *phHI, float *phHeI, 
-		float *phHeII, float *PhotoGamma, float *dissH2I);
+  int AnalyticInitGuess(EnzoVector *u, Real dt);
+  int AnalyticChemistry(EnzoVector *u0, EnzoVector *u, EnzoVector *src, Real dt);
+  int FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, Real *phHeI, 
+		Real *phHeII, Real *PhotoGamma, Real *dissH2I);
   int RadStep(HierarchyEntry *ThisGrid, int eta_set);
-  int ChemStep(HierarchyEntry *ThisGrid, float thisdt, float tcur);
+  int ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur);
   int ChemBounds(HierarchyEntry *ThisGrid);
   
 
@@ -249,7 +249,7 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   int Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
   
   // Problem Evolver
-  int Evolve(HierarchyEntry *ThisGrid, float deltat);
+  int Evolve(HierarchyEntry *ThisGrid, Real deltat);
   
   // Write module parameters to file
   int WriteParameters(FILE *fptr);
@@ -259,13 +259,13 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   
   // Problem Boundary Condition setup (called once or at each time step, 
   //    must be called for each locally-owned external face separately)
-  int SetupBoundary(int Dimension, int Face, int BdryConst, float *BdryData);
+  int SetupBoundary(int Dimension, int Face, int BdryConst, Real *BdryData);
 
   // Fill in initial guess for time-evolved solution
   int InitialGuess(EnzoVector *uvec);
   
   // Return the maximum rad-hydro time step size
-  float ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag);
+  Real ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag);
 
 };
 

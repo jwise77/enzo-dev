@@ -26,16 +26,16 @@
 
 #define LIFETIME_IN_TDYN 12.0
 
-float Star::CalculateMassLoss(const float dt)
+Real Star::CalculateMassLoss(const Real dt)
 {
 
-  float MassLoss = 0.0;
+  Real MassLoss = 0.0;
 
   if (this->type != NormalStar)
     return 0.0;
 
 #ifdef TRANSFER
-  float M0, Mform, xv1, xv2, tdyn;
+  Real M0, Mform, xv1, xv2, tdyn;
   tdyn = this->LifeTime / LIFETIME_IN_TDYN;
   xv1 = (PhotonTime - this->BirthTime) / tdyn;
   xv2 = (PhotonTime + dt - this->BirthTime) / tdyn;

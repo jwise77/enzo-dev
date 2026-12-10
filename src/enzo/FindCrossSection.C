@@ -30,11 +30,11 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-FLOAT FindCrossSection(int type, float energy)
+FLOAT FindCrossSection(int type, Real energy)
 {
 
-  float sigma;
-  float e0 = 0.0, sigma0 = 0.0, ya = 0.0, P = 0.0, yw = 0.0, y0 = 0.0, y1 = 0.0;
+  Real sigma;
+  Real e0 = 0.0, sigma0 = 0.0, ya = 0.0, P = 0.0, yw = 0.0, y0 = 0.0, y1 = 0.0;
 
   switch (type) {
 
@@ -77,7 +77,7 @@ FLOAT FindCrossSection(int type, float energy)
 
   } // ENDSWITCH
 
-  float x, y, fy;
+  Real x, y, fy;
   if (type != 3) {
     x = energy/e0 - y0;
     y = sqrt(x*x + y1*y1);

@@ -57,7 +57,7 @@ void my_exit(int status);
 // Function prototypes
  
 int ReadFile(const char *name, int Rank, int Dims[], int StartIndex[],
-                  int EndIndex[], int BufferOffset[], float *buffer,
+                  int EndIndex[], int BufferOffset[], Real *buffer,
                   inits_type **tempbuffer, int Part, int Npart);
  
 int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
@@ -66,13 +66,13 @@ int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
  
 int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
  
-void fcol(float *x, int n, int m, FILE *log_fptr);
+void fcol(Real *x, int n, int m, FILE *log_fptr);
 void pcol(FLOAT *x, int n, int m, FILE *log_fptr);
 void icol(int *x, int n, int m, FILE *log_fptr);
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
 
@@ -81,9 +81,9 @@ int Enzo_Dims_create(int nnodes, int ndims, int *dims);
  
 int grid::CosmologySimulationInitializeGrid(
 			  int   InitialGridNumber,
-			  float CosmologySimulationOmegaBaryonNow,
-			  float CosmologySimulationOmegaCDMNow,
-			  float CosmologySimulationInitialTemperature,
+			  Real CosmologySimulationOmegaBaryonNow,
+			  Real CosmologySimulationOmegaCDMNow,
+			  Real CosmologySimulationInitialTemperature,
 			  char *CosmologySimulationDensityName,
 			  char *CosmologySimulationTotalEnergyName,
 			  char *CosmologySimulationGasEnergyName,
@@ -98,23 +98,23 @@ int grid::CosmologySimulationInitializeGrid(
  			  char *CosmologySimulationParticleDisplacementNames[],
 			  int   CosmologySimulationSubgridsAreStatic,
 			  int   TotalRefinement,
-			  float CosmologySimulationInitialFractionHII,
-			  float CosmologySimulationInitialFractionHeII,
-			  float CosmologySimulationInitialFractionHeIII,
-			  float CosmologySimulationInitialFractionHM,
-			  float CosmologySimulationInitialFractionH2I,
-			  float CosmologySimulationInitialFractionH2II,
-			  float CosmologySimulationInitialFractionMetal,
-			  float CosmologySimulationInitialFractionMetalIa,
+			  Real CosmologySimulationInitialFractionHII,
+			  Real CosmologySimulationInitialFractionHeII,
+			  Real CosmologySimulationInitialFractionHeIII,
+			  Real CosmologySimulationInitialFractionHM,
+			  Real CosmologySimulationInitialFractionH2I,
+			  Real CosmologySimulationInitialFractionH2II,
+			  Real CosmologySimulationInitialFractionMetal,
+			  Real CosmologySimulationInitialFractionMetalIa,
 #ifdef TRANSFER
-			  float RadHydroRadiation,
+			  Real RadHydroRadiation,
 #endif
 			  int   UseMetallicityField,
 			  PINT &CurrentParticleNumber,
 			  int CosmologySimulationManuallySetParticleMassRatio,
-			  float CosmologySimulationManualParticleMassRatio,
+			  Real CosmologySimulationManualParticleMassRatio,
 			  int   CosmologySimulationCalculatePositions,
-			  float CosmologySimulationInitialUniformBField[])
+			  Real CosmologySimulationInitialUniformBField[])
 {
  
   int idim, dim, i, j, vel = 0, OneComponentPerFile = TRUE, ndim, level;
@@ -329,7 +329,7 @@ int grid::CosmologySimulationInitializeGrid(
  
   // Get the cosmology units so we can convert temperature later
  
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
  
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -433,7 +433,7 @@ int grid::CosmologySimulationInitializeGrid(
 #ifdef TRANSFER
   // if using FLD-based radiation energy density, set the field
   if ((RadiativeTransferFLD > 1) && ReadData) {
-    float RadScaled = RadHydroRadiation/DensityUnits/VelocityUnits/VelocityUnits;
+    Real RadScaled = RadHydroRadiation/DensityUnits/VelocityUnits/VelocityUnits;
     for (i=0; i<size; i++)
       BaryonField[EgNum][i] = RadScaled;
   }
@@ -460,13 +460,13 @@ int grid::CosmologySimulationInitializeGrid(
       if (MultiSpecies > 1) {
 	BaryonField[HMNum][i] = CosmologySimulationInitialFractionHM*
 	  BaryonField[HIINum][i]*
-	  POW(CosmologySimulationInitialTemperature,float(0.88));
+	  POW(CosmologySimulationInitialTemperature,Real(0.88));
 	BaryonField[H2IINum][i] = CosmologySimulationInitialFractionH2II*2.0*
 	  BaryonField[HIINum][i]*
-	  POW(CosmologySimulationInitialTemperature,float(1.8));
+	  POW(CosmologySimulationInitialTemperature,Real(1.8));
 	BaryonField[H2INum][i] = CosmologySimulationInitialFractionH2I*
 	  BaryonField[0][i]*CoolData.HydrogenFractionByMass*POW(301.0,5.1)*
-	  POW(OmegaMatterNow, float(1.5))/
+	  POW(OmegaMatterNow, Real(1.5))/
 	  CosmologySimulationOmegaBaryonNow/HubbleConstantNow*2.0;
       }
  
@@ -792,9 +792,9 @@ int grid::CosmologySimulationInitializeGrid(
       AA = enzo_layout[0];
       BB = enzo_layout[1];
       CC = enzo_layout[2];
-      II = nint( GridLeftEdge[0]/((DomainRightEdge[0]-DomainLeftEdge[0])/((float) AA)));
-      JJ = nint( GridLeftEdge[1]/((DomainRightEdge[1]-DomainLeftEdge[1])/((float) BB)));
-      KK = nint( GridLeftEdge[2]/((DomainRightEdge[2]-DomainLeftEdge[2])/((float) CC)));
+      II = nint( GridLeftEdge[0]/((DomainRightEdge[0]-DomainLeftEdge[0])/((Real) AA)));
+      JJ = nint( GridLeftEdge[1]/((DomainRightEdge[1]-DomainLeftEdge[1])/((Real) BB)));
+      KK = nint( GridLeftEdge[2]/((DomainRightEdge[2]-DomainLeftEdge[2])/((Real) CC)));
 //    MM = ((II*BB*CC) + JJ*CC) + KK;
       MM = ((KK*BB*AA) + JJ*AA) + II;
  
@@ -2623,7 +2623,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
       // Compute mass of each particle
  
-      float UniformParticleMass = CosmologySimulationOmegaCDMNow/
+      Real UniformParticleMass = CosmologySimulationOmegaCDMNow/
 	                          OmegaMatterNow;
  
       // if user wants to manually specify the mass ratio, great.  Otherwise,

@@ -133,7 +133,7 @@ int grid::MHDCT_ConvertEnergyToSpecificC()
         size *= GridDimension[dim];
 
     MHDCT_temp_conserved_energy = BaryonField[TENum];
-    BaryonField[TENum] = new float[size];
+    BaryonField[TENum] = new Real[size];
     for (int i=0; i<size; i++)
         BaryonField[TENum][i] = MHDCT_temp_conserved_energy[i]/BaryonField[DensNum][i];
 

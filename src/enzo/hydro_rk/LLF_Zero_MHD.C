@@ -26,9 +26,9 @@
 #include "EOS.h"
 #include "ReconstructionRoutines.h"
 
-int llf_mhd(float **FluxLine, float **priml, float **primr, float **prim, int ActiveSize);
-int LLF_Zero_MHD(float **prim, float **priml, float **primr,
-	    float **species, float **colors,  float **FluxLine, int ActiveSize,
+int llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize);
+int LLF_Zero_MHD(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 	    char direc, int ij, int ik)
 {
 
@@ -49,7 +49,7 @@ int LLF_Zero_MHD(float **prim, float **priml, float **primr,
     return FAIL;
   }
 
-  float sum;
+  Real sum;
   if (NSpecies > 0) {
     for (int i = 0; i < ActiveSize+1; i++) {
       iprim = i+NumberOfGhostZones-1;

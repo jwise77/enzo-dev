@@ -31,19 +31,19 @@ c     w       - z-velocity field
 
 #define IDX(a,b,c) (( (c)*jn + (b) )*in + (a))
 
-int vanlr1_zc(float *q, int idim, int jdim, int kdim, int is, int ie, 
-	      int j, int k, float dx[], float dt, float u[], float qstar[]);
-int vanlr1_fc(float *q, int idim, int jdim, int kdim, int is, int ie, 
-	      int j, int k, float dx[], float dt, float u[], float qstar[]);
+int vanlr1_zc(Real *q, int idim, int jdim, int kdim, int is, int ie, 
+	      int j, int k, Real dx[], Real dt, Real u[], Real qstar[]);
+int vanlr1_fc(Real *q, int idim, int jdim, int kdim, int is, int ie, 
+	      int j, int k, Real dx[], Real dt, Real u[], Real qstar[]);
 
 
-int Zeus_xTransport_FDM(float *d, float *e, float *u, float *v, float *w, 
+int Zeus_xTransport_FDM(Real *d, Real *e, Real *u, Real *v, Real *w, 
 		    int in, int jn, int kn, int rank,
 		    int is, int ie, int js, int je, int ks, int ke,
-		    float dt, float dx[], float *f1, int bottom,
+		    Real dt, Real dx[], Real *f1, int bottom,
 		    int nsubgrids, long_int GridGlobalStart[],
 		    fluxes *SubgridFluxes[], int DensNum, int TENum, 
-		    int Vel1Num, int Vel2Num, int Vel3Num, float *BaryonField[])
+		    int Vel1Num, int Vel2Num, int Vel3Num, Real *BaryonField[])
 		    
 {
   /*  Parameters */
@@ -53,7 +53,7 @@ int Zeus_xTransport_FDM(float *d, float *e, float *u, float *v, float *w,
   /* Locals */
 
   int i, j, k, jm1, km1, i1, i2, n, idim, jdim, dim, offset, fistart, fjstart, fiend, fjend, lface, rface;
-  float dnew, f2[ijk], f3[ijk], f4[ijk], dstar[ijk], ustar[ijk], vstar[ijk], wstar[ijk], uavgi[ijk], uavgj[ijk], uavgk[ijk], ueff[ijk];
+  Real dnew, f2[ijk], f3[ijk], f4[ijk], dstar[ijk], ustar[ijk], vstar[ijk], wstar[ijk], uavgi[ijk], uavgj[ijk], uavgk[ijk], ueff[ijk];
 
 //=======================================================================
 

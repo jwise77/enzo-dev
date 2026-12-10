@@ -122,7 +122,7 @@ void AnalysisBaseClass::HDF5CloseGroup( hid_t group_id ){
 
 void AnalysisBaseClass::HDF5ReadDataset( hid_t group_id,
 				     char *dset_name,
-				     float *data ){
+				     Real *data ){
 
   herr_t h5_status;
   herr_t      h5_error = -1;
@@ -153,7 +153,7 @@ void AnalysisBaseClass::HDF5ReadDataset( hid_t group_id,
 void AnalysisBaseClass::HDF5MakeDataset( hid_t group_id, 
 					 char *dset_name,
 					 int rank, hsize_t dims[], 
-					 float *data,
+					 Real *data,
 					 char *units ){
   herr_t      h5_status;
   herr_t      h5_error = -1;

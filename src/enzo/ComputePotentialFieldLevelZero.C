@@ -274,7 +274,7 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
  
   /* Compute coefficient for Greens function. */
  
-  float coef = GravitationalConstant/a;
+  Real coef = GravitationalConstant/a;
 
   //  for (int dim = 0; dim < MetaData->TopGridRank; dim++)
   //     coef *= (DomainRightEdge[dim] - DomainLeftEdge[dim])/float(DomainDim[dim]);
@@ -300,7 +300,7 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
 	 convolution with the real function defined in PrepareIsolatedGreensFunction). */
 
       if (MetaData->GravityBoundary == TopGridIsolated) {
-	float real_part, imag_part;
+	Real real_part, imag_part;
 	for (j = 0; j < size; j += 2) {
 	  real_part = OutRegion[i].Data[j  ]*GreensRegion[i].Data[j  ] -
 	              OutRegion[i].Data[j+1]*GreensRegion[i].Data[j+1];

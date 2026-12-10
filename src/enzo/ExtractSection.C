@@ -261,24 +261,24 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
 // Allocate arrays for entire particle subgrid data
  
   FLOAT *Position[MAX_DIMENSION];
-  float *Velocity[MAX_DIMENSION];
-  float *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-  float *Mass;
+  Real *Velocity[MAX_DIMENSION];
+  Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+  Real *Mass;
   PINT  *Number;
   int   *Type;
  
-  Mass = new float[RHC];
+  Mass = new Real[RHC];
   Number = new PINT[RHC];
   Type = new int[RHC];
  
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
   {
     Position[dim] = new FLOAT[RHC];
-    Velocity[dim] = new float[RHC];
+    Velocity[dim] = new Real[RHC];
   }
   for (i = 0; i < NumberOfParticleAttributes; i++)
   {
-    Attribute[i] = new float[RHC];
+    Attribute[i] = new Real[RHC];
   }
  
 //

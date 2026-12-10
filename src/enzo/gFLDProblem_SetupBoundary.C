@@ -61,7 +61,7 @@
 
 
 int gFLDProblem::SetupBoundary(int Dim, int Face, 
-			       int BdryConst, float *BdryData) 
+			       int BdryConst, Real *BdryData) 
 {
 //   if (debug)
 //     printf("Entering gFLDProblem::SetupBoundary routine\n");
@@ -89,7 +89,7 @@ int gFLDProblem::SetupBoundary(int Dim, int Face,
     delete[] EBdryVals[Dim][Face];
   
   // initialize and set boundary conditions
-  EBdryVals[Dim][Face] = new float[facesize];
+  EBdryVals[Dim][Face] = new Real[facesize];
   
   // set constant face conditions
   if (BdryConst) {

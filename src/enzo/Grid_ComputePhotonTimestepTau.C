@@ -32,8 +32,8 @@
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-float grid::ComputePhotonTimestepTau(float DensityUnits, float LengthUnits,
-				     float VelocityUnits, float aye)
+Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
+				     Real VelocityUnits, Real aye)
 {
 
   /* Return if this doesn't concern us. */
@@ -45,7 +45,7 @@ float grid::ComputePhotonTimestepTau(float DensityUnits, float LengthUnits,
 //    return huge_number;
 
   int i, j, k, dim, index, size;
-  float dt, this_dt, sigma_dx, *temperature;
+  Real dt, this_dt, sigma_dx, *temperature;
 
   dt = huge_number;
   
@@ -78,12 +78,12 @@ float grid::ComputePhotonTimestepTau(float DensityUnits, float LengthUnits,
 
   /* Compute temperature field */
 
-  temperature = new float[size];
+  temperature = new Real[size];
   this->ComputeTemperatureField(temperature);  
 
   int tidx, nbins;
-  float HIIdot, a3inv, a6inv, kr1, kr2, tau;
-  float logtem, logtem0, logtem9, dlogtem, t1, t2, tdef;
+  Real HIIdot, a3inv, a6inv, kr1, kr2, tau;
+  Real logtem, logtem0, logtem9, dlogtem, t1, t2, tdef;
 
   a3inv = 1.0/(a*a*a);
   a6inv = a3inv * a3inv;
@@ -93,19 +93,19 @@ float grid::ComputePhotonTimestepTau(float DensityUnits, float LengthUnits,
     logtem0 = log(grackle_data->TemperatureStart);
     logtem9 = log(grackle_data->TemperatureEnd);
     nbins = grackle_data->NumberOfTemperatureBins;
-    dlogtem = (logtem9 - logtem0) / float(nbins-1);
+    dlogtem = (logtem9 - logtem0) / Real(nbins-1);
   } else
 #endif
   {
     logtem0 = log(RateData.TemperatureStart);
     logtem9 = log(RateData.TemperatureEnd);
     nbins = RateData.NumberOfTemperatureBins;
-    dlogtem = (logtem9 - logtem0) / float(nbins-1);
+    dlogtem = (logtem9 - logtem0) / Real(nbins-1);
   }
 
   // Absorb all unit conversions into this factor, so we only have to
   // multiple by density.
-  sigma_dx = float(sigmaHI * double(LengthUnits) * double(DensityUnits)/mh * 
+  sigma_dx = Real(sigmaHI * double(LengthUnits) * double(DensityUnits)/mh * 
 		   double(CellWidth[0][0]));
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)

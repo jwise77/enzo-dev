@@ -29,9 +29,9 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem Initializer
 int MHDCTSetupFieldLabels();
@@ -45,17 +45,17 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
   int i, j, ret;
 
-  float ConductionTestDensity = 1.0;
-  float ConductionTestTemperature = 1.0;
-  float ConductionTestTotalEnergy = 1.0;
-  float ConductionTestGasEnergy = 1.0;
-  float ConductionTestVelocity[3] = {0.0,0.0,0.0};
+  Real ConductionTestDensity = 1.0;
+  Real ConductionTestTemperature = 1.0;
+  Real ConductionTestTotalEnergy = 1.0;
+  Real ConductionTestGasEnergy = 1.0;
+  Real ConductionTestVelocity[3] = {0.0,0.0,0.0};
   FLOAT ConductionTestPulseCenter[3] = {0.5,0.5,0.5};
-  float ConductionTestInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
+  Real ConductionTestInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
 
   for (int i = 0; i<MetaData.TopGridRank; i++) {ConductionTestVelocity[i] = 0.0;}
  
-  float ConductionTestPulseHeight = 0.0;
+  Real ConductionTestPulseHeight = 0.0;
   FLOAT ConductionTestPulseWidth = 0.0;
   int ConductionTestPulseType = 0, ConductionTestFieldGeometry=0;
 
@@ -83,7 +83,7 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }
 
-  float BFieldVal=0.0;
+  Real BFieldVal=0.0;
 
   if(ConductionTestFieldGeometry >= 1){
     BFieldVal = fabs(ConductionTestInitialUniformBField[0]);
@@ -94,7 +94,7 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     
   }
 
-  float DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
+  Real DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
     VelocityUnits=1.0;
   double MassUnits=1.0;
 
@@ -104,7 +104,7 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     return FAIL;
   }
 
-  float mu = 0.6;
+  Real mu = 0.6;
 
   // User can set 
   if(ConductionTestTemperature > 1.0){
@@ -117,7 +117,7 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   if (HydroMethod == MHD_RK){
-    float MagneticUnits = sqrt(DensityUnits*4.0*pi)*VelocityUnits;
+    Real MagneticUnits = sqrt(DensityUnits*4.0*pi)*VelocityUnits;
     ConductionTestInitialUniformBField[0] /= MagneticUnits;
     ConductionTestInitialUniformBField[1] /= MagneticUnits;
     ConductionTestInitialUniformBField[2] /= MagneticUnits;

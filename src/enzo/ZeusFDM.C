@@ -38,20 +38,20 @@ c
 
 #define IDX(a,b,c) ( ((c)*jn + (b))*in + (a) )
 
-int ZeusFDM(float *d, float *e, float *u, float *v, float *w, float *p,
+int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p,
 	       int in, int jn, int kn, int rank,
 	       int is, int ie, int js, int je, int ks, int ke, 
-	       float C1, float C2, float *gamma, float dt, float dx[], float dy[], float dz[],
-	       int gravity, float *gr_xacc, float *gr_yacc, float *gr_zacc, 
-	       float minsupecoef, float lapcoef)
+	       Real C1, Real C2, Real *gamma, Real dt, Real dx[], Real dy[], Real dz[],
+	       int gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
+	       Real minsupecoef, Real lapcoef)
 {
 
   /* Local declarations */
 
   int i, j, k, jsm1, ksm1, jep2, kep2;
   int size = in*jn*kn;
-  float deltav;
-  float *logd = new float[size];
+  Real deltav;
+  Real *logd = new Real[size];
 
   /* ======================================================================= */
 

@@ -63,11 +63,11 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
     return SUCCESS;
 
   int l, NumberOfStars;
-  float TotalMass;
+  Real TotalMass;
   Star *ThisStar;
   LevelHierarchyEntry *Temp;
   FLOAT TimeNow = LevelArray[level]->GridData->ReturnTime();
-  float Timestep = LevelArray[level]->GridData->ReturnTimeStep();
+  Real Timestep = LevelArray[level]->GridData->ReturnTimeStep();
 
   NumberOfStars = 0;
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar)

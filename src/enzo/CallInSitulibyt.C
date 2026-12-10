@@ -34,16 +34,16 @@
 
 #ifdef USE_LIBYT
 
-int  GetUnits(float *DensityUnits, float *LengthUnits,
-		       float *TemperatureUnits, float *TimeUnits,
-		       float *VelocityUnits, FLOAT Time);
+int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+		       Real *TemperatureUnits, Real *TimeUnits,
+		       Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 int ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, int
         &GridID, int &LocalGridID, FLOAT WriteTime, int ParentID, int level,
         yt_grid *GridInfoArray);
 void ExposeGridHierarchy(int NumberOfGrids);
-void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, float dtFixed);
+void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
 void CommunicationBarrier();
 
 static yt_dtype MapHDF5TypeToYTType(hid_t hdf5type) {
@@ -89,7 +89,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 */
 
     FLOAT CurrentTime, OldTime;
-    float dtFixed;
+    Real dtFixed;
     int num_grids, num_local_grids, start_index;
     num_grids = num_local_grids = 0; start_index = 1;
 
@@ -121,7 +121,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     }
     */
 
-    float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+    Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
           VelocityUnits = 1;
 
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,

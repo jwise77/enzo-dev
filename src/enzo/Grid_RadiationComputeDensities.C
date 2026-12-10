@@ -29,9 +29,9 @@
 /* function prototypes */
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 int grid::RadiationComputeDensities(int level)
 {
@@ -45,7 +45,7 @@ int grid::RadiationComputeDensities(int level)
   /* Initialize. */
  
   int dim, i, j, k, index, size = 1, itemp;
-  float ne, nZni, nHI, nHII, nHeI, nHeII, nHeIII, Volume = 1;
+  Real ne, nZni, nHI, nHII, nHeI, nHeII, nHeIII, Volume = 1;
   for (dim = 0; dim < GridRank; dim++) {
     Volume *= CellWidth[dim][0];
     size *= GridDimension[dim];
@@ -53,7 +53,7 @@ int grid::RadiationComputeDensities(int level)
  
   /* Compute temperature field. */
  
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   this->ComputeTemperatureField(temperature);
  
   /* Find Multi-species fields. */
@@ -67,7 +67,7 @@ int grid::RadiationComputeDensities(int level)
  
   /* Get units. */
  
-  float DensityUnits = 1, LengthUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -75,7 +75,7 @@ int grid::RadiationComputeDensities(int level)
     ENZO_FAIL("Error in GetUnits.\n");
   }
  
-  float factor = double(LengthUnits)*CellWidth[0][0]*
+  Real factor = double(LengthUnits)*CellWidth[0][0]*
                  (double(DensityUnits)/double(mh));
  
   /* Loop over grid and compute densities. */

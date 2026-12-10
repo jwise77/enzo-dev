@@ -29,14 +29,14 @@
 #include "CommunicationUtilities.h"
 
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 void MHDCTSetupFieldLabels();
 
 int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, 
@@ -96,7 +96,7 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr,
   int PutSink         = FALSE;
   int SetTurbulence = TRUE;
   int RandomSeed = 52761;
-  float CloudDensity=1.0, CloudSoundSpeed=1.0, CloudMachNumber=1.0, 
+  Real CloudDensity=1.0, CloudSoundSpeed=1.0, CloudMachNumber=1.0, 
     CloudAngularVelocity = 0.0, InitialBField = 0.0;
   FLOAT CloudRadius = 0.05;
   int CloudType = 1;
@@ -121,7 +121,7 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr,
 
   /* Convert to code units */
   
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0, VelocityUnits = 1.0, 
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0, VelocityUnits = 1.0, 
     PressureUnits = 1.0, MagneticUnits = 1.0;
   if (UsePhysicalUnit) 
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, MetaData.Time);
@@ -158,7 +158,7 @@ enzo::print("Plasma beta={:g}\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(
     // Compute Velocity Normalization
     double v_rms  = 0;
     double Volume = 0;
-    Eflt fac = 1;
+    Real fac = 1;
     
     if (SetTurbulence) {
       CurrentGrid = &TopGrid;
@@ -198,7 +198,7 @@ enzo::print("Plasma beta={:g}\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (int dim = 0; dim < MetaData.TopGridRank; dim++){
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	float(MetaData.TopGridDims[dim]);
+	Real(MetaData.TopGridDims[dim]);
     }
   }
 

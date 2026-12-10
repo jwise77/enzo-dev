@@ -73,12 +73,12 @@ int gFLDProblem::lsetup(EnzoVector *u)
       ((Model == 10) || (Model == 4) || (Model == 5) || (Model == 1))) {
 
     // access variables, Jacobian blocks; allocate temporary variables
-    float *Eg = NULL, *ec = NULL, *nHI = NULL, *nHeI = NULL, *nHeII = NULL;
-    float *Egjac_Eg = NULL, *Egjac_ec = NULL, *Egjac_HI = NULL, *Egjac_HeI = NULL, *Egjac_HeII = NULL;
-    float *ecjac_Eg = NULL, *ecjac_ec = NULL, *ecjac_HI = NULL, *ecjac_HeI = NULL, *ecjac_HeII = NULL;
-    float *HIjac_Eg = NULL, *HIjac_ec = NULL, *HIjac_HI = NULL, *HIjac_HeI = NULL, *HIjac_HeII = NULL;
-    float *HeIjac_Eg = NULL, *HeIjac_ec = NULL, *HeIjac_HI = NULL, *HeIjac_HeI = NULL, *HeIjac_HeII = NULL;
-    float *HeIIjac_Eg = NULL, *HeIIjac_ec = NULL, *HeIIjac_HI = NULL, *HeIIjac_HeI = NULL, *HeIIjac_HeII = NULL;
+    Real *Eg = NULL, *ec = NULL, *nHI = NULL, *nHeI = NULL, *nHeII = NULL;
+    Real *Egjac_Eg = NULL, *Egjac_ec = NULL, *Egjac_HI = NULL, *Egjac_HeI = NULL, *Egjac_HeII = NULL;
+    Real *ecjac_Eg = NULL, *ecjac_ec = NULL, *ecjac_HI = NULL, *ecjac_HeI = NULL, *ecjac_HeII = NULL;
+    Real *HIjac_Eg = NULL, *HIjac_ec = NULL, *HIjac_HI = NULL, *HIjac_HeI = NULL, *HIjac_HeII = NULL;
+    Real *HeIjac_Eg = NULL, *HeIjac_ec = NULL, *HeIjac_HI = NULL, *HeIjac_HeI = NULL, *HeIjac_HeII = NULL;
+    Real *HeIIjac_Eg = NULL, *HeIIjac_ec = NULL, *HeIIjac_HI = NULL, *HeIIjac_HeI = NULL, *HeIIjac_HeII = NULL;
     Eg = u->GetData(0);
     ec = u->GetData(1);
     Egjac_Eg = (L[0])->GetData(0);
@@ -171,13 +171,13 @@ int gFLDProblem::lsetup(EnzoVector *u)
     // we compute the local components of the Jacobian system via 
     // finite-differencing.  
     //   get typical values for input vectors
-    float utypical[2+Nchem];
+    Real utypical[2+Nchem];
     utypical[0] = U0->rmsnorm_component(0);  // radiation energy
     for (i=2; i<Nchem+2; i++)                // chemistry 
       utypical[i] = U0->rmsnorm_component(i);
 
     //      override fluid energy correction typical value (since ec0=0)
-    float dtmp1=0.0, dtmp2=0.0;
+    Real dtmp1=0.0, dtmp2=0.0;
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
       dtmp1 += eh[i]*eh[i];
     dtmp1 = sqrt(dtmp1/ArrDims[0]/ArrDims[1]/ArrDims[2])/ecScale;
@@ -185,7 +185,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
     if (layout[0]*layout[1]*layout[2] == 1)
       utypical[1] = dtmp1;
     else {
-      MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
       MPI_Arg one = 1;
       MPI_Allreduce(&dtmp1, &dtmp2, one, DataType, MPI_SUM, MPI_COMM_WORLD);
       utypical[1] = dtmp2/NumberOfProcessors;  // estimate based on equidistribution
@@ -208,15 +208,15 @@ int gFLDProblem::lsetup(EnzoVector *u)
       ENZO_FAIL("lsetup error: LocRHS failure");
 
     // determine floating-point roundoff
-    float epsilon=1.0;
+    Real epsilon=1.0;
     while ((1.0 + epsilon*0.5) > 1.0)  epsilon*=0.5;
   
 
     // approximate the local jacobian components differently, 
     // depending on whether we are using AnalyticChem or not.
     int iz, iy, ix, idx, ns2;
-    float sigma, *uarray, *utmparray, *farray, *ftmparray, *Lblock;
-    float typfac = 0.001;
+    Real sigma, *uarray, *utmparray, *farray, *ftmparray, *Lblock;
+    Real typfac = 0.001;
     if (AnalyticChem == 1) {
 
       /////////// First, adjust fval(2:3) to use analytical residual ///////////

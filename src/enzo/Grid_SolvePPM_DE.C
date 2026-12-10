@@ -34,10 +34,10 @@
 
 
 int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, 
-              fluxes *SubgridFluxes[], float *CellWidthTemp[], 
+              fluxes *SubgridFluxes[], Real *CellWidthTemp[], 
               Elong_int GridGlobalStart[], int GravityOn, 
               int NumberOfColours, int colnum[],
-              float MinimumSupportEnergyCoefficient)
+              Real MinimumSupportEnergyCoefficient)
 {
 
   
@@ -56,7 +56,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids,
   for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
   
-  float *Pressure = new float[size]();
+  Real *Pressure = new Real[size]();
   this->ComputePressure(Time, Pressure, MinimumSupportEnergyCoefficient);
 
 #ifdef ECUDA

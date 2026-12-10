@@ -671,7 +671,7 @@ int RebuildHierarchy(TopGridData *MetaData,
 	  for (k = 0; k < subgrids; k++) {
 	    if (GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(
 		              SubgridHierarchyPointer[k]->GridData,
-		              ZERO_UNDER_SUBGRID_FIELD, float(k+1)) == FAIL)
+		              ZERO_UNDER_SUBGRID_FIELD, Real(k+1)) == FAIL)
 	      ENZO_FAIL("Error in grid->ZeroSolutionUnderSubgrid.");
 
 	    ToGrids[k] = SubgridHierarchyPointer[k]->GridData;

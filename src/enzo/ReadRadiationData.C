@@ -24,19 +24,19 @@
  
 /* function prototypes */
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 extern "C" void FORTRAN_NAME(calc_photo_rates)(
-                      int *NFREQ, float *FREQDEL, int *iradshield, float *aye,
-		      float *SIGH, float *SIGHE, float *SIGHE2, float *INUTOT,
-		      float *PHTH, float *PHTHE, float *PHTHE2,
-		          float *EXRY, float *TXRY,
-		      float *PHTLAMH, float *PHTLAMHE, float *PHTLAMHE2,
-		      float *AVGSIGH, float *AVGSIGHE, float *AVGSIGHE2,
-		      float *AVGSIGHP, float *AVGSIGHEP, float *AVGSIGHE2P,
-		      float *utim, float *uxyz, float *urho, float *uaye);
+                      int *NFREQ, Real *FREQDEL, int *iradshield, Real *aye,
+		      Real *SIGH, Real *SIGHE, Real *SIGHE2, Real *INUTOT,
+		      Real *PHTH, Real *PHTHE, Real *PHTHE2,
+		          Real *EXRY, Real *TXRY,
+		      Real *PHTLAMH, Real *PHTLAMHE, Real *PHTLAMHE2,
+		      Real *AVGSIGH, Real *AVGSIGHE, Real *AVGSIGHE2,
+		      Real *AVGSIGHP, Real *AVGSIGHEP, Real *AVGSIGHE2P,
+		      Real *utim, Real *uxyz, Real *urho, Real *uaye);
  
  
 int ReadRadiationData(FILE *fptr)
@@ -68,7 +68,7 @@ int ReadRadiationData(FILE *fptr)
   /* Compute the units. */
  
   FLOAT a = 1, dadt;
-  float DensityUnits = 1, LengthUnits = 1, aUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, aUnits = 1,
     TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
  
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -85,7 +85,7 @@ int ReadRadiationData(FILE *fptr)
     }
     aUnits = 1.0/(1.0 + InitialRedshift);
   }
-  float afloat = float(a);
+  Real afloat = Real(a);
  
   /* Given the field, compute the new radiation-dependant rates. */
 

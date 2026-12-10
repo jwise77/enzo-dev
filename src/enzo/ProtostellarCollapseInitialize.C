@@ -53,7 +53,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
   char line[MAX_LINE_LENGTH];
   int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
-  float TopCell[MAX_DIMENSION];
+  Real TopCell[MAX_DIMENSION];
 
   /* make sure it is 3D */
 
@@ -75,14 +75,14 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
   */
 
-  float ProtostellarCollapseVelocity[3]     = {0.0, 0.0, 0.0}; // ambient gas initally at rest
-  float ProtostellarCollapseBField[3]     = {0.0, 0.0, 0.0}; // ambient gas initally at rest
-  float ProtostellarCollapseCoreDensity     = 2000.0; // 10^6/500
-  float ProtostellarCollapseCoreEnergy      = 1e3;  // thermal energy, assumes Gamma = 1.001, p=1, d=1
-  float ProtostellarCollapseOuterDensity    = 1.0;
-  float ProtostellarCollapseOuterEnergy     = 1e3;
-  float ProtostellarCollapseCoreRadius      = 0.005;
-  float ProtostellarCollapseAngularVelocity = 0.0;
+  Real ProtostellarCollapseVelocity[3]     = {0.0, 0.0, 0.0}; // ambient gas initally at rest
+  Real ProtostellarCollapseBField[3]     = {0.0, 0.0, 0.0}; // ambient gas initally at rest
+  Real ProtostellarCollapseCoreDensity     = 2000.0; // 10^6/500
+  Real ProtostellarCollapseCoreEnergy      = 1e3;  // thermal energy, assumes Gamma = 1.001, p=1, d=1
+  Real ProtostellarCollapseOuterDensity    = 1.0;
+  Real ProtostellarCollapseOuterEnergy     = 1e3;
+  Real ProtostellarCollapseCoreRadius      = 0.005;
+  Real ProtostellarCollapseAngularVelocity = 0.0;
 
   /* set no subgrids by default. */
 
@@ -142,7 +142,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
     startWithSubgrids = TRUE;
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       TopCell[dim] = (DomainRightEdge[dim] - DomainLeftEdge[dim])/
-	(float(MetaData.TopGridDims[dim]));
+	(Real(MetaData.TopGridDims[dim]));
 
     int nzones = nint( (ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft)/
 		       TopCell[0]/2.0 );

@@ -14,7 +14,7 @@
 /* //////////////////////  SUBROUTINE CIC_INTERP  \\\\\\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
 extern "C" int cic_interp_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim,
-	       int *npositions, float *sumfield, float *field,
+	       int *npositions, Real *sumfield, Real *field,
 	       FLOAT *leftedge, int *dim1, int *dim2, int *dim3, 
 	       FLOAT *cellsize)
 {

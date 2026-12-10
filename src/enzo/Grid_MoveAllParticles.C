@@ -64,18 +64,18 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
   /* Allocate space for the particles. */
  
   FLOAT *Position[MAX_DIMENSION] = {NULL};
-  float *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
+  Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
         *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
  
-  Mass = new float[TotalNumberOfParticles];
+  Mass = new Real[TotalNumberOfParticles];
   Number = new PINT[TotalNumberOfParticles];
   Type = new int[TotalNumberOfParticles];
   for (int dim = 0; dim < GridRank; dim++) {
     Position[dim] = new FLOAT[TotalNumberOfParticles];
-    Velocity[dim] = new float[TotalNumberOfParticles];
+    Velocity[dim] = new Real[TotalNumberOfParticles];
   }
   for (int i = 0; i < NumberOfParticleAttributes; i++)
-    Attribute[i] = new float[TotalNumberOfParticles];
+    Attribute[i] = new Real[TotalNumberOfParticles];
   
   if (GridRank > 0 && Velocity[GridRank-1] == NULL) {
     ENZO_FAIL("malloc error (out of memory?)\n");
@@ -84,9 +84,9 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
   /* Compute the decrease in mass for particles moving to this grid
      (We assume here all grids are from the same level). */
  
-  float RefinementFactors[MAX_DIMENSION];
+  Real RefinementFactors[MAX_DIMENSION];
   this->ComputeRefinementFactorsFloat(FromGrid[0], RefinementFactors);
-  float MassDecrease = 1.0;
+  Real MassDecrease = 1.0;
   for (dim = 0; dim < GridRank; dim++)
     MassDecrease *= RefinementFactors[dim];
   MassDecrease = 1.0/MassDecrease;
@@ -214,19 +214,19 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
   /* Allocate space for the particles. */
 
   FLOAT *Position[MAX_DIMENSION] = {NULL};
-  float *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
+  Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
         *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
 
   if (MyProcessorNumber == ProcessorNumber) {
-     Mass = new float[TotalNumberOfParticles];
+     Mass = new Real[TotalNumberOfParticles];
      Number = new PINT[TotalNumberOfParticles]; 
      Type = new int[TotalNumberOfParticles];
      for (int dim = 0; dim < GridRank; dim++) {
        Position[dim] = new FLOAT[TotalNumberOfParticles];
-       Velocity[dim] = new float[TotalNumberOfParticles];
+       Velocity[dim] = new Real[TotalNumberOfParticles];
      }
      for (int i = 0; i < NumberOfParticleAttributes; i++)
-       Attribute[i] = new float[TotalNumberOfParticles];
+       Attribute[i] = new Real[TotalNumberOfParticles];
 
      if (Velocity[GridRank-1] == NULL) {
        enzo::print(stderr, "malloc error (out of memory?)\n");
@@ -237,9 +237,9 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
   /* Compute the decrease in mass for particles moving to this grid
      (We assume here all grids are from the same level). */
 
-  float RefinementFactors[MAX_DIMENSION];
+  Real RefinementFactors[MAX_DIMENSION];
   this->ComputeRefinementFactorsFloat(FromGrid[0], RefinementFactors);
-  float MassDecrease = 1.0;
+  Real MassDecrease = 1.0;
   for (dim = 0; dim < GridRank; dim++)
     MassDecrease *= RefinementFactors[dim];
   MassDecrease = 1.0/MassDecrease;

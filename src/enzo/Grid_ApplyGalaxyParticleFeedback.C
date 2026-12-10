@@ -36,7 +36,7 @@ int grid::ApplyGalaxyParticleFeedback(ActiveParticleType** ThisParticle){
   /* Check whether the cube that circumscribes the accretion zone intersects with this grid */
 
    FLOAT *ParticlePosition = (*ThisParticle)->ReturnPosition();
-   float rad = static_cast<ActiveParticleType_GalaxyParticle*>(*ThisParticle)->Radius;
+   Real rad = static_cast<ActiveParticleType_GalaxyParticle*>(*ThisParticle)->Radius;
    
    if ((GridLeftEdge[0] > ParticlePosition[0]+rad) || (GridRightEdge[0] < ParticlePosition[0]-rad) ||
        (GridLeftEdge[1] > ParticlePosition[1]+rad) || (GridRightEdge[1] < ParticlePosition[1]-rad) ||
@@ -45,8 +45,8 @@ int grid::ApplyGalaxyParticleFeedback(ActiveParticleType** ThisParticle){
 
   
   int i, j, k, index;
-  float rad2dx, dist2;
-  float dx = float(this->CellWidth[0][0]);
+  Real rad2dx, dist2;
+  Real dx = Real(this->CellWidth[0][0]);
   FLOAT xx, yy, zz;
 
   int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,

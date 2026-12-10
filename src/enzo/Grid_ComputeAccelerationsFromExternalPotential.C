@@ -27,22 +27,22 @@
 /* function prototypes */
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-extern "C" void FORTRAN_NAME(comp_accel)(float *source, float *dest1, 
-			    float *dest2, float *dest3, int *ndim, int *iflag,
+extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1, 
+			    Real *dest2, Real *dest3, int *ndim, int *iflag,
                            int *sdim1, int *sdim2, int *sdim3, int *ddim1, 
 			    int *ddim2, int *ddim3, 
                            int *start1, int *start2, int *start3, 
-			    float *delx, float *dely, float *delz);
+			    Real *delx, Real *dely, Real *delz);
 
 extern "C" void FORTRAN_NAME(cic_interp)(FLOAT *posx, FLOAT *posy, 
 			FLOAT *posz, int *ndim, int *npositions, 
-                        float *sumfield, float *field, FLOAT *leftedge, 
+                        Real *sumfield, Real *field, FLOAT *leftedge, 
                         int *dim1, int *dim2, int *dim3, FLOAT *cellsize);
 
 
 int grid::ComputeAccelerationsFromExternalPotential(int DifferenceType, 
-						    float *ExternalPotential, 
-						    float *Field[])
+						    Real *ExternalPotential, 
+						    Real *Field[])
 {
 
   /* Return if this grid is not on this processor. */
@@ -52,7 +52,7 @@ int grid::ComputeAccelerationsFromExternalPotential(int DifferenceType,
 
 
  int DiffFlag = 1, size = 1, i, dim, Offset[MAX_DIMENSION] = {0,0,0};
-  float CellSize[MAX_DIMENSION] = {1,1,1};
+  Real CellSize[MAX_DIMENSION] = {1,1,1};
 
   if (DifferenceType == PARTICLES || DifferenceType == ZEUS_GRIDS)
     DiffFlag = 0;
@@ -76,9 +76,9 @@ int grid::ComputeAccelerationsFromExternalPotential(int DifferenceType,
 			GravitatingMassFieldLeftEdge[dim])/ CellWidth[dim][0]);
   }
 
-  float *Acceleration[MAX_DIMENSION];
+  Real *Acceleration[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
-    Acceleration[dim] = new float[size];
+    Acceleration[dim] = new Real[size];
 
     for (i = 0; i < size; i++)
       Acceleration[dim][i] = 0.0;
@@ -119,10 +119,10 @@ int grid::ComputeAccelerationsFromExternalPotential(int DifferenceType,
       for (dim = 0; dim < GridRank; dim++)
 	LeftEdge[dim] = CellLeftEdge[dim][0]- 0.5*CellWidth[dim][0];
 
-      float *PartAccel[GridRank];
+      Real *PartAccel[GridRank];
       for (dim = 0; dim < GridRank; dim++){		
 
-	PartAccel[dim] = new float[NumberOfParticles];
+	PartAccel[dim] = new Real[NumberOfParticles];
 	
 	for (i = 0; i < NumberOfParticles; i++)
 	  PartAccel[dim][i] = 0.0;

@@ -2,7 +2,7 @@
 /* Grid methods used in Analyze routines. */
 
   int AddToRadialProfile(FLOAT SpherePosition[MAX_DIMENSION], 
-			 float SphereRadius,
+			 Real SphereRadius,
 			 FLOAT MeanVelocity[MAX_DIMENSION][3],
 			 int NumberOfBins, 
 			 FLOAT ProfileRadius[], 
@@ -12,7 +12,7 @@
 			 AnalyzeClusterParameters *parameters);
 
   int AddToDiskProfile(FLOAT SpherePosition[MAX_DIMENSION], 
-		       float SphereRadius,
+		       Real SphereRadius,
 		       FLOAT MeanVelocity[MAX_DIMENSION][3],
 		       int NumberOfBins, 
 		       FLOAT ProfileRadius[], 
@@ -20,11 +20,11 @@
 		       FLOAT ProfileWeight[][MAX_PROFILES],
 		       const char *ProfileName[MAX_PROFILES],
 		       AnalyzeClusterParameters *parameters,
-		       float *DiskVector, FLOAT *DiskImage[],
-		       int DiskImageSize, float DiskRadius);
+		       Real *DiskVector, FLOAT *DiskImage[],
+		       int DiskImageSize, Real DiskRadius);
 
   int AddToVerticalProfile(FLOAT SpherePosition[MAX_DIMENSION], 
-		       float SphereRadius,
+		       Real SphereRadius,
 		       FLOAT MeanVelocity[MAX_DIMENSION][3],
 		       int NumberOfBins, 
 		       FLOAT ProfileRadius[], 
@@ -32,34 +32,34 @@
 		       FLOAT ProfileWeight[][MAX_PROFILES],
 		       const char *ProfileName[MAX_PROFILES],
 		       AnalyzeClusterParameters *parameters,
-			   float *DiskVector);
+			   Real *DiskVector);
 
   int FindMinimumCoolingTime(FLOAT Position[MAX_DIMENSION],
-			       float *MinCoolingTime);
+			       Real *MinCoolingTime);
 
   int FindMaximumBaryonDensity(FLOAT Position[MAX_DIMENSION],
-			       float *MaxDensity);
+			       Real *MaxDensity);
 
-  int FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], float SphereRadius,
+  int FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
 				FLOAT NewCenter[MAX_DIMENSION], FLOAT &NewCenterWeight,
 				FLOAT MeanVelocity[MAX_DIMENSION][3],
 				FLOAT MeanVelocityWeight[MAX_DIMENSION][3]);
 
   int CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
-			  float SphereRadius, int *ParticleCount,
-			  float *ParticleRadius, float *ParticleDensity,
-			  float *ParticleVolume);
+			  Real SphereRadius, int *ParticleCount,
+			  Real *ParticleRadius, Real *ParticleDensity,
+			  Real *ParticleVolume);
 
   /* For use with ENZOTOJAD converter. */
 
 #ifdef AMRWRITER
-  int WriteGridJADFormat(IObase *filehandle, float TopGridWidth, int level,
+  int WriteGridJADFormat(IObase *filehandle, Real TopGridWidth, int level,
 			 int GridID, int Resolution, int FinestLevel);
 #endif /* AMRWRITER */
 
   /* For use with FindClusterInitialExtent. */
 
-  int FindParticlesWithinSphere(FLOAT SphereCenter[], float SphereRadius, 
+  int FindParticlesWithinSphere(FLOAT SphereCenter[], Real SphereRadius, 
 				int *ParticlesFound, int *ParticleNumberList);
 
   int FindMatchingParticles(int ParticlesFound, int *ParticleNumberList,
@@ -68,8 +68,8 @@
   /* For use with FindDensityPeaks. */
 
   int FindDensityPeaks(int NumberOfPeaks, int &NumberOfPeaksFound,
-		       FLOAT *PeakPosition[MAX_DIMENSION], float *PeakValue,
-		       float PeakSeparation, float MinOverdensity,
+		       FLOAT *PeakPosition[MAX_DIMENSION], Real *PeakValue,
+		       Real PeakSeparation, Real MinOverdensity,
 		       int PeakField);
 
   /* For use with OutputStarParticles. */
@@ -80,19 +80,19 @@
   /* For use with FindHighResolutionRegions. */
 
   int ReturnParticleIndexList(int *ParticlesFound, int *ParticleNumberList,
-			      FILE *fptr, float CutoffDensity);
+			      FILE *fptr, Real CutoffDensity);
 
   /* For use with EnzoGlobalStatistics. */
 
   int ComputeGlobalStatistics(FLOAT RegionLeft[], FLOAT RegionRight[],
-	   int NumberOfTempBins, float *TempBinEdge, double *TempBinInfo,
-	   int NumberOfDensityBins, float DensBinStart, float DensBinEnd,
+	   int NumberOfTempBins, Real *TempBinEdge, double *TempBinInfo,
+	   int NumberOfDensityBins, Real DensBinStart, Real DensBinEnd,
 			      double *TempDensInfo,
-           int NumberOfMetalBins, float MetalBinStart, float MetalBinEnd,
-                              double *MetalInfo, float *MeanMetalInfo,
-           int NumberOfTempGridBins, float TempGridBinStart,
-			      float TempGridBinEnd, float *TempDensGrid, float LowerDensityCutoff);  
+           int NumberOfMetalBins, Real MetalBinStart, Real MetalBinEnd,
+                              double *MetalInfo, Real *MeanMetalInfo,
+           int NumberOfTempGridBins, Real TempGridBinStart,
+			      Real TempGridBinEnd, Real *TempDensGrid, Real LowerDensityCutoff);  
 
   /* Evaluates the field values at a specified point */
 
-  int EvaluateAtAPoint(float Position[], float Values[]);
+  int EvaluateAtAPoint(Real Position[], Real Values[]);

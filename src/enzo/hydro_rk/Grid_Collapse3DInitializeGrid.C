@@ -13,26 +13,26 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 double BE(double r);
 
-float InitialFractionHII = 0.0;
-float InitialFractionHeII = 0.0;
-float InitialFractionHeIII = 0.0;
+Real InitialFractionHII = 0.0;
+Real InitialFractionHeII = 0.0;
+Real InitialFractionHeIII = 0.0;
 
 int grid::Collapse3DInitializeGrid(int n_sphere,
 				   FLOAT r_sphere[MAX_SPHERES],
 				   FLOAT rc_sphere[MAX_SPHERES],
-				   float rho_sphere[MAX_SPHERES],
-				   float p_sphere[MAX_SPHERES],
-				   float cs_sphere[MAX_SPHERES],
+				   Real rho_sphere[MAX_SPHERES],
+				   Real p_sphere[MAX_SPHERES],
+				   Real cs_sphere[MAX_SPHERES],
 				   FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
-				   float omega_sphere[MAX_SPHERES],
+				   Real omega_sphere[MAX_SPHERES],
 				   int   sphere_type[MAX_SPHERES],
-				   float rho_medium, float p_medium, int level)
+				   Real rho_medium, Real p_medium, int level)
 {
   /* declarations */
 
@@ -106,7 +106,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
 #endif
 
 
-  float rhou, lenu, tempu, tu, velu;  
+  Real rhou, lenu, tempu, tu, velu;  
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
   double massu = rhou*pow(lenu,3);
 
@@ -127,8 +127,8 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
 
   const char *filename = "be.dat";
   int n_bin = 6401;
-  float radius[n_bin];
-  float rho_be[n_bin];
+  Real radius[n_bin];
+  Real rho_be[n_bin];
 
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
     FILE *fptr = fopen(filename, "r");
@@ -144,7 +144,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
   }
 
   
-  float rho, vel[3], eint, h, cs, dpdrho, dpde, v2;
+  Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2;
   FLOAT sinphi, cosphi;
   int n = 0;
   for (k = 0; k < GridDimension[2]; k++) {

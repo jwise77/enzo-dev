@@ -30,8 +30,8 @@ int FindField(int field, int farray[], int numfields);
 
 int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 					 FLOAT RotatingCylinderCenterPosition[MAX_DIMENSION],
-					 float RotatingCylinderLambda,
-					 float RotatingCylinderOverdensity)
+					 Real RotatingCylinderLambda,
+					 Real RotatingCylinderOverdensity)
 {
  
   if (ProcessorNumber != MyProcessorNumber)
@@ -54,7 +54,7 @@ int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 
   FLOAT x, y, z, radius, zdist;
 
-  float sintheta, costheta, omega;
+  Real sintheta, costheta, omega;
 
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
@@ -69,7 +69,7 @@ int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
   /* set fields in the cylinder region */
  
   int i, j, k;
-  float outside_rho = 0.0, outside_TE = 0.0, outside_GE = 0.0;
+  Real outside_rho = 0.0, outside_TE = 0.0, outside_GE = 0.0;
 
   outside_rho =  BaryonField[DensNum][0];
 

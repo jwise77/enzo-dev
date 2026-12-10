@@ -37,10 +37,10 @@
 /* function prototypes */
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
-int RadiationFieldLymanWernerTable(float Redshift,float *J21);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
+int RadiationFieldLymanWernerTable(Real Redshift,Real *J21);
 
 int RadiationFieldCalculateRates(FLOAT Time)
 {
@@ -77,9 +77,9 @@ int RadiationFieldCalculateRates(FLOAT Time)
   */
 
   FLOAT a = 1.0, dadt;
-  float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
     VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
-  float Redshift = 0.0;
+  Real Redshift = 0.0;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
@@ -110,7 +110,7 @@ int RadiationFieldCalculateRates(FLOAT Time)
      is used as an external control to the radiation. 
      (Only used if RadiationFieldType = 1 to 4 or equal to 12). */
 
-  float Ramp = 0;
+  Real Ramp = 0;
 
   if (Redshift < CoolData.RadiationRedshiftOn && 
       Redshift >= CoolData.RadiationRedshiftOff) {
@@ -128,12 +128,12 @@ int RadiationFieldCalculateRates(FLOAT Time)
 
   }
 
-  float exp_arg = -1.0 * POW(Redshift-2.3, 2);
+  Real exp_arg = -1.0 * POW(Redshift-2.3, 2);
 
   /* Above z = 2.3, increase the width of the Gaussian by a factor of
      3 for HI and HeI. */
 
-  float beta2 = (AdjustUVBackgroundHighRedshift && Redshift > 2.3) ? 9.0 : 1.0;
+  Real beta2 = (AdjustUVBackgroundHighRedshift && Redshift > 2.3) ? 9.0 : 1.0;
 
   /* ------------------------------------------------------------------ */
   /* 1) For the Haardt and Madau (1996) quasar spectrum (alpha_q = 1.5) */
@@ -206,7 +206,7 @@ int RadiationFieldCalculateRates(FLOAT Time)
                  (1.0+0.2124 * POW(Redshift-0.9213, 2.0)) )
                  / CoolingUnits * Ramp;
 
-    float KP_mod = 1.0 ; 
+    Real KP_mod = 1.0 ; 
 
     if (Redshift >= 3 ) {
       KP_mod = 1.3 ;
@@ -261,7 +261,7 @@ int RadiationFieldCalculateRates(FLOAT Time)
        average photon energy in keV, corrected for relativistic effects. 
        Eq.(4) and Eq.(11) of Madau & Efstathiou (1999) */
 
-    float RedshiftXrayCutoff = 5.0;
+    Real RedshiftXrayCutoff = 5.0;
     
     CoolData.comp_xray = sigma_thompson * clight *
                         (31.8*POW(1.0+Redshift, 0.3333)/511.0) * 
@@ -325,7 +325,7 @@ int RadiationFieldCalculateRates(FLOAT Time)
     if (TabulatedLWBackground) {
 
       /* Get J_21 of LW background from table. */
-      float LW_J21;
+      Real LW_J21;
       if (RadiationFieldLymanWernerTable(Redshift, &LW_J21) == FAIL) {
 	ENZO_FAIL("Error in RadiationFieldLymanWernerTable.\n");
       }
@@ -438,7 +438,7 @@ int RadiationFieldCalculateRates(FLOAT Time)
 	 a sawtooth pattern), a la Haiman & Abel, & Rees (2000).  This
 	 is really only applicable when there is plenty of neutral
 	 hydrogen is around, so I'm scaling it with Ramp. */
-      float LymanSawtoothSuppressionFactor = 0.1 + 0.9 * Ramp;
+      Real LymanSawtoothSuppressionFactor = 0.1 + 0.9 * Ramp;
 
       RateData.k31 = 2.36e-12 * POW(1.0+Redshift, 1.185) * 
 	exp( -0.2173 * POW(Redshift-3.211, 2.0) / 
@@ -473,7 +473,7 @@ int RadiationFieldCalculateRates(FLOAT Time)
      rate is 1.13e-8 * F_LW  (flux in Lyman-Werner bands) */
 
   if (RadiationFieldType == 14) {
-    float logJ;
+    Real logJ;
     if (Redshift > 50.0)
       RateData.k31 = tiny_number;
     else if (Redshift > 6.0) {

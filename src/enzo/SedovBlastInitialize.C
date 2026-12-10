@@ -85,15 +85,15 @@ const  char *Vel3Name = "z-velocity";
 
   SedovBlastType                = 0;                 // 2D
   SedovBlastFullBox             = 0;                 // full box or one quadrant
-  float SedovBlastVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally (t=0) at rest
-  float SedovBlastBField[3]     = {0.0, 0.0, 0.0};   // gas initally (t=0) at rest
+  Real SedovBlastVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally (t=0) at rest
+  Real SedovBlastBField[3]     = {0.0, 0.0, 0.0};   // gas initally (t=0) at rest
   FLOAT SedovBlastInitialTime   = 0.0;
-  float SedovBlastPressure      = 1e-5;              // can be arbitrarily small
+  Real SedovBlastPressure      = 1e-5;              // can be arbitrarily small
   SedovBlastDensity             = 1.0;
   SedovBlastInputEnergy         = 1.0;
   SedovBlastEnergyZones         = 3.5;
   SedovBlastEnergyZonesUsed     = 0;
-  float dx = (DomainRightEdge[0] - DomainLeftEdge[0])/
+  Real dx = (DomainRightEdge[0] - DomainLeftEdge[0])/
                                                    MetaData.TopGridDims[0];
 
   /* set no subgrids by default. */
@@ -130,7 +130,7 @@ const  char *Vel3Name = "z-velocity";
 
   /* Radius of initial explosion at t = 0 */
 
-  float dr = SedovBlastEnergyZones*dx*max(POW(RefineBy,-MaximumRefinementLevel), 0.25);
+  Real dr = SedovBlastEnergyZones*dx*max(POW(RefineBy,-MaximumRefinementLevel), 0.25);
 
   /* Set up current problem time, ambient total energy. */
 
@@ -145,7 +145,7 @@ const  char *Vel3Name = "z-velocity";
           rho_2 = 1 = rho_1
   */
 
-  float SedovBlastInnerPressure = 1.0;
+  Real SedovBlastInnerPressure = 1.0;
   if (SedovBlastInitialTime == 0.0) {
 
     SedovBlastInnerPressure = 3.0*(Gamma-1.0)*SedovBlastInputEnergy*SedovBlastDensity/
@@ -157,7 +157,7 @@ const  char *Vel3Name = "z-velocity";
 
     /* Check the self-similarity condition: p2/p1 >> (gamma+1)/(gamma-1). */
 
-    float pjump = SedovBlastInnerPressure/SedovBlastPressure;
+    Real pjump = SedovBlastInnerPressure/SedovBlastPressure;
     if ( pjump < 10.0*(Gamma+1)/(Gamma-1) )
       enzo::print("SBI: WARNING! No self-similarity. Pressure jump {:g}.\n", pjump);
 
@@ -206,7 +206,7 @@ const  char *Vel3Name = "z-velocity";
 	NumberOfSubgridZones[dim] =
 	  nint((SedovBlastSubgridRight - SedovBlastSubgridLeft)/
 	       ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-		float(MetaData.TopGridDims[dim])))
+		Real(MetaData.TopGridDims[dim])))
 	  *POW(RefineBy, lev + 1);
     }
     

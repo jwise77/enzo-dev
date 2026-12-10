@@ -29,11 +29,11 @@
 #include "phys_constants.h"
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-int grid::ElectronFractionEstimate(float dt)
+int grid::ElectronFractionEstimate(Real dt)
 {
 
   /* Return if this doesn't concern us. */
@@ -61,7 +61,7 @@ int grid::ElectronFractionEstimate(float dt)
 
   /* If using cosmology, get units. */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, 
+  Real TemperatureUnits, DensityUnits, LengthUnits, 
         VelocityUnits, TimeUnits;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -72,12 +72,12 @@ int grid::ElectronFractionEstimate(float dt)
   /* For cells with photo-ionization rates and low e-fractions (shell
      of HII regions), estimate e-fraction. */
 
-  float alpha_recombination = 2.59e-13;  // Assume T = 1e4 K
+  Real alpha_recombination = 2.59e-13;  // Assume T = 1e4 K
   alpha_recombination *= (TimeUnits * (DensityUnits / mh));
 
   int i, j, k, index;
-  float efrac, x_eq;
-  float total, total_h, new_hii;
+  Real efrac, x_eq;
+  Real total, total_h, new_hii;
 
 
 
@@ -122,7 +122,7 @@ int grid::ElectronFractionEstimate(float dt)
 	  logtem0 = log(CoolData.TemperatureStart);
 	  logtem9 = log(CoolData.TemperatureEnd);
 	  dlogtem = (logtem9 - logtem0) / 
-	    float(CoolData.NumberOfTemperatureBins);
+	    Real(CoolData.NumberOfTemperatureBins);
 	  cindex = (logtem - logtem0) / dlogtem + 1;
 
 	  t1 = logtem0 + (cindex - 1) * dlogtem;

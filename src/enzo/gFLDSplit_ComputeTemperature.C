@@ -34,7 +34,7 @@
 #define MIN_TEMP 1.0     // minimum temperature [K]
 
 
-int gFLDSplit::ComputeTemperature(float *TempArr, EnzoVector *u) 
+int gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u) 
 {
 
 //   if (debug)
@@ -61,7 +61,7 @@ int gFLDSplit::ComputeTemperature(float *TempArr, EnzoVector *u)
 
 
   // extract fluid energy array
-  float *ec = u->GetData(1);
+  Real *ec = u->GetData(1);
 
   // Compute the size of the fields
   int size=1;

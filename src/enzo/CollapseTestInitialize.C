@@ -33,21 +33,21 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-       float *TemperatureUnits, float *TimeUnits,
-       float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+       Real *TemperatureUnits, Real *TimeUnits,
+       Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-static float CollapseTestInitialFractionHII   = 1.2e-5;
-static float CollapseTestInitialFractionHeII  = 1.0e-14;
-static float CollapseTestInitialFractionHeIII = 1.0e-17;
-static float CollapseTestInitialFractionHM    = 2.0e-9;
-static float CollapseTestInitialFractionH2I   = 2.0e-20;
-static float CollapseTestInitialFractionH2II  = 3.0e-14;
+static Real CollapseTestInitialFractionHII   = 1.2e-5;
+static Real CollapseTestInitialFractionHeII  = 1.0e-14;
+static Real CollapseTestInitialFractionHeIII = 1.0e-17;
+static Real CollapseTestInitialFractionHM    = 2.0e-9;
+static Real CollapseTestInitialFractionH2I   = 2.0e-20;
+static Real CollapseTestInitialFractionH2II  = 3.0e-14;
 
 int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, 
 			  HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior)
@@ -83,13 +83,13 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
   int CollapseTestNumberOfSpheres = 1;
   int CollapseTestRefineAtStart   = TRUE;
   int CollapseTestUseParticles    = FALSE;
-  float CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
+  Real CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
   int CollapseTestUseColour       = FALSE;
   int CollapseTestUseMetals       = FALSE;
   int CollapseTestWind            = FALSE;
-  float CollapseTestInitialTemperature = 1000;
-  float CollapseTestInitialDensity     = 1.0;
-  float CollapseTestSphereDensity[MAX_SPHERES],
+  Real CollapseTestInitialTemperature = 1000;
+  Real CollapseTestInitialDensity     = 1.0;
+  Real CollapseTestSphereDensity[MAX_SPHERES],
     CollapseTestSphereTemperature[MAX_SPHERES],
     CollapseTestSphereVelocity[MAX_SPHERES][MAX_DIMENSION],
     CollapseTestUniformVelocity[MAX_DIMENSION],
@@ -242,7 +242,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
       MinimumMassForRefinement[count] = MinimumOverDensityForRefinement[count];
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
         MinimumMassForRefinement[count] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	     float(MetaData.TopGridDims[dim]);
+	     Real(MetaData.TopGridDims[dim]);
     }
 
 
@@ -261,7 +261,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     if (MaxInitialLevel > 0) {
 
       int lev, max_level;
-      float dx;
+      Real dx;
       HierarchyEntry **Subgrid;
       int NumberOfSubgridDims[MAX_DIMENSION];
       FLOAT ThisLeftEdge[MAX_DIMENSION], ThisRightEdge[MAX_DIMENSION];
@@ -278,7 +278,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 	  for (lev = 0; lev < max_level; lev++) {
 	    
 	    for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-	      dx = 1.0 / float(MetaData.TopGridDims[dim]) / POW(RefineBy, lev);
+	      dx = 1.0 / Real(MetaData.TopGridDims[dim]) / POW(RefineBy, lev);
 	      ThisLeftEdge[dim] = CollapseTestSpherePosition[sphere][dim] -
 		0.5 * CollapseTestSphereRadius[sphere] - 2*dx;  // plus some buffer
 	      ThisLeftEdge[dim] = nint(ThisLeftEdge[dim] / dx) * dx;
@@ -419,16 +419,16 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 
     const int MAX_BNDRY_VARS = 6;
     Mu=0.6;
-    float InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
-    float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+    Real InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
+    Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
     double MassUnits;
     if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
                &VelocityUnits, &MassUnits, MetaData.Time) == FAIL){
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
     }
-    float EnergyUnits;
-    float TempToEnergyConversion;
+    Real EnergyUnits;
+    Real TempToEnergyConversion;
     EnergyUnits = POW(LengthUnits, 2.0) / POW(TimeUnits, 2.0);
     TempToEnergyConversion =  kboltz/((Gamma - 1.0)*Mu*mh);
     TempToEnergyConversion /= EnergyUnits;  // this times temperature gives you energy units in ENZO UNITS (K -> Enzo)

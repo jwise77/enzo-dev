@@ -91,7 +91,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
     // Record pointers to current particles
  
     FLOAT *TempPos[MAX_DIMENSION];
-    float *TempVel[MAX_DIMENSION], *TempMass,
+    Real *TempVel[MAX_DIMENSION], *TempMass,
       *TempAttribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     PINT *TempNumber;
     int  *TempType;

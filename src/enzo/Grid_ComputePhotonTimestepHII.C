@@ -33,9 +33,9 @@
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-float grid::ComputePhotonTimestepHII(float DensityUnits, float LengthUnits,
-				     float VelocityUnits, float aye,
-				     float Ifront_kph)
+Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
+				     Real VelocityUnits, Real aye,
+				     Real Ifront_kph)
 {
 
   /* Return if this doesn't concern us. */
@@ -47,7 +47,7 @@ float grid::ComputePhotonTimestepHII(float DensityUnits, float LengthUnits,
 //    return huge_number;
 
   int i, j, k, dim, index, indexn, size;
-  float dt, this_dt, *temperature;
+  Real dt, this_dt, *temperature;
 
   dt = huge_number;
   
@@ -80,14 +80,14 @@ float grid::ComputePhotonTimestepHII(float DensityUnits, float LengthUnits,
 
   /* Compute temperature field */
 
-  temperature = new float[size];
+  temperature = new Real[size];
   this->ComputeTemperatureField(temperature);  
 
   int tidx, nbins;
-  float dxinv, dyinv, dzinv;
-  float HIIdot, a3inv, a6inv, kr1, kr2, cs;
-  float logtem, logtem0, logtem9, dlogtem, t1, t2, tdef, cs_factor;
-  float *alldt = new float[size];
+  Real dxinv, dyinv, dzinv;
+  Real HIIdot, a3inv, a6inv, kr1, kr2, cs;
+  Real logtem, logtem0, logtem9, dlogtem, t1, t2, tdef, cs_factor;
+  Real *alldt = new Real[size];
   for (i = 0; i < size; i++) alldt[i] = -huge_number;
 
   a3inv = 1.0/(a*a*a);
@@ -102,14 +102,14 @@ float grid::ComputePhotonTimestepHII(float DensityUnits, float LengthUnits,
     logtem0 = log(grackle_data->TemperatureStart);
     logtem9 = log(grackle_data->TemperatureEnd);
     nbins = grackle_data->NumberOfTemperatureBins;
-    dlogtem = (logtem9 - logtem0) / float(nbins-1);
+    dlogtem = (logtem9 - logtem0) / Real(nbins-1);
   } else
 #endif
   {
     logtem0 = log(RateData.TemperatureStart);
     logtem9 = log(RateData.TemperatureEnd);
     nbins = RateData.NumberOfTemperatureBins;
-    dlogtem = (logtem9 - logtem0) / float(nbins-1);
+    dlogtem = (logtem9 - logtem0) / Real(nbins-1);
   }
 
   // Absorb all unit conversions into this factor, so we only have to
@@ -178,9 +178,9 @@ float grid::ComputePhotonTimestepHII(float DensityUnits, float LengthUnits,
 
   int i0, j0, k0, i1, j1, k1, ii, jj, kk;
   int imin, nn;
-  float weight, kernel2;
+  Real weight, kernel2;
   
-  const float kernel[] = 
+  const Real kernel[] = 
     {0.25, 0.33, 0.25, 0.33, 0.50, 0.33, 0.25, 0.33, 0.25,
      0.33, 0.50, 0.33, 0.50, 1.00, 0.50, 0.33, 0.50, 0.33,
      0.25, 0.33, 0.25, 0.33, 0.50, 0.33, 0.25, 0.33, 0.25};

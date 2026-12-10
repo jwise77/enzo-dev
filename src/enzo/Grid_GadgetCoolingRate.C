@@ -41,16 +41,16 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-void Gadgetfind_abundances_and_rates(float logT, float rho, float *ne_guess);
+void Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess);
 
-float grid::GadgetCoolingRate(float logT, float rho, float *nelec, float redshift)
+Real grid::GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift)
 {
 
-  float Lambda, Heat;
-  float LambdaExc, LambdaIon, LambdaRec, LambdaFF, LambdaCmptn = 0.0;
-  float LambdaExcH0, LambdaExcHep, LambdaIonH0, LambdaIonHe0, LambdaIonHep;
-  float LambdaRecHp, LambdaRecHep, LambdaRecHepp, LambdaRecHepd;
-  float T;
+  Real Lambda, Heat;
+  Real LambdaExc, LambdaIon, LambdaRec, LambdaFF, LambdaCmptn = 0.0;
+  Real LambdaExcH0, LambdaExcHep, LambdaIonH0, LambdaIonHe0, LambdaIonHep;
+  Real LambdaRecHp, LambdaRecHep, LambdaRecHepp, LambdaRecHepd;
+  Real T;
 
   if(logT <= Tmin)
     logT = Tmin + 0.5 * deltaT;	/* floor at Tmin */

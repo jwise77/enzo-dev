@@ -36,8 +36,8 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 				int NumberOfSubgrids[] = NULL,
 				int FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
-void fpcol(float *x, int n, int m, FILE *fptr);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void fpcol(Real *x, int n, int m, FILE *fptr);
 double ReturnWallTime(void);
  
 #define LOAD_BALANCE_RATIO 1.05
@@ -53,9 +53,9 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
   /* Initialize */
  
   int i, GridMemory, NumberOfCells, CellsTotal, Particles, GridsMoved, proc;
-  float AxialRatio, GridVolume;
-  float *ComputeTime = new float[NumberOfGrids];
-  float *ProcessorComputeTime = new float[NumberOfProcessors];
+  Real AxialRatio, GridVolume;
+  Real *ComputeTime = new Real[NumberOfGrids];
+  Real *ProcessorComputeTime = new Real[NumberOfProcessors];
   int *NewProcessorNumber = new int[NumberOfGrids];
  
 #ifdef MPI_INSTRUMENTATION
@@ -81,7 +81,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
     GridHierarchyPointer[i]->GridData->CollectGridInformation
       (GridMemory, GridVolume, NumberOfCells, AxialRatio, CellsTotal, Particles);
     //    ComputeTime[i] = GridMemory; // roughly speaking
-    ComputeTime[i] = float(NumberOfCells);
+    ComputeTime[i] = Real(NumberOfCells);
     ProcessorComputeTime[proc] += ComputeTime[i];
     NewProcessorNumber[i] = proc;
   }
@@ -120,7 +120,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
  
     /* Find min and max */
  
-    float MaxVal = 0, MinVal = huge_number;
+    Real MaxVal = 0, MinVal = huge_number;
 
     MaxProc = -1;
     MinProc = -1;
@@ -217,7 +217,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
   }
  
 #ifdef MPI_INSTRUMENTATION
-  moving_pct += float(GridsMoved)/NumberOfGrids;
+  moving_pct += Real(GridsMoved)/NumberOfGrids;
 #endif /* MPI_INSTRUMENTATION */
 
   /* If mode 2 or 3, gather all moves from other nodes.  Processor
@@ -309,7 +309,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
     enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
-    float norm = ProcessorComputeTime[0];
+    Real norm = ProcessorComputeTime[0];
     for (i = 1; i < NumberOfProcessors; i++)
       norm = max(norm, ProcessorComputeTime[i]);
     for (i = 0; i < NumberOfProcessors; i++)

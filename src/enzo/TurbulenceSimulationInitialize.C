@@ -45,18 +45,18 @@
  
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 int CommunicationAllSumIntegerValues(int *Values, int Number);
  
 /* Turbulence Parameters (that need to be shared) */
  
-static float TurbulenceSimulationInitialDensity       = FLOAT_UNDEFINED;
-static float TurbulenceSimulationInitialDensityPerturbationAmplitude    = FLOAT_UNDEFINED;
-static float TurbulenceSimulationInitialTemperature   = FLOAT_UNDEFINED;
-static float TurbulenceSimulationInitialPressure   = FLOAT_UNDEFINED;
-static float TurbulenceSimulationInitialMagneticField[3] = {5.0,5.0,5.0};
+static Real TurbulenceSimulationInitialDensity       = FLOAT_UNDEFINED;
+static Real TurbulenceSimulationInitialDensityPerturbationAmplitude    = FLOAT_UNDEFINED;
+static Real TurbulenceSimulationInitialTemperature   = FLOAT_UNDEFINED;
+static Real TurbulenceSimulationInitialPressure   = FLOAT_UNDEFINED;
+static Real TurbulenceSimulationInitialMagneticField[3] = {5.0,5.0,5.0};
  
 static char *TurbulenceSimulationDensityName          = NULL;
 static char *TurbulenceSimulationTotalEnergyName      = NULL;
@@ -124,7 +124,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
   int InitialMagneticFieldDefined = FALSE;
   TurbulenceSimulationGridLevel[0] = 0;
  
-  float TurbulenceSimulationSoundSpeed = 1.0;
+  Real TurbulenceSimulationSoundSpeed = 1.0;
 
   /* Error check. */
  
@@ -253,11 +253,11 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
      Gamma is not quite 1.0. */
  
   if (RandomForcing && RandomForcingEdot < 0.0) {
-    float BoxSize = TurbulenceSimulationGridRightEdge[0][0] -
+    Real BoxSize = TurbulenceSimulationGridRightEdge[0][0] -
                     TurbulenceSimulationGridLeftEdge[0][0];
-    float BoxMass = (BoxSize*BoxSize*BoxSize)*
+    Real BoxMass = (BoxSize*BoxSize*BoxSize)*
                     TurbulenceSimulationInitialDensity;
-    float Vrms    = RandomForcingMachNumber/
+    Real Vrms    = RandomForcingMachNumber/
       sqrt(1);//Sound speed is one.
     RandomForcingEdot = 0.81/BoxSize*BoxMass*Vrms*Vrms*Vrms;
  

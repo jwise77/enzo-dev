@@ -31,8 +31,8 @@
 
 int grid::ComputeVectorAnalysisFields(
         field_type fx, field_type fy, field_type fz,
-        float* &curl_x, float* &curl_y, float* &curl_z,
-        float* &div)
+        Real* &curl_x, Real* &curl_y, Real* &curl_z,
+        Real* &div)
 {
   int F1Num, F2Num, F3Num;
   F1Num=FindField(fx, FieldType, NumberOfBaryonFields);
@@ -43,11 +43,11 @@ int grid::ComputeVectorAnalysisFields(
   for (int dim = 0; dim < GridRank; dim++) size *= GridDimension[dim];
 
   if(GridRank==3){
-    curl_x = new float [size];
-    curl_y = new float [size];}
+    curl_x = new Real [size];
+    curl_y = new Real [size];}
 
-    curl_z = new float [size];
-    div   = new float [size];
+    curl_z = new Real [size];
+    div   = new Real [size];
 
   FLOAT dx = CellWidth[0][0],
         dy = CellWidth[1][0], dz = 0.0;
@@ -69,23 +69,23 @@ int grid::ComputeVectorAnalysisFields(
         if (GridRank==3){
 
           div[igrid ] =
-            float(
+            Real(
                 (0.5*(BaryonField[F1Num][igrid+1]-BaryonField[F1Num][igrid-1])/dx +
                  0.5*(BaryonField[F2Num][igridyp1]-BaryonField[F2Num][igridym1])/dy +
                  0.5*(BaryonField[F3Num][igridzp1]-BaryonField[F3Num][igridzm1])/dz)
                 );
           curl_x[igrid ] =
-            float(
+            Real(
                 (0.5*(BaryonField[F3Num][igridyp1]-BaryonField[F3Num][igridym1])/dy -		      
                  0.5*(BaryonField[F2Num][igridzp1]-BaryonField[F2Num][igridzm1])/dz)
                 );
           curl_y[igrid ] =
-            float(
+            Real(
                 (0.5*(BaryonField[F1Num][igridzp1]-BaryonField[F1Num][igridzm1])/dz -		      
                  0.5*(BaryonField[F3Num][igrid+1]-BaryonField[F3Num][igrid-1])/dx)
                 );
           curl_z[igrid ] =
-            float(
+            Real(
                 (0.5*(BaryonField[F2Num][igrid+1]-BaryonField[F2Num][igrid-1])/dx -		      
                  0.5*(BaryonField[F1Num][igridyp1]-BaryonField[F1Num][igridym1])/dy)
                 );
@@ -94,14 +94,14 @@ int grid::ComputeVectorAnalysisFields(
         if (GridRank==2){
 
           div[igrid ] =
-            float(
+            Real(
                 (0.5*(BaryonField[F1Num][igrid+1]-BaryonField[F1Num][igrid-1])/dx +
                  0.5*(BaryonField[F2Num][igridyp1]-BaryonField[F2Num][igridym1])/dy 
                 ));
 
 
           curl_z[igrid] =
-            float(
+            Real(
                 (0.5*(BaryonField[F2Num][igrid+1]-BaryonField[F2Num][igrid-1])/dx -		      
                  0.5*(BaryonField[F1Num][igridyp1]-BaryonField[F1Num][igridym1])/dy)
                 );

@@ -31,11 +31,11 @@
  
 int FindField(int f, int farray[], int n);
 int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
-			float *InterpolatedValue[], int *ParticleType,
+			Real *InterpolatedValue[], int *ParticleType,
 			int NumberOfParticles,
-			FLOAT LeftEdge[MAX_DIMENSION], float CellSize,
+			FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
 			int Dimension[MAX_DIMENSION], int Rank,
-			float *Fields[],
+			Real *Fields[],
 			int NumberOfFieldsToInterpolate, int FillMode);
  
 int grid::TracerParticleSetVelocity()
@@ -50,12 +50,12 @@ int grid::TracerParticleSetVelocity()
   FLOAT LeftEdge[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++)
     LeftEdge[dim] = CellLeftEdge[dim][0];
-  float CellSize = CellWidth[0][0]; // assumes all dimensions are the same
+  Real CellSize = CellWidth[0][0]; // assumes all dimensions are the same
  
   /* Set the fields to interpolate (Baryon Velocity) */
  
   int Vel1Num;
-  float *VelocityFields[MAX_DIMENSION];
+  Real *VelocityFields[MAX_DIMENSION];
   if ((Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields)) < 0) {
     ENZO_FAIL("Could not find baryon velocity.\n");
   }
@@ -95,29 +95,29 @@ int grid::TracerParticleSetVelocity()
                  array is filled (see above). */
  
 int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
-			float *InterpolatedValue[], int *ParticleType,
+			Real *InterpolatedValue[], int *ParticleType,
 			int NumberOfParticles,
-			FLOAT LeftEdge[MAX_DIMENSION], float CellSize,
+			FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
 			int Dimension[MAX_DIMENSION], int Rank,
-			float *Field[],
+			Real *Field[],
 			int NumberOfFieldsToInterpolate, int FillMode)
 {
  
   /* Local declarations */
  
   int i1, j1, k1, field, n, fillindex = 0;
-  float xpos, ypos, zpos, dx, dy, dz, fact, value;
+  Real xpos, ypos, zpos, dx, dy, dz, fact, value;
   FLOAT edge1, edge2, edge3;
-  const float half = 0.50001; // a bit more than 0.5 to ensure correct rounding
+  const Real half = 0.50001; // a bit more than 0.5 to ensure correct rounding
  
   /* Precompute factors */
  
   fact = 1.0/CellSize;
-  edge1 = float(Dimension[0]) - half;
+  edge1 = Real(Dimension[0]) - half;
   if (Rank > 1)
-    edge2 = float(Dimension[1]) - half;
+    edge2 = Real(Dimension[1]) - half;
   if (Rank > 2)
-    edge3 = float(Dimension[2]) - half;
+    edge3 = Real(Dimension[2]) - half;
  
   /* ----------------------------------------------------------- */
  
@@ -141,12 +141,12 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
  
 	/* Compute the weights */
  
-	dx = float(i1) + 1.5 - xpos;
+	dx = Real(i1) + 1.5 - xpos;
  
 	/* If in fill mode 1, then fill in tracer particle position. */
  
 	if (FillMode == 1) {
-	  InterpolatedValue[0][fillindex++] = float(Position[0][n]);
+	  InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
 	}
  
 	/* Interpolate from field into InterpolatedValue */
@@ -186,14 +186,14 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
  
 	/* Compute the weights */
  
-	dx = float(i1) + 1.5 - xpos;
-	dy = float(j1) + 1.5 - ypos;
+	dx = Real(i1) + 1.5 - xpos;
+	dy = Real(j1) + 1.5 - ypos;
  
 	/* If in fill mode 1, then fill in tracer particle position. */
  
 	if (FillMode == 1) {
-	  InterpolatedValue[0][fillindex++] = float(Position[0][n]);
-	  InterpolatedValue[0][fillindex++] = float(Position[1][n]);
+	  InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
+	  InterpolatedValue[0][fillindex++] = Real(Position[1][n]);
 	}
  
 	/* Interpolate from field into InterpolatedValue */
@@ -241,16 +241,16 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
  
 	/* Compute the weights */
  
-	dx = float(i1) + 1.5 - xpos;
-	dy = float(j1) + 1.5 - ypos;
-	dz = float(k1) + 1.5 - zpos;
+	dx = Real(i1) + 1.5 - xpos;
+	dy = Real(j1) + 1.5 - ypos;
+	dz = Real(k1) + 1.5 - zpos;
  
 	/* If in fill mode 1, then fill in tracer particle position. */
  
 	if (FillMode == 1) {
-	  InterpolatedValue[0][fillindex++] = float(Position[0][n]);
-	  InterpolatedValue[0][fillindex++] = float(Position[1][n]);
-	  InterpolatedValue[0][fillindex++] = float(Position[2][n]);
+	  InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
+	  InterpolatedValue[0][fillindex++] = Real(Position[1][n]);
+	  InterpolatedValue[0][fillindex++] = Real(Position[2][n]);
 	}
  
 	/* Interpolate from field into InterpolatedValue */

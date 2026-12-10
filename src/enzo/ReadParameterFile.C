@@ -45,7 +45,7 @@
 /* function prototypes */
 
 void my_exit(int status);
-int ReadListOfFloats(FILE *fptr, int N, float floats[]);
+int ReadListOfFloats(FILE *fptr, int N, Real floats[]);
 int ReadListOfInts(FILE *fptr, int N, int nums[]);
 int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime);
 int GrackleReadParameters(FILE *fptr, FLOAT InitTime);
@@ -56,16 +56,16 @@ int InitializeRateData(FLOAT Time);
 int InitializeEquilibriumCoolData(FLOAT Time);
 int InitializeGadgetEquilibriumCoolData(FLOAT Time);
 int InitializeRadiationFieldData(FLOAT Time);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int ReadEvolveRefineFile(void);
 
 int CheckShearingBoundaryConsistency(TopGridData &MetaData);
 void get_uuid(char *buffer);
 
-int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
+int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 {
 
   /* declarations */
@@ -73,7 +73,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
 
   char line[MAX_LINE_LENGTH];
   int i, dim, ret, int_dummy;
-  float TempFloat;
+  Real TempFloat;
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
   int comment_count = 0;
@@ -1341,13 +1341,13 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
 
   /* convert MustRefineParticlesMinimumMass from a mass into a density,
      ASSUMING CUBE simulation space */
-    MustRefineParticlesMinimumMass /= POW(1/(float(MetaData.TopGridDims[0])
-				       *POW(float(RefineBy), float(MustRefineParticlesRefineToLevel))),3);
+    MustRefineParticlesMinimumMass /= POW(1/(Real(MetaData.TopGridDims[0])
+				       *POW(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
 
 
     /* Use Physical units stuff */
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0,
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0,
     TimeUnits = 1.0, VelocityUnits = 1.0, PressureUnits = 1.0;
   double MassUnits = 1.0;
   if (UsePhysicalUnit) {
@@ -1369,7 +1369,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
     SmallT /= TemperatureUnits;
     MaximumAlvenSpeed /= VelocityUnits;
     EOSSoundSpeed /=  VelocityUnits;
-    float h, cs, dpdrho, dpde;
+    Real h, cs, dpdrho, dpde;
     EOS(SmallP, SmallRho, SmallEint, h, cs, dpdrho, dpde, EOSType, 1);
     if (debug && (HydroMethod == HD_RK || HydroMethod == MHD_RK))
       enzo::print("smallrho={:g}, smallp={:g}, smalleint={:g}, DensityUnits = {:g}, PressureUnits={:g}, MaximumAlvenSpeed={:g}\n", SmallRho, SmallP, SmallEint, DensityUnits, PressureUnits, MaximumAlvenSpeed);
@@ -1580,8 +1580,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
   if (MaximumParticleRefinementLevel >= 0)
     DepositPositionsParticleSmoothRadius =
       (DomainRightEdge[0] - DomainLeftEdge[0])/
-      (float(MetaData.TopGridDims[0])*
-       POW(float(RefineBy), float(MaximumParticleRefinementLevel)));
+      (Real(MetaData.TopGridDims[0])*
+       POW(Real(RefineBy), Real(MaximumParticleRefinementLevel)));
   else
     DepositPositionsParticleSmoothRadius = 0;
 
@@ -1638,7 +1638,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
      (dtRestartDump = 5 hours), then set back to current default,
      which is no restart dumps. */
 
-  float tol = 1e-6;
+  Real tol = 1e-6;
   if (ABS(MetaData.dtRestartDump - 3600.0*5) / (3600.0*5) < tol &&
       ABS(MetaData.TimeLastRestartDump) < tol) {
     if (MyProcessorNumber == ROOT_PROCESSOR)

@@ -28,23 +28,23 @@
 
 
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits, 
-	     float *TemperatureUnits, float *TimeUnits, 
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+	     Real *TemperatureUnits, Real *TimeUnits, 
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
 int grid::RadHydroConstTestInitializeGrid(int NumChemicals,
-					  float DensityConstant, 
-					  float VxConstant, 
-					  float VyConstant, 
-					  float VzConstant, 
-					  float IEConstant, 
-					  float EgConstant, 
-					  float HMassFrac, 
-					  float InitFracHII, 
-					  float InitFracHeII, 
-					  float InitFracHeIII, 
+					  Real DensityConstant, 
+					  Real VxConstant, 
+					  Real VyConstant, 
+					  Real VzConstant, 
+					  Real IEConstant, 
+					  Real EgConstant, 
+					  Real HMassFrac, 
+					  Real InitFracHII, 
+					  Real InitFracHeII, 
+					  Real InitFracHeIII, 
 					  int   local)
 {
 #ifdef TRANSFER
@@ -93,7 +93,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals,
 
   // Get various units
   double MassUnits=1;
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
@@ -122,16 +122,16 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals,
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
     int i;
-    float TEConstant = IEConstant + 0.5*(VxConstant*VxConstant 
+    Real TEConstant = IEConstant + 0.5*(VxConstant*VxConstant 
 		       + VyConstant*VyConstant + VzConstant*VzConstant);
-    float HIIConstant = InitFracHII*HMassFrac*DensityConstant;
-    float HIConstant = HMassFrac*DensityConstant - HIIConstant;
-    float HeIIConstant = InitFracHeII*DensityConstant*(1.0-HMassFrac);
-    float HeIIIConstant = InitFracHeIII*DensityConstant*(1.0-HMassFrac);
-    float HeIConstant = (1.0-HMassFrac)*DensityConstant-HeIIConstant-HeIIIConstant;
-    float DeConstant = HIIConstant + 0.25*HeIIConstant + 0.5*HeIIIConstant;
-    float eUnits = VelocityUnits*VelocityUnits;
-    float EUnits = DensityUnits*eUnits;
+    Real HIIConstant = InitFracHII*HMassFrac*DensityConstant;
+    Real HIConstant = HMassFrac*DensityConstant - HIIConstant;
+    Real HeIIConstant = InitFracHeII*DensityConstant*(1.0-HMassFrac);
+    Real HeIIIConstant = InitFracHeIII*DensityConstant*(1.0-HMassFrac);
+    Real HeIConstant = (1.0-HMassFrac)*DensityConstant-HeIIConstant-HeIIIConstant;
+    Real DeConstant = HIIConstant + 0.25*HeIIConstant + 0.5*HeIIIConstant;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real EUnits = DensityUnits*eUnits;
     for (i=0; i<size; i++) {
       BaryonField[RhoNum][i] = DensityConstant/DensityUnits;
       BaryonField[TENum][i]  = TEConstant/eUnits;

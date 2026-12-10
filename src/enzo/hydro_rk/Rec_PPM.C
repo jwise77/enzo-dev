@@ -19,14 +19,14 @@
 #include "global_data.h"
 #include "ReconstructionRoutines.h"
 
-void ppm_quartic(float **prim, float **p0l, float **p0r, int ActiveSize, int Neq)
+void ppm_quartic(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Neq)
   // Input: prim[Neq][ActiveSize+6]
   // Output: p0l,r[Neq+1][ActiveSize+3] 
   // note: the first element of p0l and the last element of p0r will not be used
   // in the future.
 {
 
-  float dap1, da, ap1mam1, amam1, ap1ma, ap2ma, ap2map1, a, ap2, ap1, am1;
+  Real dap1, da, ap1mam1, amam1, ap1ma, ap2ma, ap2map1, a, ap2, ap1, am1;
   int iprim;
 
   for (int field = 0; field < Neq; field++) {
@@ -65,18 +65,18 @@ void ppm_quartic(float **prim, float **p0l, float **p0r, int ActiveSize, int Neq
   }
 }
 
-void ppm_dissipation(float **prim, float **p0l, float **p0r, int ActiveSize, int Neq)
+void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Neq)
   // prim[Neq][ActiveSize+6]
   // p0l,r[Neq][ActiveSize+3]
   // Reference: Colella & Woodward (1984), Marti & Muller (1996)  
 {
 
-  float K0 = 1.0, eta1 = 5.0, eta2 = 0.05, eps1 = 0.1, eps2 = 1.0, w1 = 0.52, w2 = 10.0;
-  float dap1, dam1, amam2, am1mam2, amam1, ap2ma, ap1ma, ap2map1, ap1mam1, a, ap2, ap1, am1, am2,
+  Real K0 = 1.0, eta1 = 5.0, eta2 = 0.05, eps1 = 0.1, eps2 = 1.0, w1 = 0.52, w2 = 10.0;
+  Real dap1, dam1, amam2, am1mam2, amam1, ap2ma, ap1ma, ap2map1, ap1mam1, a, ap2, ap1, am1, am2,
     d2a, d2ap1, d2am1, eta0, eta, adr, adl;
-  float ar, al;
-  float f0, f0p1, f0m1, f, p_p3, p_m3; 
-  float rho_p1, rho_m1, p_p1, p_m1, v_p1, v_m1, p_p2, p_m2, p;
+  Real ar, al;
+  Real f0, f0p1, f0m1, f, p_p3, p_m3; 
+  Real rho_p1, rho_m1, p_p1, p_m1, v_p1, v_m1, p_p2, p_m2, p;
 
   int iprim;
   int ipres=1;
@@ -183,7 +183,7 @@ void ppm_dissipation(float **prim, float **p0l, float **p0r, int ActiveSize, int
   }
 }
 
-int ppm(float **prim, float **priml, float **primr, int ActiveSize, int Neq)
+int ppm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq)
 {
   ppm_quartic(prim, priml, primr, ActiveSize, Neq);
   ppm_dissipation(prim, priml, primr, ActiveSize, Neq);

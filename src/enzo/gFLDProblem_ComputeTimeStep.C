@@ -30,8 +30,8 @@
  
  
 
-float gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, 
-				   int NewtIts, float FStep, float FResid)
+Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, 
+				   int NewtIts, Real FStep, Real FResid)
 {
   // get local mesh description
   int Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
@@ -75,24 +75,24 @@ float gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
   //    If dtfac is not set for any species, use a heuristic to shoot 
   //    for 2 to 3 newton iterations per time step, with linesearch 
   //    step length equal to 1.
-  float dt_est = huge_number;
-  float test = dtfac[0];
+  Real dt_est = huge_number;
+  Real test = dtfac[0];
   int i;
   for (i=0; i<2+Nchem; i++)  test = min(dtfac[i],test);
   if (test != huge_number) {
 
     // initialize variables
-    float diff, w, tmp, atol;
+    Real diff, w, tmp, atol;
     int i, j, k, l;
     int x0len = Nx + ghXl + ghXr;
     int x1len = Ny + ghYl + ghYr;
-    float loc_est[Nvar];
+    Real loc_est[Nvar];
 
     // perform local estimates for the radiation energy relative change
     loc_est[0] = 0.0;
     if (dtfac[0] != huge_number) {
-      float *Eold = uold->GetData(0);
-      float *Enew = unew->GetData(0);
+      Real *Eold = uold->GetData(0);
+      Real *Enew = unew->GetData(0);
       atol = 0.001; // assumes values are normalized
       if (dtnorm > 0.0) {
 	for (k=ghZl; k<Nz+ghZl; k++) 
@@ -125,7 +125,7 @@ float gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
     // perform estimates for the gas energy
     loc_est[1] = 0.0;
     if (dtfac[1] != huge_number) {
-      float *ec = unew->GetData(1);
+      Real *ec = unew->GetData(1);
       atol = 0.001; // assumes values are normalized
       if (dtnorm > 0.0) {
 	for (k=ghZl; k<Nz+ghZl; k++) 
@@ -154,7 +154,7 @@ float gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
     }
 
     // perform estimates for the chemistry
-    float *niold, *ninew;
+    Real *niold, *ninew;
     for (l=2; l<=Nchem+1; l++) {
       loc_est[l] = 0.0;
       if (dtfac[2] != huge_number) {
@@ -191,13 +191,13 @@ float gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
     }
 
     // communicate to obtain overall sum/max
-    float glob_est[Nvar];
+    Real glob_est[Nvar];
     int Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
 #ifdef USE_MPI
     if (Nglobal == Nx*Ny*Nz) 
       for (l=0; l<Nvar; l++)  glob_est[l] = loc_est[l];
     else {
-      MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
       MPI_Arg vars = Nvar;
       if (dtnorm > 0.0) 
 	MPI_Allreduce(&loc_est,&glob_est,vars,DataType,MPI_SUM,MPI_COMM_WORLD);
@@ -216,7 +216,7 @@ float gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
       }
 
     // compute variable-specific time step estimates (physical units)
-    float dt_est_var[Nvar];
+    Real dt_est_var[Nvar];
     for (l=0; l<Nvar; l++) {
       dt_est_var[l] = (glob_est[l] == 0.0) ? huge_number : dt/glob_est[l];
       dt_est_var[l] = min(dt_est_var[l], huge_number);

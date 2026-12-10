@@ -29,10 +29,10 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-float CommunicationMinValue(float Value);
+Real CommunicationMinValue(Real Value);
 int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[],
 			  int level, Star *AllStars, FLOAT FLDTime, 
-			  float dtFLD);
+			  Real dtFLD);
 
 int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level,
 			     TopGridData *MetaData, Star *AllStars, 
@@ -42,7 +42,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level,
 
   LevelHierarchyEntry *Temp;
   int l, CallLevel = INT_UNDEFINED;
-  float dtLocal, dtGrid;
+  Real dtLocal, dtGrid;
   FLOAT LevelTime;
 
   if (RadiativeTransferFLD == FALSE)

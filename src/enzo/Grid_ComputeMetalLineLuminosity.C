@@ -33,8 +33,8 @@
 
 int FindField(int f, int farray[], int n);
 
-int grid::ComputeMetalLineLuminosity(float *total_luminosity, float *all_emis, 
-				     float *temperature)
+int grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis, 
+				     Real *temperature)
 {
 
   /* Return if this doesn't concern us. */
@@ -57,13 +57,13 @@ int grid::ComputeMetalLineLuminosity(float *total_luminosity, float *all_emis,
   if ((DeNum = FindField(ElectronDensity, FieldType, NumberOfBaryonFields)) < 0)
     ENZO_FAIL("Cannot find electron density.");
 
-  float dlogtem, dlogxe, x_e;
+  Real dlogtem, dlogxe, x_e;
   int xebin, tbin, bin;
 
   dlogtem = log(CoolData.MR_TemperatureEnd / CoolData.MR_TemperatureStart) 
-    / float(CoolData.MR_NumberOfTemperatureBins-1);
+    / Real(CoolData.MR_NumberOfTemperatureBins-1);
   dlogxe = log(CoolData.MR_ElectronFracEnd / CoolData.MR_ElectronFracStart)
-    / float(CoolData.MR_NumberOfElectronFracBins-1);
+    / Real(CoolData.MR_NumberOfElectronFracBins-1);
 
   for (i = 0; i < size; i++) {
 

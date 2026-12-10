@@ -76,7 +76,7 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
 
     /* Call the MPI wait handler. */
 
-    float time1 = ReturnWallTime();
+    Real time1 = ReturnWallTime();
 
     MPI_Waitsome(TotalReceives, CommunicationReceiveMPI_Request,
 		 &NumberOfCompleteRequests, ListOfIndices, ListOfStatuses);

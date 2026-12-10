@@ -162,9 +162,9 @@ int unbind(FOFData &D, int head, int len)
   int minindex;
   int max_remove_per_step;
   int flag, newnum;
-  float  sqa, H_of_a;
-  void sort2_flt_int(unsigned long n, float arr[], int brr[]);
-  float  frac;
+  Real  sqa, H_of_a;
+  void sort2_flt_int(unsigned long n, Real arr[], int brr[]);
+  Real  frac;
   
   sqa = sqrt(D.Time);
 
@@ -275,7 +275,7 @@ int unbind(FOFData &D, int head, int len)
     } // ENDFOR i
 
     if (newnum < num) {
-      frac = (num - newnum) / ((float) num);
+      frac = (num - newnum) / ((Real) num);
       if (frac > 0.01 && newnum >= D.DesLinkNgb)
 	flag=1;
       else

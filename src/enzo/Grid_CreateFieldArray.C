@@ -145,7 +145,7 @@ EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(const char *field_name){
   return this->CreateFieldArrayFLOAT(field_id);
 }
 
-EnzoArray<float> *grid::CreateFieldArrayFloat(const char *field_name){
+EnzoArray<Real> *grid::CreateFieldArrayFloat(const char *field_name){
 
   field_type field_id = get_field_id(field_name);
 
@@ -166,10 +166,10 @@ EnzoArray<bool> *grid::CreateFieldArrayBool(const char *field_name){
   return this->CreateFieldArrayBool(field_id);
 }
 
-EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
+EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field){
 
   int i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
-  EnzoArray<float> *array = NULL;
+  EnzoArray<Real> *array = NULL;
   FLOAT cell_width[] = {0, 0, 0};
   field_type field_index;
   
@@ -186,7 +186,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
     
     if(field_index != -1){
       
-      array = new EnzoArray<float>(this->GridRank,
+      array = new EnzoArray<Real>(this->GridRank,
 			     this->GridDimension,
 			     this->GridStartIndex,
 			     this->GridEndIndex,
@@ -206,7 +206,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
   	eindex[0] = this->GridRank - 1;
   	eindex[1] = this->NumberOfParticles - 1;
 	
-  	array = new EnzoArray<float>(2, dims, sindex, eindex);
+  	array = new EnzoArray<Real>(2, dims, sindex, eindex);
   	for(i = 0; i < this->GridRank; i++){
   	  array->Vector[i] = this->ParticleVelocity[i];
   	}
@@ -219,7 +219,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
   	sindex[0] = 0;
   	eindex[0] = this->NumberOfParticles - 1;
 	
-  	array = new EnzoArray<float>(1, dims, sindex, eindex);
+  	array = new EnzoArray<Real>(1, dims, sindex, eindex);
   	array->Array = this->ParticleMass;
 
       }
@@ -234,7 +234,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
   	eindex[0] = this->GridRank - 1;
   	eindex[1] = this->NumberOfParticles - 1;
 
-  	array = new EnzoArray<float>(2, dims, sindex, eindex);
+  	array = new EnzoArray<Real>(2, dims, sindex, eindex);
   	for(i = 0; i < this->GridRank; i++){
   	  array->Vector[i] = this->ParticleAcceleration[i];
   	}
@@ -250,7 +250,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
   	sindex[0] = 0;
   	eindex[0] = this->NumberOfParticles - 1;
 	
-  	array = new EnzoArray<float>(1, dims, sindex, eindex);
+  	array = new EnzoArray<Real>(1, dims, sindex, eindex);
   	for(i = 0; i < NumberOfParticleAttributes; i++){
   	  array->Vector[i] = this->ParticleAttribute[i];
   	}
@@ -265,7 +265,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
    	  sindex[i] = this->GridStartIndex[i] + GRAVITY_BUFFER_SIZE;
    	  eindex[i] = this->GridEndIndex[i] + GRAVITY_BUFFER_SIZE;
   	}
-  	array = new EnzoArray<float>(this->GridRank,
+  	array = new EnzoArray<Real>(this->GridRank,
 			       this->GravitatingMassFieldDimension,
 			       sindex, eindex,
 			       cell_width);
@@ -276,7 +276,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
       
     case gAccelerationField:
       if(this->AccelerationField[0]){
-	array = new EnzoArray<float>(this->GridRank,
+	array = new EnzoArray<Real>(this->GridRank,
 			       this->GridDimension,
 			       this->GridStartIndex,
 			       this->GridEndIndex,
@@ -295,7 +295,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
 	  sindex[i] = this->GridStartIndex[i] + GRAVITY_BUFFER_SIZE;
 	  eindex[i] = this->GridEndIndex[i] + GRAVITY_BUFFER_SIZE;
         }
-  	array = new EnzoArray<float>(this->GridRank,
+  	array = new EnzoArray<Real>(this->GridRank,
 			       this->GravitatingMassFieldDimension,
 			       sindex, eindex,
 			       cell_width);
@@ -308,7 +308,7 @@ EnzoArray<float> *grid::CreateFieldArrayFloat(field_type field){
       // This breaks the pattern. Here, the rank, dims,
       // and indexes refer to the individual arrays of the
       // Vector
-      array = new EnzoArray<float>(this->GridRank,
+      array = new EnzoArray<Real>(this->GridRank,
 			     this->GridDimension,
 			     this->GridStartIndex,
 			     this->GridEndIndex,

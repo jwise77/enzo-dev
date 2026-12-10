@@ -53,13 +53,13 @@ int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
   int i, j, ret, level;
      
-  float RotatingDiskScaleRadius           = 2265.0; // [pc]
-  float RotatingDiskScaleHeight           = 100.0;  // [pc]
-  float RotatingDiskOuterRadius           = 12e3;   // [pc]
-  float RotatingDiskCentralDensity        = 0.67;   // [Msun/pc3]
-  float RotatingDiskTemperature           = 1e4;    // [K]
-  float RotatingDiskTotalDMMass           = 1e11;   // [Msun]
-  float RotatingDiskDMConcentration       = 10.0; 
+  Real RotatingDiskScaleRadius           = 2265.0; // [pc]
+  Real RotatingDiskScaleHeight           = 100.0;  // [pc]
+  Real RotatingDiskOuterRadius           = 12e3;   // [pc]
+  Real RotatingDiskCentralDensity        = 0.67;   // [Msun/pc3]
+  Real RotatingDiskTemperature           = 1e4;    // [K]
+  Real RotatingDiskTotalDMMass           = 1e11;   // [Msun]
+  Real RotatingDiskDMConcentration       = 10.0; 
   int RotatingDiskRefineAtStart           = 1;
  
   /* read input from file */
@@ -184,7 +184,7 @@ int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
      values need to be shares with all processors. */
 	
   MPI_Barrier(MPI_COMM_WORLD);
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   MPI_Bcast(&PointSourceGravityConstant,1,DataType,ROOT_PROCESSOR, MPI_COMM_WORLD);
   MPI_Bcast(&PointSourceGravityCoreRadius,1,DataType,ROOT_PROCESSOR, MPI_COMM_WORLD);
   MPI_Bcast(&PointSourceGravityPosition,1,DataType,ROOT_PROCESSOR, MPI_COMM_WORLD);

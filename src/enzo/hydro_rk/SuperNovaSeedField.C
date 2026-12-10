@@ -38,12 +38,12 @@ SuperNova::SuperNova(){
   timeStarted = FLOAT();
   characteristicTime = FLOAT();
 	
-  totalEnergy = float();
+  totalEnergy = Real();
 }
 
 
 void SuperNova::setValues(FLOAT phi_x, FLOAT phi_y, FLOAT phi_z,  FLOAT x, FLOAT y, FLOAT z, \
-			 FLOAT radius, FLOAT time_started, FLOAT duration, float energy){
+			 FLOAT radius, FLOAT time_started, FLOAT duration, Real energy){
 	zHat[0] = phi_x;
 	zHat[1] = phi_y;
 	zHat[2] = phi_z;
@@ -73,9 +73,9 @@ static void Rotate_Vector(FLOAT v_z[3], FLOAT v_sn[3], FLOAT v_to_rotate[3]) {
 	/* Rotates vector v_to_rotate (actually changes that vector, so be careful!)
 	 FROM the direction of v_z TO the direction of v_sn */
 	
-	float v_z_norm[3], v_sn_norm[3], u[3], cross[3];
+	Real v_z_norm[3], v_sn_norm[3], u[3], cross[3];
 	FLOAT copy[3];
-	float R[3][3];
+	Real R[3][3];
 	
 	// normalizing v_z and v_sn in case they aren't already
 	// copy[3] will be a helper vector when reassigning values in v_to_rotate
@@ -91,7 +91,7 @@ static void Rotate_Vector(FLOAT v_z[3], FLOAT v_sn[3], FLOAT v_to_rotate[3]) {
 	cross[1] = -v_z_norm[0]*v_sn_norm[2] + v_z_norm[2]*v_sn_norm[0];
 	cross[2] = v_z_norm[0]*v_sn_norm[1] - v_z_norm[1]*v_sn_norm[0];
 	
-	float mag_cross = sqrt(cross[0]*cross[0] + cross[1]*cross[1] + cross[2]*cross[2]);
+	Real mag_cross = sqrt(cross[0]*cross[0] + cross[1]*cross[1] + cross[2]*cross[2]);
 	if ( mag_cross == 0) { mag_cross += 1;}
 	
 	u[0] = cross[0] / mag_cross;
@@ -99,9 +99,9 @@ static void Rotate_Vector(FLOAT v_z[3], FLOAT v_sn[3], FLOAT v_to_rotate[3]) {
 	u[2] = cross[2] / mag_cross;
 	
 	// Finding angle with dot product. Mag_z and Mag_u should be = 1
-	float cos_theta = (v_z_norm[0]* v_sn_norm[0] + v_z_norm[1]*v_sn_norm[1] \
+	Real cos_theta = (v_z_norm[0]* v_sn_norm[0] + v_z_norm[1]*v_sn_norm[1] \
 				 + v_z_norm[2]*v_sn_norm[2]);
-	float sin_theta = sin(acos(cos_theta));
+	Real sin_theta = sin(acos(cos_theta));
 	
 	// Rotation matrix s.t. u = R*z
 	// Handy algorithm on wikipedia page on rotation matrices

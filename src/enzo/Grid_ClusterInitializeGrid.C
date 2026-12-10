@@ -23,27 +23,27 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-float gasdev();
+Real gasdev();
 
 
 
 int grid::ClusterInitializeGrid(int NumberOfSpheres,
 			     FLOAT SphereRadius[MAX_SPHERES],
 			     FLOAT SphereCoreRadius[MAX_SPHERES],
-			     float SphereDensity[MAX_SPHERES],
-			     float SphereTemperature[MAX_SPHERES],
+			     Real SphereDensity[MAX_SPHERES],
+			     Real SphereTemperature[MAX_SPHERES],
 			     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-			     float SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
+			     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
 			     int   SphereType[MAX_SPHERES],
 			     int   SphereUseParticles,
-			     float UniformVelocity[MAX_DIMENSION],
+			     Real UniformVelocity[MAX_DIMENSION],
 			     int   SphereUseColour,
-			     float InitialTemperature, 
-			     float ClusterInitialSpinParameter,
+			     Real InitialTemperature, 
+			     Real ClusterInitialSpinParameter,
 			     int level)
 {
   /* declarations */
@@ -90,7 +90,7 @@ int grid::ClusterInitializeGrid(int NumberOfSpheres,
 
   const double keV=1.1604e7;
 
-  float DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits, CriticalDensity = 1, mu = 0.6;
+  Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits, CriticalDensity = 1, mu = 0.6;
   double MassUnits = 1;
   FLOAT a, dadt;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -107,7 +107,7 @@ int grid::ClusterInitializeGrid(int NumberOfSpheres,
 
   /* Set densities */
 
-  float BaryonMeanDensity = SphereUseParticles ? 0.1 : 1.0;
+  Real BaryonMeanDensity = SphereUseParticles ? 0.1 : 1.0;
   if (SphereUseParticles == 2) BaryonMeanDensity = 0.9;
 
   /* Set the point source gravity parameters for the NFW profile. */
@@ -136,7 +136,7 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
      dispersion. */
 
 #define NFW_POINTS 2000
-  float Allg[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1, NFWDensity[NFW_POINTS], GasDensity[NFW_POINTS];
+  Real Allg[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1, NFWDensity[NFW_POINTS], GasDensity[NFW_POINTS];
   FLOAT NFWRadius[NFW_POINTS];
   double dpdr = 0, dpdr_old, rkpc;
   sphere = 0;
@@ -144,7 +144,7 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
   FILE *fptr = fopen("NFWProfile.out", "w");
 
   for (i = 0; i < NFW_POINTS; i++) {
-    NFWRadius[i] = SphereRadius[sphere]*POW(10, -5*(float(i)/NFW_POINTS));
+    NFWRadius[i] = SphereRadius[sphere]*POW(10, -5*(Real(i)/NFW_POINTS));
     x1 = NFWRadius[i]/SphereCoreRadius[sphere];
     NFWDensity[i] = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));    // DM Density
     if (SphereType[sphere]>=6 && SphereType[sphere] <= 8) {  //aka 6, 7, 8: Perseus Cluster
@@ -206,7 +206,7 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
 
   /* Loop over the mesh. */
 
-  float density, dens1, Velocity[MAX_DIMENSION], temperature, temp1, gas_density, gas_dens1;
+  Real density, dens1, Velocity[MAX_DIMENSION], temperature, temp1, gas_density, gas_dens1;
   FLOAT r, x, y = 0, z = 0;
   int n = 0;
 

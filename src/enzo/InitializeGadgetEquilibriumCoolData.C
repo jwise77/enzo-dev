@@ -39,7 +39,7 @@ int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 void GadgetInitCoolMemory(void);
 void GadgetMakeCoolingTable(void);
 void GadgetReadIonizeParams(const char *fname);
-void GadgetIonizeParamsTable(float redshift);
+void GadgetIonizeParamsTable(Real redshift);
 
 int InitializeGadgetEquilibriumCoolData(FLOAT Time)
 {

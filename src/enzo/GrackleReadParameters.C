@@ -25,9 +25,9 @@
 #include "CosmologyParameters.h"
 
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 int GrackleSetDefaultParameters(FILE *fptr){
@@ -63,7 +63,7 @@ int GrackleSetDefaultParameters(FILE *fptr){
      the Grackle quivalents. This overrides what is set in SetDefaultGlobalValues */
   if (use_grackle){
     // Map Grackle defaults to corresponding Enzo parameters
-    Gamma                                 = (float) grackle_data->Gamma;
+    Gamma                                 = (Real) grackle_data->Gamma;
     MultiSpecies                          = (int) grackle_data->primordial_chemistry;
     MetalCooling                          = (int) grackle_data->metal_cooling;
     H2FormationOnDust                     = (int) grackle_data->h2_on_dust;
@@ -72,17 +72,17 @@ int GrackleSetDefaultParameters(FILE *fptr){
     CIECooling                            = (int) grackle_data->cie_cooling;
     H2OpticalDepthApproximation           = (int) grackle_data->h2_optical_depth_approximation;
     PhotoelectricHeating                  = max((int) grackle_data->photoelectric_heating, 0);  // Grackle default is < 0
-    PhotoelectricHeatingRate              = (float) grackle_data->photoelectric_heating_rate;
+    PhotoelectricHeatingRate              = (Real) grackle_data->photoelectric_heating_rate;
     CoolData.NumberOfTemperatureBins      = (int) grackle_data->NumberOfTemperatureBins;
     RateData.CaseBRecombination           = (int) grackle_data->CaseBRecombination;
-    CoolData.TemperatureStart             = (float) grackle_data->TemperatureStart;
-    CoolData.TemperatureEnd               = (float) grackle_data->TemperatureEnd;
+    CoolData.TemperatureStart             = (Real) grackle_data->TemperatureStart;
+    CoolData.TemperatureEnd               = (Real) grackle_data->TemperatureEnd;
     RateData.NumberOfDustTemperatureBins  = (int) grackle_data->NumberOfDustTemperatureBins;
-    RateData.DustTemperatureStart         = (float) grackle_data->DustTemperatureStart;
-    RateData.DustTemperatureEnd           = (float) grackle_data->DustTemperatureEnd;
-    CoolData.HydrogenFractionByMass       = (float) grackle_data->HydrogenFractionByMass;
-    CoolData.DeuteriumToHydrogenRatio     = (float) grackle_data->DeuteriumToHydrogenRatio;
-    CoolData.SolarMetalFractionByMass     = (float) grackle_data->SolarMetalFractionByMass;
+    RateData.DustTemperatureStart         = (Real) grackle_data->DustTemperatureStart;
+    RateData.DustTemperatureEnd           = (Real) grackle_data->DustTemperatureEnd;
+    CoolData.HydrogenFractionByMass       = (Real) grackle_data->HydrogenFractionByMass;
+    CoolData.DeuteriumToHydrogenRatio     = (Real) grackle_data->DeuteriumToHydrogenRatio;
+    CoolData.SolarMetalFractionByMass     = (Real) grackle_data->SolarMetalFractionByMass;
   } // end use_grackle
 
 #endif // end USE_GRACKLE
@@ -202,7 +202,7 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime)
   a_value = 1.0;
   code_units grackle_units;
   grackle_units.a_units = 1.0;
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0,
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0,
     TimeUnits = 1.0, VelocityUnits = 1.0;
   double MassUnits = 1.0;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -233,7 +233,7 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime)
     initialization (see Grackle PR #200
     https://github.com/grackle-project/grackle/pull/200).
   */
-  CoolData.HydrogenFractionByMass = (float) grackle_data->HydrogenFractionByMass;
+  CoolData.HydrogenFractionByMass = (Real) grackle_data->HydrogenFractionByMass;
 
   // Need to set these after initialize_chemistry_data since
   // that function sets them automatically based on the tables.

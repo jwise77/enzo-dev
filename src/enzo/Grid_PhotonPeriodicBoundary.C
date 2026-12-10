@@ -28,7 +28,7 @@
 
 int grid::PhotonPeriodicBoundary(int &cindex, FLOAT *r, int *g, FLOAT *s,
 				 PhotonPackageEntry* &PP, grid* &MoveToGrid,
-				 const float *DomainWidth, int &DeleteMe)
+				 const Real *DomainWidth, int &DeleteMe)
 {
 
   int dim;

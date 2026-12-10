@@ -33,16 +33,16 @@
 
 // Function prototypes
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits (float *DensityUnits, float *LengthUnits,
-	      float *TemperatureUnits, float *TimeUnits,
-	      float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits (Real *DensityUnits, Real *LengthUnits,
+	      Real *TemperatureUnits, Real *TimeUnits,
+	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 /* Limiter functions */
-static float minmod(float var1, float var2);  /* minmod limiter */
-static float mcd(float var1, float var2);     /* monotonized central diff. limiter */
+static Real minmod(Real var1, Real var2);  /* minmod limiter */
+static Real mcd(Real var1, Real var2);     /* monotonized central diff. limiter */
 
 // Member functions
-int grid::ComputeHeat (float dedt[]) {
+int grid::ComputeHeat (Real dedt[]) {
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -54,14 +54,14 @@ int grid::ComputeHeat (float dedt[]) {
 
   // Some locals
   int DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-  float TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  float VelocityUnits = 1.0, TimeUnits = 1.0, aUnits = 1.0;
+  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+  Real VelocityUnits = 1.0, TimeUnits = 1.0, aUnits = 1.0;
   FLOAT a = 1.0, dadt;
   double MassUnits = 1.0;
-  float *rho = NULL, *Bx = NULL, *By = NULL, *Bz = NULL;
+  Real *rho = NULL, *Bx = NULL, *By = NULL, *Bz = NULL;
   double kappa_star = 6.0e-7;
-  float Bx_face, By_face, Bz_face, Bxhat, Byhat, Bzhat, Bmag;
-  float dTx, dTy, dTz;
+  Real Bx_face, By_face, Bz_face, Bxhat, Byhat, Bzhat, Bmag;
+  Real dTx, dTy, dTz;
   int x_offset=0, y_offset=0, z_offset=0;
 
   int size = 1, grid_index, right_side_index;
@@ -69,7 +69,7 @@ int grid::ComputeHeat (float dedt[]) {
     size *= GridDimension[dim];
   }
 
-  float *Temp = new float[size];
+  Real *Temp = new Real[size];
   FLOAT dx = CellWidth[0][0];
 
   if (AnisotropicConduction){
@@ -141,7 +141,7 @@ int grid::ComputeHeat (float dedt[]) {
   rho = BaryonField[DensNum];
 
   // Set up a struct to hold properties defined on cell faces
-  struct cellface {float T, dT, kappa, dedt, rho;} l, r, cfzero;
+  struct cellface {Real T, dT, kappa, dedt, rho;} l, r, cfzero;
 
   // zero struct
   cfzero.T = cfzero.dT = cfzero.kappa = cfzero.dedt = cfzero.rho = 0.0;
@@ -394,18 +394,18 @@ int grid::ComputeHeat (float dedt[]) {
 
 /* monotonized central difference limiter - Van Leer 1977. Uses minmod
    limiter for convenience. */
-static float mcd(float var1, float var2){
-  float limited, temp;
+static Real mcd(Real var1, Real var2){
+  Real limited, temp;
   temp = 2.0*minmod(var1, var2);
   limited = minmod(temp,(var1+var2)/2.0);
   return limited;
 }
 
 /* minmod limiter (Roe 1986) */
-static float minmod(float var1, float var2){
+static Real minmod(Real var1, Real var2){
   /*if the variables are of the same sign, return the minimum,
    *if the variables are of opposite sign, return zero*/
-  float limited;
+  Real limited;
   if(var1*var2 > 0.0){
     if(fabs(var1) > fabs(var2))
       limited = var2;

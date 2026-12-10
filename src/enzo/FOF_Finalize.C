@@ -38,9 +38,9 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids,
 				   int TopGridDims[]);
 int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
@@ -62,7 +62,7 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[],
 
   /* Get enzo units */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, 
+  Real TemperatureUnits, DensityUnits, LengthUnits, 
     VelocityUnits, TimeUnits;
   double MassUnits;
 

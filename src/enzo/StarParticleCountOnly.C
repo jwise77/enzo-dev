@@ -34,7 +34,7 @@ int StarParticleCountOnly(LevelHierarchyEntry *LevelArray[])
 {
 
   int level, LocalNumberOfStars;
-  float LocalMinLifetime;
+  Real LocalMinLifetime;
   LevelHierarchyEntry *Temp;
 
   if (StarParticleFeedback == 0 && StarParticleCreation == 0)

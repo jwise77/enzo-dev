@@ -62,7 +62,7 @@ public:
 				int ThisLevel, int GalaxyParticleID);
   static int SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[], int ActiveParticleID);
 
-  static int ResetAcceleration(float *ActiveParticleAcceleration);
+  static int ResetAcceleration(Real *ActiveParticleAcceleration);
   static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
 			    int particle_index);
   // Galaxy Particle helper routines.
@@ -87,7 +87,7 @@ public:
   ENABLED_PARTICLE_ID_ACCESSOR
   
   // Galaxy Particle specific stuff.
-  float Radius;
+  Real Radius;
   int initialized; // Unused right now...
   
   

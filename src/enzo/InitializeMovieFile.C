@@ -40,7 +40,7 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
   FILE *header;
   char *headerName = (char*) "movieHeader.dat";
   int sizeOfFLOAT = sizeof(FLOAT);
-  int sizeOfRecord = (7+MAX_MOVIE_FIELDS)*sizeof(int) + sizeof(float) + 
+  int sizeOfRecord = (7+MAX_MOVIE_FIELDS)*sizeof(int) + sizeof(Real) + 
     6*sizeof(FLOAT);
   char *movieVersion = (char*) "1.3";
   int nMovieFields = 0, dim;
@@ -67,7 +67,7 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
   bool error = FALSE;
   hid_t DataType = H5T_NATIVE_FLOAT;
   char fileID[16], pid[16];
-  float root_dx = 1.0 / MetaData.TopGridDims[0];
+  Real root_dx = 1.0 / MetaData.TopGridDims[0];
    
   staggering stag = CELL_CENTERED;
   fieldtype field_type = SCALAR;

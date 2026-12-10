@@ -37,7 +37,7 @@ void grid::CudaMHDMalloc(void **p, size_t size)
 {
   assert(size > 0);
   //CUDA_SAFE_CALL( cudaMalloc(p, size) );
-  size_t offset = 128*(int)ceil((float)size/128);
+  size_t offset = 128*(int)ceil((Real)size/128);
   if (MHDData.GPUMemOffset + offset > MHDData.GPUMemSize) {
     enzo::print("insufficient GPU memory: GPUMemOffset={}, offset={}, GPUMemSize={}!\n", MHDData.GPUMemOffset, offset, MHDData.GPUMemSize);
     exit(1);
@@ -63,8 +63,8 @@ void grid::CudaMHDMallocGPUData()
   if (CudaGrid.x > 65535)
     CudaGrid.y = (CudaGrid.x+255)/256, CudaGrid.x = 256;
 
-  const size_t sizebytes = size*sizeof(float);
-  size_t sizebytes_align = 128*(int)ceil((float)sizebytes/128);
+  const size_t sizebytes = size*sizeof(Real);
+  size_t sizebytes_align = 128*(int)ceil((Real)sizebytes/128);
 
   // Compute the size of the total GPU memory
   MHDData.GPUMemOffset = 0;
@@ -84,7 +84,7 @@ void grid::CudaMHDMallocGPUData()
   CUDA_SAFE_CALL( cudaMemGetInfo(&free, &tot) );
   free -= 200*1024*1024;
   if (MHDData.GPUMemSize > free) {
-    enzo::print("Requested GPU memory size {:f} MB > available GPU memory {:f} MB\n", (float)MHDData.GPUMemSize/(1024.0*1024.0), (float)free/(1024.0*1024.0));
+    enzo::print("Requested GPU memory size {:f} MB > available GPU memory {:f} MB\n", (Real)MHDData.GPUMemSize/(1024.0*1024.0), (Real)free/(1024.0*1024.0));
     exit(1);
   }
   // allocate memory for all variables
@@ -107,23 +107,23 @@ void grid::CudaMHDMallocGPUData()
     for (int i = 0; i < GridRank; i++)
       CudaMHDMalloc((void**)&MHDData.DrivingForce[i], sizebytes);
   if (MultiSpecies) {
-    cudaMalloc(&MHDData.SpeciesArray, NSpecies*sizeof(float*));
-    cudaMalloc(&MHDData.OldSpeciesArray, NSpecies*sizeof(float*));
-    cudaMalloc(&MHDData.FluxSpeciesArray, NSpecies*sizeof(float*));
-    cudaMalloc(&MHDData.dUSpeciesArray, NSpecies*sizeof(float*));
+    cudaMalloc(&MHDData.SpeciesArray, NSpecies*sizeof(Real*));
+    cudaMalloc(&MHDData.OldSpeciesArray, NSpecies*sizeof(Real*));
+    cudaMalloc(&MHDData.FluxSpeciesArray, NSpecies*sizeof(Real*));
+    cudaMalloc(&MHDData.dUSpeciesArray, NSpecies*sizeof(Real*));
     for (int i = 0; i < NSpecies; i++) {
       CudaMHDMalloc((void**)&MHDData.Species[i], sizebytes);
       CudaMHDMalloc((void**)&MHDData.OldSpecies[i], sizebytes);
       CudaMHDMalloc((void**)&MHDData.FluxSpecies[i], sizebytes);
       CudaMHDMalloc((void**)&MHDData.dUSpecies[i], sizebytes);
     }
-    cudaMemcpy(MHDData.SpeciesArray, MHDData.Species, NSpecies*sizeof(float*),
+    cudaMemcpy(MHDData.SpeciesArray, MHDData.Species, NSpecies*sizeof(Real*),
                cudaMemcpyHostToDevice);
-    cudaMemcpy(MHDData.OldSpeciesArray, MHDData.OldSpecies, NSpecies*sizeof(float*),
+    cudaMemcpy(MHDData.OldSpeciesArray, MHDData.OldSpecies, NSpecies*sizeof(Real*),
                cudaMemcpyHostToDevice);
-    cudaMemcpy(MHDData.FluxSpeciesArray, MHDData.FluxSpecies, NSpecies*sizeof(float*),
+    cudaMemcpy(MHDData.FluxSpeciesArray, MHDData.FluxSpecies, NSpecies*sizeof(Real*),
                cudaMemcpyHostToDevice);
-    cudaMemcpy(MHDData.dUSpeciesArray, MHDData.dUSpecies, NSpecies*sizeof(float*),
+    cudaMemcpy(MHDData.dUSpeciesArray, MHDData.dUSpecies, NSpecies*sizeof(Real*),
                cudaMemcpyHostToDevice);
   }
 
@@ -148,7 +148,7 @@ void grid::CudaMHDSweep(int dir)
   // Set dU to zero if we are the first sweep
   if (dir == 1) {
     const int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-    const int sizebytes = size*sizeof(float); 
+    const int sizebytes = size*sizeof(Real); 
     for (int i = 0; i < NEQ_MHD; i++)
       cudaMemset(MHDData.dU[i], 0, sizebytes);
     for (int i = 0; i < NSpecies; i++)
@@ -162,10 +162,10 @@ void grid::CudaMHDSweep(int dir)
   if (NSpecies) 
     ComputeFluxSpeciesGPU(MHDData, dir);
  
-  float a=1.0f, dadt=0.0f;
+  Real a=1.0f, dadt=0.0f;
   if (ComovingCoordinates) 
     CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt);
-  float dx = CellWidth[dir-1][0]*a;
+  Real dx = CellWidth[dir-1][0]*a;
 
   // Compute dU from flux difference
   ComputedUGPU(MHDData, dtFixed, dx, dir);
@@ -173,7 +173,7 @@ void grid::CudaMHDSweep(int dir)
 
 void grid::CudaMHDSourceTerm()
 {
-  float a = 1, dadt;
+  Real a = 1, dadt;
   if (ComovingCoordinates)
     if (CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt) 
 	== FAIL) {
@@ -188,7 +188,7 @@ void grid::CudaMHDSourceTerm()
     MHDGravitySourceGPU(MHDData, dtFixed);
 
   if (ComovingCoordinates) {
-    float coef = -0.5f*dadt/a;
+    Real coef = -0.5f*dadt/a;
     MHDComovingSourceGPU(MHDData, dtFixed, coef);
   }
   
@@ -238,10 +238,10 @@ void grid::CudaMHDSaveSubgridFluxes(fluxes *SubgridFluxes[],
                                     int NumberOfSubgrids,
                                     int dir)
 {
-  float a=1.0f, dadt=0.0f;
+  Real a=1.0f, dadt=0.0f;
   if (ComovingCoordinates) 
     CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt);
-  float dtdx = dtFixed/(CellWidth[dir-1][0]*a);
+  Real dtdx = dtFixed/(CellWidth[dir-1][0]*a);
 
   int dim, dimi, dimj;
   if (dir == 1)
@@ -273,11 +273,11 @@ void grid::CudaMHDSaveSubgridFluxes(fluxes *SubgridFluxes[],
     int nfi = fiend - fistart + 1;
     int nfj = fjend - fjstart + 1;
     int nf = nfi*nfj;
-    float *LeftFlux, *RightFlux;
-    cudaMalloc(&LeftFlux, nf*sizeof(float));
-    cudaMalloc(&RightFlux, nf*sizeof(float));
-    float *LeftTmp = (float*)malloc(nf*sizeof(float));
-    float *RightTmp = (float*)malloc(nf*sizeof(float));
+    Real *LeftFlux, *RightFlux;
+    cudaMalloc(&LeftFlux, nf*sizeof(Real));
+    cudaMalloc(&RightFlux, nf*sizeof(Real));
+    Real *LeftTmp = (Real*)malloc(nf*sizeof(Real));
+    Real *RightTmp = (Real*)malloc(nf*sizeof(Real));
     int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
     int B1Num, B2Num, B3Num, PhiNum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 

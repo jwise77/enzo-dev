@@ -30,7 +30,7 @@
 
 
 
-int gFLDProblem::ComputeRHS(EnzoVector *rhsvec, float time, EnzoVector *u) 
+int gFLDProblem::ComputeRHS(EnzoVector *rhsvec, Real time, EnzoVector *u) 
 {
 //   if (debug)  printf("Entering gFLDProblem::ComputeRHS routine\n");
 
@@ -59,9 +59,9 @@ int gFLDProblem::ComputeRHS(EnzoVector *rhsvec, float time, EnzoVector *u)
 
   // diffusive rhs for radiation energy equation
   tmp1->constant(0.0);   // temporary EnzoVector stored in gFLDProblem object
-  float *tmp1_E = tmp1->GetData(0);
-  float *Er = u->GetData(0);
-  float *Er0 = U0->GetData(0);
+  Real *tmp1_E = tmp1->GetData(0);
+  Real *Er = u->GetData(0);
+  Real *Er0 = U0->GetData(0);
   // note: OpacityE and Temp have already been filled in by LocRHS
   //
   if (this->DiffRHS(tmp1_E, Er, Er0, Temp, OpacityE) != SUCCESS)

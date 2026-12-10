@@ -65,7 +65,7 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
 //   if (debug)  printf("Entering InexactNewtonSolver::Solve routine\n");
 
   // local variable (for convergence test)
-  float normscale = 1.0, fnormtest = 0.0;
+  Real normscale = 1.0, fnormtest = 0.0;
 
   // get initial nonlinear residual and norm
   if (prob->nlresid(fvec, x) != SUCCESS) {

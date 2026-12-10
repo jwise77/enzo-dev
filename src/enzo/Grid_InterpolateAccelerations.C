@@ -30,11 +30,11 @@
  
 /* function prototypes */
  
-extern "C" void FORTRAN_NAME(int_grid_cic)(float *source,
-				   float *dest, int *ndim,
+extern "C" void FORTRAN_NAME(int_grid_cic)(Real *source,
+				   Real *dest, int *ndim,
 				   int *sdim1, int *sdim2, int *sdim3,
 				   int *ddim1, int *ddim2, int *ddim3,
-				   float *start1, float *start2, float *start3,
+				   Real *start1, Real *start2, Real *start3,
 				   int *refine1, int *refine2, int *refine3);
  
  
@@ -50,7 +50,7 @@ int grid::InterpolateAccelerations(grid *FromGrid)
  
   /* Declarations. */
  
-  float GridOffset[MAX_DIMENSION];
+  Real GridOffset[MAX_DIMENSION];
   int GridStart[MAX_DIMENSION], GridEnd[MAX_DIMENSION], GridActiveDim[MAX_DIMENSION], Refinement[MAX_DIMENSION], dim, size = 1;
  
   /* Compute refinement factors. */
@@ -130,7 +130,7 @@ int grid::InterpolateAccelerations(grid *FromGrid)
  
   for (dim = 0; dim < GridRank; dim++) {
     delete [] AccelerationField[dim];
-    AccelerationField[dim] = new float[size];
+    AccelerationField[dim] = new Real[size];
   }
  
   /* --------------------------------------------------- */

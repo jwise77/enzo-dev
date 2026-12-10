@@ -32,17 +32,17 @@ void grid::Phases()
     int size = Forcing.get_NumModes();
     int mask[size];
     
-    float delta[MAX_DIMENSION];
-    float wave_number[MAX_DIMENSION];
-    float phase_start[MAX_DIMENSION];
-    float incr[MAX_DIMENSION];
+    Real delta[MAX_DIMENSION];
+    Real wave_number[MAX_DIMENSION];
+    Real phase_start[MAX_DIMENSION];
+    Real incr[MAX_DIMENSION];
 
     if ((PhaseFctInitEven != NULL) && (PhaseFctInitOdd != NULL)) return;
 
     if (debug) enzo::print("Computing initial phase factors\n");
 
-    PhaseFctInitEven = new float[size];
-    PhaseFctInitOdd  = new float[size];
+    PhaseFctInitEven = new Real[size];
+    PhaseFctInitOdd  = new Real[size];
 
     Forcing.copy_mask(mask);
 
@@ -53,8 +53,8 @@ void grid::Phases()
     phase_start[dim] = wave_number[dim] * (GridLeftEdge[dim] - GridStartIndex[dim] * delta[dim]); 
     incr[dim]        = wave_number[dim] * delta[dim];
 
-    PhaseFctMultEven[dim] = new float[size];
-    PhaseFctMultOdd[dim]  = new float[size];
+    PhaseFctMultEven[dim] = new Real[size];
+    PhaseFctMultOdd[dim]  = new Real[size];
 
     for (m = 0; m < size; m++) {
         PhaseFctMultEven[dim][m] = 1.0; 

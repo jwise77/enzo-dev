@@ -23,12 +23,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::InitializeUniformGrid(float UniformDensity,
-				float UniformTotalEnergy,
-				float UniformInternalEnergy,
-				float UniformVelocity[], 
-				float UniformBField[],
-				float UniformCR)
+int grid::InitializeUniformGrid(Real UniformDensity,
+				Real UniformTotalEnergy,
+				Real UniformInternalEnergy,
+				Real UniformVelocity[], 
+				Real UniformBField[],
+				Real UniformCR)
 {
   /* declarations */
  
@@ -301,7 +301,7 @@ int grid::InitializeUniformGrid(float UniformDensity,
 
         // simon glover chemistry stuff
     if(TestProblemData.GloverChemistryModel){
-      float tempHM, tempH2II;
+      Real tempHM, tempH2II;
 
       GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 

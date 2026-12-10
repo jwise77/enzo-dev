@@ -37,9 +37,9 @@ class ExternalBoundary
   int  MagneticBoundaryDims[3][MAX_DIMENSION];  //  of the grid to which the boundary
                                           //  values apply 
   boundary_type MagneticBoundaryType[3][MAX_DIMENSION][2];
-  float *MagneticBoundaryValue[3][3][2];
+  Real *MagneticBoundaryValue[3][3][2];
 
-  float *BoundaryValue[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION][2];  
+  Real *BoundaryValue[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION][2];  
 					  // boundary values for inflow (3)
 
   friend class grid;						    
@@ -66,8 +66,8 @@ class ExternalBoundary
   int InitializeExternalBoundaryFace(int Dimension, 
 			      boundary_type LeftBoundaryType,
 			      boundary_type RightBoundaryType, 
-			      float LeftBoundaryValue[],
-			      float RightBoundaryValue[]);
+			      Real LeftBoundaryValue[],
+			      Real RightBoundaryValue[]);
 //
 //  Initialize particle boundary conditions
 //
@@ -92,16 +92,16 @@ class ExternalBoundary
 //
   int SetExternalBoundary(int FieldRank, int GridDims[], int GridOffset[],
                           int StartIndex[], int EndIndex[],
-                          float *Field, int FieldType);
+                          Real *Field, int FieldType);
   int SetMagneticBoundary(int FieldRank, int GridDims[], int GridOffset[],
                           int StartIndex[], int EndIndex[],
-                          float *Field, int FieldType);
+                          Real *Field, int FieldType);
 //
 // This routine handle the boundary conditions for particles.  The conditions
 //   are assumed to be the same as the mass field.
 //
   int SetExternalBoundaryParticles(int FieldRank, int NumberOfParticles,
-                                   FLOAT *Position[], float *Velocity[]);
+                                   FLOAT *Position[], Real *Velocity[]);
 //
 // Finds and returns the indexes to commonly used physical quantities.
 //

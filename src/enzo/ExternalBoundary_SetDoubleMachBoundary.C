@@ -34,7 +34,7 @@ int ExternalBoundary::SetDoubleMachBoundary(FLOAT time, FLOAT CellLeftEdge[],
   /* declarations */
  
   int i, k, field, index;
-  float x, xx = 1.0/6.0 + (1.0 + 20.0*time)/sqrt(3.0);
+  Real x, xx = 1.0/6.0 + (1.0 + 20.0*time)/sqrt(3.0);
   boundary_type tmp;
  
   for (k = 0; k < BoundaryDimension[2]; k++) {

@@ -27,9 +27,9 @@
 
 #define DEFAULT_MU 0.6
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::CoolingTestInitializeGrid()
 {
@@ -43,8 +43,8 @@ int grid::CoolingTestInitializeGrid()
 
   int ExtraField[2] = {0, 0};
 
-  float HNumberDensitySlope, metallicitySlope, temperatureSlope;
-  float mu;
+  Real HNumberDensitySlope, metallicitySlope, temperatureSlope;
+  Real mu;
 
   /* create fields */
  
@@ -106,7 +106,7 @@ int grid::CoolingTestInitializeGrid()
 
   // Get the units so we can convert temperature later
  
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
  
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,

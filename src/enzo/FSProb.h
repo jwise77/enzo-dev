@@ -42,7 +42,7 @@ class FSProb : public virtual ImplicitProblemABC {
  private:
 
   // overall time spent in solver
-  float FStime;
+  Real FStime;
 
   // HYPRE Struct-specific data
   Eint32 mattype;                // HYPRE matrix type for solve
@@ -93,19 +93,19 @@ class FSProb : public virtual ImplicitProblemABC {
   int ArrDims[3];    // local array sizes (includes ghost and bdry cells)
   int GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
   int GlobDims[3];   // implicit problem global dimensions (active cells only)
-  float dx[3];             // mesh size in each dimension
-  float EdgeVals[3][2];    // L/R edges of this proc's subdomain
-  float *BdryVals[3][2];   // boundary condition values 
+  Real dx[3];             // mesh size in each dimension
+  Real EdgeVals[3][2];    // L/R edges of this proc's subdomain
+  Real *BdryVals[3][2];   // boundary condition values 
 
   // time-stepping related data
   int initial_guess;   // method for initial guess calculation
-  float maxdt;         // maximum FS radiation time step size
-  float tnew;          // new time
-  float told;          // old time
-  float dt;            // time step size
-  float dt_suggest;    // suggested time step size for next iteration
-  float theta;         // implicitness parameter (1->BE, 0.5->CN, 0->FE)
-  float kappa0;        // background opacity
+  Real maxdt;         // maximum FS radiation time step size
+  Real tnew;          // new time
+  Real told;          // old time
+  Real dt;            // time step size
+  Real dt_suggest;    // suggested time step size for next iteration
+  Real theta;         // implicitness parameter (1->BE, 0.5->CN, 0->FE)
+  Real kappa0;        // background opacity
   int kappa_h2on;      // spatially dependent opacity (1=on, 0=off)
   int LimType;         // flux limiter formulation:
                        //    0 -> standard Levermore-Pomraning limiter (LP, 1981)
@@ -123,27 +123,27 @@ class FSProb : public virtual ImplicitProblemABC {
   FLOAT a0;            // cosmology expansion coefficient (old time)
   FLOAT adot;          // time-derivative of a (new time)
   FLOAT adot0;         // time-derivative of a (old time)
-  float aUnits;        // expansion parameter scaling
-  float EScale;        // radiation energy density scaling factor
-  float EUnits;        // radiation energy density unit conversion factor (new)
-  float EUnits0;       // radiation energy density unit conversion factor (old)
-  float LenUnits;      // length scaling factor (new)
-  float LenUnits0;     // length scaling factor (old)
-  float TimeUnits;     // time scaling factor (new)
-  float TimeUnits0;    // time scaling factor (old)
-  float DenUnits;      // density scaling factor (new)
-  float DenUnits0;     // density scaling factor (old)
+  Real aUnits;        // expansion parameter scaling
+  Real EScale;        // radiation energy density scaling factor
+  Real EUnits;        // radiation energy density unit conversion factor (new)
+  Real EUnits0;       // radiation energy density unit conversion factor (old)
+  Real LenUnits;      // length scaling factor (new)
+  Real LenUnits0;     // length scaling factor (old)
+  Real TimeUnits;     // time scaling factor (new)
+  Real TimeUnits0;    // time scaling factor (old)
+  Real DenUnits;      // density scaling factor (new)
+  Real DenUnits0;     // density scaling factor (old)
 
   // ionization parameters
   Eflt64 NGammaDot;     // ionization strength (photons/sec)
-  float EtaRadius;     // ionization source radius
-  float EtaCenter[3];  // ionization source location
+  Real EtaRadius;     // ionization source radius
+  Real EtaCenter[3];  // ionization source location
 
   // private computation routines
   int EnforceBoundary(EnzoVector *vec);
-  int SetupSystem(Eflt64 *mat, Eflt64 *rhs, float *rhsnorm, 
-		  float *E, float *E0, float *eta, float *opacity);
-  int RadiationSource(float *Efsrc);
+  int SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, 
+		  Real *E, Real *E0, Real *eta, Real *opacity);
+  int RadiationSource(Real *Efsrc);
   int InitialGuess(EnzoVector *Ef, EnzoVector *Ef0, EnzoVector *Efsrc);
 
 
@@ -168,10 +168,10 @@ class FSProb : public virtual ImplicitProblemABC {
   int Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
   
   // Re-sets emissivity source magnitude (look in FSProb_Initialize.C)
-  int SetEmissivity(float NGammaDot);
+  int SetEmissivity(Real NGammaDot);
   
   // Problem setup/solver
-  int Evolve(HierarchyEntry *ThisGrid, float deltat);
+  int Evolve(HierarchyEntry *ThisGrid, Real deltat);
 
   // Write module parameters to file
   int WriteParameters(FILE *fptr);
@@ -181,9 +181,9 @@ class FSProb : public virtual ImplicitProblemABC {
   
   // Problem Boundary Condition setup (called once or at each time step, 
   //    must be called for each locally-owned external face separately)
-  int SetupBoundary(int Dimension, int Face, int BdryConst, float *BdryData);
+  int SetupBoundary(int Dimension, int Face, int BdryConst, Real *BdryData);
 
-  int ComputeOpacityLW(float *H2Density);
+  int ComputeOpacityLW(Real *H2Density);
 
 };
 

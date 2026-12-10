@@ -27,17 +27,17 @@
 #include "SphericalInfall.h"
  
  
-int grid::SphericalInfallInitializeGrid(float InitialPerturbation,
+int grid::SphericalInfallInitializeGrid(Real InitialPerturbation,
 					int UseBaryons,
-					float SphericalInfallOmegaBaryonNow,
-					float SphericalInfallOmegaCDMNow,
+					Real SphericalInfallOmegaBaryonNow,
+					Real SphericalInfallOmegaCDMNow,
 					int SubgridIsStatic)
 {
   /* declarations */
  
   int dim, i, j, k, n, size, vel = 0;
   int ParticleDimension[MAX_DIMENSION], ParticleCenter[MAX_DIMENSION];;
-  float DelParticle[MAX_DIMENSION], DelCenter[MAX_DIMENSION];;
+  Real DelParticle[MAX_DIMENSION], DelCenter[MAX_DIMENSION];;
  
   /* Error check. */
  
@@ -82,8 +82,8 @@ int grid::SphericalInfallInitializeGrid(float InitialPerturbation,
  
     /* Error check number of particles. */
  
-    if (POW(nint(POW(NumberOfParticles, 1.0/float(GridRank))),
-	    float(GridRank)) != NumberOfParticles) {
+    if (POW(nint(POW(NumberOfParticles, 1.0/Real(GridRank))),
+	    Real(GridRank)) != NumberOfParticles) {
       ENZO_VFAIL("NumberOfParticles must be N^{}.\n", GridRank)
     }
  
@@ -91,7 +91,7 @@ int grid::SphericalInfallInitializeGrid(float InitialPerturbation,
  
     for (dim = 0; dim < GridRank; dim++)
       ParticleDimension[dim] =
-	nint(POW(NumberOfParticles, 1.0/float(GridRank)));
+	nint(POW(NumberOfParticles, 1.0/Real(GridRank)));
     for (dim = GridRank; dim < MAX_DIMENSION; dim++) {
       ParticleDimension[dim] = 1;
       ParticleCenter[dim] = 0;
@@ -114,11 +114,11 @@ int grid::SphericalInfallInitializeGrid(float InitialPerturbation,
 
     for (dim = 0; dim < GridRank; dim++) {
       DelParticle[dim]    = (GridRightEdge[dim]-GridLeftEdge[dim])/
-	float(ParticleDimension[dim]);
+	Real(ParticleDimension[dim]);
       ParticleCenter[dim] = int((SphericalInfallCenter[dim]/
 				 DelParticle[dim] - 0.5     ) );
       DelCenter[dim]  = ((SphericalInfallCenter[dim]/DelParticle[dim] - 0.5) -
-			  float(ParticleCenter[dim]))*DelParticle[dim];
+			  Real(ParticleCenter[dim]))*DelParticle[dim];
       DelCenter[dim] = 0.; // <- TA make it uniform
     }
     if (debug) {
@@ -139,21 +139,21 @@ int grid::SphericalInfallInitializeGrid(float InitialPerturbation,
       for (j = 0; j < ParticleDimension[1]; j++)
 	for (i = 0; i < ParticleDimension[0]; i++, n++) {
  
-	  ParticlePosition[0][n] = (float(i) + 0.5)*DelParticle[0] +
+	  ParticlePosition[0][n] = (Real(i) + 0.5)*DelParticle[0] +
 	    GridLeftEdge[0] + DelCenter[0];
 	  if (GridRank > 1)
-	    ParticlePosition[1][n] = (float(j) + 0.5)*DelParticle[1] +
+	    ParticlePosition[1][n] = (Real(j) + 0.5)*DelParticle[1] +
 	      GridLeftEdge[1] + DelCenter[1];
 	  if (GridRank > 2)
-	    ParticlePosition[2][n] = (float(k) + 0.5)*DelParticle[2] +
+	    ParticlePosition[2][n] = (Real(k) + 0.5)*DelParticle[2] +
 	      GridLeftEdge[2] + DelCenter[2];
  
 	  for (dim = 0; dim < GridRank; dim++)
 	    ParticleVelocity[dim][n] = 0.0;
  
 	  
-	  ParticleMass[n] = SphericalInfallOmegaCDMNow*float(size)/
-	    float(NumberOfParticles);
+	  ParticleMass[n] = SphericalInfallOmegaCDMNow*Real(size)/
+	    Real(NumberOfParticles);
  
 	  if (SubgridIsStatic == TRUE && 
 	      ParticlePosition[0][n] > 0.2 && ParticlePosition[0][n] < 0.7 &&
@@ -216,12 +216,12 @@ int grid::SphericalInfallInitializeGrid(float InitialPerturbation,
     /* If open boundary conditions, make the density into a spherical
        top hat. */
  
-    float Center = 0.5*(DomainRightEdge[0] - DomainLeftEdge[0]) +
+    Real Center = 0.5*(DomainRightEdge[0] - DomainLeftEdge[0]) +
       DomainLeftEdge[0] + 0.5*CellWidth[0][0];
     enzo::print("SphericalInfall: Center = {:g}\n", Center);
     n = 0;
 #if 0
-    float xpos, ypos, zpos, radius;
+    Real xpos, ypos, zpos, radius;
     if (GravityBoundaryType == TopGridIsolated)
       for (k = 0; k < GridDimension[2]; k++) {
 	zpos = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];

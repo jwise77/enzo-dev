@@ -28,24 +28,24 @@
 #include "phys_constants.h"
 
 extern "C" void FORTRAN_NAME(projplane)(
-          float *grid1, float *grid2, float *flaggrid, int *iflag, 
+          Real *grid1, Real *grid2, Real *flaggrid, int *iflag, 
               int *ismooth,
           int *gdim1, int *gdim2, int *gdim3, FLOAT *gcellsize,
-          float *plane, int *pdim1, int *pdim2, FLOAT *pcellsize,
-          int *projdim, int *ifield, float *weight,
+          Real *plane, int *pdim1, int *pdim2, FLOAT *pcellsize,
+          int *projdim, int *ifield, Real *weight,
           FLOAT *gleft, FLOAT *gfarleft, FLOAT *gright, FLOAT *pleft, 
               FLOAT *pright,
-          int *npstart, int *npend, float *fracleft, float *fracright);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+          int *npstart, int *npend, Real *fracleft, Real *fracright);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 
 int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[], 
 			  FLOAT ProjectedFieldRightEdge[],
-			  int ProjectedFieldDims[], float *ProjectedField[], 
+			  int ProjectedFieldDims[], Real *ProjectedField[], 
 			  int ProjectionDimension, int ProjectionSmooth,
 			  int NumberOfProjectedFields, int level,
 			  int MetalLinesUseLookupTable, char *MetalLinesFilename)
@@ -69,11 +69,11 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
   const int NumberOfMetalLines = 11;
   const int NumberOfLuminosityFields = 18;
   int i, n, dim, start, stop;
-  float LeftCellFraction, RightCellFraction, ConversionFactor;
-  float *temp_field = NULL, *temperature = NULL;
-  float *spin_temp = NULL, *bright_temp = NULL, *all_luminosities = NULL;
-  float *first_field, *second_field;
-  float kappa, gamma_p, gamma_e, C_e, C_H, C_p, y21;
+  Real LeftCellFraction, RightCellFraction, ConversionFactor;
+  Real *temp_field = NULL, *temperature = NULL;
+  Real *spin_temp = NULL, *bright_temp = NULL, *all_luminosities = NULL;
+  Real *first_field, *second_field;
+  Real kappa, gamma_p, gamma_e, C_e, C_H, C_p, y21;
   
 
   /* Check To see if grid overlaps the projected field. */
@@ -150,18 +150,18 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
      for the plane dimensions and the grid cell width for the projected
      dimension). */
 
-  float CellLength = CellWidth[ProjectionDimension][0];
+  Real CellLength = CellWidth[ProjectionDimension][0];
 
   /* Set the Conversion factors for Density and X-rays.  If using comoving
      coordinates use solar masses and Mpc as the intrinsic units. 
      Note: The X-ray units have been multiplied by 1.0e-20 to stop overflow.
      Note: The temperature field already has units of K. */
 
-  float DensityConversion, XrayConversion, TempXrayConversion, 
+  Real DensityConversion, XrayConversion, TempXrayConversion, 
     LuminosityConversion, dom;
   DensityConversion = XrayConversion = TempXrayConversion = 
     LuminosityConversion = CellLength;
-  float TemperatureUnits, DensityUnits, LengthUnits, 
+  Real TemperatureUnits, DensityUnits, LengthUnits, 
         VelocityUnits, TimeUnits;
   
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -176,10 +176,10 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
 //  DensityConversion *= float(double(DensityUnits)*double(LengthUnits)/
 //			     SolarMass*Mpc*Mpc);
-  dom = float(double(DensityUnits) / mh);
+  dom = Real(double(DensityUnits) / mh);
   DensityConversion *= dom;
   //DensityConversion *= float(double(dom)*double(LengthUnits));
-  XrayConversion *= float(1.0e-20*pow(double(DensityUnits),2)
+  XrayConversion *= Real(1.0e-20*pow(double(DensityUnits),2)
 			  /pow(SolarMass,2)*pow(Mpc_cm,6)
 			  *double(LengthUnits)/Mpc_cm);
   TempXrayConversion = XrayConversion;
@@ -206,14 +206,14 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
   if (level < 0)
     goto StarParticleLabel;
 
-  temp_field = new float[size];
-  spin_temp = new float[size];
-  bright_temp = new float[size];
-  all_luminosities = new float[NumberOfLuminosityFields*size];
+  temp_field = new Real[size];
+  spin_temp = new Real[size];
+  bright_temp = new Real[size];
+  all_luminosities = new Real[NumberOfLuminosityFields*size];
 
   /* Compute the temperature. */
 
-  temperature = new float[size];
+  temperature = new Real[size];
 
   if (NumberOfBaryonFields > 0) {
 
@@ -392,9 +392,9 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   if (MultiSpecies && ComovingCoordinates) {
 
-    const float t_star = 0.068;  // Energy difference between hyperfine levels
-    const float A_em = 2.85e-15; // Spont. emission rate [/s]
-    float Tcmb, high_dt;
+    const Real t_star = 0.068;  // Energy difference between hyperfine levels
+    const Real A_em = 2.85e-15; // Spont. emission rate [/s]
+    Real Tcmb, high_dt;
 
     // 21 cm redshifted to box redshift [Hz]
     Tcmb = 2.723*(1+CurrentRedshift);
@@ -523,7 +523,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
     // Good between n_elec = [1e2,1e9]
     // Returns H-alpha line emissivity in erg cm^3 s^-1
 
-    float nelec, log_nelec, log_temp, log_nelec2, log_temp2, a0, a1, a2;
+    Real nelec, log_nelec, log_temp, log_nelec2, log_temp2, a0, a1, a2;
 
     for (i = 0; i < size; i++) {
 
@@ -568,8 +568,8 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* Optional: 29-39) Metal line luminosities */
 
-  float max_lum;
-  float *all_metal_emis;
+  Real max_lum;
+  Real *all_metal_emis;
 
   if (MetalLinesUseLookupTable && MultiSpecies) {
 
@@ -586,7 +586,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
        the lookup table */
 
     if (max_lum > 0) {
-      all_metal_emis = new float[NumberOfMetalLines * size];
+      all_metal_emis = new Real[NumberOfMetalLines * size];
 
       this->ComputeMetalLineLuminosity(temp_field, all_metal_emis, temperature);
 

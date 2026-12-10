@@ -71,18 +71,18 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
    FLOAT RotatingSphereSubgridLeft[MAX_DIMENSION], RotatingSphereSubgridRight[MAX_DIMENSION];
 
-   float RotatingSphereNFWMass;
-   float RotatingSphereNFWConcentration;
-   float RotatingSphereCoreRadius;
-   float RotatingSphereCentralDensity;
-   float RotatingSphereCoreDensityExponent;
-   float RotatingSphereOuterDensityExponent;
-   float RotatingSphereExternalTemperature;
-   float RotatingSphereSpinParameter;
-   float RotatingSphereAngularMomentumExponent;
+   Real RotatingSphereNFWMass;
+   Real RotatingSphereNFWConcentration;
+   Real RotatingSphereCoreRadius;
+   Real RotatingSphereCentralDensity;
+   Real RotatingSphereCoreDensityExponent;
+   Real RotatingSphereOuterDensityExponent;
+   Real RotatingSphereExternalTemperature;
+   Real RotatingSphereSpinParameter;
+   Real RotatingSphereAngularMomentumExponent;
    int RotatingSphereUseTurbulence;
-   float RotatingSphereTurbulenceRMS;
-   float RotatingSphereRedshift;
+   Real RotatingSphereTurbulenceRMS;
+   Real RotatingSphereRedshift;
 
    // Local variable declarations
    char line[MAX_LINE_LENGTH];
@@ -154,10 +154,10 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
    TestProblemData.MultiSpecies = MultiSpecies;  // set this from global data (kind of a hack, but necessary)
  
    // Initialize a uniform grid
-   float uniform_velocity[3] = {0.0, 0.0, 0.0};
-   float uniform_density = 1.0;
-   float uniform_total_energy = 1.0;
-   float uniform_B_field[3] = {0.0, 0.0, 0.0};
+   Real uniform_velocity[3] = {0.0, 0.0, 0.0};
+   Real uniform_density = 1.0;
+   Real uniform_total_energy = 1.0;
+   Real uniform_B_field[3] = {0.0, 0.0, 0.0};
 
    if (TopGrid.GridData->InitializeUniformGrid(uniform_density,
                         uniform_total_energy,

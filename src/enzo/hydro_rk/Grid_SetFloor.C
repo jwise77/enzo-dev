@@ -25,9 +25,9 @@
 #include "Grid.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::SetFloor()
 {
@@ -36,7 +36,7 @@ int grid::SetFloor()
     return SUCCESS;
   }
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, 1.0);
 
@@ -48,7 +48,7 @@ int grid::SetFloor()
   }
 
 #if 0
-  float vx, vy, vz, v2, eint, emin, rho;
+  Real vx, vy, vz, v2, eint, emin, rho;
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
@@ -82,23 +82,23 @@ int grid::SetFloor()
 #endif
 
   if (HydroMethod == MHD_RK) {
-    const float ca_min = MaximumAlvenSpeed;
+    const Real ca_min = MaximumAlvenSpeed;
     for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
 	for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
 	  
 	  int igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
-	  float rho = BaryonField[DensNum][igrid];
-	  float Bx = BaryonField[B1Num][igrid];
-	  float By = BaryonField[B2Num][igrid];
-	  float Bz = BaryonField[B3Num][igrid];
+	  Real rho = BaryonField[DensNum][igrid];
+	  Real Bx = BaryonField[B1Num][igrid];
+	  Real By = BaryonField[B2Num][igrid];
+	  Real Bz = BaryonField[B3Num][igrid];
 	  
-	  float B2 = Bx*Bx + By*By + Bz*Bz;
-	  float ca = sqrt(B2)/sqrt(rho);
+	  Real B2 = Bx*Bx + By*By + Bz*Bz;
+	  Real ca = sqrt(B2)/sqrt(rho);
 	  
 	  if (ca > ca_min) {
 	    BaryonField[TENum][igrid] -= 0.5*B2/rho;
-	    float rho1 = B2/pow(ca_min,2);
+	    Real rho1 = B2/pow(ca_min,2);
 	    BaryonField[DensNum][igrid] = rho1;
 	    BaryonField[TENum][igrid] += 0.5*B2/rho1;
 	    enzo::print("floor set based on MaximumAlvenSpeed: ({} {} {}), rho: {:g}->{:g}\n", enzo::full_prec(CellLeftEdge[0][i]), enzo::full_prec(CellLeftEdge[1][j]), enzo::full_prec(CellLeftEdge[2][k]), rho*DensityUnits, rho1*DensityUnits);

@@ -71,7 +71,7 @@ int grid::FlagCellsToBeRefinedBySlope()
  
   /* allocate a temporary slope field. */
  
-  float *TempBuffer = new float[size];
+  Real *TempBuffer = new Real[size];
  
   /* loop over active dimensions */
  
@@ -95,7 +95,7 @@ int grid::FlagCellsToBeRefinedBySlope()
       for (int field = 0; field < NumberOfFields; field++) {
  
 
-	bool doField=false; float MinimumSlopeForRefinementThis;
+	bool doField=false; Real MinimumSlopeForRefinementThis;
 	if (SlopeFlaggingFields[0]==INT_UNDEFINED){ 
 	  MinimumSlopeForRefinementThis=MinimumSlopeForRefinement[0];
 	  doField=true;}

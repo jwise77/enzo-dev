@@ -33,19 +33,19 @@ int grid::AppendForcingToBaryonFields()
     for (int dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
     if (RandomForcingField[0] == NULL) {
-      RandomForcingField[0] = new float[size];
+      RandomForcingField[0] = new Real[size];
       for (int i = 0; i < size; i++)
 	RandomForcingField[0][i] = 0.0;
     }
     if (GridRank > 1)
       if (RandomForcingField[1] == NULL) {
-	RandomForcingField[1] = new float[size];
+	RandomForcingField[1] = new Real[size];
 	for (int i = 0; i < size; i++)
 	  RandomForcingField[1][i] = 0.0;
       }
     if (GridRank > 2)
       if (RandomForcingField[2] == NULL) {
-	RandomForcingField[2] = new float[size];
+	RandomForcingField[2] = new Real[size];
 	for (int i = 0; i < size; i++)
 	  RandomForcingField[2][i] = 0.0;
       }

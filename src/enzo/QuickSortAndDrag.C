@@ -19,14 +19,14 @@
 // List = 32-bit int, DragList3 = 32-bit int
  
 void QuickSortAndDrag(Eint32 List[], int left, int right,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, Eint32 *DragList3[])
 {
  
   int i, n, last, leftright2;
   Eint32 temp1;
-  float temp2;
+  Real temp2;
   FLOAT temp3;
  
   if (left >= right)
@@ -77,7 +77,7 @@ void QuickSortAndDrag(Eint32 List[], int left, int right,
 // List = 64-bit int, DragList3 = 32-bit int
  
 void QuickSortAndDrag(Eint64 List[], int left, int right,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, Eint32 *DragList3[])
 {
@@ -85,7 +85,7 @@ void QuickSortAndDrag(Eint64 List[], int left, int right,
   int i, n, last, leftright2;
   Eint32 temp1_32;
   Eint64 temp1_64;
-  float temp2;
+  Real temp2;
   FLOAT temp3;
  
   if (left >= right)
@@ -136,7 +136,7 @@ void QuickSortAndDrag(Eint64 List[], int left, int right,
 // List = 32-bit int, DragList3 = 64-bit int
 
 void QuickSortAndDrag(Eint32 List[], int left, int right,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, Eint64 *DragList3[])
 {
@@ -144,7 +144,7 @@ void QuickSortAndDrag(Eint32 List[], int left, int right,
   int i, n, last, leftright2;
   Eint32 temp1_32;
   Eint64 temp1_64;
-  float temp2;
+  Real temp2;
   FLOAT temp3;
  
   if (left >= right)
@@ -195,14 +195,14 @@ void QuickSortAndDrag(Eint32 List[], int left, int right,
 // List = 64-bit int, DragList3 = 64-bit int
 
 void QuickSortAndDrag(Eint64 List[], int left, int right,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, Eint64 *DragList3[])
 {
  
   int i, n, last, leftright2;
   Eint64 temp1;
-  float temp2;
+  Real temp2;
   FLOAT temp3;
  
   if (left >= right)
@@ -251,12 +251,12 @@ void QuickSortAndDrag(Eint64 List[], int left, int right,
  
 /* Float version of the above w/o FLOAT (should just have one version). */
  
-void QuickSortAndDragFloat(float List[], int left, int right, int NumberToDrag,
-                           float *DragList[])
+void QuickSortAndDragFloat(Real List[], int left, int right, int NumberToDrag,
+                           Real *DragList[])
 {
  
   int i, n, last, leftright2;
-  float temp;
+  Real temp;
  
   if (left >= right)
     return;

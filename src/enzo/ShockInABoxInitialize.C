@@ -46,14 +46,14 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   char line[MAX_LINE_LENGTH];
   int dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
        SubgridDims[MAX_DIMENSION], ShockInABoxDirection;
-  float ShockInABoxDensity[2], ShockInABoxPressure[2], ShockInABoxVelocity[2];
+  Real ShockInABoxDensity[2], ShockInABoxPressure[2], ShockInABoxVelocity[2];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
  
   /* set default parameters */
  
   FLOAT ShockInABoxBoundary = 0.5;     //
  
-  float d1 = 1, v1 = 0, m = 2, p1 = 1, d2, p2, v2, c1, shockspeed = 0;
+  Real d1 = 1, v1 = 0, m = 2, p1 = 1, d2, p2, v2, c1, shockspeed = 0;
  
   d2 = d1*((Gamma+1)*m*m)/((Gamma-1)*m*m + 2);
   p2 = p1*(2.0*Gamma*m*m - (Gamma-1))/(Gamma+1);
@@ -123,7 +123,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     NumberOfSubgridZones[dim] =
       nint((ShockInABoxSubgridRight - ShockInABoxSubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	    float(MetaData.TopGridDims[dim])))
+	    Real(MetaData.TopGridDims[dim])))
 	*RefineBy;
  
   if (NumberOfSubgridZones[0] > 0) {
@@ -203,7 +203,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   Exterior.Prepare(TopGrid.GridData);
  
-  float InflowValue[labelCounter], Dummy[labelCounter];
+  Real InflowValue[labelCounter], Dummy[labelCounter];
   for (int j = 0; j < labelCounter; j++){
     InflowValue[j] = 0.0;
     Dummy[j] = 0.0;

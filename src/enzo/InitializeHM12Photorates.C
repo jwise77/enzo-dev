@@ -46,14 +46,14 @@ int InitializeHM12Photorates()
     if (line[0] != '#') RateData.HM12NumberOfRedshiftBins++;
   }
 
-  RateData.HM12Redshifts = new float[RateData.HM12NumberOfRedshiftBins];
-  RateData.HM12GH1 = new float[RateData.HM12NumberOfRedshiftBins];
-  RateData.HM12GHe1 = new float[RateData.HM12NumberOfRedshiftBins];
-  RateData.HM12GHe2 = new float[RateData.HM12NumberOfRedshiftBins];
-  RateData.HM12GhH1 = new float[RateData.HM12NumberOfRedshiftBins];
-  RateData.HM12GhHe1 = new float[RateData.HM12NumberOfRedshiftBins];
-  RateData.HM12GhHe2 = new float[RateData.HM12NumberOfRedshiftBins];  
-  RateData.HM12Compton = new float[RateData.HM12NumberOfRedshiftBins];  
+  RateData.HM12Redshifts = new Real[RateData.HM12NumberOfRedshiftBins];
+  RateData.HM12GH1 = new Real[RateData.HM12NumberOfRedshiftBins];
+  RateData.HM12GHe1 = new Real[RateData.HM12NumberOfRedshiftBins];
+  RateData.HM12GHe2 = new Real[RateData.HM12NumberOfRedshiftBins];
+  RateData.HM12GhH1 = new Real[RateData.HM12NumberOfRedshiftBins];
+  RateData.HM12GhHe1 = new Real[RateData.HM12NumberOfRedshiftBins];
+  RateData.HM12GhHe2 = new Real[RateData.HM12NumberOfRedshiftBins];  
+  RateData.HM12Compton = new Real[RateData.HM12NumberOfRedshiftBins];  
 
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {

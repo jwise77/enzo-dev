@@ -75,11 +75,11 @@ int NohInitialize(FILE *fptr,
   /* Default parameters */
 
   NohProblemFullBox      = 0;
-  float NohDensity       = 1.0000000000;
-  float NohPressure      = 1.0000000000e-6;
-  float NohVelocity      = - 1.0000000000;
-  float NohSubgridLeft   = 0.0;    // start of subgrid
-  float NohSubgridRight  = 0.0;    // end of subgrid
+  Real NohDensity       = 1.0000000000;
+  Real NohPressure      = 1.0000000000e-6;
+  Real NohVelocity      = - 1.0000000000;
+  Real NohSubgridLeft   = 0.0;    // start of subgrid
+  Real NohSubgridRight  = 0.0;    // end of subgrid
 
   /* read input from file */
 

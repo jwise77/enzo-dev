@@ -35,11 +35,11 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
-float ClusterSMBHColdGasMass;
+Real ClusterSMBHColdGasMass;
 
 int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
 {
@@ -70,7 +70,7 @@ int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
 
   CommunicationAllSumValues(&ClusterSMBHColdGasMass, 1);
   FLOAT Time = Grids[0]->GridData->ReturnTime();
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
     TimeUnits = 1.0, VelocityUnits = 1.0;
   double MassUnits = 1.0;
 
@@ -81,7 +81,7 @@ int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
   }
   MassUnits = DensityUnits*POW(LengthUnits,3);
 
-  float ColdGasMassMsun=ClusterSMBHColdGasMass*MassUnits/SolarMass;
+  Real ColdGasMassMsun=ClusterSMBHColdGasMass*MassUnits/SolarMass;
   if (ClusterSMBHCalculateGasMass >1 ){   //2-calculate&remove,3-calculate&remove&re-orient,4-Bondi
     if (ClusterSMBHCalculateGasMass == 3){
        ClusterSMBHJetDim = floor(Time*TimeUnits/(1.0e6*yr_s*ClusterSMBHJetPrecessionPeriod));   //ClusterSMBHJetPrecessionPeriod is now the Dim changing period.

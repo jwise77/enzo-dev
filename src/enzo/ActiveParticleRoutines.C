@@ -42,9 +42,9 @@ class SmartStarGrid : private grid {
   friend class ActiveParticleType_SmartStar;
 };
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 /*******************************
 
@@ -164,17 +164,17 @@ active_particle_class *ActiveParticleType::copy(void)
 void ActiveParticleType::ConvertMassToSolar(void)
 {
   double dx;
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits, MassConversion;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, CurrentGrid->Time);
   dx = LengthUnits * CurrentGrid->CellWidth[0][0];
-  MassConversion = (float) (dx*dx*dx * double(DensityUnits) / SolarMass);
+  MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / SolarMass);
   this->Mass *= MassConversion;
   return;
 }
 
-void  ActiveParticleType::AdjustVelocity(float VelocityIncrement[])
+void  ActiveParticleType::AdjustVelocity(Real VelocityIncrement[])
 { 
   int i;
   for (i = 0; i<3; i++)
@@ -182,7 +182,7 @@ void  ActiveParticleType::AdjustVelocity(float VelocityIncrement[])
   return;
 }
 
-void ActiveParticleType::SetVelocity(float NewVelocity[])
+void ActiveParticleType::SetVelocity(Real NewVelocity[])
 {
   int i;
   for (i = 0; i<3; i++)
@@ -288,10 +288,10 @@ bool ActiveParticleType::MergableMBH(ActiveParticleType *a)
  * Return the square of the separation between two active 
  * particles
  */
-float ActiveParticleType::Separation2(ActiveParticleType *a)
+Real ActiveParticleType::Separation2(ActiveParticleType *a)
 {
   int dim;
-  float dr, result = 0;
+  Real dr, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dr = pos[dim] - a->pos[dim];
     result += dr*dr;
@@ -303,12 +303,12 @@ float ActiveParticleType::Separation2(ActiveParticleType *a)
  * Return the the separation between two active 
  * particles
  */
-float ActiveParticleType::Separation(ActiveParticleType *a)  { return sqrt(this->Separation2(a)); }
+Real ActiveParticleType::Separation(ActiveParticleType *a)  { return sqrt(this->Separation2(a)); }
 
-float ActiveParticleType::RelativeVelocity2(ActiveParticleType *a)
+Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a)
 {
   int dim;
-  float dv, result = 0;
+  Real dv, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dv = vel[dim] - a->vel[dim];
     result += dv*dv;
@@ -426,7 +426,7 @@ int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
   FLOAT a = 1, dadt;
   FLOAT delx, dely, delz, velx, vely, velz, time = CurrentGrid->ReturnTime();
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
   	   &TimeUnits, &VelocityUnits, time);
 
@@ -443,7 +443,7 @@ int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
   DensityConversion = FLOAT(double(DensityUnits) / SolarMass * pow(Mpc_cm, 3)); // to Msun/Mpc^3
   VelocityConversion = FLOAT(double(VelocityUnits) / 1.0e5); // to km/s
 
-  float CellWidthTemp = CurrentGrid->GetCellWidth(0, 0);
+  Real CellWidthTemp = CurrentGrid->GetCellWidth(0, 0);
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) 
     CellVolume *= CellWidthTemp*BoxSize; // in Mpc^3
@@ -493,7 +493,7 @@ int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
 
   // finally store angular momentum onto MBH in: Msun * Mpc * km/s
   for (dim = 0; dim < MAX_DIMENSION; dim++) 
-    Accreted_angmom[dim] = (float)(this->NotEjectedMass * gas_angmom[dim]);
+    Accreted_angmom[dim] = (Real)(this->NotEjectedMass * gas_angmom[dim]);
   return SUCCESS;
 }
 

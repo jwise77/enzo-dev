@@ -175,7 +175,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
              Subgrid; Subgrid = Subgrid->NextGridThisLevel) {
           ThisID = Subgrid->GridData->GetGridID();
           GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid
-            (Subgrid->GridData, ZERO_UNDER_SUBGRID_FIELD, float(ThisID+1),
+            (Subgrid->GridData, ZERO_UNDER_SUBGRID_FIELD, Real(ThisID+1),
              ZeroOnAllProcs);
         }
         

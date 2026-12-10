@@ -29,15 +29,15 @@
 
 /* function prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-void CICDeposit(FLOAT *Image, FLOAT density, float x, float y, int Size);
+void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, int Size);
 
 
 int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], 
-			   float SphereRadius,
+			   Real SphereRadius,
 			   FLOAT MeanVelocity[MAX_DIMENSION][3],
 			   int NumberOfBins,
 			   FLOAT ProfileRadius[], 
@@ -45,8 +45,8 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
 			   FLOAT ProfileWeight[][MAX_PROFILES],
 			   const char *ProfileName[MAX_PROFILES],
 			   AnalyzeClusterParameters *parameters,
-			   float *DiskVector, FLOAT *DiskImage[],
-			   int DiskImageSize, float DiskRadius)
+			   Real *DiskVector, FLOAT *DiskImage[],
+			   int DiskImageSize, Real DiskRadius)
 {
 
   /* Return if the data is not on this processor. */
@@ -55,7 +55,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
     return SUCCESS;
   
   int i, j, k, index = 0, n, dim;
-  float StarMakerMinimumDynamicalTime, StarMassEjectionFraction;
+  Real StarMakerMinimumDynamicalTime, StarMassEjectionFraction;
   double xv1 = 0.0, xv2 = 0.0, minitial = 0.0, mform = 0.0;
   FLOAT dtForSFR;
   FLOAT radius2, radial_vel, vel[MAX_DIMENSION], circ_vel, phi_vel,
@@ -82,9 +82,9 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   /* Find the units if we are using comoving coordinates. */
 
-  float DensityConversion = 1, VelocityConversion = 1;
+  Real DensityConversion = 1, VelocityConversion = 1;
 
-  float DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
         TemperatureUnits = 1; 
 
   FLOAT a = 1, dadt;
@@ -103,15 +103,15 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
        density:   M(solar)/Mpc^3 
        velocity:  km/s */
 
-    DensityConversion = float(double(DensityUnits) / SolarMass * pow(Mpc, 3));
-    VelocityConversion = float(double(VelocityUnits) / 1.0e5);
+    DensityConversion = Real(double(DensityUnits) / SolarMass * pow(Mpc, 3));
+    VelocityConversion = Real(double(VelocityUnits) / 1.0e5);
 
   }
 
   else {   
 
-    DensityConversion = float(double(DensityUnits) / SolarMass * pow(Mpc, 3));
-    VelocityConversion = float(double(VelocityUnits) / 1.0e5);
+    DensityConversion = Real(double(DensityUnits) / SolarMass * pow(Mpc, 3));
+    VelocityConversion = Real(double(VelocityUnits) / 1.0e5);
 
     //    DensityConversion = double(DensityUnits);
     //    VelocityConversion = double(VelocityUnits);
@@ -120,7 +120,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   /* Compute cell volume and total grid size. */
 
-  float BoxSize = 1, CellVolume = 1;
+  Real BoxSize = 1, CellVolume = 1;
   FLOAT DomainWidth[MAX_DIMENSION];
   if (ComovingCoordinates) 
     BoxSize = ComovingBoxSize/HubbleConstantNow*a/(1+InitialRedshift);
@@ -136,7 +136,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   /* Compute two vectors which are perpindicular to the disk vector. */
 
-  float theta, phi, axis0[3], axis1[3], tang[3], plane[3], pi = 3.14159;
+  Real theta, phi, axis0[3], axis1[3], tang[3], plane[3], pi = 3.14159;
   theta = atan(sqrt(DiskVector[0]*DiskVector[0] + DiskVector[1]*DiskVector[1])
 	       /DiskVector[2]);  // from -pi/2 to +pi/2
   phi   = atan2(DiskVector[1],DiskVector[0]);  // from -pi to +pi
@@ -177,7 +177,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
 
   /* Compute the temperature. */
 
-  float *temperature = new float[size];
+  Real *temperature = new Real[size];
   this->ComputeTemperatureField(temperature);
 
   /* Loop over grid. */
@@ -206,7 +206,7 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
 	if (BaryonField[NumberOfBaryonFields][index] != 0.0)
 	  continue;
 
-	float gas_mass =   
+	Real gas_mass =   
 	  BaryonField[DensNum][index]*CellVolume*DensityConversion;  
 
 	/* if the cell is not dense and cold, then ignore. */
@@ -390,9 +390,9 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
       for (n = 0; n < NumberOfBins; n++)
 	if (dradius2 <= ProfileRadius[n+1]*ProfileRadius[n+1]) {
 
-	  float part_mass = 
+	  Real part_mass = 
 	    ParticleMass[i]*DensityConversion*CellVolume;
-	  float gas_mass = 0.0;
+	  Real gas_mass = 0.0;
 	  if (NumberOfBaryonFields > 0) {
 	    int i0 = int((ParticlePosition[0][i] - CellLeftEdge[0][0])/CellWidth[0][0]);
 	    int j0 = (GridRank > 1) ? int((ParticlePosition[1][i] - CellLeftEdge[1][0])/CellWidth[1][0]) : 0;
@@ -558,10 +558,10 @@ int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION],
   return SUCCESS;
 }
  
-void CICDeposit(FLOAT *Image, FLOAT density, float x, float y, int Size)
+void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, int Size)
 {
   int i, j, ip1, jp1;
-  float dx, dy;
+  Real dx, dy;
 
   i = int(x + 0.5) - 1;
   j = int(y + 0.5) - 1;

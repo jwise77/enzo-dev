@@ -52,11 +52,11 @@ void mt_init(unsigned_int seed);
 int StochasticForcing::Init(int my_spectral_rank,
 			    forcing_type my_spect_profile, 
 			    int *my_alpha, 
-			    float *domain_length,
-			    float *my_band_width,
-			    float *my_intgr_vel,
-		            float *my_auto_corrl,
-		            float my_soln_weight,
+			    Real *domain_length,
+			    Real *my_band_width,
+			    Real *my_intgr_vel,
+		            Real *my_auto_corrl,
+		            Real my_soln_weight,
                 int my_seed)
 {
     i1 = i2 = 0;
@@ -126,7 +126,7 @@ int StochasticForcing::Init(int my_spectral_rank,
 	/* determine forcing field amplitudes */
 
 	for (int dim = 0; dim < SpectralRank; dim++) {
-	    Amplitude[dim] = new float[NumModes];
+	    Amplitude[dim] = new Real[NumModes];
 	}
 
 	if (SpectProfile == Peak) {
@@ -144,8 +144,8 @@ int StochasticForcing::Init(int my_spectral_rank,
 	} else {
 	    
 	    int i, j, k, n;
-	    float x1, x2;
-	    float a, a1 = 1.0, a2 = 1.0;
+	    Real x1, x2;
+	    Real a, a1 = 1.0, a2 = 1.0;
  
 	    a1 = 1.0-BandWidth[0];
 	    a2 = 1.0+BandWidth[0];
@@ -157,7 +157,7 @@ int StochasticForcing::Init(int my_spectral_rank,
 	    /* compute amplitude factors for wave numbers within the interval [a1, a2] */
 
 	    for (i = 1; i <= i2; i++) {
-		a = 1.0; a = float(i) / float(alpha[0]);
+		a = 1.0; a = Real(i) / Real(alpha[0]);
 		x1 = (a - a1); 
 		x2 = (a2 - a);
 		if (SpectProfile ==  Parabolic) {
@@ -177,9 +177,9 @@ int StochasticForcing::Init(int my_spectral_rank,
 
 	    if (SpectralRank > 1) {
 		
-		float b, b1 = 1.0, b2 = 1.0;
-		float f1 = 0.0, f2 = 0.0;
-		float g1 = 1.0, g2 = 1.0;
+		Real b, b1 = 1.0, b2 = 1.0;
+		Real f1 = 0.0, f2 = 0.0;
+		Real g1 = 1.0, g2 = 1.0;
 
 		b1 = (a1 > 0.0) ? (1.0-BandWidth[1]) : 0.0; 
 		b2 = (a1 > 0.0) ? (1.0+BandWidth[1]) : 2.0;
@@ -200,9 +200,9 @@ int StochasticForcing::Init(int my_spectral_rank,
 		
 		n = i2;
 		for (j = 1; j <= j2; j++) {
-		    b = 0.0; if (alpha[1] > 0.0) b = float(j) / float(alpha[1]); b *= b;
+		    b = 0.0; if (alpha[1] > 0.0) b = Real(j) / Real(alpha[1]); b *= b;
 		    for (i = i1; i <= i2; i++) {
-			a = 0.0; if (alpha[0] > 0.0) a = float(i) / float(alpha[0]); a *= a;
+			a = 0.0; if (alpha[0] > 0.0) a = Real(i) / Real(alpha[0]); a *= a;
 			x1 = sqrt(a + g1*b) - f1;
 			x2 = f2 - sqrt(a + g2*b);
 			if (SpectProfile ==  Parabolic) {
@@ -224,8 +224,8 @@ int StochasticForcing::Init(int my_spectral_rank,
 
 		if (SpectralRank > 2) {
 
-		    float c, c1 = 1.0, c2 = 1.0;
-		    float h1 = 1.0, h2 = 1.0;
+		    Real c, c1 = 1.0, c2 = 1.0;
+		    Real h1 = 1.0, h2 = 1.0;
 		    
 		    c1 = (b1 > 0.0) ? (1.0-BandWidth[2]) : 0.0;
 		    c2 = (b1 > 0.0) ? (1.0+BandWidth[2]) : 0.0;
@@ -244,11 +244,11 @@ int StochasticForcing::Init(int my_spectral_rank,
 		       ellipsoids with semi axes a1, b1, c1 and a2, b2, c2, respectively */
 
 		    for (k = 1; k <= k2; k++) {
-			c = 0.0; if (alpha[2] > 0.0) c = float(k) / float(alpha[2]); c *= c;
+			c = 0.0; if (alpha[2] > 0.0) c = Real(k) / Real(alpha[2]); c *= c;
 			for (j = j1; j <= j2; j++) {
-			    b = 0.0; if (alpha[1] > 0.0) b = float(j) / float(alpha[1]); b *= b;
+			    b = 0.0; if (alpha[1] > 0.0) b = Real(j) / Real(alpha[1]); b *= b;
 			    for (i = i1; i <= i2; i++) {
-				a = 0.0; if (alpha[0] > 0.0) a = float(i) / float(alpha[0]); a*= a;
+				a = 0.0; if (alpha[0] > 0.0) a = Real(i) / Real(alpha[0]); a*= a;
 				x1 = sqrt(a + g1*b + h1*c) - f1;
 				x2 = f2 - sqrt(a + g2*b + h2*c);
 				if (SpectProfile ==  Parabolic) {
@@ -275,7 +275,7 @@ int StochasticForcing::Init(int my_spectral_rank,
 	/* normalise amplitude factors and 
            set flags for modes with amplitude larger than the threshold */
 
-	float norm = 0.0;
+	Real norm = 0.0;
 	for (int n = 0; n < NumModes; n++) norm += 2*Amplitude[0][n]*Amplitude[0][n];
 	norm = 1/sqrt(norm);
 
@@ -298,8 +298,8 @@ int StochasticForcing::Init(int my_spectral_rank,
 	
 	for (int dim = 0; dim < SpectralRank; dim++) {
 
-	    InjectionEven[dim] = new float[NumModes];
-	    InjectionOdd[dim]  = new float[NumModes];
+	    InjectionEven[dim] = new Real[NumModes];
+	    InjectionOdd[dim]  = new Real[NumModes];
 
 	    norm = 3.0 * IntgrVelocity[dim] * IntgrVelocity[dim] / 
 		 (sqrt(1.0 - 2.0*SolenoidalWeight + 3.0*SolenoidalWeight*SolenoidalWeight) * IntgrLength[dim]);
@@ -339,8 +339,8 @@ int StochasticForcing::Init(int my_spectral_rank,
 
     for (int dim = 0; dim < SpectralRank; dim++) {
 
-	SpectrumEven[dim] = new float[NumNonZeroModes];
-	SpectrumOdd[dim]  = new float[NumNonZeroModes];
+	SpectrumEven[dim] = new Real[NumNonZeroModes];
+	SpectrumOdd[dim]  = new Real[NumNonZeroModes];
 	
 	if (MyProcessorNumber == ROOT_PROCESSOR) {
 	    for (int n = 0, m = 0; n < NumModes; n++) {

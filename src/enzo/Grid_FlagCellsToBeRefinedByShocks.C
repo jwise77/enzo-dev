@@ -29,8 +29,8 @@ int grid::FlagCellsToBeRefinedByShocks()
   /* declarations */
  
   int i, j, k, index, dim;
-  float DelPressure, DelVelocity;
-  float EnergyThisCell, EnergyRatio, Energy1, Energy2, Energy3;
+  Real DelPressure, DelVelocity;
+  Real EnergyThisCell, EnergyRatio, Energy1, Energy2, Energy3;
  
   /* Return if this grid is not on this processor. */
  
@@ -52,7 +52,7 @@ int grid::FlagCellsToBeRefinedByShocks()
  
   /* Compute the pressure. */
  
-  float *Pressure = new float[size];
+  Real *Pressure = new Real[size];
   this->ComputePressure(Time, Pressure);
  
   /* Find fields: density, total energy, velocity1-3. */

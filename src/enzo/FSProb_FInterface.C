@@ -24,11 +24,11 @@
 
 /* Fortran function prototypes */
 extern "C" void FORTRAN_NAME(fsprob_setupsystem)(
-   Eflt64 *mat, Eflt64 *rhs, float *rhsnorm, float *E, float *E0,
-   int *kappa_h2on, float *kappa_arr, float *kappa_c, float *eta, float *dt, 
-   FLOAT *a, FLOAT *a0, FLOAT *adot, FLOAT *adot0, float *theta, 
-   float *LenUnits, float *LenUnits0, float *EUnits, float *EUnits0, 
-   float *DUnits, float *Dunits0, int *rank, float *dx, float *dy, float *dz, 
+   Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E, Real *E0,
+   int *kappa_h2on, Real *kappa_arr, Real *kappa_c, Real *eta, Real *dt, 
+   FLOAT *a, FLOAT *a0, FLOAT *adot, FLOAT *adot0, Real *theta, 
+   Real *LenUnits, Real *LenUnits0, Real *EUnits, Real *EUnits0, 
+   Real *DUnits, Real *Dunits0, int *rank, Real *dx, Real *dy, Real *dz, 
    int *BCTypeXl, int *BCTypeXr, int *BCTypeYl, int *BCTypeYr, int *BCTypeZl, 
    int *BCTypeZr, int *x0s, int *x0e, int *x1s, int *x1e, int *x2s, int *x2e, 
    int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, 
@@ -36,17 +36,17 @@ extern "C" void FORTRAN_NAME(fsprob_setupsystem)(
    int *zlface, int *zrface, int *ier);
 
 extern "C" void FORTRAN_NAME(fsprob_radiationsource)(
-   float *Efsrc, float *time, FLOAT *a, int *ProblemType, Eflt64 *NGammaDot, 
-   float *EtaRadius, float *EtaCenter, float *aUnits, float *LenUnits, 
-   float *TimeUnits, float *EUnits, int *Nx, int *Ny, int *Nz, int *NGxl, 
-   int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, float *x0L, 
-   float *x0R, float *x1L, float *x1R, float *x2L, float *x2R, int *ier);
+   Real *Efsrc, Real *time, FLOAT *a, int *ProblemType, Eflt64 *NGammaDot, 
+   Real *EtaRadius, Real *EtaCenter, Real *aUnits, Real *LenUnits, 
+   Real *TimeUnits, Real *EUnits, int *Nx, int *Ny, int *Nz, int *NGxl, 
+   int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, Real *x0L, 
+   Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, int *ier);
 
 extern "C" void FORTRAN_NAME(fsprob_initialguess)(
-   float *Ef, float *Ef0, float *src_Ef, int *iguess, float *dt, 
-   int *kappa_h2on, float *kappa, float *kappa_c,
-   FLOAT *a, FLOAT *adot, float *aUnits, float *LenUnits, float *TimeUnits, 
-   float *EUnits, float *DenUnits, float *dx, float *dy, float *dz, int *Nx, 
+   Real *Ef, Real *Ef0, Real *src_Ef, int *iguess, Real *dt, 
+   int *kappa_h2on, Real *kappa, Real *kappa_c,
+   FLOAT *a, FLOAT *adot, Real *aUnits, Real *LenUnits, Real *TimeUnits, 
+   Real *EUnits, Real *DenUnits, Real *dx, Real *dy, Real *dz, int *Nx, 
    int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, 
    int *NGzr, int *ier);
 
@@ -59,8 +59,8 @@ extern "C" void FORTRAN_NAME(fsprob_initialguess)(
    lists are simplified to only the relevant input/output arguments. */
 
 /********/
-int FSProb::SetupSystem(Eflt64 *mat, Eflt64 *rhs, float *rhsnorm, 
-			float *E, float *E0, float *eta, float *opacity)
+int FSProb::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, 
+			Real *E, Real *E0, Real *eta, Real *opacity)
 {
   int xlface = (OnBdry[0][0]) ? 1 : 0;
   int xrface = (OnBdry[0][1]) ? 1 : 0;
@@ -88,9 +88,9 @@ int FSProb::SetupSystem(Eflt64 *mat, Eflt64 *rhs, float *rhsnorm,
 
   // combine the processor-local rhsnorm values together before returning 
   // (since I perform no MPI in F90 modules)
-  float rhssum=0.0;
+  Real rhssum=0.0;
 #ifdef USE_MPI
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   MPI_Allreduce(rhsnorm, &rhssum, 1, DataType, MPI_SUM, MPI_COMM_WORLD);
 #else
   rhssum = *rhsnorm;
@@ -101,14 +101,14 @@ int FSProb::SetupSystem(Eflt64 *mat, Eflt64 *rhs, float *rhsnorm,
 }
 
 /********/
-int FSProb::RadiationSource(float *Efsrc)
+int FSProb::RadiationSource(Real *Efsrc)
 {
   int ier;
-  float time = (told + tnew)/2.0;
+  Real time = (told + tnew)/2.0;
   FLOAT aval = (a + a0)/2.0;
-  float lUn  = (LenUnits + LenUnits0)/2.0;
-  float tUn  = (TimeUnits + TimeUnits0)/2.0;
-  float EUn  = (EUnits + EUnits0)/2.0;
+  Real lUn  = (LenUnits + LenUnits0)/2.0;
+  Real tUn  = (TimeUnits + TimeUnits0)/2.0;
+  Real EUn  = (EUnits + EUnits0)/2.0;
   FORTRAN_NAME(fsprob_radiationsource)
     (Efsrc, &time, &aval, &ProblemType, &NGammaDot, &EtaRadius, EtaCenter, 
      &aUnits, &lUn, &tUn, &EUn, &LocDims[0], &LocDims[1], &LocDims[2], 
@@ -122,10 +122,10 @@ int FSProb::RadiationSource(float *Efsrc)
 int FSProb::InitialGuess(EnzoVector *Ef, EnzoVector *Ef0, EnzoVector *Efsrc)
 {
   int ier;
-  float *Efptr = Ef->GetData(0);
-  float *Ef0ptr = Ef0->GetData(0);
-  float *Efsrcptr = Efsrc->GetData(0);
-  float *kappaptr = kappa->GetData(0);
+  Real *Efptr = Ef->GetData(0);
+  Real *Ef0ptr = Ef0->GetData(0);
+  Real *Efsrcptr = Efsrc->GetData(0);
+  Real *kappaptr = kappa->GetData(0);
   FORTRAN_NAME(fsprob_initialguess)
     (Efptr, Ef0ptr, Efsrcptr, &initial_guess, &dt, &kappa_h2on, kappaptr, 
      &kappa0, &a, &adot, &aUnits, &LenUnits, &TimeUnits, &EUnits, &DenUnits, 

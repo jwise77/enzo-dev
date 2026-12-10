@@ -39,7 +39,7 @@
 #define MIN_TEMP 1.0     // minimum temperature [K]
 
 
-int gFLDProblem::ComputeTemperature(float *TempArr, float time, 
+int gFLDProblem::ComputeTemperature(Real *TempArr, Real time, 
 				    FLOAT a, EnzoVector *u) 
 {
 
@@ -67,12 +67,12 @@ int gFLDProblem::ComputeTemperature(float *TempArr, float time,
 
 
   // set some physical constants
-  float rc=7.56e-15;          // radiation constant [erg/cm^3/K^4]
-  float Cv, mmw;
+  Real rc=7.56e-15;          // radiation constant [erg/cm^3/K^4]
+  Real Cv, mmw;
 
 
   // extract fluid energy array
-  float *ec = u->GetData(1);
+  Real *ec = u->GetData(1);
 
   // Compute the size of the fields
   int size=1;
@@ -115,7 +115,7 @@ int gFLDProblem::ComputeTemperature(float *TempArr, float time,
     //   Grey Olson, Auer, & Hall (Olson et. al 2000, JQSRT vol 64, pp 619-634)
     //
     if ( Model >= 20 && Model <= 29) {
-      float SuOlsonGreyEps = MarshakParms[0];
+      Real SuOlsonGreyEps = MarshakParms[0];
       for (i=0; i<size; i++)
         TempArr[i] = sqrt( sqrt( SuOlsonGreyEps*TempArr[i]/rc ) );
     } 
@@ -144,9 +144,9 @@ int gFLDProblem::ComputeTemperature(float *TempArr, float time,
   //  Chemistry case: compute temperature with self-consistent MU value
   else {
 
-    float mu, num_density, ne, nHI, nHII, nHeI, nHeII, nHeIII;
+    Real mu, num_density, ne, nHI, nHII, nHeI, nHeII, nHeIII;
     // extract chemistry arrays
-    float **ni = new float *[Nchem];
+    Real **ni = new Real *[Nchem];
     for (int i=1; i<=Nchem; i++)  ni[i-1] = u->GetData(1+i);
 
     //   If performing Ionization test 0 or 1, decouple the gas energy from 

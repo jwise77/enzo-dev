@@ -119,7 +119,7 @@ int grid::CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor)
       CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
       CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
       CommunicationReceiveCallType[CommunicationReceiveIndex] = 20;
-      CommunicationReceiveBuffer[CommunicationReceiveIndex] = (float *) buffer;
+      CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *) buffer;
       CommunicationReceiveDependsOn[CommunicationReceiveIndex] = 
 	CommunicationReceiveCurrentDependsOn;
       CommunicationReceiveIndex++;

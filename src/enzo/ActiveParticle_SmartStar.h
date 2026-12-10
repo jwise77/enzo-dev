@@ -38,11 +38,11 @@
 #define TIMEGAP            900   //yrs
 /* Prototypes */
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 static FLOAT Dist(FLOAT *tempPos, FLOAT *tempPos1);
-static float R_ISCO(float a);
+static Real R_ISCO(Real a);
 //Particle Classes
 #define POPIII 0
 #define SMS    1
@@ -139,7 +139,7 @@ public:
 		     FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel);
   
 
-  static int ResetAcceleration(float *ActiveParticleAcceleration);
+  static int ResetAcceleration(Real *ActiveParticleAcceleration);
   static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
 			    int particle_index);
   static int InitializeParticleType();
@@ -169,26 +169,26 @@ public:
 				      LevelHierarchyEntry *LevelArray[], int ThisLevel);
 
  
-  static float EjectedMassThreshold;
+  static Real EjectedMassThreshold;
   FLOAT AccretionRadius;   // in units of CellWidth on the maximum refinement level
   static int RadiationParticle;
   static double LuminosityPerSolarMass;
   static int RadiationSEDNumberOfBins;
-  static float* RadiationEnergyBins;
-  static float* RadiationSED;
-  static float RadiationLifetime;
+  static Real* RadiationEnergyBins;
+  static Real* RadiationSED;
+  static Real RadiationLifetime;
   //float acc[3];
   int ParticleClass;
 
-  float AccretionRate[NTIMES];
-  float AccretionRateTime[NTIMES];
+  Real AccretionRate[NTIMES];
+  Real AccretionRateTime[NTIMES];
   int TimeIndex;
-  float oldmass; //To calculate accmass do accmass = mass - oldmass; oldmass = mass;
+  Real oldmass; //To calculate accmass do accmass = mass - oldmass; oldmass = mass;
 
   static int FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
-  float NotEjectedMass, eta_disk, mass_in_accretion_sphere, MassToBeEjected;
-  float beta_jet, epsilon_deltat;
-  float Accreted_angmom[MAX_DIMENSION];
+  Real NotEjectedMass, eta_disk, mass_in_accretion_sphere, MassToBeEjected;
+  Real beta_jet, epsilon_deltat;
+  Real Accreted_angmom[MAX_DIMENSION];
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
 };
 
@@ -212,7 +212,7 @@ void ActiveParticleType_SmartStar::MergeSmartStars(
   HierarchyEntry** LevelGrids = NULL;
 
   int NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &LevelGrids);
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -440,11 +440,11 @@ static inline FLOAT Dist(FLOAT *tempPos, FLOAT *tempPos1)
 }
 
 /* Calculate the Innermost stable orbit (Abramowicz & Fragile (2013) Eqn 32) */
-float R_ISCO(float a)
+Real R_ISCO(Real a)
 {
-  float z1 = 1 + POW((1-a*a), 1.0/3.0)*(POW((1+a), 1.0/3.0) + POW((1-a), 1.0/3.0));
-  float z2 = sqrt(3*a*a + z1*z1);
-  float Z = 3 + z2 - sqrt((3-z1)*(3+z1+2*z2)); 
+  Real z1 = 1 + POW((1-a*a), 1.0/3.0)*(POW((1+a), 1.0/3.0) + POW((1-a), 1.0/3.0));
+  Real z2 = sqrt(3*a*a + z1*z1);
+  Real Z = 3 + z2 - sqrt((3-z1)*(3+z1+2*z2)); 
   return Z;
 }
-float MadauFit(float a, float mdot, float medddot);
+Real MadauFit(Real a, Real mdot, Real medddot);

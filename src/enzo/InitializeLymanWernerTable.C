@@ -38,8 +38,8 @@ int InitializeLymanWernerTable()
   RadiationData.NumberOfLWRedshiftBins = 0;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     if (line[0] != '#') RadiationData.NumberOfLWRedshiftBins++;
-  RadiationData.LymanWerner_J21 = new float[RadiationData.NumberOfLWRedshiftBins];
-  RadiationData.LymanWerner_redshift = new float[RadiationData.NumberOfLWRedshiftBins];
+  RadiationData.LymanWerner_J21 = new Real[RadiationData.NumberOfLWRedshiftBins];
+  RadiationData.LymanWerner_redshift = new Real[RadiationData.NumberOfLWRedshiftBins];
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
     if (line[0] != '#')

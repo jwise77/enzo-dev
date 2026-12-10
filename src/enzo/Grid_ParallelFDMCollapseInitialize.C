@@ -45,7 +45,7 @@ void my_exit(int status);
 
 /********************* PROTOTYPES *********************/
 int ReadFile(const char *name, int Rank, int Dims[], int StartIndex[],
-       int EndIndex[], int BufferOffset[], float *buffer,
+       int EndIndex[], int BufferOffset[], Real *buffer,
        inits_type **tempbuffer, int Part, int Npart);
  
 int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
@@ -55,9 +55,9 @@ int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
 void ReadAttribute(hid_t dset_id, int *Attribute, const char *AttributeName, FILE *log_fptr, int io_log);
 int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 /*******************************************************/
@@ -67,7 +67,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
                                     char *FDMCollapseImPsiName,
                                     char *FDMCollapseAbsBdName,
                                     int FDMUseParticles,
-                                    float FDMParticleMeanDensity,
+                                    Real FDMParticleMeanDensity,
                                     int FDMCollapseSubgridsAreStatic,
                                     int TotalRefinement)
 {
@@ -202,7 +202,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
   if (io_log) fclose(log_fptr);
 
   /* Set various units. */
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
 
   FLOAT a, dadt;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 

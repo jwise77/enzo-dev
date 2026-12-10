@@ -330,7 +330,7 @@ int grid::WriteGridX(FILE *fptr, char *base_name, int grid_id)
  
       /* Allocate field and compute temperature. */
  
-      float *temperature = new float[size];
+      Real *temperature = new Real[size];
       if (this->ComputeTemperatureField(temperature) == FAIL) {
 	ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
       }

@@ -39,15 +39,15 @@
 
 #define MAX_TEMPERATURE 1e8
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-					int level, float &Radius, 
+					int level, Real &Radius, 
 					double &EjectaDensity, double &EjectaMetalDensity,
 					double &EjectaThermalEnergy);
 int RemoveParticles(LevelHierarchyEntry *LevelArray[], int level, int ID);
-FLOAT FindCrossSection(int type, float energy);
+FLOAT FindCrossSection(int type, Real energy);
 
 int StarParticleAddFeedback(TopGridData *MetaData, 
 			    LevelHierarchyEntry *LevelArray[], int level, 
@@ -58,7 +58,7 @@ int StarParticleAddFeedback(TopGridData *MetaData,
   bool MarkedSubgrids = false;
   bool SphereCheck;
   int l, SkipMassRemoval, SphereContained, SphereContainedNextLevel, dummy, count;
-  float influenceRadius, RootCellWidth, SNe_dt, dtForThisStar, MassLoss;
+  Real influenceRadius, RootCellWidth, SNe_dt, dtForThisStar, MassLoss;
   double EjectaThermalEnergy, EjectaDensity, EjectaMetalDensity;
   FLOAT Time;
   LevelHierarchyEntry *Temp;
@@ -81,7 +81,7 @@ int StarParticleAddFeedback(TopGridData *MetaData,
 
   /* Set the units. */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
@@ -204,11 +204,11 @@ int StarParticleAddFeedback(TopGridData *MetaData,
 	 sphere. */
 
       double Q_HI, sigma;
-      float deltaE;
+      Real deltaE;
 #ifdef TRANSFER
       int nbins;
       double Q[MAX_ENERGY_BINS];
-      float energies[MAX_ENERGY_BINS];
+      Real energies[MAX_ENERGY_BINS];
       if (RadiativeTransfer) {
 	cstar->ComputePhotonRates(TimeUnits, nbins, energies, Q);
 	sigma = (double) FindCrossSection(0, energies[0]);  // HI (cm^2)

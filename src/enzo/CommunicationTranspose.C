@@ -28,17 +28,17 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
  
-extern "C" void FORTRAN_NAME(copy3d)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,
                                    int *sstart1, int *sstart2, int *sstart3,
                                    int *dstart1, int *dstart2, int *dststart3);
-extern "C" void FORTRAN_NAME(copy3dft)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3dft)(Real *source, Real *dest,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,
                                    int *sstart1, int *sstart2, int *sstart3,
                                    int *dstart1, int *dstart2, int *dststart3);
-extern "C" void FORTRAN_NAME(copy3drt)(float *source, float *dest,
+extern "C" void FORTRAN_NAME(copy3drt)(Real *source, Real *dest,
                                    int *sdim1, int *sdim2, int *sdim3,
                                    int *ddim1, int *ddim2, int *ddim3,
                                    int *sstart1, int *sstart2, int *sstart3,
@@ -107,7 +107,7 @@ int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions
   /* Declarations. */
  
   int n, i, j, index, Zero[] = {0,0,0};
-  float *ReceiveBuffer, *SendBuffer;
+  Real *ReceiveBuffer, *SendBuffer;
  
   //  fprintf(stderr, "CT(%" ISYM"): start From=%" ISYM"  To=%" ISYM"\n", MyProcessorNumber,
   //	  NumberOfFromRegions, NumberOfToRegions);
@@ -143,7 +143,7 @@ int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions
     /* Allocate buffer and copy data into buffer. */
  
     ReceiveBuffer = NULL;
-    SendBuffer = new float[SendSize];
+    SendBuffer = new Real[SendSize];
  
     index = 0;
  
@@ -154,7 +154,7 @@ int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions
       j = Sends[i].Processor;
       if (FromRegion[j].Data == NULL) {
 	int ijk, rsize = FromRegion[j].RegionDim[0]*FromRegion[j].RegionDim[1]*FromRegion[j].RegionDim[2];
-	FromRegion[j].Data = new float[rsize]; // allocate FROM field if not already done
+	FromRegion[j].Data = new Real[rsize]; // allocate FROM field if not already done
 	for (ijk = 0; ijk < rsize; ijk++)
 	  FromRegion[j].Data[ijk] = 0;
       }
@@ -184,13 +184,13 @@ int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions
  
     if (n > 0) {
  
-      ReceiveBuffer = new float[ReceiveSize];
+      ReceiveBuffer = new Real[ReceiveSize];
  
 #ifdef USE_MPI
  
       MPI_Request RequestHandle;
       MPI_Status status;
-      MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
       MPI_Arg Count;
       MPI_Arg RecvCount;
       MPI_Arg Source;
@@ -252,7 +252,7 @@ int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions
 
       if (ToRegion[j].Data == NULL) {
 	int ijk, rsize = ToRegion[j].RegionDim[0]*ToRegion[j].RegionDim[1]*ToRegion[j].RegionDim[2];
-	ToRegion[j].Data = new float[rsize];
+	ToRegion[j].Data = new Real[rsize];
 	for (ijk = 0; ijk < rsize; ijk++)
 	  ToRegion[j].Data[ijk] = 0;
       }
@@ -315,7 +315,7 @@ int OptimizedUnigridCommunicationTranspose(
 {
  
   int n, i, j, index, Zero[] = {0,0,0};
-  float *ReceiveBuffer, *SendBuffer;
+  Real *ReceiveBuffer, *SendBuffer;
  
   int sends, receives;
   int SendSize, ReceiveSize;
@@ -615,7 +615,7 @@ int OptimizedUnigridCommunicationTranspose(
     /* Allocate buffer and copy data into buffer. */
  
     ReceiveBuffer = NULL;
-    SendBuffer = new float[SendSize];
+    SendBuffer = new Real[SendSize];
  
     index = 0;
  
@@ -653,13 +653,13 @@ int OptimizedUnigridCommunicationTranspose(
  
     if (n > 0) {
  
-      ReceiveBuffer = new float[ReceiveSize];
+      ReceiveBuffer = new Real[ReceiveSize];
  
 #ifdef USE_MPI
 
       MPI_Request RequestHandle; 
       MPI_Status Status;
-      MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
       MPI_Arg Count;
       MPI_Arg RecvCount;
       MPI_Arg Source;
@@ -721,7 +721,7 @@ int OptimizedUnigridCommunicationTranspose(
       j = Receives[i].Processor;
  
       if (ToRegion[j].Data == NULL)
-	ToRegion[j].Data = new float[ToRegion[j].RegionDim[0]*
+	ToRegion[j].Data = new Real[ToRegion[j].RegionDim[0]*
 	      ToRegion[j].RegionDim[1]*ToRegion[j].RegionDim[2]];
  
       if (TransposeOrder == TRANSPOSE_FORWARD)
@@ -784,7 +784,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
   /* Declarations. */
  
   int n, ni, i, ii, j, jj, index, Zero[] = {0,0,0};
-  float *ReceiveBuffer[PROCS_PER_LOOP], *SendBuffer[PROCS_PER_LOOP];
+  Real *ReceiveBuffer[PROCS_PER_LOOP], *SendBuffer[PROCS_PER_LOOP];
   bool ReceiveMode;
   int sends, receives, request;
   int SendSize, ReceiveSize;
@@ -793,7 +793,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
   MPI_Request RequestHandle[PROCS_PER_LOOP];
   MPI_Status ListOfStatuses[PROCS_PER_LOOP];
   MPI_Arg ListOfIndices[PROCS_PER_LOOP];
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
   MPI_Arg Count;
   MPI_Arg RecvCount;
   MPI_Arg Source;
@@ -903,7 +903,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
     /* Allocate buffer and copy data into buffer. */
  
     ReceiveBuffer[ni] = NULL;
-    SendBuffer[ni] = new float[SendSize];
+    SendBuffer[ni] = new Real[SendSize];
  
     index = 0;
  
@@ -920,7 +920,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
 	  FromRegion[j].RegionDim[2];
 
 	// allocate FROM field
-	FromRegion[j].Data = new float[rsize];
+	FromRegion[j].Data = new Real[rsize];
 	for (ijk = 0; ijk < rsize; ijk++)
 	  FromRegion[j].Data[ijk] = 0;
       }
@@ -950,7 +950,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
  
     if (n > 0) {
  
-      ReceiveBuffer[ni] = new float[ReceiveSize];
+      ReceiveBuffer[ni] = new Real[ReceiveSize];
  
       int ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
       int FromProc = (MyProcessorNumber - n + NumberOfProcessors) %
@@ -1059,7 +1059,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
 		rsize = ToRegion[j].RegionDim[0] * 
 		  ToRegion[j].RegionDim[1] * 
 		  ToRegion[j].RegionDim[2];
-		ToRegion[j].Data = new float[rsize];
+		ToRegion[j].Data = new Real[rsize];
 		for (ijk = 0; ijk < rsize; ijk++)
 		  ToRegion[j].Data[ijk] = 0;
 	      }

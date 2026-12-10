@@ -31,12 +31,12 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-			     int level, float &BondiRadius, float &density,
-			     float &RecalibrateAccretingMassRatio);
+			     int level, Real &BondiRadius, Real &density,
+			     Real &RecalibrateAccretingMassRatio);
 
 int StarParticleAccretion(TopGridData *MetaData, 
 			  LevelHierarchyEntry *LevelArray[], int level, 
@@ -54,7 +54,7 @@ int StarParticleAccretion(TopGridData *MetaData,
 
   Star *ThisStar;
   FLOAT Time;
-  float BondiRadius = 0.0, density = 0.0, RecalibrateAccretingMassRatio = 1.0;
+  Real BondiRadius = 0.0, density = 0.0, RecalibrateAccretingMassRatio = 1.0;
   LevelHierarchyEntry *Temp;
 
   Temp = LevelArray[level];
@@ -62,7 +62,7 @@ int StarParticleAccretion(TopGridData *MetaData,
 
   /* Set the units. */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);

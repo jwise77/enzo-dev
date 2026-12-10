@@ -46,9 +46,9 @@
 #undef DEFINE_STORAGE
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
  
 int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			 TopGridData &MetaData)
@@ -95,7 +95,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   FLOAT RadiatingShockSubgridLeft, RadiatingShockSubgridRight;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT RadiatingShockCenterPosition[MAX_DIMENSION];
-  float ZeroBField[3] = {0.0, 0.0, 0.0};
+  Real ZeroBField[3] = {0.0, 0.0, 0.0};
 
   /* local declarations */
  
@@ -119,21 +119,21 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   for(i=0; i<MAX_DIMENSION; i++)
     RadiatingShockCenterPosition[i] = 0.5;  // right in the middle of the box
 
-  float RadiatingShockVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
-  float RadiatingShockPressure      = 1e-5;
-  float RadiatingShockInnerDensity             = 1.0;
-  float RadiatingShockOuterDensity             = 1.0;
-  float RadiatingShockEnergy        = 1.0;
+  Real RadiatingShockVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
+  Real RadiatingShockPressure      = 1e-5;
+  Real RadiatingShockInnerDensity             = 1.0;
+  Real RadiatingShockOuterDensity             = 1.0;
+  Real RadiatingShockEnergy        = 1.0;
   int RadiatingShockUseDensityFluctuations = 0;
   int RadiatingShockRandomSeed = 123456789;
-  float RadiatingShockDensityFluctuationLevel = 0.1;
+  Real RadiatingShockDensityFluctuationLevel = 0.1;
   int RadiatingShockInitializeWithKE = 0;
   int RadiatingShockUseSedovProfile = 0;
   FLOAT RadiatingShockSedovBlastRadius = 0.05;
-  float RadiatingShockKineticEnergyFraction = 0.0;
+  Real RadiatingShockKineticEnergyFraction = 0.0;
 
   FLOAT RadiatingShockSpreadOverNumZones = 3.5;
-  float dx = (DomainRightEdge[0] - DomainLeftEdge[0])/
+  Real dx = (DomainRightEdge[0] - DomainLeftEdge[0])/
     MetaData.TopGridDims[0];
  
   /* set no subgrids by default. */
@@ -274,7 +274,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
      In 2D it is stable for RadiatingShockEnergy <= 0.025 (tested with uniform grid 200^2).
   */
  
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   double MassUnits=1;
 
@@ -295,7 +295,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     // converts this to ergs per gram in code units
     RadiatingShockEnergyDouble /= (double(DensityUnits) * POW(double(LengthUnits),5.0) * POW(double(TimeUnits),-2.0) );
   
-    RadiatingShockEnergy = float(RadiatingShockEnergyDouble);
+    RadiatingShockEnergy = Real(RadiatingShockEnergyDouble);
 
   } else {
     enzo::print("using sedov profile: using RadiatingShockEnergy alone!\n");
@@ -305,7 +305,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   if(debug)
     enzo::print("RadiatingShockInitialize:  RadiatingShockEnergy is {:e} in code units\n", RadiatingShockEnergy);
 
-  float numberInjectionCells = 0;
+  Real numberInjectionCells = 0;
   double InjectionMass2Density_scaleFactor;
 
   // If injecting a mass of gas into the center, 
@@ -333,7 +333,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     // ignore D mass
     RadiatingShockInnerDensity = (TestProblemData.InitialHydrogenMass + 
 				  TestProblemData.InitialHeliumMass) * 
-      float(InjectionMass2Density_scaleFactor);
+      Real(InjectionMass2Density_scaleFactor);
     enzo::print(stderr, "Setting inner density to {:e}.\n", RadiatingShockInnerDensity);
 
     // Adjust H mass fraction
@@ -357,13 +357,13 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   // BWO: modified to include the idea that the inner region might have more gas
-  float RadiatingShockInnerPressure = 3.0*(Gamma-1.0)*RadiatingShockEnergy*RadiatingShockInnerDensity/
+  Real RadiatingShockInnerPressure = 3.0*(Gamma-1.0)*RadiatingShockEnergy*RadiatingShockInnerDensity/
                                   (MetaData.TopGridRank + 1.0)/
                                   POW(dr,MetaData.TopGridRank)/pi;
  
   /* Check the self-similarity condition: p2/p1 >> (gamma+1)/(gamma-1). */
  
-  float pjump = RadiatingShockInnerPressure/RadiatingShockPressure;
+  Real pjump = RadiatingShockInnerPressure/RadiatingShockPressure;
   if ( pjump < 10.*(Gamma+1)/(Gamma-1) )
     enzo::print("SBI: WARNING! No self-similarity. Pressure jump {:f}.\n", pjump);
  
@@ -381,7 +381,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* calculate kinetic energy quantities (if we're initializing with a sawtooth) 
      this is similar to what we do above, for 2D (cylindrical) and 3D(spherical) */
-  float RadiatingShockRhoZero, RadiatingShockVelocityZero,  MassZero;
+  Real RadiatingShockRhoZero, RadiatingShockVelocityZero,  MassZero;
 
   RadiatingShockRhoZero = RadiatingShockVelocityZero =  MassZero = 0.0;
 
@@ -448,7 +448,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       NumberOfSubgridZones[dim] =
 	nint((RadiatingShockSubgridRight - RadiatingShockSubgridLeft)/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	      float(MetaData.TopGridDims[dim])))
+	      Real(MetaData.TopGridDims[dim])))
         *int(POW(RefineBy, lev + 1));
  
     if (debug)

@@ -35,12 +35,12 @@
 #define THRESHOLD_DENSITY_DB36 1e14
 #define THRESHOLD_DENSITY_DB37 5e14
 #define sigma_unit  2.08854e-4  //convert Msolar pc^-2 -> cm^-2
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	       float *VelocityUnits, FLOAT Time);
-static double CalculateH2IICrossSection(float Energy);
-static double CalculateIRCrossSection(float Energy);
-static double JeansLength(float T, float dens, float density_units);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	       Real *VelocityUnits, FLOAT Time);
+static double CalculateH2IICrossSection(Real Energy);
+static double CalculateIRCrossSection(Real Energy);
+static double JeansLength(Real T, Real dens, Real density_units);
 int grid::AddH2DissociationFromSources(Star *AllStars)
 {
 
@@ -48,7 +48,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
   FLOAT DomainWidth[MAX_DIMENSION];
   FLOAT *ddr2[MAX_DIMENSION];
   double Luminosity[MAX_ENERGY_BINS];
-  float energies[MAX_ENERGY_BINS], kdiss_r2;
+  Real energies[MAX_ENERGY_BINS], kdiss_r2;
   int dim, i, j, k, index, nbins;
   int ActiveDims[MAX_DIMENSION];
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
@@ -99,7 +99,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 
   /* If using cosmology, get units. */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, PhotonTime);
@@ -118,8 +118,8 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
   // where the gas is fully molecular.  If the solver still breaks,
   // then this parameter can be safely increased to ~100 AU or turning
   // on H2 self-shielding with RadiationShield = 2.
-  float dilutionRadius = 4.848e-6 * pc_cm / (double) LengthUnits;  // 1 AU
-  float dilRadius2 = dilutionRadius * dilutionRadius;
+  Real dilutionRadius = 4.848e-6 * pc_cm / (double) LengthUnits;  // 1 AU
+  Real dilRadius2 = dilutionRadius * dilutionRadius;
 
   // Convert from #/s to RT units
   double LConv = (double) TimeUnits / pow(LengthUnits,3);
@@ -135,7 +135,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	  PhotonTime > RS->CreationTime + RS->LifeTime)
 	continue;
        for(int ebin = 0; ebin < RS->EnergyBins; ebin++) {
-	float IRSED = 0.0, LWSED = 0.0;
+	Real IRSED = 0.0, LWSED = 0.0;
 	double LWLuminosity = 0.0, IRLuminosity = 0.0, H2IILuminosity = 0.0;
 	double HMSigma = 0.0, H2IISigma = 0.0;
 	if(RS->Energy[ebin] < 11.2) {
@@ -179,9 +179,9 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	int TemperatureField = 0;
 	/* Pre-compute some quantities to speed things up */
 	TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
-	kdiss_r2 = (float) (LWLuminosity * H2ISigma / (4.0 * pi));
-	kph_hm = (float) (IRLuminosity * HMSigma / (4.0 * pi));
-	kdiss_H2II = (float) (H2IILuminosity * H2IISigma / (4.0 * pi));
+	kdiss_r2 = (Real) (LWLuminosity * H2ISigma / (4.0 * pi));
+	kph_hm = (Real) (IRLuminosity * HMSigma / (4.0 * pi));
+	kdiss_H2II = (Real) (H2IILuminosity * H2IISigma / (4.0 * pi));
 	for (k = 0; k < ActiveDims[2]; k++) {
 	  for (j = 0; j < ActiveDims[1]; j++) {
 	    radius2_yz = ddr2[1][j] + ddr2[2][k];
@@ -272,7 +272,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 
       double radius2, radius2_yz;
 
-      kdiss_r2 = (float) (LWLuminosity * H2ISigma / (4.0 * pi));
+      kdiss_r2 = (Real) (LWLuminosity * H2ISigma / (4.0 * pi));
 
       for (k = 0; k < ActiveDims[2]; k++) {
 	for (j = 0; j < ActiveDims[1]; j++) {
@@ -300,7 +300,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	  PhotonTime > RS->CreationTime + RS->LifeTime)
 	continue;
       for(int ebin = 0; ebin < RS->EnergyBins; ebin++) {
-	float IRSED = 0.0, LWSED = 0.0;
+	Real IRSED = 0.0, LWSED = 0.0;
 	double LWLuminosity = 0.0, IRLuminosity = 0.0, H2IILuminosity = 0.0;
 	double HMSigma = 0.0, H2IISigma = 0.0;
 	if(RS->Energy[ebin] < 11.2) {
@@ -342,9 +342,9 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	int TemperatureField = 0;
 	/* Pre-compute some quantities to speed things up */
 	TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
-	kdiss_r2 = (float) (LWLuminosity * H2ISigma / (4.0 * pi));
-	kph_hm = (float) (IRLuminosity * HMSigma / (4.0 * pi));
-	kdiss_H2II = (float) (H2IILuminosity * H2IISigma / (4.0 * pi));
+	kdiss_r2 = (Real) (LWLuminosity * H2ISigma / (4.0 * pi));
+	kph_hm = (Real) (IRLuminosity * HMSigma / (4.0 * pi));
+	kdiss_H2II = (Real) (H2IILuminosity * H2IISigma / (4.0 * pi));
 	for (k = 0; k < ActiveDims[2]; k++) {
 	  for (j = 0; j < ActiveDims[1]; j++) {
 	    radius2_yz = ddr2[1][j] + ddr2[2][k];
@@ -405,19 +405,19 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
   
 }
 
-static double CalculateH2IICrossSection(float Energy)
+static double CalculateH2IICrossSection(Real Energy)
 {
-  float X = 0.0;  
-  float a = 3.35485518, b = 0.93891875, c = -0.01176537;
+  Real X = 0.0;  
+  Real a = 3.35485518, b = 0.93891875, c = -0.01176537;
   /* Fit created from Stancil et al. 1994 */
   X = log(Energy/8.0);
   return a*pow(10.0, -b*X*X)*exp(-c*X) * 1e-18;
 
 }
-static double CalculateIRCrossSection(float Energy)
+static double CalculateIRCrossSection(Real Energy)
 {
-  float X = 0.0;
-  float A = 3.486e-16;
+  Real X = 0.0;
+  Real A = 3.486e-16;
   /* Fit taken from Tegmark et al. (1997) */
   X = Energy / 0.74;
   return (A*pow((X - 1), 1.5)/pow(X, 3.11));
@@ -427,9 +427,9 @@ static double CalculateIRCrossSection(float Energy)
  * Calculate the Jeans Length of a gas cell and return in cgs 
 */
 
-static double JeansLength(float T, float dens, float density_units)
+static double JeansLength(Real T, Real dens, Real density_units)
 {
-  float jeans_length = 0.0;
+  Real jeans_length = 0.0;
 
   jeans_length = 15*kboltz*T/(4.0*pi*GravConst*mh*dens*density_units);
   return sqrt(jeans_length);

@@ -26,7 +26,7 @@ void my_exit(int exit_status);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 void FlagLevel( HierarchyEntry *Grid, HierarchyEntry ***GridArray, int *dx,
-		float cell_width );
+		Real cell_width );
 
 AnalysisBaseClass::AnalysisBaseClass( TopGridData *metadata,
 			    HierarchyEntry *topgrid,
@@ -270,7 +270,7 @@ void AnalysisBaseClass::InitializeFastFind(){
   HierarchyEntry *this_grid, *next_level;
   
   FastFindDeltaN = new int[MAX_DIMENSION];
-  FastFindCellWidth = new float[MAX_DIMENSION];
+  FastFindCellWidth = new Real[MAX_DIMENSION];
   
   // hard coded to 16 for unigrid case
   
@@ -281,7 +281,7 @@ void AnalysisBaseClass::InitializeFastFind(){
       FastFindDeltaN[i] = 16;
     }else{
       num_cells*= MetaData->TopGridDims[i];
-      FastFindCellWidth[i] = (DomainRightEdge[i] - DomainLeftEdge[i])/((float)(MetaData->TopGridDims[i]));
+      FastFindCellWidth[i] = (DomainRightEdge[i] - DomainLeftEdge[i])/((Real)(MetaData->TopGridDims[i]));
       FastFindDeltaN[i] = MetaData->TopGridDims[i];
     }
   }
@@ -312,7 +312,7 @@ void AnalysisBaseClass::InitializeFastFind(){
 }
 
 
-HierarchyEntry *AnalysisBaseClass::ContainingGrid( HierarchyEntry *Grid, float *point){
+HierarchyEntry *AnalysisBaseClass::ContainingGrid( HierarchyEntry *Grid, Real *point){
 
   while( Grid != NULL ){
     if( Grid->GridData->PointInGrid( point ))
@@ -323,7 +323,7 @@ HierarchyEntry *AnalysisBaseClass::ContainingGrid( HierarchyEntry *Grid, float *
   return Grid;
 }
 
-HierarchyEntry *AnalysisBaseClass::FindGrid(float *point){
+HierarchyEntry *AnalysisBaseClass::FindGrid(Real *point){
 
   HierarchyEntry *NextGrid;
   // Find level 0 parent or exit
@@ -344,7 +344,7 @@ HierarchyEntry *AnalysisBaseClass::FindGrid(float *point){
 }
 
 
-HierarchyEntry *AnalysisBaseClass::FastFindGrid(float *point){
+HierarchyEntry *AnalysisBaseClass::FastFindGrid(Real *point){
 
   int i, i_l[MAX_DIMENSION];
   HierarchyEntry *NextGrid;
@@ -354,7 +354,7 @@ HierarchyEntry *AnalysisBaseClass::FastFindGrid(float *point){
     InitializeFastFind();
 
   for(i=0; i < MAX_DIMENSION; i++){
-    i_l[i] = int((point[i] - DomainLeftEdge[i])/((float)(FastFindCellWidth[i])));
+    i_l[i] = int((point[i] - DomainLeftEdge[i])/((Real)(FastFindCellWidth[i])));
   }
 
   Grid = FastFindGridArray[i_l[0] + i_l[1]*FastFindDeltaN[0] +

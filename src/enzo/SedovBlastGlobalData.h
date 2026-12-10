@@ -29,17 +29,17 @@ SEDEXTERN int SedovBlastType;
 /* Density and total energy in the ambient medium. */
 
 SEDEXTERN int   SedovBlastFullBox;
-SEDEXTERN float SedovBlastDensity;
-SEDEXTERN float SedovBlastTotalEnergy;
-SEDEXTERN float SedovBlastInputEnergy;
+SEDEXTERN Real SedovBlastDensity;
+SEDEXTERN Real SedovBlastTotalEnergy;
+SEDEXTERN Real SedovBlastInputEnergy;
 
 /* Density and total energy in the "inner" state. */
 
-SEDEXTERN float SedovBlastInnerTotalEnergy;
+SEDEXTERN Real SedovBlastInnerTotalEnergy;
 
 /* Radius in cell lengths (on finest level) that energy is 
    injected into (type 0 and 2) and 
    the total number of cells this equates to. */
  
-SEDEXTERN float SedovBlastEnergyZones;
+SEDEXTERN Real SedovBlastEnergyZones;
 SEDEXTERN int SedovBlastEnergyZonesUsed;

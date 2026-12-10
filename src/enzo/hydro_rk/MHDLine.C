@@ -19,29 +19,29 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-int HLL_PLM_MHD(float **prim, float **priml, float **primr,
-		float **species, float **colors,  float **FluxLine, int ActiveSize,
+int HLL_PLM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 		char direc, int jj, int kk);
-int LLF_PLM_MHD(float **prim, float **priml, float **primr,
-		float **species, float **colors,  float **FluxLine, int ActiveSize,
+int LLF_PLM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 		char direc, int jj, int kk);
-int HLL_PPM_MHD(float **prim, float **priml, float **primr,
-		float **species, float **colors,  float **FluxLine, int ActiveSize,
+int HLL_PPM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 		char direc, int jj, int kk);
-int HLLD_Zero_MHD(float **prim, float **priml, float **primr,
-		float **species, float **colors,  float **FluxLine, int ActiveSize,
+int HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 		char direc, int jj, int kk);
-int HLLD_PLM_MHD(float **prim, float **priml, float **primr,
-		float **species, float **colors,  float **FluxLine, int ActiveSize,
+int HLLD_PLM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
 		char direc, int jj, int kk);
-int LLF_Zero_MHD(float **prim, float **priml, float **primr,
-                 float **species, float **colors,  float **FluxLine, int ActiveSize,
+int LLF_Zero_MHD(Real **prim, Real **priml, Real **primr,
+                 Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
                  char direc, int ij, int ik);
 double ReturnWallTime();
 
-int MHDLine(float **Prim, float **priml, float **primr,
-	    float **species, float **colors, float **FluxLine, int ActiveSize,
-	    float dtdx, char direc, int jj, int kk, int fallback)
+int MHDLine(Real **Prim, Real **priml, Real **primr,
+	    Real **species, Real **colors, Real **FluxLine, int ActiveSize,
+	    Real dtdx, char direc, int jj, int kk, int fallback)
 {
 
   if (fallback > 0) {

@@ -93,8 +93,8 @@ Code flow:
 */
 
 //in MHD_ObliqueRoutines.C
-void RotateVector( float * Vector, float * Normal);
-int SetupNormal(float Normal[], float MHDBlastCenter[3], TopGridData & MetaData);
+void RotateVector( Real * Vector, Real * Normal);
+int SetupNormal(Real Normal[], Real MHDBlastCenter[3], TopGridData & MetaData);
 
 int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 		       TopGridData &MetaData, ExternalBoundary &Exterior)
@@ -126,32 +126,32 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   int GasFlag = 0, Pflag=0, TotalFlag=0;
   int RefineOnStartup = FALSE;
   int UseMetal = FALSE, metal_ret=0;
-  float MetalOffsetInX = 0;
+  Real MetalOffsetInX = 0;
 
-  float DensityA = 1.0666,
+  Real DensityA = 1.0666,
     DensityB = 1.0,
     GasEnergyA = 3.666,
     GasEnergyB = 1000.666,
     TotalEnergyA = 1.0,
     TotalEnergyB = 1.0;
 
-  float MetalDensityA = 0.0, MetalDensityB=0.0;
-  float VelocityA[3] = {0.666, 0.666, 0.666};
-  float VelocityB[3] = {0.3666, 0.3666, 0.3666};
-  float BA[3]  = {0.5, 0.0, 0.0};
-  float BB[3]  = {0.5, 0.0, 0.0};
-  float Radius = 4.0;
+  Real MetalDensityA = 0.0, MetalDensityB=0.0;
+  Real VelocityA[3] = {0.666, 0.666, 0.666};
+  Real VelocityB[3] = {0.3666, 0.3666, 0.3666};
+  Real BA[3]  = {0.5, 0.0, 0.0};
+  Real BB[3]  = {0.5, 0.0, 0.0};
+  Real Radius = 4.0;
   int InitStyle = 0, PerturbMethod = -1;
-  float MHDBlastCenter[3] = {0.5,0.5,0.5};
-  float PerturbAmplitude = 0.0;
-  float PerturbWavelength[3] = {0.0, 0.0, 0.0};
+  Real MHDBlastCenter[3] = {0.5,0.5,0.5};
+  Real PerturbAmplitude = 0.0;
+  Real PerturbWavelength[3] = {0.0, 0.0, 0.0};
 
   FLOAT MHDBlastSubgridLeft[3]  = {DomainLeftEdge[0] ,DomainLeftEdge[1] ,DomainLeftEdge[2]};
   FLOAT MHDBlastSubgridRight[3] = {DomainRightEdge[0],DomainRightEdge[1],DomainRightEdge[2]};
   
   //Obsolete variable names.
-  float Pressure0 = 1.0, Pressure1 = 1.0;
-  float Energy0 = TotalEnergyA, Energy1 = TotalEnergyB;
+  Real Pressure0 = 1.0, Pressure1 = 1.0;
+  Real Energy0 = TotalEnergyA, Energy1 = TotalEnergyB;
     
   //
   // Read Parameter File.

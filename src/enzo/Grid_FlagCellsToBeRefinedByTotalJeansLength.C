@@ -29,13 +29,13 @@
 
 /* function prototypes */
  
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
 int FindField(int f, int farray[], int n);
  
-extern "C" void FORTRAN_NAME(smooth2)(float *source, float *dest, int *ndim,
+extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim,
 				      int *sdim1, int *sdim2, int *sdim3);
 
 int grid::FlagCellsToBeRefinedByTotalJeansLength()
@@ -62,9 +62,9 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
  
   /* Compute the temperature field. */
  
-  float *temperature = NULL;
+  Real *temperature = NULL;
   if (ProblemType != 60 && ProblemType != 61 && EOSType == 0) { //AK
-    temperature = new float[size];
+    temperature = new Real[size];
     if (JeansRefinementColdTemperature > 0.0) {
       for (i = 0; i < size; i++)
 	temperature[i] = JeansRefinementColdTemperature;
@@ -86,8 +86,8 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
 
 
   // set up temporary array to hold maximal relevant densities as computed from acceleration gradients
-  float *MaxDensity = NULL;
-  MaxDensity = new float[size];
+  Real *MaxDensity = NULL;
+  MaxDensity = new Real[size];
   for (i=0;i<size;i++) {
     MaxDensity[i] = BaryonField[DensNum][i];
     BaryonField[NumberOfBaryonFields-1][i]  = MaxDensity[i];
@@ -95,15 +95,15 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
   
   FLOAT CellWidthSquared = CellWidth[0][0]*CellWidth[0][0];
   int j, jj, k, index;
-  float rhox, rhoy, rhoz, rhoxy, rhoxz, rhoyz;
+  Real rhox, rhoy, rhoz, rhoxy, rhoxz, rhoyz;
 
   if ((GPotNum = FindField(GravPotential, FieldType, NumberOfBaryonFields)) < 0) {
     ENZO_FAIL("Cannot find Gravitational Potential. Set WritePotential = 1 ... hack");
   };
   
   // make a copy
-  float *Phi = NULL;
-  Phi = new float[size];
+  Real *Phi = NULL;
+  Phi = new Real[size];
   for (i=0;i<size;i++) 
     Phi[i] = BaryonField[GPotNum][i];
   //    Phi[i] = BaryonField[GPotNum][i];
@@ -179,7 +179,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
   
   /* Get density units. */
  
-  float DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
     TemperatureUnits=1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -199,7 +199,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
 
   if (EOSType > 0)
     {
-      float cs = 0.0, dpdrho = 0.0, dpde = 0.0, eint = 0.0, h = 0.0,
+      Real cs = 0.0, dpdrho = 0.0, dpde = 0.0, eint = 0.0, h = 0.0,
 	rho = 1.0, p = 1.0;
       EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1) ;
       JLSquared = cs*cs*pi/GravConst/DensityUnits*VelocityUnits*VelocityUnits/LengthUnits/LengthUnits; // TA

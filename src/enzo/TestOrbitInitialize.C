@@ -57,15 +57,15 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   int   TestOrbitNumberOfParticles = 1;    // number of test particles
   FLOAT TestOrbitRadius            = 0.2;  
-  float TestOrbitCentralMass       = 1.0;
-  float TestOrbitTestMass          = 1.0e-6;
+  Real TestOrbitCentralMass       = 1.0;
+  Real TestOrbitTestMass          = 1.0e-6;
   int   TestOrbitUseBaryons        = FALSE; // not on by default
 
   // Quantities for the baryon field if we turn it on (necessary for the potential)
-  float TestOrbitBackgroundVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
-  float TestOrbitBackgroundDensity;
-  float TestOrbitBackgroundEnergy = 1.0;
-  float ZeroBField[3] = {0.0, 0.0, 0.0};
+  Real TestOrbitBackgroundVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
+  Real TestOrbitBackgroundDensity;
+  Real TestOrbitBackgroundEnergy = 1.0;
+  Real ZeroBField[3] = {0.0, 0.0, 0.0};
 
   /* The test orbit background density needs to be small, otherwise bad things will 
      happen to the orbit.  The reason for this is that the test orbit requires 

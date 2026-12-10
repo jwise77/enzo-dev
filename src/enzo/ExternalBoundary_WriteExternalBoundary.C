@@ -42,10 +42,10 @@ void my_exit(int status);
 // function prototypes
  
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
  
 int READ_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
-int READ_BV(float         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
+int READ_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
  
  
  
@@ -86,7 +86,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
 
 #ifdef OOC_BOUNDARY
   boundary_type *bt_buffer;
-  float *bv_buffer;
+  Real *bv_buffer;
 
   int face;
   int slabsize;
@@ -389,7 +389,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
 
 #ifdef OOC_BOUNDARY
         bt_buffer = new boundary_type[size];
-        bv_buffer = new float[size];
+        bv_buffer = new Real[size];
 #endif
  
 	for (field = 0; field < NumberOfBaryonFields; field++)

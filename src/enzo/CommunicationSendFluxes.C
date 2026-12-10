@@ -60,7 +60,7 @@ int CommunicationSendFluxes(fluxes *Fluxes, int ToProc, int NumberOfFields,
   }
  
   TotalSize *= NumberOfFields;
-  float *buffer = new float[TotalSize];
+  Real *buffer = new Real[TotalSize];
  
   /* Pack buffer. */
  
@@ -77,7 +77,7 @@ int CommunicationSendFluxes(fluxes *Fluxes, int ToProc, int NumberOfFields,
  
 #ifdef USE_MPI
  
-  MPI_Datatype DataType = (sizeof(float) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
  
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();

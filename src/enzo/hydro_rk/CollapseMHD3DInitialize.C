@@ -28,14 +28,14 @@
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
 
-void WriteListOfFloats(FILE *fptr, int N, float floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 
 int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, 
 			    HierarchyEntry &TopGrid, TopGridData &MetaData,
@@ -76,11 +76,11 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
   int n_sphere = 1;
   int RefineAtStart   = TRUE;
   int UseParticles    = FALSE;
-  float MediumDensity = 1.0, 
+  Real MediumDensity = 1.0, 
     MediumPressure = 1.0;
-  float MediumTemperature = FLOAT_UNDEFINED;
+  Real MediumTemperature = FLOAT_UNDEFINED;
   int   SphereType[MAX_SPHERES];
-  float SphereDensity[MAX_SPHERES],
+  Real SphereDensity[MAX_SPHERES],
     SpherePressure[MAX_SPHERES],
     SphereSoundVelocity[MAX_SPHERES],
     SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
@@ -95,8 +95,8 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
   FLOAT SphereRadius[MAX_SPHERES],
     SphereCoreRadius[MAX_SPHERES],
     SpherePosition[MAX_SPHERES][MAX_DIMENSION];
-  float Bnaught = 0.0;
-  float theta_B = 0.0;
+  Real Bnaught = 0.0;
+  Real theta_B = 0.0;
   int Bdirection = 2;
 
   for (sphere = 0; sphere < MAX_SPHERES; sphere++) {
@@ -158,7 +158,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
 
   } // end input from parameter file
   
-  float rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, presu = 1.0, bfieldu = 1.0;
+  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, presu = 1.0, bfieldu = 1.0;
   if (UsePhysicalUnit) {
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, MetaData.Time);
     presu = rhou*lenu*lenu/tu/tu;
@@ -191,8 +191,8 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
 
   MediumDensity /= rhou;
   if (MediumTemperature > 0) {
-    float MediumEnergy;
-    float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+    Real MediumEnergy;
+    Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
       VelocityUnits;
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
 	     &VelocityUnits, MetaData.Time);
@@ -239,7 +239,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
     // Compute Velocity Normalization
     double v_rms  = 0;
     double Volume = 0;
-    Eflt fac = 1;
+    Real fac = 1;
     
     if (SphereTurbulence[0] > 0.) {
       CurrentGrid = &TopGrid;
@@ -280,7 +280,7 @@ int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr,
       MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
       for (int dim = 0; dim < MetaData.TopGridRank; dim++)
 	MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	  float(MetaData.TopGridDims[dim]);
+	  Real(MetaData.TopGridDims[dim]);
     }
 
     /* If requested, refine the grid to the desired level. */

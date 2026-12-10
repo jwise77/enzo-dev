@@ -37,31 +37,31 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionTimestep(FLOAT time, float *dtExpansion);
+int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 extern "C" void PFORTRAN_NAME(calc_dt)(
                   int *rank, int *idim, int *jdim, int *kdim,
                   int *i1, int *i2, int *j1, int *j2, int *k1, int *k2,
-			     hydro_method *ihydro, float *C2,
-                  FLOAT *dx, FLOAT *dy, FLOAT *dz, float *vgx, float *vgy,
-                             float *vgz, float *gamma, int *ipfree, float *aye,
-                  float *d, float *p, float *u, float *v, float *w,
-			     float *dt, float *dtviscous);
+			     hydro_method *ihydro, Real *C2,
+                  FLOAT *dx, FLOAT *dy, FLOAT *dz, Real *vgx, Real *vgy,
+                             Real *vgz, Real *gamma, int *ipfree, Real *aye,
+                  Real *d, Real *p, Real *u, Real *v, Real *w,
+			     Real *dt, Real *dtviscous);
  
 extern "C" void
-FORTRAN_NAME(mhd_dt)(float *bxc, float *byc, float *bzc,
-                     float *vx, float *vy, float *vz,
-                     float *d, float *p, float *gamma, float *dt,
+FORTRAN_NAME(mhd_dt)(Real *bxc, Real *byc, Real *bzc,
+                     Real *vx, Real *vy, Real *vz,
+                     Real *d, Real *p, Real *gamma, Real *dt,
                      FLOAT *dx, FLOAT *dy, FLOAT *dz,
                      int *idim, int *jdim, int *kdim, int * rank,
                      int *i1, int *i2,
                      int *j1, int *j2,
-                     int *k1, int *k2, float* eng);
+                     int *k1, int *k2, Real* eng);
  
-float grid::ComputeTimeStep()
+Real grid::ComputeTimeStep()
 {
  
   /* Return if this doesn't concern us. */
@@ -73,21 +73,21 @@ float grid::ComputeTimeStep()
  
   /* initialize */
  
-  float dt, dtTemp;
-  float dtBaryons      = huge_number;
-  float dtViscous      = huge_number;
-  float dtParticles    = huge_number;
-  float dtExpansion    = huge_number;
-  float dtAcceleration = huge_number;
-  float dtMHD          = huge_number;
-  float dtConduction   = huge_number;
-  float dtCR           = huge_number;
-  float dtGasDrag      = huge_number;
-  float dtCooling      = huge_number;
+  Real dt, dtTemp;
+  Real dtBaryons      = huge_number;
+  Real dtViscous      = huge_number;
+  Real dtParticles    = huge_number;
+  Real dtExpansion    = huge_number;
+  Real dtAcceleration = huge_number;
+  Real dtMHD          = huge_number;
+  Real dtConduction   = huge_number;
+  Real dtCR           = huge_number;
+  Real dtGasDrag      = huge_number;
+  Real dtCooling      = huge_number;
   int dim, i, j, k, index;
-  float dtQuantum        = huge_number;  //FDM
+  Real dtQuantum        = huge_number;  //FDM
 
-  float TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
@@ -106,7 +106,7 @@ float grid::ComputeTimeStep()
   FLOAT a = 1, dadt;
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
-  float afloat = float(a);
+  Real afloat = Real(a);
  
   /* 1) Compute Courant condition for baryons. */
  
@@ -121,7 +121,7 @@ float grid::ComputeTimeStep()
 
     /* For one-zone free-fall test, just compute free-fall time. */
     if (ProblemType == 63) {
-      float *force_factor = new float[size];
+      Real *force_factor = new Real[size];
       if (this->ComputeOneZoneCollapseFactor(force_factor) == FAIL) {
 	ENZO_FAIL("Error in ComputeOneZoneCollapseFactor.\n");
       }
@@ -148,7 +148,7 @@ float grid::ComputeTimeStep()
  
     /* Compute the pressure. */
  
-    float *pressure_field = new float[size];
+    Real *pressure_field = new Real[size];
     this->ComputePressure(Time, pressure_field,0,1); // Note: Force use of CRs to get sound speed correct
  
 #ifdef UNUSED
@@ -224,8 +224,8 @@ float grid::ComputeTimeStep()
     FLOAT dxinv = 1.0 / CellWidth[0][0]/a;
     FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0]/a : 0.0;
     FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0]/a : 0.0;
-    float dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
-    float rho, p, vx, vy, vz, v2, eint, etot, h, cs, dpdrho, dpde,
+    Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
+    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, dpdrho, dpde,
       v_signal_x, v_signal_y, v_signal_z;
     int n = 0;
     for (k = 0; k < GridDimension[2]; k++) {
@@ -288,11 +288,11 @@ float grid::ComputeTimeStep()
     FLOAT dxinv = 1.0 / CellWidth[0][0]/a;
     FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0]/a : 0.0;
     FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0]/a : 0.0;
-    float dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
-    float rho, p, vx, vy, vz, v2, eint, etot, h, cs, cs2, dpdrho, dpde,
+    Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
+    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, cs2, dpdrho, dpde,
       v_signal_x, v_signal_y, v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
     int n = 0;
-    float v_dt;
+    Real v_dt;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
 	for (i = 0; i < GridDimension[0]; i++, n++) {
@@ -378,7 +378,7 @@ float grid::ComputeTimeStep()
     /* Compute dt constraint from particle velocities. */
  
     for (dim = 0; dim < GridRank; dim++) {
-      float dCell = CellWidth[dim][0]*a;
+      Real dCell = CellWidth[dim][0]*a;
       for (i = 0; i < NumberOfParticles; i++) {
         dtTemp = dCell/max(fabs(ParticleVelocity[dim][i]), tiny_number);
 	dtParticles = min(dtParticles, dtTemp);
@@ -424,7 +424,7 @@ float grid::ComputeTimeStep()
     if (this->ComputeConductionTimeStep(dtConduction) == FAIL) 
       ENZO_FAIL("Error in ComputeConductionTimeStep.\n");
 
-    dtConduction *= float(NumberOfGhostZones);     // for subcycling 
+    dtConduction *= Real(NumberOfGhostZones);     // for subcycling 
   }
   
   /* 6) Calculate minimum dt due to CR diffusion */
@@ -444,7 +444,7 @@ float grid::ComputeTimeStep()
     }
     dtCR *= CRCourantSafetyNumber;
     if (CRDiffusion == 1)
-      dtCR *= float(NumberOfGhostZones); // for subcycling
+      dtCR *= Real(NumberOfGhostZones); // for subcycling
   }
 
   /* 7) GasDrag time step */
@@ -456,7 +456,7 @@ float grid::ComputeTimeStep()
   /* Cooling time */
   
   if (UseCoolingTimestep == TRUE) {
-    float *cooling_time = new float[size];
+    Real *cooling_time = new Real[size];
     if (this->ComputeCoolingTime(cooling_time, TRUE) == FAIL) {
       ENZO_FAIL("Error in grid->ComputeCoolingTime.\n");
     }
@@ -519,7 +519,7 @@ float grid::ComputeTimeStep()
 
   /* 8) If using radiation pressure, calculate minimum dt */
 
-  float dtRadPressure = huge_number;
+  Real dtRadPressure = huge_number;
 
   if (RadiationPressure && RadiativeTransfer) {
 
@@ -545,7 +545,7 @@ float grid::ComputeTimeStep()
 
   /* 9) Safety Velocity to limit timesteps */
 
-  float dtSafetyVelocity = huge_number;
+  Real dtSafetyVelocity = huge_number;
   if (TimestepSafetyVelocity > 0)
     dtSafetyVelocity = a*CellWidth[0][0] / 
       (TimestepSafetyVelocity*1e5 / VelocityUnits);    // parameter in km/s

@@ -61,12 +61,12 @@ int InexactNewtonSolver::GetNonlinearIterations() {
 }
 
 //   final nonlinear residual value
-float InexactNewtonSolver::GetNonlinearResidual() {
+Real InexactNewtonSolver::GetNonlinearResidual() {
   return fnorm;
 }
 
 //   final linesearch step size
-float InexactNewtonSolver::GetLinesearchStepsize() {
+Real InexactNewtonSolver::GetLinesearchStepsize() {
   return LSsize;
 }
 
@@ -86,7 +86,7 @@ int InexactNewtonSolver::SetMaxIters(int maxit) {
 
 //   Choice of Inexact Newton forcing method.  See 
 //   InexactNewton_InexactNewtonForce for options.
-int InexactNewtonSolver::SetInexactNewton(int choice, float p1, float p2) {
+int InexactNewtonSolver::SetInexactNewton(int choice, Real p1, Real p2) {
   INChoice = choice;  
   IN1 = p1;  
   IN2 = p2;  
@@ -104,7 +104,7 @@ int InexactNewtonSolver::SetNewtonNorm(int NormChoice) {
 }
 
 //   Nonlinear tolerance value, as described above.
-int InexactNewtonSolver::SetNewtonTolerance(float tol) {
+int InexactNewtonSolver::SetNewtonTolerance(Real tol) {
   if (tol > 0.0)  {
     Ntol = tol;  
     return SUCCESS; 
@@ -114,7 +114,7 @@ int InexactNewtonSolver::SetNewtonTolerance(float tol) {
 }
 
 //   Minimum value for line-search step size, must be > 0.
-int InexactNewtonSolver::SetMinLinesearch(float min) {
+int InexactNewtonSolver::SetMinLinesearch(Real min) {
   if (min > 0.0)  {
     LSmin = min;  
     return SUCCESS; 

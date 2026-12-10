@@ -28,15 +28,15 @@
 
 #include "phys_constants.h"
 
-int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits, 
-			  float aUnits, float DensityUnits, float TimeUnits, 
-			  float aye)
+int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, 
+			  Real aUnits, Real DensityUnits, Real TimeUnits, 
+			  Real aye)
 {
 
   FILE *fptr;
   char line[MAX_LINE_LENGTH];
   int i, NumberOfTemperatureBins;
-  float TemperatureRange[2];
+  Real TemperatureRange[2];
 
   if ((fptr = fopen(MetalCoolingTable, "r")) == NULL) {
     ENZO_VFAIL("Error opening metal cooling table {}\n", MetalCoolingTable)
@@ -73,7 +73,7 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
   long prev_pos = ftell(fptr);
   int ixe, itemp, index, nbins;
   nbins = CoolData.NumberOfTemperatureBins * CoolData.NumberOfElectronFracBins;
-  CoolData.metals = new float[nbins];
+  CoolData.metals = new Real[nbins];
 
   // Pass comments
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
@@ -121,8 +121,8 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
   for (itemp = 0; itemp < CoolData.NumberOfTemperatureBins; itemp++) {
     enzo::print(fptr2, "{:g}\t", log10(CoolData.TemperatureStart) +
 	   (log10(CoolData.TemperatureEnd)-
-	    log10(CoolData.TemperatureStart)) * float(itemp)/
-	    float(CoolData.NumberOfTemperatureBins-1));
+	    log10(CoolData.TemperatureStart)) * Real(itemp)/
+	    Real(CoolData.NumberOfTemperatureBins-1));
     for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
       index = ixe*CoolData.NumberOfTemperatureBins + itemp;
       enzo::print(fptr2, "{:g}\t", CoolData.metals[index]);

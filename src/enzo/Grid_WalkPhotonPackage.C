@@ -55,25 +55,25 @@
 #define H2IIField           6
 
 int SplitPhotonPackage(PhotonPackageEntry *PP);
-FLOAT FindCrossSection(int type, float energy);
-float ReturnValuesFromSpectrumTable(float ColumnDensity, float dColumnDensity, int mode);
-static void CalculateCrossSection(PhotonPackageEntry **PP, FLOAT *sigma, float LengthUnits, 
-				  float &nSecondaryHII, float &nSecondaryHeII);
+FLOAT FindCrossSection(int type, Real energy);
+Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, int mode);
+static void CalculateCrossSection(PhotonPackageEntry **PP, FLOAT *sigma, Real LengthUnits, 
+				  Real &nSecondaryHII, Real &nSecondaryHeII);
 static void ResetdPi(FLOAT *dPi);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::WalkPhotonPackage(PhotonPackageEntry **PP, 
 			    grid **MoveToGrid, grid *ParentGrid, grid *CurrentGrid, 
 			    grid **Grids0, int nGrids0, int &DeleteMe, 
-			    int &PauseMe, int &DeltaLevel, float LightCrossingTime,
-			    float LightSpeed, int level, float MinimumPhotonFlux) {
+			    int &PauseMe, int &DeltaLevel, Real LightCrossingTime,
+			    Real LightSpeed, int level, Real MinimumPhotonFlux) {
 
-  const float EnergyThresholds[] = {13.6, 24.6, 54.4, 11.2, 0.755, 100.0};
-  const float PopulationFractions[] = {1.0, 0.25, 0.25, 1.0, 1.0, 1.0, 1.0}; //Matches Fields
-  const float EscapeRadiusFractions[] = {0.5, 1.0, 2.0};
+  const Real EnergyThresholds[] = {13.6, 24.6, 54.4, 11.2, 0.755, 100.0};
+  const Real PopulationFractions[] = {1.0, 0.25, 0.25, 1.0, 1.0, 1.0, 1.0}; //Matches Fields
+  const Real EscapeRadiusFractions[] = {0.5, 1.0, 2.0};
   const int offset[] = {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
 
   int i, index, dim, splitMe, direction;
@@ -81,11 +81,11 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   int type = (*PP)->Type;
   int g[3], u_dir[3], u_sign[3];
   int cindex;
-  float m[3], slice_factor, slice_factor2, sangle_inv;
-  float MinTauIfront, PhotonEscapeRadius[3], c, c_inv, tau = 0.0, taua;
-  float DomainWidth[3], dx, dx2, dxhalf, fraction, dColumnDensity;
-  float solid_angle, midpoint, nearest_edge;
-  float tau_delete, flux_floor = 0.0;
+  Real m[3], slice_factor, slice_factor2, sangle_inv;
+  Real MinTauIfront, PhotonEscapeRadius[3], c, c_inv, tau = 0.0, taua;
+  Real DomainWidth[3], dx, dx2, dxhalf, fraction, dColumnDensity;
+  Real solid_angle, midpoint, nearest_edge;
+  Real tau_delete, flux_floor = 0.0;
   double dN;
   FLOAT radius, oldr, cdt, dr;
   FLOAT CellVolume = 1, Volume_inv, Area_inv, SplitCriteron, SplitWithinRadius;
@@ -111,7 +111,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     ENZO_VFAIL("Called grid::WalkPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p}\n", static_cast<const void*>((*PP)), static_cast<const void*>((*PP)->PreviousPackage), static_cast<const void*>(PhotonPackages))
   }
   /* Get units. */
-  float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
     DensityUnits;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, PhotonTime) == FAIL) {
@@ -121,8 +121,8 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   /* This controls the splitting condition, where this many rays must
      exist in each cell */
 
-  float RaysPerCell = RadiativeTransferRaysPerCell;
-  float ConvertToProperNumberDensity = DensityUnits/mh;
+  Real RaysPerCell = RadiativeTransferRaysPerCell;
+  Real ConvertToProperNumberDensity = DensityUnits/mh;
   // Only split photons within this radius if specified
   SplitWithinRadius = (RadiativeTransferSplitPhotonRadius > 0) ?
     RadiativeTransferSplitPhotonRadius * (kpc_cm / LengthUnits) : 2.0;
@@ -230,9 +230,9 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   /* find relevant cross-section and number of secondary ionizations
      for X-rays */
 
-  float nSecondaryHII = 1, nSecondaryHeII = 1;
-  float xx, heat_factor = 1.0;
-  float ion2_factor[] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+  Real nSecondaryHII = 1, nSecondaryHeII = 1;
+  Real xx, heat_factor = 1.0;
+  Real ion2_factor[] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
  
   CalculateCrossSection(PP, sigma, LengthUnits, nSecondaryHII, nSecondaryHeII);  //sigma in cm^2 * LengthUnits
   
@@ -285,8 +285,8 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   /* Get the correct baryon fields (make it pretty) */
 
   type = (*PP)->Type;
-  float *density = BaryonField[DensNum];
-  float *fields[7] = { BaryonField[HINum],                                  //HI   = 0
+  Real *density = BaryonField[DensNum];
+  Real *fields[7] = { BaryonField[HINum],                                  //HI   = 0
 		       BaryonField[HeINum],                                 //HeI  = 1
 		       BaryonField[HeIINum],                                //HeII = 2
 		       (MultiSpecies > 1) ? BaryonField[H2INum]  : NULL,    //H2I  = 3
@@ -893,13 +893,13 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
  * This comes with a (substantial) computational cost. Currently Disabled.
  */
 static void CalculateCrossSection(PhotonPackageEntry **PP, 
-				  FLOAT *sigma, float LengthUnits, 
-				  float &nSecondaryHII, float &nSecondaryHeII)
+				  FLOAT *sigma, Real LengthUnits, 
+				  Real &nSecondaryHII, Real &nSecondaryHeII)
 {
   int i = 0; 
-  float X = 0.0;
-  float A = 3.486e-16;
-  float a = 3.35485518, b = 0.93891875, c = -0.01176537;
+  Real X = 0.0;
+  Real A = 3.486e-16;
+  Real a = 3.35485518, b = 0.93891875, c = -0.01176537;
   /* If Radiation is ionising radiation (type = 0 or 1 or 2)*/
   if ((*PP)->Type == iHI || (*PP)->Type == iHeI || 
       (*PP)->Type == iHeII) {

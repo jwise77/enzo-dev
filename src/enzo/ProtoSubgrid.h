@@ -48,7 +48,7 @@ class ProtoSubgrid
   int ComputeSecondDerivative(int dim, int &ZeroCrossStrength, 
 			      int GridEnds[2][2]);
   int LargeAxisRatioCheck(int &dim, int GridEnds[MAX_DIMENSION*2][2], 
-			  float CriticalRatio);
+			  Real CriticalRatio);
   int CopyFlaggedZonesFromGrid(grid *Grid);
   int ShrinkToMinimumSize();
   int CleanUp();

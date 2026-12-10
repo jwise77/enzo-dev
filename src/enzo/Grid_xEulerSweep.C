@@ -31,8 +31,8 @@
 //#include "fortran.def"
 
 int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[], 
-		      Elong_int GridGlobalStart[], float *CellWidthTemp[], 
-		      int GravityOn, int NumberOfColours, int colnum[], float *pressure)
+		      Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
+		      int GravityOn, int NumberOfColours, int colnum[], Real *pressure)
 {
 
   int dim = 0, idim = 1, jdim = 2;
@@ -50,28 +50,28 @@ int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   nyz = GridEndIndex[1] - GridStartIndex[1] + 1;
   nzz = GridEndIndex[2] - GridStartIndex[2] + 1;
 
-  float MinimumPressure = tiny_number;
+  Real MinimumPressure = tiny_number;
   
   // Copy from field to slice
 
-  float *dslice, *eslice, *uslice, *vslice, *wslice, *grslice = NULL, *geslice = NULL,
+  Real *dslice, *eslice, *uslice, *vslice, *wslice, *grslice = NULL, *geslice = NULL,
     *colslice = NULL, *pslice;
 
   int size = GridDimension[0] * GridDimension[1];
-  dslice = new float[size];
-  eslice = new float[size];
-  uslice = new float[size];
-  vslice = new float[size];
-  wslice = new float[size];
-  pslice = new float[size];
+  dslice = new Real[size];
+  eslice = new Real[size];
+  uslice = new Real[size];
+  vslice = new Real[size];
+  wslice = new Real[size];
+  pslice = new Real[size];
   if (GravityOn) {
-    grslice = new float[size];  
+    grslice = new Real[size];  
   }
   if (DualEnergyFormalism) {
-    geslice = new float[size];  
+    geslice = new Real[size];  
   }
   if (NumberOfColours > 0) {
-    colslice = new float[NumberOfColours * size];  
+    colslice = new Real[NumberOfColours * size];  
   }
 
   int i, j, n, ncolour, index2, index3;
@@ -132,36 +132,36 @@ int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
   /* Allocate memory for fluxes */
 
-  float *dls, *drs, *flatten, *pbar, *pls, *prs, *ubar, *uls, *urs, *vls, 
+  Real *dls, *drs, *flatten, *pbar, *pls, *prs, *ubar, *uls, *urs, *vls, 
     *vrs, *gels, *gers, *wls, *wrs, *diffcoef, *df, *ef, *uf, *vf, *wf, *gef,
     *ges, *colf, *colls, *colrs;
 
-  dls = new float[size];	
-  drs = new float[size];	
-  flatten = new float[size];	
-  pbar = new float[size];	
-  pls = new float[size];	
-  prs = new float[size];	
-  ubar = new float[size];	
-  uls = new float[size];	
-  urs = new float[size];	
-  vls = new float[size];	
-  vrs = new float[size];	
-  gels = new float[size];	
-  gers = new float[size];	
-  wls = new float[size];	
-  wrs = new float[size];	
-  diffcoef = new float[size];	
-  df = new float[size];		
-  ef = new float[size];		
-  uf = new float[size];		
-  vf = new float[size];		
-  wf = new float[size];		
-  gef = new float[size];	
-  ges = new float[size];	
-  colf = new float[NumberOfColours*size];  
-  colls = new float[NumberOfColours*size];  
-  colrs = new float[NumberOfColours*size];  
+  dls = new Real[size];	
+  drs = new Real[size];	
+  flatten = new Real[size];	
+  pbar = new Real[size];	
+  pls = new Real[size];	
+  prs = new Real[size];	
+  ubar = new Real[size];	
+  uls = new Real[size];	
+  urs = new Real[size];	
+  vls = new Real[size];	
+  vrs = new Real[size];	
+  gels = new Real[size];	
+  gers = new Real[size];	
+  wls = new Real[size];	
+  wrs = new Real[size];	
+  diffcoef = new Real[size];	
+  df = new Real[size];		
+  ef = new Real[size];		
+  uf = new Real[size];		
+  vf = new Real[size];		
+  wf = new Real[size];		
+  gef = new Real[size];	
+  ges = new Real[size];	
+  colf = new Real[NumberOfColours*size];  
+  colls = new Real[NumberOfColours*size];  
+  colrs = new Real[NumberOfColours*size];  
 
   /* Convert start and end indexes into 1-based for FORTRAN */
 

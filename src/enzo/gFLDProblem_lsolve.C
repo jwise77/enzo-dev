@@ -71,7 +71,7 @@
 
 
 int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, 
-			EnzoVector *u, float delta)
+			EnzoVector *u, Real delta)
 {
 //   if (debug)  printf("Entering gFLDProblem::lsolve routine\n");
 
@@ -124,11 +124,11 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   //          c_m = Mi*b_m   (store c_m in b_m) 
   //          y_m = Mi*U
   int ix, iy, iz, idx, irow, icol, size=Nchem+1, two=2;
-  float *Lblock, *tmp;
-  float *M = new float[size*size];
-  float *bvec = new float[2*size];
-  float *xvec = new float[2*size];
-  float D;
+  Real *Lblock, *tmp;
+  Real *M = new Real[size*size];
+  Real *bvec = new Real[2*size];
+  Real *xvec = new Real[2*size];
+  Real D;
   for (iz=ghZl; iz<ghZl+vsz[2]; iz++) {
     for (iy=ghYl; iy<ghYl+vsz[1]; iy++) {
       for (ix=ghXl; ix<ghXl+vsz[0]; ix++) {
@@ -194,10 +194,10 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   // steps (3) and (4): Construct local update for P and adjust rhs b_E
   //     (3) construct:  y_E = L_EE - L*y_m
   //     (4) update:     b_E = b_E - L*c_m  (note: c_m stored in b_m)
-  float *y_E = yvec->GetData(0);
-  float *b_E = b->GetData(0);
-  float *Ldiag = (L[0])->GetData(0);
-  float *b_m, *y_m;
+  Real *y_E = yvec->GetData(0);
+  Real *b_E = b->GetData(0);
+  Real *Ldiag = (L[0])->GetData(0);
+  Real *b_m, *y_m;
   for (iz=ghZl; iz<ghZl+vsz[2]; iz++) {
     for (iy=ghYl; iy<ghYl+vsz[1]; iy++) {
       for (ix=ghXl; ix<ghXl+vsz[0]; ix++) {
@@ -235,7 +235,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   //    P = D-L*Mi*U.  In the code, this corresponds to the 
   //    matrix  P = D_EE + I*y_E;  we then scale the system 
   //    via  P = diag(P)^{-1}*P,  b_E = diag(P)^{-1}*b_E
-  float *s_E = s->GetData(0);
+  Real *s_E = s->GetData(0);
 
   //       communicate yvec to spread local corrections to neighbors
   if (yvec->exchange_component(0) == FAIL) 
@@ -244,8 +244,8 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
 #ifdef USE_HYPRE
 
   //       set matrix values over grid
-  float *u_E = u->GetData(0);
-  float *u0_E = U0->GetData(0);
+  Real *u_E = u->GetData(0);
+  Real *u0_E = U0->GetData(0);
   int Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
   int Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
   int Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
@@ -392,7 +392,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
 
   //////////////////////////////////////////////////////////////
   // step (7) Set s_m = c_m - y_m*s_E  (Note: c_m stored in b_m)
-  float *s_m;
+  Real *s_m;
   for (iz=ghZl; iz<ghZl+vsz[2]; iz++) {
     for (iy=ghYl; iy<ghYl+vsz[1]; iy++) {
       for (ix=ghXl; ix<ghXl+vsz[0]; ix++) {

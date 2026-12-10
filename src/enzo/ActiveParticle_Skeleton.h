@@ -26,13 +26,13 @@ public:
    * only one copy of these variables for all instances of the class.  This is
    * useful for storing the value of a runtime parameter, for example.
    */
-  static float OverdensityThreshold, MassEfficiency;
+  static Real OverdensityThreshold, MassEfficiency;
 
   /*
    * Instance variables should be defined here. Each instance of the particle
    * class will have its own version of these variables.
    */
-  float AccretionRate;
+  Real AccretionRate;
 
   // void constructor (no arguments)
   ActiveParticleType_Skeleton(void) : ActiveParticleType()
@@ -171,7 +171,7 @@ public:
    * This function allows for the particle acceleration to be set to zero.
    * Useful for fixing the position of an active particle.
    */
-  static int ResetAcceleration(float *ActiveParticleAcceleration);
+  static int ResetAcceleration(Real *ActiveParticleAcceleration);
 
   /*
    * This function is a brute force method to create this particle type.

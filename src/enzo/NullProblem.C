@@ -32,7 +32,7 @@ int NullProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   return SUCCESS; }
   
 // Problem setup/solver
-int NullProblem::Evolve(HierarchyEntry *ThisGrid, float deltat) { 
+int NullProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) { 
   return SUCCESS; }
 
 // Write module parameters to file

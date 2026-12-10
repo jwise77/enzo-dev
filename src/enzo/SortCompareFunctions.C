@@ -67,9 +67,9 @@ Eint32 compare_star_proc(const void *a, const void *b)
 
 Eint32 compare_flt(const void *a, const void *b)
 {
-  if (*(float*)a - *(float*)b < 0)
+  if (*(Real*)a - *(Real*)b < 0)
     return -1;
-  else if (*(float*)a - *(float*)b > 0)
+  else if (*(Real*)a - *(Real*)b > 0)
     return 1;
   return 0;
 }

@@ -23,10 +23,10 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
-float gasdev();
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
+Real gasdev();
 
 double BESSI0(double X);
 double BESSI1(double X);
@@ -39,23 +39,23 @@ static int CollapseTestParticleCount = 0;
 int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 				   FLOAT HaloRadius[MAX_SPHERES],
 				   FLOAT HaloCoreRadius[MAX_SPHERES],
-				   float HaloDensity[MAX_SPHERES],
-				   float HaloTemperature[MAX_SPHERES],
+				   Real HaloDensity[MAX_SPHERES],
+				   Real HaloTemperature[MAX_SPHERES],
 				   FLOAT HaloPosition[MAX_SPHERES][MAX_DIMENSION],
-				   float HaloSpin[MAX_SPHERES],
-				   float HaloVelocity[MAX_SPHERES][MAX_DIMENSION],
-				   float HaloAngVel[MAX_SPHERES],
-				   float HaloMagneticField,
+				   Real HaloSpin[MAX_SPHERES],
+				   Real HaloVelocity[MAX_SPHERES][MAX_DIMENSION],
+				   Real HaloAngVel[MAX_SPHERES],
+				   Real HaloMagneticField,
 				   FLOAT DiskRadius[MAX_SPHERES],
 				   FLOAT DiskHeight[MAX_SPHERES],
-				   float DiskDensity[MAX_SPHERES],
-				   float DiskTemperature[MAX_SPHERES],
-				   float DiskMassFraction[MAX_SPHERES],
-				   float DiskFlaringParameter[MAX_SPHERES],
+				   Real DiskDensity[MAX_SPHERES],
+				   Real DiskTemperature[MAX_SPHERES],
+				   Real DiskMassFraction[MAX_SPHERES],
+				   Real DiskFlaringParameter[MAX_SPHERES],
 				   int   GalaxyType[MAX_SPHERES],
 				   int   UseParticles, int UseGas,
-				   float UniformVelocity[MAX_DIMENSION],
-				   float MediumTemperature, float MediumDensity, int level)
+				   Real UniformVelocity[MAX_DIMENSION],
+				   Real MediumTemperature, Real MediumDensity, int level)
 {
   /* declarations */
 
@@ -120,7 +120,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
   /* Set various units. */
 
   double  mu = Mu; // assume fully ionized cosmic gas
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
   double MassUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
@@ -162,9 +162,9 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
   m200   = 0;
   //NFWPressure[0] = MediumDensity * DensityUnits * kboltz * MediumTemperature / (mu * mh);
   FILE *fptr = fopen("NFWProfile.out", "w");
-  float rhomean = 0.0;
+  Real rhomean = 0.0;
   for (i = 0; i < NFW_POINTS; i++) {
-    NFWRadius[i] = HaloRadius[sphere]*pow(10, -3*(float(i)/NFW_POINTS));
+    NFWRadius[i] = HaloRadius[sphere]*pow(10, -3*(Real(i)/NFW_POINTS));
     x1 = NFWRadius[i]/HaloCoreRadius[sphere];
     NFWDensity[i] = HaloDensity[sphere]*DensityUnits/(x1*(1.0+x1)*(1.0+x1));
     NFWMass[i] = 4.0*M_PI*HaloDensity[sphere]*DensityUnits*
@@ -221,12 +221,12 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
   enzo::print(fptr, "#m200 = {:g}, r_vir = {:g}, T_vir={:g}, r_sphere={}, vfac={:g},rhomean={:g}\n", m200, r_vir, T_vir, enzo::full_prec(HaloRadius[0]*LengthUnits), vfac, rhomean);
   fclose(fptr);
 
-  float CosmologySimulationInitialFractionHII   = 1.2e-5;
-  float CosmologySimulationInitialFractionHeII  = 1.0e-14;
-  float CosmologySimulationInitialFractionHeIII = 1.0e-17;
-  float CosmologySimulationInitialFractionHM    = 2.0e-9;
-  float CosmologySimulationInitialFractionH2I   = 2.0e-20;
-  float CosmologySimulationInitialFractionH2II  = 3.0e-14;
+  Real CosmologySimulationInitialFractionHII   = 1.2e-5;
+  Real CosmologySimulationInitialFractionHeII  = 1.0e-14;
+  Real CosmologySimulationInitialFractionHeIII = 1.0e-17;
+  Real CosmologySimulationInitialFractionHM    = 2.0e-9;
+  Real CosmologySimulationInitialFractionH2I   = 2.0e-20;
+  Real CosmologySimulationInitialFractionH2II  = 3.0e-14;
 
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
@@ -274,11 +274,11 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
     }
     /* Loop over the mesh. */
     
-    float density, Velocity[MAX_DIMENSION], temperature, sigma;
+    Real density, Velocity[MAX_DIMENSION], temperature, sigma;
     FLOAT r, x, y = 0, z = 0;
     int n = 0;
-    float f_b = 1.0/10.0;
-    float RotVelocity[3] = {0.0, 0.0, 0.0};
+    Real f_b = 1.0/10.0;
+    Real RotVelocity[3] = {0.0, 0.0, 0.0};
     FLOAT xpos, ypos, zpos, cosphi, sinphi, sintheta;
 
     
@@ -311,7 +311,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
       enzo::print(fptr, "   Radius [kpc]  Sigma(R) [Msun/pc^2]  n(R,z=0) [cm^{{-3}}]  M_disk(<R) [Msun] M_tot(<R) [Msun]  h(r) [pc] V_rot [km/s] V_dm [km/s] V_disk [km/s]  Vpress [km/s]  Toomre-Q    \n");
 
       for (i = 0; i < NFW_POINTS; i++) {
-	R = HaloRadius[sphere]*pow(10, -3*(float(i)/NFW_POINTS))*LengthUnits;
+	R = HaloRadius[sphere]*pow(10, -3*(Real(i)/NFW_POINTS))*LengthUnits;
 	SigmaR = Sigma_0*exp(-R/R_D)*(1+R/R_D/F);
 	rhoc = 2*M_PI*GravConst*SigmaR*SigmaR/c_s/c_s;
 	hr = SigmaR/2/rhoc;
@@ -529,9 +529,9 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 	      
 	      if (MultiSpecies > 1) {
 		BaryonField[HMNum][n] = CosmologySimulationInitialFractionHM*
-		  BaryonField[HIINum][n]* pow(temperature,float(0.88));
+		  BaryonField[HIINum][n]* pow(temperature,Real(0.88));
 		BaryonField[H2IINum][n] = CosmologySimulationInitialFractionH2II*
-		  2.0*BaryonField[HIINum][n]* pow(temperature,float(1.8));
+		  2.0*BaryonField[HIINum][n]* pow(temperature,Real(1.8));
 		BaryonField[H2INum][n] = CosmologySimulationInitialFractionH2I*
 		  BaryonField[0][n]*CoolData.HydrogenFractionByMass*pow(301.0,5.1);
 	      }

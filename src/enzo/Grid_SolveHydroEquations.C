@@ -36,22 +36,22 @@ int FindField(int f, int farray[], int n);
 
 #ifdef PPM_LR
 extern "C" void FORTRAN_NAME(ppm_lr)(
-			  float *d, float *E, float *u, float *v, float *w,
-			    float *ge,
-                          int *grav, float *gr_ax, float *gr_ay, float *gr_az,
-			  float *gamma, float *dt, int *cycle_number,
-                            float dx[], float dy[], float dz[],
+			  Real *d, Real *E, Real *u, Real *v, Real *w,
+			    Real *ge,
+                          int *grav, Real *gr_ax, Real *gr_ay, Real *gr_az,
+			  Real *gamma, Real *dt, int *cycle_number,
+                            Real dx[], Real dy[], Real dz[],
 			  int *rank, int *in, int *jn, int *kn,
                             int is[], int ie[],
-			  float gridvel[], int *flatten, int *ipresfree,
+			  Real gridvel[], int *flatten, int *ipresfree,
 			  int *diff, int *steepen, int *idual, 
-                            float *eta1, float *eta2,
+                            Real *eta1, Real *eta2,
 			  int *num_subgrids, int leftface[], int rightface[],
 			  int istart[], int iend[], int jstart[], int jend[],
-			  float *standard, int dindex[], int Eindex[],
+			  Real *standard, int dindex[], int Eindex[],
 			  int uindex[], int vindex[], int windex[],
-			    int geindex[], float *temp,
-                          int *ncolour, float *colourpt, int *coloff,
+			    int geindex[], Real *temp,
+                          int *ncolour, Real *colourpt, int *coloff,
                             int colindex[], int *ifloat_size);
 #endif /* PPM_LR */
 
@@ -285,15 +285,15 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
     /* Determine if Gamma should be a scalar or a field. */
     
     int UseGammaField = FALSE;
-    float *GammaField = NULL;
+    Real *GammaField = NULL;
     if (HydroMethod == Zeus_Hydro && MultiSpecies > 1) {
       UseGammaField = TRUE;
-      GammaField = new float[size];
+      GammaField = new Real[size];
       if (this->ComputeGammaField(GammaField) == FAIL) {
 	ENZO_FAIL("Error in grid->ComputeGammaField.");
       }
     } else {
-      GammaField = new float[1];
+      GammaField = new Real[1];
       GammaField[0] = Gamma;
 
     }
@@ -304,7 +304,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
 
     /* Set minimum support (used natively in zeus hydro). */
 
-    float MinimumSupportEnergyCoefficient = 0;
+    Real MinimumSupportEnergyCoefficient = 0;
     if (UseMinimumPressureSupport == TRUE && level > MaximumRefinementLevel-1)
       if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL) {
 	ENZO_FAIL("Error in grid->SetMinimumSupport,");
@@ -340,9 +340,9 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
         for (field = 0; field < NumberOfBaryonFields; field++) {
 	  //
 	  if (SubgridFluxes[i]->LeftFluxes[field][dim] == NULL)
-	    SubgridFluxes[i]->LeftFluxes[field][dim]  = new float[size];
+	    SubgridFluxes[i]->LeftFluxes[field][dim]  = new Real[size];
 	  if (SubgridFluxes[i]->RightFluxes[field][dim] == NULL)
-	    SubgridFluxes[i]->RightFluxes[field][dim] = new float[size];
+	    SubgridFluxes[i]->RightFluxes[field][dim] = new Real[size];
 	  for (n = 0; n < size; n++) {
 	    SubgridFluxes[i]->LeftFluxes[field][dim][n] = 0;
 	    SubgridFluxes[i]->RightFluxes[field][dim][n] = 0;
@@ -397,12 +397,12 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
 
     /* Create a cell width array to pass (and convert to absolute coords). */
 
-    float *CellWidthTemp[MAX_DIMENSION];
+    Real *CellWidthTemp[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      CellWidthTemp[dim] = new float[GridDimension[dim]];
+      CellWidthTemp[dim] = new Real[GridDimension[dim]];
       for (i = 0; i < GridDimension[dim]; i++)
 	if (dim < GridRank)
-	  CellWidthTemp[dim][i] = float(a*CellWidth[dim][i]);
+	  CellWidthTemp[dim][i] = Real(a*CellWidth[dim][i]);
 	else
 	  CellWidthTemp[dim][i] = 1.0;
     }
@@ -419,16 +419,16 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
 
     //Some setup for MHDCT
 
-    float *MagneticFlux[3][2] = {{NULL, NULL}, {NULL, NULL}, {NULL, NULL}};
+    Real *MagneticFlux[3][2] = {{NULL, NULL}, {NULL, NULL}, {NULL, NULL}};
     if ( UseMHDCT ) {
         MHDCT_ConvertEnergyToConservedS();  //Energy toggle.  Probably will be removed soon.
         for(field=0;field<3;field++){
             if(ElectricField[field] == NULL ) 
-                ElectricField[field] = new float[ElectricSize[field]];
+                ElectricField[field] = new Real[ElectricSize[field]];
             for(i=0;i<ElectricSize[field]; i++) ElectricField[field][i] = 0.0;
         }
         for(field=0;field<3;field++){
-          MagneticFlux[field][0] = new float[2*MagneticSize[field]];
+          MagneticFlux[field][0] = new Real[2*MagneticSize[field]];
           MagneticFlux[field][1] =  MagneticFlux[field][0] +MagneticSize[field];
           for (i=0; i< 2*MagneticSize[field]; i++) MagneticFlux[field][0][i] = 0.0;
         }
@@ -437,7 +437,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
         
         /* Compute Units. */
         
-        float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+        Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
           VelocityUnits = 1, BFieldUnits = 1;
         
         if(ComovingCoordinates){
@@ -448,18 +448,18 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
           }
           /* Transform speed of light, hydrogen mass and electron change in units of ENZO */
           // Biermann battery constants in cgs units, convert to enzo units later
-          float speedoflight = clight/VelocityUnits;
-          float hydrogenmass = mh/DensityUnits*POW(LengthUnits,3);
-          float electroncharge = 4.803e-10*
+          Real speedoflight = clight/VelocityUnits;
+          Real hydrogenmass = mh/DensityUnits*POW(LengthUnits,3);
+          Real electroncharge = 4.803e-10*
                 TimeUnits*BFieldUnits/(speedoflight*DensityUnits*POW(LengthUnits,3));
-          float chi=1.0;
+          Real chi=1.0;
         }
 #endif //BIERMANN
     }//UseMHDCT
 
 
 
-    float* Fluxes[3] = {MagneticFlux[0][0],MagneticFlux[1][0],MagneticFlux[2][0]};
+    Real* Fluxes[3] = {MagneticFlux[0][0],MagneticFlux[1][0],MagneticFlux[2][0]};
     if ( UseMHDCT ){
         if (HydroMethod == MHD_Li){
           this->SolveMHD_Li(CycleNumber, NumberOfSubgrids, SubgridFluxes, 
@@ -570,8 +570,8 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
 
       int MetalNum = 0, SNColourNum = 0;
       int MetalFieldPresent = FALSE;
-      float *MetalPointer = NULL;
-      float *TotalMetals = NULL;
+      Real *MetalPointer = NULL;
+      Real *TotalMetals = NULL;
 
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
 
@@ -590,7 +590,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
            that contains their sum */
 
         if (MetalNum != -1 && SNColourNum != -1) {
-          TotalMetals = new float[size];
+          TotalMetals = new Real[size];
           for (int i = 0; i < size; i++)
             TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
           MetalPointer = TotalMetals;

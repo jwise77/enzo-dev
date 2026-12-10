@@ -23,33 +23,33 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
-				  float rhol, float rhou,
-				  float vxl,  float vxu,
-				  float vyl,  float vyu,
-				  float pl,   float pu,
-				  float Bxl,  float Bxu,
-				  float Byl,  float Byu)
+				  Real rhol, Real rhou,
+				  Real vxl,  Real vxu,
+				  Real vyl,  Real vyu,
+				  Real pl,   Real pu,
+				  Real Bxl,  Real Bxu,
+				  Real Byl,  Real Byu)
 {  
 
   // Neutral
-  const float HIIFraction = 1.2e-5;
-  const float HeIIFraction = 1.0e-14;
-  const float HeIIIFraction = 1.0e-17;
-  const float HMFraction = 2.0e-9;
-  const float H2IFraction = 2.0e-20;
-  const float H2IIFraction = 3.0e-14;
+  const Real HIIFraction = 1.2e-5;
+  const Real HeIIFraction = 1.0e-14;
+  const Real HeIIIFraction = 1.0e-17;
+  const Real HMFraction = 2.0e-9;
+  const Real H2IFraction = 2.0e-20;
+  const Real H2IIFraction = 3.0e-14;
 
   // Ionized
-  const float HIIFractionIon = 0.99 * CoolData.HydrogenFractionByMass;
-  const float HeIIFractionIon = 1.0e-14;
-  const float HeIIIFractionIon = 0.99 * (1.0-CoolData.HydrogenFractionByMass);
+  const Real HIIFractionIon = 0.99 * CoolData.HydrogenFractionByMass;
+  const Real HeIIFractionIon = 1.0e-14;
+  const Real HeIIIFractionIon = 0.99 * (1.0-CoolData.HydrogenFractionByMass);
 
-  float HIFraction, HeIFraction, eFraction;
-  float HIFractionIon, HeIFractionIon, eFractionIon;
+  Real HIFraction, HeIFraction, eFraction;
+  Real HIFractionIon, HeIFractionIon, eFractionIon;
   HIFraction = CoolData.HydrogenFractionByMass - HIIFraction;
   HIFractionIon = CoolData.HydrogenFractionByMass - HIIFractionIon;
   if (MultiSpecies > 1)
@@ -63,11 +63,11 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
   if (MultiSpecies > 1)
     eFraction += 0.5*H2IIFraction - HMFraction;
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
 	   &VelocityUnits, Time);
-  const float IonizedThreshold = 1e4 / TemperatureUnits / (Gamma-1.0);
+  const Real IonizedThreshold = 1e4 / TemperatureUnits / (Gamma-1.0);
 
   /* create fields */
 
@@ -127,7 +127,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
   this->AllocateGrids();
 
   /* transform pressure to total energy */
-  float etotl, etotu, v2, B2;
+  Real etotl, etotu, v2, B2;
   v2 = vxl * vxl + vyl * vyl;
   B2 = Bxl * Bxl + Byl * Byl;
   etotl = pl / ((Gamma-1.0)*rhol) + 0.5*v2 + 0.5*B2/rhol;
@@ -188,7 +188,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
   }
 
   if (MHD3DProblemType == 1) { // Uniform Density with a Shear
-    float pres, eintl, h, cs, dpdrho, dpde;
+    Real pres, eintl, h, cs, dpdrho, dpde;
     for (int k = 0; k < GridDimension[2]; k++) {
       for (int j = 0; j < GridDimension[1]; j++) {
 	for (int i = 0; i < GridDimension[0]; i++) {
@@ -199,7 +199,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
 	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
 	  z = CellLeftEdge[2][j] + 0.5*CellWidth[2][j];
 	  
-	  float rho;
+	  Real rho;
 	  rho = 1.;
 	  pres = rho/Gamma; // sound speed = 1
 	  EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);
@@ -232,11 +232,11 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
      (3) */
 
   int i, j, k, index, seed;
-  float pres, rho, ramp, dpdrho, dpde, h, cs, vz, eintl = 0.0, eintu = 0.0;
+  Real pres, rho, ramp, dpdrho, dpde, h, cs, vz, eintl = 0.0, eintu = 0.0;
   FLOAT DomainWidth[MAX_DIMENSION];
   //const float delz = 5e-3;  // range in z to apply ramp
-  const float delz = 5e-10;  // range in z to apply ramp
-  const float amplitude = 0.01; // perturbation amplitude
+  const Real delz = 5e-10;  // range in z to apply ramp
+  const Real amplitude = 0.01; // perturbation amplitude
 
   if (MHD3DProblemType == 2 || MHD3DProblemType == 3) {
     if (HydroMethod == MHD_RK)
@@ -274,7 +274,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
 	      (1.0 + cos(2.0*M_PI*z / DomainWidth[2]));
 	  else
 	    vz = amplitude * 
-	      ((float) (rand()) / (float) (RAND_MAX) - 0.5) *
+	      ((Real) (rand()) / (Real) (RAND_MAX) - 0.5) *
 	      (1.0 + cos(2.0*M_PI*z / DomainWidth[2]));
 
 	  // Lower domain
@@ -319,12 +319,12 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
 
   if (MHD3DProblemType == 4) { 
 
-    float pres, eintl, h, cs, dpdrho, dpde, bx, by, bz;
+    Real pres, eintl, h, cs, dpdrho, dpde, bx, by, bz;
 
 
-    float *ax = new float[size];
-    float *ay = new float[size];
-    float *az = new float[size];
+    Real *ax = new Real[size];
+    Real *ay = new Real[size];
+    Real *az = new Real[size];
     for (int k = 0; k < GridDimension[2]; k++) {
       for (int j = 0; j < GridDimension[1]; j++) {
 	for (int i = 0; i < GridDimension[0]; i++) {
@@ -333,9 +333,9 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
 	  x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - 0.5;
 	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - 0.5;
 	  z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - 0.5;
-	  float r2 = x*x+y*y+z*z;
-	  float R2 = 1./16. * 1./16.;
-	  float  f;
+	  Real r2 = x*x+y*y+z*z;
+	  Real R2 = 1./16. * 1./16.;
+	  Real  f;
 	  f = exp(-r2/2/R2);
 	  ax[igrid] = - y*f * CellWidth[0][i];;  //Vector potential
 	  ay[igrid] =   x*f * CellWidth[1][j];;
@@ -348,9 +348,9 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
     for (int k = 1; k < GridDimension[2]-1; k++) {
       for (int j = 1; j < GridDimension[1]-1; j++) {
 	for (int i = 1; i < GridDimension[0]-1; i++) {
-	  float rho;
+	  Real rho;
 	  rho = rhol;
-	  float vx=0.,vy=0.,vz=0.;
+	  Real vx=0.,vy=0.,vz=0.;
 	  int  igridyp1, igridym1, igridzp1, igridzm1;
 
 	  igrid    = GRIDINDEX_NOGHOST(i,j,k);

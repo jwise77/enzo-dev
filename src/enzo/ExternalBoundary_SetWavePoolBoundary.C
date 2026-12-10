@@ -38,10 +38,10 @@ int ExternalBoundary::SetWavePoolBoundary(FLOAT time)
  
   int i, j, dim, index;
   int NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
-  float Omega, Perturbation, deltime, distance, pos[MAX_DIMENSION];
-  float WaveDensity, WaveTotalEnergy, WavePressure, WaveVelocity;
-  float WaveAverageVelocity, WaveVelocity123[MAX_DIMENSION];
-  const float TwoPi = 6.283185;
+  Real Omega, Perturbation, deltime, distance, pos[MAX_DIMENSION];
+  Real WaveDensity, WaveTotalEnergy, WavePressure, WaveVelocity;
+  Real WaveAverageVelocity, WaveVelocity123[MAX_DIMENSION];
+  const Real TwoPi = 6.283185;
  
   /* Compute the velocity and time constant for the wave. */
  
@@ -72,7 +72,7 @@ int ExternalBoundary::SetWavePoolBoundary(FLOAT time)
       for (int field = 0; field < NumberOfBaryonFields; field++)
 	if (BoundaryValue[field][dim][0] == NULL)
 	  BoundaryValue[field][dim][0] =
-	    new float[size/BoundaryDimension[dim]];
+	    new Real[size/BoundaryDimension[dim]];
  
       /* Compute quantities needed for boundary face loop (below). */
  
@@ -93,12 +93,12 @@ int ExternalBoundary::SetWavePoolBoundary(FLOAT time)
  
 	  /* Find the 3D vector from the corner to the current location. */
  
-	  pos[dim1] = (float(i-Offset[dim1]))*
+	  pos[dim1] = (Real(i-Offset[dim1]))*
 	    (DomainRightEdge[dim1]-DomainLeftEdge[dim1]) /
-	      float(NumberOfZones[dim1]);
-	  pos[dim2] = (float(j-Offset[dim2]))*
+	      Real(NumberOfZones[dim1]);
+	  pos[dim2] = (Real(j-Offset[dim2]))*
 	    (DomainRightEdge[dim2]-DomainLeftEdge[dim2]) /
-	      float(NumberOfZones[dim2]);
+	      Real(NumberOfZones[dim2]);
  
 	  /* Compute the distance along the wave propogation vector
 	     (cos(angle), sin(angle), 0). Convert to radians. */
@@ -115,7 +115,7 @@ int ExternalBoundary::SetWavePoolBoundary(FLOAT time)
 	     appropriate density, velocity and energy. */
  
 	  if (deltime*WaveAverageVelocity <
-	      WavePoolWavelength*float(WavePoolNumberOfWaves) &&
+	      WavePoolWavelength*Real(WavePoolNumberOfWaves) &&
 	      deltime > 0.0) {
 	    Perturbation    =  WavePoolAmplitude *
 	                       sin(Omega*deltime) / WavePoolDensity;

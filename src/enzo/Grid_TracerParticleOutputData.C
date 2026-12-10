@@ -40,11 +40,11 @@
 int FindField(int f, int farray[], int n);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
-			    float *InterpolatedValue[], int *ParticleType,
+			    Real *InterpolatedValue[], int *ParticleType,
 			    int NumberOfParticles,
-			    FLOAT LeftEdge[MAX_DIMENSION], float CellSize,
+			    FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
 			    int Dimension[MAX_DIMENSION], int Rank,
-			    float *Fields[],
+			    Real *Fields[],
 			    int NumberOfFieldsToInterpolate, int FillMode);
  
  
@@ -71,11 +71,11 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
     LeftEdge[dim] = CellLeftEdge[dim][0];
     size *= GridDimension[dim];
   }
-  float CellSize = float(CellWidth[0][0]);  // assumes all dims are the same
+  Real CellSize = Real(CellWidth[0][0]);  // assumes all dims are the same
  
   /* Compute temperature field. */
  
-  float *FieldsToInterpolate[2], *temperature = new float[size];
+  Real *FieldsToInterpolate[2], *temperature = new Real[size];
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
   }
@@ -93,7 +93,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
   /* Allocate space for tracer particle write buffer. */
  
   int BufferSize = NumberOfTracerParticles*(GridRank+2);  // 2 fields + gridrank particle position files
-  float *TracerParticleData = new float[BufferSize];
+  Real *TracerParticleData = new Real[BufferSize];
  
   /* Interpolate the values of these fields at the location of the
      tracer particles. */
@@ -106,13 +106,13 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
     ENZO_FAIL("Error in InterpolateTracerValies.\n");
   }
  
-  float *TracerParticleVelocityData = NULL;
+  Real *TracerParticleVelocityData = NULL;
   int PartVelBufferSize = 0;
 
   if(TracerParticleOutputVelocity){
     /* allocate space for tracer particle velocity buffers */
     PartVelBufferSize = NumberOfTracerParticles*GridRank;
-    TracerParticleVelocityData = new float[PartVelBufferSize];
+    TracerParticleVelocityData = new Real[PartVelBufferSize];
 
     /* get updated velocity data */
     if (this->TracerParticleSetVelocity() == FAIL) {
@@ -132,7 +132,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
 	
 	for (dim = 0; dim < GridRank; dim++) {
 	  // set velocity data buffer (somewhat long-winded name)
-	  TracerParticleVelocityData[fillindex] = float(ParticleVelocity[dim][n]);
+	  TracerParticleVelocityData[fillindex] = Real(ParticleVelocity[dim][n]);
 	  fillindex++;
 	}
 	numberofcountedparticles++;  // increment counter!
@@ -152,7 +152,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
  
   /* Write floatpoint data (this is (2+GridRank) x NumberOfTracerParticles). */
  
-  if (fwrite((void*) TracerParticleData, sizeof(float), BufferSize, fptr) != (size_t) BufferSize) {
+  if (fwrite((void*) TracerParticleData, sizeof(Real), BufferSize, fptr) != (size_t) BufferSize) {
     ENZO_VFAIL("P({}) Error writing tracer particle data\n", MyProcessorNumber)
       }
 
@@ -162,7 +162,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
 
     /* write more floating point data (which is GridRank x NumberOfTracerParticles).  This
        happens to be particle velocity. */
-    if (fwrite((void*) TracerParticleVelocityData, sizeof(float), PartVelBufferSize, fptr) != (size_t) PartVelBufferSize) {
+    if (fwrite((void*) TracerParticleVelocityData, sizeof(Real), PartVelBufferSize, fptr) != (size_t) PartVelBufferSize) {
       ENZO_VFAIL("P({}) Error writing tracer particle data (2)\n", MyProcessorNumber)
 	}
 

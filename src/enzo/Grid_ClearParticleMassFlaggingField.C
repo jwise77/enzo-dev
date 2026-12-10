@@ -38,7 +38,7 @@ void grid::ClearParticleMassFlaggingField()
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
-  ParticleMassFlaggingField = new float[size];
+  ParticleMassFlaggingField = new Real[size];
  
   /* Clear it */
  

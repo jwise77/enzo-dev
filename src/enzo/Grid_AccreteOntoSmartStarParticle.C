@@ -29,12 +29,12 @@
 #define ACCRETE_DEBUG 0
 #define NO_ACCRETION 0
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int grid::AccreteOntoSmartStarParticle(
   ActiveParticleType* ThisParticle,FLOAT AccretionRadius,
-  float* AccretionRate)
+  Real* AccretionRate)
 {
 
   /* Return if this doesn't involve us */
@@ -58,26 +58,26 @@ int grid::AccreteOntoSmartStarParticle(
  
   /* Delcare and initialize local variables */
 
-  float delta_vpart[3] = {0.0, 0.0, 0.0};
-  float AccretedMass = 0;  
+  Real delta_vpart[3] = {0.0, 0.0, 0.0};
+  Real AccretedMass = 0;  
 
   /* Set the units. */
  
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   double MassUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
   }
-  float CellVolume = 1.0;
+  Real CellVolume = 1.0;
   /* Calculate cell volume */
   for (int dim = 0; dim < GridRank; dim++)
   {
     CellVolume*=CellWidth[dim][0];
   }
   MassUnits = DensityUnits * POW(LengthUnits,3);
-  float mparticle = SS->ReturnMass()*CellVolume; //code mass
-  float MassConversion = (float) (dx*dx*dx * double(MassUnits));  //convert to g
+  Real mparticle = SS->ReturnMass()*CellVolume; //code mass
+  Real MassConversion = (Real) (dx*dx*dx * double(MassUnits));  //convert to g
   FLOAT KernelRadius = 0.0, SumOfWeights = 0.0; /*Required for weighting cells for accretion */
   *AccretionRate = CalculateSmartStarAccretionRate(ThisParticle, AccretionRadius,
 						   &KernelRadius, &SumOfWeights);
@@ -94,7 +94,7 @@ int grid::AccreteOntoSmartStarParticle(
    * 4. The Thermal energy (or radiation) is composed of eta_disk*AccRate ~ 0.1*AccRate  
    */
 
-   float MaxAccretionRate = huge_number;
+   Real MaxAccretionRate = huge_number;
    /* 
     * If we want to cap the accretion rate at the Eddington rate the most sensible thing
     * is to restrict the amount of mass that can be extracted during an accretion event.
@@ -102,9 +102,9 @@ int grid::AccreteOntoSmartStarParticle(
     * It can be very useful for testing however. 
     */
    if(BH == SS->ParticleClass && SmartStarEddingtonCap) {
-     float mdot_edd = 4.0 * PI * GravConst * mparticle*MassUnits * mh / 
+     Real mdot_edd = 4.0 * PI * GravConst * mparticle*MassUnits * mh / 
        (clight * SS->eta_disk * sigma_thompson);
-     float accrate_cgs = (*AccretionRate*MassUnits/TimeUnits);
+     Real accrate_cgs = (*AccretionRate*MassUnits/TimeUnits);
      // printf("%s: So the accretion rate is %e Msolar/yr and the EddRate is %e Msolar/yr?\n",
      // 	    __FUNCTION__, accrate_cgs*3.154e7/SolarMass, mdot_edd*3.154e7/SolarMass);
      if(accrate_cgs > mdot_edd)
@@ -129,7 +129,7 @@ int grid::AccreteOntoSmartStarParticle(
   enzo::print("{}: DeltaV = {:e} {:e} {:e}\n", __FUNCTION__, delta_vpart[0], delta_vpart[1], delta_vpart[2]);
   enzo::print("{}: AccretedMass = {:e}\n", __FUNCTION__, AccretedMass);
 #endif
-  float *Vel = SS->vel;
+  Real *Vel = SS->vel;
   /* 
    * I don't think we should update the velocity of the particle
    * This breaks conservation of momentum but the momentum is in the subgrid. The
@@ -138,7 +138,7 @@ int grid::AccreteOntoSmartStarParticle(
    * should not move here either
    */
 #if UPDATE_SS_VELOCITY
-  float NewVelocity[3] =
+  Real NewVelocity[3] =
     {
     (Vel[0]+delta_vpart[0]),
     (Vel[1]+delta_vpart[1]),
@@ -172,15 +172,15 @@ int grid::AccreteOntoSmartStarParticle(
      * Mdot_Jet = beta_jet * (1 - eta_disk) * mdot * epsilon_deltat
      * MassEjected = Mdot_Jet * dt 
      */
-    float BHMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
-    float eddrate = 4*M_PI*GravConst*BHMass*SolarMass*mh/(SS->eta_disk*clight*sigma_thompson); // g/s
+    Real BHMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
+    Real eddrate = 4*M_PI*GravConst*BHMass*SolarMass*mh/(SS->eta_disk*clight*sigma_thompson); // g/s
     eddrate = eddrate*3.154e7/SolarMass; //in Msolar/yr
-    float accrate_msolar = (*AccretionRate)*3.154e7*MassConversion/(SolarMass*TimeUnits); //Msolar/yr
+    Real accrate_msolar = (*AccretionRate)*3.154e7*MassConversion/(SolarMass*TimeUnits); //Msolar/yr
     /* eta_jet comes from the fit given in Sadowski et al. (2016) */
-    float eta_jet = 1.3*POW(SmartStarSpin, 2.0);
+    Real eta_jet = 1.3*POW(SmartStarSpin, 2.0);
     SS->beta_jet = (1.0/SmartStarJetVelocity)*(1.0/SmartStarJetVelocity)*2.0*eta_jet;
-    float mdot_total = SS->mass_in_accretion_sphere/this->dtFixed; //This is the total mass available for accretion inside accretion sphere
-    float accretion_ratio = mdot_total/(*AccretionRate);
+    Real mdot_total = SS->mass_in_accretion_sphere/this->dtFixed; //This is the total mass available for accretion inside accretion sphere
+    Real accretion_ratio = mdot_total/(*AccretionRate);
     SS->epsilon_deltat = min(1.0, accretion_ratio*(1.0/(1.0 - SS->eta_disk))*(1.0/(1.0 + SS->beta_jet)));
     SS->MassToBeEjected = 0.0;
 #if  ACCRETE_DEBUG

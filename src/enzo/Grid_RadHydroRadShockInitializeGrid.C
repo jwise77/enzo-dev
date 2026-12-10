@@ -27,15 +27,15 @@
 
 
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits, 
-	     float *TemperatureUnits, float *TimeUnits, 
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+	     Real *TemperatureUnits, Real *TimeUnits, 
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
-int grid::RadHydroRadShockInitializeGrid(float DensityConstant, 
-					 float TEConstant, 
-					 float REConstant,
-					 float VelocityConstant,
+int grid::RadHydroRadShockInitializeGrid(Real DensityConstant, 
+					 Real TEConstant, 
+					 Real REConstant,
+					 Real VelocityConstant,
                                          int   ShockDir,
 					 int   local)
 {
@@ -74,7 +74,7 @@ int grid::RadHydroRadShockInitializeGrid(float DensityConstant,
     return SUCCESS;
 
   // Get various units
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   double MassUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -100,9 +100,9 @@ int grid::RadHydroRadShockInitializeGrid(float DensityConstant,
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy
     int i;
-    float IEConstant = TEConstant - 0.5 * VelocityConstant * VelocityConstant;
-    float eUnits = VelocityUnits*VelocityUnits;
-    float EUnits = DensityUnits*eUnits;
+    Real IEConstant = TEConstant - 0.5 * VelocityConstant * VelocityConstant;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real EUnits = DensityUnits*eUnits;
     for (i=0; i<size; i++) {
       BaryonField[RhoNum][i] = DensityConstant/DensityUnits;
       BaryonField[TENum][i]  = TEConstant/eUnits;

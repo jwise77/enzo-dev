@@ -28,12 +28,12 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
 
-int grid::ComputeDomainBoundaryMassFlux(float *allgrid_BoundaryMassFluxContainer,
+int grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer,
                                         TopGridData *MetaData)
 {
 
@@ -45,7 +45,7 @@ int grid::ComputeDomainBoundaryMassFlux(float *allgrid_BoundaryMassFluxContainer
   this->PrepareBoundaryMassFluxFieldNumbers();
 
   /* get units */
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   double MassUnits;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
                &TimeUnits, &VelocityUnits, this->Time) == FAIL){
@@ -73,7 +73,7 @@ int grid::ComputeDomainBoundaryMassFlux(float *allgrid_BoundaryMassFluxContainer
   }
 
   /* conversion factor to go from flux to actual mass */
-  float conversion;
+  Real conversion;
 
   /* now loop over each dimension to check if at boundary - sum if we are */
   for(int dim = 0; dim < MAX_DIMENSION; dim++){
@@ -91,7 +91,7 @@ int grid::ComputeDomainBoundaryMassFlux(float *allgrid_BoundaryMassFluxContainer
     /* if here, we are at a domain boundary */
     if (MetaData->LeftFaceBoundaryCondition[dim] == outflow) {
       for (int i = 0; i < NumberOfBoundaryMassFields; i++){
-        float left_mass = 0.0;
+        Real left_mass = 0.0;
 
         int field_num = BoundaryMassFluxFieldNumbers[i];
         for (int index = 0; index < size; index ++){
@@ -108,7 +108,7 @@ int grid::ComputeDomainBoundaryMassFlux(float *allgrid_BoundaryMassFluxContainer
 
     if (MetaData->RightFaceBoundaryCondition[dim] == outflow) {
       for (int i = 0; i < NumberOfBoundaryMassFields; i++){
-        float right_mass = 0.0;
+        Real right_mass = 0.0;
 
         int field_num = BoundaryMassFluxFieldNumbers[i];
         for (int index = 0; index < size; index++){

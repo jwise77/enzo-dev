@@ -30,9 +30,9 @@
 #include "phys_constants.h"
 
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int Star::AccreteAngularMomentum(void)
 {
@@ -52,7 +52,7 @@ int Star::AccreteAngularMomentum(void)
   FLOAT a = 1, dadt;
   FLOAT delx, dely, delz, velx, vely, velz, time = CurrentGrid->Time;
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, time);
 
@@ -69,7 +69,7 @@ int Star::AccreteAngularMomentum(void)
   DensityConversion = FLOAT(double(DensityUnits) / SolarMass * pow(Mpc_cm, 3)); // to SolarMass/Mpc^3
   VelocityConversion = FLOAT(double(VelocityUnits) / 1.0e5); // to km/s
 
-  float CellWidthTemp = float(CurrentGrid->CellWidth[0][0]);
+  Real CellWidthTemp = Real(CurrentGrid->CellWidth[0][0]);
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) 
     CellVolume *= CellWidthTemp*BoxSize; // in Mpc^3
@@ -131,7 +131,7 @@ int Star::AccreteAngularMomentum(void)
 
   // finally store angular momentum onto MBH in: SolarMass * Mpc * km/s
   for (dim = 0; dim < MAX_DIMENSION; dim++) 
-    this->accreted_angmom[dim] += (float)(this->DeltaMass * gas_angmom[dim]);
+    this->accreted_angmom[dim] += (Real)(this->DeltaMass * gas_angmom[dim]);
 
 //  fprintf(stdout, "star::AAM: this->accreted_angmom = (%g, %g, %g)\n", 
 //	  this->accreted_angmom[0], this->accreted_angmom[1], this->accreted_angmom[2]); 

@@ -31,11 +31,11 @@
 
 /********************* PROTOTYPES *********************/
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-float ph_gasdev();
+Real ph_gasdev();
 
 // Used to compute Bonner-Ebert density profile
 double ph_BE(double r);
@@ -50,36 +50,36 @@ double ph_Maxwellian(double c_tilda, double vel_unit, double mu, double gamma);
 static int PhotonTestParticleCount = 0;
 
 int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
-			     float SphereRadius[MAX_SPHERES],
-			     float SphereCoreRadius[MAX_SPHERES],
-			     float SphereDensity[MAX_SPHERES],
-			     float SphereTemperature[MAX_SPHERES],
+			     Real SphereRadius[MAX_SPHERES],
+			     Real SphereCoreRadius[MAX_SPHERES],
+			     Real SphereDensity[MAX_SPHERES],
+			     Real SphereTemperature[MAX_SPHERES],
 			     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-			     float SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-                             float SphereFracKeplerianRot[MAX_SPHERES],
-                             float SphereTurbulence[MAX_SPHERES],
-                             float SphereCutOff[MAX_SPHERES],
-                             float SphereAng1[MAX_SPHERES],
-                             float SphereAng2[MAX_SPHERES],
+			     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
+                             Real SphereFracKeplerianRot[MAX_SPHERES],
+                             Real SphereTurbulence[MAX_SPHERES],
+                             Real SphereCutOff[MAX_SPHERES],
+                             Real SphereAng1[MAX_SPHERES],
+                             Real SphereAng2[MAX_SPHERES],
                              int   SphereNumShells[MAX_SPHERES],
 			     int   SphereType[MAX_SPHERES],
 			     int   SphereConstantPressure[MAX_SPHERES],
 			     int   SphereSmoothSurface[MAX_SPHERES],
-			     float SphereSmoothRadius[MAX_SPHERES],
-			     float SphereHII[MAX_SPHERES],
-			     float SphereHeII[MAX_SPHERES],
-			     float SphereHeIII[MAX_SPHERES],
-			     float SphereH2I[MAX_SPHERES],
+			     Real SphereSmoothRadius[MAX_SPHERES],
+			     Real SphereHII[MAX_SPHERES],
+			     Real SphereHeII[MAX_SPHERES],
+			     Real SphereHeIII[MAX_SPHERES],
+			     Real SphereH2I[MAX_SPHERES],
 			     int   SphereUseParticles,
-			     float UniformVelocity[MAX_DIMENSION],
+			     Real UniformVelocity[MAX_DIMENSION],
 			     int   SphereUseColour,
-			     float InitialTemperature, int level, 
-			     float PhotonTestInitialFractionHII, 
-			     float PhotonTestInitialFractionHeII,
-			     float PhotonTestInitialFractionHeIII, 
-			     float PhotonTestInitialFractionHM,
-			     float PhotonTestInitialFractionH2I, 
-			     float PhotonTestInitialFractionH2II,
+			     Real InitialTemperature, int level, 
+			     Real PhotonTestInitialFractionHII, 
+			     Real PhotonTestInitialFractionHeII,
+			     Real PhotonTestInitialFractionHeIII, 
+			     Real PhotonTestInitialFractionHM,
+			     Real PhotonTestInitialFractionH2I, 
+			     Real PhotonTestInitialFractionH2II,
 			     int RefineByOpticalDepth,
 			     int TotalRefinement,
 			     char *DensityFilename,
@@ -96,7 +96,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
     kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0,
     kdissH2INum = 0, kdissH2IINum = 0, kphHMNum = 0,
     RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
-  float *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, 
+  Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, 
     *HeIII_field = NULL, *Temperature_field = NULL;
 
   /* create fields */
@@ -176,7 +176,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 
   /* Set various units. */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
     VelocityUnits, CriticalDensity = 1, BoxLength = 1, mu = 0.6, mu_data;
 
   FLOAT a, dadt, ExpansionFactor = 1;
@@ -198,7 +198,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
      dispersion. */
 
 #define NFW_POINTS 500
-  float NFWMass[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1,
+  Real NFWMass[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1,
         NFWDensity[NFW_POINTS], NFWSigma[NFW_POINTS], m200;
   FLOAT NFWRadius[NFW_POINTS];
   double dpdr = 0, dpdr_old;
@@ -207,7 +207,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
   NFWPressure[0] = 1.0 * kboltz * InitialTemperature / (mu * mh);
   FILE *fptr = fopen("NFWProfile.out", "w");
   for (i = 0; i < NFW_POINTS; i++) {
-    NFWRadius[i] = SphereRadius[sphere]*pow(10, -3*(float(i)/NFW_POINTS));
+    NFWRadius[i] = SphereRadius[sphere]*pow(10, -3*(Real(i)/NFW_POINTS));
     x1 = NFWRadius[i]/SphereCoreRadius[sphere];
     NFWDensity[i] = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));
     NFWMass[i] = 4.0*pi*SphereDensity[sphere]*
@@ -223,7 +223,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 	0.5*(dpdr+dpdr_old)*(NFWRadius[i]-NFWRadius[i-1])*BoxLength*Mpc_cm;
     NFWTemp[i] = NFWPressure[i]*mu*mh/(kboltz*NFWDensity[i]); // in K
     NFWSigma[i] = sqrt(kboltz * NFWTemp[i] / (mu * mh));  // in cm/s
-    float mean_overdensity = 3.0*SphereDensity[sphere] / (x1*x1*x1) *
+    Real mean_overdensity = 3.0*SphereDensity[sphere] / (x1*x1*x1) *
         (log(1.0+x1) - x1/(x1+1.0));
     enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]), NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i], mean_overdensity);
     if (mean_overdensity > 200 && m200 == 0)
@@ -241,9 +241,9 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 
   /* Set densities */
 
-  float BaryonMeanDensity = SphereUseParticles ? 0.174 : 1.0;
+  Real BaryonMeanDensity = SphereUseParticles ? 0.174 : 1.0;
   if (SphereUseParticles == 2) BaryonMeanDensity = 0.826;
-  float ParticleMeanDensity = 1.0 - BaryonMeanDensity, ParticleCount = 0;
+  Real ParticleMeanDensity = 1.0 - BaryonMeanDensity, ParticleCount = 0;
 
   /* Set particles. */
 
@@ -297,7 +297,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
     if (file_id == -1) ENZO_FAIL("Error opening density field.");
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-    density_field = new float[active_size];
+    density_field = new Real[active_size];
     this->read_dataset(GridRank, OutDims, dataset_name, file_id,
 		       HDF5_REAL, density_field, FALSE, NULL, NULL);
     h5error = H5Fclose(file_id);
@@ -312,7 +312,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
       if (file_id == -1) ENZO_FAIL("Error opening HII field.");
       for (dim = 0; dim < MAX_DIMENSION; dim++)
 	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      HII_field = new float[active_size];
+      HII_field = new Real[active_size];
       this->read_dataset(GridRank, OutDims, dataset_name, file_id,
 			 HDF5_REAL, HII_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
@@ -326,7 +326,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
       if (file_id == -1) ENZO_FAIL("Error opening HeII field.");
       for (dim = 0; dim < MAX_DIMENSION; dim++)
 	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      HeII_field = new float[active_size];
+      HeII_field = new Real[active_size];
       this->read_dataset(GridRank, OutDims, dataset_name, file_id,
 			 HDF5_REAL, HeII_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
@@ -340,7 +340,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
       if (file_id == -1) ENZO_FAIL("Error opening HeIII field.");
       for (dim = 0; dim < MAX_DIMENSION; dim++)
 	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      HeIII_field = new float[active_size];
+      HeIII_field = new Real[active_size];
       this->read_dataset(GridRank, OutDims, dataset_name, file_id,
 			 HDF5_REAL, HeIII_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
@@ -354,7 +354,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
       if (file_id == -1) ENZO_FAIL("Error opening temperature field.");
       for (dim = 0; dim < MAX_DIMENSION; dim++)
 	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      Temperature_field = new float[active_size];
+      Temperature_field = new Real[active_size];
       this->read_dataset(GridRank, OutDims, dataset_name, file_id,
 			 HDF5_REAL, Temperature_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
@@ -365,20 +365,20 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
   } // ENDIF DensityFilename
 
   /* Loop over the mesh. */
-  float density = 1.0, dens1 = 0.0, Velocity[MAX_DIMENSION],
+  Real density = 1.0, dens1 = 0.0, Velocity[MAX_DIMENSION],
     temperature = InitialTemperature, temp1 = InitialTemperature,
     sigma = 0.0, sigma1 = 0.0, colour = 1.0e-10, outer_radius = 0.0;
-  float HII_Fraction = PhotonTestInitialFractionHII,
+  Real HII_Fraction = PhotonTestInitialFractionHII,
     HeII_Fraction = PhotonTestInitialFractionHeII,
     HeIII_Fraction = PhotonTestInitialFractionHeIII,
     H2I_Fraction = PhotonTestInitialFractionH2I;
   FLOAT r, x, y = 0, z = 0;
   int n = 0;
 
-  float SphereRotationalPeriod[MAX_SPHERES];
-  float HydrostaticTemperature[MAX_SPHERES];
-  float VelocityKep = 0;
-  float VelocitySound[MAX_SPHERES];
+  Real SphereRotationalPeriod[MAX_SPHERES];
+  Real HydrostaticTemperature[MAX_SPHERES];
+  Real VelocityKep = 0;
+  Real VelocitySound[MAX_SPHERES];
   double SphereMass = 0.0, SphereCoreMass = 0.0, SphereCoreDens = 0.0;
 
   /* Pre-compute cloud properties before looping over mesh */
@@ -576,7 +576,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 
 	    if (SphereType[sphere] == 6) {
 
-	      const float DensitySlope = 9.0;
+	      const Real DensitySlope = 9.0;
 	      double M_ej, E_ej, v_max, BlastTime, v_core, normalization, speed;
 
 	      M_ej = SphereDensity[sphere] * (4.0*pi/3.0) * 
@@ -672,7 +672,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 
 //		float vel = sqrt(PointSourceGravityConstant/drad)/drad;
 
-		float accel = 0;
+		Real accel = 0;
 		if (PointSourceGravity == 1)
 		  accel = PointSourceGravityConstant/
 		    (pow(drad,3) + pow(PointSourceGravityCoreRadius, 3));
@@ -682,7 +682,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 		           pow(drad, 3);
 		}
 		
-		float vel = sqrt(accel);
+		Real vel = sqrt(accel);
 		
 		/* Compute velocty: L x r_perp. */
 
@@ -737,7 +737,7 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 	  if (SphereSmoothSurface[sphere] == TRUE && 
 	      r < SphereSmoothRadius[sphere]*SphereRadius[sphere] &&
 		  r > SphereRadius[sphere]) {
-	    float ramp = 1.0 - 1.0 * tanh((3.0/(SphereSmoothRadius[sphere]-1.0))*
+	    Real ramp = 1.0 - 1.0 * tanh((3.0/(SphereSmoothRadius[sphere]-1.0))*
 					  (r/SphereRadius[sphere] - 1.0));
 	    ramp = max(ramp, 1.0/density);
 	    density *= ramp;
@@ -767,13 +767,13 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 	}
 	if (MultiSpecies > 1) {
 	  BaryonField[HMNum][n] = PhotonTestInitialFractionHM*
-	    BaryonField[HIINum][n]* pow(temperature,float(0.88));
+	    BaryonField[HIINum][n]* pow(temperature,Real(0.88));
 	  BaryonField[H2IINum][n] = PhotonTestInitialFractionH2II*
-	    2.0*BaryonField[HIINum][n]* pow(temperature,float(1.8));
+	    2.0*BaryonField[HIINum][n]* pow(temperature,Real(1.8));
 	  if (ComovingCoordinates)
 	    BaryonField[H2INum][n] = H2I_Fraction *
 	      BaryonField[0][n]*CoolData.HydrogenFractionByMass*pow(301.0,5.1)*
-	      pow(OmegaMatterNow, float(1.5))/
+	      pow(OmegaMatterNow, Real(1.5))/
 	      (OmegaMatterNow*BaryonMeanDensity)/
 	      HubbleConstantNow*2.0;
 	  else
@@ -853,11 +853,11 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
 	  if (i >= GridStartIndex[0] && i <= GridEndIndex[0] &&
 	      j >= GridStartIndex[1] && j <= GridEndIndex[1] &&
 	      k >= GridStartIndex[2] && k <= GridEndIndex[2]  ) {
-	    ParticleCount += density/pow(float(RefineBy), GridRank*level);
+	    ParticleCount += density/pow(Real(RefineBy), GridRank*level);
 	    while (ParticleCount > 1) {
 	      if (SetupLoopCount > 0) {
 		ParticleMass[npart] = ParticleMeanDensity*
-		                      pow(float(RefineBy), GridRank*level);
+		                      pow(Real(RefineBy), GridRank*level);
 		ParticleNumber[npart] = PhotonTestParticleCount++;
 		ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
 
@@ -945,16 +945,16 @@ int grid::PhotonTestInitializeGrid(int NumberOfSpheres,
    variance (adapted from Numerical Recipes). */
 
 static int ph_gasdev_iset = 0;
-static float ph_gasdev_gset;
+static Real ph_gasdev_gset;
 
-float ph_gasdev()
+Real ph_gasdev()
 {
-  float v1 = 0.0, v2 = 0.0, r = 0, fac, ph_gasdev_ret;
+  Real v1 = 0.0, v2 = 0.0, r = 0, fac, ph_gasdev_ret;
   if (ph_gasdev_iset == 0) {
 
     while (r >= 1 || r == 0) {
-      v1 = 2.0*float(rand())/(float(RAND_MAX)) - 1.0;
-      v2 = 2.0*float(rand())/(float(RAND_MAX)) - 1.0;
+      v1 = 2.0*Real(rand())/(Real(RAND_MAX)) - 1.0;
+      v2 = 2.0*Real(rand())/(Real(RAND_MAX)) - 1.0;
       r = v1*v1 + v2*v2;
     }
     fac = sqrt(-2.0*log(r)/r);

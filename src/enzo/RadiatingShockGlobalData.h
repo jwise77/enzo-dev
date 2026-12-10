@@ -19,12 +19,12 @@
 
 /* Density and total energy in the ambient medium. */
 
-RADIATING_SHOCK_EXTERN float RadiatingShockDensity;
-RADIATING_SHOCK_EXTERN float RadiatingShockTotalEnergy;
+RADIATING_SHOCK_EXTERN Real RadiatingShockDensity;
+RADIATING_SHOCK_EXTERN Real RadiatingShockTotalEnergy;
 
 /* Density and total energy in the "inner" state. */
 
-RADIATING_SHOCK_EXTERN float RadiatingShockInnerTotalEnergy;
+RADIATING_SHOCK_EXTERN Real RadiatingShockInnerTotalEnergy;
 
 
 

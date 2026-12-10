@@ -32,13 +32,13 @@
 #define SMALL_NUMBER         1e-6
 #define ACCRETION_LIMIT     1e-1
 #define C_VISC              2.1e6
-float bondi_alpha(float x);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+Real bondi_alpha(Real x);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
-float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle, 
+Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle, 
 					    FLOAT AccretionRadius, FLOAT *KernelRadius,
 					    FLOAT *SumOfWeights)
 {
@@ -52,31 +52,31 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
     ThisParticle->ReturnPosition()[1],
     ThisParticle->ReturnPosition()[2]
   };
-  float vparticle[3] = {
+  Real vparticle[3] = {
     ThisParticle->ReturnVelocity()[0],
     ThisParticle->ReturnVelocity()[1],
     ThisParticle->ReturnVelocity()[2]
   };
   int cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
   int cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
-  float CellVolume = 1.0;
+  Real CellVolume = 1.0;
   /* Calculate cell volume */
   for (int dim = 0; dim < GridRank; dim++)
   {
     CellVolume*=CellWidth[dim][0];
   }
-  float mparticle = ThisParticle->ReturnMass()*CellVolume;
+  Real mparticle = ThisParticle->ReturnMass()*CellVolume;
   ActiveParticleType_SmartStar* SS;
   SS = static_cast<ActiveParticleType_SmartStar*>(ThisParticle);
   SS->mass_in_accretion_sphere = 0.0;
-  float WeightedSum = 0, AverageDensity = 0, RhoInfinity = 0.0;
-  float AverageT=0, TotalGasMass = 0;
-  float lambda_c = 0.25*exp(1.5);
+  Real WeightedSum = 0, AverageDensity = 0, RhoInfinity = 0.0;
+  Real AverageT=0, TotalGasMass = 0;
+  Real lambda_c = 0.25*exp(1.5);
   FLOAT radius2 = 0.0;
-  float Weight = 0.0;
+  Real Weight = 0.0;
   /* Find the Bondi-Hoyle radius */
   int size = this->GetGridSize();
-  float *Temperature = new float[size]();
+  Real *Temperature = new Real[size]();
  
   this->ComputeTemperatureField(Temperature);
   /* Get indices in BaryonField for density, internal energy, thermal energy,
@@ -91,7 +91,7 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
  
   /* Set the units. */
  
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
     TimeUnits = 1, VelocityUnits = 1, VelUnits = 0;
 #ifdef DEBUG_AP
   double MassUnits = 1;
@@ -105,16 +105,16 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
   MassUnits = DensityUnits * POW(LengthUnits,3);
 #endif
   /* Estimate the relative velocity */
-  float vInfinity = sqrt(pow(vparticle[0] - BaryonField[Vel1Num][cgindex],2) +
+  Real vInfinity = sqrt(pow(vparticle[0] - BaryonField[Vel1Num][cgindex],2) +
 			 pow(vparticle[1] - BaryonField[Vel2Num][cgindex],2) +
 			 pow(vparticle[2] - BaryonField[Vel3Num][cgindex],2));
 
   //float CellTemperature = Temperature[cgindex];
-  float CellTemperature = FindAverageTemperatureinRegion(Temperature, xparticle, 2.0*AccretionRadius);
+  Real CellTemperature = FindAverageTemperatureinRegion(Temperature, xparticle, 2.0*AccretionRadius);
   if (JeansRefinementColdTemperature > 0)
     CellTemperature = JeansRefinementColdTemperature;
-  float Gcode = GravConst*DensityUnits*TimeUnits*TimeUnits;
-  float cInfinity = sqrt(Gamma * kboltz * CellTemperature / (Mu * mh)) /
+  Real Gcode = GravConst*DensityUnits*TimeUnits*TimeUnits;
+  Real cInfinity = sqrt(Gamma * kboltz * CellTemperature / (Mu * mh)) /
     LengthUnits*TimeUnits;
   FLOAT BondiHoyleRadius = CalculateBondiHoyleRadius(mparticle, vparticle, Temperature); 
  
@@ -162,7 +162,7 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
   enzo::print("AverageDensity = {:g}\n", AverageDensity);
 #endif
   /* Calculate the accretion rate based on prescription specified */
-  float AccretionRate = 0.0;
+  Real AccretionRate = 0.0;
   SS->mass_in_accretion_sphere = TotalGasMass/CellVolume; //convert to density for consistency
 
   /* 
@@ -212,8 +212,8 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
 #ifdef DEBUG_AP
     enzo::print("Doing VISCOUS_ANGULAR_MOMENTUM_TRANSPORT, SmartStarAccretion = {}\n", SmartStarAccretion);
 #endif
-  float alpha = 0.1;
-  float c_s = sqrt(Gamma * kboltz * AverageT / (Mu * mh)) /
+  Real alpha = 0.1;
+  Real c_s = sqrt(Gamma * kboltz * AverageT / (Mu * mh)) /
     LengthUnits*TimeUnits;
   AccretionRate = 3.0 * M_PI * alpha * (c_s * c_s) * 
     (AverageDensity * AccretionRadius) /
@@ -244,8 +244,8 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
 #ifdef DEBUG_AP
     enzo::print("Doing ANGULAR_MOMENTUM_LIMITED_ACCRETION, SmartStarAccretion = {}\n", SmartStarAccretion);
 #endif
-    float c_s = sqrt(Gamma * kboltz * AverageT / (Mu * mh))*TimeUnits/LengthUnits;
-    float V_phi = CalculateCirculisationSpeed(Vel1Num, AccretionRadius, xparticle, vparticle);
+    Real c_s = sqrt(Gamma * kboltz * AverageT / (Mu * mh))*TimeUnits/LengthUnits;
+    Real V_phi = CalculateCirculisationSpeed(Vel1Num, AccretionRadius, xparticle, vparticle);
     /* Bondi Hoyle */
     RhoInfinity = AverageDensity /
       bondi_alpha(1.2*CellWidth[0][0] / BondiHoyleRadius);
@@ -254,8 +254,8 @@ float grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
     //printf("AccretionRate = %g\n", AccretionRate);
     //printf("C_VISC = %g C_VISC^{1/3} = %g\t V_phi = %g\t c_s = %g km/s\n",
     //	   C_VISC, POW(C_VISC, 1.0/3.0), V_phi*VelUnits, c_s*VelUnits);
-    float Vphi_CGS = V_phi*VelUnits;
-    float soundspeed = c_s*VelUnits;
+    Real Vphi_CGS = V_phi*VelUnits;
+    Real soundspeed = c_s*VelUnits;
     if(POW(C_VISC, 1.0/3.0)*Vphi_CGS > soundspeed) {
       AccretionRate *= (POW(soundspeed/Vphi_CGS, 3.0)/C_VISC); //Rosas-Guevara et al (2013) Eq. 10
     }
@@ -287,7 +287,7 @@ int grid::GetVorticityComponent(FLOAT *pos, FLOAT *vorticity)
   if (GridRank != 3) 
     ENZO_FAIL("Devised only for three dimension.");
   int igrid[MAX_DIMENSION], index;
-  float curl_x, curl_y, curl_z;
+  Real curl_x, curl_y, curl_z;
   int index_yp1, index_ym1, index_zp1, index_zm1;
   
   FLOAT dx = CellWidth[0][0], 
@@ -325,13 +325,13 @@ int grid::GetVorticityComponent(FLOAT *pos, FLOAT *vorticity)
      igrid[1] + GridStartIndex[1]) * GridDimension[0] + 
     igrid[0] + GridStartIndex[0];      
   curl_x = 
-    float((0.5*(BaryonField[Vel3Num][index_yp1] - BaryonField[Vel3Num][index_ym1])/dy -
+    Real((0.5*(BaryonField[Vel3Num][index_yp1] - BaryonField[Vel3Num][index_ym1])/dy -
 	   0.5*(BaryonField[Vel2Num][index_zp1] - BaryonField[Vel2Num][index_zm1])/dz));
   curl_y = 
-    float((0.5*(BaryonField[Vel1Num][index_zp1] - BaryonField[Vel1Num][index_zm1])/dz -
+    Real((0.5*(BaryonField[Vel1Num][index_zp1] - BaryonField[Vel1Num][index_zm1])/dz -
 	   0.5*(BaryonField[Vel3Num][index+1] - BaryonField[Vel3Num][index-1])/dx));
   curl_z = 
-    float((0.5*(BaryonField[Vel2Num][index+1] - BaryonField[Vel2Num][index-1])/dx -
+    Real((0.5*(BaryonField[Vel2Num][index+1] - BaryonField[Vel2Num][index-1])/dx -
 	   0.5*(BaryonField[Vel1Num][index_yp1] - BaryonField[Vel1Num][index_ym1])/dy));
   
   vorticity[0] = curl_x;
@@ -343,14 +343,14 @@ int grid::GetVorticityComponent(FLOAT *pos, FLOAT *vorticity)
 /*
  * Calculate the black hole accretion rate as per Cen (2012)
  */
-float grid::CenAccretionRate(float density, FLOAT AccretionRadius,
-			     FLOAT *pos, float *vel, float mparticle)
+Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius,
+			     FLOAT *pos, Real *vel, Real mparticle)
 {
   int index_L = 0;
   int igrid[MAX_DIMENSION], dim = 0;
   double alpha  = 0.1, kappa  = 0.4, lambda;
   double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
-  float mdot = 0.0;
+  Real mdot = 0.0;
   FLOAT CellVolume = 1;
   FLOAT delx, dely, delz, velx, vely, velz;
   const double sigma_SB = 5.67e-5;
@@ -359,7 +359,7 @@ float grid::CenAccretionRate(float density, FLOAT AccretionRadius,
     igrid[dim] = (int) ((pos[dim] - GridLeftEdge[dim]) / CellWidth[0][0]);
   }
   /* Set the units. */
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
     TimeUnits = 1, VelocityUnits = 1;
   double MassUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -375,12 +375,12 @@ float grid::CenAccretionRate(float density, FLOAT AccretionRadius,
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
   
-  float Gcode = GravConst*DensityUnits*TimeUnits*TimeUnits;
+  Real Gcode = GravConst*DensityUnits*TimeUnits*TimeUnits;
   for (dim = 0; dim < MAX_DIMENSION; dim++) 
     CellVolume *= CellWidth[0][0]; // in code units
   /* Find angular momentum in 27 cells */
   int numcells = 0;
-  float relvel = 0.0, sq_relvel = 0.0;
+  Real relvel = 0.0, sq_relvel = 0.0;
   for (int kk = -1; kk <= 1; kk++) {
     // relative position
     delz = (CellLeftEdge[2][igrid[2] + kk + GridStartIndex[2]] + 
@@ -417,9 +417,9 @@ float grid::CenAccretionRate(float density, FLOAT AccretionRadius,
       }
     }
   }
-  float mean = relvel/numcells;
-  float variance = sq_relvel/numcells - mean*mean;
-  float sigmavel = sqrt(variance);
+  Real mean = relvel/numcells;
+  Real variance = sq_relvel/numcells - mean*mean;
+  Real sigmavel = sqrt(variance);
   // specific gas angular momentum in: L * L / T
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     gas_angmom[dim] /= total_gas_mass;
@@ -463,18 +463,18 @@ float grid::CenAccretionRate(float density, FLOAT AccretionRadius,
  * We just calculate the mass flux through the accretion radius of the black hole
  * This follows prescriptions used by other authors e.g. Bleuer et al. 2015
  */
-float grid::ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
-			       FLOAT *pos, float *vel, float SSmass, float Gcode, int GENum)
+Real grid::ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
+			       FLOAT *pos, Real *vel, Real SSmass, Real Gcode, int GENum)
 {
 #ifdef DEBUG_AP
   int numincells = 0, numoutcells = 0;
 #endif
-  float mdot = 0.0;
-  float epsilon = AccretionRadius*0.1;
-  float *density = BaryonField[DensNum];
-  float *gasvelx = BaryonField[Vel1Num];
-  float *gasvely = BaryonField[Vel1Num++];
-  float *gasvelz = BaryonField[Vel1Num++];
+  Real mdot = 0.0;
+  Real epsilon = AccretionRadius*0.1;
+  Real *density = BaryonField[DensNum];
+  Real *gasvelx = BaryonField[Vel1Num];
+  Real *gasvely = BaryonField[Vel1Num++];
+  Real *gasvelz = BaryonField[Vel1Num++];
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       int index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
@@ -506,13 +506,13 @@ float grid::ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
 	  FLOAT radialvelocity = (vrel[0]*relpos[0] +
 				  vrel[1]*relpos[1] +
 				  vrel[2]*relpos[2] );
-	  float accrate = 0.0; 
+	  Real accrate = 0.0; 
 	  if(radialvelocity < 0) {
 #if USEBOUNDEDNESS
-	    float ke = pow(gasvelx[index], 2.0) + pow(gasvely[index], 2.0) + pow(gasvelz[index], 2.0);
-	    float te = BaryonField[GENum][index];
+	    Real ke = pow(gasvelx[index], 2.0) + pow(gasvely[index], 2.0) + pow(gasvelz[index], 2.0);
+	    Real te = BaryonField[GENum][index];
 	    FLOAT dist = sqrt(radius2);
-	    float ge = Gcode*SSmass/dist;
+	    Real ge = Gcode*SSmass/dist;
 	    if(ke+te-ge<0) { /*Only add if we are bound */
 	      continue;
 	    }
@@ -546,12 +546,12 @@ float grid::ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
  * Calculate and return the average tangential velocity at the 
  * accretion radius.
  */
-float grid::CalculateCirculisationSpeed(int Vel1Num, FLOAT AccretionRadius,
-					FLOAT *pos, float *vel)
+Real grid::CalculateCirculisationSpeed(int Vel1Num, FLOAT AccretionRadius,
+					FLOAT *pos, Real *vel)
 {
   int numcells = 0;
   FLOAT total_vorticity[3] = {0.0, 0.0, 0.0};
-  float epsilon = AccretionRadius*0.02;
+  Real epsilon = AccretionRadius*0.02;
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
@@ -586,12 +586,12 @@ float grid::CalculateCirculisationSpeed(int Vel1Num, FLOAT AccretionRadius,
 }
 
 
-FLOAT grid::CalculateBondiHoyleRadius(float mparticle, float *vparticle, float *Temperature)
+FLOAT grid::CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real *Temperature)
 {
 
   int cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
   int cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
-  float DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
     TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
@@ -608,17 +608,17 @@ FLOAT grid::CalculateBondiHoyleRadius(float mparticle, float *vparticle, float *
 
  
   /* Estimate the relative velocity */
-  float vInfinity = sqrt(pow(vparticle[0] - BaryonField[Vel1Num][cgindex],2) +
+  Real vInfinity = sqrt(pow(vparticle[0] - BaryonField[Vel1Num][cgindex],2) +
 			 pow(vparticle[1] - BaryonField[Vel2Num][cgindex],2) +
 			 pow(vparticle[2] - BaryonField[Vel3Num][cgindex],2));
 
-  float CellTemperature = Temperature[cgindex];
+  Real CellTemperature = Temperature[cgindex];
   if (JeansRefinementColdTemperature > 0)
     CellTemperature = JeansRefinementColdTemperature;
 
-  float cInfinity = sqrt(Gamma * kboltz * CellTemperature / (Mu * mh)) /
+  Real cInfinity = sqrt(Gamma * kboltz * CellTemperature / (Mu * mh)) /
     LengthUnits*TimeUnits;
-  float Gcode = GravConst*DensityUnits*TimeUnits*TimeUnits;
+  Real Gcode = GravConst*DensityUnits*TimeUnits*TimeUnits;
 #ifdef DEBUG_AP
   enzo::print("{}: vInfinity = {:f} km/s\n", __FUNCTION__, (vInfinity*LengthUnits/TimeUnits)/1e5);
   enzo::print("{}: cInfinity = {:f} km/s\n", __FUNCTION__, (cInfinity*LengthUnits/TimeUnits)/1e5);

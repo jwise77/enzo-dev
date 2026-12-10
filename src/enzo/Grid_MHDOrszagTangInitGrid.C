@@ -26,15 +26,15 @@
 #include "phys_constants.h"
 //start
 
-extern "C" void FORTRAN_NAME(curl_of_e)(float *bx, float *by, float *bz,
-					float *ex, float *ey, float *ez, 
-					float *dx, float *dy, float *dz, 
+extern "C" void FORTRAN_NAME(curl_of_e)(Real *bx, Real *by, Real *bz,
+					Real *ex, Real *ey, Real *ez, 
+					Real *dx, Real *dy, Real *dz, 
 					int *idim, int *jdim, int *kdim,
 					int *i1, int *i2, int *j1, int *j2, int *k1, int *k2,
-					float *dt, int *method);
+					Real *dt, int *method);
 
 
-int grid::MHDOrszagTangInitGrid(float DensityIn,float Pressure, float V0, float B0 ){ 
+int grid::MHDOrszagTangInitGrid(Real DensityIn,Real Pressure, Real V0, Real B0 ){ 
 
 
   //Every processor needs to know this for every grid,
@@ -62,9 +62,9 @@ int grid::MHDOrszagTangInitGrid(float DensityIn,float Pressure, float V0, float 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  float X, Y, Vx, Vy, GasEnergy=Pressure/(Gamma-1), TotalEnergy=0; 
+  Real X, Y, Vx, Vy, GasEnergy=Pressure/(Gamma-1), TotalEnergy=0; 
   int index, i, j, k, field;
-  float Scale[3];
+  Real Scale[3];
 
   //In order to ensure a good comparison, we use the MHD-CT initialization
   //for both MHDCT and Dedner.  Temporarily, we make this code think that MHD-CT is on.

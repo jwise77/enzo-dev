@@ -33,13 +33,13 @@
 /* function prototypes */
  
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
  
 int grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, int level,
-                                float dtLevelAbove, int &NumberOfNewParticles)
+                                Real dtLevelAbove, int &NumberOfNewParticles)
 {
 
   if (EnabledActiveParticlesCount == 0) return SUCCESS;

@@ -23,19 +23,19 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
 int grid::CollapseMHD2DInitializeGrid(FLOAT r_sphere,
 				      FLOAT rc_sphere,
-				      float rho_sphere,
-				      float p_sphere, 
-				      float cs_sphere,
-				      float omega_sphere, float B0, float theta_B,
+				      Real rho_sphere,
+				      Real p_sphere, 
+				      Real cs_sphere,
+				      Real omega_sphere, Real B0, Real theta_B,
 				      int   sphere_type,
-				      float rho_medium, float p_medium, int level)
+				      Real rho_medium, Real p_medium, int level)
 {
   /* declarations */
 
@@ -71,17 +71,17 @@ int grid::CollapseMHD2DInitializeGrid(FLOAT r_sphere,
 
   /* Units and parameters */
 
-  float DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   double MassUnits = DensityUnits*pow(LengthUnits,3);
-  float MagneticUnits = sqrt(4.0*Pi*DensityUnits)*VelocityUnits;
+  Real MagneticUnits = sqrt(4.0*Pi*DensityUnits)*VelocityUnits;
   double G = 6.67e-8;
 
   this->AllocateGrids();
 
   enzo::print("rho_sphere={:g}, cs_sphere={:g}, rho_medium={:g}, p_medium={:g}\n", rho_sphere[0], cs_sphere[0], rho_medium*DensityUnits, p_medium);
 
-  float rho, vel[3], eint, etot, h, cs, dpdrho, dpde, v2, B2, Bx, By, Bz;
+  Real rho, vel[3], eint, etot, h, cs, dpdrho, dpde, v2, B2, Bx, By, Bz;
   FLOAT phi, theta;
   int n = 0;
   

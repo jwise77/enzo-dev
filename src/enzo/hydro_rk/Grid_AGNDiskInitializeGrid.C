@@ -12,16 +12,16 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
-float gasdev();
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
+Real gasdev();
 
-int grid::AGNDiskInitializeGrid(float BlackHoleMass,
+int grid::AGNDiskInitializeGrid(Real BlackHoleMass,
 				int BlackHoleType,
 				int DiskType,
-				float DiskDensity,
-				float DiskTemperature,
+				Real DiskDensity,
+				Real DiskTemperature,
 				FLOAT DiskRadius,
 				FLOAT DiskHeight, 
 				int UseGas, int level) 
@@ -81,13 +81,13 @@ int grid::AGNDiskInitializeGrid(float BlackHoleMass,
     return SUCCESS;
   }
 
-  float CosmologySimulationInitialFractionHII   = 1.2e-5;
-  float CosmologySimulationInitialFractionHeII  = 1.0e-14;
-  float CosmologySimulationInitialFractionHeIII = 1.0e-17;
+  Real CosmologySimulationInitialFractionHII   = 1.2e-5;
+  Real CosmologySimulationInitialFractionHeII  = 1.0e-14;
+  Real CosmologySimulationInitialFractionHeIII = 1.0e-17;
 
   /* Set various units. */
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits, MagneticUnits;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits, MagneticUnits;
   double MassUnits;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -103,7 +103,7 @@ int grid::AGNDiskInitializeGrid(float BlackHoleMass,
 
   if (UseGas) {
     
-    float density, Velocity[MAX_DIMENSION], temperature;
+    Real density, Velocity[MAX_DIMENSION], temperature;
     FLOAT x, y = 0, z = 0;
     int n = 0;
     FLOAT xpos, ypos, cosphi, sinphi, R, Z; 

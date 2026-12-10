@@ -25,12 +25,12 @@
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
 //define global variable here
-extern float ClusterSMBHColdGasMass;
+extern Real ClusterSMBHColdGasMass;
 
 int grid::ClusterSMBHEachGridGasMass(int level)
 {
@@ -53,7 +53,7 @@ int grid::ClusterSMBHEachGridGasMass(int level)
 
   FLOAT DiskLeftCorner[MAX_DIMENSION], DiskRightCorner[MAX_DIMENSION];
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
     TimeUnits = 1.0, VelocityUnits = 1.0;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -63,7 +63,7 @@ int grid::ClusterSMBHEachGridGasMass(int level)
   }
 
   int dim = 0;
-  float DiskRadius; //ClusterSMBHDiskRadius = 0.5;  ClusterSMBHDiskRadiu now a parameter.
+  Real DiskRadius; //ClusterSMBHDiskRadius = 0.5;  ClusterSMBHDiskRadiu now a parameter.
   DiskRadius = ClusterSMBHDiskRadius*kpc_cm/LengthUnits; //from kpc to codeunits 
   for (dim = 0; dim < GridRank; dim++) {
     DiskLeftCorner[dim] = PointSourceGravityPosition[dim]- DiskRadius;
@@ -91,11 +91,11 @@ int grid::ClusterSMBHEachGridGasMass(int level)
 
 
   int i, j, k, size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  float ColdGasTemperature = 3.0e4;       //in K--parameter?
+  Real ColdGasTemperature = 3.0e4;       //in K--parameter?
   if (ClusterSMBHCalculateGasMass == 4){
   ColdGasTemperature = 3.0e8;       //basically whatever--everything gets accreted
   }
-  float *BaryonFieldTemperature = new float[size];  // i.e. temperature
+  Real *BaryonFieldTemperature = new Real[size];  // i.e. temperature
   if (BaryonFieldTemperature == NULL)
     ENZO_FAIL("Unable to allocate Temperature field in Grid_ClusterSMBHEachGridGasMass.");
   this->ComputeTemperatureField(BaryonFieldTemperature);

@@ -5,6 +5,9 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "EnzoTypes.h"
+
+using enzo::Real;
 
 #define CUDA_SAFE_CALL(call) {                                    \
     cudaError err = call;                                                    \
@@ -92,7 +95,7 @@ inline void cufree(void *p)
     CUDA_SAFE_CALL( cudaFree(p) );
 }
 
-inline void cuh2df(float *dst, float *src, size_t size)
+inline void cuh2df(Real *dst, Real *src, size_t size)
 {
   assert(dst != NULL);
   assert(src != NULL);
@@ -100,7 +103,7 @@ inline void cuh2df(float *dst, float *src, size_t size)
   CUDA_SAFE_CALL( cudaMemcpy(dst, src, size, cudaMemcpyHostToDevice) );
 }
 
-inline void cud2hf(float *dst, float *src, size_t size)
+inline void cud2hf(Real *dst, Real *src, size_t size)
 {
   assert(dst != NULL);
   assert(src != NULL);
@@ -133,11 +136,11 @@ public:
   }
 };
 
-inline void gpu_print_sum(float *a, size_t size)
+inline void gpu_print_sum(Real *a, size_t size)
 {
-  float *tmp = (float*)malloc(size*sizeof(float));
-  cudaMemcpy(tmp, a, size*sizeof(float), cudaMemcpyDeviceToHost);
-  float sum = 0;
+  Real *tmp = (Real*)malloc(size*sizeof(Real));
+  cudaMemcpy(tmp, a, size*sizeof(Real), cudaMemcpyDeviceToHost);
+  Real sum = 0;
   for (int i = 0; i < size; i++)
     sum += tmp[i];
   enzo::print("{:f} ", sum);

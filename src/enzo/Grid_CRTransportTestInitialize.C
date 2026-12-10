@@ -12,16 +12,16 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-		      float *TemperatureUnits, float *TimeUnits,
-		      float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+		      Real *TemperatureUnits, Real *TimeUnits,
+		      Real *VelocityUnits, FLOAT Time);
 
-int grid::CRTransportTestInitializeGrid(int test_type, float center, 
-					float rho, float vx,
-					float vy,  float vz,
-					float pg,  float ecr,
-					float bx,  float by,
-					float bz)
+int grid::CRTransportTestInitializeGrid(int test_type, Real center, 
+					Real rho, Real vx,
+					Real vy,  Real vz,
+					Real pg,  Real ecr,
+					Real bx,  Real by,
+					Real bz)
 {
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
@@ -57,13 +57,13 @@ int grid::CRTransportTestInitializeGrid(int test_type, float center,
   int field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (BaryonField[field] == NULL)
-      BaryonField[field] = new float[size];
+      BaryonField[field] = new Real[size];
   
-  float etot, Ecr, Bx, By, Bz, B2, r2, r, phi, Rho;
+  Real etot, Ecr, Bx, By, Bz, B2, r2, r, phi, Rho;
   etot = pg; // / ((Gamma-1.0)*rho) + 0.5*v2;
 
   FLOAT x, y, z;
-  float D = 0.05;
+  Real D = 0.05;
   int igrid;
   for (int k = 0; k < GridDimension[2]; k++) {
     for (int j = 0; j < GridDimension[1]; j++) {

@@ -28,27 +28,27 @@
 
 
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits, 
-	     float *TemperatureUnits, float *TimeUnits, 
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+	     Real *TemperatureUnits, Real *TimeUnits, 
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
 int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
-					  float NumDensity, 
-					  float DensityRadius, 
-					  float DensityCenter0, 
-					  float DensityCenter1, 
-					  float DensityCenter2,
-					  float VxConstant, 
-					  float VyConstant, 
-					  float VzConstant, 
-					  float IEConstant, 
-					  float EgConstant, 
-					  float HydrogenMassFraction,
-					  float InitialFractionHII, 
-					  float InitialFractionHeII, 
-					  float InitialFractionHeIII, 
+					  Real NumDensity, 
+					  Real DensityRadius, 
+					  Real DensityCenter0, 
+					  Real DensityCenter1, 
+					  Real DensityCenter2,
+					  Real VxConstant, 
+					  Real VyConstant, 
+					  Real VzConstant, 
+					  Real IEConstant, 
+					  Real EgConstant, 
+					  Real HydrogenMassFraction,
+					  Real InitialFractionHII, 
+					  Real InitialFractionHeII, 
+					  Real InitialFractionHeIII, 
 					  int   local)
 {
 #ifdef TRANSFER
@@ -108,7 +108,7 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
 
   // Get various units
   double MassUnits=1;
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
@@ -133,11 +133,11 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
     int i, j, k;
-    float TEConstant = (IEConstant + 0.5*(VxConstant*VxConstant + 
+    Real TEConstant = (IEConstant + 0.5*(VxConstant*VxConstant + 
 					  VyConstant*VyConstant + 
 					  VzConstant*VzConstant));
-    float eUnits = VelocityUnits*VelocityUnits;
-    float EUnits = DensityUnits*eUnits;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real EUnits = DensityUnits*eUnits;
     // initialize density-independent quantities
     for (i=0; i<size; i++) {
       BaryonField[TENum][i] = TEConstant/eUnits;
@@ -159,15 +159,15 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
     // initialize density-dependent quantities
     // NOTE: energy is not density-dependent since it is *specific* energy 
     //       (per unit mass)
-    float gridx0l = GridLeftEdge[0];
-    float gridx0r = GridRightEdge[0];
-    float gridx1l = GridLeftEdge[1];
-    float gridx1r = GridRightEdge[1];
-    float gridx2l = GridLeftEdge[2];
-    float gridx2r = GridRightEdge[2];
-    float dx0 = (gridx0r-gridx0l)/(GridEndIndex[0]-GridStartIndex[0]+1);
-    float dx1 = (gridx1r-gridx1l)/(GridEndIndex[1]-GridStartIndex[1]+1);
-    float dx2 = (gridx2r-gridx2l)/(GridEndIndex[2]-GridStartIndex[2]+1);
+    Real gridx0l = GridLeftEdge[0];
+    Real gridx0r = GridRightEdge[0];
+    Real gridx1l = GridLeftEdge[1];
+    Real gridx1r = GridRightEdge[1];
+    Real gridx2l = GridLeftEdge[2];
+    Real gridx2r = GridRightEdge[2];
+    Real dx0 = (gridx0r-gridx0l)/(GridEndIndex[0]-GridStartIndex[0]+1);
+    Real dx1 = (gridx1r-gridx1l)/(GridEndIndex[1]-GridStartIndex[1]+1);
+    Real dx2 = (gridx2r-gridx2l)/(GridEndIndex[2]-GridStartIndex[2]+1);
     // shift the grid bounds to include ghost zones
     gridx0l -= dx0*(GridStartIndex[0]);
     gridx0r += dx0*(GridDimension[0]-GridEndIndex[0]-1);
@@ -176,8 +176,8 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
     gridx2l -= dx2*(GridStartIndex[2]);
     gridx2r += dx2*(GridDimension[2]-GridEndIndex[2]-1);
     int idx;
-    float x0l, x0r, x0c, x1l, x1r, x1c, x2l, x2r, x2c;
-    float radius, nH, nHI, nHII, nHe, nHeI, nHeII, nHeIII, ne, ndens;
+    Real x0l, x0r, x0c, x1l, x1r, x1c, x2l, x2r, x2c;
+    Real radius, nH, nHI, nHII, nHe, nHeI, nHeII, nHeIII, ne, ndens;
     for (k=0; k<GridDimension[2]; k++) {
       x2l = gridx2l + (k)*dx2 - DensityCenter2;
       x2r = gridx2l + (k+1)*dx2  - DensityCenter2;

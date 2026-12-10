@@ -59,7 +59,7 @@ int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr,
   /* set default parameters */
  
   int   PressurelessCollapseDirection          = 0;    // along the x-axis
-  float PressurelessCollapseInitialDensity     = 1;
+  Real PressurelessCollapseInitialDensity     = 1;
   int   PressurelessCollapseNumberOfCells      = INT_UNDEFINED;
  
   /* read input from file */

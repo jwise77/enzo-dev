@@ -23,17 +23,17 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int MHDSweepX(float **Prim,  float **Flux3D, int GridDimension[], 
-	      int GridStartIndex[], FLOAT **CellWidth, float dtdx, float min_coeff, int fallback);
-int MHDSweepY(float **Prim,  float **Flux3D, int GridDimension[], 
-	      int GridStartIndex[], FLOAT **CellWidth, float dtdx, float min_coeff, int fallback);
-int MHDSweepZ(float **Prim,  float **Flux3D, int GridDimension[], 
-	      int GridStartIndex[], FLOAT **CellWidth, float dtdx, float min_coeff, int fallback);
+int MHDSweepX(Real **Prim,  Real **Flux3D, int GridDimension[], 
+	      int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
+int MHDSweepY(Real **Prim,  Real **Flux3D, int GridDimension[], 
+	      int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
+int MHDSweepZ(Real **Prim,  Real **Flux3D, int GridDimension[], 
+	      int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int grid::MHD3D(float **Prim, float **dU, float dt,
+int grid::MHD3D(Real **Prim, Real **dU, Real dt,
 		fluxes *SubgridFluxes[], int NumberOfSubgrids, 
-		float fluxcoef, float min_coeff, int fallback)
+		Real fluxcoef, Real min_coeff, int fallback)
   /* 
      Input:  U[NEQ_SRHYDRO][GridDimension^3]: the conserved variables vector 
                                               including ghost zones.
@@ -51,7 +51,7 @@ int grid::MHD3D(float **Prim, float **dU, float dt,
   for (int dim = 0; dim < GridRank; dim++) {
   }
 
-  float *Flux3D[NEQ_MHD+NSpecies+NColor];
+  Real *Flux3D[NEQ_MHD+NSpecies+NColor];
 
   int fluxsize = 1;
   for (int dim = 0; dim < GridRank; dim++) {
@@ -66,7 +66,7 @@ int grid::MHD3D(float **Prim, float **dU, float dt,
   int Zactivesize = GridDimension[2] > 1 ? GridDimension[2]-2*NumberOfGhostZones : 1;
 
   for (int field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
-    Flux3D[field] = new float[fluxsize];
+    Flux3D[field] = new Real[fluxsize];
   }
   for (int field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
     for (int i = 0; i < fluxsize; i++) {

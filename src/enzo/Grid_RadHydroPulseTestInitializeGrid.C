@@ -30,14 +30,14 @@
 
 
 // function prototypes
-int GetUnits(float *DensityUnits, float *LengthUnits, 
-	     float *TemperatureUnits, float *TimeUnits, 
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+	     Real *TemperatureUnits, Real *TimeUnits, 
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RadHydroPulseTestInitializeGrid(float DensityConstant, 
-					  float EgConstant, 
+int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, 
+					  Real EgConstant, 
 					  int RadPulseDim, int local)
 {
 #ifdef TRANSFER
@@ -74,7 +74,7 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
 
   // Get various units
   double MassUnits=1;
-  float DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
+  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
     VelocityUnits=1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
@@ -105,13 +105,13 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
     // radiation energy, electron density, chemical species
     int i, j, k;
 
-    float StBz=5.6704e-5;
-    float RadCon = 4.0*StBz/clight;
+    Real StBz=5.6704e-5;
+    Real RadCon = 4.0*StBz/clight;
 
-    float IEConstant = 1.0/(Gamma-1.0)/DEFAULT_MU*sqrt(sqrt((EgConstant/RadCon)));
-    float TEConstant = IEConstant;
-    float eUnits = VelocityUnits*VelocityUnits;
-    float EUnits = DensityUnits*eUnits;
+    Real IEConstant = 1.0/(Gamma-1.0)/DEFAULT_MU*sqrt(sqrt((EgConstant/RadCon)));
+    Real TEConstant = IEConstant;
+    Real eUnits = VelocityUnits*VelocityUnits;
+    Real EUnits = DensityUnits*eUnits;
     
     for (i=0; i<size; i++) {
       BaryonField[RhoNum][i]   = DensityConstant/DensityUnits;
@@ -144,9 +144,9 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
     }
 
     int idx;
-    float XCoord, YCoord, ZCoord, Arg, Center;
-    float EgAmp, EgVar, Fwhm;
-    float dX, dY, dZ;
+    Real XCoord, YCoord, ZCoord, Arg, Center;
+    Real EgAmp, EgVar, Fwhm;
+    Real dX, dY, dZ;
         
     EgAmp = 1.0;
     Fwhm  = 10.0;
@@ -164,7 +164,7 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
 	for (j=GridStartIndex[1]; j<=GridEndIndex[1]; j++)
 	  for (i=GridStartIndex[0]; i<=GridEndIndex[0]; i++) {
 	    idx = (k*GridDimension[1] + j)*GridDimension[0] + i;
-	    XCoord = GridLeftEdge[0] + (0.5 + float(i - GridStartIndex[0]))*dX;
+	    XCoord = GridLeftEdge[0] + (0.5 + Real(i - GridStartIndex[0]))*dX;
 	    Arg    = (XCoord - Center)/Fwhm;
 	    EgVar  = EgConstant + EgAmp*exp( -Arg*Arg );
 	    BaryonField[EgNum][idx] = EgVar;
@@ -177,7 +177,7 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
 	for (i=GridStartIndex[0]; i<=GridEndIndex[0]; i++) 
 	  for (j=GridStartIndex[1]; j<=GridEndIndex[1]; j++) {
 	    idx = (k*GridDimension[1] + j)*GridDimension[0] + i;
-	    YCoord = GridLeftEdge[1] + (0.5 + float(j - GridStartIndex[1]))*dY;
+	    YCoord = GridLeftEdge[1] + (0.5 + Real(j - GridStartIndex[1]))*dY;
 	    Arg    = (YCoord - Center)/Fwhm;
 	    EgVar  = EgConstant + EgAmp*exp( -Arg*Arg );
 	    BaryonField[EgNum][idx] = EgVar;
@@ -190,7 +190,7 @@ int grid::RadHydroPulseTestInitializeGrid(float DensityConstant,
 	for (i=GridStartIndex[0]; i<=GridEndIndex[0]; i++)
 	  for (k=GridStartIndex[2]; k<=GridEndIndex[2]; k++) {
 	    idx = (k*GridDimension[1] + j)*GridDimension[0] + i;
-	    ZCoord = GridLeftEdge[2] + (0.5 + float(k - GridStartIndex[2]))*dZ;
+	    ZCoord = GridLeftEdge[2] + (0.5 + Real(k - GridStartIndex[2]))*dZ;
 	    Arg    = (ZCoord - Center)/Fwhm;
 	    EgVar  = EgConstant + EgAmp*exp( -Arg*Arg );
 	    BaryonField[EgNum][idx] = EgVar;

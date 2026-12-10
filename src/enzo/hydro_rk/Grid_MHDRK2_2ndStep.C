@@ -24,9 +24,9 @@
 
 
 double ReturnWallTime();
-int MHDTimeUpdate_CUDA(float **Prim, int GridDimension[], 
+int MHDTimeUpdate_CUDA(Real **Prim, int GridDimension[], 
 			int GridStartIndex[], int GridEndIndex[], int GridRank,
-		        float dtdx, float dt, float C_h, float C_p, float cTheta_Limiter);
+		        Real dtdx, Real dt, Real C_h, Real C_p, Real cTheta_Limiter);
 
 int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], 
 			 int NumberOfSubgrids, int level,
@@ -55,8 +55,8 @@ int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
 #endif 
 
 
-  float *Prim[NEQ_MHD+NSpecies+NColor];
-  float *OldPrim[NEQ_MHD+NSpecies+NColor];
+  Real *Prim[NEQ_MHD+NSpecies+NColor];
+  Real *OldPrim[NEQ_MHD+NSpecies+NColor];
 
   this->ReturnHydroRKPointers(Prim, false);  
   this->ReturnOldHydroRKPointers(OldPrim, false);  
@@ -65,7 +65,7 @@ int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
   if (StellarWindFeedback)
     this->ReduceWindBoundary();
 
-  float *dU[NEQ_MHD+NSpecies+NColor];
+  Real *dU[NEQ_MHD+NSpecies+NColor];
   int size = 1;
   for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
@@ -75,12 +75,12 @@ int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
 
   for (int field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
-    dU[field] = new float[activesize];
+    dU[field] = new Real[activesize];
   }
 
   this->ReturnHydroRKPointers(Prim, true);  //##### added! because Hydro3D needs fractions for species
 
-  float MinimumSupportEnergyCoefficient = 0;
+  Real MinimumSupportEnergyCoefficient = 0;
   if (UseMinimumPressureSupport && level == MaximumRefinementLevel)
     if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL) {
       ENZO_FAIL("Error in grid->SetMinimumSupport");

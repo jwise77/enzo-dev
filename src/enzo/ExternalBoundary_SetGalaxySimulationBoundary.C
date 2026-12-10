@@ -28,9 +28,9 @@
  
 int FindField(int f, int farray[], int n);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT time);
  
 // Set the Left BoundaryValue of the chosen wave direction (set by
 //  GalaxySimulationRPSWindSpeed) to the appropriate inflow boundary condition.
@@ -43,7 +43,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 
   int i, j, dim, index;
   int NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
-  float deltime, distance, pos[MAX_DIMENSION];
+  Real deltime, distance, pos[MAX_DIMENSION];
  
   /* Compute size of entire mesh. */
  
@@ -86,7 +86,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
       for (int field = 0; field < NumberOfBaryonFields; field++)
 	if (BoundaryValue[field][dim][0] == NULL)
 	  BoundaryValue[field][dim][0] =
-	    new float[size/BoundaryDimension[dim]];
+	    new Real[size/BoundaryDimension[dim]];
  
       /* Compute quantities needed for boundary face loop (below). */
  
@@ -117,17 +117,17 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
  
 	  /* Find the 3D vector from the corner to the current location. */
  
-	  pos[dim1] = (float(i-Offset[dim1]))*
+	  pos[dim1] = (Real(i-Offset[dim1]))*
 	    (DomainRightEdge[dim1]-DomainLeftEdge[dim1]) /
-	      float(NumberOfZones[dim1]);
-	  pos[dim2] = (float(j-Offset[dim2]))*
+	      Real(NumberOfZones[dim1]);
+	  pos[dim2] = (Real(j-Offset[dim2]))*
 	    (DomainRightEdge[dim2]-DomainLeftEdge[dim2]) /
-	      float(NumberOfZones[dim2]);
+	      Real(NumberOfZones[dim2]);
  
 	  /* Compute the distance along the wave propogation vector
      *    |d| = |v_wind . x|/|v_wind| */ 		
 
-		float vMag = sqrt( POW(GalaxySimulationRPSWindVelocity[0],2.0) +
+		Real vMag = sqrt( POW(GalaxySimulationRPSWindVelocity[0],2.0) +
                        POW(GalaxySimulationRPSWindVelocity[1],2.0) +
                        POW(GalaxySimulationRPSWindVelocity[2],2.0) );
 		distance = 0.0;
@@ -197,7 +197,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 			if( loadTable ){
 	
 				/* Find units */
-				float DensityUnits,LengthUnits,TemperatureUnits,TimeUnits,VelocityUnits,temperature = 0.0;
+				Real DensityUnits,LengthUnits,TemperatureUnits,TimeUnits,VelocityUnits,temperature = 0.0;
 				double MassUnits;
 				GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 				         &TimeUnits, &VelocityUnits, &MassUnits, time);
@@ -269,7 +269,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 
 				/* interpolate w/ lookup table */
 
-				float t_ratio;
+				Real t_ratio;
 				int i1,i2=-1;
 				
 				// find times that bracket what we want

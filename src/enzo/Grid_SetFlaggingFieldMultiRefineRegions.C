@@ -37,7 +37,7 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level)
   /* declarations */
 
   int i, j, k, index, dim, region;
-  float xpos, ypos, zpos, rad, dr;
+  Real xpos, ypos, zpos, rad, dr;
   int LocalMaximumRefinementLevel = 0;
 
 
@@ -267,8 +267,8 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level)
     size *= GridEndIndex[dim] - GridStartIndex[dim] + 1;
 
   if (debug)
-    enzo::print("SetFlaggingFieldMultiRefineRegions: NumberOfFlaggedCells = {} ({:.1f}%)\n", NumberOfFlaggedCells, float(NumberOfFlaggedCells)*100.0/
-	   float(size));
+    enzo::print("SetFlaggingFieldMultiRefineRegions: NumberOfFlaggedCells = {} ({:.1f}%)\n", NumberOfFlaggedCells, Real(NumberOfFlaggedCells)*100.0/
+	   Real(size));
 
 
   delete [] TempFlaggingField;

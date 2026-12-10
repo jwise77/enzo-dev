@@ -27,14 +27,14 @@
 
 #define MIN_OPENING_ANGLE 0.2  // 0.2 = arctan(11.3 deg)
 
-float CalculateLWFromTree(const FLOAT pos[], const float angle, 
-			  const SuperSourceEntry *Leaf, const float min_radius, 
-			  float result0);
+Real CalculateLWFromTree(const FLOAT pos[], const Real angle, 
+			  const SuperSourceEntry *Leaf, const Real min_radius, 
+			  Real result0);
 int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
 			      int DEBUG);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 int grid::AddH2DissociationFromTree(void)
 {
@@ -62,7 +62,7 @@ int grid::AddH2DissociationFromTree(void)
 
   /* If using cosmology, get units. */
 
-  float TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, PhotonTime);
@@ -71,8 +71,8 @@ int grid::AddH2DissociationFromTree(void)
   H2ISigma *= (double)TimeUnits / ((double)LengthUnits * (double)LengthUnits);
 
   // Dilution factor (prevent breaking in the rate solver near the star)
-  float dilutionRadius = 10.0 * pc_cm / (double) LengthUnits;
-  float dilRadius2 = dilutionRadius * dilutionRadius;
+  Real dilutionRadius = 10.0 * pc_cm / (double) LengthUnits;
+  Real dilRadius2 = dilutionRadius * dilutionRadius;
 
   // Convert from #/s to RT units
   double LConv = (double) TimeUnits / pow(LengthUnits,3);
@@ -81,8 +81,8 @@ int grid::AddH2DissociationFromTree(void)
   /* Find sources in the tree that contribute to the cells */
 
   SuperSourceEntry *Leaf;
-  float factor = LConv_inv * H2ISigma / (4.0 * pi);
-  float angle;
+  Real factor = LConv_inv * H2ISigma / (4.0 * pi);
+  Real angle;
 
   Leaf = SourceClusteringTree;
 

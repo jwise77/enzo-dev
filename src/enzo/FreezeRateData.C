@@ -33,9 +33,9 @@
 #include "phys_constants.h"
 
 /* function prototypes */
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 int InitializeRateData(FLOAT Time);
 
 
@@ -50,7 +50,7 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
 
   // get current units
   double mUnit=1;
-  float dUnit=1, lUnit=1, TUnit=1, tUnit=1, vUnit=1;
+  Real dUnit=1, lUnit=1, TUnit=1, tUnit=1, vUnit=1;
   if (GetUnits(&dUnit,&lUnit,&TUnit,&tUnit,&vUnit,&mUnit,Time) == FAIL) 
     ENZO_FAIL("Error in GetUnits.\n");
     
@@ -78,62 +78,62 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
   int idx = (ghZl*(n3[1] + 2*ghYl) + ghYl)*(n3[0] + 2*ghXl) + ghXl;
 
   //    compute the internal energy
-  float eint;
+  Real eint;
   if (DualEnergyFormalism) {  // get internal energy
-    float *eint_ = ThisGrid->GridData->AccessGasEnergy();
+    Real *eint_ = ThisGrid->GridData->AccessGasEnergy();
     if (eint_ == NULL)
       ENZO_FAIL("Could not access internal energy field!");
     eint = eint_[idx]*vUnit*vUnit;
   } else {   // must compute internal energy from total energy
-    float *etot_ = ThisGrid->GridData->AccessTotalEnergy();
+    Real *etot_ = ThisGrid->GridData->AccessTotalEnergy();
     if (etot_ == NULL)
       ENZO_FAIL("Could not access total energy field!");
-    float *vx_ = ThisGrid->GridData->AccessVelocity1();
-    float *vy_ = ThisGrid->GridData->AccessVelocity2();
-    float *vz_ = ThisGrid->GridData->AccessVelocity3();
+    Real *vx_ = ThisGrid->GridData->AccessVelocity1();
+    Real *vy_ = ThisGrid->GridData->AccessVelocity2();
+    Real *vz_ = ThisGrid->GridData->AccessVelocity3();
     eint = vUnit*vUnit*(etot_[idx] - 0.5*(vx_[idx]*vx_[idx] 
 			+ vy_[idx]*vy_[idx] + vz_[idx]*vz_[idx]));
   }
 
   //    compute the number density
-  float *rho_ = ThisGrid->GridData->AccessDensity();
+  Real *rho_ = ThisGrid->GridData->AccessDensity();
   if (rho_ == NULL)
     ENZO_FAIL("Could not access Density field!");
-  float rho = rho_[idx];
-  float *HI_ = ThisGrid->GridData->AccessHIDensity();
+  Real rho = rho_[idx];
+  Real *HI_ = ThisGrid->GridData->AccessHIDensity();
   if (HI_ == NULL)
     ENZO_FAIL("Could not access Density field!");
-  float HI = HI_[idx];
-  float *HeI_  = ThisGrid->GridData->AccessHeIDensity();
-  float HeI = (HeI_ == NULL) ? 0.0 : HeI_[idx];
-  float *HeII_ = ThisGrid->GridData->AccessHeIIDensity();
-  float HeII = (HeII_ == NULL) ? 0.0 : HeII_[idx];
-  float nHI = HI;
-  float nHII = (rho*CoolData.HydrogenFractionByMass - nHI);
-  float nHeI = HeI;
-  float nHeII = HeII;
-  float nHeIII = (rho*(1.0-CoolData.HydrogenFractionByMass) - nHeI - nHeII);
-  float ne = nHII + nHeII/4.0 + nHeIII/2.0;
-  float num_density = 0.25*(nHeI+nHeII+nHeIII) + nHI + nHII + ne;
+  Real HI = HI_[idx];
+  Real *HeI_  = ThisGrid->GridData->AccessHeIDensity();
+  Real HeI = (HeI_ == NULL) ? 0.0 : HeI_[idx];
+  Real *HeII_ = ThisGrid->GridData->AccessHeIIDensity();
+  Real HeII = (HeII_ == NULL) ? 0.0 : HeII_[idx];
+  Real nHI = HI;
+  Real nHII = (rho*CoolData.HydrogenFractionByMass - nHI);
+  Real nHeI = HeI;
+  Real nHeII = HeII;
+  Real nHeIII = (rho*(1.0-CoolData.HydrogenFractionByMass) - nHeI - nHeII);
+  Real ne = nHII + nHeII/4.0 + nHeIII/2.0;
+  Real num_density = 0.25*(nHeI+nHeII+nHeIII) + nHI + nHII + ne;
 
   //    put the temperature together
-  float mu = rho/num_density;
-  float Temp = max((Gamma-1.0)*mu*mh*eint/kboltz, 1.0);
+  Real mu = rho/num_density;
+  Real Temp = max((Gamma-1.0)*mu*mh*eint/kboltz, 1.0);
 
   // find temperature bin
-  float lTempS = log(CoolData.TemperatureStart);
-  float lTempE = log(CoolData.TemperatureEnd);
-  float dlTemp = (lTempE - lTempS)/(1.0*CoolData.NumberOfTemperatureBins - 1.0);
-  float lTemp  = min(max(log(Temp), lTempS), lTempE);
+  Real lTempS = log(CoolData.TemperatureStart);
+  Real lTempE = log(CoolData.TemperatureEnd);
+  Real dlTemp = (lTempE - lTempS)/(1.0*CoolData.NumberOfTemperatureBins - 1.0);
+  Real lTemp  = min(max(log(Temp), lTempS), lTempE);
   int Tidx = min(CoolData.NumberOfTemperatureBins-1, max(1, int((lTemp-lTempS)/dlTemp)+1));
   int Tidxp = Tidx+1;
-  float Tl = lTempS + (Tidx-1)*dlTemp;
-  float Tr = lTempS +  Tidx*dlTemp;
-  float Tfac = (lTemp - Tl)/(Tr - Tl);
+  Real Tl = lTempS + (Tidx-1)*dlTemp;
+  Real Tr = lTempS +  Tidx*dlTemp;
+  Real Tfac = (lTemp - Tl)/(Tr - Tl);
 
 
   // update all rate tables to use fixed values for this temperature
-  float rate = CoolData.ceHI[Tidx] + (CoolData.ceHI[Tidxp] - CoolData.ceHI[Tidx])*Tfac;
+  Real rate = CoolData.ceHI[Tidx] + (CoolData.ceHI[Tidxp] - CoolData.ceHI[Tidx])*Tfac;
   for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.ceHI[i] = rate;
   
   rate = CoolData.ceHeI[Tidx] + (CoolData.ceHeI[Tidxp] - CoolData.ceHeI[Tidx])*Tfac;

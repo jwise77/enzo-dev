@@ -39,7 +39,7 @@
  * or Vlaykov et al 2016 Phys. Plasmas 23 062316 doi: 10.1063/1.4954303 for
  * the derivation.
  */
-void grid::SGS_AddMom_nonlinear_kinetic(float **Tau) {
+void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_nonlinear_kinetic start\n", MyProcessorNumber);
 
@@ -48,7 +48,7 @@ void grid::SGS_AddMom_nonlinear_kinetic(float **Tau) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
       TENum, B1Num, B2Num, B3Num, PhiNum);
 
-  float* rho;
+  Real* rho;
   // if an explicit filter should be used
   // (at this point the fields are already filtered, 
   // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
@@ -73,7 +73,7 @@ void grid::SGS_AddMom_nonlinear_kinetic(float **Tau) {
 
 
   // the combined prefactor
-  float CDeltaSqr = 1./12. * SGScoeffNLu * POW(SGSFilterWidth,2.) *
+  Real CDeltaSqr = 1./12. * SGScoeffNLu * POW(SGSFilterWidth,2.) *
     POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
   int igrid;
@@ -105,7 +105,7 @@ void grid::SGS_AddMom_nonlinear_kinetic(float **Tau) {
  *
  * See equation (43) and (13) in Grete2016a for details (such as coefficient values)
  */
-void grid::SGS_AddMom_nonlinear_kinetic_scaled(float **Tau) {
+void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_nonlinear_kinetic_scaled start\n", MyProcessorNumber);
 
@@ -114,7 +114,7 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(float **Tau) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
       TENum, B1Num, B2Num, B3Num, PhiNum);
 
-  float* rho;
+  Real* rho;
   // if an explicit filter should be used
   // (at this point the fields are already filtered, 
   // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
@@ -138,12 +138,12 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(float **Tau) {
   }
 
   // the combined prefactor
-  float TwoCDeltaSqr = 2. * SGScoeffNLuNormedEnS2Star * POW(SGSFilterWidth,2.) *
+  Real TwoCDeltaSqr = 2. * SGScoeffNLuNormedEnS2Star * POW(SGSFilterWidth,2.) *
     POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
-  float traceSthird;
-  float SStarSqr;
-  float JacNorm;
-  float prefactor;
+  Real traceSthird;
+  Real SStarSqr;
+  Real JacNorm;
+  Real prefactor;
 
   int igrid;
 
@@ -192,7 +192,7 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(float **Tau) {
  * or Vlaykov et al 2016 Phys. Plasmas 23 062316 doi: 10.1063/1.4954303 for
  * the derivation.
  */
-void grid::SGS_AddMom_nonliner_magnetic(float **Tau) {
+void grid::SGS_AddMom_nonliner_magnetic(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_nonliner_magnetic start\n", MyProcessorNumber);
 
@@ -209,11 +209,11 @@ void grid::SGS_AddMom_nonliner_magnetic(float **Tau) {
 
 
   // the combined prefactor
-  float CDeltaSqr = 1./12. * SGScoeffNLb * POW(SGSFilterWidth,2.) *
+  Real CDeltaSqr = 1./12. * SGScoeffNLb * POW(SGSFilterWidth,2.) *
     POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
   int igrid;
-  float turbMagPres;
+  Real turbMagPres;
 
   for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
@@ -256,7 +256,7 @@ void grid::SGS_AddMom_nonliner_magnetic(float **Tau) {
  * See equation (10), (21) and (13) in Grete2016a for details (such as coefficient 
  * values) or (in practice) equations (8), (10) and (12) in Grete2017.
  */
-void grid::SGS_AddMom_eddy_viscosity_scaled(float **Tau) {
+void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_eddy_viscosity_scaled start\n", MyProcessorNumber);
 
@@ -265,7 +265,7 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(float **Tau) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
       TENum, B1Num, B2Num, B3Num, PhiNum);
 
-  float* rho;
+  Real* rho;
   if (SGSFilterWidth > 1.) {
   // if an explicit filter should be used
   // (at this point the fields are already filtered, 
@@ -290,15 +290,15 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(float **Tau) {
 
 
   // the combined prefactor of the deviatoric part
-  float Minus2C1DeltaSqr = -2. * SGScoeffEVStarEnS2Star * POW(SGSFilterWidth,2.) *
+  Real Minus2C1DeltaSqr = -2. * SGScoeffEVStarEnS2Star * POW(SGSFilterWidth,2.) *
     POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
   // the combined prefactor of the isotropic part
-  float TwoThirdC2DeltaSqr = 2./3. * SGScoeffEnS2StarTrace * POW(SGSFilterWidth,2.) *
+  Real TwoThirdC2DeltaSqr = 2./3. * SGScoeffEnS2StarTrace * POW(SGSFilterWidth,2.) *
     POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
   int igrid;
-  float traceSthird;
-  float SStarSqr;
+  Real traceSthird;
+  Real SStarSqr;
 
   for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
@@ -342,7 +342,7 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(float **Tau) {
  *
  * See equation (30) in Grete2016a for details (such as coefficient values)
  */
-void grid::SGS_AddMom_scale_similarity_kinetic(float **Tau) {
+void grid::SGS_AddMom_scale_similarity_kinetic(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_scale_similarity_kinetic start\n", MyProcessorNumber);
 
@@ -390,7 +390,7 @@ void grid::SGS_AddMom_scale_similarity_kinetic(float **Tau) {
  *
  * See equation (31) in Grete2016a for details (such as coefficient values)
  */
-void grid::SGS_AddMom_scale_similarity_magnetic(float **Tau) {
+void grid::SGS_AddMom_scale_similarity_magnetic(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_scale_similarity_magnetic start\n", MyProcessorNumber);
 
@@ -437,7 +437,7 @@ void grid::SGS_AddMom_scale_similarity_magnetic(float **Tau) {
  * Finally, the divergence of the tensor is added to the dU vector used by
  * the MUSCL framework in hydro_rk/Grid_MHDSourceTerms.C 
  */
-int grid::SGS_AddMomentumTerms(float **dU) {
+int grid::SGS_AddMomentumTerms(Real **dU) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -453,7 +453,7 @@ int grid::SGS_AddMomentumTerms(float **dU) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
       TENum, B1Num, B2Num, B3Num, PhiNum);
 
-  float* rho;
+  Real* rho;
   // if an explicit filter should be used
   // (at this point the fields are already filtered, 
   // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
@@ -466,14 +466,14 @@ int grid::SGS_AddMomentumTerms(float **dU) {
   }
 
   int size = 1;
-  float *Tau[6];
+  Real *Tau[6];
 
   for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= GridDimension[dim];
   }
 
   for (int dim = 0; dim < 6; dim++) {
-    Tau[dim] = new float[size];
+    Tau[dim] = new Real[size];
     for (int i = 0; i < size; i++)
       Tau[dim][i] = 0.;
   }
@@ -501,11 +501,11 @@ int grid::SGS_AddMomentumTerms(float **dU) {
 
   int n = 0;
   int igrid, ip1, im1, jp1, jm1, kp1, km1;
-  float MomxIncr,MomyIncr,MomzIncr,EtotIncr;
+  Real MomxIncr,MomyIncr,MomzIncr,EtotIncr;
 
-  float facX = 1. / (2. * CellWidth[0][0]);
-  float facY = 1. / (2. * CellWidth[1][0]);
-  float facZ = 1. / (2. * CellWidth[2][0]);
+  Real facX = 1. / (2. * CellWidth[0][0]);
+  Real facY = 1. / (2. * CellWidth[1][0]);
+  Real facZ = 1. / (2. * CellWidth[2][0]);
 
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)

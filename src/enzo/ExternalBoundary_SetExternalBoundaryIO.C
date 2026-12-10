@@ -35,7 +35,7 @@ void my_exit(int status);
 
 
 int READ_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
-int READ_BV(float         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
+int READ_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
 
  
 // This is used to set the corners (which are not really used) of the
@@ -50,13 +50,13 @@ int READ_BV(float         *bv_buffer, int field, int dim, int face, int slabsize
 int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
 					  int GridOffset[],
 					  int StartIndex[], int EndIndex[],
-					  float *Field, int FieldType)
+					  Real *Field, int FieldType)
 {
  
   /* declarations */
  
   int i, j, k, dim, Sign, bindex, sign_12, sign_23, area;
-  float *index, q1, q2, q3;
+  Real *index, q1, q2, q3;
 
 #ifdef OOC_BOUNDARY
   hid_t       file_id, dset_id, attr_id;
@@ -77,7 +77,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
   int slabsize;
   int cubesize;
   int MaxFaceSize;
-  float *bv_buffer;
+  Real *bv_buffer;
   boundary_type *bt_buffer;
   boundary_type btb;
 #endif
@@ -139,7 +139,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
     }
 
     if (ExternalBoundaryValueIO)
-      bv_buffer = new float[MaxFaceSize];
+      bv_buffer = new Real[MaxFaceSize];
 
 #endif
 

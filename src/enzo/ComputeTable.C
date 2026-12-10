@@ -23,13 +23,13 @@
  
 static int Lock = UNLOCKED;
  
-int ComputeTable(float Min, float Max, float Step, float (*Function)(float),
-		 float **Table, float *TableStep, float *TableMin,
-		 float *TableMax)
+int ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real),
+		 Real **Table, Real *TableStep, Real *TableMin,
+		 Real *TableMax)
 {
  
 #ifdef USE_LOCK
-  float a;
+  Real a;
   while (Lock == LOCKED) {
     for (int l = 0; l < 10000; l++)
       a += POW(-1, l)*sin(l);
@@ -68,12 +68,12 @@ int ComputeTable(float Min, float Max, float Step, float (*Function)(float),
   int Space = int((*TableMax - *TableMin)/(*TableStep)) + 1;
   if (debug)
     enzo::print("ComputeTable: building table with max = {:f}, n = {}.\n", *TableMax, Space);
-  *Table = new float[Space];
+  *Table = new Real[Space];
  
   /* Fill out table. */
  
   for (int i = 0; i < Space; i++)
-    *(*Table + i) = (*Function)(Min + float(i)*Step);
+    *(*Table + i) = (*Function)(Min + Real(i)*Step);
  
   /* Done. */
  

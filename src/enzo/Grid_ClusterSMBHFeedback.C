@@ -25,10 +25,10 @@
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
-int GetUnits(float *DensityUnits, float *LengthUnits,
-             float *TemperatureUnits, float *TimeUnits,
-             float *VelocityUnits, FLOAT Time);
-extern float ClusterSMBHColdGasMass;
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+             Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+extern Real ClusterSMBHColdGasMass;
 
 int grid::ClusterSMBHFeedback(int level)
 {
@@ -62,7 +62,7 @@ int grid::ClusterSMBHFeedback(int level)
 
   FLOAT DiskLeftCorner[MAX_DIMENSION], DiskRightCorner[MAX_DIMENSION];
 
-  float DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
     TimeUnits = 1.0, VelocityUnits = 1.0;
   double MassUnits = 1.0;
 
@@ -79,11 +79,11 @@ int grid::ClusterSMBHFeedback(int level)
   int i, j, k, dim = 0;
   int jet_dim;  // z-axis (should make parameter?)
   jet_dim = ClusterSMBHJetDim % 3;
-  float JetScaleRadius; // cellwidths
-  float JetMdot; // Jet mass flow in SolarMass/year (need to convert units)-- gets value from parameter ClusterSMBHJetMdot
-  float JetVelocity;
+  Real JetScaleRadius; // cellwidths
+  Real JetMdot; // Jet mass flow in SolarMass/year (need to convert units)-- gets value from parameter ClusterSMBHJetMdot
+  Real JetVelocity;
   JetScaleRadius = ClusterSMBHJetRadius/2.0;  //JetScaleRadius is half the radius of the jet launch region in cellwidths
-  float DiskRadius; //ClusterSMBHDiskRadius = 0.5;  //ClusterSMBHDiskRadiu now a parameter
+  Real DiskRadius; //ClusterSMBHDiskRadius = 0.5;  //ClusterSMBHDiskRadiu now a parameter
   DiskRadius = ClusterSMBHDiskRadius*kpc_cm/LengthUnits; //from kpc to codeunits 
 
   for (dim = 0; dim < GridRank; dim++) {
@@ -143,7 +143,7 @@ dim][0]);
   /* Compute mass and momentum to be put into cells in code units if Jet is on this grid. */
   JetMdot = (ClusterSMBHJetMdot*SolarMass/yr_s)/(MassUnits/TimeUnits);  // from M_sun/yr to code units
 if (JetOnGrid == true){
-  float JetNormalization = 0.0, density_normalization, radius, Tramp;
+  Real JetNormalization = 0.0, density_normalization, radius, Tramp;
   if (jet_dim == 2){
     for (j = JetStartIndex[1]; j <= JetEndIndex[1]; j++) {
       for (i = JetStartIndex[0]; i <= JetEndIndex[0]; i++) {
@@ -192,7 +192,7 @@ if (JetOnGrid == true){
     }
   }
 
-  float density_ratio, density_add, energy_add, xpos, ypos, zpos, JetVelocity_z, JetVelocity_zy, JetVelocity_x, JetVelocity_y, JetVelocity_xy, JetVelocity_zx;
+  Real density_ratio, density_add, energy_add, xpos, ypos, zpos, JetVelocity_z, JetVelocity_zy, JetVelocity_x, JetVelocity_y, JetVelocity_xy, JetVelocity_zx;
 
 if (jet_dim == 2){
   /* Loop over launch disks and set cell values (this code assumes jet_dim = 2). */
@@ -387,13 +387,13 @@ energy_add/BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)];
     return SUCCESS;
 
 if (DiskOnGrid == true && ClusterSMBHCalculateGasMass != 0){
-  float AccretionRate = JetMdot*2.0; // in codeunit  *2 because Mdot is Mdot of one jet. There are two jets!
+  Real AccretionRate = JetMdot*2.0; // in codeunit  *2 because Mdot is Mdot of one jet. There are two jets!
   int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  float ColdGasTemperature = 3.0e4;       //in K--parameter?
+  Real ColdGasTemperature = 3.0e4;       //in K--parameter?
   if (ClusterSMBHCalculateGasMass == 4){
   ColdGasTemperature = 3.0e8;       //basically whatever--everything gets accreted
   }
-  float *BaryonFieldTemperature = new float[size];  // i.e. temperature
+  Real *BaryonFieldTemperature = new Real[size];  // i.e. temperature
   if (BaryonFieldTemperature == NULL)
     ENZO_FAIL("Unable to allocate Temperature field in Grid_ClusterSMBHEachGridGasMass.");
   this->ComputeTemperatureField(BaryonFieldTemperature);

@@ -46,9 +46,9 @@ void WriteListOfInts(FILE *fptr, int N, int nums[]);
 int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 int FindField(int field, int farray[], int numfields);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
 
 #ifdef IO_64
@@ -58,7 +58,7 @@ int GetUnits(float *DensityUnits, float *LengthUnits,
 #endif
 
  
-int WriteDataset(hid_t WriteLoc, float * data_buffer, io_type * tmp_buffer,
+int WriteDataset(hid_t WriteLoc, Real * data_buffer, io_type * tmp_buffer,
 		 int * DataDims, int GridRank,
 		 int *WriteStartIndex, int *WriteEndIndex, int * WriteDims,
 		 const char * Label, const char * Units,hid_t file_type_id,hid_t float_type_id,FILE *log_fptr ) 
@@ -113,7 +113,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   int WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
   int file_status;
 
-  float *temperature, *dust_temperature,
+  Real *temperature, *dust_temperature,
     *cooling_time;
 
 #ifdef IO_64
@@ -522,7 +522,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
       /* Allocate field and compute temperature. */
  
-      temperature = new float[size];
+      temperature = new Real[size];
  
       if (this->ComputeTemperatureField(temperature) == FAIL) {
 	ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
@@ -588,7 +588,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       /* Get temperature field if we do not already have it. */
 
       if (!OutputTemperature) {
-	temperature = new float[size];
+	temperature = new Real[size];
 
 	if (this->ComputeTemperatureField(temperature) == FAIL) {
 	  ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
@@ -597,7 +597,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
       /* Allocate field and compute dust temperature. */
  
-      dust_temperature = new float[size];
+      dust_temperature = new Real[size];
  
       if (this->ComputeDustTemperatureField(temperature, 
 					    dust_temperature) == FAIL) {
@@ -848,9 +848,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
       /* Allocate field and compute cooling time. */
 
-      cooling_time = new float[size];
+      cooling_time = new Real[size];
  
-      float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+      Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
 	VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
 
       GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,

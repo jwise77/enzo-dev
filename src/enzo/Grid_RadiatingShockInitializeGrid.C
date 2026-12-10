@@ -31,11 +31,11 @@ void mt_init(unsigned_int seed);
 
 unsigned_long_int mt_random();
 
-float cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, int GridRank);
+Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, int GridRank);
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 void set_analytic_sedov(int Nbins, double *radius, double *density,
 			double *pressure, double *velocity,
@@ -48,19 +48,19 @@ double compute_sedov_v(double xi, double gamma, double alpha1, double alpha2);
 double sedov_vfunc(double V, double gamma, double alpha1, double alpha2);
 
 int grid::RadiatingShockInitializeGrid(FLOAT dr,
-				       float RadiatingShockInnerDensity,
-				       float RadiatingShockInnerTotalEnergy,
+				       Real RadiatingShockInnerDensity,
+				       Real RadiatingShockInnerTotalEnergy,
 				       int RadiatingShockUseDensityFluctuations,
 				       int RadiatingShockRandomSeed,
-				       float RadiatingShockDensityFluctuationLevel,
+				       Real RadiatingShockDensityFluctuationLevel,
 				       int RadiatingShockInitializeWithKE,
 				       int RadiatingShockUseSedovProfile,
 				       FLOAT RadiatingShockSedovBlastRadius,
-				       float RadiatingShockEnergy,
-				       float RadiatingShockPressure,
-				       float RadiatingShockKineticEnergyFraction,
-				       float RadiatingShockRhoZero,
-				       float RadiatingShockVelocityZero,
+				       Real RadiatingShockEnergy,
+				       Real RadiatingShockPressure,
+				       Real RadiatingShockKineticEnergyFraction,
+				       Real RadiatingShockRhoZero,
+				       Real RadiatingShockVelocityZero,
 				       int RadiatingShockRandomSeedInitialize,
 				       FLOAT RadiatingShockCenterPosition[MAX_DIMENSION])
 {
@@ -70,7 +70,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
  
   FLOAT r,x,y,z;
 
-  float cell_HydrogenFractionByMass, cell_DeuteriumToHydrogenRatio;
+  Real cell_HydrogenFractionByMass, cell_DeuteriumToHydrogenRatio;
 
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
@@ -113,7 +113,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
     if(debug)
       enzo::print("input pressure is {:e}\n", RadiatingShockPressure);
 
-    float DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
+    Real DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, TimeUnits=1.0,
       VelocityUnits=1.0;
     double MassUnits=1.0;
 
@@ -194,14 +194,14 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
  
   int i, j, k;
 
-  float therandomfraction = 0.5;
+  Real therandomfraction = 0.5;
 
   if( RadiatingShockRandomSeedInitialize == 0)
     mt_init(((unsigned_int) RadiatingShockRandomSeed));
 
   unsigned_long_int therandominteger;
 
-  float outside_rho=0.0, outside_TE=0.0, outside_GE=0.0, cellfraction;
+  Real outside_rho=0.0, outside_TE=0.0, outside_GE=0.0, cellfraction;
 
   int cellindex;
 
@@ -504,7 +504,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 	  } // if(TestProblemData.UseMetallicityField)
 
 	  if(TestProblemData.GloverChemistryModel){
-	    float tempHM,tempH2II;
+	    Real tempHM,tempH2II;
 	    int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 
 	    BaryonField[HIINum][cellindex] = TestProblemData.HII_Fraction_Inner * 
@@ -592,7 +592,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 	  if(RadiatingShockUseDensityFluctuations){
 	    therandominteger = mt_random();
 
-	    therandomfraction =  float((therandominteger%32768)) /  32768.0;
+	    therandomfraction =  Real((therandominteger%32768)) /  32768.0;
 
 	    if(therandomfraction < 0.0 || therandomfraction > 1.0){
 	      enzo::print(stderr, "yarr!  random number generator went bad!  {:e}\n", therandomfraction);
@@ -691,9 +691,9 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 // dx is cell width (assume cell is always the same width and height
 // radius is radius of shock
 // GridRank is 1,2,3 (grid rank)
-float cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, int GridRank){
+Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, int GridRank){
 
-  float fraction=0.0, weighting=0.0;;
+  Real fraction=0.0, weighting=0.0;;
   FLOAT cellleftedge_x = 0.0, cellleftedge_y = 0.0, cellleftedge_z = 0.0,
     thisx = 0.0, thisy = 0.0, thisz = 0.0, thisradius = 0.0;
   int i,j,k;
@@ -712,11 +712,11 @@ float cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT s
     for(j=0; j < 20; j++)
       for(i=0; i < 20; i++){
 
-	thisx = cellleftedge_x + dx * (0.5 + float(i) )/20.0;  // center of subcell
+	thisx = cellleftedge_x + dx * (0.5 + Real(i) )/20.0;  // center of subcell
 	if (GridRank > 1)
-	  thisy = cellleftedge_y + dx * (0.5 + float(j) )/20.0;  
+	  thisy = cellleftedge_y + dx * (0.5 + Real(j) )/20.0;  
 	if (GridRank > 2)
-	  thisz = cellleftedge_z + dx * (0.5 + float(k) )/20.0;  
+	  thisz = cellleftedge_z + dx * (0.5 + Real(k) )/20.0;  
 
 	// it's REALLY r^2 right now
 	thisradius = POW(thisx-shockx, 2.0) +

@@ -50,7 +50,7 @@ int DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   /* set default parameters */
  
-  float d0 = 8.0, e0 = 291.25, u0 = 8.25*sqrt(3.0)/2.0, v0 = -8.25*0.5, w0 = 0;
+  Real d0 = 8.0, e0 = 291.25, u0 = 8.25*sqrt(3.0)/2.0, v0 = -8.25*0.5, w0 = 0;
   FLOAT DoubleMachSubgridLeft   = 0.0;    // start of subgrid
   FLOAT DoubleMachSubgridRight  = 0.0;    // end of subgrid
  
@@ -121,7 +121,7 @@ int DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   Exterior.Prepare(TopGrid.GridData);
  
-  float InflowValue[5], Dummy[5];
+  Real InflowValue[5], Dummy[5];
   InflowValue[0] = d0;
   InflowValue[1] = e0/d0 + 0.5*(u0*u0 + v0*v0 + w0*w0);
   InflowValue[2] = u0;

@@ -29,7 +29,7 @@ int grid::ReassignSuperSources(void)
   bool outside = false;
   PhotonPackageEntry *PP;
   int dim, LeafID;
-  float radius2, dx;
+  Real radius2, dx;
   FLOAT OldPosition[MAX_DIMENSION];
 
   for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage) {

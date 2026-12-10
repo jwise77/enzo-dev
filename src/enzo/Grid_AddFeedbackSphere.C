@@ -45,21 +45,21 @@
 
 int FindField(int field, int farray[], int numfields);
 
-int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityUnits, 
-			    float LengthUnits, float VelocityUnits, 
-			    float TemperatureUnits, float TimeUnits, double EjectaDensity, 
+int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUnits, 
+			    Real LengthUnits, Real VelocityUnits, 
+			    Real TemperatureUnits, Real TimeUnits, double EjectaDensity, 
 			    double EjectaMetalDensity, double EjectaThermalEnergy, 
-			    double Q_HI, double sigma_HI, float deltaE, int &CellsModified)
+			    double Q_HI, double sigma_HI, Real deltaE, int &CellsModified)
 {
 
-  const float WhalenMaxVelocity = 35;		// km/s
+  const Real WhalenMaxVelocity = 35;		// km/s
 
   int dim, i, j, k, index;
   int sx, sy, sz;
   FLOAT delx, dely, delz, radius2, Radius, DomainWidth[MAX_DIMENSION];
-  float coef, speed, maxVelocity;
-  float OldDensity;
-  float r1, norm, ramp, factor, newGE, fh;
+  Real coef, speed, maxVelocity;
+  Real OldDensity;
+  Real r1, norm, ramp, factor, newGE, fh;
   double increase;
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -121,7 +121,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
   int MetalNumArray[ncolor] = {SNColourNum, Metal2Num, MetalIaNum, MetalIINum, 
   	MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
 
-  float BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
+  Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
 
   /***********************************************************************
                                 SUPERNOVAE
@@ -133,11 +133,11 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
   // 1988 or Tenorio-Tagle 1996).
 
   //const float MetalRadius = 0.75;
-  const float MetalRadius = 1.0;
-  float ionizedFraction = 0.999;  // Assume supernova is ionized
-  float maxGE = 0.0, MetalRadius2 = radius * radius * MetalRadius * MetalRadius;
-  float metallicity = 0.0, fhz = 0.0, fhez = 0.0;
-  float outerRadius2 = 1.2 * 1.2 * radius * radius, delta_fz = 0.0;
+  const Real MetalRadius = 1.0;
+  Real ionizedFraction = 0.999;  // Assume supernova is ionized
+  Real maxGE = 0.0, MetalRadius2 = radius * radius * MetalRadius * MetalRadius;
+  Real metallicity = 0.0, fhz = 0.0, fhez = 0.0;
+  Real outerRadius2 = 1.2 * 1.2 * radius * radius, delta_fz = 0.0;
 
   if (cstar->FeedbackFlag == SUPERNOVA || 
       cstar->FeedbackFlag == CONT_SUPERNOVA) {
@@ -148,8 +148,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 
   // Correct if the volume with 27 cells is larger than the energy bubble volume
 #ifdef UNUSED
-  float BoxVolume = 27 * CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
-  float BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
+  Real BoxVolume = 27 * CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
+  Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
   //printf("BoxVolume = %lg, BubbleVolume = %lg\n", BoxVolume, BubbleVolume);
   if (BoxVolume > BubbleVolume) {
     //printf("Reducing ejecta density by %g\n", BubbleVolume / BoxVolume);
@@ -177,9 +177,9 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 
 //    printf("grid::AFS: before: cstar->Mass = %lf\n", cstar->Mass); 
     if (cstar->FeedbackFlag != SUPERNOVA) {
-      float old_mass = (float)(cstar->Mass);
+      Real old_mass = (Real)(cstar->Mass);
       cstar->Mass -= EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits,3.0) / SolarMass;  
-      float frac = old_mass / cstar->Mass;
+      Real frac = old_mass / cstar->Mass;
       cstar->vel[0] *= frac;
       cstar->vel[1] *= frac;
       cstar->vel[2] *= frac;
@@ -465,19 +465,19 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 #define MAX_SUPERCELL_NUMBER 1000
   int SUPERCELL = 2; //2 for supercell of 5 cells wide = 5^3  
   int ind_cell_edge[MAX_SUPERCELL_NUMBER];
-  float nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER], 
+  Real nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER], 
     nz_cell_edge[MAX_SUPERCELL_NUMBER];
   int n_cell_edge = 0, ibuff = NumberOfGhostZones;
   int ii, jj, kk, r_s, ic, sign;
-  float m_cell_edge = 0.0, metal_cell_edge = 0.0, colour_cell_edge = 0.0, rho_jet, rho_metal_jet, rho_colour_jet;
-  float L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(pi/3.9);
-  float EjectaMass, EjectaMetalMass, MBHJetsVelocity;
+  Real m_cell_edge = 0.0, metal_cell_edge = 0.0, colour_cell_edge = 0.0, rho_jet, rho_metal_jet, rho_colour_jet;
+  Real L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(pi/3.9);
+  Real EjectaMass, EjectaMetalMass, MBHJetsVelocity;
 
   if (cstar->FeedbackFlag == MBH_JETS) {
 
     /* Calculate star indicies */
 
-    float CellWidthTemp = float(CellWidth[0][0]);
+    Real CellWidthTemp = Real(CellWidth[0][0]);
     i = (int)((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidthTemp);
     j = (int)((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidthTemp);
     k = (int)((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidthTemp);
@@ -552,7 +552,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
     // if MBHFeedback = 4 or 5, provide the jet direction with a random noise
     if (MBHFeedback == 4 || MBHFeedback == 5) {
 
-      float theta, phi, MaximumNoiseAngle;
+      Real theta, phi, MaximumNoiseAngle;
       if (MBHFeedback == 4) MaximumNoiseAngle = 10.0;
       if (MBHFeedback == 5) MaximumNoiseAngle = 90.0; //launching in random direction
 
@@ -563,14 +563,14 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 
       //add random noise to theta and phi
       srand(time(NULL));
-      theta += MaximumNoiseAngle * pi / 180.0 * ((2.0*(float)rand()/((float)(RAND_MAX)+(float)(1))) - 1.0);  
-      phi   += MaximumNoiseAngle * pi / 180.0 * ((2.0*(float)rand()/((float)(RAND_MAX)+(float)(1))) - 1.0);
+      theta += MaximumNoiseAngle * pi / 180.0 * ((2.0*(Real)rand()/((Real)(RAND_MAX)+(Real)(1))) - 1.0);  
+      phi   += MaximumNoiseAngle * pi / 180.0 * ((2.0*(Real)rand()/((Real)(RAND_MAX)+(Real)(1))) - 1.0);
 
       //get back to Cartesian coordinate; some tricks needed to preserve the signs of nx_L and ny_L
       nx_L = sign(nx_L) * fabs(cos(theta))*sin(phi);  
       ny_L = sign(ny_L) * fabs(sin(theta))*sin(phi);
       nz_L = cos(phi);
-      enzo::print("after : n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g}) and random angle example = {:g} deg\n", nx_L, ny_L, nz_L, theta, phi, MaximumNoiseAngle * ((2.0*(float)rand()/((float)(RAND_MAX)+(float)(1))) - 1.0));
+      enzo::print("after : n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g}) and random angle example = {:g} deg\n", nx_L, ny_L, nz_L, theta, phi, MaximumNoiseAngle * ((2.0*(Real)rand()/((Real)(RAND_MAX)+(Real)(1))) - 1.0));
     }
 
     /* Loop over the supercell around the MBH particle (5 * 5 * 5 = 125 cells, 
@@ -776,8 +776,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 	  radius2 = delx*delx + dely*dely + delz*delz;
 	  if (radius2 <= 1.2*1.2*radius*radius) {
 
-	    float r1 = sqrt(radius2) / radius;
-	    float ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
+	    Real r1 = sqrt(radius2) / radius;
+	    Real ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
 	    
 	    BaryonField[DensNum][index] = EjectaDensity * ramp;
 	  
@@ -820,7 +820,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
   ************************************************************************/
 
   int nc;
-  float rho_change;
+  Real rho_change;
   ionizedFraction = 0.999;  // Assume an initial HII region
 
   if (cstar->FeedbackFlag == FORMATION) {

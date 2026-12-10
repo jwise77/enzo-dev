@@ -21,15 +21,15 @@
 #define  SECFACTOR  1.2
 static ngb_t _TopData;
 
-float ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, float hguess, 
-		   int **ngblistback, float **r2listback)
+Real ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, Real hguess, 
+		   int **ngblistback, Real **r2listback)
 {
 
   void   ngb_treesearch(NODE *THIS, FOF_particle_data *P);
-  float  selectb(unsigned long k, unsigned long n, float arr[],int ind[]);
-  float  sr,sr2,h2max;  /* search radius */
+  Real  selectb(unsigned long k, unsigned long n, Real arr[],int ind[]);
+  Real  sr,sr2,h2max;  /* search radius */
   int i, ind, j, subnode, fak, k;
-  float  dx,dy,dz,r2;
+  Real  dx,dy,dz,r2;
   NODE  *th,*nn;
 
   if (hguess > 0) {
@@ -55,7 +55,7 @@ float ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, float hguess
     }
 
     sr = th->len * pow((3.0/(4*pi)*SECFACTOR) * desngb / 
-		       ((float)(th->count)), 1.0/3);
+		       ((Real)(th->count)), 1.0/3);
 
   } // ENDELSE
 
@@ -71,7 +71,7 @@ float ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, float hguess
 
     if (_TopData.numngb < desngb) {
       if (_TopData.numngb > 5)
-	sr *= pow((2.1*(float) desngb)/_TopData.numngb, 1.0/3);
+	sr *= pow((2.1*(Real) desngb)/_TopData.numngb, 1.0/3);
       else
 	sr *= 2.0;
       continue;
@@ -182,8 +182,8 @@ void ngb_treeallocate(FOFData &D, int npart, int maxnodes)
     ENZO_VFAIL("Failed to allocate {} spaces for ngblist array\n", _TopData.N)
   }
 
-  _TopData.r2list = new float[_TopData.N+1];
-  bytes = (_TopData.N + 1) * sizeof(float);
+  _TopData.r2list = new Real[_TopData.N+1];
+  bytes = (_TopData.N + 1) * sizeof(Real);
   if (_TopData.r2list == NULL) {
     ENZO_VFAIL("Failed to allocate {} spaces for r2list array\n", _TopData.N)
   }
@@ -205,7 +205,7 @@ void ngb_treefree(void)
 void ngb_treebuild(FOFData &D, int Npart) 
 {
   int    i,j,k,subp,subi,p,ni,subnode,fak;
-  float xmin[3], xmax[3], len;
+  Real xmin[3], xmax[3], len;
   NODE *nfree,*th,*nn; 
 
 

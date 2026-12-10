@@ -26,7 +26,7 @@
 #include "FOF_allvars.h"
  
 int grid::MoveParticlesFOF(int level, FOF_particle_data* &P, 
-			   int &Index, FOFData AllVars, float VelocityUnits, 
+			   int &Index, FOFData AllVars, Real VelocityUnits, 
 			   double MassUnits, int CopyDirection)
 {
 

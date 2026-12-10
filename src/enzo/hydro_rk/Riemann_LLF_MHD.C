@@ -20,12 +20,12 @@
 #include "../hydro_rk/ReconstructionRoutines.h"
 #include "EOS.h"  
 
-int llf_mhd(float **FluxLine, float **priml, float **primr, float **prim, int ActiveSize)
+int llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize)
 {
-  float Ul[NEQ_MHD], Ur[NEQ_MHD], Fl[NEQ_MHD], Fr[NEQ_MHD];
-  float etot, eint, h, dpdrho, dpde, ap, am, cs, cs2, ca2, cf, cf2, v2, vx, vy, vz, rho, p = 0.0, lm_l, lp_l, lm_r, lp_r, Bx, By, Bz, Phi, B2, Bv, Ecr = 0.0, Pcr = 0.0;
-  float Zero = 0.0;
-  float temp1;
+  Real Ul[NEQ_MHD], Ur[NEQ_MHD], Fl[NEQ_MHD], Fr[NEQ_MHD];
+  Real etot, eint, h, dpdrho, dpde, ap, am, cs, cs2, ca2, cf, cf2, v2, vx, vy, vz, rho, p = 0.0, lm_l, lp_l, lm_r, lp_r, Bx, By, Bz, Phi, B2, Bv, Ecr = 0.0, Pcr = 0.0;
+  Real Zero = 0.0;
+  Real temp1;
   
   for (int n = 0; n < ActiveSize+1; n++) {
     // First, compute Fl and Ul
@@ -183,7 +183,7 @@ int llf_mhd(float **FluxLine, float **priml, float **primr, float **prim, int Ac
     ap = Max(Zero, lp_l, lp_r);
     am = Max(Zero, -lm_l, -lm_r);
 
-    float a0 = max(ap, am);
+    Real a0 = max(ap, am);
     
     for (int field = 0; field < NEQ_MHD; field++) {
       FluxLine[field][n] = 0.5*(Fl[field]+Fr[field]-a0*(Ur[field]-Ul[field]));

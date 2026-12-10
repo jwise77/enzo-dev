@@ -21,14 +21,14 @@
 // List = 32-bit int, DragList3 = 32-bit int
  
 void ShellSortAndDrag(Eint32 List[], int N,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, Eint32 *DragList3[])
 {
 
   int a, nn, i, j, m;
   Eint32 temp1, t11, t12[NumberToDrag3];
-  float temp2, t2[NumberToDrag1];
+  Real temp2, t2[NumberToDrag1];
   FLOAT temp3, t3[NumberToDrag2];
 
   m = N;
@@ -79,7 +79,7 @@ void ShellSortAndDrag(Eint32 List[], int N,
 // List = 64-bit int, DragList3 = 32-bit int
  
 void ShellSortAndDrag(Eint64 List[], int N,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, Eint32 *DragList3[])
 {
@@ -87,7 +87,7 @@ void ShellSortAndDrag(Eint64 List[], int N,
   int a, nn, i, j, m;
   Eint32 temp1_32, t12[NumberToDrag3];
   Eint64 temp1_64, t11;
-  float temp2, t2[NumberToDrag1];
+  Real temp2, t2[NumberToDrag1];
   FLOAT temp3, t3[NumberToDrag2];
 
   m = N;
@@ -135,7 +135,7 @@ void ShellSortAndDrag(Eint64 List[], int N,
 // List = 32-bit int, DragList3 = 64-bit int
 
 void ShellSortAndDrag(Eint32 List[], int N,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, Eint64 *DragList3[])
 {
@@ -143,7 +143,7 @@ void ShellSortAndDrag(Eint32 List[], int N,
   int a, nn, i, j, m;
   Eint32 temp1_32, t11;
   Eint64 temp1_64, t12[NumberToDrag3];
-  float temp2, t2[NumberToDrag1];
+  Real temp2, t2[NumberToDrag1];
   FLOAT temp3, t3[NumberToDrag2];
 
   m = N;
@@ -191,14 +191,14 @@ void ShellSortAndDrag(Eint32 List[], int N,
 // List = 64-bit int, DragList3 = 64-bit int
 
 void ShellSortAndDrag(Eint64 List[], int N,
-		      int NumberToDrag1, float *DragList1[],
+		      int NumberToDrag1, Real *DragList1[],
 		      int NumberToDrag2, FLOAT *DragList2[],
 		      int NumberToDrag3, Eint64 *DragList3[])
 {
  
   int a, nn, i, j, m;
   Eint64 temp1, t11, t12[NumberToDrag3];
-  float temp2, t2[NumberToDrag1];
+  Real temp2, t2[NumberToDrag1];
   FLOAT temp3, t3[NumberToDrag2];
 
   m = N;

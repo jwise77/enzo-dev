@@ -24,15 +24,15 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::AddRandomForcing(float * norm, float dtTopGrid)
+int grid::AddRandomForcing(Real * norm, Real dtTopGrid)
 {
  
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
   
   int i, dim;
-  float *ForcingField[GridRank];
-  float levelNorm = (*norm)*dtFixed/dtTopGrid;
+  Real *ForcingField[GridRank];
+  Real levelNorm = (*norm)*dtFixed/dtTopGrid;
 
   // use original RandomForcing field
   if (RandomForcing) { 

@@ -32,8 +32,8 @@
 
 int grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
 				    grid** MoveToGrid, int &DeltaLevel,
-				    int &DeleteMe, const float *DomainWidth,
-				    const float LightSpeed)
+				    int &DeleteMe, const Real *DomainWidth,
+				    const Real LightSpeed)
 {
 
   if ((*PP) == NULL) {
@@ -50,9 +50,9 @@ int grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
   FLOAT new_pos[MAX_DIMENSION];
   double original_vec[MAX_DIMENSION], vec[MAX_DIMENSION], 
     new_vec[MAX_DIMENSION];
-  float dx_inv = 1.0 / this->CellWidth[0][0];
-  float dx2_inv = dx_inv * dx_inv;
-  const float ln2_inv = 1.0/M_LN2;
+  Real dx_inv = 1.0 / this->CellWidth[0][0];
+  Real dx2_inv = dx_inv * dx_inv;
+  const Real ln2_inv = 1.0/M_LN2;
 
   // Calculate original unit directional vector
   pix2vec_nest64((int64_t) (1 << (*PP)->level), (*PP)->ipix, original_vec);

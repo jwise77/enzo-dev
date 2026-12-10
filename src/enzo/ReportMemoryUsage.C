@@ -36,9 +36,9 @@ int ReportMemoryUsage(const char *header = NULL)
  
 #ifdef MEMORY_TRACE
  
-  float Current = float(CurrentMemoryUsage),
-        Maximum = float(MaximumMemoryUsage),
-        Arena   = float(((int *) LargestAddress -
+  Real Current = Real(CurrentMemoryUsage),
+        Maximum = Real(MaximumMemoryUsage),
+        Arena   = Real(((int *) LargestAddress -
 			 (int *) FirstAddress))*sizeof(int);
   enzo::print("{}: P({}):CurrentMemoryUsage = {:g}  Max = {:g}  Arena = {:g} ({:g}%)\n", header, MyProcessorNumber, Current, Maximum, Arena, Maximum/Arena*100.0);
  

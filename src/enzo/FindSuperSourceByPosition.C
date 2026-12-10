@@ -25,7 +25,7 @@ int FindSuperSourceByPosition(PhotonPackageEntry **PP)
 
   int dim_search;
   SuperSourceEntry *temp = OldSourceClusteringTree;
-  float SearchRadius;  // min clustering search radius
+  Real SearchRadius;  // min clustering search radius
   SearchRadius = 0.5*(*PP)->Radius / RadiativeTransferPhotonMergeRadius;
 
   while (1) {
@@ -75,7 +75,7 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
 
   int dim, dim_search;
   SuperSourceEntry *temp = SourceClusteringTree;
-  float merge_inv = 0.5 / RadiativeTransferPhotonMergeRadius;
+  Real merge_inv = 0.5 / RadiativeTransferPhotonMergeRadius;
   FLOAT SearchRadius;  // min clustering search radius
   FLOAT dx;
   //SearchRadius = 0.5*(*PP)->Radius / RadiativeTransferPhotonMergeRadius;
@@ -156,16 +156,16 @@ inline void vrsqrt(Eflt32* __x, Eflt32* __outrsqrt)
 // *precip = _mm_mul_ss(_mm_set_ss(0.5f), _mm_add_ss(recip, _mm_rcp_ss(_mm_mul_ss(x, recip))));
 }
 
-float CalculateLWFromTree(const FLOAT pos[], 
-			  const float angle, 
+Real CalculateLWFromTree(const FLOAT pos[], 
+			  const Real angle, 
 			  const SuperSourceEntry *Leaf, 
-			  const float min_radius, 
-			  float result0)
+			  const Real min_radius, 
+			  Real result0)
 {
 
   int dim;
   FLOAT dx, radius2;
-  float tan_angle, result;
+  Real tan_angle, result;
   Eflt32 temp, radius_inv;
 
   if (Leaf == NULL) 

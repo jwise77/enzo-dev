@@ -62,7 +62,7 @@ int OutputAsParticleData(TopGridData &MetaData,
 {
  
   int i, j, k, dim, level, part, TotalRefineBy = 1;
-  float TempCellWidth, BaseRadius;
+  Real TempCellWidth, BaseRadius;
   FLOAT RegionLeft[MAX_DIMENSION], RegionRight[MAX_DIMENSION];
  
   FILE *log_fptr;
@@ -137,7 +137,7 @@ int OutputAsParticleData(TopGridData &MetaData,
   /* Set the Cell width of the root grid. */
  
   BaseRadius = (DomainRightEdge[0] - DomainLeftEdge[0])/
-      float(MetaData.TopGridDims[0]);
+      Real(MetaData.TopGridDims[0]);
  
   /* If undefined, set parameters. */
  
@@ -153,7 +153,7 @@ int OutputAsParticleData(TopGridData &MetaData,
        indexes. */
  
     TempCellWidth = (DomainRightEdge[dim] - DomainLeftEdge[dim])/
-      float(MetaData.TopGridDims[dim]*TotalRefineBy);
+      Real(MetaData.TopGridDims[dim]*TotalRefineBy);
  
     if (RegionStartCoordinate[dim] != FLOAT_UNDEFINED)
       RegionStart[dim] = nint((RegionStartCoordinate[dim] -
@@ -305,12 +305,12 @@ int OutputAsParticleData(TopGridData &MetaData,
       if (debug)
 	enzo::print("NumberOfValues[{}] = {}\n", i, FullList.NumberOfValues);
       for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-	FullList.ParticlePosition[dim] = new float[TotalNumberOfParticles[i]];
-	FullList.ParticleVelocity[dim] = new float[TotalNumberOfParticles[i]];
+	FullList.ParticlePosition[dim] = new Real[TotalNumberOfParticles[i]];
+	FullList.ParticleVelocity[dim] = new Real[TotalNumberOfParticles[i]];
       }
-      FullList.ParticleRadius = new float[TotalNumberOfParticles[i]];
+      FullList.ParticleRadius = new Real[TotalNumberOfParticles[i]];
       for (j = 0; j < FullList.NumberOfValues; j++)
-	FullList.ParticleValue[j] = new float[TotalNumberOfParticles[i]];
+	FullList.ParticleValue[j] = new Real[TotalNumberOfParticles[i]];
       if (i >= 1)
 	FullList.ParticleIndex = new PINT[TotalNumberOfParticles[i]];
  

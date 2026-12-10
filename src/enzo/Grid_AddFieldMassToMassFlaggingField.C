@@ -32,7 +32,7 @@ int grid::AddFieldMassToMassFlaggingField()
 {
  
   int i, DensField;
-  float CellVolume;
+  Real CellVolume;
  
   if (NumberOfBaryonFields > 0) {
  

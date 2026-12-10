@@ -39,11 +39,11 @@
  
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		ExternalBoundary *Exterior, float *Initialdt);
+		ExternalBoundary *Exterior, Real *Initialdt);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
  
  
  
@@ -56,12 +56,12 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   char line[MAX_LINE_LENGTH];
   int dim, level, ret;
-  float dummyf;
+  Real dummyf;
   /* Set default supernova parameters. */
  
-  float SupernovaRestartEjectaMass   = 1.0;   // in solar masses
-  float SupernovaRestartEjectaRadius = 1.0;   // in pc
-  float SupernovaRestartEjectaEnergy = 1.0;   // in 10^51 erg
+  Real SupernovaRestartEjectaMass   = 1.0;   // in solar masses
+  Real SupernovaRestartEjectaRadius = 1.0;   // in pc
+  Real SupernovaRestartEjectaEnergy = 1.0;   // in 10^51 erg
   FLOAT SupernovaRestartEjectaCenter[MAX_DIMENSION];
   int   SupernovaRestartColourField   = FALSE;
  
@@ -139,7 +139,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
  
  
   double MassConversion = 1, LengthConversion = 1, EnergyConversion = 1;
-  float DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
     TemperatureUnits = 1;
  
   FLOAT Time = TopGrid.GridData->ReturnTime();
@@ -156,10 +156,10 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   }
  
-  float EjectaRadius = SupernovaRestartEjectaRadius * LengthConversion;
-  float EjectaDensity = SupernovaRestartEjectaMass * MassConversion/
+  Real EjectaRadius = SupernovaRestartEjectaRadius * LengthConversion;
+  Real EjectaDensity = SupernovaRestartEjectaMass * MassConversion/
                         (4.0/3.0*pi*POW(EjectaRadius, 3));
-  float EjectaThermalEnergy = SupernovaRestartEjectaEnergy * EnergyConversion /
+  Real EjectaThermalEnergy = SupernovaRestartEjectaEnergy * EnergyConversion /
         (SupernovaRestartEjectaMass * MassConversion);
  
   EjectaRadius        /= LengthUnits;

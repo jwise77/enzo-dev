@@ -23,7 +23,7 @@
  
 /* The following is defined in Grid_DepositParticlePositions.C. */
  
-extern float DepositParticleMaximumParticleMass;
+extern Real DepositParticleMaximumParticleMass;
  
  
 int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level)

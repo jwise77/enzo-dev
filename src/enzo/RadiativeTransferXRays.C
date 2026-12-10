@@ -28,11 +28,11 @@
 #include "phys_constants.h"
 
 int grid::RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPXray, int cellindex, 
-				 int species, FLOAT ddr, float tau,  FLOAT geo_correction,
-				 FLOAT photonrate, FLOAT *excessrate, float *ion2_factor,
-				 float heat_factor, const int *kphNum, int gammaNum)
+				 int species, FLOAT ddr, Real tau,  FLOAT geo_correction,
+				 FLOAT photonrate, FLOAT *excessrate, Real *ion2_factor,
+				 Real heat_factor, const int *kphNum, int gammaNum)
 {  
-  float dP1 = 0.0;
+  Real dP1 = 0.0;
 	
   // at most use all photons for photo-ionizations
   if (tau > 2.e1) 
@@ -60,14 +60,14 @@ int grid::RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPXray, int cel
 #define COMPTON 3
 
 int grid::RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPXray, int cellindex, 
-					  float LengthUnits, FLOAT photonrate, 
+					  Real LengthUnits, FLOAT photonrate, 
 					  int TemperatureField, FLOAT ddr, double dN, 
-					  float geo_correction, int gammaNum)
+					  Real geo_correction, int gammaNum)
 {
   FLOAT xE = 0.0, ratioE = 0.0, dP1 = 0.0, xray_sigma = 0.0;
   FLOAT excess_heating = 0.0;
 
-  float tau = 0.0;
+  Real tau = 0.0;
   // assume photon energy is much less than the electron rest mass energy 
   // nonrelativistic Klein-Nishina cross-section in Rybicki & Lightman (1979)
   xE = (*PP)->Energy/5.11e5;  // h*nu/(m_e*c^2)

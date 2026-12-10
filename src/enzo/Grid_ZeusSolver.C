@@ -56,69 +56,69 @@ c     minsupecoef - coefficient for minimum pressure support (0 - not used)
 #include "fortran.def"
 
 
-int Zeus_xTransport(float *d, float *e, float *u, float *v, float *w, 
+int Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
 		    int in, int jn, int kn, int rank,
 		    int is, int ie, int js, int je, int ks, int ke,
-		    float dt, float dx[], float *f1, int bottom,
+		    Real dt, Real dx[], Real *f1, int bottom,
 		    int nsubgrids, long_int GridGlobalStart[],
 		    fluxes *SubgridFluxes[], int DensNum, int TENum, 
-		    int Vel1Num, int Vel2Num, int Vel3Num, float *BaryonField[],
+		    int Vel1Num, int Vel2Num, int Vel3Num, Real *BaryonField[],
 		    int NumberOfColours, int colnum[]);
 
-int Zeus_yTransport(float *d, float *e, float *u, float *v, float *w, 
+int Zeus_yTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
 		    int in, int jn, int kn, int rank,
 		    int is, int ie, int js, int je, int ks, int ke,
-		    float dt, float dy[], float *f1, int bottom,
+		    Real dt, Real dy[], Real *f1, int bottom,
 		    int nsubgrids, long_int GridGlobalStart[],
 		    fluxes *SubgridFluxes[], int DensNum, int TENum, 
-		    int Vel1Num, int Vel2Num, int Vel3Num, float *BaryonField[],
+		    int Vel1Num, int Vel2Num, int Vel3Num, Real *BaryonField[],
 		    int NumberOfColours, int colnum[]);
 
-int Zeus_zTransport(float *d, float *e, float *u, float *v, float *w, 
+int Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
 		    int in, int jn, int kn, int rank,
 		    int is, int ie, int js, int je, int ks, int ke,
-		    float dt, float dz[], float *f1, int bottom,
+		    Real dt, Real dz[], Real *f1, int bottom,
 		    int nsubgrids, long_int GridGlobalStart[],
 		    fluxes *SubgridFluxes[], int DensNum, int TENum, 
-		    int Vel1Num, int Vel2Num, int Vel3Num, float *BaryonField[],
+		    int Vel1Num, int Vel2Num, int Vel3Num, Real *BaryonField[],
 		    int NumberOfColours, int colnum[]);
 
-int ZeusSource(float *d, float *e, float *u, float *v, float *w, float *p, float *cr, 
+int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
 	       int in, int jn, int kn, int rank, int igamfield,
 	       int is, int ie, int js, int je, int ks, int ke, 
-	       float C1, float C2, int ipresfree,
-	       float *gamma, float dt, float pmin, float dx[], float dy[], float dz[],
-	       int gravity, float *gr_xacc, float *gr_yacc, float *gr_zacc, 
-	       int bottom, float minsupecoef, int CRModel, float CRgamma);
+	       Real C1, Real C2, int ipresfree,
+	       Real *gamma, Real dt, Real pmin, Real dx[], Real dy[], Real dz[],
+	       int gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
+	       int bottom, Real minsupecoef, int CRModel, Real CRgamma);
 
-int ZeusFDM(float *d, float *e, float *u, float *v, float *w, float *p,
+int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p,
          int in, int jn, int kn, int rank,
          int is, int ie, int js, int je, int ks, int ke, 
-         float C1, float C2, float *gamma, float dt, float dx[], float dy[], float dz[],
-         int gravity, float *gr_xacc, float *gr_yacc, float *gr_zacc, 
-         float minsupecoef, float lapcoef);
+         Real C1, Real C2, Real *gamma, Real dt, Real dx[], Real dy[], Real dz[],
+         int gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
+         Real minsupecoef, Real lapcoef);
 
-int GetUnits (float *DensityUnits, float *LengthUnits,
-         float *TemperatureUnits, float *TimeUnits,
-         float *VelocityUnits, FLOAT Time);
+int GetUnits (Real *DensityUnits, Real *LengthUnits,
+         Real *TemperatureUnits, Real *TimeUnits,
+         Real *VelocityUnits, FLOAT Time);
 int FindField(int field, int farray[], int numfields);
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 
-int grid::ZeusSolver(float *gamma, int igamfield, int nhy, 
-		     float dx[], float dy[], float dz[], 
+int grid::ZeusSolver(Real *gamma, int igamfield, int nhy, 
+		     Real dx[], Real dy[], Real dz[], 
 		     int gravity, int NumberOfSubgrids, long_int GridGlobalStart[],
 		     fluxes *SubgridFluxes[],
 		     int NumberOfColours, int colnum[], int bottom,
-		     float minsupecoef)
+		     Real minsupecoef)
 {
 
   /*  Locals */
 
   int i, ie, is, je, js, ks, ke, n, ixyz, ret = SUCCESS;
   int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, CRNum = 0;
-  float pmin;
-  float *d = NULL, *e = NULL, *u = NULL, *v = NULL, *w = NULL, *cr = NULL;
+  Real pmin;
+  Real *d = NULL, *e = NULL, *u = NULL, *v = NULL, *w = NULL, *cr = NULL;
 
   /* Error Check */
 
@@ -130,7 +130,7 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
   /* Allocate temporary space for Zeus_Hydro. */
 
   int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  float *p = new float[size];
+  Real *p = new Real[size];
   
   /* Find fields: density, total energy, velocity1-3 and set pointers to them
      Create zero fields for velocity2-3 for low-dimension runs because solver
@@ -149,12 +149,12 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
   v = BaryonField[Vel2Num];
   w = BaryonField[Vel3Num];
   if (GridRank < 2) {
-    v = new float[size];
+    v = new Real[size];
     for (i = 0; i < size; i++)
       v[i] = 0;
   }
   if (GridRank < 3) {
-    w = new float[size];
+    w = new Real[size];
     for (i = 0; i < size; i++)
       w[i] = 0;
   }
@@ -216,7 +216,7 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
 
   if (QuantumPressure) {
   
-    float TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
+    Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
       VelocityUnits = 1, TimeUnits = 1;
 
     if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -230,8 +230,8 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
 	ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
       }
     // calculate hbar/m
-    float afloat = float(a);
-    float hmcoef = 5.9157166856e27*TimeUnits/pow(LengthUnits/afloat,2)/FDMMass;
+    Real afloat = Real(a);
+    Real hmcoef = 5.9157166856e27*TimeUnits/pow(LengthUnits/afloat,2)/FDMMass;
     //(hbar/m)^2/2
     double lapcoef = POW(hmcoef,2)/2.;
   
@@ -270,10 +270,10 @@ int grid::ZeusSolver(float *gamma, int igamfield, int nhy,
 
   /* Error check */
   
-  float CRcs = 0.0;
+  Real CRcs = 0.0;
   if (CRmaxSoundSpeed != 0.0){
 		  // Get system of units
-    float CRsound,DensityUnits,LengthUnits,TemperatureUnits,
+    Real CRsound,DensityUnits,LengthUnits,TemperatureUnits,
           TimeUnits,VelocityUnits;
     if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 		 &TimeUnits, &VelocityUnits, Time) == FAIL) {

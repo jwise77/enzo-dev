@@ -64,7 +64,7 @@ int RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], int level);
 
 int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		int level, float dtLevelAbove, ExternalBoundary *Exterior
+		int level, Real dtLevelAbove, ExternalBoundary *Exterior
 #ifdef TRANSFER
 		, ImplicitProblemABC *ImplicitSolver
 #endif
@@ -155,10 +155,10 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 #ifdef TRANSFER
 		    ImplicitProblemABC *ImplicitSolver,
 #endif
-		    LevelHierarchyEntry *LevelArray[], float Initialdt)
+		    LevelHierarchyEntry *LevelArray[], Real Initialdt)
 {
  
-  float dt;
+  Real dt;
  
   int i, Stop = FALSE;
   int StoppedByOutput = FALSE;
@@ -380,13 +380,13 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
  
     /* Compute minimum timestep on the top level. */
  
-    float dtProc   = huge_number;
+    Real dtProc   = huge_number;
     Temp = LevelArray[0];
  
     // Start skipping
     if(CheckpointRestart == FALSE) {
       while (Temp != NULL) {
-        float dtProcTemp = Temp->GridData->ComputeTimeStep();
+        Real dtProcTemp = Temp->GridData->ComputeTimeStep();
         dtProc = min(dtProc, dtProcTemp);
         Temp = Temp->NextGridThisLevel;
       }

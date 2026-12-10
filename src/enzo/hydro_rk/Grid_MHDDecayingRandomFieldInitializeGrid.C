@@ -23,17 +23,17 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(float *DensityUnits, float *LengthUnits,
-	     float *TemperatureUnits, float *TimeUnits,
-	     float *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits,
+	     Real *TemperatureUnits, Real *TimeUnits,
+	     Real *VelocityUnits, FLOAT Time);
 
-void Turbulence_Generator(float **vel, int dim0, int dim1, int dim2, int ind, 
-			  float kmin, float kmax, float dk,
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, 
+			  Real kmin, Real kmax, Real dk,
 			  FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
-int grid::MHDDecayingRandomFieldInitializeGrid(float rho_medium, float cs_medium, float mach, 
-					       float Bnaught, int seed, 
-					       float Sindex, float Skmin, float Skmax, 
+int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, Real mach, 
+					       Real Bnaught, int seed, 
+					       Real Sindex, Real Skmin, Real Skmax, 
 					       int level, int SetBaryonFields)
 {
 
@@ -61,7 +61,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(float rho_medium, float cs_medium
     return SUCCESS;
   
 
-  float rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0,
+  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0,
     velu = 1.0;
   if (UsePhysicalUnit)
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
@@ -75,9 +75,9 @@ int grid::MHDDecayingRandomFieldInitializeGrid(float rho_medium, float cs_medium
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
   }
 
-  float *RandomBField[3];
+  Real *RandomBField[3];
   for (int dim = 0; dim < 3; dim++) {
-    RandomBField[dim] = new float[activesize];
+    RandomBField[dim] = new Real[activesize];
     for (n = 0; n < activesize; n++) {
       RandomBField[dim][n] = 0.0;
     }
@@ -93,7 +93,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(float rho_medium, float cs_medium
 		       CellLeftEdge, CellWidth, seed);
   if (MyProcessorNumber == ROOT_PROCESSOR) enzo::print("Random B field spectrum generated\n");
 
-  float BFieldNormalization = 1;
+  Real BFieldNormalization = 1;
 // for level > 0 grids the MachNumber passed in is actuall the Bfield normalization factor
   if (level > 0) BFieldNormalization = mach; 
 
@@ -110,7 +110,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(float rho_medium, float cs_medium
   // For coding efficiency, we set the radius, density contrast of the 
   // initial cloud by hand below. Should be changed in the future
   // Initialize field without turbulent velocity field
-  float eint;
+  Real eint;
   eint = cs_medium*cs_medium;
   n=0;
   for (int k = 0; k < GridDimension[2]; k++) {
