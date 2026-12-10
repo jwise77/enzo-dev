@@ -60,7 +60,7 @@ int ReadRadiationData(FILE *fptr)
 			     RadiationData.Spectrum[0][i], RadiationData.Spectrum[1][i],
 			     RadiationData.Spectrum[2][i], RadiationData.Spectrum[3][i])
 	  != 4) {
-	ENZO_VFAIL_FMT("Error reading RadiationData line {}\n", i)
+	ENZO_VFAIL("Error reading RadiationData line {}\n", i)
       }
 
   }

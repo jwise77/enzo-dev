@@ -107,7 +107,7 @@ void find_subgroups(FOFData &D)
 	if (D.Len[head_s] >= D.DesLinkNgb && D.Len[head_p] >= D.DesLinkNgb) {
 	  D.AnzNodes++;
 	  if (D.AnzNodes >= D.MaxNodes) {
-	    ENZO_VFAIL_FMT("MaxNodes={} reached.\n", D.MaxNodes)
+	    ENZO_VFAIL("MaxNodes={} reached.\n", D.MaxNodes)
 
 	  }
 		  

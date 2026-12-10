@@ -39,7 +39,7 @@ int mt_save(char *fname) {
     FILE *fptr;	
 
     if ((fptr = fopen(fname, "w")) == NULL) 
-        ENZO_VFAIL_FMT("mt_save: failed to open file  {}\n", fname)
+        ENZO_VFAIL("mt_save: failed to open file  {}\n", fname)
 
     enzo::print(fptr, "{}\n", mt_index);
 
@@ -56,7 +56,7 @@ int mt_read(char *fname) {
     FILE *fptr;
 
     if ((fptr = fopen(fname, "r")) == NULL) 
-        ENZO_VFAIL_FMT("mt_read: failed to open file  {}\n", fname)
+        ENZO_VFAIL("mt_read: failed to open file  {}\n", fname)
 
     char line[MAX_LINE_LENGTH];
     

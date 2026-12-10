@@ -169,7 +169,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
     if (NumberOfBaryonFields > 0) {
 
       if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-	ENZO_VFAIL_FMT("NumberOfBaryonFields ({}) exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", NumberOfBaryonFields, MAX_NUMBER_OF_BARYON_FIELDS)
+	ENZO_VFAIL("NumberOfBaryonFields ({}) exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", NumberOfBaryonFields, MAX_NUMBER_OF_BARYON_FIELDS)
       }
  
       fscanf(fptr, "FieldType = ");
@@ -960,7 +960,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	  for (i = 0; i < NumberOfParticles; i++)
 	    if (ParticleType[i] < PARTICLE_TYPE_GAS ||
 		ParticleType[i] > NUM_PARTICLE_TYPES-1) {
-	      ENZO_VFAIL_FMT("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
+	      ENZO_VFAIL("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
 	    }
 
 	  delete [] tempint;

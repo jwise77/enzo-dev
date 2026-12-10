@@ -46,7 +46,7 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
 
   FILE *fptr;
   if ((fptr = fopen(SedovBlastFileName, "r")) == NULL) {
-    ENZO_VFAIL_FMT("Cannot open SedovBlast Initial Data File {}\n", SedovBlastFileName)
+    ENZO_VFAIL("Cannot open SedovBlast Initial Data File {}\n", SedovBlastFileName)
   }
 
   int nl = 0, nlines = 0;

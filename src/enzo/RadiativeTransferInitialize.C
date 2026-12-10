@@ -106,7 +106,7 @@ int RadiativeTransferInitialize(char *ParameterFile,
   /* Read and set parameter values and static radiation sources */
 
   if ((fptr = fopen(ParameterFile, "r")) == NULL) {
-    ENZO_VFAIL_FMT("Error opening ParameterFile {}\n", ParameterFile)
+    ENZO_VFAIL("Error opening ParameterFile {}\n", ParameterFile)
   }
 
   RadiativeTransferReadParameters(fptr);

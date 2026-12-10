@@ -425,7 +425,7 @@ int grid::CosmologySimulationInitializeGrid(
       if (READFILE(CosmologySimulationVelocityNames[dim], GridRank,
 		   GridDimension, GridStartIndex, GridEndIndex, Offset,
 		   BaryonField[vel+dim], &tempbuffer, idim, ndim) == FAIL) {
-	ENZO_VFAIL_FMT("Error reading velocity field {}.\n", dim)
+	ENZO_VFAIL("Error reading velocity field {}.\n", dim)
       }
     } // ENDFOR dim
   } // ENDIF grid velocities
@@ -655,7 +655,7 @@ int grid::CosmologySimulationInitializeGrid(
     // Error check
  
     if (TempInt != 1) {
-      ENZO_VFAIL_FMT("Rank ({}) is not one in file {}.\n", TempInt, CosmologySimulationParticlePositionName)
+      ENZO_VFAIL("Rank ({}) is not one in file {}.\n", TempInt, CosmologySimulationParticlePositionName)
     }
  
     // If doing parallel root grid IO then read in the full list of particle
@@ -2555,7 +2555,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
       for (dim = 0; dim < GridRank; dim++) {
 	if (READFILE(CosmologySimulationParticlePositionName, 1, Dim,
 		     Start, End, Zero, NULL, &tempbuffer, dim, 3) == FAIL) {
-	  ENZO_VFAIL_FMT("Error reading particle position {}.\n", dim)
+	  ENZO_VFAIL("Error reading particle position {}.\n", dim)
 	}
 	for (i = Start[0]; i <= End[0]; i++)
 	  ParticlePosition[dim][i] = FLOAT(tempbuffer[i]);
@@ -2571,7 +2571,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
 	for (dim = 0; dim < GridRank; dim++) {
 	  if (READFILE(CosmologySimulationParticleVelocityName, 1, Dim,
 	     Start, End, Zero, ParticleVelocity[dim], &tempbuffer, dim, 3) == FAIL) {
-	    ENZO_VFAIL_FMT("Error reading particle velocity {}.\n", dim)
+	    ENZO_VFAIL("Error reading particle velocity {}.\n", dim)
 	  }
 //        fcol(ParticleVelocity[dim], NumberOfParticles, 10, log_fptr);
 	}

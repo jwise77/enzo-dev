@@ -101,7 +101,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
 	buffer[index].SuperSourceID = -1;
       
       if (PP->CurrentTime < 0 || PP->CurrentTime > 1e10) {
-	ENZO_VFAIL_FMT("CTPhotons[0][P{}->P{}]: ({} of {}) Bad photon time {}\n", ProcessorNumber, ToProcessor, index, NumberOfPhotonPackages, enzo::full_prec(PP->CurrentTime))
+	ENZO_VFAIL("CTPhotons[0][P{}->P{}]: ({} of {}) Bad photon time {}\n", ProcessorNumber, ToProcessor, index, NumberOfPhotonPackages, enzo::full_prec(PP->CurrentTime))
       }
 
       // Next photon
@@ -193,7 +193,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
 	  char errstr[MPI_MAX_ERROR_STRING];
 	  Eint32 errlen;
 	  MPI_Error_string(status.MPI_ERROR, errstr, &errlen);
-	  ENZO_VFAIL_FMT("MPI Error {}\n", errstr)
+	  ENZO_VFAIL("MPI Error {}\n", errstr)
 	}
 
     } /* ENDIF (MyProcessorNumber == ToProcessor) */
@@ -237,7 +237,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
       NewPP->SourcePositionDiff   = buffer[index].SourcePositionDiff;
 
       if (NewPP->CurrentTime < 0 || NewPP->CurrentTime > 1e10) {
-	ENZO_VFAIL_FMT("CTPhotons[1][P{}->P{}]: ({} of {}) Bad photon time {}\n", ProcessorNumber, ToProcessor, index, FromNumber, enzo::full_prec(NewPP->CurrentTime))
+	ENZO_VFAIL("CTPhotons[1][P{}->P{}]: ({} of {}) Bad photon time {}\n", ProcessorNumber, ToProcessor, index, FromNumber, enzo::full_prec(NewPP->CurrentTime))
       }
 
       if (RadiativeTransferSourceClustering) {

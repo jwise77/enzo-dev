@@ -135,7 +135,7 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
       DepositFieldPointer = ParticleMassFlaggingField;
       break;
     default:
-      ENZO_VFAIL_FMT("DepositField = {} not recognized.\n", DepositField)
+      ENZO_VFAIL("DepositField = {} not recognized.\n", DepositField)
     } // ENDSWITCH
     
     for (dim = 0, size = 1; dim < GridRank; dim++)

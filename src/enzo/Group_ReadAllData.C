@@ -130,7 +130,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   /* Read TopGrid data. */
  
   if ((fptr = fopen(name, "r")) == NULL) {
-    ENZO_VFAIL_FMT("Error opening input file {}.\n", name)
+    ENZO_VFAIL("Error opening input file {}.\n", name)
   }
   if (ReadParameterFile(fptr, MetaData, Initialdt) == FAIL) {
         ENZO_FAIL("Error in ReadParameterFile.");
@@ -234,7 +234,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
 
 #ifdef TASKMAP
   if ((mptr = fopen(memorymapname, "r")) == NULL) {
-    ENZO_VFAIL_FMT("Error opening MemoryMap file {}.\n", memorymapname)
+    ENZO_VFAIL("Error opening MemoryMap file {}.\n", memorymapname)
   }
 
   Eint64 GridIndex[MAX_NUMBER_OF_TASKS], OldPN, Mem[MAX_NUMBER_OF_TASKS];
@@ -271,7 +271,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     
     Hfile_id = H5Fopen(HDF5hierarchyname, H5F_ACC_RDONLY, H5P_DEFAULT);
     if( Hfile_id == h5_error )
-      ENZO_VFAIL_FMT("Error opening HDF5 hierarchy file: {}", HDF5hierarchyname)
+      ENZO_VFAIL("Error opening HDF5 hierarchy file: {}", HDF5hierarchyname)
 
     // read NumberOfProcessors attribute
     HDF5_ReadAttribute(Hfile_id, "NumberOfProcessors", PreviousMaxTask, log_fptr);
@@ -292,7 +292,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
 
   if (HierarchyFileInputFormat == 1) {
     if ((fptr = fopen(hierarchyname, "r")) == NULL) {
-      ENZO_VFAIL_FMT("Error opening hierarchy file {}.\n", hierarchyname)
+      ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname)
     }
 
     /* scan data hierarchy for maximum task number */
@@ -374,7 +374,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
 
     file_id = H5Fopen(groupfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
-    if(file_id == h5_error)ENZO_VFAIL_FMT("Could not open {}", groupfilename)
+    if(file_id == h5_error)ENZO_VFAIL("Could not open {}", groupfilename)
 
 #endif
       // Now we load our metadata back in
@@ -471,7 +471,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     strcpy(radiationname, name);
     strcat(radiationname, RadiationSuffix);
     if ((Radfptr = fopen(radiationname, "r")) == NULL) {
-      ENZO_VFAIL_FMT("Error opening radiation file {}.\n", name)
+      ENZO_VFAIL("Error opening radiation file {}.\n", name)
     }
     if (ReadRadiationData(Radfptr) == FAIL) {
             ENZO_FAIL("Error in ReadRadiationData.");

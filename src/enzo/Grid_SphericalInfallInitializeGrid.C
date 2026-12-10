@@ -84,7 +84,7 @@ int grid::SphericalInfallInitializeGrid(float InitialPerturbation,
  
     if (POW(nint(POW(NumberOfParticles, 1.0/float(GridRank))),
 	    float(GridRank)) != NumberOfParticles) {
-      ENZO_VFAIL_FMT("NumberOfParticles must be N^{}.\n", GridRank)
+      ENZO_VFAIL("NumberOfParticles must be N^{}.\n", GridRank)
     }
  
     /* Set ParticleDimension to be the number of particle per dim. */

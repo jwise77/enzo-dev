@@ -145,7 +145,7 @@ int Zeus_zTransport_FDM(float *d, float *e, float *u, float *v, float *w,
 	dnew = d[IDX(i,j,k)] + dt*(f1[IDX(i,j,k)] - f1[IDX(i,j,k+1)])/dz[k];
 
 	if ( dnew <= 0.0) {
-	  ENZO_VFAIL_FMT("zeus_z negative d error: d,e,dnew,dt={:g},{:g},{:g},{:g}\n", d[IDX(i,j,k)], e[IDX(i,j,k)], dnew, dt)
+	  ENZO_VFAIL("zeus_z negative d error: d,e,dnew,dt={:g},{:g},{:g},{:g}\n", d[IDX(i,j,k)], e[IDX(i,j,k)], dnew, dt)
 	}
 
 	d[IDX(i,j,k)] = dnew;

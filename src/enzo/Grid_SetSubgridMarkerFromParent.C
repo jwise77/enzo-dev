@@ -61,10 +61,10 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level)
 
   if (MyProcessorNumber == ProcessorNumber)
     if (SubgridMarker == NULL)
-      ENZO_VFAIL_FMT("SubgridMarker not allocated! level={}", level)
+      ENZO_VFAIL("SubgridMarker not allocated! level={}", level)
   if (MyProcessorNumber == Parent->ProcessorNumber)
     if (Parent->SubgridMarker == NULL)
-      ENZO_VFAIL_FMT("Parent SubgridMarker not allocated! level={}", level)
+      ENZO_VFAIL("Parent SubgridMarker not allocated! level={}", level)
 
   /* Calculate where the grid (including ghost zones) lies in the
      parent grid */

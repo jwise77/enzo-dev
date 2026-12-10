@@ -37,7 +37,7 @@ int grid::PreparePeriodicGreensFunction(region *GreensRegion)
   /* Error check. */
  
   if (GravityBoundaryType != TopGridPeriodic) {
-    ENZO_VFAIL_FMT("GravityBoundaryType {} not supported.\n", GravityBoundaryType)
+    ENZO_VFAIL("GravityBoundaryType {} not supported.\n", GravityBoundaryType)
   }
  
   /* -------------------------------------------------- */

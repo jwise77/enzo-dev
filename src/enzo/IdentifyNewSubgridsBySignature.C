@@ -38,7 +38,7 @@ int IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[],
   /* Loop over all the grids in the queue SubgridList. */
 
   if ( NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS ) {
-    ENZO_VFAIL_FMT("PE {} NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS in IdentifyNewSubgridsBySignature\n", MyProcessorNumber)
+    ENZO_VFAIL("PE {} NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS in IdentifyNewSubgridsBySignature\n", MyProcessorNumber)
   }
  
   int index = 0;

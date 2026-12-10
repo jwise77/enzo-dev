@@ -60,7 +60,7 @@ int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   /* make sure it is 3D */
  
   if (MetaData.TopGridRank != 3) {
-    ENZO_VFAIL_FMT("Cannot do RotatingCylinder in {} dimension(s)\n", MetaData.TopGridRank)
+    ENZO_VFAIL("Cannot do RotatingCylinder in {} dimension(s)\n", MetaData.TopGridRank)
   }
  
   for(i=0; i<MAX_DIMENSION; i++)

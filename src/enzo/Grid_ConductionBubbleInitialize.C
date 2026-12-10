@@ -213,7 +213,7 @@ int grid::ConductionBubbleInitialize (FLOAT BubbleRadius, int PulseType, float D
 	  this_delta = 1.0 + (delta-1.0)*(1.0 - tanh((10.*(celldist/BubbleRadius-1.0)))) / 2.0;
 
 	} else {
-	  ENZO_VFAIL_FMT("PulseType is not specified correctly: choose 1,2 or 3 (your val {})\n", PulseType);
+	  ENZO_VFAIL("PulseType is not specified correctly: choose 1,2 or 3 (your val {})\n", PulseType);
 
 	}
 

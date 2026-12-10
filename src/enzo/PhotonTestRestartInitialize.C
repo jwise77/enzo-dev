@@ -126,7 +126,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
     if (ReadAllData(PhotonTestRestartName, &TopGrid, MetaData, &Exterior, &dummyf)
 	== FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_VFAIL_FMT("Error in ParameterFile {}.\n", PhotonTestRestartName)
+      ENZO_VFAIL("Error in ParameterFile {}.\n", PhotonTestRestartName)
     }
 #ifdef USE_HDF5_GROUPS
   }

@@ -91,11 +91,11 @@ int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
   /* Error check */
  
   if (depth == MAX_DEPTH) {
-    ENZO_VFAIL_FMT("Depth({}) > MAX_DEPTH\n", depth)
+    ENZO_VFAIL("Depth({}) > MAX_DEPTH\n", depth)
   }
  
   if (start_depth > bottom) {
-    ENZO_VFAIL_FMT("Start depth({}) > bottom({})!\n", start_depth, bottom)
+    ENZO_VFAIL("Start depth({}) > bottom({})!\n", start_depth, bottom)
   }
  
   /* Initial smoothing of density field, if requested. */
@@ -237,7 +237,7 @@ int MultigridSolver(float *TopRHS, float *TopSolution, int Rank, int TopDims[],
   }
  
   if (tol_check > tolerance) {
-    ENZO_VFAIL_FMT("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tolerance, tol_check)
+    ENZO_VFAIL("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tolerance, tol_check)
 
   }
  

@@ -55,7 +55,7 @@ int Star::DisableParticle(LevelHierarchyEntry *LevelArray[])
   if (changedGrid == INT_UNDEFINED) {
     if (debug)
       this->PrintInfo();
-    ENZO_VFAIL_FMT("DisableParticle: WARNING -- particle {} not found...\n", this->Identifier)
+    ENZO_VFAIL("DisableParticle: WARNING -- particle {} not found...\n", this->Identifier)
   }
 
   Grids[changedGrid]->GridData->NumberOfStars--;

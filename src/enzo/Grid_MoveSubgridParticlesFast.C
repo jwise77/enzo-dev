@@ -79,7 +79,7 @@ int grid::MoveSubgridParticlesFast(int NumberOfSubgrids, grid* ToGrids[],
       if (subgrid >= 0)
 	ParticlesToMove[subgrid]++;
       if (subgrid < -1 || subgrid > NumberOfSubgrids-1) {
-	ENZO_VFAIL_FMT("particle subgrid ({}/{}) out of range\n", subgrid, NumberOfSubgrids)
+	ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid, NumberOfSubgrids)
       }
  
     }  // end: loop over particles
@@ -115,7 +115,7 @@ int grid::MoveSubgridParticlesFast(int NumberOfSubgrids, grid* ToGrids[],
  
 	if (ToGrids[subgrid]->ParticlePosition[0] != NULL ||
 	    ToGrids[subgrid]->NumberOfParticles != 0) {
-	  ENZO_VFAIL_FMT("Particles already in subgrid {} (n={}, nm={})\n", subgrid, ToGrids[subgrid]->NumberOfParticles, ParticlesToMove[subgrid])
+	  ENZO_VFAIL("Particles already in subgrid {} (n={}, nm={})\n", subgrid, ToGrids[subgrid]->NumberOfParticles, ParticlesToMove[subgrid])
 	}
  
 	ToGrids[subgrid]->AllocateNewParticles(ParticlesToMove[subgrid]);

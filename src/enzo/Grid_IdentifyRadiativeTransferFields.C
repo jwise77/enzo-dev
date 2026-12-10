@@ -52,7 +52,7 @@ int grid::IdentifyRadiativeTransferFields(int &kphHINum, int &gammaNum,
     }
     if (kphHINum<0 || gammaNum<0 || kphHeINum<0 || kphHeIINum<0 || 
 	kdissH2INum<0 || kphHMNum<0 || kdissH2IINum<0) {
-      ENZO_VFAIL_FMT("Could not identify a RadiativeTransferField!  kphHI={}, gamma={}, kphHeI={}, kphHeII={}, kdissH2I={}, kphHM={}, kdissH2II={}\n", kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+      ENZO_VFAIL("Could not identify a RadiativeTransferField!  kphHI={}, gamma={}, kphHeI={}, kphHeII={}, kdissH2I={}, kphHM={}, kdissH2II={}\n", kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
     }
   }
 

@@ -39,7 +39,7 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
   float TemperatureRange[2];
 
   if ((fptr = fopen(MetalCoolingTable, "r")) == NULL) {
-    ENZO_VFAIL_FMT("Error opening metal cooling table {}\n", MetalCoolingTable)
+    ENZO_VFAIL("Error opening metal cooling table {}\n", MetalCoolingTable)
   }
 
   // The second and third lines have the number of bins and temp/x_e
@@ -54,7 +54,7 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
   }
 
   if (NumberOfTemperatureBins != CoolData.NumberOfTemperatureBins) {
-    ENZO_VFAIL_FMT("Number of temperature bins (={}) in metal cooling table MUST equal\nNumberOfTemperatureBins in other rate tables (={})\n", NumberOfTemperatureBins, CoolData.NumberOfTemperatureBins)
+    ENZO_VFAIL("Number of temperature bins (={}) in metal cooling table MUST equal\nNumberOfTemperatureBins in other rate tables (={})\n", NumberOfTemperatureBins, CoolData.NumberOfTemperatureBins)
   }
 
   fgets(line, MAX_LINE_LENGTH, fptr);
@@ -67,7 +67,7 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
 
   if (TemperatureRange[0] != CoolData.TemperatureStart ||
       TemperatureRange[1] != CoolData.TemperatureEnd) {
-    ENZO_VFAIL_FMT("Temperature range [{:g}, {:g}] in metal cooling table MUST equal the\ntemperature range [{:g}, {:g}] in the other rate tables.\n", TemperatureRange[0], TemperatureRange[1], CoolData.TemperatureStart, CoolData.TemperatureEnd)
+    ENZO_VFAIL("Temperature range [{:g}, {:g}] in metal cooling table MUST equal the\ntemperature range [{:g}, {:g}] in the other rate tables.\n", TemperatureRange[0], TemperatureRange[1], CoolData.TemperatureStart, CoolData.TemperatureEnd)
   }
 
   long prev_pos = ftell(fptr);
@@ -90,7 +90,7 @@ int ReadMetalCoolingRates(float TemperatureUnits, float LengthUnits,
     for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
       index = ixe*CoolData.NumberOfTemperatureBins + itemp;
       if (enzo::fscan_values(fptr, CoolData.metals[index]) != 1) {
-	ENZO_VFAIL_FMT("EOF reached at itemp = {}, ixe = {}\n", itemp, ixe)
+	ENZO_VFAIL("EOF reached at itemp = {}, ixe = {}\n", itemp, ixe)
 
       }
     }

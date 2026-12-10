@@ -93,7 +93,7 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions,
 	 ToRegion, NumberOfToRegions, TransposeOrder);
       break;
     default:
-      ENZO_VFAIL_FMT("Invalid value for UnigridTranspose = {}", UnigridTranspose);
+      ENZO_VFAIL("Invalid value for UnigridTranspose = {}", UnigridTranspose);
     } // ENDSWITCH
     TIMER_STOP("CommunicationTranspose");
     return retval;

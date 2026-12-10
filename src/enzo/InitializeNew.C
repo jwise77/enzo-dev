@@ -295,7 +295,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
  
   if (MyProcessorNumber == ROOT_PROCESSOR)
     if ((Outfptr = fopen(outfilename, "w")) == NULL) {
-      ENZO_VFAIL_FMT("Error opening parameter output file {}\n", outfilename)
+      ENZO_VFAIL("Error opening parameter output file {}\n", outfilename)
     }
  
   // set the default MetaData values
@@ -343,14 +343,14 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
     //printf("This should only run if not a restart!");
  
     if (MetaData.TopGridRank < 0 || MetaData.TopGridRank > 3) {
-      ENZO_VFAIL_FMT("TopGridRank = {} ill defined.\n", MetaData.TopGridRank)
+      ENZO_VFAIL("TopGridRank = {} ill defined.\n", MetaData.TopGridRank)
     }
  
   // Error check the dimensions and at the same time add ghost zones
  
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
       if (MetaData.TopGridDims[dim] < 1 || MetaData.TopGridDims[dim] > 8192) {
-	ENZO_VFAIL_FMT("TopGridDims[{}] = {} ill defined.\n", dim, MetaData.TopGridDims[dim])
+	ENZO_VFAIL("TopGridDims[{}] = {} ill defined.\n", dim, MetaData.TopGridDims[dim])
       }
       MetaData.TopGridDims[dim] = (MetaData.TopGridDims[dim] > 1) ?
 	MetaData.TopGridDims[dim] + 2*NumberOfGhostZones : 1;
@@ -775,7 +775,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
   #endif /* TRANSFER */
   
   if (ret == INT_UNDEFINED) {
-    ENZO_VFAIL_FMT("Problem Type {} undefined.\n", ProblemType)
+    ENZO_VFAIL("Problem Type {} undefined.\n", ProblemType)
   }
  
   if (ret == FAIL) {
@@ -791,7 +791,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
 
   int nFields = TopGrid.GridData->ReturnNumberOfBaryonFields();
   if (nFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-    ENZO_VFAIL_FMT("NumberOfBaryonFields ({}) + 1 exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", nFields, MAX_NUMBER_OF_BARYON_FIELDS)
+    ENZO_VFAIL("NumberOfBaryonFields ({}) + 1 exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", nFields, MAX_NUMBER_OF_BARYON_FIELDS)
   }
 
   PrintMemoryUsage("1st Initialization done");
@@ -809,7 +809,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid,
     if (MetaData.BoundaryConditionName != NULL) {
       
       if ((BCfptr = fopen(MetaData.BoundaryConditionName, "r")) == NULL) {
-	ENZO_VFAIL_FMT("Error opening BC file: {}\n", MetaData.BoundaryConditionName)
+	ENZO_VFAIL("Error opening BC file: {}\n", MetaData.BoundaryConditionName)
       }
       
       enzo::print(stderr, "Opened BC file mode r\n");

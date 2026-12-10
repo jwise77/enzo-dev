@@ -141,7 +141,7 @@ int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
     if (ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf)
 	== FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_VFAIL_FMT("Error in ParameterFile {}.\n", PutSinkRestartName)
+      ENZO_VFAIL("Error in ParameterFile {}.\n", PutSinkRestartName)
     }
 #ifdef USE_HDF5_GROUPS
   }

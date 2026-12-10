@@ -85,7 +85,7 @@ int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData,
   CommunicationBarrier();
   if (ReadAllData(LastFileNameWritten, &TopGrid,
 		  MetaData, Exterior, &dummy) == FAIL) {
-    ENZO_VFAIL_FMT("Error reloading data: {}\n", LastFileNameWritten)
+    ENZO_VFAIL("Error reloading data: {}\n", LastFileNameWritten)
   }
   AddLevel(LevelArray, &TopGrid, 0);
   enzo::print(stderr, "done\n");

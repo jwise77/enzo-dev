@@ -124,23 +124,15 @@ using FLOAT = enzo::Coord;
 #include "message.h"
 
 /* We have two possibilities for throwing an exception.
-   You can throw ENZO_FAIL, which takes no arguments and is safe to use with a
-   semicolon, or you can throw ENZO_VFAIL which must NOT have a semicolon and
-   comes enclosed in brackets.  You can supply format strings to ENZO_VFAIL.  */
+   You can throw ENZO_FAIL (plain string literal) or ENZO_VFAIL (std::format /
+   {fmt} format string and arguments); both expand to a throw statement ending
+   in a semicolon (or raise(SIGABRT) under CONFIG_THROW_ABORT). */
 #ifdef CONFIG_THROW_ABORT
 #define ENZO_FAIL(A) raise(SIGABRT);
 #define ENZO_VFAIL(A, ...) raise(SIGABRT);
-#define ENZO_VFAIL_FMT(A, ...) raise(SIGABRT);
 #else
 #define ENZO_FAIL(A) throw(EnzoFatalException(A, __FILE__, __LINE__));
-#define ENZO_VFAIL(format, ...) { \
-  _Pragma("GCC diagnostic push") \
-  _Pragma("GCC diagnostic ignored \"-Wformat-truncation\"") \
-  snprintf(current_error, 254, format, ##__VA_ARGS__); \
-  _Pragma("GCC diagnostic pop") \
-  throw(EnzoFatalException(current_error, __FILE__, __LINE__)); \
-}
-#define ENZO_VFAIL_FMT(fmt, ...) \
+#define ENZO_VFAIL(fmt, ...) \
   throw(EnzoFatalException(enzo::format_error_msg(fmt, ##__VA_ARGS__), __FILE__, __LINE__));
 #endif
 
@@ -222,7 +214,6 @@ typedef long long int   HDF5_hid_t;
 #define Eint int
 #endif
 #define Eunsigned_int unsigned_int
-#define ISYM "d"
 #define IntDataType MPI_INT
 #define HDF5_INT HDF5_I4
 #define HDF5_FILE_INT HDF5_FILE_I4
@@ -242,7 +233,6 @@ typedef long long int   HDF5_hid_t;
 #define Eint long_int
 #endif
 #define Eunsigned_int unsigned_long_int
-#define ISYM "lld"
 #define IntDataType MPI_LONG_LONG_INT
 #define HDF5_INT HDF5_I8
 #define HDF5_FILE_INT HDF5_FILE_I8
@@ -257,8 +247,6 @@ typedef long long int   HDF5_hid_t;
 #ifdef CONFIG_BFLOAT_4
 #define BFLOAT_EPSILON 1e-6f
 #define Eflt float
-#define FSYM "f"
-#define ESYM "e"
 #define FloatDataType MPI_FLOAT
 #ifdef COMPACT_IO
 #define HDF5_REAL HDF5_R4
@@ -279,8 +267,6 @@ typedef long long int   HDF5_hid_t;
 #ifdef CONFIG_BFLOAT_8
 #define BFLOAT_EPSILON 1e-12f
 #define Eflt double
-#define FSYM "lf"
-#define ESYM "le"
 #define FloatDataType MPI_DOUBLE
 #ifndef ENZO_NO_FLOAT_MACRO
 #define float32 TEMP_HOLD_NAME
@@ -304,9 +290,6 @@ typedef long long int   HDF5_hid_t;
 #define FLOAT Eflt32
 #endif
 #define PEXP expf
-#define PSYM "f"
-#define GSYM "g"
-#define GOUTSYM ".8g"
 #define MY_MPIFLOAT MPI_FLOAT
 #define FLOATDataType MPI_FLOAT
 #define HDF5_PREC HDF5_R4
@@ -326,9 +309,6 @@ typedef long long int   HDF5_hid_t;
 #define FLOAT double
 #endif
 #define PEXP exp
-#define PSYM "lf"
-#define GSYM "g"
-#define GOUTSYM ".14g"
 #define MY_MPIFLOAT MPI_DOUBLE
 #define FLOATDataType MPI_DOUBLE
 #define HDF5_PREC HDF5_R8
@@ -348,9 +328,6 @@ typedef long long int   HDF5_hid_t;
 #define FLOAT long_double
 #endif
 #define PEXP expl
-#define PSYM "Lf"
-#define GSYM "g"
-#define GOUTSYM ".21Lg"
 #define MY_MPIFLOAT MPI_LONG_DOUBLE
 #define FLOATDataType MPI_LONG_DOUBLE
 #define HDF5_PREC HDF5_R16
@@ -374,7 +351,6 @@ typedef long long int   HDF5_hid_t;
 #define PINTDataType MPI_INT
 #define HDF5_PINT HDF5_I4
 #define HDF5_FILE_PINT HDF5_FILE_I4
-#define PISYM "d"
 #define ENPY_PINT NPY_INT
 #ifdef USE_LIBYT
 #define EYT_PINT YT_INT
@@ -388,7 +364,6 @@ typedef long long int   HDF5_hid_t;
 #define PINTDataType MPI_LONG_LONG_INT
 #define HDF5_PINT HDF5_I8
 #define HDF5_FILE_PINT HDF5_FILE_I8
-#define PISYM "lld"
 #define ENPY_PINT NPY_LONG
 #ifdef USE_LIBYT
 #define EYT_PINT YT_LONGLONG
@@ -683,7 +658,7 @@ typedef long long int   HDF5_hid_t;
   time (&rawtime); \
   timeinfo = localtime(&rawtime); \
   if (MyProcessorNumber % (NumberOfProcessors/PROCS_PER_NODE) == 0) \
-    printf("%s :: P%" ISYM " :: %s", A, MyProcessorNumber, asctime(timeinfo));
+    enzo::print("{} :: P{} :: {}", A, MyProcessorNumber, asctime(timeinfo));
 #else
 #define TIME_MSG(A) ;
 #endif

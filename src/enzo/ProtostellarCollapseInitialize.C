@@ -58,7 +58,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
   /* make sure it is 3D */
 
   if (MetaData.TopGridRank != 3) {
-    ENZO_VFAIL_FMT("Cannot do ProtostellarCollapse in {} dimension(s)\n", MetaData.TopGridRank)
+    ENZO_VFAIL("Cannot do ProtostellarCollapse in {} dimension(s)\n", MetaData.TopGridRank)
   }    
 
   /* Setup and parameters:

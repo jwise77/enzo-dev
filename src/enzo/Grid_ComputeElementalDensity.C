@@ -267,7 +267,7 @@ int grid::ComputeElementalDensity(float *temperature,
   case 5: LookupTable = FeXXVILookupTable; break;
   case 6: break; /* general Oxygen */
   default:
-    ENZO_VFAIL_FMT("Unrecognized element type: {}\n", Type)
+    ENZO_VFAIL("Unrecognized element type: {}\n", Type)
   }
  
   if (Type < 6) {
@@ -290,7 +290,7 @@ int grid::ComputeElementalDensity(float *temperature,
  
       enzo::print("reading {}\n", filename);
       if ((fptr = fopen(filename, "r")) == NULL) {
-	ENZO_VFAIL_FMT("Erroring opening {}.\n", filename)
+	ENZO_VFAIL("Erroring opening {}.\n", filename)
       }
       if (enzo::fscan_param_line(fptr, "NumberOfDensityPoints", TableSize[0]) != 1) {
 	ENZO_FAIL("Erroring reading number of density points\n");
@@ -307,7 +307,7 @@ int grid::ComputeElementalDensity(float *temperature,
 	for (i = 0; i < TableSize[0]; i++, n++)
 	  if (enzo::fscan_values(fptr, TableDensity[i], TableTemperature[j],
 				 LookupTable[n], DummyFloat) != 4) {
-	    ENZO_VFAIL_FMT("Error reading table {} {}\n", i, j)
+	    ENZO_VFAIL("Error reading table {} {}\n", i, j)
 	  }
       fclose(fptr);
       TableRead = TRUE;

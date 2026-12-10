@@ -24,7 +24,7 @@ int StochasticForcing::ReadSpectrum(char *fname)
 	if (debug) enzo::print("ReadSpectrum: reading data\n");
 
     if ((fptr = fopen(fname, "r")) == NULL) {
-        ENZO_VFAIL_FMT("ReadSpectrum: failed to open file  {}\n", fname)
+        ENZO_VFAIL("ReadSpectrum: failed to open file  {}\n", fname)
     }
 
 
@@ -52,7 +52,7 @@ int StochasticForcing::WriteSpectrum(char *fname)
 	if (debug) enzo::print("WriteSpectrum: writing data to file {}\n", fname);
 
     if ((fptr = fopen(fname, "w")) == NULL) {
-        ENZO_VFAIL_FMT("WriteSpectrum: failed to open file  {}\n", fname)
+        ENZO_VFAIL("WriteSpectrum: failed to open file  {}\n", fname)
     }
 
 	for (int dim = 0; dim < SpectralRank; dim++)

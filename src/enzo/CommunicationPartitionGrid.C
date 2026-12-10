@@ -249,7 +249,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
     } // ENDELSE ThisLevel == 1
 
     if (ParentGridNum == INT_UNDEFINED) {
-      ENZO_VFAIL_FMT("CommunicationPartitionGrid: grid {} ({}), Parent not found?\n", gridnum, ThisLevel)
+      ENZO_VFAIL("CommunicationPartitionGrid: grid {} ({}), Parent not found?\n", gridnum, ThisLevel)
     }
 
     for (dim = 0; dim < MAX_DIMENSION; dim++) {

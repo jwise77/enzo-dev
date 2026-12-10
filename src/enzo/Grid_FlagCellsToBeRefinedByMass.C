@@ -73,7 +73,7 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
   else if (ThisFlaggingMethod == 4)
     ffield = ParticleMassFlaggingField;
   else {
-    ENZO_VFAIL_FMT("Unrecognized mass refinement flagging method ({})\n", method)
+    ENZO_VFAIL("Unrecognized mass refinement flagging method ({})\n", method)
   }
 
   /* If RestrictFlag is true, then cells will only be flagged if they

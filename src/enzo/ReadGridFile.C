@@ -260,7 +260,7 @@ int ReadGridFile(char *name, int Rank, int Dim[], int StartIndex[],
   // Error check
  
   if (Rank < 1 || Rank > 3) {
-    ENZO_VFAIL_FMT("Rank {} not supported.\n", Rank)
+    ENZO_VFAIL("Rank {} not supported.\n", Rank)
   }
  
   if (Npart != component_rank_attr) {
@@ -268,7 +268,7 @@ int ReadGridFile(char *name, int Rank, int Dim[], int StartIndex[],
   }
  
   if (TempInt != Rank) {
-    ENZO_VFAIL_FMT("Rank mismatch in {}.\n", name)
+    ENZO_VFAIL("Rank mismatch in {}.\n", name)
   }
  
   // Compute size of the expected HDF5 field

@@ -257,7 +257,7 @@ int grid::TurbulenceSimulationInitializeGrid(
       if (ReadFile(TurbulenceSimulationVelocityNames[dim], GridRank,
            GridDimension, GridStartIndex, GridEndIndex, Offset,
            BaryonField[Vel1Num+dim], &tempbuffer, part, npart) == FAIL) {
-    ENZO_VFAIL_FMT("Error reading velocity field {}.\n", dim)
+    ENZO_VFAIL("Error reading velocity field {}.\n", dim)
       }
       }
   /* Read the magnetic fields. */
@@ -276,14 +276,14 @@ int grid::TurbulenceSimulationInitializeGrid(
       if (ReadFile(TurbulenceSimulationMagneticNames[dim], GridRank,
                         MagneticDims[dim], MHDStartIndex[dim], MHDEndIndex[dim], Offset,
                         MagneticField[dim], &tempbuffer, part, npart) == FAIL) {
-    ENZO_VFAIL_FMT("Error reading magnetic field {}.\n", dim)
+    ENZO_VFAIL("Error reading magnetic field {}.\n", dim)
       }
   }//MHDCT
   if( UseMHD ){
       if (ReadFile(TurbulenceSimulationMagneticNames[dim], GridRank,
            GridDimension, GridStartIndex, GridEndIndex, Offset,
            BaryonField[B1Num+dim], &tempbuffer, part, npart) == FAIL) {
-    ENZO_VFAIL_FMT("Error reading magnetic field {}.\n", dim)
+    ENZO_VFAIL("Error reading magnetic field {}.\n", dim)
       }
       }//UseMHD
 
@@ -303,7 +303,7 @@ int grid::TurbulenceSimulationInitializeGrid(
     if (ReadFile(TurbulenceSimulationRandomForcingNames[dim], GridRank,
               GridDimension, GridStartIndex, GridEndIndex, Offset,
               RandomForcingField[dim], &tempbuffer, 0, 1) == FAIL) {
-      ENZO_VFAIL_FMT("Error reading RandomForcing field {}.\n", dim)
+      ENZO_VFAIL("Error reading RandomForcing field {}.\n", dim)
       }
   } else {
  

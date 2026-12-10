@@ -73,7 +73,7 @@ int ExternalBoundary::InitializeExternalBoundaryFace(int dim,
   /* Error check */
  
   if (dim > BoundaryRank) {
-    ENZO_VFAIL_FMT("Dimension {} > BoundaryRank {}.\n", dim, BoundaryRank)
+    ENZO_VFAIL("Dimension {} > BoundaryRank {}.\n", dim, BoundaryRank)
   }
  
   /* compute size of entire mesh */

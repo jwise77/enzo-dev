@@ -96,7 +96,7 @@ int grid::ApplyTimeAction(int Type, float Parameter)
  
     /* Type unknown. */
  
-    ENZO_VFAIL_FMT("TimeAction Type {} unknown.\n", Type)
+    ENZO_VFAIL("TimeAction Type {} unknown.\n", Type)
 
   }
  

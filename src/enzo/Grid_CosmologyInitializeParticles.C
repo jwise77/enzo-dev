@@ -169,13 +169,13 @@ int grid::CosmologyInitializeParticles(
       if (ReadFile(CosmologySimulationParticleVelocityNames[dim], GridRank,
 		   GridDimension, GridStartIndex, GridEndIndex, Offset,
 		   NULL, &tempbuffer, 0, 1) == FAIL) {
-	ENZO_VFAIL_FMT("Error reading particle velocity field {}.\n", dim)
+	ENZO_VFAIL("Error reading particle velocity field {}.\n", dim)
       }
     } else {
       if (ReadFile(CosmologySimulationParticleVelocityName, GridRank,
 		   GridDimension, GridStartIndex, GridEndIndex, Offset,
 		   NULL, &tempbuffer, dim, 3) == FAIL) {
-      ENZO_VFAIL_FMT("Error reading particle velocity field {}.\n", dim)
+      ENZO_VFAIL("Error reading particle velocity field {}.\n", dim)
       }
     } // ENDELSE OneComponentPerFile
     temp_vel[dim] = new float[size];
@@ -267,13 +267,13 @@ int grid::CosmologyInitializeParticles(
 	  if (ReadFile(CosmologySimulationParticleDisplacementNames[dim], GridRank,
 		       GridDimension, GridStartIndex, GridEndIndex, Offset,
 		       NULL, &tempbuffer, 0, 1) == FAIL) {
-	    ENZO_VFAIL_FMT("Error reading particle displacement field {}.\n", dim)
+	    ENZO_VFAIL("Error reading particle displacement field {}.\n", dim)
 	      }
 	} else {
 	  if (ReadFile(CosmologySimulationParticleDisplacementName, GridRank,
 		       GridDimension, GridStartIndex, GridEndIndex, Offset,
 		       NULL, &tempbuffer, dim, 3) == FAIL) {
-	    ENZO_VFAIL_FMT("Error reading particle displacement field {}.\n", dim)
+	    ENZO_VFAIL("Error reading particle displacement field {}.\n", dim)
 	      }
 	} // ENDELSE OneComponentPerFile
 

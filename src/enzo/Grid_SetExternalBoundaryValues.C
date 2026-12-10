@@ -96,7 +96,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior)
   for (field = 0; field < NumberOfBaryonFields; field++) {
  
     if (BaryonField[field] == NULL) {
-      ENZO_VFAIL_FMT("Baryon field missing. {} {}\n", field, NumberOfBaryonFields)
+      ENZO_VFAIL("Baryon field missing. {} {}\n", field, NumberOfBaryonFields)
     }
 
 #ifdef OOC_BOUNDARY

@@ -37,7 +37,7 @@ int grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
 {
 
   if ((*PP) == NULL) {
-    ENZO_VFAIL_FMT("Called grid::RegridPausedPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p} {:p}\n", static_cast<const void*>((*PP)), static_cast<const void*>((*PP)->PreviousPackage), static_cast<const void*>((*PP)->PreviousPackage->NextPackage), static_cast<const void*>(PhotonPackages))
+    ENZO_VFAIL("Called grid::RegridPausedPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p} {:p}\n", static_cast<const void*>((*PP)), static_cast<const void*>((*PP)->PreviousPackage), static_cast<const void*>((*PP)->PreviousPackage->NextPackage), static_cast<const void*>(PhotonPackages))
   }
 
   /* Reassign source position and recalculate HEALPix pixel number

@@ -51,7 +51,7 @@ int grid::IdentifySpeciesFields(int &DeNum, int &HINum, int &HIINum,
  
   if (DeNum < 0 || HINum < 0 || HIINum < 0 || HeINum < 0 || HeIINum < 0 ||
       HeIIINum < 0) {
-    ENZO_VFAIL_FMT("De={}, HI={}, HII={}, HeI={}, HeII={}, HeIII={}\n", DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum)
+    ENZO_VFAIL("De={}, HI={}, HII={}, HeI={}, HeII={}, HeIII={}\n", DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum)
   }
  
   /* Find Fields for the 9-species model. */

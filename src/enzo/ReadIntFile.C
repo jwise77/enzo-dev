@@ -269,7 +269,7 @@ int ReadIntFile(char *name, int Rank, int Dim[], int StartIndex[],
   // Error check
  
   if (Rank < 1 || Rank > 3) {
-    ENZO_VFAIL_FMT("Rank {} not supported.\n", Rank)
+    ENZO_VFAIL("Rank {} not supported.\n", Rank)
   }
  
   if (Npart != component_rank_attr) {
@@ -277,7 +277,7 @@ int ReadIntFile(char *name, int Rank, int Dim[], int StartIndex[],
   }
  
   if (TempInt != Rank) {
-    ENZO_VFAIL_FMT("Rank mismatch in {}.\n", name)
+    ENZO_VFAIL("Rank mismatch in {}.\n", name)
   }
  
   // Check dimensions
@@ -285,7 +285,7 @@ int ReadIntFile(char *name, int Rank, int Dim[], int StartIndex[],
   if (ParallelRootGridIO == FALSE)
     for (dim = 0; dim < Rank; dim++)
       if (TempIntArray[dim] != (EndIndex[dim]-StartIndex[dim]+1)) {
-	ENZO_VFAIL_FMT("Dimension mismatch in {}.\n", name)
+	ENZO_VFAIL("Dimension mismatch in {}.\n", name)
       }
  
   // Compute size of HDF5 field

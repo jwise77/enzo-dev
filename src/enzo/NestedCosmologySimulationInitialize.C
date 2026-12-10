@@ -375,7 +375,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
 	}
  
     if (ParentGrid == INT_UNDEFINED) {
-      ENZO_VFAIL_FMT("Grid {} has no valid parent.\n", gridnum)
+      ENZO_VFAIL("Grid {} has no valid parent.\n", gridnum)
     }
  
     // Insert this grid at the appropriate position in the subgrid chain

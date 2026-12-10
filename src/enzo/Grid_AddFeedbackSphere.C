@@ -643,7 +643,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, float radius, float DensityU
 				      / MBHFeedbackMassEjectionFraction ) / VelocityUnits;
 
     if (MBHJetsVelocity * VelocityUnits > 0.99*clight) {
-      ENZO_VFAIL_FMT("grid::AddFS: MBHJetsVelocity is ultra-relativistic! ({:g}/ {:g}/ {:g}/ {:g} c)\n", MBHFeedbackEnergyCoupling, MBHFeedbackRadiativeEfficiency, MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
+      ENZO_VFAIL("grid::AddFS: MBHJetsVelocity is ultra-relativistic! ({:g}/ {:g}/ {:g}/ {:g} c)\n", MBHFeedbackEnergyCoupling, MBHFeedbackRadiativeEfficiency, MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
     }
 
     /* Finally, add the jet feedback at the edges (outer part of the supercell) */

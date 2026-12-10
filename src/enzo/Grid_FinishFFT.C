@@ -68,7 +68,7 @@ int grid::FinishFFT(region *InitialRegion, int Field, int DomainDim[])
 	PotentialField = new float[size]();
       FieldPointer = PotentialField;
     } else {
-      ENZO_VFAIL_FMT("Field {} not recognized.\n", Field)
+      ENZO_VFAIL("Field {} not recognized.\n", Field)
     }
  
     /* Copy region data into grid. */

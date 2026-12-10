@@ -298,14 +298,14 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
 	  break;
 
 	default:
-	  ENZO_VFAIL_FMT("Unrecognized call type {}\n", CommunicationReceiveCallType[index])
+	  ENZO_VFAIL("Unrecognized call type {}\n", CommunicationReceiveCallType[index])
 
 	} // end: switch on call type
     
 	/* Report error if there has been one in any of the above calls. */
     
 	if (errcode == FAIL) {
-	  ENZO_VFAIL_FMT("Error in CommunicationReceiveHandler, method {}\n", CommunicationReceiveCallType[index])
+	  ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n", CommunicationReceiveCallType[index])
         
         }
     

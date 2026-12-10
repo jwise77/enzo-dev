@@ -111,7 +111,7 @@ int grid::TransferSubgridActiveParticles
         NumberToMove[proc]++;
       }
       if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids-1) {
-        ENZO_VFAIL_FMT("star subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
+        ENZO_VFAIL("star subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
           }
       
     } // ENDFOR particles

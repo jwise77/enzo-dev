@@ -710,7 +710,7 @@ int Group_WriteAllData(char *basename, int filenumber,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if ((fptr = fopen(name, "w")) == NULL) 
-      ENZO_VFAIL_FMT("Error opening output file {}\n", name)
+      ENZO_VFAIL("Error opening output file {}\n", name)
     if (CheckpointDump == TRUE) {
       enzo::print(fptr, "# WARNING! This is a checkpoint dump! Lots of data!\n");
     }
@@ -729,7 +729,7 @@ int Group_WriteAllData(char *basename, int filenumber,
  
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if ((fptr = fopen(MetaData.BoundaryConditionName, "w")) == NULL) 
-      ENZO_VFAIL_FMT("Error opening boundary condition file: {}\n", MetaData.BoundaryConditionName)
+      ENZO_VFAIL("Error opening boundary condition file: {}\n", MetaData.BoundaryConditionName)
     strcat(MetaData.BoundaryConditionName, hdfsuffix);
     if (Exterior->WriteExternalBoundary(fptr, MetaData.BoundaryConditionName)
 	== FAIL)
@@ -797,7 +797,7 @@ int Group_WriteAllData(char *basename, int filenumber,
     
     if (HierarchyFileOutputFormat > 0)
       if ((fptr = fopen(hierarchyname, "w")) == NULL) 
-	ENZO_VFAIL_FMT("Error opening hierarchy file {}\n", hierarchyname);
+	ENZO_VFAIL("Error opening hierarchy file {}\n", hierarchyname);
   }
 
   /* Clean-up LevelArray */
@@ -851,7 +851,7 @@ int Group_WriteAllData(char *basename, int filenumber,
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
     if ((mptr = fopen(memorymapname, "w")) == NULL) 
-      ENZO_VFAIL_FMT("Error opening memory map file {}\n", memorymapname)
+      ENZO_VFAIL("Error opening memory map file {}\n", memorymapname)
 
   if (WriteMemoryMap(mptr, TempTopGrid, gridbasename, GridKD, WriteTime) == FAIL)
     ENZO_FAIL("Error in WriteMemoryMap");
@@ -874,7 +874,7 @@ int Group_WriteAllData(char *basename, int filenumber,
 
 #ifdef TASKMAP
   if ((tptr = fopen(taskmapname, "w")) == NULL)
-    ENZO_VFAIL_FMT("Error opening task map file {}\n", taskmapname)
+    ENZO_VFAIL("Error opening task map file {}\n", taskmapname)
 
   if (WriteTaskMap(tptr, TempTopGrid, gridbasename, GridLD, WriteTime) == FAIL)
     ENZO_FAIL("Error in WriteTaskMap");
@@ -913,7 +913,7 @@ int Group_WriteAllData(char *basename, int filenumber,
     FILE *MBHfptr;
 
     if ((MBHfptr = fopen(MBHParticleIOFilename, "a")) == NULL) {
-      ENZO_VFAIL_FMT("Error opening file {}\n", MBHParticleIOFilename)
+      ENZO_VFAIL("Error opening file {}\n", MBHParticleIOFilename)
     }
     
     // printing order: time, regular star count, MBH id, MBH mass, MBH angular momentum
@@ -937,7 +937,7 @@ int Group_WriteAllData(char *basename, int filenumber,
     strcat(radiationname, RadiationSuffix);
  
     if ((Radfptr = fopen(radiationname, "w")) == NULL) {
-      ENZO_VFAIL_FMT("Error opening radiation file {}\n", radiationname)
+      ENZO_VFAIL("Error opening radiation file {}\n", radiationname)
     }
     if (WriteRadiationData(Radfptr) == FAIL)
       ENZO_FAIL("Error in WriteRadiationData");

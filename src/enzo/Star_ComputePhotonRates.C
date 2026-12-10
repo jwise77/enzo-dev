@@ -248,7 +248,7 @@ int Star::ComputePhotonRates(const float TimeUnits, int &nbins, float E[], doubl
     break;
 
   default:
-    ENZO_VFAIL_FMT("Star type = {} not understood.\n", this->type)
+    ENZO_VFAIL("Star type = {} not understood.\n", this->type)
 
   } // ENDSWITCH
 

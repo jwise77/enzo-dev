@@ -824,7 +824,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 #endif
           ,dt0,SiblingGridListStorage
 		      ) == FAIL) {
-	ENZO_VFAIL_FMT("Error in EvolveLevel ({}).\n", level)
+	ENZO_VFAIL("Error in EvolveLevel ({}).\n", level)
       }
     }
 

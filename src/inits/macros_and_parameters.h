@@ -94,7 +94,6 @@ typedef int            MPI_Arg;
 
 #ifdef SMALL_INTS
 #define Eint int
-#define ISYM "d"
 #define HDF5_INT HDF5_I4
 #define HDF5_FILE_INT HDF5_FILE_I4
 #define nint(A) ( (int) ((A) + 0.5*sign(A)) )
@@ -105,7 +104,6 @@ typedef int            MPI_Arg;
 #ifdef LARGE_INTS
 #define Eint long_int
 #define int long_int
-#define ISYM "lld"
 #define HDF5_INT HDF5_I8
 #define HDF5_FILE_INT HDF5_FILE_I8
 #define nint(A) ( (long_int) ((A) + 0.5*sign(A)) )
@@ -116,9 +114,6 @@ typedef int            MPI_Arg;
 #ifdef CONFIG_BFLOAT_4
 #define Eflt float
 #define FLOAT float
-#define FSYM "f"
-#define GSYM "g"
-#define GOUTSYM ".7g"
 #define HDF5_REAL HDF5_R4
 #define HDF5_FILE_REAL HDF5_FILE_R4
 #endif /* r4 */
@@ -126,9 +121,6 @@ typedef int            MPI_Arg;
 #ifdef CONFIG_BFLOAT_8
 #define Eflt double
 #define FLOAT double
-#define FSYM "lf"
-#define GSYM "g"
-#define GOUTSYM ".14g"
 #define HDF5_REAL HDF5_R8
 #define HDF5_FILE_REAL HDF5_FILE_R8
 #endif /* r8 */

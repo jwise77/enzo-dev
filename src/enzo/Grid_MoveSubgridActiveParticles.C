@@ -86,7 +86,7 @@ int grid::MoveSubgridActiveParticles(int NumberOfSubgrids, grid* ToGrids[],
       subgrid[i] = nint(BaryonField[NumberOfBaryonFields][index])-1;
 
       if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids-1) {
-	ENZO_VFAIL_FMT("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
+	ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
       }
 
     } // ENDFOR particles

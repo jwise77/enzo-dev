@@ -207,7 +207,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 				    MagneticBoundaryType[2][2][1]);
 
       if( ret != 18 )
-	ENZO_VFAIL_FMT("Error. MagneticBoundaryType not defined ret = {}\n", ret)
+	ENZO_VFAIL("Error. MagneticBoundaryType not defined ret = {}\n", ret)
     }//mhd used
 
   }

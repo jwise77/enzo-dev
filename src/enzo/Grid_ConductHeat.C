@@ -149,7 +149,7 @@ int grid::ConductHeat(){
   	  e[idx] += dedt[idx]*dtSubcycle;
 
 	  if (e[idx]<0) {
-	    ENZO_VFAIL_FMT("Grid_ConductHeat: e={:g} dedt={:g} (eold={:g}) i,j,k={},{},{}  dtFixed,dtSub: {:e}, {:e}\n", e[ELT(i,j,k)], dedt[idx], eold, i, j, k, dtFixed, dtSubcycle);
+	    ENZO_VFAIL("Grid_ConductHeat: e={:g} dedt={:g} (eold={:g}) i,j,k={},{},{}  dtFixed,dtSub: {:e}, {:e}\n", e[ELT(i,j,k)], dedt[idx], eold, i, j, k, dtFixed, dtSubcycle);
 	  }
 
 	  // energy needs to be updated here if hydro is PPM or MHD

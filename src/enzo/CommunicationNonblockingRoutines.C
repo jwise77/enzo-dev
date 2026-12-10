@@ -288,7 +288,7 @@ int CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
       i++;
       i = i % nrequests;
       if (count++ > MAX_PH_RECEIVE_BUFFERS)
-	ENZO_VFAIL_FMT("Exceeded number ({}) of comm. buffers MAX_PH_RECEIVE_BUFFERS :: {} {} {} {:p}", count, last_free, i, nrequests, static_cast<const void*>((void*)requests[i]));
+	ENZO_VFAIL("Exceeded number ({}) of comm. buffers MAX_PH_RECEIVE_BUFFERS :: {} {} {} {:p}", count, last_free, i, nrequests, static_cast<const void*>((void*)requests[i]));
     }
   } // ENDWHILE
 

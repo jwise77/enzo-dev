@@ -189,7 +189,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
   }
  
   else {
-    ENZO_VFAIL_FMT("FieldsToZero = {} not recognized.\n", FieldsToZero)
+    ENZO_VFAIL("FieldsToZero = {} not recognized.\n", FieldsToZero)
   }
  
   return SUCCESS;

@@ -194,7 +194,7 @@ int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
   /* Error check. */
  
   if (ProjectionDimension < 0 || ProjectionDimension > MetaData.TopGridRank) {
-    ENZO_VFAIL_FMT("Invalid ProjectionDimension ({}).\n", ProjectionDimension)
+    ENZO_VFAIL("Invalid ProjectionDimension ({}).\n", ProjectionDimension)
   }
  
   /* Check to see if the file ProjectParameters exists.  If it does, read

@@ -210,7 +210,7 @@ int grid::GadgetCalculateCooling(float *d, float *e, float *ge,
 	   gives us a negative energy density, so return an error */
 	
 	if(u_new < 0.0){
-	  ENZO_VFAIL_FMT("GadgetCalculateCooling:  incorrect internal energy calculated:  {:e}  Exiting.\n", u_new)
+	  ENZO_VFAIL("GadgetCalculateCooling:  incorrect internal energy calculated:  {:e}  Exiting.\n", u_new)
 	}	
 	
 	/* store the new energy value - basically reverse the process above.

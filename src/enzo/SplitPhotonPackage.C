@@ -47,7 +47,7 @@ int SplitPhotonPackage(PhotonPackageEntry *PP)
     NewPack->CurrentSource   = PP->CurrentSource;
 
     if ((NewPack->PreviousPackage->NextPackage != NewPack)) {
-      ENZO_VFAIL_FMT("SplitPhotonPackage: Problem splitting {:p} {:p} {:p} {:p} {:p} \n", static_cast<const void*>((void*)PP), static_cast<const void*>((void*)NewPack), static_cast<const void*>((void*)NewPack->PreviousPackage), static_cast<const void*>((void*)NewPack->PreviousPackage->NextPackage), static_cast<const void*>((void*)NewPack->NextPackage))
+      ENZO_VFAIL("SplitPhotonPackage: Problem splitting {:p} {:p} {:p} {:p} {:p} \n", static_cast<const void*>((void*)PP), static_cast<const void*>((void*)NewPack), static_cast<const void*>((void*)NewPack->PreviousPackage), static_cast<const void*>((void*)NewPack->PreviousPackage->NextPackage), static_cast<const void*>((void*)NewPack->NextPackage))
 
     }
   } // for childrays=0,3

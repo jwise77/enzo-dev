@@ -421,7 +421,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
     for (field =0; field<3; field++){
       
       if( MagneticField[field] == NULL )
-	ENZO_VFAIL_FMT("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
+	ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
       
       for( k=0; k<MHDDim[field][2]; k++)
 	for( j=0; j<MHDDim[field][1]; j++)

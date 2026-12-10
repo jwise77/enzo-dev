@@ -73,7 +73,7 @@ int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level,
     /* check if this is the first time through and write header */
     if (BoundaryMassFluxContainer[0] <= 0){
       if ((fptr = fopen(BoundaryMassFluxFilename, "w")) == NULL){
-        ENZO_VFAIL_FMT("Error opening file {}\n", BoundaryMassFluxFilename); 
+        ENZO_VFAIL("Error opening file {}\n", BoundaryMassFluxFilename); 
       }
       enzo::print(fptr, "Cycle_Number Time ");
       for(int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i ++){
@@ -91,7 +91,7 @@ int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level,
 
     /* now output the amount of mass outflow in this cycle */
     if ((fptr = fopen(BoundaryMassFluxFilename, "a")) == NULL){
-      ENZO_VFAIL_FMT("Error opening file {}\n", BoundaryMassFluxFilename);
+      ENZO_VFAIL("Error opening file {}\n", BoundaryMassFluxFilename);
     }
 
     enzo::print(fptr, "{} {} ", MetaData->CycleNumber, enzo::full_prec(MetaData->Time));

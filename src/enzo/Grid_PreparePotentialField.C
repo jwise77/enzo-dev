@@ -113,7 +113,7 @@ int grid::PreparePotentialField(grid *ParentGrid)
     ParentDim[dim] = ParentGrid->GravitatingMassFieldDimension[dim];
     if (ParentStartIndex[dim] < 0 ||
 	ParentStartIndex[dim]+ParentTempDim[dim] > ParentDim[dim]) {
-      ENZO_VFAIL_FMT("ParentStartIndex[{}] = {} ParentTempDim = {}({}).\n", dim, ParentStartIndex[dim], ParentTempDim[dim], ParentDim[dim])
+      ENZO_VFAIL("ParentStartIndex[{}] = {} ParentTempDim = {}({}).\n", dim, ParentStartIndex[dim], ParentTempDim[dim], ParentDim[dim])
     }
   }
  

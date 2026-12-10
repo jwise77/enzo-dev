@@ -298,7 +298,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level)
 	break;
 	
       default:
-	ENZO_VFAIL_FMT("CellFlaggingMethod[{}] = {} unknown\n", method, CellFlaggingMethod[method])
+	ENZO_VFAIL("CellFlaggingMethod[{}] = {} unknown\n", method, CellFlaggingMethod[method])
  
 	  }
 

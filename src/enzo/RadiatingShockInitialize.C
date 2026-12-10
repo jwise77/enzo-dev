@@ -105,7 +105,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* make sure it is 2D or 3D */
  
   if (MetaData.TopGridRank < 2 || MetaData.TopGridRank > 3) {
-    ENZO_VFAIL_FMT("Cannot do RadiatingShock in {} dimension(s)\n", MetaData.TopGridRank)
+    ENZO_VFAIL("Cannot do RadiatingShock in {} dimension(s)\n", MetaData.TopGridRank)
   }
  
   /* There are many parameters:  geometry (cylindrical or spherical symmetry),

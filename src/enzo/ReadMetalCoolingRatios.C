@@ -34,7 +34,7 @@ int ReadMetalCoolingRatios(char *filename)
   int nbins;
 
   if ((fptr = fopen(filename, "r")) == NULL) {
-    ENZO_VFAIL_FMT("Error opening metal cooling table {}\n", filename)
+    ENZO_VFAIL("Error opening metal cooling table {}\n", filename)
   }
 
   // The second and third lines have the number of bins and temp/x_e
@@ -90,7 +90,7 @@ int ReadMetalCoolingRatios(char *filename)
       // Read ratios
       for (icool = 0; icool < NUMBER_OF_COOLANTS; icool++, index++) {
 	if (enzo::fscan_values(fptr, CoolData.metal_ratios[index]) != 1) {
-	  ENZO_VFAIL_FMT("EOF reached at itemp = {}, ixe = {}, icool = {}\n", itemp, ixe, icool)
+	  ENZO_VFAIL("EOF reached at itemp = {}, ixe = {}, icool = {}\n", itemp, ixe, icool)
 
 	}
       } // ENDFOR icool

@@ -82,7 +82,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
   enzo::format_to_buf(PeakOutputName, "{}.L{:01d}", "PeakData", level);
  
   if ((fptr = fopen(PeakOutputName, "a")) == FAIL) {
-    ENZO_VFAIL_FMT("Error opening {}.\n", PeakOutputName)
+    ENZO_VFAIL("Error opening {}.\n", PeakOutputName)
   }
  
   /* Compute the MinimumPeakDensity. */

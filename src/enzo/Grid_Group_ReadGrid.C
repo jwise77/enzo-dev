@@ -170,7 +170,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     if (NumberOfBaryonFields > 0) {
 
       if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-	ENZO_VFAIL_FMT("NumberOfBaryonFields ({}) exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", NumberOfBaryonFields, MAX_NUMBER_OF_BARYON_FIELDS)
+	ENZO_VFAIL("NumberOfBaryonFields ({}) exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", NumberOfBaryonFields, MAX_NUMBER_OF_BARYON_FIELDS)
       }
 
       fscanf(fptr, "FieldType = ");
@@ -309,7 +309,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
     group_id = H5Gopen(file_id, name);
     if( group_id == h5_error )
-        ENZO_VFAIL_FMT("Error in IO ({})", name)
+        ENZO_VFAIL("Error in IO ({})", name)
  
     /* fill in ActiveDim for dims up to 3d */
  
@@ -825,7 +825,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 	abs_type = ABS(ParticleType[i]);
         if (abs_type < PARTICLE_TYPE_GAS ||
             abs_type > NUM_PARTICLE_TYPES-1) {
-          ENZO_VFAIL_FMT("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
+          ENZO_VFAIL("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
         }
       }
 

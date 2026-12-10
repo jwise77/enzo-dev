@@ -83,10 +83,10 @@ int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, int Grid
     /* Read header info for this grid */
     
     if (enzo::fscan_param_line(fptr, "Grid", TestGridID) != 1) {
-      ENZO_VFAIL_FMT("Error reading Grid # in grid {}.\n", GridID)
+      ENZO_VFAIL("Error reading Grid # in grid {}.\n", GridID)
 	}
     if (TestGridID != GridID) {
-      ENZO_VFAIL_FMT("Unexpected GridID = {} while reading grid {}.\n", TestGridID, GridID)
+      ENZO_VFAIL("Unexpected GridID = {} while reading grid {}.\n", TestGridID, GridID)
 	}
         
     if( enzo::fscan_param_line(fptr, "Task", Task) != 1){
@@ -176,11 +176,11 @@ int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, int Grid
 
   if(LoadGridDataAtStart){    
     if (Grid->GridData->ReadGrid(fptr, GridID, DataFilename) == FAIL) {
-      ENZO_VFAIL_FMT("Error in grid->ReadGrid (grid {}).\n", GridID)
+      ENZO_VFAIL("Error in grid->ReadGrid (grid {}).\n", GridID)
     }
   }else{
     if (Grid->GridData->ReadGrid(fptr, GridID, DataFilename, TRUE, FALSE) == FAIL) {
-      ENZO_VFAIL_FMT("Error in grid->ReadGrid (grid {}).\n", GridID)
+      ENZO_VFAIL("Error in grid->ReadGrid (grid {}).\n", GridID)
     }
     // Store grid id for later grid opening
     if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber)
@@ -192,17 +192,17 @@ int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, int Grid
   if (RandomForcing && ParentGrid == NULL && extract != TRUE
       && LoadGridDataAtStart )
     if (Grid->GridData->ReadRandomForcingFields(fptr, DataFilename) == FAIL) {
-      ENZO_VFAIL_FMT("Error in grid->ReadRandomForcingFields (grid {}).\n", GridID)
+      ENZO_VFAIL("Error in grid->ReadRandomForcingFields (grid {}).\n", GridID)
     }
  
   if (HierarchyFileInputFormat == 1) {
     /* Read pointer information for the next grid this level. */
     
     if (!ReadGridPointerLine(fptr, "NextGridThisLevel", TestGridID, NextGridThisLevelID)) {
-      ENZO_VFAIL_FMT("Error reading NextGridThisLevel pointer for grid {}.\n", GridID)
+      ENZO_VFAIL("Error reading NextGridThisLevel pointer for grid {}.\n", GridID)
 	}
     if (TestGridID != GridID) {
-      ENZO_VFAIL_FMT("GridID = {} does not match grid(1) {}.\n", TestGridID, GridID)
+      ENZO_VFAIL("GridID = {} does not match grid(1) {}.\n", TestGridID, GridID)
 	}
   }
 
@@ -219,10 +219,10 @@ int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, int Grid
     /* Read pointer information for the next grid next level. */
     
     if (!ReadGridPointerLine(fptr, "NextGridNextLevel", TestGridID, NextGridNextLevelID)) {
-      ENZO_VFAIL_FMT("Error reading NextGridNextLevel pointer for grid {}.\n", GridID)
+      ENZO_VFAIL("Error reading NextGridNextLevel pointer for grid {}.\n", GridID)
 	}
     if (TestGridID != GridID) {
-      ENZO_VFAIL_FMT("GridID = {} does not match grid(2) {}.\n", TestGridID, GridID)
+      ENZO_VFAIL("GridID = {} does not match grid(2) {}.\n", TestGridID, GridID)
 	}
   }
 

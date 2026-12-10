@@ -119,7 +119,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh,
  
 	    AlreadyPresent = FALSE;
             if ( list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS ) {
-              ENZO_VFAIL_FMT("DC no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
+              ENZO_VFAIL("DC no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
             }
 	    for (n = 0; n < list->NumberOfSiblings; n++)
 	      if (current_link->GridData == TempList[n])
@@ -135,7 +135,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh,
 					 LeftBoundaryCondition,
 					 RightBoundaryCondition) == TRUE) {
                 if ( list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS ) {
-                  ENZO_VFAIL_FMT("DC2 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
+                  ENZO_VFAIL("DC2 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
                 }
 		TempList[list->NumberOfSiblings++] = current_link->GridData;
 	      } 
@@ -169,7 +169,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh,
 					  LeftBoundaryCondition,
 					  RightBoundaryCondition) == TRUE) {
           if ( list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS ) {
-            ENZO_VFAIL_FMT("DC3 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
+            ENZO_VFAIL("DC3 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
           }
 
 	  TempList[list->NumberOfSiblings++] = current_link->GridData;

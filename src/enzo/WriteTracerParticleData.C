@@ -87,7 +87,7 @@ int WriteTracerParticleData(char *basename, int dumpnumber,
   /* Open file. */
  
   if ((fptr = fopen(name, "ab")) == NULL) {
-    ENZO_VFAIL_FMT("Error opening output file {}\n", name)
+    ENZO_VFAIL("Error opening output file {}\n", name)
   }
  
   /* Output header information to the file :

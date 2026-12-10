@@ -183,7 +183,7 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
     qsort(SourceList, nShine, sizeof(SuperSourceData), compare_z);
     break;
   default:
-    ENZO_VFAIL_FMT("sort_dim = {} ?!  This should never be greater than 2.\n", sort_dim)
+    ENZO_VFAIL("sort_dim = {} ?!  This should never be greater than 2.\n", sort_dim)
   } // ENDSWITCH
   loop_count++;
 

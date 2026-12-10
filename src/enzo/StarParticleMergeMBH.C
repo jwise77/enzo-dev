@@ -85,7 +85,7 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     for (OtherStar = ThisStar->NextStar; OtherStar;
 	 OtherStar = OtherStar->NextStar) {
       if (ThisStar->ReturnID() == OtherStar->ReturnID()) {
-	ENZO_VFAIL_FMT("{} -- merging duplicate particle??\n", ThisStar->ReturnID())
+	ENZO_VFAIL("{} -- merging duplicate particle??\n", ThisStar->ReturnID())
       }
 
       /* To merge two MBH particles you should satisfy 3 conditions 

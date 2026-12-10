@@ -31,7 +31,7 @@ int FindSuperSourceByPosition(PhotonPackageEntry **PP)
   while (1) {
 
     if (temp == NULL) {
-      ENZO_VFAIL_FMT("FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID = {}\n", temp->LeafID)
+      ENZO_VFAIL("FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID = {}\n", temp->LeafID)
     }
 
     //dim_search = loop_count % MAX_DIMENSION;
@@ -83,7 +83,7 @@ int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
   while (1) {
 
     if (temp == NULL) {
-      ENZO_VFAIL_FMT("FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID = {}\n", temp->LeafID)
+      ENZO_VFAIL("FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID = {}\n", temp->LeafID)
     }
 
     //dim_search = loop_count % MAX_DIMENSION;

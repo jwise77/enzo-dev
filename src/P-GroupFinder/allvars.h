@@ -26,7 +26,6 @@
 #define PINTDataType MPI_INT
 #define HDF5_PINT H5T_NATIVE_INT
 #define HDF5_FILE_PINT HDF5_STD_I32BE
-#define PISYM "d"
 #endif
 
 #ifdef CONFIG_PINT_8
@@ -34,13 +33,9 @@
 #define PINTDataType MPI_LONG_LONG_INT
 #define HDF5_PINT H5T_NATIVE_LLONG
 #define HDF5_FILE_PINT HDF5_STD_I64BE
-#define PISYM "lld"
 #endif
 
 #ifdef CONFIG_PFLOAT_16
-#define PSYM "Lf"
-#define GSYM "g"
-#define GOUTSYM ".21Lg"
 #define HDF5_PREC HDF5_R16
 #define HDF5_FILE_PREC HDF5_R16
 #endif

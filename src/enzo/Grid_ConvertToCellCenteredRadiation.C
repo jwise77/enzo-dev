@@ -65,14 +65,14 @@ int grid::ConvertToCellCenteredRadiation()
 
       if (rkph != FieldUndefined) {
 	if (InterpolatedField[rkph] == NULL) {
-	  ENZO_VFAIL_FMT("InterpolatedField[{}] not allocated.\n", rkph)
+	  ENZO_VFAIL("InterpolatedField[{}] not allocated.\n", rkph)
 	}
 	this->ComputeCellCenteredField(rkph);
       }
 
       if (rgamma != FieldUndefined) {
 	if (InterpolatedField[rgamma] == NULL) {
-	  ENZO_VFAIL_FMT("InterpolatedField[{}] not allocated.\n", rgamma)
+	  ENZO_VFAIL("InterpolatedField[{}] not allocated.\n", rgamma)
 	}
 	this->ComputeCellCenteredField(rgamma);
       }

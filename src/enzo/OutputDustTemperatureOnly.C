@@ -105,7 +105,7 @@ int OutputDustTemperatureOnly(char *ParameterFile,
   FILE *fptr;
 
   if ((fptr = fopen(ParameterFile, "r")) == NULL) {
-    ENZO_VFAIL_FMT("Error opening ParameterFile {}\n", ParameterFile)
+    ENZO_VFAIL("Error opening ParameterFile {}\n", ParameterFile)
   }
 
   RadiativeTransferReadParameters(fptr);

@@ -39,7 +39,7 @@ int ReadRadiativeTransferSpectrumTable(float TemperatureUnits, float LengthUnits
   // open the file
 
   if ((fptr = fopen(RadiativeTransferTraceSpectrumTable, "r")) == NULL) {
-    ENZO_VFAIL_FMT("Error opening spectrum table {}\n", RadiativeTransferTraceSpectrumTable)
+    ENZO_VFAIL("Error opening spectrum table {}\n", RadiativeTransferTraceSpectrumTable)
   }
 
   // The second line gives the number of lines in this file
@@ -69,7 +69,7 @@ int ReadRadiativeTransferSpectrumTable(float TemperatureUnits, float LengthUnits
 			     RadiativeTransferSpectrumTable.fractionphotons_table[2][i],
 			     RadiativeTransferSpectrumTable.meanenergy_table[i])
 	  != 5) {
-	ENZO_VFAIL_FMT("Error reading RadiationData line {}\n", i)
+	ENZO_VFAIL("Error reading RadiationData line {}\n", i)
 
       }
   }

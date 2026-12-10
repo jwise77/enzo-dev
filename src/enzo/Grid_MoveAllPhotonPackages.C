@@ -32,7 +32,7 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
 {
 
   if (NumberOfGrids < 1) {
-    ENZO_VFAIL_FMT("grid::MoveAllPhotonPackages: NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
+    ENZO_VFAIL("grid::MoveAllPhotonPackages: NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
 
   /* Determine total number of particles. */

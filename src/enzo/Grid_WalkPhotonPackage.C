@@ -108,7 +108,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
   if ((*PP) == NULL || (*PP)->PreviousPackage == NULL ||
       (*PP)->PreviousPackage->NextPackage != (*PP)) {
-    ENZO_VFAIL_FMT("Called grid::WalkPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p}\n", static_cast<const void*>((*PP)), static_cast<const void*>((*PP)->PreviousPackage), static_cast<const void*>(PhotonPackages))
+    ENZO_VFAIL("Called grid::WalkPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p}\n", static_cast<const void*>((*PP)), static_cast<const void*>((*PP)->PreviousPackage), static_cast<const void*>(PhotonPackages))
   }
   /* Get units. */
   float LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
@@ -252,7 +252,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     enzo::print(stdout, "{}: Hlevel = {}\n", __FUNCTION__, Hlevel);
     enzo::print(stdout, "{}: Nlevel = {}\n", __FUNCTION__, Nlevel);
     enzo::print(stdout, "{}: n_on_this_level = {:f}\n", __FUNCTION__, n_on_this_level);
-    ENZO_VFAIL_FMT("Computation of the number of pixels failed.\n\t level = {}\n", (long)(*PP)->level);
+    ENZO_VFAIL("Computation of the number of pixels failed.\n\t level = {}\n", (long)(*PP)->level);
   }
  
   if (RadiativeTransferAdaptiveTimestep)

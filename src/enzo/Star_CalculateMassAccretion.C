@@ -526,7 +526,7 @@ int Star::CalculateMassAccretion(float &BondiRadius, float &density)
 
   if (AccretionType == BONDI_ACCRETION ||
       AccretionType == RADIAL_ACCRETION) {
-    ENZO_VFAIL_FMT("AccretionType = {} not implemented yet.\n", AccretionType);
+    ENZO_VFAIL("AccretionType = {} not implemented yet.\n", AccretionType);
   }
 
   delete [] temperature;

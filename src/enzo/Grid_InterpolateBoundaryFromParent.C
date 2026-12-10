@@ -225,7 +225,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
       if (ParentStartIndex[dim] < 0 ||
           ParentStartIndex[dim]+ParentTempDim[dim] >
           ParentGrid->GridDimension[dim]) {
-        ENZO_VFAIL_FMT("Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  ParentTempDim = {}ParentGrid->GridDimension = {}\n", dim, ParentStartIndex[dim], ParentTempDim[dim], ParentGrid->GridDimension[dim])
+        ENZO_VFAIL("Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  ParentTempDim = {}ParentGrid->GridDimension = {}\n", dim, ParentStartIndex[dim], ParentTempDim[dim], ParentGrid->GridDimension[dim])
       }
  
       /* Compute the dimensions of the current grid temporary field. */

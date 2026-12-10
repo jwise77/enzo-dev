@@ -258,11 +258,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
     file_id = H5Fopen(procfilename,  H5F_ACC_RDONLY, H5P_DEFAULT);
-    if( file_id == h5_error ) ENZO_VFAIL_FMT("Error opening {}", procfilename)
+    if( file_id == h5_error ) ENZO_VFAIL("Error opening {}", procfilename)
 #endif
  
     group_id = H5Gopen(file_id, name);
-    if( group_id == h5_error )ENZO_VFAIL_FMT("Error opening group {}", name)
+    if( group_id == h5_error )ENZO_VFAIL("Error opening group {}", name)
  
     /* fill in ActiveDim for dims up to 3d */
  
@@ -443,11 +443,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
  
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT 
       file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if( file_id == h5_error )ENZO_VFAIL_FMT("Error opening file {}", name)
+      if( file_id == h5_error )ENZO_VFAIL("Error opening file {}", name)
 #endif
  
       group_id = H5Gopen(file_id, name);
-      if( group_id == h5_error )ENZO_VFAIL_FMT("Error opening group {}", name)
+      if( group_id == h5_error )ENZO_VFAIL("Error opening group {}", name)
  
     } // end: if (group_id < 0)
  
@@ -500,7 +500,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 	abs_type = ABS(ParticleType[i]);
         if (abs_type < PARTICLE_TYPE_GAS ||
             abs_type > NUM_PARTICLE_TYPES-1) {
-          ENZO_VFAIL_FMT("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
+          ENZO_VFAIL("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
         }
       }
  
@@ -555,11 +555,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
       file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if( file_id == h5_error )ENZO_VFAIL_FMT("Error opening file {}", name)
+      if( file_id == h5_error )ENZO_VFAIL("Error opening file {}", name)
 #endif
 
       group_id = H5Gopen(file_id, name);
-      if( group_id == h5_error )ENZO_VFAIL_FMT("Error opening group {}", name)
+      if( group_id == h5_error )ENZO_VFAIL("Error opening group {}", name)
 
     }
 
@@ -635,16 +635,16 @@ int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group,
   if( file_dsp_id == h5_error ){ENZO_FAIL("Error creating file dataspace");}
 
   dset_id =  H5Dopen(group, name);
-  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error opening {}", name)
+  if( dset_id == h5_error )ENZO_VFAIL("Error opening {}", name)
 
   H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) read_to);
-  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error reading {}", name)
+  if( dset_id == h5_error )ENZO_VFAIL("Error reading {}", name)
 
   H5Sclose(file_dsp_id);
-  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error closing dataspace {}", name)
+  if( dset_id == h5_error )ENZO_VFAIL("Error closing dataspace {}", name)
 
   H5Dclose(dset_id);
-  if( dset_id == h5_error )ENZO_VFAIL_FMT("Error closing {}", name)
+  if( dset_id == h5_error )ENZO_VFAIL("Error closing {}", name)
 
   if(copy_back_active == TRUE) {
     /* copy active region into whole grid */
@@ -697,7 +697,7 @@ int grid::ReadAllFluxes(hid_t grid_node)
   for(i = 0; i < this->NumberOfSubgrids; i++) {
     enzo::format_to_buf(name, 254, "Subgrid{:08d}", i);
     subgrid_group = H5Gopen(flux_group, name);
-    if(subgrid_group == h5_error)ENZO_VFAIL_FMT("IO Problem opening {}", name)
+    if(subgrid_group == h5_error)ENZO_VFAIL("IO Problem opening {}", name)
 
       this->SubgridFluxStorage[i] = new fluxes;
     this->ReadFluxGroup(subgrid_group, this->SubgridFluxStorage[i]);
@@ -729,7 +729,7 @@ int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
 
     enzo::format_to_buf(name, 254, "Axis{}", dim);
     axis_group = H5Gopen(flux_group, name);
-    if(axis_group == h5_error)ENZO_VFAIL_FMT("Can't open {}", name)
+    if(axis_group == h5_error)ENZO_VFAIL("Can't open {}", name)
 
     size = 1;
 

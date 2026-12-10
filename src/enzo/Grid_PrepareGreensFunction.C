@@ -39,7 +39,7 @@ int grid::PrepareGreensFunction()
   }
  
   if (GravityBoundaryType != TopGridPeriodic) {
-    ENZO_VFAIL_FMT("GravityBoundaryType {} not supported.\n", GravityBoundaryType)
+    ENZO_VFAIL("GravityBoundaryType {} not supported.\n", GravityBoundaryType)
   }
  
   /* Compute size and allocate field with size of GravitatingMassField. */

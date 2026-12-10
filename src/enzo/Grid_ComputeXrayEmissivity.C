@@ -101,7 +101,7 @@ int grid::ComputeXrayEmissivity(float *temperature,
     FILE *fptr = fopen(XrayTableFileName, "r");
     char *dummy = new char[MAX_LINE_LENGTH];
     if (fptr == NULL) {
-      ENZO_VFAIL_FMT("Error in spectral file {}\n", XrayTableFileName)
+      ENZO_VFAIL("Error in spectral file {}\n", XrayTableFileName)
     }
  
     /* read in table description: ignore first two lines, then read
@@ -132,14 +132,14 @@ int grid::ComputeXrayEmissivity(float *temperature,
  
     for (j = 0; j < NumberOfSpectralBins; j++)
       if (enzo::fscan_values(fptr, SpectrumEnergykeV[j]) != 1) {
-	ENZO_VFAIL_FMT("Error reading energy: {}\n", XrayTableFileName)
+	ENZO_VFAIL("Error reading energy: {}\n", XrayTableFileName)
       }
  
     int n = 0;
     for (i = 0; i < NumberOfTemperatureBins; i++)
       for (j = 0; j < NumberOfSpectralBins; j++, n++) {
 	if (enzo::fscan_values(fptr, SpectrumEmissivity[n]) != 1) {
-	  ENZO_VFAIL_FMT("Error reading file {}\n", XrayTableFileName)
+	  ENZO_VFAIL("Error reading file {}\n", XrayTableFileName)
 	}
       }
  
@@ -197,7 +197,7 @@ int grid::ComputeXrayEmissivity(float *temperature,
     frac = (temp - (temp1+j*deltemp))/deltemp;
  
     if (frac < -0.01 || frac > 1.01) {
-      ENZO_VFAIL_FMT("prob: {:g} {} {} {:g}\n", frac, j, i, temp)
+      ENZO_VFAIL("prob: {:g} {} {} {:g}\n", frac, j, i, temp)
 
     }
     frac = min(max(frac, 0), 1);

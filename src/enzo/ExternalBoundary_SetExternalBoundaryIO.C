@@ -85,7 +85,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
   /* error check: grid ranks */
  
   if (FieldRank != BoundaryRank) {
-    ENZO_VFAIL_FMT("FieldRank({}) != BoundaryRank({}).\n", FieldRank, BoundaryRank)
+    ENZO_VFAIL("FieldRank({}) != BoundaryRank({}).\n", FieldRank, BoundaryRank)
   }
  
   /* find requested field type */
@@ -94,7 +94,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (FieldType == BoundaryFieldType[field]) break;
   if (field == NumberOfBaryonFields) {
-    ENZO_VFAIL_FMT("Field type ({}) not found in Boundary.\n", FieldType)
+    ENZO_VFAIL("Field type ({}) not found in Boundary.\n", FieldType)
   }
  
   /* error check: make sure the boundary type array exists */
@@ -105,7 +105,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
   for (dim = 0; dim < BoundaryRank; dim++)
     if (BoundaryDimension[dim] != 1) {
       if (BoundaryType[field][dim][0] == NULL) {
-	ENZO_VFAIL_FMT("BoundaryType not yet declared for field: {}.\n", field)
+	ENZO_VFAIL("BoundaryType not yet declared for field: {}.\n", field)
       }
     }
 #endif
@@ -311,7 +311,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
           case BoundaryUndefined:
             break;
 	  default:
-	    ENZO_VFAIL_FMT("BoundaryType {} not recognized (x-left).\n", BoundaryType[field][0][0][bindex])
+	    ENZO_VFAIL("BoundaryType {} not recognized (x-left).\n", BoundaryType[field][0][0][bindex])
 	  }
 	}
     }
@@ -487,7 +487,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
           case BoundaryUndefined:
             break;
 	  default:
-	    ENZO_VFAIL_FMT("BoundaryType {} not recognized (x-right).\n", BoundaryType[field][0][1][bindex])
+	    ENZO_VFAIL("BoundaryType {} not recognized (x-right).\n", BoundaryType[field][0][1][bindex])
 	  }
 	}
     }
@@ -662,7 +662,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
           case BoundaryUndefined:
             break;
 	  default:
-	    ENZO_VFAIL_FMT("BoundaryType {} not recognized (y-left).\n", BoundaryType[field][1][0][bindex])
+	    ENZO_VFAIL("BoundaryType {} not recognized (y-left).\n", BoundaryType[field][1][0][bindex])
 	  }
 	}
     }
@@ -836,7 +836,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
           case BoundaryUndefined:
             break;
 	  default:
-	    ENZO_VFAIL_FMT("BoundaryType {} not recognized (y-right).\n", BoundaryType[field][1][1][bindex])
+	    ENZO_VFAIL("BoundaryType {} not recognized (y-right).\n", BoundaryType[field][1][1][bindex])
 	  }
 	}
     }
@@ -1013,7 +1013,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
           case BoundaryUndefined:
             break;
 	  default:
-	    ENZO_VFAIL_FMT("BoundaryType {} not recognized (z-left).\n", BoundaryType[field][2][0][bindex])
+	    ENZO_VFAIL("BoundaryType {} not recognized (z-left).\n", BoundaryType[field][2][0][bindex])
 	      }
 	}
       }

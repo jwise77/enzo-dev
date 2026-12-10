@@ -35,8 +35,6 @@
 // This must be included BEFORE macros_and_parameters.h
 // so we use int here
 
-extern char current_error[255];
-
  class EnzoFatalException
  {
  public:

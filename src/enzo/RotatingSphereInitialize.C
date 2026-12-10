@@ -43,7 +43,7 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
    // Make sure that we are working in 3D
    if (MetaData.TopGridRank != 3) {
-      ENZO_VFAIL_FMT("Cannot do RotatingSphere in {} dimension(s)\n", MetaData.TopGridRank)
+      ENZO_VFAIL("Cannot do RotatingSphere in {} dimension(s)\n", MetaData.TopGridRank)
       }
 
    // Field Names

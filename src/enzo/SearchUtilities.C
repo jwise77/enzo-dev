@@ -25,7 +25,7 @@ int search_lower_bound(int *arr, int value, int low, int high,
 {
   int mid, width;
   if (high < low)
-    ENZO_VFAIL_FMT("high ({}) < low ({}) when searching for lower bound.", high, low);
+    ENZO_VFAIL("high ({}) < low ({}) when searching for lower bound.", high, low);
   width = high-low;
   mid = low + width/2;
   // First catch here if it's the last recursive call
@@ -55,7 +55,7 @@ int search_lower_bound(float *arr, float value, int low, int high,
 {
   int mid, width;
   if (high < low)
-    ENZO_VFAIL_FMT("high ({}) < low ({}) when searching for lower bound.", high, low);
+    ENZO_VFAIL("high ({}) < low ({}) when searching for lower bound.", high, low);
   width = high-low;
   mid = low + width/2;
   // First catch here if it's the last recursive call

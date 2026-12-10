@@ -185,7 +185,7 @@ int Zeus_xTransport(float *d, float *e, float *u, float *v, float *w,
 	e[IDX(i,j,k)] = (e[IDX(i,j,k)]*d[IDX(i,j,k)] + dt*(f5[i] - f5[i+1])/dx[i])/dnew;
 
 	if (e[IDX(i,j,k)] <= 0.0 || dnew <= 0.0) {
-	  ENZO_VFAIL_FMT("zeus_x negative e or d error: d,e,dnew,dt={:g},{:g},{:g},{:g}\n", d[IDX(i,j,k)], e[IDX(i,j,k)], dnew, dt)
+	  ENZO_VFAIL("zeus_x negative e or d error: d,e,dnew,dt={:g},{:g},{:g},{:g}\n", d[IDX(i,j,k)], e[IDX(i,j,k)], dnew, dt)
 	}
 
 	d[IDX(i,j,k)] = dnew;

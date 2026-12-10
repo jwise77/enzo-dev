@@ -140,7 +140,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
 
     // double check to make sure we didn't screw up
     if((numberofcountedparticles != NumberOfTracerParticles) || (fillindex/GridRank != NumberOfTracerParticles)){
-      ENZO_VFAIL_FMT("error in grid->TracerParticleOutputData:  Particle num wrong! {} {} {} {}\n", numberofcountedparticles, NumberOfTracerParticles, fillindex, GridRank)
+      ENZO_VFAIL("error in grid->TracerParticleOutputData:  Particle num wrong! {} {} {} {}\n", numberofcountedparticles, NumberOfTracerParticles, fillindex, GridRank)
 	}
 
   } // if(TracerParticleOutputVelocity)
@@ -153,7 +153,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
   /* Write floatpoint data (this is (2+GridRank) x NumberOfTracerParticles). */
  
   if (fwrite((void*) TracerParticleData, sizeof(float), BufferSize, fptr) != (size_t) BufferSize) {
-    ENZO_VFAIL_FMT("P({}) Error writing tracer particle data\n", MyProcessorNumber)
+    ENZO_VFAIL("P({}) Error writing tracer particle data\n", MyProcessorNumber)
       }
 
   delete [] TracerParticleData;
@@ -163,7 +163,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
     /* write more floating point data (which is GridRank x NumberOfTracerParticles).  This
        happens to be particle velocity. */
     if (fwrite((void*) TracerParticleVelocityData, sizeof(float), PartVelBufferSize, fptr) != (size_t) PartVelBufferSize) {
-      ENZO_VFAIL_FMT("P({}) Error writing tracer particle data (2)\n", MyProcessorNumber)
+      ENZO_VFAIL("P({}) Error writing tracer particle data (2)\n", MyProcessorNumber)
 	}
 
     delete [] TracerParticleVelocityData;

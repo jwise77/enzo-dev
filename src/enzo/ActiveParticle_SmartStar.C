@@ -190,7 +190,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation
 	  DensityThreshold = min(DensityThreshold,JeansDensity);
 	}
 	if (DensityThreshold == huge_number)
-	  ENZO_VFAIL_FMT("Error in Accreting Particles: DensityThreshold = huge_number! \nJeansDensity = {} \ndata.DensityUnits = {} \nCellTemperature = {} \n", enzo::full_prec(JeansDensity), enzo::full_prec(data.DensityUnits), enzo::full_prec(CellTemperature));
+	  ENZO_VFAIL("Error in Accreting Particles: DensityThreshold = huge_number! \nJeansDensity = {} \ndata.DensityUnits = {} \nCellTemperature = {} \n", enzo::full_prec(JeansDensity), enzo::full_prec(data.DensityUnits), enzo::full_prec(CellTemperature));
 #endif
 
 	if (density[index] <= DensityThreshold)

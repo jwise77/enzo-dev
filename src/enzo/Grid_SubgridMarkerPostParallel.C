@@ -69,7 +69,7 @@ int grid::SubgridMarkerPostParallel(HierarchyEntry **Grids[], int *NumberOfGrids
       GridID = packed_int & mask;
       GridLevel = packed_int >> LEVEL_BIT_OFFSET;
       if (GridID < 0 || GridID >= NumberOfGrids[GridLevel])
-	ENZO_VFAIL_FMT("BBP{}: packed_int[{}] = {}, Grid {}, MarkerGrid/Level {}/{}\n", MyProcessorNumber, index, packed_int, this->ID, GridLevel, GridID);
+	ENZO_VFAIL("BBP{}: packed_int[{}] = {}, Grid {}, MarkerGrid/Level {}/{}\n", MyProcessorNumber, index, packed_int, this->ID, GridLevel, GridID);
       SubgridMarker[index] = Grids[GridLevel][GridID]->GridData;
     }
   } // ENDFOR index

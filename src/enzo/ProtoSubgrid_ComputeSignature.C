@@ -32,7 +32,7 @@ int ProtoSubgrid::ComputeSignature(int dim)
   /* Error check. */
  
   if (dim >= GridRank) {
-    ENZO_VFAIL_FMT("Project: dim = {} > GridRank = {}\n", dim, GridRank)
+    ENZO_VFAIL("Project: dim = {} > GridRank = {}\n", dim, GridRank)
   }
  
   /* Already done? */

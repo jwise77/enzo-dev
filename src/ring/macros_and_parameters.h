@@ -50,7 +50,6 @@ typedef int            MPI_Arg;
 #ifdef SMALL_INTS
 #define Eint int
 #define Eunsigned_int unsigned_int
-#define ISYM "d"
 #define IntDataType MPI_INT
 #define HDF5_INT HDF5_I4
 #define HDF5_FILE_INT HDF5_FILE_I4
@@ -60,16 +59,13 @@ typedef int            MPI_Arg;
 #define int long_int
 #define Eint long_int
 #define Eunsigned_int unsigned_long_int
-#define ISYM "lld"
 #define IntDataType MPI_LONG_LONG_INT
 #define HDF5_INT HDF5_I8
 #define HDF5_FILE_INT HDF5_FILE_I8
 #endif
 
 #define Eflt double
-#define FSYM "lf"
-#define PSYM "lf"
-#define GSYM "g"
+
 
 /* Macro definitions (things C should have) */
 

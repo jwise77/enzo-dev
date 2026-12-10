@@ -1134,8 +1134,6 @@ EXTERN int WriteExternalAccel;
 EXTERN int UseGasDrag;
 EXTERN float GasDragCoefficient;
 
-EXTERN char current_error[255];
-
 /* Thermal conduction */
 
 EXTERN int IsotropicConduction;  // TRUE OR FALSE

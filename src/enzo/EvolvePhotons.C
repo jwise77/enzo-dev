@@ -537,12 +537,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
 	if (TotalEscapedPhotonCount[0] <= 0) {
 	  if ((fptr = fopen(PhotonEscapeFilename, "w")) == NULL) {
-	    ENZO_VFAIL_FMT("Error opening file {}\n", PhotonEscapeFilename)
+	    ENZO_VFAIL("Error opening file {}\n", PhotonEscapeFilename)
 	  }
 	  enzo::print(fptr, "# Time TotalPhotons fesc(0.5rvir) fesc(rvir) fesc(2rvir)\n");
 	} else {
 	  if ((fptr = fopen(PhotonEscapeFilename, "a")) == NULL) {
-	    ENZO_VFAIL_FMT("Error opening file {}\n", PhotonEscapeFilename)
+	    ENZO_VFAIL("Error opening file {}\n", PhotonEscapeFilename)
 	  }
 	}
 

@@ -143,7 +143,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
   }
  
   if ((fptr = fopen(SphericalInfallReportName, mode)) == FAIL) {
-    ENZO_VFAIL_FMT("Error opening {}.\n", SphericalInfallReportName)
+    ENZO_VFAIL("Error opening {}.\n", SphericalInfallReportName)
   }
  
   enzo::print(fptr, "# l {} t = {:f} L = {:g} {:g} {:g} {:g} d(max) = {:g} S(min) = {:g} v_dmax = {:g} div_v_max = {:g}  dt/dt_divv = {:g}\n", level, Time, AngularMomentum[0], AngularMomentum[1], AngularMomentum[2], LMod, MaxDens, MinEntropy, MaxDensVel, MaxDivVel, MaxDivVel*dtFixed);

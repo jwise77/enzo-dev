@@ -115,7 +115,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
     for (i = 0; i < NumberOfBaryonFields; i++)
       if (FieldsToInterpolate[i] == TRUE)
 	if (this->ComputeVertexCenteredField(i) == FAIL) {
-	  ENZO_VFAIL_FMT("Error in grid->ComputeVertexCenteredField (field {}).\n", i)
+	  ENZO_VFAIL("Error in grid->ComputeVertexCenteredField (field {}).\n", i)
 	}
 
   /* Calculate minimum photon flux before a ray is deleted */
@@ -240,7 +240,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
       if (NewEntry->ToProcessor >= NumberOfProcessors ||
 	  NewEntry->ToProcessor < 0) {
 	PP->PrintInfo();
-	ENZO_VFAIL_FMT("Grid {}, Invalid ToProcessor P{}", GridNum, NewEntry->ToProcessor)
+	ENZO_VFAIL("Grid {}, Invalid ToProcessor P{}", GridNum, NewEntry->ToProcessor)
       }
 
       if (PP->PreviousPackage != NULL) 

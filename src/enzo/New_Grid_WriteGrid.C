@@ -922,24 +922,24 @@ int grid::write_dataset(int ndims, hsize_t *dims, const char *name,
 
     file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);
     if( file_dsp_id == h5_error )
-        ENZO_VFAIL_FMT("Error creating dataspace for {}", name)
+        ENZO_VFAIL("Error creating dataspace for {}", name)
 
     dset_id =  H5Dcreate(group, name, data_type, file_dsp_id, H5P_DEFAULT);
     if( dset_id == h5_error )
-        ENZO_VFAIL_FMT("Error creating dataset {}", name)
+        ENZO_VFAIL("Error creating dataset {}", name)
 
     h5_status = H5Dwrite(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT,
                         (VOIDP) temp);
     if( h5_status == h5_error )
-        ENZO_VFAIL_FMT("Error writing dataset {}", name)
+        ENZO_VFAIL("Error writing dataset {}", name)
 
     h5_status = H5Sclose(file_dsp_id);
     if( h5_status == h5_error )
-        ENZO_VFAIL_FMT("Error closing dataspace {}", name)
+        ENZO_VFAIL("Error closing dataspace {}", name)
 
     h5_status = H5Dclose(dset_id);
     if( h5_status == h5_error )
-        ENZO_VFAIL_FMT("Error closing dataset {}", name)
+        ENZO_VFAIL("Error closing dataset {}", name)
 
     return SUCCESS;
 
@@ -969,7 +969,7 @@ int grid::WriteAllFluxes(hid_t grid_node)
     enzo::format_to_buf(name, 254, "Subgrid{:08d}", i);
 
     subgrid_group = H5Gcreate(fluxes_node, name, 0);
-    if(subgrid_group == h5_error)ENZO_VFAIL_FMT("IO Problem creating {}", name)
+    if(subgrid_group == h5_error)ENZO_VFAIL("IO Problem creating {}", name)
 
     this->WriteFluxGroup(subgrid_group, this->SubgridFluxStorage[i]);
 
@@ -1002,7 +1002,7 @@ int grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup)
 
     enzo::format_to_buf(name, 254, "Axis{}", dim);
     axis_group = H5Gcreate(top_group, name, 0);
-    if(axis_group == h5_error)ENZO_VFAIL_FMT("Can't create {}", name)
+    if(axis_group == h5_error)ENZO_VFAIL("Can't create {}", name)
 
     size = 1;
 

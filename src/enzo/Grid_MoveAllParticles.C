@@ -33,7 +33,7 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
 {
 
   if (NumberOfGrids < 1) {
-    ENZO_VFAIL_FMT("NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
+    ENZO_VFAIL("NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
  
   /* Determine total number of local particles. */

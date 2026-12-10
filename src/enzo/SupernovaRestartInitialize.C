@@ -121,7 +121,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
   if (ReadAllData(SupernovaRestartName, &TopGrid, MetaData, &Exterior, &dummyf)
       == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-    ENZO_VFAIL_FMT("Error in ParameterFile {}.\n", SupernovaRestartName)
+    ENZO_VFAIL("Error in ParameterFile {}.\n", SupernovaRestartName)
   }
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stderr, "Successfully read restart file {}.\n", SupernovaRestartName);

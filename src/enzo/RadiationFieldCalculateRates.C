@@ -568,11 +568,11 @@ int RadiationFieldCalculateRates(FLOAT Time)
 
 /* ------------------------------------------------------------------ */
   if (RadiationFieldType < 0 || RadiationFieldType > 15) {
-    ENZO_VFAIL_FMT("RadiationFieldType {} not recognized.\n", RadiationFieldType)
+    ENZO_VFAIL("RadiationFieldType {} not recognized.\n", RadiationFieldType)
    }
 
   if (AdjustUVBackground < 0 || AdjustUVBackground > 2 ) {
-   ENZO_VFAIL_FMT("AdjustUVBackground Type {} not recognized.\n", AdjustUVBackground)
+   ENZO_VFAIL("AdjustUVBackground Type {} not recognized.\n", AdjustUVBackground)
   }
 
   if (AdjustUVBackground == 0 ) {

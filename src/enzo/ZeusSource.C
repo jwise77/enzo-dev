@@ -354,7 +354,7 @@ int ZeusSource(float *d, float *e, float *u, float *v, float *w, float *p, float
       for (i = is-2; i <= ie+2; i++) {
 	p[IDX(i,j,k)] = max((gamma-1.0)*d[IDX(i,j,k)]*e[IDX(i,j,k)], pmin);
 	if (e[IDX(i,j,k)] <= 0.0 || d[IDX(i,j,k)] <= 0.0) {
-	  ENZO_VFAIL_FMT("zeus_source2: e,d={:g},{:g}  i,j,k={},{},{}\n", e(i,j,j), d[IDX(i,j,k)], i, j, k)
+	  ENZO_VFAIL("zeus_source2: e,d={:g},{:g}  i,j,k={},{},{}\n", e(i,j,j), d[IDX(i,j,k)], i, j, k)
 
 	}
       }

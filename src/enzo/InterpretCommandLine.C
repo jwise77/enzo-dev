@@ -70,7 +70,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	  argc--;
 	  if (enzo::scan_values((*++argv), RegionStartCoordinate[dim]) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL_FMT("{}: error reading Begin coordinates\n", myname)
+	    ENZO_VFAIL("{}: error reading Begin coordinates\n", myname)
 	  }
 	  dim++;
 	  while (*(argv[0]+1))
@@ -105,7 +105,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	  argc--;
 	  if (enzo::scan_values((*++argv), RegionEnd[dim]) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL_FMT("{}: error reading End indexes.\n", myname)
+	    ENZO_VFAIL("{}: error reading End indexes.\n", myname)
 	  }
 	  dim++;
 	  while (*(argv[0]+1))
@@ -121,7 +121,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	  argc--;
 	  if (enzo::scan_values((*++argv), RegionEndCoordinate[dim]) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL_FMT("{}: error reading Finish coordinates\n", myname)
+	    ENZO_VFAIL("{}: error reading Finish coordinates\n", myname)
 	  }
 	  dim++;
 	  while (*(argv[0]+1))
@@ -168,14 +168,14 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	if (--argc > 0) {
 	  if (enzo::scan_values((*++argv), RegionLevel) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL_FMT("{}: error reading level.\n", myname)
+	    ENZO_VFAIL("{}: error reading level.\n", myname)
 	  }
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
 	else {
 	  if (MyProcessorNumber == ROOT_PROCESSOR)
-	  ENZO_VFAIL_FMT("{}: Need to specify level.\n", myname)
+	  ENZO_VFAIL("{}: Need to specify level.\n", myname)
 	}
 	break;
  
@@ -203,14 +203,14 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	if (--argc > 0) {
 	  if (enzo::scan_values((*++argv), ProjectionDimension) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL_FMT("{}: error reading ProjectionDimension.\n", myname)
+	    ENZO_VFAIL("{}: error reading ProjectionDimension.\n", myname)
 	  }
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
 	else {
 	  if (MyProcessorNumber == ROOT_PROCESSOR)
-	  ENZO_VFAIL_FMT("{}: Need to specify dimension.\n", myname)
+	  ENZO_VFAIL("{}: Need to specify dimension.\n", myname)
 	}
 	project = 1;
 	break;
@@ -219,14 +219,14 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	if (--argc > 0) {
 	  if (enzo::scan_values((*++argv), ProjectionDimension) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL_FMT("{}: error reading ProjectionDimension.\n", myname)
+	    ENZO_VFAIL("{}: error reading ProjectionDimension.\n", myname)
 	  }
 	  while (*(argv[0]+1))
 	    ++argv[0];
 	}
 	else {
 	  if (MyProcessorNumber == ROOT_PROCESSOR)
-	  ENZO_VFAIL_FMT("{}: Need to specify dimension.\n", myname)
+	  ENZO_VFAIL("{}: Need to specify dimension.\n", myname)
 	}
 	project = 2;
 	break;
@@ -245,7 +245,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
 	  argc--;
 	  if (enzo::scan_values((*++argv), RegionStart[dim]) != 1) {
 	    if (MyProcessorNumber == ROOT_PROCESSOR)
-	    ENZO_VFAIL_FMT("{}: error reading Start indexes.\n", myname)
+	    ENZO_VFAIL("{}: error reading Start indexes.\n", myname)
 	  }
 	  dim++;
 	  while (*(argv[0]+1))
@@ -267,7 +267,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname,
  
       default:
 	if (MyProcessorNumber == ROOT_PROCESSOR)
-	ENZO_VFAIL_FMT("{}: unknown command-line option: -{}.\n", myname, &c)
+	ENZO_VFAIL("{}: unknown command-line option: -{}.\n", myname, &c)
 	
       } // end of switch(c)
  

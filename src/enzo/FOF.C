@@ -476,7 +476,7 @@ int get_particles(int dest, int minid, int len, FOF_particle_data *buf,
   delete [] localbuf;
 
   if (MyProcessorNumber == dest && nlocal != len) {
-    ENZO_VFAIL_FMT("local= {}  len={}\n", nlocal, len)
+    ENZO_VFAIL("local= {}  len={}\n", nlocal, len)
   }
 
   return len;
@@ -938,11 +938,11 @@ void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData)
   } // ENDFOR particles
 
   if (nl != AllVars.NtoLeft[MyProcessorNumber]) {
-    ENZO_VFAIL_FMT("[proc {}] error: shadows don't match! nl = {}, NtoLeft[{}] = {}\n", MyProcessorNumber, nl, MyProcessorNumber, AllVars.NtoLeft[MyProcessorNumber])
+    ENZO_VFAIL("[proc {}] error: shadows don't match! nl = {}, NtoLeft[{}] = {}\n", MyProcessorNumber, nl, MyProcessorNumber, AllVars.NtoLeft[MyProcessorNumber])
   }
   
   if (nr != AllVars.NtoRight[MyProcessorNumber]) {
-    ENZO_VFAIL_FMT("[proc {}] error: shadows don't match! nr = {}, NtoRight[{}] = {}\n", MyProcessorNumber, nr, MyProcessorNumber, AllVars.NtoRight[MyProcessorNumber])
+    ENZO_VFAIL("[proc {}] error: shadows don't match! nr = {}, NtoRight[{}] = {}\n", MyProcessorNumber, nr, MyProcessorNumber, AllVars.NtoRight[MyProcessorNumber])
   }
 
   rightTask = MyProcessorNumber + 1;
@@ -1367,7 +1367,7 @@ void *mymalloc(size_t size)
   p = malloc(size);
   
   if (!p) {
-    ENZO_VFAIL_FMT("Failed to alloc {} bytes on process {}.\n", (int) size, MyProcessorNumber)
+    ENZO_VFAIL("Failed to alloc {} bytes on process {}.\n", (int) size, MyProcessorNumber)
   }
   return p;
 }

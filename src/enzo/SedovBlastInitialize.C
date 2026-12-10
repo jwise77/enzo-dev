@@ -71,7 +71,7 @@ const  char *Vel3Name = "z-velocity";
   /* make sure this is 2D or 3D */
 
   if (MetaData.TopGridRank < 2 || MetaData.TopGridRank > 3) {
-    ENZO_VFAIL_FMT("Cannot model SedovBlast in {} dimension(s)\n", MetaData.TopGridRank)
+    ENZO_VFAIL("Cannot model SedovBlast in {} dimension(s)\n", MetaData.TopGridRank)
   }    
 
   /* There are four parameters:

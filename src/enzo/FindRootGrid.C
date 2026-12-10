@@ -67,7 +67,7 @@ int FindRootGrid(int &dummy, grid **Grids0, int nGrids0,
   }
 
   dummy = nGrids0-1;
-  ENZO_VFAIL_FMT("FindRootGrid: Couldn't find root grid.\nx y z = {:f} {:f} {:f}\n", BumpPos[0], BumpPos[1], BumpPos[2])
+  ENZO_VFAIL("FindRootGrid: Couldn't find root grid.\nx y z = {:f} {:f} {:f}\n", BumpPos[0], BumpPos[1], BumpPos[2])
 
 
 }

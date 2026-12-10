@@ -148,7 +148,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
   /* 5) error */
  
   else {
-    ENZO_VFAIL_FMT("DepositField = {} not recognized.\n", DepositField)
+    ENZO_VFAIL("DepositField = {} not recognized.\n", DepositField)
   }  
 
   /* If on different processors, generate a temporary field to hold
@@ -183,7 +183,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
 	enzo::print(stderr, "P({})(6): {} {} {} - {} {} {}\n", MyProcessorNumber, Offset[0], Offset[1], Offset[2], Dimension[0], Dimension[1], Dimension[2]);
 	enzo::print(stderr, "P({})(7): {} {}\n", MyProcessorNumber, enzo::full_prec((int(GridLeftEdge[dim]/CellSize)-2)*CellSize), int(GridLeftEdge[dim]/CellSize));
 
-	ENZO_VFAIL_FMT("Offset[{}] = {} < 0\n", dim, Offset[dim])
+	ENZO_VFAIL("Offset[{}] = {} < 0\n", dim, Offset[dim])
       }
       Dimension[dim] = int((GridRightEdge[dim] - LeftEdge[dim])/CellSize) + 3;
 #ifdef USE_MPI

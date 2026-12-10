@@ -188,7 +188,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
   // Error check
  
   if (Rank < 1 || Rank > 3) {
-    ENZO_VFAIL_FMT("Rank {} not supported.\n", Rank)
+    ENZO_VFAIL("Rank {} not supported.\n", Rank)
   }
  
   if (Npart != component_rank_attr) {
@@ -196,7 +196,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
   }
  
   if (TempInt != Rank) {
-    ENZO_VFAIL_FMT("Rank mismatch in {}.\n", name)
+    ENZO_VFAIL("Rank mismatch in {}.\n", name)
   }
  
   // Check dimensions
@@ -206,7 +206,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
       if (TempIntArray[dim] != (EndIndex[dim]-StartIndex[dim]+1)) {
 	enzo::print(stderr, "Dimension mismatch in {}.\n", name);
 	enzo::print(stderr, "dim: {}:  {} {} {} | {} {} {}\n", dim, TempIntArray[0], TempIntArray[1], TempIntArray[2], EndIndex[0]-StartIndex[0]+1, EndIndex[1]-StartIndex[1]+1, EndIndex[2]-StartIndex[2]+1);
-	ENZO_VFAIL_FMT("Dimension mismatch in {}!\n", name)
+	ENZO_VFAIL("Dimension mismatch in {}!\n", name)
       }
  
   // Compute size of HDF5 field

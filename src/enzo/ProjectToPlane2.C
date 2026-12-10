@@ -167,7 +167,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
   /* Error check. */
 
   if (ProjectionDimension < 0 || ProjectionDimension > MetaData.TopGridRank) {
-    ENZO_VFAIL_FMT("Invalid ProjectionDimension ({}).\n", ProjectionDimension)
+    ENZO_VFAIL("Invalid ProjectionDimension ({}).\n", ProjectionDimension)
   }
 
   /* Check to see if a metal cooling rates (and ratios of line and total
@@ -610,15 +610,15 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 				  &total_lum);
 
       if (err)
-	ENZO_VFAIL_FMT("Error writing attributes for {}!\n", FieldName)
+	ENZO_VFAIL("Error writing attributes for {}!\n", FieldName)
       
       if ((status = H5Dclose(dset_id)) < 0)
-	ENZO_VFAIL_FMT("Error in closing dataset for {}!\n", FieldName)
+	ENZO_VFAIL("Error in closing dataset for {}!\n", FieldName)
 
     } // ENDFOR fields
 
     if (H5Fclose(file_id) < 0) {
-      ENZO_VFAIL_FMT("Error closing HDF file {}.\n", ProjectionFileName)
+      ENZO_VFAIL("Error closing HDF file {}.\n", ProjectionFileName)
     }
 
 	//    delete [] float_temp;

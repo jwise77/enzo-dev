@@ -199,7 +199,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
 
     if (enzo::read_param_indexed_str(line, "CubeDump", dim, dummy, MAX_LINE_LENGTH) == 1) {
       if (dim < 0 || dim >= MAX_CUBE_DUMPS) {
-        ENZO_VFAIL_FMT("CubeDump {} > maximum allowed.\n", dim)
+        ENZO_VFAIL("CubeDump {} > maximum allowed.\n", dim)
       }
       ret++; CubeDumps[dim] = dummy;
     }
@@ -215,7 +215,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
     ret += enzo::read_param(line, "ConductionDynamicRebuildMinLevel", ConductionDynamicRebuildMinLevel);
     if (enzo::read_param_indexed_scalar(line, "RebuildHierarchyCycleSkip", dim, int_dummy) == 1) {
       if (dim < 0 || dim >= MAX_DEPTH_OF_HIERARCHY) {
-	ENZO_VFAIL_FMT("Cannot set RebuildHierarchyCycleSkip[{}], max hierarchy depth = {}.\n", dim, MAX_DEPTH_OF_HIERARCHY);
+	ENZO_VFAIL("Cannot set RebuildHierarchyCycleSkip[{}], max hierarchy depth = {}.\n", dim, MAX_DEPTH_OF_HIERARCHY);
       }
       RebuildHierarchyCycleSkip[dim] = int_dummy;
       ret++;
@@ -223,7 +223,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
 
     if (enzo::read_param_indexed_scalar(line, "TimeActionType", dim, int_dummy) == 1) {
       if (dim < 0 || dim >= MAX_TIME_ACTIONS-1) {
-	ENZO_VFAIL_FMT("Time action {} > maximum allowed.\n", dim)
+	ENZO_VFAIL("Time action {} > maximum allowed.\n", dim)
       }
       ret++;
       TimeActionType[dim] = int_dummy;
@@ -319,7 +319,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
     if (enzo::read_param_indexed_scalar(line, "MultiRefineRegionMaximumLevel", dim, int_dummy) == 1)
       {
 	if (dim < 0 || dim > MAX_STATIC_REGIONS-1)
-	  ENZO_VFAIL_FMT("MultiRefineRegion number {} (MAX_STATIC_REGIONS) > MAX allowed\n", dim);
+	  ENZO_VFAIL("MultiRefineRegion number {} (MAX_STATIC_REGIONS) > MAX allowed\n", dim);
 	ret++;
 	MultiRefineRegionMaximumLevel[dim] = int_dummy;
       }
@@ -558,7 +558,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
 
     if (enzo::read_param_indexed_scalar(line, "AvoidRefineRegionLevel", dim, int_dummy) == 1){
       if (dim < 0 || dim > MAX_STATIC_REGIONS-1) {
-        ENZO_VFAIL_FMT("AvoidRegion number {} (MAX_STATIC_REGIONS) > MAX allowed\n", dim)
+        ENZO_VFAIL("AvoidRegion number {} (MAX_STATIC_REGIONS) > MAX allowed\n", dim)
       }
       ret++;
       AvoidRefineRegionLevel[dim] = int_dummy;
@@ -568,7 +568,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
 
     if (enzo::read_param_indexed_scalar(line, "StaticRefineRegionLevel", dim, int_dummy) == 1){
       if (dim < 0 || dim > MAX_STATIC_REGIONS-1) {
-        ENZO_VFAIL_FMT("StaticRegion number {} > MAX allowed\n", dim)
+        ENZO_VFAIL("StaticRegion number {} > MAX allowed\n", dim)
       }
       ret++;
       StaticRefineRegionLevel[dim] = int_dummy;
@@ -1168,7 +1168,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, float *Initialdt)
   for (int ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++)
     if (MultiRefineRegionGeometry[ireg] >= 0)
       if (MultiRefineRegionMaximumLevel[ireg] > MaximumRefinementLevel)
-	ENZO_VFAIL_FMT("MultiRefineRegionMaximumLevel[{}] = {}  > MaximumRefinementLevel\n", ireg, MultiRefineRegionMaximumLevel[ireg]);
+	ENZO_VFAIL("MultiRefineRegionMaximumLevel[{}] = {}  > MaximumRefinementLevel\n", ireg, MultiRefineRegionMaximumLevel[ireg]);
 
 
 

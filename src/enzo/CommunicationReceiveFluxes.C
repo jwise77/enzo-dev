@@ -101,7 +101,7 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc,
   if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
     if (MPI_Recv(buffer, Count, DataType, Source, MPI_FLUX_TAG, 
 		 MPI_COMM_WORLD, &status) != MPI_SUCCESS) {
-      ENZO_VFAIL_FMT("Proc {} MPI_Recv error {}\n", MyProcessorNumber, status.MPI_ERROR)
+      ENZO_VFAIL("Proc {} MPI_Recv error {}\n", MyProcessorNumber, status.MPI_ERROR)
 
     }
  

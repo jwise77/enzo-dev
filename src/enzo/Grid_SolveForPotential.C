@@ -134,7 +134,7 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime)
     }
     enzo::print("{} {:g}\n", iteration, norm/mean);
     if (iteration++ > MAX_ITERATION) {
-      ENZO_VFAIL_FMT("exceeding iteration count ({})\n", iteration)
+      ENZO_VFAIL("exceeding iteration count ({})\n", iteration)
     }
   }
 #endif /* UNUSED */
