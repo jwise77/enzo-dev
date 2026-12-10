@@ -162,61 +162,9 @@ int ElectronFractionEstimate(float dt);
 int RadiationPresent(void) { return HasRadiation; }
 void SetRadiation(char value) { HasRadiation = value; }
 
-void InitializePhotonPackages(void) {
-  if (PhotonPackages == NULL) {
-    PhotonPackages = new PhotonPackageEntry;
-    PhotonPackages->NextPackage     = NULL;
-    PhotonPackages->PreviousPackage = NULL;
-  }
-  if (FinishedPhotonPackages == NULL) {
-    FinishedPhotonPackages = new PhotonPackageEntry;
-    FinishedPhotonPackages->NextPackage = NULL;
-    FinishedPhotonPackages->PreviousPackage = NULL;
-  }    
-  if (PausedPhotonPackages == NULL) {
-    PausedPhotonPackages = new PhotonPackageEntry;
-    PausedPhotonPackages->NextPackage = NULL;
-    PausedPhotonPackages->PreviousPackage = NULL;
-  }
-  return;
-}
-
-void ResetPhotonPackagePointer(void) {
-  PhotonPackages->NextPackage     = NULL;
-  PhotonPackages->PreviousPackage = NULL;
-  PhotonPackages->Photons         = 1.;
-  PhotonPackages->Type            = 0;          
-  PhotonPackages->Energy          = 0.;        
-  PhotonPackages->EmissionTimeInterval= 0.;      
-  PhotonPackages->EmissionTime    = 0.;  
-  PhotonPackages->CurrentTime     = 0.;   
-  PhotonPackages->Radius          = 0.;        
-  PhotonPackages->ipix            = 0;         
-  PhotonPackages->level           = 0;        
-  return;
-}
-
-int MoveFinishedPhotonsBack(void) {
-
-  PhotonPackageEntry *FPP = FinishedPhotonPackages->NextPackage;
-
-  if (FPP != NULL) {
-
-    // Find the end of the PhotonPackages list
-    PhotonPackageEntry *PP = PhotonPackages;
-    while (PP->NextPackage != NULL)
-      PP = PP->NextPackage;
-
-    FPP->PreviousPackage = PP;
-    PP->NextPackage = FPP;
-
-  }
-
-  FinishedPhotonPackages->PreviousPackage = NULL;
-  FinishedPhotonPackages->NextPackage = NULL;
-
-  return SUCCESS;
-}
+void InitializePhotonPackages(void);
+void ResetPhotonPackagePointer(void);
+int MoveFinishedPhotonsBack(void);
 
 float ReturnTotalNumberOfRaySegments(int RaySegNum) {
   float result = 0.0;
@@ -233,100 +181,15 @@ float ReturnTotalNumberOfRaySegments(int RaySegNum) {
 /************************************************************************
    FUNCTIONS FOR DEBUGGING PHOTON COUNTS
 ************************************************************************/
-#define NO_DEBUG
-#ifdef DEBUG
-int ErrorCheckSource(void) {
-  PhotonPackageEntry *PP;
-  for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
-    if (PP->CurrentSource != NULL) {
-      if ((PP->CurrentSource->LeafID < 0 ||
-	   PP->CurrentSource->LeafID > 10000) &&
-	  PP->CurrentSource->LeafID != INT_UNDEFINED) {
-	printf("Bad merge...\n");
-	return FAIL;
-      }
-    }
-  }
-  for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
-    if (PP->CurrentSource != NULL) {
-      if ((PP->CurrentSource->LeafID < 0 ||
-	   PP->CurrentSource->LeafID > 10000) &&
-	  PP->CurrentSource->LeafID != INT_UNDEFINED) {
-	printf("Bad merge...\n");
-	return FAIL;
-      }
-    }
-  }
-  return SUCCESS;
-}
-
-int ErrorCheckPhotonNumber(int level) {
-  if (MyProcessorNumber != ProcessorNumber)
-    return SUCCESS;
-  int count = 0, fcount = 0;
-  PhotonPackageEntry *PP;
-  for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    count++;
-  for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    fcount++;
-  if (count+fcount != NumberOfPhotonPackages) {
-    printf("level %" ISYM", grid %" ISYM" (%p)\n", level, this->ID, this);
-    printf("-> Mismatch between photon count (%" ISYM", %" ISYM") and "
-	   "NumberOfPhotonPackages (%" ISYM")\n", 
-	   count, fcount, NumberOfPhotonPackages);
-    return FAIL;
-  }
-  return SUCCESS;
-}
-
-int ReturnFinishedPhotonCount(void) {
-  int result = 0;
-  if (MyProcessorNumber != ProcessorNumber)
-    return result;
-  PhotonPackageEntry *PP = FinishedPhotonPackages->NextPackage;
-  while (PP != NULL) {
-    result++;
-    PP = PP->NextPackage;
-  }
-  return result;
-}
-
-int ReturnRealPhotonCount(void) {
-  int result = 0;
-  if (MyProcessorNumber != ProcessorNumber)
-    return result;
-  PhotonPackageEntry *PP = PhotonPackages->NextPackage;
-  while (PP != NULL) {
-    result++;
-    PP = PP->NextPackage;
-  }
-  PP = FinishedPhotonPackages->NextPackage;
-  while (PP != NULL) {
-    result++;
-    PP = PP->NextPackage;
-  }
-  return result;
-}
-#endif /* DEBUG */
+int ErrorCheckSource(void);
+int ErrorCheckPhotonNumber(int level);
+int ReturnFinishedPhotonCount(void);
+int ReturnRealPhotonCount(void);
 /************************************************************************
    END -- DEBUG FUNCTIONS
 ************************************************************************/
 
-int CountPhotonNumber(void) {
-
-  if (MyProcessorNumber != ProcessorNumber)
-    return 0;
-
-  int nphotons = 0;
-  PhotonPackageEntry *PP = PhotonPackages->NextPackage;
-  while (PP != NULL) {
-    nphotons++;
-    PP = PP->NextPackage;
-  }
-
-  return nphotons;
-
-}
+int CountPhotonNumber(void);
 
 int CountRadiationCells(void) {
 

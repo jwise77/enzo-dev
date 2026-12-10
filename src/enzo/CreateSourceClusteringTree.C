@@ -9,6 +9,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RadiationSource.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"

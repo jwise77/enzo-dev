@@ -26,6 +26,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "TopGridData.h"
 #include "fortran.def"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"

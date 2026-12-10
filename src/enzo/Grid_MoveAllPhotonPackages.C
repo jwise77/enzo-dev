@@ -24,6 +24,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
 

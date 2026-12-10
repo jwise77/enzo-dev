@@ -28,6 +28,8 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
+#include "ListOfPhotonsToMove.h"
 #include "phys_constants.h"
 
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);

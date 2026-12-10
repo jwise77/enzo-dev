@@ -22,6 +22,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 
 int grid::RadiativeTransferH2II(PhotonPackageEntry **PP, int cellindex, 

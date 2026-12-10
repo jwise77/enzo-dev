@@ -35,6 +35,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "RadiativeTransferHealpixRoutines64.h"

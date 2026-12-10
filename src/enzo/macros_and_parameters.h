@@ -3,11 +3,7 @@
 #include "string.h"
 
 #ifndef ENZO_CMODE
-#include <iostream>
-#include <iomanip>
 #include <vector>
-#include <algorithm>
-#include <map>
 #include <cassert>
 #endif
 
@@ -389,6 +385,10 @@ typedef long long int   HDF5_hid_t;
 #define INT_UNDEFINED    -99999
 
 /* Macro definitions (things C should have) */
+
+#ifndef PI
+#define PI 3.1415927
+#endif
 
 #define max(A,B) ((A) > (B) ? (A) : (B))
 #define min(A,B) ((A) < (B) ? (A) : (B))

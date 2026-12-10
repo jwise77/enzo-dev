@@ -20,6 +20,8 @@
 #include "ActiveParticle_RadiationParticle.h"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
+#include "LevelHierarchy.h"
+#include "RadiationSource.h"
 
 
 #define APDEBUG 0

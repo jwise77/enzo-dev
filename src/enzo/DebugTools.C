@@ -17,6 +17,8 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "TopGridData.h"
+#include "Hierarchy.h"
 
 void RecursivelySetParticleCount(HierarchyEntry *GridPoint, PINT *Count);
  

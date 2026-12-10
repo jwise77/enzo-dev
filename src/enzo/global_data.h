@@ -22,7 +22,7 @@
 
 #include <stdio.h>
 #ifdef MEMORY_POOL
-#include "MemoryPool.h"
+namespace MPool { class MemoryPool; }
 #endif
 #ifdef DEFINE_STORAGE
 # define EXTERN
@@ -1010,7 +1010,8 @@ EXTERN int RadiativeTransferHydrogenOnly;
 #ifdef TRANSFER
 EXTERN FLOAT PhotonTime;
 EXTERN float dtPhoton;
-#include "RadiationSource.h"
+struct RadiationSourceEntry;
+struct SuperSourceEntry;
 #include "RadiativeTransferParameters.h"
 EXTERN RadiationSourceEntry *GlobalRadiationSources;
 EXTERN SuperSourceEntry *SourceClusteringTree;

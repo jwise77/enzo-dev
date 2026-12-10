@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Star.h"
 
 void DeleteStarList(Star * &Node);
 void InsertStarAfter(Star * &Node, Star * &NewNode);

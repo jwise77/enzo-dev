@@ -27,6 +27,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "GroupPhotonList.h"

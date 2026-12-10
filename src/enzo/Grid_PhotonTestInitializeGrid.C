@@ -24,6 +24,8 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
+#include "RadiationSource.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 

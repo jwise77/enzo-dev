@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "FastSiblingLocator.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"

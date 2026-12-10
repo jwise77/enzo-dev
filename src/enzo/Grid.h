@@ -12,41 +12,66 @@
 #ifndef GRID_DEFINED__
 #define GRID_DEFINED__
 #include <vector>
+#ifndef USE_HDF4
+#ifdef __macros_and_parameters_h_
+#ifdef LARGE_INTS
+#undef int
+#endif
+#ifdef CONFIG_BFLOAT_8
+#undef float
+#endif
+#endif
+#include <hdf5.h>
+#ifdef __macros_and_parameters_h_
+#ifdef LARGE_INTS
+#define int long_int
+#endif
+#ifdef CONFIG_BFLOAT_8
+#define float double
+#endif
+#endif
+#endif
 #include "ProtoSubgrid.h"
-#include "ListOfParticles.h"
 #include "region.h"
-#include "FastSiblingLocator.h"
 #include "StarParticleData.h"
-#include "AMRH5writer.h"
-#include "Star.h"
-#include "ActiveParticle.h"
-#include "FOF_allvars.h"
-#include "MemoryPool.h"
+#include "ActiveParticleList.h"
 #include "hydro_rk/SuperNova.h"
 #ifdef ECUDA
 #include "hydro_rk/CudaMHD.h"
 #endif
 
-#include "TopGridData.h"
-
-#include "StochasticForcing.h"
-extern StochasticForcing Forcing;
-
+struct ListOfParticles;
+struct ChainingMeshStructure;
+struct SiblingGridList;
+class AMRHDF5Writer;
+class Star;
+struct particle_data;
+struct FOF_particle_data;
+struct FOFData;
+struct TopGridData;
 struct HierarchyEntry;
 
-#include "EnzoArray.h"
+template <typename T> class EnzoArray;
+#ifndef EnzoArrayFLOAT
+#define EnzoArrayFLOAT EnzoArray<FLOAT>
+#define EnzoArrayFloat EnzoArray<float>
+#define EnzoArrayInt   EnzoArray<int>
+#define EnzoArrayPINT  EnzoArray<PINT>
+#define EnzoArrayBool  EnzoArray<bool>
+#endif
 
 //#ifdef ANALYSIS_TOOLS
 #include "../anyl/AnalyzeClusters.h"
 //#endif
 
 #ifdef TRANSFER
-#include "PhotonPackage.h"
-#include "ListOfPhotonsToMove.h"
+class PhotonPackageEntry;
+struct ListOfPhotonsToMove;
+struct RadiationSourceEntry;
 #endif /* TRANSFER */
 
 #ifdef NEW_PROBLEM_TYPES
-#include "ProblemType.h"
+class EnzoProblemType;
 #endif
 
 #ifdef USE_LIBYT

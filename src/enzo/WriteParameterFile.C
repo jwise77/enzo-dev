@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "StochasticForcing.h"
 #include "TopGridData.h"
 #include "ActiveParticle.h"
  

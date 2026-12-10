@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Hierarchy.h"
 #include "communication.h"
 
 #define LEVEL_BIT_OFFSET 24

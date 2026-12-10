@@ -54,8 +54,8 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
 //  	 CommunicationReceiveIndex);
 
   MPI_Arg NumberOfCompleteRequests, TotalReceives;
-  int ReceivesCompletedToDate = 0, index, index2, errcode, SUBling, level,
-    igrid, isubgrid, dim, FromStart, FromNumber, ToStart, ToNumber;
+  int ReceivesCompletedToDate = 0, index, index2, errcode, SUBling,
+    igrid, isubgrid, dim, FromStart, FromNumber, ToStart;
   int GridDimension[MAX_DIMENSION];
   FLOAT EdgeOffset[MAX_DIMENSION];
   grid *grid_one, *grid_two, *temp_grid;
@@ -63,6 +63,7 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
   int gCSAPs_count, gCSAPs_done;
   int SendField;
 #ifdef TRANSFER
+  int level, ToNumber;
   PhotonPackageEntry *PP;
 #endif
 

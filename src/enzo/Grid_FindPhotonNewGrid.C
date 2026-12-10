@@ -24,6 +24,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 
 int grid::FindPhotonNewGrid(int cindex, FLOAT *r, double *u, int *g,
 			    PhotonPackageEntry* &PP,

@@ -259,4 +259,6 @@ inline void StochasticForcing::copy_ExpandedSpectrum(int dim, float* target)
 	target[n] = mask[n-NumModes-1] ? SpectrumEven[dim][m++] : 0.0;
 }
 
+extern StochasticForcing Forcing;
+
 #endif

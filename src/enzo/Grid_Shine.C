@@ -25,6 +25,8 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RadiationSource.h"
+#include "PhotonPackage.h"
 #include "RadiativeTransferHealpixRoutines64.h"
 #include "phys_constants.h"
 

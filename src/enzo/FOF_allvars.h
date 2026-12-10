@@ -6,7 +6,9 @@
 ************************************************************************/
 
 #define  KERNEL_TABLE 10000
+#ifndef PI
 #define  PI               3.1415927
+#endif
 #define  GRAVITY     6.672e-8
 #define  SOLAR_MASS  1.989e33
 #define  SOLAR_LUM   3.826e33

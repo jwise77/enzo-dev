@@ -17,14 +17,39 @@
 #ifndef __ACTIVE_PARTICLE_H
 #define __ACTIVE_PARTICLE_H
 
+#ifdef __macros_and_parameters_h_
+#ifdef LARGE_INTS
+#undef int
+#endif
+#ifdef CONFIG_BFLOAT_8
+#undef float
+#endif
+#undef max
+#undef min
+#endif
+#include <algorithm>
+#include <iostream>
+#include <map>
+#include <string>
+#include <string.h>
 #include <typeinfo>
+#include <vector>
+#ifdef __macros_and_parameters_h_
+#ifdef LARGE_INTS
+#define int long_int
+#endif
+#ifdef CONFIG_BFLOAT_8
+#define float double
+#endif
+#define max(A,B) ((A) > (B) ? (A) : (B))
+#define min(A,B) ((A) < (B) ? (A) : (B))
+#endif
 #include "ErrorExceptions.h"
 #include "TopGridData.h"
 #include "ParticleAttributeHandler.h"
 #include "h5utilities.h"
-#include <string.h>
+#include "ActiveParticleList.h"
 #define NTIMES 2000
-template <class ap_type> class ActiveParticleList;
 struct ActiveParticleFormationData;
 struct ActiveParticleFormationDataFlags;
 
@@ -157,32 +182,6 @@ struct cmp_ap_number {
     if (a->ReturnID() < b->ReturnID()) return true;
     else return false;
   }
-};
-
-template <class ap_type> class ActiveParticleList
-{
-private:
-  std::vector<ap_type*> internalBuffer;
-
-public:
-  ActiveParticleList(void) {};
-  ActiveParticleList(const int inputParticleCount);
-  ActiveParticleList(const ActiveParticleList &OtherList);
-  ~ActiveParticleList(void);
-  ap_type*& operator[] (const int nIndex);
-  ActiveParticleList& operator=(const ActiveParticleList& OtherList);
-  void copy_and_insert(ap_type& input_particle);
-  void insert(ap_type& input_particle);
-  void clear(void);
-  void erase(int index);
-  void reserve(int size);
-  void move_to_end(int index);
-  void mark_for_deletion(int index);
-  void delete_marked_particles(void);
-  int size(void);
-  void sort_grid(const int first, const int last);
-  void sort_number(const int first, const int last);
-
 };
 
 template <class ap_class>

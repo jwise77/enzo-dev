@@ -34,6 +34,9 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#ifdef NEW_PROBLEM_TYPES
+#include "ProblemType.h"
+#endif
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"

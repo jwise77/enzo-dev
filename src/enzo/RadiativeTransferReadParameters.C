@@ -24,6 +24,7 @@ extern "C" {
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "RadiationSource.h"
 
 int RadiativeTransferReadParameters(FILE *fptr)
 {

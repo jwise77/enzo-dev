@@ -33,6 +33,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "Grid.h"
+#include "FastSiblingLocator.h"
 #include "LevelHierarchy.h"
 #include "../hydro_rk/tools.h"
 #ifdef TRANSFER

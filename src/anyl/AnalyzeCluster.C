@@ -42,6 +42,7 @@
 #include "../enzo/communication.h"
 #include "../enzo/flowdefs.h"
 #include "../enzo/PhotonCommunication.h"
+#include "FastSiblingLocator.h"
 
 #undef DEFINE_STORAGE
 

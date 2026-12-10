@@ -62,6 +62,7 @@
 #include "ExternalBoundary.h"
 
 #include "Grid.h"
+#include "EnzoArray.h"
 
 int FindField(int field, int farray[], int numfields);
 

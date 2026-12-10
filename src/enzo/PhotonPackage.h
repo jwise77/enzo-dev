@@ -15,7 +15,6 @@
 #ifndef __PHOTONPACKAGE_H
 #define __PHOTONPACKAGE_H
 #include "RadiationSource.h"
-#include "RadiativeTransferHealpixRoutines64.h"
 
 class PhotonPackageEntry
 {
@@ -50,20 +49,7 @@ public:
   void operator delete(void* object);
 #endif
 
-  void PrintInfo(void) {
-    FLOAT r[3];
-    double u[3];
-    pix2vec_nest64((int64_t)(1 << level), ipix, u);
-    for (int dim = 0; dim < 3; dim++) 
-      r[dim] = SourcePosition[dim] + u[dim] * Radius;
-    printf("Photons = %g, Type = %" ISYM ", Radius = %" PSYM "\n", Photons, Type, Radius);
-    printf("ipix = %ld, level = %ld\n", ipix, level);
-    printf("normal = %lf %lf %lf\n", u[0], u[1], u[2]);
-    printf("SourcePosition = %" PSYM " %" PSYM " %" PSYM "\n",
-	   SourcePosition[0], SourcePosition[1], SourcePosition[2]);
-    printf("RayPosition = %" PSYM " %" PSYM " %" PSYM "\n", r[0], r[1], r[2]);
-    return;
-  };
+  void PrintInfo(void);
 
 };
 #endif /* PHOTONPACKAGE_H */

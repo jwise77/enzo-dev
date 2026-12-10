@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Star.h"
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"

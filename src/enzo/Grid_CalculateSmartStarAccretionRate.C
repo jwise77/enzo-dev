@@ -22,6 +22,7 @@
 #include "ExternalBoundary.h"
 #include "fortran.def"
 #include "Grid.h"
+#include "ActiveParticle.h"
 #include "phys_constants.h"
 #include "ActiveParticle_SmartStar.h"
 #include "CosmologyParameters.h"

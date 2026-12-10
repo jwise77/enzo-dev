@@ -46,6 +46,9 @@
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "EventHooks.h"
+#ifdef NEW_PROBLEM_TYPES
+#include "ProblemType.h"
+#endif
 #ifdef ECUDA
 #include "CUDAUtil.h"
 #endif

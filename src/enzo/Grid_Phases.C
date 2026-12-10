@@ -20,6 +20,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "StochasticForcing.h"
 #include "phys_constants.h"
 
 void grid::Phases()

@@ -21,6 +21,8 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "Star.h"
+#include "RadiationSource.h"
 #include "phys_constants.h"
 
 int GetUnits(float *DensityUnits, float *LengthUnits,

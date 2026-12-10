@@ -10,6 +10,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RadiationSource.h"
 #include "TopGridData.h"
 
 int GetUnits(float *DensityUnits, float *LengthUnits,

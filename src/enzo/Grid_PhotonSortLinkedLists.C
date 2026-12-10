@@ -20,6 +20,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 
 Eint32 compare_ss(const void *a, const void *b);
 PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, int n);

@@ -30,6 +30,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "StochasticForcing.h"
 
 
 /* normalisation factor for FT */

@@ -11,6 +11,7 @@
 /
 ************************************************************************/
 
+#include <algorithm>
 #include "preincludes.h"
 #include "performance.h"
 #include "ErrorExceptions.h"
@@ -21,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RadiationSource.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"

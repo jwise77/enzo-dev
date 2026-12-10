@@ -14,6 +14,7 @@
 
 #include <stdlib.h> 
 #include <stdio.h>
+#include <iostream>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"

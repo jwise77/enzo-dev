@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "TopGridData.h"
 #include "phys_constants.h"
 
 int GetUnits(float *DensityUnits, float *LengthUnits,

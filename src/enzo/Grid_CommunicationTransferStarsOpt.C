@@ -27,6 +27,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Star.h"
 #include "Hierarchy.h"
 
 Star *PopStar(Star * &Node);

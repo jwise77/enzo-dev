@@ -19,10 +19,33 @@
 #define __PARTICLE_ATTRIBUTE_HANDLER_H
 
 /* http://www.gamedev.net/topic/474803-c-template-pointer-to-member/ */
+#ifdef __macros_and_parameters_h_
+#ifdef LARGE_INTS
+#undef int
+#endif
+#ifdef CONFIG_BFLOAT_8
+#undef float
+#endif
+#undef max
+#undef min
+#endif
+#include <iostream>
+#include <iomanip>
+#include <string>
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
 #include <hdf5.h>
+#ifdef __macros_and_parameters_h_
+#ifdef LARGE_INTS
+#define int long_int
+#endif
+#ifdef CONFIG_BFLOAT_8
+#define float double
+#endif
+#define max(A,B) ((A) > (B) ? (A) : (B))
+#define min(A,B) ((A) < (B) ? (A) : (B))
+#endif
 class ActiveParticleType;
 
 class ParticleAttributeHandler

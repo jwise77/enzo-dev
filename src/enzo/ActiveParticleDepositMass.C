@@ -12,6 +12,7 @@
 ************************************************************************/
 #ifdef USE_MPI
 #endif
+#include <algorithm>
 #include "preincludes.h"
 #include "ErrorExceptions.h"
 #include "performance.h"

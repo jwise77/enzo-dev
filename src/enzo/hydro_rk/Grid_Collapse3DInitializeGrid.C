@@ -9,6 +9,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 #include "EOS.h"
 

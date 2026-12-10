@@ -17,6 +17,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "LevelHierarchy.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "EventHooks.h"

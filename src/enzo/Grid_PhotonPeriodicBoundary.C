@@ -24,6 +24,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 
 int grid::PhotonPeriodicBoundary(int &cindex, FLOAT *r, int *g, FLOAT *s,
 				 PhotonPackageEntry* &PP, grid* &MoveToGrid,

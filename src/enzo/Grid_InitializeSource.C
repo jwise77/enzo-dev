@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RadiationSource.h"
 #include "phys_constants.h"
 
 /* function prototypes */

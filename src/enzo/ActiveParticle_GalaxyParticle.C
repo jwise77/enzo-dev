@@ -10,6 +10,7 @@
 ************************************************************************/
 
 #include "ActiveParticle_GalaxyParticle.h"
+#include "LevelHierarchy.h"
 
 /* We need to make sure that we can operate on the grid, so this dance is
  * necessary to make sure that grid is 'friend' to this particle type. */

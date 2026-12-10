@@ -5,6 +5,10 @@
 ************************************************************************/
 
 #include "ActiveParticle_AccretingParticle.h"
+#include "ActiveParticle.h"
+#ifdef TRANSFER
+#include "RadiationSource.h"
+#endif
 
 
 /* We need to make sure that we can operate on the grid, so this dance is

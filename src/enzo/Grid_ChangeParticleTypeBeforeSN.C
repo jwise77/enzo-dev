@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Star.h"
 #include "phys_constants.h"
 
 int GetUnits(float *DensityUnits, float *LengthUnits,

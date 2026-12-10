@@ -31,6 +31,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "StochasticForcing.h"
 #include "TopGridData.h"
 #include "hydro_rk/EOS.h"
 #include "CosmologyParameters.h"

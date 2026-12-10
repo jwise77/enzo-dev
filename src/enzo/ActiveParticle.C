@@ -13,6 +13,8 @@
 #include "mpi.h"
 #endif
 
+#include <iostream>
+#include <string>
 #include "preincludes.h"
 
 #include "ErrorExceptions.h"
@@ -29,6 +31,8 @@
 #include "CosmologyParameters.h"
 
 #include "ActiveParticle.h"
+
+template class ActiveParticleList<ActiveParticleType>;
 
 /* function prototypes */
 

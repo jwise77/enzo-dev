@@ -24,6 +24,7 @@
 #include "ExternalBoundary.h"
 #include "CosmologyParameters.h"
 #include "Grid.h"
+#include "ListOfParticles.h"
 #include "phys_constants.h"
  
 int GetUnits(float *DensityUnits, float *LengthUnits,

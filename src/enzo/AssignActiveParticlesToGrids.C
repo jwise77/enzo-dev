@@ -30,6 +30,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ActiveParticle.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"

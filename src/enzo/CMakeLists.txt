@@ -95,6 +95,11 @@ if (ENZO_ENABLE_PCH AND NOT ENZO_USE_CUDA
 ")
     if (ENZO_USE_MPI)
         string(APPEND _enzo_pch_content "#include <mpi.h>\n")
+        # Only precompile <hdf5.h> when MPI is enabled so parallel-HDF5
+        # installations never leak <mpi.h> into non-MPI translation units.
+        if (NOT ENZO_USE_HDF4)
+            string(APPEND _enzo_pch_content "#include <hdf5.h>\n")
+        endif()
     endif()
     string(APPEND _enzo_pch_content "#endif\n")
     set(_enzo_pch_file "${CMAKE_CURRENT_BINARY_DIR}/enzo_pch.hxx")

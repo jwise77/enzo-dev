@@ -20,6 +20,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 
 int grid::RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dPIR, int cellindex, 

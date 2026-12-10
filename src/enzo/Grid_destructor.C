@@ -23,6 +23,9 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#ifdef TRANSFER
+#include "PhotonPackage.h"
+#endif
  
 /* function prototypes */
  

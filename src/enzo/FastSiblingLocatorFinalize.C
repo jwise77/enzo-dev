@@ -26,6 +26,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "FastSiblingLocator.h"
  
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh)
 {

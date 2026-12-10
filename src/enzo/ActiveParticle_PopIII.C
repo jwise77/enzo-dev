@@ -11,6 +11,7 @@
 ************************************************************************/
 
 #include "ActiveParticle_PopIII.h"
+#include "ActiveParticle.h"
 
 float CalculatePopIIILifetime(float Mass);
 

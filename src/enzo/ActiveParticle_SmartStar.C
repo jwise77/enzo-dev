@@ -9,6 +9,10 @@
 
 #include "ActiveParticle_SmartStar.h"
 #include "phys_constants.h"
+#include "ActiveParticle.h"
+#ifdef TRANSFER
+#include "RadiationSource.h"
+#endif
 #define SSDEBUG 0
 #define SSDEBUG_TOTALMASS 0
 
