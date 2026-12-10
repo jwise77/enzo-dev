@@ -170,10 +170,8 @@ extern int    DesDensityNgb;
 extern int    DesLinkNgb;
 extern float  Theta;
  
-extern double Time;
 extern double Omega;
 extern double OmegaLambda;
-extern double G;
 extern double H0;
 extern float  Epsilon;
 

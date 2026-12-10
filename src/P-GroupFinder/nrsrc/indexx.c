@@ -11,7 +11,7 @@ void indexx(unsigned long n, float arr[], int indx[])
 	float a;
 
 	istack=ivector(1,NSTACK);
-	for (j=1;j<=n;j++) indx[j]=j;
+	for (j=1;j<=(int)n;j++) indx[j]=j;
 	for (;;) {
 		if (ir-l < M) {
 			for (j=l+1;j<=ir;j++) {

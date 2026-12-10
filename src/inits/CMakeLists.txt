@@ -2,7 +2,10 @@
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/sources.cmake)
 
+set_source_files_properties(wall_clock.c PROPERTIES LANGUAGE CXX)
+
 add_executable(inits ${INITS_SOURCES})
+target_link_libraries(inits PRIVATE enzo_core)
 
 target_compile_definitions(inits PRIVATE ${ENZO_COMPILE_DEFINITIONS})
 

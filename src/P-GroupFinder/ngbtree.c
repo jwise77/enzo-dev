@@ -44,7 +44,7 @@ float ngb_treefind(double xyz[3], int desngb, float hguess, int **ngblistback, f
 #ifndef  PI
 #define  PI               3.1415927
 #endif
-  void   ngb_treesearch(struct NODE *this);
+  void   ngb_treesearch(struct NODE *node);
   float  selectb(unsigned long k, unsigned long n, float arr[],int ind[]);
   float  sr,sr2,h2max;  /* search radius */
   int    i,ind,j,subnode,fak,k;
@@ -140,14 +140,14 @@ float ngb_treefind(double xyz[3], int desngb, float hguess, int **ngblistback, f
 
 
 
-void ngb_treesearch(struct NODE *this)
+void ngb_treesearch(struct NODE *node)
 {
   int k,p;
   struct NODE *nn;
 
-  if(this->count==1)
+  if(node->count==1)
     {
-      for(k=0,p=this->first;k<3;k++)
+      for(k=0,p=node->first;k<3;k++)
 	{
 	  if(P[p].Pos[k]<searchmin[k])
 	    return;
@@ -160,25 +160,25 @@ void ngb_treesearch(struct NODE *this)
     {
       for(k=0;k<3;k++)
 	{
-	  if((this->xmax[k])<searchmin[k])
+	  if((node->xmax[k])<searchmin[k])
 	    return;
-	  if((this->xmin[k])>searchmax[k])
+	  if((node->xmin[k])>searchmax[k])
 	    return;
 	}
 
       for(k=0;k<3;k++)
 	{
-	  if((this->xmax[k])>searchmax[k])
+	  if((node->xmax[k])>searchmax[k])
 	    break;
-	  if((this->xmin[k])<searchmin[k])
+	  if((node->xmin[k])<searchmin[k])
 	    break;
 	}
 
       if(k>=3) 	  /* cell lies completely inside */
 	{
-	  p=this->first;
+	  p=node->first;
 	  
-	  for(k=0;k<this->count;k++)
+	  for(k=0;k<node->count;k++)
 	    {
 	      ngblist[numngb++]=p;
 	      p=next[p];
@@ -187,7 +187,7 @@ void ngb_treesearch(struct NODE *this)
       else
 	{
 	  for(k=0;k<8;k++) 
-	    if((nn = this->suns[k]))
+	    if((nn = node->suns[k]))
 	      {
 		ngb_treesearch(nn);
 	      }
@@ -206,27 +206,27 @@ void ngb_treeallocate(int npart,int maxnodes)  /* usually maxnodes=2*npart is su
   N=npart;
   
 
-  if(!(nodes=malloc(bytes=MaxNodes*sizeof(struct NODE))))
+  if(!(nodes=static_cast<struct NODE*>(malloc(bytes=MaxNodes*sizeof(struct NODE)))))
     {
       fprintf(stdout,"Failed to allocate %d nodes (%d bytes).\n",MaxNodes,bytes);
       exit(0);
     }
 
 
-  if(!(next=malloc(bytes=(N+1)*sizeof(int))))
+  if(!(next=static_cast<int*>(malloc(bytes=(N+1)*sizeof(int)))))
     {
       fprintf(stdout,"Failed to allocate %d spaces for next array\n",N);
       exit(0);
     }
 
-  if(!(ngblist=malloc(bytes=(N+1)*sizeof(int))))
+  if(!(ngblist=static_cast<int*>(malloc(bytes=(N+1)*sizeof(int)))))
     {
       fprintf(stdout,"Failed to allocate %d spaces for ngblist array\n",N);
       exit(0);
     }
 
 
-  if(!(r2list=malloc(bytes=(N+1)*sizeof(float))))
+  if(!(r2list=static_cast<float*>(malloc(bytes=(N+1)*sizeof(float)))))
     {
       fprintf(stdout,"Failed to allocate %d spaces for r2list array\n",N);
       exit(0);

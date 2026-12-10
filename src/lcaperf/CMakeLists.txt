@@ -1,6 +1,7 @@
 # src/lcaperf/CMakeLists.txt
 
 add_library(lcaperf_base STATIC jb.C)
+target_link_libraries(lcaperf_base PUBLIC enzo_core)
 
 set(LCAPERF_SIMPLE_TOOLS
     jb-attribute

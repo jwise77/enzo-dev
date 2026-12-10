@@ -48,8 +48,8 @@ void loadpositions(char *fname, int files)
   allocate_memory();
   Nlocal= 0;
   
-  Pbuf= malloc(sizeof(struct particle_data)*BUFSIZE*NTask);
-  Nbuf= malloc(sizeof(int)*NTask);
+  Pbuf= static_cast<struct particle_data*>(malloc(sizeof(struct particle_data)*BUFSIZE*NTask));
+  Nbuf= static_cast<int*>(malloc(sizeof(int)*NTask));
      
   if(ThisTask==0)
     {
@@ -520,11 +520,11 @@ void count_local_particles(char *fname, int files)
   int n, slab;
   float pos[3];
 
-  Nslab=   malloc(sizeof(int)*NTask);
-  Nshadow= malloc(sizeof(int)*NTask);
-  Noffset= malloc(sizeof(int)*NTask);
-  NtoLeft= malloc(sizeof(int)*NTask);
-  NtoRight=malloc(sizeof(int)*NTask);
+  Nslab=   static_cast<int*>(malloc(sizeof(int)*NTask));
+  Nshadow= static_cast<int*>(malloc(sizeof(int)*NTask));
+  Noffset= static_cast<int*>(malloc(sizeof(int)*NTask));
+  NtoLeft= static_cast<int*>(malloc(sizeof(int)*NTask));
+  NtoRight=static_cast<int*>(malloc(sizeof(int)*NTask));
 
   for(i=0; i<NTask; i++)
     Nslab[i]= Nshadow[i]= Noffset[i]= NtoLeft[i]= NtoRight[i]= 0;

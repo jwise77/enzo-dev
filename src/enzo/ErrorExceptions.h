@@ -16,6 +16,7 @@
 #include <stdio.h>
 
 #include <exception>
+#include <string>
 
 // If we are using the new problem type initializers, we need to include these
 // in a file that we know will be included before macros_and_parameters.h.
@@ -59,6 +60,10 @@ extern char current_error[255];
 
          delete [] symbols;
      }
+     EnzoFatalException(const std::string &error_msg,
+                        const char *filename = NULL,
+                        int line_number = 0)
+         : EnzoFatalException(error_msg.c_str(), filename, line_number) {}
     void WriteDebuggingOutput()
     {
 

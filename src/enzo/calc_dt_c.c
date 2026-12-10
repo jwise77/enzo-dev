@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <math.h>
 
-#define ENZO_CMODE
 #define ENZO_PYTHON_IMPORTED
 #include "macros_and_parameters.h"
 #undef ENZO_PYTHON_IMPORTED
@@ -17,7 +16,7 @@
 /* ////////////////////////  SUBROUTINE CALC_DT  \\\\\\\\\\\\\\\\\\\\\\\\c */
 
 /* Subroutine */ 
-int calc_dt_c(int *rank, int *idim, int *jdim, 
+extern "C" int calc_dt_c(int *rank, int *idim, int *jdim, 
 	    int *kdim, int *i1, int *i2, int *j1, int *j2, 
 	    int *k1, int *k2, int *ihydro, float *c2, FLOAT *dx, FLOAT *dy, 
 	    FLOAT *dz, float *vgx, float *vgy, float *vgz, float *gamma, 

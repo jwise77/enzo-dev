@@ -25,6 +25,21 @@
 #include "mpi.h"
 #endif
 
+#ifndef ENZO_CMODE
+#define ENZO_LEGACY_LLONG_INT
+#include "EnzoTypes.h"
+#include "EnzoTraits.h"
+#include "EnzoFormat.h"
+#include "EnzoParamIO.h"
+
+using enzo::Real;
+using enzo::Coord;
+using Eint  = enzo::Int;
+using Euint = enzo::UInt;
+using PINT  = enzo::ParticleID;
+using FLOAT = enzo::Coord;
+#endif
+
 #ifdef ECUDA
 #ifdef LARGE_INTS
 // CUDA hates LARGE_INTS, and who can blame it?
@@ -115,6 +130,7 @@
 #ifdef CONFIG_THROW_ABORT
 #define ENZO_FAIL(A) raise(SIGABRT);
 #define ENZO_VFAIL(A, ...) raise(SIGABRT);
+#define ENZO_VFAIL_FMT(A, ...) raise(SIGABRT);
 #else
 #define ENZO_FAIL(A) throw(EnzoFatalException(A, __FILE__, __LINE__));
 #define ENZO_VFAIL(format, ...) { \
@@ -124,6 +140,8 @@
   _Pragma("GCC diagnostic pop") \
   throw(EnzoFatalException(current_error, __FILE__, __LINE__)); \
 }
+#define ENZO_VFAIL_FMT(fmt, ...) \
+  throw(EnzoFatalException(enzo::format_error_msg(fmt, ##__VA_ARGS__), __FILE__, __LINE__));
 #endif
 
 /* Fortran name generator (cpp blues) */
@@ -200,7 +218,9 @@ typedef long long int   HDF5_hid_t;
 #define ByteDataType MPI_BYTE
 
 #ifdef SMALL_INTS
+#ifdef ENZO_CMODE
 #define Eint int
+#endif
 #define Eunsigned_int unsigned_int
 #define ISYM "d"
 #define IntDataType MPI_INT
@@ -215,8 +235,12 @@ typedef long long int   HDF5_hid_t;
 #endif
 
 #ifdef LARGE_INTS
+#ifndef ENZO_NO_INT_MACRO
 #define int long_int // CUDA doesn't like this, and who can blame it?
+#endif
+#ifdef ENZO_CMODE
 #define Eint long_int
+#endif
 #define Eunsigned_int unsigned_long_int
 #define ISYM "lld"
 #define IntDataType MPI_LONG_LONG_INT
@@ -258,9 +282,11 @@ typedef long long int   HDF5_hid_t;
 #define FSYM "lf"
 #define ESYM "le"
 #define FloatDataType MPI_DOUBLE
+#ifndef ENZO_NO_FLOAT_MACRO
 #define float32 TEMP_HOLD_NAME
 #define float double
 #define TEMP_HOLD_NAME float32
+#endif
 #define HDF5_REAL HDF5_R8
 #define HDF5_FILE_REAL HDF5_FILE_R8
 #ifdef USE_PYTHON
@@ -274,7 +300,9 @@ typedef long long int   HDF5_hid_t;
 
 #ifdef CONFIG_PFLOAT_4
 #define PFLOAT_EPSILON 1e-6f
+#ifdef ENZO_CMODE
 #define FLOAT Eflt32
+#endif
 #define PEXP expf
 #define PSYM "f"
 #define GSYM "g"
@@ -294,7 +322,9 @@ typedef long long int   HDF5_hid_t;
 
 #ifdef CONFIG_PFLOAT_8
 #define PFLOAT_EPSILON 1e-12f
+#ifdef ENZO_CMODE
 #define FLOAT double
+#endif
 #define PEXP exp
 #define PSYM "lf"
 #define GSYM "g"
@@ -314,7 +344,9 @@ typedef long long int   HDF5_hid_t;
 
 #ifdef CONFIG_PFLOAT_16
 #define PFLOAT_EPSILON 1e-16f
+#ifdef ENZO_CMODE
 #define FLOAT long_double
+#endif
 #define PEXP expl
 #define PSYM "Lf"
 #define GSYM "g"
@@ -336,7 +368,9 @@ typedef long long int   HDF5_hid_t;
    (8-byte needed for >2 billion particle simulations) */
 
 #ifdef CONFIG_PINT_4
+#ifdef ENZO_CMODE
 #define PINT Eint32
+#endif
 #define PINTDataType MPI_INT
 #define HDF5_PINT HDF5_I4
 #define HDF5_FILE_PINT HDF5_FILE_I4
@@ -348,7 +382,9 @@ typedef long long int   HDF5_hid_t;
 #endif
 
 #ifdef CONFIG_PINT_8
+#ifdef ENZO_CMODE
 #define PINT Eint64
+#endif
 #define PINTDataType MPI_LONG_LONG_INT
 #define HDF5_PINT HDF5_I8
 #define HDF5_FILE_PINT HDF5_FILE_I8

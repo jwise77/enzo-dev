@@ -481,7 +481,7 @@ void Star::DeleteCopyInGrid(void)
 
 void Star::PrintInfo(void)
 {
-  printf("[P%" ISYM "] Star %" ISYM": pos = %" PSYM" %" PSYM" %" PSYM", vel = %" FSYM" %" FSYM" %" FSYM"\n",
+  printf("[P%" ISYM "] Star %" PISYM ": pos = %" PSYM " %" PSYM " %" PSYM ", vel = %" FSYM " %" FSYM " %" FSYM "\n",
 	 MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
   printf("\t delta_vel = %" FSYM" %" FSYM" %" FSYM"\n", delta_vel[0], delta_vel[1],
 	 delta_vel[2]);

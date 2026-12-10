@@ -2,7 +2,10 @@
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/sources.cmake)
 
+set_source_files_properties(Mpich_V1_Dims_create.c PROPERTIES LANGUAGE CXX)
+
 add_executable(ring ${RING_SOURCES})
+target_link_libraries(ring PRIVATE enzo_core)
 
 target_compile_definitions(ring PRIVATE ${ENZO_COMPILE_DEFINITIONS})
 
@@ -19,7 +22,7 @@ else()
 endif()
 
 if (ENZO_USE_MPI)
-    target_link_libraries(ring PRIVATE MPI::MPI_CXX MPI::MPI_C)
+    target_link_libraries(ring PRIVATE MPI::MPI_CXX)
 endif()
 
 target_link_libraries(ring PRIVATE m dl)

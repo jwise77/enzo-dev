@@ -673,7 +673,7 @@ static int factorAndCombine(int factorMe, int numFactors, int *factors)
     }    /* end of function factorAndCombine() */
 
 
-int XXMPI_Dims_create(
+extern "C" int XXMPI_Dims_create(
 	int nnodes, 
 	int ndims, 
 	int *dims)

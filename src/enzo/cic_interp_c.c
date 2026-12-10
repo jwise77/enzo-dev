@@ -6,7 +6,6 @@
 
 #include "f2c.h"
 
-#define ENZO_CMODE
 #define ENZO_PYTHON_IMPORTED
 #include "macros_and_parameters.h"
 #undef ENZO_PYTHON_IMPORTED
@@ -14,7 +13,7 @@
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE CIC_INTERP  \\\\\\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
-int cic_interp_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim,
+extern "C" int cic_interp_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim,
 	       int *npositions, float *sumfield, float *field,
 	       FLOAT *leftedge, int *dim1, int *dim2, int *dim3, 
 	       FLOAT *cellsize)

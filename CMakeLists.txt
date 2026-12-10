@@ -6,6 +6,44 @@ endif()
 
 project(Enzo LANGUAGES C CXX Fortran)
 
+# C++ standard and formatting backend detection (<format> in C++20, {fmt} fallback in C++17)
+option(ENZO_FORCE_FMTLIB "Force C++17 + fmtlib formatting backend instead of C++20 <format>" OFF)
+set(ENZO_USE_STD_FORMAT_FLAG OFF)
+if (NOT ENZO_FORCE_FMTLIB)
+    include(CheckCXXSourceCompiles)
+    set(_saved_req_flags "${CMAKE_REQUIRED_FLAGS}")
+    set(CMAKE_REQUIRED_FLAGS "-std=c++20")
+    check_cxx_source_compiles("
+        #include <format>
+        #include <string>
+        int main() {
+            std::string s = std::format(\"{:.14g}\", 3.141592653589793);
+            return s.empty() ? 1 : 0;
+        }
+    " ENZO_HAS_STD_FORMAT)
+    set(CMAKE_REQUIRED_FLAGS "${_saved_req_flags}")
+    if (ENZO_HAS_STD_FORMAT)
+        set(ENZO_USE_STD_FORMAT_FLAG ON)
+    endif()
+endif()
+
+if (ENZO_USE_STD_FORMAT_FLAG)
+    set(CMAKE_CXX_STANDARD 20)
+    message(STATUS "C++ formatting backend: C++20 <format>")
+else()
+    set(CMAKE_CXX_STANDARD 17)
+    find_package(fmt QUIET)
+    if (NOT fmt_FOUND)
+        find_path(ENZO_FMT_INCLUDE_DIR fmt/core.h)
+        if (NOT ENZO_FMT_INCLUDE_DIR)
+            message(FATAL_ERROR "C++20 <format> unavailable and {fmt} headers (fmt/core.h) not found.")
+        endif()
+    endif()
+    message(STATUS "C++ formatting backend: C++17 + {fmt}")
+endif()
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 # Default to an optimized build (the legacy build used CONFIG_OPT=high)
 if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -117,3 +155,9 @@ include(AutoShowConfig)
 
 # Add source directory
 add_subdirectory(src)
+
+# Unit & ABI tests
+include(CTest)
+if (BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

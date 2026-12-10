@@ -69,10 +69,8 @@ double  UnitLength_in_cm,
  int    DesLinkNgb;
  float  Theta;
  
- double Time;
  double Omega;
  double OmegaLambda;
- double G;
  double H0;
  float  Epsilon;
 

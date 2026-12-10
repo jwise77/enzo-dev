@@ -291,11 +291,11 @@ void subfind(char *particles_fname, char *catalogue_fname,
 	    {
 	      head= GroupDatAll[gr-task].Tag;
 	      len=  GroupDatAll[gr-task].Len;
-	      sublen=    mymalloc(len/DesLinkNgb*sizeof(int));
-	      suboffset= mymalloc(len/DesLinkNgb*sizeof(int));
-	      fsuboffset= mymalloc(len/DesLinkNgb*sizeof(int));
-	      msub= mymalloc(len/DesLinkNgb*sizeof(float));
-	      Pbuf=      mymalloc(sizeof(struct particle_data)*len);
+	      sublen=    static_cast<int*>(mymalloc(len/DesLinkNgb*sizeof(int)));
+	      suboffset= static_cast<int*>(mymalloc(len/DesLinkNgb*sizeof(int)));
+	      fsuboffset= static_cast<int*>(mymalloc(len/DesLinkNgb*sizeof(int)));
+	      msub= static_cast<float*>(mymalloc(len/DesLinkNgb*sizeof(float)));
+	      Pbuf=      static_cast<struct particle_data*>(mymalloc(sizeof(struct particle_data)*len));
 	    }
 	  get_particles(task, head, len, Pbuf);
 	}
@@ -468,10 +468,10 @@ void subfind(char *particles_fname, char *catalogue_fname,
 		  MPI_Recv(&nsubs, 1, MPI_INT, task, task, MPI_COMM_WORLD, &status);
 		  if(nsubs)
 		    {
-		      bufmsub=      mymalloc(nsubs*sizeof(float));
-		      bufsublen=    mymalloc(nsubs*sizeof(int));
-		      bufsuboffset= mymalloc(nsubs*sizeof(int));
-		      fbufsuboffset= mymalloc(nsubs*sizeof(int));
+		      bufmsub=      static_cast<float*>(mymalloc(nsubs*sizeof(float)));
+		      bufsublen=    static_cast<int*>(mymalloc(nsubs*sizeof(int)));
+		      bufsuboffset= static_cast<int*>(mymalloc(nsubs*sizeof(int)));
+		      fbufsuboffset= static_cast<int*>(mymalloc(nsubs*sizeof(int)));
 		      MPI_Recv(bufsublen,    nsubs, MPI_INT, task, task, MPI_COMM_WORLD, &status);
 		      MPI_Recv(bufsuboffset, nsubs, MPI_INT, task, task, MPI_COMM_WORLD, &status);
 		      for(i=0; i<nsubs; i++) {
@@ -485,7 +485,7 @@ void subfind(char *particles_fname, char *catalogue_fname,
 		  for(i=0, parent=NgroupsAll-(gr-task); i<nsubs; i++)
 		    fwrite(&parent, sizeof(int), 1, fdparent);
 		  
-		  partbuf= mymalloc(sizeof(struct particle_data)*GroupDatAll[gr-task].Len);
+		  partbuf= static_cast<struct particle_data*>(mymalloc(sizeof(struct particle_data)*GroupDatAll[gr-task].Len));
 		  MPI_Recv(partbuf, GroupDatAll[gr-task].Len*sizeof(struct particle_data), 
 			   MPI_BYTE, task, task, MPI_COMM_WORLD, &status);
 		  for(i=0; i<GroupDatAll[gr-task].Len; i++)
@@ -771,7 +771,7 @@ int do_subfind_in_group(struct particle_data *pbuf, int grlen, int *sublen, int 
   Node=      ivector(1, NumInGroup);      
   SortId=    ivector(1, NumInGroup);      
   
-  GroupTree= mymalloc((MaxNodes=(NumInGroup/10))*sizeof(struct grouptree_data));
+  GroupTree= static_cast<struct grouptree_data*>(mymalloc((MaxNodes=(NumInGroup/10))*sizeof(struct grouptree_data)));
   
   for(i=1;i<=NumInGroup;i++)  /* initially, there are no subgroups */
     {

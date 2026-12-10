@@ -1,5 +1,6 @@
 # src/CMakeLists.txt
 
+add_subdirectory(include)
 add_subdirectory(enzo)
 add_subdirectory(inits)
 add_subdirectory(enzohop)

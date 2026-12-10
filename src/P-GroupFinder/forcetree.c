@@ -47,7 +47,7 @@ void force_treeallocate(int maxnodes)
   
   MaxNodes=maxnodes;
 
-  if(!(nodes=malloc(bytes=MaxNodes*sizeof(struct NODE))))
+  if(!(nodes=static_cast<struct NODE*>(malloc(bytes=MaxNodes*sizeof(struct NODE)))))
     {
       printf("failed to allocate memory for %d tree-nodes (%d bytes).\n",MaxNodes,bytes);
       MPI_Abort(MPI_COMM_WORLD, 1212);
@@ -92,7 +92,6 @@ int force_treebuild(int first, int len, float thetamax)
   float dx,dy,dz;
   struct NODE *nfree,*th,*nn,*ff;
   void force_setupnonrecursive(struct NODE *no);
-  double drand48();
 
   First=first;
   N=len;

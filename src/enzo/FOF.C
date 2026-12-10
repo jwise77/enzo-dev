@@ -940,15 +940,15 @@ void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData)
   } // ENDFOR particles
 
   if (nl != AllVars.NtoLeft[MyProcessorNumber]) {
-    ENZO_VFAIL("[proc %" ISYM"] error: shadows don't match! "
-	    "nl = %" ISYM", NtoLeft[%" ISYM"] = %" ISYM"\n", 
+    ENZO_VFAIL("[proc %" ISYM "] error: shadows don't match! "
+	    "nl = %" ISYM ", NtoLeft[%" ISYM "] = %" PISYM "\n", 
 	    MyProcessorNumber, nl, MyProcessorNumber, 
 	    AllVars.NtoLeft[MyProcessorNumber])
   }
   
   if (nr != AllVars.NtoRight[MyProcessorNumber]) {
-    ENZO_VFAIL("[proc %" ISYM"] error: shadows don't match! "
-	    "nr = %" ISYM", NtoRight[%" ISYM"] = %" ISYM"\n",
+    ENZO_VFAIL("[proc %" ISYM "] error: shadows don't match! "
+	    "nr = %" ISYM ", NtoRight[%" ISYM "] = %" PISYM "\n",
 	    MyProcessorNumber, nr, MyProcessorNumber, 
 	    AllVars.NtoRight[MyProcessorNumber])
   }

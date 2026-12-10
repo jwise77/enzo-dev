@@ -154,7 +154,9 @@ struct Namelist {
 	};
 typedef struct Namelist Namelist;
 
+#ifndef __cplusplus
 #define abs(x) ((x) >= 0 ? (x) : -(x))
+#endif
 #define dabs(x) (doublereal)abs(x)
 // already in in macros_and
 // #define MIN(a,b) ((a) <= (b) ? (a) : (b))
@@ -279,10 +281,12 @@ extern integer e_wsli(void);
 extern integer e_wsue(void);
 extern int ef1asc_(ftnint *, ftnlen *, ftnint *, ftnlen *);
 extern integer ef1cmc_(ftnint *, ftnlen *, ftnint *, ftnlen *);
+#ifndef __cplusplus
 extern double erf(double);
 extern double erf_(float *);
 extern double erfc(double);
 extern double erfc_(float *);
+#endif
 extern integer f_back(alist *);
 extern integer f_clos(cllist *);
 extern integer f_end(alist *);

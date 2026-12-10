@@ -6,7 +6,6 @@
 
 #include "f2c.h"
 
-#define ENZO_CMODE
 #define ENZO_PYTHON_IMPORTED
 #include "macros_and_parameters.h"
 #undef ENZO_PYTHON_IMPORTED
@@ -14,7 +13,7 @@
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE CIC_DEPOSIT  \\\\\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
-int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, 
+extern "C" int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, 
 		int *ndim, int *npositions, float *mass, float *field, 
 		FLOAT *leftedge, int *dim1, int *dim2, int *dim3, 
 		float *cellsize)

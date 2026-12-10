@@ -1,0 +1,126 @@
+#include "EnzoTypes.h"
+#include "EnzoFormat.h"
+#include "EnzoParamIO.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#define REQUIRE(cond) \
+  do { \
+    if (!(cond)) { \
+      std::fprintf(stderr, "FAILED at %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+      std::abort(); \
+    } \
+  } while (0)
+
+int main() {
+  // 1. Type-deduced formatting across 32/64/128-bit floats and 32/64-bit ints
+  std::int32_t i32 = -12345;
+  std::int64_t i64 = 9876543210123LL;
+  long long lli = 12345678901234LL;
+  enzo::Real rval = static_cast<enzo::Real>(2.5);
+  enzo::Coord cval = static_cast<enzo::Coord>(0.125);
+
+  std::string s = enzo::format("i32={} i64={} lli={} r={:g} c={:g}",
+                               i32, i64, lli, rval, cval);
+  REQUIRE(s == "i32=-12345 i64=9876543210123 lli=12345678901234 r=2.5 c=0.125");
+
+  // 2. Bounds-safe buffer formatting
+  struct {
+    char buf[8];
+    char guard[4];
+  } padded = {{0}, {'X', 'Y', 'Z', '\0'}};
+
+  std::size_t n = enzo::format_to_buf(padded.buf, "hello_{}", 12345);
+  REQUIRE(n == 7);
+  REQUIRE(std::strcmp(padded.buf, "hello_1") == 0);
+  REQUIRE(padded.guard[0] == 'X' && padded.guard[1] == 'Y' && padded.guard[2] == 'Z');
+
+  // 3. Full precision wrapper (8 / 14 / 21 digits depending on ENZO_PARTICLES)
+  float f_pi = 3.1415927f;
+  long double ld_pi = 3.1415926535897932384626433L;
+  std::string fp_f = enzo::format("{}", enzo::full_prec(f_pi));
+  std::string fp_ld = enzo::format("{}", enzo::full_prec(ld_pi));
+  REQUIRE(!fp_f.empty() && !fp_ld.empty());
+  char ref[64] = {0};
+#if defined(CONFIG_PFLOAT_4)
+  std::snprintf(ref, sizeof(ref), "%.8g", static_cast<double>(ld_pi));
+#elif defined(CONFIG_PFLOAT_8)
+  std::snprintf(ref, sizeof(ref), "%.14g", static_cast<double>(ld_pi));
+#elif defined(CONFIG_PFLOAT_16)
+  std::snprintf(ref, sizeof(ref), "%.21Lg", ld_pi);
+#endif
+  REQUIRE(fp_ld == ref);
+
+  // 4. print(FILE*, ...) and write_param*
+  std::FILE *tmp = std::tmpfile();
+  REQUIRE(tmp != nullptr);
+  enzo::write_param(tmp, "CycleNumber", enzo::Int(42));
+  enzo::write_param_full(tmp, "DensityUnits", 1.5e-24);
+  std::rewind(tmp);
+  char line1[128] = {0};
+  char line2[128] = {0};
+  REQUIRE(std::fgets(line1, sizeof(line1), tmp) != nullptr);
+  REQUIRE(std::fgets(line2, sizeof(line2), tmp) != nullptr);
+  std::fclose(tmp);
+  REQUIRE(std::strcmp(line1, "CycleNumber = 42\n") == 0);
+  char expected_line2[128] = {0};
+  std::snprintf(expected_line2, sizeof(expected_line2), "DensityUnits = %.*g\n",
+                enzo::pfloat_digits, 1.5e-24);
+  REQUIRE(std::strcmp(line2, expected_line2) == 0);
+
+  // 5. read_param exact token boundary (must not partially match GammaDust)
+  double gamma = 0.0;
+  REQUIRE(enzo::read_param("GammaDust = 1.4\n", "Gamma", gamma) == 0);
+  REQUIRE(gamma == 0.0);
+  REQUIRE(enzo::read_param("  Gamma   =   1.6666667\n", "Gamma", gamma) == 1);
+  REQUIRE(std::fabs(gamma - 1.6666667) < 1e-7);
+
+  // 6. Integer, ParticleID, bool, string, and char[] parsing
+  enzo::Int ncycles = 0;
+  enzo::ParticleID pid = 0;
+  bool flag = false;
+  std::string label;
+  char cname[16] = {0};
+  REQUIRE(enzo::read_param("StopCycle = 500\n", "StopCycle", ncycles) == 1);
+  REQUIRE(ncycles == 500);
+#if defined(CONFIG_PINT_8)
+  REQUIRE(enzo::read_param("NumberOfParticles = 5000000000\n", "NumberOfParticles", pid) == 1);
+  REQUIRE(pid == 5000000000LL);
+#else
+  REQUIRE(enzo::read_param("NumberOfParticles = 123456\n", "NumberOfParticles", pid) == 1);
+  REQUIRE(pid == 123456);
+#endif
+  REQUIRE(enzo::read_param("UseCooling = 1\n", "UseCooling", flag) == 1);
+  REQUIRE(flag == true);
+  REQUIRE(enzo::read_param("DataDumpName = DD\n", "DataDumpName", label) == 1);
+  REQUIRE(label == "DD");
+  REQUIRE(enzo::read_param("DataDumpName = TooLongDumpNameForBuffer\n", "DataDumpName", cname) == 1);
+  REQUIRE(std::strlen(cname) == 15);
+
+  // 7. Array parameter parsing
+  enzo::Coord edge[3] = {0, 0, 0};
+  REQUIRE(enzo::read_param_array("DomainRightEdge = 1.5 2.5 3.5\n", "DomainRightEdge", edge) == 3);
+  REQUIRE(edge[0] == enzo::Coord(1.5) && edge[1] == enzo::Coord(2.5) && edge[2] == enzo::Coord(3.5));
+
+  // 8. Bracket-indexed scalar and array parsing + out-of-bounds protection
+  double radii[4] = {-1.0, -1.0, -1.0, -1.0};
+  REQUIRE(enzo::read_param_indexed("SphereRadius[2] = 0.25\n", "SphereRadius", radii) == 1);
+  REQUIRE(radii[2] == 0.25);
+  REQUIRE(enzo::read_param_indexed("SphereRadius[-1] = 9.0\n", "SphereRadius", radii) == 0);
+  REQUIRE(enzo::read_param_indexed("SphereRadius[4] = 9.0\n", "SphereRadius", radii) == 0);
+
+  double pos[4][3] = {};
+  REQUIRE(enzo::read_param_indexed_array("SpherePosition[1] = 0.1 0.2 0.3\n", "SpherePosition", pos) == 3);
+  REQUIRE(std::fabs(pos[1][0] - 0.1) < 1e-12 &&
+          std::fabs(pos[1][1] - 0.2) < 1e-12 &&
+          std::fabs(pos[1][2] - 0.3) < 1e-12);
+  REQUIRE(enzo::read_param_indexed_array("SpherePosition[4] = 1.0 2.0 3.0\n", "SpherePosition", pos) == 0);
+
+  std::puts("test_enzo_format PASSED");
+  return 0;
+}

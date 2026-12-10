@@ -1158,7 +1158,7 @@ int CosmologySimulationReInitialize(HierarchyEntry *TopGrid,
   PINT ParticleCount = 0;
   RecursivelySetParticleCount(Temp, &ParticleCount);
   if (debug)
-    printf("FinalParticleCount = %" ISYM"\n", ParticleCount);
+    printf("FinalParticleCount = %" PISYM "\n", ParticleCount);
 
   // 2006-12-11 Skory bug fix for star particle miscounts
   // Removed the following line:

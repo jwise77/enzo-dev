@@ -20,9 +20,25 @@ if (ENZO_USE_CUDA)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_CUDA_SOURCES})
 endif()
 
+# Compile non-vendor Enzo .c sources as C++ so all Enzo targets share C++ precision/format headers
+# (third-party uuid/*.c stays isolated C)
+set(ENZO_CXX_COMPAT_C_SOURCES
+    calc_dt_c.c
+    cic_deposit_c.c
+    cic_flag_c.c
+    cic_interp_c.c
+    Mpich_V1_Dims_create.c
+    ngp_deposit_c.c
+    pop3_color_maker_c.c
+    smooth_deposit_c.c
+    wall_clock.c
+)
+set_source_files_properties(${ENZO_CXX_COMPAT_C_SOURCES} PROPERTIES LANGUAGE CXX)
+
 # Build enzo core library for reuse by tools (enzohop, anyl, etc.)
 add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES})
 add_dependencies(enzo_lib enzo_version)
+target_link_libraries(enzo_lib PUBLIC enzo_core)
 
 target_compile_definitions(enzo_lib PUBLIC ${ENZO_COMPILE_DEFINITIONS})
 

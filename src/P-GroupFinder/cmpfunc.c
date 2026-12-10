@@ -14,8 +14,8 @@ int comp_func_partminid(void const *a, void const *b)
 {
   struct particle_data const *pa, *pb;
   
-  pa= a;
-  pb= b;
+  pa= static_cast<struct particle_data const *>(a);
+  pb= static_cast<struct particle_data const *>(b);
 
   if(pa->MinID < pb->MinID)
     return -1;
@@ -32,8 +32,8 @@ int comp_func_partcoord(void const *a, void const *b)
 {
   struct particle_data const *pa, *pb;
   
-  pa= a;
-  pb= b;
+  pa= static_cast<struct particle_data const *>(a);
+  pb= static_cast<struct particle_data const *>(b);
 
   if(pa->Pos[0]<pb->Pos[0])
     return -1;
@@ -60,8 +60,8 @@ int comp_func_partcoord(void const *a, void const *b)
 int comp_func(void const *a, void const *b)
 {
   struct id_data const *pa, *pb;
-  pa= a;
-  pb= b;
+  pa= static_cast<struct id_data const *>(a);
+  pb= static_cast<struct id_data const *>(b);
 
   if(pa->ID < pb->ID)
     return -1;
@@ -77,8 +77,8 @@ int comp_func(void const *a, void const *b)
 int comp_func2(void const *a, void const *b)
 {
   struct idmin_data const *pa, *pb;
-  pa= a;
-  pb= b;
+  pa= static_cast<struct idmin_data const *>(a);
+  pb= static_cast<struct idmin_data const *>(b);
 
   if(pa->minID < pb->minID)
     return -1;
@@ -94,8 +94,8 @@ int comp_func2(void const *a, void const *b)
 int comp_func_gr(void const *a, void const *b)
 {
   struct gr_data const *pa, *pb;
-  pa= a;
-  pb= b;
+  pa= static_cast<struct gr_data const *>(a);
+  pb= static_cast<struct gr_data const *>(b);
 
   if(pa->Len < pb->Len)
     return -1;

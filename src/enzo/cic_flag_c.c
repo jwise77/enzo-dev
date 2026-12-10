@@ -6,7 +6,6 @@
 
 #include "f2c.h"
 
-#define ENZO_CMODE
 #define ENZO_PYTHON_IMPORTED
 #include "macros_and_parameters.h"
 #undef ENZO_PYTHON_IMPORTED
@@ -14,7 +13,7 @@
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE CIC_FLAG  \\\\\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
-int cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, int *npositions, 
+extern "C" int cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, int *npositions, 
 	     int *itype, int *ffield, FLOAT *leftedge, int *dim1, int *dim2, 
 	       int *dim3, float *cellsize, int *imatch1, int *imatch2,
 	       int *buffersize)

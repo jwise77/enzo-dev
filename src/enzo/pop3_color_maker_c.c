@@ -6,7 +6,6 @@
 
 #include "f2c.h"
 
-#define ENZO_CMODE
 #define ENZO_PYTHON_IMPORTED
 #include "macros_and_parameters.h"
 #undef ENZO_PYTHON_IMPORTED
@@ -14,7 +13,7 @@
 /* ======================================================================= */
 /* /////////////////////  SUBROUTINE POP3_COLOR_MAKER \\\\\\\\\\\\\\\\\\\\ */
 
-/* Subroutine */ int pop3_color_maker_c(integer *nx, integer *ny, integer *nz,
+/* Subroutine */ extern "C" int pop3_color_maker_c(integer *nx, integer *ny, integer *nz,
 	 real *d__, real *dm, real *u, real *v, real *w, real *dt, real *r__, 
 	real *dx, FLOAT *t, real *z__, integer *procnum, real *d1, real *x1, 
 	real *v1, real *t1, integer *nmax,

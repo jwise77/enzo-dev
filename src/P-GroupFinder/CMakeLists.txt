@@ -2,7 +2,10 @@
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/sources.cmake)
 
+set_source_files_properties(${P_GROUPFINDER_SOURCES} PROPERTIES LANGUAGE CXX)
+
 add_executable(P-GroupFinder ${P_GROUPFINDER_SOURCES})
+target_link_libraries(P-GroupFinder PRIVATE enzo_core)
 
 target_compile_definitions(P-GroupFinder PRIVATE ${ENZO_COMPILE_DEFINITIONS})
 
@@ -20,7 +23,7 @@ else()
 endif()
 
 if (ENZO_USE_MPI)
-    target_link_libraries(P-GroupFinder PRIVATE MPI::MPI_C)
+    target_link_libraries(P-GroupFinder PRIVATE MPI::MPI_CXX)
 endif()
 
 target_link_libraries(P-GroupFinder PRIVATE m dl)

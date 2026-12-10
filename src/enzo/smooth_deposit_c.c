@@ -9,7 +9,6 @@
 #include "f2c.h"
 #include <math.h>
 
-#define ENZO_CMODE
 #define ENZO_PYTHON_IMPORTED
 #include "macros_and_parameters.h"
 #undef ENZO_PYTHON_IMPORTED
@@ -21,7 +20,7 @@ void my_exit(int status);
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE SMOOTH_DEPOSIT  \\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
-int smooth_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, 
+extern "C" int smooth_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, 
 		   int *npositions, float *mass, float *field, FLOAT *leftedge, 
 		   int *dim1, int *dim2, int *dim3, float *cellsize, 
 		   float *rsmooth)

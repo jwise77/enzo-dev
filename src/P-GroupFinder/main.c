@@ -60,20 +60,20 @@ void set_units(void)
 
 int main(int argc, char **argv)
 {
-  char input_fname[200];
-  char cataloguetxt[200];
-  char scataloguetxt[200];
-  char catalogue_fname[200];
-  char subhalos_fname[200];
-  char particles_fname[200];
-  char particles_fname5[200];
-  char sparticles_fname5[200];
-  char parttypes_fname[200];
-  char partids_fname[200];
-  char subprop_fname[200];
-  char fofprop_fname[200];
+  char input_fname[1024];
+  char cataloguetxt[1024];
+  char scataloguetxt[1024];
+  char catalogue_fname[1024];
+  char subhalos_fname[1024];
+  char particles_fname[1024];
+  char particles_fname5[1024];
+  char sparticles_fname5[1024];
+  char parttypes_fname[1024];
+  char partids_fname[1024];
+  char subprop_fname[1024];
+  char fofprop_fname[1024];
   char basename[200];
-  char buf[200];
+  char buf[1024];
   int  Snapshot;
   int  Files;   
   int  formatType;
@@ -368,7 +368,7 @@ void save_groups(char *particles_fname, char *particles_fname5,
 	{
 	  head= GroupDatAll[gr].Tag;
 	  len=  GroupDatAll[gr].Len;
-	  Pbuf= mymalloc(sizeof(struct particle_data)*len);
+	  Pbuf= static_cast<struct particle_data*>(mymalloc(sizeof(struct particle_data)*len));
 	}
 
       get_particles(0, head, len, Pbuf);
@@ -488,7 +488,7 @@ int get_particles(int dest, int minid, int len, struct particle_data *buf)
   MPI_Bcast(&minid,  1, MPI_INT, dest, MPI_COMM_WORLD);
   MPI_Bcast(&len,    1, MPI_INT, dest, MPI_COMM_WORLD);
 
-  localbuf= mymalloc(sizeof(struct particle_data)*len);
+  localbuf= static_cast<struct particle_data*>(mymalloc(sizeof(struct particle_data)*len));
 
   nlocal=0;
 
@@ -600,9 +600,9 @@ int link_accross(void)
   int    nlinktot;
   struct id_data *iddat;
 
-  buftoleft=  mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data));
-  buftoright= mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data));
-  buffer=     mymalloc(Nshadow[ThisTask]  * sizeof(struct particle_data));
+  buftoleft=  static_cast<struct particle_data*>(mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data)));
+  buftoright= static_cast<struct particle_data*>(mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
+  buffer=     static_cast<struct particle_data*>(mymalloc(Nshadow[ThisTask]  * sizeof(struct particle_data)));
 
   nl= nr= nbuf= 0;
   
@@ -661,7 +661,7 @@ int link_accross(void)
     }
 
 
-  iddat= mymalloc(nbuf*sizeof(struct id_data));
+  iddat= static_cast<struct id_data*>(mymalloc(nbuf*sizeof(struct id_data)));
 
   for(i=0; i<nbuf; i++)
     {
@@ -739,7 +739,7 @@ void compile_group_catalogue(void)
     }
 
   
-  GroupDat=  mymalloc(Ngroups*sizeof(struct gr_data));
+  GroupDat=  static_cast<struct gr_data*>(mymalloc(Ngroups*sizeof(struct gr_data)));
   
   ContribID=   ivector(0, Ncontrib-1); 
   ContribHead= ivector(0, Ncontrib-1);
@@ -767,7 +767,7 @@ void compile_group_catalogue(void)
   if(Ncontrib>0)
     sort2_int(Ncontrib, ContribID-1, ContribHead-1); 
 
-  NgroupsList= mymalloc(sizeof(int)*NTask);
+  NgroupsList= static_cast<int*>(mymalloc(sizeof(int)*NTask));
 
   if (NTask == 1)
     NgroupsList[0] = Ngroups;
@@ -775,7 +775,7 @@ void compile_group_catalogue(void)
     MPI_Allgather(&Ngroups, 1, MPI_INT, NgroupsList, 1, MPI_INT, MPI_COMM_WORLD);
 
 
-  GroupDatAll= mymalloc(NgroupsAll*sizeof(struct gr_data)); 
+  GroupDatAll= static_cast<struct gr_data*>(mymalloc(NgroupsAll*sizeof(struct gr_data))); 
 
 
   if(ThisTask==0)
@@ -870,9 +870,9 @@ void stitch_together(void)
   struct idmin_data *iddat;
 
 
-  buftoleft=  mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data));
-  buftoright= mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data));
-  buffer=     mymalloc(Nshadow[ThisTask]  * sizeof(struct particle_data));
+  buftoleft=  static_cast<struct particle_data*>(mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data)));
+  buftoright= static_cast<struct particle_data*>(mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
+  buffer=     static_cast<struct particle_data*>(mymalloc(Nshadow[ThisTask]  * sizeof(struct particle_data)));
 
   nl= nr= nbuf= 0;
   
@@ -931,7 +931,7 @@ void stitch_together(void)
     }
 
   
-  iddat= mymalloc(nbuf*sizeof(struct idmin_data));
+  iddat= static_cast<struct idmin_data*>(mymalloc(nbuf*sizeof(struct idmin_data)));
 
   for(i=0; i<nbuf; i++)
     {
@@ -992,8 +992,8 @@ void exchange_shadow(void)
     fflush(stdout);
   }
 
-  buftoleft=  mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data));
-  buftoright= mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data));
+  buftoleft=  static_cast<struct particle_data*>(mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data)));
+  buftoright= static_cast<struct particle_data*>(mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
 
   nl= nr= 0;
   
@@ -1575,8 +1575,8 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname,
     assert(in != NULL);
 
     fread(&Ngroups, sizeof(int), 1, in);
-    CM = malloc(sizeof(float) * 3 * Ngroups);
-    Mass = malloc(sizeof(float) * Ngroups);
+    CM = static_cast<float*>(malloc(sizeof(float) * 3 * Ngroups));
+    Mass = static_cast<float*>(malloc(sizeof(float) * Ngroups));
     fread(CM, sizeof(float), 3*Ngroups, in);
     fread(Mass, sizeof(float), Ngroups, in);
     fclose(in);
@@ -1584,7 +1584,7 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname,
     in = fopen(catalogue_fname, "r");
     assert(in != NULL);
     fread(&Ngroups, sizeof(int), 1, in);
-    Npart_g = malloc(sizeof(int) * Ngroups);
+    Npart_g = static_cast<int*>(malloc(sizeof(int) * Ngroups));
     fread(Npart_g, sizeof(int), Ngroups, in);
     fclose(in);
 
