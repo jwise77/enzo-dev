@@ -16,17 +16,9 @@
 #ifndef  __AMRHDF5WRITER__
 #define  __AMRHDF5WRITER__
 
-// int ifdef screws around with hdf5.  Undefine it.
-#ifdef LARGE_INTS
-#undef int
-#endif
-
+#include "undef_enzo_macros.h"
 #include <hdf5.h>
-
-// Redefine them
-#ifdef LARGE_INTS
-#define int long_int
-#endif
+#include "redef_enzo_macros.h"
 
 #define _CHECK_CONSISTENCY_
 

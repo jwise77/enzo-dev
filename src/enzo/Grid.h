@@ -13,23 +13,9 @@
 #define GRID_DEFINED__
 #include <vector>
 #ifndef USE_HDF4
-#ifdef __macros_and_parameters_h_
-#ifdef LARGE_INTS
-#undef int
-#endif
-#ifdef CONFIG_BFLOAT_8
-#undef float
-#endif
-#endif
+#include "undef_enzo_macros.h"
 #include <hdf5.h>
-#ifdef __macros_and_parameters_h_
-#ifdef LARGE_INTS
-#define int long_int
-#endif
-#ifdef CONFIG_BFLOAT_8
-#define float double
-#endif
-#endif
+#include "redef_enzo_macros.h"
 #endif
 #include "ProtoSubgrid.h"
 #include "region.h"

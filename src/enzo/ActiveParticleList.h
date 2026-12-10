@@ -12,23 +12,7 @@
 #ifndef __ACTIVE_PARTICLE_LIST_H
 #define __ACTIVE_PARTICLE_LIST_H
 
-#ifdef __macros_and_parameters_h_
-#ifdef LARGE_INTS
-#undef int
-#endif
-#ifdef CONFIG_BFLOAT_8
-#undef float
-#endif
-#endif
 #include <vector>
-#ifdef __macros_and_parameters_h_
-#ifdef LARGE_INTS
-#define int long_int
-#endif
-#ifdef CONFIG_BFLOAT_8
-#define float double
-#endif
-#endif
 
 class ActiveParticleType;
 

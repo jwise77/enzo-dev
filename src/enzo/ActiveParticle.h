@@ -17,16 +17,7 @@
 #ifndef __ACTIVE_PARTICLE_H
 #define __ACTIVE_PARTICLE_H
 
-#ifdef __macros_and_parameters_h_
-#ifdef LARGE_INTS
-#undef int
-#endif
-#ifdef CONFIG_BFLOAT_8
-#undef float
-#endif
-#undef max
-#undef min
-#endif
+#include "undef_enzo_macros.h"
 #include <algorithm>
 #include <iostream>
 #include <map>
@@ -34,16 +25,7 @@
 #include <string.h>
 #include <typeinfo>
 #include <vector>
-#ifdef __macros_and_parameters_h_
-#ifdef LARGE_INTS
-#define int long_int
-#endif
-#ifdef CONFIG_BFLOAT_8
-#define float double
-#endif
-#define max(A,B) ((A) > (B) ? (A) : (B))
-#define min(A,B) ((A) < (B) ? (A) : (B))
-#endif
+#include "redef_enzo_macros.h"
 #include "ErrorExceptions.h"
 #include "TopGridData.h"
 #include "ParticleAttributeHandler.h"
