@@ -29,7 +29,7 @@ class SkeletonGrid : private grid {
 Real ActiveParticleType_Skeleton::OverdensityThreshold = FLOAT_UNDEFINED;
 Real ActiveParticleType_Skeleton::MassEfficiency = FLOAT_UNDEFINED;
 
-int ActiveParticleType_Skeleton::InitializeParticleType() {
+Eint ActiveParticleType_Skeleton::InitializeParticleType() {
 
   // This is here for compatibility with old-style ascii parameter files, where
   // these parameters exist as global variables that are assigned in
@@ -54,13 +54,13 @@ int ActiveParticleType_Skeleton::InitializeParticleType() {
   return SUCCESS;
 }
 
-int ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data)
+Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data)
 {
   // Create a 'friend' grid alias that we can use to access private grid data.
   SkeletonGrid *thisGrid =
     static_cast<SkeletonGrid *>(thisgrid_orig);
 
-  int i, j, k, index, offset_y, offset_z;
+  Eint i, j, k, index, offset_y, offset_z;
 
   Real *density = thisGrid->BaryonField[data.DensNum];
   Real *velx = thisGrid->BaryonField[data.Vel1Num];
@@ -70,7 +70,7 @@ int ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActivePa
 
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
 
-  int GridDimension[3] = {thisGrid->GridDimension[0],
+  Eint GridDimension[3] = {thisGrid->GridDimension[0],
                           thisGrid->GridDimension[1],
                           thisGrid->GridDimension[2]};
 
@@ -146,7 +146,7 @@ int ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActivePa
   return SUCCESS;
 }
 
-int ActiveParticleType_Skeleton::EvaluateFeedback
+Eint ActiveParticleType_Skeleton::EvaluateFeedback
 (grid *thisGrid_orig, ActiveParticleFormationData &data)
 {
   SkeletonGrid *thisGrid =
@@ -159,11 +159,11 @@ int ActiveParticleType_Skeleton::EvaluateFeedback
   FLOAT ystart = thisGrid->CellLeftEdge[1][0];
   FLOAT zstart = thisGrid->CellLeftEdge[2][0];
 
-  int npart = thisGrid->NumberOfActiveParticles;
-  int GridXSize = thisGrid->GridDimension[0];
-  int GridYSize = thisGrid->GridDimension[1];
-  int GridZSize = thisGrid->GridDimension[2];
-  int n,i,j,k;
+  Eint npart = thisGrid->NumberOfActiveParticles;
+  Eint GridXSize = thisGrid->GridDimension[0];
+  Eint GridYSize = thisGrid->GridDimension[1];
+  Eint GridZSize = thisGrid->GridDimension[2];
+  Eint n,i,j,k;
 
   for (n=0; n < npart; n++)
   {
@@ -177,9 +177,9 @@ int ActiveParticleType_Skeleton::EvaluateFeedback
 
 
 
-    i = int((xpos - xstart)/thisGrid->CellWidth[0][0]);
-    j = int((ypos - ystart)/thisGrid->CellWidth[1][0]);
-    k = int((zpos - zstart)/thisGrid->CellWidth[2][0]);
+    i = Eint((xpos - xstart)/thisGrid->CellWidth[0][0]);
+    j = Eint((ypos - ystart)/thisGrid->CellWidth[1][0]);
+    k = Eint((zpos - zstart)/thisGrid->CellWidth[2][0]);
 
     // Check bounds - if star particle is outside of this grid then give a warning and continue
 
@@ -221,8 +221,8 @@ void ActiveParticleType_Skeleton::DescribeSupplementalData(ActiveParticleFormati
 }
 
 
-int ActiveParticleType_Skeleton::SetFlaggingField(LevelHierarchyEntry *LevelArray[],int level,
-    int TopGridDims[], int ActiveParticleID)
+Eint ActiveParticleType_Skeleton::SetFlaggingField(LevelHierarchyEntry *LevelArray[],Eint level,
+    Eint TopGridDims[], Eint ActiveParticleID)
 {
 
   // See AccretingParticle for a nontrivial implementation.
@@ -236,7 +236,7 @@ int ActiveParticleType_Skeleton::SetFlaggingField(LevelHierarchyEntry *LevelArra
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_Skeleton::ResetAcceleration(Real *ActiveParticleAcceleration)
+Eint ActiveParticleType_Skeleton::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }
@@ -245,9 +245,9 @@ int ActiveParticleType_Skeleton::ResetAcceleration(Real *ActiveParticleAccelerat
  * For brute force creation of a particle. Useful for converting from 
  * star objects to active particles.
  */
-int ActiveParticleType_Skeleton::CreateParticle(grid *thisgrid_orig,
+Eint ActiveParticleType_Skeleton::CreateParticle(grid *thisgrid_orig,
 						ActiveParticleFormationData &supp_data,
-						int particle_index)
+						Eint particle_index)
 {
   return SUCCESS;
 } 

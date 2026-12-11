@@ -26,7 +26,7 @@
  
 /* function prototypes */
  
-int grid::ConvertTotalEnergyToGasEnergy()
+Eint grid::ConvertTotalEnergyToGasEnergy()
 {
  
   /* Return if this doesn't concern us. */
@@ -34,7 +34,7 @@ int grid::ConvertTotalEnergyToGasEnergy()
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
  
-  int dim, i, size = 1;
+  Eint dim, i, size = 1;
  
   /* Compute the size of the grid. */
  
@@ -43,7 +43,7 @@ int grid::ConvertTotalEnergyToGasEnergy()
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					 Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("CTETGE: Error in IdentifyPhysicalQuantities.\n");

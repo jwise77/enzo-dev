@@ -47,17 +47,17 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int mbh_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, 
+Eint mbh_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, 
 	      Real *v, Real *w, Real *dt, Real *r, Real *dx, FLOAT *t, 
 	      Real *d1, Real *x1, Real *v1, Real *t1, 
-	      int *nmax, FLOAT *xstart, FLOAT *ystart, 
-	      FLOAT *zstart, int *ibuff, 
-	      int *level, int *np, FLOAT *xp, FLOAT *yp, 
+	      Eint *nmax, FLOAT *xstart, FLOAT *ystart, 
+	      FLOAT *zstart, Eint *ibuff, 
+	      Eint *level, Eint *np, FLOAT *xp, FLOAT *yp, 
 	      FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, 
-	      Real *tcp, Real *tdp, int *type, int *ctype)
+	      Real *tcp, Real *tdp, Eint *type, Eint *ctype)
 {
 
-  int i, j, k, ii, index;
+  Eint i, j, k, ii, index;
   FILE *fptr;
   double dummy_double[3];
   Real dummy_float[3];

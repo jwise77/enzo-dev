@@ -14,10 +14,10 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-int FindSuperSource(PhotonPackageEntry **PP, int &LeafID, int SearchNewTree);
-int FindSuperSourceByPosition(PhotonPackageEntry **PP);
+Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, Eint SearchNewTree);
+Eint FindSuperSourceByPosition(PhotonPackageEntry **PP);
 
-int grid::ReassignSuperSources(void)
+Eint grid::ReassignSuperSources(void)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -28,7 +28,7 @@ int grid::ReassignSuperSources(void)
 
   bool outside = false;
   PhotonPackageEntry *PP;
-  int dim, LeafID;
+  Eint dim, LeafID;
   Real radius2, dx;
   FLOAT OldPosition[MAX_DIMENSION];
 

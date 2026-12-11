@@ -17,7 +17,6 @@
 #ifndef __ACTIVE_PARTICLE_H
 #define __ACTIVE_PARTICLE_H
 
-#include "undef_enzo_macros.h"
 #include <algorithm>
 #include <iostream>
 #include <map>
@@ -25,7 +24,6 @@
 #include <string.h>
 #include <typeinfo>
 #include <vector>
-#include "redef_enzo_macros.h"
 #include "ErrorExceptions.h"
 #include "TopGridData.h"
 #include "ParticleAttributeHandler.h"
@@ -43,10 +41,10 @@ public:
       ActiveParticleFormationData &data);
   void static DestroyData(grid *_grid,
       ActiveParticleFormationData &data);
-  int static WriteDataset(
-      int ndims, hsize_t *dims, const char *name, hid_t group,
+  Eint static WriteDataset(
+      Eint ndims, hsize_t *dims, const char *name, hid_t group,
       hid_t data_type, void *data);
-  int static ReadDataset(int ndims, hsize_t *dims, const char *name, hid_t group,
+  Eint static ReadDataset(Eint ndims, hsize_t *dims, const char *name, hid_t group,
       hid_t data_type, void *read_to);
   void static SetupBaseParticleAttributes(
     std::vector<ParticleAttributeHandler*> &handlers);
@@ -70,17 +68,17 @@ public:
   Real ReturnBirthTime(void) { return BirthTime; };
   Real ReturnDynamicalTime(void) { return DynamicalTime; };
   Real ReturnMetallicity(void) { return Metallicity; };
-  int   ReturnType(void) { return type; };
-  int   ReturnLevel(void) { return level; };
-  int   ReturnGridID(void) { return GridID; };
+  Eint   ReturnType(void) { return type; };
+  Eint   ReturnLevel(void) { return level; };
+  Eint   ReturnGridID(void) { return GridID; };
   grid *ReturnCurrentGrid(void) { return CurrentGrid; };
 
   void  ReduceLevel(void) { level--; };
-  void  ReduceLevel(int x) { level -= x; };
+  void  ReduceLevel(Eint x) { level -= x; };
   void  IncreaseLevel(void) { level++; };
-  void  IncreaseLevel(int x) { level += x; };
-  void  SetLevel(int i) { level = i; };
-  void  SetGridID(int i) { GridID = i; };
+  void  IncreaseLevel(Eint x) { level += x; };
+  void  SetLevel(Eint i) { level = i; };
+  void  SetGridID(Eint i) { GridID = i; };
   void  AssignCurrentGrid(grid *a) { this->CurrentGrid = a; };
   void  AddMass(double dM) { Mass += dM; };
   void  AdjustMassByFactor(double factor) { Mass *= factor; };
@@ -91,7 +89,7 @@ public:
 
   FLOAT *ReturnPosition(void) { return pos; };
   Real *ReturnVelocity(void) { return vel; };
-  Real ReturnMomentum(int dim) { return Mass*vel[dim]; };
+  Real ReturnMomentum(Eint dim) { return Mass*vel[dim]; };
   void   ConvertMassToSolar(void);
   void   Merge(ActiveParticleType *a);
   Real Separation(ActiveParticleType *a);
@@ -99,9 +97,9 @@ public:
   Real RelativeVelocity2(ActiveParticleType *a);
   void  UpdatePositionVelocity(void);
   void  MirrorToParticle(void);
-  void  CopyFromParticle(grid *_grid, int _id, int _level);
-  int   DisableParticle(LevelHierarchyEntry *LevelArray[], int NewProcessorNumber);
-  int   SphereContained(LevelHierarchyEntry *LevelArray[], int level,
+  void  CopyFromParticle(grid *_grid, Eint _id, Eint _level);
+  Eint   DisableParticle(LevelHierarchyEntry *LevelArray[], Eint NewProcessorNumber);
+  Eint   SphereContained(LevelHierarchyEntry *LevelArray[], Eint level,
 			Real Radius);
   void  PrintInfo(void);
   bool  ShouldDelete(void);
@@ -114,7 +112,7 @@ public:
   virtual bool IsARadiationSource(FLOAT Time) { return false; };
   virtual bool Mergable(ActiveParticleType *a);
   virtual ActiveParticleType* clone(void) = 0;
-  virtual int GetEnabledParticleID(int id = -1) {ENZO_FAIL("Not implemented.");};
+  virtual Eint GetEnabledParticleID(Eint id = -1) {ENZO_FAIL("Not implemented.");};
 
 #ifdef TRANSFER
   RadiationSourceEntry* RadiationSourceInitialize(void);
@@ -129,10 +127,10 @@ protected:
   Real DynamicalTime;
   Real Metallicity;
   PINT Identifier;
-  int level;
-  int GridID;
-  int type;
-  int WillDelete;
+  Eint level;
+  Eint GridID;
+  Eint type;
+  Eint WillDelete;
 
 private: /* Cannot be accessed by subclasses! */
 
@@ -167,7 +165,7 @@ struct cmp_ap_number {
 };
 
 template <class ap_class>
-ActiveParticleList<ap_class>::ActiveParticleList(const int inputParticleCount)
+ActiveParticleList<ap_class>::ActiveParticleList(const Eint inputParticleCount)
 {
   this->internalBuffer.reserve(inputParticleCount);
 }
@@ -192,7 +190,7 @@ ActiveParticleList<ap_class>::~ActiveParticleList(void)
 }
 
 template <class ap_class>
-ap_class*& ActiveParticleList<ap_class>::operator[](const int nIndex)
+ap_class*& ActiveParticleList<ap_class>::operator[](const Eint nIndex)
 {
   return this->internalBuffer.at(nIndex);
 }
@@ -225,20 +223,20 @@ void ActiveParticleList<ap_class>::clear(void)
 }
 
 template <class ap_class>
-void ActiveParticleList<ap_class>::erase(int index)
+void ActiveParticleList<ap_class>::erase(Eint index)
 {
   delete this->internalBuffer[index];
   this->internalBuffer.erase(this->internalBuffer.begin() + index);
 }
 
 template <class ap_class>
-void ActiveParticleList<ap_class>::reserve(int size)
+void ActiveParticleList<ap_class>::reserve(Eint size)
 {
   this->internalBuffer.reserve(size);
 }
 
 template <class ap_class>
-void ActiveParticleList<ap_class>::move_to_end(int index)
+void ActiveParticleList<ap_class>::move_to_end(Eint index)
 {
   typename std::vector<ap_class*>::iterator it = 
     this->internalBuffer.begin() + index;
@@ -246,7 +244,7 @@ void ActiveParticleList<ap_class>::move_to_end(int index)
 }
 
 template <class ap_class>
-void ActiveParticleList<ap_class>::mark_for_deletion(int index)
+void ActiveParticleList<ap_class>::mark_for_deletion(Eint index)
 {
   (*this)[index]->WillDelete = 1;
 }
@@ -273,7 +271,7 @@ void ActiveParticleList<ap_class>::delete_marked_particles(void)
 }
 
 template <class ap_class>
-int ActiveParticleList<ap_class>::size(void)
+Eint ActiveParticleList<ap_class>::size(void)
 {
   return this->internalBuffer.size();
 }
@@ -295,7 +293,7 @@ ActiveParticleList<ap_class>& ActiveParticleList<ap_class>::operator=(
 
 template <class ap_class>
 void ActiveParticleList<ap_class>::sort_grid(
-    int first, int last)
+    Eint first, Eint last)
 {
   struct cmp_ap_grid comparator = cmp_ap_grid();
   if (this->size() > 0) {
@@ -308,7 +306,7 @@ void ActiveParticleList<ap_class>::sort_grid(
 
 template <class ap_class>
 void ActiveParticleList<ap_class>::sort_number(
-    int first, int last)
+    Eint first, Eint last)
 {
   struct cmp_ap_number comparator = cmp_ap_number();
   if (this->size() > 0) {
@@ -320,8 +318,8 @@ void ActiveParticleList<ap_class>::sort_number(
 }
 
 struct ActiveParticleFormationData {
-  int NumberOfNewParticles;
-  int MaxNumberOfNewParticles;
+  Eint NumberOfNewParticles;
+  Eint MaxNumberOfNewParticles;
   ActiveParticleList<ActiveParticleType> NewParticles;
   /* This is where all the pointers that normally get passed into
    * formation routines gets placed. Things like fractional h2, dark
@@ -339,19 +337,19 @@ struct ActiveParticleFormationData {
   Real TimeUnits;
   Real VelocityUnits;
   double MassUnits;
-  int DensNum;
-  int Vel1Num;
-  int Vel2Num;
-  int Vel3Num;
-  int TENum;
-  int GENum;
-  int MetalNum;
-  int MetalIaNum;
-  int ColourNum;
-  int GravPotentialNum;
-  int level;
+  Eint DensNum;
+  Eint Vel1Num;
+  Eint Vel2Num;
+  Eint Vel3Num;
+  Eint TENum;
+  Eint GENum;
+  Eint MetalNum;
+  Eint MetalIaNum;
+  Eint ColourNum;
+  Eint GravPotentialNum;
+  Eint level;
   FLOAT CellSize;
-  int GridID;
+  Eint GridID;
 };
 
 const struct ActiveParticleFormationData data_default = {
@@ -406,8 +404,8 @@ const struct ActiveParticleFormationDataFlags flags_default = {
 
 namespace ActiveParticleHelpers {
 
-  template <class APClass> int CalculateElementSize() {
-      static int particle_size = 0;
+  template <class APClass> Eint CalculateElementSize() {
+      static Eint particle_size = 0;
       if (particle_size > 0) return particle_size;
       AttributeVector &handlers = APClass::AttributeHandlers;
       for(AttributeVector::iterator it = handlers.begin();
@@ -417,13 +415,13 @@ namespace ActiveParticleHelpers {
       return particle_size;
   }
 
-  template <class APClass> void Allocate(int Count, char **buffer) {
+  template <class APClass> void Allocate(Eint Count, char **buffer) {
 
       /* This routine is called for each particle type. */
       /* So we need to re-calculate the element and header size for each. */
 
-      int particle_size = CalculateElementSize<APClass>();
-      int header_size = sizeof(int);
+      Eint particle_size = CalculateElementSize<APClass>();
+      Eint header_size = sizeof(Eint);
 
       *buffer = new char[particle_size * Count + header_size];
 
@@ -455,7 +453,7 @@ namespace ActiveParticleHelpers {
   }
 
   template <class APClass> std::vector<void*> GetParticleAttributes(ActiveParticleList<ActiveParticleType>& InList,
-          int ParticleTypeID, int TotalParticles, int Count, const std::string& particle_name) {
+          Eint ParticleTypeID, Eint TotalParticles, Eint Count, const std::string& particle_name) {
 
       // This function allocates and returns the new buffer for particle attributes,
       // and it is the caller's responsibility to free the buffer when it doesn't need it at all.
@@ -476,11 +474,11 @@ namespace ActiveParticleHelpers {
           }
           // allocates memory and get a copy of the attribute's value
           else {
-              int size = Count * (*it)->element_size;
+              Eint size = Count * (*it)->element_size;
               char *buffer = new char [size];
               char *_buffer = buffer; // This is because GetAttribute _shifts_ the pointer after returning
 
-              for (int i = 0; i < TotalParticles; i++) {
+              for (Eint i = 0; i < TotalParticles; i++) {
                   if (InList[i]->GetEnabledParticleID() != ParticleTypeID) {
                       continue;
                   }
@@ -507,11 +505,11 @@ namespace ActiveParticleHelpers {
   }
 
   template <class APClass> void WriteParticles(
-          ActiveParticleList<ActiveParticleType>& InList, int ParticleTypeID,
-          int TotalParticles,
+          ActiveParticleList<ActiveParticleType>& InList, Eint ParticleTypeID,
+          Eint TotalParticles,
           const std::string name, hid_t grid_node)
   {
-      int i, size = 0, Count = 0;
+      Eint i, size = 0, Count = 0;
       char *buffer, *_buffer;
       AttributeVector &handlers = APClass::AttributeHandlers;
       const char *_ap_name = name.c_str();
@@ -529,7 +527,7 @@ namespace ActiveParticleHelpers {
         return;
       }
 
-      int ndims = 1;
+      Eint ndims = 1;
       hsize_t dims[2] = {1, 1};
       //const int NormCount = Count;
 
@@ -572,11 +570,11 @@ namespace ActiveParticleHelpers {
       H5Gclose(node);
   }
 
-  template <class APClass> int ReadParticles(
-      ActiveParticleList<ActiveParticleType> &OutList, int &offset, 
+  template <class APClass> Eint ReadParticles(
+      ActiveParticleList<ActiveParticleType> &OutList, Eint &offset, 
       const std::string name, hid_t grid_node)
   {
-      int i, size = 0;
+      Eint i, size = 0;
       AttributeVector &handlers = APClass::AttributeHandlers;
       const char *_ap_name = name.c_str();
       hid_t node = H5Gopen(grid_node, _ap_name);
@@ -585,14 +583,14 @@ namespace ActiveParticleHelpers {
 	return offset;
       }
       /* We now have a reference to the top level node. */
-      int Count;
+      Eint Count;
       readAttribute(node, HDF5_INT, "Count", &Count, false);
       if(Count == 0) {
         H5Gclose(node);
         return offset;
       }
       char *buffer, *_buffer;
-      int ndims = 1;
+      Eint ndims = 1;
       hsize_t dims[1] = {static_cast<hsize_t>(Count)};
       for (i = 0; i < Count; i++) {
         OutList.insert(*(new APClass()));
@@ -626,11 +624,11 @@ namespace ActiveParticleHelpers {
 
 
 
-  template <class APClass> int FillBuffer(
-          ActiveParticleList<ActiveParticleType> &InList, int InCount, char *buffer_) {
+  template <class APClass> Eint FillBuffer(
+          ActiveParticleList<ActiveParticleType> &InList, Eint InCount, char *buffer_) {
     
-      int i;
-      int size = 0;
+      Eint i;
+      Eint size = 0;
 
       if (buffer_ == NULL) {
           ENZO_FAIL("Buffer not allocated!");
@@ -659,12 +657,12 @@ namespace ActiveParticleHelpers {
   }
 
   template <class APClass> void Unpack(
-          char *buffer_, int offset,
-          ActiveParticleList<ActiveParticleType> &OutList, int OutCount) {
+          char *buffer_, Eint offset,
+          ActiveParticleList<ActiveParticleType> &OutList, Eint OutCount) {
     
       AttributeVector &handlers = APClass::AttributeHandlers;
       APClass *Out;
-      int i;
+      Eint i;
       char *buffer = buffer_;
 
       for (i = 0; i < OutCount; i++) {
@@ -695,8 +693,8 @@ void EnableActiveParticleType(char *active_particle_type_name);
 
 void ActiveParticleFindAll(
     LevelHierarchyEntry *LevelArray[], 
-    int *GlobalNumberOfActiveParticles,
-    int ActiveParticleIDToFind,
+    Eint *GlobalNumberOfActiveParticles,
+    Eint ActiveParticleIDToFind,
     ActiveParticleList<ActiveParticleType>& GlobalList
   );
 
@@ -708,40 +706,40 @@ public:
   ActiveParticleType_info
   (std::string this_name,
    /* These functions hang off the ActiveParticle subclass */
-   int (*evaluate_formation)(grid *thisgrid_orig, ActiveParticleFormationData &data),
+   Eint (*evaluate_formation)(grid *thisgrid_orig, ActiveParticleFormationData &data),
    void (*describe_data)(ActiveParticleFormationDataFlags &flags),
-   int (*initialize)(),
-   int (*feedback)(grid *thisgrid_orig, ActiveParticleFormationData &data),
-   int (*before_evolvelevel)(HierarchyEntry *Grids[], TopGridData *MetaData,
-		  int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-		  int ThisLevel, bool CallEvolvePhotons, 
-		  int TotalStarParticleCountPrevious[],
-		  int ActiveParticleID),
-   int (*after_evolvelevel)(HierarchyEntry *Grids[], TopGridData *MetaData,
-		  int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-		  int ThisLevel, int TotalStarParticleCountPrevious[],
-		  int ActiveParticleID),
-   int (*deposit_mass)(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-				int ThisLevel, int GalaxyParticleID),
-   int (*flagfield)(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[], int ActiveParticleID),
-   void (*allocate_buffer)(int Count, char **buffer),
-   int (*fill_buffer)(ActiveParticleList<ActiveParticleType> &InList_, int InCount, char *buffer),
-   void (*unpack_buffer)(char *buffer, int offset, ActiveParticleList<ActiveParticleType> &Outlist,
-                       int OutCount),
-   int (*element_size)(void),
+   Eint (*initialize)(),
+   Eint (*feedback)(grid *thisgrid_orig, ActiveParticleFormationData &data),
+   Eint (*before_evolvelevel)(HierarchyEntry *Grids[], TopGridData *MetaData,
+		  Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+		  Eint ThisLevel, bool CallEvolvePhotons, 
+		  Eint TotalStarParticleCountPrevious[],
+		  Eint ActiveParticleID),
+   Eint (*after_evolvelevel)(HierarchyEntry *Grids[], TopGridData *MetaData,
+		  Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+		  Eint ThisLevel, Eint TotalStarParticleCountPrevious[],
+		  Eint ActiveParticleID),
+   Eint (*deposit_mass)(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+				Eint ThisLevel, Eint GalaxyParticleID),
+   Eint (*flagfield)(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[], Eint ActiveParticleID),
+   void (*allocate_buffer)(Eint Count, char **buffer),
+   Eint (*fill_buffer)(ActiveParticleList<ActiveParticleType> &InList_, Eint InCount, char *buffer),
+   void (*unpack_buffer)(char *buffer, Eint offset, ActiveParticleList<ActiveParticleType> &Outlist,
+                       Eint OutCount),
+   Eint (*element_size)(void),
    std::vector<hid_t> (*get_particle_attributes_hdf5_datatype)(void),
    std::vector<void*> (*get_particle_attributes)(ActiveParticleList<ActiveParticleType> &particles,
-                                                 int type_id, int total_particles, int count, const std::string& particle_name),
+                                                 Eint type_id, Eint total_particles, Eint count, const std::string& particle_name),
    std::vector<std::string> (*get_particle_attribute_names)(void),
    void (*write_particles)(ActiveParticleList<ActiveParticleType> &particles,
-                         int type_id, int total_particles,
+                         Eint type_id, Eint total_particles,
                          const std::string name, hid_t node),
-   int (*read_particles)(ActiveParticleList<ActiveParticleType> &particles, int &offset, const
+   Eint (*read_particles)(ActiveParticleList<ActiveParticleType> &particles, Eint &offset, const
                          std::string name, hid_t node),
-   int (*reset_acceleration)(Real *ActiveParticleAcceleration),
-   int (create_particle)(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-			 int particle_index),
+   Eint (*reset_acceleration)(Real *ActiveParticleAcceleration),
+   Eint (create_particle)(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
+			 Eint particle_index),
    ActiveParticleType *particle)
    {
     this->InitializeParticleType = initialize;
@@ -768,64 +766,64 @@ public:
     get_active_particle_types()[this_name] = this;
   }
 
-  static int count(){return get_active_particle_types().size();}
-  int GetEnabledParticleID(){return this->MyEnabledParticleID;}
+  static Eint count(){return get_active_particle_types().size();}
+  Eint GetEnabledParticleID(){return this->MyEnabledParticleID;}
   std::string GetEnabledParticleName(){return this->particle_name;}
 
-  int Enable(){
+  Eint Enable(){
     /* 0-indexed */
     this->MyEnabledParticleID = this->TotalEnabledParticleCount++;
     this->particle_instance->GetEnabledParticleID(this->MyEnabledParticleID);
     return this->MyEnabledParticleID;
   }
 
-  int (*InitializeParticleType)(void);
-  int (*EvaluateFormation)(grid *thisgrid_orig, ActiveParticleFormationData &data);
-  int (*EvaluateFeedback)(grid *thisgrid_orig, ActiveParticleFormationData &data);
-  int (*BeforeEvolveLevel)(HierarchyEntry *Grids[], TopGridData *MetaData,
-			   int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-			   int ThisLevel, bool CallEvolvePhotons,
-			   int TotalStarParticleCountPrevious[],
-			   int ActiveParticleID);
-  int (*AfterEvolveLevel)(HierarchyEntry *Grids[], TopGridData *MetaData,
-			  int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-			  int ThisLevel, int TotalStarParticleCountPrevious[],
-			  int ActiveParticleID);
-  int (*DepositMass)(HierarchyEntry *Grids[], TopGridData *MetaData,
-		     int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-		     int ThisLevel, int ActiveParticleID);
-  int (*ResetAcceleration)(Real *ActiveParticleAcceleration);
-  int (*CreateParticle)(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-			int particle_index);
-  int (*SetFlaggingField)(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[], int ActiveParticleID);
+  Eint (*InitializeParticleType)(void);
+  Eint (*EvaluateFormation)(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  Eint (*EvaluateFeedback)(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  Eint (*BeforeEvolveLevel)(HierarchyEntry *Grids[], TopGridData *MetaData,
+			   Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+			   Eint ThisLevel, bool CallEvolvePhotons,
+			   Eint TotalStarParticleCountPrevious[],
+			   Eint ActiveParticleID);
+  Eint (*AfterEvolveLevel)(HierarchyEntry *Grids[], TopGridData *MetaData,
+			  Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+			  Eint ThisLevel, Eint TotalStarParticleCountPrevious[],
+			  Eint ActiveParticleID);
+  Eint (*DepositMass)(HierarchyEntry *Grids[], TopGridData *MetaData,
+		     Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+		     Eint ThisLevel, Eint ActiveParticleID);
+  Eint (*ResetAcceleration)(Real *ActiveParticleAcceleration);
+  Eint (*CreateParticle)(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
+			Eint particle_index);
+  Eint (*SetFlaggingField)(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[], Eint ActiveParticleID);
   void (*DescribeSupplementalData)(ActiveParticleFormationDataFlags &flags);
-  void (*AllocateBuffer)(int Count, char **buffer);
-  void (*UnpackBuffer)(char *buffer, int offset, ActiveParticleList<ActiveParticleType> &Outlist,
-                       int OutCount);
-  int (*FillBuffer)(ActiveParticleList<ActiveParticleType> &InList, int InCount, char *buffer);
-  int (*ReturnElementSize)(void);
+  void (*AllocateBuffer)(Eint Count, char **buffer);
+  void (*UnpackBuffer)(char *buffer, Eint offset, ActiveParticleList<ActiveParticleType> &Outlist,
+                       Eint OutCount);
+  Eint (*FillBuffer)(ActiveParticleList<ActiveParticleType> &InList, Eint InCount, char *buffer);
+  Eint (*ReturnElementSize)(void);
   std::vector<hid_t> (*GetParticleAttributesHDF5DataType)(void);
   std::vector<void*> (*GetParticleAttributes)(ActiveParticleList<ActiveParticleType> &InList,
-                                              int ParticleTypeID, int TotalParticles, int Count,
+                                              Eint ParticleTypeID, Eint TotalParticles, Eint Count,
                                               const std::string& particle_name);
   std::vector<std::string> (*GetParticleAttributeNames)(void);
   void (*WriteParticles)(ActiveParticleList<ActiveParticleType> &InList,
-                       int ParticleTypeID, int TotalParticles,
+                       Eint ParticleTypeID, Eint TotalParticles,
                        const std::string name, hid_t node);
-  int (*ReadParticles)(ActiveParticleList<ActiveParticleType> &OutList, int &offset, const
+  Eint (*ReadParticles)(ActiveParticleList<ActiveParticleType> &OutList, Eint &offset, const
                        std::string name, hid_t node);
   ActiveParticleType* particle_instance;
   std::string particle_name;
 
   // At the moment the communication buffers don't contain a header.
-  int ReturnHeaderSize(void) { return 0; }
+  Eint ReturnHeaderSize(void) { return 0; }
 
 private:
   /* This is distinct from the global as a redundant error-checking
      pattern */
-  static int TotalEnabledParticleCount;
-  int MyEnabledParticleID; /* Defaults to 0 */
-  int *EnabledParticleIDPointer;
+  static Eint TotalEnabledParticleCount;
+  Eint MyEnabledParticleID; /* Defaults to 0 */
+  Eint *EnabledParticleIDPointer;
 
 };
 
@@ -860,8 +858,8 @@ ActiveParticleType_info *register_ptype(std::string name)
 }
 
 #define ENABLED_PARTICLE_ID_ACCESSOR                                   \
-  int GetEnabledParticleID(int myid = -1) {                            \
-    static int ParticleID = -1;                                        \
+  Eint GetEnabledParticleID(Eint myid = -1) {                            \
+    static Eint ParticleID = -1;                                        \
     if (myid >= 0) {                                                   \
       if (ParticleID != -1) ENZO_FAIL("Setting Particle ID Twice!");   \
       ParticleID = myid;                                               \

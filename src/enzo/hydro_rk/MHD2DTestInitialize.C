@@ -27,21 +27,21 @@
 #include "MHD2DTestGlobalData.h"
 #undef DEFINE_STORAGE
 
-int WriteAllData(char *basename, int filenumber,
+Eint WriteAllData(char *basename, Eint filenumber,
 		 HierarchyEntry *TopGrid, TopGridData &MetaData, 
 		 ExternalBoundary *Exterior, FLOAT WriteTime);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, 
+Eint MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, 
 			HierarchyEntry &TopGrid,
-			TopGridData &MetaData, int SetBaryonFields) 
+			TopGridData &MetaData, Eint SetBaryonFields) 
 {
   const char *DensName = "Density";
   const char *TEName   = "TotalEnergy";
@@ -59,12 +59,12 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int level, i;
+  Eint level, i;
 
   /* set default parameters */
 
-  int RefineAtStart   = FALSE;
-  int MHD2DProblemType = 0;
+  Eint RefineAtStart   = FALSE;
+  Eint MHD2DProblemType = 0;
   RampWidth = 0.05;
   LowerDensity = 1.0; UpperDensity = 1.0;
   LowerVelocityX = 0; UpperVelocityX = 0;
@@ -122,7 +122,7 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
   /* set up grid */
   HierarchyEntry *CurrentGrid; // all level 0 grids on this processor first
   CurrentGrid = &TopGrid;
-  int count = 0;
+  Eint count = 0;
   while (CurrentGrid != NULL) {
     enzo::print("count {} {}\n", count++, MyProcessorNumber);
     if (CurrentGrid->GridData->MHD2DTestInitializeGrid(MHD2DProblemType, UseColour,
@@ -146,7 +146,7 @@ int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (int dim = 0; dim < MetaData.TopGridRank; dim++)
+    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	Real(MetaData.TopGridDims[dim]);
   }

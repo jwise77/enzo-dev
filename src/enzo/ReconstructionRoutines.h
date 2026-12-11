@@ -131,7 +131,7 @@ inline Real minmod(Real a, Real b, Real c)
   return 0.25*(sign(a)+sign(b))*fabs((sign(a)+sign(c)))*Min(fabs(a), fabs(b), fabs(c));
 }
 
-inline int same_sign(Real a, Real b, Real c)
+inline Eint same_sign(Real a, Real b, Real c)
 {
   /*
   if (a*b <= 0)
@@ -142,7 +142,7 @@ inline int same_sign(Real a, Real b, Real c)
   return 0.25*(sign(a)+sign(b))*(sign(a)+sign(c));
 }
 
-inline int which_MIN(Real a, Real b, Real c)
+inline Eint which_MIN(Real a, Real b, Real c)
 {
   if (a < b) {
     if (c < a)

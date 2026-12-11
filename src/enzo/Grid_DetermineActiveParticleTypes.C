@@ -25,20 +25,20 @@
 #include "CosmologyParameters.h"
 #include "ActiveParticle.h"
 
-int grid::DetermineActiveParticleTypes(char **ActiveParticleType)
+Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType)
 {
 
 
   bool present = false;
-  int numtypes = 0;
+  Eint numtypes = 0;
   
-  for(int ptype = 0; ptype <=  MAX_ACTIVE_PARTICLE_TYPES; ptype++)
+  for(Eint ptype = 0; ptype <=  MAX_ACTIVE_PARTICLE_TYPES; ptype++)
     {
       present = false;
       switch(ptype) {
 
       case PARTICLE_TYPE_SINGLE_STAR:
-	for(int part = 0; part < NumberOfParticles; part++) {
+	for(Eint part = 0; part < NumberOfParticles; part++) {
 	  if(ParticleType == NULL || ParticleType[part] != ptype)
 	    continue;
 	  if(ParticleType[part] == ptype){
@@ -53,7 +53,7 @@ int grid::DetermineActiveParticleTypes(char **ActiveParticleType)
 	break;
 
       case PARTICLE_TYPE_CLUSTER:
-	for(int part = 0; part < NumberOfParticles; part++) {
+	for(Eint part = 0; part < NumberOfParticles; part++) {
 	   if(ParticleType == NULL || ParticleType[part] != ptype)
 	    continue;
 	  if(ParticleType[part] == ptype) {

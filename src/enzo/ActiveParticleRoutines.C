@@ -42,10 +42,10 @@ class SmartStarGrid : private grid {
   friend class ActiveParticleType_SmartStar;
 };
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 /*******************************
 
    CONSTRUCTORS AND DESTRUCTOR
@@ -54,7 +54,7 @@ int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 ActiveParticleType::ActiveParticleType(void)
 {
-  int dim;
+  Eint dim;
   CurrentGrid = NULL;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     pos[dim] = vel[dim] = 0.0;
@@ -69,7 +69,7 @@ ActiveParticleType::ActiveParticleType(void)
 
 ActiveParticleType::ActiveParticleType(ActiveParticleType* part)
 {
-  int dim;
+  Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = part->pos[dim];
     vel[dim] = part->vel[dim];
@@ -88,7 +88,7 @@ ActiveParticleType::ActiveParticleType(ActiveParticleType* part)
 
 ActiveParticleType::ActiveParticleType(grid *_grid, ActiveParticleFormationData &data)
 {
-  int dim;
+  Eint dim;
   CurrentGrid = _grid;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     pos[dim] = vel[dim] = 0.0;
@@ -117,7 +117,7 @@ ActiveParticleType::~ActiveParticleType(void)
 
 void ActiveParticleType::operator=(ActiveParticleType *a)
 {
-  int dim;
+  Eint dim;
   CurrentGrid = a->CurrentGrid;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = a->pos[dim];
@@ -143,7 +143,7 @@ void ActiveParticleType::operator=(ActiveParticleType *a)
 template<class active_particle_class>
 active_particle_class *ActiveParticleType::copy(void)
 {
-  int i, dim;
+  Eint i, dim;
   active_particle_class *a = new active_particle_class();
   a->CurrentGrid = CurrentGrid;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -176,7 +176,7 @@ void ActiveParticleType::ConvertMassToSolar(void)
 
 void  ActiveParticleType::AdjustVelocity(Real VelocityIncrement[])
 { 
-  int i;
+  Eint i;
   for (i = 0; i<3; i++)
     vel[i] += VelocityIncrement[i];
   return;
@@ -184,7 +184,7 @@ void  ActiveParticleType::AdjustVelocity(Real VelocityIncrement[])
 
 void ActiveParticleType::SetVelocity(Real NewVelocity[])
 {
-  int i;
+  Eint i;
   for (i = 0; i<3; i++)
     vel[i] = NewVelocity[i];
   return;
@@ -192,7 +192,7 @@ void ActiveParticleType::SetVelocity(Real NewVelocity[])
 
 void ActiveParticleType::SetPosition(FLOAT NewPosition[])
 {
-  int i;
+  Eint i;
   for (i = 0; i<3; i++)
     pos[i] = NewPosition[i];
   return;
@@ -200,7 +200,7 @@ void ActiveParticleType::SetPosition(FLOAT NewPosition[])
 
 void ActiveParticleType::SetPositionPeriod(FLOAT period[])
 {
-  int i;
+  Eint i;
   for (i = 0; i<3; i++) {
     pos[i] = fmod(pos[i], period[i]);
     if (pos[i] < 0) {
@@ -216,7 +216,7 @@ void ActiveParticleType::SetPositionPeriod(FLOAT period[])
  */
 void ActiveParticleType::Merge(ActiveParticleType *a)
 {
-  int dim;
+  Eint dim;
   double ratio1, ratio2;
   ratio1 = Mass / (Mass + a->Mass);
   ratio2 = 1.0 - ratio1;
@@ -240,7 +240,7 @@ void ActiveParticleType::Merge(ActiveParticleType *a)
  */
 void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a)
 {
-  int dim;
+  Eint dim;
   double ratio1, ratio2;
 
   ratio1 = Mass / (Mass + a->Mass);
@@ -258,7 +258,7 @@ void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a)
     BirthTime = a->BirthTime;
     oldmass = a->oldmass;
     TimeIndex = a->TimeIndex;
-    for(int i = 0; i < NTIMES; i++)
+    for(Eint i = 0; i < NTIMES; i++)
       {
 	AccretionRateTime[i] = a->AccretionRateTime[i];
 	AccretionRate[i] = a->AccretionRate[i];	
@@ -266,7 +266,7 @@ void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a)
   }
   Mass += a->Mass;
   NotEjectedMass += a->NotEjectedMass;
-  ParticleClass = max(ParticleClass, a->ParticleClass);
+  ParticleClass = enzo::max(ParticleClass, a->ParticleClass);
   return;
 }
 
@@ -290,7 +290,7 @@ bool ActiveParticleType::MergableMBH(ActiveParticleType *a)
  */
 Real ActiveParticleType::Separation2(ActiveParticleType *a)
 {
-  int dim;
+  Eint dim;
   Real dr, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dr = pos[dim] - a->pos[dim];
@@ -307,7 +307,7 @@ Real ActiveParticleType::Separation(ActiveParticleType *a)  { return sqrt(this->
 
 Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a)
 {
-  int dim;
+  Eint dim;
   Real dv, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dv = vel[dim] - a->vel[dim];
@@ -318,8 +318,8 @@ Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a)
 
 void ActiveParticleType::UpdatePositionVelocity(void)
 {
-  int i, dim;
-  int _id = -1;
+  Eint i, dim;
+  Eint _id = -1;
   if (CurrentGrid != NULL && type >= 0) { // on local processor and active
     // Search for particle
     for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
@@ -336,9 +336,9 @@ void ActiveParticleType::UpdatePositionVelocity(void)
   return;
 }
 
-void ActiveParticleType::CopyFromParticle(grid *_grid, int _id, int _level)
+void ActiveParticleType::CopyFromParticle(grid *_grid, Eint _id, Eint _level)
 {
-  int dim;
+  Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = _grid->ParticlePosition[dim][_id];
     vel[dim] = _grid->ParticleVelocity[dim][_id];
@@ -394,7 +394,7 @@ RadiationSourceEntry* ActiveParticleType::RadiationSourceInitialize(void)
   source->RampTime       = 0.0;
   source->Orientation    = NULL;
   source->Position       = new FLOAT[3];
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
     if (this->pos[dim] < DomainLeftEdge[dim])
       source->Position[dim] = this->pos[dim] +
 	DomainRightEdge[dim] - DomainLeftEdge[dim];
@@ -409,7 +409,7 @@ RadiationSourceEntry* ActiveParticleType::RadiationSourceInitialize(void)
 }
 #endif /* TRANSFER */
 
-int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
+Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
 {
 
   if (CurrentGrid == NULL)
@@ -420,7 +420,7 @@ int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
     ENZO_FAIL("SmartStar:AccreteAngularMomentum: 1 or 2 dimension is not implemented! \n");
    }
 
-  int dim, i, j, k, index;
+  Eint dim, i, j, k, index;
   double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
   FLOAT CellVolume = 1, BoxSize = 1, DensityConversion = 1, VelocityConversion = 1;
   FLOAT a = 1, dadt;
@@ -430,7 +430,7 @@ int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
   	   &TimeUnits, &VelocityUnits, time);
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					  Vel3Num, TENum);
 
@@ -450,22 +450,22 @@ int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
 
   /* indices for SS particle */
 
-  i = (int)((pos[0] - CurrentGrid->GetCellLeftEdge(0,0)) / CellWidthTemp);
-  j = (int)((pos[1] - CurrentGrid->GetCellLeftEdge(1,0)) / CellWidthTemp);
-  k = (int)((pos[2] - CurrentGrid->GetCellLeftEdge(2,0)) / CellWidthTemp);
+  i = (Eint)((pos[0] - CurrentGrid->GetCellLeftEdge(0,0)) / CellWidthTemp);
+  j = (Eint)((pos[1] - CurrentGrid->GetCellLeftEdge(1,0)) / CellWidthTemp);
+  k = (Eint)((pos[2] - CurrentGrid->GetCellLeftEdge(2,0)) / CellWidthTemp);
 
   /* Find angular momentum in 27 cells */
 
-  for (int kk = -1; kk <= 1; kk++) {
+  for (Eint kk = -1; kk <= 1; kk++) {
     // relative position
     delz = (CurrentGrid->GetCellLeftEdge(2, k+kk) + 0.5*CurrentGrid->GetCellWidth(2, 0)
 	    - pos[2]) * BoxSize; // in Mpc
 
-    for (int jj = -1; jj <= 1; jj++) {
+    for (Eint jj = -1; jj <= 1; jj++) {
       dely = (CurrentGrid->GetCellLeftEdge(1, j+jj) + 0.5*CurrentGrid->GetCellWidth(1,0) 
 	      - pos[1]) * BoxSize;
 
-      for (int ii = -1; ii <= 1; ii++) {
+      for (Eint ii = -1; ii <= 1; ii++) {
 	delx = (CurrentGrid->GetCellLeftEdge(0, i+ii) + 0.5*CurrentGrid->GetCellWidth(0, 0) 
 		- pos[0]) * BoxSize;
 

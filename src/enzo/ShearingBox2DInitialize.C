@@ -45,14 +45,14 @@
 // 		      float *TemperatureUnits, float *TimeUnits,
 // 		      float *VelocityUnits, EFLOAT Time);
 
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
 
 
-int ShearingBox2DInitialize (FILE *fptr, FILE *Outfptr, 
+Eint ShearingBox2DInitialize (FILE *fptr, FILE *Outfptr, 
 			       HierarchyEntry &TopGrid, TopGridData &MetaData)
 
 {
@@ -84,8 +84,8 @@ int ShearingBox2DInitialize (FILE *fptr, FILE *Outfptr,
   Real ThermalMagneticRatio=400; 
   Real FluctuationAmplitudeFraction=0.1;
   Real ShearingGeometry=2.0;
-  int InitialMagneticFieldConfiguration=0;
-  int RefineAtStart=1;
+  Eint InitialMagneticFieldConfiguration=0;
+  Eint RefineAtStart=1;
 
 
   
@@ -114,14 +114,14 @@ int ShearingBox2DInitialize (FILE *fptr, FILE *Outfptr,
      /* Declare, initialize and fill out the LevelArray. */
 
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+    for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       LevelArray[level] = NULL;
     AddLevel(LevelArray, &TopGrid, 0);
 
     /* Add levels to the maximum depth or until no new levels are created,
        and re-initialize the level after it is created. */
 
-    for (int level = 0; level < MaximumRefinementLevel; level++) {
+    for (Eint level = 0; level < MaximumRefinementLevel; level++) {
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
 	ENZO_FAIL("Error in RebuildHierarchy.\n");
       }
@@ -142,7 +142,7 @@ int ShearingBox2DInitialize (FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] =  (char*) DensName;
   DataLabel[count++] =  (char*) Vel1Name;
   DataLabel[count++] =  (char*) Vel2Name;
@@ -159,7 +159,7 @@ int ShearingBox2DInitialize (FILE *fptr, FILE *Outfptr,
   DataLabel[count++] =  (char*) PhiName;
   }
 
-  for (int i = 0; i < count; i++) {
+  for (Eint i = 0; i < count; i++) {
     DataUnits[i] = NULL;
   }
 

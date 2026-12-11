@@ -53,46 +53,46 @@
 #include "ImplicitProblemABC.h"
 #endif
 
-void my_exit(int status);
+void my_exit(Eint status);
  
 // HDF5 function prototypes
  
 // function prototypes
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
 
 int SysMkdir(const char *startdir, const char *directory);
  
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int WriteDataCubes(HierarchyEntry *TopGrid, int TDdims[], char *gridbasename, int &GridID, FLOAT WriteTime);
-int Group_WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *TopGrid,
-		       char *gridbasename, int &GridID, FLOAT WriteTime, hid_t file_id,
-               int CheckpointDump = FALSE);
-int WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData MetaData, LevelHierarchyEntry *LevelArray[]);
-int WriteMemoryMap(FILE *fptr, HierarchyEntry *TopGrid,
-		   char *gridbasename, int &GridID, FLOAT WriteTime);
-int WriteConfigure(FILE *optr);
-int WriteTaskMap(FILE *fptr, HierarchyEntry *TopGrid,
-		 char *gridbasename, int &GridID, FLOAT WriteTime);
-int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename);
-int WriteStarParticleData(FILE *fptr, TopGridData &MetaData);
-int WriteRadiationData(FILE *fptr);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint WriteDataCubes(HierarchyEntry *TopGrid, Eint TDdims[], char *gridbasename, Eint &GridID, FLOAT WriteTime);
+Eint Group_WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *TopGrid,
+		       char *gridbasename, Eint &GridID, FLOAT WriteTime, hid_t file_id,
+               Eint CheckpointDump = FALSE);
+Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData MetaData, LevelHierarchyEntry *LevelArray[]);
+Eint WriteMemoryMap(FILE *fptr, HierarchyEntry *TopGrid,
+		   char *gridbasename, Eint &GridID, FLOAT WriteTime);
+Eint WriteConfigure(FILE *optr);
+Eint WriteTaskMap(FILE *fptr, HierarchyEntry *TopGrid,
+		 char *gridbasename, Eint &GridID, FLOAT WriteTime);
+Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename);
+Eint WriteStarParticleData(FILE *fptr, TopGridData &MetaData);
+Eint WriteRadiationData(FILE *fptr);
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
 			      HierarchyEntry **NewHierarchyPointer,
-			      FLOAT WriteTime, int CheckpointDump);
+			      FLOAT WriteTime, Eint CheckpointDump);
 void DeleteGridHierarchy(HierarchyEntry *GridEntry);
 void ContinueExecution(void);
-int CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
+Eint CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
  
-int CreateGriddedStarParticleFields(TopGridData &MetaData, HierarchyEntry *TopGrid); 
-int mt_save(char *fname);
+Eint CreateGriddedStarParticleFields(TopGridData &MetaData, HierarchyEntry *TopGrid); 
+Eint mt_save(char *fname);
 
 #ifndef FAST_SIB
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
-                          int level, TopGridData *MetaData,
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                          Eint level, TopGridData *MetaData,
                           ExternalBoundary *Exterior, LevelHierarchyEntry * Level);
 #endif 
 
@@ -119,14 +119,14 @@ extern char LastFileNameWritten[MAX_LINE_LENGTH];
  
  
  
-int Group_WriteAllData(char *basename, int filenumber,
+Eint Group_WriteAllData(char *basename, Eint filenumber,
 		 HierarchyEntry *TopGrid, TopGridData &MetaData,
 		 ExternalBoundary *Exterior, 
 #ifdef TRANSFER
 		 ImplicitProblemABC *ImplicitSolver,
 #endif
 		 FLOAT WriteTime = -1, 
-		 int CheckpointDump = FALSE)
+		 Eint CheckpointDump = FALSE)
 {
 
   TIMER_START("Group_WriteAllData");
@@ -144,9 +144,9 @@ int Group_WriteAllData(char *basename, int filenumber,
   char forcingname[MAX_LINE_LENGTH]; // WS
   char mtname[MAX_LINE_LENGTH];
  
-  int unixresult;
-  int local, global;
-  int ii, pe, nn;
+  Eint unixresult;
+  Eint local, global;
+  Eint ii, pe, nn;
   double twrite0 = 0.0, twrite1 = 0.0;
 
   char pid[MAX_TASK_TAG_SIZE];
@@ -161,9 +161,9 @@ int Group_WriteAllData(char *basename, int filenumber,
   herr_t      h5_status;
   herr_t      h5_error = -1;
  
-  int GridID = 1;
-  int GridJD = 1;
-  int GridKD = 1;
+  Eint GridID = 1;
+  Eint GridJD = 1;
+  Eint GridKD = 1;
  
   /* If this is an interpolated time step, then temporary replace  the time
      in MetaData.  Note:  Modified 6 Feb 2006 to fix interpolated  data outputs. */
@@ -474,8 +474,8 @@ int Group_WriteAllData(char *basename, int filenumber,
     if ( local )
     {
 
-      MPI_Arg mpi_size;
-      MPI_Arg mpi_rank;
+      int mpi_size;
+      int mpi_rank;
 
 #ifdef USE_MPI
       MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
@@ -765,7 +765,7 @@ int Group_WriteAllData(char *basename, int filenumber,
   /* Combine the top level grids into a single grid for output
      (TempTopGrid is the top of an entirely new hierarchy). */
  
-  int level;
+  Eint level;
   HierarchyEntry *TempTopGrid;
   CommunicationCombineGrids(TopGrid, &TempTopGrid, WriteTime, CheckpointDump);
  
@@ -778,7 +778,7 @@ int Group_WriteAllData(char *basename, int filenumber,
       AddLevel(LevelArray, TempTopGrid, 0);
       for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
 	HierarchyEntry **Grids;
-	int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+	Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
 	if (LevelArray[level] != NULL)
 	  SetBoundaryConditions(Grids, NumberOfGrids, level, &MetaData, 
 				Exterior, LevelArray[level]);
@@ -824,7 +824,7 @@ int Group_WriteAllData(char *basename, int filenumber,
     // Write our supplemental (global) data
     FLOAT dtThisLevelCopy[MAX_DEPTH_OF_HIERARCHY];
     FLOAT dtThisLevelSoFarCopy[MAX_DEPTH_OF_HIERARCHY];
-    for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+    for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
         dtThisLevelCopy[level] = dtThisLevel[level];
         dtThisLevelSoFarCopy[level] = dtThisLevelSoFar[level];
     }
@@ -880,7 +880,7 @@ int Group_WriteAllData(char *basename, int filenumber,
     ENZO_FAIL("Error in WriteTaskMap");
 #endif
  
-  int TGdims[3];
+  Eint TGdims[3];
  
   TGdims[0] = MetaData.TopGridDims[0];
   TGdims[1] = MetaData.TopGridDims[1];
@@ -917,8 +917,8 @@ int Group_WriteAllData(char *basename, int filenumber,
     }
     
     // printing order: time, regular star count, MBH id, MBH mass, MBH angular momentum
-    for (int i = 0; i < G_TotalNumberOfStars; i++) { 
-      enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time, NumberOfStarParticles, (int)(MBHParticleIOTemp[i][0]), MBHParticleIOTemp[i][1], (Real)(MBHParticleIOTemp[i][2]), (Real)(MBHParticleIOTemp[i][3]), (Real)(MBHParticleIOTemp[i][4]), MBHParticleIOTemp[i][5]);
+    for (Eint i = 0; i < G_TotalNumberOfStars; i++) { 
+      enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time, NumberOfStarParticles, (Eint)(MBHParticleIOTemp[i][0]), MBHParticleIOTemp[i][1], (Real)(MBHParticleIOTemp[i][2]), (Real)(MBHParticleIOTemp[i][3]), (Real)(MBHParticleIOTemp[i][4]), MBHParticleIOTemp[i][5]);
     }
     
     fclose(MBHfptr);

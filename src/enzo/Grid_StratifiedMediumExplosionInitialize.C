@@ -25,15 +25,15 @@
 #include "phys_constants.h"
 
 // Function prototypes
-int GetUnits (Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 
 // Grid Initializer: all input values are in Enzo internal units
-int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
+Eint grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, Eint PulseType,
 				      Real ExplosionEnergy, FLOAT BubbleCenter[MAX_DIMENSION]) {
 
   if (debug) {
@@ -46,9 +46,9 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
 
   FLOAT x,y,z, r2;
 
-  int i,j,k;
+  Eint i,j,k;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
   Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
   Real VelocityUnits = 1.0, TimeUnits = 1.0;
@@ -115,8 +115,8 @@ int grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, int PulseType,
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) == -1)
     MetalNum = 0;
 
-  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
-  for (int dim = 0; dim<GridRank; dim++) {
+  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  for (Eint dim = 0; dim<GridRank; dim++) {
     GridStart[dim] = 0;
     GridEnd[dim] = GridDimension[dim]-1;
   }

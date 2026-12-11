@@ -30,7 +30,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // This routine reads the external boundary from the provided file pointer
  
@@ -40,21 +40,21 @@ void my_exit(int status);
  
 // function prototypes
  
-int ReadListOfInts(FILE *fptr, int N, int nums[]);
-int ReadListOfFloats(FILE *fptr, int N, Real floats[]);
+Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint ReadListOfFloats(FILE *fptr, Eint N, Real floats[]);
  
-int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
-int WRITE_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
+Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize, Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
+Eint WRITE_BV(Real         *bv_buffer, Eint field, Eint dim, Eint face, Eint slabsize, Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
  
  
  
-int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadData)
+Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint ReadData)
 {
  
-  int size, i;
-  int BoundaryValuePresent[2*MAX_DIMENSION];
-  int MagneticBoundaryValuePresent[2*MAX_DIMENSION];
-  int dim, field, j;
+  Eint size, i;
+  Eint BoundaryValuePresent[2*MAX_DIMENSION];
+  Eint MagneticBoundaryValuePresent[2*MAX_DIMENSION];
+  Eint dim, field, j;
  
   float32 *buffer;
  
@@ -84,17 +84,17 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
   boundary_type *bt_buffer;
   Real *bv_buffer;
 
-  int face;
-  int slabsize;
+  Eint face;
+  Eint slabsize;
 #endif
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
-  int ii = sizeof(float32);
+  Eint ii = sizeof(float32);
  
   switch(ii)
     {
@@ -161,11 +161,11 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
       fscanf(fptr, "MagneticBoundaryValuePresent = ");
       ReadListOfInts( fptr, BoundaryRank*2, MagneticBoundaryValuePresent);
       for(dim=0; dim<3; dim++)
-	for(int i=0;i<2;i++){
+	for(Eint i=0;i<2;i++){
 	  if( MagneticBoundaryValuePresent[2*dim+i] == TRUE ){
 	    ENZO_FAIL("Error You're not reading in the Inflow Conditions.\n  You'd better write the code to write the value to HDF5 files.\n When you do, make sure you change WriteExternalBoundary, too");
 	  } else{
-	    for(int field = 0; field<3; field++){
+	    for(Eint field = 0; field<3; field++){
 	      MagneticBoundaryValue[field][dim][i] = NULL;
 	    }
 	  }
@@ -178,7 +178,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 	dcc march 04.
       */
 
-      int ret = 0;
+      Eint ret = 0;
 
 
     
@@ -379,7 +379,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 	    if (io_log) enzo::print(log_fptr, "H5Dread boundary type: {}\n", h5_status);
 
 	    if( h5_status == h5_error ){	      
-	      for (int k=0;k<size;k++) buffer[k] = BoundaryType[0][dim][i][k];
+	      for (Eint k=0;k<size;k++) buffer[k] = BoundaryType[0][dim][i][k];
 	      enzo::print(stderr, "ExternaBoundary::ReadExternalBoundary Had trouble reading ExternalBoudnary values: field: {}\n", field);
 	      enzo::print(stderr, "Continue and hope for the best.\n");
 	    }
@@ -487,14 +487,14 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
 
 
 #ifdef USE_HDF4
-int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
+Eint ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
 {
 
   /* declarations */
 
-  int Dims[MAX_DIMENSION], index, size, i;
-  int BoundaryValuePresent[2*MAX_DIMENSION];
-  int field, j;
+  Eint Dims[MAX_DIMENSION], index, size, i;
+  Eint BoundaryValuePresent[2*MAX_DIMENSION];
+  Eint field, j;
   intn TempInt2;
   int32 TempIntArray[MAX_DIMENSION];
   float32 *buffer;
@@ -556,7 +556,7 @@ int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
 
     /* loop over faces, reading each */
 
-    for (int dim = 0; dim < BoundaryRank; dim++)
+    for (Eint dim = 0; dim < BoundaryRank; dim++)
       if (BoundaryDimension[dim] > 1) {
 
 	/* calculate size and dims of flux plane */
@@ -569,7 +569,7 @@ int ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
 	    Dims[index++] = BoundaryDimension[i];
 	    size *= BoundaryDimension[i];
 	  }
-	index = max(BoundaryRank-1, 1);   // make index at least 1
+	index = enzo::max(BoundaryRank-1, 1);   // make index at least 1
 
 	/* Read HDF dims */
 

@@ -59,9 +59,9 @@ void DeleteStarList(Star * &Node)
   return;
 }
 
-Star *StarListToArray(Star *Node, int n)
+Star *StarListToArray(Star *Node, Eint n)
 {
-  int count = 0;
+  Eint count = 0;
   Star *result = new Star[n];
   Star *tmp = Node;
   while (tmp != NULL) {
@@ -81,9 +81,9 @@ Star* StarBufferToList(StarBuffer buffer)
   return result;
 }
 
-Star* StarBufferToList(StarBuffer *buffer, int n) 
+Star* StarBufferToList(StarBuffer *buffer, Eint n) 
 {
-  int i;
+  Eint i;
   Star *result = NULL, *NewNode = NULL;
   if (n > 0) {
     NewNode = new Star(buffer, 0);

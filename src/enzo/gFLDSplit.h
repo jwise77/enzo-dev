@@ -70,7 +70,7 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   Eint32 sol_npost;              // num. post-relaxation sweeps
   Eint32 sol_printl;             // print output level
   Eint32 sol_log;                // amount of logging
-  int    Krylov_method;          // flag denoting which outer solver to use:
+  Eint    Krylov_method;          // flag denoting which outer solver to use:
                                  //    0 => PCG
                                  //    1 => BiCGStab (default)
                                  //    2 => GMRES
@@ -78,7 +78,7 @@ class gFLDSplit : public virtual ImplicitProblemABC {
                                  // Note: these INCLUDE Dirichlet zones, even 
                                  //   though those are not included as active 
                                  //   data in the vectors or physics routines.
-  int SolvOff[3];                // offset between HYPRE mesh and active mesh; 
+  Eint SolvOff[3];                // offset between HYPRE mesh and active mesh; 
                                  //   typically 0, but will be 1 for inclusion 
                                  //   of Dirichlet zones in HYPRE grid.
 
@@ -93,24 +93,24 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   Eflt64 *HYPREbuff;             // holds contiguous sections of rhs/sol
 
   // HYPRE solver diagnostics
-  int totIters;                  // total MG iterations for solves
+  Eint totIters;                  // total MG iterations for solves
 
   // General problem grid information
   bool OnBdry[3][2]; // denotes if proc owns piece of boundary
-  int rank;          // Rank of self-gravity problem
-  int layout[3];     // number of procs in each dim (1-based)
-  int location[3];   // location of this proc in each dim (0-based)
-  int NBors[3][2];   // process IDs of L/R neighbors in each dim
-  int LocDims[3];    // implicit problem local dims (no ghost or bdry cells)
-  int ArrDims[3];    // local array sizes (includes ghost and bdry cells)
-  int GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
-  int GlobDims[3];   // implicit problem global dimensions (active cells only)
+  Eint rank;          // Rank of self-gravity problem
+  Eint layout[3];     // number of procs in each dim (1-based)
+  Eint location[3];   // location of this proc in each dim (0-based)
+  Eint NBors[3][2];   // process IDs of L/R neighbors in each dim
+  Eint LocDims[3];    // implicit problem local dims (no ghost or bdry cells)
+  Eint ArrDims[3];    // local array sizes (includes ghost and bdry cells)
+  Eint GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
+  Eint GlobDims[3];   // implicit problem global dimensions (active cells only)
   Real dx[3];             // mesh size in each dimension
   Real EdgeVals[3][2];    // L/R edges of this proc's subdomain
   Real *BdryVals[3][2];   // boundary values for radiation BCs
 
   // time-stepping related data
-  int initial_guess;   // parameter for setting the initial guess:
+  Eint initial_guess;   // parameter for setting the initial guess:
   Real initdt;        // initial radiation time step size
   Real maxdt;         // maximum radiation/chemistry/heating time step size
   Real mindt;         // minimum radiation/chemistry/heating time step size
@@ -132,8 +132,8 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   EnzoVector *extsrc;  // temporary vector holding external forcing sources
   
   // problem defining data
-  int Nchem;           // number of chemical species (non-negative integer)
-  int Model;           // model choice:
+  Eint Nchem;           // number of chemical species (non-negative integer)
+  Eint Model;           // model choice:
                        //    1 => case B HII recombination rates
                        //    4 => isothermal, case B HII recombination
                        //   10 => LTE couplings (ZEUS), constant opacity
@@ -178,7 +178,7 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   Real hnu0_HI;            // HI ionization threshold (eV)
   Real hnu0_HeI;           // HeI ionization threshold (eV)
   Real hnu0_HeII;          // HeII ionization threshold (eV)
-  int ESpectrum;            // integer flag determining spectrum choice, 
+  Eint ESpectrum;            // integer flag determining spectrum choice, 
                             // negative values imply monochromatic SED
                             //   1 -> 1e5 black body spectrum
                             //   0 -> simple power law spectrum
@@ -207,25 +207,25 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   Real *OpacityE;                 // Energy mean opacity
 
   // private computation routines
-  int EnforceBoundary(EnzoVector *u);
-  int ComputeTemperature(Real *Temperature, EnzoVector *u);
-  int SetupSystem(Eflt64 *matentries, Eflt64 *rhsentries, Real *rhsnorm, 
+  Eint EnforceBoundary(EnzoVector *u);
+  Eint ComputeTemperature(Real *Temperature, EnzoVector *u);
+  Eint SetupSystem(Eflt64 *matentries, Eflt64 *rhsentries, Real *rhsnorm, 
 		  Real *Eg0, Real *Eg, Real *OpacityE, Real *Temp, 
 		  Real *Temp0, Real *eta);
-  int Opacity(Real *OpacityE, Real *time, EnzoVector *u);
-  int RadiationSource(Real *Egsrc, Real *time);
-  int GasEnergySource(Real *ecsrc, Real *time);
-  int ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time);
+  Eint Opacity(Real *OpacityE, Real *time, EnzoVector *u);
+  Eint RadiationSource(Real *Egsrc, Real *time);
+  Eint GasEnergySource(Real *ecsrc, Real *time);
+  Eint ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time);
   Real RadiationSpectrum(Real nu);
-  Real CrossSections(Real nu, int species);
-  int ComputeRadiationIntegrals();
-  int AnalyticInitGuess(EnzoVector *u, Real dt);
-  int AnalyticChemistry(EnzoVector *u0, EnzoVector *u, EnzoVector *src, Real dt);
-  int FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, Real *phHeI, 
+  Real CrossSections(Real nu, Eint species);
+  Eint ComputeRadiationIntegrals();
+  Eint AnalyticInitGuess(EnzoVector *u, Real dt);
+  Eint AnalyticChemistry(EnzoVector *u0, EnzoVector *u, EnzoVector *src, Real dt);
+  Eint FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, Real *phHeI, 
 		Real *phHeII, Real *PhotoGamma, Real *dissH2I);
-  int RadStep(HierarchyEntry *ThisGrid, int eta_set);
-  int ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur);
-  int ChemBounds(HierarchyEntry *ThisGrid);
+  Eint RadStep(HierarchyEntry *ThisGrid, Eint eta_set);
+  Eint ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur);
+  Eint ChemBounds(HierarchyEntry *ThisGrid);
   
 
  public:
@@ -234,7 +234,7 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   //    0->periodic
   //    1->dirichlet
   //    2->neumann
-  int BdryType[3][2];
+  Eint BdryType[3][2];
 
   ///////////////////////////////////////
   // FLD-Specific Routines
@@ -246,26 +246,26 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   ~gFLDSplit();
 
   // Problem Initializer
-  int Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
+  Eint Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
   
   // Problem Evolver
-  int Evolve(HierarchyEntry *ThisGrid, Real deltat);
+  Eint Evolve(HierarchyEntry *ThisGrid, Real deltat);
   
   // Write module parameters to file
-  int WriteParameters(FILE *fptr);
+  Eint WriteParameters(FILE *fptr);
 
   // Problem debug (for output upon failure)
-  int Dump(EnzoVector *ucur);
+  Eint Dump(EnzoVector *ucur);
   
   // Problem Boundary Condition setup (called once or at each time step, 
   //    must be called for each locally-owned external face separately)
-  int SetupBoundary(int Dimension, int Face, int BdryConst, Real *BdryData);
+  Eint SetupBoundary(Eint Dimension, Eint Face, Eint BdryConst, Real *BdryData);
 
   // Fill in initial guess for time-evolved solution
-  int InitialGuess(EnzoVector *uvec);
+  Eint InitialGuess(EnzoVector *uvec);
   
   // Return the maximum rad-hydro time step size
-  Real ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag);
+  Real ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint flag);
 
 };
 

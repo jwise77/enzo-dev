@@ -64,7 +64,7 @@
 #include "Grid.h"
 #include "EnzoArray.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 struct field_map{
   field_type field;
@@ -72,7 +72,7 @@ struct field_map{
   // 0 for float
   // 1 for FLOAT
   // 2 for int
-  int data_type;
+  Eint data_type;
 };
 
 // This looks psychotic, but it's probably the 
@@ -123,7 +123,7 @@ field_type get_field_id(const char *field_name){
   
   // loops over list above
   // if the field isn't found, returns -1
-  int i;
+  Eint i;
   field_type field_id = -1;
   
   for(i = 0; i < FieldUndefined; i++){
@@ -152,7 +152,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(const char *field_name){
   return this->CreateFieldArrayFloat(field_id);
 }
 
-EnzoArray<int> *grid::CreateFieldArrayInt(const char *field_name){
+EnzoArray<Eint> *grid::CreateFieldArrayInt(const char *field_name){
 
   field_type field_id = get_field_id(field_name);
 
@@ -168,7 +168,7 @@ EnzoArray<bool> *grid::CreateFieldArrayBool(const char *field_name){
 
 EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field){
 
-  int i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<Real> *array = NULL;
   FLOAT cell_width[] = {0, 0, 0};
   field_type field_index;
@@ -342,7 +342,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field){
 
 EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(field_type field){
   
-  int i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<FLOAT> *array = NULL;
   //  float cell_width[] = {0, 0, 0};
   
@@ -371,10 +371,10 @@ EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(field_type field){
   return array;
 }
 
-EnzoArray<int> *grid::CreateFieldArrayInt(field_type field){
+EnzoArray<Eint> *grid::CreateFieldArrayInt(field_type field){
 
-  int i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
-  EnzoArray<int> *array = NULL;
+  Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  EnzoArray<Eint> *array = NULL;
   FLOAT cell_width[] = {0, 0, 0};
   
   for(i = 0; i < this->GridRank; i++){
@@ -389,14 +389,14 @@ EnzoArray<int> *grid::CreateFieldArrayInt(field_type field){
       sindex[0] = 0;
       eindex[0] = this->NumberOfParticles - 1;
       
-      array = new EnzoArray<int>(1, dims, sindex, eindex);
+      array = new EnzoArray<Eint>(1, dims, sindex, eindex);
       array->Array = this->ParticleType;      
     }
     break;
 
   case gFlaggingField:
     if(this->FlaggingField){
-      array = new EnzoArray<int>(this->GridRank,
+      array = new EnzoArray<Eint>(this->GridRank,
 			   this->GridDimension,
 			   this->GridStartIndex,
 			   this->GridEndIndex,
@@ -414,7 +414,7 @@ EnzoArray<int> *grid::CreateFieldArrayInt(field_type field){
 
 EnzoArray<PINT> *grid::CreateFieldArrayPINT(field_type field){
 
-  int i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<PINT> *array = NULL;
   
   for(i = 0; i < this->GridRank; i++){
@@ -440,7 +440,7 @@ EnzoArray<PINT> *grid::CreateFieldArrayPINT(field_type field){
 
 EnzoArray<bool> *grid::CreateFieldArrayBool(field_type field){
 
-  int i;
+  Eint i;
   EnzoArray<bool> *array = NULL;
   
   for(i = 0; i < this->GridRank; i++){

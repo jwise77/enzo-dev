@@ -22,7 +22,7 @@
 
 void RecursivelySetParticleCount(HierarchyEntry *GridPoint, PINT *Count);
  
-int TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
+Eint TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
 				    TopGridData *MetaData)
 {
 
@@ -40,7 +40,7 @@ int TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
 
 
   char line[MAX_LINE_LENGTH];
-  int dim;
+  Eint dim;
  
   // Set default values for parameters
  
@@ -95,7 +95,7 @@ int TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
   }
   // Get the global particle count
  
-  int LocalNumberOfParticles;
+  Eint LocalNumberOfParticles;
  
   Temp = TopGrid;
   while (Temp != NULL) {
@@ -136,10 +136,10 @@ int TracerParticlesAddToRestart_DoIt(char * filename, HierarchyEntry *TopGrid,
 // 3.5) invert array dimensions
 // 4.) create dataspace, set
 // 5.) close file,space,set.
-void WriteSingleCube(Real * array, int Dims[], char* string, int dNum, int gNum, char * label){
+void WriteSingleCube(Real * array, Eint Dims[], char* string, Eint dNum, Eint gNum, char * label){
   
   hid_t       file_id, dataset_id, dataspace_id, float_type_id;
-  int FieldRankOut = 3;
+  Eint FieldRankOut = 3;
   hsize_t     DimsInv[FieldRankOut];
   
   char filename[64];
@@ -148,7 +148,7 @@ void WriteSingleCube(Real * array, int Dims[], char* string, int dNum, int gNum,
   enzo::print(stderr, "GPFS WriteCube: {} {} [{},{},{}]\n", string, filename, Dims[0], Dims[1], Dims[2]);
   
 #define floatdcc double  
-  int jj = sizeof(floatdcc);
+  Eint jj = sizeof(floatdcc);
   switch(jj)
     {
     case 0:
@@ -174,7 +174,7 @@ void WriteSingleCube(Real * array, int Dims[], char* string, int dNum, int gNum,
       enzo::print(stderr, "ERROR IN ERROR: ignore previous warning.  Opening hdf5 file.\n");
       file_id = H5Fopen(filename, H5F_ACC_RDWR, H5P_DEFAULT);
   }
-  for(int moo=0;moo<FieldRankOut;moo++)
+  for(Eint moo=0;moo<FieldRankOut;moo++)
     DimsInv[moo]=Dims[FieldRankOut-moo-1];
   
   

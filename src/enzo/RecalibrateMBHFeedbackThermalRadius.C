@@ -35,19 +35,19 @@
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-					int level, Real &Radius, 
+Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
+					Eint level, Real &Radius, 
 					double &EjectaDensity, double &EjectaMetalDensity,
 					double &EjectaThermalEnergy)
 {
 
   Real AvgVelocity[MAX_DIMENSION], MassEnclosed = 0, Metallicity = 0, ColdGasMass = 0;
   Real OneOverRSquaredSum, initialRadius; 
-  int l, dim, FirstLoop = TRUE, MBHFeedbackThermalRadiusTooSmall;
+  Eint l, dim, FirstLoop = TRUE, MBHFeedbackThermalRadiusTooSmall;
   LevelHierarchyEntry *Temp, *Temp2;
   FLOAT Time;
 
@@ -69,7 +69,7 @@ int RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *L
 
   /* Get cell width */
 
-  int Rank, Dims[MAX_DIMENSION];
+  Eint Rank, Dims[MAX_DIMENSION];
   Real CellWidth;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   LevelArray[level]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);

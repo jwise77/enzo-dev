@@ -20,10 +20,10 @@
  
 // function prototypes
  
-int CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a);
+Eint CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a);
 
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt)
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt)
 {
  
   /* Error check. */

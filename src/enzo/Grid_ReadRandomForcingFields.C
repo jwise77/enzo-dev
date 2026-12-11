@@ -33,7 +33,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
@@ -41,16 +41,16 @@ void my_exit(int status);
  
 // function prototypes
  
-int ReadListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadListOfInts(FILE *fptr, int N, int nums[]);
+Eint ReadListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
  
-int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
+Eint grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
 {
  
-  int i, j, k, dim, size, active_size;
+  Eint i, j, k, dim, size, active_size;
   char name[MAX_LINE_LENGTH];
  
-  int ActiveDim[MAX_DIMENSION];
+  Eint ActiveDim[MAX_DIMENSION];
   
   fpos_t position; 
   FILE *log_fptr;
@@ -66,13 +66,13 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
  
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
  
-  int ii = sizeof(float32);
+  Eint ii = sizeof(float32);
  
   switch(ii)
   {
@@ -90,7 +90,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
  
   }
  
-  int jj = sizeof(FLOAT);
+  Eint jj = sizeof(FLOAT);
  
   switch(jj)
   {
@@ -114,7 +114,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
      read velocity fields only (as RandomForcingFields).
      Do not modify the existing current BaryonFields and grid class data. */
 
-  int MinNumberOfFields = GridRank + 1;
+  Eint MinNumberOfFields = GridRank + 1;
   if( EquationOfState == 0 ) MinNumberOfFields++;
   if (NumberOfBaryonFields < MinNumberOfFields) {
     enzo::print(stderr, "Error: No.  Baryon Fields ({}) => Nothing to Force. Right?.\n", NumberOfBaryonFields);
@@ -178,12 +178,12 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
  
     /* Find fields: density, total energy, velocity1-3. */
  
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
                                          Vel3Num, TENum) == FAIL) {
       ENZO_FAIL("GRRFF: Error in IdentifyPhysicalQuantities.\n");
     }
-    int vel = Vel1Num;
+    Eint vel = Vel1Num;
     enzo::print("RandomForcing: Fields {} {} {} {} {} \n", DensNum, TENum, Vel1Num, Vel2Num, Vel3Num);
  
  
@@ -207,7 +207,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
  
     for (dim = 0; dim < GridRank; dim++) {
       OutDims[GridRank-dim-1] = ActiveDim[dim];
-      if (io_log) enzo::print(log_fptr, "Outdims {}\n", (int) OutDims[GridRank-dim-1]);
+      if (io_log) enzo::print(log_fptr, "Outdims {}\n", (Eint) OutDims[GridRank-dim-1]);
     }
  
     /* allocate temporary space */

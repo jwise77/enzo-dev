@@ -24,10 +24,10 @@
  
  
  
-int grid::ClearParticleAccelerations()
+Eint grid::ClearParticleAccelerations()
 {
  
-  int i, dim;
+  Eint i, dim;
  
   if (NumberOfParticles > 0)
  

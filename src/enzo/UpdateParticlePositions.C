@@ -22,7 +22,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
  
-int UpdateParticlePositions(grid *Grid)
+Eint UpdateParticlePositions(grid *Grid)
 {
 
   Real dt = Grid->ReturnTimeStep();

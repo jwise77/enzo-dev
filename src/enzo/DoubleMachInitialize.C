@@ -32,7 +32,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
  
-int DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			 TopGridData &MetaData, ExternalBoundary &Exterior)
 {
   const char *DensName = "Density";
@@ -44,7 +44,7 @@ int DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
  
   char line[MAX_LINE_LENGTH];
-  int  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
+  Eint  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
        SubgridDims[MAX_DIMENSION] = {0};
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
  

@@ -24,7 +24,7 @@
 
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
 
-int grid::DeletePhotonPackages(int DeleteHeadPointer) {
+Eint grid::DeletePhotonPackages(Eint DeleteHeadPointer) {
 
   PhotonPackageEntry *PP;
 

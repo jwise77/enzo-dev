@@ -26,7 +26,7 @@
 #include "Grid.h"
  
  
-int grid::CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[],
+Eint grid::CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[],
 				   Real MeanVelocity[], Real DMVelocity[],
 				   FLOAT CenterOfMass[], FLOAT DMCofM[])
 {
@@ -40,7 +40,7 @@ int grid::CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[],
  
   Real mass, TotalMass = 0;
   FLOAT xpos, ypos, zpos;
-  int dim, i, j, k, index;
+  Eint dim, i, j, k, index;
  
   /* Set a.m. to zero. */
  
@@ -61,7 +61,7 @@ int grid::CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[],
  
     /* Find fields: density, total energy, velocity1-3. */
  
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					 Vel3Num, TENum) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -84,7 +84,7 @@ int grid::CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[],
  
 	  /* Get Velocity (average to cell-center for Zeus). */
  
-	  int mult = 1;
+	  Eint mult = 1;
 	  for (dim = 0; dim < GridRank; dim++) {
 	    vel[dim] = BaryonField[Vel1Num+dim][index];
 	    if (HydroMethod == Zeus_Hydro)

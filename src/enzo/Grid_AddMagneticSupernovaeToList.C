@@ -27,14 +27,14 @@
 #include "Grid.h"
 #include "hydro_rk/SuperNova.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
              Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 void mt_init(unsigned_int seed);
 unsigned_long_int mt_random();
 
-int grid::AddMagneticSupernovaeToList()
+Eint grid::AddMagneticSupernovaeToList()
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
@@ -79,7 +79,7 @@ int grid::AddMagneticSupernovaeToList()
   // Converting energy from ergs to internal units 
   sn_energy = MagneticSupernovaEnergy / (MassUnits*VelocityUnits*VelocityUnits);
 
-  for (int star_id = 0;  star_id < this->NumberOfParticles; star_id++){
+  for (Eint star_id = 0;  star_id < this->NumberOfParticles; star_id++){
     if (this->ParticleType[star_id] == PARTICLE_TYPE_STAR){
 
       star_birthtime = this->ParticleAttribute[0][star_id];

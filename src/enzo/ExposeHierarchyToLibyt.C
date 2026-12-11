@@ -34,12 +34,12 @@
 
 #ifdef USE_LIBYT
 
-int ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, 
-               int &GridID, int &LocalGridID, FLOAT WriteTime, int ParentID,
-               int level, yt_grid *GridInfoArray)
+Eint ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, 
+               Eint &GridID, Eint &LocalGridID, FLOAT WriteTime, Eint ParentID,
+               Eint level, yt_grid *GridInfoArray)
 {
 
-  int OriginalID;
+  Eint OriginalID;
 
   /* Write out header info for this grid */
 

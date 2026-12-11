@@ -19,7 +19,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::FindMinimumParticleMass(Real &min_mass, int level)
+Eint grid::FindMinimumParticleMass(Real &min_mass, Eint level)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -33,20 +33,20 @@ int grid::FindMinimumParticleMass(Real &min_mass, int level)
 
   const Real threshold = 1e-10;
 
-  int i;
+  Eint i;
   Real MassFactor = pow(8.0, -level);
 
   if (NumberOfParticleAttributes == 0) {
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER && 
 	  ParticleMass[i] > threshold)
-	min_mass = min(min_mass, MassFactor*ParticleMass[i]);
+	min_mass = enzo::min(min_mass, MassFactor*ParticleMass[i]);
   } else {
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER &&
 	  ParticleAttribute[0][i] <= 0.0 &&
 	  ParticleMass[i] > threshold)
-	min_mass = min(min_mass, MassFactor*ParticleMass[i]);
+	min_mass = enzo::min(min_mass, MassFactor*ParticleMass[i]);
   }
 
   return SUCCESS;

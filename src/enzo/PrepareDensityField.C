@@ -47,58 +47,58 @@
 
 /* function prototypes */
  
-int DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
+Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
 
-int CommunicationBufferPurge(void);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationBufferPurge(void);
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 
-int ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-               int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-               int level);
+Eint ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
+               Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+               Eint level);
  
-int PrepareGravitatingMassField1(HierarchyEntry *Grid);
+Eint PrepareGravitatingMassField1(HierarchyEntry *Grid);
 #ifdef FAST_SIB
-int PrepareGravitatingMassField2a(HierarchyEntry *Grid, int grid1,
+Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, Eint grid1,
 				 SiblingGridList SiblingList[],
-				 TopGridData *MetaData, int level,
+				 TopGridData *MetaData, Eint level,
 				 FLOAT When);
 #else
-int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
-				 LevelHierarchyEntry *LevelArray[], int level,
+Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
+				 LevelHierarchyEntry *LevelArray[], Eint level,
 				 FLOAT When);
 #endif
 
-int PrepareGravitatingMassField2b(HierarchyEntry *Grid, int level);
+Eint PrepareGravitatingMassField2b(HierarchyEntry *Grid, Eint level);
  
 #ifdef FAST_SIB
-int ComputePotentialFieldLevelZero(TopGridData *MetaData,
+Eint ComputePotentialFieldLevelZero(TopGridData *MetaData,
 				   SiblingGridList SiblingList[],
-				   HierarchyEntry *Grids[], int NumberOfGrids);
+				   HierarchyEntry *Grids[], Eint NumberOfGrids);
 #else
-int ComputePotentialFieldLevelZero(TopGridData *MetaData,
-				   HierarchyEntry *Grids[], int NumberOfGrids);
+Eint ComputePotentialFieldLevelZero(TopGridData *MetaData,
+				   HierarchyEntry *Grids[], Eint NumberOfGrids);
 #endif
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
  
  
  
-extern int CopyPotentialFieldAverage;
+extern Eint CopyPotentialFieldAverage;
  
 #define GRIDS_PER_LOOP 100000
 
  
 
 #ifdef FAST_SIB
-int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
-			int level, TopGridData *MetaData, FLOAT When,SiblingGridList **SiblingGridListStorage)
+Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
+			Eint level, TopGridData *MetaData, FLOAT When,SiblingGridList **SiblingGridListStorage)
 #else   // !FAST_SIB
-int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
-			int level, TopGridData *MetaData, FLOAT When)
+Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
+			Eint level, TopGridData *MetaData, FLOAT When)
 #endif  // end FAST_SIB
 {
 
@@ -107,7 +107,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
  
   LCAPERF_START("PrepareDensityField");
 
-  int grid1, grid2, StartGrid, EndGrid;
+  Eint grid1, grid2, StartGrid, EndGrid;
  
   /* Set the time for evaluation of the fields, etc. */
  
@@ -117,13 +117,13 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   /* If level is above MaximumGravityRefinementLevel, then just
      update the gravity at the MaximumGravityRefinementLevel. */
  
-  int reallevel = level;
-  level = min(level, MaximumGravityRefinementLevel);
+  Eint reallevel = level;
+  level = enzo::min(level, MaximumGravityRefinementLevel);
  
   /* Create an array (Grids) of all the grids. */
  
   HierarchyEntry **Grids;
-  int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+  Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
   SiblingGridList *SiblingList = SiblingGridListStorage[level];
 
   /************************************************************************/
@@ -141,7 +141,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   TIME_MSG("Depositing particle mass field");
   LCAPERF_START("DepositParticleMassField");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-    EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+    EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* First, generate the receive calls. */
 
@@ -190,7 +190,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   TIME_MSG("PrepareGravitatingMassField1");
   LCAPERF_START("PrepareGravitatingMassField1");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-    EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+    EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* ----- section 1 ---- */
     /* First, generate the receive calls. */
@@ -226,7 +226,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   TIME_MSG("PrepareGravitatingMassField2");
   LCAPERF_START("PrepareGravitatingMassField2a");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-    EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+    EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* ----- section 2 ---- */
     /* First, generate the receive calls. */
@@ -280,7 +280,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   /************************************************************************/
   LCAPERF_START("PrepareGravitatingMassField2b");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-    EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+    EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* ----- section 2 ---- */
     /* First, generate the receive calls. */
@@ -314,7 +314,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   TIME_MSG("CopyOverlappingMassField");
   LCAPERF_START("CopyOverlappingMassField");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-    EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+    EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
     CommunicationReceiveIndex = 0;
@@ -403,7 +403,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   /************************************************************************/
   /* Compute a first iteration of the potential and share BV's. */
  
-  int iterate;
+  Eint iterate;
   if (level > 0) {
     LCAPERF_START("SolveForPotential");
     TIMER_START("SolveForPotential");
@@ -429,7 +429,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
       TIME_MSG("CopyPotentialField");
       for (StartGrid = 0; StartGrid < NumberOfGrids; 
 	   StartGrid += GRIDS_PER_LOOP) {
-	EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+	EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
   
 #ifdef BITWISE_IDENTICALITY
 	CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
@@ -545,7 +545,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[],
  
     if (!CopyGravPotential) {
  
-      int Dummy, GridCount;
+      Eint Dummy, GridCount;
       LevelHierarchyEntry *Temp, *LastTemp;
       HierarchyEntry *Temp3;
       LevelHierarchyEntry *FirstTemp = LevelArray[reallevel];

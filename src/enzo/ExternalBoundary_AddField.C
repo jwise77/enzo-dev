@@ -27,17 +27,17 @@
 
 /* function prototypes */
 
-int READ_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, 
-	    int BoundaryDimension[], int BoundaryRank, int Nfields);
-int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, 
-	     int BoundaryDimension[], int BoundaryRank, int NumberOfBaryonFields);
+Eint READ_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize, 
+	    Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
+Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize, 
+	     Eint BoundaryDimension[], Eint BoundaryRank, Eint NumberOfBaryonFields);
 
-int ExternalBoundary::AddField(int FieldType)
+Eint ExternalBoundary::AddField(Eint FieldType)
 {
 
-  int i, j, dim, ifield, size;
+  Eint i, j, dim, ifield, size;
 #ifdef OOC_BOUNDARY
-  int slabsize;
+  Eint slabsize;
   boundary_type *bt_buffer0, *bt_buffer1;
 #endif
 

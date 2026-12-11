@@ -25,9 +25,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior)
+Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior)
 {
-  int dim, field;
+  Eint dim, field;
  
   /* Return if this doesn't concern us. */
  
@@ -83,7 +83,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior)
 
   /* Compute offset from corner of domain. */
  
-  int GridOffset[MAX_DIMENSION];
+  Eint GridOffset[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     if (dim < GridRank)
       GridOffset[dim] = nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/

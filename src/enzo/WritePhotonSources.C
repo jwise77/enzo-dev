@@ -13,12 +13,12 @@
 #include "RadiationSource.h"
 #include "TopGridData.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 
-int WritePhotonSources(FILE *fptr, FLOAT CurrentTime)
+Eint WritePhotonSources(FILE *fptr, FLOAT CurrentTime)
 {
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
@@ -30,7 +30,7 @@ int WritePhotonSources(FILE *fptr, FLOAT CurrentTime)
   }
 
   RadiationSourceEntry *RS = GlobalRadiationSources->NextSource;
-  int i, nSources = 0;
+  Eint i, nSources = 0;
 
   while (RS != NULL) {
     nSources++;

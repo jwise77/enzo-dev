@@ -31,9 +31,9 @@
  
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int FindField(int f, int farray[], int n);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
@@ -41,18 +41,18 @@ extern "C" void FORTRAN_NAME(calc_tdust_3d)(
 	Real *d, Real *de, Real *HI, Real *HII, 
 	Real *HeI, Real *HeII, Real *HeIII,
 	Real *HM, Real *H2I, Real *H2II, 
-	int *in, int *jn, int *kn, 
-	int *nratec, int *iexpand,
-	int *ispecies, int *idim,
-	int *is, int *js, int *ks, 
-	int *ie, int *je, int *ke, 
+	Eint *in, Eint *jn, Eint *kn, 
+	Eint *nratec, Eint *iexpand,
+	Eint *ispecies, Eint *idim,
+	Eint *is, Eint *js, Eint *ks, 
+	Eint *ie, Eint *je, Eint *ke, 
 	Real *aye, Real *temstart, Real *temend,
 	Real *gasgra,
 	Real *utem, Real *uxyz, Real *uaye,
 	Real *urho, Real *utim,
 	Real *gas_temp, Real *dust_temp);
 
-int grid::ComputeDustTemperatureField(Real *temperature, Real *dust_temperature)
+Eint grid::ComputeDustTemperatureField(Real *temperature, Real *dust_temperature)
 {
   /* Return if this doesn't concern us. */
  
@@ -64,8 +64,8 @@ int grid::ComputeDustTemperatureField(Real *temperature, Real *dust_temperature)
     ENZO_FAIL("Dust temperature calculation requires MultiSpecies > 0.\n");
   }
 
-  int DensNum = 0;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint DensNum = 0;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
       HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
   /* Find Density, if possible. */

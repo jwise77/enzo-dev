@@ -27,11 +27,11 @@
 
 #define GINDEX(i1,i2,i3) (((i3)*GravitatingMassFieldDimension[1]+(i2))*GravitatingMassFieldDimension[0]+(i1))
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
        	      Real *TemperatureUnits, Real *TimeUnits,
        	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::AddExternalPotentialField(Real *potential)
+Eint grid::AddExternalPotentialField(Real *potential)
 {
 
   /* Return if this grid is not on this processor. */
@@ -41,7 +41,7 @@ int grid::AddExternalPotentialField(Real *potential)
 
   /* declarations */
 
-  int i, j, k;
+  Eint i, j, k;
   double CircularVelocity, xpos = 0.0, ypos = 0.0, zpos = 0.0;
   double rsquared, zsquared, rcore;
   double ExternalPotential = 0.0;
@@ -105,11 +105,11 @@ int grid::AddExternalPotentialField(Real *potential)
 	     Duplicate to acceleration version in Grid_ComputeAccelerationFieldExternal 
 	     but useful for testing  */
 	    
-	  rcore = max(0.1*CellWidth[0][0], ExternalGravityRadius)*LengthUnits;
+	  rcore = enzo::max(0.1*CellWidth[0][0], ExternalGravityRadius)*LengthUnits;
 	  
 	  rsquared = (xpos*xpos + ypos*ypos + zpos*zpos)*LengthUnits*LengthUnits;
 	  double GM = ExternalGravityConstant*LengthUnits*pow(VelocityUnits,2);
-	  ExternalPotential = -1.0*GM/max(rcore, sqrt(rsquared));
+	  ExternalPotential = -1.0*GM/enzo::max(rcore, sqrt(rsquared));
 
 	}
 

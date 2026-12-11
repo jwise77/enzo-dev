@@ -29,10 +29,10 @@
  
  
  
-int SetParameterDefaults(parmstruct *Parameters)
+Eint SetParameterDefaults(parmstruct *Parameters)
 {
  
-  int dim;
+  Eint dim;
  
   char ppos_name[] = "ParticlePositions";
   char pvel_name[] = "ParticleVelocities";

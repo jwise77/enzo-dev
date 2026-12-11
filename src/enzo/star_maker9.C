@@ -50,31 +50,31 @@
 #define USE
 
 /* function prototypes */
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
-int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, 
+Eint star_maker9(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Real *ge, 
 		Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz,
 		Real *dt, Real *r, Real *dx, FLOAT *t, 
-		Real *z, int *procnum, Real *d1, Real *x1, Real *v1, 
-		Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, 
-		FLOAT *zstart, int *ibuff, int *imethod, int *idual,
-		Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, 
+		Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, 
+		Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, 
+		FLOAT *zstart, Eint *ibuff, Eint *imethod, Eint *idual,
+		Real *massthresh, Eint *level, Eint *np, FLOAT *xp, FLOAT *yp, 
 		FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, 
 		Real *tcp, Real *tdp, Real *dm, 
-		int *type, int *npold, FLOAT *xpold, 
+		Eint *type, Eint *npold, FLOAT *xpold, 
 		FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, 
 		Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, Real *dmold,
 		Real *nx_jet, Real *ny_jet, Real *nz_jet,
-		int *typeold, PINT *idold, int *ctype, Real *jlrefine, 
-		Real *temp, Real *gamma, Real *mu, int *nproc, int *nstar)
+		Eint *typeold, PINT *idold, Eint *ctype, Real *jlrefine, 
+		Real *temp, Real *gamma, Real *mu, Eint *nproc, Eint *nstar)
 {
 
-  int i, j, k, index, ii, n, cc, nsinks;
-  int           xo, yo, zo;
+  Eint i, j, k, index, ii, n, cc, nsinks;
+  Eint           xo, yo, zo;
 #define MAX_SUPERCELL_NUMBER 1000
   Real densthresh, ugrid, vgrid, wgrid;
   double	jeansthresh = 0.0, jlsquared = 0.0, dx2, dist2, total_density, nearestdx2;
@@ -101,7 +101,7 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
   /* Look for existing sink particles */
 
   nsinks = 0;
-  int *sink_index = new int[50000];
+  Eint *sink_index = new Eint[50000];
   for (n = 0; n < *npold; n++) {
     if (typeold[n] == *ctype) {
       sink_index[nsinks++] = n;

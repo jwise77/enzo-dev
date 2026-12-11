@@ -12,18 +12,18 @@
 #include "CosmologyParameters.h"
 #include "hydro_rk/EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl)
+Eint grid::PoissonSolverTestInitializeGrid(Eint TestType, Real GeometryControl)
 {
   /* declarations */
 
-  int i, j, k, B1, B2, B3, phip_num = 0;
+  Eint i, j, k, B1, B2, B3, phip_num = 0;
 
-  int TE, IE = 0;
+  Eint TE, IE = 0;
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
   FieldType[NumberOfBaryonFields++] = Velocity1;
@@ -56,7 +56,7 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl)
   this->AllocateGrids();
 
 
-  int p,n=0;
+  Eint p,n=0;
   double x,y,z, magnitude;
 
   Real sized[3]={(Real)(DomainRightEdge[0]-DomainLeftEdge[0]),
@@ -153,7 +153,7 @@ int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl)
 	    //float Bx0= 5.0;
 
 	    /* Compute position */
-	    int igrid = GetIndex(i,j,k);
+	    Eint igrid = GetIndex(i,j,k);
 
 	    x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
 	    y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];

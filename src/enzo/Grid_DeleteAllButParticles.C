@@ -27,7 +27,7 @@
 void grid::DeleteAllButParticles()
 {
  
-  int i;
+  Eint i;
  
   //  this->DeleteParticles();
  

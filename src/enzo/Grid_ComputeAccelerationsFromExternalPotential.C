@@ -26,21 +26,21 @@
 
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1, 
-			    Real *dest2, Real *dest3, int *ndim, int *iflag,
-                           int *sdim1, int *sdim2, int *sdim3, int *ddim1, 
-			    int *ddim2, int *ddim3, 
-                           int *start1, int *start2, int *start3, 
+			    Real *dest2, Real *dest3, Eint *ndim, Eint *iflag,
+                           Eint *sdim1, Eint *sdim2, Eint *sdim3, Eint *ddim1, 
+			    Eint *ddim2, Eint *ddim3, 
+                           Eint *start1, Eint *start2, Eint *start3, 
 			    Real *delx, Real *dely, Real *delz);
 
 extern "C" void FORTRAN_NAME(cic_interp)(FLOAT *posx, FLOAT *posy, 
-			FLOAT *posz, int *ndim, int *npositions, 
+			FLOAT *posz, Eint *ndim, Eint *npositions, 
                         Real *sumfield, Real *field, FLOAT *leftedge, 
-                        int *dim1, int *dim2, int *dim3, FLOAT *cellsize);
+                        Eint *dim1, Eint *dim2, Eint *dim3, FLOAT *cellsize);
 
 
-int grid::ComputeAccelerationsFromExternalPotential(int DifferenceType, 
+Eint grid::ComputeAccelerationsFromExternalPotential(Eint DifferenceType, 
 						    Real *ExternalPotential, 
 						    Real *Field[])
 {
@@ -51,7 +51,7 @@ int grid::ComputeAccelerationsFromExternalPotential(int DifferenceType,
     return SUCCESS;
 
 
- int DiffFlag = 1, size = 1, i, dim, Offset[MAX_DIMENSION] = {0,0,0};
+ Eint DiffFlag = 1, size = 1, i, dim, Offset[MAX_DIMENSION] = {0,0,0};
   Real CellSize[MAX_DIMENSION] = {1,1,1};
 
   if (DifferenceType == PARTICLES || DifferenceType == ZEUS_GRIDS)

@@ -34,23 +34,23 @@
 #ifdef SPLINE
  
 extern "C" void FORTRAN_NAME(int_spline)(
-                                      Real *source, Real *dest, int *ndim,
-				      int *sdim1, int *sdim2, int *sdim3,
-				      int *ddim1, int *ddim2, int *ddim3,
-				      int *start1, int *start2, int *start3,
-				      int *refine1, int *refine2, int *refine3,
+                                      Real *source, Real *dest, Eint *ndim,
+				      Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				      Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				      Eint *start1, Eint *start2, Eint *start3,
+				      Eint *refine1, Eint *refine2, Eint *refine3,
 				      Real *temp1, Real *temp2);
 #else /* SPLINE */
  
-extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, int *ndim,
-				      int *sdim1, int *sdim2, int *sdim3,
-				      int *ddim1, int *ddim2, int *ddim3,
-				      int *start1, int *start2, int *start3,
-				      int *refine1, int *refine2,int *refine3);
+extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, Eint *ndim,
+				      Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				      Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				      Eint *start1, Eint *start2, Eint *start3,
+				      Eint *refine1, Eint *refine2,Eint *refine3);
 #endif /* SPLINE */
  
  
-int grid::PreparePotentialField(grid *ParentGrid)
+Eint grid::PreparePotentialField(grid *ParentGrid)
 {
  
   if (ParentGrid == NULL)
@@ -68,7 +68,7 @@ int grid::PreparePotentialField(grid *ParentGrid)
  
   /* Allocate space for potential field. */
  
-  int dim, size = 1;
+  Eint dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GravitatingMassFieldDimension[dim];
 
@@ -84,7 +84,7 @@ int grid::PreparePotentialField(grid *ParentGrid)
  
   /* Declarations. */
  
-  int ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION],
+  Eint ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION],
       ParentTempDim[MAX_DIMENSION], Refinement[MAX_DIMENSION],
       ParentDim[MAX_DIMENSION];
  
@@ -152,9 +152,9 @@ int grid::PreparePotentialField(grid *ParentGrid)
  
 #ifdef SPLINE
  
-  int size1 = GravitatingMassFieldDimension[0] *
+  Eint size1 = GravitatingMassFieldDimension[0] *
               (GravitatingMassFieldDimension[1]/Refinement[1] + 2);
-  int size2 = GravitatingMassFieldDimension[0] *
+  Eint size2 = GravitatingMassFieldDimension[0] *
               GravitatingMassFieldDimension[1] *
               (GravitatingMassFieldDimension[2]/Refinement[2] + 2);
   Real *Temp1 = new Real[size1];
@@ -187,16 +187,16 @@ int grid::PreparePotentialField(grid *ParentGrid)
 #endif /* SPLINE */
  
 #ifdef POTENTIALDEBUGOUTPUT
-  for (int i=0;i<GridDimension[0]+6; i++) {
-    int igrid = GRIDINDEX_NOGHOST(i,(6+GridDimension[0])/2,(6+GridDimension[0])/2);
-    int igrid2 =  ( 18 * (*(ParentDim+1)) + 18 ) * (*ParentDim)+i;
+  for (Eint i=0;i<GridDimension[0]+6; i++) {
+    Eint igrid = GRIDINDEX_NOGHOST(i,(6+GridDimension[0])/2,(6+GridDimension[0])/2);
+    Eint igrid2 =  ( 18 * (*(ParentDim+1)) + 18 ) * (*ParentDim)+i;
     enzo::print("i: {} \tParent {:g}  \t Sub {:g}\n", i, ParentGrid->PotentialField[igrid2], PotentialField[igrid]);
   }
 
   Real maxPot=-1e30, minPot=1e30;    
-  for (int i=0;i<size; i++) {
-    maxPot = max(maxPot,PotentialField[i]);
-    minPot = min(minPot,PotentialField[i]);
+  for (Eint i=0;i<size; i++) {
+    maxPot = enzo::max(maxPot,PotentialField[i]);
+    minPot = enzo::min(minPot,PotentialField[i]);
   }
   if (debug1) enzo::print("PreparePotential: Potential minimum: {:g} \t maximum: {:g}\n", minPot, maxPot);
 #endif

@@ -24,13 +24,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 template <typename T>
-int grid::multA(T *input, T *output, int *MatrixStartIndex, int *MatrixEndIndex )
+Eint grid::multA(T *input, T *output, Eint *MatrixStartIndex, Eint *MatrixEndIndex )
 {
 
-  int diff[3];
+  Eint diff[3];
   diff[0] = 1;
   diff[1] = (GridRank > 1) ? GridDimension[0] : 0;
   diff[2] = (GridRank > 2) ? GridDimension[0]*GridDimension[1] : 0;
@@ -43,10 +43,10 @@ int grid::multA(T *input, T *output, int *MatrixStartIndex, int *MatrixEndIndex 
   FLOAT dx_inv2[3]={dx_inv[0]*dx_inv[0], dx_inv[1]*dx_inv[1], dx_inv[2]*dx_inv[2]};
   
 
-  int igrid;
-  for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-    for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-      for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+  Eint igrid;
+  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
+    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
+      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 
 	igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
@@ -75,10 +75,10 @@ int grid::multA(T *input, T *output, int *MatrixStartIndex, int *MatrixEndIndex 
 }
 
 template <typename T>
-int grid::multA2(T* input,T* output,  int *MatrixStartIndex, int *MatrixEndIndex)
+Eint grid::multA2(T* input,T* output,  Eint *MatrixStartIndex, Eint *MatrixEndIndex)
 {
   
-  int diff[3];
+  Eint diff[3];
   diff[0] = 1;
   diff[1] = (GridRank > 1) ? GridDimension[0] : 0;
   diff[2] = (GridRank > 2) ? GridDimension[0]*GridDimension[1] : 0;
@@ -89,10 +89,10 @@ int grid::multA2(T* input,T* output,  int *MatrixStartIndex, int *MatrixEndIndex
   dx_inv[2] = (GridRank > 2) ? 1.0 / CellWidth[2][0] : 0.0;
   FLOAT dx_inv2[3]={(FLOAT)(dx_inv[0]*dx_inv[0]/4.0), (FLOAT)(dx_inv[1]*dx_inv[1]/4.0), (FLOAT)(dx_inv[2]*dx_inv[2]/4.0)};
 
-  int igrid;
-  for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-    for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-      for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+  Eint igrid;
+  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
+    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
+      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 
 	igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 	
@@ -121,13 +121,13 @@ int grid::multA2(T* input,T* output,  int *MatrixStartIndex, int *MatrixEndIndex
 }
 
 template <typename T>
-T grid::dot(T *a, T *b, int size)
+T grid::dot(T *a, T *b, Eint size)
 {
  
   T output = 0.0;
 
   
-  for (int igrid = 0; igrid < size; igrid++) 
+  for (Eint igrid = 0; igrid < size; igrid++) 
     output += a[igrid] * b[igrid]; 
     
     
@@ -135,15 +135,15 @@ T grid::dot(T *a, T *b, int size)
 }
 
 template <typename T>
-int grid::setDirichletBC(T* x, int* MatrixStartIndex, int *MatrixEndIndex) {
-  int ijk[3]={0,0,0}; 
+Eint grid::setDirichletBC(T* x, Eint* MatrixStartIndex, Eint *MatrixEndIndex) {
+  Eint ijk[3]={0,0,0}; 
 
 
 
   for (ijk[2] = 0; ijk[2] < GridDimension[2]; ijk[2]=ijk[2]+1) 
     for (ijk[1] = 0; ijk[1] < GridDimension[1]; ijk[1]=ijk[1]+1) 
       for (ijk[0] = 0; ijk[0] < GridDimension[0]; ijk[0]=ijk[0]+1)
-	for (int i=0; i<3; i++)
+	for (Eint i=0; i<3; i++)
 	  if (ijk[i]<MatrixStartIndex[i] || ijk[i]> MatrixEndIndex[i])
 	    x[ijk[0] + (ijk[1] + ijk[2] * GridDimension[1]) * GridDimension[0]]=0.0;
        
@@ -153,9 +153,9 @@ int grid::setDirichletBC(T* x, int* MatrixStartIndex, int *MatrixEndIndex) {
 }
 
 template <typename T>
-int grid::setNeumannBC(T* x,  int* MatrixStartIndex, int *MatrixEndIndex, int type)
+Eint grid::setNeumannBC(T* x,  Eint* MatrixStartIndex, Eint *MatrixEndIndex, Eint type)
 {
-  int ijk[3]={0,0,0}; int index;
+  Eint ijk[3]={0,0,0}; Eint index;
 
   
 
@@ -271,19 +271,19 @@ int grid::setNeumannBC(T* x,  int* MatrixStartIndex, int *MatrixEndIndex, int ty
   
 }
 
-int grid::PoissonSolverCGA(int difftype, double *divB_p) 
+Eint grid::PoissonSolverCGA(Eint difftype, double *divB_p) 
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++) {
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 
-  int igrid;
+  Eint igrid;
   double threshold = PoissonApproximationThreshold;
 
  
@@ -294,7 +294,7 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
   double *p     = new double[size];
  
 
-  for (int i = 0; i < size; i++) {
+  for (Eint i = 0; i < size; i++) {
     x[i]     = 0.0;
     Ax[i]    = 0.0;
     r_old[i] = 0.0;
@@ -304,19 +304,19 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
 
   //Solve on the complete grid, only change the cleaning step so different boundaries
 
-  int MatrixStartIndex[3]={ GridStartIndex[0],  GridStartIndex[1],  GridStartIndex[2]};
-  int MatrixEndIndex[3]={ GridEndIndex[0],  GridEndIndex[1],  GridEndIndex[2]};
+  Eint MatrixStartIndex[3]={ GridStartIndex[0],  GridStartIndex[1],  GridStartIndex[2]};
+  Eint MatrixEndIndex[3]={ GridEndIndex[0],  GridEndIndex[1],  GridEndIndex[2]};
 
   /* Copy only the active part of BaryonField[Phi_pNum] to x so x 
      has zero values in the ghost cells. This will simplify the 
      matrix multiplication significantly. */
 
-  int Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields);
+  Eint Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields);
 
  
-    for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-      for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-	for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+    for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
+      for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
+	for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 	  igrid =  i + (j + k * GridDimension[1]) * GridDimension[0];
 	  x[igrid] = BaryonField[Phi_pNum][igrid];
 	}}}
@@ -340,17 +340,17 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
  
   /* r = divB_p - Ax */
 
-  for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
-    for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
-      for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
+    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
+      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 	igrid =  i + (j + k * GridDimension[1]) * GridDimension[0]; 
 	r_old[igrid] = divB_p[igrid] - Ax[igrid];	 
       }
 
 
-  for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
-    for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
-      for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
+    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
+      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 	igrid =  i + (j + k * GridDimension[1]) * GridDimension[0]; 
 	p[igrid] = r_old[igrid];
       }
@@ -373,7 +373,7 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
     return SUCCESS;
   }
 
-  int counter = 0;
+  Eint counter = 0;
   while (!converge && counter < size){
 
     if (PoissonBoundaryType==Dirichlet){
@@ -399,9 +399,9 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
     /* x = x + a * p */
 
   
-    for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
-      for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
-	for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+    for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
+      for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
+	for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 	  igrid =  i + (j + k * GridDimension[1]) * GridDimension[0]; 
 	  x[igrid] += a * p[igrid];}
    
@@ -410,9 +410,9 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
     /* r_new = r - a * Ap */
 
     
-    for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
-      for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
-	for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+    for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
+      for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
+	for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 	  igrid =  i + (j + k * GridDimension[1]) * GridDimension[0]; 
 	  r_new[igrid] = r_old[igrid] - a * Ap[igrid];}
 
@@ -423,9 +423,9 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
     
     /* p = r_new + g*p */
 
-    for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
-      for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
-	for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+    for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
+      for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
+	for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 	  igrid =  i + (j + k * GridDimension[1]) * GridDimension[0]; 
 	  p[igrid] = r_new[igrid] + g * p[igrid]; 
 	}
@@ -433,9 +433,9 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
     /* r = r_new */
 
    
-    for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
-      for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
-	for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+    for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) 
+      for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) 
+	for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
 	  igrid =  i + (j + k * GridDimension[1]) * GridDimension[0]; 
 	  r_old[igrid] = r_new[igrid];}
 
@@ -475,7 +475,7 @@ int grid::PoissonSolverCGA(int difftype, double *divB_p)
   }
     
   
-  for (int igrid = 0; igrid < size; igrid++) 
+  for (Eint igrid = 0; igrid < size; igrid++) 
     BaryonField[Phi_pNum][igrid] = x[igrid];
   
   

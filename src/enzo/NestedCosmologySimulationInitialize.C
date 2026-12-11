@@ -44,12 +44,12 @@
 
 // Function prototypes
  
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
-int CommunicationBroadcastValue(PINT *Value, int BroadcastProcessor);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint CommunicationBroadcastValue(PINT *Value, Eint BroadcastProcessor);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
@@ -72,7 +72,7 @@ static char *CosmologySimulationParticleVelocityNames[MAX_DIMENSION];
 static char *CosmologySimulationParticlePositionNames[MAX_DIMENSION];
 static char *CosmologySimulationParticleDisplacementNames[MAX_DIMENSION];
  
-static int   CosmologySimulationSubgridsAreStatic    = TRUE;
+static Eint   CosmologySimulationSubgridsAreStatic    = TRUE;
  
 static Real CosmologySimulationInitialFractionHII   = 1.2e-5;
 static Real CosmologySimulationInitialFractionHeII  = 1.0e-14;
@@ -82,25 +82,25 @@ static Real CosmologySimulationInitialFractionH2I   = 2.0e-20;
 static Real CosmologySimulationInitialFractionH2II  = 3.0e-14;
 static Real CosmologySimulationInitialFractionMetal = 1.0e-10;
 static Real CosmologySimulationInitialFractionMetalIa = 1.0e-12;
-static int   CosmologySimulationUseMetallicityField  = FALSE;
+static Eint   CosmologySimulationUseMetallicityField  = FALSE;
  
-static int CosmologySimulationManuallySetParticleMassRatio = FALSE;
+static Eint CosmologySimulationManuallySetParticleMassRatio = FALSE;
 static Real CosmologySimulationManualParticleMassRatio = 1.0;
 
-static int   CosmologySimulationCalculatePositions   = FALSE; 
+static Eint   CosmologySimulationCalculatePositions   = FALSE; 
 
 static Real CosmologySimulationInitialUniformBField[MAX_DIMENSION];  // in proper Gauss
 
 #define MAX_INITIAL_GRIDS 10
  
-static  int   CosmologySimulationGridDimension[MAX_INITIAL_GRIDS][MAX_DIMENSION];
-static  int   CosmologySimulationGridLevel[MAX_INITIAL_GRIDS];
+static  Eint   CosmologySimulationGridDimension[MAX_INITIAL_GRIDS][MAX_DIMENSION];
+static  Eint   CosmologySimulationGridLevel[MAX_INITIAL_GRIDS];
 static  FLOAT CosmologySimulationGridLeftEdge[MAX_INITIAL_GRIDS][MAX_DIMENSION];
 static  FLOAT CosmologySimulationGridRightEdge[MAX_INITIAL_GRIDS][MAX_DIMENSION];
  
-extern int MustCollectParticlesToLevelZero; 
+extern Eint MustCollectParticlesToLevelZero; 
  
-int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
+Eint NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
 			       		HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -143,7 +143,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
   // Declarations
  
   char line[MAX_LINE_LENGTH];
-  int i, j, dim, gridnum, ret, SubgridsAreStatic, region;
+  Eint i, j, dim, gridnum, ret, SubgridsAreStatic, region;
   HierarchyEntry *Subgrid;
  
   char *DensityName = NULL, *TotalEnergyName = NULL, *GasEnergyName = NULL,
@@ -334,7 +334,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
   PressureUnits = DensityUnits * VelocityUnits*VelocityUnits;
   MagneticUnits = sqrt(PressureUnits*4.0*pi);
 
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
     if (CosmologySimulationInitialUniformBField[dim] != 0.0 && HydroMethod != 4 && HydroMethod != 6)
         ENZO_FAIL("UniformBField requested with a non-MHD solver. Please use one of the MHD solvers");
     CosmologySimulationInitialUniformBField[dim] /= MagneticUnits;
@@ -360,7 +360,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
  
     // Find where to put this new grid
  
-    int ParentGrid = INT_UNDEFINED;
+    Eint ParentGrid = INT_UNDEFINED;
  
     for (i = 0; i < gridnum; i++)
       if (CosmologySimulationGridLevel[i] ==
@@ -588,7 +588,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
  
     // Initialize the grid by reading in (no) data
  
-    int TotalRefinement = nint(POW(FLOAT(RefineBy),
+    Eint TotalRefinement = nint(POW(FLOAT(RefineBy),
 				   CosmologySimulationGridLevel[gridnum]));
  
     if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -816,7 +816,7 @@ int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
     enzo::print(Outfptr, "CosmologySimulationUseMetallicityField  = {}\n\n", CosmologySimulationUseMetallicityField);
 
     Real CSBField[MAX_DIMENSION];  // in proper Gauss
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) 
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) 
       CSBField[dim] = CosmologySimulationInitialUniformBField[dim] * MagneticUnits;
     enzo::print(Outfptr, "CosmologySimulationInitialUniformBField = ");
     WriteListOfFloats(Outfptr, 3, CSBField);
@@ -838,12 +838,12 @@ void NestedRecursivelySetParticleCount(HierarchyEntry *GridPoint, PINT *Count);
 // Used in case of ParallelRootGridIO.
  
  
-int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
+Eint NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
 				          TopGridData &MetaData)
 {
  
  
-  int dim, gridnum = 0;
+  Eint dim, gridnum = 0;
 
   HierarchyEntry *CurrentGrid;
   HierarchyEntry *Temp;
@@ -965,12 +965,12 @@ int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
     // If there is a subgrid, use CosmologySimulationSubgridsAreStatic,
     // otherwise just set to false
  
-    int SubgridsAreStatic = (CurrentGrid->NextGridNextLevel == NULL) ?
+    Eint SubgridsAreStatic = (CurrentGrid->NextGridNextLevel == NULL) ?
       FALSE : CosmologySimulationSubgridsAreStatic;
  
     // Call grid initializer.  Use TotalRefinement = -1 to flag real read
  
-    int TotalRefinement = -1;
+    Eint TotalRefinement = -1;
  
     // Loop over all grids on this level
  
@@ -1059,7 +1059,7 @@ int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
  
   // Get the global particle count
  
-  int LocalNumberOfParticles;;
+  Eint LocalNumberOfParticles;;
   ParticleCount = 0;
  
   CurrentGrid = TopGrid;
@@ -1118,7 +1118,7 @@ int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
      particles back to one processor! */
 
   bool match;
-  int level, Rank, TempDims[MAX_DIMENSION];
+  Eint level, Rank, TempDims[MAX_DIMENSION];
   FLOAT GridCenter[MAX_DIMENSION];
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   LevelHierarchyEntry *CArray, *PArray;

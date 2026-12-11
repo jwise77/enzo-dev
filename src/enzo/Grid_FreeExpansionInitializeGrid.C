@@ -24,7 +24,7 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int grid::FreeExpansionInitializeGrid(int FreeExpansionFullBox,
+Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox,
 				      Real FreeExpansionDensity,
 				      double FreeExpansionEnergy,
 				      Real FreeExpansionMaxVelocity,
@@ -40,14 +40,14 @@ int grid::FreeExpansionInitializeGrid(int FreeExpansionFullBox,
   const Real DensitySlope = 9.0;  // density decreases as (v/vcore)^n
 				   // outside the core.
 
-  int i, j, k, dim, index;
+  Eint i, j, k, dim, index;
   Real delx, dely, delz, r2, radius, router2, speed,
     density = FreeExpansionDensity;
   FLOAT Center[] = {0,0,0};
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 			     Vel3Num, TENum);
 
@@ -106,7 +106,7 @@ int grid::FreeExpansionInitializeGrid(int FreeExpansionFullBox,
 	      POW(speed/v_core, DensitySlope) / DensityUnits;
 	  else
 	    density = FreeExpansionDensity;
-	  density = max(density, FreeExpansionDensity);
+	  density = enzo::max(density, FreeExpansionDensity);
 
 	  BaryonField[DensNum][index] = density;
 	  BaryonField[Vel1Num][index] = speed * delx / radius;

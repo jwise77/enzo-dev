@@ -40,7 +40,7 @@
 #include "ActiveParticle.h"
 #include "CommunicationUtilities.h"
 #include "SortCompareFunctions.h"
-void my_exit(int status);
+void my_exit(Eint status);
 
 #define NO_DEBUG_AP
  
@@ -48,30 +48,30 @@ void my_exit(int status);
  
 Eint32 compare_grid(const void *a, const void *b);
 Eint32 compare_star_grid(const void *a, const void *b);
-int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
-				       int NumberOfGrids);
-int CommunicationShareParticles(int *NumberToMove, particle_data* &SendList,
-				int &NumberOfReceives,
+Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
+				       Eint NumberOfGrids);
+Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
+				Eint &NumberOfReceives,
 				particle_data* &SharedList);
-int CommunicationShareStars(int *NumberToMove, star_data* &SendList,
-			    int &NumberOfReceives, star_data* &SharedList);
-int CommunicationShareActiveParticles(
-    int *NumberToMove, ActiveParticleList<ActiveParticleType> &SendList,
-    int &NumberOfReceives, ActiveParticleList<ActiveParticleType> &SharedList);
+Eint CommunicationShareStars(Eint *NumberToMove, star_data* &SendList,
+			    Eint &NumberOfReceives, star_data* &SharedList);
+Eint CommunicationShareActiveParticles(
+    Eint *NumberToMove, ActiveParticleList<ActiveParticleType> &SendList,
+    Eint &NumberOfReceives, ActiveParticleList<ActiveParticleType> &SharedList);
 
 #define NO_DEBUG_CCP
 #define GRIDS_PER_LOOP 100000
 #define PARTICLES_PER_LOOP 100000000
  
-int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
-				  int level, bool ParticlesAreLocal, 
+Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
+				  Eint level, bool ParticlesAreLocal, 
 				  bool SyncNumberOfParticles, 
-				  bool MoveStars, int CollectMode)
+				  bool MoveStars, Eint CollectMode)
 {
 
   /* Create pointer arrays and count grids */
 
-  int NumberOfGrids = 0, NumberOfSubgrids = 0;
+  Eint NumberOfGrids = 0, NumberOfSubgrids = 0;
   HierarchyEntry *SubgridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
   HierarchyEntry *GridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
   HierarchyEntry *Subgrid;
@@ -110,13 +110,13 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
   ActiveParticleList<ActiveParticleType> APSendList;
   ActiveParticleList<ActiveParticleType> APSharedList;
 
-  int NumberOfReceives, APNumberOfReceives, StarNumberOfReceives, TotalNumber, TotalStars;
-  int *NumberToMove = new int[NumberOfProcessors];
-  int *StarsToMove = new int[NumberOfProcessors];
-  int *APNumberToMove = new int[NumberOfProcessors];
+  Eint NumberOfReceives, APNumberOfReceives, StarNumberOfReceives, TotalNumber, TotalStars;
+  Eint *NumberToMove = new Eint[NumberOfProcessors];
+  Eint *StarsToMove = new Eint[NumberOfProcessors];
+  Eint *APNumberToMove = new Eint[NumberOfProcessors];
 
-  int i, j, jstart, jend, ThisID;
-  int Zero = 0;
+  Eint i, j, jstart, jend, ThisID;
+  Eint Zero = 0;
 
   /*********************************************************************/
   // First move all particles that exist in new subgrids
@@ -155,7 +155,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
     /* In each grid, mark subgrid field and copy out particles in those
        subgrids. */
 
-    int ZeroOnAllProcs = (ParticlesAreLocal) ? FALSE : TRUE;
+    Eint ZeroOnAllProcs = (ParticlesAreLocal) ? FALSE : TRUE;
 
     /* Count number of particles to move first to allocate memory */
 
@@ -412,13 +412,13 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
   if ((CollectMode == SIBLINGS_ONLY || CollectMode == ALLGRIDS) &&
       NumberOfProcessors > 1) {
 
-    int StartGrid, EndGrid, StartNum, TotalNumberToMove;
-    int TotalStarsToMove;
+    Eint StartGrid, EndGrid, StartNum, TotalNumberToMove;
+    Eint TotalStarsToMove;
 #if defined(USE_MPI) || defined(DEBUG_CCP)
-    int TotalActiveParticlesToMove, AllMovedParticles;
+    Eint TotalActiveParticlesToMove, AllMovedParticles;
 #endif
 #ifdef USE_MPI
-    int AllMovedStars, AllMovedActiveParticles;
+    Eint AllMovedStars, AllMovedActiveParticles;
 #endif
     StartGrid = 0;
     EndGrid = 0;
@@ -473,7 +473,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
 #ifdef USE_MPI
       AllMovedStars = TotalStarsToMove;
       AllMovedActiveParticles = TotalActiveParticlesToMove;
-      int ibuffer[3];
+      Eint ibuffer[3];
       if (NumberOfProcessors > 1) {
 	ibuffer[0] = AllMovedParticles;
 	ibuffer[1] = AllMovedStars;

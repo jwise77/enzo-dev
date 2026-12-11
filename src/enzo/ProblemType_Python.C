@@ -17,7 +17,7 @@
 #include "ProblemType_Python.h"
 
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime);
-int InitializePythonInterface(int argc, char **argv);
+Eint InitializePythonInterface(Eint argc, char **argv);
 
 namespace{
     EnzoProblemType_creator_concrete<ProblemType_Python>
@@ -32,7 +32,7 @@ ProblemType_Python::ProblemType_Python() : EnzoProblemType() {
 ProblemType_Python::~ProblemType_Python() { }
 
 void ProblemType_Python::SetField(PythonGrid *grid,
-        int FieldIndex, Real *data, int FieldType) {
+        Eint FieldIndex, Real *data, Eint FieldType) {
 
     if (grid->BaryonField[FieldIndex] != NULL) {
         delete grid->BaryonField[FieldIndex];
@@ -46,15 +46,15 @@ void ProblemType_Python::SetField(PythonGrid *grid,
     enzo::print(stderr, "Seting {} to {}\n", FieldIndex, FieldType);
 }
 
-Real* ProblemType_Python::GetField(PythonGrid *grid, int FieldIndex) {
+Real* ProblemType_Python::GetField(PythonGrid *grid, Eint FieldIndex) {
     if (FieldIndex > MAX_NUMBER_OF_BARYON_FIELDS) return NULL;
     return grid->BaryonField[FieldIndex]; /* Should be NULL if not allocated */
 }
 
 void ProblemType_Python::GetGridInformation(
-        PythonGrid *grid, int *ActiveDimensions,
+        PythonGrid *grid, Eint *ActiveDimensions,
         FLOAT *GridLeftEdge, FLOAT *GridRightEdge) {
-    for (int i = 0; i < MAX_DIMENSION; i++) {
+    for (Eint i = 0; i < MAX_DIMENSION; i++) {
         ActiveDimensions[i] = grid->GridEndIndex[i] - grid->GridStartIndex[i] + 1;
         GridLeftEdge[i] = grid->GridLeftEdge[i];
         GridRightEdge[i] = grid->GridRightEdge[i];
@@ -62,7 +62,7 @@ void ProblemType_Python::GetGridInformation(
     return;
 }
 
-int ProblemType_Python::InitializeSimulation(
+Eint ProblemType_Python::InitializeSimulation(
     HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
     return SUCCESS;
@@ -70,10 +70,10 @@ int ProblemType_Python::InitializeSimulation(
 
 // All methods must go above this method
 
-int ProblemType_Python::InitializeSimulation(FILE *pftr, FILE *Outfptr,
+Eint ProblemType_Python::InitializeSimulation(FILE *pftr, FILE *Outfptr,
     HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
-    int rv;
+    Eint rv;
 
     char *argv[] = {"enzo"};
     InitializePythonInterface(1, argv);

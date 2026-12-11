@@ -28,7 +28,7 @@
 
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
-PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, int n);
+PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n);
 
 Eint32 compare_pix (const void *a, const void *b)
 {
@@ -81,12 +81,12 @@ Eint32 compare_ss (const void *a, const void *b)
   }
 }
 
-int grid::MergePausedPhotonPackages() {
+Eint grid::MergePausedPhotonPackages() {
 
   if (PausedPhotonPackages->NextPackage == NULL)
     return 0;
 
-  int i, dim, nphotons;
+  Eint i, dim, nphotons;
   PhotonPackageEntry *PP, *TempPP;
   
   /* It's easier to sort an array with qsort rather than a linked
@@ -128,7 +128,7 @@ int grid::MergePausedPhotonPackages() {
     enzo::print("========== AFTER MERGING ==========\n");
 
   PhotonPackageEntry *NewPack = NULL;
-  int match, merges = 0;
+  Eint match, merges = 0;
   Real weight;
   for (i = 0; i < nphotons; i++) {
 

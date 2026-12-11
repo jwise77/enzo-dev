@@ -27,7 +27,7 @@
 
 #define NO_DEBUG
 
-int grid::ApplyGalaxyParticleFeedback(ActiveParticleType** ThisParticle){
+Eint grid::ApplyGalaxyParticleFeedback(ActiveParticleType** ThisParticle){
 
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber) 
@@ -44,14 +44,14 @@ int grid::ApplyGalaxyParticleFeedback(ActiveParticleType** ThisParticle){
      return SUCCESS;
 
   
-  int i, j, k, index;
+  Eint i, j, k, index;
   Real rad2dx, dist2;
   Real dx = Real(this->CellWidth[0][0]);
   FLOAT xx, yy, zz;
 
-  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
+  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
     MetalIaNum, MetalIINum;
-  int MetallicityField = FALSE;
+  Eint MetallicityField = FALSE;
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum,
                                  MetalIINum, MBHColourNum, 
@@ -60,7 +60,7 @@ int grid::ApplyGalaxyParticleFeedback(ActiveParticleType** ThisParticle){
   }
   MetallicityField = (MetalNum > 0) ? TRUE : FALSE;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
          Vel3Num, TENum) == FAIL) {
      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");

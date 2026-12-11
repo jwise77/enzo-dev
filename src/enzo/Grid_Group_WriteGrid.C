@@ -33,7 +33,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // HDF5 function prototypes
  
@@ -41,12 +41,12 @@ void my_exit(int status);
  
 // function prototypes
  
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
-int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
-int FindField(int field, int farray[], int numfields);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
@@ -58,13 +58,13 @@ int GetUnits(Real *DensityUnits, Real *LengthUnits,
 #endif
 
  
-int WriteDataset(hid_t WriteLoc, Real * data_buffer, io_type * tmp_buffer,
-		 int * DataDims, int GridRank,
-		 int *WriteStartIndex, int *WriteEndIndex, int * WriteDims,
+Eint WriteDataset(hid_t WriteLoc, Real * data_buffer, io_type * tmp_buffer,
+		 Eint * DataDims, Eint GridRank,
+		 Eint *WriteStartIndex, Eint *WriteEndIndex, Eint * WriteDims,
 		 const char * Label, const char * Units,hid_t file_type_id,hid_t float_type_id,FILE *log_fptr ) 
 {
 
-  int i,j,k,dim;
+  Eint i,j,k,dim;
   herr_t h5_status = 0, h5_error = -1;
   
   hsize_t     OutDims[MAX_DIMENSION];
@@ -106,12 +106,12 @@ int WriteDataset(hid_t WriteLoc, Real * data_buffer, io_type * tmp_buffer,
 }
 
 #ifndef NEW_GRID_IO
-int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t file_id)
+Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t file_id)
 {
  
-  int i, j, k, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
-  int WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
-  int file_status;
+  Eint i, j, k, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
+  Eint WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
+  Eint file_status;
 
   Real *temperature, *dust_temperature,
     *cooling_time;
@@ -156,9 +156,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   const char *GriddedSPLabel[] = {"Star_Particle_Density", "Forming_Stellar_Mass_Density",
 			    "SFR_Density", "Average_creation_time"};
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
 
   /* initialize */
@@ -289,7 +289,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   /* ------------------------------------------------------------------- */
   /* 2) save baryon field quantities (including fields). */
  
-  int ii = sizeof(io_type);
+  Eint ii = sizeof(io_type);
  
   switch(ii)
   {
@@ -310,7 +310,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
   }
  
-  int jj = sizeof(FLOAT);
+  Eint jj = sizeof(FLOAT);
  
   switch(jj)
   {
@@ -454,9 +454,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
       if( UseMHDCT ){
 
 	hsize_t MHDOutDims[3];
-	int MHDActive[3], MHDWriteStartIndex[3], MHDWriteEndIndex[3];
-	int BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
-	int index1, index2;
+	Eint MHDActive[3], MHDWriteStartIndex[3], MHDWriteEndIndex[3];
+	Eint BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
+	Eint index1, index2;
 	io_type *MHDtmp = new io_type[BiggieSize];
 
 	for(field=0;field<nBfields;field++){
@@ -658,9 +658,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
 
     if (VelAnyl) {
-      int Vel1Num, Vel2Num, Vel3Num;
+      Eint Vel1Num, Vel2Num, Vel3Num;
       
-      for (int i=0; i< NumberOfBaryonFields; i++){
+      for (Eint i=0; i< NumberOfBaryonFields; i++){
 	switch (FieldType[i]){
 	case Velocity1:
 	  Vel1Num=i; break;
@@ -689,10 +689,10 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 	dz = CellWidth[2][0];
     
       /* Copy active part of field into grid */
-      int igrid, igridyp1, igridym1, igridzp1, igridzm1;
-      for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-	for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	  for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+      Eint igrid, igridyp1, igridym1, igridzp1, igridzm1;
+      for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+	for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	  for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
 
 	    igrid = (k*GridDimension[1] + j)*GridDimension[0] + i;
 	    igridyp1 = (k*GridDimension[1] + j + 1)*GridDimension[0] + i;
@@ -775,10 +775,10 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
       
 
-      int tFields=4;
+      Eint tFields=4;
       if (GridRank==2) tFields=2;
 
-      for (int field=0; field<tFields; field++){
+      for (Eint field=0; field<tFields; field++){
 
       file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
@@ -932,7 +932,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
 	/* Set dimensions. */
  
-	int StartIndex[] = {0,0,0}, EndIndex[] = {0,0,0};
+	Eint StartIndex[] = {0,0,0}, EndIndex[] = {0,0,0};
 	for (dim = 0; dim < GridRank; dim++) {
 	  StartIndex[dim] = nint((GridLeftEdge[dim] -
 				  GravitatingMassFieldParticlesLeftEdge[dim])/
@@ -1022,7 +1022,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
     temp = new io_type[active_size];
 
-    int NumberOfDMFields;
+    Eint NumberOfDMFields;
     switch (OutputSmoothedDarkMatter) {
     case 1: NumberOfDMFields = 1; break;  // density
     case 2: NumberOfDMFields = 5; break;  // + rms velocity + 3-velocity
@@ -1086,7 +1086,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
     // Assign number of fields 
 
-    int NumberOfSPFields;
+    Eint NumberOfSPFields;
     switch (OutputGriddedStarParticle) {
     case 1: NumberOfSPFields = 1; break;  // particle density
     case 2: NumberOfSPFields = 4; break;  // + forming star particle density + SFR density, etc. 
@@ -1327,7 +1327,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
     if (ParticleTypeInFile == TRUE) {
  
-    int *tempint = new int[NumberOfParticles];
+    Eint *tempint = new Eint[NumberOfParticles];
 
     if (ParticleType == NULL)
       ENZO_FAIL("Undefined ParticleType!\n");

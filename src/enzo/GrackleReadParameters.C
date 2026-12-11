@@ -25,12 +25,12 @@
 #include "CosmologyParameters.h"
 
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int GrackleSetDefaultParameters(FILE *fptr){
+Eint GrackleSetDefaultParameters(FILE *fptr){
 
   // Check if Grackle is being used. If so, copy over Grackle's
   // default parameters to their Enzo equivalents
@@ -64,20 +64,20 @@ int GrackleSetDefaultParameters(FILE *fptr){
   if (use_grackle){
     // Map Grackle defaults to corresponding Enzo parameters
     Gamma                                 = (Real) grackle_data->Gamma;
-    MultiSpecies                          = (int) grackle_data->primordial_chemistry;
-    MetalCooling                          = (int) grackle_data->metal_cooling;
-    H2FormationOnDust                     = (int) grackle_data->h2_on_dust;
-    CloudyCoolingData.CMBTemperatureFloor = (int) grackle_data->cmb_temperature_floor;
-    ThreeBodyRate                         = (int) grackle_data->three_body_rate;
-    CIECooling                            = (int) grackle_data->cie_cooling;
-    H2OpticalDepthApproximation           = (int) grackle_data->h2_optical_depth_approximation;
-    PhotoelectricHeating                  = max((int) grackle_data->photoelectric_heating, 0);  // Grackle default is < 0
+    MultiSpecies                          = (Eint) grackle_data->primordial_chemistry;
+    MetalCooling                          = (Eint) grackle_data->metal_cooling;
+    H2FormationOnDust                     = (Eint) grackle_data->h2_on_dust;
+    CloudyCoolingData.CMBTemperatureFloor = (Eint) grackle_data->cmb_temperature_floor;
+    ThreeBodyRate                         = (Eint) grackle_data->three_body_rate;
+    CIECooling                            = (Eint) grackle_data->cie_cooling;
+    H2OpticalDepthApproximation           = (Eint) grackle_data->h2_optical_depth_approximation;
+    PhotoelectricHeating                  = enzo::max((Eint) grackle_data->photoelectric_heating, 0);  // Grackle default is < 0
     PhotoelectricHeatingRate              = (Real) grackle_data->photoelectric_heating_rate;
-    CoolData.NumberOfTemperatureBins      = (int) grackle_data->NumberOfTemperatureBins;
-    RateData.CaseBRecombination           = (int) grackle_data->CaseBRecombination;
+    CoolData.NumberOfTemperatureBins      = (Eint) grackle_data->NumberOfTemperatureBins;
+    RateData.CaseBRecombination           = (Eint) grackle_data->CaseBRecombination;
     CoolData.TemperatureStart             = (Real) grackle_data->TemperatureStart;
     CoolData.TemperatureEnd               = (Real) grackle_data->TemperatureEnd;
-    RateData.NumberOfDustTemperatureBins  = (int) grackle_data->NumberOfDustTemperatureBins;
+    RateData.NumberOfDustTemperatureBins  = (Eint) grackle_data->NumberOfDustTemperatureBins;
     RateData.DustTemperatureStart         = (Real) grackle_data->DustTemperatureStart;
     RateData.DustTemperatureEnd           = (Real) grackle_data->DustTemperatureEnd;
     CoolData.HydrogenFractionByMass       = (Real) grackle_data->HydrogenFractionByMass;
@@ -90,7 +90,7 @@ int GrackleSetDefaultParameters(FILE *fptr){
   return SUCCESS;
 }
 
-int GrackleReadParameters(FILE *fptr, FLOAT InitTime)
+Eint GrackleReadParameters(FILE *fptr, FLOAT InitTime)
 {
   /* Read Grackle specific parameters and copy over Enzo
      parameters to their Grackle equivalents. Concludes by

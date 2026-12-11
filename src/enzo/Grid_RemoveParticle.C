@@ -25,10 +25,10 @@
 #include "LevelHierarchy.h"
 
 
-int grid::RemoveParticle(int ID, bool disable)
+Eint grid::RemoveParticle(Eint ID, bool disable)
 {
 
-  int i, found = FALSE;
+  Eint i, found = FALSE;
 
   if (MyProcessorNumber != ProcessorNumber)
     return found;

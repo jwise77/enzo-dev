@@ -56,7 +56,7 @@
 // Newton solver information routines:
 
 //   number of nonlinear iterations
-int InexactNewtonSolver::GetNonlinearIterations() {
+Eint InexactNewtonSolver::GetNonlinearIterations() {
   return Niters;
 }
 
@@ -75,7 +75,7 @@ Real InexactNewtonSolver::GetLinesearchStepsize() {
 // Newton solver set-parameter routines
 
 //   Maximum number of Newton iterations, must be >= 1
-int InexactNewtonSolver::SetMaxIters(int maxit) {
+Eint InexactNewtonSolver::SetMaxIters(Eint maxit) {
   if (maxit > 0) { 
     Nmax_it = maxit; 
     return SUCCESS; 
@@ -86,7 +86,7 @@ int InexactNewtonSolver::SetMaxIters(int maxit) {
 
 //   Choice of Inexact Newton forcing method.  See 
 //   InexactNewton_InexactNewtonForce for options.
-int InexactNewtonSolver::SetInexactNewton(int choice, Real p1, Real p2) {
+Eint InexactNewtonSolver::SetInexactNewton(Eint choice, Real p1, Real p2) {
   INChoice = choice;  
   IN1 = p1;  
   IN2 = p2;  
@@ -94,7 +94,7 @@ int InexactNewtonSolver::SetInexactNewton(int choice, Real p1, Real p2) {
 }
 
 //   Choice of nonlinear convergence measure, as described above.
-int InexactNewtonSolver::SetNewtonNorm(int NormChoice) {
+Eint InexactNewtonSolver::SetNewtonNorm(Eint NormChoice) {
   if ((NormChoice < 0) || (NormChoice > 5))  {
     NtolNorm = 0;
     enzo::print(stderr, " SetNewtonNorm warning: {} out of bounds\n", NormChoice);
@@ -104,7 +104,7 @@ int InexactNewtonSolver::SetNewtonNorm(int NormChoice) {
 }
 
 //   Nonlinear tolerance value, as described above.
-int InexactNewtonSolver::SetNewtonTolerance(Real tol) {
+Eint InexactNewtonSolver::SetNewtonTolerance(Real tol) {
   if (tol > 0.0)  {
     Ntol = tol;  
     return SUCCESS; 
@@ -114,7 +114,7 @@ int InexactNewtonSolver::SetNewtonTolerance(Real tol) {
 }
 
 //   Minimum value for line-search step size, must be > 0.
-int InexactNewtonSolver::SetMinLinesearch(Real min) {
+Eint InexactNewtonSolver::SetMinLinesearch(Real min) {
   if (min > 0.0)  {
     LSmin = min;  
     return SUCCESS; 
@@ -124,7 +124,7 @@ int InexactNewtonSolver::SetMinLinesearch(Real min) {
 }
 
 //   Use damped Newton (choice!=0) or not (choice=0)
-int InexactNewtonSolver::SetDampedNewton(int choice) {
+Eint InexactNewtonSolver::SetDampedNewton(Eint choice) {
   DampNewt = choice;
   return SUCCESS; 
 }

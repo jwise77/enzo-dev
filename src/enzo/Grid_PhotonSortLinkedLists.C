@@ -23,18 +23,18 @@
 #include "PhotonPackage.h"
 
 Eint32 compare_ss(const void *a, const void *b);
-PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, int n);
+PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n);
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
 
-int grid::PhotonSortLinkedLists(void)
+Eint grid::PhotonSortLinkedLists(void)
 {
   // Photons of all three types are sorted following the method used
   // in Grid_MergePausedPhotonPackages.
 
   if (MyProcessorNumber != ProcessorNumber) return SUCCESS;
   
-  int nphotons, dim, count;
+  Eint nphotons, dim, count;
   PhotonPackageEntry *PP, *TempPP, *NewPack;
   
   // PhotonPackages

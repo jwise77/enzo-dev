@@ -35,27 +35,27 @@
 
 /* Translating everything from star_maker2.src feedback section including paraphrasing the comments from that section */
 
-int CalcEmiss(int *nx, int *ny, int *nz,
+Eint CalcEmiss(Eint *nx, Eint *ny, Eint *nz,
              Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v,
 		       Real *w, Real *metal,
-             int *idual, int *imetal, hydro_method *imethod, Real *dt,
+             Eint *idual, Eint *imetal, hydro_method *imethod, Real *dt,
 		       Real *r, Real *dx, FLOAT *t, Real *z,
              Real *d1, Real *x1, Real *v1, Real *t1,
                        Real *sn_param, Real *m_eject, Real *yield,
-             int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
-		       int *ibuff,
+             Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
+		       Eint *ibuff,
              FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp,
              Real *mp, Real *tdp, Real *tcp, Real *metalf,
 	      Real *justburn, Real *EmissivityArray, Real dtLevelAbove) {
 
-  int i, j, k, n;
+  Eint i, j, k, n;
   Real mform, uv_energy, minitial, xv1, xv2;
 
   /* disabling clear of Emissivity field until a way to do it in AMR is found 
      in EvolveHierarchy and EvolveLevel.  Instead put the clear here manually
    */
   n = 0;
-  int ArraySize = *nx * *ny * *nz;
+  Eint ArraySize = *nx * *ny * *nz;
   while (n < ArraySize) {
     EmissivityArray[n]=0;
     n++; 
@@ -126,7 +126,7 @@ int CalcEmiss(int *nx, int *ny, int *nz,
 	   this timestep */
 	mform = minitial * ((1.0 + xv1)*exp(-xv1) - (1.0 + xv2)*exp(-xv2));
 	//mp is particle mass
-	mform = max(min(mform, mp[n]), 0.0);
+	mform = enzo::max(enzo::min(mform, mp[n]), 0.0);
 
 	/* Calculate the cell index of the star particle */
 	/* 
@@ -134,9 +134,9 @@ int CalcEmiss(int *nx, int *ny, int *nz,
 	   in C start with index 0 instead of 1 in Fortran, so they 
 	   are all missing the + 1 at the end 
 	*/
-	i = int((xp[n] - *xstart)/ *dx);
-	j = int((yp[n] - *ystart)/ *dx);
-	k = int((zp[n] - *zstart)/ *dx);
+	i = Eint((xp[n] - *xstart)/ *dx);
+	j = Eint((yp[n] - *ystart)/ *dx);
+	k = Eint((zp[n] - *zstart)/ *dx);
 
 	/* 
 	   Check if the star is within the bounds of the grid

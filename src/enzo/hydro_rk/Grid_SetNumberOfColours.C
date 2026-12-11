@@ -21,12 +21,12 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::SetNumberOfColours(void)
+Eint grid::SetNumberOfColours(void)
 {
 
-  int _nc = NColor;  // alter only a local variable and return it.
+  Eint _nc = NColor;  // alter only a local variable and return it.
 
   if (_nc != INT_UNDEFINED)   // If already counted, return.
     return SUCCESS;
@@ -38,7 +38,7 @@ int grid::SetNumberOfColours(void)
 
   /* Count colours */  
 
-  int SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum, 
+  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum, 
     Galaxy2ColourNum; 
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, 

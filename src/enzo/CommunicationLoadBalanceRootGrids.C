@@ -33,22 +33,22 @@
 #define LOAD_BALANCE_RATIO 1.05
 #define MOVES_PER_LOOP 20
 
-int Enzo_Dims_create(int nnodes, int ndims, int *dims);
-void icol(int *x, int n, int m, FILE *log_fptr);
-void fpcol(Eflt64 *x, int n, int m, FILE *fptr);
-int DetermineNumberOfNodes(void);
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
+void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
+void fpcol(Eflt64 *x, Eint n, Eint m, FILE *fptr);
+Eint DetermineNumberOfNodes(void);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes, 
-				  int* &ProcessorNumbers, double* NumberOfCells, 
+Eint LoadBalanceSimulatedAnnealing(Eint NumberOfGrids, Eint NumberOfNodes, 
+				  Eint* &ProcessorNumbers, double* NumberOfCells, 
 				  double* NumberOfSubcells);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 
-int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], 
-				      int TopGridRank, int CycleNumber)
+Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], 
+				      Eint TopGridRank, Eint CycleNumber)
 {
 
   if (NumberOfProcessors == 1 || !(LoadBalancing == 2 || LoadBalancing == 3))
@@ -67,15 +67,15 @@ int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[],
 
   LevelHierarchyEntry *Temp;
 
-  int i, level, dim, Rank;
-  int size, grid_num, RootGridID, NumberOfRootGrids;
-  int Layout[MAX_DIMENSION], LayoutTemp[MAX_DIMENSION], GridPosition[MAX_DIMENSION];
-  int GridDims[MAX_DIMENSION];
+  Eint i, level, dim, Rank;
+  Eint size, grid_num, RootGridID, NumberOfRootGrids;
+  Eint Layout[MAX_DIMENSION], LayoutTemp[MAX_DIMENSION], GridPosition[MAX_DIMENSION];
+  Eint GridDims[MAX_DIMENSION];
   double *NumberOfCells, *NumberOfSubgridCells;
-  int *RootProcessors, *GridMap;
+  Eint *RootProcessors, *GridMap;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
-  int NumberOfNodes = DetermineNumberOfNodes();
+  Eint NumberOfNodes = DetermineNumberOfNodes();
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     Layout[dim] = 0;
@@ -93,8 +93,8 @@ int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[],
     NumberOfRootGrids++;
 
   // Allocate some memory
-  GridMap = new int[NumberOfRootGrids];
-  RootProcessors = new int[NumberOfRootGrids];
+  GridMap = new Eint[NumberOfRootGrids];
+  RootProcessors = new Eint[NumberOfRootGrids];
   NumberOfCells = new double[NumberOfRootGrids];
   NumberOfSubgridCells = new double[NumberOfRootGrids];
 
@@ -113,13 +113,13 @@ int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[],
   /* Fill out (processor number)->(grid number) map in level-0, then
      count subgrid cells contained in each root grid */
 
-  int gridcount = 0;
+  Eint gridcount = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
 
       Temp->GridData->ReturnGridInfo(&Rank, GridDims, LeftEdge, RightEdge);
       for (dim = 0, size = 1; dim < Rank; dim++) {
-	GridPosition[dim] = int(Layout[dim] * (LeftEdge[dim] - DomainLeftEdge[dim]) /
+	GridPosition[dim] = Eint(Layout[dim] * (LeftEdge[dim] - DomainLeftEdge[dim]) /
 				(DomainRightEdge[dim] - DomainLeftEdge[dim]));
 	size *= GridDims[dim];
       }
@@ -157,7 +157,7 @@ int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[],
 #ifdef USE_MPI
   MPI_Bcast(&NumberOfRootGrids, 1, IntDataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
   if (MyProcessorNumber != ROOT_PROCESSOR)
-    RootProcessors = new int[NumberOfRootGrids];
+    RootProcessors = new Eint[NumberOfRootGrids];
   MPI_Bcast(RootProcessors, NumberOfRootGrids, IntDataType, ROOT_PROCESSOR, 
 	    MPI_COMM_WORLD);
 #endif
@@ -165,10 +165,10 @@ int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[],
   /* Move the grids to their new processors */
 
   HierarchyEntry **Grids;
-  int NumberOfGrids = GenerateGridArray(LevelArray, 0, &Grids);
+  Eint NumberOfGrids = GenerateGridArray(LevelArray, 0, &Grids);
 
   bool Done = false;
-  int nmove, igrid = 0, StartGrid = 0, EndGrid = 0;
+  Eint nmove, igrid = 0, StartGrid = 0, EndGrid = 0;
   while (!Done) {
 
     nmove = 0;

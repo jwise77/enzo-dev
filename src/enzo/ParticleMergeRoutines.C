@@ -29,32 +29,32 @@
 #include "global_data.h"
 #include "StarParticleData.h"
 
-void ParticleMergeSmallToBig(ParticleEntry *List, const int &Size, 
+void ParticleMergeSmallToBig(ParticleEntry *List, const Eint &Size, 
 			     const Real &MergeMass, const FLOAT &MergeDistance, 
-			     int *Flag, int &GroupSize)
+			     Eint *Flag, Eint &GroupSize)
 {
-  int *Center = new int[Size];
-  for (int i = 0; i < Size; i++)
+  Eint *Center = new Eint[Size];
+  for (Eint i = 0; i < Size; i++)
     Center[i] = -1;
 
   FLOAT MergeDist2 = pow(MergeDistance, 2);
   PINT MergeID = -1, MergeIndex = -1;
 
   /* Pick only the star particles  -- June 30 2011 Eve*/
-  int starn = 0;
-  for (int i = 0; i < Size; i++){
+  Eint starn = 0;
+  for (Eint i = 0; i < Size; i++){
       if (List[i].Type != PARTICLE_TYPE_DARK_MATTER)      
 	starn++;
   }
 
-  int *star_index = new int[starn];
-  int n = 0;
-  for (int i = 0; i < Size; i++)
+  Eint *star_index = new Eint[starn];
+  Eint n = 0;
+  for (Eint i = 0; i < Size; i++)
     if (List[i].Type != PARTICLE_TYPE_DARK_MATTER)
       star_index[n++] = i;
 
   /* Loop over star particles only -- June 30 2011 Eve */
-  for (int i = 0; i < starn; i++) {
+  for (Eint i = 0; i < starn; i++) {
     
     if (List[star_index[i]].Mass > MergeMass) continue;
     
@@ -63,7 +63,7 @@ void ParticleMergeSmallToBig(ParticleEntry *List, const int &Size,
     FLOAT MinDist2 = 1e20;
     MergeID = -1;
     MergeIndex = -1;
-    for (int j = 0; j < starn; j++) {
+    for (Eint j = 0; j < starn; j++) {
       if (List[star_index[j]].Mass <= MergeMass) continue;
 
       FLOAT dist2 = pow(List[star_index[i]].Position[0] - List[star_index[j]].Position[0],2) +
@@ -80,7 +80,7 @@ void ParticleMergeSmallToBig(ParticleEntry *List, const int &Size,
 
       /* if a group for this MergeID already exist, add to it */
 
-      for (int j = 0; j < i; j++)
+      for (Eint j = 0; j < i; j++)
 	if (Center[star_index[j]] == MergeID) {
 	   Flag[star_index[i]] = Flag[star_index[j]];
  	   Center[star_index[i]] = Center[star_index[j]];
@@ -126,17 +126,17 @@ void ParticleMergeSmallToBig(ParticleEntry *List, const int &Size,
 
 /* declarations */
 
-int fof(FLOAT *x, FLOAT *y, FLOAT *z, const int &np, const FLOAT &l,
-        int *group, int &ng);
+Eint fof(FLOAT *x, FLOAT *y, FLOAT *z, const Eint &np, const FLOAT &l,
+        Eint *group, Eint &ng);
 
-void ParticleMergeSmallGroup(ParticleEntry *List, const int &Size, 
+void ParticleMergeSmallGroup(ParticleEntry *List, const Eint &Size, 
 			     const Real &MergeMass, const FLOAT &MergeDistance, 
-			     int *Flag, int &GroupSize)
+			     Eint *Flag, Eint &GroupSize)
 {
   /* count the number of remaining small particles */
 
-  int NumberOfRemainingSmallParticles = 0;
-  for (int i = 0; i < Size; i++){
+  Eint NumberOfRemainingSmallParticles = 0;
+  for (Eint i = 0; i < Size; i++){
     //if (List[i].Mass < MergeMass && Flag[i] == -1) //Jul 5 2011 Eve
     if (List[i].Mass < MergeMass && Flag[i] == -1 && List[i].Type != PARTICLE_TYPE_DARK_MATTER)
       NumberOfRemainingSmallParticles++;
@@ -149,9 +149,9 @@ void ParticleMergeSmallGroup(ParticleEntry *List, const int &Size,
 
   /* find out small particles that did not merge to big ones */
 
-  int *IndexArray = new int[NumberOfRemainingSmallParticles];
-  int n = 0;
-  for (int i = 0; i < Size; i++)
+  Eint *IndexArray = new Eint[NumberOfRemainingSmallParticles];
+  Eint n = 0;
+  for (Eint i = 0; i < Size; i++)
     //if (List[i].Mass < MergeMass && Flag[i] == -1) //Jul 5 2011 Eve
     if (List[i].Mass < MergeMass && Flag[i] == -1 && List[i].Type != PARTICLE_TYPE_DARK_MATTER)
       IndexArray[n++] = i;
@@ -160,14 +160,14 @@ void ParticleMergeSmallGroup(ParticleEntry *List, const int &Size,
   FLOAT *yp = new FLOAT[NumberOfRemainingSmallParticles];
   FLOAT *zp = new FLOAT[NumberOfRemainingSmallParticles];
 
-  for (int i = 0; i < NumberOfRemainingSmallParticles; i++) {
+  for (Eint i = 0; i < NumberOfRemainingSmallParticles; i++) {
     xp[i] = List[IndexArray[i]].Position[0];
     yp[i] = List[IndexArray[i]].Position[1];
     zp[i] = List[IndexArray[i]].Position[2];
   }
 
-  int *TempFlag = new int[NumberOfRemainingSmallParticles];  
-  for (int i = 0; i < NumberOfRemainingSmallParticles; i++)
+  Eint *TempFlag = new Eint[NumberOfRemainingSmallParticles];  
+  for (Eint i = 0; i < NumberOfRemainingSmallParticles; i++)
     TempFlag[i] = -1;
 
   /* call the FOF routine */
@@ -175,7 +175,7 @@ void ParticleMergeSmallGroup(ParticleEntry *List, const int &Size,
   fof(xp, yp, zp, NumberOfRemainingSmallParticles, MergeDistance, TempFlag, GroupSize);
   /* copy the results to the output */
 
-  for (int i = 0; i < NumberOfRemainingSmallParticles; i++)
+  for (Eint i = 0; i < NumberOfRemainingSmallParticles; i++)
     if (TempFlag[i] >= 0) 
       Flag[IndexArray[i]] = TempFlag[i];
 
@@ -202,24 +202,24 @@ void ParticleMergeSmallGroup(ParticleEntry *List, const int &Size,
 /
 ****************************************************************************/
 
-void MergeToNewList(ParticleEntry *List, const int &Size, int *Flag, 
-		    const int &NewSize, ParticleEntry *NewList)
+void MergeToNewList(ParticleEntry *List, const Eint &Size, Eint *Flag, 
+		    const Eint &NewSize, ParticleEntry *NewList)
 {
   //printf("\n Particle Merge to new list \n \n");
-  for (int group = 0; group < NewSize; group++) {
+  for (Eint group = 0; group < NewSize; group++) {
 
     Real mass = 0.0, maxmass = -1.0;
     FLOAT position[3] = {0.0, 0.0, 0.0};
     Real velocity[3] = {0.0, 0.0, 0.0};
     Real dm = 0.0;
-    int index = 0;
+    Eint index = 0;
     
     /* transverse the List to calculate the properties of the ith new particle */
     
-    for (int j = 0; j < Size; j++) {
+    for (Eint j = 0; j < Size; j++) {
       if (Flag[j] == group) {
 	dm += List[j].Attribute[2]; // mass increase used for stellar wind feedback
-	for (int dim = 0; dim < 3; dim++) {
+	for (Eint dim = 0; dim < 3; dim++) {
 	  position[dim] = (mass*position[dim] + List[j].Mass*List[j].Position[dim])/
 	    (mass + List[j].Mass); // new position is the center of mass
 	  velocity[dim] = (mass*velocity[dim] + List[j].Mass*List[j].Velocity[dim])/
@@ -237,11 +237,11 @@ void MergeToNewList(ParticleEntry *List, const int &Size, int *Flag,
     NewList[group].Number = List[index].Number; // ID & attribute is the one with maximum mass
     NewList[group].Type = List[index].Type;
     NewList[group].Mass = mass;
-    for (int dim = 0; dim < 3; dim++) {
+    for (Eint dim = 0; dim < 3; dim++) {
       NewList[group].Position[dim] = position[dim];
       NewList[group].Velocity[dim] = velocity[dim];
     }
-    for (int n = 0; n < NumberOfParticleAttributes; n++)
+    for (Eint n = 0; n < NumberOfParticleAttributes; n++)
       NewList[group].Attribute[n] = List[index].Attribute[n];
     NewList[group].Attribute[2] = dm; // reset the second one to what we calculated above
 

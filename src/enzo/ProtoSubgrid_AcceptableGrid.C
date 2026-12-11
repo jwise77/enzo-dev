@@ -33,7 +33,7 @@
    MAXIMUM_SIZE 2000
 */
  
-int ProtoSubgrid::AcceptableSubgrid()
+Eint ProtoSubgrid::AcceptableSubgrid()
 {
  
   /* If NumberFlagged hasn't been computed yet, then compute it. */
@@ -41,14 +41,14 @@ int ProtoSubgrid::AcceptableSubgrid()
   if (NumberFlagged == INT_UNDEFINED) {
     this->ComputeSignature(0);
     NumberFlagged = 0;
-    for (int i = 0; i < GridDimension[0]; i++)
+    for (Eint i = 0; i < GridDimension[0]; i++)
       NumberFlagged += Signature[0][i];
   }
 
   /* Compute size and efficiency. */
  
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++){
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++){
     size *= GridDimension[dim];
     if( GridDimension[dim] >= 0.5*MAX_ANY_SINGLE_DIRECTION)
         return FALSE;

@@ -24,10 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::FlagCellsToBeRefinedByMetalMass(int level)
+Eint grid::FlagCellsToBeRefinedByMetalMass(Eint level)
 {
 
-  int i, dim, size, method;
+  Eint i, dim, size, method;
   const Real Zsun = CoolData.SolarMetalFractionByMass;
  
   /* Return if this grid is not on this processor. */
@@ -44,7 +44,7 @@ int grid::FlagCellsToBeRefinedByMetalMass(int level)
 
   /* Search for mass flagging field */
 
-  int MassFlaggingMethod = INT_UNDEFINED;
+  Eint MassFlaggingMethod = INT_UNDEFINED;
   for (method = 0; method < MAX_FLAGGING_METHODS; method++)
     if (CellFlaggingMethod[method] == 2) {
       MassFlaggingMethod = method;
@@ -75,8 +75,8 @@ int grid::FlagCellsToBeRefinedByMetalMass(int level)
 
   /* Metal cooling field numbers. */
 
-  int MetalNum = 0, SNColourNum = 0;
-  int MetalFieldPresent = FALSE;
+  Eint MetalNum = 0, SNColourNum = 0;
+  Eint MetalFieldPresent = FALSE;
 
   // First see if there's a metal field (so we can conserve species in
   // the solver)
@@ -120,7 +120,7 @@ int grid::FlagCellsToBeRefinedByMetalMass(int level)
  
   /* Count number of flagged Cells. */
  
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;

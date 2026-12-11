@@ -45,49 +45,49 @@
 #include "CommunicationUtilities.h"
 
 /* function prototypes */
-void my_exit(int status);
-int RadiationFieldCalculateRates(FLOAT Time);
-int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
+void my_exit(Eint status);
+Eint RadiationFieldCalculateRates(FLOAT Time);
+Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
 				 bool local_transport,
-				 int &keep_transporting);
-int CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[], 
+				 Eint &keep_transporting);
+Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[], 
 				 ListOfPhotonsToMove **AllPhotons, 
 				 char *kt_global,
-				 int &keep_transporting);
-int RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], int *NumberOfGrids);
-int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfGrids,
-					int FirstTimeAfterRestart);
-int RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons,
-				      int &keep_transporting);
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+				 Eint &keep_transporting);
+Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOfGrids);
+Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberOfGrids,
+					Eint FirstTimeAfterRestart);
+Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons,
+				      Eint &keep_transporting);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int InitializePhotonMessages(void);
-int InitializePhotonCommunication(void);
-int FinalizePhotonCommunication(void);
-int KeepTransportingInitialize(char* &kt_global, bool initial_call);
-int KeepTransportingFinalize(char* &kt_global, int keep_transporting);
-int KeepTransportingCheck(char* &kt_global, int &keep_transporting);
-int KeepTransportingSend(int keep_transporting);
+Eint InitializePhotonMessages(void);
+Eint InitializePhotonCommunication(void);
+Eint FinalizePhotonCommunication(void);
+Eint KeepTransportingInitialize(char* &kt_global, bool initial_call);
+Eint KeepTransportingFinalize(char* &kt_global, Eint keep_transporting);
+Eint KeepTransportingCheck(char* &kt_global, Eint &keep_transporting);
+Eint KeepTransportingSend(Eint keep_transporting);
 RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS);
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
-int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
+Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
 			       LevelHierarchyEntry *LevelArray[]);
-int CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
-int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
+Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
+Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
 				     TopGridData *MetaData, Real dtLevelAbove,
-				     int level);
-int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
-int SetSubgridMarker(TopGridData &MetaData, 
-		     LevelHierarchyEntry *LevelArray[], int level,
-		     int UpdateReplicatedGridsOnly);
+				     Eint level);
+Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
+Eint SetSubgridMarker(TopGridData &MetaData, 
+		     LevelHierarchyEntry *LevelArray[], Eint level,
+		     Eint UpdateReplicatedGridsOnly);
 void PrintMemoryUsage(const char *str);
-void fpcol(Eflt64 *x, int n, int m, FILE *log_fptr);
+void fpcol(Eflt64 *x, Eint n, Eint m, FILE *log_fptr);
 double ReturnWallTime();
 
 #ifdef USE_MPI
-int InitializePhotonReceive(int max_size, bool local_transport,
+Eint InitializePhotonReceive(Eint max_size, bool local_transport,
 			    MPI_Datatype MPI_PhotonType);
-static int FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_PhotonList;
 #endif
 
@@ -109,8 +109,8 @@ static MPI_Datatype MPI_PhotonList;
 #endif
 
 /* EvolvePhotons function */
-int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		  Star *&AllStars, FLOAT GridTime, int level, int LoopTime)
+Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+		  Star *&AllStars, FLOAT GridTime, Eint level, Eint LoopTime)
 {
 
   struct ThinGridList
@@ -124,7 +124,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 #ifdef REPORT_PERF
   double ep0, tt0, tt1, PerfCounter[14];
   ep0 = ReturnWallTime();
-  for (int i = 0; i < 14; i++)
+  for (Eint i = 0; i < 14; i++)
     PerfCounter[i] = 0;
 #endif
 
@@ -162,7 +162,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   RadiationFieldCalculateRates(PhotonTime+0.5*dtPhoton);
 
   grid *Helper;
-  int i, lvl, GridNum;
+  Eint i, lvl, GridNum;
   LevelHierarchyEntry *Temp;
   RadiationSourceEntry *RS;
 
@@ -172,7 +172,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   ThinGridList *RS_GridList, *NewNode, *TempGridList, *TailNode, *LastNode, 
     *Destroyer;
   HierarchyEntry **Grids[MAX_DEPTH_OF_HIERARCHY];
-  int nGrids[MAX_DEPTH_OF_HIERARCHY];
+  Eint nGrids[MAX_DEPTH_OF_HIERARCHY];
   for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
     if (LevelArray[lvl] != NULL)
       nGrids[lvl] = GenerateGridArray(LevelArray, lvl, &Grids[lvl]);
@@ -216,7 +216,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
                        MAIN RADIATION TRANSPORT LOOP
    **********************************************************************/
 
-  int NumberOfSources = 0;
+  Eint NumberOfSources = 0;
   bool DeleteSources = FALSE;
 
   while (GridTime > PhotonTime) {
@@ -378,13 +378,13 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     ListOfPhotonsToMove *PhotonsToMove = new ListOfPhotonsToMove;
     PhotonsToMove->NextPackageToMove = NULL;
 
-    int keep_transporting = 1;
-    int local_keep_transporting = 1;
-    int secondary_kt_check = TRUE, iteration = 0;
+    Eint keep_transporting = 1;
+    Eint local_keep_transporting = 1;
+    Eint secondary_kt_check = TRUE, iteration = 0;
     char *kt_global = NULL;
 
     HierarchyEntry **Temp0;
-    int nGrids0 = GenerateGridArray(LevelArray, 0, &Temp0);
+    Eint nGrids0 = GenerateGridArray(LevelArray, 0, &Temp0);
     grid **Grids0 = new grid*[nGrids0];
     for (i = 0; i < nGrids0; i++)
       Grids0[i] = Temp0[i]->GridData;
@@ -467,7 +467,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       /* When all photons have been traced, all of the paused (to be
 	 merged) photons are in their correct grid, merge them */
 
-      int nmerges = 0;
+      Eint nmerges = 0;
       if (RadiativeTransferSourceClustering && keep_transporting == 0) {
 	for (lvl = MAX_DEPTH_OF_HIERARCHY-1; lvl >= 0; lvl--)
 	  for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel) {
@@ -581,7 +581,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     /********************* Coupled rate & energy solver *********************/
     /************************************************************************/
 
-    int debug_store = debug;
+    Eint debug_store = debug;
     debug = FALSE;
 
     // Divide the photo-ionization and photo-heating rates by the
@@ -608,7 +608,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
 	  if (Temp->GridData->RadiationPresent() == TRUE) {
 
-	    int RTCoupledSolverIntermediateStep = TRUE;
+	    Eint RTCoupledSolverIntermediateStep = TRUE;
 
 #ifdef USE_GRACKLE
             if (grackle_data->use_grackle == TRUE){
@@ -658,7 +658,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       Real LocalMaximumkph = -1e20;
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY-1; lvl++)
 	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  LocalMaximumkph = max(LocalMaximumkph,
+	  LocalMaximumkph = enzo::max(LocalMaximumkph,
 				Temp->GridData->ReturnMaximumkphIfront());
       LocalMaximumkph = CommunicationMaxValue(LocalMaximumkph);
       MetaData->GlobalMaximumkphIfront = LocalMaximumkph;
@@ -683,8 +683,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   START_PERF();
 #ifdef MEMORY_POOL
-  const int PhotonMemorySize = MEMORY_POOL_SIZE;
-  int PhotonSize = sizeof(PhotonPackageEntry);
+  const Eint PhotonMemorySize = MEMORY_POOL_SIZE;
+  Eint PhotonSize = sizeof(PhotonPackageEntry);
   if (RadiativeTransferAdaptiveTimestep) {
     for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
       for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
@@ -702,7 +702,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
 #ifdef REPORT_PERF
   if (debug) enzo::print("EvolvePhotons: total time = {:g}\n", ReturnWallTime()-ep0);
-  for (int i = 0; i < 1; i++) {  // Only report on ROOT, not all
+  for (Eint i = 0; i < 1; i++) {  // Only report on ROOT, not all
     CommunicationBarrier();
     if (MyProcessorNumber == i) {
 

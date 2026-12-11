@@ -20,7 +20,7 @@
 #include "ReconstructionRoutines.h"
 #include "EOS.h"  
 
-int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize)
+Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize)
 {
   Real Ul[NEQ_MHD], Ur[NEQ_MHD], Fl[NEQ_MHD], Fr[NEQ_MHD], Us[NEQ_MHD], Uss[NEQ_MHD];
   Real etot_l,etot_r, eint_l, eint_r, h, dpdrho, dpde, rho_l, rho_r, vx_l, vy_l, vz_l, vx_r, vy_r, vz_r, Bx_l, Bx_r,Bx, By_l, Bz_l, By_r, Bz_r, Phi_l, Phi_r, v2, B2, Bv_l, Bv_r, p_l, p_r, cs_l, cs_r, pt_l, pt_r;
@@ -29,7 +29,7 @@ int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int Activ
   Real S_l, S_r, S_ls, S_rs, S_M; // wave speeds
   Real cf_l, cf_r, sam, sap; // fast speeds
 
-  for (int n = 0; n < ActiveSize+1; n++) {
+  for (Eint n = 0; n < ActiveSize+1; n++) {
     // First, compute Fl and Ul
     rho_l  = priml[0][n];
     eint_l = priml[1][n];
@@ -125,11 +125,11 @@ int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int Activ
     Bx = 0.5*(Bx_l + Bx_r);
     // first, outermost wave speeds
     // simplest choice from Miyoshi & Kusano (2005)
-    S_l = min(vx_l, vx_r) - max(cf_l, cf_r);
-    S_r = max(vx_l, vx_r) + max(cf_l, cf_r);
+    S_l = enzo::min(vx_l, vx_r) - enzo::max(cf_l, cf_r);
+    S_r = enzo::max(vx_l, vx_r) + enzo::max(cf_l, cf_r);
 
     if (S_l > 0) {
-      for (int field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
 	FluxLine[field][n] = Fl[field];
       }
       FluxLine[iBx][n]  = Ul[iPhi] + 0.5*(Ur[iPhi]-Ul[iPhi]) - 0.5*C_h*(Ur[iBx]-Ul[iBx]);
@@ -139,7 +139,7 @@ int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int Activ
       continue;
     } 
     if (S_r < 0) {
-      for (int field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
 	FluxLine[field][n] = Fr[field];
       }
       FluxLine[iBx][n]  = Ul[iPhi] + 0.5*(Ur[iPhi]-Ul[iPhi]) - 0.5*C_h*(Ur[iBx]-Ul[iBx]);
@@ -225,7 +225,7 @@ int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int Activ
       Us[iBz  ] = Bz_ls;
       Us[iPhi ] = Phi_l;
 
-      for (int field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
 	FluxLine[field][n] = Fl[field] + S_l*(Us[field] - Ul[field]);
       }
       FluxLine[iBx][n]  = Ul[iPhi] + 0.5*(Ur[iPhi]-Ul[iPhi]) - 0.5*C_h*(Ur[iBx]-Ul[iBx]);
@@ -248,7 +248,7 @@ int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int Activ
       Us[iBz  ] = Bz_rs;
       Us[iPhi ] = Phi_r;
 
-      for (int field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
 	FluxLine[field][n] = Fr[field] + S_r*(Us[field] - Ur[field]);
       }
       FluxLine[iBx][n]  = Ul[iPhi] + 0.5*(Ur[iPhi]-Ul[iPhi]) - 0.5*C_h*(Ur[iBx]-Ul[iBx]);
@@ -294,7 +294,7 @@ int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int Activ
       Uss[iBz  ] = Bz_ss;
       Uss[iPhi ] = Phi_l;
       
-      for (int field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
 	FluxLine[field][n] = Fl[field] + S_ls*Uss[field] - (S_ls - S_l)*Us[field] - S_l*Ul[field];
       }
       FluxLine[iBx][n]  = Ul[iPhi] + 0.5*(Ur[iPhi]-Ul[iPhi]) - 0.5*C_h*(Ur[iBx]-Ul[iBx]);
@@ -328,7 +328,7 @@ int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int Activ
       Uss[iBz  ] = Bz_ss;
       Uss[iPhi ] = Phi_r;
       
-      for (int field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
 	FluxLine[field][n] = Fr[field] + S_rs*Uss[field] - (S_rs - S_r)*Us[field] - S_r*Ur[field];
       }
       FluxLine[iBx][n]  = Ul[iPhi] + 0.5*(Ur[iPhi]-Ul[iPhi]) - 0.5*C_h*(Ur[iBx]-Ul[iBx]);

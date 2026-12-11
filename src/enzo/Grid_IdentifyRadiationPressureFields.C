@@ -26,10 +26,10 @@
 
 /* function prototypes */
 
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
-int grid::IdentifyRadiationPressureFields(int &RPresNum1, int &RPresNum2,
-					  int &RPresNum3)
+Eint grid::IdentifyRadiationPressureFields(Eint &RPresNum1, Eint &RPresNum2,
+					  Eint &RPresNum3)
 {
   
   RPresNum1 = RPresNum2 = RPresNum3 = 0;

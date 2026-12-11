@@ -42,21 +42,21 @@
 
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
-int CommunicationAllSumIntegerValues(int *Values, int Number);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint CommunicationAllSumIntegerValues(Eint *Values, Eint Number);
 
 static char *FDMCollapseRePsiName          = NULL;
 static char *FDMCollapseImPsiName          = NULL;
 static char *FDMCollapseAbsBdName          = NULL;
-static int   FDMCollapseSubgridsAreStatic    = TRUE;
-static int   FDMCollapseNumberOfInitialGrids = 1;
-static int   FDMUseParticles               = FALSE;
+static Eint   FDMCollapseSubgridsAreStatic    = TRUE;
+static Eint   FDMCollapseNumberOfInitialGrids = 1;
+static Eint   FDMUseParticles               = FALSE;
 static Real FDMParticleMeanDensity        = FLOAT_UNDEFINED;
 #define MAX_INITIAL_GRIDS 10
 
-int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, 
+Eint ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, 
 			  HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -72,14 +72,14 @@ int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  int i, dim, gridnum, ret;
+  Eint i, dim, gridnum, ret;
   gridnum = 0;
  
   char *RealPsiName = NULL, *ImagPsiName = NULL, *AbsBdName = NULL;
 
   /* Set default parameters and names */
  
-  int   FDMCollapseGridLevel[MAX_INITIAL_GRIDS];
+  Eint   FDMCollapseGridLevel[MAX_INITIAL_GRIDS];
   for (i = 0; i < MAX_INITIAL_GRIDS; i++)
     FDMCollapseGridLevel[i] = 1;
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
@@ -134,7 +134,7 @@ int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
   ImagPsiName            = FDMCollapseImPsiName;
   AbsBdName              = FDMCollapseAbsBdName;
 
-  int TotalRefinement = nint(POW(FLOAT(RefineBy), FDMCollapseGridLevel[gridnum]));
+  Eint TotalRefinement = nint(POW(FLOAT(RefineBy), FDMCollapseGridLevel[gridnum]));
 
   if (GridsList->GridData->ParallelFDMCollapseInitializeGrid(
 			   RealPsiName,
@@ -149,7 +149,7 @@ int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = (char*) DensName;
   DataLabel[count++] = (char*) TEName;
   DataLabel[count++] = (char*) Vel1Name;
@@ -181,9 +181,9 @@ int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
 }
 
-int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData)
+Eint ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData)
 {
-  int gridnum = 0;
+  Eint gridnum = 0;
   char *RealPsiName = NULL, *ImagPsiName = NULL, *AbsBdName = NULL;
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -213,7 +213,7 @@ int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaDa
 
   /* Call grid initializer.  Use TotalRefinement = -1 to flag real read. */
  
-  int TotalRefinement = -1;
+  Eint TotalRefinement = -1;
   HierarchyEntry *Temp = TopGrid;
   while (Temp != NULL) {
  

@@ -3,12 +3,12 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
  
-void fpcol(Eflt32 *x, int n, int m, FILE *log_fptr)
+void fpcol(Eflt32 *x, Eint n, Eint m, FILE *log_fptr)
 {
  
-int nrow,mrow;
-int i,j;
-int io_log = 1;
+Eint nrow,mrow;
+Eint i,j;
+Eint io_log = 1;
  
 if (io_log)
 {
@@ -23,7 +23,7 @@ if (io_log)
  
   for(j=0;j<n;j=j+m)
   {
-    for(i=j;i<min(j+m,n);i++)
+    for(i=j;i<enzo::min(j+m,n);i++)
     {
       enzo::print(log_fptr, "{:12.4g}", x[i]);
     }
@@ -33,12 +33,12 @@ if (io_log)
  
 }
 
-void fpcol(Eflt64 *x, int n, int m, FILE *log_fptr)
+void fpcol(Eflt64 *x, Eint n, Eint m, FILE *log_fptr)
 {
  
-int nrow,mrow;
-int i,j;
-int io_log = 1;
+Eint nrow,mrow;
+Eint i,j;
+Eint io_log = 1;
  
 if (io_log)
 {
@@ -53,7 +53,7 @@ if (io_log)
  
   for(j=0;j<n;j=j+m)
   {
-    for(i=j;i<min(j+m,n);i++)
+    for(i=j;i<enzo::min(j+m,n);i++)
     {
       enzo::print(log_fptr, "{:12.4g}", x[i]);
     }

@@ -3,18 +3,18 @@
 /*             Methods for handling Photon Packages                */
 /*******************************************************************/
 
-void SetOriginalProcessorNumber(int num) { OriginalProcessorNumber = num; };
-int ReturnOriginalProcessorNumber() { return OriginalProcessorNumber; };
+void SetOriginalProcessorNumber(Eint num) { OriginalProcessorNumber = num; };
+Eint ReturnOriginalProcessorNumber() { return OriginalProcessorNumber; };
 void DeleteSubgridMarker() { delete [] SubgridMarker; SubgridMarker = NULL; };
 
 /* Identify radiation pressure fields */
 
-  int IdentifyRadiationPressureFields(int &RPresNum1, int &RPresNum2,
-				      int &RPresNum3);
+  Eint IdentifyRadiationPressureFields(Eint &RPresNum1, Eint &RPresNum2,
+				      Eint &RPresNum3);
 
 /* Photons: Move PhotonPackages from FromGrids[] to this one */
 
-   int MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[]);
+   Eint MoveAllPhotonPackages(Eint NumberOfGrids, grid* FromGrid[]);
 
 /* Photons: Computes photon timestep */
 
@@ -27,7 +27,7 @@ void DeleteSubgridMarker() { delete [] SubgridMarker; SubgridMarker = NULL; };
 
 /* Photons: return number of PhotonPackages. */
 
-   int ReturnNumberOfPhotonPackages(void) {return NumberOfPhotonPackages;};
+   Eint ReturnNumberOfPhotonPackages(void) {return NumberOfPhotonPackages;};
 
 /* Photons: return PhotonPackage pointer. */
 
@@ -39,136 +39,136 @@ void DeleteSubgridMarker() { delete [] SubgridMarker; SubgridMarker = NULL; };
 
 /* Photons: set number of photons. */
 
-   void SetNumberOfPhotonPackages(int num) {NumberOfPhotonPackages = num;};
+   void SetNumberOfPhotonPackages(Eint num) {NumberOfPhotonPackages = num;};
 
 /* remove unused photon packages */ 
 
-   int CleanUpMovedPhotonPackages(void);
+   Eint CleanUpMovedPhotonPackages(void);
 
 /* remove all photon packages */ 
 
-   int DeletePhotonPackages(int DeleteHeadPointer=FALSE);
+   Eint DeletePhotonPackages(Eint DeleteHeadPointer=FALSE);
 
 /* sort photon linked lists */
 
-   int PhotonSortLinkedLists(void);
+   Eint PhotonSortLinkedLists(void);
 
 /* Set Subgrid Marker field */
 
-   int SetSubgridMarkerFromSubgrid(grid *Subgrid);
-   int SetSubgridMarkerFromParent(grid *Parent, int level);
-   int SetSubgridMarkerFromSibling(grid *Sibling, 
+   Eint SetSubgridMarkerFromSubgrid(grid *Subgrid);
+   Eint SetSubgridMarkerFromParent(grid *Parent, Eint level);
+   Eint SetSubgridMarkerFromSibling(grid *Sibling, 
 				   FLOAT EdgeOffset[MAX_DIMENSION]);
-   int SubgridMarkerPostParallel(HierarchyEntry **Grids[], int *NumberOfGrids);
-   int SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[],
-				   int *NumberOfGrids);
-   int SetSubgridMarkerIsolatedBoundaries(void);
-   int CheckSubgridMarker(void);
+   Eint SubgridMarkerPostParallel(HierarchyEntry **Grids[], Eint *NumberOfGrids);
+   Eint SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[],
+				   Eint *NumberOfGrids);
+   Eint SetSubgridMarkerIsolatedBoundaries(void);
+   Eint CheckSubgridMarker(void);
 
 /* Return Subgrid Marker for a position */
 
-  int ReturnSubgridMarker(int &cindex, FLOAT x, FLOAT y, FLOAT z);
+  Eint ReturnSubgridMarker(Eint &cindex, FLOAT x, FLOAT y, FLOAT z);
 
 /* Initialize photoionization and heating fields  */
  
-  int InitializeRadiativeTransferFields(void);
-  int AllocateInterpolatedRadiation(void);
+  Eint InitializeRadiativeTransferFields(void);
+  Eint AllocateInterpolatedRadiation(void);
 
 /* Function that handle the dissociation/ionization effects of photons */
-int RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP,
+Eint RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP,
 				 FLOAT thisDensity, FLOAT ddr, 
-				 int cellindex,  Real LengthUnits,
-				 int kdissH2INum, int TemperatureField,
+				 Eint cellindex,  Real LengthUnits,
+				 Eint kdissH2INum, Eint TemperatureField,
 				 Real geo_correction);
 
-int RadiativeTransferLW(PhotonPackageEntry **PP, FLOAT &dP,
-			int cellindex, Real tau, FLOAT photonrate, 
-			Real geo_correction, int kdissH2INum);
+Eint RadiativeTransferLW(PhotonPackageEntry **PP, FLOAT &dP,
+			Eint cellindex, Real tau, FLOAT photonrate, 
+			Real geo_correction, Eint kdissH2INum);
 
-int RadiativeTransferH2II(PhotonPackageEntry **PP,
-			  int cellindex, Real tau, FLOAT photonrate, 
-			  Real geo_correction, int kdissH2IINum);
+Eint RadiativeTransferH2II(PhotonPackageEntry **PP,
+			  Eint cellindex, Real tau, FLOAT photonrate, 
+			  Real geo_correction, Eint kdissH2IINum);
 
 
-int RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dP,
-			int cellindex, Real tau, FLOAT photonrate, 
+Eint RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dP,
+			Eint cellindex, Real tau, FLOAT photonrate, 
 			FLOAT *excessrate, Real geo_correction, 
-			int kphHMNum, int gammaNum);
+			Eint kphHMNum, Eint gammaNum);
 
-int RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, int cellindex, 
-				int species, Real tau, FLOAT photonrate, 
+Eint RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, Eint cellindex, 
+				Eint species, Real tau, FLOAT photonrate, 
 				FLOAT *excessrate, Real geo_correction,
-				const int *kphNum, int gammaNum);
+				const Eint *kphNum, Eint gammaNum);
 
-int RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPi, int cellindex, 
-			   int species, FLOAT ddr, Real tau, FLOAT geo_correction,
+Eint RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPi, Eint cellindex, 
+			   Eint species, FLOAT ddr, Real tau, FLOAT geo_correction,
 			   FLOAT photonrate, FLOAT *excessrate, Real *ion_factor2,
-			   Real heat_factor, const int *kphNum, int gammaNum);
+			   Real heat_factor, const Eint *kphNum, Eint gammaNum);
 
-int RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPi, int cellindex, 
+Eint RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPi, Eint cellindex, 
 				    Real LengthUnits, FLOAT photonrate, 
-				    int TemperatureField, FLOAT ddr, double dN, 
-				    Real geo_correction, int gammaNum);
+				    Eint TemperatureField, FLOAT ddr, double dN, 
+				    Real geo_correction, Eint gammaNum);
 
 /* Functions to calculate the H2II cross section */
 Real LookUpCrossSectionH2II(Real hnu, Real T);
 
 /* Tools for setting up temperature field for H2I Shielding */
 
-  int InitializeTemperatureFieldForH2Shield(void);
-  int FinalizeTemperatureFieldForH2Shield(void);
-  int GetTemperatureFieldNumberForH2Shield(void);
+  Eint InitializeTemperatureFieldForH2Shield(void);
+  Eint FinalizeTemperatureFieldForH2Shield(void);
+  Eint GetTemperatureFieldNumberForH2Shield(void);
 
 /* Tools for setting up temperature field for H2II Cross Section  */
 
-  int InitializeTemperatureFieldForH2IICrossSection(void);
-  int FinalizeTemperatureFieldForH2IICrossSection(void);
-  int GetTemperatureFieldNumberForH2IICrossSection(void);
+  Eint InitializeTemperatureFieldForH2IICrossSection(void);
+  Eint FinalizeTemperatureFieldForH2IICrossSection(void);
+  Eint GetTemperatureFieldNumberForH2IICrossSection(void);
 
 /* Tools for setting up temperature field for Compton heating */
 
-  int InitializeTemperatureFieldForComptonHeating(void);
-  int FinalizeTemperatureFieldForComptonHeating(void);
-  int GetTemperatureFieldNumberForComptonHeating(void);
+  Eint InitializeTemperatureFieldForComptonHeating(void);
+  Eint FinalizeTemperatureFieldForComptonHeating(void);
+  Eint GetTemperatureFieldNumberForComptonHeating(void);
 
 /* Flag cells to be refined by optical depth */
 
-  int FlagCellsToBeRefinedByOpticalDepth(void);
+  Eint FlagCellsToBeRefinedByOpticalDepth(void);
 
 /* Add acceleration from radiation pressure */
 
-  int AddRadiationPressureAcceleration(void);
+  Eint AddRadiationPressureAcceleration(void);
 
 /* Initialize ionized sphere around a source */
 
-  int InitializeSource(RadiationSourceEntry *RS);
+  Eint InitializeSource(RadiationSourceEntry *RS);
 
 /* Communicate photon packages when rebuilding hierarchy */
 
-  int CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
-				      int ToNumber, int FromNumber, 
+  Eint CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor,
+				      Eint ToNumber, Eint FromNumber, 
 				      PhotonPackageEntry **ToPP);
 
-  int CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor);
+  Eint CommunicationSendSubgridMarker(grid *ToGrid, Eint ToProcessor);
 
 /* Transport Photon Packages */ 
 
-int TransportPhotonPackages(int level, int finest_level,
+Eint TransportPhotonPackages(Eint level, Eint finest_level,
 			    ListOfPhotonsToMove **PhotonsToMove, 
-			    int GridNum, grid **Grids0, int nGrids0, 
+			    Eint GridNum, grid **Grids0, Eint nGrids0, 
 			    grid *ParentGrid, grid *CurrentGrid);
 
-int ElectronFractionEstimate(Real dt);
-int RadiationPresent(void) { return HasRadiation; }
+Eint ElectronFractionEstimate(Real dt);
+Eint RadiationPresent(void) { return HasRadiation; }
 void SetRadiation(char value) { HasRadiation = value; }
 
 void InitializePhotonPackages(void);
 void ResetPhotonPackagePointer(void);
-int MoveFinishedPhotonsBack(void);
+Eint MoveFinishedPhotonsBack(void);
 
-Real ReturnTotalNumberOfRaySegments(int RaySegNum) {
+Real ReturnTotalNumberOfRaySegments(Eint RaySegNum) {
   Real result = 0.0;
-  int i,j,k,index;
+  Eint i,j,k,index;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       index = (k*GridDimension[1] + j)*GridDimension[0] + GridStartIndex[0];
@@ -181,26 +181,26 @@ Real ReturnTotalNumberOfRaySegments(int RaySegNum) {
 /************************************************************************
    FUNCTIONS FOR DEBUGGING PHOTON COUNTS
 ************************************************************************/
-int ErrorCheckSource(void);
-int ErrorCheckPhotonNumber(int level);
-int ReturnFinishedPhotonCount(void);
-int ReturnRealPhotonCount(void);
+Eint ErrorCheckSource(void);
+Eint ErrorCheckPhotonNumber(Eint level);
+Eint ReturnFinishedPhotonCount(void);
+Eint ReturnRealPhotonCount(void);
 /************************************************************************
    END -- DEBUG FUNCTIONS
 ************************************************************************/
 
-int CountPhotonNumber(void);
+Eint CountPhotonNumber(void);
 
-int CountRadiationCells(void) {
+Eint CountRadiationCells(void) {
 
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
   
-  int i, dim, ncells, size = 1;
+  Eint i, dim, ncells, size = 1;
 
   ncells = 0;
 
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				      kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum) == FAIL) {
     enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
@@ -215,17 +215,17 @@ int CountRadiationCells(void) {
   return ncells;
 }
 
-Real Max_kph(int &ncells) {
+Real Max_kph(Eint &ncells) {
 
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
-  int i, dim, size = 1;
+  Eint i, dim, size = 1;
   Real max_kph = 0;
 
   ncells = 0;
 
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				      kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum) == FAIL) {
     enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
@@ -236,24 +236,24 @@ Real Max_kph(int &ncells) {
     size *= GridDimension[dim];
   for (i = 0; i < size; i++) {
     if (BaryonField[kphHINum][i] > 0) ncells++;
-    max_kph = max(max_kph, BaryonField[kphHINum][i]);
+    max_kph = enzo::max(max_kph, BaryonField[kphHINum][i]);
   }
 
   return max_kph;
 
 };
 
-Real Min_kph(int &ncells) {
+Real Min_kph(Eint &ncells) {
 
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
-  int i, dim, size = 1;
+  Eint i, dim, size = 1;
   Real min_kph = 1e20;
 
   ncells = 0;
 
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				      kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum) == FAIL) {
     enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
@@ -265,7 +265,7 @@ Real Min_kph(int &ncells) {
   for (i = 0; i < size; i++) {
     if (BaryonField[kphHINum][i] > 0) {
       ncells++;
-      min_kph = min(min_kph, BaryonField[kphHINum][i]);
+      min_kph = enzo::min(min_kph, BaryonField[kphHINum][i]);
     }
   }
 
@@ -283,57 +283,57 @@ Real ReturnMaximumkphIfront(void) {
 /* Compares min/max radiation field to estimate if there is an
    ionization front present in this grid. */
 
-int DetectIonizationFrontApprox(Real TemperatureUnits);
+Eint DetectIonizationFrontApprox(Real TemperatureUnits);
 
 /* Merge any paused photons that have been stopped at the merging
    radius */
 
-int MergePausedPhotonPackages(void);
+Eint MergePausedPhotonPackages(void);
 
 
 /* Regrid a paused photon into its new spherical (HEALPix) grid
    point in preparation for merging. */
 
-int RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
-			      grid** MoveToGrid, int &DeltaLevel,
-			      int &DeleteMe, const Real *DomainWidth,
+Eint RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
+			      grid** MoveToGrid, Eint &DeltaLevel,
+			      Eint &DeleteMe, const Real *DomainWidth,
 			      const Real LightSpeed);
 
 /* Trace a line thorugh the grid */
 
-int TraceRay(int NumberOfSegments,
+Eint TraceRay(Eint NumberOfSegments,
 	     FLOAT r,
 	     FLOAT x, FLOAT y, FLOAT z,
 	     FLOAT ux, FLOAT uy, FLOAT uz,
 	     FLOAT dr[],
-	     long cindex[], int ci[], int cj[], int ck[]);
+	     long cindex[], Eint ci[], Eint cj[], Eint ck[]);
 
 /* Walk Photon Package one by one */ 
 
-int WalkPhotonPackage(PhotonPackageEntry **PP, 
+Eint WalkPhotonPackage(PhotonPackageEntry **PP, 
 		      grid **MoveToGrid, grid *ParentGrid, grid *CurrentGrid,
-		      grid **Grids0, int nGrids0, int &DeleteMe, int &PauseMe, 
-		      int &DeltaLevel, Real LightCrossingTime,Real LightSpeed,
-		      int level, Real MinimumPhotonFlux);
+		      grid **Grids0, Eint nGrids0, Eint &DeleteMe, Eint &PauseMe, 
+		      Eint &DeltaLevel, Real LightCrossingTime,Real LightSpeed,
+		      Eint level, Real MinimumPhotonFlux);
 
-int FindPhotonNewGrid(int cindex, FLOAT *r, double *u, int *g,
+Eint FindPhotonNewGrid(Eint cindex, FLOAT *r, double *u, Eint *g,
 		      PhotonPackageEntry* &PP,
-		      grid* &MoveToGrid, int &DeltaLevel,
-		      const Real *DomainWidth, int &DeleteMe,
+		      grid* &MoveToGrid, Eint &DeltaLevel,
+		      const Real *DomainWidth, Eint &DeleteMe,
 		      grid *ParentGrid);
 
-int PhotonPeriodicBoundary(int &cindex, FLOAT *r, int *g, FLOAT *s,
+Eint PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s,
 			   PhotonPackageEntry* &PP, grid* &MoveToGrid, 
-			   const Real *DomainWidth, int &DeleteMe);
+			   const Real *DomainWidth, Eint &DeleteMe);
 
 /* Create PhotonPackages for a given radiation sources   */
 
-int Shine(RadiationSourceEntry *RadiationSource);
+Eint Shine(RadiationSourceEntry *RadiationSource);
 
 /* PhotonTest: Initialize grid allowing for up to ten sources  */
 
 #define MAX_SPHERES 10
-int PhotonTestInitializeGrid(int NumberOfSpheres,
+Eint PhotonTestInitializeGrid(Eint NumberOfSpheres,
 			     Real SphereRadius[MAX_SPHERES],
 			     Real SphereCoreRadius[MAX_SPHERES],
 			     Real SphereDensity[MAX_SPHERES],
@@ -345,34 +345,34 @@ int PhotonTestInitializeGrid(int NumberOfSpheres,
 			     Real SphereCutOff[MAX_SPHERES],
 			     Real SphereAng1[MAX_SPHERES],
 			     Real SphereAng2[MAX_SPHERES],
-			     int   SphereNumShells[MAX_SPHERES],
-			     int   SphereType[MAX_SPHERES],
-			     int   SphereConstantPressure[MAX_SPHERES],
-			     int   SphereSmoothSurface[MAX_SPHERES],
+			     Eint   SphereNumShells[MAX_SPHERES],
+			     Eint   SphereType[MAX_SPHERES],
+			     Eint   SphereConstantPressure[MAX_SPHERES],
+			     Eint   SphereSmoothSurface[MAX_SPHERES],
 			     Real SphereSmoothRadius[MAX_SPHERES],
 			     Real SphereHII[MAX_SPHERES],
 			     Real SphereHeII[MAX_SPHERES],
 			     Real SphereHeIII[MAX_SPHERES],
 			     Real SphereH2I[MAX_SPHERES],
-			     int   SphereUseParticles,
+			     Eint   SphereUseParticles,
 			     Real UniformVelocity[MAX_DIMENSION],
-			     int   SphereUseColour,
-			     Real InitialTemperature, int level, 
+			     Eint   SphereUseColour,
+			     Real InitialTemperature, Eint level, 
 			     Real PhotonTestInitialFractionHII, 
 			     Real PhotonTestInitialFractionHeII,
 			     Real PhotonTestInitialFractionHeIII, 
 			     Real PhotonTestInitialFractionHM,
 			     Real PhotonTestInitialFractionH2I, 
 			     Real PhotonTestInitialFractionH2II,
-			     int RefineByOpticalDepth,
-			     int TotalRefinement,
+			     Eint RefineByOpticalDepth,
+			     Eint TotalRefinement,
 			     char *DensityFilename,
 			     char *HIIFractionFilename,
 			     char *HeIIFractionFilename,
 			     char *HeIIIFractionFilename,
 			     char *TemperatureFilename);
 
-int TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, 
+Eint TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, 
 					 Real *Initialdt,
 					 FLOAT TestStarParticleStarVelocity[],
 					 FLOAT TestStarParticleStarPosition[],
@@ -382,18 +382,18 @@ int TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
 
 /************************************************************************/
 
-int StarParticlesToRadSources(FLOAT Time, double ConversionFactor);
-int ConvertToCellCenteredRadiation(void);
+Eint StarParticlesToRadSources(FLOAT Time, double ConversionFactor);
+Eint ConvertToCellCenteredRadiation(void);
 
-int ReassignSuperSources(void);
+Eint ReassignSuperSources(void);
 
-int CorrectRadiationIncompleteness(void);
-int FinalizeRadiationFields(void);
+Eint CorrectRadiationIncompleteness(void);
+Eint FinalizeRadiationFields(void);
 
 //***********************************************************************
 // Routines for coupling to FLD solver
 
-int DeleteEmissivity(void);
-int CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD);
-int AddRadiationImpulse(int field, double Luminosity, double sigma, 
+Eint DeleteEmissivity(void);
+Eint CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD);
+Eint AddRadiationImpulse(Eint field, double Luminosity, double sigma, 
 			FLOAT BirthTime, FLOAT* pos);

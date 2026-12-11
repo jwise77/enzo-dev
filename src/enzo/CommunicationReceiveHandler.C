@@ -30,21 +30,21 @@
 #include "communication.h"
  
 #ifdef USE_MPI
-static MPI_Arg ListOfIndices[MAX_RECEIVE_BUFFERS];
+static int ListOfIndices[MAX_RECEIVE_BUFFERS];
 static MPI_Status ListOfStatuses[MAX_RECEIVE_BUFFERS];
 #endif /* USE_MPI */
 
 double ReturnWallTime(void);
 
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
-				int NumberOfSubgrids[],
-				int FluxFlag, TopGridData* MetaData)
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
+				Eint NumberOfSubgrids[],
+				Eint FluxFlag, TopGridData* MetaData)
 {
 
 #ifdef USE_MPI
 
-  int NoErrorSoFar = TRUE;
-  int Zero[] = {0, 0, 0};
+  Eint NoErrorSoFar = TRUE;
+  Eint Zero[] = {0, 0, 0};
 
   /* Set the communication mode. */
 
@@ -53,17 +53,17 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[],
 //  printf("P(%" ISYM") in CRH with %" ISYM" requests\n", MyProcessorNumber,
 //  	 CommunicationReceiveIndex);
 
-  MPI_Arg NumberOfCompleteRequests, TotalReceives;
-  int ReceivesCompletedToDate = 0, index, index2, errcode, SUBling,
+  int NumberOfCompleteRequests, TotalReceives;
+  Eint ReceivesCompletedToDate = 0, index, index2, errcode, SUBling,
     igrid, isubgrid, dim, FromStart, FromNumber, ToStart;
-  int GridDimension[MAX_DIMENSION];
+  Eint GridDimension[MAX_DIMENSION];
   FLOAT EdgeOffset[MAX_DIMENSION];
   grid *grid_one, *grid_two, *temp_grid;
   TotalReceives = CommunicationReceiveIndex;
-  int gCSAPs_count, gCSAPs_done;
-  int SendField;
+  Eint gCSAPs_count, gCSAPs_done;
+  Eint SendField;
 #ifdef TRANSFER
-  int level, ToNumber;
+  Eint level, ToNumber;
   PhotonPackageEntry *PP;
 #endif
 

@@ -14,9 +14,9 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-int loop_count;
+Eint loop_count;
 void DeleteSourceClusteringTree(SuperSourceEntry * &leaf);
-int ReassignSuperSources(LevelHierarchyEntry *LevelArray[]);
+Eint ReassignSuperSources(LevelHierarchyEntry *LevelArray[]);
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr);
 
 Eint32 compare_x (const void *a, const void *b)
@@ -50,16 +50,16 @@ Eint32 compare_z (const void *a, const void *b)
   return 0;
 }
 
-int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
+Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
 			       LevelHierarchyEntry *LevelArray[])
 {
 
   if (GlobalRadiationSources == NULL)
     return SUCCESS;
 
-  const int LymanWernerBin = 3;
+  const Eint LymanWernerBin = 3;
 
-  int i, j, LR_leaf_flag[2], dim, sort_dim, nleft, nright;
+  Eint i, j, LR_leaf_flag[2], dim, sort_dim, nleft, nright;
   bool top_level = false;
   SuperSourceEntry *new_leaf = NULL;
   SuperSourceData *temp = NULL; // workspace
@@ -134,7 +134,7 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
       dx = center[dim] - SourceList[i].Position[dim];
       radius2 += dx*dx;
     }
-    max_separation = max(max_separation, radius2);
+    max_separation = enzo::max(max_separation, radius2);
   }
   max_separation = sqrt(max_separation);
 
@@ -282,7 +282,7 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
 void DeleteSourceClusteringTree(SuperSourceEntry * &leaf)
 {
 
-  int i;
+  Eint i;
   for (i = 0; i < MAX_LEAF; i++)
     if (leaf->ChildSource[i] != NULL)
       DeleteSourceClusteringTree(leaf->ChildSource[i]);
@@ -294,7 +294,7 @@ void DeleteSourceClusteringTree(SuperSourceEntry * &leaf)
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr)
 {
 
-  int i;
+  Eint i;
 
   if (leaf == NULL)
     return;

@@ -26,7 +26,7 @@ Real CalculatePopIIILifetime(Real Mass)
 
   const Real min_mass = 5.0;
   const Real max_mass = 1000.0;
-  const int nentries = 996;
+  const Eint nentries = 996;
 
   // Table for stellar lifetimes.  Mass = 5->1000 Msun.  dM = 1 Msun
   static Real lifetimes[] =

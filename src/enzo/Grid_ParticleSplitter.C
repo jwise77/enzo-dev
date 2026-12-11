@@ -34,13 +34,13 @@
 
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
  
-int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
+Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs,
 			   long *MustRefineIDs)
 {
 
@@ -58,8 +58,8 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
 
   /* Initialize */
  
-  int dim, i, j;
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  Eint dim, i, j;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
 
   LCAPERF_START("grid_ParticleSplitter");
  
@@ -77,15 +77,15 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
  
   /* Find metallicity field and set flag. */
  
-  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
+  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
     MetalIaNum, MetalIINum;
-  int MetallicityField = FALSE;
+  Eint MetallicityField = FALSE;
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum,
               MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
 
-  MetalNum = max(MetalNum, SNColourNum);
+  MetalNum = enzo::max(MetalNum, SNColourNum);
   MetallicityField = (MetalNum > 0) ? TRUE : FALSE;
 
   /* Compute the redshift. */
@@ -113,11 +113,11 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
   
   /* Allocate space for new particles. */
   
-  int ChildrenPerParent = CHILDRENPERPARENT;  //12+1 = 13 will be the final number of particles per parent
-  int MaximumNumberOfNewParticles = ChildrenPerParent*NumberOfParticles+1;
+  Eint ChildrenPerParent = CHILDRENPERPARENT;  //12+1 = 13 will be the final number of particles per parent
+  Eint MaximumNumberOfNewParticles = ChildrenPerParent*NumberOfParticles+1;
   tg->AllocateNewParticles(MaximumNumberOfNewParticles);
 
-  int NumberOfNewParticles = 0;
+  Eint NumberOfNewParticles = 0;
 
   /* ------------------------------------------------------------------- */
   /*                       NOW SPLIT THE PARTICLES                       */
@@ -132,12 +132,12 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs,
 #define NO_PARTICLE_IN_GRID_CHECK 
 
 #ifdef PARTICLE_IN_GRID_CHECK
-    int xindex, yindex, zindex;
+    Eint xindex, yindex, zindex;
     for (i = 0; i < NumberOfParticles; i++) {
       
-      xindex = (int)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
-      yindex = (int)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp); 
-      zindex = (int)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp); 
+      xindex = (Eint)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
+      yindex = (Eint)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp); 
+      zindex = (Eint)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp); 
 
       if (xindex < 0 || xindex >= GridDimension[0] || 
 	  yindex < 0 || yindex >= GridDimension[1] || 

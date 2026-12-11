@@ -20,14 +20,14 @@
 #include "ReconstructionRoutines.h"
 #include "EOS.h"  
 
-int hllc(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
+Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize)
 {
   Real Ul[NEQ_HYDRO], Ur[NEQ_HYDRO], Fl[NEQ_HYDRO], Fr[NEQ_HYDRO], Fc[NEQ_HYDRO];
   Real etot, eint_l, eint_r, h, dpdrho, dpde, ap = 0.0, am = 0.0, cs_l, cs_r, v2, vx_l, vx_r, vy_l, vy_r, vz_r, vz_l, rho_r, rho_l, p_l, p_r, lm_l, lp_l, lm_r, lp_r;
   Real eint_c, rho_c, p_c, vx_c, vy_c, vz_c, cs_c;
   Real lam_l, lam_r, lam_c;
 
-  for (int n = 0; n < ActiveSize+1; n++) {
+  for (Eint n = 0; n < ActiveSize+1; n++) {
     // First, compute Fl and Ul
     rho_l  = priml[0][n];
     eint_l = priml[1][n];
@@ -93,19 +93,19 @@ int hllc(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
     lp_r = vx_r + cs_r;
     lm_r = vx_r - cs_r;
 
-    lam_l = min(lm_l, lm_r);
-    lam_r = max(lp_l, lp_r);
+    lam_l = enzo::min(lm_l, lm_r);
+    lam_r = enzo::max(lp_l, lp_r);
 
 
     lam_c = (rho_r*vx_r*(lam_r-vx_r) - rho_l*vx_l*(lam_l-vx_l)+p_l-p_r)/
       (rho_r*(lam_r-vx_r) - rho_l*(lam_l-vx_l));
 
     if (lam_l >= 0) {
-      for (int field = 0; field < NEQ_HYDRO; field++) {
+      for (Eint field = 0; field < NEQ_HYDRO; field++) {
 	FluxLine[field][n] = Fl[field];
       }
     } else if (lam_r <= 0) {
-      for (int field = 0; field < NEQ_HYDRO; field++) {
+      for (Eint field = 0; field < NEQ_HYDRO; field++) {
 	FluxLine[field][n] = Fr[field];
       }
     } else if (lam_c >= 0) {
@@ -125,7 +125,7 @@ int hllc(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
       if (DualEnergyFormalism) {
 	Fc[iEint] = rho_c * eint_c * vx_c;
       }
-      for (int field = 0; field < NEQ_HYDRO; field++) {
+      for (Eint field = 0; field < NEQ_HYDRO; field++) {
 	FluxLine[field][n] = Fc[field];
       }
     } else {
@@ -145,7 +145,7 @@ int hllc(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
       if (DualEnergyFormalism) {
 	Fc[iEint] = rho_c * eint_c * vx_c;
       }
-      for (int field = 0; field < NEQ_HYDRO; field++) {
+      for (Eint field = 0; field < NEQ_HYDRO; field++) {
 	FluxLine[field][n] = Fc[field];
       }
     }

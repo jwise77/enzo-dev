@@ -34,31 +34,31 @@ inline void dv_plm_point(Real &vm1, Real &v, Real &vp1, Real &dv_plm)
 
 }
 
-int cons_plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq, char direc)
+Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq, char direc)
 {
-  int iprim;
-  int idual = (DualEnergyFormalism) ? 1 : 0;
+  Eint iprim;
+  Eint idual = (DualEnergyFormalism) ? 1 : 0;
   Real *dv[NEQ_MHD-idual];
-  for (int field = 0; field < NEQ_MHD-idual; field++) 
+  for (Eint field = 0; field < NEQ_MHD-idual; field++) 
     dv[field] = new Real[ActiveSize+1];
 
-  for (int i = 0; i < ActiveSize+1; i++) {
+  for (Eint i = 0; i < ActiveSize+1; i++) {
     iprim = i + NumberOfGhostZones - 1;
-    for (int field = 0; field < Neq; field++) 
+    for (Eint field = 0; field < Neq; field++) 
       dv_plm_point(prim[field][iprim-1], prim[field][iprim  ], prim[field][iprim+1],
 		dv[field][i]);
   }
 
   // limiting certain slopes 3.14 
-    for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint i = 0; i < ActiveSize+1; i++) {
       iprim = i + NumberOfGhostZones - 1;
       // density
-      dv[0][i] = sign(dv[0][i])*min(fabs(dv[0][i]), prim[0][iprim]/2);
+      dv[0][i] = sign(dv[0][i])*enzo::min(fabs(dv[0][i]), prim[0][iprim]/2);
       // pressure
-      dv[1][i] = sign(dv[1][i])*min(fabs(dv[1][i]), prim[1][iprim]/(1.+Gamma));
+      dv[1][i] = sign(dv[1][i])*enzo::min(fabs(dv[1][i]), prim[1][iprim]/(1.+Gamma));
       // velocities
-      for (int field = 2; field < 5; field++) 
-	dv[field][i] = sign(dv[field][i])*min(fabs(dv[field][i]), 2./prim[9][iprim]) ;
+      for (Eint field = 2; field < 5; field++) 
+	dv[field][i] = sign(dv[field][i])*enzo::min(fabs(dv[field][i]), 2./prim[9][iprim]) ;
     }
 
 
@@ -66,22 +66,22 @@ int cons_plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq, c
      What's here now, Kaagan calles it p-reconstruction.  */
 
   // conservative reconstruction (equ.: 2.6-2.7)
-  for (int i = 0; i < ActiveSize+1; i++) {
+  for (Eint i = 0; i < ActiveSize+1; i++) {
     iprim = i + NumberOfGhostZones - 1;
     // density & pressure
     
-    for (int field = 0; field < 2; field++) { 
+    for (Eint field = 0; field < 2; field++) { 
       priml[field][i] = prim[field][iprim] + 0.5*dv[field][i];
       primr[field][i] = prim[field][iprim] - 0.5*dv[field][i+1];
       if (field == 0) enzo::print("field i :priml, prim, primr: {} {} : {:g} {:g} {:g} \n", field, i, primr[field][i], prim[field][iprim], priml[field][i]);
     }
     // velocities
-    for (int field = 2; field < 5; field++) {
+    for (Eint field = 2; field < 5; field++) {
       priml[field][i] = prim[field][iprim] + primr[0][i]/2/prim[0][iprim]*dv[field][i];
       primr[field][i] = prim[field][iprim] - priml[0][i]/2/prim[0][iprim]*dv[field][i+1];
     }
     // Bfields and phi
-    for (int field = 5; field < Neq; field++) {
+    for (Eint field = 5; field < Neq; field++) {
       priml[field][i] = prim[field][iprim] + 0.5*dv[field][i];
       primr[field][i] = prim[field][iprim] - 0.5*dv[field][i+1];
     }

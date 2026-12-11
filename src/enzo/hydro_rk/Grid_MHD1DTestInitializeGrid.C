@@ -22,7 +22,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor,
+Eint grid::MHD1DTestInitializeGrid(Real rhol, Real rhor,
 				  Real vxl,  Real vxr,
 				  Real vyl,  Real vyr,
 				  Real vzl,  Real vzr,
@@ -57,7 +57,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor,
     return SUCCESS;
   }
 
-  int dim;
+  Eint dim;
   for (dim = 0; dim < GridRank; dim++)
 
   for (dim = 0; dim < GridRank; dim++)
@@ -76,7 +76,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor,
   etotr = pr / ((Gamma-1.0)*rhor) + 0.5*v2 + 0.5*B2/rhor;
 
   FLOAT x;
-  int i;
+  Eint i;
 
 #ifdef NOUSE
   /* Initial condition for Gaussian profile for the resistivity test */
@@ -146,8 +146,8 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor,
           //here we can exploit the symmetry of the problem and let
           //the boundary conditions take care of the extra zones.
           MagneticField[0][i] = Bxl;
-          for ( int k=0; k<2; k++)
-          for ( int j=0; j<2; j++){
+          for ( Eint k=0; k<2; k++)
+          for ( Eint j=0; j<2; j++){
               MagneticField[1][i + MagneticDims[1][0]*(j + MagneticDims[1][1]*k)] = Byl;
               MagneticField[2][i + MagneticDims[2][0]*(j + MagneticDims[2][1]*k)] = Bzl;
           }
@@ -175,8 +175,8 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor,
           //here we can exploit the symmetry of the problem and let
           //the boundary conditions take care of the extra zones.
           MagneticField[0][i] = Bxr;
-          for ( int k=0; k<2; k++)
-          for ( int j=0; j<2; j++){
+          for ( Eint k=0; k<2; k++)
+          for ( Eint j=0; j<2; j++){
               MagneticField[1][i + MagneticDims[1][0]*(j + MagneticDims[1][1]*k)] = Byr;
               MagneticField[2][i + MagneticDims[2][0]*(j + MagneticDims[2][1]*k)] = Bzr;
           }

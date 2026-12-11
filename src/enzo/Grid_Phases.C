@@ -25,12 +25,12 @@
 
 void grid::Phases()
 {
-    int dim, i, j, k, m, n;
-    int i1 = Forcing.get_LeftBoundary(1), i2 =  Forcing.get_RightBoundary(1);
-    int j1 = Forcing.get_LeftBoundary(2), j2 =  Forcing.get_RightBoundary(2);
-    int k2 =  Forcing.get_RightBoundary(3);
-    int size = Forcing.get_NumModes();
-    int mask[size];
+    Eint dim, i, j, k, m, n;
+    Eint i1 = Forcing.get_LeftBoundary(1), i2 =  Forcing.get_RightBoundary(1);
+    Eint j1 = Forcing.get_LeftBoundary(2), j2 =  Forcing.get_RightBoundary(2);
+    Eint k2 =  Forcing.get_RightBoundary(3);
+    Eint size = Forcing.get_NumModes();
+    Eint mask[size];
     
     Real delta[MAX_DIMENSION];
     Real wave_number[MAX_DIMENSION];

@@ -18,7 +18,7 @@ struct StarBuffer {
   FLOAT	pos[MAX_DIMENSION];
   Real		vel[MAX_DIMENSION];
   Real		delta_vel[MAX_DIMENSION];
-  int		naccretions;
+  Eint		naccretions;
   Real		accretion_rate[MAX_ACCR];
   Real         last_accretion_rate;
   FLOAT	accretion_time[MAX_ACCR];
@@ -29,10 +29,10 @@ struct StarBuffer {
   Real		LifeTime;
   Real         Metallicity;
   Real         deltaZ;
-  int		FeedbackFlag;
-  int		Identifier;
-  int		level;
-  int		GridID;
+  Eint		FeedbackFlag;
+  Eint		Identifier;
+  Eint		level;
+  Eint		GridID;
   bool          AddedEmissivity;
   star_type	type;
   Real         accreted_angmom[MAX_DIMENSION];  

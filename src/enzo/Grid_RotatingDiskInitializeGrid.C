@@ -29,11 +29,11 @@
 
 /* External routines */
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
 /* Internal routines */
 
@@ -45,7 +45,7 @@ Real average_density(FLOAT r, Real cdensity, Real rs, Real hs,
 		      FLOAT cellwidth, FLOAT xpos, FLOAT ypos, FLOAT zpos);
 
 
-int grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
+Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
 				     Real RDScaleHeight, 
 				     Real RDTemperature,
 				     Real RDDMConcentration, 
@@ -57,7 +57,7 @@ int grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
   
   /* create fields */
 	
-   int vel;
+   Eint vel;
    NumberOfBaryonFields = 0;
    FieldType[NumberOfBaryonFields++] = Density;
    FieldType[NumberOfBaryonFields++] = TotalEnergy;
@@ -91,10 +91,10 @@ int grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
   
    /* declarations */
 	
-   int dim, i, j, k;
+   Eint dim, i, j, k;
    FLOAT density, velocity[MAX_DIMENSION], temperature;
    FLOAT x, y = 0, z = 0, velocity_mag;
-   int n = 0;
+   Eint n = 0;
    
 		
    /* allocate memory for baryon fields */
@@ -172,7 +172,7 @@ int grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
 	   
 	 } // end: loop over dims
 
-	 BaryonField[0][n] = max(density, 1e-10);
+	 BaryonField[0][n] = enzo::max(density, 1e-10);
 								
 	 /* Set energy (thermal and then total if necessary). */
 	 BaryonField[1][n] = temperature/TemperatureUnits/((Gamma-1.0)*Mu);
@@ -200,7 +200,7 @@ Real average_density(FLOAT r, Real cdensity, Real rs, Real hs,
 	// Routine samples density in r plane of grid and averages
 	// Assumes all input units are code.
 	
-  int i,points;
+  Eint i,points;
   double den,r1,nx,ny;
 	
   points = 100;

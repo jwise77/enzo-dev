@@ -34,15 +34,15 @@
 
 #ifdef USE_LIBYT
 
-int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
 		       Real *TemperatureUnits, Real *TimeUnits,
 		       Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, int
-        &GridID, int &LocalGridID, FLOAT WriteTime, int ParentID, int level,
+Eint ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, Eint
+        &GridID, Eint &LocalGridID, FLOAT WriteTime, Eint ParentID, Eint level,
         yt_grid *GridInfoArray);
-void ExposeGridHierarchy(int NumberOfGrids);
+void ExposeGridHierarchy(Eint NumberOfGrids);
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
 void CommunicationBarrier();
 
@@ -62,15 +62,15 @@ static yt_dtype MapHDF5TypeToYTType(hid_t hdf5type) {
 
 #endif
 
-int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-               int level, int from_topgrid)
+Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+               Eint level, Eint from_topgrid)
 {
 #ifndef USE_LIBYT
     return SUCCESS;
 #else
 
   yt_param_yt *params = (yt_param_yt*) param_yt;
-  int i, j;
+  Eint i, j;
 
 
 /*
@@ -90,14 +90,14 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 
     FLOAT CurrentTime, OldTime;
     Real dtFixed;
-    int num_grids, num_local_grids, start_index;
+    Eint num_grids, num_local_grids, start_index;
     num_grids = num_local_grids = 0; start_index = 1;
 
     LevelHierarchyEntry *Temp2 = LevelArray[0];
     /* Count the grids */
     /* I think there is a better idiom for this somewhere
        but I couldn't find it, and I think this works     */
-    for (int lc = 0; LevelArray[lc] != NULL; lc++){
+    for (Eint lc = 0; LevelArray[lc] != NULL; lc++){
         Temp2 = LevelArray[lc];
         while (Temp2 != NULL) {
             num_grids++;
@@ -175,7 +175,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     params->domain_dimensions[0] = MetaData->TopGridDims[0];
     params->domain_dimensions[1] = MetaData->TopGridDims[1];
     params->domain_dimensions[2] = MetaData->TopGridDims[2];
-	for (int d = 2; d > params->dimensionality - 1; d--) {
+	for (Eint d = 2; d > params->dimensionality - 1; d--) {
 		params->domain_dimensions[d] = 1;
 	}
 
@@ -207,7 +207,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     std::vector<std::vector<std::string>> active_particles_attributes;
     std::vector<std::vector<hid_t>> active_particles_attributes_hdf5type;
 
-    for (int i = 0; i < EnabledActiveParticlesCount; i++) {
+    for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
         ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
         active_particles_attributes.emplace_back(ActiveParticleTypeToEvaluate->GetParticleAttributeNames());
         active_particles_attributes_hdf5type.emplace_back(ActiveParticleTypeToEvaluate->GetParticleAttributesHDF5DataType());
@@ -282,7 +282,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 							   ""
 #endif
 							  };
-    for (int v = 0; v < particle_list[0].num_attr; v++) {
+    for (Eint v = 0; v < particle_list[0].num_attr; v++) {
         particle_list[0].attr_list[v].attr_name = attr_name[v];
 		particle_list[0].attr_list[v].attr_unit = attr_unit[v];
         particle_list[0].attr_list[v].attr_dtype = (v < 3) ? EYT_PFLOAT : EYT_BFLOAT;
@@ -296,8 +296,8 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 
     // we need to map hdf5type to yt datatype,
     // since we want to avoid storing yt data type in ParticleAttributeHandler class and causing
-    for (int i = 0; i < EnabledActiveParticlesCount; i++) {
-        for (int v = 0; v < active_particles_attributes[i].size(); v++) {
+    for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
+        for (Eint v = 0; v < active_particles_attributes[i].size(); v++) {
             particle_list[1 + i].attr_list[v].attr_name = active_particles_attributes[i][v].c_str();
             particle_list[1 + i].attr_list[v].attr_dtype = MapHDF5TypeToYTType(active_particles_attributes_hdf5type[i][v]);
         }
@@ -320,7 +320,7 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     yt_field *field_list;
     yt_get_FieldsPtr( &field_list );
 
-    int libyt_field_i = 0;
+    Eint libyt_field_i = 0;
     for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
         /* This will be out of date when/if a new field is added to DataLables.
          *
@@ -416,8 +416,8 @@ int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     yt_get_GridsPtr(&GridInfoArray);
 
     /* These are 1-indexed, so when we access elements we -1 them */
-    int GlobalGridID = 1;
-    int LocalGridID = 1;
+    Eint GlobalGridID = 1;
+    Eint LocalGridID = 1;
     Temp2 = LevelArray[0];
     while (Temp2->NextGridThisLevel != NULL)
         Temp2 = Temp2->NextGridThisLevel; /* ugh: find last in linked list */

@@ -11,18 +11,18 @@
 #include "TopGridData.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::AddSelfGravity(Real coef)
+Eint grid::AddSelfGravity(Real coef)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
@@ -30,7 +30,7 @@ int grid::AddSelfGravity(Real coef)
   }
 
   if (Coordinate == Cartesian) {
-    int i, j, k, igrid;
+    Eint i, j, k, igrid;
     Real temp1, temp2, gx, gy, gz;
     Real vx, vy, vz, vx_old, vy_old, vz_old;
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {

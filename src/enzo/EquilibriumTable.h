@@ -6,7 +6,7 @@
 
 struct EquilibriumTableType {
 
-int dim_size;
+Eint dim_size;
 
 // Arrays of size dim_size
 double* density;

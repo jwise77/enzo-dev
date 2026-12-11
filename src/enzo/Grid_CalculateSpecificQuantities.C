@@ -26,12 +26,12 @@
 #include "Grid.h"
 #include "phys_constants.h"
 #define N 8
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge,
+Eint grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge,
 				      Real *vgas, Real msink,
-				      Real *vsink, int *numpoints)
+				      Real *vsink, Eint *numpoints)
 {
  
   /* Return if this doesn't concern us. */
@@ -48,7 +48,7 @@ int grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge,
   double SpecificAngularMomentum[3][N*N*N];
   double SpecificEnergy[N*N*N];
   FLOAT xpos = 0.0, ypos = 0.0, zpos = 0.0;
-  int dim = 0, i = 0, j = 0, k = 0, index = 0;
+  Eint dim = 0, i = 0, j = 0, k = 0, index = 0;
   double Gcode = GravConst*DensityUnits*TimeUnits*TimeUnits;
   /* Set to zero. */
  for(index = 0; index < N*N*N; index++) {
@@ -95,7 +95,7 @@ int grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge,
 	  rmin = huge_number;
 	else {
 	  B = 2*jspec*espec/((Gcode*msink)*(Gcode*msink));
-	  B = max(-1.0, B);
+	  B = enzo::max(-1.0, B);
 	  A = (1.0 - sqrt(1 + B));
 	  rmin = -Gcode*msink*A/(2.0*espec);
 	}

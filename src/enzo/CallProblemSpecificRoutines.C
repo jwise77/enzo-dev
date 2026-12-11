@@ -24,9 +24,9 @@
 
 //variables  for RandomForcing
 
-int CallProblemSpecificRoutines(TopGridData * MetaData, HierarchyEntry *ThisGrid,
-				int GridNum, Real *norm, Real TopGridTimeStep, 
-				int level, int LevelCycleCount[])
+Eint CallProblemSpecificRoutines(TopGridData * MetaData, HierarchyEntry *ThisGrid,
+				Eint GridNum, Real *norm, Real TopGridTimeStep, 
+				Eint level, Eint LevelCycleCount[])
 {
 
   /* Add RandomForcing fields to velocities after the copying of current

@@ -23,7 +23,7 @@ Real ActiveParticleType_Kravtsov::DensityThreshold = FLOAT_UNDEFINED;
 Real ActiveParticleType_Kravtsov::StarFormationTimeConstant = FLOAT_UNDEFINED;
 Real ActiveParticleType_Kravtsov::MinimumStarMass = FLOAT_UNDEFINED;
 
-int ActiveParticleType_Kravtsov::InitializeParticleType(void) {
+Eint ActiveParticleType_Kravtsov::InitializeParticleType(void) {
 
   DensityThreshold = StarMakerOverDensityThreshold;
   StarFormationTimeConstant = StarMakerMinimumDynamicalTime;
@@ -46,7 +46,7 @@ int ActiveParticleType_Kravtsov::InitializeParticleType(void) {
 }
 
 
-int ActiveParticleType_Kravtsov::EvaluateFormation
+Eint ActiveParticleType_Kravtsov::EvaluateFormation
 (grid *thisgrid_orig, ActiveParticleFormationData &supp_data)
 {
   KravtsovGrid *tg =
@@ -65,13 +65,13 @@ int ActiveParticleType_Kravtsov::EvaluateFormation
   bool HasMetalField = (supp_data.MetalNum != -1 ||
 			supp_data.ColourNum != -1);
 
-  int GridDimension[3] = {tg->GridDimension[0],
+  Eint GridDimension[3] = {tg->GridDimension[0],
                           tg->GridDimension[1],
                           tg->GridDimension[2]};
 
   Real gasfrac, starmass, densthresh, timeconstant;
-  int i,j,k,index;
-  int NumberOfNewParticles = 0;
+  Eint i,j,k,index;
+  Eint NumberOfNewParticles = 0;
 
 
   // calculate density threshold.  odthresh is in proper particles per
@@ -120,7 +120,7 @@ int ActiveParticleType_Kravtsov::EvaluateFormation
     supp_data.NumberOfNewParticles++;
 
 	// Make sure that we never give put than 90% of the cell's mass into a star particle
-	gasfrac = min( 0.9, tg->dtFixed / timeconstant );
+	gasfrac = enzo::min( 0.9, tg->dtFixed / timeconstant );
 	
 	// Calculate star mass in solar masses.  If this is less than
 	// the user-defined threshold mass, do NOT make a star in this
@@ -171,7 +171,7 @@ int ActiveParticleType_Kravtsov::EvaluateFormation
 }
 
 // Feedback
-int ActiveParticleType_Kravtsov::EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data)
+Eint ActiveParticleType_Kravtsov::EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data)
 {
   return SUCCESS;
 }
@@ -182,8 +182,8 @@ void ActiveParticleType_Kravtsov::DescribeSupplementalData
   flags.MetalField = true;
 }
 
-int ActiveParticleType_Kravtsov::SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level,
-							int TopGridDims[], int KravtsovID)
+Eint ActiveParticleType_Kravtsov::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
+							Eint TopGridDims[], Eint KravtsovID)
 {
   return SUCCESS;
 }
@@ -194,7 +194,7 @@ int ActiveParticleType_Kravtsov::SetFlaggingField(LevelHierarchyEntry *LevelArra
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_Kravtsov::ResetAcceleration(Real *ActiveParticleAcceleration)
+Eint ActiveParticleType_Kravtsov::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }
@@ -203,9 +203,9 @@ int ActiveParticleType_Kravtsov::ResetAcceleration(Real *ActiveParticleAccelerat
  * For brute force creation of a particle. Useful for converting from 
  * star objects to active particles.
  */
-int ActiveParticleType_Kravtsov::CreateParticle(grid *thisgrid_orig,
+Eint ActiveParticleType_Kravtsov::CreateParticle(grid *thisgrid_orig,
 						ActiveParticleFormationData &supp_data,
-						int particle_index)
+						Eint particle_index)
 {
   return SUCCESS;
 } 

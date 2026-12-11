@@ -31,9 +31,9 @@
 #include "ActiveParticle.h"
 
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, 
-                              int Target, int Tag, MPI_Comm CommWorld, 
-			      int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
+                              Eint Target, Eint Tag, MPI_Comm CommWorld, 
+			      Eint BufferSize);
 #endif /* USE_MPI */
 
 
@@ -41,8 +41,8 @@ int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type,
    ToProcessor, using FromNumber particles counting from FromStart.
 */
 
-int grid::CommunicationSendActiveParticles(
-        grid *ToGrid, int ToProcessor, bool DeleteParticles)
+Eint grid::CommunicationSendActiveParticles(
+        grid *ToGrid, Eint ToProcessor, bool DeleteParticles)
 {
 #ifdef USE_MPI
 
@@ -54,16 +54,16 @@ int grid::CommunicationSendActiveParticles(
 
   char *buffer;
   Eint32 position = 0;
-  int i, NumberToSend, type;
-  int element_size;
-  int *type_element_size, *type_count;
-  int SendNumberOfActiveParticles;
+  Eint i, NumberToSend, type;
+  Eint element_size;
+  Eint *type_element_size, *type_count;
+  Eint SendNumberOfActiveParticles;
   ActiveParticleType_info *ap_info;
   ActiveParticleList<ActiveParticleType> NewParticles;
   ActiveParticleList<ActiveParticleType> SendParticles;
 
   MPI_Status status;
-  MPI_Arg Count = 0, Source = ProcessorNumber, Dest = ToProcessor;
+  int Count = 0, Source = ProcessorNumber, Dest = ToProcessor;
 
   /* Serial case */
 
@@ -76,14 +76,14 @@ int grid::CommunicationSendActiveParticles(
     return SUCCESS;
   } // ENDIF serial case
 
-  type_element_size = new int[EnabledActiveParticlesCount];
+  type_element_size = new Eint[EnabledActiveParticlesCount];
   SendNumberOfActiveParticles = NumberOfActiveParticles;
 #ifdef USE_MPI
     if (CommunicationDirection == COMMUNICATION_RECEIVE)
-	  type_count = (int*) CommunicationReceiveBuffer[CommunicationReceiveIndex++];
+	  type_count = (Eint*) CommunicationReceiveBuffer[CommunicationReceiveIndex++];
     else
 #endif
-      type_count = new int[EnabledActiveParticlesCount];
+      type_count = new Eint[EnabledActiveParticlesCount];
 
   for (type = 0; type < EnabledActiveParticlesCount; type++) {
 

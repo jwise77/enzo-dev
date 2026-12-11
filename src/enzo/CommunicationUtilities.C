@@ -57,7 +57,7 @@ Eflt32 CommunicationMinValue(Eflt32 Value)
 #ifdef USE_MPI
   START_TIMING;
   MPI_Datatype DataType = MPI_FLOAT;
-  MPI_Arg Count = 1;
+  int Count = 1;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
   END_TIMING;
  
@@ -75,7 +75,7 @@ Eflt64 CommunicationMinValue(Eflt64 Value)
   Eflt64 ReturnValue = Value;
 #ifdef USE_MPI
    MPI_Datatype DataType = MPI_DOUBLE;
-  MPI_Arg Count = 1;
+  int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
@@ -95,7 +95,7 @@ Eflt128 CommunicationMinValue(Eflt128 Value)
   Eflt128 ReturnValue = Value;
 #ifdef USE_MPI
   MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  MPI_Arg Count = 1;
+  int Count = 1;
   
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
@@ -115,7 +115,7 @@ Eint32 CommunicationMinValue(Eint32 Value)
   Eint32 ReturnValue = Value;
 #ifdef USE_MPI
   MPI_Datatype DataType = MPI_INT;
-  MPI_Arg Count = 1;
+  int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
@@ -135,7 +135,7 @@ Eint64 CommunicationMinValue(Eint64 Value)
   Eint64 ReturnValue = Value;
 #ifdef USE_MPI
   MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  MPI_Arg Count = 1;
+  int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
@@ -160,7 +160,7 @@ Eflt32 CommunicationMaxValue(Eflt32 Value)
   Eflt32 ReturnValue = Value;
 #ifdef USE_MPI
   MPI_Datatype DataType = MPI_FLOAT;
-  MPI_Arg Count = 1;
+  int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
@@ -180,7 +180,7 @@ Eflt64 CommunicationMaxValue(Eflt64 Value)
   Eflt64 ReturnValue = Value;
 #ifdef USE_MPI
   MPI_Datatype DataType = MPI_DOUBLE;
-  MPI_Arg Count = 1;
+  int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
@@ -200,7 +200,7 @@ Eflt128 CommunicationMaxValue(Eflt128 Value)
   Eflt128 ReturnValue = Value;
 #ifdef USE_MPI
   MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  MPI_Arg Count = 1;
+  int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
@@ -219,7 +219,7 @@ Eint32 CommunicationMaxValue(Eint32 Value)
   Eint32 ReturnValue = Value;
 #ifdef USE_MPI
   MPI_Datatype DataType = MPI_INT;
-  MPI_Arg Count = 1;
+  int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
@@ -240,7 +240,7 @@ Eint64 CommunicationMaxValue(Eint64 Value)
   Eint64 ReturnValue = Value;
 #ifdef USE_MPI
   MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  MPI_Arg Count = 1;
+  int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
@@ -255,7 +255,7 @@ Eint64 CommunicationMaxValue(Eint64 Value)
                               SUM VALUES
 ************************************************************************/ 
  
-int CommunicationSumValues(Eflt32 *Values, int Number)
+Eint CommunicationSumValues(Eflt32 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -264,9 +264,9 @@ int CommunicationSumValues(Eflt32 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_FLOAT;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eflt32 *buffer = new Eflt32[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -282,7 +282,7 @@ int CommunicationSumValues(Eflt32 *Values, int Number)
   return SUCCESS;
 }
 
-int CommunicationSumValues(Eflt64 *Values, int Number)
+Eint CommunicationSumValues(Eflt64 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -291,9 +291,9 @@ int CommunicationSumValues(Eflt64 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_DOUBLE;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eflt64 *buffer = new Eflt64[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -309,7 +309,7 @@ int CommunicationSumValues(Eflt64 *Values, int Number)
   return SUCCESS;
 }
 
-int CommunicationSumValues(Eflt128 *Values, int Number)
+Eint CommunicationSumValues(Eflt128 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -318,9 +318,9 @@ int CommunicationSumValues(Eflt128 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eflt128 *buffer = new Eflt128[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -336,7 +336,7 @@ int CommunicationSumValues(Eflt128 *Values, int Number)
   return SUCCESS;
 }
 
-int CommunicationSumValues(Eint32 *Values, int Number)
+Eint CommunicationSumValues(Eint32 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -345,9 +345,9 @@ int CommunicationSumValues(Eint32 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_INT;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eint32 *buffer = new Eint32[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -363,7 +363,7 @@ int CommunicationSumValues(Eint32 *Values, int Number)
   return SUCCESS;
 }
 
-int CommunicationSumValues(Eint64 *Values, int Number)
+Eint CommunicationSumValues(Eint64 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -372,9 +372,9 @@ int CommunicationSumValues(Eint64 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eint64 *buffer = new Eint64[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -395,7 +395,7 @@ int CommunicationSumValues(Eint64 *Values, int Number)
                            SUM ALL VALUES
 ************************************************************************/ 
  
-int CommunicationAllSumValues(Eflt32 *Values, int Number)
+Eint CommunicationAllSumValues(Eflt32 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -404,9 +404,9 @@ int CommunicationAllSumValues(Eflt32 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_FLOAT;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eflt32 *buffer = new Eflt32[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -422,7 +422,7 @@ int CommunicationAllSumValues(Eflt32 *Values, int Number)
   return SUCCESS;
 }
 
-int CommunicationAllSumValues(Eflt64 *Values, int Number)
+Eint CommunicationAllSumValues(Eflt64 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -431,9 +431,9 @@ int CommunicationAllSumValues(Eflt64 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_DOUBLE;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eflt64 *buffer = new Eflt64[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -449,7 +449,7 @@ int CommunicationAllSumValues(Eflt64 *Values, int Number)
   return SUCCESS;
 }
 
-int CommunicationAllSumValues(Eflt128 *Values, int Number)
+Eint CommunicationAllSumValues(Eflt128 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -458,9 +458,9 @@ int CommunicationAllSumValues(Eflt128 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eflt128 *buffer = new Eflt128[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -476,7 +476,7 @@ int CommunicationAllSumValues(Eflt128 *Values, int Number)
   return SUCCESS;
 }
 
-int CommunicationAllSumValues(Eint32 *Values, int Number)
+Eint CommunicationAllSumValues(Eint32 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -485,9 +485,9 @@ int CommunicationAllSumValues(Eint32 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_INT;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eint32 *buffer = new Eint32[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -503,7 +503,7 @@ int CommunicationAllSumValues(Eint32 *Values, int Number)
   return SUCCESS;
 }
 
-int CommunicationAllSumValues(Eint64 *Values, int Number)
+Eint CommunicationAllSumValues(Eint64 *Values, Eint Number)
 {
  
   if (NumberOfProcessors == 1)
@@ -512,9 +512,9 @@ int CommunicationAllSumValues(Eint64 *Values, int Number)
 #ifdef USE_MPI
  
   MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  MPI_Arg Count = Number;
+  int Count = Number;
  
-  int i;
+  Eint i;
   Eint64 *buffer = new Eint64[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -535,7 +535,7 @@ int CommunicationAllSumValues(Eint64 *Values, int Number)
                         GENERAL REDUCE CALL
 ************************************************************************/ 
 
-int CommunicationReduceValues(Eflt32 *Values, int Number, 
+Eint CommunicationReduceValues(Eflt32 *Values, Eint Number, 
 			      MPI_Op ReduceOperation)
 {
   
@@ -543,9 +543,9 @@ int CommunicationReduceValues(Eflt32 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_FLOAT;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eflt32 *buffer = new Eflt32[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -561,7 +561,7 @@ int CommunicationReduceValues(Eflt32 *Values, int Number,
 }
 
 
-int CommunicationReduceValues(Eflt64 *Values, int Number, 
+Eint CommunicationReduceValues(Eflt64 *Values, Eint Number, 
 			      MPI_Op ReduceOperation)
 {
   
@@ -569,9 +569,9 @@ int CommunicationReduceValues(Eflt64 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_DOUBLE;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eflt64 *buffer = new Eflt64[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -586,7 +586,7 @@ int CommunicationReduceValues(Eflt64 *Values, int Number,
   return SUCCESS;
 }
 
-int CommunicationReduceValues(Eflt128 *Values, int Number, 
+Eint CommunicationReduceValues(Eflt128 *Values, Eint Number, 
 			      MPI_Op ReduceOperation)
 {
   
@@ -594,9 +594,9 @@ int CommunicationReduceValues(Eflt128 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eflt128 *buffer = new Eflt128[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -611,7 +611,7 @@ int CommunicationReduceValues(Eflt128 *Values, int Number,
   return SUCCESS;
 }
 
-int CommunicationReduceValues(Eint32 *Values, int Number, 
+Eint CommunicationReduceValues(Eint32 *Values, Eint Number, 
 			      MPI_Op ReduceOperation)
 {
   
@@ -619,9 +619,9 @@ int CommunicationReduceValues(Eint32 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_INT;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eint32 *buffer = new Eint32[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -636,7 +636,7 @@ int CommunicationReduceValues(Eint32 *Values, int Number,
   return SUCCESS;
 }
 
-int CommunicationReduceValues(Eint64 *Values, int Number, 
+Eint CommunicationReduceValues(Eint64 *Values, Eint Number, 
 			      MPI_Op ReduceOperation)
 {
   
@@ -644,9 +644,9 @@ int CommunicationReduceValues(Eint64 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eint64 *buffer = new Eint64[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -665,7 +665,7 @@ int CommunicationReduceValues(Eint64 *Values, int Number,
                         GENERAL ALLREDUCE CALL
 ************************************************************************/ 
 
-int CommunicationAllReduceValues(Eflt32 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eflt32 *Values, Eint Number, 
 				 MPI_Op ReduceOperation)
 {
   
@@ -673,9 +673,9 @@ int CommunicationAllReduceValues(Eflt32 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_FLOAT;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eflt32 *buffer = new Eflt32[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -690,7 +690,7 @@ int CommunicationAllReduceValues(Eflt32 *Values, int Number,
   return SUCCESS;
 }
 
-int CommunicationAllReduceValues(Eflt64 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eflt64 *Values, Eint Number, 
 				 MPI_Op ReduceOperation)
 {
   
@@ -698,9 +698,9 @@ int CommunicationAllReduceValues(Eflt64 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_DOUBLE;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eflt64 *buffer = new Eflt64[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -715,7 +715,7 @@ int CommunicationAllReduceValues(Eflt64 *Values, int Number,
   return SUCCESS;
 }
 
-int CommunicationAllReduceValues(Eflt128 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eflt128 *Values, Eint Number, 
 				 MPI_Op ReduceOperation)
 {
   
@@ -723,9 +723,9 @@ int CommunicationAllReduceValues(Eflt128 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eflt128 *buffer = new Eflt128[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -740,7 +740,7 @@ int CommunicationAllReduceValues(Eflt128 *Values, int Number,
   return SUCCESS;
 }
 
-int CommunicationAllReduceValues(Eint32 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eint32 *Values, Eint Number, 
 				 MPI_Op ReduceOperation)
 {
   
@@ -748,9 +748,9 @@ int CommunicationAllReduceValues(Eint32 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_INT;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eint32 *buffer = new Eint32[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -765,7 +765,7 @@ int CommunicationAllReduceValues(Eint32 *Values, int Number,
   return SUCCESS;
 }
 
-int CommunicationAllReduceValues(Eint64 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eint64 *Values, Eint Number, 
 				 MPI_Op ReduceOperation)
 {
   
@@ -773,9 +773,9 @@ int CommunicationAllReduceValues(Eint64 *Values, int Number,
     return SUCCESS;
 
   MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  MPI_Arg Count = Number;
+  int Count = Number;
   
-  int i;
+  Eint i;
   Eint64 *buffer = new Eint64[Number];
   for (i = 0; i < Number; i++)
     buffer[i] = Values[i];
@@ -795,7 +795,7 @@ int CommunicationAllReduceValues(Eint64 *Values, int Number,
                                BARRIER
 ************************************************************************/ 
 
-int CommunicationBarrier()
+Eint CommunicationBarrier()
 {
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);
@@ -808,7 +808,7 @@ int CommunicationBarrier()
   any processor numbers
 ************************************************************************/
 
-int CommunicationShouldExit(int FromProc, int ToProc)
+Eint CommunicationShouldExit(Eint FromProc, Eint ToProc)
 {
 
     /* Return if neither grid lives on this processor. */

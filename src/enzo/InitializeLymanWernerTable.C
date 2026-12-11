@@ -21,7 +21,7 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
   
-int InitializeLymanWernerTable()
+Eint InitializeLymanWernerTable()
 {
   
   /* Open input file for data. */
@@ -33,7 +33,7 @@ int InitializeLymanWernerTable()
  
   /* Read rate data, skipping over comments (count first). */
  
-  int index = 0;
+  Eint index = 0;
   char line[MAX_LINE_LENGTH];
   RadiationData.NumberOfLWRedshiftBins = 0;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)

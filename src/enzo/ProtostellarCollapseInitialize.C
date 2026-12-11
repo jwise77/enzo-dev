@@ -34,7 +34,7 @@
 #define DEFINE_STORAGE
 #undef DEFINE_STORAGE
 
-int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, 
+Eint ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, 
 				   HierarchyEntry &TopGrid,
 				   TopGridData &MetaData)
 {
@@ -52,7 +52,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
   Real TopCell[MAX_DIMENSION];
 
   /* make sure it is 3D */
@@ -137,14 +137,14 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
      XYZ symmetry is assumed nearly everywhere.
   */
 
-  int startWithSubgrids = FALSE;
+  Eint startWithSubgrids = FALSE;
   if (ProtostellarCollapseSubgridRight > ProtostellarCollapseSubgridLeft) {
     startWithSubgrids = TRUE;
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       TopCell[dim] = (DomainRightEdge[dim] - DomainLeftEdge[dim])/
 	(Real(MetaData.TopGridDims[dim]));
 
-    int nzones = nint( (ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft)/
+    Eint nzones = nint( (ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft)/
 		       TopCell[0]/2.0 );
     ProtostellarCollapseSubgridLeft  = (DomainRightEdge[0] + DomainLeftEdge[0])/2.0 
       - TopCell[0]*nzones;
@@ -159,7 +159,7 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
   /* Create new HierarchyEntries. */
 
-  int lev;
+  Eint lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++) 
       Subgrid[lev] = new HierarchyEntry;
 

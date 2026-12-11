@@ -39,7 +39,7 @@
 #define MIN_TEMP 1.0     // minimum temperature [K]
 
 
-int gFLDProblem::ComputeTemperature(Real *TempArr, Real time, 
+Eint gFLDProblem::ComputeTemperature(Real *TempArr, Real time, 
 				    FLOAT a, EnzoVector *u) 
 {
 
@@ -47,7 +47,7 @@ int gFLDProblem::ComputeTemperature(Real *TempArr, Real time,
 //     printf("Entering gFLDProblem::ComputeTemperature routine\n");
 
   // get local mesh description
-  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], 
 	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0])
@@ -75,8 +75,8 @@ int gFLDProblem::ComputeTemperature(Real *TempArr, Real time,
   Real *ec = u->GetData(1);
 
   // Compute the size of the fields
-  int size=1;
-  int i, dim;
+  Eint size=1;
+  Eint i, dim;
   for (dim=0; dim<rank; dim++)  size *= ArrDims[dim];
 
 
@@ -96,7 +96,7 @@ int gFLDProblem::ComputeTemperature(Real *TempArr, Real time,
       TempArr[i] = ecUnits*ec[i] + VelUnits*VelUnits*(eh[i] 
  	           - 0.5*(vx[i]*vx[i] + vy[i]*vy[i] + vz[i]*vz[i]));
       // correct for near-zero temperature 
-      TempArr[i] = max(TempArr[i], tiny_number);
+      TempArr[i] = enzo::max(TempArr[i], tiny_number);
     }
   }
 
@@ -128,7 +128,7 @@ int gFLDProblem::ComputeTemperature(Real *TempArr, Real time,
 	Cv    = 2.218056e12 * kboltz / erg_eV ;
 
 	for (i=0; i<size; i++)
-	  TempArr[i] = max(TempArr[i]/Cv, MIN_TEMP);
+	  TempArr[i] = enzo::max(TempArr[i]/Cv, MIN_TEMP);
       } else if ( ProblemType == 404 ) {
 	// special case for the astrophysical radiating shock
 	mmw = 0.5;
@@ -137,7 +137,7 @@ int gFLDProblem::ComputeTemperature(Real *TempArr, Real time,
       }
       if ( ProblemType != 405 ) {
 	for (i=0; i<size; i++)
-	  TempArr[i] = max((Gamma-1.0)*mmw*mh*TempArr[i]/kboltz, MIN_TEMP);
+	  TempArr[i] = enzo::max((Gamma-1.0)*mmw*mh*TempArr[i]/kboltz, MIN_TEMP);
       }
     }
   } 
@@ -147,13 +147,13 @@ int gFLDProblem::ComputeTemperature(Real *TempArr, Real time,
     Real mu, num_density, ne, nHI, nHII, nHeI, nHeII, nHeIII;
     // extract chemistry arrays
     Real **ni = new Real *[Nchem];
-    for (int i=1; i<=Nchem; i++)  ni[i-1] = u->GetData(1+i);
+    for (Eint i=1; i<=Nchem; i++)  ni[i-1] = u->GetData(1+i);
 
     //   If performing Ionization test 0 or 1, decouple the gas energy from 
     //   the chemistry: use variable Mu (default 0.6) as in standard approach
     if ((Model == 4) || (Model == 5)) {
       for (i=0; i<size; i++)
-        TempArr[i] = max((Gamma-1.0)*Mu*mh*TempArr[i]/kboltz, MIN_TEMP);
+        TempArr[i] = enzo::max((Gamma-1.0)*Mu*mh*TempArr[i]/kboltz, MIN_TEMP);
     }
     else {
       // Hydrogen only
@@ -167,7 +167,7 @@ int gFLDProblem::ComputeTemperature(Real *TempArr, Real time,
 	  mu = rho[i]/num_density;
 	  
 	  // compute temperature
-	  TempArr[i] = max((Gamma-1.0)*mu*mh*TempArr[i]/kboltz, MIN_TEMP);
+	  TempArr[i] = enzo::max((Gamma-1.0)*mu*mh*TempArr[i]/kboltz, MIN_TEMP);
 	}
       }
       // Hydrogen and Helium
@@ -184,7 +184,7 @@ int gFLDProblem::ComputeTemperature(Real *TempArr, Real time,
 	  mu = rho[i]/num_density;
 	  
 	  // compute temperature
-	  TempArr[i] = max((Gamma-1.0)*mu*mh*TempArr[i]/kboltz, MIN_TEMP);
+	  TempArr[i] = enzo::max((Gamma-1.0)*mu*mh*TempArr[i]/kboltz, MIN_TEMP);
 	}
       }
       // otherwise return error

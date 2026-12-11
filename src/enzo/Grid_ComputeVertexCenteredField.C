@@ -25,7 +25,7 @@
 #include "fortran.def"
 #include "Grid.h"
 
-int grid::ComputeVertexCenteredField(int Num)
+Eint grid::ComputeVertexCenteredField(Eint Num)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -38,7 +38,7 @@ int grid::ComputeVertexCenteredField(int Num)
 
   /* declarations */
 
-  int i,j,k, index, dim, size = 1;
+  Eint i,j,k, index, dim, size = 1;
 
   /* Error Check */
 
@@ -54,8 +54,8 @@ int grid::ComputeVertexCenteredField(int Num)
 
   InterpolatedField[Num] = new Real[size];
 
-  int ci = 0;
-  int vi[8];
+  Eint ci = 0;
+  Eint vi[8];
 
   if (GridRank == 1) 
     for (i = 0; i <= (GridEndIndex[0]-GridStartIndex[0]+1); i++) 
@@ -91,7 +91,7 @@ int grid::ComputeVertexCenteredField(int Num)
 
 /***********************************************************************/
 
-Real grid::ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, 
+Real grid::ComputeInterpolatedValue(Eint Num, Eint vci, Eint vcj, Eint vck, 
 				     Real mx, Real my, Real mz)
 {
 
@@ -100,7 +100,7 @@ Real grid::ComputeInterpolatedValue(int Num, int vci, int vcj, int vck,
     return FLOAT_UNDEFINED;
 
   Real *vc = InterpolatedField[Num];
-  int index, vi[8];
+  Eint index, vi[8];
   index = VCGRIDINDEX(vci,vcj,vck);
   this->NeighborVertexIndices(index, vi);
 
@@ -119,7 +119,7 @@ Real grid::ComputeInterpolatedValue(int Num, int vci, int vcj, int vck,
 
 /************************************************************************/
 
-int grid::NeighborIndices(int index, int vi[])
+Eint grid::NeighborIndices(Eint index, Eint vi[])
 {
 
   vi[0] = index;					// BOTTOM-SW (ORIGIN)
@@ -137,10 +137,10 @@ int grid::NeighborIndices(int index, int vi[])
 
 /************************************************************************/
 
-int grid::NeighborVertexIndices(int index, int vi[])
+Eint grid::NeighborVertexIndices(Eint index, Eint vi[])
 {
 
-  int dim, vcdim[MAX_DIMENSION];
+  Eint dim, vcdim[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     vcdim[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 2;
 

@@ -19,14 +19,14 @@
 struct GridList
 {
   GridList *NextGrid;
-  int GridRank;
-  int GridDimension[MAX_DIMENSION];
+  Eint GridRank;
+  Eint GridDimension[MAX_DIMENSION];
   FLOAT GridLeftEdge[MAX_DIMENSION];
   FLOAT GridRightEdge[MAX_DIMENSION];
 
-  int StartIndex[MAX_DIMENSION];
-  int EndIndex[MAX_DIMENSION];
-  int NumberFlagged;
+  Eint StartIndex[MAX_DIMENSION];
+  Eint EndIndex[MAX_DIMENSION];
+  Eint NumberFlagged;
 };
 
 

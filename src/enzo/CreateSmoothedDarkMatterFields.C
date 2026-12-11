@@ -37,19 +37,19 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
 void FOF_Initialize(TopGridData *MetaData, 
 		    LevelHierarchyEntry *LevelArray[], 
 		    FOFData &D, bool SmoothData);
 void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], 
-		  TopGridData *MetaData, int FOFOnly=FALSE);
-int CopyParticlesAcrossPeriodicBoundaries(FOFData &D, int TopGridResolution);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+		  TopGridData *MetaData, Eint FOFOnly=FALSE);
+Eint CopyParticlesAcrossPeriodicBoundaries(FOFData &D, Eint TopGridResolution);
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 
-int CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid)
+Eint CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid)
 {
 
   if (OutputSmoothedDarkMatter == 0)
@@ -60,7 +60,7 @@ int CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGri
 
   /* Create a LevelHierarchyEntry array */
 
-  int level;
+  Eint level;
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     LevelArray[level] = NULL;

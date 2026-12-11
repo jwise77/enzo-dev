@@ -38,32 +38,32 @@
 
 // function prototypes
  
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank,
-				 int TopGridDims[]);
-int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
-int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
-				       int NumberOfGrids);
-int CommunicationShareParticles(int *NumberToMove, particle_data* &SendList,
-				int &NumberOfReceives,
+Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
+				 Eint TopGridDims[]);
+Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
+				       Eint NumberOfGrids);
+Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
+				Eint &NumberOfReceives,
 				particle_data* &SharedList);
-int CommunicationShareStars(int *NumberToMove, star_data* &SendList,
-			    int &NumberOfReceives, star_data* &SharedList);
-int CommunicationShareActiveParticles(int *NumberToMove,
-        ActiveParticleList<ActiveParticleType> &SendList, int &NumberOfReceives,
+Eint CommunicationShareStars(Eint *NumberToMove, star_data* &SendList,
+			    Eint &NumberOfReceives, star_data* &SharedList);
+Eint CommunicationShareActiveParticles(Eint *NumberToMove,
+        ActiveParticleList<ActiveParticleType> &SendList, Eint &NumberOfReceives,
         ActiveParticleList<ActiveParticleType> &SharedList);
 
-int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
-					  TopGridData *MetaData, int level)
+Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
+					  TopGridData *MetaData, Eint level)
 {
 
-  int i, j, jstart, jend, TotalNumber, TotalStars;
-  int Zero = 0;
+  Eint i, j, jstart, jend, TotalNumber, TotalStars;
+  Eint Zero = 0;
 
   HierarchyEntry **Grids;
   grid** GridPointers;
-  int grid1, grid2, NumberOfGrids, ID;
+  Eint grid1, grid2, NumberOfGrids, ID;
   ChainingMeshStructure ChainingMesh;
   SiblingGridList SiblingList;
 
@@ -76,10 +76,10 @@ int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
   ActiveParticleList<ActiveParticleType> APSendList;
   ActiveParticleList<ActiveParticleType> APSharedList;
 
-  int NumberOfReceives=0, StarNumberOfReceives=0, APNumberOfReceives=0;
-  int *NumberToMove = new int[NumberOfProcessors];
-  int *StarsToMove = new int[NumberOfProcessors];
-  int *APNumberToMove = new int[NumberOfProcessors];
+  Eint NumberOfReceives=0, StarNumberOfReceives=0, APNumberOfReceives=0;
+  Eint *NumberToMove = new Eint[NumberOfProcessors];
+  Eint *StarsToMove = new Eint[NumberOfProcessors];
+  Eint *APNumberToMove = new Eint[NumberOfProcessors];
 
   // Needed for TransferSubgridParticles.  This means that the
   // particles can be transferred to grids on other processors.
@@ -215,9 +215,9 @@ int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
   CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives,
                                     APSharedList);
 
-  int TotalNumberOfReceives = NumberOfReceives;
-  int TotalStarNumberOfReceives = StarNumberOfReceives;
-  int TotalAPNumberOfReceives = APNumberOfReceives;
+  Eint TotalNumberOfReceives = NumberOfReceives;
+  Eint TotalStarNumberOfReceives = StarNumberOfReceives;
+  Eint TotalAPNumberOfReceives = APNumberOfReceives;
   CommunicationSumValues(&TotalNumberOfReceives, 1);
   CommunicationSumValues(&TotalStarNumberOfReceives, 1);
   CommunicationSumValues(&TotalAPNumberOfReceives, 1);

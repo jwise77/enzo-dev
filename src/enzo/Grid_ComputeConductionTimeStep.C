@@ -30,8 +30,8 @@
 
 
 // Function prototypes
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits (Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
@@ -47,7 +47,7 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
   this->DebugCheck("ComputeConductionTimeStep");
 
   // Some locals
-  int DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
   Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
   Real VelocityUnits = 1.0, TimeUnits = 1.0;
   FLOAT a = 1.0, dadt;
@@ -58,7 +58,7 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
 
   Real SpitzerFraction;
   if (IsotropicConduction && AnisotropicConduction) {
-    SpitzerFraction = max(IsotropicConductionSpitzerFraction, 
+    SpitzerFraction = enzo::max(IsotropicConductionSpitzerFraction, 
 			  AnisotropicConductionSpitzerFraction);
   }
   else if (IsotropicConduction) {
@@ -71,8 +71,8 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
     return SUCCESS;
   }
 
-  int size = 1, grid_index, right_side_index; 
-  for (int dim = 0; dim < GridRank; dim++) {
+  Eint size = 1, grid_index, right_side_index; 
+  for (Eint dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 
@@ -121,9 +121,9 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
   cfzero.T = cfzero.dT = cfzero.kappa = cfzero.dedt = cfzero.rho = 0.0;
 
   // Find shortest time scale on the grid patch
-  int GridStart[] = {0, 0, 0}, 
+  Eint GridStart[] = {0, 0, 0}, 
     GridEnd[] = {0, 0, 0};
-  for (int dim = 0; dim<GridRank; dim++) {
+  for (Eint dim = 0; dim<GridRank; dim++) {
     GridStart[dim] = 0;
     GridEnd[dim] = GridDimension[dim]-1;}
 
@@ -141,10 +141,10 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
      Grid_ComputeHeat. */
 
   if (GridRank>0) {
-    for (int k = GridStart[2]; k <= GridEnd[2]; k++) {
-      for (int j = GridStart[1]; j <= GridEnd[1]; j++) {
+    for (Eint k = GridStart[2]; k <= GridEnd[2]; k++) {
+      for (Eint j = GridStart[1]; j <= GridEnd[1]; j++) {
 	r = cfzero;
-	for (int i = GridStart[0]; i <= GridEnd[0]; i++) {
+	for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
 	  l = r;
 
 	  grid_index = ELT(i,j,k);
@@ -169,17 +169,17 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
 	  }
 
 	  dt_est = rho[ELT(i,j,k)] / r.kappa;
-	  dt = min(dt, dt_est);
+	  dt = enzo::min(dt, dt_est);
 	}
       }
     }
   } // if (GridRank>0)
 
   if (GridRank>1) {
-    for (int i = GridStart[0]; i <= GridEnd[0]; i++) {
-      for (int k = GridStart[2]; k <= GridEnd[2]; k++) {
+    for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
+      for (Eint k = GridStart[2]; k <= GridEnd[2]; k++) {
 	r = cfzero;
-	for (int j = GridStart[1]; j <= GridEnd[1]; j++) {
+	for (Eint j = GridStart[1]; j <= GridEnd[1]; j++) {
 	  l = r;
 
 	  grid_index = ELT(i,j,k);
@@ -198,17 +198,17 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
 	  }
 
 	  dt_est = rho[ELT(i,j,k)] / r.kappa;
-	  dt = min(dt, dt_est);
+	  dt = enzo::min(dt, dt_est);
 	}
       }
     }
   } // if (GridRank>1)
   
   if (GridRank>2) {
-    for (int j = GridStart[1]; j <= GridEnd[1]; j++) {
-      for (int i = GridStart[0]; i <= GridEnd[0]; i++) {
+    for (Eint j = GridStart[1]; j <= GridEnd[1]; j++) {
+      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
 	r = cfzero;
-	for (int k = GridStart[2]; k <= GridEnd[2]; k++) {
+	for (Eint k = GridStart[2]; k <= GridEnd[2]; k++) {
 	  l = r;
 
 	  grid_index = ELT(i,j,k);
@@ -227,7 +227,7 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
 	  }
 
 	  dt_est = rho[ELT(i,j,k)] / r.kappa;
-	  dt = min(dt, dt_est);
+	  dt = enzo::min(dt, dt_est);
 	}
       }
     }
@@ -244,7 +244,7 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
 
   if (SpeedOfLightTimeStepLimit) {
     light_cross_time = dx * VelocityUnits / clight;
-    dt = max(dt, light_cross_time);
+    dt = enzo::max(dt, light_cross_time);
   }
 
   delete [] Temp;

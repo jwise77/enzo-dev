@@ -31,32 +31,32 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
-int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank,
-				 int TopGridDims[]);
-int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
+				 Eint TopGridDims[]);
+Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
-int SetSubgridMarker(TopGridData &MetaData, 
-		     LevelHierarchyEntry *LevelArray[], int level,
-		     int UpdateReplicatedGridsOnly)
+Eint SetSubgridMarker(TopGridData &MetaData, 
+		     LevelHierarchyEntry *LevelArray[], Eint level,
+		     Eint UpdateReplicatedGridsOnly)
 {
 
   if (!RadiativeTransfer)
     return SUCCESS;
 
-  int i, grid1, grid2, StartLevel;
+  Eint i, grid1, grid2, StartLevel;
   LevelHierarchyEntry *Temp;
   HierarchyEntry *Subgrid;
 
   ChainingMeshStructure ChainingMesh;
   SiblingGridList SiblingList;
   HierarchyEntry **Grids[MAX_DEPTH_OF_HIERARCHY];
-  int NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
+  Eint NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
   char *UpdateMask[MAX_DEPTH_OF_HIERARCHY];
 
   /* Generate grid arrays for lookups */
@@ -74,13 +74,13 @@ int SetSubgridMarker(TopGridData &MetaData,
     for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
       Temp->GridData->SetSubgridMarkerFromSubgrid(NULL);
 
-  StartLevel = max(level, 0);
+  StartLevel = enzo::max(level, 0);
 
   /* Generate update masks.  Only update the replicated grids (in the
      RT load balancing) if the argument UpdateReplicatedGridsOnly is
      true. */
 
-  int temp_proc, ori_proc;
+  Eint temp_proc, ori_proc;
 
   if (UpdateReplicatedGridsOnly) {
     for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY-1; i++) {

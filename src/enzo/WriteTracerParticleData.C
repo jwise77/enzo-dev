@@ -38,15 +38,15 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
  
  
-int WriteTracerParticleData(char *basename, int dumpnumber,
+Eint WriteTracerParticleData(char *basename, Eint dumpnumber,
 		   LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 		   FLOAT WriteTime)
 {
@@ -59,7 +59,7 @@ int WriteTracerParticleData(char *basename, int dumpnumber,
  
   char id[7], name[MAX_LINE_LENGTH];
   FILE *fptr = NULL;
-  int level, Zero = 0;
+  Eint level, Zero = 0;
  
   /* Compute redshift and units. */
  
@@ -110,7 +110,7 @@ int WriteTracerParticleData(char *basename, int dumpnumber,
   fwrite((void*) &DensityUnits, sizeof(Real), 1, fptr);
   fwrite((void*) &VelocityUnits, sizeof(Real), 1, fptr);
 
-  int int_temp;
+  Eint int_temp;
   
 
   int_temp = 2 + MetaData->TopGridRank;  // 2 fields we're tracking plus TopGridRank position fields
@@ -121,7 +121,7 @@ int WriteTracerParticleData(char *basename, int dumpnumber,
 
   // printf("tracer particle: writing %" ISYM " fields and sizeof(int) is %" ISYM "\n",int_temp,sizeof(int));
 
-  fwrite((void*) &int_temp, sizeof(int), 1, fptr);  // write number of fields
+  fwrite((void*) &int_temp, sizeof(Eint), 1, fptr);  // write number of fields
  
   /* --------------------------------------------------------------- */
   /* Loop over grids and write grid data to files. */
@@ -150,7 +150,7 @@ int WriteTracerParticleData(char *basename, int dumpnumber,
  
   /* Write a 0 to indicate no more data at this time. */
  
-  fwrite((void*) &Zero, sizeof(int), 1, fptr);
+  fwrite((void*) &Zero, sizeof(Eint), 1, fptr);
  
   /* close file. */
  

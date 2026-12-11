@@ -34,7 +34,7 @@
 #include "WavePoolGlobalData.h"
 #undef DEFINE_STORAGE
  
-int WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 		       TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -46,7 +46,7 @@ int WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
+  Eint  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
        SubgridDims[MAX_DIMENSION];
   Real WavePoolTotalEnergy;
   FLOAT WavePoolSubgridLeft, WavePoolSubgridRight;

@@ -30,7 +30,7 @@ StochasticForcing::StochasticForcing()
     NumModes = 0;
     decay = 0;    
     
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
 	alpha[dim]         = 0;         
 	IntgrVelocity[dim] = 0.0; 
 	IntgrLength[dim]   = 0.0;

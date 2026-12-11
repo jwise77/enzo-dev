@@ -15,14 +15,14 @@
 
 void order_subgroups_by_potential(FOFData &D)
 {
-  int i, j, p;
-  int    first, last, num;
+  Eint i, j, p;
+  Eint    first, last, num;
   double s[3], dx[3], v[3], dv[3];
   double minpot;
-  int minindex;
+  Eint minindex;
   Real  sqa, H_of_a;
-  void   sort2_flt_int(unsigned long n, Real arr[], int brr[]);
-  int    subgr;
+  void   sort2_flt_int(unsigned long n, Real arr[], Eint brr[]);
+  Eint    subgr;
 
 
   force_treeallocate(D, 2 * D.NumInGroup + 200);

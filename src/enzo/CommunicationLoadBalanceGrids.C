@@ -32,19 +32,19 @@
  
 // Function prototypes
  
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void fpcol(Real *x, int n, int m, FILE *fptr);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void fpcol(Real *x, Eint n, Eint m, FILE *fptr);
 double ReturnWallTime(void);
  
 #define LOAD_BALANCE_RATIO 1.05
 #define NO_SYNC_TIMING
  
-int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
-				  int NumberOfGrids, int MoveParticles)
+Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
+				  Eint NumberOfGrids, Eint MoveParticles)
 {
  
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
@@ -52,11 +52,11 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
  
   /* Initialize */
  
-  int i, GridMemory, NumberOfCells, CellsTotal, Particles, GridsMoved, proc;
+  Eint i, GridMemory, NumberOfCells, CellsTotal, Particles, GridsMoved, proc;
   Real AxialRatio, GridVolume;
   Real *ComputeTime = new Real[NumberOfGrids];
   Real *ProcessorComputeTime = new Real[NumberOfProcessors];
-  int *NewProcessorNumber = new int[NumberOfGrids];
+  Eint *NewProcessorNumber = new Eint[NumberOfGrids];
  
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();
@@ -89,8 +89,8 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
  // Mode 1: Load balance over all processors.  Mode 2/3: Load balance
  // only within a node.  Assumes scheduling in blocks (2) or
  // round-robin (3).
- int StartProc = 0, EndProc = 0;
- int proc0 = -1, dproc = -1;
+ Eint StartProc = 0, EndProc = 0;
+ Eint proc0 = -1, dproc = -1;
  switch (LoadBalancing) {
  case 1:
    StartProc = 0;
@@ -115,7 +115,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
  
   /* Transfer grids from heavily-loaded processors. */
  
-  int Done = FALSE, MinProc = 0, MaxProc = 0;
+  Eint Done = FALSE, MinProc = 0, MaxProc = 0;
   while (!Done) {
  
     /* Find min and max */
@@ -311,9 +311,9 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
     enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
     Real norm = ProcessorComputeTime[0];
     for (i = 1; i < NumberOfProcessors; i++)
-      norm = max(norm, ProcessorComputeTime[i]);
+      norm = enzo::max(norm, ProcessorComputeTime[i]);
     for (i = 0; i < NumberOfProcessors; i++)
-      ProcessorComputeTime[i] /= max(norm, 1.0e-10);
+      ProcessorComputeTime[i] /= enzo::max(norm, 1.0e-10);
     // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
     fpcol(ProcessorComputeTime, NumberOfProcessors, 16, stdout);
   }

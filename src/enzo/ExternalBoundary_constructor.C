@@ -31,7 +31,7 @@ ExternalBoundary::ExternalBoundary()
  
   /* declarations */
  
-  int dim, field, i;
+  Eint dim, field, i;
  
   /* Set scalars to zero. */
  

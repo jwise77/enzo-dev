@@ -47,8 +47,8 @@
 /* -------------------------- Prototypes ----------------------------- */
  
  
-int TFmdm_set_cosm(FLOAT omega_matter, FLOAT omega_baryon, FLOAT omega_hdm,
-	int degen_hdm, FLOAT omega_lambda, FLOAT hubble, FLOAT redshift);
+Eint TFmdm_set_cosm(FLOAT omega_matter, FLOAT omega_baryon, FLOAT omega_hdm,
+	Eint degen_hdm, FLOAT omega_lambda, FLOAT hubble, FLOAT redshift);
 FLOAT TFmdm_onek_mpc(FLOAT kk);
 FLOAT TFmdm_onek_hmpc(FLOAT kk);
 FLOAT TF98_onek_mpc(FLOAT kk);
@@ -117,8 +117,8 @@ FLOAT   tf_cb,		/* The transfer function for density-weighted
  
 /* ------------------------- TFmdm_set_cosm() ------------------------ */
  
-int TFmdm_set_cosm(FLOAT omega_matter, FLOAT omega_baryon, FLOAT omega_hdm,
-	int degen_hdm, FLOAT omega_lambda, FLOAT hubble, FLOAT redshift)
+Eint TFmdm_set_cosm(FLOAT omega_matter, FLOAT omega_baryon, FLOAT omega_hdm,
+	Eint degen_hdm, FLOAT omega_lambda, FLOAT hubble, FLOAT redshift)
  
 /* This routine takes cosmological parameters and a redshift and sets up
 all the internal scalar quantities needed to compute the transfer function. */
@@ -136,7 +136,7 @@ all the internal scalar quantities needed to compute the transfer function. */
 	sets many global variables for use in TFmdm_onek_mpc() */
 {
     FLOAT z_drag_b1, z_drag_b2, omega_denom;
-    int qwarn;
+    Eint qwarn;
     qwarn = 0;
  
     theta_cmb = 2.728/2.7;	/* Assuming T_cmb = 2.728 K */

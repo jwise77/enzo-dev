@@ -28,12 +28,12 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-int grid::RadiationComputeDensities(int level)
+Eint grid::RadiationComputeDensities(Eint level)
 {
  
   if (MyProcessorNumber != ProcessorNumber)
@@ -44,7 +44,7 @@ int grid::RadiationComputeDensities(int level)
  
   /* Initialize. */
  
-  int dim, i, j, k, index, size = 1, itemp;
+  Eint dim, i, j, k, index, size = 1, itemp;
   Real ne, nZni, nHI, nHII, nHeI, nHeII, nHeIII, Volume = 1;
   for (dim = 0; dim < GridRank; dim++) {
     Volume *= CellWidth[dim][0];
@@ -58,7 +58,7 @@ int grid::RadiationComputeDensities(int level)
  
   /* Find Multi-species fields. */
  
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
                       HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -103,10 +103,10 @@ int grid::RadiationComputeDensities(int level)
  
 	  /* Compute temperature bin for this cell. */
  
-	  itemp = int((log10(temperature[index])-
+	  itemp = Eint((log10(temperature[index])-
 		       RadiationData.TemperatureBinMinimum)/
 		      RadiationData.TemperatureBinWidth);
-	  itemp = max(min(itemp, RadiationData.NumberOfTemperatureBins-1), 0);
+	  itemp = enzo::max(enzo::min(itemp, RadiationData.NumberOfTemperatureBins-1), 0);
  
 	  /* Add density into appropriate bin. The densities are in number
 	     densities but missing factor of LengthUnits/mh.  The Volume factor

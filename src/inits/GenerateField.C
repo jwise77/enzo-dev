@@ -23,37 +23,37 @@
 // function prototypes
  
 extern "C" void FORTRAN_NAME(make_field_kpreserving)
-             (FLOAT *field, int *nx, int *ny, int *nz,
-	      int *in, int *jn, int *kn, int *itype, int *iseed, FLOAT *box,
-	      FLOAT *PSTable, FLOAT *PSMin, FLOAT *PSStep, int *kfcutoff, int *irangen);
+             (FLOAT *field, Eint *nx, Eint *ny, Eint *nz,
+	      Eint *in, Eint *jn, Eint *kn, Eint *itype, Eint *iseed, FLOAT *box,
+	      FLOAT *PSTable, FLOAT *PSMin, FLOAT *PSStep, Eint *kfcutoff, Eint *irangen);
 extern "C" void FORTRAN_NAME(make_field)
-             (FLOAT *field, int *nx, int *ny, int *nz,
-	      int *nxmax, int *nymax, int *nzmax,
-	      int *in, int *jn, int *kn, int *itype, int *iseed, FLOAT *box,
-	      FLOAT *PSTable, FLOAT *PSMin, FLOAT *PSStep, int *kfcutoff, 
-	      int *irangen, int *irank);
+             (FLOAT *field, Eint *nx, Eint *ny, Eint *nz,
+	      Eint *nxmax, Eint *nymax, Eint *nzmax,
+	      Eint *in, Eint *jn, Eint *kn, Eint *itype, Eint *iseed, FLOAT *box,
+	      FLOAT *PSTable, FLOAT *PSMin, FLOAT *PSStep, Eint *kfcutoff, 
+	      Eint *irangen, Eint *irank);
  
 #ifdef SHIFT_FOR_LARS
 extern "C" void FORTRAN_NAME(shift)
-             (FLOAT *field, int *nx, int *ny, int *nz,
-	      int *in, int *jn, int *kn, FLOAT *temp);
+             (FLOAT *field, Eint *nx, Eint *ny, Eint *nz,
+	      Eint *in, Eint *jn, Eint *kn, FLOAT *temp);
 #endif /* SHIFT_FOR_LARS */
  
-int FastFourierTransform(FLOAT *buffer, int Rank, int DimensionReal[],
-			 int Dimension[], int direction, int type);
+Eint FastFourierTransform(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
+			 Eint Dimension[], Eint direction, Eint type);
  
  
  
  
-int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff,
-		  FLOAT *Field, int FieldType, int NewCenter[3],
-		  int Refinement, int StartIndex[3], int RandomNumberGenerator,
-		  int Species)
+Eint GenerateField(Eint Rank, Eint Dims[3], Eint MaxDims[3], Eint WaveNumberCutoff,
+		  FLOAT *Field, Eint FieldType, Eint NewCenter[3],
+		  Eint Refinement, Eint StartIndex[3], Eint RandomNumberGenerator,
+		  Eint Species)
 {
  
   FLOAT *Temp, k1, k2, delk, box;
-  int dim, i, j, k, ii, jj, kk, Extract = FALSE, size = 1, findex, tindex;
-  int RealDims[3] = {1,1,1}, TempDims[3] = {1,1,1}, MoveBy[3] = {0,0,0};
+  Eint dim, i, j, k, ii, jj, kk, Extract = FALSE, size = 1, findex, tindex;
+  Eint RealDims[3] = {1,1,1}, TempDims[3] = {1,1,1}, MoveBy[3] = {0,0,0};
  
   /* If Field doesn't correspond to the whole volume, we must allocate a
      temporary field which does. */

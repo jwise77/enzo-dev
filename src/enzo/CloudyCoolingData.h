@@ -10,10 +10,10 @@ struct CloudyCoolingDataType
 {
 
   // Use a CMB temperature floor.
-  int CMBTemperatureFloor;
+  Eint CMBTemperatureFloor;
 
   // Flag to control whether or not to include heating from Cloudy.
-  int IncludeCloudyHeating;
+  Eint IncludeCloudyHeating;
 
   // Factor to account for extra electrons from metals.
   /* 
@@ -27,10 +27,10 @@ struct CloudyCoolingDataType
   const char *CloudyCoolingGridFile;
 
   // Rank of Cloudy dataset.
-  int CloudyCoolingGridRank;
+  Eint CloudyCoolingGridRank;
 
   // Dimension of Cloudy dataset.
-  int *CloudyCoolingGridDimension;
+  Eint *CloudyCoolingGridDimension;
 
   // Dataset parameter values.
   //  float *CloudyCoolingGridParameters[CLOUDY_COOLING_MAX_DIMENSION];
@@ -43,5 +43,5 @@ struct CloudyCoolingDataType
   Real *CloudyCooling;
 
   // Length of 1D flattened Cloudy data
-  int CloudyDataSize;
+  Eint CloudyDataSize;
 };

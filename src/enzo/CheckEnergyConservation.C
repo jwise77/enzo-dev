@@ -24,11 +24,11 @@
 #include "LevelHierarchy.h"
  
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int CheckEnergyConservation(HierarchyEntry *Grids[], int grid,
-			    int NumberOfGrids, int level, Real dt)
+Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid,
+			    Eint NumberOfGrids, Eint level, Real dt)
 {
  
   /* Preserves the energy values:
@@ -42,9 +42,9 @@ int CheckEnergyConservation(HierarchyEntry *Grids[], int grid,
  
   static Real EnergySum[MAX_DEPTH_OF_HIERARCHY][7];
   static Real EnergySumOld[MAX_DEPTH_OF_HIERARCHY][7];
-  static int   PrintHeader = TRUE;
+  static Eint   PrintHeader = TRUE;
  
-  int i, l;
+  Eint i, l;
  
   /* If this is the first grid, zero the Energy values for this level
      (except for the cumulative LI term). */

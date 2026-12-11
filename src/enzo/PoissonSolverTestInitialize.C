@@ -13,16 +13,16 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 
-int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, 
+Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, 
 			    HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   if (!UseMHD) 
@@ -45,13 +45,13 @@ int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int i;
+  Eint i;
 
   /* set default parameters */
 
-  int TestType=0;
+  Eint TestType=0;
   Real TestGeometryControl=1;
-  int RefineAtStart=0;
+  Eint RefineAtStart=0;
 
   /* read input from file */
 
@@ -82,14 +82,14 @@ int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
      /* Declare, initialize and fill out the LevelArray. */
 
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+    for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       LevelArray[level] = NULL;
     AddLevel(LevelArray, &TopGrid, 0);
 
     /* Add levels to the maximum depth or until no new levels are created,
        and re-initialize the level after it is created. */
 
-    for (int level = 0; level < MaximumRefinementLevel; level++) {
+    for (Eint level = 0; level < MaximumRefinementLevel; level++) {
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
 	ENZO_FAIL("Error in RebuildHierarchy.\n");
       }
@@ -108,7 +108,7 @@ int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = Vel1Name;
   DataLabel[count++] = Vel2Name;

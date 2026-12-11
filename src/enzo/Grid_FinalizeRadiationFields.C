@@ -28,11 +28,11 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::FinalizeRadiationFields(void)
+Eint grid::FinalizeRadiationFields(void)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -40,7 +40,7 @@ int grid::FinalizeRadiationFields(void)
 
 #ifdef TRANSFER
 
-  int i, j, k, index, dim;
+  Eint i, j, k, index, dim;
   Real CellVolume = 1;
 
   for (dim = 0; dim < GridRank; dim++)
@@ -48,7 +48,7 @@ int grid::FinalizeRadiationFields(void)
 
   /* Find Multi-species fields. */
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
                       HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -57,7 +57,7 @@ int grid::FinalizeRadiationFields(void)
 
   /* Find radiative transfer fields. */
 
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 

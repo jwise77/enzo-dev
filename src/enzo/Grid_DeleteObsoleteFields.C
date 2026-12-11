@@ -26,11 +26,11 @@
 
 bool FirstTime = true;
 
-int grid::DeleteObsoleteFields(int *ObsoleteFields, 
-			       int NumberOfObsoleteFields)
+Eint grid::DeleteObsoleteFields(Eint *ObsoleteFields, 
+			       Eint NumberOfObsoleteFields)
 {
 
-  int i, j, field, NumberOfDeletions = 0;
+  Eint i, j, field, NumberOfDeletions = 0;
 
   for (field = 0; field < NumberOfObsoleteFields; field++)
     for (i = 0; i < NumberOfBaryonFields; i++)

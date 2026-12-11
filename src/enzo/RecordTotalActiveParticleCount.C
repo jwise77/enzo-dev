@@ -28,11 +28,11 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 
-void RecordTotalActiveParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
-				    int TotalActiveParticleCountPrevious[])
+void RecordTotalActiveParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
+				    Eint TotalActiveParticleCountPrevious[])
 {
 
-  int grid, *PartialActiveParticleCountPrevious = new int[NumberOfGrids];
+  Eint grid, *PartialActiveParticleCountPrevious = new Eint[NumberOfGrids];
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
     TotalActiveParticleCountPrevious[grid] = 0;
@@ -48,9 +48,9 @@ void RecordTotalActiveParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
 #ifdef USE_MPI
   /* Get counts from each processor to get total list of new particles. */
  
-  MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
-  MPI_Arg GridCount = NumberOfGrids;
+  int GridCount = NumberOfGrids;
    
   MPI_Allreduce(PartialActiveParticleCountPrevious, 
 		TotalActiveParticleCountPrevious, GridCount,

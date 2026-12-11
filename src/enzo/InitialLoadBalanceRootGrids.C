@@ -34,23 +34,23 @@
 
 #define LOAD_BALANCE_RATIO 1.05
 
-int Enzo_Dims_create(int nnodes, int ndims, int *dims);
-int DetermineNumberOfNodes(void);
-int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes, 
-				  int* &ProcessorNumbers, double* NumberOfCells, 
+Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
+Eint DetermineNumberOfNodes(void);
+Eint LoadBalanceSimulatedAnnealing(Eint NumberOfGrids, Eint NumberOfNodes, 
+				  Eint* &ProcessorNumbers, double* NumberOfCells, 
 				  double* NumberOfSubcells);
-int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount,
-				     int NumberOfGrids, int* &RootProcessors);
+Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount,
+				     Eint NumberOfGrids, Eint* &RootProcessors);
 
-int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
-				int TopGridDim, int &NumberOfRootGrids,
-				int* &RootProcessors)
+Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
+				Eint TopGridDim, Eint &NumberOfRootGrids,
+				Eint* &RootProcessors)
 {
 
   /* Determine number of nodes and thus cores/node */
 
   
-  int NumberOfNodes;
+  Eint NumberOfNodes;
   NumberOfNodes = DetermineNumberOfNodes();
 
   if (NumberOfProcessors == 1 || LoadBalancing == 0)
@@ -66,18 +66,18 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
 
   char line[MAX_LINE_LENGTH];
   char group_name[MAX_LINE_LENGTH];
-  int i, j, dim, GridID = 1, Rank = 1, ThisLevel, dummy, GridDims[MAX_DIMENSION];
-  int ThisTask = 0, *GridMap = NULL;
-  int *Workload = NULL;
-  int size, grid_num, RootGridID, GridPosition[MAX_DIMENSION];
-  int Layout[MAX_DIMENSION], LayoutTemp[MAX_DIMENSION];
+  Eint i, j, dim, GridID = 1, Rank = 1, ThisLevel, dummy, GridDims[MAX_DIMENSION];
+  Eint ThisTask = 0, *GridMap = NULL;
+  Eint *Workload = NULL;
+  Eint size, grid_num, RootGridID, GridPosition[MAX_DIMENSION];
+  Eint Layout[MAX_DIMENSION], LayoutTemp[MAX_DIMENSION];
   double *NumberOfCells = NULL, *NumberOfSubgridCells = NULL;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT *GridCenters[MAX_DIMENSION] = {NULL};
   Real ThisCellWidth;
 
-  int NumberOfDaughterGrids;
-  int DaughterGridDims[MAX_DIMENSION];
+  Eint NumberOfDaughterGrids;
+  Eint DaughterGridDims[MAX_DIMENSION];
   hid_t group_id, dset_id, attr_id;
   hid_t daughter_group_id = -1;
 
@@ -131,7 +131,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-    RootProcessors = new int[NumberOfRootGrids];
+    RootProcessors = new Eint[NumberOfRootGrids];
     
     if (LoadBalancing == 2 || LoadBalancing == 3) {
       // Compute (processor number)->(grid number) map
@@ -141,7 +141,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
       for (dim = TopGridRank; dim < MAX_DIMENSION; dim++)
 	Layout[dim] = 0;
       
-      GridMap = new int[NumberOfRootGrids];
+      GridMap = new Eint[NumberOfRootGrids];
       NumberOfCells = new double[NumberOfRootGrids];
       NumberOfSubgridCells = new double[NumberOfRootGrids];
       for (i = 0; i < NumberOfRootGrids; i++) {
@@ -151,7 +151,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
     }
     
     if (LoadBalancing == 4) {
-      Workload = new int[NumberOfRootGrids];
+      Workload = new Eint[NumberOfRootGrids];
       for (dim = 0; dim < MAX_DIMENSION; dim++)
 	GridCenters[dim] = new FLOAT[NumberOfRootGrids];
 
@@ -255,7 +255,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
       // Compute level and other derived quantities
       for (dim = 0, size = 1; dim < Rank; dim++) {
 	GridPosition[dim] =
-	  int(Layout[dim] * (LeftEdge[dim] - DomainLeftEdge[dim]) /
+	  Eint(Layout[dim] * (LeftEdge[dim] - DomainLeftEdge[dim]) /
 	      (DomainRightEdge[dim] - DomainLeftEdge[dim]));
 	
 	if (LoadBalancing == 4) {
@@ -334,7 +334,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
 
 	for (dim = 0, size = 1; dim < Rank; dim++) {
 	  GridPosition[dim] =
-	    int(Layout[dim] * (LeftEdge[dim] - DomainLeftEdge[dim]) /
+	    Eint(Layout[dim] * (LeftEdge[dim] - DomainLeftEdge[dim]) /
 		(DomainRightEdge[dim] - DomainLeftEdge[dim]));
 	  
 	  size *= GridDims[dim];
@@ -392,7 +392,7 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
   MPI_Bcast(&NumberOfRootGrids, 1, IntDataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
   if (NumberOfRootGrids > 1) {
     if (MyProcessorNumber != ROOT_PROCESSOR)
-      RootProcessors = new int[NumberOfRootGrids];
+      RootProcessors = new Eint[NumberOfRootGrids];
     MPI_Bcast(RootProcessors, NumberOfRootGrids, IntDataType, ROOT_PROCESSOR, 
 	      MPI_COMM_WORLD);
   } else {

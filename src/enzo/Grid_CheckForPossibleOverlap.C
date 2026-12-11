@@ -28,14 +28,14 @@
 #include "Grid.h"
  
  
-int grid::CheckForPossibleOverlap(grid *OtherGrid,
+Eint grid::CheckForPossibleOverlap(grid *OtherGrid,
 			  boundary_type LeftFaceBoundaryCondition[],
 			  boundary_type RightFaceBoundaryCondition[])
 {
  
   /* declarations */
  
-  int i, j, k;
+  Eint i, j, k;
   FLOAT EdgeOffset[MAX_DIMENSION] = {0,0,0};
  
   /* Check all 26 neighbours. */
@@ -71,8 +71,8 @@ int grid::CheckForPossibleOverlap(grid *OtherGrid,
   }
 
 
-  int kdim = (GridRank > 2) ? 1 : 0;
-  int jdim = (GridRank > 1) ? 1 : 0;
+  Eint kdim = (GridRank > 2) ? 1 : 0;
+  Eint jdim = (GridRank > 1) ? 1 : 0;
   for (k = -kdim; k <= +kdim; k++) {
     EdgeOffset[2] = FLOAT(k)*(DomainRightEdge[2] - DomainLeftEdge[2]);
     for (j = -jdim; j <= +jdim; j++) {
@@ -160,13 +160,13 @@ int grid::CheckForPossibleOverlap(grid *OtherGrid,
  
 }
  
-int grid::CheckForPossibleOverlapHelper(grid *OtherGrid,
+Eint grid::CheckForPossibleOverlapHelper(grid *OtherGrid,
 					FLOAT EdgeOffset[MAX_DIMENSION])
 {
  
   /* declarations */
  
-  int dim;
+  Eint dim;
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
  
   /* Initialize gravitating mass field parameters. */
@@ -180,11 +180,11 @@ int grid::CheckForPossibleOverlapHelper(grid *OtherGrid,
  
   for (dim = 0; dim < GridRank; dim++) {
  
-    Left[dim] = max(
+    Left[dim] = enzo::max(
           GravitatingMassFieldLeftEdge[dim] + EdgeOffset[dim],
 	  OtherGrid->GravitatingMassFieldLeftEdge[dim]);
  
-    Right[dim] = min(
+    Right[dim] = enzo::min(
 	  GravitatingMassFieldLeftEdge[dim] +
 	  GravitatingMassFieldCellSize * GravitatingMassFieldDimension[dim] +
 	  EdgeOffset[dim],

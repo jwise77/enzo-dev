@@ -29,11 +29,11 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
  
-int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
           TopGridData &MetaData)
 {
    if(debug){
@@ -80,13 +80,13 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
    Real RotatingSphereExternalTemperature;
    Real RotatingSphereSpinParameter;
    Real RotatingSphereAngularMomentumExponent;
-   int RotatingSphereUseTurbulence;
+   Eint RotatingSphereUseTurbulence;
    Real RotatingSphereTurbulenceRMS;
    Real RotatingSphereRedshift;
 
    // Local variable declarations
    char line[MAX_LINE_LENGTH];
-   int i, j, ret;
+   Eint i, j, ret;
 
    // Initialize parameters to default values
    RotatingSphereNFWMass = 1.0e7;
@@ -291,14 +291,14 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       }
 
    // If desired, refine the grid during initialization
-   int RotatingSphereRefineAtStart = 1;
+   Eint RotatingSphereRefineAtStart = 1;
 
    if (RotatingSphereRefineAtStart) {
       /* Declare, initialize and fill out the LevelArray. */
  
       LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
 
-      for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+      for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
          LevelArray[level] = NULL;
 
       AddLevel(LevelArray, &TopGrid, 0);
@@ -306,7 +306,7 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       /* Add levels to the maximum depth or until no new levels are created,
          and re-initialize the level after it is created. */
  
-      for (int level = 0; level < MaximumRefinementLevel; level++) {
+      for (Eint level = 0; level < MaximumRefinementLevel; level++) {
          enzo::print("In level {}\n", level);
 
          if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
@@ -341,7 +341,7 @@ int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
       /* Loop back from the bottom, restoring the consistency among levels. */
  
-      for (int level = MaximumRefinementLevel; level > 0; level--) {
+      for (Eint level = MaximumRefinementLevel; level > 0; level--) {
          LevelHierarchyEntry *Temp = LevelArray[level];
 
          while (Temp != NULL) {

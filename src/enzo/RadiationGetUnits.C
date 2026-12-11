@@ -24,11 +24,11 @@
 /* function prototypes */
 
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int RadiationGetUnits(Real *RadiationUnits, FLOAT Time)
+Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time)
 
 {
 

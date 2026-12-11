@@ -20,11 +20,11 @@
  
 /* Function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
  
-int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion)
+Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion)
 {
  
   /* Error check. */

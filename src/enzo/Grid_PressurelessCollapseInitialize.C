@@ -22,13 +22,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::PressurelessCollapseInitializeGrid(int PressurelessCollapseDirection,
+Eint grid::PressurelessCollapseInitializeGrid(Eint PressurelessCollapseDirection,
 				      Real PressurelessCollapseInitialDensity,
-				        int PressurelessCollapseNumberOfCells)
+				        Eint PressurelessCollapseNumberOfCells)
 {
   /* declarations */
  
-  int Divisor, index, size, dim, i;
+  Eint Divisor, index, size, dim, i;
  
   /* error check */
  

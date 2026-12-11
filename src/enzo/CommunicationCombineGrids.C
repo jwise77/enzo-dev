@@ -26,9 +26,9 @@
  
 /* function prototypes */
  
-int CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
+Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
 			      HierarchyEntry **NewHierarchyPointer,
-			      FLOAT WriteTime, int RestartDump = FALSE)
+			      FLOAT WriteTime, Eint RestartDump = FALSE)
 {
  
   /* If there is only one proc, then just point the new one at the old one. */
@@ -43,8 +43,8 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
   HierarchyEntry *NewHierarchy = new HierarchyEntry;
   *NewHierarchyPointer = NewHierarchy;
 
-  int NumberOfInterpolatedFields = 0;
-  int Rank, dim, Dims[MAX_DIMENSION], NewDims[MAX_DIMENSION],
+  Eint NumberOfInterpolatedFields = 0;
+  Eint Rank, dim, Dims[MAX_DIMENSION], NewDims[MAX_DIMENSION],
       SendOffset[MAX_DIMENSION], TempDims[MAX_DIMENSION],
       StartIndex[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION], CellSize[MAX_DIMENSION];
@@ -97,16 +97,16 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
     //Sometimes E isn't created by the time this code is run.Ensure it is.
 
     if(UseMHDCT == TRUE  && MyProcessorNumber == OldGrid->ReturnProcessorNumber() ){
-      for(int field=0;field<3;field++)
+      for(Eint field=0;field<3;field++)
         if( OldGrid->ElectricField[field] == NULL ){
           OldGrid->ElectricField[field] = new Real[OldGrid->ElectricSize[field]];
-          for(int i=0;i<OldGrid->ElectricSize[field];i++)
+          for(Eint i=0;i<OldGrid->ElectricSize[field];i++)
             OldGrid->ElectricField[field][i]=0.0;
         }
     }
     /* Copy grid region. */
  
-    int OldProc = OldGrid->ReturnProcessorNumber(),
+    Eint OldProc = OldGrid->ReturnProcessorNumber(),
         NewProc = NewGrid->ReturnProcessorNumber();
     CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 //  printf("(%" ISYM"): %" ISYM" --> %" ISYM"\n", MyProcessorNumber, OldProc, NewProc);

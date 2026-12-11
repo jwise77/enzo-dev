@@ -30,41 +30,41 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 extern "C" void FORTRAN_NAME(interpolate)
-                             (int *rank, Real *pfield, int pdim[],
-			      int pis[], int pie[], int r[],
-			      Real *field, int dim[], int is[], Real *work,
-			      interpolation_type *imethod, int *posflag,
-			      int *ierror);
+                             (Eint *rank, Real *pfield, Eint pdim[],
+			      Eint pis[], Eint pie[], Eint r[],
+			      Real *field, Eint dim[], Eint is[], Real *work,
+			      interpolation_type *imethod, Eint *posflag,
+			      Eint *ierror);
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
-				     int *sdim1, int *sdim2, int *sdim3,
-				     int *ddim1, int *ddim2, int *ddim3,
-				     int *sstart1, int *sstart2, int *sstart3,
-				     int *dstart1, int *dstart2, int *dstart3);
+				     Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				     Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				     Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				     Eint *dstart1, Eint *dstart2, Eint *dstart3);
 extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest,
-				     int *sdim1, int *sdim2, int *sdim3,
-				     int *ddim1, int *ddim2, int *ddim3,
-				     int *sstart1, int *sstart2, int *sstart3,
-				     int *dstart1, int *dstart2, int *dstart3);
+				     Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				     Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				     Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				     Eint *dstart1, Eint *dstart2, Eint *dstart3);
 extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest,
-				    int *sdim1, int *sdim2, int *sdim3,
-				    int *ddim1, int *ddim2, int *ddim3,
-				    int *sstart1, int *sstart2, int *sstart3,
-				    int *dstart1, int *dstart2, int *dstart3,
-                                    int *rstart1, int *rstart2, int *rstart3,
-                                    int *rend1, int *rend2, int *rend3);
+				    Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				    Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				    Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				    Eint *dstart1, Eint *dstart2, Eint *dstart3,
+                                    Eint *rstart1, Eint *rstart2, Eint *rstart3,
+                                    Eint *rend1, Eint *rend2, Eint *rend3);
 extern "C" void FORTRAN_NAME(combine3d)(
                Real *source1, Real *weight1, Real *source2, Real *weight2,
-	       Real *dest, int *sdim1, int *sdim2, int *sdim3,
-	       int *ddim1, int *ddim2, int *ddim3,
-	       int *sstart1, int *sstart2, int *sstart3,
-	       int *dstart1, int *dstart2, int *dstart3,
-	       int *ivel_flag, int *irefine);
+	       Real *dest, Eint *sdim1, Eint *sdim2, Eint *sdim3,
+	       Eint *ddim1, Eint *ddim2, Eint *ddim3,
+	       Eint *sstart1, Eint *sstart2, Eint *sstart3,
+	       Eint *dstart1, Eint *dstart2, Eint *dstart3,
+	       Eint *ivel_flag, Eint *irefine);
  
 /* InterpolateBoundaryFromParent function */
  
-int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
+Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field)
 {
  
   /* Return if this doesn't involve us. */
@@ -78,14 +78,14 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
  
   /* declarations */
 
-  int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
-  int ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
-  int Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
-  int ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
-  int ParentTempDim[MAX_DIMENSION], TempDim[MAX_DIMENSION];
-  int ParentDim[MAX_DIMENSION];
-  int ParentTempSize, WorkSize, TempSize, GridSize, Zero = 0;
-  int dim, interp_error;
+  Eint StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
+  Eint ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
+  Eint Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  Eint ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
+  Eint ParentTempDim[MAX_DIMENSION], TempDim[MAX_DIMENSION];
+  Eint ParentDim[MAX_DIMENSION];
+  Eint ParentTempSize, WorkSize, TempSize, GridSize, Zero = 0;
+  Eint dim, interp_error;
   Real *TemporaryField, *Work, *ParentTemp;
 
   interp_error = FALSE;
@@ -98,7 +98,7 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
  
   /* Find field */
  
-  int FieldNum;
+  Eint FieldNum;
   if ((FieldNum = FindField(Field, FieldType, NumberOfBaryonFields)) < 0)
     ENZO_FAIL("Cannot find field to interpolate!");
  
@@ -106,7 +106,7 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
      method.  These flags indicate if the quantity must always by > 0.
      For Zeus interpolation, they are overloaded as cell vs. face flags. */
  
-  int SecondOrderBFlag;
+  Eint SecondOrderBFlag;
   SecondOrderBFlag = (InterpolationMethod == SecondOrderB) ? 2 : 0;
  
   /* Compute the start and end indicies (in this grid units) of this grid
@@ -136,12 +136,12 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field)
        to conform with the parent. */
  
     Offset[dim] = StartIndex[dim] -
-      int(StartIndex[dim]/Refinement[dim])*Refinement[dim];
+      Eint(StartIndex[dim]/Refinement[dim])*Refinement[dim];
  
     /* Adjust Start/end index to conform with parental cell edges. */
  
-    StartIndex[dim] = int(StartIndex[dim]/Refinement[dim])*Refinement[dim];
-    EndIndex[dim] = (int(EndIndex[dim]/Refinement[dim])+1)*Refinement[dim]-1;
+    StartIndex[dim] = Eint(StartIndex[dim]/Refinement[dim])*Refinement[dim];
+    EndIndex[dim] = (Eint(EndIndex[dim]/Refinement[dim])+1)*Refinement[dim]-1;
  
     /* Compute values for the ParentTemp fields. */
  

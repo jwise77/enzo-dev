@@ -28,16 +28,16 @@
 
 /* function prototypes */
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
          Real *TemperatureUnits, Real *TimeUnits,
          Real *VelocityUnits, FLOAT Time);
  
  
-int grid::FlagCellsToBeRefinedByJeansLength()
+Eint grid::FlagCellsToBeRefinedByJeansLength()
 {
   /* declarations */
  
-  int i, dim;
+  Eint i, dim;
  
   /* error check */
  
@@ -48,7 +48,7 @@ int grid::FlagCellsToBeRefinedByJeansLength()
  
   /* compute size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -68,13 +68,13 @@ int grid::FlagCellsToBeRefinedByJeansLength()
       if (this->ComputeTemperatureField(temperature) == FAIL)
 	ENZO_FAIL("Error in grid->ComputeTemperature.");
       for (i = 0; i < size; i++) 
-	temperature[i] = max(JeansRefinementColdTemperature, temperature[i]);
+	temperature[i] = enzo::max(JeansRefinementColdTemperature, temperature[i]);
     }
   }
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
                        Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -119,7 +119,7 @@ int grid::FlagCellsToBeRefinedByJeansLength()
   /* Loop over grid. */
  
 #ifdef UNUSED
-  int j, k, index;
+  Eint j, k, index;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       index = (j + k*GridDimension[1])*GridDimension[0];
@@ -149,7 +149,7 @@ int grid::FlagCellsToBeRefinedByJeansLength()
  
   /* Count number of flagged Cells. */
  
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++) {
     FlaggingField[i] = (FlaggingField[i] >= 1)? 1 : 0;
     NumberOfFlaggedCells += FlaggingField[i];

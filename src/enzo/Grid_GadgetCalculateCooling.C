@@ -81,23 +81,23 @@ void GadgetIonizeParamsTable(Real redshift);
  */
 
 
-int grid::GadgetCalculateCooling(Real *d, Real *e, Real *ge, 
+Eint grid::GadgetCalculateCooling(Real *d, Real *e, Real *ge, 
                  Real *u, Real *v, Real *w,
-                 int *in, int *jn, int *kn, 
-                 int *iexpand, hydro_method *imethod, int *idual, int *idim,
-                 int *is, int *js, int *ks, int *ie, int *je, 
-                 int *ke, Real *dt, Real *aye,
+                 Eint *in, Eint *jn, Eint *kn, 
+                 Eint *iexpand, hydro_method *imethod, Eint *idual, Eint *idim,
+                 Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, 
+                 Eint *ke, Real *dt, Real *aye,
                   Real *fh, Real *utem, Real *uxyz, 
                  Real *uaye, Real *urho, Real *utim,
                  Real *gamma)
 {
   
-  int GADGETDEBUG = 0;
+  Eint GADGETDEBUG = 0;
 
   if(GADGETDEBUG) enzo::print("In GadgetCalculateCooling\n");
 
   /* local variables */
-  int i,j,k,index;
+  Eint i,j,k,index;
 
   Real u_new,u_old,  /* u_new, u_old are internal energy per unit mass*/
     totalenergypermass, gasenergypermass,

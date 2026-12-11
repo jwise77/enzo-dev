@@ -67,7 +67,7 @@ void PhotonPackageEntry::PrintInfo(void)
   FLOAT r[3];
   double u[3];
   pix2vec_nest64((int64_t)(1 << level), ipix, u);
-  for (int dim = 0; dim < 3; dim++)
+  for (Eint dim = 0; dim < 3; dim++)
     r[dim] = SourcePosition[dim] + u[dim] * Radius;
   enzo::print("Photons = {:g}, Type = {}, Radius = {:f}\n", Photons, Type, Radius);
   enzo::print("ipix = {}, level = {}\n", ipix, level);
@@ -112,7 +112,7 @@ void grid::ResetPhotonPackagePointer(void)
   PhotonPackages->level                = 0;
 }
 
-int grid::MoveFinishedPhotonsBack(void)
+Eint grid::MoveFinishedPhotonsBack(void)
 {
   PhotonPackageEntry *FPP = FinishedPhotonPackages->NextPackage;
 
@@ -131,12 +131,12 @@ int grid::MoveFinishedPhotonsBack(void)
   return SUCCESS;
 }
 
-int grid::CountPhotonNumber(void)
+Eint grid::CountPhotonNumber(void)
 {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
-  int nphotons = 0;
+  Eint nphotons = 0;
   PhotonPackageEntry *PP = PhotonPackages->NextPackage;
   while (PP != NULL) {
     nphotons++;
@@ -146,7 +146,7 @@ int grid::CountPhotonNumber(void)
   return nphotons;
 }
 
-int grid::ErrorCheckSource(void)
+Eint grid::ErrorCheckSource(void)
 {
   PhotonPackageEntry *PP;
   for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
@@ -172,11 +172,11 @@ int grid::ErrorCheckSource(void)
   return SUCCESS;
 }
 
-int grid::ErrorCheckPhotonNumber(int level)
+Eint grid::ErrorCheckPhotonNumber(Eint level)
 {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  int count = 0, fcount = 0;
+  Eint count = 0, fcount = 0;
   PhotonPackageEntry *PP;
   for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage)
     count++;
@@ -190,9 +190,9 @@ int grid::ErrorCheckPhotonNumber(int level)
   return SUCCESS;
 }
 
-int grid::ReturnFinishedPhotonCount(void)
+Eint grid::ReturnFinishedPhotonCount(void)
 {
-  int result = 0;
+  Eint result = 0;
   if (MyProcessorNumber != ProcessorNumber)
     return result;
   PhotonPackageEntry *PP = FinishedPhotonPackages->NextPackage;
@@ -203,9 +203,9 @@ int grid::ReturnFinishedPhotonCount(void)
   return result;
 }
 
-int grid::ReturnRealPhotonCount(void)
+Eint grid::ReturnRealPhotonCount(void)
 {
-  int result = 0;
+  Eint result = 0;
   if (MyProcessorNumber != ProcessorNumber)
     return result;
   PhotonPackageEntry *PP = PhotonPackages->NextPackage;

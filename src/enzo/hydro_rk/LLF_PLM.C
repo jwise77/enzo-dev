@@ -25,14 +25,14 @@
 #include "EOS.h"
 #include "ReconstructionRoutines.h"
 
-int plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq);
-int plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize);
-int plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize);
-int llf(Real **FluxLine, Real **priml, Real **primr, int ActiveSize);
+Eint plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq);
+Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveSize);
+Eint plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize);
+Eint llf(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize);
 
-int LLF_PLM(Real **prim, Real **priml, Real **primr,
-	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-	    char direc, int ij, int ik)
+Eint LLF_PLM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+	    char direc, Eint ij, Eint ik)
 {
 
   // compute priml and primr
@@ -47,8 +47,8 @@ int LLF_PLM(Real **prim, Real **priml, Real **primr,
 
   if (NSpecies > 0) {
     plm_species(prim, 5, species, FluxLine[iD], ActiveSize);
-    for (int field = NEQ_HYDRO; field < NEQ_HYDRO+NSpecies; field++) {
-      for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint field = NEQ_HYDRO; field < NEQ_HYDRO+NSpecies; field++) {
+      for (Eint i = 0; i < ActiveSize+1; i++) {
 	FluxLine[field][i] = FluxLine[iD][i]*species[field-NEQ_HYDRO][i];
       }
     }
@@ -56,8 +56,8 @@ int LLF_PLM(Real **prim, Real **priml, Real **primr,
 
   if (NColor > 0) {
     plm_color(prim, 5, colors, FluxLine[iD], ActiveSize);
-    for (int field = NEQ_HYDRO+NSpecies; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-      for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint field = NEQ_HYDRO+NSpecies; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+      for (Eint i = 0; i < ActiveSize+1; i++) {
 	FluxLine[field][i] = FluxLine[iD][i]*colors[field-NEQ_HYDRO-NSpecies][i];
       }
     }

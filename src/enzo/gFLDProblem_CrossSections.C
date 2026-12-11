@@ -28,7 +28,7 @@
  
  
 
-Real gFLDProblem::CrossSections(Real nu, int species)
+Real gFLDProblem::CrossSections(Real nu, Eint species)
 {
 
   // set necessary constants

@@ -26,7 +26,7 @@
 extern Real DepositParticleMaximumParticleMass;
  
  
-int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level)
+Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level)
 {
  
   /* Return if this doesn't concern us. */
@@ -43,7 +43,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level)
      for simulations with particle-only criteria, and we don't have to
      consider this restriction here. */
   
-  int method, pmethod = INT_UNDEFINED;
+  Eint method, pmethod = INT_UNDEFINED;
   bool ParticleRefinementOnly, RestrictFlaggingToMustRefineParticles;
   ParticleRefinementOnly = true;
   for (method = 0; method < MAX_FLAGGING_METHODS; method++)

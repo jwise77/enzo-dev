@@ -34,14 +34,14 @@
 #define MIN_TEMP 1.0     // minimum temperature [K]
 
 
-int gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u) 
+Eint gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u) 
 {
 
 //   if (debug)
 //     printf("Entering gFLDSplit::ComputeTemperature routine\n");
 
   // get local mesh description
-  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], 
 	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0]) 
@@ -64,8 +64,8 @@ int gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u)
   Real *ec = u->GetData(1);
 
   // Compute the size of the fields
-  int size=1;
-  int i, dim;
+  Eint size=1;
+  Eint i, dim;
   for (dim=0; dim<rank; dim++)  size *= ArrDims[dim];
 
 
@@ -87,24 +87,24 @@ int gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u)
 	TempArr[i] = ecUnits*ec[i] + VelUnits*VelUnits*(eh[i] 
 	  	   - 0.5*(vx[i]*vx[i] + vy[i]*vy[i] + vz[i]*vz[i]));
 	// correct for near-zero temperature 
-	TempArr[i] = max(TempArr[i], tiny_number);
+	TempArr[i] = enzo::max(TempArr[i], tiny_number);
       }
     }
     
     // special case for Lowrie & Edwards radiating shock
     if ( ProblemType == 405 ) {
       for (i=0; i<size; i++)
-	TempArr[i] = max(TempArr[i]/2.218056e12/kboltz*erg_eV, MIN_TEMP);
+	TempArr[i] = enzo::max(TempArr[i]/2.218056e12/kboltz*erg_eV, MIN_TEMP);
     } 
     // special case for the astrophysical radiating shock
     else if ( ProblemType == 404 ) {
       for (i=0; i<size; i++)
-	TempArr[i] = max((Gamma-1.0)*0.5*mh*TempArr[i]/kboltz, MIN_TEMP);
+	TempArr[i] = enzo::max((Gamma-1.0)*0.5*mh*TempArr[i]/kboltz, MIN_TEMP);
     } 
     // general LTE case
     else {
       for (i=0; i<size; i++)
-	TempArr[i] = max((Gamma-1.0)*Mu*mh*TempArr[i]/kboltz, MIN_TEMP);
+	TempArr[i] = enzo::max((Gamma-1.0)*Mu*mh*TempArr[i]/kboltz, MIN_TEMP);
     }
   }
   //  Chemistry case: non-LTE physics => 0 'Temperature'

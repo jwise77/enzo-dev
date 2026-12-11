@@ -31,30 +31,30 @@
  
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
-int  CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime);
-int  WriteUnits(FILE *fptr);
-int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint  CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime);
+Eint  WriteUnits(FILE *fptr);
+Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MAssUnits, FLOAT Time);
 void get_uuid(char *buffer);
 #ifdef TRANSFER
-int RadiativeTransferWriteParameters(FILE *fptr);
-int WritePhotonSources(FILE *fptr, FLOAT CurrentTime);
+Eint RadiativeTransferWriteParameters(FILE *fptr);
+Eint WritePhotonSources(FILE *fptr, FLOAT CurrentTime);
 #endif /* TRANSFER */
-int GrackleWriteParameters(FILE *fptr);
-int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID,
+Eint GrackleWriteParameters(FILE *fptr);
+Eint UpdateLocalDatabase(TopGridData &MetaData, Eint CurrentTimeID,
                         char *dset_uuid, char *Filename);
  
-int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
+Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
 {
  
   MustRefineParticlesMinimumMass *= POW(1/(Real(MetaData.TopGridDims[0])
 				       *POW(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
 
-  int dim;
+  Eint dim;
  
   /* Compute Units. */
  
@@ -315,7 +315,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
   enzo::print(fptr, "MaximumParticleRefinementLevel = {}\n", MaximumParticleRefinementLevel);
   enzo::print(fptr, "CellFlaggingMethod             = ");
   WriteListOfInts(fptr, MAX_FLAGGING_METHODS, CellFlaggingMethod);
-  for (int i = 0; i<EnabledActiveParticlesCount; i++){
+  for (Eint i = 0; i<EnabledActiveParticlesCount; i++){
     enzo::print(fptr, "AppendActiveParticleType = {}\n", EnabledActiveParticles[i]->particle_name.c_str());
   }  // This needs to be after CellFlaggingMethod to make sure must
      // refine active particles are configured correctly on restart.
@@ -631,7 +631,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
   enzo::print(fptr, "ResetMagneticField               = {}\n", ResetMagneticField);
   enzo::print(fptr, "ResetMagneticFieldAmplitude      = {:g} {:g} {:g}\n", ResetMagneticFieldAmplitude[0], ResetMagneticFieldAmplitude[1], ResetMagneticFieldAmplitude[2]);
 
-  for (int ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++){
+  for (Eint ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++){
     if (AvoidRefineRegionLevel[ireg] != INT_UNDEFINED) {
       enzo::print(fptr, "AvoidRefineRegionLevel[{}] = {}\n", ireg, AvoidRefineRegionLevel[ireg]);
       enzo::print(fptr, "AvoidRefineRegionLeftEdge[{}] = ", ireg);
@@ -645,7 +645,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
   enzo::print(fptr, "MultiRefineRegionMaximumOuterLevel  = {}\n", MultiRefineRegionMaximumOuterLevel);
   enzo::print(fptr, "MultiRefineRegionMinimumOuterLevel  = {}\n", MultiRefineRegionMinimumOuterLevel);
   
-  for (int ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++){
+  for (Eint ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++){
     if (MultiRefineRegionGeometry[ireg] >= 0) {
       enzo::print(fptr, "MultiRefineRegionMaximumLevel[{}] = {}\n", ireg, MultiRefineRegionMaximumLevel[ireg]);
 
@@ -675,7 +675,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
     }
   }
 
-  for (int ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++){
+  for (Eint ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++){
     if (StaticRefineRegionLevel[ireg] != INT_UNDEFINED) {
       enzo::print(fptr, "StaticRefineRegionLevel[{}] = {}\n", ireg, StaticRefineRegionLevel[ireg]);
       enzo::print(fptr, "StaticRefineRegionLeftEdge[{}] = ", ireg);
@@ -971,10 +971,10 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
  
   enzo::print(fptr, "LeftFaceBoundaryCondition  = ");
   WriteListOfInts(fptr, MetaData.TopGridRank,
-		  (int*) MetaData.LeftFaceBoundaryCondition);
+		  (Eint*) MetaData.LeftFaceBoundaryCondition);
   enzo::print(fptr, "RightFaceBoundaryCondition = ");
   WriteListOfInts(fptr, MetaData.TopGridRank,
-		  (int*) MetaData.RightFaceBoundaryCondition);
+		  (Eint*) MetaData.RightFaceBoundaryCondition);
   if (MetaData.BoundaryConditionName)
     enzo::print(fptr, "BoundaryConditionName      = {}\n\n", MetaData.BoundaryConditionName);
  
@@ -1085,7 +1085,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
   /* Output current time */
   time_t ID;
   ID = time(NULL);
-  enzo::print(fptr, "CurrentTimeIdentifier = {}\n", int(ID));
+  enzo::print(fptr, "CurrentTimeIdentifier = {}\n", Eint(ID));
 
   /* If the simulation was given a name, write that. */
   if(MetaData.MetaDataIdentifier != NULL){

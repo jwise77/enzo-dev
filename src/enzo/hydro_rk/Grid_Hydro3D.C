@@ -24,17 +24,17 @@
 #include "Grid.h"
 
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int HydroSweepX(Real **Prim,  Real **Flux3D, int GridDimension[], 
-		int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
-int HydroSweepY(Real **Prim,  Real **Flux3D, int GridDimension[], 
-		int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
-int HydroSweepZ(Real **Prim,  Real **Flux3D, int GridDimension[], 
-		int GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, int fallback);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint HydroSweepX(Real **Prim,  Real **Flux3D, Eint GridDimension[], 
+		Eint GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, Eint fallback);
+Eint HydroSweepY(Real **Prim,  Real **Flux3D, Eint GridDimension[], 
+		Eint GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, Eint fallback);
+Eint HydroSweepZ(Real **Prim,  Real **Flux3D, Eint GridDimension[], 
+		Eint GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, Eint fallback);
 
-int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
-		  fluxes *SubgridFluxes[], int NumberOfSubgrids, 
-		  Real fluxcoef, Real min_coeff, int fallback)
+Eint grid::Hydro3D(Real **Prim, Real **dU, Real dt,
+		  fluxes *SubgridFluxes[], Eint NumberOfSubgrids, 
+		  Real fluxcoef, Real min_coeff, Eint fallback)
   /* 
      Input:  U[NEQ_SRHYDRO][GridDimension^3]: the conserved variables vector 
                                               including ghost zones.
@@ -49,25 +49,25 @@ int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
     return SUCCESS;
   }
 
-  int iflux, ifluxp1, fluxsize = 1;
+  Eint iflux, ifluxp1, fluxsize = 1;
   Real *Flux3D[NEQ_HYDRO+NSpecies+NColor];
 
-  for (int dim = 0; dim < GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
     fluxsize *= (GridDimension[dim]-2*NumberOfGhostZones+1);
   }
 
-  for (int dim = 0; dim < GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
   }
 
-  int Xactivesize = GridDimension[0]-2*NumberOfGhostZones;
-  int Yactivesize = GridDimension[1] > 1 ? GridDimension[1]-2*NumberOfGhostZones : 1;
-  int Zactivesize = GridDimension[2] > 1 ? GridDimension[2]-2*NumberOfGhostZones : 1;
+  Eint Xactivesize = GridDimension[0]-2*NumberOfGhostZones;
+  Eint Yactivesize = GridDimension[1] > 1 ? GridDimension[1]-2*NumberOfGhostZones : 1;
+  Eint Zactivesize = GridDimension[2] > 1 ? GridDimension[2]-2*NumberOfGhostZones : 1;
 
-  for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+  for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
     Flux3D[field] = new Real[fluxsize];
   }
-  for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-    for (int i = 0; i < fluxsize; i++) {
+  for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+    for (Eint i = 0; i < fluxsize; i++) {
       Flux3D[field][i] = 0.0;
     }
   }
@@ -95,11 +95,11 @@ int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
 
   // Update dU
   if (Coordinate == Cartesian) {
-    for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-      int n = 0;
-      for (int k = 0; k < Zactivesize; k++) {
-	for (int j = 0; j < Yactivesize; j++) {
-	  for (int i = 0; i < Xactivesize; i++, n++) {
+    for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+      Eint n = 0;
+      for (Eint k = 0; k < Zactivesize; k++) {
+	for (Eint j = 0; j < Yactivesize; j++) {
+	  for (Eint i = 0; i < Xactivesize; i++, n++) {
 	    iflux = i + (Xactivesize+1) * (j + k*(Yactivesize+1));
 	    dU[field][n] = -(Flux3D[field][iflux+1]-Flux3D[field][iflux])*dtdx;
 	  }
@@ -112,11 +112,11 @@ int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
 
   if (Coordinate == Spherical) {
     FLOAT xl, xr, xc;
-    for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-      int n = 0, i1;
-      for (int k = 0; k < Zactivesize; k++) {
-        for (int j = 0; j < Yactivesize; j++) {
-          for (int i = 0; i < Xactivesize; i++, n++) {
+    for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+      Eint n = 0, i1;
+      for (Eint k = 0; k < Zactivesize; k++) {
+        for (Eint j = 0; j < Yactivesize; j++) {
+          for (Eint i = 0; i < Xactivesize; i++, n++) {
             iflux = i + (Xactivesize+1) * (j + k*(Yactivesize+1));
             i1 = i + GridStartIndex[0];
             xl = CellLeftEdge[0][i1];
@@ -149,11 +149,11 @@ int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
 
     // Update dU
     if (Coordinate == Cartesian) {
-      for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-	int n = 0;
-	for (int k = 0; k < Zactivesize; k++) {
-	  for (int j = 0; j < Yactivesize; j++) {
-	    for (int i = 0; i < Xactivesize; i++, n++) {
+      for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+	Eint n = 0;
+	for (Eint k = 0; k < Zactivesize; k++) {
+	  for (Eint j = 0; j < Yactivesize; j++) {
+	    for (Eint i = 0; i < Xactivesize; i++, n++) {
 	      iflux = i + (Xactivesize + 1) * (j+k*(Yactivesize + 1));
 	      ifluxp1 = i + (Xactivesize + 1)*(j+1+k*(Yactivesize + 1));
 	      dU[field][n] -= (Flux3D[field][ifluxp1]-Flux3D[field][iflux])*dtdx;
@@ -166,11 +166,11 @@ int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
 
     if (Coordinate == Spherical) {
       FLOAT yl, yr, yc, xc, sinyc;
-      for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-        int n = 0, i1, j1;
-        for (int k = 0; k < Zactivesize; k++) {
-          for (int j = 0; j < Yactivesize; j++) {
-            for (int i = 0; i < Xactivesize; i++, n++) {
+      for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+        Eint n = 0, i1, j1;
+        for (Eint k = 0; k < Zactivesize; k++) {
+          for (Eint j = 0; j < Yactivesize; j++) {
+            for (Eint i = 0; i < Xactivesize; i++, n++) {
               iflux = i + (Xactivesize+1) * (j + k*(Yactivesize+1));
               ifluxp1 = i + (Xactivesize + 1)*(j+1+k*(Yactivesize + 1));
               i1 = i + GridStartIndex[0];
@@ -208,11 +208,11 @@ int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
 
     // Update dU
     if (Coordinate == Cartesian) {
-      for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-	int n = 0;
-	for (int k = 0; k < Zactivesize; k++) {
-	  for (int j = 0; j < Yactivesize; j++) { 
-	    for (int i = 0; i < Xactivesize; i++, n++) { 
+      for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+	Eint n = 0;
+	for (Eint k = 0; k < Zactivesize; k++) {
+	  for (Eint j = 0; j < Yactivesize; j++) { 
+	    for (Eint i = 0; i < Xactivesize; i++, n++) { 
 	      iflux = i + (Xactivesize+1) * (j + k*(Yactivesize+1));
 	      ifluxp1 = i + (Xactivesize + 1)*(j+(k + 1)*(Yactivesize + 1));
 	      dU[field][n] -= (Flux3D[field][ifluxp1]-Flux3D[field][iflux])*dtdx;
@@ -224,11 +224,11 @@ int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
 
     if (Coordinate == Spherical) {
       FLOAT yc, xc;
-      for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-        int n = 0, i1, j1;
-        for (int k = 0; k < Zactivesize; k++) {
-          for (int j = 0; j < Yactivesize; j++) {
-            for (int i = 0; i < Xactivesize; i++, n++) {
+      for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+        Eint n = 0, i1, j1;
+        for (Eint k = 0; k < Zactivesize; k++) {
+          for (Eint j = 0; j < Yactivesize; j++) {
+            for (Eint i = 0; i < Xactivesize; i++, n++) {
               iflux = i + (Xactivesize+1) * (j + k*(Yactivesize+1));
               ifluxp1 = i + (Xactivesize + 1)*(j+(k + 1)*(Yactivesize + 1));
               i1 = i + GridStartIndex[0];
@@ -252,7 +252,7 @@ int grid::Hydro3D(Real **Prim, Real **dU, Real dt,
   }
 
 
-  for (int field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+  for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
     delete [] Flux3D[field];
   }
 

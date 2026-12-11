@@ -30,16 +30,16 @@
 void mt_init(unsigned_int seed);
 unsigned_long_int mt_random();
  
-int grid::TestGravityInitializeGrid(Real CentralDensity,
-				    int NumberOfNewParticles,
-				    int UseBaryons)
+Eint grid::TestGravityInitializeGrid(Real CentralDensity,
+				    Eint NumberOfNewParticles,
+				    Eint UseBaryons)
 {
   /* declarations */
  
-  int dim, i, size, vel = 0;
+  Eint dim, i, size, vel = 0;
   Real phi, r, theta;
-  int mt_random_seed = 123456789;
-  int max_random = (1<<16);
+  Eint mt_random_seed = 123456789;
+  Eint max_random = (1<<16);
   mt_init((unsigned_int) mt_random_seed);
  
   if (UseBaryons) {
@@ -173,16 +173,16 @@ int grid::TestGravityInitializeGrid(Real CentralDensity,
  
     /* Set central density. */
  
-    int Middle[MAX_DIMENSION], Size[MAX_DIMENSION];
+    Eint Middle[MAX_DIMENSION], Size[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      Middle[dim] = max(GridDimension[dim]/2 - 1, 0);
-      Size[dim]   = min(GridDimension[dim], 2);
+      Middle[dim] = enzo::max(GridDimension[dim]/2 - 1, 0);
+      Size[dim]   = enzo::min(GridDimension[dim], 2);
     }
     Real SpikeDensity = CentralDensity/Real(Size[0]*Size[1]*Size[2]);
  
-    for (int k = 0; k < Size[2]; k++)
-      for (int j = 0; j < Size[1]; j++)
-	for (int i = 0; i < Size[0]; i++)
+    for (Eint k = 0; k < Size[2]; k++)
+      for (Eint j = 0; j < Size[1]; j++)
+	for (Eint i = 0; i < Size[0]; i++)
 	  BaryonField[0][
 	    (k + Middle[2])*GridDimension[0]*GridDimension[1] +
 	    (j + Middle[1])*GridDimension[0]                  +

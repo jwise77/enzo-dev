@@ -35,7 +35,7 @@ gFLDSplit::~gFLDSplit()
 #endif
 
   // delete EnzoVectors and other internal arrays
-  int i, j;
+  Eint i, j;
   //   EnzoVectors require deleting the structure
   delete sol;
   delete U0;

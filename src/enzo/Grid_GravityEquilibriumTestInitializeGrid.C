@@ -25,12 +25,12 @@
  
 /* function prototypes */
  
-int grid::GravityEquilibriumTestInitializeGrid(
+Eint grid::GravityEquilibriumTestInitializeGrid(
 				   Real ScaleHeight)
 {
   /* declarations */
  
-  int dim, field, i, index, j, k;
+  Eint dim, field, i, index, j, k;
   Real density, density_old, pressure;
  
   /* error check */
@@ -43,7 +43,7 @@ int grid::GravityEquilibriumTestInitializeGrid(
   if (DualEnergyFormalism)
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
   FieldType[NumberOfBaryonFields++] = Velocity1;
-  int vel = NumberOfBaryonFields - 1;
+  Eint vel = NumberOfBaryonFields - 1;
   if (GridRank > 1)
     FieldType[NumberOfBaryonFields++] = Velocity2;
   if (GridRank > 2)
@@ -56,7 +56,7 @@ int grid::GravityEquilibriumTestInitializeGrid(
  
   /* Determine the size of the fields. */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  

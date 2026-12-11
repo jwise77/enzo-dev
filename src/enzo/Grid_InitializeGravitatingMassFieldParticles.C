@@ -25,7 +25,7 @@
 /* function prototypes */
  
  
-int grid::InitializeGravitatingMassFieldParticles(int RefinementFactor)
+Eint grid::InitializeGravitatingMassFieldParticles(Eint RefinementFactor)
 {
  
   /* Check to see if the field was already initialized. */
@@ -33,7 +33,7 @@ int grid::InitializeGravitatingMassFieldParticles(int RefinementFactor)
   if (GravitatingMassFieldParticlesCellSize != FLOAT_UNDEFINED)
     return SUCCESS;
  
-  int dim, GravityBufferSize = GRAVITY_BUFFER_SIZE;
+  Eint dim, GravityBufferSize = GRAVITY_BUFFER_SIZE;
  
   /* Determine the size of the mass grid we'll need.  */
  
@@ -56,10 +56,10 @@ int grid::InitializeGravitatingMassFieldParticles(int RefinementFactor)
  
       GravitatingMassFieldParticlesDimension[dim] =
 	(GridEndIndex[dim] - GridStartIndex[dim] + 1) +
-	  2*max(RefinementFactor*GravityBufferSize, NumberOfGhostZones);
+	  2*enzo::max(RefinementFactor*GravityBufferSize, NumberOfGhostZones);
       GravitatingMassFieldParticlesCellSize = CellWidth[dim][0];
       GravitatingMassFieldParticlesLeftEdge[dim] = GridLeftEdge[dim] -
-	max(RefinementFactor*GravityBufferSize, NumberOfGhostZones)*
+	enzo::max(RefinementFactor*GravityBufferSize, NumberOfGhostZones)*
 	  GravitatingMassFieldParticlesCellSize;
       break;
  

@@ -31,16 +31,16 @@
 /* function prototypes */
  
 extern "C" void FORTRAN_NAME(int_grid_cic)(Real *source,
-				   Real *dest, int *ndim,
-				   int *sdim1, int *sdim2, int *sdim3,
-				   int *ddim1, int *ddim2, int *ddim3,
+				   Real *dest, Eint *ndim,
+				   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				   Eint *ddim1, Eint *ddim2, Eint *ddim3,
 				   Real *start1, Real *start2, Real *start3,
-				   int *refine1, int *refine2, int *refine3);
+				   Eint *refine1, Eint *refine2, Eint *refine3);
  
  
 /* EvolveHierarchy function */
  
-int grid::InterpolateAccelerations(grid *FromGrid)
+Eint grid::InterpolateAccelerations(grid *FromGrid)
 {
  
   /* Return if this grid is not on this processor. */
@@ -51,7 +51,7 @@ int grid::InterpolateAccelerations(grid *FromGrid)
   /* Declarations. */
  
   Real GridOffset[MAX_DIMENSION];
-  int GridStart[MAX_DIMENSION], GridEnd[MAX_DIMENSION], GridActiveDim[MAX_DIMENSION], Refinement[MAX_DIMENSION], dim, size = 1;
+  Eint GridStart[MAX_DIMENSION], GridEnd[MAX_DIMENSION], GridActiveDim[MAX_DIMENSION], Refinement[MAX_DIMENSION], dim, size = 1;
  
   /* Compute refinement factors. */
  
@@ -151,9 +151,9 @@ int grid::InterpolateAccelerations(grid *FromGrid)
         from the other processor in their entirety).  Also, note hack
        to prevent error. */
  
-    int hold = FromGrid->ProcessorNumber;
+    Eint hold = FromGrid->ProcessorNumber;
     FromGrid->ProcessorNumber = ProcessorNumber;
-    int DiffType = DIFFERENCE_TYPE_NORMAL;
+    Eint DiffType = DIFFERENCE_TYPE_NORMAL;
     this->InterpolateParticlePositions(FromGrid, DiffType);
     FromGrid->ProcessorNumber = hold;
  

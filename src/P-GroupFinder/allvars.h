@@ -1,5 +1,6 @@
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
+#include "EnzoTraits.h"
 
 #include "nrsrc/nrutil.h"
 #include "ngbtree.h"
@@ -67,8 +68,6 @@
 #define GADGET 0
 #define ENZO 1
 
-#define max(A,B) ((A) > (B) ? (A) : (B))
-#define min(A,B) ((A) < (B) ? (A) : (B))
 #define sign(A)  ((A) >  0  ?  1  : -1 )
 #define nint(A) (int) ((A) + 0.5*sign(A))
 

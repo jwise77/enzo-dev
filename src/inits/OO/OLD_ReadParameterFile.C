@@ -118,7 +118,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
  
   for (dim = 0; dim < Parameters->Rank; dim++)
     if (Parameters->MaxDims[dim] == INT_UNDEFINED)
-      Parameters->MaxDims[dim] = max(Parameters->ParticleDims[dim],
+      Parameters->MaxDims[dim] = enzo::max(Parameters->ParticleDims[dim],
 				     Parameters->GridDims[dim]);
  
   if (Parameters->WaveNumberCutoff == INT_UNDEFINED)

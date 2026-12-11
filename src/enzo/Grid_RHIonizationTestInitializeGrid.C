@@ -27,13 +27,13 @@
 
 
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RHIonizationTestInitializeGrid(int NumChemicals,
+Eint grid::RHIonizationTestInitializeGrid(Eint NumChemicals,
 					 Real DensityConstant, 
 					 Real VxConstant, 
 					 Real VyConstant, 
@@ -44,14 +44,14 @@ int grid::RHIonizationTestInitializeGrid(int NumChemicals,
 					 Real InitialFractionHII, 
 					 Real InitialFractionHeII, 
 					 Real InitialFractionHeIII, 
-					 int   local)
+					 Eint   local)
 {
 #ifdef TRANSFER
 //   if (debug)
 //     fprintf(stdout,"Entering grid::RHIonizationTestInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -60,7 +60,7 @@ int grid::RHIonizationTestInitializeGrid(int NumChemicals,
     return SUCCESS;
 
   // create necessary baryon fields
-  int RhoNum = 0, TENum = 0, IENum = 0, V0Num = 0, V1Num = 0, V2Num = 0,
+  Eint RhoNum = 0, TENum = 0, IENum = 0, V0Num = 0, V1Num = 0, V2Num = 0,
     EgNum = 0, DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0,
     HeIIINum = 0, kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, gammaNum = 0,
     kdissH2INum = 0;
@@ -120,8 +120,8 @@ int grid::RHIonizationTestInitializeGrid(int NumChemicals,
   }
 
   // compute size of fields
-  int dim, i;
-  int size = 1;
+  Eint dim, i;
+  Eint size = 1;
   for (dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
  
   // allocate fields

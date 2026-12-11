@@ -29,9 +29,9 @@
 
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
-int grid::AddExternalAcceleration()
+Eint grid::AddExternalAcceleration()
 {
  
   /* -----------------------------------------------------------------
@@ -42,7 +42,7 @@ int grid::AddExternalAcceleration()
  
     Real accel;
     FLOAT a = 1, dadt, rcubed, xpos, ypos = 0, zpos = 0;
-    int   i, j, k, n = 0;
+    Eint   i, j, k, n = 0;
  
     if (SphericalInfallFixedAcceleration) {
  
@@ -74,7 +74,7 @@ int grid::AddExternalAcceleration()
 	             fabs(zpos*zpos*zpos);
             if (rcubed < 1.0e-12)
 	       enzo::print("r3 = {} pos:{} {} {} Mid:{} {} {}\n", enzo::full_prec(rcubed), enzo::full_prec(xpos), enzo::full_prec(ypos), enzo::full_prec(zpos), enzo::full_prec(SphericalInfallCenter[0]), enzo::full_prec(SphericalInfallCenter[1]), enzo::full_prec(SphericalInfallCenter[2]));
-	    rcubed = max(rcubed, 1.0e-9);
+	    rcubed = enzo::max(rcubed, 1.0e-9);
  
 	    /* Compute force. */
 	    /* Multiply by a(t) to offset the 1/a(t) in ComovingAccelTerm().

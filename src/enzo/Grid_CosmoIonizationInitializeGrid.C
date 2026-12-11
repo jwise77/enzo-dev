@@ -27,13 +27,13 @@
 #include "phys_constants.h"
  
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
 
-int grid::CosmoIonizationInitializeGrid(int NumChemicals,
+Eint grid::CosmoIonizationInitializeGrid(Eint NumChemicals,
 					Real VxConstant, 
 					Real VyConstant, 
 					Real VzConstant, 
@@ -44,14 +44,14 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
 					Real InitialFractionHeII, 
 					Real InitialFractionHeIII, 
 					Real OmegaBaryonNow,
-					int local)
+					Eint local)
 {
 #ifdef TRANSFER
 //   if (MyProcessorNumber == ROOT_PROCESSOR)
 //     printf("Entering grid::CosmoIonizationInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -60,7 +60,7 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
     return SUCCESS;
 
   // create necessary baryon fields
-  int RhoNum = 0, TENum = 0, GENum = 0, V0Num = 0, V1Num = 0, V2Num = 0,
+  Eint RhoNum = 0, TENum = 0, GENum = 0, V0Num = 0, V1Num = 0, V2Num = 0,
     EgNum = 0, DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0,
     HeIIINum = 0, kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, gammaNum = 0,
     kdissH2INum = 0, etaNum = 0;
@@ -121,8 +121,8 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
   }
 
   // compute size of fields
-  int size = 1;
-  for (int dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
+  Eint size = 1;
+  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
  
   // allocate fields
   if (NewData == TRUE) {
@@ -130,7 +130,7 @@ int grid::CosmoIonizationInitializeGrid(int NumChemicals,
     this->AllocateGrids();
  
     // set field data
-    int i;
+    Eint i;
     Real TEConstant = (IEConstant + 0.5*(VxConstant*VxConstant + 
 					  VyConstant*VyConstant + 
 					  VzConstant*VzConstant));

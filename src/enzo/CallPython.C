@@ -26,14 +26,14 @@
 #include "TopGridData.h"
 
 
-int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, 
-		       int &GridID, FLOAT WriteTime, int reset, int ParentID, int level);
-void ExposeGridHierarchy(int NumberOfGrids);
+Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, 
+		       Eint &GridID, FLOAT WriteTime, Eint reset, Eint ParentID, Eint level);
+void ExposeGridHierarchy(Eint NumberOfGrids);
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
 void CommunicationBarrier();
 
-int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-               int level, int from_topgrid)
+Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+               Eint level, Eint from_topgrid)
 {
 #ifndef USE_PYTHON
     return SUCCESS;
@@ -55,7 +55,7 @@ int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 
     FLOAT CurrentTime, OldTime;
     Real dtFixed;
-    int num_grids, start_index;
+    Eint num_grids, start_index;
     num_grids = 0; start_index = 1;
 
     PyDict_Clear(grid_dictionary);
@@ -65,7 +65,7 @@ int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     /* Count the grids */
     /* I think there is a better idiom for this somewhere
        but I couldn't find it, and I think this works     */
-    for (int lc = 0; LevelArray[lc] != NULL; lc++){
+    for (Eint lc = 0; LevelArray[lc] != NULL; lc++){
         Temp2 = LevelArray[lc];
         while (Temp2 != NULL) {
             num_grids++; Temp2 = Temp2->NextGridThisLevel;

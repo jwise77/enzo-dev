@@ -27,16 +27,16 @@
 /* function prototypes */
 void ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration);
  
-int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType)
+Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType)
 {
  
   FLOAT HoldLeftEdge[MAX_DIMENSION];
  
   /* Loop over all active dimensions */
 
-  int dim1;
+  Eint dim1;
  
-  for (int dim = 0; dim < GridRank+ComputePotential; dim++) {
+  for (Eint dim = 0; dim < GridRank+ComputePotential; dim++) {
  
     /* Adjust the grid position if the acceleration is face-centered. */
  
@@ -74,7 +74,7 @@ int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType)
     }
  
       if(ProblemType==29){
-        for(int i=0; i<NumberOfParticles; i++)
+        for(Eint i=0; i<NumberOfParticles; i++)
           enzo::print("{}  particle accelerations:  {:e} {:e} {:e}\n", ParticleNumber[i], ParticleAcceleration[0][i], ParticleAcceleration[1][i], ParticleAcceleration[2][i]);
         fflush(stdout);
       }

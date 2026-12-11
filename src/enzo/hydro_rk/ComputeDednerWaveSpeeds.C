@@ -29,12 +29,12 @@
 #include "LevelHierarchy.h"
 #include "../hydro_rk/tools.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
-			    int level, FLOAT dt0)
+Eint ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
+			    Eint level, FLOAT dt0)
 {
   /* Count the number of grids on this level. */
  
@@ -44,7 +44,7 @@ int ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, 1.0);
 
-  int lmax;
+  Eint lmax;
   LevelHierarchyEntry *Temp;
   // Determine current maximum level
   for (lmax = MAX_DEPTH_OF_HIERARCHY-1; lmax >= 0; lmax--) {

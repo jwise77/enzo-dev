@@ -32,7 +32,7 @@
 
 
 // Member functions
-int grid::ComputeCRStreamingTimeStep (Real &dt) {
+Eint grid::ComputeCRStreamingTimeStep (Real &dt) {
   if (ProcessorNumber != MyProcessorNumber) {return SUCCESS;}
   if (NumberOfBaryonFields == 0) {return SUCCESS;}
   this->DebugCheck("ComputeCRDiffusionTimeStep");
@@ -40,28 +40,28 @@ int grid::ComputeCRStreamingTimeStep (Real &dt) {
   // Some locals
   Real rho, v_stream,B2,dt_est;
 
-  int idx;
+  Eint idx;
 
   FLOAT dx = CellWidth[0][0];
 
   // We obtain the current cr field ...                                                                                                
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,Vel3Num, TENum,
 				       B1Num, B2Num,B3Num, PhiNum, CRNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
   // Find shortest time scale on the grid patch
-  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
-  for (int dim = 0; dim<GridRank; dim++) {
+  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  for (Eint dim = 0; dim<GridRank; dim++) {
     GridStart[dim] = 1;
     GridEnd[dim] = GridDimension[dim]-2;}
 
   dt = huge_number;
 
-  for (int k = GridStart[2]; k <= GridEnd[2]; k++)
-    for (int j = GridStart[1]; j <= GridEnd[1]; j++)
-      for (int i = GridStart[0]; i <= GridEnd[0]; i++){
+  for (Eint k = GridStart[2]; k <= GridEnd[2]; k++)
+    for (Eint j = GridStart[1]; j <= GridEnd[1]; j++)
+      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++){
        
 	idx = ELT(i,j,k);
 	rho = BaryonField[DensNum][idx];
@@ -72,7 +72,7 @@ int grid::ComputeCRStreamingTimeStep (Real &dt) {
 	v_stream = CRStreamVelocityFactor*sqrt(B2/rho);
 
 	dt_est = dx / (2.0 * CRStreamStabilityFactor * v_stream);
-	dt = min(dt, dt_est);
+	dt = enzo::min(dt, dt_est);
 
       } // end triple for loop
   return SUCCESS; 

@@ -15,7 +15,7 @@
 #include "Grid.h"
 #include "fortran.def"
 
-int grid::ExtraFunction(char * message){
+Eint grid::ExtraFunction(char * message){
 
     return SUCCESS;
 }

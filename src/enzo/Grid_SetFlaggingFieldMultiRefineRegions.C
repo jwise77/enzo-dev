@@ -24,7 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::SetFlaggingFieldMultiRefineRegions(int level)
+Eint grid::SetFlaggingFieldMultiRefineRegions(Eint level)
 {
 
   /* Return if this grid is not on this processor
@@ -36,9 +36,9 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level)
 
   /* declarations */
 
-  int i, j, k, index, dim, region;
+  Eint i, j, k, index, dim, region;
   Real xpos, ypos, zpos, rad, dr;
-  int LocalMaximumRefinementLevel = 0;
+  Eint LocalMaximumRefinementLevel = 0;
 
 
   /* Default values */
@@ -56,13 +56,13 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level)
 
   /* compute size */
 
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Create temporary array for cell flagging on this grid */
 
-  int *TempFlaggingField = new int[size];
+  Eint *TempFlaggingField = new Eint[size];
   for (i = 0; i < size; i++)
     TempFlaggingField[i] = -1;
 
@@ -192,7 +192,7 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level)
 		 if (dr < 0.5*MultiRefineRegionWidth[region]-MultiRefineRegionStaggeredRefinement[region]) // flat region at maximum refinement
 		   LocalMaximumRefinementLevel = MultiRefineRegionMaximumLevel[region];
 		 else
-		   LocalMaximumRefinementLevel = int(MultiRefineRegionMaximumLevel[region] - (dr-(0.5*MultiRefineRegionWidth[region]-MultiRefineRegionStaggeredRefinement[region]))*(MultiRefineRegionMaximumLevel[region]-MultiRefineRegionMaximumOuterLevel)/MultiRefineRegionStaggeredRefinement[region]);
+		   LocalMaximumRefinementLevel = Eint(MultiRefineRegionMaximumLevel[region] - (dr-(0.5*MultiRefineRegionWidth[region]-MultiRefineRegionStaggeredRefinement[region]))*(MultiRefineRegionMaximumLevel[region]-MultiRefineRegionMaximumOuterLevel)/MultiRefineRegionStaggeredRefinement[region]);
 		 
 		 if (level >= LocalMaximumRefinementLevel || level < MultiRefineRegionMinimumLevel[region])
 		   if (level < MultiRefineRegionMinimumLevel[region])
@@ -213,7 +213,7 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level)
 		 if (rad < MultiRefineRegionRadius[region]-MultiRefineRegionStaggeredRefinement[region])
 		   LocalMaximumRefinementLevel =  MultiRefineRegionMaximumLevel[region];
 		 else 
-		   LocalMaximumRefinementLevel = int(MultiRefineRegionMaximumLevel[region] - (rad-(MultiRefineRegionRadius[region]-MultiRefineRegionStaggeredRefinement[region]))*(MultiRefineRegionMaximumLevel[region]-MultiRefineRegionMaximumOuterLevel)/MultiRefineRegionStaggeredRefinement[region]);
+		   LocalMaximumRefinementLevel = Eint(MultiRefineRegionMaximumLevel[region] - (rad-(MultiRefineRegionRadius[region]-MultiRefineRegionStaggeredRefinement[region]))*(MultiRefineRegionMaximumLevel[region]-MultiRefineRegionMaximumOuterLevel)/MultiRefineRegionStaggeredRefinement[region]);
 
 		 if (level >= LocalMaximumRefinementLevel || level < MultiRefineRegionMinimumLevel[region])
 		   if (level < MultiRefineRegionMinimumLevel[region])
@@ -239,7 +239,7 @@ int grid::SetFlaggingFieldMultiRefineRegions(int level)
   } // end loop over regions
 
   
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++) {
 
     if (TempFlaggingField[i] < 0) { // outside all regions

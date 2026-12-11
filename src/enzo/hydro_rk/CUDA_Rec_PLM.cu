@@ -21,7 +21,7 @@
 #define FABS(A) (A*sign(A))
 __device__  Real minmod(Real a, Real b, Real c)
 {
-  return 0.25*(sign(a)+sign(b))*FABS((sign(a)+sign(c)))*min(min(FABS(a), FABS(b)), FABS(c));
+  return 0.25*(sign(a)+sign(b))*FABS((sign(a)+sign(c)))*enzo::min(enzo::min(FABS(a), FABS(b)), FABS(c));
 }
 
 
@@ -67,12 +67,12 @@ __device__  void cuda_plm_point(Real &vm1, Real &v, Real &vp1, Real &vl_plm, Rea
   vl_plm = v + 0.5*dv;
 }
 
-__global__ void cuda_plm_kernel(Real **prim, Real **priml, Real **primr, int ActiveSize, int field, Real Theta_Limiter)
+__global__ void cuda_plm_kernel(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint field, Real Theta_Limiter)
 {
 
-  int iprim;
+  Eint iprim;
 
-  int i = blockIdx.x * blockDim.x + threadIdx.x; 
+  Eint i = blockIdx.x * blockDim.x + threadIdx.x; 
 
    if ( i < ActiveSize+1) {
      iprim = i + GHOST_ZONES - 1;
@@ -82,17 +82,17 @@ __global__ void cuda_plm_kernel(Real **prim, Real **priml, Real **primr, int Act
 }
 
 
-__host__ void cuda_plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq, Real Theta_Limiter)
+__host__ void cuda_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq, Real Theta_Limiter)
 {
-  int blocksize = 16;
+  Eint blocksize = 16;
   dim3 dimBlock(blocksize);
   dim3 dimGrid( ceil( ActiveSize / (Real)blocksize)  );
-  int Nzones = ActiveSize+2*GHOST_ZONES;
+  Eint Nzones = ActiveSize+2*GHOST_ZONES;
   Real *prim_d[Nzones],*priml_d[Nzones],*primr_d[Nzones]; 
   cudaMalloc( (void**)&prim_d, Nzones*sizeof(Real));
   cudaMalloc( (void**)&priml_d, Nzones*sizeof(Real));
   cudaMalloc( (void**)&priml_d, Nzones*sizeof(Real));
-  for (int field = 0; field < Neq; field++) {
+  for (Eint field = 0; field < Neq; field++) {
     (cudaMemcpy( prim_d,   prim[field], Nzones*sizeof(Real),cudaMemcpyHostToDevice));
     (cudaMemcpy( priml_d, priml[field], Nzones*sizeof(Real),cudaMemcpyHostToDevice ));
     (cudaMemcpy( primr_d, primr[field], Nzones*sizeof(Real),cudaMemcpyHostToDevice ));
@@ -106,20 +106,20 @@ __host__ void cuda_plm(Real **prim, Real **priml, Real **primr, int ActiveSize, 
   cudaFree( primr_d );
 
 }
-__device__ int cuda_plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize, Real Theta_Limiter, int NSpecies)
+__device__ Eint cuda_plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveSize, Real Theta_Limiter, Eint NSpecies)
   /* is : starting index of species field in prim */
 {
 
-  int iprim;
-  for (int n = 0; n < ActiveSize+1; n++) {
+  Eint iprim;
+  for (Eint n = 0; n < ActiveSize+1; n++) {
     iprim = n + GHOST_ZONES - 1;    
     if (flux0[n] >= 0) {
-      for (int field = 0; field < NSpecies; field++) {
+      for (Eint field = 0; field < NSpecies; field++) {
 	cuda_plm_l(prim[field+is][iprim-1], prim[field+is][iprim], prim[field+is][iprim+1],
 	      species[field][n], Theta_Limiter);
       }
     } else {
-      for (int field = 0; field < NSpecies; field++) {
+      for (Eint field = 0; field < NSpecies; field++) {
 	cuda_plm_r(prim[field+is][iprim], prim[field+is][iprim+1], prim[field+is][iprim+2],
 	      species[field][n], Theta_Limiter);
       }
@@ -127,10 +127,10 @@ __device__ int cuda_plm_species(Real **prim, int is, Real **species, Real *flux0
 
     /* renormalize species field */
     Real sum = 0;
-    for (int field = 0; field < NSpecies; field++) {
+    for (Eint field = 0; field < NSpecies; field++) {
       sum += species[field][n];
     }
-    for (int field = 0; field < NSpecies; field++) {
+    for (Eint field = 0; field < NSpecies; field++) {
       species[field][n] /= sum;
     }
   }
@@ -139,20 +139,20 @@ __device__ int cuda_plm_species(Real **prim, int is, Real **species, Real *flux0
   
 }
 
-__device__ int cuda_plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize, Real Theta_Limiter, int NSpecies, int NColor)
+__device__ Eint cuda_plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize, Real Theta_Limiter, Eint NSpecies, Eint NColor)
   /* is : starting index of *species* field in prim */
 {
 
-  int iprim;
-  for (int n = 0; n < ActiveSize+1; n++) {
+  Eint iprim;
+  for (Eint n = 0; n < ActiveSize+1; n++) {
     iprim = n + GHOST_ZONES - 1;        
     if (flux0[n] >= 0) {
-      for (int field = is+NSpecies; field < is+NSpecies+NColor; field++) {
+      for (Eint field = is+NSpecies; field < is+NSpecies+NColor; field++) {
 	cuda_plm_l(prim[field][iprim-1], prim[field][iprim], prim[field][iprim+1],
 		   color[field-is-NSpecies][n], Theta_Limiter);
       }
     } else {
-      for (int field = is+NSpecies; field < is+NSpecies+NColor; field++) {
+      for (Eint field = is+NSpecies; field < is+NSpecies+NColor; field++) {
 	cuda_plm_r(prim[field][iprim], prim[field][iprim+1], prim[field][iprim+2],
 	      color[field-is-NSpecies][n], Theta_Limiter);
       }

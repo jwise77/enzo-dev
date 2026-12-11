@@ -31,11 +31,11 @@
 #include "CommunicationUtilities.h"
 
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int StarParticleSetRefinementLevel(Star *AllStars)
+Eint StarParticleSetRefinementLevel(Star *AllStars)
 {
 
   if (PopIIISupernovaMustRefine == FALSE)
@@ -46,7 +46,7 @@ int StarParticleSetRefinementLevel(Star *AllStars)
   const Real AmbientDensity = 1.0;
 
   FLOAT GridTime;
-  int RefinementLevel = -1;
+  Eint RefinementLevel = -1;
   Real factor, Diameter, DesiredResolution;
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
     DensityUnits;
@@ -84,7 +84,7 @@ int StarParticleSetRefinementLevel(Star *AllStars)
 	  nint(ceil(logf(TopGridDx[0]/DesiredResolution) / logf(RefineBy)));
 
 	enzo::print("Diameter = {:g}, factor = {:f}, Need_dx = {:g} (lvl {}), MustRefineTo = {}\n", Diameter, factor, DesiredResolution, cstar->ReturnLevel(), RefinementLevel);
-	RefinementLevel = min(max(RefinementLevel, 0), RefinementLevel);
+	RefinementLevel = enzo::min(enzo::max(RefinementLevel, 0), RefinementLevel);
 
       } // ENDIF recent SN
     } // ENDIF PopIII star

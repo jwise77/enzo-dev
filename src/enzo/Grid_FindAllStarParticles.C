@@ -25,14 +25,14 @@
 #include "phys_constants.h"
 
 void InsertStarAfter(Star * &Node, Star * &NewNode);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
              Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 
 #define RESET_BH_LIFETIMES
 #define NO_RESET_MBH_MASS  //#####
 
-int grid::FindAllStarParticles(int level)
+Eint grid::FindAllStarParticles(Eint level)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -41,7 +41,7 @@ int grid::FindAllStarParticles(int level)
   if (NumberOfParticles == 0)
     return SUCCESS;
 
-  int i;
+  Eint i;
   Real LifetimeFactor;
   Star *NewStar;
   

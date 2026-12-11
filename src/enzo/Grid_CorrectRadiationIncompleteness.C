@@ -25,7 +25,7 @@
 #include "fortran.def"
 #include "Grid.h"
 
-int grid::CorrectRadiationIncompleteness(void)
+Eint grid::CorrectRadiationIncompleteness(void)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -33,22 +33,22 @@ int grid::CorrectRadiationIncompleteness(void)
 
 #ifdef TRANSFER
 
-  int i, dim, size = 1;
+  Eint i, dim, size = 1;
 
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Find radiative transfer fields. */
 
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
-  int nsrc;
+  Eint nsrc;
 
   for (i = 0; i < size; i++)
     if (BaryonField[kphHeIINum][i] > 0) {
-      nsrc = max(int(BaryonField[kphHeIINum][i]-0.1), 1);
+      nsrc = enzo::max(Eint(BaryonField[kphHeIINum][i]-0.1), 1);
       BaryonField[kphHINum][i] /= BaryonField[kphHeIINum][i] / nsrc;
       BaryonField[gammaNum][i] /= BaryonField[kphHeIINum][i] / nsrc;
     }

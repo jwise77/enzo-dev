@@ -37,42 +37,42 @@
 #include "error.h"
 #include "CosmologyParameters.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
  
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
 #endif
 
 /********************* PROTOTYPES *********************/
-int ReadFile(const char *name, int Rank, int Dims[], int StartIndex[],
-       int EndIndex[], int BufferOffset[], Real *buffer,
-       inits_type **tempbuffer, int Part, int Npart);
+Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
+       Eint EndIndex[], Eint BufferOffset[], Real *buffer,
+       inits_type **tempbuffer, Eint Part, Eint Npart);
  
-int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
-    int EndIndex[], int BufferOffset[], int *buffer,
-    int **tempbuffer, int Part, int Npart);
+Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
+    Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
+    Eint **tempbuffer, Eint Part, Eint Npart);
 
-void ReadAttribute(hid_t dset_id, int *Attribute, const char *AttributeName, FILE *log_fptr, int io_log);
-int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
+void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr, Eint io_log);
+Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 /*******************************************************/
 #define READFILE ReadFile
 
-int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, 
+Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, 
                                     char *FDMCollapseImPsiName,
                                     char *FDMCollapseAbsBdName,
-                                    int FDMUseParticles,
+                                    Eint FDMUseParticles,
                                     Real FDMParticleMeanDensity,
-                                    int FDMCollapseSubgridsAreStatic,
-                                    int TotalRefinement)
+                                    Eint FDMCollapseSubgridsAreStatic,
+                                    Eint TotalRefinement)
 {
   /* declarations */
-  int dim;
+  Eint dim;
  
  
   inits_type *tempbuffer = NULL;
@@ -80,9 +80,9 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
   FILE *log_fptr;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
 
   char pid[MAX_TASK_TAG_SIZE];
@@ -102,7 +102,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
 
   /* Determine if the data should be loaded in or not. */
  
-  int ReadData = TRUE, Offset[] = {0,0,0};
+  Eint ReadData = TRUE, Offset[] = {0,0,0};
  
   if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
     ReadData = FALSE;
@@ -148,14 +148,14 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
  
   if (NumberOfBaryonFields > 0) {
 
-      int DensNum = -1, GENum = -1, Vel1Num = -1, 
+      Eint DensNum = -1, GENum = -1, Vel1Num = -1, 
                          Vel2Num=-1, Vel3Num=-1, TENum=-1,
                          B1Num=-1, B2Num=-1, B3Num=-1, PhiNum=-1;
       IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, 
                            Vel2Num, Vel3Num, TENum,
                            B1Num, B2Num, B3Num, PhiNum);
       
-      int RePsiNum = -1, ImPsiNum=-1;
+      Eint RePsiNum = -1, ImPsiNum=-1;
       
       RePsiNum = FindField(RePsi, FieldType, NumberOfBaryonFields);
       ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
@@ -216,9 +216,9 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
   }
 
   // If use particle, initial particles according to the FDM values and turn off QuantumPressure
-  int CollapseTestParticleCount = 0;
-  int SetupLoopCount, npart = 0;
-  int ParticleCount = 0;
+  Eint CollapseTestParticleCount = 0;
+  Eint SetupLoopCount, npart = 0;
+  Eint ParticleCount = 0;
   double r,theta,phi;
   double cluster_radius = 200*3e18/LengthUnits;
 
@@ -231,7 +231,7 @@ int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
     }
 
     enzo::print(stdout, "FDMCollapse: initialize particles on processor {} \n", MyProcessorNumber);
-    for (SetupLoopCount = 0; SetupLoopCount < 1+min(FDMUseParticles, 1); SetupLoopCount++) {
+    for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(FDMUseParticles, 1); SetupLoopCount++) {
      if (SetupLoopCount > 0) {
       /* If particles already exist (coarse particles), then delete. */
         if (NumberOfParticles > 0) this->DeleteParticles();

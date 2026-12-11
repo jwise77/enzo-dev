@@ -24,10 +24,10 @@
 #include "CosmologyParameters.h"
 #include "ActiveParticle.h"
 
-int grid::RemoveActiveParticle(PINT ID, int NewProcessorNumber)
+Eint grid::RemoveActiveParticle(PINT ID, Eint NewProcessorNumber)
 {
 
-  int i, found = FALSE;
+  Eint i, found = FALSE;
 
   if (MyProcessorNumber != ProcessorNumber)
     return found;

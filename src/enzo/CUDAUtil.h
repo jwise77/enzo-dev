@@ -141,13 +141,13 @@ inline void gpu_print_sum(Real *a, size_t size)
   Real *tmp = (Real*)malloc(size*sizeof(Real));
   cudaMemcpy(tmp, a, size*sizeof(Real), cudaMemcpyDeviceToHost);
   Real sum = 0;
-  for (int i = 0; i < size; i++)
+  for (Eint i = 0; i < size; i++)
     sum += tmp[i];
   enzo::print("{:f} ", sum);
   free(tmp);
 }
 
 extern "C"
-int InitGPU(int ProcessRank);
+Eint InitGPU(Eint ProcessRank);
 
 #endif

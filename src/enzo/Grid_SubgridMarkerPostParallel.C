@@ -31,7 +31,7 @@
 
 /* function prototypes */
 
-int grid::SubgridMarkerPostParallel(HierarchyEntry **Grids[], int *NumberOfGrids)
+Eint grid::SubgridMarkerPostParallel(HierarchyEntry **Grids[], Eint *NumberOfGrids)
 {
 
   /* Only process if this is the local processor, and the data wasn't
@@ -43,8 +43,8 @@ int grid::SubgridMarkerPostParallel(HierarchyEntry **Grids[], int *NumberOfGrids
 
   /* declarations */
     
-  const int mask = (1 << LEVEL_BIT_OFFSET) - 1;
-  int dim, index, size, GridID, GridLevel;
+  const Eint mask = (1 << LEVEL_BIT_OFFSET) - 1;
+  Eint dim, index, size, GridID, GridLevel;
   long packed_int;
   
   for (dim = 0, size = 1; dim < GridRank; dim++)
@@ -82,8 +82,8 @@ int grid::SubgridMarkerPostParallel(HierarchyEntry **Grids[], int *NumberOfGrids
 /**********************************************************************/
 /**********************************************************************/
 
-int grid::SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[],
-				      int *NumberOfGrids)
+Eint grid::SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[],
+				      Eint *NumberOfGrids)
 {
 
   /* Return if this grid is not on this processor or the parent is on
@@ -95,10 +95,10 @@ int grid::SubgridMarkerPostParallelGZ(grid *Parent, HierarchyEntry **Grids[],
 
   /* declarations */
     
-  const int mask = (1 << LEVEL_BIT_OFFSET) - 1;
-  int i, j, k, dim, index, size, GridID, GridLevel;
+  const Eint mask = (1 << LEVEL_BIT_OFFSET) - 1;
+  Eint i, j, k, dim, index, size, GridID, GridLevel;
   long packed_int;
-  int GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
+  Eint GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
   
   for (dim = 0, size = 1; dim < GridRank; dim++)
     size *= GridDimension[dim];

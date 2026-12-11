@@ -35,27 +35,27 @@
 // function prototypes
  
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
-                                   int *sdim1, int *sdim2, int *sdim3,
-                                   int *ddim1, int *ddim2, int *ddim3,
-                                   int *sstart1, int *sstart2, int *sstart3,
-                                   int *dstart1, int *dstart2, int *dststart3);
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
+                                   Eint *dstart1, Eint *dstart2, Eint *dststart3);
  
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
  
  
-int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor,
-				     int SendField, int NewOrOld,
-				     int RegionStart[], int RegionDim[],
-				     int IncludeBoundary)
+Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor,
+				     Eint SendField, Eint NewOrOld,
+				     Eint RegionStart[], Eint RegionDim[],
+				     Eint IncludeBoundary)
 {
 #ifdef USE_MPI 
   MPI_Status Status;
   MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
 
-  int i, index, field, dim, Zero[] = {0, 0, 0};
+  Eint i, index, field, dim, Zero[] = {0, 0, 0};
 
   if (CommunicationShouldExit(FromProcessor, ProcessorNumber))
     return SUCCESS;
@@ -65,9 +65,9 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor,
 //    return SUCCESS;
 
   // Compute size of region to transfer
-  int NumberOfFields, RegionSize, TransferSize;
+  Eint NumberOfFields, RegionSize, TransferSize;
  
-int SendAllBaryonFields = FALSE;
+Eint SendAllBaryonFields = FALSE;
 
   switch( SendField ){
   case ALL_FIELDS:
@@ -102,7 +102,7 @@ int SendAllBaryonFields = FALSE;
 
   TransferSize = RegionSize*NumberOfFields;
 
-  int FromDim[MAX_DIMENSION], FromOffset[MAX_DIMENSION];
+  Eint FromDim[MAX_DIMENSION], FromOffset[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     FromOffset[dim] = (dim < GridRank && IncludeBoundary == FALSE &&
 		       SendField != INTERPOLATED_FIELDS) ?
@@ -113,12 +113,12 @@ int SendAllBaryonFields = FALSE;
   //MHD if for the Magnetic Field
   //MHDe is for the ElectricField
   
-  int MHDRegionDim[3][3], MHDRegionSize[3]={1,1,1}, MHDFromDim[3][3];
-  int MHDeRegionDim[3][3], MHDeRegionSize[3]={1,1,1}, MHDeFromDim[3][3];
-  int MHD_SendBFlag[3]={FALSE,FALSE,FALSE};
-  int MHD_SendEFlag[3]={FALSE,FALSE,FALSE};
+  Eint MHDRegionDim[3][3], MHDRegionSize[3]={1,1,1}, MHDFromDim[3][3];
+  Eint MHDeRegionDim[3][3], MHDeRegionSize[3]={1,1,1}, MHDeFromDim[3][3];
+  Eint MHD_SendBFlag[3]={FALSE,FALSE,FALSE};
+  Eint MHD_SendEFlag[3]={FALSE,FALSE,FALSE};
   //This is used for determining the proper Electric dimensions.
-  int MHD_BoundaryOnly[3]={FALSE,FALSE,FALSE};
+  Eint MHD_BoundaryOnly[3]={FALSE,FALSE,FALSE};
 
   //This complicated Field Specific Send business is only important in MHD_ProjectFace.
   if( UseMHDCT ){
@@ -377,8 +377,8 @@ int SendAllBaryonFields = FALSE;
  
   /* If this is the to processor, unpack fields */
  
-  int GridSize = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  int ActiveDims[MAX_DIMENSION], ActiveSize = 1;
+  Eint GridSize = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint ActiveDims[MAX_DIMENSION], ActiveSize = 1;
   for (dim = 0; dim < GridRank; dim++) {
     ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     ActiveSize *= ActiveDims[dim];

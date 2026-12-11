@@ -25,18 +25,18 @@
 #include "RadiationSource.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD)
+Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD)
 {
 
   if (RadiativeTransfer == FALSE || RadiativeTransferFLD == FALSE) 
     return SUCCESS;
 
   Star *cstar;
-  int i, j, k, index, dim, size, EtaNum, nbins;
+  Eint i, j, k, index, dim, size, EtaNum, nbins;
   Real energies[MAX_ENERGY_BINS], E_LW, TimeFraction;
   double Luminosity[MAX_ENERGY_BINS], L_LW, CellVolume;
 
@@ -91,9 +91,9 @@ int grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD)
 	E_LW = energies[3];
 	L_LW = Luminosity[3];
 
-	i = int((cstar->pos[0] - GridLeftEdge[0]) / CellWidth[0][0]);
-	j = int((cstar->pos[1] - GridLeftEdge[1]) / CellWidth[1][0]);
-	k = int((cstar->pos[2] - GridLeftEdge[2]) / CellWidth[2][0]);
+	i = Eint((cstar->pos[0] - GridLeftEdge[0]) / CellWidth[0][0]);
+	j = Eint((cstar->pos[1] - GridLeftEdge[1]) / CellWidth[1][0]);
+	k = Eint((cstar->pos[2] - GridLeftEdge[2]) / CellWidth[2][0]);
 	index = GRIDINDEX(i,j,k);
 
 	BaryonField[EtaNum][index] += L_LW * E_LW * erg_eV / CellVolume * 
@@ -127,9 +127,9 @@ int grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD)
 	E_LW = RS->Energy[3];
 	L_LW = RS->Luminosity * RS->SED[3] / LConv;
 
-	i = int((RS->Position[0] - GridLeftEdge[0]) / CellWidth[0][0]);
-	j = int((RS->Position[1] - GridLeftEdge[1]) / CellWidth[1][0]);
-	k = int((RS->Position[2] - GridLeftEdge[2]) / CellWidth[2][0]);
+	i = Eint((RS->Position[0] - GridLeftEdge[0]) / CellWidth[0][0]);
+	j = Eint((RS->Position[1] - GridLeftEdge[1]) / CellWidth[1][0]);
+	k = Eint((RS->Position[2] - GridLeftEdge[2]) / CellWidth[2][0]);
 	index = GRIDINDEX(i,j,k);
 
 	BaryonField[EtaNum][index] += L_LW * E_LW * erg_eV / CellVolume * 

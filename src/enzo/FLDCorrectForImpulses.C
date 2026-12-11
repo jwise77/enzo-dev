@@ -32,20 +32,20 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 Real CommunicationMinValue(Real Value);
 
-int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[],
-			  int level, Star *AllStars, FLOAT FLDTime, 
+Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[],
+			  Eint level, Star *AllStars, FLOAT FLDTime, 
 			  Real dtFLD)
 {
 
   RadiationSourceEntry *RS = NULL;
   Star *cstar = NULL;
 
-  int nbins;
+  Eint nbins;
   FLOAT BirthTime, *Position;
   double Luminosity, LConv, LL[MAX_ENERGY_BINS], sigma;
   Real TimeFraction, Lifetime, energies[MAX_ENERGY_BINS];
@@ -91,8 +91,8 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[],
       BirthTime = RS->CreationTime;
       Position = RS->Position;
       Luminosity = RS->Luminosity * RS->SED[3] / LConv;
-      TimeFraction = (min(RS->CreationTime + RS->LifeTime, FLDTime) -
-		      max(RS->CreationTime, FLDTime-dtFLD)) / dtFLD;
+      TimeFraction = (enzo::min(RS->CreationTime + RS->LifeTime, FLDTime) -
+		      enzo::max(RS->CreationTime, FLDTime-dtFLD)) / dtFLD;
       RS->AddedEmissivity = true;
     } else {
       BirthTime = cstar->ReturnBirthTime();
@@ -102,8 +102,8 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[],
       Position = cstar->ReturnPosition();
       cstar->ComputePhotonRates(TimeUnits, nbins, energies, LL);
       Luminosity = LL[3];
-      TimeFraction = (min(BirthTime + Lifetime, FLDTime) -
-		      max(BirthTime, FLDTime-dtFLD)) / dtFLD;
+      TimeFraction = (enzo::min(BirthTime + Lifetime, FLDTime) -
+		      enzo::max(BirthTime, FLDTime-dtFLD)) / dtFLD;
       cstar->AddEmissivityFlag();
     }
 

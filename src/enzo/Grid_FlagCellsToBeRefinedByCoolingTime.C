@@ -26,14 +26,14 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int grid::FlagCellsToBeRefinedByCoolingTime()
+Eint grid::FlagCellsToBeRefinedByCoolingTime()
 {
   /* declarations */
  
-  int i, dim;
+  Eint i, dim;
  
   /* Return if this grid is not on this processor. */
  
@@ -73,7 +73,7 @@ int grid::FlagCellsToBeRefinedByCoolingTime()
  
   /* compute size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -87,7 +87,7 @@ int grid::FlagCellsToBeRefinedByCoolingTime()
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -99,7 +99,7 @@ int grid::FlagCellsToBeRefinedByCoolingTime()
   Real Coef = Gamma*(Gamma - 1.0) / POW(a*CellWidth[0][0], 2);
   Real gas_energy;
  
-  int FieldIndex = TENum;
+  Eint FieldIndex = TENum;
   if (DualEnergyFormalism)
     FieldIndex = GENum;
   if (HydroMethod == Zeus_Hydro || DualEnergyFormalism) {
@@ -124,7 +124,7 @@ int grid::FlagCellsToBeRefinedByCoolingTime()
  
   /* Count number of flagged Cells. */
  
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
 

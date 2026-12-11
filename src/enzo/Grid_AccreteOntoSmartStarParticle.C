@@ -29,10 +29,10 @@
 #define ACCRETE_DEBUG 0
 #define NO_ACCRETION 0
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int grid::AccreteOntoSmartStarParticle(
+Eint grid::AccreteOntoSmartStarParticle(
   ActiveParticleType* ThisParticle,FLOAT AccretionRadius,
   Real* AccretionRate)
 {
@@ -71,7 +71,7 @@ int grid::AccreteOntoSmartStarParticle(
   }
   Real CellVolume = 1.0;
   /* Calculate cell volume */
-  for (int dim = 0; dim < GridRank; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
   {
     CellVolume*=CellWidth[dim][0];
   }
@@ -181,7 +181,7 @@ int grid::AccreteOntoSmartStarParticle(
     SS->beta_jet = (1.0/SmartStarJetVelocity)*(1.0/SmartStarJetVelocity)*2.0*eta_jet;
     Real mdot_total = SS->mass_in_accretion_sphere/this->dtFixed; //This is the total mass available for accretion inside accretion sphere
     Real accretion_ratio = mdot_total/(*AccretionRate);
-    SS->epsilon_deltat = min(1.0, accretion_ratio*(1.0/(1.0 - SS->eta_disk))*(1.0/(1.0 + SS->beta_jet)));
+    SS->epsilon_deltat = enzo::min(1.0, accretion_ratio*(1.0/(1.0 - SS->eta_disk))*(1.0/(1.0 + SS->beta_jet)));
     SS->MassToBeEjected = 0.0;
 #if  ACCRETE_DEBUG
     enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\t Ratio = {:f}\n", __FUNCTION__, eddrate, accrate_msolar, accrate_msolar/eddrate);

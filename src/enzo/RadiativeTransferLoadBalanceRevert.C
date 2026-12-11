@@ -33,20 +33,20 @@
 #include "CommunicationUtilities.h"
 
 double ReturnWallTime(void);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 
 #define MIN_LEVEL 1
 
-int RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], int *NumberOfGrids)
+Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOfGrids)
 {
 
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
-  int i, index, level, temp_proc, ori_proc, TotalNumberOfGrids;
+  Eint i, index, level, temp_proc, ori_proc, TotalNumberOfGrids;
 
   /* Send RadiationPresent fields */
 
@@ -55,7 +55,7 @@ int RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], int *NumberOfGr
     TotalNumberOfGrids += NumberOfGrids[level];
   
   index = 0;
-  int *RadiationPresent = new int[TotalNumberOfGrids];
+  Eint *RadiationPresent = new Eint[TotalNumberOfGrids];
   for (level = MIN_LEVEL; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (i = 0; i < NumberOfGrids[level]; i++) {
       temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();

@@ -23,23 +23,23 @@
 #define NO_MEMORY_TRACE
  
 #ifdef MEMORY_TRACE
-extern int CurrentMemoryUsage;   // in words
-extern int MaximumMemoryUsage;
-extern int NumberOfCalls     ;
+extern Eint CurrentMemoryUsage;   // in words
+extern Eint MaximumMemoryUsage;
+extern Eint NumberOfCalls     ;
 extern void *FirstAddress;
 extern void *LargestAddress;
 #endif /* MEMORY_TRACE */
  
  
-int ReportMemoryUsage(const char *header = NULL)
+Eint ReportMemoryUsage(const char *header = NULL)
 {
  
 #ifdef MEMORY_TRACE
  
   Real Current = Real(CurrentMemoryUsage),
         Maximum = Real(MaximumMemoryUsage),
-        Arena   = Real(((int *) LargestAddress -
-			 (int *) FirstAddress))*sizeof(int);
+        Arena   = Real(((Eint *) LargestAddress -
+			 (Eint *) FirstAddress))*sizeof(Eint);
   enzo::print("{}: P({}):CurrentMemoryUsage = {:g}  Max = {:g}  Arena = {:g} ({:g}%)\n", header, MyProcessorNumber, Current, Maximum, Arena, Maximum/Arena*100.0);
  
 #endif /* MEMORY_TRACE */

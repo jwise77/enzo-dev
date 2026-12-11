@@ -55,6 +55,6 @@ extern Real DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_gue
 extern Real inlogz[TABLESIZE];
 extern Real gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
 extern Real eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
-extern int nheattab;		/* length of table */
+extern Eint nheattab;		/* length of table */
 extern Real ethmin;		/* minimum internal energy for neutral gas */
 extern Real mhboltz;		/* hydrogen mass over Boltzmann constant */

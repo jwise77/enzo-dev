@@ -28,10 +28,10 @@
 #include "Grid.h"
  
  
-int grid::CheckForOverlap(grid *OtherGrid,
+Eint grid::CheckForOverlap(grid *OtherGrid,
 			  boundary_type LeftFaceBoundaryCondition[],
 			  boundary_type RightFaceBoundaryCondition[],
-			  int (grid::*CopyFunction)(grid *OtherGrid,
+			  Eint (grid::*CopyFunction)(grid *OtherGrid,
 						    FLOAT EdgeOffset[]))
 {
  
@@ -40,22 +40,22 @@ int grid::CheckForOverlap(grid *OtherGrid,
   if (this->CommunicationMethodShouldExit(OtherGrid))
     return SUCCESS;
  
-  int i, j, k, dim;
+  Eint i, j, k, dim;
   FLOAT EdgeOffset[MAX_DIMENSION] = {0.0,0.0,0.0};
  
   /* If the copy function is AddOverlappingParticleMassField, then
      apply to self, otherwise don't. */
   
 #ifndef TRANSFER
-  int DoSelf = (CopyFunction == &grid::AddOverlappingParticleMassField)?
+  Eint DoSelf = (CopyFunction == &grid::AddOverlappingParticleMassField)?
     TRUE : FALSE;
 #else 
-  int DoSelf = (CopyFunction == &grid::AddOverlappingParticleMassField ||
+  Eint DoSelf = (CopyFunction == &grid::AddOverlappingParticleMassField ||
 		CopyFunction == &grid::SetSubgridMarkerFromSibling)?
     TRUE : FALSE;
 #endif
 
-  int FullPeriod = (CopyFunction == &grid::CopyPotentialField)?
+  Eint FullPeriod = (CopyFunction == &grid::CopyPotentialField)?
     TRUE : FALSE;
  
   //  if (CopyFunction == &grid::CopyZonesFromGrid)
@@ -140,8 +140,8 @@ int grid::CheckForOverlap(grid *OtherGrid,
 
   //PrintToScreenBoundaries(BaryonField[2], "Vy");
 
-  int kdim = (GridRank > 2) ? 1 : 0;
-  int jdim = (GridRank > 1) ? 1 : 0;
+  Eint kdim = (GridRank > 2) ? 1 : 0;
+  Eint jdim = (GridRank > 1) ? 1 : 0;
   for (k = -kdim; k <= +kdim; k++) {
     EdgeOffset[2] = FLOAT(k) * DomainWidth[2];
     zcheck = (k != +1 || BoundaryCheck[4]) && (k != -1 || BoundaryCheck[5]);

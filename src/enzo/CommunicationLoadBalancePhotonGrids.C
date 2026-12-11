@@ -36,24 +36,24 @@
 
 /* function prototypes */
 
-int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, 
-			    Real *InputGridWork, int *NewProcessorNumber);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, 
+			    Real *InputGridWork, Eint *NewProcessorNumber);
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 double ReturnWallTime(void);
-int FindField(int field, int farray[], int numfields);
-void fpcol(Eflt32 *x, int n, int m, FILE *log_fptr);
-void icol(int *x, int n, int m, FILE *log_fptr);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+void fpcol(Eflt32 *x, Eint n, Eint m, FILE *log_fptr);
+void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
 
 Eint32 _compare(const void * a, const void * b)
 {
   return ( *(Real*)a - *(Real*)b );
 }
 
-int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfGrids,
-					int FirstTimeAfterRestart)
+Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberOfGrids,
+					Eint FirstTimeAfterRestart)
 {
 
   if (NumberOfProcessors == 1)
@@ -72,12 +72,12 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
   /* Initialize */
 
   Real *NonZeroComputeTime, *ComputeTime;
-  int *NewProcessorNumber, *NonZeroList;
+  Eint *NewProcessorNumber, *NonZeroList;
   grid **NonZeroGrids;
 
-  int i, index, index2, lvl, proc, GridsMoved, TotalNumberOfGrids;
-  int NumberOfBaryonFields, Nonzero;
-  int FieldTypes[MAX_NUMBER_OF_BARYON_FIELDS];
+  Eint i, index, index2, lvl, proc, GridsMoved, TotalNumberOfGrids;
+  Eint NumberOfBaryonFields, Nonzero;
+  Eint FieldTypes[MAX_NUMBER_OF_BARYON_FIELDS];
 
   GridsMoved = 0;
 
@@ -88,7 +88,7 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
   /* Allocate memory */
 
   ComputeTime = new Real[TotalNumberOfGrids];
-  NewProcessorNumber = new int[TotalNumberOfGrids];
+  NewProcessorNumber = new Eint[TotalNumberOfGrids];
 
   for (i = 0; i < TotalNumberOfGrids; i++)
     ComputeTime[i] = 0.0;
@@ -98,7 +98,7 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
   NumberOfBaryonFields = Grids[0][0]->GridData->
     ReturnNumberOfBaryonFields();
   Grids[0][0]->GridData->ReturnFieldType(FieldTypes);
-  int RaySegNum = FindField(RaySegments, FieldTypes, NumberOfBaryonFields);
+  Eint RaySegNum = FindField(RaySegments, FieldTypes, NumberOfBaryonFields);
 
   index = 0;
   Nonzero = 0;
@@ -141,7 +141,7 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
      those grids.  Construct a contiguous grid list with work. */
 
   NonZeroComputeTime = new Real[Nonzero];
-  NonZeroList = new int[Nonzero];
+  NonZeroList = new Eint[Nonzero];
   for (i = 0, index = 0; i < TotalNumberOfGrids; i++)
     if (ComputeTime[i] > 0) {
       NonZeroComputeTime[index] = ComputeTime[i];
@@ -158,7 +158,7 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
 
   /* Transfer grids from heavily-loaded processors. */
 
-  int *NonZeroProcs = new int[Nonzero];
+  Eint *NonZeroProcs = new Eint[Nonzero];
   LoadBalanceHilbertCurve(NonZeroGrids, Nonzero, NonZeroComputeTime,
 			  NonZeroProcs);
 
@@ -174,8 +174,8 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
   } // ENDIF ROOT_PROCESSOR
 
 #ifdef USE_MPI
-  MPI_Arg Root = ROOT_PROCESSOR;
-  MPI_Arg Count = TotalNumberOfGrids;
+  int Root = ROOT_PROCESSOR;
+  int Count = TotalNumberOfGrids;
   MPI_Bcast ((void*) NewProcessorNumber, Count, IntDataType,
 	     Root, MPI_COMM_WORLD);
 #endif

@@ -35,12 +35,12 @@
 #undef DEFINE_STORAGE
  
  
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
  
-int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
+Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
 				HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -54,8 +54,8 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char  line[MAX_LINE_LENGTH];
-  int   dim, ret, level;
-  int   NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
+  Eint   dim, ret, level;
+  Eint   NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
  
   /* Error check. */
@@ -71,8 +71,8 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
         TestGravitySphereType              = 0;    // uniform density
   FLOAT TestGravitySphereSubgridLeft       = 0.0;  // start of subgrid
   FLOAT TestGravitySphereSubgridRight      = 0.0;  // end of subgrid
-  int   TestGravitySphereUseBaryons        = TRUE;
-  int   TestGravitySphereRefineAtStart     = FALSE;
+  Eint   TestGravitySphereUseBaryons        = TRUE;
+  Eint   TestGravitySphereRefineAtStart     = FALSE;
   FLOAT TestGravitySphereCenter[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     TestGravitySphereCenter[dim] = 0.5*(DomainLeftEdge[dim] +
@@ -122,7 +122,7 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
  
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (int dim = 0; dim < MetaData.TopGridRank; dim++)
+    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	Real(MetaData.TopGridDims[dim]);
   }
@@ -231,7 +231,7 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set up field names and units */
  
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = TEName;
   if (DualEnergyFormalism)
@@ -244,7 +244,7 @@ int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
     DataLabel[count++] = GPotName;
   }
 
-  for (int j = 0; j<count; j++){
+  for (Eint j = 0; j<count; j++){
     DataUnits[j] = NULL;
   }
 

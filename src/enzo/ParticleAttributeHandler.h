@@ -19,7 +19,6 @@
 #define __PARTICLE_ATTRIBUTE_HANDLER_H
 
 /* http://www.gamedev.net/topic/474803-c-template-pointer-to-member/ */
-#include "undef_enzo_macros.h"
 #include <iostream>
 #include <iomanip>
 #include <string>
@@ -27,7 +26,6 @@
 #include <mpi.h>
 #endif
 #include <hdf5.h>
-#include "redef_enzo_macros.h"
 class ActiveParticleType;
 
 class ParticleAttributeHandler
@@ -40,12 +38,12 @@ class ParticleAttributeHandler
     MPI_Datatype mpitype;
 #endif
     hid_t hdf5type;
-    int element_size;
-    int offset;
+    Eint element_size;
+    Eint offset;
 
     virtual void SetAttribute(char **buffer, ActiveParticleType *pp) = 0;
 
-    virtual int GetAttribute(char **buffer, ActiveParticleType *pp)  = 0;
+    virtual Eint GetAttribute(char **buffer, ActiveParticleType *pp)  = 0;
 
     virtual void PrintAttribute(ActiveParticleType *pp)  = 0;
 
@@ -56,12 +54,12 @@ class Handler : public ParticleAttributeHandler
 {
   public:
 
-    Handler(std::string name, int offset = 0) {
+    Handler(std::string name, Eint offset = 0) {
         this->name = name;
         this->offset = offset;
 
         /* Can't use a switch */
-        if (typeid(Type) == typeid(int)) {
+        if (typeid(Type) == typeid(Eint)) {
 #ifdef USE_MPI
             this->mpitype = IntDataType;
 #endif
@@ -94,7 +92,7 @@ class Handler : public ParticleAttributeHandler
         *buffer = (char *) pb;
     }
 
-    int GetAttribute(char **buffer, ActiveParticleType *pp_) {
+    Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
         APClass *pp = static_cast<APClass*>(pp_);
         Type *pb = (Type *)(*buffer);
         *(pb++) = pp->*var;
@@ -109,17 +107,17 @@ class Handler : public ParticleAttributeHandler
 
 };
 
-template <class APClass, typename Type, int N, Type (APClass::*var)[N]>
+template <class APClass, typename Type, Eint N, Type (APClass::*var)[N]>
 class ArrayHandler : public ParticleAttributeHandler
 {
   public:
 
-    ArrayHandler(std::string name, int offset = 0) {
+    ArrayHandler(std::string name, Eint offset = 0) {
         this->name = name;
         this->offset = offset;
 
         /* Can't use a switch */
-        if (typeid(Type) == typeid(int)) {
+        if (typeid(Type) == typeid(Eint)) {
 #ifdef USE_MPI
             this->mpitype = IntDataType;
 #endif
@@ -164,14 +162,14 @@ class ArrayHandler : public ParticleAttributeHandler
 	  *buffer = (char *) pb;
 	}
 	else {
-	  for(int ii = 0; ii < N; ii++) {
+	  for(Eint ii = 0; ii < N; ii++) {
 	    (pp->*var)[ii] =  *(pb++);
 	    *(buffer)  = (char *) pb;
 	  }
 	}
     }
 
-    int GetAttribute(char **buffer, ActiveParticleType *pp_) {
+    Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
         APClass *pp = static_cast<APClass*>(pp_);
         Type *pb = (Type *)(*buffer);
 
@@ -184,7 +182,7 @@ class ArrayHandler : public ParticleAttributeHandler
 	  *buffer = (char *) pb;
 	}
 	else {
-	  for(int ii = 0; ii < N; ii++) {
+	  for(Eint ii = 0; ii < N; ii++) {
 	    *(pb++) = (pp->*var)[ii];
 	    *(buffer) = (char *) pb;
 	  }

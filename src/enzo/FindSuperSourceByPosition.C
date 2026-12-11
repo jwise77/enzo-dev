@@ -20,10 +20,10 @@
 
 /* ONLY VALID FOR MAX_LEAF=2! (i.e. binary tree) */
 
-int FindSuperSourceByPosition(PhotonPackageEntry **PP)
+Eint FindSuperSourceByPosition(PhotonPackageEntry **PP)
 {
 
-  int dim_search;
+  Eint dim_search;
   SuperSourceEntry *temp = OldSourceClusteringTree;
   Real SearchRadius;  // min clustering search radius
   SearchRadius = 0.5*(*PP)->Radius / RadiativeTransferPhotonMergeRadius;
@@ -69,11 +69,11 @@ int FindSuperSourceByPosition(PhotonPackageEntry **PP)
 // Overloaded function with a position instead of a photon package as
 // the input.  Using the new clustering tree.
 
-int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
-			      int DEBUG)
+Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
+			      Eint DEBUG)
 {
 
-  int dim, dim_search;
+  Eint dim, dim_search;
   SuperSourceEntry *temp = SourceClusteringTree;
   Real merge_inv = 0.5 / RadiativeTransferPhotonMergeRadius;
   FLOAT SearchRadius;  // min clustering search radius
@@ -163,7 +163,7 @@ Real CalculateLWFromTree(const FLOAT pos[],
 			  Real result0)
 {
 
-  int dim;
+  Eint dim;
   FLOAT dx, radius2;
   Real tan_angle, result;
   Eflt32 temp, radius_inv;
@@ -179,7 +179,7 @@ Real CalculateLWFromTree(const FLOAT pos[],
   }
 
   temp = (Eflt32)radius2;
-  temp = max(min_radius, temp);
+  temp = enzo::max(min_radius, temp);
   vrsqrt(&temp, &radius_inv);
   //radius_inv = 1.0 / sqrtf((float)radius2);
   tan_angle = Leaf->ClusteringRadius * radius_inv;

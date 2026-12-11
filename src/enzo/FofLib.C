@@ -244,13 +244,13 @@
 /**************************************/
 
 struct treenode {
-  int nidx, *idxlist;
+  Eint nidx, *idxlist;
   /* Number of particles and particle list pointed to by this
      node. nidx is non-zero only for leaves. */
   FLOAT xmin[3], xmax[3];
   /* Corners of box bounding region occupied by this node and its
      children. */
-  int splitdim;
+  Eint splitdim;
   /* Dimension along which this node splits. -1 for a leaf. */
 };
 
@@ -269,13 +269,13 @@ static inline FLOAT fof_fmin(FLOAT a, FLOAT b) { return a < b ? a : b; }
 
 #define IMAX(a,b) ((a) > (b) ? (a) : (b))
 
-static inline int fof_imin(int a, int b) { return a < b ? a : b; }
+static inline Eint fof_imin(Eint a, Eint b) { return a < b ? a : b; }
 #define IMIN(a,b) fof_imin((a), (b))
 
 static FLOAT swaptmp;
 #define SWAP(a,b) swaptmp=(a),(a)=(b),(b)=swaptmp;
 
-static int iswaptmp;
+static Eint iswaptmp;
 #define ISWAP(a,b) iswaptmp=(a),(a)=(b),(b)=iswaptmp;
 
 #define SQR(a) ((a)*(a))
@@ -306,7 +306,7 @@ static void ErrorHandler(const char *errstr) {
 static void QuickSort(unsigned long n, FLOAT arr[])
 {
   unsigned long i,ir=n,j,k,l=1,*istack;
-  int jstack=0;
+  Eint jstack=0;
   FLOAT a;
 
   if (!(istack=(unsigned long *) calloc(NSTACK,sizeof(long))))
@@ -371,7 +371,7 @@ static void ParticleSort(struct treenode node, FLOAT *x) {
   /* Routine to sort particles so half are to the left and half are to
      the right of a certain position in the specified dimension. The
      particle at exactly that position will wind up in the middle. */
-  int leftend, rightend, leftptr, rightptr, middle;
+  Eint leftend, rightend, leftptr, rightptr, middle;
   FLOAT splitval;
 
   /* Initialize */
@@ -413,10 +413,10 @@ static void ParticleSort(struct treenode node, FLOAT *x) {
   }
 }
 
-static struct treenode *BuildTree(FLOAT *x, int nidx, int *idxlist,
-				  int leafsize) {
+static struct treenode *BuildTree(FLOAT *x, Eint nidx, Eint *idxlist,
+				  Eint leafsize) {
   /* Routine to build a binary tree of particle positions. */
-  int i, n, nodes, leaves, curnode;
+  Eint i, n, nodes, leaves, curnode;
   FLOAT width;
   struct treenode *tree;
 
@@ -499,11 +499,11 @@ static struct treenode *BuildTree(FLOAT *x, int nidx, int *idxlist,
   return(tree);
 }
 
-static struct treenode *BuildVarTree(FLOAT *x, FLOAT *link, int
-				     nidx, int *idxlist, int leafsize)
+static struct treenode *BuildVarTree(FLOAT *x, FLOAT *link, Eint
+				     nidx, Eint *idxlist, Eint leafsize)
 {
   /* Routine to build a binary tree of particle positions. */
-  int i, n, nodes, leaves, curnode;
+  Eint i, n, nodes, leaves, curnode;
   FLOAT width;
   FLOAT leftsplit, rightsplit;
   struct treenode *tree;
@@ -604,11 +604,11 @@ static struct treenode *BuildVarTree(FLOAT *x, FLOAT *link, int
   return(tree);
 }
 
-static void AddToGroup(struct treenode *tree, int rootnode, int *fifo,
-		       int *fifotail, int *group, int groupnum, int
+static void AddToGroup(struct treenode *tree, Eint rootnode, Eint *fifo,
+		       Eint *fifotail, Eint *group, Eint groupnum, Eint
 		       *groupsize) {
   /* Add all particles in this node and below to group */
-  int n, curnode;
+  Eint n, curnode;
 
   /* Start with node passed to us */
   curnode=rootnode;
@@ -631,7 +631,7 @@ static void AddToGroup(struct treenode *tree, int rootnode, int *fifo,
   }
 }
 
-static int CheckContain(struct treenode node, FLOAT *pos, FLOAT
+static Eint CheckContain(struct treenode node, FLOAT *pos, FLOAT
 			 link) {
   /* Check to see if a node is entirely contained within a sphere
      centered on pos */
@@ -673,11 +673,11 @@ static int CheckContain(struct treenode node, FLOAT *pos, FLOAT
 }
 
 static void SearchTree(FLOAT link, FLOAT *x, FLOAT *pos, struct
-		       treenode *tree, int *fifo, int *fifotail, int
-		       *group, int groupnum, int *groupsize) {
+		       treenode *tree, Eint *fifo, Eint *fifotail, Eint
+		       *group, Eint groupnum, Eint *groupsize) {
   /* Search around a position pos for particles to add to group */
-  int n;
-  int curnode;
+  Eint n;
+  Eint curnode;
 
   /* Start with root node */
   curnode=ROOT;
@@ -729,13 +729,13 @@ static void SearchTree(FLOAT link, FLOAT *x, FLOAT *pos, struct
 }
 
 static void SearchVarTree(FLOAT *link, FLOAT *x, FLOAT *pos, FLOAT
-			  thislink, struct treenode *tree, int *fifo,
-			  int *fifotail, int *group, int groupnum, int
+			  thislink, struct treenode *tree, Eint *fifo,
+			  Eint *fifotail, Eint *group, Eint groupnum, Eint
 			  *groupsize) {
   /* Search around a position pos with linking radius thislink for
      particles to add to group */
-  int n;
-  int curnode;
+  Eint n;
+  Eint curnode;
 
   /* Start with root node */
   curnode=ROOT;
@@ -793,7 +793,7 @@ FLOAT MinBoxDistSqr(FLOAT *x, FLOAT *boxmin, FLOAT *boxmax) {
      and boxmax, respectively. x, boxmin, and boxmax are all 3 element
      arrays. */
   FLOAT sqrdist=0.0;
-  int n;
+  Eint n;
 
   for (n=0; n<3; n++) {
     if (x[n]<boxmin[n]) {
@@ -806,14 +806,14 @@ FLOAT MinBoxDistSqr(FLOAT *x, FLOAT *boxmin, FLOAT *boxmax) {
 }
 
 #define HUGE 1.0e33
-static void NeighborSearchTree(int nneighbor, FLOAT *x, int thisidx,
-			       struct treenode *tree, int *neighbors)
+static void NeighborSearchTree(Eint nneighbor, FLOAT *x, Eint thisidx,
+			       struct treenode *tree, Eint *neighbors)
 {
   /* Routine to find the nneighbor particles closest to the particle
      with index thisidx. The results are returned in *neighbors. */
-  int n, i;
-  int curnode, tempnode;
-  int nload, nload0;
+  Eint n, i;
+  Eint curnode, tempnode;
+  Eint nload, nload0;
   FLOAT *sqrdistances, sqrdist;
 
   /* The basic algorithm is to traverse the tree, from left to
@@ -945,12 +945,12 @@ static void NeighborSearchTree(int nneighbor, FLOAT *x, int thisidx,
 }
 #undef HUGE
 
-static void AddToNeighborList(struct treenode *tree, int thisidx, int
-			      rootnode, int *neighborlist, int
+static void AddToNeighborList(struct treenode *tree, Eint thisidx, Eint
+			      rootnode, Eint *neighborlist, Eint
 			      *nneighbor) {
   /* Add all particles at or beneath the current node to the neighbor
      list. */
-  int n, curnode;
+  Eint n, curnode;
 
   /* Start with node passed to us */
   curnode=rootnode;
@@ -973,12 +973,12 @@ static void AddToNeighborList(struct treenode *tree, int thisidx, int
 }
 
 
-static int FindNeighborTree(FLOAT *x, int thisidx, FLOAT rad, struct
-			    treenode *tree, int *neighborlist) {
+static Eint FindNeighborTree(FLOAT *x, Eint thisidx, FLOAT rad, struct
+			    treenode *tree, Eint *neighborlist) {
   /* Search for particles within distance rad of particle with index
      thisidx. Add these particles to the neighborlist. */
-  int n, nneighbor=0;
-  int curnode;
+  Eint n, nneighbor=0;
+  Eint curnode;
 
   /* Start with root node */
   curnode=ROOT;
@@ -1038,22 +1038,22 @@ static int FindNeighborTree(FLOAT *x, int thisidx, FLOAT rad, struct
 /********************/
 
 #define LEAFSIZE 8
-int FofVar(int npart, FLOAT *x, FLOAT *link, int *group, int
+Eint FofVar(Eint npart, FLOAT *x, FLOAT *link, Eint *group, Eint
 	**groupsize) {
   /* Do friends of friends algorithm with variable linking length list
      link. */
-  int *fifo, fifohead, fifotail, *idxlist;
-  int groupnum=0;
-  int n;
+  Eint *fifo, fifohead, fifotail, *idxlist;
+  Eint groupnum=0;
+  Eint n;
   struct treenode *root;
   
   /* First allocate workspace and maximum size for output array
      groupsize */
-  if (!(fifo=(int *) calloc(npart,sizeof(int))))
+  if (!(fifo=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  if (!(idxlist=(int *) calloc(npart,sizeof(int))))
+  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  if (!(*groupsize=(int *) calloc(npart,sizeof(int))))
+  if (!(*groupsize=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
   
   /* Initialize group list array and index list */
@@ -1087,27 +1087,27 @@ int FofVar(int npart, FLOAT *x, FLOAT *link, int *group, int
   
   /* Free up unneeded memory */
   free(fifo);
-  *groupsize=(int *) realloc(*groupsize, groupnum*sizeof(int));
+  *groupsize=(Eint *) realloc(*groupsize, groupnum*sizeof(Eint));
   free(idxlist);
   free(root);
 
   return(groupnum); /* Return number of groups */
 }
 
-int FofVarList(int npart, FLOAT *x, FLOAT *link, int *group, int
-	**groupsize, int ***grouplist) {
-  int fifohead, fifotail, *idxlist;
-  int groupnum=0;
-  int n;
+Eint FofVarList(Eint npart, FLOAT *x, FLOAT *link, Eint *group, Eint
+	**groupsize, Eint ***grouplist) {
+  Eint fifohead, fifotail, *idxlist;
+  Eint groupnum=0;
+  Eint n;
   struct treenode *root;
   
   /* First allocate workspace and maximum size for output array
      groupsize */
-  if (!(idxlist=(int *) calloc(npart,sizeof(int))))
+  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FofList");
-  if (!(*groupsize=(int *) calloc(npart,sizeof(int))))
+  if (!(*groupsize=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FofList");
-  if (!(*grouplist=(int **) calloc(npart,sizeof(int *))))
+  if (!(*grouplist=(Eint **) calloc(npart,sizeof(Eint *))))
     ErrorHandler("unable to allocate workspace in FofList");
   
   /* Initialize group list array */
@@ -1124,7 +1124,7 @@ int FofVarList(int npart, FLOAT *x, FLOAT *link, int *group, int
     if (group[n]!=-1) continue; /* Already in a group ? */
     else group[n]=groupnum; /* Assign groupnum to particle */
     /* Allocate space for particle list */
-    if (!((*grouplist)[groupnum]=(int *) calloc(npart,sizeof(int))))
+    if (!((*grouplist)[groupnum]=(Eint *) calloc(npart,sizeof(Eint))))
       ErrorHandler("unable to allocate workspace in FofList");
     (*groupsize)[groupnum]=1; /* Initial size of group */
     (*grouplist)[groupnum][0]=n; /* Load first particle into fifo */
@@ -1141,34 +1141,34 @@ int FofVarList(int npart, FLOAT *x, FLOAT *link, int *group, int
 		 (*grouplist)[groupnum], &fifotail, group, groupnum,
 		 *groupsize+groupnum);
     /* Free unused parts of group list */
-    (*grouplist)[groupnum]=(int *) realloc((*grouplist)[groupnum],
-				   fifotail*sizeof(int));
+    (*grouplist)[groupnum]=(Eint *) realloc((*grouplist)[groupnum],
+				   fifotail*sizeof(Eint));
     groupnum++; /* Increment group number */
   }
   
   /* Free up unneeded memory */
-  *groupsize=(int *) realloc(*groupsize, groupnum*sizeof(int));
-  *grouplist=(int **) realloc(*grouplist, groupnum*sizeof(int *));
+  *groupsize=(Eint *) realloc(*groupsize, groupnum*sizeof(Eint));
+  *grouplist=(Eint **) realloc(*grouplist, groupnum*sizeof(Eint *));
   free(idxlist);
   free(root);
 
   return(groupnum); /* Return number of groups */
 }
 
-int Fof(int npart, FLOAT *x, FLOAT link, int *group, int **groupsize)
+Eint Fof(Eint npart, FLOAT *x, FLOAT link, Eint *group, Eint **groupsize)
 {
-  int *fifo, fifohead, fifotail, *idxlist;
-  int groupnum=0;
-  int n;
+  Eint *fifo, fifohead, fifotail, *idxlist;
+  Eint groupnum=0;
+  Eint n;
   struct treenode *root;
   
   /* First allocate workspace and maximum size for output array
      groupsize */
-  if (!(fifo=(int *) calloc(npart,sizeof(int))))
+  if (!(fifo=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  if (!(idxlist=(int *) calloc(npart,sizeof(int))))
+  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  if (!(*groupsize=(int *) calloc(npart,sizeof(int))))
+  if (!(*groupsize=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
   
   /* Initialize group list array and index list */
@@ -1201,28 +1201,28 @@ int Fof(int npart, FLOAT *x, FLOAT link, int *group, int **groupsize)
   
   /* Free up unneeded memory */
   free(fifo);
-  *groupsize=(int *) realloc(*groupsize, groupnum*sizeof(int));
+  *groupsize=(Eint *) realloc(*groupsize, groupnum*sizeof(Eint));
   free(idxlist);
   free(root);
 
   return(groupnum); /* Return number of groups */
 }
 
-int FofList(int npart, FLOAT *x, FLOAT link, int *group, int
-	    **groupsize, int ***grouplist)
+Eint FofList(Eint npart, FLOAT *x, FLOAT link, Eint *group, Eint
+	    **groupsize, Eint ***grouplist)
 {
-  int fifohead, fifotail, *idxlist;
-  int groupnum=0;
-  int n;
+  Eint fifohead, fifotail, *idxlist;
+  Eint groupnum=0;
+  Eint n;
   struct treenode *root;
   
   /* First allocate workspace and maximum size for output array
      groupsize */
-  if (!(idxlist=(int *) calloc(npart,sizeof(int))))
+  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FofList");
-  if (!(*groupsize=(int *) calloc(npart,sizeof(int))))
+  if (!(*groupsize=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FofList");
-  if (!(*grouplist=(int **) calloc(npart,sizeof(int *))))
+  if (!(*grouplist=(Eint **) calloc(npart,sizeof(Eint *))))
     ErrorHandler("unable to allocate workspace in FofList");
   
   /* Initialize group list array */
@@ -1239,7 +1239,7 @@ int FofList(int npart, FLOAT *x, FLOAT link, int *group, int
     if (group[n]!=-1) continue; /* Already in a group ? */
     else group[n]=groupnum; /* Assign groupnum to particle */
     /* Allocate space for particle list */
-    if (!((*grouplist)[groupnum]=(int *) calloc(npart,sizeof(int))))
+    if (!((*grouplist)[groupnum]=(Eint *) calloc(npart,sizeof(Eint))))
       ErrorHandler("unable to allocate workspace in FofList");
     (*groupsize)[groupnum]=1; /* Initial size of group */
     (*grouplist)[groupnum][0]=n; /* Load first particle into fifo */
@@ -1256,30 +1256,30 @@ int FofList(int npart, FLOAT *x, FLOAT link, int *group, int
 		 *groupsize+groupnum);
     /* Free unused parts of group list */
     (*grouplist)[groupnum] = 
-      (int *) realloc((*grouplist)[groupnum],
-		      (*groupsize)[groupnum]*sizeof(int));
+      (Eint *) realloc((*grouplist)[groupnum],
+		      (*groupsize)[groupnum]*sizeof(Eint));
     groupnum++; /* Increment group number */
   }
   
   /* Free up unneeded memory */
-  *groupsize=(int *) realloc(*groupsize, groupnum*sizeof(int));
-  *grouplist=(int **) realloc(*grouplist, groupnum*sizeof(int *));
+  *groupsize=(Eint *) realloc(*groupsize, groupnum*sizeof(Eint));
+  *grouplist=(Eint **) realloc(*grouplist, groupnum*sizeof(Eint *));
   free(idxlist);
   free(root);
 
   return(groupnum); /* Return number of groups */
 }
 
-int FofPrune(int npart, int ngroup, int *group, int **groupsize, int
+Eint FofPrune(Eint npart, Eint ngroup, Eint *group, Eint **groupsize, Eint
 	     minsize) {
   /* Routine to eliminate groups with fewer than minsize
      particles. Group affiliations for particles whose groups are
      eliminated is set to -1. */
-  int n, newgroups;
-  int *newgroup;
+  Eint n, newgroups;
+  Eint *newgroup;
 
   /* Allocate workspace */
-  if (!(newgroup=(int *) calloc(ngroup,sizeof(int))))
+  if (!(newgroup=(Eint *) calloc(ngroup,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace array in FofPrune");
 
   /* Figure out new group numbers */
@@ -1295,23 +1295,23 @@ int FofPrune(int npart, int ngroup, int *group, int **groupsize, int
     if (newgroup[n]!=-1) (*groupsize)[newgroup[n]]=(*groupsize)[n];
 
   /* Free unneeded memory */
-  (*groupsize)=(int *) realloc(*groupsize, newgroups*sizeof(int));
+  (*groupsize)=(Eint *) realloc(*groupsize, newgroups*sizeof(Eint));
   free(newgroup);
 
   /* Return new number of groups */
   return(newgroups);
 }
 
-int FofListPrune(int npart, int ngroup, int *group, int **groupsize,
-		 int ***grouplist, int minsize) {
+Eint FofListPrune(Eint npart, Eint ngroup, Eint *group, Eint **groupsize,
+		 Eint ***grouplist, Eint minsize) {
   /* Routine to eliminate groups with fewer than minsize
      particles. Group affiliations for particles whose groups are
      eliminated is set to -1. */
-  int n, newgroups;
-  int *newgroup;
+  Eint n, newgroups;
+  Eint *newgroup;
 
   /* Allocate workspace */
-  if (!(newgroup=(int *) calloc(ngroup,sizeof(int))))
+  if (!(newgroup=(Eint *) calloc(ngroup,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace array in FofPrune");
 
   /* Figure out new group numbers */
@@ -1331,23 +1331,23 @@ int FofListPrune(int npart, int ngroup, int *group, int **groupsize,
     } else free((*grouplist)[n]);
 
   /* Free unneeded memory */
-  (*groupsize)=(int *) realloc(*groupsize,newgroups*sizeof(int));
-  (*grouplist)=(int **) realloc(*grouplist,newgroups*sizeof(int *));
+  (*groupsize)=(Eint *) realloc(*groupsize,newgroups*sizeof(Eint));
+  (*grouplist)=(Eint **) realloc(*grouplist,newgroups*sizeof(Eint *));
   free(newgroup);
 
   /* Return new number of groups */
   return(newgroups);
 }
 
-void NearNeighbor(int npart, FLOAT *x, int nneighbor, int
+void NearNeighbor(Eint npart, FLOAT *x, Eint nneighbor, Eint
 		  *neighborlist) {
   /* Routine to return the N nearest neighbors of every particle. */
-  int n;
-  int *idxlist;
+  Eint n;
+  Eint *idxlist;
   struct treenode *root;
 
   /* First allocate particle index list workspace */
-  if (!(idxlist=(int *) calloc(npart+1,sizeof(int))))
+  if (!(idxlist=(Eint *) calloc(npart+1,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in NearNeighbor");
   for (n=0; n<npart; n++) idxlist[n]=n;
 
@@ -1364,16 +1364,16 @@ void NearNeighbor(int npart, FLOAT *x, int nneighbor, int
   free(idxlist);
 }
 
-void NearNeighborPartial(int npart, FLOAT *x, int nneighbor, int
-			 nsearch, int *searchlist, int *neighborlist) {
+void NearNeighborPartial(Eint npart, FLOAT *x, Eint nneighbor, Eint
+			 nsearch, Eint *searchlist, Eint *neighborlist) {
   /* Routine to return the N nearest neighbors of every particle in
      searchlist. */
-  int n;
-  int *idxlist;
+  Eint n;
+  Eint *idxlist;
   struct treenode *root;
 
   /* First allocate particle index list workspace */
-  if (!(idxlist=(int *) calloc(npart,sizeof(int))))
+  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in NearNeighborPartial");
   for (n=0; n<npart; n++) idxlist[n]=n;
 
@@ -1390,16 +1390,16 @@ void NearNeighborPartial(int npart, FLOAT *x, int nneighbor, int
   free(idxlist);
 }
 
-void FindNeighbor(int npart, FLOAT *x, FLOAT rad, int ***neighborlist,
-		  int *nneighbor) {
+void FindNeighbor(Eint npart, FLOAT *x, FLOAT rad, Eint ***neighborlist,
+		  Eint *nneighbor) {
   /* Routine to find all neighbors of each particle, where a neighbor
      is defined as another particle within a distance rad. */
-  int n;
-  int *idxlist;
+  Eint n;
+  Eint *idxlist;
   struct treenode *root;
 
   /* First allocate particle index list workspace */
-  if (!(idxlist=(int *) calloc(npart,sizeof(int))))
+  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FindNeighbor");
   for (n=0; n<npart; n++) idxlist[n]=n;
 
@@ -1408,20 +1408,20 @@ void FindNeighbor(int npart, FLOAT *x, FLOAT rad, int ***neighborlist,
 
   /* Allocate array of pointers to hold number of neighbors of each
      particle. */
-  if (!(*neighborlist=(int **) calloc(npart,sizeof(int *))))
+  if (!(*neighborlist=(Eint **) calloc(npart,sizeof(Eint *))))
     ErrorHandler("unable to allocate output array in FindNeighbor");
 
   /* Now go through particles finding neighbors */
   for (n=0; n<npart; n++) {
     /* Allocate enough memory to hold maximum possible number of
        neighbors */
-    if (!((*neighborlist)[n]=(int *) calloc(npart,sizeof(int))))
+    if (!((*neighborlist)[n]=(Eint *) calloc(npart,sizeof(Eint))))
       ErrorHandler("unable to allocate output array in FindNeighbor");
     /* Find neighbors and record how many */
     nneighbor[n]=FindNeighborTree(x, n, rad, root, (*neighborlist)[n]);
     /* Free unused parts of neighbor list */
-    (*neighborlist)[n]=(int *) realloc((*neighborlist)[n],
-			       nneighbor[n]*sizeof(int));
+    (*neighborlist)[n]=(Eint *) realloc((*neighborlist)[n],
+			       nneighbor[n]*sizeof(Eint));
   }
 
   /* Clean up memory */
@@ -1429,18 +1429,18 @@ void FindNeighbor(int npart, FLOAT *x, FLOAT rad, int ***neighborlist,
   free(root);
 }
 
-void FindNeighborPartial(int npart, FLOAT *x, int nsearch, int
-			 *searchlist, FLOAT *searchrad, int
-			 ***neighborlist, int *nneighbor ) {
+void FindNeighborPartial(Eint npart, FLOAT *x, Eint nsearch, Eint
+			 *searchlist, FLOAT *searchrad, Eint
+			 ***neighborlist, Eint *nneighbor ) {
   /* Routine to find all neighbors of each particle in the search
      list, where a neighbor is defined as another particle within a
      distance searchrad[n] on the nth element of searchlist. */
-  int n;
-  int *idxlist;
+  Eint n;
+  Eint *idxlist;
   struct treenode *root;
 
   /* First allocate particle index list workspace */
-  if (!(idxlist=(int *) calloc(npart,sizeof(int))))
+  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FindNeighbor");
   for (n=0; n<npart; n++) idxlist[n]=n;
 
@@ -1449,21 +1449,21 @@ void FindNeighborPartial(int npart, FLOAT *x, int nsearch, int
 
   /* Allocate array of pointers to hold number of neighbors of each
      particle. */
-  if (!(*neighborlist=(int **) calloc(nsearch,sizeof(int *))))
+  if (!(*neighborlist=(Eint **) calloc(nsearch,sizeof(Eint *))))
     ErrorHandler("unable to allocate output array in FindNeighbor");
 
   /* Now go through particles finding neighbors */
   for (n=0; n<nsearch; n++) {
     /* Allocate enough memory to hold maximum possible number of
        neighbors */
-    if (!((*neighborlist)[n]=(int *) calloc(npart,sizeof(int))))
+    if (!((*neighborlist)[n]=(Eint *) calloc(npart,sizeof(Eint))))
       ErrorHandler("unable to allocate output array in FindNeighbor");
     /* Find neighbors and record how many */
     nneighbor[n]=FindNeighborTree(x, searchlist[n], searchrad[n],
 				  root, (*neighborlist)[n]);
     /* Free unused parts of neighbor list */
-    (*neighborlist)[n]=(int *) realloc((*neighborlist)[n],
-			       nneighbor[n]*sizeof(int));
+    (*neighborlist)[n]=(Eint *) realloc((*neighborlist)[n],
+			       nneighbor[n]*sizeof(Eint));
   }
 
   /* Clean up memory */

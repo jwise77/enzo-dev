@@ -39,28 +39,28 @@
 
 //  Vector Boundary Communication Routine
 //  (may be used for parallelism, or even for single-proc. periodic BCs)
-int EnzoVector::exchange_start()
+Eint EnzoVector::exchange_start()
 {
 #ifdef USE_MPI
 
   // some local variables
-  int i, j, k, l, idx;
-  MPI_Arg myrank;
+  Eint i, j, k, l, idx;
+  int myrank;
   MPI_Datatype FDataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-  int x0len = Nx0 + Ng0l + Ng0r;
-  int x1len = Nx1 + Ng1l + Ng1r;
-  int x2len = Nx2 + Ng2l + Ng2r;
+  Eint x0len = Nx0 + Ng0l + Ng0r;
+  Eint x1len = Nx1 + Ng1l + Ng1r;
+  Eint x2len = Nx2 + Ng2l + Ng2r;
 
   // Get MPI processor rank
   MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
 
   // set exchange tags
-  MPI_Arg msg_xch_x0l = 10000;
-  MPI_Arg msg_xch_x0r = 10001;
-  MPI_Arg msg_xch_x1l = 10002;
-  MPI_Arg msg_xch_x1r = 10003;
-  MPI_Arg msg_xch_x2l = 10004;
-  MPI_Arg msg_xch_x2r = 10005;
+  int msg_xch_x0l = 10000;
+  int msg_xch_x0r = 10001;
+  int msg_xch_x1l = 10002;
+  int msg_xch_x1r = 10003;
+  int msg_xch_x2l = 10004;
+  int msg_xch_x2r = 10005;
 
   // allocate MPI status object
 
@@ -313,7 +313,7 @@ int EnzoVector::exchange_start()
   // open receive buffer for x0L boundary
   if (Nbors[0][0] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX0l, x0Lrecvsize, FDataType, 
-		  MPI_Arg(Nbors[0][0]), msg_xch_x0l, 
+		  int(Nbors[0][0]), msg_xch_x0l, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x0l) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x0L receive error\n", myrank);
       return FAIL;
@@ -322,7 +322,7 @@ int EnzoVector::exchange_start()
   // open receive buffer for x0R boundary
   if (Nbors[0][1] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX0r, x0Rrecvsize, FDataType, 
-		  MPI_Arg(Nbors[0][1]), msg_xch_x0r, 
+		  int(Nbors[0][1]), msg_xch_x0r, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x0r) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x0R receive error\n", myrank);
       return FAIL;
@@ -331,7 +331,7 @@ int EnzoVector::exchange_start()
   // open receive buffer for x1L boundary
   if (Nbors[1][0] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX1l, x1Lrecvsize, FDataType, 
-		  MPI_Arg(Nbors[1][0]), msg_xch_x1l, 
+		  int(Nbors[1][0]), msg_xch_x1l, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x1l) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x1L receive error\n", myrank);
       return FAIL;
@@ -340,7 +340,7 @@ int EnzoVector::exchange_start()
   // open receive buffer for x1R boundary
   if (Nbors[1][1] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX1r, x1Rrecvsize, FDataType, 
-		  MPI_Arg(Nbors[1][1]), msg_xch_x1r, 
+		  int(Nbors[1][1]), msg_xch_x1r, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x1r) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x1R receive error\n", myrank);
       return FAIL;
@@ -349,7 +349,7 @@ int EnzoVector::exchange_start()
   // open receive buffer for x2L boundary
   if (Nbors[2][0] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX2l, x2Lrecvsize, FDataType, 
-		  MPI_Arg(Nbors[2][0]), msg_xch_x2l, 
+		  int(Nbors[2][0]), msg_xch_x2l, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x2l) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x2L receive error\n", myrank);
       return FAIL;
@@ -358,7 +358,7 @@ int EnzoVector::exchange_start()
   // open receive buffer for x2R boundary
   if (Nbors[2][1] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX2r, x2Rrecvsize, FDataType, 
-		  MPI_Arg(Nbors[2][1]), msg_xch_x2r, 
+		  int(Nbors[2][1]), msg_xch_x2r, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x2r) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x2R receive error\n", myrank);
       return FAIL;
@@ -380,7 +380,7 @@ int EnzoVector::exchange_start()
 	    SendBufX0l[idx++] = mydata[(k*x1len + j)*x0len + i];
     }
     if (MPI_Isend(SendBufX0l, x0Rsendsize, FDataType, 
-		  MPI_Arg(Nbors[0][1]), msg_xch_x0l, 
+		  int(Nbors[0][1]), msg_xch_x0l, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x0l) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x0R send error\n", myrank);
       return FAIL;
@@ -397,7 +397,7 @@ int EnzoVector::exchange_start()
 	    SendBufX0r[idx++] = mydata[(k*x1len + j)*x0len + i];
     }
     if (MPI_Isend(SendBufX0r, x0Lsendsize, FDataType, 
-		  MPI_Arg(Nbors[0][0]), msg_xch_x0r, 
+		  int(Nbors[0][0]), msg_xch_x0r, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x0r) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x0L send error\n", myrank);
       return FAIL;
@@ -414,7 +414,7 @@ int EnzoVector::exchange_start()
 	    SendBufX1l[idx++] = mydata[(k*x1len + j)*x0len + i];
     }
     if (MPI_Isend(SendBufX1l, x1Rsendsize, FDataType, 
-		  MPI_Arg(Nbors[1][1]), msg_xch_x1l, 
+		  int(Nbors[1][1]), msg_xch_x1l, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x1l) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x1R send error\n", myrank);
       return FAIL;
@@ -431,7 +431,7 @@ int EnzoVector::exchange_start()
 	    SendBufX1r[idx++] = mydata[(k*x1len + j)*x0len + i];
     }
     if (MPI_Isend(SendBufX1r, x1Lsendsize, FDataType, 
-		  MPI_Arg(Nbors[1][0]), msg_xch_x1r, 
+		  int(Nbors[1][0]), msg_xch_x1r, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x1r) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x1L send error\n", myrank);
       return FAIL;
@@ -448,7 +448,7 @@ int EnzoVector::exchange_start()
 	    SendBufX2l[idx++] = mydata[(k*x1len + j)*x0len + i];
     }
     if (MPI_Isend(SendBufX2l, x2Rsendsize, FDataType, 
-		  MPI_Arg(Nbors[2][1]), msg_xch_x2l, 
+		  int(Nbors[2][1]), msg_xch_x2l, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x2l) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x2R send error\n", myrank);
       return FAIL;
@@ -465,7 +465,7 @@ int EnzoVector::exchange_start()
 	    SendBufX2r[idx++] = mydata[(k*x1len + j)*x0len + i];
     }
     if (MPI_Isend(SendBufX2r, x2Lsendsize, FDataType, 
-		  MPI_Arg(Nbors[2][0]), msg_xch_x2r, 
+		  int(Nbors[2][0]), msg_xch_x2r, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x2r) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x2L send error\n", myrank);
       return FAIL;
@@ -480,13 +480,13 @@ int EnzoVector::exchange_start()
   // If MPI not used, just copy one boundary to ghosts of other boundary
 
   // some local variables
-  int i, j, k;
+  Eint i, j, k;
 #ifndef MPI_INT
-  int MPI_PROC_NULL = -3;
+  Eint MPI_PROC_NULL = -3;
 #endif
-  int x0len = Nx0 + Ng0l + Ng0r;
-  int x1len = Nx1 + Ng1l + Ng1r;
-  int x2len = Nx2 + Ng2l + Ng2r;
+  Eint x0len = Nx0 + Ng0l + Ng0r;
+  Eint x1len = Nx1 + Ng1l + Ng1r;
+  Eint x2len = Nx2 + Ng2l + Ng2r;
 
   // first check that right and left procs are the same 
   // (should be either MPI_PROC_NULL or 0, but definitely the same)
@@ -507,7 +507,7 @@ int EnzoVector::exchange_start()
   // iterate over all of the species, filling ghosts with opposite face data
 
   Real *mydata;
-  for (int idat=0; idat<Nspecies; idat++) {
+  for (Eint idat=0; idat<Nspecies; idat++) {
 
     // extract this variable from the vector array
     mydata = data[idat];
@@ -573,28 +573,28 @@ int EnzoVector::exchange_start()
 
 //  Vector Boundary Communication Routine (single component)
 //  (may be used for parallelism, or even for single-proc. periodic BCs)
-int EnzoVector::exchange_start_component(int ivar)
+Eint EnzoVector::exchange_start_component(Eint ivar)
 {
 #ifdef USE_MPI
 
   // some local variables
-  int i, j, k, idx;
-  MPI_Arg myrank;
+  Eint i, j, k, idx;
+  int myrank;
   MPI_Datatype FDataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-  int x0len = Nx0 + Ng0l + Ng0r;
-  int x1len = Nx1 + Ng1l + Ng1r;
-  int x2len = Nx2 + Ng2l + Ng2r;
+  Eint x0len = Nx0 + Ng0l + Ng0r;
+  Eint x1len = Nx1 + Ng1l + Ng1r;
+  Eint x2len = Nx2 + Ng2l + Ng2r;
 
   // Get MPI processor rank
   MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
 
   // set exchange tags
-  MPI_Arg msg_xch_x0l_comp = 10000 + (ivar+1)*10;
-  MPI_Arg msg_xch_x0r_comp = 10001 + (ivar+1)*10;
-  MPI_Arg msg_xch_x1l_comp = 10002 + (ivar+1)*10;
-  MPI_Arg msg_xch_x1r_comp = 10003 + (ivar+1)*10;
-  MPI_Arg msg_xch_x2l_comp = 10004 + (ivar+1)*10;
-  MPI_Arg msg_xch_x2r_comp = 10005 + (ivar+1)*10;
+  int msg_xch_x0l_comp = 10000 + (ivar+1)*10;
+  int msg_xch_x0r_comp = 10001 + (ivar+1)*10;
+  int msg_xch_x1l_comp = 10002 + (ivar+1)*10;
+  int msg_xch_x1r_comp = 10003 + (ivar+1)*10;
+  int msg_xch_x2l_comp = 10004 + (ivar+1)*10;
+  int msg_xch_x2r_comp = 10005 + (ivar+1)*10;
 
   // allocate MPI status object
 
@@ -667,7 +667,7 @@ int EnzoVector::exchange_start_component(int ivar)
   // open receive buffer for x0L boundary
   if (Nbors[0][0] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX0l_comp, x0Lrecvsize_comp, FDataType, 
-		  MPI_Arg(Nbors[0][0]), msg_xch_x0l_comp, 
+		  int(Nbors[0][0]), msg_xch_x0l_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x0l_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x0L receive error\n", myrank);
       return FAIL;
@@ -676,7 +676,7 @@ int EnzoVector::exchange_start_component(int ivar)
   // open receive buffer for x0R boundary
   if (Nbors[0][1] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX0r_comp, x0Rrecvsize_comp, FDataType, 
-		  MPI_Arg(Nbors[0][1]), msg_xch_x0r_comp, 
+		  int(Nbors[0][1]), msg_xch_x0r_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x0r_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x0R receive error\n", myrank);
       return FAIL;
@@ -685,7 +685,7 @@ int EnzoVector::exchange_start_component(int ivar)
   // open receive buffer for x1L boundary
   if (Nbors[1][0] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX1l_comp, x1Lrecvsize_comp, FDataType, 
-		  MPI_Arg(Nbors[1][0]), msg_xch_x1l_comp, 
+		  int(Nbors[1][0]), msg_xch_x1l_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x1l_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x1L receive error\n", myrank);
       return FAIL;
@@ -694,7 +694,7 @@ int EnzoVector::exchange_start_component(int ivar)
   // open receive buffer for x1R boundary
   if (Nbors[1][1] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX1r_comp, x1Rrecvsize_comp, FDataType, 
-		  MPI_Arg(Nbors[1][1]), msg_xch_x1r_comp, 
+		  int(Nbors[1][1]), msg_xch_x1r_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x1r_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x1R receive error\n", myrank);
       return FAIL;
@@ -703,7 +703,7 @@ int EnzoVector::exchange_start_component(int ivar)
   // open receive buffer for x2L boundary
   if (Nbors[2][0] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX2l_comp, x2Lrecvsize_comp, FDataType, 
-		  MPI_Arg(Nbors[2][0]), msg_xch_x2l_comp, 
+		  int(Nbors[2][0]), msg_xch_x2l_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x2l_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x2L receive error\n", myrank);
       return FAIL;
@@ -712,7 +712,7 @@ int EnzoVector::exchange_start_component(int ivar)
   // open receive buffer for x2R boundary
   if (Nbors[2][1] != MPI_PROC_NULL) {
     if (MPI_Irecv(RecvBufX2r_comp, x2Rrecvsize_comp, FDataType, 
-		  MPI_Arg(Nbors[2][1]), msg_xch_x2r_comp, 
+		  int(Nbors[2][1]), msg_xch_x2r_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_recv_x2r_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x2R receive error\n", myrank);
       return FAIL;
@@ -731,7 +731,7 @@ int EnzoVector::exchange_start_component(int ivar)
 	for (i=x0len-Ng0r-NborGhosts[0][1]; i<x0len-Ng0r; i++)
 	  SendBufX0l_comp[idx++] = mydata[(k*x1len + j)*x0len + i];
     if (MPI_Isend(SendBufX0l_comp, x0Rsendsize_comp, FDataType, 
-		  MPI_Arg(Nbors[0][1]), msg_xch_x0l_comp, 
+		  int(Nbors[0][1]), msg_xch_x0l_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x0l_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x0R send error\n", myrank);
       return FAIL;
@@ -745,7 +745,7 @@ int EnzoVector::exchange_start_component(int ivar)
 	for (i=Ng0l; i<Ng0l+NborGhosts[0][0]; i++)
 	  SendBufX0r_comp[idx++] = mydata[(k*x1len + j)*x0len + i];
     if (MPI_Isend(SendBufX0r_comp, x0Lsendsize_comp, FDataType, 
-		  MPI_Arg(Nbors[0][0]), msg_xch_x0r_comp, 
+		  int(Nbors[0][0]), msg_xch_x0r_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x0r_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x0L send error\n", myrank);
       return FAIL;
@@ -759,7 +759,7 @@ int EnzoVector::exchange_start_component(int ivar)
 	for (i=0; i<x0len; i++)
 	  SendBufX1l_comp[idx++] = mydata[(k*x1len + j)*x0len + i];
     if (MPI_Isend(SendBufX1l_comp, x1Rsendsize_comp, FDataType, 
-		  MPI_Arg(Nbors[1][1]), msg_xch_x1l_comp, 
+		  int(Nbors[1][1]), msg_xch_x1l_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x1l_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x1R send error\n", myrank);
       return FAIL;
@@ -773,7 +773,7 @@ int EnzoVector::exchange_start_component(int ivar)
 	for (i=0; i<x0len; i++)
 	  SendBufX1r_comp[idx++] = mydata[(k*x1len + j)*x0len + i];
     if (MPI_Isend(SendBufX1r_comp, x1Lsendsize_comp, FDataType, 
-		  MPI_Arg(Nbors[1][0]), msg_xch_x1r_comp, 
+		  int(Nbors[1][0]), msg_xch_x1r_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x1r_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x1L send error\n", myrank);
       return FAIL;
@@ -787,7 +787,7 @@ int EnzoVector::exchange_start_component(int ivar)
 	for (i=0; i<x0len; i++)
 	  SendBufX2l_comp[idx++] = mydata[(k*x1len + j)*x0len + i];
     if (MPI_Isend(SendBufX2l_comp, x2Rsendsize_comp, FDataType, 
-		  MPI_Arg(Nbors[2][1]), msg_xch_x2l_comp, 
+		  int(Nbors[2][1]), msg_xch_x2l_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x2l_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x2R send error\n", myrank);
       return FAIL;
@@ -801,7 +801,7 @@ int EnzoVector::exchange_start_component(int ivar)
 	for (i=0; i<x0len; i++)
 	  SendBufX2r_comp[idx++] = mydata[(k*x1len + j)*x0len + i];
     if (MPI_Isend(SendBufX2r_comp, x2Lsendsize_comp, FDataType, 
-		  MPI_Arg(Nbors[2][0]), msg_xch_x2r_comp, 
+		  int(Nbors[2][0]), msg_xch_x2r_comp, 
 		  MPI_COMM_WORLD, (MPI_Request *) id_send_x2r_comp) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x2L send error\n", myrank);
       return FAIL;
@@ -815,13 +815,13 @@ int EnzoVector::exchange_start_component(int ivar)
   // If MPI not used, just copy one boundary to ghosts of other boundary
 
   // some local variables
-  int i, j, k;
+  Eint i, j, k;
 #ifndef MPI_INT
-  int MPI_PROC_NULL = -3;
+  Eint MPI_PROC_NULL = -3;
 #endif
-  int x0len = Nx0 + Ng0l + Ng0r;
-  int x1len = Nx1 + Ng1l + Ng1r;
-  int x2len = Nx2 + Ng2l + Ng2r;
+  Eint x0len = Nx0 + Ng0l + Ng0r;
+  Eint x1len = Nx1 + Ng1l + Ng1r;
+  Eint x2len = Nx2 + Ng2l + Ng2r;
 
   // first check that right and left procs are the same 
   // (should be either MPI_PROC_NULL or 0, but definitely the same)

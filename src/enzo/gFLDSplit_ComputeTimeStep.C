@@ -32,10 +32,10 @@
  
  
 
-Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag)
+Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint flag)
 {
   // get local mesh description
-  int Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  Eint Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   unew->size(&Nx, &Ny, &Nz, &Nvar, &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (Nx != LocDims[0]) 
     ENZO_FAIL("ComputeTimeStep error: x0 vector dims do not match");
@@ -55,9 +55,9 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag)
   // set internal dtfactor array based on user inputs and flag:
   if (Nchem < 0)
     ENZO_FAIL("ComputeTimeStep error: illegal Nchem < 0");
-  int Nspecies = Nchem + 2;
+  Eint Nspecies = Nchem + 2;
   Real dtfactor[Nspecies];
-  int i;
+  Eint i;
   for (i=0; i<Nspecies; i++)  dtfactor[i]=huge_number;
   if (flag == 0)  
     dtfactor[0] = dtfac[0];
@@ -96,14 +96,14 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag)
   //    step length equal to 1.
   Real dt_est = huge_number;    // max time step (normalized units)
   Real test = dtfactor[0];
-  for (i=1; i<Nspecies; i++)  test = min(dtfactor[i],test);
+  for (i=1; i<Nspecies; i++)  test = enzo::min(dtfactor[i],test);
   if (test != huge_number) {
 
     // initialize variables
     Real diff, w, tmp, atol;
-    int j, k, l;
-    int x0len = Nx + ghXl + ghXr;
-    int x1len = Ny + ghYl + ghYr;
+    Eint j, k, l;
+    Eint x0len = Nx + ghXl + ghXr;
+    Eint x1len = Ny + ghYl + ghYr;
     Real loc_est[Nvar];
 
     // perform local estimates for the radiation energy relative change
@@ -210,13 +210,13 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag)
 
     // communicate to obtain overall sum/max
     Real glob_est[Nvar];
-    int Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
+    Eint Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
 #ifdef USE_MPI
     if (Nglobal == Nx*Ny*Nz) 
       for (l=0; l<Nvar; l++)  glob_est[l] = loc_est[l];
     else {
       MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-      MPI_Arg vars = Nvar;
+      int vars = Nvar;
       if (dtnorm > 0.0) 
 	MPI_Allreduce(&loc_est,&glob_est,vars,DataType,MPI_SUM,MPI_COMM_WORLD);
       else
@@ -237,18 +237,18 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag)
     Real dt_est_var[Nvar];
     for (l=0; l<Nvar; l++) {
       dt_est_var[l] = (glob_est[l] == 0.0) ? huge_number : dt/glob_est[l];
-      dt_est_var[l] = min(dt_est_var[l], huge_number);
+      dt_est_var[l] = enzo::min(dt_est_var[l], huge_number);
     }
 
     // set estimated time step as minimum of component time steps
     dt_est = maxdt;    // max time step estimate (scaled units)
     for (l=0; l<Nvar; l++) {
-      dt_est = min(dt_est, dt_est_var[l]);
+      dt_est = enzo::min(dt_est, dt_est_var[l]);
     }
 
     // account for min/max time step size (according to user)
-    dt_est = max(dt_est, mindt);
-    dt_est = min(dt_est, maxdt);
+    dt_est = enzo::max(dt_est, mindt);
+    dt_est = enzo::min(dt_est, maxdt);
 
 //     if (debug) {
 //       printf("  gFLDSplit_ComputeTimestep: (E, e, ni) dt_est = (");
@@ -263,8 +263,8 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, int flag)
   }
 
   // account for min/max time step size (according to user)
-  dt_est = max(dt_est, mindt);
-  dt_est = min(dt_est, maxdt);
+  dt_est = enzo::max(dt_est, mindt);
+  dt_est = enzo::min(dt_est, maxdt);
 
   return dt_est;
 

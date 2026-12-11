@@ -37,14 +37,14 @@ EXTERN char outfilename[];
 
 
 // Problem initializer prototypes
-int FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr,
+Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr,
 			    HierarchyEntry &TopGrid,
-			    TopGridData &MetaData, int local);
+			    TopGridData &MetaData, Eint local);
 
 
 
 // Short routine to reset emissivity source magnitude
-int FSProb::SetEmissivity(Real NGammaDot_new)
+Eint FSProb::SetEmissivity(Real NGammaDot_new)
 {
   NGammaDot = NGammaDot_new;
   return SUCCESS;
@@ -52,7 +52,7 @@ int FSProb::SetEmissivity(Real NGammaDot_new)
 
 
 // Main initializer routine
-int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
+Eint FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
 
   //  if (debug)  printf("Entering FSProb::Initialize routine\n");
@@ -60,7 +60,7 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   // find the grid corresponding to this process from the Hierarcy
   HierarchyEntry *ThisGrid = &TopGrid;
-  int i, dim, face, foundgrid=0;
+  Eint i, dim, face, foundgrid=0;
   for (i=0; i<=MAX_NUMBER_OF_SUBGRIDS; i++) {
     if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber()) 
       ThisGrid = ThisGrid->NextGridThisLevel;
@@ -257,8 +257,8 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   //   for non-periodic domain, unset neighbor info.
 #ifndef MPI_INT
-  int MPI_PROC_NULL = -3;
-  int MPI_COMM_WORLD = 0;
+  Eint MPI_PROC_NULL = -3;
+  Eint MPI_COMM_WORLD = 0;
 #endif
   for (dim=0; dim<rank; dim++) {
     if ((OnBdry[dim][0]) && (BdryType[dim][0] != 0))
@@ -313,14 +313,14 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     ArrDims[dim] = LocDims[dim] + 2*NumberOfGhostZones;
 
   // set up vector container for previous time step (empty data)
-  int xghosts = NumberOfGhostZones, yghosts=0, zghosts=0;
+  Eint xghosts = NumberOfGhostZones, yghosts=0, zghosts=0;
   if (rank > 1) {
     yghosts = NumberOfGhostZones;
     if (rank > 2) {
       zghosts = NumberOfGhostZones;
     }
   }
-  int empty=1;
+  Eint empty=1;
   U0 = new EnzoVector(LocDims[0], LocDims[1], LocDims[2], 
 		      xghosts, xghosts, yghosts, yghosts, zghosts, zghosts, 
 		      1, NBors[0][0], NBors[0][1], NBors[1][0], 
@@ -411,9 +411,9 @@ int FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   }
 
   //   allocate temporary arrays
-  int Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
-  int Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
-  int Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
+  Eint Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
+  Eint Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
+  Eint Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
   matentries = new Eflt64[stSize*Nx*Ny*Nz];
   rhsentries = new Eflt64[Nx*Ny*Nz];
   HYPREbuff = new Eflt64[Nx];

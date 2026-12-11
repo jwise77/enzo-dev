@@ -28,25 +28,25 @@
 #include "LevelHierarchy.h"
 
 
-int TransposeRegionOverlap(region *FromRegion, region *ToRegion, int i, int j,
+Eint TransposeRegionOverlap(region *FromRegion, region *ToRegion, Eint i, Eint j,
 			   region *Sends, region *Receives, 
-			   int &nrecv, int &nsend,
-			   int &SendSize, int &ReceiveSize)
+			   Eint &nrecv, Eint &nsend,
+			   Eint &SendSize, Eint &ReceiveSize)
 
 {
 
-  int dim, size;
-  int LeftIndex[MAX_DIMENSION], RightIndex[MAX_DIMENSION];
+  Eint dim, size;
+  Eint LeftIndex[MAX_DIMENSION], RightIndex[MAX_DIMENSION];
 
   /* Determine if there is an overlap. */
 
   for (dim = 0, size = 1; dim < MAX_DIMENSION; dim++) {
-    LeftIndex[dim] = max(FromRegion[j].StartIndex[dim],
+    LeftIndex[dim] = enzo::max(FromRegion[j].StartIndex[dim],
 			 ToRegion[i].StartIndex[dim]);
     RightIndex[dim] = 
-      min(FromRegion[j].StartIndex[dim] + FromRegion[j].RegionDim[dim],
+      enzo::min(FromRegion[j].StartIndex[dim] + FromRegion[j].RegionDim[dim],
 	  ToRegion[i].StartIndex[dim] + ToRegion[i].RegionDim[dim])-1;
-    size *= max(RightIndex[dim] - LeftIndex[dim] + 1, 0);
+    size *= enzo::max(RightIndex[dim] - LeftIndex[dim] + 1, 0);
   } // ENDFOR dim
 
   /* If there is an overlap, add it to the list of sends/receives. */

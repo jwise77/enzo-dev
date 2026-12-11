@@ -29,14 +29,14 @@
 
 
 // function prototypes
-int InitializeRateData(FLOAT Time);
+Eint InitializeRateData(FLOAT Time);
 
 
 
 
-int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, 
+Eint RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, 
 				      HierarchyEntry &TopGrid,
-				      TopGridData &MetaData, int local)
+				      TopGridData &MetaData, Eint local)
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -58,7 +58,7 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
   Real RadHydroDensity   = 1.0;
   Real RadHydroGasEnergy = 1.0;
   Real RadHydroRadEnergy = 1.0;
-  int   GreyMarshDir      = 0;
+  Eint   GreyMarshDir      = 0;
 
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];
@@ -98,7 +98,7 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
   }
 
   // set up field names and units
-  int BaryonField = 0;
+  Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
   if (DualEnergyFormalism) 
@@ -108,7 +108,7 @@ int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
   DataLabel[BaryonField++] = Vel2Name;
   DataLabel[BaryonField++] = RadName;
 
-  for (int i=0; i<BaryonField; i++) 
+  for (Eint i=0; i<BaryonField; i++) 
     DataUnits[i] = NULL;
 
   return SUCCESS;

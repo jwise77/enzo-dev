@@ -31,7 +31,7 @@
 
 #define MAX_CHANGE 0.1
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
 				     Real VelocityUnits, Real aye,
@@ -46,7 +46,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
 //  if (this->HasRadiation == FALSE)
 //    return huge_number;
 
-  int i, j, k, dim, index, indexn, size;
+  Eint i, j, k, dim, index, indexn, size;
   Real dt, this_dt, *temperature;
 
   dt = huge_number;
@@ -54,13 +54,13 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
   for (dim = 0, size = 1; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 			     Vel3Num, TENum);
 
   /* Find Multi-species fields and expansion factor. */
  
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   FLOAT a = 1.0, dadt;
  
@@ -72,8 +72,8 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
  
   /* Find photo-ionization fields */
 
-  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  int gammaNum;
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint gammaNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
@@ -83,7 +83,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
   temperature = new Real[size];
   this->ComputeTemperatureField(temperature);  
 
-  int tidx, nbins;
+  Eint tidx, nbins;
   Real dxinv, dyinv, dzinv;
   Real HIIdot, a3inv, a6inv, kr1, kr2, cs;
   Real logtem, logtem0, logtem9, dlogtem, t1, t2, tdef, cs_factor;
@@ -132,8 +132,8 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
 	if (BaryonField[kphHINum][index] <= Ifront_kph &&
 	    BaryonField[kphHINum][index] > 0) {
 
-	  logtem = min( max( log(temperature[index]), logtem0 ), logtem9 );
-	  tidx = min( nbins-1, max(1, int((logtem - logtem0) / dlogtem)+1) );
+	  logtem = enzo::min( enzo::max( log(temperature[index]), logtem0 ), logtem9 );
+	  tidx = enzo::min( nbins-1, enzo::max(1, Eint((logtem - logtem0) / dlogtem)+1) );
 	  t1 = logtem0 + (tidx - 1) * dlogtem;
 	  t2 = logtem0 + (tidx    ) * dlogtem;
 	  tdef = t2 - t1;
@@ -176,8 +176,8 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
 
   /* Use a weighted averaged of the timestep in a 3^3 cube */
 
-  int i0, j0, k0, i1, j1, k1, ii, jj, kk;
-  int imin, nn;
+  Eint i0, j0, k0, i1, j1, k1, ii, jj, kk;
+  Eint imin, nn;
   Real weight, kernel2;
   
   const Real kernel[] = 
@@ -187,19 +187,19 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
 
   imin = INT_UNDEFINED;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    k0 = max(k-1, GridStartIndex[2]);
-    k1 = min(k+1, GridEndIndex[2]);
+    k0 = enzo::max(k-1, GridStartIndex[2]);
+    k1 = enzo::min(k+1, GridEndIndex[2]);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      j0 = max(j-1, GridStartIndex[1]);
-      j1 = min(j+1, GridEndIndex[1]);
+      j0 = enzo::max(j-1, GridStartIndex[1]);
+      j1 = enzo::min(j+1, GridEndIndex[1]);
       index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
 
 	if (BaryonField[kphHINum][index] <= Ifront_kph &&
 	    BaryonField[kphHINum][index] > 0) {
 
-	  i0 = max(i-1, GridStartIndex[0]);
-	  i1 = min(i+1, GridEndIndex[1]);
+	  i0 = enzo::max(i-1, GridStartIndex[0]);
+	  i1 = enzo::min(i+1, GridEndIndex[1]);
 	  weight = 0.0;
 	  this_dt = 0.0;
 	  for (kk = k0; kk <= k1; kk++)
@@ -220,7 +220,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits,
 	  this_dt = (weight>0) ? this_dt/weight : huge_number;
 	  if (DEBUG)
 	    if (this_dt < dt) imin = GRIDINDEX_NOGHOST(i,j,k);
-	  dt = min(dt, this_dt);
+	  dt = enzo::min(dt, this_dt);
 
 	} // ENDIF kph (I-front)
       } // ENDFOR i

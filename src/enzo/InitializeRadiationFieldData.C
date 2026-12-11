@@ -24,19 +24,19 @@
  
 /* function prototypes */
  
-extern "C" void FORTRAN_NAME(chtable)(int *NFREQ, Real *FREQDEL,
+extern "C" void FORTRAN_NAME(chtable)(Eint *NFREQ, Real *FREQDEL,
 				      Real *SIGH, Real *SIGHE, Real *SIGHE2,
 				      Real *SPSTAR1, Real *SPSTAR2);
  
-int InitializeRadiationFieldData(FLOAT Time)
+Eint InitializeRadiationFieldData(FLOAT Time)
 {
  
-  int i, j, level;
+  Eint i, j, level;
  
   /* Set radiation data parameters. */
   /* These should really be read in. */
  
-  int nfbins = 400, ntbins = 600;
+  Eint nfbins = 400, ntbins = 600;
  
   RadiationData.TimeFieldLastUpdated = Time;
  

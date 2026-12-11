@@ -35,9 +35,9 @@ PhotonPackageEntry *PopPhoton(PhotonPackageEntry * &Node)
 
 }
 
-PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, int n)
+PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n)
 {
-  int dim, count = 0;
+  Eint dim, count = 0;
   PhotonPackageEntry *result = new PhotonPackageEntry[n];
   PhotonPackageEntry *tmp = Node;
   while (tmp != NULL) {

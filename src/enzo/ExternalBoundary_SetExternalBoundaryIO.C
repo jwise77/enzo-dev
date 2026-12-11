@@ -28,14 +28,14 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
 
 // HDF5 function prototypes
 
 
 
-int READ_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
-int READ_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
+Eint READ_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize, Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
+Eint READ_BV(Real         *bv_buffer, Eint field, Eint dim, Eint face, Eint slabsize, Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
 
  
 // This is used to set the corners (which are not really used) of the
@@ -47,15 +47,15 @@ int READ_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize,
 //   field type in the list of boundary's and apply that boundary value/type.
 //   Returns: 0 on failure
 
-int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
-					  int GridOffset[],
-					  int StartIndex[], int EndIndex[],
-					  Real *Field, int FieldType)
+Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
+					  Eint GridOffset[],
+					  Eint StartIndex[], Eint EndIndex[],
+					  Real *Field, Eint FieldType)
 {
  
   /* declarations */
  
-  int i, j, k, dim, Sign, bindex, sign_12, sign_23, area;
+  Eint i, j, k, dim, Sign, bindex, sign_12, sign_23, area;
   Real *index, q1, q2, q3;
 
 #ifdef OOC_BOUNDARY
@@ -73,10 +73,10 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
   herr_t      h5_status;
   herr_t      h5_error = -1;
 
-  int face;
-  int slabsize;
-  int cubesize;
-  int MaxFaceSize;
+  Eint face;
+  Eint slabsize;
+  Eint cubesize;
+  Eint MaxFaceSize;
   Real *bv_buffer;
   boundary_type *bt_buffer;
   boundary_type btb;
@@ -90,7 +90,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
  
   /* find requested field type */
  
-  int field;
+  Eint field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (FieldType == BoundaryFieldType[field]) break;
   if (field == NumberOfBaryonFields) {
@@ -128,7 +128,7 @@ int ExternalBoundary::SetExternalBoundary(int FieldRank, int GridDims[],
 
     MaxFaceSize = 1;
     for ( i = 0; i < BoundaryRank; i++ ) {
-      MaxFaceSize = max(MaxFaceSize, cubesize/BoundaryDimension[i]);
+      MaxFaceSize = enzo::max(MaxFaceSize, cubesize/BoundaryDimension[i]);
     }
 
 //    fprintf(stderr, "Assign new boundary_type bt_buffer[%" ISYM"]\n", MaxFaceSize);

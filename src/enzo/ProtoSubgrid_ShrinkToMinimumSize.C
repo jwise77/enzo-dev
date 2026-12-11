@@ -20,16 +20,16 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-extern "C" void FORTRAN_NAME(copy3dint)(int *source, int *dest,
-                                   int *sdim1, int *sdim2, int *sdim3,
-                                   int *ddim1, int *ddim2, int *ddim3,
-                                   int *sstart1, int *sstart2, int *sstart3,
-                                   int *dstart1, int *dstart2, int *dststart3);
+extern "C" void FORTRAN_NAME(copy3dint)(Eint *source, Eint *dest,
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
+                                   Eint *dstart1, Eint *dstart2, Eint *dststart3);
  
  
-int ProtoSubgrid::ShrinkToMinimumSize()
+Eint ProtoSubgrid::ShrinkToMinimumSize()
 {
-  int dim, i, MoveFlag = FALSE, NewGridDim[MAX_DIMENSION],
+  Eint dim, i, MoveFlag = FALSE, NewGridDim[MAX_DIMENSION],
       Start[MAX_DIMENSION], End[MAX_DIMENSION];
   FLOAT CellWidth;
  
@@ -74,7 +74,7 @@ int ProtoSubgrid::ShrinkToMinimumSize()
  
   if (MoveFlag) {
  
-    int size = 1;
+    Eint size = 1;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       NewGridDim[dim] = End[dim] - Start[dim] + 1;
       size *= NewGridDim[dim];
@@ -88,7 +88,7 @@ int ProtoSubgrid::ShrinkToMinimumSize()
  
     /* Create new buffer and copy selected region of the GridFlaggingField. */
  
-    int *TempBuffer = new int[size];
+    Eint *TempBuffer = new Eint[size];
  
     FORTRAN_NAME(copy3dint)(GridFlaggingField, TempBuffer,
 			 GridDimension, GridDimension+1, GridDimension+2,

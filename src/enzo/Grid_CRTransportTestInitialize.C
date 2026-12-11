@@ -12,11 +12,11 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 
-int grid::CRTransportTestInitializeGrid(int test_type, Real center, 
+Eint grid::CRTransportTestInitializeGrid(Eint test_type, Real center, 
 					Real rho, Real vx,
 					Real vy,  Real vz,
 					Real pg,  Real ecr,
@@ -40,21 +40,21 @@ int grid::CRTransportTestInitializeGrid(int test_type, Real center,
   }
   FieldType[NumberOfBaryonFields++] = CRDensity;
 
-  int iCRD = FindField(CRDensity, FieldType, NumberOfBaryonFields);
+  Eint iCRD = FindField(CRDensity, FieldType, NumberOfBaryonFields);
 
   
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   for (dim = 0; dim < GridRank; dim++)
     ;
   
-  int field;
+  Eint field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (BaryonField[field] == NULL)
       BaryonField[field] = new Real[size];
@@ -64,10 +64,10 @@ int grid::CRTransportTestInitializeGrid(int test_type, Real center,
 
   FLOAT x, y, z;
   Real D = 0.05;
-  int igrid;
-  for (int k = 0; k < GridDimension[2]; k++) {
-    for (int j = 0; j < GridDimension[1]; j++) {
-      for (int i = 0; i < GridDimension[0]; i++) {
+  Eint igrid;
+  for (Eint k = 0; k < GridDimension[2]; k++) {
+    for (Eint j = 0; j < GridDimension[1]; j++) {
+      for (Eint i = 0; i < GridDimension[0]; i++) {
 	/* Compute position */
 	igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
 
@@ -124,7 +124,7 @@ int grid::CRTransportTestInitializeGrid(int test_type, Real center,
 	 // simple cr streaming in 1d
 	 else if (test_type == 2) {
 	   Ecr = 2 - fabs(x);
-	   Ecr = max(Ecr, 0);
+	   Ecr = enzo::max(Ecr, 0);
 	 }
 	 
 	 // cr streaming bottleneck 1d

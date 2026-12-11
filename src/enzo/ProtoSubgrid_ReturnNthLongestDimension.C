@@ -24,10 +24,10 @@
 /* function prototypes */
  
  
-int ProtoSubgrid::ReturnNthLongestDimension(int n)
+Eint ProtoSubgrid::ReturnNthLongestDimension(Eint n)
 {
  
-  int dim, TempInt[MAX_DIMENSION], Order[MAX_DIMENSION], i, swap;
+  Eint dim, TempInt[MAX_DIMENSION], Order[MAX_DIMENSION], i, swap;
  
   /* Return -1 if N is too large (N is zero-based). */
  

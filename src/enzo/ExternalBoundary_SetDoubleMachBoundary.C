@@ -25,15 +25,15 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
  
-int ExternalBoundary::SetDoubleMachBoundary(FLOAT time, FLOAT CellLeftEdge[],
+Eint ExternalBoundary::SetDoubleMachBoundary(FLOAT time, FLOAT CellLeftEdge[],
 					    FLOAT CellWidth[])
 {
   /* declarations */
  
-  int i, k, field, index;
+  Eint i, k, field, index;
   Real x, xx = 1.0/6.0 + (1.0 + 20.0*time)/sqrt(3.0);
   boundary_type tmp;
  

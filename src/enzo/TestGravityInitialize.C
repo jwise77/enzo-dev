@@ -32,7 +32,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
  
-int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 		       TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -45,8 +45,8 @@ int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* declarations */
  
   char  line[MAX_LINE_LENGTH];
-  int   dim, ret;
-  int   NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
+  Eint   dim, ret;
+  Eint   NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
  
   /* Error check. */
@@ -59,8 +59,8 @@ int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real TestGravityDensity           = 1.0;  // density of central peak
   FLOAT TestGravitySubgridLeft       = 0.0;  // start of subgrid
   FLOAT TestGravitySubgridRight      = 0.0;  // end of subgrid
-  int   TestGravityNumberOfParticles = 0;    // number of test particles
-  int   TestGravityUseBaryons        = FALSE;
+  Eint   TestGravityNumberOfParticles = 0;    // number of test particles
+  Eint   TestGravityUseBaryons        = FALSE;
  
   /* read input from file */
  
@@ -144,7 +144,7 @@ int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   /* set up field names and units */
  
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = TEName;
   if (DualEnergyFormalism)

@@ -22,10 +22,10 @@
  
  
  
-int ReadPowerSpectrumParameters(FILE *fptr)
+Eint ReadPowerSpectrumParameters(FILE *fptr)
 {
  
-  int i;
+  Eint i;
   char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
  
@@ -59,7 +59,7 @@ int ReadPowerSpectrumParameters(FILE *fptr)
  
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
  
-    int ret = 0;
+    Eint ret = 0;
  
     // Read parameters
  

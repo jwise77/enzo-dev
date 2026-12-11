@@ -25,12 +25,12 @@
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
              Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 extern Real ClusterSMBHColdGasMass;
 
-int grid::ClusterSMBHFeedback(int level)
+Eint grid::ClusterSMBHFeedback(Eint level)
 {
   /* Only use Zeus, not PPM*/
   if (HydroMethod != Zeus_Hydro) 
@@ -48,7 +48,7 @@ int grid::ClusterSMBHFeedback(int level)
   if (ClusterSMBHCalculateGasMass != 0 && ClusterSMBHFeedbackSwitch == FALSE)
     return SUCCESS;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
                                              Vel3Num, TENum) == FAIL)   ///this or thisgrid
      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -76,8 +76,8 @@ int grid::ClusterSMBHFeedback(int level)
   if (Time-ClusterSMBHStartTime < 0.0)
     return SUCCESS;
 
-  int i, j, k, dim = 0;
-  int jet_dim;  // z-axis (should make parameter?)
+  Eint i, j, k, dim = 0;
+  Eint jet_dim;  // z-axis (should make parameter?)
   jet_dim = ClusterSMBHJetDim % 3;
   Real JetScaleRadius; // cellwidths
   Real JetMdot; // Jet mass flow in SolarMass/year (need to convert units)-- gets value from parameter ClusterSMBHJetMdot
@@ -104,9 +104,9 @@ int grid::ClusterSMBHFeedback(int level)
 
   /* Compute indices of jet launch region. */
 
-  int JetStartIndex[MAX_DIMENSION], JetEndIndex[MAX_DIMENSION];
+  Eint JetStartIndex[MAX_DIMENSION], JetEndIndex[MAX_DIMENSION];
   bool JetOnGrid = true, DiskOnGrid = true;
-  int DiskStartIndex[MAX_DIMENSION], DiskEndIndex[MAX_DIMENSION];
+  Eint DiskStartIndex[MAX_DIMENSION], DiskEndIndex[MAX_DIMENSION];
 
   for (dim = 0; dim < GridRank; dim++) {
 
@@ -132,8 +132,8 @@ int grid::ClusterSMBHFeedback(int level)
 [dim][0]);
     DiskEndIndex[dim] = nint((DiskRightCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[
 dim][0]);
-    DiskStartIndex[dim] = max(DiskStartIndex[dim], GridStartIndex[dim]);
-    DiskEndIndex[dim] = min(DiskEndIndex[dim], GridEndIndex[dim]);
+    DiskStartIndex[dim] = enzo::max(DiskStartIndex[dim], GridStartIndex[dim]);
+    DiskEndIndex[dim] = enzo::min(DiskEndIndex[dim], GridEndIndex[dim]);
 
     /* If Disk is not on this grid, return. */
     if (DiskStartIndex[dim] > GridEndIndex[dim] || DiskEndIndex[dim] < GridStartIndex[dim])
@@ -180,15 +180,15 @@ if (JetOnGrid == true){
   Tramp = ClusterSMBHTramp*1.0e6*yr_s/TimeUnits;  // from Myr to code units 
 
   JetVelocity = sqrt((ClusterSMBHJetEdot*1.0e44*ClusterSMBHKineticFraction*2)/(ClusterSMBHJetMdot*SolarMass/yr_s))/VelocityUnits;
-  JetVelocity *= min((Time-ClusterSMBHStartTime)/Tramp, 1.0);     //linear ramp
+  JetVelocity *= enzo::min((Time-ClusterSMBHStartTime)/Tramp, 1.0);     //linear ramp
   
   /* Clip edge of jet launching disk so we don't set cell off the edge of the grid. */
 
 
   for (dim = 0; dim < GridRank; dim++) {
     if (dim != jet_dim) {
-      JetStartIndex[dim] = max(JetStartIndex[dim], 0);
-      JetEndIndex[dim] = min(JetEndIndex[dim], GridDimension[dim]-1);
+      JetStartIndex[dim] = enzo::max(JetStartIndex[dim], 0);
+      JetEndIndex[dim] = enzo::min(JetEndIndex[dim], GridDimension[dim]-1);
     }
   }
 
@@ -388,7 +388,7 @@ energy_add/BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)];
 
 if (DiskOnGrid == true && ClusterSMBHCalculateGasMass != 0){
   Real AccretionRate = JetMdot*2.0; // in codeunit  *2 because Mdot is Mdot of one jet. There are two jets!
-  int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
   Real ColdGasTemperature = 3.0e4;       //in K--parameter?
   if (ClusterSMBHCalculateGasMass == 4){
   ColdGasTemperature = 3.0e8;       //basically whatever--everything gets accreted

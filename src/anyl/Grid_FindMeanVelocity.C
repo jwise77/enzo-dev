@@ -28,12 +28,12 @@
 /* function prototypes */
 
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 
 
-int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
+Eint grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
 			   FLOAT NewCenter[MAX_DIMENSION], FLOAT &NewCenterWeight,
 			   FLOAT MeanVelocity[MAX_DIMENSION][3],
 			   FLOAT MeanVelocityWeight[MAX_DIMENSION][3])
@@ -44,7 +44,7 @@ int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], Real Sphe
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
   
-  int i, j, k, index, dim;
+  Eint i, j, k, index, dim;
   Real radius2, delx, dely, delz;
   const double Mpc = 3.086e24;
 
@@ -103,7 +103,7 @@ int grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], Real Sphe
 
   if (NumberOfBaryonFields > 0) {
 
-  int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				   Vel3Num, TENum);
 

@@ -25,9 +25,9 @@
  
  
  
-int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
-				   Real Value, int AllProcessors,
-				   int IncludeGhostZones)
+Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero,
+				   Real Value, Eint AllProcessors,
+				   Eint IncludeGhostZones)
 {
  
   /* Return if this grid is not on this processor. */
@@ -38,8 +38,8 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
  
   /* declarations */
  
-  int i, j, k, dim, field, index;
-  int SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
+  Eint i, j, k, dim, field, index;
+  Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
  
   /* If FieldsToZero is ZERO_UNDER_SUBGRID_FIELD, and Subgrid is NULL,
      initialize the under subgrid fields (which is the next unused
@@ -49,7 +49,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
  
 //    printf("ZeroSUS - ZERO_UNDER_SUBGRID_FIELD && Subgrid == NULL\n");
  
-    int size = 1;
+    Eint size = 1;
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       size *= GridDimension[dim];
  
@@ -62,7 +62,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
        enzo::print("ZeroSUS - Unigrid: {}\n", Unigrid);
        enzo::print("ZeroSUS - ProblemType: {}\n", ProblemType);
        enzo::print("ZeroSUS - NumberOfBaryonFields: {}\n", NumberOfBaryonFields);
-       enzo::print("ZeroSUS - Zero field size: {}\n", (int) (size*sizeof(Real)));
+       enzo::print("ZeroSUS - Zero field size: {}\n", (Eint) (size*sizeof(Real)));
        enzo::print("ZeroSUS - CAUTION - allocating bogus BaryonField size = 1\n");
        size = 1;
     }
@@ -91,7 +91,7 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
      within this grid (and check to make sure subgrid is within this grid). */
 
   FLOAT Left, Right;
-  int NumberOfGhostZones;
+  Eint NumberOfGhostZones;
  
   for (dim = 0; dim < GridRank; dim++) {
 
@@ -108,8 +108,8 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
 	nint((Subgrid->GridRightEdge[dim] - GridLeftEdge[dim]) / 
 	     CellWidth[dim][0]) + GridStartIndex[dim] - 1;
 
-      SubgridStart[dim] = max(SubgridStart[dim], GridStartIndex[dim]);
-      SubgridEnd[dim]   = min(SubgridEnd[dim], GridEndIndex[dim]);
+      SubgridStart[dim] = enzo::max(SubgridStart[dim], GridStartIndex[dim]);
+      SubgridEnd[dim]   = enzo::min(SubgridEnd[dim], GridEndIndex[dim]);
 
     } 
     
@@ -133,8 +133,8 @@ int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero,
       SubgridEnd[dim] = nint((Subgrid->GridRightEdge[dim] - Left) / 
 			     CellWidth[dim][0]) - 1;
 
-      SubgridStart[dim] = max(SubgridStart[dim], 0);
-      SubgridEnd[dim]   = min(SubgridEnd[dim], GridDimension[dim]-1);
+      SubgridStart[dim] = enzo::max(SubgridStart[dim], 0);
+      SubgridEnd[dim]   = enzo::min(SubgridEnd[dim], GridDimension[dim]-1);
     }
  
 //    printf("  ZeroSUS: %" ISYM", %" ISYM", %" ISYM"\n", dim, SubgridStart[dim], SubgridEnd[dim]);

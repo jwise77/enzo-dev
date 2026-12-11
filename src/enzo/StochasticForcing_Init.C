@@ -49,15 +49,15 @@
 
 void mt_init(unsigned_int seed);
 
-int StochasticForcing::Init(int my_spectral_rank,
+Eint StochasticForcing::Init(Eint my_spectral_rank,
 			    forcing_type my_spect_profile, 
-			    int *my_alpha, 
+			    Eint *my_alpha, 
 			    Real *domain_length,
 			    Real *my_band_width,
 			    Real *my_intgr_vel,
 		            Real *my_auto_corrl,
 		            Real my_soln_weight,
-                int my_seed)
+                Eint my_seed)
 {
     i1 = i2 = 0;
     j1 = j2 = 0;
@@ -72,7 +72,7 @@ int StochasticForcing::Init(int my_spectral_rank,
 
     /* set physical parameters */
 
-    for (int dim = 0; dim < SpectralRank; dim++) {
+    for (Eint dim = 0; dim < SpectralRank; dim++) {
 	alpha[dim]         = my_alpha[dim];
 	BandWidth[dim]     = (my_band_width[dim] > 0.0) ? my_band_width[dim] : 0.0;
 	IntgrVelocity[dim] = my_intgr_vel[dim];
@@ -117,7 +117,7 @@ int StochasticForcing::Init(int my_spectral_rank,
     
     NumModes = i2 + j2*(i2-i1+1) + k2*(j2-j1+1)*(i2-i1+1);
     
-    mask = new int[NumModes];
+    mask = new Eint[NumModes];
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
 
@@ -125,13 +125,13 @@ int StochasticForcing::Init(int my_spectral_rank,
 
 	/* determine forcing field amplitudes */
 
-	for (int dim = 0; dim < SpectralRank; dim++) {
+	for (Eint dim = 0; dim < SpectralRank; dim++) {
 	    Amplitude[dim] = new Real[NumModes];
 	}
 
 	if (SpectProfile == Peak) {
 
-	    for (int n = 0; n < NumModes; n++)
+	    for (Eint n = 0; n < NumModes; n++)
 		Amplitude[0][n] = 0.0;
 
 	    Amplitude[0][(i2-1)/2] = 1.0;
@@ -143,7 +143,7 @@ int StochasticForcing::Init(int my_spectral_rank,
 
 	} else {
 	    
-	    int i, j, k, n;
+	    Eint i, j, k, n;
 	    Real x1, x2;
 	    Real a, a1 = 1.0, a2 = 1.0;
  
@@ -276,11 +276,11 @@ int StochasticForcing::Init(int my_spectral_rank,
            set flags for modes with amplitude larger than the threshold */
 
 	Real norm = 0.0;
-	for (int n = 0; n < NumModes; n++) norm += 2*Amplitude[0][n]*Amplitude[0][n];
+	for (Eint n = 0; n < NumModes; n++) norm += 2*Amplitude[0][n]*Amplitude[0][n];
 	norm = 1/sqrt(norm);
 
 	NumNonZeroModes = 0;
-	for (int n = 0; n < NumModes; n++) {
+	for (Eint n = 0; n < NumModes; n++) {
 	    Amplitude[0][n] *= norm;
 	    if (Amplitude[0][n] > AmpltThresh) {
 		mask[n] = 1;
@@ -296,7 +296,7 @@ int StochasticForcing::Init(int my_spectral_rank,
 	
 	if (NumNonZeroModes == 0) return FAIL;
 	
-	for (int dim = 0; dim < SpectralRank; dim++) {
+	for (Eint dim = 0; dim < SpectralRank; dim++) {
 
 	    InjectionEven[dim] = new Real[NumModes];
 	    InjectionOdd[dim]  = new Real[NumModes];
@@ -306,7 +306,7 @@ int StochasticForcing::Init(int my_spectral_rank,
 
 //	    if (debug) cout << "Normalization factor[" << dim << "] = " << norm << "\n";
 
-	    for (int n = 0; n < NumModes; n++) {
+	    for (Eint n = 0; n < NumModes; n++) {
 		Amplitude[dim][n] *= norm;
 		InjectionEven[dim][n] = 0.0;
 		InjectionOdd [dim][n] = 0.0;
@@ -329,7 +329,7 @@ int StochasticForcing::Init(int my_spectral_rank,
 
     if (MyProcessorNumber != ROOT_PROCESSOR) {
 	NumNonZeroModes = 0;
-	for (int n = 0; n < NumModes; n++)
+	for (Eint n = 0; n < NumModes; n++)
 	    if (mask[n]) ++NumNonZeroModes;
 	if (debug) 
         enzo::print("Number of non-zero stochastic forcing modes = {}, proc # {}\n", NumNonZeroModes, MyProcessorNumber);
@@ -337,13 +337,13 @@ int StochasticForcing::Init(int my_spectral_rank,
 
     /* allocate memory for the forcing spectrum and set inital random deviates */
 
-    for (int dim = 0; dim < SpectralRank; dim++) {
+    for (Eint dim = 0; dim < SpectralRank; dim++) {
 
 	SpectrumEven[dim] = new Real[NumNonZeroModes];
 	SpectrumOdd[dim]  = new Real[NumNonZeroModes];
 	
 	if (MyProcessorNumber == ROOT_PROCESSOR) {
-	    for (int n = 0, m = 0; n < NumModes; n++) {
+	    for (Eint n = 0, m = 0; n < NumModes; n++) {
 		if (mask[n]) {
 		    SpectrumEven[dim][m] = InjectionEven[dim][n];
 		    SpectrumOdd [dim][m] = InjectionOdd [dim][n];

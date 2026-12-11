@@ -24,7 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int ExternalBoundary::AppendForcingToBaryonFields()
+Eint ExternalBoundary::AppendForcingToBaryonFields()
 {
  
   /* BaryonFields. */

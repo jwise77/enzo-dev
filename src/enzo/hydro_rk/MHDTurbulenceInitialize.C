@@ -29,17 +29,17 @@
 #include "CommunicationUtilities.h"
 
 
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 
-int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, 
-			    HierarchyEntry &TopGrid, TopGridData &MetaData, int SetBaryonFields)
+Eint MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, 
+			    HierarchyEntry &TopGrid, TopGridData &MetaData, Eint SetBaryonFields)
 {
   const char *DensName = "Density";
   const char *TEName   = "TotalEnergy";
@@ -56,12 +56,12 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
   const char *Drive3Name = "DrivingField3";
 
   char  line[MAX_LINE_LENGTH];
-  int level, i;
+  Eint level, i;
 
   /* set default parameters */
 
-  int RefineAtStart   = TRUE;
-  int RandomSeed = 1;
+  Eint RefineAtStart   = TRUE;
+  Eint RandomSeed = 1;
   Real rho_medium=1.0, cs=1.0, mach=1.0, Bnaught=0.0;
 
   /* read input from file */
@@ -158,7 +158,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (int dim = 0; dim < MetaData.TopGridRank; dim++)
+    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	Real(MetaData.TopGridDims[dim]);
   }
@@ -230,7 +230,7 @@ int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr,
   } // end: if (RefineAtStart)
 
   /* set up field names and units */
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = Vel1Name;
   DataLabel[count++] = Vel2Name;

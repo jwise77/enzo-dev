@@ -37,7 +37,7 @@
  Real inlogz[TABLESIZE];
  Real gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
  Real eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
- int nheattab;                /* length of table */
+ Eint nheattab;                /* length of table */
  Real ethmin;                /* minimum internal energy for neutral gas */
  Real mhboltz;               /* hydrogen mass over Boltzmann constant */
 

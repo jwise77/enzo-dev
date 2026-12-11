@@ -42,7 +42,7 @@
 #include "fortran.def"
 #include "flowdefs.h"
 #include "error.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
@@ -54,11 +54,11 @@ void my_exit(int status);
  
 // function prototypes
  
-int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
-                  int EndIndex[], int BufferOffset[], Real *buffer,
-                  inits_type **tempbuffer, int Part, int Npart);
+Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
+                  Eint EndIndex[], Eint BufferOffset[], Real *buffer,
+                  inits_type **tempbuffer, Eint Part, Eint Npart);
  
-int grid::TurbulenceSimulationInitializeGrid(
+Eint grid::TurbulenceSimulationInitializeGrid(
                           Real TurbulenceSimulationInitialDensity,
               Real TurbulenceSimulationInitialDensityPerturbationAmplitude,
                           Real TurbulenceSimulationInitialTemperature,
@@ -71,13 +71,13 @@ int grid::TurbulenceSimulationInitializeGrid(
                           char *TurbulenceSimulationGasEnergyName,
                           char *TurbulenceSimulationVelocityNames[],
                           char *TurbulenceSimulationRandomForcingNames[],
-                          int   TurbulenceSimulationSubgridsAreStatic,
-                          int   TotalRefinement)
+                          Eint   TurbulenceSimulationSubgridsAreStatic,
+                          Eint   TotalRefinement)
 {
  
   /* declarations */
  
-  int dim, i, vel;
+  Eint dim, i, vel;
  
  
   inits_type *tempbuffer = NULL;
@@ -85,9 +85,9 @@ int grid::TurbulenceSimulationInitializeGrid(
   FILE *log_fptr;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
   /*
@@ -114,7 +114,7 @@ int grid::TurbulenceSimulationInitializeGrid(
  
   /* Determine if the data should be loaded in or not. */
  
-  int ReadData = TRUE, Offset[] = {0,0,0};
+  Eint ReadData = TRUE, Offset[] = {0,0,0};
  
   if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
     ReadData = FALSE;
@@ -175,7 +175,7 @@ int grid::TurbulenceSimulationInitializeGrid(
  
   if (NumberOfBaryonFields > 0) {
 
-      int DensNum = -1, GENum = -1, Vel1Num = -1, 
+      Eint DensNum = -1, GENum = -1, Vel1Num = -1, 
                          Vel2Num=-1, Vel3Num=-1, TENum=-1,
                          B1Num=-1, B2Num=-1, B3Num=-1, PhiNum=-1;
       IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, 
@@ -185,7 +185,7 @@ int grid::TurbulenceSimulationInitializeGrid(
  
   /* Determine the size of the fields. */
  
-  int size = 1;
+  Eint size = 1;
  
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
@@ -199,7 +199,7 @@ int grid::TurbulenceSimulationInitializeGrid(
   /* If set, allocate space for RandomForcing fields. */
  
   if (RandomForcing == TRUE && ReadData == TRUE)
-      for (int dim = 0; dim < GridRank; dim++)
+      for (Eint dim = 0; dim < GridRank; dim++)
         if (RandomForcingField[dim] == NULL)
           RandomForcingField[dim] = new Real[size];
  
@@ -244,7 +244,7 @@ int grid::TurbulenceSimulationInitializeGrid(
  
   /* Read the velocity fields. */
    
-  int part=0, npart = 0;
+  Eint part=0, npart = 0;
   if (TurbulenceSimulationVelocityNames[0] != NULL && ReadData)
     for (dim = 0; dim < GridRank; dim++){
   if( strcmp( TurbulenceSimulationVelocityNames[0] , TurbulenceSimulationVelocityNames[1] ) == 0 ){
@@ -350,7 +350,7 @@ int grid::TurbulenceSimulationInitializeGrid(
         }
     }
     if( UseMHDCT == TRUE && TurbulenceSimulationMagneticNames[0] == NULL ){
-      for(int field=0;field<3;field++){
+      for(Eint field=0;field<3;field++){
         MagneticField[field] = new Real[MagneticSize[field]];
         for(i=0;i<MagneticSize[field];i++)
           MagneticField[field][i]=TurbulenceSimulationInitialMagneticField[field];

@@ -32,10 +32,10 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
 
-int MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
+Eint MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
 			  TopGridData *MetaData)
 {
 
@@ -46,9 +46,9 @@ int MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
       !(MetaData->FirstTimestepAfterRestart)) 
     return SUCCESS;
 
-  int level, grid1;
+  Eint level, grid1;
   HierarchyEntry **Grids;
-  int NumberOfGrids;
+  Eint NumberOfGrids;
   
   enzo::print(stdout, "Resetting magnetic fields at the start.\n");
 

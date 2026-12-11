@@ -28,14 +28,14 @@
 
 #include "phys_constants.h"
 
-int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, 
+Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, 
 			  Real aUnits, Real DensityUnits, Real TimeUnits, 
 			  Real aye)
 {
 
   FILE *fptr;
   char line[MAX_LINE_LENGTH];
-  int i, NumberOfTemperatureBins;
+  Eint i, NumberOfTemperatureBins;
   Real TemperatureRange[2];
 
   if ((fptr = fopen(MetalCoolingTable, "r")) == NULL) {
@@ -71,7 +71,7 @@ int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits,
   }
 
   long prev_pos = ftell(fptr);
-  int ixe, itemp, index, nbins;
+  Eint ixe, itemp, index, nbins;
   nbins = CoolData.NumberOfTemperatureBins * CoolData.NumberOfElectronFracBins;
   CoolData.metals = new Real[nbins];
 

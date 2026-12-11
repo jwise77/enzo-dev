@@ -27,14 +27,14 @@
 
 
 
-int grid::FindMaximumBaryonDensity(FLOAT Position[MAX_DIMENSION],
+Eint grid::FindMaximumBaryonDensity(FLOAT Position[MAX_DIMENSION],
 				   Real *MaxDensity)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
   
-  int i, j, k, index;
+  Eint i, j, k, index;
 
   /*
   if (ComovingCoordinates != 1) {  
@@ -50,7 +50,7 @@ int grid::FindMaximumBaryonDensity(FLOAT Position[MAX_DIMENSION],
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				   Vel3Num, TENum);
 

@@ -23,10 +23,10 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
+Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType,
 				  Real rhol, Real rhou,
 				  Real vxl,  Real vxu,
 				  Real vyl,  Real vyu,
@@ -71,7 +71,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
 
   /* create fields */
 
-  int GENum = 0, TENum = 0;
+  Eint GENum = 0, TENum = 0;
 
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
@@ -90,7 +90,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
     FieldType[NumberOfBaryonFields++] = PhiField;
   }
 
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
     H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
   if (MultiSpecies) {
@@ -118,7 +118,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
     return SUCCESS;
   }
 
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -137,12 +137,12 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
   etotu = pu / ((Gamma-1.0)*rhou) + 0.5*v2 + 0.5*B2/rhou;
 
   
-  int igrid;
+  Eint igrid;
   FLOAT x, y, z;
   if (MHD3DProblemType == 0) { // Planar shock
-  for (int k = 0; k < GridDimension[2]; k++) {
-    for (int j = 0; j < GridDimension[1]; j++) {
-      for (int i = 0; i < GridDimension[0]; i++) {
+  for (Eint k = 0; k < GridDimension[2]; k++) {
+    for (Eint j = 0; j < GridDimension[1]; j++) {
+      for (Eint i = 0; i < GridDimension[0]; i++) {
 	/* Compute position */
 	igrid = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
       
@@ -189,9 +189,9 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
 
   if (MHD3DProblemType == 1) { // Uniform Density with a Shear
     Real pres, eintl, h, cs, dpdrho, dpde;
-    for (int k = 0; k < GridDimension[2]; k++) {
-      for (int j = 0; j < GridDimension[1]; j++) {
-	for (int i = 0; i < GridDimension[0]; i++) {
+    for (Eint k = 0; k < GridDimension[2]; k++) {
+      for (Eint j = 0; j < GridDimension[1]; j++) {
+	for (Eint i = 0; i < GridDimension[0]; i++) {
 	  /* Compute position */
 	  igrid = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
 	  
@@ -231,7 +231,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
   /* Rayleigh-Taylor problem with a single-mode (2) or multiple modes
      (3) */
 
-  int i, j, k, index, seed;
+  Eint i, j, k, index, seed;
   Real pres, rho, ramp, dpdrho, dpde, h, cs, vz, eintl = 0.0, eintu = 0.0;
   FLOAT DomainWidth[MAX_DIMENSION];
   //const float delz = 5e-3;  // range in z to apply ramp
@@ -325,9 +325,9 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
     Real *ax = new Real[size];
     Real *ay = new Real[size];
     Real *az = new Real[size];
-    for (int k = 0; k < GridDimension[2]; k++) {
-      for (int j = 0; j < GridDimension[1]; j++) {
-	for (int i = 0; i < GridDimension[0]; i++) {
+    for (Eint k = 0; k < GridDimension[2]; k++) {
+      for (Eint j = 0; j < GridDimension[1]; j++) {
+	for (Eint i = 0; i < GridDimension[0]; i++) {
 	/* Compute position */
 	  igrid =  GRIDINDEX_NOGHOST(i,j,k);
 	  x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - 0.5;
@@ -345,13 +345,13 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType,
     }
 
 
-    for (int k = 1; k < GridDimension[2]-1; k++) {
-      for (int j = 1; j < GridDimension[1]-1; j++) {
-	for (int i = 1; i < GridDimension[0]-1; i++) {
+    for (Eint k = 1; k < GridDimension[2]-1; k++) {
+      for (Eint j = 1; j < GridDimension[1]-1; j++) {
+	for (Eint i = 1; i < GridDimension[0]-1; i++) {
 	  Real rho;
 	  rho = rhol;
 	  Real vx=0.,vy=0.,vz=0.;
-	  int  igridyp1, igridym1, igridzp1, igridzm1;
+	  Eint  igridyp1, igridym1, igridzp1, igridzm1;
 
 	  igrid    = GRIDINDEX_NOGHOST(i,j,k);
 	  igridyp1 = GRIDINDEX_NOGHOST(i,j+1,k);

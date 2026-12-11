@@ -31,17 +31,17 @@
 #include "CommunicationUtilities.h"
 
 
-int CreateFluxes(HierarchyEntry *Grids[],fluxes **SubgridFluxesEstimate[],
-		 int NumberOfGrids,int NumberOfSubgrids[]){
+Eint CreateFluxes(HierarchyEntry *Grids[],fluxes **SubgridFluxesEstimate[],
+		 Eint NumberOfGrids,Eint NumberOfSubgrids[]){
 
 
     /* For each grid, create the subgrid list. */
 
 
     LCAPERF_START("CreateFluxes"); // create subgrid list
-    int grid1, counter,subgrid;
+    Eint grid1, counter,subgrid;
     HierarchyEntry *NextGrid;
-    int RefinementFactors[MAX_DIMENSION];
+    Eint RefinementFactors[MAX_DIMENSION];
 
 
     /* For each grid, compute the number of it's subgrids. */

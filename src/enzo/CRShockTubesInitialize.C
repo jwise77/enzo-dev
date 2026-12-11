@@ -13,19 +13,19 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-int WriteAllData(char *basename, int filenumber,
+Eint WriteAllData(char *basename, Eint filenumber,
 		 HierarchyEntry *TopGrid, TopGridData &MetaData, 
 		 ExternalBoundary *Exterior, FLOAT WriteTime);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr,
+Eint CRShockTubesInitialize(FILE *fptr, FILE *Outfptr,
 			      HierarchyEntry &TopGrid, TopGridData &MetaData) 
 {
   const char *DensName = "Density";
@@ -43,11 +43,11 @@ int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int ret, level, i;
+  Eint ret, level, i;
 
   /* set default parameters */
 
-  int RefineAtStart   = FALSE;
+  Eint RefineAtStart   = FALSE;
   Real  InitialDiscontinuity = 0.5, SecondDiscontinuity = 0.5,
     LeftDensity = 1.0, RightDensity = 1.0, CenterDensity = 1.0, 
     LeftVelocityX = 0.0, RightVelocityX = 0.0, CenterVelocityX = 0.0,
@@ -134,7 +134,7 @@ int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (int dim = 0; dim < MetaData.TopGridRank; dim++)
+    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	Real(MetaData.TopGridDims[dim]);
   }
@@ -202,7 +202,7 @@ int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = Vel1Name;
   DataLabel[count++] = Vel2Name;

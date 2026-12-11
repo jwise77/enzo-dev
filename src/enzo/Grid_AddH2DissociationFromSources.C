@@ -35,13 +35,13 @@
 #define THRESHOLD_DENSITY_DB36 1e14
 #define THRESHOLD_DENSITY_DB37 5e14
 #define sigma_unit  2.08854e-4  //convert Msolar pc^-2 -> cm^-2
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	       Real *VelocityUnits, FLOAT Time);
 static double CalculateH2IICrossSection(Real Energy);
 static double CalculateIRCrossSection(Real Energy);
 static double JeansLength(Real T, Real dens, Real density_units);
-int grid::AddH2DissociationFromSources(Star *AllStars)
+Eint grid::AddH2DissociationFromSources(Star *AllStars)
 {
 
   Star *cstar;
@@ -49,10 +49,10 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
   FLOAT *ddr2[MAX_DIMENSION];
   double Luminosity[MAX_ENERGY_BINS];
   Real energies[MAX_ENERGY_BINS], kdiss_r2;
-  int dim, i, j, k, index, nbins;
-  int ActiveDims[MAX_DIMENSION];
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint dim, i, j, k, index, nbins;
+  Eint ActiveDims[MAX_DIMENSION];
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
 
   double l_char = 0.0, N_H2 = 0.0;
@@ -81,8 +81,8 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 
   /* Get photo-ionization fields */
 
-  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  int gammaNum;
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint gammaNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, 
 				  kdissH2INum, kphHMNum, kdissH2IINum);
 
@@ -134,7 +134,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
       if (PhotonTime < RS->CreationTime && 
 	  PhotonTime > RS->CreationTime + RS->LifeTime)
 	continue;
-       for(int ebin = 0; ebin < RS->EnergyBins; ebin++) {
+       for(Eint ebin = 0; ebin < RS->EnergyBins; ebin++) {
 	Real IRSED = 0.0, LWSED = 0.0;
 	double LWLuminosity = 0.0, IRLuminosity = 0.0, H2IILuminosity = 0.0;
 	double HMSigma = 0.0, H2IISigma = 0.0;
@@ -166,7 +166,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	    ddr2[dim][i] = 
 	      fabs(CellLeftEdge[dim][index] + 0.5*CellWidth[dim][0] - 
 		   RS->Position[dim]);
-	    ddr2[dim][i] = min(ddr2[dim][i], DomainWidth[dim]-ddr2[dim][i]);
+	    ddr2[dim][i] = enzo::min(ddr2[dim][i], DomainWidth[dim]-ddr2[dim][i]);
 	    ddr2[dim][i] = ddr2[dim][i] * ddr2[dim][i];
 	  }
 
@@ -176,7 +176,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	double shield = 1.0, b = 0.0, b5 = 0.0, XN = 0.0;
 	double H2mass = mh*2.0, alpha = 1.1;
 	double kph_hm = 0.0, kdiss_H2II = 0.0;
-	int TemperatureField = 0;
+	Eint TemperatureField = 0;
 	/* Pre-compute some quantities to speed things up */
 	TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
 	kdiss_r2 = (Real) (LWLuminosity * H2ISigma / (4.0 * pi));
@@ -264,7 +264,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	  ddr2[dim][i] = 
 	    fabs(CellLeftEdge[dim][index] + 0.5*CellWidth[dim][0] -
 		 cstar->pos[dim]);
-	  ddr2[dim][i] = min(ddr2[dim][i], DomainWidth[dim]-ddr2[dim][i]);
+	  ddr2[dim][i] = enzo::min(ddr2[dim][i], DomainWidth[dim]-ddr2[dim][i]);
 	  ddr2[dim][i] = ddr2[dim][i] * ddr2[dim][i];
 	}
 
@@ -299,7 +299,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
       if (PhotonTime < RS->CreationTime && 
 	  PhotonTime > RS->CreationTime + RS->LifeTime)
 	continue;
-      for(int ebin = 0; ebin < RS->EnergyBins; ebin++) {
+      for(Eint ebin = 0; ebin < RS->EnergyBins; ebin++) {
 	Real IRSED = 0.0, LWSED = 0.0;
 	double LWLuminosity = 0.0, IRLuminosity = 0.0, H2IILuminosity = 0.0;
 	double HMSigma = 0.0, H2IISigma = 0.0;
@@ -331,7 +331,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	    ddr2[dim][i] = 
 	      fabs(CellLeftEdge[dim][index] + 0.5*CellWidth[dim][0] - 
 		   RS->Position[dim]);
-	    ddr2[dim][i] = min(ddr2[dim][i], DomainWidth[dim]-ddr2[dim][i]);
+	    ddr2[dim][i] = enzo::min(ddr2[dim][i], DomainWidth[dim]-ddr2[dim][i]);
 	    ddr2[dim][i] = ddr2[dim][i] * ddr2[dim][i];
 	  }
 
@@ -339,7 +339,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars)
 	double shield = 1.0, b = 0.0, b5 = 0.0, XN = 0.0;
 	double H2mass = mh*2.0, alpha = 1.1;
 	double kph_hm = 0.0, kdiss_H2II = 0.0;
-	int TemperatureField = 0;
+	Eint TemperatureField = 0;
 	/* Pre-compute some quantities to speed things up */
 	TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
 	kdiss_r2 = (Real) (LWLuminosity * H2ISigma / (4.0 * pi));

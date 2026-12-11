@@ -39,7 +39,7 @@ EXTERN Eint32 KeepTransMessageMaxIndex;
 
 #ifdef UNUSED
 struct MyRequest {
-  int nbuffer;
+  Eint nbuffer;
   Eint32 buffer[MAX_PH_REQUESTS];
   MPI_Request requests[MAX_PH_REQUESTS];
 };

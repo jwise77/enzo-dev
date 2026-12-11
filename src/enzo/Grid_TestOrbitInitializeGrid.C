@@ -25,19 +25,19 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::TestOrbitInitializeGrid(int NumberOfTestParticles,
+Eint grid::TestOrbitInitializeGrid(Eint NumberOfTestParticles,
 				  FLOAT TestRadius,
 				  Real CentralMass,
 				  Real TestMass,
-				  int UseBaryons)
+				  Eint UseBaryons)
 {
   /* declarations */
 
-  int dim, i;
+  Eint dim, i;
 
   NumberOfParticles = NumberOfTestParticles + 1;
 

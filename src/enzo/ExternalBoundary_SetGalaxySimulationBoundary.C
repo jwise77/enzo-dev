@@ -26,55 +26,55 @@
 
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT time);
  
 // Set the Left BoundaryValue of the chosen wave direction (set by
 //  GalaxySimulationRPSWindSpeed) to the appropriate inflow boundary condition.
  
-int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
+Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 {
 	if( 0 == GalaxySimulationRPSWind ) return SUCCESS;
 
   /* declarations */
 
-  int i, j, dim, index;
-  int NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  Eint i, j, dim, index;
+  Eint NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
   Real deltime, distance, pos[MAX_DIMENSION];
  
   /* Compute size of entire mesh. */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < BoundaryRank; dim++)
     size = size*BoundaryDimension[dim];
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					 Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
-  int DeNum = FindField(ElectronDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int HINum = FindField(HIDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int HIINum = FindField(HIIDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int HeINum = FindField(HeIDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int HeIINum = FindField(HeIIDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int HeIIINum = FindField(HeIIIDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int HMNum = FindField(HMDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int H2INum = FindField(H2IDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int H2IINum = FindField(H2IIDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int DINum = FindField(DIDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int DIINum = FindField(DIIDensity,BoundaryFieldType,NumberOfBaryonFields);
-  int HDINum = FindField(HDIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint DeNum = FindField(ElectronDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint HINum = FindField(HIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint HIINum = FindField(HIIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint HeINum = FindField(HeIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint HeIINum = FindField(HeIIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint HeIIINum = FindField(HeIIIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint HMNum = FindField(HMDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint H2INum = FindField(H2IDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint H2IINum = FindField(H2IIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint DINum = FindField(DIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint DIINum = FindField(DIIDensity,BoundaryFieldType,NumberOfBaryonFields);
+  Eint HDINum = FindField(HDIDensity,BoundaryFieldType,NumberOfBaryonFields);
 
 	/* Determine if we're using metallicity (as a color field) */
-	int MetalNum = FindField(Metallicity,BoundaryFieldType,NumberOfBaryonFields);
-	int UseMetallicityField = (MetalNum == -1) ? 0 : 1;
+	Eint MetalNum = FindField(Metallicity,BoundaryFieldType,NumberOfBaryonFields);
+	Eint UseMetallicityField = (MetalNum == -1) ? 0 : 1;
 		
   /* set the appropriate BoundaryValues on the left side */
  
@@ -83,20 +83,20 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
  
       /* If the BoundaryValue fields are missing, create them. */
  
-      for (int field = 0; field < NumberOfBaryonFields; field++)
+      for (Eint field = 0; field < NumberOfBaryonFields; field++)
 	if (BoundaryValue[field][dim][0] == NULL)
 	  BoundaryValue[field][dim][0] =
 	    new Real[size/BoundaryDimension[dim]];
  
       /* Compute quantities needed for boundary face loop (below). */
  
-      int dim1, dim2;
+      Eint dim1, dim2;
       dim1 = (dim == 0) ? 1 : 0;
       dim2 = dim1 + 1;
       dim2 = (dim2 == dim) ? dim2+1 : dim2;
       for (i = 0; i < 3; i++) {
-	NumberOfZones[i] = max(BoundaryDimension[i] - 2*NumberOfGhostZones,1);
-	Offset[i]        = min(NumberOfGhostZones, BoundaryDimension[i]) - 1;
+	NumberOfZones[i] = enzo::max(BoundaryDimension[i] - 2*NumberOfGhostZones,1);
+	Offset[i]        = enzo::min(NumberOfGhostZones, BoundaryDimension[i]) - 1;
       }
       pos[dim] = 0.0;
  
@@ -110,7 +110,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 	  index = j*BoundaryDimension[dim1] + i;
 
 		// update bndry type (needed for restart runs)
-		for( int field = 0 ; field < NumberOfBaryonFields; ++field ){
+		for( Eint field = 0 ; field < NumberOfBaryonFields; ++field ){
 			BoundaryType[field][dim][0][index] = inflow;  // left bnd
 			BoundaryType[field][dim][1][index] = outflow; // right bnd
 		}
@@ -138,7 +138,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 
 	  /* Find the difference between the current time and the time at
 	     which the wave will reach this point. */
-		static int hasNotArrived = 1;
+		static Eint hasNotArrived = 1;
 		if( hasNotArrived ) 
 			deltime = time - distance/GalaxySimulationRPSWindShockSpeed - GalaxySimulationRPSWindDelay;
 		else
@@ -193,7 +193,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 	
 			static double *ICMDensityTable, *ICMTotalEnergyTable, *ICMVelocityXTable, 
 				*ICMVelocityYTable, *ICMVelocityZTable, *ICMTimeTable;	
-			static int loadTable = 1,ICMTableSize=0; // only when processor revs up
+			static Eint loadTable = 1,ICMTableSize=0; // only when processor revs up
 			if( loadTable ){
 	
 				/* Find units */
@@ -205,7 +205,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 				char filename[] = "ICMinflow_data.in"; char line[MAX_LINE_LENGTH]; FILE *fptr;
 				if ((fptr = fopen(filename, "r")) == NULL) ENZO_FAIL("Erroring opening ICMinflow_data.in");
 
-				int f_index = 0;
+				Eint f_index = 0;
 				while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
 					if (line[0] == 'N') {
 						(enzo::read_param(line, "NumberOfSteps", ICMTableSize));
@@ -270,7 +270,7 @@ int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 				/* interpolate w/ lookup table */
 
 				Real t_ratio;
-				int i1,i2=-1;
+				Eint i1,i2=-1;
 				
 				// find times that bracket what we want
 				while( ++i2 < ICMTableSize ) if( deltime < ICMTimeTable[i2] ) break;

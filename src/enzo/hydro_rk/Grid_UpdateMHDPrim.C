@@ -25,18 +25,18 @@
 #include "Grid.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
+Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0,
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0,
     B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
@@ -47,7 +47,7 @@ int grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
       ENZO_FAIL("Cannot Find Cosmic Rays");
   }
 
-  int i, j, k, n, dim, igrid, field, size, activesize;
+  Eint i, j, k, n, dim, igrid, field, size, activesize;
   for (dim = 0, size = 1; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
@@ -75,7 +75,7 @@ int grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
   this->ReturnOldHydroRKPointers(OldPrim, false);
 
   //##### Want to mix species and colors for renormalization?  Normally you don't
-  int NSpecies_renorm;
+  Eint NSpecies_renorm;
   if (MixSpeciesAndColors) 
     NSpecies_renorm = NSpecies+NColor;
   else if (NoMultiSpeciesButColors) {
@@ -114,7 +114,7 @@ int grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
           igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
           for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++, igrid++) {
-            Prim[field][igrid] = min(1.0, max((Prim[field][igrid]/D[n]), SmallX));
+            Prim[field][igrid] = enzo::min(1.0, enzo::max((Prim[field][igrid]/D[n]), SmallX));
             sum[n] += Prim[field][igrid];
           }
         }
@@ -200,7 +200,7 @@ int grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
 	if (D_new < 0 || isnan(D_new)) {
 
 	  enzo::print("UpdateMHDPrim: rho <0 at {} {} {}: rho_old={:f}, rho={:f}, rho_new={:f}, dU[iD]={:f}\n", i, j, k, rho_old, rho, D_new, dU[iD][n]);
-	  D_new = max(rho, SmallRho);
+	  D_new = enzo::max(rho, SmallRho);
 	  enzo::print("UpdateMHDPrim: use rho: {:f}\n", D_new);
 	  //	  D_new = rho;
 
@@ -268,7 +268,7 @@ int grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
 	      eint1 > 0.5*eint) {
 	    eint = eint1;
 	  }
-	  eint = max(eint, emin);
+	  eint = enzo::max(eint, emin);
 	  BaryonField[GENum][igrid] = eint;
 	  BaryonField[TENum][igrid] = eint + 0.5*v2 + 0.5*B2/D_new;
 

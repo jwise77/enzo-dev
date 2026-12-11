@@ -23,7 +23,7 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 Real gasdev();
@@ -33,10 +33,10 @@ double BESSI1(double X);
 double BESSK0(double X);
 double BESSK1(double X);
 
-static int CollapseTestParticleCount = 0;
+static Eint CollapseTestParticleCount = 0;
 
 
-int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
+Eint grid::GalaxyDiskInitializeGrid(Eint NumberOfHalos,
 				   FLOAT HaloRadius[MAX_SPHERES],
 				   FLOAT HaloCoreRadius[MAX_SPHERES],
 				   Real HaloDensity[MAX_SPHERES],
@@ -52,22 +52,22 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 				   Real DiskTemperature[MAX_SPHERES],
 				   Real DiskMassFraction[MAX_SPHERES],
 				   Real DiskFlaringParameter[MAX_SPHERES],
-				   int   GalaxyType[MAX_SPHERES],
-				   int   UseParticles, int UseGas,
+				   Eint   GalaxyType[MAX_SPHERES],
+				   Eint   UseParticles, Eint UseGas,
 				   Real UniformVelocity[MAX_DIMENSION],
-				   Real MediumTemperature, Real MediumDensity, int level)
+				   Real MediumTemperature, Real MediumDensity, Eint level)
 {
   /* declarations */
 
-  int dim, i, j, k, m, sphere;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint dim, i, j, k, m, sphere;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
       HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
   /* create fields */
 
   NumberOfBaryonFields = 0;
-  int ivel = 0;
-  int phip_num = 0;
+  Eint ivel = 0;
+  Eint phip_num = 0;
   if (UseGas) {
     FieldType[NumberOfBaryonFields++] = Density;
     ivel = NumberOfBaryonFields;
@@ -145,7 +145,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 
   double g_c = 0, dx = c/1000.0;
   double xi;
-  for (int i = 0; i < 1000; i++) {
+  for (Eint i = 0; i < 1000; i++) {
     xi = (i+0.5)*dx;
     g_c += sqrt(log(1.0+xi) - xi/(1.0+xi))*pow(xi,1.5)/pow(1.0+xi,2);
   }
@@ -157,7 +157,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
   double dpdr = 0, dpdr_old;
   double r_vir = 0;
   double mean_overdensity;
-  int i_vir = 0;
+  Eint i_vir = 0;
   sphere = 0;
   m200   = 0;
   //NFWPressure[0] = MediumDensity * DensityUnits * kboltz * MediumTemperature / (mu * mh);
@@ -207,14 +207,14 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 
   /* Renormalize velocity using virial relation */
   double Ek = 0.0;
-  for (int i = 1; i < NFW_POINTS; i++) {
+  for (Eint i = 1; i < NFW_POINTS; i++) {
     Ek += 2.0*M_PI*NFWDensity[i]*pow(NFWSigma[i],2)*pow(NFWRadius[i],2)*
       (NFWRadius[i-1]-NFWRadius[i])*pow(LengthUnits,3);
   }
   
   double vfac = sqrt(0.5*GravConst*NFWMass[0]*NFWMass[0]*f_c/r_vir/Ek);
   //double vfac = sqrt(GravConst*m200*SolarMass/r_vir)/NFWSigma[0];
-  for (int i = 0; i < NFW_POINTS; i++) {
+  for (Eint i = 0; i < NFW_POINTS; i++) {
     NFWSigma[i] *= vfac;
   }
   double T_vir = 0.5*mh/kboltz*GravConst*m200*SolarMass/r_vir; 
@@ -231,9 +231,9 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
 
-  int SetupLoopCount, npart = 0;
-  int UseBH = 0; //= (level == 0) ? 1 : 0;
-  for (SetupLoopCount = 0; SetupLoopCount < 1+min(UseParticles+UseBH, 1);
+  Eint SetupLoopCount, npart = 0;
+  Eint UseBH = 0; //= (level == 0) ? 1 : 0;
+  for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(UseParticles+UseBH, 1);
        SetupLoopCount++) {
 
     /* Set densities */
@@ -276,7 +276,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
     
     Real density, Velocity[MAX_DIMENSION], temperature, sigma;
     FLOAT r, x, y = 0, z = 0;
-    int n = 0;
+    Eint n = 0;
     Real f_b = 1.0/10.0;
     Real RotVelocity[3] = {0.0, 0.0, 0.0};
     FLOAT xpos, ypos, zpos, cosphi, sinphi, sintheta;
@@ -321,7 +321,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 			*(BESSI0(yd)*BESSK0(yd)-BESSI1(yd)*BESSK1(yd)));
 	vpress = sqrt(2*R*(R+(F-1)*R_D)/(R_D*(R+F*R_D)))*c_s;
 	vdm =  sqrt(GravConst*NFWMass[i]/R) ;
-	Vrot = max(vdm + vphidisk - vpress,0); // do not go below 0
+	Vrot = enzo::max(vdm + vphidisk - vpress,0); // do not go below 0
 	Omega = Vrot/2/M_PI/R;
 	ToomreQ = c_s*Omega/SigmaR/GravConst;
 	enzo::print(fptr, "{} {}\t {:g}   \t {:g}\t  {:g}\t  {:g}\t  {:g}\t       {:g}\t  {:g}\t   {:g}\t {:g} \t {:g}\n", i, enzo::full_prec(R/kpc_cm), SigmaR/SolarMass*pc_cm*pc_cm, rhoc/Mu/mh, Mdr/SolarMass, (NFWMass[i]+Mdr)/SolarMass, hr/pc_cm, Vrot/1e5, vdm/1e5, vphidisk/1e5, -vpress/1e5, ToomreQ);
@@ -354,7 +354,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 	    r = sqrt(pow(fabs(x-HaloPosition[sphere][0]), 2) +
 		     pow(fabs(y-HaloPosition[sphere][1]), 2) +
 		     pow(fabs(z-HaloPosition[sphere][2]), 2) );
-	    r = max(r, 0.1*CellWidth[0][0]);
+	    r = enzo::max(r, 0.1*CellWidth[0][0]);
 	    
 	    if (r < HaloRadius[sphere]) {
 	      xpos = x-HaloPosition[sphere][0];
@@ -598,7 +598,7 @@ int grid::GalaxyDiskInitializeGrid(int NumberOfHalos,
 	      r = sqrt(pow(fabs(x-HaloPosition[sphere][0]), 2) +
 		       pow(fabs(y-HaloPosition[sphere][1]), 2) +
 		       pow(fabs(z-HaloPosition[sphere][2]), 2) );
-	      r = max(r, 0.1*CellWidth[0][0]);
+	      r = enzo::max(r, 0.1*CellWidth[0][0]);
 
 	      if (i >= GridStartIndex[0] && i <= GridEndIndex[0] &&
 		  j >= GridStartIndex[1] && j <= GridEndIndex[1] &&

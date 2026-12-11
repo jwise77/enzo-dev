@@ -28,13 +28,13 @@
 
 
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
 	     Real *TemperatureUnits, Real *TimeUnits, 
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RHIonizationClumpInitializeGrid(int NumChemicals, 
+Eint grid::RHIonizationClumpInitializeGrid(Eint NumChemicals, 
 					  Real NumDensityIn, 
 					  Real NumDensityOut, 
 					  Real VxConst, 
@@ -51,14 +51,14 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
 					  Real ClumpCenterY,
 					  Real ClumpCenterZ,
 					  Real ClumpRadius,
-					  int   local)
+					  Eint   local)
 {
 #ifdef TRANSFER
 //   if (debug)
 //     fprintf(stdout,"Entering grid::RHIonizationClumpInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -68,7 +68,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
 
 
   // create necessary baryon fields
-  int RhoNum = 0, TENum = 0, IENum = 0, V0Num = 0, V1Num = 0, V2Num = 0,
+  Eint RhoNum = 0, TENum = 0, IENum = 0, V0Num = 0, V1Num = 0, V2Num = 0,
     EgNum = 0, DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0,
     HeIIINum = 0, kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, gammaNum = 0,
     kdissH2INum = 0;
@@ -126,8 +126,8 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
   }
 
   // compute size of fields
-  int size = 1;
-  for (int dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
+  Eint size = 1;
+  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
  
   // allocate fields
   if (NewData == TRUE) {
@@ -135,7 +135,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
  
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
-    int i, j, k;
+    Eint i, j, k;
     Real TEConstIn = (IEConstIn + 0.5*(VxConst*VxConst + 
 					VyConst*VyConst + 
 					VzConst*VzConst));
@@ -188,7 +188,7 @@ int grid::RHIonizationClumpInitializeGrid(int NumChemicals,
     Real dx0 = (gridx0r-gridx0l)/(GridEndIndex[0]-GridStartIndex[0]+1);
     Real dx1 = (gridx1r-gridx1l)/(GridEndIndex[1]-GridStartIndex[1]+1);
     Real dx2 = (gridx2r-gridx2l)/(GridEndIndex[2]-GridStartIndex[2]+1);
-    int idx, l;
+    Eint idx, l;
     Real x0l, x0r, x1l, x1r, x2l, x2r, Vin, Vout;
     Real d[8];
     for (k=0; k<GridDimension[2]; k++) {

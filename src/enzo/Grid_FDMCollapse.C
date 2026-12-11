@@ -30,31 +30,31 @@
 #define NR 1000
 
 /********************* PROTOTYPES *********************/
-int ReadFile(const char *name, int Rank, int Dims[], int StartIndex[],
-       int EndIndex[], int BufferOffset[], Real *buffer,
-       inits_type **tempbuffer, int Part, int Npart);
+Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
+       Eint EndIndex[], Eint BufferOffset[], Real *buffer,
+       inits_type **tempbuffer, Eint Part, Eint Npart);
  
-int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
-    int EndIndex[], int BufferOffset[], int *buffer,
-    int **tempbuffer, int Part, int Npart);
+Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
+    Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
+    Eint **tempbuffer, Eint Part, Eint Npart);
 
-void ReadAttribute(hid_t dset_id, int *Attribute, char *AttributeName, FILE *log_fptr, int io_log);
-int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
+void ReadAttribute(hid_t dset_id, Eint *Attribute, char *AttributeName, FILE *log_fptr, Eint io_log);
+Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 /*******************************************************/
 #define READFILE ReadFile
 
-int grid::FDMCollapseInitializeGrid(int UseParticles, Real ParticleMeanDensity)
+Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity)
 {
   /* declarations */
 
-  int dim, i, size;
-  int RePsiNum, ImPsiNum, FDMDensNum;
+  Eint dim, i, size;
+  Eint RePsiNum, ImPsiNum, FDMDensNum;
 
   /* create fields */
 
@@ -96,11 +96,11 @@ int grid::FDMCollapseInitializeGrid(int UseParticles, Real ParticleMeanDensity)
  
   for (dim = 0; dim < GridRank; dim++)
         size *= GridDimension[dim];
-  int Offset[] = {0,0,0};
+  Eint Offset[] = {0,0,0};
   inits_type *tempbuffer = NULL;
   
 // Allocate Fields
-  for (int field = 0; field < NumberOfBaryonFields; field++)
+  for (Eint field = 0; field < NumberOfBaryonFields; field++)
     BaryonField[field] = new Real[size];
 
 if(FDMCollapseAbsorbingBoundary){
@@ -128,9 +128,9 @@ if(FDMCollapseAbsorbingBoundary){
  // }
 
   // If use particle, initial particles according to the FDM values and turn off QuantumPressure
-  int CollapseTestParticleCount = 0;
-  int SetupLoopCount, npart = 0;
-  int ParticleCount = 0;
+  Eint CollapseTestParticleCount = 0;
+  Eint SetupLoopCount, npart = 0;
+  Eint ParticleCount = 0;
   double cluster_size = kpc_cm/LengthUnits;
 
   if (UseParticles > 0){
@@ -143,7 +143,7 @@ if(FDMCollapseAbsorbingBoundary){
 
 
       enzo::print(stderr, "initialize particles \n");
-    for (SetupLoopCount = 0; SetupLoopCount < 1+min(UseParticles, 1); SetupLoopCount++) {
+    for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(UseParticles, 1); SetupLoopCount++) {
      if (SetupLoopCount > 0) {
       /* If particles already exist (coarse particles), then delete. */
         if (NumberOfParticles > 0) this->DeleteParticles();

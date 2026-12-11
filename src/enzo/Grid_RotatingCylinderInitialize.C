@@ -26,9 +26,9 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
+Eint grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 					 FLOAT RotatingCylinderCenterPosition[MAX_DIMENSION],
 					 Real RotatingCylinderLambda,
 					 Real RotatingCylinderOverdensity)
@@ -50,13 +50,13 @@ int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 
   /* declarations */
  
-  int cellindex;
+  Eint cellindex;
 
   FLOAT x, y, z, radius, zdist;
 
   Real sintheta, costheta, omega;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
@@ -68,7 +68,7 @@ int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 
   /* set fields in the cylinder region */
  
-  int i, j, k;
+  Eint i, j, k;
   Real outside_rho = 0.0, outside_TE = 0.0, outside_GE = 0.0;
 
   outside_rho =  BaryonField[DensNum][0];

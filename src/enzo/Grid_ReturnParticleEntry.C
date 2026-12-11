@@ -23,18 +23,18 @@
 #include "Grid.h"
 
 
-int grid::ReturnParticleEntry(ParticleEntry *List)
+Eint grid::ReturnParticleEntry(ParticleEntry *List)
 {
 
-  for (int i = 0; i < NumberOfParticles; i++) {
+  for (Eint i = 0; i < NumberOfParticles; i++) {
     List->Number = ParticleNumber[i];
     List->Type = ParticleType[i];
     List->Mass = ParticleMass[i]*pow(CellWidth[0][0],3);
-    for (int dim = 0; dim < GridRank; dim++) {
+    for (Eint dim = 0; dim < GridRank; dim++) {
       List->Position[dim] = ParticlePosition[dim][i];
       List->Velocity[dim] = ParticleVelocity[dim][i];
     }
-    for (int n = 0; n < NumberOfParticleAttributes; n++) 
+    for (Eint n = 0; n < NumberOfParticleAttributes; n++) 
       List->Attribute[n] = ParticleAttribute[n][i];
     List++;
   }
@@ -43,15 +43,15 @@ int grid::ReturnParticleEntry(ParticleEntry *List)
 
 }
 
-void grid::RemoveMergedParticles(ParticleEntry *List, const int &Size, int *Flag)
+void grid::RemoveMergedParticles(ParticleEntry *List, const Eint &Size, Eint *Flag)
 {
 
-  for (int i = 0; i < NumberOfParticles; i++) {
+  for (Eint i = 0; i < NumberOfParticles; i++) {
 
     /* for every particle, check the global list whether it will be merged */
 
-    int id = ParticleNumber[i];
-    for (int j = 0; j < Size; j++) {
+    Eint id = ParticleNumber[i];
+    for (Eint j = 0; j < Size; j++) {
       if (id == List[j].Number) {
 	if (Flag[j] >= 0) {
 	  if (ParticleType[i] ==  PARTICLE_TYPE_MUST_REFINE) 

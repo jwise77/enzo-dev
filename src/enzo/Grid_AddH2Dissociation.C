@@ -24,7 +24,7 @@
 #include "CosmologyParameters.h"
 #include "Star.h"
 
-int grid::AddH2Dissociation(Star *AllStars, int NumberOfSources)
+Eint grid::AddH2Dissociation(Star *AllStars, Eint NumberOfSources)
 {
 
   /* If we're merging rays, we already have a binary tree of the

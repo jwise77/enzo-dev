@@ -25,19 +25,19 @@
 #include "CosmologyParameters.h"
  
 /* function prototypes */
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int InitializeCloudyCooling(FLOAT Time);
-int InitializeLymanWernerTable();
-int InitializeHM12Photorates();
-int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, 
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint InitializeCloudyCooling(FLOAT Time);
+Eint InitializeLymanWernerTable();
+Eint InitializeHM12Photorates();
+Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, 
 			  Real aUnits, Real DensityUnits, Real TimeUnits, 
 			  Real aye);
 extern "C" void FORTRAN_NAME(calc_rates)(
-     int *nratec, Real *aye, Real *temstart, Real *temend, Real *alpha0,
-     Real *f3, int *iradtype, int *casebrates, int *threebody,
+     Eint *nratec, Real *aye, Real *temstart, Real *temend, Real *alpha0,
+     Real *f3, Eint *iradtype, Eint *casebrates, Eint *threebody,
      Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
      Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa,
      Real *ciHeISa, Real *ciHeIIa, Real *reHIIa, Real *reHeII1a,
@@ -55,15 +55,15 @@ extern "C" void FORTRAN_NAME(calc_rates)(
      Real *k24, Real *k25, Real *k26, Real *k27, Real *k28, Real *k29,
         Real *k30, Real *k31,
      Real *k50, Real *k51, Real *k52, Real *k53, Real *k54, Real *k55,
-        Real *k56, int *ndratec, Real *dtemstart, Real *dtemend, Real *h2dusta, 
-     Real *ncrca, Real *ncrd1a, Real *ncrd2a, int *ioutput);
+        Real *k56, Eint *ndratec, Real *dtemstart, Real *dtemend, Real *h2dusta, 
+     Real *ncrca, Real *ncrd1a, Real *ncrd2a, Eint *ioutput);
 
 
 // character strings
 EXTERN char outfilename[];
 
  
-int InitializeRateData(FLOAT Time)
+Eint InitializeRateData(FLOAT Time)
 {
  
   /* Declarations. */
@@ -181,7 +181,7 @@ int InitializeRateData(FLOAT Time)
  
   }
   Real afloat = Real(a);
-  int ioutput = (( MyProcessorNumber == ROOT_PROCESSOR ) ? 1 : 0);
+  Eint ioutput = (( MyProcessorNumber == ROOT_PROCESSOR ) ? 1 : 0);
  
   /* Call FORTRAN routine to do the hard work. */
  

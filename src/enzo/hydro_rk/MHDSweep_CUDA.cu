@@ -63,50 +63,50 @@
 
 // forward declarations
 __global__ void ComputeInternalEnergy_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot,
-                                              Real *Eneint, Real *Bx, Real *By, Real *Bz, int size);
+                                              Real *Eneint, Real *Bx, Real *By, Real *Bz, Eint size);
 __global__ void MHDSweepX_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot,
 	    		               Real *Eneint, Real *Bx, Real *By, Real *Bz, Real *Phi,
 				       Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				       Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz,
-				       Real *FluxPhi, Real C_h, Real Gamma, int size, Real cTheta_Limiter);
+				       Real *FluxPhi, Real C_h, Real Gamma, Eint size, Real cTheta_Limiter);
 __global__ void MHDSweepY_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot,
 	    		               Real *Eneint, Real *Bx, Real *By, Real *Bz, Real *Phi,
 				       Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				       Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz,
 				       Real *FluxPhi, Real C_h, Real Gamma, 
-				       int size, int dim0, int dim1, int dim2, Real cTheta_Limiter);
+				       Eint size, Eint dim0, Eint dim1, Eint dim2, Real cTheta_Limiter);
 __global__ void MHDSweepZ_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot,
 	    		               Real *Eneint, Real *Bx, Real *By, Real *Bz, Real *Phi,
 				       Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				       Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz,
 				       Real *FluxPhi, Real C_h, Real Gamma,
-				       int size, int dim0, int dim1, int dim2, Real cTheta_Limiter);
+				       Eint size, Eint dim0, Eint dim1, Eint dim2, Real cTheta_Limiter);
 __global__ void MHDComputedUx_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				           Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz, Real *FluxPhi, 
 					   Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3,
 				           Real *dUTau, Real *dUBx, Real *dUBy, Real *dUBz, Real *dUPhi, 
-					   Real dtdx, int size);
+					   Real dtdx, Eint size);
 __global__ void MHDComputedUy_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				           Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz, Real *FluxPhi, 
 					   Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3,
 				           Real *dUTau, Real *dUBx, Real *dUBy, Real *dUBz, Real *dUPhi, 
-					   Real dtdx, int size, int dim0, int dim1, int dim2);
+					   Real dtdx, Eint size, Eint dim0, Eint dim1, Eint dim2);
 __global__ void MHDComputedUz_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				           Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz, Real *FluxPhi, 
 					   Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3,
 				           Real *dUTau, Real *dUBx, Real *dUBy, Real *dUBz, Real *dUPhi, 
-					   Real dtdx, int size, int dim0, int dim1, int dim2);
+					   Real dtdx, Eint size, Eint dim0, Eint dim1, Eint dim2);
 __global__ void MHDUpdatePrim_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz,
 	  			           Real *Etot, Real *Bx, Real *By, Real *Bz, Real *Phi, 
 					   Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3,
 				           Real *dUTau, Real *dUBx, Real *dUBy, Real *dUBz, Real *dUPhi, 
-					   Real dt, Real C_h, Real C_p, int size);
+					   Real dt, Real C_h, Real C_p, Eint size);
 
-__device__ void LLF_PLM_MHD_CUDA3(Real *Prim, Real *Flux, const int &tx, 
+__device__ void LLF_PLM_MHD_CUDA3(Real *Prim, Real *Flux, const Eint &tx, 
 				  const Real &C_h, const Real &cGamma, const Real &cTheta_Limiter);
 __device__ void plm_point(const Real &vm1, const Real &v, const Real &vp1, Real &vl_plm, const Real &cTheta_Limiter);
 __device__ void EOS(Real &p, Real &rho, Real &e, Real &cs, 
-		    const Real &cGamma, const int &eostype, const int &mode);
+		    const Real &cGamma, const Eint &eostype, const Eint &mode);
 __device__ Real minmod_mhd(const Real &a, const Real &b, const Real &c);
 __device__ Real Max_mhd(const Real &a, const Real &b, const Real &c);
 __device__ Real Min_mhd(const Real &a, const Real &b, const Real &c);
@@ -128,13 +128,13 @@ double ReturnWallTime();
 /
 *******************************************************************************/
 
-int MHDTimeUpdate_CUDA(Real **Prim, int GridDimension[], int GridStartIndex[], int GridEndIndex[], int GridRank,
+Eint MHDTimeUpdate_CUDA(Real **Prim, Eint GridDimension[], Eint GridStartIndex[], Eint GridEndIndex[], Eint GridRank,
 		       Real dtdx, Real dt, Real C_h, Real C_p, Real cTheta_Limiter)
 {
 
   // compute grid size
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   cudaEvent_t start, stop;
@@ -156,13 +156,13 @@ int MHDTimeUpdate_CUDA(Real **Prim, int GridDimension[], int GridStartIndex[], i
   printf("Gridsize: %i\n", size);
   printf("NEQ_MHD: %i\n", NEQ_MHD);
   printf("Gridsize: %i %i %i\n", GridDimension[0], GridDimension[1], GridDimension[2]);
-  for (int j=30; j < 33; j++) 
-    for (int i=0; i < 9; i++) printf("Prim[%i][%i] = %g \n", i, j, Prim[i][j]);
+  for (Eint j=30; j < 33; j++) 
+    for (Eint i=0; i < 9; i++) printf("Prim[%i][%i] = %g \n", i, j, Prim[i][j]);
 #endif
 
 
   Real *PrimDevice = 0;
-  int totalsize=sizeof(Real)*(NEQ_MHD+1)*size;
+  Eint totalsize=sizeof(Real)*(NEQ_MHD+1)*size;
   if (cudaMalloc((void**)&PrimDevice, totalsize) != cudaSuccess) {
     printf("cudaMalloc for PrimDevice with size %d failed.\n", totalsize);
     return FAIL;
@@ -355,8 +355,8 @@ int MHDTimeUpdate_CUDA(Real **Prim, int GridDimension[], int GridStartIndex[], i
 
 #ifdef ECUDADEBUG
   printf("After update.\n");
-  for (int j=30; j < 33; j++) 
-    for (int i=0; i < 9; i++) printf("Prim[%i][%i] = %g \n", i, j, Prim[i][j]);
+  for (Eint j=30; j < 33; j++) 
+    for (Eint i=0; i < 9; i++) printf("Prim[%i][%i] = %g \n", i, j, Prim[i][j]);
 #endif
 
 cudaEventDestroy( start ); 
@@ -367,14 +367,14 @@ cudaEventDestroy( stop );
 }
 
 __global__ void ComputeInternalEnergy_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, Real *Etot,
-                                             Real *Eneint, Real *Bx, Real *By, Real *Bz, int size)
+                                             Real *Eneint, Real *Bx, Real *By, Real *Bz, Eint size)
 {
   // get thread and block index
   const long tx = threadIdx.x;
   const long bx = blockIdx.x;
   const long by = blockIdx.y;
 
-  int igrid = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
+  Eint igrid = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
 
 
   if (igrid >= size)
@@ -391,14 +391,14 @@ __global__ void MHDSweepX_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
 	    		               Real *Eneint, Real *Bx, Real *By, Real *Bz, Real *Phi,
 				       Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				       Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz,
-				       Real *FluxPhi, Real C_h, Real Gamma, int size, Real cTheta_Limiter)
+				       Real *FluxPhi, Real C_h, Real Gamma, Eint size, Real cTheta_Limiter)
 {
   // get thread and block index
   const long tx = threadIdx.x;
   const long bx = blockIdx.x;
   const long by = blockIdx.y;
 
-  int igrid = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
+  Eint igrid = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
 
   // Every flux which is at cell interface is calculated 
   // by the cell to its right. This leads to the weird-looking asymmetry
@@ -409,7 +409,7 @@ __global__ void MHDSweepX_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
   if (igrid >= 2 && igrid <= size - 2) {
 
   // load data from device to shared.
-  int idx_prim1 = (tx+2)*NEQ_MHD;
+  Eint idx_prim1 = (tx+2)*NEQ_MHD;
   PrimLine[idx_prim1++] = Rho [igrid];
   PrimLine[idx_prim1++] = Eneint[igrid];
   PrimLine[idx_prim1++] = Vx  [igrid];
@@ -422,9 +422,9 @@ __global__ void MHDSweepX_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
 
   // if the first, load in two more cells for boundary condition
   if (tx == 0 || igrid == 2) {
-    for (int i = -2; i <=-1; i++) {
-      const int idx_prim  = igrid + i;
-      int idx_prim1 = (i+tx+2)*NEQ_MHD;
+    for (Eint i = -2; i <=-1; i++) {
+      const Eint idx_prim  = igrid + i;
+      Eint idx_prim1 = (i+tx+2)*NEQ_MHD;
       PrimLine[idx_prim1++] = Rho [idx_prim];
       PrimLine[idx_prim1++] = Eneint[idx_prim];
       PrimLine[idx_prim1++] = Vx  [idx_prim];
@@ -439,8 +439,8 @@ __global__ void MHDSweepX_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
 
   // if the last, load in one more cells for boundary condition
   if (tx == CUDA_BLOCK_SIZE - 1 || igrid == size - 2) {
-    const int idx_prim  = igrid + 1;
-    int idx_prim1 = (tx+3)*NEQ_MHD;
+    const Eint idx_prim  = igrid + 1;
+    Eint idx_prim1 = (tx+3)*NEQ_MHD;
     PrimLine[idx_prim1++] = Rho [idx_prim];
     PrimLine[idx_prim1++] = Eneint[idx_prim];
     PrimLine[idx_prim1++] = Vx  [idx_prim];
@@ -461,7 +461,7 @@ __global__ void MHDSweepX_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
     LLF_PLM_MHD_CUDA3(PrimLine, FluxLine, tx, C_h, Gamma, cTheta_Limiter);
 
   // copy 1D Flux back to Flux
-  int idx_prim1 = tx*NEQ_MHD;
+  Eint idx_prim1 = tx*NEQ_MHD;
   FluxD  [igrid] = FluxLine[idx_prim1++];
   FluxS1 [igrid] = FluxLine[idx_prim1++];
   FluxS2 [igrid] = FluxLine[idx_prim1++];
@@ -480,19 +480,19 @@ __global__ void MHDSweepY_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
 				       Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				       Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz,
 				       Real *FluxPhi, Real C_h, Real Gamma, 
-				       int size, int dim0, int dim1, int dim2, Real cTheta_Limiter)
+				       Eint size, Eint dim0, Eint dim1, Eint dim2, Real cTheta_Limiter)
 {
   // get thread and block index
   const long tx = threadIdx.x;
   const long bx = blockIdx.x;
   const long by = blockIdx.y;
 
-  int igridy = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
+  Eint igridy = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
 
-  int k = igridy/(dim0*dim1);
-  int i = (igridy - k*dim0*dim1)/dim1;
-  int j = igridy - k*dim0*dim1 - i*dim1;
-  int igrid = i + (j + k*dim1) * dim0;
+  Eint k = igridy/(dim0*dim1);
+  Eint i = (igridy - k*dim0*dim1)/dim1;
+  Eint j = igridy - k*dim0*dim1 - i*dim1;
+  Eint igrid = i + (j + k*dim1) * dim0;
 
   // Every flux which is at cell interface is calculated 
   // by the cell to its right. This leads to the weird-looking asymmetry
@@ -503,7 +503,7 @@ __global__ void MHDSweepY_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
   if (igridy >= 2 && igridy <= size - 2) {
 
   // load data from device to shared.
-  int idx_prim1 = (tx+2)*NEQ_MHD;
+  Eint idx_prim1 = (tx+2)*NEQ_MHD;
   PrimLine[idx_prim1++] = Rho [igrid];
   PrimLine[idx_prim1++] = Eneint[igrid];
   PrimLine[idx_prim1++] = Vy  [igrid]; // vx = vy
@@ -516,14 +516,14 @@ __global__ void MHDSweepY_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
 
   // if the first, load in two more cells for boundary condition
   if (tx == 0 || igridy == 2) {
-    for (int di = -2; di <=-1; di++) {
-      int igridypi = igridy + di;
-      int k = igridypi/(dim0*dim1);
-      int i = (igridypi - k*dim0*dim1)/dim1;
-      int j = igridypi - k*dim0*dim1 - i*dim1;
-      int idx_prim = i + (j + k*dim1) * dim0;
+    for (Eint di = -2; di <=-1; di++) {
+      Eint igridypi = igridy + di;
+      Eint k = igridypi/(dim0*dim1);
+      Eint i = (igridypi - k*dim0*dim1)/dim1;
+      Eint j = igridypi - k*dim0*dim1 - i*dim1;
+      Eint idx_prim = i + (j + k*dim1) * dim0;
 
-      int idx_prim1 = (di+tx+2)*NEQ_MHD;
+      Eint idx_prim1 = (di+tx+2)*NEQ_MHD;
       PrimLine[idx_prim1++] = Rho [idx_prim];
       PrimLine[idx_prim1++] = Eneint[idx_prim];
       PrimLine[idx_prim1++] = Vy  [idx_prim];
@@ -538,13 +538,13 @@ __global__ void MHDSweepY_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
 
   // if the last, load in one more cells for boundary condition
   if (tx == CUDA_BLOCK_SIZE - 1 || igridy == size - 2) {
-    int igridyp1 = igridy + 1;
-    int k = igridyp1/(dim0*dim1);
-    int i = (igridyp1 - k*dim0*dim1)/dim1;
-    int j = igridyp1 - k*dim0*dim1 - i*dim1;
-    int idx_prim = i + (j + k*dim1) * dim0;
+    Eint igridyp1 = igridy + 1;
+    Eint k = igridyp1/(dim0*dim1);
+    Eint i = (igridyp1 - k*dim0*dim1)/dim1;
+    Eint j = igridyp1 - k*dim0*dim1 - i*dim1;
+    Eint idx_prim = i + (j + k*dim1) * dim0;
 
-    int idx_prim1 = (tx+3)*NEQ_MHD;
+    Eint idx_prim1 = (tx+3)*NEQ_MHD;
     PrimLine[idx_prim1++] = Rho [idx_prim];
     PrimLine[idx_prim1++] = Eneint[idx_prim];
     PrimLine[idx_prim1++] = Vy  [idx_prim];
@@ -565,7 +565,7 @@ __global__ void MHDSweepY_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
     LLF_PLM_MHD_CUDA3(PrimLine, FluxLine, tx, C_h, Gamma, cTheta_Limiter);
 
   // copy 1D Flux back to Flux
-  int idx_prim1 = tx*NEQ_MHD;
+  Eint idx_prim1 = tx*NEQ_MHD;
   FluxD  [igrid] = FluxLine[idx_prim1++];
   FluxS2 [igrid] = FluxLine[idx_prim1++]; // vy = vx
   FluxS3 [igrid] = FluxLine[idx_prim1++]; // vz = vy
@@ -585,19 +585,19 @@ __global__ void MHDSweepZ_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
 				       Real *FluxD, Real *FluxS1, Real *FluxS2, Real *FluxS3,
 				       Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz,
 				       Real *FluxPhi, Real C_h, Real Gamma, 
-				       int size, int dim0, int dim1, int dim2, Real cTheta_Limiter)
+				       Eint size, Eint dim0, Eint dim1, Eint dim2, Real cTheta_Limiter)
 {
   // get thread and block index
   const long tx = threadIdx.x;
   const long bx = blockIdx.x;
   const long by = blockIdx.y;
 
-  int igridz = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
+  Eint igridz = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
 
-  int j = igridz / (dim0*dim2);
-  int i = (igridz - j*dim0*dim2) / dim2;
-  int k = igridz - j*dim0*dim2 - i*dim2;
-  int igrid = i + (j + k*dim1) * dim0;
+  Eint j = igridz / (dim0*dim2);
+  Eint i = (igridz - j*dim0*dim2) / dim2;
+  Eint k = igridz - j*dim0*dim2 - i*dim2;
+  Eint igrid = i + (j + k*dim1) * dim0;
 
   // Every flux which is at cell interface is calculated 
   // by the cell to its right. This leads to the weird-looking asymmetry
@@ -608,7 +608,7 @@ __global__ void MHDSweepZ_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
   if (igridz >= 2 && igridz <= size - 2) {
 
   // load data from device to shared.
-  int idx_prim1 = (tx+2)*NEQ_MHD;
+  Eint idx_prim1 = (tx+2)*NEQ_MHD;
   PrimLine[idx_prim1++] = Rho [igrid];
   PrimLine[idx_prim1++] = Eneint[igrid];
   PrimLine[idx_prim1++] = Vz  [igrid]; // vx = vz
@@ -621,15 +621,15 @@ __global__ void MHDSweepZ_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
   
   // if the first, load in two more cells for boundary condition
   if (tx == 0 || igridz == 2) {
-    for (int di = -2; di <=-1; di++) {
+    for (Eint di = -2; di <=-1; di++) {
 
-      int igridzpi = igridz + di;
-      int j = igridzpi / (dim0*dim2);
-      int i = (igridzpi - j*dim0*dim2) / dim2;
-      int k = igridzpi - j*dim0*dim2 - i*dim2;
-      int idx_prim = i + (j + k*dim1) * dim0;
+      Eint igridzpi = igridz + di;
+      Eint j = igridzpi / (dim0*dim2);
+      Eint i = (igridzpi - j*dim0*dim2) / dim2;
+      Eint k = igridzpi - j*dim0*dim2 - i*dim2;
+      Eint idx_prim = i + (j + k*dim1) * dim0;
 
-      int idx_prim1 = (di+tx+2)*NEQ_MHD;
+      Eint idx_prim1 = (di+tx+2)*NEQ_MHD;
       PrimLine[idx_prim1++] = Rho [idx_prim];
       PrimLine[idx_prim1++] = Eneint[idx_prim];
       PrimLine[idx_prim1++] = Vz  [idx_prim];
@@ -644,13 +644,13 @@ __global__ void MHDSweepZ_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
 
   // if the last, load in one more cells for boundary condition
   if (tx == CUDA_BLOCK_SIZE - 1 || igridz == size - 2) {
-    int igridzp1 = igridz + 1;
-    int j = igridzp1 / (dim0*dim2);
-    int i = (igridzp1 - j*dim0*dim2) / dim2;
-    int k = igridzp1 - j*dim0*dim2 - i*dim2;
-    int idx_prim = i + (j + k*dim1) * dim0;
+    Eint igridzp1 = igridz + 1;
+    Eint j = igridzp1 / (dim0*dim2);
+    Eint i = (igridzp1 - j*dim0*dim2) / dim2;
+    Eint k = igridzp1 - j*dim0*dim2 - i*dim2;
+    Eint idx_prim = i + (j + k*dim1) * dim0;
 
-    int idx_prim1 = (tx+3)*NEQ_MHD;
+    Eint idx_prim1 = (tx+3)*NEQ_MHD;
     PrimLine[idx_prim1++] = Rho [idx_prim];
     PrimLine[idx_prim1++] = Eneint[idx_prim];
     PrimLine[idx_prim1++] = Vz  [idx_prim];
@@ -671,7 +671,7 @@ __global__ void MHDSweepZ_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *Vz, 
     LLF_PLM_MHD_CUDA3(PrimLine, FluxLine, tx, C_h, Gamma, cTheta_Limiter);
 
   // copy 1D Flux back to Flux
-  int idx_prim1 = tx*NEQ_MHD;
+  Eint idx_prim1 = tx*NEQ_MHD;
   FluxD  [igrid] = FluxLine[idx_prim1++];
   FluxS3 [igrid] = FluxLine[idx_prim1++]; // vz = vx
   FluxS1 [igrid] = FluxLine[idx_prim1++]; // vx = vy
@@ -688,20 +688,20 @@ __global__ void MHDComputedUx_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *Flux
 				           Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz, Real *FluxPhi, 
 					   Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3,
 				           Real *dUTau, Real *dUBx, Real *dUBy, Real *dUBz, Real *dUPhi, 
-					   Real dtdx, int size)
+					   Real dtdx, Eint size)
 {
   // get thread and block index
   const long tx = threadIdx.x;
   const long bx = blockIdx.x;
   const long by = blockIdx.y;
 
-  int igrid = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
+  Eint igrid = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
 
 
   if (igrid < 2 || igrid > size - 3)
     return;
 
-  int igridp1 = igrid + 1;
+  Eint igridp1 = igrid + 1;
   dUD  [igrid] = (FluxD  [igrid] - FluxD  [igridp1])*dtdx;
   dUS1 [igrid] = (FluxS1 [igrid] - FluxS1 [igridp1])*dtdx;
   dUS2 [igrid] = (FluxS2 [igrid] - FluxS2 [igridp1])*dtdx;
@@ -718,28 +718,28 @@ __global__ void MHDComputedUy_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *Flux
 				           Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz, Real *FluxPhi, 
 					   Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3,
 				           Real *dUTau, Real *dUBx, Real *dUBy, Real *dUBz, Real *dUPhi, 
-					   Real dtdx, int size, int dim0, int dim1, int dim2)
+					   Real dtdx, Eint size, Eint dim0, Eint dim1, Eint dim2)
 {
   // get thread and block index
   const long tx = threadIdx.x;
   const long bx = blockIdx.x;
   const long by = blockIdx.y;
 
-  int igridy = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
+  Eint igridy = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
 
   if (igridy < 2 || igridy > size - 3)
     return;
 
-  int k = igridy/(dim0*dim1);
-  int i = (igridy - k*dim0*dim1)/dim1;
-  int j = igridy - k*dim0*dim1 - i*dim1;
-  int igrid = i + (j + k*dim1) * dim0;
+  Eint k = igridy/(dim0*dim1);
+  Eint i = (igridy - k*dim0*dim1)/dim1;
+  Eint j = igridy - k*dim0*dim1 - i*dim1;
+  Eint igrid = i + (j + k*dim1) * dim0;
 
-  int igridyp1 = igridy + 1;
+  Eint igridyp1 = igridy + 1;
   k = igridyp1/(dim0*dim1);
   i = (igridyp1 - k*dim0*dim1)/dim1;
   j = igridyp1 - k*dim0*dim1 - i*dim1;
-  int igridp1 = i + (j + k*dim1) * dim0;
+  Eint igridp1 = i + (j + k*dim1) * dim0;
 
 
   dUD  [igrid] += (FluxD  [igrid] - FluxD  [igridp1])*dtdx;
@@ -758,29 +758,29 @@ __global__ void MHDComputedUz_CUDA3_kernel(Real *FluxD, Real *FluxS1, Real *Flux
 				           Real *FluxTau, Real *FluxBx, Real *FluxBy, Real *FluxBz, Real *FluxPhi, 
 					   Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3,
 				           Real *dUTau, Real *dUBx, Real *dUBy, Real *dUBz, Real *dUPhi, 
-					   Real dtdx, int size, int dim0, int dim1, int dim2)
+					   Real dtdx, Eint size, Eint dim0, Eint dim1, Eint dim2)
 {
   // get thread and block index
   const long tx = threadIdx.x;
   const long bx = blockIdx.x;
   const long by = blockIdx.y;
 
-  int igridz = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
+  Eint igridz = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
 
 
   if (igridz < 2 || igridz > size - 3)
     return;
 
-  int j = igridz / (dim0*dim2);
-  int i = (igridz - j*dim0*dim2) / dim2;
-  int k = igridz - j*dim0*dim2 - i*dim2;
-  int igrid = i + (j + k*dim1) * dim0;
+  Eint j = igridz / (dim0*dim2);
+  Eint i = (igridz - j*dim0*dim2) / dim2;
+  Eint k = igridz - j*dim0*dim2 - i*dim2;
+  Eint igrid = i + (j + k*dim1) * dim0;
 
-  int igridzp1 = igridz + 1;
+  Eint igridzp1 = igridz + 1;
   j = igridzp1 / (dim0*dim2);
   i = (igridzp1 - j*dim0*dim2) / dim2;
   k = igridzp1 - j*dim0*dim2 - i*dim2;
-  int igridp1 = i + (j + k*dim1) * dim0;
+  Eint igridp1 = i + (j + k*dim1) * dim0;
 
   dUD  [igrid] += (FluxD  [igrid] - FluxD  [igridp1])*dtdx;
   dUS1 [igrid] += (FluxS1 [igrid] - FluxS1 [igridp1])*dtdx;
@@ -798,14 +798,14 @@ __global__ void MHDUpdatePrim_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *
 	  			           Real *Etot, Real *Bx, Real *By, Real *Bz, Real *Phi, 
 					   Real *dUD, Real *dUS1, Real *dUS2, Real *dUS3,
 				           Real *dUTau, Real *dUBx, Real *dUBy, Real *dUBz, Real *dUPhi, 
-					   Real dt, Real C_h, Real C_p, int size)
+					   Real dt, Real C_h, Real C_p, Eint size)
 {
   // get thread and block index
   const long tx = threadIdx.x;
   const long bx = blockIdx.x;
   const long by = blockIdx.y;
 
-  int igrid = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
+  Eint igrid = tx + bx*CUDA_BLOCK_SIZE + by*CUDA_BLOCK_SIZE*CUDA_GRID_SIZE;
 
   if (igrid < 2 || igrid > size - 3)
     return;
@@ -838,7 +838,7 @@ __global__ void MHDUpdatePrim_CUDA3_kernel(Real *Rho, Real *Vx, Real *Vy, Real *
 
 // the main computation routine: compute Flux at the left cell interface given Prim at the center
 __device__ void LLF_PLM_MHD_CUDA3(Real *Prim, Real *Flux, 
-				  const int &tx, const Real &C_h, const Real &cGamma, const Real &cTheta_Limiter)
+				  const Eint &tx, const Real &C_h, const Real &cGamma, const Real &cTheta_Limiter)
 {
   // those crazily many fields are defined in stead of using arrays
   // to avoid letting the compiler putting arrays in local memory
@@ -1033,7 +1033,7 @@ __device__ Real Min_mhd(const Real &a, const Real &b, const Real &c)
 /
 ************************************************************/
 
-__device__ void EOS(Real &p, Real &rho, Real &e, Real &cs, const Real &cGamma, const int &eostype, const int &mode)
+__device__ void EOS(Real &p, Real &rho, Real &e, Real &cs, const Real &cGamma, const Eint &eostype, const Eint &mode)
 {
 
   if (eostype == 0) {

@@ -28,7 +28,7 @@
  
 
  
-int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh,
+Eint grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh,
 			  SiblingGridList *list,
 			  boundary_type LeftBoundaryCondition[],
 			  boundary_type RightBoundaryCondition[])
@@ -36,7 +36,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh,
  
   /* declarations */
  
-  int index, n, i1,j1,k1, i, j, k, dim, istart[] = {0,0,0}, iend[] = {0,0,0};
+  Eint index, n, i1,j1,k1, i, j, k, dim, istart[] = {0,0,0}, iend[] = {0,0,0};
   FLOAT Left, Right;
   ChainingMeshLink *current_link;
   static grid *TempList[MAX_NUMBER_OF_SUBGRIDS];
@@ -54,7 +54,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh,
  
   /* Compute start and end indices of. */
  
-  int OutsideMesh = FALSE, InsideMesh = TRUE, AlreadyPresent;
+  Eint OutsideMesh = FALSE, InsideMesh = TRUE, AlreadyPresent;
   for (dim = 0; dim < GridRank; dim++) {
  
     /* Compute Left and Right edge of this grid.

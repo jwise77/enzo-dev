@@ -20,10 +20,10 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime)
+Eint CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime)
 {
  
   FLOAT a, dadt, CurrentRedshift;
@@ -34,7 +34,7 @@ int CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime)
  
   /* write output to file */
  
-  for (int i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
+  for (Eint i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
     if (CosmologyOutputRedshift[i] != -1) {
       enzo::print(fptr, "CosmologyOutputRedshift[{}] = {}\n", i, enzo::full_prec(CosmologyOutputRedshift[i]));
       if (CosmologyOutputRedshiftName[i] != NULL)

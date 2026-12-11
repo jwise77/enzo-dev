@@ -33,37 +33,37 @@
 
 extern "C" void FORTRAN_NAME(mhd_interpolate)
                                (Real *parentx, Real *parenty, Real *parentz,
-				int parentdim[], int refine[],
+				Eint parentdim[], Eint refine[],
 				Real * childx, Real * childy, Real *childz,
-				int childdim[], int childstart[], int refinedim[],
+				Eint childdim[], Eint childstart[], Eint refinedim[],
 				Real * otherbx, Real * otherby, Real * otherbz,
-				int otherdim[], int otherstart[],
+				Eint otherdim[], Eint otherstart[],
 				Real* DyBx, Real* DzBx, Real* DyzBx,
 				Real* DxBy, Real* DzBy, Real* DxzBy,
 				Real* DxBz, Real* DyBz, Real* DxyBz,
-				int* DBxFlag,int* DByFlag,int* DBzFlag,
+				Eint* DBxFlag,Eint* DByFlag,Eint* DBzFlag,
 				FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
-                                int *face, int * step, int * counter);
+                                Eint *face, Eint * step, Eint * counter);
 
 
 //In order to reuse CheckForOverlap, I need to get around it's fixed 
 //signature by putting some extra parameters in this structure.
 struct CID_Parameters{
-  int Offset[MAX_DIMENSION];
-  int TempDim[MAX_DIMENSION];
-  int Refinement[MAX_DIMENSION];
+  Eint Offset[MAX_DIMENSION];
+  Eint TempDim[MAX_DIMENSION];
+  Eint Refinement[MAX_DIMENSION];
 };
 CID_Parameters CID_Params;
 
 //MHD_ Calculate Interpolation Derivatives
-int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
+Eint grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
 
   //This is a flag for the interpolator.  Step = 1 tells mhd_interpolate to only take derivatives
   //don't actually interpolate.
-  int Step = 1, ver = FALSE, ver2=FALSE,Overlap, dim, i, OnlyOneFace, field;
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
-  int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
-  int OtherDim[MAX_DIMENSION];
+  Eint Step = 1, ver = FALSE, ver2=FALSE,Overlap, dim, i, OnlyOneFace, field;
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  Eint OtherDim[MAX_DIMENSION];
   
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION], Some;
   FLOAT OverlapLeft, OverlapRight;
@@ -72,8 +72,8 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
 
   //In order to reuse CheckForOverlap, I need to get around it's fixed 
   //signature by putting some extra parameters in this structure.
-  int Offset[MAX_DIMENSION];
-  int TempDim[MAX_DIMENSION];
+  Eint Offset[MAX_DIMENSION];
+  Eint TempDim[MAX_DIMENSION];
 
   for(dim=0;dim<GridRank;dim++){
     Offset[dim] =CID_Params.Offset[dim];
@@ -146,8 +146,8 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
       OtherDim[dim]   = 1;
       
       //Determine position in Spatial coordinates
-      OverlapLeft  = max(GridLeft[dim], OldFineGrid->GridLeftEdge[dim]);
-      OverlapRight = min(GridRight[dim], OldFineGrid->GridRightEdge[dim]);
+      OverlapLeft  = enzo::max(GridLeft[dim], OldFineGrid->GridLeftEdge[dim]);
+      OverlapRight = enzo::min(GridRight[dim], OldFineGrid->GridRightEdge[dim]);
 
       //convert to GridCoordinates
       Start[dim] = nint((OverlapLeft  - GridLeft[dim]) / CellWidth[dim][0]);
@@ -189,7 +189,7 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
       if( OldFineGrid->MagneticField[field] != NULL )
 	enzo::print(stderr, "WTF? MHD_CID, there's a magnetic field where there shouldn't be.\n");
       
-      int Size=1;
+      Eint Size=1;
       for(dim=0;dim<3;dim++)
 	Size*=Dim[dim] + ((field==dim)? 1:0);
       
@@ -216,10 +216,10 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
   }
     
   //Oh yeah, in my notation "Left" and "Right" refer to the "other" grid    
-  int ProlongStart[3], ProlongStartOther[3], ProlongDim[3] = {1,1,1}, Face = -12;    
-  int Prolong = FALSE;
+  Eint ProlongStart[3], ProlongStartOther[3], ProlongDim[3] = {1,1,1}, Face = -12;    
+  Eint Prolong = FALSE;
   
-  for( int Looper=1;Looper<=6;Looper++){
+  for( Eint Looper=1;Looper<=6;Looper++){
     Prolong = FALSE;
     switch(Looper){
     case 1:
@@ -394,8 +394,8 @@ int grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
   return SUCCESS;
 }
 
-int grid::MHD_CID(LevelHierarchyEntry * OldFineLevel, TopGridData *MetaData, int Offset[], 
-		  int TempDim[], int Refinement[])
+Eint grid::MHD_CID(LevelHierarchyEntry * OldFineLevel, TopGridData *MetaData, Eint Offset[], 
+		  Eint TempDim[], Eint Refinement[])
 {
 
   if( UseMHDCT != TRUE )
@@ -404,9 +404,9 @@ int grid::MHD_CID(LevelHierarchyEntry * OldFineLevel, TopGridData *MetaData, int
   grid * OldFineGrid;
   LevelHierarchyEntry *OldFineLevelIterator = OldFineLevel;
 
-  int ver = FALSE;
+  Eint ver = FALSE;
   
-  int dim;
+  Eint dim;
 
   //In order to reuse CheckForOverlap, I need to get around its fixed 
   //signature by putting some extra parameters in this structure.

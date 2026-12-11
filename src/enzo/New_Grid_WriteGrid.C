@@ -37,7 +37,7 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
  
 // HDF5 function prototypes
  
@@ -45,23 +45,23 @@ void my_exit(int status);
  
 // function prototypes
  
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
-int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
-int FindField(int field, int farray[], int numfields);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
 #ifdef NEW_GRID_IO
-int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t file_id,
-                          int WriteEverything)
+Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t file_id,
+                          Eint WriteEverything)
 {
  
-  int i, j, k, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
+  Eint i, j, k, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
  
-  int WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
+  Eint WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
 
   Real *temp;
   Real *temperature = NULL, *dust_temperature = NULL,
@@ -85,7 +85,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 
   char node_name[255];
 
-  int CopyOnlyActive = TRUE;
+  Eint CopyOnlyActive = TRUE;
   if((WriteEverything==TRUE) || (WriteGhostZones == TRUE))
     CopyOnlyActive = FALSE;
  
@@ -209,7 +209,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
     enzo::print(fptr, "PresentParticleTypes = ");
     if (NumberOfParticles)
       enzo::print(fptr, "DarkMatter ");
-    for (int i = 0; i<EnabledActiveParticlesCount; i++){
+    for (Eint i = 0; i<EnabledActiveParticlesCount; i++){
       if (ActiveParticleTypeCount[i] > 0) {
         enzo::print(fptr, "{} ", EnabledActiveParticles[i]->particle_name.c_str());
       }
@@ -219,7 +219,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
     enzo::print(fptr, "ParticleTypeCounts = ");
     if (NumberOfParticles)
       enzo::print(fptr, "{} ", NumberOfParticles);
-    for (int i = 0; i<EnabledActiveParticlesCount; i++){
+    for (Eint i = 0; i<EnabledActiveParticlesCount; i++){
       if (ActiveParticleTypeCount[i] > 0) {
         enzo::print(fptr, "{} ", ActiveParticleTypeCount[i]);
       }
@@ -260,7 +260,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
   if (ShockMethod){
     // Update the shock fields. 
     // If FindShocksOnlyOnOutput > 1, don't update shock fields.
-    int temp_shocks_var = FindShocksOnlyOnOutput;
+    Eint temp_shocks_var = FindShocksOnlyOnOutput;
     if (FindShocksOnlyOnOutput <= 1 ){
       // Set FindShocksOnlyOnOutput temporarily to 0 so that shocks
       // are found in the ShockHandler routine.
@@ -480,9 +480,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
     if( UseMHDCT ){
 
       hsize_t MHDOutDims[3];
-      int MHDActive[3]; 
-      int MHDWriteStartIndex[3], MHDWriteEndIndex[3];
-      int BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
+      Eint MHDActive[3]; 
+      Eint MHDWriteStartIndex[3], MHDWriteEndIndex[3];
+      Eint BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
       Real *MHDtmp = new Real[BiggieSize];
 
       for(field=0;field<nBfields;field++){
@@ -643,7 +643,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
 	/* Set dimensions. */
  
-	int StartIndex[] = {0,0,0}, EndIndex[] = {0,0,0};
+	Eint StartIndex[] = {0,0,0}, EndIndex[] = {0,0,0};
  
 	/* Copy active part of field into grid */
 
@@ -717,7 +717,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
  
     temp = new Real[active_size];
 
-    int NumberOfDMFields = 0;
+    Eint NumberOfDMFields = 0;
     switch (OutputSmoothedDarkMatter) {
     case 1: NumberOfDMFields = 1; break;  // density
     case 2: NumberOfDMFields = 5; break;  // + rms velocity + 3-velocity
@@ -876,16 +876,16 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, HDF5_hid_t f
 }
 #endif
 
-int grid::write_dataset(int ndims, hsize_t *dims, const char *name,
-                  hid_t group, hid_t data_type, void *data, int active_only,
-                  Real *temp, int *grid_start_index, int *grid_end_index, 
-                  int *grid_active_dim, int *data_dims)
+Eint grid::write_dataset(Eint ndims, hsize_t *dims, const char *name,
+                  hid_t group, hid_t data_type, void *data, Eint active_only,
+                  Real *temp, Eint *grid_start_index, Eint *grid_end_index, 
+                  Eint *grid_active_dim, Eint *data_dims)
 {
     hid_t file_dsp_id;
     hid_t dset_id;
     hid_t h5_status;
     herr_t      h5_error = -1;
-    int i, j, k, dim, ActiveDim[MAX_DIMENSION];
+    Eint i, j, k, dim, ActiveDim[MAX_DIMENSION];
 
     // Populate optional arguments.  
     if (grid_start_index == NULL){
@@ -945,11 +945,11 @@ int grid::write_dataset(int ndims, hsize_t *dims, const char *name,
 
 }
 
-int grid::WriteAllFluxes(hid_t grid_node)
+Eint grid::WriteAllFluxes(hid_t grid_node)
 {
   /* We have to set up the group pointer here */
 
-  int i;
+  Eint i;
 
   hid_t h5_error = -1;
   hid_t subgrid_group = h5_error;
@@ -987,12 +987,12 @@ int grid::WriteAllFluxes(hid_t grid_node)
 
 }
 
-int grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup)
+Eint grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup)
 {
   hid_t h5_error = -1;
   hid_t axis_group = h5_error;
   hid_t left_group, right_group;
-  int j, field, dim;
+  Eint j, field, dim;
   hsize_t size;
 
   char name[255];

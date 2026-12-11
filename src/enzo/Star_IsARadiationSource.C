@@ -25,12 +25,12 @@
 bool Star::IsARadiationSource(FLOAT Time)
 {
 
-  int i;
+  Eint i;
   bool *rules, result = true;
 
   /* To add rules, you must also modify NumberOfRules. */
 
-  const int NumberOfRules = 4;
+  const Eint NumberOfRules = 4;
   rules = new bool[NumberOfRules];
 
   for (i = 0; i < NumberOfRules; i++) 

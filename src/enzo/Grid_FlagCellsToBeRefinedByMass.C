@@ -24,7 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
+Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag)
 {
  
   /* Return if this grid is not on this processor. */
@@ -34,7 +34,7 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
  
   /* error check */
 
-  int ThisFlaggingMethod = CellFlaggingMethod[method];
+  Eint ThisFlaggingMethod = CellFlaggingMethod[method];
  
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
@@ -53,8 +53,8 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
  
   /* compute size */
  
-  int i, size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint i, size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   /* Compute the ModifiedMinimumMass */
@@ -92,7 +92,7 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag)
 
   /* Count number of flagged Cells. */
  
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;

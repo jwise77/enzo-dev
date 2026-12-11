@@ -25,13 +25,13 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
  
  
-int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum,
-						 int &Vel1Num, int &Vel2Num,
-						 int &Vel3Num, int &TENum)
+Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum,
+						 Eint &Vel1Num, Eint &Vel2Num,
+						 Eint &Vel3Num, Eint &TENum)
 {
  
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;
@@ -85,9 +85,9 @@ int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum,
   return SUCCESS;
 }
 
-int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum,
-             int &Vel1Num, int &Vel2Num,
-             int &Vel3Num, int &TENum, int &CRNum )
+Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum,
+             Eint &Vel1Num, Eint &Vel2Num,
+             Eint &Vel3Num, Eint &TENum, Eint &CRNum )
 {
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
@@ -106,10 +106,10 @@ int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum,
 }
 
 
-int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, 
-						 int &Vel2Num, int &Vel3Num, int &TENum,
-						 int &B1Num, int &B2Num, int &B3Num, 
-						 int &PhiNum)
+Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, 
+						 Eint &Vel2Num, Eint &Vel3Num, Eint &TENum,
+						 Eint &B1Num, Eint &B2Num, Eint &B3Num, 
+						 Eint &PhiNum)
 {
 
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = B1Num = B2Num = B3Num = PhiNum = 0;

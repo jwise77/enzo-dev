@@ -25,22 +25,22 @@
 #include "EOS.h"
 #include "../hydro_rk/ReconstructionRoutines.h"
 
-int plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq);
-int plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize);
-int plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize);
+Eint plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq);
+Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveSize);
+Eint plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize);
 #ifdef ECUDA
-void cuda_plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq, Real Theta_Limiter);
-int cuda_plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize, Real Theta_Limiter, int NSpecies);
-int cuda_plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize, Real Theta_Limiter, int NColor);
+void cuda_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq, Real Theta_Limiter);
+Eint cuda_plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveSize, Real Theta_Limiter, Eint NSpecies);
+Eint cuda_plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize, Real Theta_Limiter, Eint NColor);
 #endif
-int llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize);
+Eint llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize);
 
-int LLF_PLM_MHD(Real **prim, Real **priml, Real **primr,
-		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-		char direc, int jj, int kk)
+Eint LLF_PLM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+		char direc, Eint jj, Eint kk)
 {
   // compute priml and primr
-int idual = (DualEnergyFormalism) ? 1 : 0;
+Eint idual = (DualEnergyFormalism) ? 1 : 0;
 #ifdef ECUDA
   if (UseCUDA) {
     cuda_plm(prim, priml, primr, ActiveSize, 9, Theta_Limiter);
@@ -57,8 +57,8 @@ int idual = (DualEnergyFormalism) ? 1 : 0;
 
   if (NSpecies > 0) {
     plm_species(prim, NEQ_MHD-idual, species, FluxLine[iD], ActiveSize);
-    for (int field = NEQ_MHD; field < NEQ_MHD+NSpecies; field++) {
-      for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint field = NEQ_MHD; field < NEQ_MHD+NSpecies; field++) {
+      for (Eint i = 0; i < ActiveSize+1; i++) {
 	FluxLine[field][i] = FluxLine[iD][i]*species[field-NEQ_MHD][i];
       }
     }
@@ -66,8 +66,8 @@ int idual = (DualEnergyFormalism) ? 1 : 0;
 
   if (NColor > 0) {
     plm_color(prim, NEQ_MHD-idual, colors, FluxLine[iD], ActiveSize);
-    for (int field = NEQ_MHD+NSpecies; field < NEQ_MHD+NSpecies+NColor; field++) {
-      for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint field = NEQ_MHD+NSpecies; field < NEQ_MHD+NSpecies+NColor; field++) {
+      for (Eint i = 0; i < ActiveSize+1; i++) {
 	FluxLine[field][i] = FluxLine[iD][i]*colors[field-NEQ_MHD-NSpecies][i];
       }
     }

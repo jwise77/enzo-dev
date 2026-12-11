@@ -23,11 +23,11 @@
 #include "Grid.h"
 #include "Hierarchy.h"
  
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
  
  
-int grid::MoveSubgridParticlesFast(int NumberOfSubgrids, grid* ToGrids[],
-				   int AllLocal)
+Eint grid::MoveSubgridParticlesFast(Eint NumberOfSubgrids, grid* ToGrids[],
+				   Eint AllLocal)
 {
 
   if (debug1) 
@@ -38,11 +38,11 @@ int grid::MoveSubgridParticlesFast(int NumberOfSubgrids, grid* ToGrids[],
   if (NumberOfParticles == 0 || NumberOfSubgrids == 0)
     return SUCCESS;
  
-  int i, j, dim, index, subgrid, n;
+  Eint i, j, dim, index, subgrid, n;
  
   /* Initialize. */
  
-  int *ParticlesToMove = new int[NumberOfSubgrids];
+  Eint *ParticlesToMove = new Eint[NumberOfSubgrids];
   for (i = 0; i < NumberOfSubgrids; i++)
     ParticlesToMove[i] = 0;
  
@@ -55,21 +55,21 @@ int grid::MoveSubgridParticlesFast(int NumberOfSubgrids, grid* ToGrids[],
  
   /* Loop over particles and count the number in each subgrid. */
  
-  int i0 = 0, j0 = 0, k0 = 0;
+  Eint i0 = 0, j0 = 0, k0 = 0;
   if (MyProcessorNumber == ProcessorNumber) {
     for (i = 0; i < NumberOfParticles; i++) {
  
       /* Compute index of particle position. */
  
-      i0 = int((ParticlePosition[0][i] - CellLeftEdge[0][0])/CellWidth[0][0]);
+      i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0])/CellWidth[0][0]);
       if (GridRank > 0)
-       j0 = int((ParticlePosition[1][i] - CellLeftEdge[1][0])/CellWidth[1][0]);
+       j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0])/CellWidth[1][0]);
       if (GridRank > 1)
-       k0 = int((ParticlePosition[2][i] - CellLeftEdge[2][0])/CellWidth[2][0]);
+       k0 = Eint((ParticlePosition[2][i] - CellLeftEdge[2][0])/CellWidth[2][0]);
  
-      i0 = max(min(GridEndIndex[0], i0), GridStartIndex[0]);
-      j0 = max(min(GridEndIndex[1], j0), GridStartIndex[1]);
-      k0 = max(min(GridEndIndex[2], k0), GridStartIndex[2]);
+      i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
+      j0 = enzo::max(enzo::min(GridEndIndex[1], j0), GridStartIndex[1]);
+      k0 = enzo::max(enzo::min(GridEndIndex[2], k0), GridStartIndex[2]);
  
       index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
  
@@ -140,15 +140,15 @@ int grid::MoveSubgridParticlesFast(int NumberOfSubgrids, grid* ToGrids[],
  
       /* Compute index of particle position. */
  
-      i0 = int((ParticlePosition[0][i] - CellLeftEdge[0][0])/CellWidth[0][0]);
+      i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0])/CellWidth[0][0]);
       if (GridRank > 0)
-       j0 = int((ParticlePosition[1][i] - CellLeftEdge[1][0])/CellWidth[1][0]);
+       j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0])/CellWidth[1][0]);
       if (GridRank > 1)
-       k0 = int((ParticlePosition[2][i] - CellLeftEdge[2][0])/CellWidth[2][0]);
+       k0 = Eint((ParticlePosition[2][i] - CellLeftEdge[2][0])/CellWidth[2][0]);
  
-      i0 = max(min(GridEndIndex[0], i0), GridStartIndex[0]);
-      j0 = max(min(GridEndIndex[1], j0), GridStartIndex[1]);
-      k0 = max(min(GridEndIndex[2], k0), GridStartIndex[2]);
+      i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
+      j0 = enzo::max(enzo::min(GridEndIndex[1], j0), GridStartIndex[1]);
+      k0 = enzo::max(enzo::min(GridEndIndex[2], k0), GridStartIndex[2]);
  
       index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
  

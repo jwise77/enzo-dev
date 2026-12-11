@@ -38,12 +38,12 @@
  * for all active particles. We then loop over all active particles 
  * and call the API hook. 
  */
-int ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration)
+Eint ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration)
 {
 
   /* Call reset accelerations routines for each active particle type  */
 
-  for (int i = 0 ; i < EnabledActiveParticlesCount; i++) {
+  for (Eint i = 0 ; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     ActiveParticleTypeToEvaluate->GetEnabledParticleID();
     

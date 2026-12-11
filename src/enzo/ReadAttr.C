@@ -19,7 +19,7 @@
  
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // HDF5 function prototypes
  
@@ -28,24 +28,24 @@ void my_exit(int status);
  
  
  
-int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr)
+Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr)
 {
  
   hid_t       file_id, dset_id, attr_id;
   herr_t      h5_status;
   herr_t      h5_error = -1;
  
-  int         component_rank_attr;
-  int         component_size_attr;
-  int         field_rank_attr;
-  int         field_dims_attr[3];
+  Eint         component_rank_attr;
+  Eint         component_size_attr;
+  Eint         field_rank_attr;
+  Eint         field_dims_attr[3];
  
-  int         dim;
+  Eint         dim;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
   if (io_log) enzo::print(log_fptr, "H5Fopen with Name = {}\n", Fname);

@@ -13,7 +13,7 @@ struct TestProblemDataType
   Real DeuteriumToHydrogenRatio;
 
   /* multispecies */
-  int MultiSpecies;
+  Eint MultiSpecies;
 
   // fractions in the interior (where the blast wave energy is injected)
   Real HI_Fraction_Inner;
@@ -41,7 +41,7 @@ struct TestProblemDataType
   Real DII_Fraction;
   Real HDI_Fraction;
   
-  int UseMassInjection;
+  Eint UseMassInjection;
   Real InitialHydrogenMass;
   Real InitialHeliumMass;
   Real InitialDeuteriumMass;
@@ -52,7 +52,7 @@ struct TestProblemDataType
   Real InnerDeuteriumToHydrogenRatio;
 
   /*  metallicity fields */
-  int UseMetallicityField;
+  Eint UseMetallicityField;
   Real MetallicityField_Fraction;
   Real MetallicitySNIaField_Fraction;
   Real MetallicitySNIIField_Fraction;
@@ -60,12 +60,12 @@ struct TestProblemDataType
 
   Real InitialMetalMass;
 
-  int MultiMetals;
+  Eint MultiMetals;
   Real MultiMetalsField1_Fraction;
   Real MultiMetalsField2_Fraction;
 
   /* simon glover chemistry+cooling */
-  int GloverChemistryModel;
+  Eint GloverChemistryModel;
   
   Real StartOfHighTempRegime;
 
@@ -114,17 +114,17 @@ struct TestProblemDataType
   Real MaximumMetallicity;
   Real MinimumTemperature;
   Real MaximumTemperature;
-  int ResetEnergies;
+  Eint ResetEnergies;
 
   /* Cosmic Ray Fields */
-  int CRModel;
-  int CRDiffusion;
+  Eint CRModel;
+  Eint CRDiffusion;
   Real CRkappa;
   Real CRgamma;
   
   /* Shock Fields */
-  int ShockMethod;
-  int StorePreShockFields;
+  Eint ShockMethod;
+  Eint StorePreShockFields;
   Real ShockTemperatureFloor;
 
   /* constant for analytical solution to free-fall collapse */

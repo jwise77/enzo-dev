@@ -25,16 +25,16 @@
 #include "Grid.h"
 #include "phys_constants.h" 
  
-int grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity,
+Eint grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity,
 					  Real SphereExteriorDensity,
 					  Real SphereRadius,
-					  int   SphereType,
-					  int   UseBaryons,
+					  Eint   SphereType,
+					  Eint   UseBaryons,
 					  FLOAT SphereCenter[])
 {
   /* declarations */
  
-  int dim, i, j, k, size, vel = 0;
+  Eint dim, i, j, k, size, vel = 0;
   Real phi, r, theta;
  
   if (UseBaryons) {
@@ -168,7 +168,7 @@ int grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity,
  
 	  /* set density */
  
-	  if (r < max(SphereRadius, CellWidth[0][0])) {
+	  if (r < enzo::max(SphereRadius, CellWidth[0][0])) {
 	    if (SphereType == 0)
 	      density = SphereInteriorDensity;
 	    if (SphereType == 1)

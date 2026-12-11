@@ -30,15 +30,15 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, int mode);
-Real CalculateRotationalPhotonRates(Real Mass, Real age, int species);
-Real CalculateNonRotationalPhotonRates(Real Mass, Real age, int species);
+Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint mode);
+Real CalculateRotationalPhotonRates(Real Mass, Real age, Eint species);
+Real CalculateNonRotationalPhotonRates(Real Mass, Real age, Eint species);
 
-int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[])
+Eint Star::ComputePhotonRates(const Real TimeUnits, Eint &nbins, Real E[], double Q[])
 {
 
 
-  int i;
+  Eint i;
   double _mass, _age;
   Real x, x2, EnergyFractionLW, MeanEnergy, XrayLuminosityFraction;
   Real EnergyFractionHeI, EnergyFractionHeII;
@@ -70,7 +70,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
     E[1] = 30.0;
     E[2] = 58.0;
     E[3] = 12.8;
-    _mass = max(min((Real)(_mass), 500), 5);
+    _mass = enzo::max(enzo::min((Real)(_mass), 500), 5);
 
     if (PopIIIRotating == 0) {
       if (_mass > 9 && _mass <= 500) {

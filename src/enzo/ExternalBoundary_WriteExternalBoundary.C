@@ -31,7 +31,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // This routine writes the external boundary to the provided file pointer
  
@@ -41,19 +41,19 @@ void my_exit(int status);
  
 // function prototypes
  
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
  
-int READ_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
-int READ_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
+Eint READ_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize, Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
+Eint READ_BV(Real         *bv_buffer, Eint field, Eint dim, Eint face, Eint slabsize, Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
  
  
  
-int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
+Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
 {
  
-  int dim, field, i, j, index, size;
-  int BoundaryValuePresent[MAX_DIMENSION*2], Temp[MAX_DIMENSION];
+  Eint dim, field, i, j, index, size;
+  Eint BoundaryValuePresent[MAX_DIMENSION*2], Temp[MAX_DIMENSION];
   float32 *buffer;
  
   FILE *log_fptr;
@@ -78,7 +78,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
   hsize_t     mem_size, file_size;
   hsize_t     n_attr;
  
-  int         Dims[MAX_DIMENSION];
+  Eint         Dims[MAX_DIMENSION];
  
   const char *dname_type = "BoundaryDimensionType";
   const char *dname_value = "BoundaryDimensionValue";
@@ -88,20 +88,20 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
   boundary_type *bt_buffer;
   Real *bv_buffer;
 
-  int face;
-  int slabsize;
+  Eint face;
+  Eint slabsize;
 #endif
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     Dims[dim] = OutDims[dim] = 0;
  
-  int ii = sizeof(float32);
+  Eint ii = sizeof(float32);
  
   switch(ii)
   {
@@ -179,14 +179,14 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
       
       /* Since MHD Boundary isn't as arbitrary as Hydro, we can write
 	 the boundary conditions in this file. */
-      int *buffer2, index2=0;
-      buffer2 = new int[6];
+      Eint *buffer2, index2=0;
+      buffer2 = new Eint[6];
 
-      for(int field=0;field<3;field++){
+      for(Eint field=0;field<3;field++){
 	enzo::print(fptr, "MagneticBoundaryType {}      = ", field+1);
-	for(int face=0;face<2;face++)
-	  for(int axis=0;axis<3;axis++){
-	    buffer2[index2++]=(int)MagneticBoundaryType[field][axis][face];
+	for(Eint face=0;face<2;face++)
+	  for(Eint axis=0;axis<3;axis++){
+	    buffer2[index2++]=(Eint)MagneticBoundaryType[field][axis][face];
 	    
 	  }
 	WriteListOfInts(fptr, 6, buffer2 );
@@ -230,7 +230,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
 	    size *= BoundaryDimension[i];
 	  }
  
-	index = max(BoundaryRank-1, 1);   // make index at least 1
+	index = enzo::max(BoundaryRank-1, 1);   // make index at least 1
  
 	// Reverse outdims (for HDF)
  
@@ -245,7 +245,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
         if (io_log) enzo::print(log_fptr, "    Index {}\n", index);
         for (i = 0; i < index; i++)
         {
-          if (io_log) enzo::print(log_fptr, "      OutDims[{}] {}\n", i, (int) OutDims[i]);
+          if (io_log) enzo::print(log_fptr, "      OutDims[{}] {}\n", i, (Eint) OutDims[i]);
         }
         if (io_log) enzo::print(log_fptr, "    Size {}\n", size);
  

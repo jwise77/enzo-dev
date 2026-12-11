@@ -41,7 +41,7 @@
 #include "phys_constants.h"
 
 
-int gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, int flag)
+Eint gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, Eint flag)
 {
 //   if (debug)
 //     printf("Entering gFLDProblem::UpdateBoundary routine\n");
@@ -51,8 +51,8 @@ int gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, int flag)
     ENZO_FAIL("UpdateBoundary ERROR: gFLDProblem unprepared");
   
   // get information about the vector u, and check against BC dims
-  int j, k, l, m, idx, idxbc;
-  int udims[4], ugh[3][2];
+  Eint j, k, l, m, idx, idxbc;
+  Eint udims[4], ugh[3][2];
   u->size(&udims[0], &udims[1], &udims[2], &udims[3], 
 	  &ugh[0][0], &ugh[0][1], &ugh[1][0], 
 	  &ugh[1][1], &ugh[2][0], &ugh[2][1]);
@@ -74,8 +74,8 @@ int gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, int flag)
   }
 
   // set some shortcuts for the EnzoVector dimensions
-  int x0len = udims[0] + ugh[0][0] + ugh[0][1];
-  int x1len = udims[1] + ugh[1][0] + ugh[1][1];
+  Eint x0len = udims[0] + ugh[0][0] + ugh[0][1];
+  Eint x1len = udims[1] + ugh[1][0] + ugh[1][1];
 
 
   // perform boundary condition updates based on Model
@@ -108,7 +108,7 @@ int gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, int flag)
       // analytical solution [Su & Olson, eq (36)-(38) after x=0 manipulations]
       else {
 	Real integral1, integral2;
-	int M=19;
+	Eint M=19;
 	Real R1[M+1][M+1], R2[M+1][M+1];
 	Real a=1.0e-15, b=1.0-a, h, x, g1, g2, f1, f2;
 	for (k=0; k<M+1; k++)

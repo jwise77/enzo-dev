@@ -63,7 +63,7 @@
 #include "ImplosionGlobalData.h"
 #undef DEFINE_STORAGE
  
-int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 		       TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -80,7 +80,7 @@ int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
  
   char line[MAX_LINE_LENGTH];
-  int  dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
+  Eint  dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
                           SubgridDims[MAX_DIMENSION];
  
   /* set default parameters */
@@ -158,7 +158,7 @@ int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   /* Create new HierarchyEntries. */
  
-  int lev;
+  Eint lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
  

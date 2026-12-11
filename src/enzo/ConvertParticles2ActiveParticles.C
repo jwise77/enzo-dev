@@ -32,13 +32,13 @@
 #include "CosmologyParameters.h"
 
 #define DEBUG 0
-void CollectParticleTypes(char **active_particle_types, int numparticles);
+void CollectParticleTypes(char **active_particle_types, Eint numparticles);
 
-int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
-               int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-               int level, int NumberOfNewActiveParticles[]);
+Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
+               Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+               Eint level, Eint NumberOfNewActiveParticles[]);
 #ifdef TRANSFER
-int RadiativeTransferInitialize(char *ParameterFile, 
+Eint RadiativeTransferInitialize(char *ParameterFile, 
 				HierarchyEntry &TopGrid, 
 				TopGridData &MetaData,
 				ExternalBoundary &Exterior, 
@@ -46,22 +46,22 @@ int RadiativeTransferInitialize(char *ParameterFile,
 				LevelHierarchyEntry *LevelArray[]);
 #endif
 
-int Group_WriteAllData(char *basename, int filenumber,
+Eint Group_WriteAllData(char *basename, Eint filenumber,
 		       HierarchyEntry *TopGrid, TopGridData &MetaData,
 		       ExternalBoundary *Exterior, 
 #ifdef TRANSFER
 		       ImplicitProblemABC *ImplicitSolver,
 #endif
 		       FLOAT WriteTime = -1, 
-		       int CheckpointDump = FALSE);
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+		       Eint CheckpointDump = FALSE);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
 
 #ifdef TRANSFER
-int RadiativeTransferReadParameters(FILE *fptr);
+Eint RadiativeTransferReadParameters(FILE *fptr);
 #endif
-void my_exit(int status);
-int ConvertParticles2ActiveParticles(char *ParameterFile,
+void my_exit(Eint status);
+Eint ConvertParticles2ActiveParticles(char *ParameterFile,
 			  LevelHierarchyEntry *LevelArray[], 
 			  HierarchyEntry *TopGrid,
 			  TopGridData &MetaData,
@@ -74,15 +74,15 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
 
   
   HierarchyEntry **Grids;
-  int numtypes = 0;
+  Eint numtypes = 0;
   
-  int maxlevel = 0;
+  Eint maxlevel = 0;
   while(LevelArray[maxlevel] != NULL)
     maxlevel++;
   /* Determine the parameter name prefix */
 
   char *cptr;
-  int DumpNumber;
+  Eint DumpNumber;
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
   if ( (cptr = strstr(ParameterFile, MetaData.DataDumpName)) ) {
@@ -104,17 +104,17 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
   DumpNumber = atoi(NumberString);
 
   strcat(MetaData.GlobalDir, "/ActiveParticles");
-  int Masterarray[MAX_ACTIVE_PARTICLE_TYPES], RMasterarray[MAX_ACTIVE_PARTICLE_TYPES];
+  Eint Masterarray[MAX_ACTIVE_PARTICLE_TYPES], RMasterarray[MAX_ACTIVE_PARTICLE_TYPES];
   
   char **active_particle_types;
   active_particle_types = new char*[MAX_ACTIVE_PARTICLE_TYPES];
-  for(int i=0; i<MAX_ACTIVE_PARTICLE_TYPES; i++) {
+  for(Eint i=0; i<MAX_ACTIVE_PARTICLE_TYPES; i++) {
     active_particle_types[i] = new char[MAX_LINE_LENGTH];
     strcpy(active_particle_types[i], "");
     Masterarray[i] = 0;
     RMasterarray[i]=0;
   }
-  int global_active_particles = 0;
+  Eint global_active_particles = 0;
   if(MyProcessorNumber == ROOT_PROCESSOR)
     printf("%s: You have chosen to read in a file and convert all the particles " \
 	   "found in the output to active particles.\n", __FUNCTION__);
@@ -135,13 +135,13 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
    * Determine what type of star objects exist and populate the 
    * ActiveParticleType array
    */
-  for (int level = 0; level < maxlevel; level++) {
-    int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-    for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+  for (Eint level = 0; level < maxlevel; level++) {
+    Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+    for (Eint grid1 = 0; grid1 < NumberOfGrids; grid1++) {
        numtypes += Grids[grid1]->GridData->DetermineActiveParticleTypes(active_particle_types);
     }
   }
-  for(int i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++)
+  for(Eint i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++)
     {
       if(strlen(active_particle_types[i]) > 0) {
 	Masterarray[i] = 1;
@@ -153,7 +153,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
   MPI_Barrier(MPI_COMM_WORLD);
 #else
   global_active_particles = numtypes;
-  for (int i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++)
+  for (Eint i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++)
     RMasterarray[i] = Masterarray[i];
 #endif
   if(MyProcessorNumber == ROOT_PROCESSOR)
@@ -169,7 +169,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
   //}
 #endif
   /* Copy the active particle names into the arrays mapped from the particle numbers */
-  for(int i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++) {
+  for(Eint i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++) {
     if(RMasterarray[i]) {
       if(i == PARTICLE_TYPE_SINGLE_STAR)
 	strcpy(active_particle_types[i], "PopIII");
@@ -179,17 +179,17 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
   }
  
   // Enable the active particles that were selected.
-  for (int i = 0;i < MAX_ACTIVE_PARTICLE_TYPES; i++) {
+  for (Eint i = 0;i < MAX_ACTIVE_PARTICLE_TYPES; i++) {
     if(strlen(active_particle_types[i]) > 0)
       EnableActiveParticleType(active_particle_types[i]);
   }
  
-  int TotalNumberOfNewParticles = 0, GlobalTotalNumberOfNewParticles=0;
+  Eint TotalNumberOfNewParticles = 0, GlobalTotalNumberOfNewParticles=0;
 
-  for (int level = 0; level < maxlevel; level++) {
-    int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-    int *NumberOfNewActiveParticles = new int[NumberOfGrids]();
-    for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+  for (Eint level = 0; level < maxlevel; level++) {
+    Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+    Eint *NumberOfNewActiveParticles = new Eint[NumberOfGrids]();
+    for (Eint grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       Grids[grid1]->GridData->ActiveParticleHandler_Convert(Grids[grid1]->NextGridThisLevel, level,
 							    grid1, NumberOfNewActiveParticles[grid1]);
      
@@ -222,7 +222,7 @@ int ConvertParticles2ActiveParticles(char *ParameterFile,
   return SUCCESS;
 }
 
-void CollectParticleTypes(char **active_particle_types, int global_active_particles)
+void CollectParticleTypes(char **active_particle_types, Eint global_active_particles)
 {
 #ifdef USE_MPI
   Eint32 my_gsize = 0;
@@ -231,41 +231,41 @@ void CollectParticleTypes(char **active_particle_types, int global_active_partic
   MPI_Comm_size(MPI_COMM_WORLD, &my_gsize);
   ap_types = new char*[global_active_particles];
   ap_types2 = new char*[global_active_particles*my_gsize];
-  int j = 0;
-  for(int i=0; i<global_active_particles; i++) {
+  Eint j = 0;
+  for(Eint i=0; i<global_active_particles; i++) {
     ap_types[j] = new char[MAX_LINE_LENGTH];
     strcpy(ap_types[j], "");
     j = j + 1;
   }
  
   j = 0;
-  for(int i=0; i<global_active_particles*my_gsize; i++) {
+  for(Eint i=0; i<global_active_particles*my_gsize; i++) {
     ap_types2[j] = new char[MAX_LINE_LENGTH];
     strcpy(ap_types2[j], "");
     j = j + 1;
   }
   
   j = 0;
-  for(int i = 0; i <MAX_ACTIVE_PARTICLE_TYPES; i++)
+  for(Eint i = 0; i <MAX_ACTIVE_PARTICLE_TYPES; i++)
     if(strlen(active_particle_types[i]) > 0) {
       strcpy(ap_types[j], active_particle_types[i]);
       j = j + 1;
     }
  
-  for(int i=0; i<global_active_particles*my_gsize; i++) {
+  for(Eint i=0; i<global_active_particles*my_gsize; i++) {
     if(MyProcessorNumber == 75) {
       enzo::print("P{}: ap_types[{}] = {}\n", MyProcessorNumber, i, ap_types[i]);
     }
   }
   return;
-  for(int i=0; i<global_active_particles; i++) {
+  for(Eint i=0; i<global_active_particles; i++) {
     MPI_Allgather(ap_types[i], MAX_LINE_LENGTH, MPI_CHAR,
 		  ap_types2[i], MAX_LINE_LENGTH, MPI_CHAR, MPI_COMM_WORLD);
   }
   if(MyProcessorNumber == ROOT_PROCESSOR) {
-    int k = 0;
-    for(int i=0; i<global_active_particles*my_gsize; i++) {
-      for(int j=0; j < i; j++) {
+    Eint k = 0;
+    for(Eint i=0; i<global_active_particles*my_gsize; i++) {
+      for(Eint j=0; j < i; j++) {
 	if(strcmp(active_particle_types[j], ap_types2[i]) == 0)
 	  continue;
       }

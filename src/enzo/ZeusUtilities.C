@@ -12,13 +12,13 @@
 
 /* ===================================================================== */
 
-int vanlr1_zc(Real *q, int idim, int jdim, int kdim, int is, int ie, 
-	      int j, int k, Real dx[], Real dt, Real u[], Real qstar[])
+Eint vanlr1_zc(Real *q, Eint idim, Eint jdim, Eint kdim, Eint is, Eint ie, 
+	      Eint j, Eint k, Real dx[], Real dt, Real u[], Real qstar[])
 {
 
   /* Definitions */
 
-  int i;
+  Eint i;
   Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (i = is-2; i <= ie; i++)
@@ -50,13 +50,13 @@ int vanlr1_zc(Real *q, int idim, int jdim, int kdim, int is, int ie,
 
 /* ===================================================================== */
 
-int vanlr1_fc(Real *q, int idim, int jdim, int kdim, int is, int ie, 
-	      int j, int k, Real dx[], Real dt, Real u[], Real qstar[])
+Eint vanlr1_fc(Real *q, Eint idim, Eint jdim, Eint kdim, Eint is, Eint ie, 
+	      Eint j, Eint k, Real dx[], Real dt, Real u[], Real qstar[])
 {
 
   /* Definitions */
 
-  int i;
+  Eint i;
   Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (i = is-1; i <= ie+1; i++) 
@@ -87,13 +87,13 @@ int vanlr1_fc(Real *q, int idim, int jdim, int kdim, int is, int ie,
 
 /* ===================================================================== */
 
-int vanlr2_zc(Real *q, int idim, int jdim, int kdim, int js, int je, 
-	      int i, int k, Real dy[], Real dt, Real v[], Real qstar[])
+Eint vanlr2_zc(Real *q, Eint idim, Eint jdim, Eint kdim, Eint js, Eint je, 
+	      Eint i, Eint k, Real dy[], Real dt, Real v[], Real qstar[])
 {
 
   /* Definitions */
 
-  int j;
+  Eint j;
   Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (j = js-2; j <= je; j++)
@@ -125,13 +125,13 @@ int vanlr2_zc(Real *q, int idim, int jdim, int kdim, int js, int je,
 
 /* ===================================================================== */
 
-int vanlr2_fc(Real *q, int idim, int jdim, int kdim, int js, int je, 
-	      int i, int k, Real dy[], Real dt, Real v[], Real qstar[])
+Eint vanlr2_fc(Real *q, Eint idim, Eint jdim, Eint kdim, Eint js, Eint je, 
+	      Eint i, Eint k, Real dy[], Real dt, Real v[], Real qstar[])
 {
 
   /* Definitions */
 
-  int j;
+  Eint j;
   Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (j = js-1; j <= je+1; j++)
@@ -162,13 +162,13 @@ int vanlr2_fc(Real *q, int idim, int jdim, int kdim, int js, int je,
 
 /* ===================================================================== */
 
-int vanlr3_zc(Real *q, int idim, int jdim, int kdim, int ks, int ke, 
-	      int i, int j, Real dz[], Real dt, Real w[], Real qstar[])
+Eint vanlr3_zc(Real *q, Eint idim, Eint jdim, Eint kdim, Eint ks, Eint ke, 
+	      Eint i, Eint j, Real dz[], Real dt, Real w[], Real qstar[])
 {
 
   /* Definitions */
 
-  int k;
+  Eint k;
   Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (k = ks-2; k <= ke; k++)
@@ -200,13 +200,13 @@ int vanlr3_zc(Real *q, int idim, int jdim, int kdim, int ks, int ke,
 
 /* ===================================================================== */
 
-int vanlr3_fc(Real *q, int idim, int jdim, int kdim, int ks, int ke, 
-	      int i, int j, Real dz[], Real dt, Real w[], Real qstar[])
+Eint vanlr3_fc(Real *q, Eint idim, Eint jdim, Eint kdim, Eint ks, Eint ke, 
+	      Eint i, Eint j, Real dz[], Real dt, Real w[], Real qstar[])
 {
 
   /* Definitions */
 
-  int k;
+  Eint k;
   Real dq1[MAX_ANY_SINGLE_DIRECTION], dq2[MAX_ANY_SINGLE_DIRECTION];
 
   for (k = ks-1; k <= ke+1; k++)

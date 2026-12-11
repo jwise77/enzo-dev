@@ -28,7 +28,7 @@
  
 /* EvolveHierarchy function */
  
-int grid::ComputeAccelerations(int level)
+Eint grid::ComputeAccelerations(Eint level)
 {
  
   /* Return if this grid is not on this processor. */
@@ -36,7 +36,7 @@ int grid::ComputeAccelerations(int level)
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
  
-  int DiffType;
+  Eint DiffType;
 
   if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
   

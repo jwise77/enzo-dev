@@ -23,10 +23,10 @@
 #include "Grid.h"
 #include "CUDAUtil.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[], 
-                             int NumberOfSubgrids, int level,
+Eint grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[], 
+                             Eint NumberOfSubgrids, Eint level,
                              ExternalBoundary *Exterior)
   /*
     NumberOfSubgrids: the actual number of subgrids + 1
@@ -43,21 +43,21 @@ int grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[],
   }
 
 
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  int sizebytes = size * sizeof(Real);
+  Eint sizebytes = size * sizeof(Real);
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  int B1Num, B2Num, B3Num, PhiNum;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint B1Num, B2Num, B3Num, PhiNum;
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
                                    Vel3Num, TENum, B1Num, B2Num, B3Num, 
                                    PhiNum);
-  int IdxBaryon[10] = 
+  Eint IdxBaryon[10] = 
     {DensNum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, GENum};
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if (MultiSpecies)
     this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
@@ -66,7 +66,7 @@ int grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[],
   //
   // Copy data from CPU to GPU
   //
-  for (int i = 0; i < NEQ_MHD; i++)
+  for (Eint i = 0; i < NEQ_MHD; i++)
     cudaMemcpy(MHDData.Baryon[i], BaryonField[IdxBaryon[i]], sizebytes,
                cudaMemcpyHostToDevice);
   if (MultiSpecies) {
@@ -95,7 +95,7 @@ int grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[],
   //
   // Copy results from CPU to GPU                                                    
   //
-  for (int i = 0; i < NEQ_MHD; i++)
+  for (Eint i = 0; i < NEQ_MHD; i++)
     cudaMemcpy(BaryonField[IdxBaryon[i]], MHDData.Baryon[i], sizebytes,
                cudaMemcpyDeviceToHost);
   if (MultiSpecies) {

@@ -31,17 +31,17 @@
 
 #ifdef USE_PYTHON
 
-int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, 
-		       int &GridID, FLOAT WriteTime, int reset, int ParentID, int level)
+Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, 
+		       Eint &GridID, FLOAT WriteTime, Eint reset, Eint ParentID, Eint level)
 {
 
-  int OriginalID, NextGridThisLevelID, NextGridNextLevelID;
-  int flagged, noParent = 0;
+  Eint OriginalID, NextGridThisLevelID, NextGridNextLevelID;
+  Eint flagged, noParent = 0;
   static PyArrayObject *container[11];
   
   /* Borrowed reference */
   if(reset == 1) {
-        int i = 0;
+        Eint i = 0;
         container[i++] = (PyArrayObject *)
             PyDict_GetItemString(hierarchy_information, "GridDimensions");
         container[i++] =  (PyArrayObject *)

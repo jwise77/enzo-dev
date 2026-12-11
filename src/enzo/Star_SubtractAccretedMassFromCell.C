@@ -32,13 +32,13 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int Star::SubtractAccretedMassFromCell(void)
+Eint Star::SubtractAccretedMassFromCell(void)
 {
 
   /* Check if the star type is correct */
@@ -47,7 +47,7 @@ int Star::SubtractAccretedMassFromCell(void)
       (this->CurrentGrid == NULL))
     return SUCCESS;
 
-  int dim, igrid[MAX_DIMENSION], index;
+  Eint dim, igrid[MAX_DIMENSION], index;
   FLOAT time = CurrentGrid->Time;
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
@@ -56,7 +56,7 @@ int Star::SubtractAccretedMassFromCell(void)
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -64,7 +64,7 @@ int Star::SubtractAccretedMassFromCell(void)
   
   /* Find Multi-species fields. */
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if (MultiSpecies) 
     if (CurrentGrid->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, 
@@ -75,7 +75,7 @@ int Star::SubtractAccretedMassFromCell(void)
 
   /* Find Metallicity or SNColour field and set flag. */
 
-  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
+  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
     MetalIaNum, MetalIINum;
 
   if (CurrentGrid->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, 
@@ -85,7 +85,7 @@ int Star::SubtractAccretedMassFromCell(void)
   /* Now let's start working! */
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    igrid[dim] = (int) ((pos[dim] - CurrentGrid->GridLeftEdge[dim]) /
+    igrid[dim] = (Eint) ((pos[dim] - CurrentGrid->GridLeftEdge[dim]) /
 			CurrentGrid->CellWidth[0][0]);
   }
 

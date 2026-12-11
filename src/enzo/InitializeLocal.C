@@ -29,21 +29,21 @@
  
 // Function prototypes
  
-int CosmologySimulationReInitialize(HierarchyEntry *TopGrid,
+Eint CosmologySimulationReInitialize(HierarchyEntry *TopGrid,
                                     TopGridData &MetaData);
  
-int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
+Eint NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
                                           TopGridData &MetaData);
  
-int TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid,
+Eint TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid,
                                     TopGridData &MetaData);
                                     
-int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid,
+Eint ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid,
                                     TopGridData &MetaData);//FDM collapse, ParallelIo
  
  
 
-int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData)
+Eint InitializeLocal(Eint restart, HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
 
   // Call local problem initializer

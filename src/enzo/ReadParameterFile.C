@@ -44,43 +44,43 @@
 
 /* function prototypes */
 
-void my_exit(int status);
-int ReadListOfFloats(FILE *fptr, int N, Real floats[]);
-int ReadListOfInts(FILE *fptr, int N, int nums[]);
-int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime);
-int GrackleReadParameters(FILE *fptr, FLOAT InitTime);
-int GrackleSetDefaultParameters(FILE *fptr);
-int ReadUnits(FILE *fptr);
-int InitializeCosmicRayData();
-int InitializeRateData(FLOAT Time);
-int InitializeEquilibriumCoolData(FLOAT Time);
-int InitializeGadgetEquilibriumCoolData(FLOAT Time);
-int InitializeRadiationFieldData(FLOAT Time);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void my_exit(Eint status);
+Eint ReadListOfFloats(FILE *fptr, Eint N, Real floats[]);
+Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime);
+Eint GrackleReadParameters(FILE *fptr, FLOAT InitTime);
+Eint GrackleSetDefaultParameters(FILE *fptr);
+Eint ReadUnits(FILE *fptr);
+Eint InitializeCosmicRayData();
+Eint InitializeRateData(FLOAT Time);
+Eint InitializeEquilibriumCoolData(FLOAT Time);
+Eint InitializeGadgetEquilibriumCoolData(FLOAT Time);
+Eint InitializeRadiationFieldData(FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int ReadEvolveRefineFile(void);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint ReadEvolveRefineFile(void);
 
-int CheckShearingBoundaryConsistency(TopGridData &MetaData);
+Eint CheckShearingBoundaryConsistency(TopGridData &MetaData);
 void get_uuid(char *buffer);
 
-int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
+Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 {
 
   /* declarations */
 
 
   char line[MAX_LINE_LENGTH];
-  int i, dim, ret, int_dummy;
+  Eint i, dim, ret, int_dummy;
   Real TempFloat;
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
-  int comment_count = 0;
+  Eint comment_count = 0;
 
   char **active_particle_types;
   active_particle_types = new char*[MAX_ACTIVE_PARTICLE_TYPES];
-  int active_particles = 0;
+  Eint active_particles = 0;
 
   /* Check if use_grackle is True and copy over default parameters to
      their Enzo equivalents */
@@ -1165,7 +1165,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ENZO_FAIL("Invalid HierarchyFileOutputFormat. Must be 0 (HDF5), 1 (ASCII), or 2 (both).")
 
   // While we're examining the hierarchy, check that the MultiRefinedRegion doesn't demand more refinement that we've got
-  for (int ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++)
+  for (Eint ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++)
     if (MultiRefineRegionGeometry[ireg] >= 0)
       if (MultiRefineRegionMaximumLevel[ireg] > MaximumRefinementLevel)
 	ENZO_VFAIL("MultiRefineRegionMaximumLevel[{}] = {}  > MaximumRefinementLevel\n", ireg, MultiRefineRegionMaximumLevel[ireg]);
@@ -1373,7 +1373,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     EOS(SmallP, SmallRho, SmallEint, h, cs, dpdrho, dpde, EOSType, 1);
     if (debug && (HydroMethod == HD_RK || HydroMethod == MHD_RK))
       enzo::print("smallrho={:g}, smallp={:g}, smalleint={:g}, DensityUnits = {:g}, PressureUnits={:g}, MaximumAlvenSpeed={:g}\n", SmallRho, SmallP, SmallEint, DensityUnits, PressureUnits, MaximumAlvenSpeed);
-    for (int i = 0; i < MAX_FLAGGING_METHODS; i++)
+    for (Eint i = 0; i < MAX_FLAGGING_METHODS; i++)
       if (MinimumMassForRefinement[i] != FLOAT_UNDEFINED) {
 	MinimumMassForRefinement[i] /= MassUnits;
       }
@@ -1502,9 +1502,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
       (StarFeedbackDistRadius > 0)) {
 
     // Calculate number of cells in the shape over which to distribute feedback.
-    StarFeedbackDistRadius = min(StarFeedbackDistRadius,
+    StarFeedbackDistRadius = enzo::min(StarFeedbackDistRadius,
 				 StarFeedbackDistCellStep);
-    int i, j, k, cell_step;
+    Eint i, j, k, cell_step;
 
     StarFeedbackDistTotalCells = 0;
     for (k = -StarFeedbackDistRadius;k <= StarFeedbackDistRadius;k++) {
@@ -1557,14 +1557,14 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   if (MaximumGravityRefinementLevel == INT_UNDEFINED)
     MaximumGravityRefinementLevel = (RadiativeCooling && SelfGravity
 				     && HydroMethod == Zeus_Hydro) ?
-       max(MaximumRefinementLevel-2, 5) : MaximumRefinementLevel;
+       enzo::max(MaximumRefinementLevel-2, 5) : MaximumRefinementLevel;
 #else
   if (MaximumGravityRefinementLevel == INT_UNDEFINED)
     MaximumGravityRefinementLevel = MaximumRefinementLevel;
 #endif
 
   MaximumGravityRefinementLevel =
-    min(MaximumGravityRefinementLevel, MaximumRefinementLevel);
+    enzo::min(MaximumGravityRefinementLevel, MaximumRefinementLevel);
 
   /* If MultiSpecies < 2, we can't simulate Pop III star formation */
 
@@ -1649,7 +1649,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   /* If refining by must-refine particles, particle mass refinement
      must be turned on. */
 
-  int method;
+  Eint method;
   bool TurnOnParticleMassRefinement = false;
   for (method = 0; method < MAX_FLAGGING_METHODS; method++)
     if (CellFlaggingMethod[method] == 8) {
@@ -1753,7 +1753,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   }
 #endif
 
-   for (int i=0; i<MetaData.TopGridRank;i++)
+   for (Eint i=0; i<MetaData.TopGridRank;i++)
     TopGridDx[i]=(DomainRightEdge[i]-DomainLeftEdge[i])/MetaData.TopGridDims[i];
 
  //  for (int i=0; i<MetaData.TopGridRank; i++)

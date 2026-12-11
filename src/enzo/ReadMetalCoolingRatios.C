@@ -26,12 +26,12 @@
 
 #define NUMBER_OF_COOLANTS 11
 
-int ReadMetalCoolingRatios(char *filename)
+Eint ReadMetalCoolingRatios(char *filename)
 {
 
   FILE *fptr;
   char line[MAX_LINE_LENGTH];
-  int nbins;
+  Eint nbins;
 
   if ((fptr = fopen(filename, "r")) == NULL) {
     ENZO_VFAIL("Error opening metal cooling table {}\n", filename)
@@ -57,7 +57,7 @@ int ReadMetalCoolingRatios(char *filename)
   }
 
   long prev_pos = ftell(fptr);
-  int icool, ixe, itemp, index;
+  Eint icool, ixe, itemp, index;
   Real dummy;
 
   nbins = NUMBER_OF_COOLANTS * CoolData.MR_NumberOfTemperatureBins * 

@@ -12,8 +12,8 @@
 
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr);
 
-int FindSuperSource(PhotonPackageEntry **PP, int &LeafID, 
-		    int SearchNewTree = TRUE)
+Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, 
+		    Eint SearchNewTree = TRUE)
 {
 
   // If no super source (top-level), assign CurrentSource = NULL
@@ -22,7 +22,7 @@ int FindSuperSource(PhotonPackageEntry **PP, int &LeafID,
     return SUCCESS;
   }
 
-  int i;
+  Eint i;
   SuperSourceEntry *temp, *last = NULL;
   temp = (SearchNewTree) ? SourceClusteringTree : OldSourceClusteringTree;
 

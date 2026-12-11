@@ -24,7 +24,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-int FindRootGrid(int &dummy, grid **Grids0, int nGrids0, 
+Eint FindRootGrid(Eint &dummy, grid **Grids0, Eint nGrids0, 
 		 FLOAT rx, FLOAT ry, FLOAT rz, FLOAT ux, FLOAT uy, FLOAT uz)
 {
 
@@ -40,7 +40,7 @@ int FindRootGrid(int &dummy, grid **Grids0, int nGrids0,
     return SUCCESS;
   }
 
-  int Rank, Dims[MAX_DIMENSION], i;
+  Eint Rank, Dims[MAX_DIMENSION], i;
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION], Bump[MAX_DIMENSION];
   FLOAT BumpPos[MAX_DIMENSION];
 
@@ -50,9 +50,9 @@ int FindRootGrid(int &dummy, grid **Grids0, int nGrids0,
 
   // Make sure that bumped position is always within the domain
 
-  BumpPos[0] = max(min(rx+Bump[0],DomainRightEdge[0]-PFLOAT_EPSILON), PFLOAT_EPSILON);
-  BumpPos[1] = max(min(ry+Bump[1],DomainRightEdge[1]-PFLOAT_EPSILON), PFLOAT_EPSILON);
-  BumpPos[2] = max(min(rz+Bump[2],DomainRightEdge[2]-PFLOAT_EPSILON), PFLOAT_EPSILON);
+  BumpPos[0] = enzo::max(enzo::min(rx+Bump[0],DomainRightEdge[0]-PFLOAT_EPSILON), PFLOAT_EPSILON);
+  BumpPos[1] = enzo::max(enzo::min(ry+Bump[1],DomainRightEdge[1]-PFLOAT_EPSILON), PFLOAT_EPSILON);
+  BumpPos[2] = enzo::max(enzo::min(rz+Bump[2],DomainRightEdge[2]-PFLOAT_EPSILON), PFLOAT_EPSILON);
 
   for (i = 0; i < nGrids0; i++) {
     Grids0[i]->ReturnGridInfo(&Rank, Dims, Left, Right);

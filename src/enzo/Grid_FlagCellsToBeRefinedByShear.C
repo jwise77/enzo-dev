@@ -26,11 +26,11 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int grid::FlagCellsToBeRefinedByShear()
+Eint grid::FlagCellsToBeRefinedByShear()
 {
   /* declarations */
  
-  int i, j, k, index, dim, LeftOffset, RightOffset;
+  Eint i, j, k, index, dim, LeftOffset, RightOffset;
   Real Shear2, Denom, c_sound2;
  
   /* error check */
@@ -42,7 +42,7 @@ int grid::FlagCellsToBeRefinedByShear()
  
   /* compute size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -60,7 +60,7 @@ int grid::FlagCellsToBeRefinedByShear()
 
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
                                        Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -187,7 +187,7 @@ int grid::FlagCellsToBeRefinedByShear()
   } else {  /* OldShearMethod -- the old method for calculating shear 
                                  (which includes vorticity)
             */
-    int Offset = LeftOffset;
+    Eint Offset = LeftOffset;
 
     for (dim = 0; dim < GridRank; dim++) {
       if (GridDimension[dim] > 1) {
@@ -258,7 +258,7 @@ int grid::FlagCellsToBeRefinedByShear()
   delete [] pressure;
  
   /* Count number of flagged Cells. */
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i])
 

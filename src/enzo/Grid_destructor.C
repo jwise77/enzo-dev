@@ -30,7 +30,7 @@
 /* function prototypes */
  
 void DeleteFluxes(fluxes *Fluxes);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
 void DeleteStarList(Star * &Node);
 #ifdef TRANSFER
 PhotonPackageEntry*  DeletePhotonPackage(PhotonPackageEntry *PP);
@@ -39,7 +39,7 @@ PhotonPackageEntry*  DeletePhotonPackage(PhotonPackageEntry *PP);
 grid::~grid()
 {
  
-  int i,j;
+  Eint i,j;
  
   /* Error check. */
  

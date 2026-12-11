@@ -24,20 +24,20 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-int grid::ReturnStarStatistics(int &Number, Real &minLife)
+Eint grid::ReturnStarStatistics(Eint &Number, Real &minLife)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  int i;
+  Eint i;
 
   for (i = 0; i < NumberOfParticles; i++)
     if (ParticleType[i] != PARTICLE_TYPE_DARK_MATTER &&
 	ParticleType[i] != PARTICLE_TYPE_TRACER &&
 	ParticleType[i] != PARTICLE_TYPE_MUST_REFINE) {
       if (this->Time < ParticleAttribute[0][i]+ParticleAttribute[1][i])
-	minLife = min(minLife, ParticleAttribute[1][i]);
+	minLife = enzo::min(minLife, ParticleAttribute[1][i]);
       Number++;
     }
 

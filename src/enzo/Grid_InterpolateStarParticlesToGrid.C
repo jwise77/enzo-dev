@@ -31,15 +31,15 @@
 
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
  
 
   
-int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
+Eint grid::InterpolateStarParticlesToGrid(Eint NumberOfSPFields)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -50,11 +50,11 @@ int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
  
   /* initialize */
  
-  int dim, i, size, field;
-  int xindex, yindex, zindex, index;
-  int StarDensNum, FormingStarDensNum, SFRDensNum, CreationTimeNum;
-  int ActiveDim[MAX_DIMENSION];
-  int NumberOfStarParticlesInGrid = 0;
+  Eint dim, i, size, field;
+  Eint xindex, yindex, zindex, index;
+  Eint StarDensNum, FormingStarDensNum, SFRDensNum, CreationTimeNum;
+  Eint ActiveDim[MAX_DIMENSION];
+  Eint NumberOfStarParticlesInGrid = 0;
   double xv1 = 0.0, xv2 = 0.0, minitial = 0.0, mform = 0.0;
   Real CellWidthTemp = Real(CellWidth[0][0]);
   FLOAT dtForSFR; 
@@ -118,9 +118,9 @@ int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
 
 #ifdef PARTICLE_IN_GRID_CHECK      
 
-      xindex = (int)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
-      yindex = (int)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp); 
-      zindex = (int)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp); 
+      xindex = (Eint)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
+      yindex = (Eint)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp); 
+      zindex = (Eint)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp); 
 
       if (xindex < 0 || xindex > GridDimension[0] || 
 	  yindex < 0 || yindex > GridDimension[1] || 
@@ -135,9 +135,9 @@ int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
 	NumberOfStarParticlesInGrid++;
 
 	// now different [xyz]index
-	xindex = (int)((ParticlePosition[0][i] - GridLeftEdge[0]) / CellWidthTemp);
-	yindex = (int)((ParticlePosition[1][i] - GridLeftEdge[1]) / CellWidthTemp); 
-	zindex = (int)((ParticlePosition[2][i] - GridLeftEdge[2]) / CellWidthTemp); 
+	xindex = (Eint)((ParticlePosition[0][i] - GridLeftEdge[0]) / CellWidthTemp);
+	yindex = (Eint)((ParticlePosition[1][i] - GridLeftEdge[1]) / CellWidthTemp); 
+	zindex = (Eint)((ParticlePosition[2][i] - GridLeftEdge[2]) / CellWidthTemp); 
 	
 	index = xindex + ActiveDim[0] * (yindex + ActiveDim[1]*zindex);
 	
@@ -156,7 +156,7 @@ int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields)
 	    
 	    minitial = ParticleMass[i] / (1.0 - StarMassEjectionFraction*(1.0 - (1.0 + xv1)*exp(-xv1)));	    
 	    mform = minitial * ((1.0 + xv1)*exp(-xv1) - (1.0 + xv2)*exp(-xv2));
-	    mform = max(min(mform, ParticleMass[i]), 0.0);
+	    mform = enzo::max(enzo::min(mform, ParticleMass[i]), 0.0);
 	    
 	    // (11) forming stellar mass density (in code density unit)
 	    InterpolatedField[FormingStarDensNum][index] += (Real)((1.0 - StarMassEjectionFraction)*mform); 

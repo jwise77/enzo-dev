@@ -25,9 +25,9 @@
 #include "Grid.h"
 #include "TestGravitySphereGlobalData.h"
  
-Real TestGravitySphereComputeRadialForce(Real r, int GridRank);
+Real TestGravitySphereComputeRadialForce(Real r, Eint GridRank);
  
-int grid::TestGravitySphereCheckResults(FILE *fptr)
+Eint grid::TestGravitySphereCheckResults(FILE *fptr)
 {
  
   const char *TGSTangName     = "TangentialForce";
@@ -39,7 +39,7 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
  
   /* declarations */
  
-  int dim, i;
+  Eint dim, i;
   Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION];
   Real r, fanalytic, fradial, ftang;
  
@@ -76,7 +76,7 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
     ftang = 0.0;
     for (dim = 0; dim < GridRank; dim++)
       ftang += POW((*(ParticleVelocity[dim] + i))/Time, FLOAT(2));
-    ftang = sqrt(max(ftang - fradial*fradial, tiny_number));
+    ftang = sqrt(enzo::max(ftang - fradial*fradial, tiny_number));
  
     /* Compute analytic acceleration. */
  
@@ -95,7 +95,7 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
  
     /* Create new fields to hold radial, tangential and analytic forces. */
  
-    int size = 1;
+    Eint size = 1;
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
  
@@ -108,13 +108,13 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
     DataLabel[NumberOfBaryonFields-1] = TGSAnalyticName;
  
     Real r, GridPos[MAX_DIMENSION];
-    int n = 0;
+    Eint n = 0;
  
     /* Loop over grid. */
  
-    for (int k = 0; k < GridDimension[2]; k++)
-      for (int j = 0; j < GridDimension[1]; j++)
-	for (int i = 0; i < GridDimension[0]; i++, n++) {
+    for (Eint k = 0; k < GridDimension[2]; k++)
+      for (Eint j = 0; j < GridDimension[1]; j++)
+	for (Eint i = 0; i < GridDimension[0]; i++, n++) {
  
 	  /* Compute position */
  
@@ -144,7 +144,7 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
 	  ftang = 0.0;
 	  for (dim = 0; dim < GridRank; dim++)
 	    ftang += POW((*(BaryonField[2+dim] + n))/Time, FLOAT(2));
-	  ftang = sqrt(max(ftang - fradial*fradial, tiny_number));
+	  ftang = sqrt(enzo::max(ftang - fradial*fradial, tiny_number));
  
 	  /* Compute analytic acceleration. */
  
@@ -170,7 +170,7 @@ int grid::TestGravitySphereCheckResults(FILE *fptr)
 /* This function compute the correct radial force given the radius and
    sphere type (and other parameters). */
  
-Real TestGravitySphereComputeRadialForce(Real r, int GridRank)
+Real TestGravitySphereComputeRadialForce(Real r, Eint GridRank)
 {
  
   Real fanalytic = 0;

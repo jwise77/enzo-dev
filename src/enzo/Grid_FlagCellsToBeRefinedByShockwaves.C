@@ -25,17 +25,17 @@
 #include "Grid.h"
 #include "phys_constants.h"
  
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-int grid::FlagCellsToBeRefinedByShockwaves(int level)
+Eint grid::FlagCellsToBeRefinedByShockwaves(Eint level)
 {
   /* declarations */
  
-  int i, dim, NumberOfFlaggedCells = 0;
+  Eint i, dim, NumberOfFlaggedCells = 0;
  
   /* Return if this grid is not on this processor. */
   if (MyProcessorNumber != ProcessorNumber)
@@ -48,7 +48,7 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
   }
 
    /* Find fields: density, total energy, velocity1-3. */
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
@@ -56,7 +56,7 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
   }
 
 
-   int MachNum;
+   Eint MachNum;
   if ((MachNum = FindField(Mach, FieldType, NumberOfBaryonFields)) != -1){
   } else{
     enzo::print(stderr, "FlagCellsToBeRefinedByShockwaves: no Mach field!\n");
@@ -74,7 +74,7 @@ int grid::FlagCellsToBeRefinedByShockwaves(int level)
     ;
   
   /* compute size */ 
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 

@@ -30,24 +30,24 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "communication.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
  
  
  
-int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc,
-			       int NumberOfFields, int Rank)
+Eint CommunicationReceiveFluxes(fluxes *Fluxes, Eint FromProc,
+			       Eint NumberOfFields, Eint Rank)
 {
  
   /* Count space and allocate buffer. */
  
-  int dim1, dim2, field, i, Sizes[MAX_DIMENSION], TempDim;
+  Eint dim1, dim2, field, i, Sizes[MAX_DIMENSION], TempDim;
 #ifdef USE_MPI
-  int TotalSize = 0;
+  Eint TotalSize = 0;
 #endif
   Real *buffer = NULL;
   for (dim1 = 0; dim1 < Rank; dim1++) {
-    int size = 1;
+    Eint size = 1;
     for (dim2 = 0; dim2 < Rank; dim2++) {
       TempDim = (Fluxes->LeftFluxEndGlobalIndex[dim1][dim2] -
 	         Fluxes->LeftFluxStartGlobalIndex[dim1][dim2]) + 1;
@@ -79,8 +79,8 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc,
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Arg Count = TotalSize;
-  MPI_Arg Source = FromProc;
+  int Count = TotalSize;
+  int Source = FromProc;
 
   /* If in post-receive mode, then register the receive buffer to be filled
      when the data actually arrives. */
@@ -118,7 +118,7 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc,
  
   /* Unpack buffer */
  
-  int index = 0;
+  Eint index = 0;
   for (dim1 = 0; dim1 < Rank; dim1++)
     for (field = 0; field < NumberOfFields; field++) {
       for (i = 0; i < Sizes[dim1]; i++)

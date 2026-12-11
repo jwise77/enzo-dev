@@ -6,11 +6,11 @@ class EnzoArray
 {
 public:
 
-  EnzoArray(int rank, int *dims, int *start, int *end,
-	    FLOAT *cell_size=NULL, int derived=FALSE){
+  EnzoArray(Eint rank, Eint *dims, Eint *start, Eint *end,
+	    FLOAT *cell_size=NULL, Eint derived=FALSE){
     
     this->DerivedType = derived;
-    int i;
+    Eint i;
     this->Rank = rank;
     
     for(i = 0; i < MAX_DIMENSION; i++){
@@ -46,7 +46,7 @@ public:
 	delete [] this->Array;
       }
 
-      for(int i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++){
+      for(Eint i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++){
 	if(this->Vector){
 	  delete [] this->Vector[i];
 	}
@@ -54,11 +54,11 @@ public:
     }
   };
 
-  int Rank;                        // number of dimensions
-  int Dimension[MAX_DIMENSION];    // total dimensions of all grids
-  int StartIndex[MAX_DIMENSION];   // starting index of the active region
+  Eint Rank;                        // number of dimensions
+  Eint Dimension[MAX_DIMENSION];    // total dimensions of all grids
+  Eint StartIndex[MAX_DIMENSION];   // starting index of the active region
                                    //   (zero based)
-  int EndIndex[MAX_DIMENSION];     // stoping index of the active region
+  Eint EndIndex[MAX_DIMENSION];     // stoping index of the active region
                                    //   (zero based)
   FLOAT CellWidth[MAX_DIMENSION];
   
@@ -71,14 +71,14 @@ public:
 
   // Super scary variable. If this is true, the destructor will delete
   // the Array and Vector fields.
-  int DerivedType;
+  Eint DerivedType;
 
 };
 
 #ifndef EnzoArrayFLOAT
 #define EnzoArrayFLOAT EnzoArray<FLOAT>
 #define EnzoArrayFloat EnzoArray<Real>
-#define EnzoArrayInt   EnzoArray<int>
+#define EnzoArrayInt   EnzoArray<Eint>
 #define EnzoArrayPINT  EnzoArray<PINT>
 #define EnzoArrayBool  EnzoArray<bool>
 #endif

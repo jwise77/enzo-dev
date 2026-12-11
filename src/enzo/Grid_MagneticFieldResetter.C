@@ -30,14 +30,14 @@
 
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
  
   
-int grid::MagneticFieldResetter(int level)
+Eint grid::MagneticFieldResetter(Eint level)
 {
 
   if (ResetMagneticField == FALSE)
@@ -51,9 +51,9 @@ int grid::MagneticFieldResetter(int level)
  
   /* initialize */
  
-  int dim, size;
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  int B1Num, B2Num, B3Num, PhiNum;
+  Eint dim, size;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint B1Num, B2Num, B3Num, PhiNum;
 
   /* Compute size (in floats) of the current grid. */
  
@@ -91,7 +91,7 @@ int grid::MagneticFieldResetter(int level)
 
   /* Reset the magnetic field values, update the total energy */
 
-  for (int i = 0; i < size; i++) {
+  for (Eint i = 0; i < size; i++) {
     BaryonField[TENum][i] -= 0.5*(BaryonField[B1Num][i]*BaryonField[B1Num][i] + 
 				  BaryonField[B2Num][i]*BaryonField[B2Num][i] + 
 				  BaryonField[B3Num][i]*BaryonField[B3Num][i])/BaryonField[DensNum][i];

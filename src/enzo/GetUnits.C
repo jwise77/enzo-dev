@@ -24,11 +24,11 @@
 #include "TopGridData.h"
 
 /* function prototypes */
-int CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, FLOAT Time);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time)
 
@@ -54,7 +54,7 @@ int GetUnits(Real *DensityUnits, Real *LengthUnits,
   return SUCCESS;
 }
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time)
 

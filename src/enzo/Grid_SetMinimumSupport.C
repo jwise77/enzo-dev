@@ -26,10 +26,10 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient)
+Eint grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient)
 {
 
   if (NumberOfBaryonFields > 0) {

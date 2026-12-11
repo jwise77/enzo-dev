@@ -25,7 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::NormalizeVelocities(Real fac)
+Eint grid::NormalizeVelocities(Real fac)
 {
  
   /* Return if this doesn't concern us. */
@@ -38,7 +38,7 @@ int grid::NormalizeVelocities(Real fac)
 
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   enzo::print(stderr, "Grid_NormalizeVelocities: \n");
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
@@ -46,7 +46,7 @@ int grid::NormalizeVelocities(Real fac)
     ENZO_FAIL("");
   }
 
-  int i, j, k, index, dim;
+  Eint i, j, k, index, dim;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
@@ -55,7 +55,7 @@ int grid::NormalizeVelocities(Real fac)
 					  pow(BaryonField[Vel2Num][index], 2) + 
 					  pow(BaryonField[Vel3Num][index], 2) );
 	for (dim = 0; dim < GridRank; dim++) {
-	  int vel = Vel1Num + dim;
+	  Eint vel = Vel1Num + dim;
 	  BaryonField[vel][index] *= fac; 
 	}
 	BaryonField[TENum][index] += 0.5*(pow(BaryonField[Vel1Num][index], 2) + 

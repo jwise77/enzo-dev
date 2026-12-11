@@ -25,14 +25,14 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
  
  
-int grid::IdentifySpeciesFields(int &DeNum, int &HINum, int &HIINum,
-				int &HeINum, int &HeIINum, int &HeIIINum,
-                                int &HMNum, int &H2INum, int &H2IINum,
-                                int &DINum, int &DIINum, int &HDINum)
+Eint grid::IdentifySpeciesFields(Eint &DeNum, Eint &HINum, Eint &HIINum,
+				Eint &HeINum, Eint &HeIINum, Eint &HeIIINum,
+                                Eint &HMNum, Eint &H2INum, Eint &H2IINum,
+                                Eint &DINum, Eint &DIINum, Eint &HDINum)
 {
  
   DeNum = HINum = HIINum = HeINum = HeIINum = HeIIINum = 0;

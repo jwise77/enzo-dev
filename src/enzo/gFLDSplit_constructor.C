@@ -28,9 +28,9 @@ gFLDSplit::gFLDSplit()
 {
 
 //   if (debug)  printf("\nEntering gFLDSplit::constructor routine\n");
-  int dim, face;
+  Eint dim, face;
 #ifndef MPI_INT
-  int MPI_PROC_NULL = -3;
+  Eint MPI_PROC_NULL = -3;
 #endif
 
   // initialize total RT time to zero

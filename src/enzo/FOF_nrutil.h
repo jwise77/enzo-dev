@@ -39,11 +39,11 @@ static long lminarg1,lminarg2;
 #define LMIN(a,b) (lminarg1=(a),lminarg2=(b),(lminarg1) < (lminarg2) ?\
         (lminarg1) : (lminarg2))
 
-static int imaxarg1,imaxarg2;
+static Eint imaxarg1,imaxarg2;
 #define IMAX(a,b) (imaxarg1=(a),imaxarg2=(b),(imaxarg1) > (imaxarg2) ?\
         (imaxarg1) : (imaxarg2))
 
-static int iminarg1,iminarg2;
+static Eint iminarg1,iminarg2;
 #define IMIN(a,b) (iminarg1=(a),iminarg2=(b),(iminarg1) < (iminarg2) ?\
         (iminarg1) : (iminarg2))
 
@@ -52,33 +52,33 @@ static int iminarg1,iminarg2;
 
 void nrerror(const char error_text[]);
 Real *vector(long nl, long nh);
-int *ivector(long nl, long nh);
+Eint *ivector(long nl, long nh);
 unsigned char *cvector(long nl, long nh);
 unsigned long *lvector(long nl, long nh);
 double *dvector(long nl, long nh);
 Real **matrix(long nrl, long nrh, long ncl, long nch);
 double **dmatrix(long nrl, long nrh, long ncl, long nch);
-int **imatrix(long nrl, long nrh, long ncl, long nch);
+Eint **imatrix(long nrl, long nrh, long ncl, long nch);
 Real **submatrix(Real **a, long oldrl, long oldrh, long oldcl, long oldch,
 	long newrl, long newcl);
 Real **convert_matrix(Real *a, long nrl, long nrh, long ncl, long nch);
 Real ***f3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh);
 void free_vector(Real *v, long nl, long nh);
-void free_ivector(int *v, long nl, long nh);
+void free_ivector(Eint *v, long nl, long nh);
 void free_cvector(unsigned char *v, long nl, long nh);
 void free_lvector(unsigned long *v, long nl, long nh);
 void free_dvector(double *v, long nl, long nh);
 void free_matrix(Real **m, long nrl, long nrh, long ncl, long nch);
 void free_dmatrix(double **m, long nrl, long nrh, long ncl, long nch);
-void free_imatrix(int **m, long nrl, long nrh, long ncl, long nch);
+void free_imatrix(Eint **m, long nrl, long nrh, long ncl, long nch);
 void free_submatrix(Real **b, long nrl, long nrh, long ncl, long nch);
 void free_convert_matrix(Real **b, long nrl, long nrh, long ncl, long nch);
 void free_f3tensor(Real ***t, long nrl, long nrh, long ncl, long nch,
 	long ndl, long ndh);
 
 
-int  ***i3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh);
-void free_i3tensor(int ***t, long nrl, long nrh, long ncl, long nch,     
+Eint  ***i3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh);
+void free_i3tensor(Eint ***t, long nrl, long nrh, long ncl, long nch,     
 	long ndl, long ndh);
 
 unsigned char  ***b3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh);

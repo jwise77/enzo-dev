@@ -96,7 +96,7 @@ void *operator new (size_t bytes) throw (std::bad_alloc)
 {
 
 #ifdef TRACE
-  enzo::print("Entering lcamem new ({}) ({},{})\n", (int) bytes, lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem new ({}) ({},{})\n", (Eint) bytes, lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   long long * p = (long long *) lcamem::new_(bytes);
@@ -136,7 +136,7 @@ void operator delete (void *p) throw ()
 void *operator new [] (size_t bytes) throw (std::bad_alloc)
 {
 #ifdef TRACE
-  enzo::print("Entering lcamem new [] ({}) ({},{})\n", (int)bytes, lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem new [] ({}) ({},{})\n", (Eint)bytes, lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   long long * p = (long long *) lcamem::new_(bytes);

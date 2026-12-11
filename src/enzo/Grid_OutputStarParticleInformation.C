@@ -28,17 +28,17 @@
 #include "Grid.h"
 #include "phys_constants.h"
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-int grid::OutputStarParticleInformation(FILE *StarFile)
+Eint grid::OutputStarParticleInformation(FILE *StarFile)
 {
  
  
   /* Declarations */
  
-  int i, j, dim;
+  Eint i, j, dim;
  
   /* Compute the volume factor. */
  

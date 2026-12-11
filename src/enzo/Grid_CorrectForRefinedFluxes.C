@@ -47,14 +47,14 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int MakeFieldConservative(field_type field); 
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint MakeFieldConservative(field_type field); 
  
-int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
+Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 				  fluxes *RefinedFluxes,
 				  fluxes *BoundaryFluxesThisTimeStep,
-				  int SUBlingGrid,
+				  Eint SUBlingGrid,
 				  TopGridData *MetaData)
 {
  
@@ -65,23 +65,23 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 
   // declarations
  
-  int i1, i2, i, j, k, dim, field, ffield, index;
-  int FieldIndex, FluxIndex, GridFluxIndex, Offset, RefinedFluxIndex;
-  int End[MAX_DIMENSION], Start[MAX_DIMENSION];
+  Eint i1, i2, i, j, k, dim, field, ffield, index;
+  Eint FieldIndex, FluxIndex, GridFluxIndex, Offset, RefinedFluxIndex;
+  Eint End[MAX_DIMENSION], Start[MAX_DIMENSION];
  
   //Dimensions of Initial and Refined fluxes.  ("Dim" should be "InitialDim")
-  int Dim[MAX_DIMENSION],RefinedDim[MAX_DIMENSION] = {0,0,0};
+  Eint Dim[MAX_DIMENSION],RefinedDim[MAX_DIMENSION] = {0,0,0};
  
   //Dimension and Start Index for the ParentGrid (this grid) boundary flux.
-  int GridFluxDim[MAX_DIMENSION], GridFluxStartIndex[MAX_DIMENSION];
+  Eint GridFluxDim[MAX_DIMENSION], GridFluxStartIndex[MAX_DIMENSION];
  
   // Used for calculating position in the RefinedFlux and InitialFlux data structure.
-  int RefinedOffset[MAX_DIMENSION] ={0,0,0}, InitialOffset[MAX_DIMENSION] = {0,0,0};
+  Eint RefinedOffset[MAX_DIMENSION] ={0,0,0}, InitialOffset[MAX_DIMENSION] = {0,0,0};
  
   //Internal flags: Correct the BaryonField
-  int CorrectLeftBaryonField, CorrectRightBaryonField;
+  Eint CorrectLeftBaryonField, CorrectRightBaryonField;
   //For correction of the Parent Grid (this grid) boundary flux.
-  int CorrectLeftBoundaryFlux, CorrectRightBoundaryFlux;
+  Eint CorrectLeftBoundaryFlux, CorrectRightBoundaryFlux;
   Real CorrectionAmountLeft = 0.0, CorrectionAmountRight = 0.0;
   //Floor for colour fields, the same as min_color in euler.F
   const Real min_color = 1e-5*tiny_number;
@@ -94,7 +94,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
  
     /* Find fields: density, total energy, velocity1-3. */
  
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 					 Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
             ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
@@ -215,7 +215,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	  for (i = 0; i < MAX_DIMENSION; i++) {
 	    /* calculate the offset, so the index of the refined fluxes can
 	       be determined from the grid's index */
-	    RefinedOffset[i] = max(InitialFluxes->LeftFluxStartGlobalIndex[dim][i]-
+	    RefinedOffset[i] = enzo::max(InitialFluxes->LeftFluxStartGlobalIndex[dim][i]-
 				   RefinedFluxes->LeftFluxStartGlobalIndex[dim][i],0);
 	  }
  
@@ -243,11 +243,11 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	     initial and refined fluxes */
 	
 	  for (i = 0; i < GridRank; i++) {
-	    Start[i] = max(InitialFluxes->LeftFluxStartGlobalIndex[dim][i],
+	    Start[i] = enzo::max(InitialFluxes->LeftFluxStartGlobalIndex[dim][i],
 			   RefinedFluxes->LeftFluxStartGlobalIndex[dim][i]) -
 	      nlongint((CellLeftEdge[i][0] - DomainLeftEdge[i])/
 		       CellWidth[i][0]);
-	    End[i] = min(InitialFluxes->LeftFluxEndGlobalIndex[dim][i],
+	    End[i] = enzo::min(InitialFluxes->LeftFluxEndGlobalIndex[dim][i],
 			 RefinedFluxes->LeftFluxEndGlobalIndex[dim][i]) -
 	      nlongint((CellLeftEdge[i][0] - DomainLeftEdge[i])/
 		       CellWidth[i][0]);
@@ -264,7 +264,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	     Start[dim] and End[dim] should be the same because the
 	     layer to be corrected is but one cell thick. */
 	
-	  Start[dim] = max(Start[dim] - 1, 0);
+	  Start[dim] = enzo::max(Start[dim] - 1, 0);
 	  End[dim]   = Start[dim];
  
 	  /* Compute Dimensions of InitialFluxes */
@@ -278,7 +278,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	
 	  Offset = InitialFluxes->RightFluxStartGlobalIndex[dim][dim] -
 	    InitialFluxes->LeftFluxStartGlobalIndex[dim][dim] + 2;
-	  Offset = min(Offset, GridDimension[dim]-1);  // this isn't needed (?)
+	  Offset = enzo::min(Offset, GridDimension[dim]-1);  // this isn't needed (?)
  
  
 	  //For SUBling grids, alter Offset, Start, and End to reflect that we're
@@ -295,7 +295,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	    for(i=0;i<GridRank;i++)
 	      if(i != dim){
 		Dim[i] = GridEndIndex[i]-GridStartIndex[i]+1;
-		InitialOffset[i] = max( RefinedFluxes->LeftFluxStartGlobalIndex[dim][i]-
+		InitialOffset[i] = enzo::max( RefinedFluxes->LeftFluxStartGlobalIndex[dim][i]-
 					InitialFluxes->LeftFluxStartGlobalIndex[dim][i],
 					0);
 	      }else{
@@ -339,7 +339,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 
       // Create an ordered list to store the fields in the order we wish to 
       // process them.
-      std::vector<int> fieldNumberList;
+      std::vector<Eint> fieldNumberList;
 
       // Add density, total energy, then internal energy to the field list 
       // first.  If we do not process those fields first, then the result 
@@ -796,9 +796,9 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 		i1 = (k*GridDimension[1] + j)*GridDimension[0] + Start[0];
 		i2 = i1 + Offset;
 		for (i = Start[0]; i <= End[0]; i++, i1++, i2++) {
-		  BaryonField[GENum][i1] = max(BaryonField[GENum][i1],
+		  BaryonField[GENum][i1] = enzo::max(BaryonField[GENum][i1],
 					       tiny_number);
-		  BaryonField[GENum][i2] = max(BaryonField[GENum][i2],
+		  BaryonField[GENum][i2] = enzo::max(BaryonField[GENum][i2],
 					       tiny_number);
 		  BaryonField[TENum][i1] = BaryonField[GENum][i1] +
 		    0.5 * BaryonField[Vel1Num][i1] * BaryonField[Vel1Num][i1];

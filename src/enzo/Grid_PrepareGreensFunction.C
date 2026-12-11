@@ -25,12 +25,12 @@
 #include "Grid.h"
 #include "phys_constants.h"
  
-int grid::PrepareGreensFunction()
+Eint grid::PrepareGreensFunction()
 {
  
   /* Declarations. */
  
-  int i, j, k, dim;
+  Eint i, j, k, dim;
  
   /* Error check. */
  
@@ -44,7 +44,7 @@ int grid::PrepareGreensFunction()
  
   /* Compute size and allocate field with size of GravitatingMassField. */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GravitatingMassFieldDimension[dim];
  
@@ -62,7 +62,7 @@ int grid::PrepareGreensFunction()
  
   /* Set Greens' function. */
  
-  int n = 0;
+  Eint n = 0;
   Real xpos, ypos, zpos, r;
   for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
     zpos = GravitatingMassFieldLeftEdge[2] +
@@ -74,7 +74,7 @@ int grid::PrepareGreensFunction()
 	xpos = GravitatingMassFieldLeftEdge[0] +
 	       Real(i)*GravitatingMassFieldCellSize;
 	r = sqrt(xpos*xpos + ypos*ypos + zpos*zpos);
-	r = max(r, GravitatingMassFieldCellSize);
+	r = enzo::max(r, GravitatingMassFieldCellSize);
 	r *= GravitatingMassFieldCellSize;
 	if (GridRank == 3)
 	  PotentialField[n] = GravConst_factor/r;

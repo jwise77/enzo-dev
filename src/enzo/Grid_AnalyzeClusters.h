@@ -1,76 +1,76 @@
 
 /* Grid methods used in Analyze routines. */
 
-  int AddToRadialProfile(Real SpherePosition[MAX_DIMENSION], 
+  Eint AddToRadialProfile(Real SpherePosition[MAX_DIMENSION], 
 			 Real SphereRadius,
 			 Real MeanVelocity[MAX_DIMENSION][3],
-			 int NumberOfBins, 
+			 Eint NumberOfBins, 
 			 Real ProfileRadius[], 
 			 Real ProfileValue[][MAX_PROFILES],
 			 Real ProfileWeight[][MAX_PROFILES],
 			 char *ProfileName[MAX_PROFILES],
 			 AnalyzeClusterParameters *parameters);
 
-  int AddToDiskProfile(Real SpherePosition[MAX_DIMENSION], 
+  Eint AddToDiskProfile(Real SpherePosition[MAX_DIMENSION], 
 		       Real SphereRadius,
 		       Real MeanVelocity[MAX_DIMENSION][3],
-		       int NumberOfBins, 
+		       Eint NumberOfBins, 
 		       Real ProfileRadius[], 
 		       Real ProfileValue[][MAX_PROFILES],
 		       Real ProfileWeight[][MAX_PROFILES],
 		       char *ProfileName[MAX_PROFILES],
 		       AnalyzeClusterParameters *parameters,
 		       Real *DiskVector, Real *DiskImage[],
-		       int DiskImageSize, Real DiskRadius);
+		       Eint DiskImageSize, Real DiskRadius);
 
 
-  int FindMaximumBaryonDensity(Real Position[MAX_DIMENSION],
+  Eint FindMaximumBaryonDensity(Real Position[MAX_DIMENSION],
 				   Real *MaxDensity);
 
-  int FindMeanVelocity(Real SphereCenter[MAX_DIMENSION], 
+  Eint FindMeanVelocity(Real SphereCenter[MAX_DIMENSION], 
 		       Real SphereRadius,
 		       Real MeanVelocity[MAX_DIMENSION][3],
 		       Real MeanVelocityWeight[MAX_DIMENSION][3]);
 
-  int CollectParticleInfo(Real SphereCenter[MAX_DIMENSION],
-			  Real SphereRadius, int *ParticleCount,
+  Eint CollectParticleInfo(Real SphereCenter[MAX_DIMENSION],
+			  Real SphereRadius, Eint *ParticleCount,
 			  Real *ParticleRadius, Real *ParticleDensity,
 			  Real *ParticleVolume);
 
   /* For use with ENZOTOJAD converter. */
 
 #ifdef AMRWRITER
-  int WriteGridJADFormat(IObase *filehandle, Real TopGridWidth, int level,
-			 int GridID, int Resolution, int FinestLevel);
+  Eint WriteGridJADFormat(IObase *filehandle, Real TopGridWidth, Eint level,
+			 Eint GridID, Eint Resolution, Eint FinestLevel);
 #endif /* AMRWRITER */
 
   /* For use with FindClusterInitialExtent. */
 
-  int FindParticlesWithinSphere(Real SphereCenter[], Real SphereRadius, 
-				int *ParticlesFound, int *ParticleNumberList);
+  Eint FindParticlesWithinSphere(Real SphereCenter[], Real SphereRadius, 
+				Eint *ParticlesFound, Eint *ParticleNumberList);
 
-  int FindMatchingParticles(int ParticlesFound, int *ParticleNumberList,
+  Eint FindMatchingParticles(Eint ParticlesFound, Eint *ParticleNumberList,
 			    Real LeftEdge[], Real RightEdge[], FILE *fptr);
 
   /* For use with FindDensityPeaks. */
 
-  int FindDensityPeaks(int NumberOfPeaks, int &NumberOfPeaksFound,
+  Eint FindDensityPeaks(Eint NumberOfPeaks, Eint &NumberOfPeaksFound,
 		       Real *PeakPosition[MAX_DIMENSION], Real *PeakValue,
 		       Real PeakSeparation, Real MinOverdensity,
-		       int PeakField);
+		       Eint PeakField);
 
   /* For use with OutputStarParticles. */
 
-  int DumpGridData(FILE *gridfptr, FILE *dmfptr, FILE *starfptr);
+  Eint DumpGridData(FILE *gridfptr, FILE *dmfptr, FILE *starfptr);
 
   /* For use with FindHighResolutionRegions. */
 
-  int ReturnParticleIndexList(int *ParticlesFound, int *ParticleNumberList,
+  Eint ReturnParticleIndexList(Eint *ParticlesFound, Eint *ParticleNumberList,
 				  FILE *fptr);
 
   /* For use with EnzoGlobalStatistics. */
 
-  int ComputeGlobalStatistics(Real RegionLeft[], Real RegionRight[],
-	   int NumberOfTempBins, Real *TempBinEdge, double *TempBinInfo,
-	   int NumberOfDensityBins, Real DensBinStart, Real DensBinEnd,
+  Eint ComputeGlobalStatistics(Real RegionLeft[], Real RegionRight[],
+	   Eint NumberOfTempBins, Real *TempBinEdge, double *TempBinInfo,
+	   Eint NumberOfDensityBins, Real DensBinStart, Real DensBinEnd,
 			      double *TempDensInfo);

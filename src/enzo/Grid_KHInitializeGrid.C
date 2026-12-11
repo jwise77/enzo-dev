@@ -35,14 +35,14 @@ void mt_init(unsigned_int seed);
 
 unsigned_long_int mt_random();
 
-int grid::KHInitializeGrid(Real KHInnerDensity, 
+Eint grid::KHInitializeGrid(Real KHInnerDensity, 
                            Real KHInnerInternalEnergy,
                            Real KHOuterInternalEnergy,
                            Real KHPerturbationAmplitude,
                            Real KHInnerVx, Real KHOuterVx,
                            Real KHInnerPressure,
                            Real KHOuterPressure,
-                           int   KHRandomSeed)
+                           Eint   KHRandomSeed)
 {
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -50,7 +50,7 @@ int grid::KHInitializeGrid(Real KHInnerDensity,
 
   /* declarations */
 
-  int size = 1, dim;
+  Eint size = 1, dim;
   Real rand_x, rand_y;
 
   /* initialize random number generator from seed */
@@ -61,7 +61,7 @@ int grid::KHInitializeGrid(Real KHInnerDensity,
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
                                       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -69,7 +69,7 @@ int grid::KHInitializeGrid(Real KHInnerDensity,
 
   /* set fields in "inner" region: .25 < y < .75 */
 
-  int index, jndex, i;
+  Eint index, jndex, i;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];
     jndex = (i-index)/GridDimension[0];

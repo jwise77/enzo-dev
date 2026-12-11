@@ -25,26 +25,26 @@
 #include "EOS.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, 
+void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, 
 			  Real kmin, Real kmax, Real dk,
-			  FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
+			  FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
 
-int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius, 
+Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius, 
 				   Real CloudMachNumber, Real CloudAngularVelocity, Real InitialBField,
-				   int SetTurbulence, int CloudType, int TurbulenceSeed, int PutSink, int level,
-				   int SetBaryonFields)
+				   Eint SetTurbulence, Eint CloudType, Eint TurbulenceSeed, Eint PutSink, Eint level,
+				   Eint SetBaryonFields)
 {
 
   /* declarations */
 
-  int dim, i, j, k, l, n, size, igrid, activesize;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint dim, i, j, k, l, n, size, igrid, activesize;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
     HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 #ifdef TRANSFER
-  int kphHINum = 0, gammaNum = 0, kphHeINum = 0,
+  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0,
     kphHeIINum = 0, kdissH2INum = 0, RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
 #endif
 
@@ -122,7 +122,7 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
   }
 #endif
 
-  int idrivex = 0, idrivey = 0, idrivez = 0;
+  Eint idrivex = 0, idrivey = 0, idrivez = 0;
   if (UseDrivingField) {
     idrivex = NumberOfBaryonFields;
     idrivey = idrivex + 1;
@@ -222,7 +222,7 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
 	y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
 	z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
 	r = sqrt(pow(x-xc,2) + pow(y-yc,2) + pow(z-zc,2));
-	r = max(r, CellWidth[0][0]);
+	r = enzo::max(r, CellWidth[0][0]);
 
 	xpos = x - xc;
 	ypos = y - yc;
@@ -322,12 +322,12 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
 	  }
 
           if (CloudType ==3) {
-	    Density = max(DensityUnits, CloudDensity/(1.0 + pow(6.0*r/CloudRadius,2)));
+	    Density = enzo::max(DensityUnits, CloudDensity/(1.0 + pow(6.0*r/CloudRadius,2)));
 	    eint = CloudInternalEnergy;
 	  }
 
 	  if (CloudType == 4) {
-	    Density = max(DensityUnits,0.5*4.25*CloudDensity/(1.0 + pow(9.0*r/CloudRadius,2)));
+	    Density = enzo::max(DensityUnits,0.5*4.25*CloudDensity/(1.0 + pow(9.0*r/CloudRadius,2)));
 	    eint = CloudInternalEnergy*200.0; //400.0;
 	  }
 
@@ -434,8 +434,8 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
     }
     if (CloudType == 1) {
       k1 = 2, k2 = 4, dk = 1;
-      k1 = int(1.0/CloudRadius);
-      dk = int(0.5/CloudRadius);
+      k1 = Eint(1.0/CloudRadius);
+      dk = Eint(0.5/CloudRadius);
       k2 = k1 + 8.0*dk;
     }
     if (CloudType == 2) {
@@ -450,9 +450,9 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
     }
     if (CloudType == 4 || CloudType == 6) {
       k1 = 2.0;
-      k2 = min(34.0, int(GridDimension[0]/10));
+      k2 = enzo::min(34.0, Eint(GridDimension[0]/10));
       enzo::print("                GridDimension[0] = {}\n", GridDimension[0]);
-      dk = max(1.0,int((k2-k1)/10));
+      dk = enzo::max(1.0,Eint((k2-k1)/10));
     }
     if (CloudType == 7) {
       k1 = 1.0;
@@ -501,7 +501,7 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
 	  z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
 	  
 	  r = sqrt(pow(fabs(x-xc),2)+pow(fabs(y-yc),2)+pow(fabs(z-zc),2));
-	  r = max(r, 0.1*CellWidth[0][0]);
+	  r = enzo::max(r, 0.1*CellWidth[0][0]);
 	  
 	  if (r < CloudRadius) {
 	    BaryonField[ivx][igrid] += TurbulenceVelocity[0][n];
@@ -832,7 +832,7 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
     }*/
 
 
-  int TestMerge = 0;
+  Eint TestMerge = 0;
   if (TestMerge == 1 && level == 0) {
 
     double mass_p = 0.05*1.989e33;
@@ -845,11 +845,11 @@ int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOA
     NumberOfStars = 4;
     //    MaximumParticleNumber = 4;
     this->AllocateNewParticles(NumberOfParticles);
-    for (int i = 0; i < 4; i++) {
+    for (Eint i = 0; i < 4; i++) {
       ParticleMass[i] = den_p;
       ParticleNumber[i] = i;
       ParticleType[i] = PARTICLE_TYPE_MUST_REFINE;
-      for (int dim = 0; dim < 3; dim++)
+      for (Eint dim = 0; dim < 3; dim++)
 	ParticleVelocity[dim][i] = 0.0;
       ParticleAttribute[0][i] = 0.0;
       ParticleAttribute[1][i] = 0.0;

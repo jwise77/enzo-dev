@@ -34,13 +34,13 @@
 #include "CosmologyParameters.h"
 
 
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
 RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS);
-int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
+Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
 
 static Real PhotonTestInitialFractionHII   = 1.2e-5;
 static Real PhotonTestInitialFractionHeII  = 1.0e-14;
@@ -49,7 +49,7 @@ static Real PhotonTestInitialFractionHM    = 2.0e-9;
 static Real PhotonTestInitialFractionH2I   = 2.0e-20;
 static Real PhotonTestInitialFractionH2II  = 3.0e-14;
 
-int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, 
+Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, 
 			 HierarchyEntry &TopGrid, TopGridData &MetaData,
 			 bool Reinitialize)
 {
@@ -87,8 +87,8 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
 
   char  line[MAX_LINE_LENGTH];
   char *dummy = new char[MAX_LINE_LENGTH];
-  int dim, ret, level, sphere, i;
-  int   TotalRefinement;
+  Eint dim, ret, level, sphere, i;
+  Eint   TotalRefinement;
   dummy[0] = 0;
 
   /* set default parameters */
@@ -98,11 +98,11 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
     *PhotonTestHeIIFractionFilename = NULL,
     *PhotonTestHeIIIFractionFilename = NULL,
     *PhotonTestTemperatureFilename = NULL;
-  int PhotonTestNumberOfSpheres = 1;
-  int PhotonTestUseParticles    = FALSE;
-  int PhotonTestUseColour       = FALSE;
+  Eint PhotonTestNumberOfSpheres = 1;
+  Eint PhotonTestUseParticles    = FALSE;
+  Eint PhotonTestUseColour       = FALSE;
   Real PhotonTestInitialTemperature = 1000;
-  int   PhotonTestSphereType[MAX_SPHERES],
+  Eint   PhotonTestSphereType[MAX_SPHERES],
     PhotonTestSphereConstantPressure[MAX_SPHERES],
     PhotonTestSphereSmoothSurface[MAX_SPHERES];
   Real PhotonTestSphereDensity[MAX_SPHERES],
@@ -121,11 +121,11 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
     PhotonTestSphereHeIIFraction[MAX_SPHERES],
     PhotonTestSphereHeIIIFraction[MAX_SPHERES],
     PhotonTestSphereH2IFraction[MAX_SPHERES];
-  int PhotonTestSphereNumShells[MAX_SPHERES];
+  Eint PhotonTestSphereNumShells[MAX_SPHERES];
   FLOAT PhotonTestSpherePosition[MAX_SPHERES][MAX_DIMENSION];
 
   Real PhotonTestOmegaBaryonNow=0.05;
-  int   PhotonTestRefineAtStart = 0;
+  Eint   PhotonTestRefineAtStart = 0;
 
   rewind(fptr);
 
@@ -262,7 +262,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
   
   /* set up grid */
 
-  int RefineByOpticalDepth = FALSE;
+  Eint RefineByOpticalDepth = FALSE;
   TotalRefinement = (ParallelRootGridIO == TRUE && Reinitialize) ? -1 : 1;
 
   HierarchyEntry *CurrentGrid = &TopGrid;
@@ -376,7 +376,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
 
     if (RefineByOpticalDepth) {
 
-      int level2;
+      Eint level2;
       for (level2 = level-1; level2 < MaximumRefinementLevel; level2++) {
 	if (RebuildHierarchy(&MetaData, LevelArray, level2) == FAIL) {
 	  ENZO_FAIL("Error in RebuildHierarchy.\n");
@@ -445,7 +445,7 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
   /* set up field names and units */
 
   if (!Reinitialize) {
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = (char*) DensName;
   DataLabel[count++] = (char*) TEName;
   if (DualEnergyFormalism)

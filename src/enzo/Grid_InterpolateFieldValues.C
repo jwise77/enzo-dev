@@ -30,58 +30,58 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 extern "C" void FORTRAN_NAME(interpolate)
-                             (int *rank, Real *pfield, int pdim[],
-			      int pis[], int pie[], int r[],
-			      Real *field, int dim[], int is[], Real *work,
-			      interpolation_type *imethod, int *posflag,
-			      int *ierror);
+                             (Eint *rank, Real *pfield, Eint pdim[],
+			      Eint pis[], Eint pie[], Eint r[],
+			      Real *field, Eint dim[], Eint is[], Real *work,
+			      interpolation_type *imethod, Eint *posflag,
+			      Eint *ierror);
 
 extern "C" void FORTRAN_NAME(mhd_interpolate)
                                (Real *parentx, Real *parenty, Real *parentz,
-				int parentdim[], int refine[],
+				Eint parentdim[], Eint refine[],
 				Real * childx, Real * childy, Real *childz,
-				int childdim[], int childstart[], int refinedim[],
+				Eint childdim[], Eint childstart[], Eint refinedim[],
 				Real * otherbx, Real * otherby, Real * otherbz,
-				int otherdim[], int otherstart[],
+				Eint otherdim[], Eint otherstart[],
 				Real* DyBx, Real* DzBx, Real* DyzBx,
 				Real* DxBy, Real* DzBy, Real* DxzBy,
 				Real* DxBz, Real* DyBz, Real* DxyBz,
-				int* DBxFlag,int* DByFlag,int* DBzFlag,
+				Eint* DBxFlag,Eint* DByFlag,Eint* DBzFlag,
 				FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
-                                int *face, int * step, int * counter);
+                                Eint *face, Eint * step, Eint * counter);
 
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
-				     int *sdim1, int *sdim2, int *sdim3,
-				     int *ddim1, int *ddim2, int *ddim3,
-				     int *sstart1, int *sstart2, int *sstart3,
-				     int *dstart1, int *dstart2, int *dstart3);
+				     Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				     Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				     Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				     Eint *dstart1, Eint *dstart2, Eint *dstart3);
 extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest,
-				     int *sdim1, int *sdim2, int *sdim3,
-				     int *ddim1, int *ddim2, int *ddim3,
-				     int *sstart1, int *sstart2, int *sstart3,
-				     int *dstart1, int *dstart2, int *dstart3);
+				     Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				     Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				     Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				     Eint *dstart1, Eint *dstart2, Eint *dstart3);
 extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest,
-				    int *sdim1, int *sdim2, int *sdim3,
-				    int *ddim1, int *ddim2, int *ddim3,
-				    int *sstart1, int *sstart2, int *sstart3,
-				    int *dstart1, int *dstart2, int *dstart3,
-                                    int *rstart1, int *rstart2, int *rstart3,
-                                    int *rend1, int *rend2, int *rend3);
+				    Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				    Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				    Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				    Eint *dstart1, Eint *dstart2, Eint *dstart3,
+                                    Eint *rstart1, Eint *rstart2, Eint *rstart3,
+                                    Eint *rend1, Eint *rend2, Eint *rend3);
 extern "C" void FORTRAN_NAME(combine3d)(
                Real *source1, Real *weight1, Real *source2, Real *weight2,
-	       Real *dest, int *sdim1, int *sdim2, int *sdim3,
-	       int *ddim1, int *ddim2, int *ddim3,
-	       int *sstart1, int *sstart2, int *sstart3,
-	       int *dstart1, int *dstart2, int *dstart3,
-	       int *ivel_flag, int *irefine);
+	       Real *dest, Eint *sdim1, Eint *sdim2, Eint *sdim3,
+	       Eint *ddim1, Eint *ddim2, Eint *ddim3,
+	       Eint *sstart1, Eint *sstart2, Eint *sstart3,
+	       Eint *dstart1, Eint *dstart2, Eint *dstart3,
+	       Eint *ivel_flag, Eint *irefine);
  
-int MakeFieldConservative(field_type field); 
+Eint MakeFieldConservative(field_type field); 
 
 /* InterpolateBoundaryFromParent function */
 
-int grid::InterpolateFieldValues(grid *ParentGrid
+Eint grid::InterpolateFieldValues(grid *ParentGrid
         , LevelHierarchyEntry * OldFineLevel, TopGridData * MetaData
         )
 {
@@ -98,14 +98,14 @@ int grid::InterpolateFieldValues(grid *ParentGrid
  
   /* declarations */
  
-  int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
-  int ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
-  int Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
-  int ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
-  int ParentTempDim[MAX_DIMENSION], TempDim[MAX_DIMENSION];
-  int ParentDim[MAX_DIMENSION];
-  int ParentTempSize, WorkSize, TempSize, GridSize, One = 1, Zero = 0;
-  int dim, field, interp_error;
+  Eint StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
+  Eint ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
+  Eint Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  Eint ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
+  Eint ParentTempDim[MAX_DIMENSION], TempDim[MAX_DIMENSION];
+  Eint ParentDim[MAX_DIMENSION];
+  Eint ParentTempSize, WorkSize, TempSize, GridSize, One = 1, Zero = 0;
+  Eint dim, field, interp_error;
   Real *TemporaryField, *TemporaryDensityField, *Work,
         *ParentTemp[MAX_NUMBER_OF_BARYON_FIELDS], *FieldPointer;
   interpolation_type FieldInterpolationMethod;
@@ -122,7 +122,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid
  
     /* Find density field */
  
-    int densfield;
+    Eint densfield;
     if ((densfield=FindField(Density, FieldType, NumberOfBaryonFields)) < 0) {
       ENZO_FAIL("No density field!");
     }
@@ -131,7 +131,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid
        method.  These flags indicate if the quantity must always by > 0.
        For Zeus interpolation, they are overloaded as cell vs. face flags. */
  
-    int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS];
+    Eint SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS];
     if (InterpolationMethod == SecondOrderB)
       for (field = 0; field < NumberOfBaryonFields; field++) {
         if (FieldType[field] == TotalEnergy || FieldType[field] == Pressure ||
@@ -180,12 +180,12 @@ int grid::InterpolateFieldValues(grid *ParentGrid
 	 to conform with the parent. */
  
       Offset[dim] = StartIndex[dim] -
-	            int(StartIndex[dim]/Refinement[dim])*Refinement[dim];
+	            Eint(StartIndex[dim]/Refinement[dim])*Refinement[dim];
  
       /* Adjust Start/end index to conform with parental cell edges. */
  
-      StartIndex[dim] = int(StartIndex[dim]/Refinement[dim])*Refinement[dim];
-      EndIndex[dim] = (int(EndIndex[dim]/Refinement[dim])+1)*Refinement[dim]-1;
+      StartIndex[dim] = Eint(StartIndex[dim]/Refinement[dim])*Refinement[dim];
+      EndIndex[dim] = (Eint(EndIndex[dim]/Refinement[dim])+1)*Refinement[dim]-1;
  
       /* Compute values for the ParentTemp fields. */
  
@@ -395,13 +395,13 @@ int grid::InterpolateFieldValues(grid *ParentGrid
     } // end loop over fields
 
     if(UseMHDCT){
-      int MHDParentTempDims[3][3], MHDChildTempDims[3][3];
+      Eint MHDParentTempDims[3][3], MHDChildTempDims[3][3];
 
       Real *MHDChildTemp[3], *dummy = new Real;
       
-      int MHDParentTempSize[3]={1,1,1}, MHDChildTempSize[3]={1,1,1}, One[3] = {1,1,1};
-      int i;
-      int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;      
+      Eint MHDParentTempSize[3]={1,1,1}, MHDChildTempSize[3]={1,1,1}, One[3] = {1,1,1};
+      Eint i;
+      Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;      
       
       *dummy = 1;
       for( field=0;field<3;field++ ){
@@ -467,8 +467,8 @@ int grid::InterpolateFieldValues(grid *ParentGrid
       //So now the code is called twice, with the flag "step" to split this one routine into two.
 
       //Allocate derivatives on the parent grid.
-      int Step = 1;
-      int mhd_interpolate_face = 0;
+      Eint Step = 1;
+      Eint mhd_interpolate_face = 0;
       FORTRAN_NAME(mhd_interpolate)(MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2],
 				    ParentTempDim,    Refinement,
 				    MHDChildTemp[0], MHDChildTemp[1], MHDChildTemp[2],

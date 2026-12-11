@@ -38,12 +38,12 @@
 
 
 // function prototypes
-int InitializeRateData(FLOAT Time);
+Eint InitializeRateData(FLOAT Time);
 
  
-int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
+Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
 			      HierarchyEntry &TopGrid, 
-			      TopGridData &MetaData, int local)
+			      TopGridData &MetaData, Eint local)
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -82,7 +82,7 @@ int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
   Real RadHydroInitialFractionHeII  = 0.0;
   Real RadHydroInitialFractionHeIII = 0.0;
   Real RadHydroOmegaBaryonNow       = 0.2;
-  int   RadHydroChemistry            = 1;
+  Eint   RadHydroChemistry            = 1;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
@@ -122,7 +122,7 @@ int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
     }
 
   // convert input temperature to internal energy
-  RadHydroTemperature = max(RadHydroTemperature,MIN_TEMP); // enforce minimum
+  RadHydroTemperature = enzo::max(RadHydroTemperature,MIN_TEMP); // enforce minimum
 
   Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu = DEFAULT_MU;
   if (RadHydroChemistry == 1) {
@@ -167,7 +167,7 @@ int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
 
 
   // set up field names and units
-  int BaryonField = 0;
+  Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
   if (DualEnergyFormalism) 
@@ -197,7 +197,7 @@ int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
       DataLabel[BaryonField++] = kdissH2IName;
   }
 
-  for (int i=0; i<BaryonField; i++) 
+  for (Eint i=0; i<BaryonField; i++) 
     DataUnits[i] = NULL;
 
   return SUCCESS;

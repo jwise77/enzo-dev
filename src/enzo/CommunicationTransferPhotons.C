@@ -36,37 +36,37 @@
 #include "PhotonCommunication.h"
 
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
+Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
 				 bool local_transport,
-				 int &keep_transporting);
-int CommunicationNumberOfPhotonSends(int *nPhoton, int size);
+				 Eint &keep_transporting);
+Eint CommunicationNumberOfPhotonSends(Eint *nPhoton, Eint size);
 //int InitiatePhotonNumberSend(int *nPhoton);
 //int InitializePhotonReceive(int group_size);
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
 #ifdef USE_MPI
-int InitializePhotonReceive(int max_size, bool local_transport, 
+Eint InitializePhotonReceive(Eint max_size, bool local_transport, 
 			    MPI_Datatype MPI_PhotonType);
-int CommunicationBufferPurge(void);
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, 
-                              int Target, int Tag, MPI_Comm CommWorld, 
-			      int BufferSize);
+Eint CommunicationBufferPurge(void);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
+                              Eint Target, Eint Tag, MPI_Comm CommWorld, 
+			      Eint BufferSize);
 
-static int FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_PhotonList;
 
 #endif /* USE_MPI */
 
-int CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[], 
+Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[], 
 				 ListOfPhotonsToMove **AllPhotons,
 				 char *kt_global,
-				 int &keep_transporting)
+				 Eint &keep_transporting)
 {
 
   ListOfPhotonsToMove *Mover, *Destroyer;
   PhotonPackageEntry *ToGridPackages = NULL;
-  int ToGridNumber, FromGridNumber;
+  Eint ToGridNumber, FromGridNumber;
 
   /* Serial case */
 
@@ -117,11 +117,11 @@ int CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
   /* If parallel, Partition photons into linked lists that are
      transferred to the same grid */
 
-  int i, dim, proc;
+  Eint i, dim, proc;
 
   GroupPhotonList **SendList = new GroupPhotonList*[NumberOfProcessors];
-  int *PhotonCounter = new int[NumberOfProcessors];
-  int *nPhoton = new int[NumberOfProcessors];
+  Eint *PhotonCounter = new Eint[NumberOfProcessors];
+  Eint *nPhoton = new Eint[NumberOfProcessors];
 
   /* Initialize counters */
 
@@ -163,8 +163,8 @@ int CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
   /* Collect photons into lists groups by ToProcessor */
 
   PhotonPackageEntry *dummy;
-  int ToProc, ToCount, TempLevel, TempGridNum, FromNumber;
-  int localCounter = 0;
+  Eint ToProc, ToCount, TempLevel, TempGridNum, FromNumber;
+  Eint localCounter = 0;
 
   Mover = (*AllPhotons)->NextPackageToMove;
   while (Mover != NULL) {
@@ -292,7 +292,7 @@ int CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
   /***************************************************************/
 
   bool local_transport;
-  int NumberOfMessages, Offset;
+  Eint NumberOfMessages, Offset;
   Eint32 tag, SizeOfGroupPhotonList, Size;
   
   local_transport = (localCounter > 0);

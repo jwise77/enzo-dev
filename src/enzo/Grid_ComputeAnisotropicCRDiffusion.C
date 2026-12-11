@@ -27,7 +27,7 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
             Real *TemperatureUnits, Real *TimeUnits,
             Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
@@ -36,7 +36,7 @@ int GetUnits(Real *DensityUnits, Real *LengthUnits,
 static Real minmod(Real var1, Real var2);  /* minmod limiter */
 static Real mcd(Real var1, Real var2);     /* monotonized central diff. limiter */
 
-int grid::ComputeAnisotropicCRDiffusion(){
+Eint grid::ComputeAnisotropicCRDiffusion(){
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -46,7 +46,7 @@ int grid::ComputeAnisotropicCRDiffusion(){
 
 
   // Some locals
-  int size = 1, idx, i,j,k;
+  Eint size = 1, idx, i,j,k;
   Real *cr, *Bx, *By, *Bz, B2 = 0.0, crOld, dCRdt, dCRdt_tan, kappa;
   Real dEcrdy_x = 0.0, dEcrdz_x = 0.0, dEcrdx_y = 0.0, dEcrdz_y = 0.0, dEcrdx_z = 0.0, dEcrdy_z = 0.0;
   Real bx_xface, by_xface, bz_xface;
@@ -59,7 +59,7 @@ int grid::ComputeAnisotropicCRDiffusion(){
   dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
   dx[2] = (GridRank > 2) ? CellWidth[2][0] : 1.0;
 
-  for (int dim = 0; dim < GridRank; dim++) 
+  for (Eint dim = 0; dim < GridRank; dim++) 
     size *= GridDimension[dim];
   Real *dEcrdx         = new Real[size];
   Real *dEcrdy         = new Real[size];
@@ -71,7 +71,7 @@ int grid::ComputeAnisotropicCRDiffusion(){
   Real *bz             = new Real[size];
 
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,Vel3Num, TENum,
 					   B1Num, B2Num,B3Num, PhiNum, CRNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -94,9 +94,9 @@ int grid::ComputeAnisotropicCRDiffusion(){
   double units = ((double)LengthUnits)*LengthUnits/((double)TimeUnits);
   kappa = CRkappa/units;        // Constant Kappa Model  
 
-  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
   /* Set up start and end indexes to cover all of grid except outermost cells. */
-  for (int dim = 0; dim<GridRank; dim++ ) {
+  for (Eint dim = 0; dim<GridRank; dim++ ) {
     GridStart[dim] = GridStartIndex[dim] - 1;
     GridEnd[dim] = GridEndIndex[dim] + 1;
   }
@@ -174,7 +174,7 @@ int grid::ComputeAnisotropicCRDiffusion(){
 
       } // end triple for
 
-  for (int dim = 0; dim<GridRank; dim++) {
+  for (Eint dim = 0; dim<GridRank; dim++) {
     GridEnd[dim]--;
   }
 

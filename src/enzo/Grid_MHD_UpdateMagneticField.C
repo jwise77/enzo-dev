@@ -44,10 +44,10 @@
 #include "fortran.def"
 #include "CosmologyParameters.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry * NextLevel, 
-                                  int TimeIsBeforeSetLevelTimestep){
+Eint grid::MHD_UpdateMagneticField(Eint level, LevelHierarchyEntry * NextLevel, 
+                                  Eint TimeIsBeforeSetLevelTimestep){
 
    if(MyProcessorNumber != ProcessorNumber || UseMHDCT != TRUE)
     return SUCCESS;
@@ -58,8 +58,8 @@ int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry * NextLevel,
     return SUCCESS;
   FLOAT aN = 1, dadtN=0, aNp1=1, dadtNp1=0, sqrt_aN=1.0, inv_sqrt_aN=1.0, inv_sqrt_aNp1=1.0;
   FLOAT tN, tNp1; //t^{N}, t^{N+1}
-   int CurlStart[3] = {0,0,0}, CurlEnd[3] = {GridDimension[0]-1,GridDimension[1]-1,GridDimension[2]-1};
-  int i, field;
+   Eint CurlStart[3] = {0,0,0}, CurlEnd[3] = {GridDimension[0]-1,GridDimension[1]-1,GridDimension[2]-1};
+  Eint i, field;
 
 
   if ( TimeIsBeforeSetLevelTimestep ){
@@ -110,7 +110,7 @@ int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry * NextLevel,
       if(AvgElectricField[field] == NULL)
          ENZO_FAIL("AvgElectricField is null!");
 
-      for(int i=0;i<ElectricSize[field];i++){
+      for(Eint i=0;i<ElectricSize[field];i++){
          AvgElectricField[field][i] += ElectricField[field][i];
       }
     }//field

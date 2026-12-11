@@ -27,19 +27,19 @@
 #include "CosmologyParameters.h"
 #include "AMRH5writer.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 
-int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], 
+Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], 
 					     FLOAT StopTime, AMRHDF5Writer &AmiraGrid,
-					     int lastMovieStep, int WriteMe, 
+					     Eint lastMovieStep, Eint WriteMe, 
 					     FLOAT WriteTime, 
-					     int alreadyopened[], int NumberOfStarParticlesOnProc[])
+					     Eint alreadyopened[], Eint NumberOfStarParticlesOnProc[])
 {
 
   /* Declarations */
-  int i, j, dim;
-  int dataWritten;
+  Eint i, j, dim;
+  Eint dataWritten;
   FLOAT CurrentRedshift, Left[MAX_DIMENSION], Right[MAX_DIMENSION], a = 1, dadt;
 
   double doubleTime, doubleRedshift;
@@ -63,8 +63,8 @@ int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regio
   /* If outside the region, skip the grid */
   
   for (dim = 0; dim < GridRank; dim++) {
-    Left[dim] = max(RegionLeftEdge[dim], GridLeftEdge[dim]);
-    Right[dim] = min(RegionRightEdge[dim], GridRightEdge[dim]);
+    Left[dim] = enzo::max(RegionLeftEdge[dim], GridLeftEdge[dim]);
+    Right[dim] = enzo::min(RegionRightEdge[dim], GridRightEdge[dim]);
     if (Left[dim] >= Right[dim])
       return SUCCESS;
   }
@@ -93,14 +93,14 @@ int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regio
        element.  We don't store the data first because we need the
        particle number first. */
 
-    int *NonDMParticleIndices = new int[NumberOfParticles];
-    int NumberOfNonDMParticles = 0;
-    int iattr;
+    Eint *NonDMParticleIndices = new Eint[NumberOfParticles];
+    Eint NumberOfNonDMParticles = 0;
+    Eint iattr;
 
     FLOAT *TempPosition[3] = {NULL, NULL, NULL};
     Real *TempVelocity[3] = {NULL, NULL, NULL}, *TempMass = NULL;
     Real *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-    int *TempType = NULL;
+    Eint *TempType = NULL;
     PINT *TempNumber = NULL;
     
     for (i = 0; i < NumberOfParticles; i++)
@@ -119,7 +119,7 @@ int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regio
       TempMass = new Real[NumberOfNonDMParticles];
       for (i = 0; i < NumberOfParticleAttributes; i++)
 	TempAttr[i] = new Real[NumberOfNonDMParticles];
-      TempType = new int[NumberOfNonDMParticles];
+      TempType = new Eint[NumberOfNonDMParticles];
       TempNumber = new PINT[NumberOfNonDMParticles];
     } // ENDIF non-DM particles > 0
 

@@ -17,13 +17,13 @@
 #include "LevelHierarchy.h"
 
 #ifdef FAST_SIB
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
 			  SiblingGridList SiblingList[],
-			  int level, TopGridData *MetaData,
+			  Eint level, TopGridData *MetaData,
 			  ExternalBoundary *Exterior, LevelHierarchyEntry * Level);
 #else
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
-                          int level, TopGridData *MetaData,
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                          Eint level, TopGridData *MetaData,
                           ExternalBoundary *Exterior, LevelHierarchyEntry * Level);
 #endif
 
@@ -35,13 +35,13 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
 // pointers.  This lets the SetBoundary condition machenery operate without heft code rewrite.
 
 
-int grid::AttachAcceleration(){
+Eint grid::AttachAcceleration(){
 
 
   //This redundancy check is for the parent grid.  Multiple subgrids will have the same 
   //parent grid.
 
-  int field;
+  Eint field;
 
   if( AccelerationHack == TRUE )
     return SUCCESS;
@@ -88,9 +88,9 @@ int grid::AttachAcceleration(){
 // end pointer juggle for Boundary Set of AccelerationField.
 // Return saved BaryonField pointers to their rightful position.
 
-int grid::DetachAcceleration(){
+Eint grid::DetachAcceleration(){
 
-  int field;
+  Eint field;
 
   if( AccelerationHack == FALSE )
     return SUCCESS;  // the detachment has already been done.
@@ -115,11 +115,11 @@ int grid::DetachAcceleration(){
 //Not a big deal for hydro, but essential for DivB = 0 in MHD runs.
 //Only called on level > 0 because the root grid is dealt with differently than SG's.
 
-int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
+Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
 			    SiblingGridList SiblingList[],
-			    int level, TopGridData *MetaData,
+			    Eint level, TopGridData *MetaData,
 			    ExternalBoundary *Exterior, LevelHierarchyEntry * Level,
-			    int CycleNumber)
+			    Eint CycleNumber)
 {
 
   if ( ! ( (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity ) && level > 0 ))
@@ -132,7 +132,7 @@ int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
   //Set the boundary on the Acceleration field.  Reuse SetBoundaryConditions.  
   //Juggle pointers around.
 
-  int grid1, ConservativeTruth;
+  Eint grid1, ConservativeTruth;
 
   //We don't want conservative interpolation actually being done for the acceleration field.
   ConservativeTruth = ConservativeInterpolation;

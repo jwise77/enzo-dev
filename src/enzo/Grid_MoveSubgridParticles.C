@@ -22,17 +22,17 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::MoveSubgridParticles(grid* FromGrid,
-                               int *Counter,
+Eint grid::MoveSubgridParticles(grid* FromGrid,
+                               Eint *Counter,
                                PINT *X_Number,
-                               int *X_Type,
+                               Eint *X_Type,
                                Real *X_Mass,
                                FLOAT *X_Position[],
                                Real *X_Velocity[],
                                Real *X_Attribute[])
 {
  
-int start;
+Eint start;
  
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -48,11 +48,11 @@ int start;
   if (FromGrid->NumberOfParticles == 0)
     return SUCCESS;
  
-  int i, k, dim;
+  Eint i, k, dim;
  
   /* To begin, set all particles to move. */
  
-  int *MoveParticle = new int[FromGrid->NumberOfParticles];
+  Eint *MoveParticle = new Eint[FromGrid->NumberOfParticles];
  
   for (i = 0; i < FromGrid->NumberOfParticles; i++)
     if (FromGrid->ParticleMass[i] == FLOAT_UNDEFINED)
@@ -70,7 +70,7 @@ int start;
  
   /* Compute the number of particles left. */
  
-  int TotalNumberOfParticles = 0;
+  Eint TotalNumberOfParticles = 0;
   for (i = 0; i < FromGrid->NumberOfParticles; i++)
     TotalNumberOfParticles += MoveParticle[i];
  
@@ -83,7 +83,7 @@ int start;
  
   /* Compute the number of particles left in the old grid (needed later). */
  
-  int FromNumberOfParticles = FromGrid->NumberOfParticles -
+  Eint FromNumberOfParticles = FromGrid->NumberOfParticles -
                               TotalNumberOfParticles;
  
   /* Debugging info. */

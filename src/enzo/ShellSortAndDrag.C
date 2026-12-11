@@ -20,13 +20,13 @@
 
 // List = 32-bit int, DragList3 = 32-bit int
  
-void ShellSortAndDrag(Eint32 List[], int N,
-		      int NumberToDrag1, Real *DragList1[],
-		      int NumberToDrag2, FLOAT *DragList2[],
-		      int NumberToDrag3, Eint32 *DragList3[])
+void ShellSortAndDrag(Eint32 List[], Eint N,
+		      Eint NumberToDrag1, Real *DragList1[],
+		      Eint NumberToDrag2, FLOAT *DragList2[],
+		      Eint NumberToDrag3, Eint32 *DragList3[])
 {
 
-  int a, nn, i, j, m;
+  Eint a, nn, i, j, m;
   Eint32 temp1, t11, t12[NumberToDrag3];
   Real temp2, t2[NumberToDrag1];
   FLOAT temp3, t3[NumberToDrag2];
@@ -78,13 +78,13 @@ void ShellSortAndDrag(Eint32 List[], int N,
 //----------------------------------------------------------------------
 // List = 64-bit int, DragList3 = 32-bit int
  
-void ShellSortAndDrag(Eint64 List[], int N,
-		      int NumberToDrag1, Real *DragList1[],
-		      int NumberToDrag2, FLOAT *DragList2[],
-		      int NumberToDrag3, Eint32 *DragList3[])
+void ShellSortAndDrag(Eint64 List[], Eint N,
+		      Eint NumberToDrag1, Real *DragList1[],
+		      Eint NumberToDrag2, FLOAT *DragList2[],
+		      Eint NumberToDrag3, Eint32 *DragList3[])
 {
  
-  int a, nn, i, j, m;
+  Eint a, nn, i, j, m;
   Eint32 temp1_32, t12[NumberToDrag3];
   Eint64 temp1_64, t11;
   Real temp2, t2[NumberToDrag1];
@@ -134,13 +134,13 @@ void ShellSortAndDrag(Eint64 List[], int N,
 //----------------------------------------------------------------------
 // List = 32-bit int, DragList3 = 64-bit int
 
-void ShellSortAndDrag(Eint32 List[], int N,
-		      int NumberToDrag1, Real *DragList1[],
-		      int NumberToDrag2, FLOAT *DragList2[],
-		      int NumberToDrag3, Eint64 *DragList3[])
+void ShellSortAndDrag(Eint32 List[], Eint N,
+		      Eint NumberToDrag1, Real *DragList1[],
+		      Eint NumberToDrag2, FLOAT *DragList2[],
+		      Eint NumberToDrag3, Eint64 *DragList3[])
 {
  
-  int a, nn, i, j, m;
+  Eint a, nn, i, j, m;
   Eint32 temp1_32, t11;
   Eint64 temp1_64, t12[NumberToDrag3];
   Real temp2, t2[NumberToDrag1];
@@ -190,13 +190,13 @@ void ShellSortAndDrag(Eint32 List[], int N,
 //----------------------------------------------------------------------
 // List = 64-bit int, DragList3 = 64-bit int
 
-void ShellSortAndDrag(Eint64 List[], int N,
-		      int NumberToDrag1, Real *DragList1[],
-		      int NumberToDrag2, FLOAT *DragList2[],
-		      int NumberToDrag3, Eint64 *DragList3[])
+void ShellSortAndDrag(Eint64 List[], Eint N,
+		      Eint NumberToDrag1, Real *DragList1[],
+		      Eint NumberToDrag2, FLOAT *DragList2[],
+		      Eint NumberToDrag3, Eint64 *DragList3[])
 {
  
-  int a, nn, i, j, m;
+  Eint a, nn, i, j, m;
   Eint64 temp1, t11, t12[NumberToDrag3];
   Real temp2, t2[NumberToDrag1];
   FLOAT temp3, t3[NumberToDrag2];

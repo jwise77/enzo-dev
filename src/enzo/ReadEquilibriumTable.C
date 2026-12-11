@@ -14,12 +14,12 @@
 
 /**************************** Functions Prototypes ******************************/
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
 // Read Equilibrium Table
-int ReadEquilibriumTable(char* name, FLOAT Time)
+Eint ReadEquilibriumTable(char* name, FLOAT Time)
 {
 
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
@@ -393,7 +393,7 @@ int ReadEquilibriumTable(char* name, FLOAT Time)
 
   // broadcast
 #ifdef USE_MPI
-  int table_size = EquilibriumTable.dim_size * EquilibriumTable.dim_size;
+  Eint table_size = EquilibriumTable.dim_size * EquilibriumTable.dim_size;
   if (MultiSpecies) {
   MPI_Bcast(EquilibriumTable.HI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
   MPI_Bcast(EquilibriumTable.HII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
@@ -417,7 +417,7 @@ int ReadEquilibriumTable(char* name, FLOAT Time)
 #endif
   
   /* convert from cgs to code units */
-  for (int i=0; i<EquilibriumTable.dim_size; ++i){
+  for (Eint i=0; i<EquilibriumTable.dim_size; ++i){
     EquilibriumTable.density[i] /= DensityUnits;
     //EquilibriumTable.temperature[i] /= TemperatureUnits; // keep in K
   }

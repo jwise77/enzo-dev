@@ -36,11 +36,11 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
-int grid::CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor)
+Eint grid::CommunicationSendSubgridMarker(grid *ToGrid, Eint ToProcessor)
 {
 
 #ifdef USE_MPI
@@ -51,7 +51,7 @@ int grid::CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor)
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
     return SUCCESS;
 
-  int i, dim, size, level, marker_level, MarkerRefinement;
+  Eint i, dim, size, level, marker_level, MarkerRefinement;
   Eint32 *buffer;
   
   /* Calculate the grid size and level */

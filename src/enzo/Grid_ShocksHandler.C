@@ -24,10 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::ShocksHandler()
+Eint grid::ShocksHandler()
 {
   if (!ShockMethod) return SUCCESS; 
-  int shock_status;
+  Eint shock_status;
 
   if (FindShocksOnlyOnOutput == 1) return SUCCESS;
   

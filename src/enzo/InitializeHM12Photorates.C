@@ -22,7 +22,7 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
   
-int InitializeHM12Photorates()
+Eint InitializeHM12Photorates()
 {
 
 
@@ -36,7 +36,7 @@ int InitializeHM12Photorates()
   /* Read rate data, skipping over comments (count first). 
    Note that photoheating rates are per ion in eV/s */
  
-  int index = 0;
+  Eint index = 0;
   char line[MAX_LINE_LENGTH];
 
 

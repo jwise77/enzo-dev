@@ -2,11 +2,11 @@
  
 #include "macros_and_parameters.h"
  
-void fcol(FLOAT *x, int n, int m, FILE *log_fptr)
+void fcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr)
 {
  
-  int nrow,mrow;
-  int i,j;
+  Eint nrow,mrow;
+  Eint i,j;
  
   nrow = n/m;
   mrow = n - nrow * m;
@@ -20,7 +20,7 @@ void fcol(FLOAT *x, int n, int m, FILE *log_fptr)
  
   for(j=0;j<n;j=j+m)
   {
-    for(i=j;i<min(j+m,n);i++)
+    for(i=j;i<enzo::min(j+m,n);i++)
     {
       enzo::print(log_fptr, "{:12.4e}", x[i]);
     }

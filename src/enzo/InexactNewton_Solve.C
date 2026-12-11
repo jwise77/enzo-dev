@@ -60,7 +60,7 @@
 #include "global_data.h"
 
 
-int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
+Eint InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
 {
 //   if (debug)  printf("Entering InexactNewtonSolver::Solve routine\n");
 

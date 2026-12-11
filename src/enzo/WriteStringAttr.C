@@ -20,7 +20,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // HDF5 function prototypes
  
@@ -29,7 +29,7 @@ void my_exit(int status);
  
  
  
-int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr)
+Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr)
 {
  
   hid_t       attr_id;
@@ -41,9 +41,9 @@ int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE 
   const char  *NoString = "none";
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
   if (io_log) enzo::print(log_fptr, "Enter WSA\n");

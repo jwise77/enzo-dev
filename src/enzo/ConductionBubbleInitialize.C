@@ -31,12 +31,12 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem Initializer
-int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
+Eint ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
 
   if(debug){
     enzo::print("Entering ConductionBubbleInitialize\n");
@@ -44,7 +44,7 @@ int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   }
 
   char line[MAX_LINE_LENGTH];
-  int i, j, ret;
+  Eint i, j, ret;
 
   Real ConductionBubbleDensity = 1.0;
   Real ConductionBubbleTotalEnergy = 1.0;
@@ -53,7 +53,7 @@ int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   Real ConductionBubbleInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
 
   FLOAT ConductionBubbleRadiusOfBubble = 0.1;  // units of box size
-  int   ConductionBubblePulseType = 1;  // pulse type
+  Eint   ConductionBubblePulseType = 1;  // pulse type
   Real ConductionBubbleDeltaEntropy = 0.1;    // multiple of entropy
   Real ConductionBubbleMidpointEntropy = 20.0;  // entropy in kev*cm^2
   Real ConductionBubbleEntropyGradient = 1.0;   // kev*cm^2 / kpc

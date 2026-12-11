@@ -35,51 +35,51 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
 extern "C" void FORTRAN_NAME(mhd_interpolate)
   (Real *parentx, Real *parenty, Real *parentz,
-   int parentdim[], int refine[],
+   Eint parentdim[], Eint refine[],
    Real * childx, Real * childy, Real *childz,
-   int childdim[], int childstart[], int refinedim[],
+   Eint childdim[], Eint childstart[], Eint refinedim[],
    Real * otherbx, Real * otherby, Real * otherbz,
-   int otherdim[], int otherstart[],
+   Eint otherdim[], Eint otherstart[],
    Real* DyBx, Real* DzBx, Real* DyzBx,
    Real* DxBy, Real* DzBy, Real* DxzBy,
    Real* DxBz, Real* DyBz, Real* DxyBz,
-   int* DBxFlag,int* DByFlag,int* DBzFlag,
+   Eint* DBxFlag,Eint* DByFlag,Eint* DBzFlag,
    FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
-   int * face, int * step, int * counter);
+   Eint * face, Eint * step, Eint * counter);
 
 extern "C" void FORTRAN_NAME(interpolate)
-                             (int *rank, Real *pfield, int pdim[],
-			      int pis[], int pie[], int r[],
-			      Real *field, int dim[], int is[], Real *work,
-			      interpolation_type *imethod, int *posflag,
-			      int *ierror);
+                             (Eint *rank, Real *pfield, Eint pdim[],
+			      Eint pis[], Eint pie[], Eint r[],
+			      Real *field, Eint dim[], Eint is[], Real *work,
+			      interpolation_type *imethod, Eint *posflag,
+			      Eint *ierror);
 extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest,
-				     int *sdim1, int *sdim2, int *sdim3,
-				     int *ddim1, int *ddim2, int *ddim3,
-				     int *sstart1, int *sstart2, int *sstart3,
-				     int *dstart1, int *dstart2, int *dstart3);
+				     Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				     Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				     Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				     Eint *dstart1, Eint *dstart2, Eint *dstart3);
 extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest,
-				    int *sdim1, int *sdim2, int *sdim3,
-				    int *ddim1, int *ddim2, int *ddim3,
-				    int *sstart1, int *sstart2, int *sstart3,
-				    int *dstart1, int *dstart2, int *dstart3,
-                                    int *rstart1, int *rstart2, int *rstart3,
-                                    int *rend1, int *rend2, int *rend3);
+				    Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				    Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				    Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				    Eint *dstart1, Eint *dstart2, Eint *dstart3,
+                                    Eint *rstart1, Eint *rstart2, Eint *rstart3,
+                                    Eint *rend1, Eint *rend2, Eint *rend3);
 extern "C" void FORTRAN_NAME(combine3d)(
                Real *source1, Real *weight1, Real *source2, Real *weight2,
-	       Real *dest, int *sdim1, int *sdim2, int *sdim3,
-	       int *ddim1, int *ddim2, int *ddim3,
-	       int *sstart1, int *sstart2, int *sstart3,
-	       int *dstart1, int *dstart2, int *dstart3,
-	       int *ivel_flag, int *irefine);
+	       Real *dest, Eint *sdim1, Eint *sdim2, Eint *sdim3,
+	       Eint *ddim1, Eint *ddim2, Eint *ddim3,
+	       Eint *sstart1, Eint *sstart2, Eint *sstart3,
+	       Eint *dstart1, Eint *dstart2, Eint *dstart3,
+	       Eint *ivel_flag, Eint *irefine);
  
 /* InterpolateBoundaryFromParent function */
-int MakeFieldConservative(field_type field); 
-int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
+Eint MakeFieldConservative(field_type field); 
+Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid)
 {
  
   /* Return if this doesn't involve us. */
@@ -89,14 +89,14 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
  
   /* declarations */
  
-  int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
-  int ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
-  int Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
-  int ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
-  int ParentTempDim[MAX_DIMENSION], TempDim[MAX_DIMENSION];
-  int ParentDim[MAX_DIMENSION];
-  int ParentTempSize, WorkSize, TempSize, One = 1, Zero = 0;
-  int i, j, k, dim, field, fieldindex, tempindex, interp_error;
+  Eint StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
+  Eint ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
+  Eint Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  Eint ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
+  Eint ParentTempDim[MAX_DIMENSION], TempDim[MAX_DIMENSION];
+  Eint ParentDim[MAX_DIMENSION];
+  Eint ParentTempSize, WorkSize, TempSize, One = 1, Zero = 0;
+  Eint i, j, k, dim, field, fieldindex, tempindex, interp_error;
   Real *TemporaryField, *TemporaryDensityField, *Work,
         *ParentTemp[MAX_NUMBER_OF_BARYON_FIELDS], *FieldPointer;
   interpolation_type FieldInterpolationMethod;
@@ -113,7 +113,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
  
     /* Find density field */
  
-    int densfield = -1;
+    Eint densfield = -1;
 
     if(AccelerationHack != TRUE) {  //this code is also used to set the acceleration field.
       if ((densfield=FindField(Density, FieldType, NumberOfBaryonFields)) < 0) {
@@ -127,9 +127,9 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
 
     // Which interpolation method for AccelerationHack?
  
-    int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS];
+    Eint SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS];
 
-    for (int i=0; i<MAX_NUMBER_OF_BARYON_FIELDS; i++) {
+    for (Eint i=0; i<MAX_NUMBER_OF_BARYON_FIELDS; i++) {
       SecondOrderBFlag[i] = 0;
     }
 
@@ -163,7 +163,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
       if (ParentGrid->Time <= ParentGrid->OldTime) {
 	ENZO_FAIL("ParentGrid fields are at the same time or worse.\n");
       }
-      coef1 = max((ParentGrid->Time -                Time)/
+      coef1 = enzo::max((ParentGrid->Time -                Time)/
                   (ParentGrid->Time - ParentGrid->OldTime), 0.0);
       coef2  = (1.0 - coef1);
     }
@@ -198,12 +198,12 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
 	 to conform with the parent. */
  
       Offset[dim] = StartIndex[dim] -
-	            int(StartIndex[dim]/Refinement[dim])*Refinement[dim];
+	            Eint(StartIndex[dim]/Refinement[dim])*Refinement[dim];
  
       /* Adjust Start/end index to conform with parental cell edges. */
  
-      StartIndex[dim] = int(StartIndex[dim]/Refinement[dim])*Refinement[dim];
-      EndIndex[dim] = (int(EndIndex[dim]/Refinement[dim])+1)*Refinement[dim]-1;
+      StartIndex[dim] = Eint(StartIndex[dim]/Refinement[dim])*Refinement[dim];
+      EndIndex[dim] = (Eint(EndIndex[dim]/Refinement[dim])+1)*Refinement[dim]-1;
  
       /* Compute values for the ParentTemp fields. */
  
@@ -265,7 +265,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
        the grid. */
  
     if (ProcessorNumber != ParentGrid->ProcessorNumber) {
-      int NewOrOld = (Time == ParentGrid->Time) ? NEW_ONLY : NEW_AND_OLD;
+      Eint NewOrOld = (Time == ParentGrid->Time) ? NEW_ONLY : NEW_AND_OLD;
       ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber,
 		   ALL_FIELDS, NewOrOld, ParentStartIndex, ParentTempDim);
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
@@ -293,7 +293,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
     /* Copy just the required section from the parent fields to the temp
        space, doing the linear interpolation in time as we do it. */
  
-    int VelocityShiftFlag;
+    Eint VelocityShiftFlag;
 
     for (field = 0; field < NumberOfBaryonFields; field++) {
       VelocityShiftFlag = 0;
@@ -481,9 +481,9 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
       
        Real  *MHDChildTemp[3], *dummy = new Real;;
       
-       int MHDParentTempDims[3][3], MHDChildTempDims[3][3], MHDParentDims[3][3];
+       Eint MHDParentTempDims[3][3], MHDChildTempDims[3][3], MHDParentDims[3][3];
 
-       int MHDParentTempSize[3]={1,1,1}, MHDChildTempSize[3]={1,1,1};
+       Eint MHDParentTempSize[3]={1,1,1}, MHDChildTempSize[3]={1,1,1};
       
        *dummy = 1;
 
@@ -556,7 +556,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
 	   for(k=0;k<MHDParentTempDims[field][2];k++)
 	     for(j=0;j<MHDParentTempDims[field][1];j++)
 	       for(i=0;i<MHDParentTempDims[field][0];i++){
-		 int index =  i + MHDParentTempDims[field][0]*(j+MHDParentTempDims[field][1]*k);
+		 Eint index =  i + MHDParentTempDims[field][0]*(j+MHDParentTempDims[field][1]*k);
 		 enzo::print(stderr, "MHD: ({},{},{},{}) {:f}*{:f} + {:f}*{:f} = {:f}\n", field, i, j, k, coef1, ParentOld[index], coef2, ParentGrid->MagneticField[field][index], MHDParentTemp[field][index]);
 	       }//i,j,k
 	
@@ -564,8 +564,8 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid)
 
        
        MHD_ProlongAllocate(TempDim);
-       int Step = 1;
-       int mhd_interpolate_face = 0;
+       Eint Step = 1;
+       Eint mhd_interpolate_face = 0;
 
        //FILL
        FORTRAN_NAME(mhd_interpolate)(MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2],

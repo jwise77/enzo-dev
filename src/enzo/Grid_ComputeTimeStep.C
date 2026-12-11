@@ -37,17 +37,17 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 extern "C" void PFORTRAN_NAME(calc_dt)(
-                  int *rank, int *idim, int *jdim, int *kdim,
-                  int *i1, int *i2, int *j1, int *j2, int *k1, int *k2,
+                  Eint *rank, Eint *idim, Eint *jdim, Eint *kdim,
+                  Eint *i1, Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
 			     hydro_method *ihydro, Real *C2,
                   FLOAT *dx, FLOAT *dy, FLOAT *dz, Real *vgx, Real *vgy,
-                             Real *vgz, Real *gamma, int *ipfree, Real *aye,
+                             Real *vgz, Real *gamma, Eint *ipfree, Real *aye,
                   Real *d, Real *p, Real *u, Real *v, Real *w,
 			     Real *dt, Real *dtviscous);
  
@@ -56,10 +56,10 @@ FORTRAN_NAME(mhd_dt)(Real *bxc, Real *byc, Real *bzc,
                      Real *vx, Real *vy, Real *vz,
                      Real *d, Real *p, Real *gamma, Real *dt,
                      FLOAT *dx, FLOAT *dy, FLOAT *dz,
-                     int *idim, int *jdim, int *kdim, int * rank,
-                     int *i1, int *i2,
-                     int *j1, int *j2,
-                     int *k1, int *k2, Real* eng);
+                     Eint *idim, Eint *jdim, Eint *kdim, Eint * rank,
+                     Eint *i1, Eint *i2,
+                     Eint *j1, Eint *j2,
+                     Eint *k1, Eint *k2, Real* eng);
  
 Real grid::ComputeTimeStep()
 {
@@ -84,7 +84,7 @@ Real grid::ComputeTimeStep()
   Real dtCR           = huge_number;
   Real dtGasDrag      = huge_number;
   Real dtCooling      = huge_number;
-  int dim, i, j, k, index;
+  Eint dim, i, j, k, index;
   Real dtQuantum        = huge_number;  //FDM
 
   Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
@@ -96,7 +96,7 @@ Real grid::ComputeTimeStep()
 
   /* Compute the field size. */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -114,7 +114,7 @@ Real grid::ComputeTimeStep()
  
     /* Find fields: density, total energy, velocity1-3. */
 
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
         B1Num, B2Num, B3Num, PhiNum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
                                      TENum, B1Num, B2Num, B3Num, PhiNum); 
@@ -133,7 +133,7 @@ Real grid::ComputeTimeStep()
 
 	    index = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
 
-	    dt = min(dt, POW(((3 * pi) / 
+	    dt = enzo::min(dt, POW(((3 * pi) / 
 			      (32 * GravitationalConstant * 
 			       BaryonField[DensNum][index] *
 			       (1 - force_factor[index]))), 0.5));
@@ -152,7 +152,7 @@ Real grid::ComputeTimeStep()
     this->ComputePressure(Time, pressure_field,0,1); // Note: Force use of CRs to get sound speed correct
  
 #ifdef UNUSED
-    int Zero[3] = {0,0,0}, TempInt[3] = {0,0,0};
+    Eint Zero[3] = {0,0,0}, TempInt[3] = {0,0,0};
     for (dim = 0; dim < GridRank; dim++)
       TempInt[dim] = GridDimension[dim]-1;
 #endif /* UNUSED */
@@ -186,7 +186,7 @@ Real grid::ComputeTimeStep()
 	  CellWidth[1][0] = 1.0;
 	}
       }
-      int Rank_Hack = 3; //MHD needs a 3d timestep always.
+      Eint Rank_Hack = 3; //MHD needs a 3d timestep always.
       FORTRAN_NAME(mhd_dt)(BaryonField[B1Num], BaryonField[B2Num], BaryonField[B3Num],
 			   BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num],
 			   BaryonField[DensNum], pressure_field, &Gamma, &dtMHD, 
@@ -214,7 +214,7 @@ Real grid::ComputeTimeStep()
   if (NumberOfBaryonFields > 0 && 
       (HydroMethod == HD_RK)) {
 
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 					 Vel3Num, TENum) == FAIL) {
       enzo::print(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
@@ -227,7 +227,7 @@ Real grid::ComputeTimeStep()
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
     Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, dpdrho, dpde,
       v_signal_x, v_signal_y, v_signal_z;
-    int n = 0;
+    Eint n = 0;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
 	for (i = 0; i < GridDimension[0]; i++, n++) {
@@ -274,7 +274,7 @@ Real grid::ComputeTimeStep()
   // MHD
   if (NumberOfBaryonFields > 0 && HydroMethod == MHD_RK) {
 
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
       B1Num, B2Num, B3Num, PhiNum, CRNum = 0;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 					 Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum) == FAIL)
@@ -291,7 +291,7 @@ Real grid::ComputeTimeStep()
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
     Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, cs2, dpdrho, dpde,
       v_signal_x, v_signal_y, v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
-    int n = 0;
+    Eint n = 0;
     Real v_dt;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
@@ -353,8 +353,8 @@ Real grid::ComputeTimeStep()
 
 	  if (dt_ltemp > dt_temp) {
 	    dt_temp = dt_ltemp;
-	    v_dt = max(fabs(vx), fabs(vy));
-	    v_dt = max(v_dt, fabs(vz));
+	    v_dt = enzo::max(fabs(vx), fabs(vy));
+	    v_dt = enzo::max(v_dt, fabs(vz));
 	  }
 
         }
@@ -380,12 +380,12 @@ Real grid::ComputeTimeStep()
     for (dim = 0; dim < GridRank; dim++) {
       Real dCell = CellWidth[dim][0]*a;
       for (i = 0; i < NumberOfParticles; i++) {
-        dtTemp = dCell/max(fabs(ParticleVelocity[dim][i]), tiny_number);
-	dtParticles = min(dtParticles, dtTemp);
+        dtTemp = dCell/enzo::max(fabs(ParticleVelocity[dim][i]), tiny_number);
+	dtParticles = enzo::min(dtParticles, dtTemp);
       }
       for (i = 0; i < NumberOfActiveParticles; i++) {
-    dtTemp = dCell/max(fabs(ActiveParticles[i]->ReturnVelocity()[dim]), tiny_number);
-    dtParticles = min(dtParticles, dtTemp);
+    dtTemp = dCell/enzo::max(fabs(ActiveParticles[i]->ReturnVelocity()[dim]), tiny_number);
+    dtParticles = enzo::min(dtParticles, dtTemp);
       }
     }
  
@@ -412,7 +412,7 @@ Real grid::ComputeTimeStep()
 	for (i = 0; i < size; i++) {
 	  dtTemp = sqrt(CellWidth[dim][0]/
 			fabs(AccelerationField[dim][i])+tiny_number);
-	  dtAcceleration = min(dtAcceleration, dtTemp);
+	  dtAcceleration = enzo::min(dtAcceleration, dtTemp);
 	}
     if (dtAcceleration != huge_number)
       dtAcceleration *= 0.5;
@@ -465,7 +465,7 @@ Real grid::ComputeTimeStep()
       for (j = GridStartIndex[1]; j < GridEndIndex[1]; j++) {
 	index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
 	for (i = GridStartIndex[0]; i < GridEndIndex[0]; i++, index++) {
-	  dtCooling = min(dtCooling, cooling_time[index]);
+	  dtCooling = enzo::min(dtCooling, cooling_time[index]);
 	}
       }
     }
@@ -483,20 +483,20 @@ Real grid::ComputeTimeStep()
     FLOAT dx = CellWidth[0][0]*afloat;
 
     if (GridRank>1)
-      dx = min( dx, CellWidth[1][0]*afloat);
+      dx = enzo::min( dx, CellWidth[1][0]*afloat);
   
     if (GridRank>2)
-      dx = min( dx, CellWidth[2][0]*afloat);
+      dx = enzo::min( dx, CellWidth[2][0]*afloat);
 
     dtQuantum = POW(dx,2)/hmcoef/2.;
 
     dtQuantum *= CourantSafetyNumber;
 
     if (SelfGravity && (PotentialField != NULL)){
-      int gsize = GravitatingMassFieldDimension[0]*GravitatingMassFieldDimension[1]*GravitatingMassFieldDimension[2];
+      Eint gsize = GravitatingMassFieldDimension[0]*GravitatingMassFieldDimension[1]*GravitatingMassFieldDimension[2];
 
-      for (int i=0; i<gsize; ++i){
-	dtQuantum = min(dtQuantum, fabs(hmcoef*1./(PotentialField[i])));
+      for (Eint i=0; i<gsize; ++i){
+	dtQuantum = enzo::min(dtQuantum, fabs(hmcoef*1./(PotentialField[i])));
       }
     }
 
@@ -504,16 +504,16 @@ Real grid::ComputeTimeStep()
 
   /* 8) calculate minimum timestep */
  
-  dt = min(dtBaryons, dtParticles);
-  dt = min(dt, dtMHD);
-  dt = min(dt, dtViscous);
-  dt = min(dt, dtAcceleration);
-  dt = min(dt, dtExpansion);
-  dt = min(dt, dtConduction);
-  dt = min(dt, dtCR);
-  dt = min(dt, dtGasDrag);
-  dt = min(dt, dtCooling);
-  dt = min(dt, dtQuantum); //FDM
+  dt = enzo::min(dtBaryons, dtParticles);
+  dt = enzo::min(dt, dtMHD);
+  dt = enzo::min(dt, dtViscous);
+  dt = enzo::min(dt, dtAcceleration);
+  dt = enzo::min(dt, dtExpansion);
+  dt = enzo::min(dt, dtConduction);
+  dt = enzo::min(dt, dtCR);
+  dt = enzo::min(dt, dtGasDrag);
+  dt = enzo::min(dt, dtCooling);
+  dt = enzo::min(dt, dtQuantum); //FDM
   
 #ifdef TRANSFER
 
@@ -523,7 +523,7 @@ Real grid::ComputeTimeStep()
 
   if (RadiationPressure && RadiativeTransfer) {
 
-    int RPresNum1, RPresNum2, RPresNum3;
+    Eint RPresNum1, RPresNum2, RPresNum3;
     if (IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3) 
 	== FAIL) {
       ENZO_FAIL("Error in IdentifyRadiationPressureFields.");
@@ -533,13 +533,13 @@ Real grid::ComputeTimeStep()
       for (dim = 0; dim < GridRank; dim++) {
 	dtTemp = sqrt(CellWidth[dim][0] / (fabs(BaryonField[RPresNum1+dim][i])+
 					   tiny_number));
-	dtRadPressure = min(dtRadPressure, dtTemp);
+	dtRadPressure = enzo::min(dtRadPressure, dtTemp);
       }
     
     if (dtRadPressure < huge_number)
       dtRadPressure *= 0.5;
 
-    dt = min(dt, dtRadPressure);
+    dt = enzo::min(dt, dtRadPressure);
 
   } /* ENDIF RadiationPressure */
 
@@ -550,12 +550,12 @@ Real grid::ComputeTimeStep()
     dtSafetyVelocity = a*CellWidth[0][0] / 
       (TimestepSafetyVelocity*1e5 / VelocityUnits);    // parameter in km/s
 
-  dt = min(dt, dtSafetyVelocity);
+  dt = enzo::min(dt, dtSafetyVelocity);
 
 
   /* 10) FLD Radiative Transfer timestep limitation */
   if (RadiativeTransferFLD)
-    dt = min(dt, MaxRadiationDt);
+    dt = enzo::min(dt, MaxRadiationDt);
   
 #endif /* TRANSFER */
  

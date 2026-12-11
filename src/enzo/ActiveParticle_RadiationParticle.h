@@ -36,9 +36,9 @@ struct InitData {   //LL used to store Radiation Particle Data
   InitData *next;
 };
 /* Function prototypes */
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 bool CheckForParticleAction(InitData *Root);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
@@ -75,7 +75,7 @@ public:
    * This is called inside the grid::ActiveParticleHandler function, which is in
    *   turn called just after the grids take a hydro timestep in EvolveLevel.
    */
-  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
 
 
   /*
@@ -84,7 +84,7 @@ public:
    * This is called inside the grid::ActiveParticleHandler function, which is in
    * turn called just after the grids take a hydro timestep in EvolveLevel.
    */
-  static int EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
 
 
   /*
@@ -109,11 +109,11 @@ public:
    * file.
    */
   template <class active_particle_class>
-    static int BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				 int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-				 int ThisLevel, bool CallEvolvePhotons,
-				 int TotalActiveParticleCountPrevious[],
-				 int RadiationParticleID);
+    static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+				 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+				 Eint ThisLevel, bool CallEvolvePhotons,
+				 Eint TotalActiveParticleCountPrevious[],
+				 Eint RadiationParticleID);
 
   /*
    * Perform distributed operations on the hierarchy.  This function can
@@ -128,10 +128,10 @@ public:
    * file.
    */
   template <class active_particle_class>
-  static int AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-				int ThisLevel, int TotalActiveParticleCountPrevious[],
-				int RadiationParticleID)
+  static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+				Eint ThisLevel, Eint TotalActiveParticleCountPrevious[],
+				Eint RadiationParticleID)
     {
 
        if(DEBUG)
@@ -141,7 +141,7 @@ public:
 	     VelocityUnits;
 	   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 		    &TimeUnits, &VelocityUnits, Time);
-	   int nParticles = 0, ipart = 0;
+	   Eint nParticles = 0, ipart = 0;
            ActiveParticleList<ActiveParticleType> RadiationParticleList;
 	   ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
 	   
@@ -171,9 +171,9 @@ public:
    * which is itself called inside the RebuildHierarchy function.
    */
   template <class active_particle_class>
-    static int DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-				int ThisLevel, int GalaxyParticleID) {return SUCCESS; };
+    static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
+				Eint ThisLevel, Eint GalaxyParticleID) {return SUCCESS; };
 
   /*
    * This function allows fine-grained control over grid refinement.  If for
@@ -183,8 +183,8 @@ public:
    * This is called inside the DepositActiveParticleMassFlaggingField function
    * which is itself called inside RebuildHierarchy.
    */
-  static int SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level,
-      int TopGridDims[], int ActiveParticleID);
+  static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
+      Eint TopGridDims[], Eint ActiveParticleID);
 
   /*
    * Register class-level metadata about your particle type.  This includes
@@ -195,15 +195,15 @@ public:
    * This is called inside the EnableActiveParticleType function which is itself
    * called inside ReadParameterFile.
    */
-  static int InitializeParticleType();
+  static Eint InitializeParticleType();
   bool IsARadiationSource(FLOAT Time);
   static void SetRadiationDefaults();
-  static int* GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge, Real CellWidth);
-  static int ReadRadiationParameterFile();
+  static Eint* GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge, Real CellWidth);
+  static Eint ReadRadiationParameterFile();
 
-  static int ResetAcceleration(Real *ActiveParticleAcceleration);
-  static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-			    int particle_index);
+  static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
+  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
+			    Eint particle_index);
   /*
    * This must appear unchanged in all particle types.  It is a macro that
    * returns a unique ID for the particle type.  The ID may be different from
@@ -216,7 +216,7 @@ public:
    * only one copy of these variables for all instances of the class.  This is
    * useful for storing the value of a runtime parameter, for example.
    */
-  static int RadiationNumSources, RadiationSEDNumberOfBins;
+  static Eint RadiationNumSources, RadiationSEDNumberOfBins;
   static Real *RadiationEnergyBins, *RadiationSED, RadiationLifetime; 
   static Real RadiationPhotonsPerSecond;
   static InitData *Root;

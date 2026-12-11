@@ -22,12 +22,12 @@
 #include "GridList.h"
 #include "Grid.h"
 
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
-int grid::DeleteEmissivity(void)
+Eint grid::DeleteEmissivity(void)
 {
 
-  int field, FieldNum, FirstField, LastField;
+  Eint field, FieldNum, FirstField, LastField;
 
   if (RadiativeTransfer == FALSE || RadiativeTransferFLD == FALSE) 
     return SUCCESS;

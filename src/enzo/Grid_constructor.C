@@ -49,7 +49,7 @@ grid::grid()
  
   /* clear MAX_DIMENSION vectors */
  
-  int i, j;
+  Eint i, j;
   for (i = 0; i < MAX_DIMENSION; i++) {
     GridDimension[i]                 = 1;
     GridStartIndex[i]                = 0;
@@ -218,10 +218,10 @@ grid::grid()
   DxyBz = NULL;
   DBzFlag = NULL;
 
-  for(int field=0;field<3;field++){
+  for(Eint field=0;field<3;field++){
     MagneticSize[field] = -100;
     ElectricSize[field] = -100;
-    for(int dim=0;dim<3;dim++){
+    for(Eint dim=0;dim<3;dim++){
       MHDAdd[field][dim]=(field==dim) ? 1:0;
       MagneticDims[field][dim] = -100;
     }}

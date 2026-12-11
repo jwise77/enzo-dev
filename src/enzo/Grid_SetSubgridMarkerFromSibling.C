@@ -25,7 +25,7 @@
 
 /* function prototypes */
 
-int grid::SetSubgridMarkerFromSibling(grid *Sibling, 
+Eint grid::SetSubgridMarkerFromSibling(grid *Sibling, 
 				      FLOAT EdgeOffset[MAX_DIMENSION])
 {
 
@@ -36,10 +36,10 @@ int grid::SetSubgridMarkerFromSibling(grid *Sibling,
 
   /* declarations */
     
-  int i, j, k, dim, index, size;
+  Eint i, j, k, dim, index, size;
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
 
   /* if the field has not been allocated yet, do it here */ 
 
@@ -74,8 +74,8 @@ int grid::SetSubgridMarkerFromSibling(grid *Sibling,
     /* Compute left and right positions in problem space.  note:
        include buffer zones of this grid but not the other grid. */
  
-    Left[dim]  = max(GridLeft[dim], Sibling->GridLeftEdge[dim]);
-    Right[dim] = min(GridRight[dim], Sibling->GridRightEdge[dim]);
+    Left[dim]  = enzo::max(GridLeft[dim], Sibling->GridLeftEdge[dim]);
+    Right[dim] = enzo::min(GridRight[dim], Sibling->GridRightEdge[dim]);
 
     /* Convert this to index positions in this grid */
  

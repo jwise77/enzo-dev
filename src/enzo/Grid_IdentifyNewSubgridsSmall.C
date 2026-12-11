@@ -26,8 +26,8 @@ void grid::IdentifyNewSubgridsSmall(GridList &SubGridList)
 {
   /* declarations */
  
-  int i, j, k, dim, InsideRegion, Offset;
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint i, j, k, dim, InsideRegion, Offset;
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
   GridList *NewSubgrid;
  
   /* Return if this grid is not on this processor. */

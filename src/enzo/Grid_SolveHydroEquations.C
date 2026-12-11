@@ -31,32 +31,32 @@
 
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int FindField(int f, int farray[], int n);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
 #ifdef PPM_LR
 extern "C" void FORTRAN_NAME(ppm_lr)(
 			  Real *d, Real *E, Real *u, Real *v, Real *w,
 			    Real *ge,
-                          int *grav, Real *gr_ax, Real *gr_ay, Real *gr_az,
-			  Real *gamma, Real *dt, int *cycle_number,
+                          Eint *grav, Real *gr_ax, Real *gr_ay, Real *gr_az,
+			  Real *gamma, Real *dt, Eint *cycle_number,
                             Real dx[], Real dy[], Real dz[],
-			  int *rank, int *in, int *jn, int *kn,
-                            int is[], int ie[],
-			  Real gridvel[], int *flatten, int *ipresfree,
-			  int *diff, int *steepen, int *idual, 
+			  Eint *rank, Eint *in, Eint *jn, Eint *kn,
+                            Eint is[], Eint ie[],
+			  Real gridvel[], Eint *flatten, Eint *ipresfree,
+			  Eint *diff, Eint *steepen, Eint *idual, 
                             Real *eta1, Real *eta2,
-			  int *num_subgrids, int leftface[], int rightface[],
-			  int istart[], int iend[], int jstart[], int jend[],
-			  Real *standard, int dindex[], int Eindex[],
-			  int uindex[], int vindex[], int windex[],
-			    int geindex[], Real *temp,
-                          int *ncolour, Real *colourpt, int *coloff,
-                            int colindex[], int *ifloat_size);
+			  Eint *num_subgrids, Eint leftface[], Eint rightface[],
+			  Eint istart[], Eint iend[], Eint jstart[], Eint jend[],
+			  Real *standard, Eint dindex[], Eint Eindex[],
+			  Eint uindex[], Eint vindex[], Eint windex[],
+			    Eint geindex[], Real *temp,
+                          Eint *ncolour, Real *colourpt, Eint *coloff,
+                            Eint colindex[], Eint *ifloat_size);
 #endif /* PPM_LR */
 
-int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, 
-			      fluxes *SubgridFluxes[], int level)
+Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, 
+			      fluxes *SubgridFluxes[], Eint level)
 {
 
   /* Return if this doesn't concern us. */
@@ -74,7 +74,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
     /* initialize */
 
     // MAX_COLOR is defined in fortran.def
-    int dim, i, j, field, size, n, colnum[MAX_COLOR];
+    Eint dim, i, j, field, size, n, colnum[MAX_COLOR];
     Elong_int GridGlobalStart[MAX_DIMENSION];
     FLOAT a = 1, dadt;
 
@@ -87,7 +87,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
     /* If multi-species being used, then treat them as colour variables
        (note: the solver has been modified to treat these as density vars). */
 
-    int NumberOfColours = 0, ColourNum;
+    Eint NumberOfColours = 0, ColourNum;
 
     // use different color fields for RadiativeTransferFLD problems
     //   first, the standard Enzo color field advection
@@ -171,7 +171,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
 
     /* Add "real" colour fields (metallicity, etc.) as colour variables. */
 
-    int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
+    Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
       MetalIaNum, MetalIINum; 
 
     if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum,
@@ -199,12 +199,12 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
     if(TestProblemData.GloverChemistryModel){
 
       // Declarations for Simon Glover's cooling.
-      int HINum, HIINum, HeINum, HeIINum, HeIIINum, H2INum, DINum, DIINum, HDINum;
+      Eint HINum, HIINum, HeINum, HeIINum, HeIIINum, H2INum, DINum, DIINum, HDINum;
 
-      int CINum,CIINum,OINum,OIINum,SiINum,SiIINum,SiIIINum,CHINum,CH2INum,
+      Eint CINum,CIINum,OINum,OIINum,SiINum,SiIINum,SiIIINum,CHINum,CH2INum,
 	CH3IINum,C2INum,COINum,HCOIINum,OHINum,H2OINum,O2INum;
 
-      int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
+      Eint GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 
       if (IdentifyGloverSpeciesFields(HIINum,HINum,H2INum,DINum,DIINum,HDINum,
 				      HeINum,HeIINum,HeIIINum,CINum,CIINum,OINum,
@@ -260,7 +260,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
 
     /* Add Cosmic Ray Energy Density as a colour variable. */
     if(CRModel){
-      int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
+      Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
       if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
                        Vel3Num, TENum, CRNum ) == FAIL )
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -270,7 +270,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
     /* Add shock variables as a colour variable. */
 
     if(ShockMethod){
-      int MachNum, PSTempNum,PSDenNum;
+      Eint MachNum, PSTempNum,PSDenNum;
       
       if (IdentifyShockSpeciesFields(MachNum,PSTempNum,PSDenNum) == FAIL) {
 	ENZO_FAIL("Error in IdentifyShockSpeciesFields.")
@@ -284,7 +284,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
     }
     /* Determine if Gamma should be a scalar or a field. */
     
-    int UseGammaField = FALSE;
+    Eint UseGammaField = FALSE;
     Real *GammaField = NULL;
     if (HydroMethod == Zeus_Hydro && MultiSpecies > 1) {
       UseGammaField = TRUE;
@@ -300,7 +300,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
     
     /* Set lowest level flag (used on Zeus hydro). */
 
-    int LowestLevel = (level > MaximumRefinementLevel-1) ? TRUE : FALSE;
+    Eint LowestLevel = (level > MaximumRefinementLevel-1) ? TRUE : FALSE;
 
     /* Set minimum support (used natively in zeus hydro). */
 
@@ -409,7 +409,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
 
     /* Prepare Gravity. */
 
-    int GravityOn = 0;
+    Eint GravityOn = 0;
     if (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity )
       GravityOn = 1;
 #ifdef TRANSFER
@@ -566,10 +566,10 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
     if (OutputOnDensity == 1 || 
         StopFirstTimeAtDensity > 0. || 
         StopFirstTimeAtMetalEnrichedDensity > 0.) {
-      int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+      Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
 
-      int MetalNum = 0, SNColourNum = 0;
-      int MetalFieldPresent = FALSE;
+      Eint MetalNum = 0, SNColourNum = 0;
+      Eint MetalFieldPresent = FALSE;
       Real *MetalPointer = NULL;
       Real *TotalMetals = NULL;
 
@@ -591,7 +591,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
 
         if (MetalNum != -1 && SNColourNum != -1) {
           TotalMetals = new Real[size];
-          for (int i = 0; i < size; i++)
+          for (Eint i = 0; i < size; i++)
             TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
           MetalPointer = TotalMetals;
         } // ENDIF both metal types
@@ -607,12 +607,12 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids,
       for (i = 0; i < size; i++) {
 
         CurrentMaximumDensity =
-            max(BaryonField[DensNum][i], CurrentMaximumDensity);
+            enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
 
         if (StopFirstTimeAtMetalEnrichedDensity > 0. &&
             (MetalPointer[i] / BaryonField[DensNum][i]) > EnrichedMetalFraction) {
           CurrentMaximumMetalEnrichedDensity = 
-            max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
+            enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
         }
 
       }

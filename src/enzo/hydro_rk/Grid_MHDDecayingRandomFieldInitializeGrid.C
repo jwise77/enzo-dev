@@ -23,18 +23,18 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, 
+void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, 
 			  Real kmin, Real kmax, Real dk,
-			  FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
+			  FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
 
-int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, Real mach, 
-					       Real Bnaught, int seed, 
+Eint grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, Real mach, 
+					       Real Bnaught, Eint seed, 
 					       Real Sindex, Real Skmin, Real Skmax, 
-					       int level, int SetBaryonFields)
+					       Eint level, Eint SetBaryonFields)
 {
 
   NumberOfBaryonFields = 0;
@@ -70,13 +70,13 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
   
   this->AllocateGrids();
 
-  int activesize = 1,n=0;
-  for (int dim = 0; dim < GridRank; dim++) {
+  Eint activesize = 1,n=0;
+  for (Eint dim = 0; dim < GridRank; dim++) {
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
   }
 
   Real *RandomBField[3];
-  for (int dim = 0; dim < 3; dim++) {
+  for (Eint dim = 0; dim < 3; dim++) {
     RandomBField[dim] = new Real[activesize];
     for (n = 0; n < activesize; n++) {
       RandomBField[dim][n] = 0.0;
@@ -97,7 +97,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
 // for level > 0 grids the MachNumber passed in is actuall the Bfield normalization factor
   if (level > 0) BFieldNormalization = mach; 
 
-  for (int i = 0; i < 3; i++) {
+  for (Eint i = 0; i < 3; i++) {
     for (n = 0; n < activesize; n++) {
       RandomBField[i][n] *= BFieldNormalization;
     }
@@ -113,9 +113,9 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
   Real eint;
   eint = cs_medium*cs_medium;
   n=0;
-  for (int k = 0; k < GridDimension[2]; k++) {
-    for (int j = 0; j < GridDimension[1]; j++) {
-      for (int i = 0; i < GridDimension[0]; i++, n++) {
+  for (Eint k = 0; k < GridDimension[2]; k++) {
+    for (Eint j = 0; j < GridDimension[1]; j++) {
+      for (Eint i = 0; i < GridDimension[0]; i++, n++) {
 
 	BaryonField[iden ][n] = rho_medium;
 	BaryonField[ivx  ][n] = 0.0;
@@ -137,11 +137,11 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
   }
 
   // Set the Random magnetic field
-  int igrid;
+  Eint igrid;
   n = 0;
-  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
 	igrid = i + GridDimension[0]*(j+k*GridDimension[1]);
 
           BaryonField[iBx][igrid] += RandomBField[0][n];
@@ -156,7 +156,7 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
     }
   }
 
-  for (int i = 0; i < 3; i++) {
+  for (Eint i = 0; i < 3; i++) {
     delete [] RandomBField[i];
     }
 

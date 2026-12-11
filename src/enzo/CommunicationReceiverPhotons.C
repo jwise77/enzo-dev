@@ -34,40 +34,40 @@
 #ifdef USE_MPI
 static Eint32 PH_ListOfIndices[MAX_PH_RECEIVE_BUFFERS];
 static MPI_Status PH_ListOfStatuses[MAX_PH_RECEIVE_BUFFERS];
-int CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
+Eint CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
 				 Eint32 nrequests, Eint32 index, 
 				 Eint32 &max_index);
 #endif /* USE_MPI */
 
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int FindSuperSource(PhotonPackageEntry **PP, int &LeafID, 
-		    int SearchNewTree = TRUE);
+Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, 
+		    Eint SearchNewTree = TRUE);
 
 #define NO_DEBUG_CRP
 #define NO_DEBUG_CRP2
 
-int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
+Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
 				 bool local_transport,
-				 int &keep_transporting)
+				 Eint &keep_transporting)
 {
 
 #ifdef USE_MPI
 
   /* Get any buffered receives */
 
-  MPI_Arg ReceivesCompletedToDate = 0, NumberOfCompletedRequests, index;
-  MPI_Arg TotalReceives = PH_CommunicationReceiveMaxIndex;
-  int TotalReceivedPhotons = 0;
+  int ReceivesCompletedToDate = 0, NumberOfCompletedRequests, index;
+  int TotalReceives = PH_CommunicationReceiveMaxIndex;
+  Eint TotalReceivedPhotons = 0;
   bool *CompletedRequests = NULL;
   PhotonPackageEntry *NewPack, *ToPP;
-  int lvl, gi, dim, i;
+  Eint lvl, gi, dim, i;
   grid *ToGrid;
-  int level;
+  Eint level;
 
   HierarchyEntry **Grids[MAX_DEPTH_OF_HIERARCHY];
-  int nGrids[MAX_DEPTH_OF_HIERARCHY];
+  Eint nGrids[MAX_DEPTH_OF_HIERARCHY];
 
   if (TotalReceives == 0)
     return SUCCESS;
@@ -120,7 +120,7 @@ int CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
      requests. */
 
   GroupPhotonList *RecvBuffer = NULL;
-  int irecv, NumberReceives, ToCount;
+  Eint irecv, NumberReceives, ToCount;
 
   for (irecv = 0; irecv < NumberOfCompletedRequests; irecv++) {
 

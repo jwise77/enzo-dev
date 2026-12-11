@@ -46,13 +46,13 @@ const char creation_query[] =
  
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MAssUnits, FLOAT Time);
 
 
-int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID,
+Eint UpdateLocalDatabase(TopGridData &MetaData, Eint CurrentTimeID,
                         char *dset_uuid, char *Filename)
 {
  
@@ -60,10 +60,10 @@ int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID,
   if((DatabaseLocation == NULL) ||
      (MyProcessorNumber != ROOT_PROCESSOR)) return SUCCESS;
 
-  int retval = 0;
+  Eint retval = 0;
 
   static sqlite3 *handle = NULL;
-  static int DatabaseInitialized = 0;
+  static Eint DatabaseInitialized = 0;
   if (DatabaseInitialized == 0) {
     retval = sqlite3_open(DatabaseLocation, &handle);
     if(retval){
@@ -105,7 +105,7 @@ int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID,
   Real this_time = MetaData.Time * TimeUnits;
   
   /* Top Grid Dimensions. */
-  int topgrid[3], dim;
+  Eint topgrid[3], dim;
   for (dim = 0; dim < 3; dim++) topgrid[dim] = 0;
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
       topgrid[dim] = MetaData.TopGridDims[dim];

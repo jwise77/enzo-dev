@@ -29,17 +29,17 @@
 #include "CommunicationUtilities.h"
 #include "SortCompareFunctions.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
 
-int CommunicationShareActiveParticles(int *NumberToMove, 
+Eint CommunicationShareActiveParticles(Eint *NumberToMove, 
 				      ActiveParticleList<ActiveParticleType> &SendList,
-				      int &NumberOfReceives, 
+				      Eint &NumberOfReceives, 
 				      ActiveParticleList<ActiveParticleType> &SharedList)
 {
 
-  int proc;
+  Eint proc;
 
-  int TotalNumberToMove = 0, GlobalNumberToMove;
+  Eint TotalNumberToMove = 0, GlobalNumberToMove;
   for (proc = 0; proc < NumberOfProcessors; proc++)
     TotalNumberToMove += NumberToMove[proc];
   GlobalNumberToMove = TotalNumberToMove;
@@ -55,8 +55,8 @@ int CommunicationShareActiveParticles(int *NumberToMove,
 
 #ifdef USE_MPI
 
-    int i, type;
-    int NumberOfNewParticles;
+    Eint i, type;
+    Eint NumberOfNewParticles;
     ActiveParticleType_info *ap_info;
 
     /* We will have one collective communication per particle type.
@@ -70,15 +70,15 @@ int CommunicationShareActiveParticles(int *NumberToMove,
 
       /* Get counts from each processor to allocate buffers. */
 
-      int NumberToSend, local_buffer_size, instance_size;
+      Eint NumberToSend, local_buffer_size, instance_size;
 
       NumberToSend = 0;
       for (i = 0; i < TotalNumberToMove; i++)
         if (SendList[i]->ReturnType() == type) NumberToSend++;
 
-      int *nCount = new int[NumberOfProcessors];
+      Eint *nCount = new Eint[NumberOfProcessors];
 
-      MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+      MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
       MPI_Allgather(&NumberToSend, 1, DataTypeInt,
 		    nCount, 1, DataTypeInt, MPI_COMM_WORLD);
@@ -130,7 +130,7 @@ int CommunicationShareActiveParticles(int *NumberToMove,
 
       /* Unpack the particle buffers, generate global shared active particle list */
       
-      int count = 0;
+      Eint count = 0;
       for (proc = 0; proc < NumberOfProcessors; proc++) {
         if (nCount[proc] > 0) {
           ap_info->UnpackBuffer(recv_buffer+displace[proc], count, 

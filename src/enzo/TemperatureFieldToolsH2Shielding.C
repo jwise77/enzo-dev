@@ -25,7 +25,7 @@
 #include "GridList.h"
 #include "Grid.h"
 
-int grid::InitializeTemperatureFieldForH2Shield() 
+Eint grid::InitializeTemperatureFieldForH2Shield() 
 {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -33,10 +33,10 @@ int grid::InitializeTemperatureFieldForH2Shield()
   if (RadiativeTransferH2ShieldType != 1)
     return SUCCESS;
 
-  int TemperatureField, size = 1;
+  Eint TemperatureField, size = 1;
   Real *temperature;
 
-  for (int dim=0; dim<GridRank; dim++) size *= GridDimension[dim];
+  for (Eint dim=0; dim<GridRank; dim++) size *= GridDimension[dim];
   temperature = new Real[size];
   
   if (this->ComputeTemperatureField(temperature) == FAIL) {
@@ -48,7 +48,7 @@ int grid::InitializeTemperatureFieldForH2Shield()
   
   BaryonField[TemperatureField] = new Real[size];
   
-  for (int i = 0; i < size; i++)
+  for (Eint i = 0; i < size; i++)
     BaryonField[TemperatureField][i] = temperature[i];
 
   delete [] temperature;
@@ -57,7 +57,7 @@ int grid::InitializeTemperatureFieldForH2Shield()
 }
 
 
-int grid::FinalizeTemperatureFieldForH2Shield() 
+Eint grid::FinalizeTemperatureFieldForH2Shield() 
 {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -65,7 +65,7 @@ int grid::FinalizeTemperatureFieldForH2Shield()
   if (RadiativeTransferH2ShieldType != 1)
     return SUCCESS;
 
-  int TemperatureField;
+  Eint TemperatureField;
   TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
 
   if (BaryonField[TemperatureField] != NULL) {
@@ -77,7 +77,7 @@ int grid::FinalizeTemperatureFieldForH2Shield()
 }
 
 
-int grid::GetTemperatureFieldNumberForH2Shield()
+Eint grid::GetTemperatureFieldNumberForH2Shield()
 {
   return NumberOfBaryonFields+1;
 }

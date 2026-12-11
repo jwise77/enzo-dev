@@ -28,9 +28,9 @@ bool Star::ApplyFeedbackTrue(Real dt)
 
   bool result = true;
   bool *rules;
-  int i;
+  Eint i;
 
-  const int NumberOfRules = 3;
+  const Eint NumberOfRules = 3;
 
   rules = new bool[NumberOfRules];
 

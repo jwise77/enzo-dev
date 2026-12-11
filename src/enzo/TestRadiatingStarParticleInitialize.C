@@ -33,7 +33,7 @@
 #include "TopGridData.h"
 
 
-int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			       TopGridData &MetaData,Real *Initialdt)
 {
   const char *DensName = "Density";   
@@ -71,7 +71,7 @@ int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
   char  line[MAX_LINE_LENGTH];
   char *dummy = new char[MAX_LINE_LENGTH];
-  int ret;
+  Eint ret;
   dummy[0] = 0;
 
   /* Error check. */
@@ -85,7 +85,7 @@ int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
   FLOAT TestStarParticleStarVelocity[3] = {0.0, 0.0, 0.0};
   FLOAT TestStarParticleStarPosition[3] = {0.5, 0.5, 0.5};
   Real TestStarParticleStarMass    = 100.0;
-  int TestProblemUseMetallicityField = 1;
+  Eint TestProblemUseMetallicityField = 1;
   Real TestProblemInitialMetallicityFraction = 2e-3; // 0.1 Zsun
 
 
@@ -144,7 +144,7 @@ int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
 
   /* set up field names and units */
   
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = (char*) DensName;
   DataLabel[count++] = (char*) TEName;
   if (DualEnergyFormalism)
@@ -193,7 +193,7 @@ int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntr
   }
 
 
-  int j;
+  Eint j;
   for(j=0; j < count; j++)
     DataUnits[j] = NULL;
 

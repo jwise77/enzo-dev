@@ -25,13 +25,13 @@
  
 /* function prototypes */
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
  
  
-int grid::ApplyTimeAction(int Type, Real Parameter)
+Eint grid::ApplyTimeAction(Eint Type, Real Parameter)
 {
  
   /* Return if this doesn't concern us. */
@@ -52,14 +52,14 @@ int grid::ApplyTimeAction(int Type, Real Parameter)
  
   /* Determine the size of the grids. */
  
-  int size = 1, i, dim;
+  Eint size = 1, i, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   /* Find the density, gas energy, velocities & total energy
      (where appropriate). */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");

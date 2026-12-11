@@ -32,14 +32,14 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
  
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int MHDCTSetupFieldLabels();
-int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
+Eint MHDCTSetupFieldLabels();
+Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
 			       HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -58,7 +58,7 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int ret;
+  Eint ret;
  
   /* Error check. */
  
@@ -73,7 +73,7 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set default parameters */
  
-  int   ZeldovichPancakeDirection          = 0;    // along the x-axis
+  Eint   ZeldovichPancakeDirection          = 0;    // along the x-axis
   Real ZeldovichPancakeCentralOffset      = 0.0;  // no offset
   Real ZeldovichPancakeOmegaBaryonNow     = 1.0;  // standard
   Real ZeldovichPancakeOmegaCDMNow        = 0.0;  // no dark matter
@@ -82,7 +82,7 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
   Real ZeldovichPancakeInitialGasVelocity = 0.0;  // km/s
   Real ZeldovichPancakeInitialUniformBField[MAX_DIMENSION];  // in Gauss
 
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
     ZeldovichPancakeInitialUniformBField[dim] = 0.0;
   }
 
@@ -123,7 +123,7 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
   MagneticUnits = sqrt(PressureUnits*4.0*pi);
 
  
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) 
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) 
     ZeldovichPancakeInitialUniformBField[dim] /= MagneticUnits;
 
  
@@ -144,7 +144,7 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set up field names and units */
  
-  int i = 0;
+  Eint i = 0;
   DataLabel[i++] = DensName;
   DataLabel[i++] = Vel1Name;
   if (MaxVelocityIndex > 1)
@@ -166,7 +166,7 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
     DataLabel[i++] = Phi_pName;
   }
  
-  for (int count = 0; count < i; count++)
+  for (Eint count = 0; count < i; count++)
     DataUnits[count] = NULL;
   MHDCTSetupFieldLabels();
  
@@ -182,7 +182,7 @@ int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr,
     enzo::print(Outfptr, "ZeldovichPancakeInitialTemperature = {:f}\n", ZeldovichPancakeInitialTemperature);
     enzo::print(Outfptr, "ZeldovichPancakeInitialGasVelocity = {:f}\n", ZeldovichPancakeInitialGasVelocity);
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) 
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) 
       ZeldovichPancakeInitialUniformBField[dim] *= MagneticUnits;
     enzo::print(Outfptr, "ZeldovichPancakeInitialUniformBField = ");
     WriteListOfFloats(Outfptr, 3, ZeldovichPancakeInitialUniformBField);

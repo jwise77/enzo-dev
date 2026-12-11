@@ -25,17 +25,17 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
-int grid::IdentifyGloverSpeciesFields(int &HIINum,int &HINum,int &H2INum,
-				      int &DINum,int &DIINum,int &HDINum,
-				      int &HeINum,int &HeIINum,int &HeIIINum,
-				      int &CINum,int &CIINum,int &OINum,
-				      int &OIINum,int &SiINum,int &SiIINum,
-				      int &SiIIINum,int &CHINum,int &CH2INum,
-				      int &CH3IINum,int &C2INum,int &COINum,
-				      int &HCOIINum,int &OHINum,int &H2OINum,
-				      int &O2INum)
+Eint grid::IdentifyGloverSpeciesFields(Eint &HIINum,Eint &HINum,Eint &H2INum,
+				      Eint &DINum,Eint &DIINum,Eint &HDINum,
+				      Eint &HeINum,Eint &HeIINum,Eint &HeIIINum,
+				      Eint &CINum,Eint &CIINum,Eint &OINum,
+				      Eint &OIINum,Eint &SiINum,Eint &SiIINum,
+				      Eint &SiIIINum,Eint &CHINum,Eint &CH2INum,
+				      Eint &CH3IINum,Eint &C2INum,Eint &COINum,
+				      Eint &HCOIINum,Eint &OHINum,Eint &H2OINum,
+				      Eint &O2INum)
 {
  
   HIINum = HINum = H2INum = DINum = DIINum = HDINum = HeINum = HeIINum = 0;

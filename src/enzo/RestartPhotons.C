@@ -36,19 +36,19 @@
 
 #define CONVERGE 0.001
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		  Star *&AllStars, FLOAT GridTime, int level, int LoopTime = TRUE);
-int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
+Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+		  Star *&AllStars, FLOAT GridTime, Eint level, Eint LoopTime = TRUE);
+Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level,
 			    Star *AllStars);
 
-int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		   int level, Star *AllStars)
+Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+		   Eint level, Star *AllStars)
 {
 
-  int _level;
+  Eint _level;
   LevelHierarchyEntry *Temp;
 
   //MetaData->FirstTimestepAfterRestart = FALSE;
@@ -73,11 +73,11 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     (clight * RadiativeTransferPropagationSpeedFraction);
   FLOAT SavedPhotonTime = PhotonTime;
   Real SavedPhotonTimestep = dtPhoton;
-  int savedCoupledChemistrySolver = RadiativeTransferCoupledRateSolver;
-  int savedAdaptiveTimestep = RadiativeTransferAdaptiveTimestep;
+  Eint savedCoupledChemistrySolver = RadiativeTransferCoupledRateSolver;
+  Eint savedAdaptiveTimestep = RadiativeTransferAdaptiveTimestep;
   PhotonTime -= LightCrossingTime;
   if (RadiativeTransferAdaptiveTimestep == FALSE)
-    dtPhoton = min(dtPhoton, LightCrossingTime);
+    dtPhoton = enzo::min(dtPhoton, LightCrossingTime);
   else
     dtPhoton = 1.0*LightCrossingTime;
 
@@ -94,7 +94,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Solve radiative transfer */
 
-  int PhotonCount, LastPhotonCount = 0;
+  Eint PhotonCount, LastPhotonCount = 0;
   RadiativeTransferCoupledRateSolver = FALSE;
   RadiativeTransferAdaptiveTimestep = FALSE;
 
@@ -115,7 +115,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     }
 
 #ifdef USE_MPI
-    int value = PhotonCount;
+    Eint value = PhotonCount;
     MPI_Allreduce(&value, &PhotonCount, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 #endif /* USE_MPI */    
 
@@ -150,7 +150,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   if (AllStars == NULL)
     return SUCCESS;
 
-  int NumberOfSources = 0;
+  Eint NumberOfSources = 0;
   Star *cstar = AllStars->NextStar;
   while (cstar != NULL) {
     cstar = cstar->NextStar;

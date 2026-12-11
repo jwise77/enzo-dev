@@ -19,4 +19,4 @@
 
 /* debugging flag */
 
-EXTERN int debug;
+EXTERN Eint debug;

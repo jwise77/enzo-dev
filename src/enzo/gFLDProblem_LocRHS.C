@@ -27,12 +27,12 @@
 
 
 
-int gFLDProblem::LocRHS(EnzoVector *locrhs, Real time, EnzoVector *u) 
+Eint gFLDProblem::LocRHS(EnzoVector *locrhs, Real time, EnzoVector *u) 
 {
 //   if (debug)  printf("Entering gFLDProblem::LocRHS routine\n");
 
   // get local mesh description
-  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], 
 	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0]) 

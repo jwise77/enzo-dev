@@ -31,45 +31,45 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
  
 extern "C" void FORTRAN_NAME(dep_grid_cic)(
                                Real *source, Real *dest, Real *temp,
 			       Real *velx, Real *vely, Real *velz,
-			       Real *dt, Real *rfield, int *ndim,
+			       Real *dt, Real *rfield, Eint *ndim,
                                    hydro_method *ihydro,
 			       Real *delx, Real *dely, Real *delz,
-			       int *sdim1, int *sdim2, int *sdim3,
-			       int *sstart1, int *sstart2, int *sstart3,
-			       int *send1, int *send2, int *send3,
+			       Eint *sdim1, Eint *sdim2, Eint *sdim3,
+			       Eint *sstart1, Eint *sstart2, Eint *sstart3,
+			       Eint *send1, Eint *send2, Eint *send3,
 			       Real *offset1, Real *offset2, Real *offset3,
-			       int *ddim1, int *ddim2, int *ddim3,
-			       int *refine1, int *refine2, int *refine3);
+			       Eint *ddim1, Eint *ddim2, Eint *ddim3,
+			       Eint *refine1, Eint *refine2, Eint *refine3);
  
 extern "C" void FORTRAN_NAME(dep_grid_ngp)(
                                Real *source, Real *dest, Real *temp,
 			       Real *velx, Real *vely, Real *velz,
-			       Real *dt, Real *rfield, int *ndim,
+			       Real *dt, Real *rfield, Eint *ndim,
                                    hydro_method *ihydro,
 			       Real *delx, Real *dely, Real *delz,
-			       int *sdim1, int *sdim2, int *sdim3,
-			       int *sstart1, int *sstart2, int *sstart3,
-			       int *send1, int *send2, int *send3,
+			       Eint *sdim1, Eint *sdim2, Eint *sdim3,
+			       Eint *sstart1, Eint *sstart2, Eint *sstart3,
+			       Eint *send1, Eint *send2, Eint *send3,
 			       Real *offset1, Real *offset2, Real *offset3,
-			       int *ddim1, int *ddim2, int *ddim3,
-			       int *refine1, int *refine2, int *refine3);
+			       Eint *ddim1, Eint *ddim2, Eint *ddim3,
+			       Eint *refine1, Eint *refine2, Eint *refine3);
   
-int RK2SecondStepBaryonDeposit = 0;
+Eint RK2SecondStepBaryonDeposit = 0;
 
 /* InterpolateBoundaryFromParent function */
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
  
-int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
+Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
 {
  
   /* If this doesn't concern us, return. */
@@ -83,13 +83,13 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
   /* Declarations. */
  
   Real GridStart[MAX_DIMENSION] = {0,0,0};
-  int GridOffset[MAX_DIMENSION] = {0,0,0}, Refinement[MAX_DIMENSION],
+  Eint GridOffset[MAX_DIMENSION] = {0,0,0}, Refinement[MAX_DIMENSION],
       RegionDim[MAX_DIMENSION] = {1,1,1}, GridOffsetEnd[MAX_DIMENSION],
       i, j, k, index, gmindex, dim, size = 1;
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					 Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -108,7 +108,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
  
   /* Use CIC deposition for this grid, NGP for subgrids. */
 
-  int DepositGridCIC = FALSE;
+  Eint DepositGridCIC = FALSE;
   if (TargetGrid == this)
     DepositGridCIC = TRUE;
 
@@ -129,7 +129,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
 			   TargetGrid->GravitatingMassFieldCellSize) - 1;
     
     if (TargetGrid == this)
-      GridOffset[dim] = max(GridOffset[dim],
+      GridOffset[dim] = enzo::max(GridOffset[dim],
 	nint((TargetGrid->GridLeftEdge[dim] -
 	      TargetGrid->GravitatingMassFieldLeftEdge[dim])/
 	     TargetGrid->GravitatingMassFieldCellSize) );
@@ -151,7 +151,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
 			   TargetGrid->GravitatingMassFieldCellSize);
 
     if (TargetGrid == this)
-      GridOffsetEnd[dim] = min(GridOffsetEnd[dim],
+      GridOffsetEnd[dim] = enzo::min(GridOffsetEnd[dim],
 	nint((TargetGrid->GridRightEdge[dim] -
 	      TargetGrid->GravitatingMassFieldLeftEdge[dim])/
 	     TargetGrid->GravitatingMassFieldCellSize)-1 );
@@ -213,10 +213,10 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
        velocity field. */
  
 //  fprintf(stderr, "Grid_DepositBaryons - call dep_grid_cic\n");
-    int c_size = 1;
+    Eint c_size = 1;
     for (dim = 0; dim < GridRank; dim++) c_size *= GridDimension[dim];
     Real *input_density = new Real[c_size];
-	for (int i = 0; i < c_size; i++){
+	for (Eint i = 0; i < c_size; i++){
 		input_density[i] = BaryonField[DensNum][i];
 	} 
     Real *input_velx    = BaryonField[Vel1Num];
@@ -226,36 +226,36 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
     Real *av_dens = NULL;
     // supply zero velocity field and the time averaged density to the deposit routine for second step
     if (RK2SecondStepBaryonDeposit == 1) { 
-      int current_size = 1;
+      Eint current_size = 1;
       dt = 0;
       for (dim = 0; dim < GridRank; dim++)
 	current_size *= GridDimension[dim];
 
       if (OldBaryonField[DensNum] != NULL) {
 	av_dens = new Real[current_size];
-	for (int i=0; i<current_size; i++) 
+	for (Eint i=0; i<current_size; i++) 
 	  av_dens[i] = (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]) / 2.;
       } else 	
 	av_dens = BaryonField[DensNum];
 
-      for (int i = 0; i < current_size; i++) {
+      for (Eint i = 0; i < current_size; i++) {
       	input_density[i] = av_dens[i];
       }
   }
 
   /* add FDM density to the gravitating mass field */
   if (QuantumPressure == 1){
-    int current_size = 1;
+    Eint current_size = 1;
     for (dim = 0; dim < GridRank; dim++) current_size *= GridDimension[dim];
     //printf("Deposit FDM\n");
-    int FDMDensNum;
+    Eint FDMDensNum;
     FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
     if (!UseHydro){
-      for (int i=0; i<current_size; i++) {
+      for (Eint i=0; i<current_size; i++) {
       input_density[i] = BaryonField[FDMDensNum][i];
       }
     } else {
-      for (int i=0; i<current_size; i++) {
+      for (Eint i=0; i<current_size; i++) {
         input_density[i] += BaryonField[FDMDensNum][i];
       }
     }

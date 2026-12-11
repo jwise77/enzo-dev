@@ -19,8 +19,8 @@
 void DeleteFluxes(fluxes *Fluxes)
 {
   if (Fluxes != NULL)
-    for (int field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++)
-      for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++)
+      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
 	if (Fluxes->LeftFluxes[field][dim] != NULL)
 	  delete [] Fluxes->LeftFluxes[field][dim];
 	if (Fluxes->RightFluxes[field][dim] != NULL)

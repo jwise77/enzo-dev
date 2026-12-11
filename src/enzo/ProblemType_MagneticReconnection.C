@@ -35,14 +35,14 @@ class MagneticReconnectionGrid : private grid {
     friend class ProblemType_MagneticReconnection;
 };
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits (Real *DensityUnits, Real *LengthUnits,
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 class ProblemType_MagneticReconnection : public EnzoProblemType
 {
@@ -58,7 +58,7 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
         Real MagneticReconnectionOverdensity;
         Real MagneticReconnectionDensity;
         Real MagneticReconnectionTotalEnergy;
-        int MagneticReconnectionRefineAtStart;
+        Eint MagneticReconnectionRefineAtStart;
 
     public:
     ProblemType_MagneticReconnection() : EnzoProblemType()
@@ -72,13 +72,13 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
     {
     }
 
-    virtual int InitializeFromRestart(
+    virtual Eint InitializeFromRestart(
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
        return SUCCESS;
     }
 
-    virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr,
+    virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
       char *DensName = "Density";
@@ -114,7 +114,7 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
       /* local declarations */
 
       char line[MAX_LINE_LENGTH];
-      int  i, j, dim, ret, level, NumberOfSubgridZones[MAX_DIMENSION],
+      Eint  i, j, dim, ret, level, NumberOfSubgridZones[MAX_DIMENSION],
            SubgridDims[MAX_DIMENSION];
 
       for(i=0; i<MAX_DIMENSION; i++) 
@@ -280,7 +280,7 @@ class ProblemType_MagneticReconnection : public EnzoProblemType
 This is the grid-by-grid initializer.
 
 */
-    int InitializeGrid(grid *thisgrid_orig,
+    Eint InitializeGrid(grid *thisgrid_orig,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
 
@@ -292,7 +292,7 @@ This is the grid-by-grid initializer.
 
       /* declarations */
 
-      int size = 1, dim, cellindex;
+      Eint size = 1, dim, cellindex;
 
       for (dim = 0; dim < thisgrid->GridRank; dim++)
         size *= thisgrid->GridDimension[dim];
@@ -312,11 +312,11 @@ This is the grid-by-grid initializer.
 
       Real lambda_scaled = MagneticReconnectionLambda/LengthUnits;
 
-      int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, MetalNum;
+      Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, MetalNum;
       thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
                                            Vel3Num, TENum, B1Num, B2Num, B3Num);
 
-      int MetallicityField = FALSE;
+      Eint MetallicityField = FALSE;
       if ((MetalNum = FindField(Metallicity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields))
           != -1)
         MetallicityField = TRUE;
@@ -325,7 +325,7 @@ This is the grid-by-grid initializer.
 
       /* set fields in the cylinder region */
 
-      int index, jndex, i, j, k;
+      Eint index, jndex, i, j, k;
       Real outside_rho, outside_TE, outside_GE, kx, ky;
       kx = MagneticReconnectionBperturbk[0];
       ky = MagneticReconnectionBperturbk[1];
@@ -348,7 +348,7 @@ This is the grid-by-grid initializer.
 
   
       // initialize B fields
-      int field;
+      Eint field;
       for (field = 0; field < 3; field++)
          for (k = 0; k < thisgrid->MagneticDims[field][2]; k++)
             for (j = 0; j < thisgrid->MagneticDims[field][1]; j++)

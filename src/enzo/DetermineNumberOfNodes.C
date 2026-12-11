@@ -22,9 +22,9 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
-int DetermineNumberOfNodes(void)
+Eint DetermineNumberOfNodes(void)
 {
 
   if (NumberOfProcessors == 1) {
@@ -32,7 +32,7 @@ int DetermineNumberOfNodes(void)
     return NumberOfProcessors;
   }
 
-  int i, j, NumberOfNodes = 0;
+  Eint i, j, NumberOfNodes = 0;
   char *AllHosts = NULL, *UniqueHosts = NULL, hostname[MAX_LINE_LENGTH];
   char host1[MAX_LINE_LENGTH], host2[MAX_LINE_LENGTH];
   bool unique;

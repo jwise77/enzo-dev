@@ -24,11 +24,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::FlagCellsToBeRefinedByShocks()
+Eint grid::FlagCellsToBeRefinedByShocks()
 {
   /* declarations */
  
-  int i, j, k, index, dim;
+  Eint i, j, k, index, dim;
   Real DelPressure, DelVelocity;
   Real EnergyThisCell, EnergyRatio, Energy1, Energy2, Energy3;
  
@@ -46,7 +46,7 @@ int grid::FlagCellsToBeRefinedByShocks()
  
   /* compute size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -57,7 +57,7 @@ int grid::FlagCellsToBeRefinedByShocks()
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -65,7 +65,7 @@ int grid::FlagCellsToBeRefinedByShocks()
  
   /* loop over active dimensions */
  
-  int Offset = 1;
+  Eint Offset = 1;
   for (dim = 0; dim < GridRank; dim++)
     if (GridDimension[dim] > 1) {
  
@@ -83,7 +83,7 @@ int grid::FlagCellsToBeRefinedByShocks()
 	      DelPressure = fabs(
 		      (Pressure[index + Offset] -
 		       Pressure[index - Offset]  ) /
-		   min(Pressure[index + Offset],
+		   enzo::min(Pressure[index + Offset],
 		       Pressure[index - Offset]  )  );
  
 	      DelVelocity = BaryonField[Vel1Num+dim][index - Offset] -
@@ -98,7 +98,7 @@ int grid::FlagCellsToBeRefinedByShocks()
 	      Energy3        = BaryonField[TENum  ][index - Offset] *
 			       BaryonField[DensNum][index - Offset] ;
  
-	      EnergyRatio = EnergyThisCell/max(max(Energy1, Energy2), Energy3);
+	      EnergyRatio = EnergyThisCell/enzo::max(enzo::max(Energy1, Energy2), Energy3);
  
 //	      EnergyRatio =  Pressure[index]/
 //		            (BaryonField[DensNum][index]*(Gamma-1.0)*
@@ -120,7 +120,7 @@ int grid::FlagCellsToBeRefinedByShocks()
  
   /* Count number of flagged Cells. */
  
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
 

@@ -43,7 +43,7 @@
 void GadgetReadIonizeParams(const char *fname)
 {
 
-  int i;
+  Eint i;
   FILE *fdcool;
 
   if(!(fdcool = fopen(fname, "r")))

@@ -26,11 +26,11 @@
  
  
  
-int WriteDataCubes(HierarchyEntry *Grid, int TGdims[],
-		   char* base_name, int &GridID, FLOAT WriteTime)
+Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[],
+		   char* base_name, Eint &GridID, FLOAT WriteTime)
 {
  
-  int NextGridThisLevelID;
+  Eint NextGridThisLevelID;
  
  
   /* Write out grid data for this grid (if WriteTime is < 0 then output

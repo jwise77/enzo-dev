@@ -36,13 +36,13 @@
 
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int RadiationFieldLymanWernerTable(Real Redshift,Real *J21);
+Eint RadiationFieldLymanWernerTable(Real Redshift,Real *J21);
 
-int RadiationFieldCalculateRates(FLOAT Time)
+Eint RadiationFieldCalculateRates(FLOAT Time)
 {
   /* Return if there is no radiation (rates should be all zero). */
 
@@ -495,7 +495,7 @@ int RadiationFieldCalculateRates(FLOAT Time)
   if (RadiationFieldType == 15) {
 
     double zhi, delta, frac;
-    int ilo, ihi;
+    Eint ilo, ihi;
 
 
     /* first find indices that bracket the input redshift */

@@ -37,18 +37,18 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-int FindField(int field, int farray[], int numfields);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
-int grid::InterpolateParticlesToGrid(FOFData *D)
+Eint grid::InterpolateParticlesToGrid(FOFData *D)
 {
 
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
@@ -59,17 +59,17 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
   if (CommunicationDirection == COMMUNICATION_SEND && D == NULL)
     ENZO_FAIL("D (FOFData) cannot be null in send-mode!");
 
-  int ActiveDim[MAX_DIMENSION];
-  int min_slab, max_slab, NumberOfFields = 0;
-  int i, j, k, n, field, dim, size;
-  int DensNum, VrmsNum, Vel1Num, Vel3Num;
+  Eint ActiveDim[MAX_DIMENSION];
+  Eint min_slab, max_slab, NumberOfFields = 0;
+  Eint i, j, k, n, field, dim, size;
+  Eint DensNum, VrmsNum, Vel1Num, Vel3Num;
 
 #ifdef USE_MPI
-  int proc;
+  Eint proc;
   MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-  MPI_Arg Count;
-  MPI_Arg Source;
-  MPI_Arg Tag;
+  int Count;
+  int Source;
+  int Tag;
   Real *buffer;
 #endif /* USE_MPI */
 
@@ -79,12 +79,12 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
     min_slab = 0;
     max_slab = 0;
   } else {
-    min_slab = (int) (NumberOfProcessors * (GridLeftEdge[0] - DomainLeftEdge[0]) /
+    min_slab = (Eint) (NumberOfProcessors * (GridLeftEdge[0] - DomainLeftEdge[0]) /
 		      (DomainRightEdge[0] - DomainLeftEdge[0]));
-    max_slab = (int) (NumberOfProcessors * (GridRightEdge[0] - DomainLeftEdge[0]) /
+    max_slab = (Eint) (NumberOfProcessors * (GridRightEdge[0] - DomainLeftEdge[0]) /
 		      (DomainRightEdge[0] - DomainLeftEdge[0]));
-    min_slab = max(min_slab, 0);
-    max_slab = min(max_slab, NumberOfProcessors-1);
+    min_slab = enzo::max(min_slab, 0);
+    max_slab = enzo::min(max_slab, NumberOfProcessors-1);
   }
 
   /* Post receive mode :: allocate memory and post receives */
@@ -151,10 +151,10 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
   if (CommunicationDirection == COMMUNICATION_SEND) {
 
     Real *r2list = NULL;
-    int *ngblist = NULL;
+    Eint *ngblist = NULL;
 
 
-    int slab, ind, ik, SlabStartIndex, SlabEndIndex, index;
+    Eint slab, ind, ik, SlabStartIndex, SlabEndIndex, index;
     FLOAT SlabLeftEdge, SlabRightEdge;
     double CellPos[MAX_DIMENSION];
     double r, h, h2, hinv, hinv3, u, delv, weight;
@@ -204,11 +204,11 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
     SlabRightEdge = (slab+1) * (DomainRightEdge[0] - DomainLeftEdge[0]) /
       NumberOfProcessors;
     
-    SlabStartIndex = (int) ((SlabLeftEdge - GridLeftEdge[0]) / CellWidth[0][0]);
-    SlabStartIndex = max(SlabStartIndex, 0);
+    SlabStartIndex = (Eint) ((SlabLeftEdge - GridLeftEdge[0]) / CellWidth[0][0]);
+    SlabStartIndex = enzo::max(SlabStartIndex, 0);
 
-    SlabEndIndex = (int) ((SlabRightEdge - GridLeftEdge[0]) / CellWidth[0][0]) - 1;
-    SlabEndIndex = min(SlabEndIndex, ActiveDim[0]-1);
+    SlabEndIndex = (Eint) ((SlabRightEdge - GridLeftEdge[0]) / CellWidth[0][0]) - 1;
+    SlabEndIndex = enzo::min(SlabEndIndex, ActiveDim[0]-1);
 
     // Allocate and zero memory
     for (field = 0; field < NumberOfFields; field++) {
@@ -244,7 +244,7 @@ int grid::InterpolateParticlesToGrid(FOFData *D)
 	    ind = ngblist[n];
 	    if (r < h) {
 	      u = r*hinv;
-	      ik = (int) (u * KERNEL_TABLE);
+	      ik = (Eint) (u * KERNEL_TABLE);
 	      wk[n] = D->P[ind].Mass * 
 		( D->Kernel[ik] + (D->Kernel[ik+1] - D->Kernel[ik]) *
 		  (u - D->KernelRad[ik]) * KERNEL_TABLE);

@@ -30,23 +30,23 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // function prototypes
  
 int SysMkdir(const char *startdir, const char *directory);
  
-int WriteDataCubes(HierarchyEntry *TopGrid, int TDdims[], char *gridbasename, int &GridID, FLOAT WriteTime);
+Eint WriteDataCubes(HierarchyEntry *TopGrid, Eint TDdims[], char *gridbasename, Eint &GridID, FLOAT WriteTime);
  
-int CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
+Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
 			      HierarchyEntry **NewHierarchyPointer,
-			      FLOAT WriteTime, int RestartDump = FALSE);
+			      FLOAT WriteTime, Eint RestartDump = FALSE);
 void DeleteGridHierarchy(HierarchyEntry *GridEntry);
  
  
  
  
-int WriteAllDataCubes(char *basename, int filenumber,
+Eint WriteAllDataCubes(char *basename, Eint filenumber,
 		 HierarchyEntry *TopGrid, TopGridData &MetaData,
 		 ExternalBoundary *Exterior, FLOAT WriteTime = -1)
 {
@@ -54,7 +54,7 @@ int WriteAllDataCubes(char *basename, int filenumber,
   char cycle_id[9];
   char name[MAX_LINE_LENGTH];
  
-  int GridJD = 1;
+  Eint GridJD = 1;
 
   /* If this is an interpolated time step, then temporary replace  the time
      in MetaData.  Note:  Modified 6 Feb 2006 to fix interpolated  data outputs. */
@@ -81,7 +81,7 @@ int WriteAllDataCubes(char *basename, int filenumber,
   HierarchyEntry *TempTopGrid;
   CommunicationCombineGrids(TopGrid, &TempTopGrid, WriteTime);
  
-  int TGdims[3];
+  Eint TGdims[3];
  
   TGdims[0] = MetaData.TopGridDims[0];
   TGdims[1] = MetaData.TopGridDims[1];

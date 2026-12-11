@@ -28,28 +28,28 @@ struct ParticleEntry {
   Real Velocity[3];
   Real Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
   PINT Number;
-  int Type;
+  Eint Type;
 };
 
 
 /* Number of Star particles. */
 
-SPEXTERN int NumberOfStarParticles;
-SPEXTERN int NumberOfActiveParticles;
-SPEXTERN int NumberOfDeletedParticles;
+SPEXTERN Eint NumberOfStarParticles;
+SPEXTERN Eint NumberOfActiveParticles;
+SPEXTERN Eint NumberOfDeletedParticles;
 SPEXTERN PINT NumberOfOtherParticles; //all the particles other than type=2
 SPEXTERN PINT NextActiveParticleID;
-SPEXTERN int G_TotalNumberOfStars;
+SPEXTERN Eint G_TotalNumberOfStars;
 
 /* Star particle parameters. */
 
-SPEXTERN int StarFeedbackType;
-SPEXTERN int StarMakerTypeIaSNe;
-SPEXTERN int StarMakerTypeIISNeMetalField;
-SPEXTERN int StarMakerPlanetaryNebulae;
-SPEXTERN int StarMakerTimeIndependentFormation;
+SPEXTERN Eint StarFeedbackType;
+SPEXTERN Eint StarMakerTypeIaSNe;
+SPEXTERN Eint StarMakerTypeIISNeMetalField;
+SPEXTERN Eint StarMakerPlanetaryNebulae;
+SPEXTERN Eint StarMakerTimeIndependentFormation;
 SPEXTERN Real StarMakerOverDensityThreshold;
-SPEXTERN int StarMakerUseOverDensityThreshold;
+SPEXTERN Eint StarMakerUseOverDensityThreshold;
 SPEXTERN Real StarMakerMaximumFractionCell;
 SPEXTERN Real StarMakerSHDensityThreshold;
 SPEXTERN Real StarMakerMassEfficiency;
@@ -61,44 +61,44 @@ SPEXTERN Real StarEnergyToThermalFeedback;
 SPEXTERN Real StarEnergyFeedbackRate;
 SPEXTERN Real StarEnergyToStellarUV;
 SPEXTERN Real StarEnergyToQuasarUV;
-SPEXTERN int StarFeedbackDistRadius;
-SPEXTERN int StarFeedbackDistCellStep;
-SPEXTERN int StarFeedbackDistTotalCells;
+SPEXTERN Eint StarFeedbackDistRadius;
+SPEXTERN Eint StarFeedbackDistCellStep;
+SPEXTERN Eint StarFeedbackDistTotalCells;
 SPEXTERN Real StarFeedbackKineticFraction;
 SPEXTERN Real StarMakerExplosionDelayTime;
-SPEXTERN int   StarMakerUseJeansMass;
-SPEXTERN int   StarMakerVelDivCrit;
-SPEXTERN int   StarMakerSelfBoundCrit;
-SPEXTERN int   StarMakerThermalCrit;
-SPEXTERN int   StarMakerH2Crit;
-SPEXTERN int   StarMakerStochasticStarFormation;
+SPEXTERN Eint   StarMakerUseJeansMass;
+SPEXTERN Eint   StarMakerVelDivCrit;
+SPEXTERN Eint   StarMakerSelfBoundCrit;
+SPEXTERN Eint   StarMakerThermalCrit;
+SPEXTERN Eint   StarMakerH2Crit;
+SPEXTERN Eint   StarMakerStochasticStarFormation;
 SPEXTERN Real StarMakerTemperatureThreshold;
 
 SPEXTERN Real PopIIIStarMass;
-SPEXTERN int   PopIIIInitialMassFunction;
-SPEXTERN int   PopIIIInitialMassFunctionSeed;
-SPEXTERN int   PopIIIInitialMassFunctionCalls;
+SPEXTERN Eint   PopIIIInitialMassFunction;
+SPEXTERN Eint   PopIIIInitialMassFunctionSeed;
+SPEXTERN Eint   PopIIIInitialMassFunctionCalls;
 SPEXTERN Real PopIIILowerMassCutoff;
 SPEXTERN Real PopIIIUpperMassCutoff;
 SPEXTERN Real PopIIIInitialMassFunctionSlope;
-SPEXTERN int   PopIIIBlackHoles;
+SPEXTERN Eint   PopIIIBlackHoles;
 SPEXTERN Real PopIIIBHLuminosityEfficiency;
 SPEXTERN Real PopIIIOverDensityThreshold;
 SPEXTERN Real PopIIIH2CriticalFraction;
 SPEXTERN Real PopIIIMetalCriticalFraction;
-SPEXTERN int   PopIIIHeliumIonization;
+SPEXTERN Eint   PopIIIHeliumIonization;
 SPEXTERN Real PopIIISupernovaRadius;
-SPEXTERN int   PopIIISupernovaUseColour;
-SPEXTERN int   PopIIISupernovaMustRefine;
-SPEXTERN int   PopIIISupernovaMustRefineResolution;
+SPEXTERN Eint   PopIIISupernovaUseColour;
+SPEXTERN Eint   PopIIISupernovaMustRefine;
+SPEXTERN Eint   PopIIISupernovaMustRefineResolution;
 SPEXTERN Real PopIIIColorDensityThreshold;
 SPEXTERN Real PopIIIColorMass;
-SPEXTERN int   PopIIIUseHypernova;
-SPEXTERN int   PopIIISupernovaExplosions;
-SPEXTERN int   PopIIIOutputOnFeedback;
+SPEXTERN Eint   PopIIIUseHypernova;
+SPEXTERN Eint   PopIIISupernovaExplosions;
+SPEXTERN Eint   PopIIIOutputOnFeedback;
 
-SPEXTERN int    StarClusterUseMetalField;
-SPEXTERN int    StarClusterHeliumIonization;
+SPEXTERN Eint    StarClusterUseMetalField;
+SPEXTERN Eint    StarClusterHeliumIonization;
 SPEXTERN Real  StarClusterMinDynamicalTime;
 SPEXTERN double StarClusterIonizingLuminosity;
 SPEXTERN double StarClusterSNEnergy;
@@ -106,23 +106,23 @@ SPEXTERN Real  StarClusterSNRadius;
 SPEXTERN Real  StarClusterFormEfficiency;
 SPEXTERN Real  StarClusterMinimumMass;
 SPEXTERN Real  StarClusterCombineRadius;
-SPEXTERN int    StarClusterUnresolvedModel;
+SPEXTERN Eint    StarClusterUnresolvedModel;
 SPEXTERN Real  StarClusterRegionLeftEdge[3];
 SPEXTERN Real  StarClusterRegionRightEdge[3];
 
 SPEXTERN Real  MBHMinDynamicalTime;
 SPEXTERN Real  MBHMinimumMass;
-SPEXTERN int    MBHAccretion;
+SPEXTERN Eint    MBHAccretion;
 SPEXTERN Real  MBHAccretionRadius;
 SPEXTERN Real  MBHAccretingMassRatio;
 SPEXTERN Real  MBHAccretionFixedTemperature;
 SPEXTERN Real  MBHAccretionFixedRate;
-SPEXTERN int    MBHTurnOffStarFormation;
+SPEXTERN Eint    MBHTurnOffStarFormation;
 SPEXTERN Real  MBHCombineRadius;
 
 SPEXTERN Real UnfulfilledStarFormationMass;
 
-SPEXTERN int    MBHFeedback;
+SPEXTERN Eint    MBHFeedback;
 SPEXTERN Real  MBHFeedbackRadiativeEfficiency;
 SPEXTERN Real  MBHFeedbackEnergyCoupling;
 SPEXTERN Real  MBHFeedbackMassEjectionFraction;
@@ -134,15 +134,15 @@ SPEXTERN Real  H2StarMakerEfficiency;
 SPEXTERN Real  H2StarMakerNumberDensityThreshold;
 SPEXTERN Real  H2StarMakerMinimumMass;
 SPEXTERN Real  H2StarMakerMinimumH2FractionForStarFormation;
-SPEXTERN int    H2StarMakerStochastic;
-SPEXTERN int    H2StarMakerUseSobolevColumn;
+SPEXTERN Eint    H2StarMakerStochastic;
+SPEXTERN Eint    H2StarMakerUseSobolevColumn;
 SPEXTERN Real  H2StarMakerSigmaOverR;
-SPEXTERN int    H2StarMakerAssumeColdWarmPressureBalance;
+SPEXTERN Eint    H2StarMakerAssumeColdWarmPressureBalance;
 SPEXTERN Real  H2StarMakerH2DissociationFlux_MW;
 SPEXTERN Real  H2StarMakerH2FloorInColdGas;
 SPEXTERN Real  H2StarMakerColdGasTemperature;
 
-SPEXTERN int AccretingParticleRadiation;
+SPEXTERN Eint AccretingParticleRadiation;
 SPEXTERN double AccretingParticleLuminosity;
 
 SPEXTERN Real minStarLifetime;
@@ -150,13 +150,13 @@ SPEXTERN FLOAT LastSupernovaTime;
 SPEXTERN Real *IMFData;
 
 /* for star particle minimum mass ramp */
-SPEXTERN int StarMakerMinimumMassRamp;
+SPEXTERN Eint StarMakerMinimumMassRamp;
 SPEXTERN Real StarMakerMinimumMassRampStartTime;
 SPEXTERN Real StarMakerMinimumMassRampStartMass;
 SPEXTERN Real StarMakerMinimumMassRampEndTime;
 SPEXTERN Real StarMakerMinimumMassRampEndMass;
 
-SPEXTERN int StarFeedbackThermalEfficiencyRamp;
+SPEXTERN Eint StarFeedbackThermalEfficiencyRamp;
 SPEXTERN Real StarFeedbackThermalEfficiencyRampStartTime;
 SPEXTERN Real StarFeedbackThermalEfficiencyRampStartValue;
 SPEXTERN Real StarFeedbackThermalEfficiencyRampEndTime;

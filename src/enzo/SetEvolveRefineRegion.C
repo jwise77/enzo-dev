@@ -15,14 +15,14 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-void my_exit(int status);
+void my_exit(Eint status);
 
-int SetEvolveRefineRegion (FLOAT time) 
+Eint SetEvolveRefineRegion (FLOAT time) 
 {
 
-  int timestep, staticRegion, i;
+  Eint timestep, staticRegion, i;
   FLOAT a = 1.0, dadt = 0.0, redshift = 0.0;
 
   /* Return if not used */
@@ -120,19 +120,19 @@ int SetEvolveRefineRegion (FLOAT time)
 	} // if(timestep == EvolveRefineRegionNtimes-1)
 
       } else {
-	RefineRegionLeftEdge[i] = max(EvolveRefineRegionLeftEdge[timestep][i],
+	RefineRegionLeftEdge[i] = enzo::max(EvolveRefineRegionLeftEdge[timestep][i],
 				      StaticRefineRegionLeftEdge[staticRegion][i]);
 	RefineRegionRightEdge[i] = 
-	  min(EvolveRefineRegionRightEdge[timestep][i],
+	  enzo::min(EvolveRefineRegionRightEdge[timestep][i],
 	      StaticRefineRegionRightEdge[staticRegion][i]);
       } // if (staticRegion < 0) {
 
     if (debug1)
       enzo::print(stdout, "SetEvolveRefineRegion: EvolveRegion: {:f} {:f} {:f} {:f} {:f} {:f}\n", RefineRegionLeftEdge[0], RefineRegionLeftEdge[1], RefineRegionLeftEdge[2], RefineRegionRightEdge[0], RefineRegionRightEdge[1], RefineRegionRightEdge[2]);
 
-    for (int flag_method = 0; flag_method < MAX_FLAGGING_METHODS; flag_method++) {
+    for (Eint flag_method = 0; flag_method < MAX_FLAGGING_METHODS; flag_method++) {
       if( CellFlaggingMethod[flag_method] == 12 ){
-	for (int dim = 0; dim < MAX_DIMENSION; dim++){
+	for (Eint dim = 0; dim < MAX_DIMENSION; dim++){
 	  MustRefineRegionLeftEdge[dim]=EvolveRefineRegionLeftEdge[timestep][dim];
 	  MustRefineRegionRightEdge[dim]=EvolveRefineRegionRightEdge[timestep][dim];
 	}

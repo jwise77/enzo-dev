@@ -24,10 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
 
-int grid::PrepareBoundaryMassFluxFieldNumbers(){
+Eint grid::PrepareBoundaryMassFluxFieldNumbers(){
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -37,7 +37,7 @@ int grid::PrepareBoundaryMassFluxFieldNumbers(){
   if (BoundaryMassFluxFieldNumbers[0] >= 0) return SUCCESS; // we've already initialized
 
   /* obtain baryon field indexes */
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
   this->DebugCheck("StarParticleHandler");
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
                                        Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
@@ -45,7 +45,7 @@ int grid::PrepareBoundaryMassFluxFieldNumbers(){
   }
 
   /* identify species fields if they exist */
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if ( MultiSpecies ){
     IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
@@ -53,7 +53,7 @@ int grid::PrepareBoundaryMassFluxFieldNumbers(){
   }
 
   /* identify colour fields if they exist */
-  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
+  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
     MetalIaNum, MetalIINum;
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum,
@@ -61,7 +61,7 @@ int grid::PrepareBoundaryMassFluxFieldNumbers(){
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
 
   /* pre-compute field numbers so we only need to do this once */
-  int count = 0;
+  Eint count = 0;
   BoundaryMassFluxFieldNumbers[count++] = DensNum;
 
   /* H, He and ionization states */

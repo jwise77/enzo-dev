@@ -9,13 +9,13 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-int FofVar(int, FLOAT *, FLOAT *, int *, int **);
-int FofVarList(int, FLOAT *, FLOAT *, int *, int **, int ***);
-int Fof(int, FLOAT *, FLOAT, int *, int **);
-int FofList(int, FLOAT *, FLOAT, int *, int **, int ***);
-int FofPrune(int, int, int *, int **, int);
-int FofListPrune(int, int, int *, int **, int ***, int);
-void NearNeighbor(int, FLOAT *, int, int *);
-void NearNeighborPartial(int, FLOAT *, int, int, int *, int *);
-void FindNeighbor(int, FLOAT *, FLOAT, int ***, int *);
-void FindNeighborPartial(int, FLOAT *, int, int *, FLOAT *, int ***, int *);
+Eint FofVar(Eint, FLOAT *, FLOAT *, Eint *, Eint **);
+Eint FofVarList(Eint, FLOAT *, FLOAT *, Eint *, Eint **, Eint ***);
+Eint Fof(Eint, FLOAT *, FLOAT, Eint *, Eint **);
+Eint FofList(Eint, FLOAT *, FLOAT, Eint *, Eint **, Eint ***);
+Eint FofPrune(Eint, Eint, Eint *, Eint **, Eint);
+Eint FofListPrune(Eint, Eint, Eint *, Eint **, Eint ***, Eint);
+void NearNeighbor(Eint, FLOAT *, Eint, Eint *);
+void NearNeighborPartial(Eint, FLOAT *, Eint, Eint, Eint *, Eint *);
+void FindNeighbor(Eint, FLOAT *, FLOAT, Eint ***, Eint *);
+void FindNeighborPartial(Eint, FLOAT *, Eint, Eint *, FLOAT *, Eint ***, Eint *);

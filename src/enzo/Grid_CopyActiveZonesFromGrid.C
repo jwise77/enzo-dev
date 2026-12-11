@@ -36,21 +36,21 @@
 #include "communication.h"
 
 extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest,
-                                   int *dim1, int *dim2, int *dim3,
-                                   int *sdim1, int *sdim2, int *sdim3,
-                                   int *ddim1, int *ddim2, int *ddim3,
-                                   int *sstart1, int *sstart2, int *sstart3,
-                                   int *dstart1, int *dstart2, int *dstart3);
+                                   Eint *dim1, Eint *dim2, Eint *dim3,
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
+                                   Eint *dstart1, Eint *dstart2, Eint *dstart3);
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION],
+Eint check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION],
                   FLOAT s[MAX_DIMENSION], FLOAT t[MAX_DIMENSION],
-                  int dims, FLOAT period[MAX_DIMENSION],
-                  int *shift, int skipto);
+                  Eint dims, FLOAT period[MAX_DIMENSION],
+                  Eint *shift, Eint skipto);
 
-int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
-    int SendField)
+Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
+    Eint SendField)
 {
  
   /* Return if this doesn't involve us. */
@@ -70,13 +70,13 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
   FLOAT GridLeft[MAX_DIMENSION];
   FLOAT ActiveLeft[MAX_DIMENSION]; FLOAT ActiveRight[MAX_DIMENSION];
   FLOAT period[MAX_DIMENSION];
-  int *shift;
+  Eint *shift;
 
-  int adjust;
+  Eint adjust;
 
-  shift = new int[MAX_DIMENSION];
+  shift = new Eint[MAX_DIMENSION];
 
-  int dim;
+  Eint dim;
 
   for (dim = 0; dim < GridRank; dim++) {
     period[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
@@ -87,7 +87,7 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
      shift vector, so we need to keep checking until we've got them all.
      The loop breaks when check_overlap returns -1.
    */
-  int overlap = 0;
+  Eint overlap = 0;
   while (true) 
     {
    
@@ -117,9 +117,9 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
      
       FLOAT Left[MAX_DIMENSION];
       FLOAT Right[MAX_DIMENSION];
-      int Start[MAX_DIMENSION], End[MAX_DIMENSION];
-      int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
-      int OtherDim[MAX_DIMENSION];
+      Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
+      Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+      Eint OtherDim[MAX_DIMENSION];
       
       /* compute start and stop indicies of overlapping region for both this
          grid and the Other grid. */
@@ -138,8 +138,8 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
           /* Compute left and right positions in problem space.
          note: include buffer zones of this grid but not the other grid. */
      
-          Left[dim]  = max(ActiveLeft[dim], OtherGrid->GridLeftEdge[dim]);
-          Right[dim] = min(ActiveRight[dim], OtherGrid->GridRightEdge[dim]);
+          Left[dim]  = enzo::max(ActiveLeft[dim], OtherGrid->GridLeftEdge[dim]);
+          Right[dim] = enzo::min(ActiveRight[dim], OtherGrid->GridRightEdge[dim]);
      
           /* Convert this to index positions in this grid */
      
@@ -226,7 +226,7 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
         }
     
       if (SendField == ALL_FIELDS) {
-          for (int field = 0; field < NumberOfBaryonFields; field++) {
+          for (Eint field = 0; field < NumberOfBaryonFields; field++) {
             FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field],
                         Dim, Dim+1, Dim+2,
                         OtherDim, OtherDim+1, OtherDim+2,

@@ -25,7 +25,7 @@
 
 #define GINDEX(i1,i2,i3) (((i3)*GravitatingMassFieldDimension[1]+(i2))*GravitatingMassFieldDimension[0]+(i1))
 
-int grid::SetIsolatedPotentialBoundary()
+Eint grid::SetIsolatedPotentialBoundary()
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -38,7 +38,7 @@ int grid::SetIsolatedPotentialBoundary()
 
   /* Set start index and dimension of active part of potential field. */
 
-  int dim, i, j, k, GravStart[] = {0,0,0}, GravEnd[] = {0,0,0};
+  Eint dim, i, j, k, GravStart[] = {0,0,0}, GravEnd[] = {0,0,0};
   for (dim = 0; dim < GridRank; dim++) {
     GravStart[dim] = nint((GridLeftEdge[dim] -
 	       GravitatingMassFieldLeftEdge[dim])/GravitatingMassFieldCellSize);

@@ -21,7 +21,7 @@
 #include "LevelHierarchy.h"
 #include "ActiveParticle.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
@@ -32,7 +32,7 @@ void ActiveParticleType::MirrorToParticle(void)
     return;
 
   const double Msun = 1.989e33;
-  int i, dim, place = -1;
+  Eint i, dim, place = -1;
   Real MassConversion;
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,

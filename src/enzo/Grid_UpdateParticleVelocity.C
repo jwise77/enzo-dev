@@ -27,10 +27,10 @@
  
 #define VELOCITY_METHOD3
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int grid::UpdateParticleVelocity(Real TimeStep)
+Eint grid::UpdateParticleVelocity(Real TimeStep)
 {
  
   /* Return if this doesn't concern us. */
@@ -45,7 +45,7 @@ int grid::UpdateParticleVelocity(Real TimeStep)
 #if defined(VELOCITY_METHOD1) || defined(VELOCITY_METHOD2)
   Real VelocityMidStep;
 #endif
-  int i, dim;
+  Eint i, dim;
 
   FLOAT coef = 0.0, coef1 = 1.0, coef2 = 1.0;
 
@@ -59,7 +59,7 @@ int grid::UpdateParticleVelocity(Real TimeStep)
  
   /* Loop over dimensions. */
  
-  for (int dim = 0; dim < GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
  
     /* Error check. */
  

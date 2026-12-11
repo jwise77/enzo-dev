@@ -24,7 +24,7 @@
 #include "gFLDSplit.h"
 
 
-int gFLDSplit::Dump(EnzoVector *ucur)
+Eint gFLDSplit::Dump(EnzoVector *ucur)
 {
 
   if (debug) 
@@ -64,7 +64,7 @@ int gFLDSplit::Dump(EnzoVector *ucur)
 
 
   Real rmstmp, inftmp;
-  for (int ns=0; ns<=Nchem+1; ns++) {
+  for (Eint ns=0; ns<=Nchem+1; ns++) {
     rmstmp = U0->rmsnorm_component(ns);
     inftmp = U0->infnorm_component(ns);
     if (debug) 
@@ -79,7 +79,7 @@ int gFLDSplit::Dump(EnzoVector *ucur)
 
   char *ofile = new char[12];
   char *tmp_str = new char[64];
-  for (int ns=0; ns<=Nchem+1; ns++) {
+  for (Eint ns=0; ns<=Nchem+1; ns++) {
 
     enzo::format_to_buf(tmp_str, 64, "{}", ns);
 

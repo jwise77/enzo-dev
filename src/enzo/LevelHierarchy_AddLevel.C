@@ -29,7 +29,7 @@
 #include "LevelHierarchy.h"
  
 void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid,
-	      int level)
+	      Eint level)
 {
   LevelHierarchyEntry *ThisLevel;
  

@@ -29,18 +29,18 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
  
-extern int RadiationFieldRecomputeMetalRates;
+extern Eint RadiationFieldRecomputeMetalRates;
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int RadiationFieldCalculateRates(FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint RadiationFieldCalculateRates(FLOAT Time);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate,
+Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
 				Real *dens, Real *thrmeng,
 				Real *velx, Real *vely, Real *velz,
 				Real *HIdens, Real *HIIdens,
@@ -66,9 +66,9 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate,
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  int i;
-  int size = 1;
-  for (int d = 0; d < rank; d++)
+  Eint i;
+  Eint size = 1;
+  for (Eint d = 0; d < rank; d++)
     size *= dim[d];
  
   /* Compute the cooling time. */
@@ -92,7 +92,7 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate,
   Real *specific_heating_rate   = NULL;
 
   // Double check if there's a metal field when we have metal cooling
-  int metal_cooling = MetalCooling;
+  Eint metal_cooling = MetalCooling;
   if (metal_cooling && !metaldens) {
     if (debug)
       enzo::print(stderr, "Warning: No metal field passed to GrackleCustomCoolRate. Not using metal cooling.\n");

@@ -21,8 +21,8 @@
 #include "Grid.h"
  
  
-int ProtoSubgrid::FindGridsByZeroSignature(int dim, int &NumberOfNewGrids,
-				     int GridEnds[MAX_NUMBER_OF_SUBGRIDS][2])
+Eint ProtoSubgrid::FindGridsByZeroSignature(Eint dim, Eint &NumberOfNewGrids,
+				     Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2])
 {
   /* Error check */
  
@@ -36,7 +36,7 @@ int ProtoSubgrid::FindGridsByZeroSignature(int dim, int &NumberOfNewGrids,
  
   /* Initialize */
  
-  int i = 0;
+  Eint i = 0;
   NumberOfNewGrids = 0;
  
   /* Loop over signature. */

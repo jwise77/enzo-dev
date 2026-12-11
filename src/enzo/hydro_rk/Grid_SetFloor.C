@@ -25,11 +25,11 @@
 #include "Grid.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::SetFloor()
+Eint grid::SetFloor()
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
@@ -40,7 +40,7 @@ int grid::SetFloor()
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, 1.0);
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
@@ -49,11 +49,11 @@ int grid::SetFloor()
 
 #if 0
   Real vx, vy, vz, v2, eint, emin, rho;
-  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
 
-        int igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
+        Eint igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
         rho = BaryonField[iden][igrid];
         vx = BaryonField[ivx][igrid];
         vy = BaryonField[ivy][igrid];
@@ -68,7 +68,7 @@ int grid::SetFloor()
 
         emin = 4.0*0.48999*rho*pow(CellWidth[0][0],2)/(Gamma*(Gamma-1.0));
 
-        eint = max(eint, emin);
+        eint = enzo::max(eint, emin);
 
         BaryonField[ietot][igrid] = eint + 0.5*v2;
 
@@ -83,11 +83,11 @@ int grid::SetFloor()
 
   if (HydroMethod == MHD_RK) {
     const Real ca_min = MaximumAlvenSpeed;
-    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
 	  
-	  int igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
+	  Eint igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
 	  Real rho = BaryonField[DensNum][igrid];
 	  Real Bx = BaryonField[B1Num][igrid];
 	  Real By = BaryonField[B2Num][igrid];

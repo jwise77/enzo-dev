@@ -32,8 +32,8 @@ Star *PopStar(Star * &Node);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 
 
-int grid::MoveSubgridStars(int NumberOfSubgrids, grid* ToGrids[],
-			   int AllLocal)
+Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid* ToGrids[],
+			   Eint AllLocal)
 {
 
   /* If there are no stars to move, we're done. */
@@ -42,11 +42,11 @@ int grid::MoveSubgridStars(int NumberOfSubgrids, grid* ToGrids[],
     return SUCCESS;
 
   Star *cstar, *MoveStar;
-  int i, index, subgrid;
+  Eint i, index, subgrid;
 
   /* Initialize. */
 
-  int *StarsToMove = new int[NumberOfSubgrids];
+  Eint *StarsToMove = new Eint[NumberOfSubgrids];
   for (i = 0; i < NumberOfSubgrids; i++)
     StarsToMove[i] = 0;
 
@@ -59,7 +59,7 @@ int grid::MoveSubgridStars(int NumberOfSubgrids, grid* ToGrids[],
 
   /* Loop over particles and count the number in each subgrid. */
 
-  int i0 = 0, j0 = 0, k0 = 0;
+  Eint i0 = 0, j0 = 0, k0 = 0;
   if (MyProcessorNumber == ProcessorNumber) {
     cstar = Stars;
     Stars = NULL;
@@ -67,15 +67,15 @@ int grid::MoveSubgridStars(int NumberOfSubgrids, grid* ToGrids[],
 
       /* Compute index of particle position. */
 
-      i0 = int((cstar->pos[0] - CellLeftEdge[0][0])/CellWidth[0][0]);
+      i0 = Eint((cstar->pos[0] - CellLeftEdge[0][0])/CellWidth[0][0]);
       if (GridRank > 1)
-	j0 = int((cstar->pos[1] - CellLeftEdge[1][0])/CellWidth[1][0]);
+	j0 = Eint((cstar->pos[1] - CellLeftEdge[1][0])/CellWidth[1][0]);
       if (GridRank > 2)
-	k0 = int((cstar->pos[2] - CellLeftEdge[2][0])/CellWidth[2][0]);
+	k0 = Eint((cstar->pos[2] - CellLeftEdge[2][0])/CellWidth[2][0]);
 
-      i0 = max(min(GridEndIndex[0], i0), GridStartIndex[0]);
-      j0 = max(min(GridEndIndex[1], j0), GridStartIndex[1]);
-      k0 = max(min(GridEndIndex[2], k0), GridStartIndex[2]);
+      i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
+      j0 = enzo::max(enzo::min(GridEndIndex[1], j0), GridStartIndex[1]);
+      k0 = enzo::max(enzo::min(GridEndIndex[2], k0), GridStartIndex[2]);
 
       index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
 

@@ -33,36 +33,36 @@
 #define KILL_STAR 1
 #define KILL_ALL 2
 
-int StarParticleSetRefinementLevel(Star *AllStars);
-int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
+Eint StarParticleSetRefinementLevel(Star *AllStars);
+Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
 					 TopGridData *MetaData,
-					 int NumberOfGrids,
-					 int TotalStarParticleCountPrevious[]);
-int StarParticleAddFeedback(TopGridData *MetaData, 
-			    LevelHierarchyEntry *LevelArray[], int level, 
+					 Eint NumberOfGrids,
+					 Eint TotalStarParticleCountPrevious[]);
+Eint StarParticleAddFeedback(TopGridData *MetaData, 
+			    LevelHierarchyEntry *LevelArray[], Eint level, 
 			    Star* &AllStars, bool* &AddedFeedback);
-int StarParticleAccretion(TopGridData *MetaData, 
-			  LevelHierarchyEntry *LevelArray[], int level, 
+Eint StarParticleAccretion(TopGridData *MetaData, 
+			  LevelHierarchyEntry *LevelArray[], Eint level, 
 			  Star *&AllStars);
-int StarParticleSubtractAccretedMass(TopGridData *MetaData, 
-				     LevelHierarchyEntry *LevelArray[], int level, 
+Eint StarParticleSubtractAccretedMass(TopGridData *MetaData, 
+				     LevelHierarchyEntry *LevelArray[], Eint level, 
 				     Star *&AllStars);
-int StarParticleDeath(LevelHierarchyEntry *LevelArray[], int level,
+Eint StarParticleDeath(LevelHierarchyEntry *LevelArray[], Eint level,
 		      Star *&AllStars);
-int CommunicationMergeStarParticle(HierarchyEntry *Grids[], int NumberOfGrids);
+Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids);
 void DeleteStarList(Star * &Node);
 
-int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
-			 int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-			 int level, Star *&AllStars,
-			 int TotalStarParticleCountPrevious[],
-			 int &OutputNow)
+Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
+			 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+			 Eint level, Star *&AllStars,
+			 Eint TotalStarParticleCountPrevious[],
+			 Eint &OutputNow)
 {
 
   if (!StarParticleCreation && !StarParticleFeedback)
     return SUCCESS;
 
-  int l, NumberOfStars;
+  Eint l, NumberOfStars;
   Real TotalMass;
   Star *ThisStar;
   LevelHierarchyEntry *Temp;
@@ -131,8 +131,8 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
      there. 
   */
 
-  int count = 0;
-  int mbh_particle_io_count = 0;
+  Eint count = 0;
+  Eint mbh_particle_io_count = 0;
   OutputNow = FALSE;
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar, count++) {
     //TimeNow = LevelArray[ThisStar->ReturnLevel()]->GridData->ReturnTime();
@@ -158,7 +158,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
     if (MBHParticleIO == TRUE && ThisStar->ReturnType() == PARTICLE_TYPE_MBH) {
       MBHParticleIOTemp[mbh_particle_io_count][0] = (double)(ThisStar->ReturnID());
       MBHParticleIOTemp[mbh_particle_io_count][1] = ThisStar->ReturnMass();      
-      for (int dim = 0; dim < MAX_DIMENSION; dim++) 
+      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) 
 	MBHParticleIOTemp[mbh_particle_io_count][2+dim] = (double)(ThisStar->ReturnAccretedAngularMomentum()[dim]);
       MBHParticleIOTemp[mbh_particle_io_count][5] = ThisStar->ReturnNotEjectedMass();      
       mbh_particle_io_count++;

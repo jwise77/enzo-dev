@@ -29,13 +29,13 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem Initializer
-int MHDCTSetupFieldLabels();
-int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
+Eint MHDCTSetupFieldLabels();
+Eint ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData){
 
   if(debug){
     enzo::print("Entering ConductionTestInitialize\n");
@@ -43,7 +43,7 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   char line[MAX_LINE_LENGTH];
-  int i, j, ret;
+  Eint i, j, ret;
 
   Real ConductionTestDensity = 1.0;
   Real ConductionTestTemperature = 1.0;
@@ -53,11 +53,11 @@ int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   FLOAT ConductionTestPulseCenter[3] = {0.5,0.5,0.5};
   Real ConductionTestInitialUniformBField[3] = {0.0,0.0,0.0};  // in Gauss
 
-  for (int i = 0; i<MetaData.TopGridRank; i++) {ConductionTestVelocity[i] = 0.0;}
+  for (Eint i = 0; i<MetaData.TopGridRank; i++) {ConductionTestVelocity[i] = 0.0;}
  
   Real ConductionTestPulseHeight = 0.0;
   FLOAT ConductionTestPulseWidth = 0.0;
-  int ConductionTestPulseType = 0, ConductionTestFieldGeometry=0;
+  Eint ConductionTestPulseType = 0, ConductionTestFieldGeometry=0;
 
   // Read parameters
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {

@@ -13,16 +13,16 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 
-int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, 
+Eint Collapse3DInitialize(FILE *fptr, FILE *Outfptr, 
 			  HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -60,16 +60,16 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int dim, level, sphere, i;
+  Eint dim, level, sphere, i;
 
   /* set default parameters */
 
-  int n_sphere = 1;
-  int RefineAtStart   = TRUE;
-  int UseParticles    = FALSE;
+  Eint n_sphere = 1;
+  Eint RefineAtStart   = TRUE;
+  Eint UseParticles    = FALSE;
   Real MediumDensity = 1.0, 
     MediumPressure = 1.0;
-  int   SphereType[MAX_SPHERES];
+  Eint   SphereType[MAX_SPHERES];
   Real SphereDensity[MAX_SPHERES],
     SpherePressure[MAX_SPHERES],
     SphereSoundVelocity[MAX_SPHERES],
@@ -80,7 +80,7 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr,
     SphereCutOff[MAX_SPHERES],
     SphereAng1[MAX_SPHERES],
     SphereAng2[MAX_SPHERES];
-  int	SphereNumShells[MAX_SPHERES];
+  Eint	SphereNumShells[MAX_SPHERES];
   FLOAT SphereRadius[MAX_SPHERES],
     SphereCoreRadius[MAX_SPHERES],
     SpherePosition[MAX_SPHERES][MAX_DIMENSION];
@@ -178,7 +178,7 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr,
   //printf("t=%" GSYM"\n", MediumPressure/MediumDensity*tempu);
 
 
-  for (int i = 0; i < n_sphere; i++) {
+  for (Eint i = 0; i < n_sphere; i++) {
     SphereDensity[i] /= rhou;
     SpherePressure[i] /= presu;
     SphereSoundVelocity[i] /= velu;
@@ -202,7 +202,7 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (int dim = 0; dim < MetaData.TopGridRank; dim++)
+    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	Real(MetaData.TopGridDims[dim]);
   }
@@ -262,7 +262,7 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = Vel1Name;
   DataLabel[count++] = Vel2Name;

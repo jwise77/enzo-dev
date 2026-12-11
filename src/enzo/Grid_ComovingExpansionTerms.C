@@ -27,22 +27,22 @@
 
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 extern "C" void FORTRAN_NAME(expand_terms)(
-   int *rank, int *isize, int *idual, Real *coef, int *imethod, Real *gamma,
+   Eint *rank, Eint *isize, Eint *idual, Real *coef, Eint *imethod, Real *gamma,
    Real *p,  Real *d, Real *e, Real *ge, 
       Real *u, Real *v, Real *w,
    Real *dold, Real *eold, Real *geold, Real *uold, Real *vold, 
-   Real *wold, int *icr, Real *ecr, Real *ecrold);
+   Real *wold, Eint *icr, Real *ecr, Real *ecrold);
 extern "C" void FORTRAN_NAME(expand_mhd_terms)(
-   int *rank, int *isize, int *idual, Real *coef, int *imethod, Real *gamma,
+   Eint *rank, Eint *isize, Eint *idual, Real *coef, Eint *imethod, Real *gamma,
    Real *p, Real *pdual, Real *d, Real *e, Real *ge, 
    Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz,
    Real *dold, Real *eold, Real *geold, Real *uold, Real *vold, 
       Real *wold, Real *bxold, Real *byold, Real *bzold);
 
 
-int grid::ComovingExpansionTerms()
+Eint grid::ComovingExpansionTerms()
 {
 
   /* Return if this doesn't concern us. */
@@ -66,14 +66,14 @@ int grid::ComovingExpansionTerms()
 
     /* Determine the size of the grids. */
 
-    int dim, size = 1;
+    Eint dim, size = 1;
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
 
     /* Find the density, gas energy, velocities & total energy
        (where appropriate). */
 
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, 
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, 
 		    B1Num, B2Num, B3Num, PhiNum, CRNum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 					 Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum) == FAIL) {
@@ -115,7 +115,7 @@ int grid::ComovingExpansionTerms()
     */
       FORTRAN_NAME(expand_terms)(
 				 &GridRank, &size, &DualEnergyFormalism, &Coefficient, 
-				 (int*) &HydroMethod, &Gamma,
+				 (Eint*) &HydroMethod, &Gamma,
 				 Pressure, 
 				 BaryonField[DensNum], BaryonField[TENum], 
 				 BaryonField[GENum], BaryonField[Vel1Num], 
@@ -154,7 +154,7 @@ int grid::ComovingExpansionTerms()
       } // end CR model if
       else {
 	for (i = 0; i < size; i++) {
-	  BaryonField[TENum][i] -= min(Coefficient*6.0*Pressure[i]/
+	  BaryonField[TENum][i] -= enzo::min(Coefficient*6.0*Pressure[i]/
 				       (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]),
 				       0.5*BaryonField[TENum][i]);
 	} // end for 
@@ -178,7 +178,7 @@ int grid::ComovingExpansionTerms()
 	if (Vel3Num != 0)
 	  Pressure[i] += 0.25*(BaryonField[Vel3Num][i]*BaryonField[Vel3Num][i] +
 			     OldBaryonField[Vel3Num][i]*OldBaryonField[Vel3Num][i]);
-	BaryonField[TENum][i] -= min(Coefficient*Pressure[i], 0.5*BaryonField[TENum][i]);
+	BaryonField[TENum][i] -= enzo::min(Coefficient*Pressure[i], 0.5*BaryonField[TENum][i]);
 #endif /* ENERGY_METHOD1 */
 
 #ifdef ENERGY_METHOD2
@@ -188,7 +188,7 @@ int grid::ComovingExpansionTerms()
 	  Pressure[i] += BaryonField[Vel2Num][i]*BaryonField[Vel2Num][i];
 	if (Vel3Num != 0)
 	  Pressure[i] += BaryonField[Vel3Num][i]*BaryonField[Vel3Num][i];
-	BaryonField[TENum][i] -= min(Coefficient*3.0*Pressure[i] /
+	BaryonField[TENum][i] -= enzo::min(Coefficient*3.0*Pressure[i] /
 			  BaryonField[DensNum][i], 0.5*BaryonField[GENum][i]);
 #endif /* ENERGY_METHOD2 */
 
@@ -213,13 +213,13 @@ int grid::ComovingExpansionTerms()
       for (i = 0; i < size; i++) {
 
 #ifdef ENERGY_METHOD1
-	BaryonField[GENum][i] -= min(Coefficient*6.0*Pressure[i] /
+	BaryonField[GENum][i] -= enzo::min(Coefficient*6.0*Pressure[i] /
 		       (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]), 
 				     0.5*BaryonField[GENum][i]);
 #endif /* ENERGY_METHOD1 */
 
 #ifdef ENERGY_METHOD2
-	BaryonField[GENum][i] -= min(Coefficient*3.0*Pressure[i] /
+	BaryonField[GENum][i] -= enzo::min(Coefficient*3.0*Pressure[i] /
 			  BaryonField[DensNum][i], 0.5*BaryonField[GENum][i]);
 #endif /* ENERGY_METHOD2 */
 

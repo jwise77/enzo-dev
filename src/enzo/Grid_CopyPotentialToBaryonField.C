@@ -26,9 +26,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
  
-int grid::CopyPotentialToBaryonField()
+Eint grid::CopyPotentialToBaryonField()
 {
 
   if (CopyGravPotential == FALSE)
@@ -41,7 +41,7 @@ int grid::CopyPotentialToBaryonField()
  
   // Find the field
  
-  int field = FindField(GravPotential, FieldType, NumberOfBaryonFields);
+  Eint field = FindField(GravPotential, FieldType, NumberOfBaryonFields);
  
   // Check to make sure BaryonField "GravPotential" exists
  
@@ -63,8 +63,8 @@ int grid::CopyPotentialToBaryonField()
      See Grid_InitializeGravitatingMassField.C for details.
   */
  
-  int dim;
-  int Off[3];
+  Eint dim;
+  Eint Off[3];
  
   for (dim = 0; dim < GridRank; dim++)
   {
@@ -72,9 +72,9 @@ int grid::CopyPotentialToBaryonField()
 //     fprintf(stderr, "CPOT (%" ISYM") %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM"\n", dim, GridDimension[dim], GridStartIndex[dim], GridEndIndex[dim], GravitatingMassFieldDimension[dim], BufferSize, Off[dim]);
   }
  
-  int i, j, k;
-  int index;
-  int jj = 0;
+  Eint i, j, k;
+  Eint index;
+  Eint jj = 0;
  
   Real maxPot=-1e30, minPot=1e30;
   for (k = 0; k < GridDimension[2]; k++) {
@@ -88,8 +88,8 @@ int grid::CopyPotentialToBaryonField()
 	//	BaryonField[field][jj++] = GravitatingMassField[index] + 1; // use this for debugging 
 	BaryonField[field][jj++] = PotentialField[index];
 	// debuggin:
-	maxPot = max(maxPot,PotentialField[index]);
-	minPot = min(minPot,PotentialField[index]);
+	maxPot = enzo::max(maxPot,PotentialField[index]);
+	minPot = enzo::min(minPot,PotentialField[index]);
       }
  
     }

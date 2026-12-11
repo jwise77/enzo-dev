@@ -6,6 +6,7 @@
 
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
+#include "EnzoTraits.h"
 
 /* Precision-related definitions. */
 
@@ -56,7 +57,6 @@ typedef int            MPI_Arg;
 #endif
 
 #ifdef LARGE_INTS
-#define int long_int
 #define Eint long_int
 #define Eunsigned_int unsigned_long_int
 #define IntDataType MPI_LONG_LONG_INT
@@ -69,8 +69,6 @@ typedef int            MPI_Arg;
 
 /* Macro definitions (things C should have) */
 
-#define max(A,B) ((A) > (B) ? (A) : (B))
-#define min(A,B) ((A) < (B) ? (A) : (B))
 #define sign(A)  ((A) >  0  ?  1  : -1 )
 #define nint(A) int((A) + 0.5*sign(A))
 #define nlongint(A) ( (long_int) ((A) + 0.5*sign(A)) )

@@ -25,16 +25,16 @@
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
              Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::OldStarFeedback()
+Eint grid::OldStarFeedback()
 {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
                                              Vel3Num, TENum) == FAIL)   ///this or thisgrid
      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -45,7 +45,7 @@ int grid::OldStarFeedback()
 //OldStarFeedbackAlpha  alpha -19
 
 
-  int i, j, k;
+  Eint i, j, k;
   Real a=0;   
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
@@ -83,7 +83,7 @@ int grid::OldStarFeedback()
         r = sqrt(POW(fabs(x-0.5), 2) +
                    POW(fabs(y-0.5), 2) +
                    POW(fabs(z-0.5), 2) );
-        r = max(r, 0.1*CellWidth[0][0]);
+        r = enzo::max(r, 0.1*CellWidth[0][0]);
         rho_star=ClusterSMBHBCG*SolarMass*1.0e11*a/(2.0*pi*r*POW((r+a)*LengthUnits,3)); //both r and a are in code units
         BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] += (0.000475*rho_star*(dtFixed*TimeUnits)*SNIaFeedbackEnergy  //SNIa
                                                         +rho_star*(dtFixed*TimeUnits)*OldStarFeedbackAlpha*1.0e-19*POW(300.0*1.0e5,2)) //Stellar

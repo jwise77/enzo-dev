@@ -37,17 +37,17 @@
  
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
 		ExternalBoundary *Exterior, Real *Initialdt);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
  
  
-int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
+Eint SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
 			       HierarchyEntry &TopGrid, TopGridData &MetaData,
 			       ExternalBoundary &Exterior)
 {
@@ -55,7 +55,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int dim, level, ret;
+  Eint dim, level, ret;
   Real dummyf;
   /* Set default supernova parameters. */
  
@@ -63,7 +63,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
   Real SupernovaRestartEjectaRadius = 1.0;   // in pc
   Real SupernovaRestartEjectaEnergy = 1.0;   // in 10^51 erg
   FLOAT SupernovaRestartEjectaCenter[MAX_DIMENSION];
-  int   SupernovaRestartColourField   = FALSE;
+  Eint   SupernovaRestartColourField   = FALSE;
  
   char *SupernovaRestartName = NULL;
  
@@ -177,7 +177,7 @@ int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
      if necessary. */
  
   LevelHierarchyEntry *Temp, *Temp2;
-  int NumberOfCellsSet = 0;
+  Eint NumberOfCellsSet = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
  
     Temp = LevelArray[level];

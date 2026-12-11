@@ -20,14 +20,14 @@
 #include "ReconstructionRoutines.h"
 #include "EOS.h"  
 
-int rllf(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
+Eint rllf(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize)
 {
   Real Ul[NEQ_HYDRO], Ur[NEQ_HYDRO], Fl[NEQ_HYDRO], Fr[NEQ_HYDRO];
   Real etot, eintl, eintr, h, dpdrho, dpde, W, W2, ap, am, cs_l, cs_r, v_yz, v_yz2, v2,
     vx, vx2, vy, vz, rho, p, lm_l, lp_l, lm_r, lp_r, v, a0, pl, hl,rhol; 
   Real Zero = 0.0;
 
-  for (int n = 0; n < ActiveSize+1; n++) {
+  for (Eint n = 0; n < ActiveSize+1; n++) {
       // First, compute Fl and Ul
       rho   = priml[0][n];
       eintl = priml[1][n];
@@ -111,9 +111,9 @@ int rllf(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
     ap = Max(0, lp_l, lp_r);
     am = Max(0, -lm_l, -lm_r);
     
-    a0 = max(ap, am) + priml[2][n];
+    a0 = enzo::max(ap, am) + priml[2][n];
 
-    for (int field = 0; field < NEQ_HYDRO; field++) {
+    for (Eint field = 0; field < NEQ_HYDRO; field++) {
       FluxLine[field][n] = 0.5*(Fr[field] - a0 * Ur[field]);
     }
 
@@ -152,7 +152,7 @@ int rllf(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
     }
 
     
-    for (int field = 0; field < NEQ_HYDRO; field++) {
+    for (Eint field = 0; field < NEQ_HYDRO; field++) {
       FluxLine[field][n] += Fl[field];
     }
 

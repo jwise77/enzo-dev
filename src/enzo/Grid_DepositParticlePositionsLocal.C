@@ -35,13 +35,13 @@
  
 extern Real DepositParticleMaximumParticleMass;
  
-int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
+Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField,
 					bool BothFlags)
 {
  
   /* Declarations. */
  
-  int dim, i, size;
+  Eint dim, i, size;
   Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
  
   /* If there are no particles, don't deposit anything. */
@@ -87,10 +87,10 @@ int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField,
        DepositField == PARTICLE_MASS_FLAGGING_FIELD) &&
       DepositParticleMaximumParticleMass > 0 && MassFactor != 1.0) {
     for (i = 0; i < NumberOfParticles; i++)
-      ParticleMassPointer[i] = min(DepositParticleMaximumParticleMass,
+      ParticleMassPointer[i] = enzo::min(DepositParticleMaximumParticleMass,
                                    ParticleMassPointer[i]);
     for (i = 0; i < NumberOfActiveParticles; i++)
-      ActiveParticleMassPointer[i] = min(DepositParticleMaximumParticleMass,
+      ActiveParticleMassPointer[i] = enzo::min(DepositParticleMaximumParticleMass,
                                          ActiveParticleMassPointer[i]);
   }
  

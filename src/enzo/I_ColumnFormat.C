@@ -3,14 +3,14 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
  
-void icol(int *x, int n, int m, FILE *log_fptr)
+void icol(Eint *x, Eint n, Eint m, FILE *log_fptr)
 {
  
-int nrow,mrow;
-int i,j;
+Eint nrow,mrow;
+Eint i,j;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
 #endif
  
@@ -27,7 +27,7 @@ int i,j;
  
   for(j=0;j<n;j=j+m)
   {
-    for(i=j;i<min(j+m,n);i++)
+    for(i=j;i<enzo::min(j+m,n);i++)
     {
       enzo::print(log_fptr, "{:1d} ", x[i]);
     }

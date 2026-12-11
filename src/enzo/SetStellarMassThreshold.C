@@ -27,11 +27,11 @@
 #include "CosmologyParameters.h"
 #include "StarParticleData.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int SetStellarMassThreshold(FLOAT time)
+Eint SetStellarMassThreshold(FLOAT time)
 {
 
   FLOAT a, dadt, redshift=0.0;

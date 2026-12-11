@@ -25,11 +25,11 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, 
+Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, 
 					 Real *Initialdt,
 					 FLOAT TestStarParticleStarVelocity[],
 					 FLOAT TestStarParticleStarPosition[])
@@ -37,7 +37,7 @@ int grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass,
   /* declarations */
 
   Real CentralMass = 1.0;
-  int i, dim;
+  Eint i, dim;
   
   /* Return if this doesn't concern us. */
 

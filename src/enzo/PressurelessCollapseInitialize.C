@@ -29,7 +29,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
  
-int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr,
+Eint PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr,
 			      HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -41,7 +41,7 @@ int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int ret;
+  Eint ret;
  
   /* Error check. */
  
@@ -58,9 +58,9 @@ int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set default parameters */
  
-  int   PressurelessCollapseDirection          = 0;    // along the x-axis
+  Eint   PressurelessCollapseDirection          = 0;    // along the x-axis
   Real PressurelessCollapseInitialDensity     = 1;
-  int   PressurelessCollapseNumberOfCells      = INT_UNDEFINED;
+  Eint   PressurelessCollapseNumberOfCells      = INT_UNDEFINED;
  
   /* read input from file */
  

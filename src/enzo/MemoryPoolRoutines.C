@@ -24,8 +24,8 @@ namespace MPool
 {
 
   // For debugging (SetMemoryData)
-  static const int FREED_MEMORY = 0xAA;
-  static const int NEW_ALLOCATED_MEMORY = 0xFF;
+  static const Eint FREED_MEMORY = 0xAA;
+  static const Eint NEW_ALLOCATED_MEMORY = 0xFF;
 
   /******************************/
   /* CONSTRUCTOR AND DESTRUCTOR */
@@ -80,7 +80,7 @@ namespace MPool
 	// No chunk was found -> Memory pool is too small.  Request
 	// more memory from the OS.
 	AllocationBlockSize = 
-	  max(BestMemBlockSize, 
+	  enzo::max(BestMemBlockSize, 
 	      CalculateBestMemoryBlockSize(MinimalMemorySizeToAllocate));
 	AllocateMemory(AllocationBlockSize);
       } // ENDIF

@@ -30,20 +30,20 @@
  
 /* function prototypes */
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-int grid::ComputePressure(FLOAT time, Real *pressure,
+Eint grid::ComputePressure(FLOAT time, Real *pressure,
                           Real MinimumSupportEnergyCoefficient,
-                          int IncludeCRs)
+                          Eint IncludeCRs)
 {
  
   /* declarations */
  
   Real density, gas_energy, total_energy = 0, min_pressure;
   Real velocity1, velocity2 = 0, velocity3 = 0;
-  int i, size = 1;
+  Eint i, size = 1;
 
   /* Error Check */
  
@@ -63,11 +63,11 @@ int grid::ComputePressure(FLOAT time, Real *pressure,
  
   /* Compute the size of the grid. */
  
-  for (int dim = 0; dim < GridRank; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   /* Find fields: density, total energy, velocity1-3. */
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, CRNum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, CRNum;
   if(CRModel) {
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
               Vel3Num, TENum, CRNum) == FAIL) {
@@ -253,7 +253,7 @@ int grid::ComputePressure(FLOAT time, Real *pressure,
  
     /* Find Multi-species fields. */
  
-    int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+    Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
       H2IINum, DINum, DIINum, HDINum;
     if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
 		      HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -281,7 +281,7 @@ int grid::ComputePressure(FLOAT time, Real *pressure,
  
       if (number_density == 0)
 	number_density = tiny_number;
-      temp = max(TemperatureUnits*pressure[i]/(number_density + nH2), 1);
+      temp = enzo::max(TemperatureUnits*pressure[i]/(number_density + nH2), 1);
  
       /* Only do full computation if there is a reasonable amount of H2.
 	 The second term in GammaH2Inverse accounts for the vibrational
@@ -312,7 +312,7 @@ int grid::ComputePressure(FLOAT time, Real *pressure,
   if ((ProblemType == 60 || ProblemType == 61) && SelfGravity == 1)
 
     for (i=0; i<size; i++) {
-      Gamma1 = min(Gamma + (log10(BaryonField[DensNum][i])-8.0)*0.3999/2.5, 1.4);
+      Gamma1 = enzo::min(Gamma + (log10(BaryonField[DensNum][i])-8.0)*0.3999/2.5, 1.4);
       pressure[i] *= (Gamma1 - 1.0)/(Gamma - 1.0);
     }
 
@@ -321,7 +321,7 @@ int grid::ComputePressure(FLOAT time, Real *pressure,
      Real crDensity;
      for (i=0; i<size; i++) {
        crDensity = BaryonField[CRNum][i];
-       pressure[i] += max((CRgamma-1.0)*crDensity,0.0);
+       pressure[i] += enzo::max((CRgamma-1.0)*crDensity,0.0);
      } // end for
    } // end CRModel if
 

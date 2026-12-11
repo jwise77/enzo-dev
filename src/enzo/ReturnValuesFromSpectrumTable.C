@@ -36,23 +36,23 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-FLOAT FindCrossSection(int type, Real energy);
+FLOAT FindCrossSection(Eint type, Real energy);
 
 Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, 
-				    int mode)
+				    Eint mode)
 {
 
   if (mode < 0 || mode > 3) {
     ENZO_FAIL("ReturnValuesFromSpectrumTable: mode unrecognized\n");
   }
     
-  int index_in, index_out;
+  Eint index_in, index_out;
   Real frac_in = 0.0, frac_out = 0.0, photon_fraction = 0.0, mean_energy;
   Real change, tau;
   Real logC_start, logC_end, logC_step, logC_in, logC_out;
   FLOAT pseudo_CrossSection;
 
-  int nbins  = RadiativeTransferSpectrumTable.NumberOfColumnDensityBins;
+  Eint nbins  = RadiativeTransferSpectrumTable.NumberOfColumnDensityBins;
   logC_start = log(RadiativeTransferSpectrumTable.columndensity_table[0]);
   logC_end   = log(RadiativeTransferSpectrumTable.columndensity_table[nbins-1]);
   logC_step  = (logC_end - logC_start) / (nbins-1);
@@ -62,8 +62,8 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity,
   logC_in   = log(ColumnDensity);
   logC_out  = log(ColumnDensity + dColumnDensity);
 
-  index_in  = min(nbins-1, max(1, int((logC_in  - logC_start)/logC_step)+1));
-  index_out = min(nbins-1, max(1, int((logC_out - logC_start)/logC_step)+1));
+  index_in  = enzo::min(nbins-1, enzo::max(1, Eint((logC_in  - logC_start)/logC_step)+1));
+  index_out = enzo::min(nbins-1, enzo::max(1, Eint((logC_out - logC_start)/logC_step)+1));
 
   /* find mean energy */
   
@@ -91,7 +91,7 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity,
        frac_in = exp(-pseudo_CrossSection * ColumnDensity) */
     
     pseudo_CrossSection = -log(frac_in) / 
-      max(ColumnDensity, RadiativeTransferSpectrumTable.columndensity_table[0]);
+      enzo::max(ColumnDensity, RadiativeTransferSpectrumTable.columndensity_table[0]);
 
     /* expf(-tau) = frac_out / frac_in, below is to avoid cases such as frac_in = 0.0 */
 
@@ -104,9 +104,9 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity,
     if (tau > 2.e1) 
       photon_fraction = (1.0+BFLOAT_EPSILON);
     else if (tau > 1.e-4) 
-      photon_fraction = min(1 - frac_out / frac_in, 1.0);
+      photon_fraction = enzo::min(1 - frac_out / frac_in, 1.0);
     else
-      photon_fraction = min(dColumnDensity * pseudo_CrossSection, 1.0);  
+      photon_fraction = enzo::min(dColumnDensity * pseudo_CrossSection, 1.0);  
 
 //    fprintf(stderr, "RVFST: id_in = %" ISYM ", id_out = %" ISYM ", f_in =%f, f_out = %f, tau = %f, photon_f = %f\n", 
 //	    index_in, index_out, frac_in, frac_out, tau, photon_fraction); 
@@ -139,9 +139,9 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity,
     if (tau > 2.e1) 
       photon_fraction = (1.0+BFLOAT_EPSILON);
     else if (tau > 1.e-4) 
-      photon_fraction = min((1-expf(-tau)), 1.0);
+      photon_fraction = enzo::min((1-expf(-tau)), 1.0);
     else
-      photon_fraction = min(tau, 1.0);  
+      photon_fraction = enzo::min(tau, 1.0);  
 
     return photon_fraction;
 

@@ -29,7 +29,7 @@
 void grid::PrepareBoundaryFluxes()
 {
  
-  int dim, i, j, field;
+  Eint dim, i, j, field;
  
   /* If unallocated, then create BoundaryFluxes. */
  
@@ -48,14 +48,14 @@ void grid::PrepareBoundaryFluxes()
       BoundaryFluxes->LeftFluxStartGlobalIndex[j][dim] =
 	nlongint(( GridLeftEdge[dim] - DomainLeftEdge[dim]) /
 		 CellWidth[dim][0]);
-      BoundaryFluxes->LeftFluxEndGlobalIndex[j][dim] = max(
+      BoundaryFluxes->LeftFluxEndGlobalIndex[j][dim] = enzo::max(
 	 nlongint((GridRightEdge[dim] - DomainLeftEdge[dim]) /
 		  CellWidth[dim][0])-1,
 	 BoundaryFluxes->LeftFluxStartGlobalIndex[j][dim]);
       BoundaryFluxes->RightFluxStartGlobalIndex[j][dim] =
 	  nlongint(( GridLeftEdge[dim] - DomainLeftEdge[dim]) /
 		   CellWidth[dim][0]);
-      BoundaryFluxes->RightFluxEndGlobalIndex[j][dim] = max(
+      BoundaryFluxes->RightFluxEndGlobalIndex[j][dim] = enzo::max(
 	 nlongint((GridRightEdge[dim] - DomainLeftEdge[dim]) /
 		  CellWidth[dim][0])-1,
 	 BoundaryFluxes->RightFluxStartGlobalIndex[j][dim]);

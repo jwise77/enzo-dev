@@ -41,14 +41,14 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-static int TableRead = FALSE;
+static Eint TableRead = FALSE;
 static Real *LookupTable, *TableDensity, *TableTemperature;
-static int TableSize[2];
+static Eint TableSize[2];
  
 /* Look-up table for collisional ionization; the first column is log T, in K,
    the second is fraction abundance, in log. */
@@ -197,7 +197,7 @@ Real FeXXVILookupTable[] = {
 };
  
  
-int ElementalTableSizes[6] = {
+Eint ElementalTableSizes[6] = {
                      sizeof(OVIILookupTable)/(2*sizeof(Real)),
                      sizeof(OVIIILookupTable)/(2*sizeof(Real)),
                      sizeof(SiXIIILookupTable)/(2*sizeof(Real)),
@@ -214,8 +214,8 @@ Real ElementalBaseAbundance[7] = {8.53e-4, 8.53e-4,
                                    8.53e-4};
 			
  
-int grid::ComputeElementalDensity(Real *temperature,
-				  Real *elemental_density, int Type)
+Eint grid::ComputeElementalDensity(Real *temperature,
+				  Real *elemental_density, Eint Type)
 {
  
   const Real DefaultMetallicity = 0.3;
@@ -227,8 +227,8 @@ int grid::ComputeElementalDensity(Real *temperature,
  
   /* Compute the size of the fields. */
  
-  int DensNum, i, j, n, size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint DensNum, i, j, n, size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   /* Find Density, if possible. */
@@ -239,7 +239,7 @@ int grid::ComputeElementalDensity(Real *temperature,
  
   /* Find metallicity field and set flag. */
  
-  int MetallicityField = FALSE, MetalNum;
+  Eint MetallicityField = FALSE, MetalNum;
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields))
       != -1)
     MetallicityField = TRUE;
@@ -321,7 +321,7 @@ int grid::ComputeElementalDensity(Real *temperature,
   Real fh = 0.76, ConvertToNumberDensity = DensityUnits/mh;
   Real nElement, nH, LogFraction, Metallicity, Fraction,
         deld, delt, logd, logt, dd, dt;
-  int ilogd, ilogt;
+  Eint ilogd, ilogt;
  
   deld = (TableDensity[1]    -TableDensity[0]    );
   delt = (TableTemperature[1]-TableTemperature[0]);
@@ -355,12 +355,12 @@ int grid::ComputeElementalDensity(Real *temperature,
  
     /* Convert log(temperature.) into an integer in the table */
  
-    logt = log10(max(temperature[i], 1));
-    logt = min(max(logt, TableTemperature[0]),
+    logt = log10(enzo::max(temperature[i], 1));
+    logt = enzo::min(enzo::max(logt, TableTemperature[0]),
 	       TableTemperature[TableSize[1]-1]);
  
-    ilogt = int((logt-TableTemperature[0])/delt);
-    ilogt = min(ilogt, TableSize[1]-1);
+    ilogt = Eint((logt-TableTemperature[0])/delt);
+    ilogt = enzo::min(ilogt, TableSize[1]-1);
  
     dt = (logt-TableTemperature[ilogt])/delt;
  
@@ -368,11 +368,11 @@ int grid::ComputeElementalDensity(Real *temperature,
  
       /* Convert log(densit) into an integer in the table */
  
-      logd = log10(max(nH, tiny_number));
-      logd = min(max(logd, TableDensity[0]), TableDensity[TableSize[0]-1]);
+      logd = log10(enzo::max(nH, tiny_number));
+      logd = enzo::min(enzo::max(logd, TableDensity[0]), TableDensity[TableSize[0]-1]);
  
-      ilogd = int((logd-TableDensity[0])/deld);
-      ilogd = min(ilogd, TableSize[0]-1);
+      ilogd = Eint((logd-TableDensity[0])/deld);
+      ilogd = enzo::min(ilogd, TableSize[0]-1);
  
       dd = (logd-TableDensity[ilogd])/deld;
  

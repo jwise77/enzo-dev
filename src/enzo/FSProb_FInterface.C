@@ -25,30 +25,30 @@
 /* Fortran function prototypes */
 extern "C" void FORTRAN_NAME(fsprob_setupsystem)(
    Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E, Real *E0,
-   int *kappa_h2on, Real *kappa_arr, Real *kappa_c, Real *eta, Real *dt, 
+   Eint *kappa_h2on, Real *kappa_arr, Real *kappa_c, Real *eta, Real *dt, 
    FLOAT *a, FLOAT *a0, FLOAT *adot, FLOAT *adot0, Real *theta, 
    Real *LenUnits, Real *LenUnits0, Real *EUnits, Real *EUnits0, 
-   Real *DUnits, Real *Dunits0, int *rank, Real *dx, Real *dy, Real *dz, 
-   int *BCTypeXl, int *BCTypeXr, int *BCTypeYl, int *BCTypeYr, int *BCTypeZl, 
-   int *BCTypeZr, int *x0s, int *x0e, int *x1s, int *x1e, int *x2s, int *x2e, 
-   int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, 
-   int *NGzl, int *NGzr, int *xlface, int *xrface, int *ylface, int *yrface, 
-   int *zlface, int *zrface, int *ier);
+   Real *DUnits, Real *Dunits0, Eint *rank, Real *dx, Real *dy, Real *dz, 
+   Eint *BCTypeXl, Eint *BCTypeXr, Eint *BCTypeYl, Eint *BCTypeYr, Eint *BCTypeZl, 
+   Eint *BCTypeZr, Eint *x0s, Eint *x0e, Eint *x1s, Eint *x1e, Eint *x2s, Eint *x2e, 
+   Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, 
+   Eint *NGzl, Eint *NGzr, Eint *xlface, Eint *xrface, Eint *ylface, Eint *yrface, 
+   Eint *zlface, Eint *zrface, Eint *ier);
 
 extern "C" void FORTRAN_NAME(fsprob_radiationsource)(
-   Real *Efsrc, Real *time, FLOAT *a, int *ProblemType, Eflt64 *NGammaDot, 
+   Real *Efsrc, Real *time, FLOAT *a, Eint *ProblemType, Eflt64 *NGammaDot, 
    Real *EtaRadius, Real *EtaCenter, Real *aUnits, Real *LenUnits, 
-   Real *TimeUnits, Real *EUnits, int *Nx, int *Ny, int *Nz, int *NGxl, 
-   int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, Real *x0L, 
-   Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, int *ier);
+   Real *TimeUnits, Real *EUnits, Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, 
+   Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Real *x0L, 
+   Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, Eint *ier);
 
 extern "C" void FORTRAN_NAME(fsprob_initialguess)(
-   Real *Ef, Real *Ef0, Real *src_Ef, int *iguess, Real *dt, 
-   int *kappa_h2on, Real *kappa, Real *kappa_c,
+   Real *Ef, Real *Ef0, Real *src_Ef, Eint *iguess, Real *dt, 
+   Eint *kappa_h2on, Real *kappa, Real *kappa_c,
    FLOAT *a, FLOAT *adot, Real *aUnits, Real *LenUnits, Real *TimeUnits, 
-   Real *EUnits, Real *DenUnits, Real *dx, Real *dy, Real *dz, int *Nx, 
-   int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, 
-   int *NGzr, int *ier);
+   Real *EUnits, Real *DenUnits, Real *dx, Real *dy, Real *dz, Eint *Nx, 
+   Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, 
+   Eint *NGzr, Eint *ier);
 
 
 
@@ -59,23 +59,23 @@ extern "C" void FORTRAN_NAME(fsprob_initialguess)(
    lists are simplified to only the relevant input/output arguments. */
 
 /********/
-int FSProb::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, 
+Eint FSProb::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, 
 			Real *E, Real *E0, Real *eta, Real *opacity)
 {
-  int xlface = (OnBdry[0][0]) ? 1 : 0;
-  int xrface = (OnBdry[0][1]) ? 1 : 0;
-  int ylface = (OnBdry[1][0]) ? 1 : 0;
-  int yrface = (OnBdry[1][1]) ? 1 : 0;
-  int zlface = (OnBdry[2][0]) ? 1 : 0;
-  int zrface = (OnBdry[2][1]) ? 1 : 0;
-  int x0s=1, x0e=LocDims[0], x1s=1, x1e=LocDims[1], x2s=1, x2e=LocDims[2];
+  Eint xlface = (OnBdry[0][0]) ? 1 : 0;
+  Eint xrface = (OnBdry[0][1]) ? 1 : 0;
+  Eint ylface = (OnBdry[1][0]) ? 1 : 0;
+  Eint yrface = (OnBdry[1][1]) ? 1 : 0;
+  Eint zlface = (OnBdry[2][0]) ? 1 : 0;
+  Eint zrface = (OnBdry[2][1]) ? 1 : 0;
+  Eint x0s=1, x0e=LocDims[0], x1s=1, x1e=LocDims[1], x2s=1, x2e=LocDims[2];
   x0s -= (OnBdry[0][0] && (BdryType[0][0]==1)) ? 1 : 0;
   x0e += (OnBdry[0][1] && (BdryType[0][1]==1)) ? 1 : 0;
   x1s -= (OnBdry[1][0] && (BdryType[1][0]==1)) ? 1 : 0;
   x1e += (OnBdry[1][1] && (BdryType[1][1]==1)) ? 1 : 0;
   x2s -= (OnBdry[2][0] && (BdryType[2][0]==1)) ? 1 : 0;
   x2e += (OnBdry[2][1] && (BdryType[2][1]==1)) ? 1 : 0;
-  int ier;
+  Eint ier;
   FORTRAN_NAME(fsprob_setupsystem)
     (mat, rhs, rhsnorm, E, E0, &kappa_h2on, opacity, &kappa0, eta, &dt, 
      &a, &a0, &adot, &adot0, &theta, &LenUnits, &LenUnits0, &EUnits, 
@@ -101,9 +101,9 @@ int FSProb::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm,
 }
 
 /********/
-int FSProb::RadiationSource(Real *Efsrc)
+Eint FSProb::RadiationSource(Real *Efsrc)
 {
-  int ier;
+  Eint ier;
   Real time = (told + tnew)/2.0;
   FLOAT aval = (a + a0)/2.0;
   Real lUn  = (LenUnits + LenUnits0)/2.0;
@@ -119,9 +119,9 @@ int FSProb::RadiationSource(Real *Efsrc)
 }
 
 /********/
-int FSProb::InitialGuess(EnzoVector *Ef, EnzoVector *Ef0, EnzoVector *Efsrc)
+Eint FSProb::InitialGuess(EnzoVector *Ef, EnzoVector *Ef0, EnzoVector *Efsrc)
 {
-  int ier;
+  Eint ier;
   Real *Efptr = Ef->GetData(0);
   Real *Ef0ptr = Ef0->GetData(0);
   Real *Efsrcptr = Efsrc->GetData(0);

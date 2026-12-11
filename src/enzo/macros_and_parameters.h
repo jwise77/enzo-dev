@@ -26,7 +26,6 @@
 #endif
 
 #ifndef ENZO_CMODE
-#define ENZO_LEGACY_LLONG_INT
 #include "EnzoTypes.h"
 #include "EnzoTraits.h"
 #include "EnzoFormat.h"
@@ -40,12 +39,6 @@ using PINT  = enzo::ParticleID;
 using FLOAT = enzo::Coord;
 #endif
 
-#ifdef ECUDA
-#ifdef LARGE_INTS
-// CUDA hates LARGE_INTS, and who can blame it?
-#error "Sorry, you need to be using 32 bit integers with CUDA because of #define int!"
-#endif // LARGE_INTS
-#endif
 
 /* Modifiable Parameters */
 
@@ -155,6 +148,31 @@ using FLOAT = enzo::Coord;
 
 /* Precision-related definitions. */
 
+#ifndef ENZO_CMODE
+#include <cstdint>
+typedef std::int64_t long_int;
+typedef long double long_double;
+typedef unsigned int unsigned_int;
+typedef std::uint64_t unsigned_long_int;
+
+/* Previously in hdf4.h */
+
+typedef float        float32;
+typedef double       float64;
+typedef long double  float128;
+
+/* Macro definitions for portability */
+
+typedef void           *VOIDP;
+typedef std::int32_t   Eint32;
+typedef std::int64_t   Eint64;
+typedef float          Eflt32;
+typedef double         Eflt64;
+typedef long double    Eflt128;
+typedef std::int64_t   Elong_int;
+
+typedef int            MPI_Arg;
+#else
 typedef long long long_int;
 typedef long double long_double;
 typedef unsigned int unsigned_int;
@@ -177,6 +195,7 @@ typedef long double    Eflt128;
 typedef long long int  Elong_int;
 
 typedef int            MPI_Arg;
+#endif
 
 typedef long long int   HDF5_hid_t;
 
@@ -188,8 +207,8 @@ typedef long long int   HDF5_hid_t;
 #define HDF5_FILE_R8 H5T_IEEE_F64BE
 #define HDF5_FILE_B8 H5T_STD_B8BE
 
-#define HDF5_I4  H5T_NATIVE_INT
-#define HDF5_I8  H5T_NATIVE_LLONG
+#define HDF5_I4  H5T_NATIVE_INT32
+#define HDF5_I8  H5T_NATIVE_INT64
 #define HDF5_R4  H5T_NATIVE_FLOAT
 #define HDF5_R8  H5T_NATIVE_DOUBLE
 #define HDF5_R16 H5T_NATIVE_LDOUBLE
@@ -211,31 +230,28 @@ typedef long long int   HDF5_hid_t;
 #define Eint int
 #endif
 #define Eunsigned_int unsigned_int
-#define IntDataType MPI_INT
+#define IntDataType MPI_INT32_T
 #define HDF5_INT HDF5_I4
 #define HDF5_FILE_INT HDF5_FILE_I4
-#define nint(A) ( (int) ((A) + 0.5*sign(A)) )
+#define nint(A) ( (Eint) ((A) + 0.5*sign(A)) )
 #define nlongint(A) ( (long_int) ((A) + 0.5*sign(A)) )
-#define ABS(A) abs((int) (A))
+#define ABS(A) std::abs(static_cast<Eint>(A))
 #define ENPY_INT NPY_INT
 #define enpy_int npy_int
 #define EYT_INT YT_INT
 #endif
 
 #ifdef LARGE_INTS
-#ifndef ENZO_NO_INT_MACRO
-#define int long_int // CUDA doesn't like this, and who can blame it?
-#endif
 #ifdef ENZO_CMODE
 #define Eint long_int
 #endif
 #define Eunsigned_int unsigned_long_int
-#define IntDataType MPI_LONG_LONG_INT
+#define IntDataType MPI_INT64_T
 #define HDF5_INT HDF5_I8
 #define HDF5_FILE_INT HDF5_FILE_I8
-#define nint(A) ( (long_int) ((A) + 0.5*sign(A)) )
+#define nint(A) ( (Eint) ((A) + 0.5*sign(A)) )
 #define nlongint(A) ( (long_int) ((A) + 0.5*sign(A)) )
-#define ABS(A) labs((long_int) (A))
+#define ABS(A) std::abs(static_cast<Eint>(A))
 #define ENPY_INT NPY_LONG
 #define enpy_int npy_long
 #define EYT_INT YT_LONG
@@ -351,7 +367,7 @@ typedef long long int   HDF5_hid_t;
 #ifdef ENZO_CMODE
 #define PINT Eint64
 #endif
-#define PINTDataType MPI_LONG_LONG_INT
+#define PINTDataType MPI_INT64_T
 #define HDF5_PINT HDF5_I8
 #define HDF5_FILE_PINT HDF5_FILE_I8
 #define ENPY_PINT NPY_LONG
@@ -391,8 +407,6 @@ typedef long long int   HDF5_hid_t;
 #define PI 3.1415927
 #endif
 
-#define max(A,B) ((A) > (B) ? (A) : (B))
-#define min(A,B) ((A) < (B) ? (A) : (B))
 #define sign(A)  ((A) >  0  ?  1  : -1 )
 #define POW(X,Y) pow((double) (X), (double) (Y))
 #define COS(X) cos((double) (X))

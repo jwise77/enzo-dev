@@ -27,11 +27,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::SetFlaggingFieldStaticRegions(int level, int &NumberOfFlaggedCells)
+Eint grid::SetFlaggingFieldStaticRegions(Eint level, Eint &NumberOfFlaggedCells)
 {
   /* declarations */
  
-  int i, j, k, index, region, dim;
+  Eint i, j, k, index, region, dim;
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
  
   /* error check */
@@ -42,7 +42,7 @@ int grid::SetFlaggingFieldStaticRegions(int level, int &NumberOfFlaggedCells)
  
   /* compute size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -53,18 +53,18 @@ int grid::SetFlaggingFieldStaticRegions(int level, int &NumberOfFlaggedCells)
  
       /* Check if there is any overlap. */
  
-      int Overlap = TRUE;
+      Eint Overlap = TRUE;
       for (dim = 0; dim < GridRank; dim++) {
-	Left[dim] = max(StaticRefineRegionLeftEdge[region][dim],
+	Left[dim] = enzo::max(StaticRefineRegionLeftEdge[region][dim],
 			GridLeftEdge[dim]);
-	Right[dim] = min(StaticRefineRegionRightEdge[region][dim],
+	Right[dim] = enzo::min(StaticRefineRegionRightEdge[region][dim],
 			GridRightEdge[dim]);
 	if (Left[dim] >= Right[dim])
 	  Overlap = FALSE;
       }
  
       if (Overlap == TRUE) {
-	int Start[] = {0,0,0}, End[] = {0,0,0};
+	Eint Start[] = {0,0,0}, End[] = {0,0,0};
 	for (dim = 0; dim < GridRank; dim++) {
 	  Start[dim] = nint((Left[dim] - CellLeftEdge[dim][0])/
 			    CellWidth[dim][0]);

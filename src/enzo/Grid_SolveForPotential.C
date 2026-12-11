@@ -26,17 +26,17 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int MultigridSolver(Real *RHS, Real *Solution, int Rank, int TopDims[],
-		    Real &norm, Real &mean, int start_depth,
-		    Real tolerance, int max_iter);
-extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim,
-                                   int *sdim1, int *sdim2, int *sdim3);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint MultigridSolver(Real *RHS, Real *Solution, Eint Rank, Eint TopDims[],
+		    Real &norm, Real &mean, Eint start_depth,
+		    Real tolerance, Eint max_iter);
+extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim,
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3);
  
 #define TOLERANCE 2.0e-6
 #define MAX_ITERATION 20
  
-int grid::SolveForPotential(int level, FLOAT PotentialTime)
+Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime)
 {
  
   /* Return if this grid is not on this processor. */
@@ -51,7 +51,7 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime)
  
   /* declarations */
  
-  int dim, size = 1, i;
+  Eint dim, size = 1, i;
   Real tol_dim = TOLERANCE * POW(0.1, 3-GridRank);
   //  if (GridRank == 3)
   //    tol_dim = 1.0e-5;
@@ -73,7 +73,7 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime)
     size *= GravitatingMassFieldDimension[dim];
     InverseVolumeElement *= (GravitatingMassFieldDimension[dim]-1);
   }
-  tol_dim = max(sqrt(Real(size))*1e-6, tol_dim);
+  tol_dim = enzo::max(sqrt(Real(size))*1e-6, tol_dim);
  
   Real *rhs = new Real[size];
  
@@ -109,14 +109,14 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime)
  
   /* Restrict fields to lower resolution if desired. */
  
-  int GravitySmooth = max(level - MaximumGravityRefinementLevel, 0);
+  Eint GravitySmooth = enzo::max(level - MaximumGravityRefinementLevel, 0);
   GravitySmooth = 0;
  
   /* Iterate with multigrid. */
  
   Real norm = huge_number, mean = norm;
 #ifdef UNUSED
-  int iteration = 0;
+  Eint iteration = 0;
 #endif /* UNUSED */
  
   if (MultigridSolver(rhs, PotentialField, GridRank,
@@ -145,17 +145,17 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime)
 
 #define NO_POTENTIALDEBUGOUTPUT
 #ifdef POTENTIALDEBUGOUTPUT
-  for (int i=0;i<GridDimension[0]; i++) {
-    int igrid = GRIDINDEX_NOGHOST(i,(GridEndIndex[0]+GridStartIndex[0])/2,(GridEndIndex[0]+GridStartIndex[0])/2);
+  for (Eint i=0;i<GridDimension[0]; i++) {
+    Eint igrid = GRIDINDEX_NOGHOST(i,(GridEndIndex[0]+GridStartIndex[0])/2,(GridEndIndex[0]+GridStartIndex[0])/2);
     enzo::print("i: {} \t SolvedSub {:g}\n", i, PotentialField[igrid]);
   }
   Real maxPot=-1e30, minPot=1e30;    
   Real maxGM=-1e30, minGM=1e30;
-  for (int i=0;i<size; i++) {
-    maxPot = max(maxPot,PotentialField[i]);
-    minPot = min(minPot,PotentialField[i]);
-    maxGM = max(maxGM,GravitatingMassField[i]);
-    minGM = min(minGM,GravitatingMassField[i]);
+  for (Eint i=0;i<size; i++) {
+    maxPot = enzo::max(maxPot,PotentialField[i]);
+    minPot = enzo::min(minPot,PotentialField[i]);
+    maxGM = enzo::max(maxGM,GravitatingMassField[i]);
+    minGM = enzo::min(minGM,GravitatingMassField[i]);
   }
   if (debug1) enzo::print("SolvedPotential: Potential minimum: {:g} \t maximum: {:g}\n", minPot, maxPot);
   if (debug1) enzo::print("SolvedPotential: GM minimum: {:g} \t maximum: {:g}\n", minGM, maxGM);

@@ -40,19 +40,19 @@ __forceinline__ __device__ float calc_flatten(float *pslice, float *uslice,
                               float epsilon, float omega1, float omega2)
 {
   float flattemp, qa, qb, wflag;
-  qb = abs(pslice[1] - pslice[-1]) / min(pslice[1], pslice[-1]);
+  qb = abs(pslice[1] - pslice[-1]) / enzo::min(pslice[1], pslice[-1]);
   if (qb > epsilon && uslice[-1] > uslice[1]) 
     wflag = 1.0f;
   else
     wflag = 0.0f;
   if (fabs(pslice[2] - pslice[-2]) /
-      min(pslice[2], pslice[-2]) < epsilon)
+      enzo::min(pslice[2], pslice[-2]) < epsilon)
     qa = 1.0f;
   else
     qa = (pslice[1] - pslice[-1]) /
       (pslice[2] - pslice[-2]);
-  flattemp = min(1.0f, (qa-omega1)*omega2*wflag);
-  flattemp = max(0, flattemp);
+  flattemp = enzo::min(1.0f, (qa-omega1)*omega2*wflag);
+  flattemp = enzo::max(0, flattemp);
   return flattemp;
 }
 
@@ -88,9 +88,9 @@ __global__ void calc_flatten_kernel(float *uslice, float *pslice,
     else
       flatten_ip1 = flatten_i;
     if (pslice[idx3d+1] - pslice[idx3d-1] < 0.0f)
-      flatten[idx3d] = max(flatten_i, flatten_ip1);
+      flatten[idx3d] = enzo::max(flatten_i, flatten_ip1);
     else
-      flatten[idx3d] = max(flatten_i, flatten_im1);
+      flatten[idx3d] = enzo::max(flatten_i, flatten_im1);
     //if (fabs(flatten[idx3d]) > 1e-5) printf("%f %d\n", flatten[idx3d], i+1);
   }
   //     }
@@ -129,7 +129,7 @@ __global__ void calc_diffcoef_kernel(float *uslice, float *vslice, float *wslice
           diff += 0.25f*vdiff1;
           //if (lk1)
           diff += 0.25f*wdiff1;
-          diffcoef[idx3d] = Kparam*max(0.0f, diff);
+          diffcoef[idx3d] = Kparam*enzo::max(0.0f, diff);
           //}
         // if (idir == 2) {
           
@@ -236,15 +236,15 @@ __device__ void intvar_cuda(float q_im3, float q_im2, float q_im1,
 
   // Ensure that L/R values lie between neighboring cell-centered values
   // Take from ATHENA, lr_states
-  ql_im1 = max(min(q_im1, q_im2), ql_im1);
-  ql_im1 = min(max(q_im1, q_im2), ql_im1);
-  qr_im1 = max(min(q_im1, q_i  ), qr_im1);
-  qr_im1 = min(max(q_im1, q_i  ), qr_im1);
+  ql_im1 = enzo::max(enzo::min(q_im1, q_im2), ql_im1);
+  ql_im1 = enzo::min(enzo::max(q_im1, q_im2), ql_im1);
+  qr_im1 = enzo::max(enzo::min(q_im1, q_i  ), qr_im1);
+  qr_im1 = enzo::min(enzo::max(q_im1, q_i  ), qr_im1);
   
-  ql_i = max(min(q_i, q_im1), ql_i);
-  ql_i = min(max(q_i, q_im1), ql_i);
-  qr_i = max(min(q_i, q_ip1), qr_i);
-  qr_i = min(max(q_i, q_ip1), qr_i);
+  ql_i = enzo::max(enzo::min(q_i, q_im1), ql_i);
+  ql_i = enzo::min(enzo::max(q_i, q_im1), ql_i);
+  qr_i = enzo::max(enzo::min(q_i, q_ip1), qr_i);
+  qr_i = enzo::min(enzo::max(q_i, q_ip1), qr_i);
 
   // Now construct left and right edge values (eqn 1.12 and eqn 3.3)
   q6_im1 = 6.0f*(q_im1 - 0.5f*(ql_im1 + qr_im1));
@@ -328,25 +328,25 @@ __global__ void inteuler_kernel(float *dslice, float *pslice, int gravity,
       d2d_ip1 = (dslice[idx3d+2] - 2*dslice[idx3d+1] + dslice[idx3d  ])/6.0f;
       float qc_im1, qc_i, s1_im1, s1_i, s2_im1, s2_i, qa_im1, qa_i, qb_im1, qb_i;
       qc_im1 = fabs(dslice[idx3d  ] - dslice[idx3d-2])
-        - 0.01f*min(fabs(dslice[idx3d  ]), fabs(dslice[idx3d-2]));
+        - 0.01f*enzo::min(fabs(dslice[idx3d  ]), fabs(dslice[idx3d-2]));
       qc_i   = fabs(dslice[idx3d+1] - dslice[idx3d-1])
-        - 0.01f*min(fabs(dslice[idx3d+1]), fabs(dslice[idx3d-1]));
+        - 0.01f*enzo::min(fabs(dslice[idx3d+1]), fabs(dslice[idx3d-1]));
       s1_im1 = (d2d_im2 - d2d_i  )/(dslice[idx3d  ] - dslice[idx3d-2] + tiny);
       s1_i   = (d2d_im1 - d2d_ip1)/(dslice[idx3d+1] - dslice[idx3d-1] + tiny);
       if (d2d_i  *d2d_im2 > 0) s1_im1 = 0.0f;
       if (d2d_ip1*d2d_im1 > 0) s1_i   = 0.0f;
       if (qc_im1 <= 0.0f) s1_im1 = 0.0f;
       if (qc_i   <= 0.0f) s1_i   = 0.0f;
-      s2_im1 = max(0.0f, min(20.0f*(s1_im1-0.05f), 1.0f));
-      s2_i   = max(0.0f, min(20.0f*(s1_i  -0.05f), 1.0f));
+      s2_im1 = enzo::max(0.0f, enzo::min(20.0f*(s1_im1-0.05f), 1.0f));
+      s2_i   = enzo::max(0.0f, enzo::min(20.0f*(s1_i  -0.05f), 1.0f));
       qa_im1 = fabs(dslice[idx3d  ] - dslice[idx3d-2]) / 
-        min(dslice[idx3d  ], dslice[idx3d-2]);
+        enzo::min(dslice[idx3d  ], dslice[idx3d-2]);
       qa_i   = fabs(dslice[idx3d+1] - dslice[idx3d-1]) /
-        min(dslice[idx3d+1], dslice[idx3d-1]);
+        enzo::min(dslice[idx3d+1], dslice[idx3d-1]);
       qb_im1 = fabs(pslice[idx3d  ] - pslice[idx3d-2]) /
-        min(pslice[idx3d  ], pslice[idx3d-2]);
+        enzo::min(pslice[idx3d  ], pslice[idx3d-2]);
       qb_i   = fabs(pslice[idx3d+1] - pslice[idx3d-1]) /
-        min(pslice[idx3d+1], pslice[idx3d-1]);
+        enzo::min(pslice[idx3d+1], pslice[idx3d-1]);
       if (gamma*0.1f*qa_im1 >= qb_im1)
         steepen_im1 = s2_im1;
       else
@@ -364,8 +364,8 @@ __global__ void inteuler_kernel(float *dslice, float *pslice, int gravity,
 
     cs_im1 = sqrt(gamma*pslice[idx3d-1]/dslice[idx3d-1]);
     cs_i   = sqrt(gamma*pslice[idx3d  ]/dslice[idx3d  ]);
-    char1 = max(0.0f,  dt*(uslice[idx3d-1]+cs_im1)*dx2i);
-    char2 = max(0.0f, -dt*(uslice[idx3d  ]-cs_i  )*dx2i);
+    char1 = enzo::max(0.0f,  dt*(uslice[idx3d-1]+cs_im1)*dx2i);
+    char2 = enzo::max(0.0f, -dt*(uslice[idx3d  ]-cs_i  )*dx2i);
     cm_im1 = dt*(uslice[idx3d-1]-cs_im1)*dx2i;
     c0_im1 = dt*(uslice[idx3d-1]       )*dx2i;
     cp_im1 = dt*(uslice[idx3d-1]+cs_im1)*dx2i;
@@ -446,8 +446,8 @@ __global__ void inteuler_kernel(float *dslice, float *pslice, int gravity,
     ulp = ur_im1 - cp_im1*(du_im1 - (1.0f - ft*cp_im1)*u6_im1);
     urp = ul_i   - cp_i  *(du_i   + (1.0f + ft*cp_i  )*u6_i  );
 
-    cla = sqrt(max(gamma*pla*dla, 0.0f));
-    cra = sqrt(max(gamma*pra*dra, 0.0f));
+    cla = sqrt(enzo::max(gamma*pla*dla, 0.0f));
+    cra = sqrt(enzo::max(gamma*pra*dra, 0.0f));
     //
     // a) left size
     //
@@ -561,10 +561,10 @@ __global__ void inteuler_kernel(float *dslice, float *pslice, int gravity,
     }
 
     // Enforce minimum values
-    pls[idx3d] = max(pls[idx3d], tiny);
-    prs[idx3d] = max(prs[idx3d], tiny);
-    dls[idx3d] = max(dls[idx3d], tiny);
-    drs[idx3d] = max(drs[idx3d], tiny);
+    pls[idx3d] = enzo::max(pls[idx3d], tiny);
+    prs[idx3d] = enzo::max(prs[idx3d], tiny);
+    dls[idx3d] = enzo::max(dls[idx3d], tiny);
+    drs[idx3d] = enzo::max(drs[idx3d], tiny);
     // 
     // If approximating pressure free conditions, then the density
     //  should be reset to the pre-corrected state
@@ -679,7 +679,7 @@ __global__ void twoshock_kernel(float *dls, float *drs,
       //
       // Compute final values of resolved state
       //
-      if (ps < pmin) ps = min(pls[idx3d], prs[idx3d]);
+      if (ps < pmin) ps = enzo::min(pls[idx3d], prs[idx3d]);
       pbar[idx3d] = ps;
       ubar[idx3d] = ubl + (ubr-ubl)*dpdur/(dpdur-dpdul);
     }
@@ -745,14 +745,14 @@ __global__ void flux_twoshock_kernel(float *dslice, float *eslice, float *geslic
       p0 = prs[idx3d];
       d0 = drs[idx3d];
     }
-    c0 = sqrt(max(gamma*p0/d0, tiny));
-    z0 = c0*d0*sqrt(max(1.0f+qa*(pbar[idx3d]/p0-1.0f), tiny));
+    c0 = sqrt(enzo::max(gamma*p0/d0, tiny));
+    z0 = c0*d0*sqrt(enzo::max(1.0f+qa*(pbar[idx3d]/p0-1.0f), tiny));
     //
     // Compute equivalent bar (inside shock & rarefaction) values for density
     //   and sound speed
     //
-    dbar = 1.0f/(1.0f/d0 - (pbar[idx3d]-p0)/max(z0*z0, tiny));
-    cbar = sqrt(max(gamma*pbar[idx3d]/dbar, tiny));
+    dbar = 1.0f/(1.0f/d0 - (pbar[idx3d]-p0)/enzo::max(z0*z0, tiny));
+    cbar = sqrt(enzo::max(gamma*pbar[idx3d]/dbar, tiny));
     //
     // Find lambda values for the shock and rarefaction
     //
@@ -777,7 +777,7 @@ __global__ void flux_twoshock_kernel(float *dslice, float *eslice, float *geslic
     if (frac < tiny) frac = tiny;
     if (frac > 1.0f) frac = 1.0f;
     frac = -lbar/frac;
-    frac = min(max(frac, 0.0f), 1.0f);
+    frac = enzo::min(enzo::max(frac, 0.0f), 1.0f);
     pb = p0*frac + pbar[idx3d]*(1.0f - frac);
     db = d0*frac + dbar       *(1.0f - frac);
     ub = u0*frac + ubar[idx3d]*(1.0f - frac);
@@ -953,7 +953,7 @@ __global__ void flux_hllc_kernel(float *dslice, float *eslice, float *geslice,
     //
     // Compute characteristics using Roe-averaged values
     //
-    float cs = sqrt(gamma1*max(hroe-0.5f*v2, tiny));
+    float cs = sqrt(gamma1*enzo::max(hroe-0.5f*v2, tiny));
     float char1 = vroe1 - cs;
     float char2 = vroe1 + cs;
     //
@@ -961,10 +961,10 @@ __global__ void flux_hllc_kernel(float *dslice, float *eslice, float *geslice,
     //
     float csl0 = sqrt(gamma*pls[idx3d]/dls[idx3d]);
     float csr0 = sqrt(gamma*prs[idx3d]/drs[idx3d]);
-    float csl = min(uls[idx3d]-csl0, char1);
-    float csr = max(urs[idx3d]+csr0, char2);
-    float bm = min(csl, 0.0f);
-    float bp = max(csr, 0.0f);
+    float csl = enzo::min(uls[idx3d]-csl0, char1);
+    float csr = enzo::max(urs[idx3d]+csr0, char2);
+    float bm = enzo::min(csl, 0.0f);
+    float bp = enzo::max(csr, 0.0f);
     //
     // Compute the contact wave speed (cw) and pressure (cp). We do this
     // for all cases because we need to correct the momentum and energy
@@ -987,7 +987,7 @@ __global__ void flux_hllc_kernel(float *dslice, float *eslice, float *geslice,
       sr = -cw/(bp-cw);
       sm = bp/(bp-cw);
     }
-    cp = max(cp, 0.0f);
+    cp = enzo::max(cp, 0.0f);
     //
     // Compute diffusion terms 
     //
@@ -1130,7 +1130,7 @@ __global__ void flux_hll_kernel(float *dslice, float *eslice, float *geslice,
     //
     // Compute characteristics using Roe-averaged values
     //
-    float cs = sqrt(gamma1*max(hroe-0.5f*v2, tiny));
+    float cs = sqrt(gamma1*enzo::max(hroe-0.5f*v2, tiny));
     float char1 = vroe1 - cs;
     float char2 = vroe1 + cs;
     //
@@ -1138,10 +1138,10 @@ __global__ void flux_hll_kernel(float *dslice, float *eslice, float *geslice,
     //
     float csl0 = sqrt(gamma*pls[idx3d]/dls[idx3d]);
     float csr0 = sqrt(gamma*prs[idx3d]/drs[idx3d]);
-    float csl = min(uls[idx3d]-csl0, char1);
-    float csr = max(urs[idx3d]+csr0, char2);
-    float bm = min(csl, 0.0f);
-    float bp = max(csr, 0.0f);
+    float csl = enzo::min(uls[idx3d]-csl0, char1);
+    float csr = enzo::max(urs[idx3d]+csr0, char2);
+    float bm = enzo::min(csl, 0.0f);
+    float bp = enzo::max(csr, 0.0f);
     float bm0 = uls[idx3d] - bm;
     float bp0 = urs[idx3d] - bp;
     //
@@ -1265,7 +1265,7 @@ __global__ void calc_ges(float *ges, float *gesf,
   // int k = idx3d / (idim*jdim);
   
   if (idx3d <= size3d - 4 && i >= i1 && i <= i2) {
-    float pcent = max((gamma-1.0f)*geslice[idx3d]*dslice[idx3d], tiny);
+    float pcent = enzo::max((gamma-1.0f)*geslice[idx3d]*dslice[idx3d], tiny);
     float qc = dt/dx;
     ges[idx3d] = qc*pcent*(gesf[idx3d] - gesf[idx3d+1]);
   }
@@ -1311,7 +1311,7 @@ __global__ void pgas2d_dual_kernel(float *eslice, float *pslice,
     //
     // If pressure is below the minimum, set it to the minimum
     //
-    ge2 = max(ge2, pmin/((gamma-1.0f)*dslice[idx3d]));
+    ge2 = enzo::max(ge2, pmin/((gamma-1.0f)*dslice[idx3d]));
     //
     // Update the total energy
     //
@@ -1361,7 +1361,7 @@ __global__ void euler_kernel(float *dslice, float *eslice, float *grslice,
     // minimum density. This should be a parameter and passed in.
     //
     if (idual == 1 && gravity == 1)
-      dnu = max(dnu, 1e-3);
+      dnu = enzo::max(dnu, 1e-3);
         
     uold  = uslice[idx3d];
     uslice[idx3d] = (uslice[idx3d]*dslice[idx3d] + 
@@ -1374,7 +1374,7 @@ __global__ void euler_kernel(float *dslice, float *eslice, float *grslice,
     // eslice[idx3d] = max(0.1f*eslice[idx3d],
     //                     (eslice[idx3d]*dslice[idx3d] +
     //                      (ef[idx3d]-ef[idx3d+1]))*dnuinv); 
-    eslice[idx3d] = max(0.1f*eold, (eold*dslice[idx3d]+(ef[idx3d]-ef[idx3d+1]))*dnuinv);
+    eslice[idx3d] = enzo::max(0.1f*eold, (eold*dslice[idx3d]+(ef[idx3d]-ef[idx3d+1]))*dnuinv);
 
     //
     // Colour variables (note: colf already multiplied by dt)
@@ -1383,7 +1383,7 @@ __global__ void euler_kernel(float *dslice, float *eslice, float *grslice,
       int colidx = idx3d + c*size3d;
       colslice[colidx] = colslice[colidx] + 
         (colf[colidx] - colf[colidx+1])/dx;
-      colslice[colidx] = max(colslice[colidx], min_color);
+      colslice[colidx] = enzo::max(colslice[colidx], min_color);
     }
     //
     // Conservation law for gas energy, if using the dual energy formalism
@@ -1394,7 +1394,7 @@ __global__ void euler_kernel(float *dslice, float *eslice, float *grslice,
     //     for the source term in the gas energy equation.
     //
     if (idual == 1) {
-      geslice[idx3d] = max((geslice[idx3d]*dslice[idx3d] +
+      geslice[idx3d] = enzo::max((geslice[idx3d]*dslice[idx3d] +
                             (gef[idx3d] - gef[idx3d+1])/dx + ges[idx3d])*dnuinv,
                            0.5f*geslice[idx3d]);
     }
@@ -1409,10 +1409,10 @@ __global__ void euler_kernel(float *dslice, float *eslice, float *grslice,
     if (gravity == 1) {
       dadx = grslice[idx3d+1] - grslice[idx3d-1];
       dddx =  dslice[idx3d+1] -  dslice[idx3d-1];
-      dddx = 2.0f*( dslice[idx3d] - max(dslice[idx3d] - 0.5f*dddx,
-                                        min(dslice[idx3d], dslice[idx3d-1])));
-      dddx = 2.0f*(-dslice[idx3d] + max(dslice[idx3d] + 0.5f*dddx,
-                                        min(dslice[idx3d], dslice[idx3d+1])));
+      dddx = 2.0f*( dslice[idx3d] - enzo::max(dslice[idx3d] - 0.5f*dddx,
+                                        enzo::min(dslice[idx3d], dslice[idx3d-1])));
+      dddx = 2.0f*(-dslice[idx3d] + enzo::max(dslice[idx3d] + 0.5f*dddx,
+                                        enzo::min(dslice[idx3d], dslice[idx3d+1])));
       grslice[idx3d] = grslice[idx3d] + 
         0.5f*dadx*dddx/(12.0f*dslice[idx3d]);
     }
@@ -1428,7 +1428,7 @@ __global__ void euler_kernel(float *dslice, float *eslice, float *grslice,
         dt*grslice[idx3d]*0.5f*(dslice[idx3d]*dnuinv + 1.0f);
       eslice[idx3d] = eslice[idx3d] +
         dt*grslice[idx3d]*0.5f*(uslice[idx3d]+uold*dslice[idx3d]*dnuinv);
-      eslice[idx3d] = max(eslice[idx3d], tiny);
+      eslice[idx3d] = enzo::max(eslice[idx3d], tiny);
     }
 #endif  
     //

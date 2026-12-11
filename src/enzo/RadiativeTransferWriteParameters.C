@@ -22,7 +22,7 @@
 
 /* function prototypes */
 
-int RadiativeTransferWriteParameters(FILE *fptr)
+Eint RadiativeTransferWriteParameters(FILE *fptr)
 {
 
   enzo::print(fptr, "dtPhoton                                  = {}\n", enzo::full_prec(dtPhoton));

@@ -32,7 +32,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -46,7 +46,7 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int ret;
+  Eint ret;
 
   /* Error check. */
 
@@ -55,11 +55,11 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* set default parameters */
 
-  int   TestOrbitNumberOfParticles = 1;    // number of test particles
+  Eint   TestOrbitNumberOfParticles = 1;    // number of test particles
   FLOAT TestOrbitRadius            = 0.2;  
   Real TestOrbitCentralMass       = 1.0;
   Real TestOrbitTestMass          = 1.0e-6;
-  int   TestOrbitUseBaryons        = FALSE; // not on by default
+  Eint   TestOrbitUseBaryons        = FALSE; // not on by default
 
   // Quantities for the baryon field if we turn it on (necessary for the potential)
   Real TestOrbitBackgroundVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
@@ -132,7 +132,7 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = TEName;
   if (DualEnergyFormalism)
@@ -144,7 +144,7 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   if (WritePotential)
     DataLabel[count++] = GPotName;  
 
-  for (int j = 0; j < count; j++)
+  for (Eint j = 0; j < count; j++)
     DataUnits[j] = NULL;
 
   /* Write parameters to parameter output file */

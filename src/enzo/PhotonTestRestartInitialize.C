@@ -37,22 +37,22 @@
  
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
 		ExternalBoundary *Exterior, Real *Initialdt);
-int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
 		      ExternalBoundary *Exterior, Real *Initialdt,
 		      bool ReadParticlesOnly=false);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RadiativeTransferReadParameters(FILE *fptr);
-int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RadiativeTransferReadParameters(FILE *fptr);
+Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
  
  
-int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
+Eint PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
 			       HierarchyEntry &TopGrid, TopGridData &MetaData,
 			       ExternalBoundary &Exterior)
 {
@@ -60,7 +60,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int dim,source, level, ret;
+  Eint dim,source, level, ret;
   Real dummyf;
 
 
@@ -181,7 +181,7 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr,
      if necessary. */
  
   LevelHierarchyEntry *Temp, *Temp2;
-  int NumberOfCellsSet = 0;
+  Eint NumberOfCellsSet = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
  
     Temp = LevelArray[level];

@@ -14,6 +14,7 @@
 #include "EnzoParamIO.h"
 
 #include <cctype>
+#include <cstdint>
 #include <stdio.h>
 #include "ErrorExceptions.h"
 
@@ -56,7 +57,7 @@ int ReadListOfInts(FILE *fptr, int N, int nums[])
   return SUCCESS;
 }
 
-int ReadListOfInts(FILE *fptr, long long int N, long long int nums[])
+int ReadListOfInts(FILE *fptr, std::int64_t N, std::int64_t nums[])
 {
   if (read_list_impl(fptr, N, nums) == FAIL)
     throw(EnzoFatalException("Error in: " __FILE__));
@@ -71,9 +72,9 @@ void WriteListOfInts(FILE *fptr, int N, int nums[])
   enzo::print(fptr, "\n");
 }
 
-void WriteListOfInts(FILE *fptr, long long int N, long long int nums[])
+void WriteListOfInts(FILE *fptr, std::int64_t N, std::int64_t nums[])
 {
-  for (long long int i = 0; i < N; i++)
+  for (std::int64_t i = 0; i < N; i++)
     enzo::print(fptr, "{} ", nums[i]);
   enzo::print(fptr, "\n");
 }
@@ -86,7 +87,7 @@ int ReadListOfFloats(FILE *fptr, int N, float floats[])
   return SUCCESS;
 }
 
-long long int ReadListOfFloats(FILE *fptr, long long int N, float floats[])
+std::int64_t ReadListOfFloats(FILE *fptr, std::int64_t N, float floats[])
 {
   if (read_list_impl(fptr, N, floats) == FAIL)
     throw(EnzoFatalException("Error in: " __FILE__));
@@ -101,9 +102,9 @@ void WriteListOfFloats(FILE *fptr, int N, float floats[])
   enzo::print(fptr, "\n");
 }
 
-void WriteListOfFloats(FILE *fptr, long long int N, float floats[])
+void WriteListOfFloats(FILE *fptr, std::int64_t N, float floats[])
 {
-  for (long long int i = 0; i < N; i++)
+  for (std::int64_t i = 0; i < N; i++)
     enzo::print(fptr, "{:.7g} ", floats[i]);
   enzo::print(fptr, "\n");
 }
@@ -115,9 +116,9 @@ void WriteListOfFloats(FILE *fptr, int N, double floats[])
   enzo::print(fptr, "\n");
 }
 
-void WriteListOfFloats(FILE *fptr, long long int N, double floats[])
+void WriteListOfFloats(FILE *fptr, std::int64_t N, double floats[])
 {
-  for (long long int i = 0; i < N; i++)
+  for (std::int64_t i = 0; i < N; i++)
     enzo::print(fptr, "{:.14g} ", floats[i]);
   enzo::print(fptr, "\n");
 }
@@ -130,7 +131,7 @@ int ReadListOfFloats(FILE *fptr, int N, double floats[])
   return SUCCESS;
 }
 
-long long int ReadListOfFloats(FILE *fptr, long long int N, double floats[])
+std::int64_t ReadListOfFloats(FILE *fptr, std::int64_t N, double floats[])
 {
   if (read_list_impl(fptr, N, floats) == FAIL)
     throw(EnzoFatalException("Error in: " __FILE__));
@@ -145,9 +146,9 @@ void WriteListOfFloats(FILE *fptr, int N, long double floats[])
   enzo::print(fptr, "\n");
 }
 
-void WriteListOfFloats(FILE *fptr, long long int N, long double floats[])
+void WriteListOfFloats(FILE *fptr, std::int64_t N, long double floats[])
 {
-  for (long long int i = 0; i < N; i++)
+  for (std::int64_t i = 0; i < N; i++)
     enzo::print(fptr, "{:.21g} ", floats[i]);
   enzo::print(fptr, "\n");
 }
@@ -160,7 +161,7 @@ int ReadListOfFloats(FILE *fptr, int N, long double floats[])
   return SUCCESS;
 }
 
-long long int ReadListOfFloats(FILE *fptr, long long int N, long double floats[])
+std::int64_t ReadListOfFloats(FILE *fptr, std::int64_t N, long double floats[])
 {
   if (read_list_impl(fptr, N, floats) == FAIL)
     throw(EnzoFatalException("Error in: " __FILE__));

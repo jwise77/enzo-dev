@@ -25,7 +25,7 @@ Eint64 mused(void)
 #else
   Eint64 bytes = 1024;
 #endif
-  int result;
+  Eint result;
 
   result = getrusage(RUSAGE_SELF, &temp);
   if( result == 0 ) {
@@ -53,14 +53,14 @@ Eint64 mused(void)
 #include "global_data.h"
 #include "CommunicationUtilities.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
 
 Eint64 mused(void)
 {
 
 #ifdef MEM_TRACE
   pid_t this_pid = getpid();
-  int ps = getpagesize();
+  Eint ps = getpagesize();
 
   char procname[120];
   Eint64 kb, res;

@@ -28,13 +28,13 @@
 
 
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
 	     Real *TemperatureUnits, Real *TimeUnits, 
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RadHydroConstTestInitializeGrid(int NumChemicals,
+Eint grid::RadHydroConstTestInitializeGrid(Eint NumChemicals,
 					  Real DensityConstant, 
 					  Real VxConstant, 
 					  Real VyConstant, 
@@ -45,14 +45,14 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals,
 					  Real InitFracHII, 
 					  Real InitFracHeII, 
 					  Real InitFracHeIII, 
-					  int   local)
+					  Eint   local)
 {
 #ifdef TRANSFER
 //   if (debug)
 //     fprintf(stdout,"Entering grid::RadHydroConstTestInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -62,7 +62,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals,
 
 
   // create necessary baryon fields
-  int RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum, DeNum, 
+  Eint RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum, DeNum, 
     HINum, HIINum, HeINum, HeIINum, HeIIINum;
   NumberOfBaryonFields = 0;
   FieldType[RhoNum = NumberOfBaryonFields++] = Density;
@@ -108,8 +108,8 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals,
   }
 
   // compute size of fields
-  int size = 1;
-  for (int dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
+  Eint size = 1;
+  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
  
   // allocate fields
   if (NewData == TRUE) {
@@ -121,7 +121,7 @@ int grid::RadHydroConstTestInitializeGrid(int NumChemicals,
     
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
-    int i;
+    Eint i;
     Real TEConstant = IEConstant + 0.5*(VxConstant*VxConstant 
 		       + VyConstant*VyConstant + VzConstant*VzConstant);
     Real HIIConstant = InitFracHII*HMassFrac*DensityConstant;

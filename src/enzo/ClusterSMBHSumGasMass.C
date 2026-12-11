@@ -35,13 +35,13 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
              Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 
 Real ClusterSMBHColdGasMass;
 
-int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
+Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level)
 {
 
   /* Return if not running Cluster SMBH feedback */
@@ -56,7 +56,7 @@ int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
   if (level != MaximumRefinementLevel)
     return SUCCESS;
 
-  int grid;
+  Eint grid;
 
   /* Sum over all grids on this processor. */
 
@@ -101,7 +101,7 @@ int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
        ClusterSMBHFeedbackSwitch = FALSE;    // if there is not enough ColdGas, then do not turn jet on.
   } // end if ClusterSMBHCalculateGasMass > 1
   if (ClusterSMBHCalculateGasMass == 1) {
-    int LastClusterSMBHFeedbackSwitch = ClusterSMBHFeedbackSwitch;
+    Eint LastClusterSMBHFeedbackSwitch = ClusterSMBHFeedbackSwitch;
     if (ColdGasMassMsun < 1.0e5)
        ClusterSMBHFeedbackSwitch = FALSE;
     else

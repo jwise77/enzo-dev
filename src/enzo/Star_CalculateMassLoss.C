@@ -43,7 +43,7 @@ Real Star::CalculateMassLoss(const Real dt)
 		     (1.0 - (1.0 + xv1) * exp(-xv1)));
   Mform = M0 * ((1.0 + xv1) * exp(-xv1) -
 		       (1.0 + xv2) * exp(-xv2));
-  Mform = max(min(Mform, this->Mass), 0.0);
+  Mform = enzo::max(enzo::min(Mform, this->Mass), 0.0);
   MassLoss = StarMassEjectionFraction * Mform;
 #endif
 

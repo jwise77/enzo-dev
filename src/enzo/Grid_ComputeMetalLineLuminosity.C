@@ -31,9 +31,9 @@
 
 /* function prototypes */
 
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
-int grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis, 
+Eint grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis, 
 				     Real *temperature)
 {
 
@@ -44,13 +44,13 @@ int grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis,
 
   /* Compute the size of the fields. */
 
-  int dim, i, j, size = 1;
+  Eint dim, i, j, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Find electron and total density to calculate electron fraction */
 
-  int DensNum, DeNum;
+  Eint DensNum, DeNum;
   if ((DensNum = FindField(Density, FieldType, NumberOfBaryonFields)) < 0)
     ENZO_FAIL("Cannot find density.");
 
@@ -58,7 +58,7 @@ int grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis,
     ENZO_FAIL("Cannot find electron density.");
 
   Real dlogtem, dlogxe, x_e;
-  int xebin, tbin, bin;
+  Eint xebin, tbin, bin;
 
   dlogtem = log(CoolData.MR_TemperatureEnd / CoolData.MR_TemperatureStart) 
     / Real(CoolData.MR_NumberOfTemperatureBins-1);

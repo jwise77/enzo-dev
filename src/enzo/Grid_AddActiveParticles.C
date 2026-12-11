@@ -26,14 +26,14 @@
 
 #include "ActiveParticle.h"
 
-int grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticles, int start, int end)
+Eint grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticles, Eint start, Eint end)
 {
 
   if (NewParticles.size() == 0)
     return SUCCESS;
 
   this->NumberOfActiveParticles += (end - start);
-  for (int i=start; i < end; i++)
+  for (Eint i=start; i < end; i++)
   {
     NewParticles[i]->SetGridID(this->ID);
     NewParticles[i]->AssignCurrentGrid(this);
@@ -42,7 +42,7 @@ int grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticle
 
 #define NO_DEBUG_APs
 #ifdef DEBUG_APs
-  int dim, inside;
+  Eint dim, inside;
   FLOAT *pos;
   Real TotalMass = 0;
 
@@ -53,7 +53,7 @@ int grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticle
     ENZO_FAIL("")
   }
 
-  for (int i = start; i < end; i++) {
+  for (Eint i = start; i < end; i++) {
     pos = NewParticles[i]->ReturnPosition();
     TotalMass += NewParticles[i]->ReturnMass();
     inside = this->PointInGrid(pos);

@@ -28,13 +28,13 @@
 
 
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
 	     Real *TemperatureUnits, Real *TimeUnits, 
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
+Eint grid::RHIonizationSteepInitializeGrid(Eint NumChemicals,
 					  Real NumDensity, 
 					  Real DensityRadius, 
 					  Real DensityCenter0, 
@@ -49,14 +49,14 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
 					  Real InitialFractionHII, 
 					  Real InitialFractionHeII, 
 					  Real InitialFractionHeIII, 
-					  int   local)
+					  Eint   local)
 {
 #ifdef TRANSFER
 //   if (debug)
 //     fprintf(stdout,"Entering grid::RHIonizationSteepInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -65,7 +65,7 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
     return SUCCESS;
 
   // create necessary baryon fields
-  int RhoNum = 0, TENum = 0, IENum = 0, V0Num = 0, V1Num = 0, V2Num = 0,
+  Eint RhoNum = 0, TENum = 0, IENum = 0, V0Num = 0, V1Num = 0, V2Num = 0,
     EgNum = 0, DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0,
     HeIIINum = 0, kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, gammaNum = 0,
     kdissH2INum = 0;
@@ -123,8 +123,8 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
   }
 
   // compute size of fields
-  int size = 1;
-  for (int dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
+  Eint size = 1;
+  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
  
   // allocate fields
   if (NewData == TRUE) {
@@ -132,7 +132,7 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
     
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
-    int i, j, k;
+    Eint i, j, k;
     Real TEConstant = (IEConstant + 0.5*(VxConstant*VxConstant + 
 					  VyConstant*VyConstant + 
 					  VzConstant*VzConstant));
@@ -175,7 +175,7 @@ int grid::RHIonizationSteepInitializeGrid(int NumChemicals,
     gridx1r += dx1*(GridDimension[1]-GridEndIndex[1]-1);
     gridx2l -= dx2*(GridStartIndex[2]);
     gridx2r += dx2*(GridDimension[2]-GridEndIndex[2]-1);
-    int idx;
+    Eint idx;
     Real x0l, x0r, x0c, x1l, x1r, x1c, x2l, x2r, x2c;
     Real radius, nH, nHI, nHII, nHe, nHeI, nHeII, nHeIII, ne, ndens;
     for (k=0; k<GridDimension[2]; k++) {

@@ -31,13 +31,13 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_STAR;
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, 
-                              int Target, int Tag, MPI_Comm CommWorld, 
-			      int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
+                              Eint Target, Eint Tag, MPI_Comm CommWorld, 
+			      Eint BufferSize);
 #endif /* USE_MPI */
-Star* StarBufferToList(StarBuffer *buffer, int n);
+Star* StarBufferToList(StarBuffer *buffer, Eint n);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 void DeleteStarList(Star * &Node);
 
@@ -45,10 +45,10 @@ void DeleteStarList(Star * &Node);
    FromNumber particles counting from FromStart.  Place into ToGrid at
    particle number ToStart. If ToStart = -1, then add to end. */
 
-int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor)
+Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor)
 {
 
-  int TransferSize;
+  Eint TransferSize;
   StarBuffer *buffer = NULL;
   Star *RecvStars = NULL;
   Star *cstar;
@@ -92,9 +92,9 @@ int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor)
     }
 
     MPI_Status status;
-    MPI_Arg Count = TransferSize;
-    MPI_Arg Source = ProcessorNumber;
-    MPI_Arg Dest = ToProcessor;
+    int Count = TransferSize;
+    int Source = ProcessorNumber;
+    int Dest = ToProcessor;
 
 #ifdef MPI_INSTRUMENTATION
     starttime = MPI_Wtime();

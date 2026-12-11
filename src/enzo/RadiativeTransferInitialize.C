@@ -35,12 +35,12 @@
 // #include "MFSplit.h"
 #include "NullProblem.h"
 
-int RadiativeTransferReadParameters(FILE *fptr);
-int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
-int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData);
-int InitializeRadiativeTransferSpectrumTable(FLOAT Time);
+Eint RadiativeTransferReadParameters(FILE *fptr);
+Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
+Eint DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData);
+Eint InitializeRadiativeTransferSpectrumTable(FLOAT Time);
 
-int RadiativeTransferInitialize(char *ParameterFile, 
+Eint RadiativeTransferInitialize(char *ParameterFile, 
 				HierarchyEntry &TopGrid, 
 				TopGridData &MetaData,
 				ExternalBoundary &Exterior, 
@@ -67,11 +67,11 @@ int RadiativeTransferInitialize(char *ParameterFile,
   const char    *Rad2Name      = "Radiation2";
   const char    *Rad3Name      = "Radiation3";
 
-  int i, j, k, level;
+  Eint i, j, k, level;
   FILE *fptr;
   LevelHierarchyEntry *Temp;
-  int NumberOfObsoleteFields;
-  int ObsoleteFields[MAX_NUMBER_OF_BARYON_FIELDS];
+  Eint NumberOfObsoleteFields;
+  Eint ObsoleteFields[MAX_NUMBER_OF_BARYON_FIELDS];
 
   if (RadiativeTransfer == FALSE && RadiativeTransferFLD == FALSE &&  
       StarParticleFeedback == 0) {
@@ -174,9 +174,9 @@ int RadiativeTransferInitialize(char *ParameterFile,
      grid routine. */
 
   bool AddedMetallicity = false;
-  int OldNumberOfBaryonFields = 0, FieldsToAdd = 0;
-  int TypesToAdd[MAX_NUMBER_OF_BARYON_FIELDS];
-  int ExistingTypes[MAX_NUMBER_OF_BARYON_FIELDS];
+  Eint OldNumberOfBaryonFields = 0, FieldsToAdd = 0;
+  Eint TypesToAdd[MAX_NUMBER_OF_BARYON_FIELDS];
+  Eint ExistingTypes[MAX_NUMBER_OF_BARYON_FIELDS];
 
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
     ExistingTypes[i] = FieldUndefined;

@@ -19,29 +19,29 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-int HLL_PLM_MHD(Real **prim, Real **priml, Real **primr,
-		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-		char direc, int jj, int kk);
-int LLF_PLM_MHD(Real **prim, Real **priml, Real **primr,
-		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-		char direc, int jj, int kk);
-int HLL_PPM_MHD(Real **prim, Real **priml, Real **primr,
-		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-		char direc, int jj, int kk);
-int HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr,
-		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-		char direc, int jj, int kk);
-int HLLD_PLM_MHD(Real **prim, Real **priml, Real **primr,
-		Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-		char direc, int jj, int kk);
-int LLF_Zero_MHD(Real **prim, Real **priml, Real **primr,
-                 Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-                 char direc, int ij, int ik);
+Eint HLL_PLM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+		char direc, Eint jj, Eint kk);
+Eint LLF_PLM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+		char direc, Eint jj, Eint kk);
+Eint HLL_PPM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+		char direc, Eint jj, Eint kk);
+Eint HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+		char direc, Eint jj, Eint kk);
+Eint HLLD_PLM_MHD(Real **prim, Real **priml, Real **primr,
+		Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+		char direc, Eint jj, Eint kk);
+Eint LLF_Zero_MHD(Real **prim, Real **priml, Real **primr,
+                 Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+                 char direc, Eint ij, Eint ik);
 double ReturnWallTime();
 
-int MHDLine(Real **Prim, Real **priml, Real **primr,
-	    Real **species, Real **colors, Real **FluxLine, int ActiveSize,
-	    Real dtdx, char direc, int jj, int kk, int fallback)
+Eint MHDLine(Real **Prim, Real **priml, Real **primr,
+	    Real **species, Real **colors, Real **FluxLine, Eint ActiveSize,
+	    Real dtdx, char direc, Eint jj, Eint kk, Eint fallback)
 {
 
   if (fallback > 0) {

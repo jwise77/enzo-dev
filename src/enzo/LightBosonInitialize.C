@@ -29,7 +29,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
  
-int LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			  TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -44,12 +44,12 @@ int LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int ret;
+  Eint ret;
  
   /* set default parameters */
  
   FLOAT LightBosonCenter = 0.5;     //
-  int LightBosonProblemType = 1;    
+  Eint LightBosonProblemType = 1;    
   
   /* read input from file */
  

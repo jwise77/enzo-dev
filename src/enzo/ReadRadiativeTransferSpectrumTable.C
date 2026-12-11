@@ -28,13 +28,13 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
-int ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, 
+Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, 
 				       Real aUnits, Real DensityUnits, Real TimeUnits)
 {
 
   FILE *fptr;
   char line[MAX_LINE_LENGTH];
-  int i, nbins;
+  Eint i, nbins;
 
   // open the file
 

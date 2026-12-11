@@ -23,7 +23,7 @@
 
 /* function prototypes */
 
-void my_exit(int status);
+void my_exit(Eint status);
 
 void StochasticForcing::CommunicationBroadcastFlags(void)
 {
@@ -37,8 +37,8 @@ void StochasticForcing::CommunicationBroadcastFlags(void)
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
-  MPI_Arg stat;
+  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  int stat;
 
   stat = MPI_Bcast(mask, NumModes, DataTypeInt, ROOT_PROCESSOR, MPI_COMM_WORLD);
     if( stat != MPI_SUCCESS ){my_exit(EXIT_FAILURE);}

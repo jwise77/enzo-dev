@@ -25,7 +25,7 @@
 #include "GridList.h"
 #include "Grid.h"
 
-int grid::InitializeTemperatureFieldForComptonHeating() 
+Eint grid::InitializeTemperatureFieldForComptonHeating() 
 {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -33,10 +33,10 @@ int grid::InitializeTemperatureFieldForComptonHeating()
   if (RadiationXRayComptonHeating == FALSE)
     return SUCCESS;
 
-  int TemperatureField, size = 1;
+  Eint TemperatureField, size = 1;
   Real *temperature;
 
-  for (int dim=0; dim<GridRank; dim++) size *= GridDimension[dim];
+  for (Eint dim=0; dim<GridRank; dim++) size *= GridDimension[dim];
   temperature = new Real[size];
   
   if (this->ComputeTemperatureField(temperature) == FAIL) {
@@ -47,7 +47,7 @@ int grid::InitializeTemperatureFieldForComptonHeating()
   TemperatureField = this->GetTemperatureFieldNumberForComptonHeating();
   
   BaryonField[TemperatureField] = new Real[size];
-  for (int i = 0; i < size; i++)
+  for (Eint i = 0; i < size; i++)
     BaryonField[TemperatureField][i] = temperature[i];
 
   delete [] temperature;
@@ -56,7 +56,7 @@ int grid::InitializeTemperatureFieldForComptonHeating()
 }
 
 
-int grid::FinalizeTemperatureFieldForComptonHeating() 
+Eint grid::FinalizeTemperatureFieldForComptonHeating() 
 {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -64,7 +64,7 @@ int grid::FinalizeTemperatureFieldForComptonHeating()
   if (RadiationXRayComptonHeating == FALSE)
     return SUCCESS;
 
-  int TemperatureField;
+  Eint TemperatureField;
   TemperatureField = this->GetTemperatureFieldNumberForComptonHeating();
 
   if (BaryonField[TemperatureField] != NULL) {
@@ -76,7 +76,7 @@ int grid::FinalizeTemperatureFieldForComptonHeating()
 }
 
 
-int grid::GetTemperatureFieldNumberForComptonHeating()
+Eint grid::GetTemperatureFieldNumberForComptonHeating()
 {
   return NumberOfBaryonFields+1;
 }

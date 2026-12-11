@@ -28,24 +28,24 @@
 #include "PhotonCommunication.h"
 
 #ifdef USE_MPI
-int CommunicationBufferedSendCancel(int Tag);
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
-int CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
+Eint CommunicationBufferedSendCancel(Eint Tag);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
+Eint CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
 				 Eint32 nrequests, Eint32 index, Eint32 &max_index);
-int KeepTransportingSend(int keep_transporting);
-int KeepTransportingCheck(char* &kt_global, int &keep_transporting);
-int InitializePhotonMessages(void);
+Eint KeepTransportingSend(Eint keep_transporting);
+Eint KeepTransportingCheck(char* &kt_global, Eint &keep_transporting);
+Eint InitializePhotonMessages(void);
 static Eint32 PH_ListOfIndices[MAX_PH_RECEIVE_BUFFERS];
 static MPI_Status PH_ListOfStatuses[MAX_PH_RECEIVE_BUFFERS];
 #endif /* USE_MPI */
 
 /******************************************************************/
 
-int InitializePhotonCommunication(void)
+Eint InitializePhotonCommunication(void)
 {
 #ifdef USE_MPI
-  int i;
+  Eint i;
 
   /* Receive any orphaned messages from the last RT call, so they
      don't interfere with this cycle. */
@@ -80,10 +80,10 @@ int InitializePhotonCommunication(void)
 }
 
 /**********************************************************************/
-int InitializePhotonMessages(void)
+Eint InitializePhotonMessages(void)
 {
 #ifdef USE_MPI
-  int proc;
+  Eint proc;
   PhotonMessageIndex = 0;
   PhotonMessageMaxIndex = 0;
   for (proc = 0; proc < NumberOfProcessors; proc++)
@@ -99,10 +99,10 @@ int InitializePhotonMessages(void)
 }
 /**********************************************************************/
 
-int KeepTransportingInitialize(char* &kt_global, bool initial_call)
+Eint KeepTransportingInitialize(char* &kt_global, bool initial_call)
 {
 #ifdef USE_MPI
-  int proc;
+  Eint proc;
   kt_global = new char[NumberOfProcessors];
   for (proc = 0; proc < NumberOfProcessors; proc++)
     kt_global[proc] = 1;
@@ -132,7 +132,7 @@ int KeepTransportingInitialize(char* &kt_global, bool initial_call)
   return SUCCESS;
 }
 
-int KeepTransportingFinalize(char* &kt_global, int keep_transporting)
+Eint KeepTransportingFinalize(char* &kt_global, Eint keep_transporting)
 {
 #ifdef USE_MPI
   /* Send a halt message to all other processes to ensure that they
@@ -151,10 +151,10 @@ int KeepTransportingFinalize(char* &kt_global, int keep_transporting)
   return SUCCESS;
 }
 
-int FinalizePhotonCommunication(void)
+Eint FinalizePhotonCommunication(void)
 {
 #ifdef USE_MPI
-  int i;
+  Eint i;
 
   /* If there are any leftover MPI_Irecv calls from the photon
      "nPhoton" and keep_transporting calls, cancel them. */
@@ -197,7 +197,7 @@ int FinalizePhotonCommunication(void)
 
 /**********************************************************************/
 
-int CommunicationNumberOfPhotonSends(int *nPhoton, int size)
+Eint CommunicationNumberOfPhotonSends(Eint *nPhoton, Eint size)
 {
 #ifdef USE_MPI
 
@@ -227,9 +227,9 @@ int CommunicationNumberOfPhotonSends(int *nPhoton, int size)
 /**********************************************************************/
 
 #ifdef USE_MPI
-int PostPhotonReceives(Eint32 index, Eint32 proc, int size, MPI_Datatype type)
+Eint PostPhotonReceives(Eint32 index, Eint32 proc, Eint size, MPI_Datatype type)
 {
-  int i;
+  Eint i;
   Eint32 NumberOfMessages;
   GroupPhotonList *ReceiveBuffer;
   
@@ -269,14 +269,14 @@ int PostPhotonReceives(Eint32 index, Eint32 proc, int size, MPI_Datatype type)
 
 /**********************************************************************/
 #ifdef USE_MPI
-int CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
+Eint CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
 				 Eint32 nrequests, Eint32 index,
 				 Eint32 &max_index)
 {
-  int i, count;
+  Eint i, count;
   bool FoundOpenRequest = false;
 
-  max_index = max(max_index, index);
+  max_index = enzo::max(max_index, index);
   i = (last_free != NO_HINT) ? last_free : 0;
   i = i % nrequests;
   count = 0;
@@ -292,19 +292,19 @@ int CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
     }
   } // ENDWHILE
 
-  max_index = max(max_index, i);
+  max_index = enzo::max(max_index, i);
   return i;
 }
 #endif /* USE_MPI */
 /**********************************************************************/
 
 #ifdef USE_MPI
-int InitializePhotonReceive(int max_size, bool local_transport,
+Eint InitializePhotonReceive(Eint max_size, bool local_transport,
 			    MPI_Datatype MPI_PhotonType)
 {
 
   Eint32 NumberOfReceives;
-  int i, index, RecvProc;
+  Eint i, index, RecvProc;
 
   /* Receive MPI messages that contain how many messages with the
      actual photon data that we'll be receiving from each process. */
@@ -365,10 +365,10 @@ int InitializePhotonReceive(int max_size, bool local_transport,
 #endif
 
 /************************************************************************/
-int KeepTransportingSend(int keep_transporting)
+Eint KeepTransportingSend(Eint keep_transporting)
 {
 #ifdef USE_MPI
-  int proc;
+  Eint proc;
   char value = keep_transporting;
   for (proc = 0; proc < NumberOfProcessors; proc++)
     if (proc != MyProcessorNumber) {
@@ -383,14 +383,14 @@ int KeepTransportingSend(int keep_transporting)
 }
 
 /************************************************************************/
-int KeepTransportingCheck(char* &kt_global, int &keep_transporting)
+Eint KeepTransportingCheck(char* &kt_global, Eint &keep_transporting)
 {
 #ifdef USE_MPI
-  int i, index, RecvProc;
+  Eint i, index, RecvProc;
   char value = keep_transporting;
   char received = RECV_DATA;
   bool PingRequired, AcceptMessage;
-  MPI_Arg proc, NumberOfReceives, MessageReceived;
+  int proc, NumberOfReceives, MessageReceived;
 
 //  if (DEBUG)
 //    printf("P%" ISYM": keep_transporting(before) = %" ISYM", KTMaxIndex = %" ISYM"\n", 
@@ -402,7 +402,7 @@ int KeepTransportingCheck(char* &kt_global, int &keep_transporting)
   if (DEBUG && NumberOfReceives > 0)
     enzo::print("P{}: Received {} KT messages, Index/MaxIndex = {}/{}.\n", MyProcessorNumber, NumberOfReceives, KeepTransMessageIndex, KeepTransMessageMaxIndex);
 
-  int second_recv, next_kt;
+  Eint second_recv, next_kt;
   for (i = 0; i < NumberOfReceives; i++) {
     AcceptMessage = true;
     index = PH_ListOfIndices[i];
@@ -492,9 +492,9 @@ int KeepTransportingCheck(char* &kt_global, int &keep_transporting)
 
   for (proc = 0; proc < NumberOfProcessors; proc++) {
     if (kt_global[proc] == SENT_DATA) 
-      keep_transporting = max(keep_transporting, 1);
+      keep_transporting = enzo::max(keep_transporting, 1);
     else
-      keep_transporting = max(keep_transporting, kt_global[proc]);
+      keep_transporting = enzo::max(keep_transporting, kt_global[proc]);
   }
 
   // Only exit if we're finished with all of our local work.

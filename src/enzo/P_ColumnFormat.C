@@ -3,16 +3,16 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
  
-void pcol(FLOAT *x, int n, int m, FILE *log_fptr)
+void pcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr)
 {
  
-int nrow,mrow;
-int i,j;
+Eint nrow,mrow;
+Eint i,j;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
 if (io_log)
@@ -28,7 +28,7 @@ if (io_log)
  
   for(j=0;j<n;j=j+m)
   {
-    for(i=j;i<min(j+m,n);i++)
+    for(i=j;i<enzo::min(j+m,n);i++)
     {
 #ifdef CONFIG_PFLOAT_16
       enzo::print(log_fptr, "{:12.4e}", x[i]);

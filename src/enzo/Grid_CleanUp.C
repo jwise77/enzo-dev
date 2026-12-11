@@ -28,7 +28,7 @@
 void grid::CleanUp()
 {
  
-  int i;
+  Eint i;
  
   for (i = 0; i < MAX_DIMENSION; i++) {
     delete [] ParticleAcceleration[i];

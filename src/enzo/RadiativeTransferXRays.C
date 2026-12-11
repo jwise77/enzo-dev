@@ -27,10 +27,10 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int grid::RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPXray, int cellindex, 
-				 int species, FLOAT ddr, Real tau,  FLOAT geo_correction,
+Eint grid::RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPXray, Eint cellindex, 
+				 Eint species, FLOAT ddr, Real tau,  FLOAT geo_correction,
 				 FLOAT photonrate, FLOAT *excessrate, Real *ion2_factor,
-				 Real heat_factor, const int *kphNum, int gammaNum)
+				 Real heat_factor, const Eint *kphNum, Eint gammaNum)
 {  
   Real dP1 = 0.0;
 	
@@ -38,9 +38,9 @@ int grid::RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPXray, int cel
   if (tau > 2.e1) 
     dPXray[species] = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
   else if (tau > 1.e-4) 
-    dPXray[species] = min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
+    dPXray[species] = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else
-    dPXray[species] = min((*PP)->Photons*tau, (*PP)->Photons);
+    dPXray[species] = enzo::min((*PP)->Photons*tau, (*PP)->Photons);
   
   dP1 = dPXray[species] * geo_correction;
 
@@ -59,10 +59,10 @@ int grid::RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPXray, int cel
 
 #define COMPTON 3
 
-int grid::RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPXray, int cellindex, 
+Eint grid::RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPXray, Eint cellindex, 
 					  Real LengthUnits, FLOAT photonrate, 
-					  int TemperatureField, FLOAT ddr, double dN, 
-					  Real geo_correction, int gammaNum)
+					  Eint TemperatureField, FLOAT ddr, double dN, 
+					  Real geo_correction, Eint gammaNum)
 {
   FLOAT xE = 0.0, ratioE = 0.0, dP1 = 0.0, xray_sigma = 0.0;
   FLOAT excess_heating = 0.0;
@@ -83,9 +83,9 @@ int grid::RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPXray
   if (tau > 2.e1) 
     dPXray[COMPTON] = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
   else if (tau > 1.e-4) 
-    dPXray[COMPTON] = min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
+    dPXray[COMPTON] = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else
-    dPXray[COMPTON] = min((*PP)->Photons*tau, (*PP)->Photons);
+    dPXray[COMPTON] = enzo::min((*PP)->Photons*tau, (*PP)->Photons);
   dP1 = dPXray[COMPTON] * geo_correction;
 
   // the heating rate by energy transfer during Compton scattering

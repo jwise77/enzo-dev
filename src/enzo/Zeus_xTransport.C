@@ -31,29 +31,29 @@ c     w       - z-velocity field
 
 #define IDX(a,b,c) (( (c)*jn + (b) )*in + (a))
 
-int vanlr1_zc(Real *q, int idim, int jdim, int kdim, int is, int ie, 
-	      int j, int k, Real dx[], Real dt, Real u[], Real qstar[]);
-int vanlr1_fc(Real *q, int idim, int jdim, int kdim, int is, int ie, 
-	      int j, int k, Real dx[], Real dt, Real u[], Real qstar[]);
+Eint vanlr1_zc(Real *q, Eint idim, Eint jdim, Eint kdim, Eint is, Eint ie, 
+	      Eint j, Eint k, Real dx[], Real dt, Real u[], Real qstar[]);
+Eint vanlr1_fc(Real *q, Eint idim, Eint jdim, Eint kdim, Eint is, Eint ie, 
+	      Eint j, Eint k, Real dx[], Real dt, Real u[], Real qstar[]);
 
 
-int Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
-		    int in, int jn, int kn, int rank,
-		    int is, int ie, int js, int je, int ks, int ke,
-		    Real dt, Real dx[], Real *f1, int bottom,
-		    int nsubgrids, long_int GridGlobalStart[],
-		    fluxes *SubgridFluxes[], int DensNum, int TENum, 
-		    int Vel1Num, int Vel2Num, int Vel3Num, Real *BaryonField[],
-		    int ncolor, int colnum[])
+Eint Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
+		    Eint in, Eint jn, Eint kn, Eint rank,
+		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
+		    Real dt, Real dx[], Real *f1, Eint bottom,
+		    Eint nsubgrids, long_int GridGlobalStart[],
+		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
+		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
+		    Eint ncolor, Eint colnum[])
 		    
 {
   /*  Parameters */
 
-  int ijk = MAX_ANY_SINGLE_DIRECTION;
+  Eint ijk = MAX_ANY_SINGLE_DIRECTION;
 
   /* Locals */
 
-  int i, j, k, jm1, km1, i1, i2, n, idim, jdim, dim, offset, ic,
+  Eint i, j, k, jm1, km1, i1, i2, n, idim, jdim, dim, offset, ic,
       fistart, fjstart, fiend, fjend, lface, rface;
   Real dnew, f2[ijk], f3[ijk], f4[ijk], f5[ijk], dstar[ijk], estar[ijk], ustar[ijk], vstar[ijk], wstar[ijk], uavgi[ijk], uavgj[ijk], uavgk[ijk], ueff[ijk];
   Real *colstar[MAX_COLOR];
@@ -100,8 +100,8 @@ int Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w,
 
   for (k = kn-1; k >= 0; k--) {
     for (j = jn-1; j >= 0; j--) {
-      jm1 = max(j-1, 0);
-      km1 = max(k-1, 0);
+      jm1 = enzo::max(j-1, 0);
+      km1 = enzo::max(k-1, 0);
 
       for (i = 0; i < in; i++)
 	ueff[i] = u[IDX(i,j,k)];
@@ -259,8 +259,8 @@ int Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w,
   if (rank > 1) {
     for (k = 0; k < kn; k++) {
       for (j = 0; j < jn; j++) {
-	jm1 = max(j-1, 0);
-	km1 = max(k-1, 0);
+	jm1 = enzo::max(j-1, 0);
+	km1 = enzo::max(k-1, 0);
 	for (i = is-1; i <= ie+1; i++) {
 	  v[IDX(i,j,k)] = v[IDX(i,j,k)]/(0.5*(d[IDX(i,j,k)] + d[IDX(i,jm1,k)]));
 	  w[IDX(i,j,k)] = w[IDX(i,j,k)]/(0.5*(d[IDX(i,j,k)] + d[IDX(i,j,km1)]));

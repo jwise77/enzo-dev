@@ -41,62 +41,62 @@
 /* function prototypes */
  
 void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid,
-	      int level);
-int FindSubgrids(HierarchyEntry *Grid, int level, int &TotalFlaggedCells,
-		 int &FlaggedGrids);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
-int ReportMemoryUsage(const char *header = NULL);
-int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
-				     int level, bool AllLocal);
-int DepositActiveParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
-                                           int level, int TopGridDims[]);
-int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int grids,
-			    int ShareParticles = TRUE); 
-int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
-				  int NumberOfGrids, int MoveParticles = TRUE);
-int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
-			    int NumberOfGrids, int MoveParticles = TRUE);
-int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
-					  TopGridData *MetaData, int level);
-int DetermineSubgridSizeExtrema(long_int NumberOfCells, int level, int MaximumStaticSubgridLevel);
-int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids,
-				   int TopGridDims[]);
-int CommunicationTransferStars(grid *GridPointer[], int NumberOfGrids,
-			       int TopGridDims[]);
-int CommunicationTransferActiveParticles(grid *GridPointer[], int NumberOfGrids,
-                                         int TopGridDims[]);
-int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
+	      Eint level);
+Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells,
+		 Eint &FlaggedGrids);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint ReportMemoryUsage(const char *header = NULL);
+Eint DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
+				     Eint level, bool AllLocal);
+Eint DepositActiveParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
+                                           Eint level, Eint TopGridDims[]);
+Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint grids,
+			    Eint ShareParticles = TRUE); 
+Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[],
+				  Eint NumberOfGrids, Eint MoveParticles = TRUE);
+Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
+			    Eint NumberOfGrids, Eint MoveParticles = TRUE);
+Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
+					  TopGridData *MetaData, Eint level);
+Eint DetermineSubgridSizeExtrema(long_int NumberOfCells, Eint level, Eint MaximumStaticSubgridLevel);
+Eint CommunicationTransferParticles(grid *GridPointer[], Eint NumberOfGrids,
+				   Eint TopGridDims[]);
+Eint CommunicationTransferStars(grid *GridPointer[], Eint NumberOfGrids,
+			       Eint TopGridDims[]);
+Eint CommunicationTransferActiveParticles(grid *GridPointer[], Eint NumberOfGrids,
+                                         Eint TopGridDims[]);
+Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level,
 				  bool ParticlesAreLocal,
 				  bool SyncNumberOfParticles, 
-				  bool MoveStars, int CollectMode);
-int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
-				       int NumberOfGrids);
-int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank,
-				 int TopGridDims[]);
-int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
-int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, 
+				  bool MoveStars, Eint CollectMode);
+Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
+				       Eint NumberOfGrids);
+Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
+				 Eint TopGridDims[]);
+Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, 
 			  TopGridData *MetaData,
 			  ChainingMeshStructure ChainingMesh);
 #ifdef TRANSFER
-int SetSubgridMarker(TopGridData &MetaData, 
-		     LevelHierarchyEntry *LevelArray[], int level,
-		     int UpdateReplicatedGridsOnly);
+Eint SetSubgridMarker(TopGridData &MetaData, 
+		     LevelHierarchyEntry *LevelArray[], Eint level,
+		     Eint UpdateReplicatedGridsOnly);
 #endif
 double ReturnWallTime(void);
 
-void fpcol(Eflt64 *x, int n, int m, FILE *log_fptr);
+void fpcol(Eflt64 *x, Eint n, Eint m, FILE *log_fptr);
 bool _first = true;
 static double RHperf[16];
 
-int MustCollectParticlesToLevelZero = FALSE;  // Set only in NestedCosmologySimulationInitialize
+Eint MustCollectParticlesToLevelZero = FALSE;  // Set only in NestedCosmologySimulationInitialize
 
 #define NO_RH_PERF
 
 
 /* RebuildHierarchy function */
  
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level)
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level)
 {
 
   if (LevelSubCycleCount[level] % RebuildHierarchyCycleSkip[level]) {
@@ -108,7 +108,7 @@ int RebuildHierarchy(TopGridData *MetaData,
       return SUCCESS;
     }
     else {
-      for (int i = level;i <= MaximumRefinementLevel;i++) {
+      for (Eint i = level;i <= MaximumRefinementLevel;i++) {
         dtRebuildHierarchy[i] = -1.0;
         TimeSinceRebuildHierarchy[i] = 0.0;
       }
@@ -119,7 +119,7 @@ int RebuildHierarchy(TopGridData *MetaData,
  
   /* declarations */
 
-  int dbx = 0;
+  Eint dbx = 0;
  
   LCAPERF_START("RebuildHierarchy");
   TIMER_START("RebuildHierarchy");
@@ -130,8 +130,8 @@ int RebuildHierarchy(TopGridData *MetaData,
   bool ParticlesAreLocal, SyncNumberOfParticles = true;
   bool MoveStars = true;
   long_int ncells;
-  int i, j, k, grids, grids2, subgrids, MoveParticles;
-  int TotalFlaggedCells, FlaggedGrids;
+  Eint i, j, k, grids, grids2, subgrids, MoveParticles;
+  Eint TotalFlaggedCells, FlaggedGrids;
   LevelHierarchyEntry *Temp;
   HierarchyEntry *GridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
  
@@ -177,9 +177,9 @@ int RebuildHierarchy(TopGridData *MetaData,
      particles on each grid, so we'll collect the particles at the
      finest static subgrid level, which we find here. */
 
-  int MaximumStaticSubgridLevel = -1;
+  Eint MaximumStaticSubgridLevel = -1;
   for (i = 0; i < MAX_STATIC_REGIONS; i++)
-    MaximumStaticSubgridLevel = max(MaximumStaticSubgridLevel,
+    MaximumStaticSubgridLevel = enzo::max(MaximumStaticSubgridLevel,
 				    StaticRefineRegionLevel[i]);
   if (MustCollectParticlesToLevelZero == TRUE) {
     MaximumStaticSubgridLevel = -1;  // Force particle collection to level 0 on first call.
@@ -310,7 +310,7 @@ int RebuildHierarchy(TopGridData *MetaData,
   */
 
   if (MoveParticlesBetweenSiblings && 
-      level > max(MaximumStaticSubgridLevel,0))
+      level > enzo::max(MaximumStaticSubgridLevel,0))
     CommunicationTransferSubgridParticles(LevelArray, MetaData, level);
 
 

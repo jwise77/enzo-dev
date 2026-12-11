@@ -41,10 +41,10 @@
 
 /************************************************************************/
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int SysMkdir (const char *startDir, const char *directory);
 
 /************************************************************************/
@@ -95,7 +95,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   // Sometimes MassUnits is infinite (in cgs) when using single
   // precision, so calculate it in double precision.
 
-  int TopGridDims3 = MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * 
+  Eint TopGridDims3 = MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * 
     MetaData->TopGridDims[2];
 
   MassUnits = (double) DensityUnits * pow(LengthUnits, 3.0) /
@@ -110,7 +110,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   // simulations.
 
   Real StaticRegionCellWidth[MAX_STATIC_REGIONS+1];
-  int i, level, FinestStaticLevel = 0;
+  Eint i, level, FinestStaticLevel = 0;
   LevelHierarchyEntry *Temp;
   
   D.NumPart = 0;
@@ -120,7 +120,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   // Search for the finest nested static grid
   for (i = 0; i < MAX_STATIC_REGIONS; i++)
-    FinestStaticLevel = max(StaticRefineRegionLevel[i]+1, FinestStaticLevel);
+    FinestStaticLevel = enzo::max(StaticRefineRegionLevel[i]+1, FinestStaticLevel);
 
   D.SearchRadius = D.LinkLength * D.BoxSize / pow(TopGridDims3, 1.0/3) / 
     pow(RefineBy, FinestStaticLevel);
@@ -148,12 +148,12 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   /****************** MOVE PARTICLES TO P-GROUPFINDER ******************/
 
   bool inside;
-  int dim, j, proc, slab, region;
-  int Index, NumberOfLocalParticles, ptype_size;
+  Eint dim, j, proc, slab, region;
+  Eint Index, NumberOfLocalParticles, ptype_size;
   double sr;
   FOF_particle_data *Plocal;
   PINT *Nslab_local, *NtoLeft_local, *NtoRight_local;
-  MPI_Arg *MPI_Nslab_local, *MPI_Nslab_recv, *MPI_disp_local, *MPI_disp_recv;
+  int *MPI_Nslab_local, *MPI_Nslab_recv, *MPI_disp_local, *MPI_disp_recv;
 
   ptype_size = sizeof(FOF_particle_data);
 
@@ -298,17 +298,17 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     tree and find the halos
     *******************************************************************/
 
-    int TotalLocal, TotalRecv;
+    Eint TotalLocal, TotalRecv;
     PINT *disp_local, *disp_recv, *Nslab_recv;
 
     disp_local = new PINT[NumberOfProcessors];
     disp_recv  = new PINT[NumberOfProcessors];
     Nslab_recv = new PINT[NumberOfProcessors];
 
-    MPI_disp_local = new MPI_Arg[NumberOfProcessors];
-    MPI_disp_recv  = new MPI_Arg[NumberOfProcessors];
-    MPI_Nslab_local = new MPI_Arg[NumberOfProcessors];
-    MPI_Nslab_recv = new MPI_Arg[NumberOfProcessors];
+    MPI_disp_local = new int[NumberOfProcessors];
+    MPI_disp_recv  = new int[NumberOfProcessors];
+    MPI_Nslab_local = new int[NumberOfProcessors];
+    MPI_Nslab_recv = new int[NumberOfProcessors];
 
     allocate_memory(D);
     TotalLocal = 0;

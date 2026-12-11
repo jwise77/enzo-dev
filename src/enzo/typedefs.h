@@ -21,33 +21,17 @@
 
 /* These are the different types of baryon fields. */
 
-#ifdef SMALL_INTS
-typedef int field_type;
-typedef int boundary_type;
-typedef int gravity_boundary_type;
-typedef int interpolation_type;
-typedef int hydro_method;
-typedef int star_type;
-typedef int enum_type;
-typedef int staggering;
-typedef int fieldtype;
-typedef int mhd_ct_method;
-typedef int forcing_type;
-#endif
-
-#ifdef LARGE_INTS
-typedef long_int field_type;
-typedef long_int boundary_type;
-typedef long_int gravity_boundary_type;
-typedef long_int interpolation_type;
-typedef long_int hydro_method;
-typedef long_int star_type;
-typedef long_int enum_type;
-typedef long_int staggering;
-typedef long_int fieldtype;
-typedef int mhd_ct_method;
-typedef long_int forcing_type;
-#endif
+using field_type = Eint;
+using boundary_type = Eint;
+using gravity_boundary_type = Eint;
+using interpolation_type = Eint;
+using hydro_method = Eint;
+using star_type = Eint;
+using enum_type = Eint;
+using staggering = Eint;
+using fieldtype = Eint;
+using mhd_ct_method = Eint;
+using forcing_type = Eint;
 
 const field_type 
   Density         = 0,
@@ -338,27 +322,27 @@ struct particle_data {
   Real mass;
   Real attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
   PINT  id;
-  int   type;
-  int   grid;
-  int   proc;
+  Eint   type;
+  Eint   grid;
+  Eint   proc;
 };
 
 #include "StarBuffer.h"
 struct star_data {
   StarBuffer data;
-  int grid;
-  int proc;
+  Eint grid;
+  Eint proc;
 };
 
 struct hilbert_data {
   double hkey;
-  int grid_num;
+  Eint grid_num;
 };
 
 // Used in DepositParticleMassFlaggingField.C
 struct two_int {
-  int grid;
-  int proc;
+  Eint grid;
+  Eint proc;
 };
 
 #endif

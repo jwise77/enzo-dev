@@ -26,7 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
+Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
 				      boundary_type RightFaceBoundaryCondition[])
 {
 
@@ -37,9 +37,9 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
 
   /* declarations */
 
-  int   i, j, k, dim, field, GhostZones = NumberOfGhostZones;
+  Eint   i, j, k, dim, field, GhostZones = NumberOfGhostZones;
   Real *index, Sign;
-  int GridLeftOffset[MAX_DIMENSION], GridRightOffset[MAX_DIMENSION];
+  Eint GridLeftOffset[MAX_DIMENSION], GridRightOffset[MAX_DIMENSION];
 
 
   /*

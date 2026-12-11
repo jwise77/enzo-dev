@@ -21,7 +21,7 @@
 
 // function prototypes
 
-void fcol(FLOAT *x, int n, int m, FILE *log_fptr);
+void fcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
 
 // HDF5 function prototypes
 
@@ -30,8 +30,8 @@ void fcol(FLOAT *x, int n, int m, FILE *log_fptr);
 
 
 
-int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Npart,
-               int GridRank, int Starts[3], int Ends[3], int Tops[3])
+Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Eint Npart,
+               Eint GridRank, Eint Starts[3], Eint Ends[3], Eint Tops[3])
 {
 
 
@@ -43,7 +43,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
   hsize_t     out_dims[3];
   hsize_t     dimm;
   hsize_t     slab_dims[4];
-  int         slab_rank;
+  Eint         slab_rank;
   hsize_t     mem_stride, mem_count;
   hsize_t     file_stride[4], file_count[4];
   hsize_t     attr_count;
@@ -53,26 +53,26 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
 
   herr_t      h5_status;
 
-  int         dim;
+  Eint         dim;
 
-  int         component_rank_attr;
-  int         component_size_attr;
-  int         field_rank_attr;
-  int         field_dims_attr[3];
+  Eint         component_rank_attr;
+  Eint         component_size_attr;
+  Eint         field_rank_attr;
+  Eint         field_dims_attr[3];
 
   FILE        *dumpfile = NULL;
   FILE        *log = NULL;
 
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
 
 #ifdef DUMP_OK
-  int         dump_ok = 1;
+  Eint         dump_ok = 1;
 #else
-  int         dump_ok = 0;
+  Eint         dump_ok = 0;
 #endif
 
   if (dump_ok) dumpfile = fopen("DumpWF","a");
@@ -117,7 +117,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
 
   for ( dim = 0; dim < slab_rank; dim++ )
   {
-    if (io_log) enzo::print(log, "    {}:  {}\n", dim, (int) slab_dims[dim]);
+    if (io_log) enzo::print(log, "    {}:  {}\n", dim, (Eint) slab_dims[dim]);
   }
 
   dimm = 1;
@@ -127,9 +127,9 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
     dimm = dimm * Dims[dim];
   }
 
-  if (io_log) enzo::print(log, "  Grid Elements {}\n", (int) dimm);
+  if (io_log) enzo::print(log, "  Grid Elements {}\n", (Eint) dimm);
 
-  if (dump_ok) fcol(Field, (int) dimm, 8, dumpfile);
+  if (dump_ok) fcol(Field, (Eint) dimm, 8, dumpfile);
 
   component_rank_attr = Npart;
   component_size_attr = dimm;
@@ -170,7 +170,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
 
   */
 
-  int ll = sizeof(Eint);
+  Eint ll = sizeof(Eint);
  
   switch(ll)
   {
@@ -188,7 +188,7 @@ int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Np
       int_file_type_id = HDF5_FILE_I8;
   }
  
-  int ii = sizeof(FLOAT);
+  Eint ii = sizeof(FLOAT);
   
   switch(ii)
   {

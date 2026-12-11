@@ -23,14 +23,14 @@
 #include "Hierarchy.h"
  
  
-int grid::CollectParticles(int GridNum, int* &NumberToMove, 
-			   int &StartIndex, int &EndIndex, 
-			   particle_data *&List, int CopyDirection)
+Eint grid::CollectParticles(Eint GridNum, Eint* &NumberToMove, 
+			   Eint &StartIndex, Eint &EndIndex, 
+			   particle_data *&List, Eint CopyDirection)
 {
  
   /* Declarations. */
 
-  int i, j, dim, n1;
+  Eint i, j, dim, n1;
 
   /* ----------------------------------------------------------------- */
   /* Copy particle out of grid. */
@@ -88,8 +88,8 @@ int grid::CollectParticles(int GridNum, int* &NumberToMove,
 
     /* Count up total number. */
  
-    int TotalNumberOfParticles;
-    int NumberOfNewParticles = EndIndex - StartIndex;
+    Eint TotalNumberOfParticles;
+    Eint NumberOfNewParticles = EndIndex - StartIndex;
 
     TotalNumberOfParticles = NumberOfParticles + NumberOfNewParticles;
 //    for (i = 0; i < NumberOfParticles; i++)
@@ -101,14 +101,14 @@ int grid::CollectParticles(int GridNum, int* &NumberToMove,
     FLOAT *Position[MAX_DIMENSION] = {NULL};
     Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
           *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
-    int *Type = NULL;
+    Eint *Type = NULL;
     PINT *Number = NULL;
  
     if (TotalNumberOfParticles > 0) {
 
       Mass = new Real[TotalNumberOfParticles];
       Number = new PINT[TotalNumberOfParticles];
-      Type = new int[TotalNumberOfParticles];
+      Type = new Eint[TotalNumberOfParticles];
       for (dim = 0; dim < GridRank; dim++) {
 	Position[dim] = new FLOAT[TotalNumberOfParticles];
 	Velocity[dim] = new Real[TotalNumberOfParticles];
@@ -122,7 +122,7 @@ int grid::CollectParticles(int GridNum, int* &NumberToMove,
  
       /* Copy this grid's particles to the new space. */
 
-      int n;
+      Eint n;
 
       for (i = 0; i < NumberOfParticles; i++) {
 	Mass[i] = ParticleMass[i];

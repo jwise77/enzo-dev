@@ -27,17 +27,17 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // function prototypes
  
-void fcol(Real *x, int n, int m, FILE *log_fptr);
-void ReadAttribute(hid_t dset_id, int *Attribute, const char *AttributeName, FILE *log_fptr, int io_log);
+void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
+void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr, Eint io_log);
  
  
-int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
-                  int EndIndex[], int BufferOffset[], Real *buffer,
-                  inits_type **tempbuffer, int Part, int Npart)
+Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
+                  Eint EndIndex[], Eint BufferOffset[], Real *buffer,
+                  inits_type **tempbuffer, Eint Part, Eint Npart)
 {
  
   hid_t       file_id, dset_id;
@@ -46,7 +46,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
  
   hsize_t     xfer_size;
   hsize_t     Slab_Dims[4];
-  int         Slab_Rank;
+  Eint         Slab_Rank;
   hsize_t     mem_stride, mem_count, mem_block;
   hsize_t file_stride[4], file_count[4];
   hsize_t     slab_stride[4], slab_count[4], slab_block[4];
@@ -58,22 +58,22 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
   herr_t      h5_status;
   herr_t      h5_error = -1;
  
-  int component_rank_attr;
-  int component_size_attr;
-  int field_rank_attr;
-  int field_dims_attr[3];
+  Eint component_rank_attr;
+  Eint component_size_attr;
+  Eint field_rank_attr;
+  Eint field_dims_attr[3];
  
-  int dim, i, j, k;
+  Eint dim, i, j, k;
  
-  int TempInt;
-  int TempIntArray[MAX_DIMENSION];
+  Eint TempInt;
+  Eint TempIntArray[MAX_DIMENSION];
  
   FILE *log_fptr = NULL;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
 
   /* If requested, open IO log for each processor. */
@@ -101,7 +101,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
  
 // This routine reads only data from Inits: inits_type is 32- or 64-bit
  
-  int ii = sizeof(inits_type);
+  Eint ii = sizeof(inits_type);
  
   if (io_log) enzo::print(log_fptr, "RHDF size of inits_type is {}\n", ii);
  
@@ -157,7 +157,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
   ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
   if (io_log)
     for (dim = 0; dim < field_rank_attr; dim++)
-      enzo::print(log_fptr, "DIMS {}:  {}\n", dim, (int) field_dims_attr[dim]);
+      enzo::print(log_fptr, "DIMS {}:  {}\n", dim, (Eint) field_dims_attr[dim]);
  
   // Compute number of elements
  
@@ -165,7 +165,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
   for ( dim = 0; dim < field_rank_attr; dim++ )
     xfer_size = xfer_size * field_dims_attr[dim];
  
-  if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (int) xfer_size);
+  if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (Eint) xfer_size);
  
   // Size of ENTIRE array for non-parallel IO
  
@@ -181,9 +181,9 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
   for ( dim = 1; dim < Slab_Rank; dim++ )
     Slab_Dims[dim] = field_dims_attr[Rank-dim];
  
-  if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (int) Slab_Rank);
+  if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (Eint) Slab_Rank);
   for ( dim = 0; dim < Slab_Rank; dim++ )
-    if (io_log) enzo::print(log_fptr, "    {}:  {}\n", dim, (int) Slab_Dims[dim]);
+    if (io_log) enzo::print(log_fptr, "    {}:  {}\n", dim, (Eint) Slab_Dims[dim]);
  
   // Error check
  
@@ -211,7 +211,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
  
   // Compute size of HDF5 field
  
-  int size = 1;
+  Eint size = 1;
  
   for (dim = 0; dim < Rank; dim++)
     size *= (EndIndex[dim]-StartIndex[dim]+1);
@@ -245,9 +245,9 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
  
     for (dim=0; dim < Slab_Rank; dim++) {
       if (io_log) enzo::print(log_fptr, "File {}\n", name);
-      if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", dim, (int) slab_offset[dim], (int) slab_count[dim], (int) slab_stride[dim], (int) slab_block[dim]);
+      if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", dim, (Eint) slab_offset[dim], (Eint) slab_count[dim], (Eint) slab_stride[dim], (Eint) slab_block[dim]);
     }
-    if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (int) xfer_size);
+    if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (Eint) xfer_size);
  
     // Data in memory is considered 1D, stride 1, with zero offset
  
@@ -299,7 +299,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
  
     // non-|| i/o, read whole file
  
-    int ii = sizeof(inits_type);
+    Eint ii = sizeof(inits_type);
  
     switch(ii)
     {
@@ -378,7 +378,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
   if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
   if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-  if (io_log) enzo::print(log_fptr, "Dump *tempbuffer xfer_size = {}\n", (int) xfer_size);
+  if (io_log) enzo::print(log_fptr, "Dump *tempbuffer xfer_size = {}\n", (Eint) xfer_size);
  
   //  fcol( (float *) (*tempbuffer), (int) xfer_size, 16, log_fptr);
  
@@ -448,7 +448,7 @@ int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[],
 
 // Routine to read an attribute
 
-void ReadAttribute(hid_t dset_id, int *Attribute, const char *AttributeName, FILE *log_fptr, int io_log)
+void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr, Eint io_log)
 {
   hid_t attr_id;
   herr_t h5_status, h5_error = -1;

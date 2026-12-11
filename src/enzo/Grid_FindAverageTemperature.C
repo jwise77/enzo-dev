@@ -23,11 +23,11 @@
 Real grid::FindAverageTemperatureinRegion(Real *temperature, FLOAT *cellpos, FLOAT radius)
 {
 
-  int i = 0, j = 0, k = 0;
+  Eint i = 0, j = 0, k = 0;
   FLOAT pos[3];
   Real TotalTemperature = 0.0;
-  int index = 0, numcells = 0;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint index = 0, numcells = 0;
+  for (Eint dim = 0; dim < GridRank; dim++)
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {

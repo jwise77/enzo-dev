@@ -33,14 +33,14 @@
 #include "phys_constants.h"
 
 /* function prototypes */
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-int InitializeRateData(FLOAT Time);
+Eint InitializeRateData(FLOAT Time);
 
 
 
-int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
+Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
 {
 
   // ensure that CoolData object has been set up
@@ -56,7 +56,7 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
     
   // Find a TopLevel grid owned by this processor, to compute temperature
   HierarchyEntry *ThisGrid = &TopGrid;
-  int i, foundgrid=0;
+  Eint i, foundgrid=0;
   for (i=0; i<=MAX_NUMBER_OF_SUBGRIDS; i++) {
     if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber()) 
       ThisGrid = ThisGrid->NextGridThisLevel;
@@ -67,15 +67,15 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
 
   // compute temperature
   //    find the first active cell on this grid (idx)
-  int rank = ThisGrid->GridData->GetGridRank();
-  int ghZl = (rank > 2) ? NumberOfGhostZones : 0;
-  int ghYl = (rank > 1) ? NumberOfGhostZones : 0;
-  int ghXl = NumberOfGhostZones;
-  int n3[] = {1, 1, 1};
-  for (int dim=0; dim<rank; dim++)
+  Eint rank = ThisGrid->GridData->GetGridRank();
+  Eint ghZl = (rank > 2) ? NumberOfGhostZones : 0;
+  Eint ghYl = (rank > 1) ? NumberOfGhostZones : 0;
+  Eint ghXl = NumberOfGhostZones;
+  Eint n3[] = {1, 1, 1};
+  for (Eint dim=0; dim<rank; dim++)
     n3[dim] = ThisGrid->GridData->GetGridEndIndex(dim)
       - ThisGrid->GridData->GetGridStartIndex(dim) + 1;
-  int idx = (ghZl*(n3[1] + 2*ghYl) + ghYl)*(n3[0] + 2*ghXl) + ghXl;
+  Eint idx = (ghZl*(n3[1] + 2*ghYl) + ghYl)*(n3[0] + 2*ghXl) + ghXl;
 
   //    compute the internal energy
   Real eint;
@@ -118,15 +118,15 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
 
   //    put the temperature together
   Real mu = rho/num_density;
-  Real Temp = max((Gamma-1.0)*mu*mh*eint/kboltz, 1.0);
+  Real Temp = enzo::max((Gamma-1.0)*mu*mh*eint/kboltz, 1.0);
 
   // find temperature bin
   Real lTempS = log(CoolData.TemperatureStart);
   Real lTempE = log(CoolData.TemperatureEnd);
   Real dlTemp = (lTempE - lTempS)/(1.0*CoolData.NumberOfTemperatureBins - 1.0);
-  Real lTemp  = min(max(log(Temp), lTempS), lTempE);
-  int Tidx = min(CoolData.NumberOfTemperatureBins-1, max(1, int((lTemp-lTempS)/dlTemp)+1));
-  int Tidxp = Tidx+1;
+  Real lTemp  = enzo::min(enzo::max(log(Temp), lTempS), lTempE);
+  Eint Tidx = enzo::min(CoolData.NumberOfTemperatureBins-1, enzo::max(1, Eint((lTemp-lTempS)/dlTemp)+1));
+  Eint Tidxp = Tidx+1;
   Real Tl = lTempS + (Tidx-1)*dlTemp;
   Real Tr = lTempS +  Tidx*dlTemp;
   Real Tfac = (lTemp - Tl)/(Tr - Tl);

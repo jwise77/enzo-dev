@@ -26,15 +26,15 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-int grid::FindPhotonNewGrid(int cindex, FLOAT *r, double *u, int *g,
+Eint grid::FindPhotonNewGrid(Eint cindex, FLOAT *r, double *u, Eint *g,
 			    PhotonPackageEntry* &PP,
-			    grid* &MoveToGrid, int &DeltaLevel,
-			    const Real *DomainWidth, int &DeleteMe,
+			    grid* &MoveToGrid, Eint &DeltaLevel,
+			    const Real *DomainWidth, Eint &DeleteMe,
 			    grid *ParentGrid)
 {
 
-  int Refinement;
-  int dim, RayInsideGrid;
+  Eint Refinement;
+  Eint dim, RayInsideGrid;
   bool InsideDomain;
 
   /* First determine whether the ray has left the grid, store the

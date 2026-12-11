@@ -42,45 +42,45 @@ public:
       );
   }
   // Static members
-  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
-  static int EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
   template <class active_particle_class>
-    static int BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				 int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				 int ThisLevel, bool CallEvolvePhotons,
-				 int TotalStarParticleCountPrevious[],
-				 int GalaxyParticleID);
+    static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+				 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				 Eint ThisLevel, bool CallEvolvePhotons,
+				 Eint TotalStarParticleCountPrevious[],
+				 Eint GalaxyParticleID);
   template <class active_particle_class>
-    static int AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				int ThisLevel, int TotalStarParticleCountPrevious[],
-				int GalaxyParticleID);
+    static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				Eint ThisLevel, Eint TotalStarParticleCountPrevious[],
+				Eint GalaxyParticleID);
   template <class active_particle_class>
-    static int DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				int ThisLevel, int GalaxyParticleID);
-  static int SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[], int ActiveParticleID);
+    static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				Eint ThisLevel, Eint GalaxyParticleID);
+  static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[], Eint ActiveParticleID);
 
-  static int ResetAcceleration(Real *ActiveParticleAcceleration);
-  static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-			    int particle_index);
+  static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
+  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
+			    Eint particle_index);
   // Galaxy Particle helper routines.
-  static int SubtractMassFromGrid(int nParticles,
+  static Eint SubtractMassFromGrid(Eint nParticles,
       ActiveParticleList<ActiveParticleType>& ParticleList, 
       LevelHierarchyEntry *LevelArray[],
-      FLOAT dx, int ThisLevel);
-  static int InitializeParticleType(void);
-  static int GalaxyParticleFeedback(
-             int nParticles, 
+      FLOAT dx, Eint ThisLevel);
+  static Eint InitializeParticleType(void);
+  static Eint GalaxyParticleFeedback(
+             Eint nParticles, 
              ActiveParticleList<ActiveParticleType>& ParticleList,
-		     FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel,
+		     FLOAT dx, LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
 		     FLOAT period[3]);
   
-  static int GalaxyParticleGravity(
-             int nParticles, 
+  static Eint GalaxyParticleGravity(
+             Eint nParticles, 
              ActiveParticleList<ActiveParticleType>& ParticleList,
-		     FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel,
+		     FLOAT dx, LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
 		     FLOAT period[3]);
   
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
@@ -88,33 +88,33 @@ public:
   
   // Galaxy Particle specific stuff.
   Real Radius;
-  int initialized; // Unused right now...
+  Eint initialized; // Unused right now...
   
   
 };
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int AssignActiveParticlesToGrids(
-    ActiveParticleList<ActiveParticleType>& ParticleList, int nParticles, 
+Eint AssignActiveParticlesToGrids(
+    ActiveParticleList<ActiveParticleType>& ParticleList, Eint nParticles, 
     LevelHierarchyEntry *LevelArray[]); 
 
 template <class active_particle_class>
-int ActiveParticleType_GalaxyParticle::BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-							 int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-							 int ThisLevel, bool CallEvolvePhotons,
-							 int TotalStarParticleCountPrevious[],
-							 int GalaxyParticleID)
+Eint ActiveParticleType_GalaxyParticle::BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+							 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+							 Eint ThisLevel, bool CallEvolvePhotons,
+							 Eint TotalStarParticleCountPrevious[],
+							 Eint GalaxyParticleID)
 {
 
   return SUCCESS;
 }
 
 template <class active_particle_class>
-int ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-							   int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-							   int ThisLevel, int TotalStarParticleCountPrevious[],
-							   int GalaxyParticleID)
+Eint ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+							   Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+							   Eint ThisLevel, Eint TotalStarParticleCountPrevious[],
+							   Eint GalaxyParticleID)
 {
 
   /* Galaxy particles live on the maximum refinement level.
@@ -124,7 +124,7 @@ int ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[],
     {
 
       /* Generate a list of all galaxy particles in the simulation box */
-      int nParticles;
+      Eint nParticles;
       ActiveParticleList<ActiveParticleType> ParticleList;
 
       ActiveParticleFindAll(LevelArray, &nParticles, GalaxyParticleID, 
@@ -145,7 +145,7 @@ int ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[],
 	  // I'm going to be cheap here because galaxy particles are only ever
 	  // meant to be run in 3D.
 	  FLOAT period[3];
-	  for (int dim = 0; dim < 3; dim++) {
+	  for (Eint dim = 0; dim < 3; dim++) {
 	    period[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 	  }
 
@@ -161,16 +161,16 @@ int ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[],
 }
 
 template <class active_particle_class>
-int ActiveParticleType_GalaxyParticle::DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-							   int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-							   int ThisLevel, int GalaxyParticleID)
+Eint ActiveParticleType_GalaxyParticle::DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
+							   Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+							   Eint ThisLevel, Eint GalaxyParticleID)
 {
 
   if (ThisLevel == MaximumRefinementLevel)
     {
 
       /* Generate a list of all galaxy particles in the simulation box */
-      int nParticles;
+      Eint nParticles;
       ActiveParticleList<ActiveParticleType> ParticleList;
 
       ActiveParticleFindAll(LevelArray, &nParticles, GalaxyParticleID, 
@@ -191,7 +191,7 @@ int ActiveParticleType_GalaxyParticle::DepositMass(HierarchyEntry *Grids[], TopG
 	  // I'm going to be cheap here because galaxy particles are only ever
 	  // meant to be run in 3D.
 	  FLOAT period[3];
-	  for (int dim = 0; dim < 3; dim++) {
+	  for (Eint dim = 0; dim < 3; dim++) {
 	    period[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 	  }
 

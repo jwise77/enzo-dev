@@ -94,9 +94,9 @@ Code flow:
 
 //in MHD_ObliqueRoutines.C
 void RotateVector( Real * Vector, Real * Normal);
-int SetupNormal(Real Normal[], Real MHDBlastCenter[3], TopGridData & MetaData);
+Eint SetupNormal(Real Normal[], Real MHDBlastCenter[3], TopGridData & MetaData);
 
-int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 		       TopGridData &MetaData, ExternalBoundary &Exterior)
 {
 
@@ -119,13 +119,13 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   
 
   // General control variable
-  int dim;
+  Eint dim;
 
   // Parameters and their defaults.
   char line[MAX_LINE_LENGTH];
-  int GasFlag = 0, Pflag=0, TotalFlag=0;
-  int RefineOnStartup = FALSE;
-  int UseMetal = FALSE, metal_ret=0;
+  Eint GasFlag = 0, Pflag=0, TotalFlag=0;
+  Eint RefineOnStartup = FALSE;
+  Eint UseMetal = FALSE, metal_ret=0;
   Real MetalOffsetInX = 0;
 
   Real DensityA = 1.0666,
@@ -141,7 +141,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real BA[3]  = {0.5, 0.0, 0.0};
   Real BB[3]  = {0.5, 0.0, 0.0};
   Real Radius = 4.0;
-  int InitStyle = 0, PerturbMethod = -1;
+  Eint InitStyle = 0, PerturbMethod = -1;
   Real MHDBlastCenter[3] = {0.5,0.5,0.5};
   Real PerturbAmplitude = 0.0;
   Real PerturbWavelength[3] = {0.0, 0.0, 0.0};
@@ -211,19 +211,19 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   //Re scale the subgrid edges to line up with the parent grid.
   // nCellsL and nCellsR are the number of cells from the domain left edge.
 
-  int nCellsL[3],nCellsR[3];
-  int nCells[3] = {0,0,0};  
+  Eint nCellsL[3],nCellsR[3];
+  Eint nCells[3] = {0,0,0};  
   for( dim = 0; dim < 3; dim++){
     nCellsL[dim]= nint(( MHDBlastSubgridLeft[dim] - DomainLeftEdge[dim] )/
 		     (DomainRightEdge[dim]-DomainLeftEdge[dim])*MetaData.TopGridDims[dim]);
 
-    MHDBlastSubgridLeft[dim]=max( nCellsL[dim]*(DomainRightEdge[dim]-DomainLeftEdge[dim])/MetaData.TopGridDims[dim],
+    MHDBlastSubgridLeft[dim]=enzo::max( nCellsL[dim]*(DomainRightEdge[dim]-DomainLeftEdge[dim])/MetaData.TopGridDims[dim],
 				  DomainLeftEdge[dim]);
     
     nCellsR[dim] = nint(( MHDBlastSubgridRight[dim] - DomainLeftEdge[dim] )/
 			(DomainRightEdge[dim]-DomainLeftEdge[dim])*MetaData.TopGridDims[dim]);
     
-    MHDBlastSubgridRight[dim] = min( nCellsR[dim]*(DomainRightEdge[dim]-DomainLeftEdge[dim])/MetaData.TopGridDims[dim],
+    MHDBlastSubgridRight[dim] = enzo::min( nCellsR[dim]*(DomainRightEdge[dim]-DomainLeftEdge[dim])/MetaData.TopGridDims[dim],
 				     DomainRightEdge[dim]);
     nCells[dim] =  nint( (MHDBlastSubgridRight[dim]-MHDBlastSubgridLeft[dim])/
       (DomainRightEdge[dim]-DomainLeftEdge[dim])*MetaData.TopGridDims[dim] );
@@ -240,7 +240,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   // We want the axis, though, so figure out which is the longest edge (in Grid Units) 
   // then figure out which one it is.  A more elegant solution would be welcomed.
 
-  int LongDimension = 0;
+  Eint LongDimension = 0;
   LongDimension = (nCells[0] > nCells[1] ) ? nCells[0] : nCells[1];
   LongDimension = (LongDimension > nCells[2] ) ? LongDimension : nCells[2];
   for( dim=0; dim<3; dim++)
@@ -306,8 +306,8 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     //Create new HierarchyEntries.  Note that 'lev' loops are only for the SUBGRIDS.
     //
     
-    int lev;
-    int NumberOfSubgridZones[3], SubgridDims[3];
+    Eint lev;
+    Eint NumberOfSubgridZones[3], SubgridDims[3];
     
     for (lev = 0; lev < MaximumRefinementLevel; lev++) 
       Subgrid[lev] = new HierarchyEntry;
@@ -372,8 +372,8 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     // This projection juggle is to ensure that, regardless of how the hierarchy is evolved, the field gets projected
     // properly here.
     
-    int MHD_ProjectEtmp = MHD_ProjectE;
-    int MHD_ProjectBtmp = MHD_ProjectB;
+    Eint MHD_ProjectEtmp = MHD_ProjectE;
+    Eint MHD_ProjectBtmp = MHD_ProjectB;
     MHD_ProjectE=FALSE;
     MHD_ProjectB=TRUE;
     
@@ -396,7 +396,7 @@ int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     MHD_ProjectB = MHD_ProjectBtmp;
     
   }//RefineOnStartup
-  int i=0, j=0;
+  Eint i=0, j=0;
 
     DataLabel[i++] = DensName;
     DataUnits[j++] = NULL;

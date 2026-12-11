@@ -29,17 +29,17 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int FindField(int f, int farray[], int n);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int RadiationFieldCalculateRates(FLOAT Time);
+Eint RadiationFieldCalculateRates(FLOAT Time);
 extern "C" void FORTRAN_NAME(solve_rate)(
 	Real *de, Real *HI, Real *HII, Real *HeI, Real *HeII,
 	   Real *HeIII, Real *tgas, Real *dens,
-	int *in, int *jn, int *kn, int *nratec, int *iuse_hm,
-	int *is, int *js, int *ks, int *ie, int *je, int *ke,
+	Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iuse_hm,
+	Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke,
 	Real *dt, Real *aye, Real *temstart, Real *temend,
 	Real *uaye, Real *utim, Real *urho, Real *uxyz,
            Real *fh, Real *dtoh,
@@ -53,13 +53,13 @@ extern "C" void FORTRAN_NAME(solve_rate)(
 	Real *k50a, Real *k51a, Real *k52a, Real *k53a, Real *k54a,
 	   Real *k55a, Real *k56a,
 	Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI,
-	int *iradshield, Real *avgsigh, Real *avgsighe, Real *avgsighe2,
-	int *iradfield, Real *piHI, Real *piHeI,
-	int *iradtrans, int *irt_honly, Real *kphHI, Real *kphHeI, 
+	Eint *iradshield, Real *avgsigh, Real *avgsighe, Real *avgsighe2,
+	Eint *iradfield, Real *piHI, Real *piHeI,
+	Eint *iradtrans, Eint *irt_honly, Real *kphHI, Real *kphHeI, 
 	Real *kphHeII, Real *kdissH2I);
  
  
-int grid::SolveRateEquations()
+Eint grid::SolveRateEquations()
 {
  
   /* Return if this doesn't concern us. */
@@ -78,7 +78,7 @@ int grid::SolveRateEquations()
  
   /* Declarations */
  
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   FLOAT a = 1.0, dadt;
  
@@ -91,16 +91,16 @@ int grid::SolveRateEquations()
  
   /* Find photo-ionization fields */
 
-  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  int gammaNum;
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint gammaNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
   /* Find the density field. */
  
-  int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
 
-  int MetalNum = 0;
+  Eint MetalNum = 0;
 
   // First see if there's a metal field (so we can conserve species in
   // the solver)
@@ -152,7 +152,7 @@ int grid::SolveRateEquations()
  
   /* Allocate space for the temperature and compute it. */
  
-  int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
   Real *temperature = new Real[size];
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
@@ -160,7 +160,7 @@ int grid::SolveRateEquations()
   }
  
   /* Call the fortran routine to solve cooling equations. */
-  int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+  Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
  
   FORTRAN_NAME(solve_rate)(
        BaryonField[DeNum], BaryonField[HINum], BaryonField[HIINum],

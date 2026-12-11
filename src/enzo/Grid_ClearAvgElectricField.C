@@ -26,7 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::ClearAvgElectricField(){
+Eint grid::ClearAvgElectricField(){
   
   //Also clear and allocate the Average Electric Field.
   //This has a similar function the Fluxes, but not the limited spatial extent that 
@@ -37,14 +37,14 @@ int grid::ClearAvgElectricField(){
   if ( UseMHDCT != TRUE )
       return SUCCESS;
 
-  for(int field=0;field<3;field++){
+  for(Eint field=0;field<3;field++){
     
     if( AvgElectricField[field] != NULL )
       delete AvgElectricField[field];
     
     AvgElectricField[field] = new Real[ ElectricSize[field] ];
     
-    for(int i=0; i<ElectricSize[field]; i++)
+    for(Eint i=0; i<ElectricSize[field]; i++)
       AvgElectricField[field][i] = 0.0;
   }
 

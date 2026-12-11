@@ -35,10 +35,10 @@
  
 // Function prototypes
  
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
-int Enzo_Dims_create(int nnodes, int ndims, int *dims);
-int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, 
-			    int* &NewProcessorNumber);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
+Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
+Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, 
+			    Eint* &NewProcessorNumber);
 
 #define USE_OLD_CPU_DISTRIBUTION
 
@@ -47,13 +47,13 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids,
 #define CONTAINED_WITHIN_PARENT_OFF
 
 #ifdef CONTAINED_WITHIN_PARENT
-int *AllStartIndex[MAX_STATIC_REGIONS][MAX_DIMENSION];
-int AllDims[MAX_STATIC_REGIONS][MAX_DIMENSION];
+Eint *AllStartIndex[MAX_STATIC_REGIONS][MAX_DIMENSION];
+Eint AllDims[MAX_STATIC_REGIONS][MAX_DIMENSION];
 FLOAT AllLeftEdge[MAX_STATIC_REGIONS][MAX_DIMENSION];
 bool FirstTimeCalled = true;
 #endif
 
-int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
+Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum)
 {
  
   if (NumberOfProcessors*NumberOfRootGridTilesPerDimensionPerProcessor == 1)
@@ -61,9 +61,9 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
  
   // Declarations
  
-  int Rank, dim, i, j, k, ijk, Dims[MAX_DIMENSION], Layout[] = {0,0,0};
-  int TempDims[MAX_DIMENSION] /* , TempStart[MAX_DIMENSION] */ ;
-  int *GridDims[MAX_DIMENSION], *StartIndex[MAX_DIMENSION];
+  Eint Rank, dim, i, j, k, ijk, Dims[MAX_DIMENSION], Layout[] = {0,0,0};
+  Eint TempDims[MAX_DIMENSION] /* , TempStart[MAX_DIMENSION] */ ;
+  Eint *GridDims[MAX_DIMENSION], *StartIndex[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
  
@@ -94,7 +94,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
  
 #ifdef USE_MPI
  
-  int LayoutTemp[] = {0,0,0};
+  Eint LayoutTemp[] = {0,0,0};
 
 /*
   MPI_Arg Nnodes = NumberOfProcessors;
@@ -115,9 +115,9 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
     }
   }
   else {
-    int Nnodes = NumberOfProcessors;
-    int Ndims = Rank;
-    int LayoutDims[] = {0, 0, 0};
+    Eint Nnodes = NumberOfProcessors;
+    Eint Ndims = Rank;
+    Eint LayoutDims[] = {0, 0, 0};
 
     if (Enzo_Dims_create(Nnodes, Ndims, LayoutDims) != SUCCESS) {
       ENZO_FAIL("Error in Enzo_Dims_create.");
@@ -144,8 +144,8 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
  
   /* Generate arrays of grid dimensions and start positions. */
  
-  int NumberOfNewGrids = 1;
-  int DisplacementCount;
+  Eint NumberOfNewGrids = 1;
+  Eint DisplacementCount;
   Real ExactDims, ExactCount;
  
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -153,10 +153,10 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
     /* Compute number of new grids along this dimension. */
  
     if (Layout[dim] == 0)
-      Layout[dim] = max(nint((Real)(Dims[dim])/Edge), 1);
+      Layout[dim] = enzo::max(nint((Real)(Dims[dim])/Edge), 1);
  
-    GridDims[dim] = new int[Layout[dim]];
-    StartIndex[dim] = new int[Layout[dim]];
+    GridDims[dim] = new Eint[Layout[dim]];
+    StartIndex[dim] = new Eint[Layout[dim]];
  
     /* Compute dims and start indexes of the grids along this dim. */
  
@@ -189,11 +189,11 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 
 #ifdef CONTAINED_WITHIN_PARENT
 
-  int ParentGridNum, NumberOfCoarseSlabs, CoarseSlab, ThisSlab, FirstCoarseSlab;
-  int ThisStartIndex, ThisEndIndex, ThisWidth, NumberOfSlabs, CoarseLimit;
-  int NumberOfCoarseSlabsLeft, ThisLevel;
-  int ParentDims[MAX_DIMENSION];
-  int *CoarseEdges;
+  Eint ParentGridNum, NumberOfCoarseSlabs, CoarseSlab, ThisSlab, FirstCoarseSlab;
+  Eint ThisStartIndex, ThisEndIndex, ThisWidth, NumberOfSlabs, CoarseLimit;
+  Eint NumberOfCoarseSlabsLeft, ThisLevel;
+  Eint ParentDims[MAX_DIMENSION];
+  Eint *CoarseEdges;
   Real ExactDimsLeft, ThisExactDims;
   FLOAT ParentLeftEdge[MAX_DIMENSION], ParentRightEdge[MAX_DIMENSION];
   bool FoundIt;
@@ -261,7 +261,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 	continue;
       }
 
-      CoarseEdges = new int[Layout[dim]];
+      CoarseEdges = new Eint[Layout[dim]];
 
       // Calculate partitioned parent edges in units of this grid's
       // cell width.  Assume that gridnum = 0 is the root partitioned
@@ -298,10 +298,10 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 	// they don't go outside of the original grid.
 	if (CoarseSlab < NumberOfCoarseSlabs+FirstCoarseSlab &&
 	    CoarseSlab < Layout[dim])
-	  ThisEndIndex = min(CoarseEdges[CoarseSlab], Dims[dim]);
+	  ThisEndIndex = enzo::min(CoarseEdges[CoarseSlab], Dims[dim]);
 	else
 	  ThisEndIndex = Dims[dim];
-	ThisStartIndex = max(CoarseEdges[CoarseSlab-1], 0);
+	ThisStartIndex = enzo::max(CoarseEdges[CoarseSlab-1], 0);
 	ThisWidth = ThisEndIndex - ThisStartIndex;
 
 	// How many coarse slabs are left
@@ -309,13 +309,13 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 	
 	// Optimal splitting size and number of blocks within this coarse slab
 	ExactDimsLeft = Real(Dims[dim] - ThisStartIndex) / (Layout[dim] - ThisSlab);
-	NumberOfSlabs = max( nint( Real(ThisWidth) / ExactDimsLeft ), 1);
+	NumberOfSlabs = enzo::max( nint( Real(ThisWidth) / ExactDimsLeft ), 1);
 	  
 	// Ensure that we don't over-split the current coarse slab so
 	// we have enough slabs left for the remaining coarse slabs.
 	CoarseLimit = NumberOfCoarseSlabsLeft - (Layout[dim] - ThisSlab) + 1;
 	if (CoarseLimit > 0 && ThisEndIndex != Dims[dim])
-	  NumberOfSlabs = min(NumberOfSlabs, CoarseLimit);
+	  NumberOfSlabs = enzo::min(NumberOfSlabs, CoarseLimit);
 	
 	// Now we can split the coarse slab
 	ThisExactDims = Real(ThisWidth) / NumberOfSlabs;
@@ -343,7 +343,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   /* Store this level's new partitions for use later */
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    AllStartIndex[gridnum][dim] = new int[Layout[dim]];
+    AllStartIndex[gridnum][dim] = new Eint[Layout[dim]];
     AllLeftEdge[gridnum][dim] = Left[dim];
     AllDims[gridnum][dim] = Dims[dim];
     for (i = 0; i < Layout[dim]; i++)
@@ -354,7 +354,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
 
   // Broadcast values to all processors
 #ifdef USE_MPI
-  MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     MPI_Bcast(GridDims[dim], Layout[dim], DataTypeInt, ROOT_PROCESSOR, MPI_COMM_WORLD);
     MPI_Bcast(StartIndex[dim], Layout[dim], DataTypeInt, ROOT_PROCESSOR, MPI_COMM_WORLD);
@@ -411,14 +411,14 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
   if (debug) printf("Re-set Unigrid = 0\n");
 */
  
-  if (debug) enzo::print("Grid structure: {}\n", (int) (sizeof(grid)));
-  if (debug) enzo::print("SubGrids structure: {}\n", (int) ((Layout[0]*Layout[1]*Layout[2])*sizeof(grid)));
+  if (debug) enzo::print("Grid structure: {}\n", (Eint) (sizeof(grid)));
+  if (debug) enzo::print("SubGrids structure: {}\n", (Eint) ((Layout[0]*Layout[1]*Layout[2])*sizeof(grid)));
  
   grid *NewGrid, *OldGrid = Grid->GridData;
   grid **SubGrids = new grid*[Layout[0]*Layout[1]*Layout[2]];
   HierarchyEntry *ThisGrid;
  
-  int gridcounter = 0;
+  Eint gridcounter = 0;
  
   for (k = 0; k < Layout[2]; k++)
     for (j = 0; j < Layout[1]; j++)
@@ -489,7 +489,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
       ENZO_FAIL("Error in grid->MoveSubgridParticlesFast.");
     }
  
-  int *PartitionProcessorNumbers = NULL;
+  Eint *PartitionProcessorNumbers = NULL;
   if (LoadBalancing == 4)
     LoadBalanceHilbertCurve(SubGrids, gridcounter,
 			    PartitionProcessorNumbers);
@@ -517,7 +517,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
  
 	if (NumberOfProcessors > 1) {
 
-	  int IntTemp = NewGrid->ReturnNumberOfParticles();
+	  Eint IntTemp = NewGrid->ReturnNumberOfParticles();
  
 //          printf("NewGrid->ReturnNumberOfParticles: %" ISYM"\n", IntTemp);
  
@@ -546,7 +546,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum)
  
 	/* Set processor number of new grid.  Cyclic distribution. */
  
-        int NewProc = gridcounter % NumberOfProcessors;
+        Eint NewProc = gridcounter % NumberOfProcessors;
  
         if(NewGrid->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge) == FAIL) {
           ENZO_FAIL("Error in grid->ReturnGridInfo.");

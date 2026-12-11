@@ -35,7 +35,7 @@
 #endif /* MALLOC_IRIS4 */
  
  
-int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
+Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
 			   LevelHierarchyEntry *LevelArray[])
 {
  
@@ -47,10 +47,10 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
 
   /* Declarations */
  
-  int level, maxdepth = 0, GridMemory, Cells, TotalCells, NumParticles;
+  Eint level, maxdepth = 0, GridMemory, Cells, TotalCells, NumParticles;
   Real AxialRatio, GridVolume;
-  int Grids[MAX_DEPTH_OF_HIERARCHY];
-  int LocalGrids[MAX_DEPTH_OF_HIERARCHY];
+  Eint Grids[MAX_DEPTH_OF_HIERARCHY];
+  Eint LocalGrids[MAX_DEPTH_OF_HIERARCHY];
 
   long long Particles[MAX_DEPTH_OF_HIERARCHY];
   long long LocalParticles[MAX_DEPTH_OF_HIERARCHY];
@@ -68,7 +68,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
  
   /* Zero Hierarchy sums. */
  
-  int   HierarchyGrids = 0;
+  Eint   HierarchyGrids = 0;
   Real HierarchyAxialRatio    = 0, HierarchyMemory = 0;
  
   /* Loop over levels, counting grids & approx memory used. */
@@ -121,7 +121,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
       /* Get the actual number of flagged cells. */
  
 #ifdef UNUSED
-      int dummy;
+      Eint dummy;
       if (MetaData->StaticHierarchy == FALSE) {
 	Temp->GridData->ClearFlaggingField();
 	if (Temp->GridData->SetFlaggingField(dummy, level-1) == FAIL) {
@@ -149,7 +149,7 @@ int OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
     } else {
       MeanAxialRatio[level] /= Real(Grids[level]);
       FractionFlagged[level] = Real(CellsFlagged[level])/
-	Real(max(CellsActive[level], 1));
+	Real(enzo::max(CellsActive[level], 1));
     }
 
   }

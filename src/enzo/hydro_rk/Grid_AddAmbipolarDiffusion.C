@@ -27,11 +27,11 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::AddAmbipolarDiffusion()
+Eint grid::AddAmbipolarDiffusion()
 {
 
   /* Return if this doesn't concern us. */
@@ -42,8 +42,8 @@ int grid::AddAmbipolarDiffusion()
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  int B1Num, B2Num, B3Num, PhiNum;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
 				   TENum, B1Num, B2Num, B3Num, PhiNum);
 
@@ -55,15 +55,15 @@ int grid::AddAmbipolarDiffusion()
   double A = 1.4/(3.5e13*3e-16);
   A = A/(TimeUnits*sqrt(DensityUnits));
 
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++) {
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 
   /* D = A/rho^1.5 * curlB x B x B. */
 
   double *D[3];
-  for (int dim = 0; dim < 3; dim++) {
+  for (Eint dim = 0; dim < 3; dim++) {
     D[dim] = new double[size];
   }
 
@@ -73,13 +73,13 @@ int grid::AddAmbipolarDiffusion()
   FLOAT dx = CellWidth[0][0];
 
   double rho, Bx, By, Bz, B2;
-  int nx = (GridRank > 1) ? GridDimension[0] : 0, ny = (GridRank > 2) ? GridDimension[1] : 0;
-  int igrid;
-  int kmp = (GridRank > 2) ? 1 : 0,
+  Eint nx = (GridRank > 1) ? GridDimension[0] : 0, ny = (GridRank > 2) ? GridDimension[1] : 0;
+  Eint igrid;
+  Eint kmp = (GridRank > 2) ? 1 : 0,
     jmp = (GridRank > 1) ? 1 : 0;
-  for (int k = GridStartIndex[2] - kmp; k <= GridEndIndex[2] + kmp; k++) {
-    for (int j = GridStartIndex[1] - jmp; j <= GridEndIndex[1] + jmp; j++) {
-      for (int i = GridStartIndex[0]-1; i <= GridEndIndex[0]+1; i++) {
+  for (Eint k = GridStartIndex[2] - kmp; k <= GridEndIndex[2] + kmp; k++) {
+    for (Eint j = GridStartIndex[1] - jmp; j <= GridEndIndex[1] + jmp; j++) {
+      for (Eint i = GridStartIndex[0]-1; i <= GridEndIndex[0]+1; i++) {
 	
 	igrid = i + (j + k*ny)*nx;
 
@@ -105,9 +105,9 @@ int grid::AddAmbipolarDiffusion()
     /* First calculate D */
     
     double dBxdy, dBxdz, dBydx, dBydz, dBzdx, dBzdy;
-    for (int k = GridStartIndex[2]-kmp; k <= GridEndIndex[2]+kmp; k++) {
-      for (int j = GridStartIndex[1]-jmp; j <= GridEndIndex[1]+jmp; j++) {
-	for (int i = GridStartIndex[0]-1; i <= GridEndIndex[0]+1; i++) {
+    for (Eint k = GridStartIndex[2]-kmp; k <= GridEndIndex[2]+kmp; k++) {
+      for (Eint j = GridStartIndex[1]-jmp; j <= GridEndIndex[1]+jmp; j++) {
+	for (Eint i = GridStartIndex[0]-1; i <= GridEndIndex[0]+1; i++) {
 
 	  igrid = i + (j + k*ny)*nx;
 	  
@@ -140,9 +140,9 @@ int grid::AddAmbipolarDiffusion()
     /* Then calculte the AD term and update B field */
 
     double AD[3];
-    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
 	  
 	  igrid = i + (j + k*ny)*nx;
 	  
@@ -169,7 +169,7 @@ int grid::AddAmbipolarDiffusion()
   printf("\n");*/
 
 
-  for (int dim = 0; dim < 3; dim++) {
+  for (Eint dim = 0; dim < 3; dim++) {
     delete D[dim];
   }
   

@@ -26,7 +26,7 @@
  
  
 
-Real gFLDSplit::CrossSections(Real nu, int species)
+Real gFLDSplit::CrossSections(Real nu, Eint species)
 {
 
   // set necessary constants

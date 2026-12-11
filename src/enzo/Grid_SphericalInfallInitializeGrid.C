@@ -27,16 +27,16 @@
 #include "SphericalInfall.h"
  
  
-int grid::SphericalInfallInitializeGrid(Real InitialPerturbation,
-					int UseBaryons,
+Eint grid::SphericalInfallInitializeGrid(Real InitialPerturbation,
+					Eint UseBaryons,
 					Real SphericalInfallOmegaBaryonNow,
 					Real SphericalInfallOmegaCDMNow,
-					int SubgridIsStatic)
+					Eint SubgridIsStatic)
 {
   /* declarations */
  
-  int dim, i, j, k, n, size, vel = 0;
-  int ParticleDimension[MAX_DIMENSION], ParticleCenter[MAX_DIMENSION];;
+  Eint dim, i, j, k, n, size, vel = 0;
+  Eint ParticleDimension[MAX_DIMENSION], ParticleCenter[MAX_DIMENSION];;
   Real DelParticle[MAX_DIMENSION], DelCenter[MAX_DIMENSION];;
  
   /* Error check. */
@@ -115,7 +115,7 @@ int grid::SphericalInfallInitializeGrid(Real InitialPerturbation,
     for (dim = 0; dim < GridRank; dim++) {
       DelParticle[dim]    = (GridRightEdge[dim]-GridLeftEdge[dim])/
 	Real(ParticleDimension[dim]);
-      ParticleCenter[dim] = int((SphericalInfallCenter[dim]/
+      ParticleCenter[dim] = Eint((SphericalInfallCenter[dim]/
 				 DelParticle[dim] - 0.5     ) );
       DelCenter[dim]  = ((SphericalInfallCenter[dim]/DelParticle[dim] - 0.5) -
 			  Real(ParticleCenter[dim]))*DelParticle[dim];

@@ -32,7 +32,7 @@
 #include "Grid.h"
 #include "CommunicationUtilities.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
  
 // HDF5 function prototypes
  
@@ -40,14 +40,14 @@ void my_exit(int status);
  
 // function prototypes
  
-int FindCube(const char *cube_name);
-int FindField(int f, int farray[], int n);
-int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+Eint FindCube(const char *cube_name);
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 
  
  
  
-int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
+Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
 {
 #ifdef PARALLEL_HDF5
  
@@ -73,9 +73,9 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
 #else
 #endif
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
  
@@ -83,7 +83,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
  
 // Begin
  
-  int ii = sizeof(float32);
+  Eint ii = sizeof(float32);
  
   switch(ii)
   {
@@ -107,7 +107,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
  
   }
  
-  int jj = sizeof(FLOAT);
+  Eint jj = sizeof(FLOAT);
  
   switch(jj)
   {
@@ -170,10 +170,10 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
   if (MyProcessorNumber == ProcessorNumber)
   {
 #ifdef USE_MPI
-    MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+    MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 #endif
-    MPI_Arg mpi_size;
-    MPI_Arg Count;
+    int mpi_size;
+    int Count;
  
 #ifdef USE_MPI
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -245,12 +245,12 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
     Right[1] = GridRightEdge[1];
     Right[2] = GridRightEdge[2];
  
-    StartIndex[0] = (int)(gridsize[0] * Left[0] + eps);
-    EndIndex[0] = (int)(gridsize[0] * Right[0] + eps) - 1;
-    StartIndex[1] = (int)(gridsize[1] * Left[1] + eps);
-    EndIndex[1] = (int)(gridsize[1] * Right[1] + eps) - 1;
-    StartIndex[2] = (int)(gridsize[2] * Left[2] + eps);
-    EndIndex[2] = (int)(gridsize[2] * Right[2] + eps) - 1;
+    StartIndex[0] = (Eint)(gridsize[0] * Left[0] + eps);
+    EndIndex[0] = (Eint)(gridsize[0] * Right[0] + eps) - 1;
+    StartIndex[1] = (Eint)(gridsize[1] * Left[1] + eps);
+    EndIndex[1] = (Eint)(gridsize[1] * Right[1] + eps) - 1;
+    StartIndex[2] = (Eint)(gridsize[2] * Left[2] + eps);
+    EndIndex[2] = (Eint)(gridsize[2] * Right[2] + eps) - 1;
  
     InDim[0] = (GridEndIndex[0] - GridStartIndex[0]) + 1;
     InDim[1] = (GridEndIndex[1] - GridStartIndex[1]) + 1;
@@ -464,7 +464,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
       size = dbuff_size;
       temp = new float32[size];
  
-      int tsize;
+      Eint tsize;
       tsize = 1;
  
       for (dim = 0; dim < GridRank; dim++)
@@ -580,7 +580,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
  
     if (GravitatingMassFieldParticles != NULL) {
  
-      int GravStartIndex[] = {0,0,0}, GravEndIndex[] = {0,0,0};
+      Eint GravStartIndex[] = {0,0,0}, GravEndIndex[] = {0,0,0};
  
       for (dim = 0; dim < GridRank; dim++) {
  
@@ -1138,7 +1138,7 @@ int grid::WriteCube(char *base_name, int grid_id, int TGdims[])
  
     if ( output_cube > -1 ) {
  
-    tempint = new int[NumberOfParticles];
+    tempint = new Eint[NumberOfParticles];
  
     for (i = 0; i < NumberOfParticles; i++)
       tempint[i] = ParticleType[i];

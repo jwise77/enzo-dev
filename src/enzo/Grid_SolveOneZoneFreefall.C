@@ -27,13 +27,13 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::SolveOneZoneFreefall()
+Eint grid::SolveOneZoneFreefall()
 {
 
   /* Return if this doesn't concern us. */
@@ -48,8 +48,8 @@ int grid::SolveOneZoneFreefall()
 
   /* Declarations */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   FLOAT a = 1.0, dadt;
     
@@ -70,7 +70,7 @@ int grid::SolveOneZoneFreefall()
 
   /* Compute size of the current grid. */
 
-  int i, j, k, t, index, dim, size = 1;
+  Eint i, j, k, t, index, dim, size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
@@ -118,8 +118,8 @@ int grid::SolveOneZoneFreefall()
 
   /* Metal cooling codes. */
 
-  int MetalNum = 0, SNColourNum = 0;
-  int MetalFieldPresent = FALSE;
+  Eint MetalNum = 0, SNColourNum = 0;
+  Eint MetalFieldPresent = FALSE;
 
   // First see if there's a metal field (so we can conserve species in
   // the solver)
@@ -142,7 +142,7 @@ int grid::SolveOneZoneFreefall()
     }
   }
 
-  for (t = min(2, t); t > 0; t--) {
+  for (t = enzo::min(2, t); t > 0; t--) {
     for (i = 0; i < size; i++) {
       freefall_density[t][i] = freefall_density[t-1][i];
       freefall_pressure[t][i] = freefall_pressure[t-1][i];
@@ -155,7 +155,7 @@ int grid::SolveOneZoneFreefall()
     freefall_pressure[0][i] = pressure[i];
   }
 
-  int max_rho_index = -1;
+  Eint max_rho_index = -1;
   Real max_rho = -1.0;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) { // nothing
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) { // metallicity

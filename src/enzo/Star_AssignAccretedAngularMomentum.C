@@ -31,7 +31,7 @@ void Star::AssignAccretedAngularMomentum(void)
     return;
 
   FILE *fptr;
-  int dim, dummy_int[2];
+  Eint dim, dummy_int[2];
   Real dummy[2], AccretedAngularMomentum[] = {0.0, 0.0, 0.0};
   double dummy_double[2];
   char line[MAX_LINE_LENGTH];

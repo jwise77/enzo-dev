@@ -24,11 +24,11 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
-int grid::IdentifyColourFields(int &SNColourNum, int &MetalNum, 
-			       int &MetalIaNum, int &MetalIINum, int &MBHColourNum,
-			       int &Galaxy1ColourNum, int &Galaxy2ColourNum)
+Eint grid::IdentifyColourFields(Eint &SNColourNum, Eint &MetalNum, 
+			       Eint &MetalIaNum, Eint &MetalIINum, Eint &MBHColourNum,
+			       Eint &Galaxy1ColourNum, Eint &Galaxy2ColourNum)
 {
  
   SNColourNum = MetalNum = MetalIaNum = MBHColourNum = Galaxy1ColourNum = 

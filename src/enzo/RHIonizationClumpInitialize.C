@@ -35,12 +35,12 @@
 
 
 // function prototypes
-int InitializeRateData(FLOAT Time);
+Eint InitializeRateData(FLOAT Time);
 
 
-int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, 
+Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, 
 				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, int local)
+				TopGridData &MetaData, Eint local)
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -89,7 +89,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
   Real RadHydroInitialFractionHII   = 0.0;
   Real RadHydroInitialFractionHeII  = 0.0;
   Real RadHydroInitialFractionHeIII = 0.0;
-  int   RadHydroChemistry            = 1;
+  Eint   RadHydroChemistry            = 1;
   Real ClumpCenterX                 = 5.0;  // normalized units
   Real ClumpCenterY                 = 3.3;
   Real ClumpCenterZ                 = 3.3;
@@ -138,8 +138,8 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
     }
 
   // if temperature specified and not internal energy, perform conversion here
-  RadHydroTemperatureIn  = max(RadHydroTemperatureIn, MIN_TEMP); // enforce minimum
-  RadHydroTemperatureOut = max(RadHydroTemperatureOut,MIN_TEMP); // enforce minimum
+  RadHydroTemperatureIn  = enzo::max(RadHydroTemperatureIn, MIN_TEMP); // enforce minimum
+  RadHydroTemperatureOut = enzo::max(RadHydroTemperatureOut,MIN_TEMP); // enforce minimum
   Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu;
   if (RadHydroChemistry == 0) 
     mu = DEFAULT_MU;
@@ -190,7 +190,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
 
 
   // set up field names and units
-  int BaryonField = 0;
+  Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
   if (DualEnergyFormalism) 
@@ -220,7 +220,7 @@ int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
       DataLabel[BaryonField++] = kdissH2IName;
   }
 
-  for (int i=0; i<BaryonField; i++) 
+  for (Eint i=0; i<BaryonField; i++) 
     DataUnits[i] = NULL;
 
   return SUCCESS;

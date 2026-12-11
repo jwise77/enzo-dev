@@ -30,12 +30,12 @@
 
 
 // Function prototypes
-int GetUnits (Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Member functions
-int grid::ComputeCRDiffusionTimeStep (Real &dt) {
+Eint grid::ComputeCRDiffusionTimeStep (Real &dt) {
   if (ProcessorNumber != MyProcessorNumber) {return SUCCESS;}
   if (NumberOfBaryonFields == 0) {return SUCCESS;}
   this->DebugCheck("ComputeCRDiffusionTimeStep");
@@ -58,8 +58,8 @@ int grid::ComputeCRDiffusionTimeStep (Real &dt) {
 
 
   // Find shortest time scale on the grid patch
-  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
-  for (int dim = 0; dim<GridRank; dim++) {
+  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  for (Eint dim = 0; dim<GridRank; dim++) {
     GridStart[dim] = 1;
     GridEnd[dim] = GridDimension[dim]-2;}
 
@@ -70,13 +70,13 @@ int grid::ComputeCRDiffusionTimeStep (Real &dt) {
      kappa is the cosmic ray diffusion constant.  */ 
   kappa = CRkappa / units;
  
-  for (int k = GridStart[2]; k <= GridEnd[2]; k++)
-    for (int j = GridStart[1]; j <= GridEnd[1]; j++)
-      for (int i = GridStart[0]; i <= GridEnd[0]; i++){
+  for (Eint k = GridStart[2]; k <= GridEnd[2]; k++)
+    for (Eint j = GridStart[1]; j <= GridEnd[1]; j++)
+      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++){
 	  
 	dt_est = .5 * dx*dx / kappa;
 
-	dt = min(dt, dt_est);
+	dt = enzo::min(dt, dt_est);
 
       } // end triple for loop
   return SUCCESS; 

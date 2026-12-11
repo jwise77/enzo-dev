@@ -37,16 +37,16 @@
 #include "communication.h"
 
 extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest,
-                                   int *dim1, int *dim2, int *dim3,
-                                   int *sdim1, int *sdim2, int *sdim3,
-                                   int *ddim1, int *ddim2, int *ddim3,
-                                   int *sstart1, int *sstart2, int *sstart3,
-                                   int *dstart1, int *dstart2, int *dstart3);
+                                   Eint *dim1, Eint *dim2, Eint *dim3,
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
+                                   Eint *dstart1, Eint *dstart2, Eint *dstart3);
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
  
-int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
+Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
 {
  
   /* Return if this doesn't involve us. */
@@ -65,7 +65,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
  
   /* declarations */
  
-  int i, j, k, dim, loop, iLoop, field, otherindexB;
+  Eint i, j, k, dim, loop, iLoop, field, otherindexB;
   Real vx, vy, vz, v2, rho, bx, by, bz, b2;
 
   bool shiftPos = false, shiftNeg = false; Real delta = 0.0; FLOAT L = 0.0;
@@ -113,9 +113,9 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
   //FLOAT Left, Right;
   FLOAT Left[MAX_DIMENSION];
   FLOAT Right[MAX_DIMENSION];
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
-  int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
-  int OtherDim[MAX_DIMENSION];
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  Eint OtherDim[MAX_DIMENSION];
   
  
   /* compute start and stop indicies of overlapping region for both this
@@ -140,8 +140,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
       /* Compute left and right positions in problem space.
 	 note: include buffer zones of this grid but not the other grid. */
  
-      Left[dim]  = max(GridLeft[dim], OtherGrid->GridLeftEdge[dim]);
-      Right[dim] = min(GridRight[dim], OtherGrid->GridRightEdge[dim]);
+      Left[dim]  = enzo::max(GridLeft[dim], OtherGrid->GridLeftEdge[dim]);
+      Right[dim] = enzo::min(GridRight[dim], OtherGrid->GridRightEdge[dim]);
  
       /* Convert this to index positions in this grid */
  
@@ -151,8 +151,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
       if (ShearingVelocityDirection==dim && isShearing){
 
        
-	Start[dim]=(int) ceil ((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);	
-	End[dim] = (int) ceil ((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+	Start[dim]=(Eint) ceil ((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);	
+	End[dim] = (Eint) ceil ((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
 	if (Start[dim] >= GridDimension[dim] || End[dim] >= GridDimension [dim] ) return SUCCESS;
 
@@ -170,7 +170,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
 			     CellWidth[dim][0]);
  
       if (isShearing && ShearingVelocityDirection==dim){
-	StartOther[dim] = (int) floor((Left[dim] - OtherGrid->CellLeftEdge[dim][0]) / 
+	StartOther[dim] = (Eint) floor((Left[dim] - OtherGrid->CellLeftEdge[dim][0]) / 
 				      CellWidth[dim][0]);
       }
 
@@ -183,7 +183,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
 
 
   //Shearing Boundary Variables
-  int thisindex, otherindex=0;
+  Eint thisindex, otherindex=0;
   FLOAT a = 0.0, b = 0.0;  FLOAT val1=-9999;FLOAT val2=-9999;
   
   if (isShearing){
@@ -205,7 +205,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
   //need extra cell if you want to do shearing boundaries 
   //and that needs to be communicated from other grids possibly
 
-  int ShearingCommunicationDims[MAX_DIMENSION];  
+  Eint ShearingCommunicationDims[MAX_DIMENSION];  
   
   for (dim = 0; dim <  MAX_DIMENSION; dim++){
     ShearingCommunicationDims[dim] = Dim[dim];
@@ -260,7 +260,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
 
   // If DualEnergyFormalism is turned off, subtract v and b from Etotal to get Eint
 
-  int iden = 0, ivx = 0, ivy = 0, ivz = 0, ietot = 0, ieint = 0, iBx = 0, iBy = 0, iBz = 0;
+  Eint iden = 0, ivx = 0, ivy = 0, ivz = 0, ietot = 0, ieint = 0, iBx = 0, iBy = 0, iBz = 0;
   if (isShearing){
 
     iden=FindField(Density, FieldType, NumberOfBaryonFields);
@@ -286,8 +286,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
 
  
 
-  int addDim[3] = {1, OtherDim[0], OtherDim[0]*OtherDim[1]};
-  int velocityTypes[3]={Velocity1, Velocity2, Velocity3};
+  Eint addDim[3] = {1, OtherDim[0], OtherDim[0]*OtherDim[1]};
+  Eint velocityTypes[3]={Velocity1, Velocity2, Velocity3};
 
   if (!isShearing)
     for (field = 0; field < NumberOfBaryonFields; field++)
@@ -409,7 +409,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
     // Only the right edge, face centered field (i.e. Bzf(z=1) on the z face) is coppied
     // for boundary calls.  This ensures correct periodicity. dcc.
     
-    int MHDDim[3][3], MHDOtherDim[3][3], MHDShift[3][3];
+    Eint MHDDim[3][3], MHDOtherDim[3][3], MHDShift[3][3];
     
     for(field=0;field<3;field++)
       for(dim=0;dim<3;dim++){

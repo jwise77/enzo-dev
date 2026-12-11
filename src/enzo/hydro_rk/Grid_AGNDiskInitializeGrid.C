@@ -12,30 +12,30 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 Real gasdev();
 
-int grid::AGNDiskInitializeGrid(Real BlackHoleMass,
-				int BlackHoleType,
-				int DiskType,
+Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass,
+				Eint BlackHoleType,
+				Eint DiskType,
 				Real DiskDensity,
 				Real DiskTemperature,
 				FLOAT DiskRadius,
 				FLOAT DiskHeight, 
-				int UseGas, int level) 
+				Eint UseGas, Eint level) 
 {
   /* declarations */
 
-  int dim, i, j, k;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint dim, i, j, k;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
       HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
   /* create fields */
 
   NumberOfBaryonFields = 0;
-  int ivel = 0;
+  Eint ivel = 0;
   if (UseGas) {
     FieldType[NumberOfBaryonFields++] = Density;
     ivel = NumberOfBaryonFields;
@@ -105,7 +105,7 @@ int grid::AGNDiskInitializeGrid(Real BlackHoleMass,
     
     Real density, Velocity[MAX_DIMENSION], temperature;
     FLOAT x, y = 0, z = 0;
-    int n = 0;
+    Eint n = 0;
     FLOAT xpos, ypos, cosphi, sinphi, R, Z; 
     double vrot;
   
@@ -129,7 +129,7 @@ int grid::AGNDiskInitializeGrid(Real BlackHoleMass,
 	  ypos = y - 0.5;
 	  
 	  R = sqrt(xpos*xpos + ypos*ypos);
-	  R = max(R, 0.5*CellWidth[0][0]);
+	  R = enzo::max(R, 0.5*CellWidth[0][0]);
 	  Z = z-0.5;
 	  cosphi = xpos/sqrt(xpos*xpos+ypos*ypos);
 	  sinphi = ypos/sqrt(xpos*xpos+ypos*ypos);
@@ -144,7 +144,7 @@ int grid::AGNDiskInitializeGrid(Real BlackHoleMass,
 	      double DiskMass = 2.0*M_PI*DiskDensity*DiskHeight*DiskRadius*(R-DiskHeight*log(R/DiskHeight+1))*MassUnits;
 	      double Mass = BlackHoleMass*SolarMass + DiskMass;
 	      enzo::print("BH={:g}, Disk={:g}, r={}\n", BlackHoleMass, DiskMass/SolarMass, enzo::full_prec(R));
-	      vrot = sqrt(GravConst*Mass/(max(R,5*CellWidth[0][0])*LengthUnits))/VelocityUnits;
+	      vrot = sqrt(GravConst*Mass/(enzo::max(R,5*CellWidth[0][0])*LengthUnits))/VelocityUnits;
 	      Velocity[0] = -vrot*sinphi;
 	      Velocity[1] = vrot*cosphi;
 	      

@@ -39,11 +39,11 @@ void DeleteStar(Star * &Node);
 
   /* Check for any stellar deaths */
 
-int StarParticleDeath(LevelHierarchyEntry *LevelArray[], int level,
+Eint StarParticleDeath(LevelHierarchyEntry *LevelArray[], Eint level,
 		      Star *&AllStars)
 {
 
-  int death;
+  Eint death;
   FLOAT TimeNow;
   Star *ThisStar, *MoveStar, *LastStar;
 

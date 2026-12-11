@@ -26,10 +26,10 @@
  
 #include "extern_hdf5.h"
  
-int Enzo_Dims_create(int nnodes, int ndims, int *dims);
+Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
  
  
-Eint32 main(Eint32 argc, char *argv[])
+int main(int argc, char *argv[])
 {
  
   hid_t       file_id, dset_id, attr_id;
@@ -54,27 +54,27 @@ Eint32 main(Eint32 argc, char *argv[])
   hssize_t    slab_offset[3];
  
  
-  int i, j, k, m, n;
-  int b, c;
-  int ii, jj, kk;
-  int ic, ipc, jpc, ppc, iblk;
-  int hits;
-  int fln, ext, lex;
+  Eint i, j, k, m, n;
+  Eint b, c;
+  Eint ii, jj, kk;
+  Eint ic, ipc, jpc, ppc, iblk;
+  Eint hits;
+  Eint fln, ext, lex;
  
-  int thisnode, prevnode, nextnode, ltype, stype, ier;
+  Eint thisnode, prevnode, nextnode, ltype, stype, ier;
  
-  int dim, rank, ngrids, gridcounter;
+  Eint dim, rank, ngrids, gridcounter;
 
-  int mode;
+  Eint mode;
   char *argin;
   char s1[5];
   char proc_name[MAX_LINE_LENGTH];
  
-  int enzo_layout[3] = {0,0,0};
+  Eint enzo_layout[3] = {0,0,0};
  
-  int Starts[3];
-  int Ends[3];
-  int TopGridDims[3];
+  Eint Starts[3];
+  Eint Ends[3];
+  Eint TopGridDims[3];
  
   double DomainLeftEdge[3] = {0.0, 0.0, 0.0};
   double DomainRightEdge[3] = {1.0, 1.0, 1.0};
@@ -89,10 +89,10 @@ Eint32 main(Eint32 argc, char *argv[])
 
   double *outbuff = NULL;;
  
-  int dbuff_size;
-  int TotalParticleCount;
-  int NumberOfParticles;
-  int ParticleRank;
+  Eint dbuff_size;
+  Eint TotalParticleCount;
+  Eint NumberOfParticles;
+  Eint ParticleRank;
  
   double Start_Wall_Time, End_Wall_Time, Total_Wall_Time;
  
@@ -106,28 +106,28 @@ Eint32 main(Eint32 argc, char *argv[])
   char *PTin = NULL;
   char *Extension = NULL;
  
-  int io_log = 1;
-  int io_log_d = 0;
+  Eint io_log = 1;
+  Eint io_log_d = 0;
  
 //
  
-  MPI_Arg mpi_argc;
-  MPI_Arg mpi_size;
-  MPI_Arg mpi_rank;
+  int mpi_argc;
+  int mpi_size;
+  int mpi_rank;
  
   MPI_Datatype Type;
-  MPI_Arg Count;
-  MPI_Arg Source;
-  MPI_Arg Dest;
-  MPI_Arg Tag;
+  int Count;
+  int Source;
+  int Dest;
+  int Tag;
 
-  MPI_Arg lname;
+  int lname;
 
 //  MPI_Arg mpi_layout[3] = {0,0,0};
 //  MPI_Arg ncpu, jcpu
 
-  int mpi_layout[3] = {0,0,0};
-  int ncpu, jcpu;
+  Eint mpi_layout[3] = {0,0,0};
+  Eint ncpu, jcpu;
 
 //
  
@@ -442,10 +442,10 @@ Eint32 main(Eint32 argc, char *argv[])
   // to keep FakePC % Ncpu = 0
   // Set the xyz values to -1.0 so they are excluded
  
-  int FakeParticleCount;
-  int Fakes;
-  int ParticlesPerCPU;
-  int nfake;
+  Eint FakeParticleCount;
+  Eint Fakes;
+  Eint ParticlesPerCPU;
+  Eint nfake;
  
   if ( TotalParticleCount % ncpu == 0 )
   {
@@ -613,7 +613,7 @@ Eint32 main(Eint32 argc, char *argv[])
   Eunsigned_int BitAddr;
  
  
-  int XMask;
+  Eint XMask;
  
  
   BitsPerInt = 8 * sizeof(BitsPerInt);
@@ -2160,12 +2160,12 @@ Eint32 main(Eint32 argc, char *argv[])
  
   if (io_log) enzo::print(log, "Read particle types under bit mask\n");
  
-  int *ibuff[2];
-  ibuff[0] = new int[dbuff_size];
-  ibuff[1] = new int[dbuff_size];
+  Eint *ibuff[2];
+  ibuff[0] = new Eint[dbuff_size];
+  ibuff[1] = new Eint[dbuff_size];
  
-  int *outibuff = NULL;
-  outibuff = new int[NumberOfParticles];
+  Eint *outibuff = NULL;
+  outibuff = new Eint[NumberOfParticles];
  
   dim = 0;
  

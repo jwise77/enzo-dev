@@ -26,13 +26,13 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int PrepareIsolatedGreensFunction(region *GreensFunction, int proc, 
-				  int DomainDim[], TopGridData *MetaData)
+Eint PrepareIsolatedGreensFunction(region *GreensFunction, Eint proc, 
+				  Eint DomainDim[], TopGridData *MetaData)
 {
 
   /* Declarations. */
 
-  int i, j, k, dim, GridRank = MetaData->TopGridRank;
+  Eint i, j, k, dim, GridRank = MetaData->TopGridRank;
   Real x, DomainCellSize;
 
   /* Create DomainDim and double it. */
@@ -73,7 +73,7 @@ int PrepareIsolatedGreensFunction(region *GreensFunction, int proc,
 
   /* Compute size and allocate field with size of GravitatingMassField. */
 
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GreensFunction->RegionDim[dim];
 
@@ -101,7 +101,7 @@ int PrepareIsolatedGreensFunction(region *GreensFunction, int proc,
 
   /* Set Greens' function. */
 
-  int n = 0, i1, j1, k1;
+  Eint n = 0, i1, j1, k1;
   Real xpos, ypos, zpos, r;
   for (k = 0; k < GreensFunction->RegionDim[2]; k++) {
     k1 = k+GreensFunction->StartIndex[2];
@@ -119,7 +119,7 @@ int PrepareIsolatedGreensFunction(region *GreensFunction, int proc,
 	  i1 = i1 - 2*MetaData->TopGridDims[0];
 	xpos = (Real(i1))*RealCellWidth[0];
 	r = sqrt(xpos*xpos + ypos*ypos + zpos*zpos);
-	r = max(r, 0.38*RealCellWidth[0]);
+	r = enzo::max(r, 0.38*RealCellWidth[0]);
 	//	r *= GravitatingMassFieldCellSize;
 	if (GridRank == 3)
 	  GreensFunction->Data[n] = GravConst_factor/r;

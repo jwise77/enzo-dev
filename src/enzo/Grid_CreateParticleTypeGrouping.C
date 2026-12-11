@@ -24,13 +24,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::CreateParticleTypeGrouping(hid_t ptype_dset, 
+Eint grid::CreateParticleTypeGrouping(hid_t ptype_dset, 
                                      hid_t ptype_dspace,
                                      hid_t parent_group,
                                      hid_t file_id)
 {
-    int CurrentParticleType = ParticleType[0];
-    int i;
+    Eint CurrentParticleType = ParticleType[0];
+    Eint i;
     hsize_t start[1], count[1];
     hid_t new_dset, new_dspace;
     hdset_reg_ref_t reference[1];

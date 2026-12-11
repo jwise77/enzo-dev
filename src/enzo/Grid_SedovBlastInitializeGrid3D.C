@@ -26,7 +26,7 @@
 #include "Grid.h"
 #include "SedovBlastGlobalData.h"
 
-int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
+Eint grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
 {
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -37,7 +37,7 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
 
   /* declarations */
 
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -49,7 +49,7 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
     ENZO_VFAIL("Cannot open SedovBlast Initial Data File {}\n", SedovBlastFileName)
   }
 
-  int nl = 0, nlines = 0;
+  Eint nl = 0, nlines = 0;
   char line[MAX_LINE_LENGTH];
   if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL)
     ERROR_MESSAGE;
@@ -62,7 +62,7 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
   Real * pre = new Real[nlines];
   Real * vel = new Real[nlines];
   Real dummy;
-  int idummy;
+  Eint idummy;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     if (nl > nlines)
       ERROR_MESSAGE;
@@ -94,7 +94,7 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
      table as needed for the highest resolution subgrid.
    */
 
-  int index, jndex, kndex, i;
+  Eint index, jndex, kndex, i;
   Real zonex, zoney, zonez, radius;
   for (i = 0; i < size; i++) {
     index  = i % GridDimension[0];
@@ -114,7 +114,7 @@ int grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
     }
     radius = sqrt(zonex*zonex + zoney*zoney + zonez*zonez);
 
-    int num = nint((radius - r0)/dr);
+    Eint num = nint((radius - r0)/dr);
     if (num < nlines) {
 
       BaryonField[0][i] = den[num];

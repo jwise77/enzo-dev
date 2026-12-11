@@ -27,21 +27,21 @@
 #include "Grid.h"
 #include "fortran.def"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 #ifdef EMISSIVITY
-int grid::ClearEmissivity(){
+Eint grid::ClearEmissivity(){
   if( MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  int EtaNum;
+  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint EtaNum;
 
   // Copying what's done in Grid_IdentifyPhysicalQuantities to check
   if ((EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields)) < 0) {
     enzo::print(stderr, "Cannot find EmissivityField.\n");
     return FAIL;
   }
-  for(int i=0; i<size; i++) {
+  for(Eint i=0; i<size; i++) {
     if (BaryonField[EtaNum][i] > 1e-40)
       enzo::print("before clear was {:22.16e}\n", BaryonField[EtaNum][i]);
     BaryonField[EtaNum][i] = 0;

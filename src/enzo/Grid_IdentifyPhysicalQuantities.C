@@ -24,10 +24,10 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
   
-int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
-				     int &Vel2Num, int &Vel3Num, int &TENum)
+Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
+				     Eint &Vel2Num, Eint &Vel3Num, Eint &TENum)
 {
  
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;
@@ -78,8 +78,8 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
   return SUCCESS;
 }
 
-int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
-             int &Vel2Num, int &Vel3Num, int &TENum, int &CRNum)
+Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
+             Eint &Vel2Num, Eint &Vel3Num, Eint &TENum, Eint &CRNum)
 {
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
@@ -96,9 +96,9 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
   return SUCCESS;
 }
 
-int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, 
-				     int &Vel2Num, int &Vel3Num, int &TENum,
-				     int &B1Num, int &B2Num, int &B3Num)
+Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, 
+				     Eint &Vel2Num, Eint &Vel3Num, Eint &TENum,
+				     Eint &B1Num, Eint &B2Num, Eint &B3Num)
 {
 
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;
@@ -168,9 +168,9 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
   return SUCCESS;
 }
 
-int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, 
-				     int &Vel2Num, int &Vel3Num, int &TENum,
-				     int &B1Num, int &B2Num, int &B3Num, int &PhiNum)
+Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, 
+				     Eint &Vel2Num, Eint &Vel3Num, Eint &TENum,
+				     Eint &B1Num, Eint &B2Num, Eint &B3Num, Eint &PhiNum)
 {
 
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;
@@ -247,9 +247,9 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
 }
 
 
-int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
-             int &Vel2Num, int &Vel3Num, int &TENum,
-             int &B1Num, int &B2Num, int &B3Num, int &PhiNum, int &CRNum){
+Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
+             Eint &Vel2Num, Eint &Vel3Num, Eint &TENum,
+             Eint &B1Num, Eint &B2Num, Eint &B3Num, Eint &PhiNum, Eint &CRNum){
 
   this->IdentifyPhysicalQuantities(DensNum,GENum,Vel1Num,Vel2Num,Vel3Num,
 				   TENum,B1Num,B2Num,B3Num,PhiNum);
@@ -263,7 +263,7 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
 
 }
 
-int grid::IdentifyDrivingFields(int &Drive1Num, int &Drive2Num, int &Drive3Num)
+Eint grid::IdentifyDrivingFields(Eint &Drive1Num, Eint &Drive2Num, Eint &Drive3Num)
 {
 
   Drive1Num = Drive2Num = Drive3Num = 0;
@@ -283,7 +283,7 @@ int grid::IdentifyDrivingFields(int &Drive1Num, int &Drive2Num, int &Drive3Num)
   return SUCCESS;
 }
 
-int grid::IdentifyPotentialField(int &PotenNum, int &Acce1Num, int &Acce2Num, int &Acce3Num)
+Eint grid::IdentifyPotentialField(Eint &PotenNum, Eint &Acce1Num, Eint &Acce2Num, Eint &Acce3Num)
 {
 
   PotenNum = 0;
@@ -307,7 +307,7 @@ int grid::IdentifyPotentialField(int &PotenNum, int &Acce1Num, int &Acce2Num, in
   return SUCCESS;
 }
 
-int grid::IdentifyPotentialField(int &PotenNum)
+Eint grid::IdentifyPotentialField(Eint &PotenNum)
 {
   PotenNum = 0;
 

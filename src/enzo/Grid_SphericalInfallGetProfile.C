@@ -26,10 +26,10 @@
 #include "Grid.h"
 #include "SphericalInfall.h"
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int grid::SphericalInfallGetProfile(int level, int ReportLevel)
+Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel)
 {
  
   /* Return if this grid is not on this processor
@@ -38,8 +38,8 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
    if (MyProcessorNumber != ProcessorNumber)
      return SUCCESS;
  
-  static int SphericalInfallGetProfileNumber = 0;
-  static int SphericalInfallGetProfileLowestLevel = 0;
+  static Eint SphericalInfallGetProfileNumber = 0;
+  static Eint SphericalInfallGetProfileLowestLevel = 0;
  
   /* ReportLevel == 0 means no reporting. */
  
@@ -53,14 +53,14 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
  
   /* declarations */
  
-  int i, j, k, n, dim, Index[MAX_DIMENSION] = {0, 0, 0};
+  Eint i, j, k, n, dim, Index[MAX_DIMENSION] = {0, 0, 0};
   const char *SphericalInfallReportName;
   char ProfileName[MAX_LINE_LENGTH];
   FILE *fptr;
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -86,7 +86,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
  
   /* Calculate Div-v. */
  
-  int index, offset1 = GridDimension[0], offset2 = offset1*GridDimension[1];
+  Eint index, offset1 = GridDimension[0], offset2 = offset1*GridDimension[1];
   Real DivVel, MaxDivVel = 0;
   for (k = GridStartIndex[2]+1; k <= GridEndIndex[2]-1; k++)
     for (j = GridStartIndex[1]+1; j <= GridEndIndex[1]-1; j++) {
@@ -99,7 +99,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
 	if (GridRank > 2)
 	  DivVel += BaryonField[Vel3Num][index+offset2] -
 	            BaryonField[Vel3Num][index-offset2];
-	MaxDivVel = max(MaxDivVel, fabs(DivVel));
+	MaxDivVel = enzo::max(MaxDivVel, fabs(DivVel));
       }
     }
   MaxDivVel /= 2.0*a*CellWidth[0][0];
@@ -110,16 +110,16 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
   for (dim = 0; dim < GridRank; dim++) {
     MinVel[dim] = MaxVel[dim] = 0;
     for (i = 0; i < GridDimension[0]*GridDimension[1]*GridDimension[2]; i++) {
-      MinVel[dim] = min(MinVel[dim], BaryonField[Vel1Num+dim][i]);
-      MaxVel[dim] = max(MaxVel[dim], BaryonField[Vel1Num+dim][i]);
+      MinVel[dim] = enzo::min(MinVel[dim], BaryonField[Vel1Num+dim][i]);
+      MaxVel[dim] = enzo::max(MaxVel[dim], BaryonField[Vel1Num+dim][i]);
     }
   }
   Real MaxDens = 0, MinEntropy = huge_number, MaxDensVel = 0;
   for (i = 0; i < GridDimension[0]*GridDimension[1]*GridDimension[2]; i++) {
-    MaxDens = max(MaxDens, BaryonField[DensNum][i]);
+    MaxDens = enzo::max(MaxDens, BaryonField[DensNum][i]);
     if (MaxDens == BaryonField[DensNum][i])
       MaxDensVel = BaryonField[Vel1Num][i];
-    MinEntropy = min(MinEntropy, BaryonField[GENum][i]/
+    MinEntropy = enzo::min(MinEntropy, BaryonField[GENum][i]/
                                  POW(BaryonField[DensNum][i], Gamma-1));
   }
  
@@ -152,7 +152,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
   /* Find center index. */
  
   for (dim = 0; dim < GridRank; dim++) {
-    Index[dim] = int( (SphericalInfallCenter[dim] - *CellLeftEdge[dim]) /
+    Index[dim] = Eint( (SphericalInfallCenter[dim] - *CellLeftEdge[dim]) /
                       *CellWidth[dim] );
     if (Index[dim] < 0 || Index[dim] >= GridDimension[dim]) {
       fclose(fptr);
@@ -164,7 +164,7 @@ int grid::SphericalInfallGetProfile(int level, int ReportLevel)
  
   if (ReportLevel > 1) {
 
-    int Offset = GridDimension[0]*(Index[1] + Index[2]*GridDimension[1]);
+    Eint Offset = GridDimension[0]*(Index[1] + Index[2]*GridDimension[1]);
     for (i = Index[0]; i < GridDimension[0]; i++) {
       enzo::print(fptr, "{:f} ", CellLeftEdge[0][i] + 0.5*CellWidth[0][i] -
 	                   SphericalInfallCenter[0]);

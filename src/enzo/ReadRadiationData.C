@@ -24,12 +24,12 @@
  
 /* function prototypes */
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 extern "C" void FORTRAN_NAME(calc_photo_rates)(
-                      int *NFREQ, Real *FREQDEL, int *iradshield, Real *aye,
+                      Eint *NFREQ, Real *FREQDEL, Eint *iradshield, Real *aye,
 		      Real *SIGH, Real *SIGHE, Real *SIGHE2, Real *INUTOT,
 		      Real *PHTH, Real *PHTHE, Real *PHTHE2,
 		          Real *EXRY, Real *TXRY,
@@ -39,9 +39,9 @@ extern "C" void FORTRAN_NAME(calc_photo_rates)(
 		      Real *utim, Real *uxyz, Real *urho, Real *uaye);
  
  
-int ReadRadiationData(FILE *fptr)
+Eint ReadRadiationData(FILE *fptr)
 {
-  int i;
+  Eint i;
 
  
   /* read in scalar data. */

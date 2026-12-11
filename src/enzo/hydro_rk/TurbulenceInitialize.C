@@ -29,18 +29,18 @@
 #include "CommunicationUtilities.h"
 
 
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 void MHDCTSetupFieldLabels();
 
-int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, 
-			 HierarchyEntry &TopGrid, TopGridData &MetaData, int SetBaryonFields)
+Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, 
+			 HierarchyEntry &TopGrid, TopGridData &MetaData, Eint SetBaryonFields)
 {
   const char *DensName = "Density";
   const char *TEName   = "TotalEnergy";
@@ -88,18 +88,18 @@ int TurbulenceInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int level, i;
+  Eint level, i;
 
   /* set default parameters */
 
-  int RefineAtStart   = TRUE;
-  int PutSink         = FALSE;
-  int SetTurbulence = TRUE;
-  int RandomSeed = 52761;
+  Eint RefineAtStart   = TRUE;
+  Eint PutSink         = FALSE;
+  Eint SetTurbulence = TRUE;
+  Eint RandomSeed = 52761;
   Real CloudDensity=1.0, CloudSoundSpeed=1.0, CloudMachNumber=1.0, 
     CloudAngularVelocity = 0.0, InitialBField = 0.0;
   FLOAT CloudRadius = 0.05;
-  int CloudType = 1;
+  Eint CloudType = 1;
 
   /* read input from parameter file */
 
@@ -196,7 +196,7 @@ enzo::print("Plasma beta={:g}\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(
 
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (int dim = 0; dim < MetaData.TopGridRank; dim++){
+    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++){
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	Real(MetaData.TopGridDims[dim]);
     }
@@ -261,7 +261,7 @@ enzo::print("Plasma beta={:g}\n", CloudDensity*CloudSoundSpeed*CloudSoundSpeed/(
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = Vel1Name;
   DataLabel[count++] = Vel2Name;

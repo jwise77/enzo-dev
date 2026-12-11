@@ -32,7 +32,7 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-int grid::KHInitializeGridRamp(Real KHInnerDensity, 
+Eint grid::KHInitializeGridRamp(Real KHInnerDensity, 
                                Real KHOuterDensity,
                                Real KHInnerInternalEnergy,
                                Real KHOuterInternalEnergy,
@@ -48,19 +48,19 @@ int grid::KHInitializeGridRamp(Real KHInnerDensity,
 
   /* declarations */
 
-  int dim;
+  Eint dim;
   for (dim = 0; dim < GridRank; dim++)
     ;
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
                                       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
-  int i, j, k, n = 0;
+  Eint i, j, k, n = 0;
   FLOAT x, y, KHRampWidth2, DensityDiff, VelocityDiff;
   KHRampWidth2 = KHRampWidth*KHRampWidth;
   DensityDiff = (KHInnerDensity - KHOuterDensity);

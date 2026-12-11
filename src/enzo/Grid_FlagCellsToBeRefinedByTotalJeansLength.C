@@ -29,20 +29,20 @@
 
 /* function prototypes */
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
-extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim,
-				      int *sdim1, int *sdim2, int *sdim3);
+extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim,
+				      Eint *sdim1, Eint *sdim2, Eint *sdim3);
 
-int grid::FlagCellsToBeRefinedByTotalJeansLength()
+Eint grid::FlagCellsToBeRefinedByTotalJeansLength()
 {
   /* declarations */
  
-  int i, dim;
+  Eint i, dim;
 
   /* error check */
  
@@ -56,7 +56,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
  
   /* compute size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -72,13 +72,13 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
       if (this->ComputeTemperatureField(temperature) == FAIL)
 	ENZO_FAIL("Error in grid->ComputeTemperature.");
       for (i = 0; i < size; i++) 
-	temperature[i] = max(JeansRefinementColdTemperature, temperature[i]);
+	temperature[i] = enzo::max(JeansRefinementColdTemperature, temperature[i]);
     }
   }
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, GPotNum;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, GPotNum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -94,7 +94,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
   }
   
   FLOAT CellWidthSquared = CellWidth[0][0]*CellWidth[0][0];
-  int j, jj, k, index;
+  Eint j, jj, k, index;
   Real rhox, rhoy, rhoz, rhoxy, rhoxz, rhoyz;
 
   if ((GPotNum = FindField(GravPotential, FieldType, NumberOfBaryonFields)) < 0) {
@@ -109,8 +109,8 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
   //    Phi[i] = BaryonField[GPotNum][i];
   
 
-  int Off[3];
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint Off[3];
+  for (Eint dim = 0; dim < GridRank; dim++)
     Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim])/2;
   
   jj = 0;
@@ -127,7 +127,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
       
   //  printf("GpotNum : %" ISYM "\n", GPotNum);
   rhox = rhoy = rhoz = 0.;
-  int ci,cj,ck,cind;
+  Eint ci,cj,ck,cind;
   for (k = GridStartIndex[2]+1; k < GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]+1; j < GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]+1; i < GridEndIndex[0]; i++) {
@@ -170,7 +170,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
 	
 	BaryonField[NumberOfBaryonFields-1][index] = MaxDensity[index]; // for debugging copy into Debug field	
 	//	BaryonField[NumberOfBaryonFields-1][index] = Phi[index]; // for debugging copy into Debug field	
-	MaxDensity[index] = max(MaxDensity[index], BaryonField[DensNum][index]);
+	MaxDensity[index] = enzo::max(MaxDensity[index], BaryonField[DensNum][index]);
       }
     }
   };
@@ -241,7 +241,7 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength()
   
   /* Count number of flagged Cells. */
   
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++) {
     FlaggingField[i] = (FlaggingField[i] >= 1)? 1 : 0;
     NumberOfFlaggedCells += FlaggingField[i];

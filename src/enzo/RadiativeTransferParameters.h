@@ -30,7 +30,7 @@ EXTERN Real RadiativeTransferRaysPerCell;
 
 /* Initial HEALPix level from point source */
 
-EXTERN int RadiativeTransferInitialHEALPixLevel;
+EXTERN Eint RadiativeTransferInitialHEALPixLevel;
 
 /* Base radius from which to measure photon escape fractions (kpc) */
 
@@ -39,25 +39,25 @@ EXTERN Real RadiativeTransferPhotonEscapeRadius;
 /* Whether to use the interpolated densities (i.e. ray segment
    centers) for calculating the optical depth */
 
-EXTERN int RadiativeTransferInterpolateField;
+EXTERN Eint RadiativeTransferInterpolateField;
 
 /* Associated velocity in km/s to limit the photon timestep.  
    min(dt) = dx_min / v_limit on the specified level */
 
 EXTERN Real RadiativeTransferTimestepVelocityLimit;
-EXTERN int RadiativeTransferTimestepVelocityLevel;
+EXTERN Eint RadiativeTransferTimestepVelocityLevel;
 
 /* Flag whether to cluster sources on a binary tree and merge rays at
    a certain radii with associated SuperSources */
 
-EXTERN int RadiativeTransferSourceClustering;
+EXTERN Eint RadiativeTransferSourceClustering;
 
 /* If source clustering is turned on (above) this uses the same clustering
    algorithm for optically thin radiation (if present). By default, this
    is only used if on and greater than 10 sources are present. Otherwise,
    reverts to the default source-by-source / cell-by-cell 1/r^2 method */
 
-EXTERN int RadiativeTransferOpticallyThinSourceClustering;
+EXTERN Eint RadiativeTransferOpticallyThinSourceClustering;
 
 /* Radius to merge rays in units of separation of the two sources
    associated with a super source. */
@@ -66,12 +66,12 @@ EXTERN Real RadiativeTransferPhotonMergeRadius;
 
 /* Radiative pressure flag and scale factor */
 
-EXTERN int RadiationPressure;
+EXTERN Eint RadiationPressure;
 EXTERN Real RadiationPressureScale;
 
 /* Flag to turn on a 1/r^2 Lyman-Werner radiation field */
 
-EXTERN int RadiativeTransferOpticallyThinH2;
+EXTERN Eint RadiativeTransferOpticallyThinH2;
 
 /* Sets the characteristic length for the self-shielding of Lyman-Werner Radiation */
 
@@ -79,22 +79,22 @@ EXTERN Real RadiativeTransferOpticallyThinH2CharLength;
 
 /* Periodic boundary conditions for the photon packages */
 
-EXTERN int RadiativeTransferPeriodicBoundary;
+EXTERN Eint RadiativeTransferPeriodicBoundary;
 
 /* Which level, i.e. the frequency it's called, we call the FLD
    solver */
 
-EXTERN int RadiativeTransferFLDCallOnLevel;
+EXTERN Eint RadiativeTransferFLDCallOnLevel;
 
 /* Flag to use timestepping to restrict HII fraction change to 50% */
 
-EXTERN int RadiativeTransferHIIRestrictedTimestep;
+EXTERN Eint RadiativeTransferHIIRestrictedTimestep;
 
 /* Flag to use adaptive timestepping for ray tracing.  However this
    removes the time-derivative from the radiative transfer
    equation. */
 
-EXTERN int RadiativeTransferAdaptiveTimestep;
+EXTERN Eint RadiativeTransferAdaptiveTimestep;
 
 EXTERN Real GlobalMaximumkphIfront;
 
@@ -104,13 +104,13 @@ EXTERN Real RadiativeTransferSourceBeamAngle;
 
 /* Flag to trace the spectrum in ray tracing */
 
-EXTERN int RadiativeTransferTraceSpectrum;
+EXTERN Eint RadiativeTransferTraceSpectrum;
 
 EXTERN char *RadiativeTransferTraceSpectrumTable;
 
 /* Flag for temporary load balancing for the ray tracing */
 
-EXTERN int RadiativeTransferLoadBalance;
+EXTERN Eint RadiativeTransferLoadBalance;
 
 /* Flux threshold when rays are deleted in units of the UV background
    flux (RadiationFieldType > 0) */
@@ -132,21 +132,21 @@ EXTERN Real RadiativeTransferRayMaximumLength;
  * radiation in the Lyman-Werner band. 
  * Default = False
  */
-EXTERN int RadiativeTransferUseH2Shielding;
+EXTERN Eint RadiativeTransferUseH2Shielding;
 
 /* This flag controls which shielding function is used in the 
  * calculation of the H2 shielding. Current options are the 
  * standard equation due to Draine & Beltoldi (1996) or the 
  * updated function due to Wolcott-Green (2011).
  */
-EXTERN int RadiativeTransferH2ShieldType;
+EXTERN Eint RadiativeTransferH2ShieldType;
 
 /* 
  * This flag controls whether the photo-dissociation of 
  * the H2II ion is included as part of the IR and LW 
  * radiation. By default it is included.
  */
-EXTERN int RadiativeTransferH2IIDiss;
+EXTERN Eint RadiativeTransferH2IIDiss;
 /* Parameter to control flux threshold when rays are deleted when the
    photo-ionization rate becomes as long as the Hubble time times this
    constant. */

@@ -23,14 +23,14 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, 
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, 
 				       Real aUnits, Real DensityUnits, Real TimeUnits);
  
-int InitializeRadiativeTransferSpectrumTable(FLOAT Time)
+Eint InitializeRadiativeTransferSpectrumTable(FLOAT Time)
 {
  
   FLOAT a = 1, dadt;

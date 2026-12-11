@@ -26,20 +26,20 @@
 /* function prototypes */
  
 extern "C" void PFORTRAN_NAME(cic_deposit)(FLOAT *posx, FLOAT *posy,
-			FLOAT *posz, int *ndim, int *npositions,
+			FLOAT *posz, Eint *ndim, Eint *npositions,
                         Real *densfield, Real *field, FLOAT *leftedge,
-			int *dim1, int *dim2, int *dim3, Real *cellsize,
+			Eint *dim1, Eint *dim2, Eint *dim3, Real *cellsize,
 					   Real *cloudsize);
  
 extern "C" void PFORTRAN_NAME(smooth_deposit)(FLOAT *posx, FLOAT *posy,
-			FLOAT *posz, int *ndim, int *npositions,
+			FLOAT *posz, Eint *ndim, Eint *npositions,
                         Real *densfield, Real *field, FLOAT *leftedge,
-                        int *dim1, int *dim2, int *dim3, Real *cellsize,
+                        Eint *dim1, Eint *dim2, Eint *dim3, Real *cellsize,
 			       Real *rsmooth);
  
  
-int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number,
-			   int DepositField)
+Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number,
+			   Eint DepositField)
 {
   if (Number == 0) return SUCCESS;
 
@@ -48,7 +48,7 @@ int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number,
  
   Real *DepositFieldPointer, CellSize;
   FLOAT LeftEdge[MAX_DIMENSION];
-  int   dim, Dimension[MAX_DIMENSION];
+  Eint   dim, Dimension[MAX_DIMENSION];
  
   /* 1) GravitatingMassField. */
  

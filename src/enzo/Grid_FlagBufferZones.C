@@ -27,7 +27,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::FlagBufferZones()
+Eint grid::FlagBufferZones()
 {
   /* Return if this grid is not on this processor. */
  
@@ -36,7 +36,7 @@ int grid::FlagBufferZones()
  
   /* declarations */
  
-  int i, j, k, dim;
+  Eint i, j, k, dim;
  
   /* error check */
  
@@ -47,30 +47,30 @@ int grid::FlagBufferZones()
  
   /* compute size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   /* Flag buffer points (i.e. all cells that surround any existing cell.
      At the same time, copy the TempBuffer into the FlaggingField. */
  
-  int Index, Offset = 1;
+  Eint Index, Offset = 1;
  
   /* allocate a temporary Flagging field buffer */
  
-  int *TempBuffer = new int[size];
+  Eint *TempBuffer = new Eint[size];
   for (i = 0; i < size; i++)
     TempBuffer[i] = 0;
  
   /* loop over each active face */
  
-  for (int ibuffer = 0; ibuffer<NumberOfBufferZones; ibuffer++){
+  for (Eint ibuffer = 0; ibuffer<NumberOfBufferZones; ibuffer++){
     Offset = 1;
     //Do this for all cells except last ghost zone.
-    int kstart = 1;
-    int kend = GridDimension[2]-1;
-    int jstart = 1;
-    int jend = GridDimension[1]-1;
+    Eint kstart = 1;
+    Eint kend = GridDimension[2]-1;
+    Eint jstart = 1;
+    Eint jend = GridDimension[1]-1;
     if(GridRank < 3){
       kstart=0;
       kend=1;
@@ -189,7 +189,7 @@ int grid::FlagBufferZones()
 	      RefineRegionRightEdge[2])
 	    FlaggingField[Index] = 0;
 	
-	FlaggingField[Index] = min(FlaggingField[Index], 1);
+	FlaggingField[Index] = enzo::min(FlaggingField[Index], 1);
       }
     }
  
@@ -199,7 +199,7 @@ int grid::FlagBufferZones()
  
   /* If debuging, count up the number of flagged cells & report. */
  
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;

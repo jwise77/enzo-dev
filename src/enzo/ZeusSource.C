@@ -38,29 +38,29 @@ c
 
 #define IDX(a,b,c) ( ((c)*jn + (b))*in + (a) )
 
-int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
-	       int in, int jn, int kn, int rank, int igamfield,
-	       int is, int ie, int js, int je, int ks, int ke, 
-	       Real C1, Real C2, int ipresfree,
+Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
+	       Eint in, Eint jn, Eint kn, Eint rank, Eint igamfield,
+	       Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, 
+	       Real C1, Real C2, Eint ipresfree,
 	       Real *gamma, Real dt, Real pmin, Real dx[], Real dy[], Real dz[],
-	       int gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
-	       int bottom, Real minsupecoef, int CRModel, Real CRgamma )
+	       Eint gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
+	       Eint bottom, Real minsupecoef, Eint CRModel, Real CRgamma )
 {
-  int ijk = MAX_ANY_SINGLE_DIRECTION;
+  Eint ijk = MAX_ANY_SINGLE_DIRECTION;
 
   /* Local declarations */
 
-  int i, j, k, jep1, kep1, jsm2, ksm2, n, nstep;
+  Eint i, j, k, jep1, kep1, jsm2, ksm2, n, nstep;
   Real alpha, q[ijk], div[ijk], deltav, e1, gamma1, dt1, CRalpha;
 
   /* ======================================================================= */
 
   /* Compute varients on start indexes */
 
-  jep1 = min(je+1, jn-1);
-  kep1 = min(ke+1, kn-1);
-  jsm2 = max(js-2, 0);
-  ksm2 = max(ks-2, 0);
+  jep1 = enzo::min(je+1, jn-1);
+  kep1 = enzo::min(ke+1, kn-1);
+  jsm2 = enzo::max(js-2, 0);
+  ksm2 = enzo::max(ks-2, 0);
 
   gamma1 = gamma[0];  // if gamma is a scalar
 
@@ -81,8 +81,8 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr,
 
 	for (i = 0; i < in; i++) {
 	  e1 = e[IDX(i,j,k)];
-	  e1 = max(e[IDX(i,j,k)], minsupecoef*d[IDX(i,j,k)]);
-	  p[IDX(i,j,k)] = max((gamma[IDX(i,j,k)]-1.0)*d[IDX(i,j,k)]*e1, pmin);
+	  e1 = enzo::max(e[IDX(i,j,k)], minsupecoef*d[IDX(i,j,k)]);
+	  p[IDX(i,j,k)] = enzo::max((gamma[IDX(i,j,k)]-1.0)*d[IDX(i,j,k)]*e1, pmin);
 	}
       } else {
 
@@ -90,8 +90,8 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr,
 
 	for (i = 0; i < in; i++) {
 	  e1 = e[IDX(i,j,k)];
-	  e1 = max(e[IDX(i,j,k)], minsupecoef*d[IDX(i,j,k)]);
-	  p[IDX(i,j,k)] = max((gamma1-1.0)*d[IDX(i,j,k)]*e1, pmin);
+	  e1 = enzo::max(e[IDX(i,j,k)], minsupecoef*d[IDX(i,j,k)]);
+	  p[IDX(i,j,k)] = enzo::max((gamma1-1.0)*d[IDX(i,j,k)]*e1, pmin);
 
 	  if (e[IDX(i,j,k)] <= 0.0 || d[IDX(i,j,k)] <= 0.0) {
 	    enzo::print("{}\n", IDX(i,j,k));
@@ -104,7 +104,7 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr,
     // If Cosmic Rays present, add pressure contribution
     if(CRModel && ipresfree != 1)
       for(i = 0; i < in; i++ )
-        p[IDX(i,j,k)] += max((CRgamma-1.0)*cr[IDX(i,j,k)],0.0);
+        p[IDX(i,j,k)] += enzo::max((CRgamma-1.0)*cr[IDX(i,j,k)],0.0);
 
     } // end loop over j
   } // end loop over k
@@ -352,7 +352,7 @@ int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr,
   for (k = ksm2; k <= kep2; k++) {
     for (j = jsm2; j<= jep2; j++) {
       for (i = is-2; i <= ie+2; i++) {
-	p[IDX(i,j,k)] = max((gamma-1.0)*d[IDX(i,j,k)]*e[IDX(i,j,k)], pmin);
+	p[IDX(i,j,k)] = enzo::max((gamma-1.0)*d[IDX(i,j,k)]*e[IDX(i,j,k)], pmin);
 	if (e[IDX(i,j,k)] <= 0.0 || d[IDX(i,j,k)] <= 0.0) {
 	  ENZO_VFAIL("zeus_source2: e,d={:g},{:g}  i,j,k={},{},{}\n", e(i,j,j), d[IDX(i,j,k)], i, j, k)
 

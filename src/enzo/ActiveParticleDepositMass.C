@@ -34,14 +34,14 @@
 /* prototypes */
 
 ActiveParticleList<ActiveParticleType> &ActiveParticleFindAll(
-    LevelHierarchyEntry *LevelArray[], int *GlobalNumberOfActiveParticles, 
-    int ActiveParticleIDToFind);
+    LevelHierarchyEntry *LevelArray[], Eint *GlobalNumberOfActiveParticles, 
+    Eint ActiveParticleIDToFind);
 
-int ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-			   int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-			   int level)
+Eint ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
+			   Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+			   Eint level)
 {
-  int i;
+  Eint i;
 
   if (EnabledActiveParticlesCount == 0) return SUCCESS;
 
@@ -49,7 +49,7 @@ int ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
 
 #ifdef DEBUG
   
-  int nParticles;
+  Eint nParticles;
   ActiveParticleList<ActiveParticleType> ParticleList = 
     ActiveParticleFindAll(LevelArray, &nParticles, 0);
 
@@ -71,7 +71,7 @@ int ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
 
   /* Call mass deposit routines for each active particle type  */
 
-  int ActiveParticleID;
+  Eint ActiveParticleID;
 
   for (i = 0 ; i < EnabledActiveParticlesCount; i++) {
     

@@ -28,12 +28,12 @@
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, int InitialMagneticFieldConfiguration)
+Eint grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, Eint InitialMagneticFieldConfiguration)
 {
 
   
@@ -71,7 +71,7 @@ int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fr
 
   
 //  int iBx, iBy, iBz;
-  int iB[3]={-1,-1,-1};
+  Eint iB[3]={-1,-1,-1};
   if (UseMHD){
     iB[0]=iBx;
     iB[1]=iBy;
@@ -86,8 +86,8 @@ int grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fr
   srand(110182*ProcessorNumber);
 
 
-  int i,j,k; 
-  int n=0; 
+  Eint i,j,k; 
+  Eint n=0; 
   Real eint, v2;
 
   Real rhou, lenu, tempu, tu, velu;

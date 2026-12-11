@@ -32,7 +32,7 @@
 
 
 
-int gFLDProblem::lsetup(EnzoVector *u)
+Eint gFLDProblem::lsetup(EnzoVector *u)
 {
 //   if (debug)  printf("Entering gFLDProblem::lsetup routine\n");
 
@@ -41,7 +41,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
     ENZO_FAIL("lsetup error: gFLDProblem not yet prepared");
 
   // get local mesh description
-  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], 
 	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0]) 
@@ -60,7 +60,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
     ENZO_FAIL("lsetup error: x2 vector sizes do not match");
 
   // clear Jacobian data arrays
-  int i, j, ns;
+  Eint i, j, ns;
   for (ns=0; ns<(2+Nchem); ns++)
     L[ns]->constant(0.0);
 
@@ -186,7 +186,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
       utypical[1] = dtmp1;
     else {
       MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-      MPI_Arg one = 1;
+      int one = 1;
       MPI_Allreduce(&dtmp1, &dtmp2, one, DataType, MPI_SUM, MPI_COMM_WORLD);
       utypical[1] = dtmp2/NumberOfProcessors;  // estimate based on equidistribution
     }
@@ -214,7 +214,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
 
     // approximate the local jacobian components differently, 
     // depending on whether we are using AnalyticChem or not.
-    int iz, iy, ix, idx, ns2;
+    Eint iz, iy, ix, idx, ns2;
     Real sigma, *uarray, *utmparray, *farray, *ftmparray, *Lblock;
     Real typfac = 0.001;
     if (AnalyticChem == 1) {
@@ -240,7 +240,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
 	    for (ix=ghXl; ix<ghXl+usz[0]; ix++) {
 	      idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
 	      // sigma = sqrt(epsilon)*max(fabs(uarray[idx]),1.0);
-	      sigma = sqrt(epsilon)*max(fabs(uarray[idx]),typfac*utypical[ns]);
+	      sigma = sqrt(epsilon)*enzo::max(fabs(uarray[idx]),typfac*utypical[ns]);
 	      utmparray[idx] += sigma;
 	    }
 	  }
@@ -259,7 +259,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
 	    for (ix=ghXl; ix<ghXl+usz[0]; ix++) {
 	      idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
 	      // sigma = sqrt(epsilon)*max(fabs(uarray[idx]),1.0);
-	      sigma = sqrt(epsilon)*max(fabs(uarray[idx]),typfac*utypical[ns]);
+	      sigma = sqrt(epsilon)*enzo::max(fabs(uarray[idx]),typfac*utypical[ns]);
 	      Lblock[idx] = -dt*theta*(ftmparray[idx]-farray[idx])/sigma;
 	    }  // ix loop
 	  }  // iy loop
@@ -284,7 +284,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
 	    for (ix=ghXl; ix<ghXl+usz[0]; ix++) {
 	      idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
 	      // sigma = sqrt(epsilon)*max(fabs(uarray[idx]),1.0);
-	      sigma = sqrt(epsilon)*max(fabs(uarray[idx]),typfac*utypical[ns]);
+	      sigma = sqrt(epsilon)*enzo::max(fabs(uarray[idx]),typfac*utypical[ns]);
 	      utmparray[idx] += sigma;
 	    }
 	  }
@@ -304,7 +304,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
 	      for (ix=ghXl; ix<ghXl+usz[0]; ix++) {
 		idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
 		// sigma = sqrt(epsilon)*max(fabs(uarray[idx]),1.0);
-		sigma = sqrt(epsilon)*max(fabs(uarray[idx]),typfac*utypical[ns]);
+		sigma = sqrt(epsilon)*enzo::max(fabs(uarray[idx]),typfac*utypical[ns]);
 		Lblock[idx] = (ftmparray[idx]-farray[idx])/sigma;
 	      }  // ix loop
 	    }  // iy loop
@@ -332,7 +332,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
 	    for (ix=ghXl; ix<ghXl+usz[0]; ix++) {
 	      idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
 	      // sigma = sqrt(epsilon)*max(fabs(uarray[idx]),1.0);
-	      sigma = sqrt(epsilon)*max(fabs(uarray[idx]),typfac*utypical[ns]);
+	      sigma = sqrt(epsilon)*enzo::max(fabs(uarray[idx]),typfac*utypical[ns]);
 	      utmparray[idx] += sigma;
 	    }
 	  }
@@ -352,7 +352,7 @@ int gFLDProblem::lsetup(EnzoVector *u)
 	      for (ix=ghXl; ix<ghXl+usz[0]; ix++) {
 		idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
 		// sigma = sqrt(epsilon)*max(fabs(uarray[idx]),1.0);
-		sigma = sqrt(epsilon)*max(fabs(uarray[idx]),typfac*utypical[ns]);
+		sigma = sqrt(epsilon)*enzo::max(fabs(uarray[idx]),typfac*utypical[ns]);
 		Lblock[idx] = -dt*theta*(ftmparray[idx]-farray[idx])/sigma;
 	      }  // ix loop
 	    }  // iy loop

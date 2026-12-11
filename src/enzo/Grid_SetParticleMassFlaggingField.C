@@ -28,18 +28,18 @@
 #include "communication.h"
 
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
-int Return_MPI_Tag(int grid_num, int proc);
+Eint Return_MPI_Tag(Eint grid_num, Eint proc);
 
 /* The following is defined in Grid_DepositParticlePositions.C. */
  
 extern Real DepositParticleMaximumParticleMass;
  
-int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level, 
-				       int ParticleMassMethod, int MustRefineMethod,
-				       int *SendProcs, int NumberOfSends)
+Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level, 
+				       Eint ParticleMassMethod, Eint MustRefineMethod,
+				       Eint *SendProcs, Eint NumberOfSends)
 {
 
   //printf("grid::SetParticleMassFlaggingField called \n");
@@ -64,10 +64,10 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
 //	 CommunicationDirection, NumberOfParticles);
 
 #ifdef USE_MPI
-  int i, dim, size = 1, proc;
+  Eint i, dim, size = 1, proc;
   MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-  MPI_Arg Count;
-  MPI_Arg Source;
+  int Count;
+  int Source;
   Real *buffer = NULL;
 
   for (dim = 0; dim < GridRank; dim++)
@@ -76,7 +76,7 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
 
   if (CommunicationDirection == COMMUNICATION_SEND) {
 
-    int NumberOfFlaggedCells;
+    Eint NumberOfFlaggedCells;
     bool KeepFlaggingField;
 
     /* Calculate the flagging field only if 
@@ -225,7 +225,7 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
 
 /************************************************************************/
 
-int Return_MPI_Tag(int grid_num, int proc)
+Eint Return_MPI_Tag(Eint grid_num, Eint proc)
 {
   // Return a somewhat-unique MPI tag for communication.  The factors
   // are prime.
@@ -236,7 +236,7 @@ int Return_MPI_Tag(int grid_num, int proc)
 void InitializeParticleMassFlaggingFieldCommunication(void)
 {
 #ifdef USE_MPI
-  int i;
+  Eint i;
   irq = 0;
   for (i = 0; i < MAX_REQUEST_HANDLES; i++) {
     FlagRequestHandle[i] = NULL;

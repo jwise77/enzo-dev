@@ -20,7 +20,7 @@
 
 static force_t _TopData;
 
-void force_treeallocate(FOFData &D, int maxnodes) 
+void force_treeallocate(FOFData &D, Eint maxnodes) 
 {
   
   D.MaxNodes = maxnodes;
@@ -44,9 +44,9 @@ void force_treefree(void)
 
 
 
-void add_particle_props_to_node(FOFData &D, FNODE *no, int p)
+void add_particle_props_to_node(FOFData &D, FNODE *no, Eint p)
 {
-  int i;
+  Eint i;
 
   for (i = 0; i < 3; i++)
     no->s[i] += D.P[p].Mass * (D.P[p].Pos[i] - no->center[i]);
@@ -58,10 +58,10 @@ void add_particle_props_to_node(FOFData &D, FNODE *no, int p)
 
 /* packs the particles of group 'gr' into into BH-trees */
 
-int force_treebuild(FOFData &D, int first, int len, Real thetamax)
+Eint force_treebuild(FOFData &D, Eint first, Eint len, Real thetamax)
 {
-  int i, j, ip;
-  int subp, subi, p, subnode, fak;
+  Eint i, j, ip;
+  Eint subp, subi, p, subnode, fak;
   Real length;
   Real dx,dy,dz;
   FNODE *nfree,*th,*nn,*ff;
@@ -296,7 +296,7 @@ int force_treebuild(FOFData &D, int first, int len, Real thetamax)
 
 void force_setupnonrecursive(FNODE *no)
 {
-  int i;
+  Eint i;
   FNODE *nn;
   
   if (_TopData.last)
@@ -314,7 +314,7 @@ void force_setupnonrecursive(FNODE *no)
 void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon)
 {
   FNODE *no;
-  int p, ii;
+  Eint p, ii;
   Real r2, dx, dy, dz, r, u, h, ff;
   Real wp;
   Real r_inv;
@@ -345,7 +345,7 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon)
 	*pot -= no->mass/r;
       }
       else {
-	ii = (int) (u * KERNEL_TABLE); 
+	ii = (Eint) (u * KERNEL_TABLE); 
 	ff = (u - _TopData.knlrad[ii]) * KERNEL_TABLE;
 	wp = _TopData.knlpot[ii] + 
 	  (_TopData.knlpot[ii+1] - _TopData.knlpot[ii]) * ff;
@@ -369,7 +369,7 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon)
 
 	}
 	else {    /* softened monopole moment */
-	  ii = (int)(u*KERNEL_TABLE); 
+	  ii = (Eint)(u*KERNEL_TABLE); 
 	  ff = (u-_TopData.knlrad[ii])*KERNEL_TABLE;
 	  wp = _TopData.knlpot[ii] + ff * (_TopData.knlpot[ii+1] - 
 					   _TopData.knlpot[ii]);
@@ -386,7 +386,7 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon)
 
 void force_setkernel(void) 
 {
-  int i;
+  Eint i;
   Real u;
 
   for (i = 0; i <= KERNEL_TABLE; i++) {

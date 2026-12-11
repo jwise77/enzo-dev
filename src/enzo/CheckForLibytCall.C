@@ -26,10 +26,10 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 
-int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                    int level, int from_topgrid);
+Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                    Eint level, Eint from_topgrid);
 
-int CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData) {
+Eint CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData) {
   /* Check for libyt call: cycle-based. */
   if (MetaData.CycleNumber >= CycleLastLibytCall + CycleSkipLibytCall   &&
       CycleSkipLibytCall > 0) {

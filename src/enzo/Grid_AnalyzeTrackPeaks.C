@@ -27,10 +27,10 @@
  
 #define MAX_PEAKS 200
  
-int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
+Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel)
 {
  
-  static int PeakActive[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
+  static Eint PeakActive[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
   static Real PeakDensity[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
   static FLOAT PeakPosition[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS][MAX_DIMENSION];
  
@@ -52,7 +52,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
  
   /* declarations */
  
-  int dim, n, i, j, k, i1, j1, k1, l, index, index1,
+  Eint dim, n, i, j, k, i1, j1, k1, l, index, index1,
       FoundIt, OutputAlready[MAX_PEAKS];
   FLOAT pos[MAX_DIMENSION], radius;
   FILE *fptr;
@@ -63,7 +63,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
  
   /* Allocate field and compute temperature. */
  
-  int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
   Real *temperature = new Real[size];
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
@@ -71,7 +71,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					 Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -184,7 +184,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
 	  enzo::print(fptr, "peak={} ", n);
  
 	  for (l = 0; l < level; l++)
-	    for (int n1 = 0; n1 < MAX_PEAKS; n1++)
+	    for (Eint n1 = 0; n1 < MAX_PEAKS; n1++)
 	      if (PeakActive[l][n1] == TRUE) {
 		radius = 0;
 		for (dim = 0; dim < GridRank; dim++)
@@ -203,7 +203,7 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel)
 
 	  if (SelfGravity && GravitatingMassFieldParticles != NULL) {
 
-	    int gdims[3], gindex;
+	    Eint gdims[3], gindex;
 	    for (dim = 0; dim < 3; dim++)
 	      gdims[dim] =
 		nint((pos[dim] - GravitatingMassFieldParticlesLeftEdge[dim])/

@@ -54,33 +54,33 @@
 #define HMField             5
 #define H2IIField           6
 
-int SplitPhotonPackage(PhotonPackageEntry *PP);
-FLOAT FindCrossSection(int type, Real energy);
-Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, int mode);
+Eint SplitPhotonPackage(PhotonPackageEntry *PP);
+FLOAT FindCrossSection(Eint type, Real energy);
+Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint mode);
 static void CalculateCrossSection(PhotonPackageEntry **PP, FLOAT *sigma, Real LengthUnits, 
 				  Real &nSecondaryHII, Real &nSecondaryHeII);
 static void ResetdPi(FLOAT *dPi);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::WalkPhotonPackage(PhotonPackageEntry **PP, 
+Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, 
 			    grid **MoveToGrid, grid *ParentGrid, grid *CurrentGrid, 
-			    grid **Grids0, int nGrids0, int &DeleteMe, 
-			    int &PauseMe, int &DeltaLevel, Real LightCrossingTime,
-			    Real LightSpeed, int level, Real MinimumPhotonFlux) {
+			    grid **Grids0, Eint nGrids0, Eint &DeleteMe, 
+			    Eint &PauseMe, Eint &DeltaLevel, Real LightCrossingTime,
+			    Real LightSpeed, Eint level, Real MinimumPhotonFlux) {
 
   const Real EnergyThresholds[] = {13.6, 24.6, 54.4, 11.2, 0.755, 100.0};
   const Real PopulationFractions[] = {1.0, 0.25, 0.25, 1.0, 1.0, 1.0, 1.0}; //Matches Fields
   const Real EscapeRadiusFractions[] = {0.5, 1.0, 2.0};
-  const int offset[] = {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
+  const Eint offset[] = {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
 
-  int i, index, dim, splitMe, direction;
-  int keep_walking, TemperatureField = 0;
-  int type = (*PP)->Type;
-  int g[3], u_dir[3], u_sign[3];
-  int cindex;
+  Eint i, index, dim, splitMe, direction;
+  Eint keep_walking, TemperatureField = 0;
+  Eint type = (*PP)->Type;
+  Eint g[3], u_dir[3], u_sign[3];
+  Eint cindex;
   Real m[3], slice_factor, slice_factor2, sangle_inv;
   Real MinTauIfront, PhotonEscapeRadius[3], c, c_inv, tau = 0.0, taua;
   Real DomainWidth[3], dx, dx2, dxhalf, fraction, dColumnDensity;
@@ -97,7 +97,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   FLOAT ce[3], nce[3];
   FLOAT s[3], f[3], u_inv[3], r[3], dri[3];
   double dir_vec[3], u[3];
-  static int secondary_flag = 1, compton_flag = 1;
+  static Eint secondary_flag = 1, compton_flag = 1;
 
   /* Check for early termination */
 
@@ -262,24 +262,24 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
   /* Find the species fields */
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
     DINum, DIINum, HDINum;
   IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
 			HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
   
   /* Find radiative transfer fields. */
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
-  const int kphNum[] = {kphHINum, kphHeINum, kphHeIINum};  //MultiSpecies = 1
+  const Eint kphNum[] = {kphHINum, kphHeINum, kphHeIINum};  //MultiSpecies = 1
   /* Find the pressure fields */
-  int RPresNum1, RPresNum2, RPresNum3;
+  Eint RPresNum1, RPresNum2, RPresNum3;
   if (RadiationPressure)
     IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
   /* Get the correct baryon fields (make it pretty) */
@@ -470,7 +470,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 	(*PP)->level < MAX_HEALPIX_LEVEL) {
 
       // split the package
-      int return_value = SplitPhotonPackage((*PP));
+      Eint return_value = SplitPhotonPackage((*PP));
 
       // discontinue parent ray 
       (*PP)->Photons = -1;
@@ -488,14 +488,14 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     ddr    = dr;
 
     // nor do we want transport longer than the grid timestep
-    ddr    = min(ddr, c*(EndTime-(*PP)->CurrentTime));
+    ddr    = enzo::min(ddr, c*(EndTime-(*PP)->CurrentTime));
     cdt = ddr * c_inv;
 
     // Check for ray merging, only consider a fraction of the ray to
     // make r=PauseRadius and return.
     if ((*PP)->Radius+ddr > PauseRadius) {
       fraction = (PauseRadius-(*PP)->Radius) / ddr;
-      fraction = max(fraction, PFLOAT_EPSILON);
+      fraction = enzo::max(fraction, PFLOAT_EPSILON);
       //fraction = min(fraction,0.1);
       //fraction = 1.0;
       ddr *= fraction;
@@ -525,7 +525,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     for (dim = 1, nearest_edge = m[0]; dim < 3; dim++)
       if (m[dim] > nearest_edge) nearest_edge = m[dim];
     sangle_inv = 1.0 / (dtheta*radius);
-    slice_factor = min(0.5f + (dxhalf-nearest_edge) * sangle_inv, 1.0f);
+    slice_factor = enzo::min(0.5f + (dxhalf-nearest_edge) * sangle_inv, 1.0f);
     slice_factor2 = slice_factor * slice_factor;
 #else
     slice_factor2 = 1.0;
@@ -687,7 +687,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
       // Shull & van Steenberg (1985)
       if (RadiationXRaySecondaryIon) {
-	xx = max(fields[HIIField][index] / 
+	xx = enzo::max(fields[HIIField][index] / 
 		 (fields[HIIField][index] + fields[HIIField][index]), 1e-4);
 	heat_factor    = 0.9971 * (1 - powf(1 - powf(xx, 0.2663f), 1.3163));
 
@@ -829,7 +829,7 @@ int grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     (*PP)->Radius      += ddr;
 
     if (RadiativeTransferLoadBalance) {
-      int RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
+      Eint RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
       BaryonField[RaySegNum][index] += 1.0;
     }
 
@@ -896,7 +896,7 @@ static void CalculateCrossSection(PhotonPackageEntry **PP,
 				  FLOAT *sigma, Real LengthUnits, 
 				  Real &nSecondaryHII, Real &nSecondaryHeII)
 {
-  int i = 0; 
+  Eint i = 0; 
   Real X = 0.0;
   Real A = 3.486e-16;
   Real a = 3.35485518, b = 0.93891875, c = -0.01176537;
@@ -935,7 +935,7 @@ static void CalculateCrossSection(PhotonPackageEntry **PP,
 
 static void ResetdPi(FLOAT *dPi)
 {
-  int i = 0;
+  Eint i = 0;
   for (i = 0; i < H_SPECIES + 1; i++) {
     dPi[i] = 0.0;
   }

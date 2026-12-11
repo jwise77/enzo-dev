@@ -27,24 +27,24 @@
 #include "Grid.h"
 #include "fortran.def"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 #ifdef EMISSIVITY
-int grid::CheckEmissivity(){
+Eint grid::CheckEmissivity(){
   if( MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
   //int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  int EtaNum;
+  Eint EtaNum;
 
   // Copying what's done in Grid_IdentifyPhysicalQuantities to check
   if ((EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields)) < 0) {
     enzo::print(stderr, "Cannot find Emissivity0.\n");
     return FAIL;
   }
-  int emis_x=0, emis_y=0, emis_z=0, emis_index=0;
-    for(int emis_z=0; emis_z< GridDimension[2]; emis_z++)
-      for(int emis_y=0; emis_y< GridDimension[1]; emis_y++)
-	for(int emis_x=0; emis_x< GridDimension[0]; emis_x++){
+  Eint emis_x=0, emis_y=0, emis_z=0, emis_index=0;
+    for(Eint emis_z=0; emis_z< GridDimension[2]; emis_z++)
+      for(Eint emis_y=0; emis_y< GridDimension[1]; emis_y++)
+	for(Eint emis_x=0; emis_x< GridDimension[0]; emis_x++){
 	  emis_index = emis_x + GridDimension[0]*(emis_y + GridDimension[1]*emis_z);
 	  if(BaryonField[EtaNum][emis_index] != 0){
 	    enzo::print("Check Emiss {:0.12g} at {} {} {}\n", BaryonField[EtaNum][emis_index], emis_x, emis_y, emis_z);

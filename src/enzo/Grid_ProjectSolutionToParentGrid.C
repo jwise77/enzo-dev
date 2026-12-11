@@ -32,21 +32,21 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest,
-				     int *sdim1, int *sdim2, int *sdim3,
-				     int *ddim1, int *ddim2, int *ddim3,
-				     int *sstart1, int *sstart2, int *sstart3,
-				     int *dstart1, int *dstart2, int *dstart3);
+				     Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				     Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				     Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				     Eint *dstart1, Eint *dstart2, Eint *dstart3);
 extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest,
-				    int *sdim1, int *sdim2, int *sdim3,
-				    int *ddim1, int *ddim2, int *ddim3,
-				    int *sstart1, int *sstart2, int *sstart3,
-				    int *dstart1, int *dstart2, int *dstart3,
-                                    int *rstart1, int *rstart2, int *rstart3,
-                                    int *rend1, int *rend2, int *rend3);
-int MakeFieldConservative(field_type field);
-int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
+				    Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				    Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				    Eint *sstart1, Eint *sstart2, Eint *sstart3,
+				    Eint *dstart1, Eint *dstart2, Eint *dstart3,
+                                    Eint *rstart1, Eint *rstart2, Eint *rstart3,
+                                    Eint *rend1, Eint *rend2, Eint *rend3);
+Eint MakeFieldConservative(field_type field);
+Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid)
 {
   /* Return if this doesn't involve us. */
  
@@ -58,14 +58,14 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
  
   /* declarations */
  
-  int i, j, k, dim, field, One = 1, Zero = 0, skipi, skipj, skipk;
-  int ParentStartIndex[MAX_DIMENSION], ParentDim[MAX_DIMENSION],
+  Eint i, j, k, dim, field, One = 1, Zero = 0, skipi, skipj, skipk;
+  Eint ParentStartIndex[MAX_DIMENSION], ParentDim[MAX_DIMENSION],
       ParentEndIndex[MAX_DIMENSION];
-  int Refinement[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  Eint Refinement[MAX_DIMENSION], Dim[MAX_DIMENSION];
  
   /* compute size of current grid fields */
  
-  int Size = 1;
+  Eint Size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     Size *= GridDimension[dim];
     ParentDim[dim] = ParentGrid.GridDimension[dim];
@@ -101,7 +101,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.\n");
@@ -125,7 +125,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
   /* Allocate Parent temps if it is in another processor. */
  
   if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
-    int ParentSize = 1;
+    Eint ParentSize = 1;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       ParentStartIndex[dim] = 0;
       ParentDim[dim]        = Dim[dim]/Refinement[dim];
@@ -139,7 +139,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
  
   /* For each field, zero the appropriate parental zones. */
  
-  int i1, j1, k1, pindex, gindex;
+  Eint i1, j1, k1, pindex, gindex;
   if (ProcessorNumber == MyProcessorNumber)
     for (field = 0; field < NumberOfBaryonFields; field++){
       // Do not zero out fields that won't be projected to parent.
@@ -195,7 +195,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
 
       if(MHD_ProjectE == TRUE ){
        
-        int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3]={1,1,1};
+        Eint MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3]={1,1,1};
         Real RefineInv;
         for(field=0;field<3;field++){
           for(dim=0;dim<3;dim++){
@@ -269,7 +269,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
       if(MHD_ProjectB == TRUE){
 
 	enzo::print(stderr, "PROJB my proc {} parent proc {}\n", MyProcessorNumber, ParentGrid.ReturnProcessorNumber());
-	int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3]={1,1,1};
+	Eint MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3]={1,1,1};
 	
 	for(field=0;field<3;field++){
 	  for(dim=0;dim<3;dim++){
@@ -343,7 +343,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
   if (ProcessorNumber != ParentGrid.ProcessorNumber) {
 
     /* If posting a receive, then record details of call. */
-  int FieldToSend = JUST_BARYONS; 
+  Eint FieldToSend = JUST_BARYONS; 
 
   if( UseMHDCT == TRUE ){
 
@@ -364,7 +364,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid)
     }
 #endif /* USE_MPI */
 
-    int ParentRegionDim[MAX_DIMENSION];
+    Eint ParentRegionDim[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       ParentRegionDim[dim] = ParentEndIndex[dim] - ParentStartIndex[dim] + 1;
     ParentGrid.CommunicationReceiveRegion(&ParentGrid, ProcessorNumber,

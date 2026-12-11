@@ -20,13 +20,13 @@
 #include "ReconstructionRoutines.h"
 #include "EOS.h"  
 
-int hll(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
+Eint hll(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize)
 {
   Real Ul[NEQ_HYDRO], Ur[NEQ_HYDRO], Fl[NEQ_HYDRO], Fr[NEQ_HYDRO];
   Real etot, eintl, eintr, h, dpdrho, dpde, ap, am, cs_l, cs_r, v2, vx, vy, vz, rho, p, lm_l, lp_l, lm_r, lp_r;
   Real Zero = 0.0;
 
-  for (int n = 0; n < ActiveSize+1; n++) {
+  for (Eint n = 0; n < ActiveSize+1; n++) {
     // First, compute Fl and Ul
     rho   = priml[0][n];
     eintl = priml[1][n];
@@ -103,7 +103,7 @@ int hll(Real **FluxLine, Real **priml, Real **primr, int ActiveSize)
     ap = Max(Zero, lp_l, lp_r);
     am = Max(Zero, -lm_l, -lm_r);
 
-    for (int field = 0; field < NEQ_HYDRO; field++) {
+    for (Eint field = 0; field < NEQ_HYDRO; field++) {
       FluxLine[field][n] = (ap*Fl[field]+am*Fr[field]-ap*am*(Ur[field]-Ul[field]))/(ap+am);
     }
 

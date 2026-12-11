@@ -15,14 +15,14 @@
 #include <stdio.h>
 
 #include "macros_and_parameters.h"
-extern int NumberOfGhostZones;
+extern Eint NumberOfGhostZones;
 
 
 double Gaussian(double cs); 
 
- void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind,  
+ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,  
 			   Real kmin, Real kmax, Real dk,
-			   FLOAT **LeftEdge, FLOAT **CellWidth, int seed)
+			   FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed)
    /* 
       vel[3][ActiveSize]
       size: the grid dimension
@@ -33,7 +33,7 @@ double Gaussian(double cs);
       kmax: the upper wave number cutoff 
    */
  {
-   int igrid, i, j, k;
+   Eint igrid, i, j, k;
    igrid = 0;
    for (k = 0; k < dim2; k++) {
      for (j = 0; j < dim1; j++) {
@@ -95,9 +95,9 @@ double Gaussian(double cs);
 	 for (k = 0; k < dim2; k++) {
 	   for (j = 0; j < dim1; j++) {
 	     for (i = 0; i < dim0; i++, igrid++) {
-	       int ii = i + NumberOfGhostZones;
-	       int jj = j + NumberOfGhostZones;
-	       int kk = k + NumberOfGhostZones;
+	       Eint ii = i + NumberOfGhostZones;
+	       Eint jj = j + NumberOfGhostZones;
+	       Eint kk = k + NumberOfGhostZones;
 	       double x = LeftEdge[0][ii]+(0.5)*CellWidth[0][ii];
 	       double y = LeftEdge[1][jj]+(0.5)*CellWidth[1][jj];
 	       double z = LeftEdge[2][kk]+(0.5)*CellWidth[2][kk];

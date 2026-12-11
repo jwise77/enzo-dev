@@ -30,18 +30,18 @@
 #include "ImplicitProblemABC.h"
 
 Real CommunicationMinValue(Real Value);
-int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[],
-			  int level, Star *AllStars, FLOAT FLDTime, 
+Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[],
+			  Eint level, Star *AllStars, FLOAT FLDTime, 
 			  Real dtFLD);
 
-int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level,
+Eint RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], Eint level,
 			     TopGridData *MetaData, Star *AllStars, 
 			     ImplicitProblemABC *ImplicitSolver)
 
 {
 
   LevelHierarchyEntry *Temp;
-  int l, CallLevel = INT_UNDEFINED;
+  Eint l, CallLevel = INT_UNDEFINED;
   Real dtLocal, dtGrid;
   FLOAT LevelTime;
 
@@ -50,7 +50,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level,
 
   /* Define which field we're calculating.  We should really have some
      logic to determine which one we're calculating. */
-  int FieldToCalculate = kdissH2I;
+  Eint FieldToCalculate = kdissH2I;
 
   /* 
      Determine whether we're the coarsest level that is
@@ -87,7 +87,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level,
 	for (Temp = LevelArray[RadiativeTransferFLDCallOnLevel];
 	     Temp; Temp = Temp->NextGridThisLevel) {
 	  dtGrid = Temp->GridData->ComputeTimeStep();
-	  dtLocal = min(dtLocal, dtGrid);
+	  dtLocal = enzo::min(dtLocal, dtGrid);
 	}
 	MetaData->dtFLD = CommunicationMinValue(dtLocal);
       } else
@@ -159,7 +159,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level,
 	for (Temp = LevelArray[RadiativeTransferFLDCallOnLevel];
 	     Temp; Temp = Temp->NextGridThisLevel) {
 	  dtGrid = Temp->GridData->ComputeTimeStep();
-	  dtLocal = min(dtLocal, dtGrid);
+	  dtLocal = enzo::min(dtLocal, dtGrid);
 	}
 	MetaData->dtFLD = CommunicationMinValue(dtLocal);
       } else

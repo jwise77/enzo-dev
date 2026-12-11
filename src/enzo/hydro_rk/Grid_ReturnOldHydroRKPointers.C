@@ -22,9 +22,9 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
+Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
 {
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -33,10 +33,10 @@ int grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  int i, n, dim, size, nfield = 0, n0 = 0;
-  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  int B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint i, n, dim, size, nfield = 0, n0 = 0;
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
       HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
   /* Add the physical quantities */
@@ -108,7 +108,7 @@ int grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
 
   /* Add the colours (treat them as species) */
 
-  int SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum, 
+  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum, 
     Galaxy2ColourNum; 
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, 

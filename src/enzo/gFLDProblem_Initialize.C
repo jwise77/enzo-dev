@@ -36,44 +36,44 @@ EXTERN char outfilename[];
 
 
 // function prototypes
-int InitializeRateData(FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint InitializeRateData(FLOAT Time);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem initializer prototypes
-int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
+Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
 			      HierarchyEntry &TopGrid,
-			      TopGridData &MetaData, int local);
-int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
+			      TopGridData &MetaData, Eint local);
+Eint RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
 				 HierarchyEntry &TopGrid,
-				 TopGridData &MetaData, int local);
-int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
+				 TopGridData &MetaData, Eint local);
+Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
 			       HierarchyEntry &TopGrid,
-			       TopGridData &MetaData, int local);
-int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
+			       TopGridData &MetaData, Eint local);
+Eint RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
 				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, int local);
-int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
+				TopGridData &MetaData, Eint local);
+Eint RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
 				      HierarchyEntry &TopGrid,
-				      TopGridData &MetaData, int local);
-int RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr,
+				      TopGridData &MetaData, Eint local);
+Eint RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr,
 				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, int local);
-int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
+				TopGridData &MetaData, Eint local);
+Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
 			       HierarchyEntry &TopGrid,
-			       TopGridData &MetaData, int local);
-int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
+			       TopGridData &MetaData, Eint local);
+Eint RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
 				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, int local);
-int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
+				TopGridData &MetaData, Eint local);
+Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
 				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, int local);
+				TopGridData &MetaData, Eint local);
 
 
 
-int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
+Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
 
   if (debug)  enzo::print("Entering gFLDProblem::Initialize routine\n");
@@ -81,7 +81,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   // find the grid corresponding to this process from the Hierarcy
   HierarchyEntry *ThisGrid = &TopGrid;
-  int i, dim, face, foundgrid=0;
+  Eint i, dim, face, foundgrid=0;
   for (i=0; i<=MAX_NUMBER_OF_SUBGRIDS; i++) {
     if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber()) 
       ThisGrid = ThisGrid->NextGridThisLevel;
@@ -94,8 +94,8 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
 #ifndef MPI_INT
   // in case MPI is not included
-  int MPI_PROC_NULL = -3;
-  int MPI_COMM_WORLD = 0;
+  Eint MPI_PROC_NULL = -3;
+  Eint MPI_COMM_WORLD = 0;
 #endif
 
   // set rank of self-gravity problem to 3
@@ -177,7 +177,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   char line[MAX_LINE_LENGTH];
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
-  int numMarshakParms = 1;
+  Eint numMarshakParms = 1;
 
   // check whether input file is non-null
   if (MetaData.RadHydroParameterFname != NULL) {
@@ -454,7 +454,7 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   }
   if (debug) {
     enzo::print("gFLDProblem::Initialize p{}: EdgeVals = ({:g}:{:g},{:g}:{:g},{:g}:{:g})\n", MyProcessorNumber, EdgeVals[0][0], EdgeVals[0][1], EdgeVals[1][0], EdgeVals[1][1], EdgeVals[2][0], EdgeVals[2][1]);
-    enzo::print("gFLDProblem::Initialize p{}: OnBdry = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, int(OnBdry[0][0]), int(OnBdry[0][1]), int(OnBdry[1][0]), int(OnBdry[1][1]), int(OnBdry[2][0]), int(OnBdry[2][1]));
+    enzo::print("gFLDProblem::Initialize p{}: OnBdry = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, Eint(OnBdry[0][0]), Eint(OnBdry[0][1]), Eint(OnBdry[1][0]), Eint(OnBdry[1][1]), Eint(OnBdry[2][0]), Eint(OnBdry[2][1]));
     enzo::print("gFLDProblem::Initialize p{}: BdryType = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, BdryType[0][0], BdryType[0][1], BdryType[1][0], BdryType[1][1], BdryType[2][0], BdryType[2][1]);
     enzo::print("gFLDProblem::Initialize p{}: NBors = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, NBors[0][0], NBors[0][1], NBors[1][0], NBors[1][1], NBors[2][0], NBors[2][1]);
   }
@@ -517,14 +517,14 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 //   if (debug)  printf("  Initialize: setting up EnzoVectors\n");
 
   // set up vector container for previous time step (empty data)
-  int xghosts = NumberOfGhostZones, yghosts=0, zghosts=0;
+  Eint xghosts = NumberOfGhostZones, yghosts=0, zghosts=0;
   if (rank > 1) {
     yghosts = NumberOfGhostZones;
     if (rank > 2) {
       zghosts = NumberOfGhostZones;
     }
   }
-  int empty=1;
+  Eint empty=1;
   U0 = new EnzoVector(LocDims[0], LocDims[1], LocDims[2], 
 		      xghosts, xghosts, yghosts, yghosts, zghosts, zghosts, 
 		      2+Nchem, NBors[0][0], NBors[0][1], NBors[1][0], 
@@ -724,9 +724,9 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 //   if (debug)  printf("     HYPRE_Struct{Matrix/Vector}*\n");
 
   //   allocate temporary arrays
-  int Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
-  int Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
-  int Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
+  Eint Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
+  Eint Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
+  Eint Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
   Ptmpvec = new Eflt64[stSize*Nx*Ny*Nz];
   HYPREbuff = new Eflt64[Nx];
   HYPRE_StructMatrixCreate(MPI_COMM_WORLD, grid, stencil, &P);

@@ -27,15 +27,15 @@
 #include "phys_constants.h"
 
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
 	     Real *TemperatureUnits, Real *TimeUnits, 
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, 
+Eint grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, 
 					        Real IEConstant, Real EgConstant,
-                                                int GreyMarshDir, int local)
+                                                Eint GreyMarshDir, Eint local)
 {
 
 #ifdef TRANSFER
@@ -43,7 +43,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant,
 //     fprintf(stdout,"Entering grid::RadHydroGreyMarshakWaveInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -53,7 +53,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant,
 
 
   // create necessary baryon fields
-  int RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum;
+  Eint RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum;
   NumberOfBaryonFields = 0;
   FieldType[RhoNum = NumberOfBaryonFields++] = Density;
   FieldType[TENum = NumberOfBaryonFields++]  = TotalEnergy;
@@ -88,8 +88,8 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant,
   }
 
   // compute size of fields
-  int size = 1;
-  for (int dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
+  Eint size = 1;
+  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
  
   // allocate fields
   if (NewData == TRUE) {
@@ -98,7 +98,7 @@ int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant,
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
     
-    int i, j, k;
+    Eint i, j, k;
 
     Real Vxconstant = 0.0;
     Real Vyconstant = 0.0;

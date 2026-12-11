@@ -30,19 +30,19 @@
 #include "ActiveParticle.h"
 #include "SortCompareFunctions.h"
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
 void ActiveParticleFindAll(
-    LevelHierarchyEntry *LevelArray[], int *GlobalNumberOfActiveParticles, 
-    int ActiveParticleIDToFind, 
+    LevelHierarchyEntry *LevelArray[], Eint *GlobalNumberOfActiveParticles, 
+    Eint ActiveParticleIDToFind, 
     ActiveParticleList<ActiveParticleType>& GlobalList)
 {
-  int i, level, type, ap_id, GridNum, LocalNumberOfActiveParticles, LocalNumberOfActiveParticlesOnThisLevel, offset;
+  Eint i, level, type, ap_id, GridNum, LocalNumberOfActiveParticles, LocalNumberOfActiveParticlesOnThisLevel, offset;
   ActiveParticleList<ActiveParticleType> LocalActiveParticlesOfThisType, 
     LocalActiveParticlesOnThisLevel, ParticlesOnThisProc;
 
   HierarchyEntry **Grids = NULL;
-  int NumberOfGrids, *NumberOfActiveParticlesInGrids = NULL;
+  Eint NumberOfGrids, *NumberOfActiveParticlesInGrids = NULL;
   ActiveParticleType_info *ap_info = NULL;
 
   *GlobalNumberOfActiveParticles = 0;
@@ -60,7 +60,7 @@ void ActiveParticleFindAll(
       
       for (level = 0; level <= MaximumRefinementLevel; level++) {
 	NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-	NumberOfActiveParticlesInGrids = new int[NumberOfGrids];
+	NumberOfActiveParticlesInGrids = new Eint[NumberOfGrids];
 	LocalNumberOfActiveParticlesOnThisLevel = 0;
 
 	/* In a first pass, find the number of active particles on each grid */
@@ -131,14 +131,14 @@ void ActiveParticleFindAll(
     /*                                                */
     /**************************************************/
 
-    int *nCount = NULL;
+    Eint *nCount = NULL;
         
     if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
       
-      nCount = new int[NumberOfProcessors];
+      nCount = new Eint[NumberOfProcessors];
       
-      MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+      MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
       MPI_Allgather(&LocalNumberOfActiveParticles, 1, DataTypeInt, 
 		    nCount, 1, DataTypeInt, MPI_COMM_WORLD);
@@ -166,7 +166,7 @@ void ActiveParticleFindAll(
 	
 #ifdef USE_MPI
 	/* Construct the MPI packed  buffer from the list of local particles*/
-	int proc, element_size, count;
+	Eint proc, element_size, count;
 	Eint32 *displace = new Eint32[NumberOfProcessors];
 	Eint32 *all_buffer_sizes = new Eint32[NumberOfProcessors];
 	Eint32 total_buffer_size=0, local_buffer_size, position = 0;

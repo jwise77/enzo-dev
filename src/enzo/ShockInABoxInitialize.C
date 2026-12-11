@@ -29,7 +29,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
  
-int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			  TopGridData &MetaData, ExternalBoundary &Exterior)
 {
   const char *DensName = "Density";
@@ -44,7 +44,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
+  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
        SubgridDims[MAX_DIMENSION], ShockInABoxDirection;
   Real ShockInABoxDensity[2], ShockInABoxPressure[2], ShockInABoxVelocity[2];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
@@ -163,14 +163,14 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   
  
   /* set up field names and units */
-  int labelCounter = 0;
+  Eint labelCounter = 0;
 
   // Density
-  int DensNum = labelCounter;
+  Eint DensNum = labelCounter;
   DataUnits[labelCounter] = NULL;
   DataLabel[labelCounter++] = DensName;
   // Velocity 1
-  int Vel1Num = labelCounter;
+  Eint Vel1Num = labelCounter;
   DataUnits[labelCounter] = NULL; 
   DataLabel[labelCounter++] = Vel1Name;
   // Velocity 2
@@ -184,7 +184,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }
   // Total Energy
-  int TENum = labelCounter;
+  Eint TENum = labelCounter;
   DataUnits[labelCounter] = NULL; 
   DataLabel[labelCounter++] = TEName;
  
@@ -204,7 +204,7 @@ int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Exterior.Prepare(TopGrid.GridData);
  
   Real InflowValue[labelCounter], Dummy[labelCounter];
-  for (int j = 0; j < labelCounter; j++){
+  for (Eint j = 0; j < labelCounter; j++){
     InflowValue[j] = 0.0;
     Dummy[j] = 0.0;
   }

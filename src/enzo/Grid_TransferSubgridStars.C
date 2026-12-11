@@ -31,18 +31,18 @@ Star *PopStar(Star * &Node);
 Star* StarBufferToList(StarBuffer buffer);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
  
-int grid::TransferSubgridStars(grid* Subgrids[], int NumberOfSubgrids, 
-			       int* &NumberToMove, int StartIndex, 
-			       int EndIndex, star_data* &List, 
+Eint grid::TransferSubgridStars(grid* Subgrids[], Eint NumberOfSubgrids, 
+			       Eint* &NumberToMove, Eint StartIndex, 
+			       Eint EndIndex, star_data* &List, 
 			       bool KeepLocal, bool ParticlesAreLocal,
-			       int CopyDirection, int IncludeGhostZones,
-                               int CountOnly)
+			       Eint CopyDirection, Eint IncludeGhostZones,
+                               Eint CountOnly)
 {
  
   /* Declarations. */
 
-  int i, index, dim, n1, proc;
-  int i0 = 0, j0 = 0, k0 = 0;
+  Eint i, index, dim, n1, proc;
+  Eint i0 = 0, j0 = 0, k0 = 0;
   Star *cstar, *MoveStar;
 
   /* ----------------------------------------------------------------- */
@@ -63,7 +63,7 @@ int grid::TransferSubgridStars(grid* Subgrids[], int NumberOfSubgrids,
 
     /* Set boundaries (with and without ghost zones) */
 
-    int StartIndex[] = {1,1,1}, EndIndex[] = {1,1,1};
+    Eint StartIndex[] = {1,1,1}, EndIndex[] = {1,1,1};
     if (IncludeGhostZones)
       for (dim = 0; dim < GridRank; dim++) {
 	StartIndex[dim] = 0;
@@ -77,29 +77,29 @@ int grid::TransferSubgridStars(grid* Subgrids[], int NumberOfSubgrids,
  
     /* Count the number of stars already moved */
 
-    int PreviousTotalToMove = 0;
+    Eint PreviousTotalToMove = 0;
     for (i = 0; i < NumberOfProcessors; i++)
       PreviousTotalToMove += NumberToMove[i];
  
     /* Count stars to move */
 
     
-    int *subgrid = NULL;
-    subgrid = new int[NumberOfStars];
+    Eint *subgrid = NULL;
+    subgrid = new Eint[NumberOfStars];
 
     for (i = 0, cstar = Stars; cstar; i++, cstar = cstar->NextStar) {
 
       /* Compute index of star position. */
  
-      i0 = int((cstar->pos[0] - CellLeftEdge[0][0])/CellWidth[0][0]);
+      i0 = Eint((cstar->pos[0] - CellLeftEdge[0][0])/CellWidth[0][0]);
       if (GridRank > 0)
-       j0 = int((cstar->pos[1] - CellLeftEdge[1][0])/CellWidth[1][0]);
+       j0 = Eint((cstar->pos[1] - CellLeftEdge[1][0])/CellWidth[1][0]);
       if (GridRank > 1)
-       k0 = int((cstar->pos[2] - CellLeftEdge[2][0])/CellWidth[2][0]);
+       k0 = Eint((cstar->pos[2] - CellLeftEdge[2][0])/CellWidth[2][0]);
  
-      i0 = max(min(EndIndex[0], i0), StartIndex[0]);
-      j0 = max(min(EndIndex[1], j0), StartIndex[1]);
-      k0 = max(min(EndIndex[2], k0), StartIndex[2]);
+      i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
+      j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
+      k0 = enzo::max(enzo::min(EndIndex[2], k0), StartIndex[2]);
  
       index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
  
@@ -127,7 +127,7 @@ int grid::TransferSubgridStars(grid* Subgrids[], int NumberOfSubgrids,
 
     /* Allocate space. */
  
-    int TotalToMove = 0;
+    Eint TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
  
@@ -177,8 +177,8 @@ int grid::TransferSubgridStars(grid* Subgrids[], int NumberOfSubgrids,
 
     /* Count up total number. */
  
-    int TotalNumberOfStars;
-    int NumberOfNewStars = EndIndex - StartIndex;
+    Eint TotalNumberOfStars;
+    Eint NumberOfNewStars = EndIndex - StartIndex;
 
     TotalNumberOfStars = NumberOfStars + NumberOfNewStars;
  

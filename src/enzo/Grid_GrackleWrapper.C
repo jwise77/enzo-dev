@@ -27,13 +27,13 @@
 
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::GrackleWrapper()
+Eint grid::GrackleWrapper()
 {
 
 #ifdef USE_GRACKLE
@@ -45,7 +45,7 @@ int grid::GrackleWrapper()
 
   LCAPERF_START("grid_GrackleWrapper");
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
 
   double dt_cool = dtFixed;
@@ -55,9 +55,9 @@ int grid::GrackleWrapper()
   
   /* Compute the size of the fields. */
  
-  int i;
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint i;
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   Eint32 *g_grid_dimension, *g_grid_start, *g_grid_end;
@@ -128,8 +128,8 @@ int grid::GrackleWrapper()
 
   /* Metal cooling codes. */
  
-  int MetalNum = 0, SNColourNum = 0;
-  int MetalFieldPresent = FALSE;
+  Eint MetalNum = 0, SNColourNum = 0;
+  Eint MetalFieldPresent = FALSE;
 
   // First see if there's a metal field (so we can conserve species in
   // the solver)
@@ -168,11 +168,11 @@ int grid::GrackleWrapper()
   */
   if (MetalPointer != NULL) {
     for (i = 0; i < size; i++) {
-      MetalPointer[i] = min(MetalPointer[i], 0.9 * BaryonField[DensNum][i]);
+      MetalPointer[i] = enzo::min(MetalPointer[i], 0.9 * BaryonField[DensNum][i]);
     }
   }
  
-  int temp_thermal = FALSE;
+  Eint temp_thermal = FALSE;
   Real *thermal_energy;
   if ( UseMHD ){
     iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
@@ -256,7 +256,7 @@ int grid::GrackleWrapper()
 
 #ifdef TRANSFER
   /* Find RT fields */
-  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum,
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum,
         gammaNum, kphHMNum, kdissH2IINum;
 
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum,

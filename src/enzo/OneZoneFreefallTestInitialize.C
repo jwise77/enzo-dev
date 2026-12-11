@@ -30,11 +30,11 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 				  TopGridData &MetaData)
 {
 
@@ -68,7 +68,7 @@ int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
   /* local declarations */
  
   char line[MAX_LINE_LENGTH];
-  int i, j, dim, ret;
+  Eint i, j, dim, ret;
 
   MaximumRefinementLevel = 0;
 
@@ -88,7 +88,7 @@ int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
 
   /* read input from file */
 
-  int comment_count = 0;
+  Eint comment_count = 0;
  
   while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL) 
       && (comment_count < 2)) {

@@ -25,80 +25,80 @@
 extern "C" void FORTRAN_NAME(gfldsplit_setupsystem)(
    Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E0, Real *E, Real *Temp, 
    Real *Temp0, Real *kappaE, Real *eta, Real *dt, FLOAT *a, 
-   FLOAT *a0, FLOAT *adot, FLOAT *adot0, int *ESpectrum, Real *theta, 
+   FLOAT *a0, FLOAT *adot, FLOAT *adot0, Eint *ESpectrum, Real *theta, 
    Real *aUnits, Real *LenUnits, Real *LenUnits0, Real *ErUnits, 
-   Real *ErUnits0, Real *NiUnits, Real *NiUnits0, int *rank, Real *dx, 
-   Real *dy, Real *dz, int *BCTypeXl, int *BCTypeXr, int *BCTypeYl, 
-   int *BCTypeYr, int *BCTypeZl, int *BCTypeZr, int *x0s, int *x0e, int *x1s, 
-   int *x1e, int *x2s, int *x2e, int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, 
-   int *NGyl, int *NGyr, int *NGzl, int *NGzr, int *xlface, int *xrface, 
-   int *ylface, int *yrface, int *zlface, int *zrface, int *ier);
+   Real *ErUnits0, Real *NiUnits, Real *NiUnits0, Eint *rank, Real *dx, 
+   Real *dy, Real *dz, Eint *BCTypeXl, Eint *BCTypeXr, Eint *BCTypeYl, 
+   Eint *BCTypeYr, Eint *BCTypeZl, Eint *BCTypeZr, Eint *x0s, Eint *x0e, Eint *x1s, 
+   Eint *x1e, Eint *x2s, Eint *x2e, Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, 
+   Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Eint *xlface, Eint *xrface, 
+   Eint *ylface, Eint *yrface, Eint *zlface, Eint *zrface, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldsplit_opacity)(
    Real *kappaE, Real *time, Real *rho, Real *n_HI, Real *n_HeI, 
-   Real *n_HeII, FLOAT *a, int *Model, Real *IsE, Real *IsEsHI, 
+   Real *n_HeII, FLOAT *a, Eint *Model, Real *IsE, Real *IsEsHI, 
    Real *IsEsHInu, Real *IsEsHeI, Real *IsEsHeInu, Real *IsEsHeII, 
    Real *IsEsHeIInu, Real *EmC0, Real *EmC1, Real *EmC2, Real *aUnits, 
    Real *DenUnits, Real *LenUnits, Real *TimeUnits, Real *NiUnits, 
-   int *Nchem, int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, 
-   int *NGyr, int *NGzl, int *NGzr, Real *x0L, Real *x0R, Real *x1L, 
-   Real *x1R, Real *x2L, Real *x2R, int *ier);
+   Eint *Nchem, Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, 
+   Eint *NGyr, Eint *NGzl, Eint *NGzr, Real *x0L, Real *x0R, Real *x1L, 
+   Real *x1R, Real *x2L, Real *x2R, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldsplit_radiationsource)(
-   Real *Ersrc, Real *time, FLOAT *a, int *ProblemType, int *ESpectrum, 
+   Real *Ersrc, Real *time, FLOAT *a, Eint *ProblemType, Eint *ESpectrum, 
    Real *NGammaDot, Real *EtaRadius, Real *EtaCenter, Real *aUnits, 
-   Real *LenUnits, Real *TimeUnits, Real *ErUnits, int *Nx, int *Ny, int *Nz, 
-   int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, Real *x0L, 
-   Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, int *ier);
+   Real *LenUnits, Real *TimeUnits, Real *ErUnits, Eint *Nx, Eint *Ny, Eint *Nz, 
+   Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Real *x0L, 
+   Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldsplit_gasenergysource)(
-   Real *ecsrc, Real *time, FLOAT *a, int *ProblemType, Real *aUnits, 
+   Real *ecsrc, Real *time, FLOAT *a, Eint *ProblemType, Real *aUnits, 
    Real *VelUnits, Real *LenUnits, Real *TimeUnits, Real *ecUnits, 
-   int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, 
-   int *NGzl, int *NGzr, Real *x0L, Real *x0R, Real *x1L, Real *x1R, 
-   Real *x2L, Real *x2R, int *ier);
+   Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, 
+   Eint *NGzl, Eint *NGzr, Real *x0L, Real *x0R, Real *x1L, Real *x1R, 
+   Real *x2L, Real *x2R, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldsplit_chemistrysource)(
    Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time, FLOAT *a, 
-   int *ProblemType, int *Nchem, Real *HFrac, Real *aUnits, Real *LenUnits, 
-   Real *TimeUnits, Real *NiUnits, int *Nx, int *Ny, int *Nz, int *NGxl, 
-   int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, Real *x0L, 
-   Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, int *ier);
+   Eint *ProblemType, Eint *Nchem, Real *HFrac, Real *aUnits, Real *LenUnits, 
+   Real *TimeUnits, Real *NiUnits, Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, 
+   Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Real *x0L, 
+   Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldsplit_analyticinitguess)(
    Real *Er, Real *ec, Real *HI, Real *HeI, Real *HeII, Real *dt, Real *vx, 
    Real *vy, Real *vz, Real *rho, Real *eh, Real *src_Er, Real *src_ec, 
    Real *src_HI, Real *src_HeI, Real *src_HeII, Real *gamma, Real *HFrac, 
-   int *Model, int *ESpectrum, int *DualEnergy, FLOAT *a, FLOAT *adot, Real *CompA, 
+   Eint *Model, Eint *ESpectrum, Eint *DualEnergy, FLOAT *a, FLOAT *adot, Real *CompA, 
    Real *Comp_xray, Real *Comp_temp, Real *IsE, Real *IsEsHI, Real *IsEsHInu, 
    Real *IsEsHeI, Real *IsEsHeInu, Real *IsEsHeII, Real *IsEsHeIInu, 
-   int *NTempBins, Real *TempStart, Real *TempEnd, Real *k1Tb, Real *k2Tb, 
+   Eint *NTempBins, Real *TempStart, Real *TempEnd, Real *k1Tb, Real *k2Tb, 
    Real *k3Tb, Real *k4Tb, Real *k5Tb, Real *k6Tb, Real *ceHITb, 
    Real *ceHeITb, Real *ceHeIITb, Real *ciHITb, Real *ciHeITb, Real *ciHeISTb, 
    Real *ciHeIITb, Real *reHIITb, Real *reHeII1Tb, Real *reHeII2Tb, 
    Real *reHeIIITb, Real *bremTb, Real *aUnits, Real *DenUnits, 
    Real *VelUnits, Real *LenUnits, Real *TimeUnits, Real *ErUnits, 
-   Real *ecUnits, Real *NiUnits, Real *ecScale, int *Nchem, Real *dx, 
-   Real *dy, Real *dz, int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, 
-   int *NGyl, int *NGyr, int *NGzl, int *NGzr, int *ier);
+   Real *ecUnits, Real *NiUnits, Real *ecScale, Eint *Nchem, Real *dx, 
+   Real *dy, Real *dz, Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, 
+   Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldsplit_analyticchemistry)(
    Real *Er, Real *ec, Real *HI, Real *HeI, Real *HeII, Real *Er0, 
    Real *ec0, Real *HI0, Real *HeI0, Real *HeII0, Real *dt, Real *vx, 
    Real *vy, Real *vz, Real *rho, Real *eh, Real *src_ec, Real *src_HI, 
    Real *src_HeI, Real *src_HeII, Real *kappa, Real *gamma, Real *HFrac, 
-   int *Model, int *ProbType, int *DualEnergy, FLOAT *a, FLOAT *adot, 
+   Eint *Model, Eint *ProbType, Eint *DualEnergy, FLOAT *a, FLOAT *adot, 
    Real *CompA, Real *Comp_xray, Real *Comp_temp, Real *IsE, Real *IsEsHI, 
    Real *IsEsHInu, Real *IsEsHeI, Real *IsEsHeInu, Real *IsEsHeII, 
-   Real *IsEsHeIInu, int *NTempBins, Real *TempStart, Real *TempEnd, 
+   Real *IsEsHeIInu, Eint *NTempBins, Real *TempStart, Real *TempEnd, 
    Real *k1Tb, Real *k2Tb, Real *k3Tb, Real *k4Tb, Real *k5Tb, Real *k6Tb, 
    Real *ceHITb, Real *ceHeITb, Real *ceHeIITb, Real *ciHITb, Real *ciHeITb, 
    Real *ciHeISTb, Real *ciHeIITb, Real *reHIITb, Real *reHeII1Tb, 
    Real *reHeII2Tb, Real *reHeIIITb, Real *bremTb, Real *aUnits, 
    Real *DenUnits, Real *VelUnits, Real *LenUnits, Real *TimeUnits, 
-   Real *ErUnits, Real *ecUnits, Real *NiUnits, Real *ecScale, int *Nchem, 
-   int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, 
-   int *NGzl, int *NGzr, int *ier);
+   Real *ErUnits, Real *ecUnits, Real *NiUnits, Real *ecScale, Eint *Nchem, 
+   Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, 
+   Eint *NGzl, Eint *NGzr, Eint *ier);
 
 
 
@@ -108,18 +108,18 @@ extern "C" void FORTRAN_NAME(gfldsplit_analyticchemistry)(
    lists are simplified to only the relevant input/output arguments. */
 
 /********/
-int gFLDSplit::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E0, 
+Eint gFLDSplit::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E0, 
 			   Real *E, Real *kappaE, Real *Temp, Real *Temp0, 
 			   Real *eta) 
 {
-  int xlface = (OnBdry[0][0]) ? 1 : 0;
-  int xrface = (OnBdry[0][1]) ? 1 : 0;
-  int ylface = (OnBdry[1][0]) ? 1 : 0;
-  int yrface = (OnBdry[1][1]) ? 1 : 0;
-  int zlface = (OnBdry[2][0]) ? 1 : 0;
-  int zrface = (OnBdry[2][1]) ? 1 : 0;
-  int x0s=1, x0e=LocDims[0], x1s=1, x1e=LocDims[1], x2s=1, x2e=LocDims[2];
-  int ier;
+  Eint xlface = (OnBdry[0][0]) ? 1 : 0;
+  Eint xrface = (OnBdry[0][1]) ? 1 : 0;
+  Eint ylface = (OnBdry[1][0]) ? 1 : 0;
+  Eint yrface = (OnBdry[1][1]) ? 1 : 0;
+  Eint zlface = (OnBdry[2][0]) ? 1 : 0;
+  Eint zrface = (OnBdry[2][1]) ? 1 : 0;
+  Eint x0s=1, x0e=LocDims[0], x1s=1, x1e=LocDims[1], x2s=1, x2e=LocDims[2];
+  Eint ier;
   FORTRAN_NAME(gfldsplit_setupsystem)
     (mat, rhs, rhsnorm, E0, E, Temp, Temp0, kappaE, eta, &dt, &a, &a0, 
      &adot, &adot0, &ESpectrum, &theta, &aUnits, &LenUnits, &LenUnits0, 
@@ -146,9 +146,9 @@ int gFLDSplit::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E0,
 
 
 /********/
-int gFLDSplit::Opacity(Real *kappaE, Real *time, EnzoVector *u)
+Eint gFLDSplit::Opacity(Real *kappaE, Real *time, EnzoVector *u)
 {
-  int ier;
+  Eint ier;
   Real *n_HI   = NULL;
   Real *n_HeI  = NULL;
   Real *n_HeII = NULL;
@@ -175,9 +175,9 @@ int gFLDSplit::Opacity(Real *kappaE, Real *time, EnzoVector *u)
 
 
 /********/
-int gFLDSplit::RadiationSource(Real *Ersrc, Real *time)
+Eint gFLDSplit::RadiationSource(Real *Ersrc, Real *time)
 {
-  int ier;
+  Eint ier;
   FLOAT aval = (a+a0)*0.5;
   Real lUn  = (LenUnits + LenUnits0)*0.5;
   Real rUn  = (ErUnits + ErUnits0)*0.5;
@@ -192,9 +192,9 @@ int gFLDSplit::RadiationSource(Real *Ersrc, Real *time)
 
 
 /********/
-int gFLDSplit::GasEnergySource(Real *ecsrc, Real *time)
+Eint gFLDSplit::GasEnergySource(Real *ecsrc, Real *time)
 {
-  int ier;
+  Eint ier;
   FLOAT aval = (a+a0)*0.5;
   Real lUn  = (LenUnits + LenUnits0)*0.5;
   FORTRAN_NAME(gfldsplit_gasenergysource)
@@ -208,10 +208,10 @@ int gFLDSplit::GasEnergySource(Real *ecsrc, Real *time)
 
 
 /********/
-int gFLDSplit::ChemistrySource(Real *HIsrc, Real *HeIsrc, 
+Eint gFLDSplit::ChemistrySource(Real *HIsrc, Real *HeIsrc, 
 			       Real *HeIIsrc, Real *time)
 {
-  int ier;
+  Eint ier;
   FLOAT aval = (a+a0)*0.5;
   Real lUn  = (LenUnits + LenUnits0)*0.5;
   Real nUn  = (NiUnits + NiUnits0)*0.5;
@@ -226,10 +226,10 @@ int gFLDSplit::ChemistrySource(Real *HIsrc, Real *HeIsrc,
 
 
 /********/
-int gFLDSplit::AnalyticInitGuess(EnzoVector *u, Real deltat)
+Eint gFLDSplit::AnalyticInitGuess(EnzoVector *u, Real deltat)
 {
-  int ier;
-  int dualenergy = (DualEnergyFormalism) ? 1 : 0;
+  Eint ier;
+  Eint dualenergy = (DualEnergyFormalism) ? 1 : 0;
   Real *Er   = u->GetData(0);
   Real *ec   = u->GetData(1);
   Real *HI   = u->GetData(2);
@@ -267,11 +267,11 @@ int gFLDSplit::AnalyticInitGuess(EnzoVector *u, Real deltat)
 
 
 /********/
-int gFLDSplit::AnalyticChemistry(EnzoVector *u0, EnzoVector *u, 
+Eint gFLDSplit::AnalyticChemistry(EnzoVector *u0, EnzoVector *u, 
 				 EnzoVector *src, Real deltat)
 {
-  int ier;
-  int dualenergy = (DualEnergyFormalism) ? 1 : 0;
+  Eint ier;
+  Eint dualenergy = (DualEnergyFormalism) ? 1 : 0;
   Real *Er0     = u0->GetData(0);
   Real *ec0     = u0->GetData(1);
   Real *HI0     = u0->GetData(2);

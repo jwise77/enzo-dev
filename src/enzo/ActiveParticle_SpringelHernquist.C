@@ -29,7 +29,7 @@ Real ActiveParticleType_SpringelHernquist::PhysicalDensityThreshold = FLOAT_UNDE
 Real ActiveParticleType_SpringelHernquist::MinimumDynamicalTime = FLOAT_UNDEFINED;
 Real ActiveParticleType_SpringelHernquist::MinimumMass = FLOAT_UNDEFINED;
 
-int ActiveParticleType_SpringelHernquist::InitializeParticleType() {
+Eint ActiveParticleType_SpringelHernquist::InitializeParticleType() {
   // get some parameters from the Param object
 
   OverDensityThreshold = StarMakerOverDensityThreshold;
@@ -53,15 +53,15 @@ int ActiveParticleType_SpringelHernquist::InitializeParticleType() {
   
 }
 
-int ActiveParticleType_SpringelHernquist::EvaluateFormation
+Eint ActiveParticleType_SpringelHernquist::EvaluateFormation
 (grid *thisgrid_orig, ActiveParticleFormationData &supp_data)
 {
   SpringelHernquistGrid *tg =
     static_cast<SpringelHernquistGrid *>(thisgrid_orig);
 
   Real bmass, tstar;
-  int i, j, k, index;
-  int NumberOfNewParticles = 0;
+  Eint i, j, k, index;
+  Eint NumberOfNewParticles = 0;
   Real r_float, y, x, pstar, starfraction, usn;
   Real msolar=SolarMass, mproton=mh, beta=0.1,
     sqrtepssn=2.0e24, kb=kboltz;
@@ -78,7 +78,7 @@ int ActiveParticleType_SpringelHernquist::EvaluateFormation
   bool HasMetalField = (supp_data.MetalNum != -1 ||
 			supp_data.ColourNum != -1);
 
-  int GridDimension[3] = {tg->GridDimension[0],
+  Eint GridDimension[3] = {tg->GridDimension[0],
                           tg->GridDimension[1],
                           tg->GridDimension[2]};
 
@@ -142,7 +142,7 @@ int ActiveParticleType_SpringelHernquist::EvaluateFormation
 	 * ====================================================================
 	 */
 
-	starfraction = min(MinimumMass / bmass, 0.5);
+	starfraction = enzo::min(MinimumMass / bmass, 0.5);
 
 	ActiveParticleType_SpringelHernquist *np = 
       new ActiveParticleType_SpringelHernquist();
@@ -189,7 +189,7 @@ int ActiveParticleType_SpringelHernquist::EvaluateFormation
 }
 
 // SH star feedback
-int ActiveParticleType_SpringelHernquist::EvaluateFeedback
+Eint ActiveParticleType_SpringelHernquist::EvaluateFeedback
 (grid *thisgrid_orig, ActiveParticleFormationData &data)
 {
   return SUCCESS;
@@ -203,8 +203,8 @@ void ActiveParticleType_SpringelHernquist::DescribeSupplementalData
   flags.MetalField = true;
 }
 
-int ActiveParticleType_SpringelHernquist::SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level,
-							int TopGridDims[], int SpringelHernquistID)
+Eint ActiveParticleType_SpringelHernquist::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
+							Eint TopGridDims[], Eint SpringelHernquistID)
 {
   return SUCCESS;
 }
@@ -214,7 +214,7 @@ int ActiveParticleType_SpringelHernquist::SetFlaggingField(LevelHierarchyEntry *
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_SpringelHernquist::ResetAcceleration(Real *ActiveParticleAcceleration)
+Eint ActiveParticleType_SpringelHernquist::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }
@@ -223,9 +223,9 @@ int ActiveParticleType_SpringelHernquist::ResetAcceleration(Real *ActiveParticle
  * For brute force creation of a particle. Useful for converting from 
  * star objects to active particles.
  */
-int ActiveParticleType_SpringelHernquist::CreateParticle(grid *thisgrid_orig,
+Eint ActiveParticleType_SpringelHernquist::CreateParticle(grid *thisgrid_orig,
 							 ActiveParticleFormationData &supp_data,
-							 int particle_index)
+							 Eint particle_index)
 {
   return SUCCESS;
 } 

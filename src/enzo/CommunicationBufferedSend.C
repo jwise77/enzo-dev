@@ -24,10 +24,10 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h" 
-void my_exit(int status);
+void my_exit(Eint status);
 /* Records the number of times we've been called. */
  
-static int CallCount = 0;
+static Eint CallCount = 0;
  
 /* Defines the number of calls to wait before scanning. */
  
@@ -39,21 +39,21 @@ static int CallCount = 0;
  
 static MPI_Request  RequestHandle[MAX_NUMBER_OF_MPI_BUFFERS];
 static char        *RequestBuffer[MAX_NUMBER_OF_MPI_BUFFERS];
-static int          LastActiveIndex = -1;
+static Eint          LastActiveIndex = -1;
  
  
 /* function prototypes */
 
-int CommunicationBufferPurge(void) { 
+Eint CommunicationBufferPurge(void) { 
 
   //fprintf(stderr,"CCO p%" ISYM" LastActive %" ISYM"!\n", MyProcessorNumber, LastActiveIndex);
 
-  int i;
-  MPI_Arg RequestDone;
-  MPI_Arg stat;
+  Eint i;
+  int RequestDone;
+  int stat;
   MPI_Status Status;
   
-  int NewLastActiveIndex = -1;
+  Eint NewLastActiveIndex = -1;
 
 
   for (i = 0; i < LastActiveIndex+1; i++) {
@@ -74,7 +74,7 @@ int CommunicationBufferPurge(void) {
 
 	//fprintf(stderr,"CCO p%" ISYM": mem- thread %" ISYM" active\n",MyProcessorNumber, i);
 
-	NewLastActiveIndex = max(i, NewLastActiveIndex);
+	NewLastActiveIndex = enzo::max(i, NewLastActiveIndex);
         //fprintf(stderr, "CBP buffer %" ISYM" remains active\n", i);
 
       }
@@ -90,15 +90,15 @@ int CommunicationBufferPurge(void) {
   return SUCCESS;
 }
 
-int CommunicationBufferedSendCancel(int Tag)
+Eint CommunicationBufferedSendCancel(Eint Tag)
 {
   
   /* Cancels all buffered sends with Tag */
 
-  int i;
-  MPI_Arg RequestDone, stat;
+  Eint i;
+  int RequestDone, stat;
   MPI_Status Status;
-  int NewLastActiveIndex = -1;
+  Eint NewLastActiveIndex = -1;
 
   for (i = 0; i < LastActiveIndex+1; i++) {
     if (RequestBuffer[i] != NULL) {
@@ -112,7 +112,7 @@ int CommunicationBufferedSendCancel(int Tag)
 	RequestBuffer[i] = NULL;
       } // ENDIF matching tag
       else {
-	NewLastActiveIndex = max(i, NewLastActiveIndex);
+	NewLastActiveIndex = enzo::max(i, NewLastActiveIndex);
       }
     } // ENDIF RequestBuffer[i] != NULL
   } // ENDFOR requests
@@ -124,13 +124,13 @@ int CommunicationBufferedSendCancel(int Tag)
 }
 
 
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize)
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize)
 {
  
-  int i;
-  MPI_Arg RequestDone;
-  MPI_Arg stat;
+  Eint i;
+  int RequestDone;
+  int stat;
   MPI_Status Status;
   void *buffer_send;
  
@@ -138,7 +138,7 @@ int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Tar
  
   if (++CallCount % NUMBER_OF_CALLS_BETWEEN_SCANS == 0) {
  
-    int NewLastActiveIndex = -1;
+    Eint NewLastActiveIndex = -1;
     for (i = 0; i < LastActiveIndex+1; i++) {
       if (RequestBuffer[i] != NULL) {
 	stat = MPI_Test(RequestHandle+i, &RequestDone, &Status);
@@ -151,7 +151,7 @@ int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Tar
 	  RequestBuffer[i] = NULL;
  
 	} else
-	  NewLastActiveIndex = max(i, NewLastActiveIndex);
+	  NewLastActiveIndex = enzo::max(i, NewLastActiveIndex);
       }
     } // end: loop over request handles
  
@@ -168,7 +168,7 @@ int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Tar
  
   /* Find open spot. */
  
-  int index = LastActiveIndex+1;
+  Eint index = LastActiveIndex+1;
   for (i = 0; i < LastActiveIndex+1; i++)
     if (RequestBuffer[i] == NULL)
       index = i;
@@ -182,9 +182,9 @@ int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Tar
  
   /* call MPI send and store handle. */
 
-  MPI_Arg Count = size;
-  MPI_Arg Dest = Target;
-  MPI_Arg Mtag = Tag;
+  int Count = size;
+  int Dest = Target;
+  int Mtag = Tag;
  
   stat = MPI_Isend(buffer_send, Count, Type, Dest, Mtag, CommWorld, RequestHandle+index);
   if( stat != MPI_SUCCESS ){ENZO_FAIL("");}
@@ -194,7 +194,7 @@ int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Tar
   /* Store buffer info. */
  
   RequestBuffer[index] = (char *) buffer_send;
-  LastActiveIndex = max(LastActiveIndex, index);
+  LastActiveIndex = enzo::max(LastActiveIndex, index);
  
   return SUCCESS;
 }

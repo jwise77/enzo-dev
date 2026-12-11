@@ -23,11 +23,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::NohInitializeGrid(Real d0, Real p0, Real u0)
+Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0)
 {
   /* declarations */
 
-  int index, dim, i, j, k;
+  Eint index, dim, i, j, k;
 
   /* error check */
 
@@ -57,8 +57,8 @@ int grid::NohInitializeGrid(Real d0, Real p0, Real u0)
   /* set fields */
 
   Real radius, xx, yy, zz = 0.0;
-  int ishift = GridStartIndex[0], jshift = GridStartIndex[1];
-  int kshift = GridStartIndex[2];
+  Eint ishift = GridStartIndex[0], jshift = GridStartIndex[1];
+  Eint kshift = GridStartIndex[2];
 
   if (NohProblemFullBox == 1) {
     if (GridDimension[0]%2 != 0 || GridDimension[1]%2 != 0)

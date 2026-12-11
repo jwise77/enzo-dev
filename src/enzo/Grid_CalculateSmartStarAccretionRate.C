@@ -33,10 +33,10 @@
 #define ACCRETION_LIMIT     1e-1
 #define C_VISC              2.1e6
 Real bondi_alpha(Real x);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
 Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle, 
 					    FLOAT AccretionRadius, FLOAT *KernelRadius,
@@ -57,11 +57,11 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
     ThisParticle->ReturnVelocity()[1],
     ThisParticle->ReturnVelocity()[2]
   };
-  int cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
-  int cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
+  Eint cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
+  Eint cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
   Real CellVolume = 1.0;
   /* Calculate cell volume */
-  for (int dim = 0; dim < GridRank; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
   {
     CellVolume*=CellWidth[dim][0];
   }
@@ -75,13 +75,13 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
   FLOAT radius2 = 0.0;
   Real Weight = 0.0;
   /* Find the Bondi-Hoyle radius */
-  int size = this->GetGridSize();
+  Eint size = this->GetGridSize();
   Real *Temperature = new Real[size]();
  
   this->ComputeTemperatureField(Temperature);
   /* Get indices in BaryonField for density, internal energy, thermal energy,
    * velocity */
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL)
   {
@@ -127,14 +127,14 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
   }
   else { /*Accrete out to the BH radius */
     //printf("%s: Setting kernel radius to BondiHoyleRadius\n", __FUNCTION__);
-    *KernelRadius = max(BondiHoyleRadius, AccretionRadius);
+    *KernelRadius = enzo::max(BondiHoyleRadius, AccretionRadius);
   }
 
-  int numcells=0;
-  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      int index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
-      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+  Eint numcells=0;
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
+      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
 	radius2 =
 	  POW((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xparticle[0],2) +
 	  POW((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - xparticle[1],2) +
@@ -282,21 +282,21 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
 }
 
 
-int grid::GetVorticityComponent(FLOAT *pos, FLOAT *vorticity)
+Eint grid::GetVorticityComponent(FLOAT *pos, FLOAT *vorticity)
 {
   if (GridRank != 3) 
     ENZO_FAIL("Devised only for three dimension.");
-  int igrid[MAX_DIMENSION], index;
+  Eint igrid[MAX_DIMENSION], index;
   Real curl_x, curl_y, curl_z;
-  int index_yp1, index_ym1, index_zp1, index_zm1;
+  Eint index_yp1, index_ym1, index_zp1, index_zm1;
   
   FLOAT dx = CellWidth[0][0], 
     dy = CellWidth[1][0], 
     dz = CellWidth[2][0];
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
-    igrid[dim] = (int) ((pos[dim] - GridLeftEdge[dim]) / CellWidth[0][0]);
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    igrid[dim] = (Eint) ((pos[dim] - GridLeftEdge[dim]) / CellWidth[0][0]);
   }
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   /* Find fields: density, total energy, velocity1-3. */
 
   if (IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
@@ -346,8 +346,8 @@ int grid::GetVorticityComponent(FLOAT *pos, FLOAT *vorticity)
 Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius,
 			     FLOAT *pos, Real *vel, Real mparticle)
 {
-  int index_L = 0;
-  int igrid[MAX_DIMENSION], dim = 0;
+  Eint index_L = 0;
+  Eint igrid[MAX_DIMENSION], dim = 0;
   double alpha  = 0.1, kappa  = 0.4, lambda;
   double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
   Real mdot = 0.0;
@@ -355,8 +355,8 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius,
   FLOAT delx, dely, delz, velx, vely, velz;
   const double sigma_SB = 5.67e-5;
 
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
-    igrid[dim] = (int) ((pos[dim] - GridLeftEdge[dim]) / CellWidth[0][0]);
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    igrid[dim] = (Eint) ((pos[dim] - GridLeftEdge[dim]) / CellWidth[0][0]);
   }
   /* Set the units. */
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
@@ -367,7 +367,7 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius,
     ENZO_FAIL("Error in GetUnits.");
   }
   MassUnits = DensityUnits * POW(LengthUnits,3);
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   /* Find fields: density, total energy, velocity1-3. */
 
   if (IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
@@ -379,18 +379,18 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius,
   for (dim = 0; dim < MAX_DIMENSION; dim++) 
     CellVolume *= CellWidth[0][0]; // in code units
   /* Find angular momentum in 27 cells */
-  int numcells = 0;
+  Eint numcells = 0;
   Real relvel = 0.0, sq_relvel = 0.0;
-  for (int kk = -1; kk <= 1; kk++) {
+  for (Eint kk = -1; kk <= 1; kk++) {
     // relative position
     delz = (CellLeftEdge[2][igrid[2] + kk + GridStartIndex[2]] + 
 	    0.5*CellWidth[2][0] - pos[2]); // in code units
 	
-    for (int jj = -1; jj <= 1; jj++) {
+    for (Eint jj = -1; jj <= 1; jj++) {
       dely = (CellLeftEdge[1][igrid[1] + jj + GridStartIndex[1]] + 
 	      0.5*CellWidth[1][0] - pos[1]);  // in code units
 	  
-      for (int ii = -1; ii <= 1; ii++) {
+      for (Eint ii = -1; ii <= 1; ii++) {
 	delx = (CellLeftEdge[0][igrid[0] + ii + GridStartIndex[0]] + 
 		0.5*CellWidth[0][0] - pos[0]);  // in code units
 	
@@ -463,11 +463,11 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius,
  * We just calculate the mass flux through the accretion radius of the black hole
  * This follows prescriptions used by other authors e.g. Bleuer et al. 2015
  */
-Real grid::ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
-			       FLOAT *pos, Real *vel, Real SSmass, Real Gcode, int GENum)
+Real grid::ConvergentMassFlow(Eint DensNum, Eint Vel1Num, FLOAT AccretionRadius,
+			       FLOAT *pos, Real *vel, Real SSmass, Real Gcode, Eint GENum)
 {
 #ifdef DEBUG_AP
-  int numincells = 0, numoutcells = 0;
+  Eint numincells = 0, numoutcells = 0;
 #endif
   Real mdot = 0.0;
   Real epsilon = AccretionRadius*0.1;
@@ -475,10 +475,10 @@ Real grid::ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
   Real *gasvelx = BaryonField[Vel1Num];
   Real *gasvely = BaryonField[Vel1Num++];
   Real *gasvelz = BaryonField[Vel1Num++];
-  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      int index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
-      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
+      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
 	/* Want to calculate the radial velocity velocity vector
 	 * so that a positive radial velocity means gas travelling to the 
 	 * black hole.
@@ -546,15 +546,15 @@ Real grid::ConvergentMassFlow(int DensNum, int Vel1Num, FLOAT AccretionRadius,
  * Calculate and return the average tangential velocity at the 
  * accretion radius.
  */
-Real grid::CalculateCirculisationSpeed(int Vel1Num, FLOAT AccretionRadius,
+Real grid::CalculateCirculisationSpeed(Eint Vel1Num, FLOAT AccretionRadius,
 					FLOAT *pos, Real *vel)
 {
-  int numcells = 0;
+  Eint numcells = 0;
   FLOAT total_vorticity[3] = {0.0, 0.0, 0.0};
   Real epsilon = AccretionRadius*0.02;
-  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
 	FLOAT relx = (CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - pos[0];
 	FLOAT rely = (CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - pos[1];
 	FLOAT relz = (CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - pos[2];
@@ -589,8 +589,8 @@ Real grid::CalculateCirculisationSpeed(int Vel1Num, FLOAT AccretionRadius,
 FLOAT grid::CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real *Temperature)
 {
 
-  int cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
-  int cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
+  Eint cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
+  Eint cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
     TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -599,7 +599,7 @@ FLOAT grid::CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real *Tem
   }
   /* Get indices in BaryonField for density, internal energy, thermal energy,
    * velocity */
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL)
   {

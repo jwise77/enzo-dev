@@ -21,17 +21,17 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::MirrorStarParticles(void)
+Eint grid::MirrorStarParticles(void)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  int i, dim, place = -1;
+  Eint i, dim, place = -1;
   Real MassConversion;
   Star *cstar;
 

@@ -30,15 +30,15 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Real DensityUnits, 
+Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, Real DensityUnits, 
 					 Real LengthUnits, Real VelocityUnits, 
 					 Real TemperatureUnits, Real TimeUnits, double Subtraction, 
-					 int &CellsModified)
+					 Eint &CellsModified)
 {
 
-  int dim, i, j, k, index;
+  Eint dim, i, j, k, index;
   FLOAT delx, dely, delz, radius2, DomainWidth[MAX_DIMENSION];
   double increase;
 
@@ -60,7 +60,7 @@ int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Re
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum) == FAIL) {
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -68,7 +68,7 @@ int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Re
   
   /* Find Multi-species fields. */
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if (MultiSpecies) 
     if (this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, 
@@ -79,15 +79,15 @@ int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Re
 
   /* Find Metallicity or SNColour field and set flag. */
 
-  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
+  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
     MetalIaNum, MetalIINum;
-  int MetallicityField = FALSE;
+  Eint MetallicityField = FALSE;
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum,
               MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
 
-  MetalNum = max(MetalNum, SNColourNum);
+  MetalNum = enzo::max(MetalNum, SNColourNum);
   MetallicityField = (MetalNum > 0) ? TRUE : FALSE;
 
 
@@ -108,29 +108,29 @@ int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Re
     
     delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
     delz = fabs(delz);
-    delz = min(delz, DomainWidth[2]-delz);
+    delz = enzo::min(delz, DomainWidth[2]-delz);
     
     for (j = 0; j < GridDimension[1]; j++) {
       
       dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
       dely = fabs(dely);
-      dely = min(dely, DomainWidth[1]-dely);
+      dely = enzo::min(dely, DomainWidth[1]-dely);
 
       index = (k*GridDimension[1] + j)*GridDimension[0];
       for (i = 0; i < GridDimension[0]; i++, index++) {
 	
 	delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
 	delx = fabs(delx);
-	delx = min(delx, DomainWidth[0]-delx);
+	delx = enzo::min(delx, DomainWidth[0]-delx);
 	
 	radius2 = delx*delx + dely*dely + delz*delz;
 	if (radius2 <= radius*radius) {
 
-	  increase = max(1-Subtraction, 0.9); 
+	  increase = enzo::max(1-Subtraction, 0.9); 
 
 #ifdef SUBTRACTION_UNIFORM 
 	  // check CalculateSubtractionParameters.C if you want this
-	  increase = max(BaryonField[DensNum][index] + Subtraction, 0.90*BaryonField[DensNum][index]) 
+	  increase = enzo::max(BaryonField[DensNum][index] + Subtraction, 0.90*BaryonField[DensNum][index]) 
 	    / BaryonField[DensNum][index];
 #endif
 

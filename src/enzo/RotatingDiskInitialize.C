@@ -30,14 +30,14 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 
 
  
-int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			   TopGridData &MetaData)
 {
 
@@ -51,7 +51,7 @@ int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
  
   char line[MAX_LINE_LENGTH];
-  int i, j, ret, level;
+  Eint i, j, ret, level;
      
   Real RotatingDiskScaleRadius           = 2265.0; // [pc]
   Real RotatingDiskScaleHeight           = 100.0;  // [pc]
@@ -60,7 +60,7 @@ int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real RotatingDiskTemperature           = 1e4;    // [K]
   Real RotatingDiskTotalDMMass           = 1e11;   // [Msun]
   Real RotatingDiskDMConcentration       = 10.0; 
-  int RotatingDiskRefineAtStart           = 1;
+  Eint RotatingDiskRefineAtStart           = 1;
  
   /* read input from file */
 	

@@ -31,10 +31,10 @@
 #include "Star.h"
 #include "CommunicationUtilities.h"
 
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
-int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], 
-		       TopGridData *MetaData, int EL_level)
+Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], 
+		       TopGridData *MetaData, Eint EL_level)
 {
 
 //if (!(RefineRegionAutoAdjust && EL_level == 0))
@@ -45,10 +45,10 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
       RefineRegionRightEdge[0] == DomainRightEdge[0])
     return SUCCESS;
 
-  int i, dim, idim, level;
+  Eint i, dim, idim, level;
   LevelHierarchyEntry *Temp;
   Real MinParticleMass, dx;
-  int MaximumStaticRegionLevel = 0;
+  Eint MaximumStaticRegionLevel = 0;
 
   /* First find the highest resolution particle in the whole
      simulation.  We could be clever by only looking in the finest
@@ -90,15 +90,15 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
   }
 
   for (i = 0; i < MAX_STATIC_REGIONS; i++)
-    MaximumStaticRegionLevel = max(MaximumStaticRegionLevel,
+    MaximumStaticRegionLevel = enzo::max(MaximumStaticRegionLevel,
 				   StaticRefineRegionLevel[i]+1);
   dx = (DomainRightEdge[0] - DomainLeftEdge[0]) / 
     (MetaData->TopGridDims[0] * pow(RefineBy, MaximumStaticRegionLevel));
 
   /* Make a local list of massive particles inside the refine region. */
 
-  int face, side, dim1, dim2, NumberOfParticles = 0;
-  int TotalNumberOfParticles, ParticlesLeft;
+  Eint face, side, dim1, dim2, NumberOfParticles = 0;
+  Eint TotalNumberOfParticles, ParticlesLeft;
   FLOAT *ParticlePos[MAX_DIMENSION];
 
   // Count number of massive particles first, then allocate memory
@@ -126,13 +126,13 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
 
   bool inside;
   bool* RemoveFlag = new bool[NumberOfParticles];
-  int* CellPosition[MAX_DIMENSION];
-  int RefineRegionLeftEdgeCell[MAX_DIMENSION], RefineRegionRightEdgeCell[MAX_DIMENSION];
+  Eint* CellPosition[MAX_DIMENSION];
+  Eint RefineRegionLeftEdgeCell[MAX_DIMENSION], RefineRegionRightEdgeCell[MAX_DIMENSION];
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    CellPosition[dim] = new int[NumberOfParticles];
+    CellPosition[dim] = new Eint[NumberOfParticles];
     for (i = 0; i < NumberOfParticles; i++)
-      CellPosition[dim][i] = (int) (ParticlePos[dim][i] / dx);
+      CellPosition[dim][i] = (Eint) (ParticlePos[dim][i] / dx);
     delete [] ParticlePos[dim];
   }
 
@@ -140,8 +140,8 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
     RemoveFlag[i] = false;
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    RefineRegionLeftEdgeCell[dim]  = (int) (RefineRegionLeftEdge[dim] / dx);
-    RefineRegionRightEdgeCell[dim] = (int) (RefineRegionRightEdge[dim] / dx);
+    RefineRegionLeftEdgeCell[dim]  = (Eint) (RefineRegionLeftEdge[dim] / dx);
+    RefineRegionRightEdgeCell[dim] = (Eint) (RefineRegionRightEdge[dim] / dx);
   }
   
   // Refine boundaries until no massive particles are included inside.
@@ -153,8 +153,8 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
   CommunicationAllReduceValues(&TotalNumberOfParticles, 1, MPI_SUM);
 #endif /* USE_MPI */
 
-  int irand, threshold;
-  int nRemoveLast, nRemoveTotal, nRemoveCurrent, NumberToRemove;
+  Eint irand, threshold;
+  Eint nRemoveLast, nRemoveTotal, nRemoveCurrent, NumberToRemove;
 
   nRemoveTotal = INT_UNDEFINED;
   ParticlesLeft = TotalNumberOfParticles;

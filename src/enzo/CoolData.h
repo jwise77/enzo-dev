@@ -6,9 +6,9 @@
 
 struct CoolDataType
 {
-  int NumberOfTemperatureBins;   
-  int ih2co;                     // flag for H2 cooling (0-off/1-on)
-  int ipiht;                     // flag for photoionization cooling
+  Eint NumberOfTemperatureBins;   
+  Eint ih2co;                     // flag for H2 cooling (0-off/1-on)
+  Eint ipiht;                     // flag for photoionization cooling
   Real TemperatureStart;        // range of temperature in K
   Real TemperatureEnd;
 
@@ -87,7 +87,7 @@ struct CoolDataType
   /* Metal line cooling (tabulated by temperature and electron
      fraction) */
 
-  int NumberOfElectronFracBins;
+  Eint NumberOfElectronFracBins;
   Real ElectronFracStart;
   Real ElectronFracEnd;
   Real *metals;
@@ -99,8 +99,8 @@ struct CoolDataType
      desired sometimes. */
 
   Real *metal_ratios;
-  int MR_NumberOfTemperatureBins;
-  int MR_NumberOfElectronFracBins;
+  Eint MR_NumberOfTemperatureBins;
+  Eint MR_NumberOfElectronFracBins;
   Real MR_TemperatureStart;
   Real MR_TemperatureEnd;
   Real MR_ElectronFracStart;

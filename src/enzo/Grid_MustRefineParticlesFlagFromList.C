@@ -27,10 +27,10 @@
 #include "Grid.h"
 
 
-int grid::MustRefineParticlesFlagFromList()
+Eint grid::MustRefineParticlesFlagFromList()
 {
   
-  int i, LowerIndex, UpperIndex, MidPoint, ParticlesFound, ParticlesFlagged, *ParticleNumberList;
+  Eint i, LowerIndex, UpperIndex, MidPoint, ParticlesFound, ParticlesFlagged, *ParticleNumberList;
   FILE *fptr;
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -47,7 +47,7 @@ int grid::MustRefineParticlesFlagFromList()
    
   if (debug) enzo::print("P({}): ParticlesFound = {}\n", MyProcessorNumber, ParticlesFound);
   
-  ParticleNumberList=new int[ParticlesFound]; //to allocate array space
+  ParticleNumberList=new Eint[ParticlesFound]; //to allocate array space
 
   rewind(fptr);
   i = 0;

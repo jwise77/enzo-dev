@@ -21,7 +21,7 @@
 #ifdef TRANSFER
 #include "FSProb.h"
 
-int FSProb::WriteParameters(FILE *fptr)
+Eint FSProb::WriteParameters(FILE *fptr)
 {
 
 //   if (debug)  printf("Entering FSProb::WriteParameters routine\n");

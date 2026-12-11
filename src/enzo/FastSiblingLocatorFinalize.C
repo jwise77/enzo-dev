@@ -28,10 +28,10 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
  
-int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh)
+Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh)
 {
  
-  int i, dim, size = 1;
+  Eint i, dim, size = 1;
   ChainingMeshLink *link, *oldlink;
  
   /* Calcualte number of mesh points in chaining mesh. */

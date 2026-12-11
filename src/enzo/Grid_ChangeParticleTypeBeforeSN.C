@@ -26,15 +26,15 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
 // Below
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
 
-int grid::ChangeParticleTypeBeforeSN(int _type, int level, 
-				     int *ParticleBufferSize)
+Eint grid::ChangeParticleTypeBeforeSN(Eint _type, Eint level, 
+				     Eint *ParticleBufferSize)
 {
 
   /* If there are no stars in this grid, return. */
@@ -50,7 +50,7 @@ int grid::ChangeParticleTypeBeforeSN(int _type, int level,
   // The refined region will be 2*BufferZone*SNradius wide
   const Real BufferZone = 1.1;  
 
-  int i;
+  Eint i;
   Real factor, Diameter, DesiredResolution;
   Star *ThisStar;
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
@@ -122,13 +122,13 @@ int grid::ChangeParticleTypeBeforeSN(int _type, int level,
 			    logf(RefineBy)));
 		enzo::print("Diameter = {:g}, factor = {:f}, Need_dx = {:g} ({}), MustRefineTo = {}\n", Diameter, factor, DesiredResolution, enzo::full_prec(CellWidth[0][0]), MustRefineParticlesRefineToLevel);
 		MustRefineParticlesRefineToLevel =
-		  min(max(MustRefineParticlesRefineToLevel, 0),
+		  enzo::min(enzo::max(MustRefineParticlesRefineToLevel, 0),
 		      MaximumRefinementLevel);
 
 		// Now calculate the number of cells we want to refine
 		// around the particle.
-		*ParticleBufferSize = int(Diameter / CellWidth[0][0]);
-		*ParticleBufferSize = max(*ParticleBufferSize, 1) + 1;
+		*ParticleBufferSize = Eint(Diameter / CellWidth[0][0]);
+		*ParticleBufferSize = enzo::max(*ParticleBufferSize, 1) + 1;
 		enzo::print("ParticleBufferSize = {} ({:f})\n", *ParticleBufferSize, Diameter/CellWidth[0][0]);
 
 	      } // ENDIF ParticleBufferSize != NULL
@@ -180,7 +180,7 @@ double CalculateBlastWaveRadius(double Mass, double n0, double Time)
 
   // Because we inject thermal energy, the blastwave is delayed by a
   // sound crossing time.
-  SNTemperature = min(double(Mass*SolarMass) / double(mh) / kboltz, 1e8);
+  SNTemperature = enzo::min(double(Mass*SolarMass) / double(mh) / kboltz, 1e8);
   SoundSpeed = sqrt(kboltz * SNTemperature / (0.6*mh));
   SoundCrossingTime = PopIIISupernovaRadius * pc_cm / SoundSpeed;
 

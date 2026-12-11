@@ -31,4 +31,4 @@ TGEXTERN Real TestGravitySphereRadius;
    1 - r^-2 power law inside and uniform outside
    1 - r^-2.25 power law inside and uniform outside */
 
-TGEXTERN int TestGravitySphereType;
+TGEXTERN Eint TestGravitySphereType;

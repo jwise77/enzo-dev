@@ -20,20 +20,20 @@
 /* function prototypes */
  
 extern "C" void FORTRAN_NAME(mg_restrict)(
-				       Real *source, Real *dest, int *ndim,
-				       int *sdim1, int *sdim2, int *sdim3,
-				       int *ddim1, int *ddim2, int *ddim3);
-extern "C" void FORTRAN_NAME(mg_prolong)(Real *source, Real *dest, int *ndim,
-					 int *sdim1, int *sdim2, int *sdim3,
-					 int *ddim1, int *ddim2, int *ddim3);
-extern "C" void FORTRAN_NAME(mg_prolong2)(Real *source,Real *dest, int *ndim,
-					 int *sdim1, int *sdim2, int *sdim3,
-					 int *ddim1, int *ddim2, int *ddim3);
+				       Real *source, Real *dest, Eint *ndim,
+				       Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				       Eint *ddim1, Eint *ddim2, Eint *ddim3);
+extern "C" void FORTRAN_NAME(mg_prolong)(Real *source, Real *dest, Eint *ndim,
+					 Eint *sdim1, Eint *sdim2, Eint *sdim3,
+					 Eint *ddim1, Eint *ddim2, Eint *ddim3);
+extern "C" void FORTRAN_NAME(mg_prolong2)(Real *source,Real *dest, Eint *ndim,
+					 Eint *sdim1, Eint *sdim2, Eint *sdim3,
+					 Eint *ddim1, Eint *ddim2, Eint *ddim3);
 extern "C" void FORTRAN_NAME(mg_calc_defect)(
-			Real *solution, Real *rhs, Real *defect, int *ndim,
-			int *sdim1, int *sdim2, int *sdim3, Real *norm);
-extern "C" void FORTRAN_NAME(mg_relax)(Real *solution, Real *rhs, int *ndim,
-				       int *sdim1, int *sdim2, int *sdim3);
+			Real *solution, Real *rhs, Real *defect, Eint *ndim,
+			Eint *sdim1, Eint *sdim2, Eint *sdim3, Real *norm);
+extern "C" void FORTRAN_NAME(mg_relax)(Real *solution, Real *rhs, Eint *ndim,
+				       Eint *sdim1, Eint *sdim2, Eint *sdim3);
  
  
 #define MAX_DEPTH 100
@@ -41,14 +41,14 @@ extern "C" void FORTRAN_NAME(mg_relax)(Real *solution, Real *rhs, int *ndim,
 #define POST_SMOOTH 3
 #define NUM_CYCLES 1
  
-int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[],
-		    Real &norm, Real &mean, int start_depth,
-		    Real tolerance, int max_iter)
+Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
+		    Real &norm, Real &mean, Eint start_depth,
+		    Real tolerance, Eint max_iter)
 {
  
   /* declarations. */
  
-  int i, dim, MinDim, bottom, cycle, smooth,
+  Eint i, dim, MinDim, bottom, cycle, smooth,
       Dims[MAX_DIMENSION][MAX_DEPTH], Size[MAX_DEPTH];
   Real *Solution[MAX_DEPTH], *RHS[MAX_DEPTH], *defect[MAX_DEPTH];
   double lmean = 0.0;
@@ -63,7 +63,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[],
  
   /* Compute dimensions and depth of V-cycle. */
  
-  int depth = 0;
+  Eint depth = 0;
   for (depth = 0; depth < MAX_DEPTH; depth++) {
  
     /* Reduce size of dimensions. */
@@ -75,7 +75,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[],
 	ENZO_VFAIL("Dims[%" ISYM"]=%" ISYM" not of form 2^j+1\n", dim, Dims[dim][0])
       }
 */
-      MinDim = min(Dims[dim][depth+1], MinDim);
+      MinDim = enzo::min(Dims[dim][depth+1], MinDim);
       Size[depth+1] *= Dims[dim][depth+1];
     }
     for (dim = Rank; dim < MAX_DIMENSION; dim++)
@@ -118,7 +118,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[],
  
   /* Iterate to convergence */
  
-  int iter = 0;
+  Eint iter = 0;
   Real tol_check = 2*tolerance;
  
   while (iter < max_iter && tol_check > tolerance) {
@@ -219,7 +219,7 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[],
  
   } // end: iteration loop
  
-  int repeat = 0;
+  Eint repeat = 0;
   while (repeat < 200 && tol_check > tolerance) {
     FORTRAN_NAME(mg_relax)(Solution[0], RHS[0], &Rank,
 			   &Dims[0][0], &Dims[1][0], &Dims[2][0]);

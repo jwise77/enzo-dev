@@ -30,22 +30,22 @@
 
 
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
 	     Real *TemperatureUnits, Real *TimeUnits, 
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, 
+Eint grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, 
 					  Real EgConstant, 
-					  int RadPulseDim, int local)
+					  Eint RadPulseDim, Eint local)
 {
 #ifdef TRANSFER
 //   if (debug)
 //     fprintf(stdout,"Entering grid::RadHydroConstTestInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -54,7 +54,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant,
     return SUCCESS;
 
   // create necessary baryon fields
-  int RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum;
+  Eint RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum;
   NumberOfBaryonFields = 0;
   FieldType[RhoNum = NumberOfBaryonFields++] = Density;
   FieldType[TENum = NumberOfBaryonFields++]  = TotalEnergy;
@@ -89,8 +89,8 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant,
   }
 
   // compute size of fields
-  int size = 1;
-  for (int dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
+  Eint size = 1;
+  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
  
   // allocate fields
   if (NewData == TRUE) {
@@ -103,7 +103,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant,
  
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
-    int i, j, k;
+    Eint i, j, k;
 
     Real StBz=5.6704e-5;
     Real RadCon = 4.0*StBz/clight;
@@ -143,7 +143,7 @@ int grid::RadHydroPulseTestInitializeGrid(Real DensityConstant,
       enzo::print("         Eg = {:g}\n", EgConstant/EUnits);
     }
 
-    int idx;
+    Eint idx;
     Real XCoord, YCoord, ZCoord, Arg, Center;
     Real EgAmp, EgVar, Fwhm;
     Real dX, dY, dZ;

@@ -42,21 +42,21 @@
  * Sagaut and Grohens (1999) Journal for Num. Meth. in Fluids 31, 1195
  * 
  */
-int grid::SGSUtil_FilterFields() {
+Eint grid::SGSUtil_FilterFields() {
     if (ProcessorNumber != MyProcessorNumber) {
         return SUCCESS;
     }
 
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
         B1Num, B2Num, B3Num, PhiNum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
             TENum, B1Num, B2Num, B3Num, PhiNum);
 
-    int size = 1;
-    int StartIndex[MAX_DIMENSION];
-    int EndIndex[MAX_DIMENSION];
+    Eint size = 1;
+    Eint StartIndex[MAX_DIMENSION];
+    Eint EndIndex[MAX_DIMENSION];
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
         size *= GridDimension[dim];
 
         /* we need the filtered fields in the second ghost zone as well
@@ -65,35 +65,35 @@ int grid::SGSUtil_FilterFields() {
         EndIndex[dim] = GridEndIndex[dim] + 2;
     }
 
-    int NumFilteredFields;
+    Eint NumFilteredFields;
     if (UseMHD)
       NumFilteredFields = 7;
     else
       NumFilteredFields = 4;
 
-    for (int m = 0; m < NumFilteredFields; m++)
+    for (Eint m = 0; m < NumFilteredFields; m++)
         if (FilteredFields[m] == NULL) {
             FilteredFields[m] = new Real[size];
-            for (int o = 0; o < size; o++)
+            for (Eint o = 0; o < size; o++)
                 FilteredFields[m][o] = 0.;
         }
 
-    int N = SGSFilterStencil/2;
-    int igrid, ifilter;
+    Eint N = SGSFilterStencil/2;
+    Eint igrid, ifilter;
     Real totalWeight;
 
-    for (int k = StartIndex[2]; k <= EndIndex[2]; k++) {
-      for (int j = StartIndex[1]; j <= EndIndex[1]; j++) {
-        for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
+    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++) {
+      for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++) {
+        for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
         
           igrid = i + (j+k*GridDimension[1])*GridDimension[0];
 
-          for (int l = 0; l < NumFilteredFields; l++)
+          for (Eint l = 0; l < NumFilteredFields; l++)
             FilteredFields[l][igrid] = 0.;
 
-          for (int  l = -N; l <= N; l++) {
-            for (int  m = -N; m <= N; m++) {
-              for (int  n = -N; n <= N; n++) {
+          for (Eint  l = -N; l <= N; l++) {
+            for (Eint  m = -N; m <= N; m++) {
+              for (Eint  n = -N; n <= N; n++) {
 
 
                 ifilter = i + l + (j + m + (k+n)*GridDimension[1])*GridDimension[0];
@@ -133,16 +133,16 @@ int grid::SGSUtil_FilterFields() {
  * field (components given by field1, field2, and field3).
  * The result is stored in the Jac array.
  */
-int grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION],Real *field1,Real* field2,Real* field3) {
+Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION],Real *field1,Real* field2,Real* field3) {
     if (ProcessorNumber != MyProcessorNumber) {
         return SUCCESS;
     }
 
-    int size = 1;
-    int StartIndex[MAX_DIMENSION];
-    int EndIndex[MAX_DIMENSION];
+    Eint size = 1;
+    Eint StartIndex[MAX_DIMENSION];
+    Eint EndIndex[MAX_DIMENSION];
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
         size *= GridDimension[dim];
 
         /* we need the Jacobians in the first ghost zone as well
@@ -151,24 +151,24 @@ int grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION],Real *field1,Real* 
         EndIndex[dim] = GridEndIndex[dim] + 1;
     }
 
-    for (int m = 0; m < MAX_DIMENSION; m++) 
-        for (int n = 0; n < MAX_DIMENSION; n++) {
+    for (Eint m = 0; m < MAX_DIMENSION; m++) 
+        for (Eint n = 0; n < MAX_DIMENSION; n++) {
             if (Jac[m][n] == NULL) {
                 Jac[m][n] = new Real[size];
-                for (int o = 0; o < size; o++)
+                for (Eint o = 0; o < size; o++)
                     Jac[m][n][o] = 0.;
             }
         }
 
 
-    int igrid, ip1, im1, jp1, jm1, kp1, km1;
+    Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
     Real facX = 1. / (2. * CellWidth[0][0]);
     Real facY = 1. / (2. * CellWidth[1][0]);
     Real facZ = 1. / (2. * CellWidth[2][0]);
 
-    for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
-        for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
-            for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
+    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
+        for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
+            for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
 
                 igrid = i + (j+k*GridDimension[1])*GridDimension[0];
                 ip1 = i+1 + (j+k*GridDimension[1])*GridDimension[0];
@@ -210,22 +210,22 @@ int grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION],Real *field1,Real* 
  * flt(rho u_i u_j), which are required by the scale-similarity SGS model.
  * The same general comments as for SGSUtil_FilterFields (see above) apply.
  */
-int grid::SGSUtil_ComputeMixedFilteredQuantities() {
+Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
 
     if (ProcessorNumber != MyProcessorNumber) {
         return SUCCESS;
     }
     
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
         B1Num, B2Num, B3Num, PhiNum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
             TENum, B1Num, B2Num, B3Num, PhiNum);
 
-    int size = 1;
-    int StartIndex[MAX_DIMENSION];
-    int EndIndex[MAX_DIMENSION];
+    Eint size = 1;
+    Eint StartIndex[MAX_DIMENSION];
+    Eint EndIndex[MAX_DIMENSION];
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
         size *= GridDimension[dim];
 
         /* we need the mixed terms in the first ghost zone as well
@@ -234,52 +234,52 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
         EndIndex[dim] = GridEndIndex[dim] + 1;
     }
 
-    for (int m = 0; m < 6; m++) {
+    for (Eint m = 0; m < 6; m++) {
         if (FltrhoUU[m] == NULL) {
             FltrhoUU[m] = new Real[size];
-            for (int o = 0; o < size; o++)
+            for (Eint o = 0; o < size; o++)
                 FltrhoUU[m][o] = 0.;
         }
     }
     
     if (UseMHD) {
-      for (int m = 0; m < 6; m++) {
+      for (Eint m = 0; m < 6; m++) {
           if (FltBB[m] == NULL) {
               FltBB[m] = new Real[size];
-              for (int o = 0; o < size; o++)
+              for (Eint o = 0; o < size; o++)
                   FltBB[m][o] = 0.;
           }
       }
-      for (int m = 0; m < 3; m++) {
+      for (Eint m = 0; m < 3; m++) {
           if (FltUB[m] == NULL) {
               FltUB[m] = new Real[size];
-              for (int o = 0; o < size; o++)
+              for (Eint o = 0; o < size; o++)
                   FltUB[m][o] = 0.;
           }
       }
     }
 
-    int N = SGSFilterStencil/2;
-    int igrid, ifilter;
+    Eint N = SGSFilterStencil/2;
+    Eint igrid, ifilter;
     Real totalWeight;
 
     /* this is !highly! inefficient, just making sure it's working */
-    for (int k = StartIndex[2]; k <= EndIndex[2]; k++) {
-      for (int j = StartIndex[1]; j <= EndIndex[1]; j++) {
-        for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
+    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++) {
+      for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++) {
+        for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
         
           igrid = i + (j+k*GridDimension[1])*GridDimension[0];
 
-          for (int l = 0; l < 6; l++) {
+          for (Eint l = 0; l < 6; l++) {
             FltrhoUU[l][igrid] = 0.;
             FltBB[l][igrid] = 0.;
           }
-          for (int l = 0; l < 3; l++)
+          for (Eint l = 0; l < 3; l++)
             FltUB[l][igrid] = 0.;
 
-          for (int  l = -N; l <= N; l++) {
-            for (int  m = -N; m <= N; m++) {
-              for (int  n = -N; n <= N; n++) {
+          for (Eint  l = -N; l <= N; l++) {
+            for (Eint  m = -N; m <= N; m++) {
+              for (Eint  n = -N; n <= N; n++) {
 
 
                 ifilter = i + l + (j + m + (k+n)*GridDimension[1])*GridDimension[0];

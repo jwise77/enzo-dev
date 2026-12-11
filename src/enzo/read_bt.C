@@ -9,18 +9,18 @@
 
 #include "typedefs.h"
 #include "global_data.h"
-void my_exit(int status);
+void my_exit(Eint status);
 
 // function prototypes
 
-int READ_BT(boundary_type *bt_buffer,
-            int field, int dim, int face, int slabsize,
-            int BoundaryDimension[], int BoundaryRank,
-            int NumberOfBaryonFields)
+Eint READ_BT(boundary_type *bt_buffer,
+            Eint field, Eint dim, Eint face, Eint slabsize,
+            Eint BoundaryDimension[], Eint BoundaryRank,
+            Eint NumberOfBaryonFields)
 {
 
-  int io_log = 0;
-  int i;
+  Eint io_log = 0;
+  Eint i;
 
   const char *Name = "BoundaryType";
 
@@ -46,14 +46,14 @@ int READ_BT(boundary_type *bt_buffer,
 */
 
     bsize = slabsize;
-    int cubesize = 1;
-    int facesize = 1;
+    Eint cubesize = 1;
+    Eint facesize = 1;
     for ( i = 0; i < BoundaryRank; i++ ) {
       cubesize = cubesize * BoundaryDimension[i];
     }
-    int MaxFaceSize = 1;
+    Eint MaxFaceSize = 1;
     for ( i = 0; i < BoundaryRank; i++ ) {
-      MaxFaceSize = max(MaxFaceSize, cubesize/BoundaryDimension[i]);
+      MaxFaceSize = enzo::max(MaxFaceSize, cubesize/BoundaryDimension[i]);
     }
 
     facesize = cubesize/BoundaryDimension[dim];

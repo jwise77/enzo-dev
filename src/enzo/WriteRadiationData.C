@@ -22,9 +22,9 @@
 #include "global_data.h"
  
  
-int WriteRadiationData(FILE *fptr)
+Eint WriteRadiationData(FILE *fptr)
 {
-  int i;
+  Eint i;
  
   /* write scalar data. */
  

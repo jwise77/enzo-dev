@@ -37,17 +37,17 @@
 Star *PopStar(Star * &Node);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 void DeleteStar(Star * &Node);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
+Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 {
 
   Star *ThisStar, *OtherStar, *LastStar, *MoveStar;
   Real rmerge2, rmerge2o, dx, dx2;
   FLOAT TimeNow = 0.0;
-  int level;
+  Eint level;
 
   /* Get the time at the finest level */
   
@@ -76,7 +76,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     // StarClusterCombineRadius or a cell width
     dx = TopGridDx[0] * POW(RefineBy, -ThisStar->ReturnLevel());
     dx2 = dx*dx;
-    rmerge2 = max(rmerge2o, dx2);
+    rmerge2 = enzo::max(rmerge2o, dx2);
 
     for (OtherStar = ThisStar->NextStar; OtherStar;
 	 OtherStar = OtherStar->NextStar) {
@@ -130,7 +130,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 	  // cell width
 	  dx = TopGridDx[0] * POW(RefineBy, -ThisStar->ReturnLevel());
 	  dx2 = dx*dx;
-	  rmerge2 = max(rmerge2o, dx2);
+	  rmerge2 = enzo::max(rmerge2o, dx2);
 
 	  if (OtherStar->Separation2(*ThisStar) < rmerge2) {
 

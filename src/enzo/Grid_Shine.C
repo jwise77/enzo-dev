@@ -35,9 +35,9 @@
 
 
 RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS);
-FLOAT FindCrossSection(int type, Real energy);
+FLOAT FindCrossSection(Eint type, Real energy);
 
-int grid::Shine(RadiationSourceEntry *RadiationSource)
+Eint grid::Shine(RadiationSourceEntry *RadiationSource)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -49,15 +49,15 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   FLOAT min_beam_zvec = 0.0, dot_prod = 0.0;
   double vec[3];
   long long BasePackages = 0, NumberOfNewPhotonPackages = 0;
-  int dim = 0;
+  Eint dim = 0;
   int64_t ray = 0;
-  int count = 0;
-  int min_level = RadiativeTransferInitialHEALPixLevel;
+  Eint count = 0;
+  Eint min_level = RadiativeTransferInitialHEALPixLevel;
 
   /* base number of rays to star with: for min_level=2 this is 192
      photon packages per source */
 
-  BasePackages = 12*(int)pow(4,min_level);
+  BasePackages = 12*(Eint)pow(4,min_level);
 
   /* If using a beamed source, calculate the minimum z-component of
      the ray normal (always beamed in the polar coordinate). */
@@ -65,7 +65,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   if (RS->Type == Beamed)
     min_beam_zvec = cos(pi * RadiativeTransferSourceBeamAngle / 180.0);
 
-  int stype = RS->EnergyBins;
+  Eint stype = RS->EnergyBins;
 
   /* At most how many new Photon Packages should be allocated and
      created?  */
@@ -81,7 +81,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
 
   /* Find Multi-species fields. */
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
     DINum, DIINum, HDINum;
   IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
 			HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
@@ -99,7 +99,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
   
   if (MYPROC && DEBUG) enzo::print(stdout, "grid::Shine: Loop over sources and packages \n");
 
-  int ebin = 0, this_type = 0, type_count = 0;
+  Eint ebin = 0, this_type = 0, type_count = 0;
   FLOAT FuzzyLength = 0.0;
   FLOAT ShakeSource[3];
   double RampPercent = 1;
@@ -115,7 +115,7 @@ int grid::Shine(RadiationSourceEntry *RadiationSource)
     Real t = PhotonTime-RS->CreationTime+dtPhoton;
     Real frac = t / (RS->RampTime+dtPhoton);
     RampPercent = (exp(frac)-1) / (M_E-1);   // M_E = e = 2.71828...
-    RampPercent = max(min(RampPercent, 1), 0);
+    RampPercent = enzo::max(enzo::min(RampPercent, 1), 0);
   }
 
   /* Shake source within the grid cell every time it shines */

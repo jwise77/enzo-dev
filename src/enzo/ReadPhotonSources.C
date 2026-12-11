@@ -17,21 +17,21 @@
 
 #define RT_ENERGY_BINS 4
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-void ReadListOfFloats(FILE *fptr, int N, Real floats[]);
-int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
+void ReadListOfFloats(FILE *fptr, Eint N, Real floats[]);
+Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
 			       LevelHierarchyEntry *LevelArray[]);
 
-int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
+Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
 {
 
-  int i, source, dim, ret;
+  Eint i, source, dim, ret;
 
-  int   PhotonTestNumberOfSources=1;
-  int   PhotonTestSourceType[MAX_SOURCES];
-  int   PhotonTestSourceEnergyBins[MAX_SOURCES];
+  Eint   PhotonTestNumberOfSources=1;
+  Eint   PhotonTestSourceType[MAX_SOURCES];
+  Eint   PhotonTestSourceEnergyBins[MAX_SOURCES];
   double PhotonTestSourceLuminosity[MAX_SOURCES];
   FLOAT PhotonTestSourcePosition[MAX_SOURCES][MAX_DIMENSION];
   Real PhotonTestSourceLifeTime[MAX_SOURCES];
@@ -74,7 +74,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
   char line[MAX_LINE_LENGTH];
   char *delims = (char*) " ";
   char *value;
-  int count;
+  Eint count;
   bool EnergyBinsDefined = false;
 
   /* read input from file */
@@ -194,7 +194,7 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
     RadSources->Energy         = new Real[PhotonTestSourceEnergyBins[i]];
     RadSources->SED            = new Real[PhotonTestSourceEnergyBins[i]];
     RadSources->AddedEmissivity = false;
-    for (int j=0; j<PhotonTestSourceEnergyBins[i]; j++){
+    for (Eint j=0; j<PhotonTestSourceEnergyBins[i]; j++){
       RadSources->Energy[j] = PhotonTestSourceEnergy[i][j];
       RadSources->SED[j]    = PhotonTestSourceSED[i][j];
     }

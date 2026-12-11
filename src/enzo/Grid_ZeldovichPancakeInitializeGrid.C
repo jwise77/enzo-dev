@@ -29,12 +29,12 @@
  
 /* function prototypes */
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
  
-int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
+Eint grid::ZeldovichPancakeInitializeGrid(Eint  ZeldovichPancakeDirection,
 				      Real ZeldovichPancakeCentralOffset,
 				      Real ZeldovichPancakeOmegaBaryonNow,
 				      Real ZeldovichPancakeOmegaCDMNow,
@@ -47,7 +47,7 @@ int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
   /* declarations */
  
   Real Amplitude, AmplitudeVel, kx, xLagrange, xEulerian, xEulerianOld;
-  int   dim, field, i, j, k, index;
+  Eint   dim, field, i, j, k, index;
  
   /* error check */
  
@@ -59,14 +59,14 @@ int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
  
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
-  int vel = NumberOfBaryonFields;
+  Eint vel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
   if (MaxVelocityIndex>1){
     FieldType[NumberOfBaryonFields++] = Velocity2;
   }
   if (MaxVelocityIndex > 2)
     FieldType[NumberOfBaryonFields++] = Velocity3;
-  int iTE = NumberOfBaryonFields;
+  Eint iTE = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = TotalEnergy;
   if (DualEnergyFormalism)
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
@@ -101,7 +101,7 @@ int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
  
   /* Determine the size of the fields. */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
@@ -112,11 +112,11 @@ int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
  
   /* Find the stride between zones along the pancake direction. */
  
-  int Divisor = 1;
+  Eint Divisor = 1;
   for (dim = 0; dim < ZeldovichPancakeDirection; dim++)
     Divisor *= GridDimension[dim];
  
-  int NumberOfZones = GridEndIndex[ZeldovichPancakeDirection] -
+  Eint NumberOfZones = GridEndIndex[ZeldovichPancakeDirection] -
                       GridStartIndex[ZeldovichPancakeDirection] + 1;
 
   /* Set up particles */
@@ -218,7 +218,7 @@ int grid::ZeldovichPancakeInitializeGrid(int  ZeldovichPancakeDirection,
   
   if (ZeldovichPancakeOmegaCDMNow > 0) {
 
-    int ipart = 0;
+    Eint ipart = 0;
     FLOAT pos0[MAX_DIMENSION], dr[MAX_DIMENSION];
     for (dim = 0 ; dim < MAX_DIMENSION; dim++)
       dr[dim] = (dim < GridRank) ? CellWidth[dim][0] :

@@ -21,16 +21,16 @@
 #include "Grid.h"
  
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
-                                   int *sdim1, int *sdim2, int *sdim3,
-                                   int *ddim1, int *ddim2, int *ddim3,
-                                   int *sstart1, int *sstart2, int *sstart3,
-                                   int *dstart1, int *dstart2, int *dststart3);
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
+                                   Eint *dstart1, Eint *dstart2, Eint *dststart3);
  
  
-int grid::PrepareFFT(region *InitialRegion, int Field, int DomainDim[])
+Eint grid::PrepareFFT(region *InitialRegion, Eint Field, Eint DomainDim[])
 {
  
-  int dim, size;
+  Eint dim, size;
   Real DomainCellSize[MAX_DIMENSION];
  
   /* Set Domain parameters. */
@@ -48,7 +48,7 @@ int grid::PrepareFFT(region *InitialRegion, int Field, int DomainDim[])
   /* -------------------------------------------------- */
   /* Generate a description of the initial data layout. */
  
-  int GravDim[] = {1,1,1}, Zero[] = {0,0,0}, GravStart[] = {0,0,0};
+  Eint GravDim[] = {1,1,1}, Zero[] = {0,0,0}, GravStart[] = {0,0,0};
  
   /* Set start index and dimension of region,
      and add 2 if we are on the right-hand side of the x-dimension,

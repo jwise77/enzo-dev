@@ -29,12 +29,12 @@
 extern "C" void FORTRAN_NAME(curl_of_e)(Real *bx, Real *by, Real *bz,
 					Real *ex, Real *ey, Real *ez, 
 					Real *dx, Real *dy, Real *dz, 
-					int *idim, int *jdim, int *kdim,
-					int *i1, int *i2, int *j1, int *j2, int *k1, int *k2,
-					Real *dt, int *method);
+					Eint *idim, Eint *jdim, Eint *kdim,
+					Eint *i1, Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
+					Real *dt, Eint *method);
 
 
-int grid::MHDOrszagTangInitGrid(Real DensityIn,Real Pressure, Real V0, Real B0 ){ 
+Eint grid::MHDOrszagTangInitGrid(Real DensityIn,Real Pressure, Real V0, Real B0 ){ 
 
 
   //Every processor needs to know this for every grid,
@@ -63,7 +63,7 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn,Real Pressure, Real V0, Real B0 )
     return SUCCESS;
 
   Real X, Y, Vx, Vy, GasEnergy=Pressure/(Gamma-1), TotalEnergy=0; 
-  int index, i, j, k, field;
+  Eint index, i, j, k, field;
   Real Scale[3];
 
   //In order to ensure a good comparison, we use the MHD-CT initialization
@@ -80,7 +80,7 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn,Real Pressure, Real V0, Real B0 )
     Scale[i]=(GridRightEdge[i]-GridLeftEdge[i])/(GridDimension[i]-2*NumberOfGhostZones);
   }
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num);
 
   enzo::print(stderr, "Density {:f} Pressure {:f} V0 {:f} B0 {:f} \n", DensityIn, Pressure, V0, B0);

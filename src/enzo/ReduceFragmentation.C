@@ -32,25 +32,25 @@
  
 /* function prototypes */
  
-int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
 		ExternalBoundary *Exterior, Real *Initialdt);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
 char LastFileNameWritten[MAX_LINE_LENGTH];
-int CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
-			 LevelHierarchyEntry *LevelArray[], int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
+Eint CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
+			 LevelHierarchyEntry *LevelArray[], Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
  
 /*  function */
  
-int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData,
+Eint ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData,
 			ExternalBoundary *Exterior,
 			LevelHierarchyEntry *LevelArray[])
 {
  
   /* Declarations. */
  
-  int level;
+  Eint level;
   LevelHierarchyEntry *Previous, *Temp;
   Real dummy;
   /* Delete hierarchy, level array data and grids themselves. */

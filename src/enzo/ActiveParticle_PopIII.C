@@ -28,7 +28,7 @@ Real ActiveParticleType_PopIII::H2CriticalFraction = FLOAT_UNDEFINED;
 Real ActiveParticleType_PopIII::StarMass = FLOAT_UNDEFINED;
 
 // get some parameters from the Param object
-int ActiveParticleType_PopIII::InitializeParticleType() {
+Eint ActiveParticleType_PopIII::InitializeParticleType() {
 
   OverDensityThreshold = PopIIIOverDensityThreshold;
   MetalCriticalFraction = PopIIIMetalCriticalFraction;
@@ -42,14 +42,14 @@ int ActiveParticleType_PopIII::InitializeParticleType() {
   return SUCCESS;
 }
 
-int ActiveParticleType_PopIII::EvaluateFormation
+Eint ActiveParticleType_PopIII::EvaluateFormation
 (grid *thisgrid_orig, ActiveParticleFormationData &supp_data)
 {
   PopIIIGrid *tg = static_cast<PopIIIGrid *>(thisgrid_orig);
 
   Real bmass, div, dtot, tdyn, LifetimeInYears;
-  int i, j, k, index, offset_y, offset_z;
-  int NumberOfNewParticles = 0;
+  Eint i, j, k, index, offset_y, offset_z;
+  Eint NumberOfNewParticles = 0;
 
   /* Make it pretty */
 
@@ -61,7 +61,7 @@ int ActiveParticleType_PopIII::EvaluateFormation
   bool HasMetalField = (supp_data.MetalNum != -1 ||
 			supp_data.ColourNum != -1);
 
-  int GridDimension[3] = {tg->GridDimension[0],
+  Eint GridDimension[3] = {tg->GridDimension[0],
                           tg->GridDimension[1],
                           tg->GridDimension[2]};
 
@@ -144,7 +144,7 @@ int ActiveParticleType_PopIII::EvaluateFormation
 	  np->Lifetime = LifetimeInYears * yr_s / supp_data.TimeUnits;
 	} else {
 	  bmass = density[index] * supp_data.MassUnits;
-	  np->Mass = min(0.5 * bmass, StarMass / supp_data.MassUnits);
+	  np->Mass = enzo::min(0.5 * bmass, StarMass / supp_data.MassUnits);
 	  np->Lifetime = LifetimeInYears * yr_s / supp_data.TimeUnits;
 	}
 
@@ -184,7 +184,7 @@ int ActiveParticleType_PopIII::EvaluateFormation
 
 
 // Pop III feedback (done through rad. transfer and feedback spheres)
-int ActiveParticleType_PopIII::EvaluateFeedback
+Eint ActiveParticleType_PopIII::EvaluateFeedback
 (grid *thisgrid_orig, ActiveParticleFormationData &supp_data)
 {
   return SUCCESS;
@@ -200,8 +200,8 @@ void ActiveParticleType_PopIII::DescribeSupplementalData
   flags.MetalField = true;
 }
 
-int ActiveParticleType_PopIII::SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level, 
-						int TopGridDims[], int PopIIIParticleID)
+Eint ActiveParticleType_PopIII::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, 
+						Eint TopGridDims[], Eint PopIIIParticleID)
 {
   return SUCCESS;
 }
@@ -216,14 +216,14 @@ bool ActiveParticleType_PopIII::IsARadiationSource(FLOAT Time)
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-int ActiveParticleType_PopIII::ResetAcceleration(Real *ActiveParticleAcceleration)
+Eint ActiveParticleType_PopIII::ResetAcceleration(Real *ActiveParticleAcceleration)
 {
   return SUCCESS;
 }
 
-int ActiveParticleType_PopIII::CreateParticle(grid *thisgrid_orig,
+Eint ActiveParticleType_PopIII::CreateParticle(grid *thisgrid_orig,
 					      ActiveParticleFormationData &data,
-					      int particle_index)
+					      Eint particle_index)
 {
   //printf("Brute force particle creation of PopIII");
 

@@ -28,13 +28,13 @@
 #include "CosmologyParameters.h"
  
 		
-int CheckForTimeAction(LevelHierarchyEntry *LevelArray[],
+Eint CheckForTimeAction(LevelHierarchyEntry *LevelArray[],
 		       TopGridData &MetaData)
 {
  
   /* Declarations. */
  
-  int i, level;
+  Eint i, level;
  
   /* Check for time against list of actions. */
  

@@ -20,11 +20,11 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
   
-int RadiationFieldLymanWernerTable(Real Redshift,Real *J21)
+Eint RadiationFieldLymanWernerTable(Real Redshift,Real *J21)
 {
 
-  int index;
-  int midpoint,highpoint;
+  Eint index;
+  Eint midpoint,highpoint;
   Real slope;
 
   // find redshift index

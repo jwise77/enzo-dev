@@ -58,14 +58,14 @@
 
 
 
-int gFLDSplit::SetupBoundary(int Dim, int Face, 
-			     int BdryConst, Real *BdryData) 
+Eint gFLDSplit::SetupBoundary(Eint Dim, Eint Face, 
+			     Eint BdryConst, Real *BdryData) 
 {
 //   if (debug)
 //     printf("Entering gFLDSplit::SetupBoundary routine\n");
 
   // local variables
-  int size, facesize, index, i;
+  Eint size, facesize, index, i;
 
   // Error check
   if ((Dim < 0) || (Dim >= rank)) {

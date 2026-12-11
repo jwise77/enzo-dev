@@ -13,16 +13,16 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
 
-int AGNDiskInitialize(FILE *fptr, FILE *Outfptr, 
+Eint AGNDiskInitialize(FILE *fptr, FILE *Outfptr, 
 		      HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -64,18 +64,18 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int level, i;
+  Eint level, i;
 
   /* set default parameters */
 
-  int RefineAtStart = 0;
-  int DiskType = 1, BlackHoleType = 0;
+  Eint RefineAtStart = 0;
+  Eint DiskType = 1, BlackHoleType = 0;
   Real DiskDensity = 1.0,
     DiskTemperature = 1.0,
     BlackHoleMass = 0.0; 
   FLOAT DiskRadius = 1.0, 
     DiskHeight = 1.0;
-  int UseGas = 1;
+  Eint UseGas = 1;
 
   /* read input from file */
 
@@ -130,7 +130,7 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (int dim = 0; dim < MetaData.TopGridRank; dim++)
+    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	Real(MetaData.TopGridDims[dim]);
   }
@@ -188,7 +188,7 @@ int AGNDiskInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = Vel1Name;
   DataLabel[count++] = Vel2Name;

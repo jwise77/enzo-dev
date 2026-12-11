@@ -26,22 +26,22 @@
  
 /* function prototypes */
  
-int IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[],
-				   int &NumberOfSubgrids);
+Eint IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[],
+				   Eint &NumberOfSubgrids);
  
 static ProtoSubgrid *SubgridList[MAX_NUMBER_OF_SUBGRIDS];
  
  
-int FindSubgrids(HierarchyEntry *Grid, int level, int &TotalFlaggedCells,
-		 int &FlaggedGrids)
+Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells,
+		 Eint &FlaggedGrids)
 {
  
   /* declarations */
 #ifdef MPI_INSTRUMENTATION
-  int GridMemory,NumberOfCells,CellsTotal,Particles;
+  Eint GridMemory,NumberOfCells,CellsTotal,Particles;
   Real AxialRatio, GridVolume;
 #endif /* MPI_INSTRUMENTATION */
-  int NumberOfFlaggedCells = INT_UNDEFINED, i;
+  Eint NumberOfFlaggedCells = INT_UNDEFINED, i;
   grid *CurrentGrid = Grid->GridData;
  
   /* Clear pointer to lower grids. */
@@ -110,7 +110,7 @@ int FindSubgrids(HierarchyEntry *Grid, int level, int &TotalFlaggedCells,
  
     /* Create the base ProtoSubgrid which contains the whole grid. */
  
-    int NumberOfSubgrids = 1;
+    Eint NumberOfSubgrids = 1;
     SubgridList[0] = new ProtoSubgrid;
     
     SubgridList[0]->SetLevel(level+1);

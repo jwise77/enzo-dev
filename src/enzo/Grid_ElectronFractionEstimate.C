@@ -28,12 +28,12 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::ElectronFractionEstimate(Real dt)
+Eint grid::ElectronFractionEstimate(Real dt)
 {
 
   /* Return if this doesn't concern us. */
@@ -45,10 +45,10 @@ int grid::ElectronFractionEstimate(Real dt)
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
-  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, gammaNum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, gammaNum, kphHMNum, kdissH2IINum;
 
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 			     Vel3Num, TENum);
@@ -75,7 +75,7 @@ int grid::ElectronFractionEstimate(Real dt)
   Real alpha_recombination = 2.59e-13;  // Assume T = 1e4 K
   alpha_recombination *= (TimeUnits * (DensityUnits / mh));
 
-  int i, j, k, index;
+  Eint i, j, k, index;
   Real efrac, x_eq;
   Real total, total_h, new_hii;
 
@@ -109,14 +109,14 @@ int grid::ElectronFractionEstimate(Real dt)
 	      - 0.5 * (BaryonField[Vel1Num][index]*BaryonField[Vel1Num][index]
 		       +BaryonField[Vel2Num][index]*BaryonField[Vel2Num][index]
 		       +BaryonField[Vel3Num][index]*BaryonField[Vel3Num][index]);
-	    pressure = max((Gamma - 1.0) * proper_d * pressure, tiny_number);
+	    pressure = enzo::max((Gamma - 1.0) * proper_d * pressure, tiny_number);
 	  }
 
 	  temperature = 0.25*(proper_hei + proper_heii + proper_heiii) 
 	    + proper_hi + proper_hii + proper_de;
 	  max_edotplus = (temperature * MAX_IONTEMP) 
 	    / ((Gamma - 1.0) * proper_d * TemperatureUnits);
-	  temperature = max(pressure*TemperatureUnits/temperature, MIN_TEMP);
+	  temperature = enzo::max(pressure*TemperatureUnits/temperature, MIN_TEMP);
 
 	  logtem = log(temperature);
 	  logtem0 = log(CoolData.TemperatureStart);
@@ -176,7 +176,7 @@ int grid::ElectronFractionEstimate(Real dt)
 
 	  edotplus = CoolData.ipiht * BaryonField[gammaNum][index] * rtunits
 	    * proper_hi / dom;
-	  edotplus = min(edotplus, max_edotplus);
+	  edotplus = enzo::min(edotplus, max_edotplus);
 
 	  edot += edotplus;
 

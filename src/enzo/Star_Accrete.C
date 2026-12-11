@@ -25,18 +25,18 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int Star::Accrete(void)
+Eint Star::Accrete(void)
 {
    if (this->CurrentGrid == NULL || 
       (this->naccretions == 0 && fabs(this->DeltaMass) < tiny_number))
     return SUCCESS;
   
 
-  int dim, i, n, count;
+  Eint dim, i, n, count;
   FLOAT time = CurrentGrid->Time;
   Real dt = CurrentGrid->dtFixed;
   Real this_dt = 0.0;

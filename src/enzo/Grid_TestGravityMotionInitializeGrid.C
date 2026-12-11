@@ -25,7 +25,7 @@
 #include "Grid.h"
  
  
-int grid::TestGravityMotionInitializeGrid(Real InitialVelocity)
+Eint grid::TestGravityMotionInitializeGrid(Real InitialVelocity)
 {
   /* Return if this doesn't concern us. */
  
@@ -34,7 +34,7 @@ int grid::TestGravityMotionInitializeGrid(Real InitialVelocity)
  
   /* declarations */
  
-  int dim, i, NumberOfNewParticles = 1;
+  Eint dim, i, NumberOfNewParticles = 1;
  
   /* Set particles. */
  

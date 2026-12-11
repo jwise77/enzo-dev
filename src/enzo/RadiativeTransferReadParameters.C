@@ -26,9 +26,9 @@ extern "C" {
 #include "global_data.h"
 #include "RadiationSource.h"
 
-int RadiativeTransferReadParameters(FILE *fptr)
+Eint RadiativeTransferReadParameters(FILE *fptr)
 {
-  int i;
+  Eint i;
 
   char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
@@ -89,7 +89,7 @@ int RadiativeTransferReadParameters(FILE *fptr)
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
 
-    int ret = 0;
+    Eint ret = 0;
 
     /* read parameters */
     

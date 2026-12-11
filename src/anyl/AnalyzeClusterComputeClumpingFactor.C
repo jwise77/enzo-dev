@@ -30,25 +30,25 @@
 
 /* function prototypes */
 
-void QuickSortAndDragFloat(Real List[], int left, int right, int NumberToDrag,
+void QuickSortAndDragFloat(Real List[], Eint left, Eint right, Eint NumberToDrag,
 			   Real *DragList[]);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 
 #define NUMBER_OF_BINS 18
 
 
-int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
+Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
 					TopGridData *MetaData,
-					int NumberOfGridPoints,
-					int NumberOfParticles,
+					Eint NumberOfGridPoints,
+					Eint NumberOfParticles,
 					FLOAT SphereCenter[], 
 					Real SphereRadius, char *Name)
 {
 
   /* Declarations */
 
-  int i, j, level;
+  Eint i, j, level;
   char ClumpingName[MAX_LINE_LENGTH];
   const Real pi = 3.14159;
 
@@ -65,7 +65,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   /* First, allocate space. */
 
   Real *ParticleRadius, *ParticleDensity, *ParticleVolume;
-  int TotalNumber = NumberOfGridPoints + NumberOfParticles;
+  Eint TotalNumber = NumberOfGridPoints + NumberOfParticles;
 
   ParticleRadius = new Real[TotalNumber];
   ParticleDensity = new Real[TotalNumber];
@@ -78,7 +78,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   /* Next, loop through hierarchy and collect particles & grid points. */
 
   LevelHierarchyEntry *Temp;
-  int ParticleCount = 0;
+  Eint ParticleCount = 0;
   if (debug) enzo::print("->computing special clumping factor\n");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     Temp = LevelArray[level];
@@ -130,7 +130,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
   Real BinDelta[NUMBER_OF_BINS], BinRadius[NUMBER_OF_BINS], 
         BinDensity[NUMBER_OF_BINS], BinDensity2[NUMBER_OF_BINS],
         BinVolume[NUMBER_OF_BINS];
-  int   BinNumber[NUMBER_OF_BINS];
+  Eint   BinNumber[NUMBER_OF_BINS];
   for (j = 0; j < NUMBER_OF_BINS; j++) {
     BinDelta[j] = pow(10.0, 4.3-Real(j)*0.2);
     BinNumber[j] = 0;
@@ -149,7 +149,7 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
     Volume = 4.0/3.0*pi*pow(ParticleRadius[i], 3);
     delta = Mass/Volume*MeanToCriticalDensityRatio;
     while (delta < BinDelta[j])
-      BinRadius[j++] = ParticleRadius[max(i-1, 0)];
+      BinRadius[j++] = ParticleRadius[enzo::max(i-1, 0)];
 
     /* if the particle is a gas paraticle (i.e. mass is positive), then
        collect information in this delta bin. */

@@ -25,9 +25,9 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-void grid::SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2)
+void grid::SetNewParticleIndex(Eint &NumberCount1, PINT &NumberCount2)
 {
-  int n, abstype;
+  Eint n, abstype;
   for (n = 0; n < NumberOfParticles; n++) 
     if (ParticleNumber[n] == INT_UNDEFINED) {
       abstype = ABS(ParticleType[n]);
@@ -48,7 +48,7 @@ void grid::SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2)
 void grid::SetNewActiveParticleIndex(PINT &next_id)
 {
 
-  int n;
+  Eint n;
 
   for (n = 0; n < NumberOfActiveParticles; n++)
     if (ActiveParticles[n]->Identifier == INT_UNDEFINED) {

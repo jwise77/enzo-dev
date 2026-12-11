@@ -16,7 +16,7 @@ struct SuperSourceEntry {
   SuperSourceEntry *ParentSource;
   SuperSourceEntry *ChildSource[MAX_LEAF]; // MAX_LEAF=2 :: binary tree
   FLOAT Position[MAX_DIMENSION];
-  int LeafID;
+  Eint LeafID;
   Real ClusteringRadius;
   // Used for computing the Lyman-Werner radiation with the tree.
   Real LWLuminosity;
@@ -26,9 +26,9 @@ struct RadiationSourceEntry  {
   RadiationSourceEntry *NextSource; // Next Link
   RadiationSourceEntry *PreviousSource; // Previous Link
   SuperSourceEntry *SuperSource;  // Associated super source
-  int   GridID;                   // Associated grid ID
-  int   GridLevel;                // Associated grid level
-  int   Type;                     // Type allows for beaming etc.      
+  Eint   GridID;                   // Associated grid ID
+  Eint   GridLevel;                // Associated grid level
+  Eint   Type;                     // Type allows for beaming etc.      
   Real Luminosity;               // Bolometric photon number luminosity
 				  // in [#/s] * TimeUnits/LengthUnits^3
   Real LWLuminosity;             // Lyman-Werner photon number luminosity 
@@ -36,7 +36,7 @@ struct RadiationSourceEntry  {
   Real CreationTime;             // When Source is formed in code units
   Real LifeTime;                 // LifeTime of source in code units
   Real RampTime;                 // Time for the source to reach full luminosity
-  int   EnergyBins;
+  Eint   EnergyBins;
   Real *Energy;                  // Energy bins
   Real *SED;                     // fractional Spectral energy distribution
   FLOAT *Position;                // Position of source

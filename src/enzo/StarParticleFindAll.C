@@ -34,7 +34,7 @@
 #include "CommunicationUtilities.h"
 
 #ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_STAR;
 #endif
 
@@ -42,21 +42,21 @@ static MPI_Datatype MPI_STAR;
    this memory fragmentation */
 
 StarBuffer *recvBuffer = NULL, *sendBuffer = NULL;
-int recvBufferSize = 0, sendBufferSize = 0;
+Eint recvBufferSize = 0, sendBufferSize = 0;
 
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 void DeleteStarList(Star * &Node);
-Star* StarBufferToList(StarBuffer *buffer, int n);
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Star* StarBufferToList(StarBuffer *buffer, Eint n);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
 
-int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
+Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 {
 
-  int level, GridNum, TotalNumberOfStars, LocalNumberOfStars;
+  Eint level, GridNum, TotalNumberOfStars, LocalNumberOfStars;
   Star *LocalStars = NULL, *GridStars = NULL, *cstar = NULL;
   HierarchyEntry **Grids;
-  int NumberOfGrids, *NumberOfStarsInGrids;
+  Eint NumberOfGrids, *NumberOfStarsInGrids;
 
   minStarLifetime = 1e20;
   TotalNumberOfStars = 0;
@@ -68,7 +68,7 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
 
     NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-    NumberOfStarsInGrids = new int[NumberOfGrids];
+    NumberOfStarsInGrids = new Eint[NumberOfGrids];
 
     for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
 
@@ -119,7 +119,7 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
   if (NumberOfProcessors > 1) {
 
 #ifdef USE_MPI
-    int i;
+    Eint i;
     if (FirstTimeCalled) {
       MPI_Type_contiguous(sizeof(StarBuffer), MPI_BYTE, &MPI_STAR);
       MPI_Type_commit(&MPI_STAR);
@@ -201,7 +201,7 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 
       /* Re-assign CurrentGrid pointers to local particles */
 
-      int i0, i1;
+      Eint i0, i1;
       cstar = AllStars;
       Star *lstar = LocalStars;
       for (i = 0; i < TotalNumberOfStars; i++) {
@@ -238,7 +238,7 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
   
   for (cstar = AllStars; cstar; cstar = cstar->NextStar)
     if (cstar->ReturnMass() > 1e-9)
-      minStarLifetime = min(minStarLifetime, cstar->ReturnLifetime());
+      minStarLifetime = enzo::min(minStarLifetime, cstar->ReturnLifetime());
 
   /* Store in global variable */
   

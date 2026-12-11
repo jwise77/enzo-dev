@@ -42,24 +42,24 @@
 
 /* function prototypes */
 
-int ReadMetalCoolingRatios(char *filename);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-int  DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
-int  CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData, 
-			 LevelHierarchyEntry *LevelArray[], int level);
-int  CopyOverlappingParticleMassFields(grid* CurrentGrid, 
+Eint ReadMetalCoolingRatios(char *filename);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+Eint  DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
+Eint  CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData, 
+			 LevelHierarchyEntry *LevelArray[], Eint level);
+Eint  CopyOverlappingParticleMassFields(grid* CurrentGrid, 
 				      TopGridData *MetaData, 
 				      LevelHierarchyEntry *LevelArray[], 
-				      int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+				      Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 #ifdef USE_MPI
-int CommunicationReduceValues(Real *values, int number, MPI_Op ReduceOp);
+Eint CommunicationReduceValues(Real *values, Eint number, MPI_Op ReduceOp);
 #endif /* USE_MPI */
 #ifdef TRANSFER
-int RadiativeTransferInitialize(char *ParameterFile, 
+Eint RadiativeTransferInitialize(char *ParameterFile, 
 				HierarchyEntry &TopGrid, 
 				TopGridData &MetaData,
 				ExternalBoundary &Exterior, 
@@ -70,13 +70,13 @@ int RadiativeTransferInitialize(char *ParameterFile,
 #define NUMBER_OF_PROJECTED_FIELDS 28
 
 
-int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
+Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 		    TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
-		    int ProjectStartTemp[], int ProjectEndTemp[], 
+		    Eint ProjectStartTemp[], Eint ProjectEndTemp[], 
 		    FLOAT ProjectStartCoordinate[],
-		    FLOAT ProjectEndCoordinate[], int ProjectLevel,
-		    int ProjectionDimension, const char *ProjectionFileName,
-		    int ProjectionSmooth, 
+		    FLOAT ProjectEndCoordinate[], Eint ProjectLevel,
+		    Eint ProjectionDimension, const char *ProjectionFileName,
+		    Eint ProjectionSmooth, 
 #ifdef TRANSFER
 		    ImplicitProblemABC *ImplicitSolver,
 #endif
@@ -85,9 +85,9 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
   /* Declarations */
 
-  int i, j, dim, field, level, size = 1;
-  int NumberOfProjectedFields = NUMBER_OF_PROJECTED_FIELDS;
-  int ProjectDim[MAX_DIMENSION];
+  Eint i, j, dim, field, level, size = 1;
+  Eint NumberOfProjectedFields = NUMBER_OF_PROJECTED_FIELDS;
+  Eint ProjectDim[MAX_DIMENSION];
   Real **ProjectedField, TempCellWidth;
   double total_lum;
   FLOAT ProjectLeft[MAX_DIMENSION], ProjectRight[MAX_DIMENSION];
@@ -174,8 +174,8 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
      emission) tables exist */
 
   FILE *fptr;
-  const int NumberOfMetalLines = 11;
-  int MetalLinesUseLookupTable = FALSE;
+  const Eint NumberOfMetalLines = 11;
+  Eint MetalLinesUseLookupTable = FALSE;
   char MetalLinesFilename[MAX_LINE_LENGTH] = "metal_cool_ratios.dat";
   if ((fptr = fopen(MetalLinesFilename, "r")) != NULL) {
     NumberOfProjectedFields += NumberOfMetalLines;
@@ -332,10 +332,10 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
     /* Write HDF5 attributes for simulation parameters */
 
-    int h5_floattype = (sizeof(Real) == 4) ? HDF5_R4 : HDF5_R8;
-    int h5_inttype = (sizeof(int) == 4) ? HDF5_I4 : HDF5_I8;
+    Eint h5_floattype = (sizeof(Real) == 4) ? HDF5_R4 : HDF5_R8;
+    Eint h5_inttype = (sizeof(Eint) == 4) ? HDF5_I4 : HDF5_I8;
 
-    int err = 0;
+    Eint err = 0;
     Real FieldOfView = (ProjectRight[0] - ProjectLeft[0]) * ComovingBoxSize /
       (1.0 + CurrentRedshift) / HubbleConstantNow;
     Real floatZ = (Real) CurrentRedshift;
@@ -349,7 +349,7 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
     /* Write projected planes to HDF file. */
 
     Real *density_squared = new Real[size];
-    int RhoWeighted, Rho2Weighted, LuminosityField, SubmmField;
+    Eint RhoWeighted, Rho2Weighted, LuminosityField, SubmmField;
     const char *FieldName, *Units;
 
     for (i = 0; i < size; i++)

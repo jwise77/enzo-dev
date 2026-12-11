@@ -28,10 +28,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::CopyBaryonFieldToOldBaryonField()
+Eint grid::CopyBaryonFieldToOldBaryonField()
 {
 
-  int i, field;
+  Eint i, field;
  
   /* update the old baryon field time */
  
@@ -46,9 +46,9 @@ int grid::CopyBaryonFieldToOldBaryonField()
 
   /* compute the field size */
  
-  int size = 1;
+  Eint size = 1;
 
-  for (int dim = 0; dim < GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 

@@ -32,8 +32,8 @@
 #include "CosmologyParameters.h"
 
 // Function prototypes
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits (Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
@@ -42,7 +42,7 @@ static Real minmod(Real var1, Real var2);  /* minmod limiter */
 static Real mcd(Real var1, Real var2);     /* monotonized central diff. limiter */
 
 // Member functions
-int grid::ComputeHeat (Real dedt[]) {
+Eint grid::ComputeHeat (Real dedt[]) {
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -53,7 +53,7 @@ int grid::ComputeHeat (Real dedt[]) {
   this->DebugCheck("ComputeHeat");
 
   // Some locals
-  int DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
   Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
   Real VelocityUnits = 1.0, TimeUnits = 1.0, aUnits = 1.0;
   FLOAT a = 1.0, dadt;
@@ -62,10 +62,10 @@ int grid::ComputeHeat (Real dedt[]) {
   double kappa_star = 6.0e-7;
   Real Bx_face, By_face, Bz_face, Bxhat, Byhat, Bzhat, Bmag;
   Real dTx, dTy, dTz;
-  int x_offset=0, y_offset=0, z_offset=0;
+  Eint x_offset=0, y_offset=0, z_offset=0;
 
-  int size = 1, grid_index, right_side_index;
-  for (int dim = 0; dim < GridRank; dim++) {
+  Eint size = 1, grid_index, right_side_index;
+  for (Eint dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 
@@ -95,7 +95,7 @@ int grid::ComputeHeat (Real dedt[]) {
   } // if(AnisotropicConduction)
 
   // Zero-out the de/dt array
-  for (int i=0; i<size; i++) 
+  for (Eint i=0; i<size; i++) 
     dedt[i] = 0.0;
   
   // Get system of units
@@ -148,10 +148,10 @@ int grid::ComputeHeat (Real dedt[]) {
 
   /* When computing heat, loop over the whole grid, EXCEPT for the
      first and last cells.*/
-  int GridStart[] = {0, 0, 0}, 
+  Eint GridStart[] = {0, 0, 0}, 
     GridEnd[] = {0, 0, 0};
 
-  for (int dim = 0; dim<GridRank; dim++) {
+  for (Eint dim = 0; dim<GridRank; dim++) {
     GridStart[dim] = 0;
     GridEnd[dim] = GridDimension[dim]-1;
   }
@@ -170,10 +170,10 @@ int grid::ComputeHeat (Real dedt[]) {
      GridRank=2,3 (y and z) are not commented very much.  Read the x
      loop to understand what's going on. */
   if (GridRank>0) {
-    for (int k = GridStart[2]+z_offset; k <= GridEnd[2]-z_offset; k++) {
-      for (int j = GridStart[1]+y_offset; j <= GridEnd[1]-y_offset; j++) {
+    for (Eint k = GridStart[2]+z_offset; k <= GridEnd[2]-z_offset; k++) {
+      for (Eint j = GridStart[1]+y_offset; j <= GridEnd[1]-y_offset; j++) {
 	r = cfzero;
-	for (int i = GridStart[0]+x_offset; i <= GridEnd[0]-x_offset; i++) {
+	for (Eint i = GridStart[0]+x_offset; i <= GridEnd[0]-x_offset; i++) {
 	  l = r;  // left face of this cell is the right face of the previous cell.
 	  r = cfzero;  // zero out right face: we're going to set this later.
 
@@ -261,10 +261,10 @@ int grid::ComputeHeat (Real dedt[]) {
 
 
   if (GridRank>1) {
-    for (int i = GridStart[0]+x_offset; i <= GridEnd[0]-x_offset; i++) {
-      for (int k = GridStart[2]+z_offset; k <= GridEnd[2]-z_offset; k++) {
+    for (Eint i = GridStart[0]+x_offset; i <= GridEnd[0]-x_offset; i++) {
+      for (Eint k = GridStart[2]+z_offset; k <= GridEnd[2]-z_offset; k++) {
 	r = cfzero;
-	for (int j = GridStart[1]+y_offset; j <= GridEnd[1]-y_offset; j++) {
+	for (Eint j = GridStart[1]+y_offset; j <= GridEnd[1]-y_offset; j++) {
 	  l = r;
 	  r = cfzero;
 
@@ -322,10 +322,10 @@ int grid::ComputeHeat (Real dedt[]) {
   
 
   if (GridRank>2) {
-    for (int j = GridStart[1]+y_offset; j <= GridEnd[1]-y_offset; j++) {
-      for (int i = GridStart[0]+x_offset; i <= GridEnd[0]-x_offset; i++) {
+    for (Eint j = GridStart[1]+y_offset; j <= GridEnd[1]-y_offset; j++) {
+      for (Eint i = GridStart[0]+x_offset; i <= GridEnd[0]-x_offset; i++) {
 	r = cfzero;
-	for (int k = GridStart[2]+z_offset; k <= GridEnd[2]-z_offset; k++) {
+	for (Eint k = GridStart[2]+z_offset; k <= GridEnd[2]-z_offset; k++) {
 	  l = r;
 	  r = cfzero;
 
@@ -380,7 +380,7 @@ int grid::ComputeHeat (Real dedt[]) {
 
   // sweep through once and multiply everything by constants 
   // (units and factor of 1/dx^2)
-  for (int i=0; i<size; i++) 
+  for (Eint i=0; i<size; i++) 
     dedt[i] *= units/(dx*dx);
 
   // cleanup and return

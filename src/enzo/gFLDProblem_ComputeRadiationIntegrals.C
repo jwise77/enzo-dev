@@ -63,7 +63,7 @@
  
  
 
-int gFLDProblem::ComputeRadiationIntegrals()
+Eint gFLDProblem::ComputeRadiationIntegrals()
 {
 
   if (debug)  enzo::print("Entering gFLDProblem::ComputeRadiationIntegrals\n");
@@ -131,11 +131,11 @@ int gFLDProblem::ComputeRadiationIntegrals()
     ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
   
   //   iterate over intervals
-  for (int i=1; i<1e9; i++) {
+  for (Eint i=1; i<1e9; i++) {
 
     //      set quadrature points in interval
     xl = xr;  // cannot start at 0, so shift over a bit
-    xr = min(xl+FreqH,Ulimit);
+    xr = enzo::min(xl+FreqH,Ulimit);
     xm = 0.5*(xl+xr);
 
     //      copy left subinterval function value, location, etc
@@ -196,11 +196,11 @@ int gFLDProblem::ComputeRadiationIntegrals()
     ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
   
   //   iterate over intervals
-  for (int i=1; i<1e9; i++) {
+  for (Eint i=1; i<1e9; i++) {
 
     //      set quadrature points in interval
     xl = xr;  // cannot start at 0, so shift over a bit
-    xr = min(xl+FreqH,Ulimit);
+    xr = enzo::min(xl+FreqH,Ulimit);
     xm = 0.5*(xl+xr);
 
     //      copy left subinterval function value, location, etc
@@ -255,11 +255,11 @@ int gFLDProblem::ComputeRadiationIntegrals()
     ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
   
   //   iterate over intervals
-  for (int i=1; i<1e9; i++) {
+  for (Eint i=1; i<1e9; i++) {
 
     //      set quadrature points in interval
     xl = xr;  // cannot start at 0, so shift over a bit
-    xr = min(xl+FreqH,Ulimit);
+    xr = enzo::min(xl+FreqH,Ulimit);
     xm = 0.5*(xl+xr);
 
     //      copy left subinterval function value, location, etc

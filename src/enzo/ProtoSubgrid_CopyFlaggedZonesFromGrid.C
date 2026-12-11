@@ -20,18 +20,18 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-extern "C" void FORTRAN_NAME(copy3dint)(int *source, int *dest,
-                                   int *sdim1, int *sdim2, int *sdim3,
-                                   int *ddim1, int *ddim2, int *ddim3,
-                                   int *sstart1, int *sstart2, int *sstart3,
-                                   int *dstart1, int *dstart2, int *dststart3);
+extern "C" void FORTRAN_NAME(copy3dint)(Eint *source, Eint *dest,
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
+                                   Eint *dstart1, Eint *dstart2, Eint *dststart3);
  
  
-int ProtoSubgrid::CopyFlaggedZonesFromGrid(grid *Grid)
+Eint ProtoSubgrid::CopyFlaggedZonesFromGrid(grid *Grid)
 {
   /* Initialize. */
  
-  int dim, Zero[MAX_DIMENSION];
+  Eint dim, Zero[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     Zero[dim] = 0;
  
@@ -45,7 +45,7 @@ int ProtoSubgrid::CopyFlaggedZonesFromGrid(grid *Grid)
  
   GridRank = Grid->GridRank;
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     GridLeftEdge[dim]  = Grid->GridLeftEdge[dim];
     GridRightEdge[dim] = Grid->GridRightEdge[dim];
@@ -57,7 +57,7 @@ int ProtoSubgrid::CopyFlaggedZonesFromGrid(grid *Grid)
  
   /* Allocate and copy GridFlaggingField. */
  
-  GridFlaggingField = new int[size];
+  GridFlaggingField = new Eint[size];
  
   FORTRAN_NAME(copy3dint)(Grid->FlaggingField, GridFlaggingField,
 			   Grid->GridDimension, Grid->GridDimension+1,

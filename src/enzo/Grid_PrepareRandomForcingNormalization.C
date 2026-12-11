@@ -24,7 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::PrepareRandomForcingNormalization(Real * GlobVal, int GlobNum)
+Eint grid::PrepareRandomForcingNormalization(Real * GlobVal, Eint GlobNum)
 {
  
   /* Return if this doesn't concern us. */
@@ -34,7 +34,7 @@ int grid::PrepareRandomForcingNormalization(Real * GlobVal, int GlobNum)
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("GPRFN: Error in IdentifyPhysicalQuantities.\n");
@@ -42,7 +42,7 @@ int grid::PrepareRandomForcingNormalization(Real * GlobVal, int GlobNum)
  
   /* Allocate field and compute temperature (it is actually c^2) */
  
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -58,18 +58,18 @@ int grid::PrepareRandomForcingNormalization(Real * GlobVal, int GlobNum)
      (mass and volume weighted) for the level 0 grid(s) (only!!).
      Also note: temperature is actually c^2. */
  
-  for (int num = 0; num < GlobNum; num++)
+  for (Eint num = 0; num < GlobNum; num++)
     GlobVal[num] = 0.0;
  
   GlobVal[7] = huge_number; // will be used for min density
  
-  int i, j, k, index;
+  Eint i, j, k, index;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
 	index = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
 	for (dim = 0; dim < GridRank; dim++) {
-	  int vel = Vel1Num + dim;
+	  Eint vel = Vel1Num + dim;
 	  GlobVal[0] += BaryonField[vel][index]*
 		        RandomForcingField[dim][index]*
 	                BaryonField[DensNum][index];
@@ -91,8 +91,8 @@ int grid::PrepareRandomForcingNormalization(Real * GlobVal, int GlobNum)
 	}
 	GlobVal[6] += BaryonField[DensNum][index]*
 	  BaryonField[DensNum][index];
-	GlobVal[7]  = min(GlobVal[7], BaryonField[DensNum][index]);
-	GlobVal[8]  = max(GlobVal[8], BaryonField[DensNum][index]);
+	GlobVal[7]  = enzo::min(GlobVal[7], BaryonField[DensNum][index]);
+	GlobVal[8]  = enzo::max(GlobVal[8], BaryonField[DensNum][index]);
       }
  
   /* clean up. */

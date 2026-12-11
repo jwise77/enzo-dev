@@ -23,19 +23,19 @@
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 
-int grid::RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dPIR, int cellindex, 
+Eint grid::RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dPIR, Eint cellindex, 
 			      Real tau, FLOAT photonrate, 
 			      FLOAT *excessrate, Real geo_correction,
-			      int kphHMNum, int gammaNum)
+			      Eint kphHMNum, Eint gammaNum)
 {
 
   // at most use all photons for photo-ionizations
   if (tau > 2.e1) //Completely Optically Thick
     dPIR = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
   else if (tau > 1.e-4) //Exponential decline in photons
-    dPIR = min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
+    dPIR = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else //Optically thin case
-    dPIR = min((*PP)->Photons*tau, (*PP)->Photons);
+    dPIR = enzo::min((*PP)->Photons*tau, (*PP)->Photons);
   
   //dPIR is the number of absorptions
   dPIR = dPIR * geo_correction;

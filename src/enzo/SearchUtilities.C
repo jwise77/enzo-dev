@@ -20,10 +20,10 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-int search_lower_bound(int *arr, int value, int low, int high, 
-		       int total)
+Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, 
+		       Eint total)
 {
-  int mid, width;
+  Eint mid, width;
   if (high < low)
     ENZO_VFAIL("high ({}) < low ({}) when searching for lower bound.", high, low);
   width = high-low;
@@ -50,10 +50,10 @@ int search_lower_bound(int *arr, int value, int low, int high,
 
 /* float version */
 
-int search_lower_bound(Real *arr, Real value, int low, int high, 
-		       int total)
+Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, 
+		       Eint total)
 {
-  int mid, width;
+  Eint mid, width;
   if (high < low)
     ENZO_VFAIL("high ({}) < low ({}) when searching for lower bound.", high, low);
   width = high-low;

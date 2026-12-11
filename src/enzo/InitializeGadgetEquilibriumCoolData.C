@@ -35,13 +35,13 @@
 #include "Gadget.h"
 
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 void GadgetInitCoolMemory(void);
 void GadgetMakeCoolingTable(void);
 void GadgetReadIonizeParams(const char *fname);
 void GadgetIonizeParamsTable(Real redshift);
 
-int InitializeGadgetEquilibriumCoolData(FLOAT Time)
+Eint InitializeGadgetEquilibriumCoolData(FLOAT Time)
 {
 
   if(debug) enzo::print(stderr, "in InitializeGadgetEquilibriumCoolData\n");

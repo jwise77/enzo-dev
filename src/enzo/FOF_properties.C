@@ -12,16 +12,16 @@
 
 /************************************************************************/
 
-void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup,
+void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
 		    Real *pcm, 
 		    Real *pcmv, Real *pmtot, Real *pmstars, Real *pmvir,
 		    Real *prvir, Real *pL, Real *pvrms, Real *pspin)
 {
-  int i, k, dim, irvir;
+  Eint i, k, dim, irvir;
   double s[3], sv[3], L[3], delx[3], delv[3], vrms, spin, mvir, rvir, del;
   double mtot, mtot0, mstars, menc, rho, factor, rho178, r3, e2;
   Real *radius;
-  int *pindex;
+  Eint *pindex;
   
   vrms = 0;
   for (i = 0; i < 3; i++) {
@@ -61,13 +61,13 @@ void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup,
   }
 
   mtot0 = mtot;
-  pindex = new int[len];
+  pindex = new Eint[len];
   radius = new Real[len];
 
   /* Search for iterative center of mass, decreasing sphere radius by
      5% in each step */
 
-  int ninside = len;
+  Eint ninside = len;
   Real rmax;
   bool first = true;
   while (ninside > 2) {
@@ -142,12 +142,12 @@ void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup,
     for (i = len-1; i >= 0; i--) {
       menc -= p[pindex[i]].Mass;
       r3 = radius[pindex[i]] * radius[pindex[i]] * radius[pindex[i]];
-      rho = factor * menc / max(r3, tiny_number);
+      rho = factor * menc / enzo::max(r3, tiny_number);
       if (rho > rho178) 
 	break;
     }
 
-    irvir = max(i, 0);
+    irvir = enzo::max(i, 0);
     rvir = radius[pindex[irvir]] * D.Time;  // comoving -> proper
     mvir = menc + p[pindex[irvir]].Mass;  // Add the last particle removed
 

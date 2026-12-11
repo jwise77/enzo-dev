@@ -29,12 +29,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::FlagCellsToBeRefinedBySlope()
+Eint grid::FlagCellsToBeRefinedBySlope()
 {
   /* declarations */
  
-  int i, j, k, index, dim;
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint i, j, k, index, dim;
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
  
   /* Return if this grid is not on this processor. */
  
@@ -65,7 +65,7 @@ int grid::FlagCellsToBeRefinedBySlope()
  
   /* compute size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -75,12 +75,12 @@ int grid::FlagCellsToBeRefinedBySlope()
  
   /* loop over active dimensions */
  
-  int Offset = 1;
+  Eint Offset = 1;
  
   /* some problems do not need to check all the fields, in particular
      the velocity components */
  
-  int NumberOfFields = NumberOfBaryonFields;
+  Eint NumberOfFields = NumberOfBaryonFields;
 
   // Override NumberOfFields for some specific problems:
 
@@ -92,7 +92,7 @@ int grid::FlagCellsToBeRefinedBySlope()
   for (dim = 0; dim < GridRank; dim++)
     if (GridDimension[dim] > 1) {
  
-      for (int field = 0; field < NumberOfFields; field++) {
+      for (Eint field = 0; field < NumberOfFields; field++) {
  
 
 	bool doField=false; Real MinimumSlopeForRefinementThis;
@@ -100,7 +100,7 @@ int grid::FlagCellsToBeRefinedBySlope()
 	  MinimumSlopeForRefinementThis=MinimumSlopeForRefinement[0];
 	  doField=true;}
 	else{
-	  for (int g=0; g<MAX_FLAGGING_METHODS; g++){
+	  for (Eint g=0; g<MAX_FLAGGING_METHODS; g++){
 	     if (SlopeFlaggingFields[g]==FieldType[field]){
 	       MinimumSlopeForRefinementThis=MinimumSlopeForRefinement[g];
 	       doField=true;
@@ -128,7 +128,7 @@ int grid::FlagCellsToBeRefinedBySlope()
 	      *(TempBuffer + index) = 0.5*fabs(
 		     (*(BaryonField[field] + index + Offset) -
 		      *(BaryonField[field] + index - Offset)  ) /
-		  max(fabs(*(BaryonField[field] + index) ), tiny_number));
+		  enzo::max(fabs(*(BaryonField[field] + index) ), tiny_number));
 	    }
 	
 	/* flag field based on slope */
@@ -150,7 +150,7 @@ int grid::FlagCellsToBeRefinedBySlope()
  
   /* Count number of flagged Cells. */
  
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;

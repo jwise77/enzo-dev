@@ -27,7 +27,7 @@
 void grid::DeleteAllFields()
 {
  
-  int i;
+  Eint i;
  
   this->DeleteParticles();
  

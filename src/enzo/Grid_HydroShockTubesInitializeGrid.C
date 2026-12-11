@@ -11,11 +11,11 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 
-int grid::HydroShockTubesInitializeGrid(Real x0, 
+Eint grid::HydroShockTubesInitializeGrid(Real x0, 
 					Real rhol, Real rhor,
 					Real vxl,  Real vxr,
 					Real vyl,  Real vyr,
@@ -24,15 +24,15 @@ int grid::HydroShockTubesInitializeGrid(Real x0,
 					)
 {  
 
-  int DensNum = -1;
-  int Vel1Num = -1;
-  int Vel2Num = -1;
-  int Vel3Num = -1;
-  int TENum = -1;
-  int IENum = -1;
-  int MachNum = -1;
-  int PSTempNum = -1;
-  int PSDenNum = -1;
+  Eint DensNum = -1;
+  Eint Vel1Num = -1;
+  Eint Vel2Num = -1;
+  Eint Vel3Num = -1;
+  Eint TENum = -1;
+  Eint IENum = -1;
+  Eint MachNum = -1;
+  Eint PSTempNum = -1;
+  Eint PSDenNum = -1;
 
   NumberOfBaryonFields = 0;
   FieldType[DensNum = NumberOfBaryonFields++] = Density;
@@ -62,7 +62,7 @@ int grid::HydroShockTubesInitializeGrid(Real x0,
   }
 
 
-  int index, dim;
+  Eint index, dim;
   for (dim = 0; dim < GridRank; dim++)
 
   this->AllocateGrids();
@@ -77,9 +77,9 @@ int grid::HydroShockTubesInitializeGrid(Real x0,
   etotr = pr / ((Gamma-1.0)*rhor) + 0.5*v2;
 
   FLOAT x;
-  int i;
-  for (int k = 0; k < GridDimension[2]; k++) {
-  for (int j = 0; j < GridDimension[1]; j++) {
+  Eint i;
+  for (Eint k = 0; k < GridDimension[2]; k++) {
+  for (Eint j = 0; j < GridDimension[1]; j++) {
   for (i = 0; i < GridDimension[0]; i++) {
 
     x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
@@ -131,7 +131,7 @@ int grid::HydroShockTubesInitializeGrid(Real x0,
 
 /* Version to specify three regions */
 
-int grid::HydroShockTubesInitializeGrid(Real x0, Real x1,
+Eint grid::HydroShockTubesInitializeGrid(Real x0, Real x1,
 					Real rhol, Real rhor, Real rhoc,
 					Real vxl,  Real vxr, Real vxc,
 					Real vyl,  Real vyr, Real vyc,
@@ -140,15 +140,15 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real x1,
 					)
 {  
 
-  int DensNum = -1;
-  int Vel1Num = -1;
-  int Vel2Num = -1;
-  int Vel3Num = -1;
-  int TENum = -1;
-  int IENum = -1;
-  int MachNum = -1;
-  int PSTempNum = -1;
-  int PSDenNum = -1;
+  Eint DensNum = -1;
+  Eint Vel1Num = -1;
+  Eint Vel2Num = -1;
+  Eint Vel3Num = -1;
+  Eint TENum = -1;
+  Eint IENum = -1;
+  Eint MachNum = -1;
+  Eint PSTempNum = -1;
+  Eint PSDenNum = -1;
 
   NumberOfBaryonFields = 0;
   FieldType[DensNum = NumberOfBaryonFields++] = Density;
@@ -177,7 +177,7 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real x1,
   }
 
 
-  int dim, index;
+  Eint dim, index;
   for (dim = 0; dim < GridRank; dim++)
 
   this->AllocateGrids();
@@ -194,9 +194,9 @@ int grid::HydroShockTubesInitializeGrid(Real x0, Real x1,
   etotc = pc / ((Gamma-1.0)*rhoc) + 0.5*v2;
 
   FLOAT x;
-  int i;
-  for (int k = 0; k < GridDimension[2]; k++) {
-  for (int j = 0; j < GridDimension[1]; j++) {
+  Eint i;
+  for (Eint k = 0; k < GridDimension[2]; k++) {
+  for (Eint j = 0; j < GridDimension[1]; j++) {
   for (i = 0; i < GridDimension[0]; i++) {
 
     x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];

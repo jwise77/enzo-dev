@@ -34,7 +34,7 @@ void grid::ClearParticleMassFlaggingField()
  
   /* compute size and allocate */
  
-  int i, dim, size = 1;
+  Eint i, dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  

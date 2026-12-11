@@ -105,12 +105,12 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot,
     for (i = len-1; i >= 0; i--) {
       menc -= p[pindex[i]].Mass;
       r3 = radius[pindex[i]] * radius[pindex[i]] * radius[pindex[i]];
-      rho = factor * menc / max(r3, 1e-20);
+      rho = factor * menc / enzo::max(r3, 1e-20);
       if (rho > rho200) 
 	break;
     }
 
-    irvir = max(i, 0);
+    irvir = enzo::max(i, 0);
     rvir = radius[pindex[irvir]] * Time;  // comoving -> proper
     mvir = menc + p[pindex[irvir]].Mass;  // Add the last particle removed
 

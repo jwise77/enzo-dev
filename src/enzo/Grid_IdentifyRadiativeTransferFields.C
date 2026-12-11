@@ -25,14 +25,14 @@
 
 /* function prototypes */
 
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
-int grid::IdentifyRadiativeTransferFields(int &kphHINum, int &gammaNum,
-					  int &kphHeINum, 
-					  int &kphHeIINum,
-					  int &kdissH2INum,
-					  int &kphHMNum,
-					  int &kdissH2IINum) 
+Eint grid::IdentifyRadiativeTransferFields(Eint &kphHINum, Eint &gammaNum,
+					  Eint &kphHeINum, 
+					  Eint &kphHeIINum,
+					  Eint &kdissH2INum,
+					  Eint &kphHMNum,
+					  Eint &kdissH2IINum) 
 {
   
   kphHINum = gammaNum = kphHeINum = kphHeIINum = kdissH2INum = kphHMNum = kdissH2IINum = 0;

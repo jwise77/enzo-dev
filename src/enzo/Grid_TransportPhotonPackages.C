@@ -35,18 +35,18 @@
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
 PhotonPackageEntry *PopPhoton(PhotonPackageEntry * &Node);
 PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
-int FindField(int field, int farray[], int numfields);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::TransportPhotonPackages(int level, int finest_level, 
+Eint grid::TransportPhotonPackages(Eint level, Eint finest_level, 
 				  ListOfPhotonsToMove **PhotonsToMove, 
-				  int GridNum, grid **Grids0, int nGrids0, 
+				  Eint GridNum, grid **Grids0, Eint nGrids0, 
 				  grid *ParentGrid, grid *CurrentGrid)
 {
 
-  int i, dim, count;
+  Eint i, dim, count;
   grid *MoveToGrid;
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -122,7 +122,7 @@ int grid::TransportPhotonPackages(int level, int finest_level,
   
   const double alphaB = 2.6e-13;
   Real MinimumPhotonFlux, RecombinationTime;
-  int gmethod = INT_UNDEFINED;
+  Eint gmethod = INT_UNDEFINED;
   for (i = 0; i < MAX_FLAGGING_METHODS; i++)
     if (CellFlaggingMethod[i] == 2) gmethod = i;
   if (gmethod == INT_UNDEFINED)
@@ -144,13 +144,13 @@ int grid::TransportPhotonPackages(int level, int finest_level,
   FPP = this->FinishedPhotonPackages;
   PausedPP = this->PausedPhotonPackages;
   
-  int dcount = 0;
-  int tcount = 0;
-  int pcount = 0;
-  int trcount = 0;
-  int AdvancePhotonPointer;
-  int DeleteMe, DeltaLevel, PauseMe;
-  int prev_type = -1;
+  Eint dcount = 0;
+  Eint tcount = 0;
+  Eint pcount = 0;
+  Eint trcount = 0;
+  Eint AdvancePhotonPointer;
+  Eint DeleteMe, DeltaLevel, PauseMe;
+  Eint prev_type = -1;
   Real LightCrossingTime = RadiativeTransferRayMaximumLength * (VelocityUnits) /
     (clight * RadiativeTransferPropagationSpeedFraction); 
   FLOAT EndTime;

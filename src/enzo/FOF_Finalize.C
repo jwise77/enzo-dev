@@ -38,17 +38,17 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids,
-				   int TopGridDims[]);
-int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
-				  int level, bool ParticlesAreLocal, 
+Eint CommunicationTransferParticles(grid *GridPointer[], Eint NumberOfGrids,
+				   Eint TopGridDims[]);
+Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
+				  Eint level, bool ParticlesAreLocal, 
 				  bool SyncNumberOfParticles, 
-				  bool MoveStars, int CollectMode);
-int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
-				       int NumberOfGrids);
+				  bool MoveStars, Eint CollectMode);
+Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
+				       Eint NumberOfGrids);
 
 /* 
    Move all particles on this processor (slab) to the first root grid
@@ -57,7 +57,7 @@ int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
 */
 
 void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], 
-		  TopGridData *MetaData, int FOFOnly)
+		  TopGridData *MetaData, Eint FOFOnly)
 {
 
   /* Get enzo units */
@@ -72,13 +72,13 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[],
   // Sometimes MassUnits is infinite (in cgs) when using single
   // precision, so calculate it in double precision.
 
-  int TopGridDims3 = MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * 
+  Eint TopGridDims3 = MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * 
     MetaData->TopGridDims[2];
 
   MassUnits = (double) DensityUnits * pow(LengthUnits, 3.0) /
     TopGridDims3;
 
-  int dummy, Zero = 0;
+  Eint dummy, Zero = 0;
   LevelHierarchyEntry *Temp;
 
   for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
@@ -100,7 +100,7 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[],
   /* Move the particles into their correct grids.  Just like
      RebuildHierarchy. */
 
-  int level, n, ngrids = 0;
+  Eint level, n, ngrids = 0;
   grid *GridPointer[MAX_NUMBER_OF_TASKS];
 
   for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)

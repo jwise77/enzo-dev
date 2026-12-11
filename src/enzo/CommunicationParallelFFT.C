@@ -27,22 +27,22 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
  
-int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions,
-			   region *ToRegion, int NumberOfToRegions,
-			   int TransposeOrder);
-int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[],
-			 int Dimension[], int direction, int type);
+Eint CommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions,
+			   region *ToRegion, Eint NumberOfToRegions,
+			   Eint TransposeOrder);
+Eint FastFourierTransform(Real *buffer, Eint Rank, Eint DimensionReal[],
+			 Eint Dimension[], Eint direction, Eint type);
 void PrintMemoryUsage(const char *str);
  
-int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
-			     region **OutRegion, int *NumberOfOutRegions,
-			     int DomainDim[], int Rank,
-			     int direction, int TransposeOnCompletion)
+Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions,
+			     region **OutRegion, Eint *NumberOfOutRegions,
+			     Eint DomainDim[], Eint Rank,
+			     Eint direction, Eint TransposeOnCompletion)
 {
  
   /* Definitions. */
  
-  int i, j, k, dim, size;
+  Eint i, j, k, dim, size;
   Real x, DomainCellSize[MAX_DIMENSION];
 
   PrintMemoryUsage("Enter FFT");
@@ -71,7 +71,7 @@ int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
   /* Create regions striped along last dim. */
  
   region *strip1 = new region[NumberOfProcessors];
-  int LastIndex = max(Rank-1, 1);
+  Eint LastIndex = enzo::max(Rank-1, 1);
   for (i = 0, x = 0; i < NumberOfProcessors; i++) {
     strip1[i].StartIndex[LastIndex] = nint(x/DomainCellSize[LastIndex]);
     x += (DomainRightEdge[LastIndex] - DomainLeftEdge[LastIndex])/
@@ -102,7 +102,7 @@ int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
     /* Compute the size of the each FFT 'slice', and the actual dimensions,
        here we assume that it is 2 less than the declared dimension. */
  
-    int TempInts[] = {1,1,1};
+    Eint TempInts[] = {1,1,1};
     for (k = 0, size = 1; k < Rank; k++) {
       TempInts[k] = strip1[MyProcessorNumber].RegionDim[k] - ((k == 0)? 2:0);
       if (k != LastIndex)
@@ -136,7 +136,7 @@ int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
          transposed so that the last dimension has the most rapidly changing
 	 index. */
  
-      int nffts = 1, fft_size = strip0[MyProcessorNumber].RegionDim[LastIndex];
+      Eint nffts = 1, fft_size = strip0[MyProcessorNumber].RegionDim[LastIndex];
       for (j = 0; j < Rank-1; j++)
 	nffts *= strip0[MyProcessorNumber].RegionDim[j];
       nffts /= 2;  // since these are complex ffts
@@ -202,7 +202,7 @@ int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
  
       /* FFT last dim (complex to complex). */
  
-      int nffts = 1, fft_size = strip0[MyProcessorNumber].RegionDim[LastIndex];
+      Eint nffts = 1, fft_size = strip0[MyProcessorNumber].RegionDim[LastIndex];
       for (j = 0; j < Rank-1; j++)
 	nffts *= strip0[MyProcessorNumber].RegionDim[j];
       nffts /= 2; //  since these are complex ffts
@@ -224,7 +224,7 @@ int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions,
  
     /* FFT all dims except last (real to complex). */
  
-    int TempInts[] = {1,1,1};
+    Eint TempInts[] = {1,1,1};
     for (k = 0, size = 1; k < Rank; k++) {
       TempInts[k] = strip1[MyProcessorNumber].RegionDim[k] - ((k == 0)? 2:0);
       if (k != LastIndex)

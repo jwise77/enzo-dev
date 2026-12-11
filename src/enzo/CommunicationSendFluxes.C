@@ -32,22 +32,22 @@
 /* function prototypes */
  
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
  
  
  
  
-int CommunicationSendFluxes(fluxes *Fluxes, int ToProc, int NumberOfFields,
-			    int Rank)
+Eint CommunicationSendFluxes(fluxes *Fluxes, Eint ToProc, Eint NumberOfFields,
+			    Eint Rank)
 {
  
   /* Count space and Allocate buffer. */
  
-  int dim1, dim2, field, i, TotalSize = 0, Sizes[MAX_DIMENSION], TempDim;
+  Eint dim1, dim2, field, i, TotalSize = 0, Sizes[MAX_DIMENSION], TempDim;
   for (dim1 = 0; dim1 < Rank; dim1++) {
-    int size = 1;
+    Eint size = 1;
     for (dim2 = 0; dim2 < Rank; dim2++) {
       TempDim = (Fluxes->LeftFluxEndGlobalIndex[dim1][dim2] -
 	         Fluxes->LeftFluxStartGlobalIndex[dim1][dim2]) + 1;
@@ -64,7 +64,7 @@ int CommunicationSendFluxes(fluxes *Fluxes, int ToProc, int NumberOfFields,
  
   /* Pack buffer. */
  
-  int index = 0;
+  Eint index = 0;
   for (dim1 = 0; dim1 < Rank; dim1++)
     for (field = 0; field < NumberOfFields; field++) {
       for (i = 0; i < Sizes[dim1]; i++)

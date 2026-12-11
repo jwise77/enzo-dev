@@ -26,20 +26,20 @@
 #include "EOS.h"
 
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::SourceTerms(Real **dU, Real min_coeff)
+Eint grid::SourceTerms(Real **dU, Real min_coeff)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0, B2Num = 0, B3Num = 0;
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
@@ -62,15 +62,15 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
 
   if (DualEnergyFormalism) {   
     if (Coordinate == Cartesian) {
-      int igrid, ip1, im1, jp1, jm1, kp1, km1;
+      Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
       FLOAT dtdx = 0.5*dtFixed/CellWidth[0][0]/a,
 	dtdy = (GridRank > 1) ? 0.5*dtFixed/CellWidth[1][0]/a : 0.0,
 	dtdz = (GridRank > 2) ? 0.5*dtFixed/CellWidth[2][0]/a : 0.0;
       Real rho, eint, p = 0.0, divVdt, h, cs, dpdrho, dpde;
-      int n = 0;
-      for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-	for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	  for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+      Eint n = 0;
+      for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+	for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	  for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
 	    igrid = i+(j+k*GridDimension[1])*GridDimension[0];
 	    ip1 = igrid + 1;
 	    im1 = igrid - 1;
@@ -83,7 +83,7 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
 	      dtdz*(BaryonField[Vel3Num][kp1] - BaryonField[Vel3Num][km1]);
 	    rho = BaryonField[DensNum][igrid];
 	    eint = BaryonField[GENum][igrid];
-	    eint = max(eint, min_coeff*rho);
+	    eint = enzo::max(eint, min_coeff*rho);
 	    EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
 	    dU[iEint][n] -= p*divVdt;
 	  }
@@ -92,7 +92,7 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
     }
 
     if (Coordinate == Spherical) {
-      int igrid, ip1, im1, jp1, jm1, kp1, km1;
+      Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
       FLOAT xl, xc, xr, yl, yc, yr;
       FLOAT dx = CellWidth[0][0],
 	dy = (GridRank > 1) ? CellWidth[1][0] : 1.0,
@@ -101,10 +101,10 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
 	dtdy = (GridRank > 1) ? 0.5*dtFixed/dy : 0.0,
 	dtdz = (GridRank > 2) ? 0.5*dtFixed/dz : 0.0;
       Real rho, eint, p = 0.0, divVdt, h, cs, dpdrho, dpde;
-      int n = 0;
-      for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-	for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	  for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+      Eint n = 0;
+      for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+	for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	  for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
 	    igrid = i+(j+k*GridDimension[1])*GridDimension[0];
 	    xl = CellLeftEdge[0][i] - 0.5*dx;
 	    xc = xl + dx;
@@ -135,10 +135,10 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
     Real rho, etot, eint, vx, vy, vz, v2, h, cs, p = 0.0, dpdrho, dpde, coty;
     FLOAT x, y, dtxinv;
     Real pi = 4.0*atan(1.0);
-    int n = 0, igrid;
-    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    Eint n = 0, igrid;
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i+(j+k*GridDimension[1])*GridDimension[0];
           x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
           y = (GridRank > 1) ? CellLeftEdge[1][j] + 0.5*CellWidth[1][j] : pi*0.5;
@@ -169,13 +169,13 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
   }
 
   if ((SelfGravity) || ExternalGravity || UniformGravity || (PointSourceGravity > 0)) {
-    int igrid;
+    Eint igrid;
     Real rho, gx, gy, gz;
     Real vx, vy, vz;
-    int n = 0;
-    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    Eint n = 0;
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
 	  igrid = i+(j+k*GridDimension[1])*GridDimension[0];
 	  rho = BaryonField[DensNum][igrid];
 	  //	  fprintf(stderr, "glad youre calling me");	  
@@ -226,17 +226,17 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
   /* Apply external driving force */
 
   if (UseDrivingField) {
-    int Drive1Num, Drive2Num, Drive3Num;
+    Eint Drive1Num, Drive2Num, Drive3Num;
     if (IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
       enzo::print("grid::SourceTerms: cannot identify driving fields.\n");
       return FAIL;
     }
-    int igrid;
+    Eint igrid;
     Real drivex, drivey, drivez, vx, vy, vz, rho;
-    int n = 0;
-    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    Eint n = 0;
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
 	  igrid = i+(j+k*GridDimension[1])*GridDimension[0];
 	  drivex = BaryonField[Drive1Num][igrid];
 	  drivey = BaryonField[Drive2Num][igrid];
@@ -306,19 +306,19 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
 
 
   if ((ProblemType == 35 || ProblemType == 36 ||ProblemType == 37) && ShearingBoxProblemType !=0) {
-    int igrid;
+    Eint igrid;
     Real rho;
     FLOAT xPos[3];
     Real vels[3]; 
-    int n = 0;
+    Eint n = 0;
 
-    int iden=FindField(Density, FieldType, NumberOfBaryonFields);
-    int ivx=FindField(Velocity1, FieldType, NumberOfBaryonFields);
-    int ivy=FindField(Velocity2, FieldType, NumberOfBaryonFields);
-    int ivz = 0;
+    Eint iden=FindField(Density, FieldType, NumberOfBaryonFields);
+    Eint ivx=FindField(Velocity1, FieldType, NumberOfBaryonFields);
+    Eint ivy=FindField(Velocity2, FieldType, NumberOfBaryonFields);
+    Eint ivz = 0;
     if (GridRank==3)  ivz=FindField(Velocity3, FieldType, NumberOfBaryonFields);
  
-    int indexNumbers[3]={iS1,iS2,iS3};
+    Eint indexNumbers[3]={iS1,iS2,iS3};
 
     Real A[3]={0,0,0};//Omega
     A[ShearingOtherDirection]=AngularVelocity;
@@ -330,9 +330,9 @@ int grid::SourceTerms(Real **dU, Real min_coeff)
     else lengthz=0.0;
     
 
-    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
 
 	  igrid = i+(j+k*GridDimension[1])*GridDimension[0];
 	  rho = BaryonField[iden][igrid];

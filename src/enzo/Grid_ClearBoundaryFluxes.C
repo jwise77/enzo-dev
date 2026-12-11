@@ -34,7 +34,7 @@ void grid::ClearBoundaryFluxes()
   if (ProcessorNumber != MyProcessorNumber)
     return;
  
-  int dim, i, field, size;
+  Eint dim, i, field, size;
  
   /* If the BoundaryFluxes structure doesn't exist yet, then create it. */
  

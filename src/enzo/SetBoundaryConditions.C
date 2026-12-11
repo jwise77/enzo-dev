@@ -45,9 +45,9 @@
 
 /* function prototypes */
  
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 
 #define GRIDS_PER_LOOP 100000
@@ -55,22 +55,22 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 
 
 #ifdef FAST_SIB
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
 			  SiblingGridList SiblingList[],
-			  int level, TopGridData *MetaData,
+			  Eint level, TopGridData *MetaData,
 			  ExternalBoundary *Exterior, LevelHierarchyEntry *Level)
 #else
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
-			  int level, TopGridData *MetaData,
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
+			  Eint level, TopGridData *MetaData,
 			  ExternalBoundary *Exterior, LevelHierarchyEntry *Level)
 #endif
 {
  
  
-  int loopEnd = (ShearingBoundaryDirection != -1) ? 2 : 1;
+  Eint loopEnd = (ShearingBoundaryDirection != -1) ? 2 : 1;
   
  
-  int grid1, grid2, StartGrid, EndGrid, loop;
+  Eint grid1, grid2, StartGrid, EndGrid, loop;
   
   LCAPERF_START("SetBoundaryConditions");
   TIMER_START("SetBoundaryConditions");
@@ -91,7 +91,7 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
 	
       if (traceMPI) enzo::print(tracePtr, "SBC loop\n");
 	
-      EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+      EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 	
       /* -------------- FIRST PASS ----------------- */
       /* Here, we just generate the calls to generate the receive buffers,
@@ -154,7 +154,7 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
     TIME_MSG("Copying zones in SetBoundaryConditions");
     LCAPERF_START("SetBC_Siblings");
     for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-      EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+      EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
       /* -------------- FIRST PASS ----------------- */
       /* b) Copy any overlapping zones for sibling grids.  */

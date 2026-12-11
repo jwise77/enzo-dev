@@ -30,7 +30,7 @@
 #include "gFLDSplit.h"
 #include "phys_constants.h"
 
-int gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, 
+Eint gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, 
 			 Real *phHeI, Real *phHeII, Real *photogamma, 
 			 Real *dissH2I)
 {
@@ -39,7 +39,7 @@ int gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI,
 //     printf("Entering gFLDSplit::FillRates routine\n");
 
   // get local mesh description
-  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], 
 	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0]) 
@@ -75,7 +75,7 @@ int gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI,
   Real *Er = u->GetData(0);
 
   // compute the size of the fields
-  int i, dim, size=1;
+  Eint i, dim, size=1;
   for (dim=0; dim<rank; dim++)  size *= ArrDims[dim];
 
   // fill HI photo-ionization rate

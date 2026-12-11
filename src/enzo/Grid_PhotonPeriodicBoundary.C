@@ -26,12 +26,12 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-int grid::PhotonPeriodicBoundary(int &cindex, FLOAT *r, int *g, FLOAT *s,
+Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s,
 				 PhotonPackageEntry* &PP, grid* &MoveToGrid,
-				 const Real *DomainWidth, int &DeleteMe)
+				 const Real *DomainWidth, Eint &DeleteMe)
 {
 
-  int dim;
+  Eint dim;
   bool InsideDomain;
 
   /* Only check for root-level grids. Done outside the routine now. */

@@ -14,12 +14,12 @@
 #include "phys_constants.h"
 
 
-int grid::MHDLoopInitGrid(Real LoopDensity,Real Pressure, Real Vx, Real Vy, Real Vz, Real B0, FLOAT R0, 
-                          FLOAT Center[], int CurrentAxis){ 
+Eint grid::MHDLoopInitGrid(Real LoopDensity,Real Pressure, Real Vx, Real Vy, Real Vz, Real B0, FLOAT R0, 
+                          FLOAT Center[], Eint CurrentAxis){ 
 
 
   enzo::print(stderr, "GridDim {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
-  int field=0;
+  Eint field=0;
 
   FieldType[NumberOfBaryonFields++] = Density;
   if( EquationOfState == 0 ) FieldType[NumberOfBaryonFields++] = TotalEnergy;
@@ -36,7 +36,7 @@ int grid::MHDLoopInitGrid(Real LoopDensity,Real Pressure, Real Vx, Real Vy, Real
   }
   if(DualEnergyFormalism) FieldType[NumberOfBaryonFields++] = InternalEnergy;
 
-  int Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
+  Eint Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
   if (this->IdentifyPhysicalQuantities(Eden, Egas, Ev[0], Ev[1], Ev[2], Eeng,
         BxNum, ByNum, BzNum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
@@ -63,7 +63,7 @@ int grid::MHDLoopInitGrid(Real LoopDensity,Real Pressure, Real Vx, Real Vy, Real
 
 
   Real R,X, Y, GasEnergy=Pressure/(Gamma-1), LoopTotalEnergy=0; 
-  int index, i, j, k;
+  Eint index, i, j, k;
   Real Scale[3];
 
   //In order to ensure a good comparison, we use the MHD-CT initialization
@@ -166,7 +166,7 @@ int grid::MHDLoopInitGrid(Real LoopDensity,Real Pressure, Real Vx, Real Vy, Real
       delete ElectricField[field];
       ElectricField[field] = NULL;
     }
-    for(int field=0; field<3; field++){
+    for(Eint field=0; field<3; field++){
       MagneticSize[field] = 0;
       ElectricSize[field] = 0;
     }

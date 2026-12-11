@@ -31,13 +31,13 @@
 #include "LevelHierarchy.h"
 #include "GroupPhotonList.h"
 
-int RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons,
-				      int &keep_transporting)
+Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons,
+				      Eint &keep_transporting)
 {
 
   ListOfPhotonsToMove *Mover, *Destroyer, *Last;
   PhotonPackageEntry *ToGridPackages = NULL;
-  int ToGridNumber, FromGridNumber;
+  Eint ToGridNumber, FromGridNumber;
 
   /* insert PhotonPackage in the correct grid if it's on the same
      processor */

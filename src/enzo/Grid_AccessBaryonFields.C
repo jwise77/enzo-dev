@@ -24,12 +24,12 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
  
 // Density field 
 Real* grid::AccessDensity() {
-  int DensNum = -1;
+  Eint DensNum = -1;
   if ((DensNum = FindField(Density, FieldType, NumberOfBaryonFields))<0)
     return NULL;
   return BaryonField[DensNum];
@@ -37,7 +37,7 @@ Real* grid::AccessDensity() {
 
 // Total Energy field 
 Real* grid::AccessTotalEnergy() {
-  int EnergyNum = -1;
+  Eint EnergyNum = -1;
   if ((EnergyNum = FindField(TotalEnergy,FieldType,NumberOfBaryonFields))<0)
     return NULL;
   return BaryonField[EnergyNum];
@@ -45,7 +45,7 @@ Real* grid::AccessTotalEnergy() {
 
 // Gas Energy field 
 Real* grid::AccessGasEnergy() {
-  int GENum = -1;
+  Eint GENum = -1;
   if (((GENum = FindField(InternalEnergy,FieldType,NumberOfBaryonFields))<0) 
       || (DualEnergyFormalism == FALSE)) 
     return NULL;
@@ -54,7 +54,7 @@ Real* grid::AccessGasEnergy() {
 
 // Velocity1 field 
 Real* grid::AccessVelocity1() {
-  int Vel1Num = -1;
+  Eint Vel1Num = -1;
   if ((Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields))<0)
     return NULL;
   return BaryonField[Vel1Num];
@@ -62,7 +62,7 @@ Real* grid::AccessVelocity1() {
 
 // Velocity2 field 
 Real* grid::AccessVelocity2() {
-  int Vel2Num = -1;
+  Eint Vel2Num = -1;
   if ((Vel2Num = FindField(Velocity2, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[Vel2Num];
@@ -70,7 +70,7 @@ Real* grid::AccessVelocity2() {
 
 // Velocity3 field 
 Real* grid::AccessVelocity3() {
-  int Vel3Num = -1;
+  Eint Vel3Num = -1;
   if ((Vel3Num = FindField(Velocity3, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[Vel3Num];
@@ -78,7 +78,7 @@ Real* grid::AccessVelocity3() {
 
 // Electron Density field 
 Real* grid::AccessElectronDensity() {
-  int ENum = -1;
+  Eint ENum = -1;
   if ((ENum = FindField(ElectronDensity,FieldType,NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[ENum];
@@ -86,7 +86,7 @@ Real* grid::AccessElectronDensity() {
 
 // Hydrogen-I Density field 
 Real* grid::AccessHIDensity() {
-  int HINum = -1;
+  Eint HINum = -1;
   if ((HINum = FindField(HIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[HINum];
@@ -94,7 +94,7 @@ Real* grid::AccessHIDensity() {
 
 // Hydrogen-II Density field 
 Real* grid::AccessHIIDensity() {
-  int HIINum = -1;
+  Eint HIINum = -1;
   if ((HIINum = FindField(HIIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[HIINum];
@@ -102,7 +102,7 @@ Real* grid::AccessHIIDensity() {
 
 // Helium-I Density field 
 Real* grid::AccessHeIDensity() {
-  int HeINum = -1;
+  Eint HeINum = -1;
   if ((HeINum = FindField(HeIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[HeINum];
@@ -110,7 +110,7 @@ Real* grid::AccessHeIDensity() {
 
 // Helium-II Density field 
 Real* grid::AccessHeIIDensity() {
-  int HeIINum = -1;
+  Eint HeIINum = -1;
   if ((HeIINum = FindField(HeIIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[HeIINum];
@@ -118,7 +118,7 @@ Real* grid::AccessHeIIDensity() {
 
 // Helium-III Density field 
 Real* grid::AccessHeIIIDensity() {
-  int HeIIINum = -1;
+  Eint HeIIINum = -1;
   if ((HeIIINum = FindField(HeIIIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[HeIIINum];
@@ -126,7 +126,7 @@ Real* grid::AccessHeIIIDensity() {
 
 // Molecular Hydrogen Density field 
 Real* grid::AccessHMDensity() {
-  int HMNum = -1;
+  Eint HMNum = -1;
   if ((HMNum = FindField(HMDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[HMNum];
@@ -134,7 +134,7 @@ Real* grid::AccessHMDensity() {
 
 // H2I Density field 
 Real* grid::AccessH2IDensity() {
-  int H2INum = -1;
+  Eint H2INum = -1;
   if ((H2INum = FindField(H2IDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[H2INum];
@@ -142,7 +142,7 @@ Real* grid::AccessH2IDensity() {
 
 // H2II Density field 
 Real* grid::AccessH2IIDensity() {
-  int H2IINum = -1;
+  Eint H2IINum = -1;
   if ((H2IINum = FindField(H2IIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[H2IINum];
@@ -150,7 +150,7 @@ Real* grid::AccessH2IIDensity() {
 
 // DI Density field 
 Real* grid::AccessDIDensity() {
-  int DINum = -1;
+  Eint DINum = -1;
   if ((DINum = FindField(DIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[DINum];
@@ -158,7 +158,7 @@ Real* grid::AccessDIDensity() {
 
 // DII Density field 
 Real* grid::AccessDIIDensity() {
-  int DIINum = -1;
+  Eint DIINum = -1;
   if ((DIINum = FindField(DIIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[DIINum];
@@ -166,7 +166,7 @@ Real* grid::AccessDIIDensity() {
 
 // HDI Density field 
 Real* grid::AccessHDIDensity() {
-  int HDINum = -1;
+  Eint HDINum = -1;
   if ((HDINum = FindField(HDIDensity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[HDINum];
@@ -174,7 +174,7 @@ Real* grid::AccessHDIDensity() {
 
 // SN Colour field 
 Real* grid::AccessSNColour() {
-  int SNColourNum = -1;
+  Eint SNColourNum = -1;
   if ((SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[SNColourNum];
@@ -182,7 +182,7 @@ Real* grid::AccessSNColour() {
 
 // Metallicity field 
 Real* grid::AccessMetallicity() {
-  int MetallicityNum = -1;
+  Eint MetallicityNum = -1;
   if ((MetallicityNum = FindField(Metallicity, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[MetallicityNum];
@@ -190,7 +190,7 @@ Real* grid::AccessMetallicity() {
 
 // ExtraType0 field 
 Real* grid::AccessExtraType0() {
-  int ExtraNum = -1;
+  Eint ExtraNum = -1;
   if ((ExtraNum = FindField(ExtraType0, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[ExtraNum];
@@ -198,7 +198,7 @@ Real* grid::AccessExtraType0() {
 
 // ExtraType1 field 
 Real* grid::AccessExtraType1() {
-  int ExtraNum = -1;
+  Eint ExtraNum = -1;
   if ((ExtraNum = FindField(ExtraType1, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[ExtraNum];
@@ -206,7 +206,7 @@ Real* grid::AccessExtraType1() {
 
 // kphHI field 
 Real* grid::AccessKPhHI() {
-  int kphHINum = -1;
+  Eint kphHINum = -1;
   if ((kphHINum = FindField(kphHI, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[kphHINum];
@@ -214,7 +214,7 @@ Real* grid::AccessKPhHI() {
 
 // PhotoGamma field 
 Real* grid::AccessPhotoGamma() {
-  int PhotoGammaNum = -1;
+  Eint PhotoGammaNum = -1;
   if ((PhotoGammaNum = FindField(PhotoGamma, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[PhotoGammaNum];
@@ -222,7 +222,7 @@ Real* grid::AccessPhotoGamma() {
 
 // kphHeI field 
 Real* grid::AccessKPhHeI() {
-  int kphHeINum = -1;
+  Eint kphHeINum = -1;
   if ((kphHeINum = FindField(kphHeI, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[kphHeINum];
@@ -230,7 +230,7 @@ Real* grid::AccessKPhHeI() {
 
 // Gamma HeI field 
 Real* grid::AccessGammaHeI() {
-  int GammaHeINum = -1;
+  Eint GammaHeINum = -1;
   if ((GammaHeINum = FindField(gammaHeI, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[GammaHeINum];
@@ -238,7 +238,7 @@ Real* grid::AccessGammaHeI() {
 
 // kphHeII field 
 Real* grid::AccessKPhHeII() {
-  int kphHeIINum = -1;
+  Eint kphHeIINum = -1;
   if ((kphHeIINum = FindField(kphHeII, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[kphHeIINum];
@@ -246,7 +246,7 @@ Real* grid::AccessKPhHeII() {
 
 // Gamma HeII field 
 Real* grid::AccessGammaHeII() {
-  int GammaHeIINum = -1;
+  Eint GammaHeIINum = -1;
   if ((GammaHeIINum = FindField(gammaHeII, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[GammaHeIINum];
@@ -254,7 +254,7 @@ Real* grid::AccessGammaHeII() {
 
 // kdissH2I field 
 Real* grid::AccessKDissH2I() {
-  int kdissH2Inum = -1;
+  Eint kdissH2Inum = -1;
   if ((kdissH2Inum = FindField(kdissH2I, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[kdissH2Inum];
@@ -262,7 +262,7 @@ Real* grid::AccessKDissH2I() {
 
 // Gravitational Potential field 
 Real* grid::AccessGravPotential() {
-  int GravPotNum = -1;
+  Eint GravPotNum = -1;
   if ((GravPotNum = FindField(GravPotential, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[GravPotNum];
@@ -270,7 +270,7 @@ Real* grid::AccessGravPotential() {
 
 // Acceleration0 field 
 Real* grid::AccessAcceleration0() {
-  int Acceleration0Num = -1;
+  Eint Acceleration0Num = -1;
   if ((Acceleration0Num = FindField(Acceleration0, FieldType, 
 				    NumberOfBaryonFields))<0) 
     return NULL;
@@ -279,7 +279,7 @@ Real* grid::AccessAcceleration0() {
 
 // Acceleration1 field 
 Real* grid::AccessAcceleration1() {
-  int Acceleration1Num = -1;
+  Eint Acceleration1Num = -1;
   if ((Acceleration1Num = FindField(Acceleration1, FieldType, 
 				    NumberOfBaryonFields))<0) 
     return NULL;
@@ -288,7 +288,7 @@ Real* grid::AccessAcceleration1() {
 
 // Acceleration2 Density field 
 Real* grid::AccessAcceleration2() {
-  int Acceleration2Num = -1;
+  Eint Acceleration2Num = -1;
   if ((Acceleration2Num = FindField(Acceleration2, FieldType, 
 				    NumberOfBaryonFields))<0) 
     return NULL;
@@ -297,7 +297,7 @@ Real* grid::AccessAcceleration2() {
 
 // Radiation Pressure0 field 
 Real* grid::AccessRadPressure0() {
-  int RadPressure0Num = -1;
+  Eint RadPressure0Num = -1;
   if ((RadPressure0Num = FindField(RadPressure0, FieldType, 
 				   NumberOfBaryonFields))<0) 
     return NULL;
@@ -306,7 +306,7 @@ Real* grid::AccessRadPressure0() {
 
 // Radiation Pressure1 field 
 Real* grid::AccessRadPressure1() {
-  int RadPressure1Num = -1;
+  Eint RadPressure1Num = -1;
   if ((RadPressure1Num = FindField(RadPressure1, FieldType, 
 				   NumberOfBaryonFields))<0) 
     return NULL;
@@ -315,7 +315,7 @@ Real* grid::AccessRadPressure1() {
 
 // Radiation Pressure2 field 
 Real* grid::AccessRadPressure2() {
-  int RadPressure2Num = -1;
+  Eint RadPressure2Num = -1;
   if ((RadPressure2Num = FindField(RadPressure2, FieldType, 
 				   NumberOfBaryonFields))<0) 
     return NULL;
@@ -324,7 +324,7 @@ Real* grid::AccessRadPressure2() {
 
 // Radiation Energy (Grey, or 0th group)
 Real* grid::AccessRadiationFrequency0() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq0, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -333,7 +333,7 @@ Real* grid::AccessRadiationFrequency0() {
 
 // Radiation Energy (1st group)
 Real* grid::AccessRadiationFrequency1() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq1, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -342,7 +342,7 @@ Real* grid::AccessRadiationFrequency1() {
 
 // Radiation Energy (2nd group)
 Real* grid::AccessRadiationFrequency2() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq2, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -351,7 +351,7 @@ Real* grid::AccessRadiationFrequency2() {
 
 // Radiation Energy (3rd group)
 Real* grid::AccessRadiationFrequency3() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq3, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -360,7 +360,7 @@ Real* grid::AccessRadiationFrequency3() {
 
 // Radiation Energy (4th group)
 Real* grid::AccessRadiationFrequency4() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq4, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -369,7 +369,7 @@ Real* grid::AccessRadiationFrequency4() {
 
 // Radiation Energy (5th group)
 Real* grid::AccessRadiationFrequency5() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq5, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -378,7 +378,7 @@ Real* grid::AccessRadiationFrequency5() {
 
 // Radiation Energy (6th group)
 Real* grid::AccessRadiationFrequency6() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq6, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -387,7 +387,7 @@ Real* grid::AccessRadiationFrequency6() {
 
 // Radiation Energy (7th group)
 Real* grid::AccessRadiationFrequency7() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq7, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -396,7 +396,7 @@ Real* grid::AccessRadiationFrequency7() {
 
 // Radiation Energy (8th group)
 Real* grid::AccessRadiationFrequency8() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq8, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -405,7 +405,7 @@ Real* grid::AccessRadiationFrequency8() {
 
 // Radiation Energy (9th group)
 Real* grid::AccessRadiationFrequency9() {
-  int RadNum = -1;
+  Eint RadNum = -1;
   if ((RadNum = FindField(RadiationFreq9, FieldType, 
 			  NumberOfBaryonFields))<0) 
     return NULL;
@@ -414,7 +414,7 @@ Real* grid::AccessRadiationFrequency9() {
 
 // Emissivity0 field 
 Real* grid::AccessEmissivity0() {
-  int EtaNum = -1;
+  Eint EtaNum = -1;
   if ((EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields))<0) 
     return NULL;
   return BaryonField[EtaNum];

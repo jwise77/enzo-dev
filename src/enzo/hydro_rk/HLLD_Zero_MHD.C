@@ -25,16 +25,16 @@
 #include "EOS.h"
 #include "ReconstructionRoutines.h"
 
-int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize);
-int HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr,
-	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-	    char direc, int ij, int ik)
+Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize);
+Eint HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+	    char direc, Eint ij, Eint ik)
 {
 
   // compute priml and primr                                                                                
-  int iprim;
-  for (int field = 0; field < NEQ_MHD; field++) {
-    for (int i = 0; i < ActiveSize+1; i++) {
+  Eint iprim;
+  for (Eint field = 0; field < NEQ_MHD; field++) {
+    for (Eint i = 0; i < ActiveSize+1; i++) {
       iprim = i + NumberOfGhostZones - 1;
       priml[field][i] = prim[field][iprim];
       primr[field][i] = prim[field][iprim+1];
@@ -48,9 +48,9 @@ int HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr,
 
   Real sum;
   if (NSpecies > 0) {
-    for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint i = 0; i < ActiveSize+1; i++) {
       iprim = i+NumberOfGhostZones-1;
-      for (int field = 0; field < NSpecies; field++) {
+      for (Eint field = 0; field < NSpecies; field++) {
         if (FluxLine[iD][i] >= 0) {
           species[field][i] = prim[field+5][iprim  ];
         } else {
@@ -58,29 +58,29 @@ int HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr,
         }
       }
       sum = 0;
-      for (int field = 0; field < NSpecies; field++) {
+      for (Eint field = 0; field < NSpecies; field++) {
         sum += species[field][i];
       }
-      for (int field = 0; field < NSpecies; field++) {
+      for (Eint field = 0; field < NSpecies; field++) {
         species[field][i] /= sum;
       }
-      for (int field = 0; field < NSpecies; field++) {
+      for (Eint field = 0; field < NSpecies; field++) {
         FluxLine[field+NEQ_MHD][i] = FluxLine[iD][i]*species[field][i];
       }
     }
   }
 
   if (NColor > 0) {
-    for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint i = 0; i < ActiveSize+1; i++) {
       iprim = i+NumberOfGhostZones-1;
-      for (int field = 0; field < NColor; field++) {
+      for (Eint field = 0; field < NColor; field++) {
         if (FluxLine[iD][i] >= 0) {
           colors[field][i] = prim[field+5+NSpecies][iprim  ];
         } else {
           colors[field][i] = prim[field+5+NSpecies][iprim+1];
         }
       }
-      for (int field = 0; field < NColor; field++) {
+      for (Eint field = 0; field < NColor; field++) {
         FluxLine[field+NEQ_MHD+NSpecies][i] = FluxLine[iD][i]*colors[field][i];
       }
     }

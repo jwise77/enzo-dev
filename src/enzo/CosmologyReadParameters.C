@@ -21,13 +21,13 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
  
-int InitializeCosmologyTable();
-int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
+Eint InitializeCosmologyTable();
+Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
  
-int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime)
+Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime)
 {
  
-  int i, OutputNumber;
+  Eint i, OutputNumber;
   FLOAT CurrentRedshift, logaInitial, logaFinal;
   char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
@@ -59,7 +59,7 @@ int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime)
  
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
  
-    int ret = 0;
+    Eint ret = 0;
  
     /* read parameters */
  
@@ -104,8 +104,8 @@ int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime)
 
   logaInitial               = log10(1. / (1. + InitialRedshift));
   logaFinal                 = log10(1. / (1. + FinalRedshift));
-  CosmologyTableLogaInitial = min(CosmologyTableLogaInitial, logaInitial);
-  CosmologyTableLogaFinal   = max(CosmologyTableLogaFinal,   logaFinal);
+  CosmologyTableLogaInitial = enzo::min(CosmologyTableLogaInitial, logaInitial);
+  CosmologyTableLogaFinal   = enzo::max(CosmologyTableLogaFinal,   logaFinal);
 
   if (InitializeCosmologyTable() == FAIL) {
     ENZO_FAIL("Error in InitializeCosmologyTable.\n");

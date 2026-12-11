@@ -28,8 +28,8 @@
 #include "ActiveParticle.h"
 
 
-int DepositActiveParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
-					   int level, int TopGridDims[] )
+Eint DepositActiveParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
+					   Eint level, Eint TopGridDims[] )
 {
 
   /* Check if there are any grids on this level, and if we're already
@@ -41,7 +41,7 @@ int DepositActiveParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
   if (level >= MaximumRefinementLevel)
     return SUCCESS;
 
-  int i,ActiveParticleID;
+  Eint i,ActiveParticleID;
 
   for (i = 0 ; i < EnabledActiveParticlesCount ; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];

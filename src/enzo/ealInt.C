@@ -11,19 +11,19 @@
 
 #include "ealInt.h"
 
-void my_exit(int exit_status);
+void my_exit(Eint exit_status);
 
-ealInt::ealInt(int size){
+ealInt::ealInt(Eint size){
   Size = size;
-  Array = new int[size];
+  Array = new Eint[size];
   Zero();
 }
 
 ealInt::ealInt( const ealInt & orig)
   :Size(orig.Size)
 {
-  Array = new int[Size];
-  for(int i = 0; i < Size; i++)
+  Array = new Eint[Size];
+  for(Eint i = 0; i < Size; i++)
     Array[i] = orig.Array[i];
 }
 
@@ -34,10 +34,10 @@ ealInt::~ealInt(){
 void ealInt::Print(const char *fmt, FILE *stream){
   FILE *out = stream ? stream : stdout;
   if (fmt == NULL) {
-    for(int i = 0; i < Size; i++)
+    for(Eint i = 0; i < Size; i++)
       enzo::print(out, "{:6d}", Array[i]);
   } else {
-    for(int i = 0; i < Size; i++)
+    for(Eint i = 0; i < Size; i++)
       fprintf(out, fmt, Array[i]);
   }
 }
@@ -46,10 +46,10 @@ void ealInt::Print(const char *fmt, FILE *stream){
 void ealInt::PrintWithIndex(const char *fmt, FILE *stream){
   FILE *out = stream ? stream : stdout;
   if (fmt == NULL) {
-    for(int i = 0; i < Size; i++)
+    for(Eint i = 0; i < Size; i++)
       enzo::print(out, "{}  {:6d}", i, Array[i]);
   } else {
-    for(int i = 0; i < Size; i++)
+    for(Eint i = 0; i < Size; i++)
       fprintf(out, fmt, i, Array[i]);
   }
 }
@@ -57,33 +57,33 @@ void ealInt::PrintWithIndex(const char *fmt, FILE *stream){
 
 void ealInt::Zero(){
 
-  for(int i = 0; i < Size; i++)
+  for(Eint i = 0; i < Size; i++)
     Array[i] = 0;
 }
 
-int ealInt::Sum(){
-  int result = 0;
+Eint ealInt::Sum(){
+  Eint result = 0;
 
-  for( int i = 0; i < Size; i++)
+  for( Eint i = 0; i < Size; i++)
     result+=Array[i];
 
   return result;
 }
 
-int ealInt::Min(){
-  int min_element = Array[0];
+Eint ealInt::Min(){
+  Eint min_element = Array[0];
 
-  for( int i=1; i < Size; i++)
-    min_element = min( min_element, Array[i] );
+  for( Eint i=1; i < Size; i++)
+    min_element = enzo::min( min_element, Array[i] );
 
   return min_element;
 }
 
-int ealInt::Max(){
-  int max_element = Array[0];
+Eint ealInt::Max(){
+  Eint max_element = Array[0];
 
-  for( int i=1; i < Size; i++)
-    max_element = max( max_element, Array[i] );
+  for( Eint i=1; i < Size; i++)
+    max_element = enzo::max( max_element, Array[i] );
 
   return max_element;
 }
@@ -91,9 +91,9 @@ int ealInt::Max(){
 void ealInt::ReduceSum(){
 
 #ifdef USE_MPI
-  int *RecvBuffer = new int[Size];
+  Eint *RecvBuffer = new Eint[Size];
 
-  int mpi_err = MPI_Allreduce( Array, RecvBuffer, Size,
+  Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, Size,
 			       IntDataType, MPI_SUM, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
@@ -101,7 +101,7 @@ void ealInt::ReduceSum(){
     my_exit(EXIT_FAILURE);
   }
 
-  for( int i = 0; i < Size; i++ )
+  for( Eint i = 0; i < Size; i++ )
     Array[i] = RecvBuffer[i];
 
   delete[] RecvBuffer;
@@ -112,9 +112,9 @@ void ealInt::ReduceSum(){
 void ealInt::ReduceMin(){
 
 #ifdef USE_MPI
-  int *RecvBuffer = new int[Size];
+  Eint *RecvBuffer = new Eint[Size];
   Eint32 array_size = (Eint32) Size;
-  int mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
+  Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
 			       IntDataType, MPI_MIN, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
@@ -122,7 +122,7 @@ void ealInt::ReduceMin(){
     my_exit(EXIT_FAILURE);
   }
 
-  for( int i = 0; i < Size; i++ )
+  for( Eint i = 0; i < Size; i++ )
     Array[i] = RecvBuffer[i];
 
   delete[] RecvBuffer;
@@ -133,9 +133,9 @@ void ealInt::ReduceMin(){
 void ealInt::ReduceMax(){
 
 #ifdef USE_MPI
-  int *RecvBuffer = new int[Size];
+  Eint *RecvBuffer = new Eint[Size];
   Eint32 array_size = (Eint32) Size;
-  int mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
+  Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
 			       IntDataType, MPI_MAX, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
@@ -143,7 +143,7 @@ void ealInt::ReduceMax(){
     my_exit(EXIT_FAILURE);
   }
 
-  for( int i = 0; i < Size; i++ )
+  for( Eint i = 0; i < Size; i++ )
     Array[i] = RecvBuffer[i];
 
   delete[] RecvBuffer;
@@ -151,7 +151,7 @@ void ealInt::ReduceMax(){
 
 }
 
-int ealInt::GlobalSum(){
+Eint ealInt::GlobalSum(){
 #ifdef USE_MPI
   ealInt temp( *this );
   temp.ReduceSum();
@@ -161,7 +161,7 @@ int ealInt::GlobalSum(){
 #endif
 }
 
-int ealInt::GlobalMin(){
+Eint ealInt::GlobalMin(){
 #ifdef USE_MPI
   ealInt temp( *this );
   temp.ReduceMin();
@@ -171,7 +171,7 @@ int ealInt::GlobalMin(){
 #endif
 }
 
-int ealInt::GlobalMax(){
+Eint ealInt::GlobalMax(){
 #ifdef USE_MPI
   ealInt temp( *this );
   temp.ReduceMax();
@@ -181,11 +181,11 @@ int ealInt::GlobalMax(){
 #endif
 }
 
-void ealInt::Bcast(int FromProcessor){
+void ealInt::Bcast(Eint FromProcessor){
 
 #ifdef USE_MPI
   Eint32 array_size = (Eint32) Size;
-  int mpi_err =   MPI_Bcast( Array, array_size, 
+  Eint mpi_err =   MPI_Bcast( Array, array_size, 
 			     IntDataType, FromProcessor,
 			     MPI_COMM_WORLD);
 
@@ -198,7 +198,7 @@ void ealInt::Bcast(int FromProcessor){
 }
 
 
-int &ealInt::operator[](int subscript){
+Eint &ealInt::operator[](Eint subscript){
 
   if(subscript < 0 || subscript >= Size){
     enzo::print(stderr, "ealInt: subscript {} out of range. Size = {}.\n", subscript, Size);
@@ -209,7 +209,7 @@ int &ealInt::operator[](int subscript){
 }
 
 
-int ealInt::operator[](int subscript) const
+Eint ealInt::operator[](Eint subscript) const
 { 
 
   if(subscript < 0 || subscript >=Size){
@@ -229,10 +229,10 @@ const ealInt &ealInt::operator=(const ealInt &right){
 
   if( &right != this ){
     if( right.Size != 1){
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] = right.Array[i];
     }else{
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] = right.Array[0];
     }
   }
@@ -240,9 +240,9 @@ const ealInt &ealInt::operator=(const ealInt &right){
   return *this;
 }
 
-const ealInt &ealInt::operator=(const int &right){
+const ealInt &ealInt::operator=(const Eint &right){
 
-  for( int i = 0; i < Size; i++ )
+  for( Eint i = 0; i < Size; i++ )
       Array[i] = right;
 
   return *this;  
@@ -260,10 +260,10 @@ const ealInt
 
   if( &right != this ){
     if( right.Size != 1){
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] += right.Array[i];
     }else{
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] += right.Array[0];
     }
   }
@@ -271,9 +271,9 @@ const ealInt
   return *this;
 }
 
-const ealInt &ealInt::operator+=(const int &right){
+const ealInt &ealInt::operator+=(const Eint &right){
 
-  for( int i = 0; i < Size; i++ )
+  for( Eint i = 0; i < Size; i++ )
     Array[i] += right;
 
   return *this;
@@ -290,10 +290,10 @@ const ealInt
 
   if( &right != this ){
     if( right.Size != 1){
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] -= right.Array[i];
     }else{
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] -= right.Array[0];
     }
   }
@@ -301,9 +301,9 @@ const ealInt
   return *this;
 }
 
-const ealInt &ealInt::operator-=(const int &right){
+const ealInt &ealInt::operator-=(const Eint &right){
 
-  for( int i = 0; i < Size; i++ )
+  for( Eint i = 0; i < Size; i++ )
     Array[i] -= right;
 
   return *this;
@@ -320,10 +320,10 @@ const ealInt
 
   if( &right != this ){
     if( right.Size != 1){
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] *= right.Array[i];
     }else{
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] *= right.Array[0];
     }
   }
@@ -331,9 +331,9 @@ const ealInt
   return *this;
 }
 
-const ealInt &ealInt::operator*=(const int &right){
+const ealInt &ealInt::operator*=(const Eint &right){
 
-  for( int i = 0; i < Size; i++ )
+  for( Eint i = 0; i < Size; i++ )
     Array[i] *= right;
 
   return *this;
@@ -350,10 +350,10 @@ const ealInt
 
   if( &right != this ){
     if( right.Size != 1){
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] /= right.Array[i];
     }else{
-      for( int i = 0; i < Size; i++ )
+      for( Eint i = 0; i < Size; i++ )
 	Array[i] /= right.Array[0];
     }
   }
@@ -361,9 +361,9 @@ const ealInt
   return *this;
 }
 
-const ealInt &ealInt::operator/=(const int &right){
+const ealInt &ealInt::operator/=(const Eint &right){
 
-  for( int i = 0; i < Size; i++ )
+  for( Eint i = 0; i < Size; i++ )
     Array[i] /= right;
 
   return *this;
@@ -378,7 +378,7 @@ ealInt::operator+(const ealInt &right){
   return result;
 }
 
-const ealInt ealInt::operator+(const int &right){
+const ealInt ealInt::operator+(const Eint &right){
   ealInt result( *this );
   result += right;
   return result;
@@ -391,7 +391,7 @@ ealInt::operator-(const ealInt &right){
   return result;
 }
 
-const ealInt ealInt::operator-(const int &right){
+const ealInt ealInt::operator-(const Eint &right){
   ealInt result( *this );
   result -= right;
   return result;
@@ -404,7 +404,7 @@ ealInt::operator*(const ealInt &right){
   return result;
 }
 
-const ealInt ealInt::operator*(const int &right){
+const ealInt ealInt::operator*(const Eint &right){
   ealInt result( *this );
   result *= right;
   return result;
@@ -417,7 +417,7 @@ ealInt::operator/(const ealInt &right){
   return result;
 }
 
-const ealInt ealInt::operator/(const int &right){
+const ealInt ealInt::operator/(const Eint &right){
   ealInt result( *this );
   result /= right;
   return result;

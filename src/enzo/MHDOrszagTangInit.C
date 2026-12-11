@@ -29,8 +29,8 @@
 #include "phys_constants.h"
 
 
-int MHDCTSetupFieldLabels();
-int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint MHDCTSetupFieldLabels();
+Eint MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 		      TopGridData &MetaData, ExternalBoundary &Exterior){
 
   Real Density = 25.0/(36*pi); 
@@ -46,7 +46,7 @@ int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
 
 
-  int count=0;
+  Eint count=0;
   const char *DensName = "Density";
   
   const char *TEName = "TotalEnergy";
@@ -80,7 +80,7 @@ int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       DataLabel[count++] = PhiName;
   }
 
-  for (int i = 0; i < count; i++)
+  for (Eint i = 0; i < count; i++)
     DataUnits[i] = NULL;
 
   if ( UseMHDCT ){

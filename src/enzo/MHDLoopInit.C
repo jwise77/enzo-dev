@@ -14,7 +14,7 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData, ExternalBoundary &Exterior)
 {
   Real Density = 25.0/(36*pi); 
@@ -23,8 +23,8 @@ int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real B0=1e-3;
   FLOAT R0 = 0.3;
   FLOAT Center[3];
-  int CurrentAxis = 2;
-  for(int dim =0;dim<3;dim++)
+  Eint CurrentAxis = 2;
+  for(Eint dim =0;dim<3;dim++)
     Center[dim] = 0.5*(DomainLeftEdge[dim]+DomainRightEdge[dim]);
 
   const char *DensName = "Density";
@@ -37,7 +37,7 @@ int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   const char *ByName = "By";
   const char *BzName = "Bz";
   const char *PhiName = "Phi";
-  int i=0;
+  Eint i=0;
   
     DataLabel[i++] = DensName;
   if( EquationOfState == 0 ){
@@ -55,7 +55,7 @@ int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
    if (DualEnergyFormalism)
     DataLabel[i++] = GEName;
 
-  for ( int j=0;j<i;j++)
+  for ( Eint j=0;j<i;j++)
     DataUnits[j] = NULL;
 
 

@@ -34,19 +34,19 @@
 // function prototypes
  
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
-                                   int *sdim1, int *sdim2, int *sdim3,
-                                   int *ddim1, int *ddim2, int *ddim3,
-                                   int *sstart1, int *sstart2, int *sstart3,
-                                   int *dstart1, int *dstart2, int *dststart3);
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
+                                   Eint *dstart1, Eint *dstart2, Eint *dststart3);
  
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
  
-int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
-			      int NewOrOld, int RegionStart[], int RegionDim[])
+Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor,Eint SendField,
+			      Eint NewOrOld, Eint RegionStart[], Eint RegionDim[])
 {
 #ifdef USE_MPI 
   MPI_Status Status;
@@ -61,23 +61,23 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
 //      MyProcessorNumber != ToProcessor)
 //    return SUCCESS;
  
-  int index, field, dim, Zero[] = {0, 0, 0};
+  Eint index, field, dim, Zero[] = {0, 0, 0};
  
   // Compute size of region to transfer
  
-  int NumberOfFields = ((SendField == ALL_FIELDS)? NumberOfBaryonFields : 1) *
+  Eint NumberOfFields = ((SendField == ALL_FIELDS)? NumberOfBaryonFields : 1) *
                        ((NewOrOld == NEW_AND_OLD)? 2 : 1);
  
   if (SendField == ACCELERATION_FIELDS)
     NumberOfFields = GridRank;
  
-  int RegionSize = RegionDim[0]*RegionDim[1]*RegionDim[2];
-  int TransferSize = RegionSize * NumberOfFields;
+  Eint RegionSize = RegionDim[0]*RegionDim[1]*RegionDim[2];
+  Eint TransferSize = RegionSize * NumberOfFields;
  
   /* MHD Dimension stuff */
 
-  int MHDRegionDim[3][3], MHDRegionSize[3]={1,1,1};
-  int MHDeRegionDim[3][3], MHDeRegionSize[3]={1,1,1};
+  Eint MHDRegionDim[3][3], MHDRegionSize[3]={1,1,1};
+  Eint MHDeRegionDim[3][3], MHDeRegionSize[3]={1,1,1};
 
   if( UseMHDCT ){
     //Account for face centered field.  Note that I don't want to communicate the OldCenteredField
@@ -116,7 +116,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
     index = 0;
  
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
-      for (field = 0; field < max(NumberOfBaryonFields, SendField+1); field++)
+      for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField+1); field++)
 	if (field == SendField || SendField == ALL_FIELDS) {
 	  FORTRAN_NAME(copy3d)(BaryonField[field], &buffer[index],
 			       GridDimension, GridDimension+1, GridDimension+2,
@@ -127,7 +127,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
 	}
  
     if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
-      for (field = 0; field < max(NumberOfBaryonFields, SendField+1); field++)
+      for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField+1); field++)
 	if (field == SendField || SendField == ALL_FIELDS) {
 	  FORTRAN_NAME(copy3d)(OldBaryonField[field], &buffer[index],
 			       GridDimension, GridDimension+1, GridDimension+2,
@@ -295,7 +295,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
     index = 0;
  
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
-      for (field = 0; field < max(NumberOfBaryonFields, SendField+1); field++)
+      for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField+1); field++)
 	if (field == SendField || SendField == ALL_FIELDS) {
 	  delete ToGrid->BaryonField[field];
 	  ToGrid->BaryonField[field] = new Real[RegionSize];
@@ -308,7 +308,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor,int SendField,
 	}
  
     if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
-      for (field = 0; field < max(NumberOfBaryonFields, SendField+1); field++)
+      for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField+1); field++)
 	if (field == SendField || SendField == ALL_FIELDS) {
 	  delete ToGrid->OldBaryonField[field];
 	  ToGrid->OldBaryonField[field] = new Real[RegionSize];

@@ -34,9 +34,9 @@ class CollapsingCoolingCloudGrid : private grid {
     friend class ProblemType_CollapsingCoolingCloud;
 };
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
@@ -76,9 +76,9 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
         Real CollapsingCoolingCloudExternalTemperature;
         Real CollapsingCoolingCloudCentralTemperature;
         Real CollapsingCoolingCloudTotalEnergy;
-        int CollapsingCoolingCloudUseDensityFluctuations;
-        int CollapsingCoolingCloudRandomSeedInitialize;
-        int CollapsingCoolingCloudRandomSeed;
+        Eint CollapsingCoolingCloudUseDensityFluctuations;
+        Eint CollapsingCoolingCloudRandomSeedInitialize;
+        Eint CollapsingCoolingCloudRandomSeed;
         Real CollapsingCoolingCloudFluctuationLevel;
 
     public:
@@ -91,13 +91,13 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
     {
     }
 
-    virtual int InitializeFromRestart(
+    virtual Eint InitializeFromRestart(
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
         return SUCCESS;
     }
 
-    virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr,
+    virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
       if(debug){
@@ -129,7 +129,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
       /* local declarations */
 
       char line[MAX_LINE_LENGTH];
-      int  i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
+      Eint  i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
            SubgridDims[MAX_DIMENSION];
 
       /* make sure it is 3D */
@@ -256,7 +256,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
       calculate_radial_profiles(CollapsingCoolingCloudCentralDensity,CollapsingCoolingCloudCentralTemperature,CollapsingCoolingCloudRadius);
 
       // convert from number density, Kelvin, parsecs to Enzo internal units.
-      for(int i=0; i<RADIUS_BINS;i++){
+      for(Eint i=0; i<RADIUS_BINS;i++){
 	numdens_of_r[i] *= mu*mh/DensityUnits;  // now in Enzo internal density units 
 	T_of_r[i] *= TempToEnergyConversion;  // now in internal energy units
 	radius_bins[i] /= LengthUnits;
@@ -287,7 +287,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
 
       /* Create new HierarchyEntries. */
 
-      int lev;
+      Eint lev;
       for (lev = 0; lev < MaximumRefinementLevel; lev++)
         Subgrid[lev] = new HierarchyEntry;
 
@@ -298,7 +298,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
             nint((CollapsingCoolingCloudSubgridRight - CollapsingCoolingCloudSubgridLeft)/
                 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
                  Real(MetaData.TopGridDims[dim])))
-            *int(POW(RefineBy, lev + 1));
+            *Eint(POW(RefineBy, lev + 1));
 
         if (debug)
           enzo::print("CollapsingCoolingCloud:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
@@ -469,7 +469,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
 This is the grid-by-grid initializer.
 
 */
-    int InitializeGrid(grid *thisgrid_orig,
+    Eint InitializeGrid(grid *thisgrid_orig,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
 
@@ -492,7 +492,7 @@ This is the grid-by-grid initializer.
 
       /* declarations */
 
-      int size = 1, dim, cellindex;
+      Eint size = 1, dim, cellindex;
 
       for (dim = 0; dim < thisgrid->GridRank; dim++)
         size *= thisgrid->GridDimension[dim];
@@ -501,9 +501,9 @@ This is the grid-by-grid initializer.
 
       Real sintheta, costheta, omega;
 
-      int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
+      Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
-      int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+      Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
 	DINum, DIINum, HDINum;
 
       if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -518,7 +518,7 @@ This is the grid-by-grid initializer.
 	  ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
 	}
 
-      int MetallicityField = FALSE;
+      Eint MetallicityField = FALSE;
       if ((MetalNum = FindField(Metallicity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields))
           != -1)
         MetallicityField = TRUE;
@@ -534,7 +534,7 @@ This is the grid-by-grid initializer.
 
       /* set fields in the cylinder region */
 
-      int index, jndex, i, j, k;
+      Eint index, jndex, i, j, k;
       Real outside_rho, outside_TE, outside_GE;
 
       outside_rho =  thisgrid->BaryonField[DensNum][0];
@@ -555,7 +555,7 @@ This is the grid-by-grid initializer.
 
       }  // if(HydroMethod==2)
 
-      int cell_radial_index;
+      Eint cell_radial_index;
 
 
       for (k = 0; k < thisgrid->GridDimension[2]; k++)
@@ -586,7 +586,7 @@ This is the grid-by-grid initializer.
 
             if ( radius <= CollapsingCoolingCloudRadius ){
 
-	      for(int thisindex=1;thisindex<RADIUS_BINS;thisindex++)
+	      for(Eint thisindex=1;thisindex<RADIUS_BINS;thisindex++)
 		if(radius_bins[thisindex-1] <= radius &&
 		   radius < radius_bins[thisindex])
 		  cell_radial_index=thisindex;
@@ -764,13 +764,13 @@ void calculate_radial_profiles(Real central_density, Real central_temperature, F
 
   this_radius = dr/10.0;  // small starting radius (in cm)
 
-  for(int i=0; i<RADIUS_BINS; i++){
+  for(Eint i=0; i<RADIUS_BINS; i++){
     numdens_of_r[i]=radius_bins[i]=T_of_r[i]= -1.0;
   }
 
   enzo::print("{:e}    {:e}    {:e}\n", this_radius/pc_cm, this_temperature, n_of_r(this_radius));
 
-  int counter=0;
+  Eint counter=0;
 
   T_of_r[counter]=this_temperature;  // Kelvin
   numdens_of_r[counter]=n_of_r(this_radius);  // particles/CC

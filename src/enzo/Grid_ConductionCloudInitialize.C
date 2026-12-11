@@ -25,7 +25,7 @@
 #include "phys_constants.h"
 
 // Grid Initializer
-int grid::ConductionCloudInitialize (Real CloudOverdensity, FLOAT CloudWidth, int CloudType) {
+Eint grid::ConductionCloudInitialize (Real CloudOverdensity, FLOAT CloudWidth, Eint CloudType) {
 
   if (debug) {
     enzo::print("Entering ConductionCloudInitialize\n");
@@ -35,9 +35,9 @@ int grid::ConductionCloudInitialize (Real CloudOverdensity, FLOAT CloudWidth, in
   if (ProcessorNumber != MyProcessorNumber) 
     return SUCCESS;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
   
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
     DINum, DIINum, HDINum;
 
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -54,9 +54,9 @@ int grid::ConductionCloudInitialize (Real CloudOverdensity, FLOAT CloudWidth, in
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) == -1)
     MetalNum = 0;
 
-  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
-  for (int dim = 0; dim<GridRank; dim++) {
+  for (Eint dim = 0; dim<GridRank; dim++) {
     GridStart[dim] = 0;
     GridEnd[dim] = GridDimension[dim]-1;
   }
@@ -65,7 +65,7 @@ int grid::ConductionCloudInitialize (Real CloudOverdensity, FLOAT CloudWidth, in
 
   FLOAT x,y,z, r2, celldist;
 
-  int i,j,k;
+  Eint i,j,k;
 
   // loop over grid and set pulse values
   for (k = GridStart[2]; k <= GridEnd[2]; k++) 

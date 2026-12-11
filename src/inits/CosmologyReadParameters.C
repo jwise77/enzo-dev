@@ -19,9 +19,9 @@
 #include "macros_and_parameters.h"
 #include "CosmologyParameters.h"
  
-int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
+Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
  
-int CosmologyReadParameters(FILE *fptr)
+Eint CosmologyReadParameters(FILE *fptr)
 {
  
   char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];
@@ -42,7 +42,7 @@ int CosmologyReadParameters(FILE *fptr)
  
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
  
-    int ret = 0;
+    Eint ret = 0;
  
     // Read parameters
  

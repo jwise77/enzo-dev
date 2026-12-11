@@ -16,9 +16,7 @@
 #ifndef  __AMRHDF5WRITER__
 #define  __AMRHDF5WRITER__
 
-#include "undef_enzo_macros.h"
 #include <hdf5.h>
-#include "redef_enzo_macros.h"
 
 #define _CHECK_CONSISTENCY_
 
@@ -34,7 +32,7 @@ class AMRHDF5Writer
 
 		/* relative refinement factor in x,y,z between two levels of refinement;
 		   up to now only a factor of 2,2,2 is supported by all vis routines */
-		const int*    relativeRefinementFactor,
+		const Eint*    relativeRefinementFactor,
 		
 		/* data type of the grid function, as classified by HDF5; 
 		   compare: http://hdf.ncsa.uiuc.edu/HDF5/doc/PredefDTypes.html */
@@ -47,15 +45,15 @@ class AMRHDF5Writer
 		/* type of field; currently only scalar data is supported */
 		fieldtype  field_type,
 		
-		const int        cycle,
+		const Eint        cycle,
 		const double     time,
 		const double     redshift,
 		const Real      root_dx,
-		const int        overwrite,
-		const int        writeTimeFile,
-		const int        nFields,
-		const int        ParticlesOn,
-		const int        nParticleAttr,
+		const Eint        overwrite,
+		const Eint        writeTimeFile,
+		const Eint        nFields,
+		const Eint        ParticlesOn,
+		const Eint        nParticleAttr,
 		char           **FieldNames,
 
 		/* return true if an error occured */
@@ -66,47 +64,47 @@ class AMRHDF5Writer
   void AMRHDF5CloseSeparateParticles();
 
   void AMRHDF5CreateSeparateParticles( const char*      fileName, 
-				       const int        ParticlesOn,
-				       const int        nParticleAttr,
+				       const Eint        ParticlesOn,
+				       const Eint        nParticleAttr,
 				       bool&            error) ;
   
-  herr_t WriteTextures(  const int    timeStep,
+  herr_t WriteTextures(  const Eint    timeStep,
 			 const double physicalTime,
-			 const int    levelIndex,
+			 const Eint    levelIndex,
 			 const double *delta,
 			 
 			 const double *physicalOrigin,
 			 const double *gridCenter,
 			 const Eint64    *integerOrigin,
 			 
-			 const int    *dims,
-			 const int    dim,
-			 const int    nFields,
+			 const Eint    *dims,
+			 const Eint    dim,
+			 const Eint    nFields,
 			 char   **names,
 			 void   **dataPtr);
   
-  herr_t WriteFlat(  const int    timeStep,
+  herr_t WriteFlat(  const Eint    timeStep,
 		     const double physicalTime,
 		     const double redshift,
-		     const int    levelIndex,
+		     const Eint    levelIndex,
 		     const double *delta,
 		     
 		     const double *physicalOrigin,
 		     const Eint64    *integerOrigin,
-		     const int    *bboxflags,
-		     const int    *nghostzones,
+		     const Eint    *bboxflags,
+		     const Eint    *nghostzones,
 		     
-		     const int    *dims,
-		     const int    fieldNum,
-		     const int    nFields,
-		     const int    nParticles,
+		     const Eint    *dims,
+		     const Eint    fieldNum,
+		     const Eint    nFields,
+		     const Eint    nParticles,
 		     const char   *name,
 		     const void   *dataPtr);
 
-  herr_t writeParticles( const int nPart,
-			 const int nAttributes,
-			 const int nBaryonFields,
-			 const int Rank,
+  herr_t writeParticles( const Eint nPart,
+			 const Eint nAttributes,
+			 const Eint nBaryonFields,
+			 const Eint Rank,
 			 void **pos,
 			 void **vel,
 			 void *type,
@@ -114,33 +112,33 @@ class AMRHDF5Writer
 			 void *mass,
 			 void **attr );
 
-  herr_t writeParticles2( const int nPart,
-			  const int nAttributes,
-			  const int nBaryonFields,
-			  const int Rank,
+  herr_t writeParticles2( const Eint nPart,
+			  const Eint nAttributes,
+			  const Eint nBaryonFields,
+			  const Eint Rank,
 			  void **pos,
 			  void **vel,
 			  void *type,
 			  void *ID,
 			  void *mass,
 			  void **attr,
-			  int& alreadyopenedentry,
-			  int& NumberOfStarParticlesOnProcOnLvlEntry,
+			  Eint& alreadyopenedentry,
+			  Eint& NumberOfStarParticlesOnProcOnLvlEntry,
 			  
-			  const int    timeStep,
+			  const Eint    timeStep,
 			  const double physicalTime,
 			  const double redshift,
-			  const int    levelIndex,
+			  const Eint    levelIndex,
 			  const double *delta,
 			  
 			  const double *physicalOrigin,
 			  const Eint64    *integerOrigin,
-			  const int    *bboxflags,
-			  const int    *nghostzones ) ;
+			  const Eint    *bboxflags,
+			  const Eint    *nghostzones ) ;
   
-  herr_t writeSeparateParticles ( const int nPart,
-				  const int nAttributes,
-				  const int Rank,
+  herr_t writeSeparateParticles ( const Eint nPart,
+				  const Eint nAttributes,
+				  const Eint Rank,
 				  void **pos,
 				  void **vel,
 				  void *type,
@@ -149,8 +147,8 @@ class AMRHDF5Writer
 				  void **attr,
 				  double doubleTime,
 				  double doubleRedshift,
-				  int& alreadyopenedentry,
-				  int& NumberOfStarParticlesOnProcEntry ) ;
+				  Eint& alreadyopenedentry,
+				  Eint& NumberOfStarParticlesOnProcEntry ) ;
 
   void IncreaseGridCount();
   void IncreaseParticleGridCount();
@@ -164,8 +162,8 @@ class AMRHDF5Writer
 
   hid_t  fileId, fileId_particle;
   FILE  *index_file;
-  int    relRef[3];
-  int    gridId, particlegridId, output_particle;
+  Eint    relRef[3];
+  Eint    gridId, particlegridId, output_particle;
 
   double rootDelta[3];
   

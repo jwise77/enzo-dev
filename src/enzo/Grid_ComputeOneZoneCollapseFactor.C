@@ -28,13 +28,13 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
  
-int grid::ComputeOneZoneCollapseFactor(Real *force_factor)
+Eint grid::ComputeOneZoneCollapseFactor(Real *force_factor)
 {
   /* Return if this doesn't concern us. */
  
@@ -43,8 +43,8 @@ int grid::ComputeOneZoneCollapseFactor(Real *force_factor)
 
   /* Compute the size of the fields. */
  
-  int i, j, k, der, index, size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint i, j, k, der, index, size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
 
@@ -67,7 +67,7 @@ int grid::ComputeOneZoneCollapseFactor(Real *force_factor)
 
   /* Find Density, if possible. */
  
-  int DensNum;  
+  Eint DensNum;  
   if ((DensNum = FindField(Density, FieldType, NumberOfBaryonFields)) < 0)
     ENZO_FAIL("Cannot find density.");
 
@@ -89,7 +89,7 @@ int grid::ComputeOneZoneCollapseFactor(Real *force_factor)
                                log10(freefall_density[1][index] /
                                      freefall_density[2][index])) - gamma_eff);
         }
-        gamma_eff = min(gamma_eff, (4./3.));
+        gamma_eff = enzo::min(gamma_eff, (4./3.));
 
 	if (gamma_eff < 0.83) {
 	  force_factor[index] = 0.0;
@@ -102,8 +102,8 @@ int grid::ComputeOneZoneCollapseFactor(Real *force_factor)
 	  force_factor[index] = 1.0 + 0.2 * (gamma_eff - (4./3.)) -
 	    2.9 * POW((gamma_eff - (4./3.)), 2.);
 	}
-	force_factor[index] = max(force_factor[index], 0.0);
-	force_factor[index] = min(force_factor[index], 0.95);
+	force_factor[index] = enzo::max(force_factor[index], 0.0);
+	force_factor[index] = enzo::min(force_factor[index], 0.95);
 
       }
     }

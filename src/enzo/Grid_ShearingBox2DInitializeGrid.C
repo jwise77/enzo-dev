@@ -28,12 +28,12 @@
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, int InitialMagneticFieldConfiguration)
+Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, Eint InitialMagneticFieldConfiguration)
 {
 
  // 1 to 5 :2D shearing box
@@ -102,10 +102,10 @@ int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction, 
   const FLOAT Ly = DomainRightEdge[1] - DomainLeftEdge[1];
   /* Set up the background */
 
-  int n = 0;  
-  for (int k = 0; k < GridDimension[2]; k++) {
-    for (int j = 0; j < GridDimension[1]; j++) {
-      for (int i = 0; i < GridDimension[0]; i++, n++) {
+  Eint n = 0;  
+  for (Eint k = 0; k < GridDimension[2]; k++) {
+    for (Eint j = 0; j < GridDimension[1]; j++) {
+      for (Eint i = 0; i < GridDimension[0]; i++, n++) {
 
 	FLOAT x;
 	if (ShearingBoxProblemType==1)
@@ -250,10 +250,10 @@ int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction, 
     const FLOAT ky = 2.0*2.0*pi/Ly;
     const Real vx0 = 1e-4; // in unit of cs
     n = 0;  
-    for (int k = 0; k < GridDimension[2]; k++) {
-      for (int j = 0; j < GridDimension[1]; j++) {
-	for (int i = 0; i < GridDimension[0]; i++, n++) {
-	  int igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+    for (Eint k = 0; k < GridDimension[2]; k++) {
+      for (Eint j = 0; j < GridDimension[1]; j++) {
+	for (Eint i = 0; i < GridDimension[0]; i++, n++) {
+	  Eint igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 	  FLOAT x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
 	  FLOAT y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
 	  

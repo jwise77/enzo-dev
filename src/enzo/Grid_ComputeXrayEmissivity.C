@@ -34,9 +34,9 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
@@ -47,15 +47,15 @@ int GetUnits(Real *DensityUnits, Real *LengthUnits,
    SpectrumEmissivity is the emissivity in that bin, at that temperature,
    temp1, temp2 are log10(K) of the first and last temperature bins. */
  
-static int FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled = TRUE;
 static Real *SpectrumEnergykeV, *SpectrumEmissivity, *TotalEmissivity;
-static int NumberOfSpectralBins;
-static int NumberOfTemperatureBins;
+static Eint NumberOfSpectralBins;
+static Eint NumberOfTemperatureBins;
 static Real temp1, temp2;
  
  
  
-int grid::ComputeXrayEmissivity(Real *temperature,
+Eint grid::ComputeXrayEmissivity(Real *temperature,
 				Real *xray_emissivity, Real keV1, Real keV2,
 				char *XrayTableFileName)
 {
@@ -66,8 +66,8 @@ int grid::ComputeXrayEmissivity(Real *temperature,
  
   /* Compute the size of the fields. */
  
-  int DensNum, i, j, size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint DensNum, i, j, size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   /* Find Density, if possible. */
@@ -135,7 +135,7 @@ int grid::ComputeXrayEmissivity(Real *temperature,
 	ENZO_VFAIL("Error reading energy: {}\n", XrayTableFileName)
       }
  
-    int n = 0;
+    Eint n = 0;
     for (i = 0; i < NumberOfTemperatureBins; i++)
       for (j = 0; j < NumberOfSpectralBins; j++, n++) {
 	if (enzo::fscan_values(fptr, SpectrumEmissivity[n]) != 1) {
@@ -192,15 +192,15 @@ int grid::ComputeXrayEmissivity(Real *temperature,
  
     /* Look-up temperature and compute temperature bins to interpolate from. */
  
-    temp = min(max(temp, temp1), temp2*0.999);
-    j = int((temp-temp1)/deltemp);
+    temp = enzo::min(enzo::max(temp, temp1), temp2*0.999);
+    j = Eint((temp-temp1)/deltemp);
     frac = (temp - (temp1+j*deltemp))/deltemp;
  
     if (frac < -0.01 || frac > 1.01) {
       ENZO_VFAIL("prob: {:g} {} {} {:g}\n", frac, j, i, temp)
 
     }
-    frac = min(max(frac, 0), 1);
+    frac = enzo::min(enzo::max(frac, 0), 1);
  
     /* Add up the emissivity in selected (redshifted) band and multiply
        by n_e * n_H (assuming complete ionization!),
@@ -209,7 +209,7 @@ int grid::ComputeXrayEmissivity(Real *temperature,
     xray_emissivity[i] = TotalEmissivity[j  ]*     frac +
                          TotalEmissivity[j+1]*(1.0-frac);
     xray_emissivity[i] *= ne*nH;
-    xray_emissivity[i] = max(xray_emissivity[i], 1e-20);
+    xray_emissivity[i] = enzo::max(xray_emissivity[i], 1e-20);
  
   }
  

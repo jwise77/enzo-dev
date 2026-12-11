@@ -25,14 +25,14 @@
 #include "Grid.h"
 #include "EOS.h"
 
-int grid::UpdatePrim(Real **dU, Real c1, Real c2)
+Eint grid::UpdatePrim(Real **dU, Real c1, Real c2)
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  int i, j, k, n, dim, igrid, field, size, activesize;
+  Eint i, j, k, n, dim, igrid, field, size, activesize;
   for (dim = 0, size = 1; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
@@ -71,7 +71,7 @@ int grid::UpdatePrim(Real **dU, Real c1, Real c2)
   this->ReturnOldHydroRKPointers(OldPrim, false);   //##### whereas species in OldPrim[] are not
 
   //##### Want to mix species and colors for renormalization?  Normally you don't
-  int NSpecies_renorm;
+  Eint NSpecies_renorm;
 
   if (MixSpeciesAndColors) 
     NSpecies_renorm = NSpecies+NColor;
@@ -163,7 +163,7 @@ int grid::UpdatePrim(Real **dU, Real c1, Real c2)
 	for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
 	  igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
 	  for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++, igrid++) {
-	    Prim[field][igrid] = min(1.0, max((Prim[field][igrid]/D[n]), SmallX));
+	    Prim[field][igrid] = enzo::min(1.0, enzo::max((Prim[field][igrid]/D[n]), SmallX));
 	    sum[n] += Prim[field][igrid];
 	  }
 	}
@@ -185,7 +185,7 @@ int grid::UpdatePrim(Real **dU, Real c1, Real c2)
 
 
   // update conserved variables
-  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
@@ -298,7 +298,7 @@ int grid::UpdatePrim(Real **dU, Real c1, Real c2)
 	  if (cs*cs > DualEnergyFormalismEta1*v2 && eint1 > 0.5*eint) {
 	    eint = eint1;
 	  }
-	  eint = max(eint, emin);
+	  eint = enzo::max(eint, emin);
 	  BaryonField[GENum][igrid] = eint;
 	  BaryonField[TENum][igrid] = eint + 0.5*v2;
 	  

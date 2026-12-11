@@ -30,35 +30,35 @@ public:
         new ActiveParticleType_CenOstriker(this)
       );
   }
-  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
-  static int EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
   template <class active_particle_class>
-    static int BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				 int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				 int ThisLevel, bool CallEvolvePhotons, 
-				 int TotalActiveParticleCountPrevious[],
-				 int CenOstrikerID) { return SUCCESS; };
+    static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+				 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				 Eint ThisLevel, bool CallEvolvePhotons, 
+				 Eint TotalActiveParticleCountPrevious[],
+				 Eint CenOstrikerID) { return SUCCESS; };
   template <class active_particle_class>
-    static int AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				int ThisLevel, int TotalActiveParticleCountPrevious[],
-				int CenOstrikerID) { return SUCCESS; };
+    static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				Eint ThisLevel, Eint TotalActiveParticleCountPrevious[],
+				Eint CenOstrikerID) { return SUCCESS; };
   template <class active_particle_class>
-    static int DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				int ThisLevel, int GalaxyParticleID) {return SUCCESS; };
-  static int SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[], int ActiveParticleID);
-  static int ResetAcceleration(Real *ActiveParticleAcceleration);
-  static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-			    int particle_index);
-  static int InitializeParticleType();
+    static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				Eint ThisLevel, Eint GalaxyParticleID) {return SUCCESS; };
+  static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[], Eint ActiveParticleID);
+  static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
+  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
+			    Eint particle_index);
+  static Eint InitializeParticleType();
   ENABLED_PARTICLE_ID_ACCESSOR
   
   static Real OverdensityThreshold, MassEfficiency, MinimumDynamicalTime, 
     MinimumStarMass, MassEjectionFraction, EnergyToThermalFeedback, MetalYield;
 
-  static int FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
+  static Eint FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
 
   static bool JeansMassCriterion, StochasticStarFormation, UnigridVelocities, 
     PhysicalOverdensity, dtDependence;

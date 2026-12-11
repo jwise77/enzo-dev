@@ -31,14 +31,14 @@
 #define DEF_MU 0.5  // fully ionized hydrogen gas
 
 // function prototypes
-int InitializeRateData(FLOAT Time);
+Eint InitializeRateData(FLOAT Time);
 
 
 
 
-int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, 
+Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, 
 		               HierarchyEntry &TopGrid,
-			       TopGridData &MetaData, int local)
+			       TopGridData &MetaData, Eint local)
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -67,8 +67,8 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
   Real GasTempConstant  = 1.0;
   Real RadTempConstant  = 1.0;
   Real VelocityConstant = 1.0;
-  int   ShockDir    = 0;
-  int   CGSType     = 1;
+  Eint   ShockDir    = 0;
+  Eint   CGSType     = 1;
 
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];
@@ -137,7 +137,7 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
   }
 
   // set up field names and units
-  int BaryonField = 0;
+  Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
   if (DualEnergyFormalism) 
@@ -147,7 +147,7 @@ int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
   DataLabel[BaryonField++] = Vel2Name;
   DataLabel[BaryonField++] = RadName;
 
-  for (int i=0; i<BaryonField; i++) 
+  for (Eint i=0; i<BaryonField; i++) 
     DataUnits[i] = NULL;
 
   return SUCCESS;

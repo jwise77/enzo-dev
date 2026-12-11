@@ -28,7 +28,7 @@
 
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
 
-int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
+Eint grid::MoveAllPhotonPackages(Eint NumberOfGrids, grid* FromGrid[])
 {
 
   if (NumberOfGrids < 1) {
@@ -37,8 +37,8 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
 
   /* Determine total number of particles. */
 
-  int TotalNumberOfPackages = NumberOfPhotonPackages;
-  int gridcount;
+  Eint TotalNumberOfPackages = NumberOfPhotonPackages;
+  Eint gridcount;
 
   for (gridcount = 0; gridcount < NumberOfGrids; gridcount++) 
     TotalNumberOfPackages += FromGrid[gridcount]->NumberOfPhotonPackages;
@@ -73,8 +73,8 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid* FromGrid[])
 
   PP = PhotonPackages;
 
-  int count = NumberOfPhotonPackages;
-  int fromcount;
+  Eint count = NumberOfPhotonPackages;
+  Eint fromcount;
 
   for (gridcount = 0; gridcount < NumberOfGrids; gridcount++) {
 

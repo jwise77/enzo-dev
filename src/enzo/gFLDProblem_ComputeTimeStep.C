@@ -31,10 +31,10 @@
  
 
 Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, 
-				   int NewtIts, Real FStep, Real FResid)
+				   Eint NewtIts, Real FStep, Real FResid)
 {
   // get local mesh description
-  int Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  Eint Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   unew->size(&Nx, &Ny, &Nz, &Nvar, &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (Nx != LocDims[0]) 
     ENZO_FAIL("ComputeTimeStep error: x0 vector dims do not match");
@@ -77,15 +77,15 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
   //    step length equal to 1.
   Real dt_est = huge_number;
   Real test = dtfac[0];
-  int i;
-  for (i=0; i<2+Nchem; i++)  test = min(dtfac[i],test);
+  Eint i;
+  for (i=0; i<2+Nchem; i++)  test = enzo::min(dtfac[i],test);
   if (test != huge_number) {
 
     // initialize variables
     Real diff, w, tmp, atol;
-    int i, j, k, l;
-    int x0len = Nx + ghXl + ghXr;
-    int x1len = Ny + ghYl + ghYr;
+    Eint i, j, k, l;
+    Eint x0len = Nx + ghXl + ghXr;
+    Eint x1len = Ny + ghYl + ghYr;
     Real loc_est[Nvar];
 
     // perform local estimates for the radiation energy relative change
@@ -192,13 +192,13 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
 
     // communicate to obtain overall sum/max
     Real glob_est[Nvar];
-    int Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
+    Eint Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
 #ifdef USE_MPI
     if (Nglobal == Nx*Ny*Nz) 
       for (l=0; l<Nvar; l++)  glob_est[l] = loc_est[l];
     else {
       MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-      MPI_Arg vars = Nvar;
+      int vars = Nvar;
       if (dtnorm > 0.0) 
 	MPI_Allreduce(&loc_est,&glob_est,vars,DataType,MPI_SUM,MPI_COMM_WORLD);
       else
@@ -219,25 +219,25 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
     Real dt_est_var[Nvar];
     for (l=0; l<Nvar; l++) {
       dt_est_var[l] = (glob_est[l] == 0.0) ? huge_number : dt/glob_est[l];
-      dt_est_var[l] = min(dt_est_var[l], huge_number);
+      dt_est_var[l] = enzo::min(dt_est_var[l], huge_number);
     }
 
     // set estimated time step as minimum of component time steps
     dt_est = maxdt*TimeUnits;    // max time step estimate (physical units)
     for (l=0; l<Nvar; l++) {
-      dt_est = min(dt_est, dt_est_var[l]);
+      dt_est = enzo::min(dt_est, dt_est_var[l]);
     }
 
     // limit maximum growth per step
-    dt_est = min(dt_est, 1.1*dt);    // time step growth (physical units)
+    dt_est = enzo::min(dt_est, 1.1*dt);    // time step growth (physical units)
 
     // rescale dt estimates to normalized values
     dt_est /= TimeUnits;
     for (l=0; l<Nvar; l++)  dt_est_var[l] /= TimeUnits;
 
     // account for min/max time step size (according to user)
-    dt_est = max(dt_est, mindt);
-    dt_est = min(dt_est, maxdt);
+    dt_est = enzo::max(dt_est, mindt);
+    dt_est = enzo::min(dt_est, maxdt);
 
     if (debug) {
       enzo::print("gFLDProblem_ComputeTimestep: (E, e, ni) dt_est = (");
@@ -247,8 +247,8 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
   }
 
   // account for min/max time step size (according to user)
-  dt_est = max(dt_est, mindt);
-  dt_est = min(dt_est, maxdt);
+  dt_est = enzo::max(dt_est, mindt);
+  dt_est = enzo::min(dt_est, maxdt);
 
   return dt_est;
 }

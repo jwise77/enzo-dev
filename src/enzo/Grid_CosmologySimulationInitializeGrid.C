@@ -39,7 +39,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "fortran.def"
-void my_exit(int status);
+void my_exit(Eint status);
  
 #ifdef PROTO  // Remove troublesome HDF PROTO declaration
 #undef PROTO
@@ -56,31 +56,31 @@ void my_exit(int status);
  
 // Function prototypes
  
-int ReadFile(const char *name, int Rank, int Dims[], int StartIndex[],
-                  int EndIndex[], int BufferOffset[], Real *buffer,
-                  inits_type **tempbuffer, int Part, int Npart);
+Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
+                  Eint EndIndex[], Eint BufferOffset[], Real *buffer,
+                  inits_type **tempbuffer, Eint Part, Eint Npart);
  
-int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
-                     int EndIndex[], int BufferOffset[], int *buffer,
-                     int **tempbuffer, int Part, int Npart);
+Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
+                     Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
+                     Eint **tempbuffer, Eint Part, Eint Npart);
  
-int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
+Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
  
-void fcol(Real *x, int n, int m, FILE *log_fptr);
-void pcol(FLOAT *x, int n, int m, FILE *log_fptr);
-void icol(int *x, int n, int m, FILE *log_fptr);
+void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
+void pcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
+void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
-int Enzo_Dims_create(int nnodes, int ndims, int *dims); 
+Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims); 
  
  
-int grid::CosmologySimulationInitializeGrid(
-			  int   InitialGridNumber,
+Eint grid::CosmologySimulationInitializeGrid(
+			  Eint   InitialGridNumber,
 			  Real CosmologySimulationOmegaBaryonNow,
 			  Real CosmologySimulationOmegaCDMNow,
 			  Real CosmologySimulationInitialTemperature,
@@ -96,8 +96,8 @@ int grid::CosmologySimulationInitializeGrid(
 			  char *CosmologySimulationParticlePositionNames[],
 			  char *CosmologySimulationParticleVelocityNames[],
  			  char *CosmologySimulationParticleDisplacementNames[],
-			  int   CosmologySimulationSubgridsAreStatic,
-			  int   TotalRefinement,
+			  Eint   CosmologySimulationSubgridsAreStatic,
+			  Eint   TotalRefinement,
 			  Real CosmologySimulationInitialFractionHII,
 			  Real CosmologySimulationInitialFractionHeII,
 			  Real CosmologySimulationInitialFractionHeIII,
@@ -109,32 +109,32 @@ int grid::CosmologySimulationInitializeGrid(
 #ifdef TRANSFER
 			  Real RadHydroRadiation,
 #endif
-			  int   UseMetallicityField,
+			  Eint   UseMetallicityField,
 			  PINT &CurrentParticleNumber,
-			  int CosmologySimulationManuallySetParticleMassRatio,
+			  Eint CosmologySimulationManuallySetParticleMassRatio,
 			  Real CosmologySimulationManualParticleMassRatio,
-			  int   CosmologySimulationCalculatePositions,
+			  Eint   CosmologySimulationCalculatePositions,
 			  Real CosmologySimulationInitialUniformBField[])
 {
  
-  int idim, dim, i, j, vel = 0, OneComponentPerFile = TRUE, ndim, level;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint idim, dim, i, j, vel = 0, OneComponentPerFile = TRUE, ndim, level;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
     HMNum = 0, H2INum = 0, H2IINum = 0,
     DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0;
 #ifdef TRANSFER
-  int EgNum = 0;
-  int kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, PhotoGammaNum = 0;
+  Eint EgNum = 0;
+  Eint kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, PhotoGammaNum = 0;
 #endif
 #ifdef EMISSIVITY
-  int EtaNum = 0;
+  Eint EtaNum = 0;
 #endif
-  int MachNum = 0, PSTempNum = 0, PSDenNum = 0;
+  Eint MachNum = 0, PSTempNum = 0, PSDenNum = 0;
  
-  int ExtraField[2] = {0, 0};
-  int ForbidNum = 0, iTE = 0, iCRD = 0;
+  Eint ExtraField[2] = {0, 0};
+  Eint ForbidNum = 0, iTE = 0, iCRD = 0;
  
   inits_type *tempbuffer = NULL;
-  int *int_tempbuffer = NULL;
+  Eint *int_tempbuffer = NULL;
  
   hid_t       file_id, dset_id, attr_id, type_id, int_type_id;
   hid_t       mem_dsp_id, file_dsp_id, attr_dsp_id;
@@ -144,7 +144,7 @@ int grid::CosmologySimulationInitializeGrid(
  
   hsize_t     xfer_size;
   hsize_t     Slab_Dims[4];
-  int         Slab_Rank;
+  Eint         Slab_Rank;
  
   hsize_t     mem_stride, mem_count, mem_block;
   hsize_t     slab_stride[4], slab_count[4], slab_block[4];
@@ -153,15 +153,15 @@ int grid::CosmologySimulationInitializeGrid(
   hsize_t    mem_offset;
   hsize_t    slab_offset[4];
  
-  int NSeg, LSeg, Part;
+  Eint NSeg, LSeg, Part;
  
-  int component_rank_attr;
-  int component_size_attr;
-  int field_rank_attr;
-  int field_dims_attr[3];
+  Eint component_rank_attr;
+  Eint component_size_attr;
+  Eint field_rank_attr;
+  Eint field_dims_attr[3];
  
-  int AA,BB,CC,II,JJ,KK,MM;
-  int enzo_layout[3];
+  Eint AA,BB,CC,II,JJ,KK,MM;
+  Eint enzo_layout[3];
 
 //  MPI_Arg NOP,RNK;
 //  MPI_Arg mpi_layout[3];
@@ -169,9 +169,9 @@ int grid::CosmologySimulationInitializeGrid(
   FILE *log_fptr = NULL;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
   if ( NumberOfProcessors > 64 )
@@ -202,7 +202,7 @@ int grid::CosmologySimulationInitializeGrid(
  
   // Determine if the data should be loaded in or not
  
-  int ReadData = TRUE, Offset[] = {0,0,0};
+  Eint ReadData = TRUE, Offset[] = {0,0,0};
  
   if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
     ReadData = FALSE;
@@ -340,7 +340,7 @@ int grid::CosmologySimulationInitializeGrid(
  
   // Determine the size of the fields
  
-  int size = 1;
+  Eint size = 1;
  
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
@@ -372,7 +372,7 @@ int grid::CosmologySimulationInitializeGrid(
             ENZO_FAIL("Error reading density field.");
     }
     for (i = 0; i < size; i++)
-      BaryonField[0][i] = max(BaryonField[0][i], DENSITY_FLOOR);
+      BaryonField[0][i] = enzo::max(BaryonField[0][i], DENSITY_FLOOR);
   }
  
 
@@ -546,9 +546,9 @@ int grid::CosmologySimulationInitializeGrid(
     if (StringKick > 0.) { // gives only baryons a uniform kick velocity in x direction
       // models http://adsabs.harvard.edu/abs/2010PhRvD..82h3520T
       enzo::print("adding string kick {:f} {:f}\n", StringKick, StringKick/VelocityUnits*1e5);
-      int dim0 = vel + StringKickDimension;
-      int dim1 = vel + (StringKickDimension+1) % GridRank;
-      int dim2 = vel + (StringKickDimension+2) % GridRank;
+      Eint dim0 = vel + StringKickDimension;
+      Eint dim1 = vel + (StringKickDimension+1) % GridRank;
+      Eint dim2 = vel + (StringKickDimension+2) % GridRank;
       for (i = 0; i < size; i++) {
 	BaryonField[0][i]   = 	    
 	  (CosmologySimulationOmegaBaryonNow)/(OmegaMatterNow);
@@ -594,11 +594,11 @@ int grid::CosmologySimulationInitializeGrid(
       }
 
       if(UseMHDCT){
-        for(int field=0;field<3;field++)
-          for(int k=0; k<MagneticDims[field][2]; k++)
-            for(int j=0; j<MagneticDims[field][1]; j++)
-              for(int i=0; i<MagneticDims[field][0];i++){
-                int index = i+MagneticDims[field][0]*(j+MagneticDims[field][1]*k);
+        for(Eint field=0;field<3;field++)
+          for(Eint k=0; k<MagneticDims[field][2]; k++)
+            for(Eint j=0; j<MagneticDims[field][1]; j++)
+              for(Eint i=0; i<MagneticDims[field][0];i++){
+                Eint index = i+MagneticDims[field][0]*(j+MagneticDims[field][1]*k);
                 MagneticField[field][index] = 
                     CosmologySimulationInitialUniformBField[field];
               }                               
@@ -613,7 +613,7 @@ int grid::CosmologySimulationInitializeGrid(
  
   // This routine reads data from Inits and Ring: 32- or 64-bit
  
-  int ii = sizeof(inits_type);
+  Eint ii = sizeof(inits_type);
  
   //  fprintf(stderr, "CSIG size of inits_type is %" ISYM"\n", ii);
  
@@ -642,9 +642,9 @@ int grid::CosmologySimulationInitializeGrid(
  
     // Get the number of particles by reading the file attributes
  
-    int TempInt = 0, Dim[1], Start[1] = {0}, End[1], Zero[1] = {0};
+    Eint TempInt = 0, Dim[1], Start[1] = {0}, End[1], Zero[1] = {0};
  
-    int TempIntArray[MAX_DIMENSION] = {0, 0, 0}, TotalParticleCount = 0;
+    Eint TempIntArray[MAX_DIMENSION] = {0, 0, 0}, TotalParticleCount = 0;
 
     if (!CosmologySimulationCalculatePositions &&
 	CosmologySimulationParticlePositionNames[0] == NULL) {
@@ -690,9 +690,9 @@ int grid::CosmologySimulationInitializeGrid(
  
  
  
-      int PreSortedParticles = 0;
-      int NumSortedParticles = 0;
-      int TotParticleCount = 0;
+      Eint PreSortedParticles = 0;
+      Eint NumSortedParticles = 0;
+      Eint TotParticleCount = 0;
  
       if (ParallelParticleIO)
       {
@@ -707,7 +707,7 @@ int grid::CosmologySimulationInitializeGrid(
  
       //  Generate subgrid to MPI task map for filenames
 
-      MPI_Arg mpi_size;
+      int mpi_size;
 
 #ifdef USE_MPI 
       MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -729,8 +729,8 @@ int grid::CosmologySimulationInitializeGrid(
       MPI_Dims_create(NOP, RNK, mpi_layout);
 */
 
-      int NOP, RNK;
-      int mpi_layout[3];
+      Eint NOP, RNK;
+      Eint mpi_layout[3];
 
       NOP = mpi_size;
       RNK = 3;
@@ -805,7 +805,7 @@ int grid::CosmologySimulationInitializeGrid(
  
   enzo::print("PreSortedParticles - ParallelRootGridIO\n");
  
-  int fln, ext, lex;
+  Eint fln, ext, lex;
   char *Extension = NULL;
  
   lex = 0;
@@ -928,7 +928,7 @@ int grid::CosmologySimulationInitializeGrid(
  
   // Allocate buffer for integer particle data
  
-  int *IntRingTemp = new int[NumberOfParticles];
+  Eint *IntRingTemp = new Eint[NumberOfParticles];
  
  
  
@@ -1391,7 +1391,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
     Eunsigned_int BitMaskTrue;
     Eunsigned_int *BitArray = NULL;
     Eunsigned_int TestBit;
-    int XMask;
+    Eint XMask;
  
     BitsPerInt = 8 * sizeof(BitsPerInt);
     BitMaskSize = (TotalParticleCount/BitsPerInt)+1;
@@ -1431,20 +1431,20 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
       End[0] = TotalParticleCount - 1;
       Dim[0] = TotalParticleCount;
  
-      int ppbuffsize, pp1, pp2, ppoffset, ppcount;
+      Eint ppbuffsize, pp1, pp2, ppoffset, ppcount;
  
-      ppbuffsize = min(1024,TotalParticleCount);
+      ppbuffsize = enzo::min(1024,TotalParticleCount);
  
 //    printf("ppbuffsize = %" ISYM"\n", ppbuffsize);
  
       if (io_log) enzo::print(log_fptr, "Allocate {} inits_type for TempField\n", ppbuffsize);
  
       inits_type *TempField = new inits_type[ppbuffsize];
-      int *IntTempField = new int[ppbuffsize];
+      Eint *IntTempField = new Eint[ppbuffsize];
  
       for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize)
       {
-        pp2 = min(pp1+ppbuffsize-1,TotalParticleCount-1);
+        pp2 = enzo::min(pp1+ppbuffsize-1,TotalParticleCount-1);
         ppoffset = pp1;
         ppcount = pp2-pp1+1;
 //      if (io_log) fprintf(log_fptr, "PP1 = %" ISYM", PP2 = %" ISYM", PPoffset = %" ISYM", PPCount = %" ISYM"\n", pp1, pp2, ppoffset, ppcount);
@@ -1453,7 +1453,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
  
  
-      int n;
+      Eint n;
  
       for (dim = 0; dim < GridRank; dim++) {
  
@@ -1461,7 +1461,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
       for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize)
       {
-        pp2 = min(pp1+ppbuffsize-1,TotalParticleCount-1);
+        pp2 = enzo::min(pp1+ppbuffsize-1,TotalParticleCount-1);
         ppoffset = pp1;
         ppcount = pp2-pp1+1;
  
@@ -1559,7 +1559,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for (idim = 0; idim < field_rank_attr; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (int) field_dims_attr[idim]);
+          if (io_log) enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (Eint) field_dims_attr[idim]);
         }
  
         xfer_size = 1;
@@ -1569,7 +1569,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           xfer_size = xfer_size * field_dims_attr[idim];
         }
  
-        if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (int) xfer_size);
+        if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (Eint) xfer_size);
  
  
  
@@ -1584,11 +1584,11 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
         Slab_Dims[0] = component_rank_attr;
         Slab_Dims[1] = field_dims_attr[0];
  
-        if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (int) Slab_Rank);
+        if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (Eint) Slab_Rank);
  
         for ( idim = 0; idim < Slab_Rank; idim++ )
         {
-          if (io_log) enzo::print(log_fptr, "    {}:  {}\n", idim, (int) Slab_Dims[idim]);
+          if (io_log) enzo::print(log_fptr, "    {}:  {}\n", idim, (Eint) Slab_Dims[idim]);
         }
  
         slab_offset[0] = Part;
@@ -1605,10 +1605,10 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for ( idim=0; idim < Slab_Rank; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (int) slab_offset[idim], (int) slab_count[idim], (int) slab_stride[idim], (int) slab_block[idim]);
+          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (Eint) slab_offset[idim], (Eint) slab_count[idim], (Eint) slab_stride[idim], (Eint) slab_block[idim]);
         }
-        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (int) xfer_size);
-        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (int) component_size_attr);
+        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (Eint) xfer_size);
+        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (Eint) component_size_attr);
  
         // Data in memory is considered 1D, stride 1, with zero offset
  
@@ -1731,7 +1731,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
       for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize)
       {
-        pp2 = min(pp1+ppbuffsize-1,TotalParticleCount-1);
+        pp2 = enzo::min(pp1+ppbuffsize-1,TotalParticleCount-1);
         ppoffset = pp1;
         ppcount = pp2-pp1+1;
  
@@ -1763,10 +1763,10 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for ( idim=0; idim < Slab_Rank; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (int) slab_offset[idim], (int) slab_count[idim], (int) slab_stride[idim], (int) slab_block[idim]);
+          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (Eint) slab_offset[idim], (Eint) slab_count[idim], (Eint) slab_stride[idim], (Eint) slab_block[idim]);
         }
-        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (int) xfer_size);
-        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (int) component_size_attr);
+        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (Eint) xfer_size);
+        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (Eint) component_size_attr);
  
         // Data in memory is considered 1D, stride 1, with zero offset
  
@@ -1846,7 +1846,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
       for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize)
       {
-        pp2 = min(pp1+ppbuffsize-1,TotalParticleCount-1);
+        pp2 = enzo::min(pp1+ppbuffsize-1,TotalParticleCount-1);
         ppoffset = pp1;
         ppcount = pp2-pp1+1;
  
@@ -1943,7 +1943,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for (idim = 0; idim < field_rank_attr; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (int) field_dims_attr[idim]);
+          if (io_log) enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (Eint) field_dims_attr[idim]);
         }
  
         xfer_size = 1;
@@ -1953,17 +1953,17 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           xfer_size = xfer_size * field_dims_attr[idim];
         }
  
-        if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (int) xfer_size);
+        if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (Eint) xfer_size);
  
         Slab_Rank = field_rank_attr+1;
  
         Slab_Dims[0] = component_rank_attr;
         Slab_Dims[1] = field_dims_attr[0];
  
-        if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (int) Slab_Rank);
+        if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (Eint) Slab_Rank);
         for ( idim = 0; idim < Slab_Rank; idim++ )
         {
-          if (io_log) enzo::print(log_fptr, "    {}:  {}\n", idim, (int) Slab_Dims[idim]);
+          if (io_log) enzo::print(log_fptr, "    {}:  {}\n", idim, (Eint) Slab_Dims[idim]);
         }
  
         slab_offset[0] = Part;
@@ -1980,10 +1980,10 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for ( idim=0; idim < Slab_Rank; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (int) slab_offset[idim], (int) slab_count[idim], (int) slab_stride[idim], (int) slab_block[idim]);
+          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (Eint) slab_offset[idim], (Eint) slab_count[idim], (Eint) slab_stride[idim], (Eint) slab_block[idim]);
         }
-        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (int) xfer_size);
-        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (int) component_size_attr);
+        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (Eint) xfer_size);
+        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (Eint) component_size_attr);
  
         // Data in memory is considered 1D, stride 1, with zero offset
  
@@ -2062,7 +2062,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
       for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize)
       {
-        pp2 = min(pp1+ppbuffsize-1,TotalParticleCount-1);
+        pp2 = enzo::min(pp1+ppbuffsize-1,TotalParticleCount-1);
         ppoffset = pp1;
         ppcount = pp2-pp1+1;
  
@@ -2154,7 +2154,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for (idim = 0; idim < field_rank_attr; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (int) field_dims_attr[idim]);
+          if (io_log) enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (Eint) field_dims_attr[idim]);
         }
  
         xfer_size = 1;
@@ -2164,17 +2164,17 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           xfer_size = xfer_size * field_dims_attr[idim];
         }
  
-        if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (int) xfer_size);
+        if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (Eint) xfer_size);
  
         Slab_Rank = field_rank_attr+1;
  
         Slab_Dims[0] = component_rank_attr;
         Slab_Dims[1] = field_dims_attr[0];
  
-        if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (int) Slab_Rank);
+        if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (Eint) Slab_Rank);
         for ( idim = 0; idim < Slab_Rank; idim++ )
         {
-          if (io_log) enzo::print(log_fptr, "    {}:  {}\n", idim, (int) Slab_Dims[idim]);
+          if (io_log) enzo::print(log_fptr, "    {}:  {}\n", idim, (Eint) Slab_Dims[idim]);
         }
  
         slab_offset[0] = Part;
@@ -2191,10 +2191,10 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for ( idim=0; idim < Slab_Rank; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (int) slab_offset[idim], (int) slab_count[idim], (int) slab_stride[idim], (int) slab_block[idim]);
+          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (Eint) slab_offset[idim], (Eint) slab_count[idim], (Eint) slab_stride[idim], (Eint) slab_block[idim]);
         }
-        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (int) xfer_size);
-        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (int) component_size_attr);
+        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (Eint) xfer_size);
+        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (Eint) component_size_attr);
  
         // Data in memory is considered 1D, stride 1, with zero offset
  
@@ -2271,7 +2271,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
       for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize)
       {
-        pp2 = min(pp1+ppbuffsize-1,TotalParticleCount-1);
+        pp2 = enzo::min(pp1+ppbuffsize-1,TotalParticleCount-1);
         ppoffset = pp1;
         ppcount = pp2-pp1+1;
  
@@ -2363,7 +2363,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for (idim = 0; idim < field_rank_attr; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (int) field_dims_attr[idim]);
+          if (io_log) enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (Eint) field_dims_attr[idim]);
         }
  
         xfer_size = 1;
@@ -2373,17 +2373,17 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           xfer_size = xfer_size * field_dims_attr[idim];
         }
  
-        if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (int) xfer_size);
+        if (io_log) enzo::print(log_fptr, "  Grid Elements {}\n", (Eint) xfer_size);
  
         Slab_Rank = field_rank_attr+1;
  
         Slab_Dims[0] = component_rank_attr;
         Slab_Dims[1] = field_dims_attr[0];
  
-        if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (int) Slab_Rank);
+        if (io_log) enzo::print(log_fptr, "  Extended Rank {}\n", (Eint) Slab_Rank);
         for ( idim = 0; idim < Slab_Rank; idim++ )
         {
-          if (io_log) enzo::print(log_fptr, "    {}:  {}\n", idim, (int) Slab_Dims[idim]);
+          if (io_log) enzo::print(log_fptr, "    {}:  {}\n", idim, (Eint) Slab_Dims[idim]);
         }
  
         slab_offset[0] = Part;
@@ -2400,10 +2400,10 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         for ( idim=0; idim < Slab_Rank; idim++)
         {
-          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (int) slab_offset[idim], (int) slab_count[idim], (int) slab_stride[idim], (int) slab_block[idim]);
+          if (io_log) enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", idim, (Eint) slab_offset[idim], (Eint) slab_count[idim], (Eint) slab_stride[idim], (Eint) slab_block[idim]);
         }
-        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (int) xfer_size);
-        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (int) component_size_attr);
+        if (io_log) enzo::print(log_fptr, "Xfer_size {}\n", (Eint) xfer_size);
+        if (io_log) enzo::print(log_fptr, "Comp_size {}\n", (Eint) component_size_attr);
  
         // Data in memory is considered 1D, stride 1, with zero offset
  
@@ -2633,7 +2633,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
 	// If there are exactly 1/8 as many particles as cells, then set the
 	// particle mass to 8 times the usual
     
-	int NumberOfActiveCells = (GridEndIndex[0]-GridStartIndex[0]+1)*
+	Eint NumberOfActiveCells = (GridEndIndex[0]-GridStartIndex[0]+1)*
 	  (GridEndIndex[1]-GridStartIndex[1]+1)*
 	  (GridEndIndex[2]-GridStartIndex[2]+1);
 	if (NumberOfParticles*8 == NumberOfActiveCells)

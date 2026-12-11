@@ -46,12 +46,12 @@ char DefaultExtraDir[]="ED00";
  
  
  
-int SetDefaultGlobalValues(TopGridData &MetaData)
+Eint SetDefaultGlobalValues(TopGridData &MetaData)
 {
  
   /* declarations */
  
-  int dim, i, j;
+  Eint dim, i, j;
  
   huge_number               = 1.0e+20;
   tiny_number               = 1.0e-20;
@@ -1013,12 +1013,12 @@ int SetDefaultGlobalValues(TopGridData &MetaData)
   MHD_ProjectE = TRUE;
   UseMHDCT = FALSE;
   EquationOfState = 0;
-  for(int dccdbg=0; dccdbg<MAX_EXTRA_OUTPUTS;dccdbg++) ExtraOutputs[dccdbg]=INT_UNDEFINED;
+  for(Eint dccdbg=0; dccdbg<MAX_EXTRA_OUTPUTS;dccdbg++) ExtraOutputs[dccdbg]=INT_UNDEFINED;
   WriteAcceleration = FALSE;
 
   CorrectParentBoundaryFlux = FALSE; //Corrects (or doesn't) parent flux when subgrid shares an exposed face with parent.
 
-  for(int dccdbg=0; dccdbg<MAX_EXTRA_OUTPUTS;dccdbg++) ExtraOutputs[dccdbg]=INT_UNDEFINED;
+  for(Eint dccdbg=0; dccdbg<MAX_EXTRA_OUTPUTS;dccdbg++) ExtraOutputs[dccdbg]=INT_UNDEFINED;
   MoveParticlesBetweenSiblings = TRUE;
 
   /* Particle Splitter */
@@ -1028,11 +1028,11 @@ int SetDefaultGlobalValues(TopGridData &MetaData)
   ParticleSplitterRandomSeed = 131180;
   ParticleSplitterMustRefine = FALSE;
   ParticleSplitterMustRefineIDFile = NULL;
-  for(int i = 0; i < MAX_SPLIT_ITERATIONS; i++)
+  for(Eint i = 0; i < MAX_SPLIT_ITERATIONS; i++)
     ParticleSplitterFraction[i] = 1.0;
-  for(int i = 0; i < MAX_DIMENSION; i++)
+  for(Eint i = 0; i < MAX_DIMENSION; i++)
     ParticleSplitterCenter[i] = -1.0;
-  for(int i = 0; i < MAX_SPLIT_ITERATIONS; i++)
+  for(Eint i = 0; i < MAX_SPLIT_ITERATIONS; i++)
     ParticleSplitterCenterRegion[i] = -1.0;
 
   /* Magnetic Field Resetter */

@@ -1,6 +1,6 @@
 struct PhotonBuffer {
   Real		Photons;
-  int		Type;
+  Eint		Type;
   Real		Energy;                   
   Real		ColumnDensity;
   double	CrossSection;
@@ -9,16 +9,16 @@ struct PhotonBuffer {
   FLOAT		CurrentTime;
   FLOAT		Radius;
   long		ipix;
-  int		level;
+  Eint		level;
   FLOAT		SourcePosition[3];
   Real		SourcePositionDiff;
-  int		SuperSourceID;
+  Eint		SuperSourceID;
 };
 
 struct GroupPhotonList {
   char PausedPhoton;
-  int ToLevel;
-  int ToGrid;
+  Eint ToLevel;
+  Eint ToGrid;
   //  int FromLevel;
   //  int FromGrid;
   PhotonBuffer buffer;

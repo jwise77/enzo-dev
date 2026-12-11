@@ -27,8 +27,8 @@
  
  
  
-int WriteIntField(int Rank, int Dims[3], int *Field, char *Name, int Part, int Npart,
-               int GridRank, int Starts[3], int Ends[3], int Tops[3])
+Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, Eint Npart,
+               Eint GridRank, Eint Starts[3], Eint Ends[3], Eint Tops[3])
 {
  
  
@@ -39,7 +39,7 @@ int WriteIntField(int Rank, int Dims[3], int *Field, char *Name, int Part, int N
   hsize_t     out_dims[3];
   hsize_t     dimm;
   hsize_t     slab_dims[4];
-  int         slab_rank;
+  Eint         slab_rank;
   hsize_t     mem_stride, mem_count;
   hsize_t     file_stride[4], file_count[4];
   hsize_t     attr_count;
@@ -51,29 +51,29 @@ int WriteIntField(int Rank, int Dims[3], int *Field, char *Name, int Part, int N
  
   herr_t      h5_status;
  
-  int         dim;
+  Eint         dim;
  
-  int         component_rank_attr;
-  int         component_size_attr;
-  int         field_rank_attr;
-  int         field_dims_attr[3];
+  Eint         component_rank_attr;
+  Eint         component_size_attr;
+  Eint         field_rank_attr;
+  Eint         field_dims_attr[3];
 
-  int         chunk;
-  int         numchunks = 0;
+  Eint         chunk;
+  Eint         numchunks = 0;
  
   FILE        *dumpfile = NULL;
   FILE        *log = NULL;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
 #ifdef DUMP_OK
-  int         dump_ok = 1;
+  Eint         dump_ok = 1;
 #else
-  int         dump_ok = 0;
+  Eint         dump_ok = 0;
 #endif
  
   if (dump_ok) dumpfile = fopen("DumpWF","a");
@@ -118,7 +118,7 @@ int WriteIntField(int Rank, int Dims[3], int *Field, char *Name, int Part, int N
  
   for ( dim = 0; dim < slab_rank; dim++ )
   {
-    if (io_log) enzo::print(log, "    {}:  {}\n", dim, (int) slab_dims[dim]);
+    if (io_log) enzo::print(log, "    {}:  {}\n", dim, (Eint) slab_dims[dim]);
   }
  
   dimm = 1;
@@ -128,7 +128,7 @@ int WriteIntField(int Rank, int Dims[3], int *Field, char *Name, int Part, int N
     dimm = dimm * Dims[dim];
   }
  
-  if (io_log) enzo::print(log, "  Grid Elements {}\n", (int) dimm);
+  if (io_log) enzo::print(log, "  Grid Elements {}\n", (Eint) dimm);
  
   component_rank_attr = Npart;
   component_size_attr = dimm;
@@ -169,7 +169,7 @@ int WriteIntField(int Rank, int Dims[3], int *Field, char *Name, int Part, int N
  
   */
  
-  int ll = sizeof(Eint);
+  Eint ll = sizeof(Eint);
  
   switch(ll)
   {

@@ -79,7 +79,7 @@ class gFLDProblem : public virtual NonlinearProblemABC {
                                  // Note: these INCLUDE Dirichlet zones, even 
                                  //   though those are not included as active 
                                  //   data in the vectors or physics routines.
-  int SolvOff[3];                // offset between HYPRE mesh and active mesh; 
+  Eint SolvOff[3];                // offset between HYPRE mesh and active mesh; 
                                  //   typically 0, but will be 1 for inclusion 
                                  //   of Dirichlet zones in HYPRE grid.
 
@@ -93,39 +93,39 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   Eflt64 *HYPREbuff;             // holds contiguous sections of rhs/sol
 
   // HYPRE solver diagnostics
-  int totIters;                  // total MG iterations for solves
+  Eint totIters;                  // total MG iterations for solves
 
   // Inexact Newton solver-specific data
   InexactNewtonSolver *INSolve;  // Inexact Newton solver
-  int approx_jac;                // param to approximate the local jacobian: 
+  Eint approx_jac;                // param to approximate the local jacobian: 
                                  //    0 -> use the analytical jac (default)
                                  //    1 -> approximate the jac
-  int initial_guess;             // parameter for setting the initial guess:
+  Eint initial_guess;             // parameter for setting the initial guess:
                                  //    0 -> use previous time step
                                  //    1 -> full fwd Euler (local sources)
                                  //    2 -> full fwd Euler (all rhs)
                                  //    3 -> partial fwd Euler (local sources)
                                  //    4 -> partial fwd Euler (all rhs)
                                  //    5 -> local analytic guess (Rx only)
-  int newt_linesearch;           // use a linesearch in the Newton method
+  Eint newt_linesearch;           // use a linesearch in the Newton method
                                  //    0 -> no linesearch
                                  //  !=0 -> linesearch (i.e. damped Newton)
-  int newt_maxit;                // maximum number of iterations
-  int newt_norm;                 // norm for convergence measurement
+  Eint newt_maxit;                // maximum number of iterations
+  Eint newt_norm;                 // norm for convergence measurement
   Real newt_INconst;            // Inexact-Newton constant
   Real newt_tol;                // Newton tolerance
   Real newt_MinLinesearch;      // minimum allowed line-search length
 
   // General problem grid information
   bool OnBdry[3][2]; // denotes if proc owns piece of boundary
-  int rank;          // Rank of self-gravity problem
-  int layout[3];     // number of procs in each dim (1-based)
-  int location[3];   // location of this proc in each dim (0-based)
-  int NBors[3][2];   // process IDs of L/R neighbors in each dim
-  int LocDims[3];    // implicit problem local dims (no ghost or bdry cells)
-  int ArrDims[3];    // local array sizes (includes ghost and bdry cells)
-  int GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
-  int GlobDims[3];   // implicit problem global dimensions (active cells only)
+  Eint rank;          // Rank of self-gravity problem
+  Eint layout[3];     // number of procs in each dim (1-based)
+  Eint location[3];   // location of this proc in each dim (0-based)
+  Eint NBors[3][2];   // process IDs of L/R neighbors in each dim
+  Eint LocDims[3];    // implicit problem local dims (no ghost or bdry cells)
+  Eint ArrDims[3];    // local array sizes (includes ghost and bdry cells)
+  Eint GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
+  Eint GlobDims[3];   // implicit problem global dimensions (active cells only)
   Real dx[3];             // mesh size in each dimension
   Real EdgeVals[3][2];    // L/R edges of this proc's subdomain
   Real *EBdryVals[3][2];  // boundary values for radiation BCs
@@ -139,12 +139,12 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   Real dtnorm;        // norm choice for computing relative change:
                        //    0 -> max pointwise norm (default)
                        //   >0 -> rms p-norm over entire domain
-  int dtsolver;        // enable solver heuristic-based time step selection
+  Eint dtsolver;        // enable solver heuristic-based time step selection
   Real tnew;          // new time
   Real told;          // old time
   Real dt;            // time step size
   Real theta;         // implicitness parameter (1->BE, 0.5->CN, 0->FE)
-  int LimType;         // flux limiter formulation:
+  Eint LimType;         // flux limiter formulation:
                        //    0 -> standard Levermore-Pomraning limiter (LP, 1981)
                        //    1 -> rational approx. to LP limiter (LP, 1981)
                        //    2 -> Larsen n=2 limiter
@@ -159,12 +159,12 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   EnzoVector *tmp2;    // temporary 
   EnzoVector *tmp3;    // temporary 
 
-  int AnalyticChem;    // use analytical reaction solver instead of theta-method
+  Eint AnalyticChem;    // use analytical reaction solver instead of theta-method
   
   // problem defining data
   Real *UTypVals;     // constants giving typical values for each species
-  int Nchem;           // number of chemical species (non-negative integer)
-  int Model;           // model choice, 0=>decoupled ODE test case
+  Eint Nchem;           // number of chemical species (non-negative integer)
+  Eint Model;           // model choice, 0=>decoupled ODE test case
                        //               1=>case B HII recomb, no emissivity
                        //               2=>case A HII recomb, with emissivity
                        //               3=>coupled ODE test case
@@ -215,7 +215,7 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   Real hnu0_HI;            // HI ionization threshold (eV)
   Real hnu0_HeI;           // HeI ionization threshold (eV)
   Real hnu0_HeII;          // HeII ionization threshold (eV)
-  int ESpectrum;            // integer flag determining spectrum choice
+  Eint ESpectrum;            // integer flag determining spectrum choice
                             //   1 -> 1e5 black body spectrum
                             //   0 -> simple power law spectrum
                             //  -1 -> monochromatic spectrum
@@ -244,21 +244,21 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   Real *OpacityE;  // Energy mean opacity
 
   // private computation routines
-  int LocRHS(EnzoVector *locrhs, Real time, EnzoVector *u);
-  int ComputeRHS(EnzoVector *rhsval, Real time, EnzoVector *u);
-  int ComputeTemperature(Real *Temperature, Real time, 
+  Eint LocRHS(EnzoVector *locrhs, Real time, EnzoVector *u);
+  Eint ComputeRHS(EnzoVector *rhsval, Real time, EnzoVector *u);
+  Eint ComputeTemperature(Real *Temperature, Real time, 
 			 FLOAT a, EnzoVector *u);
-  int MatrixEntries(Eflt64 *matentries, Real *Eg, Real *Eg0, 
+  Eint MatrixEntries(Eflt64 *matentries, Real *Eg, Real *Eg0, 
 		    Real *Temperature, Real *OpacityE, Real *adjvec);
-  int SetNewtonBCs(Eflt64 *matentries, Real *rhsentries);
-  int DiffRHS(Real *drhs, Real *Eg, Real *Eg0, Real *Temperature, 
+  Eint SetNewtonBCs(Eflt64 *matentries, Real *rhsentries);
+  Eint DiffRHS(Real *drhs, Real *Eg, Real *Eg0, Real *Temperature, 
 	      Real *OpacityE);
-  int LocalRHS(Real *Egrhs, Real *ecrhs, Real *HIrhs, Real *HeIrhs, 
+  Eint LocalRHS(Real *Egrhs, Real *ecrhs, Real *HIrhs, Real *HeIrhs, 
 	       Real *HeIIrhs, Real *Egsrc, Real *ecsrc, Real *HIsrc, 
 	       Real *HeIsrc, Real *HeIIsrc, Real *time, Real *ec, 
 	       Real *Eg, Real *Temperature, Real *kappaP, 
 	       Real *kappaE, Real *nHI, Real *nHeI, Real *nHeII);
-  int LocalJac(Real *Egjac_Eg, Real *Egjac_ec, Real *Egjac_HI, 
+  Eint LocalJac(Real *Egjac_Eg, Real *Egjac_ec, Real *Egjac_HI, 
 	       Real *Egjac_HeI, Real *Egjac_HeII, Real *ecjac_Eg, 
 	       Real *ecjac_ec, Real *ecjac_HI, Real *ecjac_HeI, 
 	       Real *ecjac_HeII, Real *HIjac_Eg, Real *HIjac_ec, 
@@ -268,24 +268,24 @@ class gFLDProblem : public virtual NonlinearProblemABC {
 	       Real *HeIIjac_ec, Real *HeIIjac_HI, Real *HeIIjac_HeI, 
 	       Real *HeIIjac_HeII, Real *time, Real *ec, Real *Eg, 
 	       Real *nHI, Real *nHeI, Real *nHeII);
-  int BlockSolve(Real *Amat, Real *xvec, Real *bvec, int *N, int *M);
-  int Opacity(Real *OpacityP, Real *OpacityE, Real *time, Real *n_HI, 
+  Eint BlockSolve(Real *Amat, Real *xvec, Real *bvec, Eint *N, Eint *M);
+  Eint Opacity(Real *OpacityP, Real *OpacityE, Real *time, Real *n_HI, 
 	      Real *n_HeI, Real *n_HeII, Real *Temperature);
-  int RadiationSource(Real *Egsrc, Real *time, Real *Eg, Real *ec, 
+  Eint RadiationSource(Real *Egsrc, Real *time, Real *Eg, Real *ec, 
 		      Real *n_HI, Real *n_HeI, Real *n_HeII, 
 		      Real *Temperature);
-  int GasEnergySource(Real *ecsrc, Real *time, Real *Eg, Real *ec, 
+  Eint GasEnergySource(Real *ecsrc, Real *time, Real *Eg, Real *ec, 
 		      Real *n_HI, Real *n_HeI, Real *n_HeII, 
 		      Real *Temperature);
-  int ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, 
+  Eint ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, 
 		      Real *time, Real *Eg, Real *ec, Real *n_HI, 
 		      Real *n_HeI, Real *n_HeII, Real *Temperature);
   Real RadiationSpectrum(Real nu);
-  Real CrossSections(Real nu, int species);
-  int ComputeRadiationIntegrals();
-  int AnalyticInitGuess(EnzoVector *u, Real dt);
-  int AnalyticInitGuess2(EnzoVector *u, Real dt);
-  int AnalyticResid(EnzoVector *u0, EnzoVector *u, EnzoVector *fu, Real dt);
+  Real CrossSections(Real nu, Eint species);
+  Eint ComputeRadiationIntegrals();
+  Eint AnalyticInitGuess(EnzoVector *u, Real dt);
+  Eint AnalyticInitGuess2(EnzoVector *u, Real dt);
+  Eint AnalyticResid(EnzoVector *u0, EnzoVector *u, EnzoVector *fu, Real dt);
 
 
  public:
@@ -294,7 +294,7 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   //    0->periodic
   //    1->dirichlet
   //    2->neumann
-  int BdryType[3][2];
+  Eint BdryType[3][2];
 
   ///////////////////////////////////////
   // FLD-Specific Routines
@@ -306,49 +306,49 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   ~gFLDProblem();
 
   // Problem Initializer
-  int Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
+  Eint Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
   
   // Problem Evolver
-  int Evolve(HierarchyEntry *ThisGrid, Real deltat);
+  Eint Evolve(HierarchyEntry *ThisGrid, Real deltat);
   
   // Write module parameters to file
-  int WriteParameters(FILE *fptr);
+  Eint WriteParameters(FILE *fptr);
 
   // Problem debug (for output upon failure)
-  int Dump(EnzoVector *ucur);
+  Eint Dump(EnzoVector *ucur);
   
   // Problem Boundary Condition setup (called once or at each time step, 
   //    must be called for each locally-owned external face separately)
-  int SetupBoundary(int Dimension, int Face, int BdryConst, Real *BdryData);
+  Eint SetupBoundary(Eint Dimension, Eint Face, Eint BdryConst, Real *BdryData);
 
   // Enforce boundary conditions onto a vector
-  int EnforceBoundary(EnzoVector *vec, int flag);
+  Eint EnforceBoundary(EnzoVector *vec, Eint flag);
 
   // Update boundary conditions (for time-dependent BCs)
-  int UpdateBoundary(EnzoVector *vec, Real time, int flag);
+  Eint UpdateBoundary(EnzoVector *vec, Real time, Eint flag);
 
   // Fill in initial guess for time-evolved solution
-  int InitialGuess(EnzoVector *uvec);
+  Eint InitialGuess(EnzoVector *uvec);
   
   // Return the maximum rad-hydro time step size
   Real ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, 
-			int NewtIts, Real FStep, Real FResid);
+			Eint NewtIts, Real FStep, Real FResid);
 
   ///////////////////////////////////////
   // Nonlinear Solver Interface Routines
   
   // Problem-defining nonlinear residual operations (called repeatedly)
-  int nlresid(EnzoVector *fu, EnzoVector *u);
+  Eint nlresid(EnzoVector *fu, EnzoVector *u);
   
   // Problem-specific Linear system setup function, sets up the 
   //   linear Newton system matrix J(u) given an updated state u
   //   (called once per Newton iteration)
-  int lsetup(EnzoVector *u);
+  Eint lsetup(EnzoVector *u);
   
   // Problem-specific Linear solver function 
   //   solves J(u)*s = b to tolerance delta
   //   (called once per Newton iteration)
-  int lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta);
+  Eint lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta);
   
 };
 

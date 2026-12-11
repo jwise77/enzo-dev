@@ -16,7 +16,7 @@
 #include "CUDAUtil.h"
 
 extern "C"
-int InitGPU(int ProcessRank)
+Eint InitGPU(Eint ProcessRank)
 {
   int NumGPU;
   CUDA_SAFE_CALL( cudaGetDeviceCount(&NumGPU) );
@@ -25,7 +25,7 @@ int InitGPU(int ProcessRank)
     exit(1);
   }
   CUDA_SAFE_CALL( cudaSetDevice( ProcessRank % NumGPU ) );
-  int *a;
-  cudaMalloc(&a, sizeof(int));
+  Eint *a;
+  cudaMalloc(&a, sizeof(Eint));
   return SUCCESS;
 }

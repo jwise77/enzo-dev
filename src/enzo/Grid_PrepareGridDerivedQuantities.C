@@ -30,7 +30,7 @@ void grid::PrepareGridDerivedQuantities()
       (we assume here the grid is uniform in each dimension) */
  
   FLOAT AllCellWidth, GridLeftIncludingBoundary;
-  int dim, j;
+  Eint dim, j;
  
   for (dim = 0; dim < GridRank; dim++) {
  

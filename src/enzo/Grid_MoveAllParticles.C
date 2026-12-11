@@ -29,7 +29,7 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
+Eint grid::MoveAllParticles(Eint NumberOfGrids, grid* FromGrid[])
 {
 
   if (NumberOfGrids < 1) {
@@ -38,11 +38,11 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
  
   /* Determine total number of local particles. */
 
-  int NumberOfSubgridParticles = 0;
-  int NumberOfSubgridActiveParticles = 0;
-  int TotalNumberOfParticles = NumberOfParticles;
-  int TotalNumberOfActiveParticles = NumberOfActiveParticles;
-  int i, j, grid, dim, *Type = NULL;
+  Eint NumberOfSubgridParticles = 0;
+  Eint NumberOfSubgridActiveParticles = 0;
+  Eint TotalNumberOfParticles = NumberOfParticles;
+  Eint TotalNumberOfActiveParticles = NumberOfActiveParticles;
+  Eint i, j, grid, dim, *Type = NULL;
   PINT *Number = NULL;
  
   for (grid = 0; grid < NumberOfGrids; grid++)
@@ -69,12 +69,12 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
  
   Mass = new Real[TotalNumberOfParticles];
   Number = new PINT[TotalNumberOfParticles];
-  Type = new int[TotalNumberOfParticles];
-  for (int dim = 0; dim < GridRank; dim++) {
+  Type = new Eint[TotalNumberOfParticles];
+  for (Eint dim = 0; dim < GridRank; dim++) {
     Position[dim] = new FLOAT[TotalNumberOfParticles];
     Velocity[dim] = new Real[TotalNumberOfParticles];
   }
-  for (int i = 0; i < NumberOfParticleAttributes; i++)
+  for (Eint i = 0; i < NumberOfParticleAttributes; i++)
     Attribute[i] = new Real[TotalNumberOfParticles];
   
   if (GridRank > 0 && Velocity[GridRank-1] == NULL) {
@@ -118,7 +118,7 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
  
   /* Copy FromGrids' particles to new space on local "fake" grid. */
  
-  int Index = NumberOfParticles;
+  Eint Index = NumberOfParticles;
   for (grid = 0; grid < NumberOfGrids; grid++) {
 
     for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
@@ -156,7 +156,7 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
 
   ActiveParticleList<ActiveParticleType> MoveParticles(NumberOfSubgridActiveParticles);
 
-  int dlevel = nint(logf(RefinementFactors[0]) / logf(RefineBy));  /* Fix by JHW */
+  Eint dlevel = nint(logf(RefinementFactors[0]) / logf(RefineBy));  /* Fix by JHW */
   //int dlevel = logf(RefinementFactors[0]) / logf(RefineBy);
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
@@ -188,7 +188,7 @@ int grid::MoveAllParticles(int NumberOfGrids, grid* FromGrid[])
 /* Old version of MoveAllParticles : 
    might just work for less computationally intensive runs */
 
-int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])  
+Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid* FromGrid[])  
 {
 
   if (NumberOfGrids < 1) {
@@ -198,8 +198,8 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
 
   /* Determine total number of particles. */
 
-  int TotalNumberOfParticles = NumberOfParticles;
-  int i, j, grid, dim, *Type = NULL;
+  Eint TotalNumberOfParticles = NumberOfParticles;
+  Eint i, j, grid, dim, *Type = NULL;
   PINT *Number = NULL;
 
   for (grid = 0; grid < NumberOfGrids; grid++)
@@ -220,12 +220,12 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
   if (MyProcessorNumber == ProcessorNumber) {
      Mass = new Real[TotalNumberOfParticles];
      Number = new PINT[TotalNumberOfParticles]; 
-     Type = new int[TotalNumberOfParticles];
-     for (int dim = 0; dim < GridRank; dim++) {
+     Type = new Eint[TotalNumberOfParticles];
+     for (Eint dim = 0; dim < GridRank; dim++) {
        Position[dim] = new FLOAT[TotalNumberOfParticles];
        Velocity[dim] = new Real[TotalNumberOfParticles];
      }
-     for (int i = 0; i < NumberOfParticleAttributes; i++)
+     for (Eint i = 0; i < NumberOfParticleAttributes; i++)
        Attribute[i] = new Real[TotalNumberOfParticles];
 
      if (Velocity[GridRank-1] == NULL) {
@@ -275,7 +275,7 @@ int grid::MoveAllParticlesOld(int NumberOfGrids, grid* FromGrid[])
 
   /* Copy FromGrids' particles to new space (starting at NumberOfParticles). */
 
-  int Index = NumberOfParticles;
+  Eint Index = NumberOfParticles;
   for (grid = 0; grid < NumberOfGrids; grid++) {
 
    /* If on the same processor, just copy. */

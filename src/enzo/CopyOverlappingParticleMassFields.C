@@ -24,10 +24,10 @@
 #include "LevelHierarchy.h"
  
  
-int CopyOverlappingParticleMassFields(grid* CurrentGrid,
+Eint CopyOverlappingParticleMassFields(grid* CurrentGrid,
 				      TopGridData *MetaData,
 				      LevelHierarchyEntry *LevelArray[],
-				      int level)
+				      Eint level)
 {
  
   /* Loop over all grids in list (including self). */

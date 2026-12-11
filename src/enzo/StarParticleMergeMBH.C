@@ -37,18 +37,18 @@
 Star *PopStar(Star * &Node);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 void DeleteStar(Star * &Node);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
+Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 {
 
   Star *ThisStar, *OtherStar, *MoveStar, *LastStar;
   Real rmerge2;
   double vcirc2;
   FLOAT TimeNow = 0.0;
-  int level;
+  Eint level;
   bool MBH_Exists = false;
 
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar)

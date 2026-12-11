@@ -6,9 +6,9 @@ using enzo::Real;
 
 void SaveSubgridFluxCUDA(Real *LeftFlux, Real *RightFlux, Real *Flux,
                          Real *Tmp1, Real *Tmp2,
-                         const int dimx, const int dimy, const int dimz,
-                         const int fistart, const int fiend,
-                         const int fjstart, const int fjend,
-                         const int lface, const int rface, const int dir);
+                         const Eint dimx, const Eint dimy, const Eint dimz,
+                         const Eint fistart, const Eint fiend,
+                         const Eint fjstart, const Eint fjend,
+                         const Eint lface, const Eint rface, const Eint dir);
 
 #endif

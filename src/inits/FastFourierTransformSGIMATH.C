@@ -51,8 +51,8 @@
  
 /* Start routine. */
  
-int FastFourierTransformSGIMATH(FLOAT *buffer, int Rank, int DimensionReal[],
-				int Dimension[], int dir, int type)
+Eint FastFourierTransformSGIMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
+				Eint Dimension[], Eint dir, Eint type)
 {
  
 #if defined(IRIS4) && defined(SGI_MATH)

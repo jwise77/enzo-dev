@@ -27,7 +27,7 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-int grid::ConductHeat(){
+Eint grid::ConductHeat(){
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -39,12 +39,12 @@ int grid::ConductHeat(){
   this->DebugCheck("ConductHeat");
 
   // Some locals
-  int size = 1, idx, i,j,k, Nsub=0; 
-  int DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint size = 1, idx, i,j,k, Nsub=0; 
+  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
   Real *e, eold;
   Real dtSubcycle, dtSoFar;
 
-  for (int dim = 0; dim < GridRank; dim++) 
+  for (Eint dim = 0; dim < GridRank; dim++) 
     size *= GridDimension[dim];
 
   Real *dedt = new Real[size];
@@ -122,7 +122,7 @@ int grid::ConductHeat(){
       ENZO_FAIL("Error in ComputeConductionTimeStep.\n");
 
     // make sure we don't extend past dtFixed
-    dtSubcycle = min(dtSubcycle, dtFixed-dtSoFar);
+    dtSubcycle = enzo::min(dtSubcycle, dtFixed-dtSoFar);
 
     // compute de/dt for each cell.
     if (this->ComputeHeat(dedt) == FAIL) {
@@ -131,9 +131,9 @@ int grid::ConductHeat(){
 
     /* We loop over the whole grid, except for the first and last 
        cell in any given 1-D sweep.*/
-    int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+    Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
-    for (int dim = 0; dim<GridRank; dim++) {
+    for (Eint dim = 0; dim<GridRank; dim++) {
       GridStart[dim] = 0;
       GridEnd[dim] = GridDimension[dim] - 1;
     }

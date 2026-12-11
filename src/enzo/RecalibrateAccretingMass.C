@@ -41,18 +41,18 @@
 
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-			     int level, Real &BondiRadius, Real &density,
+Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
+			     Eint level, Real &BondiRadius, Real &density,
 			     Real &RecalibrateAccretingMassRatio)
 {
 
   Real AvgVelocity[MAX_DIMENSION], MassEnclosed[2], Metallicity = 0, ColdGasMass = 0;
   Real OneOverRSquaredSum, average_density_at_Bondi_radius = 0.0;
-  int l, dim, count, FirstLoop = TRUE;
+  Eint l, dim, count, FirstLoop = TRUE;
   LevelHierarchyEntry *Temp, *Temp2;
   FLOAT Time;
 
@@ -84,7 +84,7 @@ int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[]
 				   
   /* Get the cell width */
 
-  int Rank, Dims[MAX_DIMENSION];
+  Eint Rank, Dims[MAX_DIMENSION];
   Real CellWidth;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   LevelArray[level]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);

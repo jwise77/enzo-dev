@@ -20,22 +20,22 @@
 
 /************************************************************************/
 
-void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
+void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime)
 {
 
   FILE *fd = NULL;
   hid_t  file_id = -1, dset_id, dspace_id, group_id;
   hsize_t hdims[2];
 
-  int i, k, Index, dim, gr, task, head = 0, len = 0, nsubs = 0;
-  int    start=0;
-  int parent;
+  Eint i, k, Index, dim, gr, task, head = 0, len = 0, nsubs = 0;
+  Eint    start=0;
+  Eint parent;
   Real  cm[3], cmv[3], AM[3], mtot, mstars, redshift, spin, vrms;
   Real  mvir, rvir;
   Real  corner[3];
   FOF_particle_data *Pbuf = NULL;
-  int    *sublen = NULL, *suboffset = NULL;
-  int    *fsuboffset = NULL;
+  Eint    *sublen = NULL, *suboffset = NULL;
+  Eint    *fsuboffset = NULL;
 
   const char *FOF_dirname = "FOF";
   char   catalogue_fname[200];
@@ -49,7 +49,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 #ifdef USE_MPI
   MPI_Status status;
   FOF_particle_data *partbuf = NULL;
-  int    *bufsublen = NULL, *bufsuboffset = NULL, *fbufsuboffset = NULL;
+  Eint    *bufsublen = NULL, *bufsuboffset = NULL, *fbufsuboffset = NULL;
   Real  *bufmsub = NULL;
 #endif
 
@@ -136,9 +136,9 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 	head = D.GroupDatAll[gr-task].Tag;
 	len  = D.GroupDatAll[gr-task].Len;
 
-	sublen	   = new int[len/D.DesLinkNgb];
-	suboffset  = new int[len/D.DesLinkNgb];
-	fsuboffset = new int[len/D.DesLinkNgb];
+	sublen	   = new Eint[len/D.DesLinkNgb];
+	suboffset  = new Eint[len/D.DesLinkNgb];
+	fsuboffset = new Eint[len/D.DesLinkNgb];
 	msub	   = new Real[len/D.DesLinkNgb];
 	Pbuf	   = new FOF_particle_data[len];
       } // ENDIF this task
@@ -286,9 +286,9 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 	  if (nsubs > 0) {
 
 	    bufmsub      = new Real[nsubs];
-	    bufsublen	 = new int[nsubs];
-	    bufsuboffset = new int[nsubs];
-	    fbufsuboffset = new int[nsubs];
+	    bufsublen	 = new Eint[nsubs];
+	    bufsuboffset = new Eint[nsubs];
+	    fbufsuboffset = new Eint[nsubs];
 
 	    MPI_Recv(bufsublen, nsubs, IntDataType, task, task, MPI_COMM_WORLD,
 		     &status);
@@ -489,13 +489,13 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime)
 
 
 
-int do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, int grlen, 
-			int *sublen, int *suboffset)
+Eint do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, Eint grlen, 
+			Eint *sublen, Eint *suboffset)
 {
-  int *Len_bak, *Head_bak, *Tail_bak, *Next_bak;
+  Eint *Len_bak, *Head_bak, *Tail_bak, *Next_bak;
   FOF_particle_data *P_bak;
-  int i, j, oldhead, gr;
-  int saved;
+  Eint i, j, oldhead, gr;
+  Eint saved;
   PINT offset, count, id;
 
 

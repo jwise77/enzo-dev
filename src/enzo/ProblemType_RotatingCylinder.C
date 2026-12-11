@@ -33,7 +33,7 @@ class RotatingCylinderGrid : private grid {
     friend class ProblemType_RotatingCylinder;
 };
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 void JustPrintSomething(HierarchyEntry *Grids[], TopGridData &MetaData)
 {
@@ -66,13 +66,13 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
     {
     }
 
-    virtual int InitializeFromRestart(
+    virtual Eint InitializeFromRestart(
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
        return SUCCESS;
     }
 
-    virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr,
+    virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
       if(debug){
@@ -91,7 +91,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
       /* local declarations */
 
       char line[MAX_LINE_LENGTH];
-      int  i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
+      Eint  i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
            SubgridDims[MAX_DIMENSION];
 
       /* make sure it is 3D */
@@ -167,7 +167,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
 
       /* Create new HierarchyEntries. */
 
-      int lev;
+      Eint lev;
       for (lev = 0; lev < MaximumRefinementLevel; lev++)
         Subgrid[lev] = new HierarchyEntry;
 
@@ -178,7 +178,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
             nint((RotatingCylinderSubgridRight - RotatingCylinderSubgridLeft)/
                 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
                  Real(MetaData.TopGridDims[dim])))
-            *int(POW(RefineBy, lev + 1));
+            *Eint(POW(RefineBy, lev + 1));
 
         if (debug)
           enzo::print("RotatingCylinder:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
@@ -287,7 +287,7 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
 This is the grid-by-grid initializer.
 
 */
-    int InitializeGrid(grid *thisgrid_orig,
+    Eint InitializeGrid(grid *thisgrid_orig,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
 
@@ -310,7 +310,7 @@ This is the grid-by-grid initializer.
 
       /* declarations */
 
-      int size = 1, dim, cellindex;
+      Eint size = 1, dim, cellindex;
 
       for (dim = 0; dim < thisgrid->GridRank; dim++)
         size *= thisgrid->GridDimension[dim];
@@ -319,7 +319,7 @@ This is the grid-by-grid initializer.
 
       Real sintheta, costheta, omega;
 
-      int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
+      Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
       if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
             Vel3Num, TENum) == FAIL) {
@@ -327,7 +327,7 @@ This is the grid-by-grid initializer.
         ENZO_FAIL("");
       }
 
-      int MetallicityField = FALSE;
+      Eint MetallicityField = FALSE;
       if ((MetalNum = FindField(Metallicity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields))
           != -1)
         MetallicityField = TRUE;
@@ -336,7 +336,7 @@ This is the grid-by-grid initializer.
 
       /* set fields in the cylinder region */
 
-      int index, jndex, i, j, k;
+      Eint index, jndex, i, j, k;
       Real outside_rho, outside_TE, outside_GE;
 
       outside_rho =  thisgrid->BaryonField[DensNum][0];

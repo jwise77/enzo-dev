@@ -12,7 +12,7 @@ struct AnalyzeClusterParameters {
 
   Real rinner; 
   Real router;
-  int npoints;
+  Eint npoints;
 
   /* Virial overdensity parameter (times critical density). */
 
@@ -43,12 +43,12 @@ struct AnalyzeClusterParameters {
 
   /* Boolean: if set to TRUE (1), then computes disk information. */
 
-  int   ComputeDiskInformation; 
+  Eint   ComputeDiskInformation; 
 
   /* Disk image size in pixels, and size of disk image in terms of the virial
      radius. */
 
-  int   DiskImageSize; 
+  Eint   DiskImageSize; 
   Real DiskRadius;
 
   /* Lower and Upper energy cutoff in luminosity look-up table computation,
@@ -62,6 +62,6 @@ struct AnalyzeClusterParameters {
   /* Flag indicating if the special clumping factor computation should be
      called. */
 
-  int ComputeClumpingFactor;
+  Eint ComputeClumpingFactor;
 
 };

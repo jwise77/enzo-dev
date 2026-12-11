@@ -12,22 +12,22 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::Collapse1DInitializeGrid(FLOAT r_sphere,
+Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere,
 				   FLOAT rc_sphere,
 				   Real rho_sphere,
 				   Real p_sphere,
 				   Real cs_sphere,
 				   Real omega_sphere,
-				   int   sphere_type,
+				   Eint   sphere_type,
 				   Real rho_medium, Real p_medium)
 {
   /* declarations */
 
-  int dim, i;
+  Eint dim, i;
 
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
@@ -56,14 +56,14 @@ int grid::Collapse1DInitializeGrid(FLOAT r_sphere,
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  int n_bin = 6401;
+  Eint n_bin = 6401;
   Real radius[n_bin];
   Real rho_be[n_bin];
 
   if (sphere_type == 3) {
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
-    for (int i = 0; i < n_bin; i++) {
+    for (Eint i = 0; i < n_bin; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -105,7 +105,7 @@ int grid::Collapse1DInitializeGrid(FLOAT r_sphere,
 	FLOAT r_be = r*ksi_e/r_sphere;
 	// find the position of r_be in rho_be
 	FLOAT dis_old = 1e10, dis;
-	int n;
+	Eint n;
 	for (n = 0; n < n_bin; n++) {
 	  dis = fabs(radius[n]-r_be);
 	  if (dis > dis_old) {

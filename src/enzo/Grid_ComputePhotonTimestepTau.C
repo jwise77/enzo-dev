@@ -30,7 +30,7 @@
 
 #define MAX_CHANGE 0.5
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
 				     Real VelocityUnits, Real aye)
@@ -44,7 +44,7 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
 //  if (this->HasRadiation == FALSE)
 //    return huge_number;
 
-  int i, j, k, dim, index, size;
+  Eint i, j, k, dim, index, size;
   Real dt, this_dt, sigma_dx, *temperature;
 
   dt = huge_number;
@@ -52,13 +52,13 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
   for (dim = 0, size = 1; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 			     Vel3Num, TENum);
 
   /* Find Multi-species fields and expansion factor. */
  
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   FLOAT a = 1.0, dadt;
  
@@ -70,8 +70,8 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
  
   /* Find photo-ionization fields */
 
-  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  int gammaNum;
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint gammaNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
@@ -81,7 +81,7 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
   temperature = new Real[size];
   this->ComputeTemperatureField(temperature);  
 
-  int tidx, nbins;
+  Eint tidx, nbins;
   Real HIIdot, a3inv, a6inv, kr1, kr2, tau;
   Real logtem, logtem0, logtem9, dlogtem, t1, t2, tdef;
 
@@ -120,8 +120,8 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
 	  // optical depth in a cell
 	  tau = sigma_dx * BaryonField[HINum][index];
 
-	  logtem = min( max( log(temperature[index]), logtem0 ), logtem9 );
-	  tidx = min( nbins-1, max(1, int((logtem - logtem0) / dlogtem)+1) );
+	  logtem = enzo::min( enzo::max( log(temperature[index]), logtem0 ), logtem9 );
+	  tidx = enzo::min( nbins-1, enzo::max(1, Eint((logtem - logtem0) / dlogtem)+1) );
 	  t1 = logtem0 + (tidx - 1) * dlogtem;
 	  t2 = logtem0 + (tidx    ) * dlogtem;
 	  tdef = t2 - t1;
@@ -147,8 +147,8 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
 	    a3inv * BaryonField[HINum][index] * BaryonField[kphHINum][index];
 
 	  this_dt = MAX_CHANGE * BaryonField[HINum][index] / 
-	    (HIIdot * min(tau, 1.0));
-	  if (this_dt > 0) dt = min(dt, this_dt);
+	    (HIIdot * enzo::min(tau, 1.0));
+	  if (this_dt > 0) dt = enzo::min(dt, this_dt);
 #ifdef UNUSED
 	  if (this_dt > 0) {
 	    if (this_dt < dt) {

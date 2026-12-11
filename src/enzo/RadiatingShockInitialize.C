@@ -46,11 +46,11 @@
 #undef DEFINE_STORAGE
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
  
-int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			 TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -100,7 +100,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
  
   char line[MAX_LINE_LENGTH];
-  int i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  Eint i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
  
   /* make sure it is 2D or 3D */
  
@@ -114,7 +114,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 				 rho_1.
      Set their default values */
  
-  int RadiatingShockRandomSeedInitialize = 0;
+  Eint RadiatingShockRandomSeedInitialize = 0;
 
   for(i=0; i<MAX_DIMENSION; i++)
     RadiatingShockCenterPosition[i] = 0.5;  // right in the middle of the box
@@ -124,11 +124,11 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real RadiatingShockInnerDensity             = 1.0;
   Real RadiatingShockOuterDensity             = 1.0;
   Real RadiatingShockEnergy        = 1.0;
-  int RadiatingShockUseDensityFluctuations = 0;
-  int RadiatingShockRandomSeed = 123456789;
+  Eint RadiatingShockUseDensityFluctuations = 0;
+  Eint RadiatingShockRandomSeed = 123456789;
   Real RadiatingShockDensityFluctuationLevel = 0.1;
-  int RadiatingShockInitializeWithKE = 0;
-  int RadiatingShockUseSedovProfile = 0;
+  Eint RadiatingShockInitializeWithKE = 0;
+  Eint RadiatingShockUseSedovProfile = 0;
   FLOAT RadiatingShockSedovBlastRadius = 0.05;
   Real RadiatingShockKineticEnergyFraction = 0.0;
 
@@ -438,7 +438,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   /* Create new HierarchyEntries. */
  
-  int lev;
+  Eint lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
 
@@ -449,7 +449,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 	nint((RadiatingShockSubgridRight - RadiatingShockSubgridLeft)/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	      Real(MetaData.TopGridDims[dim])))
-        *int(POW(RefineBy, lev + 1));
+        *Eint(POW(RefineBy, lev + 1));
  
     if (debug)
       enzo::print("RadiatingShock:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
@@ -607,7 +607,7 @@ int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   if(TestProblemData.GloverChemistryModel){
 
-    int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
+    Eint GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 
     DataLabel[i++] = HIIName;
     DataLabel[i++] = HIName;

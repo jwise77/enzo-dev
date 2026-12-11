@@ -23,11 +23,11 @@
 #include "Grid.h"
 #include "TopGridData.h"
 
-int CheckShearingBoundaryConsistency(TopGridData &MetaData){
+Eint CheckShearingBoundaryConsistency(TopGridData &MetaData){
 
   //Check only one direction has a shearing boundary condition and both faces shearing
-  int numberOfShearingBoundariesL = 0 ,  numberOfShearingBoundariesR = 0 ;
-  for (int i=0; i<MetaData.TopGridRank; i++){
+  Eint numberOfShearingBoundariesL = 0 ,  numberOfShearingBoundariesR = 0 ;
+  for (Eint i=0; i<MetaData.TopGridRank; i++){
     if (MetaData.LeftFaceBoundaryCondition[i]== shearing) { numberOfShearingBoundariesL++; ShearingBoundaryDirection=i;}
     if (MetaData.RightFaceBoundaryCondition[i]== shearing) { numberOfShearingBoundariesR++; ShearingBoundaryDirection=i;}
   }
@@ -39,9 +39,9 @@ int CheckShearingBoundaryConsistency(TopGridData &MetaData){
  
 
   //Check that we have one direction at least where there are periodic BC on both sides, fail otherwise
-  int numberOfPeriodicBoundariesBoth = 0;
-  int tempShearingVelocityDirection;
-  for (int i=0; i<MetaData.TopGridRank; i++)
+  Eint numberOfPeriodicBoundariesBoth = 0;
+  Eint tempShearingVelocityDirection;
+  for (Eint i=0; i<MetaData.TopGridRank; i++)
       if (MetaData.LeftFaceBoundaryCondition[i] == periodic && MetaData.RightFaceBoundaryCondition[i] == periodic){ 
       numberOfPeriodicBoundariesBoth++;
       tempShearingVelocityDirection=i;

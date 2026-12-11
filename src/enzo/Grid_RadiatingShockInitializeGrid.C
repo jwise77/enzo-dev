@@ -25,19 +25,19 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 void mt_init(unsigned_int seed);
 
 unsigned_long_int mt_random();
 
-Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, int GridRank);
+Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, Eint GridRank);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-void set_analytic_sedov(int Nbins, double *radius, double *density,
+void set_analytic_sedov(Eint Nbins, double *radius, double *density,
 			double *pressure, double *velocity,
 			double timesolve, double gamma, double beta,
 			double explosion_energy, double p_ambient, 
@@ -47,21 +47,21 @@ double compute_sedov_v(double xi, double gamma, double alpha1, double alpha2);
 
 double sedov_vfunc(double V, double gamma, double alpha1, double alpha2);
 
-int grid::RadiatingShockInitializeGrid(FLOAT dr,
+Eint grid::RadiatingShockInitializeGrid(FLOAT dr,
 				       Real RadiatingShockInnerDensity,
 				       Real RadiatingShockInnerTotalEnergy,
-				       int RadiatingShockUseDensityFluctuations,
-				       int RadiatingShockRandomSeed,
+				       Eint RadiatingShockUseDensityFluctuations,
+				       Eint RadiatingShockRandomSeed,
 				       Real RadiatingShockDensityFluctuationLevel,
-				       int RadiatingShockInitializeWithKE,
-				       int RadiatingShockUseSedovProfile,
+				       Eint RadiatingShockInitializeWithKE,
+				       Eint RadiatingShockUseSedovProfile,
 				       FLOAT RadiatingShockSedovBlastRadius,
 				       Real RadiatingShockEnergy,
 				       Real RadiatingShockPressure,
 				       Real RadiatingShockKineticEnergyFraction,
 				       Real RadiatingShockRhoZero,
 				       Real RadiatingShockVelocityZero,
-				       int RadiatingShockRandomSeedInitialize,
+				       Eint RadiatingShockRandomSeedInitialize,
 				       FLOAT RadiatingShockCenterPosition[MAX_DIMENSION])
 {
  
@@ -72,10 +72,10 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 
   Real cell_HydrogenFractionByMass, cell_DeuteriumToHydrogenRatio;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
     DINum, DIINum, HDINum, MetalNum;
-  int CINum, CIINum, OINum, OIINum, SiINum, SiIINum, SiIIINum, CHINum, CH2INum, 
+  Eint CINum, CIINum, OINum, OIINum, SiINum, SiIINum, SiIIINum, CHINum, CH2INum, 
     CH3IINum, C2INum, COINum, HCOIINum, OHINum, H2OINum, O2INum;
 
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -105,7 +105,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 
 
   double *sedovradius=NULL,*sedovdensity=NULL,*sedovpressure=NULL,*sedovvelocity=NULL;
-  int numbins=1000;
+  Eint numbins=1000;
 
 
   if(RadiatingShockUseSedovProfile){
@@ -150,7 +150,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
     if(debug)
       enzo::print("shock time is {:e} for radius {:e}\n", shocktime, double(RadiatingShockSedovBlastRadius) * LengthUnits);
     
-    for(int i=0; i<numbins; i++){
+    for(Eint i=0; i<numbins; i++){
       sedovradius[i] = POW(10.0, logminrad + (double(i)+1.0)*logdeltar);
     }
 
@@ -160,7 +160,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 		       p_ambient,rho_ambient);
 
     // convert sedov values (CGS) to Enzo internal energy units!
-    for(int i=0; i<numbins; i++){
+    for(Eint i=0; i<numbins; i++){
       if(debug)
 	enzo::print("Pre-conversion (CGS) values: {:e} {:e} {:e} {:e}  ({})\n", sedovradius[i], sedovdensity[i], sedovpressure[i], sedovvelocity[i], i);
 
@@ -192,7 +192,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 
   /* set fields in the initial explosion region: x^2+y^2+z^2 < dr^2. */
  
-  int i, j, k;
+  Eint i, j, k;
 
   Real therandomfraction = 0.5;
 
@@ -203,7 +203,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 
   Real outside_rho=0.0, outside_TE=0.0, outside_GE=0.0, cellfraction;
 
-  int cellindex;
+  Eint cellindex;
 
   outside_rho =  BaryonField[DensNum][0];
 
@@ -249,7 +249,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 	    enzo::print(stderr, "\n");
 	  }
 	  else if (GloverChemistryModel) {
-	    int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
+	    Eint GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 	    enzo::print(stderr, "      External medium: Density: {:.2e}", BaryonField[DensNum][cellindex]);
 	    enzo::print(stderr, ", HI: {:.2e}, HII: {:.2e}, H2I: {:.2e}", BaryonField[HINum][cellindex], BaryonField[HIINum][cellindex], BaryonField[H2INum][cellindex]);
 	    if( (GCM==1) || (GCM==2) || (GCM==3) || (GCM==7) ){
@@ -306,9 +306,9 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 
 	    if(RadiatingShockUseSedovProfile){
 
-	      int sedovindex=-1;
+	      Eint sedovindex=-1;
 
-	      for(int nnn=0; nnn < numbins-1; nnn++)
+	      for(Eint nnn=0; nnn < numbins-1; nnn++)
 		if(sedovradius[nnn] < r && r <= sedovradius[nnn+1]) sedovindex=nnn;
 
 	      // if we're outside the radius of the shock, set to the outside value (last value in array)
@@ -505,7 +505,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 
 	  if(TestProblemData.GloverChemistryModel){
 	    Real tempHM,tempH2II;
-	    int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
+	    Eint GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 
 	    BaryonField[HIINum][cellindex] = TestProblemData.HII_Fraction_Inner * 
 	      cell_HydrogenFractionByMass * BaryonField[DensNum][cellindex];
@@ -578,7 +578,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 	    enzo::print(stderr, "\n");
 	  }
 	  else if (GloverChemistryModel) {
-	    int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
+	    Eint GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 	    enzo::print(stderr, "Cell fraction: {:.4f}, Density: {:.2e}", cellfraction, BaryonField[DensNum][cellindex]);
 	    enzo::print(stderr, ", HI: {:.2e}, HII: {:.2e}, H2I: {:.2e}", BaryonField[HINum][cellindex], BaryonField[HIINum][cellindex], BaryonField[H2INum][cellindex]);
 	    if( (GCM==1) || (GCM==2) || (GCM==3) || (GCM==7) ){
@@ -643,7 +643,7 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 	  } // if(TestProblemData.UseMetallicityField)
 
 	  if(TestProblemData.GloverChemistryModel){
-	    int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
+	    Eint GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 
 	    if( (GCM==3) || (GCM==5) || (GCM==7) )
 	      BaryonField[COINum  ][cellindex] = tiny_number * BaryonField[DensNum][cellindex];
@@ -691,12 +691,12 @@ int grid::RadiatingShockInitializeGrid(FLOAT dr,
 // dx is cell width (assume cell is always the same width and height
 // radius is radius of shock
 // GridRank is 1,2,3 (grid rank)
-Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, int GridRank){
+Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, Eint GridRank){
 
   Real fraction=0.0, weighting=0.0;;
   FLOAT cellleftedge_x = 0.0, cellleftedge_y = 0.0, cellleftedge_z = 0.0,
     thisx = 0.0, thisy = 0.0, thisz = 0.0, thisradius = 0.0;
-  int i,j,k;
+  Eint i,j,k;
 
   
 
@@ -757,13 +757,13 @@ Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT sh
   beta = normalization for radius, velocity (depends on gamma)
   explosion_energy = energy in explosion (ergs)
   p_ambient, rho_ambient = ambient pressure, density of medium        */
-void set_analytic_sedov(int Nbins, double *radius, double *density,
+void set_analytic_sedov(Eint Nbins, double *radius, double *density,
 			  double *pressure, double *velocity,
 			  double timesolve, double gamma, double beta,
 			  double explosion_energy, double p_ambient, double rho_ambient)
 {
 
-  int i;
+  Eint i;
   double gamp1,gamm1,k, R2, u1, v2, p2;
   double alpha1, alpha2, alpha3, alpha4, alpha5;
 
@@ -817,7 +817,7 @@ void set_analytic_sedov(int Nbins, double *radius, double *density,
 double compute_sedov_v(double xi, double gamma, double alpha1, double alpha2){
 
   double V, tolerance = 1.0e-2, VL, VR, Vmid, xiL, xiR, ximid;
-  int n_iter, n_iter_max = 100000, done;
+  Eint n_iter, n_iter_max = 100000, done;
 
   if(xi <= 1.0e-6){
 

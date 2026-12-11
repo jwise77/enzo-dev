@@ -20,14 +20,14 @@
 #include "../hydro_rk/ReconstructionRoutines.h"
 #include "EOS.h"  
 
-int hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize)
+Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize)
 {
   Real Ul[NEQ_MHD], Ur[NEQ_MHD], Fl[NEQ_MHD], Fr[NEQ_MHD];
   Real etot, eint, h, dpdrho, dpde, ap, am, cs, cs2, ca2, cf, cf2, v2, vx, vy, vz, rho, p, lm_l, lp_l, lm_r, lp_r, Bx, By, Bz, Phi, B2, Bv;
   Real Zero = 0.0;
   Real temp1;
 
-  for (int n = 0; n < ActiveSize+1; n++) {
+  for (Eint n = 0; n < ActiveSize+1; n++) {
     // First, compute Fl and Ul
     rho   = priml[0][n];
     eint  = priml[1][n];
@@ -149,7 +149,7 @@ int hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int Active
     ap = Max(Zero, lp_l, lp_r);
     am = Max(Zero, -lm_l, -lm_r);
 
-    for (int field = 0; field < NEQ_MHD-1; field++) {
+    for (Eint field = 0; field < NEQ_MHD-1; field++) {
       FluxLine[field][n] = 
 	(ap * Fl[field] + am * Fr[field] - ap * am * (Ur[field] - Ul[field])) / (ap + am);
     }

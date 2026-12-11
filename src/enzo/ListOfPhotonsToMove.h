@@ -9,8 +9,8 @@ struct ListOfPhotonsToMove {
   ListOfPhotonsToMove *NextPackageToMove;
   grid *FromGrid;
   grid *ToGrid;  
-  int ToLevel;
-  int ToProcessor;
-  int ToGridNum;
+  Eint ToLevel;
+  Eint ToProcessor;
+  Eint ToGridNum;
   char PausedPhoton;
 };

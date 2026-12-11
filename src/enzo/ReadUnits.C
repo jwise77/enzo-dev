@@ -23,7 +23,7 @@
 #include "units.h"
 #include "phys_constants.h"
 
-int ReadUnits(FILE *fptr)
+Eint ReadUnits(FILE *fptr)
 {
 
   char line[MAX_LINE_LENGTH];

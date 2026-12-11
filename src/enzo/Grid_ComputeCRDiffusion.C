@@ -27,12 +27,12 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
             Real *TemperatureUnits, Real *TimeUnits,
             Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
-int grid::ComputeCRDiffusion(){
+Eint grid::ComputeCRDiffusion(){
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -42,7 +42,7 @@ int grid::ComputeCRDiffusion(){
 
 
   // Some locals
-  int size = 1, idx, i,j,k, Nsub=0; 
+  Eint size = 1, idx, i,j,k, Nsub=0; 
   Real *cr = NULL, crOld = 0.0, kappa = 0.0;
   Real dtSubcycle, dtSoFar;
 
@@ -52,7 +52,7 @@ int grid::ComputeCRDiffusion(){
   dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
   dx[2] = (GridRank > 2) ? CellWidth[2][0] : 1.0;
 
-  for (int dim = 0; dim < GridRank; dim++) 
+  for (Eint dim = 0; dim < GridRank; dim++) 
     size *= GridDimension[dim];
 
   Real *dCRdt = new Real[size];
@@ -61,7 +61,7 @@ int grid::ComputeCRDiffusion(){
   Real *kdCRdz = new Real[size];
 
   // We obtain the current cr field ...
-	int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
+	Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
             Vel3Num, TENum, CRNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -103,15 +103,15 @@ int grid::ComputeCRDiffusion(){
 
     // make sure we don't extend past dtFixed
 
-    dtSubcycle = min(dtSubcycle, dtFixed-dtSoFar);
+    dtSubcycle = enzo::min(dtSubcycle, dtFixed-dtSoFar);
 
     // compute dCR/dt for each cell.
 
-    int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+    Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
     /* Set up start and end indexes to cover all of grid except outermost cells. */
 
-    for (int dim = 0; dim<GridRank; dim++ ) {
+    for (Eint dim = 0; dim<GridRank; dim++ ) {
       GridStart[dim] = 1;
       GridEnd[dim] = GridDimension[dim]-1;
     }
@@ -136,7 +136,7 @@ int grid::ComputeCRDiffusion(){
     /* Trim GridEnd so that we don't apply fluxes to cells that don't have
        them computed on both faces. */
 
-    for (int dim = 0; dim<GridRank; dim++) {
+    for (Eint dim = 0; dim<GridRank; dim++) {
       GridEnd[dim]--;
     }
 

@@ -23,7 +23,7 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-int gFLDProblem::WriteParameters(FILE *fptr)
+Eint gFLDProblem::WriteParameters(FILE *fptr)
 {
 
 //   if (debug)  printf("Entering gFLDProblem::WriteParameters routine\n");

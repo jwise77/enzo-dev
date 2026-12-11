@@ -36,11 +36,11 @@
  
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
  
-void grid::PrepareGrid(int Rank, int GridDim[],
-		       FLOAT LeftEdge[], FLOAT RightEdge[], int NumParticles)
+void grid::PrepareGrid(Eint Rank, Eint GridDim[],
+		       FLOAT LeftEdge[], FLOAT RightEdge[], Eint NumParticles)
 {
  
   /* debugging code */
@@ -56,7 +56,7 @@ void grid::PrepareGrid(int Rank, int GridDim[],
   }
 */
 
-  int dim;
+  Eint dim;
 
   /* Set Particle quantities. */
  
@@ -69,8 +69,8 @@ void grid::PrepareGrid(int Rank, int GridDim[],
  
   for (dim = 0; dim < GridRank; dim++) {
     GridDimension[dim]  = GridDim[dim];
-    GridStartIndex[dim] = min(NumberOfGhostZones, GridDim[dim]-1);
-    GridEndIndex[dim]   = min(ABS(GridDim[dim]-NumberOfGhostZones-1),
+    GridStartIndex[dim] = enzo::min(NumberOfGhostZones, GridDim[dim]-1);
+    GridEndIndex[dim]   = enzo::min(ABS(GridDim[dim]-NumberOfGhostZones-1),
 			      GridDim[dim]-1);
     GridLeftEdge[dim]   = LeftEdge[dim];
     GridRightEdge[dim]  = RightEdge[dim];
@@ -85,10 +85,10 @@ void grid::PrepareGrid(int Rank, int GridDim[],
  
   this->PrepareGridDerivedQuantities();
 
-  for (int dim = 0; dim < GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
   }
   
-  for (int dim = 0; dim < GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
   }
   
 

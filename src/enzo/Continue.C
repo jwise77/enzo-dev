@@ -28,14 +28,14 @@
 #include "version.def"
 
 
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
-void my_exit(int status);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
+void my_exit(Eint status);
 
 void ContinueExecution(void)
 {
 
   FILE *con;
-  int flag, zero;
+  Eint flag, zero;
 
   zero = 0;
   flag = 1;

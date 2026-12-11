@@ -33,10 +33,10 @@
 #endif
 
 
-int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, 
+Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, 
               fluxes *SubgridFluxes[], Real *CellWidthTemp[], 
-              Elong_int GridGlobalStart[], int GravityOn, 
-              int NumberOfColours, int colnum[],
+              Elong_int GridGlobalStart[], Eint GravityOn, 
+              Eint NumberOfColours, Eint colnum[],
               Real MinimumSupportEnergyCoefficient)
 {
 
@@ -44,7 +44,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids,
 
 
 
-  int nxz, nyz, nzz, ixyz;
+  Eint nxz, nyz, nzz, ixyz;
   nxz = GridEndIndex[0] - GridStartIndex[0] + 1;
   nyz = GridEndIndex[1] - GridStartIndex[1] + 1;
   nzz = GridEndIndex[2] - GridStartIndex[2] + 1;
@@ -52,8 +52,8 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids,
   ixyz = CycleNumber % GridRank;
 
   // compute pressure
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
   
   Real *Pressure = new Real[size]();
@@ -81,7 +81,7 @@ int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids,
   }
 #endif
 
-  int i,j,k,n;
+  Eint i,j,k,n;
   for (n = ixyz; n < ixyz+GridRank; n++) {
 
     // Update in x-direction

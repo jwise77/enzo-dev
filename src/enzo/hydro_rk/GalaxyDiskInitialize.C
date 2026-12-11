@@ -25,16 +25,16 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
 
-int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, 
+Eint GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, 
 			 HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -76,16 +76,16 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int   dim, ret, level, sphere, i;
+  Eint   dim, ret, level, sphere, i;
 
   /* set default parameters */
 
-  int NumberOfHalos = 1;
-  int RefineAtStart   = TRUE;
-  int UseParticles    = FALSE,
+  Eint NumberOfHalos = 1;
+  Eint RefineAtStart   = TRUE;
+  Eint UseParticles    = FALSE,
     UseGas = TRUE;
   Real MediumTemperature = 1000, MediumDensity = 1.0;
-  int   GalaxyType[MAX_SPHERES];
+  Eint   GalaxyType[MAX_SPHERES];
   Real HaloDensity[MAX_SPHERES],
     HaloTemperature[MAX_SPHERES],
     HaloVelocity[MAX_SPHERES][MAX_DIMENSION],
@@ -177,7 +177,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
 
   if (UsePhysicalUnit) {
     MediumDensity /= DensityUnits;
-    for (int sphere = 0; sphere < NumberOfHalos; sphere++) {
+    for (Eint sphere = 0; sphere < NumberOfHalos; sphere++) {
       HaloDensity[sphere] /= DensityUnits;
       HaloAngVel[sphere] *= TimeUnits;
       DiskDensity[sphere] /= DensityUnits;
@@ -223,7 +223,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (int dim = 0; dim < MetaData.TopGridRank; dim++)
+    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
       MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	Real(MetaData.TopGridDims[dim]);
   }
@@ -288,7 +288,7 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = Vel1Name;
   DataLabel[count++] = Vel2Name;

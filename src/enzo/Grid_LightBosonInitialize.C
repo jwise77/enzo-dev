@@ -27,11 +27,11 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 
-int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemType)
+Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemType)
 {  
 
   NumberOfBaryonFields = 0;
@@ -44,13 +44,13 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
   FieldType[NumberOfBaryonFields++] = ImPsi;
   FieldType[NumberOfBaryonFields++] = FDMDensity;
 
-  int size = 1, index, dim;
+  Eint size = 1, index, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  int UseParticles = 1;
+  Eint UseParticles = 1;
   FLOAT ParticleMeanDensity = .1;
-  static int CollapseTestParticleCount = 0;
-  int ParticleCount = 0;
+  static Eint CollapseTestParticleCount = 0;
+  Eint ParticleCount = 0;
 
   /* Return if this doesn't concern us. */
 
@@ -61,7 +61,7 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
     return SUCCESS;
   }
 
-  int field;
+  Eint field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (BaryonField[field] == NULL)
       BaryonField[field] = new Real[size];
@@ -74,7 +74,7 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
     ENZO_FAIL("Error in GetUnits.");
   }
 
-  int RePsiNum, ImPsiNum, FDMDensNum;
+  Eint RePsiNum, ImPsiNum, FDMDensNum;
   RePsiNum = FindField(RePsi, FieldType, NumberOfBaryonFields);
   ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
   FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
@@ -92,7 +92,7 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
   Real expa, expb;
   Real k1 = 2*pi;
 
-  int i,j,k;
+  Eint i,j,k;
   for (k = 0; k < GridDimension[2]; k++) {
   for (j = 0; j < GridDimension[1]; j++) {
   for (i = 0; i < GridDimension[0]; i++) {
@@ -182,9 +182,9 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
 
   // set particles
 
-  int SetupLoopCount, npart = 0;
+  Eint SetupLoopCount, npart = 0;
   enzo::print(stderr, "initialize particles \n");
-  for (SetupLoopCount = 0; SetupLoopCount < 1+min(UseParticles, 1); SetupLoopCount++) {
+  for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(UseParticles, 1); SetupLoopCount++) {
 
     /* Set particles. */
 
@@ -227,7 +227,7 @@ int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemTyp
 	if (i >= GridStartIndex[0] && i <= GridEndIndex[0] &&
 	    j >= GridStartIndex[1] && j <= GridEndIndex[1] &&
 	    k >= GridStartIndex[2] && k <= GridEndIndex[2]  ) {
-	  ParticleCount += int(BaryonField[FDMDensNum][index]/ParticleMeanDensity*0.1);
+	  ParticleCount += Eint(BaryonField[FDMDensNum][index]/ParticleMeanDensity*0.1);
 	  while (ParticleCount >= 1) {
 	    if (SetupLoopCount > 0) {
 	      ParticleMass[npart] = ParticleMeanDensity;

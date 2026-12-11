@@ -62,16 +62,16 @@
       (CommunicationReceiveHandler) which does this for all the receieve
       methods. */
 
-EXTERN int CommunicationDirection;
+EXTERN Eint CommunicationDirection;
 
 /* This variable contains the most recent receive dependence; that is, the
    index of the receive handler which must complete first. */
 
-EXTERN int CommunicationReceiveCurrentDependsOn;
+EXTERN Eint CommunicationReceiveCurrentDependsOn;
 
 /* This is the index of the current receive buffer. */
 
-EXTERN int CommunicationReceiveIndex;
+EXTERN Eint CommunicationReceiveIndex;
 
 /* The following variables contain information about each receive buffer
    handler.  They are:
@@ -90,14 +90,14 @@ EXTERN int CommunicationReceiveIndex;
 
 #ifdef USE_MPI
 
-EXTERN int          CommunicationReceiveCallType[MAX_RECEIVE_BUFFERS];
+EXTERN Eint          CommunicationReceiveCallType[MAX_RECEIVE_BUFFERS];
 EXTERN MPI_Request  CommunicationReceiveMPI_Request[MAX_RECEIVE_BUFFERS];
 EXTERN Real       *CommunicationReceiveBuffer[MAX_RECEIVE_BUFFERS];
 EXTERN grid        *CommunicationReceiveGridOne[MAX_RECEIVE_BUFFERS];
 EXTERN grid        *CommunicationReceiveGridTwo[MAX_RECEIVE_BUFFERS];
-EXTERN int          CommunicationReceiveDependsOn[MAX_RECEIVE_BUFFERS];
+EXTERN Eint          CommunicationReceiveDependsOn[MAX_RECEIVE_BUFFERS];
 EXTERN FLOAT CommunicationReceiveArgument[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
-EXTERN int CommunicationReceiveArgumentInt[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
+EXTERN Eint CommunicationReceiveArgumentInt[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
 EXTERN MPI_Errhandler CommunicationErrorHandler;
 
 #endif /* USE_MPI */

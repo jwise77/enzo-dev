@@ -33,7 +33,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-int FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, 
+Eint FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, 
 			  HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -45,13 +45,13 @@ int FDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
   const char *ImPsiName = "Im_Psi"; 
   const char *FDMDensName = "FDMDensity"; 
   const char *GravPotName = "GravPotential";
-  int CollapseTestUseParticles    = FALSE;
+  Eint CollapseTestUseParticles    = FALSE;
   Real CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
 
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int ret, i;
+  Eint ret, i;
 
   /* set up grid */
 
@@ -77,7 +77,7 @@ int FDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = (char*) DensName;
   DataLabel[count++] = (char*) TEName;
   DataLabel[count++] = (char*) Vel1Name;

@@ -46,7 +46,7 @@ Real grid::Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess)
 
   Real temp, temp_old, temp_new, max = 0, ne_old;
   Real mu;
-  int iter = 0;
+  Eint iter = 0;
 
   Real u_input, rho_input, ne_input;
 
@@ -89,7 +89,7 @@ Real grid::Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess)
       temp_new = GAMMA_MINUS1 / BOLTZMANN * u * PROTONMASS * mu;
 
       max =
-	max(max,
+	enzo::max(max,
 	     temp_new / (1 + yhelium + *ne_guess) * fabs((*ne_guess - ne_old) / (temp_new - temp_old + 1.0)));
 
       temp = temp_old + (temp_new - temp_old) / (1 + max);

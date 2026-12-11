@@ -25,15 +25,15 @@
 #include "EOS.h"
 #include "ReconstructionRoutines.h"
 
-int ppm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq);
-int plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq);
-int plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize);
-int plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize);
-int hll(Real **FluxLine, Real **priml, Real **primr, int ActiveSize);
+Eint ppm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq);
+Eint plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq);
+Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveSize);
+Eint plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize);
+Eint hll(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize);
 
-int HLL_PPM(Real **prim, Real **priml, Real **primr,
-	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-	    char direc, int ij, int ik)
+Eint HLL_PPM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+	    char direc, Eint ij, Eint ik)
 {
 
 
@@ -47,8 +47,8 @@ int HLL_PPM(Real **prim, Real **priml, Real **primr,
     return FAIL;
   }
 
-  for (int field = 0; field < NEQ_HYDRO; field++) 
-    for (int i=0; i<ActiveSize+1; i++) {
+  for (Eint field = 0; field < NEQ_HYDRO; field++) 
+    for (Eint i=0; i<ActiveSize+1; i++) {
       priml[field][i] = priml[field][i+1];
       primr[field][i] = primr[field][i+1];
     }
@@ -64,8 +64,8 @@ int HLL_PPM(Real **prim, Real **priml, Real **primr,
 
   if (NSpecies > 0) {
     plm_species(prim, 5, species, FluxLine[iD], ActiveSize);
-    for (int field = NEQ_HYDRO; field < NEQ_HYDRO+NSpecies; field++) {
-      for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint field = NEQ_HYDRO; field < NEQ_HYDRO+NSpecies; field++) {
+      for (Eint i = 0; i < ActiveSize+1; i++) {
 	FluxLine[field][i] = FluxLine[iD][i]*species[field-NEQ_HYDRO][i];
       }
     }
@@ -73,8 +73,8 @@ int HLL_PPM(Real **prim, Real **priml, Real **primr,
 
   if (NColor > 0) {
     plm_color(prim, 5, colors, FluxLine[iD], ActiveSize);
-    for (int field = NEQ_HYDRO+NSpecies; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-      for (int i = 0; i < ActiveSize+1; i++) {
+    for (Eint field = NEQ_HYDRO+NSpecies; field < NEQ_HYDRO+NSpecies+NColor; field++) {
+      for (Eint i = 0; i < ActiveSize+1; i++) {
 	FluxLine[field][i] = FluxLine[iD][i]*colors[field-NEQ_HYDRO-NSpecies][i];
       }
     }

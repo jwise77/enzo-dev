@@ -23,10 +23,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::ReturnNumberOfStarParticles(void)
+Eint grid::ReturnNumberOfStarParticles(void)
 {
-  int np = 0;
-  int n, abstype;
+  Eint np = 0;
+  Eint n, abstype;
   if (MyProcessorNumber == ProcessorNumber)
     for (n = 0; n < NumberOfParticles; n++) {
       abstype = ABS(ParticleType[n]);

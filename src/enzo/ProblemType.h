@@ -19,34 +19,34 @@ class EnzoProblemType
 /* These will be overridden in the public namespace by implementations */
 public:
 
-    virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr,
+    virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {return SUCCESS;}
-    virtual int InitializeFromRestart(HierarchyEntry &TopGrid,
+    virtual Eint InitializeFromRestart(HierarchyEntry &TopGrid,
             TopGridData &MetaData)
     {return SUCCESS;}
-    virtual int InitializeGrid(grid *thisgrid,
+    virtual Eint InitializeGrid(grid *thisgrid,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {return SUCCESS;}
-    int AddDataLabel(const char *FieldName);
+    Eint AddDataLabel(const char *FieldName);
 
 protected:
     //.. constructor
     EnzoProblemType();
     virtual ~EnzoProblemType()
     {}
-    int DataLabelCount;
+    Eint DataLabelCount;
 
     grid *CreateNewUniformGrid(grid *ParentGrid,
-            int Rank, int Dimensions[], 
-		    FLOAT LeftEdge[], FLOAT RightEdge[], int NumParticles,
+            Eint Rank, Eint Dimensions[], 
+		    FLOAT LeftEdge[], FLOAT RightEdge[], Eint NumParticles,
             Real UniformDensity,
 			Real UniformTotalEnergy,
 			Real UniformInternalEnergy,
 			Real UniformVelocity[], 
 			Real UniformBField[]);
 
-    int InitializeUniformGrid(
+    Eint InitializeUniformGrid(
                 grid *thisgrid,
                 Real UniformDensity,
 				Real UniformTotalEnergy,

@@ -16,7 +16,7 @@
 
 #include "AnalysisBaseClass.h"
 
-void my_exit(int exit_status);
+void my_exit(Eint exit_status);
 
 void AnalysisBaseClass::HDF5CreateFile( char *name ){
 
@@ -152,7 +152,7 @@ void AnalysisBaseClass::HDF5ReadDataset( hid_t group_id,
  
 void AnalysisBaseClass::HDF5MakeDataset( hid_t group_id, 
 					 char *dset_name,
-					 int rank, hsize_t dims[], 
+					 Eint rank, hsize_t dims[], 
 					 Real *data,
 					 char *units ){
   herr_t      h5_status;
@@ -163,9 +163,9 @@ void AnalysisBaseClass::HDF5MakeDataset( hid_t group_id,
   hid_t float_type_id = HDF5_R4;
   hid_t file_type_id = HDF5_FILE_R4;
 
-  int i, size = 1;
+  Eint i, size = 1;
   for(i = 0; i < rank; i++)
-    size *= int(dims[i]);
+    size *= Eint(dims[i]);
 
   Eflt32 *buffer = new Eflt32[size];
 
@@ -216,8 +216,8 @@ void AnalysisBaseClass::HDF5MakeDataset( hid_t group_id,
 
 void AnalysisBaseClass::HDF5MakeDataset( hid_t group_id, 
 					 char *dset_name,
-					 int rank, hsize_t dims[], 
-					 int *data,
+					 Eint rank, hsize_t dims[], 
+					 Eint *data,
 					 char *units ){
   herr_t      h5_status;
   herr_t      h5_error = -1;
@@ -227,9 +227,9 @@ void AnalysisBaseClass::HDF5MakeDataset( hid_t group_id,
   hid_t float_type_id = HDF5_I4;
   hid_t file_type_id = HDF5_FILE_I4;
 
-  int i, size = 1;
+  Eint i, size = 1;
   for(i = 0; i < rank; i++)
-    size *= int(dims[i]);
+    size *= Eint(dims[i]);
 
   Eint32 *buffer = new Eint32[size];
 

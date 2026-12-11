@@ -34,7 +34,7 @@
 
 /* function prototypes */
 
-int grid::FlagRefinedCells(grid *Subgrid)
+Eint grid::FlagRefinedCells(grid *Subgrid)
 {
 
   /* Return if this grid is not on this processor,
@@ -46,8 +46,8 @@ int grid::FlagRefinedCells(grid *Subgrid)
 
   /* declarations */
     
-  int i, j, k, dim, index;
-  int SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
+  Eint i, j, k, dim, index;
+  Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     SubgridStart[dim] = 0;
@@ -70,8 +70,8 @@ int grid::FlagRefinedCells(grid *Subgrid)
 	(Subgrid->GridRightEdge[dim] - GridLeftEdge[dim])/CellWidth[dim][0]
 			       ) + GridStartIndex[dim] - 1;
 
-    SubgridStart[dim] = max(SubgridStart[dim], GridStartIndex[dim]);
-    SubgridEnd[dim]   = min(SubgridEnd[dim], GridEndIndex[dim]);
+    SubgridStart[dim] = enzo::max(SubgridStart[dim], GridStartIndex[dim]);
+    SubgridEnd[dim]   = enzo::min(SubgridEnd[dim], GridEndIndex[dim]);
 
   }
 

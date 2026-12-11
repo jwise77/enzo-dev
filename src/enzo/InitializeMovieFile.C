@@ -29,7 +29,7 @@
 #include "fortran.def"
 #include "AMRH5writer.h"
 
-int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
+Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
 {
 
   if (MovieSkipTimestep == INT_UNDEFINED)
@@ -39,11 +39,11 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
 
   FILE *header;
   char *headerName = (char*) "movieHeader.dat";
-  int sizeOfFLOAT = sizeof(FLOAT);
-  int sizeOfRecord = (7+MAX_MOVIE_FIELDS)*sizeof(int) + sizeof(Real) + 
+  Eint sizeOfFLOAT = sizeof(FLOAT);
+  Eint sizeOfRecord = (7+MAX_MOVIE_FIELDS)*sizeof(Eint) + sizeof(Real) + 
     6*sizeof(FLOAT);
   char *movieVersion = (char*) "1.3";
-  int nMovieFields = 0, dim;
+  Eint nMovieFields = 0, dim;
   while (MovieDataField[nMovieFields] != INT_UNDEFINED &&
  	 nMovieFields < MAX_MOVIE_FIELDS) nMovieFields++;
      
@@ -63,7 +63,7 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
   /* Open Amira Data file, if requested */
  
   char *AmiraFileName = new char[80];
-  int *RefineByArray = new int[3];
+  Eint *RefineByArray = new Eint[3];
   bool error = FALSE;
   hid_t DataType = H5T_NATIVE_FLOAT;
   char fileID[16], pid[16];
@@ -81,8 +81,8 @@ int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
   strcat(AmiraFileName, pid);
   strcat(AmiraFileName, ".hdf5");
 
-  int field;
-  int nFields = 0;
+  Eint field;
+  Eint nFields = 0;
   while (MovieDataField[nFields] != INT_UNDEFINED)
     nFields++;
 

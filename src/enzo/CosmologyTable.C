@@ -28,7 +28,7 @@ FLOAT myageint(FLOAT a)
               (OmegaLambdaNow * a2) + OmegaCurvatureNow), -0.5);
 }
 
-int InitializeCosmologyTable()
+Eint InitializeCosmologyTable()
 {
 
   if ((CosmologyTableLoga != NULL) || (CosmologyTableLogt != NULL)) {
@@ -46,7 +46,7 @@ int InitializeCosmologyTable()
   // Use Simpson's Rule to integrate
   a_1 = POW(10, (loga_i - dloga));
   dadt_1 = myageint(a_1);
-  for (int i = 0; i < CosmologyTableNumberOfBins; i++) {
+  for (Eint i = 0; i < CosmologyTableNumberOfBins; i++) {
     CosmologyTableLoga[i] = i * dloga + loga_i;
     a_2 = POW(10, (i * dloga + loga_i));
     a_12  = 0.5 * (a_1 + a_2);
@@ -63,26 +63,26 @@ int InitializeCosmologyTable()
     dadt_1 = dadt_2;
   }
 
-  for (int i = 1; i < CosmologyTableNumberOfBins; i++) {
+  for (Eint i = 1; i < CosmologyTableNumberOfBins; i++) {
     CosmologyTableLogt[i] = log10(CosmologyTableLogt[i]);
   }
 
   return SUCCESS;
 }
 
-int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time)
+Eint CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time)
 {
   /* Compute t/tH0 from redshift. */
 
-  int i;
+  Eint i;
   FLOAT loga, dloga;
 
   loga = log10(1. / (1 + z));
   dloga = (CosmologyTableLogaFinal - CosmologyTableLogaInitial) /
     (CosmologyTableNumberOfBins - 1);
 
-  i = min(CosmologyTableNumberOfBins - 2,
-          max(0, int((loga - CosmologyTableLogaInitial) / dloga)));
+  i = enzo::min(CosmologyTableNumberOfBins - 2,
+          enzo::max(0, Eint((loga - CosmologyTableLogaInitial) / dloga)));
   *time = POW(10, ((CosmologyTableLogt[i+1] - CosmologyTableLogt[i]) *
                    (loga - CosmologyTableLoga[i]) / dloga +
                    CosmologyTableLogt[i]));
@@ -90,12 +90,12 @@ int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time)
   return SUCCESS;
 }
 
-int CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a)
+Eint CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a)
 {
   /* Compute expansion factor from t/tH0. */
 
-  int bhigh, bmid;
-  int i = CosmologyTableLogtIndex;
+  Eint bhigh, bmid;
+  Eint i = CosmologyTableLogtIndex;
   FLOAT logt = log10(time);
   FLOAT dloga = (CosmologyTableLogaFinal - CosmologyTableLogaInitial) /
     (CosmologyTableNumberOfBins - 1);
@@ -114,7 +114,7 @@ int CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a)
         i = 1;
         bhigh = CosmologyTableNumberOfBins - 2;
         while ((bhigh - i) > 1) {
-          bmid = int((i + bhigh) / 2);
+          bmid = Eint((i + bhigh) / 2);
           if (logt >= CosmologyTableLogt[bmid]) {
             i = bmid;
           }

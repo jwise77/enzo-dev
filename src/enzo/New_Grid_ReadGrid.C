@@ -37,7 +37,7 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
  
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
@@ -47,26 +47,26 @@ void my_exit(int status);
  
 // function prototypes
  
-int ReadListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadListOfInts(FILE *fptr, int N, int nums[]);
+Eint ReadListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
  
 void MHDCTSetupFieldLabels(void);
  
  
 #ifdef NEW_GRID_IO
-int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id, 
+Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id, 
 			 char DataFilename[],
-			 int ReadText, int ReadData, bool ReadParticlesOnly,
-			 int ReadEverything)
+			 Eint ReadText, Eint ReadData, bool ReadParticlesOnly,
+			 Eint ReadEverything)
 {
  
-  int i, j, field, size, active_size;
+  Eint i, j, field, size, active_size;
   char name[MAX_LINE_LENGTH];
   char unused_string[MAX_LINE_LENGTH];
   char procfilename[MAX_LINE_LENGTH];
  
  
-  int ActiveDim[MAX_DIMENSION];
+  Eint ActiveDim[MAX_DIMENSION];
  
   hid_t       group_id = -1, dset_id = -1, old_fields = -1;
  
@@ -91,7 +91,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     {"creation_time", "dynamical_time", "metallicity_fraction", "typeia_fraction"};
 #endif
 
-  int ReadOnlyActive = TRUE;
+  Eint ReadOnlyActive = TRUE;
   if ((ReadEverything == TRUE) || (ReadGhostZones == TRUE)) {
     ReadOnlyActive = FALSE;
     } 
@@ -102,7 +102,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
     /* make sure quantities defined at least for 3d */
  
-    for (int dim = GridRank; dim < 3; dim++) {
+    for (Eint dim = GridRank; dim < 3; dim++) {
       GridDimension[dim] = 1;
       GridStartIndex[dim] = 0;
       GridEndIndex[dim] = 0;
@@ -222,11 +222,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
     // If HierarchyFile has different Ghostzones (which should be a parameter not a macro ...)
     // (useful in a restart with different hydro/mhd solvers) 
-    int ghosts =NumberOfGhostZones;
+    Eint ghosts =NumberOfGhostZones;
     if (GridStartIndex[0] != ghosts)  {
 	if (GridID < 2)
      enzo::print(stderr, "Grid_Group_ReadGrid: Adjusting Ghostzones which in the hierarchy file did not match the selected HydroMethod.\n");
-      for (int dim=0; dim < GridRank; dim++) {
+      for (Eint dim=0; dim < GridRank; dim++) {
 	GridDimension[dim]  = GridEndIndex[dim]-GridStartIndex[dim]+1+2*ghosts;
 	GridStartIndex[dim] = ghosts;
 	GridEndIndex[dim]   = GridStartIndex[dim]+GridDimension[dim]-1-2*ghosts;
@@ -266,7 +266,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
  
     /* fill in ActiveDim for dims up to 3d */
  
-    for (int dim = 0; dim < 3; dim++)
+    for (Eint dim = 0; dim < 3; dim++)
       ActiveDim[dim] = GridEndIndex[dim] - GridStartIndex[dim] +1;
  
     /* check dimensions of HDF file against this grid
@@ -275,14 +275,14 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
     size = 1;
     active_size = 1;
  
-    for (int dim = 0; dim < GridRank; dim++) {
+    for (Eint dim = 0; dim < GridRank; dim++) {
       size *= GridDimension[dim];
       active_size *= ActiveDim[dim];
     }
  
     //  CAUTION - are the coordinates reversed?
  
-    for (int dim = 0; dim < GridRank; dim++) {
+    for (Eint dim = 0; dim < GridRank; dim++) {
       OutDims[GridRank-dim-1] = ActiveDim[dim];
       FullOutDims[GridRank-dim-1] = GridDimension[dim];
     }
@@ -335,19 +335,19 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
       // Define some local variables for MHD.
       //
       if( MyProcessorNumber == ProcessorNumber ){
-        int MHDActive[3];
+        Eint MHDActive[3];
         hsize_t MHDOutDims[3];
-        int BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
+        Eint BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
         Real *MHDtmp = new Real[BiggieSize];	
 
         //
         // Read Magnetic Field.
         //
         for (field = 0; field < 3; field++) {
-          for (int dim = 0; dim < 3; dim++)
+          for (Eint dim = 0; dim < 3; dim++)
             MHDActive[dim] = MHDEndIndex[field][dim] - MHDStartIndex[field][dim] +1;
 
-          for (int dim = 0; dim < GridRank; dim++)
+          for (Eint dim = 0; dim < GridRank; dim++)
             MHDOutDims[GridRank-dim-1] = MHDActive[dim];
 
           MagneticField[field] = new Real[MagneticSize[field]];
@@ -384,26 +384,26 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
   if (HydroMethod == MHD_RK) { // This is the MHD with Dedner divergence cleaning that needs an extra field
 
     /* if we restart from a different solvers output without a Phi Field create here and set to zero */
-    int PhiNum; 
+    Eint PhiNum; 
     if ((PhiNum = FindField(PhiField, FieldType, NumberOfBaryonFields)) < 0) {
       enzo::print(stderr, "Starting with Dedner MHD method with no Phi field. \n");
       enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
       const char *PhiName = "Phi";
       PhiNum = NumberOfBaryonFields;
-      int PhiToAdd = PhiField;
+      Eint PhiToAdd = PhiField;
       this->AddFields(&PhiToAdd, 1);
       DataLabel[PhiNum] = PhiName;
     }
 
     /* if we restart from a different solvers output without a Phi_pField and yet want to use the divergence cleaning, create here and set to zero */
     if (UsePoissonDivergenceCleaning) {
-      int Phi_pNum; 
+      Eint Phi_pNum; 
       if ((Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields)) < 0) {
         enzo::print(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
         enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
         const char *Phi_pName = "Phi_p";
         Phi_pNum = NumberOfBaryonFields;
-        int Phi_pToAdd = Phi_pField;
+        Eint Phi_pToAdd = Phi_pField;
         this->AddFields(&Phi_pToAdd, 1);
         DataLabel[Phi_pNum] = Phi_pName;
       }
@@ -414,10 +414,10 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
      turned on in after restart */
 
   if (WritePotential || ComputePotential) {
-    int GravNum = FindField(GravPotential, FieldType, NumberOfBaryonFields);
+    Eint GravNum = FindField(GravPotential, FieldType, NumberOfBaryonFields);
     if (GravNum < 0) {
       const char *GPotName = "Grav_Potential";
-      int GravToAdd = GravPotential;
+      Eint GravToAdd = GravPotential;
       GravNum = NumberOfBaryonFields;
       this->AddFields(&GravToAdd, 1);
       if (DataLabel[GravNum] == NULL) {
@@ -461,14 +461,14 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
  
     /* Read ParticlePosition (use temporary buffer). */
  
-    for (int dim = 0; dim < GridRank; dim++) {
+    for (Eint dim = 0; dim < GridRank; dim++) {
       this->read_dataset(1, TempIntArray, ParticlePositionLabel[dim],
             group_id, HDF5_FILE_PREC, (VOIDP) ParticlePosition[dim], FALSE);
     }
  
     /* Read ParticleVelocity. */
  
-    for (int dim = 0; dim < GridRank; dim++) {
+    for (Eint dim = 0; dim < GridRank; dim++) {
       this->read_dataset(1, TempIntArray, ParticleVelocityLabel[dim],
             group_id, HDF5_REAL, (VOIDP) ParticleVelocity[dim], FALSE);
     }
@@ -495,7 +495,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
       this->read_dataset(1, TempIntArray, "particle_type",
             group_id, HDF5_INT, (VOIDP) ParticleType, FALSE);
  
-      int abs_type;
+      Eint abs_type;
       for (i = 0; i < NumberOfParticles; i++) {
 	abs_type = ABS(ParticleType[i]);
         if (abs_type < PARTICLE_TYPE_GAS ||
@@ -569,7 +569,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
     /* Loop over enabled active particle types */
 
-    int offset = 0;
+    Eint offset = 0;
 
     for (i = 0; i < EnabledActiveParticlesCount; i++)
     {
@@ -590,7 +590,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 
     Real dx = (GridRightEdge[0] - GridLeftEdge[0]) /
       (GridEndIndex[0] - GridStartIndex[0] + 1);
-    int level = nint(logf(TopGridDx[0]/dx) / logf(RefineBy));
+    Eint level = nint(logf(TopGridDx[0]/dx) / logf(RefineBy));
 
     for (i = 0; i < NumberOfActiveParticles; i++) {
       this->ActiveParticles[i]->AssignCurrentGrid(this); // this->ID not defined yet
@@ -620,15 +620,15 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, HDF5_hid_t file_id,
 }
 #endif
 
-int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group,
-                  hid_t data_type, void *read_to, int copy_back_active,
-                  Real *copy_to, int *active_dims, int *grid_start_index,
-                  int *grid_end_index, int *data_dims)
+Eint grid::read_dataset(Eint ndims, hsize_t *dims, const char *name, hid_t group,
+                  hid_t data_type, void *read_to, Eint copy_back_active,
+                  Real *copy_to, Eint *active_dims, Eint *grid_start_index,
+                  Eint *grid_end_index, Eint *data_dims)
 {
   hid_t file_dsp_id;
   hid_t dset_id;
   herr_t      h5_error = -1;
-  int i, j, k;
+  Eint i, j, k;
   /* get data into temporary array */
 
   file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);
@@ -672,11 +672,11 @@ int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group,
   return SUCCESS;
 }
 
-int grid::ReadAllFluxes(hid_t grid_node)
+Eint grid::ReadAllFluxes(hid_t grid_node)
 {
   /* We get the attribute describing to us the number of subgrids. */
 
-  int i;
+  Eint i;
   hid_t flux_group, subgrid_group;
   hid_t h5_error = -1;
   char name[255];
@@ -714,12 +714,12 @@ int grid::ReadAllFluxes(hid_t grid_node)
 
 }
 
-int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
+Eint grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
 {
   hid_t h5_error = -1;
   hid_t axis_group = h5_error;
   hid_t left_group, right_group;
-  int j, field, dim;
+  Eint j, field, dim;
   hsize_t size;
 
   char name[255];
@@ -785,11 +785,11 @@ int grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
   return SUCCESS;
 }
 
-int grid::ReadExtraFields(hid_t group_id)
+Eint grid::ReadExtraFields(hid_t group_id)
 {
   hid_t acc_node;
   hid_t h5_error = -1;
-  int size, dim;
+  Eint size, dim;
   hsize_t     FullOutDims[MAX_DIMENSION];
   hsize_t     GMFOutDims[MAX_DIMENSION];
 

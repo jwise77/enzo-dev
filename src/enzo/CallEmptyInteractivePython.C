@@ -31,8 +31,8 @@
 
 void CommunicationBarrier();
 
-int CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-               int level, int from_topgrid)
+Eint CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+               Eint level, Eint from_topgrid)
 {
 #ifndef USE_LIBYT
     return SUCCESS;

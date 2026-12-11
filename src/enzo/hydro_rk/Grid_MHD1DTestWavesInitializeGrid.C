@@ -22,7 +22,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int grid::MHD1DTestWavesInitializeGrid(Real rhol, 
+Eint grid::MHD1DTestWavesInitializeGrid(Real rhol, 
 				  Real vxl,
 				  Real vyl,
 				  Real vzl,
@@ -55,7 +55,7 @@ int grid::MHD1DTestWavesInitializeGrid(Real rhol,
     return SUCCESS;
   }
 
-  int dim;
+  Eint dim;
 
   for (dim = 0; dim < GridRank; dim++)
   
@@ -63,7 +63,7 @@ int grid::MHD1DTestWavesInitializeGrid(Real rhol,
 
   
   FLOAT x, rhobg, bxbg, bybg, bzbg, etotbg, B2 = 0., ampl = 1.e-6;
-  int i;
+  Eint i;
 
   rhobg = 1.; 
   if (HydroMethod == MHD_RK) {

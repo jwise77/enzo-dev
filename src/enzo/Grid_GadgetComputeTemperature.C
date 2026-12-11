@@ -34,11 +34,11 @@
 
 /* function prototypes */
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
+Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
 {
 
   /* declarations */
@@ -54,7 +54,7 @@ int grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
   ne_guess = &guess;
 
 
-  int i, size = 1;
+  Eint i, size = 1;
 
   /* Error Check */
 
@@ -74,12 +74,12 @@ int grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
 
   /* Compute the size of the grid. */
 
-  for (int dim = 0; dim < GridRank; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 					 Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");

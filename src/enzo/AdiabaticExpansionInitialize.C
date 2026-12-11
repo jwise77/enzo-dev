@@ -37,15 +37,15 @@
  
 /* function prototypes */
  
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
+Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
-int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
+Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
 			       HierarchyEntry &TopGrid)
 {
   const char *DensName = "Density";
@@ -65,7 +65,7 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char line[MAX_LINE_LENGTH];
-  int ret;
+  Eint ret;
  
   /* Error check. */
  
@@ -83,7 +83,7 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
 	Real AdiabaticExpansionInitialCR          = 1.8e-15; // ergs/cm^3
  
   Real InitialVels[MAX_DIMENSION];  // Initialize arrays
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
     AdiabaticExpansionInitialUniformBField[dim] = 0.0;
     InitialVels[dim] = 0.0;
   }
@@ -130,7 +130,7 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
   MagneticUnits = sqrt(PressureUnits*4.0*pi);
 	CRUnits = DensityUnits * (LengthUnits/TimeUnits)*(LengthUnits/TimeUnits);
 
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) 
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) 
     AdiabaticExpansionInitialUniformBField[dim] /= MagneticUnits;
 
   AdiabaticExpansionInitialCR /= CRUnits;
@@ -144,10 +144,10 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
   InitialTotalEnergy = InitialGasEnergy;
   InitialVels[0] = AdiabaticExpansionInitialVelocity/VelocityUnits*1.0e5;
   InitialTotalEnergy += 0.5*POW(InitialVels[0],2);
-  for (int dim = 0; dim < MAX_DIMENSION; dim++){
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++){
     InitialTotalEnergy += 0.5*AdiabaticExpansionInitialUniformBField[dim]*AdiabaticExpansionInitialUniformBField[dim]; 
   }
-  for (int dim = 1; dim < MAX_DIMENSION; dim++)
+  for (Eint dim = 1; dim < MAX_DIMENSION; dim++)
     InitialVels[dim] = 0.0;
  
   /* set up grid */
@@ -164,7 +164,7 @@ int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set up field names and units */
  
-  int i = 0;
+  Eint i = 0;
   DataLabel[i++] = DensName;
   DataLabel[i++] = TEName;
   if (DualEnergyFormalism)

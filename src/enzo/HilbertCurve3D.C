@@ -25,7 +25,7 @@
 double HilbertCurve3D(FLOAT *coord)
 {
 
-  const int MAXLEVEL = 19;
+  const Eint MAXLEVEL = 19;
   const unsigned_int IMAX = ~0;
 
   static const char idata3d[] = {
@@ -80,7 +80,7 @@ double HilbertCurve3D(FLOAT *coord)
     22, 22,  6,  1, 23, 11,  4,  3,
     14, 23,  2,  9, 22, 23, 21,  0};
 
-  int dim, level, idx;
+  Eint dim, level, idx;
   unsigned_int temp, state, c[3], key[2];
 
   /* Error check */

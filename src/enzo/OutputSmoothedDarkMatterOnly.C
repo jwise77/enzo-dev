@@ -31,16 +31,16 @@
 #endif
 #include "CosmologyParameters.h"
 
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
 		 TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
 		       ImplicitProblemABC *ImplicitSolver,
 #endif
-		 FLOAT WriteTime = -1, int RestartDump = FALSE);
+		 FLOAT WriteTime = -1, Eint RestartDump = FALSE);
 
-int OutputSmoothedDarkMatterOnly(char *ParameterFile,
+Eint OutputSmoothedDarkMatterOnly(char *ParameterFile,
 				 LevelHierarchyEntry *LevelArray[], 
 				 HierarchyEntry *TopGrid,
 				 TopGridData &MetaData,
@@ -55,7 +55,7 @@ int OutputSmoothedDarkMatterOnly(char *ParameterFile,
   /* Determine the parameter name prefix */
 
   char *cptr;
-  int DumpNumber;
+  Eint DumpNumber;
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
   if ( (cptr = strstr(ParameterFile, MetaData.DataDumpName)) ) {

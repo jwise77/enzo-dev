@@ -22,7 +22,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::AddOneParticleFromList(ParticleEntry *List, const int place)
+Eint grid::AddOneParticleFromList(ParticleEntry *List, const Eint place)
 {
 
   /* Return if this doesn't involve us. */
@@ -34,16 +34,16 @@ int grid::AddOneParticleFromList(ParticleEntry *List, const int place)
   /* Copy the old and new ones to a new list and
      get rid of the old one. */
 
-  int i, n, dim;
+  Eint i, n, dim;
   PINT *Number;
-  int *Type;
+  Eint *Type;
   FLOAT *Position[MAX_DIMENSION];
   Real *Velocity[MAX_DIMENSION];
   Real *Mass;
   Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 
   Number = new PINT[NumberOfParticles];
-  Type = new int[NumberOfParticles];
+  Type = new Eint[NumberOfParticles];
   Mass = new Real[NumberOfParticles];
   for (dim = 0; dim < GridRank; dim++) {
     Position[dim] = new FLOAT[NumberOfParticles];

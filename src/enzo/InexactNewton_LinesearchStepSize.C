@@ -25,7 +25,7 @@
 #include "global_data.h"
 
 
-int InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob, 
+Eint InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob, 
 					    EnzoVector *x, EnzoVector *s)
 {
 //   if (debug)

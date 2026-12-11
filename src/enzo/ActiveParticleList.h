@@ -23,22 +23,22 @@ private:
 
 public:
   ActiveParticleList(void) {};
-  ActiveParticleList(const int inputParticleCount);
+  ActiveParticleList(const Eint inputParticleCount);
   ActiveParticleList(const ActiveParticleList &OtherList);
   ~ActiveParticleList(void);
-  ap_type*& operator[] (const int nIndex);
+  ap_type*& operator[] (const Eint nIndex);
   ActiveParticleList& operator=(const ActiveParticleList& OtherList);
   void copy_and_insert(ap_type& input_particle);
   void insert(ap_type& input_particle);
   void clear(void);
-  void erase(int index);
-  void reserve(int size);
-  void move_to_end(int index);
-  void mark_for_deletion(int index);
+  void erase(Eint index);
+  void reserve(Eint size);
+  void move_to_end(Eint index);
+  void mark_for_deletion(Eint index);
   void delete_marked_particles(void);
-  int size(void);
-  void sort_grid(const int first, const int last);
-  void sort_number(const int first, const int last);
+  Eint size(void);
+  void sort_grid(const Eint first, const Eint last);
+  void sort_number(const Eint first, const Eint last);
 };
 
 extern template class ActiveParticleList<ActiveParticleType>;

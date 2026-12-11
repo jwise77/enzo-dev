@@ -24,15 +24,15 @@
  
 //
 //
-int ExternalBoundary::SetExternalBoundaryParticles(int FieldRank,
-						  int NumberOfParticles,
+Eint ExternalBoundary::SetExternalBoundaryParticles(Eint FieldRank,
+						  Eint NumberOfParticles,
 						  FLOAT *Position[],
 						  Real *Velocity[])
 {
  
   /* declarations */
  
-  int dim, i;
+  Eint dim, i;
  
   /* Error check: grid ranks. */
  

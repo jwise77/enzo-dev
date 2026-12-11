@@ -27,7 +27,7 @@
 #include "fortran.def"
 #include "Grid.h"
 
-int grid::ConvertToCellCenteredRadiation()
+Eint grid::ConvertToCellCenteredRadiation()
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -38,11 +38,11 @@ int grid::ConvertToCellCenteredRadiation()
 
   /* Find radiative transfer fields. */
 
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
-  int rkph, rgamma, field;
+  Eint rkph, rgamma, field;
 
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (FieldsToInterpolate[field] == TRUE) {

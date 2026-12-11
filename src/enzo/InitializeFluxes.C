@@ -19,8 +19,8 @@
 void InitializeFluxes(fluxes *Fluxes)
 {
 
-  for (int i=0; i<MAX_DIMENSION; i++){
-    for (int j=0; j<MAX_DIMENSION; j++){
+  for (Eint i=0; i<MAX_DIMENSION; i++){
+    for (Eint j=0; j<MAX_DIMENSION; j++){
       Fluxes->LeftFluxStartGlobalIndex[i][j] = 0;
       Fluxes->LeftFluxEndGlobalIndex[i][j] = 0;
       Fluxes->RightFluxStartGlobalIndex[i][j] = 0;
@@ -28,8 +28,8 @@ void InitializeFluxes(fluxes *Fluxes)
     }
   }
 
-  for (int i=0; i<MAX_NUMBER_OF_BARYON_FIELDS; i++){
-    for (int j=0; j<MAX_DIMENSION; j++){
+  for (Eint i=0; i<MAX_NUMBER_OF_BARYON_FIELDS; i++){
+    for (Eint j=0; j<MAX_DIMENSION; j++){
       Fluxes->LeftFluxes[i][j] = NULL;
       Fluxes->RightFluxes[i][j] = NULL;
     }

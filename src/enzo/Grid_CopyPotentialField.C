@@ -36,9 +36,9 @@
 #include "Grid.h"
 #include "communication.h"
  
-int CopyPotentialFieldAverage = 0;
+Eint CopyPotentialFieldAverage = 0;
  
-int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
+Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
 {
   /* Return if this doesn't involve us. */
  
@@ -48,7 +48,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
  
   /* declarations */
  
-  int dim, OnlyBoundary = FALSE;
+  Eint dim, OnlyBoundary = FALSE;
  
   /* Compute the left and right edges of this grid (including ghost zones). */
 #ifdef UNUSED
@@ -103,9 +103,9 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
   /* There is some overlap, so copy overlapping region */
  
   FLOAT Left, Right;
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
-  int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
-  int OtherDim[MAX_DIMENSION];
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  Eint OtherDim[MAX_DIMENSION];
  
   /* compute start and stop indicies of overlapping region for both this
      grid and the Other grid. */
@@ -121,8 +121,8 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
       /* Compute left and right positions in problem space.
 	 note: include buffer zones of this grid but not the other grid. */
  
-      Left  = max(GridLeft[dim], OtherGridLeft[dim]);
-      Right = min(GridRight[dim], OtherGridRight[dim]);
+      Left  = enzo::max(GridLeft[dim], OtherGridLeft[dim]);
+      Right = enzo::min(GridRight[dim], OtherGridRight[dim]);
  
       /* Convert this to index positions in this grid */
  
@@ -185,7 +185,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
  
   /* Copy zones */
  
-  int i, j, k, thisindex, otherindex, OnBoundary;
+  Eint i, j, k, thisindex, otherindex, OnBoundary;
   for (k = 0; k < Dim[2]; k++)
     for (j = 0; j < Dim[1]; j++) {
       thisindex = ((k + Start[2])*GravitatingMassFieldDimension[1] +

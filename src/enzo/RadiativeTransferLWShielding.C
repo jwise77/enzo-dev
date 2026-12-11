@@ -32,17 +32,17 @@
 #define THRESHOLD_DENSITY_DB36 1e14
 #define THRESHOLD_DENSITY_DB37 5e14
 
-int grid::RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP, 
+Eint grid::RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP, 
 				       FLOAT thisDensity, FLOAT ddr,
-				       int cellindex, Real LengthUnits, int kdissH2INum, 
-				       int TemperatureField, Real geo_correction)
+				       Eint cellindex, Real LengthUnits, Eint kdissH2INum, 
+				       Eint TemperatureField, Real geo_correction)
 {
-  int H2Thin = 0;
+  Eint H2Thin = 0;
   Real shield1 = 0.0, shield2 = 0.0;
   Real emission_dt_inv = 1.0 / (*PP)->EmissionTimeInterval;
   FLOAT dx = 0.0, dx2 = 0.0, dx3 = 0.0, Area_inv = 0.0;
   double cross_section = 0.0;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
 
   if (this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, 

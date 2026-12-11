@@ -5,10 +5,10 @@
 #include "macros_and_parameters.h"
 #include "PhotonPackage.h"
 
-int SplitPhotonPackage(PhotonPackageEntry *PP)
+Eint SplitPhotonPackage(PhotonPackageEntry *PP)
 {
 
-  int childrays, dim;
+  Eint childrays, dim;
   long long nipix;
   PhotonPackageEntry *NewPack;
 

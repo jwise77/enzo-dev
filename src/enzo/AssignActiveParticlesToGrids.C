@@ -39,19 +39,19 @@
 
 #define NO_DEBUG_ASSIGN
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],int NumberOfGrids);
+Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],Eint NumberOfGrids);
 
-int AssignActiveParticlesToGrids(
+Eint AssignActiveParticlesToGrids(
     ActiveParticleList<ActiveParticleType>& ParticleList, 
-    int nParticles, 
+    Eint nParticles, 
     LevelHierarchyEntry *LevelArray[]) 
 {
-  int LevelMax, SavedGrid, NumberOfGrids = -1, i, level, NumberOfLevelGrids = -1, gridnum;
-  int dim;
+  Eint LevelMax, SavedGrid, NumberOfGrids = -1, i, level, NumberOfLevelGrids = -1, gridnum;
+  Eint dim;
 #ifdef USE_MPI
-  int GlobalLevelMax = -1, SavedGridOffProc = -1;
+  Eint GlobalLevelMax = -1, SavedGridOffProc = -1;
 #endif
   HierarchyEntry **LevelGrids = NULL;
   FLOAT* pos, pos1[3];
@@ -100,7 +100,7 @@ int AssignActiveParticlesToGrids(
     
     if (NumberOfProcessors == 1) {
       grid* OldGrid = ParticleList[i]->ReturnCurrentGrid();
-      int ID = ParticleList[i]->ReturnID();
+      Eint ID = ParticleList[i]->ReturnID();
       NumberOfGrids = GenerateGridArray(LevelArray, LevelMax, &LevelGrids); 
 
       if (SavedGrid != -1) {
@@ -123,7 +123,7 @@ int AssignActiveParticlesToGrids(
       ParticleList[i]->SetPositionPeriod(period);
       // Below this effectively removes the particle from the sending proc.
       grid* OldGrid = ParticleList[i]->ReturnCurrentGrid();
-      int ID = ParticleList[i]->ReturnID();
+      Eint ID = ParticleList[i]->ReturnID();
       OldGrid->RemoveActiveParticle(ID,LevelGrids[SavedGridOffProc]->GridData->ReturnProcessorNumber());
       // if this is the receiving proc, add it.
       if (LevelMax == GlobalLevelMax) {

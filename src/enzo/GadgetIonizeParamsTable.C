@@ -40,7 +40,7 @@
 void GadgetIonizeParamsTable(Real redshift)
 {
 
-  int i, ilow;
+  Eint i, ilow;
   Real logz, dzlow, dzhi;
 
 

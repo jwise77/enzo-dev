@@ -33,10 +33,10 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
  
-int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate)
+Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate)
 {
  
   /* Return if this doesn't concern us. */
@@ -47,7 +47,7 @@ int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate)
   if (NumberOfParticles == 0 && NumberOfActiveParticles == 0) return SUCCESS;
  
   FLOAT a = 1.0, dadt;
-  int i, dim;
+  Eint i, dim;
  
 //  if (debug)
 //    printf("UpdateParticlePosition: moving %" ISYM" particles forward by %" FSYM".\n",

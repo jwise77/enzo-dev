@@ -4,65 +4,65 @@
 class ealInt{
 
  public:
-  ealInt(int size=1);
+  ealInt(Eint size=1);
 
   ~ealInt();
 
   ealInt( const ealInt & );
 
   void Zero();
-  int Sum();
-  int Min();
-  int Max();
+  Eint Sum();
+  Eint Min();
+  Eint Max();
   void ReduceSum();
   void ReduceMin();
   void ReduceMax();
-  int GlobalSum();
-  int GlobalMin();
-  int GlobalMax();
+  Eint GlobalSum();
+  Eint GlobalMin();
+  Eint GlobalMax();
 
-  void Bcast(int FromProcessor);
+  void Bcast(Eint FromProcessor);
   void Print(const char *fmt=NULL, FILE *stream=NULL);
   void PrintWithIndex(const char *fmt=NULL, FILE *stream=NULL);
-  int *Array;
+  Eint *Array;
  
-  int &operator[](int);
-  int operator[](int) const;
+  Eint &operator[](Eint);
+  Eint operator[](Eint) const;
 
   /******** Assignment ********/
   const ealInt &operator=(const ealInt &);
-  const ealInt &operator=(const int &);
+  const ealInt &operator=(const Eint &);
 
   const ealInt &operator+=(const ealInt &);
-  const ealInt &operator+=(const int &);
+  const ealInt &operator+=(const Eint &);
 
   const ealInt &operator-=(const ealInt &);
-  const ealInt &operator-=(const int &);
+  const ealInt &operator-=(const Eint &);
 
   const ealInt &operator*=(const ealInt &);
-  const ealInt &operator*=(const int &);
+  const ealInt &operator*=(const Eint &);
 
   const ealInt &operator/=(const ealInt &);
-  const ealInt &operator/=(const int &);
+  const ealInt &operator/=(const Eint &);
 
 
   /******** Mathematical ********/
   const ealInt operator+(const ealInt &);
-  const ealInt operator+(const int &);
+  const ealInt operator+(const Eint &);
 
   const ealInt operator-(const ealInt &);
-  const ealInt operator-(const int &);
+  const ealInt operator-(const Eint &);
 
   const ealInt operator*(const ealInt &);
-  const ealInt operator*(const int &);
+  const ealInt operator*(const Eint &);
 
   const ealInt operator/(const ealInt &);
-  const ealInt operator/(const int &);
+  const ealInt operator/(const Eint &);
 
-  inline int ReturnSize(){ return Size; };
+  inline Eint ReturnSize(){ return Size; };
 
  private:
-  int Size;
+  Eint Size;
 };
 
 #endif 

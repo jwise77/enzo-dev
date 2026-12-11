@@ -37,19 +37,19 @@
 #define GRIDS_PER_LOOP 100000
 #define CELLS_PER_LOOP 100000000
 
-int CommunicationBufferPurge(void);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationBufferPurge(void);
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 
-int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, 
+Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, 
 			  TopGridData *MetaData,
 			  ChainingMeshStructure ChainingMesh)
 {
 
-  int i, dim, size, NumberOfGrids, gridcount, totalcount, Rank, ncells;
-  int EndGrid, Dims[MAX_DIMENSION];
+  Eint i, dim, size, NumberOfGrids, gridcount, totalcount, Rank, ncells;
+  Eint EndGrid, Dims[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
   FLOAT ZeroVector[] = {0,0,0};
   LevelHierarchyEntry *Temp, *FirstGrid;

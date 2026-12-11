@@ -30,7 +30,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-FLOAT FindCrossSection(int type, Real energy)
+FLOAT FindCrossSection(Eint type, Real energy)
 {
 
   Real sigma;

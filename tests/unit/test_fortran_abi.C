@@ -1,4 +1,3 @@
-#define ENZO_NO_INT_MACRO
 #include "macros_and_parameters.h"
 
 #include <cmath>

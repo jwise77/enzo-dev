@@ -31,13 +31,13 @@
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
 
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);   
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);   
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level, FLOAT star_pos[],
+Eint CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], Eint level, FLOAT star_pos[],
 				   double star_mass, Real star_last_accretion_rate, star_type star_type,
 				   grid *star_CurrentGrid,
 				   Real StarLevelCellWidth, Real dtForThisStar,
@@ -49,8 +49,8 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
   Real MassEnclosed = 0, Metallicity = 0, ColdGasMass = 0, OneOverRSquaredSum, AvgVelocity[MAX_DIMENSION];
   Real old_mass;
   
-  int dim, l, c_s;
-  int FirstLoop = TRUE;
+  Eint dim, l, c_s;
+  Eint FirstLoop = TRUE;
   LevelHierarchyEntry *Temp, *Temp2;
   FLOAT Time;
 
@@ -82,8 +82,8 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
   
   if (star_CurrentGrid->ReturnProcessorNumber() ==  MyProcessorNumber) {
     
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-    int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
     
     /* Find fields: density, total energy, velocity1-3. */
@@ -109,7 +109,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
     
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       size *= star_CurrentGrid->ReturnGridDimension()[dim];
-      igrid[dim] = (int) ((star_pos[dim] - star_CurrentGrid->ReturnGridLeftEdge()[dim]) /
+      igrid[dim] = (Eint) ((star_pos[dim] - star_CurrentGrid->ReturnGridLeftEdge()[dim]) /
 			  StarLevelCellWidth);
     }
     
@@ -156,7 +156,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
        because only integer can be broadcasted at the moment;
        anyway, this shouldn't make a huge difference overall. */
     
-    c_s = (int)(sqrt(Gamma * kboltz * temperature[index] / (mu * mh)));
+    c_s = (Eint)(sqrt(Gamma * kboltz * temperature[index] / (mu * mh)));
 
     enzo::print(stdout, "index = {}, temp = {:g}, mu = {:g}, density = {:g}, number_density = {:g}, c_s = {}\n", index, temperature[index], mu, density, number_density, c_s);  
 
@@ -179,7 +179,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
   /* When calculating Bondi radius, let's not bother to get accurate temperature and mu 
      just use the MBHAccretionFixedTemperature and default mu */
 
-    c_s = (int)(sqrt(Gamma * kboltz * MBHAccretionFixedTemperature / (Mu * mh)));
+    c_s = (Eint)(sqrt(Gamma * kboltz * MBHAccretionFixedTemperature / (Mu * mh)));
 #endif
 
 
@@ -199,7 +199,7 @@ int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level,
     Radius = SafetyFactor * 2.0 * GravConst * old_mass * SolarMass / (c_s * c_s) / LengthUnits;
   }
 
-  Radius = min(max(Radius, 4*StarLevelCellWidth), 100*StarLevelCellWidth);
+  Radius = enzo::min(enzo::max(Radius, 4*StarLevelCellWidth), 100*StarLevelCellWidth);
 
 
   while (MassEnclosed <= 0) {

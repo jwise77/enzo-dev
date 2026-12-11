@@ -12,11 +12,11 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 		      Real *TemperatureUnits, Real *TimeUnits,
 		      Real *VelocityUnits, FLOAT Time);
 
-int grid::CRShockTubesInitializeGrid(   Real x0, 
+Eint grid::CRShockTubesInitializeGrid(   Real x0, 
 					Real rhol, Real rhor,
 					Real vxl,  Real vxr,
 					Real vyl,  Real vyr,
@@ -47,21 +47,21 @@ int grid::CRShockTubesInitializeGrid(   Real x0,
   FieldType[NumberOfBaryonFields++] = CRDensity;
 
   
-  int iCRD = FindField(CRDensity, FieldType, NumberOfBaryonFields);
+  Eint iCRD = FindField(CRDensity, FieldType, NumberOfBaryonFields);
 
   
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   for (dim = 0; dim < GridRank; dim++)
     ;
   
-  int field;
+  Eint field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (BaryonField[field] == NULL)
       BaryonField[field] = new Real[size];
@@ -76,7 +76,7 @@ int grid::CRShockTubesInitializeGrid(   Real x0,
   etotr = pr / ((Gamma-1.0)*rhor) + 0.5*v2;
 
   FLOAT x;
-  int i;
+  Eint i;
   for (i = 0; i < GridDimension[0]; i++) {
 
     x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
@@ -125,7 +125,7 @@ int grid::CRShockTubesInitializeGrid(   Real x0,
 
 /* Version to specify three regions */
 
-int grid::CRShockTubesInitializeGrid(   Real x0,   Real x1,
+Eint grid::CRShockTubesInitializeGrid(   Real x0,   Real x1,
 					Real rhol, Real rhor, Real rhoc,
 					Real vxl,  Real vxr,  Real vxc,
 					Real vyl,  Real vyr,  Real vyc,
@@ -156,20 +156,20 @@ int grid::CRShockTubesInitializeGrid(   Real x0,   Real x1,
   FieldType[NumberOfBaryonFields++] = CRDensity;
   
 
-  int iCRD = FindField( CRDensity , FieldType, NumberOfBaryonFields);
+  Eint iCRD = FindField( CRDensity , FieldType, NumberOfBaryonFields);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   for (dim = 0; dim < GridRank; dim++)
     ;
   
-  int field;
+  Eint field;
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (BaryonField[field] == NULL)
       BaryonField[field] = new Real[size];
@@ -189,7 +189,7 @@ int grid::CRShockTubesInitializeGrid(   Real x0,   Real x1,
   
 
   FLOAT x;
-  int i;
+  Eint i;
   for (i = 0; i < GridDimension[0]; i++) {
 
     x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
@@ -258,7 +258,7 @@ int grid::CRShockTubesInitializeGrid(   Real x0,   Real x1,
   // This sets of a linear ramp
 
   if( crc == 123.4 ){
-    int i0,i1,i2;
+    Eint i0,i1,i2;
     i0 = GridDimension[0] / 4;
     i1 = i0*2; i2 = i0*3;
 	

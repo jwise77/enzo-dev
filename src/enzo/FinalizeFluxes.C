@@ -23,10 +23,10 @@
 #include "CommunicationUtilities.h"
 
 void DeleteFluxes(fluxes *Fluxes);
-int FinalizeFluxes(HierarchyEntry *Grids[],fluxes **SubgridFluxesEstimate[],
-		   int NumberOfGrids,int NumberOfSubgrids[]){
+Eint FinalizeFluxes(HierarchyEntry *Grids[],fluxes **SubgridFluxesEstimate[],
+		   Eint NumberOfGrids,Eint NumberOfSubgrids[]){
   
-  int grid1,subgrid;
+  Eint grid1,subgrid;
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
     
     // Only deallocate fluxes for local grids

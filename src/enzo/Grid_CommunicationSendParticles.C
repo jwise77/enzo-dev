@@ -35,23 +35,23 @@
 /* function prototypes */
  
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target,
-			      int Tag, MPI_Comm CommWorld, int BufferSize);
-static int FirstTimeCalled = TRUE;
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype ParticleDataType;
 #endif /* USE_MPI */
 
-void my_exit(int status);
+void my_exit(Eint status);
  
 /* Send particle from this grid to ToGrid on processor ToProcessor, using
    FromNumber particles counting from FromStart.  Place into ToGrid at
    particle number ToStart. If ToStart = -1, then add to end. */
  
-int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
-				    int FromStart, int FromNumber, int ToStart)
+Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor,
+				    Eint FromStart, Eint FromNumber, Eint ToStart)
 {
 #ifdef USE_MPI 
-  int i, j, dim, index;
+  Eint i, j, dim, index;
 
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
     return SUCCESS;
@@ -67,7 +67,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
  
 //  int NumberOfFields = 1+GridRank+NumberOfParticleAttributes;
 //  int RegionSize = FromNumber;
-  int TransferSize = FromNumber;
+  Eint TransferSize = FromNumber;
  
   //  fprintf(stderr, "P(%" ISYM"): sending %" ISYM" from %" ISYM" -> %" ISYM" (%" ISYM" %" ISYM")\n",
   //  	  MyProcessorNumber, FromNumber, ProcessorNumber, ToProcessor,
@@ -85,7 +85,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
  
   if (MyProcessorNumber == ProcessorNumber) {
 
-    int FromEnd = FromStart + FromNumber;
+    Eint FromEnd = FromStart + FromNumber;
 
     for (dim = 0; dim < GridRank; dim++) {
       index = 0;
@@ -116,7 +116,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
   Real  *TempVel[MAX_DIMENSION] = {NULL}, *TempMass = NULL,
         *TempAttribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
   PINT *TempNumber = NULL;
-  int NewNumber = FromNumber, *TempType = NULL;
+  Eint NewNumber = FromNumber, *TempType = NULL;
   if (ToStart == -1)
     NewNumber += ToGrid->NumberOfParticles;
  
@@ -178,7 +178,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
  
   } // end: if (MyProcessorNumber == ToProcessor)
  
-  ToGrid->NumberOfParticles = max(NewNumber, ToGrid->NumberOfParticles);
+  ToGrid->NumberOfParticles = enzo::max(NewNumber, ToGrid->NumberOfParticles);
  
   /* Send buffer. */
  
@@ -187,10 +187,10 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
   if (ProcessorNumber != ToProcessor) {
  
     MPI_Status status;
-    MPI_Arg PCount, Count = TransferSize;
-    MPI_Arg Source = ProcessorNumber;
-    MPI_Arg Dest = ToProcessor;
-    MPI_Arg stat;
+    int PCount, Count = TransferSize;
+    int Source = ProcessorNumber;
+    int Dest = ToProcessor;
+    int stat;
 
     if (FirstTimeCalled) {
       PCount = sizeof(particle_data);
@@ -256,7 +256,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor,
       (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
        CommunicationDirection == COMMUNICATION_RECEIVE)) {
 
-    int ToEnd = ToStart + FromNumber;
+    Eint ToEnd = ToStart + FromNumber;
     
     index = 0;
     for (i = ToStart; i < ToEnd; i++, index++) {

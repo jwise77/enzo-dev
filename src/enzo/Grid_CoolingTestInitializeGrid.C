@@ -27,21 +27,21 @@
 
 #define DEFAULT_MU 0.6
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::CoolingTestInitializeGrid()
+Eint grid::CoolingTestInitializeGrid()
 {
   /* declarations */
 
-  int dim, i, j, k, size, index;
+  Eint dim, i, j, k, size, index;
 
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
       HMNum = 0, H2INum = 0, H2IINum = 0,
       DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
 
-  int ExtraField[2] = {0, 0};
+  Eint ExtraField[2] = {0, 0};
 
   Real HNumberDensitySlope, metallicitySlope, temperatureSlope;
   Real mu;
@@ -53,7 +53,7 @@ int grid::CoolingTestInitializeGrid()
   FieldType[NumberOfBaryonFields++] = TotalEnergy;
   if (DualEnergyFormalism)
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  int vel = NumberOfBaryonFields;
+  Eint vel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
   if (GridRank > 1)
     FieldType[NumberOfBaryonFields++] = Velocity2;
@@ -209,7 +209,7 @@ int grid::CoolingTestInitializeGrid()
 	BaryonField[DeNum][i] += 0.5*BaryonField[H2IINum][i] -
 	  BaryonField[HMNum][i];
 
-      BaryonField[DeNum][i] = max(BaryonField[DeNum][i], tiny_number);
+      BaryonField[DeNum][i] = enzo::max(BaryonField[DeNum][i], tiny_number);
 
       // Set deuterium species (assumed to be a negligible fraction of the total, so not
       // counted in the conservation)

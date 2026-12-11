@@ -36,10 +36,10 @@
 #undef DEFINE_STORAGE
  
  
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
  
  
-int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
+Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
 			      HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -53,8 +53,8 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char  line[MAX_LINE_LENGTH];
-  int   dim, ret, i;
-  int   NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
+  Eint   dim, ret, i;
+  Eint   NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
  
   /* Error check. */
@@ -69,8 +69,8 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
   FLOAT SphericalInfallSubgridRight        = 0.0;  // end of subgrid
   Real SphericalInfallOmegaBaryonNow      = 1.0;
   Real SphericalInfallOmegaCDMNow         = 0.0;
-  int   SphericalInfallUseBaryons          = TRUE;
-  int   SphericalInfallSubgridIsStatic     = FALSE;
+  Eint   SphericalInfallUseBaryons          = TRUE;
+  Eint   SphericalInfallSubgridIsStatic     = FALSE;
         SphericalInfallFixedAcceleration   = FALSE;
         SphericalInfallFixedMass           = FLOAT_UNDEFINED;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -224,7 +224,7 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set up field names and units */
  
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = TEName;
   if (DualEnergyFormalism)

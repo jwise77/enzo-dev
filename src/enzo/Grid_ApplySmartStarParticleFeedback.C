@@ -34,7 +34,7 @@
 #define IMPOSETHRESHOLD 1
 #define THRESHOLDFRACTION 1   //Solarmasses ejected per jet event
 #define OPENING_ANGLE pi/360.0  //pi/3.9
-int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
+Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber) 
@@ -71,7 +71,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
         ENZO_FAIL("Error in GetUnits.");
   }
   MassUnits = DensityUnits * POW(LengthUnits,3);
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
          Vel3Num, TENum) == FAIL) {
      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -79,7 +79,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 
   /* Find Multi-species fields. */
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if (MultiSpecies) 
     if (this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, 
@@ -151,10 +151,10 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 	enzo::print("BH Age = {:f} yrs, ramp = {:f}\n", Age, Age/(Real)RAMPTIME);
 	EjectaThermalEnergy *= Age/(Real)RAMPTIME;
       }
-    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	int index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
-	for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+	Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
+	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
 	
 	  radius2 = POW(CellLeftEdge[0][i] + 0.5*dx - pos[0],2.0) +
 	    POW(CellLeftEdge[1][j] + 0.5*dx - pos[1],2.0) +
@@ -178,7 +178,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 	      newGE = (Density * this->BaryonField[GENum][index] +
 		       ramp * factor * EjectaThermalEnergy) / Density;
 
-	      newGE = min(newGE, maxGE);  
+	      newGE = enzo::min(newGE, maxGE);  
 	      //printf("%s: Energy Before = %e\t Energy injected = %e\t Increase = %e\n", __FUNCTION__, 
 	      //	     oldGE,ramp * factor * EjectaThermalEnergy / Density, (newGE - oldGE)/oldGE);
 	      fflush(stdout);
@@ -186,7 +186,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 	      this->BaryonField[GENum][index] = newGE;
 	      this->BaryonField[TENum][index] = newGE;
 
-	      for (int dim = 0; dim < GridRank; dim++)
+	      for (Eint dim = 0; dim < GridRank; dim++)
 		this->BaryonField[TENum][index] += 
 		  0.5 * this->BaryonField[Vel1Num+dim][index] * 
 		  this->BaryonField[Vel1Num+dim][index];
@@ -198,7 +198,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 	      newGE = (Density * this->BaryonField[TENum][index] +
 		       ramp * factor * EjectaThermalEnergy) / Density;
 
-	      newGE = min(newGE, maxGE);  
+	      newGE = enzo::min(newGE, maxGE);  
 	      this->BaryonField[TENum][index] = newGE;
 
 	    } //end if(GENum >= 0 && DualEnergyFormalism)
@@ -255,13 +255,13 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   // Inject bipolar jets along the direction of the angular momentum 
   // vector L of the MBH particle (angular momentum accreted thus far)
   // or along the z-axis  - Ji-hoon Kim, Nov.2009
-  int i = 0, j = 0, k = 0;
+  Eint i = 0, j = 0, k = 0;
   #define MAX_SUPERCELL_NUMBER 1000
-  int SUPERCELL = 1; //2 for supercell of 5 cells wide = 5^3  
-  int ind_cell_edge[MAX_SUPERCELL_NUMBER];
+  Eint SUPERCELL = 1; //2 for supercell of 5 cells wide = 5^3  
+  Eint ind_cell_edge[MAX_SUPERCELL_NUMBER];
   Real nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER], nz_cell_edge[MAX_SUPERCELL_NUMBER];
-  int n_cell_inside = 0, n_cell_edge = 0, ibuff = NumberOfGhostZones;
-  int ii = 0, jj = 0, kk = 0, r_s = 0, ic = 0, sign = 0;
+  Eint n_cell_inside = 0, n_cell_edge = 0, ibuff = NumberOfGhostZones;
+  Eint ii = 0, jj = 0, kk = 0, r_s = 0, ic = 0, sign = 0;
   Real L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(OPENING_ANGLE);
  
   if (SmartStarBHJetFeedback == FALSE || SS->MassToBeEjected*MassUnits/SolarMass < 1e-10) {
@@ -269,9 +269,9 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   }
  
   /* i, j, k are the number of cells from the edge of the grid to the smartstar*/
-  i = (int)((pos[0] - this->CellLeftEdge[0][0]) / dx);
-  j = (int)((pos[1] - this->CellLeftEdge[1][0]) / dx);
-  k = (int)((pos[2] - this->CellLeftEdge[2][0]) / dx);
+  i = (Eint)((pos[0] - this->CellLeftEdge[0][0]) / dx);
+  j = (Eint)((pos[1] - this->CellLeftEdge[1][0]) / dx);
+  k = (Eint)((pos[2] - this->CellLeftEdge[2][0]) / dx);
 
   /* Note that we need to inject feedback only for the finest grid the SS belongs to */
 
@@ -348,7 +348,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
     }
     enzo::print("SSFEED_DEBUG: {}: Lets Eject!!!!!!!!!!!\n", __FUNCTION__);
 #if IMPOSETHRESHOLD
-    Real MassKeptInReserve = max(MassEjected - THRESHOLDFRACTION*SolarMass/MassUnits, 0.0);
+    Real MassKeptInReserve = enzo::max(MassEjected - THRESHOLDFRACTION*SolarMass/MassUnits, 0.0);
     MassEjected = MassEjected - MassKeptInReserve;
 #endif
     enzo::print("Cumulative Mass to be ejected in jet will be {:f} Msolar\n", MassEjected*MassUnits/SolarMass);
@@ -374,7 +374,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   
     /* Loop over the supercell around the MBH particle (5 * 5 * 5 = 125 cells, 
        but only the edges), and record the cells eligible for jet injection */
-    int nsupercells = 0;
+    Eint nsupercells = 0;
      for (kk = -SUPERCELL; kk <= SUPERCELL; kk++) {
       for (jj = -SUPERCELL; jj <= SUPERCELL; jj++) {
 	for (ii = -SUPERCELL; ii <= SUPERCELL; ii++) {
@@ -463,7 +463,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
    
     for (ic = 0; ic < n_cell_edge; ic++) {
       
-      int index = ind_cell_edge[ic];
+      Eint index = ind_cell_edge[ic];
      
       /* Update velocities and TE; note that we now have kinetic (jet) energy added, so 
 	 for DualEnergyFormalism = 0 you don't have to update any energy field */
@@ -478,7 +478,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
      
 #if DENSITY_WEIGHTED
 
-      int dim = 0;
+      Eint dim = 0;
       if (GENum >= 0 && DualEnergyFormalism) 
 	for (dim = 0; dim < GridRank; dim++)
 	  this->BaryonField[TENum][index] -= 

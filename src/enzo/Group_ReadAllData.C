@@ -45,27 +45,27 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
-void my_exit(int status);
+void my_exit(Eint status);
 
 // HDF5 function prototypes
 
 
 /* function prototypes */
  
-int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id,
+Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id,
                             HierarchyEntry *TopGrid, TopGridData &MetaData,
-                            int GridID, HierarchyEntry *ParentGrid,
-                            hid_t file_id, int NumberOfRootGrids,
-                            int *RootGridProcessors,
+                            Eint GridID, HierarchyEntry *ParentGrid,
+                            hid_t file_id, Eint NumberOfRootGrids,
+                            Eint *RootGridProcessors,
                             bool ReadParticlesOnly=false, FILE *log_fptr=NULL);
-int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
-int ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
-int ReadRadiationData(FILE *fptr);
-int AssignGridToTaskMap(Eint64 *GridIndex, Eint64 *Mem, int Ngrids);
-int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank,
-				int TopGridDim, int &NumberOfRootGrids,
-				int* &RootProcessors);
-int mt_read(char *fname);
+Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
+Eint ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
+Eint ReadRadiationData(FILE *fptr);
+Eint AssignGridToTaskMap(Eint64 *GridIndex, Eint64 *Mem, Eint Ngrids);
+Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
+				Eint TopGridDim, Eint &NumberOfRootGrids,
+				Eint* &RootProcessors);
+Eint mt_read(char *fname);
  
 extern char RadiationSuffix[];
 extern char HierarchySuffix[];
@@ -81,10 +81,10 @@ extern char CPUSuffix[];
 
 // the following HDF5 helper routines are defined in
 // Grid_ReadHierarchyInformationHDF5.C
-int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute, FILE *log_fptr);
-int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr);
+Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint &Attribute, FILE *log_fptr);
+Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], FILE *log_fptr);
 
-int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
+Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
 		      ExternalBoundary *Exterior, Real *Initialdt,
 		      bool ReadParticlesOnly)
  
@@ -109,13 +109,13 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   herr_t      h5_status;
   herr_t      h5_error = -1;
 
-  int GridID = 1;
+  Eint GridID = 1;
 
 
-  int dummy_int;
+  Eint dummy_int;
 
 
-  int io_log = 0;
+  Eint io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -185,7 +185,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   // get the task number
 
 #ifdef USE_MPI
-  MPI_Arg mpi_rank;
+  int mpi_rank;
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
 #endif
 
@@ -197,7 +197,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
 
  
   /* Read Boundary condition info. */
-  int BRerr=0 ;
+  Eint BRerr=0 ;
   if ((fptr = fopen(MetaData.BoundaryConditionName, "r")) == NULL) {
     enzo::print(stderr, "Error opening boundary condition file: {}\n", MetaData.BoundaryConditionName);
     my_exit(EXIT_FAILURE);
@@ -238,7 +238,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   }
 
   Eint64 GridIndex[MAX_NUMBER_OF_TASKS], OldPN, Mem[MAX_NUMBER_OF_TASKS];
-  int i, ntask;
+  Eint i, ntask;
   i = 0;
 
   while( fscanf(mptr, "Grid %8lld  PN %8lld  Memory %16lld\n", &GridIndex[i], &OldPN, &Mem[i]) != EOF) {
@@ -281,7 +281,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     HDF5_ReadAttribute(Hfile_id, "TotalNumberOfGrids", TotalNumberOfGrids, log_fptr);
 
     // read LevelLookupTable
-    LevelLookupTable = new int[TotalNumberOfGrids];
+    LevelLookupTable = new Eint[TotalNumberOfGrids];
     HDF5_ReadDataset(Hfile_id, "LevelLookupTable", LevelLookupTable, log_fptr);
 
 //     if(MyProcessorNumber == ROOT_PROCESSOR)
@@ -299,7 +299,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
       if (enzo::read_param(line, "Task", dummy_int) > 0)
-	PreviousMaxTask = max(PreviousMaxTask, dummy_int);
+	PreviousMaxTask = enzo::max(PreviousMaxTask, dummy_int);
 
     rewind(fptr);
 
@@ -312,7 +312,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   if (ResetLoadBalancing)
     LoadBalancing = 1;
 
-  int *RootGridProcessors = NULL, NumberOfRootGrids = 1;
+  Eint *RootGridProcessors = NULL, NumberOfRootGrids = 1;
   InitialLoadBalanceRootGrids(fptr, Hfile_id, MetaData.TopGridRank, MetaData.TopGridDims[0], NumberOfRootGrids, RootGridProcessors);
 
   /* Read Data Hierarchy. */
@@ -392,7 +392,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
             dtThisLevelCopy, TRUE);
         readAttribute(metadata_group, HDF5_PREC, "dtThisLevelSoFar",
             dtThisLevelSoFarCopy, TRUE);
-        for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+        for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
             dtThisLevel[level] = dtThisLevelCopy[level];
             dtThisLevelSoFar[level] = dtThisLevelSoFarCopy[level];
         }
@@ -436,7 +436,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   if (BRerr) {
     enzo::print(stderr, "Setting External Boundaries.\n");
     Real Dummy[MAX_DIMENSION];
-    int dim;
+    Eint dim;
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       Dummy[dim] = 0.0;
     enzo::print(stderr, "Because of trouble in reading the boundary we reset it now.\n");

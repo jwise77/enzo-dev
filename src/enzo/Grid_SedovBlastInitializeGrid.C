@@ -23,7 +23,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::SedovBlastInitializeGrid(Real dr,
+Eint grid::SedovBlastInitializeGrid(Real dr,
 				   Real SedovBlastInnerTotalEnergy)
 {
 
@@ -32,13 +32,13 @@ int grid::SedovBlastInitializeGrid(Real dr,
 
   /* declarations */
 
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* set fields in the initial explosion region: x^2+y^2 < dr^2. */
 
-  int index, jndex, i;
+  Eint index, jndex, i;
   Real zonex, zoney, dr2 = dr*dr;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];

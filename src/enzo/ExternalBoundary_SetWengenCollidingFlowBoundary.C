@@ -31,26 +31,26 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
  
-int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftEdge[],
+Eint ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftEdge[],
 					    FLOAT CellWidth[])
 {
   /* declarations */
  
-  int i, j, dim, index;
-  int NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  Eint i, j, dim, index;
+  Eint NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
  
   /* Compute size of entire mesh. */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < BoundaryRank; dim++)
     size = size*BoundaryDimension[dim];
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -63,7 +63,7 @@ int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftE
  
       /* If the BoundaryValue fields are missing, create them. */
  
-      for (int field = 0; field < NumberOfBaryonFields; field++) {
+      for (Eint field = 0; field < NumberOfBaryonFields; field++) {
 	if (BoundaryValue[field][dim][0] == NULL)
 	  BoundaryValue[field][dim][0] =
 	    new Real[size/BoundaryDimension[dim]];
@@ -73,14 +73,14 @@ int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftE
       }
       /* Compute quantities needed for boundary face loop (below). */
  
-      int dim1, dim2;
+      Eint dim1, dim2;
       FLOAT x,y;
       dim1 = (dim == 0) ? 1 : 0;
       dim2 = dim1 + 1;
       dim2 = (dim2 == dim) ? dim2+1 : dim2;
       for (i = 0; i < 3; i++) {
-	NumberOfZones[i] = max(BoundaryDimension[i] - 2*NumberOfGhostZones,1);
-	Offset[i]        = min(NumberOfGhostZones, BoundaryDimension[i]) - 1;
+	NumberOfZones[i] = enzo::max(BoundaryDimension[i] - 2*NumberOfGhostZones,1);
+	Offset[i]        = enzo::min(NumberOfGhostZones, BoundaryDimension[i]) - 1;
       }
       //      fprintf(stdout, "ints: %" ISYM " %" ISYM " %" ISYM " \n", dim, dim1, dim2);
       //      fprintf(stdout, "ints: %" ISYM " %" ISYM " %" ISYM " \n", NumberOfZones[dim], NumberOfZones[dim1], NumberOfZones[dim2]);

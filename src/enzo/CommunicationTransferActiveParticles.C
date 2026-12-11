@@ -32,36 +32,36 @@
 #include "SortCompareFunctions.h"
 #include "ActiveParticle.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
  
 // function prototypes
  
-int Enzo_Dims_create(int nnodes, int ndims, int *dims);
-int search_lower_bound(int *arr, int value, int low, int high, 
-		       int total);
+Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
+Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, 
+		       Eint total);
 
 // Remove define.  This method will always be used.
 //#define KEEP_PARTICLES_LOCAL
  
-int CommunicationTransferActiveParticles
-(grid *GridPointer[], int NumberOfGrids, int TopGridDims[])
+Eint CommunicationTransferActiveParticles
+(grid *GridPointer[], Eint NumberOfGrids, Eint TopGridDims[])
 {
 
   if (NumberOfGrids == 1)
     return SUCCESS;
 
-  int i, j, jstart, jend, dim, grid, proc, DisplacementCount, ThisCount;
+  Eint i, j, jstart, jend, dim, grid, proc, DisplacementCount, ThisCount;
   Real ExactDims, ExactCount;
 
   /* Assume that the grid was split by Enzo_Dims_create, and create a
      map from grid number to an index that is determined from (i,j,k)
      of the grid partitions. */
 
-  int *GridMap = new int[NumberOfGrids];
-  int *StartIndex[MAX_DIMENSION];
-  int Layout[MAX_DIMENSION], LayoutTemp[MAX_DIMENSION];
-  int Rank, grid_num, CenterIndex;
-  int GridPosition[MAX_DIMENSION], Dims[MAX_DIMENSION];
+  Eint *GridMap = new Eint[NumberOfGrids];
+  Eint *StartIndex[MAX_DIMENSION];
+  Eint Layout[MAX_DIMENSION], LayoutTemp[MAX_DIMENSION];
+  Eint Rank, grid_num, CenterIndex;
+  Eint GridPosition[MAX_DIMENSION], Dims[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -84,7 +84,7 @@ int CommunicationTransferActiveParticles
 
   for (dim = 0; dim < Rank; dim++) {
 
-    StartIndex[dim] = new int[Layout[dim]+1];
+    StartIndex[dim] = new Eint[Layout[dim]+1];
     ExactDims = Real(TopGridDims[dim]) / Real(Layout[dim]);
     ExactCount = 0.0;
     DisplacementCount = 0;
@@ -112,7 +112,7 @@ int CommunicationTransferActiveParticles
       } else {
 
 	CenterIndex = 
-	  int(TopGridDims[dim] *
+	  Eint(TopGridDims[dim] *
 	      (0.5*(Right[dim]+Left[dim]) - DomainLeftEdge[dim]) /
 	      (DomainRightEdge[dim] - DomainLeftEdge[dim]));
 
@@ -128,7 +128,7 @@ int CommunicationTransferActiveParticles
     GridMap[grid_num] = grid;
   } // ENDFOR grids
  
-  int *NumberToMove = new int[NumberOfProcessors];
+  Eint *NumberToMove = new Eint[NumberOfProcessors];
   ActiveParticleList<ActiveParticleType> SendList;
  
   for (i = 0; i < NumberOfProcessors; i++)
@@ -142,17 +142,17 @@ int CommunicationTransferActiveParticles
  
   /* Generate the list of star moves. */
 
-  int Zero = 0;
+  Eint Zero = 0;
   for (grid = 0; grid < NumberOfGrids; grid++)
     GridPointer[grid]->CommunicationTransferActiveParticles
       (GridPointer, NumberOfGrids, grid, TopGridDims, NumberToMove, Zero, Zero, 
        SendList, Layout, StartIndex, GridMap, COPY_OUT);
 
-  int TotalNumberToMove = 0;
+  Eint TotalNumberToMove = 0;
   for (proc = 0; proc < NumberOfProcessors; proc++)
     TotalNumberToMove += NumberToMove[proc];
 
-  int NumberOfReceives = 0;
+  Eint NumberOfReceives = 0;
 
   /* Sort by grid number.  We no longer share with other processors
      because the stars are stored locally until

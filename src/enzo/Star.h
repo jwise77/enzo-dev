@@ -28,7 +28,7 @@ class Star
   FLOAT	 pos[MAX_DIMENSION];
   Real		 vel[MAX_DIMENSION];
   Real		 delta_vel[MAX_DIMENSION];
-  int		 naccretions;
+  Eint		 naccretions;
   Real		*accretion_rate;	// prescribed Mdot(t) [Msun / s]
   Real          last_accretion_rate;
   FLOAT	*accretion_time;	// corresponding time for Mdot(t)
@@ -39,10 +39,10 @@ class Star
   Real		 LifeTime;
   Real          Metallicity;
   Real          deltaZ;
-  int		 FeedbackFlag;
+  Eint		 FeedbackFlag;
   PINT		 Identifier;
-  int		 level;
-  int		 GridID;
+  Eint		 level;
+  Eint		 GridID;
   bool           AddedEmissivity;
   star_type	 type;
   Real          accreted_angmom[MAX_DIMENSION];  // used for MBH_JETS feedback
@@ -57,8 +57,8 @@ public:
 
   // Constructors and destructor
   Star();
-  Star(grid *_grid, int _id, int _level);
-  Star(StarBuffer *buffer, int n);
+  Star(grid *_grid, Eint _id, Eint _level);
+  Star(StarBuffer *buffer, Eint n);
   Star(StarBuffer buffer) ;
   ~Star();
 
@@ -72,7 +72,7 @@ public:
   
   // Routines
   star_type ReturnType(void) { return type; };
-  int   ReturnID(void) { return Identifier; };
+  Eint   ReturnID(void) { return Identifier; };
   double ReturnMass(void) { return Mass; };
   Real ReturnBirthTime(void) { return BirthTime; };
   double ReturnFinalMass(void) { return FinalMass; };
@@ -80,12 +80,12 @@ public:
   Real ReturnAge(void) { return ( Time - BirthTime ); };
   Real ReturnLifetime(void) { return LifeTime; };
   Real ReturnBirthtime(void) { return BirthTime; };
-  int   ReturnLevel(void) { return level; };
+  Eint   ReturnLevel(void) { return level; };
   void  ReduceLevel(void) { level--; };
   void  IncreaseLevel(void) { level++; };
-  void  SetLevel(int i) { level = i; };
-  void  SetGridID(int i) { GridID = i; };
-  int   ReturnFeedbackFlag(void) { return FeedbackFlag; };
+  void  SetLevel(Eint i) { level = i; };
+  void  SetGridID(Eint i) { GridID = i; };
+  Eint   ReturnFeedbackFlag(void) { return FeedbackFlag; };
   grid *ReturnCurrentGrid(void) { return CurrentGrid; };
   void  AssignCurrentGrid(grid *a) { this->CurrentGrid = a; };
   bool  MarkedToDelete(void) { return type == TO_DELETE; };
@@ -109,17 +109,17 @@ public:
   void  MultiplyAccretionRate(Real &RecalibrateAccretingMassRatio);
   void	ConvertAllMassesToSolar(void);
   void	ConvertMassToSolar(void);
-  int   CalculateMassAccretion(Real &BondiRadius, Real &density);
+  Eint   CalculateMassAccretion(Real &BondiRadius, Real &density);
   Real CalculateMassLoss(const Real dt);
-  int   ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[]);
-  int	SetFeedbackFlag(FLOAT Time);
-  void  SetFeedbackFlag(int flag);
+  Eint   ComputePhotonRates(const Real TimeUnits, Eint &nbins, Real E[], double Q[]);
+  Eint	SetFeedbackFlag(FLOAT Time);
+  void  SetFeedbackFlag(Eint flag);
 #ifdef LARGE_INTS
   void  SetFeedbackFlag(Eint32 flag);
 #endif
-  int	Accrete(void);
-  int	AccreteAngularMomentum(void);
-  int	SubtractAccretedMassFromCell(void);
+  Eint	Accrete(void);
+  Eint	AccreteAngularMomentum(void);
+  Eint	SubtractAccretedMassFromCell(void);
   void	Merge(Star a);
   void	Merge(Star *a);
   bool	Mergable(Star a);
@@ -133,18 +133,18 @@ public:
   Real RelativeVelocity2(Star a);
   Real RelativeVelocity2(Star *a);
   void  UpdatePositionVelocity(void);
-  void	CopyFromParticle(grid *_grid, int _id, int _level);
+  void	CopyFromParticle(grid *_grid, Eint _id, Eint _level);
   void	AssignAccretedAngularMomentum(void);
   void	DeleteCopyInGrid(void);
-  int   DeleteCopyInGridGlobal(LevelHierarchyEntry *LevelArray[]);
+  Eint   DeleteCopyInGridGlobal(LevelHierarchyEntry *LevelArray[]);
   void	CopyToGrid(void);
   void  MirrorToParticle(void);
   bool  IsARadiationSource(FLOAT Time);
-  int   DeleteParticle(LevelHierarchyEntry *LevelArray[]);
-  int   DisableParticle(LevelHierarchyEntry *LevelArray[]);
+  Eint   DeleteParticle(LevelHierarchyEntry *LevelArray[]);
+  Eint   DisableParticle(LevelHierarchyEntry *LevelArray[]);
   void  ActivateNewStar(FLOAT Time, Real Timestep);
   bool  ApplyFeedbackTrue(Real dt);
-  int   HitEndpoint(FLOAT Time);
+  Eint   HitEndpoint(FLOAT Time);
   void  PrintInfo(void);
 
   void  CalculateFeedbackParameters(Real &Radius, 
@@ -156,28 +156,28 @@ public:
 				    Real TemperatureUnits, Real TimeUnits,
 				    Real VelocityUnits, Real dtForThisStar,
 				    FLOAT Time, bool &SphereCheck);
-  int RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, 
+  Eint RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, 
 				      Real DensityUnits, Real LengthUnits,
-				      int &CellsModified);
+				      Eint &CellsModified);
 
-  int FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level,
+  Eint FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], Eint level,
 			 Real &Radius, double &EjectaDensity, double &EjectaThermalEnergy,
-			 int &SphereContained, int &SkipMassRemoval,
+			 Eint &SphereContained, Eint &SkipMassRemoval,
 			 Real DensityUnits, Real LengthUnits, 
 			 Real TemperatureUnits, Real TimeUnits,
 			 Real VelocityUnits, FLOAT Time,
 			 bool &MarkedSubgrids);
 
-  int SphereContained(LevelHierarchyEntry *LevelArray[], int level, 
+  Eint SphereContained(LevelHierarchyEntry *LevelArray[], Eint level, 
 		      Real Radius);
-  int AssignFinalMassFromIMF(Real TimeUnits);
+  Eint AssignFinalMassFromIMF(Real TimeUnits);
 
 #ifdef TRANSFER
   RadiationSourceEntry* RadiationSourceInitialize(void);
 #endif
 
-  Star* StarBufferToList(StarBuffer *buffer, int n);
-  void StarListToBuffer(StarBuffer *&result, int n);
+  Star* StarBufferToList(StarBuffer *buffer, Eint n);
+  void StarListToBuffer(StarBuffer *&result, Eint n);
   void StarToBuffer(StarBuffer *result);
   
 };

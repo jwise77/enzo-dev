@@ -27,11 +27,11 @@
  
  
  
-int WriteMemoryMap(FILE *fptr, HierarchyEntry *Grid,
-		   char* base_name, int &GridID, FLOAT WriteTime)
+Eint WriteMemoryMap(FILE *fptr, HierarchyEntry *Grid,
+		   char* base_name, Eint &GridID, FLOAT WriteTime)
 {
  
-  int NextGridThisLevelID;
+  Eint NextGridThisLevelID;
  
  
   if (Grid->GridData->WriteMemoryMap(fptr, base_name, GridID) == FAIL) {

@@ -24,12 +24,12 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 
-int grid::AddActiveParticle(ActiveParticleType* ThisParticle)
+Eint grid::AddActiveParticle(ActiveParticleType* ThisParticle)
 {
 
   bool IsHere;
   FLOAT* TPpos;
-  int i;
+  Eint i;
 
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber) return SUCCESS;

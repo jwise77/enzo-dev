@@ -32,7 +32,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // HDF5 function prototypes
  
@@ -40,17 +40,17 @@ void my_exit(int status);
  
 // function prototypes
  
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, int N, int nums[]);
-int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
  
  
  
  
-int grid::WriteGridX(FILE *fptr, char *base_name, int grid_id)
+Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
 {
  
-  int i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION];
+  Eint i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION];
  
   float32 *temp = NULL;
  
@@ -76,9 +76,9 @@ int grid::WriteGridX(FILE *fptr, char *base_name, int grid_id)
   /*  char *ParticleAttributeLabel[] = {"creation_time", "dynamical_time",
       "metallicity_fraction", "alpha_fraction"};*/
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
  
   enzo::print("THIS IS WGX \n");
@@ -167,7 +167,7 @@ int grid::WriteGridX(FILE *fptr, char *base_name, int grid_id)
   /* ------------------------------------------------------------------- */
   /* 2) save baryon field quantities (including fields). */
  
-  int ii = sizeof(float32);
+  Eint ii = sizeof(float32);
  
   switch(ii)
   {
@@ -188,7 +188,7 @@ int grid::WriteGridX(FILE *fptr, char *base_name, int grid_id)
  
   }
  
-  int jj = sizeof(FLOAT);
+  Eint jj = sizeof(FLOAT);
  
   switch(jj)
   {
@@ -410,7 +410,7 @@ int grid::WriteGridX(FILE *fptr, char *base_name, int grid_id)
  
       /* Set dimensions. */
  
-      int StartIndex[] = {0,0,0}, EndIndex[] = {0,0,0};
+      Eint StartIndex[] = {0,0,0}, EndIndex[] = {0,0,0};
       for (dim = 0; dim < GridRank; dim++) {
 	StartIndex[dim] = nint((GridLeftEdge[dim] -
 				GravitatingMassFieldParticlesLeftEdge[dim])/

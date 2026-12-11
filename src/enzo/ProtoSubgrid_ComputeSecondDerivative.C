@@ -24,15 +24,15 @@
 #include "Grid.h"
  
  
-int ProtoSubgrid::ComputeSecondDerivative(int CheckDim,
-					  int &ZeroCrossStrength,
-					  int GridEnds[2][2])
+Eint ProtoSubgrid::ComputeSecondDerivative(Eint CheckDim,
+					  Eint &ZeroCrossStrength,
+					  Eint GridEnds[2][2])
 {
   /* Initialize. */
  
   ZeroCrossStrength = 0;
-  int i, Strength, Center = (GridDimension[CheckDim]-1)/2;
-  int ZeroCrossPosition = Center;
+  Eint i, Strength, Center = (GridDimension[CheckDim]-1)/2;
+  Eint ZeroCrossPosition = Center;
   GridEnds[0][0] = StartIndex[CheckDim];
   GridEnds[1][1] = EndIndex[CheckDim];
  
@@ -41,7 +41,7 @@ int ProtoSubgrid::ComputeSecondDerivative(int CheckDim,
  
   if (GridDimension[CheckDim] < 4) {
     GridEnds[0][1] = StartIndex[CheckDim] + Center;
-    GridEnds[1][0] = min(GridEnds[0][1]+1, EndIndex[CheckDim]);
+    GridEnds[1][0] = enzo::min(GridEnds[0][1]+1, EndIndex[CheckDim]);
     return SUCCESS;
   }
  
@@ -51,7 +51,7 @@ int ProtoSubgrid::ComputeSecondDerivative(int CheckDim,
  
   /* Allocate a new arrays to hold the derivative values. */
  
-  int *SecondDerivative = new int[GridDimension[CheckDim]];
+  Eint *SecondDerivative = new Eint[GridDimension[CheckDim]];
  
   /* Compute d2q/dx2. */
  

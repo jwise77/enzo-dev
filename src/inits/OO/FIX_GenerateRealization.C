@@ -402,7 +402,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
     Temp = OmegaBaryonNow/OmegaMatterNow;
     for (i = 0; i < size; i++)
-      GridField[i] = max(GridField[i] + 1.0, 0.1) * Temp;
+      GridField[i] = enzo::max(GridField[i] + 1.0, 0.1) * Temp;
  
     WriteField(Parameters->Rank, Parameters->GridDims,
 	       GridField, Parameters->GridDensityName, 0, 1,

@@ -19,26 +19,26 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-int HLL_PLM(Real **prim, Real **priml, Real **primr,
-	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-	    char direc, int ij, int ik);
-int HLL_PPM(Real **prim, Real **priml, Real **primr,
-	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-	    char direc, int ij, int ik);
-int HLLC_PLM(Real **prim, Real **priml, Real **primr,
-	     Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-	     char direc, int ij, int ik);
-int LLF_PLM(Real **prim, Real **priml, Real **primr,
-	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-	    char direc, int ij, int ik);
-int LLF_Zero(Real **prim, Real **priml, Real **primr,
-	    Real **species, Real **colors,  Real **FluxLine, int ActiveSize,
-	     char direc, int ij, int ik);
+Eint HLL_PLM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+	    char direc, Eint ij, Eint ik);
+Eint HLL_PPM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+	    char direc, Eint ij, Eint ik);
+Eint HLLC_PLM(Real **prim, Real **priml, Real **primr,
+	     Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+	     char direc, Eint ij, Eint ik);
+Eint LLF_PLM(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+	    char direc, Eint ij, Eint ik);
+Eint LLF_Zero(Real **prim, Real **priml, Real **primr,
+	    Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
+	     char direc, Eint ij, Eint ik);
 double ReturnWallTime();
 
-int HydroLine(Real **Prim, Real **priml, Real **primr,
-	      Real **species, Real **colors, Real **FluxLine, int ActiveSize,
-	      Real dtdx, char direc, int ij, int ik, int fallback)
+Eint HydroLine(Real **Prim, Real **priml, Real **primr,
+	      Real **species, Real **colors, Real **FluxLine, Eint ActiveSize,
+	      Real dtdx, char direc, Eint ij, Eint ik, Eint fallback)
 {
 
 

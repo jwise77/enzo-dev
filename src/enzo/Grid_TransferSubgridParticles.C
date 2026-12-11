@@ -25,18 +25,18 @@
 #include "Grid.h"
 #include "Hierarchy.h"
  
-int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids, 
-				   int* &NumberToMove, int StartIndex, 
-				   int EndIndex, particle_data* &List, 
+Eint grid::TransferSubgridParticles(grid* Subgrids[], Eint NumberOfSubgrids, 
+				   Eint* &NumberToMove, Eint StartIndex, 
+				   Eint EndIndex, particle_data* &List, 
 				   bool KeepLocal, bool ParticlesAreLocal,
-				   int CopyDirection, int IncludeGhostZones,
-				   int CountOnly)
+				   Eint CopyDirection, Eint IncludeGhostZones,
+				   Eint CountOnly)
 {
  
   /* Declarations. */
 
-  int i, j, index, dim, n1, proc;
-  int i0 = 0, j0 = 0, k0 = 0;
+  Eint i, j, index, dim, n1, proc;
+  Eint i0 = 0, j0 = 0, k0 = 0;
 
   /* ----------------------------------------------------------------- */
   /* Copy particle out of grid. */
@@ -64,13 +64,13 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
 
     /* Count the number of particles already moved */
 
-    int PreviousTotalToMove = 0;
+    Eint PreviousTotalToMove = 0;
     for (i = 0; i < NumberOfProcessors; i++)
       PreviousTotalToMove += NumberToMove[i];
 
     /* Set boundaries (with and without ghost zones) */
 
-    int StartIndex[] = {1,1,1}, EndIndex[] = {1,1,1};
+    Eint StartIndex[] = {1,1,1}, EndIndex[] = {1,1,1};
     if (IncludeGhostZones)
       for (dim = 0; dim < GridRank; dim++) {
 	StartIndex[dim] = 0;
@@ -84,22 +84,22 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
  
     /* Count particles to move */
 
-    int *subgrid = NULL;
-    subgrid = new int[NumberOfParticles];
+    Eint *subgrid = NULL;
+    subgrid = new Eint[NumberOfParticles];
 
     for (i = 0; i < NumberOfParticles; i++) {
 
       /* Compute index of particle position. */
  
-      i0 = int((ParticlePosition[0][i] - CellLeftEdge[0][0])/CellWidth[0][0]);
+      i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0])/CellWidth[0][0]);
       if (GridRank > 0)
-       j0 = int((ParticlePosition[1][i] - CellLeftEdge[1][0])/CellWidth[1][0]);
+       j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0])/CellWidth[1][0]);
       if (GridRank > 1)
-       k0 = int((ParticlePosition[2][i] - CellLeftEdge[2][0])/CellWidth[2][0]);
+       k0 = Eint((ParticlePosition[2][i] - CellLeftEdge[2][0])/CellWidth[2][0]);
  
-      i0 = max(min(EndIndex[0], i0), StartIndex[0]);
-      j0 = max(min(EndIndex[1], j0), StartIndex[1]);
-      k0 = max(min(EndIndex[2], k0), StartIndex[2]);
+      i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
+      j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
+      k0 = enzo::max(enzo::min(EndIndex[2], k0), StartIndex[2]);
  
       index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
  
@@ -125,7 +125,7 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
       return SUCCESS;
     }
 
-    int TotalToMove = 0;
+    Eint TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
 
@@ -201,8 +201,8 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
 
     /* Count up total number. */
  
-    int TotalNumberOfParticles;
-    int NumberOfNewParticles = EndIndex - StartIndex;
+    Eint TotalNumberOfParticles;
+    Eint NumberOfNewParticles = EndIndex - StartIndex;
 
     TotalNumberOfParticles = NumberOfParticles + NumberOfNewParticles;
 
@@ -212,13 +212,13 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
     Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
           *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
     PINT *Number = NULL;
-    int  *Type = NULL;
+    Eint  *Type = NULL;
  
     if (TotalNumberOfParticles > 0) {
 
     Mass = new Real[TotalNumberOfParticles];
     Number = new PINT[TotalNumberOfParticles];
-    Type = new int[TotalNumberOfParticles];
+    Type = new Eint[TotalNumberOfParticles];
     for (dim = 0; dim < GridRank; dim++) {
       Position[dim] = new FLOAT[TotalNumberOfParticles];
       Velocity[dim] = new Real[TotalNumberOfParticles];
@@ -251,7 +251,7 @@ int grid::TransferSubgridParticles(grid* Subgrids[], int NumberOfSubgrids,
  
     /* Copy new particles */
 
-    int n = NumberOfParticles;
+    Eint n = NumberOfParticles;
 
     for (i = StartIndex; i < EndIndex; i++) {
       Mass[n] = List[i].mass;

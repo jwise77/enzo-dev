@@ -24,10 +24,10 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-int grid::AddFields(int TypesToAdd[], int NumberOfFields)
+Eint grid::AddFields(Eint TypesToAdd[], Eint NumberOfFields)
 {
 
-  int dim, i, j, n, size = 1;
+  Eint dim, i, j, n, size = 1;
   Real value;
 
   for (dim = 0; dim < GridRank; dim++)

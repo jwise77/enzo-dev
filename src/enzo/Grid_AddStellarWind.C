@@ -25,22 +25,22 @@
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
              Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int grid::AddStellarWind()
+Eint grid::AddStellarWind()
 {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
                                              Vel3Num, TENum) == FAIL)   ///this or thisgrid
      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
 
 
-  int i, j, k;
+  Eint i, j, k;
   Mu = 0.6;
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
@@ -76,7 +76,7 @@ int grid::AddStellarWind()
         ypos = y-StellarWindCenterPosition[1];
         zpos = z-StellarWindCenterPosition[2];
         r = sqrt(xpos*xpos + ypos*ypos + zpos*zpos);
-        r = max(r, 0.1*CellWidth[0][0]);
+        r = enzo::max(r, 0.1*CellWidth[0][0]);
         if (r<StellarWindRadius){
           BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)] = StellarWindDensity*POW(r/StellarWindRadius, -2);
           BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i,j,k)] = StellarWindSpeed * (xpos/r)/VelocityUnits;

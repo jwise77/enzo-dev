@@ -28,7 +28,7 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-int ReadEvolveRefineFile(void)
+Eint ReadEvolveRefineFile(void)
 {
 
   FILE *fptr;
@@ -42,7 +42,7 @@ int ReadEvolveRefineFile(void)
     }
 
     char line[MAX_LINE_LENGTH];
-    int nret, i=0;
+    Eint nret, i=0;
     EvolveRefineRegionNtimes=0;
     while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL)){
       nret = enzo::scan_values(line,
@@ -80,7 +80,7 @@ int ReadEvolveRefineFile(void)
     }
 
     char line[MAX_LINE_LENGTH];
-    int nret, i=0;
+    Eint nret, i=0;
     EvolveMustRefineRegionNtimes=0;
     while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL)){
       nret = enzo::scan_values(line,
@@ -119,7 +119,7 @@ int ReadEvolveRefineFile(void)
       
       enzo::print("ReadEvolveRefineFile: And here is what I think my times, edges, and minimum levels are:\n");
 
-      for(int i=0; i<EvolveMustRefineRegionNtimes; i++){
+      for(Eint i=0; i<EvolveMustRefineRegionNtimes; i++){
 	enzo::print("ReadEvolveRefineFile (MustRefineRegion): {:f} {:f} {:f} {:f} {:f} {:f} {:f} {}\n", EvolveMustRefineRegionTime[i], EvolveMustRefineRegionLeftEdge[i][0], EvolveMustRefineRegionLeftEdge[i][1], EvolveMustRefineRegionLeftEdge[i][2], EvolveMustRefineRegionRightEdge[i][0], EvolveMustRefineRegionRightEdge[i][1], EvolveMustRefineRegionRightEdge[i][2], EvolveMustRefineRegionMinLevel[i]);
       } // for loop
 
@@ -142,7 +142,7 @@ int ReadEvolveRefineFile(void)
     }
 
     char line[MAX_LINE_LENGTH];
-    int nret, i=0, dummy=0;
+    Eint nret, i=0, dummy=0;
     EvolveCoolingRefineRegionNtimes=0;
     while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL)){
       nret = enzo::scan_values(line,
@@ -181,7 +181,7 @@ int ReadEvolveRefineFile(void)
       
       enzo::print("ReadEvolveRefineFile: And here is what I think my times, edges, and minimum levels are:\n");
 
-      for(int i=0; i<EvolveCoolingRefineRegionNtimes; i++){
+      for(Eint i=0; i<EvolveCoolingRefineRegionNtimes; i++){
 	enzo::print("ReadEvolveRefineFile (CoolingRefineRegion): {:f} {:f} {:f} {:f} {:f} {:f} {:f}\n", EvolveCoolingRefineRegionTime[i], EvolveCoolingRefineRegionLeftEdge[i][0], EvolveCoolingRefineRegionLeftEdge[i][1], EvolveCoolingRefineRegionLeftEdge[i][2], EvolveCoolingRefineRegionRightEdge[i][0], EvolveCoolingRefineRegionRightEdge[i][1], EvolveCoolingRefineRegionRightEdge[i][2]);
       } // for loop
 

@@ -30,7 +30,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
@@ -38,25 +38,25 @@ void my_exit(int status);
  
 // function prototypes
  
-int ReadListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-int ReadListOfInts(FILE *fptr, int N, int nums[]);
+Eint ReadListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
  
 // extern int ParticleTypeInFile; // declared and set in ReadParameterFile
  
 #ifdef USE_HDF4 //Ji-hoon Kim
-int ReadField(Real *temp, int Dims[], int Rank, char *name, char *field_name);
+Eint ReadField(Real *temp, Eint Dims[], Eint Rank, char *name, char *field_name);
 static Eint32 sd_id, sds_index; // HDF4 (SD) handlers                                               
 #endif 
 
-int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[], 
-		   int ReadText, int ReadData)
+Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], 
+		   Eint ReadText, Eint ReadData)
 {
   bool TryHDF5 = TRUE; 
-  int i, j, k, dim, field, size, active_size;
+  Eint i, j, k, dim, field, size, active_size;
   char name[MAX_LINE_LENGTH];
   char logname[MAX_LINE_LENGTH];
  
-  int ActiveDim[MAX_DIMENSION];
+  Eint ActiveDim[MAX_DIMENSION];
  
   FILE *log_fptr = NULL;
  
@@ -93,9 +93,9 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 #endif 
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
 
 #ifdef IO_64
@@ -214,7 +214,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 
     // If HierarchyFile has different Ghostzones 
     // (useful in a restart with different hydro/mhd solvers) 
-    int ghosts =NumberOfGhostZones;
+    Eint ghosts =NumberOfGhostZones;
     if (GridStartIndex[0] != ghosts)  {
       if (GridID < 2) enzo::print(stderr, "Grid_ReadGrid: Adjusting Ghostzones which in the hierarchy file did not match the selected HydroMethod.\n");
       
@@ -330,7 +330,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
  
       for (dim = 0; dim < GridRank; dim++) {
 	OutDims[GridRank-dim-1] = ActiveDim[dim];
-	if (io_log) enzo::print(log_fptr, "Outdims {}\n", (int) OutDims[GridRank-dim-1]);
+	if (io_log) enzo::print(log_fptr, "Outdims {}\n", (Eint) OutDims[GridRank-dim-1]);
       }
  
       /* allocate temporary space */
@@ -405,17 +405,17 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 
   if (HydroMethod == MHD_RK) { // This is the MHD with Dedner divergence cleaning that needs an extra field
 
-    for (int dim = 0; dim < GridRank; dim++)
+    for (Eint dim = 0; dim < GridRank; dim++)
       ;
     
     /* if we restart from a different solvers output without a PhiField create here and set to zero */
-    int PhiNum; 
+    Eint PhiNum; 
     if ((PhiNum = FindField(PhiField, FieldType, NumberOfBaryonFields)) < 0) {
       enzo::print(stderr, "Starting with Dedner MHD method with no Phi field. \n");
       enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
       const char *PhiName = "Phi";
       PhiNum = NumberOfBaryonFields;
-      int PhiToAdd = PhiField;
+      Eint PhiToAdd = PhiField;
       this->AddFields(&PhiToAdd, 1);
       DataLabel[PhiNum] = PhiName;
     }
@@ -423,13 +423,13 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
     /* if we restart from a different solvers output without a Phi_pField 
        and yet want to use the divergence cleaning, create here and set to zero */
     if (UsePoissonDivergenceCleaning) {
-      int Phi_pNum; 
+      Eint Phi_pNum; 
       if ((Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields)) < 0) {
 	enzo::print(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
 	enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
 	const char *Phi_pName = "Phi_p";
 	Phi_pNum = NumberOfBaryonFields;
-	int Phi_pToAdd = Phi_pField;
+	Eint Phi_pToAdd = Phi_pField;
 	this->AddFields(&Phi_pToAdd, 1);
 	DataLabel[Phi_pNum] = Phi_pName;
       }
@@ -504,9 +504,9 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
     // Define some local variables for MHD.
     //
     if( MyProcessorNumber == ProcessorNumber ){
-    int MHDActive[3];
+    Eint MHDActive[3];
     hsize_t MHDOutDims[3];
-    int BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
+    Eint BiggieSize = (GridDimension[0]+1)*(GridDimension[1]+1)*(GridDimension[2]+1);
     io_type *MHDtmp = new io_type[BiggieSize];	
     
     
@@ -650,7 +650,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	
 	if (TempInt != 1 || TempIntArray2[0] != NumberOfParticles) {
 	  enzo::print(stderr, "HDF particle dims do not match NumberOfParticles.\n");
-	  enzo::print(stderr, "  (HDF dim[0] = {}, NumberOfParticles = {})\n", int(TempIntArray2[0]), NumberOfParticles);
+	  enzo::print(stderr, "  (HDF dim[0] = {}, NumberOfParticles = {})\n", Eint(TempIntArray2[0]), NumberOfParticles);
 	  return FAIL;  
 	}
 	
@@ -928,7 +928,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
 	
 	if (ParticleTypeInFile == TRUE) {
 
-	  int *tempint = new int[NumberOfParticles];
+	  Eint *tempint = new Eint[NumberOfParticles];
 	  
 	  /* Read ParticleType into temporary buffer and Copy to ParticleType. */
 	  
@@ -1055,10 +1055,10 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[],
    data model.  Note that it uses file pointers/handlers that are statically
    declared above. */
 
-int ReadField(Real *temp, int Dims[], int Rank, char *name,
+Eint ReadField(Real *temp, Eint Dims[], Eint Rank, char *name,
 	      char *field_name)
 {
-  int dim;
+  Eint dim;
 
   int32 sds_id, start[] = {0, 0, 0};
   int32 TempInt, TempIntArray[MAX_DIMENSION], attributes, num_type;

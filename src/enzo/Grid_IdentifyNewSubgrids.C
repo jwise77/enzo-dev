@@ -26,8 +26,8 @@ void grid::IdentifyNewSubgrids(GridList &SubGridList)
 {
   /* declarations */
  
-  int i, j, k, dim, InsideRegion, Offset;
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint i, j, k, dim, InsideRegion, Offset;
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
   GridList *NewSubgrid;
  
   /* Return if this grid is not on this processor. */
@@ -73,13 +73,13 @@ void grid::IdentifyNewSubgrids(GridList &SubGridList)
  
 	      NewSubgrid->GridRank = GridRank;
 	      for (dim = 0; dim < GridRank; dim++)
-		NewSubgrid->GridDimension[dim] = min(GridDimension[dim], 3);
-	      NewSubgrid->StartIndex[0] = max(i-1, Start[0]);
-	      NewSubgrid->EndIndex[0]   = min(i+1, End[0]);
-	      NewSubgrid->StartIndex[1] = max(j-1, Start[1]);
-	      NewSubgrid->EndIndex[1]   = min(j+1, End[1]);
-	      NewSubgrid->StartIndex[2] = max(k-1, Start[2]);
-	      NewSubgrid->EndIndex[2]   = min(k+1, End[2]);
+		NewSubgrid->GridDimension[dim] = enzo::min(GridDimension[dim], 3);
+	      NewSubgrid->StartIndex[0] = enzo::max(i-1, Start[0]);
+	      NewSubgrid->EndIndex[0]   = enzo::min(i+1, End[0]);
+	      NewSubgrid->StartIndex[1] = enzo::max(j-1, Start[1]);
+	      NewSubgrid->EndIndex[1]   = enzo::min(j+1, End[1]);
+	      NewSubgrid->StartIndex[2] = enzo::max(k-1, Start[2]);
+	      NewSubgrid->EndIndex[2]   = enzo::min(k+1, End[2]);
 	      NewSubgrid->NumberFlagged = 1;
  
 	      /* insert NewSubgrid at head of list */

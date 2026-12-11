@@ -32,13 +32,13 @@
 
 #define NO_MEAN_ENERGY
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
 void DeleteGlobalRadiationSources(void);
 
-int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
+Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level,
 			    Star *AllStars)
 {
 
@@ -46,7 +46,7 @@ int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level,
   if (ProblemType == 50)
     return SUCCESS;
 
-  int j, nbins;
+  Eint j, nbins;
   double Q[MAX_ENERGY_BINS], QTotal;
   Real energies[MAX_ENERGY_BINS];
   Star *cstar;

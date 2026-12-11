@@ -23,16 +23,16 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int grid::SaveSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids,
-			    Real *Flux3D[], int flux, Real fluxcoef, Real dt)
+Eint grid::SaveSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
+			    Real *Flux3D[], Eint flux, Real fluxcoef, Real dt)
 {
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION], Dim[MAX_DIMENSION], Activesize[MAX_DIMENSION],
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION], Dim[MAX_DIMENSION], Activesize[MAX_DIMENSION],
     Offset, iflux, igridflux;
 
 
@@ -58,14 +58,14 @@ int grid::SaveSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids,
   /* Start: subgrid left flux start index relative to this grid
      End: subgrid left flux start index relative to this grid */
 
-  for (int subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
+  for (Eint subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
     
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
       Start[dim] = 0;
       End[dim] = 0;
     }
 
-    for (int dim = 0; dim < GridRank; dim++) {
+    for (Eint dim = 0; dim < GridRank; dim++) {
       Start[dim] = SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][dim]
 	-nlongint((GridLeftEdge[dim]-DomainLeftEdge[dim])/CellWidth[dim][0]);
       End[dim] = SubgridFluxes[subgrid]->LeftFluxEndGlobalIndex[flux][dim]
@@ -78,7 +78,7 @@ int grid::SaveSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids,
 
     //printf("Start=%" ISYM", End=%" ISYM"\n", Start[flux], End[flux]);
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
       Dim[dim] = End[dim] - Start[dim] + 1;
     }
 
@@ -86,15 +86,15 @@ int grid::SaveSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids,
       - SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][flux] + 1;
     //Offset = min(Offset, GridDimension[flux] - 1);
 
-    for (int dim = 0; dim < flux; dim++) {
+    for (Eint dim = 0; dim < flux; dim++) {
       Offset *= (Activesize[dim]+1);
     }
     
     FLOAT dtdx = dtFixed/(a*CellWidth[flux][0]);
-    for (int field = 0; field < NEQ_HYDRO; field++) {
-      for (int k = Start[2]; k <= End[2]; k++) {
-	for (int j = Start[1]; j <= End[1]; j++) {
-	  for (int i = Start[0]; i <= End[0]; i++) {
+    for (Eint field = 0; field < NEQ_HYDRO; field++) {
+      for (Eint k = Start[2]; k <= End[2]; k++) {
+	for (Eint j = Start[1]; j <= End[1]; j++) {
+	  for (Eint i = Start[0]; i <= End[0]; i++) {
 	    iflux = (k-Start[2])*Dim[1]*Dim[0] + (j-Start[1])*Dim[0] +
 	      (i-Start[0]);
 	    igridflux = i + j * (Activesize[0] + 1) +

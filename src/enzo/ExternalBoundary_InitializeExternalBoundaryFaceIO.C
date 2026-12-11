@@ -28,27 +28,27 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
 
 // HDF5 function prototypes
 
 
 
-int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
-int WRITE_BV(Real         *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[], int BoundaryRank, int Nfields);
+Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize, Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
+Eint WRITE_BV(Real         *bv_buffer, Eint field, Eint dim, Eint face, Eint slabsize, Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
 
 
 
 // Set external boundaries to a face-constant value.
 //   (Note: we do not need BoundaryValue if the boundary type is inflow)
  
-int ExternalBoundary::InitializeExternalBoundaryFace(int dim,
+Eint ExternalBoundary::InitializeExternalBoundaryFace(Eint dim,
 					     boundary_type LeftBoundaryType,
 					     boundary_type RightBoundaryType,
 					     Real LeftBoundaryValue[],
 					     Real RightBoundaryValue[])
 {
-  int field, index;
+  Eint field, index;
 
 #ifdef OOC_BOUNDARY
   hid_t       file_id, dset_id, attr_id;
@@ -65,7 +65,7 @@ int ExternalBoundary::InitializeExternalBoundaryFace(int dim,
   herr_t      h5_status;
   herr_t      h5_error = -1;
 
-  int slabsize;
+  Eint slabsize;
   Real *bv_buffer;
   boundary_type *bt_buffer;
 #endif
@@ -78,8 +78,8 @@ int ExternalBoundary::InitializeExternalBoundaryFace(int dim,
  
   /* compute size of entire mesh */
  
-  int size = 1;
-  for (int i = 0; i < BoundaryRank; i++)
+  Eint size = 1;
+  for (Eint i = 0; i < BoundaryRank; i++)
     size = size*BoundaryDimension[i];
  
   /* set BoundaryType faces to a constant */

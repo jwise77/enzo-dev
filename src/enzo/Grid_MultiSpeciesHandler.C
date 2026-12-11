@@ -23,7 +23,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::MultiSpeciesHandler()
+Eint grid::MultiSpeciesHandler()
 {
   if ((!MultiSpecies) && (!RadiativeCooling)) return SUCCESS; 
   if (GadgetEquilibriumCooling != 0) return SUCCESS;
@@ -41,7 +41,7 @@ int grid::MultiSpeciesHandler()
 #endif
 
   if (MultiSpecies && RadiativeCooling ) {
-    int RTCoupledSolverIntermediateStep = FALSE;
+    Eint RTCoupledSolverIntermediateStep = FALSE;
     this->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep);
   } else {
     if (MultiSpecies)

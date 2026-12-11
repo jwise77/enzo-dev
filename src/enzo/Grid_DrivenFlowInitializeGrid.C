@@ -21,12 +21,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
               Real *TemperatureUnits, Real *TimeUnits,
               Real *VelocityUnits, FLOAT *MassUnits, FLOAT Time);
 
-int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity,
-                   Real DrivenFlowPressure, Real DrivenFlowMagField, int SetBaryonFields)
+Eint grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity,
+                   Real DrivenFlowPressure, Real DrivenFlowMagField, Eint SetBaryonFields)
 {
   /* create fields */
 
@@ -71,9 +71,9 @@ int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity,
     return SUCCESS;
 
 
-  int size = 1;
+  Eint size = 1;
 
-  for (int dim = 0; dim < GridRank; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
 
@@ -83,26 +83,26 @@ int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity,
 
   Real Energy = DrivenFlowPressure / ((Gamma-1.0) * DrivenFlowDensity);
 
-  for (int i = 0; i < size; i++) {
+  for (Eint i = 0; i < size; i++) {
     BaryonField[iden][i] = DrivenFlowDensity;
     BaryonField[ietot][i] = Energy;
   }
 
   if (DualEnergyFormalism) ///CF (internal energy = total energy, because v=0)
-    for (int i = 0; i < size; i++) {
+    for (Eint i = 0; i < size; i++) {
       BaryonField[ieint][i] = Energy;
     }
   enzo::print("DrivenFlowInitializeGrid {:f} {:f} {:f} {:f}\n", DrivenFlowDensity, DrivenFlowPressure, Gamma, Energy);
   
   if (HydroMethod == MHD_RK) {
-      for (int i = 0; i < size; i++) {
+      for (Eint i = 0; i < size; i++) {
           BaryonField[iBx  ][i]  = DrivenFlowMagField;
       }
       Energy += 0.5 * pow(DrivenFlowMagField,2) / DrivenFlowDensity;
   }
   
   if ( UseMHDCT ){
-    for ( int i = 0; i < MagneticSize[0]; i++){
+    for ( Eint i = 0; i < MagneticSize[0]; i++){
        MagneticField[0][i] = DrivenFlowMagField;
     }
     Energy += 0.5 * pow(DrivenFlowMagField,2) / DrivenFlowDensity;
@@ -110,7 +110,7 @@ int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity,
   }
   
   if (EquationOfState == 0)
-    for( int i = 0; i < size; i++)
+    for( Eint i = 0; i < size; i++)
       BaryonField[ietot][i] = Energy;
 
   return SUCCESS;

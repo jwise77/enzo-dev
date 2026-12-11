@@ -17,26 +17,26 @@
 #include "AnalysisBaseClass.h"
 #include "phys_constants.h"
 
-std::map<HierarchyEntry *, int> OriginalGridID;
+std::map<HierarchyEntry *, Eint> OriginalGridID;
 #ifdef USE_HDF5_GROUPS
-std::map<HierarchyEntry *, int> OriginalTaskID;
+std::map<HierarchyEntry *, Eint> OriginalTaskID;
 #endif
 
-void my_exit(int exit_status);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+void my_exit(Eint exit_status);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-void FlagLevel( HierarchyEntry *Grid, HierarchyEntry ***GridArray, int *dx,
+void FlagLevel( HierarchyEntry *Grid, HierarchyEntry ***GridArray, Eint *dx,
 		Real cell_width );
 
 AnalysisBaseClass::AnalysisBaseClass( TopGridData *metadata,
 			    HierarchyEntry *topgrid,
-			    int level,
+			    Eint level,
 			    FLOAT *Left,
 			    FLOAT *Right)
 
 {
 
-  int i;
+  Eint i;
   MetaData = metadata;
   TopGrid = topgrid;
 
@@ -112,9 +112,9 @@ void AnalysisBaseClass::PrintParameters(){
 
 void AnalysisBaseClass::PrintGridInfo(grid *Grid){
 
-  int i;
-  int grid_rank;
-  int grid_dims[MAX_DIMENSION];
+  Eint i;
+  Eint grid_rank;
+  Eint grid_dims[MAX_DIMENSION];
   FLOAT grid_left[MAX_DIMENSION];
   FLOAT grid_right[MAX_DIMENSION];
 
@@ -150,7 +150,7 @@ void AnalysisBaseClass::PrintTrueFalse(FILE *buffer, bool testvalue,
  
 
 void AnalysisBaseClass::LoopNumberOfGrids( HierarchyEntry *Grid,
-					   int current_level){
+					   Eint current_level){
   
   while( Grid ){
     if ( Grid->GridData->IsInVolume(AnalysisRegionLeftEdge,
@@ -165,16 +165,16 @@ void AnalysisBaseClass::LoopNumberOfGrids( HierarchyEntry *Grid,
   }
 }
 
-int AnalysisBaseClass::NumberOfGridsInVolume(  ){
+Eint AnalysisBaseClass::NumberOfGridsInVolume(  ){
   NumberOfGrids = 0;
   LoopNumberOfGrids( TopGrid, 0 );
   return NumberOfGrids;
 }
 
 void AnalysisBaseClass::LoopCountGridsPerProcessor( HierarchyEntry *Grid,
-						    int current_level){
+						    Eint current_level){
   
-  int proc_index;
+  Eint proc_index;
 
   while( Grid ){
     if ( Grid->GridData->IsInVolume(AnalysisRegionLeftEdge,
@@ -194,15 +194,15 @@ void AnalysisBaseClass::CountGridsPerProcessor(){
   if(!GridsPerProcessor)
     GridsPerProcessor = new Eint32[NumberOfProcessors];
   
-  for(int i = 0; i < NumberOfProcessors; i++)
+  for(Eint i = 0; i < NumberOfProcessors; i++)
     GridsPerProcessor[i] = 0;
 
   LoopCountGridsPerProcessor( TopGrid, 0 );
 }
 
 void AnalysisBaseClass::LoopBuildMyGridArray(HierarchyEntry *Grid,
-					     int current_level,
-					     int *current_index){
+					     Eint current_level,
+					     Eint *current_index){
 
   while( Grid ){
     if ( Grid->GridData->IsInVolume(AnalysisRegionLeftEdge,
@@ -221,7 +221,7 @@ void AnalysisBaseClass::LoopBuildMyGridArray(HierarchyEntry *Grid,
 
 
 void AnalysisBaseClass::BuildMyGridArray(  ){
-  int index = 0;
+  Eint index = 0;
 
   if(GridsPerProcessor == NULL)
     CountGridsPerProcessor();
@@ -250,7 +250,7 @@ void AnalysisBaseClass::FlagGridCells(HierarchyEntry *Grid){
 void AnalysisBaseClass::SetAnalysisRegion( FLOAT Left[MAX_DIMENSION],
 			  FLOAT Right[MAX_DIMENSION] ){
   
-  for( int i = 0; i < MAX_DIMENSION; i++ ){
+  for( Eint i = 0; i < MAX_DIMENSION; i++ ){
     AnalysisRegionLeftEdge[i] = Left[i];
     AnalysisRegionRightEdge[i] = Right[i];
   }
@@ -265,11 +265,11 @@ void AnalysisBaseClass::InitializeFastFind(){
     delete [] FastFindCellWidth;    
   }
 
-  int i, num_cells = 1;
+  Eint i, num_cells = 1;
 
   HierarchyEntry *this_grid, *next_level;
   
-  FastFindDeltaN = new int[MAX_DIMENSION];
+  FastFindDeltaN = new Eint[MAX_DIMENSION];
   FastFindCellWidth = new Real[MAX_DIMENSION];
   
   // hard coded to 16 for unigrid case
@@ -346,7 +346,7 @@ HierarchyEntry *AnalysisBaseClass::FindGrid(Real *point){
 
 HierarchyEntry *AnalysisBaseClass::FastFindGrid(Real *point){
 
-  int i, i_l[MAX_DIMENSION];
+  Eint i, i_l[MAX_DIMENSION];
   HierarchyEntry *NextGrid;
   HierarchyEntry *Grid;
 
@@ -354,7 +354,7 @@ HierarchyEntry *AnalysisBaseClass::FastFindGrid(Real *point){
     InitializeFastFind();
 
   for(i=0; i < MAX_DIMENSION; i++){
-    i_l[i] = int((point[i] - DomainLeftEdge[i])/((Real)(FastFindCellWidth[i])));
+    i_l[i] = Eint((point[i] - DomainLeftEdge[i])/((Real)(FastFindCellWidth[i])));
   }
 
   Grid = FastFindGridArray[i_l[0] + i_l[1]*FastFindDeltaN[0] +

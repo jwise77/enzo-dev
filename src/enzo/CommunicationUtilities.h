@@ -19,43 +19,43 @@ Eflt128 CommunicationMaxValue(Eflt128 Value);
 Eint32 CommunicationMaxValue(Eint32 Value);
 Eint64 CommunicationMaxValue(Eint64 Value);
 
-Eflt32 CommunicationSumValues(Eflt32 *Values, int Number);
-Eflt64 CommunicationSumValues(Eflt64 *Values, int Number);
-Eflt128 CommunicationSumValues(Eflt128 *Values, int Number);
-Eint32 CommunicationSumValues(Eint32 *Values, int Number);
-Eint64 CommunicationSumValues(Eint64 *Values, int Number);
+Eflt32 CommunicationSumValues(Eflt32 *Values, Eint Number);
+Eflt64 CommunicationSumValues(Eflt64 *Values, Eint Number);
+Eflt128 CommunicationSumValues(Eflt128 *Values, Eint Number);
+Eint32 CommunicationSumValues(Eint32 *Values, Eint Number);
+Eint64 CommunicationSumValues(Eint64 *Values, Eint Number);
 
-Eflt32 CommunicationAllSumValues(Eflt32 *Values, int Number);
-Eflt64 CommunicationAllSumValues(Eflt64 *Values, int Number);
-Eflt128 CommunicationAllSumValues(Eflt128 *Values, int Number);
-Eint32 CommunicationAllSumValues(Eint32 *Values, int Number);
-Eint64 CommunicationAllSumValues(Eint64 *Values, int Number);
+Eflt32 CommunicationAllSumValues(Eflt32 *Values, Eint Number);
+Eflt64 CommunicationAllSumValues(Eflt64 *Values, Eint Number);
+Eflt128 CommunicationAllSumValues(Eflt128 *Values, Eint Number);
+Eint32 CommunicationAllSumValues(Eint32 *Values, Eint Number);
+Eint64 CommunicationAllSumValues(Eint64 *Values, Eint Number);
 
 #ifdef USE_MPI
-int CommunicationReduceValues(Eflt32 *Values, int Number, 
+Eint CommunicationReduceValues(Eflt32 *Values, Eint Number, 
 			      MPI_Op ReduceOperation);
-int CommunicationReduceValues(Eflt64 *Values, int Number, 
+Eint CommunicationReduceValues(Eflt64 *Values, Eint Number, 
 			      MPI_Op ReduceOperation);
-int CommunicationReduceValues(Eflt128 *Values, int Number, 
+Eint CommunicationReduceValues(Eflt128 *Values, Eint Number, 
 			      MPI_Op ReduceOperation);
-int CommunicationReduceValues(Eint32 *Values, int Number, 
+Eint CommunicationReduceValues(Eint32 *Values, Eint Number, 
 			      MPI_Op ReduceOperation);
-int CommunicationReduceValues(Eint64 *Values, int Number, 
+Eint CommunicationReduceValues(Eint64 *Values, Eint Number, 
 			      MPI_Op ReduceOperation);
 
-int CommunicationAllReduceValues(Eflt32 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eflt32 *Values, Eint Number, 
 				 MPI_Op ReduceOperation);
-int CommunicationAllReduceValues(Eflt64 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eflt64 *Values, Eint Number, 
 				 MPI_Op ReduceOperation);
-int CommunicationAllReduceValues(Eflt128 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eflt128 *Values, Eint Number, 
 				 MPI_Op ReduceOperation);
-int CommunicationAllReduceValues(Eint32 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eint32 *Values, Eint Number, 
 				 MPI_Op ReduceOperation);
-int CommunicationAllReduceValues(Eint64 *Values, int Number, 
+Eint CommunicationAllReduceValues(Eint64 *Values, Eint Number, 
 				 MPI_Op ReduceOperation);
 #endif /* USE_MPI */
 
-int CommunicationBarrier();
-int CommunicationShouldExit(int FromProc, int ToProc);
+Eint CommunicationBarrier();
+Eint CommunicationShouldExit(Eint FromProc, Eint ToProc);
 
 #endif

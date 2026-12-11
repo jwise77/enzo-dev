@@ -47,7 +47,7 @@
 #include "SedovBlastGlobalData.h"
 #undef DEFINE_STORAGE
 
-int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			 TopGridData &MetaData)
 {
 const  char *DensName = "Density";
@@ -65,7 +65,7 @@ const  char *Vel3Name = "z-velocity";
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  int  dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
+  Eint  dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
                           SubgridDims[MAX_DIMENSION];
  
   /* make sure this is 2D or 3D */
@@ -130,7 +130,7 @@ const  char *Vel3Name = "z-velocity";
 
   /* Radius of initial explosion at t = 0 */
 
-  Real dr = SedovBlastEnergyZones*dx*max(POW(RefineBy,-MaximumRefinementLevel), 0.25);
+  Real dr = SedovBlastEnergyZones*dx*enzo::max(POW(RefineBy,-MaximumRefinementLevel), 0.25);
 
   /* Set up current problem time, ambient total energy. */
 
@@ -195,7 +195,7 @@ const  char *Vel3Name = "z-velocity";
 
     /* Create new HierarchyEntries. */
 
-  int lev;
+  Eint lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
  
@@ -341,7 +341,7 @@ const  char *Vel3Name = "z-velocity";
   }
 
   /* set up field names and units */
-  int i = 0;
+  Eint i = 0;
   DataLabel[i++] = (char*) DensName;
   DataLabel[i++] = (char*) TEName;
   if (DualEnergyFormalism)
@@ -350,7 +350,7 @@ const  char *Vel3Name = "z-velocity";
   DataLabel[i++] = (char*) Vel2Name;
   DataLabel[i++] = (char*) Vel3Name;
 
-  for (int j=0; j< i; j++) 
+  for (Eint j=0; j< i; j++) 
     DataUnits[j] = NULL;
 
   /* Write parameters to parameter output file */

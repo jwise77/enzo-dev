@@ -35,9 +35,9 @@ class ExplodingCloudGrid : private grid
     friend class ProblemType_ExplodingCloud;
 };
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
@@ -71,13 +71,13 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
     {
     }
 
-  virtual int InitializeFromRestart(
+  virtual Eint InitializeFromRestart(
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
         return SUCCESS;
     }
 
-  virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr,
+  virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
             HierarchyEntry &TopGrid, TopGridData &MetaData)
     {
       if(debug){
@@ -95,7 +95,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
       /* local declarations */
 
       char line[MAX_LINE_LENGTH];
-      int  i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
+      Eint  i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
 	SubgridDims[MAX_DIMENSION];
 
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -172,7 +172,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
       /* Create new HierarchyEntries. */
 
-      int lev;
+      Eint lev;
       for (lev = 0; lev < MaximumRefinementLevel; lev++)
         Subgrid[lev] = new HierarchyEntry;
       
@@ -183,7 +183,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
             nint((ExplodingCloudSubgridRight - ExplodingCloudSubgridLeft)/
 		 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
                  Real(MetaData.TopGridDims[dim])))
-            *int(POW(RefineBy, lev + 1));
+            *Eint(POW(RefineBy, lev + 1));
 
         if (debug)
           enzo::print("ExplodingCloud:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
@@ -288,7 +288,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
   */
     
-  int InitializeGrid(grid *thisgrid_orig,
+  Eint InitializeGrid(grid *thisgrid_orig,
 		     HierarchyEntry &TopGrid, TopGridData &MetaData)
   {
 
@@ -304,14 +304,14 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 	fflush(stdout);
       }
 
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
     if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					     Vel3Num, TENum) == FAIL) 
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
 
      /* declarations */
 
-    int i, j, k, n = 0, size = 1, dim,  cellindex;
+    Eint i, j, k, n = 0, size = 1, dim,  cellindex;
     Real x, y, z, r, cellvolume = 1.0;
 
     // Calculate size of baryon field
@@ -353,9 +353,9 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
     // Add in the energy dump
 
-    i = int(thisgrid->GridDimension[0]*(ExplodingCloudEnergyDumpPosition[0]-thisgrid->GridLeftEdge[0])/(thisgrid->GridRightEdge[0]-thisgrid->GridLeftEdge[0]));
-    j = int(thisgrid->GridDimension[1]*(ExplodingCloudEnergyDumpPosition[1]-thisgrid->GridLeftEdge[1])/(thisgrid->GridRightEdge[1]-thisgrid->GridLeftEdge[1]));
-    k = int(thisgrid->GridDimension[2]*(ExplodingCloudEnergyDumpPosition[2]-thisgrid->GridLeftEdge[2])/(thisgrid->GridRightEdge[2]-thisgrid->GridLeftEdge[2]));
+    i = Eint(thisgrid->GridDimension[0]*(ExplodingCloudEnergyDumpPosition[0]-thisgrid->GridLeftEdge[0])/(thisgrid->GridRightEdge[0]-thisgrid->GridLeftEdge[0]));
+    j = Eint(thisgrid->GridDimension[1]*(ExplodingCloudEnergyDumpPosition[1]-thisgrid->GridLeftEdge[1])/(thisgrid->GridRightEdge[1]-thisgrid->GridLeftEdge[1]));
+    k = Eint(thisgrid->GridDimension[2]*(ExplodingCloudEnergyDumpPosition[2]-thisgrid->GridLeftEdge[2])/(thisgrid->GridRightEdge[2]-thisgrid->GridLeftEdge[2]));
     n =  i + j*thisgrid->GridDimension[0] + k*thisgrid->GridDimension[0]*thisgrid->GridDimension[1];
 
     thisgrid->BaryonField[TENum][n] = ExplodingCloudTotalInputEnergy/EnergyUnits/MassUnits/(thisgrid->BaryonField[DensNum][n]*cellvolume);

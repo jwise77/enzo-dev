@@ -29,10 +29,10 @@
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
  
-int CommunicationBroadcastValue(Eint32 *Value, int BroadcastProcessor)
+Eint CommunicationBroadcastValue(Eint32 *Value, Eint BroadcastProcessor)
 {
  
   if (NumberOfProcessors == 1)
@@ -45,9 +45,9 @@ int CommunicationBroadcastValue(Eint32 *Value, int BroadcastProcessor)
 #endif
 
   MPI_Datatype DataTypeInt = MPI_INT;
-  MPI_Arg Count = 1;
-  MPI_Arg Root = BroadcastProcessor;
-  MPI_Arg stat;
+  int Count = 1;
+  int Root = BroadcastProcessor;
+  int stat;
 
   stat = MPI_Bcast((void*) Value, Count, DataTypeInt, Root, MPI_COMM_WORLD);
     if( stat != MPI_SUCCESS ){ENZO_FAIL("");}
@@ -66,7 +66,7 @@ int CommunicationBroadcastValue(Eint32 *Value, int BroadcastProcessor)
   return SUCCESS;
 }
 
-int CommunicationBroadcastValue(Eint64 *Value, int BroadcastProcessor)
+Eint CommunicationBroadcastValue(Eint64 *Value, Eint BroadcastProcessor)
 {
  
   if (NumberOfProcessors == 1)
@@ -79,9 +79,9 @@ int CommunicationBroadcastValue(Eint64 *Value, int BroadcastProcessor)
 #endif
 
   MPI_Datatype DataTypeInt = MPI_LONG_LONG_INT;
-  MPI_Arg Count = 1;
-  MPI_Arg Root = BroadcastProcessor;
-  MPI_Arg stat;
+  int Count = 1;
+  int Root = BroadcastProcessor;
+  int stat;
 
   stat = MPI_Bcast((void*) Value, Count, DataTypeInt, Root, MPI_COMM_WORLD);
     if( stat != MPI_SUCCESS ){ENZO_FAIL("");}
@@ -100,7 +100,7 @@ int CommunicationBroadcastValue(Eint64 *Value, int BroadcastProcessor)
   return SUCCESS;
 }
 
-int CommunicationBroadcastValues(Eint32 *Values, int Number, int BroadcastProcessor)
+Eint CommunicationBroadcastValues(Eint32 *Values, Eint Number, Eint BroadcastProcessor)
 {
  
   if (NumberOfProcessors == 1)
@@ -113,9 +113,9 @@ int CommunicationBroadcastValues(Eint32 *Values, int Number, int BroadcastProces
 #endif
 
   MPI_Datatype DataTypeInt = MPI_INT;
-  MPI_Arg Count = Number;
-  MPI_Arg Root = BroadcastProcessor;
-  MPI_Arg stat;
+  int Count = Number;
+  int Root = BroadcastProcessor;
+  int stat;
 
   stat = MPI_Bcast((void*) Values, Count, DataTypeInt, Root, MPI_COMM_WORLD);
     if( stat != MPI_SUCCESS ){ENZO_FAIL("");}
@@ -134,7 +134,7 @@ int CommunicationBroadcastValues(Eint32 *Values, int Number, int BroadcastProces
   return SUCCESS;
 }
 
-int CommunicationBroadcastValues(Eint64 *Values, int Number, int BroadcastProcessor)
+Eint CommunicationBroadcastValues(Eint64 *Values, Eint Number, Eint BroadcastProcessor)
 {
  
   if (NumberOfProcessors == 1)
@@ -147,9 +147,9 @@ int CommunicationBroadcastValues(Eint64 *Values, int Number, int BroadcastProces
 #endif
 
   MPI_Datatype DataTypeInt = MPI_LONG_LONG_INT;
-  MPI_Arg Count = Number;
-  MPI_Arg Root = BroadcastProcessor;
-  MPI_Arg stat;
+  int Count = Number;
+  int Root = BroadcastProcessor;
+  int stat;
 
   stat = MPI_Bcast((void*) Values, Count, DataTypeInt, Root, MPI_COMM_WORLD);
     if( stat != MPI_SUCCESS ){ENZO_FAIL("");}

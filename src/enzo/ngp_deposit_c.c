@@ -7,15 +7,15 @@
 // 10/16/2013 Sam Skillman
 // Converted from ngp_deposit.F by hand.
 
-extern "C" int ngp_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
-    int *ndim, int *npositions, Real *mass, Real *field,
-    FLOAT *leftedge, int *dim1, int *dim2, int *dim3,
+extern "C" Eint ngp_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
+    Eint *ndim, Eint *npositions, Real *mass, Real *field,
+    FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
     Real *cellsize)
 {
     /* Local variables */
-    int index;
+    Eint index;
 
-    static int n, i1, j1, k1;
+    static Eint n, i1, j1, k1;
     const FLOAT fact = ((FLOAT) 1.0) / *cellsize;
     const FLOAT half = 0.5001;
     static FLOAT xpos, ypos, zpos;
@@ -25,7 +25,7 @@ extern "C" int ngp_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
     edge2 = (FLOAT) (*dim2) - half;
     edge3 = (FLOAT) (*dim3) - half;
 
-    int field_dim1, field_dim2, field_offset;
+    Eint field_dim1, field_dim2, field_offset;
     /* Parameter adjustments */
     --mass;
     --posz;
@@ -37,12 +37,12 @@ extern "C" int ngp_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
     field_offset = 1 + field_dim1 * (1 + field_dim2);
     field -= field_offset;
 
-    int np = *npositions;
+    Eint np = *npositions;
     if (*ndim == 1){
         for (n=0; n<np; n++){
-            xpos =  min(max((posx[n] - leftedge[0])*fact, half), edge1);
+            xpos =  enzo::min(enzo::max((posx[n] - leftedge[0])*fact, half), edge1);
 
-            i1 = (int) (xpos + ((FLOAT) 0.5));
+            i1 = (Eint) (xpos + ((FLOAT) 0.5));
 
             index = i1 + j1*(*dim1);
             field[index] += mass[n];
@@ -51,11 +51,11 @@ extern "C" int ngp_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
 
     if (*ndim == 2){
         for (n=0; n<np; n++){
-            xpos =  min(max((posx[n] - leftedge[0])*fact, half), edge1);
-            ypos =  min(max((posy[n] - leftedge[1])*fact, half), edge2);
+            xpos =  enzo::min(enzo::max((posx[n] - leftedge[0])*fact, half), edge1);
+            ypos =  enzo::min(enzo::max((posy[n] - leftedge[1])*fact, half), edge2);
 
-            i1 = (int) (xpos + 0.5);
-            j1 = (int) (ypos + 0.5);
+            i1 = (Eint) (xpos + 0.5);
+            j1 = (Eint) (ypos + 0.5);
 
             index = i1 + (j1 + k1*field_dim2)*field_dim1;
             field[index] += mass[n];
@@ -64,13 +64,13 @@ extern "C" int ngp_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
 
     if (*ndim == 3){
         for (n=0; n<np; n++){
-            xpos =  min(max((posx[n] - leftedge[0])*fact, half), edge1);
-            ypos =  min(max((posy[n] - leftedge[1])*fact, half), edge2);
-            zpos =  min(max((posz[n] - leftedge[2])*fact, half), edge3);
+            xpos =  enzo::min(enzo::max((posx[n] - leftedge[0])*fact, half), edge1);
+            ypos =  enzo::min(enzo::max((posy[n] - leftedge[1])*fact, half), edge2);
+            zpos =  enzo::min(enzo::max((posz[n] - leftedge[2])*fact, half), edge3);
 
-            i1 = (int) (xpos + 0.5);
-            j1 = (int) (ypos + 0.5);
-            k1 = (int) (zpos + 0.5);
+            i1 = (Eint) (xpos + 0.5);
+            j1 = (Eint) (ypos + 0.5);
+            k1 = (Eint) (zpos + 0.5);
 
             index = i1 + (j1 + k1*field_dim2)*field_dim1;
             field[index] += mass[n];

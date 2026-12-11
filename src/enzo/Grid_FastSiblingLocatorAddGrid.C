@@ -26,12 +26,12 @@
 #include "FastSiblingLocator.h"
 
  
-int grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh)
+Eint grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh)
 {
  
   /* declarations */
  
-  int index, i, j, k, i1, j1, k1, dim, istart[] = {0,0,0}, iend[] = {0,0,0};
+  Eint index, i, j, k, i1, j1, k1, dim, istart[] = {0,0,0}, iend[] = {0,0,0};
   FLOAT Left, Right;
   ChainingMeshLink *new_link;
  
@@ -42,7 +42,7 @@ int grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh)
  
   /* Compute start and end indices of. */
  
-  int OutsideMesh = FALSE, InsideMesh = TRUE;
+  Eint OutsideMesh = FALSE, InsideMesh = TRUE;
   for (dim = 0; dim < GridRank; dim++) {
  
     /* Compute Left and Right edge of this grid.

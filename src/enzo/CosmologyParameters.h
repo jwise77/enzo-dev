@@ -57,9 +57,9 @@ EXTERN FLOAT CosmologyOutputRedshiftTime[MAX_NUMBER_OF_OUTPUT_REDSHIFTS];
 
 /* Tabulated a(t). */
 
-EXTERN int CosmologyTableNumberOfBins;
+EXTERN Eint CosmologyTableNumberOfBins;
 EXTERN FLOAT CosmologyTableLogaInitial;
 EXTERN FLOAT CosmologyTableLogaFinal;
 EXTERN FLOAT *CosmologyTableLoga;
 EXTERN FLOAT *CosmologyTableLogt;
-EXTERN int CosmologyTableLogtIndex;
+EXTERN Eint CosmologyTableLogtIndex;

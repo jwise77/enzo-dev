@@ -36,18 +36,18 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-extern std::map<HierarchyEntry *, int> OriginalGridID;
+extern std::map<HierarchyEntry *, Eint> OriginalGridID;
 #ifdef USE_HDF5_GROUPS
-extern std::map<HierarchyEntry *, int> OriginalTaskID;
+extern std::map<HierarchyEntry *, Eint> OriginalTaskID;
 #endif
 
 /* function prototypes */
  
-static int ReadDataGridCounter = 0;
+static Eint ReadDataGridCounter = 0;
 
 namespace {
 inline bool ReadGridPointerLine(FILE *fptr, const char *field_name,
-                                int &grid_id, int &next_id) {
+                                Eint &grid_id, Eint &next_id) {
   char line[MAX_LINE_LENGTH];
   while (fgets(line, sizeof(line), fptr) != NULL) {
     const char *p = line;
@@ -72,18 +72,18 @@ inline bool ReadGridPointerLine(FILE *fptr, const char *field_name,
 } // namespace
 
 
-int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
-                            TopGridData &MetaData, int GridID,
+Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
+                            TopGridData &MetaData, Eint GridID,
                             HierarchyEntry *ParentGrid, hid_t file_id,
-                            int NumberOfRootGrids, int *RootGridProcessors,
+                            Eint NumberOfRootGrids, Eint *RootGridProcessors,
                             bool ReadParticlesOnly, FILE *log_fptr)
 {
  
-  int TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
-  int Task = 0;
+  Eint TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
+  Eint Task = 0;
  
   char DataFilename[MAX_LINE_LENGTH];
-  for(int i=0;i<MAX_LINE_LENGTH;i++) DataFilename[i] = 0;
+  for(Eint i=0;i<MAX_LINE_LENGTH;i++) DataFilename[i] = 0;
 
   if (HierarchyFileInputFormat == 1) {
 
@@ -189,7 +189,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
 #endif /* SINGLE OPEN */
 
 
-  int NewProc = ReadDataGridCounter % NumberOfProcessors;
+  Eint NewProc = ReadDataGridCounter % NumberOfProcessors;
 
 #ifdef USE_CYCLIC_CPU_DISTRIBUTION
 

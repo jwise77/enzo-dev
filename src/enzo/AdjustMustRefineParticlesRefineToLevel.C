@@ -43,11 +43,11 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level)
+Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level)
 {
 
   if (MustRefineParticlesRefineToLevelAutoAdjust == FALSE || EL_level != 0)
@@ -63,7 +63,7 @@ int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level)
   }
       
   const double ln2 = 0.69314718;
-  int MustRefineParticlesRefineToLevel_prev = MustRefineParticlesRefineToLevel;
+  Eint MustRefineParticlesRefineToLevel_prev = MustRefineParticlesRefineToLevel;
 
   /* Compute Units. */
  
@@ -80,7 +80,7 @@ int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level)
   //          = MustRefineParticlesRefineToLevelAutoAdjust
 
   MustRefineParticlesRefineToLevel = 
-    (int) floor( log( LengthUnits / MetaData->TopGridDims[0] 
+    (Eint) floor( log( LengthUnits / MetaData->TopGridDims[0] 
 		     / MustRefineParticlesRefineToLevelAutoAdjust / pc_cm) / ln2);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {

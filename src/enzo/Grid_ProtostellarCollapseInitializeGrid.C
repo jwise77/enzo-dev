@@ -22,7 +22,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::ProtostellarCollapseInitializeGrid(
+Eint grid::ProtostellarCollapseInitializeGrid(
 	    Real ProtostellarCollapseCoreDensity,
             Real ProtostellarCollapseCoreEnergy,
             Real ProtostellarCollapseCoreRadius,
@@ -34,13 +34,13 @@ int grid::ProtostellarCollapseInitializeGrid(
 
   /* declarations */
 
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* set fields in the rotating core region: x^2+y^2+z^2 < dr^2. */
 
-  int index, jndex, kndex, i;
+  Eint index, jndex, kndex, i;
   Real zonex, zoney, zonez;
   Real r2 = ProtostellarCollapseCoreRadius*ProtostellarCollapseCoreRadius;
   Real xcenter = (DomainRightEdge[0] - DomainLeftEdge[0])/2.0;

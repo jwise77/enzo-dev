@@ -29,9 +29,9 @@
 
 
 
-int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
+Eint grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
 			      Real SphereRadius,
-			      int *ParticleCount, Real *ParticleRadius,
+			      Eint *ParticleCount, Real *ParticleRadius,
 			      Real *ParticleDensity, Real *ParticleVolume)
 {  
 
@@ -40,7 +40,7 @@ int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
   
-  int dim, i, j, k, index;
+  Eint dim, i, j, k, index;
   Real radius2, delx, dely, delz;
   FLOAT DomainWidth[MAX_DIMENSION];
 
@@ -70,7 +70,7 @@ int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
 
   if (NumberOfBaryonFields > 0) {
 
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				     Vel3Num, TENum);
 
@@ -79,7 +79,7 @@ int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       if (GridRank > 1) {
 	delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - SphereCenter[2];
-	delz = min(delz, DomainWidth[2]-delz);
+	delz = enzo::min(delz, DomainWidth[2]-delz);
       }
       else
 	delz = 0;
@@ -87,7 +87,7 @@ int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
       for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
 	if (GridRank > 0) {
 	  dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - SphereCenter[1];
-	  dely = min(dely, DomainWidth[1]-dely);
+	  dely = enzo::min(dely, DomainWidth[1]-dely);
 	}
 	else
 	  dely = 0;
@@ -99,7 +99,7 @@ int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION],
 	    continue;
 	
 	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - SphereCenter[0];
-	  delx = min(delx, DomainWidth[0]-delx);
+	  delx = enzo::min(delx, DomainWidth[0]-delx);
 	  
 	  radius2 = delx*delx + dely*dely + delz*delz;
 

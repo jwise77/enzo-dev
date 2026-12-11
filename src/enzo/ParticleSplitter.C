@@ -41,25 +41,25 @@
 
 #define NO_DEBUG_PS
 
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
+Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
 					 TopGridData *MetaData,
-					 int NumberOfGrids,
-					 int TotalStarParticleCountPrevious[]);
-int FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
-void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
-				  int TotalStarParticleCountPrevious[]);
+					 Eint NumberOfGrids,
+					 Eint TotalStarParticleCountPrevious[]);
+Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
+void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
+				  Eint TotalStarParticleCountPrevious[]);
 
-int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
+Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
 		     TopGridData *MetaData)
 {
 
-  int level, i, grid1;
+  Eint level, i, grid1;
   HierarchyEntry **Grids;
-  int NumberOfGrids;
+  Eint NumberOfGrids;
 
   /* Rebuild hierarchy and return if this does not concern us */
 
@@ -85,7 +85,7 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
   /* Read must-refine particle positions if specified */
 
   long *MustRefineIDs = NULL;
-  int NumberOfIDs = 0;
+  Eint NumberOfIDs = 0;
   
   if (ParticleSplitterMustRefine &&
       ParticleSplitterMustRefineIDFile != NULL) {
@@ -119,7 +119,7 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
 #endif
 
       NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-      int *TotalStarParticleCountPrevious = new int[NumberOfGrids];
+      Eint *TotalStarParticleCountPrevious = new Eint[NumberOfGrids];
 
       /* Record the star particle number on each grid,
 	 will be used in CommunicationUpdateStarParticleCount */
@@ -194,10 +194,10 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel,
 /* Find the total number of particles in all grids
    to update MetaData->NumberOfParticles */
 
-int FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[])
+Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[])
 {
 
-  int level, TotalNumberOfParticles = 0;
+  Eint level, TotalNumberOfParticles = 0;
   LevelHierarchyEntry *Temp;
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY-1; level++) 
@@ -219,11 +219,11 @@ int FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[])
 /* Record the star particle number on each grid; 
    mostly used in CommunicationUpdateStarParticleCount */
 
-void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
-				  int TotalStarParticleCountPrevious[])
+void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
+				  Eint TotalStarParticleCountPrevious[])
 {
 
-  int grid, *PartialStarParticleCountPrevious = new int[NumberOfGrids];
+  Eint grid, *PartialStarParticleCountPrevious = new Eint[NumberOfGrids];
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
     TotalStarParticleCountPrevious[grid] = 0;
@@ -239,9 +239,9 @@ void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
 #ifdef USE_MPI
   /* Get counts from each processor to get total list of new particles. */
  
-  MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
-  MPI_Arg GridCount = NumberOfGrids;
+  int GridCount = NumberOfGrids;
    
   MPI_Allreduce(PartialStarParticleCountPrevious, TotalStarParticleCountPrevious, GridCount,
 		DataTypeInt, MPI_SUM, MPI_COMM_WORLD);

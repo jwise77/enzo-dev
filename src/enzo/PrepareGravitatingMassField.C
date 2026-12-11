@@ -32,22 +32,22 @@
 /* function prototypes */
 
 #ifndef FAST_SIB
-int CopyOverlappingParticleMassFields(grid* CurrentGrid,
+Eint CopyOverlappingParticleMassFields(grid* CurrentGrid,
 				      TopGridData *MetaData,
 				      LevelHierarchyEntry *LevelArray[],
-				      int level);
+				      Eint level);
 #endif
-int DepositBaryons(HierarchyEntry *Grid, FLOAT When);
+Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When);
  
 /* EvolveHierarchy function */
  
 
-int PrepareGravitatingMassField1(HierarchyEntry *Grid)
+Eint PrepareGravitatingMassField1(HierarchyEntry *Grid)
 {
 
   /* declarations */
 
-  int RefinementFactor = RefineBy;
+  Eint RefinementFactor = RefineBy;
   grid *CurrentGrid = Grid->GridData;
 
   /* Gravity: initialize and clear the gravitating mass field. */
@@ -78,20 +78,20 @@ int PrepareGravitatingMassField1(HierarchyEntry *Grid)
 /************************************************************************/
 
 #ifdef FAST_SIB
-int PrepareGravitatingMassField2a(HierarchyEntry *Grid, int grid1,
+Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, Eint grid1,
 				 SiblingGridList SiblingList[],
-				 TopGridData *MetaData, int level,
+				 TopGridData *MetaData, Eint level,
 				 FLOAT When)
 #else
-int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
-				 LevelHierarchyEntry *LevelArray[], int level,
+Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
+				 LevelHierarchyEntry *LevelArray[], Eint level,
 				 FLOAT When)
 #endif
 {
  
   /* declarations */
  
-  int grid2;
+  Eint grid2;
   grid *CurrentGrid = Grid->GridData;
  
   /* Baryons: deposit mass into GravitatingMassField. */
@@ -146,7 +146,7 @@ int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
 
 /************************************************************************/
 
-int PrepareGravitatingMassField2b(HierarchyEntry *Grid, int level)
+Eint PrepareGravitatingMassField2b(HierarchyEntry *Grid, Eint level)
 {
  
   /* declarations */

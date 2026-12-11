@@ -29,7 +29,7 @@
 
 Real bondi_alpha(Real x);
 
-int grid::AccreteOntoAccretingParticle(
+Eint grid::AccreteOntoAccretingParticle(
   ActiveParticleType* ThisParticle,FLOAT AccretionRadius,
   Real* AccretionRate)
 {
@@ -57,11 +57,11 @@ int grid::AccreteOntoAccretingParticle(
 
   FLOAT KernelRadius, radius2;
 
-  int i, j, k, dim, index;
-  int size = this->GetGridSize();
+  Eint i, j, k, dim, index;
+  Eint size = this->GetGridSize();
   Real lambda_c = 0.25*exp(1.5), CellVolume = 1., SmallRhoFac = 10., SmallEFac = 10., SmEint = 0, AccretedMass = 0, AccretedMomentum[3], RhoInfinity, vgas[3], mcell, etot, eint, Weight, maccreted, rhocell, pcell[3], etotnew, reff[3], rsqr, eintnew, kenew, WeightedSum = 0, SumOfWeights = 0, AverageDensity = 0, PressureUnits = 0, GEUnits = 0;
 
-  int offset[] =
+  Eint offset[] =
     {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
 
   for (i = 0; i < 3; i++)
@@ -85,12 +85,12 @@ int grid::AccreteOntoAccretingParticle(
   }
   Real *mnew = new Real[size]();
   Real *mold = new Real[size]();
-  int cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
-  int cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
+  Eint cindex = (GridEndIndex[0] - GridStartIndex[0])/2 + GridStartIndex[0];
+  Eint cgindex = GRIDINDEX_NOGHOST(cindex,cindex,cindex);
 
   /* Get indices in BaryonField for density, internal energy, thermal energy,
    * velocity */
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL)
   {
@@ -108,7 +108,7 @@ int grid::AccreteOntoAccretingParticle(
 		   POW(GlobalTimeUnits,2));
   GEUnits = POW(GlobalLengthUnits,2) / POW(GlobalTimeUnits, 2);
   
-  SmEint = max(
+  SmEint = enzo::max(
     SmallP * PressureUnits / ((Gamma - 1)*SmallRho),
     1.5 * kboltz * SmallT / (Mu*mh)
     ) / GEUnits;

@@ -34,18 +34,18 @@
 #define VCIRC_TABLE_LENGTH 10000
 
 void mt_init(unsigned_int seed);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-inline int nlines(const char* fname);
+inline Eint nlines(const char* fname);
 
-int nlines(const char* fname) {
+Eint nlines(const char* fname) {
 
   FILE* fptr = fopen(fname, "r");
-  int ch, n = 0;
+  Eint ch, n = 0;
 
   do
   {
@@ -83,7 +83,7 @@ private:
   Real HaloMetallicity;
   FLOAT VCircRadius[VCIRC_TABLE_LENGTH];
   Real VCircVelocity[VCIRC_TABLE_LENGTH];
-  int RefineAtStart;
+  Eint RefineAtStart;
 
 public:
   ProblemType_AgoraRestart() : EnzoProblemType()
@@ -94,13 +94,13 @@ public:
 
   ~ProblemType_AgoraRestart() {}
 
-  virtual int InitializeFromRestart(
+  virtual Eint InitializeFromRestart(
     HierarchyEntry &TopGrid, TopGridData &MetaData)
   {
     return SUCCESS;
   }
 
-  virtual int InitializeSimulation(
+  virtual Eint InitializeSimulation(
     FILE *fptr, FILE *Outfptr,
     HierarchyEntry &TopGrid, TopGridData &MetaData)
   {
@@ -139,7 +139,7 @@ public:
     /* local declarations */
 
     char line[MAX_LINE_LENGTH];
-    int  i, ret, level;
+    Eint  i, ret, level;
 
     /* make sure it is 3D */
 
@@ -247,7 +247,7 @@ public:
 
     if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
       MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-      for (int dim = 0; dim < MetaData.TopGridRank; dim++)
+      for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
 	MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
 	  Real(MetaData.TopGridDims[dim]);
     }
@@ -285,7 +285,7 @@ public:
 
 
     /* set up field names and units */
-    int count = 0;
+    Eint count = 0;
     DataLabel[count++] = DensName;
     DataLabel[count++] = Vel1Name;
     if(MetaData.TopGridRank > 1)
@@ -368,7 +368,7 @@ public:
 
   } // InitializeSimulation
 
-  int InitializeGrid(grid *thisgrid_orig, HierarchyEntry &TopGrid,
+  Eint InitializeGrid(grid *thisgrid_orig, HierarchyEntry &TopGrid,
 		     TopGridData &MetaData)
   {
 
@@ -392,9 +392,9 @@ public:
     }
 
     /* Identify physical quantities */
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum, MetalNum;
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum, MetalNum;
 
-    int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+    Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
 
     if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -409,7 +409,7 @@ public:
 	    HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL)
 	ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
 
-    int MetallicityField = FALSE;
+    Eint MetallicityField = FALSE;
     if ((MetalNum = FindField(
 	   Metallicity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields)
 	  ) != -1)
@@ -417,7 +417,7 @@ public:
     else
       MetalNum = 0;
 
-    int dim, i, j, k, size, index=0;
+    Eint dim, i, j, k, size, index=0;
     Real RhoZero, DiskGasEnergy, DiskDensity, HaloGasEnergy, HaloDensity,
       BoxVolume, vcirc, mu;
     FLOAT x, y, z, radius, xy_radius, cellwidth;
@@ -554,13 +554,13 @@ public:
 	    }
 	  }
       if (StarMakerTypeIaSNe) {
-          int SNIaNum = FindField(MetalSNIaDensity , thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
+          Eint SNIaNum = FindField(MetalSNIaDensity , thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
           if(SNIaNum != -1) {
               thisgrid->BaryonField[SNIaNum][index] = thisgrid->BaryonField[DensNum][index] * 1.0e-8;
           }
       }
       if (StarMakerTypeIISNeMetalField) {
-          int SNIINum = FindField(MetalSNIIDensity , thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
+          Eint SNIINum = FindField(MetalSNIIDensity , thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
           if(SNIINum != -1) {
               thisgrid->BaryonField[SNIINum][index] = thisgrid->BaryonField[DensNum][index] * 1.0e-8;
           }
@@ -663,7 +663,7 @@ public:
       enzo::print("Entering AgoraRestart InitializeParticles\n");
 
     // Determine the number of particles of each type
-    int nBulge, nDisk, nHalo, nParticles;
+    Eint nBulge, nDisk, nHalo, nParticles;
     nBulge = nlines("bulge.dat");
     if(debug) enzo::print(stderr, "InitializeParticles: Number of Bulge Particles {}\n", nBulge);
     nDisk = nlines("disk.dat");
@@ -676,27 +676,27 @@ public:
 
     // Initialize particle arrays
     PINT *Number = new PINT[nParticles];
-    int *Type = new int[nParticles];
+    Eint *Type = new Eint[nParticles];
     FLOAT *Position[MAX_DIMENSION];
     Real *Velocity[MAX_DIMENSION];
-    for (int i = 0; i < thisgrid->GridRank; i++)
+    for (Eint i = 0; i < thisgrid->GridRank; i++)
     {
       Position[i] = new FLOAT[nParticles];
       Velocity[i] = new Real[nParticles];
     }
     Real *Mass = new Real[nParticles];
     Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-    for (int i = 0; i < NumberOfParticleAttributes; i++)
+    for (Eint i = 0; i < NumberOfParticleAttributes; i++)
     {
       Attribute[i] = new Real[nParticles];
-      for (int j = 0; j < nParticles; j++)
+      for (Eint j = 0; j < nParticles; j++)
 	Attribute[i][j] = FLOAT_UNDEFINED;
     }
 
     FLOAT dx = thisgrid->CellWidth[0][0];
 
     // Read them in and assign them as we go
-    int count = 0;
+    Eint count = 0;
     this->ReadParticlesFromFile(
       Number, Type, Position, Velocity, Mass,
       "bulge.dat", PARTICLE_TYPE_STAR, count, dx);
@@ -727,7 +727,7 @@ public:
     FLOAT yResult [5];
     FLOAT r, z;
     Real Mass = 0;
-    int i,j,k;
+    Eint i,j,k;
 
     for (i=0;i<5;i++)
     {
@@ -756,7 +756,7 @@ public:
   {
     FILE *fptr;
     char line[MAX_LINE_LENGTH];
-    int i=0, ret;
+    Eint i=0, ret;
     Real vcirc;
     FLOAT rad;
 
@@ -775,7 +775,7 @@ public:
 
   Real InterpolateVcircTable(FLOAT radius)
   {
-    int i;
+    Eint i;
 
     for (i = 0; i < VCIRC_TABLE_LENGTH; i++)
       if (radius < this->VCircRadius[i])
@@ -793,13 +793,13 @@ public:
       (VCircRadius[i] - VCircRadius[i-1]);
   }
 
-  int ReadParticlesFromFile(PINT *Number, int *Type, FLOAT *Position[],
+  Eint ReadParticlesFromFile(PINT *Number, Eint *Type, FLOAT *Position[],
 			    Real *Velocity[], Real* Mass, const char* fname,
-			    Eint32 particle_type, int &c, FLOAT dx)
+			    Eint32 particle_type, Eint &c, FLOAT dx)
   {
     FILE *fptr;
     char line[MAX_LINE_LENGTH];
-    int ret;
+    Eint ret;
     FLOAT x, y, z;
     Real vx, vy, vz;
     double mass;

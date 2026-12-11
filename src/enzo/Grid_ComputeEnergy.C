@@ -26,12 +26,12 @@
 /* function prototypes */
  
  
-int grid::ComputeEnergy(Real EnergySum[])
+Eint grid::ComputeEnergy(Real EnergySum[])
 {
  
   /* declarations */
  
-  int i, j, k, n, dim, index;
+  Eint i, j, k, n, dim, index;
  
   Real CellVolume = 1, KineticEnergy, mass;
   for (dim = 0; dim < GridRank; dim++)
@@ -43,7 +43,7 @@ int grid::ComputeEnergy(Real EnergySum[])
  
     /* Find fields: density, total energy, velocity1-3. */
  
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 					 Vel3Num, TENum) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -79,7 +79,7 @@ int grid::ComputeEnergy(Real EnergySum[])
 	  if (DualEnergyFormalism)
 	    EnergySum[1] += BaryonField[GENum][index]*mass;
 	  else
-	    EnergySum[1] += max(BaryonField[TENum][index]*mass -
+	    EnergySum[1] += enzo::max(BaryonField[TENum][index]*mass -
 				KineticEnergy, 0);
  
 	  /* Gravitational potential energy (the if statement is to
@@ -106,7 +106,7 @@ int grid::ComputeEnergy(Real EnergySum[])
   /* 4) Particle gravitational potential energy. */
  
 #ifdef UNUSED
-  int FieldPosition[MAX_DIMENSION];
+  Eint FieldPosition[MAX_DIMENSION];
   if (SelfGravity && ComputePotential) {
   }
 #endif /* UNUSED */

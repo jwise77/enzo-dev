@@ -42,25 +42,25 @@
 #define CELLS_PER_LOOP 3e8
 #define GRIDS_PER_LOOP 100000
 
-void my_exit(int status);
+void my_exit(Eint status);
 double ReturnWallTime(void);
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
-int CommunicationBufferPurge(void);
+Eint CommunicationBufferPurge(void);
 Eint32 compare_proc1(const void *a, const void *b);
 Eint32 compare_grid1(const void *a, const void *b);
 
 #ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_TwoInt;
 #endif
 
-int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
-				     int level, bool AllLocal)
+Eint DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
+				     Eint level, bool AllLocal)
 {
 
   /* Check if there are any grids on this level, and if we're already
@@ -75,7 +75,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
   /* Check if there's we're refining by particle mass or must-refine
      particles. */
 
-  int method, ParticleMassMethod, MustRefineMethod = INT_UNDEFINED;
+  Eint method, ParticleMassMethod, MustRefineMethod = INT_UNDEFINED;
   bool ParticleFlaggingOn = false;
 
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
@@ -96,7 +96,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 
   if (NumberOfProcessors == 1 || AllLocal) {
 
-    int Zero = 0;
+    Eint Zero = 0;
 
     CommunicationDirection = COMMUNICATION_SEND;
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
@@ -118,18 +118,18 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 
 #ifdef USE_MPI
 
-    MPI_Arg Count;
-    MPI_Arg stat;
-    MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+    int Count;
+    int stat;
+    MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
     MPI_Datatype DataTypeByte = MPI_BYTE;
-    int sizeof_twoint = sizeof(two_int);
+    Eint sizeof_twoint = sizeof(two_int);
 
-    int *NumberOfSends = new int[NumberOfProcessors];
-    int *RecvListCount = new int[NumberOfProcessors];
-    MPI_Arg *MPI_SendListCount = new MPI_Arg[NumberOfProcessors];
-    MPI_Arg *MPI_SendListDisplacements = new MPI_Arg[NumberOfProcessors];
-    MPI_Arg *MPI_RecvListCount = new MPI_Arg[NumberOfProcessors];
-    MPI_Arg *MPI_RecvListDisplacements = new MPI_Arg[NumberOfProcessors];
+    Eint *NumberOfSends = new Eint[NumberOfProcessors];
+    Eint *RecvListCount = new Eint[NumberOfProcessors];
+    int *MPI_SendListCount = new int[NumberOfProcessors];
+    int *MPI_SendListDisplacements = new int[NumberOfProcessors];
+    int *MPI_RecvListCount = new int[NumberOfProcessors];
+    int *MPI_RecvListDisplacements = new int[NumberOfProcessors];
 
     /* Create a new MPI type corresponding to the structure, two_int */
 
@@ -142,8 +142,8 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
     }
 
     HierarchyEntry **Grids;
-    int i, count, proc, grid1, StartGrid, EndGrid, NumberOfGrids;
-    int TotalNumberOfRecv, TotalNumberOfSends;
+    Eint i, count, proc, grid1, StartGrid, EndGrid, NumberOfGrids;
+    Eint TotalNumberOfRecv, TotalNumberOfSends;
     two_int *SendList = NULL;
     two_int *SharedList = NULL;
 
@@ -283,8 +283,8 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
        communication loop to reduce memory usage (see note at the top
        of this file) */
 
-    int dim, size, ProcessorsPerLoop, TotalNumberOfCells;
-    int Rank, ThisDims[MAX_DIMENSION];
+    Eint dim, size, ProcessorsPerLoop, TotalNumberOfCells;
+    Eint Rank, ThisDims[MAX_DIMENSION];
     FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
 
     TotalNumberOfCells = 0;
@@ -297,25 +297,25 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
     } // ENDFOR grids
     
     ProcessorsPerLoop = 
-      int(CELLS_PER_LOOP / (TotalNumberOfCells/NumberOfProcessors));
-    ProcessorsPerLoop = min(max(ProcessorsPerLoop, 1), NumberOfProcessors);
+      Eint(CELLS_PER_LOOP / (TotalNumberOfCells/NumberOfProcessors));
+    ProcessorsPerLoop = enzo::min(enzo::max(ProcessorsPerLoop, 1), NumberOfProcessors);
 //    ProcessorsPerLoop = NumberOfProcessors;
 
-    int *SendProcs;
-    int StartProc, EndProc, nSends;
+    Eint *SendProcs;
+    Eint StartProc, EndProc, nSends;
 
     for (StartProc = 0; StartProc < NumberOfProcessors; 
 	 StartProc += ProcessorsPerLoop) {
 
       count = 0;
-      EndProc = min(StartProc + ProcessorsPerLoop, NumberOfProcessors);
+      EndProc = enzo::min(StartProc + ProcessorsPerLoop, NumberOfProcessors);
 
       for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
 
 #ifdef TIMING
 	tt0 = ReturnWallTime();
 #endif
-	EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+	EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
 	/* Post receives */
 
@@ -337,7 +337,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 	    }
 
 	    if (nSends > 0) {
-	      SendProcs = new int[nSends];
+	      SendProcs = new Eint[nSends];
 	      for (i = 0; i < nSends; i++)
 		SendProcs[i] = SharedList[count-i-1].proc;
 	      if (Grids[grid1]->GridData->SetParticleMassFlaggingField

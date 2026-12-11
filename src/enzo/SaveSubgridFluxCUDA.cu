@@ -17,20 +17,20 @@
 __global__ void SaveSubgridFluxKernel(Real *LeftFluxes,
                                       Real *RightFluxes,
                                       const Real* __restrict Flux,
-                                      int dimx, int dimy, int dimz,
-                                      int fistart, int fiend,
-                                      int fjstart, int fjend,
-                                      int lface, int rface, int dir)
+                                      Eint dimx, Eint dimy, Eint dimz,
+                                      Eint fistart, Eint fiend,
+                                      Eint fjstart, Eint fjend,
+                                      Eint lface, Eint rface, Eint dir)
 {
-  int tid = blockIdx.x*blockDim.x + threadIdx.x;
-  const int nfi = fiend - fistart + 1;
-  const int nfj = fjend - fjstart + 1;
-  int i, j;
+  Eint tid = blockIdx.x*blockDim.x + threadIdx.x;
+  const Eint nfi = fiend - fistart + 1;
+  const Eint nfj = fjend - fjstart + 1;
+  Eint i, j;
   if (tid < nfi*nfj) {
     i = (tid % nfi) + fistart;
     j = tid / nfi + fjstart;
-    int offset = (i-fistart) + (j-fjstart)*nfi;
-    int lindex, rindex;
+    Eint offset = (i-fistart) + (j-fjstart)*nfi;
+    Eint lindex, rindex;
     if (dir == 0) {
       lindex = i*dimx + j*dimx*dimy + lface;
       rindex = i*dimx + j*dimx*dimy + rface;
@@ -48,12 +48,12 @@ __global__ void SaveSubgridFluxKernel(Real *LeftFluxes,
 
 void SaveSubgridFluxCUDA(Real *LeftFlux, Real *RightFlux, Real *Flux,
                          Real *Tmp1, Real *Tmp2,
-                         const int dimx, const int dimy, const int dimz,
-                         const int fistart, const int fiend,
-                         const int fjstart, const int fjend,
-                         const int lface, const int rface, const int dir)
+                         const Eint dimx, const Eint dimy, const Eint dimz,
+                         const Eint fistart, const Eint fiend,
+                         const Eint fjstart, const Eint fjend,
+                         const Eint lface, const Eint rface, const Eint dir)
 {
-  int nf = (fiend - fistart + 1)*(fjend - fjstart + 1);
+  Eint nf = (fiend - fistart + 1)*(fjend - fjstart + 1);
 
   SaveSubgridFluxKernel<<<(nf+127)/128, 128>>>
     (Tmp1, Tmp2, Flux, dimx, dimy, dimz, 

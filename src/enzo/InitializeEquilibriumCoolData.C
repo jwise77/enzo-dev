@@ -24,12 +24,12 @@
 #include "phys_constants.h"
  
 /* function prototypes */
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
-int InitializeEquilibriumCoolData(FLOAT Time)
+Eint InitializeEquilibriumCoolData(FLOAT Time)
 {
  
   /* Declarations. */
@@ -52,7 +52,7 @@ int InitializeEquilibriumCoolData(FLOAT Time)
  
   /* Read rate data, skipping over comments (count first). */
  
-  int index = 0;
+  Eint index = 0;
   char line[MAX_LINE_LENGTH];
   CoolData.NumberOfTemperatureBins = 0;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)

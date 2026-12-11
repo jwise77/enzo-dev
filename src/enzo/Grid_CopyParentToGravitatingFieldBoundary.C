@@ -35,15 +35,15 @@
  
 /* function prototypes */
  
-extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, int *ndim,
-				      int *sdim1, int *sdim2, int *sdim3,
-				      int *ddim1, int *ddim2, int *ddim3,
-				      int *start1, int *start2, int *start3,
-				      int *refine1, int *refine2,int *refine3);
+extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, Eint *ndim,
+				      Eint *sdim1, Eint *sdim2, Eint *sdim3,
+				      Eint *ddim1, Eint *ddim2, Eint *ddim3,
+				      Eint *start1, Eint *start2, Eint *start3,
+				      Eint *refine1, Eint *refine2,Eint *refine3);
  
 /* InterpolateBoundaryFromParent function */
  
-int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid)
+Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid)
 {
   //  return SUCCESS;
   /* If this doesn't concern us, return. */
@@ -58,7 +58,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid)
  
   /* Declarations. */
  
-  int ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION],
+  Eint ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION],
       ParentTempDim[MAX_DIMENSION], Refinement[MAX_DIMENSION],
       ParentDim[MAX_DIMENSION], SubGridExtra[MAX_DIMENSION],
       dim, i, j, k, gravityindex, size = 1;
@@ -150,7 +150,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid)
   /* Interpolate (nearest neighbour) */
  
   if(ParentGrid->GravitatingMassField == NULL) ENZO_FAIL("NO GMF in PARENT");
-  int iparent, jparent, kparent, parentindex;
+  Eint iparent, jparent, kparent, parentindex;
   for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
     kparent = nint((k + ParentOffset[2])/Refinement[2]);
     for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {

@@ -7,7 +7,7 @@
  
 #include "macros_and_parameters.h"
 
-extern "C" FLOAT FORTRAN_NAME(ran1)(int *idim);
+extern "C" FLOAT FORTRAN_NAME(ran1)(Eint *idim);
  
 /*
   amd    trailing underscore_            nec    trailing underscore_
@@ -23,15 +23,15 @@ extern "C" FLOAT FORTRAN_NAME(ran1)(int *idim);
  
 #if defined(IRIS4) || defined(SUN)   || defined(COMPAQ) || \
     defined(IA64) || defined(LINUX) || defined(NEC) || defined(CRAYX1) || defined(XT3)
-extern "C" FLOAT enzo_ranf_(int *irangen)
+extern "C" FLOAT enzo_ranf_(Eint *irangen)
 #endif
  
 #if defined(SP2) || defined(HP)
-extern "C" FLOAT enzo_ranf(int *irangen)
+extern "C" FLOAT enzo_ranf(Eint *irangen)
 #endif
  
 {
-  int Zero = 0;
+  Eint Zero = 0;
 
   if (*irangen == 0)
     return ((FLOAT) drand48());

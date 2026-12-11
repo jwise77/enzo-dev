@@ -41,7 +41,7 @@ void grid::InheritProperties(grid *ParentGrid)
  
 //  printf("InheritProperties: NOBF %" ISYM"\n", NumberOfBaryonFields);
  
-  for (int field = 0; field < NumberOfBaryonFields; field++)
+  for (Eint field = 0; field < NumberOfBaryonFields; field++)
     FieldType[field]      = ParentGrid->FieldType[field];
  
   CourantSafetyNumber    = ParentGrid->CourantSafetyNumber;

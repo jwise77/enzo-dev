@@ -22,7 +22,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::CenterMagneticField(int * Start, int * End){
+Eint grid::CenterMagneticField(Eint * Start, Eint * End){
 
     //Only if CT is on.
     if(  MHD_CT_Method == CT_None )
@@ -51,13 +51,13 @@ int grid::CenterMagneticField(int * Start, int * End){
   //  For non-CT runs, it needs to be OFF (because you evolve CenteredB
   //  For GridRank < 3, use directy copy on the flat dimensions, simple averaging on non-flat.
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
                                    TENum, B1Num, B2Num, B3Num);
 
-  int BiIndex[3] = {B1Num,B2Num,B3Num};
-  int i,j,k,dim, indexC, indexB1, indexB2;
-  int Offset[3]={1,MagneticDims[1][0], MagneticDims[2][1]*MagneticDims[2][0]};
+  Eint BiIndex[3] = {B1Num,B2Num,B3Num};
+  Eint i,j,k,dim, indexC, indexB1, indexB2;
+  Eint Offset[3]={1,MagneticDims[1][0], MagneticDims[2][1]*MagneticDims[2][0]};
 
   if( GridRank < 3 ) Offset[2] = 0;
   if( GridRank < 2 ) Offset[1] = 0;

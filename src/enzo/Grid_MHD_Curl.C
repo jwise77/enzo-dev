@@ -53,12 +53,12 @@
 // Method 2 is what's actually done. MagneticField = OldMagnetciField + Curl( ElectricField )
 //          This is done after ElectricField is updated from it's subgrids.
 //          This techinique is equivalent to flux correction, but requires less machinery.
-int grid::MHD_Curl(int * Start, int * End, int Method){
+Eint grid::MHD_Curl(Eint * Start, Eint * End, Eint Method){
   
 
   // loop & index variables
-  int i,j,k,dimX, dimY, dimZ;
-  int Bdex, E1,E2,E3,E4;
+  Eint i,j,k,dimX, dimY, dimZ;
+  Eint Bdex, E1,E2,E3,E4;
   
   //Set up physical variables.
   //Note that dtUsed is 1 because dt was moved to the ElectricField, for Flux Correction.
@@ -70,12 +70,12 @@ int grid::MHD_Curl(int * Start, int * End, int Method){
     dTdX[dimX] = (CellWidth[dimX][0] != 0.0) ? (dtUsed/CellWidth[dimX][0]) : 0.0;
   
   // offset for the Electric field.
-  int Db[3][2] = { { GridDimension[0]+1, (GridDimension[0]+1)*GridDimension[1] },
+  Eint Db[3][2] = { { GridDimension[0]+1, (GridDimension[0]+1)*GridDimension[1] },
 		   { GridDimension[0]*(GridDimension[1]+1), 1}, 
 		   { 1, GridDimension[0] } };
 
   //For rank < 3, certain terms are omitted.  OK array keeps track of which
-  int OK[3][2] = {{1,1},{1,1},{1,1}};
+  Eint OK[3][2] = {{1,1},{1,1},{1,1}};
 
   if( GridRank < 3 ){ OK[0][1] = 0; OK[1][0] = 0;}
   if( GridRank < 2 ){ OK[0][0] = 0; OK[2][1] = 0;}

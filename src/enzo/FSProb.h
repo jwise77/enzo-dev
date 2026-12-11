@@ -66,7 +66,7 @@ class FSProb : public virtual ImplicitProblemABC {
                                  // Note: these INCLUDE Dirichlet zones, even 
                                  //   though those are not included as active 
                                  //   data in the vectors or physics routines.
-  int SolvOff[3];                // offset between HYPRE mesh and active mesh; 
+  Eint SolvOff[3];                // offset between HYPRE mesh and active mesh; 
                                  //   typically 0, but will be 1 for inclusion 
                                  //   of Dirichlet zones in HYPRE grid.
 
@@ -81,24 +81,24 @@ class FSProb : public virtual ImplicitProblemABC {
   Eflt64 *HYPREbuff;             // holds contiguous sections of solution
 
   // HYPRE solver diagnostics
-  int totIters;                  // total MG iterations for solves
+  Eint totIters;                  // total MG iterations for solves
 
   // General problem grid information
   bool OnBdry[3][2]; // denotes if proc owns piece of boundary
-  int rank;          // Rank of problem
-  int layout[3];     // number of procs in each dim (1-based)
-  int location[3];   // location of this proc in each dim (0-based)
-  int NBors[3][2];   // process IDs of L/R neighbors in each dim
-  int LocDims[3];    // implicit problem local dims (no ghost or bdry cells)
-  int ArrDims[3];    // local array sizes (includes ghost and bdry cells)
-  int GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
-  int GlobDims[3];   // implicit problem global dimensions (active cells only)
+  Eint rank;          // Rank of problem
+  Eint layout[3];     // number of procs in each dim (1-based)
+  Eint location[3];   // location of this proc in each dim (0-based)
+  Eint NBors[3][2];   // process IDs of L/R neighbors in each dim
+  Eint LocDims[3];    // implicit problem local dims (no ghost or bdry cells)
+  Eint ArrDims[3];    // local array sizes (includes ghost and bdry cells)
+  Eint GhDims[3][2];  // ghost cells at each face (includes Dirichlet bdry zones)
+  Eint GlobDims[3];   // implicit problem global dimensions (active cells only)
   Real dx[3];             // mesh size in each dimension
   Real EdgeVals[3][2];    // L/R edges of this proc's subdomain
   Real *BdryVals[3][2];   // boundary condition values 
 
   // time-stepping related data
-  int initial_guess;   // method for initial guess calculation
+  Eint initial_guess;   // method for initial guess calculation
   Real maxdt;         // maximum FS radiation time step size
   Real tnew;          // new time
   Real told;          // old time
@@ -106,8 +106,8 @@ class FSProb : public virtual ImplicitProblemABC {
   Real dt_suggest;    // suggested time step size for next iteration
   Real theta;         // implicitness parameter (1->BE, 0.5->CN, 0->FE)
   Real kappa0;        // background opacity
-  int kappa_h2on;      // spatially dependent opacity (1=on, 0=off)
-  int LimType;         // flux limiter formulation:
+  Eint kappa_h2on;      // spatially dependent opacity (1=on, 0=off)
+  Eint LimType;         // flux limiter formulation:
                        //    0 -> standard Levermore-Pomraning limiter (LP, 1981)
                        //    1 -> rational approx. to LP limiter (LP, 1981)
                        //    2 -> Reynolds approx. to LP limiter
@@ -140,11 +140,11 @@ class FSProb : public virtual ImplicitProblemABC {
   Real EtaCenter[3];  // ionization source location
 
   // private computation routines
-  int EnforceBoundary(EnzoVector *vec);
-  int SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, 
+  Eint EnforceBoundary(EnzoVector *vec);
+  Eint SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, 
 		  Real *E, Real *E0, Real *eta, Real *opacity);
-  int RadiationSource(Real *Efsrc);
-  int InitialGuess(EnzoVector *Ef, EnzoVector *Ef0, EnzoVector *Efsrc);
+  Eint RadiationSource(Real *Efsrc);
+  Eint InitialGuess(EnzoVector *Ef, EnzoVector *Ef0, EnzoVector *Efsrc);
 
 
  public:
@@ -153,7 +153,7 @@ class FSProb : public virtual ImplicitProblemABC {
   //    0->periodic
   //    1->dirichlet
   //    2->neumann
-  int BdryType[3][2];
+  Eint BdryType[3][2];
 
   ///////////////////////////////////////
   // Module-Specific Routines
@@ -165,25 +165,25 @@ class FSProb : public virtual ImplicitProblemABC {
   ~FSProb();
 
   // Problem Initializer
-  int Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
+  Eint Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
   
   // Re-sets emissivity source magnitude (look in FSProb_Initialize.C)
-  int SetEmissivity(Real NGammaDot);
+  Eint SetEmissivity(Real NGammaDot);
   
   // Problem setup/solver
-  int Evolve(HierarchyEntry *ThisGrid, Real deltat);
+  Eint Evolve(HierarchyEntry *ThisGrid, Real deltat);
 
   // Write module parameters to file
-  int WriteParameters(FILE *fptr);
+  Eint WriteParameters(FILE *fptr);
 
   // Problem debug (for output upon failure)
-  int Dump(EnzoVector *ucur);
+  Eint Dump(EnzoVector *ucur);
   
   // Problem Boundary Condition setup (called once or at each time step, 
   //    must be called for each locally-owned external face separately)
-  int SetupBoundary(int Dimension, int Face, int BdryConst, Real *BdryData);
+  Eint SetupBoundary(Eint Dimension, Eint Face, Eint BdryConst, Real *BdryData);
 
-  int ComputeOpacityLW(Real *H2Density);
+  Eint ComputeOpacityLW(Real *H2Density);
 
 };
 

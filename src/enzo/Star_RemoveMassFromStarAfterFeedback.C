@@ -32,15 +32,15 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int Star::RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, 
+Eint Star::RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, 
 					  Real DensityUnits, Real LengthUnits,
-					  int &CellsModified)
+					  Eint &CellsModified)
 {
 
   double old_mass;

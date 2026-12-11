@@ -30,14 +30,14 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
  
-int TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 		      TopGridData &MetaData)
 {
  
   /* declarations */
  
   char  line[MAX_LINE_LENGTH];
-  int   ret;
+  Eint   ret;
  
   /* Error check. */
  

@@ -33,14 +33,14 @@
 /* ======================================================================= */
 /* Function prototypes. */
  
-int   GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint   GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 			HierarchyEntry **Grids[]);
  
 /* This routine calculates the normalization for Random Forcing on
    level 0 (since this involves communication). */
  
-int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
-				      int level, TopGridData *MetaData,
+Eint ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
+				      Eint level, TopGridData *MetaData,
 				      Real * norm, Real * pTopGridTimeStep)
 {
   /* Return if this does not concern us */
@@ -59,13 +59,13 @@ int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
   /* Create an array (Grids) of all the grids on level 0. */
  
   HierarchyEntry **Grids;
-  int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+  Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
  
   /* Loop over level 0 grids and compute sums over each of the grids. */
  
-  int grid, GlobNum = 9;
+  Eint grid, GlobNum = 9;
   Real * GlobVal = new Real[GlobNum];
-  for (int num = 0; num < GlobNum; num++)
+  for (Eint num = 0; num < GlobNum; num++)
     GlobVal[num] = 0.0;
   for (grid = 0; grid < NumberOfGrids; grid++)
     if (Grids[grid]->GridData->PrepareRandomForcingNormalization(GlobVal,
@@ -83,8 +83,8 @@ int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
  
   /* Compute normalization. */
  
-  int numberOfGridZones = 1;
-  for (int dim = 0; dim <  MetaData->TopGridRank; dim++)
+  Eint numberOfGridZones = 1;
+  for (Eint dim = 0; dim <  MetaData->TopGridRank; dim++)
     numberOfGridZones *= MetaData->TopGridDims[dim];
  
   Real dt = LevelArray[level]->GridData->ReturnTimeStep();

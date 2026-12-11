@@ -26,11 +26,11 @@
 
 #define DEFAULT_MU 0.6
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::CoolingTestResetEnergies()
+Eint grid::CoolingTestResetEnergies()
 {
 
   /* Return if this doesn't concern us. */
@@ -49,9 +49,9 @@ int grid::CoolingTestResetEnergies()
 
   /* declarations */
 
-  int i, j, k, index;
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint i, j, k, index;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
     DINum, DIINum, HDINum;
 
   Real temperatureSlope;

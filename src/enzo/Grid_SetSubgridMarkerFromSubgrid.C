@@ -24,7 +24,7 @@
 
 /* function prototypes */
 
-int grid::SetSubgridMarkerFromSubgrid(grid *Subgrid)
+Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid)
 {
 
   /* Return if this grid is not on this processor. */
@@ -34,8 +34,8 @@ int grid::SetSubgridMarkerFromSubgrid(grid *Subgrid)
 
   /* declarations */
     
-  int i, j, k, dim, index;
-  int SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
+  Eint i, j, k, dim, index;
+  Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
 
   /* if the field has not been allocated yet, do it here */ 
 
@@ -89,8 +89,8 @@ int grid::SetSubgridMarkerFromSubgrid(grid *Subgrid)
 	(Subgrid->GridRightEdge[dim] - GridLeftEdge[dim])/CellWidth[dim][0]
 			       ) + GridStartIndex[dim] - 1;
 
-    SubgridStart[dim] = max(SubgridStart[dim], 0);
-    SubgridEnd[dim]   = min(SubgridEnd[dim], GridDimension[dim]-1);
+    SubgridStart[dim] = enzo::max(SubgridStart[dim], 0);
+    SubgridEnd[dim]   = enzo::min(SubgridEnd[dim], GridDimension[dim]-1);
 
   }
 

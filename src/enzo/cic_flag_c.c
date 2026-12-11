@@ -13,17 +13,17 @@
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE CIC_FLAG  \\\\\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
-extern "C" int cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, int *npositions, 
-	     int *itype, int *ffield, FLOAT *leftedge, int *dim1, int *dim2, 
-	       int *dim3, Real *cellsize, int *imatch1, int *imatch2,
-	       int *buffersize)
+extern "C" Eint cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim, Eint *npositions, 
+	     Eint *itype, Eint *ffield, FLOAT *leftedge, Eint *dim1, Eint *dim2, 
+	       Eint *dim3, Real *cellsize, Eint *imatch1, Eint *imatch2,
+	       Eint *buffersize)
 {
     /* System generated locals */
-    int ffield_dim1, ffield_dim2, ffield_offset, i__1;
+    Eint ffield_dim1, ffield_dim2, ffield_offset, i__1;
     FLOAT r__1, r__2;
 
     /* Local variables */
-    static int n, i1, j1, k1;
+    static Eint n, i1, j1, k1;
     static FLOAT fact,  xpos, ypos, zpos;
     static FLOAT edge1, edge2, edge3;
 
@@ -100,12 +100,12 @@ extern "C" int cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, int 
 /* Computing min */
 /* Computing max */
 		r__2 = (posx[n] - leftedge[1]) * fact;
-		r__1 = max(r__2,0.5001);
-		xpos = min(r__1,edge1);
+		r__1 = enzo::max(r__2,0.5001);
+		xpos = enzo::min(r__1,edge1);
 
 /*           Convert this into an integer index */
 
-		i1 = (int) (xpos + .5f);
+		i1 = (Eint) (xpos + .5f);
 
 /*           set flagging field */
 
@@ -134,18 +134,18 @@ extern "C" int cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, int 
 /* Computing min */
 /* Computing max */
 		r__2 = (posx[n] - leftedge[1]) * fact;
-		r__1 = max(r__2,0.5001);
-		xpos = min(r__1,edge1);
+		r__1 = enzo::max(r__2,0.5001);
+		xpos = enzo::min(r__1,edge1);
 /* Computing min */
 /* Computing max */
 		r__2 = (posy[n] - leftedge[2]) * fact;
-		r__1 = max(r__2,0.5001);
-		ypos = min(r__1,edge2);
+		r__1 = enzo::max(r__2,0.5001);
+		ypos = enzo::min(r__1,edge2);
 
 /*           Convert this into an integer index */
 
-		i1 = (int) (xpos + .5f);
-		j1 = (int) (ypos + .5f);
+		i1 = (Eint) (xpos + .5f);
+		j1 = (Eint) (ypos + .5f);
 
 /*           Interpolate from field into sumfield */
 
@@ -176,24 +176,24 @@ extern "C" int cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, int 
 /* Computing min */
 /* Computing max */
 		r__2 = (posx[n] - leftedge[1]) * fact;
-		r__1 = max(r__2,0.5001);
-		xpos = min(r__1,edge1);
+		r__1 = enzo::max(r__2,0.5001);
+		xpos = enzo::min(r__1,edge1);
 /* Computing min */
 /* Computing max */
 		r__2 = (posy[n] - leftedge[2]) * fact;
-		r__1 = max(r__2,0.5001);
-		ypos = min(r__1,edge2);
+		r__1 = enzo::max(r__2,0.5001);
+		ypos = enzo::min(r__1,edge2);
 /* Computing min */
 /* Computing max */
 		r__2 = (posz[n] - leftedge[3]) * fact;
-		r__1 = max(r__2,0.5001);
-		zpos = min(r__1,edge3);
+		r__1 = enzo::max(r__2,0.5001);
+		zpos = enzo::min(r__1,edge3);
 
 /*           Convert this into an integer index */
 
-		i1 = (int) (xpos + .5f);
-		j1 = (int) (ypos + .5f);
-		k1 = (int) (zpos + .5f);
+		i1 = (Eint) (xpos + .5f);
+		j1 = (Eint) (ypos + .5f);
+		k1 = (Eint) (zpos + .5f);
 
 /*           Set flagging field */
 

@@ -1,9 +1,9 @@
-void my_exit(int status);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void my_exit(Eint status);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 inline void EOS(Real &p, Real &rho, Real &e, Real &h, Real &cs, Real &dpdrho,
-	       Real &dpde, int eostype, int mode)
+	       Real &dpde, Eint eostype, Eint mode)
   /* 
      eostype: 
        0: ideal gas
@@ -111,7 +111,7 @@ inline void EOS(Real &p, Real &rho, Real &e, Real &h, Real &cs, Real &dpdrho,
     // divided by 1000 is the suggested wengen EOS
     // doing to only 100 should reduce the resolution requirements
     // for the initial tests			
-    cs = (rho > 1) ?  cs* sqrt(max(1./(rho*sqrt(rho)), 1.e-3)) : cs ;
+    cs = (rho > 1) ?  cs* sqrt(enzo::max(1./(rho*sqrt(rho)), 1.e-3)) : cs ;
     p = rho*cs*cs ;
     e = p / ((Gamma-1.0)*rho);
     dpdrho = 1;

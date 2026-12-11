@@ -23,7 +23,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::RemoveForcingFromBaryonFields()
+Eint grid::RemoveForcingFromBaryonFields()
 {
  
   /* check.
@@ -37,7 +37,7 @@ int grid::RemoveForcingFromBaryonFields()
  
   /* Remove RandomForcingFields from BaryonFields. */
  
-  for (int dim = 0; dim < GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
     RandomForcingField[GridRank-dim-1] =
       BaryonField[NumberOfBaryonFields-dim-1];
     BaryonField[NumberOfBaryonFields-dim-1] = NULL;

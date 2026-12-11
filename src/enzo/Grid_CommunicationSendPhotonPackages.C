@@ -33,25 +33,25 @@
 #include "GroupPhotonList.h"
 
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, 
-                              int Target, int Tag, MPI_Comm CommWorld, 
-			      int BufferSize);
-static int FirstTimeCalled = TRUE;
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
+                              Eint Target, Eint Tag, MPI_Comm CommWorld, 
+			      Eint BufferSize);
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype PhotonBufferType;
 #endif /* USE_MPI */
 
-void my_exit(int status);
-int FindSuperSource(PhotonPackageEntry **PP, int &LeafID, 
-		    int SearchNewTree = TRUE);
+void my_exit(Eint status);
+Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, 
+		    Eint SearchNewTree = TRUE);
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
 
-int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
-					  int ToNumber, int FromNumber, 
+Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor,
+					  Eint ToNumber, Eint FromNumber, 
 					  PhotonPackageEntry **ToPP)
 {
 
-  int index, dim;
+  Eint index, dim;
   PhotonPackageEntry *PP;
 
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
@@ -125,7 +125,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
 
     if (index != FromNumber) {
       enzo::print(stdout, "CommSendPhotons WARNING: Counted {} photon packages, but FromNumber = {}\n", index, FromNumber);
-      FromNumber = min(index, FromNumber);
+      FromNumber = enzo::min(index, FromNumber);
       enzo::print(stdout, "CommSendPhotons: Correcting FromNumber to {}\n", FromNumber);
       //ENZO_FAIL("Photon package mismatch!\n");
     }
@@ -140,11 +140,11 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
 
     MPI_Status status;
     MPI_Datatype DataTypeByte = MPI_BYTE;
-    MPI_Arg PhotonBufferSize;
-    MPI_Arg Count = FromNumber;
-    MPI_Arg Source = ProcessorNumber;
-    MPI_Arg Dest = ToProcessor;
-    MPI_Arg stat;
+    int PhotonBufferSize;
+    int Count = FromNumber;
+    int Source = ProcessorNumber;
+    int Dest = ToProcessor;
+    int stat;
 
     if (FirstTimeCalled) {
       PhotonBufferSize = sizeof(PhotonBuffer);
@@ -232,7 +232,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor,
       NewPP->ipix		  = buffer[index].ipix;
       NewPP->level		  = buffer[index].level;
       NewPP->Energy		  = buffer[index].Energy;
-      for (int dim = 0; dim < GridRank; dim++) 
+      for (Eint dim = 0; dim < GridRank; dim++) 
 	NewPP->SourcePosition[dim]  = buffer[index].SourcePosition[dim];
       NewPP->SourcePositionDiff   = buffer[index].SourcePositionDiff;
 

@@ -33,11 +33,11 @@ extern "C" void FORTRAN_NAME(set_common)(FLOAT *lam0_in, FLOAT *omega0_in,
 					 FLOAT *zri_in, FLOAT *hub_in);
 extern "C" FLOAT FORTRAN_NAME(calc_growth)(FLOAT *z);
 FLOAT ps_tophat(FLOAT *kptnr);
-FLOAT EvaluatePowerSpectrum(FLOAT k, int Species);
+FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species);
  
   
  
-int InitializePowerSpectrum()
+Eint InitializePowerSpectrum()
 {
   // Set amplitude based on sigma8
  
@@ -77,10 +77,10 @@ int InitializePowerSpectrum()
 // allows separate outputs of initial and z=0 power spectra, which
 // differ by more than just the growth factor in the CMBFAST case.
 
-int MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename)
+Eint MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename)
 {
  
-  int i, species;
+  Eint i, species;
   FLOAT k, k1, k2, delk, Zero = 0;
  
   if (debug) enzo::print("Generating look-up table\n");

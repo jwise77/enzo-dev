@@ -8,16 +8,16 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
 
 // External C prototype for MPICH v1.0 routine
 extern "C" Eint32 XXMPI_Dims_create(Eint32 nnodes, Eint32 ndims, Eint32 dims[]);
 
 
-int Enzo_Dims_create(int nnodes, int ndims, int *dims)
+Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims)
 {
  
-  int nn, mm, i;
+  Eint nn, mm, i;
   double xn, yn, eps, one_third;
 
 /* Check for cubes */
@@ -28,7 +28,7 @@ int Enzo_Dims_create(int nnodes, int ndims, int *dims)
     eps = 0.1;
     xn = ((double)(nnodes)) + eps;
     yn = POW(xn, one_third);
-    nn = (int)(yn);
+    nn = (Eint)(yn);
     mm = nn * nn * nn;
 
     if ( mm == nnodes ) {
@@ -42,8 +42,8 @@ int Enzo_Dims_create(int nnodes, int ndims, int *dims)
 
 /* Not 3D and cubic */
 
-  MPI_Arg mcpu, rank;
-  MPI_Arg mpi_layout[] = {0, 0, 0};;
+  int mcpu, rank;
+  int mpi_layout[] = {0, 0, 0};;
 
   mcpu = nnodes;
   rank = ndims;

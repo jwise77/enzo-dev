@@ -25,13 +25,13 @@
 #include "Grid.h"
  
  
-int grid::FlagCellsToBeRefinedByMustRefineRegion(int level)
+Eint grid::FlagCellsToBeRefinedByMustRefineRegion(Eint level)
 {
   /* declarations */
  
-  int i, j, k, index, dim, size = 1, NumberOfFlaggedCells = 0;
+  Eint i, j, k, index, dim, size = 1, NumberOfFlaggedCells = 0;
  
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
 
   FLOAT CellSize, xpos,ypos,zpos;
 
@@ -55,7 +55,7 @@ int grid::FlagCellsToBeRefinedByMustRefineRegion(int level)
 
 
   /* compute size */
-  for (int dim = 0; dim < GridRank; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
 

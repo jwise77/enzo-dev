@@ -23,14 +23,14 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
+Eint grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
 				     Real EjectaThermalEnergy,
-				     FLOAT EjectaCenter[3], int ColourField,
-                                     int *NumberOfCellsSet)
+				     FLOAT EjectaCenter[3], Eint ColourField,
+                                     Eint *NumberOfCellsSet)
 {
   /* declarations */
  
-  int dim, i, j, k, n;
+  Eint dim, i, j, k, n;
   FLOAT delx, dely, delz, radius2, DomainWidth[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
@@ -43,7 +43,7 @@ int grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -55,7 +55,7 @@ int grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
   for (k = 0; k < GridDimension[2]; k++) {
     if (GridRank > 1) {
       delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - EjectaCenter[2];
-      delz = min(delz, DomainWidth[2]-delz);
+      delz = enzo::min(delz, DomainWidth[2]-delz);
     }
     else
       delz = 0;
@@ -63,14 +63,14 @@ int grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
     for (j = 0; j < GridDimension[1]; j++) {
       if (GridRank > 0) {
 	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - EjectaCenter[1];
-	dely = min(dely, DomainWidth[1]-dely);
+	dely = enzo::min(dely, DomainWidth[1]-dely);
       }
       else
 	dely = 0;
  
       for (i = 0; i < GridDimension[0]; i++, n++) {
 	delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - EjectaCenter[0];
-	delx = min(delx, DomainWidth[0]-delx);
+	delx = enzo::min(delx, DomainWidth[0]-delx);
  
 	/* Compute square of distance from cell to center. */
  
@@ -79,7 +79,7 @@ int grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
 	if (radius2 <= EjectaRadius*EjectaRadius*1.2*1.2) {
  
 	  Real r1 = sqrt(radius2)/EjectaRadius;
-	  Real ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
+	  Real ramp = enzo::min(enzo::max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
  
 	  /* Cell is within ejecta, so set density, etc. */
  

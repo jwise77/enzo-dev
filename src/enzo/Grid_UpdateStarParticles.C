@@ -23,7 +23,7 @@
 #include "Grid.h"
 #include "Star.h"
 
-int grid::UpdateStarParticles(int level)
+Eint grid::UpdateStarParticles(Eint level)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -32,7 +32,7 @@ int grid::UpdateStarParticles(int level)
   if (NumberOfParticles == 0 || Stars == NULL)
     return SUCCESS;
 
-  int i;
+  Eint i;
   Star *cstar;
 
   for (cstar = Stars; cstar; cstar = cstar->NextStar)

@@ -21,7 +21,7 @@
 #include "Grid.h"
  
  
-int ProtoSubgrid::LargeAxisRatioCheck(int &SplitDim, int GridEnds[MAX_DIMENSION*2][2], Real CriticalRatio)
+Eint ProtoSubgrid::LargeAxisRatioCheck(Eint &SplitDim, Eint GridEnds[MAX_DIMENSION*2][2], Real CriticalRatio)
 {
 
   SplitDim = -1;
@@ -31,8 +31,8 @@ int ProtoSubgrid::LargeAxisRatioCheck(int &SplitDim, int GridEnds[MAX_DIMENSION*
 
   /* Find longest and shortest dimension. */
 
-  int DimLong = this->ReturnNthLongestDimension(0);
-  int DimShort = this->ReturnNthLongestDimension(GridRank-1);
+  Eint DimLong = this->ReturnNthLongestDimension(0);
+  Eint DimShort = this->ReturnNthLongestDimension(GridRank-1);
 
   /* If ratio of longest to shortest is above a critical value, then split grid
      in half along longest dimension. */
@@ -41,11 +41,11 @@ int ProtoSubgrid::LargeAxisRatioCheck(int &SplitDim, int GridEnds[MAX_DIMENSION*
 
 
     SplitDim = DimLong;
-    int Center = (GridDimension[SplitDim]-1)/2;
+    Eint Center = (GridDimension[SplitDim]-1)/2;
     //printf("GridDims are %" ISYM ",\n",Center,SplitDim);
     GridEnds[SplitDim*2][0] = StartIndex[SplitDim];
     GridEnds[SplitDim*2][1] = StartIndex[SplitDim] + Center;
-    GridEnds[SplitDim*2+1][0] = min(GridEnds[SplitDim*2][1]+1, EndIndex[SplitDim]);
+    GridEnds[SplitDim*2+1][0] = enzo::min(GridEnds[SplitDim*2][1]+1, EndIndex[SplitDim]);
     GridEnds[SplitDim*2+1][1] = EndIndex[SplitDim];
 
     //    printf("Ori GridEnds: %" ISYM " %" ISYM "\n",StartIndex[SplitDim],EndIndex[SplitDim]);

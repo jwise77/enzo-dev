@@ -38,25 +38,25 @@
 /* function prototypes */
  
 extern "C" void PFORTRAN_NAME(cic_deposit)(FLOAT *posx, FLOAT *posy,
-			FLOAT *posz, int *ndim, int *npositions,
+			FLOAT *posz, Eint *ndim, Eint *npositions,
                         Real *densfield, Real *field, FLOAT *leftedge,
-			int *dim1, int *dim2, int *dim3, Real *cellsize,
+			Eint *dim1, Eint *dim2, Eint *dim3, Real *cellsize,
 					   Real *cloudsize);
 extern "C" void PFORTRAN_NAME(ngp_deposit)(FLOAT *posx, FLOAT *posy,
-			FLOAT *posz, int *ndim, int *npositions,
+			FLOAT *posz, Eint *ndim, Eint *npositions,
                         Real *densfield, Real *field, FLOAT *leftedge,
-		        int *dim1, int *dim2, int *dim3, Real *cellsize);
+		        Eint *dim1, Eint *dim2, Eint *dim3, Real *cellsize);
  
 extern "C" void PFORTRAN_NAME(smooth_deposit)(FLOAT *posx, FLOAT *posy,
-			FLOAT *posz, int *ndim, int *npositions,
+			FLOAT *posz, Eint *ndim, Eint *npositions,
                         Real *densfield, Real *field, FLOAT *leftedge,
-                        int *dim1, int *dim2, int *dim3, Real *cellsize,
+                        Eint *dim1, Eint *dim2, Eint *dim3, Real *cellsize,
 			Real *rsmooth);
 
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, 
-                              int Target, int Tag, MPI_Comm CommWorld, 
-			      int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
+                              Eint Target, Eint Tag, MPI_Comm CommWorld, 
+			      Eint BufferSize);
 #endif /* USE_MPI */
 double ReturnWallTime(void);
 
@@ -65,8 +65,8 @@ double ReturnWallTime(void);
  
 Real DepositParticleMaximumParticleMass = 0;
  
-int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
-				   int DepositField)
+Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
+				   Eint DepositField)
 {
  
   /* Return if this doesn't concern us. */
@@ -80,12 +80,12 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
  
   /* Declarations. */
  
-  int dim, i, j, k, index1, index2;
+  Eint dim, i, j, k, index1, index2;
 #ifdef USE_MPI
-  int size = 0;
+  Eint size = 0;
 #endif /* USE_MPI */
-  int Dimension[] = {1,1,1};
-  int OriginalDimension[] = {1,1,1};
+  Eint Dimension[] = {1,1,1};
+  Eint OriginalDimension[] = {1,1,1};
   long_int Offset[] = {0,0,0};
   Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
   FLOAT CellSize, CloudSize;
@@ -181,11 +181,11 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
 	enzo::print(stderr, "P({})(4): {} {} {}\n", MyProcessorNumber, enzo::full_prec(GridRightEdge[0]), enzo::full_prec(GridRightEdge[1]), enzo::full_prec(GridRightEdge[2]));
 	enzo::print(stderr, "P({})(5): {} {} {}\n", MyProcessorNumber, enzo::full_prec(LeftEdge[0]), enzo::full_prec(LeftEdge[1]), enzo::full_prec(LeftEdge[2]));
 	enzo::print(stderr, "P({})(6): {} {} {} - {} {} {}\n", MyProcessorNumber, Offset[0], Offset[1], Offset[2], Dimension[0], Dimension[1], Dimension[2]);
-	enzo::print(stderr, "P({})(7): {} {}\n", MyProcessorNumber, enzo::full_prec((int(GridLeftEdge[dim]/CellSize)-2)*CellSize), int(GridLeftEdge[dim]/CellSize));
+	enzo::print(stderr, "P({})(7): {} {}\n", MyProcessorNumber, enzo::full_prec((Eint(GridLeftEdge[dim]/CellSize)-2)*CellSize), Eint(GridLeftEdge[dim]/CellSize));
 
 	ENZO_VFAIL("Offset[{}] = {} < 0\n", dim, Offset[dim])
       }
-      Dimension[dim] = int((GridRightEdge[dim] - LeftEdge[dim])/CellSize) + 3;
+      Dimension[dim] = Eint((GridRightEdge[dim] - LeftEdge[dim])/CellSize) + 3;
 #ifdef USE_MPI
       size *= Dimension[dim];
 #endif /* USE_MPI */
@@ -242,7 +242,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
 
     /* Check if we are smoothing. */
 
-    int SmoothField = (DepositPositionsParticleSmoothRadius <= CellSize) ? FALSE : TRUE;
+    Eint SmoothField = (DepositPositionsParticleSmoothRadius <= CellSize) ? FALSE : TRUE;
  
     /* If required, Change the mass of particles in this grid. */
  
@@ -263,7 +263,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
     if (DepositField == MASS_FLAGGING_FIELD &&
 	DepositParticleMaximumParticleMass > 0 && MassFactor != 1.0)
       for (i = 0; i < NumberOfParticles; i++)
-	ParticleMassPointer[i] = min(DepositParticleMaximumParticleMass,
+	ParticleMassPointer[i] = enzo::min(DepositParticleMaximumParticleMass,
 				     ParticleMassPointer[i]);
  
     /* Compute difference between current time and DepositTime. */
@@ -377,7 +377,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
         
         if (DepositField == MASS_FLAGGING_FIELD &&
             DepositParticleMaximumParticleMass > 0 && MassFactor != 1.0)
-          ActiveParticleMassPointer[i] = min(DepositParticleMaximumParticleMass,
+          ActiveParticleMassPointer[i] = enzo::min(DepositParticleMaximumParticleMass,
                                              ParticleMassPointer[i]);
       }
 
@@ -426,9 +426,9 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
 
     MPI_Status status;
     MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-    MPI_Arg Count = size;
-    MPI_Arg Source = ProcessorNumber;
-    MPI_Arg Dest = TargetGrid->ProcessorNumber;
+    int Count = size;
+    int Source = ProcessorNumber;
+    int Dest = TargetGrid->ProcessorNumber;
 
     double time1 = ReturnWallTime();
 

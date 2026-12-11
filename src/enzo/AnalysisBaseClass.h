@@ -12,7 +12,7 @@ class AnalysisBaseClass{
  public:
   AnalysisBaseClass( TopGridData *metadata,
 		HierarchyEntry *topgrid,
-		int level = -1,
+		Eint level = -1,
 		FLOAT *Left = NULL,
 		FLOAT *Right = NULL);
 
@@ -22,9 +22,9 @@ class AnalysisBaseClass{
   void PrintGridInfo( grid *Grid);
   void SetAnalysisRegion( FLOAT Left[MAX_DIMENSION],
 			  FLOAT Right[MAX_DIMENSION] );
-  int NumberOfGridsInVolume( );
+  Eint NumberOfGridsInVolume( );
   void InitializeFastFind();
-  int IndexGrids();
+  Eint IndexGrids();
   void IndexGridsByProcessor();
   void BuildMyGridArray();
   void CountGridsPerProcessor();
@@ -35,7 +35,7 @@ class AnalysisBaseClass{
 
   TopGridData *MetaData;
   HierarchyEntry *TopGrid;
-  int MaximumAnalysisLevel;
+  Eint MaximumAnalysisLevel;
   FLOAT AnalysisRegionLeftEdge[MAX_DIMENSION];
   FLOAT AnalysisRegionRightEdge[MAX_DIMENSION];
   FLOAT DomainDelta[MAX_DIMENSION];
@@ -44,18 +44,18 @@ class AnalysisBaseClass{
 		      const char *fmt="%s\n");
 
   void LoopNumberOfGrids( HierarchyEntry *Grid,
-				     int current_level);
+				     Eint current_level);
   void LoopIndexGrids( HierarchyEntry *Grid,
-		       int current_level,
-		       int *current_index );
+		       Eint current_level,
+		       Eint *current_index );
   void LoopIndexGridsByProcessor(HierarchyEntry *Grid,
-				 int current_level,
-				 int *current_indexes);
+				 Eint current_level,
+				 Eint *current_indexes);
   void LoopCountGridsPerProcessor(HierarchyEntry *Grid,
-				  int current_level);
+				  Eint current_level);
   void LoopBuildMyGridArray(HierarchyEntry *Grid,
-			    int current_level,
-			    int *current_index);
+			    Eint current_level,
+			    Eint *current_index);
 
   void FlagGridCells(HierarchyEntry *Grid);
 
@@ -69,13 +69,13 @@ class AnalysisBaseClass{
   void HDF5CloseGroup( hid_t group_id );
   void HDF5MakeDataset( hid_t loc_id, 
 			char *dset_name,
-			int rank, hsize_t dims[], 
+			Eint rank, hsize_t dims[], 
 			Real *data,
 			char *units = NULL);
   void HDF5MakeDataset( hid_t group_id, 
 			char *dset_name,
-			int rank, hsize_t dims[], 
-			int *data,
+			Eint rank, hsize_t dims[], 
+			Eint *data,
 			char *units = NULL);
 
   void HDF5ReadDataset( hid_t group_id,
@@ -87,20 +87,20 @@ class AnalysisBaseClass{
   HierarchyEntry *ContainingGrid( HierarchyEntry *Grid, Real *point);
 
   HierarchyEntry **FastFindGridArray;
-  int *FastFindDeltaN;
+  Eint *FastFindDeltaN;
   Real *FastFindCellWidth;
 
   HierarchyEntry **MyGridArray;
 
-  int NumberOfGrids;
+  Eint NumberOfGrids;
   Eint32 *GridsPerProcessor;
 
  public:
   inline Real ReturnCurrentRedshift(void){ return CurrentRedshift;};
-  inline int ReturnMaximumAnalysisLevel(void){ return MaximumAnalysisLevel;};
-  inline void SetMaximumAnalysisLevel(int max_level)
+  inline Eint ReturnMaximumAnalysisLevel(void){ return MaximumAnalysisLevel;};
+  inline void SetMaximumAnalysisLevel(Eint max_level)
   { MaximumAnalysisLevel = max_level;};
-  inline Eint32 ReturnGridsPerProcessor(int proc_id)
+  inline Eint32 ReturnGridsPerProcessor(Eint proc_id)
   { return GridsPerProcessor[proc_id];};
 
 };

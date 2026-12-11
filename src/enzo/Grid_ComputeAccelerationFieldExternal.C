@@ -34,13 +34,13 @@
  
 /* function prototypes */
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
        	      Real *TemperatureUnits, Real *TimeUnits,
        	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
-int grid::ComputeAccelerationFieldExternal()
+Eint grid::ComputeAccelerationFieldExternal()
 {
  
   /* Return if this does not concern us */
@@ -51,7 +51,7 @@ int grid::ComputeAccelerationFieldExternal()
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
  
-  int dim, i, j, k, size = 1;
+  Eint dim, i, j, k, size = 1;
  
   LCAPERF_START("grid_ComputeAccelerationFieldExternal");
 
@@ -124,7 +124,7 @@ int grid::ComputeAccelerationFieldExternal()
     /* Loop over grid, adding acceleration to field. */
 
     for (dim = 0; dim < GridRank; dim++) {
-      int n = 0;
+      Eint n = 0;
       
       for (k = 0; k < GridDimension[2]; k++) {
 	if (GridRank > 2)
@@ -156,8 +156,8 @@ int grid::ComputeAccelerationFieldExternal()
 		 Multiply by a(t) to offset the 1/a(t) in ComovingAccelTerm(). 
 		 (i.e. 1/a^2 * a = 1/a). */
 		
-	      rcore = max(0.1*CellWidth[0][0], PointSourceGravityCoreRadius);
-	      accel = min(PointSourceGravityConstant/((rsquared)*POW(rsquared,0.5)*a),
+	      rcore = enzo::max(0.1*CellWidth[0][0], PointSourceGravityCoreRadius);
+	      accel = enzo::min(PointSourceGravityConstant/((rsquared)*POW(rsquared,0.5)*a),
 			  PointSourceGravityConstant/(rcore*rcore*POW(rsquared,0.5)*a));
 		
 	    } else if (PointSourceGravity == 2) {
@@ -278,8 +278,8 @@ int grid::ComputeAccelerationFieldExternal()
 	     Multiply by a(t) to offset the 1/a(t) in ComovingAccelTerm(). 
 	     (i.e. 1/a^2 * a = 1/a). */
 
-	  rcore = max(0.1*CellWidth[0][0], PointSourceGravityCoreRadius);
-	  accel = min(PointSourceGravityConstant/(rsquared*POW(rsquared,0.5)*a),
+	  rcore = enzo::max(0.1*CellWidth[0][0], PointSourceGravityCoreRadius);
+	  accel = enzo::min(PointSourceGravityConstant/(rsquared*POW(rsquared,0.5)*a),
 		      PointSourceGravityConstant/(rcore*rcore*POW(rsquared,0.5)*a));
 
 	}  // if (PointSourceGravity == 1)
@@ -397,7 +397,7 @@ int grid::ComputeAccelerationFieldExternal()
 
     /* Loop over grid, adding acceleration to field. */
     for (dim = 0; dim < GridRank; dim++) {
-      int n = 0;
+      Eint n = 0;
 
       for (k = 0; k < GridDimension[2]; k++) {
         if (GridRank > 2)
@@ -496,7 +496,7 @@ int grid::ComputeAccelerationFieldExternal()
     }
 
     if(NumberOfParticles > 0 && ParticleAcceleration[0] != NULL){
-      for (int i = 0; i < NumberOfParticles; i++){
+      for (Eint i = 0; i < NumberOfParticles; i++){
 
         // re-center coordinates relative to disk center, advancing vector by 1/2 timestep
         // these are actual (subgrid) positions
@@ -597,25 +597,25 @@ int grid::ComputeAccelerationFieldExternal()
     enzo::print("rhoc={:g}, rvir={:g}, Mvir={:g}\n", rhoc, rvir, Mvir/SolarMass);
     
     FLOAT x, y, z, xpos, ypos, zpos, r;
-    int n = 0;
+    Eint n = 0;
     double x1, M, g;
     for (dim = 0; dim < GridRank; dim++) {
       n = 0;
-    for (int k = 0; k < GridDimension[2]; k++) {
+    for (Eint k = 0; k < GridDimension[2]; k++) {
       z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
       zpos = z - zc;
 
       if (dim == 2 && HydroMethod == Zeus_Hydro) 
 	zpos -= 0.5*CellWidth[2][k];
 
-      for (int j = 0; j < GridDimension[1]; j++) {
+      for (Eint j = 0; j < GridDimension[1]; j++) {
 	y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
 	ypos = y - yc;
 
 	if (dim == 1 && HydroMethod == Zeus_Hydro) 
 	  ypos -= 0.5*CellWidth[1][j];
 
-	for (int i = 0; i < GridDimension[0]; i++, n++) {
+	for (Eint i = 0; i < GridDimension[0]; i++, n++) {
 	  x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
 	  xpos = x - xc;
 
@@ -623,7 +623,7 @@ int grid::ComputeAccelerationFieldExternal()
 	    xpos -= 0.5*CellWidth[0][i];
 
 	  r = sqrt(xpos*xpos+ypos*ypos+zpos*zpos);
-	  r = max(r, CellWidth[0][0]);
+	  r = enzo::max(r, CellWidth[0][0]);
 	  
 	  if (r < rvir/LengthUnits) {
 	    x1 = r*LengthUnits/rs;
@@ -648,7 +648,7 @@ int grid::ComputeAccelerationFieldExternal()
     }
     }
 
-    for (int i = 0; i < NumberOfParticles; i++) {
+    for (Eint i = 0; i < NumberOfParticles; i++) {
       x = ParticlePosition[0][i];
       y = ParticlePosition[1][i];
       z = ParticlePosition[2][i];
@@ -656,7 +656,7 @@ int grid::ComputeAccelerationFieldExternal()
       ypos = y - yc;
       zpos = z - zc;
       r = sqrt(xpos*xpos+ypos*ypos+zpos*zpos);
-      r = max(r, CellWidth[0][0]);
+      r = enzo::max(r, CellWidth[0][0]);
 
       if (r < rvir/LengthUnits) {
 	x1 = r*LengthUnits/rs;
@@ -687,7 +687,7 @@ int grid::ComputeAccelerationFieldExternal()
   else if (ExternalGravity > 9) {
 
       /* Potential field size */
-      int size1 = 1;
+      Eint size1 = 1;
       for (dim = 0; dim < GridRank; dim++)
 	size1 *= GravitatingMassFieldDimension[dim];
 

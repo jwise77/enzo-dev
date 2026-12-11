@@ -32,7 +32,7 @@
 #define DEBUG_CHECK_OFF
 #define TRACE_OFF
  
-int grid::DebugCheck(const char *message)
+Eint grid::DebugCheck(const char *message)
 {
  
 #ifdef TRACE_ON
@@ -51,7 +51,7 @@ int grid::DebugCheck(const char *message)
  
   // Set this to zero so the compiler doesn't optimize everything away
  
-  int ThisIsZero = GridStartIndex[0] - NumberOfGhostZones, size = 1,
+  Eint ThisIsZero = GridStartIndex[0] - NumberOfGhostZones, size = 1,
       dim, k1, k2;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];

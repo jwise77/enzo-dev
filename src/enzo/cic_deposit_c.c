@@ -13,17 +13,17 @@
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE CIC_DEPOSIT  \\\\\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
-extern "C" int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, 
-		int *ndim, int *npositions, Real *mass, Real *field, 
-		FLOAT *leftedge, int *dim1, int *dim2, int *dim3, 
+extern "C" Eint cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, 
+		Eint *ndim, Eint *npositions, Real *mass, Real *field, 
+		FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3, 
 		Real *cellsize)
 {
     /* System generated locals */
-    int field_dim1, field_dim2, field_offset, i__1;
+    Eint field_dim1, field_dim2, field_offset, i__1;
     FLOAT r__1, r__2;
 
     /* Local variables */
-    static int n, i1, j1, k1;
+    static Eint n, i1, j1, k1;
     static FLOAT dx, dy, dz, fact, xpos, ypos, zpos;
     static FLOAT edge1, edge2, edge3;
 
@@ -96,12 +96,12 @@ extern "C" int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
 /* Computing min */
 /* Computing max */
 	    r__2 = (posx[n] - leftedge[1]) * fact;
-	    r__1 = max(r__2,0.5001);
-	    xpos = min(r__1,edge1);
+	    r__1 = enzo::max(r__2,0.5001);
+	    xpos = enzo::min(r__1,edge1);
 
 /*           Convert this into an int index */
 
-	    i1 = (int) (xpos + ((FLOAT) 0.5));
+	    i1 = (Eint) (xpos + ((FLOAT) 0.5));
 
 /*           Compute the weights */
 
@@ -129,18 +129,18 @@ extern "C" int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
 /* Computing min */
 /* Computing max */
 	    r__2 = (posx[n] - leftedge[1]) * fact;
-	    r__1 = max(r__2,0.5001);
-	    xpos = min(r__1,edge1);
+	    r__1 = enzo::max(r__2,0.5001);
+	    xpos = enzo::min(r__1,edge1);
 /* Computing min */
 /* Computing max */
 	    r__2 = (posy[n] - leftedge[2]) * fact;
-	    r__1 = max(r__2,0.5001);
-	    ypos = min(r__1,edge2);
+	    r__1 = enzo::max(r__2,0.5001);
+	    ypos = enzo::min(r__1,edge2);
 
 /*           Convert this into an int index */
 
-	    i1 = (int) (xpos + ((FLOAT) 0.5));
-	    j1 = (int) (ypos + ((FLOAT) 0.5));
+	    i1 = (Eint) (xpos + ((FLOAT) 0.5));
+	    j1 = (Eint) (ypos + ((FLOAT) 0.5));
 
 /*           Compute the weights */
 
@@ -173,24 +173,24 @@ extern "C" int cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz,
 /* Computing min */
 /* Computing max */
 	    r__2 = (posx[n] - leftedge[1]) * fact;
-	    r__1 = max(r__2,0.5001);
-	    xpos = min(r__1,edge1);
+	    r__1 = enzo::max(r__2,0.5001);
+	    xpos = enzo::min(r__1,edge1);
 /* Computing min */
 /* Computing max */
 	    r__2 = (posy[n] - leftedge[2]) * fact;
-	    r__1 = max(r__2,0.5001);
-	    ypos = min(r__1,edge2);
+	    r__1 = enzo::max(r__2,0.5001);
+	    ypos = enzo::min(r__1,edge2);
 /* Computing min */
 /* Computing max */
 	    r__2 = (posz[n] - leftedge[3]) * fact;
-	    r__1 = max(r__2,0.5001);
-	    zpos = min(r__1,edge3);
+	    r__1 = enzo::max(r__2,0.5001);
+	    zpos = enzo::min(r__1,edge3);
 
 /*           Convert this into an integer index */
 
-	    i1 = (int) (xpos + ((FLOAT) 0.5));
-	    j1 = (int) (ypos + ((FLOAT) 0.5));
-	    k1 = (int) (zpos + ((FLOAT) 0.5));
+	    i1 = (Eint) (xpos + ((FLOAT) 0.5));
+	    j1 = (Eint) (ypos + ((FLOAT) 0.5));
+	    k1 = (Eint) (zpos + ((FLOAT) 0.5));
 
 /*           Compute the weights */
 

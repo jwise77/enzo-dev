@@ -30,22 +30,22 @@
 #endif
 #include "CosmologyParameters.h"
 
-int Group_WriteAllData(char *basename, int filenumber,
+Eint Group_WriteAllData(char *basename, Eint filenumber,
 		       HierarchyEntry *TopGrid, TopGridData &MetaData,
 		       ExternalBoundary *Exterior, 
 #ifdef TRANSFER
 		       ImplicitProblemABC *ImplicitSolver,
 #endif
 		       FLOAT WriteTime = -1, 
-		       int CheckpointDump = FALSE);
+		       Eint CheckpointDump = FALSE);
 
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
 #ifdef TRANSFER
-int RadiativeTransferReadParameters(FILE *fptr);
+Eint RadiativeTransferReadParameters(FILE *fptr);
 #endif
 
-int OutputCoolingTimeOnly(char *ParameterFile,
+Eint OutputCoolingTimeOnly(char *ParameterFile,
 			  LevelHierarchyEntry *LevelArray[], 
 			  HierarchyEntry *TopGrid,
 			  TopGridData &MetaData,
@@ -68,7 +68,7 @@ int OutputCoolingTimeOnly(char *ParameterFile,
   /* Determine the parameter name prefix */
 
   char *cptr;
-  int DumpNumber;
+  Eint DumpNumber;
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
   if ( (cptr = strstr(ParameterFile, MetaData.DataDumpName)) ) {

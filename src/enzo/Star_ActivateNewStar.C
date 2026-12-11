@@ -26,7 +26,7 @@
 
 void Star::ActivateNewStar(FLOAT Time, Real Timestep)
 {
-  int StarType;
+  Eint StarType;
   if (this->IsUnborn()) {  // unborn
     StarType = ABS(type);
     switch (StarType) {

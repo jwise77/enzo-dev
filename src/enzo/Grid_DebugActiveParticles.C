@@ -26,13 +26,13 @@
 
 #include "ActiveParticle.h"
 
-int grid::DebugActiveParticles(int level)
+Eint grid::DebugActiveParticles(Eint level)
 {
 
   if (ProcessorNumber != MyProcessorNumber || NumberOfActiveParticles == 0)
     return SUCCESS;
 
-  int i, inside;
+  Eint i, inside;
   FLOAT *pos;
 
   /* Check if the active particles are within the grid */

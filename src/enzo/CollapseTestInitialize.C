@@ -33,12 +33,12 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
        Real *TemperatureUnits, Real *TimeUnits,
        Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
@@ -49,7 +49,7 @@ static Real CollapseTestInitialFractionHM    = 2.0e-9;
 static Real CollapseTestInitialFractionH2I   = 2.0e-20;
 static Real CollapseTestInitialFractionH2II  = 3.0e-14;
 
-int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, 
+Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, 
 			  HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior)
 {
   const char *DensName = "Density";
@@ -76,17 +76,17 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int   dim, ret, level, sphere, i;
+  Eint   dim, ret, level, sphere, i;
 
   /* set default parameters */
 
-  int CollapseTestNumberOfSpheres = 1;
-  int CollapseTestRefineAtStart   = TRUE;
-  int CollapseTestUseParticles    = FALSE;
+  Eint CollapseTestNumberOfSpheres = 1;
+  Eint CollapseTestRefineAtStart   = TRUE;
+  Eint CollapseTestUseParticles    = FALSE;
   Real CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
-  int CollapseTestUseColour       = FALSE;
-  int CollapseTestUseMetals       = FALSE;
-  int CollapseTestWind            = FALSE;
+  Eint CollapseTestUseColour       = FALSE;
+  Eint CollapseTestUseMetals       = FALSE;
+  Eint CollapseTestWind            = FALSE;
   Real CollapseTestInitialTemperature = 1000;
   Real CollapseTestInitialDensity     = 1.0;
   Real CollapseTestSphereDensity[MAX_SPHERES],
@@ -106,7 +106,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     CollapseTestSphereHeIIIFraction[MAX_SPHERES],
     CollapseTestSphereH2IFraction[MAX_SPHERES],
     CollapseTestWindVelocity[MAX_DIMENSION];
-  int CollapseTestSphereNumShells[MAX_SPHERES],
+  Eint CollapseTestSphereNumShells[MAX_SPHERES],
     CollapseTestSphereInitialLevel[MAX_SPHERES],
     CollapseTestSphereType[MAX_SPHERES],
     CollapseTestSphereConstantPressure[MAX_SPHERES],
@@ -237,7 +237,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
-  for (int count = 0; count < MAX_FLAGGING_METHODS; count++)
+  for (Eint count = 0; count < MAX_FLAGGING_METHODS; count++)
     if (MinimumMassForRefinement[count] == FLOAT_UNDEFINED) {
       MinimumMassForRefinement[count] = MinimumOverDensityForRefinement[count];
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
@@ -249,9 +249,9 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
   /* If requested and there are no manual settings of the refinement
      of spheres, refine the grid to the desired level. */
 
-  int MaxInitialLevel = 0;
+  Eint MaxInitialLevel = 0;
   for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++)
-    MaxInitialLevel = max(MaxInitialLevel, CollapseTestSphereInitialLevel[sphere]);
+    MaxInitialLevel = enzo::max(MaxInitialLevel, CollapseTestSphereInitialLevel[sphere]);
 
   if (CollapseTestRefineAtStart) {
 
@@ -260,10 +260,10 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 
     if (MaxInitialLevel > 0) {
 
-      int lev, max_level;
+      Eint lev, max_level;
       Real dx;
       HierarchyEntry **Subgrid;
-      int NumberOfSubgridDims[MAX_DIMENSION];
+      Eint NumberOfSubgridDims[MAX_DIMENSION];
       FLOAT ThisLeftEdge[MAX_DIMENSION], ThisRightEdge[MAX_DIMENSION];
 
       for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++) {
@@ -417,7 +417,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
   if (CollapseTestWind) {
     Exterior.Prepare(TopGrid.GridData);
 
-    const int MAX_BNDRY_VARS = 6;
+    const Eint MAX_BNDRY_VARS = 6;
     Mu=0.6;
     Real InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
     Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
@@ -464,7 +464,7 @@ int CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = (char*) DensName;
   DataLabel[count++] = (char*) TEName;
   if (DualEnergyFormalism)

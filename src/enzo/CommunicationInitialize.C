@@ -32,22 +32,22 @@
 #include "communication.h"
  
 /* function prototypes */
-void my_exit(int exit_status);
+void my_exit(Eint exit_status);
 
 #ifdef USE_MPI
-void CommunicationErrorHandlerFn(MPI_Comm *comm, MPI_Arg *err, ...);
+void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...);
 #endif
 
 
-int CommunicationInitialize(Eint32 *argc, char **argv[])
+Eint CommunicationInitialize(int *argc, char **argv[])
 {
  
 #ifdef USE_MPI
  
   /* Initialize MPI and get info. */
 
-  MPI_Arg mpi_rank;
-  MPI_Arg mpi_size;
+  int mpi_rank;
+  int mpi_size;
   MPI_Comm comm = MPI_COMM_WORLD;
 
   MPI_Init(argc, argv);
@@ -77,10 +77,10 @@ int CommunicationInitialize(Eint32 *argc, char **argv[])
 }
  
 #ifdef USE_MPI
-void CommunicationErrorHandlerFn(MPI_Comm *comm, MPI_Arg *err, ...)
+void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...)
 {
   char error_string[1024];
-  MPI_Arg length, error_class;
+  int length, error_class;
   if (*err != MPI_ERR_OTHER) {
       MPI_Error_class(*err, &error_class);
       MPI_Error_string(error_class, error_string, &length);
@@ -93,7 +93,7 @@ void CommunicationErrorHandlerFn(MPI_Comm *comm, MPI_Arg *err, ...)
 }
 #endif /* USE_MPI */
  
-int CommunicationFinalize()
+Eint CommunicationFinalize()
 {
  
 #ifdef USE_MPI
@@ -104,7 +104,7 @@ int CommunicationFinalize()
   return SUCCESS;
 }
 
-void CommunicationAbort(int status)
+void CommunicationAbort(Eint status)
 {
 
 #ifdef USE_MPI

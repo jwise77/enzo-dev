@@ -41,8 +41,8 @@ void grid::SGS_AddEMF_nonlinear_compressive(Real **EMF) {
     if (debug1)
         enzo::print("[{}] grid::SGS_AddEMF_nonlinear_compressive start\n", MyProcessorNumber);
 
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-    int B1Num, B2Num, B3Num, PhiNum;
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    Eint B1Num, B2Num, B3Num, PhiNum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
             TENum, B1Num, B2Num, B3Num, PhiNum);
 
@@ -65,10 +65,10 @@ void grid::SGS_AddEMF_nonlinear_compressive(Real **EMF) {
         Bz  = BaryonField[B3Num];
     }
 
-    int StartIndex[MAX_DIMENSION];
-    int EndIndex[MAX_DIMENSION];
+    Eint StartIndex[MAX_DIMENSION];
+    Eint EndIndex[MAX_DIMENSION];
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
 
         /* we need the EMF in the first ghost zone as well
          * as we'll take another derivative later on */
@@ -81,16 +81,16 @@ void grid::SGS_AddEMF_nonlinear_compressive(Real **EMF) {
     Real CDeltaSqr = 1./12. * SGScoeffNLemfCompr * POW(SGSFilterWidth,2.) *
         POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
-    int igrid, ip1, im1, jp1, jm1, kp1, km1;
+    Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
     Real facX = 1. / (2. * CellWidth[0][0]);
     Real facY = 1. / (2. * CellWidth[1][0]);
     Real facZ = 1. / (2. * CellWidth[2][0]);
     // partial derivatives of ln(rho)
     Real lnRhod[MAX_DIMENSION];
 
-    for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
-        for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
-            for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
+    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
+        for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
+            for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
 
                 igrid = i + (j+k*GridDimension[1])*GridDimension[0];
                 ip1 = i+1 + (j+k*GridDimension[1])*GridDimension[0];
@@ -104,7 +104,7 @@ void grid::SGS_AddEMF_nonlinear_compressive(Real **EMF) {
                 lnRhod[SGSY] = (rho[jp1] - rho[jm1]) * facY / rho[igrid];
                 lnRhod[SGSZ] = (rho[kp1] - rho[km1]) * facZ / rho[igrid];
 
-                for (int l = 0; l < MAX_DIMENSION; l++) {
+                for (Eint l = 0; l < MAX_DIMENSION; l++) {
                     EMF[SGSX][igrid] += CDeltaSqr * (
                             JacVel[SGSY][l][igrid] * JacB[SGSZ][l][igrid] 
                             - JacVel[SGSZ][l][igrid] * JacB[SGSY][l][igrid] 
@@ -139,8 +139,8 @@ void grid::SGS_AddEMF_eddy_resistivity(Real **EMF) {
     if (debug1)
         enzo::print("[{}] grid::SGS_AddEMF_eddy_resistivity start\n", MyProcessorNumber);
 
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-    int B1Num, B2Num, B3Num, PhiNum;
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    Eint B1Num, B2Num, B3Num, PhiNum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
             TENum, B1Num, B2Num, B3Num, PhiNum);
 
@@ -156,10 +156,10 @@ void grid::SGS_AddEMF_eddy_resistivity(Real **EMF) {
         rho = BaryonField[DensNum];
     }
 
-    int StartIndex[MAX_DIMENSION];
-    int EndIndex[MAX_DIMENSION];
+    Eint StartIndex[MAX_DIMENSION];
+    Eint EndIndex[MAX_DIMENSION];
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
 
         /* we need the EMF in the first ghost zone as well
          * as we'll take another derivative later on */
@@ -172,14 +172,14 @@ void grid::SGS_AddEMF_eddy_resistivity(Real **EMF) {
     Real MinusCDeltaSqr = -SGScoeffERS2M2Star * POW(SGSFilterWidth,2.) *
         POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
-    int igrid;
+    Eint igrid;
 
     Real traceSthird, traceMthird;
     Real sqrtS2StarplusM2overRho;
 
-    for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
-        for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
-            for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
+    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
+        for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
+            for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
 
                 igrid = i + (j+k*GridDimension[1])*GridDimension[0];
 
@@ -224,10 +224,10 @@ void grid::SGS_AddEMF_scale_similarity(Real **EMF) {
     if (debug1)
         enzo::print("[{}] grid::SGS_AddEMF_scale_similarity start\n", MyProcessorNumber);
 
-    int StartIndex[MAX_DIMENSION];
-    int EndIndex[MAX_DIMENSION];
+    Eint StartIndex[MAX_DIMENSION];
+    Eint EndIndex[MAX_DIMENSION];
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
 
         /* we need the EMF in the first ghost zone as well
          * as we'll take another derivative later on */
@@ -236,11 +236,11 @@ void grid::SGS_AddEMF_scale_similarity(Real **EMF) {
     }
 
 
-    int igrid;
+    Eint igrid;
 
-    for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
-        for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
-            for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
+    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
+        for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
+            for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
 
                 igrid = i + (j+k*GridDimension[1])*GridDimension[0];
 
@@ -263,7 +263,7 @@ void grid::SGS_AddEMF_scale_similarity(Real **EMF) {
  * Finally, the curl of the EMF is added to the dU vector used by
  * the MUSCL framework in hydro_rk/Grid_MHDSourceTerms.C 
  */
-int grid::SGS_AddEMFTerms(Real **dU) {
+Eint grid::SGS_AddEMFTerms(Real **dU) {
     if (ProcessorNumber != MyProcessorNumber) {
         return SUCCESS;
     }
@@ -274,21 +274,21 @@ int grid::SGS_AddEMFTerms(Real **dU) {
     if (debug1)
         enzo::print("[{}] grid::SGS_AddEMFTerms start\n", MyProcessorNumber);
 
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-    int B1Num, B2Num, B3Num, PhiNum;
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    Eint B1Num, B2Num, B3Num, PhiNum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
             TENum, B1Num, B2Num, B3Num, PhiNum);
 
-    int size = 1;
+    Eint size = 1;
     Real *EMF[MAX_DIMENSION];
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
         size *= GridDimension[dim];
     }
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
         EMF[dim] = new Real[size];
-        for (int i = 0; i < size; i++)
+        for (Eint i = 0; i < size; i++)
             EMF[dim][i] = 0.;
     }
 
@@ -304,17 +304,17 @@ int grid::SGS_AddEMFTerms(Real **dU) {
     if (SGScoeffSSemf != 0.) 
         SGS_AddEMF_scale_similarity(EMF);
 
-    int n = 0;
-    int igrid, ip1, im1, jp1, jm1, kp1, km1;
+    Eint n = 0;
+    Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
     Real BxIncr = 0., ByIncr = 0., BzIncr = 0., EtotIncr = 0.;
 
     Real facX = 1. / (2. * CellWidth[0][0]);
     Real facY = 1. / (2. * CellWidth[1][0]);
     Real facZ = 1. / (2. * CellWidth[2][0]);
 
-    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-        for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
-            for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+        for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
+            for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
 
                 igrid = i + (j+k*GridDimension[1])*GridDimension[0];
                 ip1 = i+1 + (j+k*GridDimension[1])*GridDimension[0];
@@ -343,7 +343,7 @@ int grid::SGS_AddEMFTerms(Real **dU) {
     if (debug1)
         enzo::print("[{}] grid::SGS_AddEMFTerms end, last incr: {:f} {:f} {:f} {:f}\n", MyProcessorNumber, BxIncr, ByIncr, BzIncr, EtotIncr);
 
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
         delete [] EMF[dim];
     }
 

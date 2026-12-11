@@ -19,64 +19,64 @@ typedef struct {
   Real *dls, *drs, *pls, *prs, *gels, *gers, *uls, *urs,
     *vls, *vrs, *wls, *wrs, *pbar, *ubar, *colls, *colrs, *ges, *gesf,
     *diffcoef, *flatten;
-  int *fallback;
+  Eint *fallback;
 } cuPPMData;
 
 typedef struct {
   // BaryonField index
-  int DensNum, TENum, Vel1Num, Vel2Num, Vel3Num, GENum;
-  int MaxNumberOfBaryonFields;
+  Eint DensNum, TENum, Vel1Num, Vel2Num, Vel3Num, GENum;
+  Eint MaxNumberOfBaryonFields;
   // Grid parameters
   Elong_int GridGlobalStart[3];
-  int GridStartIndex[3];
-  int GridEndIndex[3];
-  int GridDimension[3];
+  Eint GridStartIndex[3];
+  Eint GridEndIndex[3];
+  Eint GridDimension[3];
   Real dx[3];
   // Hydro parameters
   Real Gamma;
-  int PPMDiffusionParameter;
-  int PPMFlatteningParameter;
-  int PPMSteepeningParameter;
-  int ConservativeReconstruction;
-  int PositiveReconstruction;
-  int GravityOn;
-  int DualEnergyFormalism;
+  Eint PPMDiffusionParameter;
+  Eint PPMFlatteningParameter;
+  Eint PPMSteepeningParameter;
+  Eint ConservativeReconstruction;
+  Eint PositiveReconstruction;
+  Eint GravityOn;
+  Eint DualEnergyFormalism;
   Real DualEnergyFormalismEta1;
   Real DualEnergyFormalismEta2;
-  int PressureFree;
+  Eint PressureFree;
   Real MinimumPressure;
-  int RiemannSolver;
-  int RiemannSolverFallback;
+  Eint RiemannSolver;
+  Eint RiemannSolverFallback;
   // Color parameters
-  int NumberOfColours;
-  int colnum[MAX_COLOR];
+  Eint NumberOfColours;
+  Eint colnum[MAX_COLOR];
 } cuPPMParameter;
 
 extern "C" 
 void cuPPMInitParameter(cuPPMParameter *Para,
-                        int DensNum, int TENum,
-                        int Vel1Num, int Vel2Num, int Vel3Num,
-                        int GENum, int MaxNumberOfBaryonFields,
+                        Eint DensNum, Eint TENum,
+                        Eint Vel1Num, Eint Vel2Num, Eint Vel3Num,
+                        Eint GENum, Eint MaxNumberOfBaryonFields,
                         Elong_int GridGlobalStart[],
-                        int GridStartIndex[],
-                        int GridEndIndex[],
-                        int GridDimension[], 
+                        Eint GridStartIndex[],
+                        Eint GridEndIndex[],
+                        Eint GridDimension[], 
                         Real dxx, Real dxy, Real dxz,
                         Real Gamma,
-                        int PPMDiffusionParameter,
-                        int PPMFlatteningParameter,
-                        int PPMSteepeningParameter,
-                        int ConservativeReconstruction,
-                        int PositiveReconstruction,
-                        int GravityOn,
-                        int DualEnergyFormalism,
+                        Eint PPMDiffusionParameter,
+                        Eint PPMFlatteningParameter,
+                        Eint PPMSteepeningParameter,
+                        Eint ConservativeReconstruction,
+                        Eint PositiveReconstruction,
+                        Eint GravityOn,
+                        Eint DualEnergyFormalism,
                         Real DualEnergyFormalismEta1,
                         Real DualEnergyFormalismEta2,
-                        int PressureFree,
+                        Eint PressureFree,
                         Real MinimumPressure,
-                        int RiemannSolver,
-                        int RiemannSolverFallback,
-                        int NumberOfColours, int *colnum);
+                        Eint RiemannSolver,
+                        Eint RiemannSolverFallback,
+                        Eint NumberOfColours, Eint *colnum);
 
 extern "C"
 void cuPPMInitData(cuPPMData *Data,
@@ -96,11 +96,11 @@ void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
                     Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS]);
 
 extern "C"
-void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, int dir);
+void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, Eint dir);
 
 extern "C"
 void cuPPMSaveSubgridFluxes(
-  fluxes *SubgridFluxes[], int NumberOfSubgrids, Elong_int GridGlobalStart[],
-  cuPPMData &Data, cuPPMParameter &Para, int dir);
+  fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Elong_int GridGlobalStart[],
+  cuPPMData &Data, cuPPMParameter &Para, Eint dir);
 
 #endif

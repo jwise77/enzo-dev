@@ -33,20 +33,20 @@ typedef struct {
   Real **FluxSpeciesArray;
   Real **dUSpeciesArray;
   // Parameters
-  int Dimension[3], StartIndex[3], EndIndex[3];
+  Eint Dimension[3], StartIndex[3], EndIndex[3];
   void *GPUMem;
   size_t GPUMemSize;
   size_t GPUMemOffset;
 } cuMHDData;
 
 extern "C"
-void MHD_HLL_PLMGPU(cuMHDData &Data,  int dir, Real dx);
+void MHD_HLL_PLMGPU(cuMHDData &Data,  Eint dir, Real dx);
 
 extern "C"
-void ComputeFluxSpeciesGPU(cuMHDData &Data, int dir);
+void ComputeFluxSpeciesGPU(cuMHDData &Data, Eint dir);
 
 extern "C"
-void ComputedUGPU(cuMHDData &Data, Real dt, Real dx, int dir);
+void ComputedUGPU(cuMHDData &Data, Real dt, Real dx, Eint dir);
 
 extern "C"
 void MHDGravitySourceGPU(cuMHDData &Data, Real dt);
@@ -68,14 +68,14 @@ extern "C"
 void Fraction2DensityGPU(cuMHDData &Data);
 
 extern "C"
-void UpdateMHDPrimGPU(cuMHDData &Data, int RKStep, Real dt);
+void UpdateMHDPrimGPU(cuMHDData &Data, Eint RKStep, Real dt);
 
 extern "C"
 void MHDSaveSubgridFluxGPU(Real *LeftFlux, Real *RightFlux, Real *Flux,
                            Real *Tmp1, Real *Tmp2, Real *Tmp3, Real *Tmp4, 
                            Real dtdx,
-                           const int dimx, const int dimy, const int dimz,
-                           const int fistart, const int fiend,
-                           const int fjstart, const int fjend,
-                           const int lface, const int rface, int dir);
+                           const Eint dimx, const Eint dimy, const Eint dimz,
+                           const Eint fistart, const Eint fiend,
+                           const Eint fjstart, const Eint fjend,
+                           const Eint lface, const Eint rface, Eint dir);
 #endif

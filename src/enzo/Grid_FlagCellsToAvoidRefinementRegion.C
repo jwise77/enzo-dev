@@ -25,13 +25,13 @@
 #include "Grid.h"
  
  
-int grid::FlagCellsToAvoidRefinementRegion(int level)
+Eint grid::FlagCellsToAvoidRefinementRegion(Eint level)
 {
   /* declarations */
 
   bool outside;
-  int i, j, k, index, dim, size, region, NumberOfFlaggedCells = 0;
-  int NumberOfRegions = 0;
+  Eint i, j, k, index, dim, size, region, NumberOfFlaggedCells = 0;
+  Eint NumberOfRegions = 0;
   FLOAT xpos, ypos, zpos;
 
   /* Return if this grid is not on this processor. */

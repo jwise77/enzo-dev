@@ -24,9 +24,9 @@
 #include "GridList.h"
 #include "Grid.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::InitializeRadiativeTransferFields() 
+Eint grid::InitializeRadiativeTransferFields() 
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -35,13 +35,13 @@ int grid::InitializeRadiativeTransferFields()
 //  if (HasRadiation == FALSE)
 //    return SUCCESS;
 
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kdissH2IINum, kphHMNum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kdissH2IINum, kphHMNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
-  int RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
+  Eint RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
 
-  int i,j,k, index;
+  Eint i,j,k, index;
 
   /* Initialize photo and heating rates and compute number densities */
   /* All the fields should be zeroed - even if all won't be used.... */
@@ -75,7 +75,7 @@ int grid::InitializeRadiativeTransferFields()
 
   if (RadiationPressure) {
 
-    int RPresNum1, RPresNum2, RPresNum3;
+    Eint RPresNum1, RPresNum2, RPresNum3;
     IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
 
     /* Initialize acceleration fields from radiation pressure */

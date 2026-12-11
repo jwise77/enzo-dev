@@ -92,27 +92,35 @@ inline hid_t hdf5_file_real_type() noexcept {
 #endif // !USE_HDF4 && !ENZO_NO_HDF5
 
 // --- Precision-Preserving Math Helpers ---
+#ifdef __CUDACC__
+#define ENZO_HOST_DEVICE __host__ __device__
+#else
+#define ENZO_HOST_DEVICE
+#endif
+
 template <typename A, typename B>
-constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, B> {
+ENZO_HOST_DEVICE constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return static_cast<C>(a) < static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
 }
 
 template <typename A, typename B>
-constexpr auto max(A a, B b) noexcept -> std::common_type_t<A, B> {
+ENZO_HOST_DEVICE constexpr auto max(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return static_cast<C>(a) > static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
 }
 
 template <typename T>
-constexpr int sign(T a) noexcept {
+ENZO_HOST_DEVICE constexpr int sign(T a) noexcept {
   return (a > T(0)) ? 1 : -1;
 }
 
 template <typename IntT = Int, typename RealT>
-constexpr IntT nint(RealT a) noexcept {
+ENZO_HOST_DEVICE constexpr IntT nint(RealT a) noexcept {
   return static_cast<IntT>(a + RealT(0.5) * static_cast<RealT>(sign(a)));
 }
+
+#undef ENZO_HOST_DEVICE
 
 template <typename T>
 inline T abs(T x) noexcept {

@@ -31,16 +31,16 @@
  
  
  
-int grid::ComputeGammaField(Real *GammaField)
+Eint grid::ComputeGammaField(Real *GammaField)
 {
  
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
  
   /* Compute the size of the fields. */
  
-  int i, size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint i, size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   if (MultiSpecies < 2)

@@ -21,9 +21,9 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::UpdateElectronDensity(void)
+Eint grid::UpdateElectronDensity(void)
 {
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -35,8 +35,8 @@ int grid::UpdateElectronDensity(void)
   if (MultiSpecies == 0)
     return SUCCESS;
 
-  int i, dim, size;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint i, dim, size;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
 
   this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 

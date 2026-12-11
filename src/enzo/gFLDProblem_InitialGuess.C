@@ -34,7 +34,7 @@
  
  
 
-int gFLDProblem::InitialGuess(EnzoVector *uvec)
+Eint gFLDProblem::InitialGuess(EnzoVector *uvec)
 {
   // set some pointers
 

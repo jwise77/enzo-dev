@@ -30,17 +30,17 @@
 
 
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
 	     Real *TemperatureUnits, Real *TimeUnits, 
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, 
+Eint grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, 
 					   Real EgConstant, 
-					   int RadStreamDim,
-					   int RadStreamDir,
-					   int local)
+					   Eint RadStreamDim,
+					   Eint RadStreamDir,
+					   Eint local)
 {
 
 #ifdef TRANSFER
@@ -48,7 +48,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant,
 //     fprintf(stdout,"Entering grid::RadHydroStreamTestInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -57,7 +57,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant,
     return SUCCESS;
 
   // create necessary baryon fields
-  int RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum;
+  Eint RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum;
   NumberOfBaryonFields = 0;
   FieldType[RhoNum = NumberOfBaryonFields++] = Density;
   FieldType[TENum = NumberOfBaryonFields++]  = TotalEnergy;
@@ -92,8 +92,8 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant,
   }
 
   // compute size of fields
-  int size = 1;
-  for (int dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
+  Eint size = 1;
+  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
  
   // allocate fields
   if (NewData == TRUE) {
@@ -105,7 +105,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant,
  
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
-    int i, j, k;
+    Eint i, j, k;
     Real StBz = 5.6704e-5;
     Real IEConstant = 1.0/(Gamma-1.0)/DEFAULT_MU*sqrt(sqrt((0.25*clight*EgConstant/StBz)));
     Real TEConstant = IEConstant;
@@ -144,7 +144,7 @@ int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant,
     }
 
     // adjust Radiation Energy Density BC at streaming input edge
-    int idx;
+    Eint idx;
     if (RadStreamDim == 0) {
       if (RadStreamDir == 0) {
 	if (GridLeftEdge[0] == DomainLeftEdge[0]) {

@@ -36,7 +36,7 @@
 #include "LevelHierarchy.h"
  
  
-int DeleteSUBlingList( int NumberOfGrids,
+Eint DeleteSUBlingList( Eint NumberOfGrids,
 		      LevelHierarchyEntry **SUBlingList)
 {
 
@@ -45,7 +45,7 @@ int DeleteSUBlingList( int NumberOfGrids,
   LevelHierarchyEntry *LastEntry, *NextEntry;
  
   /* Add all the SUBgrids to the list */
-  for (int grid = 0; grid < NumberOfGrids; grid++){
+  for (Eint grid = 0; grid < NumberOfGrids; grid++){
     LastEntry = SUBlingList[grid];
     while( LastEntry ){
       NextEntry = LastEntry->NextGridThisLevel;

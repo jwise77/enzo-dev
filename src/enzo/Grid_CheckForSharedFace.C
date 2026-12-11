@@ -36,14 +36,14 @@
 #include "Grid.h"
  
  
-int grid::CheckForSharedFace(grid *OtherGrid,
+Eint grid::CheckForSharedFace(grid *OtherGrid,
 			  boundary_type LeftFaceBoundaryCondition[],
 			  boundary_type RightFaceBoundaryCondition[])
 {
  
   /* declarations */
  
-  int i, j, k, dim;
+  Eint i, j, k, dim;
   FLOAT EdgeOffset[MAX_DIMENSION] = {0,0,0};
  
   /* Check all 26 neighbours. */
@@ -66,8 +66,8 @@ int grid::CheckForSharedFace(grid *OtherGrid,
      (Here we use EdgeOffset to tell Grid_CopyZonesFromGrid that we have
      moved the base location of the grid). */
  
-  int kdim = (GridRank > 2) ? 1 : 0;
-  int jdim = (GridRank > 1) ? 1 : 0;
+  Eint kdim = (GridRank > 2) ? 1 : 0;
+  Eint jdim = (GridRank > 1) ? 1 : 0;
  
 
   FLOAT Lx = 0.0, Ly = 0.0, ShearingOffset = 0.0;
@@ -196,13 +196,13 @@ int grid::CheckForSharedFace(grid *OtherGrid,
  
 }
  
-int grid::CheckForSharedFaceHelper(grid *OtherGrid,
+Eint grid::CheckForSharedFaceHelper(grid *OtherGrid,
 					FLOAT EdgeOffset[MAX_DIMENSION])
 {
   /* declarations */
  
  
-  int dim, dim2;
+  Eint dim, dim2;
   FLOAT CellEpsilon[MAX_DIMENSION];
  
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
@@ -210,13 +210,13 @@ int grid::CheckForSharedFaceHelper(grid *OtherGrid,
   /* Do a quick check to see if there is any overlap. */
  
   for (dim = 0; dim < GridRank; dim++) {
-    CellEpsilon[dim] = min( 0.5*CellWidth[dim][0],
+    CellEpsilon[dim] = enzo::min( 0.5*CellWidth[dim][0],
 			    0.5*OtherGrid->CellWidth[dim][0] );
-    Left[dim] = max(
+    Left[dim] = enzo::max(
 		    GridLeftEdge[dim] + EdgeOffset[dim],
 		    OtherGrid->GridLeftEdge[dim]);
  
-    Right[dim] = min(
+    Right[dim] = enzo::min(
 		     GridRightEdge[dim] + EdgeOffset[dim],
 		     OtherGrid->GridRightEdge[dim]);
  

@@ -27,12 +27,12 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
 //Use Unsplit Temperature Jump Identification
-int grid::FindShocks()
+Eint grid::FindShocks()
 {
   /* Return if this doesn't concern us. */
  
@@ -48,28 +48,28 @@ int grid::FindShocks()
   Real inv2dx = 1./(2.*CellWidth[0][0]);
   Real inv2dx2 = invdx*invdx;
 
-  int is=GridStartIndex[0];
-  int js=GridStartIndex[1];
-  int ks=GridStartIndex[2];
-  int ie=GridEndIndex[0];
-  int je=GridEndIndex[1];
-  int ke=GridEndIndex[2];
+  Eint is=GridStartIndex[0];
+  Eint js=GridStartIndex[1];
+  Eint ks=GridStartIndex[2];
+  Eint ie=GridEndIndex[0];
+  Eint je=GridEndIndex[1];
+  Eint ke=GridEndIndex[2];
 
-  int i, j, k, index,
+  Eint i, j, k, index,
     tempi = 0, posti = 0, prei = 0;
   Real preT, postT, tempjumpmag,
     gradtx, gradty, gradtz,
     maxdiv, temprat, tempmach;
   Real num;
 
-  int DensNum, TENum, GENum, 
+  Eint DensNum, TENum, GENum, 
     Vel1Num, Vel2Num, Vel3Num;
 
-  int MachNum, PSTempNum, PSDenNum;
+  Eint MachNum, PSTempNum, PSDenNum;
 
   /* Compute size (in floats) of the current grid. */
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
   
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -126,10 +126,10 @@ int grid::FindShocks()
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
   //Do this for all cells except last ghost zone.
-  int kstart = 1;
-  int kend = GridDimension[2]-1;
-  int jstart = 1;
-  int jend = GridDimension[1]-1;
+  Eint kstart = 1;
+  Eint kend = GridDimension[2]-1;
+  Eint jstart = 1;
+  Eint jend = GridDimension[1]-1;
   if(GridRank < 3){
     kstart=0;
     kend=1;
@@ -146,18 +146,18 @@ int grid::FindShocks()
 	index = i + GridDimension[0]*(j + GridDimension[1]*k);
 	
 	tempgrad_dot_entropygrad[index] = inv2dx2*
-	  ((max(ShockTemperatureFloor,temperature[index+1])-max(ShockTemperatureFloor,temperature[index-1]))*
+	  ((enzo::max(ShockTemperatureFloor,temperature[index+1])-enzo::max(ShockTemperatureFloor,temperature[index-1]))*
 	   (entropy[index+1]-entropy[index-1]));
 	if (GridRank > 1)
 	  tempgrad_dot_entropygrad[index] += inv2dx2*
-	    ((max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
-	      max(ShockTemperatureFloor,temperature[index-GridDimension[0]]))*
+	    ((enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
+	      enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]]))*
 	    (entropy[index+GridDimension[0]]-
 	     entropy[index-GridDimension[0]]));
 	if (GridRank > 2)
 	  tempgrad_dot_entropygrad[index] += inv2dx2*
-	    ((max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
-	      max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]))*
+	    ((enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
+	      enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]))*
 	     (entropy[index+GridDimension[0]*GridDimension[1]]-
 	      entropy[index-GridDimension[0]*GridDimension[1]]));
 	
@@ -220,34 +220,34 @@ int grid::FindShocks()
 	postT = temperature[index];	
 
 	tempjumpmag = 
-	  (max(ShockTemperatureFloor,temperature[index+1])-max(ShockTemperatureFloor,temperature[index-1]))*
-	  (max(ShockTemperatureFloor,temperature[index+1])-max(ShockTemperatureFloor,temperature[index-1]));
+	  (enzo::max(ShockTemperatureFloor,temperature[index+1])-enzo::max(ShockTemperatureFloor,temperature[index-1]))*
+	  (enzo::max(ShockTemperatureFloor,temperature[index+1])-enzo::max(ShockTemperatureFloor,temperature[index-1]));
 	if (GridRank > 1)
 	  tempjumpmag += 
-	    (max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
-	     max(ShockTemperatureFloor,temperature[index-GridDimension[0]]))*
-	    (max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
-	     max(ShockTemperatureFloor,temperature[index-GridDimension[0]]));
+	    (enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
+	     enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]]))*
+	    (enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
+	     enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]]));
 	if (GridRank > 2)
 	  tempjumpmag += 
-	    (max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
-	     max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]))*
-	    (max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
-	     max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]));
+	    (enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
+	     enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]))*
+	    (enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
+	     enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]));
 
 	tempjumpmag = sqrt(tempjumpmag);
 
 	gradtx = 
-	  (max(ShockTemperatureFloor,temperature[index+1])-max(ShockTemperatureFloor,temperature[index-1]))/
+	  (enzo::max(ShockTemperatureFloor,temperature[index+1])-enzo::max(ShockTemperatureFloor,temperature[index-1]))/
 	  tempjumpmag;
 	if (GridRank > 1)
 	  gradty = 
-	    (max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
-	     max(ShockTemperatureFloor,temperature[index-GridDimension[0]]))/tempjumpmag;
+	    (enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
+	     enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]]))/tempjumpmag;
 	if (GridRank > 2)
 	  gradtz = 
-	    (max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
-	     max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]))/
+	    (enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
+	     enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]))/
 	    tempjumpmag;
 
 	
@@ -257,22 +257,22 @@ int grid::FindShocks()
 	while(true){
 	  //Find next post-cell along temperature gradient
 	  //Make sure you are still in the grid
-	  if( ((i+(int)(num*gradtx)) > (GridDimension[0]-1)) ||
-	      ((i+(int)(num*gradtx)) < 0) )
+	  if( ((i+(Eint)(num*gradtx)) > (GridDimension[0]-1)) ||
+	      ((i+(Eint)(num*gradtx)) < 0) )
 	    break;
-	  posti = index + (int)(num*gradtx);
+	  posti = index + (Eint)(num*gradtx);
 	  
 	  if (GridRank > 1){
-	    if( ((j+(int)(num*gradty)) > (GridDimension[1]-1)) ||
-		((j+(int)(num*gradty)) < 0) )
+	    if( ((j+(Eint)(num*gradty)) > (GridDimension[1]-1)) ||
+		((j+(Eint)(num*gradty)) < 0) )
 	      break;
-	    posti += ((int)(num*gradty))*GridDimension[0];
+	    posti += ((Eint)(num*gradty))*GridDimension[0];
 	  }
 	  if (GridRank > 2){
-	    if( ((k+(int)(num*gradtz)) > (GridDimension[2]-1))  ||
-		((k+(int)(num*gradtz)) < 0) )
+	    if( ((k+(Eint)(num*gradtz)) > (GridDimension[2]-1))  ||
+		((k+(Eint)(num*gradtz)) < 0) )
 	      break;
-	    posti += ((int)(num*gradtz))*GridDimension[0]*GridDimension[1];
+	    posti += ((Eint)(num*gradtz))*GridDimension[0]*GridDimension[1];
 	  }
 
 	  //If we haven't gone anywhere, increment num.
@@ -322,22 +322,22 @@ int grid::FindShocks()
 	while(true){
 	  //Find next pre-cell along max(ShockTemperatureFloor,temperature gradient
 	  //Make sure you are still in the grid
-	  if( ((i-(int)(num*gradtx)) > (GridDimension[0]-1)) ||
-	      ((i-(int)(num*gradtx)) < 0) )
+	  if( ((i-(Eint)(num*gradtx)) > (GridDimension[0]-1)) ||
+	      ((i-(Eint)(num*gradtx)) < 0) )
  	    break;
-	  prei = index - (int)(num*gradtx);
+	  prei = index - (Eint)(num*gradtx);
 	  
 	  if (GridRank > 1){
-	    if( ((j-(int)(num*gradty)) > (GridDimension[1]-1)) ||
-		((j-(int)(num*gradty)) < 0) )
+	    if( ((j-(Eint)(num*gradty)) > (GridDimension[1]-1)) ||
+		((j-(Eint)(num*gradty)) < 0) )
 	      break;
-	    prei -= ((int)(num*gradty))*GridDimension[0];
+	    prei -= ((Eint)(num*gradty))*GridDimension[0];
 	  }
 	  if (GridRank > 2){
-	    if( ((k-(int)(num*gradtz)) > (GridDimension[2]-1))  ||
-		((k-(int)(num*gradtz)) < 0) )
+	    if( ((k-(Eint)(num*gradtz)) > (GridDimension[2]-1))  ||
+		((k-(Eint)(num*gradtz)) < 0) )
 	      break;
-	    prei -= ((int)(num*gradtz))*GridDimension[0]*GridDimension[1];
+	    prei -= ((Eint)(num*gradtz))*GridDimension[0]*GridDimension[1];
 	  }
 
 	  //If we haven't gone anywhere, increment num.
@@ -379,7 +379,7 @@ int grid::FindShocks()
 	if(num == -1)
 	  continue;
 
-	temprat = max(ShockTemperatureFloor,postT)/(max(ShockTemperatureFloor,preT));
+	temprat = enzo::max(ShockTemperatureFloor,postT)/(enzo::max(ShockTemperatureFloor,preT));
 	//temprat = max(postT,ShockTemperatureFloor)/(max(preT,ShockTemperatureFloor));
 	
 	if(temprat < 1.0)
@@ -398,7 +398,7 @@ int grid::FindShocks()
 	mach[index] = tempmach;
 
 	if(StorePreShockFields){
-	  pstemp[index] = max(temperature[prei],ShockTemperatureFloor);
+	  pstemp[index] = enzo::max(temperature[prei],ShockTemperatureFloor);
 	  psden[index] = density[prei];
 	}
       }
@@ -416,7 +416,7 @@ int grid::FindShocks()
 }
 
 //Use Unsplit Velocity Jump Identification
-int grid::FindVelShocks()
+Eint grid::FindVelShocks()
 {
   /* Return if this doesn't concern us. */
  
@@ -430,26 +430,26 @@ int grid::FindVelShocks()
 
   Real inv2dx = 1./(2.*CellWidth[0][0]);
 
-  int is=GridStartIndex[0];
-  int js=GridStartIndex[1];
-  int ks=GridStartIndex[2];
-  int ie=GridEndIndex[0];
-  int je=GridEndIndex[1];
-  int ke=GridEndIndex[2];
+  Eint is=GridStartIndex[0];
+  Eint js=GridStartIndex[1];
+  Eint ks=GridStartIndex[2];
+  Eint ie=GridEndIndex[0];
+  Eint je=GridEndIndex[1];
+  Eint ke=GridEndIndex[2];
 
-  int i, j, k, index,
+  Eint i, j, k, index,
     tempi = 0, posti = 0, prei = 0;
   Real Csound, centervelx, centervely, centervelz, veljumpmag, v1jump, v2jump, v3jump, gradvx, gradvy, gradvz, maxdiv, thisjump, oldjump, velmach;
   Real num;
 
-  int DensNum, TENum, GENum, 
+  Eint DensNum, TENum, GENum, 
     Vel1Num, Vel2Num, Vel3Num;
 
-  int MachNum, PSTempNum, PSDenNum;
+  Eint MachNum, PSTempNum, PSDenNum;
 
   /* Compute size (in floats) of the current grid. */
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
   
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -512,10 +512,10 @@ int grid::FindVelShocks()
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
   //Do this for all cells except last ghost zone.
-  int kstart = 1;
-  int kend = GridDimension[2]-1;
-  int jstart = 1;
-  int jend = GridDimension[1]-1;
+  Eint kstart = 1;
+  Eint kend = GridDimension[2]-1;
+  Eint jstart = 1;
+  Eint jend = GridDimension[1]-1;
   if(GridRank < 3){
     kstart=0;
     kend=1;
@@ -639,22 +639,22 @@ int grid::FindVelShocks()
 	while(true){
 	  //Find next post-cell along velocity gradient
 	  //Make sure you are still in the grid
-	  if( ((i+(int)(num*gradvx)) > (GridDimension[0]-1)) ||
-	      ((i+(int)(num*gradvx)) < 0) )
+	  if( ((i+(Eint)(num*gradvx)) > (GridDimension[0]-1)) ||
+	      ((i+(Eint)(num*gradvx)) < 0) )
 	    break;
-	  posti = index + (int)(num*gradvx);
+	  posti = index + (Eint)(num*gradvx);
 	  
 	  if (GridRank > 1){
-	    if( ((j+(int)(num*gradvy)) > (GridDimension[1]-1)) ||
-		((j+(int)(num*gradvy)) < 0) )
+	    if( ((j+(Eint)(num*gradvy)) > (GridDimension[1]-1)) ||
+		((j+(Eint)(num*gradvy)) < 0) )
 	      break;
-	    posti += ((int)(num*gradvy))*GridDimension[0];
+	    posti += ((Eint)(num*gradvy))*GridDimension[0];
 	  }
 	  if (GridRank > 2){
-	    if( ((k+(int)(num*gradvz)) > (GridDimension[2]-1))  ||
-		((k+(int)(num*gradvz)) < 0) )
+	    if( ((k+(Eint)(num*gradvz)) > (GridDimension[2]-1))  ||
+		((k+(Eint)(num*gradvz)) < 0) )
 	      break;
-	    posti += ((int)(num*gradvz))*GridDimension[0]*GridDimension[1];
+	    posti += ((Eint)(num*gradvz))*GridDimension[0]*GridDimension[1];
 	  }
 
 	  //If we haven't gone anywhere, increment num.
@@ -723,22 +723,22 @@ int grid::FindVelShocks()
 	while(true){
 	  //Find next pre-cell along max(ShockTemperatureFloor,temperature gradient
 	  //Make sure you are still in the grid
-	  if( ((i-(int)(num*gradvx)) > (GridDimension[0]-1)) ||
-	      ((i-(int)(num*gradvx)) < 0) )
+	  if( ((i-(Eint)(num*gradvx)) > (GridDimension[0]-1)) ||
+	      ((i-(Eint)(num*gradvx)) < 0) )
  	    break;
-	  prei = index - (int)(num*gradvx);
+	  prei = index - (Eint)(num*gradvx);
 	  
 	  if (GridRank > 1){
-	    if( ((j-(int)(num*gradvy)) > (GridDimension[1]-1)) ||
-		((j-(int)(num*gradvy)) < 0) )
+	    if( ((j-(Eint)(num*gradvy)) > (GridDimension[1]-1)) ||
+		((j-(Eint)(num*gradvy)) < 0) )
 	      break;
-	    prei -= ((int)(num*gradvy))*GridDimension[0];
+	    prei -= ((Eint)(num*gradvy))*GridDimension[0];
 	  }
 	  if (GridRank > 2){
-	    if( ((k-(int)(num*gradvz)) > (GridDimension[2]-1))  ||
-		((k-(int)(num*gradvz)) < 0) )
+	    if( ((k-(Eint)(num*gradvz)) > (GridDimension[2]-1))  ||
+		((k-(Eint)(num*gradvz)) < 0) )
 	      break;
-	    prei -= ((int)(num*gradvz))*GridDimension[0]*GridDimension[1];
+	    prei -= ((Eint)(num*gradvz))*GridDimension[0]*GridDimension[1];
 	  }
 
 	  //If we haven't gone anywhere, increment num.
@@ -799,7 +799,7 @@ int grid::FindVelShocks()
 	//temprat = max(ShockTemperatureFloor,postV)/(max(ShockTemperatureFloor,preV));
 	//temprat = max(postV,ShockTemperatureFloor)/(max(preV,ShockTemperatureFloor));
 	
- 	if(max(temperature[posti],ShockTemperatureFloor) <= max(temperature[prei],ShockTemperatureFloor))
+ 	if(enzo::max(temperature[posti],ShockTemperatureFloor) <= enzo::max(temperature[prei],ShockTemperatureFloor))
  	  continue;
 
  	if(density[posti] <= density[prei])
@@ -834,7 +834,7 @@ int grid::FindVelShocks()
 	mach[index] = velmach; 
 
 	if(StorePreShockFields){
-	  pstemp[index] = max(temperature[prei],ShockTemperatureFloor);
+	  pstemp[index] = enzo::max(temperature[prei],ShockTemperatureFloor);
 	  psden[index] = density[prei];
 	}
       }
@@ -852,7 +852,7 @@ int grid::FindVelShocks()
 }
 
 //Use Split Velocity Jump Identification
-int grid::FindVelSplitShocks()
+Eint grid::FindVelSplitShocks()
 {
   /* Return if this doesn't concern us. */
  
@@ -866,25 +866,25 @@ int grid::FindVelSplitShocks()
 
   Real inv2dx = 1./(2.*CellWidth[0][0]);
 
-  int is=GridStartIndex[0];
-  int js=GridStartIndex[1];
-  int ks=GridStartIndex[2];
-  int ie=GridEndIndex[0];
-  int je=GridEndIndex[1];
-  int ke=GridEndIndex[2];
+  Eint is=GridStartIndex[0];
+  Eint js=GridStartIndex[1];
+  Eint ks=GridStartIndex[2];
+  Eint ie=GridEndIndex[0];
+  Eint je=GridEndIndex[1];
+  Eint ke=GridEndIndex[2];
 
-  int i, j, k, index,
+  Eint i, j, k, index,
     prei;
   Real v1jump, v2jump, v3jump, Csound;
 
-  int DensNum, TENum, GENum, 
+  Eint DensNum, TENum, GENum, 
     Vel1Num, Vel2Num, Vel3Num;
 
-  int MachNum, PSTempNum, PSDenNum;
+  Eint MachNum, PSTempNum, PSDenNum;
 
   /* Compute size (in floats) of the current grid. */
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
   
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -946,10 +946,10 @@ int grid::FindVelSplitShocks()
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
   //Do this for all cells except last ghost zone.
-  int kstart = 1;
-  int kend = GridDimension[2]-1;
-  int jstart = 1;
-  int jend = GridDimension[1]-1;
+  Eint kstart = 1;
+  Eint kend = GridDimension[2]-1;
+  Eint jstart = 1;
+  Eint jend = GridDimension[1]-1;
   if(GridRank < 3){
     kstart=0;
     kend=1;
@@ -1066,7 +1066,7 @@ int grid::FindVelSplitShocks()
 	}	
 
 	if(StorePreShockFields){
-	  pstemp[index] = max(temperature[prei],ShockTemperatureFloor);
+	  pstemp[index] = enzo::max(temperature[prei],ShockTemperatureFloor);
 	  psden[index] = density[prei];
 	}	
 	
@@ -1085,7 +1085,7 @@ int grid::FindVelSplitShocks()
 }
 
 //Use Split Temperature Jump Identification
-int grid::FindTempSplitShocks()
+Eint grid::FindTempSplitShocks()
 {
   /* Return if this doesn't concern us. */
  
@@ -1101,30 +1101,30 @@ int grid::FindTempSplitShocks()
   Real inv2dx = 1./(2.*CellWidth[0][0]);
   Real inv2dx2 = invdx*invdx;
 
-  int is=GridStartIndex[0];
-  int js=GridStartIndex[1];
-  int ks=GridStartIndex[2];
-  int ie=GridEndIndex[0];
-  int je=GridEndIndex[1];
-  int ke=GridEndIndex[2];
+  Eint is=GridStartIndex[0];
+  Eint js=GridStartIndex[1];
+  Eint ks=GridStartIndex[2];
+  Eint ie=GridEndIndex[0];
+  Eint je=GridEndIndex[1];
+  Eint ke=GridEndIndex[2];
 
-  int i, j, k, index,posti, prei;
+  Eint i, j, k, index,posti, prei;
   Real maxdiv;
 
   //Specific for Split Temperature:
   Real tempden, temptemp, mach1,
     postT, preT,
     temprat;
-  int centerfound;
+  Eint centerfound;
 
-  int DensNum, TENum, GENum, 
+  Eint DensNum, TENum, GENum, 
     Vel1Num, Vel2Num, Vel3Num;
 
-  int MachNum, PSTempNum, PSDenNum;
+  Eint MachNum, PSTempNum, PSDenNum;
 
   /* Compute size (in floats) of the current grid. */
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
   
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
@@ -1183,10 +1183,10 @@ int grid::FindTempSplitShocks()
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
   //Do this for all cells except last ghost zone.
-  int kstart = 1;
-  int kend = GridDimension[2]-1;
-  int jstart = 1;
-  int jend = GridDimension[1]-1;
+  Eint kstart = 1;
+  Eint kend = GridDimension[2]-1;
+  Eint jstart = 1;
+  Eint jend = GridDimension[1]-1;
   if(GridRank < 3){
     kstart=0;
     kend=1;
@@ -1203,18 +1203,18 @@ int grid::FindTempSplitShocks()
 	index = i + GridDimension[0]*(j + GridDimension[1]*k);
 
 	tempgrad_dot_entropygrad[index] = inv2dx2*
-	  ((max(ShockTemperatureFloor,temperature[index+1])-max(ShockTemperatureFloor,temperature[index-1]))*
+	  ((enzo::max(ShockTemperatureFloor,temperature[index+1])-enzo::max(ShockTemperatureFloor,temperature[index-1]))*
 	   (entropy[index+1]-entropy[index-1]));
 	if (GridRank > 1)
 	  tempgrad_dot_entropygrad[index] += inv2dx2*
-	    ((max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
-	      max(ShockTemperatureFloor,temperature[index-GridDimension[0]]))*
+	    ((enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]])-
+	      enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]]))*
 	     (entropy[index+GridDimension[0]]-
 	      entropy[index-GridDimension[0]]));
 	if (GridRank > 2)
 	  tempgrad_dot_entropygrad[index] += inv2dx2*
-	    ((max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
-	      max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]))*
+	    ((enzo::max(ShockTemperatureFloor,temperature[index+GridDimension[0]*GridDimension[1]])-
+	      enzo::max(ShockTemperatureFloor,temperature[index-GridDimension[0]*GridDimension[1]]))*
 	     (entropy[index+GridDimension[0]*GridDimension[1]]-
 	      entropy[index-GridDimension[0]*GridDimension[1]]));
 	
@@ -1334,7 +1334,7 @@ int grid::FindTempSplitShocks()
 	if(centerfound !=1 && 
 	   density[posti]>density[prei] &&
 	   temperature[posti]>temperature[prei]){
-	  temprat = max(postT,ShockTemperatureFloor)/(max(preT,ShockTemperatureFloor));
+	  temprat = enzo::max(postT,ShockTemperatureFloor)/(enzo::max(preT,ShockTemperatureFloor));
 	  
 	  mach[index] = 
 	    sqrt(( 8.0*temprat - 7.0e0 + 
@@ -1410,7 +1410,7 @@ int grid::FindTempSplitShocks()
 	  if(centerfound !=1 && 
 	   density[posti]>density[prei] &&
 	   temperature[posti]>temperature[prei]){
-	    temprat = max(postT,ShockTemperatureFloor)/(max(preT,ShockTemperatureFloor));
+	    temprat = enzo::max(postT,ShockTemperatureFloor)/(enzo::max(preT,ShockTemperatureFloor));
 	  
 	    mach1 = 
 	      sqrt(( 8.0*temprat - 7.0e0 + 
@@ -1487,7 +1487,7 @@ int grid::FindTempSplitShocks()
 	  if(centerfound !=1 && 
 	   density[posti]>density[prei] &&
 	   temperature[posti]>temperature[prei]){
-	    temprat = max(postT,ShockTemperatureFloor)/(max(preT,ShockTemperatureFloor));
+	    temprat = enzo::max(postT,ShockTemperatureFloor)/(enzo::max(preT,ShockTemperatureFloor));
 	  
 	    mach1 = 
 	      sqrt(( 8.0*temprat - 7.0e0 + 
@@ -1498,7 +1498,7 @@ int grid::FindTempSplitShocks()
 	  }
 	}  // GridRank > 2
 	if(StorePreShockFields){
-	  pstemp[index] = max(temperature[prei],ShockTemperatureFloor);
+	  pstemp[index] = enzo::max(temperature[prei],ShockTemperatureFloor);
 	  psden[index] = density[prei];
 	}
       } // for i

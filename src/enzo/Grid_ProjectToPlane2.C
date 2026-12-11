@@ -28,27 +28,27 @@
 #include "phys_constants.h"
 
 extern "C" void FORTRAN_NAME(projplane)(
-          Real *grid1, Real *grid2, Real *flaggrid, int *iflag, 
-              int *ismooth,
-          int *gdim1, int *gdim2, int *gdim3, FLOAT *gcellsize,
-          Real *plane, int *pdim1, int *pdim2, FLOAT *pcellsize,
-          int *projdim, int *ifield, Real *weight,
+          Real *grid1, Real *grid2, Real *flaggrid, Eint *iflag, 
+              Eint *ismooth,
+          Eint *gdim1, Eint *gdim2, Eint *gdim3, FLOAT *gcellsize,
+          Real *plane, Eint *pdim1, Eint *pdim2, FLOAT *pcellsize,
+          Eint *projdim, Eint *ifield, Real *weight,
           FLOAT *gleft, FLOAT *gfarleft, FLOAT *gright, FLOAT *pleft, 
               FLOAT *pright,
-          int *npstart, int *npend, Real *fracleft, Real *fracright);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+          Eint *npstart, Eint *npend, Real *fracleft, Real *fracright);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 
-int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[], 
+Eint grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[], 
 			  FLOAT ProjectedFieldRightEdge[],
-			  int ProjectedFieldDims[], Real *ProjectedField[], 
-			  int ProjectionDimension, int ProjectionSmooth,
-			  int NumberOfProjectedFields, int level,
-			  int MetalLinesUseLookupTable, char *MetalLinesFilename)
+			  Eint ProjectedFieldDims[], Real *ProjectedField[], 
+			  Eint ProjectionDimension, Eint ProjectionSmooth,
+			  Eint NumberOfProjectedFields, Eint level,
+			  Eint MetalLinesUseLookupTable, char *MetalLinesFilename)
 {
   /* Return if the data is not on this processor. */
 
@@ -65,10 +65,10 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* Declarations */
 
-  const int MetalLumField = 17;
-  const int NumberOfMetalLines = 11;
-  const int NumberOfLuminosityFields = 18;
-  int i, n, dim, start, stop;
+  const Eint MetalLumField = 17;
+  const Eint NumberOfMetalLines = 11;
+  const Eint NumberOfLuminosityFields = 18;
+  Eint i, n, dim, start, stop;
   Real LeftCellFraction, RightCellFraction, ConversionFactor;
   Real *temp_field = NULL, *temperature = NULL;
   Real *spin_temp = NULL, *bright_temp = NULL, *all_luminosities = NULL;
@@ -78,7 +78,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* Check To see if grid overlaps the projected field. */
 
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     if (GridLeftEdge[dim] > ProjectedFieldRightEdge[dim] ||
 	GridRightEdge[dim] < ProjectedFieldLeftEdge[dim])
@@ -88,14 +88,14 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (NumberOfBaryonFields > 0)
     IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 			       Vel3Num, TENum);
 
   /* Find Multi-species fields. */
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
     DINum, DIINum, HDINum;
   if (NumberOfBaryonFields > 0 && MultiSpecies)
     IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
@@ -103,7 +103,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* Find metallicity field and set flag. */
 
-  int MetallicityField = FALSE, MetalNum;
+  Eint MetallicityField = FALSE, MetalNum;
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) 
       != -1)
     MetallicityField = TRUE;
@@ -112,7 +112,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* Find SN Colour field and set flag */
 
-  int SNColourField = FALSE, SNColourNum;
+  Eint SNColourField = FALSE, SNColourNum;
   if ((SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields)) 
       != -1)
     SNColourField = TRUE;
@@ -125,19 +125,19 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
   /* Find the start and stop indicies in the ProjectionDimension of this
      grid for the projected region. */
 
-  start = max(int((ProjectedFieldLeftEdge[ProjectionDimension] - 
+  start = enzo::max(Eint((ProjectedFieldLeftEdge[ProjectionDimension] - 
 	 	   GridLeftEdge[ProjectionDimension]) /
 	          CellWidth[ProjectionDimension][0]), 0);
-  stop  = min(int((ProjectedFieldRightEdge[ProjectionDimension] - 
+  stop  = enzo::min(Eint((ProjectedFieldRightEdge[ProjectionDimension] - 
 	           GridLeftEdge[ProjectionDimension]) /
 	          CellWidth[ProjectionDimension][0]),
 	      GridEndIndex[ProjectionDimension] - 
 	      GridStartIndex[ProjectionDimension]);
 
-  LeftCellFraction = min(1.0 - ((ProjectedFieldLeftEdge[ProjectionDimension] - 
+  LeftCellFraction = enzo::min(1.0 - ((ProjectedFieldLeftEdge[ProjectionDimension] - 
 				 GridLeftEdge[ProjectionDimension]) /
 				CellWidth[ProjectionDimension][0] - start), 1);
-  RightCellFraction = min((ProjectedFieldRightEdge[ProjectionDimension] - 
+  RightCellFraction = enzo::min((ProjectedFieldRightEdge[ProjectionDimension] - 
 			   GridLeftEdge[ProjectionDimension]) /
 			  CellWidth[ProjectionDimension][0] - stop, 1);
 
@@ -188,12 +188,12 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* Set some required numbers for the FORTRAN call. */
 
-  int One = 1;
+  Eint One = 1;
   FLOAT GridFarLeftEdge[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     GridFarLeftEdge[dim] = CellLeftEdge[dim][0];
-  int adim = (ProjectionDimension == 0) ? 1 : 0;
-  int bdim = (ProjectionDimension == 2) ? 1 : 2;
+  Eint adim = (ProjectionDimension == 0) ? 1 : 0;
+  Eint bdim = (ProjectionDimension == 2) ? 1 : 2;
 
   /* Compute the projected field cell size. */
 
@@ -243,7 +243,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* 2) Temperature weighted by rho^2. */
 
-  int ProjType;
+  Eint ProjType;
   if (NumberOfBaryonFields > 0) {
 
     first_field = temperature;
@@ -483,7 +483,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
 
   /* 10-27) Cooling luminosities */
 
-  int offset;
+  Eint offset;
 
   if (MultiSpecies) {
 
@@ -533,7 +533,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
       }
 
       nelec = dom * BaryonField[DeNum][i];
-      log_nelec = max(min(log10f(nelec), 9), 2);
+      log_nelec = enzo::max(enzo::min(log10f(nelec), 9), 2);
       log_nelec2 = log_nelec * log_nelec;
       log_temp = log10f(temperature[i]);
       log_temp2 = log_temp * log_temp;
@@ -579,7 +579,7 @@ int grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[],
     offset = MetalLumField*size;
     for (i = 0; i < size; i++) {
       temp_field[i] = all_luminosities[i+offset];
-      max_lum = max(max_lum, temp_field[i]);
+      max_lum = enzo::max(max_lum, temp_field[i]);
     }
 
     /* Scale the total metal line luminosity to individual lines from

@@ -25,18 +25,18 @@
  
 //----------------------------------------------------------------------
  
-int static warning_count = 0;
+Eint static warning_count = 0;
  
 //----------------------------------------------------------------------
  
-void c_error (const char *sourcefile, Eint32 linenumber)
+void c_error (const char *sourcefile, int linenumber)
 {
 #ifdef USE_MPI
 #endif
-  int error_code;
+  Eint error_code;
  
 #ifdef USE_MPI
-  MPI_Arg id;
+  int id;
   MPI_Comm_rank( MPI_COMM_WORLD, &id);
 #else
   Eint32 id = 0;
@@ -57,7 +57,7 @@ void c_error (const char *sourcefile, Eint32 linenumber)
  
 //----------------------------------------------------------------------
  
-void c_warning (const char *sourcefile, Eint32 linenumber)
+void c_warning (const char *sourcefile, int linenumber)
 {
 #ifdef USE_MPI
 #endif
@@ -65,7 +65,7 @@ void c_warning (const char *sourcefile, Eint32 linenumber)
   ++ warning_count;
  
 #ifdef USE_MPI
-  MPI_Arg id;
+  int id;
   MPI_Comm_rank( MPI_COMM_WORLD, &id);
 #else
   Eint32 id = 0;
@@ -78,7 +78,7 @@ void c_warning (const char *sourcefile, Eint32 linenumber)
 
 //----------------------------------------------------------------------
 extern "C" {
-  void FORTRAN_NAME(fc_error) (char *sourcefile, int *linenumber)
+  void FORTRAN_NAME(fc_error) (char *sourcefile, Eint *linenumber)
   {
     c_error (sourcefile, *linenumber);
   }
@@ -87,7 +87,7 @@ extern "C" {
 //----------------------------------------------------------------------
 
 extern "C" {
-  void FORTRAN_NAME(fc_warning) (char *sourcefile, int *linenumber)
+  void FORTRAN_NAME(fc_warning) (char *sourcefile, Eint *linenumber)
   {
     c_warning (sourcefile, *linenumber);
   }

@@ -29,8 +29,8 @@
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
 
-int grid::MoveSubgridActiveParticles(int NumberOfSubgrids, grid* ToGrids[],
-				     int AllLocal)
+Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid* ToGrids[],
+				     Eint AllLocal)
 {
 
   /* If there are no stars to move, we're done. */
@@ -38,11 +38,11 @@ int grid::MoveSubgridActiveParticles(int NumberOfSubgrids, grid* ToGrids[],
   if (NumberOfActiveParticles == 0 || NumberOfSubgrids == 0)
     return SUCCESS;
 
-  int i, dim, index;
+  Eint i, dim, index;
 
   /* Initialize. */
 
-  int *NumberToMove = new int[NumberOfSubgrids];
+  Eint *NumberToMove = new Eint[NumberOfSubgrids];
   for (i = 0; i < NumberOfSubgrids; i++)
     NumberToMove[i] = 0;
 
@@ -53,11 +53,11 @@ int grid::MoveSubgridActiveParticles(int NumberOfSubgrids, grid* ToGrids[],
     ENZO_FAIL("Subgrid field not present.\n");
   }
 
-  int *subgrid = new int[NumberOfActiveParticles];
+  Eint *subgrid = new Eint[NumberOfActiveParticles];
 
   /* Loop over particles and count the number in each subgrid. */
 
-  int i0 = 0, j0 = 0, k0 = 0;
+  Eint i0 = 0, j0 = 0, k0 = 0;
   ActiveParticleType *np;
 
   if (MyProcessorNumber == ProcessorNumber) {
@@ -65,18 +65,18 @@ int grid::MoveSubgridActiveParticles(int NumberOfSubgrids, grid* ToGrids[],
 
       /* Compute index of particle position. */
 
-      i0 = int((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / 
+      i0 = Eint((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / 
           CellWidth[0][0]);
       if (GridRank > 1)
-        j0 = int((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / 
+        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / 
             CellWidth[1][0]);
       if (GridRank > 2)
-        k0 = int((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / 
+        k0 = Eint((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / 
             CellWidth[2][0]);
 
-      i0 = max(min(GridEndIndex[0], i0), GridStartIndex[0]);
-      j0 = max(min(GridEndIndex[1], j0), GridStartIndex[1]);
-      k0 = max(min(GridEndIndex[2], k0), GridStartIndex[2]);
+      i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
+      j0 = enzo::max(enzo::min(GridEndIndex[1], j0), GridStartIndex[1]);
+      k0 = enzo::max(enzo::min(GridEndIndex[2], k0), GridStartIndex[2]);
 
       index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
 
@@ -129,7 +129,7 @@ int grid::MoveSubgridActiveParticles(int NumberOfSubgrids, grid* ToGrids[],
 
   /* Transfer stars to other processors (and clean up). */
 
-  int sg;
+  Eint sg;
   for (sg = 0; sg < NumberOfSubgrids; sg++)
     if ((MyProcessorNumber == ProcessorNumber ||
             MyProcessorNumber == ToGrids[sg]->ProcessorNumber) &&

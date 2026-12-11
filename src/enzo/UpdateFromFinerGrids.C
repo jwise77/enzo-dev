@@ -44,16 +44,16 @@
 
 /* function prototypes */
  
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 
 #define GRIDS_PER_LOOP 100000
  
  
-int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
-			 int NumberOfSubgrids[],
+Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrids,
+			 Eint NumberOfSubgrids[],
 			 fluxes **SubgridFluxesEstimate[],
 			 LevelHierarchyEntry* SUBlingList[],
 			 TopGridData *MetaData)
@@ -62,7 +62,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
 
   LCAPERF_START("UpdateFromFinerGrids");
  
-  int grid1, subgrid, StartGrid, EndGrid;
+  Eint grid1, subgrid, StartGrid, EndGrid;
   HierarchyEntry *NextGrid;
   LevelHierarchyEntry *NextSubgrid;
  
@@ -86,7 +86,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
   TIME_MSG("UpdateFromFinerGrids");
   LCAPERF_START("GetProjectedBoundaryFluxes");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-    EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+    EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* -------------- FIRST PASS ----------------- */
 
@@ -222,7 +222,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
   TIME_MSG("Projecting solution to parent");
   LCAPERF_START("ProjectSolutionToParentGrid");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-    EndGrid = min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+    EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* -------------- FIRST PASS ----------------- */
 

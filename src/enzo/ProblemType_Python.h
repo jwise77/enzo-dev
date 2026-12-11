@@ -34,7 +34,7 @@ class ProblemType_Python;
 class PythonGrid : private grid {
     friend class ProblemType_Python;
     public:
-        int Level;
+        Eint Level;
 };
 
 /* 
@@ -59,14 +59,14 @@ class ProblemType_Python : public EnzoProblemType
     ~ProblemType_Python();
     /*PyObject *problem_creator_wrapper;*/
 
-    virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr,
+    virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
             HierarchyEntry &TopGrid, TopGridData &MetaData);
 
-    void SetField(PythonGrid *grid, int FieldIndex, Real *data, int FieldType);
-    Real* GetField(PythonGrid *grid, int FieldIndex);
+    void SetField(PythonGrid *grid, Eint FieldIndex, Real *data, Eint FieldType);
+    Real* GetField(PythonGrid *grid, Eint FieldIndex);
 
     void GetGridInformation(PythonGrid *grid,
-        int ActiveDimensions[MAX_DIMENSION],
+        Eint ActiveDimensions[MAX_DIMENSION],
         FLOAT GridLeftEdge[MAX_DIMENSION],
         FLOAT GridRightEdge[MAX_DIMENSION]);
 

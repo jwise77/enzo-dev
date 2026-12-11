@@ -33,14 +33,14 @@
  
  
  
-int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, 
-				int DeleteAllFields, int MoveSubgridMarker)
+Eint grid::CommunicationMoveGrid(Eint ToProcessor, Eint MoveParticles, 
+				Eint DeleteAllFields, Eint MoveSubgridMarker)
 {
 
 #ifdef USE_MPI
-  int dim;
+  Eint dim;
 #endif
-  int Zero[] = {0, 0, 0};
+  Eint Zero[] = {0, 0, 0};
 
   //CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
  

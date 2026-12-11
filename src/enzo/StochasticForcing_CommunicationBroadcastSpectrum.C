@@ -23,7 +23,7 @@
 
 /* function prototypes */
 
-void my_exit(int status);
+void my_exit(Eint status);
 
 void StochasticForcing::CommunicationBroadcastSpectrum(void)
 {
@@ -34,8 +34,8 @@ void StochasticForcing::CommunicationBroadcastSpectrum(void)
 
   if (debug) enzo::print("Broadcasting spectrum, proc # {} \n", MyProcessorNumber);
 
-  int dim, m, n;
-  int TransferSize = 2*SpectralRank*NumNonZeroModes;
+  Eint dim, m, n;
+  Eint TransferSize = 2*SpectralRank*NumNonZeroModes;
   Real* buffer = NULL;
 
   buffer = new Real[TransferSize];
@@ -51,7 +51,7 @@ void StochasticForcing::CommunicationBroadcastSpectrum(void)
 #endif
 
   MPI_Datatype DataTypeFloat = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-  MPI_Arg stat;
+  int stat;
 
   stat = MPI_Bcast(buffer, TransferSize, DataTypeFloat, ROOT_PROCESSOR, MPI_COMM_WORLD);
     if( stat != MPI_SUCCESS ){my_exit(EXIT_FAILURE);}

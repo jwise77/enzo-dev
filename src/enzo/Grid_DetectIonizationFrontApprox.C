@@ -23,7 +23,7 @@
 #include "GridList.h"
 #include "Grid.h"
 
-int grid::DetectIonizationFrontApprox(Real TemperatureUnits)
+Eint grid::DetectIonizationFrontApprox(Real TemperatureUnits)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -32,12 +32,12 @@ int grid::DetectIonizationFrontApprox(Real TemperatureUnits)
   if (!this->RadiationPresent())
     return FALSE;
 
-  int i, j, k, n, index, ret, off[3];
+  Eint i, j, k, n, index, ret, off[3];
   //  float max_kph = 0, min_kph = 1e20;
   Real maxDT, dT;
   Real TOLERANCE = 5e3;  // if abs[dT(i+1) - dT(i)] > TOLERANCE, then we return TRUE
 
-  int eNum, kphHINum, gammaNum, kphHeINum, kphHeIINum, 
+  Eint eNum, kphHINum, gammaNum, kphHeINum, kphHeIINum, 
     kdissH2INum, kphHMNum, kdissH2IINum;
 
   if (DualEnergyFormalism)
@@ -68,7 +68,7 @@ int grid::DetectIonizationFrontApprox(Real TemperatureUnits)
 	if (BaryonField[kphHINum][index] > 0)
 	  for (n = 0; n < 3; n++) {
 	    dT = fabs(BaryonField[eNum][index+off[n]] - BaryonField[eNum][index]);
-	    maxDT = max(maxDT, dT);
+	    maxDT = enzo::max(maxDT, dT);
 	  } // ENDFOR n
       } // ENDFOR i
     } // ENDFOR j

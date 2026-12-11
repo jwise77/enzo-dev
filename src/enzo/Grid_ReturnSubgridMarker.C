@@ -21,10 +21,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::ReturnSubgridMarker(int &cindex, FLOAT x, FLOAT y, FLOAT z)
+Eint grid::ReturnSubgridMarker(Eint &cindex, FLOAT x, FLOAT y, FLOAT z)
 {
 
-  int gi, gj, gk;
+  Eint gi, gj, gk;
 
   cindex = 0;
 

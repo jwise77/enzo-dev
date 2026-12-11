@@ -21,26 +21,26 @@
 #include "Grid.h"
  
  
-int grid::CollectGridInformation(int &GridMemory, Real &GridVolume,
-				 int &CellsActive, Real &AxialRatio,
-				 int &CellsTotal, int &Particles)
+Eint grid::CollectGridInformation(Eint &GridMemory, Real &GridVolume,
+				 Eint &CellsActive, Real &AxialRatio,
+				 Eint &CellsTotal, Eint &Particles)
 {
  
   GridMemory    = NumberOfBaryonFields*sizeof(Real);
   GridVolume    = 1;
   CellsTotal    = 1;
   CellsActive = 1;
-  int MaxDim    = 1, MinDim = GridDimension[0];
+  Eint MaxDim    = 1, MinDim = GridDimension[0];
  
-  for (int dim = 0; dim < GridRank; dim++) {
-    int DimActive = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    Eint DimActive = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     GridMemory    *= GridDimension[dim];
     GridVolume    *= (GridRightEdge[dim]   - GridLeftEdge[dim]  )/
                      (DomainRightEdge[dim] - DomainLeftEdge[dim]);
     CellsActive *= DimActive;
     CellsTotal *= GridDimension[dim];
-    MaxDim = max(MaxDim, DimActive);
-    MinDim = min(MinDim, DimActive);
+    MaxDim = enzo::max(MaxDim, DimActive);
+    MinDim = enzo::min(MinDim, DimActive);
   }
 
   Particles = NumberOfParticles;

@@ -41,20 +41,20 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
+Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
 					 TopGridData *MetaData,
-					 int NumberOfGrids, 
-					 int TotalStarParticleCountPrevious[])
+					 Eint NumberOfGrids, 
+					 Eint TotalStarParticleCountPrevious[])
 {
 
   LCAPERF_START("UpdateStarParticleCount");
 
-  int grid, *TotalParticleCount = new int[NumberOfGrids],
-          *PartialParticleCount = new int[NumberOfGrids],
-        *TotalStarParticleCount = new int[NumberOfGrids],
-      *PartialStarParticleCount = new int[NumberOfGrids];
-  int *buffer = new int[2*NumberOfGrids];
-  int *rbuffer = new int[2*NumberOfGrids];
+  Eint grid, *TotalParticleCount = new Eint[NumberOfGrids],
+          *PartialParticleCount = new Eint[NumberOfGrids],
+        *TotalStarParticleCount = new Eint[NumberOfGrids],
+      *PartialStarParticleCount = new Eint[NumberOfGrids];
+  Eint *buffer = new Eint[2*NumberOfGrids];
+  Eint *rbuffer = new Eint[2*NumberOfGrids];
  
   /* Set ParticleCount to zero and record number of particles for grids
      on this processor. */
@@ -82,11 +82,11 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
-  MPI_Arg GridCount = NumberOfGrids;
+  int GridCount = NumberOfGrids;
    
-  int index;
+  Eint index;
   for (grid = 0, index = 0; grid < NumberOfGrids; index += 2, grid++) {
     buffer[index] = PartialParticleCount[grid];
     buffer[index+1] = PartialStarParticleCount[grid];
@@ -186,15 +186,15 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
    but it has assigned indices incorrectly */
 
 #ifdef UNUSED
-int CommunicationUpdateStarParticleCountOld(HierarchyEntry *Grids[],
+Eint CommunicationUpdateStarParticleCountOld(HierarchyEntry *Grids[],
 					    TopGridData *MetaData,
-					    int NumberOfGrids)
+					    Eint NumberOfGrids)
 {
  
-  int grid, *TotalParticleCount = new int[NumberOfGrids],
-          *PartialParticleCount = new int[NumberOfGrids],
-        *TotalStarParticleCount = new int[NumberOfGrids],
-      *PartialStarParticleCount = new int[NumberOfGrids];
+  Eint grid, *TotalParticleCount = new Eint[NumberOfGrids],
+          *PartialParticleCount = new Eint[NumberOfGrids],
+        *TotalStarParticleCount = new Eint[NumberOfGrids],
+      *PartialStarParticleCount = new Eint[NumberOfGrids];
  
   /* Set ParticleCount to zero and record number of particles for grids
      on this processor. */
@@ -222,9 +222,9 @@ int CommunicationUpdateStarParticleCountOld(HierarchyEntry *Grids[],
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
-  MPI_Arg GridCount = NumberOfGrids;
+  int GridCount = NumberOfGrids;
    
   MPI_Allreduce(PartialParticleCount, TotalParticleCount, GridCount,
 		DataTypeInt, MPI_SUM, MPI_COMM_WORLD);

@@ -28,11 +28,11 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-void Star::SetFeedbackFlag(int flag)
+void Star::SetFeedbackFlag(Eint flag)
 {
   this->FeedbackFlag = flag;
   return;
@@ -46,7 +46,7 @@ void Star::SetFeedbackFlag(Eint32 flag)
 }
 #endif
 
-int Star::SetFeedbackFlag(FLOAT Time)
+Eint Star::SetFeedbackFlag(FLOAT Time)
 {
 
   const Real TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
@@ -54,7 +54,7 @@ int Star::SetFeedbackFlag(FLOAT Time)
   const Real StarClusterSNeStart = 4.0;   // Myr after cluster is born
   const Real StarClusterSNeEnd = 20.0; // Myr (lifetime of a 8 SolarMass star)
 
-  int abs_type;
+  Eint abs_type;
   Real AgeInMyr;
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,

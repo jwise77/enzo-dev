@@ -29,7 +29,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
-void my_exit(int status);
+void my_exit(Eint status);
 
 
 extern "C" Eint64 FreeRealMem(char *name);
@@ -37,50 +37,50 @@ extern "C" Eint64 FreeRealMem(char *name);
 
 
 
-int AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], int Ntask)
+Eint AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], Eint Ntask)
 {
 
-  int i, j, k, l, m, n;
-  int err;
-  int node;
-  int gtemp;
-  int mnode;
+  Eint i, j, k, l, m, n;
+  Eint err;
+  Eint node;
+  Eint gtemp;
+  Eint mnode;
   double maxmem;
 
   Eint64 free;
 
   double *grid_size;
-  int *grid;
-  int *task_node;
-  int *task;
+  Eint *grid;
+  Eint *task_node;
+  Eint *task;
 
   double *freemem;
-  int *freecpu;
-  int *actual_node;
-  int *node_input;
+  Eint *freecpu;
+  Eint *actual_node;
+  Eint *node_input;
   Eint64 *free_input;
   Eint64 *actual_free;
-  int *tasks_per_node;
+  Eint *tasks_per_node;
   double *nodemem;
 
   char node_name[80];
 
   grid_size = new double[MAX_NUMBER_OF_TASKS];
-  grid = new int[MAX_NUMBER_OF_TASKS];
-  task_node = new int[MAX_NUMBER_OF_TASKS];
-  task = new int[MAX_NUMBER_OF_TASKS];
+  grid = new Eint[MAX_NUMBER_OF_TASKS];
+  task_node = new Eint[MAX_NUMBER_OF_TASKS];
+  task = new Eint[MAX_NUMBER_OF_TASKS];
 
   freemem = new double[MAX_NUMBER_OF_NODES];
-  freecpu = new int[MAX_NUMBER_OF_NODES];
-  actual_node = new int[MAX_NUMBER_OF_NODES];
-  node_input = new int[MAX_NUMBER_OF_NODES];
+  freecpu = new Eint[MAX_NUMBER_OF_NODES];
+  actual_node = new Eint[MAX_NUMBER_OF_NODES];
+  node_input = new Eint[MAX_NUMBER_OF_NODES];
   actual_free = new Eint64[MAX_NUMBER_OF_NODES];
   free_input = new Eint64[MAX_NUMBER_OF_NODES];
-  tasks_per_node = new int[MAX_NUMBER_OF_NODES];
+  tasks_per_node = new Eint[MAX_NUMBER_OF_NODES];
   nodemem = new double[MAX_NUMBER_OF_NODES];
 
-  int task_table[MAX_NUMBER_OF_NODES][MAX_TASKS_PER_NODE];
-  int task_counter[MAX_NUMBER_OF_NODES];
+  Eint task_table[MAX_NUMBER_OF_NODES][MAX_TASKS_PER_NODE];
+  Eint task_counter[MAX_NUMBER_OF_NODES];
 
 
   for ( i = 0; i < MAX_NUMBER_OF_TASKS; i++ ) {
@@ -106,11 +106,11 @@ int AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], int Ntask)
     }
   }
 
-  MPI_Arg nt;
-  MPI_Arg id;
-  MPI_Arg nn;
-  MPI_Arg lname;
-  MPI_Arg node_number;
+  int nt;
+  int id;
+  int nn;
+  int lname;
+  int node_number;
   MPI_Datatype DataTypeInt = (sizeof(Eint64) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
   err = MPI_Comm_size(MPI_COMM_WORLD, &nt);
@@ -144,8 +144,8 @@ int AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], int Ntask)
 
   nn = (nt-1)/MAX_TASKS_PER_NODE+1;
 
-  int nnx = nt / MAX_TASKS_PER_NODE;
-  int nnr = nt % MAX_TASKS_PER_NODE;
+  Eint nnx = nt / MAX_TASKS_PER_NODE;
+  Eint nnr = nt % MAX_TASKS_PER_NODE;
 
   nn = nnx;
   if (nnr != 0 ) nn = nnx + 1;
@@ -178,7 +178,7 @@ int AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], int Ntask)
     freecpu[n] = tasks_per_node[n];
     freemem[n] = ((double) actual_free[n])/1024.0;
 
-    for ( j = n*MAX_TASKS_PER_NODE; j < min((n+1)*MAX_TASKS_PER_NODE, nt); j++ ) {
+    for ( j = n*MAX_TASKS_PER_NODE; j < enzo::min((n+1)*MAX_TASKS_PER_NODE, nt); j++ ) {
       task_table[n][j-n*MAX_TASKS_PER_NODE] = j;
     }
   }
@@ -218,7 +218,7 @@ int AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], int Ntask)
 
 // Sort grid[] and grid_size[] to monotonically decreasing grid_size
 
-  int last1, save;
+  Eint last1, save;
   double dsave;
 
   for ( m = 1; m < nt; m++ ) {

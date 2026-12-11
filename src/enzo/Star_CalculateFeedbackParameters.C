@@ -25,8 +25,8 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int search_lower_bound(Real *arr, Real value, int low, int high, 
-		       int total);
+Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, 
+		       Eint total);
 
 void Star::CalculateFeedbackParameters(Real &Radius, 
 				       Real RootCellWidth,
@@ -64,7 +64,7 @@ void Star::CalculateFeedbackParameters(Real &Radius,
   double EjectaVolume = 0.0, SNEnergy = 0.0, HeliumCoreMass = 0.0, Delta_SF = 0.0, MetalMass = 0.0;
 
 
-  int bin;
+  Eint bin;
   Real mdot;
 
   SphereCheck = true;
@@ -77,7 +77,7 @@ void Star::CalculateFeedbackParameters(Real &Radius,
   switch (this->FeedbackFlag) {
   case SUPERNOVA:  // Single thermal bubble of SN feedback
     Radius = PopIIISupernovaRadius * pc_cm / LengthUnits;
-    Radius = max(Radius, 3.5*StarLevelCellWidth);
+    Radius = enzo::max(Radius, 3.5*StarLevelCellWidth);
     EjectaVolume = 4.0/3.0 * pi * pow(Radius*LengthUnits, 3);
     EjectaDensity = Mass * SolarMass / EjectaVolume / DensityUnits;
 
@@ -125,7 +125,7 @@ void Star::CalculateFeedbackParameters(Real &Radius,
 
   case STROEMGREN:
     Radius = BirthRadius * pc_cm / LengthUnits;
-    Radius = max(Radius, 1.5*StarLevelCellWidth);
+    Radius = enzo::max(Radius, 1.5*StarLevelCellWidth);
     EjectaDensity = WhalenDensity * mh / DensityUnits;
     EjectaThermalEnergy =
       WhalenTemperature / (TemperatureUnits * (Gamma-1.0) * 0.6);
@@ -174,7 +174,7 @@ void Star::CalculateFeedbackParameters(Real &Radius,
     
     /* Inject energy into a sphere */
     Radius = MBHFeedbackThermalRadius * pc_cm / LengthUnits;
-    Radius = max(Radius, 2*StarLevelCellWidth);
+    Radius = enzo::max(Radius, 2*StarLevelCellWidth);
 
     /* Only EjectaVolume is in physical units; all others are in code units. */
     EjectaVolume = 4.0/3.0 * PI * pow(Radius*LengthUnits, 3);  
@@ -222,7 +222,7 @@ void Star::CalculateFeedbackParameters(Real &Radius,
     
     /* Inject energy into a sphere */
     Radius = MBHFeedbackThermalRadius * pc_cm / LengthUnits;
-    Radius = max(Radius, 2*StarLevelCellWidth);
+    Radius = enzo::max(Radius, 2*StarLevelCellWidth);
 
     /* Release MBH-AGN thermal energy constantly. 
        Only EjectaVolume is in physical units; all others are in code units. */

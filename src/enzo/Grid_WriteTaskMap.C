@@ -24,11 +24,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // function prototypes
  
-int grid::WriteTaskMap(FILE *fptr, char *base_name, int grid_id)
+Eint grid::WriteTaskMap(FILE *fptr, char *base_name, Eint grid_id)
 {
  
 

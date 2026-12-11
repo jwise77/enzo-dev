@@ -27,32 +27,32 @@
 
 
 // function prototypes
-int GetUnits(Real *DensityUnits, Real *LengthUnits, 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
 	     Real *TemperatureUnits, Real *TimeUnits, 
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
-int grid::FSMultiSourceInitializeGrid(Real DensityConstant, 
+Eint grid::FSMultiSourceInitializeGrid(Real DensityConstant, 
 				      Real VxConstant, 
 				      Real VyConstant, 
 				      Real VzConstant, 
 				      Real TEConstant, 
 				      Real RadConstant, 
-				      int   local)
+				      Eint   local)
 {
 #ifdef TRANSFER
 //   if (debug)
 //     fprintf(stdout,"Entering grid::FSMultiSourceInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  int NewData = TRUE;
+  Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
 
   // create necessary baryon fields
-  int RhoNum, TENum, V0Num, V1Num, V2Num, RadNum;
+  Eint RhoNum, TENum, V0Num, V1Num, V2Num, RadNum;
   NumberOfBaryonFields = 0;
   FieldType[RhoNum = NumberOfBaryonFields++] = Density;
   FieldType[TENum = NumberOfBaryonFields++]  = TotalEnergy;
@@ -88,15 +88,15 @@ int grid::FSMultiSourceInitializeGrid(Real DensityConstant,
   if (NewData == TRUE) {
 
     // compute size of fields
-    int size = 1;
-    for (int dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
+    Eint size = 1;
+    for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
     
     // allocate the fields
     this->AllocateGrids();
     
     // set fluid density, total energy, [internal energy,] velocities, 
     // radiation energy, electron density, chemical species
-    int i;
+    Eint i;
     Real eUnits = VelocityUnits*VelocityUnits;
     Real rUnits = DensityUnits*eUnits;
     for (i=0; i<size; i++) {

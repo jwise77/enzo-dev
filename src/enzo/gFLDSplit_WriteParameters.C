@@ -21,7 +21,7 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
-int gFLDSplit::WriteParameters(FILE *fptr)
+Eint gFLDSplit::WriteParameters(FILE *fptr)
 {
 
 //   if (debug)  printf("Entering gFLDSplit::WriteParameters routine\n");

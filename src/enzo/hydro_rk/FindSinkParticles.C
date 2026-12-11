@@ -27,14 +27,14 @@
 #include "LevelHierarchy.h"
 
 #ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_SHINE;
 #endif
 
-int FindSinkParticles(LevelHierarchyEntry *LevelArray[]) 
+Eint FindSinkParticles(LevelHierarchyEntry *LevelArray[]) 
 {
 
-  int i, grid, level, nShine;
+  Eint i, grid, level, nShine;
   LevelHierarchyEntry *Temp;
 
   nShine = 0;
@@ -78,9 +78,9 @@ int FindSinkParticles(LevelHierarchyEntry *LevelArray[])
 
     /* Gather a list of particle counts on each processor */
 
-    int totalShine = 0;
-    int *nCount = new int[NumberOfProcessors];
-    int *displace = new int[NumberOfProcessors];
+    Eint totalShine = 0;
+    Eint *nCount = new Eint[NumberOfProcessors];
+    Eint *displace = new Eint[NumberOfProcessors];
     ShineParticle *sendBuffer, *recvBuffer;
 
     MPI_Allgather(&nShine, 1, MPI_INT, nCount, 1, MPI_INT, MPI_COMM_WORLD);

@@ -12,17 +12,17 @@
 #include "CosmologyParameters.h"
 #include "Hierarchy.h"
 
-void grid::FlagGridArray( HierarchyEntry ***GridArray, int *dx,
+void grid::FlagGridArray( HierarchyEntry ***GridArray, Eint *dx,
 			  Real *cell_width, HierarchyEntry *my_HE ){
 
-  int index_start[MAX_DIMENSION];
-  int index_end[MAX_DIMENSION];	 
-  int i, j, k;
+  Eint index_start[MAX_DIMENSION];
+  Eint index_end[MAX_DIMENSION];	 
+  Eint i, j, k;
   
   for(i = 0; i < MAX_DIMENSION; i++){
-    index_start[i] = (int)((GridLeftEdge[i] - DomainLeftEdge[i] + 
+    index_start[i] = (Eint)((GridLeftEdge[i] - DomainLeftEdge[i] + 
 			    0.5 *cell_width[i] ) / cell_width[i]);
-    index_end[i] = (int)((GridRightEdge[i] - DomainLeftEdge[i] + 
+    index_end[i] = (Eint)((GridRightEdge[i] - DomainLeftEdge[i] + 
 			  0.5 * cell_width[i] ) / cell_width[i]);
   }
   

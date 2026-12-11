@@ -30,9 +30,9 @@
 #define MAX_HEALPIX_LEVEL 29
 
 
-int grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
-				    grid** MoveToGrid, int &DeltaLevel,
-				    int &DeleteMe, const Real *DomainWidth,
+Eint grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
+				    grid** MoveToGrid, Eint &DeltaLevel,
+				    Eint &DeleteMe, const Real *DomainWidth,
 				    const Real LightSpeed)
 {
 
@@ -44,8 +44,8 @@ int grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
      based on the normal vector between the ray and new super
      source.  Assign super source to the parent. */
 
-  int dim, index;
-  int int_pos[MAX_DIMENSION];
+  Eint dim, index;
+  Eint int_pos[MAX_DIMENSION];
   FLOAT length, length2, length_inv;
   FLOAT new_pos[MAX_DIMENSION];
   double original_vec[MAX_DIMENSION], vec[MAX_DIMENSION], 
@@ -83,9 +83,9 @@ int grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
 
   // With the new radius, calculate new HEALPix level
   (*PP)->Radius = length;
-  (*PP)->level = (int) (0.5*ln2_inv * 
+  (*PP)->level = (Eint) (0.5*ln2_inv * 
 		     logf(3 * M_1_PI * ((*PP)->Radius*(*PP)->Radius * dx2_inv)));
-  (*PP)->level = min(max((*PP)->level, 0), MAX_HEALPIX_LEVEL);
+  (*PP)->level = enzo::min(enzo::max((*PP)->level, 0), MAX_HEALPIX_LEVEL);
 
   // Adjust CurrentTime to equal (Radius / c)
   (*PP)->CurrentTime = PhotonTime + length / LightSpeed;
@@ -98,7 +98,7 @@ int grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
   // Calculate new photon package and see if it needs to be moved.
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     new_pos[dim] = (*PP)->SourcePosition[dim] + new_vec[dim]*(*PP)->Radius;
-    int_pos[dim] = (int) ((new_pos[dim] - this->GridLeftEdge[dim]) * dx_inv + 
+    int_pos[dim] = (Eint) ((new_pos[dim] - this->GridLeftEdge[dim]) * dx_inv + 
 			  GridStartIndex[dim]);
   }
 //  printf("after %p:  lvl %" ISYM" pix %" ISYM" :: r=%" GSYM", "

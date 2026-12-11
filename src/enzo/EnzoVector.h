@@ -38,31 +38,31 @@ class EnzoVector {
  private:
 
   // local lengths
-  int Nx0;        // x0 local active length
-  int Nx1;        // x1 local active length
-  int Nx2;        // x2 local active length
-  int Ng0l;       // x0 left face ghost cells
-  int Ng0r;       // x0 right face ghost cells
-  int Ng1l;       // x1 left face ghost cells
-  int Ng1r;       // x1 right face ghost cells
-  int Ng2l;       // x2 left face ghost cells
-  int Ng2r;       // x2 right face ghost cells
-  int Nspecies;   // number of species in this vector
-  int Nglobal;    // total active cells (all procs)
+  Eint Nx0;        // x0 local active length
+  Eint Nx1;        // x1 local active length
+  Eint Nx2;        // x2 local active length
+  Eint Ng0l;       // x0 left face ghost cells
+  Eint Ng0r;       // x0 right face ghost cells
+  Eint Ng1l;       // x1 left face ghost cells
+  Eint Ng1r;       // x1 right face ghost cells
+  Eint Ng2l;       // x2 left face ghost cells
+  Eint Ng2r;       // x2 right face ghost cells
+  Eint Nspecies;   // number of species in this vector
+  Eint Nglobal;    // total active cells (all procs)
   Real **data;   // array of data arrays
   bool owndata;   // flag denoting whether vector or calling routine owns data
   
   // parallelism information (see EnzoVector_Exchange* for more info.)
-  int Nbors[3][2];  // neighbor procs in each direction 
+  Eint Nbors[3][2];  // neighbor procs in each direction 
                     // (set to MPI_PROC_NULL (or -3) for none)
-  int NborGhosts[3][2];  // ghost zones that each neighbor expects
+  Eint NborGhosts[3][2];  // ghost zones that each neighbor expects
                     // size of each send/recv buffer
-  int x0Lsendsize, x0Rsendsize, x0Lrecvsize, x0Rrecvsize;
-  int x1Lsendsize, x1Rsendsize, x1Lrecvsize, x1Rrecvsize;
-  int x2Lsendsize, x2Rsendsize, x2Lrecvsize, x2Rrecvsize;
-  int x0Lsendsize_comp, x0Rsendsize_comp, x0Lrecvsize_comp, x0Rrecvsize_comp;
-  int x1Lsendsize_comp, x1Rsendsize_comp, x1Lrecvsize_comp, x1Rrecvsize_comp;
-  int x2Lsendsize_comp, x2Rsendsize_comp, x2Lrecvsize_comp, x2Rrecvsize_comp;
+  Eint x0Lsendsize, x0Rsendsize, x0Lrecvsize, x0Rrecvsize;
+  Eint x1Lsendsize, x1Rsendsize, x1Lrecvsize, x1Rrecvsize;
+  Eint x2Lsendsize, x2Rsendsize, x2Lrecvsize, x2Rrecvsize;
+  Eint x0Lsendsize_comp, x0Rsendsize_comp, x0Lrecvsize_comp, x0Rrecvsize_comp;
+  Eint x1Lsendsize_comp, x1Rsendsize_comp, x1Lrecvsize_comp, x1Rrecvsize_comp;
+  Eint x2Lsendsize_comp, x2Rsendsize_comp, x2Lrecvsize_comp, x2Rrecvsize_comp;
                     // send/recv buffers
   Real *SendBufX0l, *RecvBufX0l, *SendBufX0r, *RecvBufX0r;
   Real *SendBufX1l, *RecvBufX1l, *SendBufX1r, *RecvBufX1r;
@@ -83,26 +83,26 @@ class EnzoVector {
  public:
 
   // Constructor
-  EnzoVector(int Nx0, int Nx1, int Nx2, 
-	     int Ng0l, int Ng0r, int Ng1l, 
-	     int Ng1r, int Ng2l, int Ng2r, int Ns,
-	     int NBx0L, int NBx0R, int NBx1L, 
-	     int NBx1R, int NBx2L, int NBx2R);
+  EnzoVector(Eint Nx0, Eint Nx1, Eint Nx2, 
+	     Eint Ng0l, Eint Ng0r, Eint Ng1l, 
+	     Eint Ng1r, Eint Ng2l, Eint Ng2r, Eint Ns,
+	     Eint NBx0L, Eint NBx0R, Eint NBx1L, 
+	     Eint NBx1R, Eint NBx2L, Eint NBx2R);
   
   // Constructor (overloaded -- sets data to pre-allocated space)
-  EnzoVector(int Nx0, int Nx1, int Nx2, 
-	     int Ng0l, int Ng0r, int Ng1l, 
-	     int Ng1r, int Ng2l, int Ng2r, int Ns,
-	     int NBx0L, int NBx0R, int NBx1L, 
-	     int NBx1R, int NBx2L, int NBx2R,
+  EnzoVector(Eint Nx0, Eint Nx1, Eint Nx2, 
+	     Eint Ng0l, Eint Ng0r, Eint Ng1l, 
+	     Eint Ng1r, Eint Ng2l, Eint Ng2r, Eint Ns,
+	     Eint NBx0L, Eint NBx0R, Eint NBx1L, 
+	     Eint NBx1R, Eint NBx2L, Eint NBx2R,
 	     Real **userdata);
   
   // Constructor (overloaded -- sets data arrays to NULL)
-  EnzoVector(int Nx0, int Nx1, int Nx2, 
-	     int Ng0l, int Ng0r, int Ng1l, 
-	     int Ng1r, int Ng2l, int Ng2r, int Ns,
-	     int NBx0L, int NBx0R, int NBx1L, 
-	     int NBx1R, int NBx2L, int NBx2R, int Empty);
+  EnzoVector(Eint Nx0, Eint Nx1, Eint Nx2, 
+	     Eint Ng0l, Eint Ng0r, Eint Ng1l, 
+	     Eint Ng1r, Eint Ng2l, Eint Ng2r, Eint Ns,
+	     Eint NBx0L, Eint NBx0R, Eint NBx1L, 
+	     Eint NBx1R, Eint NBx2L, Eint NBx2R, Eint Empty);
   
   // Destructor
   ~EnzoVector();
@@ -117,81 +117,81 @@ class EnzoVector {
   EnzoVector* clone(Real **userdata) const;
 
   //   Writes a given species to file (no ghosts)
-  int write(const char *outfile, int species) const;
+  Eint write(const char *outfile, Eint species) const;
 
   //   Writes a given species to file (with ghosts)
-  int writeall(const char *outfile, int species) const;
+  Eint writeall(const char *outfile, Eint species) const;
 
   //   Communicates ghost cells with neighbors
-  int exchange();
-  int exchange_component(int species);
+  Eint exchange();
+  Eint exchange_component(Eint species);
 
   //   Initiates ghost cell communication with neighbors
-  int exchange_start();
-  int exchange_start_component(int species);
+  Eint exchange_start();
+  Eint exchange_start_component(Eint species);
 
   //   Finishes ghost cell communication with neighbors
-  int exchange_end();
-  int exchange_end_component(int species);
+  Eint exchange_end();
+  Eint exchange_end_component(Eint species);
 
   //   Set/Get data array for a given species
-  Real* GetData(int species);
-  int SetData(int species, Real *NewArray);
+  Real* GetData(Eint species);
+  Eint SetData(Eint species, Real *NewArray);
 
   //   Returns data values by location in 3-space and by species
-  Real operator()(int i, int j, int k, int s) {
+  Real operator()(Eint i, Eint j, Eint k, Eint s) {
     return data[s][(k*(Nx1+Ng1l+Ng1r)+j)*(Nx0+Ng0l+Ng0r)+i];
   };
 
   //   Returns dimensional size
-  int size(int *n0, int *n1, int *n2, int *ns, int *g0l, 
-	   int *g0r, int *g1l, int *g1r, int *g2l, int *g2r);
+  Eint size(Eint *n0, Eint *n1, Eint *n2, Eint *ns, Eint *g0l, 
+	   Eint *g0r, Eint *g1l, Eint *g1r, Eint *g2l, Eint *g2r);
 
   //   Copies the values from a vector x (including ghost cells)
-  int copy(EnzoVector *x);
+  Eint copy(EnzoVector *x);
 
   //   Copies the values from a vector x (including ghost cells)
-  int copy_component(EnzoVector *x, int c);
+  Eint copy_component(EnzoVector *x, Eint c);
 
   //   Vector linear sum operation, this = a*x + b*y
-  int linearsum(Real a, EnzoVector *x, Real b, EnzoVector *y);
+  Eint linearsum(Real a, EnzoVector *x, Real b, EnzoVector *y);
 
   //   Vector axpy operation, this += a*x
-  int axpy(Real a, EnzoVector *x);
+  Eint axpy(Real a, EnzoVector *x);
 
   //   Vector axpy operation (single component), this += a*x
-  int axpy_component(Real a, EnzoVector *x, int c);
+  Eint axpy_component(Real a, EnzoVector *x, Eint c);
 
   //   Vector scale operation, this *= a
-  int scale(Real a);
+  Eint scale(Real a);
 
   //   Vector component scale operation, this *= a
-  int scale_component(int var, Real a);
+  Eint scale_component(Eint var, Real a);
 
   //   Vector component log operation, this = log(this) || -12000 (if value == 0)
-  int log_component(int var);
+  Eint log_component(Eint var);
 
   //   Vector component exp operation, this = exp(this)
-  int exp_component(int var);
+  Eint exp_component(Eint var);
 
   //   Vector constant operation, this(i) = a
-  int constant(Real a);
+  Eint constant(Real a);
 
   //   Vector add const operation, this(i) += a
-  int addconst(Real a);
+  Eint addconst(Real a);
 
   //   Vector component add const operation, this(i) += a
-  int addconst_component(int var, Real a);
+  Eint addconst_component(Eint var, Real a);
 
   //   Vector absolute value,  this(i) = |x(i)|
-  int abs(EnzoVector *x);
+  Eint abs(EnzoVector *x);
 
   //   Vector product operation, this(i) = x(i)*y(i)
-  int product(EnzoVector *x, EnzoVector *y);
+  Eint product(EnzoVector *x, EnzoVector *y);
 
   //   Vector quotient operation, this(i) = x(i)/y(i)
   //   [assumes y(i) != 0]
-  int quotient(EnzoVector *x, EnzoVector *y);
+  Eint quotient(EnzoVector *x, EnzoVector *y);
 
   //   Vector minquotient operation, returns
   //   min(this(i)/y(i)) over all y(i)!=0
@@ -199,7 +199,7 @@ class EnzoVector {
 
   //   Vector inverse operation, this(i) = 1.0/x(i)
   //   [assumes x(i) != 0]
-  int inverse(EnzoVector *x);
+  Eint inverse(EnzoVector *x);
 
   //   Vector constraint checking operation, 
   //   this(i) = 0.0 where constraints true, 1.0 where false
@@ -217,7 +217,7 @@ class EnzoVector {
   Real rmsnorm() const;
 
   //   Component RMS norm,  sqrt(dot(this,this)/Nglobal)
-  Real rmsnorm_component(int var) const;
+  Real rmsnorm_component(Eint var) const;
 
   //   Vector weighted RMS norm,  sqrt(dot(this*w,this*w)/Nglobal)
   Real wrmsnorm(EnzoVector *w) const;
@@ -232,21 +232,21 @@ class EnzoVector {
   Real infnorm() const;
   
   //   Component infinity (max) norm,  max(abs(this[var]))
-  Real infnorm_component(int var) const;
+  Real infnorm_component(Eint var) const;
   
   //   Relative pointwise difference,  max(abs(this(var)-x)/abs(this(var)))
   //   (assumes this vector is nonzero everywhere)
-  Real relative_difference(Real *x, int var) const;
+  Real relative_difference(Real *x, Eint var) const;
   
   //   Relative volumetric difference,  rmsnorm(abs(this(var)-x)/abs(this(var)))
   //   (assumes this vector is nonzero everywhere)
-  Real relative_vol_difference(Real *x, int var) const;
+  Real relative_vol_difference(Real *x, Eint var) const;
   
   //   Vector minimum value,  min(this)
   Real minval() const;
   
   //   Vector test routine
-  int test();
+  Eint test();
 
 };
   

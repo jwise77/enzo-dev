@@ -23,7 +23,7 @@
 #include "FSProb.h"
 
 
-int FSProb::Dump(EnzoVector *ucur)
+Eint FSProb::Dump(EnzoVector *ucur)
 {
 
   if (debug) 

@@ -23,33 +23,33 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Real gasdev();
 
 
 
-int grid::ClusterInitializeGrid(int NumberOfSpheres,
+Eint grid::ClusterInitializeGrid(Eint NumberOfSpheres,
 			     FLOAT SphereRadius[MAX_SPHERES],
 			     FLOAT SphereCoreRadius[MAX_SPHERES],
 			     Real SphereDensity[MAX_SPHERES],
 			     Real SphereTemperature[MAX_SPHERES],
 			     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
 			     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-			     int   SphereType[MAX_SPHERES],
-			     int   SphereUseParticles,
+			     Eint   SphereType[MAX_SPHERES],
+			     Eint   SphereUseParticles,
 			     Real UniformVelocity[MAX_DIMENSION],
-			     int   SphereUseColour,
+			     Eint   SphereUseColour,
 			     Real InitialTemperature, 
 			     Real ClusterInitialSpinParameter,
-			     int level)
+			     Eint level)
 {
   /* declarations */
 
-  int dim, i, j, k, m, sphere;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint dim, i, j, k, m, sphere;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
 
   /* create fields */
@@ -59,7 +59,7 @@ int grid::ClusterInitializeGrid(int NumberOfSpheres,
   FieldType[NumberOfBaryonFields++] = TotalEnergy;
   if (DualEnergyFormalism)
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  int ivel = NumberOfBaryonFields;
+  Eint ivel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
   if (GridRank > 1) 
     FieldType[NumberOfBaryonFields++] = Velocity2;
@@ -197,8 +197,8 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
 
-  int SetupLoopCount;
-  for (SetupLoopCount = 0; SetupLoopCount < 1+min(SphereUseParticles, 1);
+  Eint SetupLoopCount;
+  for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(SphereUseParticles, 1);
        SetupLoopCount++) {
 
 
@@ -208,7 +208,7 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
 
   Real density, dens1, Velocity[MAX_DIMENSION], temperature, temp1, gas_density, gas_dens1;
   FLOAT r, x, y = 0, z = 0;
-  int n = 0;
+  Eint n = 0;
 
   for (k = 0; k < GridDimension[2]; k++)
     for (j = 0; j < GridDimension[1]; j++)
@@ -238,7 +238,7 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
           r = sqrt(POW(fabs(x-SpherePosition[sphere][0]), 2) +
                    POW(fabs(y-SpherePosition[sphere][1]), 2) +
                    POW(fabs(z-SpherePosition[sphere][2]), 2) );
-          r = max(r, 0.1*CellWidth[0][0]);
+          r = enzo::max(r, 0.1*CellWidth[0][0]);
 
           if (r < SphereRadius[sphere]) {
 
@@ -275,7 +275,7 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
               vc = ClusterInitialSpinParameter*sqrt(GravConst*PointSourceGravityConstant*SolarMass/(PointSourceGravityCoreRadius)); /*in GCS unit*/
 
               rz = sqrt(POW(fabs(xpos), 2) + pow(fabs(ypos), 2));
-              rz = max(rz, 0.1*CellWidth[0][0]);
+              rz = enzo::max(rz, 0.1*CellWidth[0][0]);
               
               if (r > 6.25e-4) {  //10kpc
                 if (dim == 0 || dim == 1)

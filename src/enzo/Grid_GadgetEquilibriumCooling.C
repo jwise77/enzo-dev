@@ -59,7 +59,7 @@ Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt,
   Real u_lower, u_upper;
   Real ratefact;
   Real LambdaNet;
-  int iter = 0;
+  Eint iter = 0;
 
 
  //if(debug) printf("u_old is: %e %e\n",u_old,u_old);

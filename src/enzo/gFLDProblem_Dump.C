@@ -25,7 +25,7 @@
 #include "gFLDProblem.h"
 
 
-int gFLDProblem::Dump(EnzoVector *ucur)
+Eint gFLDProblem::Dump(EnzoVector *ucur)
 {
 
   if (debug) 
@@ -66,7 +66,7 @@ int gFLDProblem::Dump(EnzoVector *ucur)
 
 
   Real rmstmp, inftmp;
-  for (int ns=0; ns<=Nchem+1; ns++) {
+  for (Eint ns=0; ns<=Nchem+1; ns++) {
     rmstmp = U0->rmsnorm_component(ns);
     inftmp = U0->infnorm_component(ns);
     if (debug) 
@@ -87,7 +87,7 @@ int gFLDProblem::Dump(EnzoVector *ucur)
     if (debug) 
       enzo::print(stderr, "  rhs({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
-    for (int ns2=0; ns2<=Nchem+1; ns2++) {
+    for (Eint ns2=0; ns2<=Nchem+1; ns2++) {
       rmstmp = (L[ns])->rmsnorm_component(ns2);
       inftmp = (L[ns])->infnorm_component(ns2);
       if (debug)  enzo::print(stderr, "  Lblock({},{}): rms = {:g}, max = {:g}\n", ns, ns2, rmstmp, inftmp);
@@ -98,7 +98,7 @@ int gFLDProblem::Dump(EnzoVector *ucur)
   char *ofile = new char[160];
   char *tmp_str = new char[64];
   char *tmp_str2 = new char[64];
-  for (int ns=0; ns<=Nchem+1; ns++) {
+  for (Eint ns=0; ns<=Nchem+1; ns++) {
 
     enzo::format_to_buf(tmp_str, 64, "{}", ns);
 
@@ -126,7 +126,7 @@ int gFLDProblem::Dump(EnzoVector *ucur)
       enzo::print(stderr, "  writing rhs({}) to {}\n", ns, ofile);
     rhs->writeall(ofile,ns);
  
-    for (int ns2=0; ns2<=Nchem+1; ns2++) {
+    for (Eint ns2=0; ns2<=Nchem+1; ns2++) {
       enzo::format_to_buf(tmp_str2, 64, "{}", ns2);
       strcpy(ofile,"Lblock_");
       strcat(ofile,tmp_str);
@@ -139,7 +139,7 @@ int gFLDProblem::Dump(EnzoVector *ucur)
   }
 
   // output opacities (create temporary vector to do output)
-  int empty = 1;
+  Eint empty = 1;
   EnzoVector Opacities = EnzoVector(LocDims[0], LocDims[1], LocDims[2], 
 				    GhDims[0][0], GhDims[0][1], GhDims[1][0], 
 				    GhDims[1][1], GhDims[2][0], GhDims[2][1], 
@@ -169,7 +169,7 @@ int gFLDProblem::Dump(EnzoVector *ucur)
 
   // output current residual (store in tmp3)
   this->nlresid(tmp3,ucur);
-  for (int ns=0; ns<=Nchem+1; ns++) {
+  for (Eint ns=0; ns<=Nchem+1; ns++) {
     rmstmp = tmp3->rmsnorm_component(ns);
     inftmp = tmp3->infnorm_component(ns);
     if (debug)

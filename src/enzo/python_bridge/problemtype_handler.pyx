@@ -248,6 +248,3 @@ cdef public int create_problem_instance(
     tg._obtain_grid_info()
     pc.prob = prob
     problem_definition.generate_initial_conditions(pc, tg)
-
-cdef extern from "fix_enzo_defs.h":
-    pass

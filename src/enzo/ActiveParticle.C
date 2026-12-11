@@ -36,17 +36,17 @@ template class ActiveParticleList<ActiveParticleType>;
 
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest,
-                                   int *sdim1, int *sdim2, int *sdim3,
-                                   int *ddim1, int *ddim2, int *ddim3,
-                                   int *sstart1, int *sstart2, int *sstart3,
-                                   int *dstart1, int *dstart2, int *dststart3);
+                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
+                                   Eint *dstart1, Eint *dstart2, Eint *dststart3);
 
 ActiveParticleMap& get_active_particle_types()
 {
@@ -75,7 +75,7 @@ void EnableActiveParticleType(char *active_particle_type_name) {
     return;
 }
 
-int ActiveParticleType::ReadDataset(int ndims, hsize_t *dims, const char *name,
+Eint ActiveParticleType::ReadDataset(Eint ndims, hsize_t *dims, const char *name,
                     hid_t group, hid_t data_type, void *read_to)
 {
   hid_t file_dsp_id;
@@ -101,7 +101,7 @@ int ActiveParticleType::ReadDataset(int ndims, hsize_t *dims, const char *name,
   return SUCCESS;
 }
 
-int ActiveParticleType::WriteDataset(int ndims, hsize_t *dims, const char *name, hid_t group,
+Eint ActiveParticleType::WriteDataset(Eint ndims, hsize_t *dims, const char *name, hid_t group,
 				     hid_t data_type, void *data)
 {
 
@@ -148,8 +148,8 @@ void ActiveParticleType::ConstructData(grid *_grid,
 
   /* initialize */
 
-  int dim, i, j, k, index, size;
-  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0,
+  Eint dim, i, j, k, index, size;
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0,
       B1Num = 0, B2Num = 0, B3Num = 0, H2INum = 0, H2IINum = 0;
 
   /* Compute size (in floats) of the current grid. */
@@ -189,7 +189,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
      density may be modified in star_maker8. */
 
   if (HydroMethod == MHD_RK) {
-    for (int n = 0; n < size; n++) {
+    for (Eint n = 0; n < size; n++) {
       Real den = _grid->BaryonField[DensNum][n];
       Real Bx  = _grid->BaryonField[B1Num  ][n];
       Real By  = _grid->BaryonField[B2Num  ][n];
@@ -206,7 +206,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
 
   /* Find metallicity field and set flag. */
 
-  int SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
+  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
     Galaxy1ColourNum, Galaxy2ColourNum;
 
   _grid->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum,
@@ -249,7 +249,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
        evolution will be dominated by baryonic matter anyway). */
 
     Real *dmfield = new Real[size];
-    int StartIndex[MAX_DIMENSION], Zero[] = {0,0,0};
+    Eint StartIndex[MAX_DIMENSION], Zero[] = {0,0,0};
     if (data.level <= MaximumGravityRefinementLevel &&
         _grid->GravitatingMassFieldParticles != NULL) {
       for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -384,9 +384,9 @@ void ActiveParticleType::SetupBaseParticleAttributes(
     handlers.push_back(new Handler<ap, Real, &ap::DynamicalTime>("dynamical_time"));
     handlers.push_back(new Handler<ap, Real, &ap::Metallicity>("metallicity"));
     handlers.push_back(new Handler<ap, PINT, &ap::Identifier>("identifier"));
-    handlers.push_back(new Handler<ap, int, &ap::level>("level"));
-    handlers.push_back(new Handler<ap, int, &ap::GridID>("GridID"));
-    handlers.push_back(new Handler<ap, int, &ap::WillDelete>("WillDelete"));
+    handlers.push_back(new Handler<ap, Eint, &ap::level>("level"));
+    handlers.push_back(new Handler<ap, Eint, &ap::GridID>("GridID"));
+    handlers.push_back(new Handler<ap, Eint, &ap::WillDelete>("WillDelete"));
 }
 
 void ActiveParticleType::OutputPositionInformation()
@@ -405,4 +405,4 @@ void ActiveParticleType::OutputPositionInformation()
     std::cout << std::endl;
 }
 
-int ActiveParticleType_info::TotalEnabledParticleCount = 0;
+Eint ActiveParticleType_info::TotalEnabledParticleCount = 0;

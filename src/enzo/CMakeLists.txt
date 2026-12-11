@@ -90,9 +90,8 @@ endif()
 
 target_link_libraries(enzo_lib PUBLIC m dl)
 
-# Precompile macro-safe standard C/C++ and MPI headers on host C++ builds.
-# Never include macros_and_parameters.h or global_data.h here because Enzo
-# redefines `int`/`float` and toggles `DEFINE_STORAGE` per translation unit.
+# Precompile standard C/C++, MPI, and enzo_core precision/format headers on host C++ builds.
+# Never include global_data.h here because Enzo toggles `DEFINE_STORAGE` per translation unit.
 if (ENZO_ENABLE_PCH AND NOT ENZO_USE_CUDA
     AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
     include(WriteIfDifferent)
@@ -108,6 +107,9 @@ if (ENZO_ENABLE_PCH AND NOT ENZO_USE_CUDA
 #include <execinfo.h>
 #include <exception>
 #include <vector>
+#include \"EnzoTypes.h\"
+#include \"EnzoTraits.h\"
+#include \"EnzoFormat.h\"
 ")
     if (ENZO_USE_MPI)
         string(APPEND _enzo_pch_content "#include <mpi.h>\n")

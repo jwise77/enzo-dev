@@ -37,20 +37,20 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, int N, double floats[]);
-void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], int level);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, double floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData,
+		     LevelHierarchyEntry *LevelArray[], Eint level);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
        Real *TemperatureUnits, Real *TimeUnits,
        Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int ReadEquilibriumTable(char * name, FLOAT Time);
+Eint ReadEquilibriumTable(char * name, FLOAT Time);
 
-int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, 
+Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, 
 			  HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior)
 {
   const char *DensName    = "Density";
@@ -82,7 +82,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char  line[MAX_LINE_LENGTH];
-  int dim, ret, level, i;
+  Eint dim, ret, level, i;
 
   /* make sure it is 3D */
   
@@ -109,7 +109,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
     GalaxySimulationTruncationRadius,
     GalaxySimulationDiskDensityCap;
 
-  int GalaxySimulationDiskPressureBalance;
+  Eint GalaxySimulationDiskPressureBalance;
 
   double GalaxySimulationInitialTemperature,
         GalaxySimulationDarkMatterConcentrationParameter,
@@ -117,7 +117,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
 
   FLOAT GalaxySimulationInflowTime;
 
-  int GalaxySimulationGasHalo;
+  Eint GalaxySimulationGasHalo;
   double GalaxySimulationGasHaloScaleRadius,
         GalaxySimulationGasHaloDensity,
         GalaxySimulationGasHaloDensity2,
@@ -132,13 +132,13 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
   char GalaxySimulationEquilibriumFile[MAX_LINE_LENGTH] = "equilibrium_table_50_027-Zsun.h5"; 
 
   
-  int GalaxySimulationGasHaloRotation;
+  Eint GalaxySimulationGasHaloRotation;
   double GalaxySimulationGasHaloRotationScaleVelocity,
          GalaxySimulationGasHaloRotationScaleRadius,
          GalaxySimulationGasHaloRotationIndex;
 
 
-  int   GalaxySimulationRefineAtStart,
+  Eint   GalaxySimulationRefineAtStart,
     GalaxySimulationUseMetallicityField;
  
 
@@ -425,7 +425,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
   if ( GalaxySimulationRPSWind > 0 ) {
     Exterior.Prepare(TopGrid.GridData);
 	
-    const int MAX_BNDRY_VARS = 6;
+    const Eint MAX_BNDRY_VARS = 6;
     Real InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
     InflowValue[0] = GalaxySimulationRPSWindDensity;
     InflowValue[1] = GalaxySimulationRPSWindPressure/(Gamma-1.0)/GalaxySimulationRPSWindDensity;
@@ -488,7 +488,7 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr,
 
  /* set up field names and units */
 
- int count = 0;
+ Eint count = 0;
  DataLabel[count++] = DensName;
  DataLabel[count++] = TEName;
  if (DualEnergyFormalism)

@@ -11,10 +11,10 @@
 #define M 7
 #define NSTACK 50
 
-void indexx(int n, Real arr[], int indx[])
+void indexx(Eint n, Real arr[], Eint indx[])
 {
-	int i,indxt,ir=n,itemp,j,k,l=1;
-	int jstack=0,*istack;
+	Eint i,indxt,ir=n,itemp,j,k,l=1;
+	Eint jstack=0,*istack;
 	Real a;
 
 	istack=ivector(1,NSTACK);

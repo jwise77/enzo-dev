@@ -28,18 +28,18 @@
 
 /* function prototypes */
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
 #define MAX_RADIUS 5
 
-int grid::InitializeSource(RadiationSourceEntry *RS)
+Eint grid::InitializeSource(RadiationSourceEntry *RS)
 {
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
 
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				       Vel3Num, TENum) == FAIL) {
@@ -48,7 +48,7 @@ int grid::InitializeSource(RadiationSourceEntry *RS)
 
   /* Find Multi-species fields. */
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
 
   if (MultiSpecies)
@@ -67,20 +67,20 @@ int grid::InitializeSource(RadiationSourceEntry *RS)
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  int pos[3], rmin[3], radius = 1000000, dim, i, j, k;;
+  Eint pos[3], rmin[3], radius = 1000000, dim, i, j, k;;
 
   /* Determine the radius.  The sphere shouldn't go outside of the host grid */
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
 
-    pos[dim] = (int) ((RS->Position[dim] - GridLeftEdge[dim]) / 
+    pos[dim] = (Eint) ((RS->Position[dim] - GridLeftEdge[dim]) / 
 		      CellWidth[dim][0]) + GridStartIndex[dim];
-    rmin[dim] = min(pos[dim]-GridStartIndex[dim], GridEndIndex[dim]-pos[dim]);
-    radius = min(radius, rmin[dim]);
+    rmin[dim] = enzo::min(pos[dim]-GridStartIndex[dim], GridEndIndex[dim]-pos[dim]);
+    radius = enzo::min(radius, rmin[dim]);
 
   } /* ENDFOR dim */
 
-  radius = min(radius, MAX_RADIUS);
+  radius = enzo::min(radius, MAX_RADIUS);
   enzo::print("InitializeSource: radius = {}\n", radius);
 
   /* Select the correct field if we're using the coupled transfer/rate solver */
@@ -104,7 +104,7 @@ int grid::InitializeSource(RadiationSourceEntry *RS)
 
   Real HIRecombinationRate = 2.6e-13;
 
-  int delk, delj, deli, index;
+  Eint delk, delj, deli, index;
   FLOAT delr, delCell;
   double Luminosity= (double) RS->Luminosity * (double) POW(LengthUnits,3) / 
     (double) TimeUnits;
@@ -120,7 +120,7 @@ int grid::InitializeSource(RadiationSourceEntry *RS)
 
 	deli = i - pos[0];
 	delCell = sqrt(delk*delk + delj*delj + deli*deli);
-	delCell = max(delCell, 0.1);
+	delCell = enzo::max(delCell, 0.1);
 	delr = delCell * CellWidth[0][0] * LengthUnits;  // in cm
 	
 	if (delCell > radius) continue;

@@ -28,7 +28,7 @@
  
  
 
-int gFLDSplit::InitialGuess(EnzoVector *uvec)
+Eint gFLDSplit::InitialGuess(EnzoVector *uvec)
 {
   // set initial guess depending on user choice
   switch (initial_guess) {

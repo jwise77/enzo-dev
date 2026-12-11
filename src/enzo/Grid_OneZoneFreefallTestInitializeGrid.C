@@ -24,11 +24,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity,
+Eint grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity,
 					    Real MinimumEnergy,
 					    Real MaximumEnergy,
 					    Real MinimumMetallicity,
@@ -36,13 +36,13 @@ int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity,
 {
   /* declarations */
 
-  int dim, i, j, k, size, index;
+  Eint dim, i, j, k, size, index;
 
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
       HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0,
       MetalNum = 0;
 
-  int ExtraField[2];
+  Eint ExtraField[2];
 
   /* initialize density and pressure history storage */
   freefall_density = new Real*[3];
@@ -60,7 +60,7 @@ int grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity,
   FieldType[NumberOfBaryonFields++] = TotalEnergy;
   if (DualEnergyFormalism)
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  int vel = NumberOfBaryonFields;
+  Eint vel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
   if (GridRank > 1)
     FieldType[NumberOfBaryonFields++] = Velocity2;

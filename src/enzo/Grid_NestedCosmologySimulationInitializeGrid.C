@@ -41,7 +41,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "fortran.def"
-void my_exit(int status);
+void my_exit(Eint status);
  
 #ifdef PROTO  // Remove troublesome HDF PROTO declaration
 #undef PROTO
@@ -54,32 +54,32 @@ void my_exit(int status);
  
 // Function prototypes
  
-int ReadFile(const char *name, int Rank, int Dims[], int StartIndex[],
-	     int EndIndex[], int BufferOffset[], Real *buffer,
-	     inits_type **tempbuffer, int Part, int Npart);
+Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
+	     Eint EndIndex[], Eint BufferOffset[], Real *buffer,
+	     inits_type **tempbuffer, Eint Part, Eint Npart);
  
-int ReadIntFile(char *name, int Rank, int Dims[], int StartIndex[],
-		int EndIndex[], int BufferOffset[], int *buffer,
-		int **tempbuffer, int Part, int Npart);
+Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
+		Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
+		Eint **tempbuffer, Eint Part, Eint Npart);
 
-void ReadAttribute(hid_t dset_id, int *Attribute, const char *AttributeName, FILE *log_fptr, int io_log);
-int ReadAttr(char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
+void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr, Eint io_log);
+Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
  
-void fcol(Real *x, int n, int m, FILE *log_fptr);
-void pcol(FLOAT *x, int n, int m, FILE *log_fptr);
-void icol(int *x, int n, int m, FILE *log_fptr);
+void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
+void pcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
+void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
  
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
  
-int Enzo_Dims_create(int nnodes, int ndims, int *dims); 
+Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims); 
 
 
-int grid::NestedCosmologySimulationInitializeGrid(
-                          int   InitialGridNumber,
+Eint grid::NestedCosmologySimulationInitializeGrid(
+                          Eint   InitialGridNumber,
                           Real CosmologySimulationOmegaBaryonNow,
                           Real CosmologySimulationOmegaCDMNow,
                           Real CosmologySimulationInitialTemperature,
@@ -94,8 +94,8 @@ int grid::NestedCosmologySimulationInitializeGrid(
                           char *CosmologySimulationParticleTypeName,
                           char *CosmologySimulationParticleVelocityNames[],
  			  char *CosmologySimulationParticleDisplacementNames[],
-                          int   CosmologySimulationSubgridsAreStatic,
-                          int   TotalRefinement,
+                          Eint   CosmologySimulationSubgridsAreStatic,
+                          Eint   TotalRefinement,
                           Real CosmologySimulationInitialFractionHII,
                           Real CosmologySimulationInitialFractionHeII,
                           Real CosmologySimulationInitialFractionHeIII,
@@ -104,11 +104,11 @@ int grid::NestedCosmologySimulationInitializeGrid(
                           Real CosmologySimulationInitialFractionH2II,
 			  Real CosmologySimulationInitialFractionMetal,
 			  Real CosmologySimulationInitialFractionMetalIa,
-                          int   UseMetallicityField,
+                          Eint   UseMetallicityField,
                           PINT &CurrentParticleNumber,
-                          int CosmologySimulationManuallySetParticleMassRatio,
+                          Eint CosmologySimulationManuallySetParticleMassRatio,
                           Real CosmologySimulationManualParticleMassRatio,
-                          int CosmologySimulationCalculatePositions,
+                          Eint CosmologySimulationCalculatePositions,
 			  FLOAT SubDomainLeftEdge[],
 			  FLOAT SubDomainRightEdge[],
 			  Real CosmologySimulationInitialUniformBField[])
@@ -117,20 +117,20 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
   // Declarations
  
-  int idim, ndim, dim, i, j, vel = 0, OneComponentPerFile = TRUE, level;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint idim, ndim, dim, i, j, vel = 0, OneComponentPerFile = TRUE, level;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
     HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0,
     MetalNum = 0, MetalIaNum = 0;
  
-  int iTE = ietot;
-  int ExtraField[2] = {0, 0};
-  int ForbidNum = 0;
-  int MachNum = 0, PSTempNum = 0, PSDenNum = 0;
-  int RePsiNum = 0, ImPsiNum = 0, FDMDensNum = 0;
+  Eint iTE = ietot;
+  Eint ExtraField[2] = {0, 0};
+  Eint ForbidNum = 0;
+  Eint MachNum = 0, PSTempNum = 0, PSDenNum = 0;
+  Eint RePsiNum = 0, ImPsiNum = 0, FDMDensNum = 0;
 
  
   inits_type *tempbuffer = NULL;
-  int *int_tempbuffer = NULL;
+  Eint *int_tempbuffer = NULL;
  
   hid_t file_id, dset_id, type_id, int_type_id;
   hid_t mem_dsp_id, file_dsp_id;
@@ -139,7 +139,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
   herr_t      h5_error = -1;
  
   hsize_t     Slab_Dims[4];
-  int         Slab_Rank;
+  Eint         Slab_Rank;
  
   hsize_t mem_stride, mem_count;
   hsize_t slab_stride[4], slab_count[4];
@@ -147,21 +147,21 @@ int grid::NestedCosmologySimulationInitializeGrid(
   hsize_t    mem_offset;
   hsize_t    slab_offset[4];
  
-  int NSeg, LSeg;
+  Eint NSeg, LSeg;
  
-  int field_rank_attr;
-  int field_dims_attr[3];
+  Eint field_rank_attr;
+  Eint field_dims_attr[3];
  
-  int TopGridStart[3];
-  int TopGridEnd[3];
-  int TopGridDims[3];
+  Eint TopGridStart[3];
+  Eint TopGridEnd[3];
+  Eint TopGridDims[3];
  
   //  float SubDomainLeftEdge[3];
   //  float SubDomainRightEdge[3];
   Real SubCellWidth[3] = {0.0, 0.0, 0.0};
  
-  int enzo_layout[3];
-  int A,B,CC,I,J,K,M;
+  Eint enzo_layout[3];
+  Eint A,B,CC,I,J,K,M;
 
   //  MPI_Arg NOP,RNK;
   //  MPI_Arg mpi_layout[3];
@@ -169,9 +169,9 @@ int grid::NestedCosmologySimulationInitializeGrid(
   FILE *log_fptr = NULL;
  
 #ifdef IO_LOG
-  int         io_log = 1;
+  Eint         io_log = 1;
 #else
-  int         io_log = 0;
+  Eint         io_log = 0;
 #endif
 
   // Warn if number of processors is too large for serial IO
@@ -206,7 +206,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
   // subsequent call to CosmologySimulationReInitialize which sets
   // TotalRefinement = -1 to signal a "real" read
  
-  int ReadData = TRUE, Offset[] = {0,0,0};
+  Eint ReadData = TRUE, Offset[] = {0,0,0};
  
   //  if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
   //    ReadData = FALSE;
@@ -447,7 +447,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
       // Determine the size of the fields
  
-      int size = 1;
+      Eint size = 1;
  
       for (dim = 0; dim < GridRank; dim++)
 	size *= GridDimension[dim];
@@ -477,7 +477,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	}
 	//  fcol(BaryonField[0], size, 10, log_fptr);
 	for (i = 0; i < size; i++)
-	  BaryonField[0][i] = max(BaryonField[0][i], DENSITY_FLOOR);
+	  BaryonField[0][i] = enzo::max(BaryonField[0][i], DENSITY_FLOOR);
       }
 
       // Read wavefunction
@@ -642,9 +642,9 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	if (StringKick > 0.) { // gives only baryons a uniform kick velocity in x direction
 	  // models http://adsabs.harvard.edu/abs/2010PhRvD..82h3520T
 	  enzo::print("adding string kick {:f} {:f}\n", StringKick, StringKick/VelocityUnits*1e5);
-	  int dim0 = vel + StringKickDimension;
-	  int dim1 = vel + (StringKickDimension+1) % GridRank;
-	  int dim2 = vel + (StringKickDimension+2) % GridRank;
+	  Eint dim0 = vel + StringKickDimension;
+	  Eint dim1 = vel + (StringKickDimension+1) % GridRank;
+	  Eint dim2 = vel + (StringKickDimension+2) % GridRank;
 	  for (i = 0; i < size; i++) {
 	    BaryonField[0][i]   = 	    
 	      (CosmologySimulationOmegaBaryonNow)/(OmegaMatterNow);
@@ -705,7 +705,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
     // This routine reads data from Inits and Ring: 32- or 64-bit
  
-    int ii = sizeof(inits_type);
+    Eint ii = sizeof(inits_type);
  
     //  fprintf(stderr, "CSIG size of inits_type is %" ISYM"\n", ii);
  
@@ -733,8 +733,8 @@ int grid::NestedCosmologySimulationInitializeGrid(
 
       // Get the total number of particles from this file by reading the file attributes
  
-      int TempInt, Dim[1], Start[1] = {0}, End[1];
-      int TempIntArray[MAX_DIMENSION], TotalParticleCount = 0;
+      Eint TempInt, Dim[1], Start[1] = {0}, End[1];
+      Eint TempIntArray[MAX_DIMENSION], TotalParticleCount = 0;
       if (!CosmologySimulationCalculatePositions) {
 
 	ReadAttr(CosmologySimulationParticlePositionName,
@@ -751,7 +751,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
       } // end: if (!CosmologySimulationCalculatePositions)
  
-      int PreSortedParticles = 0;
+      Eint PreSortedParticles = 0;
       if (ParallelParticleIO && !CosmologySimulationCalculatePositions)
 	PreSortedParticles = 1;
       
@@ -763,12 +763,12 @@ int grid::NestedCosmologySimulationInitializeGrid(
       if (ParallelRootGridIO == TRUE && PreSortedParticles == 1) {
  
 
-	int NumSortedParticles = 0;
-	int TotParticleCount = 0;
+	Eint NumSortedParticles = 0;
+	Eint TotParticleCount = 0;
  
 	//  Generate subgrid to MPI task map for filenames
 
-	MPI_Arg mpi_size;
+	int mpi_size;
  
 #ifdef USE_MPI
 	MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -776,8 +776,8 @@ int grid::NestedCosmologySimulationInitializeGrid(
 	mpi_size = 1;
 #endif
 
-	int NOP, RNK;
-	int mpi_layout[3];
+	Eint NOP, RNK;
+	Eint mpi_layout[3];
 
 	NOP = mpi_size;
 	RNK = 3;
@@ -815,7 +815,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
 
 	/* Generate names for ring particle files. */
  
-	int fln, ext, lex;
+	Eint fln, ext, lex;
 	char *Extension = NULL;
  
 	lex = 0;
@@ -915,7 +915,7 @@ int grid::NestedCosmologySimulationInitializeGrid(
  
 	// Allocate buffer for integer particle data
  
-	int *IntRingTemp = new int[NumberOfParticles];
+	Eint *IntRingTemp = new Eint[NumberOfParticles];
  
 	// Read pre-sorted particle positions
 

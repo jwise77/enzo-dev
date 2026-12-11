@@ -28,24 +28,24 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-int search_lower_bound(int *arr, int value, int low, int high, 
-		       int total);
+Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, 
+		       Eint total);
  
-int grid::CommunicationTransferParticles(grid* Grids[], int NumberOfGrids,
-					 int ThisGridNum, int TopGridDims[],
-					 int *&NumberToMove, 
-					 int StartIndex, int EndIndex, 
+Eint grid::CommunicationTransferParticles(grid* Grids[], Eint NumberOfGrids,
+					 Eint ThisGridNum, Eint TopGridDims[],
+					 Eint *&NumberToMove, 
+					 Eint StartIndex, Eint EndIndex, 
 					 particle_data *&List,
-					 int *Layout, int *GStartIndex[], 
-					 int *GridMap, 
-					 int CopyDirection)
+					 Eint *Layout, Eint *GStartIndex[], 
+					 Eint *GridMap, 
+					 Eint CopyDirection)
 {
  
   /* Declarations. */
  
-  int i, j, dim, grid, proc, grid_num, CenterIndex;
-  int GridPosition[MAX_DIMENSION];
-  int *ToGrid;
+  Eint i, j, dim, grid, proc, grid_num, CenterIndex;
+  Eint GridPosition[MAX_DIMENSION];
+  Eint *ToGrid;
  
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     GridPosition[dim] = 0;
@@ -65,14 +65,14 @@ int grid::CommunicationTransferParticles(grid* Grids[], int NumberOfGrids,
  
     /* Count the number of particles already moved */
 
-    int PreviousTotalToMove = 0;
+    Eint PreviousTotalToMove = 0;
     for (i = 0; i < NumberOfProcessors; i++)
       PreviousTotalToMove += NumberToMove[i];
 
     /* Count particles to move.  Apply perioidic wrap to the
        particles. */
  
-    ToGrid = new int[NumberOfParticles];
+    ToGrid = new Eint[NumberOfParticles];
 
     Real DomainWidth[MAX_DIMENSION], DomainWidthInv[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -98,14 +98,14 @@ int grid::CommunicationTransferParticles(grid* Grids[], int NumberOfGrids,
 	} else {
 
 	  CenterIndex = 
-	  (int) (TopGridDims[dim] * 
+	  (Eint) (TopGridDims[dim] * 
 		 (ParticlePosition[dim][i] - DomainLeftEdge[dim]) *
 		 DomainWidthInv[dim]);
 
 	  GridPosition[dim] = 
 	    search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim],
 			       Layout[dim]);
-	  GridPosition[dim] = min(GridPosition[dim], Layout[dim]-1);
+	  GridPosition[dim] = enzo::min(GridPosition[dim], Layout[dim]-1);
 	  
 	} // ENDELSE
 
@@ -129,7 +129,7 @@ int grid::CommunicationTransferParticles(grid* Grids[], int NumberOfGrids,
 
     /* Allocate space. */
  
-    int TotalToMove = 0;
+    Eint TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
 
@@ -150,7 +150,7 @@ int grid::CommunicationTransferParticles(grid* Grids[], int NumberOfGrids,
  
       /* Move particles (mark those moved by setting mass = FLOAT_UNDEFINED). */
 
-      int n1 = PreviousTotalToMove;
+      Eint n1 = PreviousTotalToMove;
 
       for (i = 0; i < NumberOfParticles; i++) {
 	grid = ToGrid[i];
@@ -192,8 +192,8 @@ int grid::CommunicationTransferParticles(grid* Grids[], int NumberOfGrids,
  
     /* Count up total number. */
  
-    int TotalNumberOfParticles;
-    int NumberOfNewParticles = EndIndex - StartIndex;
+    Eint TotalNumberOfParticles;
+    Eint NumberOfNewParticles = EndIndex - StartIndex;
 
     TotalNumberOfParticles = NumberOfParticles + NumberOfNewParticles;
     for (i = 0; i < NumberOfParticles; i++)
@@ -210,13 +210,13 @@ int grid::CommunicationTransferParticles(grid* Grids[], int NumberOfGrids,
     Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
       *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
     PINT *Number = NULL;
-    int *Type = NULL;
+    Eint *Type = NULL;
 
     if (TotalNumberOfParticles > 0) {
  
       Mass = new Real[TotalNumberOfParticles];
       Number = new PINT[TotalNumberOfParticles];
-      Type = new int[TotalNumberOfParticles];
+      Type = new Eint[TotalNumberOfParticles];
       for (dim = 0; dim < GridRank; dim++) {
 	Position[dim] = new FLOAT[TotalNumberOfParticles];
 	Velocity[dim] = new Real[TotalNumberOfParticles];
@@ -234,7 +234,7 @@ int grid::CommunicationTransferParticles(grid* Grids[], int NumberOfGrids,
  
       /* Copy this grid's particles to the new space. */
 
-      int n = 0;
+      Eint n = 0;
 
       for (i = 0; i < NumberOfParticles; i++)
 	if (ParticleMass[i] >= 0) {

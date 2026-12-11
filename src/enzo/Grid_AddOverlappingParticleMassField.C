@@ -27,7 +27,7 @@
 #include "Grid.h"
 #include "communication.h"
  
-int grid::AddOverlappingParticleMassField(grid *OtherGrid,
+Eint grid::AddOverlappingParticleMassField(grid *OtherGrid,
 					  FLOAT EdgeOffset[MAX_DIMENSION])
 {
  
@@ -39,18 +39,18 @@ int grid::AddOverlappingParticleMassField(grid *OtherGrid,
 
   /* declarations */
 
-  int i, j, k, dim, thisindex, otherindex;
+  Eint i, j, k, dim, thisindex, otherindex;
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
  
   /* Do a quick check to see if there is any overlap. */
  
   for (dim = 0; dim < GridRank; dim++) {
  
-    Left[dim] = max(
+    Left[dim] = enzo::max(
           GravitatingMassFieldLeftEdge[dim] + EdgeOffset[dim],
 	  OtherGrid->GravitatingMassFieldParticlesLeftEdge[dim]);
  
-    Right[dim] = min(
+    Right[dim] = enzo::min(
 	  //	  GridRightEdge[dim] +
 	  //	  GridLeftEdge[dim] - GravitatingMassFieldLeftEdge[dim] +
 	  GravitatingMassFieldLeftEdge[dim] +
@@ -66,8 +66,8 @@ int grid::AddOverlappingParticleMassField(grid *OtherGrid,
  
   /* There is some overlap, so copy overlapping region */
  
-  int Start[MAX_DIMENSION], End[MAX_DIMENSION], StartOther[MAX_DIMENSION];
-  int ThisDim[MAX_DIMENSION], OtherDim[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION], StartOther[MAX_DIMENSION];
+  Eint ThisDim[MAX_DIMENSION], OtherDim[MAX_DIMENSION], Dim[MAX_DIMENSION];
  
   /* compute start and stop indicies of overlapping region for both this
      grid and the Other grid. */

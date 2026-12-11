@@ -25,7 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::ReturnFluxDims(fluxes &Flux, int RefinementFactors[])
+Eint grid::ReturnFluxDims(fluxes &Flux, Eint RefinementFactors[])
 {
  
   /* If the BoundaryFluxes structure doesn't exist yet, then create it. */
@@ -33,8 +33,8 @@ int grid::ReturnFluxDims(fluxes &Flux, int RefinementFactors[])
   if (BoundaryFluxes == NULL)
     this->PrepareBoundaryFluxes();
  
-  for (int i = 0; i < GridRank; i++)
-    for (int j = 0; j < GridRank; j++) {
+  for (Eint i = 0; i < GridRank; i++)
+    for (Eint j = 0; j < GridRank; j++) {
       Flux.LeftFluxStartGlobalIndex[i][j] =
 	nlongint(BoundaryFluxes->LeftFluxStartGlobalIndex[i][j]/RefinementFactors[j]);
       Flux.LeftFluxEndGlobalIndex[i][j] =
@@ -47,8 +47,8 @@ int grid::ReturnFluxDims(fluxes &Flux, int RefinementFactors[])
  
   /* set all to NULL for easier clean-up. */
  
-  for (int dim = 0; dim < MAX_DIMENSION; dim++)
-    for (int field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+    for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
       Flux.LeftFluxes[field][dim] = NULL;
       Flux.RightFluxes[field][dim] = NULL;
     }

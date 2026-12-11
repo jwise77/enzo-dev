@@ -38,14 +38,14 @@
  
  
  
-int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
+Eint grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
 					FLOAT Spacing, PINT &TotalParticleCount)
 {
  
  
-  int i, j, k, dim, NumberOfTracerParticles = 1, Dims[] = {1,1,1};
-  int NumberToAllocate = 1, ActiveDims[] = {1,1,1};
-  int count;
+  Eint i, j, k, dim, NumberOfTracerParticles = 1, Dims[] = {1,1,1};
+  Eint NumberToAllocate = 1, ActiveDims[] = {1,1,1};
+  Eint count;
  
  
   // Compute the (maximum) number of new particles to create
@@ -53,8 +53,8 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
   FLOAT ActiveLeft[MAX_DIMENSION], ActiveRight[MAX_DIMENSION];
 
   for (dim = 0; dim < GridRank; dim++) {
-    ActiveLeft[dim] = max(GridLeftEdge[dim],LeftEdge[dim]);
-    ActiveRight[dim] = min(GridRightEdge[dim], RightEdge[dim]);
+    ActiveLeft[dim] = enzo::max(GridLeftEdge[dim],LeftEdge[dim]);
+    ActiveRight[dim] = enzo::min(GridRightEdge[dim], RightEdge[dim]);
     ActiveDims[dim] = nint( (ActiveRight[dim]-ActiveLeft[dim])/Spacing );
     NumberToAllocate *= ActiveDims[dim];
     Dims[dim] = nint((RightEdge[dim] - LeftEdge[dim])/Spacing);
@@ -94,7 +94,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
     Real *TempVel[MAX_DIMENSION], *TempMass,
       *TempAttribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     PINT *TempNumber;
-    int  *TempType;
+    Eint  *TempType;
  
     // initialize temporary quantities
     TempMass = ParticleMass;
@@ -144,7 +144,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
       delete [] TempAttribute[j];
  
     // Fill out tracer particle information
-     int index = NumberOfParticles;
+     Eint index = NumberOfParticles;
  
     count = 0;
  
@@ -207,7 +207,7 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
 		}
  
 		// Set Particle attributes to FLOAT_UNDEFINED
- 		for (int atr = 0; atr < NumberOfParticleAttributes; atr++)
+ 		for (Eint atr = 0; atr < NumberOfParticleAttributes; atr++)
 		  ParticleAttribute[atr][index] = FLOAT_UNDEFINED;
 		
 		// Update particle count index

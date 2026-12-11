@@ -31,7 +31,7 @@
 
 #ifdef USE_LCAPERF
 
-void lcaperfInitialize (int max_level)
+void lcaperfInitialize (Eint max_level)
 {
 
   // Initialize lcaperf
@@ -53,7 +53,7 @@ void lcaperfInitialize (int max_level)
   lcaperf.new_counter("fp-ops",LCAPERF_COUNTER_TYPE_PAPI);
 #endif
 
-  for (int level=0; level <= max_level; level++) {
+  for (Eint level=0; level <= max_level; level++) {
 
     char lcaperf_counter_name[30];
 

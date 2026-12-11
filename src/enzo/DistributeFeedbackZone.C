@@ -28,16 +28,16 @@
 #include "CommunicationUtilities.h"
 #include "communication.h"
 
-int CommunicationBufferPurge(void);
-int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				int NumberOfSubgrids[] = NULL,
-				int FluxFlag = FALSE,
+Eint CommunicationBufferPurge(void);
+Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+				Eint NumberOfSubgrids[] = NULL,
+				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 
-int DistributeFeedbackZone(grid* FeedbackZone, HierarchyEntry** Grids, 
-			   int NumberOfGrids, int SendField)
+Eint DistributeFeedbackZone(grid* FeedbackZone, HierarchyEntry** Grids, 
+			   Eint NumberOfGrids, Eint SendField)
 {
-  int i;
+  Eint i;
 
   FLOAT ZeroVector[] = {0, 0, 0};
 

@@ -32,17 +32,17 @@
 #define N 8
 #define ANGULAR_MOMENTUM_ACCRETION 0
 #define DEBUG_AP 0
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
+Eint grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 			     FLOAT AccretionRadius, Real AccretionRate,
 			     Real *AccretedMass, Real *DeltaV,
 			     FLOAT KernelRadius, FLOAT SumOfWeights,
 			     Real MaxAccretionRate)
 {
 
-  int index = 0, numcells = 0;
+  Eint index = 0, numcells = 0;
   double rhocell = 0.0, mcell = 0.0;
   FLOAT radius2 = 0.0;
   Real SmallRhoFac = 1e-10, Weight = 0.0, SmallEFac = 10., SmEint = 0, vgas[3], etot, eint, ke, etotnew, eintnew, kenew;
@@ -50,7 +50,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
  
   Real AveragedVelocity[3] = {0.0, 0.0, 0.0};
   double totalmass_before = 0.0;
-  int offset[] =
+  Eint offset[] =
     {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
    /* Set the units. */
  
@@ -63,7 +63,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
   }
   MassUnits = DensityUnits * POW(LengthUnits,3);
   /* Calculate cell volume */
-  for (int dim = 0; dim < GridRank; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
   {
     CellVolume*= (double)CellWidth[dim][0];
   }
@@ -79,7 +79,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
   };
   double mparticle = ThisParticle->ReturnMass()*CellVolume;
   
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL)
   {
@@ -97,10 +97,10 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
   SSLinearMomentumBefore[1] = mparticle*vparticle[1];
   SSLinearMomentumBefore[2] = mparticle*vparticle[2];
 #endif
-  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
-      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
 	rhocell = BaryonField[DensNum][index];
 	mcell = rhocell*CellVolume;
 	if(mcell < TINY_NUMBER || rhocell < TINY_NUMBER) {
@@ -158,7 +158,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 	   * Calculate the specific angular momentum of each point particle 
 	   * in each cell. 
 	   */
-	  int numpoints = 0;
+	  Eint numpoints = 0;
 
 	  FLOAT CLEdge[3] = {CellLeftEdge[0][i], CellLeftEdge[1][j], CellLeftEdge[2][k]};
 	  if(radius < CellWidth[0][0]) { /* Host cell */
@@ -321,7 +321,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
     return SUCCESS;
   }
   /* Calculate mass weighted average velocity inside accretion sphere. */
-  for(int i = 0; i < 3 ; i++)
+  for(Eint i = 0; i < 3 ; i++)
     AveragedVelocity[i] /= totalmass_before;
   
 #if DEBUG_AP
@@ -360,7 +360,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
   NewVelocity[0] = (mparticle*vparticle[0] + cumulative_accreted_mass*AveragedVelocity[0])/(mparticle + cumulative_accreted_mass);
   NewVelocity[1] = (mparticle*vparticle[1] + cumulative_accreted_mass*AveragedVelocity[1])/(mparticle + cumulative_accreted_mass);
   NewVelocity[2] = (mparticle*vparticle[2] + cumulative_accreted_mass*AveragedVelocity[2])/(mparticle + cumulative_accreted_mass);
-  for(int i = 0; i < 3; i++)
+  for(Eint i = 0; i < 3; i++)
     DeltaV[i] = NewVelocity[i] - vparticle[i];
   
 
@@ -383,7 +383,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
   SSLinearMomentumAfter[2] = (mparticle + cumulative_accreted_mass)*NewVelocity[2];
  
   
-  for(int i = 0; i < 3; i++) {
+  for(Eint i = 0; i < 3; i++) {
     TotalLinearMomentumBefore[i]    = SSLinearMomentumBefore[i]  + GasLinearMomentumBefore[i];
     TotalLinearMomentumAfter[i]     = SSLinearMomentumAfter[i]   + GasLinearMomentumAfter[i];
     TotalAngularMomentumBefore[i]   = SSAngularMomentumBefore[i] + GasAngularMomentumBefore[i];

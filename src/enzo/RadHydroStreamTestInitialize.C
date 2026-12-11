@@ -29,14 +29,14 @@
 
 
 // function prototypes
-int InitializeRateData(FLOAT Time);
+Eint InitializeRateData(FLOAT Time);
 
 
 
 
-int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, 
+Eint RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, 
 				HierarchyEntry &TopGrid,
-				 TopGridData &MetaData, int local)
+				 TopGridData &MetaData, Eint local)
 {
 
 #ifdef TRANSFER
@@ -64,8 +64,8 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
   //  5. direction for streaming radiation {0:l->r, 1:r->l}
   Real RadHydroDensity   = 1.0;
   Real RadHydroRadEnergy = 1.0e-10;
-  int RadStreamDim        = 0;
-  int RadStreamDir        = 0;
+  Eint RadStreamDim        = 0;
+  Eint RadStreamDir        = 0;
 
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];
@@ -118,7 +118,7 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
   }
 
   // set up field names and units
-  int BaryonField = 0;
+  Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
   if (DualEnergyFormalism) 
@@ -128,7 +128,7 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
   DataLabel[BaryonField++] = Vel2Name;
   DataLabel[BaryonField++] = RadName;
 
-  for (int i=0; i<BaryonField; i++) 
+  for (Eint i=0; i<BaryonField; i++) 
     DataUnits[i] = NULL;
 
   return SUCCESS;

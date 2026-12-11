@@ -31,10 +31,10 @@
 
 /********************* PROTOTYPES *********************/
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Real gasdev();
 
 // Used to compute Bonner-Ebert density profile
@@ -46,20 +46,20 @@ double Ang(double a1, double a2, double R, double r);
 double Maxwellian(double c_tilda, double vel_unit, double mu, double gamma);
 double ERF(double x);
 
-int ComputeRadialVelocity(Real density, double mass, Real r_init, 
+Eint ComputeRadialVelocity(Real density, double mass, Real r_init, 
 			  double VelocityUnits, double LengthUnits,
 			  Real dm_velrot_corr, double radius_vr[], double Vr[], 
-			  double exterior_rho[], int Npts);
+			  double exterior_rho[], Eint Npts);
 
 /*******************************************************/
 
-static int CollapseTestParticleCount = 0;
+static Eint CollapseTestParticleCount = 0;
 
 static Real CosmologySimulationOmegaBaryonNow       = 0.0463;
 static Real CollapseTestInitialMetallicity = 1e-6;
 static Real SphereColour = 1e-6;
 
-int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
+Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 				     FLOAT SphereRadius[MAX_SPHERES],
 				     FLOAT SphereCoreRadius[MAX_SPHERES],
 				     Real SphereDensity[MAX_SPHERES],
@@ -73,22 +73,22 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 				     Real SphereCutOff[MAX_SPHERES],
 				     Real SphereAng1[MAX_SPHERES],
 				     Real SphereAng2[MAX_SPHERES],
-				     int   SphereNumShells[MAX_SPHERES],
-				     int   SphereType[MAX_SPHERES],
-				     int   SphereConstantPressure[MAX_SPHERES],
-				     int   SphereSmoothSurface[MAX_SPHERES],
+				     Eint   SphereNumShells[MAX_SPHERES],
+				     Eint   SphereType[MAX_SPHERES],
+				     Eint   SphereConstantPressure[MAX_SPHERES],
+				     Eint   SphereSmoothSurface[MAX_SPHERES],
 				     Real SphereSmoothRadius[MAX_SPHERES],
 				     Real SphereHII[MAX_SPHERES],
 				     Real SphereHeII[MAX_SPHERES],
 				     Real SphereHeIII[MAX_SPHERES],
 				     Real SphereH2I[MAX_SPHERES],
-				     int   SphereUseParticles,
+				     Eint   SphereUseParticles,
 				     Real ParticleMeanDensity,
 				     Real UniformVelocity[MAX_DIMENSION],
-				     int   SphereUseColour,
-				     int   SphereUseMetals,
+				     Eint   SphereUseColour,
+				     Eint   SphereUseMetals,
 				     Real InitialTemperature, 
-				     Real InitialDensity, int level,
+				     Real InitialDensity, Eint level,
 				     Real CollapseTestInitialFractionHII, 
 				     Real CollapseTestInitialFractionHeII,
 				     Real CollapseTestInitialFractionHeIII, 
@@ -98,8 +98,8 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 {
   /* declarations */
 
-  int dim, i, j, k, m, sphere;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint dim, i, j, k, m, sphere;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
     HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0,
     MetalNum = 0;
   Real xdist,ydist,zdist;
@@ -111,7 +111,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
   FieldType[NumberOfBaryonFields++] = TotalEnergy;
   if (DualEnergyFormalism)
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  int ivel = NumberOfBaryonFields;
+  Eint ivel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
   if (GridRank > 1) 
     FieldType[NumberOfBaryonFields++] = Velocity2;
@@ -138,7 +138,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
   if (SphereUseMetals)
     FieldType[MetalNum = NumberOfBaryonFields++] = Metallicity;
 
-  int ColourNum = NumberOfBaryonFields;
+  Eint ColourNum = NumberOfBaryonFields;
   if (SphereUseColour)
     FieldType[NumberOfBaryonFields++] = Metallicity; /* fake it with metals */
 
@@ -215,8 +215,8 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
 
-  int SetupLoopCount, npart = 0;
-  for (SetupLoopCount = 0; SetupLoopCount < 1+min(SphereUseParticles, 1);
+  Eint SetupLoopCount, npart = 0;
+  for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(SphereUseParticles, 1);
        SetupLoopCount++) {
 
     /* Set densities */
@@ -274,7 +274,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
     Real density, dens1 = 0.0, Velocity[MAX_DIMENSION], DiskVelocity[MAX_DIMENSION] = {0.0, 0.0, 0.0}, temperature, temp1, sigma, sigma1, colour, weight, a = 0.0, DMVelocity[MAX_DIMENSION], metallicity, outer_radius;
     FLOAT r, rcyl, x, y = 0, z = 0;
-    int n = 0, ibin;
+    Eint n = 0, ibin;
 
     double SphereRotationalPeriod[MAX_SPHERES];
     double VelocityKep = 0;
@@ -464,8 +464,8 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
 	    r = sqrt(xpos*xpos + ypos*ypos + zpos*zpos);
 	    rcyl = sqrt(xpos*xpos + ypos*ypos);
-	    r = max(r, 0.1*CellWidth[0][0]);
-	    rcyl = max(rcyl, 0.1*CellWidth[0][0]);
+	    r = enzo::max(r, 0.1*CellWidth[0][0]);
+	    rcyl = enzo::max(rcyl, 0.1*CellWidth[0][0]);
 
 	    /* Compute Cartesian coordinates for rotational properties */
 	    	    
@@ -526,7 +526,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 		 Bertschinger 1985) */
 
 	      if (SphereType[sphere] == 8) {
-		ibin = (int) floor(r * NR);
+		ibin = (Eint) floor(r * NR);
 		radial_velocity = vr[ibin] + 
 		  (vr[ibin+1] - vr[ibin]) / (radius_vr[ibin+1] - radius_vr[ibin]) *
 		  (r - radius_vr[ibin]);
@@ -623,7 +623,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 		else
 		  ScaleHeight = InnerScaleHeight * 
 		    POW(rcyl/ThickenTransitionRadius, 1.05);
-		ScaleHeight = max(ScaleHeight, 2*CellWidth[0][0]);
+		ScaleHeight = enzo::max(ScaleHeight, 2*CellWidth[0][0]);
 
 //		printf("r=%" FSYM", z=%" FSYM", h=%" GSYM", rho=%" GSYM", T=%" GSYM"\n", 
 //		       rcyl,zpos,ScaleHeight,MidplaneDensity,MidplaneTemperature);
@@ -685,7 +685,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 
 		  if (dim == 0)
 		    dens1 = SphereDensity[sphere]*PEXP(-drad/ScaleHeightR)/
-		      POW(cosh(zheight/max(ScaleHeightz, CellWidth[0][0])), 2);
+		      POW(cosh(zheight/enzo::max(ScaleHeightz, CellWidth[0][0])), 2);
 
 		  //		if (dens1 < density)
 		  //		  break;
@@ -800,7 +800,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 	       density (see Bertschinger 1985) */
 
 	      if (SphereType[sphere] == 8) {
-		ibin = (int) floor(r * NR);
+		ibin = (Eint) floor(r * NR);
 		radial_velocity = vr[ibin] + 
 		  (vr[ibin+1] - vr[ibin]) / (radius_vr[ibin+1] - radius_vr[ibin]) *
 		  (r - radius_vr[ibin]);
@@ -844,7 +844,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 		    r > SphereRadius[sphere]) {
 	      Real ramp = 1.0 - 1.0 * tanh((3.0/(SphereSmoothRadius[sphere]-1.0))*
 					    (r/SphereRadius[sphere] - 1.0));
-	      ramp = max(ramp, 1.0/density);
+	      ramp = enzo::max(ramp, 1.0/density);
 	      density *= ramp;
 	      if (SphereConstantPressure[sphere] == TRUE) {
 		temperature /= ramp;
@@ -1011,7 +1011,7 @@ int grid::CollapseTestInitializeGrid(int NumberOfSpheres,
 /* Routine to return a Gaussian random deviate with zero mean and unite
    variance (adapted from Numerical Recipes). */
 
-static int gasdev_iset = 0;
+static Eint gasdev_iset = 0;
 static Real gasdev_gset;
 
 Real gasdev()
@@ -1088,10 +1088,10 @@ double ERF(double x)
     (x - POW(x,3)/3.0 + POW(x,5)/10.0 - POW(x,7)/42.0 + POW(x,9)/216.0);
 }
 
-int ComputeRadialVelocity(Real density, double mass, Real r_init, 
+Eint ComputeRadialVelocity(Real density, double mass, Real r_init, 
 			  double VelocityUnits, double LengthUnits,
 			  Real dm_rotvel_corr, double radius_vr[], double Vr[], 
-			  double exterior_rho[], int Npts)
+			  double exterior_rho[], Eint Npts)
 {
 
   const Real theta0 = 0.5*pi, theta1 = 1.9*pi;
@@ -1102,7 +1102,7 @@ int ComputeRadialVelocity(Real density, double mass, Real r_init,
   Real t_init, t_i, r_i, dr;
   Real z_vir, t_vir;
   Real t_ta, rho_ci, r_ta_now;
-  int i, n, iinit = 0, i_boundary = 0, ithis = 0;
+  Eint i, n, iinit = 0, i_boundary = 0, ithis = 0;
 
   dtheta = (theta1 - theta0) / (NTHETA-1.0);
   for (i = 0; i < NTHETA; i++) {

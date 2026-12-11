@@ -30,7 +30,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::CollectParticleMassFlaggingField(void)
+Eint grid::CollectParticleMassFlaggingField(void)
 {
  
   /* If serial, do nothing. */
@@ -48,14 +48,14 @@ int grid::CollectParticleMassFlaggingField(void)
 
   /* compute size */
 
-  int i, dim, size = 1;
+  Eint i, dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Collect the sum on the grid's main processor */
 
   MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-  MPI_Arg Count = size;
+  int Count = size;
 
   Real *buffer = new Real[size];
   for (i = 0; i < size; i++)

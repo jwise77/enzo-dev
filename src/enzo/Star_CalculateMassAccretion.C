@@ -26,12 +26,12 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
+Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 {
 
   if ((this->type != BlackHole && this->type != MBH) || 
@@ -41,7 +41,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
   if (this->type == MBH && MBHAccretion == 0)
     return SUCCESS;
 
-  const int AccretionType = LOCAL_ACCRETION;
+  const Eint AccretionType = LOCAL_ACCRETION;
   FLOAT time = CurrentGrid->OldTime;
 
   if (time <= 0)
@@ -52,8 +52,8 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, time);
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
     
   /* Find fields: density, total energy, velocity1-3. */
@@ -73,14 +73,14 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
     }
 
-  int igrid[MAX_DIMENSION], dim, index, size = 1;
+  Eint igrid[MAX_DIMENSION], dim, index, size = 1;
   Real c_s, mu, number_density, old_mass, mdot;
   Real mdot_original = 0.0, mdot_Edd;
   Real *temperature, v_rel;
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= CurrentGrid->GridDimension[dim];
-    igrid[dim] = (int) ((pos[dim] - CurrentGrid->GridLeftEdge[dim]) /
+    igrid[dim] = (Eint) ((pos[dim] - CurrentGrid->GridLeftEdge[dim]) /
 			CurrentGrid->CellWidth[0][0]);
   }
 
@@ -238,7 +238,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
     if (MBHAccretingMassRatio > 0) {
       mdot *= MBHAccretingMassRatio;
     } else if (MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_ANALYTIC) {
-      mdot *= min(POW(CurrentGrid->CellWidth[0][0]/BondiRadius, 1.5), 1.0);
+      mdot *= enzo::min(POW(CurrentGrid->CellWidth[0][0]/BondiRadius, 1.5), 1.0);
     } 
     
     /* Don't take out too much mass suddenly; this is usually not needed 
@@ -265,7 +265,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
       double vorticity;
       Real curl_x, curl_y, curl_z;
-      int index_yp1, index_ym1, index_zp1, index_zm1;
+      Eint index_yp1, index_ym1, index_zp1, index_zm1;
       FLOAT dx = CurrentGrid->CellWidth[0][0], 
 	dy = CurrentGrid->CellWidth[1][0], 
 	dz = CurrentGrid->CellWidth[2][0];
@@ -337,7 +337,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
     if (MBHAccretion == 7 || MBHAccretion == 17) {
 
-      int index_L;
+      Eint index_L;
       double alpha  = 0.1, kappa  = 0.4, lambda;
       double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
       FLOAT CellVolume = 1, BoxSize = 1, DensityConversion = 1, VelocityConversion = 1;
@@ -359,16 +359,16 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
       /* Find angular momentum in 27 cells */
 	
-      for (int kk = -1; kk <= 1; kk++) {
+      for (Eint kk = -1; kk <= 1; kk++) {
 	// relative position
 	delz = (CurrentGrid->CellLeftEdge[2][igrid[2] + kk + CurrentGrid->GridStartIndex[2]] + 
 		0.5*CurrentGrid->CellWidth[2][0] - pos[2]) * BoxSize; // in Mpc
 	
-	for (int jj = -1; jj <= 1; jj++) {
+	for (Eint jj = -1; jj <= 1; jj++) {
 	  dely = (CurrentGrid->CellLeftEdge[1][igrid[1] + jj + CurrentGrid->GridStartIndex[1]] + 
 		  0.5*CurrentGrid->CellWidth[1][0] - pos[1]) * BoxSize;
 	  
-	  for (int ii = -1; ii <= 1; ii++) {
+	  for (Eint ii = -1; ii <= 1; ii++) {
 	    delx = (CurrentGrid->CellLeftEdge[0][igrid[0] + ii + CurrentGrid->GridStartIndex[0]] + 
 		    0.5*CurrentGrid->CellWidth[0][0] - pos[0]) * BoxSize;
 
@@ -438,7 +438,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
     if (MBHAccretion == 8 || MBHAccretion == 18) {
 
-      int index_i1, index_j1, index_k1, index_i2, index_j2, index_k2, divergence;
+      Eint index_i1, index_j1, index_k1, index_i2, index_j2, index_k2, divergence;
       index_i1 = 
 	((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
 	 igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
@@ -482,7 +482,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
       // Calculate accretion rate in SolarMass/s
       // mdot = -rho * A * div(v) in SolarMass/sec (if no converging flow, no accretion)
-      mdot = max(0.0, -density * DensityUnits * POW(CurrentGrid->CellWidth[0][0]*LengthUnits, 2.0) *
+      mdot = enzo::max(0.0, -density * DensityUnits * POW(CurrentGrid->CellWidth[0][0]*LengthUnits, 2.0) *
 		 divergence * VelocityUnits / SolarMass);	
     }		   
 
@@ -492,9 +492,9 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
        a logistical purpose (to combine radiative+mechanical feedbacks for example) */
 
     mdot_Edd = 4.0 * PI * GravConst * old_mass * mh /
-      max(MBHFeedbackRadiativeEfficiency, 0.1) / sigma_thompson / clight;     
+      enzo::max(MBHFeedbackRadiativeEfficiency, 0.1) / sigma_thompson / clight;     
     if (MBHAccretion < 10 && MBHAccretingMassRatio != BONDI_ACCRETION_CORRECT_NUMERICAL) {
-      mdot = min(mdot, mdot_Edd); 
+      mdot = enzo::min(mdot, mdot_Edd); 
     }
 
     /* No accretion if the BH is in some low-density and cold cell. */

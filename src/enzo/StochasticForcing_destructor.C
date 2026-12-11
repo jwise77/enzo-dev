@@ -14,7 +14,7 @@
 //
 StochasticForcing::~StochasticForcing() 
 {
-    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
 	delete [] Amplitude[dim];
 	delete [] InjectionEven[dim];
 	delete [] InjectionOdd[dim];

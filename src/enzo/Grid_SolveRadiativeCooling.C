@@ -30,22 +30,22 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
  
-int RadiationFieldRecomputeMetalRates = TRUE;
+Eint RadiationFieldRecomputeMetalRates = TRUE;
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int RadiationFieldCalculateRates(FLOAT Time);
-int FindField(int field, int farray[], int numfields);
-int GadgetCalculateCooling(Real *d, Real *e, Real *ge, 
+Eint RadiationFieldCalculateRates(FLOAT Time);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+Eint GadgetCalculateCooling(Real *d, Real *e, Real *ge, 
                  Real *u, Real *v, Real *w,
-                 int *in, int *jn, int *kn, 
-                 int *iexpand, hydro_method *imethod, int *idual, int *idim,
-                 int *is, int *js, int *ks, int *ie, int *je, 
-                 int *ke, Real *dt, Real *aye,
+                 Eint *in, Eint *jn, Eint *kn, 
+                 Eint *iexpand, hydro_method *imethod, Eint *idual, Eint *idim,
+                 Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, 
+                 Eint *ke, Real *dt, Real *aye,
                   Real *fh, Real *utem, Real *uxyz, 
                  Real *uaye, Real *urho, Real *utim,
                  Real *gamma);
@@ -53,11 +53,11 @@ int GadgetCalculateCooling(Real *d, Real *e, Real *ge,
 extern "C" void FORTRAN_NAME(multi_cool)(
 	Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de,
 	Real *HI, Real *HII, Real *HeI, Real *HeII, Real *HeIII,
-	int *in, int *jn, int *kn, int *nratec, int *iexpand,
-	hydro_method *imethod, int *igammah,
-        int *idual, int *ispecies, int *imetal, int *imcool, int *idust, int *idim,
-	int *is, int *js, int *ks, int *ie, int *je, int *ke, int *ih2co,
-	int *ipiht,
+	Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iexpand,
+	hydro_method *imethod, Eint *igammah,
+        Eint *idual, Eint *ispecies, Eint *imetal, Eint *imcool, Eint *idust, Eint *idim,
+	Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke, Eint *ih2co,
+	Eint *ipiht,
 	Real *dt, Real *aye, Real *redshift, Real *temstart, Real *temend,
 	Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
 	Real *eta1, Real *eta2, Real *gamma, Real *z_solar,
@@ -73,27 +73,27 @@ extern "C" void FORTRAN_NAME(multi_cool)(
 	Real *rotla,
 	Real *gpldl, Real *gphdl, Real *HDltea, Real *HDlowa,
 	Real *gaHIa, Real *gaH2a, Real *gaHea, Real *gaHpa, Real *gaela,
-	Real *gasgra, Real *metala, int *n_xe, Real *xe_start, Real *xe_end,
-	Real *inutot, int *iradtype, int *nfreq, int *imetalregen,
-	int *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p,
-	int *iradtrans, Real *photogamma,
-	int *ih2optical, int *iciecool, Real *ciecoa,
- 	int *icmbTfloor, int *iClHeat,
- 	Real *clEleFra, int *clGridRank, int *clGridDim,
+	Real *gasgra, Real *metala, Eint *n_xe, Real *xe_start, Real *xe_end,
+	Real *inutot, Eint *iradtype, Eint *nfreq, Eint *imetalregen,
+	Eint *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p,
+	Eint *iradtrans, Real *photogamma,
+	Eint *ih2optical, Eint *iciecool, Real *ciecoa,
+ 	Eint *icmbTfloor, Eint *iClHeat,
+ 	Real *clEleFra, Eint *clGridRank, Eint *clGridDim,
  	Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4, Real *clPar5,
- 	int *clDataSize, Real *clCooling, Real *clHeating);
+ 	Eint *clDataSize, Real *clCooling, Real *clHeating);
  
 extern "C" void FORTRAN_NAME(solve_cool)(
 	Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w,
-	int *in, int *jn, int *kn, int *nratec, int *iexpand,
-	hydro_method *imethod, int *cool_method, int *idual, int *idim, int *igammah,
-	int *is, int *js, int *ks, int *ie, int *je, int *ke,
+	Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iexpand,
+	hydro_method *imethod, Eint *cool_method, Eint *idual, Eint *idim, Eint *igammah,
+	Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke,
 	Real *dt, Real *aye, Real *temstart, Real *temend, Real *fh,
 	Real *utem, Real *uxyz, Real *urho, Real *utim,
 	Real *eta1, Real *eta2, Real *gamma, Real *coola, Real *gammaha, Real *mu);
  
  
-int grid::SolveRadiativeCooling()
+Eint grid::SolveRadiativeCooling()
 {
  
   /* Return if this doesn't concern us. */
@@ -111,14 +111,14 @@ int grid::SolveRadiativeCooling()
  
   /* Declarations */
  
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   FLOAT a = 1.0, dadt;
  
   /* Compute size (in floats) of the current grid. */
  
-  int i, dim, size = 1;
+  Eint i, dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -142,8 +142,8 @@ int grid::SolveRadiativeCooling()
  
   /* Find photo-ionization fields */
 
-  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  int gammaNum;
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint gammaNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
@@ -160,7 +160,7 @@ int grid::SolveRadiativeCooling()
   if ( UseMHD ) {
     totalenergy = new Real[size];
     Real B2;
-    for (int n=0; n<size; n++) {
+    for (Eint n=0; n<size; n++) {
       B2 = pow(BaryonField[B1Num][n],2) + pow(BaryonField[B2Num][n],2) + pow(BaryonField[B3Num][n],2);
       totalenergy[n] = BaryonField[TENum][n] - 0.5*B2/BaryonField[DensNum][n];
     }
@@ -194,8 +194,8 @@ int grid::SolveRadiativeCooling()
  
   /* Metal cooling codes. */
 
-  int MetalNum = 0, SNColourNum = 0;
-  int MetalFieldPresent = FALSE;
+  Eint MetalNum = 0, SNColourNum = 0;
+  Eint MetalFieldPresent = FALSE;
 
   // First see if there's a metal field (so we can conserve species in
   // the solver)
@@ -257,7 +257,7 @@ int grid::SolveRadiativeCooling()
   if (MultiSpecies) {
 
     // Multispecies cooling
-    int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+    Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
 
     FORTRAN_NAME(multi_cool)(
        density, totalenergy, gasenergy, velocity1, velocity2, velocity3,
@@ -316,7 +316,7 @@ int grid::SolveRadiativeCooling()
 
     // Gadget cooling
 
-    int result = GadgetCalculateCooling (
+    Eint result = GadgetCalculateCooling (
 	density,totalenergy,gasenergy,velocity1,
 	velocity2,velocity3,GridDimension,GridDimension+1,
 	GridDimension+2, &ComovingCoordinates, &HydroMethod,
@@ -352,7 +352,7 @@ int grid::SolveRadiativeCooling()
 
   if ( UseMHD ) {
     Real B2, v2;//, rho, eint, p, h, cs, dpdrho, dpde;
-    for (int n=0; n<size; n++) {
+    for (Eint n=0; n<size; n++) {
       B2 = pow(BaryonField[B1Num][n],2) + pow(BaryonField[B2Num][n],2) + pow(BaryonField[B3Num][n],2);
 
       /* Always trust gas energy in cooling routine */

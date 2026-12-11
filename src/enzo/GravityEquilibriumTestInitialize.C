@@ -30,10 +30,10 @@
 #include "TopGridData.h"
  
  
-void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
  
  
-int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
+Eint GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
 			      HierarchyEntry &TopGrid, TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -46,7 +46,7 @@ int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
  
   char  line[MAX_LINE_LENGTH];
-  int   ret;
+  Eint   ret;
  
   /* Error check. */
  
@@ -85,7 +85,7 @@ int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
  
   /* set up field names and units */
  
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = TEName;
   if (DualEnergyFormalism)

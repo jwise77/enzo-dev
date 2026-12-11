@@ -25,18 +25,18 @@
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 
-int grid::RadiativeTransferH2II(PhotonPackageEntry **PP, int cellindex, 
+Eint grid::RadiativeTransferH2II(PhotonPackageEntry **PP, Eint cellindex, 
 				Real tau, FLOAT photonrate, Real geo_correction,
-				int kdissH2IINum)
+				Eint kdissH2IINum)
 {
   FLOAT dPH2II = 0.0;
   // at most use all photons for photo-ionizations
   if (tau > 2.e1) //Completely Optically Thick
     dPH2II = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
   else if (tau > 1.e-4) //Exponential decline in photons
-    dPH2II = min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
+    dPH2II = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else //Optically thin case
-    dPH2II = min((*PP)->Photons*tau, (*PP)->Photons);
+    dPH2II = enzo::min((*PP)->Photons*tau, (*PP)->Photons);
   
   //dPH2II is the number of absorptions due to H2II
   dPH2II = dPH2II * geo_correction;

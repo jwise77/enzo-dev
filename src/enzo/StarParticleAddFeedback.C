@@ -39,25 +39,25 @@
 
 #define MAX_TEMPERATURE 1e8
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-					int level, Real &Radius, 
+Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
+					Eint level, Real &Radius, 
 					double &EjectaDensity, double &EjectaMetalDensity,
 					double &EjectaThermalEnergy);
-int RemoveParticles(LevelHierarchyEntry *LevelArray[], int level, int ID);
-FLOAT FindCrossSection(int type, Real energy);
+Eint RemoveParticles(LevelHierarchyEntry *LevelArray[], Eint level, Eint ID);
+FLOAT FindCrossSection(Eint type, Real energy);
 
-int StarParticleAddFeedback(TopGridData *MetaData, 
-			    LevelHierarchyEntry *LevelArray[], int level, 
+Eint StarParticleAddFeedback(TopGridData *MetaData, 
+			    LevelHierarchyEntry *LevelArray[], Eint level, 
 			    Star* &AllStars, bool* &AddedFeedback)
 {
 
   Star *cstar;
   bool MarkedSubgrids = false;
   bool SphereCheck;
-  int l, SkipMassRemoval, SphereContained, SphereContainedNextLevel, dummy, count;
+  Eint l, SkipMassRemoval, SphereContained, SphereContainedNextLevel, dummy, count;
   Real influenceRadius, RootCellWidth, SNe_dt, dtForThisStar, MassLoss;
   double EjectaThermalEnergy, EjectaDensity, EjectaMetalDensity;
   FLOAT Time;
@@ -195,7 +195,7 @@ int StarParticleAddFeedback(TopGridData *MetaData,
        While walking through the hierarchy, look for particle to
        change their properties to post-feedback values. */
 
-    int CellsModified = 0;
+    Eint CellsModified = 0;
 
     if (SkipMassRemoval == FALSE) {
 
@@ -206,7 +206,7 @@ int StarParticleAddFeedback(TopGridData *MetaData,
       double Q_HI, sigma;
       Real deltaE;
 #ifdef TRANSFER
-      int nbins;
+      Eint nbins;
       double Q[MAX_ENERGY_BINS];
       Real energies[MAX_ENERGY_BINS];
       if (RadiativeTransfer) {

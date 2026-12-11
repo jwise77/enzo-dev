@@ -26,7 +26,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-void ExposeGridHierarchy(int NumberOfGrids)
+void ExposeGridHierarchy(Eint NumberOfGrids)
 {
 
 #ifdef USE_PYTHON
@@ -51,7 +51,7 @@ void ExposeGridHierarchy(int NumberOfGrids)
     GridTimes[:] = harray[:,16:17]
     GridNumberOfParticles[:] = harray[:,17:18] */
 
-  int counter=0;
+  Eint counter=0;
 
   //fprintf(stderr, "counter: %" ISYM "\n", counter++); // 0
   flat_dimensions[1] = 3;

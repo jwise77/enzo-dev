@@ -28,7 +28,7 @@
  
 /* function prototypes */
  
-int grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded)
+Eint grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded)
 {
  
   /* Return if this doesn't concern us. */
@@ -36,7 +36,7 @@ int grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded)
   if (ProcessorNumber != MyProcessorNumber || !UseHydro)
     return SUCCESS;
  
-  int i, j, dim, field;
+  Eint i, j, dim, field;
  
   /* Error check */
  
@@ -57,7 +57,7 @@ int grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded)
  
     /* compute size (in floats) of flux storage and then copy.  */
  
-    int size = 1;
+    Eint size = 1;
     for (j = 0; j < GridRank; j++)
       size *=
 	BoundaryFluxesToBeAdded->LeftFluxEndGlobalIndex[dim][j] -

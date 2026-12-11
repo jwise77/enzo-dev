@@ -31,10 +31,10 @@
  
 /* function prototypes */
  
-int DepositBaryonsChildren(HierarchyEntry *DepositGrid,
+Eint DepositBaryonsChildren(HierarchyEntry *DepositGrid,
 			   HierarchyEntry *Grid, FLOAT Time);
  
-int DepositBaryons(HierarchyEntry *Grid, FLOAT When)
+Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When)
 {
    /* Get the time and dt for this grid.  Compute time+1/2 dt. */
  
@@ -75,7 +75,7 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When)
 }
  
  
-int DepositBaryonsChildren(HierarchyEntry *DepositGrid,
+Eint DepositBaryonsChildren(HierarchyEntry *DepositGrid,
 			   HierarchyEntry *Grid, FLOAT DepositTime)
 {
  

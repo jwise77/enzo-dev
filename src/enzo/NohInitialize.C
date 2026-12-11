@@ -33,7 +33,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-int NohInitialize(FILE *fptr, 
+Eint NohInitialize(FILE *fptr, 
 		  FILE *Outfptr, 
 		  HierarchyEntry &TopGrid,
 		  TopGridData &MetaData)
@@ -47,7 +47,7 @@ int NohInitialize(FILE *fptr,
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  int  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
+  Eint  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
        SubgridDims[MAX_DIMENSION] = {0};
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 

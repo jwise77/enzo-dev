@@ -23,16 +23,16 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
-void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, 
+void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, 
 			  Real kmin, Real kmax, Real dk,
-			  FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
+			  FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
 
 
-int grid::CollapseMHD3DInitializeGrid(int n_sphere,
+Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere,
 				      FLOAT r_sphere[MAX_SPHERES],
 				      FLOAT rc_sphere[MAX_SPHERES],
 				      Real rho_sphere[MAX_SPHERES],
@@ -42,10 +42,10 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 				      Real omega_sphere[MAX_SPHERES], 
 				      Real turb_sphere[MAX_SPHERES], 
 				      Real Bnaught, Real theta_B,
-				      int Bdirection,
-				      int   sphere_type[MAX_SPHERES],
-				      Real rho_medium, Real p_medium, int level,
-				      int SetBaryonFields)
+				      Eint Bdirection,
+				      Eint   sphere_type[MAX_SPHERES],
+				      Real rho_medium, Real p_medium, Eint level,
+				      Eint SetBaryonFields)
 {
 
   const Real HIIFraction = 1.2e-5;
@@ -54,7 +54,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
   const Real HMFraction = 2.0e-9;
   const Real H2IFraction = 2.0e-4;
   const Real H2IIFraction = 3.0e-14;
-  int TurbulenceSeed = 191105;
+  Eint TurbulenceSeed = 191105;
   Real *TurbulenceVelocity[3];
   Real HIFraction, HeIFraction, eFraction;
   HIFraction = CoolData.HydrogenFractionByMass - HIIFraction;
@@ -69,9 +69,9 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   /* declarations */
 
-  int dim, i, j, k, sphere, activesize;
+  Eint dim, i, j, k, sphere, activesize;
 
-  int phip_num = 0;
+  Eint phip_num = 0;
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
   FieldType[NumberOfBaryonFields++] = Velocity1;
@@ -95,7 +95,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
     FieldType[NumberOfBaryonFields++] = DebugField;  
   }
 
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
     H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
   if (MultiSpecies) {
@@ -154,7 +154,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   for (dim = 0; dim < GridRank; dim++) {
     TurbulenceVelocity[dim] = new Real[activesize];
-    for (int n = 0; n < activesize; n++) {
+    for (Eint n = 0; n < activesize; n++) {
       TurbulenceVelocity[dim][n] = 0.0;
     }
   }
@@ -168,7 +168,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  int n_bin = 6401;
+  Eint n_bin = 6401;
   Real radius[n_bin];
   Real rho_be[n_bin];
 
@@ -176,7 +176,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
     enzo::print("Opening ./be.dat\n");
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
-    for (int i = 0; i < n_bin; i++) {
+    for (Eint i = 0; i < n_bin; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -199,7 +199,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
     char line[MAX_LINE_LENGTH];
     /* Get rid of the comment line */
     fgets(line, MAX_LINE_LENGTH, fptr);
-    for (int i = 0; i < n_bin; i++) {
+    for (Eint i = 0; i < n_bin; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("SIT data not enough\n");
         return FAIL;
@@ -213,7 +213,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2, B2, Bx, By, Bz;
   FLOAT phi, theta, x=0., y=0., z=0.;
-  int n = 0;
+  Eint n = 0;
   
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
@@ -255,7 +255,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	  FLOAT r = sqrt(pow(fabs(x-sphere_position[sphere][0]), 2) +
 		   pow(fabs(y-sphere_position[sphere][1]), 2) +
 		   pow(fabs(z-sphere_position[sphere][2]), 2) );
-	  r = max(r, 0.1*CellWidth[0][0]);
+	  r = enzo::max(r, 0.1*CellWidth[0][0]);
 
 	  if (r < r_sphere[sphere]) {
 
@@ -332,7 +332,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	      FLOAT r_be = r*ksi_e/r_sphere[sphere];
 	      // find the position of r_be in rho_be
 	      FLOAT dis_old = 1e10, dis;
-	      int n;
+	      Eint n;
 	      for (n = 0; n < n_bin; n++) {
 		dis = fabs(radius[n]-r_be);
 		if (dis > dis_old) {
@@ -363,7 +363,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 	    if (sphere_type[sphere] == 5) {
 	      Real Br, Btheta;
 	      FLOAT dis_theta_old = 1e10, dis_theta;
-	      int ii;
+	      Eint ii;
 	      Real theta1 = (theta < M_PI/2.0) ? theta : M_PI - theta;
 	      for (ii = 0; ii < n_bin; ii++) {
 		dis_theta = fabs(theta_sit[ii] - theta1);
@@ -527,7 +527,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
 
     /* Set turbulent velocity field */
-  int igrid;
+  Eint igrid;
     n = 0;
     /*    for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
@@ -558,7 +558,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
 
 
-  int TestBinary = 0;
+  Eint TestBinary = 0;
   if (TestBinary == 1 && level == 0) {
 
     //NumberOfParticleAttributes = 3;
@@ -598,7 +598,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
   }
 
 
-  int PutSinkParticle = 0;
+  Eint PutSinkParticle = 0;
   Real ppos[3];
   ppos[0] = 0.50001;
   ppos[1] = 0.50001;
@@ -640,7 +640,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere,
 
   /* Set uniform species fractions */
 
-  int index;
+  Eint index;
   if (MultiSpecies > 0) {
     for (k = 0, index = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)

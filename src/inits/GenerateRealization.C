@@ -25,38 +25,38 @@ extern "C" void FORTRAN_NAME(set_common)(FLOAT *lam0_in, FLOAT *omega0_in,
 extern "C" FLOAT FORTRAN_NAME(calc_f)(FLOAT *aye);
 extern "C" FLOAT FORTRAN_NAME(calc_ayed)(FLOAT *aye);
  
-int GenerateField(int Rank, int Dims[3], int MaxDims[3], int WaveNumberCutoff,
-		  FLOAT *Field, int FieldType, int NewCenter[3],
-		  int Refinement, int StartIndex[3], 
-		  int RandomNumberGenerator, int Species);
-int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Npart,
-               int GridRank, int Starts[3], int Ends[3], int RootGridDims[3]);
-int WriteIntField(int Rank, int Dims[3], int *Field, char *Name, int Part, int Npart,
-                  int GridRank, int Starts[3], int Ends[3], int RootGridDims[3]);
+Eint GenerateField(Eint Rank, Eint Dims[3], Eint MaxDims[3], Eint WaveNumberCutoff,
+		  FLOAT *Field, Eint FieldType, Eint NewCenter[3],
+		  Eint Refinement, Eint StartIndex[3], 
+		  Eint RandomNumberGenerator, Eint Species);
+Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Eint Npart,
+               Eint GridRank, Eint Starts[3], Eint Ends[3], Eint RootGridDims[3]);
+Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, Eint Npart,
+                  Eint GridRank, Eint Starts[3], Eint Ends[3], Eint RootGridDims[3]);
  
-void fcol(FLOAT *x, int n, int m, FILE *log_fptr);
+void fcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
  
-void RemoveSubGridParticles(FLOAT *From, FLOAT *To, int Dims[],
-			   int Start[], int End[]);
+void RemoveSubGridParticles(FLOAT *From, FLOAT *To, Eint Dims[],
+			   Eint Start[], Eint End[]);
  
  
  
-int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
+Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
 {
  
   FLOAT *ParticleField, *GridField, LeftEdge[3], RightEdge[3], ParticleOffset;
-  int *ParticleTypeField;
+  Eint *ParticleTypeField;
  
   FLOAT GrowthFunction, aye = 1.0, ayed, Temp;
-  int i, j, k, dim, size, index, NumberOfParticles, MaxDimsThisLevel[3];
+  Eint i, j, k, dim, size, index, NumberOfParticles, MaxDimsThisLevel[3];
   long_int big;
  
   FILE *dumpfile;
  
 #ifdef DUMP_OK
-  int         dump_ok = 1;
+  Eint         dump_ok = 1;
 #else
-  int         dump_ok = 0;
+  Eint         dump_ok = 0;
 #endif
  
   if (dump_ok) dumpfile = fopen("DumpGR","a");
@@ -121,7 +121,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
     // Find out where to remove particles if SubGridParameters is set
  
-    int SubStart[3], SubEnd[3], ParticlesRemoved = 1, Shift[3];
+    Eint SubStart[3], SubEnd[3], ParticlesRemoved = 1, Shift[3];
 
     if (SubGridParameters) {
       for (dim = 0; dim < Parameters->Rank; dim++) {
@@ -336,7 +336,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
     // Generate and write out default (dark matter) type field
  
-    if ((ParticleTypeField = new int[size]) == NULL) {
+    if ((ParticleTypeField = new Eint[size]) == NULL) {
       enzo::print(stderr, "GenerateRealization: malloc failure ({}).\n", size);
       exit(EXIT_FAILURE);
     }
@@ -398,7 +398,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
     Temp = OmegaBaryonNow/OmegaMatterNow;
     for (i = 0; i < size; i++)
-      GridField[i] = max(GridField[i] + 1.0, 0.1) * Temp;
+      GridField[i] = enzo::max(GridField[i] + 1.0, 0.1) * Temp;
  
     WriteField(Parameters->Rank, Parameters->GridDims,
 	       GridField, Parameters->GridDensityName, 0, 1,
@@ -449,10 +449,10 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
 }
  
  
-void RemoveSubGridParticles(FLOAT *From, FLOAT *To, int Dims[],
-			   int Start[], int End[])
+void RemoveSubGridParticles(FLOAT *From, FLOAT *To, Eint Dims[],
+			   Eint Start[], Eint End[])
 {
-  int i, j, k, findex = 0, tindex = 0;
+  Eint i, j, k, findex = 0, tindex = 0;
  
   for (k = 0; k < Dims[2]; k++)
     for (j = 0; j < Dims[1]; j++)

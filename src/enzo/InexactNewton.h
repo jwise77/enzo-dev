@@ -75,17 +75,17 @@ class InexactNewtonSolver
   EnzoVector *fvec;
   
   // solver parameters
-  int    DampNewt;  // use damped Newton (linesearch) [!=0] or not [=0]
-  int    Nmax_it;   // maximum number of Newton iterations
-  int    INChoice;  // inexact Newton method
-  int    NtolNorm;  // choice of norm for testing nonlinear convergence:
+  Eint    DampNewt;  // use damped Newton (linesearch) [!=0] or not [=0]
+  Eint    Nmax_it;   // maximum number of Newton iterations
+  Eint    INChoice;  // inexact Newton method
+  Eint    NtolNorm;  // choice of norm for testing nonlinear convergence:
   Real  Ntol;      // nonlinear solver tolerance
   Real  IN1;       // inexact Newton parameter
   Real  IN2;       // inexact Newton parameter
   Real  LSmin;     // minimum line-search step size
 
   // solver diagnostics and internal constants 
-  int    Niters;    // number of Newton iterations performed
+  Eint    Niters;    // number of Newton iterations performed
   Real  INforce;   // inexact Newton force
   Real  fnorm;     // nonlinear residual norm
   Real  fnorm0;    // temporary nonlinear residual norm
@@ -94,9 +94,9 @@ class InexactNewtonSolver
 
   // internal utility routines:
   //   computes the inexact Newton force
-  int InexactNewtonForce();
+  Eint InexactNewtonForce();
   //   computes the linesearch step size
-  int LinesearchStepSize(NonlinearProblemABC *prob, 
+  Eint LinesearchStepSize(NonlinearProblemABC *prob, 
 			 EnzoVector *x, EnzoVector *dx);
 
 
@@ -111,11 +111,11 @@ class InexactNewtonSolver
 
   // Performs nonlinear solve: prob is Implicit Problem object, 
   //   x is vector object with initial guess (in) and solution (out)
-  int Solve(NonlinearProblemABC *prob, EnzoVector *x);
+  Eint Solve(NonlinearProblemABC *prob, EnzoVector *x);
   
   // Newton solver information routines:
   //   number of nonlinear iterations
-  int GetNonlinearIterations();
+  Eint GetNonlinearIterations();
   //   final nonlinear residual value
   Real GetNonlinearResidual();
   //   final linesearch step size
@@ -123,18 +123,18 @@ class InexactNewtonSolver
 
   // Newton solver set-parameter routine
   //   Maximum number of Newton iterations, must be >= 1
-  int SetMaxIters(int maxit);
+  Eint SetMaxIters(Eint maxit);
   //   Choice of Inexact Newton forcing method.  See 
   //   InexactNewton_InexactNewtonForce for options.
-  int SetInexactNewton(int choice, Real p1, Real p2);
+  Eint SetInexactNewton(Eint choice, Real p1, Real p2);
   //   Choice of nonlinear convergence measure, as described above.
-  int SetNewtonNorm(int NormChoice);
+  Eint SetNewtonNorm(Eint NormChoice);
   //   Nonlinear tolerance value, as described above.
-  int SetNewtonTolerance(Real tol);
+  Eint SetNewtonTolerance(Real tol);
   //   Minimum value for line-search step size, must be > 0.
-  int SetMinLinesearch(Real min);
+  Eint SetMinLinesearch(Real min);
   //   Damped Newton
-  int SetDampedNewton(int choice);
+  Eint SetDampedNewton(Eint choice);
 
 };
 

@@ -41,8 +41,8 @@ Eint32 compare_hkey(const void *a, const void *b);
 #define FUZZY_BOUNDARY 0.1
 #define FUZZY_ITERATIONS 10
 
-int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount,
-				     int NumberOfGrids, int* &RootProcessors)
+Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount,
+				     Eint NumberOfGrids, Eint* &RootProcessors)
 {
 
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
@@ -50,16 +50,16 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount,
 
   /* Initialize */
   
-  RootProcessors = new int[NumberOfGrids];
-  int *GridWork = new int[NumberOfGrids];
+  RootProcessors = new Eint[NumberOfGrids];
+  Eint *GridWork = new Eint[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
-  int *BlockDivisions = new int[NumberOfProcessors];
-  int *ProcessorWork = new int[NumberOfProcessors];
+  Eint *BlockDivisions = new Eint[NumberOfProcessors];
+  Eint *ProcessorWork = new Eint[NumberOfProcessors];
 
   FLOAT ThisCenter[MAX_DIMENSION];
-  int TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
-  int i, dim, grid_num, block_num;
-  int iter;
+  Eint TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
+  Eint i, dim, grid_num, block_num;
+  Eint iter;
 
   /* Compute the position of each grid on a Hilbert curve */
   // TODO: PARALLELIZE
@@ -136,8 +136,8 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount,
   double div_hkey, min_hkey, max_hkey;
   double hkey_boundary;
   char direction;
-  int LoadedBlock, UnloadedBlock, WorkDifference;
-  int MinWork, MaxWork;
+  Eint LoadedBlock, UnloadedBlock, WorkDifference;
+  Eint MinWork, MaxWork;
   Real WorkImbalance;
 
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
@@ -189,12 +189,12 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount,
 	}
 	grid_num += direction;
       } // ENDWHILE move grids
-      MinWork = min(MinWork, ProcessorWork[i]);
-      MaxWork = max(MaxWork, ProcessorWork[i]);
+      MinWork = enzo::min(MinWork, ProcessorWork[i]);
+      MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
     } // ENDFOR processors
 
-    MinWork = min(MinWork, ProcessorWork[NumberOfProcessors-1]);
-    MaxWork = max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
+    MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors-1]);
+    MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
     WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;

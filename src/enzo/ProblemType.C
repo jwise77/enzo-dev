@@ -68,10 +68,10 @@ EnzoProblemType::EnzoProblemType()
     this->DataLabelCount = 0;
 }
 
-int EnzoProblemType::AddDataLabel(const char *FieldName) {
+Eint EnzoProblemType::AddDataLabel(const char *FieldName) {
     /* We allocate a new copy of FieldName */
     /* Include NUL-terminator */
-    int slen = strlen(FieldName) + 1;
+    Eint slen = strlen(FieldName) + 1;
     char *fcopy = new char[slen];
     strncpy(fcopy, FieldName, slen);
     DataLabel[this->DataLabelCount] = fcopy;
@@ -82,8 +82,8 @@ int EnzoProblemType::AddDataLabel(const char *FieldName) {
 
 grid *EnzoProblemType::CreateNewUniformGrid(
                 grid *ParentGrid,
-                int Rank, int Dimensions[],
-                FLOAT LeftEdge[], FLOAT RightEdge[], int NumParticles,
+                Eint Rank, Eint Dimensions[],
+                FLOAT LeftEdge[], FLOAT RightEdge[], Eint NumParticles,
                 Real UniformDensity,
 				Real UniformTotalEnergy,
 				Real UniformInternalEnergy,
@@ -103,7 +103,7 @@ grid *EnzoProblemType::CreateNewUniformGrid(
     return grid_data;
 }
 
-int EnzoProblemType::InitializeUniformGrid(
+Eint EnzoProblemType::InitializeUniformGrid(
                 grid *tg,
                 Real UniformDensity,
 				Real UniformTotalEnergy,
@@ -113,22 +113,22 @@ int EnzoProblemType::InitializeUniformGrid(
 {
   /* declarations */
  
-  int dim, i, size, field, GCM;
+  Eint dim, i, size, field, GCM;
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
     DINum, DIINum, HDINum, MetalNum, B1Num, B2Num, B3Num, PhiNum;
 
-  int CINum, CIINum, OINum, OIINum, SiINum, SiIINum, SiIIINum, CHINum, CH2INum, 
+  Eint CINum, CIINum, OINum, OIINum, SiINum, SiIINum, SiIIINum, CHINum, CH2INum, 
     CH3IINum, C2INum, COINum, HCOIINum, OHINum, H2OINum, O2INum;
 
 
-  int ExtraField[2];
+  Eint ExtraField[2];
 
   /* create fields */
  
   tg->NumberOfBaryonFields = 0;
   tg->FieldType[tg->NumberOfBaryonFields++] = Density;
-  int vel = tg->NumberOfBaryonFields;
+  Eint vel = tg->NumberOfBaryonFields;
   tg->FieldType[tg->NumberOfBaryonFields++] = Velocity1;
   if (tg->GridRank > 1 || HydroMethod > 2)
     tg->FieldType[tg->NumberOfBaryonFields++] = Velocity2;
@@ -150,7 +150,7 @@ int EnzoProblemType::InitializeUniformGrid(
   }
 
 
-  int colorfields = tg->NumberOfBaryonFields;
+  Eint colorfields = tg->NumberOfBaryonFields;
 
   // Enzo's standard multispecies (primordial chemistry - H, D, He)
   if (TestProblemData.MultiSpecies) {
@@ -434,7 +434,7 @@ void EnzoProblemType::FinalizeGrids(HierarchyEntry **RefLevels,
 
   /* set up subgrids from level 1 to max refinement level -1 */
   
-  int lev;
+  Eint lev;
   for (lev = MaximumRefinementLevel - 1; lev > 0; lev--)
     if (RefLevels[lev]->GridData->ProjectSolutionToParentGrid(
           *(RefLevels[lev-1]->GridData))

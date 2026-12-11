@@ -24,9 +24,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-int grid::FlagCellsToAvoidRefinement()
+Eint grid::FlagCellsToAvoidRefinement()
 {
  
   /* Return if this grid is not on this processor. */
@@ -42,15 +42,15 @@ int grid::FlagCellsToAvoidRefinement()
 
   /* compute size */
  
-  int i, size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint i, size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
-  int NumberOfFlaggedCells = 0;
-  int ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields); 
+  Eint NumberOfFlaggedCells = 0;
+  Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields); 
   if (ColorField == -1)
     ENZO_FAIL("Can't avoid refinement without ForbiddenRefinement field!");
-  int DensNum = FindField(Density, FieldType, NumberOfBaryonFields); 
+  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields); 
   if (ColorField == -1)
     ENZO_FAIL("Can't find Density field.");
  

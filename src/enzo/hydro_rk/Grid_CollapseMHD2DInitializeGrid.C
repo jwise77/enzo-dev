@@ -23,25 +23,25 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-int grid::CollapseMHD2DInitializeGrid(FLOAT r_sphere,
+Eint grid::CollapseMHD2DInitializeGrid(FLOAT r_sphere,
 				      FLOAT rc_sphere,
 				      Real rho_sphere,
 				      Real p_sphere, 
 				      Real cs_sphere,
 				      Real omega_sphere, Real B0, Real theta_B,
-				      int   sphere_type,
-				      Real rho_medium, Real p_medium, int level)
+				      Eint   sphere_type,
+				      Real rho_medium, Real p_medium, Eint level)
 {
   /* declarations */
 
-  int dim, i, j, k, m, sphere;
+  Eint dim, i, j, k, m, sphere;
 
-    int phip_num;
+    Eint phip_num;
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
   FieldType[NumberOfBaryonFields++] = Velocity1;
@@ -83,7 +83,7 @@ int grid::CollapseMHD2DInitializeGrid(FLOAT r_sphere,
 
   Real rho, vel[3], eint, etot, h, cs, dpdrho, dpde, v2, B2, Bx, By, Bz;
   FLOAT phi, theta;
-  int n = 0;
+  Eint n = 0;
   
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
@@ -110,7 +110,7 @@ int grid::CollapseMHD2DInitializeGrid(FLOAT r_sphere,
 	  FLOAT r = sqrt(pow(fabs(x-sphere_position[sphere][0]), 2) +
 		   pow(fabs(y-sphere_position[sphere][1]), 2) +
 		   pow(fabs(z-sphere_position[sphere][2]), 2) );
-	  r = max(r, 0.1*CellWidth[0][0]);
+	  r = enzo::max(r, 0.1*CellWidth[0][0]);
 
 	  if (r < r_sphere[sphere]) {
 

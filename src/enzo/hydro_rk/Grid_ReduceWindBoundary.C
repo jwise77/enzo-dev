@@ -25,11 +25,11 @@
 #include "Grid.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int grid::ReduceWindBoundary()
+Eint grid::ReduceWindBoundary()
 {
 
   if (ProcessorNumber != MyProcessorNumber) {
@@ -40,14 +40,14 @@ int grid::ReduceWindBoundary()
     VelocityUnits = 1.0;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
 
-  int igrid;
+  Eint igrid;
   Real Vmax = 5e5/VelocityUnits;
   Real WindReduceFactor = 10.0;
 
@@ -55,9 +55,9 @@ int grid::ReduceWindBoundary()
   
   if (GridLeftEdge[0] == DomainLeftEdge[0]) {
     
-    for (int k = 0; k < GridDimension[2]; k++) {
-      for (int j = 0; j < GridDimension[1]; j++) {
-	for (int i = 0; i < GridStartIndex[0]; i++) {
+    for (Eint k = 0; k < GridDimension[2]; k++) {
+      for (Eint j = 0; j < GridDimension[1]; j++) {
+	for (Eint i = 0; i < GridStartIndex[0]; i++) {
 	  igrid = i + (j + k*GridDimension[1])*GridDimension[0];
 	  if (BaryonField[Vel1Num][igrid] > Vmax) {
 	    BaryonField[Vel1Num][igrid] /= WindReduceFactor;
@@ -72,9 +72,9 @@ int grid::ReduceWindBoundary()
   
   if (GridRightEdge[0] == DomainRightEdge[0]) {
     
-    for (int k = 0; k < GridDimension[2]; k++) {
-      for (int j = 0; j < GridDimension[1]; j++) {
-	for (int i = GridEndIndex[0]+1; i < GridDimension[0]; i++) {
+    for (Eint k = 0; k < GridDimension[2]; k++) {
+      for (Eint j = 0; j < GridDimension[1]; j++) {
+	for (Eint i = GridEndIndex[0]+1; i < GridDimension[0]; i++) {
 	  igrid = i + (j + k*GridDimension[1])*GridDimension[0];
 	  if (BaryonField[Vel1Num][igrid] < -Vmax) {
 	    BaryonField[Vel1Num][igrid] /= WindReduceFactor;
@@ -89,9 +89,9 @@ int grid::ReduceWindBoundary()
   
   if (GridLeftEdge[1] == DomainLeftEdge[1]) {
     
-    for (int k = 0; k < GridDimension[2]; k++) {
-      for (int j = 0; j < GridStartIndex[1]; j++) {
-	for (int i = 0; i < GridDimension[0]; i++) {
+    for (Eint k = 0; k < GridDimension[2]; k++) {
+      for (Eint j = 0; j < GridStartIndex[1]; j++) {
+	for (Eint i = 0; i < GridDimension[0]; i++) {
 	  igrid = i + (j + k*GridDimension[1])*GridDimension[0];
 	  if (BaryonField[Vel2Num][igrid] > Vmax) {
 	    BaryonField[Vel2Num][igrid] /= WindReduceFactor;
@@ -106,9 +106,9 @@ int grid::ReduceWindBoundary()
   
   if (GridRightEdge[1] == DomainRightEdge[1]) {
     
-    for (int k = 0; k < GridDimension[2]; k++) {
-      for (int j = GridEndIndex[1]+1; j < GridDimension[1]; j++) {
-	for (int i = 0; i < GridDimension[0]; i++) {
+    for (Eint k = 0; k < GridDimension[2]; k++) {
+      for (Eint j = GridEndIndex[1]+1; j < GridDimension[1]; j++) {
+	for (Eint i = 0; i < GridDimension[0]; i++) {
 	  igrid = i + (j + k*GridDimension[1])*GridDimension[0];
 	  if (BaryonField[Vel2Num][igrid] < -Vmax) {
 	    BaryonField[Vel2Num][igrid] /= WindReduceFactor;
@@ -123,9 +123,9 @@ int grid::ReduceWindBoundary()
   
   if (GridLeftEdge[2] == DomainLeftEdge[2]) {
     
-    for (int k = 0; k < GridStartIndex[2]; k++) {
-      for (int j = 0; j < GridDimension[1]; j++) {
-	for (int i = 0; i < GridDimension[0]; i++) {
+    for (Eint k = 0; k < GridStartIndex[2]; k++) {
+      for (Eint j = 0; j < GridDimension[1]; j++) {
+	for (Eint i = 0; i < GridDimension[0]; i++) {
 	  igrid = i + (j + k*GridDimension[1])*GridDimension[0];
 	  if (BaryonField[Vel3Num][igrid] > Vmax) {
 	    BaryonField[Vel3Num][igrid] /= WindReduceFactor;
@@ -140,9 +140,9 @@ int grid::ReduceWindBoundary()
   
   if (GridRightEdge[2] == DomainRightEdge[2]) {
     
-    for (int k = GridEndIndex[2]+1; k < GridDimension[2]; k++) {
-      for (int j = 0; j < GridDimension[1]; j++) {
-	for (int i = 0; i < GridDimension[0]; i++) {
+    for (Eint k = GridEndIndex[2]+1; k < GridDimension[2]; k++) {
+      for (Eint j = 0; j < GridDimension[1]; j++) {
+	for (Eint i = 0; i < GridDimension[0]; i++) {
 	  igrid = i + (j + k*GridDimension[1])*GridDimension[0];
 	  if (BaryonField[Vel3Num][igrid] < -Vmax) {
 	    BaryonField[Vel3Num][igrid] /= WindReduceFactor;

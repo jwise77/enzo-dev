@@ -32,13 +32,13 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, 
-			      int Target, int Tag, MPI_Comm CommWorld, 
-			      int BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
+			      Eint Target, Eint Tag, MPI_Comm CommWorld, 
+			      Eint BufferSize);
 #endif /* USE_MPI */
 
 
-int grid::SetSubgridMarkerFromParent(grid *Parent, int level)
+Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
 {
 
   /* Return if this grid is not on this processor. */
@@ -48,11 +48,11 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level)
 
   /* declarations */
     
-  int i, j, k, dim, index, pindex, gzsize;
-  int pi, pj, pk, buffer_index, marker_level;
-  int GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
-  int ParentStart[MAX_DIMENSION], CellOffset[MAX_DIMENSION];
-  int Refinement[MAX_DIMENSION], MarkerRefinement;
+  Eint i, j, k, dim, index, pindex, gzsize;
+  Eint pi, pj, pk, buffer_index, marker_level;
+  Eint GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
+  Eint ParentStart[MAX_DIMENSION], CellOffset[MAX_DIMENSION];
+  Eint Refinement[MAX_DIMENSION], MarkerRefinement;
   Eint32 *buffer = NULL;
   grid *marker;
 
@@ -72,7 +72,7 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level)
   Parent->ComputeRefinementFactors(this, Refinement);
   for (dim = 0; dim < GridRank; dim++) {
     ParentStart[dim] = 
-      int((CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][0]) /
+      Eint((CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][0]) /
 	  Parent->CellWidth[dim][0]);
     CellOffset[dim] = nint((CellLeftEdge[dim][0] -
 			    Parent->CellLeftEdge[dim][ParentStart[dim]]) /
@@ -141,7 +141,7 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level)
 
     // Calculate sizes of the ghost zones including overlap next to
     // the edges
-    int dim1, dim2;
+    Eint dim1, dim2;
     for (dim = 0, gzsize = 0; dim < GridRank; dim++) {
       dim1 = (dim+1) % 3;
       dim2 = (dim+2) % 3;

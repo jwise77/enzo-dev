@@ -20,9 +20,9 @@
 #include "typedefs.h"
  
  
-int FindField(int field, int farray[], int numfields)
+Eint FindField(Eint field, Eint farray[], Eint numfields)
 {
-  for (int i = 0; i < numfields; i++)
+  for (Eint i = 0; i < numfields; i++)
     if (field == farray[i])
       return i;
  

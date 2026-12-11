@@ -40,12 +40,12 @@
  
  
  
-int TracerParticleCreation(FILE *fptr, HierarchyEntry &TopGrid,
+Eint TracerParticleCreation(FILE *fptr, HierarchyEntry &TopGrid,
 			   TopGridData &MetaData)
 {
  
   char line[MAX_LINE_LENGTH];
-  int dim;
+  Eint dim;
  
   // Set default values for parameters
  

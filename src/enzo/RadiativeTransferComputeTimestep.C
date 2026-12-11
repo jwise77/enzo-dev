@@ -32,25 +32,25 @@
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
 
-extern int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
+extern Eint LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 //int LastTimestepUseHII = FALSE;
 Real LastPhotonDT[2] = {-1,-1};
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
+Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
 				     TopGridData *MetaData, Real dtLevelAbove,
-				     int level)
+				     Eint level)
 {
 
   if (RadiativeTransferAdaptiveTimestep == FALSE && 
       dtPhoton != FLOAT_UNDEFINED)
     return SUCCESS;
 
-  const int MaxStepsPerHydroStep = 8;
+  const Eint MaxStepsPerHydroStep = 8;
   Real PhotonCourantFactor;
 
   switch (RadiativeTransferAdaptiveTimestep) {
@@ -65,7 +65,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   const Real MaxDTDecrease = 1e-10;
 
   LevelHierarchyEntry *Temp;
-  int l, maxLevel, ncells_rad;
+  Eint l, maxLevel, ncells_rad;
   FLOAT HydroTime;
   Real ThisPhotonDT;
   const Real unchangedLimit = 0.1*PhotonCourantFactor*huge_number;
@@ -128,7 +128,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
 	    ComputePhotonTimestepHII(DensityUnits, LengthUnits, VelocityUnits, 
 				     afloat, MetaData->GlobalMaximumkphIfront);
 	  if (ThisPhotonDT > lowerLimit)
-	    dtPhoton = min(dtPhoton, ThisPhotonDT);
+	    dtPhoton = enzo::min(dtPhoton, ThisPhotonDT);
 	}
 
   // Calculate timestep by limiting to a max change in intensity
@@ -140,7 +140,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
 	    ComputePhotonTimestepTau(DensityUnits, LengthUnits, VelocityUnits, 
 				     afloat);
 	  if (ThisPhotonDT > lowerLimit)
-	    dtPhoton = min(dtPhoton, ThisPhotonDT);
+	    dtPhoton = enzo::min(dtPhoton, ThisPhotonDT);
 	}
 
     dtPhoton = PhotonCourantFactor * CommunicationMinValue(dtPhoton);
@@ -174,13 +174,13 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   if (dtPhoton >= unchangedLimit) {
     for (Temp = LevelArray[maxLevel]; Temp; Temp = Temp->NextGridThisLevel) {
       ThisPhotonDT = Temp->GridData->ComputePhotonTimestep();
-      dtPhoton = min(dtPhoton, ThisPhotonDT);
+      dtPhoton = enzo::min(dtPhoton, ThisPhotonDT);
     } // ENDFOR grids
     dtPhoton = CommunicationMinValue(dtPhoton);
 
     // Ensure that not too many photon timesteps are taken per hydro step
     HydroTime = LevelArray[maxLevel]->GridData->ReturnTime();
-    dtPhoton = max(dtPhoton, 
+    dtPhoton = enzo::max(dtPhoton, 
 		   (HydroTime - PhotonTime) / MaxStepsPerHydroStep);
     //LastTimestepUseHII = FALSE;
   } // ENDIF
@@ -195,8 +195,8 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   if ((HydroTime+dtTol - PhotonTime) < dtPhoton) {
     if (debug) 
       enzo::print("HydroTime = {:f}, PhotonTime = {:f}, dtPhoton = {:g}, dtPhoton0 = {:g}\n", HydroTime, PhotonTime, dtPhoton, Saved_dtPhoton);
-    dtPhoton = min(1.01 * (HydroTime - PhotonTime), Saved_dtPhoton);
-    dtPhoton = max(dtPhoton, 1e-4*Saved_dtPhoton);
+    dtPhoton = enzo::min(1.01 * (HydroTime - PhotonTime), Saved_dtPhoton);
+    dtPhoton = enzo::max(dtPhoton, 1e-4*Saved_dtPhoton);
     //LastTimestepUseHII = FALSE;
   }
 

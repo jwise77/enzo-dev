@@ -15,7 +15,7 @@
 #include "StochasticForcing.h"
 #include "global_data.h"
 
-int StochasticForcing::ReadSpectrum(char *fname)
+Eint StochasticForcing::ReadSpectrum(char *fname)
 {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
 
@@ -30,8 +30,8 @@ int StochasticForcing::ReadSpectrum(char *fname)
 
     char line[MAX_LINE_LENGTH];
     
-	for (int dim = 0; dim < SpectralRank; dim++)
-	    for (int m = 0; m < NumNonZeroModes; m++) {
+	for (Eint dim = 0; dim < SpectralRank; dim++)
+	    for (Eint m = 0; m < NumNonZeroModes; m++) {
             fgets(line, MAX_LINE_LENGTH, fptr);
             enzo::scan_values(line, SpectrumEven[dim][m], SpectrumOdd[dim][m]);
         }
@@ -43,7 +43,7 @@ int StochasticForcing::ReadSpectrum(char *fname)
     return SUCCESS;
 }
 
-int StochasticForcing::WriteSpectrum(char *fname)
+Eint StochasticForcing::WriteSpectrum(char *fname)
 {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
 
@@ -55,8 +55,8 @@ int StochasticForcing::WriteSpectrum(char *fname)
         ENZO_VFAIL("WriteSpectrum: failed to open file  {}\n", fname)
     }
 
-	for (int dim = 0; dim < SpectralRank; dim++)
-	    for (int m = 0; m < NumNonZeroModes; m++)
+	for (Eint dim = 0; dim < SpectralRank; dim++)
+	    for (Eint m = 0; m < NumNonZeroModes; m++)
             enzo::print(fptr, "{:.16f} {:.16f}\n", SpectrumEven[dim][m], SpectrumOdd[dim][m]);
     
     

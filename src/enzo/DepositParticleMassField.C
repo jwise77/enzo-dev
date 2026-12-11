@@ -25,10 +25,10 @@
  
 /* function prototypes */
  
-int DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid,
+Eint DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid,
 				     HierarchyEntry *Grid, FLOAT Time);
  
-int DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep)
+Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep)
 {
  
   /* Get the time and dt for this grid.  Compute time+1/2 dt. */
@@ -85,7 +85,7 @@ int DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep)
  
  
  
-int DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid,
+Eint DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid,
 				     HierarchyEntry *Grid, FLOAT DepositTime)
 {
  

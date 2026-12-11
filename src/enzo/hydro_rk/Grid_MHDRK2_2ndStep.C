@@ -24,12 +24,12 @@
 
 
 double ReturnWallTime();
-int MHDTimeUpdate_CUDA(Real **Prim, int GridDimension[], 
-			int GridStartIndex[], int GridEndIndex[], int GridRank,
+Eint MHDTimeUpdate_CUDA(Real **Prim, Eint GridDimension[], 
+			Eint GridStartIndex[], Eint GridEndIndex[], Eint GridRank,
 		        Real dtdx, Real dt, Real C_h, Real C_p, Real cTheta_Limiter);
 
-int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], 
-			 int NumberOfSubgrids, int level,
+Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], 
+			 Eint NumberOfSubgrids, Eint level,
 			 ExternalBoundary *Exterior)
   /*
     NumberOfSubgrids: the actual number of subgrids + 1
@@ -66,15 +66,15 @@ int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
     this->ReduceWindBoundary();
 
   Real *dU[NEQ_MHD+NSpecies+NColor];
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
   
-  int activesize = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint activesize = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
 
-  for (int field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
+  for (Eint field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
     dU[field] = new Real[activesize];
   }
 
@@ -89,7 +89,7 @@ int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
 
   /* Compute dU */
 
-  int fallback = 0;
+  Eint fallback = 0;
   if (this->MHD3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 
 		  0.5, MinimumSupportEnergyCoefficient, fallback) == FAIL) {
     return FAIL;
@@ -107,8 +107,8 @@ int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
 
     this->CopyOldBaryonFieldToBaryonField();
     // change species from density to mass fraction
-    for (int ns = NEQ_MHD; ns < NEQ_MHD+NSpecies+NColor; ns++) {
-      for (int n = 0; n < size; n++) {
+    for (Eint ns = NEQ_MHD; ns < NEQ_MHD+NSpecies+NColor; ns++) {
+      for (Eint n = 0; n < size; n++) {
 	Prim[ns][n] /= Prim[iden][n];
       }
     }
@@ -127,7 +127,7 @@ int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
     return FAIL;
   }
 
-  for (int field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
+  for (Eint field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
     delete [] dU[field];
   }
   
@@ -137,9 +137,9 @@ int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
   the current maximum value of that Density. */
   
   if(OutputOnDensity == 1){
-    int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-    for(int i = 0; i < size; i++)
-      CurrentMaximumDensity = max(BaryonField[DensNum][i], CurrentMaximumDensity);
+    Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+    for(Eint i = 0; i < size; i++)
+      CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
   }
 
   return SUCCESS;

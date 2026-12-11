@@ -32,7 +32,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 // HDF5 function prototypes
  
@@ -40,28 +40,28 @@ void my_exit(int status);
  
 // function prototypes
  
-int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
  
-int  DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
-int  CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
-			 LevelHierarchyEntry *LevelArray[], int level);
-int  CopyOverlappingParticleMassFields(grid* CurrentGrid,
+Eint  DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
+Eint  CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
+			 LevelHierarchyEntry *LevelArray[], Eint level);
+Eint  CopyOverlappingParticleMassFields(grid* CurrentGrid,
 				      TopGridData *MetaData,
 				      LevelHierarchyEntry *LevelArray[],
-				      int level);
+				      Eint level);
  
  
  
  
-int OutputAsParticleData(TopGridData &MetaData,
+Eint OutputAsParticleData(TopGridData &MetaData,
 			 LevelHierarchyEntry *LevelArray[],
-			 int RegionStart[], int RegionEnd[],
+			 Eint RegionStart[], Eint RegionEnd[],
 			 FLOAT RegionStartCoordinate[],
-			 FLOAT RegionEndCoordinate[], int RegionLevel,
+			 FLOAT RegionEndCoordinate[], Eint RegionLevel,
 			 const char *OutputFileName)
 {
  
-  int i, j, k, dim, level, part, TotalRefineBy = 1;
+  Eint i, j, k, dim, level, part, TotalRefineBy = 1;
   Real TempCellWidth, BaseRadius;
   FLOAT RegionLeft[MAX_DIMENSION], RegionRight[MAX_DIMENSION];
  
@@ -76,7 +76,7 @@ int OutputAsParticleData(TopGridData &MetaData,
   herr_t      h5_error = -1;
  
   hsize_t     Slab_Dims[2];
-  int         Slab_Rank;
+  Eint         Slab_Rank;
   hsize_t mem_stride, mem_count;
   hsize_t file_stride[2], file_count[2];
  
@@ -85,11 +85,11 @@ int OutputAsParticleData(TopGridData &MetaData,
  
   const char *dset_name;
  
-  int         io_log = 1;
+  Eint         io_log = 1;
  
  
  
-  int ii = sizeof(float32);
+  Eint ii = sizeof(float32);
  
   switch(ii)
   {
@@ -110,7 +110,7 @@ int OutputAsParticleData(TopGridData &MetaData,
  
   }
  
-  int jj = sizeof(FLOAT);
+  Eint jj = sizeof(FLOAT);
  
   switch(jj)
   {
@@ -192,7 +192,7 @@ int OutputAsParticleData(TopGridData &MetaData,
   /* Initialize Particle List info */
  
   ListOfParticles *ListOfParticlesHead[NUM_PARTICLE_TYPES];
-  int TotalNumberOfParticles[NUM_PARTICLE_TYPES];
+  Eint TotalNumberOfParticles[NUM_PARTICLE_TYPES];
   for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
     ListOfParticlesHead[i] = NULL;
     TotalNumberOfParticles[i] = 0;
@@ -317,7 +317,7 @@ int OutputAsParticleData(TopGridData &MetaData,
       /* Copy grid lists into the full list. */
  
       ListOfParticles *Temp = ListOfParticlesHead[i];
-      int count = 0;
+      Eint count = 0;
       while (Temp != NULL) {
 //     printf("i=%" ISYM" part=%" ISYM" count=%" ISYM"\n", i, Temp->NumberOfParticles, count);
 	for (dim = 0; dim < MetaData.TopGridRank; dim++)

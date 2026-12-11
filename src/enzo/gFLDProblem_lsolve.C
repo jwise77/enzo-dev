@@ -70,7 +70,7 @@
 #include "gFLDProblem.h"
 
 
-int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, 
+Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, 
 			EnzoVector *u, Real delta)
 {
 //   if (debug)  printf("Entering gFLDProblem::lsolve routine\n");
@@ -81,7 +81,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
 
   // in case MPI is not included
 #ifndef MPI_INT
-  int MPI_COMM_WORLD = 0;
+  Eint MPI_COMM_WORLD = 0;
 #endif
   
   // have b communicate neighbor information and enforce BCs
@@ -91,8 +91,8 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
     ENZO_FAIL("lsolve error: EnforceBoundary failure");
 
   // check that b matches local vector size (including ghosts, etc)
-  int ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
-  int vsz[4];
+  Eint ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  Eint vsz[4];
   b->size(&vsz[0], &vsz[1], &vsz[2], &vsz[3], 
 	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (vsz[0] != LocDims[0]) 
@@ -123,7 +123,7 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   // steps (1) and (2): local solves 
   //          c_m = Mi*b_m   (store c_m in b_m) 
   //          y_m = Mi*U
-  int ix, iy, iz, idx, irow, icol, size=Nchem+1, two=2;
+  Eint ix, iy, iz, idx, irow, icol, size=Nchem+1, two=2;
   Real *Lblock, *tmp;
   Real *M = new Real[size*size];
   Real *bvec = new Real[2*size];
@@ -246,9 +246,9 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   //       set matrix values over grid
   Real *u_E = u->GetData(0);
   Real *u0_E = U0->GetData(0);
-  int Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
-  int Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
-  int Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
+  Eint Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
+  Eint Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
+  Eint Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
   for (ix=0; ix<stSize*Nx*Ny*Nz; ix++)  Ptmpvec[ix]=0.0;
   //       NOTE: Temp and OpacityE are still valid from nlresid
   //
@@ -277,16 +277,16 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
 
   //       re-scale delta to relative residual and not actual
   delta /= b->rmsnorm();
-  delta = min(delta, 1.0e-6);
+  delta = enzo::min(delta, 1.0e-6);
 
   //       insert rhs, sol vectors into HYPRE vectors x and b
   ilower[0] = SolvIndices[0][0];
   iupper[0] = SolvIndices[0][1];
-  int xBuff, yBuff, zBuff;
+  Eint xBuff, yBuff, zBuff;
   xBuff = ghXl-SolvOff[0];
   yBuff = (ghYl-SolvOff[1])-SolvIndices[1][0];
   zBuff = (ghZl-SolvOff[2])-SolvIndices[2][0];
-  int Zbl, Ybl;
+  Eint Zbl, Ybl;
 //   if (debug)  printf("lsolve: calling HYPRE_StructVectorSetBoxValues\n");
   for (iz=SolvIndices[2][0]; iz<=SolvIndices[2][1]; iz++) {
     Zbl = (iz+zBuff)*ArrDims[0]*ArrDims[1];

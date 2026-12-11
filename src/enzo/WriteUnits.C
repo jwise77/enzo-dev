@@ -18,7 +18,7 @@
 #include "macros_and_parameters.h"
 #include "units.h"
 
-int WriteUnits(FILE *fptr)
+Eint WriteUnits(FILE *fptr)
 {
 
   /* write output to file */

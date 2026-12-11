@@ -24,7 +24,7 @@
 #include "Grid.h"
  
  
-int grid::ComovingGravitySourceTerm()
+Eint grid::ComovingGravitySourceTerm()
 {
  
   /* Return is this is not the right processor. */
@@ -41,7 +41,7 @@ int grid::ComovingGravitySourceTerm()
  
   /* Set AverageDensity (held in global_data.h). */
  
-  int i, j, k, gmf_index;
+  Eint i, j, k, gmf_index;
   Real AverageDensity = 1.;
 
   if (ProblemType == 50 || ProblemType == 60 || ProblemType == 61) //AK

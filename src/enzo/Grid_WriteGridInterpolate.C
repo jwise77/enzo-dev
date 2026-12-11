@@ -32,17 +32,17 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
 /* This macro converts a float and writes it to the local buffer, which,
    when full is written to the file pointed to by fptr. */
  
  
-int grid::WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_name,
-			       int grid_id)
+Eint grid::WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_name,
+			       Eint grid_id)
 {
  
-  int dim, i, field, size = 1;
+  Eint dim, i, field, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
@@ -54,7 +54,7 @@ int grid::WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_name,
     if (Time <= OldTime) {
       ENZO_FAIL("WGI: fields are at the same time or worse.\n");
     } else {
-      coef1 = max((Time - WriteTime)/
+      coef1 = enzo::max((Time - WriteTime)/
 		  (Time - OldTime), 0.0);
       coef2  = (1.0 - coef1);
     }

@@ -24,13 +24,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::AddRandomForcing(Real * norm, Real dtTopGrid)
+Eint grid::AddRandomForcing(Real * norm, Real dtTopGrid)
 {
  
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
   
-  int i, dim;
+  Eint i, dim;
   Real *ForcingField[GridRank];
   Real levelNorm = (*norm)*dtFixed/dtTopGrid;
 
@@ -47,7 +47,7 @@ int grid::AddRandomForcing(Real * norm, Real dtTopGrid)
   // use StochasticForcing in combination with MHDCT
   // for RK2 based solvers, the forcing happens in the Grid_*SourceTerms.C
   } else if (UseDrivingField && HydroMethod == MHD_Li) {
-    int Drive1Num, Drive2Num, Drive3Num;
+    Eint Drive1Num, Drive2Num, Drive3Num;
     if (this->IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
       enzo::print("grid::AddRandomForcing: canot identify driving fields.\n");
       return FAIL;
@@ -68,7 +68,7 @@ int grid::AddRandomForcing(Real * norm, Real dtTopGrid)
 
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
 
 
   LCAPERF_START("grid_AddRandomForcing");
@@ -89,7 +89,7 @@ int grid::AddRandomForcing(Real * norm, Real dtTopGrid)
  
   /* compute the field size */
  
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  

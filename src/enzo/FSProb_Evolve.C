@@ -33,15 +33,15 @@
 #include "CosmologyParameters.h"
 
 /* function prototypes */
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
 
 
-int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) 
+Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) 
 {
   //  if (debug)  printf("Entering FSProb::Evolve routine\n");
 
@@ -50,19 +50,19 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
     return SUCCESS;
 
   // declare some variables
-  int i, j, k;
+  Eint i, j, k;
 
 #ifdef USE_MPI
   //  check that MyProcessorNumber agrees with MPI process ID
-  MPI_Arg MPI_id;
+  int MPI_id;
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
-    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber, int(MPI_id));
+    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber, Eint(MPI_id));
     ENZO_FAIL(" ");
   }
 #endif
 #ifndef MPI_INT
-  int MPI_COMM_WORLD = 0;
+  Eint MPI_COMM_WORLD = 0;
 #endif
 
   // start MPI timer
@@ -129,7 +129,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   }
 
   // fill in the emissivity source array
-  int src_set = 0;
+  Eint src_set = 0;
   Real *RadSrc = extsrc->GetData(0);
   Real *EmissivitySource;
   if (RadSrc == NULL)
@@ -245,10 +245,10 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   HYPRE_StructVectorSetBoxValues(rhsvec, ilower, iupper, rhsentries);
 
   //       set the linear solver tolerance (rescale to relative residual and not actual)
-  Eflt64 delta = min(sol_tolerance/rhsnorm, 1.0e-8);
+  Eflt64 delta = enzo::min(sol_tolerance/rhsnorm, 1.0e-8);
 
   //       insert zero initial guess into HYPRE vector solvec
-  int ix, iy, iz, size;
+  Eint ix, iy, iz, size;
   size = (SolvIndices[0][1]-SolvIndices[0][0]+1)
         *(SolvIndices[1][1]-SolvIndices[1][0]+1)
         *(SolvIndices[2][1]-SolvIndices[2][0]+1);
@@ -322,7 +322,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   }
 
   //       extract values from solution vector 
-  int Zbl, Ybl, xBuff, yBuff, zBuff;
+  Eint Zbl, Ybl, xBuff, yBuff, zBuff;
   xBuff = GhDims[0][0]-SolvOff[0];
   yBuff = (GhDims[1][0]-SolvOff[1])-SolvIndices[1][0];
   zBuff = (GhDims[2][0]-SolvOff[2])-SolvIndices[2][0];
@@ -349,7 +349,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   // enforce a solution floor on the radiation values
   Real Ef_floor = 1.0e-50;
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
-    Efnew[i] = max(Efnew[i], Ef_floor);
+    Efnew[i] = enzo::max(Efnew[i], Ef_floor);
 
   // output status of resulting solution
   Efs_rms = sol->rmsnorm();
@@ -361,8 +361,8 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
 
   // estimate the next time step size (in case it is asked)
   Real diff, w, tmp;
-  int x0len = LocDims[0] + GhDims[0][0] + GhDims[0][1];
-  int x1len = LocDims[1] + GhDims[1][0] + GhDims[1][1];
+  Eint x0len = LocDims[0] + GhDims[0][0] + GhDims[0][1];
+  Eint x1len = LocDims[1] + GhDims[1][0] + GhDims[1][1];
 
   // perform local estimates for the radiation energy relative change
   Real dtfac = 0.0;    //// change this to an input parameter ////
@@ -400,7 +400,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
     
     // communicate to obtain overall sum/max
     Real glob_est;
-    int Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
+    Eint Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
 #ifdef USE_MPI
     if (Nglobal == LocDims[0]*LocDims[1]*LocDims[2])  glob_est = loc_est;
     else {
@@ -419,17 +419,17 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
     
     // compute time step estimate (physical units)
     dt_suggest = (glob_est == 0.0) ? huge_number : dt/glob_est;
-    dt_suggest = min(dt_suggest, huge_number);
+    dt_suggest = enzo::min(dt_suggest, huge_number);
     
     // limit maximum growth per step
-    dt_suggest = min(dt_suggest, 1.1*dt);
+    dt_suggest = enzo::min(dt_suggest, 1.1*dt);
     
     // rescale dt estimates to normalized values
     dt_suggest /= TimeUnits;
     
     // account for min/max time step size (according to user)
-    dt_suggest = max(dt_suggest, mindt);
-    dt_suggest = min(dt_suggest, maxdt);
+    dt_suggest = enzo::max(dt_suggest, mindt);
+    dt_suggest = enzo::min(dt_suggest, maxdt);
 
     if (debug)  enzo::print("    dt_suggest = {:8.2e}\n", dt_suggest);
     if (dt_suggest > 0.0)

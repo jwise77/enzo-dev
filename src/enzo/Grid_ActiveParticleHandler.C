@@ -32,14 +32,14 @@
 #define H_DEBUG 0
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
  
-int grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, int level,
-                                Real dtLevelAbove, int &NumberOfNewParticles)
+Eint grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
+                                Real dtLevelAbove, Eint &NumberOfNewParticles)
 {
 
   if (EnabledActiveParticlesCount == 0) return SUCCESS;
@@ -64,7 +64,7 @@ int grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, int level,
 
   struct ActiveParticleFormationDataFlags flags = flags_default;
 
-  int i;
+  Eint i;
   for (i = 0; i < EnabledActiveParticlesCount; i++)
   {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
@@ -118,8 +118,8 @@ int grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, int level,
 }
 
 
-int grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, int level,
-                                int gridnum, int &NumberOfNewParticles)
+Eint grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, Eint level,
+                                Eint gridnum, Eint &NumberOfNewParticles)
 {
   if(NumberOfParticles == 0)
     return SUCCESS;
@@ -141,13 +141,13 @@ int grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, int leve
   
   LCAPERF_START("grid_ActiveParticleHandler_Convert");
  
-  int particles2convert = 0;
+  Eint particles2convert = 0;
 
-  int *hasharray = new int[NumberOfParticles];
-  for (int i = 0; i < NumberOfParticles; i++)
+  Eint *hasharray = new Eint[NumberOfParticles];
+  for (Eint i = 0; i < NumberOfParticles; i++)
     hasharray[i] = 1;
   NumberOfNewParticles = 0;
-  for (int i = 0; i < NumberOfParticles; i++) {
+  for (Eint i = 0; i < NumberOfParticles; i++) {
     switch(ParticleType[i]) {
     case PARTICLE_TYPE_CLUSTER: 
       //      if (this->Time >= ParticleAttribute[0][i] &&
@@ -162,7 +162,7 @@ int grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, int leve
       strcpy(dummy, "CenOstriker");
       ActiveParticleType_info *my_type =
         get_active_particle_types()[dummy];
-      int enabled_num = my_type->GetEnabledParticleID();
+      Eint enabled_num = my_type->GetEnabledParticleID();
       hasharray[i] = 0;
       /* OK we found a CenOstriker particles - make it into an active particle */
       ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[enabled_num];
@@ -182,7 +182,7 @@ int grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, int leve
       strcpy(dummy, "PopIII");
       ActiveParticleType_info *my_type =
         get_active_particle_types()[dummy];
-      int enabled_num = my_type->GetEnabledParticleID();
+      Eint enabled_num = my_type->GetEnabledParticleID();
       hasharray[i] = 0;
       /* OK we found a PopIII particles - make it into an active particle */
       ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[enabled_num];
@@ -211,11 +211,11 @@ if(particles2convert) {
   } 
 #endif
   if(particles2convert > 0) {
-    int ii = 0;
+    Eint ii = 0;
     /* Destroy particles that are now active particles */
-    for(int i = 0; i < NumberOfParticles; i++) {
+    for(Eint i = 0; i < NumberOfParticles; i++) {
       if(hasharray[i] == 1) {
-	for(int j = 0; j < MAX_DIMENSION; j++) {
+	for(Eint j = 0; j < MAX_DIMENSION; j++) {
 	  ParticlePosition[j][ii] = ParticlePosition[j][i];
 	  ParticleVelocity[j][ii] = ParticleVelocity[j][i];
 	  //ParticleAcceleration[j][ii] = ParticleAcceleration[j][i];
@@ -226,7 +226,7 @@ if(particles2convert) {
 	ParticleMass[ii] = ParticleMass[i];
 	ParticleNumber[ii] = ParticleNumber[i];
 	ParticleType[ii] = ParticleType[i];
-	for(int j = 0; j < NumberOfParticleAttributes;j++) 
+	for(Eint j = 0; j < NumberOfParticleAttributes;j++) 
 	  ParticleAttribute[j][ii] = ParticleAttribute[j][i];
 	ii++;
       }

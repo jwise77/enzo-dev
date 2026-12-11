@@ -25,7 +25,7 @@
 #include "Grid.h"
 #include "phys_constants.h"
  
-int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
+Eint grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
 {
  
   if (MyProcessorNumber != ProcessorNumber)
@@ -33,7 +33,7 @@ int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
  
   /* declarations */
  
-  int dim, i;
+  Eint dim, i;
   Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION], Width[MAX_DIMENSION];
   Real r, fanalytic = 0.0, fradial, ftang;
  
@@ -47,7 +47,7 @@ int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
   /* Set top grid cell size. */
  
   Real TopGridCellWidth = TopGrid->CellWidth[0][0];
-  dtFixed = max(dtFixed, TopGrid->dtFixed);
+  dtFixed = enzo::max(dtFixed, TopGrid->dtFixed);
  
   /* Loop over particles, computing radial distance from the center and
      comparing the analyic force to the compute acceleration (determined
@@ -86,7 +86,7 @@ int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
     ftang = 0.0;
     for (dim = 0; dim < GridRank; dim++)
       ftang += POW(ParticleVelocity[dim][i]/dtFixed, Real(2.0));
-    ftang = sqrt(max(ftang - fradial*fradial, 0.0));
+    ftang = sqrt(enzo::max(ftang - fradial*fradial, 0.0));
  
     /* Compute analytic acceleration. */
  

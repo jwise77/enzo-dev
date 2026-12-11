@@ -31,15 +31,15 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-			     int level, Real &BondiRadius, Real &density,
+Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
+			     Eint level, Real &BondiRadius, Real &density,
 			     Real &RecalibrateAccretingMassRatio);
 
-int StarParticleAccretion(TopGridData *MetaData, 
-			  LevelHierarchyEntry *LevelArray[], int level, 
+Eint StarParticleAccretion(TopGridData *MetaData, 
+			  LevelHierarchyEntry *LevelArray[], Eint level, 
 			  Star *&AllStars)
 {
 

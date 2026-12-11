@@ -21,9 +21,9 @@
 #define UNLOCKED 0
 #define LOCKED 1
  
-static int Lock = UNLOCKED;
+static Eint Lock = UNLOCKED;
  
-int ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real),
+Eint ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real),
 		 Real **Table, Real *TableStep, Real *TableMin,
 		 Real *TableMax)
 {
@@ -31,7 +31,7 @@ int ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real),
 #ifdef USE_LOCK
   Real a;
   while (Lock == LOCKED) {
-    for (int l = 0; l < 10000; l++)
+    for (Eint l = 0; l < 10000; l++)
       a += POW(-1, l)*sin(l);
   }
  
@@ -59,20 +59,20 @@ int ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real),
  
   /* Set Table values to use the most demanding of the parameters. */
  
-  *TableMin  = min(*TableMin, Min);
-  *TableMax  = max(*TableMax, Max);
-  *TableStep = min(*TableStep, Step);
+  *TableMin  = enzo::min(*TableMin, Min);
+  *TableMax  = enzo::max(*TableMax, Max);
+  *TableStep = enzo::min(*TableStep, Step);
  
   /* Allocate room for table. */
  
-  int Space = int((*TableMax - *TableMin)/(*TableStep)) + 1;
+  Eint Space = Eint((*TableMax - *TableMin)/(*TableStep)) + 1;
   if (debug)
     enzo::print("ComputeTable: building table with max = {:f}, n = {}.\n", *TableMax, Space);
   *Table = new Real[Space];
  
   /* Fill out table. */
  
-  for (int i = 0; i < Space; i++)
+  for (Eint i = 0; i < Space; i++)
     *(*Table + i) = (*Function)(Min + Real(i)*Step);
  
   /* Done. */

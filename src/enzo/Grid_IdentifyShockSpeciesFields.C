@@ -25,9 +25,9 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
-int grid::IdentifyShockSpeciesFields(int &MachNum, int &PSTempNum, int &PSDenNum)
+Eint grid::IdentifyShockSpeciesFields(Eint &MachNum, Eint &PSTempNum, Eint &PSDenNum)
 {
   MachNum = PSTempNum = PSDenNum = 0;
 

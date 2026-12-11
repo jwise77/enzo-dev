@@ -35,14 +35,14 @@
 
 
 // function prototypes
-int InitializeRateData(FLOAT Time);
+Eint InitializeRateData(FLOAT Time);
 
 
 
 
-int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, 
+Eint RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, 
 				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, int local)
+				TopGridData &MetaData, Eint local)
 {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -85,7 +85,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
   Real RadHydroInitialFractionHII   = 0.0;
   Real RadHydroInitialFractionHeII  = 0.0;
   Real RadHydroInitialFractionHeIII = 0.0;
-  int   RadHydroChemistry            = 1;
+  Eint   RadHydroChemistry            = 1;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
@@ -118,7 +118,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
     }
 
   // convert input temperature to internal energy
-  RadHydroTemperature = max(RadHydroTemperature,MIN_TEMP); // enforce minimum
+  RadHydroTemperature = enzo::max(RadHydroTemperature,MIN_TEMP); // enforce minimum
   Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu = DEFAULT_MU;
   if (RadHydroChemistry == 1) {
     HI = 1.0 - RadHydroInitialFractionHII;
@@ -164,7 +164,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
   // set up field names and units
   // note: we must set up He species fields as well since Enzo 
   //       requires them for H chemistry (initialized to zero)
-  int BaryonField = 0;
+  Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
   if (DualEnergyFormalism) 
@@ -194,7 +194,7 @@ int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
       DataLabel[BaryonField++] = kdissH2IName;
   }
 
-  for (int i=0; i<BaryonField; i++) 
+  for (Eint i=0; i<BaryonField; i++) 
     DataUnits[i] = NULL;
 
   return SUCCESS;

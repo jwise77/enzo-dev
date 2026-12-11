@@ -31,25 +31,25 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
 
-extern int RadiationFieldRecomputeMetalRates;
+extern Eint RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int RadiationFieldCalculateRates(FLOAT Time);
-int FindField(int field, int farray[], int numfields);
+Eint RadiationFieldCalculateRates(FLOAT Time);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
 extern "C" void FORTRAN_NAME(cool_multi_lum)(
 	Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de,
 	   Real *HI, Real *HII, Real *HeI, Real *HeII, Real *HeIII,
-	Real *lum, int *nlum, Real *dx,
-	int *in, int *jn, int *kn, int *nratec, int *iexpand,
+	Real *lum, Eint *nlum, Real *dx,
+	Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iexpand,
            hydro_method *imethod,
-        int *idual, int *ispecies, int *imetal, int *imcool, int *idim,
-	int *is, int *js, int *ks, int *ie, int *je, int *ke, int *ih2co, 
-	   int *ipiht,
+        Eint *idual, Eint *ispecies, Eint *imetal, Eint *imcool, Eint *idim,
+	Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke, Eint *ih2co, 
+	   Eint *ipiht,
 	Real *dt, Real *aye, Real *temstart, Real *temend,
 	Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
 	Real *eta1, Real *eta2, Real *gamma,
@@ -64,22 +64,22 @@ extern "C" void FORTRAN_NAME(cool_multi_lum)(
 	Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, 
 	   Real *rotla,
 	Real *gpldl, Real *gphdl, Real *HDltea, Real *HDlowa,
-	Real *metala, int *n_xe, Real *xe_start, Real *xe_end,
-	Real *inutot, int *iradfield, int *nfreq, int *imetalregen,
-	int *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p,
-	int *iradtrans, Real *photogamma);
+	Real *metala, Eint *n_xe, Real *xe_start, Real *xe_end,
+	Real *inutot, Eint *iradfield, Eint *nfreq, Eint *imetalregen,
+	Eint *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p,
+	Eint *iradtrans, Real *photogamma);
 extern "C" void FORTRAN_NAME(cool_time)(
 	Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w,
            Real *cooltime,
-	int *in, int *jn, int *kn, int *nratec, int *iexpand, 
-           hydro_method *imethod, int *idual, int *idim,
-	int *is, int *js, int *ks, int *ie, int *je, int *ke,
+	Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iexpand, 
+           hydro_method *imethod, Eint *idual, Eint *idim,
+	Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke,
 	Real *dt, Real *aye, Real *temstart, Real *temend,
 	Real *fh, Real *utem, Real *urho, 
 	Real *eta1, Real *eta2, Real *gamma, Real *coola, Real *mu);
 
 
-int grid::ComputeLuminosity(Real *luminosity, int NumberOfLuminosityFields)
+Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields)
 {
 
   /* Return if this doesn't concern us. */
@@ -87,12 +87,12 @@ int grid::ComputeLuminosity(Real *luminosity, int NumberOfLuminosityFields)
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
 
   /* Compute the size of the fields. */
 
-  for (int dim = 0; dim < GridRank; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
 
   /* Find fields: density, total energy, velocity1-3. */
 
@@ -111,7 +111,7 @@ int grid::ComputeLuminosity(Real *luminosity, int NumberOfLuminosityFields)
 
   /* Find photo-ionization fields */
 
-  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, gammaNum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, gammaNum, kphHMNum, kdissH2IINum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
@@ -139,8 +139,8 @@ int grid::ComputeLuminosity(Real *luminosity, int NumberOfLuminosityFields)
 
   /* Metal cooling codes. */
 
-  int MetalCoolingType = FALSE, MetalNum = 0;
-  int MetalFieldPresent = FALSE;
+  Eint MetalCoolingType = FALSE, MetalNum = 0;
+  Eint MetalFieldPresent = FALSE;
 
   // First see if there's a metal field (so we can conserve species in
   // the solver)

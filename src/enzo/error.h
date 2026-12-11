@@ -6,10 +6,10 @@
 #   include "message.h"
 #   define CHECK_MPI_ERROR(IERR) \
     { \
-      int ierr=IERR; \
+      Eint ierr=IERR; \
       if (ierr != MPI_SUCCESS) { \
         char mpi_error_string[MPI_MAX_ERROR_STRING]; \
-        int mpi_resultlen; \
+        Eint mpi_resultlen; \
 	MPI_Error_string (ierr,mpi_error_string,&mpi_resultlen); \
 	WARNING_MESSAGE; \
 	printf ("MPI Error: %s\n",mpi_error_string); \

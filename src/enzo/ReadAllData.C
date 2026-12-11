@@ -39,16 +39,16 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
-void my_exit(int status);
+void my_exit(Eint status);
  
 /* function prototypes */
  
-int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid, int GridID, HierarchyEntry *ParentGrid, FILE *log_fptr);
-int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
-int ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
-int ReadRadiationData(FILE *fptr);
-int AssignGridToTaskMap(Eint64 *GridIndex, Eint64 *Mem, int Ngrids);
-int mt_read(char *fname);
+Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid, Eint GridID, HierarchyEntry *ParentGrid, FILE *log_fptr);
+Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
+Eint ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
+Eint ReadRadiationData(FILE *fptr);
+Eint AssignGridToTaskMap(Eint64 *GridIndex, Eint64 *Mem, Eint Ngrids);
+Eint mt_read(char *fname);
  
 extern char RadiationSuffix[];
 extern char HierarchySuffix[];
@@ -60,17 +60,17 @@ extern char MTSuffix[];
  
 //#define IO_LOG
 #ifdef IO_LOG
-int io_log = 1;
+Eint io_log = 1;
 #else
-int io_log = 0;
+Eint io_log = 0;
 #endif
 
 // the following HDF5 helper routines are defined in
 // Grid_ReadHierarchyInformationHDF5.C
-int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute, FILE *log_fptr);
-int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr);
+Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint &Attribute, FILE *log_fptr);
+Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], FILE *log_fptr);
 
-int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
+Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
 		ExternalBoundary *Exterior, Real *Initialdt)
  
 {
@@ -94,7 +94,7 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   herr_t h5_status;
   herr_t h5_error = -1;
 
-  int GridID = 1;
+  Eint GridID = 1;
 
 
   // store the original parameter file name, in case we need it later
@@ -157,7 +157,7 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   /* Read Boundary condition info. */
   enzo::print(stderr, "fopen: opening boundary condition file: {}\n", MetaData.BoundaryConditionName);
  
-  int BRerr = 0 ;
+  Eint BRerr = 0 ;
   if ((fptr = fopen(MetaData.BoundaryConditionName, "r")) == NULL) {
     enzo::print(stderr, "Error opening boundary condition file: {}\n", MetaData.BoundaryConditionName);
     //BRerr = 1;
@@ -165,7 +165,7 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   } 
 
   // Try to read external boundaries. If they don't fit grid data we'll set them later below
-  int ReadHDF4B = 0;
+  Eint ReadHDF4B = 0;
 #ifdef USE_HDF4
   if (Exterior->ReadExternalBoundaryHDF4(fptr) == FAIL) {  
     enzo::print(stderr, "Error in ReadExternalBoundary using HDF4  ({}).\n", MetaData.BoundaryConditionName);                  
@@ -213,7 +213,7 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   }
 
   Eint64 GridIndex[MAX_NUMBER_OF_TASKS], OldPN, Mem[MAX_NUMBER_OF_TASKS];
-  int i, ntask;
+  Eint i, ntask;
   i = 0;
 
   while( fscanf(mptr, "Grid %8lld  PN %8lld  Memory %16lld\n", &GridIndex[i], &OldPN, &Mem[i]) != EOF) {
@@ -253,7 +253,7 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
 
     
     // read LevelLookupTable
-    LevelLookupTable = new int[TotalNumberOfGrids];
+    LevelLookupTable = new Eint[TotalNumberOfGrids];
     HDF5_ReadDataset(Hfile_id, "LevelLookupTable", LevelLookupTable, log_fptr);
     
 //     if(MyProcessorNumber == ROOT_PROCESSOR)
@@ -287,7 +287,7 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   if (BRerr) {
     enzo::print(stderr, "Setting External Boundaries.\n");
     Real Dummy[MAX_DIMENSION];
-    int dim;
+    Eint dim;
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       Dummy[dim] = 0.0;
     enzo::print(stderr, "Because of trouble in reading the boundary we reset it now.\n");

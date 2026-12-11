@@ -13,7 +13,7 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
@@ -23,7 +23,7 @@ Real InitialFractionHII = 0.0;
 Real InitialFractionHeII = 0.0;
 Real InitialFractionHeIII = 0.0;
 
-int grid::Collapse3DInitializeGrid(int n_sphere,
+Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
 				   FLOAT r_sphere[MAX_SPHERES],
 				   FLOAT rc_sphere[MAX_SPHERES],
 				   Real rho_sphere[MAX_SPHERES],
@@ -31,16 +31,16 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
 				   Real cs_sphere[MAX_SPHERES],
 				   FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
 				   Real omega_sphere[MAX_SPHERES],
-				   int   sphere_type[MAX_SPHERES],
-				   Real rho_medium, Real p_medium, int level)
+				   Eint   sphere_type[MAX_SPHERES],
+				   Real rho_medium, Real p_medium, Eint level)
 {
   /* declarations */
 
-  int dim, i, j, k, sphere;
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint dim, i, j, k, sphere;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
     HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 #ifdef TRANSFER
-  int kphHINum = 0, gammaNum = 0, kphHeINum = 0,
+  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0,
     kphHeIINum = 0, kdissH2INum = 0, RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
 #endif
 
@@ -126,14 +126,14 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  int n_bin = 6401;
+  Eint n_bin = 6401;
   Real radius[n_bin];
   Real rho_be[n_bin];
 
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
-    for (int i = 0; i < n_bin; i++) {
+    for (Eint i = 0; i < n_bin; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -146,7 +146,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
   
   Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2;
   FLOAT sinphi, cosphi;
-  int n = 0;
+  Eint n = 0;
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++, n++) {
@@ -169,7 +169,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
 	  FLOAT r = sqrt(pow(fabs(x-sphere_position[sphere][0]), 2) +
 		   pow(fabs(y-sphere_position[sphere][1]), 2) +
 		   pow(fabs(z-sphere_position[sphere][2]), 2) );
-	  r = max(r, 0.1*CellWidth[0][0]);
+	  r = enzo::max(r, 0.1*CellWidth[0][0]);
 
 	  if (r < r_sphere[sphere]) {
 
@@ -219,7 +219,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
 	      FLOAT r_be = r*ksi_e/r_sphere[sphere];
 	      // find the position of r_be in rho_be
 	      FLOAT dis_old = 1e10, dis;
-	      int n;
+	      Eint n;
 	      for (n = 0; n < n_bin; n++) {
 		dis = fabs(radius[n]-r_be);
 		if (dis > dis_old) {
@@ -348,7 +348,7 @@ int grid::Collapse3DInitializeGrid(int n_sphere,
     } 
 
   } */
-  int SetStarParticle = 0;
+  Eint SetStarParticle = 0;
   
   if (SetStarParticle && level == 0) {
     double mass_p = 10.0 * 1.989e33;

@@ -6,6 +6,7 @@
 
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
+#include "EnzoTraits.h"
 
 /* Modifiable Parameters */
 
@@ -103,7 +104,6 @@ typedef int            MPI_Arg;
 
 #ifdef LARGE_INTS
 #define Eint long_int
-#define int long_int
 #define HDF5_INT HDF5_I8
 #define HDF5_FILE_INT HDF5_FILE_I8
 #define nint(A) ( (long_int) ((A) + 0.5*sign(A)) )
@@ -152,8 +152,6 @@ typedef int            MPI_Arg;
 
 /* Macro definitions (things C should have) */
 
-#define max(A,B) ((A) > (B) ? (A) : (B))
-#define min(A,B) ((A) < (B) ? (A) : (B))
 #define sign(A)  ((A) >  0  ?  1  : -1 )
 #define POW(X,Y) pow((double) (X), (double) (Y))
 

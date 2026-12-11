@@ -37,18 +37,18 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
-			    Real *InterpolatedValue[], int *ParticleType,
-			    int NumberOfParticles,
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
+			    Real *InterpolatedValue[], Eint *ParticleType,
+			    Eint NumberOfParticles,
 			    FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
-			    int Dimension[MAX_DIMENSION], int Rank,
+			    Eint Dimension[MAX_DIMENSION], Eint Rank,
 			    Real *Fields[],
-			    int NumberOfFieldsToInterpolate, int FillMode);
+			    Eint NumberOfFieldsToInterpolate, Eint FillMode);
  
  
-int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
+Eint grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
 {
  
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0)
@@ -56,7 +56,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
  
   /* Count number of tracer particles on this grid. */
  
-  int dim, n, NumberOfTracerParticles = 0, DensNum, size = 1;
+  Eint dim, n, NumberOfTracerParticles = 0, DensNum, size = 1;
   for (n = 0; n < NumberOfParticles; n++)
     if (ParticleType[n] == PARTICLE_TYPE_TRACER)
       NumberOfTracerParticles++;
@@ -92,7 +92,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
  
   /* Allocate space for tracer particle write buffer. */
  
-  int BufferSize = NumberOfTracerParticles*(GridRank+2);  // 2 fields + gridrank particle position files
+  Eint BufferSize = NumberOfTracerParticles*(GridRank+2);  // 2 fields + gridrank particle position files
   Real *TracerParticleData = new Real[BufferSize];
  
   /* Interpolate the values of these fields at the location of the
@@ -107,7 +107,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
   }
  
   Real *TracerParticleVelocityData = NULL;
-  int PartVelBufferSize = 0;
+  Eint PartVelBufferSize = 0;
 
   if(TracerParticleOutputVelocity){
     /* allocate space for tracer particle velocity buffers */
@@ -125,8 +125,8 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
        tracer particles, and for THOSE ones, add that velocity value to the 
        array of values, which we will write out later. */
 
-    int numberofcountedparticles = 0;  // keep track of the total ptcls copied
-    int fillindex = 0;
+    Eint numberofcountedparticles = 0;  // keep track of the total ptcls copied
+    Eint fillindex = 0;
     for (n = 0; n < NumberOfParticles; n++)
       if (ParticleType[n] == PARTICLE_TYPE_TRACER){
 	
@@ -148,7 +148,7 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
   /* Write data -- First, write number of tracer particles and then the
      data itself. */
  
-  fwrite((void*) &NumberOfTracerParticles, sizeof(int), 1, fptr);
+  fwrite((void*) &NumberOfTracerParticles, sizeof(Eint), 1, fptr);
  
   /* Write floatpoint data (this is (2+GridRank) x NumberOfTracerParticles). */
  
@@ -172,15 +172,15 @@ int grid::TracerParticleOutputData(FILE *fptr, FLOAT WriteOutTime)
 
   /* Write tracer particle index data (this is 1 x NumberOfTracerParticles). */
  
-  int *int_buffer = new int[NumberOfTracerParticles];
-  int index = 0;
+  Eint *int_buffer = new Eint[NumberOfTracerParticles];
+  Eint index = 0;
   for (n = 0; n < NumberOfParticles; n++)
     if (ParticleType[n] == PARTICLE_TYPE_TRACER){
       int_buffer[index++] = ParticleNumber[n];
       //printf("particle ID %" ISYM " (%" ISYM ")\n",ParticleNumber[n], int_buffer[index-1]);
     }
 
-  fwrite((void*) int_buffer, sizeof(int), NumberOfTracerParticles, fptr);
+  fwrite((void*) int_buffer, sizeof(Eint), NumberOfTracerParticles, fptr);
   delete [] int_buffer;
  
   /* Clean up. */

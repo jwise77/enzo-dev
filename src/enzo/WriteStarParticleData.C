@@ -29,7 +29,7 @@
 #include "StarParticleData.h"
  
  
-int WriteStarParticleData(FILE *fptr, TopGridData &MetaData)
+Eint WriteStarParticleData(FILE *fptr, TopGridData &MetaData)
 {
  
   if (StarParticleCreation == FALSE && EnabledActiveParticlesCount == 0)

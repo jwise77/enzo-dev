@@ -38,7 +38,7 @@
 #define TIMEGAP            900   //yrs
 /* Prototypes */
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 static FLOAT Dist(FLOAT *tempPos, FLOAT *tempPos1);
@@ -69,13 +69,13 @@ public:
     mass_in_accretion_sphere = 0;
     epsilon_deltat = 1.0;
     beta_jet = 0.0;
-    for(int i = 0; i < 3; i++)
+    for(Eint i = 0; i < 3; i++)
       {
 	Accreted_angmom[i] = 0.0;
       }
     TimeIndex = -1;
     oldmass = -1;
-    for(int i = 0; i < NTIMES; i++)
+    for(Eint i = 0; i < NTIMES; i++)
       {
 	AccretionRateTime[i] = -222222;
 	AccretionRate[i] = -222222;
@@ -85,13 +85,13 @@ public:
     ActiveParticleType(static_cast<ActiveParticleType*>(part)) {   
     AccretionRadius = part->AccretionRadius;
     ParticleClass = part->ParticleClass;
-    for(int i = 0; i < 3; i++) {
+    for(Eint i = 0; i < 3; i++) {
       Accreted_angmom[i] = 0.0;
     }
    
     TimeIndex = part->TimeIndex;
     oldmass = part->oldmass;
-    for(int i = 0; i < NTIMES; i++) {
+    for(Eint i = 0; i < NTIMES; i++) {
       AccretionRateTime[i] = part->AccretionRateTime[i];
       AccretionRate[i] = part->AccretionRate[i];
     }
@@ -107,45 +107,45 @@ public:
         new ActiveParticleType_SmartStar(this)
       );
   };
-  static int EvaluateFormation(
+  static Eint EvaluateFormation(
       grid *thisgrid_orig, ActiveParticleFormationData &data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
-  static int EvaluateFeedback(
+  static Eint EvaluateFeedback(
       grid *thisgrid_orig, ActiveParticleFormationData &data);
   template <class active_particle_class>
-    static int BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				 int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				 int ThisLevel, bool CallEvolvePhotons,
-				 int TotalStarParticleCountPrevious[],
-				 int SmartStarID);
+    static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+				 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				 Eint ThisLevel, bool CallEvolvePhotons,
+				 Eint TotalStarParticleCountPrevious[],
+				 Eint SmartStarID);
   template <class active_particle_class>
-    static int AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				int ThisLevel, int TotalStarParticleCountPrevious[],
-				int SmartStarID);
+    static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				Eint ThisLevel, Eint TotalStarParticleCountPrevious[],
+				Eint SmartStarID);
   template <class active_particle_class>
-    static int DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-				int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-				int ThisLevel, int GalaxyParticleID) {return SUCCESS; };
-  static int SetFlaggingField(
+    static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
+				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+				Eint ThisLevel, Eint GalaxyParticleID) {return SUCCESS; };
+  static Eint SetFlaggingField(
       LevelHierarchyEntry *LevelArray[], 
-      int level, 
-      int TopGridDims[], 
-      int ActiveParticleID);
+      Eint level, 
+      Eint TopGridDims[], 
+      Eint ActiveParticleID);
 
-  static int SmartStarParticleFeedback(
-             int nParticles, 
+  static Eint SmartStarParticleFeedback(
+             Eint nParticles, 
              ActiveParticleList<ActiveParticleType>& ParticleList,
-		     FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel);
+		     FLOAT dx, LevelHierarchyEntry *LevelArray[], Eint ThisLevel);
   
 
-  static int ResetAcceleration(Real *ActiveParticleAcceleration);
-  static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-			    int particle_index);
-  static int InitializeParticleType();
+  static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
+  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
+			    Eint particle_index);
+  static Eint InitializeParticleType();
   void   SmartMerge(ActiveParticleType_SmartStar *a);
-  int CalculateAccretedAngularMomentum();
-  int SmartStarAddFeedbackSphere();
+  Eint CalculateAccretedAngularMomentum();
+  Eint SmartStarAddFeedbackSphere();
   ENABLED_PARTICLE_ID_ACCESSOR
   bool IsARadiationSource(FLOAT Time);
   
@@ -153,65 +153,65 @@ public:
 
   template <class active_particle_class>
   static void MergeSmartStars(
-      int *nParticles, ActiveParticleList<ActiveParticleType>& ParticleList, 
-      int *ngroups, 
-      LevelHierarchyEntry *LevelArray[], int ThisLevel, 
+      Eint *nParticles, ActiveParticleList<ActiveParticleType>& ParticleList, 
+      Eint *ngroups, 
+      LevelHierarchyEntry *LevelArray[], Eint ThisLevel, 
       ActiveParticleList<active_particle_class>& MergedParticles);
 
-  static int Accrete(int nParticles, 
+  static Eint Accrete(Eint nParticles, 
       ActiveParticleList<ActiveParticleType>& ParticleList,
       FLOAT AccretionRadius, FLOAT dx, 
-      LevelHierarchyEntry *LevelArray[], int ThisLevel);
+      LevelHierarchyEntry *LevelArray[], Eint ThisLevel);
 
-  static int UpdateAccretionRateStats(int nParticles,
+  static Eint UpdateAccretionRateStats(Eint nParticles,
 				      ActiveParticleList<ActiveParticleType>& ParticleList,
 				      FLOAT dx, 
-				      LevelHierarchyEntry *LevelArray[], int ThisLevel);
+				      LevelHierarchyEntry *LevelArray[], Eint ThisLevel);
 
  
   static Real EjectedMassThreshold;
   FLOAT AccretionRadius;   // in units of CellWidth on the maximum refinement level
-  static int RadiationParticle;
+  static Eint RadiationParticle;
   static double LuminosityPerSolarMass;
-  static int RadiationSEDNumberOfBins;
+  static Eint RadiationSEDNumberOfBins;
   static Real* RadiationEnergyBins;
   static Real* RadiationSED;
   static Real RadiationLifetime;
   //float acc[3];
-  int ParticleClass;
+  Eint ParticleClass;
 
   Real AccretionRate[NTIMES];
   Real AccretionRateTime[NTIMES];
-  int TimeIndex;
+  Eint TimeIndex;
   Real oldmass; //To calculate accmass do accmass = mass - oldmass; oldmass = mass;
 
-  static int FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
+  static Eint FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
   Real NotEjectedMass, eta_disk, mass_in_accretion_sphere, MassToBeEjected;
   Real beta_jet, epsilon_deltat;
   Real Accreted_angmom[MAX_DIMENSION];
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
 };
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
 
-int CalculateAccretedAngularMomentum();
+Eint CalculateAccretedAngularMomentum();
 template <class active_particle_class>
 void ActiveParticleType_SmartStar::MergeSmartStars(
-    int *nParticles, ActiveParticleList<ActiveParticleType>& ParticleList, 
-    int *ngroups, LevelHierarchyEntry *LevelArray[], 
-    int ThisLevel, ActiveParticleList<active_particle_class>& MergedParticles)
+    Eint *nParticles, ActiveParticleList<ActiveParticleType>& ParticleList, 
+    Eint *ngroups, LevelHierarchyEntry *LevelArray[], 
+    Eint ThisLevel, ActiveParticleList<active_particle_class>& MergedParticles)
 {
-  int i,j;
-  int dim;
-  int GroupNumberAssignment[*nParticles];
+  Eint i,j;
+  Eint dim;
+  Eint GroupNumberAssignment[*nParticles];
   FLOAT* tempPos = NULL;
-  int *groupsize = NULL;
-  int **grouplist = NULL;
+  Eint *groupsize = NULL;
+  Eint **grouplist = NULL;
 
   HierarchyEntry** LevelGrids = NULL;
 
-  int NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &LevelGrids);
+  Eint NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &LevelGrids);
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
     VelocityUnits;
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
@@ -273,7 +273,7 @@ void ActiveParticleType_SmartStar::MergeSmartStars(
      moved. If so, disable the particle on the current grid and assign
      it to the new grid*/
 
-  int NewGrid = -1;
+  Eint NewGrid = -1;
 
   for (i = 0; i < *ngroups; i++) {
     if (MergedParticles[i]->ReturnCurrentGrid()->PointInGrid(
@@ -288,7 +288,7 @@ void ActiveParticleType_SmartStar::MergeSmartStars(
       }
       if (NewGrid == -1)
         ENZO_FAIL("Cannot assign particle to grid after merging!\n");
-      int OldProc = MergedParticles[i]->CurrentGrid->ReturnProcessorNumber();
+      Eint OldProc = MergedParticles[i]->CurrentGrid->ReturnProcessorNumber();
       active_particle_class *temp = static_cast<active_particle_class*>(
           MergedParticles[i]->clone());
       MergedParticles[i]->DisableParticle(LevelArray, 
@@ -312,19 +312,19 @@ void ActiveParticleType_SmartStar::MergeSmartStars(
 }
 
 
-int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level,
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
  
-int AssignActiveParticlesToGrids(
-    ActiveParticleList<ActiveParticleType>& ParticleList, int nParticles, 
+Eint AssignActiveParticlesToGrids(
+    ActiveParticleList<ActiveParticleType>& ParticleList, Eint nParticles, 
     LevelHierarchyEntry *LevelArray[]); 
 
 template <class active_particle_class>
-int ActiveParticleType_SmartStar::AfterEvolveLevel(
+Eint ActiveParticleType_SmartStar::AfterEvolveLevel(
     HierarchyEntry *Grids[], TopGridData *MetaData,
-    int NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-    int ThisLevel, int TotalStarParticleCountPrevious[],
-    int SmartStarID)
+    Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
+    Eint ThisLevel, Eint TotalStarParticleCountPrevious[],
+    Eint SmartStarID)
 {
 
   /* SmartStar particles live on the maximum refinement level.  If we are on a lower level, this does not concern us */
@@ -333,7 +333,7 @@ int ActiveParticleType_SmartStar::AfterEvolveLevel(
     {
 
       /* Generate a list of all sink particles in the simulation box */
-      int i = 0, nParticles = 0, NumberOfMergedParticles = 0;
+      Eint i = 0, nParticles = 0, NumberOfMergedParticles = 0;
       ActiveParticleList<ActiveParticleType> ParticleList;
       FLOAT accradius = -10.0; //dummy
       

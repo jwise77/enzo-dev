@@ -56,67 +56,67 @@ c     minsupecoef - coefficient for minimum pressure support (0 - not used)
 #include "fortran.def"
 
 
-int Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
-		    int in, int jn, int kn, int rank,
-		    int is, int ie, int js, int je, int ks, int ke,
-		    Real dt, Real dx[], Real *f1, int bottom,
-		    int nsubgrids, long_int GridGlobalStart[],
-		    fluxes *SubgridFluxes[], int DensNum, int TENum, 
-		    int Vel1Num, int Vel2Num, int Vel3Num, Real *BaryonField[],
-		    int NumberOfColours, int colnum[]);
+Eint Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
+		    Eint in, Eint jn, Eint kn, Eint rank,
+		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
+		    Real dt, Real dx[], Real *f1, Eint bottom,
+		    Eint nsubgrids, long_int GridGlobalStart[],
+		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
+		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
+		    Eint NumberOfColours, Eint colnum[]);
 
-int Zeus_yTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
-		    int in, int jn, int kn, int rank,
-		    int is, int ie, int js, int je, int ks, int ke,
-		    Real dt, Real dy[], Real *f1, int bottom,
-		    int nsubgrids, long_int GridGlobalStart[],
-		    fluxes *SubgridFluxes[], int DensNum, int TENum, 
-		    int Vel1Num, int Vel2Num, int Vel3Num, Real *BaryonField[],
-		    int NumberOfColours, int colnum[]);
+Eint Zeus_yTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
+		    Eint in, Eint jn, Eint kn, Eint rank,
+		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
+		    Real dt, Real dy[], Real *f1, Eint bottom,
+		    Eint nsubgrids, long_int GridGlobalStart[],
+		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
+		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
+		    Eint NumberOfColours, Eint colnum[]);
 
-int Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
-		    int in, int jn, int kn, int rank,
-		    int is, int ie, int js, int je, int ks, int ke,
-		    Real dt, Real dz[], Real *f1, int bottom,
-		    int nsubgrids, long_int GridGlobalStart[],
-		    fluxes *SubgridFluxes[], int DensNum, int TENum, 
-		    int Vel1Num, int Vel2Num, int Vel3Num, Real *BaryonField[],
-		    int NumberOfColours, int colnum[]);
+Eint Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
+		    Eint in, Eint jn, Eint kn, Eint rank,
+		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
+		    Real dt, Real dz[], Real *f1, Eint bottom,
+		    Eint nsubgrids, long_int GridGlobalStart[],
+		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
+		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
+		    Eint NumberOfColours, Eint colnum[]);
 
-int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
-	       int in, int jn, int kn, int rank, int igamfield,
-	       int is, int ie, int js, int je, int ks, int ke, 
-	       Real C1, Real C2, int ipresfree,
+Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
+	       Eint in, Eint jn, Eint kn, Eint rank, Eint igamfield,
+	       Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, 
+	       Real C1, Real C2, Eint ipresfree,
 	       Real *gamma, Real dt, Real pmin, Real dx[], Real dy[], Real dz[],
-	       int gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
-	       int bottom, Real minsupecoef, int CRModel, Real CRgamma);
+	       Eint gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
+	       Eint bottom, Real minsupecoef, Eint CRModel, Real CRgamma);
 
-int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p,
-         int in, int jn, int kn, int rank,
-         int is, int ie, int js, int je, int ks, int ke, 
+Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p,
+         Eint in, Eint jn, Eint kn, Eint rank,
+         Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, 
          Real C1, Real C2, Real *gamma, Real dt, Real dx[], Real dy[], Real dz[],
-         int gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
+         Eint gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
          Real minsupecoef, Real lapcoef);
 
-int GetUnits (Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
          Real *TemperatureUnits, Real *TimeUnits,
          Real *VelocityUnits, FLOAT Time);
-int FindField(int field, int farray[], int numfields);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 
-int grid::ZeusSolver(Real *gamma, int igamfield, int nhy, 
+Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, 
 		     Real dx[], Real dy[], Real dz[], 
-		     int gravity, int NumberOfSubgrids, long_int GridGlobalStart[],
+		     Eint gravity, Eint NumberOfSubgrids, long_int GridGlobalStart[],
 		     fluxes *SubgridFluxes[],
-		     int NumberOfColours, int colnum[], int bottom,
+		     Eint NumberOfColours, Eint colnum[], Eint bottom,
 		     Real minsupecoef)
 {
 
   /*  Locals */
 
-  int i, ie, is, je, js, ks, ke, n, ixyz, ret = SUCCESS;
-  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, CRNum = 0;
+  Eint i, ie, is, je, js, ks, ke, n, ixyz, ret = SUCCESS;
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, CRNum = 0;
   Real pmin;
   Real *d = NULL, *e = NULL, *u = NULL, *v = NULL, *w = NULL, *cr = NULL;
 
@@ -129,7 +129,7 @@ int grid::ZeusSolver(Real *gamma, int igamfield, int nhy,
 
   /* Allocate temporary space for Zeus_Hydro. */
 
-  int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
   Real *p = new Real[size];
   
   /* Find fields: density, total energy, velocity1-3 and set pointers to them
@@ -186,12 +186,12 @@ int grid::ZeusSolver(Real *gamma, int igamfield, int nhy,
 
   /* FDM: if use more ghost zones */
   if (QuantumPressure) {
-    ie = ie+max(0,is-3);
-    je = je+max(0,js-3);
-    ke = ke+max(0,ks-3);
-    is = is-max(0,is-3);
-    js = js-max(0,js-3);
-    ks = ks-max(0,ks-3);
+    ie = ie+enzo::max(0,is-3);
+    je = je+enzo::max(0,js-3);
+    ke = ke+enzo::max(0,ks-3);
+    is = is-enzo::max(0,is-3);
+    js = js-enzo::max(0,js-3);
+    ks = ks-enzo::max(0,ks-3);
   }
 
 

@@ -35,11 +35,11 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
-int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 			    TopGridData &MetaData)
 {
   const char *DensName  = "Density";
@@ -63,10 +63,10 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  int  dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
+  Eint  dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
                           SubgridDims[MAX_DIMENSION];
 
-  int   FreeExpansionFullBox     = FALSE;
+  Eint   FreeExpansionFullBox     = FALSE;
   Real FreeExpansionVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally (t=0) at rest
   Real FreeExpansionBField[3]   = {0.0, 0.0, 0.0};     // Gauss
   Real FreeExpansionDensity    = 1.0;
@@ -173,7 +173,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* Create new HierarchyEntries. */
 
-  int lev;
+  Eint lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++) 
     Subgrid[lev] = new HierarchyEntry;
 
@@ -258,7 +258,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 				  TimeUnits);
 
   /* set up field names and units */
-  int i = 0;
+  Eint i = 0;
   DataLabel[i++] = DensName;
   DataLabel[i++] = TEName;
   if (DualEnergyFormalism)
@@ -276,7 +276,7 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }
 
-  for (int j=0; j< i; j++) 
+  for (Eint j=0; j< i; j++) 
     DataUnits[j] = NULL;
 
   /* Write parameters to parameter output file */

@@ -23,10 +23,10 @@
 #include "Grid.h"
 #include "CUDAUtil.h"
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[], 
-                             int NumberOfSubgrids, int level,
+Eint grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[], 
+                             Eint NumberOfSubgrids, Eint level,
                              ExternalBoundary *Exterior)
   /*
     NumberOfSubgrids: the actual number of subgrids + 1
@@ -41,49 +41,49 @@ int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[],
     return SUCCESS;
   }
 
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* allocate space for fluxes */
-  int fluxsize;
-  for (int subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
-    for (int flux = 0; flux < GridRank; flux++)  {
+  Eint fluxsize;
+  for (Eint subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
+    for (Eint flux = 0; flux < GridRank; flux++)  {
       
       fluxsize = 1;
-      for (int j = 0; j < GridRank; j++) {
+      for (Eint j = 0; j < GridRank; j++) {
 	fluxsize *= SubgridFluxes[subgrid]->LeftFluxEndGlobalIndex[flux][j] -
 	  SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][j] + 1;
       }
       
-      for (int j = GridRank; j < 3; j++) {
+      for (Eint j = GridRank; j < 3; j++) {
 	SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][j] = 0;
 	SubgridFluxes[subgrid]->LeftFluxEndGlobalIndex[flux][j] = 0;
 	SubgridFluxes[subgrid]->RightFluxStartGlobalIndex[flux][j] = 0;
 	SubgridFluxes[subgrid]->RightFluxEndGlobalIndex[flux][j] = 0;
       }
        
-      for (int field = 0; field < NumberOfBaryonFields; field++) {
+      for (Eint field = 0; field < NumberOfBaryonFields; field++) {
 	if (SubgridFluxes[subgrid]->LeftFluxes[field][flux] == NULL) {
 	  SubgridFluxes[subgrid]->LeftFluxes[field][flux]  = new Real[fluxsize];
 	}
 	if (SubgridFluxes[subgrid]->RightFluxes[field][flux] == NULL)
 	  SubgridFluxes[subgrid]->RightFluxes[field][flux] = new Real[fluxsize];
-	for (int n = 0; n < fluxsize; n++) {
+	for (Eint n = 0; n < fluxsize; n++) {
 	  SubgridFluxes[subgrid]->LeftFluxes[field][flux][n] = 0.0;
 	  SubgridFluxes[subgrid]->RightFluxes[field][flux][n] = 0.0;
 	}
       }
       
-      for (int field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+      for (Eint field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
 	SubgridFluxes[subgrid]->LeftFluxes[field][flux] = NULL;
 	SubgridFluxes[subgrid]->RightFluxes[field][flux] = NULL;
       }
       
     }  // next flux
     
-    for (int flux = GridRank; flux < 3; flux++) {
-      for (int field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+    for (Eint flux = GridRank; flux < 3; flux++) {
+      for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
 	SubgridFluxes[subgrid]->LeftFluxes[field][flux] = NULL;
 	SubgridFluxes[subgrid]->RightFluxes[field][flux] = NULL;
       }
@@ -93,14 +93,14 @@ int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[],
 
   /* RK2 first step */
 
-  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  int B1Num, B2Num, B3Num, PhiNum;
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
                                    Vel3Num, TENum, B1Num, B2Num, B3Num, 
                                    PhiNum);
-  int IdxBaryon[10] = 
+  Eint IdxBaryon[10] = 
     {DensNum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, GENum};
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if (MultiSpecies)
     this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
@@ -117,19 +117,19 @@ int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[],
   //
 
   // Copy BaryonFields 
-  for (int i = 0; i < NEQ_MHD; i++) 
+  for (Eint i = 0; i < NEQ_MHD; i++) 
     cudaMemcpy(MHDData.Baryon[i], BaryonField[IdxBaryon[i]], sizebytes,
                cudaMemcpyHostToDevice);
 
   // Copy to old baryon
-  for (int i = 0; i < NEQ_MHD; i++)
+  for (Eint i = 0; i < NEQ_MHD; i++)
     cudaMemcpy(MHDData.OldBaryon[i], MHDData.Baryon[i], sizebytes,
                cudaMemcpyDeviceToDevice);
   if (SelfGravity || ExternalGravity || UniformGravity || PointSourceGravity) 
-    for (int i = 0; i < GridRank; i++)
+    for (Eint i = 0; i < GridRank; i++)
       cudaMemcpy(MHDData.AccelerationField[i], AccelerationField[i], sizebytes, cudaMemcpyHostToDevice);
   if (UseDrivingField) {
-    int Drive1Num, Drive2Num, Drive3Num;
+    Eint Drive1Num, Drive2Num, Drive3Num;
     if (IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
       enzo::print("grid::CudaMHDRK2_1stStep: canot identify driving fields.\n");
       return FAIL;
@@ -156,7 +156,7 @@ int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[],
       cudaMemcpy(MHDData.Species[10], BaryonField[HDINum], sizebytes, cudaMemcpyHostToDevice);
     }
     // copy to old species
-    for (int i = 0; i < NSpecies; i++)
+    for (Eint i = 0; i < NSpecies; i++)
       cudaMemcpy(MHDData.OldSpecies[i], MHDData.Species[i], sizebytes,
                  cudaMemcpyDeviceToDevice);
   }
@@ -170,7 +170,7 @@ int grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[],
   // Copy results from CPU to GPU                                                    
   //
 
-  for (int i = 0; i < NEQ_MHD; i++)
+  for (Eint i = 0; i < NEQ_MHD; i++)
     cudaMemcpy(BaryonField[IdxBaryon[i]], MHDData.Baryon[i], sizebytes,
                cudaMemcpyDeviceToHost);
 

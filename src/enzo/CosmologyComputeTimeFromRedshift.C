@@ -20,10 +20,10 @@
  
 // function prototypes
 
-int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
+Eint CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
 
 
-int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits)
+Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits)
 {
  
   FLOAT TimeHubble0;

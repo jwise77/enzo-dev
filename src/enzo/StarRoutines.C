@@ -39,7 +39,7 @@ void DeleteStar(Star * &Node);
 Star *PopStar(Star * &Node);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
@@ -51,7 +51,7 @@ int GetUnits(Real *DensityUnits, Real *LengthUnits,
 
 Star::Star(void)
 {
-  int dim;
+  Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     pos[dim] = vel[dim] = delta_vel[dim] = accreted_angmom[dim] = 0.0;
   accretion_rate = NULL;
@@ -65,12 +65,12 @@ Star::Star(void)
   AddedEmissivity = false;
 }
 
-Star::Star(grid *_grid, int _id, int _level)
+Star::Star(grid *_grid, Eint _id, Eint _level)
 {
 
   assert(_id < _grid->NumberOfParticles);
 
-  int dim;
+  Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = _grid->ParticlePosition[dim][_id];
     vel[dim] = _grid->ParticleVelocity[dim][_id];
@@ -104,9 +104,9 @@ Star::Star(grid *_grid, int _id, int _level)
   this->ConvertAllMassesToSolar();
 }
 
-Star::Star(StarBuffer *buffer, int n) 
+Star::Star(StarBuffer *buffer, Eint n) 
 {
-  int i;
+  Eint i;
   CurrentGrid = NULL;
   for (i = 0; i < MAX_DIMENSION; i++) {
     pos[i] = buffer[n].pos[i];
@@ -114,7 +114,7 @@ Star::Star(StarBuffer *buffer, int n)
     delta_vel[i] = buffer[n].delta_vel[i];
     accreted_angmom[i] = buffer[n].accreted_angmom[i];
   }
-  naccretions = min(buffer[n].naccretions, MAX_ACCR);
+  naccretions = enzo::min(buffer[n].naccretions, MAX_ACCR);
   if (naccretions > 0) {
     accretion_time = new FLOAT[naccretions];
     accretion_rate = new Real[naccretions];
@@ -147,7 +147,7 @@ Star::Star(StarBuffer *buffer, int n)
 
 Star::Star(StarBuffer buffer) 
 {
-  int i;
+  Eint i;
   CurrentGrid = NULL;
   for (i = 0; i < MAX_DIMENSION; i++) {
     pos[i] = buffer.pos[i];
@@ -155,7 +155,7 @@ Star::Star(StarBuffer buffer)
     delta_vel[i] = buffer.delta_vel[i];
     accreted_angmom[i] = buffer.accreted_angmom[i];
   }
-  naccretions = min(buffer.naccretions, MAX_ACCR);
+  naccretions = enzo::min(buffer.naccretions, MAX_ACCR);
   if (naccretions > 0) {
     accretion_time = new FLOAT[naccretions];
     accretion_rate = new Real[naccretions];
@@ -207,7 +207,7 @@ Star::~Star(void)
 
 void Star::operator=(Star a)
 {
-  int i, dim;
+  Eint i, dim;
   //NextStar = a.NextStar;
   CurrentGrid = a.CurrentGrid;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -271,7 +271,7 @@ Star Star::operator+=(Star a)
 
 Star *Star::copy(void)
 {
-  int i, dim;
+  Eint i, dim;
   Star *a = new Star;
   a->NextStar = NULL;
   a->PrevStar = NULL;
@@ -341,7 +341,7 @@ void Star::ConvertMassToSolar(void)
 
 void Star::Merge(Star a)
 {
-  int dim;
+  Eint dim;
   double ratio1, ratio2;
   ratio1 = Mass / (Mass + a.Mass);
   ratio2 = 1.0 - ratio1;
@@ -376,7 +376,7 @@ bool Star::MergableMBH(Star *a) { return this->MergableMBH(*a); }
 
 Real Star::Separation2(Star a)
 {
-  int dim;
+  Eint dim;
   Real dr, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dr = pos[dim] - a.pos[dim];
@@ -391,7 +391,7 @@ Real Star::Separation(Star *a) { return this->Separation(*a); };
 
 Real Star::RelativeVelocity2(Star a)
 {
-  int dim;
+  Eint dim;
   Real dv, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dv = vel[dim] - a.vel[dim];
@@ -417,8 +417,8 @@ void Star::CopyToGrid()
 void Star::UpdatePositionVelocity(void)
 {
   LCAPERF_START("star_UpdatePositionVelocity");
-  int i, dim;
-  int _id = -1;
+  Eint i, dim;
+  Eint _id = -1;
   if (CurrentGrid != NULL && type >= 0) { // on local processor and active
     // Search for particle
     for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
@@ -436,9 +436,9 @@ void Star::UpdatePositionVelocity(void)
   return;
 }
 
-void Star::CopyFromParticle(grid *_grid, int _id, int _level)
+void Star::CopyFromParticle(grid *_grid, Eint _id, Eint _level)
 {
-  int dim;
+  Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = _grid->ParticlePosition[dim][_id];
     vel[dim] = _grid->ParticleVelocity[dim][_id];
@@ -511,7 +511,7 @@ RadiationSourceEntry* Star::RadiationSourceInitialize(void)
   source->CreationTime   = BirthTime;
   source->AddedEmissivity = false;
   source->Position       = new FLOAT[3];
-  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
     if (pos[dim] < DomainLeftEdge[dim])
       source->Position[dim] = pos[dim] + DomainRightEdge[dim] - DomainLeftEdge[dim];
     else if (pos[dim] >= DomainRightEdge[dim])
@@ -527,9 +527,9 @@ RadiationSourceEntry* Star::RadiationSourceInitialize(void)
      CONVERSION ROUTINES FROM/TO ARRAY BUFFERS
 **************************************************/
 
-void Star::StarListToBuffer(StarBuffer *&result, int n)
+void Star::StarListToBuffer(StarBuffer *&result, Eint n)
 {
-  int i, count = 0;
+  Eint i, count = 0;
   Star *tmp = this;
   while (tmp != NULL) {
     for (i = 0; i < MAX_DIMENSION; i++) {
@@ -570,7 +570,7 @@ void Star::StarListToBuffer(StarBuffer *&result, int n)
 
 void Star::StarToBuffer(StarBuffer *result)
 {
-  int i;
+  Eint i;
   Star *tmp = this;
   for (i = 0; i < MAX_DIMENSION; i++) {
     result->pos[i] = tmp->pos[i];

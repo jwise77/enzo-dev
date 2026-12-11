@@ -26,8 +26,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(Real * wx, Real* colours, int * idim,int * nu,
-           int * startindex, int * endindex, int * numberofcolours,
+extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(Real * wx, Real* colours, Eint * idim,Eint * nu,
+           Eint * startindex, Eint * endindex, Eint * numberofcolours,
            Real * dx, Real * dtstrang,
            Real * fluxBx, //remove
            Real * fluxx, 
@@ -35,22 +35,22 @@ extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(Real * wx, Real* colours, int 
            Real * fluxcolour,
            Real * diffcoefx, 
            Real * gamma, Real * csmin, Real * rhomin, 
-           int * MHDCTDualEnergyMethod, int * MHDCTSlopeLimiter,int * RiemannSolver, 
-           int * ReconstructionMethod, int * idiffusion, int * MHDCTPowellSource,
+           Eint * MHDCTDualEnergyMethod, Eint * MHDCTSlopeLimiter,Eint * RiemannSolver, 
+           Eint * ReconstructionMethod, Eint * idiffusion, Eint * MHDCTPowellSource,
            Real * Theta,
-           int * nhy, int * gravityon, Real * gravityx, 
-           FLOAT * a, int * EquationOfState, Real * SoundSpeed, int * hack2);
+           Eint * nhy, Eint * gravityon, Real * gravityx, 
+           FLOAT * a, Eint * EquationOfState, Real * SoundSpeed, Eint * hack2);
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 void TransverseMagneticFlux(Real *Vx, Real * Vy , Real * Vz,
                            Real *Bx, Real * By , Real * Bz,
-                           Real * F1, Real * F2, int * CellDims, int* FaceDims)
+                           Real * F1, Real * F2, Eint * CellDims, Eint* FaceDims)
 {
   //For GridRank<3, the electric field still needs to be computed from transverse velocity and magnetic field.
   //This routine fills only the transverse fluxes necessary for electric field computation.
   //This is often refered to as "2.5 dimensions" in the literature.
-  int index_cell, index_face, i,j,k;
+  Eint index_cell, index_face, i,j,k;
   for( k=0;k<CellDims[2];k++)
     for(j=0;j<CellDims[1];j++)
       for(i=0;i<CellDims[0];i++){
@@ -61,10 +61,10 @@ void TransverseMagneticFlux(Real *Vx, Real * Vy , Real * Vz,
       }
 }
 
-int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, 
+Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, 
 		      fluxes *SubgridFluxes[], Real *CellWidthTemp[], 
-		      Elong_int GridGlobalStart[], int GravityOn, 
-		      int NumberOfColours, int colnum[],
+		      Elong_int GridGlobalStart[], Eint GravityOn, 
+		      Eint NumberOfColours, Eint colnum[],
           Real ** Fluxes)
 {
     
@@ -84,21 +84,21 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
    a[3] = 0.0;
 
 
-  int line_size = max( GridDimension[0], max(GridDimension[1], GridDimension[2]));
-  int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  int ixyz = CycleNumber % 3;
-  int nxz, nyz, nzz, nColour;
+  Eint line_size = enzo::max( GridDimension[0], enzo::max(GridDimension[1], GridDimension[2]));
+  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint ixyz = CycleNumber % 3;
+  Eint nxz, nyz, nzz, nColour;
   nxz = GridEndIndex[0] - GridStartIndex[0] + 1;
   nyz = GridEndIndex[1] - GridStartIndex[1] + 1;
   nzz = GridEndIndex[2] - GridStartIndex[2] + 1;
-  int n, ii, jj, kk, index_bf,  dim, subgrid;
-  int hack = 0; //a flag for testing the solver.
+  Eint n, ii, jj, kk, index_bf,  dim, subgrid;
+  Eint hack = 0; //a flag for testing the solver.
   Real dtdx;
 
-  int nu = 6;
+  Eint nu = 6;
   Real csmin = 1e-13, rhomin = 1e-6;
 
-  int line_width = 9;  //the number of conserved quantities.
+  Eint line_width = 9;  //the number of conserved quantities.
   Real * field_line     = new Real[line_size * line_width];
   Real * flux_line      = new Real[line_size * line_width];
   Real * colour_line    = new Real[line_size * NumberOfColours];
@@ -109,7 +109,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
   //Both of these need to be convolved with the above.
   Real * flux_magnetic_line = new Real[ line_size ]; //for Powell fluxes
   Real * flux_def_line = new Real[ line_size ]; //For dual energy.  Get rid of this.
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
                                    TENum, B1Num, B2Num, B3Num);
 
@@ -146,19 +146,19 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
         * MagFluxZ1 = Fluxes[2],
         * MagFluxZ2 = Fluxes[2]+MagneticSize[2];
 
-  int *fistart[3], *fiend[3], *fjstart[3], *fjend[3], *nfi[3], *lindex[3], *rindex[3];
+  Eint *fistart[3], *fiend[3], *fjstart[3], *fjend[3], *nfi[3], *lindex[3], *rindex[3];
   for ( dim=0;dim<3;dim++){
-    fistart[dim] = new int[NumberOfSubgrids];
-    fiend[dim]   = new int[NumberOfSubgrids];
-    fjstart[dim] = new int[NumberOfSubgrids];
-    fjend[dim]   = new int[NumberOfSubgrids];
-    nfi[dim]     = new int[NumberOfSubgrids];
-    lindex[dim]  = new int[NumberOfSubgrids];
-    rindex[dim]  = new int[NumberOfSubgrids];
+    fistart[dim] = new Eint[NumberOfSubgrids];
+    fiend[dim]   = new Eint[NumberOfSubgrids];
+    fjstart[dim] = new Eint[NumberOfSubgrids];
+    fjend[dim]   = new Eint[NumberOfSubgrids];
+    nfi[dim]     = new Eint[NumberOfSubgrids];
+    lindex[dim]  = new Eint[NumberOfSubgrids];
+    rindex[dim]  = new Eint[NumberOfSubgrids];
 
   }
 
-  int idim, jdim, offset;
+  Eint idim, jdim, offset;
   for( n=0; n<NumberOfSubgrids; n++){
     //Transverse start and end index (y and z coordinates for x flux, etc.)
     for( dim=0;dim<3;dim++){
@@ -178,7 +178,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids,
 
   //strang loop.
   
-  int startindex, endindex;
+  Eint startindex, endindex;
   for (n = ixyz; n < ixyz+3; n++) {
     startindex = 3;
     endindex = GridDimension[0] - 2;

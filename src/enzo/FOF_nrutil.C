@@ -36,12 +36,12 @@ Real *vector(long nl, long nh)
 	return v-nl+NR_END;
 }
 
-int *ivector(long nl, long nh)
+Eint *ivector(long nl, long nh)
 /* allocate an int vector with subscript range v[nl..nh] */
 {
-	int *v;
+	Eint *v;
 
-	v=(int *)malloc((size_t) ((nh-nl+1+NR_END)*sizeof(int)));
+	v=(Eint *)malloc((size_t) ((nh-nl+1+NR_END)*sizeof(Eint)));
 	if (!v) nrerror("allocation failure in ivector()");
 	return v-nl+NR_END;
 }
@@ -124,21 +124,21 @@ double **dmatrix(long nrl, long nrh, long ncl, long nch)
 	return m;
 }
 
-int **imatrix(long nrl, long nrh, long ncl, long nch)
+Eint **imatrix(long nrl, long nrh, long ncl, long nch)
 /* allocate a int matrix with subscript range m[nrl..nrh][ncl..nch] */
 {
 	long i, nrow=nrh-nrl+1,ncol=nch-ncl+1;
-	int **m;
+	Eint **m;
 
 	/* allocate pointers to rows */
-	m=(int **) malloc((size_t)((nrow+NR_END)*sizeof(int*)));
+	m=(Eint **) malloc((size_t)((nrow+NR_END)*sizeof(Eint*)));
 	if (!m) nrerror("allocation failure 1 in matrix()");
 	m += NR_END;
 	m -= nrl;
 
 
 	/* allocate rows and set pointers to them */
-	m[nrl]=(int *) malloc((size_t)((nrow*ncol+NR_END)*sizeof(int)));
+	m[nrl]=(Eint *) malloc((size_t)((nrow*ncol+NR_END)*sizeof(Eint)));
 	if (!m[nrl]) nrerror("allocation failure 2 in matrix()");
 	m[nrl] += NR_END;
 	m[nrl] -= ncl;
@@ -232,7 +232,7 @@ void free_vector(Real *v, long nl, long nh)
 	free((FREE_ARG) (v+nl-NR_END));
 }
 
-void free_ivector(int *v, long nl, long nh)
+void free_ivector(Eint *v, long nl, long nh)
 /* free an int vector allocated with ivector() */
 {
 	free((FREE_ARG) (v+nl-NR_END));
@@ -270,7 +270,7 @@ void free_dmatrix(double **m, long nrl, long nrh, long ncl, long nch)
 	free((FREE_ARG) (m+nrl-NR_END));
 }
 
-void free_imatrix(int **m, long nrl, long nrh, long ncl, long nch)
+void free_imatrix(Eint **m, long nrl, long nrh, long ncl, long nch)
 /* free an int matrix allocated by imatrix() */
 {
 	free((FREE_ARG) (m[nrl]+ncl-NR_END));
@@ -298,7 +298,7 @@ void free_f3tensor(Real ***t, long nrl, long nrh, long ncl, long nch,
 	free((FREE_ARG) (t+nrl-NR_END));
 }
 
-void free_i3tensor(int ***t, long nrl, long nrh, long ncl, long nch,
+void free_i3tensor(Eint ***t, long nrl, long nrh, long ncl, long nch,
 	long ndl, long ndh)
 /* free a float f3tensor allocated by f3tensor() */
 {
@@ -346,26 +346,26 @@ unsigned char **cmatrix(long nrl, long nrh, long ncl, long nch)
 
 
 
-int ***i3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh)
+Eint ***i3tensor(long nrl, long nrh, long ncl, long nch, long ndl, long ndh)
 /* allocate a int 3tensor with range t[nrl..nrh][ncl..nch][ndl..ndh] */
 {
 	long i,j,nrow=nrh-nrl+1,ncol=nch-ncl+1,ndep=ndh-ndl+1;
-	int ***t;
+	Eint ***t;
 
 	/* allocate pointers to pointers to rows */
-	t=(int ***) malloc((size_t)((nrow+NR_END)*sizeof(int**)));
+	t=(Eint ***) malloc((size_t)((nrow+NR_END)*sizeof(Eint**)));
 	if (!t) nrerror("allocation failure 1 in f3tensor()");
 	t += NR_END;
 	t -= nrl;
 
 	/* allocate pointers to rows and set pointers to them */
-	t[nrl]=(int **) malloc((size_t)((nrow*ncol+NR_END)*sizeof(int*)));
+	t[nrl]=(Eint **) malloc((size_t)((nrow*ncol+NR_END)*sizeof(Eint*)));
 	if (!t[nrl]) nrerror("allocation failure 2 in f3tensor()");
 	t[nrl] += NR_END;
 	t[nrl] -= ncl;
 
 	/* allocate rows and set pointers to them */
-	t[nrl][ncl]=(int *) malloc((size_t)((nrow*ncol*ndep+NR_END)*sizeof(int)));
+	t[nrl][ncl]=(Eint *) malloc((size_t)((nrow*ncol*ndep+NR_END)*sizeof(Eint)));
 	if (!t[nrl][ncl]) nrerror("allocation failure 3 in f3tensor()");
 	t[nrl][ncl] += NR_END;
 	t[nrl][ncl] -= ndl;

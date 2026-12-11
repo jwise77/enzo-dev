@@ -25,15 +25,15 @@
 
 #include "FOF_allvars.h"
  
-int grid::MoveParticlesFOF(int level, FOF_particle_data* &P, 
-			   int &Index, FOFData AllVars, Real VelocityUnits, 
-			   double MassUnits, int CopyDirection)
+Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data* &P, 
+			   Eint &Index, FOFData AllVars, Real VelocityUnits, 
+			   double MassUnits, Eint CopyDirection)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  int i, j, dim, Index0;
+  Eint i, j, dim, Index0;
   double VelocityConv, MassConv;
   double VelConvInv, MassConvInv;
   double BoxSizeInv;
@@ -66,7 +66,7 @@ int grid::MoveParticlesFOF(int level, FOF_particle_data* &P,
     Index = Index0;
     for (i = 0; i < NumberOfParticles; i++, Index++) {
 
-      P[Index].slab = (int) (ParticlePosition[0][i] * NumberOfProcessors);
+      P[Index].slab = (Eint) (ParticlePosition[0][i] * NumberOfProcessors);
 
       P[Index].Mass = ParticleMass[i] * MassConv;
 
@@ -90,7 +90,7 @@ int grid::MoveParticlesFOF(int level, FOF_particle_data* &P,
        periodic boundaries.  Don't copy back these duplicated
        particles. */
 
-    int npart = AllVars.Nlocal;//slab[MyProcessorNumber];
+    Eint npart = AllVars.Nlocal;//slab[MyProcessorNumber];
     for (i = 0; i < AllVars.Nlocal; i++)
       if (P[i].PartID < 0 || P[i].slab != MyProcessorNumber) npart--;
 

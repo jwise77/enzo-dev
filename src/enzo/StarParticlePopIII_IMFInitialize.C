@@ -27,7 +27,7 @@
 void mt_init(unsigned_int seed);
 unsigned_long_int mt_random(void);
 
-int StarParticlePopIII_IMFInitialize(void)
+Eint StarParticlePopIII_IMFInitialize(void)
 {
 
   const Real CutoffExponent = 1.6;
@@ -37,7 +37,7 @@ int StarParticlePopIII_IMFInitialize(void)
 
   IMFData = new Real[IMF_TABLE_ENTRIES];
 
-  int i;
+  Eint i;
   Real m, m0, dm, total_fn;
 
   dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / 

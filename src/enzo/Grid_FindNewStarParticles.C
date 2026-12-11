@@ -25,7 +25,7 @@
 
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 
-int grid::FindNewStarParticles(int level)
+Eint grid::FindNewStarParticles(Eint level)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -34,7 +34,7 @@ int grid::FindNewStarParticles(int level)
   if (NumberOfParticles == 0)
     return SUCCESS;
 
-  int i;
+  Eint i;
   Star *NewStar, *cstar;
   bool exists;
 

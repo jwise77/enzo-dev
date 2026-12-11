@@ -58,33 +58,33 @@
 #define USE
 
 /* function prototypes */
-int CommunicationBroadcastValue(int *Value, int BroadcastProcessor);
+Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
-int  GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
 	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, 
+Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Real *ge, 
 		Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz,
 		Real *dt, Real *r, Real *dx, FLOAT *t, 
-		Real *z, int *procnum, Real *d1, Real *x1, Real *v1, 
-		Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, 
-		FLOAT *zstart, int *ibuff, int *imethod, int *idual,
-		Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, 
+		Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, 
+		Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, 
+		FLOAT *zstart, Eint *ibuff, Eint *imethod, Eint *idual,
+		Real *massthresh, Eint *level, Eint *np, FLOAT *xp, FLOAT *yp, 
 		FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, 
 		Real *tcp, Real *tdp, Real *dm, 
-		int *type, int *npold, FLOAT *xpold, 
+		Eint *type, Eint *npold, FLOAT *xpold, 
 		FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, 
 		Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, Real *dmold,
 		Real *nx_jet, Real *ny_jet, Real *nz_jet,
-		int *typeold, PINT *idold, int *ctype, Real *jlrefine, 
-		Real *temp, Real *gamma, Real *mu, int *nproc, int *nstar)
+		Eint *typeold, PINT *idold, Eint *ctype, Real *jlrefine, 
+		Real *temp, Real *gamma, Real *mu, Eint *nproc, Eint *nstar)
 {
 
-  int i, j, k, index, ii, n, bb, cc, nsinks;
-  int           xo, yo, zo;
+  Eint i, j, k, index, ii, n, bb, cc, nsinks;
+  Eint           xo, yo, zo;
 #define MAX_SUPERCELL_NUMBER 1000
-  int           n_cell, ind_cell[MAX_SUPERCELL_NUMBER];
+  Eint           n_cell, ind_cell[MAX_SUPERCELL_NUMBER];
   Real		densthresh, maxdens, adddens, ugrid, vgrid, wgrid, m_cell;
   double	jeansthresh = 0.0, jlsquared = 0.0, dx2, dist2, total_density, nearestdx2;
   FLOAT		xpos, ypos, zpos, delx, dely, delz;
@@ -131,7 +131,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
     if (typeold[n] == *ctype)
       nsinks++;
 
-  int *sink_index = new int[nsinks];
+  Eint *sink_index = new Eint[nsinks];
 
   nsinks = 0;
   for (n = 0; n < *npold; n++) {
@@ -213,9 +213,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       vgridc = 0.0;
       wgridc = 0.0;
       /* Caclualte the weights and weighted mean mass */
-      for (int kk = -4; kk <= 4; kk++) {
-	for (int jj = -4; jj <= 4; jj++) {
-	  for (int ii = -4; ii <= 4; ii++) {
+      for (Eint kk = -4; kk <= 4; kk++) {
+	for (Eint jj = -4; jj <= 4; jj++) {
+	  for (Eint ii = -4; ii <= 4; ii++) {
  	    x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
  	    radius2 = POW(x_cell,2) + POW(y_cell,2) + POW(z_cell,2);
  	    radius = sqrt(radius2);
@@ -244,7 +244,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       // printf("averaged gas velocity = %g, %g, %g cgs, vrelc2 = %g , vrel2 = %g \n", ugridc*(*v1), vgridc*(*v1),  wgridc*(*v1), vrelc2, vrel2 );
 
 /* Loop for finding correct vrel */
-      int nloops = 0;
+      Eint nloops = 0;
       while(vrelc2/vrel2 < 0.5 || vrel2/vrelc2 < 0.5 ){
 	vreld2 = vrel2;
 	vrel2 = vrelc2;
@@ -265,9 +265,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
 	vgridc = 0.0;
 	wgridc = 0.0;
 	/* Caclualte the weights and weighted mean mass */
-	for (int kk = -4; kk <= 4; kk++) {
-	  for (int jj = -4; jj <= 4; jj++) {
-	    for (int ii = -4; ii <= 4; ii++) {
+	for (Eint kk = -4; kk <= 4; kk++) {
+	  for (Eint jj = -4; jj <= 4; jj++) {
+	    for (Eint ii = -4; ii <= 4; ii++) {
 	      x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
 	      radius2 = POW(x_cell,2) + POW(y_cell,2) + POW(z_cell,2);
 	      radius = sqrt(radius2);
@@ -303,7 +303,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       }
       
      
-      densgrid *= min(POW((*dx)/r_bh, 1.5), 1.0);
+      densgrid *= enzo::min(POW((*dx)/r_bh, 1.5), 1.0);
       mdot = 4.0 * pi * densgrid * POW(r_bh, 2) * sqrt(1.2544*csgrid2 + vrel2);
       drho = mdot * (*dt) / POW(*dx,3);
       /* printf("dt = %g, mdot * (*dt) / POW(*dx,3) = %g, 0.25 * d[index] =%g  \n",(*dt),mdot * (*dt) / POW(*dx,3),0.25 * d[index] );
@@ -314,7 +314,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       /* Subtract mass from Grid */
 	DensityFloor = 1.e-34/(*d1);
       dens_sum = 0.0;
-      for (int ic = 0; ic < n_cell; ic++) {
+      for (Eint ic = 0; ic < n_cell; ic++) {
 	//printf(" ic = %" ISYM"\n", ic);
 	//printf("ind_cell[ic]  = %" ISYM"\n",ind_cell[ic]);
 	//printf("d[ind_cell[ic]] = %g = %g cgs \n",d[ind_cell[ic]],d[ind_cell[ic]]*(*d1)  );
@@ -322,8 +322,8 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
 	//printf("DensityFloor =%g = %g cgs \n",DensityFloor, DensityFloor*(*d1));
 	if (d[ind_cell[ic]]-(weight_cell[ic]/weight_total)*drho < DensityFloor) 
 	  enzo::print("DENSITY lower limit reached,d[ind_cell[ic]]-(weight_cell[ic]/weight_total)*drho = {}, d[ind_cell[ic]] = {:g}, (weight_cell[ic]/weight_total)*drho = {},DensityFloor = {:g}\n", enzo::full_prec(d[ind_cell[ic]]-(weight_cell[ic]/weight_total)*drho), d[ind_cell[ic]], enzo::full_prec((weight_cell[ic]/weight_total)*drho), DensityFloor);
-	del_rho = min((weight_cell[ic]/weight_total)*drho,d[ind_cell[ic]]-DensityFloor);
-	d[ind_cell[ic]] = max(DensityFloor,d[ind_cell[ic]]-(weight_cell[ic]/weight_total)*drho);
+	del_rho = enzo::min((weight_cell[ic]/weight_total)*drho,d[ind_cell[ic]]-DensityFloor);
+	d[ind_cell[ic]] = enzo::max(DensityFloor,d[ind_cell[ic]]-(weight_cell[ic]/weight_total)*drho);
 	//printf("DEL_RHO = %g \n",del_rho );
 	dens_sum += del_rho;
 	 } 
@@ -369,9 +369,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       //printf("star_maker8: Accretion routine, msink = %" FSYM" = %" FSYM" SolarMass\n", msink, msink*umass );
       r_bh = G*msink / (csgrid2 + vrel2);
       // printf("star_maker8: Accretion routine, r_bh = %" FSYM" = %" FSYM" pc, dx = %" FSYM" = %" FSYM" pc, r_bh/dx = %" FSYM"\n",r_bh, r_bh*(*x1)/pc_cm,*dx, *dx*(*x1)/pc_cm, r_bh/(*dx));
-      densgrid *= min(POW((*dx)/r_bh, 1.5), 1.0);
+      densgrid *= enzo::min(POW((*dx)/r_bh, 1.5), 1.0);
       mdot = 4.0 * pi * densgrid * POW(r_bh, 2) * sqrt(1.2544*csgrid2 + vrel2);
-      drho = min(mdot * (*dt) / POW(*dx,3), 0.25 * d[index]);
+      drho = enzo::min(mdot * (*dt) / POW(*dx,3), 0.25 * d[index]);
     
       /*maxdens = jlsquared * temp[index] / dx2;
 	drho = max(0.0, d[index] - maxdens);*/        
@@ -425,7 +425,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       if (mpold[bb]*POW(*dx,3)*umass < StellarWindTurnOnMass && (*t - tcpold[bb])*(*t1) < 1e5*yr_s) continue;
     enzo::print("Feedback 1 running.........\n");
 
-      int first = 0;
+      Eint first = 0;
       if (dmold[bb] > 0.99*mpold[bb]*POW(*dx,3)) first = 1;
       // if (nx_jet[bb]+ny_jet[bb]+nz_jet[bb] < 0.1) first = 1;
 
@@ -461,9 +461,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
 
       /* Find the supercell and caclulate its total mass */
 
-      for (int kk = -2; kk <= 2; kk++) {
-	for (int jj = -2; jj <= 2; jj++) {
-	  for (int ii = -2; ii <= 2; ii++) {
+      for (Eint kk = -2; kk <= 2; kk++) {
+	for (Eint jj = -2; jj <= 2; jj++) {
+	  for (Eint ii = -2; ii <= 2; ii++) {
 	    if (ABS(ii) != 2 && ABS(jj) != 2 && ABS(kk) != 2) continue;
 
 	    x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
@@ -493,7 +493,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       if (v_wind*(*v1) > 1e9) return FAIL;
 
       /* Do the feedback */
-      for (int ic = 0; ic < n_cell; ic++) {
+      for (Eint ic = 0; ic < n_cell; ic++) {
 
 	d[ind_cell[ic]] = rho_wind;
 
@@ -505,7 +505,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
 
 	/* Parallel jet */
 	
-	int temp = sign(nx_cell[ic]*nx_b + ny_cell[ic]*ny_b + nz_cell[ic]*nz_b);
+	Eint temp = sign(nx_cell[ic]*nx_b + ny_cell[ic]*ny_b + nz_cell[ic]*nz_b);
 	te[ind_cell[ic]] -= 0.5*(POW(u[ind_cell[ic]],2) + POW(v[ind_cell[ic]],2) + POW(w[ind_cell[ic]],2));
 	u[ind_cell[ic]] = temp*nx_b*v_wind;
 	v[ind_cell[ic]] = temp*ny_b*v_wind;
@@ -541,7 +541,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       if (mpold[bb]*POW(*dx,3)*umass < StellarWindTurnOnMass && (*t - tcpold[bb])*(*t1) < 1e5*yr_s)	continue;
   
       
-      int first = 0;
+      Eint first = 0;
       if (dmold[bb] > 0.99*mpold[bb]*POW(*dx,3)) first = 1;
      
       
@@ -578,9 +578,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       //printf("StellarWindFeedback = 2 l351\n");
       /* Find the supercell and caclualte its total mass */
       //printf("%f\n",*nx_jet);
-      for (int kk = -2; kk <= 2; kk++) {
-	for (int jj = -2; jj <= 2; jj++) {
-	  for (int ii = -2; ii <= 2; ii++) {
+      for (Eint kk = -2; kk <= 2; kk++) {
+	for (Eint jj = -2; jj <= 2; jj++) {
+	  for (Eint ii = -2; ii <= 2; ii++) {
 	    if (ABS(ii) != 2 && ABS(jj) != 2 && ABS(kk) != 2) continue;
 
 	    x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
@@ -613,7 +613,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       if (v_wind*(*v1) > 1e9) return FAIL;
 
       /* Do the feedback */
-      for (int ic = 0; ic < n_cell; ic++) {
+      for (Eint ic = 0; ic < n_cell; ic++) {
 
 	d[ind_cell[ic]] = rho_wind;
 
@@ -625,7 +625,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
 
 	/* Parallel jet */
 	
-	int temp = sign(nx_cell[ic]*nx_b + ny_cell[ic]*ny_b + nz_cell[ic]*nz_b);
+	Eint temp = sign(nx_cell[ic]*nx_b + ny_cell[ic]*ny_b + nz_cell[ic]*nz_b);
 	te[ind_cell[ic]] -= 0.5*(POW(u[ind_cell[ic]],2) + POW(v[ind_cell[ic]],2) + POW(w[ind_cell[ic]],2));
 	u[ind_cell[ic]] = temp*nx_b*v_wind;
 	v[ind_cell[ic]] = temp*ny_b*v_wind;
@@ -663,7 +663,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       v_wind = 1.e5*(-355.554+892.32*log10(mpold[bb]*POW(*dx,3)*umass - 5.24765))/(*v1);
       mdot_wind1 = (POW(10,-9.47)*POW(mpold[bb]*POW(*dx,3)*umass,2.2427))*((*t1)*(*dx)/v_wind)/(yr_s*umass);
       mdot_wind2 = (POW(10,-9.47)*POW(mpold[bb]*POW(*dx,3)*umass,2.2427))*(*dt)*(*t1)/(yr_s*umass);
-      mdot_wind = max(mdot_wind1,mdot_wind2);
+      mdot_wind = enzo::max(mdot_wind1,mdot_wind2);
       //(POW(10,-9.47)*POW(mpold[bb]*POW(*dx,3)*umass,2.2427)) - mass loss in SolarMass/yr (from N. Smith 2006 table 1)
       mdot_wind = mdot_wind/(4.0*pi);/* mass Per solid angle */
 
@@ -685,9 +685,9 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
       m_cell = 0;
       
       /* Caclualte the total mass of the supercell */
-      for (int kk = -3; kk <= 3; kk++) {
-	for (int jj = -3; jj <= 3; jj++) {
-	  for (int ii = -3; ii <= 3; ii++) {
+      for (Eint kk = -3; kk <= 3; kk++) {
+	for (Eint jj = -3; jj <= 3; jj++) {
+	  for (Eint ii = -3; ii <= 3; ii++) {
 	    if (ii == 0 && jj == 0 && kk == 0) continue;
 	    if (ABS(ii) != 3 && ABS(jj) != 3 && ABS(kk) != 3) continue;
 	    
@@ -717,7 +717,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
 
       //printf("n_cell = %" ISYM " \n", n_cell);
       Real m_wind = 0.0;
-      for (int ic = 0; ic < n_cell; ic++) {
+      for (Eint ic = 0; ic < n_cell; ic++) {
 	//v_wind = mdot_wind/(4.0*pi*POW(radius_cell[ic],2)*rho_wind);
 	//rho_wind = mdot_wind/(4.0*pi*POW(radius_cell[ic],2)*v_wind);
 	// m_wind += rho_wind*POW(*dx,3);;
@@ -816,7 +816,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
 	      /* Calculate change in density */
 
 	      if (*jlrefine > 0)
-		maxdens = min(jlsquared * temp[index] / dx2, densthresh);
+		maxdens = enzo::min(jlsquared * temp[index] / dx2, densthresh);
 	      else
 		maxdens = densthresh;
 	      adddens = d[index] - maxdens;

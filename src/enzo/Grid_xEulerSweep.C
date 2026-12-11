@@ -30,22 +30,22 @@
 #include "euler_sweep.h"
 //#include "fortran.def"
 
-int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[], 
+Eint grid::xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[], 
 		      Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
-		      int GravityOn, int NumberOfColours, int colnum[], Real *pressure)
+		      Eint GravityOn, Eint NumberOfColours, Eint colnum[], Real *pressure)
 {
 
-  int dim = 0, idim = 1, jdim = 2;
-  int dim_p1 = dim+1;   // To match definition in calcdiss
+  Eint dim = 0, idim = 1, jdim = 2;
+  Eint dim_p1 = dim+1;   // To match definition in calcdiss
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
 				   Vel3Num, TENum);
 
-  int nyz, nzz;
+  Eint nyz, nzz;
 
   nyz = GridEndIndex[1] - GridStartIndex[1] + 1;
   nzz = GridEndIndex[2] - GridStartIndex[2] + 1;
@@ -57,7 +57,7 @@ int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   Real *dslice, *eslice, *uslice, *vslice, *wslice, *grslice = NULL, *geslice = NULL,
     *colslice = NULL, *pslice;
 
-  int size = GridDimension[0] * GridDimension[1];
+  Eint size = GridDimension[0] * GridDimension[1];
   dslice = new Real[size];
   eslice = new Real[size];
   uslice = new Real[size];
@@ -74,7 +74,7 @@ int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
     colslice = new Real[NumberOfColours * size];  
   }
 
-  int i, j, n, ncolour, index2, index3;
+  Eint i, j, n, ncolour, index2, index3;
 
   for (j = 0; j < GridDimension[1]; j++) {
 
@@ -165,7 +165,7 @@ int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
 
   /* Convert start and end indexes into 1-based for FORTRAN */
 
-  int is, ie, js, je, is_m3, ie_p3, ie_p1, k_p1;
+  Eint is, ie, js, je, is_m3, ie_p3, ie_p1, k_p1;
 
   is = GridStartIndex[0] + 1;
   ie = GridEndIndex[0] + 1;
@@ -269,7 +269,7 @@ int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
     break;
 
   default:
-    for (int index = 0; index < size; index++) {
+    for (Eint index = 0; index < size; index++) {
       df[index] = 0;
       ef[index] = 0;
       uf[index] = 0;
@@ -305,7 +305,7 @@ int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
   /* Check this slice against the list of subgrids (all subgrid
      quantities are zero-based) */
 
-  int offset, nfi, lface, rface, lindex, rindex, fistart, fiend, fjstart, fjend, clindex, crindex;
+  Eint offset, nfi, lface, rface, lindex, rindex, fistart, fiend, fjstart, fjend, clindex, crindex;
   
   for (n = 0; n < NumberOfSubgrids; n++) {
 

@@ -14,28 +14,28 @@
 #undef ENZO_PYTHON_IMPORTED
 
 /* function proto types */
-void my_exit(int status);
+void my_exit(Eint status);
 
 
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE SMOOTH_DEPOSIT  \\\\\\\\\\\\\\\\\\\c */
 /* Subroutine */ 
-extern "C" int smooth_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, int *ndim, 
-		   int *npositions, Real *mass, Real *field, FLOAT *leftedge, 
-		   int *dim1, int *dim2, int *dim3, Real *cellsize, 
+extern "C" Eint smooth_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim, 
+		   Eint *npositions, Real *mass, Real *field, FLOAT *leftedge, 
+		   Eint *dim1, Eint *dim2, Eint *dim3, Real *cellsize, 
 		   Real *rsmooth)
 {
 
   /* Table of constant values */
-  static int c__1 = 1;
+  static Eint c__1 = 1;
 
 
     /* System generated locals */
-    int field_dim1, field_dim2, field_offset, i__1, i__2, i__3, i__4;
+    Eint field_dim1, field_dim2, field_offset, i__1, i__2, i__3, i__4;
     FLOAT r__1, r__2, r__3;
 
     /* Local variables */
-    static int i__, j, k, n;
+    static Eint i__, j, k, n;
     static FLOAT coef;
     static FLOAT xpos, ypos, zpos, rsqr, rsmsqr;
 

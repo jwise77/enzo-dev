@@ -11,11 +11,11 @@
 #define M 7
 #define NSTACK 50
 
-void sort_int(unsigned long n, int arr[])
+void sort_int(unsigned long n, Eint arr[])
 {
 	unsigned long i,ir=n,j,k,l=1;
-	int jstack=0,*istack;
-	int a,temp;
+	Eint jstack=0,*istack;
+	Eint a,temp;
 
 	istack=ivector(1,NSTACK);
 	for (;;) {

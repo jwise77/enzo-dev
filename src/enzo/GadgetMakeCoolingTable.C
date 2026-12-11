@@ -44,7 +44,7 @@
 void GadgetMakeCoolingTable(void)
 {
 
-  int i;
+  Eint i;
   Real Tfact;
   Real T;
 

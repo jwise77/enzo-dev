@@ -28,12 +28,12 @@
 #include "PhotonPackage.h"
 #include "phys_constants.h"
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 
-int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, 
+Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, 
 					 Real *Initialdt,
 					 FLOAT TestStarParticleStarVelocity[],
 					 FLOAT TestStarParticleStarPosition[],
@@ -44,13 +44,13 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
   /* declarations */
 
   Real CentralMass = 1.0;
-  int dim, i, size;
+  Eint dim, i, size;
 
-  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
       HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0,
       MetalNum = 0;
 
-  int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0,
+  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0,
       kdissH2INum = 0, kdissH2IINum = 0, kphHMNum = 0,
       RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
 
@@ -64,7 +64,7 @@ int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass,
   FieldType[NumberOfBaryonFields++] = TotalEnergy;
   if (DualEnergyFormalism)
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  int vel = NumberOfBaryonFields;
+  Eint vel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
   if (GridRank > 1) 
     FieldType[NumberOfBaryonFields++] = Velocity2;

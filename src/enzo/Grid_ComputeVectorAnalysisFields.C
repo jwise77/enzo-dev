@@ -29,18 +29,18 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::ComputeVectorAnalysisFields(
+Eint grid::ComputeVectorAnalysisFields(
         field_type fx, field_type fy, field_type fz,
         Real* &curl_x, Real* &curl_y, Real* &curl_z,
         Real* &div)
 {
-  int F1Num, F2Num, F3Num;
+  Eint F1Num, F2Num, F3Num;
   F1Num=FindField(fx, FieldType, NumberOfBaryonFields);
   F2Num=FindField(fy, FieldType, NumberOfBaryonFields);
   F3Num=FindField(fz, FieldType, NumberOfBaryonFields);
 
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++) size *= GridDimension[dim];
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++) size *= GridDimension[dim];
 
   if(GridRank==3){
     curl_x = new Real [size];
@@ -55,10 +55,10 @@ int grid::ComputeVectorAnalysisFields(
     dz = CellWidth[2][0];
 
   /* Copy active part of field into grid */
-  int igrid, igridyp1, igridym1, igridzp1, igridzm1;
-  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+  Eint igrid, igridyp1, igridym1, igridzp1, igridzm1;
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
 
         igrid = (k*GridDimension[1] + j)*GridDimension[0] + i;
         igridyp1 = (k*GridDimension[1] + j + 1)*GridDimension[0] + i;

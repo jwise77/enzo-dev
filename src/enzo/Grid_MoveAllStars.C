@@ -27,9 +27,9 @@
 void DeleteStarList(Star * &Node);
 void InsertStarAfter(Star * &Node, Star * &NewNode);
 Star *PopStar(Star * &Node);
-Star* StarBufferToList(StarBuffer *buffer, int n);
+Star* StarBufferToList(StarBuffer *buffer, Eint n);
 
-int grid::MoveAllStars(int NumberOfGrids, grid* FromGrid[], int TopGridDimension)
+Eint grid::MoveAllStars(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDimension)
 {
 
   Star *NewStar, *cstar;
@@ -40,8 +40,8 @@ int grid::MoveAllStars(int NumberOfGrids, grid* FromGrid[], int TopGridDimension
 
   /* Determine total number of stars. */
 
-  int TotalNumberOfStars = NumberOfStars;
-  int grid;
+  Eint TotalNumberOfStars = NumberOfStars;
+  Eint grid;
 
   for (grid = 0; grid < NumberOfGrids; grid++)
     TotalNumberOfStars += FromGrid[grid]->NumberOfStars;
@@ -50,7 +50,7 @@ int grid::MoveAllStars(int NumberOfGrids, grid* FromGrid[], int TopGridDimension
 
   /* Determine level of this grid */
 
-  int ThisLevel = nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
+  Eint ThisLevel = nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
 
   /* Debugging info. */
 
@@ -122,7 +122,7 @@ int grid::MoveAllStars(int NumberOfGrids, grid* FromGrid[], int TopGridDimension
 /* Old version of MoveAllStars : 
    might just work for less computationally intensive runs */
 
-int grid::MoveAllStarsOld(int NumberOfGrids, grid* FromGrid[], int TopGridDimension)
+Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDimension)
 {
 
   Star *NewStar, *cstar;
@@ -133,8 +133,8 @@ int grid::MoveAllStarsOld(int NumberOfGrids, grid* FromGrid[], int TopGridDimens
 
   /* Determine total number of stars. */
 
-  int TotalNumberOfStars = NumberOfStars;
-  int grid;
+  Eint TotalNumberOfStars = NumberOfStars;
+  Eint grid;
 
   for (grid = 0; grid < NumberOfGrids; grid++)
     TotalNumberOfStars += FromGrid[grid]->NumberOfStars;
@@ -143,7 +143,7 @@ int grid::MoveAllStarsOld(int NumberOfGrids, grid* FromGrid[], int TopGridDimens
 
   /* Determine level of this grid */
 
-  int ThisLevel = nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
+  Eint ThisLevel = nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
 
   /* Debugging info. */
 

@@ -137,18 +137,18 @@ inline void SSSe(Real * BsL, Real * BsR, Real WindDirection){
 
 }
 
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int grid::ComputeElectricField(Real dT, Real ** Fluxes){  
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint grid::ComputeElectricField(Real dT, Real ** Fluxes){  
 
   //loop variables.
-  int i,j,k,dimX, dimY, dimZ, flag;
-  int EndX=1, EndY=1,EndZ=1;
+  Eint i,j,k,dimX, dimY, dimZ, flag;
+  Eint EndX=1, EndY=1,EndZ=1;
 
   //Permutation variables.  
-  int C1, C2, C3, C4;                   // Cell centered fields.
-  int B1, B2, B3, B4;                   // Face centered Mag. Field.
-  int F1, F2, F3, F4;                   // Face centered flux.
-  int Edex;                             // Corner centered field being updated.
+  Eint C1, C2, C3, C4;                   // Cell centered fields.
+  Eint B1, B2, B3, B4;                   // Face centered Mag. Field.
+  Eint F1, F2, F3, F4;                   // Face centered flux.
+  Eint Edex;                             // Corner centered field being updated.
   
   //inverse timestep.
   Real dTi = 1.0/dT;
@@ -165,13 +165,13 @@ int grid::ComputeElectricField(Real dT, Real ** Fluxes){
   }
 
   // Cell Centered Offsets.  Used for cell centered quantities as well as fluxes.
-  int Dc[3][2] =       
+  Eint Dc[3][2] =       
     {{GridDimension[0],GridDimension[0]*GridDimension[1]}, 
      {GridDimension[0]*GridDimension[1],1},
      {1,GridDimension[0]}};    
   
   // Face centered offsets.  Used for the face centered magnetic field
-  int Db[3][2] =        
+  Eint Db[3][2] =        
     {{GridDimension[0],GridDimension[0]*(GridDimension[1] + 1)}, 
      {(GridDimension[0]+1)*GridDimension[1],1},
      {1,GridDimension[0]+1}};    
@@ -186,21 +186,21 @@ int grid::ComputeElectricField(Real dT, Real ** Fluxes){
   // Li_B indicies are the relevant elements in the flux array. 
   
   
-  int Li_B[3][2] = { {1,1},{1,0},{0,0}};
+  Eint Li_B[3][2] = { {1,1},{1,0},{0,0}};
   //Pointers (and one macro) for brevity.
 
-  int ElectricStart[MAX_DIMENSION], ElectricEnd[MAX_DIMENSION];
+  Eint ElectricStart[MAX_DIMENSION], ElectricEnd[MAX_DIMENSION];
 
-  for( int dim=GridRank; dim<MAX_DIMENSION; dim++){
+  for( Eint dim=GridRank; dim<MAX_DIMENSION; dim++){
     ElectricStart[dim] = GridStartIndex[dim];
     ElectricEnd[dim] = GridEndIndex[dim];
   }
-  for(int dim=0;dim<GridRank;dim++){
+  for(Eint dim=0;dim<GridRank;dim++){
     ElectricStart[dim] = 1;
     ElectricEnd[dim] = GridDimension[dim]-2;
   }
 
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
                              TENum, B1Num, B2Num, B3Num);
 

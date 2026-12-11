@@ -26,12 +26,12 @@
 /* function prototypes */
  
 extern "C" void PFORTRAN_NAME(cic_interp)(FLOAT *posx, FLOAT *posy,
-			FLOAT *posz, int *ndim, int *npositions,
+			FLOAT *posz, Eint *ndim, Eint *npositions,
                         Real *sumfield, Real *field, FLOAT *leftedge,
-                        int *dim1, int *dim2, int *dim3, FLOAT *cellsize);
+                        Eint *dim1, Eint *dim2, Eint *dim3, FLOAT *cellsize);
  
-int grid::InterpolatePositions(FLOAT *Position[], int dim, Real *Field,
-			       int Number)
+Eint grid::InterpolatePositions(FLOAT *Position[], Eint dim, Real *Field,
+			       Eint Number)
 {
   if (Number == 0 || MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -56,7 +56,7 @@ int grid::InterpolatePositions(FLOAT *Position[], int dim, Real *Field,
   /* Set the left edge of the field. */
  
   FLOAT LeftEdge[MAX_DIMENSION];
-  for (int i = 0; i < GridRank; i++)
+  for (Eint i = 0; i < GridRank; i++)
     LeftEdge[i] = CellLeftEdge[i][0];
 //    LeftEdge[i] = CellLeftEdge[i][0] - ((dim == i)? (0.5*CellWidth[i][0]) : 0);
  

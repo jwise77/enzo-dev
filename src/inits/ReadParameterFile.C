@@ -24,13 +24,13 @@
 #include "global_data.h"
 #include "Parameters.h"
  
-int intpow(int base, int exponent);
+Eint intpow(Eint base, Eint exponent);
  
-int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
+Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters)
 {
  
   char line[MAX_LINE_LENGTH];
-  int dim, ret;
+  Eint dim, ret;
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
 
@@ -135,7 +135,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
     /* Set MaxDims based on RootGridDims and max refinement level (N*r^l). */
 
     for (dim = 0; dim < Parameters->Rank; dim++) {
-      int dim_temp = Parameters->RootGridDims[dim]*
+      Eint dim_temp = Parameters->RootGridDims[dim]*
 	intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel);
       if (Parameters->MaxDims[dim] != INT_UNDEFINED && 
 	  Parameters->MaxDims[dim] != dim_temp) {
@@ -152,7 +152,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
  
   for (dim = 0; dim < Parameters->Rank; dim++)
     if (Parameters->MaxDims[dim] == INT_UNDEFINED)
-      Parameters->MaxDims[dim] = max(Parameters->ParticleDims[dim],
+      Parameters->MaxDims[dim] = enzo::max(Parameters->ParticleDims[dim],
 				     Parameters->GridDims[dim]);
  
   if (Parameters->WaveNumberCutoff == INT_UNDEFINED)
@@ -166,7 +166,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
  
   // If NewCenterFloat was set, then set NewCenter
  
-  int SetNewCenter = FALSE;
+  Eint SetNewCenter = FALSE;
  
   for (dim = 0; dim < Parameters->Rank; dim++)
     if (Parameters->NewCenterFloat[dim] != FLOAT_UNDEFINED) {
@@ -203,7 +203,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
     enzo::print("Parameters->EndIndexInNewCenterTopGridSystem[{}] = {}\n", dim, Parameters->EndIndexInNewCenterTopGridSystem[dim]);
   }
  
-  int SetWithNewSystem = FALSE;
+  Eint SetWithNewSystem = FALSE;
  
   for (dim = 0; dim < Parameters->Rank; dim++)
     if (Parameters->StartIndexInNewCenterTopGridSystem[dim] != INT_UNDEFINED) {
@@ -212,7 +212,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
 	return FAIL;
       }
       SetWithNewSystem = TRUE;
-      int MoveBy = Parameters->NewCenter[dim] -
+      Eint MoveBy = Parameters->NewCenter[dim] -
 	(Parameters->MaxDims[dim]/2 - 1);
       Parameters->StartIndex[dim] =
 	(Parameters->StartIndexInNewCenterTopGridSystem[dim]*
@@ -252,9 +252,9 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
     enzo::print("Parameters->EndIndexInNewCenterTopGridSystem[{}] = {}\n", dim, Parameters->EndIndexInNewCenterTopGridSystem[dim]);
   }
 
-  int EndIndex;
-  int Starts[3];
-  int Ends[3];
+  Eint EndIndex;
+  Eint Starts[3];
+  Eint Ends[3];
  
   for (dim = 0; dim < Parameters->Rank; dim++)
   {

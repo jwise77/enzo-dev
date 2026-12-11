@@ -34,17 +34,17 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-int j, bin, nvalue;
+Eint j, bin, nvalue;
 Real frac, a, b, c, Mass, age;
 double Q, Q_lower, Q_upper;
 
-const int nentries = 9;
+const Eint nentries = 9;
 const Real mass_list[] = {9.0, 12.0, 15.0, 20.0, 30.0, 40.0, 60.0, 85.0, 120.0}; 
 
-int search_lower_bound(Real *arr, Real value, int low, int high, 
-		       int total);
+Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, 
+		       Eint total);
 
-int find_element(Real element, const Real array[], int n){
+Eint find_element(Real element, const Real array[], Eint n){
     nvalue = -1;
   for (j = 0; j < n; j++){
       if(array[j] == element){
@@ -73,7 +73,7 @@ double InterpolateQ(Real Mass, Real age, Real *parameters_a, Real *parameters_b,
       }
 }
 
-double CalculateRotationalPhotonRates(Real Mass, Real age, int species){
+double CalculateRotationalPhotonRates(Real Mass, Real age, Eint species){
 
     if (species == 0) {
         static Real parameters_a[] = {-0.3014, 0.03601, 0.1357, 0.2404, 0.2116, 0.1807, 0.1118, 0.0901, 0.0683};
@@ -104,7 +104,7 @@ double CalculateRotationalPhotonRates(Real Mass, Real age, int species){
     return Q;
 }
 
-double CalculateNonRotationalPhotonRates(Real Mass, Real age, int species){
+double CalculateNonRotationalPhotonRates(Real Mass, Real age, Eint species){
 
     if (species == 0) {
         static Real parameters_a[] = {-0.35938, -0.03421, 0.05179, 0.17966, 0.18772, 0.17035, 0.15019, 0.12873, 0.12268};

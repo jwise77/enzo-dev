@@ -23,16 +23,16 @@
 
 
 /* function prototypes */
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-int RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
+Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
 
 
 
-int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
+Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
 {
 
 //   if (debug)  printf("Entering gFLDProblem::Evolve routine\n");
@@ -43,10 +43,10 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
 
 #ifdef USE_MPI
   //  check that MyProcessorNumber agrees with MPI process ID
-  MPI_Arg MPI_id;
+  int MPI_id;
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
-    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber, int(MPI_id));
+    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber, Eint(MPI_id));
     ENZO_FAIL("Error in gFLDProblem_Evolve");
   }
 #endif
@@ -64,7 +64,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   // Set pointers to each variable (zero out fluid energy correction 
   // since that is not internal to Enzo)
   Real *RadiationEnergy = NULL;
-  int i;
+  Eint i;
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
     FluidEnergyCorrection[i] = 0.0;
   vx = ThisGrid->GridData->AccessVelocity1();
@@ -154,8 +154,8 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   if (Nchem > 0) {
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++) {
       // first ensure that no densities are negative
-      nHI[i]  = max(0.0, nHI[i]);
-      nHII[i] = max(0.0, nHII[i]);
+      nHI[i]  = enzo::max(0.0, nHI[i]);
+      nHII[i] = enzo::max(0.0, nHII[i]);
 
       // set rhochem as the total H 'density' according to H* species
       rhochem = nHI[i] + nHII[i];
@@ -164,8 +164,8 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
       nHI[i] *= rho[i]*HFrac/rhochem;
 
       // correct if precision isn't good enough, and all rho is HI
-      nHI[i]  = min(nHI[i],rho[i]*HFrac);
-      nHII[i] = max(0.0, rho[i]*HFrac - nHI[i]);
+      nHI[i]  = enzo::min(nHI[i],rho[i]*HFrac);
+      nHII[i] = enzo::max(0.0, rho[i]*HFrac - nHI[i]);
     }
   }
 
@@ -175,9 +175,9 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++) {
 
       // first ensure that no densities are negative
-      nHeI[i]   = max(0.0, nHeI[i]);
-      nHeII[i]  = max(0.0, nHeII[i]);
-      nHeIII[i] = max(0.0, nHeIII[i]);
+      nHeI[i]   = enzo::max(0.0, nHeI[i]);
+      nHeII[i]  = enzo::max(0.0, nHeII[i]);
+      nHeIII[i] = enzo::max(0.0, nHeIII[i]);
 
       // set rhochem as the total He 'density' according to He* species
       rhochem = nHeI[i] + nHeII[i] + nHeIII[i];
@@ -185,7 +185,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
       // update HeI, HeII as appropriate fractions of 'true' density
       nHeI[i]   *= rho[i]*(1.0-HFrac)/rhochem;
       nHeII[i]  *= rho[i]*(1.0-HFrac)/rhochem;
-      nHeIII[i] = max(0.0, rho[i]*(1.0-HFrac) - nHeI[i] - nHeII[i]);
+      nHeIII[i] = enzo::max(0.0, rho[i]*(1.0-HFrac) - nHeI[i] - nHeII[i]);
     }
   }
 
@@ -221,7 +221,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   // rescale Enzo units with input scalings to non-dimensionalize within solver
   U0->scale_component(0,1.0/ErScale);
   U0->scale_component(1,1.0/ecScale);
-  int ns;
+  Eint ns;
   for (ns=1; ns<=Nchem; ns++)  U0->scale_component(ns+1, 1.0/NiScale);
 
   // have U0 begin communication of neighbor information
@@ -243,13 +243,13 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   Real dtmp;
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++) {
     UTypVals[1] += eh[i]*eh[i];
-    UMaxVals[1] = max(UMaxVals[1],eh[i]*eh[i]);
+    UMaxVals[1] = enzo::max(UMaxVals[1],eh[i]*eh[i]);
   }
   UTypVals[1] = sqrt(UTypVals[1]/ArrDims[0]/ArrDims[1]/ArrDims[2]);
   UMaxVals[1] = sqrt(UMaxVals[1]);
 #ifdef USE_MPI
   MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-  MPI_Arg one = 1;
+  int one = 1;
   MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   UMaxVals[1] = dtmp;
   MPI_Allreduce(&(UTypVals[1]), &dtmp, one, DataType, MPI_SUM, MPI_COMM_WORLD);
@@ -353,7 +353,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
     ENZO_FAIL("ERROR: INSolve failure!!");
   }
   // get Newton solver diagnostics
-  int NewtIts = INSolve->GetNonlinearIterations();
+  Eint NewtIts = INSolve->GetNonlinearIterations();
   Real FStep = INSolve->GetLinesearchStepsize();
   Real FRes = INSolve->GetNonlinearResidual();
   if (FRes > newt_tol) {
@@ -379,19 +379,19 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   //   enforce minimum values on solution (not yet copied into Enzo data)
   Real *sol_Er = sol->GetData(0);
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
-    sol_Er[i] = max(sol_Er[i],epsilon);
+    sol_Er[i] = enzo::max(sol_Er[i],epsilon);
   if (Nchem > 0) {
     Real *sol_HI = sol->GetData(2);
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
-      sol_HI[i] = min(max(sol_HI[i],epsilon2),rho[i]*HFrac);
+      sol_HI[i] = enzo::min(enzo::max(sol_HI[i],epsilon2),rho[i]*HFrac);
   }
   if (Nchem > 1) {
     Real *sol_HeI = sol->GetData(3);
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
-      sol_HeI[i] = max(sol_HeI[i],epsilon2);
+      sol_HeI[i] = enzo::max(sol_HeI[i],epsilon2);
     Real *sol_HeII = sol->GetData(4);
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)  
-      sol_HeII[i] = max(sol_HeII[i],epsilon2);
+      sol_HeII[i] = enzo::max(sol_HeII[i],epsilon2);
   }
 
   // Rescale solution arrays to get back from solver to Enzo units
@@ -407,11 +407,11 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   //   Add fluid correction to fluid energy field (with floor)
   Real *eh_tot = ThisGrid->GridData->AccessTotalEnergy();
   for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
-    eh_tot[i] = max(eh_tot[i]+FluidEnergyCorrection[i],tiny_number);
+    eh_tot[i] = enzo::max(eh_tot[i]+FluidEnergyCorrection[i],tiny_number);
   if (DualEnergyFormalism) {
     Real *eh_gas = ThisGrid->GridData->AccessGasEnergy();
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
-      eh_gas[i] = max(eh_gas[i]+FluidEnergyCorrection[i],tiny_number);
+      eh_gas[i] = enzo::max(eh_gas[i]+FluidEnergyCorrection[i],tiny_number);
   }
 
   //   Update dependent chemical species densities (ne, nHII, nHeIII) 
@@ -420,14 +420,14 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   }
   else if (Nchem == 1) {   // update ne, HII
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++) {
-      nHII[i] = max(rho[i]*HFrac - nHI[i], 0.0);
+      nHII[i] = enzo::max(rho[i]*HFrac - nHI[i], 0.0);
       ne[i] = nHII[i];
     }
   }
   else if (Nchem == 3) {   // update ne, HII, HeIII
     for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++) {
-      nHII[i] = max(rho[i]*HFrac - nHI[i], 0.0);
-      nHeIII[i] = max(rho[i]*(1.0-HFrac) - nHeI[i] - nHeII[i], 0.0);
+      nHII[i] = enzo::max(rho[i]*HFrac - nHI[i], 0.0);
+      nHeIII[i] = enzo::max(rho[i]*(1.0-HFrac) - nHeI[i] - nHeII[i], 0.0);
       ne[i] = nHII[i] + nHeII[i]/4.0 + nHeIII[i]/2.0;
     }
   }

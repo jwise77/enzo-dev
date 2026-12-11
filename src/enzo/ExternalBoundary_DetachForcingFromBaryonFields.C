@@ -24,12 +24,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int ExternalBoundary::DetachForcingFromBaryonFields()
+Eint ExternalBoundary::DetachForcingFromBaryonFields()
 {
  
   /* BaryonFields. */
  
-  for (int dim = 0; dim < BoundaryRank; dim++)
+  for (Eint dim = 0; dim < BoundaryRank; dim++)
     BoundaryFieldType[NumberOfBaryonFields-1-dim] = FieldUndefined;
   NumberOfBaryonFields -= BoundaryRank;
  

@@ -25,27 +25,27 @@
 #include "global_data.h"
 #include "SortCompareFunctions.h"
 
-void my_exit(int status);
+void my_exit(Eint status);
 
 #ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_ParticleMoveList;
 #endif
 
 Eint32 compare_proc(const void *a, const void *b);
 Eint32 compare_grid(const void *a, const void *b);
 
-int CommunicationShareParticles(int *NumberToMove, particle_data* &SendList,
-				int &NumberOfReceives,
+Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
+				Eint &NumberOfReceives,
 				particle_data* &SharedList)
 {
 
-  int proc;
+  Eint proc;
 
   // In order to call Alltoallv, we need to sort the list by
   // destination processor
 
-  int TotalNumberToMove = 0;
+  Eint TotalNumberToMove = 0;
   for (proc = 0; proc < NumberOfProcessors; proc++)
     TotalNumberToMove += NumberToMove[proc];
   //qsort(SendList, TotalNumberToMove, particle_data_size, compare_proc);
@@ -54,19 +54,19 @@ int CommunicationShareParticles(int *NumberToMove, particle_data* &SendList,
   SharedList = NULL;
 
 #ifdef USE_MPI
-  MPI_Datatype DataTypeInt = (sizeof(int) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
   MPI_Datatype DataTypeByte = MPI_BYTE;
-  MPI_Arg Count;
-  MPI_Arg SendCount;
-  MPI_Arg RecvCount;
-  MPI_Arg stat;
+  int Count;
+  int SendCount;
+  int RecvCount;
+  int stat;
 #endif /* USE_MPI */
 
   if (NumberOfProcessors > 1) {
 
 #ifdef USE_MPI
 
-    int i, NumberOfSends;
+    Eint i, NumberOfSends;
 
     /* Generate a new MPI type corresponding to the ParticleMoveList data. */
  
@@ -81,14 +81,14 @@ int CommunicationShareParticles(int *NumberToMove, particle_data* &SendList,
 
     /* Get counts from each processor to allocate buffers. */
 
-    MPI_Arg *MPI_SendListCount = new MPI_Arg[NumberOfProcessors];
-    MPI_Arg *MPI_SendListDisplacements = new MPI_Arg[NumberOfProcessors];
+    int *MPI_SendListCount = new int[NumberOfProcessors];
+    int *MPI_SendListDisplacements = new int[NumberOfProcessors];
 
-    int *RecvListCount = new int[NumberOfProcessors];
-    MPI_Arg *MPI_RecvListCount = new MPI_Arg[NumberOfProcessors];
-    MPI_Arg *MPI_RecvListDisplacements = new MPI_Arg[NumberOfProcessors];
+    Eint *RecvListCount = new Eint[NumberOfProcessors];
+    int *MPI_RecvListCount = new int[NumberOfProcessors];
+    int *MPI_RecvListDisplacements = new int[NumberOfProcessors];
 
-    int jjj;
+    Eint jjj;
 
     for (jjj = 0; jjj < NumberOfProcessors; jjj++) {
       RecvListCount[jjj] = 0;

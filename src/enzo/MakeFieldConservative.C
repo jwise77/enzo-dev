@@ -17,8 +17,8 @@
 #include "Grid.h"
 
 
-int MakeFieldConservative(field_type field){
-    int MultiplyField = TRUE, counter = 0;
+Eint MakeFieldConservative(field_type field){
+    Eint MultiplyField = TRUE, counter = 0;
     //types_to_skip lists types not to be multiplied.
     //Please leave FieldUndefined as the last element, it terminates the loop.
     //

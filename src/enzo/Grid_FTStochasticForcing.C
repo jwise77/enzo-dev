@@ -36,14 +36,14 @@
 /* normalisation factor for FT */
 #define FT_NORM 1.4142135623730951
 
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
 
-int grid::FTStochasticForcing(int FieldDim)
+Eint grid::FTStochasticForcing(Eint FieldDim)
 {
-    int dim, m, mi, mj, mk;
-    int size = Forcing.get_NumNonZeroModes();
-    int numberOfGridZones = 1;
-    int numberOfPhases = 0;
+    Eint dim, m, mi, mj, mk;
+    Eint size = Forcing.get_NumNonZeroModes();
+    Eint numberOfGridZones = 1;
+    Eint numberOfPhases = 0;
     /* WARNING: for broad spectra with a large number of modes, 
        the present implementation of the FT will not work efficiently */
 
@@ -53,7 +53,7 @@ int grid::FTStochasticForcing(int FieldDim)
     return FAIL;
     }
 
-    int StochAccelNum;  
+    Eint StochAccelNum;  
     if ((StochAccelNum = FindField(DrivingField1, FieldType, NumberOfBaryonFields)) < 0) {
         enzo::print(stderr, "Cannot find stochastic acceleration field.\n");
         return FAIL;
@@ -106,7 +106,7 @@ int grid::FTStochasticForcing(int FieldDim)
         }
 
         // iterate phase factors
-        for (int i = 1; i < GridDimension[dim]; i++) {
+        for (Eint i = 1; i < GridDimension[dim]; i++) {
             for (m = 0, mi = i*size; m < size; m++, mi++) {
             buf[m] = PhaseFctEven[dim][mi-size];
             PhaseFctEven[dim][mi] = PhaseFctMultEven[dim][m] * PhaseFctEven[dim][mi-size] -
@@ -124,8 +124,8 @@ int grid::FTStochasticForcing(int FieldDim)
         case 2: 
             
             // sum over all modes
-            for (int j = 0; j < GridDimension[1]; j++)
-            for (int i = 0; i < GridDimension[0]; i++) {
+            for (Eint j = 0; j < GridDimension[1]; j++)
+            for (Eint i = 0; i < GridDimension[0]; i++) {
                 
                 for (m = 0, mi = i*size, mj = j*size, sum = 0.0; m < size; m++, mi++, mj++) {
                 sum += (PhaseFctEven[0][mi] * PhaseFctEven[1][mj] - 
@@ -144,9 +144,9 @@ int grid::FTStochasticForcing(int FieldDim)
         case 3: 
             
             // sum over all modes
-            for (int k = 0; k < GridDimension[2]; k++)
-            for (int j = 0; j < GridDimension[1]; j++)
-                for (int i = 0; i < GridDimension[0]; i++) {
+            for (Eint k = 0; k < GridDimension[2]; k++)
+            for (Eint j = 0; j < GridDimension[1]; j++)
+                for (Eint i = 0; i < GridDimension[0]; i++) {
                 
                 for (m = 0, mi = i*size, mj = j*size, mk = k*size, sum = 0.0; m < size; m++, mi++, mj++, mk++) {
                     sum += ((PhaseFctEven[0][mi] * PhaseFctEven[1][mj] - 
@@ -190,7 +190,7 @@ int grid::FTStochasticForcing(int FieldDim)
             PhaseFctOdd [0][m] = PhaseFctInitOdd [m];
             }
             
-            for (int i = 0; i < GridDimension[0]; i++) {
+            for (Eint i = 0; i < GridDimension[0]; i++) {
 
             // sum over all modes
             for (m = 0, sum = 0.0; m < size; m++) {
@@ -221,7 +221,7 @@ int grid::FTStochasticForcing(int FieldDim)
             PhaseFctOdd [1][m] = PhaseFctInitOdd [m];
             }
             
-            for (int j = 0; j < GridDimension[1]; j++) {
+            for (Eint j = 0; j < GridDimension[1]; j++) {
             
             // initialize x-phase factors
             for (m = 0; m < size; m++) {
@@ -229,7 +229,7 @@ int grid::FTStochasticForcing(int FieldDim)
                 PhaseFctOdd [0][m] = 0.0;
             }
             
-            for (int i = 0; i < GridDimension[0]; i++) {
+            for (Eint i = 0; i < GridDimension[0]; i++) {
                 
                 // sum over all modes
                 for (m = 0, sum = 0.0; m < size; m++) {
@@ -273,7 +273,7 @@ int grid::FTStochasticForcing(int FieldDim)
             PhaseFctOdd [2][m] = PhaseFctInitOdd [m];
             }
 
-            for (int k = 0; k < GridDimension[2]; k++) {
+            for (Eint k = 0; k < GridDimension[2]; k++) {
             
             // initialize y-phase factors
             for (m = 0; m < size; m++) {
@@ -281,7 +281,7 @@ int grid::FTStochasticForcing(int FieldDim)
                 PhaseFctOdd [1][m] = 0.0;
             }
             
-            for (int j = 0; j < GridDimension[1]; j++) {
+            for (Eint j = 0; j < GridDimension[1]; j++) {
                 
                 // initialize x-phase factors
                 for (m = 0; m < size; m++) {
@@ -289,7 +289,7 @@ int grid::FTStochasticForcing(int FieldDim)
                 PhaseFctOdd [0][m] = 0.0;
                 }
                 
-                for (int i = 0; i < GridDimension[0]; i++) {
+                for (Eint i = 0; i < GridDimension[0]; i++) {
                 
                 // sum over all modes
                 for (m = 0, sum = 0.0; m < size; m++) {

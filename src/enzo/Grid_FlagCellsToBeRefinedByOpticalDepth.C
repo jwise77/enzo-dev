@@ -28,17 +28,17 @@
 
 /* function prototypes */
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
 #define MAX_TAU 1
 
-int grid::FlagCellsToBeRefinedByOpticalDepth()
+Eint grid::FlagCellsToBeRefinedByOpticalDepth()
 {
   /* declarations */
 
-  int i, j, k, dim;
+  Eint i, j, k, dim;
 
   /* error check */
 
@@ -48,13 +48,13 @@ int grid::FlagCellsToBeRefinedByOpticalDepth()
 
   /* compute size */
 
-  int size = 1;
+  Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Find Multi-species fields. */
 
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
       DINum, DIINum, HDINum;
   if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
                       HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -63,7 +63,7 @@ int grid::FlagCellsToBeRefinedByOpticalDepth()
 
   /* Find radiative transfer fields. */
 
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
 				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
 
@@ -88,8 +88,8 @@ int grid::FlagCellsToBeRefinedByOpticalDepth()
 
   /* Loop over grid. */
 
-  int NumberOfFlaggedCells_TAU = 0;
-  int index;
+  Eint NumberOfFlaggedCells_TAU = 0;
+  Eint index;
   Real avgTau = 0, avg_kph = 0;
   Real minTau = 1e20, maxTau = -1e20;
   Real minkph = 1e20, maxkph = -1e20;
@@ -110,10 +110,10 @@ int grid::FlagCellsToBeRefinedByOpticalDepth()
 
 	    avgTau  += tau1;//tau0 + tau1 + tau2;
 	    avg_kph += BaryonField[kphHINum][index+i];
-	    minTau = min(tau1, minTau);
-	    maxTau = max(tau1, maxTau);
-	    minkph = min(BaryonField[kphHINum][index+i], minkph);
-	    maxkph = max(BaryonField[kphHINum][index+i], maxkph);
+	    minTau = enzo::min(tau1, minTau);
+	    maxTau = enzo::max(tau1, maxTau);
+	    minkph = enzo::min(BaryonField[kphHINum][index+i], minkph);
+	    maxkph = enzo::max(BaryonField[kphHINum][index+i], maxkph);
 
 //	    if (dim == 0)
 //	      printf("FlagTau: kph = %" FSYM", idx = %" ISYM"/%" ISYM" %" ISYM"/%" ISYM" %" ISYM"/%" ISYM" (%" ISYM")\n",
@@ -140,7 +140,7 @@ int grid::FlagCellsToBeRefinedByOpticalDepth()
 
   /* Count number of flagged Cells. */
 
-  int NumberOfFlaggedCells = 0;
+  Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;

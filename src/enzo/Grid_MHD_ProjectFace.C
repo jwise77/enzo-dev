@@ -27,7 +27,7 @@
 #include "fortran.def"
 
 /* function prototypes */
-int grid::MHD_ProjectFace(grid &ParentGrid, 
+Eint grid::MHD_ProjectFace(grid &ParentGrid, 
 				      boundary_type LeftFaceBoundaryCondition[],
 				      boundary_type RightFaceBoundaryCondition[])
 {
@@ -66,16 +66,16 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
   //Variables
   //
 
-  int i, j, k, dim, field, skipi, skipj, skipk;
-  int SkipShift=FALSE, ThisIsAFaceProjection;
-  int shift[3];
-  int SendField = INT_UNDEFINED;
-  int ParentStartIndex[MAX_DIMENSION], ParentDim[MAX_DIMENSION],
+  Eint i, j, k, dim, field, skipi, skipj, skipk;
+  Eint SkipShift=FALSE, ThisIsAFaceProjection;
+  Eint shift[3];
+  Eint SendField = INT_UNDEFINED;
+  Eint ParentStartIndex[MAX_DIMENSION], ParentDim[MAX_DIMENSION],
     ParentEndIndex[MAX_DIMENSION];
-  int Refinement[MAX_DIMENSION], Dim[MAX_DIMENSION];
-  int SubgridStartIndex[MAX_DIMENSION];
-  int i1, j1, k1, pindex, gindex;
-  int ParentRegionDim[MAX_DIMENSION];
+  Eint Refinement[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  Eint SubgridStartIndex[MAX_DIMENSION];
+  Eint i1, j1, k1, pindex, gindex;
+  Eint ParentRegionDim[MAX_DIMENSION];
   Real RelativeVolume = 1.0;
 
   FLOAT MovedSubRight[3], MovedSubLeft[3], OverlapLeft, OverlapRight;
@@ -158,8 +158,8 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 	  //For communication, it will be re-set later.
 	  ParentDim[dim] = ParentGrid.GridDimension[dim];
 	  MHD_ProjectThisFace[dim]=FALSE;	
-	  OverlapLeft = max(ParentGrid.GridLeftEdge[dim], MovedSubLeft[dim] );
-	  OverlapRight = min(ParentGrid.GridRightEdge[dim],MovedSubRight[dim]);
+	  OverlapLeft = enzo::max(ParentGrid.GridLeftEdge[dim], MovedSubLeft[dim] );
+	  OverlapRight = enzo::min(ParentGrid.GridRightEdge[dim],MovedSubRight[dim]);
 
 	  ParentStartIndex[dim]=
 	    nint( (OverlapLeft-ParentGrid.GridLeftEdge[dim])/
@@ -263,7 +263,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 	//More than one face-plane alignment means an edge.
 	//We only have elctric fields on edges.
 	if( MHD_ProjectB == TRUE ){
-	  int numberoffaces=0;
+	  Eint numberoffaces=0;
 	  for( dim=0;dim<3;dim++ )
 	    if( MHD_ProjectThisFace[dim] == TRUE ) 
 	      numberoffaces++;
@@ -297,8 +297,8 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 	  if( MHD_ProjectE == TRUE ){
 
 
-	    int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3]={1,1,1};
-	    int MHDeParentEndIndex[3][3];
+	    Eint MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3]={1,1,1};
+	    Eint MHDeParentEndIndex[3][3];
 	    Real RefineInv;
 	    
 	    for(field=0;field<3;field++){
@@ -405,7 +405,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid,
 	  //This should be installed, for generality.
 
 	  if(MHD_ProjectB == TRUE){
-	    int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3]={1,1,1},
+	    Eint MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3]={1,1,1},
 	      MHDParentEndIndex[3][3];
 	      
 	      for(field=0;field<3;field++){

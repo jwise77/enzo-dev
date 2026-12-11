@@ -31,8 +31,8 @@ void grid::AllocateGrids()
  
   /* Compute grid size. */
  
-  int size = 1,i,field;
-  for (int dim = 0; dim < GridRank; dim++)
+  Eint size = 1,i,field;
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   /* Allocate room and clear it. */

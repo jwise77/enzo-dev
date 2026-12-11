@@ -23,7 +23,7 @@
 
 /* function prototypes */
 
-int GrackleWriteParameters(FILE *fptr)
+Eint GrackleWriteParameters(FILE *fptr)
 {
 
 #ifndef USE_GRACKLE

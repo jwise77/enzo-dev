@@ -22,7 +22,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::CleanUpMovedParticles()
+Eint grid::CleanUpMovedParticles()
 {
  
   /* If there are no particles to clean up, we're done. */
@@ -30,7 +30,7 @@ int grid::CleanUpMovedParticles()
   if (NumberOfParticles == 0)
     return SUCCESS;
  
-  int i, j, n, dim, NumberOfParticlesRemaining = NumberOfParticles,
+  Eint i, j, n, dim, NumberOfParticlesRemaining = NumberOfParticles,
     *Type;
   PINT *Number;
   FLOAT *Position[MAX_DIMENSION];
@@ -60,7 +60,7 @@ int grid::CleanUpMovedParticles()
  
     Mass = new Real[NumberOfParticlesRemaining];
     Number = new PINT[NumberOfParticlesRemaining];
-    Type = new int[NumberOfParticlesRemaining];
+    Type = new Eint[NumberOfParticlesRemaining];
     for (dim = 0; dim < GridRank; dim++) {
       Position[dim] = new FLOAT[NumberOfParticlesRemaining];
       Velocity[dim] = new Real[NumberOfParticlesRemaining];

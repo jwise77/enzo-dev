@@ -35,10 +35,10 @@
  
 /* InterpolateBoundaryFromParent function */
  
-int grid::RestoreEnergyConsistency(int Region)
+Eint grid::RestoreEnergyConsistency(Eint Region)
 {
  
-  int i, j, k, n;
+  Eint i, j, k, n;
  
   /* Error check */
  
@@ -53,7 +53,7 @@ int grid::RestoreEnergyConsistency(int Region)
  
   /* Find fields: density, total energy, velocity1-3. */
  
-  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,B2Num,B3Num;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,B2Num,B3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
 				       Vel3Num, TENum, B1Num,B2Num,B3Num) == FAIL) {
     enzo::print(stderr, "\n");
@@ -66,8 +66,8 @@ int grid::RestoreEnergyConsistency(int Region)
  
     /* Compute size of field. */
  
-    int size = 1;
-    for (int dim = 0; dim < GridRank; dim++)
+    Eint size = 1;
+    for (Eint dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
  
     /* Perform correction:  E = e + 1/2*v^2. */

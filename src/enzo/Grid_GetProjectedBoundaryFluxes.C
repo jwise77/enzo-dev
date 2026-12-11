@@ -35,14 +35,14 @@
 #include "Grid.h"
 #include "communication.h"
  
-int CommunicationSendFluxes(fluxes *Fluxes, int ToProc, int NumberOfFields,
-			    int Rank);
-int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc,
-			       int NumberOfFields, int Rank);
+Eint CommunicationSendFluxes(fluxes *Fluxes, Eint ToProc, Eint NumberOfFields,
+			    Eint Rank);
+Eint CommunicationReceiveFluxes(fluxes *Fluxes, Eint FromProc,
+			       Eint NumberOfFields, Eint Rank);
 void DeleteFluxes(fluxes *Fluxes);
  
  
-int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes)
+Eint grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes)
 {
  
   /* Return if this doesn't involve us. */
@@ -53,11 +53,11 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes)
 
   /* Compute the subgrid's refinement factors (for step #19) */
 
-  int RefinementFactors[MAX_DIMENSION];
+  Eint RefinementFactors[MAX_DIMENSION];
   ParentGrid->ComputeRefinementFactors(this, RefinementFactors);
  
-  int i, j, k, i1, j1, k1, dim, Dims[3], field, size;
-  int ProjectedDims[MAX_DIMENSION];
+  Eint i, j, k, i1, j1, k1, dim, Dims[3], field, size;
+  Eint ProjectedDims[MAX_DIMENSION];
  
   /* If the BoundaryFluxes structure doesn't exist yet, then create it. */
  
@@ -94,7 +94,7 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes)
  
       /* compute ProjectedFlux dimensions (and TotalRefinement). */
  
-      int TotalRefinement = 1;
+      Eint TotalRefinement = 1;
       for (i = 0; i < 3; i++) {
 	TotalRefinement *= RefinementFactors[i];
 	if (i != dim)

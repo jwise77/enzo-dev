@@ -36,20 +36,20 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
  
-extern int RadiationFieldRecomputeMetalRates;
+extern Eint RadiationFieldRecomputeMetalRates;
  
 /* function prototypes */
  
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
  
 extern "C" void FORTRAN_NAME(calc_rad)(
-                      int *NFREQ, Real *FREQDEL,
+                      Eint *NFREQ, Real *FREQDEL,
                       Real *AAA, Real *ANEW, Real *OMEGA0, Real *H,
 		         Real *DT1, Real *UTIM,
-		      int *NFREQT, Real *FREQTDEL, Real *TMIN,
+		      Eint *NFREQT, Real *FREQTDEL, Real *TMIN,
                       Real *JUSTBURN, Real *EUVSTAR, Real *EUVQUASAR,
 		      Real *SPSTAR1, Real *SPSTAR2,
 		      Real *INU, Real *INUG, Real *INUS, Real *INUQ,
@@ -58,7 +58,7 @@ extern "C" void FORTRAN_NAME(calc_rad)(
 		      Real *H1DEN, Real *HE1DEN, Real *HE2DEN,
 		      Real *SIGH, Real *SIGHE, Real *SIGHE2);
 extern "C" void FORTRAN_NAME(calc_photo_rates)(
-                      int *NFREQ, Real *FREQDEL, int *iradshield, Real *aye,
+                      Eint *NFREQ, Real *FREQDEL, Eint *iradshield, Real *aye,
 		      Real *SIGH, Real *SIGHE, Real *SIGHE2, Real *INUTOT,
 		      Real *PHTH, Real *PHTHE, Real *PHTHE2,
 		          Real *EXRY, Real *TXRY,
@@ -69,11 +69,11 @@ extern "C" void FORTRAN_NAME(calc_photo_rates)(
  
 /* EvolveHierarchy function */
  
-int RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], int level,
+Eint RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], Eint level,
 			 TopGridData *MetaData)
 {
  
-  int level1, i;
+  Eint level1, i;
 
   /* Return if this does not concern us */
   if (!(RadiationFieldType >= 10 && RadiationFieldType <= 11 && 
@@ -87,7 +87,7 @@ int RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], int level,
   /* Compute mean density signatures from this level (and all below
      if this is the level on which the radiation field is updated). */
  
-  int BottomLevel = (level == RadiationFieldLevelRecompute) ?
+  Eint BottomLevel = (level == RadiationFieldLevelRecompute) ?
     MAX_DEPTH_OF_HIERARCHY : level+1;
  
   for (level1 = level; level1 < BottomLevel; level1++) {
@@ -176,7 +176,7 @@ int RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], int level,
   /* Allocate a single buffer to store all of the data to be summed (this
      makes the parallel sum much easier). */
  
-  int size = RadiationData.NumberOfTemperatureBins*4+4;
+  Eint size = RadiationData.NumberOfTemperatureBins*4+4;
   Real *buffer = new Real[size];
  
   Real *HIMeanDensitySum = buffer;
@@ -229,7 +229,7 @@ int RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], int level,
     double time1 = MPI_Wtime();
 #endif /* MPI_INSTRUMENTATION */
 
-    MPI_Arg Count = size;
+    int Count = size;
  
     MPI_Allreduce(buffer1, buffer, Count, DataType, MPI_SUM, MPI_COMM_WORLD);
  

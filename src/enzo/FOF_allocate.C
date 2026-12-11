@@ -17,7 +17,7 @@
 
 void allocate_memory(FOFData &AllVars)
 {
-  int n;
+  Eint n;
 
   n = AllVars.Nslab[MyProcessorNumber] + AllVars.Nshadow[MyProcessorNumber] + 1;
 

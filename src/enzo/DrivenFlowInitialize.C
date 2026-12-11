@@ -30,9 +30,9 @@
 StochasticForcing Forcing;
 void MHDCTSetupFieldLabels();
 
-int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, 
+Eint DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, 
              HierarchyEntry &TopGrid, TopGridData &MetaData, 
-             int SetBaryonFields)
+             Eint SetBaryonFields)
 {
   const char *DensName = "Density";
   const char *TEName   = "TotalEnergy";
@@ -51,12 +51,12 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr,
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  int ret;
+  Eint ret;
 
   /* set default parameters specifying the random force field */
 
-  int DrivenFlowAlpha[3]       = {1, 1, 1};       // ratio of domain size to characteristic length
-  int DrivenFlowSeed = 20150418;                  // seed of random number generator
+  Eint DrivenFlowAlpha[3]       = {1, 1, 1};       // ratio of domain size to characteristic length
+  Eint DrivenFlowSeed = 20150418;                  // seed of random number generator
   Real DrivenFlowBandWidth[3] = {1.0, 1.0, 1.0}; // band width (1.0 = maximal)
   Real DrivenFlowAutoCorrl[3] = {1.0, 1.0, 1.0}; // ratio auto-correlation to large-eddy turn-over time scale
   Real DrivenFlowMach[3]      = {1.0, 1.0, 1.0}; // Mach number
@@ -142,7 +142,7 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr,
   
   /* compute characteristic velocity from speed of sound and Mach numbers */
 
-  for (int dim = 0; dim < MetaData.TopGridRank; dim++) {
+  for (Eint dim = 0; dim < MetaData.TopGridRank; dim++) {
       DrivenFlowVelocity[dim] = DrivenFlowMach[dim] * SoundSpeed;
       DrivenFlowDomainLength[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
       if (debug)
@@ -176,7 +176,7 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr,
 
   /* set up field names and units */
 
-  int count = 0;
+  Eint count = 0;
   DataLabel[count++] = DensName;
   
   DataLabel[count++] = Vel1Name;

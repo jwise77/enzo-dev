@@ -35,10 +35,10 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
-int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
-                     int level);
-int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
+                     Eint level);
+Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                  TopGridData &MetaData)
 {
   const char *DensName = "Density";
@@ -53,11 +53,11 @@ int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  int  dim, ret, level;
+  Eint  dim, ret, level;
 
   /* set default parameters */
 
-  int RefineAtStart             = TRUE; 
+  Eint RefineAtStart             = TRUE; 
   Real KHInnerPressure         = 2.5;
   Real KHOuterPressure         = 2.5;
   Real KHVelocityJump          = 1.0;
@@ -65,9 +65,9 @@ int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real KHInnerDensity          = 2.0;
   Real KHOuterDensity          = 1.0;
   Real KHBulkVelocity          = 0.0;
-  int   KHRamp                  = 1;    // Convergent ICs with Ramp
+  Eint   KHRamp                  = 1;    // Convergent ICs with Ramp
   Real KHRampWidth             = 0.05;
-  int   KHRandomSeed            = 123456789;
+  Eint   KHRandomSeed            = 123456789;
 
   Real KHInnerInternalEnergy, KHOuterInternalEnergy;
 

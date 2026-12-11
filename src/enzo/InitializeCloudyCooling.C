@@ -35,17 +35,17 @@
 
 /**************************** Functions Prototypes ******************************/
 
-int GetUnits(Real *DensityUnits, Real *LengthUnits,
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 // Initialize Cloudy Cooling
-int InitializeCloudyCooling(FLOAT Time)
+Eint InitializeCloudyCooling(FLOAT Time)
 {
 
   FLOAT a = 1, dadt;
-  int q, w;
+  Eint q, w;
   float64 *temp_data;
   long_int temp_int;
   long_int *temp_int_arr;
@@ -54,7 +54,7 @@ int InitializeCloudyCooling(FLOAT Time)
   // Initialize things needed even if cloudy cooling is not used.
 
     CloudyCoolingData.CloudyCoolingGridParameters = new Real*[CLOUDY_COOLING_MAX_DIMENSION];
-    CloudyCoolingData.CloudyCoolingGridDimension = new int[CLOUDY_COOLING_MAX_DIMENSION];
+    CloudyCoolingData.CloudyCoolingGridDimension = new Eint[CLOUDY_COOLING_MAX_DIMENSION];
     for (q = 0;q < CLOUDY_COOLING_MAX_DIMENSION;q++) {
       CloudyCoolingData.CloudyCoolingGridDimension[q] = 0; 
     }
@@ -131,7 +131,7 @@ int InitializeCloudyCooling(FLOAT Time)
     enzo::print(stderr, "Failed to read Rank attribute in Cooling dataset.\n");
     return FAIL;
   }
-  CloudyCoolingData.CloudyCoolingGridRank = (int) temp_int;
+  CloudyCoolingData.CloudyCoolingGridRank = (Eint) temp_int;
   if (debug) enzo::print(stderr, "Cloudy cooling grid rank: {}.\n", CloudyCoolingData.CloudyCoolingGridRank);
   status = H5Aclose(attr_id);
   if (attr_id == h5_error) {
@@ -153,7 +153,7 @@ int InitializeCloudyCooling(FLOAT Time)
   }
   if (debug) enzo::print(stderr, "Cloudy cooling grid dimensions:");
   for (q = 0;q < CloudyCoolingData.CloudyCoolingGridRank;q++) {
-    CloudyCoolingData.CloudyCoolingGridDimension[q] = (int) temp_int_arr[q];
+    CloudyCoolingData.CloudyCoolingGridDimension[q] = (Eint) temp_int_arr[q];
     if (debug) enzo::print(stderr, " {}", CloudyCoolingData.CloudyCoolingGridDimension[q]);
   }
   if (debug) enzo::print(stderr, ".\n");

@@ -32,15 +32,15 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
  
-extern std::map<HierarchyEntry *, int> OriginalGridID;
+extern std::map<HierarchyEntry *, Eint> OriginalGridID;
 
 /* function prototypes */
  
-static int ReadDataGridCounter = 0;
+static Eint ReadDataGridCounter = 0;
 
 namespace {
 inline bool ReadGridPointerLine(FILE *fptr, const char *field_name,
-                                int &grid_id, int &next_id) {
+                                Eint &grid_id, Eint &next_id) {
   char line[MAX_LINE_LENGTH];
   while (fgets(line, sizeof(line), fptr) != NULL) {
     const char *p = line;
@@ -67,16 +67,16 @@ inline bool ReadGridPointerLine(FILE *fptr, const char *field_name,
 
 
  
-int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, int GridID, HierarchyEntry *ParentGrid, FILE *log_fptr)
+Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, Eint GridID, HierarchyEntry *ParentGrid, FILE *log_fptr)
 {
  
-  int TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
-  int Task = 0;
+  Eint TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
+  Eint Task = 0;
  
   char DataFilename[MAX_LINE_LENGTH];
 
   //dcollins, August 5 2009.  Updated failsafe for old files that don't have Task defined.
-  int NewProc = ReadDataGridCounter % NumberOfProcessors;
+  Eint NewProc = ReadDataGridCounter % NumberOfProcessors;
   
   if (HierarchyFileInputFormat == 1) {
 

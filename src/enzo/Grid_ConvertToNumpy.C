@@ -28,7 +28,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, int level, FLOAT WriteTime)
+void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID, Eint level, FLOAT WriteTime)
 {
 
     const char *ParticlePositionLabel[] =
@@ -54,10 +54,10 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
   
     if (ProcessorNumber == MyProcessorNumber) {
 
-        int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-        int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+        Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+        Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
             DINum, DIINum, HDINum;
-        int field, dim;
+        Eint field, dim;
         FLOAT a = 1.0, dadt;
 
         /* Find fields: density, total energy, velocity1-3. */
@@ -81,7 +81,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
         grid_data = PyDict_New();
         old_grid_data = PyDict_New();
         PyArrayObject *dataset;
-        int nd = 3;
+        Eint nd = 3;
         npy_intp dims[3];
         dims[0]=GridDimension[2];dims[1]=GridDimension[1];dims[2]=GridDimension[0];
 
@@ -101,7 +101,7 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
         }
 
 	/* Get grid temperature field. */
-	int size = 1;
+	Eint size = 1;
 	for (dim = 0; dim < GridRank; dim++)
 	  size *= GridDimension[dim];
     /* NumPy will clean up this memory */
@@ -193,33 +193,33 @@ void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, 
         Py_DECREF(grid_id); /* Decref our grid_id */
 
     }
-    int j = 0;
+    Eint j = 0;
     /* Fill our hierarchy information */
-    for (int i = 0; i < 3; i++) {
+    for (Eint i = 0; i < 3; i++) {
         *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, i) =
             (enpy_int) this->GridDimension[i];
     }
     j++;
 
-    for (int i = 0; i < 3; i++) {
+    for (Eint i = 0; i < 3; i++) {
         *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, i) =
             (enpy_int) this->GridStartIndex[i];
     }
     j++;
 
-    for (int i = 0; i < 3; i++) {
+    for (Eint i = 0; i < 3; i++) {
         *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, i) =
             (enpy_int) this->GridEndIndex[i];
     }
     j++;
 
-    for (int i = 0; i < 3; i++) {
+    for (Eint i = 0; i < 3; i++) {
         *(enpy_pfloat *) PyArray_GETPTR2(container[j], GridID-1, i) =
             (enpy_pfloat) this->GridLeftEdge[i];
     }
     j++;
 
-    for (int i = 0; i < 3; i++) {
+    for (Eint i = 0; i < 3; i++) {
         *(enpy_pfloat *) PyArray_GETPTR2(container[j], GridID-1, i) =
             (enpy_pfloat) this->GridRightEdge[i];
     }

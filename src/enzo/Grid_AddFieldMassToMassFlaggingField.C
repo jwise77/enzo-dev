@@ -25,13 +25,13 @@
 //
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
+Eint FindField(Eint f, Eint farray[], Eint n);
  
  
-int grid::AddFieldMassToMassFlaggingField()
+Eint grid::AddFieldMassToMassFlaggingField()
 {
  
-  int i, DensField;
+  Eint i, DensField;
   Real CellVolume;
  
   if (NumberOfBaryonFields > 0) {
@@ -52,7 +52,7 @@ int grid::AddFieldMassToMassFlaggingField()
  
     /* calculate grid size */
  
-    int dim, size = 1;
+    Eint dim, size = 1;
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
  

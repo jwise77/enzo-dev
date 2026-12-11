@@ -23,7 +23,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
  
-int grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity,
+Eint grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity,
 				  Real ImplosionDiamondTotalEnergy)
 {
  
@@ -32,13 +32,13 @@ int grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity,
  
   /* declarations */
  
-  int size = 1, dim;
+  Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
  
   /* set fields in a "diamond" region: y=0.15-x. */
  
-  int index, jndex, i;
+  Eint index, jndex, i;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];
     jndex = (i-index)/GridDimension[0];

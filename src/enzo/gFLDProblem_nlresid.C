@@ -27,7 +27,7 @@
 
 
 
-int gFLDProblem::nlresid(EnzoVector *fu, EnzoVector *u)
+Eint gFLDProblem::nlresid(EnzoVector *fu, EnzoVector *u)
 {
 //   if (debug)
 //     printf("Entering gFLDProblem::nlresid routine\n");
@@ -79,7 +79,7 @@ int gFLDProblem::nlresid(EnzoVector *fu, EnzoVector *u)
   
   // if using the analytical chemistry solver, call it now 
   // (overwrites fu components with analytical residual)
-  int i;
+  Eint i;
   if (AnalyticChem == 1) {
     for (i=1; i<Nchem+2; i++)  fu->scale_component(i, 0.0);
     if (this->AnalyticResid(U0, u, fu, dt) == FAIL) 

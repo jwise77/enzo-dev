@@ -29,16 +29,16 @@
  
 /* function prototypes */
  
-int FindField(int f, int farray[], int n);
-int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
-			Real *InterpolatedValue[], int *ParticleType,
-			int NumberOfParticles,
+Eint FindField(Eint f, Eint farray[], Eint n);
+Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
+			Real *InterpolatedValue[], Eint *ParticleType,
+			Eint NumberOfParticles,
 			FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
-			int Dimension[MAX_DIMENSION], int Rank,
+			Eint Dimension[MAX_DIMENSION], Eint Rank,
 			Real *Fields[],
-			int NumberOfFieldsToInterpolate, int FillMode);
+			Eint NumberOfFieldsToInterpolate, Eint FillMode);
  
-int grid::TracerParticleSetVelocity()
+Eint grid::TracerParticleSetVelocity()
 {
   if (NumberOfParticles == 0 || NumberOfBaryonFields == 0 ||
       MyProcessorNumber != ProcessorNumber)
@@ -46,7 +46,7 @@ int grid::TracerParticleSetVelocity()
  
   /* Set the left edge of the field and the cellsize. */
  
-  int dim;
+  Eint dim;
   FLOAT LeftEdge[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++)
     LeftEdge[dim] = CellLeftEdge[dim][0];
@@ -54,7 +54,7 @@ int grid::TracerParticleSetVelocity()
  
   /* Set the fields to interpolate (Baryon Velocity) */
  
-  int Vel1Num;
+  Eint Vel1Num;
   Real *VelocityFields[MAX_DIMENSION];
   if ((Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields)) < 0) {
     ENZO_FAIL("Could not find baryon velocity.\n");
@@ -94,18 +94,18 @@ int grid::TracerParticleSetVelocity()
       FillMode - This integer flag (0 or 1) indicates how InterpolateValue
                  array is filled (see above). */
  
-int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
-			Real *InterpolatedValue[], int *ParticleType,
-			int NumberOfParticles,
+Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
+			Real *InterpolatedValue[], Eint *ParticleType,
+			Eint NumberOfParticles,
 			FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
-			int Dimension[MAX_DIMENSION], int Rank,
+			Eint Dimension[MAX_DIMENSION], Eint Rank,
 			Real *Field[],
-			int NumberOfFieldsToInterpolate, int FillMode)
+			Eint NumberOfFieldsToInterpolate, Eint FillMode)
 {
  
   /* Local declarations */
  
-  int i1, j1, k1, field, n, fillindex = 0;
+  Eint i1, j1, k1, field, n, fillindex = 0;
   Real xpos, ypos, zpos, dx, dy, dz, fact, value;
   FLOAT edge1, edge2, edge3;
   const Real half = 0.50001; // a bit more than 0.5 to ensure correct rounding
@@ -133,11 +133,11 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
  
 	/* Compute the position of the central cell */
  
-	xpos = min(max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
+	xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
  
 	/* Convert this into an integer index */
 	
-	i1  = int(xpos - 0.5);
+	i1  = Eint(xpos - 0.5);
  
 	/* Compute the weights */
  
@@ -176,13 +176,13 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
  
 	/* Compute the position of the central cell */
  
-	xpos = min(max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
-	ypos = min(max((Position[1][n] - LeftEdge[1])*fact, half), edge2);
+	xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
+	ypos = enzo::min(enzo::max((Position[1][n] - LeftEdge[1])*fact, half), edge2);
  
 	/* Convert this into an integer index */
 	
-	i1  = int(xpos - 0.5);
-	j1  = int(ypos - 0.5);
+	i1  = Eint(xpos - 0.5);
+	j1  = Eint(ypos - 0.5);
  
 	/* Compute the weights */
  
@@ -198,7 +198,7 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
  
 	/* Interpolate from field into InterpolatedValue */
  
-	int index1 =  j1   *Dimension[0] + i1,
+	Eint index1 =  j1   *Dimension[0] + i1,
 	    index2 = (j1+1)*Dimension[0] + i1;
  
 	for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
@@ -229,15 +229,15 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
  
 	/* Compute the position of the central cell */
  
-	xpos = min(max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
-	ypos = min(max((Position[1][n] - LeftEdge[1])*fact, half), edge2);
-	zpos = min(max((Position[2][n] - LeftEdge[2])*fact, half), edge3);
+	xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
+	ypos = enzo::min(enzo::max((Position[1][n] - LeftEdge[1])*fact, half), edge2);
+	zpos = enzo::min(enzo::max((Position[2][n] - LeftEdge[2])*fact, half), edge3);
  
 	/* Convert this into an integer index */
 	
-	i1  = int(xpos - 0.5);
-	j1  = int(ypos - 0.5);
-	k1  = int(zpos - 0.5);
+	i1  = Eint(xpos - 0.5);
+	j1  = Eint(ypos - 0.5);
+	k1  = Eint(zpos - 0.5);
  
 	/* Compute the weights */
  
@@ -255,7 +255,7 @@ int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
  
 	/* Interpolate from field into InterpolatedValue */
  
-	int index1 = ( k1   *Dimension[1] + j1  )*Dimension[0] + i1,
+	Eint index1 = ( k1   *Dimension[1] + j1  )*Dimension[0] + i1,
 	    index2 = ( k1   *Dimension[1] + j1+1)*Dimension[0] + i1,
 	    index3 = ((k1+1)*Dimension[1] + j1  )*Dimension[0] + i1,
     	    index4 = ((k1+1)*Dimension[1] + j1+1)*Dimension[0] + i1;

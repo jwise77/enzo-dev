@@ -36,7 +36,7 @@
    touch the time-dependent external boundary, so this function will not
    operate on AMR subgrids. */
 
-int grid::ComputeExternalNohBoundary()
+Eint grid::ComputeExternalNohBoundary()
 {
 
   Real d0 = 1.0, p0 = 1.0e-6, u0 = -1.0;
@@ -51,7 +51,7 @@ int grid::ComputeExternalNohBoundary()
 
   /* Compute offsets from right and left domain edges. */
 
-  int dim, GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];
+  Eint dim, GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     if (dim < GridRank) {
       GridOffsetLeft[dim]  = nint(( GridLeftEdge[dim] - DomainLeftEdge[dim])/
@@ -72,9 +72,9 @@ int grid::ComputeExternalNohBoundary()
        of those domain corners.
     */
     
-  int    ishift = GridStartIndex[0];
-  int    jshift = GridStartIndex[1];
-  int    kshift = GridStartIndex[2];
+  Eint    ishift = GridStartIndex[0];
+  Eint    jshift = GridStartIndex[1];
+  Eint    kshift = GridStartIndex[2];
 
   if (NohProblemFullBox == 1) {
     if ( GridDimension[0]%2 != 0 || 
@@ -87,7 +87,7 @@ int grid::ComputeExternalNohBoundary()
       kshift += nint((DomainRightEdge[2] - DomainLeftEdge[2])/CellWidth[2][0])/2;
   }
 
-  int istart = 0, jstart = 0, kstart = 0;
+  Eint istart = 0, jstart = 0, kstart = 0;
   if (GridOffsetLeft[0] == 0 && NohProblemFullBox == 0)
       istart = GridStartIndex[0];
   else ishift -= GridOffsetLeft[0];
@@ -104,7 +104,7 @@ int grid::ComputeExternalNohBoundary()
 
     /* k-sweeps, LEFT boundary. */
 
-  int i, j, k, index;
+  Eint i, j, k, index;
   Real radius, xx, yy, zz = 0.0;
   Real time = Time;
   
@@ -116,7 +116,7 @@ int grid::ComputeExternalNohBoundary()
 	yy = j + 0.5 - jshift;
 	for (i = istart; i < GridDimension[0]; i++) {
 	  xx = i + 0.5 - ishift;
-	  radius = max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
+	  radius = enzo::max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
 	  BaryonField[0][index+i] = d0 + time/radius/CellWidth[0][0];
 	  BaryonField[0][index+i] *= BaryonField[0][index+i];
 	  BaryonField[1][index+i] = p0/(Gamma-1.0)/d0;
@@ -139,7 +139,7 @@ int grid::ComputeExternalNohBoundary()
 	yy = j + 0.5 - jshift;
 	for (i = 0; i < GridStartIndex[0]; i++) {
 	  xx = i + 0.5 - ishift;
-	  radius = max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
+	  radius = enzo::max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
 	  BaryonField[0][index+i] = d0 + time/radius/CellWidth[0][0];
 	  if (GridRank == 3)
 	    BaryonField[0][index+i] *= BaryonField[0][index+i];
@@ -164,7 +164,7 @@ int grid::ComputeExternalNohBoundary()
 	yy = j + 0.5 - jshift;
 	for (i = istart; i < GridDimension[0]; i++) {
 	  xx = i + 0.5 - ishift;
-	  radius = max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
+	  radius = enzo::max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
 	  BaryonField[0][index+i] = d0 + time/radius/CellWidth[0][0];
 	  if (GridRank == 3)
 	    BaryonField[0][index+i] *= BaryonField[0][index+i];
@@ -189,7 +189,7 @@ int grid::ComputeExternalNohBoundary()
 	yy = j + 0.5 - jshift;
 	for (i = istart; i < GridDimension[0]; i++) {
 	  xx = i + 0.5 - ishift;
-	  radius = max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
+	  radius = enzo::max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
 	  BaryonField[0][index+i] = d0 + time/radius/CellWidth[0][0];
 	  BaryonField[0][index+i] *= BaryonField[0][index+i];
 	  BaryonField[1][index+i] = p0/(Gamma-1.0)/d0;
@@ -212,7 +212,7 @@ int grid::ComputeExternalNohBoundary()
 	yy = j + 0.5 - jshift;
 	for (i = GridEndIndex[0]+1; i < GridDimension[0]; i++) {
 	  xx = i + 0.5 - ishift;
-	  radius = max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
+	  radius = enzo::max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
 	  BaryonField[0][index+i] = d0 + time/radius/CellWidth[0][0];
 	  if (GridRank == 3)
 	    BaryonField[0][index+i] *= BaryonField[0][index+i];
@@ -237,7 +237,7 @@ int grid::ComputeExternalNohBoundary()
 	yy = j + 0.5 - jshift;
 	for (i = istart; i < GridDimension[0]; i++) {
 	  xx = i + 0.5 - ishift;
-	  radius = max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
+	  radius = enzo::max(tiny_number, sqrt(xx*xx + yy*yy + zz*zz));
 	  BaryonField[0][index+i] = d0 + time/radius/CellWidth[0][0];
 	  if (GridRank == 3)
 	    BaryonField[0][index+i] *= BaryonField[0][index+i];

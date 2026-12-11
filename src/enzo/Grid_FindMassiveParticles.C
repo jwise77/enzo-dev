@@ -21,8 +21,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-int grid::FindMassiveParticles(Real min_mass, int level, FLOAT *pos[], int &npart,
-			       int CountOnly)
+Eint grid::FindMassiveParticles(Real min_mass, Eint level, FLOAT *pos[], Eint &npart,
+			       Eint CountOnly)
 {
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -31,7 +31,7 @@ int grid::FindMassiveParticles(Real min_mass, int level, FLOAT *pos[], int &npar
   if (NumberOfParticles == 0)
     return SUCCESS;
 
-  int i, dim;
+  Eint i, dim;
   Real AdjustedMass;
   bool inside;
 

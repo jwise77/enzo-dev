@@ -26,13 +26,13 @@
  
 /* function prototypes */
  
-static int GridEnds[MAX_NUMBER_OF_SUBGRIDS][2];
+static Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2];
  
-int IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[],
-				   int &NumberOfSubgrids)
+Eint IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[],
+				   Eint &NumberOfSubgrids)
 {
  
-  int dim, i, j, NumberOfNewGrids;
+  Eint dim, i, j, NumberOfNewGrids;
   ProtoSubgrid *NewSubgrid, *Subgrid;
  
   /* Loop over all the grids in the queue SubgridList. */
@@ -41,7 +41,7 @@ int IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[],
     ENZO_VFAIL("PE {} NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS in IdentifyNewSubgridsBySignature\n", MyProcessorNumber)
   }
  
-  int index = 0;
+  Eint index = 0;
 
   while (index < NumberOfSubgrids) {
  
@@ -110,7 +110,7 @@ int IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[],
  
       if (NumberOfNewGrids <= 1) {
 
-	int MaxZeroCrossingStrength = -1, StrongestDim = -1, TempInt;
+	Eint MaxZeroCrossingStrength = -1, StrongestDim = -1, TempInt;
 
 	/* First check large axis ratio and split on that if necessary */
 	
@@ -133,8 +133,8 @@ int IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[],
 	      ENZO_FAIL("Error in ProtoSubgrid->ComputeSecondDerivative.\n");
 	    }
 
-	    int MinimumNewGridWidth;
-	    MinimumNewGridWidth = min(GridEnds[dim*2][1]-GridEnds[dim*2][0],
+	    Eint MinimumNewGridWidth;
+	    MinimumNewGridWidth = enzo::min(GridEnds[dim*2][1]-GridEnds[dim*2][0],
 				      GridEnds[dim*2+1][1]-GridEnds[dim*2+1][0]);
 	    
 	    if (TempInt > MaxZeroCrossingStrength and MinimumNewGridWidth > MinimumSubgridEdge) {

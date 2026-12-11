@@ -27,12 +27,12 @@
 FLOAT calc_dist2(FLOAT x1, FLOAT y1, FLOAT z1,
     FLOAT x2, FLOAT y2, FLOAT z2, FLOAT width[]);
 
-int grid::DepositRefinementZone(int level, FLOAT* ParticlePosition,
+Eint grid::DepositRefinementZone(Eint level, FLOAT* ParticlePosition,
     FLOAT RefinementRadius)
 {
   /* Return if this grid is not on this processor. */
 
-  int dim, method = 0, ParticleMassMethod = 0, i, j, k, size=1;
+  Eint dim, method = 0, ParticleMassMethod = 0, i, j, k, size=1;
   Real MustRefineMass;
   bool overlaps[GridRank];
   FLOAT CellSize, LeftCorner[MAX_DIMENSION], RightCorner[MAX_DIMENSION];
@@ -66,8 +66,8 @@ int grid::DepositRefinementZone(int level, FLOAT* ParticlePosition,
     }
     if (overlaps[dim] == false) {
       // check for periodicity.
-      pleft = max(period[dim] - fabs(left), left);
-      pright = min(fabs(right - period[dim]), right);
+      pleft = enzo::max(period[dim] - fabs(left), left);
+      pright = enzo::min(fabs(right - period[dim]), right);
       if ((pleft != left) && (RightCorner[dim] > left)) {
         overlaps[dim] = true;
       }
@@ -99,13 +99,13 @@ int grid::DepositRefinementZone(int level, FLOAT* ParticlePosition,
   /* Temporarily set the flagging field, then we will increase the
      particle mass flagging field above the minimimum needed to trigger refinemtn */
 
-  FlaggingField = new int[size];
+  FlaggingField = new Eint[size];
   for (i = 0; i < size; i++)
     FlaggingField[i] = 0;
 
   /* Loop over all cells and flag the ones that overlap the accretion zone */
 
-  int index;
+  Eint index;
 
   for (i = 0; i < GridDimension[0]; i++) {
     for (j = 0; j < GridDimension[1]; j++) {

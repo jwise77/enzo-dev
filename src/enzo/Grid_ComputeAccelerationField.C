@@ -25,19 +25,19 @@
  
 /* function prototypes */
  
-int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1,
-			    Real *dest2, Real *dest3, int *ndim, int *iflag,
-                           int *sdim1, int *sdim2, int *sdim3, int *ddim1,
-			    int *ddim2, int *ddim3,
-                           int *start1, int *start2, int *start3,
+			    Real *dest2, Real *dest3, Eint *ndim, Eint *iflag,
+                           Eint *sdim1, Eint *sdim2, Eint *sdim3, Eint *ddim1,
+			    Eint *ddim2, Eint *ddim3,
+                           Eint *start1, Eint *start2, Eint *start3,
 			    Real *delx, Real *dely, Real *delz);
 extern "C" void FORTRAN_NAME(smooth)(Real *source1, Real *source2,
-				     Real *source3, int *ndim, int *sdim1,
-				     int *sdim2, int *sdim3, int *nsmooth);
+				     Real *source3, Eint *ndim, Eint *sdim1,
+				     Eint *sdim2, Eint *sdim3, Eint *nsmooth);
  
  
-int grid::ComputeAccelerationField(int DifferenceType, int level)
+Eint grid::ComputeAccelerationField(Eint DifferenceType, Eint level)
 {
  
   /* Return if this grid is not on this processor. */
@@ -50,7 +50,7 @@ int grid::ComputeAccelerationField(int DifferenceType, int level)
 
   /* declarations */
  
-  int dim, size = 1, Offset[MAX_DIMENSION] = {0,0,0};
+  Eint dim, size = 1, Offset[MAX_DIMENSION] = {0,0,0};
   Real CellSize[MAX_DIMENSION] = {1,1,1};
  
   /* Compute adot/a at time = t+1/2dt (time-centered). */
@@ -97,7 +97,7 @@ int grid::ComputeAccelerationField(int DifferenceType, int level)
  
 #define NO_SMOOTH_ACCEL
 #ifdef SMOOTH_ACCEL
-  int nsmooth = max(level - MaximumGravityRefinementLevel, 0);
+  Eint nsmooth = enzo::max(level - MaximumGravityRefinementLevel, 0);
   if (nsmooth > 0) {
 
  

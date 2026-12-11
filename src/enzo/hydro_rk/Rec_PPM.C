@@ -19,7 +19,7 @@
 #include "global_data.h"
 #include "ReconstructionRoutines.h"
 
-void ppm_quartic(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Neq)
+void ppm_quartic(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint Neq)
   // Input: prim[Neq][ActiveSize+6]
   // Output: p0l,r[Neq+1][ActiveSize+3] 
   // note: the first element of p0l and the last element of p0r will not be used
@@ -27,10 +27,10 @@ void ppm_quartic(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Neq)
 {
 
   Real dap1, da, ap1mam1, amam1, ap1ma, ap2ma, ap2map1, a, ap2, ap1, am1;
-  int iprim;
+  Eint iprim;
 
-  for (int field = 0; field < Neq; field++) {
-    for (int i = 0; i < ActiveSize+2; i++) {
+  for (Eint field = 0; field < Neq; field++) {
+    for (Eint i = 0; i < ActiveSize+2; i++) {
       iprim = i + 1;
 
       ap2 = prim[field][iprim+2];
@@ -65,7 +65,7 @@ void ppm_quartic(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Neq)
   }
 }
 
-void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Neq)
+void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint Neq)
   // prim[Neq][ActiveSize+6]
   // p0l,r[Neq][ActiveSize+3]
   // Reference: Colella & Woodward (1984), Marti & Muller (1996)  
@@ -78,9 +78,9 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Ne
   Real f0, f0p1, f0m1, f, p_p3, p_m3; 
   Real rho_p1, rho_m1, p_p1, p_m1, v_p1, v_m1, p_p2, p_m2, p;
 
-  int iprim;
-  int ipres=1;
-  for (int i = 0; i < ActiveSize+1; i++) {
+  Eint iprim;
+  Eint ipres=1;
+  for (Eint i = 0; i < ActiveSize+1; i++) {
     iprim = i + 2;
     rho_p1 = prim[iden][iprim+1];
     rho_m1 = prim[iden][iprim-1];
@@ -92,7 +92,7 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Ne
     v_p1 = prim[ivx][iprim+1];
     v_m1 = prim[ivx][iprim-1];
 
-    for (int field = 0; field < Neq; field++) {
+    for (Eint field = 0; field < Neq; field++) {
       ap2 = prim[field][iprim+2];
       ap1 = prim[field][iprim+1];
       a = prim[field][iprim];
@@ -101,8 +101,8 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Ne
      
       if (1) {
 	// 1) Contact steeping
-	if (Gamma*K0*fabs(rho_p1-rho_m1)/min(rho_p1,rho_m1) >= 
-	    fabs(p_p1-p_m1)/min(p_p1, p_m1)) {
+	if (Gamma*K0*fabs(rho_p1-rho_m1)/enzo::min(rho_p1,rho_m1) >= 
+	    fabs(p_p1-p_m1)/enzo::min(p_p1, p_m1)) {
 	  
 	  // compute da_j+1
 	  ap2ma = ap2 - a;
@@ -134,13 +134,13 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Ne
 	  d2ap1 = ap2 - 2.0*ap1 + a;
 	  d2am1 = a - 2.0*am1 + am2;
 	  ap1mam1 = ap1 - am1;
-	  if (-d2ap1*d2am1 > 0 && fabs(ap1mam1) - eps1*min(fabs(ap1),fabs(am1)) > 0) {
+	  if (-d2ap1*d2am1 > 0 && fabs(ap1mam1) - eps1*enzo::min(fabs(ap1),fabs(am1)) > 0) {
 	    eta0 = -(d2a-d2am1)/(6.0*ap1mam1);
 	  } else {
 	    eta0 = 0.0;
 	  }
 	  
-	  eta = max(0.0, min(eta1*(eta0-eta2), 1.0));
+	  eta = enzo::max(0.0, enzo::min(eta1*(eta0-eta2), 1.0));
 	  
 	  p0l[field][i+1] = p0l[field][i+1]*(1.0-eta) + adl*eta;
 	  p0r[field][i] = p0r[field][i]*(1.0-eta) + adr*eta;
@@ -148,16 +148,16 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Ne
 	
 	// 2) Shock flattening
 	if (i >= 1 && i <= ActiveSize) {
-	  if (fabs(p_p1-p_m1)/min(p_p1,p_m1) > eps2 && v_m1 > v_p1) {
-	    f0 = min(1.0, max(0.0, ((p_p1-p_m1)/(p_p2-p_m2) - w1)*w2));
+	  if (fabs(p_p1-p_m1)/enzo::min(p_p1,p_m1) > eps2 && v_m1 > v_p1) {
+	    f0 = enzo::min(1.0, enzo::max(0.0, ((p_p1-p_m1)/(p_p2-p_m2) - w1)*w2));
 	    if (p_p1 - p_m1 > 0) {
 	      p_p3 = prim[ipres][iprim+3];
-	      f0p1 = min(1.0, max(0.0, ((p_p2-p)/(p_p3-p_m1) - w1)*w2));
-	      f = max(f0, f0p1);
+	      f0p1 = enzo::min(1.0, enzo::max(0.0, ((p_p2-p)/(p_p3-p_m1) - w1)*w2));
+	      f = enzo::max(f0, f0p1);
 	    } else {
 	      p_m3 = prim[ipres][iprim-3];
-	      f0m1 = min(1.0, max(0.0, ((p-p_m2)/(p_p1-p_m3) - w1)*w2));
-	      f = max(f0, f0m1);
+	      f0m1 = enzo::min(1.0, enzo::max(0.0, ((p-p_m2)/(p_p1-p_m3) - w1)*w2));
+	      f = enzo::max(f0, f0m1);
 	    }
 	    
 	    p0l[field][i+1] = a*f + p0l[field][i+1]*(1.0-f);
@@ -183,7 +183,7 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Ne
   }
 }
 
-int ppm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq)
+Eint ppm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq)
 {
   ppm_quartic(prim, priml, primr, ActiveSize, Neq);
   ppm_dissipation(prim, priml, primr, ActiveSize, Neq);

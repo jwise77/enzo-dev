@@ -1,4 +1,4 @@
-inline int array3d_index(int i, int j, int k, int dimx, int dimy, int dimz)
+inline Eint array3d_index(Eint i, Eint j, Eint k, Eint dimx, Eint dimy, Eint dimz)
 {
   return i+dimx*(j+k*dimy);
 }
