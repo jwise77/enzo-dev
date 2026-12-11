@@ -289,11 +289,31 @@ jobs:
       - install-docs-dependencies
       - build-docs
 
+  format-check:
+    docker:
+      - image: cimg/python:3.10
+
+    working_directory: ~/enzo-dev
+
+    steps:
+      - checkout
+      - run:
+          name: "Install clang-format"
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y clang-format
+      - run:
+          name: "Check Google C++ style formatting"
+          command: |
+            git fetch https://github.com/enzo-project/enzo-dev main:refs/remotes/upstream/main
+            ./scripts/enzo-lint.sh format-check --base upstream/main
+
 workflows:
    version: 2
 
    tests:
      jobs:
+       - format-check
        - test-compile-options
        - test-suite
        - docs-build

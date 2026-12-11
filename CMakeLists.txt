@@ -153,6 +153,9 @@ include(FindDependencies)
 # Include metadata generator
 include(AutoShowConfig)
 
+# Optional Google C++ style formatting and linting integration
+include(EnzoLint)
+
 # Add source directory
 add_subdirectory(src)
 

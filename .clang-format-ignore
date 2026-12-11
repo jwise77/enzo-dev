@@ -1,0 +1,24 @@
+# Vendored / third-party code
+src/enzo/uuid/*
+src/P-GroupFinder/nrsrc/*
+src/mpgrafic/*
+src/enzo/f2c.h
+
+# Uncompiled / generated / Fortran-include files
+src/inits/OO/*
+src/inits/cosmo.h
+src/enzo/auto_show_*
+
+# Non-C++ / build artifacts
+*.F
+*.F90
+*.f
+*.f90
+*.def
+*.pxi
+*.pyx
+*.inc
+build/*
+build-*/*
+Enzo_Build/*
+scratch/*

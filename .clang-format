@@ -1,0 +1,16 @@
+---
+Language: Cpp
+BasedOnStyle: Google
+Standard: Auto
+ColumnLimit: 100
+SortIncludes: Never
+IncludeBlocks: Preserve
+IndentWidth: 2
+AccessModifierOffset: -1
+PointerAlignment: Right
+DerivePointerAlignment: false
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+ReflowComments: false
+...

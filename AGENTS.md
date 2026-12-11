@@ -92,3 +92,37 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never uncons
 3. **Test Suite & Documentation**:
    - Run affected tests or the CircleCI `push` suite via `run/test_runner.py`.
    - Build Sphinx docs with warnings-as-errors (`python -m sphinx -M html doc/manual/source doc/manual/source/_build -W`) when modifying documentation.
+
+---
+
+## 4. Code Formatting & Linting Policy (Google C++ Style)
+
+Enzo enforces **Google C++ Style** formatting with a **100-character line limit** across all first-party C, C++, and CUDA sources and headers.
+
+### Configuration Files & Scope
+- **`.clang-format`** / **`.clang-format-ignore`**: Deterministic formatting (`BasedOnStyle: Google`, `ColumnLimit: 100`, `IndentWidth: 2`, `PointerAlignment: Right`, `SortIncludes: Never`, `ReflowComments: false`). Excludes vendored/third-party code (`src/enzo/uuid/`, `src/P-GroupFinder/nrsrc/`, `src/mpgrafic/`, `src/enzo/f2c.h`), generated `auto_show_*` files, uncompiled `src/inits/OO/`, and Fortran/Cython files.
+- **`.clang-tidy`** *(preferred linter)*: AST-aware checks (`bugprone-*`, `google-*`, `performance-*`, targeted `readability-*`) for systems with Clang installed, using `compile_commands.json` automatically exported by CMake.
+- **`CPPLINT.cfg`** *(fallback linter)*: Google style linter (`linelength=100`) used automatically when `clang-tidy` is absent or no `compile_commands.json` exists.
+
+### Unified Script & Optional CMake Targets
+- Normal Enzo builds never require `clang-format`, `clang-tidy`, or `cpplint`; `cmake/EnzoLint.cmake` registers targets only for tools installed on the host.
+- Format or verify modified files before pushing (enforced on PRs by the CircleCI `format-check` job):
+  ```bash
+  ./scripts/enzo-lint.sh format-check --base origin/main
+  ./scripts/enzo-lint.sh format --base origin/main
+  ./scripts/enzo-lint.sh lint --tool auto --build-dir build --base origin/main
+  ```
+- When tools are present, CMake also provides opt-in targets and compile-time `clang-tidy` integration:
+  ```bash
+  cmake --build build --target format-check
+  cmake --build build --target format
+  cmake --build build --target lint
+  cmake -S . -B build -G Ninja -DENZO_ENABLE_CLANG_TIDY=ON
+  ```
+
+### Preserving `git blame` History
+Configure Git locally so `git blame` ignores the bulk reformat commit listed in `.git-blame-ignore-revs`:
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+

@@ -1,0 +1,25 @@
+---
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-macro-parentheses,
+  google-*,
+  -google-readability-todo,
+  -google-build-using-namespace,
+  -google-explicit-constructor,
+  performance-*,
+  -performance-no-int-to-ptr,
+  readability-braces-around-statements,
+  readability-misleading-indentation,
+  readability-redundant-control-flow,
+  readability-duplicate-include
+WarningsAsErrors: ''
+HeaderFilterRegex: '^src/(include|enzo|inits|anyl|enzohop|ring|P-GroupFinder|lcaperf)/.*\.(h|hpp)$'
+FormatStyle: file
+CheckOptions:
+  - key: google-readability-namespace-comments.ShortNamespaceLines
+    value: '10'
+...
