@@ -1,0 +1,19 @@
+[check]
+line-length = 100
+file-extensions = ["F90", "f90"]
+select = ["C", "E", "MOD", "OB", "PORT", "S"]
+ignore = [
+    "C003",
+    "C092",
+    "PORT011",
+    "MOD021",
+]
+exclude = [
+    "src/mpgrafic/**",
+    "src/enzo/ffte4X.F90",
+    "src/inits/OO/**",
+    "build/**",
+    "build-*/**",
+    "Enzo_Build/**",
+    "scratch/**",
+]

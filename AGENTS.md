@@ -95,24 +95,33 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never uncons
 
 ---
 
-## 4. Code Formatting & Linting Policy (Google C++ Style)
+## 4. Code Formatting & Linting Policy (C/C++/CUDA & Fortran)
 
-Enzo enforces **Google C++ Style** formatting with a **100-character line limit** across all first-party C, C++, and CUDA sources and headers.
+Enzo enforces consistent formatting with a **100-character line limit** across all first-party C/C++/CUDA and Fortran sources (preserving fixed-form layout for `.F` files).
 
 ### Configuration Files & Scope
-- **`.clang-format`** / **`.clang-format-ignore`**: Deterministic formatting (`BasedOnStyle: Google`, `ColumnLimit: 100`, `IndentWidth: 2`, `PointerAlignment: Right`, `SortIncludes: Never`, `ReflowComments: false`). Excludes vendored/third-party code (`src/enzo/uuid/`, `src/P-GroupFinder/nrsrc/`, `src/mpgrafic/`, `src/enzo/f2c.h`), generated `auto_show_*` files, uncompiled `src/inits/OO/`, and Fortran/Cython files.
-- **`.clang-tidy`** *(preferred linter)*: AST-aware checks (`bugprone-*`, `google-*`, `performance-*`, targeted `readability-*`) for systems with Clang installed, using `compile_commands.json` automatically exported by CMake.
-- **`CPPLINT.cfg`** *(fallback linter)*: Google style linter (`linelength=100`) used automatically when `clang-tidy` is absent or no `compile_commands.json` exists.
+- **C/C++/CUDA (Google C++ Style)**:
+  - **`.clang-format`** / **`.clang-format-ignore`**: Deterministic formatting (`BasedOnStyle: Google`, `ColumnLimit: 100`, `IndentWidth: 2`, `PointerAlignment: Right`, `SortIncludes: Never`, `ReflowComments: false`). Excludes vendored/third-party code (`src/enzo/uuid/`, `src/P-GroupFinder/nrsrc/`, `src/mpgrafic/`, `src/enzo/f2c.h`), generated `auto_show_*` files, uncompiled `src/inits/OO/`, fixed-form Fortran header `src/inits/cosmo.h`, and Fortran/Cython files.
+  - **`.clang-tidy`** *(preferred linter)*: AST-aware checks (`bugprone-*`, `google-*`, `performance-*`, targeted `readability-*`) for systems with Clang installed, using `compile_commands.json` automatically exported by CMake.
+  - **`CPPLINT.cfg`** *(fallback linter)*: Google style linter (`linelength=100`) used automatically when `clang-tidy` is absent or no `compile_commands.json` exists.
+- **Fortran (`.F90`/`.f90` free-form & `.F`/`.f` fixed-form)**:
+  - **`.fprettify.rc`** (`fprettify`): Free-form Fortran (`.F90`/`.f90`) formatting (`indent = 2`, `line-length = 100`, `whitespace = 2`, `enable-decl = true`, `enable-replacements = false`, `case = 1 1 1 0` to lowercase keywords/intrinsics/operators while keeping kind macros like `RKIND`/`IKIND` uppercase and preserving `.lt.`/`.eq.`/`.ne.`).
+  - **`findent`** (`-ifixed -ofixed -L132g -i2`): Fixed-form Fortran (`.F`/`.f`) indentation preserving labels, column-6 continuations, comments, and C-preprocessor directives without exceeding 132 code columns.
+  - **`.fortran-format-ignore`**: Excludes vendored Fortran (`src/mpgrafic/*`, `src/enzo/ffte4X.F90`, `src/inits/ffte4X.F`), fixed/dual-form include headers (`src/inits/cosmo.h`, `*.def`, `*.inc`), and uncompiled/build directories.
+  - **`fortitude.toml`** (`fortitude`): Static analysis for free-form `.F90`/`.f90` files (preprocessed via `gfortran -E -cpp -P`; fixed-form `.F` files remain checked by `gfortran -Wall`).
 
 ### Unified Script & Optional CMake Targets
-- Normal Enzo builds never require `clang-format`, `clang-tidy`, or `cpplint`; `cmake/EnzoLint.cmake` registers targets only for tools installed on the host.
-- Format or verify modified files before pushing (enforced on PRs by the CircleCI `format-check` job):
+- Normal Enzo builds never require `clang-format`, `clang-tidy`, `cpplint`, `fprettify`, `findent`, or `fortitude`; `cmake/EnzoLint.cmake` registers targets only for tools installed on the host.
+- Format or verify modified files before pushing (enforced on PRs by the CircleCI `format-check` job across both C/C++/CUDA and Fortran):
   ```bash
   ./scripts/enzo-lint.sh format-check --base origin/main
   ./scripts/enzo-lint.sh format --base origin/main
   ./scripts/enzo-lint.sh lint --tool auto --build-dir build --base origin/main
+  # Restrict to one language family if needed:
+  ./scripts/enzo-lint.sh format-check --lang fortran --all
+  ./scripts/enzo-lint.sh lint --lang fortran --all
   ```
-- When tools are present, CMake also provides opt-in targets and compile-time `clang-tidy` integration:
+- When tools are present, CMake also provides opt-in umbrella and per-language targets (`format`, `format-check`, `lint`, plus `format-cpp`, `format-check-cpp`, `lint-cpp`, `format-fortran`, `format-check-fortran`, `lint-fortran`) and compile-time `clang-tidy` integration:
   ```bash
   cmake --build build --target format-check
   cmake --build build --target format
@@ -121,7 +130,7 @@ Enzo enforces **Google C++ Style** formatting with a **100-character line limit*
   ```
 
 ### Preserving `git blame` History
-Configure Git locally so `git blame` ignores the bulk reformat commit listed in `.git-blame-ignore-revs`:
+Configure Git locally so `git blame` ignores both the C/C++/CUDA and Fortran bulk reformat commits listed in `.git-blame-ignore-revs`:
 ```bash
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```

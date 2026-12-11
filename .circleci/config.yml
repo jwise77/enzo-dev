@@ -298,12 +298,13 @@ jobs:
     steps:
       - checkout
       - run:
-          name: "Install clang-format"
+          name: "Install formatting tools (clang-format, findent, fprettify)"
           command: |
             sudo apt-get update
-            sudo apt-get install -y clang-format
+            sudo apt-get install -y clang-format findent
+            pip install fprettify
       - run:
-          name: "Check Google C++ style formatting"
+          name: "Check C/C++/CUDA and Fortran formatting"
           command: |
             git fetch https://github.com/enzo-project/enzo-dev main:refs/remotes/upstream/main
             ./scripts/enzo-lint.sh format-check --base upstream/main

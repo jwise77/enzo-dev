@@ -1,0 +1,16 @@
+# Vendored / third-party Fortran code
+src/mpgrafic/*
+src/enzo/ffte4X.F90
+src/inits/ffte4X.F
+
+# Dual-form or fixed-form include files (must preserve fixed-form alignment)
+src/inits/cosmo.h
+*.def
+*.inc
+
+# Uncompiled / build / scratch directories
+src/inits/OO/*
+build/*
+build-*/*
+Enzo_Build/*
+scratch/*

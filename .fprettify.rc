@@ -1,0 +1,9 @@
+# Enzo free-form Fortran (.F90 / .f90) formatting settings.
+# Parsed into CLI flags by scripts/enzo-lint.sh (fprettify 0.3.7 does not
+# natively support --config-file).
+indent = 2
+line-length = 100
+whitespace = 2
+enable-decl = true
+enable-replacements = false
+case = 1 1 1 0
