@@ -7,9 +7,9 @@ c////////////////////////  SUBROUTINE STAR_MAKER \\\\\\\\\\\\\\\\\\\\\\\
 c
       subroutine star_maker5(nx, ny, nz,
      &                      d, dm, temp, coolrate, u, v, w,
-     &                      dt, r, metal, dx, t, z, procnum, 
+     &                      dt, r, metal, dx, t, z, procnum,
      &                      d1, x1, v1, t1,
-     &                      nmax, xstart, ystart, zstart, ibuff, 
+     &                      nmax, xstart, ystart, zstart, ibuff,
      &                      imetal, imethod, mintdyn,
      &                      odthresh, shdens,
      &                      smthresh, level, np,
@@ -26,7 +26,7 @@ c  written by:  Sam Skillman & Brian O'Shea
 c  date:  23 June 2006
 c    This algorithm is taken from Springel & Hernquist 2003,
 c	  MNRAS 339,289-311.
-c    All Equation numbers listed below are from their paper. 
+c    All Equation numbers listed below are from their paper.
 c
 c  modified by: Robert harkness, August 12th 2006
 c               Use Fortran90 random numbers
@@ -35,7 +35,7 @@ c               Fix units and signs
 c  modified by: Samuel Skillman, Stephen Skory, January 17th, 2010
 c               More unit fixes, added the shdens parameter
 c
-c  
+c
 c  INPUTS:
 c
 c    d     - density field
@@ -77,69 +77,69 @@ c    metalfSNIa - metallicity fraction of particle (from SN Ia) ! MKRJ
 c
 c
 c-----------------------------------------------------------------------
-       implicit none
+        implicit none
 #include "fortran_types.def"
 c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-      INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-      INTG_PREC procnum, imetalSNIa
-      R_PREC    d(nx,ny,nz), dm(nx,ny,nz)
-      R_PREC    temp(nx,ny,nz), coolrate(nx,ny,nz)
-      R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
-      R_PREC    r(nx,ny,nz), metal(nx,ny,nz)
-      R_PREC    metalSNIa(nx,ny,nz), metalfSNIa(nmax)
-      R_PREC    dt, dx, z
-      R_PREC    d1, x1, v1, t1, msolar1
-      P_PREC xstart, ystart, zstart, t
-      P_PREC xp(nmax), yp(nmax), zp(nmax)
-      R_PREC    up(nmax), vp(nmax), wp(nmax)
-      R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
-      R_PREC    odthresh, shdens, smthresh, mintdyn
-      P_PREC rr_left0, rr_left1, rr_left2
-      P_PREC rr_right0, rr_right1, rr_right2
+        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        INTG_PREC procnum, imetalSNIa
+        R_PREC    d(nx,ny,nz), dm(nx,ny,nz)
+        R_PREC    temp(nx,ny,nz), coolrate(nx,ny,nz)
+        R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
+        R_PREC    r(nx,ny,nz), metal(nx,ny,nz)
+        R_PREC    metalSNIa(nx,ny,nz), metalfSNIa(nmax)
+        R_PREC    dt, dx, z
+        R_PREC    d1, x1, v1, t1, msolar1
+        P_PREC xstart, ystart, zstart, t
+        P_PREC xp(nmax), yp(nmax), zp(nmax)
+        R_PREC    up(nmax), vp(nmax), wp(nmax)
+        R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
+        R_PREC    odthresh, shdens, smthresh, mintdyn
+        P_PREC rr_left0, rr_left1, rr_left2
+        P_PREC rr_right0, rr_right1, rr_right2
 c
-      R_PREC   sformsum
-      save   sformsum
-      data   sformsum/0/
+        R_PREC   sformsum
+        save   sformsum
+        data   sformsum/0/
 c
 c  Locals:
 c
-      INTG_PREC  i, j, k, ii, ran1_init
-      R_PREC   div, tdyn, dtot, dummy1
-      R_PREC   newd, newdt, newcool, newtemp
-      R_PREC   tempx, tempy, tempz
-      character*15 fname
-      R_PREC   usn, tstar, pstar, sqrtepssn, timeconstant
-      R_PREC   RandomSeed, beta,x ,y
-      R_PREC   starfraction, bmass, densthresh 
-      parameter (beta=0.1_RKIND, sqrtepssn=2.e24, 
-     &           RandomSeed=-123456)
+        INTG_PREC  i, j, k, ii, ran1_init
+        R_PREC   div, tdyn, dtot, dummy1
+        R_PREC   newd, newdt, newcool, newtemp
+        R_PREC   tempx, tempy, tempz
+        character*15 fname
+        R_PREC   usn, tstar, pstar, sqrtepssn, timeconstant
+        R_PREC   RandomSeed, beta,x ,y
+        R_PREC   starfraction, bmass, densthresh
+        parameter (beta=0.1_RKIND, sqrtepssn=2.e24,
+     &             RandomSeed=-123456)
 
-      R_PREC random
+        R_PREC random
 
-      ii = 0
+        ii = 0
 c     Initialize Random Number Generator Once
-      if(ran1_init .eq. 0)then
-        call random_seed
-        ran1_init = 1
-      endif
+        if(ran1_init .eq. 0)then
+          call random_seed
+          ran1_init = 1
+        endif
 c      Uncomment the stuff below to write star formation stuff to disk.
 c      write(fname, "(a6, i2.2, a4)") "smout", procnum, ".txt"
 c      open (unit=1701,file=fname,access="APPEND",status="UNKNOWN")
 
 c     Define the energy output from supernovae
 
-      usn=(1._RKIND-beta)*sqrtepssn/beta/SolarMass ! Below Eq (2)
-      usn=usn*sqrtepssn   ! this trick done to avoid floating-point issues (BWO)
+        usn=(1._RKIND-beta)*sqrtepssn/beta/SolarMass ! Below Eq (2)
+        usn=usn*sqrtepssn   ! this trick done to avoid floating-point issues (BWO)
 
 c     Loop over all grids
-      do k=1+ibuff,nz-ibuff   
-         do j=1+ibuff,ny-ibuff
+        do k=1+ibuff,nz-ibuff
+          do j=1+ibuff,ny-ibuff
             do i=1+ibuff,nx-ibuff
 c	       Only if this is the most refined cell at this location.
-	       if(r(i,j,k) .ne. 0._RKIND) goto 10
+              if(r(i,j,k) .ne. 0._RKIND) goto 10
 
 c             Only over-dense enough cells.
               if(d(i,j,k) .le. odthresh) goto 10
@@ -148,43 +148,43 @@ c         Don't consider this cell if it's not in the refinement region.
               tempx = xstart + (REAL(i,RKIND)-0.5_RKIND)*dx
               tempy = ystart + (REAL(j,RKIND)-0.5_RKIND)*dx
               tempz = zstart + (REAL(k,RKIND)-0.5_RKIND)*dx
-              if (tempx .lt. rr_left0 .or. tempx .gt. rr_right0 .or. 
-     &          tempy .lt. rr_left1 .or. tempy .gt. rr_right1 .or. 
+              if (tempx .lt. rr_left0 .or. tempx .gt. rr_right0 .or.
+     &          tempy .lt. rr_left1 .or. tempy .gt. rr_right1 .or.
      &          tempz .lt. rr_left2 .or. tempz .gt. rr_right2) then
-                    goto 10
-               endif
+                goto 10
+              endif
 
-c	       Calculate star formation timescale               
-               tstar = 31556926._RKIND*mintdyn*(d(i,j,k)*dble(d1)/  
-     &              shdens)**(-0.5_RKIND)			!Eq(21)
-            
-            
+c	       Calculate star formation timescale
+              tstar = 31556926._RKIND*mintdyn*(d(i,j,k)*dble(d1)/
+     &             shdens)**(-0.5_RKIND)			!Eq(21)
+
+
 c     note: minus sign is because 'coolrate' is actual backwards: when
 c     coolrate is negative, gas is cooling (which is the opposite of how
 c     it's defined in springel & Hernquist 2003, MNRAS, 339, 289, eqn. 16
-               y = -1._RKIND*tstar*coolrate(i,j,k)/(d(i,j,k)*dble(d1))/
-     &              (beta*usn-(1._RKIND-beta)*1.5_RKIND*kboltz*
-     &              temp(i,j,k)/ 0.6_RKIND/mass_h) !Eq(16)
+              y = -1._RKIND*tstar*coolrate(i,j,k)/(d(i,j,k)*dble(d1))/
+     &             (beta*usn-(1._RKIND-beta)*1.5_RKIND*kboltz*
+     &             temp(i,j,k)/ 0.6_RKIND/mass_h) !Eq(16)
 
 c	       Calculate the fraction of mass in cold clouds
-               if (y .le. 0._RKIND) then
-                  x = 0._RKIND
-               else
-                  x = 1._RKIND + 1._RKIND/2._RKIND/y - 
-     &                 sqrt(1._RKIND/y + 1._RKIND/4._RKIND/y/y)	!Eq(18)
-               endif
+              if (y .le. 0._RKIND) then
+                x = 0._RKIND
+              else
+                x = 1._RKIND + 1._RKIND/2._RKIND/y -
+     &               sqrt(1._RKIND/y + 1._RKIND/4._RKIND/y/y)	!Eq(18)
+              endif
 
-c              Calculate total baryon mass in the cell               
-               bmass = d(i,j,k)*dble(d1)*dble(x1*dx)**3/SolarMass	     
+c              Calculate total baryon mass in the cell
+              bmass = d(i,j,k)*dble(d1)*dble(x1*dx)**3/SolarMass
 
 c              Calculate a parameter which is compared to a random number
-               pstar=(bmass/smthresh)*
-     &              (1._RKIND-exp(-(1._RKIND-beta)*x*dt*dble(t1)/tstar)) !Eq(39)
+              pstar=(bmass/smthresh)*
+     &             (1._RKIND-exp(-(1._RKIND-beta)*x*dt*dble(t1)/tstar)) !Eq(39)
 
-               newd = d(i,j,k) * dble(d1)
-               newdt = dt*dble(t1)
-               newcool = coolrate(i,j,k)
-               newtemp = temp(i,j,k)
+              newd = d(i,j,k) * dble(d1)
+              newdt = dt*dble(t1)
+              newcool = coolrate(i,j,k)
+              newtemp = temp(i,j,k)
 c               Uncomment the below to write out star formation stuff to disk.
 c               write(1701, *) bmass, newd, newcool, newtemp, newdt,pstar
 
@@ -193,67 +193,67 @@ c               write(1701, *) bmass, newd, newcool, newtemp, newdt,pstar
 !     &             is large, consider raising star mass or timescale'
 !               endif
 
-               call random_number(dummy1)
+              call random_number(dummy1)
 
 c ----------If a random number < pstar, create a star!----------------
 
-               if(dummy1 .gt. pstar) goto 10
-               starfraction = min(smthresh/bmass, 0.5_RKIND)
+              if(dummy1 .gt. pstar) goto 10
+              starfraction = min(smthresh/bmass, 0.5_RKIND)
 
-               ii = ii + 1
-	       mp(ii)  = starfraction * d(i,j,k) 
-               tcp(ii) = t
-               tdp(ii) = tdyn
-               xp(ii) = tempx
-               yp(ii) = tempy
-               zp(ii) = tempz
-               if (imethod .eq. 2) then
-                  up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
-                  vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
-                  wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
-               else
-                  up(ii) = u(i,j,k)
-                  vp(ii) = v(i,j,k)
-                  wp(ii) = w(i,j,k)
-               endif
+              ii = ii + 1
+              mp(ii)  = starfraction * d(i,j,k)
+              tcp(ii) = t
+              tdp(ii) = tdyn
+              xp(ii) = tempx
+              yp(ii) = tempy
+              zp(ii) = tempz
+              if (imethod .eq. 2) then
+                up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
+                vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
+                wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
+              else
+                up(ii) = u(i,j,k)
+                vp(ii) = v(i,j,k)
+                wp(ii) = w(i,j,k)
+              endif
 
 c	       Set metal Fraction
-               if (imetal .eq. 1) then
-                  metalf(ii) = metal(i,j,k)
-               else
-                  metalf(ii) = 0._RKIND
-               endif
-               if (imetalSNIa .eq. 1) then
-                  metalfSNIa(ii) = metalSNIa(i,j,k)
-               endif
+              if (imetal .eq. 1) then
+                metalf(ii) = metal(i,j,k)
+              else
+                metalf(ii) = 0._RKIND
+              endif
+              if (imetalSNIa .eq. 1) then
+                metalfSNIa(ii) = metalSNIa(i,j,k)
+              endif
 
 c	       Remove mass from grid
-               d(i,j,k) = (1._RKIND - starfraction)*d(i,j,k)
+              d(i,j,k) = (1._RKIND - starfraction)*d(i,j,k)
 c
 c              Do not generate more star particles than available
 c
-               if (ii .eq. nmax) goto 20
+              if (ii .eq. nmax) goto 20
 
- 10            continue
+   10         continue
             enddo
-         enddo
-      enddo
- 20   continue
+          enddo
+        enddo
+   20   continue
 c
 c      Uncomment to write stuff to disk.
 c      close(1701)
 
-      if (ii .ge. nmax) then
-         write(6,*) 'star_maker5: reached max new particle count'
-         ERROR_MESSAGE
-      endif
+        if (ii .ge. nmax) then
+          write(6,*) 'star_maker5: reached max new particle count'
+          ERROR_MESSAGE
+        endif
 
 c
 c     Make sure to return the number of particles!
 c
-      np = ii
+        np = ii
 c
-      return
+        return
       end
 c
 c=======================================================================
@@ -309,41 +309,41 @@ c    d,u,v,w,ge,e - modified field
 c
 c
 c-----------------------------------------------------------------------
-       implicit none
+        implicit none
 #include "fortran_types.def"
 c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-      INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod
-      R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
-      R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
-      R_PREC    r(nx,ny,nz), metal(nx,ny,nz), ge(nx,ny,nz)
-      R_PREC    dt, dx, z
-      R_PREC    d1, x1, v1, t1
-      P_PREC xstart, ystart, zstart, t
-      P_PREC xp(npart), yp(npart), zp(npart)
-      R_PREC    up(npart), vp(npart), wp(npart)
-      R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
-      INTG_PREC type(npart)
+        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod
+        R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
+        R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
+        R_PREC    r(nx,ny,nz), metal(nx,ny,nz), ge(nx,ny,nz)
+        R_PREC    dt, dx, z
+        R_PREC    d1, x1, v1, t1
+        P_PREC xstart, ystart, zstart, t
+        P_PREC xp(npart), yp(npart), zp(npart)
+        R_PREC    up(npart), vp(npart), wp(npart)
+        R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
+        INTG_PREC type(npart)
 c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-      INTG_PREC i, j, k, n
-      R_PREC mform, tfactor, energy, sn_param, msolar_e51,
-     &     yield, minitial, xv1, xv2, dratio, sqrtepssn,
-     &     beta
-      parameter (msolar_e51 = 1800._RKIND, 
-     &     sqrtepssn=2.e24_RKIND, beta=0.1_RKIND)
+        INTG_PREC i, j, k, n
+        R_PREC mform, tfactor, energy, sn_param, msolar_e51,
+     &       yield, minitial, xv1, xv2, dratio, sqrtepssn,
+     &       beta
+        parameter (msolar_e51 = 1800._RKIND,
+     &       sqrtepssn=2.e24_RKIND, beta=0.1_RKIND)
 
 c    Basically calculate some of the same stuff from above.
 c    Dump it all into thermal making sure to take care of
 c    energy formalisms.
 
-      do n=1, npart
-         if(tcp(n) .eq. t .and. mp(n) .gt. 0 .and. type(n) .eq. 2) then
-            
+        do n=1, npart
+          if(tcp(n) .eq. t .and. mp(n) .gt. 0 .and. type(n) .eq. 2) then
+
             i = int((xp(n) - xstart)/dx,IKIND) +1
             j = int((yp(n) - ystart)/dx,IKIND) +1
             k = int((zp(n) - zstart)/dx,IKIND) +1
@@ -355,10 +355,10 @@ c
 
             if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or. j .gt. ny
      &          .or. k .lt. 1 .or. k .gt. nz) then
-               write(6,*) 'warning: star particle out of grid',i,j,k
-               write(6,*) 'xp yp zp',xp(n),yp(n),zp(n)
-               write(6,*) 'xstart ystart zstart',xstart,ystart,zstart
-               goto 100
+              write(6,*) 'warning: star particle out of grid',i,j,k
+              write(6,*) 'xp yp zp',xp(n),yp(n),zp(n)
+              write(6,*) 'xstart ystart zstart',xstart,ystart,zstart
+              goto 100
             endif
 
 
@@ -366,22 +366,22 @@ c	    Metal Feedback
             metal(i,j,k) = metal(i,j,k) +
      &            (1._RKIND-beta)*yield*mp(n)/d(i,j,k)		!Eq(40)
 
-            energy = sqrtepssn*mp(n)/SolarMass/v1/v1/d(i,j,k)  
+            energy = sqrtepssn*mp(n)/SolarMass/v1/v1/d(i,j,k)
             energy = energy*sqrtepssn    ! this is due to floating-point issues (BWO)
 
             te(i,j,k) = te(i,j,k) + energy
-            
+
             if(idual .eq. 1)
      &           ge(i,j,k) = ge(i,j,k) + energy
-            
-            if (imethod .ne. 2 .and. idual .eq. 1) then
-               te(i,j,k) = 0.5_RKIND*(u(i,j,k)**2 + v(i,j,k)**2 +
-     &              w(i,j,k)**2) + ge(i,j,k)
-            endif
-            
- 100        continue            
-         endif
-      enddo
 
-      return
+            if (imethod .ne. 2 .and. idual .eq. 1) then
+              te(i,j,k) = 0.5_RKIND*(u(i,j,k)**2 + v(i,j,k)**2 +
+     &             w(i,j,k)**2) + ge(i,j,k)
+            endif
+
+  100       continue
+          endif
+        enddo
+
+        return
       end

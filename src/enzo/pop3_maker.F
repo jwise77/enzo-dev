@@ -4,10 +4,10 @@ c=======================================================================
 c////////////////////////  SUBROUTINE POP3_MAKER \\\\\\\\\\\\\\\\\\\\\\\
 c
       subroutine pop3_maker(nx, ny, nz,
-     &                      d, dm, h2d, h2diss, kph, temp, u, v, w, 
-     &                      cooltime, dt, r, metal, dx, t, z, procnum, 
+     &                      d, dm, h2d, h2diss, kph, temp, u, v, w,
+     &                      cooltime, dt, r, metal, dx, t, z, procnum,
      &                      d1, x1, v1, t1,
-     &                      nmax, xstart, ystart, zstart, ibuff, 
+     &                      nmax, xstart, ystart, zstart, ibuff,
      &                      imetal, imethod, h2crit, metalcrit,
      &                      odthresh, starmass, level, np,
      &                      xp, yp, zp, up, vp, wp,
@@ -73,40 +73,40 @@ c    justburn     - time-weighted mass of star formation (code units)
 c
 c
 c-----------------------------------------------------------------------
-       implicit none
+        implicit none
 #include "fortran_types.def"
 c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-      INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-      INTG_PREC procnum, ctype, iradtrans
-      R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
-      R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz), h2d(nx,ny,nz)
-      R_PREC    h2diss(nx,ny,nz), kph(nx,ny,nz)
-      R_PREC    r(nx,ny,nz), cooltime(nx,ny,nz), metal(nx,ny,nz)
-      R_PREC    dt, dx, z
-      R_PREC    d1, x1, v1, t1, justburn
-      P_PREC xstart, ystart, zstart, t
-      P_PREC xp(nmax), yp(nmax), zp(nmax)
-      R_PREC    up(nmax), vp(nmax), wp(nmax)
-      R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
-      INTG_PREC type(nmax)
-      R_PREC    odthresh, starmass, mintdyn, h2crit, lifetime
-      R_PREC    metalcrit
+        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        INTG_PREC procnum, ctype, iradtrans
+        R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
+        R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz), h2d(nx,ny,nz)
+        R_PREC    h2diss(nx,ny,nz), kph(nx,ny,nz)
+        R_PREC    r(nx,ny,nz), cooltime(nx,ny,nz), metal(nx,ny,nz)
+        R_PREC    dt, dx, z
+        R_PREC    d1, x1, v1, t1, justburn
+        P_PREC xstart, ystart, zstart, t
+        P_PREC xp(nmax), yp(nmax), zp(nmax)
+        R_PREC    up(nmax), vp(nmax), wp(nmax)
+        R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
+        INTG_PREC type(nmax)
+        R_PREC    odthresh, starmass, mintdyn, h2crit, lifetime
+        R_PREC    metalcrit
 c
 c  Locals:
 c
-      INTG_PREC  i, j, k, ii, irad, ib, jb, kb, maxradius, radius2
-      R_PREC   div, tdyn, dtot, wgt
-      R_PREC   sndspdC, m1
-      R_PREC   isosndsp2, bmass, jeanmass, lum
-      parameter (sndspdC=1.3095e8_RKIND)
+        INTG_PREC  i, j, k, ii, irad, ib, jb, kb, maxradius, radius2
+        R_PREC   div, tdyn, dtot, wgt
+        R_PREC   sndspdC, m1
+        R_PREC   isosndsp2, bmass, jeanmass, lum
+        parameter (sndspdC=1.3095e8_RKIND)
 c
-      ii = np
+        ii = np
 c
 c     calculate how many solar masses are in d1*x1^3
-      m1 = dble(x1*dx)**3 * dble(d1) / SolarMass
+        m1 = dble(x1*dx)**3 * dble(d1) / SolarMass
 c
 c  for each zone, : a primordial "star" particle is created if answers
 c  to all the following questions are affirmative:
@@ -116,65 +116,65 @@ c    is the density greater than a critical density ?
 c    is the molecular hydrogen fraction greater than critical value ?
 c    is the metallicity less than a critical value ?
 c    is the flow convergent ?
-c    is the cooling time less than a dynamical time ? 
+c    is the cooling time less than a dynamical time ?
 c
-      do k=1+ibuff,nz-ibuff
-         do j=1+ibuff,ny-ibuff
+        do k=1+ibuff,nz-ibuff
+          do j=1+ibuff,ny-ibuff
             do i=1+ibuff,nx-ibuff
 c
 c              1) finest level of refinement?
 c
-               if (r(i,j,k) .ne. 0._RKIND) goto 10
+              if (r(i,j,k) .ne. 0._RKIND) goto 10
 c
 c              2) density greater than threshold
 c
-               if (d(i,j,k) .lt. odthresh) goto 10
+              if (d(i,j,k) .lt. odthresh) goto 10
 c
 c              3) divergence negative
-c                 (the first calculation is face centered for ZEUS, 
+c                 (the first calculation is face centered for ZEUS,
 c                  the second is cell-centered for PPM)
 c
-               if (imethod .eq. 2) then
-                  div = u(i+1,j  ,k  ) - u(i,j,k)
-     &                + v(i  ,j+1,k  ) - v(i,j,k)
-     &                + w(i  ,j  ,k+1) - w(i,j,k)
-               else
-                  div = u(i+1,j  ,k  ) - u(i-1,j  ,k  )
-     &                + v(i  ,j+1,k  ) - v(i  ,j-1,k  )
-     &                + w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
-               endif
+              if (imethod .eq. 2) then
+                div = u(i+1,j  ,k  ) - u(i,j,k)
+     &              + v(i  ,j+1,k  ) - v(i,j,k)
+     &              + w(i  ,j  ,k+1) - w(i,j,k)
+              else
+                div = u(i+1,j  ,k  ) - u(i-1,j  ,k  )
+     &              + v(i  ,j+1,k  ) - v(i  ,j-1,k  )
+     &              + w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
+              endif
 c               write(6,*) 'b:', d(i,j,k), div, temp(i,j,k), h2d(i,j,k), h2crit
-               if (div .ge. 0._RKIND) goto 10
+              if (div .ge. 0._RKIND) goto 10
 c
 c              4) t_cool < t_free-fall (if T < 1.1e4 skip this check)
 c
-               dtot = ( d(i,j,k) + dm(i,j,k) )*d1
-               tdyn  = sqrt(3._RKIND*pi_val/32._RKIND/
-     &                      GravConst*dtot)/t1
-c               if (tdyn .lt. cooltime(i,j,k) .and. 
-c     &             temp(i,j,k) .gt. 1.1e4) 
+              dtot = ( d(i,j,k) + dm(i,j,k) )*d1
+              tdyn  = sqrt(3._RKIND*pi_val/32._RKIND/
+     &                     GravConst*dtot)/t1
+c               if (tdyn .lt. cooltime(i,j,k) .and.
+c     &             temp(i,j,k) .gt. 1.1e4)
 c     &            write(40,*) '1',tdyn,cooltime(i,j,k),temp(i,j,k)
 
-c               write(6,*) 'b:', i,j,k,d(i,j,k), div, temp(i,j,k), 
+c               write(6,*) 'b:', i,j,k,d(i,j,k), div, temp(i,j,k),
 c     $              tdyn, cooltime(i,j,k), h2d(i,j,k), h2crit
 
-               if (tdyn .lt. cooltime(i,j,k) .and. 
-     &             temp(i,j,k) .gt. 1.0e3_RKIND) goto 10
+              if (tdyn .lt. cooltime(i,j,k) .and.
+     &            temp(i,j,k) .gt. 1.0e3_RKIND) goto 10
 c
 c              JHW (30 AUG 2005) : REMOVED JEANS MASS CRITERION
 c
 c              5) M > M_Jeans (this definition involves only baryons under
 c                 the assumption that the dark matter is stable, which
-c                 implies that the dark matter velocity dispersion is >> 
+c                 implies that the dark matter velocity dispersion is >>
 c                 the sound speed.  This will be true for small perturbations
 c                 within large halos).
 c
-               bmass = d(i,j,k) * m1
+              bmass = d(i,j,k) * m1
 c               isosndsp2 = sndspdC * temp(i,j,k)
 c               jeanmass = pi_val/(6._RKIND*sqrt(d(i,j,k)*dble(d1))) *
 c     &                    dble(pi_val * isosndsp2 / GravConst)**1.5_RKIND / SolarMass
 c
-c               if (bmass .lt. jeanmass) 
+c               if (bmass .lt. jeanmass)
 c     &            write(40,*) '2',bmass,jeanmass
 c               if (bmass .lt. jeanmass) goto 10
 c
@@ -185,138 +185,138 @@ c               if (bmass .lt. starmass) goto 10
 c
 c              7) Check if metallicity is less than critical value
 c
-               if (imetal .eq. 1 .and. metal(i,j,k) .gt. metalcrit)
-     $              goto 10
+              if (imetal .eq. 1 .and. metal(i,j,k) .gt. metalcrit)
+     $             goto 10
 c
 c              8) Check if molecular hydrogren fraction is greater than
 c              critical value and there is no ionizing radiation
 c
-               if (h2d(i,j,k) .lt. h2crit) goto 10
-               if (kph(i,j,k) .gt. tiny) goto 10
+              if (h2d(i,j,k) .lt. h2crit) goto 10
+              if (kph(i,j,k) .gt. tiny) goto 10
 c
 c               write(6,7777) i, j, k
-c               write(6,*) 'pop3:', i,j,k, d(i,j,k), div, tdyn, 
+c               write(6,*) 'pop3:', i,j,k, d(i,j,k), div, tdyn,
 c     &              cooltime(i,j,k)
 c               write(6,*) temp(i,j,k), h2d(i,j,k), bmass
 c               write(6,*) h2diss(i,j,k), kph(i,j,k)
 c
 c              Create a star particle
 c
-               call pop3_properties(starmass, lum, lifetime)
+              call pop3_properties(starmass, lum, lifetime)
 
-               ii = ii + 1
-               if (iradtrans .eq. 0) then
+              ii = ii + 1
+              if (iradtrans .eq. 0) then
 c                  type(ii) = -ctype
-                  mp(ii)   = 0   !starmass / m1
-                  tdp(ii) = 1.5_RKIND*lifetime*3.15e7_RKIND/t1
-               else
+                mp(ii)   = 0   !starmass / m1
+                tdp(ii) = 1.5_RKIND*lifetime*3.15e7_RKIND/t1
+              else
 c              because it's possible that we'll be using an IMF, adjust
 c              these later
-                  mp(ii)   = min(0.5_RKIND * bmass, starmass/m1)
-                  tdp(ii) = lifetime*3.15e7_RKIND/t1
+                mp(ii)   = min(0.5_RKIND * bmass, starmass/m1)
+                tdp(ii) = lifetime*3.15e7_RKIND/t1
 c                  mp(ii)   = min(0.5_RKIND * bmass, starmass/m1)
 c                  tdp(ii) = lifetime*3.15e7_RKIND/t1
-               endif
+              endif
 
-               type(ii) = -ctype
-               tcp(ii) = t
-               xp(ii) = xstart + (REAL(i,RKIND)-0.5_RKIND)*dx
-               yp(ii) = ystart + (REAL(j,RKIND)-0.5_RKIND)*dx
-               zp(ii) = zstart + (REAL(k,RKIND)-0.5_RKIND)*dx
+              type(ii) = -ctype
+              tcp(ii) = t
+              xp(ii) = xstart + (REAL(i,RKIND)-0.5_RKIND)*dx
+              yp(ii) = ystart + (REAL(j,RKIND)-0.5_RKIND)*dx
+              zp(ii) = zstart + (REAL(k,RKIND)-0.5_RKIND)*dx
 c
 c     Record amount of star formation
-               justburn = justburn + mp(ii)
+              justburn = justburn + mp(ii)
 c
 c              Star velocities averaged over multiple cells to
 c              avoid "runaway star particle" phenomenon
 c              imethod = 2 is zeus, otherwise PPM
 c
-               if (imethod .eq. 2) then
+              if (imethod .eq. 2) then
 c                  up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
 c                  vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
 c                  wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
 
-              up(ii) = ( 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))*d(i,j,k) +
-     &          0.5_RKIND*(u(i-1,j,k)+u(i,j,k))*d(i-1,j,k)        +
-     &          0.5_RKIND*(u(i+1,j,k)+u(i+2,j,k))*d(i+1,j,k)      +
-     &          0.5_RKIND*(u(i,j+1,k)+u(i+1,j+1,k))*d(i,j+1,k)    +        
-     &          0.5_RKIND*(u(i,j-1,k)+u(i+1,j-1,k))*d(i,j-1,k)    + 
-     &          0.5_RKIND*(u(i,j,k+1)+u(i+1,j,k+1))*d(i,j,k+1)    +        
-     &          0.5_RKIND*(u(i,j,k-1)+u(i+1,j,k-1))*d(i,j,k-1) ) / 
-     &          ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
-     &           d(i,j-1,k)+d(i,j+1,k)           +
-     &           d(i,j,k-1)+d(i,j,k+1) ) 
+                up(ii) = ( 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))*d(i,j,k) +
+     &            0.5_RKIND*(u(i-1,j,k)+u(i,j,k))*d(i-1,j,k)        +
+     &            0.5_RKIND*(u(i+1,j,k)+u(i+2,j,k))*d(i+1,j,k)      +
+     &            0.5_RKIND*(u(i,j+1,k)+u(i+1,j+1,k))*d(i,j+1,k)    +
+     &            0.5_RKIND*(u(i,j-1,k)+u(i+1,j-1,k))*d(i,j-1,k)    +
+     &            0.5_RKIND*(u(i,j,k+1)+u(i+1,j,k+1))*d(i,j,k+1)    +
+     &            0.5_RKIND*(u(i,j,k-1)+u(i+1,j,k-1))*d(i,j,k-1) ) /
+     &            ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
+     &             d(i,j-1,k)+d(i,j+1,k)           +
+     &             d(i,j,k-1)+d(i,j,k+1) )
 
-              vp(ii) = ( 0.5_RKIND*(v(i,j,k)+v(i+1,j,k))*d(i,j,k) +
-     &          0.5_RKIND*(v(i-1,j,k)+v(i,j,k))*d(i-1,j,k)        +
-     &          0.5_RKIND*(v(i+1,j,k)+v(i+2,j,k))*d(i+1,j,k)      +
-     &          0.5_RKIND*(v(i,j+1,k)+v(i+1,j+1,k))*d(i,j+1,k)    +
-     &          0.5_RKIND*(v(i,j-1,k)+v(i+1,j-1,k))*d(i,j-1,k)    +
-     &          0.5_RKIND*(v(i,j,k+1)+v(i+1,j,k+1))*d(i,j,k+1)    +
-     &          0.5_RKIND*(v(i,j,k-1)+v(i+1,j,k-1))*d(i,j,k-1) ) /
-     &          ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
-     &           d(i,j-1,k)+d(i,j+1,k)           +
-     &           d(i,j,k-1)+d(i,j,k+1) )
+                vp(ii) = ( 0.5_RKIND*(v(i,j,k)+v(i+1,j,k))*d(i,j,k) +
+     &            0.5_RKIND*(v(i-1,j,k)+v(i,j,k))*d(i-1,j,k)        +
+     &            0.5_RKIND*(v(i+1,j,k)+v(i+2,j,k))*d(i+1,j,k)      +
+     &            0.5_RKIND*(v(i,j+1,k)+v(i+1,j+1,k))*d(i,j+1,k)    +
+     &            0.5_RKIND*(v(i,j-1,k)+v(i+1,j-1,k))*d(i,j-1,k)    +
+     &            0.5_RKIND*(v(i,j,k+1)+v(i+1,j,k+1))*d(i,j,k+1)    +
+     &            0.5_RKIND*(v(i,j,k-1)+v(i+1,j,k-1))*d(i,j,k-1) ) /
+     &            ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
+     &             d(i,j-1,k)+d(i,j+1,k)           +
+     &             d(i,j,k-1)+d(i,j,k+1) )
 
-              wp(ii) = ( 0.5_RKIND*(w(i,j,k)+w(i+1,j,k))*d(i,j,k) +
-     &          0.5_RKIND*(w(i-1,j,k)+w(i,j,k))*d(i-1,j,k)        +
-     &          0.5_RKIND*(w(i+1,j,k)+w(i+2,j,k))*d(i+1,j,k)      +
-     &          0.5_RKIND*(w(i,j+1,k)+w(i+1,j+1,k))*d(i,j+1,k)    +
-     &          0.5_RKIND*(w(i,j-1,k)+w(i+1,j-1,k))*d(i,j-1,k)    +
-     &          0.5_RKIND*(w(i,j,k+1)+w(i+1,j,k+1))*d(i,j,k+1)    +
-     &          0.5_RKIND*(w(i,j,k-1)+w(i+1,j,k-1))*d(i,j,k-1) ) /
-     &          ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
-     &           d(i,j-1,k)+d(i,j+1,k)           +
-     &           d(i,j,k-1)+d(i,j,k+1) )
- 
-               else
+                wp(ii) = ( 0.5_RKIND*(w(i,j,k)+w(i+1,j,k))*d(i,j,k) +
+     &            0.5_RKIND*(w(i-1,j,k)+w(i,j,k))*d(i-1,j,k)        +
+     &            0.5_RKIND*(w(i+1,j,k)+w(i+2,j,k))*d(i+1,j,k)      +
+     &            0.5_RKIND*(w(i,j+1,k)+w(i+1,j+1,k))*d(i,j+1,k)    +
+     &            0.5_RKIND*(w(i,j-1,k)+w(i+1,j-1,k))*d(i,j-1,k)    +
+     &            0.5_RKIND*(w(i,j,k+1)+w(i+1,j,k+1))*d(i,j,k+1)    +
+     &            0.5_RKIND*(w(i,j,k-1)+w(i+1,j,k-1))*d(i,j,k-1) ) /
+     &            ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
+     &             d(i,j-1,k)+d(i,j+1,k)           +
+     &             d(i,j,k-1)+d(i,j,k+1) )
+
+              else
 c                  up(ii) = u(i,j,k)
 c                  vp(ii) = v(i,j,k)
 c                  wp(ii) = w(i,j,k)
 
-                  up(ii) = (u(i,j,k)*d(i,j,k) +
-     &                      u(i-1,j,k)*d(i-1,j,k) +
-     &                      u(i+1,j,k)*d(i+1,j,k) +
-     &                      u(i,j-1,k)*d(i,j-1,k) +
-     &                      u(i,j+1,k)*d(i,j+1,k) +
-     &                      u(i,j,k-1)*d(i,j,k-1) +
-     &                      u(i,j,k+1)*d(i,j,k+1) ) / 
-     &                    ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
-     &                      d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
-     &                      d(i,j,k+1) )
+                up(ii) = (u(i,j,k)*d(i,j,k) +
+     &                    u(i-1,j,k)*d(i-1,j,k) +
+     &                    u(i+1,j,k)*d(i+1,j,k) +
+     &                    u(i,j-1,k)*d(i,j-1,k) +
+     &                    u(i,j+1,k)*d(i,j+1,k) +
+     &                    u(i,j,k-1)*d(i,j,k-1) +
+     &                    u(i,j,k+1)*d(i,j,k+1) ) /
+     &                  ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
+     &                    d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
+     &                    d(i,j,k+1) )
 
-                  vp(ii) = (v(i,j,k)*d(i,j,k) +
-     &                      v(i-1,j,k)*d(i-1,j,k) +
-     &                      v(i+1,j,k)*d(i+1,j,k) +
-     &                      v(i,j-1,k)*d(i,j-1,k) +
-     &                      v(i,j+1,k)*d(i,j+1,k) +
-     &                      v(i,j,k-1)*d(i,j,k-1) +
-     &                      v(i,j,k+1)*d(i,j,k+1) ) / 
-     &                    ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
-     &                      d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
-     &                      d(i,j,k+1) )
+                vp(ii) = (v(i,j,k)*d(i,j,k) +
+     &                    v(i-1,j,k)*d(i-1,j,k) +
+     &                    v(i+1,j,k)*d(i+1,j,k) +
+     &                    v(i,j-1,k)*d(i,j-1,k) +
+     &                    v(i,j+1,k)*d(i,j+1,k) +
+     &                    v(i,j,k-1)*d(i,j,k-1) +
+     &                    v(i,j,k+1)*d(i,j,k+1) ) /
+     &                  ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
+     &                    d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
+     &                    d(i,j,k+1) )
 
-                  wp(ii) = (w(i,j,k)*d(i,j,k) +
-     &                      w(i-1,j,k)*d(i-1,j,k) +
-     &                      w(i+1,j,k)*d(i+1,j,k) +
-     &                      w(i,j-1,k)*d(i,j-1,k) +
-     &                      w(i,j+1,k)*d(i,j+1,k) +
-     &                      w(i,j,k-1)*d(i,j,k-1) +
-     &                      w(i,j,k+1)*d(i,j,k+1) ) / 
-     &                    ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
-     &                      d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
-     &                      d(i,j,k+1) )
+                wp(ii) = (w(i,j,k)*d(i,j,k) +
+     &                    w(i-1,j,k)*d(i-1,j,k) +
+     &                    w(i+1,j,k)*d(i+1,j,k) +
+     &                    w(i,j-1,k)*d(i,j-1,k) +
+     &                    w(i,j+1,k)*d(i,j+1,k) +
+     &                    w(i,j,k-1)*d(i,j,k-1) +
+     &                    w(i,j,k+1)*d(i,j,k+1) ) /
+     &                  ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
+     &                    d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
+     &                    d(i,j,k+1) )
 
-               endif
+              endif
 c
 c              Set the particle metal fraction
 c
-               if (imetal .eq. 1) then
-                  metalf(ii) = metal(i,j,k)    ! in here metal is a fraction
+              if (imetal .eq. 1) then
+                metalf(ii) = metal(i,j,k)    ! in here metal is a fraction
 c                  metalf(ii) = metal(i,j,k)/d(i,j,k)
-               else
-                  metalf(ii) = 0._RKIND
-               endif
+              else
+                metalf(ii) = 0._RKIND
+              endif
 c
 c              Remove mass from grid
 
@@ -326,41 +326,41 @@ c               write(6,777) d(i,j,k), xp(ii), yp(ii), zp(ii)
 c               write(6,7777) i, j, k
 c               write(6,778) up(ii), vp(ii), wp(ii), mp(ii)
 c               write(6,779) type(ii), tcp(ii), tdp(ii), metalf(ii)
- 777           format('pop3_maker: ', e10.3, 3(f12.6))
- 7777          format('            ', 3(i5))
- 778           format('            ', 4(e15.3))
- 779           format('            ', i5, 3(f15.6))
+  777         format('pop3_maker: ', e10.3, 3(f12.6))
+ 7777         format('            ', 3(i5))
+  778         format('            ', 4(e15.3))
+  779         format('            ', i5, 3(f15.6))
 c
 c               write(7+procnum,1000) bmass*starfraction,tdp(ii),tcp(ii),
 c     &                       metalf(ii)
 c               write(7+procnum,1000) level,bmass*starfraction,tcp(ii),
 c     &                           tdp(ii)*t1,d(i,j,k)*d1,z,metalf(ii)
 
- 1000          format(i5,1x,6(1pe10.3,1x))
+ 1000         format(i5,1x,6(1pe10.3,1x))
 c
 c              Do not generate more star particles than available
 c
-               if (ii .eq. nmax) goto 20
+              if (ii .eq. nmax) goto 20
 c
-10          continue
+   10         continue
 c
             enddo
-         enddo
-      enddo
- 20   continue
-c	
+          enddo
+        enddo
+   20   continue
+c
 c      if (ii .ge. nmax) then
 c         write(6,*) 'pop3_maker: reached max new particle count'
 c         stop
 c      endif
-      np = ii
+        np = ii
 
 c      if (np .ne. 0) then
-c         write(6,*) 'pop3_maker: number,time,level: ', np, t, level, 
+c         write(6,*) 'pop3_maker: number,time,level: ', np, t, level,
 c     $        irad
 c      endif
 c
-      return
+        return
       end
 c
 c=======================================================================
@@ -369,7 +369,7 @@ c
       subroutine pop3_feedback (nx, ny, nz,
      &     d, dm, te, ge, u, v, w, metal,
      &     idual, imetal, imethod, dt, r, dx, t, z,
-     &     d1, x1, v1, t1, 
+     &     d1, x1, v1, t1,
      &     npart, xstart, ystart, zstart, ibuff,
      &     xp, yp, zp, up, vp, wp,
      &     mp, life, tcp, metalf, type, ctype)
@@ -415,45 +415,45 @@ c    d,u,v,w,ge,e - modified field
 c
 c
 c-----------------------------------------------------------------------
-       implicit none
+        implicit none
 #include "fortran_types.def"
 c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-      INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod, ctype
-      R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
-      R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
-      R_PREC    r(nx,ny,nz), metal(nx,ny,nz), ge(nx,ny,nz)
-      R_PREC    dt, dx, z
-      R_PREC    d1, x1, v1, t1
-      P_PREC xstart, ystart, zstart, t
-      P_PREC xp(npart), yp(npart), zp(npart)
-      R_PREC    up(npart), vp(npart), wp(npart)
-      R_PREC    mp(npart), life(npart), tcp(npart), metalf(npart)
-      INTG_PREC type(npart)
+        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod, ctype
+        R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
+        R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
+        R_PREC    r(nx,ny,nz), metal(nx,ny,nz), ge(nx,ny,nz)
+        R_PREC    dt, dx, z
+        R_PREC    d1, x1, v1, t1
+        P_PREC xstart, ystart, zstart, t
+        P_PREC xp(npart), yp(npart), zp(npart)
+        R_PREC    up(npart), vp(npart), wp(npart)
+        R_PREC    mp(npart), life(npart), tcp(npart), metalf(npart)
+        INTG_PREC type(npart)
 c
 c  Locals
 c
-      INTG_PREC i, j, k, n
-      R_PREC energy, lum, sn_nrg, m_eject, yield, dratio, m1
-      R_PREC lower_pisn, upper_pisn, lsun, he_core, starmass, lifetime
-      parameter (lower_pisn = 140._RKIND, upper_pisn = 260._RKIND, 
-     $           lsun = 2.e33_RKIND)
-      LOGIC_PREC death, pisn
+        INTG_PREC i, j, k, n
+        R_PREC energy, lum, sn_nrg, m_eject, yield, dratio, m1
+        R_PREC lower_pisn, upper_pisn, lsun, he_core, starmass, lifetime
+        parameter (lower_pisn = 140._RKIND, upper_pisn = 260._RKIND,
+     $             lsun = 2.e33_RKIND)
+        LOGIC_PREC death, pisn
 c
 c-----------------------------------------------------------------------
 c
 c     Calculate mass conversion factor
 c
-      m1 = dble(x1*dx)**3 * dble(d1) / SolarMass
+        m1 = dble(x1*dx)**3 * dble(d1) / SolarMass
 c
 c     Loop over particles
 c
 c      write(6,*) 'star_feedback2: start'
-      do n=1, npart
-         if (type(n) .gt. ctype .and. tcp(n) .gt. 0 .and. 
-     $       mp(n) .gt. 0 .and. life(n) .gt. 0) then
+        do n=1, npart
+          if (type(n) .gt. ctype .and. tcp(n) .gt. 0 .and.
+     $        mp(n) .gt. 0 .and. life(n) .gt. 0) then
 c
 c     Based on the stellar mass, calculate its luminosity, SN energy,
 c     and ejecta mass
@@ -468,65 +468,65 @@ c     over, ignore this particle.
 c
             if (t - tcp(n) .gt. life(n)) goto 10
             if (t + dt - tcp(n) .gt. life(n)) then
-               energy = (life(n) - (t - tcp(n))) * t1 * lum * lsun + 
-     $              sn_nrg * 1.d51
-               death = .true.
+              energy = (life(n) - (t - tcp(n))) * t1 * lum * lsun +
+     $             sn_nrg * 1.d51
+              death = .true.
             else
-               energy = dt * t1 * lum * lsun
-               death = .false.
+              energy = dt * t1 * lum * lsun
+              death = .false.
             endif
             energy = energy / dble(m1*SolarMass) / dble(v1)**2
 c
 c           Determine whether the star results in a pair-instability SN
 c
             if (starmass.gt.lower_pisn.and.starmass.lt.upper_pisn) then
-               pisn = .true.
+              pisn = .true.
             else
-               pisn = .false.
+              pisn = .false.
             endif
 c
 c           Compute index of nearest cell
-c 
+c
             i = int((xp(n) - xstart)/dx,IKIND) + 1
             j = int((yp(n) - ystart)/dx,IKIND) + 1
             k = int((zp(n) - zstart)/dx,IKIND) + 1
 c
             if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or. j .gt. ny
      &          .or. k .lt. 1 .or. k .gt. nz) then
-               write(6,*) 'warning: star particle out of grid',i,j,k
-               goto 100
+              write(6,*) 'warning: star particle out of grid',i,j,k
+              goto 100
             endif
 c
 c     DURING THE STELLAR LIFETIME
 c
             if (.not. death) then
-               m_eject = 0._RKIND
-               yield = 0._RKIND
+              m_eject = 0._RKIND
+              yield = 0._RKIND
             endif
 c
 c     STELLAR ENDPOINT: PISN
 c
             if (death .and. pisn) then
-               m_eject = mp(n)
-               yield = m_eject
-               mp(n) = 0._RKIND       ! totally disrupted
+              m_eject = mp(n)
+              yield = m_eject
+              mp(n) = 0._RKIND       ! totally disrupted
             endif
 c
 c     STELLAR ENDPOINT: BH FORMATION
 c
             if (death .and. .not. pisn) then
-               m_eject = 0._RKIND 
-               yield = 0._RKIND
-               type(n) = 2         ! BH formation
-               life(n) = 0._RKIND      ! no dynamical time
+              m_eject = 0._RKIND
+              yield = 0._RKIND
+              type(n) = 2         ! BH formation
+              life(n) = 0._RKIND      ! no dynamical time
             endif
 c
 c           Add energy to energy field
 c
             dratio = d(i,j,k)/(d(i,j,k) + m_eject)
             te(i,j,k) = te(i,j,k)*dratio + energy / (d(i,j,k) + m_eject)
-            if (idual .eq. 1) 
-     &           ge(i,j,k) = ge(i,j,k)*dratio + 
+            if (idual .eq. 1)
+     &           ge(i,j,k) = ge(i,j,k)*dratio +
      &                       energy / (d(i,j,k) + m_eject)
 c            if (te(i,j,k) .le. 0.0) then
 c               write(6,*) 'star',te(i,j,k),energy,sn_param,d(i,j,k)
@@ -536,8 +536,8 @@ c
 c           Metal feedback (in here metal is a fraction)
 c
             if (imetal .eq. 1) then
-               metal(i,j,k) = (metal(i,j,k)*d(i,j,k) + yield) / 
-     $              (d(i,j,k) + m_eject)
+              metal(i,j,k) = (metal(i,j,k)*d(i,j,k) + yield) /
+     $             (d(i,j,k) + m_eject)
             endif
 c
 c           Mass and momentum feedback
@@ -554,17 +554,17 @@ c           If te is really total energy (and it is unless imethod=2),
 c             then just set this value
 c
             if (imethod .ne. 2 .and. idual .eq. 1) then
-               te(i,j,k) = 0.5_RKIND*(u(i,j,k)**2 + v(i,j,k)**2 + 
-     &                            w(i,j,k)**2) + ge(i,j,k)
+              te(i,j,k) = 0.5_RKIND*(u(i,j,k)**2 + v(i,j,k)**2 +
+     &                           w(i,j,k)**2) + ge(i,j,k)
             endif
 c
- 10         continue
-         endif
+   10       continue
+          endif
 c
- 100     continue
+  100     continue
 c
-      enddo
+        enddo
 c
 c      write(6,*) 'star_feedback2: end'
-      return
+        return
       end

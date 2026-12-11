@@ -10,10 +10,10 @@
 ! in the accompanying LICENSE file.
 !
 !=======================================================================
-subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE,     &
-     LimType, a, aUnits, LenUnits, EgUnits, dx, dy, dz, Nx, Ny, Nz,    &
-     NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, xlface, xrface, ylface,       &
-     yrface, zlface, zrface, Model, ier)
+subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE, &
+                                  LimType, a, aUnits, LenUnits, EgUnits, dx, dy, dz, Nx, Ny, Nz, &
+                                  NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, xlface, xrface, ylface, &
+                                  yrface, zlface, zrface, Model, ier)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       September, 2006
@@ -22,19 +22,19 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE,     &
 !  modified2:  August 10, 2007, by John Hayes; appended "_3D" to routine name.
 !  modified3:  December 21, 2007, by John Hayes; corrected formula for Marshak BC
 !
-!  PURPOSE: Computes the spatially-diffusive component of the 
+!  PURPOSE: Computes the spatially-diffusive component of the
 !           nonlinear rhs for the Gray FLD problem,
 !              -1/a^2*Div(D(Eg)*Grad(Eg))
-!           where D(Eg) is a nonlinear flux-limiter depending on Eg.  
+!           where D(Eg) is a nonlinear flux-limiter depending on Eg.
 !           We define the values
 !              R_i = |Grad(Eg)_i|/sigT/omega/Eg,
 !              omega = B/E
 !              sigT = total extinction coefficient.
-!           The '_i' subscript implies the gradient in the ith 
-!           direction; these quantities are all required at cell faces, 
+!           The '_i' subscript implies the gradient in the ith
+!           direction; these quantities are all required at cell faces,
 !           as that is the location of the divergence calculations.
-!           With these components, we allow any of the following three 
-!           forms of the limiter, 
+!           With these components, we allow any of the following three
+!           forms of the limiter,
 !             [Levermore-Pomraning, 1981],
 !                 D_i(Eg) = c/sigT/R_i/omega*[coth(R_i)-1/R_i],
 !             [rational approx. to above, Levermore-Pomraning, 1981],
@@ -45,20 +45,20 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE,     &
 !                 D_i(Eg) = 2/pi*c/sigT/R_i*atan(R_i*pi/6),
 !                 R_i = |Grad(Eg)_i|/sigT/Eg,
 !           Each of the above three forms has relative merits:
-!             - The original LP formulation has been well-tested in 
+!             - The original LP formulation has been well-tested in
 !               the community; however it involves subtracting two
-!               large numbers when R is close to 0, allowing for 
-!               possibly large roundoff errors.  Additionally, the 
-!               coth = sinh/cosh function may be costly to perform 
+!               large numbers when R is close to 0, allowing for
+!               possibly large roundoff errors.  Additionally, the
+!               coth = sinh/cosh function may be costly to perform
 !               repeatedly.
-!             - The rational approximation alleviates the cost of 
-!               intrinsic functions and catastrophic floating-point 
-!               cancellation errors, but introduces a 7.2% error 
+!             - The rational approximation alleviates the cost of
+!               intrinsic functions and catastrophic floating-point
+!               cancellation errors, but introduces a 7.2% error
 !               away from the original limiter.
-!             - The new approximation also alleviates any catastrophic 
-!               floating-point cancellation errors, and introduces 
-!               only a 4.8% error away from the original limiter; 
-!               however it still involves the use of possibly-expensive 
+!             - The new approximation also alleviates any catastrophic
+!               floating-point cancellation errors, and introduces
+!               only a 4.8% error away from the original limiter;
+!               however it still involves the use of possibly-expensive
 !               intrinsic functions.
 !
 !  INPUTS:
@@ -77,19 +77,19 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE,     &
 !     dx,dy,dz   - mesh spacing in each direction
 !     Nx,Ny,Nz   - active mesh size in each direction
 !     NG*l/NG*r  - left/right ghost cells in each direction
-!     *face      - flag denoting whether the {x,y,z}*{l,r} subdomain 
-!                  face lies on the overall domain exterior  
+!     *face      - flag denoting whether the {x,y,z}*{l,r} subdomain
+!                  face lies on the overall domain exterior
 !                     0->interior, 1->exterior
 !
-!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in 
+!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
 !     the x-direction, others are similar.
 !
-!  OUTPUT ARGUMENTS: 
-!     rhs        - diffusive nonlinear rhs for the radiation 
+!  OUTPUT ARGUMENTS:
+!     rhs        - diffusive nonlinear rhs for the radiation
 !                  energy equation (in internal Enzo units)
 !     ier        - success/failure output flag (0->failure, 1->success)
 !
-!  EXTERNALS: 
+!  EXTERNALS:
 !
 !  LOCALS:
 !
@@ -99,25 +99,25 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE,     &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in)  :: LimType
-  INTG_PREC, intent(in)  :: Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in)  :: Ny, NGyl, NGyr, ylface, yrface
-  INTG_PREC, intent(in)  :: Nz, NGzl, NGzr, zlface, zrface
-  INTG_PREC, intent(in)  :: Model
+  INTG_PREC, intent(in) :: LimType
+  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xlface, xrface
+  INTG_PREC, intent(in) :: Ny, NGyl, NGyr, ylface, yrface
+  INTG_PREC, intent(in) :: Nz, NGzl, NGzr, zlface, zrface
+  INTG_PREC, intent(in) :: Model
   INTG_PREC, intent(out) :: ier
-  P_PREC, intent(in)  :: a
+  P_PREC, intent(in) :: a
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
   R_PREC, intent(in) :: dx, dy, dz
   R_PREC, intent(in), target, &
-       dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr) :: &
-       EgCur, EgOld, Temp
-  R_PREC, intent(in), dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr) :: &
-       kappaE
-  R_PREC, intent(out) :: rhs(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr)
+    dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+    EgCur, EgOld, Temp
+  R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+    kappaE
+  R_PREC, intent(out) :: rhs(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr)
 
   !--------------
   ! locals
-  INTG_PREC  :: i, j, k
+  INTG_PREC :: i, j, k
   R_PREC :: c, pi, dxi, dyi, dzi, Dlim
   R_PREC :: Egf, omega, R, sigT, AGradEg, StBz, Tf, Rmin
   R_PREC, dimension(3) :: GradEgL, GradEgR, DEgL, DEgR
@@ -128,7 +128,7 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE,     &
   rhs = 0._RKIND
   ier = 1
 
-  ! set shortcut values 
+  ! set shortcut values
   dxi = a/dx/LenUnits
   dyi = a/dy/LenUnits
   dzi = a/dz/LenUnits
@@ -138,287 +138,284 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE,     &
   Rmin = 1.e-20_RKIND
 
   ! compute radiation energy gradient over domain
-  do k=1,Nz,1
-     do j=1,Ny,1
-        do i=1,Nx,1
+  do k = 1, Nz, 1
+    do j = 1, Ny, 1
+      do i = 1, Nx, 1
 
-           !--------------
-           ! x-directional limiter, lower face
-           !    radiation energy gradient on face
-           AGradEg = abs(EgOld(i,j,k) - EgOld(i-1,j,k))*dxi
+        !--------------
+        ! x-directional limiter, lower face
+        !    radiation energy gradient on face
+        AGradEg = abs(EgOld(i, j, k) - EgOld(i - 1, j, k))*dxi
 
-           !    face-centered radiation energy value
-           Egf = (EgOld(i,j,k) + EgOld(i-1,j,k))/2._RKIND
+        !    face-centered radiation energy value
+        Egf = (EgOld(i, j, k) + EgOld(i - 1, j, k))/2._RKIND
 
-           !    absorption, scattering, total extinction coeffs on face
-           sigT = (kappaE(i,j,k)+kappaE(i-1,j,k))/2._RKIND
+        !    absorption, scattering, total extinction coeffs on face
+        sigT = (kappaE(i, j, k) + kappaE(i - 1, j, k))/2._RKIND
 
-           !    compute R for limiter based on LimType
-           if ((LimType == 4) .or. (LimType == 2)) then
-              R = AGradEg/Egf
-              R = max(R,Rmin)
-           else                             ! all others
-              !    scaling coefficient ('effective albedo' -- LP)
-              Tf = (Temp(i,j,k)+Temp(i-1,j,k))/2._RKIND
-              omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-              
-              !    face-centered R value
-              R = AGradEg/Egf/omega
-              R = max(R,Rmin)  ! force away from 0 to avoid NaN
-           endif
+        !    compute R for limiter based on LimType
+        if ((LimType == 4) .or. (LimType == 2)) then
+          R = AGradEg/Egf
+          R = max(R, Rmin)
+        else                             ! all others
+          !    scaling coefficient ('effective albedo' -- LP)
+          Tf = (Temp(i, j, k) + Temp(i - 1, j, k))/2._RKIND
+          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-           !    compute limiter
-           if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-              Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else if (LimType == 2) then  ! Larsen n=2 lim.
-              Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-           else if (LimType == 3) then  ! no limiter
-              Dlim = c/sigT/3._RKIND
-           else if (LimType == 4) then  ! Zeus limiter
-              Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else                         ! standard Levermore-Pomraning (LP, 1981)
-              Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-           endif
-           DEgL(1) = Dlim
+          !    face-centered R value
+          R = AGradEg/Egf/omega
+          R = max(R, Rmin)  ! force away from 0 to avoid NaN
+        end if
 
-           !--------------
-           ! x-directional limiter, upper face
-           !    radiation energy gradient on face
-           AGradEg = abs(EgOld(i+1,j,k) - EgOld(i,j,k))*dxi
+        !    compute limiter
+        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else if (LimType == 2) then  ! Larsen n=2 lim.
+          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        else if (LimType == 3) then  ! no limiter
+          Dlim = c/sigT/3._RKIND
+        else if (LimType == 4) then  ! Zeus limiter
+          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+        end if
+        DEgL(1) = Dlim
 
-           !    face-centered radiation energy value
-           Egf = (EgOld(i,j,k) + EgOld(i+1,j,k))/2._RKIND
+        !--------------
+        ! x-directional limiter, upper face
+        !    radiation energy gradient on face
+        AGradEg = abs(EgOld(i + 1, j, k) - EgOld(i, j, k))*dxi
 
-           !    absorption, scattering, total extinction coeffs on face
-           sigT = (kappaE(i,j,k)+kappaE(i+1,j,k))/2._RKIND
+        !    face-centered radiation energy value
+        Egf = (EgOld(i, j, k) + EgOld(i + 1, j, k))/2._RKIND
 
-           !    compute R for limiter based on LimType
-           if ((LimType == 4) .or. (LimType == 2)) then
-              R = AGradEg/Egf
-              R = max(R,Rmin)
-           else                             ! all others
-              !    scaling coefficient ('effective albedo' -- LP)
-              Tf = (Temp(i,j,k)+Temp(i+1,j,k))/2._RKIND
-              omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+        !    absorption, scattering, total extinction coeffs on face
+        sigT = (kappaE(i, j, k) + kappaE(i + 1, j, k))/2._RKIND
 
-              !    face-centered R value
-              R = AGradEg/Egf/omega
-              R = max(R,Rmin)  ! force away from 0 to avoid NaN
-           endif
+        !    compute R for limiter based on LimType
+        if ((LimType == 4) .or. (LimType == 2)) then
+          R = AGradEg/Egf
+          R = max(R, Rmin)
+        else                             ! all others
+          !    scaling coefficient ('effective albedo' -- LP)
+          Tf = (Temp(i, j, k) + Temp(i + 1, j, k))/2._RKIND
+          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-           !    compute limiter
-           if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-              Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else if (LimType == 2) then  ! Larsen n=2 lim.
-              Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-           else if (LimType == 3) then  ! no limiter
-              Dlim = c/sigT/3._RKIND
-           else if (LimType == 4) then  ! Zeus limiter
-              Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else                         ! standard Levermore-Pomraning (LP, 1981)
-              Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-           endif
-           DEgR(1) = Dlim
-           
-           ! correct diffusion coefficient for Marshak boundaries
-           if ((Model>=20) .and. (Model<30) .and. (i==Nx) .and. (xrface==1)) then
-              DEgR(1) = 2._RKIND*DEgR(1) / (1._RKIND + 4._RKIND/3._RKIND*dxi/sigT)
-           endif
+          !    face-centered R value
+          R = AGradEg/Egf/omega
+          R = max(R, Rmin)  ! force away from 0 to avoid NaN
+        end if
 
-           !--------------
-           ! y-directional limiter, lower face
-           !    radiation energy gradient on face
-           AGradEg = abs(EgOld(i,j,k) - EgOld(i,j-1,k))*dyi
+        !    compute limiter
+        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else if (LimType == 2) then  ! Larsen n=2 lim.
+          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        else if (LimType == 3) then  ! no limiter
+          Dlim = c/sigT/3._RKIND
+        else if (LimType == 4) then  ! Zeus limiter
+          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+        end if
+        DEgR(1) = Dlim
 
-           !    face-centered radiation energy value
-           Egf = (EgOld(i,j,k) + EgOld(i,j-1,k))/2._RKIND
+        ! correct diffusion coefficient for Marshak boundaries
+        if ((Model >= 20) .and. (Model < 30) .and. (i == Nx) .and. (xrface == 1)) then
+          DEgR(1) = 2._RKIND*DEgR(1)/(1._RKIND + 4._RKIND/3._RKIND*dxi/sigT)
+        end if
 
-           !    absorption, scattering, total extinction coeffs on face
-           sigT = (kappaE(i,j,k)+kappaE(i,j-1,k))/2._RKIND
+        !--------------
+        ! y-directional limiter, lower face
+        !    radiation energy gradient on face
+        AGradEg = abs(EgOld(i, j, k) - EgOld(i, j - 1, k))*dyi
 
-           !    compute R for limiter based on LimType
-           if ((LimType == 4) .or. (LimType == 2)) then
-              R = AGradEg/Egf
-              R = max(R,Rmin)
-           else                             ! all others
-              !    scaling coefficient ('effective albedo' -- LP)
-              Tf = (Temp(i,j,k)+Temp(i,j-1,k))/2._RKIND
-              omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-              
-              !    face-centered R value
-              R = AGradEg/Egf/omega
-              R = max(R,Rmin)  ! force away from 0 to avoid NaN
-           endif
+        !    face-centered radiation energy value
+        Egf = (EgOld(i, j, k) + EgOld(i, j - 1, k))/2._RKIND
 
-           !    compute limiter
-           if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-              Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else if (LimType == 2) then  ! Larsen n=2 lim.
-              Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-           else if (LimType == 3) then  ! no limiter
-              Dlim = c/sigT/3._RKIND
-           else if (LimType == 4) then  ! Zeus limiter
-              Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else                         ! standard Levermore-Pomraning (LP, 1981)
-              Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-           endif
-           DEgL(2) = Dlim
+        !    absorption, scattering, total extinction coeffs on face
+        sigT = (kappaE(i, j, k) + kappaE(i, j - 1, k))/2._RKIND
 
-           !--------------
-           ! y-directional limiter, upper face
-           !    radiation energy gradient on face
-           AGradEg = abs(EgOld(i,j+1,k) - EgOld(i,j,k))*dyi
+        !    compute R for limiter based on LimType
+        if ((LimType == 4) .or. (LimType == 2)) then
+          R = AGradEg/Egf
+          R = max(R, Rmin)
+        else                             ! all others
+          !    scaling coefficient ('effective albedo' -- LP)
+          Tf = (Temp(i, j, k) + Temp(i, j - 1, k))/2._RKIND
+          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-           !    face-centered radiation energy value
-           Egf = (EgOld(i,j,k) + EgOld(i,j+1,k))/2._RKIND
+          !    face-centered R value
+          R = AGradEg/Egf/omega
+          R = max(R, Rmin)  ! force away from 0 to avoid NaN
+        end if
 
-           !    absorption, scattering, total extinction coeffs on face
-           sigT = (kappaE(i,j,k)+kappaE(i,j+1,k))/2._RKIND
+        !    compute limiter
+        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else if (LimType == 2) then  ! Larsen n=2 lim.
+          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        else if (LimType == 3) then  ! no limiter
+          Dlim = c/sigT/3._RKIND
+        else if (LimType == 4) then  ! Zeus limiter
+          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+        end if
+        DEgL(2) = Dlim
 
-           !    compute R for limiter based on LimType
-           if ((LimType == 4) .or. (LimType == 2)) then
-              R = AGradEg/Egf
-              R = max(R,Rmin)
-           else                             ! all others
-              !    scaling coefficient ('effective albedo' -- LP)
-              Tf = (Temp(i,j,k)+Temp(i,j+1,k))/2._RKIND
-              omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-              
-              !    face-centered R value
-              R = AGradEg/Egf/omega
-              R = max(R,Rmin)  ! force away from 0 to avoid NaN
-           endif
+        !--------------
+        ! y-directional limiter, upper face
+        !    radiation energy gradient on face
+        AGradEg = abs(EgOld(i, j + 1, k) - EgOld(i, j, k))*dyi
 
-           !    compute limiter
-           if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-              Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else if (LimType == 2) then  ! Larsen n=2 lim.
-              Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-           else if (LimType == 3) then  ! no limiter
-              Dlim = c/sigT/3._RKIND
-           else if (LimType == 4) then  ! Zeus limiter
-              Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)              
-           else                         ! standard Levermore-Pomraning (LP, 1981)
-              Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-           endif
-           DEgR(2) = Dlim
-           
-           ! correct diffusion coefficient for Marshak boundaries
-           if ((Model>=20) .and. (Model<30) .and. (j==Ny) .and. (yrface==1)) then
-              DEgR(2) = 2._RKIND*DEgR(2) / (1._RKIND + 4._RKIND/3._RKIND*dyi/sigT)
-           endif
+        !    face-centered radiation energy value
+        Egf = (EgOld(i, j, k) + EgOld(i, j + 1, k))/2._RKIND
 
-           !--------------
-           ! z-directional limiter, lower face
-           !    radiation energy gradient on face
-           AGradEg = abs(EgOld(i,j,k) - EgOld(i,j,k-1))*dzi
+        !    absorption, scattering, total extinction coeffs on face
+        sigT = (kappaE(i, j, k) + kappaE(i, j + 1, k))/2._RKIND
 
-           !    face-centered radiation energy value
-           Egf = (EgOld(i,j,k) + EgOld(i,j,k-1))/2._RKIND
+        !    compute R for limiter based on LimType
+        if ((LimType == 4) .or. (LimType == 2)) then
+          R = AGradEg/Egf
+          R = max(R, Rmin)
+        else                             ! all others
+          !    scaling coefficient ('effective albedo' -- LP)
+          Tf = (Temp(i, j, k) + Temp(i, j + 1, k))/2._RKIND
+          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-           !    absorption, scattering, total extinction coeffs on face
-           sigT = (kappaE(i,j,k)+kappaE(i,j,k-1))/2._RKIND
+          !    face-centered R value
+          R = AGradEg/Egf/omega
+          R = max(R, Rmin)  ! force away from 0 to avoid NaN
+        end if
 
-           !    compute R for limiter based on LimType
-           if ((LimType == 4) .or. (LimType == 2)) then
-              R = AGradEg/Egf
-              R = max(R,Rmin)
-           else                             ! all others
-              !    scaling coefficient ('effective albedo' -- LP)
-              Tf = (Temp(i,j,k)+Temp(i,j,k-1))/2._RKIND
-              omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-              
-              !    face-centered R value
-              R = AGradEg/Egf/omega
-              R = max(R,Rmin)  ! force away from 0 to avoid NaN
-           endif
+        !    compute limiter
+        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else if (LimType == 2) then  ! Larsen n=2 lim.
+          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        else if (LimType == 3) then  ! no limiter
+          Dlim = c/sigT/3._RKIND
+        else if (LimType == 4) then  ! Zeus limiter
+          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+        end if
+        DEgR(2) = Dlim
 
-           !    compute limiter
-           if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-              Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else if (LimType == 2) then  ! Larsen n=2 lim.
-              Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-           else if (LimType == 3) then  ! no limiter
-              Dlim = c/sigT/3._RKIND
-           else if (LimType == 4) then  ! Zeus limiter
-              Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else                         ! standard Levermore-Pomraning (LP, 1981)
-              Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-           endif
-           DEgL(3) = Dlim
+        ! correct diffusion coefficient for Marshak boundaries
+        if ((Model >= 20) .and. (Model < 30) .and. (j == Ny) .and. (yrface == 1)) then
+          DEgR(2) = 2._RKIND*DEgR(2)/(1._RKIND + 4._RKIND/3._RKIND*dyi/sigT)
+        end if
 
-           !--------------
-           ! z-directional limiter, upper face
-           !    radiation energy gradient on face
-           AGradEg = abs(EgOld(i,j,k+1) - EgOld(i,j,k))*dzi
+        !--------------
+        ! z-directional limiter, lower face
+        !    radiation energy gradient on face
+        AGradEg = abs(EgOld(i, j, k) - EgOld(i, j, k - 1))*dzi
 
-           !    face-centered radiation energy value
-           Egf = (EgOld(i,j,k) + EgOld(i,j,k+1))/2._RKIND
+        !    face-centered radiation energy value
+        Egf = (EgOld(i, j, k) + EgOld(i, j, k - 1))/2._RKIND
 
-           !    absorption, scattering, total extinction coeffs on face
-           sigT = (kappaE(i,j,k)+kappaE(i,j,k+1))/2._RKIND
+        !    absorption, scattering, total extinction coeffs on face
+        sigT = (kappaE(i, j, k) + kappaE(i, j, k - 1))/2._RKIND
 
-           !    compute R for limiter based on LimType
-           if ((LimType == 4) .or. (LimType == 2)) then
-              R = AGradEg/Egf
-              R = max(R,Rmin)
-           else                             ! all others
-              !    scaling coefficient ('effective albedo' -- LP)
-              Tf = (Temp(i,j,k)+Temp(i,j,k+1))/2._RKIND
-              omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+        !    compute R for limiter based on LimType
+        if ((LimType == 4) .or. (LimType == 2)) then
+          R = AGradEg/Egf
+          R = max(R, Rmin)
+        else                             ! all others
+          !    scaling coefficient ('effective albedo' -- LP)
+          Tf = (Temp(i, j, k) + Temp(i, j, k - 1))/2._RKIND
+          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-              !    face-centered R value
-              R = AGradEg/Egf/omega
-              R = max(R,Rmin)  ! force away from 0 to avoid NaN
-           endif
+          !    face-centered R value
+          R = AGradEg/Egf/omega
+          R = max(R, Rmin)  ! force away from 0 to avoid NaN
+        end if
 
-           !    compute limiter
-           if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-              Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else if (LimType == 2) then  ! Larsen n=2 lim.
-              Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-           else if (LimType == 3) then  ! no limiter
-              Dlim = c/sigT/3._RKIND
-           else if (LimType == 4) then  ! Zeus limiter
-              Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-           else                         ! standard Levermore-Pomraning (LP, 1981)
-              Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-           endif
-           DEgR(3) = Dlim
-           
-           ! correct diffusion coefficient for Marshak boundaries
-           if ((Model>=20) .and. (Model<30) .and. (k==Nz) .and. (zrface==1)) then
-              DEgR(3) = 2._RKIND*DEgR(3) / (1._RKIND + 4._RKIND/3._RKIND*dzi/sigT)
-           endif
+        !    compute limiter
+        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else if (LimType == 2) then  ! Larsen n=2 lim.
+          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        else if (LimType == 3) then  ! no limiter
+          Dlim = c/sigT/3._RKIND
+        else if (LimType == 4) then  ! Zeus limiter
+          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+        end if
+        DEgL(3) = Dlim
 
-           !--------------
-           ! compute gradients of current Eg
-           GradEgL(1) = (EgCur(i,j,k) - EgCur(i-1,j,k))*dxi
-           GradEgR(1) = (EgCur(i+1,j,k) - EgCur(i,j,k))*dxi
-           GradEgL(2) = (EgCur(i,j,k) - EgCur(i,j-1,k))*dyi
-           GradEgR(2) = (EgCur(i,j+1,k) - EgCur(i,j,k))*dyi
-           GradEgL(3) = (EgCur(i,j,k) - EgCur(i,j,k-1))*dzi
-           GradEgR(3) = (EgCur(i,j,k+1) - EgCur(i,j,k))*dzi
+        !--------------
+        ! z-directional limiter, upper face
+        !    radiation energy gradient on face
+        AGradEg = abs(EgOld(i, j, k + 1) - EgOld(i, j, k))*dzi
 
-           ! put it all together
-           rhs(i,j,k) = ((DEgR(1)*GradEgR(1) - DEgL(1)*GradEgL(1))*dxi &
-                       + (DEgR(2)*GradEgR(2) - DEgL(2)*GradEgL(2))*dyi &
-                       + (DEgR(3)*GradEgR(3) - DEgL(3)*GradEgL(3))*dzi)
+        !    face-centered radiation energy value
+        Egf = (EgOld(i, j, k) + EgOld(i, j, k + 1))/2._RKIND
 
-        enddo
-     enddo
-  enddo
+        !    absorption, scattering, total extinction coeffs on face
+        sigT = (kappaE(i, j, k) + kappaE(i, j, k + 1))/2._RKIND
+
+        !    compute R for limiter based on LimType
+        if ((LimType == 4) .or. (LimType == 2)) then
+          R = AGradEg/Egf
+          R = max(R, Rmin)
+        else                             ! all others
+          !    scaling coefficient ('effective albedo' -- LP)
+          Tf = (Temp(i, j, k) + Temp(i, j, k + 1))/2._RKIND
+          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+
+          !    face-centered R value
+          R = AGradEg/Egf/omega
+          R = max(R, Rmin)  ! force away from 0 to avoid NaN
+        end if
+
+        !    compute limiter
+        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else if (LimType == 2) then  ! Larsen n=2 lim.
+          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        else if (LimType == 3) then  ! no limiter
+          Dlim = c/sigT/3._RKIND
+        else if (LimType == 4) then  ! Zeus limiter
+          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+        end if
+        DEgR(3) = Dlim
+
+        ! correct diffusion coefficient for Marshak boundaries
+        if ((Model >= 20) .and. (Model < 30) .and. (k == Nz) .and. (zrface == 1)) then
+          DEgR(3) = 2._RKIND*DEgR(3)/(1._RKIND + 4._RKIND/3._RKIND*dzi/sigT)
+        end if
+
+        !--------------
+        ! compute gradients of current Eg
+        GradEgL(1) = (EgCur(i, j, k) - EgCur(i - 1, j, k))*dxi
+        GradEgR(1) = (EgCur(i + 1, j, k) - EgCur(i, j, k))*dxi
+        GradEgL(2) = (EgCur(i, j, k) - EgCur(i, j - 1, k))*dyi
+        GradEgR(2) = (EgCur(i, j + 1, k) - EgCur(i, j, k))*dyi
+        GradEgL(3) = (EgCur(i, j, k) - EgCur(i, j, k - 1))*dzi
+        GradEgR(3) = (EgCur(i, j, k + 1) - EgCur(i, j, k))*dzi
+
+        ! put it all together
+        rhs(i, j, k) = ((DEgR(1)*GradEgR(1) - DEgL(1)*GradEgL(1))*dxi &
+                        + (DEgR(2)*GradEgR(2) - DEgL(2)*GradEgL(2))*dyi &
+                        + (DEgR(3)*GradEgR(3) - DEgL(3)*GradEgL(3))*dzi)
+
+      end do
+    end do
+  end do
 
   return
 end subroutine gFLDProblem_DiffRHS_3D
 !=======================================================================
 
-
-
-
-subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE,      &
-     LimType, a, aUnits, LenUnits, EgUnits, dx, dy, Nx, Ny, NGxl, NGxr, &
-     NGyl, NGyr, xlface, xrface, ylface, yrface, Model, ier)
+subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE, &
+                                LimType, a, aUnits, LenUnits, EgUnits, dx, dy, Nx, Ny, NGxl, NGxr, &
+                                  NGyl, NGyr, xlface, xrface, ylface, yrface, Model, ier)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       September, 2006
@@ -428,19 +425,19 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE,      &
 !              routine
 !  modified3:  December 21, 2007, by John Hayes; corrected formula for Marshak BC
 !
-!  PURPOSE: Computes the spatially-diffusive component of the 
+!  PURPOSE: Computes the spatially-diffusive component of the
 !           nonlinear rhs for the Gray FLD problem,
 !              -1/a^2*Div(D(Eg)*Grad(Eg))
-!           where D(Eg) is a nonlinear flux-limiter depending on Eg.  
+!           where D(Eg) is a nonlinear flux-limiter depending on Eg.
 !           We define the values
 !              R_i = |Grad(Eg)_i|/sigT/omega/Eg,
 !              omega = B/E
 !              sigT = total extinction coefficient.
-!           The '_i' subscript implies the gradient in the ith 
-!           direction; these quantities are all required at cell faces, 
+!           The '_i' subscript implies the gradient in the ith
+!           direction; these quantities are all required at cell faces,
 !           as that is the location of the divergence calculations.
-!           With these components, we allow any of the following three 
-!           forms of the limiter, 
+!           With these components, we allow any of the following three
+!           forms of the limiter,
 !             [Levermore-Pomraning, 1981],
 !                 D_i(Eg) = c/sigT/R_i/omega*[coth(R_i)-1/R_i],
 !             [rational approx. to above, Levermore-Pomraning, 1981],
@@ -451,20 +448,20 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE,      &
 !                 D_i(Eg) = 2/pi*c/sigT/R_i*atan(R_i*pi/6),
 !                 R_i = |Grad(Eg)_i|/sigT/Eg,
 !           Each of the above three forms has relative merits:
-!             - The original LP formulation has been well-tested in 
+!             - The original LP formulation has been well-tested in
 !               the community; however it involves subtracting two
-!               large numbers when R is close to 0, allowing for 
-!               possibly large roundoff errors.  Additionally, the 
-!               coth = sinh/cosh function may be costly to perform 
+!               large numbers when R is close to 0, allowing for
+!               possibly large roundoff errors.  Additionally, the
+!               coth = sinh/cosh function may be costly to perform
 !               repeatedly.
-!             - The rational approximation alleviates the cost of 
-!               intrinsic functions and catastrophic floating-point 
-!               cancellation errors, but introduces a 7.2% error 
+!             - The rational approximation alleviates the cost of
+!               intrinsic functions and catastrophic floating-point
+!               cancellation errors, but introduces a 7.2% error
 !               away from the original limiter.
-!             - The new approximation also alleviates any catastrophic 
-!               floating-point cancellation errors, and introduces 
-!               only a 4.8% error away from the original limiter; 
-!               however it still involves the use of possibly-expensive 
+!             - The new approximation also alleviates any catastrophic
+!               floating-point cancellation errors, and introduces
+!               only a 4.8% error away from the original limiter;
+!               however it still involves the use of possibly-expensive
 !               intrinsic functions.
 !
 !  INPUTS:
@@ -483,19 +480,19 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE,      &
 !     dx,dy,dz   - mesh spacing in each direction
 !     Nx,Ny,Nz   - active mesh size in each direction
 !     NG*l/NG*r  - left/right ghost cells in each direction
-!     *face      - flag denoting whether the {x,y,z}*{l,r} subdomain 
-!                  face lies on the overall domain exterior  
+!     *face      - flag denoting whether the {x,y,z}*{l,r} subdomain
+!                  face lies on the overall domain exterior
 !                     0->interior, 1->exterior
 !
-!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in 
+!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
 !     the x-direction, others are similar.
 !
-!  OUTPUT ARGUMENTS: 
-!     rhs        - diffusive nonlinear rhs for the radiation 
+!  OUTPUT ARGUMENTS:
+!     rhs        - diffusive nonlinear rhs for the radiation
 !                  energy equation (in internal Enzo units)
 !     ier        - success/failure output flag (0->failure, 1->success)
 !
-!  EXTERNALS: 
+!  EXTERNALS:
 !
 !  LOCALS:
 !
@@ -505,18 +502,18 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE,      &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in)  :: LimType
-  INTG_PREC, intent(in)  :: Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in)  :: Ny, NGyl, NGyr, ylface, yrface
-  INTG_PREC, intent(in)  :: Model
+  INTG_PREC, intent(in) :: LimType
+  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xlface, xrface
+  INTG_PREC, intent(in) :: Ny, NGyl, NGyr, ylface, yrface
+  INTG_PREC, intent(in) :: Model
   INTG_PREC, intent(out) :: ier
-  P_PREC, intent(in)  :: a
+  P_PREC, intent(in) :: a
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
   R_PREC, intent(in) :: dx, dy
-  R_PREC, intent(in), target, dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr) :: &
-       EgCur, EgOld, Temp
-  R_PREC, intent(in), dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr) :: kappaE
-  R_PREC, intent(out) :: rhs(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr)
+  R_PREC, intent(in), target, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr) :: &
+    EgCur, EgOld, Temp
+  R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr) :: kappaE
+  R_PREC, intent(out) :: rhs(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr)
 
   !--------------
   ! locals
@@ -540,199 +537,196 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE,      &
   Rmin = 1.e-20_RKIND
 
   ! compute radiation energy gradient over domain
-  do j=1,Ny,1
-     do i=1,Nx,1
+  do j = 1, Ny, 1
+    do i = 1, Nx, 1
 
-        !--------------
-        ! x-directional limiter, lower face
-        !    radiation energy gradient on face
-        AGradEg = abs(EgOld(i,j) - EgOld(i-1,j))*dxi
+      !--------------
+      ! x-directional limiter, lower face
+      !    radiation energy gradient on face
+      AGradEg = abs(EgOld(i, j) - EgOld(i - 1, j))*dxi
 
-        !    face-centered radiation energy value
-        Egf = (EgOld(i,j) + EgOld(i-1,j))/2._RKIND
+      !    face-centered radiation energy value
+      Egf = (EgOld(i, j) + EgOld(i - 1, j))/2._RKIND
 
-        !    absorption, scattering, total extinction coeffs on face
-        sigT = (kappaE(i,j)+kappaE(i-1,j))/2._RKIND
+      !    absorption, scattering, total extinction coeffs on face
+      sigT = (kappaE(i, j) + kappaE(i - 1, j))/2._RKIND
 
-        !    compute R for limiter based on LimType
-        if ((LimType == 4) .or. (LimType == 2)) then
-           R = AGradEg/Egf
-           R = max(R,Rmin)
-        else                          ! all others
-           !    scaling coefficient ('effective albedo' -- LP)
-           Tf = (Temp(i,j)+Temp(i-1,j))/2._RKIND
-           omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+      !    compute R for limiter based on LimType
+      if ((LimType == 4) .or. (LimType == 2)) then
+        R = AGradEg/Egf
+        R = max(R, Rmin)
+      else                          ! all others
+        !    scaling coefficient ('effective albedo' -- LP)
+        Tf = (Temp(i, j) + Temp(i - 1, j))/2._RKIND
+        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-           !    face-centered R value
-           R = AGradEg/Egf/omega
-           R = max(R,Rmin)  ! force away from 0 to avoid NaN
-        endif
+        !    face-centered R value
+        R = AGradEg/Egf/omega
+        R = max(R, Rmin)  ! force away from 0 to avoid NaN
+      end if
 
-        !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-           Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-        else if (LimType == 2) then  ! Larsen n=2 lim.
-           Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-        else if (LimType == 3) then  ! no limiter
-           Dlim = c/sigT/3._RKIND
-        else if (LimType == 4) then  ! Zeus limiter
-           Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
-           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-        endif
-        DEgL(1) = Dlim
+      !    compute limiter
+      if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+        Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      else if (LimType == 2) then  ! Larsen n=2 lim.
+        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+      else if (LimType == 3) then  ! no limiter
+        Dlim = c/sigT/3._RKIND
+      else if (LimType == 4) then  ! Zeus limiter
+        Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      else                         ! standard Levermore-Pomraning (LP, 1981)
+        Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+      end if
+      DEgL(1) = Dlim
 
-        !--------------
-        ! x-directional limiter, upper face
-        !    radiation energy gradient on face
-        AGradEg = abs(EgOld(i+1,j) - EgOld(i,j))*dxi
-        
-        !    face-centered radiation energy value
-        Egf = (EgOld(i,j) + EgOld(i+1,j))/2._RKIND
-        
-        !    absorption, scattering, total extinction coeffs on face
-        sigT = (kappaE(i,j)+kappaE(i+1,j))/2._RKIND
+      !--------------
+      ! x-directional limiter, upper face
+      !    radiation energy gradient on face
+      AGradEg = abs(EgOld(i + 1, j) - EgOld(i, j))*dxi
 
-        !    compute R for limiter based on LimType
-        if ((LimType == 4) .or. (LimType == 2)) then
-           R = AGradEg/Egf
-           R = max(R,Rmin)
-        else                          ! all others
-           !    scaling coefficient ('effective albedo' -- LP)
-           Tf = (Temp(i,j)+Temp(i+1,j))/2._RKIND
-           omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-           
-           !    face-centered R value
-           R = AGradEg/Egf/omega
-           R = max(R,Rmin)  ! force away from 0 to avoid NaN
-        endif
+      !    face-centered radiation energy value
+      Egf = (EgOld(i, j) + EgOld(i + 1, j))/2._RKIND
 
-        !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-           Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-        else if (LimType == 2) then  ! Larsen n=2 lim.
-           Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-        else if (LimType == 3) then  ! no limiter
-           Dlim = c/sigT/3._RKIND
-        else if (LimType == 4) then  ! Zeus limiter
-           Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
-           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-        endif
-        DEgR(1) = Dlim
-           
-        ! correct diffusion coefficient for Marshak boundaries
-        if ((Model>=20) .and. (Model<30) .and. (i==Nx) .and. (xrface==1)) then
-           DEgR(1) = 2._RKIND*DEgR(1) / (1._RKIND + 4._RKIND/3._RKIND*dxi/sigT)
-        endif
+      !    absorption, scattering, total extinction coeffs on face
+      sigT = (kappaE(i, j) + kappaE(i + 1, j))/2._RKIND
 
-        !--------------
-        ! y-directional limiter, lower face
-        !    radiation energy gradient on face
-        AGradEg = abs(EgOld(i,j) - EgOld(i,j-1))*dyi
+      !    compute R for limiter based on LimType
+      if ((LimType == 4) .or. (LimType == 2)) then
+        R = AGradEg/Egf
+        R = max(R, Rmin)
+      else                          ! all others
+        !    scaling coefficient ('effective albedo' -- LP)
+        Tf = (Temp(i, j) + Temp(i + 1, j))/2._RKIND
+        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-        !    face-centered radiation energy value
-        Egf = (EgOld(i,j) + EgOld(i,j-1))/2._RKIND
+        !    face-centered R value
+        R = AGradEg/Egf/omega
+        R = max(R, Rmin)  ! force away from 0 to avoid NaN
+      end if
 
-        !    absorption, scattering, total extinction coeffs on face
-        sigT = (kappaE(i,j)+kappaE(i,j-1))/2._RKIND
+      !    compute limiter
+      if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+        Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      else if (LimType == 2) then  ! Larsen n=2 lim.
+        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+      else if (LimType == 3) then  ! no limiter
+        Dlim = c/sigT/3._RKIND
+      else if (LimType == 4) then  ! Zeus limiter
+        Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      else                         ! standard Levermore-Pomraning (LP, 1981)
+        Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+      end if
+      DEgR(1) = Dlim
 
-        !    compute R for limiter based on LimType
-        if ((LimType == 4) .or. (LimType == 2)) then
-           R = AGradEg/Egf
-           R = max(R,Rmin)
-        else                          ! all others
-           !    scaling coefficient ('effective albedo' -- LP)
-           Tf = (Temp(i,j)+Temp(i,j-1))/2._RKIND
-           omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-           
-           !    face-centered R value
-           R = AGradEg/Egf/omega
-           R = max(R,Rmin)  ! force away from 0 to avoid NaN
-        endif
+      ! correct diffusion coefficient for Marshak boundaries
+      if ((Model >= 20) .and. (Model < 30) .and. (i == Nx) .and. (xrface == 1)) then
+        DEgR(1) = 2._RKIND*DEgR(1)/(1._RKIND + 4._RKIND/3._RKIND*dxi/sigT)
+      end if
 
-        !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-           Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-        else if (LimType == 2) then  ! Larsen n=2 lim.
-           Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-        else if (LimType == 3) then  ! no limiter
-           Dlim = c/sigT/3._RKIND
-        else if (LimType == 4) then  ! Zeus limiter
-           Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
-           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-        endif
-        DEgL(2) = Dlim
+      !--------------
+      ! y-directional limiter, lower face
+      !    radiation energy gradient on face
+      AGradEg = abs(EgOld(i, j) - EgOld(i, j - 1))*dyi
 
-        !--------------
-        ! y-directional limiter, upper face
-        !    radiation energy gradient on face
-        AGradEg = abs(EgOld(i,j+1) - EgOld(i,j))*dyi
+      !    face-centered radiation energy value
+      Egf = (EgOld(i, j) + EgOld(i, j - 1))/2._RKIND
 
-        !    face-centered radiation energy value
-        Egf = (EgOld(i,j) + EgOld(i,j+1))/2._RKIND
+      !    absorption, scattering, total extinction coeffs on face
+      sigT = (kappaE(i, j) + kappaE(i, j - 1))/2._RKIND
 
-        !    absorption, scattering, total extinction coeffs on face
-        sigT = (kappaE(i,j)+kappaE(i,j+1))/2._RKIND
+      !    compute R for limiter based on LimType
+      if ((LimType == 4) .or. (LimType == 2)) then
+        R = AGradEg/Egf
+        R = max(R, Rmin)
+      else                          ! all others
+        !    scaling coefficient ('effective albedo' -- LP)
+        Tf = (Temp(i, j) + Temp(i, j - 1))/2._RKIND
+        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-        !    compute R for limiter based on LimType
-        if ((LimType == 4) .or. (LimType == 2)) then
-           R = AGradEg/Egf
-           R = max(R,Rmin)
-        else                          ! all others
-           !    scaling coefficient ('effective albedo' -- LP)
-           Tf = (Temp(i,j)+Temp(i,j+1))/2._RKIND
-           omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-           
-           !    face-centered R value
-           R = AGradEg/Egf/omega
-           R = max(R,Rmin)  ! force away from 0 to avoid NaN
-        endif
+        !    face-centered R value
+        R = AGradEg/Egf/omega
+        R = max(R, Rmin)  ! force away from 0 to avoid NaN
+      end if
 
-        !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-           Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-        else if (LimType == 2) then  ! Larsen n=2 lim.
-           Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-        else if (LimType == 3) then  ! no limiter
-           Dlim = c/sigT/3._RKIND
-        else if (LimType == 4) then  ! Zeus limiter
-           Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
-           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-        endif
-        DEgR(2) = Dlim
-        
-        ! correct diffusion coefficient for Marshak boundaries
-        if ((Model>=20) .and. (Model<30) .and. (j==Ny) .and. (yrface==1)) then
-           DEgR(2) = 2._RKIND*DEgR(2) / (1._RKIND + 4._RKIND/3._RKIND*dyi/sigT)
-        endif
+      !    compute limiter
+      if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+        Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      else if (LimType == 2) then  ! Larsen n=2 lim.
+        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+      else if (LimType == 3) then  ! no limiter
+        Dlim = c/sigT/3._RKIND
+      else if (LimType == 4) then  ! Zeus limiter
+        Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      else                         ! standard Levermore-Pomraning (LP, 1981)
+        Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+      end if
+      DEgL(2) = Dlim
 
-        !--------------
-        ! compute gradients of current Eg
-        GradEgL(1) = (EgCur(i,j) - EgCur(i-1,j))*dxi
-        GradEgR(1) = (EgCur(i+1,j) - EgCur(i,j))*dxi
-        GradEgL(2) = (EgCur(i,j) - EgCur(i,j-1))*dyi
-        GradEgR(2) = (EgCur(i,j+1) - EgCur(i,j))*dyi
+      !--------------
+      ! y-directional limiter, upper face
+      !    radiation energy gradient on face
+      AGradEg = abs(EgOld(i, j + 1) - EgOld(i, j))*dyi
 
-        ! put it all together
-        rhs(i,j) = ((DEgR(1)*GradEgR(1) - DEgL(1)*GradEgL(1))*dxi &
-                  + (DEgR(2)*GradEgR(2) - DEgL(2)*GradEgL(2))*dyi)
+      !    face-centered radiation energy value
+      Egf = (EgOld(i, j) + EgOld(i, j + 1))/2._RKIND
 
-     enddo
-  enddo
+      !    absorption, scattering, total extinction coeffs on face
+      sigT = (kappaE(i, j) + kappaE(i, j + 1))/2._RKIND
+
+      !    compute R for limiter based on LimType
+      if ((LimType == 4) .or. (LimType == 2)) then
+        R = AGradEg/Egf
+        R = max(R, Rmin)
+      else                          ! all others
+        !    scaling coefficient ('effective albedo' -- LP)
+        Tf = (Temp(i, j) + Temp(i, j + 1))/2._RKIND
+        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+
+        !    face-centered R value
+        R = AGradEg/Egf/omega
+        R = max(R, Rmin)  ! force away from 0 to avoid NaN
+      end if
+
+      !    compute limiter
+      if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+        Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      else if (LimType == 2) then  ! Larsen n=2 lim.
+        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+      else if (LimType == 3) then  ! no limiter
+        Dlim = c/sigT/3._RKIND
+      else if (LimType == 4) then  ! Zeus limiter
+        Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      else                         ! standard Levermore-Pomraning (LP, 1981)
+        Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+      end if
+      DEgR(2) = Dlim
+
+      ! correct diffusion coefficient for Marshak boundaries
+      if ((Model >= 20) .and. (Model < 30) .and. (j == Ny) .and. (yrface == 1)) then
+        DEgR(2) = 2._RKIND*DEgR(2)/(1._RKIND + 4._RKIND/3._RKIND*dyi/sigT)
+      end if
+
+      !--------------
+      ! compute gradients of current Eg
+      GradEgL(1) = (EgCur(i, j) - EgCur(i - 1, j))*dxi
+      GradEgR(1) = (EgCur(i + 1, j) - EgCur(i, j))*dxi
+      GradEgL(2) = (EgCur(i, j) - EgCur(i, j - 1))*dyi
+      GradEgR(2) = (EgCur(i, j + 1) - EgCur(i, j))*dyi
+
+      ! put it all together
+      rhs(i, j) = ((DEgR(1)*GradEgR(1) - DEgL(1)*GradEgL(1))*dxi &
+                   + (DEgR(2)*GradEgR(2) - DEgL(2)*GradEgL(2))*dyi)
+
+    end do
+  end do
 
   return
 end subroutine gFLDProblem_DiffRHS_2D
 !=======================================================================
 
-
-
-
 subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
-     LimType, a, aUnits, LenUnits, EgUnits, dx, Nx, NGxl, NGxr,    &
-     xlface, xrface, Model, ier)
+                                  LimType, a, aUnits, LenUnits, EgUnits, dx, Nx, NGxl, NGxr, &
+                                  xlface, xrface, Model, ier)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       September, 2006
@@ -742,19 +736,19 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
 !              routine
 !  modified3:  December 21, 2007, by John Hayes; corrected formula for Marshak BC
 !
-!  PURPOSE: Computes the spatially-diffusive component of the 
+!  PURPOSE: Computes the spatially-diffusive component of the
 !           nonlinear rhs for the Gray FLD problem,
 !              -1/a^2*Div(D(Eg)*Grad(Eg))
-!           where D(Eg) is a nonlinear flux-limiter depending on Eg.  
+!           where D(Eg) is a nonlinear flux-limiter depending on Eg.
 !           We define the values
 !              R_i = |Grad(Eg)_i|/sigT/omega/Eg,
 !              omega = B/E
 !              sigT = total extinction coefficient.
-!           The '_i' subscript implies the gradient in the ith 
-!           direction; these quantities are all required at cell faces, 
+!           The '_i' subscript implies the gradient in the ith
+!           direction; these quantities are all required at cell faces,
 !           as that is the location of the divergence calculations.
-!           With these components, we allow any of the following three 
-!           forms of the limiter, 
+!           With these components, we allow any of the following three
+!           forms of the limiter,
 !             [Levermore-Pomraning, 1981],
 !                 D_i(Eg) = c/sigT/R_i/omega*[coth(R_i)-1/R_i],
 !             [rational approx. to above, Levermore-Pomraning, 1981],
@@ -765,20 +759,20 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
 !                 D_i(Eg) = 2/pi*c/sigT/R_i*atan(R_i*pi/6),
 !                 R_i = |Grad(Eg)_i|/sigT/Eg,
 !           Each of the above three forms has relative merits:
-!             - The original LP formulation has been well-tested in 
+!             - The original LP formulation has been well-tested in
 !               the community; however it involves subtracting two
-!               large numbers when R is close to 0, allowing for 
-!               possibly large roundoff errors.  Additionally, the 
-!               coth = sinh/cosh function may be costly to perform 
+!               large numbers when R is close to 0, allowing for
+!               possibly large roundoff errors.  Additionally, the
+!               coth = sinh/cosh function may be costly to perform
 !               repeatedly.
-!             - The rational approximation alleviates the cost of 
-!               intrinsic functions and catastrophic floating-point 
-!               cancellation errors, but introduces a 7.2% error 
+!             - The rational approximation alleviates the cost of
+!               intrinsic functions and catastrophic floating-point
+!               cancellation errors, but introduces a 7.2% error
 !               away from the original limiter.
-!             - The new approximation also alleviates any catastrophic 
-!               floating-point cancellation errors, and introduces 
-!               only a 4.8% error away from the original limiter; 
-!               however it still involves the use of possibly-expensive 
+!             - The new approximation also alleviates any catastrophic
+!               floating-point cancellation errors, and introduces
+!               only a 4.8% error away from the original limiter;
+!               however it still involves the use of possibly-expensive
 !               intrinsic functions.
 !
 !  INPUTS:
@@ -797,19 +791,19 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
 !     dx,dy,dz   - mesh spacing in each direction
 !     Nx,Ny,Nz   - active mesh size in each direction
 !     NG*l/NG*r  - left/right ghost cells in each direction
-!     *face      - flag denoting whether the {x,y,z}*{l,r} subdomain 
-!                  face lies on the overall domain exterior  
+!     *face      - flag denoting whether the {x,y,z}*{l,r} subdomain
+!                  face lies on the overall domain exterior
 !                     0->interior, 1->exterior
 !
-!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in 
+!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
 !     the x-direction, others are similar.
 !
-!  OUTPUT ARGUMENTS: 
-!     rhs        - diffusive nonlinear rhs for the radiation 
+!  OUTPUT ARGUMENTS:
+!     rhs        - diffusive nonlinear rhs for the radiation
 !                  energy equation (in internal Enzo units)
 !     ier        - success/failure output flag (0->failure, 1->success)
 !
-!  EXTERNALS: 
+!  EXTERNALS:
 !
 !  LOCALS:
 !
@@ -819,20 +813,20 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in)  :: LimType
-  INTG_PREC, intent(in)  :: Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in)  :: Model
+  INTG_PREC, intent(in) :: LimType
+  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xlface, xrface
+  INTG_PREC, intent(in) :: Model
   INTG_PREC, intent(out) :: ier
-  P_PREC, intent(in)  :: a
+  P_PREC, intent(in) :: a
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
   R_PREC, intent(in) :: dx
-  R_PREC, intent(in), target, dimension(1-NGxl:Nx+NGxr) :: EgCur, EgOld, Temp
-  R_PREC, intent(in), dimension(1-NGxl:Nx+NGxr) :: kappaE
-  R_PREC, intent(out) :: rhs(1-NGxl:Nx+NGxr)
+  R_PREC, intent(in), target, dimension(1 - NGxl:Nx + NGxr) :: EgCur, EgOld, Temp
+  R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr) :: kappaE
+  R_PREC, intent(out) :: rhs(1 - NGxl:Nx + NGxr)
 
   !--------------
   ! locals
-  INTG_PREC  :: i
+  INTG_PREC :: i
   R_PREC :: c, pi, dxi, Dlim
   R_PREC :: Egf, omega, R, sigT, AGradEg, StBz, Tf
   R_PREC :: GradEgL, GradEgR, DEgL, DEgR, Rmin
@@ -851,100 +845,100 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
   Rmin = 1.0e-20_RKIND
 
   ! compute radiation energy gradient over domain
-  do i=1,Nx,1
+  do i = 1, Nx, 1
 
-     !--------------
-     ! x-directional limiter, lower face
-     !    radiation energy gradient on face
-     AGradEg = abs(EgOld(i) - EgOld(i-1))*dxi
+    !--------------
+    ! x-directional limiter, lower face
+    !    radiation energy gradient on face
+    AGradEg = abs(EgOld(i) - EgOld(i - 1))*dxi
 
-     !    face-centered radiation energy value
-     Egf = (EgOld(i) + EgOld(i-1))/2._RKIND
+    !    face-centered radiation energy value
+    Egf = (EgOld(i) + EgOld(i - 1))/2._RKIND
 
-     !    absorption, scattering, total extinction coeffs on face
-     sigT = (kappaE(i)+kappaE(i-1))/2._RKIND
+    !    absorption, scattering, total extinction coeffs on face
+    sigT = (kappaE(i) + kappaE(i - 1))/2._RKIND
 
-     !    compute R for limiter based on LimType
-     if ((LimType == 4) .or. (LimType == 2)) then
-        R = AGradEg/Egf
-        R = max(R,Rmin)
-     else                       ! all others
-        !    scaling coefficient ('effective albedo' -- LP)
-        Tf = (Temp(i)+Temp(i-1))/2._RKIND
-        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-        
-        !    face-centered R value
-        R = AGradEg/Egf/omega
-        R = max(R,Rmin)  ! force away from 0 to avoid NaN
-     endif
+    !    compute R for limiter based on LimType
+    if ((LimType == 4) .or. (LimType == 2)) then
+      R = AGradEg/Egf
+      R = max(R, Rmin)
+    else                       ! all others
+      !    scaling coefficient ('effective albedo' -- LP)
+      Tf = (Temp(i) + Temp(i - 1))/2._RKIND
+      omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-     !    compute limiter
-     if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-        Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-     else if (LimType == 2) then  ! Larsen n=2 lim.
-        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-     else if (LimType == 3) then  ! no limiter
-        Dlim = c/sigT/3._RKIND
-     else if (LimType == 4) then  ! Zeus limiter
-        Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-     else                         ! standard Levermore-Pomraning (LP, 1981)
-        Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-     endif
-     DEgL = Dlim
+      !    face-centered R value
+      R = AGradEg/Egf/omega
+      R = max(R, Rmin)  ! force away from 0 to avoid NaN
+    end if
 
-     !--------------
-     ! x-directional limiter, upper face
-     !    radiation energy gradient on face
-     AGradEg = abs(EgOld(i+1) - EgOld(i))*dxi
+    !    compute limiter
+    if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+      Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+    else if (LimType == 2) then  ! Larsen n=2 lim.
+      Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+    else if (LimType == 3) then  ! no limiter
+      Dlim = c/sigT/3._RKIND
+    else if (LimType == 4) then  ! Zeus limiter
+      Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+    else                         ! standard Levermore-Pomraning (LP, 1981)
+      Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+    end if
+    DEgL = Dlim
 
-     !    face-centered radiation energy value
-     Egf = (EgOld(i) + EgOld(i+1))/2._RKIND
+    !--------------
+    ! x-directional limiter, upper face
+    !    radiation energy gradient on face
+    AGradEg = abs(EgOld(i + 1) - EgOld(i))*dxi
 
-     !    absorption, scattering, total extinction coeffs on face
-     sigT = (kappaE(i)+kappaE(i+1))/2._RKIND
+    !    face-centered radiation energy value
+    Egf = (EgOld(i) + EgOld(i + 1))/2._RKIND
 
-     !    compute R for limiter based on LimType
-     if ((LimType == 4) .or. (LimType == 2)) then
-        R = AGradEg/Egf
-        R = max(R,Rmin)
-     else                       ! all others
-        !    scaling coefficient ('effective albedo' -- LP)
-        Tf = (Temp(i)+Temp(i+1))/2._RKIND
-        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
-        
-        !    face-centered R value
-        R = AGradEg/Egf/omega
-        R = max(R,Rmin)  ! force away from 0 to avoid NaN
-     endif
+    !    absorption, scattering, total extinction coeffs on face
+    sigT = (kappaE(i) + kappaE(i + 1))/2._RKIND
 
-     !    compute limiter
-     if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-        Dlim = c/omega*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-     else if (LimType == 2) then  ! Larsen n=2 lim.
-        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
-     else if (LimType == 3) then  ! no limiter
-        Dlim = c/sigT/3._RKIND
-     else if (LimType == 4) then  ! Zeus limiter
-        Dlim = c*(2._RKIND*sigT+R)/(6._RKIND*sigT*sigT+3._RKIND*sigT*R+R*R)
-     else                         ! standard Levermore-Pomraning (LP, 1981)
-        Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT)-sigT/R)/R
-     endif
-     DEgR = Dlim
-        
-     ! correct diffusion coefficient for Marshak boundaries
-     if ((Model<=20) .and. (Model<30) .and. (i==Nx) .and. (xrface==1)) then
-        DEgR = 2._RKIND*DEgR / (1._RKIND + 4._RKIND/3._RKIND*dxi/sigT)
-     endif
+    !    compute R for limiter based on LimType
+    if ((LimType == 4) .or. (LimType == 2)) then
+      R = AGradEg/Egf
+      R = max(R, Rmin)
+    else                       ! all others
+      !    scaling coefficient ('effective albedo' -- LP)
+      Tf = (Temp(i) + Temp(i + 1))/2._RKIND
+      omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
-     !--------------
-     ! compute gradients of current Eg
-     GradEgL = (EgCur(i) - EgCur(i-1))*dxi
-     GradEgR = (EgCur(i+1) - EgCur(i))*dxi
+      !    face-centered R value
+      R = AGradEg/Egf/omega
+      R = max(R, Rmin)  ! force away from 0 to avoid NaN
+    end if
 
-     ! put it all together
-     rhs(i) = (DEgR*GradEgR - DEgL*GradEgL)*dxi
+    !    compute limiter
+    if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
+      Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+    else if (LimType == 2) then  ! Larsen n=2 lim.
+      Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+    else if (LimType == 3) then  ! no limiter
+      Dlim = c/sigT/3._RKIND
+    else if (LimType == 4) then  ! Zeus limiter
+      Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+    else                         ! standard Levermore-Pomraning (LP, 1981)
+      Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
+    end if
+    DEgR = Dlim
 
-  enddo
+    ! correct diffusion coefficient for Marshak boundaries
+    if ((Model <= 20) .and. (Model < 30) .and. (i == Nx) .and. (xrface == 1)) then
+      DEgR = 2._RKIND*DEgR/(1._RKIND + 4._RKIND/3._RKIND*dxi/sigT)
+    end if
+
+    !--------------
+    ! compute gradients of current Eg
+    GradEgL = (EgCur(i) - EgCur(i - 1))*dxi
+    GradEgR = (EgCur(i + 1) - EgCur(i))*dxi
+
+    ! put it all together
+    rhs(i) = (DEgR*GradEgR - DEgL*GradEgL)*dxi
+
+  end do
 
   return
 end subroutine gFLDProblem_DiffRHS_1D

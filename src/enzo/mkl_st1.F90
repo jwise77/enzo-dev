@@ -1,7 +1,6 @@
 #include "error.def"
 #include "fortran.def"
 
-
 ! Complex to CMPLX_PREC
 
 ! isign = 0   initialize coeffts
@@ -17,44 +16,43 @@
 ! n     INTG_PREC must be power of 2
 ! wsave CMPLX_PREC / double CMPLX_PREC  array((3*n)/2)
 
-
 #ifdef MKL
 
 #ifdef CONFIG_BFLOAT_4
 
       subroutine mkl_st1(x, n1, idir)
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      INTG_PREC :: n1, idir
-      CMPLX_PREC :: x(n1)
+        INTG_PREC :: n1, idir
+        CMPLX_PREC :: x(n1)
 
-      integer*8 :: power_of_2
+        integer*8 :: power_of_2
 
-      REAL*4 :: factor
-      REAL*4 :: scale
-      complex*8, allocatable :: wsave(:)
+        real*4 :: factor
+        real*4 :: scale
+        complex*8, allocatable :: wsave(:)
 
-      integer*4 :: isign, n
+        integer*4 :: isign, n
 
-      if( power_of_2(n1) .ne. 0 ) then
-        write(0,'("Non-power-of-2 in mkl_st1 call")')
-        stop 'BAD_FFT'
-      end if
+        if (power_of_2(n1) .ne. 0) then
+          write (0, '("Non-power-of-2 in mkl_st1 call")')
+          stop 'BAD_FFT'
+        end if
 
-      n = n1
+        n = n1
 
-      allocate( wsave(3*n/2) ) 
-      
-      isign = 0
-      call cfft1d( x, n, isign, wsave )
-      isign = idir
-      call cfft1d( x, n, isign, wsave )
+        allocate (wsave(3*n/2))
 
-      deallocate( wsave )
+        isign = 0
+        call cfft1d(x, n, isign, wsave)
+        isign = idir
+        call cfft1d(x, n, isign, wsave)
 
-      return
+        deallocate (wsave)
+
+        return
       end
 
 #endif
@@ -63,37 +61,37 @@
 
       subroutine mkl_st1(x, n1, idir)
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      INTG_PREC :: n1, idir
-      CMPLX_PREC :: x(n1)
+        INTG_PREC :: n1, idir
+        CMPLX_PREC :: x(n1)
 
-      integer*8 :: power_of_2
+        integer*8 :: power_of_2
 
-      REAL*8 :: factor
-      REAL*8 :: scale
-      complex*16, allocatable :: wsave(:)
+        real*8 :: factor
+        real*8 :: scale
+        complex*16, allocatable :: wsave(:)
 
-      integer*4 :: isign, n
+        integer*4 :: isign, n
 
-      if( power_of_2(n1) .ne. 0 ) then
-        write(0,'("Non-power-of-2 in mkl_st1 call")')
-        stop 'BAD_FFT'
-      end if
+        if (power_of_2(n1) .ne. 0) then
+          write (0, '("Non-power-of-2 in mkl_st1 call")')
+          stop 'BAD_FFT'
+        end if
 
-      n = n1
+        n = n1
 
-      allocate( wsave(3*n/2) ) 
-      
-      isign = 0
-      call zfft1d( x, n, isign, wsave )
-      isign = idir
-      call zfft1d( x, n, isign, wsave )
+        allocate (wsave(3*n/2))
 
-      deallocate( wsave )
+        isign = 0
+        call zfft1d(x, n, isign, wsave)
+        isign = idir
+        call zfft1d(x, n, isign, wsave)
 
-      return
+        deallocate (wsave)
+
+        return
       end
 
 #endif
@@ -102,16 +100,16 @@
 
       subroutine mkl_st1(x, n1, idir)
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      INTG_PREC :: n1, idir
-      CMPLX_PREC :: x(n1)
+        INTG_PREC :: n1, idir
+        CMPLX_PREC :: x(n1)
 
-      write(0,'("MKL stride 1 FFT error")')
-      ERROR_MESSAGE
+        write (0, '("MKL stride 1 FFT error")')
+        ERROR_MESSAGE
 
-      return
+        return
       end
 
 #endif

@@ -20,15 +20,15 @@ c     PRINT ERROR MESSAGE AND EXIT PROGRAM
 c=======================================================================
 
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      CHARACTER sourcefile*(*)
-      INTG_PREC linenumber
+        CHARACTER sourcefile*(*)
+        INTG_PREC linenumber
 
-      CALL fc_error (sourcefile // char(0), linenumber)
+        CALL fc_error (sourcefile // char(0), linenumber)
 
-      return
+        return
       end
 
 c=======================================================================
@@ -40,12 +40,12 @@ c     PRINT WARNING MESSAGE AND CONTINUE
 c=======================================================================
 
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      CHARACTER sourcefile*(*)
-      INTG_PREC linenumber
+        CHARACTER sourcefile*(*)
+        INTG_PREC linenumber
 
-      CALL fc_warning (sourcefile // char(0), linenumber)
-      return
+        CALL fc_warning (sourcefile // char(0), linenumber)
+        return
       end

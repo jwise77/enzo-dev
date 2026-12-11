@@ -10,19 +10,19 @@
 ! in the accompanying LICENSE file.
 !
 !=======================================================================
-subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI,   &
-     n_HeII, Temp, a, Model, IsE, IsEsHI, IsEsHInu, IsEsHeI, IsEsHeInu,  &
-     IsEsHeII, IsEsHeIInu, PmC0, PmC1, PmC2, PmC3, PmC4, EmC0, EmC1,     &
-     EmC2, EmC3, EmC4, aUnits, DenUnits, LenUnits, TimeUnits, NiUnits,   &
-     Nchem, Nx, Ny, Nz, NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, x0L, x0R,    &
-     x1L, x1R, x2L, x2R, ier)
+subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI, &
+                               n_HeII, Temp, a, Model, IsE, IsEsHI, IsEsHInu, IsEsHeI, IsEsHeInu, &
+                               IsEsHeII, IsEsHeIInu, PmC0, PmC1, PmC2, PmC3, PmC4, EmC0, EmC1, &
+                               EmC2, EmC3, EmC4, aUnits, DenUnits, LenUnits, TimeUnits, NiUnits, &
+                               Nchem, Nx, Ny, Nz, NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, x0L, x0R, &
+                               x1L, x1R, x2L, x2R, ier)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       September, 2006
 !  modified1:  June 25, 2007, by John Hayes; changed CASE logic to IF logic
 !              to more conveniently accomodate Marshak model cases.
 !
-!  PURPOSE: Computes the local photoionization coefficients over the 
+!  PURPOSE: Computes the local photoionization coefficients over the
 !           domain.
 !
 !  INPUTS:
@@ -49,15 +49,15 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI,   &
 !     NG*l/NG*r  - left/right ghost cells in each direction
 !     x*L/x*R    - left/right subdomain boundaries (comoving, no ghosts)
 !
-!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in 
+!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
 !     the x-direction, others are similar.
 !
-!  OUTPUT ARGUMENTS: 
+!  OUTPUT ARGUMENTS:
 !     kappaP     - Opacity coefficient (Planck mean)
 !     kappaE     - Opacity coefficient (Energy mean)
 !     ier        - success/failure flag (0->failure, 1->success)
 !
-!  EXTERNALS: 
+!  EXTERNALS:
 !
 !  LOCALS:
 !
@@ -72,16 +72,16 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI,   &
   INTG_PREC, intent(in) :: Ny, NGyl, NGyr
   INTG_PREC, intent(in) :: Nz, NGzl, NGzr
   P_PREC, intent(in) :: a
-  R_PREC,    intent(in) :: time, IsE, IsEsHI, IsEsHInu, IsEsHeI
-  R_PREC,    intent(in) :: IsEsHeInu, IsEsHeII, IsEsHeIInu
-  R_PREC,    intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
-  R_PREC,    intent(in) :: PmC0, PmC1, PmC2, PmC3, PmC4
-  R_PREC,    intent(in) :: EmC0, EmC1, EmC2, EmC3, EmC4
-  R_PREC,    intent(in) :: aUnits, DenUnits, LenUnits, TimeUnits, NiUnits
-  R_PREC, dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr), intent(in) &
-       :: rho, n_HI, n_HeI, n_HeII, Temp
-  R_PREC, dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr), intent(out) &
-       :: kappaP, kappaE
+  R_PREC, intent(in) :: time, IsE, IsEsHI, IsEsHInu, IsEsHeI
+  R_PREC, intent(in) :: IsEsHeInu, IsEsHeII, IsEsHeIInu
+  R_PREC, intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
+  R_PREC, intent(in) :: PmC0, PmC1, PmC2, PmC3, PmC4
+  R_PREC, intent(in) :: EmC0, EmC1, EmC2, EmC3, EmC4
+  R_PREC, intent(in) :: aUnits, DenUnits, LenUnits, TimeUnits, NiUnits
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) &
+    :: rho, n_HI, n_HeI, n_HeII, Temp
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(out) &
+    :: kappaP, kappaE
   INTG_PREC, intent(out) :: ier
 
   !--------------
@@ -102,78 +102,78 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI,   &
   ! set shortcut values
   mp = mass_h                    ! mass of a proton [g]
 
-  ! compute opacity shortcuts, incorporate scaling 
+  ! compute opacity shortcuts, incorporate scaling
   ! coefficient for density to convert from comoving to proper
   !    divide by mp since need NUMBER density
-  HIconst   = IsEsHI/IsE*NiUnits
-  HeIconst  = IsEsHeI/IsE*NiUnits/4._RKIND
+  HIconst = IsEsHI/IsE*NiUnits
+  HeIconst = IsEsHeI/IsE*NiUnits/4._RKIND
   HeIIconst = IsEsHeII/IsE*NiUnits/4._RKIND
 
-  ! compute opacity over domain depending on number of chemical species 
+  ! compute opacity over domain depending on number of chemical species
 
   !   decoupled ODE test
   if (Model == 0) then
-     do k=1-NGzl,Nz+NGzr,1
-        do j=1-NGyl,Ny+NGyr,1
-           do i=1-NGxl,Nx+NGxr,1
-              kappaE(i,j,k) = 0._RKIND
-           enddo
-        enddo
-     enddo
+    do k = 1 - NGzl, Nz + NGzr, 1
+      do j = 1 - NGyl, Ny + NGyr, 1
+        do i = 1 - NGxl, Nx + NGxr, 1
+          kappaE(i, j, k) = 0._RKIND
+        end do
+      end do
+    end do
 
-  !   coupled ODE test
+    !   coupled ODE test
   else if (Model == 3) then
-     do k=1-NGzl,Nz+NGzr,1
-        do j=1-NGyl,Ny+NGyr,1
-           do i=1-NGxl,Nx+NGxr,1
-              kappaE(i,j,k) = 0._RKIND
-           enddo
-        enddo
-     enddo
+    do k = 1 - NGzl, Nz + NGzr, 1
+      do j = 1 - NGyl, Ny + NGyr, 1
+        do i = 1 - NGxl, Nx + NGxr, 1
+          kappaE(i, j, k) = 0._RKIND
+        end do
+      end do
+    end do
 
-  !   power-law test case (ZEUS-like opacities)
+    !   power-law test case (ZEUS-like opacities)
   else if ((Model == 10) .or. ((Model >= 20) .and. (Model <= 29))) then
-     do k=1-NGzl,Nz+NGzr,1
-        do j=1-NGyl,Ny+NGyr,1
-           do i=1-NGxl,Nx+NGxr,1
-              rhoval = rho(i,j,k)*DenUnits
-              Tval = Temp(i,j,k)
-              kappaP(i,j,k) = PmC0 * (rhoval/PmC1)**PmC2 * (Tval/PmC3)**PmC4
-              kappaE(i,j,k) = EmC0 * (rhoval/EmC1)**EmC2 * (Tval/EmC3)**EmC4
-           enddo
-        enddo
-     enddo
+    do k = 1 - NGzl, Nz + NGzr, 1
+      do j = 1 - NGyl, Ny + NGyr, 1
+        do i = 1 - NGxl, Nx + NGxr, 1
+          rhoval = rho(i, j, k)*DenUnits
+          Tval = Temp(i, j, k)
+          kappaP(i, j, k) = PmC0*(rhoval/PmC1)**PmC2*(Tval/PmC3)**PmC4
+          kappaE(i, j, k) = EmC0*(rhoval/EmC1)**EmC2*(Tval/EmC3)**EmC4
+        end do
+      end do
+    end do
 
-  !   chemistry-based opacity (default)
+    !   chemistry-based opacity (default)
   else
 
-     ! Hydrogen only
-     if (Nchem == 1) then
-        do k=1-NGzl,Nz+NGzr,1
-           do j=1-NGyl,Ny+NGyr,1
-              do i=1-NGxl,Nx+NGxr,1
-                 kappaE(i,j,k) = n_HI(i,j,k)*HIconst
-              enddo
-           enddo
-        enddo
+    ! Hydrogen only
+    if (Nchem == 1) then
+      do k = 1 - NGzl, Nz + NGzr, 1
+        do j = 1 - NGyl, Ny + NGyr, 1
+          do i = 1 - NGxl, Nx + NGxr, 1
+            kappaE(i, j, k) = n_HI(i, j, k)*HIconst
+          end do
+        end do
+      end do
 
-     ! Hydrogen plus Helium
-     else if (Nchem == 3) then
-        do k=1-NGzl,Nz+NGzr,1
-           do j=1-NGyl,Ny+NGyr,1
-              do i=1-NGxl,Nx+NGxr,1
-                 kappaE(i,j,k) = n_HI(i,j,k)  *HIconst   &
-                               + n_HeI(i,j,k) *HeIconst  &
-                               + n_HeII(i,j,k)*HeIIconst
-              enddo
-           enddo
-        enddo
+      ! Hydrogen plus Helium
+    else if (Nchem == 3) then
+      do k = 1 - NGzl, Nz + NGzr, 1
+        do j = 1 - NGyl, Ny + NGyr, 1
+          do i = 1 - NGxl, Nx + NGxr, 1
+            kappaE(i, j, k) = n_HI(i, j, k)*HIconst &
+                              + n_HeI(i, j, k)*HeIconst &
+                              + n_HeII(i, j, k)*HeIIconst
+          end do
+        end do
+      end do
 
-     else
-        write(0,*) 'gFLDProblem_Opacity ERROR: illegal Nchem =',Nchem, &
-             ', Model =',Model,' requires Nchem = {1, 3}'
-        ier = 0
-     endif
+    else
+      write (0, *) 'gFLDProblem_Opacity ERROR: illegal Nchem =', Nchem, &
+        ', Model =', Model, ' requires Nchem = {1, 3}'
+      ier = 0
+    end if
 
   end if  ! Model
 

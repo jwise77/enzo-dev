@@ -3,8 +3,8 @@
 c=======================================================================
 c//////////////////////  SUBROUTINE NGP_DEPOSIT  \\\\\\\\\\\\\\\\\\\\\\\
 c
-      subroutine ngp_deposit(posx, posy, posz, ndim, npositions, 
-     &                      mass, field, leftedge, 
+      subroutine ngp_deposit(posx, posy, posz, ndim, npositions,
+     &                      mass, field, leftedge,
      &                      dim1, dim2, dim3, cellsize)
 #ifndef CONFIG_PFLOAT_16
 c
@@ -26,32 +26,32 @@ c     npositions - number of particles
 c     posx,y,z   - particle positions
 c     mass       - 1D field (length npositions) of masses
 c
-c  OUTPUT ARGUMENTS: 
+c  OUTPUT ARGUMENTS:
 c     field      - field to be deposited to
 c
-c  EXTERNALS: 
+c  EXTERNALS:
 c
 c  LOCALS:
 c
 c-----------------------------------------------------------------------
 c
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 c
 c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-      INTG_PREC dim1, dim2, dim3, npositions, ndim
-      P_PREC posx(npositions), posy(npositions), posz(npositions),
-     &        leftedge(3)
-      R_PREC    mass(npositions), field(dim1, dim2, dim3), cellsize
+        INTG_PREC dim1, dim2, dim3, npositions, ndim
+        P_PREC posx(npositions), posy(npositions), posz(npositions),
+     &          leftedge(3)
+        R_PREC    mass(npositions), field(dim1, dim2, dim3), cellsize
 c
 c  locals
 c
-      INTG_PREC i1, j1, k1, n
-      R_PREC    xpos, ypos, zpos
-      P_PREC    edge1, edge2, edge3, fact, half
+        INTG_PREC i1, j1, k1, n
+        R_PREC    xpos, ypos, zpos
+        P_PREC    edge1, edge2, edge3, fact, half
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================
@@ -59,17 +59,17 @@ c
 
 !     write(0,*) npositions, leftedge, dim1, dim2, dim3, cellsize
 
-      fact = 1._PKIND/cellsize
-      half = 0.5001_PKIND
-      edge1 = REAL(dim1,PKIND) - half
-      edge2 = REAL(dim2,PKIND) - half
-      edge3 = REAL(dim3,PKIND) - half
+        fact = 1._PKIND/cellsize
+        half = 0.5001_PKIND
+        edge1 = REAL(dim1,PKIND) - half
+        edge2 = REAL(dim2,PKIND) - half
+        edge3 = REAL(dim3,PKIND) - half
 c
 c     1D
 c
-      if (ndim .eq. 1) then
+        if (ndim .eq. 1) then
 c
-         do n=1, npositions
+          do n=1, npositions
 c
 c           Compute the position of the central cell
 c
@@ -78,20 +78,20 @@ c
 c           Convert this into an INTG_PREC index
 c
             i1  = int(xpos,IKIND) + 1
-c     
+c
 c           Add mass to field
-c     
+c
             field(i1, 1, 1) = field(i1,1,1) + mass(n)
 c
-         enddo
+          enddo
 c
-      endif
+        endif
 c
 c     2D
 c
-      if (ndim .eq. 2) then
+        if (ndim .eq. 2) then
 c
-         do n=1, npositions
+          do n=1, npositions
 c
 c           Compute the position of the central cell
 c
@@ -102,20 +102,20 @@ c           Convert this into an INTG_PREC index
 c
             i1  = int(xpos,IKIND) + 1
             j1  = int(ypos,IKIND) + 1
-c     
+c
 c           Add mass to field
-c     
+c
             field(i1, j1, 1) = field(i1,j1,1) + mass(n)
 c
-         enddo
+          enddo
 c
-      endif
+        endif
 c
 c     3D
 c
-      if (ndim .eq. 3) then
+        if (ndim .eq. 3) then
 c
-         do n=1, npositions
+          do n=1, npositions
 c
 c           Compute the position of the central cell
 c
@@ -128,14 +128,14 @@ c
             i1  = int(xpos,IKIND) + 1
             j1  = int(ypos,IKIND) + 1
             k1  = int(zpos,IKIND) + 1
-c     
+c
 c           Add mass to field
-c     
+c
             field(i1, j1, k1) = field(i1,j1,k1) + mass(n)
 c
-         enddo
-      endif
+          enddo
+        endif
 c
-      return
+        return
 #endif
       end

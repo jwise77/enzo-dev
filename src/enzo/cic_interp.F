@@ -2,8 +2,8 @@
 c=======================================================================
 c//////////////////////  SUBROUTINE CIC_INTERP  \\\\\\\\\\\\\\\\\\\\\\\\
 c
-      subroutine cic_interp(posx, posy, posz, ndim, npositions, 
-     &                      sumfield, field, leftedge, 
+      subroutine cic_interp(posx, posy, posz, ndim, npositions,
+     &                      sumfield, field, leftedge,
      &                      dim1, dim2, dim3, cellsize)
 #ifndef CONFIG_PFLOAT_16
 c
@@ -27,51 +27,51 @@ c     npositions - number of particles
 c     posx,y,z   - particle positions
 c     sumfield   - 1D field (length npositions) to interpolate into
 c
-c  OUTPUT ARGUMENTS: 
+c  OUTPUT ARGUMENTS:
 c     sumfield   - 1D field (length npositions) to interpolate into
 c
-c  EXTERNALS: 
+c  EXTERNALS:
 c
 c  LOCALS:
 c
 c-----------------------------------------------------------------------
 c
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 c
 c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-      INTG_PREC dim1, dim2, dim3, npositions, ndim
-      P_PREC posx(npositions), posy(npositions), posz(npositions),
-     &        leftedge(3), cellsize
-      R_PREC    sumfield(npositions), field(dim1, dim2, dim3)
+        INTG_PREC dim1, dim2, dim3, npositions, ndim
+        P_PREC posx(npositions), posy(npositions), posz(npositions),
+     &          leftedge(3), cellsize
+        R_PREC    sumfield(npositions), field(dim1, dim2, dim3)
 c
 c  locals
 c
-      INTG_PREC i1, j1, k1, n
-      R_PREC    xpos, ypos, zpos, dx, dy, dz
-      P_PREC half, edge1, edge2, edge3, fact
+        INTG_PREC i1, j1, k1, n
+        R_PREC    xpos, ypos, zpos, dx, dy, dz
+        P_PREC half, edge1, edge2, edge3, fact
 c
 c  constants (half is slightly more than 1/2 to make sure rounding is
 c             performed in the correct direction)
 c
-      parameter (half = 0.5001_PKIND)
+        parameter (half = 0.5001_PKIND)
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================
 c
-      fact = 1._PKIND/cellsize
-      edge1 = REAL(dim1,PKIND) - half
-      edge2 = REAL(dim2,PKIND) - half
-      edge3 = REAL(dim3,PKIND) - half
+        fact = 1._PKIND/cellsize
+        edge1 = REAL(dim1,PKIND) - half
+        edge2 = REAL(dim2,PKIND) - half
+        edge3 = REAL(dim3,PKIND) - half
 c
 c     1D
 c
-      if (ndim .eq. 1) then
+        if (ndim .eq. 1) then
 c
-         do n=1, npositions
+          do n=1, npositions
 c
 c           Compute the position of the central cell
 c
@@ -91,15 +91,15 @@ c
      &              field(i1  ,1,1)*     dx  +
      &              field(i1+1,1,1)*(1._RKIND-dx)
 c
-         enddo
+          enddo
 c
-      endif
+        endif
 c
 c     2D
 c
-      if (ndim .eq. 2) then
+        if (ndim .eq. 2) then
 c
-         do n=1, npositions
+          do n=1, npositions
 c
 c           Compute the position of the central cell
 c
@@ -124,15 +124,15 @@ c
      &              field(i1  ,j1+1,1)*      dx *(1._RKIND-dy) +
      &              field(i1+1,j1+1,1)*(1._RKIND-dx)*(1._RKIND-dy)
 c
-         enddo
+          enddo
 c
-      endif
+        endif
 c
 c     3D
 c
-      if (ndim .eq. 3) then
+        if (ndim .eq. 3) then
 c
-         do n=1, npositions
+          do n=1, npositions
 c
 c           Compute the position of the central cell
 c
@@ -153,8 +153,8 @@ c
             dz = REAL(k1,RKIND) + 0.5_RKIND - zpos
 c
 c           Interpolate from field into sumfield
-c 
-    
+c
+
             sumfield(n) = sumfield(n) +
      &           field(i1  ,j1  ,k1  )
      &              *      dx *      dy *      dz +
@@ -174,11 +174,11 @@ c
      &              *(1._RKIND-dx)*(1._RKIND-dy)*(1._RKIND-dz)
 c
 
-         enddo
+          enddo
 c
-      endif
+        endif
 c
 
-      return
+        return
 #endif
       end

@@ -9,16 +9,16 @@
 ! in the accompanying LICENSE file.
 !
 !=======================================================================
-subroutine gFLDProblem_GasEnergySource(ecsrc, time, Era, eca, nHIa,     &
-     nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza, a, Model, ProbType, &
-     Nchem, HFrac, aUnits, DenUnits, VelUnits, LenUnits, TimeUnits,     &
-     ErUnits, ecUnits, NiUnits, Nx, Ny, Nz, NGxl, NGxr, NGyl, NGyr,     &
-     NGzl, NGzr, x0L, x0R, x1L, x1R, x2L, x2R, ier)
+subroutine gFLDProblem_GasEnergySource(ecsrc, time, Era, eca, nHIa, &
+                                nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza, a, Model, ProbType, &
+                                    Nchem, HFrac, aUnits, DenUnits, VelUnits, LenUnits, TimeUnits, &
+                                    ErUnits, ecUnits, NiUnits, Nx, Ny, Nz, NGxl, NGxr, NGyl, NGyr, &
+                                       NGzl, NGzr, x0L, x0R, x1L, x1R, x2L, x2R, ier)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       September, 2007
 !
-!  PURPOSE: Computes any external sources to the gas energy correction 
+!  PURPOSE: Computes any external sources to the gas energy correction
 !           equation.
 !
 !  INPUTS:
@@ -44,14 +44,14 @@ subroutine gFLDProblem_GasEnergySource(ecsrc, time, Era, eca, nHIa,     &
 !     NG*l/NG*r  - left/right ghost cells in each direction
 !     x*L/x*R    - left/right subdomain boundaries (comoving, no ghosts)
 !
-!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in 
+!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
 !     the x-direction, others are similar.
 !
-!  OUTPUT ARGUMENTS: 
+!  OUTPUT ARGUMENTS:
 !     ecsrc      - array of gas energy sources
 !     ier        - success/failure flag (1->success, 0->failure)
 !
-!  EXTERNALS: 
+!  EXTERNALS:
 !
 !  LOCALS:
 !
@@ -69,17 +69,17 @@ subroutine gFLDProblem_GasEnergySource(ecsrc, time, Era, eca, nHIa,     &
   INTG_PREC, intent(in) :: Ny, NGyl, NGyr
   INTG_PREC, intent(in) :: Nz, NGzl, NGzr
   INTG_PREC, intent(out) :: ier
-  P_PREC,  intent(in) :: a
+  P_PREC, intent(in) :: a
   R_PREC, intent(in) :: time, HFrac
   R_PREC, intent(in) :: aUnits, DenUnits, VelUnits, LenUnits, TimeUnits, &
-       ErUnits, ecUnits, NiUnits
+    ErUnits, ecUnits, NiUnits
   R_PREC, intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
-  R_PREC, intent(in),                                        &
-       dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr) &
-       :: Era, eca, nHIa, nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza
-  R_PREC, intent(out) ::                                     &
-       ecsrc(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr)
-  
+  R_PREC, intent(in), &
+    dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) &
+    :: Era, eca, nHIa, nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza
+  R_PREC, intent(out) :: &
+    ecsrc(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr)
+
 !--------------
 ! locals
   INTG_PREC :: i, j, k
@@ -92,13 +92,11 @@ subroutine gFLDProblem_GasEnergySource(ecsrc, time, Era, eca, nHIa,     &
   ier = 1
   ecsrc = 0._RKIND
 
-
   if (ProbType == 416) then
 !!$     if (time/TimeUnits > 0.005) then
-        ecsrc = 1.e4_RKIND
+    ecsrc = 1.e4_RKIND
 !!$     end if
   end if
-
 
   ! compute gas energy sources based on physical model
   !   [no models use this feature at the current time]

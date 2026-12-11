@@ -7,15 +7,15 @@
 ! in the accompanying LICENSE file.
 !
 !=======================================================================
-subroutine gFLDSplit_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, a,   &
-     ProbType, Nchem, HFrac, aUnits, LenUnits, TimeUnits, NiUnits, Nx,  &
-     Ny, Nz, NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, x0L, x0R, x1L, x1R,    &
-     x2L, x2R, ier)
+subroutine gFLDSplit_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, a, &
+                                 ProbType, Nchem, HFrac, aUnits, LenUnits, TimeUnits, NiUnits, Nx, &
+                                   Ny, Nz, NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, x0L, x0R, x1L, x1R, &
+                                     x2L, x2R, ier)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       July 2009
 !
-!  PURPOSE: Computes any external sources to the chemical ionization 
+!  PURPOSE: Computes any external sources to the chemical ionization
 !           equations
 !
 !  INPUTS:
@@ -29,16 +29,16 @@ subroutine gFLDSplit_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, a,   &
 !     NG*l/NG*r  - left/right ghost cells in each direction
 !     x*L/x*R    - left/right subdomain boundaries (comoving, no ghosts)
 !
-!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in 
+!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
 !     the x-direction, others are similar.
 !
-!  OUTPUT ARGUMENTS: 
+!  OUTPUT ARGUMENTS:
 !     HIsrc      - array of HI sources
 !     HeIsrc     - array of HeI sources
 !     HeIIsrc    - array of HeII sources
 !     ier        - success/failure flag (1->success, 0->failure)
 !
-!  EXTERNALS: 
+!  EXTERNALS:
 !
 !  LOCALS:
 !
@@ -54,12 +54,12 @@ subroutine gFLDSplit_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, a,   &
   INTG_PREC, intent(in) :: Nz, NGzl, NGzr
   INTG_PREC, intent(out) :: ier
   P_PREC, intent(in) :: a
-  R_PREC,    intent(in) :: time, HFrac
-  R_PREC,    intent(in) :: aUnits, LenUnits, TimeUnits, NiUnits
-  R_PREC,    intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
-  R_PREC, dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr), intent(out) &
-       :: HIsrc, HeIsrc, HeIIsrc
-  
+  R_PREC, intent(in) :: time, HFrac
+  R_PREC, intent(in) :: aUnits, LenUnits, TimeUnits, NiUnits
+  R_PREC, intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(out) &
+    :: HIsrc, HeIsrc, HeIIsrc
+
 !--------------
 ! locals
   INTG_PREC :: i, j, k
@@ -71,14 +71,13 @@ subroutine gFLDSplit_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, a,   &
   ! initialize outputs to have all zero values, flag to success
   ier = 1
   if (Nchem == 1) then
-     HIsrc = 0._RKIND
-  endif
+    HIsrc = 0._RKIND
+  end if
   if (Nchem == 3) then
-     HIsrc   = 0._RKIND
-     HeIsrc  = 0._RKIND
-     HeIIsrc = 0._RKIND
-  endif
-
+    HIsrc = 0._RKIND
+    HeIsrc = 0._RKIND
+    HeIIsrc = 0._RKIND
+  end if
 
   ! compute chemistry sources based on ProbType
   !   [no problems use this feature at the current time]

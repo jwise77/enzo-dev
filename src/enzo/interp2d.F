@@ -4,17 +4,17 @@ c///////////////////////  SUBROUTINE INTERP2D  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
       subroutine interp2d(parent, work, dim1, dim2,
      &                    start1, start2,
-     &                    end1, end2, 
+     &                    end1, end2,
      &                    refine1, refine2, grid,
-     &                    gdim1, gdim2, 
-     &                    gstart1, gstart2, 
+     &                    gdim1, gdim2,
+     &                    gstart1, gstart2,
      &                    wdim1, wdim2)
 c
 c  PERFORMS A 2D LINEAR, MONOTONIC, CONSERVATIVE INTERPOLATION
 c
 c     written by: Greg Bryan
 c     date:       August, 1995
-c     modified1:  
+c     modified1:
 c
 c  PURPOSE:  This routine takes the field parent and interpolates it using
 c     a linear, monotonic, conservative interpolation technique.
@@ -43,66 +43,66 @@ c  EXTERNALS:
 c
 c  LOCALS:
 c-----------------------------------------------------------------------
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 c
-      INTG_PREC MAX_REFINE
-      parameter (MAX_REFINE = 32)
+        INTG_PREC MAX_REFINE
+        parameter (MAX_REFINE = 32)
 c
 c-----------------------------------------------------------------------
 c
 c  arguments
 c
-      INTG_PREC dim1, dim2, start1, start2,
-     &        end1, end2, refine1, refine2,
-     &        gdim1, gdim2, gstart1, gstart2, 
-     &        wdim1, wdim2
-      R_PREC    parent(dim1, dim2), grid(gdim1, gdim2),
-     &        work(wdim1, wdim2)
+        INTG_PREC dim1, dim2, start1, start2,
+     &          end1, end2, refine1, refine2,
+     &          gdim1, gdim2, gstart1, gstart2,
+     &          wdim1, wdim2
+        R_PREC    parent(dim1, dim2), grid(gdim1, gdim2),
+     &          work(wdim1, wdim2)
 c
 c  locals
 c
-      INTG_PREC i, i1, j, j1, pstart1, pstart2, pdim1, pdim2
-      R_PREC    delf0, delf1, fbar, fx, fy, one
-      parameter (one=1._RKIND)
+        INTG_PREC i, i1, j, j1, pstart1, pstart2, pdim1, pdim2
+        R_PREC    delf0, delf1, fbar, fx, fy, one
+        parameter (one=1._RKIND)
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////////
 c=======================================================================
 c
 c     Error check
 c
-      if (refine1 .gt. MAX_REFINE .or. refine2 .gt. MAX_REFINE) then
-         write (6,*) "interp2d: Error: refine1 or 2 > MAX_REFINE"
-         ERROR_MESSAGE
-      endif
+        if (refine1 .gt. MAX_REFINE .or. refine2 .gt. MAX_REFINE) then
+          write (6,*) "interp2d: Error: refine1 or 2 > MAX_REFINE"
+          ERROR_MESSAGE
+        endif
 c
 c     Set work dimensions (number of coarse cell in refinedment in each dim)
 c
-      pdim1 = (end1-start1+1)/refine1
-      pdim2 = (end2-start2+1)/refine2
+        pdim1 = (end1-start1+1)/refine1
+        pdim2 = (end2-start2+1)/refine2
 c
 c     Set parent start indexes (note: zero-based)
 c
-      pstart1 = (start1-1)/refine1
-      pstart2 = (start2-1)/refine2
+        pstart1 = (start1-1)/refine1
+        pstart2 = (start2-1)/refine2
 c
 c     Interpolate values from cell centers to cell corners
 c
-      do j = 1, pdim2+1
-         do i = 1, pdim1+1
+        do j = 1, pdim2+1
+          do i = 1, pdim1+1
             work(i, j) = 0.25_RKIND*(
      &           parent(pstart1+i-1, pstart2+j-1) +
      &           parent(pstart1+i-1, pstart2+j  ) +
      &           parent(pstart1+i  , pstart2+j-1) +
      &           parent(pstart1+i  , pstart2+j  )
      &                        )
-         enddo
-      enddo
+          enddo
+        enddo
 c
 c     Loop over coarse cells and compute the interpolation coefficients.
 c
-      do j = 1, pdim2
-         do i = 1, pdim1
+        do j = 1, pdim2
+          do i = 1, pdim1
 c
 c           Store the average value of this cell in fbar for easy reference
 c
@@ -132,23 +132,23 @@ c
 c              And interpolate to the subgrid.
 c
             do j1 = 0, refine2-1
-               do i1 = 0, refine1-1
-                  grid(gstart1+(i-1)*refine1+i1,
-     &                 gstart2+(j-1)*refine2+j1) = (fbar +
-     &               (REAL(i1)+0.5_RKIND -
-     &                 0.5_RKIND*REAL(refine1)) / 
-     &                 REAL(refine1)*fx +
-     &               (REAL(j1)+0.5_RKIND - 
-     &                 0.5_RKIND*REAL(refine2)) / 
-     &                 REAL(refine2)*fy )
+              do i1 = 0, refine1-1
+                grid(gstart1+(i-1)*refine1+i1,
+     &               gstart2+(j-1)*refine2+j1) = (fbar +
+     &             (REAL(i1)+0.5_RKIND -
+     &               0.5_RKIND*REAL(refine1)) /
+     &               REAL(refine1)*fx +
+     &             (REAL(j1)+0.5_RKIND -
+     &               0.5_RKIND*REAL(refine2)) /
+     &               REAL(refine2)*fy )
 c                  if (grid(gstart1+(i-1)*refine1+i1,
 c     &                     gstart2+(j-1)*refine2+j1) .lt. 0.0)
 c     &                write(6,*) 'b',i,j,i1,j1
-               enddo
+              enddo
             enddo
 c
-         enddo
-      enddo
+          enddo
+        enddo
 c
-      return
+        return
       end

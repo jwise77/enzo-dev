@@ -8,13 +8,13 @@
 !
 !=======================================================================
 subroutine gFLDSplit_GasEnergySource(ecsrc, time, a, ProbType, aUnits, &
-     VelUnits, LenUnits, TimeUnits, ecUnits, Nx, Ny, Nz, NGxl, NGxr,   &
-     NGyl, NGyr, NGzl, NGzr, x0L, x0R, x1L, x1R, x2L, x2R, ier)
+                                   VelUnits, LenUnits, TimeUnits, ecUnits, Nx, Ny, Nz, NGxl, NGxr, &
+                                     NGyl, NGyr, NGzl, NGzr, x0L, x0R, x1L, x1R, x2L, x2R, ier)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       July 2009
 !
-!  PURPOSE: Computes any external sources to the gas energy correction 
+!  PURPOSE: Computes any external sources to the gas energy correction
 !           equation.
 !
 !  INPUTS:
@@ -26,14 +26,14 @@ subroutine gFLDSplit_GasEnergySource(ecsrc, time, a, ProbType, aUnits, &
 !     NG*l/NG*r  - left/right ghost cells in each direction
 !     x*L/x*R    - left/right subdomain boundaries (comoving, no ghosts)
 !
-!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in 
+!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
 !     the x-direction, others are similar.
 !
-!  OUTPUT ARGUMENTS: 
+!  OUTPUT ARGUMENTS:
 !     ecsrc      - array of gas energy sources
 !     ier        - success/failure flag (1->success, 0->failure)
 !
-!  EXTERNALS: 
+!  EXTERNALS:
 !
 !  LOCALS:
 !
@@ -49,11 +49,11 @@ subroutine gFLDSplit_GasEnergySource(ecsrc, time, a, ProbType, aUnits, &
   INTG_PREC, intent(in) :: Nz, NGzl, NGzr
   INTG_PREC, intent(out) :: ier
   P_PREC, intent(in) :: a
-  R_PREC,    intent(in) :: time
-  R_PREC,    intent(in) :: aUnits, VelUnits, LenUnits, TimeUnits, ecUnits
-  R_PREC,    intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
-  R_PREC,    intent(out) :: ecsrc(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr)
-  
+  R_PREC, intent(in) :: time
+  R_PREC, intent(in) :: aUnits, VelUnits, LenUnits, TimeUnits, ecUnits
+  R_PREC, intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
+  R_PREC, intent(out) :: ecsrc(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr)
+
 !--------------
 ! locals
   INTG_PREC :: i, j, k

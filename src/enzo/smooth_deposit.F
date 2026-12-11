@@ -5,8 +5,8 @@
 c=======================================================================
 c//////////////////////  SUBROUTINE SMOOTH_DEPOSIT  \\\\\\\\\\\\\\\\\\\\
 c
-      subroutine smooth_deposit(posx, posy, posz, ndim, npositions, 
-     &                      mass, field, leftedge, 
+      subroutine smooth_deposit(posx, posy, posz, ndim, npositions,
+     &                      mass, field, leftedge,
      &                      dim1, dim2, dim3, cellsize, rsmooth)
 #ifndef CONFIG_PFLOAT_16
 c
@@ -29,80 +29,80 @@ c     npositions - number of particles
 c     posx,y,z   - particle positions
 c     sumfield   - 1D field (length npositions) of masses
 c
-c  OUTPUT ARGUMENTS: 
+c  OUTPUT ARGUMENTS:
 c     field      - field to be deposited to
 c
-c  EXTERNALS: 
+c  EXTERNALS:
 c
 c  LOCALS:
 c
 c-----------------------------------------------------------------------
 c
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 c
 c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-      INTG_PREC dim1, dim2, dim3, npositions, ndim
-      P_PREC posx(npositions), posy(npositions), posz(npositions),
-     &        leftedge(3)
-      R_PREC    mass(npositions), field(dim1, dim2, dim3)
-      R_PREC    cellsize, rsmooth
+        INTG_PREC dim1, dim2, dim3, npositions, ndim
+        P_PREC posx(npositions), posy(npositions), posz(npositions),
+     &          leftedge(3)
+        R_PREC    mass(npositions), field(dim1, dim2, dim3)
+        R_PREC    cellsize, rsmooth
 c
 c  locals
-c     
-      INTG_PREC i, j, k, n
-      P_PREC xpos, ypos, zpos, rsmsqr, rsqr
-      R_PREC    coef
+c
+        INTG_PREC i, j, k, n
+        P_PREC xpos, ypos, zpos, rsmsqr, rsqr
+        R_PREC    coef
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================
 c
-      rsmsqr = rsmooth**2
-      coef   = 3._RKIND/pi_val*(cellsize/rsmooth)**3
+        rsmsqr = rsmooth**2
+        coef   = 3._RKIND/pi_val*(cellsize/rsmooth)**3
 c
-      if (ndim .ne. 3) then
-         write(6,*) 'SMOOTH_DEPOSIT: only ndim=3 supported.'
-         ERROR_MESSAGE
-      endif
+        if (ndim .ne. 3) then
+          write(6,*) 'SMOOTH_DEPOSIT: only ndim=3 supported.'
+          ERROR_MESSAGE
+        endif
 c
 c     3D
 
-      if (ndim .eq. 3) then
+        if (ndim .eq. 3) then
 c
 c        loop over grid
 c
-         do k=1, dim3
+          do k=1, dim3
             zpos = leftedge(3)+(REAL(k,RKIND)-0.5_RKIND)*cellsize
             do j=1, dim2
-               ypos = leftedge(2)+(REAL(j,RKIND)-0.5_RKIND)*cellsize
-               do i=1, dim1
-                  xpos = leftedge(1)+(REAL(i,RKIND)-0.5_RKIND)*cellsize
+              ypos = leftedge(2)+(REAL(j,RKIND)-0.5_RKIND)*cellsize
+              do i=1, dim1
+                xpos = leftedge(1)+(REAL(i,RKIND)-0.5_RKIND)*cellsize
 c
 c                 Loop over particles
 c
-                  do n=1, npositions
+                do n=1, npositions
 c
 c                     Compute distance from particle to cell center
 c
-                     rsqr = (posx(n) - xpos)**2 +
-     &                      (posy(n) - ypos)**2 +
-     &                      (posz(n) - zpos)**2
+                  rsqr = (posx(n) - xpos)**2 +
+     &                   (posy(n) - ypos)**2 +
+     &                   (posz(n) - zpos)**2
 c
-                     if (rsqr .lt. rsmsqr)
-     &                    field(i,j,k) = field(i,j,k) +
-     &                    mass(n)*coef*(1._RKIND - sqrt(rsqr)/rsmooth)
+                  if (rsqr .lt. rsmsqr)
+     &                 field(i,j,k) = field(i,j,k) +
+     &                 mass(n)*coef*(1._RKIND - sqrt(rsqr)/rsmooth)
 c
-                  enddo
+                enddo
 c
-               enddo
+              enddo
             enddo
-         enddo
+          enddo
 c
-      endif
+        endif
 c
-      return
+        return
 #endif
       end

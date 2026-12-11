@@ -1,5 +1,5 @@
 #include "../enzo/fortran.def"
-MODULE singleton
+module singleton
   !-----------------------------------------------------------------------------
   ! Multivariate Fast Fourier Transform
   !
@@ -112,7 +112,7 @@ MODULE singleton
   !   - COMPLEX arguments and results are of type COMPLEX, rather than
   !     real an imaginary part separately.
   !   - increment parameter (magnitude of isign) has been dropped,
-  !     inc is always one, direction of transform is given by inv.     
+  !     inc is always one, direction of transform is given by inv.
   !   - maxf and maxp have been dropped. The amount of temporary storage
   !     needed is determined by the fftradix routine. Both fftn and fft
   !     can handle any size of array. (Maybe they take a lot of time and
@@ -135,845 +135,833 @@ MODULE singleton
   !
   ! Michael Steffens, 09.12.96, <Michael.Steffens@mbox.muk.uni-hannover.de>
   !-----------------------------------------------------------------------------
-  IMPLICIT NONE
+  implicit none
 #include "../enzo/fortran_types.def"
 
-  PRIVATE
-  PUBLIC:: fft, fftn, fftkind, fftintk, fftlogk
+  private
+  public :: fft, fftn, fftkind, fftintk, fftlogk
 
-  INTEGER, PARAMETER:: fftkind = RKIND  !--- adjust here for other precisions
-  INTEGER, PARAMETER:: fftintk = IKIND  !--- adjust here for other precisions
-  INTEGER, PARAMETER:: fftlogk = LKIND  !--- adjust here for other precisions
+  integer, parameter :: fftkind = RKIND  !--- adjust here for other precisions
+  integer, parameter :: fftintk = IKIND  !--- adjust here for other precisions
+  integer, parameter :: fftlogk = LKIND  !--- adjust here for other precisions
 
-  REAL(fftkind), PARAMETER:: sin60 = 0.86602540378443865_fftkind
-  REAL(fftkind), PARAMETER:: cos72 = 0.30901699437494742_fftkind
-  REAL(fftkind), PARAMETER:: sin72 = 0.95105651629515357_fftkind
-  REAL(fftkind), PARAMETER:: pi    = 3.14159265358979323_fftkind
+  real(fftkind), parameter :: sin60 = 0.86602540378443865_fftkind
+  real(fftkind), parameter :: cos72 = 0.30901699437494742_fftkind
+  real(fftkind), parameter :: sin72 = 0.95105651629515357_fftkind
+  real(fftkind), parameter :: pi = 3.14159265358979323_fftkind
 
-  INTERFACE fft
-     MODULE PROCEDURE fft1d
-     MODULE PROCEDURE fft2d
-     MODULE PROCEDURE fft3d
-     MODULE PROCEDURE fft4d
-     MODULE PROCEDURE fft5d
-     MODULE PROCEDURE fft6d
-     MODULE PROCEDURE fft7d
-  END INTERFACE
+  interface fft
+    module procedure fft1d
+    module procedure fft2d
+    module procedure fft3d
+    module procedure fft4d
+    module procedure fft5d
+    module procedure fft6d
+    module procedure fft7d
+  end interface
 
+contains
 
-CONTAINS
-
-
-  FUNCTION fft1d(array, dim, inv, stat) RESULT(ft)
+  function fft1d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    COMPLEX(fftkind), DIMENSION(:), INTENT(IN)           :: array
-    INTEGER(fftintk), DIMENSION(:), INTENT(IN),  OPTIONAL:: dim
-    LOGICAL(fftlogk),               INTENT(IN),  OPTIONAL:: inv
-    INTEGER(fftintk),               INTENT(OUT), OPTIONAL:: stat
+    complex(fftkind), dimension(:), intent(IN) :: array
+    integer(fftintk), dimension(:), intent(IN), optional :: dim
+    logical(fftlogk), intent(IN), optional :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- function result
-    COMPLEX(fftkind), DIMENSION(SIZE(array, 1)):: ft
+    complex(fftkind), dimension(size(array, 1)) :: ft
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(1):: arrshape
+    integer(fftintk), dimension(1) :: arrshape
     !--- intrinsics used
-    INTRINSIC SIZE, SHAPE
+    intrinsic SIZE, SHAPE
 
     ft = array
-    arrshape = SHAPE(array)
-    CALL fftn(ft, arrshape, inv = inv,  stat = stat)
+    arrshape = shape(array)
+    call fftn(ft, arrshape, inv=inv, stat=stat)
 
-  END FUNCTION fft1d
+  end function fft1d
 
-
-  FUNCTION fft2d(array, dim, inv, stat) RESULT(ft)
+  function fft2d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    COMPLEX(fftkind), DIMENSION(:,:), INTENT(IN)           :: array
-    INTEGER(fftintk), DIMENSION(:),   INTENT(IN),  OPTIONAL:: dim
-    LOGICAL(fftlogk),                 INTENT(IN),  OPTIONAL:: inv
-    INTEGER(fftintk),                 INTENT(OUT), OPTIONAL:: stat
+    complex(fftkind), dimension(:, :), intent(IN) :: array
+    integer(fftintk), dimension(:), intent(IN), optional :: dim
+    logical(fftlogk), intent(IN), optional :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- function result
-    COMPLEX(fftkind), DIMENSION(SIZE(array, 1), SIZE(array, 2)):: ft
+    complex(fftkind), dimension(size(array, 1), size(array, 2)) :: ft
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(2):: arrshape
+    integer(fftintk), dimension(2) :: arrshape
     !--- intrinsics used
-    INTRINSIC SIZE, SHAPE
+    intrinsic SIZE, SHAPE
 
     ft = array
-    arrshape = SHAPE(array)
-    CALL fftn(ft, arrshape, dim, inv, stat)
+    arrshape = shape(array)
+    call fftn(ft, arrshape, dim, inv, stat)
 
-  END FUNCTION fft2d
+  end function fft2d
 
-
-  FUNCTION fft3d(array, dim, inv, stat) RESULT(ft)
+  function fft3d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    COMPLEX(fftkind), DIMENSION(:,:,:), INTENT(IN)           :: array
-    INTEGER(fftintk), DIMENSION(:),     INTENT(IN),  OPTIONAL:: dim
-    LOGICAL(fftlogk),                   INTENT(IN),  OPTIONAL:: inv
-    INTEGER(fftintk),                   INTENT(OUT), OPTIONAL:: stat
+    complex(fftkind), dimension(:, :, :), intent(IN) :: array
+    integer(fftintk), dimension(:), intent(IN), optional :: dim
+    logical(fftlogk), intent(IN), optional :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- function result
-    COMPLEX(fftkind), &
-         DIMENSION(SIZE(array, 1), SIZE(array, 2), SIZE(array, 3)):: ft
+    complex(fftkind), &
+      dimension(size(array, 1), size(array, 2), size(array, 3)) :: ft
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(3):: arrshape
+    integer(fftintk), dimension(3) :: arrshape
     !--- intrinsics used
-    INTRINSIC SIZE, SHAPE
+    intrinsic SIZE, SHAPE
 
     ft = array
-    arrshape = SHAPE(array)
-    CALL fftn(ft, arrshape, dim, inv, stat)
+    arrshape = shape(array)
+    call fftn(ft, arrshape, dim, inv, stat)
 
-  END FUNCTION fft3d
+  end function fft3d
 
-
-  FUNCTION fft4d(array, dim, inv, stat) RESULT(ft)
+  function fft4d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    COMPLEX(fftkind), DIMENSION(:,:,:,:), INTENT(IN)           :: array
-    INTEGER(fftintk), DIMENSION(:),       INTENT(IN),  OPTIONAL:: dim
-    LOGICAL(fftlogk),                     INTENT(IN),  OPTIONAL:: inv
-    INTEGER(fftintk),                     INTENT(OUT), OPTIONAL:: stat
+    complex(fftkind), dimension(:, :, :, :), intent(IN) :: array
+    integer(fftintk), dimension(:), intent(IN), optional :: dim
+    logical(fftlogk), intent(IN), optional :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- function result
-    COMPLEX(fftkind), DIMENSION( &
-         SIZE(array, 1), SIZE(array, 2), SIZE(array, 3), SIZE(array, 4)):: ft
+    complex(fftkind), dimension( &
+      size(array, 1), size(array, 2), size(array, 3), size(array, 4)) :: ft
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(4):: arrshape
+    integer(fftintk), dimension(4) :: arrshape
     !--- intrinsics used
-    INTRINSIC SIZE, SHAPE
+    intrinsic SIZE, SHAPE
 
     ft = array
-    arrshape = SHAPE(array)
-    CALL fftn(ft, arrshape, dim, inv, stat)
+    arrshape = shape(array)
+    call fftn(ft, arrshape, dim, inv, stat)
 
-  END FUNCTION fft4d
+  end function fft4d
 
-
-  FUNCTION fft5d(array, dim, inv, stat) RESULT(ft)
+  function fft5d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    COMPLEX(fftkind), DIMENSION(:,:,:,:,:), INTENT(IN)           :: array
-    INTEGER(fftintk), DIMENSION(:),         INTENT(IN),  OPTIONAL:: dim
-    LOGICAL(fftlogk),                       INTENT(IN),  OPTIONAL:: inv
-    INTEGER(fftintk),                       INTENT(OUT), OPTIONAL:: stat
+    complex(fftkind), dimension(:, :, :, :, :), intent(IN) :: array
+    integer(fftintk), dimension(:), intent(IN), optional :: dim
+    logical(fftlogk), intent(IN), optional :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- function result
-    COMPLEX(fftkind), DIMENSION( &
-         SIZE(array, 1), SIZE(array, 2), SIZE(array, 3), SIZE(array, 4), &
-         SIZE(array, 5)):: ft
+    complex(fftkind), dimension( &
+      size(array, 1), size(array, 2), size(array, 3), size(array, 4), &
+      size(array, 5)) :: ft
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(5):: arrshape
+    integer(fftintk), dimension(5) :: arrshape
     !--- intrinsics used
-    INTRINSIC SIZE, SHAPE
+    intrinsic SIZE, SHAPE
 
     ft = array
-    arrshape = SHAPE(array)
-    CALL fftn(ft, arrshape, dim, inv, stat)
+    arrshape = shape(array)
+    call fftn(ft, arrshape, dim, inv, stat)
 
-  END FUNCTION fft5d
+  end function fft5d
 
-
-  FUNCTION fft6d(array, dim, inv, stat) RESULT(ft)
+  function fft6d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    COMPLEX(fftkind), DIMENSION(:,:,:,:,:,:), INTENT(IN)           :: array
-    INTEGER(fftintk), DIMENSION(:),           INTENT(IN),  OPTIONAL:: dim
-    LOGICAL(fftlogk),                         INTENT(IN),  OPTIONAL:: inv
-    INTEGER(fftintk),                         INTENT(OUT), OPTIONAL:: stat
+    complex(fftkind), dimension(:, :, :, :, :, :), intent(IN) :: array
+    integer(fftintk), dimension(:), intent(IN), optional :: dim
+    logical(fftlogk), intent(IN), optional :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- function result
-    COMPLEX(fftkind), DIMENSION( &
-         SIZE(array, 1), SIZE(array, 2), SIZE(array, 3), SIZE(array, 4), &
-         SIZE(array, 5), SIZE(array, 6)):: ft
+    complex(fftkind), dimension( &
+      size(array, 1), size(array, 2), size(array, 3), size(array, 4), &
+      size(array, 5), size(array, 6)) :: ft
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(6):: arrshape
+    integer(fftintk), dimension(6) :: arrshape
     !--- intrinsics used
-    INTRINSIC SIZE, SHAPE
+    intrinsic SIZE, SHAPE
 
     ft = array
-    arrshape = SHAPE(array)
-    CALL fftn(ft, arrshape, dim, inv, stat)
+    arrshape = shape(array)
+    call fftn(ft, arrshape, dim, inv, stat)
 
-  END FUNCTION fft6d
+  end function fft6d
 
-
-  FUNCTION fft7d(array, dim, inv, stat) RESULT(ft)
+  function fft7d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    COMPLEX(fftkind), DIMENSION(:,:,:,:,:,:,:), INTENT(IN)           :: array
-    INTEGER(fftintk), DIMENSION(:),             INTENT(IN),  OPTIONAL:: dim
-    LOGICAL(fftlogk),                           INTENT(IN),  OPTIONAL:: inv
-    INTEGER(fftintk),                           INTENT(OUT), OPTIONAL:: stat
+    complex(fftkind), dimension(:, :, :, :, :, :, :), intent(IN) :: array
+    integer(fftintk), dimension(:), intent(IN), optional :: dim
+    logical(fftlogk), intent(IN), optional :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- function result
-    COMPLEX(fftkind), DIMENSION( &
-         SIZE(array, 1), SIZE(array, 2), SIZE(array, 3), SIZE(array, 4), &
-         SIZE(array, 5), SIZE(array, 6), SIZE(array, 7)):: ft
+    complex(fftkind), dimension( &
+      size(array, 1), size(array, 2), size(array, 3), size(array, 4), &
+      size(array, 5), size(array, 6), size(array, 7)) :: ft
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(7):: arrshape
+    integer(fftintk), dimension(7) :: arrshape
     !--- intrinsics used
-    INTRINSIC SIZE, SHAPE
+    intrinsic SIZE, SHAPE
 
     ft = array
-    arrshape = SHAPE(array)
-    CALL fftn(ft, arrshape, dim, inv, stat)
+    arrshape = shape(array)
+    call fftn(ft, arrshape, dim, inv, stat)
 
-  END FUNCTION fft7d
+  end function fft7d
 
-
-  SUBROUTINE fftn(array, shape, dim, inv, stat)
+  subroutine fftn(array, shape, dim, inv, stat)
     !--- formal parameters
-    COMPLEX(fftkind), DIMENSION(*), INTENT(INOUT)        :: array
-    INTEGER(fftintk), DIMENSION(:), INTENT(IN)           :: shape
-    INTEGER(fftintk), DIMENSION(:), INTENT(IN),  OPTIONAL:: dim
-    LOGICAL(fftlogk),               INTENT(IN),  OPTIONAL:: inv
-    INTEGER(fftintk),               INTENT(OUT), OPTIONAL:: stat
+    complex(fftkind), dimension(*), intent(INOUT) :: array
+    integer(fftintk), dimension(:), intent(IN) :: shape
+    integer(fftintk), dimension(:), intent(IN), optional :: dim
+    logical(fftlogk), intent(IN), optional :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(SIZE(shape)):: d
+    integer(fftintk), dimension(size(shape)) :: d
     !--- local scalars
-    LOGICAL(fftlogk) :: inverse
-    INTEGER(fftintk) :: i, ndim, ntotal
-    REAL(fftkind):: scale
+    logical(fftlogk) :: inverse
+    integer(fftintk) :: i, ndim, ntotal
+    real(fftkind) :: scale
     !--- intrinsics used
-    INTRINSIC PRESENT, MIN, PRODUCT, SIZE, SQRT
+    intrinsic PRESENT, MIN, PRODUCT, SIZE, SQRT
 
     !--- optional parameter settings
-    IF (PRESENT(inv)) THEN
-       inverse = inv
-    ELSE
-       inverse = .FALSE.
-    END IF
-    IF (PRESENT(dim)) THEN
-       ndim = MIN(SIZE(dim), SIZE(d))
-       d(1:ndim) = dim(1:ndim)
-    ELSE
-       ndim = SIZE(d)
-       d = (/(i, i = 1, SIZE(d))/)
-    END IF
+    if (present(inv)) then
+      inverse = inv
+    else
+      inverse = .false.
+    end if
+    if (present(dim)) then
+      ndim = min(size(dim), size(d))
+      d(1:ndim) = dim(1:ndim)
+    else
+      ndim = size(d)
+      d = (/(i, i=1, size(d))/)
+    end if
 
-    ntotal = PRODUCT(shape)
-    scale = SQRT(1.0_fftkind / PRODUCT(shape(d(1:ndim))))
-    DO i = 1, ntotal
-       array(i) = array(i) * scale
-    END DO
-    DO i = 1, ndim
-       CALL fftradix(array, ntotal, shape(d(i)), PRODUCT(shape(1:d(i))), &
-            inverse, stat)
-       IF (PRESENT(stat)) then
-          IF (stat /=0) RETURN
-       END IF
-    END DO
+    ntotal = product(shape)
+    scale = sqrt(1.0_fftkind/product(shape(d(1:ndim))))
+    do i = 1, ntotal
+      array(i) = array(i)*scale
+    end do
+    do i = 1, ndim
+      call fftradix(array, ntotal, shape(d(i)), product(shape(1:d(i))), &
+                    inverse, stat)
+      if (present(stat)) then
+        if (stat /= 0) return
+      end if
+    end do
 
-  END SUBROUTINE fftn
+  end subroutine fftn
 
-
-  SUBROUTINE fftradix(array, ntotal, npass, nspan, inv, stat)
+  subroutine fftradix(array, ntotal, npass, nspan, inv, stat)
     !--- formal parameters
-    INTEGER(fftintk),               INTENT(IN)           :: ntotal, npass, nspan
-    COMPLEX(fftkind), DIMENSION(*), INTENT(INOUT)        :: array
-    LOGICAL(fftlogk),               INTENT(IN)           :: inv
-    INTEGER(fftintk),               INTENT(OUT), OPTIONAL:: stat
+    integer(fftintk), intent(IN) :: ntotal, npass, nspan
+    complex(fftkind), dimension(*), intent(INOUT) :: array
+    logical(fftlogk), intent(IN) :: inv
+    integer(fftintk), intent(OUT), optional :: stat
     !--- local arrays
-    INTEGER(fftintk), DIMENSION(BIT_SIZE(0))     :: factor
-    COMPLEX(fftkind), DIMENSION(:), ALLOCATABLE  :: ctmp
-    REAL(fftkind),    DIMENSION(:), ALLOCATABLE  :: sine, cosine
-    INTEGER(fftintk), DIMENSION(:), ALLOCATABLE  :: perm
+    integer(fftintk), dimension(bit_size(0)) :: factor
+    complex(fftkind), dimension(:), allocatable :: ctmp
+    real(fftkind), dimension(:), allocatable :: sine, cosine
+    integer(fftintk), dimension(:), allocatable :: perm
     !--- local scalars
-    INTEGER(fftintk) :: ii, kspan, ispan
-    INTEGER(fftintk) :: j, jc, jf, jj, k, k1, k2, k3, k4, kk, kt, nn, ns, nt
-    INTEGER(fftintk) :: maxfactor, nfactor, nperm
-    REAL(fftkind)   :: s60, c72, s72, pi2
-    REAL(fftkind)   :: radf
-    REAL(fftkind)   :: c1, c2, c3, cd, ak
-    REAL(fftkind)   :: s1, s2, s3, sd
-    COMPLEX(fftkind):: cc, cj, ck, cjp, cjm, ckp, ckm
+    integer(fftintk) :: ii, kspan, ispan
+    integer(fftintk) :: j, jc, jf, jj, k, k1, k2, k3, k4, kk, kt, nn, ns, nt
+    integer(fftintk) :: maxfactor, nfactor, nperm
+    real(fftkind) :: s60, c72, s72, pi2
+    real(fftkind) :: radf
+    real(fftkind) :: c1, c2, c3, cd, ak
+    real(fftkind) :: s1, s2, s3, sd
+    complex(fftkind) :: cc, cj, ck, cjp, cjm, ckp, ckm
     !--- intrinsics used
-    INTRINSIC MAXVAL, MOD, PRESENT, ISHFT, BIT_SIZE, SIN, COS, &
-         CMPLX, REAL, AIMAG
+    intrinsic MAXVAL, MOD, PRESENT, ISHFT, BIT_SIZE, SIN, COS, &
+      CMPLX, real, AIMAG
 
-    IF (npass <= 1) RETURN
+    if (npass <= 1) return
 
     c72 = cos72
-    IF (inv) THEN
-       s72 = sin72
-       s60 = sin60
-       pi2 = pi
-    ELSE
-       s72 = -sin72
-       s60 = -sin60
-       pi2 = -pi
-    END IF
+    if (inv) then
+      s72 = sin72
+      s60 = sin60
+      pi2 = pi
+    else
+      s72 = -sin72
+      s60 = -sin60
+      pi2 = -pi
+    end if
 
     nt = ntotal
     ns = nspan
     kspan = ns
 
     nn = nt - 1
-    jc = ns / npass
-    radf = pi2 * jc
-    pi2 = pi2 * 2.0_fftkind !-- use 2 PI from here on
+    jc = ns/npass
+    radf = pi2*jc
+    pi2 = pi2*2.0_fftkind !-- use 2 PI from here on
 
-    CALL factorize
+    call factorize
 
-    maxfactor = MAXVAL(factor (:nfactor))
-    IF (nfactor - ISHFT(kt, 1) > 0) THEN
-       nperm = MAX(nfactor + 1, PRODUCT(factor(kt+1: nfactor-kt)) - 1)
-    ELSE
-       nperm = nfactor + 1
-    END IF
+    maxfactor = maxval(factor(:nfactor))
+    if (nfactor - ishft(kt, 1) > 0) then
+      nperm = max(nfactor + 1, product(factor(kt + 1:nfactor - kt)) - 1)
+    else
+      nperm = nfactor + 1
+    end if
 
-    IF (PRESENT(stat)) THEN
-       ALLOCATE(ctmp(maxfactor), sine(maxfactor), cosine(maxfactor), STAT=stat)
-       IF (stat /= 0) RETURN
-       CALL transform
-       DEALLOCATE(sine, cosine, STAT=stat)
-       IF (stat /= 0) RETURN
-       ALLOCATE(perm(nperm), STAT=stat)
-       IF (stat /= 0) RETURN
-       CALL permute
-       DEALLOCATE(perm, ctmp, STAT=stat)
-       IF (stat /= 0) RETURN
-    ELSE
-       ALLOCATE(ctmp(maxfactor), sine(maxfactor), cosine(maxfactor))
-       CALL transform
-       DEALLOCATE(sine, cosine)
-       ALLOCATE(perm(nperm))
-       CALL permute
-       DEALLOCATE(perm, ctmp)
-    END IF
+    if (present(stat)) then
+      allocate (ctmp(maxfactor), sine(maxfactor), cosine(maxfactor), STAT=stat)
+      if (stat /= 0) return
+      call transform
+      deallocate (sine, cosine, STAT=stat)
+      if (stat /= 0) return
+      allocate (perm(nperm), STAT=stat)
+      if (stat /= 0) return
+      call permute
+      deallocate (perm, ctmp, STAT=stat)
+      if (stat /= 0) return
+    else
+      allocate (ctmp(maxfactor), sine(maxfactor), cosine(maxfactor))
+      call transform
+      deallocate (sine, cosine)
+      allocate (perm(nperm))
+      call permute
+      deallocate (perm, ctmp)
+    end if
 
-  CONTAINS
+  contains
 
-    SUBROUTINE factorize
+    subroutine factorize
       nfactor = 0
       k = npass
-      DO WHILE (MOD(k, 16_fftintk) == 0) 
-         nfactor = nfactor + 1
-         factor (nfactor) = 4
-         k = k / 16
-      END DO
+      do while (mod(k, 16_fftintk) == 0)
+        nfactor = nfactor + 1
+        factor(nfactor) = 4
+        k = k/16
+      end do
       j = 3
       jj = 9
-      DO
-         DO WHILE (MOD(k, jj) == 0)
-            nfactor=nfactor + 1
-            factor (nfactor) = j
-            k = k / jj
-         END DO
-         j = j + 2
-         jj = j * j
-         IF (jj > k) EXIT
-      END DO
-      IF (k <= 4) THEN
-         kt = nfactor
-         factor (nfactor + 1) = k
-         IF (k /= 1) nfactor = nfactor + 1
-      ELSE 
-         IF (k - ISHFT(k / 4, 2) == 0) THEN
+      do
+        do while (mod(k, jj) == 0)
+          nfactor = nfactor + 1
+          factor(nfactor) = j
+          k = k/jj
+        end do
+        j = j + 2
+        jj = j*j
+        if (jj > k) exit
+      end do
+      if (k <= 4) then
+        kt = nfactor
+        factor(nfactor + 1) = k
+        if (k /= 1) nfactor = nfactor + 1
+      else
+        if (k - ishft(k/4, 2) == 0) then
+          nfactor = nfactor + 1
+          factor(nfactor) = 2
+          k = k/4
+        end if
+        kt = nfactor
+        j = 2
+        do
+          if (mod(k, j) == 0) then
             nfactor = nfactor + 1
-            factor (nfactor) = 2
-            k = k / 4
-         END IF
-         kt = nfactor
-         j = 2
-         DO
-            IF (MOD(k, j) == 0) THEN
-               nfactor = nfactor + 1
-               factor (nfactor) = j
-               k = k / j
-            END IF
-            j = ISHFT((j + 1)/2, 1) + 1
-            IF (j > k) EXIT
-         END DO
-      END IF
-      IF (kt > 0) THEN
-         j = kt
-         DO
-            nfactor = nfactor + 1
-            factor (nfactor) = factor (j)
-            j = j - 1
-            IF (j==0) EXIT
-         END DO
-      END IF
-    END SUBROUTINE factorize
+            factor(nfactor) = j
+            k = k/j
+          end if
+          j = ishft((j + 1)/2, 1) + 1
+          if (j > k) exit
+        end do
+      end if
+      if (kt > 0) then
+        j = kt
+        do
+          nfactor = nfactor + 1
+          factor(nfactor) = factor(j)
+          j = j - 1
+          if (j == 0) exit
+        end do
+      end if
+    end subroutine factorize
 
-
-    SUBROUTINE transform !-- compute fourier transform
+    subroutine transform !-- compute fourier transform
       ii = 0
       jf = 0
-      DO
-         sd = radf / kspan
-         cd = SIN(sd)
-         cd = 2.0_fftkind * cd * cd
-         sd = SIN(sd + sd)
-         kk = 1
-         ii = ii + 1
+      do
+        sd = radf/kspan
+        cd = sin(sd)
+        cd = 2.0_fftkind*cd*cd
+        sd = sin(sd + sd)
+        kk = 1
+        ii = ii + 1
 
-         SELECT CASE (factor (ii))
-         CASE (2)
-            !-- transform for factor of 2 (including rotation factor)
-            kspan = kspan / 2;
-            k1 = kspan + 2
-            DO
-               DO
+        select case (factor(ii))
+        case (2)
+          !-- transform for factor of 2 (including rotation factor)
+          kspan = kspan/2; 
+          k1 = kspan + 2
+          do
+            do
+              k2 = kk + kspan
+              ck = array(k2)
+              array(k2) = array(kk) - ck
+              array(kk) = array(kk) + ck
+              kk = k2 + kspan; 
+              if (kk > nn) exit
+            end do
+            kk = kk - nn; 
+            if (kk > jc) exit
+          end do
+          if (kk > kspan) return
+          do
+            c1 = 1.0_fftkind - cd
+            s1 = sd
+            do
+              do
+                do
                   k2 = kk + kspan
-                  ck = array(k2)
-                  array(k2) = array(kk)-ck
-                  array(kk) = array(kk) + ck
-                  kk = k2 + kspan;
-                  IF (kk > nn) EXIT
-               END DO
-               kk = kk - nn;
-               IF (kk > jc) EXIT
-            END DO
-            IF (kk > kspan) RETURN
-            DO
-               c1 = 1.0_fftkind - cd
-               s1 = sd
-               DO
-                  DO
-                     DO
-                        k2 = kk + kspan
-                        ck = array(kk) - array(k2)
-                        array(kk) = array(kk) + array(k2)
-                        array(k2) = ck * CMPLX(c1, s1, kind=fftkind)
-                        kk = k2 + kspan
-                        IF (kk >= nt) EXIT
-                     END DO
-                     k2 = kk - nt
-                     c1 = -c1
-                     kk = k1 - k2
-                     IF (kk <= k2) EXIT
-                  END DO
-                  ak = c1 - (cd * c1 + sd * s1)
-                  s1 = sd * c1 - cd * s1 + s1
-                  c1 = 2.0_fftkind - (ak * ak + s1 * s1)
-                  s1 = s1 * c1
-                  c1 = c1 * ak
-                  kk = kk + jc
-                  IF (kk >= k2) EXIT
-               END DO
-               k1 = k1 + 1 + 1
-               kk = (k1 - kspan) / 2 + jc
-               IF (kk > jc + jc) EXIT
-            END DO
+                  ck = array(kk) - array(k2)
+                  array(kk) = array(kk) + array(k2)
+                  array(k2) = ck*cmplx(c1, s1, kind=fftkind)
+                  kk = k2 + kspan
+                  if (kk >= nt) exit
+                end do
+                k2 = kk - nt
+                c1 = -c1
+                kk = k1 - k2
+                if (kk <= k2) exit
+              end do
+              ak = c1 - (cd*c1 + sd*s1)
+              s1 = sd*c1 - cd*s1 + s1
+              c1 = 2.0_fftkind - (ak*ak + s1*s1)
+              s1 = s1*c1
+              c1 = c1*ak
+              kk = kk + jc
+              if (kk >= k2) exit
+            end do
+            k1 = k1 + 1 + 1
+            kk = (k1 - kspan)/2 + jc
+            if (kk > jc + jc) exit
+          end do
 
-         CASE (4) !-- transform for factor of 4
-            ispan = kspan
-            kspan = kspan / 4
+        case (4) !-- transform for factor of 4
+          ispan = kspan
+          kspan = kspan/4
 
-            DO
-               c1 = 1.0_fftkind
-               s1 = 0.0_fftkind
-               DO
-                  DO
-                     k1 = kk + kspan
-                     k2 = k1 + kspan
-                     k3 = k2 + kspan
-                     ckp = array(kk) + array(k2)
-                     ckm = array(kk) - array(k2)
-                     cjp = array(k1) + array(k3)
-                     cjm = array(k1) - array(k3)
-                     array(kk) = ckp + cjp
-                     cjp = ckp - cjp
-                     IF (inv) THEN
-                        ckp = ckm + CMPLX(-AIMAG(cjm), REAL(cjm), kind=fftkind)
-                        ckm = ckm + CMPLX(AIMAG(cjm), -REAL(cjm), kind=fftkind)
-                     ELSE
-                        ckp = ckm + CMPLX(AIMAG(cjm), -REAL(cjm), kind=fftkind)
-                        ckm = ckm + CMPLX(-AIMAG(cjm), REAL(cjm), kind=fftkind)
-                     END IF
-                     !-- avoid useless multiplies
-                     IF (s1 == 0.0_fftkind) THEN
-                        array(k1) = ckp
-                        array(k2) = cjp
-                        array(k3) = ckm
-                     ELSE
-                        array(k1) = ckp * CMPLX(c1, s1, kind=fftkind)
-                        array(k2) = cjp * CMPLX(c2, s2, kind=fftkind)
-                        array(k3) = ckm * CMPLX(c3, s3, kind=fftkind)
-                     END IF
-                     kk = k3 + kspan
-                     IF (kk > nt) EXIT
-                  END DO
+          do
+            c1 = 1.0_fftkind
+            s1 = 0.0_fftkind
+            do
+              do
+                k1 = kk + kspan
+                k2 = k1 + kspan
+                k3 = k2 + kspan
+                ckp = array(kk) + array(k2)
+                ckm = array(kk) - array(k2)
+                cjp = array(k1) + array(k3)
+                cjm = array(k1) - array(k3)
+                array(kk) = ckp + cjp
+                cjp = ckp - cjp
+                if (inv) then
+                  ckp = ckm + cmplx(-aimag(cjm), real(cjm), kind=fftkind)
+                  ckm = ckm + cmplx(aimag(cjm), -real(cjm), kind=fftkind)
+                else
+                  ckp = ckm + cmplx(aimag(cjm), -real(cjm), kind=fftkind)
+                  ckm = ckm + cmplx(-aimag(cjm), real(cjm), kind=fftkind)
+                end if
+                !-- avoid useless multiplies
+                if (s1 == 0.0_fftkind) then
+                  array(k1) = ckp
+                  array(k2) = cjp
+                  array(k3) = ckm
+                else
+                  array(k1) = ckp*cmplx(c1, s1, kind=fftkind)
+                  array(k2) = cjp*cmplx(c2, s2, kind=fftkind)
+                  array(k3) = ckm*cmplx(c3, s3, kind=fftkind)
+                end if
+                kk = k3 + kspan
+                if (kk > nt) exit
+              end do
 
-                  c2 = c1 - (cd * c1 + sd * s1)
-                  s1 = sd * c1 - cd * s1 + s1
-                  c1 = 2.0_fftkind - (c2 * c2 + s1 * s1)
-                  s1 = s1 * c1
-                  c1 = c1 * c2
-                  !-- values of c2, c3, s2, s3 that will get used next time
-                  c2 = c1 * c1 - s1 * s1
-                  s2 = 2.0_fftkind * c1 * s1
-                  c3 = c2 * c1 - s2 * s1
-                  s3 = c2 * s1 + s2 * c1
-                  kk = kk - nt + jc
-                  IF (kk > kspan) EXIT
-               END DO
-               kk = kk - kspan + 1
-               IF (kk > jc) EXIT
-            END DO
-            IF (kspan == jc) RETURN
+              c2 = c1 - (cd*c1 + sd*s1)
+              s1 = sd*c1 - cd*s1 + s1
+              c1 = 2.0_fftkind - (c2*c2 + s1*s1)
+              s1 = s1*c1
+              c1 = c1*c2
+              !-- values of c2, c3, s2, s3 that will get used next time
+              c2 = c1*c1 - s1*s1
+              s2 = 2.0_fftkind*c1*s1
+              c3 = c2*c1 - s2*s1
+              s3 = c2*s1 + s2*c1
+              kk = kk - nt + jc
+              if (kk > kspan) exit
+            end do
+            kk = kk - kspan + 1
+            if (kk > jc) exit
+          end do
+          if (kspan == jc) return
 
-         CASE default
-            !-- transform for odd factors
-            k = factor (ii)
-            ispan = kspan
-            kspan = kspan / k
+        case default
+          !-- transform for odd factors
+          k = factor(ii)
+          ispan = kspan
+          kspan = kspan/k
 
-            SELECT CASE (k)
-            CASE (3) !-- transform for factor of 3 (optional code)
-               DO
-                  DO
-                     k1 = kk + kspan
-                     k2 = k1 + kspan
-                     ck = array(kk)
-                     cj = array(k1) + array(k2)
-                     array(kk) = ck + cj
-                     ck = ck - 0.5_fftkind * cj
-                     cj = (array(k1) - array(k2)) * s60
-                     array(k1) = ck + CMPLX(-AIMAG(cj), REAL(cj), kind=fftkind)
-                     array(k2) = ck + CMPLX(AIMAG(cj), -REAL(cj), kind=fftkind)
-                     kk = k2 + kspan
-                     IF (kk >= nn) EXIT
-                  END DO
-                  kk = kk - nn
-                  IF (kk > kspan) EXIT
-               END DO
+          select case (k)
+          case (3) !-- transform for factor of 3 (optional code)
+            do
+              do
+                k1 = kk + kspan
+                k2 = k1 + kspan
+                ck = array(kk)
+                cj = array(k1) + array(k2)
+                array(kk) = ck + cj
+                ck = ck - 0.5_fftkind*cj
+                cj = (array(k1) - array(k2))*s60
+                array(k1) = ck + cmplx(-aimag(cj), real(cj), kind=fftkind)
+                array(k2) = ck + cmplx(aimag(cj), -real(cj), kind=fftkind)
+                kk = k2 + kspan
+                if (kk >= nn) exit
+              end do
+              kk = kk - nn
+              if (kk > kspan) exit
+            end do
 
-            CASE (5) !-- transform for factor of 5 (optional code)
-               c2 = c72 * c72 - s72 * s72
-               s2 = 2.0_fftkind * c72 * s72
-               DO
-                  DO
-                     k1 = kk + kspan
-                     k2 = k1 + kspan
-                     k3 = k2 + kspan
-                     k4 = k3 + kspan
-                     ckp = array(k1) + array(k4)
-                     ckm = array(k1) - array(k4)
-                     cjp = array(k2) + array(k3)
-                     cjm = array(k2) - array(k3)
-                     cc = array(kk)
-                     array(kk) = cc + ckp + cjp
-                     ck = ckp * c72 + cjp * c2 + cc
-                     cj = ckm * s72 + cjm * s2
-                     array(k1) = ck + CMPLX(-AIMAG(cj), REAL(cj), kind=fftkind)
-                     array(k4) = ck + CMPLX(AIMAG(cj), -REAL(cj), kind=fftkind)
-                     ck = ckp * c2 + cjp * c72 + cc
-                     cj = ckm * s2 - cjm * s72
-                     array(k2) = ck + CMPLX(-AIMAG(cj), REAL(cj), kind=fftkind)
-                     array(k3) = ck + CMPLX(AIMAG(cj), -REAL(cj), kind=fftkind)
-                     kk = k4 + kspan
-                     IF (kk >= nn) EXIT
-                  END DO
-                  kk = kk - nn
-                  IF (kk > kspan) EXIT
-               END DO
+          case (5) !-- transform for factor of 5 (optional code)
+            c2 = c72*c72 - s72*s72
+            s2 = 2.0_fftkind*c72*s72
+            do
+              do
+                k1 = kk + kspan
+                k2 = k1 + kspan
+                k3 = k2 + kspan
+                k4 = k3 + kspan
+                ckp = array(k1) + array(k4)
+                ckm = array(k1) - array(k4)
+                cjp = array(k2) + array(k3)
+                cjm = array(k2) - array(k3)
+                cc = array(kk)
+                array(kk) = cc + ckp + cjp
+                ck = ckp*c72 + cjp*c2 + cc
+                cj = ckm*s72 + cjm*s2
+                array(k1) = ck + cmplx(-aimag(cj), real(cj), kind=fftkind)
+                array(k4) = ck + cmplx(aimag(cj), -real(cj), kind=fftkind)
+                ck = ckp*c2 + cjp*c72 + cc
+                cj = ckm*s2 - cjm*s72
+                array(k2) = ck + cmplx(-aimag(cj), real(cj), kind=fftkind)
+                array(k3) = ck + cmplx(aimag(cj), -real(cj), kind=fftkind)
+                kk = k4 + kspan
+                if (kk >= nn) exit
+              end do
+              kk = kk - nn
+              if (kk > kspan) exit
+            end do
 
-            CASE default
-               IF (k /= jf) THEN
-                  jf = k
-                  s1 = pi2 / k
-                  c1 = COS(s1)
-                  s1 = SIN(s1)
-                  cosine (jf) = 1.0_fftkind
-                  sine (jf) = 0.0_fftkind
-                  j = 1
-                  DO
-                     cosine (j) = cosine (k) * c1 + sine (k) * s1
-                     sine (j) = cosine (k) * s1 - sine (k) * c1
-                     k = k-1
-                     cosine (k) = cosine (j)
-                     sine (k) = -sine (j)
-                     j = j + 1
-                     IF (j >= k) EXIT
-                  END DO
-               END IF
-               DO
-                  DO
-                     k1 = kk
-                     k2 = kk + ispan
-                     cc = array(kk)
-                     ck = cc
-                     j = 1
-                     k1 = k1 + kspan
-                     DO
-                        k2 = k2 - kspan
-                        j = j + 1
-                        ctmp(j) = array(k1) + array(k2)
-                        ck = ck + ctmp(j)
-                        j = j + 1
-                        ctmp(j) = array(k1) - array(k2)
-                        k1 = k1 + kspan
-                        IF (k1 >= k2) EXIT
-                     END DO
-                     array(kk) = ck
-                     k1 = kk
-                     k2 = kk + ispan
-                     j = 1
-                     DO
-                        k1 = k1 + kspan;
-                        k2 = k2 - kspan;
-                        jj = j
-                        ck = cc
-                        cj = (0.0_fftkind, 0.0_fftkind)
-                        k = 1
-                        DO
-                           k = k + 1
-                           ck = ck + ctmp(k) * cosine (jj)
-                           k = k + 1
-                           cj = cj + ctmp(k) * sine (jj)
-                           jj = jj + j
-                           IF (jj > jf) jj = jj - jf
-                           IF (k >= jf) EXIT
-                        END DO
-                        k = jf - j
-                        array(k1) = ck + CMPLX(-AIMAG(cj), REAL(cj), kind=fftkind)
-                        array(k2) = ck + CMPLX(AIMAG(cj), -REAL(cj), kind=fftkind)
-                        j = j + 1
-                        IF (j >= k) EXIT
-                     END DO
-                     kk = kk + ispan
-                     IF (kk > nn) EXIT
-                  END DO
-                  kk = kk - nn
-                  IF (kk > kspan) EXIT
-               END DO
+          case default
+            if (k /= jf) then
+              jf = k
+              s1 = pi2/k
+              c1 = cos(s1)
+              s1 = sin(s1)
+              cosine(jf) = 1.0_fftkind
+              sine(jf) = 0.0_fftkind
+              j = 1
+              do
+                cosine(j) = cosine(k)*c1 + sine(k)*s1
+                sine(j) = cosine(k)*s1 - sine(k)*c1
+                k = k - 1
+                cosine(k) = cosine(j)
+                sine(k) = -sine(j)
+                j = j + 1
+                if (j >= k) exit
+              end do
+            end if
+            do
+              do
+                k1 = kk
+                k2 = kk + ispan
+                cc = array(kk)
+                ck = cc
+                j = 1
+                k1 = k1 + kspan
+                do
+                  k2 = k2 - kspan
+                  j = j + 1
+                  ctmp(j) = array(k1) + array(k2)
+                  ck = ck + ctmp(j)
+                  j = j + 1
+                  ctmp(j) = array(k1) - array(k2)
+                  k1 = k1 + kspan
+                  if (k1 >= k2) exit
+                end do
+                array(kk) = ck
+                k1 = kk
+                k2 = kk + ispan
+                j = 1
+                do
+                  k1 = k1 + kspan; 
+                  k2 = k2 - kspan; 
+                  jj = j
+                  ck = cc
+                  cj = (0.0_fftkind, 0.0_fftkind)
+                  k = 1
+                  do
+                    k = k + 1
+                    ck = ck + ctmp(k)*cosine(jj)
+                    k = k + 1
+                    cj = cj + ctmp(k)*sine(jj)
+                    jj = jj + j
+                    if (jj > jf) jj = jj - jf
+                    if (k >= jf) exit
+                  end do
+                  k = jf - j
+                  array(k1) = ck + cmplx(-aimag(cj), real(cj), kind=fftkind)
+                  array(k2) = ck + cmplx(aimag(cj), -real(cj), kind=fftkind)
+                  j = j + 1
+                  if (j >= k) exit
+                end do
+                kk = kk + ispan
+                if (kk > nn) exit
+              end do
+              kk = kk - nn
+              if (kk > kspan) exit
+            end do
 
-            END SELECT
-            !--  multiply by rotation factor (except for factors of 2 and 4)
-            IF (ii == nfactor) RETURN
-            kk = jc + 1
-            DO
-               c2 = 1.0_fftkind - cd
-               s1 = sd
-               DO
-                  c1 = c2
-                  s2 = s1
-                  kk = kk + kspan
-                  DO
-                     DO
-                        array(kk) = CMPLX(c2, s2, kind=fftkind) * array(kk)
-                        kk = kk + ispan
-                        IF (kk > nt) EXIT
-                     END DO
-                     ak = s1 * s2
-                     s2 = s1 * c2 + c1 * s2
-                     c2 = c1 * c2 - ak
-                     kk = kk - nt + kspan
-                     IF (kk > ispan) EXIT
-                  END DO
-                  c2 = c1 - (cd * c1 + sd * s1)
-                  s1 = s1 + sd * c1 - cd * s1
-                  c1 = 2.0_fftkind - (c2 * c2 + s1 * s1)
-                  s1 = s1 * c1
-                  c2 = c2 * c1
-                  kk = kk - ispan + jc
-                  IF (kk > kspan) EXIT
-               END DO
-               kk = kk - kspan + jc + 1
-               IF (kk > jc + jc) EXIT
-            END DO
+          end select
+          !--  multiply by rotation factor (except for factors of 2 and 4)
+          if (ii == nfactor) return
+          kk = jc + 1
+          do
+            c2 = 1.0_fftkind - cd
+            s1 = sd
+            do
+              c1 = c2
+              s2 = s1
+              kk = kk + kspan
+              do
+                do
+                  array(kk) = cmplx(c2, s2, kind=fftkind)*array(kk)
+                  kk = kk + ispan
+                  if (kk > nt) exit
+                end do
+                ak = s1*s2
+                s2 = s1*c2 + c1*s2
+                c2 = c1*c2 - ak
+                kk = kk - nt + kspan
+                if (kk > ispan) exit
+              end do
+              c2 = c1 - (cd*c1 + sd*s1)
+              s1 = s1 + sd*c1 - cd*s1
+              c1 = 2.0_fftkind - (c2*c2 + s1*s1)
+              s1 = s1*c1
+              c2 = c2*c1
+              kk = kk - ispan + jc
+              if (kk > kspan) exit
+            end do
+            kk = kk - kspan + jc + 1
+            if (kk > jc + jc) exit
+          end do
 
-         END SELECT
-      END DO
-    END SUBROUTINE transform
+        end select
+      end do
+    end subroutine transform
 
-
-    SUBROUTINE permute
+    subroutine permute
       !--  permute the results to normal order---done in two stages
       !--  permutation for square factors of n
-      perm (1) = ns
-      IF (kt > 0) THEN
-         k = kt + kt + 1
-         IF (nfactor < k) k = k - 1
-         j = 1
-         perm (k + 1) = jc
-         DO
-            perm (j + 1) = perm (j) / factor (j)
-            perm (k) = perm (k + 1) * factor (j)
-            j = j + 1
-            k = k - 1
-            IF (j >= k) EXIT
-         END DO
-         k3 = perm (k + 1)
-         kspan = perm (2)
-         kk = jc + 1
-         k2 = kspan + 1
-         j = 1
+      perm(1) = ns
+      if (kt > 0) then
+        k = kt + kt + 1
+        if (nfactor < k) k = k - 1
+        j = 1
+        perm(k + 1) = jc
+        do
+          perm(j + 1) = perm(j)/factor(j)
+          perm(k) = perm(k + 1)*factor(j)
+          j = j + 1
+          k = k - 1
+          if (j >= k) exit
+        end do
+        k3 = perm(k + 1)
+        kspan = perm(2)
+        kk = jc + 1
+        k2 = kspan + 1
+        j = 1
 
-         IF (npass /= ntotal) THEN
-            permute_multi: DO
-               DO
-                  DO
-                     k = kk + jc
-                     DO
-                        !-- swap array(kk) <> array(k2)
-                        ck = array(kk)
-                        array(kk) = array(k2)
-                        array(k2) = ck
-                        kk = kk + 1
-                        k2 = k2 + 1
-                        IF (kk >= k) EXIT
-                     END DO
-                     kk = kk + ns - jc
-                     k2 = k2 + ns - jc
-                     IF (kk >= nt) EXIT
-                  END DO
-                  kk = kk - nt + jc
-                  k2 = k2 - nt + kspan
-                  IF (k2 >= ns) EXIT
-               END DO
-               DO
-                  DO
-                     k2 = k2 - perm (j)
-                     j = j + 1
-                     k2 = perm (j + 1) + k2
-                     IF (k2 <= perm (j)) EXIT
-                  END DO
-                  j = 1
-                  DO
-                     IF (kk < k2) CYCLE permute_multi
-                     kk = kk + jc
-                     k2 = k2 + kspan
-                     IF (k2 >= ns) EXIT
-                  END DO
-                  IF (kk >= ns) EXIT
-               END DO
-               EXIT
-            END DO permute_multi
-         ELSE
-            permute_single: DO
-               DO
+        if (npass /= ntotal) then
+          permute_multi: do
+            do
+              do
+                k = kk + jc
+                do
                   !-- swap array(kk) <> array(k2)
                   ck = array(kk)
                   array(kk) = array(k2)
                   array(k2) = ck
                   kk = kk + 1
-                  k2 = k2 + kspan
-                  IF (k2 >= ns) EXIT
-               END DO
-               DO
-                  DO
-                     k2 = k2 - perm (j)
-                     j = j + 1
-                     k2 = perm (j + 1) + k2
-                     IF (k2 <= perm (j)) EXIT
-                  END DO
-                  j = 1
-                  DO
-                     IF (kk < k2) CYCLE permute_single
-                     kk = kk + 1
-                     k2 = k2 + kspan
-                     IF (k2 >= ns) EXIT
-                  END DO
-                  IF (kk >= ns) EXIT
-               END DO
-               EXIT
-            END DO permute_single
-         END IF
-         jc = k3
-      END IF
+                  k2 = k2 + 1
+                  if (kk >= k) exit
+                end do
+                kk = kk + ns - jc
+                k2 = k2 + ns - jc
+                if (kk >= nt) exit
+              end do
+              kk = kk - nt + jc
+              k2 = k2 - nt + kspan
+              if (k2 >= ns) exit
+            end do
+            do
+              do
+                k2 = k2 - perm(j)
+                j = j + 1
+                k2 = perm(j + 1) + k2
+                if (k2 <= perm(j)) exit
+              end do
+              j = 1
+              do
+                if (kk < k2) cycle permute_multi
+                kk = kk + jc
+                k2 = k2 + kspan
+                if (k2 >= ns) exit
+              end do
+              if (kk >= ns) exit
+            end do
+            exit
+          end do permute_multi
+        else
+          permute_single: do
+            do
+              !-- swap array(kk) <> array(k2)
+              ck = array(kk)
+              array(kk) = array(k2)
+              array(k2) = ck
+              kk = kk + 1
+              k2 = k2 + kspan
+              if (k2 >= ns) exit
+            end do
+            do
+              do
+                k2 = k2 - perm(j)
+                j = j + 1
+                k2 = perm(j + 1) + k2
+                if (k2 <= perm(j)) exit
+              end do
+              j = 1
+              do
+                if (kk < k2) cycle permute_single
+                kk = kk + 1
+                k2 = k2 + kspan
+                if (k2 >= ns) exit
+              end do
+              if (kk >= ns) exit
+            end do
+            exit
+          end do permute_single
+        end if
+        jc = k3
+      end if
 
-      IF (ISHFT(kt, 1) + 1 >= nfactor) RETURN
+      if (ishft(kt, 1) + 1 >= nfactor) return
 
-      ispan = perm (kt + 1)
+      ispan = perm(kt + 1)
       !-- permutation for square-free factors of n
       j = nfactor - kt
-      factor (j + 1) = 1
-      DO
-         factor(j) = factor(j) * factor(j+1)
-         j = j - 1
-         IF (j == kt) EXIT
-      END DO
+      factor(j + 1) = 1
+      do
+        factor(j) = factor(j)*factor(j + 1)
+        j = j - 1
+        if (j == kt) exit
+      end do
       kt = kt + 1
       nn = factor(kt) - 1
       j = 0
       jj = 0
-      DO
-         k = kt + 1
-         k2 = factor(kt)
-         kk = factor(k)
-         j = j + 1
-         IF (j > nn) EXIT !-- exit infinite loop
-         jj = jj + kk
-         DO WHILE (jj >= k2)
-            jj = jj - k2
-            k2 = kk
-            k = k + 1
-            kk = factor(k)
-            jj = jj + kk
-         END DO
-         perm (j) = jj
-      END DO
+      do
+        k = kt + 1
+        k2 = factor(kt)
+        kk = factor(k)
+        j = j + 1
+        if (j > nn) exit !-- exit infinite loop
+        jj = jj + kk
+        do while (jj >= k2)
+          jj = jj - k2
+          k2 = kk
+          k = k + 1
+          kk = factor(k)
+          jj = jj + kk
+        end do
+        perm(j) = jj
+      end do
       !--  determine the permutation cycles of length greater than 1
       j = 0
-      DO
-         DO
-            j = j + 1
-            kk = perm(j)
-            IF (kk >= 0) EXIT
-         END DO
-         IF (kk /= j) THEN
-            DO
-               k = kk
-               kk = perm (k)
-               perm (k) = -kk
-               IF (kk == j) EXIT
-            END DO
-            k3 = kk
-         ELSE
-            perm (j) = -j
-            IF (j == nn) EXIT !-- exit infinite loop
-         END IF
-      END DO
+      do
+        do
+          j = j + 1
+          kk = perm(j)
+          if (kk >= 0) exit
+        end do
+        if (kk /= j) then
+          do
+            k = kk
+            kk = perm(k)
+            perm(k) = -kk
+            if (kk == j) exit
+          end do
+          k3 = kk
+        else
+          perm(j) = -j
+          if (j == nn) exit !-- exit infinite loop
+        end if
+      end do
       !--  reorder a and b, following the permutation cycles
-      DO
-         j = k3 + 1
-         nt = nt - ispan
-         ii = nt - 1 + 1
-         IF (nt < 0) EXIT !-- exit infinite loop
-         DO
-            DO
-               j = j-1
-               IF (perm(j) >= 0) EXIT
-            END DO
-            jj = jc
-            DO
-               kspan = jj
-               IF (jj > maxfactor) kspan = maxfactor
-               jj = jj - kspan;
-               k = perm(j)
-               kk = jc * k + ii + jj
-               k1 = kk + kspan
-               k2 = 0
-               DO
-                  k2 = k2 + 1
-                  ctmp(k2) = array(k1)
-                  k1 = k1 - 1;
-                  IF (k1 == kk) EXIT
-               END DO
-               DO
-                  k1 = kk + kspan
-                  k2 = k1 - jc * (k + perm(k))
-                  k = -perm(k)
-                  DO
-                     array(k1) = array(k2)
-                     k1 = k1 - 1
-                     k2 = k2 - 1
-                     IF (k1 == kk) EXIT
-                  END DO
-                  kk = k2
-                  IF (k == j) EXIT
-               END DO
-               k1 = kk + kspan
-               k2 = 0
-               DO
-                  k2 = k2 + 1
-                  array(k1) = ctmp(k2)
-                  k1 = k1 - 1;
-                  IF (k1 == kk) EXIT
-               END DO
-               IF (jj == 0) EXIT
-            END DO
-            IF (j == 1) EXIT
-         END DO
-      END DO
+      do
+        j = k3 + 1
+        nt = nt - ispan
+        ii = nt - 1 + 1
+        if (nt < 0) exit !-- exit infinite loop
+        do
+          do
+            j = j - 1
+            if (perm(j) >= 0) exit
+          end do
+          jj = jc
+          do
+            kspan = jj
+            if (jj > maxfactor) kspan = maxfactor
+            jj = jj - kspan; 
+            k = perm(j)
+            kk = jc*k + ii + jj
+            k1 = kk + kspan
+            k2 = 0
+            do
+              k2 = k2 + 1
+              ctmp(k2) = array(k1)
+              k1 = k1 - 1; 
+              if (k1 == kk) exit
+            end do
+            do
+              k1 = kk + kspan
+              k2 = k1 - jc*(k + perm(k))
+              k = -perm(k)
+              do
+                array(k1) = array(k2)
+                k1 = k1 - 1
+                k2 = k2 - 1
+                if (k1 == kk) exit
+              end do
+              kk = k2
+              if (k == j) exit
+            end do
+            k1 = kk + kspan
+            k2 = 0
+            do
+              k2 = k2 + 1
+              array(k1) = ctmp(k2)
+              k1 = k1 - 1; 
+              if (k1 == kk) exit
+            end do
+            if (jj == 0) exit
+          end do
+          if (j == 1) exit
+        end do
+      end do
 
-    END SUBROUTINE permute
+    end subroutine permute
 
-  END SUBROUTINE fftradix
+  end subroutine fftradix
 
-END MODULE singleton
+end module singleton

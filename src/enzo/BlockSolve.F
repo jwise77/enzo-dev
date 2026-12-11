@@ -4,7 +4,7 @@ c  Copyright 2006 Daniel R. Reynolds
 c  Copyright 2006 Laboratory for Computational Astrophysics
 c  Copyright 2006 Regents of the University of California
 c
-c  This software is released under the terms of the "Enzo Public 
+c  This software is released under the terms of the "Enzo Public
 c  License" in the accompanying LICENSE file.
 c=======================================================================
       subroutine BlockSolve(Amat, xvec, bvec, N, M, ier)
@@ -21,47 +21,47 @@ c     bvec       - right-hand side NxM matrix
 c     N          - size of square matrix Amat
 c     M          - number of systems to solve
 c
-c  OUTPUT ARGUMENTS: 
+c  OUTPUT ARGUMENTS:
 c     xvec       - solution NxM matrix
 c     ier        - INTG_PREC return flag (0=>failure, 1=>success)
 c
 c=======================================================================
-      implicit none
+        implicit none
 #include "fortran_types.def"
 c
 c  argument declarations
-      INTG_PREC  N, M
-      INTG_PREC  ier
-      R_PREC  Amat(N*N), xvec(N*M), bvec(N*M)
+        INTG_PREC  N, M
+        INTG_PREC  ier
+        R_PREC  Amat(N*N), xvec(N*M), bvec(N*M)
 c
 c  locals
-      INTG_PREC  i, ierr, ipiv(N)
+        INTG_PREC  i, ierr, ipiv(N)
 c
 c=======================================================================
 c
 c     initialize return flag to success
-      ier = 1
+        ier = 1
 c
 c     compute LU decomposition of Amat
-      call ugetrf(N,N,Amat,N,ipiv,ierr)
-      if (ierr .gt. 0) then
-         ier = 0
-         return
-      endif
+        call ugetrf(N,N,Amat,N,ipiv,ierr)
+        if (ierr .gt. 0) then
+          ier = 0
+          return
+        endif
 c
 c     copy bvec into xvec
-      do i = 1,M*N
-         xvec(i) = bvec(i)
-      enddo
+        do i = 1,M*N
+          xvec(i) = bvec(i)
+        enddo
 c
 c     solve block system
-      call ugetrs('N',N,M,Amat,N,ipiv,xvec,N,ierr)
-      if (ierr .gt. 0) then
-         ier = 0
-         return
-      endif
+        call ugetrs('N',N,M,Amat,N,ipiv,xvec,N,ierr)
+        if (ierr .gt. 0) then
+          ier = 0
+          return
+        endif
 c
-      return
+        return
       end
 c
 c=======================================================================
@@ -81,13 +81,13 @@ c
       SUBROUTINE UGEMM ( TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB,
      $                   BETA, C, LDC )
 *     .. Scalar Arguments ..
-      implicit none
+        implicit none
 #include "fortran_types.def"
-      CHARACTER*1        TRANSA, TRANSB
-      INTG_PREC          M, N, K, LDA, LDB, LDC
-      R_PREC             ALPHA, BETA
+        CHARACTER*1        TRANSA, TRANSB
+        INTG_PREC          M, N, K, LDA, LDB, LDC
+        R_PREC             ALPHA, BETA
 *     .. Array Arguments ..
-      R_PREC             A( LDA, * ), B( LDB, * ), C( LDC, * )
+        R_PREC             A( LDA, * ), B( LDB, * ), C( LDC, * )
 *     ..
 *
 *  Purpose
@@ -211,19 +211,19 @@ c
 *
 *
 *     .. External Functions ..
-      LOGIC_PREC         LSAME
-      EXTERNAL           LSAME
+        LOGIC_PREC         LSAME
+        EXTERNAL           LSAME
 *     .. External Subroutines ..
-      EXTERNAL           E_XERBLA
+        EXTERNAL           E_XERBLA
 *     .. Intrinsic Functions ..
-      INTRINSIC          MAX
+        INTRINSIC          MAX
 *     .. Local Scalars ..
-      LOGIC_PREC         NOTA, NOTB
-      INTG_PREC          I, INFO, J, L, NCOLA, NROWA, NROWB
-      R_PREC             TEMP
+        LOGIC_PREC         NOTA, NOTB
+        INTG_PREC          I, INFO, J, L, NCOLA, NROWA, NROWB
+        R_PREC             TEMP
 *     .. Parameters ..
-      R_PREC             ONE         , ZERO
-      PARAMETER        ( ONE = 1._RKIND, ZERO = 0._RKIND )
+        R_PREC             ONE         , ZERO
+        PARAMETER        ( ONE = 1._RKIND, ZERO = 0._RKIND )
 *     ..
 *     .. Executable Statements ..
 *
@@ -231,164 +231,164 @@ c
 *     transposed and set  NROWA, NCOLA and  NROWB  as the number of rows
 *     and  columns of  A  and the  number of  rows  of  B  respectively.
 *
-      NOTA  = LSAME( TRANSA, 'N' )
-      NOTB  = LSAME( TRANSB, 'N' )
-      IF( NOTA )THEN
-         NROWA = M
-         NCOLA = K
-      ELSE
-         NROWA = K
-         NCOLA = M
-      END IF
-      IF( NOTB )THEN
-         NROWB = K
-      ELSE
-         NROWB = N
-      END IF
+        NOTA  = LSAME( TRANSA, 'N' )
+        NOTB  = LSAME( TRANSB, 'N' )
+        IF( NOTA )THEN
+          NROWA = M
+          NCOLA = K
+        ELSE
+          NROWA = K
+          NCOLA = M
+        END IF
+        IF( NOTB )THEN
+          NROWB = K
+        ELSE
+          NROWB = N
+        END IF
 *
 *     Test the input parameters.
 *
-      INFO = 0
-      IF(      ( .NOT.NOTA                 ).AND.
-     $         ( .NOT.LSAME( TRANSA, 'C' ) ).AND.
-     $         ( .NOT.LSAME( TRANSA, 'T' ) )      )THEN
-         INFO = 1
-      ELSE IF( ( .NOT.NOTB                 ).AND.
-     $         ( .NOT.LSAME( TRANSB, 'C' ) ).AND.
-     $         ( .NOT.LSAME( TRANSB, 'T' ) )      )THEN
-         INFO = 2
-      ELSE IF( M  .LT.0               )THEN
-         INFO = 3
-      ELSE IF( N  .LT.0               )THEN
-         INFO = 4
-      ELSE IF( K  .LT.0               )THEN
-         INFO = 5
-      ELSE IF( LDA.LT.MAX( 1, NROWA ) )THEN
-         INFO = 8
-      ELSE IF( LDB.LT.MAX( 1, NROWB ) )THEN
-         INFO = 10
-      ELSE IF( LDC.LT.MAX( 1, M     ) )THEN
-         INFO = 13
-      END IF
-      IF( INFO.NE.0 )THEN
-         CALL E_XERBLA( 'UGEMM ', INFO )
-         RETURN
-      END IF
+        INFO = 0
+        IF(      ( .NOT.NOTA                 ).AND.
+     $           ( .NOT.LSAME( TRANSA, 'C' ) ).AND.
+     $           ( .NOT.LSAME( TRANSA, 'T' ) )      )THEN
+          INFO = 1
+        ELSE IF( ( .NOT.NOTB                 ).AND.
+     $           ( .NOT.LSAME( TRANSB, 'C' ) ).AND.
+     $           ( .NOT.LSAME( TRANSB, 'T' ) )      )THEN
+          INFO = 2
+        ELSE IF( M  .LT.0               )THEN
+          INFO = 3
+        ELSE IF( N  .LT.0               )THEN
+          INFO = 4
+        ELSE IF( K  .LT.0               )THEN
+          INFO = 5
+        ELSE IF( LDA.LT.MAX( 1, NROWA ) )THEN
+          INFO = 8
+        ELSE IF( LDB.LT.MAX( 1, NROWB ) )THEN
+          INFO = 10
+        ELSE IF( LDC.LT.MAX( 1, M     ) )THEN
+          INFO = 13
+        END IF
+        IF( INFO.NE.0 )THEN
+          CALL E_XERBLA( 'UGEMM ', INFO )
+          RETURN
+        END IF
 *
 *     Quick return if possible.
 *
-      IF( ( M.EQ.0 ).OR.( N.EQ.0 ).OR.
-     $    ( ( ( ALPHA.EQ.ZERO ).OR.( K.EQ.0 ) ).AND.( BETA.EQ.ONE ) ) )
-     $   RETURN
+        IF( ( M.EQ.0 ).OR.( N.EQ.0 ).OR.
+     $      ( ( ( ALPHA.EQ.ZERO ).OR.( K.EQ.0 ) ).AND.( BETA.EQ.ONE ) ) )
+     $     RETURN
 *
 *     And if  alpha.eq.zero.
 *
-      IF( ALPHA.EQ.ZERO )THEN
-         IF( BETA.EQ.ZERO )THEN
+        IF( ALPHA.EQ.ZERO )THEN
+          IF( BETA.EQ.ZERO )THEN
             DO 20, J = 1, N
-               DO 10, I = 1, M
-                  C( I, J ) = ZERO
-   10          CONTINUE
+              DO 10, I = 1, M
+                C( I, J ) = ZERO
+   10         CONTINUE
    20       CONTINUE
-         ELSE
+          ELSE
             DO 40, J = 1, N
-               DO 30, I = 1, M
-                  C( I, J ) = BETA*C( I, J )
-   30          CONTINUE
+              DO 30, I = 1, M
+                C( I, J ) = BETA*C( I, J )
+   30         CONTINUE
    40       CONTINUE
-         END IF
-         RETURN
-      END IF
+          END IF
+          RETURN
+        END IF
 *
 *     Start the operations.
 *
-      IF( NOTB )THEN
-         IF( NOTA )THEN
+        IF( NOTB )THEN
+          IF( NOTA )THEN
 *
 *           Form  C := alpha*A*B + beta*C.
 *
             DO 90, J = 1, N
-               IF( BETA.EQ.ZERO )THEN
-                  DO 50, I = 1, M
-                     C( I, J ) = ZERO
-   50             CONTINUE
-               ELSE IF( BETA.NE.ONE )THEN
-                  DO 60, I = 1, M
-                     C( I, J ) = BETA*C( I, J )
-   60             CONTINUE
-               END IF
-               DO 80, L = 1, K
-                  IF( B( L, J ).NE.ZERO )THEN
-                     TEMP = ALPHA*B( L, J )
-                     DO 70, I = 1, M
-                        C( I, J ) = C( I, J ) + TEMP*A( I, L )
-   70                CONTINUE
-                  END IF
-   80          CONTINUE
+              IF( BETA.EQ.ZERO )THEN
+                DO 50, I = 1, M
+                  C( I, J ) = ZERO
+   50           CONTINUE
+              ELSE IF( BETA.NE.ONE )THEN
+                DO 60, I = 1, M
+                  C( I, J ) = BETA*C( I, J )
+   60           CONTINUE
+              END IF
+              DO 80, L = 1, K
+                IF( B( L, J ).NE.ZERO )THEN
+                  TEMP = ALPHA*B( L, J )
+                  DO 70, I = 1, M
+                    C( I, J ) = C( I, J ) + TEMP*A( I, L )
+   70             CONTINUE
+                END IF
+   80         CONTINUE
    90       CONTINUE
-         ELSE
+          ELSE
 *
 *           Form  C := alpha*A'*B + beta*C
 *
             DO 120, J = 1, N
-               DO 110, I = 1, M
-                  TEMP = ZERO
-                  DO 100, L = 1, K
-                     TEMP = TEMP + A( L, I )*B( L, J )
-  100             CONTINUE
-                  IF( BETA.EQ.ZERO )THEN
-                     C( I, J ) = ALPHA*TEMP
-                  ELSE
-                     C( I, J ) = ALPHA*TEMP + BETA*C( I, J )
-                  END IF
-  110          CONTINUE
+              DO 110, I = 1, M
+                TEMP = ZERO
+                DO 100, L = 1, K
+                  TEMP = TEMP + A( L, I )*B( L, J )
+  100           CONTINUE
+                IF( BETA.EQ.ZERO )THEN
+                  C( I, J ) = ALPHA*TEMP
+                ELSE
+                  C( I, J ) = ALPHA*TEMP + BETA*C( I, J )
+                END IF
+  110         CONTINUE
   120       CONTINUE
-         END IF
-      ELSE
-         IF( NOTA )THEN
+          END IF
+        ELSE
+          IF( NOTA )THEN
 *
 *           Form  C := alpha*A*B' + beta*C
 *
             DO 170, J = 1, N
-               IF( BETA.EQ.ZERO )THEN
-                  DO 130, I = 1, M
-                     C( I, J ) = ZERO
-  130             CONTINUE
-               ELSE IF( BETA.NE.ONE )THEN
-                  DO 140, I = 1, M
-                     C( I, J ) = BETA*C( I, J )
-  140             CONTINUE
-               END IF
-               DO 160, L = 1, K
-                  IF( B( J, L ).NE.ZERO )THEN
-                     TEMP = ALPHA*B( J, L )
-                     DO 150, I = 1, M
-                        C( I, J ) = C( I, J ) + TEMP*A( I, L )
-  150                CONTINUE
-                  END IF
-  160          CONTINUE
+              IF( BETA.EQ.ZERO )THEN
+                DO 130, I = 1, M
+                  C( I, J ) = ZERO
+  130           CONTINUE
+              ELSE IF( BETA.NE.ONE )THEN
+                DO 140, I = 1, M
+                  C( I, J ) = BETA*C( I, J )
+  140           CONTINUE
+              END IF
+              DO 160, L = 1, K
+                IF( B( J, L ).NE.ZERO )THEN
+                  TEMP = ALPHA*B( J, L )
+                  DO 150, I = 1, M
+                    C( I, J ) = C( I, J ) + TEMP*A( I, L )
+  150             CONTINUE
+                END IF
+  160         CONTINUE
   170       CONTINUE
-         ELSE
+          ELSE
 *
 *           Form  C := alpha*A'*B' + beta*C
 *
             DO 200, J = 1, N
-               DO 190, I = 1, M
-                  TEMP = ZERO
-                  DO 180, L = 1, K
-                     TEMP = TEMP + A( L, I )*B( J, L )
-  180             CONTINUE
-                  IF( BETA.EQ.ZERO )THEN
-                     C( I, J ) = ALPHA*TEMP
-                  ELSE
-                     C( I, J ) = ALPHA*TEMP + BETA*C( I, J )
-                  END IF
-  190          CONTINUE
+              DO 190, I = 1, M
+                TEMP = ZERO
+                DO 180, L = 1, K
+                  TEMP = TEMP + A( L, I )*B( J, L )
+  180           CONTINUE
+                IF( BETA.EQ.ZERO )THEN
+                  C( I, J ) = ALPHA*TEMP
+                ELSE
+                  C( I, J ) = ALPHA*TEMP + BETA*C( I, J )
+                END IF
+  190         CONTINUE
   200       CONTINUE
-         END IF
-      END IF
+          END IF
+        END IF
 *
-      RETURN
+        RETURN
 *
 *     End of UGEMM .
 *
@@ -398,14 +398,14 @@ c=======================================================================
 c
       SUBROUTINE UGEMV ( TRANS, M, N, ALPHA, A, LDA, X, INCX,
      $                   BETA, Y, INCY )
-      implicit none
+        implicit none
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
-      R_PREC             ALPHA, BETA
-      INTG_PREC          INCX, INCY, LDA, M, N
-      CHARACTER*1        TRANS
+        R_PREC             ALPHA, BETA
+        INTG_PREC          INCX, INCY, LDA, M, N
+        CHARACTER*1        TRANS
 *     .. Array Arguments ..
-      R_PREC             A( LDA, * ), X( * ), Y( * )
+        R_PREC             A( LDA, * ), X( * ), Y( * )
 *     ..
 *
 *  Purpose
@@ -500,161 +500,161 @@ c
 *
 *
 *     .. Parameters ..
-      R_PREC             ONE         , ZERO
-      PARAMETER        ( ONE = 1._RKIND, ZERO = 0._RKIND )
+        R_PREC             ONE         , ZERO
+        PARAMETER        ( ONE = 1._RKIND, ZERO = 0._RKIND )
 *     .. Local Scalars ..
-      R_PREC             TEMP
-      INTG_PREC          I, INFO, IX, IY, J, JX, JY, KX, KY, LENX, LENY
+        R_PREC             TEMP
+        INTG_PREC          I, INFO, IX, IY, J, JX, JY, KX, KY, LENX, LENY
 *     .. External Functions ..
-      LOGIC_PREC         LSAME
-      EXTERNAL           LSAME
+        LOGIC_PREC         LSAME
+        EXTERNAL           LSAME
 *     .. External Subroutines ..
-      EXTERNAL           E_XERBLA
+        EXTERNAL           E_XERBLA
 *     .. Intrinsic Functions ..
-      INTRINSIC          MAX
+        INTRINSIC          MAX
 *     ..
 *     .. Executable Statements ..
 *
 *     Test the input parameters.
 *
-      INFO = 0
-      IF     ( .NOT.LSAME( TRANS, 'N' ).AND.
-     $         .NOT.LSAME( TRANS, 'T' ).AND.
-     $         .NOT.LSAME( TRANS, 'C' )      )THEN
-         INFO = 1
-      ELSE IF( M.LT.0 )THEN
-         INFO = 2
-      ELSE IF( N.LT.0 )THEN
-         INFO = 3
-      ELSE IF( LDA.LT.MAX( 1, M ) )THEN
-         INFO = 6
-      ELSE IF( INCX.EQ.0 )THEN
-         INFO = 8
-      ELSE IF( INCY.EQ.0 )THEN
-         INFO = 11
-      END IF
-      IF( INFO.NE.0 )THEN
-         CALL E_XERBLA( 'UGEMV ', INFO )
-         RETURN
-      END IF
+        INFO = 0
+        IF     ( .NOT.LSAME( TRANS, 'N' ).AND.
+     $           .NOT.LSAME( TRANS, 'T' ).AND.
+     $           .NOT.LSAME( TRANS, 'C' )      )THEN
+          INFO = 1
+        ELSE IF( M.LT.0 )THEN
+          INFO = 2
+        ELSE IF( N.LT.0 )THEN
+          INFO = 3
+        ELSE IF( LDA.LT.MAX( 1, M ) )THEN
+          INFO = 6
+        ELSE IF( INCX.EQ.0 )THEN
+          INFO = 8
+        ELSE IF( INCY.EQ.0 )THEN
+          INFO = 11
+        END IF
+        IF( INFO.NE.0 )THEN
+          CALL E_XERBLA( 'UGEMV ', INFO )
+          RETURN
+        END IF
 *
 *     Quick return if possible.
 *
-      IF( ( M.EQ.0 ).OR.( N.EQ.0 ).OR.
-     $    ( ( ALPHA.EQ.ZERO ).AND.( BETA.EQ.ONE ) ) )
-     $   RETURN
+        IF( ( M.EQ.0 ).OR.( N.EQ.0 ).OR.
+     $      ( ( ALPHA.EQ.ZERO ).AND.( BETA.EQ.ONE ) ) )
+     $     RETURN
 *
 *     Set  LENX  and  LENY, the lengths of the vectors x and y, and set
 *     up the start points in  X  and  Y.
 *
-      IF( LSAME( TRANS, 'N' ) )THEN
-         LENX = N
-         LENY = M
-      ELSE
-         LENX = M
-         LENY = N
-      END IF
-      IF( INCX.GT.0 )THEN
-         KX = 1
-      ELSE
-         KX = 1 - ( LENX - 1 )*INCX
-      END IF
-      IF( INCY.GT.0 )THEN
-         KY = 1
-      ELSE
-         KY = 1 - ( LENY - 1 )*INCY
-      END IF
+        IF( LSAME( TRANS, 'N' ) )THEN
+          LENX = N
+          LENY = M
+        ELSE
+          LENX = M
+          LENY = N
+        END IF
+        IF( INCX.GT.0 )THEN
+          KX = 1
+        ELSE
+          KX = 1 - ( LENX - 1 )*INCX
+        END IF
+        IF( INCY.GT.0 )THEN
+          KY = 1
+        ELSE
+          KY = 1 - ( LENY - 1 )*INCY
+        END IF
 *
 *     Start the operations. In this version the elements of A are
 *     accessed sequentially with one pass through A.
 *
 *     First form  y := beta*y.
 *
-      IF( BETA.NE.ONE )THEN
-         IF( INCY.EQ.1 )THEN
+        IF( BETA.NE.ONE )THEN
+          IF( INCY.EQ.1 )THEN
             IF( BETA.EQ.ZERO )THEN
-               DO 10, I = 1, LENY
-                  Y( I ) = ZERO
-   10          CONTINUE
+              DO 10, I = 1, LENY
+                Y( I ) = ZERO
+   10         CONTINUE
             ELSE
-               DO 20, I = 1, LENY
-                  Y( I ) = BETA*Y( I )
-   20          CONTINUE
+              DO 20, I = 1, LENY
+                Y( I ) = BETA*Y( I )
+   20         CONTINUE
             END IF
-         ELSE
+          ELSE
             IY = KY
             IF( BETA.EQ.ZERO )THEN
-               DO 30, I = 1, LENY
-                  Y( IY ) = ZERO
-                  IY      = IY   + INCY
-   30          CONTINUE
+              DO 30, I = 1, LENY
+                Y( IY ) = ZERO
+                IY      = IY   + INCY
+   30         CONTINUE
             ELSE
-               DO 40, I = 1, LENY
-                  Y( IY ) = BETA*Y( IY )
-                  IY      = IY           + INCY
-   40          CONTINUE
+              DO 40, I = 1, LENY
+                Y( IY ) = BETA*Y( IY )
+                IY      = IY           + INCY
+   40         CONTINUE
             END IF
-         END IF
-      END IF
-      IF( ALPHA.EQ.ZERO )
-     $   RETURN
-      IF( LSAME( TRANS, 'N' ) )THEN
+          END IF
+        END IF
+        IF( ALPHA.EQ.ZERO )
+     $     RETURN
+        IF( LSAME( TRANS, 'N' ) )THEN
 *
 *        Form  y := alpha*A*x + y.
 *
-         JX = KX
-         IF( INCY.EQ.1 )THEN
+          JX = KX
+          IF( INCY.EQ.1 )THEN
             DO 60, J = 1, N
-               IF( X( JX ).NE.ZERO )THEN
-                  TEMP = ALPHA*X( JX )
-                  DO 50, I = 1, M
-                     Y( I ) = Y( I ) + TEMP*A( I, J )
-   50             CONTINUE
-               END IF
-               JX = JX + INCX
+              IF( X( JX ).NE.ZERO )THEN
+                TEMP = ALPHA*X( JX )
+                DO 50, I = 1, M
+                  Y( I ) = Y( I ) + TEMP*A( I, J )
+   50           CONTINUE
+              END IF
+              JX = JX + INCX
    60       CONTINUE
-         ELSE
+          ELSE
             DO 80, J = 1, N
-               IF( X( JX ).NE.ZERO )THEN
-                  TEMP = ALPHA*X( JX )
-                  IY   = KY
-                  DO 70, I = 1, M
-                     Y( IY ) = Y( IY ) + TEMP*A( I, J )
-                     IY      = IY      + INCY
-   70             CONTINUE
-               END IF
-               JX = JX + INCX
+              IF( X( JX ).NE.ZERO )THEN
+                TEMP = ALPHA*X( JX )
+                IY   = KY
+                DO 70, I = 1, M
+                  Y( IY ) = Y( IY ) + TEMP*A( I, J )
+                  IY      = IY      + INCY
+   70           CONTINUE
+              END IF
+              JX = JX + INCX
    80       CONTINUE
-         END IF
-      ELSE
+          END IF
+        ELSE
 *
 *        Form  y := alpha*A'*x + y.
 *
-         JY = KY
-         IF( INCX.EQ.1 )THEN
+          JY = KY
+          IF( INCX.EQ.1 )THEN
             DO 100, J = 1, N
-               TEMP = ZERO
-               DO 90, I = 1, M
-                  TEMP = TEMP + A( I, J )*X( I )
-   90          CONTINUE
-               Y( JY ) = Y( JY ) + ALPHA*TEMP
-               JY      = JY      + INCY
+              TEMP = ZERO
+              DO 90, I = 1, M
+                TEMP = TEMP + A( I, J )*X( I )
+   90         CONTINUE
+              Y( JY ) = Y( JY ) + ALPHA*TEMP
+              JY      = JY      + INCY
   100       CONTINUE
-         ELSE
+          ELSE
             DO 120, J = 1, N
-               TEMP = ZERO
-               IX   = KX
-               DO 110, I = 1, M
-                  TEMP = TEMP + A( I, J )*X( IX )
-                  IX   = IX   + INCX
-  110          CONTINUE
-               Y( JY ) = Y( JY ) + ALPHA*TEMP
-               JY      = JY      + INCY
+              TEMP = ZERO
+              IX   = KX
+              DO 110, I = 1, M
+                TEMP = TEMP + A( I, J )*X( IX )
+                IX   = IX   + INCX
+  110         CONTINUE
+              Y( JY ) = Y( JY ) + ALPHA*TEMP
+              JY      = JY      + INCY
   120       CONTINUE
-         END IF
-      END IF
+          END IF
+        END IF
 *
-      RETURN
+        RETURN
 *
 *     End of UGEMV .
 *
@@ -663,13 +663,13 @@ c
 c=======================================================================
 c
       SUBROUTINE UGER  ( M, N, ALPHA, X, INCX, Y, INCY, A, LDA )
-      implicit none
+        implicit none
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
-      R_PREC             ALPHA
-      INTG_PREC          INCX, INCY, LDA, M, N
+        R_PREC             ALPHA
+        INTG_PREC          INCX, INCY, LDA, M, N
 *     .. Array Arguments ..
-      R_PREC             A( LDA, * ), X( * ), Y( * )
+        R_PREC             A( LDA, * ), X( * ), Y( * )
 *     ..
 *
 *  Purpose
@@ -743,80 +743,80 @@ c
 *
 *
 *     .. Parameters ..
-      R_PREC             ZERO
-      PARAMETER        ( ZERO = 0._RKIND )
+        R_PREC             ZERO
+        PARAMETER        ( ZERO = 0._RKIND )
 *     .. Local Scalars ..
-      R_PREC             TEMP
-      INTG_PREC          I, INFO, IX, J, JY, KX
+        R_PREC             TEMP
+        INTG_PREC          I, INFO, IX, J, JY, KX
 *     .. External Subroutines ..
-      EXTERNAL           E_XERBLA
+        EXTERNAL           E_XERBLA
 *     .. Intrinsic Functions ..
-      INTRINSIC          MAX
+        INTRINSIC          MAX
 *     ..
 *     .. Executable Statements ..
 *
 *     Test the input parameters.
 *
-      INFO = 0
-      IF     ( M.LT.0 )THEN
-         INFO = 1
-      ELSE IF( N.LT.0 )THEN
-         INFO = 2
-      ELSE IF( INCX.EQ.0 )THEN
-         INFO = 5
-      ELSE IF( INCY.EQ.0 )THEN
-         INFO = 7
-      ELSE IF( LDA.LT.MAX( 1, M ) )THEN
-         INFO = 9
-      END IF
-      IF( INFO.NE.0 )THEN
-         CALL E_XERBLA( 'UGER  ', INFO )
-         RETURN
-      END IF
+        INFO = 0
+        IF     ( M.LT.0 )THEN
+          INFO = 1
+        ELSE IF( N.LT.0 )THEN
+          INFO = 2
+        ELSE IF( INCX.EQ.0 )THEN
+          INFO = 5
+        ELSE IF( INCY.EQ.0 )THEN
+          INFO = 7
+        ELSE IF( LDA.LT.MAX( 1, M ) )THEN
+          INFO = 9
+        END IF
+        IF( INFO.NE.0 )THEN
+          CALL E_XERBLA( 'UGER  ', INFO )
+          RETURN
+        END IF
 *
 *     Quick return if possible.
 *
-      IF( ( M.EQ.0 ).OR.( N.EQ.0 ).OR.( ALPHA.EQ.ZERO ) )
-     $   RETURN
+        IF( ( M.EQ.0 ).OR.( N.EQ.0 ).OR.( ALPHA.EQ.ZERO ) )
+     $     RETURN
 *
 *     Start the operations. In this version the elements of A are
 *     accessed sequentially with one pass through A.
 *
-      IF( INCY.GT.0 )THEN
-         JY = 1
-      ELSE
-         JY = 1 - ( N - 1 )*INCY
-      END IF
-      IF( INCX.EQ.1 )THEN
-         DO 20, J = 1, N
+        IF( INCY.GT.0 )THEN
+          JY = 1
+        ELSE
+          JY = 1 - ( N - 1 )*INCY
+        END IF
+        IF( INCX.EQ.1 )THEN
+          DO 20, J = 1, N
             IF( Y( JY ).NE.ZERO )THEN
-               TEMP = ALPHA*Y( JY )
-               DO 10, I = 1, M
-                  A( I, J ) = A( I, J ) + X( I )*TEMP
-   10          CONTINUE
+              TEMP = ALPHA*Y( JY )
+              DO 10, I = 1, M
+                A( I, J ) = A( I, J ) + X( I )*TEMP
+   10         CONTINUE
             END IF
             JY = JY + INCY
-   20    CONTINUE
-      ELSE
-         IF( INCX.GT.0 )THEN
+   20     CONTINUE
+        ELSE
+          IF( INCX.GT.0 )THEN
             KX = 1
-         ELSE
+          ELSE
             KX = 1 - ( M - 1 )*INCX
-         END IF
-         DO 40, J = 1, N
+          END IF
+          DO 40, J = 1, N
             IF( Y( JY ).NE.ZERO )THEN
-               TEMP = ALPHA*Y( JY )
-               IX   = KX
-               DO 30, I = 1, M
-                  A( I, J ) = A( I, J ) + X( IX )*TEMP
-                  IX        = IX        + INCX
-   30          CONTINUE
+              TEMP = ALPHA*Y( JY )
+              IX   = KX
+              DO 30, I = 1, M
+                A( I, J ) = A( I, J ) + X( IX )*TEMP
+                IX        = IX        + INCX
+   30         CONTINUE
             END IF
             JY = JY + INCY
-   40    CONTINUE
-      END IF
+   40     CONTINUE
+        END IF
 *
-      RETURN
+        RETURN
 *
 *     End of UGER  .
 *
@@ -831,14 +831,14 @@ c
 *     Courant Institute, Argonne National Lab, and Rice University
 *     June 30, 1992
 *
-      implicit none
+        implicit none
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
-      INTG_PREC          INFO, LDA, M, N
+        INTG_PREC          INFO, LDA, M, N
 *     ..
 *     .. Array Arguments ..
-      INTG_PREC          IPIV( * )
-      R_PREC             A( LDA, * )
+        INTG_PREC          IPIV( * )
+        R_PREC             A( LDA, * )
 *     ..
 *
 *  Purpose
@@ -887,51 +887,51 @@ c
 *  =====================================================================
 *
 *     .. Parameters ..
-      R_PREC             ONE, ZERO
-      PARAMETER          ( ONE = 1._RKIND, ZERO = 0._RKIND )
+        R_PREC             ONE, ZERO
+        PARAMETER          ( ONE = 1._RKIND, ZERO = 0._RKIND )
 *     ..
 *     .. Local Scalars ..
-      INTG_PREC          J, JP
+        INTG_PREC          J, JP
 *     ..
 *     .. External Functions ..
-      INTG_PREC          e_idamax
-      EXTERNAL           e_idamax
+        INTG_PREC          e_idamax
+        EXTERNAL           e_idamax
 *     ..
 *     .. External Subroutines ..
-      EXTERNAL           UGER, USCAL, USWAP, E_XERBLA
+        EXTERNAL           UGER, USCAL, USWAP, E_XERBLA
 *     ..
 *     .. Intrinsic Functions ..
-      INTRINSIC          MAX, MIN
+        INTRINSIC          MAX, MIN
 *     ..
 *     .. Executable Statements ..
 *
 *     Test the input parameters.
 *
-      INFO = 0
-      IF( M.LT.0 ) THEN
-         INFO = -1
-      ELSE IF( N.LT.0 ) THEN
-         INFO = -2
-      ELSE IF( LDA.LT.MAX( 1, M ) ) THEN
-         INFO = -4
-      END IF
-      IF( INFO.NE.0 ) THEN
-         CALL E_XERBLA( 'UGETF2', -INFO )
-         RETURN
-      END IF
+        INFO = 0
+        IF( M.LT.0 ) THEN
+          INFO = -1
+        ELSE IF( N.LT.0 ) THEN
+          INFO = -2
+        ELSE IF( LDA.LT.MAX( 1, M ) ) THEN
+          INFO = -4
+        END IF
+        IF( INFO.NE.0 ) THEN
+          CALL E_XERBLA( 'UGETF2', -INFO )
+          RETURN
+        END IF
 *
 *     Quick return if possible
 *
-      IF( M.EQ.0 .OR. N.EQ.0 )
-     $   RETURN
+        IF( M.EQ.0 .OR. N.EQ.0 )
+     $     RETURN
 *
-      DO 10 J = 1, MIN( M, N )
+        DO 10 J = 1, MIN( M, N )
 *
 *        Find pivot and test for singularity.
 *
-         JP = J - 1 + e_idamax( M-J+1, A( J, J ), 1_IKIND )
-         IPIV( J ) = JP
-         IF( A( JP, J ).NE.ZERO ) THEN
+          JP = J - 1 + e_idamax( M-J+1, A( J, J ), 1_IKIND )
+          IPIV( J ) = JP
+          IF( A( JP, J ).NE.ZERO ) THEN
 *
 *           Apply the interchange to columns 1:N.
 *
@@ -943,20 +943,20 @@ c
             IF( J.LT.M )
      $         CALL USCAL( M-J, ONE / A( J, J ), A( J+1, J ), 1_IKIND )
 *
-         ELSE IF( INFO.EQ.0 ) THEN
+          ELSE IF( INFO.EQ.0 ) THEN
 *
             INFO = J
-         END IF
+          END IF
 *
-         IF( J.LT.MIN( M, N ) ) THEN
+          IF( J.LT.MIN( M, N ) ) THEN
 *
 *           Update trailing submatrix.
 *
             CALL UGER( M-J, N-J, -ONE, A(J+1,J), 1_IKIND, A(J,J+1), LDA,
      $                 A(J+1,J+1), LDA )
-         END IF
-   10 CONTINUE
-      RETURN
+          END IF
+   10   CONTINUE
+        RETURN
 *
 *     End of UGETF2
 *
@@ -970,15 +970,15 @@ c
 *     Univ. of Tennessee, Univ. of California Berkeley, NAG Ltd.,
 *     Courant Institute, Argonne National Lab, and Rice University
 *     March 31, 1993
-      implicit none
+        implicit none
 #include "fortran_types.def"
 *
 *     .. Scalar Arguments ..
-      INTG_PREC          INFO, LDA, M, N
+        INTG_PREC          INFO, LDA, M, N
 *     ..
 *     .. Array Arguments ..
-      INTG_PREC          IPIV( * )
-      R_PREC             A( LDA, * )
+        INTG_PREC          IPIV( * )
+        R_PREC             A( LDA, * )
 *     ..
 *
 *  Purpose
@@ -1027,57 +1027,57 @@ c
 *  =====================================================================
 *
 *     .. Parameters ..
-      R_PREC             ONE
-      PARAMETER          ( ONE = 1._RKIND )
+        R_PREC             ONE
+        PARAMETER          ( ONE = 1._RKIND )
 *     ..
 *     .. Local Scalars ..
-      INTG_PREC          I, IINFO, J, JB, NB
+        INTG_PREC          I, IINFO, J, JB, NB
 *     ..
 *     .. External Subroutines ..
-      EXTERNAL           UGEMM, UGETF2, ULASWP, UTRSM, E_XERBLA
+        EXTERNAL           UGEMM, UGETF2, ULASWP, UTRSM, E_XERBLA
 *     ..
 *     .. External Functions ..
-      INTG_PREC          ILAENV
-      EXTERNAL           ILAENV
+        INTG_PREC          ILAENV
+        EXTERNAL           ILAENV
 *     ..
 *     .. Intrinsic Functions ..
-      INTRINSIC          MAX, MIN
+        INTRINSIC          MAX, MIN
 *     ..
 *     .. Executable Statements ..
 *
 *     Test the input parameters.
 *
-      INFO = 0
-      IF( M.LT.0 ) THEN
-         INFO = -1
-      ELSE IF( N.LT.0 ) THEN
-         INFO = -2
-      ELSE IF( LDA.LT.MAX( 1, M ) ) THEN
-         INFO = -4
-      END IF
-      IF( INFO.NE.0 ) THEN
-         CALL E_XERBLA( 'UGETRF', -INFO )
-         RETURN
-      END IF
+        INFO = 0
+        IF( M.LT.0 ) THEN
+          INFO = -1
+        ELSE IF( N.LT.0 ) THEN
+          INFO = -2
+        ELSE IF( LDA.LT.MAX( 1, M ) ) THEN
+          INFO = -4
+        END IF
+        IF( INFO.NE.0 ) THEN
+          CALL E_XERBLA( 'UGETRF', -INFO )
+          RETURN
+        END IF
 *
 *     Quick return if possible
 *
-      IF( M.EQ.0 .OR. N.EQ.0 )
-     $   RETURN
+        IF( M.EQ.0 .OR. N.EQ.0 )
+     $     RETURN
 *
 *     Determine the block size for this environment.
 *
-      NB = ILAENV( 1_IKIND, 'UGETRF', ' ', M, N, -1_IKIND, -1_IKIND )
-      IF( NB.LE.1 .OR. NB.GE.MIN( M, N ) ) THEN
+        NB = ILAENV( 1_IKIND, 'UGETRF', ' ', M, N, -1_IKIND, -1_IKIND )
+        IF( NB.LE.1 .OR. NB.GE.MIN( M, N ) ) THEN
 *
 *        Use unblocked code.
 *
-         CALL UGETF2( M, N, A, LDA, IPIV, INFO )
-      ELSE
+          CALL UGETF2( M, N, A, LDA, IPIV, INFO )
+        ELSE
 *
 *        Use blocked code.
 *
-         DO 20 J = 1, MIN( M, N ), NB
+          DO 20 J = 1, MIN( M, N ), NB
             JB = MIN( MIN( M, N )-J+1, NB )
 *
 *           Factor diagonal and subdiagonal blocks and test for exact
@@ -1090,7 +1090,7 @@ c
             IF( INFO.EQ.0 .AND. IINFO.GT.0 )
      $         INFO = IINFO + J - 1
             DO 10 I = J, MIN( M, J+JB-1 )
-               IPIV( I ) = J - 1 + IPIV( I )
+              IPIV( I ) = J - 1 + IPIV( I )
    10       CONTINUE
 *
 *           Apply interchanges to columns 1:J-1.
@@ -1101,27 +1101,27 @@ c
 *
 *              Apply interchanges to columns J+JB:N.
 *
-               CALL ULASWP( N-J-JB+1_IKIND, A(1,J+JB), LDA, J, 
-     $                      J+JB-1_IKIND, IPIV, 1_IKIND )
+              CALL ULASWP( N-J-JB+1_IKIND, A(1,J+JB), LDA, J,
+     $                     J+JB-1_IKIND, IPIV, 1_IKIND )
 *
 *              Compute block row of U.
 *
-               CALL UTRSM( 'Left', 'Lower', 'No transpose', 'Unit', JB,
-     $                     N-J-JB+1_IKIND, ONE, A(J,J), LDA, A(J,J+JB),
-     $                     LDA )
-               IF( J+JB.LE.M ) THEN
+              CALL UTRSM( 'Left', 'Lower', 'No transpose', 'Unit', JB,
+     $                    N-J-JB+1_IKIND, ONE, A(J,J), LDA, A(J,J+JB),
+     $                    LDA )
+              IF( J+JB.LE.M ) THEN
 *
 *                 Update trailing submatrix.
 *
-                  CALL UGEMM( 'No transpose', 'No transpose', 
-     $                        M-J-JB+1_IKIND, N-J-JB+1_IKIND, JB, -ONE, 
-     $                        A(J+JB,J), LDA, A(J,J+JB), LDA, ONE, 
-     $                        A(J+JB,J+JB), LDA )
-               END IF
+                CALL UGEMM( 'No transpose', 'No transpose',
+     $                      M-J-JB+1_IKIND, N-J-JB+1_IKIND, JB, -ONE,
+     $                      A(J+JB,J), LDA, A(J,J+JB), LDA, ONE,
+     $                      A(J+JB,J+JB), LDA )
+              END IF
             END IF
-   20    CONTINUE
-      END IF
-      RETURN
+   20     CONTINUE
+        END IF
+        RETURN
 *
 *     End of UGETRF
 *
@@ -1135,16 +1135,16 @@ c
 *     Univ. of Tennessee, Univ. of California Berkeley, NAG Ltd.,
 *     Courant Institute, Argonne National Lab, and Rice University
 *     March 31, 1993
-      implicit none
+        implicit none
 #include "fortran_types.def"
 *
 *     .. Scalar Arguments ..
-      CHARACTER          TRANS
-      INTG_PREC          INFO, LDA, LDB, N, NRHS
+        CHARACTER          TRANS
+        INTG_PREC          INFO, LDA, LDB, N, NRHS
 *     ..
 *     .. Array Arguments ..
-      INTG_PREC          IPIV( * )
-      R_PREC             A( LDA, * ), B( LDB, * )
+        INTG_PREC          IPIV( * )
+        R_PREC             A( LDA, * ), B( LDB, * )
 *     ..
 *
 *  Purpose
@@ -1196,87 +1196,87 @@ c
 *  =====================================================================
 *
 *     .. Parameters ..
-      R_PREC             ONE
-      PARAMETER          ( ONE = 1.0D+0 )
+        R_PREC             ONE
+        PARAMETER          ( ONE = 1.0D+0 )
 *     ..
 *     .. Local Scalars ..
-      LOGIC_PREC         NOTRAN
+        LOGIC_PREC         NOTRAN
 *     ..
 *     .. External Functions ..
-      LOGIC_PREC         LSAME
-      EXTERNAL           LSAME
+        LOGIC_PREC         LSAME
+        EXTERNAL           LSAME
 *     ..
 *     .. External Subroutines ..
-      EXTERNAL           ULASWP, UTRSM, E_XERBLA
+        EXTERNAL           ULASWP, UTRSM, E_XERBLA
 *     ..
 *     .. Intrinsic Functions ..
-      INTRINSIC          MAX
+        INTRINSIC          MAX
 *     ..
 *     .. Executable Statements ..
 *
 *     Test the input parameters.
 *
-      INFO = 0
-      NOTRAN = LSAME( TRANS, 'N' )
-      IF( .NOT.NOTRAN .AND. .NOT.LSAME( TRANS, 'T' ) .AND. .NOT.
-     $    LSAME( TRANS, 'C' ) ) THEN
-         INFO = -1
-      ELSE IF( N.LT.0 ) THEN
-         INFO = -2
-      ELSE IF( NRHS.LT.0 ) THEN
-         INFO = -3
-      ELSE IF( LDA.LT.MAX( 1, N ) ) THEN
-         INFO = -5
-      ELSE IF( LDB.LT.MAX( 1, N ) ) THEN
-         INFO = -8
-      END IF
-      IF( INFO.NE.0 ) THEN
-         CALL E_XERBLA( 'UGETRS', -INFO )
-         RETURN
-      END IF
+        INFO = 0
+        NOTRAN = LSAME( TRANS, 'N' )
+        IF( .NOT.NOTRAN .AND. .NOT.LSAME( TRANS, 'T' ) .AND. .NOT.
+     $      LSAME( TRANS, 'C' ) ) THEN
+          INFO = -1
+        ELSE IF( N.LT.0 ) THEN
+          INFO = -2
+        ELSE IF( NRHS.LT.0 ) THEN
+          INFO = -3
+        ELSE IF( LDA.LT.MAX( 1, N ) ) THEN
+          INFO = -5
+        ELSE IF( LDB.LT.MAX( 1, N ) ) THEN
+          INFO = -8
+        END IF
+        IF( INFO.NE.0 ) THEN
+          CALL E_XERBLA( 'UGETRS', -INFO )
+          RETURN
+        END IF
 *
 *     Quick return if possible
 *
-      IF( N.EQ.0 .OR. NRHS.EQ.0 )
-     $   RETURN
+        IF( N.EQ.0 .OR. NRHS.EQ.0 )
+     $     RETURN
 *
-      IF( NOTRAN ) THEN
+        IF( NOTRAN ) THEN
 *
 *        Solve A * X = B.
 *
 *        Apply row interchanges to the right hand sides.
 *
-         CALL ULASWP( NRHS, B, LDB, 1_IKIND, N, IPIV, 1_IKIND )
+          CALL ULASWP( NRHS, B, LDB, 1_IKIND, N, IPIV, 1_IKIND )
 *
 *        Solve L*X = B, overwriting B with X.
 *
-         CALL UTRSM( 'Left', 'Lower', 'No transpose', 'Unit', N, NRHS,
-     $               ONE, A, LDA, B, LDB )
+          CALL UTRSM( 'Left', 'Lower', 'No transpose', 'Unit', N, NRHS,
+     $                ONE, A, LDA, B, LDB )
 *
 *        Solve U*X = B, overwriting B with X.
 *
-         CALL UTRSM( 'Left', 'Upper', 'No transpose', 'Non-unit', N,
-     $               NRHS, ONE, A, LDA, B, LDB )
-      ELSE
+          CALL UTRSM( 'Left', 'Upper', 'No transpose', 'Non-unit', N,
+     $                NRHS, ONE, A, LDA, B, LDB )
+        ELSE
 *
 *        Solve A' * X = B.
 *
 *        Solve U'*X = B, overwriting B with X.
 *
-         CALL UTRSM( 'Left', 'Upper', 'Transpose', 'Non-unit', N, NRHS,
-     $               ONE, A, LDA, B, LDB )
+          CALL UTRSM( 'Left', 'Upper', 'Transpose', 'Non-unit', N, NRHS,
+     $                ONE, A, LDA, B, LDB )
 *
 *        Solve L'*X = B, overwriting B with X.
 *
-         CALL UTRSM( 'Left', 'Lower', 'Transpose', 'Unit', N, NRHS, ONE,
-     $               A, LDA, B, LDB )
+          CALL UTRSM( 'Left', 'Lower', 'Transpose', 'Unit', N, NRHS, ONE,
+     $                A, LDA, B, LDB )
 *
 *        Apply row interchanges to the solution vectors.
 *
-         CALL ULASWP( NRHS, B, LDB, 1_IKIND, N, IPIV, -1_IKIND )
-      END IF
+          CALL ULASWP( NRHS, B, LDB, 1_IKIND, N, IPIV, -1_IKIND )
+        END IF
 *
-      RETURN
+        RETURN
 *
 *     End of UGETRS
 *
@@ -1290,15 +1290,15 @@ c
 *     Univ. of Tennessee, Univ. of California Berkeley, NAG Ltd.,
 *     Courant Institute, Argonne National Lab, and Rice University
 *     June 30, 1999
-      implicit none
+        implicit none
 #include "fortran_types.def"
 *
 *     .. Scalar Arguments ..
-      INTG_PREC          INCX, K1, K2, LDA, N
+        INTG_PREC          INCX, K1, K2, LDA, N
 *     ..
 *     .. Array Arguments ..
-      INTG_PREC          IPIV( * )
-      R_PREC             A( LDA, * )
+        INTG_PREC          IPIV( * )
+        R_PREC             A( LDA, * )
 *     ..
 *
 *  Purpose
@@ -1347,61 +1347,61 @@ c
 * =====================================================================
 *
 *     .. Local Scalars ..
-      INTG_PREC          I, I1, I2, INC, IP, IX, IX0, J, K, N32
-      R_PREC             TEMP
+        INTG_PREC          I, I1, I2, INC, IP, IX, IX0, J, K, N32
+        R_PREC             TEMP
 *     ..
 *     .. Executable Statements ..
 *
 *     Interchange row I with row IPIV(I) for each of rows K1 through K2.
 *
-      IF( INCX.GT.0 ) THEN
-         IX0 = K1
-         I1 = K1
-         I2 = K2
-         INC = 1
-      ELSE IF( INCX.LT.0 ) THEN
-         IX0 = 1 + ( 1-K2 )*INCX
-         I1 = K2
-         I2 = K1
-         INC = -1
-      ELSE
-         RETURN
-      END IF
+        IF( INCX.GT.0 ) THEN
+          IX0 = K1
+          I1 = K1
+          I2 = K2
+          INC = 1
+        ELSE IF( INCX.LT.0 ) THEN
+          IX0 = 1 + ( 1-K2 )*INCX
+          I1 = K2
+          I2 = K1
+          INC = -1
+        ELSE
+          RETURN
+        END IF
 *
-      N32 = ( N / 32 )*32
-      IF( N32.NE.0 ) THEN
-         DO 30 J = 1, N32, 32
+        N32 = ( N / 32 )*32
+        IF( N32.NE.0 ) THEN
+          DO 30 J = 1, N32, 32
             IX = IX0
             DO 20 I = I1, I2, INC
-               IP = IPIV( IX )
-               IF( IP.NE.I ) THEN
-                  DO 10 K = J, J + 31
-                     TEMP = A( I, K )
-                     A( I, K ) = A( IP, K )
-                     A( IP, K ) = TEMP
-   10             CONTINUE
-               END IF
-               IX = IX + INCX
-   20       CONTINUE
-   30    CONTINUE
-      END IF
-      IF( N32.NE.N ) THEN
-         N32 = N32 + 1
-         IX = IX0
-         DO 50 I = I1, I2, INC
-            IP = IPIV( IX )
-            IF( IP.NE.I ) THEN
-               DO 40 K = N32, N
+              IP = IPIV( IX )
+              IF( IP.NE.I ) THEN
+                DO 10 K = J, J + 31
                   TEMP = A( I, K )
                   A( I, K ) = A( IP, K )
                   A( IP, K ) = TEMP
-   40          CONTINUE
+   10           CONTINUE
+              END IF
+              IX = IX + INCX
+   20       CONTINUE
+   30     CONTINUE
+        END IF
+        IF( N32.NE.N ) THEN
+          N32 = N32 + 1
+          IX = IX0
+          DO 50 I = I1, I2, INC
+            IP = IPIV( IX )
+            IF( IP.NE.I ) THEN
+              DO 40 K = N32, N
+                TEMP = A( I, K )
+                A( I, K ) = A( IP, K )
+                A( IP, K ) = TEMP
+   40         CONTINUE
             END IF
             IX = IX + INCX
-   50    CONTINUE
-      END IF
+   50     CONTINUE
+        END IF
 *
-      RETURN
+        RETURN
 *
 *     End of ULASWP
 *
@@ -1415,57 +1415,57 @@ c     interchanges two vectors.
 c     uses unrolled loops for increments equal one.
 c     jack dongarra, linpack, 3/11/78.
 c     modified 12/3/93, array(1) declarations changed to array(*)
-      implicit none
+        implicit none
 #include "fortran_types.def"
 c
-      R_PREC dx(*),dy(*),dtemp
-      INTG_PREC i,incx,incy,ix,iy,m,mp1,n
+        R_PREC dx(*),dy(*),dtemp
+        INTG_PREC i,incx,incy,ix,iy,m,mp1,n
 c
-      if(n.le.0)return
-      if(incx.eq.1.and.incy.eq.1)go to 20
+        if(n.le.0)return
+        if(incx.eq.1.and.incy.eq.1)go to 20
 c
 c       code for unequal increments or equal increments not equal
 c         to 1
 c
-      ix = 1
-      iy = 1
-      if(incx.lt.0)ix = (-n+1)*incx + 1
-      if(incy.lt.0)iy = (-n+1)*incy + 1
-      do 10 i = 1,n
-        dtemp = dx(ix)
-        dx(ix) = dy(iy)
-        dy(iy) = dtemp
-        ix = ix + incx
-        iy = iy + incy
-   10 continue
-      return
+        ix = 1
+        iy = 1
+        if(incx.lt.0)ix = (-n+1)*incx + 1
+        if(incy.lt.0)iy = (-n+1)*incy + 1
+        do 10 i = 1,n
+          dtemp = dx(ix)
+          dx(ix) = dy(iy)
+          dy(iy) = dtemp
+          ix = ix + incx
+          iy = iy + incy
+   10   continue
+        return
 c
 c       code for both increments equal to 1
 c
 c
 c       clean-up loop
 c
-   20 m = mod(n,3)
-      if( m .eq. 0 ) go to 40
-      do 30 i = 1,m
-        dtemp = dx(i)
-        dx(i) = dy(i)
-        dy(i) = dtemp
-   30 continue
-      if( n .lt. 3 ) return
-   40 mp1 = m + 1
-      do 50 i = mp1,n,3
-        dtemp = dx(i)
-        dx(i) = dy(i)
-        dy(i) = dtemp
-        dtemp = dx(i + 1)
-        dx(i + 1) = dy(i + 1)
-        dy(i + 1) = dtemp
-        dtemp = dx(i + 2)
-        dx(i + 2) = dy(i + 2)
-        dy(i + 2) = dtemp
-   50 continue
-      return
+   20   m = mod(n,3)
+        if( m .eq. 0 ) go to 40
+        do 30 i = 1,m
+          dtemp = dx(i)
+          dx(i) = dy(i)
+          dy(i) = dtemp
+   30   continue
+        if( n .lt. 3 ) return
+   40   mp1 = m + 1
+        do 50 i = mp1,n,3
+          dtemp = dx(i)
+          dx(i) = dy(i)
+          dy(i) = dtemp
+          dtemp = dx(i + 1)
+          dx(i + 1) = dy(i + 1)
+          dy(i + 1) = dtemp
+          dtemp = dx(i + 2)
+          dx(i + 2) = dy(i + 2)
+          dy(i + 2) = dtemp
+   50   continue
+        return
       end
 c
 c=======================================================================
@@ -1477,57 +1477,57 @@ c     uses unrolled loops for increment equal to one.
 c     jack dongarra, linpack, 3/11/78.
 c     modified 3/93 to return if incx .le. 0.
 c     modified 12/3/93, array(1) declarations changed to array(*)
-      implicit none
+        implicit none
 #include "fortran_types.def"
 c
-      R_PREC da,dx(*)
-      INTG_PREC i,incx,m,mp1,n,nincx
+        R_PREC da,dx(*)
+        INTG_PREC i,incx,m,mp1,n,nincx
 c
-      if( n.le.0 .or. incx.le.0 )return
-      if(incx.eq.1)go to 20
+        if( n.le.0 .or. incx.le.0 )return
+        if(incx.eq.1)go to 20
 c
 c        code for increment not equal to 1
 c
-      nincx = n*incx
-      do 10 i = 1,nincx,incx
-        dx(i) = da*dx(i)
-   10 continue
-      return
+        nincx = n*incx
+        do 10 i = 1,nincx,incx
+          dx(i) = da*dx(i)
+   10   continue
+        return
 c
 c        code for increment equal to 1
 c
 c
 c        clean-up loop
 c
-   20 m = mod(n,5)
-      if( m .eq. 0 ) go to 40
-      do 30 i = 1,m
-        dx(i) = da*dx(i)
-   30 continue
-      if( n .lt. 5 ) return
-   40 mp1 = m + 1
-      do 50 i = mp1,n,5
-        dx(i) = da*dx(i)
-        dx(i + 1) = da*dx(i + 1)
-        dx(i + 2) = da*dx(i + 2)
-        dx(i + 3) = da*dx(i + 3)
-        dx(i + 4) = da*dx(i + 4)
-   50 continue
-      return
+   20   m = mod(n,5)
+        if( m .eq. 0 ) go to 40
+        do 30 i = 1,m
+          dx(i) = da*dx(i)
+   30   continue
+        if( n .lt. 5 ) return
+   40   mp1 = m + 1
+        do 50 i = mp1,n,5
+          dx(i) = da*dx(i)
+          dx(i + 1) = da*dx(i + 1)
+          dx(i + 2) = da*dx(i + 2)
+          dx(i + 3) = da*dx(i + 3)
+          dx(i + 4) = da*dx(i + 4)
+   50   continue
+        return
       end
 c
 c=======================================================================
 c
       SUBROUTINE UTRSM ( SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA,
      $                   B, LDB )
-      implicit none
+        implicit none
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
-      CHARACTER*1        SIDE, UPLO, TRANSA, DIAG
-      INTG_PREC          M, N, LDA, LDB
-      R_PREC             ALPHA
+        CHARACTER*1        SIDE, UPLO, TRANSA, DIAG
+        INTG_PREC          M, N, LDA, LDB
+        R_PREC             ALPHA
 *     .. Array Arguments ..
-      R_PREC             A( LDA, * ), B( LDB, * )
+        R_PREC             A( LDA, * ), B( LDB, * )
 *     ..
 *
 *  Purpose
@@ -1650,250 +1650,250 @@ c
 *
 *
 *     .. External Functions ..
-      LOGIC_PREC         LSAME
-      EXTERNAL           LSAME
+        LOGIC_PREC         LSAME
+        EXTERNAL           LSAME
 *     .. External Subroutines ..
-      EXTERNAL           E_XERBLA
+        EXTERNAL           E_XERBLA
 *     .. Intrinsic Functions ..
-      INTRINSIC          MAX
+        INTRINSIC          MAX
 *     .. Local Scalars ..
-      LOGIC_PREC         LSIDE, NOUNIT, UPPER
-      INTG_PREC          I, INFO, J, K, NROWA
-      R_PREC             TEMP
+        LOGIC_PREC         LSIDE, NOUNIT, UPPER
+        INTG_PREC          I, INFO, J, K, NROWA
+        R_PREC             TEMP
 *     .. Parameters ..
-      R_PREC             ONE         , ZERO
-      PARAMETER        ( ONE = 1._RKIND, ZERO = 0._RKIND )
+        R_PREC             ONE         , ZERO
+        PARAMETER        ( ONE = 1._RKIND, ZERO = 0._RKIND )
 *     ..
 *     .. Executable Statements ..
 *
 *     Test the input parameters.
 *
-      LSIDE  = LSAME( SIDE  , 'L' )
-      IF( LSIDE )THEN
-         NROWA = M
-      ELSE
-         NROWA = N
-      END IF
-      NOUNIT = LSAME( DIAG  , 'N' )
-      UPPER  = LSAME( UPLO  , 'U' )
+        LSIDE  = LSAME( SIDE  , 'L' )
+        IF( LSIDE )THEN
+          NROWA = M
+        ELSE
+          NROWA = N
+        END IF
+        NOUNIT = LSAME( DIAG  , 'N' )
+        UPPER  = LSAME( UPLO  , 'U' )
 *
-      INFO   = 0
-      IF(      ( .NOT.LSIDE                ).AND.
-     $         ( .NOT.LSAME( SIDE  , 'R' ) )      )THEN
-         INFO = 1
-      ELSE IF( ( .NOT.UPPER                ).AND.
-     $         ( .NOT.LSAME( UPLO  , 'L' ) )      )THEN
-         INFO = 2
-      ELSE IF( ( .NOT.LSAME( TRANSA, 'N' ) ).AND.
-     $         ( .NOT.LSAME( TRANSA, 'T' ) ).AND.
-     $         ( .NOT.LSAME( TRANSA, 'C' ) )      )THEN
-         INFO = 3
-      ELSE IF( ( .NOT.LSAME( DIAG  , 'U' ) ).AND.
-     $         ( .NOT.LSAME( DIAG  , 'N' ) )      )THEN
-         INFO = 4
-      ELSE IF( M  .LT.0               )THEN
-         INFO = 5
-      ELSE IF( N  .LT.0               )THEN
-         INFO = 6
-      ELSE IF( LDA.LT.MAX( 1, NROWA ) )THEN
-         INFO = 9
-      ELSE IF( LDB.LT.MAX( 1, M     ) )THEN
-         INFO = 11
-      END IF
-      IF( INFO.NE.0 )THEN
-         CALL E_XERBLA( 'UTRSM ', INFO )
-         RETURN
-      END IF
+        INFO   = 0
+        IF(      ( .NOT.LSIDE                ).AND.
+     $           ( .NOT.LSAME( SIDE  , 'R' ) )      )THEN
+          INFO = 1
+        ELSE IF( ( .NOT.UPPER                ).AND.
+     $           ( .NOT.LSAME( UPLO  , 'L' ) )      )THEN
+          INFO = 2
+        ELSE IF( ( .NOT.LSAME( TRANSA, 'N' ) ).AND.
+     $           ( .NOT.LSAME( TRANSA, 'T' ) ).AND.
+     $           ( .NOT.LSAME( TRANSA, 'C' ) )      )THEN
+          INFO = 3
+        ELSE IF( ( .NOT.LSAME( DIAG  , 'U' ) ).AND.
+     $           ( .NOT.LSAME( DIAG  , 'N' ) )      )THEN
+          INFO = 4
+        ELSE IF( M  .LT.0               )THEN
+          INFO = 5
+        ELSE IF( N  .LT.0               )THEN
+          INFO = 6
+        ELSE IF( LDA.LT.MAX( 1, NROWA ) )THEN
+          INFO = 9
+        ELSE IF( LDB.LT.MAX( 1, M     ) )THEN
+          INFO = 11
+        END IF
+        IF( INFO.NE.0 )THEN
+          CALL E_XERBLA( 'UTRSM ', INFO )
+          RETURN
+        END IF
 *
 *     Quick return if possible.
 *
-      IF( N.EQ.0 )
-     $   RETURN
+        IF( N.EQ.0 )
+     $     RETURN
 *
 *     And when  alpha.eq.zero.
 *
-      IF( ALPHA.EQ.ZERO )THEN
-         DO 20, J = 1, N
+        IF( ALPHA.EQ.ZERO )THEN
+          DO 20, J = 1, N
             DO 10, I = 1, M
-               B( I, J ) = ZERO
+              B( I, J ) = ZERO
    10       CONTINUE
-   20    CONTINUE
-         RETURN
-      END IF
+   20     CONTINUE
+          RETURN
+        END IF
 *
 *     Start the operations.
 *
-      IF( LSIDE )THEN
-         IF( LSAME( TRANSA, 'N' ) )THEN
+        IF( LSIDE )THEN
+          IF( LSAME( TRANSA, 'N' ) )THEN
 *
 *           Form  B := alpha*inv( A )*B.
 *
             IF( UPPER )THEN
-               DO 60, J = 1, N
-                  IF( ALPHA.NE.ONE )THEN
-                     DO 30, I = 1, M
-                        B( I, J ) = ALPHA*B( I, J )
-   30                CONTINUE
+              DO 60, J = 1, N
+                IF( ALPHA.NE.ONE )THEN
+                  DO 30, I = 1, M
+                    B( I, J ) = ALPHA*B( I, J )
+   30             CONTINUE
+                END IF
+                DO 50, K = M, 1, -1
+                  IF( B( K, J ).NE.ZERO )THEN
+                    IF( NOUNIT )
+     $                 B( K, J ) = B( K, J )/A( K, K )
+                    DO 40, I = 1, K - 1
+                      B( I, J ) = B( I, J ) - B( K, J )*A( I, K )
+   40               CONTINUE
                   END IF
-                  DO 50, K = M, 1, -1
-                     IF( B( K, J ).NE.ZERO )THEN
-                        IF( NOUNIT )
-     $                     B( K, J ) = B( K, J )/A( K, K )
-                        DO 40, I = 1, K - 1
-                           B( I, J ) = B( I, J ) - B( K, J )*A( I, K )
-   40                   CONTINUE
-                     END IF
-   50             CONTINUE
-   60          CONTINUE
+   50           CONTINUE
+   60         CONTINUE
             ELSE
-               DO 100, J = 1, N
-                  IF( ALPHA.NE.ONE )THEN
-                     DO 70, I = 1, M
-                        B( I, J ) = ALPHA*B( I, J )
-   70                CONTINUE
+              DO 100, J = 1, N
+                IF( ALPHA.NE.ONE )THEN
+                  DO 70, I = 1, M
+                    B( I, J ) = ALPHA*B( I, J )
+   70             CONTINUE
+                END IF
+                DO 90 K = 1, M
+                  IF( B( K, J ).NE.ZERO )THEN
+                    IF( NOUNIT )
+     $                 B( K, J ) = B( K, J )/A( K, K )
+                    DO 80, I = K + 1, M
+                      B( I, J ) = B( I, J ) - B( K, J )*A( I, K )
+   80               CONTINUE
                   END IF
-                  DO 90 K = 1, M
-                     IF( B( K, J ).NE.ZERO )THEN
-                        IF( NOUNIT )
-     $                     B( K, J ) = B( K, J )/A( K, K )
-                        DO 80, I = K + 1, M
-                           B( I, J ) = B( I, J ) - B( K, J )*A( I, K )
-   80                   CONTINUE
-                     END IF
-   90             CONTINUE
-  100          CONTINUE
+   90           CONTINUE
+  100         CONTINUE
             END IF
-         ELSE
+          ELSE
 *
 *           Form  B := alpha*inv( A' )*B.
 *
             IF( UPPER )THEN
-               DO 130, J = 1, N
-                  DO 120, I = 1, M
-                     TEMP = ALPHA*B( I, J )
-                     DO 110, K = 1, I - 1
-                        TEMP = TEMP - A( K, I )*B( K, J )
-  110                CONTINUE
-                     IF( NOUNIT )
-     $                  TEMP = TEMP/A( I, I )
-                     B( I, J ) = TEMP
-  120             CONTINUE
-  130          CONTINUE
+              DO 130, J = 1, N
+                DO 120, I = 1, M
+                  TEMP = ALPHA*B( I, J )
+                  DO 110, K = 1, I - 1
+                    TEMP = TEMP - A( K, I )*B( K, J )
+  110             CONTINUE
+                  IF( NOUNIT )
+     $               TEMP = TEMP/A( I, I )
+                  B( I, J ) = TEMP
+  120           CONTINUE
+  130         CONTINUE
             ELSE
-               DO 160, J = 1, N
-                  DO 150, I = M, 1, -1
-                     TEMP = ALPHA*B( I, J )
-                     DO 140, K = I + 1, M
-                        TEMP = TEMP - A( K, I )*B( K, J )
-  140                CONTINUE
-                     IF( NOUNIT )
-     $                  TEMP = TEMP/A( I, I )
-                     B( I, J ) = TEMP
-  150             CONTINUE
-  160          CONTINUE
+              DO 160, J = 1, N
+                DO 150, I = M, 1, -1
+                  TEMP = ALPHA*B( I, J )
+                  DO 140, K = I + 1, M
+                    TEMP = TEMP - A( K, I )*B( K, J )
+  140             CONTINUE
+                  IF( NOUNIT )
+     $               TEMP = TEMP/A( I, I )
+                  B( I, J ) = TEMP
+  150           CONTINUE
+  160         CONTINUE
             END IF
-         END IF
-      ELSE
-         IF( LSAME( TRANSA, 'N' ) )THEN
+          END IF
+        ELSE
+          IF( LSAME( TRANSA, 'N' ) )THEN
 *
 *           Form  B := alpha*B*inv( A ).
 *
             IF( UPPER )THEN
-               DO 210, J = 1, N
-                  IF( ALPHA.NE.ONE )THEN
-                     DO 170, I = 1, M
-                        B( I, J ) = ALPHA*B( I, J )
-  170                CONTINUE
+              DO 210, J = 1, N
+                IF( ALPHA.NE.ONE )THEN
+                  DO 170, I = 1, M
+                    B( I, J ) = ALPHA*B( I, J )
+  170             CONTINUE
+                END IF
+                DO 190, K = 1, J - 1
+                  IF( A( K, J ).NE.ZERO )THEN
+                    DO 180, I = 1, M
+                      B( I, J ) = B( I, J ) - A( K, J )*B( I, K )
+  180               CONTINUE
                   END IF
-                  DO 190, K = 1, J - 1
-                     IF( A( K, J ).NE.ZERO )THEN
-                        DO 180, I = 1, M
-                           B( I, J ) = B( I, J ) - A( K, J )*B( I, K )
-  180                   CONTINUE
-                     END IF
-  190             CONTINUE
-                  IF( NOUNIT )THEN
-                     TEMP = ONE/A( J, J )
-                     DO 200, I = 1, M
-                        B( I, J ) = TEMP*B( I, J )
-  200                CONTINUE
-                  END IF
-  210          CONTINUE
+  190           CONTINUE
+                IF( NOUNIT )THEN
+                  TEMP = ONE/A( J, J )
+                  DO 200, I = 1, M
+                    B( I, J ) = TEMP*B( I, J )
+  200             CONTINUE
+                END IF
+  210         CONTINUE
             ELSE
-               DO 260, J = N, 1, -1
-                  IF( ALPHA.NE.ONE )THEN
-                     DO 220, I = 1, M
-                        B( I, J ) = ALPHA*B( I, J )
-  220                CONTINUE
+              DO 260, J = N, 1, -1
+                IF( ALPHA.NE.ONE )THEN
+                  DO 220, I = 1, M
+                    B( I, J ) = ALPHA*B( I, J )
+  220             CONTINUE
+                END IF
+                DO 240, K = J + 1, N
+                  IF( A( K, J ).NE.ZERO )THEN
+                    DO 230, I = 1, M
+                      B( I, J ) = B( I, J ) - A( K, J )*B( I, K )
+  230               CONTINUE
                   END IF
-                  DO 240, K = J + 1, N
-                     IF( A( K, J ).NE.ZERO )THEN
-                        DO 230, I = 1, M
-                           B( I, J ) = B( I, J ) - A( K, J )*B( I, K )
-  230                   CONTINUE
-                     END IF
-  240             CONTINUE
-                  IF( NOUNIT )THEN
-                     TEMP = ONE/A( J, J )
-                     DO 250, I = 1, M
-                       B( I, J ) = TEMP*B( I, J )
-  250                CONTINUE
-                  END IF
-  260          CONTINUE
+  240           CONTINUE
+                IF( NOUNIT )THEN
+                  TEMP = ONE/A( J, J )
+                  DO 250, I = 1, M
+                    B( I, J ) = TEMP*B( I, J )
+  250             CONTINUE
+                END IF
+  260         CONTINUE
             END IF
-         ELSE
+          ELSE
 *
 *           Form  B := alpha*B*inv( A' ).
 *
             IF( UPPER )THEN
-               DO 310, K = N, 1, -1
-                  IF( NOUNIT )THEN
-                     TEMP = ONE/A( K, K )
-                     DO 270, I = 1, M
-                        B( I, K ) = TEMP*B( I, K )
-  270                CONTINUE
+              DO 310, K = N, 1, -1
+                IF( NOUNIT )THEN
+                  TEMP = ONE/A( K, K )
+                  DO 270, I = 1, M
+                    B( I, K ) = TEMP*B( I, K )
+  270             CONTINUE
+                END IF
+                DO 290, J = 1, K - 1
+                  IF( A( J, K ).NE.ZERO )THEN
+                    TEMP = A( J, K )
+                    DO 280, I = 1, M
+                      B( I, J ) = B( I, J ) - TEMP*B( I, K )
+  280               CONTINUE
                   END IF
-                  DO 290, J = 1, K - 1
-                     IF( A( J, K ).NE.ZERO )THEN
-                        TEMP = A( J, K )
-                        DO 280, I = 1, M
-                           B( I, J ) = B( I, J ) - TEMP*B( I, K )
-  280                   CONTINUE
-                     END IF
-  290             CONTINUE
-                  IF( ALPHA.NE.ONE )THEN
-                     DO 300, I = 1, M
-                        B( I, K ) = ALPHA*B( I, K )
-  300                CONTINUE
-                  END IF
-  310          CONTINUE
+  290           CONTINUE
+                IF( ALPHA.NE.ONE )THEN
+                  DO 300, I = 1, M
+                    B( I, K ) = ALPHA*B( I, K )
+  300             CONTINUE
+                END IF
+  310         CONTINUE
             ELSE
-               DO 360, K = 1, N
-                  IF( NOUNIT )THEN
-                     TEMP = ONE/A( K, K )
-                     DO 320, I = 1, M
-                        B( I, K ) = TEMP*B( I, K )
-  320                CONTINUE
+              DO 360, K = 1, N
+                IF( NOUNIT )THEN
+                  TEMP = ONE/A( K, K )
+                  DO 320, I = 1, M
+                    B( I, K ) = TEMP*B( I, K )
+  320             CONTINUE
+                END IF
+                DO 340, J = K + 1, N
+                  IF( A( J, K ).NE.ZERO )THEN
+                    TEMP = A( J, K )
+                    DO 330, I = 1, M
+                      B( I, J ) = B( I, J ) - TEMP*B( I, K )
+  330               CONTINUE
                   END IF
-                  DO 340, J = K + 1, N
-                     IF( A( J, K ).NE.ZERO )THEN
-                        TEMP = A( J, K )
-                        DO 330, I = 1, M
-                           B( I, J ) = B( I, J ) - TEMP*B( I, K )
-  330                   CONTINUE
-                     END IF
-  340             CONTINUE
-                  IF( ALPHA.NE.ONE )THEN
-                     DO 350, I = 1, M
-                        B( I, K ) = ALPHA*B( I, K )
-  350                CONTINUE
-                  END IF
-  360          CONTINUE
+  340           CONTINUE
+                IF( ALPHA.NE.ONE )THEN
+                  DO 350, I = 1, M
+                    B( I, K ) = ALPHA*B( I, K )
+  350             CONTINUE
+                END IF
+  360         CONTINUE
             END IF
-         END IF
-      END IF
+          END IF
+        END IF
 *
-      RETURN
+        RETURN
 *
 *     End of UTRSM .
 *
@@ -1908,37 +1908,37 @@ c     jack dongarra, linpack, 3/11/78.
 c     modified 3/93 to return if incx .le. 0.
 c     modified 12/3/93, array(1) declarations changed to array(*)
 c
-      R_PREC dx(*),dmax
-      INTG_PREC i,incx,ix,n
+        R_PREC dx(*),dmax
+        INTG_PREC i,incx,ix,n
 c
-      e_idamax = 0
-      if( n.lt.1 .or. incx.le.0 ) return
-      e_idamax = 1
-      if(n.eq.1)return
-      if(incx.eq.1)go to 20
+        e_idamax = 0
+        if( n.lt.1 .or. incx.le.0 ) return
+        e_idamax = 1
+        if(n.eq.1)return
+        if(incx.eq.1)go to 20
 c
 c        code for increment not equal to 1
 c
-      ix = 1
-      dmax = abs(dx(1))
-      ix = ix + incx
-      do 10 i = 2,n
-         if(abs(dx(ix)).le.dmax) go to 5
-         e_idamax = i
-         dmax = abs(dx(ix))
-    5    ix = ix + incx
-   10 continue
-      return
+        ix = 1
+        dmax = abs(dx(1))
+        ix = ix + incx
+        do 10 i = 2,n
+          if(abs(dx(ix)).le.dmax) go to 5
+          e_idamax = i
+          dmax = abs(dx(ix))
+    5     ix = ix + incx
+   10   continue
+        return
 c
 c        code for increment equal to 1
 c
-   20 dmax = abs(dx(1))
-      do 30 i = 2,n
-         if(abs(dx(i)).le.dmax) go to 30
-         e_idamax = i
-         dmax = abs(dx(i))
-   30 continue
-      return
+   20   dmax = abs(dx(1))
+        do 30 i = 2,n
+          if(abs(dx(i)).le.dmax) go to 30
+          e_idamax = i
+          dmax = abs(dx(i))
+   30   continue
+        return
       end
 c
 c=======================================================================
@@ -1951,8 +1951,8 @@ c
 *     June 30, 1998
 *
 *     .. Scalar Arguments ..
-      INTG_PREC        ISPEC
-      R_PREC           ONE, ZERO
+        INTG_PREC        ISPEC
+        R_PREC           ONE, ZERO
 *     ..
 *
 *  Purpose
@@ -1985,111 +1985,111 @@ c
 *          = 1:  Arithmetic produced the correct answers
 *
 *     .. Local Scalars ..
-      R_PREC               NAN1, NAN2, NAN3, NAN4, NAN5, NAN6, NEGINF,
-     $                   NEGZRO, NEWZRO, POSINF
+        R_PREC               NAN1, NAN2, NAN3, NAN4, NAN5, NAN6, NEGINF,
+     $                     NEGZRO, NEWZRO, POSINF
 *     ..
 *     .. Executable Statements ..
-      IEEECK = 1
+        IEEECK = 1
 *
-      POSINF = ONE / ZERO
-      IF( POSINF.LE.ONE ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        POSINF = ONE / ZERO
+        IF( POSINF.LE.ONE ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      NEGINF = -ONE / ZERO
-      IF( NEGINF.GE.ZERO ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        NEGINF = -ONE / ZERO
+        IF( NEGINF.GE.ZERO ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      NEGZRO = ONE / ( NEGINF+ONE )
-      IF( NEGZRO.NE.ZERO ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        NEGZRO = ONE / ( NEGINF+ONE )
+        IF( NEGZRO.NE.ZERO ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      NEGINF = ONE / NEGZRO
-      IF( NEGINF.GE.ZERO ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        NEGINF = ONE / NEGZRO
+        IF( NEGINF.GE.ZERO ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      NEWZRO = NEGZRO + ZERO
-      IF( NEWZRO.NE.ZERO ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        NEWZRO = NEGZRO + ZERO
+        IF( NEWZRO.NE.ZERO ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      POSINF = ONE / NEWZRO
-      IF( POSINF.LE.ONE ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        POSINF = ONE / NEWZRO
+        IF( POSINF.LE.ONE ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      NEGINF = NEGINF*POSINF
-      IF( NEGINF.GE.ZERO ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        NEGINF = NEGINF*POSINF
+        IF( NEGINF.GE.ZERO ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      POSINF = POSINF*POSINF
-      IF( POSINF.LE.ONE ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        POSINF = POSINF*POSINF
+        IF( POSINF.LE.ONE ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
 *
 *
 *
 *     Return if we were only asked to check infinity arithmetic
 *
-      IF( ISPEC.EQ.0 )
-     $   RETURN
+        IF( ISPEC.EQ.0 )
+     $     RETURN
 *
-      NAN1 = POSINF + NEGINF
+        NAN1 = POSINF + NEGINF
 *
-      NAN2 = POSINF / NEGINF
+        NAN2 = POSINF / NEGINF
 *
-      NAN3 = POSINF / POSINF
+        NAN3 = POSINF / POSINF
 *
-      NAN4 = POSINF*ZERO
+        NAN4 = POSINF*ZERO
 *
-      NAN5 = NEGINF*NEGZRO
+        NAN5 = NEGINF*NEGZRO
 *
-      NAN6 = NAN5*0.0
+        NAN6 = NAN5*0.0
 *
-      IF( NAN1.EQ.NAN1 ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        IF( NAN1.EQ.NAN1 ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      IF( NAN2.EQ.NAN2 ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        IF( NAN2.EQ.NAN2 ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      IF( NAN3.EQ.NAN3 ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        IF( NAN3.EQ.NAN3 ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      IF( NAN4.EQ.NAN4 ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        IF( NAN4.EQ.NAN4 ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      IF( NAN5.EQ.NAN5 ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        IF( NAN5.EQ.NAN5 ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      IF( NAN6.EQ.NAN6 ) THEN
-         IEEECK = 0
-         RETURN
-      END IF
+        IF( NAN6.EQ.NAN6 ) THEN
+          IEEECK = 0
+          RETURN
+        END IF
 *
-      RETURN
+        RETURN
       END
 c
 c=======================================================================
@@ -2102,11 +2102,11 @@ c
 *     Courant Institute, Argonne National Lab, and Rice University
 *     June 30, 1999
 *
-      IMPLICIT NONE
-#include "fortran_types.def"      
+        IMPLICIT NONE
+#include "fortran_types.def"
 *     .. Scalar Arguments ..
-      CHARACTER*( * )    NAME, OPTS
-      INTG_PREC          ISPEC, N1, N2, N3, N4
+        CHARACTER*( * )    NAME, OPTS
+        INTG_PREC          ISPEC, N1, N2, N3, N4
 *     ..
 *
 *  Purpose
@@ -2200,94 +2200,94 @@ c
 *  =====================================================================
 *
 *     .. Local Scalars ..
-      LOGIC_PREC         CNAME, SNAME
-      CHARACTER*1        C1
-      CHARACTER*2        C2, C4
-      CHARACTER*3        C3
-      CHARACTER*6        SUBNAM
-      INTG_PREC          I, IC, IZ, NB, NBMIN, NX
+        LOGIC_PREC         CNAME, SNAME
+        CHARACTER*1        C1
+        CHARACTER*2        C2, C4
+        CHARACTER*3        C3
+        CHARACTER*6        SUBNAM
+        INTG_PREC          I, IC, IZ, NB, NBMIN, NX
 *     ..
 *     .. Intrinsic Functions ..
-      INTRINSIC          CHAR, ICHAR, INT, MIN, REAL
+        INTRINSIC          CHAR, ICHAR, INT, MIN, REAL
 *     ..
 *     .. External Functions ..
-      INTG_PREC          IEEECK
-      EXTERNAL           IEEECK
+        INTG_PREC          IEEECK
+        EXTERNAL           IEEECK
 *     ..
 *     .. Executable Statements ..
 *
-      GO TO ( 100, 100, 100, 400, 500, 600, 700, 800, 900, 1000,
-     $        1100 ) ISPEC
+        GO TO ( 100, 100, 100, 400, 500, 600, 700, 800, 900, 1000,
+     $          1100 ) ISPEC
 *
 *     Invalid value for ISPEC
 *
-      ILAENV = -1
-      RETURN
+        ILAENV = -1
+        RETURN
 *
-  100 CONTINUE
+  100   CONTINUE
 *
 *     Convert NAME to upper case if the first character is lower case.
 *
-      ILAENV = 1
-      SUBNAM = NAME
-      IC = ICHAR( SUBNAM( 1:1 ) )
-      IZ = ICHAR( 'Z' )
-      IF( IZ.EQ.90 .OR. IZ.EQ.122 ) THEN
+        ILAENV = 1
+        SUBNAM = NAME
+        IC = ICHAR( SUBNAM( 1:1 ) )
+        IZ = ICHAR( 'Z' )
+        IF( IZ.EQ.90 .OR. IZ.EQ.122 ) THEN
 *
 *        ASCII character set
 *
-         IF( IC.GE.97 .AND. IC.LE.122 ) THEN
+          IF( IC.GE.97 .AND. IC.LE.122 ) THEN
             SUBNAM( 1:1 ) = CHAR( IC-32 )
             DO 10 I = 2, 6
-               IC = ICHAR( SUBNAM( I:I ) )
-               IF( IC.GE.97 .AND. IC.LE.122 )
-     $            SUBNAM( I:I ) = CHAR( IC-32 )
+              IC = ICHAR( SUBNAM( I:I ) )
+              IF( IC.GE.97 .AND. IC.LE.122 )
+     $           SUBNAM( I:I ) = CHAR( IC-32 )
    10       CONTINUE
-         END IF
+          END IF
 *
-      ELSE IF( IZ.EQ.233 .OR. IZ.EQ.169 ) THEN
+        ELSE IF( IZ.EQ.233 .OR. IZ.EQ.169 ) THEN
 *
 *        EBCDIC character set
 *
-         IF( ( IC.GE.129 .AND. IC.LE.137 ) .OR.
-     $       ( IC.GE.145 .AND. IC.LE.153 ) .OR.
-     $       ( IC.GE.162 .AND. IC.LE.169 ) ) THEN
+          IF( ( IC.GE.129 .AND. IC.LE.137 ) .OR.
+     $        ( IC.GE.145 .AND. IC.LE.153 ) .OR.
+     $        ( IC.GE.162 .AND. IC.LE.169 ) ) THEN
             SUBNAM( 1:1 ) = CHAR( IC+64 )
             DO 20 I = 2, 6
-               IC = ICHAR( SUBNAM( I:I ) )
-               IF( ( IC.GE.129 .AND. IC.LE.137 ) .OR.
-     $             ( IC.GE.145 .AND. IC.LE.153 ) .OR.
-     $             ( IC.GE.162 .AND. IC.LE.169 ) )
-     $            SUBNAM( I:I ) = CHAR( IC+64 )
+              IC = ICHAR( SUBNAM( I:I ) )
+              IF( ( IC.GE.129 .AND. IC.LE.137 ) .OR.
+     $            ( IC.GE.145 .AND. IC.LE.153 ) .OR.
+     $            ( IC.GE.162 .AND. IC.LE.169 ) )
+     $           SUBNAM( I:I ) = CHAR( IC+64 )
    20       CONTINUE
-         END IF
+          END IF
 *
-      ELSE IF( IZ.EQ.218 .OR. IZ.EQ.250 ) THEN
+        ELSE IF( IZ.EQ.218 .OR. IZ.EQ.250 ) THEN
 *
 *        Prime machines:  ASCII+128
 *
-         IF( IC.GE.225 .AND. IC.LE.250 ) THEN
+          IF( IC.GE.225 .AND. IC.LE.250 ) THEN
             SUBNAM( 1:1 ) = CHAR( IC-32 )
             DO 30 I = 2, 6
-               IC = ICHAR( SUBNAM( I:I ) )
-               IF( IC.GE.225 .AND. IC.LE.250 )
-     $            SUBNAM( I:I ) = CHAR( IC-32 )
+              IC = ICHAR( SUBNAM( I:I ) )
+              IF( IC.GE.225 .AND. IC.LE.250 )
+     $           SUBNAM( I:I ) = CHAR( IC-32 )
    30       CONTINUE
-         END IF
-      END IF
+          END IF
+        END IF
 *
-      C1 = SUBNAM( 1:1 )
-      SNAME = C1.EQ.'S' .OR. C1.EQ.'D'
-      CNAME = C1.EQ.'C' .OR. C1.EQ.'Z'
-      IF( .NOT.( CNAME .OR. SNAME ) )
-     $   RETURN
-      C2 = SUBNAM( 2:3 )
-      C3 = SUBNAM( 4:6 )
-      C4 = C3( 2:3 )
+        C1 = SUBNAM( 1:1 )
+        SNAME = C1.EQ.'S' .OR. C1.EQ.'D'
+        CNAME = C1.EQ.'C' .OR. C1.EQ.'Z'
+        IF( .NOT.( CNAME .OR. SNAME ) )
+     $     RETURN
+        C2 = SUBNAM( 2:3 )
+        C3 = SUBNAM( 4:6 )
+        C4 = C3( 2:3 )
 *
-      GO TO ( 110, 200, 300 ) ISPEC
+        GO TO ( 110, 200, 300 ) ISPEC
 *
-  110 CONTINUE
+  110   CONTINUE
 *
 *     ISPEC = 1:  block size
 *
@@ -2295,350 +2295,350 @@ c
 *     R_PREC and CMPLX_PREC.  We assume that NB will take the same value in
 *     single or double precision.
 *
-      NB = 1
+        NB = 1
 *
-      IF( C2.EQ.'GE' ) THEN
-         IF( C3.EQ.'TRF' ) THEN
+        IF( C2.EQ.'GE' ) THEN
+          IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
-               NB = 64
+              NB = 64
             ELSE
-               NB = 64
+              NB = 64
             END IF
-         ELSE IF( C3.EQ.'QRF' .OR. C3.EQ.'RQF' .OR. C3.EQ.'LQF' .OR.
-     $            C3.EQ.'QLF' ) THEN
+          ELSE IF( C3.EQ.'QRF' .OR. C3.EQ.'RQF' .OR. C3.EQ.'LQF' .OR.
+     $             C3.EQ.'QLF' ) THEN
             IF( SNAME ) THEN
-               NB = 32
+              NB = 32
             ELSE
-               NB = 32
+              NB = 32
             END IF
-         ELSE IF( C3.EQ.'HRD' ) THEN
+          ELSE IF( C3.EQ.'HRD' ) THEN
             IF( SNAME ) THEN
-               NB = 32
+              NB = 32
             ELSE
-               NB = 32
+              NB = 32
             END IF
-         ELSE IF( C3.EQ.'BRD' ) THEN
+          ELSE IF( C3.EQ.'BRD' ) THEN
             IF( SNAME ) THEN
-               NB = 32
+              NB = 32
             ELSE
-               NB = 32
+              NB = 32
             END IF
-         ELSE IF( C3.EQ.'TRI' ) THEN
+          ELSE IF( C3.EQ.'TRI' ) THEN
             IF( SNAME ) THEN
-               NB = 64
+              NB = 64
             ELSE
-               NB = 64
+              NB = 64
             END IF
-         END IF
-      ELSE IF( C2.EQ.'PO' ) THEN
-         IF( C3.EQ.'TRF' ) THEN
+          END IF
+        ELSE IF( C2.EQ.'PO' ) THEN
+          IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
-               NB = 64
+              NB = 64
             ELSE
-               NB = 64
+              NB = 64
             END IF
-         END IF
-      ELSE IF( C2.EQ.'SY' ) THEN
-         IF( C3.EQ.'TRF' ) THEN
+          END IF
+        ELSE IF( C2.EQ.'SY' ) THEN
+          IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
-               NB = 64
+              NB = 64
             ELSE
-               NB = 64
+              NB = 64
             END IF
-         ELSE IF( SNAME .AND. C3.EQ.'TRD' ) THEN
+          ELSE IF( SNAME .AND. C3.EQ.'TRD' ) THEN
             NB = 32
-         ELSE IF( SNAME .AND. C3.EQ.'GST' ) THEN
+          ELSE IF( SNAME .AND. C3.EQ.'GST' ) THEN
             NB = 64
-         END IF
-      ELSE IF( CNAME .AND. C2.EQ.'HE' ) THEN
-         IF( C3.EQ.'TRF' ) THEN
+          END IF
+        ELSE IF( CNAME .AND. C2.EQ.'HE' ) THEN
+          IF( C3.EQ.'TRF' ) THEN
             NB = 64
-         ELSE IF( C3.EQ.'TRD' ) THEN
+          ELSE IF( C3.EQ.'TRD' ) THEN
             NB = 32
-         ELSE IF( C3.EQ.'GST' ) THEN
+          ELSE IF( C3.EQ.'GST' ) THEN
             NB = 64
-         END IF
-      ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
-         IF( C3( 1:1 ).EQ.'G' ) THEN
+          END IF
+        ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
+          IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NB = 32
+              NB = 32
             END IF
-         ELSE IF( C3( 1:1 ).EQ.'M' ) THEN
+          ELSE IF( C3( 1:1 ).EQ.'M' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NB = 32
+              NB = 32
             END IF
-         END IF
-      ELSE IF( CNAME .AND. C2.EQ.'UN' ) THEN
-         IF( C3( 1:1 ).EQ.'G' ) THEN
+          END IF
+        ELSE IF( CNAME .AND. C2.EQ.'UN' ) THEN
+          IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NB = 32
+              NB = 32
             END IF
-         ELSE IF( C3( 1:1 ).EQ.'M' ) THEN
+          ELSE IF( C3( 1:1 ).EQ.'M' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NB = 32
+              NB = 32
             END IF
-         END IF
-      ELSE IF( C2.EQ.'GB' ) THEN
-         IF( C3.EQ.'TRF' ) THEN
+          END IF
+        ELSE IF( C2.EQ.'GB' ) THEN
+          IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
-               IF( N4.LE.64 ) THEN
-                  NB = 1
-               ELSE
-                  NB = 32
-               END IF
+              IF( N4.LE.64 ) THEN
+                NB = 1
+              ELSE
+                NB = 32
+              END IF
             ELSE
-               IF( N4.LE.64 ) THEN
-                  NB = 1
-               ELSE
-                  NB = 32
-               END IF
+              IF( N4.LE.64 ) THEN
+                NB = 1
+              ELSE
+                NB = 32
+              END IF
             END IF
-         END IF
-      ELSE IF( C2.EQ.'PB' ) THEN
-         IF( C3.EQ.'TRF' ) THEN
+          END IF
+        ELSE IF( C2.EQ.'PB' ) THEN
+          IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
-               IF( N2.LE.64 ) THEN
-                  NB = 1
-               ELSE
-                  NB = 32
-               END IF
+              IF( N2.LE.64 ) THEN
+                NB = 1
+              ELSE
+                NB = 32
+              END IF
             ELSE
-               IF( N2.LE.64 ) THEN
-                  NB = 1
-               ELSE
-                  NB = 32
-               END IF
+              IF( N2.LE.64 ) THEN
+                NB = 1
+              ELSE
+                NB = 32
+              END IF
             END IF
-         END IF
-      ELSE IF( C2.EQ.'TR' ) THEN
-         IF( C3.EQ.'TRI' ) THEN
+          END IF
+        ELSE IF( C2.EQ.'TR' ) THEN
+          IF( C3.EQ.'TRI' ) THEN
             IF( SNAME ) THEN
-               NB = 64
+              NB = 64
             ELSE
-               NB = 64
+              NB = 64
             END IF
-         END IF
-      ELSE IF( C2.EQ.'LA' ) THEN
-         IF( C3.EQ.'UUM' ) THEN
+          END IF
+        ELSE IF( C2.EQ.'LA' ) THEN
+          IF( C3.EQ.'UUM' ) THEN
             IF( SNAME ) THEN
-               NB = 64
+              NB = 64
             ELSE
-               NB = 64
+              NB = 64
             END IF
-         END IF
-      ELSE IF( SNAME .AND. C2.EQ.'ST' ) THEN
-         IF( C3.EQ.'EBZ' ) THEN
+          END IF
+        ELSE IF( SNAME .AND. C2.EQ.'ST' ) THEN
+          IF( C3.EQ.'EBZ' ) THEN
             NB = 1
-         END IF
-      END IF
-      ILAENV = NB
-      RETURN
+          END IF
+        END IF
+        ILAENV = NB
+        RETURN
 *
-  200 CONTINUE
+  200   CONTINUE
 *
 *     ISPEC = 2:  minimum block size
 *
-      NBMIN = 2
-      IF( C2.EQ.'GE' ) THEN
-         IF( C3.EQ.'QRF' .OR. C3.EQ.'RQF' .OR. C3.EQ.'LQF' .OR.
-     $       C3.EQ.'QLF' ) THEN
+        NBMIN = 2
+        IF( C2.EQ.'GE' ) THEN
+          IF( C3.EQ.'QRF' .OR. C3.EQ.'RQF' .OR. C3.EQ.'LQF' .OR.
+     $        C3.EQ.'QLF' ) THEN
             IF( SNAME ) THEN
-               NBMIN = 2
+              NBMIN = 2
             ELSE
-               NBMIN = 2
+              NBMIN = 2
             END IF
-         ELSE IF( C3.EQ.'HRD' ) THEN
+          ELSE IF( C3.EQ.'HRD' ) THEN
             IF( SNAME ) THEN
-               NBMIN = 2
+              NBMIN = 2
             ELSE
-               NBMIN = 2
+              NBMIN = 2
             END IF
-         ELSE IF( C3.EQ.'BRD' ) THEN
+          ELSE IF( C3.EQ.'BRD' ) THEN
             IF( SNAME ) THEN
-               NBMIN = 2
+              NBMIN = 2
             ELSE
-               NBMIN = 2
+              NBMIN = 2
             END IF
-         ELSE IF( C3.EQ.'TRI' ) THEN
+          ELSE IF( C3.EQ.'TRI' ) THEN
             IF( SNAME ) THEN
-               NBMIN = 2
+              NBMIN = 2
             ELSE
-               NBMIN = 2
+              NBMIN = 2
             END IF
-         END IF
-      ELSE IF( C2.EQ.'SY' ) THEN
-         IF( C3.EQ.'TRF' ) THEN
+          END IF
+        ELSE IF( C2.EQ.'SY' ) THEN
+          IF( C3.EQ.'TRF' ) THEN
             IF( SNAME ) THEN
-               NBMIN = 8
+              NBMIN = 8
             ELSE
-               NBMIN = 8
+              NBMIN = 8
             END IF
-         ELSE IF( SNAME .AND. C3.EQ.'TRD' ) THEN
+          ELSE IF( SNAME .AND. C3.EQ.'TRD' ) THEN
             NBMIN = 2
-         END IF
-      ELSE IF( CNAME .AND. C2.EQ.'HE' ) THEN
-         IF( C3.EQ.'TRD' ) THEN
+          END IF
+        ELSE IF( CNAME .AND. C2.EQ.'HE' ) THEN
+          IF( C3.EQ.'TRD' ) THEN
             NBMIN = 2
-         END IF
-      ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
-         IF( C3( 1:1 ).EQ.'G' ) THEN
+          END IF
+        ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
+          IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NBMIN = 2
+              NBMIN = 2
             END IF
-         ELSE IF( C3( 1:1 ).EQ.'M' ) THEN
+          ELSE IF( C3( 1:1 ).EQ.'M' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NBMIN = 2
+              NBMIN = 2
             END IF
-         END IF
-      ELSE IF( CNAME .AND. C2.EQ.'UN' ) THEN
-         IF( C3( 1:1 ).EQ.'G' ) THEN
+          END IF
+        ELSE IF( CNAME .AND. C2.EQ.'UN' ) THEN
+          IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NBMIN = 2
+              NBMIN = 2
             END IF
-         ELSE IF( C3( 1:1 ).EQ.'M' ) THEN
+          ELSE IF( C3( 1:1 ).EQ.'M' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NBMIN = 2
+              NBMIN = 2
             END IF
-         END IF
-      END IF
-      ILAENV = NBMIN
-      RETURN
+          END IF
+        END IF
+        ILAENV = NBMIN
+        RETURN
 *
-  300 CONTINUE
+  300   CONTINUE
 *
 *     ISPEC = 3:  crossover point
 *
-      NX = 0
-      IF( C2.EQ.'GE' ) THEN
-         IF( C3.EQ.'QRF' .OR. C3.EQ.'RQF' .OR. C3.EQ.'LQF' .OR.
-     $       C3.EQ.'QLF' ) THEN
+        NX = 0
+        IF( C2.EQ.'GE' ) THEN
+          IF( C3.EQ.'QRF' .OR. C3.EQ.'RQF' .OR. C3.EQ.'LQF' .OR.
+     $        C3.EQ.'QLF' ) THEN
             IF( SNAME ) THEN
-               NX = 128
+              NX = 128
             ELSE
-               NX = 128
+              NX = 128
             END IF
-         ELSE IF( C3.EQ.'HRD' ) THEN
+          ELSE IF( C3.EQ.'HRD' ) THEN
             IF( SNAME ) THEN
-               NX = 128
+              NX = 128
             ELSE
-               NX = 128
+              NX = 128
             END IF
-         ELSE IF( C3.EQ.'BRD' ) THEN
+          ELSE IF( C3.EQ.'BRD' ) THEN
             IF( SNAME ) THEN
-               NX = 128
+              NX = 128
             ELSE
-               NX = 128
+              NX = 128
             END IF
-         END IF
-      ELSE IF( C2.EQ.'SY' ) THEN
-         IF( SNAME .AND. C3.EQ.'TRD' ) THEN
+          END IF
+        ELSE IF( C2.EQ.'SY' ) THEN
+          IF( SNAME .AND. C3.EQ.'TRD' ) THEN
             NX = 32
-         END IF
-      ELSE IF( CNAME .AND. C2.EQ.'HE' ) THEN
-         IF( C3.EQ.'TRD' ) THEN
+          END IF
+        ELSE IF( CNAME .AND. C2.EQ.'HE' ) THEN
+          IF( C3.EQ.'TRD' ) THEN
             NX = 32
-         END IF
-      ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
-         IF( C3( 1:1 ).EQ.'G' ) THEN
+          END IF
+        ELSE IF( SNAME .AND. C2.EQ.'OR' ) THEN
+          IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NX = 128
+              NX = 128
             END IF
-         END IF
-      ELSE IF( CNAME .AND. C2.EQ.'UN' ) THEN
-         IF( C3( 1:1 ).EQ.'G' ) THEN
+          END IF
+        ELSE IF( CNAME .AND. C2.EQ.'UN' ) THEN
+          IF( C3( 1:1 ).EQ.'G' ) THEN
             IF( C4.EQ.'QR' .OR. C4.EQ.'RQ' .OR. C4.EQ.'LQ' .OR.
      $          C4.EQ.'QL' .OR. C4.EQ.'HR' .OR. C4.EQ.'TR' .OR.
      $          C4.EQ.'BR' ) THEN
-               NX = 128
+              NX = 128
             END IF
-         END IF
-      END IF
-      ILAENV = NX
-      RETURN
+          END IF
+        END IF
+        ILAENV = NX
+        RETURN
 *
-  400 CONTINUE
+  400   CONTINUE
 *
 *     ISPEC = 4:  number of shifts (used by xHSEQR)
 *
-      ILAENV = 6
-      RETURN
+        ILAENV = 6
+        RETURN
 *
-  500 CONTINUE
+  500   CONTINUE
 *
 *     ISPEC = 5:  minimum column dimension (not used)
 *
-      ILAENV = 2
-      RETURN
+        ILAENV = 2
+        RETURN
 *
-  600 CONTINUE 
+  600   CONTINUE
 *
 *     ISPEC = 6:  crossover point for SVD (used by xGELSS and xGESVD)
 *
-      ILAENV = INT( REAL( MIN( N1, N2 ), RKIND)*1.6_RKIND, IKIND)
-      RETURN
+        ILAENV = INT( REAL( MIN( N1, N2 ), RKIND)*1.6_RKIND, IKIND)
+        RETURN
 *
-  700 CONTINUE
+  700   CONTINUE
 *
 *     ISPEC = 7:  number of processors (not used)
 *
-      ILAENV = 1
-      RETURN
+        ILAENV = 1
+        RETURN
 *
-  800 CONTINUE
+  800   CONTINUE
 *
 *     ISPEC = 8:  crossover point for multishift (used by xHSEQR)
 *
-      ILAENV = 50
-      RETURN
+        ILAENV = 50
+        RETURN
 *
-  900 CONTINUE
+  900   CONTINUE
 *
 *     ISPEC = 9:  maximum size of the subproblems at the bottom of the
 *                 computation tree in the divide-and-conquer algorithm
 *                 (used by xGELSD and xGESDD)
 *
-      ILAENV = 25
-      RETURN
+        ILAENV = 25
+        RETURN
 *
- 1000 CONTINUE
+ 1000   CONTINUE
 *
 *     ISPEC = 10: ieee NaN arithmetic can be trusted not to trap
 *
 C     ILAENV = 0
-      ILAENV = 1
-      IF( ILAENV.EQ.1 ) THEN
-         ILAENV = IEEECK( 0_IKIND, 0._RKIND, 1._RKIND ) 
-      END IF
-      RETURN
+        ILAENV = 1
+        IF( ILAENV.EQ.1 ) THEN
+          ILAENV = IEEECK( 0_IKIND, 0._RKIND, 1._RKIND )
+        END IF
+        RETURN
 *
- 1100 CONTINUE
+ 1100   CONTINUE
 *
 *     ISPEC = 11: infinity arithmetic can be trusted not to trap
 *
 C     ILAENV = 0
-      ILAENV = 1
-      IF( ILAENV.EQ.1 ) THEN
-         ILAENV = IEEECK( 1_IKIND, 0._RKIND, 1._RKIND ) 
-      END IF
-      RETURN
+        ILAENV = 1
+        IF( ILAENV.EQ.1 ) THEN
+          ILAENV = IEEECK( 1_IKIND, 0._RKIND, 1._RKIND )
+        END IF
+        RETURN
 *
 *     End of ILAENV
 *
@@ -2654,7 +2654,7 @@ c
 *     January 31, 1994
 *
 *     .. Scalar Arguments ..
-      CHARACTER          CA, CB
+        CHARACTER          CA, CB
 *     ..
 *
 *  Purpose
@@ -2673,60 +2673,60 @@ c
 * =====================================================================
 *
 *     .. Intrinsic Functions ..
-      INTRINSIC          ICHAR
+        INTRINSIC          ICHAR
 *     ..
 *     .. Local Scalars ..
-      INTG_PREC          INTA, INTB, ZCODE
+        INTG_PREC          INTA, INTB, ZCODE
 *     ..
 *     .. Executable Statements ..
 *
 *     Test if the characters are equal
 *
-      LSAME = CA.EQ.CB
-      IF( LSAME )
-     $   RETURN
+        LSAME = CA.EQ.CB
+        IF( LSAME )
+     $     RETURN
 *
 *     Now test for equivalence if both characters are alphabetic.
 *
-      ZCODE = ICHAR( 'Z' )
+        ZCODE = ICHAR( 'Z' )
 *
 *     Use 'Z' rather than 'A' so that ASCII can be detected on Prime
 *     machines, on which ICHAR returns a value with bit 8 set.
 *     ICHAR('A') on Prime machines returns 193 which is the same as
 *     ICHAR('A') on an EBCDIC machine.
 *
-      INTA = ICHAR( CA )
-      INTB = ICHAR( CB )
+        INTA = ICHAR( CA )
+        INTB = ICHAR( CB )
 *
-      IF( ZCODE.EQ.90 .OR. ZCODE.EQ.122 ) THEN
+        IF( ZCODE.EQ.90 .OR. ZCODE.EQ.122 ) THEN
 *
 *        ASCII is assumed - ZCODE is the ASCII code of either lower or
 *        upper case 'Z'.
 *
-         IF( INTA.GE.97 .AND. INTA.LE.122 ) INTA = INTA - 32
-         IF( INTB.GE.97 .AND. INTB.LE.122 ) INTB = INTB - 32
+          IF( INTA.GE.97 .AND. INTA.LE.122 ) INTA = INTA - 32
+          IF( INTB.GE.97 .AND. INTB.LE.122 ) INTB = INTB - 32
 *
-      ELSE IF( ZCODE.EQ.233 .OR. ZCODE.EQ.169 ) THEN
+        ELSE IF( ZCODE.EQ.233 .OR. ZCODE.EQ.169 ) THEN
 *
 *        EBCDIC is assumed - ZCODE is the EBCDIC code of either lower or
 *        upper case 'Z'.
 *
-         IF( INTA.GE.129 .AND. INTA.LE.137 .OR.
-     $       INTA.GE.145 .AND. INTA.LE.153 .OR.
-     $       INTA.GE.162 .AND. INTA.LE.169 ) INTA = INTA + 64
-         IF( INTB.GE.129 .AND. INTB.LE.137 .OR.
-     $       INTB.GE.145 .AND. INTB.LE.153 .OR.
-     $       INTB.GE.162 .AND. INTB.LE.169 ) INTB = INTB + 64
+          IF( INTA.GE.129 .AND. INTA.LE.137 .OR.
+     $        INTA.GE.145 .AND. INTA.LE.153 .OR.
+     $        INTA.GE.162 .AND. INTA.LE.169 ) INTA = INTA + 64
+          IF( INTB.GE.129 .AND. INTB.LE.137 .OR.
+     $        INTB.GE.145 .AND. INTB.LE.153 .OR.
+     $        INTB.GE.162 .AND. INTB.LE.169 ) INTB = INTB + 64
 *
-      ELSE IF( ZCODE.EQ.218 .OR. ZCODE.EQ.250 ) THEN
+        ELSE IF( ZCODE.EQ.218 .OR. ZCODE.EQ.250 ) THEN
 *
 *        ASCII is assumed, on Prime machines - ZCODE is the ASCII code
 *        plus 128 of either lower or upper case 'Z'.
 *
-         IF( INTA.GE.225 .AND. INTA.LE.250 ) INTA = INTA - 32
-         IF( INTB.GE.225 .AND. INTB.LE.250 ) INTB = INTB - 32
-      END IF
-      LSAME = INTA.EQ.INTB
+          IF( INTA.GE.225 .AND. INTA.LE.250 ) INTA = INTA - 32
+          IF( INTB.GE.225 .AND. INTB.LE.250 ) INTB = INTB - 32
+        END IF
+        LSAME = INTA.EQ.INTB
 *
 *     RETURN
 *
@@ -2742,12 +2742,12 @@ c
 *     Univ. of Tennessee, Univ. of California Berkeley, NAG Ltd.,
 *     Courant Institute, Argonne National Lab, and Rice University
 *     February 29, 1992
-      implicit none
+        implicit none
 #include "fortran_types.def"
 *
 *     .. Scalar Arguments ..
-      CHARACTER*6        SRNAME
-      INTG_PREC          INFO
+        CHARACTER*6        SRNAME
+        INTG_PREC          INFO
 *     ..
 *
 *  Purpose
@@ -2771,12 +2771,12 @@ c
 *          of the calling routine.
 *
 *
-      WRITE( *, FMT = 9999 )SRNAME, INFO
+        WRITE( *, FMT = 9999 )SRNAME, INFO
 *
-      STOP
+        STOP
 *
- 9999 FORMAT( ' ** On entry to ', A6, ' parameter number ', I2, ' had ',
-     $      'an illegal value' )
+ 9999   FORMAT( ' ** On entry to ', A6, ' parameter number ', I2, ' had ',
+     $        'an illegal value' )
 *
 *     End of E_XERBLA
 *

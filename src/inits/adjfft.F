@@ -17,17 +17,17 @@
 !
 !  OUTPUTS: array(in,jn,*)
 
-      implicit NONE
+        implicit NONE
 #include "../enzo/fortran_types.def"
 
 !     Arguments
 
-      INTG_PREC :: nxz, nyz, nzz, in, jn
-      R_PREC :: array(in, jn, *)
+        INTG_PREC :: nxz, nyz, nzz, in, jn
+        R_PREC :: array(in, jn, *)
 
 !     Locals
 
-      INTG_PREC :: j, k
+        INTG_PREC :: j, k
 
 !-----------------------------------------------------------------------
 
@@ -36,27 +36,27 @@
 
 !  1) adjust corners
 
-      array(    2,       1,       1) = 0.0_RKIND
-      array(nxz+2,       1,       1) = 0.0_RKIND
-      array(    2, nyz/2+1,       1) = 0.0_RKIND
-      array(    2,       1, nzz/2+1) = 0.0_RKIND
-      array(nxz+2, nyz/2+1,       1) = 0.0_RKIND
-      array(nxz+2,       1, nzz/2+1) = 0.0_RKIND
-      array(    2, nyz/2+1, nzz/2+1) = 0.0_RKIND
-      array(nxz+2, nyz/2+1, nzz/2+1) = 0.0_RKIND
+        array(    2,       1,       1) = 0.0_RKIND
+        array(nxz+2,       1,       1) = 0.0_RKIND
+        array(    2, nyz/2+1,       1) = 0.0_RKIND
+        array(    2,       1, nzz/2+1) = 0.0_RKIND
+        array(nxz+2, nyz/2+1,       1) = 0.0_RKIND
+        array(nxz+2,       1, nzz/2+1) = 0.0_RKIND
+        array(    2, nyz/2+1, nzz/2+1) = 0.0_RKIND
+        array(nxz+2, nyz/2+1, nzz/2+1) = 0.0_RKIND
 
 !  2) adjust faces
 
-      do j = 2, nyz/2
-         array(    1, j,       1) =  array(    1, nyz+2-j,       1)
-         array(    2, j,       1) = -array(    2, nyz+2-j,       1)
-         array(nxz+1, j,       1) =  array(nxz+1, nyz+2-j,       1)
-         array(nxz+2, j,       1) = -array(nxz+2, nyz+2-j,       1)
-         array(    1, j, nzz/2+1) =  array(    1, nyz+2-j, nzz/2+1)
-         array(    2, j, nzz/2+1) = -array(    2, nyz+2-j, nzz/2+1)
-         array(nxz+1, j, nzz/2+1) =  array(nxz+1, nyz+2-j, nzz/2+1)
-         array(nxz+2, j, nzz/2+1) = -array(nxz+2, nyz+2-j, nzz/2+1)
-         do k = 2, nzz/2
+        do j = 2, nyz/2
+          array(    1, j,       1) =  array(    1, nyz+2-j,       1)
+          array(    2, j,       1) = -array(    2, nyz+2-j,       1)
+          array(nxz+1, j,       1) =  array(nxz+1, nyz+2-j,       1)
+          array(nxz+2, j,       1) = -array(nxz+2, nyz+2-j,       1)
+          array(    1, j, nzz/2+1) =  array(    1, nyz+2-j, nzz/2+1)
+          array(    2, j, nzz/2+1) = -array(    2, nyz+2-j, nzz/2+1)
+          array(nxz+1, j, nzz/2+1) =  array(nxz+1, nyz+2-j, nzz/2+1)
+          array(nxz+2, j, nzz/2+1) = -array(nxz+2, nyz+2-j, nzz/2+1)
+          do k = 2, nzz/2
             array(    1, j,       k) =  array(    1, nyz+2-j, nzz+2-k)
             array(    2, j,       k) = -array(    2, nyz+2-j, nzz+2-k)
             array(nxz+1, j,       k) =  array(nxz+1, nyz+2-j, nzz+2-k)
@@ -65,21 +65,21 @@
             array(    2, j, nzz+2-k) = -array(    2, nyz+2-j,       k)
             array(nxz+1, j, nzz+2-k) =  array(nxz+1, nyz+2-j,       k)
             array(nxz+2, j, nzz+2-k) = -array(nxz+2, nyz+2-j,       k)
-         enddo
-      enddo
+          enddo
+        enddo
 
 !  3) adjust sides
 
-      do k = 2, nzz/2
-         array(    1,       1, k) =  array(    1,       1, nzz+2-k)
-         array(    2,       1, k) = -array(    2,       1, nzz+2-k)
-         array(nxz+1,       1, k) =  array(nxz+1,       1, nzz+2-k)
-         array(nxz+2,       1, k) = -array(nxz+2,       1, nzz+2-k)
-         array(    1, nyz/2+1, k) =  array(    1, nyz/2+1, nzz+2-k)
-         array(    2, nyz/2+1, k) = -array(    2, nyz/2+1, nzz+2-k)
-         array(nxz+1, nyz/2+1, k) =  array(nxz+1, nyz/2+1, nzz+2-k)
-         array(nxz+2, nyz/2+1, k) = -array(nxz+2, nyz/2+1, nzz+2-k)
-      enddo
+        do k = 2, nzz/2
+          array(    1,       1, k) =  array(    1,       1, nzz+2-k)
+          array(    2,       1, k) = -array(    2,       1, nzz+2-k)
+          array(nxz+1,       1, k) =  array(nxz+1,       1, nzz+2-k)
+          array(nxz+2,       1, k) = -array(nxz+2,       1, nzz+2-k)
+          array(    1, nyz/2+1, k) =  array(    1, nyz/2+1, nzz+2-k)
+          array(    2, nyz/2+1, k) = -array(    2, nyz/2+1, nzz+2-k)
+          array(nxz+1, nyz/2+1, k) =  array(nxz+1, nyz/2+1, nzz+2-k)
+          array(nxz+2, nyz/2+1, k) = -array(nxz+2, nyz/2+1, nzz+2-k)
+        enddo
 
-      return
+        return
       end

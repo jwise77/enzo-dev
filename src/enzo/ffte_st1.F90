@@ -1,28 +1,28 @@
       subroutine ffte_st1(x, n1, idir)
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      INTG_PREC :: n1, idir
-      CMPLX_PREC :: x(n1)
+        INTG_PREC :: n1, idir
+        CMPLX_PREC :: x(n1)
 
-      R_PREC :: factor
-      R_PREC :: scale
-      CMPLX_PREC, allocatable :: work(:)
+        R_PREC :: factor
+        R_PREC :: scale
+        CMPLX_PREC, allocatable :: work(:)
 
-      INTG_PREC :: nwork, jdir
-      INTG_PREC :: m1
+        INTG_PREC :: nwork, jdir
+        INTG_PREC :: m1
 
-      m1 = n1
-      nwork = n1*2
-      jdir = idir
+        m1 = n1
+        nwork = n1*2
+        jdir = idir
 
-      allocate( work(nwork) )
+        allocate (work(nwork))
 
-      call ffte_zfft1d(x, m1, 0_IKIND, work)
-      call ffte_zfft1d(x, m1, jdir,    work)
+        call ffte_zfft1d(x, m1, 0_IKIND, work)
+        call ffte_zfft1d(x, m1, jdir, work)
 
-      deallocate( work )
+        deallocate (work)
 
 !     factor = 1.0/REAL(n1,RKIND)
 
@@ -32,5 +32,5 @@
 !       scale = factor
 !     end if
 
-      return
+        return
       end

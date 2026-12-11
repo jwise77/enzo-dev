@@ -30,38 +30,38 @@ c     uslice  - velocity-1 slice
 c     vslice  - velocity-2 slice
 c     wslice  - velocity-3 slice
 c
-c  OUTPUT ARGUMENTS: 
+c  OUTPUT ARGUMENTS:
 c     pslice  - pressure slice
 c
-c  EXTERNALS: 
+c  EXTERNALS:
 c
 c  LOCALS:
 c
 c-----------------------------------------------------------------------
 c
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 c
 c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-      INTG_PREC i1, i2, idim, j1, j2, jdim
-      R_PREC    gamma, pmin
-      R_PREC dslice(idim,jdim), eslice(idim,jdim), pslice(idim,jdim),
-     &     uslice(idim,jdim), vslice(idim,jdim), wslice(idim,jdim)
+        INTG_PREC i1, i2, idim, j1, j2, jdim
+        R_PREC    gamma, pmin
+        R_PREC dslice(idim,jdim), eslice(idim,jdim), pslice(idim,jdim),
+     &       uslice(idim,jdim), vslice(idim,jdim), wslice(idim,jdim)
 c
 c  locals
 c
-      INTG_PREC i, j
+        INTG_PREC i, j
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================
 c
 c  compute the pressure
 c
-      do j=j1,j2
-         do i=i1,i2
+        do j=j1,j2
+          do i=i1,i2
             pslice(i,j) =
      &           (gamma-1._RKIND)*dslice(i,j)*(
      &              eslice(i,j) - 0.5_RKIND*(uslice(i,j)**2 +
@@ -69,8 +69,8 @@ c
      &                                   wslice(i,j)**2  )
      &                                   )
             if (pslice(i,j) .lt. pmin) pslice(i,j) = pmin
-         enddo
-      enddo
+          enddo
+        enddo
 c
-      return
+        return
       end

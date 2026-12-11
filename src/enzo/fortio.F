@@ -15,23 +15,23 @@
 !
 !-----------------------------------------------------------------------
 
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 
 !-----------------------------------------------------------------------
 
 !  argument declarations
 
-      character*(*) filename
-      INTG_PREC       unit
+        character*(*) filename
+        INTG_PREC       unit
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 !=======================================================================
 
-      open(UNIT=unit, FILE=filename, FORM='unformatted', 
-     &     STATUS='unknown')
+        open(UNIT=unit, FILE=filename, FORM='unformatted',
+     &       STATUS='unknown')
 
-      return
+        return
       end
 
 
@@ -50,21 +50,21 @@
 !
 !-----------------------------------------------------------------------
 
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 
 !-----------------------------------------------------------------------
 
 !  argument declarations
 
-      INTG_PREC unit
+        INTG_PREC unit
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 !=======================================================================
 
-      close(UNIT=unit)
+        close(UNIT=unit)
 
-      return
+        return
       end
 
 
@@ -82,42 +82,42 @@
 !
 !-----------------------------------------------------------------------
 
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 
 !-----------------------------------------------------------------------
 
 !  argument declarations
 
-      INTG_PREC  unit, rank, shape(3), i, j, k
-      REAL*4   data(1)
+        INTG_PREC  unit, rank, shape(3), i, j, k
+        REAL*4   data(1)
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 !=======================================================================
 
-      if (rank .eq. 1) then
+        if (rank .eq. 1) then
 
 !       Particle format
 
-         write(unit) (data(i),i=1,shape(1))
+          write(unit) (data(i),i=1,shape(1))
 
-      elseif (rank .eq. 3) then
+        elseif (rank .eq. 3) then
 
 !       Grid format
 
-         do k=1,shape(3)
+          do k=1,shape(3)
             write(unit) ((data(i + ((j-1)+(k-1)*shape(2))*shape(1)),
      &                    i=1,shape(1)),j=1,shape(2))
-         enddo
+          enddo
 
-      else
+        else
 
-         write(6,*) 'FORTWRITE: rank unsupported:',rank
-         ERROR_MESSAGE
+          write(6,*) 'FORTWRITE: rank unsupported:',rank
+          ERROR_MESSAGE
 
-      endif
+        endif
 
-      return
+        return
       end
 
 
@@ -135,40 +135,40 @@
 !
 !-----------------------------------------------------------------------
 
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 
 !-----------------------------------------------------------------------
 
 !  argument declarations
 
-      INTG_PREC  unit, rank, shape(3), i, j, k
-      INTG_PREC  data(1)
+        INTG_PREC  unit, rank, shape(3), i, j, k
+        INTG_PREC  data(1)
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 !=======================================================================
 
-      if (rank .eq. 1) then
+        if (rank .eq. 1) then
 
 !       Particle format
 
-         write(unit) (data(i),i=1,shape(1))
+          write(unit) (data(i),i=1,shape(1))
 
-      elseif (rank .eq. 3) then
+        elseif (rank .eq. 3) then
 
 !       Grid format
 
-         do k=1,shape(3)
+          do k=1,shape(3)
             write(unit) ((data(i + ((j-1)+(k-1)*shape(2))*shape(1)),
      &                    i=1,shape(1)),j=1,shape(2))
-         enddo
+          enddo
 
-      else
+        else
 
-         write(6,*) 'FORTWRITE: rank unsupported:',rank
-         ERROR_MESSAGE
+          write(6,*) 'FORTWRITE: rank unsupported:',rank
+          ERROR_MESSAGE
 
-      endif
+        endif
 
-      return
+        return
       end

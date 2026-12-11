@@ -7,41 +7,41 @@
 
       subroutine acml_st1(x, n1, idir)
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      INTG_PREC :: n1, idir
-      CMPLX_PREC :: x(n1)
+        INTG_PREC :: n1, idir
+        CMPLX_PREC :: x(n1)
 
-      REAL*4 :: factor
-      REAL*4 :: scale
-      complex*8, allocatable :: work(:)
+        REAL*4 :: factor
+        REAL*4 :: scale
+        complex*8, allocatable :: work(:)
 
-      integer*4 :: nwork, jdir
-      integer*4 :: m1, info, i
+        integer*4 :: nwork, jdir
+        integer*4 :: m1, info, i
 
-      m1 = n1
-      nwork = 5*n1+100
-      jdir = idir
+        m1 = n1
+        nwork = 5*n1+100
+        jdir = idir
 
-      allocate( work(nwork) )
+        allocate( work(nwork) )
 
-      call cfft1d(0_IKIND, m1, x, work, info)
-      call cfft1d(jdir,    m1, x, work, info)
+        call cfft1d(0_IKIND, m1, x, work, info)
+        call cfft1d(jdir,    m1, x, work, info)
 
-      deallocate( work )
+        deallocate( work )
 
-      if( idir == -1 ) then
-        do i = 1, n1
-          x(i) = x(i) * sqrt(REAL(n1,RKIND))
-        end do
-      else
-        do i = 1, n1
-          x(i) = x(i) / sqrt(REAL(n1,RKIND))
-        end do
-      end if
+        if( idir == -1 ) then
+          do i = 1, n1
+            x(i) = x(i) * sqrt(REAL(n1,RKIND))
+          end do
+        else
+          do i = 1, n1
+            x(i) = x(i) / sqrt(REAL(n1,RKIND))
+          end do
+        end if
 
-      return
+        return
       end
 
 #endif
@@ -50,44 +50,44 @@
 
       subroutine acml_st1(x, n1, idir)
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      INTG_PREC :: n1, idir
-      CMPLX_PREC :: x(n1)
+        INTG_PREC :: n1, idir
+        CMPLX_PREC :: x(n1)
 
-      REAL*8 :: factor
-      REAL*8 :: scale
-      complex*16, allocatable :: work(:)
+        REAL*8 :: factor
+        REAL*8 :: scale
+        complex*16, allocatable :: work(:)
 
-      integer*4 :: nwork, jdir
-      integer*4 :: m1, info, i
+        integer*4 :: nwork, jdir
+        integer*4 :: m1, info, i
 
-      m1 = n1
-      nwork = 5*n1+100
-      jdir = idir
+        m1 = n1
+        nwork = 5*n1+100
+        jdir = idir
 
-      allocate( work(nwork) )
+        allocate( work(nwork) )
 
-      call zfft1d(0_IKIND, m1, x, work, info)
-      if( info .ne. 0 ) write(0,'("Info1 = ",i4)') info
-      call zfft1d(jdir,    m1, x, work, info)
-      if( info .ne. 0 ) write(0,'("Info2 = ",i4)') info
+        call zfft1d(0_IKIND, m1, x, work, info)
+        if( info .ne. 0 ) write(0,'("Info1 = ",i4)') info
+        call zfft1d(jdir,    m1, x, work, info)
+        if( info .ne. 0 ) write(0,'("Info2 = ",i4)') info
 
 
-      deallocate( work )
+        deallocate( work )
 
-      if( idir == -1 ) then
-        do i = 1, n1
-          x(i) = x(i) * sqrt(REAL(n1,RKIND))
-        end do
-      else
-        do i = 1, n1
-          x(i) = x(i) / sqrt(REAL(n1,RKIND))
-        end do
-      end if
+        if( idir == -1 ) then
+          do i = 1, n1
+            x(i) = x(i) * sqrt(REAL(n1,RKIND))
+          end do
+        else
+          do i = 1, n1
+            x(i) = x(i) / sqrt(REAL(n1,RKIND))
+          end do
+        end if
 
-      return
+        return
       end
 
 #endif
@@ -96,16 +96,16 @@
 
       subroutine acml_st1(x, n1, idir)
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      INTG_PREC n1, idir
-      CMPLX_PREC x(n1)
+        INTG_PREC n1, idir
+        CMPLX_PREC x(n1)
 
-      write(0,'("ACML stride 1 FFT error")')
-      ERROR_MESSAGE
+        write(0,'("ACML stride 1 FFT error")')
+        ERROR_MESSAGE
 
-      return
+        return
       end
 
 #endif

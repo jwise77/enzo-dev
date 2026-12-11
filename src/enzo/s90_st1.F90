@@ -1,30 +1,30 @@
 #include "fortran.def"
-      subroutine s90_st1( a, n, dir )
+      subroutine s90_st1(a, n, dir)
 
-      use singleton
+        use singleton
 
-      implicit none
+        implicit none
 #include "fortran_types.def"
 
-      INTEGER(fftintk) :: n, dir
-      COMPLEX(fftkind) :: a(n)
+        integer(fftintk) :: n, dir
+        complex(fftkind) :: a(n)
 
-      INTEGER(fftintk) :: i
-      INTEGER(fftintk) :: sn(1)
+        integer(fftintk) :: i
+        integer(fftintk) :: sn(1)
 
-      sn(1) = n
+        sn(1) = n
 
-      if( dir == -1 ) then
-        call fftn(a, sn, inv=.false._fftlogk )
-        do i = 1,n
-        a(i) = a(i) * sqrt(REAL(n,fftkind))
-        end do
-      else
-        call fftn(a, sn, inv=.true._fftlogk )
-        do i = 1,n
-        a(i) = a(i) / sqrt(REAL(n,fftkind))
-        end do
-      end if
+        if (dir == -1) then
+          call fftn(a, sn, inv=.false._fftlogk)
+          do i = 1, n
+            a(i) = a(i)*sqrt(real(n, fftkind))
+          end do
+        else
+          call fftn(a, sn, inv=.true._fftlogk)
+          do i = 1, n
+            a(i) = a(i)/sqrt(real(n, fftkind))
+          end do
+        end if
 
-      return
+        return
       end

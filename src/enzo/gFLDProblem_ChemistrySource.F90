@@ -9,16 +9,16 @@
 ! in the accompanying LICENSE file.
 !
 !=======================================================================
-subroutine gFLDProblem_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time,   &
-     Era, eca, nHIa, nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza, a, &
-     Model, Nchem, HFrac, aUnits, DenUnits, VelUnits, LenUnits,        &
-     TimeUnits, ErUnits, ecUnits, NiUnits, Nx, Ny, Nz, NGxl, NGxr,     &
-     NGyl, NGyr, NGzl, NGzr, x0L, x0R, x1L, x1R, x2L, x2R, ier)
+subroutine gFLDProblem_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, &
+                                 Era, eca, nHIa, nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza, a, &
+                                       Model, Nchem, HFrac, aUnits, DenUnits, VelUnits, LenUnits, &
+                                     TimeUnits, ErUnits, ecUnits, NiUnits, Nx, Ny, Nz, NGxl, NGxr, &
+                                       NGyl, NGyr, NGzl, NGzr, x0L, x0R, x1L, x1R, x2L, x2R, ier)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       September, 2007
 !
-!  PURPOSE: Computes any external sources to the Chemical ionization 
+!  PURPOSE: Computes any external sources to the Chemical ionization
 !           equations
 !
 !  INPUTS:
@@ -43,16 +43,16 @@ subroutine gFLDProblem_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time,   &
 !     NG*l/NG*r  - left/right ghost cells in each direction
 !     x*L/x*R    - left/right subdomain boundaries (comoving, no ghosts)
 !
-!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in 
+!     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
 !     the x-direction, others are similar.
 !
-!  OUTPUT ARGUMENTS: 
+!  OUTPUT ARGUMENTS:
 !     HIsrc      - array of HI sources
 !     HeIsrc     - array of HeI sources
 !     HeIIsrc    - array of HeII sources
 !     ier        - success/failure flag (1->success, 0->failure)
 !
-!  EXTERNALS: 
+!  EXTERNALS:
 !
 !  LOCALS:
 !
@@ -70,16 +70,16 @@ subroutine gFLDProblem_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time,   &
   INTG_PREC, intent(in) :: Ny, NGyl, NGyr
   INTG_PREC, intent(in) :: Nz, NGzl, NGzr
   INTG_PREC, intent(out) :: ier
-  P_PREC,  intent(in) :: a
+  P_PREC, intent(in) :: a
   R_PREC, intent(in) :: time, HFrac
   R_PREC, intent(in) :: aUnits, DenUnits, VelUnits, LenUnits, TimeUnits, &
-       ErUnits, ecUnits, NiUnits
+    ErUnits, ecUnits, NiUnits
   R_PREC, intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
-  R_PREC, intent(in), dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr) :: &
-       Era, eca, nHIa, nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza
-  R_PREC, intent(out), dimension(1-NGxl:Nx+NGxr,1-NGyl:Ny+NGyr,1-NGzl:Nz+NGzr) :: &
-       HIsrc, HeIsrc, HeIIsrc
-  
+  R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+    Era, eca, nHIa, nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza
+  R_PREC, intent(out), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+    HIsrc, HeIsrc, HeIIsrc
+
 !--------------
 ! locals
   INTG_PREC :: i, j, k
@@ -91,14 +91,13 @@ subroutine gFLDProblem_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time,   &
   ! initialize outputs to have all zero values, flag to success
   ier = 1
   if (Nchem == 1) then
-     HIsrc = 0._RKIND
-  endif
+    HIsrc = 0._RKIND
+  end if
   if (Nchem == 3) then
-     HIsrc   = 0._RKIND
-     HeIsrc  = 0._RKIND
-     HeIIsrc = 0._RKIND
-  endif
-
+    HIsrc = 0._RKIND
+    HeIsrc = 0._RKIND
+    HeIIsrc = 0._RKIND
+  end if
 
   ! compute chemistry sources based on physical model
   !   [no models use this feature at the current time]

@@ -4,16 +4,16 @@ c///////////////////////  SUBROUTINE NGPINTERP  \\\\\\\\\\\\\\\\\\\\\\\\\
 c
       subroutine ngpinterp(parent, dim1, dim2, dim3, ndim,
      &                    start1, start2, start3,
-     &                    end1, end2, end3, 
+     &                    end1, end2, end3,
      &                    refine1, refine2, refine3, grid,
-     &                    gdim1, gdim2, gdim3, 
+     &                    gdim1, gdim2, gdim3,
      &                    gstart1, gstart2, gstart3)
 c
 c  PERFORMS A 3D NGP-LIKE INTERPOLATION FROM THE FIELD PARENT TO GRID
 c
 c     written by: Greg Bryan
 c     date:       May, 1995
-c     modified1:  
+c     modified1:
 c
 c  PURPOSE:  This routine takes the field parent and interpolates it using
 c     a second order accurate scheme.
@@ -39,22 +39,22 @@ c  EXTERNALS:
 c
 c  LOCALS:
 c-----------------------------------------------------------------------
-      implicit NONE
+        implicit NONE
 #include "fortran_types.def"
 c
 c-----------------------------------------------------------------------
 c
 c  arguments
 c
-      INTG_PREC dim1, dim2, dim3, start1, start2, start3, ndim,
-     &        end1, end2, end3, refine1, refine2, refine3, 
-     &        gdim1, gdim2, gdim3, gstart1, gstart2, gstart3
-      R_PREC    parent(dim1, dim2, dim3), grid(gdim1, gdim2, gdim3)
+        INTG_PREC dim1, dim2, dim3, start1, start2, start3, ndim,
+     &          end1, end2, end3, refine1, refine2, refine3,
+     &          gdim1, gdim2, gdim3, gstart1, gstart2, gstart3
+        R_PREC    parent(dim1, dim2, dim3), grid(gdim1, gdim2, gdim3)
 c
 c  locals
 c
-      INTG_PREC i, j, k, iparent, jparent, kparent
-      R_PREC    dx, dy, dz, xpos, ypos, zpos
+        INTG_PREC i, j, k, iparent, jparent, kparent
+        R_PREC    dx, dy, dz, xpos, ypos, zpos
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////////
 c=======================================================================
@@ -63,52 +63,52 @@ c  Loop over area to be refined and interpolate
 c
 c     1d)
 c
-      if (ndim .eq. 1) then
+        if (ndim .eq. 1) then
 c
-         do i = start1, end1
+          do i = start1, end1
             iparent = (i-1)/refine1 + 1
             grid(i-start1+gstart1, 1, 1) = parent(iparent  , 1, 1)
-         enddo
+          enddo
 c
-      endif
+        endif
 c
 c     2d)
 c
-      if (ndim .eq. 2) then
+        if (ndim .eq. 2) then
 c
-        do j = start2, end2
-          jparent = (j-1)/refine2 + 1
+          do j = start2, end2
+            jparent = (j-1)/refine2 + 1
 c
-          do i = start1, end1
-            iparent = (i-1)/refine1 + 1
+            do i = start1, end1
+              iparent = (i-1)/refine1 + 1
 c
-            grid(i-start1+gstart1, j-start2+gstart2, 1) =
-     &           parent(iparent  , jparent  , 1)
+              grid(i-start1+gstart1, j-start2+gstart2, 1) =
+     &             parent(iparent  , jparent  , 1)
 c
+            enddo
           enddo
-        enddo
 c
-      endif
+        endif
 c
 c     3d)
 c
-      if (ndim .eq. 3) then
-      do k = start3, end3
-        kparent = (k-1)/refine3 + 1
+        if (ndim .eq. 3) then
+          do k = start3, end3
+            kparent = (k-1)/refine3 + 1
 c
-        do j = start2, end2
-          jparent = (j-1)/refine2 + 1
+            do j = start2, end2
+              jparent = (j-1)/refine2 + 1
 c
-          do i = start1, end1
-            iparent = (i-1)/refine1 + 1
+              do i = start1, end1
+                iparent = (i-1)/refine1 + 1
 c
-            grid(i-start1+gstart1, j-start2+gstart2, k-start3+gstart3) =
-     &                         parent(iparent  , jparent  , kparent  )
+                grid(i-start1+gstart1, j-start2+gstart2, k-start3+gstart3) =
+     &                             parent(iparent  , jparent  , kparent  )
 c
+              enddo
+            enddo
           enddo
-        enddo
-      enddo
-      endif
+        endif
 c
-      return
+        return
       end
