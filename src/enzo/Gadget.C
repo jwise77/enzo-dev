@@ -22,26 +22,21 @@
 #include "macros_and_parameters.h"
 #include "Gadget.h"
 
- Real *BetaH0, *BetaHep, *Betaff;
- Real *AlphaHp, *AlphaHep, *Alphad, *AlphaHepp;
- Real *GammaeH0, *GammaeHe0, *GammaeHep;
- Real nH0, nHp, nHep, nHe0, nHepp;
- Real bH0, bHep, bff, aHp, aHep, aHepp, ad, geH0, geHe0, geHep;
- Real J_UV, gJH0, gJHep, gJHe0, epsH0, epsHep, epsHe0;
- Real a0, planck, ev, e0_H, e0_He, e0_Hep;
- Real Tmin,Tmax,deltaT;
- Real nHcgs, XH;
- Real yhelium;
- Real ne;
- Real DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input;
- Real inlogz[TABLESIZE];
- Real gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
- Real eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
- Eint nheattab;                /* length of table */
- Real ethmin;                /* minimum internal energy for neutral gas */
- Real mhboltz;               /* hydrogen mass over Boltzmann constant */
-
-
-
-
-
+Real *BetaH0, *BetaHep, *Betaff;
+Real *AlphaHp, *AlphaHep, *Alphad, *AlphaHepp;
+Real *GammaeH0, *GammaeHe0, *GammaeHep;
+Real nH0, nHp, nHep, nHe0, nHepp;
+Real bH0, bHep, bff, aHp, aHep, aHepp, ad, geH0, geHe0, geHep;
+Real J_UV, gJH0, gJHep, gJHe0, epsH0, epsHep, epsHe0;
+Real a0, planck, ev, e0_H, e0_He, e0_Hep;
+Real Tmin, Tmax, deltaT;
+Real nHcgs, XH;
+Real yhelium;
+Real ne;
+Real DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input;
+Real inlogz[TABLESIZE];
+Real gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
+Real eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
+Eint nheattab; /* length of table */
+Real ethmin;   /* minimum internal energy for neutral gas */
+Real mhboltz;  /* hydrogen mass over Boltzmann constant */

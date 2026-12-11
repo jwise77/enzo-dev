@@ -11,11 +11,11 @@
 /  RETURNS: FAIL or SUCCESS
 /
 ************************************************************************/
- 
+
 // This routine flags all cells which are adjacent (diagonally counts) to
 //  an already flagged Cell.  It also removes all flagged cells which are
 //  in the boundary.
- 
+
 #include <stdio.h>
 #include <stdlib.h>
 #include "ErrorExceptions.h"
@@ -26,69 +26,62 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::SetFlaggingFieldStaticRegions(Eint level, Eint &NumberOfFlaggedCells)
-{
+
+Eint grid::SetFlaggingFieldStaticRegions(Eint level, Eint &NumberOfFlaggedCells) {
   /* declarations */
- 
+
   Eint i, j, k, index, region, dim;
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
- 
+
   /* error check */
- 
+
   if (FlaggingField == NULL) {
     ENZO_FAIL("Flagging Field is undefined.\n");
   }
- 
+
   /* compute size */
- 
+
   Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* Loop over static regions. */
- 
+
   for (region = 0; region < MAX_STATIC_REGIONS; region++)
     if (StaticRefineRegionLevel[region] >= level) {
- 
       /* Check if there is any overlap. */
- 
+
       Eint Overlap = TRUE;
       for (dim = 0; dim < GridRank; dim++) {
-	Left[dim] = enzo::max(StaticRefineRegionLeftEdge[region][dim],
-			GridLeftEdge[dim]);
-	Right[dim] = enzo::min(StaticRefineRegionRightEdge[region][dim],
-			GridRightEdge[dim]);
-	if (Left[dim] >= Right[dim])
-	  Overlap = FALSE;
+        Left[dim] = enzo::max(StaticRefineRegionLeftEdge[region][dim], GridLeftEdge[dim]);
+        Right[dim] = enzo::min(StaticRefineRegionRightEdge[region][dim], GridRightEdge[dim]);
+        if (Left[dim] >= Right[dim])
+          Overlap = FALSE;
       }
- 
-      if (Overlap == TRUE) {
-	Eint Start[] = {0,0,0}, End[] = {0,0,0};
-	for (dim = 0; dim < GridRank; dim++) {
-	  Start[dim] = enzo::nint((Left[dim] - CellLeftEdge[dim][0])/
-			    CellWidth[dim][0]);
-	  End[dim] = enzo::nint((Right[dim] - CellLeftEdge[dim][0])/
-			  CellWidth[dim][0]) - 1;
-	}
- 
-	for (k = Start[2]; k <= End[2]; k++)
-	  for (j = Start[1]; j <= End[1]; j++) {
-	    index = (k*GridDimension[1] + j)*GridDimension[0] + Start[0];
-	    for (i = Start[0]; i <= End[0]; i++, index++)
-	      FlaggingField[index] = 1;
-	  }
-	
-      } // end: if (Overlap)
- 
-    } // end: if (StaticRefineRegionLevel[dim] == level)
 
- 
+      if (Overlap == TRUE) {
+        Eint Start[] = {0, 0, 0}, End[] = {0, 0, 0};
+        for (dim = 0; dim < GridRank; dim++) {
+          Start[dim] = enzo::nint((Left[dim] - CellLeftEdge[dim][0]) / CellWidth[dim][0]);
+          End[dim] = enzo::nint((Right[dim] - CellLeftEdge[dim][0]) / CellWidth[dim][0]) - 1;
+        }
+
+        for (k = Start[2]; k <= End[2]; k++)
+          for (j = Start[1]; j <= End[1]; j++) {
+            index = (k * GridDimension[1] + j) * GridDimension[0] + Start[0];
+            for (i = Start[0]; i <= End[0]; i++, index++)
+              FlaggingField[index] = 1;
+          }
+
+      }  // end: if (Overlap)
+
+    }  // end: if (StaticRefineRegionLevel[dim] == level)
+
   /* Count up the number of flagged cells & report. */
- 
+
   NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     NumberOfFlaggedCells += FlaggingField[i];
- 
+
   return SUCCESS;
 }

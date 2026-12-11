@@ -44,7 +44,6 @@
 /
 ************************************************************************/
 
- 
 #ifdef USE_MPI
 #include <mpi.h>
 #endif /* USE_MPI */
@@ -62,48 +61,37 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
-#include "communication.h" 
+#include "communication.h"
 #include "CommunicationUtilities.h"
 
 /* Function prototypes */
 
-Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions,
-			     region **OutRegion, Eint *NumberOfOutRegions,
-			     Eint DomainDim[], Eint Rank,
-			     Eint direction, Eint TransposeOnCompletion);
+Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region **OutRegion,
+                              Eint *NumberOfOutRegions, Eint DomainDim[], Eint Rank, Eint direction,
+                              Eint TransposeOnCompletion);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 
-Eint PrepareIsolatedGreensFunction(region *GreensFunction, Eint proc, 
-				  Eint DomainDim[], TopGridData *MetaData);
+Eint PrepareIsolatedGreensFunction(region *GreensFunction, Eint proc, Eint DomainDim[],
+                                   TopGridData *MetaData);
 
 #ifdef FAST_SIB
-Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
-				      SiblingGridList SiblingList[],
-				      HierarchyEntry *Grids[],
-				      Eint NumberOfGrids);
+Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
+                                       HierarchyEntry *Grids[], Eint NumberOfGrids);
 #else
-Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, 
-				      HierarchyEntry *Grids[], 
-				      Eint NumberOfGrids);
+Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                       Eint NumberOfGrids);
 #endif
 
-
-
-
 #ifdef FAST_SIB
 
-Eint ComputePotentialFieldLevelZero(TopGridData *MetaData,
-				   SiblingGridList SiblingList[],
-				   HierarchyEntry *Grids[],
-				   Eint NumberOfGrids)
+Eint ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList SiblingList[],
+                                    HierarchyEntry *Grids[], Eint NumberOfGrids)
 #else
-Eint ComputePotentialFieldLevelZero(TopGridData *MetaData,
-				   HierarchyEntry *Grids[], 
-				   Eint NumberOfGrids)
+Eint ComputePotentialFieldLevelZero(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                    Eint NumberOfGrids)
 #endif
 {
 
@@ -111,19 +99,16 @@ Eint ComputePotentialFieldLevelZero(TopGridData *MetaData,
 
 #ifdef FAST_SIB
   if (ComputePotentialFieldLevelZeroPer(MetaData, SiblingList, Grids, NumberOfGrids) == FAIL) {
-        ENZO_FAIL("Error in ComputePotentialFieldLevelZeroPer.");
-  }   
+    ENZO_FAIL("Error in ComputePotentialFieldLevelZeroPer.");
+  }
 #else
   if (ComputePotentialFieldLevelZeroPer(MetaData, Grids, NumberOfGrids) == FAIL) {
-        ENZO_FAIL("Error in ComputePotentialFieldLevelZeroPer.");
+    ENZO_FAIL("Error in ComputePotentialFieldLevelZeroPer.");
   }
 #endif
-    
+
   return SUCCESS;
 }
-
-
-
 
 /******************************************************************/
 /*  ComputePotentialFieldLevelZeroPer performs a root-grid        */
@@ -133,42 +118,39 @@ Eint ComputePotentialFieldLevelZero(TopGridData *MetaData,
 /******************************************************************/
 
 #ifdef FAST_SIB
-Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
-				      SiblingGridList SiblingList[],
-				      HierarchyEntry *Grids[],
-				      Eint NumberOfGrids)
+Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
+                                       HierarchyEntry *Grids[], Eint NumberOfGrids)
 #else
-Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
-				      HierarchyEntry *Grids[], 
-				      Eint NumberOfGrids)
+Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                       Eint NumberOfGrids)
 #endif
 {
 
   /* Static declarations (for Green's function). */
- 
+
   static Eint FirstCall = TRUE, NumberOfGreensRegions;
   static region *GreensRegion;
- 
+
   /* Declarations. */
- 
+
   region *OutRegion = NULL;
   Eint NumberOfOutRegions, DomainDim[MAX_DIMENSION];
   Eint i, j, n, grid1, grid2, dim, TransposeOnCompletion;
- 
+
   /* Allocate space for grid info. */
- 
+
   Eint NumberOfRegions = NumberOfGrids;
   region *InitialRegion = new region[NumberOfRegions];
- 
+
   /* Compute adot/a at time = t+1/2dt (time-centered). */
- 
-  FLOAT a = 1, dadt, MidTime = Grids[0]->GridData->ReturnTime() +
-                           0.5*Grids[0]->GridData->ReturnTimeStep();
+
+  FLOAT a = 1, dadt,
+        MidTime = Grids[0]->GridData->ReturnTime() + 0.5 * Grids[0]->GridData->ReturnTimeStep();
   if (ComovingCoordinates)
     if (CosmologyComputeExpansionFactor(MidTime, &a, &dadt) == FAIL) {
-            ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
+      ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
     }
- 
+
   /* If we are doing an isolated case then we do not have to tranpose the field
      back because the Greens function is computed in real space and then transformed,
      so the multiplication can be done on two un-transformed fields. This saves time. */
@@ -185,70 +167,62 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
       MetaData->CycleNumber % LoadBalancingCycleSkip == 0 &&
       StaticRefineRegionLevel[0] == INT_UNDEFINED)
     FirstCall = TRUE;
-   
+
   /* ------------------------------------------------------------------- */
   /* If this is the first time this routine has been called, then generate
      the Green's function. */
- 
+
   if (FirstCall) {
- 
     if (MetaData->GravityBoundary == TopGridPeriodic) {
- 
       /* Periodic -- Prepare in k-space. */
- 
+
       NumberOfGreensRegions = NumberOfGrids;
       GreensRegion = new region[NumberOfGreensRegions];
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-	if (Grids[grid1]->GridData->PreparePeriodicGreensFunction(
-					     &(GreensRegion[grid1])) == FAIL) {
-	  	  ENZO_FAIL("Error in grid->PreparePeriodicGreensFunction.");
-	}
- 
+        if (Grids[grid1]->GridData->PreparePeriodicGreensFunction(&(GreensRegion[grid1])) == FAIL) {
+          ENZO_FAIL("Error in grid->PreparePeriodicGreensFunction.");
+        }
+
     } else {
- 
       region *TempRegion = new region[NumberOfProcessors];
 
       /* Generate Greens function in real space. */
 
       Eint proc;
       for (proc = 0; proc < NumberOfProcessors; proc++)
-	if (PrepareIsolatedGreensFunction(&TempRegion[proc], proc, DomainDim,
-					  MetaData) 
-	    == FAIL) {
-	  	  ENZO_FAIL("Error in PrepareIsolatedGreensFunction.");
-	}
+        if (PrepareIsolatedGreensFunction(&TempRegion[proc], proc, DomainDim, MetaData) == FAIL) {
+          ENZO_FAIL("Error in PrepareIsolatedGreensFunction.");
+        }
 
       /* Forward FFT Greens function. */
 
       //      TransposeOnCompletion = FALSE;  // for isolated case we can skip transpose back
-      if (CommunicationParallelFFT(TempRegion, NumberOfProcessors,
-				   &GreensRegion, &NumberOfGreensRegions,
-				   DomainDim, MetaData->TopGridRank,
-				   FFT_FORWARD, TransposeOnCompletion) == FAIL) {
-		ENZO_FAIL("Error in CommunicationParallelFFT.");
+      if (CommunicationParallelFFT(TempRegion, NumberOfProcessors, &GreensRegion,
+                                   &NumberOfGreensRegions, DomainDim, MetaData->TopGridRank,
+                                   FFT_FORWARD, TransposeOnCompletion) == FAIL) {
+        ENZO_FAIL("Error in CommunicationParallelFFT.");
       }
 
       /* Clean up. */
-      
-      if (GreensRegion != TempRegion)
-	delete [] TempRegion;
 
-    } // end: if (Periodic)
- 
+      if (GreensRegion != TempRegion)
+        delete[] TempRegion;
+
+    }  // end: if (Periodic)
+
     FirstCall = FALSE;
- 
-  } // end: if (FirstCall)
- 
+
+  }  // end: if (FirstCall)
+
   /* ------------------------------------------------------------------- */
   /* Generate FFT regions for density field. */
- 
+
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    if (Grids[grid1]->GridData->PrepareFFT(&InitialRegion[grid1],
-					  GRAVITATING_MASS_FIELD, DomainDim)
-	== FAIL) {
-            ENZO_FAIL("Error in grid->PrepareFFT.");
+    if (Grids[grid1]->GridData->PrepareFFT(&InitialRegion[grid1], GRAVITATING_MASS_FIELD,
+                                           DomainDim) == FAIL) {
+      ENZO_FAIL("Error in grid->PrepareFFT.");
     }
- 
+
   /* If doing isolated BC's then double the domain size. */
 
   if (MetaData->GravityBoundary == TopGridIsolated) {
@@ -258,41 +232,39 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
   }
 
   /* Forward FFT density field. */
- 
-  if (CommunicationParallelFFT(InitialRegion, NumberOfRegions,
-			       &OutRegion, &NumberOfOutRegions,
-			       DomainDim, MetaData->TopGridRank,
-			       FFT_FORWARD, TransposeOnCompletion) == FAIL) {
-        ENZO_FAIL("Error in CommunicationParallelFFT.");
+
+  if (CommunicationParallelFFT(InitialRegion, NumberOfRegions, &OutRegion, &NumberOfOutRegions,
+                               DomainDim, MetaData->TopGridRank, FFT_FORWARD,
+                               TransposeOnCompletion) == FAIL) {
+    ENZO_FAIL("Error in CommunicationParallelFFT.");
   }
- 
+
   /* Quick error check. */
- 
+
   if (NumberOfOutRegions != NumberOfGreensRegions) {
     ENZO_VFAIL("OutRegion({}) != GreensRegion({})\n", NumberOfOutRegions, NumberOfGreensRegions)
   }
- 
+
   /* Compute coefficient for Greens function. */
- 
-  Real coef = GravitationalConstant/a;
+
+  Real coef = GravitationalConstant / a;
 
   //  for (int dim = 0; dim < MetaData->TopGridRank; dim++)
   //     coef *= (DomainRightEdge[dim] - DomainLeftEdge[dim])/float(DomainDim[dim]);
-			
+
   /* Multiply density by Green's function to get potential. */
- 
+
   for (i = 0; i < NumberOfGreensRegions; i++)
     if (OutRegion[i].Data != NULL) {
-      Eint size = OutRegion[i].RegionDim[0]*OutRegion[i].RegionDim[1]*
-	         OutRegion[i].RegionDim[2];
+      Eint size = OutRegion[i].RegionDim[0] * OutRegion[i].RegionDim[1] * OutRegion[i].RegionDim[2];
 
       /* In periodic case, the Greens function is purely real. */
 
       if (MetaData->GravityBoundary == TopGridPeriodic) {
-	for (n = 0, j = 0; j < size; j += 2, n++) {
-	  OutRegion[i].Data[j  ] *= coef*GreensRegion[i].Data[n];
-	  OutRegion[i].Data[j+1] *= coef*GreensRegion[i].Data[n];
-	}
+        for (n = 0, j = 0; j < size; j += 2, n++) {
+          OutRegion[i].Data[j] *= coef * GreensRegion[i].Data[n];
+          OutRegion[i].Data[j + 1] *= coef * GreensRegion[i].Data[n];
+        }
       }
 
       /* In the isolated case, we have compute the Greens function by transforming
@@ -300,53 +272,51 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
 	 convolution with the real function defined in PrepareIsolatedGreensFunction). */
 
       if (MetaData->GravityBoundary == TopGridIsolated) {
-	Real real_part, imag_part;
-	for (j = 0; j < size; j += 2) {
-	  real_part = OutRegion[i].Data[j  ]*GreensRegion[i].Data[j  ] -
-	              OutRegion[i].Data[j+1]*GreensRegion[i].Data[j+1];
-	  imag_part = OutRegion[i].Data[j+1]*GreensRegion[i].Data[j  ] +
-	              OutRegion[i].Data[j  ]*GreensRegion[i].Data[j+1];
-	  OutRegion[i].Data[j  ] = real_part;
-	  OutRegion[i].Data[j+1] = imag_part;
-	}
+        Real real_part, imag_part;
+        for (j = 0; j < size; j += 2) {
+          real_part = OutRegion[i].Data[j] * GreensRegion[i].Data[j] -
+                      OutRegion[i].Data[j + 1] * GreensRegion[i].Data[j + 1];
+          imag_part = OutRegion[i].Data[j + 1] * GreensRegion[i].Data[j] +
+                      OutRegion[i].Data[j] * GreensRegion[i].Data[j + 1];
+          OutRegion[i].Data[j] = real_part;
+          OutRegion[i].Data[j + 1] = imag_part;
+        }
       }
     }
- 
+
   /* Inverse FFT potential field. */
- 
-  if (CommunicationParallelFFT(InitialRegion, NumberOfRegions,
-			       &OutRegion, &NumberOfOutRegions,
-			       DomainDim, MetaData->TopGridRank,
-			       FFT_INVERSE, TransposeOnCompletion) == FAIL) {
-        ENZO_FAIL("Error in CommunicationParallelFFT.");
+
+  if (CommunicationParallelFFT(InitialRegion, NumberOfRegions, &OutRegion, &NumberOfOutRegions,
+                               DomainDim, MetaData->TopGridRank, FFT_INVERSE,
+                               TransposeOnCompletion) == FAIL) {
+    ENZO_FAIL("Error in CommunicationParallelFFT.");
   }
- 
+
   /* Copy Potential in active region into while grid. */
- 
+
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    if (Grids[grid1]->GridData->FinishFFT(&InitialRegion[grid1], POTENTIAL_FIELD,
-			       DomainDim) == FAIL) {
-            ENZO_FAIL("Error in grid->FinishFFT.");
+    if (Grids[grid1]->GridData->FinishFFT(&InitialRegion[grid1], POTENTIAL_FIELD, DomainDim) ==
+        FAIL) {
+      ENZO_FAIL("Error in grid->FinishFFT.");
     }
- 
+
   /* Update boundary regions of potential
      (first set BCTempL/R which are fluid BC's because that's the format
       that CheckForOverlap takes). */
- 
+
   boundary_type BCTempLeft[MAX_DIMENSION], BCTempRight[MAX_DIMENSION];
 
   if (Grids[0]->GridData->ReturnGravityBoundaryType() == TopGridPeriodic) {
     for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
       BCTempLeft[dim] = BCTempRight[dim] = periodic;
   } else {
-
     for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
-      BCTempLeft[dim] = BCTempRight[dim] = reflecting; // doesn't matter as long as not periodic
+      BCTempLeft[dim] = BCTempRight[dim] = reflecting;  // doesn't matter as long as not periodic
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       Grids[grid1]->GridData->SetIsolatedPotentialBoundary();
   }
 
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
 
@@ -359,24 +329,20 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
 #ifdef FAST_SIB
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
     for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-      if (Grids[grid1]->GridData->CheckForOverlap(
-				      SiblingList[grid1].GridList[grid2],
-				      BCTempLeft,
-				      BCTempRight,
-				      &grid::CopyPotentialField) == FAIL) {
-		ENZO_FAIL("Error in grid->CopyPotentialField.");
+      if (Grids[grid1]->GridData->CheckForOverlap(SiblingList[grid1].GridList[grid2], BCTempLeft,
+                                                  BCTempRight, &grid::CopyPotentialField) == FAIL) {
+        ENZO_FAIL("Error in grid->CopyPotentialField.");
       }
 #else
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
     for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-      if (Grids[grid1]->GridData->CheckForOverlap(Grids[grid2]->GridData,
-				      BCTempLeft, BCTempRight,
-     	                              &grid::CopyPotentialField) == FAIL) {
-		ENZO_FAIL("Error in grid->CopyPotentialField.");
+      if (Grids[grid1]->GridData->CheckForOverlap(Grids[grid2]->GridData, BCTempLeft, BCTempRight,
+                                                  &grid::CopyPotentialField) == FAIL) {
+        ENZO_FAIL("Error in grid->CopyPotentialField.");
       }
 #endif
 
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
 
@@ -387,22 +353,18 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
 #ifdef FAST_SIB
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
     for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-      if (Grids[grid1]->GridData->CheckForOverlap(
-				      SiblingList[grid1].GridList[grid2],
-				      BCTempLeft,
-				      BCTempRight,
-				      &grid::CopyPotentialField) == FAIL) {
-		ENZO_FAIL("Error in grid->CopyPotentialField.");
-     }
+      if (Grids[grid1]->GridData->CheckForOverlap(SiblingList[grid1].GridList[grid2], BCTempLeft,
+                                                  BCTempRight, &grid::CopyPotentialField) == FAIL) {
+        ENZO_FAIL("Error in grid->CopyPotentialField.");
+      }
 #else
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
     for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-      if (Grids[grid1]->GridData->CheckForOverlap(Grids[grid2]->GridData,
-				      BCTempLeft, BCTempRight,
-     	                              &grid::CopyPotentialField) == FAIL) {
-		ENZO_FAIL("Error in grid->CopyPotentialField.");
+      if (Grids[grid1]->GridData->CheckForOverlap(Grids[grid2]->GridData, BCTempLeft, BCTempRight,
+                                                  &grid::CopyPotentialField) == FAIL) {
+        ENZO_FAIL("Error in grid->CopyPotentialField.");
       }
-#endif 
+#endif
 
 #ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
@@ -412,22 +374,21 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData,
 
   if (CommunicationReceiveHandler() == FAIL)
     ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
-  
+
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
- 
+
   /* Clean up. */
- 
-  delete [] InitialRegion;
+
+  delete[] InitialRegion;
   if (OutRegion != InitialRegion)
-    delete [] OutRegion;
- 
+    delete[] OutRegion;
+
   if (CopyGravPotential)
 
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       // fprintf(stderr, "Call CP from ComputePotentialFieldLevelZero\n");
       Grids[grid1]->GridData->CopyPotentialToBaryonField();
     }
- 
+
   return SUCCESS;
 }

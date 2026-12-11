@@ -25,15 +25,10 @@
 
 /* function prototypes */
 
-
-
-Eint grid::FindMaximumBaryonDensity(FLOAT Position[MAX_DIMENSION],
-				   Real *MaxDensity)
-{
-
+Eint grid::FindMaximumBaryonDensity(FLOAT Position[MAX_DIMENSION], Real *MaxDensity) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  
+
   Eint i, j, k, index;
 
   /*
@@ -51,24 +46,23 @@ Eint grid::FindMaximumBaryonDensity(FLOAT Position[MAX_DIMENSION],
   /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				   Vel3Num, TENum);
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
   /* Loop over grid. */
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = (k*GridDimension[1] + j)*GridDimension[0] + GridStartIndex[0];
+      index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-	if (BaryonField[DensNum][index] > *MaxDensity) {
-	  *MaxDensity = BaryonField[DensNum][index];
-	  Position[0] = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	  if (GridRank > 0)
-	    Position[1] = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	  if (GridRank > 1)
-	    Position[2] = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-    }
-	}
+        if (BaryonField[DensNum][index] > *MaxDensity) {
+          *MaxDensity = BaryonField[DensNum][index];
+          Position[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+          if (GridRank > 0)
+            Position[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+          if (GridRank > 1)
+            Position[2] = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
+        }
+      }
     }
 
   return SUCCESS;

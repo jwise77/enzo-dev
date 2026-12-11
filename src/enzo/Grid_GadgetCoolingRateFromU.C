@@ -43,8 +43,7 @@
 Real Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess);
 Real GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift);
 
-Real grid::GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess,Real redshift)
-{
+Real grid::GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess, Real redshift) {
   Real temp;
 
   //if(debug) printf("In GadgetCoolingRateFromU:1\n");
@@ -53,5 +52,5 @@ Real grid::GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess,Real redshift
 
   //if(debug) printf("In GadgetCoolingRateFromU:2\n");
 
-  return GadgetCoolingRate(log10(temp), rho, ne_guess,redshift);
+  return GadgetCoolingRate(log10(temp), rho, ne_guess, redshift);
 }

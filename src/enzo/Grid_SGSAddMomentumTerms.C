@@ -45,17 +45,17 @@ void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   Eint B1Num, B2Num, B3Num, PhiNum;
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
-      TENum, B1Num, B2Num, B3Num, PhiNum);
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
 
-  Real* rho;
+  Real *rho;
   // if an explicit filter should be used
-  // (at this point the fields are already filtered, 
+  // (at this point the fields are already filtered,
   // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
   if (SGSFilterWidth > 1.) {
     rho = FilteredFields[0];
-  // if the model should be calculated based on grid-scale quantities
-  // (not recommended, see Grete2017)
+    // if the model should be calculated based on grid-scale quantities
+    // (not recommended, see Grete2017)
   } else {
     rho = BaryonField[DensNum];
   }
@@ -64,37 +64,38 @@ void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
   Eint EndIndex[MAX_DIMENSION];
 
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
     EndIndex[dim] = GridEndIndex[dim] + 1;
   }
 
-
   // the combined prefactor
-  Real CDeltaSqr = 1./12. * SGScoeffNLu * enzo::pow(SGSFilterWidth,2.) *
-    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real CDeltaSqr = 1. / 12. * SGScoeffNLu * enzo::pow(SGSFilterWidth, 2.) *
+                   enzo::pow(CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0], 2. / 3.);
 
   Eint igrid;
 
   for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
       for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
-
-        igrid = i + (j+k*GridDimension[1])*GridDimension[0];
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
         for (Eint l = 0; l < MAX_DIMENSION; l++) {
-          Tau[SGSXX][igrid] += CDeltaSqr * rho[igrid] * JacVel[SGSX][l][igrid] * JacVel[SGSX][l][igrid];
-          Tau[SGSYY][igrid] += CDeltaSqr * rho[igrid] * JacVel[SGSY][l][igrid] * JacVel[SGSY][l][igrid];
-          Tau[SGSZZ][igrid] += CDeltaSqr * rho[igrid] * JacVel[SGSZ][l][igrid] * JacVel[SGSZ][l][igrid];
-          Tau[SGSXY][igrid] += CDeltaSqr * rho[igrid] * JacVel[SGSX][l][igrid] * JacVel[SGSY][l][igrid];
-          Tau[SGSYZ][igrid] += CDeltaSqr * rho[igrid] * JacVel[SGSY][l][igrid] * JacVel[SGSZ][l][igrid];
-          Tau[SGSXZ][igrid] += CDeltaSqr * rho[igrid] * JacVel[SGSX][l][igrid] * JacVel[SGSZ][l][igrid];
+          Tau[SGSXX][igrid] +=
+              CDeltaSqr * rho[igrid] * JacVel[SGSX][l][igrid] * JacVel[SGSX][l][igrid];
+          Tau[SGSYY][igrid] +=
+              CDeltaSqr * rho[igrid] * JacVel[SGSY][l][igrid] * JacVel[SGSY][l][igrid];
+          Tau[SGSZZ][igrid] +=
+              CDeltaSqr * rho[igrid] * JacVel[SGSZ][l][igrid] * JacVel[SGSZ][l][igrid];
+          Tau[SGSXY][igrid] +=
+              CDeltaSqr * rho[igrid] * JacVel[SGSX][l][igrid] * JacVel[SGSY][l][igrid];
+          Tau[SGSYZ][igrid] +=
+              CDeltaSqr * rho[igrid] * JacVel[SGSY][l][igrid] * JacVel[SGSZ][l][igrid];
+          Tau[SGSXZ][igrid] +=
+              CDeltaSqr * rho[igrid] * JacVel[SGSX][l][igrid] * JacVel[SGSZ][l][igrid];
         }
-
       }
-
 }
 
 /* 
@@ -111,17 +112,17 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   Eint B1Num, B2Num, B3Num, PhiNum;
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
-      TENum, B1Num, B2Num, B3Num, PhiNum);
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
 
-  Real* rho;
+  Real *rho;
   // if an explicit filter should be used
-  // (at this point the fields are already filtered, 
+  // (at this point the fields are already filtered,
   // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
   if (SGSFilterWidth > 1.) {
     rho = FilteredFields[0];
-  // if the model should be calculated based on grid-scale quantities
-  // (not recommended, see Grete2017)
+    // if the model should be calculated based on grid-scale quantities
+    // (not recommended, see Grete2017)
   } else {
     rho = BaryonField[DensNum];
   }
@@ -130,7 +131,6 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
   Eint EndIndex[MAX_DIMENSION];
 
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
@@ -138,8 +138,8 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
   }
 
   // the combined prefactor
-  Real TwoCDeltaSqr = 2. * SGScoeffNLuNormedEnS2Star * enzo::pow(SGSFilterWidth,2.) *
-    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real TwoCDeltaSqr = 2. * SGScoeffNLuNormedEnS2Star * enzo::pow(SGSFilterWidth, 2.) *
+                      enzo::pow(CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0], 2. / 3.);
   Real traceSthird;
   Real SStarSqr;
   Real JacNorm;
@@ -150,19 +150,18 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
   for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
       for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-        igrid = i + (j+k*GridDimension[1])*GridDimension[0];
+        traceSthird =
+            (JacVel[SGSX][SGSX][igrid] + JacVel[SGSY][SGSY][igrid] + JacVel[SGSZ][SGSZ][igrid]) /
+            3.;
 
-        traceSthird = (JacVel[SGSX][SGSX][igrid] + JacVel[SGSY][SGSY][igrid] + JacVel[SGSZ][SGSZ][igrid])/3.;
-
-        SStarSqr = (
-            2.*(enzo::pow(JacVel[SGSX][SGSX][igrid]-traceSthird,2.) +
-              enzo::pow(JacVel[SGSY][SGSY][igrid]-traceSthird,2.) +
-              enzo::pow(JacVel[SGSZ][SGSZ][igrid]-traceSthird,2.)
-              )
-            + enzo::pow(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid],2.)
-            + enzo::pow(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid],2.)
-            + enzo::pow(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid],2.));
+        SStarSqr = (2. * (enzo::pow(JacVel[SGSX][SGSX][igrid] - traceSthird, 2.) +
+                          enzo::pow(JacVel[SGSY][SGSY][igrid] - traceSthird, 2.) +
+                          enzo::pow(JacVel[SGSZ][SGSZ][igrid] - traceSthird, 2.)) +
+                    enzo::pow(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid], 2.) +
+                    enzo::pow(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid], 2.) +
+                    enzo::pow(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid], 2.));
 
         JacNorm = 0.;
         for (Eint l = 0; l < MAX_DIMENSION; l++)
@@ -179,7 +178,6 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
           Tau[SGSYZ][igrid] += prefactor * JacVel[SGSY][l][igrid] * JacVel[SGSZ][l][igrid];
           Tau[SGSXZ][igrid] += prefactor * JacVel[SGSX][l][igrid] * JacVel[SGSZ][l][igrid];
         }
-
       }
 }
 
@@ -200,17 +198,15 @@ void grid::SGS_AddMom_nonliner_magnetic(Real **Tau) {
   Eint EndIndex[MAX_DIMENSION];
 
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
     EndIndex[dim] = GridEndIndex[dim] + 1;
   }
 
-
   // the combined prefactor
-  Real CDeltaSqr = 1./12. * SGScoeffNLb * enzo::pow(SGSFilterWidth,2.) *
-    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real CDeltaSqr = 1. / 12. * SGScoeffNLb * enzo::pow(SGSFilterWidth, 2.) *
+                   enzo::pow(CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0], 2. / 3.);
 
   Eint igrid;
   Real turbMagPres;
@@ -218,16 +214,15 @@ void grid::SGS_AddMom_nonliner_magnetic(Real **Tau) {
   for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
       for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
-
-        igrid = i + (j+k*GridDimension[1])*GridDimension[0];
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
         turbMagPres = 0.;
 
         // the pure Maxwell stress component
         for (Eint l = 0; l < MAX_DIMENSION; l++) {
-          turbMagPres += JacB[SGSX][l][igrid] * JacB[SGSX][l][igrid] 
-            + JacB[SGSY][l][igrid] * JacB[SGSY][l][igrid]
-            + JacB[SGSZ][l][igrid] * JacB[SGSZ][l][igrid];
+          turbMagPres += JacB[SGSX][l][igrid] * JacB[SGSX][l][igrid] +
+                         JacB[SGSY][l][igrid] * JacB[SGSY][l][igrid] +
+                         JacB[SGSZ][l][igrid] * JacB[SGSZ][l][igrid];
 
           Tau[SGSXX][igrid] -= CDeltaSqr * JacB[SGSX][l][igrid] * JacB[SGSX][l][igrid];
           Tau[SGSYY][igrid] -= CDeltaSqr * JacB[SGSY][l][igrid] * JacB[SGSY][l][igrid];
@@ -238,13 +233,11 @@ void grid::SGS_AddMom_nonliner_magnetic(Real **Tau) {
         }
 
         // the turbulent magnetic pressure component
-        Tau[SGSXX][igrid] += CDeltaSqr * turbMagPres/2.;
-        Tau[SGSYY][igrid] += CDeltaSqr * turbMagPres/2.;
-        Tau[SGSZZ][igrid] += CDeltaSqr * turbMagPres/2.;
-
+        Tau[SGSXX][igrid] += CDeltaSqr * turbMagPres / 2.;
+        Tau[SGSYY][igrid] += CDeltaSqr * turbMagPres / 2.;
+        Tau[SGSZZ][igrid] += CDeltaSqr * turbMagPres / 2.;
       }
 }
-
 
 /* 
  * This function adds to the SGS stress tensor (Reynolds stress component)
@@ -262,17 +255,17 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   Eint B1Num, B2Num, B3Num, PhiNum;
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
-      TENum, B1Num, B2Num, B3Num, PhiNum);
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
 
-  Real* rho;
+  Real *rho;
   if (SGSFilterWidth > 1.) {
-  // if an explicit filter should be used
-  // (at this point the fields are already filtered, 
-  // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
+    // if an explicit filter should be used
+    // (at this point the fields are already filtered,
+    // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
     rho = FilteredFields[0];
-  // if the model should be calculated based on grid-scale quantities
-  // (not recommended, see Grete2017)
+    // if the model should be calculated based on grid-scale quantities
+    // (not recommended, see Grete2017)
   } else {
     rho = BaryonField[DensNum];
   }
@@ -281,20 +274,18 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
   Eint EndIndex[MAX_DIMENSION];
 
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
     EndIndex[dim] = GridEndIndex[dim] + 1;
   }
 
-
   // the combined prefactor of the deviatoric part
-  Real Minus2C1DeltaSqr = -2. * SGScoeffEVStarEnS2Star * enzo::pow(SGSFilterWidth,2.) *
-    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real Minus2C1DeltaSqr = -2. * SGScoeffEVStarEnS2Star * enzo::pow(SGSFilterWidth, 2.) *
+                          enzo::pow(CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0], 2. / 3.);
   // the combined prefactor of the isotropic part
-  Real TwoThirdC2DeltaSqr = 2./3. * SGScoeffEnS2StarTrace * enzo::pow(SGSFilterWidth,2.) *
-    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real TwoThirdC2DeltaSqr = 2. / 3. * SGScoeffEnS2StarTrace * enzo::pow(SGSFilterWidth, 2.) *
+                            enzo::pow(CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0], 2. / 3.);
 
   Eint igrid;
   Real traceSthird;
@@ -303,35 +294,35 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
   for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
       for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-        igrid = i + (j+k*GridDimension[1])*GridDimension[0];
+        traceSthird =
+            (JacVel[SGSX][SGSX][igrid] + JacVel[SGSY][SGSY][igrid] + JacVel[SGSZ][SGSZ][igrid]) /
+            3.;
 
-        traceSthird = (JacVel[SGSX][SGSX][igrid] + JacVel[SGSY][SGSY][igrid] + JacVel[SGSZ][SGSZ][igrid])/3.;
+        SStarSqr = (2. * (enzo::pow(JacVel[SGSX][SGSX][igrid] - traceSthird, 2.) +
+                          enzo::pow(JacVel[SGSY][SGSY][igrid] - traceSthird, 2.) +
+                          enzo::pow(JacVel[SGSZ][SGSZ][igrid] - traceSthird, 2.)) +
+                    enzo::pow(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid], 2.) +
+                    enzo::pow(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid], 2.) +
+                    enzo::pow(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid], 2.));
 
-        SStarSqr = (
-            2.*(enzo::pow(JacVel[SGSX][SGSX][igrid]-traceSthird,2.) +
-              enzo::pow(JacVel[SGSY][SGSY][igrid]-traceSthird,2.) +
-              enzo::pow(JacVel[SGSZ][SGSZ][igrid]-traceSthird,2.)
-              )
-            + enzo::pow(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid],2.)
-            + enzo::pow(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid],2.)
-            + enzo::pow(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid],2.));
+        Tau[SGSXX][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr, 1. / 2.) *
+                                 (JacVel[SGSX][SGSX][igrid] - traceSthird) +
+                             TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
+        Tau[SGSYY][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr, 1. / 2.) *
+                                 (JacVel[SGSY][SGSY][igrid] - traceSthird) +
+                             TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
+        Tau[SGSZZ][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr, 1. / 2.) *
+                                 (JacVel[SGSZ][SGSZ][igrid] - traceSthird) +
+                             TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
 
-
-        Tau[SGSXX][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
-            JacVel[SGSX][SGSX][igrid] - traceSthird) + TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
-        Tau[SGSYY][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
-            JacVel[SGSY][SGSY][igrid] - traceSthird) + TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
-        Tau[SGSZZ][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
-            JacVel[SGSZ][SGSZ][igrid] - traceSthird) + TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
-
-        Tau[SGSXY][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
-            JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid])/2.;
-        Tau[SGSYZ][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
-            JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid])/2.;
-        Tau[SGSZX][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
-            JacVel[SGSZ][SGSX][igrid] + JacVel[SGSX][SGSZ][igrid])/2.;
-
+        Tau[SGSXY][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr, 1. / 2.) *
+                             (JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid]) / 2.;
+        Tau[SGSYZ][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr, 1. / 2.) *
+                             (JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid]) / 2.;
+        Tau[SGSZX][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr, 1. / 2.) *
+                             (JacVel[SGSZ][SGSX][igrid] + JacVel[SGSX][SGSZ][igrid]) / 2.;
       }
 }
 
@@ -350,37 +341,38 @@ void grid::SGS_AddMom_scale_similarity_kinetic(Real **Tau) {
   Eint EndIndex[MAX_DIMENSION];
 
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
     EndIndex[dim] = GridEndIndex[dim] + 1;
   }
 
-
   Eint igrid;
 
   for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
       for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-        igrid = i + (j+k*GridDimension[1])*GridDimension[0];
-
-        Tau[SGSXX][igrid] += SGScoeffSSu * (FltrhoUU[SGSXX][igrid] - 
-            FilteredFields[0][igrid] * FilteredFields[1][igrid] * FilteredFields[1][igrid]);
-        Tau[SGSYY][igrid] += SGScoeffSSu * (FltrhoUU[SGSYY][igrid] - 
-            FilteredFields[0][igrid] * FilteredFields[2][igrid] * FilteredFields[2][igrid]);
-        Tau[SGSZZ][igrid] += SGScoeffSSu * (FltrhoUU[SGSZZ][igrid] - 
-            FilteredFields[0][igrid] * FilteredFields[3][igrid] * FilteredFields[3][igrid]);
-        Tau[SGSXY][igrid] += SGScoeffSSu * (FltrhoUU[SGSXY][igrid] - 
-            FilteredFields[0][igrid] * FilteredFields[1][igrid] * FilteredFields[2][igrid]);
-        Tau[SGSYZ][igrid] += SGScoeffSSu * (FltrhoUU[SGSYZ][igrid] - 
-            FilteredFields[0][igrid] * FilteredFields[2][igrid] * FilteredFields[3][igrid]);
-        Tau[SGSXZ][igrid] += SGScoeffSSu * (FltrhoUU[SGSXZ][igrid] - 
-            FilteredFields[0][igrid] * FilteredFields[1][igrid] * FilteredFields[3][igrid]);
-
+        Tau[SGSXX][igrid] += SGScoeffSSu * (FltrhoUU[SGSXX][igrid] - FilteredFields[0][igrid] *
+                                                                         FilteredFields[1][igrid] *
+                                                                         FilteredFields[1][igrid]);
+        Tau[SGSYY][igrid] += SGScoeffSSu * (FltrhoUU[SGSYY][igrid] - FilteredFields[0][igrid] *
+                                                                         FilteredFields[2][igrid] *
+                                                                         FilteredFields[2][igrid]);
+        Tau[SGSZZ][igrid] += SGScoeffSSu * (FltrhoUU[SGSZZ][igrid] - FilteredFields[0][igrid] *
+                                                                         FilteredFields[3][igrid] *
+                                                                         FilteredFields[3][igrid]);
+        Tau[SGSXY][igrid] += SGScoeffSSu * (FltrhoUU[SGSXY][igrid] - FilteredFields[0][igrid] *
+                                                                         FilteredFields[1][igrid] *
+                                                                         FilteredFields[2][igrid]);
+        Tau[SGSYZ][igrid] += SGScoeffSSu * (FltrhoUU[SGSYZ][igrid] - FilteredFields[0][igrid] *
+                                                                         FilteredFields[2][igrid] *
+                                                                         FilteredFields[3][igrid]);
+        Tau[SGSXZ][igrid] += SGScoeffSSu * (FltrhoUU[SGSXZ][igrid] - FilteredFields[0][igrid] *
+                                                                         FilteredFields[1][igrid] *
+                                                                         FilteredFields[3][igrid]);
       }
-
 }
 
 /* 
@@ -398,37 +390,32 @@ void grid::SGS_AddMom_scale_similarity_magnetic(Real **Tau) {
   Eint EndIndex[MAX_DIMENSION];
 
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
     EndIndex[dim] = GridEndIndex[dim] + 1;
   }
 
-
   Eint igrid;
 
   for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
       for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-        igrid = i + (j+k*GridDimension[1])*GridDimension[0];
-
-        Tau[SGSXX][igrid] += SGScoeffSSb * (FltBB[SGSXX][igrid] - 
-            FilteredFields[4][igrid] * FilteredFields[4][igrid]);
-        Tau[SGSYY][igrid] += SGScoeffSSb * (FltBB[SGSYY][igrid] - 
-            FilteredFields[5][igrid] * FilteredFields[5][igrid]);
-        Tau[SGSZZ][igrid] += SGScoeffSSb * (FltBB[SGSZZ][igrid] - 
-            FilteredFields[6][igrid] * FilteredFields[6][igrid]);
-        Tau[SGSXY][igrid] += SGScoeffSSb * (FltBB[SGSXY][igrid] - 
-            FilteredFields[4][igrid] * FilteredFields[5][igrid]);
-        Tau[SGSYZ][igrid] += SGScoeffSSb * (FltBB[SGSYZ][igrid] - 
-            FilteredFields[5][igrid] * FilteredFields[6][igrid]);
-        Tau[SGSXZ][igrid] += SGScoeffSSb * (FltBB[SGSXZ][igrid] - 
-            FilteredFields[4][igrid] * FilteredFields[6][igrid]);
-
+        Tau[SGSXX][igrid] += SGScoeffSSb * (FltBB[SGSXX][igrid] -
+                                            FilteredFields[4][igrid] * FilteredFields[4][igrid]);
+        Tau[SGSYY][igrid] += SGScoeffSSb * (FltBB[SGSYY][igrid] -
+                                            FilteredFields[5][igrid] * FilteredFields[5][igrid]);
+        Tau[SGSZZ][igrid] += SGScoeffSSb * (FltBB[SGSZZ][igrid] -
+                                            FilteredFields[6][igrid] * FilteredFields[6][igrid]);
+        Tau[SGSXY][igrid] += SGScoeffSSb * (FltBB[SGSXY][igrid] -
+                                            FilteredFields[4][igrid] * FilteredFields[5][igrid]);
+        Tau[SGSYZ][igrid] += SGScoeffSSb * (FltBB[SGSYZ][igrid] -
+                                            FilteredFields[5][igrid] * FilteredFields[6][igrid]);
+        Tau[SGSXZ][igrid] += SGScoeffSSb * (FltBB[SGSXZ][igrid] -
+                                            FilteredFields[4][igrid] * FilteredFields[6][igrid]);
       }
-
 }
 
 /*
@@ -450,18 +437,18 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   Eint B1Num, B2Num, B3Num, PhiNum;
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
-      TENum, B1Num, B2Num, B3Num, PhiNum);
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
 
-  Real* rho;
+  Real *rho;
   // if an explicit filter should be used
-  // (at this point the fields are already filtered, 
+  // (at this point the fields are already filtered,
   // see hydro_rk/Grid_MHDSourceTerms.C and the SGSNeedJacobians switch)
   if (SGSFilterWidth > 1.) {
     rho = FilteredFields[0];
   } else {
-  // if the model should be calculated based on grid-scale quantities
-  // (not recommended, see Grete2017)
+    // if the model should be calculated based on grid-scale quantities
+    // (not recommended, see Grete2017)
     rho = BaryonField[DensNum];
   }
 
@@ -478,12 +465,11 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
       Tau[dim][i] = 0.;
   }
 
-
   // the individual terms are added/activated by a non-zero coefficient
-  if (SGScoeffNLu != 0.) 
+  if (SGScoeffNLu != 0.)
     SGS_AddMom_nonlinear_kinetic(Tau);
 
-  if (SGScoeffNLb != 0.) 
+  if (SGScoeffNLb != 0.)
     SGS_AddMom_nonliner_magnetic(Tau);
 
   if ((SGScoeffEVStarEnS2Star != 0.) || (SGScoeffEnS2StarTrace != 0.))
@@ -491,17 +477,16 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
 
   if (SGScoeffNLuNormedEnS2Star != 0.)
     SGS_AddMom_nonlinear_kinetic_scaled(Tau);
-  
-  if (SGScoeffSSu != 0.) 
-    SGS_AddMom_scale_similarity_kinetic(Tau);
-  
-  if (SGScoeffSSb != 0.) 
-    SGS_AddMom_scale_similarity_magnetic(Tau);
 
+  if (SGScoeffSSu != 0.)
+    SGS_AddMom_scale_similarity_kinetic(Tau);
+
+  if (SGScoeffSSb != 0.)
+    SGS_AddMom_scale_similarity_magnetic(Tau);
 
   Eint n = 0;
   Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
-  Real MomxIncr,MomyIncr,MomzIncr,EtotIncr;
+  Real MomxIncr, MomyIncr, MomzIncr, EtotIncr;
 
   Real facX = 1. / (2. * CellWidth[0][0]);
   Real facY = 1. / (2. * CellWidth[1][0]);
@@ -510,32 +495,27 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
       for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+        ip1 = i + 1 + (j + k * GridDimension[1]) * GridDimension[0];
+        im1 = i - 1 + (j + k * GridDimension[1]) * GridDimension[0];
+        jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
+        jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
+        kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
+        km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
 
-        igrid = i + (j+k*GridDimension[1])*GridDimension[0];
-        ip1 = i+1 + (j+k*GridDimension[1])*GridDimension[0];
-        im1 = i-1 + (j+k*GridDimension[1])*GridDimension[0];
-        jp1 = i + (j+1+k*GridDimension[1])*GridDimension[0];
-        jm1 = i + (j-1+k*GridDimension[1])*GridDimension[0];
-        kp1 = i + (j+(k+1)*GridDimension[1])*GridDimension[0];
-        km1 = i + (j+(k-1)*GridDimension[1])*GridDimension[0];
-
-
-        MomxIncr = - dtFixed * (
-            (Tau[SGSXX][ip1] - Tau[SGSXX][im1])*facX + 
-            (Tau[SGSXY][jp1] - Tau[SGSXY][jm1])*facY + 
-            (Tau[SGSXZ][kp1] - Tau[SGSXZ][km1])*facZ);
+        MomxIncr = -dtFixed * ((Tau[SGSXX][ip1] - Tau[SGSXX][im1]) * facX +
+                               (Tau[SGSXY][jp1] - Tau[SGSXY][jm1]) * facY +
+                               (Tau[SGSXZ][kp1] - Tau[SGSXZ][km1]) * facZ);
         EtotIncr = BaryonField[Vel1Num][igrid] * MomxIncr + 0.5 / rho[igrid] * MomxIncr * MomxIncr;
 
-        MomyIncr = - dtFixed * (
-            (Tau[SGSYX][ip1] - Tau[SGSYX][im1])*facX + 
-            (Tau[SGSYY][jp1] - Tau[SGSYY][jm1])*facY + 
-            (Tau[SGSYZ][kp1] - Tau[SGSYZ][km1])*facZ);
+        MomyIncr = -dtFixed * ((Tau[SGSYX][ip1] - Tau[SGSYX][im1]) * facX +
+                               (Tau[SGSYY][jp1] - Tau[SGSYY][jm1]) * facY +
+                               (Tau[SGSYZ][kp1] - Tau[SGSYZ][km1]) * facZ);
         EtotIncr += BaryonField[Vel2Num][igrid] * MomyIncr + 0.5 / rho[igrid] * MomyIncr * MomyIncr;
 
-        MomzIncr = - dtFixed * (
-            (Tau[SGSZX][ip1] - Tau[SGSZX][im1])*facX + 
-            (Tau[SGSZY][jp1] - Tau[SGSZY][jm1])*facY + 
-            (Tau[SGSZZ][kp1] - Tau[SGSZZ][km1])*facZ);
+        MomzIncr = -dtFixed * ((Tau[SGSZX][ip1] - Tau[SGSZX][im1]) * facX +
+                               (Tau[SGSZY][jp1] - Tau[SGSZY][jm1]) * facY +
+                               (Tau[SGSZZ][kp1] - Tau[SGSZZ][km1]) * facZ);
         EtotIncr += BaryonField[Vel3Num][igrid] * MomzIncr + 0.5 / rho[igrid] * MomzIncr * MomzIncr;
 
         dU[ivx][n] += MomxIncr;
@@ -545,7 +525,7 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
       }
 
   for (Eint dim = 0; dim < 6; dim++) {
-    delete [] Tau[dim];
+    delete[] Tau[dim];
   }
 
   return SUCCESS;

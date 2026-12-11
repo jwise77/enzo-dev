@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 
 #include "ErrorExceptions.h"
@@ -21,13 +21,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "Hierarchy.h"
- 
- 
-Eint grid::CollectParticles(Eint GridNum, Eint* &NumberToMove, 
-			   Eint &StartIndex, Eint &EndIndex, 
-			   particle_data *&List, Eint CopyDirection)
-{
- 
+
+Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex, Eint &EndIndex,
+                            particle_data *&List, Eint CopyDirection) {
   /* Declarations. */
 
   Eint i, j, dim, n1;
@@ -36,7 +32,6 @@ Eint grid::CollectParticles(Eint GridNum, Eint* &NumberToMove,
   /* Copy particle out of grid. */
 
   if (CopyDirection == COPY_OUT) {
-
     /* If there are no particles to move, we're done. */
 
     if (NumberOfParticles == 0)
@@ -52,137 +47,132 @@ Eint grid::CollectParticles(Eint GridNum, Eint* &NumberToMove,
     // NumberOfParticles is still the number of local particles, not
     // the actual total!
     NumberToMove[ProcessorNumber] += NumberOfParticles;
- 
+
     /* Move and delete particles */
 
     n1 = StartIndex;
 
     for (i = 0; i < NumberOfParticles; i++) {
       for (dim = 0; dim < GridRank; dim++) {
-	List[n1].pos[dim] = ParticlePosition[dim][i];
-	List[n1].vel[dim] = ParticleVelocity[dim][i];
+        List[n1].pos[dim] = ParticlePosition[dim][i];
+        List[n1].vel[dim] = ParticleVelocity[dim][i];
       }
       List[n1].mass = ParticleMass[i];
       List[n1].id = ParticleNumber[i];
       List[n1].type = ParticleType[i];
       for (j = 0; j < NumberOfParticleAttributes; j++)
-	List[n1].attribute[j] = ParticleAttribute[j][i];
+        List[n1].attribute[j] = ParticleAttribute[j][i];
       List[n1].grid = GridNum;
       List[n1].proc = ProcessorNumber;
       //ParticleMass[i] = FLOAT_UNDEFINED;
       n1++;
-    } // ENDFOR particles
+    }  // ENDFOR particles
 
     StartIndex = n1;
     this->DeleteParticles();
 
-  } // end: if (COPY_OUT)
- 
+  }  // end: if (COPY_OUT)
+
   /* ----------------------------------------------------------------- */
   /* Copy particle back into grid. */
- 
-  else {
 
+  else {
     if (MyProcessorNumber != ProcessorNumber)
       return SUCCESS;
 
     /* Count up total number. */
- 
+
     Eint TotalNumberOfParticles;
     Eint NumberOfNewParticles = EndIndex - StartIndex;
 
     TotalNumberOfParticles = NumberOfParticles + NumberOfNewParticles;
-//    for (i = 0; i < NumberOfParticles; i++)
-//      if (ParticleMass[i] == FLOAT_UNDEFINED)
-//	TotalNumberOfParticles--;
- 
+    //    for (i = 0; i < NumberOfParticles; i++)
+    //      if (ParticleMass[i] == FLOAT_UNDEFINED)
+    //	TotalNumberOfParticles--;
+
     /* Allocate space for the particles. */
 
     FLOAT *Position[MAX_DIMENSION] = {NULL};
     Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
-          *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
+         *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
     Eint *Type = NULL;
     PINT *Number = NULL;
- 
-    if (TotalNumberOfParticles > 0) {
 
+    if (TotalNumberOfParticles > 0) {
       Mass = new Real[TotalNumberOfParticles];
       Number = new PINT[TotalNumberOfParticles];
       Type = new Eint[TotalNumberOfParticles];
       for (dim = 0; dim < GridRank; dim++) {
-	Position[dim] = new FLOAT[TotalNumberOfParticles];
-	Velocity[dim] = new Real[TotalNumberOfParticles];
+        Position[dim] = new FLOAT[TotalNumberOfParticles];
+        Velocity[dim] = new Real[TotalNumberOfParticles];
       }
       for (i = 0; i < NumberOfParticleAttributes; i++)
-	Attribute[i] = new Real[TotalNumberOfParticles];
+        Attribute[i] = new Real[TotalNumberOfParticles];
 
-      if (Velocity[GridRank-1] == NULL && TotalNumberOfParticles != 0) {
-	ENZO_FAIL("malloc error (out of memory?)\n");
+      if (Velocity[GridRank - 1] == NULL && TotalNumberOfParticles != 0) {
+        ENZO_FAIL("malloc error (out of memory?)\n");
       }
- 
+
       /* Copy this grid's particles to the new space. */
 
       Eint n;
 
       for (i = 0; i < NumberOfParticles; i++) {
-	Mass[i] = ParticleMass[i];
-	Number[i] = ParticleNumber[i];
-	Type[i] = ParticleType[i];
+        Mass[i] = ParticleMass[i];
+        Number[i] = ParticleNumber[i];
+        Type[i] = ParticleType[i];
       }
 
       for (dim = 0; dim < GridRank; dim++)
-	for (i = 0; i < NumberOfParticles; i++) {
-	  Position[dim][i] = ParticlePosition[dim][i];
-	  Velocity[dim][i] = ParticleVelocity[dim][i];
-	}
-	
+        for (i = 0; i < NumberOfParticles; i++) {
+          Position[dim][i] = ParticlePosition[dim][i];
+          Velocity[dim][i] = ParticleVelocity[dim][i];
+        }
+
       for (j = 0; j < NumberOfParticleAttributes; j++)
-	for (i = 0; i < NumberOfParticles; i++)
-	  Attribute[j][i] = ParticleAttribute[j][i];
- 
+        for (i = 0; i < NumberOfParticles; i++)
+          Attribute[j][i] = ParticleAttribute[j][i];
+
       /* Copy new particles */
 
       n = NumberOfParticles;
       for (i = StartIndex; i < EndIndex; i++) {
-	Mass[n] = List[i].mass;
-	Number[n] = List[i].id;
-	Type[n] = List[i].type;
-	n++;
+        Mass[n] = List[i].mass;
+        Number[n] = List[i].id;
+        Type[n] = List[i].type;
+        n++;
       }
 
       for (dim = 0; dim < GridRank; dim++) {
-	n = NumberOfParticles;
-	for (i = StartIndex; i < EndIndex; i++) {
-	  Position[dim][n] = List[i].pos[dim];
-	  Velocity[dim][n] = List[i].vel[dim];
-	  n++;
-	}
+        n = NumberOfParticles;
+        for (i = StartIndex; i < EndIndex; i++) {
+          Position[dim][n] = List[i].pos[dim];
+          Velocity[dim][n] = List[i].vel[dim];
+          n++;
+        }
       }
-      
+
       for (j = 0; j < NumberOfParticleAttributes; j++) {
-	n = NumberOfParticles;
-	for (i = StartIndex; i < EndIndex; i++) {
-	  Attribute[j][n] = List[i].attribute[j];
-	  n++;
-	}
+        n = NumberOfParticles;
+        for (i = StartIndex; i < EndIndex; i++) {
+          Attribute[j][n] = List[i].attribute[j];
+          n++;
+        }
       }
-      
-    } // ENDIF TotalNumberOfParticles > 0
- 
+
+    }  // ENDIF TotalNumberOfParticles > 0
+
     /* Set new number of particles in this grid. */
- 
+
     NumberOfParticles = TotalNumberOfParticles;
- 
+
     /* Copy new ones into place. */
- 
+
     this->DeleteParticles();
     if (TotalNumberOfParticles > 0)
-      this->SetParticlePointers(Mass, Number, Type, Position, Velocity,
-				Attribute);
- 
-  } // end: if (COPY_IN)
+      this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
 
+  }  // end: if (COPY_IN)
 
- 
   return SUCCESS;
 }

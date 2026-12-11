@@ -28,63 +28,59 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-
 /* default constants */
-#define DEFAULT_MU 0.6       // mean molecular mass
-#define MIN_TEMP 1.0         // minimum temperature [K]
-
+#define DEFAULT_MU 0.6  // mean molecular mass
+#define MIN_TEMP 1.0    // minimum temperature [K]
 
 // function prototypes
 Eint InitializeRateData(FLOAT Time);
 
-
-
-
 Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-			    TopGridData &MetaData, Eint local)
-{
+                             TopGridData &MetaData, Eint local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering FSMultiSourceInitialize routine\n");
 
-  const char *DensName  = "Density";
-  const char *TEName    = "TotalEnergy";
-  const char *Vel0Name  = "x-velocity";
-  const char *Vel1Name  = "y-velocity";
-  const char *Vel2Name  = "z-velocity";
-  const char *RadName   = "FS_Radiation";
+  const char *DensName = "Density";
+  const char *TEName = "TotalEnergy";
+  const char *Vel0Name = "x-velocity";
+  const char *Vel1Name = "y-velocity";
+  const char *Vel2Name = "z-velocity";
+  const char *RadName = "FS_Radiation";
 
   // local declarations
   char line[MAX_LINE_LENGTH];
 
   // Setup and parameters:
-  Real Density              = 10.0;
-  Real X0Velocity           = 0.0;
-  Real X1Velocity           = 0.0;
-  Real X2Velocity           = 0.0;
-  Real TEnergy              = 1.0;
-  Real RadiationEnergy      = 10.0;
+  Real Density = 10.0;
+  Real X0Velocity = 0.0;
+  Real X1Velocity = 0.0;
+  Real X2Velocity = 0.0;
+  Real TEnergy = 1.0;
+  Real RadiationEnergy = 10.0;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
     FILE *RHfptr;
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
-	// read relevant problem parameters
-	enzo::read_param_multi(line, "FSProbVelocity", X0Velocity, X1Velocity, X2Velocity);
-	enzo::read_param(line, "FSProbDensity", Density);
-	enzo::read_param(line, "FSProbTEnergy", TEnergy);
-	enzo::read_param(line, "FSProbRadiationEnergy", RadiationEnergy);
-      } // end input from parameter file
+        // read relevant problem parameters
+        enzo::read_param_multi(line, "FSProbVelocity", X0Velocity, X1Velocity, X2Velocity);
+        enzo::read_param(line, "FSProbDensity", Density);
+        enzo::read_param(line, "FSProbTEnergy", TEnergy);
+        enzo::read_param(line, "FSProbRadiationEnergy", RadiationEnergy);
+      }  // end input from parameter file
       fclose(RHfptr);
     }
   }
 
-
   /* error checking */
   if (Mu != DEFAULT_MU) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print(stderr, "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu, DEFAULT_MU);
+      enzo::print(
+          stderr,
+          "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu,
+          DEFAULT_MU);
     Mu = DEFAULT_MU;
   }
 
@@ -93,9 +89,8 @@ Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print("FSMultiSourceInitialize: calling grid initializer\n");
   HierarchyEntry *Temp = &TopGrid;
   while (Temp != NULL) {
-    if (Temp->GridData->FSMultiSourceInitializeGrid(Density, X0Velocity, 
-			X1Velocity, X2Velocity, TEnergy, 
-			RadiationEnergy, local) == FAIL) {
+    if (Temp->GridData->FSMultiSourceInitializeGrid(Density, X0Velocity, X1Velocity, X2Velocity,
+                                                    TEnergy, RadiationEnergy, local) == FAIL) {
       enzo::print(stderr, "Error in Grid_FSMultiSourceInitializeGrid.\n");
       return FAIL;
     }
@@ -111,7 +106,7 @@ Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   DataLabel[BaryonField++] = Vel2Name;
   DataLabel[BaryonField++] = RadName;
 
-  for (Eint i=0; i<BaryonField; i++) 
+  for (Eint i = 0; i < BaryonField; i++)
     DataUnits[i] = NULL;
 
   return SUCCESS;
@@ -120,7 +115,6 @@ Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
- 
-#endif
 
+#endif
 }

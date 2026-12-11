@@ -10,7 +10,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include "preincludes.h"
 
 #include "ErrorExceptions.h"
@@ -24,11 +24,9 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 
-Eint grid::CollectActiveParticles(Eint GridNum, Eint* &NumberToMove, 
-				 Eint &StartIndex, Eint &EndIndex, 
-				 ActiveParticleList<ActiveParticleType> &List, Eint CopyDirection)
-{
- 
+Eint grid::CollectActiveParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
+                                  Eint &EndIndex, ActiveParticleList<ActiveParticleType> &List,
+                                  Eint CopyDirection) {
   /* Declarations. */
 
   Eint i, n1;
@@ -37,7 +35,6 @@ Eint grid::CollectActiveParticles(Eint GridNum, Eint* &NumberToMove,
   /* Copy star out of grid. */
 
   if (CopyDirection == COPY_OUT) {
-
     /* If there are no stars to move, we're done. */
 
     if (NumberOfActiveParticles == 0)
@@ -53,30 +50,29 @@ Eint grid::CollectActiveParticles(Eint GridNum, Eint* &NumberToMove,
     // NumberOfActiveParticles is still the number of local stars, not the
     // actual total!
     NumberToMove[ProcessorNumber] += NumberOfActiveParticles;
- 
+
     /* Move and delete stars */
 
     for (i = 0, n1 = StartIndex; i < NumberOfActiveParticles; i++, n1++) {
       List.copy_and_insert(*ActiveParticles[i]);
       List[n1]->SetGridID(GridNum);
-    } // ENDFOR stars
+    }  // ENDFOR stars
 
     StartIndex = n1;
     this->DeleteActiveParticles();
 
-  } // end: if (COPY_OUT)
- 
+  }  // end: if (COPY_OUT)
+
   /* ----------------------------------------------------------------- */
   /* Copy stars back into grid. */
- 
-  else {
 
+  else {
     if (MyProcessorNumber != ProcessorNumber)
       return SUCCESS;
 
     this->AddActiveParticles(List, StartIndex, EndIndex);
- 
-  } // end: if (COPY_IN)
- 
+
+  }  // end: if (COPY_IN)
+
   return SUCCESS;
 }

@@ -13,12 +13,11 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
- 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -38,20 +37,16 @@
 #include "FOF_proto.h"
 
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-void FOF_Initialize(TopGridData *MetaData, 
-		    LevelHierarchyEntry *LevelArray[], 
-		    FOFData &D, bool SmoothData);
-void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], 
-		  TopGridData *MetaData, Eint FOFOnly=FALSE);
+void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FOFData &D,
+                    bool SmoothData);
+void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                  Eint FOFOnly = FALSE);
 Eint CopyParticlesAcrossPeriodicBoundaries(FOFData &D, Eint TopGridResolution);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 
-Eint CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid)
-{
-
+Eint CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid) {
   if (OutputSmoothedDarkMatter == 0)
     return SUCCESS;
 
@@ -98,7 +93,7 @@ Eint CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGr
 
   /* Create the tree */
 
-  ngb_treeallocate(AllVars, AllVars.Nlocal, 2*AllVars.Nlocal);
+  ngb_treeallocate(AllVars, AllVars.Nlocal, 2 * AllVars.Nlocal);
   ngb_treebuild(AllVars, AllVars.Nlocal);
   set_sph_kernel(AllVars);
 
@@ -138,7 +133,6 @@ Eint CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGr
 
   if (CommunicationReceiveHandler() == FAIL)
     ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
-  
 
   // Reset to default
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
@@ -147,12 +141,11 @@ Eint CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGr
   FOF_Finalize(AllVars, LevelArray, &MetaData);
   ngb_treefree();
 
-  delete [] AllVars.Nslab;
-  delete [] AllVars.Nshadow;
-  delete [] AllVars.Noffset;
-  delete [] AllVars.NtoLeft;
-  delete [] AllVars.NtoRight;
+  delete[] AllVars.Nslab;
+  delete[] AllVars.Nshadow;
+  delete[] AllVars.Noffset;
+  delete[] AllVars.NtoLeft;
+  delete[] AllVars.NtoRight;
 
   return SUCCESS;
-
 }

@@ -1,5 +1,5 @@
 #ifdef __macros_and_parameters_h_
-ERROR: need performance.h to be included before macros_and_parameters.h
+ERROR : need performance.h to be included before macros_and_parameters.h
 #endif
 
 /*****************************************************************************
@@ -39,27 +39,26 @@ ERROR: need performance.h to be included before macros_and_parameters.h
 //----------------------------------------------------------------------
 #ifdef USE_LCAPERF
 
-#   include "lcaperf.h" // THIS MUST COME BEFORE int IS REDEFINED
+#include "lcaperf.h"  // THIS MUST COME BEFORE int IS REDEFINED
 
-#   define LCAPERF_DUMP_FREQUENCY 1  /* How frequently to dump data to files. */
+#define LCAPERF_DUMP_FREQUENCY 1 /* How frequently to dump data to files. */
 
 #endif /* USE_LCAPERF */
 
 #ifdef USE_LCAPERF
 
-#  define LCAPERF_BEGIN(segment)    lcaperf.begin (segment)
-#  define LCAPERF_END(segment)      lcaperf.end (segment)
-#  define LCAPERF_START(region)     lcaperf.start (region)
-#  define LCAPERF_STOP(region)      lcaperf.stop (region)
+#define LCAPERF_BEGIN(segment) lcaperf.begin(segment)
+#define LCAPERF_END(segment) lcaperf.end(segment)
+#define LCAPERF_START(region) lcaperf.start(region)
+#define LCAPERF_STOP(region) lcaperf.stop(region)
 
 #else
 
-#  define LCAPERF_BEGIN(segment)    /* This space intentionally left blank */ ;
-#  define LCAPERF_END(segment)      /* This space intentionally left blank */ ;
-#  define LCAPERF_START(region)     /* This space intentionally left blank */ ;
-#  define LCAPERF_STOP(region)      /* This space intentionally left blank */ ;
+#define LCAPERF_BEGIN(segment) /* This space intentionally left blank */ ;
+#define LCAPERF_END(segment) /* This space intentionally left blank */ ;
+#define LCAPERF_START(region) /* This space intentionally left blank */ ;
+#define LCAPERF_STOP(region) /* This space intentionally left blank */ ;
 
 #endif
 
 #endif /* PERFORMANCE_H */
-

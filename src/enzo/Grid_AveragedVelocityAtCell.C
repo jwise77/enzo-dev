@@ -21,53 +21,46 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Real* grid::AveragedVelocityAtCell(Eint index, Eint DensNum, Eint Vel1Num)
-{
-
-  const Eint offset[] = {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
+Real *grid::AveragedVelocityAtCell(Eint index, Eint DensNum, Eint Vel1Num) {
+  const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
   Eint i, dim, indices[7];
   Real weight;
   Real *vel = new Real[MAX_DIMENSION];
   Real *rho = BaryonField[DensNum];
-  Real *allv[] = {BaryonField[Vel1Num], 
-		   BaryonField[Vel1Num+1], 
-		   BaryonField[Vel1Num+2]};
+  Real *allv[] = {BaryonField[Vel1Num], BaryonField[Vel1Num + 1], BaryonField[Vel1Num + 2]};
 
-  indices[0] = index;  //(i,j,k)
-  indices[1] = index - offset[0]; //(i-1,j,k)
-  indices[2] = index + offset[0]; //(i+1,j,k)
-  indices[3] = index - offset[1]; //(i,j-1,k)
-  indices[4] = index + offset[1]; //(i,j+1,k)
-  indices[5] = index - offset[2]; //(i,j,k-1)
-  indices[6] = index + offset[2]; //(i,j,k+1)
+  indices[0] = index;              //(i,j,k)
+  indices[1] = index - offset[0];  //(i-1,j,k)
+  indices[2] = index + offset[0];  //(i+1,j,k)
+  indices[3] = index - offset[1];  //(i,j-1,k)
+  indices[4] = index + offset[1];  //(i,j+1,k)
+  indices[5] = index - offset[2];  //(i,j,k-1)
+  indices[6] = index + offset[2];  //(i,j,k+1)
 
   if (HydroMethod == Zeus_Hydro) {
-
     for (dim = 0; dim < GridRank; dim++) {
       weight = 0;
       vel[dim] = 0;
       for (i = 0; i < 7; i++) {
-	weight += rho[indices[i]];
-	vel[dim] += 0.5 * (allv[dim][indices[i]] + allv[dim][indices[i]+offset[dim]]);
+        weight += rho[indices[i]];
+        vel[dim] += 0.5 * (allv[dim][indices[i]] + allv[dim][indices[i] + offset[dim]]);
       }
       vel[dim] /= weight;
-    } // ENDFOR dim
-      
+    }  // ENDFOR dim
+
   } else {
-
     for (dim = 0; dim < GridRank; dim++) {
       weight = 0;
       vel[dim] = 0;
       for (i = 0; i < 7; i++) {
-	weight += rho[indices[i]];
-	vel[dim] += allv[dim][indices[i]] * rho[indices[i]];
+        weight += rho[indices[i]];
+        vel[dim] += allv[dim][indices[i]] * rho[indices[i]];
       }
       vel[dim] /= weight;
-    } // ENDFOR dim
+    }  // ENDFOR dim
 
-  } // ENDELSE !Zeus
+  }  // ENDELSE !Zeus
 
   return vel;
-
 }

@@ -13,7 +13,6 @@
 /
 ************************************************************************/
 
-
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -28,13 +27,10 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::FinalizeRadiationFields(void)
-{
-
+Eint grid::FinalizeRadiationFields(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -48,25 +44,24 @@ Eint grid::FinalizeRadiationFields(void)
 
   /* Find Multi-species fields. */
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
-  if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-                      HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
+  if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+                            DINum, DIINum, HDINum) == FAIL) {
     ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
   }
 
   /* Find radiative transfer fields. */
 
   Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
-				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   /* Get units. */
 
-  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
-    DensityUnits; 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, PhotonTime) == FAIL) {
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               PhotonTime) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
@@ -75,45 +70,41 @@ Eint grid::FinalizeRadiationFields(void)
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
+      index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-	BaryonField[kphHINum][index] /= factor * BaryonField[HINum][index];
-	BaryonField[gammaNum][index] /= factor * BaryonField[HINum][index]; //divide by N_HI = n_HI*(dx)^3
-      } // ENDFOR i
-    } // ENDFOR j
+        BaryonField[kphHINum][index] /= factor * BaryonField[HINum][index];
+        BaryonField[gammaNum][index] /=
+            factor * BaryonField[HINum][index];  //divide by N_HI = n_HI*(dx)^3
+      }  // ENDFOR i
+    }  // ENDFOR j
 
   if (RadiativeTransferHydrogenOnly == FALSE)
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
       for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
-	for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-	  BaryonField[kphHeINum][index] /= 
-	    0.25 * factor * BaryonField[HeINum][index];
-	  BaryonField[kphHeIINum][index] /= 
-	    0.25 * factor * BaryonField[HeIINum][index];
-	} // ENDFOR i
-      } // ENDFOR j
-  
-   if (MultiSpecies > 1 && !RadiativeTransferFLD)
+        index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
+        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+          BaryonField[kphHeINum][index] /= 0.25 * factor * BaryonField[HeINum][index];
+          BaryonField[kphHeIINum][index] /= 0.25 * factor * BaryonField[HeIINum][index];
+        }  // ENDFOR i
+      }  // ENDFOR j
+
+  if (MultiSpecies > 1 && !RadiativeTransferFLD)
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
       for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
-	for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-	  if(!RadiativeTransferUseH2Shielding) {
-	    BaryonField[kdissH2INum][index] /= 
-	     1.0 * factor * BaryonField[H2INum][index];
-	  }
-	  BaryonField[kphHMNum][index] /= 
-	    1.0 * factor * BaryonField[HMNum][index];
-	  BaryonField[kdissH2IINum][index] /= 
-	    1.0 * factor * BaryonField[H2IINum][index];
-	} // ENDFOR i
-      } // ENDFOR j
+        index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
+        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+          if (!RadiativeTransferUseH2Shielding) {
+            BaryonField[kdissH2INum][index] /= 1.0 * factor * BaryonField[H2INum][index];
+          }
+          BaryonField[kphHMNum][index] /= 1.0 * factor * BaryonField[HMNum][index];
+          BaryonField[kdissH2IINum][index] /= 1.0 * factor * BaryonField[H2IINum][index];
+        }  // ENDFOR i
+      }  // ENDFOR j
 
-   if(this->IndexOfMaximumkph >= 0)
-     this->MaximumkphIfront /= (factor * BaryonField[HINum][IndexOfMaximumkph]);
+  if (this->IndexOfMaximumkph >= 0)
+    this->MaximumkphIfront /= (factor * BaryonField[HINum][IndexOfMaximumkph]);
 
-#endif /* TRANSFER */  
-  
+#endif /* TRANSFER */
+
   return SUCCESS;
 }

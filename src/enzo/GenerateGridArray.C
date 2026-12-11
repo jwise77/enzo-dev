@@ -9,7 +9,7 @@
 /  This routine simply converts a linked list of grids into an array of
 /   pointers. 
 /
-************************************************************************/ 
+************************************************************************/
 
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -23,28 +23,24 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[])
-{
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]) {
   /* Count the number of grids on this level. */
- 
+
   Eint NumberOfGrids = 0, counter = 0;
   LevelHierarchyEntry *Temp = LevelArray[level];
   while (Temp != NULL) {
     NumberOfGrids++;
-    Temp             = Temp->NextGridThisLevel;
+    Temp = Temp->NextGridThisLevel;
   }
   /* Create a list of pointers and number of subgrids (and fill it out). */
- 
-  typedef HierarchyEntry* HierarchyEntryPointer;
+
+  typedef HierarchyEntry *HierarchyEntryPointer;
   *Grids = new HierarchyEntryPointer[NumberOfGrids];
   Temp = LevelArray[level];
   while (Temp != NULL) {
     (*Grids)[counter++] = Temp->GridHierarchyEntry;
-    Temp              = Temp->NextGridThisLevel;
+    Temp = Temp->NextGridThisLevel;
   }
- 
+
   return NumberOfGrids;
 }
- 
-  

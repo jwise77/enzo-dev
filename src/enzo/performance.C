@@ -31,54 +31,48 @@
 
 #ifdef USE_LCAPERF
 
-void lcaperfInitialize (Eint max_level)
-{
-
+void lcaperfInitialize(Eint max_level) {
   // Initialize lcaperf
 
   // Define lcaperf attributes
 
-  lcaperf.new_attribute ("timestep", LCAPERF_INT);
-  lcaperf.new_attribute ("level",    LCAPERF_INT);
+  lcaperf.new_attribute("timestep", LCAPERF_INT);
+  lcaperf.new_attribute("level", LCAPERF_INT);
 
   // Define lcaperf counters
 
-  lcaperf.new_counter ("count-zones",      LCAPERF_COUNTER_TYPE_USER_ABS);
-  lcaperf.new_counter ("count-ghosts",     LCAPERF_COUNTER_TYPE_USER_ABS);
-  lcaperf.new_counter ("count-grids",      LCAPERF_COUNTER_TYPE_USER_ABS);
-  lcaperf.new_counter ("count-particles",  LCAPERF_COUNTER_TYPE_USER_ABS);
-  lcaperf.new_counter ("time-sim",         LCAPERF_COUNTER_TYPE_USER_ABS);
+  lcaperf.new_counter("count-zones", LCAPERF_COUNTER_TYPE_USER_ABS);
+  lcaperf.new_counter("count-ghosts", LCAPERF_COUNTER_TYPE_USER_ABS);
+  lcaperf.new_counter("count-grids", LCAPERF_COUNTER_TYPE_USER_ABS);
+  lcaperf.new_counter("count-particles", LCAPERF_COUNTER_TYPE_USER_ABS);
+  lcaperf.new_counter("time-sim", LCAPERF_COUNTER_TYPE_USER_ABS);
 
 #ifdef USE_PAPI
-  lcaperf.new_counter("fp-ops",LCAPERF_COUNTER_TYPE_PAPI);
+  lcaperf.new_counter("fp-ops", LCAPERF_COUNTER_TYPE_PAPI);
 #endif
 
-  for (Eint level=0; level <= max_level; level++) {
-
+  for (Eint level = 0; level <= max_level; level++) {
     char lcaperf_counter_name[30];
 
     enzo::format_to_buf(lcaperf_counter_name, "count-zones-local-{}", level);
-    lcaperf.new_counter(lcaperf_counter_name,LCAPERF_COUNTER_TYPE_USER_ABS);
+    lcaperf.new_counter(lcaperf_counter_name, LCAPERF_COUNTER_TYPE_USER_ABS);
 
     enzo::format_to_buf(lcaperf_counter_name, "count-ghosts-local-{}", level);
-    lcaperf.new_counter(lcaperf_counter_name,LCAPERF_COUNTER_TYPE_USER_ABS);
+    lcaperf.new_counter(lcaperf_counter_name, LCAPERF_COUNTER_TYPE_USER_ABS);
 
     enzo::format_to_buf(lcaperf_counter_name, "count-grids-local-{}", level);
-    lcaperf.new_counter(lcaperf_counter_name,LCAPERF_COUNTER_TYPE_USER_ABS);
+    lcaperf.new_counter(lcaperf_counter_name, LCAPERF_COUNTER_TYPE_USER_ABS);
 
     enzo::format_to_buf(lcaperf_counter_name, "count-particles-local-{}", level);
-    lcaperf.new_counter(lcaperf_counter_name,LCAPERF_COUNTER_TYPE_USER_ABS);
-
+    lcaperf.new_counter(lcaperf_counter_name, LCAPERF_COUNTER_TYPE_USER_ABS);
   }
 
 #ifdef USE_LCAPERF_HDF5
-  lcaperf.new_counter ("hdf5-read-calls",  LCAPERF_COUNTER_TYPE_USER_REL);
-  lcaperf.new_counter ("hdf5-read-bytes",  LCAPERF_COUNTER_TYPE_USER_REL);
-  lcaperf.new_counter ("hdf5-write-calls", LCAPERF_COUNTER_TYPE_USER_REL);
-  lcaperf.new_counter ("hdf5-write-bytes", LCAPERF_COUNTER_TYPE_USER_REL);
+  lcaperf.new_counter("hdf5-read-calls", LCAPERF_COUNTER_TYPE_USER_REL);
+  lcaperf.new_counter("hdf5-read-bytes", LCAPERF_COUNTER_TYPE_USER_REL);
+  lcaperf.new_counter("hdf5-write-calls", LCAPERF_COUNTER_TYPE_USER_REL);
+  lcaperf.new_counter("hdf5-write-bytes", LCAPERF_COUNTER_TYPE_USER_REL);
 #endif
 }
 
 #endif /* USE_LCAPERF */
-
-

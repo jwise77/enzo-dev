@@ -4,11 +4,10 @@
 /
 ***********************************************************************/
 
-struct RateDataType
-{
-  Eint NumberOfTemperatureBins;   
+struct RateDataType {
+  Eint NumberOfTemperatureBins;
   Eint CaseBRecombination;
-  Real TemperatureStart;        // range of temperature in K
+  Real TemperatureStart;  // range of temperature in K
   Real TemperatureEnd;
 
   /* 6 species rates */
@@ -35,12 +34,12 @@ struct RateDataType
   Real *k17;
   Real *k18;
   Real *k19;
-  Real *k20;  /* currently not used */
-  Real *k21;  /* currently not used */
-  Real *k22;  /* 3-body H2 formation */
-  Real *k23;  /* H2-H2 dissociation */
+  Real *k20; /* currently not used */
+  Real *k21; /* currently not used */
+  Real *k22; /* 3-body H2 formation */
+  Real *k23; /* H2-H2 dissociation */
 
-  Real *k13dd;  /* density dependent version of k13 (collisional H2
+  Real *k13dd; /* density dependent version of k13 (collisional H2
                     dissociation); actually 7 functions instead of 1. */
 
   /* Radiative rates for 6-species (for external field). */
@@ -69,10 +68,10 @@ struct RateDataType
 
   /* H2 formation on dust. */
 
-  Eint NumberOfDustTemperatureBins;   
-  Real DustTemperatureStart;        // range of temperature in K
+  Eint NumberOfDustTemperatureBins;
+  Real DustTemperatureStart;  // range of temperature in K
   Real DustTemperatureEnd;
-  Real *h2dust;                     // function of Tgas and Tdust
+  Real *h2dust;  // function of Tgas and Tdust
 
   /* Chemical heating from H2 formation. */
   /* numerator and denominator of Eq 23 of Omukai ea. 2000. */
@@ -80,14 +79,12 @@ struct RateDataType
   Real *n_cr_d1;
   Real *n_cr_d2;
 
-
-
   /* Haardt and Madau 2012 photorates */
   Eint HM12NumberOfRedshiftBins;
-  Real HM12RedshiftLo;        
+  Real HM12RedshiftLo;
   Real HM12RedshiftHi;
 
-  Real *HM12Redshifts; 
+  Real *HM12Redshifts;
 
   /* hydrogen / helium photo-ionization rates (functions of z) */
   Real *HM12GH1;
@@ -101,6 +98,4 @@ struct RateDataType
 
   /* Compton heating rate */
   Real *HM12Compton;
-
-
 };

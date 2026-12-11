@@ -23,24 +23,22 @@
 #include "performance.h"
 #include "InexactNewton.h"
 
-
-InexactNewtonSolver::InexactNewtonSolver(EnzoVector *x)
-{
-//   if (debug)
-//     printf("Entering InexactNewtonSolver::constructor routine\n");
+InexactNewtonSolver::InexactNewtonSolver(EnzoVector *x) {
+  //   if (debug)
+  //     printf("Entering InexactNewtonSolver::constructor routine\n");
 
   // clone x to create tmp1, dx and fvec
   tmp1 = x->clone();
-  dx   = x->clone();
+  dx = x->clone();
   fvec = x->clone();
-  
+
   // set default solver parameters
-  DampNewt = 1;         // use the linesearch-enabled solver
-  Nmax_it  = 20;        // maximum Newton iterations
-  NtolNorm = 0;         // nonlinear tolerance norm (0->rms norm)
-  Ntol     = 1.0e-7;    // nonlinear tolerance
-  INChoice = 0;         // use constant inexactness forcing
-  IN1      = 1.0e-1;    // inexactness forcing constant
-  IN2      = 0.9;       // unused for now
-  LSmin    = 1.0e-9;    // minimum line-search step size
+  DampNewt = 1;    // use the linesearch-enabled solver
+  Nmax_it = 20;    // maximum Newton iterations
+  NtolNorm = 0;    // nonlinear tolerance norm (0->rms norm)
+  Ntol = 1.0e-7;   // nonlinear tolerance
+  INChoice = 0;    // use constant inexactness forcing
+  IN1 = 1.0e-1;    // inexactness forcing constant
+  IN2 = 0.9;       // unused for now
+  LSmin = 1.0e-9;  // minimum line-search step size
 };

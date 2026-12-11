@@ -24,11 +24,10 @@
 
 /* function prototypes */
 
-Eint grid::AddRadiationPressureAcceleration()
-{
-
+Eint grid::AddRadiationPressureAcceleration() {
   /* Return if this does not concern us */
-  if (!(RadiativeTransfer && RadiationPressure)) return SUCCESS;
+  if (!(RadiativeTransfer && RadiationPressure))
+    return SUCCESS;
 
   /* Return if this grid is not on this processor. */
 
@@ -48,14 +47,13 @@ Eint grid::AddRadiationPressureAcceleration()
     for (dim = 0; dim < GridRank; dim++) {
       AccelerationField[dim] = new Real[size];
       for (i = 0; i < size; i++)
-	AccelerationField[dim][i] = 0;
+        AccelerationField[dim][i] = 0;
     }
 
   /* Get acceleration fields from radiation pressure */
 
   Eint RPresNum1, RPresNum2, RPresNum3;
-  if (IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3) 
-      == FAIL) {
+  if (IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3) == FAIL) {
     ENZO_FAIL("Error in IdentifyRadiationPressureFields.\n");
   }
 
@@ -63,11 +61,11 @@ Eint grid::AddRadiationPressureAcceleration()
   index = 0;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = (k*GridDimension[1] + j)*GridDimension[0] + GridStartIndex[0];
+      index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
-	for (dim = 0; dim < GridRank; dim++) {
-	  AccelerationField[dim][index] += BaryonField[RPresNum1+dim][index];
-	  /*
+        for (dim = 0; dim < GridRank; dim++) {
+          AccelerationField[dim][index] += BaryonField[RPresNum1 + dim][index];
+          /*
 	  if (fabs(BaryonField[RPresNum1+dim][index]) > 
 
 	      fabs(0.05*AccelerationField[dim][index]))  
@@ -76,10 +74,8 @@ Eint grid::AddRadiationPressureAcceleration()
 		    dim, i, j, k, AccelerationField[dim][index],
 		    BaryonField[RPresNum1+dim][index]);  
 	  */
-	}
+        }
     }  // ENDFOR j
-
 
   return SUCCESS;
 }
-

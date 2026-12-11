@@ -13,7 +13,7 @@
 /    number of flagged cells, or -1 on failure
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -26,28 +26,27 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint grid::FlagCellsToBeRefinedByShear()
-{
+Eint grid::FlagCellsToBeRefinedByShear() {
   /* declarations */
- 
+
   Eint i, j, k, index, dim, LeftOffset, RightOffset;
   Real Shear2, Denom, c_sound2;
- 
+
   /* error check */
- 
+
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
- 
+
   /* compute size */
- 
+
   Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* Allocate temp arrays and fill with zeroes */
- 
+
   Real *DelVel1 = new Real[size];
   Real *DelVel2 = new Real[size];
   Real *DelVel3 = new Real[size];
@@ -59,10 +58,9 @@ Eint grid::FlagCellsToBeRefinedByShear()
   }
 
   /* Find fields: density, total energy, velocity1-3. */
- 
+
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-                                       Vel3Num, TENum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
@@ -70,18 +68,17 @@ Eint grid::FlagCellsToBeRefinedByShear()
 
   Real *pressure = new Real[size];
 
-  if (this->ComputePressure(Time, pressure) == FAIL){
+  if (this->ComputePressure(Time, pressure) == FAIL) {
     ENZO_FAIL("Error in grid->ComputePressure.");
   }
 
   /* Set up stencil for Zeus vs PPM data, since PPM uses cell-centered 
      velocities and Zeus uses edge-centered velocities */
-  if (HydroMethod == 2) { // Zeus
+  if (HydroMethod == 2) {  // Zeus
     LeftOffset = 1;
     RightOffset = 0;
     Denom = 1.0;
-  }
-  else {                 // PPM
+  } else {  // PPM
     LeftOffset = 1;
     RightOffset = 1;
     Denom = 2.0;
@@ -97,13 +94,11 @@ Eint grid::FlagCellsToBeRefinedByShear()
      Here is the new method:
   */
   if (OldShearMethod == 0) {
-  
-  /* loop over active dimensions */
- 
+    /* loop over active dimensions */
+
     for (dim = 0; dim < GridRank; dim++) {
       if (GridDimension[dim] > 1) {
- 
-  /* Absolute Shear: [(dvx/dy + dvy/dx)^2 + (dvz/dy + dvy/dz)^2 + 
+        /* Absolute Shear: [(dvx/dy + dvy/dx)^2 + (dvz/dy + dvy/dz)^2 + 
                       (dvx/dz + dvz/dx)^2  ]^(0.5)
      where:  dvx/dy = [vx(j-1) - vx(j+1)]/[2dy],
      in units of s^(-1)
@@ -124,75 +119,71 @@ Eint grid::FlagCellsToBeRefinedByShear()
            DelVel2 = dvx(in dz) + dvz(in dx)
            DelVel3 = dvz(in dy) + dvy(in dz)
   */
- 
+
         for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
           for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
             for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-              index = i + j*GridDimension[0] +
-                      k*GridDimension[1]*GridDimension[0];
+              index = i + j * GridDimension[0] + k * GridDimension[1] * GridDimension[0];
 
               switch (dim) {
-                case 0: 
-                  if (GridRank > 1) // dvy (in dx)
+                case 0:
+                  if (GridRank > 1)  // dvy (in dx)
                     DelVel1[index] += (BaryonField[Vel2Num][index - LeftOffset] -
                                        BaryonField[Vel2Num][index + RightOffset]);
-                  if (GridRank > 2) // dvz (in dx)
+                  if (GridRank > 2)  // dvz (in dx)
                     DelVel2[index] += (BaryonField[Vel3Num][index - LeftOffset] -
                                        BaryonField[Vel3Num][index + RightOffset]);
                   break;
- 
-                case 1:             // dvx (in dy)
+
+                case 1:  // dvx (in dy)
                   DelVel1[index] += (BaryonField[Vel1Num][index - LeftOffset] -
                                      BaryonField[Vel1Num][index + RightOffset]);
-                  if (GridRank > 2) // dvz (in dy)
+                  if (GridRank > 2)  // dvz (in dy)
                     DelVel3[index] += (BaryonField[Vel3Num][index - LeftOffset] -
                                        BaryonField[Vel3Num][index + RightOffset]);
                   break;
- 
-                case 2:             // dvx (in dz) and dvy (in dz)
+
+                case 2:  // dvx (in dz) and dvy (in dz)
                   DelVel2[index] += (BaryonField[Vel1Num][index - LeftOffset] -
                                      BaryonField[Vel1Num][index + RightOffset]);
                   DelVel3[index] += (BaryonField[Vel2Num][index - LeftOffset] -
                                      BaryonField[Vel2Num][index + RightOffset]);
                   break;
- 
+
                 default:
                   break;
-	          }
+              }
             }
         LeftOffset *= GridDimension[dim];
         RightOffset *= GridDimension[dim];
       }  // end loop over dimension
 
-  /* Combine all finite differences to determine if criterion is met */
+      /* Combine all finite differences to determine if criterion is met */
       for (index = 0; index < size; index++) {
-
         // If ideal gas, then calculate local sound speed
-        if (EOSType == 0) 
-          c_sound2 = Gamma*pressure[index]/BaryonField[DensNum][index];
-        
+        if (EOSType == 0)
+          c_sound2 = Gamma * pressure[index] / BaryonField[DensNum][index];
+
         // If nonideal gas, then assume sound speed is 1
-        else 
+        else
           c_sound2 = 1.0;
-        
-        Shear2 = (DelVel1[index]*DelVel1[index] + 
-                  DelVel2[index]*DelVel2[index] + 
-                  DelVel3[index]*DelVel3[index]) / 
-                 (Denom*Denom*c_sound2);
+
+        Shear2 = (DelVel1[index] * DelVel1[index] + DelVel2[index] * DelVel2[index] +
+                  DelVel3[index] * DelVel3[index]) /
+                 (Denom * Denom * c_sound2);
 
         FlaggingField[index] +=
-        (Shear2 > (MinimumShearForRefinement*MinimumShearForRefinement)) ? 1 : 0;
+            (Shear2 > (MinimumShearForRefinement * MinimumShearForRefinement)) ? 1 : 0;
       }
     }
-  } else {  /* OldShearMethod -- the old method for calculating shear 
+  } else { /* OldShearMethod -- the old method for calculating shear 
                                  (which includes vorticity)
             */
     Eint Offset = LeftOffset;
 
     for (dim = 0; dim < GridRank; dim++) {
       if (GridDimension[dim] > 1) {
-
-  /* For shear: [(du/dy)^2 + (dv/dx)^2 + (dw/dy)^2 +
+        /* For shear: [(du/dy)^2 + (dv/dx)^2 + (dw/dy)^2 +
                  (du/dz)^2 + (dv/dz)^2 + (dw/dx)^2  ] > parameter,
      where:  du/dy = [u(j-1) - u(j+1)]/[2dy],
      assume: dx=dy=dz;
@@ -203,35 +194,33 @@ Eint grid::FlagCellsToBeRefinedByShear()
         for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
           for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
             for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-
-              index = i + j*GridDimension[0] +
-                      k*GridDimension[1]*GridDimension[0];
+              index = i + j * GridDimension[0] + k * GridDimension[1] * GridDimension[0];
 
               Real DelVel1 = 0.0, DelVel2 = 0.0;
               switch (dim) {
                 case 0:
                   if (GridRank > 1)
-                    DelVel1 = BaryonField[Vel1Num+1][index - Offset] -
-                              BaryonField[Vel1Num+1][index + Offset];
+                    DelVel1 = BaryonField[Vel1Num + 1][index - Offset] -
+                              BaryonField[Vel1Num + 1][index + Offset];
                   if (GridRank > 2)
-                    DelVel2 = BaryonField[Vel1Num+2][index - Offset] -
-                              BaryonField[Vel1Num+2][index + Offset];
+                    DelVel2 = BaryonField[Vel1Num + 2][index - Offset] -
+                              BaryonField[Vel1Num + 2][index + Offset];
                   break;
 
                 case 1:
-                  DelVel1 = BaryonField[Vel1Num][index - Offset] -
-                            BaryonField[Vel1Num][index + Offset];
+                  DelVel1 =
+                      BaryonField[Vel1Num][index - Offset] - BaryonField[Vel1Num][index + Offset];
                   if (GridRank > 2)
-                    DelVel2 = BaryonField[Vel1Num+2][index - Offset] -
-                              BaryonField[Vel1Num+2][index + Offset];
+                    DelVel2 = BaryonField[Vel1Num + 2][index - Offset] -
+                              BaryonField[Vel1Num + 2][index + Offset];
                   break;
 
                 case 2:
                   if (GridRank > 1)
-                    DelVel1 = BaryonField[Vel1Num+1][index - Offset] -
-                              BaryonField[Vel1Num+1][index + Offset];
-                  DelVel2 = BaryonField[Vel1Num][index - Offset] -
-                            BaryonField[Vel1Num][index + Offset];
+                    DelVel1 = BaryonField[Vel1Num + 1][index - Offset] -
+                              BaryonField[Vel1Num + 1][index + Offset];
+                  DelVel2 =
+                      BaryonField[Vel1Num][index - Offset] - BaryonField[Vel1Num][index + Offset];
                   break;
 
                 default:
@@ -241,9 +230,8 @@ Eint grid::FlagCellsToBeRefinedByShear()
               DelVel1 *= DelVel1;
               DelVel2 *= DelVel2;
               DelVel3[index] += DelVel1 + DelVel2;
-              if (dim == GridRank-1)
-                FlaggingField[index] +=
-                  (DelVel3[index] > MinimumShearForRefinement) ? 1 : 0;
+              if (dim == GridRank - 1)
+                FlaggingField[index] += (DelVel3[index] > MinimumShearForRefinement) ? 1 : 0;
             }
 
         Offset *= GridDimension[dim];
@@ -252,17 +240,17 @@ Eint grid::FlagCellsToBeRefinedByShear()
   }
 
   /* clean up */
-  delete [] DelVel1;
-  delete [] DelVel2;
-  delete [] DelVel3;
-  delete [] pressure;
- 
+  delete[] DelVel1;
+  delete[] DelVel2;
+  delete[] DelVel3;
+  delete[] pressure;
+
   /* Count number of flagged Cells. */
   Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i])
 
       NumberOfFlaggedCells++;
- 
+
   return NumberOfFlaggedCells;
 }

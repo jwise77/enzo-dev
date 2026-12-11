@@ -7,7 +7,6 @@
 
 /* This is the declaration for a link in the link list. */
 
-
 struct ChainingMeshLink {
   grid *GridData;
   ChainingMeshLink *NextLink;
@@ -32,6 +31,5 @@ struct SiblingGridList {
   Eint NumberOfSiblings;
   grid **GridList;
 };
-
 
 #endif

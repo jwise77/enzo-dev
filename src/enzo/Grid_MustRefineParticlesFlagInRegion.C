@@ -25,9 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-
-Eint grid::MustRefineParticlesFlagInRegion()
-{
+Eint grid::MustRefineParticlesFlagInRegion() {
   /* Local variable declarations. */
 
   Eint n, dim, INSIDE_REGION, NumberOfParticlesConverted = 0;
@@ -45,20 +43,21 @@ Eint grid::MustRefineParticlesFlagInRegion()
     if (ParticleType[n] == PARTICLE_TYPE_DARK_MATTER) {
       INSIDE_REGION = TRUE;
       for (dim = 0; dim < GridRank; dim++) {
-	if (ParticlePosition[dim][n] < MustRefineParticlesLeftEdge[dim] ||
-	    ParticlePosition[dim][n] > MustRefineParticlesRightEdge[dim]) {
-	  INSIDE_REGION = FALSE;
-	  break;
-	}
+        if (ParticlePosition[dim][n] < MustRefineParticlesLeftEdge[dim] ||
+            ParticlePosition[dim][n] > MustRefineParticlesRightEdge[dim]) {
+          INSIDE_REGION = FALSE;
+          break;
+        }
       }
       if (INSIDE_REGION == TRUE) {
-	ParticleType[n] = PARTICLE_TYPE_MUST_REFINE;	  
-	NumberOfParticlesConverted++;
+        ParticleType[n] = PARTICLE_TYPE_MUST_REFINE;
+        NumberOfParticlesConverted++;
       }
     }
   }
   if (NumberOfParticlesConverted > 0)
-    enzo::print("MustRefineParticlesFlagInRegion:ParticlesFlagged = {}\n", NumberOfParticlesConverted);
+    enzo::print("MustRefineParticlesFlagInRegion:ParticlesFlagged = {}\n",
+                NumberOfParticlesConverted);
 
   return SUCCESS;
 }

@@ -12,7 +12,7 @@
 /  RETURNS: FAIL or SUCCESS
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -22,35 +22,32 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity,
-				  Real ImplosionDiamondTotalEnergy)
-{
- 
+
+Eint grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity, Real ImplosionDiamondTotalEnergy) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
- 
+
   /* declarations */
- 
+
   Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* set fields in a "diamond" region: y=0.15-x. */
- 
+
   Eint index, jndex, i;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];
-    jndex = (i-index)/GridDimension[0];
-    if (*(CellLeftEdge[0] + index) + 0.5*(*(CellWidth[0] + index))
-	     + *(CellLeftEdge[1] + jndex) + 0.5*(*(CellWidth[1] + jndex))
-	< 0.1517) { // must be 0.15 but this creates an imperfect initial front
+    jndex = (i - index) / GridDimension[0];
+    if (*(CellLeftEdge[0] + index) + 0.5 * (*(CellWidth[0] + index)) + *(CellLeftEdge[1] + jndex) +
+            0.5 * (*(CellWidth[1] + jndex)) <
+        0.1517) {  // must be 0.15 but this creates an imperfect initial front
                    // 0.151 is good for 400^2 simulation to fix the
       // imperfection. 0.1517 is good for L2x2 start-up to match the unigrid.
       BaryonField[0][i] = ImplosionDiamondDensity;
       BaryonField[1][i] = ImplosionDiamondTotalEnergy;
     }
   }
- 
+
   return SUCCESS;
 }

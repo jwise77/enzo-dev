@@ -21,11 +21,9 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
-Eint gFLDSplit::WriteParameters(FILE *fptr)
-{
+Eint gFLDSplit::WriteParameters(FILE *fptr) {
+  //   if (debug)  printf("Entering gFLDSplit::WriteParameters routine\n");
 
-//   if (debug)  printf("Entering gFLDSplit::WriteParameters routine\n");
-  
   enzo::print(fptr, "RadHydroESpectrum = {}\n", ESpectrum);
   enzo::print(fptr, "RadHydroChemistry = {}\n", Nchem);
   enzo::print(fptr, "RadHydroHFraction = {:22.16e}\n", HFrac);
@@ -62,27 +60,28 @@ Eint gFLDSplit::WriteParameters(FILE *fptr)
     }
   }
 
-  enzo::print(fptr, "RadHydroInitialGuess = {}\n", initial_guess);    
+  enzo::print(fptr, "RadHydroInitialGuess = {}\n", initial_guess);
   enzo::print(fptr, "RadHydroKrylovMethod = {}\n", Krylov_method);
   enzo::print(fptr, "RadHydroSolTolerance = {:22.16e}\n", sol_tolerance);
-  enzo::print(fptr, "RadHydroMaxMGIters = {}\n", sol_maxit);    
-  enzo::print(fptr, "RadHydroMGRelaxType = {}\n", sol_rlxtype);    
-  enzo::print(fptr, "RadHydroMGPreRelax = {}\n", sol_npre);    
-  enzo::print(fptr, "RadHydroMGPostRelax = {}\n", sol_npost);    
+  enzo::print(fptr, "RadHydroMaxMGIters = {}\n", sol_maxit);
+  enzo::print(fptr, "RadHydroMGRelaxType = {}\n", sol_rlxtype);
+  enzo::print(fptr, "RadHydroMGPreRelax = {}\n", sol_npre);
+  enzo::print(fptr, "RadHydroMGPostRelax = {}\n", sol_npost);
 
   enzo::print(fptr, "EnergyOpacityC0 = {:22.16e}\n", EnergyOpacityC0);
   enzo::print(fptr, "EnergyOpacityC1 = {:22.16e}\n", EnergyOpacityC1);
   enzo::print(fptr, "EnergyOpacityC2 = {:22.16e}\n", EnergyOpacityC2);
 
   // if doing an ionization problem (ProblemTypes 410-415),
-  // output additional parameters 
+  // output additional parameters
   if ((ProblemType >= 410) && (ProblemType <= 415)) {
     enzo::print(fptr, "NGammaDot = {:22.16e}\n", NGammaDot);
     enzo::print(fptr, "EtaRadius = {:22.16e}\n", EtaRadius);
-    enzo::print(fptr, "EtaCenter = {:22.16e} {:22.16e} {:22.16e}\n", EtaCenter[0], EtaCenter[1], EtaCenter[2]);
+    enzo::print(fptr, "EtaCenter = {:22.16e} {:22.16e} {:22.16e}\n", EtaCenter[0], EtaCenter[1],
+                EtaCenter[2]);
   }
 
-  // output relevant units: although these aren't required for restart, 
+  // output relevant units: although these aren't required for restart,
   // cosmology runs never output the units (why?), making data analyisis tough
   enzo::print(fptr, "DensityUnits = {:22.16e}\n", DenUnits);
   enzo::print(fptr, "LengthUnits = {:22.16e}\n", LenUnits);

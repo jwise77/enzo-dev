@@ -21,19 +21,17 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* function prototypes */
- 
+
 Eint FindField(Eint f, Eint farray[], Eint n);
 
-Eint grid::IdentifyColourFields(Eint &SNColourNum, Eint &MetalNum, 
-			       Eint &MetalIaNum, Eint &MetalIINum, Eint &MBHColourNum,
-			       Eint &Galaxy1ColourNum, Eint &Galaxy2ColourNum)
-{
- 
-  SNColourNum = MetalNum = MetalIaNum = MBHColourNum = Galaxy1ColourNum = 
-    MetalIINum = Galaxy2ColourNum = 0;
- 
+Eint grid::IdentifyColourFields(Eint &SNColourNum, Eint &MetalNum, Eint &MetalIaNum,
+                                Eint &MetalIINum, Eint &MBHColourNum, Eint &Galaxy1ColourNum,
+                                Eint &Galaxy2ColourNum) {
+  SNColourNum = MetalNum = MetalIaNum = MBHColourNum = Galaxy1ColourNum = MetalIINum =
+      Galaxy2ColourNum = 0;
+
   SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
   MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
   MetalIaNum = FindField(MetalSNIaDensity, FieldType, NumberOfBaryonFields);
@@ -52,4 +50,3 @@ Eint grid::IdentifyColourFields(Eint &SNColourNum, Eint &MetalNum,
 
   return SUCCESS;
 }
-

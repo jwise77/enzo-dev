@@ -23,27 +23,24 @@
 
 /* function prototypes */
 
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time)
 
 {
-
-  double MassUnits=1.0;
-  Real DensityUnits=1.0, LengthUnits=1.0, TemperatureUnits=1.0, 
-    TimeUnits=1.0, VelocityUnits=1.0;
+  double MassUnits = 1.0;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
+       VelocityUnits = 1.0;
 
   // Get Enzo units
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, Time) == FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
-  
-  *RadiationUnits = DensityUnits*VelocityUnits*VelocityUnits;
+
+  *RadiationUnits = DensityUnits * VelocityUnits * VelocityUnits;
 
   return SUCCESS;
 }

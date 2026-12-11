@@ -12,22 +12,20 @@
 #ifndef __MEMORYBLOCK_H
 #define __MEMORYBLOCK_H
 
-namespace MPool
-{
+namespace MPool {
 
-  // short typedef for a byte
-  typedef unsigned char TByte;
+// short typedef for a byte
+typedef unsigned char TByte;
 
-  /* Abstract base class (interface) for the memory pool. */
+/* Abstract base class (interface) for the memory pool. */
 
-  class MemoryBlock
-  {
-  public:
-    virtual ~MemoryBlock(void) {};
-    virtual void* GetMemory(const size_t &MemorySize)=0;
-    virtual void FreeMemory(void* sMemoryBlock)=0;
-  };
+class MemoryBlock {
+ public:
+  virtual ~MemoryBlock(void) {};
+  virtual void *GetMemory(const size_t &MemorySize) = 0;
+  virtual void FreeMemory(void *sMemoryBlock) = 0;
+};
 
-}
+}  // namespace MPool
 
 #endif

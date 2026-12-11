@@ -24,9 +24,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint grid::AddFields(Eint TypesToAdd[], Eint NumberOfFields)
-{
-
+Eint grid::AddFields(Eint TypesToAdd[], Eint NumberOfFields) {
   Eint dim, i, j, n, size = 1;
   Real value;
 
@@ -34,26 +32,25 @@ Eint grid::AddFields(Eint TypesToAdd[], Eint NumberOfFields)
     size *= GridDimension[dim];
 
   for (i = 0; i < NumberOfFields; i++) {
-
     n = NumberOfBaryonFields + i;
     FieldType[n] = TypesToAdd[i];
 
     if (ProcessorNumber == MyProcessorNumber) {
       if (BaryonField[n] != NULL) {
-	ENZO_VFAIL("BaryonField[{}] already assigned?\n", n)
-
+        ENZO_VFAIL("BaryonField[{}] already assigned?\n", n)
       }
       BaryonField[n] = new Real[size];
       value = (TypesToAdd[i] == SNColour || TypesToAdd[i] == Metallicity ||
-	       TypesToAdd[i] == MetalSNIaDensity || TypesToAdd[i]==MetalSNIIDensity) ? tiny_number : 0.0;
+               TypesToAdd[i] == MetalSNIaDensity || TypesToAdd[i] == MetalSNIIDensity)
+                  ? tiny_number
+                  : 0.0;
       for (j = 0; j < size; j++)
-	BaryonField[n][j] = value;
-    } // ENDIF this processor
+        BaryonField[n][j] = value;
+    }  // ENDIF this processor
 
-  } // ENDFOR i
+  }  // ENDFOR i
 
   NumberOfBaryonFields += NumberOfFields;
 
   return SUCCESS;
-
 }

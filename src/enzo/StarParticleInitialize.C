@@ -32,28 +32,24 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
-				  Eint TotalStarParticleCountPrevious[]);
+                                  Eint TotalStarParticleCountPrevious[]);
 
-Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData,
-			   Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-			   Eint ThisLevel, Star *&AllStars,
-			   Eint TotalStarParticleCountPrevious[])
-{
-
+Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                            LevelHierarchyEntry *LevelArray[], Eint ThisLevel, Star *&AllStars,
+                            Eint TotalStarParticleCountPrevious[]) {
   /* Return if this does not concern us */
-  if (!(StarParticleCreation || StarParticleFeedback)) 
+  if (!(StarParticleCreation || StarParticleFeedback))
     return SUCCESS;
 
   LCAPERF_START("StarParticleInitialize");
 
   /* Set MetaData->NumberOfParticles and prepare TotalStarParticleCountPrevious
      these are to be used in CommunicationUpdateStarParticleCount 
-     in StarParticleFinalize */  
+     in StarParticleFinalize */
 
   MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
   NumberOfOtherParticles = MetaData->NumberOfParticles - NumberOfStarParticles;
-  RecordTotalStarParticleCount(Grids, NumberOfGrids, 
-			       TotalStarParticleCountPrevious);
+  RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
 
   /* Initialize the IMF lookup table if requested and not defined */
 
@@ -68,33 +64,32 @@ Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData,
   /* Initialize all star particles if this is a restart */
 
   if (MetaData->FirstTimestepAfterRestart)
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY-1; level++)
+    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++)
       for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-	if (Temp->GridData->FindAllStarParticles(level) == FAIL) {
-	  	  ENZO_FAIL("Error in grid::FindAllStarParticles.");
-	}
+        if (Temp->GridData->FindAllStarParticles(level) == FAIL) {
+          ENZO_FAIL("Error in grid::FindAllStarParticles.");
+        }
 
   /* Create a master list of all star particles */
 
   if (StarParticleFindAll(LevelArray, AllStars) == FAIL) {
-        ENZO_FAIL("Error in StarParticleFindAll.");
+    ENZO_FAIL("Error in StarParticleFindAll.");
   }
 
   if (MetaData->FirstTimestepAfterRestart == FALSE) {
-
     /* Merge any newly created, clustered particles */
 
     if (StarParticleMergeNew(LevelArray, AllStars) == FAIL) {
-        ENZO_FAIL("Error in StarParticleMergeNew.");
+      ENZO_FAIL("Error in StarParticleMergeNew.");
     }
 
-  /* Merge MBH particles that are close enough.  Ji-hoon Kim, Sep.2009 */
+    /* Merge MBH particles that are close enough.  Ji-hoon Kim, Sep.2009 */
 
     if (StarParticleMergeMBH(LevelArray, AllStars) == FAIL) {
       ENZO_FAIL("Error in StarParticleMergeMBH.\n");
     }
 
-  } // ENDIF !restart
+  }  // ENDIF !restart
 
   /* 
      Set feedback flags.  
@@ -104,11 +99,11 @@ Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData,
      there.
   */
 
-//  if (MyProcessorNumber == ROOT_PROCESSOR) {
+  //  if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-//    for (cstar = AllStars; cstar; cstar = cstar->NextStar)
-//      cstar->PrintInfo();
-//  }
+  //    for (cstar = AllStars; cstar; cstar = cstar->NextStar)
+  //      cstar->PrintInfo();
+  //  }
 
   for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
     cstar->SetFeedbackFlag(TimeNow);
@@ -116,13 +111,11 @@ Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData,
     cstar->MirrorToParticle();
   }
 
-//  fprintf(stdout, "\nin StarParticleInitialize.C \n", MetaData->NumberOfParticles); 
-//  fprintf(stdout, "MetaData->NumberOfParticles = %" ISYM "\n", MetaData->NumberOfParticles); 
-//  fprintf(stdout, "NumberOfStarParticles now = %" ISYM "\n", NumberOfStarParticles);
-//  fprintf(stdout, "NumberOfOtherParticles now = %" ISYM "\n", NumberOfOtherParticles);
-
+  //  fprintf(stdout, "\nin StarParticleInitialize.C \n", MetaData->NumberOfParticles);
+  //  fprintf(stdout, "MetaData->NumberOfParticles = %" ISYM "\n", MetaData->NumberOfParticles);
+  //  fprintf(stdout, "NumberOfStarParticles now = %" ISYM "\n", NumberOfStarParticles);
+  //  fprintf(stdout, "NumberOfOtherParticles now = %" ISYM "\n", NumberOfOtherParticles);
 
   LCAPERF_STOP("StarParticleInitialize");
   return SUCCESS;
-
 }

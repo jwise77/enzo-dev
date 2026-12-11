@@ -16,11 +16,11 @@
 /    RightEdge - stop (right) 'vector'.
 /
 ************************************************************************/
- 
+
 //
 //  Assign basic values to a grid (allocate fields)
 //
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -33,18 +33,16 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "PhotonPackage.h"
- 
+
 /* function prototypes */
- 
+
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
- 
-void grid::PrepareGrid(Eint Rank, Eint GridDim[],
-		       FLOAT LeftEdge[], FLOAT RightEdge[], Eint NumParticles)
-{
- 
+
+void grid::PrepareGrid(Eint Rank, Eint GridDim[], FLOAT LeftEdge[], FLOAT RightEdge[],
+                       Eint NumParticles) {
   /* debugging code */
-/*
+  /*
   if (debug) {
     printf("PrepareGrid: Rank = %" ISYM"\n", Rank);
     printf("PrepareGrid: GridDim = ");
@@ -59,39 +57,36 @@ void grid::PrepareGrid(Eint Rank, Eint GridDim[],
   Eint dim;
 
   /* Set Particle quantities. */
- 
+
   NumberOfParticles = NumParticles;
- 
+
   /* Set global grid quantities.
      (Start/End index are zero based). */
- 
+
   GridRank = Rank;
- 
+
   for (dim = 0; dim < GridRank; dim++) {
-    GridDimension[dim]  = GridDim[dim];
-    GridStartIndex[dim] = enzo::min(NumberOfGhostZones, GridDim[dim]-1);
-    GridEndIndex[dim]   = enzo::min(enzo::abs(GridDim[dim]-NumberOfGhostZones-1),
-			      GridDim[dim]-1);
-    GridLeftEdge[dim]   = LeftEdge[dim];
-    GridRightEdge[dim]  = RightEdge[dim];
+    GridDimension[dim] = GridDim[dim];
+    GridStartIndex[dim] = enzo::min(NumberOfGhostZones, GridDim[dim] - 1);
+    GridEndIndex[dim] =
+        enzo::min(enzo::abs(GridDim[dim] - NumberOfGhostZones - 1), GridDim[dim] - 1);
+    GridLeftEdge[dim] = LeftEdge[dim];
+    GridRightEdge[dim] = RightEdge[dim];
   }
- 
-  if(UseMHDCT)
-    {
-      this->MHD_SetupDims(); 
-    }//UseMHDCT
+
+  if (UseMHDCT) {
+    this->MHD_SetupDims();
+  }  //UseMHDCT
 
   /* compute derived quantites */
- 
+
   this->PrepareGridDerivedQuantities();
 
   for (Eint dim = 0; dim < GridRank; dim++) {
   }
-  
+
   for (Eint dim = 0; dim < GridRank; dim++) {
   }
-  
-
 
 #ifdef TRANSFER
   SubgridMarker = NULL;
@@ -101,6 +96,4 @@ void grid::PrepareGrid(Eint Rank, Eint GridDim[],
     PhotonPackages->PreviousPackage = NULL;
   }
 #endif
- 
 }
- 

@@ -1,6 +1,6 @@
 #include <string.h>
 #include <stdio.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -12,41 +12,35 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
- 
-Eint ProcMapper(LevelHierarchyEntry *LevelArray[])
-{
- 
+
+Eint ProcMapper(LevelHierarchyEntry *LevelArray[]) {
   Eint proc;
   Eint level;
- 
- 
+
   // Walk the grids
- 
+
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
- 
     /* Loop over all the grids. */
- 
+
     LevelHierarchyEntry *Temp = LevelArray[level];
- 
+
     while (Temp != NULL) {
- 
-      LevelHierarchyEntry *Temp2 = LevelArray[level+1];
- 
+      LevelHierarchyEntry *Temp2 = LevelArray[level + 1];
+
       while (Temp2 != NULL) {
         proc = Temp2->GridData->ReturnProcessorNumber();
         enzo::print(stderr, "Calling proc {} : this proc {}\n", MyProcessorNumber, proc);
- 
+
         Temp2 = Temp2->NextGridThisLevel;
       }
- 
+
       /* Next grid on this level. */
- 
+
       Temp = Temp->NextGridThisLevel;
- 
-    } // end loop over grids
- 
-  } // end loop over levels
- 
+
+    }  // end loop over grids
+
+  }  // end loop over levels
+
   return SUCCESS;
- 
 }

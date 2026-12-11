@@ -2,24 +2,22 @@
 #define ERROR_H
 
 #ifdef USE_MPI
-#   include <mpi.h>
-#   include "message.h"
-#   define CHECK_MPI_ERROR(IERR) \
-    { \
-      Eint ierr=IERR; \
-      if (ierr != MPI_SUCCESS) { \
-        char mpi_error_string[MPI_MAX_ERROR_STRING]; \
-        Eint mpi_resultlen; \
-	MPI_Error_string (ierr,mpi_error_string,&mpi_resultlen); \
-	WARNING_MESSAGE; \
-	printf ("MPI Error: %s\n",mpi_error_string); \
-	fflush(stdout); \
-      } \
-    }
+#include <mpi.h>
+#include "message.h"
+#define CHECK_MPI_ERROR(IERR)                                   \
+  {                                                             \
+    Eint ierr = IERR;                                           \
+    if (ierr != MPI_SUCCESS) {                                  \
+      char mpi_error_string[MPI_MAX_ERROR_STRING];              \
+      Eint mpi_resultlen;                                       \
+      MPI_Error_string(ierr, mpi_error_string, &mpi_resultlen); \
+      WARNING_MESSAGE;                                          \
+      printf("MPI Error: %s\n", mpi_error_string);              \
+      fflush(stdout);                                           \
+    }                                                           \
+  }
 #else /* USE_MPI */
-#   define CHECK_MPI_ERROR(IERR) IERR
+#define CHECK_MPI_ERROR(IERR) IERR
 #endif
 
-       
 #endif
-

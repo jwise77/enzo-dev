@@ -23,12 +23,10 @@
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint grid::SetNumberOfColours(void)
-{
-
+Eint grid::SetNumberOfColours(void) {
   Eint _nc = NColor;  // alter only a local variable and return it.
 
-  if (_nc != INT_UNDEFINED)   // If already counted, return.
+  if (_nc != INT_UNDEFINED)  // If already counted, return.
     return SUCCESS;
 
   if (NumberOfBaryonFields == 0)
@@ -36,17 +34,17 @@ Eint grid::SetNumberOfColours(void)
 
   _nc = 0;
 
-  /* Count colours */  
+  /* Count colours */
 
-  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum, 
-    Galaxy2ColourNum; 
+  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum,
+      Galaxy2ColourNum;
 
-  if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, 
-				 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
+  if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
+                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
     enzo::print(stderr, "Error in grid->IdentifyColourFields.\n");
     return FAIL;
   }
-  
+
   /*
   fprintf(stdout, "grid:SetNumberOfColours: %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" \n", 
   	  SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum); 
@@ -54,35 +52,35 @@ Eint grid::SetNumberOfColours(void)
 
   if (MetalNum != -1) {
     _nc++;
-    if (StarMakerTypeIaSNe) _nc++;
-    if (StarMakerTypeIISNeMetalField) _nc++;
+    if (StarMakerTypeIaSNe)
+      _nc++;
+    if (StarMakerTypeIISNeMetalField)
+      _nc++;
     if (MultiMetals || TestProblemData.MultiMetals) {
       _nc += 2;
     }
   }
 
-  if (SNColourNum      != -1) _nc++;
+  if (SNColourNum != -1)
+    _nc++;
   /*   //##### These fields are currently not being used and only causing interpolation problems
   if (MBHColourNum     != -1) _nc++;
   if (Galaxy1ColourNum != -1) _nc++;
   if (Galaxy2ColourNum != -1) _nc++;
   */
 
-
   /* Treat these colour (i.e. metal) fields as species fields in the
      MUSCL solvers. */
 
-  NColor = 0;  
+  NColor = 0;
   NSpecies += _nc;
 
-  
   if (NSpecies != 0 && MultiSpecies == 0)
     NoMultiSpeciesButColors = 1;
 
-  if (debug) 
-    enzo::print(stdout, "grid:SetNumberOfColours: NEQ_HYDRO = {}, NSpecies = {}, NColor = {}\n", NEQ_HYDRO, NSpecies, NColor); 
-
+  if (debug)
+    enzo::print(stdout, "grid:SetNumberOfColours: NEQ_HYDRO = {}, NSpecies = {}, NColor = {}\n",
+                NEQ_HYDRO, NSpecies, NColor);
 
   return SUCCESS;
-
 }

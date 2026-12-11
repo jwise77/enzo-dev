@@ -24,13 +24,10 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint FindRootGrid(Eint &dummy, grid **Grids0, Eint nGrids0, 
-		 FLOAT rx, FLOAT ry, FLOAT rz, FLOAT ux, FLOAT uy, FLOAT uz)
-{
-
-  if (rx < DomainLeftEdge[0] || rx > DomainRightEdge[0] ||
-      ry < DomainLeftEdge[1] || ry > DomainRightEdge[1] ||
-      rz < DomainLeftEdge[2] || rz > DomainRightEdge[2]) {
+Eint FindRootGrid(Eint &dummy, grid **Grids0, Eint nGrids0, FLOAT rx, FLOAT ry, FLOAT rz, FLOAT ux,
+                  FLOAT uy, FLOAT uz) {
+  if (rx < DomainLeftEdge[0] || rx > DomainRightEdge[0] || ry < DomainLeftEdge[1] ||
+      ry > DomainRightEdge[1] || rz < DomainLeftEdge[2] || rz > DomainRightEdge[2]) {
     dummy = INT_UNDEFINED;
     return SUCCESS;
   }
@@ -50,24 +47,24 @@ Eint FindRootGrid(Eint &dummy, grid **Grids0, Eint nGrids0,
 
   // Make sure that bumped position is always within the domain
 
-  BumpPos[0] = enzo::max(enzo::min(rx+Bump[0],DomainRightEdge[0]-enzo::coord_epsilon), enzo::coord_epsilon);
-  BumpPos[1] = enzo::max(enzo::min(ry+Bump[1],DomainRightEdge[1]-enzo::coord_epsilon), enzo::coord_epsilon);
-  BumpPos[2] = enzo::max(enzo::min(rz+Bump[2],DomainRightEdge[2]-enzo::coord_epsilon), enzo::coord_epsilon);
+  BumpPos[0] = enzo::max(enzo::min(rx + Bump[0], DomainRightEdge[0] - enzo::coord_epsilon),
+                         enzo::coord_epsilon);
+  BumpPos[1] = enzo::max(enzo::min(ry + Bump[1], DomainRightEdge[1] - enzo::coord_epsilon),
+                         enzo::coord_epsilon);
+  BumpPos[2] = enzo::max(enzo::min(rz + Bump[2], DomainRightEdge[2] - enzo::coord_epsilon),
+                         enzo::coord_epsilon);
 
   for (i = 0; i < nGrids0; i++) {
     Grids0[i]->ReturnGridInfo(&Rank, Dims, Left, Right);
 
-    if (BumpPos[0] > Left[0] && BumpPos[0] <= Right[0] &&
-	BumpPos[1] > Left[1] && BumpPos[1] <= Right[1] &&
-	BumpPos[2] > Left[2] && BumpPos[2] <= Right[2]) {
+    if (BumpPos[0] > Left[0] && BumpPos[0] <= Right[0] && BumpPos[1] > Left[1] &&
+        BumpPos[1] <= Right[1] && BumpPos[2] > Left[2] && BumpPos[2] <= Right[2]) {
       dummy = i;
       return SUCCESS;
     }
-    
   }
 
-  dummy = nGrids0-1;
-  ENZO_VFAIL("FindRootGrid: Couldn't find root grid.\nx y z = {:f} {:f} {:f}\n", BumpPos[0], BumpPos[1], BumpPos[2])
-
-
+  dummy = nGrids0 - 1;
+  ENZO_VFAIL("FindRootGrid: Couldn't find root grid.\nx y z = {:f} {:f} {:f}\n", BumpPos[0],
+             BumpPos[1], BumpPos[2])
 }

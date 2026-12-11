@@ -18,95 +18,74 @@
 
 #ifdef FAST_SIB
 Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			  SiblingGridList SiblingList[],
-			  Eint level, TopGridData *MetaData,
-			  ExternalBoundary *Exterior, LevelHierarchyEntry * Level);
+                           SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
+                           ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
 #else
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                          Eint level, TopGridData *MetaData,
-                          ExternalBoundary *Exterior, LevelHierarchyEntry * Level);
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
+                           TopGridData *MetaData, ExternalBoundary *Exterior,
+                           LevelHierarchyEntry *Level);
 #endif
-
-
-
 
 // Begin the pointer juggle to set the boundary on the acceleration field.
 // Save all BaryonField pointers in temporary array, and set them to be Acceleration Field
 // pointers.  This lets the SetBoundary condition machenery operate without heft code rewrite.
 
-
-Eint grid::AttachAcceleration(){
-
-
-  //This redundancy check is for the parent grid.  Multiple subgrids will have the same 
+Eint grid::AttachAcceleration() {
+  //This redundancy check is for the parent grid.  Multiple subgrids will have the same
   //parent grid.
 
   Eint field;
 
-  if( AccelerationHack == TRUE )
+  if (AccelerationHack == TRUE)
     return SUCCESS;
   else
     AccelerationHack = TRUE;
 
-
   ActualNumberOfBaryonFields = NumberOfBaryonFields;
-  NumberOfBaryonFields = GridRank; 
+  NumberOfBaryonFields = GridRank;
 
-  for(field = 0; field < ActualNumberOfBaryonFields; field++){
-
+  for (field = 0; field < ActualNumberOfBaryonFields; field++) {
     ActualBaryonField[field] = BaryonField[field];
     ActualOldBaryonField[field] = OldBaryonField[field];
     ActualFieldType[field] = FieldType[field];
 
-
-    if( field < GridRank ){
-
+    if (field < GridRank) {
       BaryonField[field] = AccelerationField[field];
       OldBaryonField[field] = OldAccelerationField[field];
 
-    }else{
-
+    } else {
       BaryonField[field] = NULL;
       OldBaryonField[field] = NULL;
-
     }
 
-    FieldType[field]=FieldUndefined;
-
+    FieldType[field] = FieldUndefined;
   }
 
-  FieldType[0] = ((GridRank >= 1 ) ? Acceleration0 : FieldUndefined );
-  FieldType[1] = ((GridRank >= 2 ) ? Acceleration1 : FieldUndefined );
-  FieldType[2] = ((GridRank >= 3 ) ? Acceleration2 : FieldUndefined );
+  FieldType[0] = ((GridRank >= 1) ? Acceleration0 : FieldUndefined);
+  FieldType[1] = ((GridRank >= 2) ? Acceleration1 : FieldUndefined);
+  FieldType[2] = ((GridRank >= 3) ? Acceleration2 : FieldUndefined);
 
- 
-  
   return SUCCESS;
 }
-
 
 // end pointer juggle for Boundary Set of AccelerationField.
 // Return saved BaryonField pointers to their rightful position.
 
-Eint grid::DetachAcceleration(){
-
+Eint grid::DetachAcceleration() {
   Eint field;
 
-  if( AccelerationHack == FALSE )
+  if (AccelerationHack == FALSE)
     return SUCCESS;  // the detachment has already been done.
   else
     AccelerationHack = FALSE;
-    
+
   NumberOfBaryonFields = ActualNumberOfBaryonFields;
 
-  for( field = 0; field < NumberOfBaryonFields; field++){
-    
+  for (field = 0; field < NumberOfBaryonFields; field++) {
     BaryonField[field] = ActualBaryonField[field];
     OldBaryonField[field] = ActualOldBaryonField[field];
     FieldType[field] = ActualFieldType[field];
-
   }
-
 
   return SUCCESS;
 }
@@ -116,20 +95,17 @@ Eint grid::DetachAcceleration(){
 //Only called on level > 0 because the root grid is dealt with differently than SG's.
 
 Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			    SiblingGridList SiblingList[],
-			    Eint level, TopGridData *MetaData,
-			    ExternalBoundary *Exterior, LevelHierarchyEntry * Level,
-			    Eint CycleNumber)
-{
-
-  if ( ! ( (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity ) && level > 0 ))
+                             SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
+                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                             Eint CycleNumber) {
+  if (!((SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) && level > 0))
     return SUCCESS;
 
-  if ( Grids[0]->GridData->ReturnNumberOfBaryonFields() == 0 ){
-      return SUCCESS;
+  if (Grids[0]->GridData->ReturnNumberOfBaryonFields() == 0) {
+    return SUCCESS;
   }
 
-  //Set the boundary on the Acceleration field.  Reuse SetBoundaryConditions.  
+  //Set the boundary on the Acceleration field.  Reuse SetBoundaryConditions.
   //Juggle pointers around.
 
   Eint grid1, ConservativeTruth;
@@ -139,43 +115,34 @@ Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
   ConservativeInterpolation = FALSE;
 
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    if( Grids[grid1]->GridData->AttachAcceleration() == FAIL ) {
+    if (Grids[grid1]->GridData->AttachAcceleration() == FAIL) {
       ENZO_FAIL("Error in AttachAcceleration \n");
     }
-    if( Grids[grid1]->ParentGrid->GridData->AttachAcceleration() ==FAIL ){
+    if (Grids[grid1]->ParentGrid->GridData->AttachAcceleration() == FAIL) {
       ENZO_FAIL("Error in AttachAcceleration, Parent \n");
     }
   }
 
 #ifdef FAST_SIB
-  if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData,
-			    NULL, NULL) == FAIL)
+  if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, NULL, NULL) == FAIL)
     ENZO_FAIL("SetBoundaryConditions() failed!\n");
 #else
-  if (SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, 
-			    NULL, NULL) == FAIL)
+  if (SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, NULL, NULL) == FAIL)
     ENZO_FAIL("SetBoundaryConditions() failed!\n");
 #endif
-  
 
-  
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-
-    if( Grids[grid1]->GridData->DetachAcceleration() == FAIL ) {
+    if (Grids[grid1]->GridData->DetachAcceleration() == FAIL) {
       ENZO_FAIL("Error in DetachAcceleration\n");
     }
-    if( Grids[grid1]->ParentGrid->GridData->DetachAcceleration() == FAIL ) {
+    if (Grids[grid1]->ParentGrid->GridData->DetachAcceleration() == FAIL) {
       ENZO_FAIL("Error in DetachAcceleration, parent\n");
-
     }
-
   }
-
 
   ConservativeInterpolation = ConservativeTruth;
 
   return SUCCESS;
-
 }
 
 #endif /* SAB */

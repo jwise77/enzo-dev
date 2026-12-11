@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -19,41 +19,39 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
- 
-Eint ProtoSubgrid::CleanUp()
-{
- 
-  delete [] GridFlaggingField;
+
+Eint ProtoSubgrid::CleanUp() {
+  delete[] GridFlaggingField;
   GridFlaggingField = NULL;
- 
+
   /* Delete signatures unless dim=1 in which case Signature[0] = GFF */
- 
+
   Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    delete [] Signature[dim];
+    delete[] Signature[dim];
     Signature[dim] = NULL;
   }
- 
+
   /* Set the dimension according to the refinement and ghost zones. */
- 
+
   Eint size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
-    GridDimension[dim] = GridDimension[dim]*RefineBy + 2*NumberOfGhostZones;
+    GridDimension[dim] = GridDimension[dim] * RefineBy + 2 * NumberOfGhostZones;
   }
- 
+
   /* Compute efficiency & report. */
- 
+
   Eint i;
   if (debug1) {
-    enzo::print("ProtoSubgrid: efficiency = {:6.1f}% ({}/{}) dims=", Real(NumberFlagged)/Real(size)*100.0, NumberFlagged, size);
+    enzo::print("ProtoSubgrid: efficiency = {:6.1f}% ({}/{}) dims=",
+                Real(NumberFlagged) / Real(size) * 100.0, NumberFlagged, size);
     for (i = 0; i < GridRank; i++)
-      enzo::print("{} ", (GridDimension[i] - 2*NumberOfGhostZones)/RefineBy);
+      enzo::print("{} ", (GridDimension[i] - 2 * NumberOfGhostZones) / RefineBy);
     enzo::print("\n");
   }
- 
- 
+
   return SUCCESS;
 }

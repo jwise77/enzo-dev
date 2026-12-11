@@ -24,8 +24,7 @@
 #include "PhotonPackage.h"
 #include "RadiativeTransferHealpixRoutines64.h"
 
-PhotonPackageEntry::PhotonPackageEntry(void)
-{
+PhotonPackageEntry::PhotonPackageEntry(void) {
   NextPackage = NULL;
   PreviousPackage = NULL;
   CurrentSource = NULL;
@@ -49,21 +48,18 @@ PhotonPackageEntry::PhotonPackageEntry(void)
 /**********************************************************************/
 
 #ifdef MEMORY_POOL
-void* PhotonPackageEntry::operator new(size_t object_size)
-{
+void *PhotonPackageEntry::operator new(size_t object_size) {
   return PhotonMemoryPool->GetMemory(object_size);
 }
 
-void PhotonPackageEntry::operator delete(void* object)
-{
+void PhotonPackageEntry::operator delete(void *object) {
   PhotonMemoryPool->FreeMemory(object);
 }
 #endif
 
 /**********************************************************************/
 
-void PhotonPackageEntry::PrintInfo(void)
-{
+void PhotonPackageEntry::PrintInfo(void) {
   FLOAT r[3];
   double u[3];
   pix2vec_nest64((int64_t)(1 << level), ipix, u);
@@ -72,17 +68,17 @@ void PhotonPackageEntry::PrintInfo(void)
   enzo::print("Photons = {:g}, Type = {}, Radius = {:f}\n", Photons, Type, Radius);
   enzo::print("ipix = {}, level = {}\n", ipix, level);
   enzo::print("normal = {:f} {:f} {:f}\n", u[0], u[1], u[2]);
-  enzo::print("SourcePosition = {:f} {:f} {:f}\n", SourcePosition[0], SourcePosition[1], SourcePosition[2]);
+  enzo::print("SourcePosition = {:f} {:f} {:f}\n", SourcePosition[0], SourcePosition[1],
+              SourcePosition[2]);
   enzo::print("RayPosition = {:f} {:f} {:f}\n", r[0], r[1], r[2]);
 }
 
 /**********************************************************************/
 
-void grid::InitializePhotonPackages(void)
-{
+void grid::InitializePhotonPackages(void) {
   if (PhotonPackages == NULL) {
     PhotonPackages = new PhotonPackageEntry;
-    PhotonPackages->NextPackage     = NULL;
+    PhotonPackages->NextPackage = NULL;
     PhotonPackages->PreviousPackage = NULL;
   }
   if (FinishedPhotonPackages == NULL) {
@@ -97,23 +93,21 @@ void grid::InitializePhotonPackages(void)
   }
 }
 
-void grid::ResetPhotonPackagePointer(void)
-{
-  PhotonPackages->NextPackage          = NULL;
-  PhotonPackages->PreviousPackage      = NULL;
-  PhotonPackages->Photons              = 1.;
-  PhotonPackages->Type                 = 0;
-  PhotonPackages->Energy               = 0.;
+void grid::ResetPhotonPackagePointer(void) {
+  PhotonPackages->NextPackage = NULL;
+  PhotonPackages->PreviousPackage = NULL;
+  PhotonPackages->Photons = 1.;
+  PhotonPackages->Type = 0;
+  PhotonPackages->Energy = 0.;
   PhotonPackages->EmissionTimeInterval = 0.;
-  PhotonPackages->EmissionTime         = 0.;
-  PhotonPackages->CurrentTime          = 0.;
-  PhotonPackages->Radius               = 0.;
-  PhotonPackages->ipix                 = 0;
-  PhotonPackages->level                = 0;
+  PhotonPackages->EmissionTime = 0.;
+  PhotonPackages->CurrentTime = 0.;
+  PhotonPackages->Radius = 0.;
+  PhotonPackages->ipix = 0;
+  PhotonPackages->level = 0;
 }
 
-Eint grid::MoveFinishedPhotonsBack(void)
-{
+Eint grid::MoveFinishedPhotonsBack(void) {
   PhotonPackageEntry *FPP = FinishedPhotonPackages->NextPackage;
 
   if (FPP != NULL) {
@@ -131,8 +125,7 @@ Eint grid::MoveFinishedPhotonsBack(void)
   return SUCCESS;
 }
 
-Eint grid::CountPhotonNumber(void)
-{
+Eint grid::CountPhotonNumber(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
@@ -146,13 +139,11 @@ Eint grid::CountPhotonNumber(void)
   return nphotons;
 }
 
-Eint grid::ErrorCheckSource(void)
-{
+Eint grid::ErrorCheckSource(void) {
   PhotonPackageEntry *PP;
   for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
     if (PP->CurrentSource != NULL) {
-      if ((PP->CurrentSource->LeafID < 0 ||
-           PP->CurrentSource->LeafID > 10000) &&
+      if ((PP->CurrentSource->LeafID < 0 || PP->CurrentSource->LeafID > 10000) &&
           PP->CurrentSource->LeafID != INT_UNDEFINED) {
         enzo::print("Bad merge...\n");
         return FAIL;
@@ -161,8 +152,7 @@ Eint grid::ErrorCheckSource(void)
   }
   for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
     if (PP->CurrentSource != NULL) {
-      if ((PP->CurrentSource->LeafID < 0 ||
-           PP->CurrentSource->LeafID > 10000) &&
+      if ((PP->CurrentSource->LeafID < 0 || PP->CurrentSource->LeafID > 10000) &&
           PP->CurrentSource->LeafID != INT_UNDEFINED) {
         enzo::print("Bad merge...\n");
         return FAIL;
@@ -172,8 +162,7 @@ Eint grid::ErrorCheckSource(void)
   return SUCCESS;
 }
 
-Eint grid::ErrorCheckPhotonNumber(Eint level)
-{
+Eint grid::ErrorCheckPhotonNumber(Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
   Eint count = 0, fcount = 0;
@@ -183,15 +172,15 @@ Eint grid::ErrorCheckPhotonNumber(Eint level)
   for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
     fcount++;
   if (count + fcount != NumberOfPhotonPackages) {
-    enzo::print("level {}, grid {} ({:p})\n", level, this->ID, static_cast<const void*>(this));
-    enzo::print("-> Mismatch between photon count ({}, {}) and NumberOfPhotonPackages ({})\n", count, fcount, NumberOfPhotonPackages);
+    enzo::print("level {}, grid {} ({:p})\n", level, this->ID, static_cast<const void *>(this));
+    enzo::print("-> Mismatch between photon count ({}, {}) and NumberOfPhotonPackages ({})\n",
+                count, fcount, NumberOfPhotonPackages);
     return FAIL;
   }
   return SUCCESS;
 }
 
-Eint grid::ReturnFinishedPhotonCount(void)
-{
+Eint grid::ReturnFinishedPhotonCount(void) {
   Eint result = 0;
   if (MyProcessorNumber != ProcessorNumber)
     return result;
@@ -203,8 +192,7 @@ Eint grid::ReturnFinishedPhotonCount(void)
   return result;
 }
 
-Eint grid::ReturnRealPhotonCount(void)
-{
+Eint grid::ReturnRealPhotonCount(void) {
   Eint result = 0;
   if (MyProcessorNumber != ProcessorNumber)
     return result;

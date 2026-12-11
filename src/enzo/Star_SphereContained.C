@@ -33,10 +33,7 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level, 
-			  Real Radius)
-{
-
+Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level, Real Radius) {
   LevelHierarchyEntry *Temp;
   Eint i, dim, direction, cornersContained, result;
   bool inside;
@@ -53,7 +50,6 @@ Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level,
 
   for (i = 0; i < 8; i++) {
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-
       // If the bit is true, forward.  If not, reverse.
       direction = (i >> dim & 1) ? 1 : -1;
       corners[dim][i] = pos[dim] + direction * Radius;
@@ -65,18 +61,18 @@ Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level,
      this level */
 
   for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
+    for (i = 0; i < 8; i++) {
+      if (cornerDone[i])
+        continue;  // Skip if already locally found
+      inside = true;
+      for (dim = 0; dim < MAX_DIMENSION; dim++)
+        inside &= (corners[dim][i] >= Temp->GridData->GridLeftEdge[dim] &&
+                   corners[dim][i] <= Temp->GridData->GridRightEdge[dim]);
+      if (inside)
+        cornerDone[i] = 1;
+    }  // ENDFOR corners
 
-      for (i = 0; i < 8; i++) {
-	if (cornerDone[i]) continue;  // Skip if already locally found
-	inside = true;
-	for (dim = 0; dim < MAX_DIMENSION; dim++)
-	  inside &= (corners[dim][i] >= Temp->GridData->GridLeftEdge[dim] &&
-		     corners[dim][i] <= Temp->GridData->GridRightEdge[dim]);
-	if (inside)
-	  cornerDone[i] = 1;
-      } // ENDFOR corners
-
-  } // ENDFOR grids
+  }  // ENDFOR grids
 
   /* Take the MPI_MAX of cornerDone flags, then sum them to see if
      they equal 8.  If so, the sphere is contained within grids on
@@ -93,5 +89,4 @@ Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level,
   result = (cornersContained == 8);
   LCAPERF_STOP("star_SphereContained");
   return result;
-
 }

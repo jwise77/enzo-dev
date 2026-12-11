@@ -153,11 +153,10 @@ void pix2vec_ring64(int64_t nside, int64_t ipix, double *vec);
 /* FITS operations */
 /* --------------- */
 
-float *read_healpix_map (const char *infile, long *nside, char *coordsys,
-  char *ordering);
+float *read_healpix_map(const char *infile, long *nside, char *coordsys, char *ordering);
 
-void write_healpix_map (const float *signal, long nside, const char *filename,
-  char nest, const char *coordsys);
+void write_healpix_map(const float *signal, long nside, const char *filename, char nest,
+                       const char *coordsys);
 
 long get_fits_size(const char *filename, long *nside, char *ordering);
 

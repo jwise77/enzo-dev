@@ -12,7 +12,7 @@
 
 #include <string.h>
 #include <stdio.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -34,18 +34,20 @@ Eint SetGlobalGridID(Eint &GlobalID, HierarchyEntry *Grid);
 // Grid_WriteHierarchyInformationHDF5.C
 Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, Eint Attribute, FILE *log_fptr);
 Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, PINT Attribute, FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, FLOAT Attribute, FILE *log_fptr);
-Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint *Dataset, Eint NumberOfElements, FILE *log_fptr);
+Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, FLOAT Attribute,
+                         FILE *log_fptr);
+Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint *Dataset,
+                       Eint NumberOfElements, FILE *log_fptr);
 
 // #define IO_LOG
 
-
-Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData MetaData, LevelHierarchyEntry *LevelArray[]) {
+Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData MetaData,
+                            LevelHierarchyEntry *LevelArray[]) {
   char FileName[MAX_LINE_LENGTH];
   char GroupName[MAX_LINE_LENGTH];
 
   Eint level, i;
-  Eint FinestLevel=0;
+  Eint FinestLevel = 0;
   Eint *ParentGridIDs = NULL, *DaughterGridIDs = NULL;
   Eint *LevelLookupTable;
   Eint *OriginalIDs;
@@ -57,50 +59,49 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
 
   hid_t file_id, group_id;
 
-
-  herr_t      h5_status;
+  herr_t h5_status;
 
   Eint io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
 
-  Eint jj = sizeof(Eint); 
-  switch(jj)  {
-    
-  case 4:
-    break;
-    
-  case 8:
-    break;
-    
-  default:
-    enzo::print("INCORRECT int DEFINITION\n");    
+  Eint jj = sizeof(Eint);
+  switch (jj) {
+    case 4:
+      break;
+
+    case 8:
+      break;
+
+    default:
+      enzo::print("INCORRECT int DEFINITION\n");
   }
 
-  if ( MyProcessorNumber != ROOT_PROCESSOR )
+  if (MyProcessorNumber != ROOT_PROCESSOR)
     return SUCCESS;
 
   enzo::format_to_buf(FileName, "{}.hierarchy.hdf5", base_name);
 
   char logname[1024];
   enzo::format_to_buf(logname, "{}.log", FileName);
-  if (io_log) log_fptr = fopen(logname, "w");
+  if (io_log)
+    log_fptr = fopen(logname, "w");
 
   // open the file
-  if (io_log) enzo::print(log_fptr, "Calling H5Fcreate with Name = {}\n", FileName);
+  if (io_log)
+    enzo::print(log_fptr, "Calling H5Fcreate with Name = {}\n", FileName);
   file_id = H5Fcreate(FileName, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-  if (io_log) enzo::print(log_fptr, "H5Fcreate id: {}\n", file_id);
+  if (io_log)
+    enzo::print(log_fptr, "H5Fcreate id: {}\n", file_id);
 
-  
   // Calculate CurrentRedshift and add as attribute (if Cosmology)
   FLOAT CurrentRedshift, a = 1, dadt;
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
-  CurrentRedshift = (1 + InitialRedshift)/a - 1;
+  CurrentRedshift = (1 + InitialRedshift) / a - 1;
 
   HDF5_WriteAttribute(file_id, "Redshift", CurrentRedshift, log_fptr);
-
 
   // Add NumberOfProcessors attribute to the root group
   HDF5_WriteAttribute(file_id, "NumberOfProcessors", NumberOfProcessors, log_fptr);
@@ -108,7 +109,7 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
   if (StarParticleCreation) {
     // Add NumberOfStarParticles attribute to the root group
     HDF5_WriteAttribute(file_id, "NumberOfStarParticles", NumberOfStarParticles, log_fptr);
-    
+
     // Add NumberOfOtherParticles attribute to the root group
     HDF5_WriteAttribute(file_id, "NumberOfOtherParticles", NumberOfOtherParticles, log_fptr);
   }
@@ -123,26 +124,25 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
     // Add NextActiveParticleID attribute to the root group
     HDF5_WriteAttribute(file_id, "NextActiveParticleID", NumberOfOtherParticles, log_fptr);
   }
-  
+
   // find finest level with grids
-  for(level = MAX_DEPTH_OF_HIERARCHY-1; LevelArray[level]==NULL; level--)
+  for (level = MAX_DEPTH_OF_HIERARCHY - 1; LevelArray[level] == NULL; level--)
     FinestLevel = level;
   FinestLevel--;
-  if (io_log) enzo::print(log_fptr, "FinestLevel = {}\n", FinestLevel);
+  if (io_log)
+    enzo::print(log_fptr, "FinestLevel = {}\n", FinestLevel);
 
-
-  Eint NumberOfGrids[FinestLevel+1];
+  Eint NumberOfGrids[FinestLevel + 1];
   Eint TotalNumberOfGrids = 0;
-  for(level=0; level<=FinestLevel; level++) {
+  for (level = 0; level <= FinestLevel; level++) {
     NumberOfGrids[level] = 0;
-    for(LTemp=LevelArray[level]; LTemp; LTemp=LTemp->NextGridThisLevel, NumberOfGrids[level]++);
+    for (LTemp = LevelArray[level]; LTemp; LTemp = LTemp->NextGridThisLevel, NumberOfGrids[level]++)
+      ;
     TotalNumberOfGrids += NumberOfGrids[level];
   }
 
-
   // Add TotalNumberOfGrids attribute to the root group
   HDF5_WriteAttribute(file_id, "TotalNumberOfGrids", TotalNumberOfGrids, log_fptr);
-
 
   // We need global GridID's (i.e. running from 0 to
   // TotalNumberOfGrids), but what's currently stored in Grid::ID is
@@ -153,83 +153,86 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
 
   // First, save original grid ids.
   OriginalIDs = new Eint[TotalNumberOfGrids];
-  for(level=0, i=0; level<=FinestLevel; level++)
-    for(LTemp=LevelArray[level]; LTemp; LTemp=LTemp->NextGridThisLevel)
+  for (level = 0, i = 0; level <= FinestLevel; level++)
+    for (LTemp = LevelArray[level]; LTemp; LTemp = LTemp->NextGridThisLevel)
       OriginalIDs[i++] = LTemp->GridData->GetGridID();
-  
+
   // Now, set grid ids to the global ones.
-  Eint GlobalID=1;
+  Eint GlobalID = 1;
   SetGlobalGridID(GlobalID, TopGrid);
 
-
-  // create all level groups  
-  for(level=0; level<=FinestLevel; level++) {
+  // create all level groups
+  for (level = 0; level <= FinestLevel; level++) {
     enzo::format_to_buf(GroupName, "/Level{}", level);
-    
-    if (io_log) enzo::print(log_fptr, "Calling H5Gcreate with Name {}\n", GroupName);
+
+    if (io_log)
+      enzo::print(log_fptr, "Calling H5Gcreate with Name {}\n", GroupName);
     group_id = H5Gcreate(file_id, GroupName, 0);
-    if (io_log) enzo::print(log_fptr, "H5Gcreate: {}\n", group_id);
-    
+    if (io_log)
+      enzo::print(log_fptr, "H5Gcreate: {}\n", group_id);
 
     // create all grid groups and and write its datasets
-    for (LTemp = LevelArray[level]; LTemp; LTemp=LTemp->NextGridThisLevel) {
-
+    for (LTemp = LevelArray[level]; LTemp; LTemp = LTemp->NextGridThisLevel) {
       ParentGridIDs = NULL;
       DaughterGridIDs = NULL;
 
       // find ParentGridIs
       if (level > 0) {
-	ParentGridIDs = new Eint[level];
-	
-	Eint counter=0;
-	for (HTemp = LTemp->GridHierarchyEntry->ParentGrid; HTemp; HTemp = HTemp->ParentGrid) {
-	  ParentGridIDs[counter++] = HTemp->GridData->GetGridID();
-	}
+        ParentGridIDs = new Eint[level];
+
+        Eint counter = 0;
+        for (HTemp = LTemp->GridHierarchyEntry->ParentGrid; HTemp; HTemp = HTemp->ParentGrid) {
+          ParentGridIDs[counter++] = HTemp->GridData->GetGridID();
+        }
       }
 
       // find DaughterGridIDs
-      Eint NumberOfDaughterGrids=0;
-      for (HTemp2 = LTemp->GridHierarchyEntry->NextGridNextLevel; HTemp2; HTemp2 = HTemp2->NextGridThisLevel)
-	NumberOfDaughterGrids++;
-      
-      if (NumberOfDaughterGrids>0) {
-	DaughterGridIDs = new Eint[NumberOfDaughterGrids];
-	
-	Eint counter=0;
-	for (HTemp2 = LTemp->GridHierarchyEntry->NextGridNextLevel; HTemp2; HTemp2 = HTemp2->NextGridThisLevel)
-	  DaughterGridIDs[counter++] = HTemp2->GridData->GetGridID();
+      Eint NumberOfDaughterGrids = 0;
+      for (HTemp2 = LTemp->GridHierarchyEntry->NextGridNextLevel; HTemp2;
+           HTemp2 = HTemp2->NextGridThisLevel)
+        NumberOfDaughterGrids++;
+
+      if (NumberOfDaughterGrids > 0) {
+        DaughterGridIDs = new Eint[NumberOfDaughterGrids];
+
+        Eint counter = 0;
+        for (HTemp2 = LTemp->GridHierarchyEntry->NextGridNextLevel; HTemp2;
+             HTemp2 = HTemp2->NextGridThisLevel)
+          DaughterGridIDs[counter++] = HTemp2->GridData->GetGridID();
       }
-      
-      
+
       Eint NextGridThisLevelID = 0;
-      if (LTemp->GridHierarchyEntry->NextGridThisLevel) 
-	NextGridThisLevelID = LTemp->GridHierarchyEntry->NextGridThisLevel->GridData->GetGridID();
+      if (LTemp->GridHierarchyEntry->NextGridThisLevel)
+        NextGridThisLevelID = LTemp->GridHierarchyEntry->NextGridThisLevel->GridData->GetGridID();
 
       Eint NextGridNextLevelID = 0;
-      if (LTemp->GridHierarchyEntry->NextGridNextLevel) 
-	NextGridNextLevelID = LTemp->GridHierarchyEntry->NextGridNextLevel->GridData->GetGridID();
+      if (LTemp->GridHierarchyEntry->NextGridNextLevel)
+        NextGridNextLevelID = LTemp->GridHierarchyEntry->NextGridNextLevel->GridData->GetGridID();
 
-      LTemp->GridData->WriteHierarchyInformationHDF5(base_name, group_id, level, ParentGridIDs, NumberOfDaughterGrids, DaughterGridIDs, NextGridThisLevelID, NextGridNextLevelID, log_fptr);
-      
+      LTemp->GridData->WriteHierarchyInformationHDF5(
+          base_name, group_id, level, ParentGridIDs, NumberOfDaughterGrids, DaughterGridIDs,
+          NextGridThisLevelID, NextGridNextLevelID, log_fptr);
+
       // fprintf(stderr,"level=%" ISYM" grid=%" ISYM"\n",level,LTemp->GridData->GetGridID());
       // fprintf(stderr,"  Parents:");
       // if(level==0) fprintf(stderr," none\n");
       // else {
       // 	for(int i=0;i<level;i++)
       // 	  fprintf(stderr," %" ISYM, ParentGridIDs[i]);
-      // 	fprintf(stderr,"\n");	
+      // 	fprintf(stderr,"\n");
       // }
       // fprintf(stderr,"  Daughters: %" ISYM" (",NumberOfDaughterGrids);
       // for(i=0;i<NumberOfDaughterGrids;i++)
       // 	fprintf(stderr," %" ISYM, DaughterGridIDs[i]);
-      // fprintf(stderr,")\n");	
+      // fprintf(stderr,")\n");
       // fflush(stderr);
 
+      if (level > 0)
+        delete[] ParentGridIDs;
+      if (NumberOfDaughterGrids > 0)
+        delete[] DaughterGridIDs;
 
-      if (level > 0) delete [] ParentGridIDs;
-      if (NumberOfDaughterGrids > 0) delete [] DaughterGridIDs;
-	
-    } // loop over grids this level
+    }  // loop over grids this level
 
     //    fprintf(stderr,"  Number of grids this level = %" ISYM"\n",NumberOfGrids[level]);
 
@@ -238,11 +241,11 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
 
     // Close this group
     h5_status = H5Gclose(group_id);
-    if (io_log) enzo::print(log_fptr, "H5Gclose: {}\n", h5_status);
-    
-  } // loop over levels
-  //  fprintf(stderr,"Total number of grids = %" ISYM"\n",TotalNumberOfGrids);
+    if (io_log)
+      enzo::print(log_fptr, "H5Gclose: {}\n", h5_status);
 
+  }  // loop over levels
+  //  fprintf(stderr,"Total number of grids = %" ISYM"\n",TotalNumberOfGrids);
 
   // Create a LevelLookupTable, which is just an int array containing
   // for each grid the level that it's on.
@@ -250,9 +253,9 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
   // are GridIDs always sequential, meaning the largest GridID is
   // equal to TotalNumberOfGrids? (I hope so...)
   LevelLookupTable = new Eint[TotalNumberOfGrids];
-  for(level=0; level<=FinestLevel; level++) {
-    for (LTemp = LevelArray[level]; LTemp; LTemp=LTemp->NextGridThisLevel) {
-      LevelLookupTable[LTemp->GridData->GetGridID()-1] = level;
+  for (level = 0; level <= FinestLevel; level++) {
+    for (LTemp = LevelArray[level]; LTemp; LTemp = LTemp->NextGridThisLevel) {
+      LevelLookupTable[LTemp->GridData->GetGridID() - 1] = level;
       //      fprintf(stderr,"LevelLookup[%" ISYM "] = %" ISYM "\n",LTemp->GridData->GetGridID()-1,level);
     }
   }
@@ -264,35 +267,34 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
   // Write LevelLookupTable Dataset
   HDF5_WriteDataset(file_id, "LevelLookupTable", LevelLookupTable, TotalNumberOfGrids, log_fptr);
 
-
   // Close the file
   h5_status = H5Fclose(file_id);
 
-  if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
+  if (io_log)
+    enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
 
-
-  if (io_log) fclose(log_fptr);
+  if (io_log)
+    fclose(log_fptr);
 
   // Restore Grid::ID to the original grid id.
-  for(level=0, i=0; level<=FinestLevel; level++)
-    for(LTemp=LevelArray[level]; LTemp; LTemp=LTemp->NextGridThisLevel)
+  for (level = 0, i = 0; level <= FinestLevel; level++)
+    for (LTemp = LevelArray[level]; LTemp; LTemp = LTemp->NextGridThisLevel)
       LTemp->GridData->SetGridID(OriginalIDs[i++]);
 
-  delete [] LevelLookupTable;
-  delete [] OriginalIDs;
+  delete[] LevelLookupTable;
+  delete[] OriginalIDs;
 
   return SUCCESS;
 }
 
-
 Eint SetGlobalGridID(Eint &GlobalID, HierarchyEntry *Grid) {
   Grid->GridData->SetGridID(GlobalID++);
 
-  if(Grid->NextGridThisLevel)
+  if (Grid->NextGridThisLevel)
     SetGlobalGridID(GlobalID, Grid->NextGridThisLevel);
 
-  if(Grid->NextGridNextLevel)
+  if (Grid->NextGridNextLevel)
     SetGlobalGridID(GlobalID, Grid->NextGridNextLevel);
- 
+
   return SUCCESS;
 }

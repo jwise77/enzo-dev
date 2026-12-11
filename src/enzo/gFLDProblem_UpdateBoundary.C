@@ -40,35 +40,35 @@
 #include "gFLDProblem.h"
 #include "phys_constants.h"
 
-
-Eint gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, Eint flag)
-{
-//   if (debug)
-//     printf("Entering gFLDProblem::UpdateBoundary routine\n");
+Eint gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, Eint flag) {
+  //   if (debug)
+  //     printf("Entering gFLDProblem::UpdateBoundary routine\n");
 
   // check that the gFLDProblem has been prepared
-  if (!prepared) 
+  if (!prepared)
     ENZO_FAIL("UpdateBoundary ERROR: gFLDProblem unprepared");
-  
+
   // get information about the vector u, and check against BC dims
   Eint j, k, l, m, idx, idxbc;
   Eint udims[4], ugh[3][2];
-  u->size(&udims[0], &udims[1], &udims[2], &udims[3], 
-	  &ugh[0][0], &ugh[0][1], &ugh[1][0], 
-	  &ugh[1][1], &ugh[2][0], &ugh[2][1]);
+  u->size(&udims[0], &udims[1], &udims[2], &udims[3], &ugh[0][0], &ugh[0][1], &ugh[1][0],
+          &ugh[1][1], &ugh[2][0], &ugh[2][1]);
   if (udims[0] != LocDims[0]) {
-    enzo::print(stderr, "p{} UpdateBC: mismatched x0 dims {}!={}\n", MyProcessorNumber, udims[0], LocDims[0]);
+    enzo::print(stderr, "p{} UpdateBC: mismatched x0 dims {}!={}\n", MyProcessorNumber, udims[0],
+                LocDims[0]);
     ENZO_FAIL("Error in gFLDProblem_UpdateBoundary");
   }
   if (udims[1] != LocDims[1]) {
-    enzo::print(stderr, "p{} UpdateBC: mismatched x1 dims {}!={}\n", MyProcessorNumber, udims[1], LocDims[1]);
+    enzo::print(stderr, "p{} UpdateBC: mismatched x1 dims {}!={}\n", MyProcessorNumber, udims[1],
+                LocDims[1]);
     ENZO_FAIL("Error in gFLDProblem_UpdateBoundary");
   }
   if (udims[2] != LocDims[2]) {
-    enzo::print(stderr, "p{} UpdateBC: mismatched x2 dims {}!={}\n", MyProcessorNumber, udims[2], LocDims[2]);
+    enzo::print(stderr, "p{} UpdateBC: mismatched x2 dims {}!={}\n", MyProcessorNumber, udims[2],
+                LocDims[2]);
     ENZO_FAIL("Error in gFLDProblem_UpdateBoundary");
   }
-  if (udims[3] != (2+Nchem)) {
+  if (udims[3] != (2 + Nchem)) {
     enzo::print(stderr, "p{} UpdateBC: mismatched nspecies {}!=3\n", MyProcessorNumber, udims[3]);
     ENZO_FAIL("Error in gFLDProblem_UpdateBoundary");
   }
@@ -77,108 +77,106 @@ Eint gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, Eint flag)
   Eint x0len = udims[0] + ugh[0][0] + ugh[0][1];
   Eint x1len = udims[1] + ugh[1][0] + ugh[1][1];
 
-
   // perform boundary condition updates based on Model
 
   //   Marshak test problems: update time-dependent BCs
-  if ( Model >= 20 && Model <= 29 ) {
-
+  if (Model >= 20 && Model <= 29) {
     // first update all nonlinearly-evolving BCs
-    // (if put here, we perform a fixed-point 
+    // (if put here, we perform a fixed-point
     //  iteration on the nonlinearity in the BC fluxes)
 
-    // next update remaining time-dependent BCs 
+    // next update remaining time-dependent BCs
     if (flag == 0) {
-
       // set some relevant constants
       Real bval, kap, tau, so_eps;
-      idx = ((ugh[2][0])*x1len+ugh[1][0])*x0len;  // first interior cell index
-      kap = OpacityE[idx];                        // opacity (constant)
-      so_eps = MarshakParms[0];                   // 'epsilon' for Su & Olson
-      tau = so_eps * clight * kap * time;              // non-dimensional S&O 'time'
+      idx = ((ugh[2][0]) * x1len + ugh[1][0]) * x0len;  // first interior cell index
+      kap = OpacityE[idx];                              // opacity (constant)
+      so_eps = MarshakParms[0];                         // 'epsilon' for Su & Olson
+      tau = so_eps * clight * kap * time;               // non-dimensional S&O 'time'
 
       // compute the time-dependent boundary value:
-      // if tau is small, use asymptotic solution [Su & Olson, eq (51)], 
+      // if tau is small, use asymptotic solution [Su & Olson, eq (51)],
       if (tau < 1e-5) {
-	bval = sqrt(3.0*tau/pi/so_eps) - 3.0*tau/4/so_eps 
-	     + tau/2.0/so_eps*sqrt(tau/3.0/pi/so_eps);
-	//printf("gFLDProblem_UpdateBoundary: bval = %g\n",bval);
+        bval = sqrt(3.0 * tau / pi / so_eps) - 3.0 * tau / 4 / so_eps +
+               tau / 2.0 / so_eps * sqrt(tau / 3.0 / pi / so_eps);
+        //printf("gFLDProblem_UpdateBoundary: bval = %g\n",bval);
       }
-      // otherwise use M-level Romberg numerical integration of 
+      // otherwise use M-level Romberg numerical integration of
       // analytical solution [Su & Olson, eq (36)-(38) after x=0 manipulations]
       else {
-	Real integral1, integral2;
-	Eint M=19;
-	Real R1[M+1][M+1], R2[M+1][M+1];
-	Real a=1.0e-15, b=1.0-a, h, x, g1, g2, f1, f2;
-	for (k=0; k<M+1; k++)
-	  for (l=0; l<M+1; l++) {
-	    R1[k][l] = 0.0;
-	    R2[k][l] = 0.0;
-	  }
-	
-	//   compute first Romberg entry using midpoint rule
-	h = b-a;
-	x = a;
-	g1 = x*sqrt(so_eps + 1.0/(1.0-x*x));
-	f1 = exp(-tau*x*x)*(2.0*g1)/(x*(3.0+4.0*g1*g1));
-	R1[0][0] = 0.5*h*f1;
-	g2 = sqrt((1.0-x)*(so_eps+1.0/x));
-	f2 = exp(-tau/so_eps/x)*(2.0*g2)/(x*(1.0+so_eps*x)*(3.0+4.0*g2*g2));
-	R2[0][0] = 0.5*h*f2;
-	
-	x = b;
-	g1 = x*sqrt(so_eps + 1.0/(1.0-x*x));
-	f1 = exp(-tau*x*x)*(2.0*g1)/(x*(3.0+4.0*g1*g1));
-	R1[0][0] += 0.5*h*f1;
-	g2 = sqrt((1.0-x)*(so_eps+1.0/x));
-	f2 = exp(-tau/so_eps/x)*(2.0*g2)/(x*(1.0+so_eps*x)*(3.0+4.0*g2*g2));
-	R2[0][0] += 0.5*h*f2;
-	
-	//   iterate over remaining Romberg rows
-	for (k=1; k<=M; k++) {
-	  // adjust mesh spacing for this level
-	  h = 0.5*h;
-	  
-	  // compute first entry of next Romberg row
-	  R1[k][0] = 0.0;
-	  R2[k][0] = 0.0;
-	  for (l=1; l<=enzo::pow(2,k-1); l++) {
-	    x = a - h + 2.0*h*l;
-	    g1 = x*sqrt(so_eps + 1.0/(1.0-x*x));
-	    f1 = exp(-tau*x*x)*(2.0*g1)/(x*(3.0+4.0*g1*g1));
-	    R1[k][0] += f1;
-	    g2 = sqrt((1.0-x)*(so_eps+1.0/x));
-	    f2 = exp(-tau/so_eps/x)*(2.0*g2)/(x*(1.0+so_eps*x)*(3.0+4.0*g2*g2));
-	    R2[k][0] += f2;
-	  } // end l loop
-	  R1[k][0] = h*R1[k][0] + 0.5*R1[k-1][0];
-	  R2[k][0] = h*R2[k][0] + 0.5*R2[k-1][0];
-	  
-	  // compute remaining entries of Romberg row
-	  for (m=1; m<=k; m++) {
-	    R1[k][m] = (R1[k][m-1]-R1[k-1][m-1])/(enzo::pow(4.0,m)-1.0) + R1[k][m-1];
-	    R2[k][m] = (R2[k][m-1]-R2[k-1][m-1])/(enzo::pow(4.0,m)-1.0) + R2[k][m-1];
-	  } // end m loop
-	} // end k loop
-	
-	//   set integrals to last entries in Romberg tables
-	integral1 = R1[M][M];
-	integral2 = R2[M][M];
-	
-	// set boundary value according to analytical solution
-	bval = 1.0 - (sqrt(3.0)/pi) * (2.0*integral1 + exp(-tau)*integral2);
+        Real integral1, integral2;
+        Eint M = 19;
+        Real R1[M + 1][M + 1], R2[M + 1][M + 1];
+        Real a = 1.0e-15, b = 1.0 - a, h, x, g1, g2, f1, f2;
+        for (k = 0; k < M + 1; k++)
+          for (l = 0; l < M + 1; l++) {
+            R1[k][l] = 0.0;
+            R2[k][l] = 0.0;
+          }
+
+        //   compute first Romberg entry using midpoint rule
+        h = b - a;
+        x = a;
+        g1 = x * sqrt(so_eps + 1.0 / (1.0 - x * x));
+        f1 = exp(-tau * x * x) * (2.0 * g1) / (x * (3.0 + 4.0 * g1 * g1));
+        R1[0][0] = 0.5 * h * f1;
+        g2 = sqrt((1.0 - x) * (so_eps + 1.0 / x));
+        f2 = exp(-tau / so_eps / x) * (2.0 * g2) / (x * (1.0 + so_eps * x) * (3.0 + 4.0 * g2 * g2));
+        R2[0][0] = 0.5 * h * f2;
+
+        x = b;
+        g1 = x * sqrt(so_eps + 1.0 / (1.0 - x * x));
+        f1 = exp(-tau * x * x) * (2.0 * g1) / (x * (3.0 + 4.0 * g1 * g1));
+        R1[0][0] += 0.5 * h * f1;
+        g2 = sqrt((1.0 - x) * (so_eps + 1.0 / x));
+        f2 = exp(-tau / so_eps / x) * (2.0 * g2) / (x * (1.0 + so_eps * x) * (3.0 + 4.0 * g2 * g2));
+        R2[0][0] += 0.5 * h * f2;
+
+        //   iterate over remaining Romberg rows
+        for (k = 1; k <= M; k++) {
+          // adjust mesh spacing for this level
+          h = 0.5 * h;
+
+          // compute first entry of next Romberg row
+          R1[k][0] = 0.0;
+          R2[k][0] = 0.0;
+          for (l = 1; l <= enzo::pow(2, k - 1); l++) {
+            x = a - h + 2.0 * h * l;
+            g1 = x * sqrt(so_eps + 1.0 / (1.0 - x * x));
+            f1 = exp(-tau * x * x) * (2.0 * g1) / (x * (3.0 + 4.0 * g1 * g1));
+            R1[k][0] += f1;
+            g2 = sqrt((1.0 - x) * (so_eps + 1.0 / x));
+            f2 = exp(-tau / so_eps / x) * (2.0 * g2) /
+                 (x * (1.0 + so_eps * x) * (3.0 + 4.0 * g2 * g2));
+            R2[k][0] += f2;
+          }  // end l loop
+          R1[k][0] = h * R1[k][0] + 0.5 * R1[k - 1][0];
+          R2[k][0] = h * R2[k][0] + 0.5 * R2[k - 1][0];
+
+          // compute remaining entries of Romberg row
+          for (m = 1; m <= k; m++) {
+            R1[k][m] = (R1[k][m - 1] - R1[k - 1][m - 1]) / (enzo::pow(4.0, m) - 1.0) + R1[k][m - 1];
+            R2[k][m] = (R2[k][m - 1] - R2[k - 1][m - 1]) / (enzo::pow(4.0, m) - 1.0) + R2[k][m - 1];
+          }  // end m loop
+        }  // end k loop
+
+        //   set integrals to last entries in Romberg tables
+        integral1 = R1[M][M];
+        integral2 = R2[M][M];
+
+        // set boundary value according to analytical solution
+        bval = 1.0 - (sqrt(3.0) / pi) * (2.0 * integral1 + exp(-tau) * integral2);
       }
 
       // fill x0 left Dirichlet boundary
-      for (k=0; k<LocDims[2]; k++)
-	for (j=0; j<LocDims[1]; j++) {
-	  idxbc = k*LocDims[1] + j;
-	  EBdryVals[0][0][idxbc] = bval/ErUnits;
-	}
+      for (k = 0; k < LocDims[2]; k++)
+        for (j = 0; j < LocDims[1]; j++) {
+          idxbc = k * LocDims[1] + j;
+          EBdryVals[0][0][idxbc] = bval / ErUnits;
+        }
     }
 
-  } // end if (20 <= Model < 30)
+  }  // end if (20 <= Model < 30)
 
   // return success
   return SUCCESS;

@@ -23,22 +23,19 @@
 #include "units.h"
 #include "phys_constants.h"
 
-Eint ReadUnits(FILE *fptr)
-{
-
+Eint ReadUnits(FILE *fptr) {
   char line[MAX_LINE_LENGTH];
 
   /* Set defaults. */
 
-  GlobalMassUnits        = 1.0;
-  GlobalDensityUnits     = 1.0;
-  GlobalLengthUnits      = 1.0;
-  GlobalTimeUnits        = 1.0;
-  
+  GlobalMassUnits = 1.0;
+  GlobalDensityUnits = 1.0;
+  GlobalLengthUnits = 1.0;
+  GlobalTimeUnits = 1.0;
+
   /* read input from file */
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     /* read parameters */
     enzo::read_param(line, "MassUnits", GlobalMassUnits);
     enzo::read_param(line, "DensityUnits", GlobalDensityUnits);
@@ -50,36 +47,39 @@ Eint ReadUnits(FILE *fptr)
 
   if (GlobalDensityUnits != 1.0 && GlobalMassUnits != 1.0) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print(stderr, "Warning! Density and Mass units are both defined. Using only MassUnits.\n");
+      enzo::print(stderr,
+                  "Warning! Density and Mass units are both defined. Using only MassUnits.\n");
     GlobalDensityUnits = 1.0;
   }
 
   /* if only one of density/mass units specifed, calculate the other one */
   if (GlobalMassUnits == 1.0)
-    GlobalMassUnits = (double) (double(GlobalDensityUnits) * pow(GlobalLengthUnits,3));
+    GlobalMassUnits = (double)(double(GlobalDensityUnits) * pow(GlobalLengthUnits, 3));
   else if (GlobalDensityUnits == 1.0)
-    GlobalDensityUnits = (Real) (double(GlobalMassUnits) / pow(GlobalLengthUnits,3));
+    GlobalDensityUnits = (Real)(double(GlobalMassUnits) / pow(GlobalLengthUnits, 3));
 
   /* When Gravity is used one does not have the freedom to set Length, Density and time units */
   /* We blindly assume here  that if you specified the DensityUnits you want to set the time units
      accordingly.  Tom Abel 2009  
   I doubt this will cause a problem ... but when you read this it probably did ... */
   if (GlobalTimeUnits == 1 && GlobalDensityUnits != 1) {
-    if(SelfGravity) {
-      GlobalTimeUnits =  1/sqrt(GravConst*GlobalDensityUnits);
+    if (SelfGravity) {
+      GlobalTimeUnits = 1 / sqrt(GravConst * GlobalDensityUnits);
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print(stderr, "****** ReadUnits: Set Time Units based on Density Units u_t = 1./sqrt(G u_rho).\n");
-    }
-    else {
+        enzo::print(
+            stderr,
+            "****** ReadUnits: Set Time Units based on Density Units u_t = 1./sqrt(G u_rho).\n");
+    } else {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-	enzo::print(stderr, "****** Warning! TimeUnits = 1.0 at the moment! \n");      
-	enzo::print(stderr, "****** You have to choose your own TimeUnits when SelfGravity = 0.\n");      
+        enzo::print(stderr, "****** Warning! TimeUnits = 1.0 at the moment! \n");
+        enzo::print(stderr, "****** You have to choose your own TimeUnits when SelfGravity = 0.\n");
       }
     }
   }
 
   if (debug)
-    enzo::print(stderr, "****** ReadUnits:  {:e} {:e} {:e} {:e} *******\n", GlobalMassUnits, GlobalDensityUnits, GlobalLengthUnits, GlobalTimeUnits);
+    enzo::print(stderr, "****** ReadUnits:  {:e} {:e} {:e} {:e} *******\n", GlobalMassUnits,
+                GlobalDensityUnits, GlobalLengthUnits, GlobalTimeUnits);
 
   return SUCCESS;
 }

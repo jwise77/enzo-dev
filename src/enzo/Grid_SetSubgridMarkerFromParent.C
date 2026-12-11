@@ -32,22 +32,18 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
-			      Eint Target, Eint Tag, MPI_Comm CommWorld, 
-			      Eint BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
+                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
-
-Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
-{
-
+Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level) {
   /* Return if this grid is not on this processor. */
 
   if (this->CommunicationMethodShouldExit(Parent))
     return SUCCESS;
 
   /* declarations */
-    
+
   Eint i, j, k, dim, index, pindex, gzsize;
   Eint pi, pj, pk, buffer_index, marker_level;
   Eint GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
@@ -57,7 +53,7 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
   grid *marker;
 
   /* check if the field has been allocated.  It should have been
-     earlier! */ 
+     earlier! */
 
   if (MyProcessorNumber == ProcessorNumber)
     if (SubgridMarker == NULL)
@@ -71,12 +67,10 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
 
   Parent->ComputeRefinementFactors(this, Refinement);
   for (dim = 0; dim < GridRank; dim++) {
-    ParentStart[dim] = 
-      Eint((CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][0]) /
-	  Parent->CellWidth[dim][0]);
-    CellOffset[dim] = enzo::nint((CellLeftEdge[dim][0] -
-			    Parent->CellLeftEdge[dim][ParentStart[dim]]) /
-			   CellWidth[dim][0]);
+    ParentStart[dim] =
+        Eint((CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][0]) / Parent->CellWidth[dim][0]);
+    CellOffset[dim] = enzo::nint(
+        (CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][ParentStart[dim]]) / CellWidth[dim][0]);
   }
   for (dim = GridRank; dim < MAX_DIMENSION; dim++) {
     ParentStart[dim] = 1;
@@ -88,53 +82,48 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
      pre-existing pointers that were set from the siblings. */
 
   if (ProcessorNumber == Parent->ProcessorNumber) {
-    
     for (dim = 0; dim < 3; dim++) {
-
       // Left face
       for (i = 0; i < 3; i++) {
-	GZStart[i] = 0;
-	GZEnd[i] = (i == dim) ? GridStartIndex[i]-1 : GridDimension[i]-1;
+        GZStart[i] = 0;
+        GZEnd[i] = (i == dim) ? GridStartIndex[i] - 1 : GridDimension[i] - 1;
       }
 
       for (k = GZStart[2]; k <= GZEnd[2]; k++) {
-	pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
-	for (j = GZStart[1]; j <= GZEnd[1]; j++) {
-	  pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
-	  index = (k*GridDimension[1] + j)*GridDimension[0] + GZStart[0];
-	  for (i = GZStart[0]; i <= GZEnd[0]; i++, index++) {
-	    pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
-	    pindex = pi + 
-	      Parent->GridDimension[0] * (pj + pk*Parent->GridDimension[1]);
-	    SubgridMarker[index] = Parent->SubgridMarker[pindex];
-	  }
-	}
+        pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
+        for (j = GZStart[1]; j <= GZEnd[1]; j++) {
+          pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
+          index = (k * GridDimension[1] + j) * GridDimension[0] + GZStart[0];
+          for (i = GZStart[0]; i <= GZEnd[0]; i++, index++) {
+            pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
+            pindex = pi + Parent->GridDimension[0] * (pj + pk * Parent->GridDimension[1]);
+            SubgridMarker[index] = Parent->SubgridMarker[pindex];
+          }
+        }
       }
 
       // Right face
       for (i = 0; i < 3; i++) {
-	GZStart[i] = (i == dim) ? GridEndIndex[i]+1 : 0;
-	GZEnd[i] = GridDimension[i]-1;
+        GZStart[i] = (i == dim) ? GridEndIndex[i] + 1 : 0;
+        GZEnd[i] = GridDimension[i] - 1;
       }
 
       for (k = GZStart[2]; k <= GZEnd[2]; k++) {
-	pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
-	for (j = GZStart[1]; j <= GZEnd[1]; j++) {
-	  pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
-	  index = (k*GridDimension[1] + j)*GridDimension[0] + GZStart[0];
-	  for (i = GZStart[0]; i <= GZEnd[0]; i++, index++) {
-	    pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
-	    pindex = pi + 
-	      Parent->GridDimension[0] * (pj + pk*Parent->GridDimension[1]);
-	    SubgridMarker[index] = Parent->SubgridMarker[pindex];
-	  }
-	}
+        pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
+        for (j = GZStart[1]; j <= GZEnd[1]; j++) {
+          pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
+          index = (k * GridDimension[1] + j) * GridDimension[0] + GZStart[0];
+          for (i = GZStart[0]; i <= GZEnd[0]; i++, index++) {
+            pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
+            pindex = pi + Parent->GridDimension[0] * (pj + pk * Parent->GridDimension[1]);
+            SubgridMarker[index] = Parent->SubgridMarker[pindex];
+          }
+        }
       }
 
-    } // ENDFOR dim
-    
-  } // ENDIF same processor
+    }  // ENDFOR dim
 
+  }  // ENDIF same processor
 #ifdef USE_MPI
   // Different processors
   else {
@@ -143,13 +132,13 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
     // the edges
     Eint dim1, dim2;
     for (dim = 0, gzsize = 0; dim < GridRank; dim++) {
-      dim1 = (dim+1) % 3;
-      dim2 = (dim+2) % 3;
+      dim1 = (dim + 1) % 3;
+      dim2 = (dim + 2) % 3;
       gzsize += 2 * GridStartIndex[dim] * GridDimension[dim1] * GridDimension[dim2];
     }
 
     if (CommunicationDirection == COMMUNICATION_RECEIVE)
-      buffer = (std::int32_t*) CommunicationReceiveBuffer[CommunicationReceiveIndex];
+      buffer = (std::int32_t *)CommunicationReceiveBuffer[CommunicationReceiveIndex];
     else
       buffer = new std::int32_t[gzsize];
 
@@ -158,176 +147,164 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
        the last 7 bits of the integer.  In future for simulations with
        more than 16M grids on a level, we should go to a 64-bit
        integer. */
-    
-    if (MyProcessorNumber == Parent->ProcessorNumber) {
 
+    if (MyProcessorNumber == Parent->ProcessorNumber) {
       for (i = 0; i < gzsize; i++)
-	buffer[i] = 0;
+        buffer[i] = 0;
 
       buffer_index = 0;
       for (dim = 0; dim < 3; dim++) {
+        // Left face
+        for (i = 0; i < 3; i++) {
+          GZStart[i] = 0;
+          GZEnd[i] = (i == dim) ? GridStartIndex[i] - 1 : GridDimension[i] - 1;
+        }
 
-	// Left face
-	for (i = 0; i < 3; i++) {
-	  GZStart[i] = 0;
-	  GZEnd[i] = (i == dim) ? GridStartIndex[i]-1 : GridDimension[i]-1;
-	}
+        for (k = GZStart[2]; k <= GZEnd[2]; k++) {
+          pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
+          for (j = GZStart[1]; j <= GZEnd[1]; j++) {
+            pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
+            for (i = GZStart[0]; i <= GZEnd[0]; i++, buffer_index++) {
+              pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
+              pindex = pi + Parent->GridDimension[0] * (pj + pk * Parent->GridDimension[1]);
+              marker = Parent->SubgridMarker[pindex];
+              if (marker != NULL) {
+                buffer[buffer_index] = marker->GetGridID();
 
-	for (k = GZStart[2]; k <= GZEnd[2]; k++) {
-	  pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
-	  for (j = GZStart[1]; j <= GZEnd[1]; j++) {
-	    pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
-	    for (i = GZStart[0]; i <= GZEnd[0]; i++, buffer_index++) {
-	      pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
-	      pindex = pi + 
-		Parent->GridDimension[0] * (pj + pk*Parent->GridDimension[1]);
-	      marker = Parent->SubgridMarker[pindex];
-	      if (marker != NULL) {
-		buffer[buffer_index] = marker->GetGridID();
+                // Determine the level of the grid pointed to by the
+                // subgrid marker
+                MarkerRefinement =
+                    enzo::nint(Parent->SubgridMarker[pindex]->CellWidth[0][0] / CellWidth[0][0]);
+                marker_level = level;
+                while (MarkerRefinement > 1) {
+                  MarkerRefinement /= RefineBy;
+                  marker_level--;
+                }
+                buffer[buffer_index] |= (marker_level << LEVEL_BIT_OFFSET);
+              } else {
+                buffer[buffer_index] = INT_UNDEFINED;
+              }
+            }
+          }
+        }
 
-		// Determine the level of the grid pointed to by the
-		// subgrid marker
-		MarkerRefinement = 
-		  enzo::nint( Parent->SubgridMarker[pindex]->CellWidth[0][0] /
-			CellWidth[0][0] );
-		marker_level = level;
-		while (MarkerRefinement > 1) {
-		  MarkerRefinement /= RefineBy;
-		  marker_level--;
-		}
-		buffer[buffer_index] |= (marker_level << LEVEL_BIT_OFFSET);
-	      } else {
-		buffer[buffer_index] = INT_UNDEFINED;
-	      }
-	    }
-	  }
-	}
+        // Right face
+        for (i = 0; i < 3; i++) {
+          GZStart[i] = (i == dim) ? GridEndIndex[i] + 1 : 0;
+          GZEnd[i] = GridDimension[i] - 1;
+        }
 
-	// Right face
-	for (i = 0; i < 3; i++) {
-	  GZStart[i] = (i == dim) ? GridEndIndex[i]+1 : 0;
-	  GZEnd[i] = GridDimension[i]-1;
-	}
+        for (k = GZStart[2]; k <= GZEnd[2]; k++) {
+          pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
+          for (j = GZStart[1]; j <= GZEnd[1]; j++) {
+            pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
+            for (i = GZStart[0]; i <= GZEnd[0]; i++, buffer_index++) {
+              pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
+              pindex = pi + Parent->GridDimension[0] * (pj + pk * Parent->GridDimension[1]);
+              marker = Parent->SubgridMarker[pindex];
+              if (marker != NULL) {
+                buffer[buffer_index] = marker->GetGridID();
 
-	for (k = GZStart[2]; k <= GZEnd[2]; k++) {
-	  pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
-	  for (j = GZStart[1]; j <= GZEnd[1]; j++) {
-	    pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
-	    for (i = GZStart[0]; i <= GZEnd[0]; i++, buffer_index++) {
-	      pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
-	      pindex = pi + 
-		Parent->GridDimension[0] * (pj + pk*Parent->GridDimension[1]);
-	      marker = Parent->SubgridMarker[pindex];
-	      if (marker != NULL) {
-		buffer[buffer_index] = marker->GetGridID();
+                // Determine the level of the grid pointed to by the
+                // subgrid marker
+                MarkerRefinement = enzo::nint(marker->CellWidth[0][0] / CellWidth[0][0]);
+                marker_level = level;
+                while (MarkerRefinement > 1) {
+                  MarkerRefinement /= RefineBy;
+                  marker_level--;
+                }
+                buffer[buffer_index] |= (marker_level << LEVEL_BIT_OFFSET);
+              } else {
+                buffer[buffer_index] = INT_UNDEFINED;
+              }
+            }
+          }
+        }
 
-		// Determine the level of the grid pointed to by the
-		// subgrid marker
-		MarkerRefinement = 
-		  enzo::nint( marker->CellWidth[0][0] / CellWidth[0][0] );
-		marker_level = level;
-		while (MarkerRefinement > 1) {
-		  MarkerRefinement /= RefineBy;
-		  marker_level--;
-		}
-		buffer[buffer_index] |= (marker_level << LEVEL_BIT_OFFSET);
-	      } else {
-		buffer[buffer_index] = INT_UNDEFINED;
-	      }
-	    }
-	  }
-	}
-
-      } // ENDFOR dim
+      }  // ENDFOR dim
 
       /* Send the buffer */
 
-//      printf("P%" ISYM ": Send %" ISYM " Subgrid markers from grid %" ISYM ":%" ISYM " to %" ISYM ":%" ISYM "\n",
-//	     MyProcessorNumber, gzsize, level-1, Parent->ID, level, ID);
-      CommunicationBufferedSend(buffer, gzsize, MPI_INT, ProcessorNumber,
-				MPI_SENDMARKER_TAG, MPI_COMM_WORLD,
-				BUFFER_IN_PLACE);
+      //      printf("P%" ISYM ": Send %" ISYM " Subgrid markers from grid %" ISYM ":%" ISYM " to %" ISYM ":%" ISYM "\n",
+      //	     MyProcessorNumber, gzsize, level-1, Parent->ID, level, ID);
+      CommunicationBufferedSend(buffer, gzsize, MPI_INT, ProcessorNumber, MPI_SENDMARKER_TAG,
+                                MPI_COMM_WORLD, BUFFER_IN_PLACE);
 
-    } // ENDIF Parent processor
+    }  // ENDIF Parent processor
 
     else if (MyProcessorNumber == ProcessorNumber) {
-
       /* Post the receive call */
 
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-//	printf("P%" ISYM ": Posting receive for %" ISYM " Subgrid markers from "
-//	       "grid %d:%d to %d:%d\n",
-//	       MyProcessorNumber, gzsize, level-1, Parent->ID, level, ID);
-	MPI_Irecv(buffer, gzsize, MPI_INT, Parent->ProcessorNumber,
-		  MPI_SENDMARKER_TAG, MPI_COMM_WORLD,
-		  CommunicationReceiveMPI_Request+CommunicationReceiveIndex);
-	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real*) buffer;
-	CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-	CommunicationReceiveGridTwo[CommunicationReceiveIndex] = Parent;
-	CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = level;
-	CommunicationReceiveCallType[CommunicationReceiveIndex] = 19;
-	CommunicationReceiveIndex++;
-      } // ENDIF post receive
+        //	printf("P%" ISYM ": Posting receive for %" ISYM " Subgrid markers from "
+        //	       "grid %d:%d to %d:%d\n",
+        //	       MyProcessorNumber, gzsize, level-1, Parent->ID, level, ID);
+        MPI_Irecv(buffer, gzsize, MPI_INT, Parent->ProcessorNumber, MPI_SENDMARKER_TAG,
+                  MPI_COMM_WORLD, CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
+        CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *)buffer;
+        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
+        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = Parent;
+        CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = level;
+        CommunicationReceiveCallType[CommunicationReceiveIndex] = 19;
+        CommunicationReceiveIndex++;
+      }  // ENDIF post receive
 
       /* Process the received data */
 
       if (CommunicationDirection == COMMUNICATION_RECEIVE) {
-
-	/* Store the buffer in SubgridMarker, as we can't convert them
+        /* Store the buffer in SubgridMarker, as we can't convert them
 	   to a grid pointer here because we don't have LevelArray[].
 	   Can't pass it without modifying
 	   CommunicationReceiveHandler() everywhere */
 
-//	printf("P%" ISYM ": Processing receive for %" ISYM " Subgrid markers from "
-//	       "grid %d:%d to %d:%d\n",
-//	       MyProcessorNumber, gzsize, level-1, Parent->ID, level, ID);
+        //	printf("P%" ISYM ": Processing receive for %" ISYM " Subgrid markers from "
+        //	       "grid %d:%d to %d:%d\n",
+        //	       MyProcessorNumber, gzsize, level-1, Parent->ID, level, ID);
 
-	buffer_index = 0;
-	for (dim = 0; dim < 3; dim++) {
+        buffer_index = 0;
+        for (dim = 0; dim < 3; dim++) {
+          // Left face
+          for (i = 0; i < 3; i++) {
+            GZStart[i] = 0;
+            GZEnd[i] = (i == dim) ? GridStartIndex[i] - 1 : GridDimension[i] - 1;
+          }
 
-	  // Left face
-	  for (i = 0; i < 3; i++) {
-	    GZStart[i] = 0;
-	    GZEnd[i] = (i == dim) ? GridStartIndex[i]-1 : GridDimension[i]-1;
-	  }
+          for (k = GZStart[2]; k <= GZEnd[2]; k++)
+            for (j = GZStart[1]; j <= GZEnd[1]; j++) {
+              index = GRIDINDEX_NOGHOST(GZStart[0], j, k);
+              for (i = GZStart[0]; i <= GZEnd[0]; i++, index++, buffer_index++)
+                if (buffer[buffer_index] == INT_UNDEFINED)
+                  SubgridMarker[index] = NULL;
+                else
+                  SubgridMarker[index] = (grid *)(long)buffer[buffer_index];
+            }  // ENDFOR j
 
-	  for (k = GZStart[2]; k <= GZEnd[2]; k++)
-	    for (j = GZStart[1]; j <= GZEnd[1]; j++) {
-	      index = GRIDINDEX_NOGHOST(GZStart[0], j, k);
-	      for (i = GZStart[0]; i <= GZEnd[0]; i++, index++, buffer_index++)
-		if (buffer[buffer_index] == INT_UNDEFINED)
-		  SubgridMarker[index] = NULL;
-		else
-		  SubgridMarker[index] = (grid*) (long) buffer[buffer_index];
-	    } // ENDFOR j
+          // Right face
+          for (i = 0; i < 3; i++) {
+            GZStart[i] = (i == dim) ? GridEndIndex[i] + 1 : 0;
+            GZEnd[i] = GridDimension[i] - 1;
+          }
 
-	  // Right face
-	  for (i = 0; i < 3; i++) {
-	    GZStart[i] = (i == dim) ? GridEndIndex[i]+1 : 0;
-	    GZEnd[i] = GridDimension[i]-1;
-	  }
+          for (k = GZStart[2]; k <= GZEnd[2]; k++)
+            for (j = GZStart[1]; j <= GZEnd[1]; j++) {
+              index = GRIDINDEX_NOGHOST(GZStart[0], j, k);
+              for (i = GZStart[0]; i <= GZEnd[0]; i++, index++, buffer_index++)
+                if (buffer[buffer_index] == INT_UNDEFINED)
+                  SubgridMarker[index] = NULL;
+                else
+                  SubgridMarker[index] = (grid *)(long)buffer[buffer_index];
+            }  // ENDFOR j
 
-	  for (k = GZStart[2]; k <= GZEnd[2]; k++)
-	    for (j = GZStart[1]; j <= GZEnd[1]; j++) {
-	      index = GRIDINDEX_NOGHOST(GZStart[0], j, k);
-	      for (i = GZStart[0]; i <= GZEnd[0]; i++, index++, buffer_index++)
-		if (buffer[buffer_index] == INT_UNDEFINED)
-		  SubgridMarker[index] = NULL;
-		else
-		  SubgridMarker[index] = (grid*) (long) buffer[buffer_index];
-	    } // ENDFOR j
+        }  // ENDFOR dim
 
-	} // ENDFOR dim
+        delete[] buffer;
 
-	delete [] buffer;
+      }  // ENDIF receive
 
-      } // ENDIF receive
+    }  // ENDIF ProcessorNumber
 
-    } // ENDIF ProcessorNumber
-
-  } // ENDELSE different processors
+  }  // ENDELSE different processors
 #endif /* USE_MPI */
 
   return SUCCESS;
-  
 }

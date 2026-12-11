@@ -32,8 +32,8 @@ EXTERN MPI_Request PhotonMessageRequest[MAX_PH_RECEIVE_BUFFERS];
 EXTERN std::int32_t PhotonMessageIndex;
 EXTERN std::int32_t PhotonMessageMaxIndex;
 
-EXTERN char KeepTransMessageBuffer[10*MAX_PH_RECEIVE_BUFFERS];
-EXTERN MPI_Request KeepTransMessageRequest[10*MAX_PH_RECEIVE_BUFFERS];
+EXTERN char KeepTransMessageBuffer[10 * MAX_PH_RECEIVE_BUFFERS];
+EXTERN MPI_Request KeepTransMessageRequest[10 * MAX_PH_RECEIVE_BUFFERS];
 EXTERN std::int32_t KeepTransMessageIndex;
 EXTERN std::int32_t KeepTransMessageMaxIndex;
 

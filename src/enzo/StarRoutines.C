@@ -35,13 +35,12 @@
 
 #define LIFETIME_IN_TDYN 12.0
 
-void DeleteStar(Star * &Node);
-Star *PopStar(Star * &Node);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
+void DeleteStar(Star *&Node);
+Star *PopStar(Star *&Node);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
 /*******************************
 
@@ -49,8 +48,7 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 
  *******************************/
 
-Star::Star(void)
-{
+Star::Star(void) {
   Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     pos[dim] = vel[dim] = delta_vel[dim] = accreted_angmom[dim] = 0.0;
@@ -59,15 +57,13 @@ Star::Star(void)
   NextStar = NULL;
   PrevStar = NULL;
   CurrentGrid = NULL;
-  Mass = FinalMass = DeltaMass = BirthTime = LifeTime = 
-    last_accretion_rate = NotEjectedMass = Metallicity = deltaZ = 0.0;
+  Mass = FinalMass = DeltaMass = BirthTime = LifeTime = last_accretion_rate = NotEjectedMass =
+      Metallicity = deltaZ = 0.0;
   FeedbackFlag = Identifier = level = GridID = type = naccretions = 0;
   AddedEmissivity = false;
 }
 
-Star::Star(grid *_grid, Eint _id, Eint _level)
-{
-
+Star::Star(grid *_grid, Eint _id, Eint _level) {
   assert(_id < _grid->NumberOfParticles);
 
   Eint dim;
@@ -104,8 +100,7 @@ Star::Star(grid *_grid, Eint _id, Eint _level)
   this->ConvertAllMassesToSolar();
 }
 
-Star::Star(StarBuffer *buffer, Eint n) 
-{
+Star::Star(StarBuffer *buffer, Eint n) {
   Eint i;
   CurrentGrid = NULL;
   for (i = 0; i < MAX_DIMENSION; i++) {
@@ -145,8 +140,7 @@ Star::Star(StarBuffer *buffer, Eint n)
   PrevStar = NULL;
 }
 
-Star::Star(StarBuffer buffer) 
-{
+Star::Star(StarBuffer buffer) {
   Eint i;
   CurrentGrid = NULL;
   for (i = 0; i < MAX_DIMENSION; i++) {
@@ -188,12 +182,11 @@ Star::Star(StarBuffer buffer)
 /* No need to delete the accretion arrays because the pointers are
    stored in the copies located in the grid class. */
 
-Star::~Star(void)
-{
+Star::~Star(void) {
   if (accretion_rate != NULL)
-    delete [] accretion_rate;
+    delete[] accretion_rate;
   if (accretion_time != NULL)
-    delete [] accretion_time;
+    delete[] accretion_time;
   NextStar = NULL;
   PrevStar = NULL;
   CurrentGrid = NULL;
@@ -205,8 +198,7 @@ Star::~Star(void)
 
  ***************/
 
-void Star::operator=(Star a)
-{
+void Star::operator=(Star a) {
   Eint i, dim;
   //NextStar = a.NextStar;
   CurrentGrid = a.CurrentGrid;
@@ -233,9 +225,9 @@ void Star::operator=(Star a)
   type = a.type;
   AddedEmissivity = a.AddedEmissivity;
   if (accretion_rate != NULL)
-    delete [] accretion_rate;
+    delete[] accretion_rate;
   if (accretion_time != NULL)
-    delete [] accretion_time;
+    delete[] accretion_time;
   if (naccretions > 0) {
     accretion_rate = new Real[naccretions];
     accretion_time = new FLOAT[naccretions];
@@ -250,15 +242,13 @@ void Star::operator=(Star a)
   return;
 }
 
-Star Star::operator+(Star a)
-{
+Star Star::operator+(Star a) {
   Star result = *this;
   result.Merge(a);
   return result;
 }
 
-Star Star::operator+=(Star a)
-{
+Star Star::operator+=(Star a) {
   this->Merge(a);
   return *this;
 }
@@ -269,8 +259,7 @@ Star Star::operator+=(Star a)
 
  **********************/
 
-Star *Star::copy(void)
-{
+Star *Star::copy(void) {
   Eint i, dim;
   Star *a = new Star;
   a->NextStar = NULL;
@@ -312,35 +301,30 @@ Star *Star::copy(void)
   return a;
 }
 
-void Star::ConvertAllMassesToSolar(void)
-{
+void Star::ConvertAllMassesToSolar(void) {
   double dx;
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits, MassConversion;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, CurrentGrid->Time);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, MassConversion;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           CurrentGrid->Time);
   dx = LengthUnits * CurrentGrid->CellWidth[0][0];
-  MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / SolarMass);
+  MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / SolarMass);
   this->Mass *= MassConversion;
   this->FinalMass *= MassConversion;
   return;
 }
 
-void Star::ConvertMassToSolar(void)
-{
+void Star::ConvertMassToSolar(void) {
   double dx;
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits, MassConversion;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, CurrentGrid->Time);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, MassConversion;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           CurrentGrid->Time);
   dx = LengthUnits * CurrentGrid->CellWidth[0][0];
-  MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / SolarMass);
+  MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / SolarMass);
   this->Mass *= MassConversion;
   return;
 }
 
-void Star::Merge(Star a)
-{
+void Star::Merge(Star a) {
   Eint dim;
   double ratio1, ratio2;
   ratio1 = Mass / (Mass + a.Mass);
@@ -358,73 +342,81 @@ void Star::Merge(Star a)
   NotEjectedMass += a.NotEjectedMass;
   return;
 }
-void Star::Merge(Star *a) { this->Merge(*a); };
+void Star::Merge(Star *a) {
+  this->Merge(*a);
+};
 
-bool Star::Mergable(Star a)
-{
+bool Star::Mergable(Star a) {
   // Only merge yet-to-be born stars
   return type == a.type && type < 0;
 }
-bool Star::Mergable(Star *a) { return this->Mergable(*a); }
+bool Star::Mergable(Star *a) {
+  return this->Mergable(*a);
+}
 
-bool Star::MergableMBH(Star a)
-{
-  // Merge MBH particle with another 
+bool Star::MergableMBH(Star a) {
+  // Merge MBH particle with another
   return type == a.type && type == MBH;
 }
-bool Star::MergableMBH(Star *a) { return this->MergableMBH(*a); }
+bool Star::MergableMBH(Star *a) {
+  return this->MergableMBH(*a);
+}
 
-Real Star::Separation2(Star a)
-{
+Real Star::Separation2(Star a) {
   Eint dim;
   Real dr, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dr = pos[dim] - a.pos[dim];
-    result += dr*dr;
+    result += dr * dr;
   }
   return result;
 }
-Real Star::Separation2(Star *a) { return this->Separation2(*a); };
+Real Star::Separation2(Star *a) {
+  return this->Separation2(*a);
+};
 
-Real Star::Separation(Star a)  { return sqrt(this->Separation2(a)); }
-Real Star::Separation(Star *a) { return this->Separation(*a); };
+Real Star::Separation(Star a) {
+  return sqrt(this->Separation2(a));
+}
+Real Star::Separation(Star *a) {
+  return this->Separation(*a);
+};
 
-Real Star::RelativeVelocity2(Star a)
-{
+Real Star::RelativeVelocity2(Star a) {
   Eint dim;
   Real dv, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dv = vel[dim] - a.vel[dim];
-    result += dv*dv;
+    result += dv * dv;
   }
   return result;
 }
-Real Star::RelativeVelocity2(Star *a) { return this->RelativeVelocity2(*a); };
+Real Star::RelativeVelocity2(Star *a) {
+  return this->RelativeVelocity2(*a);
+};
 
-void Star::CopyToGrid()
-{
+void Star::CopyToGrid() {
   Star *cstar;
-  if (CurrentGrid != NULL)   // NULL => On another processor
+  if (CurrentGrid != NULL)  // NULL => On another processor
     for (cstar = CurrentGrid->Stars; cstar; cstar = cstar->NextStar)
       if (Identifier == cstar->Identifier) {
-	//cstar = this->copy();
-	*cstar = *this;
-	break;
-      } // ENDIF match
+        //cstar = this->copy();
+        *cstar = *this;
+        break;
+      }  // ENDIF match
   return;
 }
 
-void Star::UpdatePositionVelocity(void)
-{
+void Star::UpdatePositionVelocity(void) {
   LCAPERF_START("star_UpdatePositionVelocity");
   Eint i, dim;
   Eint _id = -1;
-  if (CurrentGrid != NULL && type >= 0) { // on local processor and active
+  if (CurrentGrid != NULL && type >= 0) {  // on local processor and active
     // Search for particle
     for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
       if (Identifier == CurrentGrid->ParticleNumber[i]) {
-	_id = i;
-	break;
+        _id = i;
+        break;
       }
     assert(_id >= 0);
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -436,8 +428,7 @@ void Star::UpdatePositionVelocity(void)
   return;
 }
 
-void Star::CopyFromParticle(grid *_grid, Eint _id, Eint _level)
-{
+void Star::CopyFromParticle(grid *_grid, Eint _id, Eint _level) {
   Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = _grid->ParticlePosition[dim][_id];
@@ -449,68 +440,70 @@ void Star::CopyFromParticle(grid *_grid, Eint _id, Eint _level)
   BirthTime = _grid->ParticleAttribute[0][_id];
   LifeTime = _grid->ParticleAttribute[1][_id];
   Metallicity = _grid->ParticleAttribute[2][_id];
-  // below is removed because we want to keep Star->Mass as double 
+  // below is removed because we want to keep Star->Mass as double
   // during the run - Ji-hoon Kim, Dec.2009
   //
   // If considering RT from original star_makers, then get the mass
   // because it decreases through ejecta in star_feedback() - John
   // Wise, Jan. 2014
   if (type == PARTICLE_TYPE_STAR) {
-    Mass = (double)(_grid->ParticleMass[_id]); 
+    Mass = (double)(_grid->ParticleMass[_id]);
     this->ConvertMassToSolar();
   }
   return;
 }
 
-void Star::DeleteCopyInGrid(void)
-{
+void Star::DeleteCopyInGrid(void) {
   Star *cstar, *MoveStar;
-  if (CurrentGrid != NULL) {   // NULL => On another processor
+  if (CurrentGrid != NULL) {  // NULL => On another processor
     cstar = CurrentGrid->Stars;
     CurrentGrid->Stars = NULL;
     while (cstar) {
       MoveStar = PopStar(cstar);
       if (Identifier == MoveStar->Identifier)
-	delete MoveStar;
+        delete MoveStar;
       else
-	InsertStarAfter(CurrentGrid->Stars, MoveStar);
-    } // ENDWHILE stars
-  } // ENDIF grid != NULL
+        InsertStarAfter(CurrentGrid->Stars, MoveStar);
+    }  // ENDWHILE stars
+  }  // ENDIF grid != NULL
   return;
 }
 
-void Star::PrintInfo(void)
-{
-  enzo::print("[P{}] Star {}: pos = {:f} {:f} {:f}, vel = {:f} {:f} {:f}\n", MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
+void Star::PrintInfo(void) {
+  enzo::print("[P{}] Star {}: pos = {:f} {:f} {:f}, vel = {:f} {:f} {:f}\n", MyProcessorNumber,
+              Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
   enzo::print("\t delta_vel = {:f} {:f} {:f}\n", delta_vel[0], delta_vel[1], delta_vel[2]);
   enzo::print("\t naccr = {}", naccretions);
   if (naccretions > 0)
-    enzo::print(", accr_rate[0] = {:g}, accr_time[0] = {}\n", accretion_rate[0], enzo::full_prec(accretion_time[0]));
+    enzo::print(", accr_rate[0] = {:g}, accr_time[0] = {}\n", accretion_rate[0],
+                enzo::full_prec(accretion_time[0]));
   else
     enzo::print("\n");
   enzo::print("\t birthtime = {:f}, lifetime = {:f}\n", BirthTime, LifeTime);
   enzo::print("\t Z = {:g}, deltaZ = {:g}\n", Metallicity, deltaZ);
-  enzo::print("\t mass = {:g}, dmass = {:g}, fmass = {:g}, type = {}, grid {}, lvl {}\n", Mass, DeltaMass, FinalMass, type, GridID, level);
+  enzo::print("\t mass = {:g}, dmass = {:g}, fmass = {:g}, type = {}, grid {}, lvl {}\n", Mass,
+              DeltaMass, FinalMass, type, GridID, level);
   enzo::print("\t FeedbackFlag = {}\n", FeedbackFlag);
-  enzo::print("\t accreted_angmom = {:f} {:f} {:f}\n", accreted_angmom[0], accreted_angmom[1], accreted_angmom[2]);
-  enzo::print("\t this = {:p}, PrevStar = {:p}, NextStar = {:p}\n", static_cast<const void*>(this), static_cast<const void*>(PrevStar), static_cast<const void*>(NextStar));
+  enzo::print("\t accreted_angmom = {:f} {:f} {:f}\n", accreted_angmom[0], accreted_angmom[1],
+              accreted_angmom[2]);
+  enzo::print("\t this = {:p}, PrevStar = {:p}, NextStar = {:p}\n", static_cast<const void *>(this),
+              static_cast<const void *>(PrevStar), static_cast<const void *>(NextStar));
   return;
 }
 
 #ifdef TRANSFER
-RadiationSourceEntry* Star::RadiationSourceInitialize(void)
-{
+RadiationSourceEntry *Star::RadiationSourceInitialize(void) {
   RadiationSourceEntry *source = new RadiationSourceEntry;
   source->PreviousSource = GlobalRadiationSources;
-  source->NextSource     = GlobalRadiationSources->NextSource;
-  source->SuperSource    = NULL;  // Define this later (below)
-  source->GridID         = GridID;
-  source->GridLevel      = level;
-  source->Type           = type;
-  source->LifeTime       = LifeTime;
-  source->CreationTime   = BirthTime;
+  source->NextSource = GlobalRadiationSources->NextSource;
+  source->SuperSource = NULL;  // Define this later (below)
+  source->GridID = GridID;
+  source->GridLevel = level;
+  source->Type = type;
+  source->LifeTime = LifeTime;
+  source->CreationTime = BirthTime;
   source->AddedEmissivity = false;
-  source->Position       = new FLOAT[3];
+  source->Position = new FLOAT[3];
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
     if (pos[dim] < DomainLeftEdge[dim])
       source->Position[dim] = pos[dim] + DomainRightEdge[dim] - DomainLeftEdge[dim];
@@ -527,8 +520,7 @@ RadiationSourceEntry* Star::RadiationSourceInitialize(void)
      CONVERSION ROUTINES FROM/TO ARRAY BUFFERS
 **************************************************/
 
-void Star::StarListToBuffer(StarBuffer *&result, Eint n)
-{
+void Star::StarListToBuffer(StarBuffer *&result, Eint n) {
   Eint i, count = 0;
   Star *tmp = this;
   while (tmp != NULL) {
@@ -554,8 +546,8 @@ void Star::StarListToBuffer(StarBuffer *&result, Eint n)
     result[count].LifeTime = tmp->LifeTime;
     result[count].Metallicity = tmp->Metallicity;
     result[count].deltaZ = tmp->deltaZ;
-    result[count].last_accretion_rate = tmp->last_accretion_rate;    
-    result[count].NotEjectedMass = tmp->NotEjectedMass;    
+    result[count].last_accretion_rate = tmp->last_accretion_rate;
+    result[count].NotEjectedMass = tmp->NotEjectedMass;
     result[count].FeedbackFlag = tmp->FeedbackFlag;
     result[count].Identifier = tmp->Identifier;
     result[count].level = tmp->level;
@@ -568,8 +560,7 @@ void Star::StarListToBuffer(StarBuffer *&result, Eint n)
   return;
 }
 
-void Star::StarToBuffer(StarBuffer *result)
-{
+void Star::StarToBuffer(StarBuffer *result) {
   Eint i;
   Star *tmp = this;
   for (i = 0; i < MAX_DIMENSION; i++) {
@@ -594,8 +585,8 @@ void Star::StarToBuffer(StarBuffer *result)
   result->LifeTime = tmp->LifeTime;
   result->Metallicity = tmp->Metallicity;
   result->deltaZ = tmp->deltaZ;
-  result->last_accretion_rate = tmp->last_accretion_rate;    
-  result->NotEjectedMass = tmp->NotEjectedMass;    
+  result->last_accretion_rate = tmp->last_accretion_rate;
+  result->NotEjectedMass = tmp->NotEjectedMass;
   result->FeedbackFlag = tmp->FeedbackFlag;
   result->Identifier = tmp->Identifier;
   result->level = tmp->level;
@@ -604,4 +595,3 @@ void Star::StarToBuffer(StarBuffer *result)
   result->AddedEmissivity = tmp->AddedEmissivity;
   return;
 }
-

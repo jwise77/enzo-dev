@@ -14,7 +14,7 @@
 ************************************************************************/
 
 #ifdef TRANSFER
- 
+
 #include <string.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -22,47 +22,40 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
- 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, 
-				       Real aUnits, Real DensityUnits, Real TimeUnits);
- 
-Eint InitializeRadiativeTransferSpectrumTable(FLOAT Time)
-{
- 
+Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, Real aUnits,
+                                        Real DensityUnits, Real TimeUnits);
+
+Eint InitializeRadiativeTransferSpectrumTable(FLOAT Time) {
   FLOAT a = 1, dadt;
- 
+
   /* If using cosmology, compute the expansion factor and get units. */
- 
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
-    VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
- 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
+
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+       aUnits = 1;
+
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
   if (ComovingCoordinates) {
- 
-    if (CosmologyComputeExpansionFactor(Time, &a, &dadt)
-	== FAIL) {
+    if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
       ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
     }
- 
-    aUnits = 1.0/(1.0 + InitialRedshift);
- 
+
+    aUnits = 1.0 / (1.0 + InitialRedshift);
   }
 
   /* Read spectrum table */
 
   if (RadiativeTransferTraceSpectrum == TRUE) {
-    if (ReadRadiativeTransferSpectrumTable(TemperatureUnits, LengthUnits, aUnits, 
-					   DensityUnits, TimeUnits) == FAIL) {
+    if (ReadRadiativeTransferSpectrumTable(TemperatureUnits, LengthUnits, aUnits, DensityUnits,
+                                           TimeUnits) == FAIL) {
       ENZO_FAIL("Error in ReadRadiativeTransferSpectrumTable.\n");
-
     }
   }
 

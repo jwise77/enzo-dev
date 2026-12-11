@@ -34,18 +34,15 @@
 
 /* function prototypes */
 
-Eint grid::FlagRefinedCells(grid *Subgrid)
-{
-
+Eint grid::FlagRefinedCells(grid *Subgrid) {
   /* Return if this grid is not on this processor,
    or if there is no subgrid. */
 
-  if (MyProcessorNumber != ProcessorNumber 
-      || Subgrid == NULL )
+  if (MyProcessorNumber != ProcessorNumber || Subgrid == NULL)
     return SUCCESS;
 
   /* declarations */
-    
+
   Eint i, j, k, dim, index;
   Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
 
@@ -58,32 +55,29 @@ Eint grid::FlagRefinedCells(grid *Subgrid)
      within this grid (and check to make sure subgrid is within this grid). */
 
   for (dim = 0; dim < GridRank; dim++) {
-
     if (Subgrid->GridRightEdge[dim] <= GridLeftEdge[dim] ||
-	Subgrid->GridLeftEdge[dim]  >= GridRightEdge[dim])
+        Subgrid->GridLeftEdge[dim] >= GridRightEdge[dim])
       return SUCCESS;
 
-    SubgridStart[dim] = enzo::nint(
-        (Subgrid->GridLeftEdge[dim] - GridLeftEdge[dim])/CellWidth[dim][0]
-			       ) + GridStartIndex[dim];
-    SubgridEnd[dim] = enzo::nint(
-	(Subgrid->GridRightEdge[dim] - GridLeftEdge[dim])/CellWidth[dim][0]
-			       ) + GridStartIndex[dim] - 1;
+    SubgridStart[dim] =
+        enzo::nint((Subgrid->GridLeftEdge[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]) +
+        GridStartIndex[dim];
+    SubgridEnd[dim] =
+        enzo::nint((Subgrid->GridRightEdge[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]) +
+        GridStartIndex[dim] - 1;
 
     SubgridStart[dim] = enzo::max(SubgridStart[dim], GridStartIndex[dim]);
-    SubgridEnd[dim]   = enzo::min(SubgridEnd[dim], GridEndIndex[dim]);
-
+    SubgridEnd[dim] = enzo::min(SubgridEnd[dim], GridEndIndex[dim]);
   }
 
   /* Now that there is overlap, set the flagging field to true. */
-  
+
   for (k = SubgridStart[2]; k <= SubgridEnd[2]; k++)
     for (j = SubgridStart[1]; j <= SubgridEnd[1]; j++) {
-      index = (k*GridDimension[1] + j)*GridDimension[0];
+      index = (k * GridDimension[1] + j) * GridDimension[0];
       for (i = SubgridStart[0]; i <= SubgridEnd[0]; i++)
-	FlaggingField[index + i] = 1;
+        FlaggingField[index + i] = 1;
     }
 
   return SUCCESS;
-  
 }

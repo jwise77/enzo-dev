@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 //
 //  Grid destructor
 //
@@ -26,55 +26,57 @@
 #ifdef TRANSFER
 #include "PhotonPackage.h"
 #endif
- 
+
 /* function prototypes */
- 
+
 void DeleteFluxes(fluxes *Fluxes);
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
-void DeleteStarList(Star * &Node);
+void DeleteStarList(Star *&Node);
 #ifdef TRANSFER
-PhotonPackageEntry*  DeletePhotonPackage(PhotonPackageEntry *PP);
+PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
 #endif /* TRANSFER */
- 
-grid::~grid()
-{
- 
-  Eint i,j;
- 
+
+grid::~grid() {
+  Eint i, j;
+
   /* Error check. */
- 
+
 #ifdef UNUSED
   if (NumberOfParticles > 0) {
     enzo::print(stderr, "warning: destroying live particles ({}).\n", NumberOfParticles);
-  /* exit(EXIT_FAILURE); */
+    /* exit(EXIT_FAILURE); */
   }
 #endif /* UNUSED */
- 
+
   for (i = 0; i < MAX_DIMENSION; i++) {
-    delete [] CellLeftEdge[i];
-    delete [] CellWidth[i];
-    delete [] ParticlePosition[i];
-    delete [] ParticleVelocity[i];
-    delete [] ParticleAcceleration[i];
-    delete [] AccelerationField[i];
-    delete [] RandomForcingField[i];
-    if (PhaseFctMultEven[i] != NULL) delete[] PhaseFctMultEven[i];
-    if (PhaseFctMultOdd[i] != NULL) delete[] PhaseFctMultOdd[i];
+    delete[] CellLeftEdge[i];
+    delete[] CellWidth[i];
+    delete[] ParticlePosition[i];
+    delete[] ParticleVelocity[i];
+    delete[] ParticleAcceleration[i];
+    delete[] AccelerationField[i];
+    delete[] RandomForcingField[i];
+    if (PhaseFctMultEven[i] != NULL)
+      delete[] PhaseFctMultEven[i];
+    if (PhaseFctMultOdd[i] != NULL)
+      delete[] PhaseFctMultOdd[i];
   }
- 
-  if (PhaseFctInitEven != NULL) delete[] PhaseFctInitEven;
-  if (PhaseFctInitOdd != NULL) delete[] PhaseFctInitOdd;
+
+  if (PhaseFctInitEven != NULL)
+    delete[] PhaseFctInitEven;
+  if (PhaseFctInitOdd != NULL)
+    delete[] PhaseFctInitOdd;
 
   if (UseSGSModel == 1) {
     for (i = 0; i < MAX_DIMENSION; i++) {
       for (j = 0; j < MAX_DIMENSION; j++) {
         if (JacVel[i][j] != NULL) {
-          delete [] JacVel[i][j];
+          delete[] JacVel[i][j];
           JacVel[i][j] = NULL;
         }
 
         if (JacB[i][j] != NULL) {
-          delete [] JacB[i][j];
+          delete[] JacB[i][j];
           JacB[i][j] = NULL;
         }
       }
@@ -82,60 +84,59 @@ grid::~grid()
 
     for (i = 0; i < 7; i++) {
       if (FilteredFields[i] != NULL)
-        delete [] FilteredFields[i];
+        delete[] FilteredFields[i];
       FilteredFields[i] = NULL;
     }
 
     for (i = 0; i < 6; i++) {
       if (FltrhoUU[i] != NULL)
-        delete [] FltrhoUU[i];
+        delete[] FltrhoUU[i];
       FltrhoUU[i] = NULL;
-      
+
       if (FltBB[i] != NULL)
-        delete [] FltBB[i];
+        delete[] FltBB[i];
       FltBB[i] = NULL;
     }
-  
+
     for (i = 0; i < 3; i++) {
       if (FltUB[i] != NULL)
-        delete [] FltUB[i];
+        delete[] FltUB[i];
       FltUB[i] = NULL;
     }
   }
 
   delete ParticleAcceleration[MAX_DIMENSION];
- 
+
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-    delete [] BaryonField[i];
-    delete [] OldBaryonField[i];
-    delete [] InterpolatedField[i];
+    delete[] BaryonField[i];
+    delete[] OldBaryonField[i];
+    delete[] InterpolatedField[i];
   }
 
 #ifdef SAB
   for (i = 0; i < MAX_DIMENSION; i++) {
-    if(OldAccelerationField[i] != NULL ){
-      delete [] OldAccelerationField[i];
+    if (OldAccelerationField[i] != NULL) {
+      delete[] OldAccelerationField[i];
       OldAccelerationField[i] = NULL;
     }
   }
 #endif
- 
+
   DeleteFluxes(BoundaryFluxes);
   delete BoundaryFluxes;
- 
-  delete [] ParticleMass;
-  delete [] ParticleNumber;
-  delete [] ParticleType;
-  delete [] PotentialField;
-  delete [] GravitatingMassField;
-  delete [] GravitatingMassFieldParticles;
-  delete [] FlaggingField;
-  delete [] MassFlaggingField;
-  delete [] ParticleMassFlaggingField;
- 
-  for (i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++)
-    delete [] ParticleAttribute[i];
 
+  delete[] ParticleMass;
+  delete[] ParticleNumber;
+  delete[] ParticleType;
+  delete[] PotentialField;
+  delete[] GravitatingMassField;
+  delete[] GravitatingMassFieldParticles;
+  delete[] FlaggingField;
+  delete[] MassFlaggingField;
+  delete[] ParticleMassFlaggingField;
+
+  for (i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++)
+    delete[] ParticleAttribute[i];
 
   DeleteStarList(Stars);
 
@@ -145,43 +146,38 @@ grid::~grid()
     delete FinishedPhotonPackages;
   if (PausedPhotonPackages != NULL)
     delete PausedPhotonPackages;
-  delete [] SubgridMarker;
+  delete[] SubgridMarker;
 #endif
 
-/* 
+  /* 
   if (debug && GridRank > 0) {
     printf("grid->destructor: deleting grid with dims = ");
     WriteListOfInts(stdout, GridRank, GridDimension);
   }
 */
 
-  //MHD stuff 
- 
-  if( UseMHDCT ){
-    for(i=0;i<3;i++){
+  //MHD stuff
 
-      if(MagneticField[i] != NULL ){
-	delete MagneticField[i];
-	MagneticField[i] = NULL;
+  if (UseMHDCT) {
+    for (i = 0; i < 3; i++) {
+      if (MagneticField[i] != NULL) {
+        delete MagneticField[i];
+        MagneticField[i] = NULL;
       }
-      if(OldMagneticField[i] != NULL ){
-	delete OldMagneticField[i];
-	OldMagneticField[i] = NULL;
-      }
-
-
-      if(ElectricField[i] != NULL){
-	delete ElectricField[i];
-	ElectricField[i] = NULL;
+      if (OldMagneticField[i] != NULL) {
+        delete OldMagneticField[i];
+        OldMagneticField[i] = NULL;
       }
 
-      if(AvgElectricField[i] != NULL){
-	delete AvgElectricField[i];
-	AvgElectricField[i] = NULL;
+      if (ElectricField[i] != NULL) {
+        delete ElectricField[i];
+        ElectricField[i] = NULL;
       }
 
+      if (AvgElectricField[i] != NULL) {
+        delete AvgElectricField[i];
+        AvgElectricField[i] = NULL;
+      }
     }
-
   }
-
 }

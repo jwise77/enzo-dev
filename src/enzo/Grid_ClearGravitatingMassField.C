@@ -11,7 +11,7 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -21,44 +21,40 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* function prototypes */
- 
- 
-Eint grid::ClearGravitatingMassField()
-{
- 
+
+Eint grid::ClearGravitatingMassField() {
   /* Return is this is not the right processor. */
- 
+
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
- 
+
   /* Error check. */
- 
+
   if (GravitatingMassFieldCellSize == FLOAT_UNDEFINED) {
     ENZO_FAIL("GravitatingMassField uninitialized.\n");
   }
- 
+
   /* compute size of the gravitating mass field */
- 
+
   Eint i, dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GravitatingMassFieldDimension[dim];
- 
+
   /* allocate and clear the field */
- 
+
   //  if (GravitatingMassField != NULL)
   //    fprintf(stderr, "ClearGravitatingMassField: Warning! Field not NULL.\n");
- 
+
   if (GravitatingMassField == NULL)
     GravitatingMassField = new Real[size];
   if (GravitatingMassField == NULL) {
     ENZO_FAIL("malloc error (out of memory?)\n");
-
   }
- 
+
   for (i = 0; i < size; i++)
     GravitatingMassField[i] = 0.0;
- 
+
   return SUCCESS;
 }

@@ -9,7 +9,7 @@
 /  PURPOSE: DO NOT USE if GRIDS:Processors != 1:1
 /
 ************************************************************************/
- 
+
 #include <string.h>
 #include <stdio.h>
 
@@ -23,23 +23,18 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
- 
- 
- 
- 
-Eint WriteTaskMap(FILE *fptr, HierarchyEntry *Grid,
-		 char* base_name, Eint &GridID, FLOAT WriteTime)
-{
- 
+
+Eint WriteTaskMap(FILE *fptr, HierarchyEntry *Grid, char *base_name, Eint &GridID,
+                  FLOAT WriteTime) {
   Eint NextGridThisLevelID, NextGridNextLevelID;
- 
- 
+
   if (Grid->GridData->WriteTaskMap(fptr, base_name, GridID) == FAIL) {
     ENZO_FAIL("Error in grid->WriteTaskMap.\n");
   }
 
   NextGridThisLevelID = GridID + 1;
-  if (Grid->NextGridThisLevel == NULL) NextGridThisLevelID = 0;
+  if (Grid->NextGridThisLevel == NULL)
+    NextGridThisLevelID = 0;
 
   if (NextGridThisLevelID != 0) {
     GridID++;
@@ -47,17 +42,17 @@ Eint WriteTaskMap(FILE *fptr, HierarchyEntry *Grid,
       ENZO_FAIL("Error in WriteTaskMap(1).\n");
     }
   }
- 
+
   NextGridNextLevelID = GridID + 1;
-  if (Grid->NextGridNextLevel == NULL) NextGridNextLevelID = 0;
- 
+  if (Grid->NextGridNextLevel == NULL)
+    NextGridNextLevelID = 0;
+
   if (NextGridNextLevelID != 0) {
     GridID++;
     if (WriteTaskMap(fptr, Grid->NextGridNextLevel, base_name, GridID, WriteTime) == FAIL) {
       ENZO_FAIL("Error in WriteTaskMap (1).\n");
-
     }
   }
- 
+
   return SUCCESS;
 }

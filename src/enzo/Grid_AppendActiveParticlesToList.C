@@ -26,18 +26,17 @@
 
 #include "ActiveParticle.h"
 
-Eint grid::AppendActiveParticlesToList(
-    ActiveParticleList<ActiveParticleType>& APArray, Eint search_id) {
-  
+Eint grid::AppendActiveParticlesToList(ActiveParticleList<ActiveParticleType> &APArray,
+                                       Eint search_id) {
   // Return if this does not concern us
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   Eint PNum;
 
-  for (PNum = 0; PNum < NumberOfActiveParticles; PNum++) 
-    if (search_id == ActiveParticles[PNum]->ReturnType()) 
+  for (PNum = 0; PNum < NumberOfActiveParticles; PNum++)
+    if (search_id == ActiveParticles[PNum]->ReturnType())
       APArray.copy_and_insert(*ActiveParticles[PNum]);
-      
+
   return SUCCESS;
-} 
+}

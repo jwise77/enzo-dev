@@ -20,21 +20,23 @@
 ************************************************************************/
 #include "NullProblem.h"
 
-
 // Constructor
-NullProblem::NullProblem() { }
+NullProblem::NullProblem() {}
 
 // Destructor
-NullProblem::~NullProblem() { }
+NullProblem::~NullProblem() {}
 
 // Problem Initializer
-Eint NullProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) { 
-  return SUCCESS; }
-  
+Eint NullProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
+  return SUCCESS;
+}
+
 // Problem setup/solver
-Eint NullProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) { 
-  return SUCCESS; }
+Eint NullProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
+  return SUCCESS;
+}
 
 // Write module parameters to file
-Eint NullProblem::WriteParameters(FILE *fptr) { 
-  return SUCCESS; }
+Eint NullProblem::WriteParameters(FILE *fptr) {
+  return SUCCESS;
+}

@@ -23,8 +23,6 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-
-void grid::SortActiveParticlesByNumber()
-{
+void grid::SortActiveParticlesByNumber() {
   ActiveParticles.sort_number(0, NumberOfActiveParticles);
 }

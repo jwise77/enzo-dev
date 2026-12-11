@@ -20,7 +20,7 @@
 /           touched us.
 /
 ************************************************************************/
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -34,28 +34,23 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
- 
- 
-Eint DeleteSUBlingList( Eint NumberOfGrids,
-		      LevelHierarchyEntry **SUBlingList)
-{
 
-  if( FluxCorrection == 0 )
+Eint DeleteSUBlingList(Eint NumberOfGrids, LevelHierarchyEntry **SUBlingList) {
+  if (FluxCorrection == 0)
     return SUCCESS;
   LevelHierarchyEntry *LastEntry, *NextEntry;
- 
+
   /* Add all the SUBgrids to the list */
-  for (Eint grid = 0; grid < NumberOfGrids; grid++){
+  for (Eint grid = 0; grid < NumberOfGrids; grid++) {
     LastEntry = SUBlingList[grid];
-    while( LastEntry ){
+    while (LastEntry) {
       NextEntry = LastEntry->NextGridThisLevel;
       delete LastEntry;
       LastEntry = NextEntry;
     }
   }
- 
-  delete [] SUBlingList;
- 
+
+  delete[] SUBlingList;
+
   return SUCCESS;
- 
 }

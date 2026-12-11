@@ -27,23 +27,20 @@
 #include "PhotonPackage.h"
 
 Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s,
-				 PhotonPackageEntry* &PP, grid* &MoveToGrid,
-				 const Real *DomainWidth, Eint &DeleteMe)
-{
-
+                                  PhotonPackageEntry *&PP, grid *&MoveToGrid,
+                                  const Real *DomainWidth, Eint &DeleteMe) {
   Eint dim;
   bool InsideDomain;
 
   /* Only check for root-level grids. Done outside the routine now. */
 
-//  if (GravityBoundaryType == SubGridIsolated)
-//    return TRUE;
+  //  if (GravityBoundaryType == SubGridIsolated)
+  //    return TRUE;
 
   /* Check if the photon is inside the domain */
 
   for (dim = 0, InsideDomain = true; dim < MAX_DIMENSION; dim++)
-    InsideDomain &= (r[dim] >= DomainLeftEdge[dim] && 
-		     r[dim] <= DomainRightEdge[dim]);
+    InsideDomain &= (r[dim] >= DomainLeftEdge[dim] && r[dim] <= DomainRightEdge[dim]);
 
   /* Return if inside the domain */
 
@@ -51,7 +48,7 @@ Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s,
     return TRUE;
 
   /* If no periodic boundaries, delete */
-  
+
   if (!RadiativeTransferPeriodicBoundary) {
     PP->Photons = -1;
     MoveToGrid = NULL;
@@ -81,5 +78,4 @@ Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s,
   MoveToGrid = SubgridMarker[cindex];
 
   return TRUE;
-
 }

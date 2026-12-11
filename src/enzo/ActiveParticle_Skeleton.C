@@ -7,7 +7,6 @@
 #include "ActiveParticle_Skeleton.h"
 #include "phys_constants.h"
 
-
 /*
  * A 'friend' class can can be used to access private and protected member
  * variables of an object.  Here, we declare SkeletonGrid, which is a trivial
@@ -30,35 +29,32 @@ Real ActiveParticleType_Skeleton::OverdensityThreshold = FLOAT_UNDEFINED;
 Real ActiveParticleType_Skeleton::MassEfficiency = FLOAT_UNDEFINED;
 
 Eint ActiveParticleType_Skeleton::InitializeParticleType() {
-
   // This is here for compatibility with old-style ascii parameter files, where
   // these parameters exist as global variables that are assigned in
   // ReadParameterFile using sscanf.
   OverdensityThreshold = StarMakerOverDensityThreshold;
   MassEfficiency = StarMakerMassEfficiency;
 
-
   AttributeVector &ah = ActiveParticleType_Skeleton::AttributeHandlers;
 
   // This sets up the particle attributes that are defined on the base
   // ActiveParticleType class.  This includes thing like mass, position,
   // velocity, unique ID, etc.
-  ActiveParticleType::SetupBaseParticleAttributes(
-      ActiveParticleType_Skeleton::AttributeHandlers);
+  ActiveParticleType::SetupBaseParticleAttributes(ActiveParticleType_Skeleton::AttributeHandlers);
 
   // Register instance member variables here.  Warning: if you do not do this,
   // this data will not be saved to disk or communicated over MPI.
-  ah.push_back(new Handler<ActiveParticleType_Skeleton, Real,
-      &ActiveParticleType_Skeleton::AccretionRate>("AccretionRate"));
+  ah.push_back(
+      new Handler<ActiveParticleType_Skeleton, Real, &ActiveParticleType_Skeleton::AccretionRate>(
+          "AccretionRate"));
 
   return SUCCESS;
 }
 
-Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data)
-{
+Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
+                                                    ActiveParticleFormationData &data) {
   // Create a 'friend' grid alias that we can use to access private grid data.
-  SkeletonGrid *thisGrid =
-    static_cast<SkeletonGrid *>(thisgrid_orig);
+  SkeletonGrid *thisGrid = static_cast<SkeletonGrid *>(thisgrid_orig);
 
   Eint i, j, k, index, offset_y, offset_z;
 
@@ -67,12 +63,10 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActiveP
   Real *vely = thisGrid->BaryonField[data.Vel2Num];
   Real *velz = thisGrid->BaryonField[data.Vel3Num];
 
-
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
 
-  Eint GridDimension[3] = {thisGrid->GridDimension[0],
-                          thisGrid->GridDimension[1],
-                          thisGrid->GridDimension[2]};
+  Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
+                           thisGrid->GridDimension[2]};
 
   // Pre-calculate serialized offsets for the 3D data field.  Used for
   // the divergence.
@@ -82,18 +76,13 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActiveP
   Real StarFraction = 0.1;
   Real DynamicalTime = -1;
 
-  for (k = thisGrid->GridStartIndex[2]; k <= thisGrid->GridEndIndex[2]; k++)
-  {
-    for (j = thisGrid->GridStartIndex[1]; j <= thisGrid->GridEndIndex[1]; j++)
-    {
+  for (k = thisGrid->GridStartIndex[2]; k <= thisGrid->GridEndIndex[2]; k++) {
+    for (j = thisGrid->GridStartIndex[1]; j <= thisGrid->GridEndIndex[1]; j++) {
       index = GRIDINDEX_NOGHOST(thisGrid->GridStartIndex[0], j, k);
-      for (i = thisGrid->GridStartIndex[0]; i <= thisGrid->GridEndIndex[0]; i++, index++)
-      {
-
+      for (i = thisGrid->GridStartIndex[0]; i <= thisGrid->GridEndIndex[0]; i++, index++) {
         // Physics goes here.
 
-        if (true)
-        {
+        if (true) {
           ActiveParticleType_Skeleton *np = new ActiveParticleType_Skeleton();
           data.NumberOfNewParticles++;
           data.NewParticles.insert(*np);
@@ -102,39 +91,33 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActiveP
           np->GridID = data.GridID;
           np->CurrentGrid = thisgrid_orig;
 
-          np->Mass = StarFraction*density[index];
+          np->Mass = StarFraction * density[index];
           np->type = np->GetEnabledParticleID();
           np->BirthTime = thisGrid->ReturnTime();
           np->DynamicalTime = DynamicalTime;
 
-          np->pos[0] = thisGrid->CellLeftEdge[0][i] + 0.5*thisGrid->CellWidth[0][i];
-          np->pos[1] = thisGrid->CellLeftEdge[1][j] + 0.5*thisGrid->CellWidth[1][j];
-          np->pos[2] = thisGrid->CellLeftEdge[2][k] + 0.5*thisGrid->CellWidth[2][k];
+          np->pos[0] = thisGrid->CellLeftEdge[0][i] + 0.5 * thisGrid->CellWidth[0][i];
+          np->pos[1] = thisGrid->CellLeftEdge[1][j] + 0.5 * thisGrid->CellWidth[1][j];
+          np->pos[2] = thisGrid->CellLeftEdge[2][k] + 0.5 * thisGrid->CellWidth[2][k];
 
-          if (HydroMethod != Zeus_Hydro)
-          {
+          if (HydroMethod != Zeus_Hydro) {
             np->vel[0] = velx[index];
             np->vel[1] = vely[index];
             np->vel[2] = velz[index];
-          }
-          else
-          {
-            np->vel[0] = 0.5*(velx[index]+velx[index+1]);
-            np->vel[1] = 0.5*(vely[index]+vely[index+offset_y]);
-            np->vel[2] = 0.5*(velz[index]+velz[index+offset_z]);
+          } else {
+            np->vel[0] = 0.5 * (velx[index] + velx[index + 1]);
+            np->vel[1] = 0.5 * (vely[index] + vely[index + offset_y]);
+            np->vel[2] = 0.5 * (velz[index] + velz[index + offset_z]);
           }
 
-          if (HasMetalField)
-          {
+          if (HasMetalField) {
             np->Metallicity = data.TotalMetals[index];
-          }
-          else
-          {
+          } else {
             np->Metallicity = 0.0;
           }
 
           // Remove mass from grid
-          density[index] = (1.0 - StarFraction)*density[index];
+          density[index] = (1.0 - StarFraction) * density[index];
         }
       }
     }
@@ -146,12 +129,9 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig, ActiveP
   return SUCCESS;
 }
 
-Eint ActiveParticleType_Skeleton::EvaluateFeedback
-(grid *thisGrid_orig, ActiveParticleFormationData &data)
-{
-  SkeletonGrid *thisGrid =
-    static_cast<SkeletonGrid *>(thisGrid_orig);
-
+Eint ActiveParticleType_Skeleton::EvaluateFeedback(grid *thisGrid_orig,
+                                                   ActiveParticleFormationData &data) {
+  SkeletonGrid *thisGrid = static_cast<SkeletonGrid *>(thisGrid_orig);
 
   FLOAT xpos, ypos, zpos;
 
@@ -163,44 +143,38 @@ Eint ActiveParticleType_Skeleton::EvaluateFeedback
   Eint GridXSize = thisGrid->GridDimension[0];
   Eint GridYSize = thisGrid->GridDimension[1];
   Eint GridZSize = thisGrid->GridDimension[2];
-  Eint n,i,j,k;
+  Eint n, i, j, k;
 
-  for (n=0; n < npart; n++)
-  {
-
+  for (n = 0; n < npart; n++) {
     ActiveParticleType_Skeleton *particle =
-      static_cast<ActiveParticleType_Skeleton*>(thisGrid->ActiveParticles[n]);
+        static_cast<ActiveParticleType_Skeleton *>(thisGrid->ActiveParticles[n]);
 
     xpos = particle->pos[0];
     ypos = particle->pos[1];
     zpos = particle->pos[2];
 
-
-
-    i = Eint((xpos - xstart)/thisGrid->CellWidth[0][0]);
-    j = Eint((ypos - ystart)/thisGrid->CellWidth[1][0]);
-    k = Eint((zpos - zstart)/thisGrid->CellWidth[2][0]);
+    i = Eint((xpos - xstart) / thisGrid->CellWidth[0][0]);
+    j = Eint((ypos - ystart) / thisGrid->CellWidth[1][0]);
+    k = Eint((zpos - zstart) / thisGrid->CellWidth[2][0]);
 
     // Check bounds - if star particle is outside of this grid then give a warning and continue
 
-    if (i < 0 || i > GridXSize-1 || j < 0 || j > GridYSize-1 || k < 0 || k > GridZSize-1){
+    if (i < 0 || i > GridXSize - 1 || j < 0 || j > GridYSize - 1 || k < 0 || k > GridZSize - 1) {
       enzo::print(stdout, "Particle out of grid; xind, yind, zind = {}, {}, {}\n", i, j, k);
       continue;
     }
 
     // Calculate serial index
 
-
     // physics goes here.
 
-  } // end loop over particles
+  }  // end loop over particles
 
   return SUCCESS;
 }
 
-void ActiveParticleType_Skeleton::DescribeSupplementalData(ActiveParticleFormationDataFlags &flags)
-{
-
+void ActiveParticleType_Skeleton::DescribeSupplementalData(
+    ActiveParticleFormationDataFlags &flags) {
   /*
    * For every entry in the ActiveparticleFormationData struct, we have a bool
    * here. If a flag is set to true, some derived data is calculated and attached
@@ -220,24 +194,19 @@ void ActiveParticleType_Skeleton::DescribeSupplementalData(ActiveParticleFormati
   flags.CoolingRate = false;
 }
 
-
-Eint ActiveParticleType_Skeleton::SetFlaggingField(LevelHierarchyEntry *LevelArray[],Eint level,
-    Eint TopGridDims[], Eint ActiveParticleID)
-{
-
+Eint ActiveParticleType_Skeleton::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
+                                                   Eint TopGridDims[], Eint ActiveParticleID) {
   // See AccretingParticle for a nontrivial implementation.
 
   return SUCCESS;
 }
-
 
 /* 
  * This function can be used to reset the particle acceleration if required.
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-Eint ActiveParticleType_Skeleton::ResetAcceleration(Real *ActiveParticleAcceleration)
-{
+Eint ActiveParticleType_Skeleton::ResetAcceleration(Real *ActiveParticleAcceleration) {
   return SUCCESS;
 }
 
@@ -246,16 +215,14 @@ Eint ActiveParticleType_Skeleton::ResetAcceleration(Real *ActiveParticleAccelera
  * star objects to active particles.
  */
 Eint ActiveParticleType_Skeleton::CreateParticle(grid *thisgrid_orig,
-						ActiveParticleFormationData &supp_data,
-						Eint particle_index)
-{
+                                                 ActiveParticleFormationData &supp_data,
+                                                 Eint particle_index) {
   return SUCCESS;
-} 
+}
 
-namespace
-{
+namespace {
 
-  /*
+/*
    * This creates the ActiveParticleType_info singleton for the "Skeleton"
    * particle type.  This object will be used elsewhere to interface with the
    * active particle API in a manner that is agnostic to the underlying particle
@@ -263,11 +230,9 @@ namespace
    * in a parameter file.
    */
 
-  ActiveParticleType_info *SkeletonInfo =
-    register_ptype <ActiveParticleType_Skeleton> ("Skeleton");
-}
+ActiveParticleType_info *SkeletonInfo = register_ptype<ActiveParticleType_Skeleton>("Skeleton");
+}  // namespace
 
 // Instantiate the AttributeHandler singleton for this particle type.
 
-std::vector<ParticleAttributeHandler*>
-  ActiveParticleType_Skeleton::AttributeHandlers;
+std::vector<ParticleAttributeHandler *> ActiveParticleType_Skeleton::AttributeHandlers;

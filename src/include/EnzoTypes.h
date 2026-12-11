@@ -33,16 +33,17 @@ using Coord = long double;
 inline constexpr int coord_bits = 128;
 inline constexpr int coord_print_digits = 21;
 #else
-#error "EnzoTypes.h: Must define exactly one of CONFIG_PFLOAT_4, CONFIG_PFLOAT_8, or CONFIG_PFLOAT_16."
+#error \
+    "EnzoTypes.h: Must define exactly one of CONFIG_PFLOAT_4, CONFIG_PFLOAT_8, or CONFIG_PFLOAT_16."
 #endif
 
 // --- Configurable simulation & Fortran integer precision (ENZO_INTEGERS) ---
 #if defined(SMALL_INTS)
-using Int  = std::int32_t;
+using Int = std::int32_t;
 using UInt = std::uint32_t;
 inline constexpr int int_bits = 32;
 #elif defined(LARGE_INTS)
-using Int  = std::int64_t;
+using Int = std::int64_t;
 using UInt = std::uint64_t;
 inline constexpr int int_bits = 64;
 #else
@@ -79,13 +80,16 @@ static_assert(sizeof(Coord) >= sizeof(Real),
 // --- Precision-appropriate numerical tolerances ---
 template <typename T>
 inline constexpr T tolerance = T(0);
-template <> inline constexpr float       tolerance<float>       = 1e-6f;
-template <> inline constexpr double      tolerance<double>      = 1e-12;
-template <> inline constexpr long double tolerance<long double> = 1e-16L;
+template <>
+inline constexpr float tolerance<float> = 1e-6f;
+template <>
+inline constexpr double tolerance<double> = 1e-12;
+template <>
+inline constexpr long double tolerance<long double> = 1e-16L;
 
-inline constexpr Real  real_epsilon  = tolerance<Real>;
+inline constexpr Real real_epsilon = tolerance<Real>;
 inline constexpr Coord coord_epsilon = tolerance<Coord>;
 
-} // namespace enzo
+}  // namespace enzo
 
-#endif // ENZO_INCLUDE_ENZO_TYPES_H_
+#endif  // ENZO_INCLUDE_ENZO_TYPES_H_

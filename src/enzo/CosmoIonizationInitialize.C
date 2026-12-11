@@ -12,9 +12,9 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 // This routine intializes a new simulation based on the parameter file.
- 
+
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -30,79 +30,76 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "phys_constants.h"
- 
-// default constants
-#define DEFAULT_MU 0.6       // mean molecular mass
-#define MIN_TEMP 1.0         // minimum temperature [K]
-#define MAX_INITIAL_GRIDS 10
 
+// default constants
+#define DEFAULT_MU 0.6  // mean molecular mass
+#define MIN_TEMP 1.0    // minimum temperature [K]
+#define MAX_INITIAL_GRIDS 10
 
 // function prototypes
 Eint InitializeRateData(FLOAT Time);
 
- 
-Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
-			      HierarchyEntry &TopGrid, 
-			      TopGridData &MetaData, Eint local)
-{
+Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, Eint local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("Entering CosmoIonizationInitialize routine\n");
 
-  const char *kphHIName    = "HI_kph";
-  const char *kphHeIName   = "HeI_kph";
-  const char *kphHeIIName  = "HeII_kph";
-  const char *gammaName    = "PhotoGamma";
+  const char *kphHIName = "HI_kph";
+  const char *kphHeIName = "HeI_kph";
+  const char *kphHeIIName = "HeII_kph";
+  const char *gammaName = "PhotoGamma";
   const char *kdissH2IName = "H2I_kdiss";
-  const char *DensName  = "Density";
-  const char *TEName    = "TotalEnergy";
-  const char *GEName    = "GasEnergy";
-  const char *Vel1Name  = "x-velocity";
-  const char *Vel2Name  = "y-velocity";
-  const char *Vel3Name  = "z-velocity";
-  const char *RadName   = "Grey_Radiation_Energy";
-  const char *HIName    = "HI_Density";
-  const char *HIIName   = "HII_Density";
-  const char *HeIName   = "HeI_Density";
-  const char *HeIIName  = "HeII_Density";
+  const char *DensName = "Density";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
+  const char *Vel1Name = "x-velocity";
+  const char *Vel2Name = "y-velocity";
+  const char *Vel3Name = "z-velocity";
+  const char *RadName = "Grey_Radiation_Energy";
+  const char *HIName = "HI_Density";
+  const char *HIIName = "HII_Density";
+  const char *HeIName = "HeI_Density";
+  const char *HeIIName = "HeII_Density";
   const char *HeIIIName = "HeIII_Density";
-  const char *DeName    = "Electron_Density";
- 
+  const char *DeName = "Electron_Density";
+
   // local declarations
-  char  line[MAX_LINE_LENGTH];
- 
+  char line[MAX_LINE_LENGTH];
+
   // Setup and parameters:
-  Real RadHydroX0Velocity           = 0.0;
-  Real RadHydroX1Velocity           = 0.0;
-  Real RadHydroX2Velocity           = 0.0;
-  Real RadHydroTemperature          = 10000.0;       // [K]
-  Real RadHydroRadiationEnergy      = 1.0e-32;
+  Real RadHydroX0Velocity = 0.0;
+  Real RadHydroX1Velocity = 0.0;
+  Real RadHydroX2Velocity = 0.0;
+  Real RadHydroTemperature = 10000.0;  // [K]
+  Real RadHydroRadiationEnergy = 1.0e-32;
   Real RadHydroHydrogenMassFraction = 1.0;
-  Real RadHydroInitialFractionHII   = 0.0;
-  Real RadHydroInitialFractionHeII  = 0.0;
+  Real RadHydroInitialFractionHII = 0.0;
+  Real RadHydroInitialFractionHeII = 0.0;
   Real RadHydroInitialFractionHeIII = 0.0;
-  Real RadHydroOmegaBaryonNow       = 0.2;
-  Eint   RadHydroChemistry            = 1;
+  Real RadHydroOmegaBaryonNow = 0.2;
+  Eint RadHydroChemistry = 1;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
     FILE *RHfptr;
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
-	// read relevant problem parameters
-	enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity, RadHydroX2Velocity);
-	enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
-	enzo::read_param(line, "RadHydroTemperature", RadHydroTemperature);
-	enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
-	enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
-	enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
-	if ((RadHydroChemistry == 3) || (MultiSpecies == 1)) {
-	  enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
-	  enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
-	}
-	enzo::read_param(line, "RadHydroOmegaBaryonNow", RadHydroOmegaBaryonNow);
+        // read relevant problem parameters
+        enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity,
+                               RadHydroX2Velocity);
+        enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
+        enzo::read_param(line, "RadHydroTemperature", RadHydroTemperature);
+        enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
+        enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
+        enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
+        if ((RadHydroChemistry == 3) || (MultiSpecies == 1)) {
+          enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
+          enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
+        }
+        enzo::read_param(line, "RadHydroOmegaBaryonNow", RadHydroOmegaBaryonNow);
 
-      } // end input from parameter file
+      }  // end input from parameter file
       fclose(RHfptr);
     }
   }
@@ -110,19 +107,22 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
   // make mu consistent
   if (Mu != DEFAULT_MU) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print(stderr, "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu, DEFAULT_MU);
+      enzo::print(
+          stderr,
+          "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu,
+          DEFAULT_MU);
     Mu = DEFAULT_MU;
   }
 
   // set up CoolData object if not already set up
-  if (CoolData.ceHI == NULL) 
+  if (CoolData.ceHI == NULL)
     if (InitializeRateData(MetaData.Time) == FAIL) {
       enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
   // convert input temperature to internal energy
-  RadHydroTemperature = enzo::max(RadHydroTemperature,MIN_TEMP); // enforce minimum
+  RadHydroTemperature = enzo::max(RadHydroTemperature, MIN_TEMP);  // enforce minimum
 
   Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu = DEFAULT_MU;
   if (RadHydroChemistry == 1) {
@@ -130,47 +130,41 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
     HII = RadHydroInitialFractionHII;
     ne = HII;
     num_dens = HI + HII + ne;
-    mu = 1.0/num_dens;
-  }
-  else if (RadHydroChemistry == 3) {
+    mu = 1.0 / num_dens;
+  } else if (RadHydroChemistry == 3) {
     nH = RadHydroHydrogenMassFraction;
     nHe = 1.0 - RadHydroHydrogenMassFraction;
-    HI = nH*(1.0 - RadHydroInitialFractionHII);
-    HII = nH*RadHydroInitialFractionHII;
-    HeII = nHe*RadHydroInitialFractionHeII;
-    HeIII = nHe*RadHydroInitialFractionHeIII;
+    HI = nH * (1.0 - RadHydroInitialFractionHII);
+    HII = nH * RadHydroInitialFractionHII;
+    HeII = nHe * RadHydroInitialFractionHeII;
+    HeIII = nHe * RadHydroInitialFractionHeIII;
     HeI = nHe - HeII - HeIII;
-    ne = HII + HeII/4.0 + HeIII/2.0;
-    num_dens = 0.25*(HeI + HeII + HeIII) + HI + HII + ne;
-    mu = 1.0/num_dens;
+    ne = HII + HeII / 4.0 + HeIII / 2.0;
+    num_dens = 0.25 * (HeI + HeII + HeIII) + HI + HII + ne;
+    mu = 1.0 / num_dens;
   }
   // compute the internal energy
-  Real RadHydroIEnergy = kboltz*RadHydroTemperature/mu/mh/(Gamma-1.0);	
+  Real RadHydroIEnergy = kboltz * RadHydroTemperature / mu / mh / (Gamma - 1.0);
 
   // set up the grid(s) on this level
   HierarchyEntry *Temp = &TopGrid;
   while (Temp != NULL) {
     if (Temp->GridData->CosmoIonizationInitializeGrid(
-		        RadHydroChemistry, RadHydroX0Velocity, 
-			RadHydroX1Velocity, RadHydroX2Velocity, 
-			RadHydroIEnergy, RadHydroRadiationEnergy, 
-			RadHydroHydrogenMassFraction, 
-			RadHydroInitialFractionHII, 
-			RadHydroInitialFractionHeII, 
-			RadHydroInitialFractionHeIII, 
-			RadHydroOmegaBaryonNow, local) == FAIL) {
+            RadHydroChemistry, RadHydroX0Velocity, RadHydroX1Velocity, RadHydroX2Velocity,
+            RadHydroIEnergy, RadHydroRadiationEnergy, RadHydroHydrogenMassFraction,
+            RadHydroInitialFractionHII, RadHydroInitialFractionHeII, RadHydroInitialFractionHeIII,
+            RadHydroOmegaBaryonNow, local) == FAIL) {
       enzo::print(stderr, "Error in CosmoIonizationInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
   }
 
-
   // set up field names and units
   Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
-  if (DualEnergyFormalism) 
+  if (DualEnergyFormalism)
     DataLabel[BaryonField++] = GEName;
   DataLabel[BaryonField++] = Vel1Name;
   DataLabel[BaryonField++] = Vel2Name;
@@ -197,7 +191,7 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
       DataLabel[BaryonField++] = kdissH2IName;
   }
 
-  for (Eint i=0; i<BaryonField; i++) 
+  for (Eint i = 0; i < BaryonField; i++)
     DataUnits[i] = NULL;
 
   return SUCCESS;
@@ -206,8 +200,6 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
 
   enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
- 
+
 #endif
-
 }
-

@@ -23,11 +23,8 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
-
-Eint gFLDSplit::Dump(EnzoVector *ucur)
-{
-
-  if (debug) 
+Eint gFLDSplit::Dump(EnzoVector *ucur) {
+  if (debug)
     enzo::print(stderr, "\n\nDumping gFLDSplit:\n");
 
   if (debug) {
@@ -62,56 +59,53 @@ Eint gFLDSplit::Dump(EnzoVector *ucur)
     fclose(fptr);
   }
 
-
   Real rmstmp, inftmp;
-  for (Eint ns=0; ns<=Nchem+1; ns++) {
+  for (Eint ns = 0; ns <= Nchem + 1; ns++) {
     rmstmp = U0->rmsnorm_component(ns);
     inftmp = U0->infnorm_component(ns);
-    if (debug) 
+    if (debug)
       enzo::print(stderr, "\n  U0({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     rmstmp = ucur->rmsnorm_component(ns);
     inftmp = ucur->infnorm_component(ns);
-    if (debug) 
+    if (debug)
       enzo::print(stderr, "  u({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
   }
-  
 
   char *ofile = new char[12];
   char *tmp_str = new char[64];
-  for (Eint ns=0; ns<=Nchem+1; ns++) {
-
+  for (Eint ns = 0; ns <= Nchem + 1; ns++) {
     enzo::format_to_buf(tmp_str, 64, "{}", ns);
 
-    strcpy(ofile,"u0_");
-    strcat(strcat(ofile,tmp_str),".vec");
-    if (debug) 
+    strcpy(ofile, "u0_");
+    strcat(strcat(ofile, tmp_str), ".vec");
+    if (debug)
       enzo::print(stderr, "  writing U0({}) to {}\n", ns, ofile);
-    U0->writeall(ofile,ns);
+    U0->writeall(ofile, ns);
 
-    strcpy(ofile,"u_");
-    strcat(strcat(ofile,tmp_str),".vec");
-    if (debug) 
+    strcpy(ofile, "u_");
+    strcat(strcat(ofile, tmp_str), ".vec");
+    if (debug)
       enzo::print(stderr, "  writing u({}) to {}\n", ns, ofile);
-    ucur->writeall(ofile,ns);
+    ucur->writeall(ofile, ns);
   }
 
   // // output opacities (create temporary vector to do output)
   // int empty = 1;
-  // EnzoVector Opacities = EnzoVector(LocDims[0], LocDims[1], LocDims[2], 
-  // 				    GhDims[0][0], GhDims[0][1], GhDims[1][0], 
-  // 				    GhDims[1][1], GhDims[2][0], GhDims[2][1], 
-  // 				    1, NBors[0][0], NBors[0][1], NBors[1][0], 
+  // EnzoVector Opacities = EnzoVector(LocDims[0], LocDims[1], LocDims[2],
+  // 				    GhDims[0][0], GhDims[0][1], GhDims[1][0],
+  // 				    GhDims[1][1], GhDims[2][0], GhDims[2][1],
+  // 				    1, NBors[0][0], NBors[0][1], NBors[1][0],
   // 				    NBors[1][1], NBors[2][0], NBors[2][1], empty);
   // Opacities.SetData(0, OpacityE);
   // rmstmp = Opacities.rmsnorm_component(0);
   // inftmp = Opacities.infnorm_component(0);
-  // if (debug) 
+  // if (debug)
   //   fprintf(stderr,"\n  Energy mean opacity: rms = %g, max = %g\n",rmstmp,inftmp);
 
   // strcpy(ofile,"opacityE");
   // strcat(ofile,".vec");
-  // if (debug) 
+  // if (debug)
   //   fprintf(stderr,"  writing Energy mean opacity to %s\n",ofile);
   // Opacities.writeall(ofile,0);
 

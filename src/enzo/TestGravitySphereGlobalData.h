@@ -12,9 +12,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define TGEXTERN
+#define TGEXTERN
 #else /* DEFINE_STORAGE */
-# define TGEXTERN extern
+#define TGEXTERN extern
 #endif /* DEFINE_STORAGE */
 
 /* Inside and outside densities. */

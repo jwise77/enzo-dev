@@ -16,12 +16,11 @@
 
 #include "jb.h"
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
   int i;
   size_t j;
   vector<int> filtered_counter_indices;
-  map<string,string> Globals;
+  map<string, string> Globals;
   vector<string> Attribute_names;
   vector<string> Counter_names;
   vector<string> Counter_types;
@@ -40,8 +39,7 @@ int main(int argc, char **argv)
   // Read and write globals
 
   jb_read_globals(fp, Globals);
-  jb_print_globals (Globals);
-
+  jb_print_globals(Globals);
 
   // Read and write data header
 
@@ -50,27 +48,27 @@ int main(int argc, char **argv)
   filtered_counter_indices.clear();
   Counter_names_new.clear();
   Counter_types_new.clear();
-  for (i=1; i<argc; i++) {
-    for (j=0; j<Counter_names.size(); j++) {
+  for (i = 1; i < argc; i++) {
+    for (j = 0; j < Counter_names.size(); j++) {
       if (Counter_names[j] == argv[i]) {
-	filtered_counter_indices.push_back(static_cast<int>(j));
-	Counter_names_new.push_back(Counter_names[j]);
-	Counter_types_new.push_back(Counter_types[j]);
+        filtered_counter_indices.push_back(static_cast<int>(j));
+        Counter_names_new.push_back(Counter_names[j]);
+        Counter_types_new.push_back(Counter_types[j]);
       }
     }
   }
-  
-  jb_print_header (Attribute_names, Counter_names_new, Counter_types_new);
+
+  jb_print_header(Attribute_names, Counter_names_new, Counter_types_new);
 
   // Now print records with only given counters
 
-  while (jb_read_next_record(fp,Attribute_names.size(),Counter_names.size(),
-			     augregion, counters)) {
+  while (
+      jb_read_next_record(fp, Attribute_names.size(), Counter_names.size(), augregion, counters)) {
     counters_new.clear();
-    for (j=0; j<filtered_counter_indices.size(); j++) {
+    for (j = 0; j < filtered_counter_indices.size(); j++) {
       counters_new.push_back(counters[filtered_counter_indices[j]]);
     }
-    jb_print_record (augregion, counters_new);
+    jb_print_record(augregion, counters_new);
   }
 
   jb_log("stop", argv[0]);

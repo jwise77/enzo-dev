@@ -11,7 +11,7 @@
 /  RETURNS: FAIL or SUCCESS
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -26,26 +26,23 @@
 #include "phys_constants.h"
 
 /* Random number generator */
- 
+
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();
- 
-Eint grid::TestGravityInitializeGrid(Real CentralDensity,
-				    Eint NumberOfNewParticles,
-				    Eint UseBaryons)
-{
+
+Eint grid::TestGravityInitializeGrid(Real CentralDensity, Eint NumberOfNewParticles,
+                                     Eint UseBaryons) {
   /* declarations */
- 
+
   Eint dim, i, size, vel = 0;
   Real phi, r, theta;
   Eint mt_random_seed = 123456789;
-  Eint max_random = (1<<16);
-  mt_init((unsigned int) mt_random_seed);
- 
+  Eint max_random = (1 << 16);
+  mt_init((unsigned int)mt_random_seed);
+
   if (UseBaryons) {
- 
     /* create fields */
- 
+
     NumberOfBaryonFields = 0;
     FieldType[NumberOfBaryonFields++] = Density;
     FieldType[NumberOfBaryonFields++] = TotalEnergy;
@@ -58,150 +55,135 @@ Eint grid::TestGravityInitializeGrid(Real CentralDensity,
     if (GridRank > 2)
       FieldType[NumberOfBaryonFields++] = Velocity3;
   }
- 
+
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
- 
+
   /* Set particles. */
- 
+
   if (NumberOfNewParticles > 0) {
- 
     /* Set number of particles for this grid. */
- 
+
     NumberOfParticles = NumberOfNewParticles;
- 
+
     /* Allocate space. */
- 
+
     this->AllocateNewParticles(NumberOfParticles);
- 
+
     /* Create random particle positions and set velocities to zero. */
- 
+
     for (dim = 0; dim < GridRank; dim++)
       for (i = 1; i < NumberOfParticles; i++) {
- 
 #ifdef UNUSED
- 
-	ParticlePosition[dim][i] = FLOAT(mt_random() % max_random)/FLOAT(max_random);
- 
+
+        ParticlePosition[dim][i] = FLOAT(mt_random() % max_random) / FLOAT(max_random);
+
 #endif /* UNUSED */
-	
-	ParticleVelocity[dim][i] = 0.0;
- 
-	ParticleMass[i] = tiny_number;
-	
- 
+
+        ParticleVelocity[dim][i] = 0.0;
+
+        ParticleMass[i] = tiny_number;
       }
- 
+
     /* Set positions randomly distributed in log r from center. */
- 
-    Real r1 = log10(0.2*(*CellWidth[0]));
-    Real r2 = log10(0.45*(DomainRightEdge[0] - DomainLeftEdge[0]));
+
+    Real r1 = log10(0.2 * (*CellWidth[0]));
+    Real r2 = log10(0.45 * (DomainRightEdge[0] - DomainLeftEdge[0]));
     for (i = 0; i < NumberOfParticles; i++) {
- 
       /* Compute random r, phi and theta. */
- 
-      r     = enzo::pow(10, (r2 - r1)*(Real(mt_random() % max_random) /  Real(max_random)) + r1);
-      phi   = 2.0*pi*Real(mt_random() % max_random) /  Real(max_random);
-      theta =     pi*Real(mt_random() % max_random) /  Real(max_random);
- 
+
+      r = enzo::pow(10, (r2 - r1) * (Real(mt_random() % max_random) / Real(max_random)) + r1);
+      phi = 2.0 * pi * Real(mt_random() % max_random) / Real(max_random);
+      theta = pi * Real(mt_random() % max_random) / Real(max_random);
+
       /* Turn these into x/y/z. */
- 
+
       if (GridRank == 1)
-	ParticlePosition[0][i] = r*enzo::sign(phi - pi);
- 
+        ParticlePosition[0][i] = r * enzo::sign(phi - pi);
+
       if (GridRank == 2) {
-	ParticlePosition[0][i] = r*cos(phi);
-	ParticlePosition[1][i] = r*sin(phi);
+        ParticlePosition[0][i] = r * cos(phi);
+        ParticlePosition[1][i] = r * sin(phi);
       }
- 
+
       if (GridRank == 3) {
-	ParticlePosition[0][i] = r*sin(theta)*cos(phi);
-	ParticlePosition[1][i] = r*sin(theta)*sin(phi);
-	ParticlePosition[2][i] = r*cos(theta);
+        ParticlePosition[0][i] = r * sin(theta) * cos(phi);
+        ParticlePosition[1][i] = r * sin(theta) * sin(phi);
+        ParticlePosition[2][i] = r * cos(theta);
       }
- 
+
       /* Shift center from 0,0,0 to the middle of the volume. */
- 
+
       for (dim = 0; dim < GridRank; dim++)
-	ParticlePosition[dim][i] +=
-	  0.5*(DomainLeftEdge[dim] + DomainRightEdge[dim]);
- 
+        ParticlePosition[dim][i] += 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
+
       /* Set particle identifier. */
- 
+
       ParticleNumber[i] = i;
-      ParticleType[i]   = PARTICLE_TYPE_DARK_MATTER;
- 
+      ParticleType[i] = PARTICLE_TYPE_DARK_MATTER;
     }
- 
+
     /* Set central particle (0). */
- 
+
     if (!UseBaryons) {
- 
       ParticleMass[0] = CentralDensity;
- 
+
       for (dim = 0; dim < GridRank; dim++) {
-	ParticlePosition[dim][0] = 0.5*(DomainLeftEdge[dim] +
-		  		        DomainRightEdge[dim]);
-	ParticleVelocity[dim][0] = 0.0;
+        ParticlePosition[dim][0] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
+        ParticleVelocity[dim][0] = 0.0;
       }
     }
- 
   }
- 
+
   /* If requested, set up the baryon field. */
- 
+
   if (UseBaryons) {
- 
     /* compute size of fields */
- 
+
     size = 1;
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
- 
+
     /* allocate fields */
- 
+
     this->AllocateGrids();
- 
+
     /* set density, total energy */
- 
+
     for (i = 0; i < size; i++) {
       BaryonField[0][i] = tiny_number;
       BaryonField[1][i] = tiny_number;
     }
- 
+
     /* Set central density. */
- 
+
     Eint Middle[MAX_DIMENSION], Size[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      Middle[dim] = enzo::max(GridDimension[dim]/2 - 1, 0);
-      Size[dim]   = enzo::min(GridDimension[dim], 2);
+      Middle[dim] = enzo::max(GridDimension[dim] / 2 - 1, 0);
+      Size[dim] = enzo::min(GridDimension[dim], 2);
     }
-    Real SpikeDensity = CentralDensity/Real(Size[0]*Size[1]*Size[2]);
- 
+    Real SpikeDensity = CentralDensity / Real(Size[0] * Size[1] * Size[2]);
+
     for (Eint k = 0; k < Size[2]; k++)
       for (Eint j = 0; j < Size[1]; j++)
-	for (Eint i = 0; i < Size[0]; i++)
-	  BaryonField[0][
-	    (k + Middle[2])*GridDimension[0]*GridDimension[1] +
-	    (j + Middle[1])*GridDimension[0]                  +
-	    (i + Middle[0])                                   ]
-	  += SpikeDensity;
- 
+        for (Eint i = 0; i < Size[0]; i++)
+          BaryonField[0][(k + Middle[2]) * GridDimension[0] * GridDimension[1] +
+                         (j + Middle[1]) * GridDimension[0] + (i + Middle[0])] += SpikeDensity;
+
     /* set velocities */
- 
+
     for (dim = 0; dim < GridRank; dim++)
       for (i = 0; i < size; i++)
-	BaryonField[vel+dim][i] = 0.0;
- 
+        BaryonField[vel + dim][i] = 0.0;
+
     /* Set internal energy if necessary. */
- 
+
     if (DualEnergyFormalism)
       for (i = 0; i < size; i++)
-	BaryonField[2][i] = tiny_number;
- 
+        BaryonField[2][i] = tiny_number;
   }
- 
+
   return SUCCESS;
 }

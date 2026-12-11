@@ -3,11 +3,10 @@
 // Uses the FastSiblingLocator to set up the list of siblings of grids.
 //
 
- 
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -29,50 +28,46 @@
 #include "CommunicationUtilities.h"
 
 Eint FastSiblingLocatorInitializeStaticChainingMesh(ChainingMeshStructure *Mesh, Eint Rank,
-						   Eint TopGridDims[]); 
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
-				 Eint TopGridDims[]);
+                                                    Eint TopGridDims[]);
+Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
 Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 #ifdef STATIC_SIBLING_LIST
-static Eint StaticSiblingListInitialized = 0; 
+static Eint StaticSiblingListInitialized = 0;
 static SiblingGridList StaticSiblingList[MAX_NUMBER_OF_SUBGRIDS];
 #endif
 //SetUpSiblingList(Grids, NumberOfGrids,
-Eint CreateSiblingList(HierarchyEntry ** Grids, Eint NumberOfGrids, SiblingGridList *SiblingList, 
-		     Eint StaticLevelZero,TopGridData * MetaData,Eint level){
-
+Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
+                       Eint StaticLevelZero, TopGridData *MetaData, Eint level) {
   Eint grid1;
 
   if (NumberOfGrids == 0)
     return SUCCESS;
 
-  if (NumberOfGrids == 1) {   // only "sibling" is itself.
+  if (NumberOfGrids == 1) {  // only "sibling" is itself.
     SiblingList[0].NumberOfSiblings = 1;
-    SiblingList[0].GridList = new grid*;
+    SiblingList[0].GridList = new grid *;
     SiblingList[0].GridList[0] = Grids[0]->GridData;
     return SUCCESS;
   }
 
 #ifdef STATIC_SIBLING_LIST
-  if ( StaticLevelZero == 1 && level == 0 ) {
-    
+  if (StaticLevelZero == 1 && level == 0) {
     if (!StaticSiblingListInitialized) {
-      
-      if (debug) enzo::print(stderr, "INITIALIZE Level 0 StaticSiblingList\n");
-      
+      if (debug)
+        enzo::print(stderr, "INITIALIZE Level 0 StaticSiblingList\n");
+
       ChainingMeshStructure StaticChainingMesh;
-      
-      FastSiblingLocatorInitializeStaticChainingMesh
-	(&StaticChainingMesh, MetaData->TopGridRank, MetaData->TopGridDims);
-      
+
+      FastSiblingLocatorInitializeStaticChainingMesh(&StaticChainingMesh, MetaData->TopGridRank,
+                                                     MetaData->TopGridDims);
+
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->FastSiblingLocatorAddGrid(&StaticChainingMesh);
-      
+
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         if (Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
-                              &StaticChainingMesh, &StaticSiblingList[grid1],
-                              MetaData->LeftFaceBoundaryCondition,
-                              MetaData->RightFaceBoundaryCondition) == FAIL) {
+                &StaticChainingMesh, &StaticSiblingList[grid1], MetaData->LeftFaceBoundaryCondition,
+                MetaData->RightFaceBoundaryCondition) == FAIL) {
           ENZO_FAIL("Error in grid->FastSiblingLocatorFindSiblings.\n");
         }
 
@@ -81,50 +76,42 @@ Eint CreateSiblingList(HierarchyEntry ** Grids, Eint NumberOfGrids, SiblingGridL
       FastSiblingLocatorFinalize(&StaticChainingMesh);
 
       StaticSiblingListInitialized = 1;
-
     }
 
-  } // if StaticLevelZero && level == 0
+  }  // if StaticLevelZero && level == 0
 #endif
 
   ChainingMeshStructure ChainingMesh;
 
 #ifdef STATIC_SIBLING_LIST
-  if (StaticLevelZero == 1 && level == 0 ) {
-
+  if (StaticLevelZero == 1 && level == 0) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       SiblingList[grid1].NumberOfSiblings = StaticSiblingList[grid1].NumberOfSiblings;
       SiblingList[grid1].GridList = StaticSiblingList[grid1].GridList;
     }
-
   }
 #endif
 
-  if (( StaticLevelZero == 1 && level != 0 ) || StaticLevelZero == 0 ) {
+  if ((StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
+    FastSiblingLocatorInitialize(&ChainingMesh, MetaData->TopGridRank, MetaData->TopGridDims);
 
-  FastSiblingLocatorInitialize(&ChainingMesh, MetaData->TopGridRank,
-			       MetaData->TopGridDims);
- 
-  /* Add all the grids to the chaining mesh. */
+    /* Add all the grids to the chaining mesh. */
 
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    Grids[grid1]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+      Grids[grid1]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
 
-  /* For each grid, get a list of possible siblings from the chaining mesh. */
- 
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    if (Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
-                              &ChainingMesh, &SiblingList[grid1],
-			      MetaData->LeftFaceBoundaryCondition,
-			      MetaData->RightFaceBoundaryCondition) == FAIL) {
-      ENZO_FAIL("Error in grid->FastSiblingLocatorFindSiblings.\n");
+    /* For each grid, get a list of possible siblings from the chaining mesh. */
 
-    }
- 
-  /* Clean up the chaining mesh. */
- 
-  FastSiblingLocatorFinalize(&ChainingMesh);
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+      if (Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
+              &ChainingMesh, &SiblingList[grid1], MetaData->LeftFaceBoundaryCondition,
+              MetaData->RightFaceBoundaryCondition) == FAIL) {
+        ENZO_FAIL("Error in grid->FastSiblingLocatorFindSiblings.\n");
+      }
 
+    /* Clean up the chaining mesh. */
+
+    FastSiblingLocatorFinalize(&ChainingMesh);
   }
 
   return SUCCESS;

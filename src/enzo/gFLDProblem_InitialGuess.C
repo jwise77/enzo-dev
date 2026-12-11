@@ -31,68 +31,54 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
- 
- 
-
-Eint gFLDProblem::InitialGuess(EnzoVector *uvec)
-{
+Eint gFLDProblem::InitialGuess(EnzoVector *uvec) {
   // set some pointers
 
   // set initial guess depending on user choice
   switch (initial_guess) {
+    case 0:  // previous time step
 
+      uvec->copy(U0);
+      break;
 
-  case 0:  // previous time step
+    case 1:  // full forward Euler step, local rhs sources only
 
-    uvec->copy(U0);
-    break;
+      if (this->LocRHS(tmp3, told, U0) == FAIL)
+        ENZO_FAIL("InitialGuess Error: LocRHS failure");
+      uvec->linearsum(1.0, U0, dt, tmp3);
+      break;
 
+    case 2:  // full forward Euler step, all rhs terms
 
-  case 1:  // full forward Euler step, local rhs sources only
+      uvec->linearsum(1.0, U0, dt, rhs0);
+      break;
 
-    if (this->LocRHS(tmp3, told, U0) == FAIL) 
-      ENZO_FAIL("InitialGuess Error: LocRHS failure");
-    uvec->linearsum(1.0, U0, dt, tmp3);
-    break;
+    case 3:  // partial forward Euler step, local rhs sources only
 
+      if (this->LocRHS(tmp3, told, U0) == FAIL)
+        ENZO_FAIL("InitialGuess Error: LocRHS failure");
+      uvec->linearsum(1.0, U0, 0.1 * dt, tmp3);
+      break;
 
-  case 2:  // full forward Euler step, all rhs terms
+    case 4:  // partial forward Euler step, all rhs terms
 
-    uvec->linearsum(1.0, U0, dt, rhs0);
-    break;
+      uvec->linearsum(1.0, U0, 0.1 * dt, rhs0);
+      break;
 
+    case 5:  // analytical initial guess for full reaction network
 
-  case 3:  // partial forward Euler step, local rhs sources only
+      //   Note: extsrc is available thanks to the last call to ComputeRHS.
+      uvec->copy(U0);
+      if (this->AnalyticInitGuess(uvec, dt) == FAIL)
+        ENZO_FAIL("InitialGuess Error: AnalyticInitGuess failure");
+      break;
 
-    if (this->LocRHS(tmp3, told, U0) == FAIL) 
-      ENZO_FAIL("InitialGuess Error: LocRHS failure");
-    uvec->linearsum(1.0, U0, 0.1*dt, tmp3);
-    break; 
+    default:  // illegal choice
 
-
-  case 4:  // partial forward Euler step, all rhs terms
-
-    uvec->linearsum(1.0, U0, 0.1*dt, rhs0);
-    break;
-
-
-  case 5:  // analytical initial guess for full reaction network
-
-    //   Note: extsrc is available thanks to the last call to ComputeRHS.
-    uvec->copy(U0);
-    if (this->AnalyticInitGuess(uvec,dt) == FAIL) 
-      ENZO_FAIL("InitialGuess Error: AnalyticInitGuess failure");
-    break;
-
-
-  default:  // illegal choice
-
-    ENZO_FAIL("InitialGuess Error: illegal initial_guess choice");
-
+      ENZO_FAIL("InitialGuess Error: illegal initial_guess choice");
   }
 
   return SUCCESS;
-
 }
 
 #endif

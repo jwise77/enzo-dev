@@ -11,8 +11,7 @@
 #include "Grid.h"
 #include "Star.h"
 
-void InsertStarAfter(Star * &Node, Star * &NewNode)
-{
+void InsertStarAfter(Star *&Node, Star *&NewNode) {
   if (Node == NULL)
     Node = NewNode;
   else {
@@ -29,8 +28,7 @@ void InsertStarAfter(Star * &Node, Star * &NewNode)
   return;
 }
 
-Star *PopStar(Star * &Node)
-{
+Star *PopStar(Star *&Node) {
   Star *result = Node;
   if (Node->PrevStar != NULL)
     Node->PrevStar->NextStar = Node->NextStar;
@@ -42,16 +40,15 @@ Star *PopStar(Star * &Node)
   return result;
 }
 
-void DeleteStar(Star * &Node)
-{
+void DeleteStar(Star *&Node) {
   Star *Orphan = PopStar(Node);
   //Node = Node->NextStar;
-  if (Orphan != NULL) delete Orphan;
+  if (Orphan != NULL)
+    delete Orphan;
   return;
 }
 
-void DeleteStarList(Star * &Node)
-{
+void DeleteStarList(Star *&Node) {
   Star *tmp = Node;
   while (tmp)  // delete all linked stars
     DeleteStar(tmp);
@@ -59,8 +56,7 @@ void DeleteStarList(Star * &Node)
   return;
 }
 
-Star *StarListToArray(Star *Node, Eint n)
-{
+Star *StarListToArray(Star *Node, Eint n) {
   Eint count = 0;
   Star *result = new Star[n];
   Star *tmp = Node;
@@ -74,22 +70,20 @@ Star *StarListToArray(Star *Node, Eint n)
 /* Since InsertStarAfter puts the node after the head node.  We insert
    the nodes in a fashion to preserve the order of the array. */
 
-Star* StarBufferToList(StarBuffer buffer)
-{
+Star *StarBufferToList(StarBuffer buffer) {
   Star *result = NULL;
   result = new Star(buffer);
   return result;
 }
 
-Star* StarBufferToList(StarBuffer *buffer, Eint n) 
-{
+Star *StarBufferToList(StarBuffer *buffer, Eint n) {
   Eint i;
   Star *result = NULL, *NewNode = NULL;
   if (n > 0) {
     NewNode = new Star(buffer, 0);
     InsertStarAfter(result, NewNode);
   }
-  for (i = n-1; i > 0; i--) {
+  for (i = n - 1; i > 0; i--) {
     NewNode = new Star(buffer, i);
     InsertStarAfter(result, NewNode);
   }

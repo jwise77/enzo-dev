@@ -23,65 +23,71 @@
 #include "Grid.h"
 #include "TopGridData.h"
 
-Eint CheckShearingBoundaryConsistency(TopGridData &MetaData){
-
+Eint CheckShearingBoundaryConsistency(TopGridData &MetaData) {
   //Check only one direction has a shearing boundary condition and both faces shearing
-  Eint numberOfShearingBoundariesL = 0 ,  numberOfShearingBoundariesR = 0 ;
-  for (Eint i=0; i<MetaData.TopGridRank; i++){
-    if (MetaData.LeftFaceBoundaryCondition[i]== shearing) { numberOfShearingBoundariesL++; ShearingBoundaryDirection=i;}
-    if (MetaData.RightFaceBoundaryCondition[i]== shearing) { numberOfShearingBoundariesR++; ShearingBoundaryDirection=i;}
+  Eint numberOfShearingBoundariesL = 0, numberOfShearingBoundariesR = 0;
+  for (Eint i = 0; i < MetaData.TopGridRank; i++) {
+    if (MetaData.LeftFaceBoundaryCondition[i] == shearing) {
+      numberOfShearingBoundariesL++;
+      ShearingBoundaryDirection = i;
+    }
+    if (MetaData.RightFaceBoundaryCondition[i] == shearing) {
+      numberOfShearingBoundariesR++;
+      ShearingBoundaryDirection = i;
+    }
   }
 
-  if (numberOfShearingBoundariesL> 1 || numberOfShearingBoundariesR > 1) 
+  if (numberOfShearingBoundariesL > 1 || numberOfShearingBoundariesR > 1)
     ENZO_FAIL("Too Many Shearing Boundaries");
-  if (numberOfShearingBoundariesL == 0 && numberOfShearingBoundariesR == 0) 
+  if (numberOfShearingBoundariesL == 0 && numberOfShearingBoundariesR == 0)
     return SUCCESS;
- 
 
   //Check that we have one direction at least where there are periodic BC on both sides, fail otherwise
   Eint numberOfPeriodicBoundariesBoth = 0;
   Eint tempShearingVelocityDirection;
-  for (Eint i=0; i<MetaData.TopGridRank; i++)
-      if (MetaData.LeftFaceBoundaryCondition[i] == periodic && MetaData.RightFaceBoundaryCondition[i] == periodic){ 
+  for (Eint i = 0; i < MetaData.TopGridRank; i++)
+    if (MetaData.LeftFaceBoundaryCondition[i] == periodic &&
+        MetaData.RightFaceBoundaryCondition[i] == periodic) {
       numberOfPeriodicBoundariesBoth++;
-      tempShearingVelocityDirection=i;
+      tempShearingVelocityDirection = i;
     }
-  
 
   if (numberOfPeriodicBoundariesBoth == 0) {
-   
-     ENZO_FAIL("Need a Periodic Boundary (on both faces) for a Shearing Boundary");
+    ENZO_FAIL("Need a Periodic Boundary (on both faces) for a Shearing Boundary");
   }
-   //if only one direction is periodic, then we autoset ShearingVelocityDirection to the right value
-   if (numberOfPeriodicBoundariesBoth == 1){
-     ShearingVelocityDirection=tempShearingVelocityDirection;
-     return SUCCESS;
-   }
-   
-   //if both directions periodic, then either we use the user specific ShearingVelocityDirection
-   //or use the high index of the two directions
-  
-  if (numberOfPeriodicBoundariesBoth == 2){
-     
-     if (ShearingVelocityDirection==-1) ShearingVelocityDirection=tempShearingVelocityDirection;
-     else if (MetaData.LeftFaceBoundaryCondition[ShearingVelocityDirection]!=periodic 
-	      || MetaData.RightFaceBoundaryCondition[ShearingVelocityDirection]!=periodic)
-       ENZO_FAIL("ShearingVelocityDirection is not Periodic on Both Faces");
-   }
-  
- 
+  //if only one direction is periodic, then we autoset ShearingVelocityDirection to the right value
+  if (numberOfPeriodicBoundariesBoth == 1) {
+    ShearingVelocityDirection = tempShearingVelocityDirection;
+    return SUCCESS;
+  }
 
-  if (ShearingBoundaryDirection==0){
-    if (ShearingVelocityDirection==1) ShearingOtherDirection=2;
-    else if (ShearingVelocityDirection==2) ShearingOtherDirection=1;}
-  else if (ShearingBoundaryDirection==1){
-    if (ShearingVelocityDirection==0) ShearingOtherDirection=2;
-    else if (ShearingVelocityDirection==2) ShearingOtherDirection=0;}
-  else if (ShearingBoundaryDirection==2){
-    if (ShearingVelocityDirection==0) ShearingOtherDirection=1;
-    else if (ShearingVelocityDirection==1) ShearingOtherDirection=0;} 
+  //if both directions periodic, then either we use the user specific ShearingVelocityDirection
+  //or use the high index of the two directions
 
+  if (numberOfPeriodicBoundariesBoth == 2) {
+    if (ShearingVelocityDirection == -1)
+      ShearingVelocityDirection = tempShearingVelocityDirection;
+    else if (MetaData.LeftFaceBoundaryCondition[ShearingVelocityDirection] != periodic ||
+             MetaData.RightFaceBoundaryCondition[ShearingVelocityDirection] != periodic)
+      ENZO_FAIL("ShearingVelocityDirection is not Periodic on Both Faces");
+  }
+
+  if (ShearingBoundaryDirection == 0) {
+    if (ShearingVelocityDirection == 1)
+      ShearingOtherDirection = 2;
+    else if (ShearingVelocityDirection == 2)
+      ShearingOtherDirection = 1;
+  } else if (ShearingBoundaryDirection == 1) {
+    if (ShearingVelocityDirection == 0)
+      ShearingOtherDirection = 2;
+    else if (ShearingVelocityDirection == 2)
+      ShearingOtherDirection = 0;
+  } else if (ShearingBoundaryDirection == 2) {
+    if (ShearingVelocityDirection == 0)
+      ShearingOtherDirection = 1;
+    else if (ShearingVelocityDirection == 1)
+      ShearingOtherDirection = 0;
+  }
 
   return SUCCESS;
-  
 }

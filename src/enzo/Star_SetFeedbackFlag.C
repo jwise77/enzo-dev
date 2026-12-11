@@ -28,113 +28,103 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-void Star::SetFeedbackFlag(Eint flag)
-{
+void Star::SetFeedbackFlag(Eint flag) {
   this->FeedbackFlag = flag;
   return;
 }
 
 #ifdef LARGE_INTS
-void Star::SetFeedbackFlag(int flag)
-{
+void Star::SetFeedbackFlag(int flag) {
   this->FeedbackFlag = flag;
   return;
 }
 #endif
 
-Eint Star::SetFeedbackFlag(FLOAT Time)
-{
-
+Eint Star::SetFeedbackFlag(FLOAT Time) {
   const Real TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
   const Real PISNLowerMass = 140, PISNUpperMass = 260;
-  const Real StarClusterSNeStart = 4.0;   // Myr after cluster is born
-  const Real StarClusterSNeEnd = 20.0; // Myr (lifetime of a 8 SolarMass star)
+  const Real StarClusterSNeStart = 4.0;  // Myr after cluster is born
+  const Real StarClusterSNeEnd = 20.0;   // Myr (lifetime of a 8 SolarMass star)
 
   Eint abs_type;
   Real AgeInMyr;
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
   abs_type = enzo::abs(this->type);
   switch (abs_type) {
+    case PopIII:
+      if (this->type < 0)  // birth
+        this->FeedbackFlag = FORMATION;
+      else if (Time > this->BirthTime + this->LifeTime)  // endpoint
+        if (((this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) ||
+             (this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass)) &&
+            PopIIISupernovaExplosions == TRUE)
+          this->FeedbackFlag = SUPERNOVA;
+        else
+          this->FeedbackFlag = NO_FEEDBACK;  // BH formation
+      else                                   // main sequence
+        this->FeedbackFlag = NO_FEEDBACK;
+      break;
 
-  case PopIII:
-    if (this->type < 0) // birth
-      this->FeedbackFlag = FORMATION;
-    else if (Time > this->BirthTime + this->LifeTime) // endpoint
-      if (((this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) ||
-	   (this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass)) &&
-	  PopIIISupernovaExplosions == TRUE)
-	this->FeedbackFlag = SUPERNOVA;
+    case SimpleSource:
+      if (this->type < 0)  // birth
+        this->FeedbackFlag = FORMATION;
+
+    case PopII:
+      AgeInMyr = (Time - BirthTime) * TimeUnits / Myr_s;
+      if (this->type > 0)
+        if ((AgeInMyr > StarClusterSNeStart && AgeInMyr < StarClusterSNeEnd) ||
+            StarClusterUnresolvedModel)
+          this->FeedbackFlag = CONT_SUPERNOVA;
+        else
+          this->FeedbackFlag = NO_FEEDBACK;
       else
-	this->FeedbackFlag = NO_FEEDBACK; // BH formation
-    else // main sequence
-      this->FeedbackFlag = NO_FEEDBACK;
-    break;
+        this->FeedbackFlag = FORMATION;
+      break;
 
-  case SimpleSource:
-    if (this->type < 0) // birth
-      this->FeedbackFlag = FORMATION;
-    
-  case PopII:
-    AgeInMyr = (Time - BirthTime) * TimeUnits / Myr_s;
-    if (this->type > 0)
-      if ((AgeInMyr > StarClusterSNeStart && AgeInMyr < StarClusterSNeEnd) ||
-	  StarClusterUnresolvedModel)
-	this->FeedbackFlag = CONT_SUPERNOVA;
+    case BlackHole:
+      this->FeedbackFlag = NO_FEEDBACK;
+      break;
+
+    case PopIII_CF:
+      if (this->type < 0)
+        this->FeedbackFlag = COLOR_FIELD;
       else
-	this->FeedbackFlag = NO_FEEDBACK;
-    else
-      this->FeedbackFlag = FORMATION;
-    break;
+        this->FeedbackFlag = NO_FEEDBACK;
+      break;
 
-  case BlackHole:
-    this->FeedbackFlag = NO_FEEDBACK;
-    break;
-
-  case PopIII_CF:
-    if (this->type < 0) 
-      this->FeedbackFlag = COLOR_FIELD;
-    else 
-      this->FeedbackFlag = NO_FEEDBACK;
-    break;
-
-  /* For MBH particle. Even with the NO_FEEDBACK flag, 
-     the particle still can act as a Radiation Source if RadiativeTransfer = 1. */  
-  case MBH:
-    AgeInMyr = (Time - BirthTime) * TimeUnits / Myr_s;
-    if (this->type > 0 && AgeInMyr > 0 && MBHFeedback > 0) {
-      if (MBHFeedback == 1) 
-	this->FeedbackFlag = MBH_THERMAL;
-      if (MBHFeedback >= 2 && MBHFeedback <= 5) 
-	this->FeedbackFlag = MBH_JETS;
-    }
-    else
-      this->FeedbackFlag = NO_FEEDBACK; //It could still be a Radiation Source. 
+    /* For MBH particle. Even with the NO_FEEDBACK flag, 
+     the particle still can act as a Radiation Source if RadiativeTransfer = 1. */
+    case MBH:
+      AgeInMyr = (Time - BirthTime) * TimeUnits / Myr_s;
+      if (this->type > 0 && AgeInMyr > 0 && MBHFeedback > 0) {
+        if (MBHFeedback == 1)
+          this->FeedbackFlag = MBH_THERMAL;
+        if (MBHFeedback >= 2 && MBHFeedback <= 5)
+          this->FeedbackFlag = MBH_JETS;
+      } else
+        this->FeedbackFlag = NO_FEEDBACK;  //It could still be a Radiation Source.
 
 #define NOT_SEDOV_TEST
 #ifdef SEDOV_TEST
-  //if (this->type > 0 && AgeInMyr > 0 && AgeInMyr < 0.001)  //for Sedov test (injecting for 1kyr)
-    if (this->type > 0 && AgeInMyr > 0)                      //for Ostriker & McKee test (injecting continuously)
-      this->FeedbackFlag = MBH_THERMAL;
-    else
-      this->FeedbackFlag = NO_FEEDBACK;      
+      //if (this->type > 0 && AgeInMyr > 0 && AgeInMyr < 0.001)  //for Sedov test (injecting for 1kyr)
+      if (this->type > 0 && AgeInMyr > 0)  //for Ostriker & McKee test (injecting continuously)
+        this->FeedbackFlag = MBH_THERMAL;
+      else
+        this->FeedbackFlag = NO_FEEDBACK;
 #endif
-    break;
+      break;
 
-  default:
-    this->FeedbackFlag = NO_FEEDBACK;
-    break;
+    default:
+      this->FeedbackFlag = NO_FEEDBACK;
+      break;
 
-   //this->type = abs_type;
-
+      //this->type = abs_type;
   }
 
   return SUCCESS;

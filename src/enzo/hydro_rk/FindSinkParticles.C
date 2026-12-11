@@ -31,9 +31,7 @@ static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_SHINE;
 #endif
 
-Eint FindSinkParticles(LevelHierarchyEntry *LevelArray[]) 
-{
-
+Eint FindSinkParticles(LevelHierarchyEntry *LevelArray[]) {
   Eint i, grid, level, nShine;
   LevelHierarchyEntry *Temp;
 
@@ -42,26 +40,23 @@ Eint FindSinkParticles(LevelHierarchyEntry *LevelArray[])
   /* Initialize BirthTime to -1 to indicate that there is no particle
      stored there. */
 
-  for (i = 0; i < MAX_SHINE_PARTICLES; i++) 
+  for (i = 0; i < MAX_SHINE_PARTICLES; i++)
     ShiningParticles[i].BirthTime = -1;
 
   minStarLifetime = 1e20;
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-
     Temp = LevelArray[level];
 
     while (Temp != NULL) {
-
-      if (Temp->GridData->GetShiningParticles(ShiningParticles, nShine)
-	  == FAIL) {
-	enzo::print(stderr, "Error in GetShiningParticles\n");
-	return FAIL;
+      if (Temp->GridData->GetShiningParticles(ShiningParticles, nShine) == FAIL) {
+        enzo::print(stderr, "Error in GetShiningParticles\n");
+        return FAIL;
       }
 
       Temp = Temp->NextGridThisLevel;
 
-    } // END: grid
+    }  // END: grid
   }  // END: level
 
   /* Gather all shining particles on all processors */
@@ -69,7 +64,6 @@ Eint FindSinkParticles(LevelHierarchyEntry *LevelArray[])
 #ifdef USE_MPI
 
   if (NumberOfProcessors > 1) {
-
     if (FirstTimeCalled) {
       MPI_Type_contiguous(sizeof(ShineParticle), MPI_BYTE, &MPI_SHINE);
       MPI_Type_commit(&MPI_SHINE);
@@ -95,42 +89,39 @@ Eint FindSinkParticles(LevelHierarchyEntry *LevelArray[])
     /* If any, gather all shining particles */
 
     if (totalShine > 0) {
-
       recvBuffer = new ShineParticle[totalShine];
       sendBuffer = new ShineParticle[nShine];
       for (i = 0; i < nShine; i++)
-	sendBuffer[i] = ShiningParticles[i];
+        sendBuffer[i] = ShiningParticles[i];
 
       /* Share all data with all processors */
 
-      MPI_Allgatherv(sendBuffer, nShine, MPI_SHINE,
-		     recvBuffer, nCount, displace, MPI_SHINE,
-		     MPI_COMM_WORLD);
-      
-      /* Transfer dynamic array to the static one used elsewhere */
-      
-      for (i = 0; i < totalShine; i++)
-	ShiningParticles[i] = recvBuffer[i];
+      MPI_Allgatherv(sendBuffer, nShine, MPI_SHINE, recvBuffer, nCount, displace, MPI_SHINE,
+                     MPI_COMM_WORLD);
 
-      delete [] recvBuffer;
-      delete [] sendBuffer;
+      /* Transfer dynamic array to the static one used elsewhere */
+
+      for (i = 0; i < totalShine; i++)
+        ShiningParticles[i] = recvBuffer[i];
+
+      delete[] recvBuffer;
+      delete[] sendBuffer;
 
       NumberOfShineParticles = totalShine;
 
     } /* ENDIF totalShine > 0 */
-  }  /* ENDIF NumberOfProcessors > 1 */
+  } /* ENDIF NumberOfProcessors > 1 */
   else
     NumberOfShineParticles = nShine;
 
 #else /* USE_MPI */
-  
+
   NumberOfShineParticles = nShine;
 
 #endif /* USE_MPI */
 
   if (debug)
     enzo::print("FindShiningParticles: found {} shining particles\n", NumberOfShineParticles);
-  
-  return SUCCESS;
 
+  return SUCCESS;
 }

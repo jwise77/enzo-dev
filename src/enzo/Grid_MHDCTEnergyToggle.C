@@ -54,110 +54,108 @@
 
 Eint dbg = FALSE;
 
-Eint  MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *LevelArray[]){
-    //Converts the TotalEnergy field from specific to conserved.
-    //This is a stopgap to ensure the code can be used while dcollins tracks down a problem
-    //in a solver.
+Eint MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+                        LevelHierarchyEntry *LevelArray[]) {
+  //Converts the TotalEnergy field from specific to conserved.
+  //This is a stopgap to ensure the code can be used while dcollins tracks down a problem
+  //in a solver.
 
-    if( MHDCTUseSpecificEnergy )
-        return SUCCESS;
-    LevelHierarchyEntry *Temp;
-    MHDCTUseSpecificEnergy = TRUE; //just this once...
-    for (Eint i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++){
-        Temp = LevelArray[i];
-        while (Temp != NULL) {
-          Temp->GridData->MHDCT_ConvertEnergyToConservedS();
-          Temp = Temp->NextGridThisLevel;
-        }
-    }
-    MHDCTUseSpecificEnergy = FALSE;
+  if (MHDCTUseSpecificEnergy)
     return SUCCESS;
+  LevelHierarchyEntry *Temp;
+  MHDCTUseSpecificEnergy = TRUE;  //just this once...
+  for (Eint i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
+    Temp = LevelArray[i];
+    while (Temp != NULL) {
+      Temp->GridData->MHDCT_ConvertEnergyToConservedS();
+      Temp = Temp->NextGridThisLevel;
+    }
+  }
+  MHDCTUseSpecificEnergy = FALSE;
+  return SUCCESS;
 }
 
-Eint grid::MHDCT_ConvertEnergyToConservedS()
-{
-
-    if ( HydroMethod != MHD_Li ||  EquationOfState != 0 || ProcessorNumber != MyProcessorNumber || MHDCTUseSpecificEnergy == FALSE)
-        return SUCCESS;
-
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size=1;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-                         Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    }
-
-    for (Eint dim = 0; dim < GridRank; dim++)
-        size *= GridDimension[dim];
-    for (Eint i=0;i<size;i++){
-        BaryonField[TENum][i] *= BaryonField[DensNum][i];
-    }
-    
+Eint grid::MHDCT_ConvertEnergyToConservedS() {
+  if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
+      MHDCTUseSpecificEnergy == FALSE)
     return SUCCESS;
-}
-    
 
-Eint grid::MHDCT_ConvertEnergyToConservedC()
-{
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+  }
 
-    if ( HydroMethod != MHD_Li ||  EquationOfState != 0 || ProcessorNumber != MyProcessorNumber || MHDCTUseSpecificEnergy == TRUE )
-        return SUCCESS;
+  for (Eint dim = 0; dim < GridRank; dim++)
+    size *= GridDimension[dim];
+  for (Eint i = 0; i < size; i++) {
+    BaryonField[TENum][i] *= BaryonField[DensNum][i];
+  }
 
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-                         Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    }
-
-    //Conversion to specific uses a copied temporary variable.
-    delete [] BaryonField[TENum];
-    BaryonField[TENum] = MHDCT_temp_conserved_energy;
-    MHDCT_temp_conserved_energy= NULL;
-
-    return SUCCESS;
+  return SUCCESS;
 }
 
-Eint grid::MHDCT_ConvertEnergyToSpecificC()
-{
-    //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
-    //Creates new BaryonField[TENum] (specific) for output and computation of pressure
-    
-    if ( HydroMethod != MHD_Li ||  EquationOfState != 0 || ProcessorNumber != MyProcessorNumber || MHDCTUseSpecificEnergy == TRUE )
-        return SUCCESS;
-
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size=1;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-                     Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) 
-        ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    
-    for (Eint dim = 0; dim < GridRank; dim++)
-        size *= GridDimension[dim];
-
-    MHDCT_temp_conserved_energy = BaryonField[TENum];
-    BaryonField[TENum] = new Real[size];
-    for (Eint i=0; i<size; i++)
-        BaryonField[TENum][i] = MHDCT_temp_conserved_energy[i]/BaryonField[DensNum][i];
-
+Eint grid::MHDCT_ConvertEnergyToConservedC() {
+  if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
+      MHDCTUseSpecificEnergy == TRUE)
     return SUCCESS;
+
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+  }
+
+  //Conversion to specific uses a copied temporary variable.
+  delete[] BaryonField[TENum];
+  BaryonField[TENum] = MHDCT_temp_conserved_energy;
+  MHDCT_temp_conserved_energy = NULL;
+
+  return SUCCESS;
 }
 
-Eint grid::MHDCT_ConvertEnergyToSpecificS()
-{
-    //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
-    //Creates new BaryonField[TENum] (specific) for output and computation of pressure
-    
-    if ( HydroMethod != MHD_Li ||  EquationOfState != 0 || ProcessorNumber != MyProcessorNumber || MHDCTUseSpecificEnergy == FALSE )
-        return SUCCESS;
+Eint grid::MHDCT_ConvertEnergyToSpecificC() {
+  //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
+  //Creates new BaryonField[TENum] (specific) for output and computation of pressure
 
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size=1;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-                     Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) 
-        ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    
-    for (Eint dim = 0; dim < GridRank; dim++)
-        size *= GridDimension[dim];
-
-    for (Eint i=0;i<size;i++)
-        BaryonField[TENum][i]  /= BaryonField[DensNum][i];
-
+  if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
+      MHDCTUseSpecificEnergy == TRUE)
     return SUCCESS;
+
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL)
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+
+  for (Eint dim = 0; dim < GridRank; dim++)
+    size *= GridDimension[dim];
+
+  MHDCT_temp_conserved_energy = BaryonField[TENum];
+  BaryonField[TENum] = new Real[size];
+  for (Eint i = 0; i < size; i++)
+    BaryonField[TENum][i] = MHDCT_temp_conserved_energy[i] / BaryonField[DensNum][i];
+
+  return SUCCESS;
+}
+
+Eint grid::MHDCT_ConvertEnergyToSpecificS() {
+  //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
+  //Creates new BaryonField[TENum] (specific) for output and computation of pressure
+
+  if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
+      MHDCTUseSpecificEnergy == FALSE)
+    return SUCCESS;
+
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL)
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+
+  for (Eint dim = 0; dim < GridRank; dim++)
+    size *= GridDimension[dim];
+
+  for (Eint i = 0; i < size; i++)
+    BaryonField[TENum][i] /= BaryonField[DensNum][i];
+
+  return SUCCESS;
 }

@@ -12,9 +12,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define SHOCK_POOL_EXTERN
+#define SHOCK_POOL_EXTERN
 #else /* DEFINE_STORAGE */
-# define SHOCK_POOL_EXTERN extern
+#define SHOCK_POOL_EXTERN extern
 #endif /* DEFINE_STORAGE */
 
 /* Angle of the vector of propogation with respect to the x-axis.  */
@@ -39,4 +39,4 @@ SHOCK_POOL_EXTERN Real ShockPoolShockVelocity[MAX_DIMENSION];
 
 /* Delay of shock */
 
-SHOCK_POOL_EXTERN Real ShockPoolDelay; 
+SHOCK_POOL_EXTERN Real ShockPoolDelay;

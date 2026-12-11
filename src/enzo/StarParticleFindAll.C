@@ -44,15 +44,12 @@ static MPI_Datatype MPI_STAR;
 StarBuffer *recvBuffer = NULL, *sendBuffer = NULL;
 Eint recvBufferSize = 0, sendBufferSize = 0;
 
-void InsertStarAfter(Star * &Node, Star * &NewNode);
-void DeleteStarList(Star * &Node);
-Star* StarBufferToList(StarBuffer *buffer, Eint n);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
+void DeleteStarList(Star *&Node);
+Star *StarBufferToList(StarBuffer *buffer, Eint n);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
-Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
-{
-
+Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   Eint level, GridNum, TotalNumberOfStars, LocalNumberOfStars;
   Star *LocalStars = NULL, *GridStars = NULL, *cstar = NULL;
   HierarchyEntry **Grids;
@@ -66,36 +63,34 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     DeleteStarList(AllStars);
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-
     NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
     NumberOfStarsInGrids = new Eint[NumberOfGrids];
 
     for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
-
       // First update any existing star particles (e.g. position,
       // velocity)
       if (Grids[GridNum]->GridData->UpdateStarParticles(level) == FAIL) {
-		ENZO_FAIL("Error in grid::UpdateStarParticles.");
+        ENZO_FAIL("Error in grid::UpdateStarParticles.");
       }
 
       // Then find any newly created star particles
       if (Grids[GridNum]->GridData->FindNewStarParticles(level) == FAIL) {
-		ENZO_FAIL("Error in grid::FindNewStarParticles.");
+        ENZO_FAIL("Error in grid::FindNewStarParticles.");
       }
 
       // Now copy any stars into the local linked list
       NumberOfStarsInGrids[GridNum] = 0;
       GridStars = Grids[GridNum]->GridData->ReturnStarPointer();
       while (GridStars != NULL) {
-	cstar = GridStars->copy();
-	InsertStarAfter(LocalStars, cstar);
-	GridStars = GridStars->NextStar;
-	NumberOfStarsInGrids[GridNum]++;
-      } // ENDWHILE stars
+        cstar = GridStars->copy();
+        InsertStarAfter(LocalStars, cstar);
+        GridStars = GridStars->NextStar;
+        NumberOfStarsInGrids[GridNum]++;
+      }  // ENDWHILE stars
 
       LocalNumberOfStars += NumberOfStarsInGrids[GridNum];
 
-    } // ENDFOR grids
+    }  // ENDFOR grids
 
     /* Synchronize number of stars across processors */
 
@@ -105,10 +100,10 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 //      Grids[GridNum]->GridData->SetNumberOfStars(NumberOfStarsInGrids[GridNum]);
 #endif
 
-    delete [] Grids;
-    delete [] NumberOfStarsInGrids;
+    delete[] Grids;
+    delete[] NumberOfStarsInGrids;
 
-  } // ENDFOR level
+  }  // ENDFOR level
 
   /***********************************************/
   /*                                             */
@@ -117,7 +112,6 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
   /***********************************************/
 
   if (NumberOfProcessors > 1) {
-
 #ifdef USE_MPI
     Eint i;
     if (FirstTimeCalled) {
@@ -131,8 +125,7 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     std::int32_t *nCount = new std::int32_t[NumberOfProcessors];
     std::int32_t *displace = new std::int32_t[NumberOfProcessors];
 
-    MPI_Allgather(&LocalNumberOfStars, 1, MPI_INT, nCount, 1, MPI_INT, 
-		  MPI_COMM_WORLD);
+    MPI_Allgather(&LocalNumberOfStars, 1, MPI_INT, nCount, 1, MPI_INT, MPI_COMM_WORLD);
 
     /* Generate displacement list. */
 
@@ -144,58 +137,49 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     /* If any, gather all shining particles */
 
     if (TotalNumberOfStars > 0) {
-      if ((size_t) recvBufferSize > 2 * ceil_log2(TotalNumberOfStars))
-      {
-       // Avoiding recvBuffer occurs memoeries which exceed 2 times of the powers of buffer space which has minimum space to contain TotalNumberOfStars.
-        delete [] recvBuffer;
+      if ((size_t)recvBufferSize > 2 * ceil_log2(TotalNumberOfStars)) {
+        // Avoiding recvBuffer occurs memoeries which exceed 2 times of the powers of buffer space which has minimum space to contain TotalNumberOfStars.
+        delete[] recvBuffer;
         recvBufferSize = 0;
       }
       if (TotalNumberOfStars > recvBufferSize) {
-        if (recvBufferSize > 0)
-        {
-            recvBufferSize = ceil_log2(TotalNumberOfStars);
-            delete [] recvBuffer;
-        }
-        else recvBufferSize = ceil_log2(TotalNumberOfStars);
+        if (recvBufferSize > 0) {
+          recvBufferSize = ceil_log2(TotalNumberOfStars);
+          delete[] recvBuffer;
+        } else
+          recvBufferSize = ceil_log2(TotalNumberOfStars);
         recvBuffer = new StarBuffer[recvBufferSize];
       }
-      if ((LocalNumberOfStars > 0) && ((size_t) sendBufferSize > 2 * ceil_log2(LocalNumberOfStars)))
-      {
-       // Avoiding sendBuffer occurs memoeries which exceed 2 times of the powers of buffer space which has minimum space to contain LocalNumberOfStars.
-        delete [] sendBuffer;
+      if ((LocalNumberOfStars > 0) &&
+          ((size_t)sendBufferSize > 2 * ceil_log2(LocalNumberOfStars))) {
+        // Avoiding sendBuffer occurs memoeries which exceed 2 times of the powers of buffer space which has minimum space to contain LocalNumberOfStars.
+        delete[] sendBuffer;
         sendBufferSize = 0;
       }
-      if (LocalNumberOfStars > sendBufferSize) 
-      { 
-        if(sendBufferSize > 0)
-        {
-            sendBufferSize = ceil_log2(LocalNumberOfStars);
-            delete [] sendBuffer;
-        }
-        else sendBufferSize = ceil_log2(LocalNumberOfStars); 
+      if (LocalNumberOfStars > sendBufferSize) {
+        if (sendBufferSize > 0) {
+          sendBufferSize = ceil_log2(LocalNumberOfStars);
+          delete[] sendBuffer;
+        } else
+          sendBufferSize = ceil_log2(LocalNumberOfStars);
         sendBuffer = new StarBuffer[sendBufferSize];
       }
-      if (LocalNumberOfStars > 0)
-      {
-          LocalStars->StarListToBuffer(sendBuffer, LocalNumberOfStars);
-      }
-      else
-      { 
+      if (LocalNumberOfStars > 0) {
+        LocalStars->StarListToBuffer(sendBuffer, LocalNumberOfStars);
+      } else {
         // Due to No local star, reinitialise sendbuffer.
         // release memories and reset sendBufferSize.
-        if(sendBufferSize > 0)
-        {
-            delete [] sendBuffer;
-            sendBufferSize = 0;
+        if (sendBufferSize > 0) {
+          delete[] sendBuffer;
+          sendBufferSize = 0;
         }
         sendBuffer = NULL;
       }
 
       /* Share all data with all processors */
 
-      MPI_Allgatherv(sendBuffer, LocalNumberOfStars, MPI_STAR,
-		     recvBuffer, nCount, displace, MPI_STAR,
-		     MPI_COMM_WORLD);
+      MPI_Allgatherv(sendBuffer, LocalNumberOfStars, MPI_STAR, recvBuffer, nCount, displace,
+                     MPI_STAR, MPI_COMM_WORLD);
 
       AllStars = StarBufferToList(recvBuffer, TotalNumberOfStars);
 
@@ -205,45 +189,44 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
       cstar = AllStars;
       Star *lstar = LocalStars;
       for (i = 0; i < TotalNumberOfStars; i++) {
-	i0 = displace[MyProcessorNumber];
-	i1 = (MyProcessorNumber < NumberOfProcessors-1) ? 
-	  displace[MyProcessorNumber+1] : TotalNumberOfStars;
+        i0 = displace[MyProcessorNumber];
+        i1 = (MyProcessorNumber < NumberOfProcessors - 1) ? displace[MyProcessorNumber + 1]
+                                                          : TotalNumberOfStars;
 
-	// local processors from Allgatherv
-	if (i >= i0 && i < i1) {
-	  cstar->AssignCurrentGrid(lstar->ReturnCurrentGrid());
-	  lstar = lstar->NextStar;
-	} // ENDIF local
-	else
-	  cstar->AssignCurrentGrid(NULL);
+        // local processors from Allgatherv
+        if (i >= i0 && i < i1) {
+          cstar->AssignCurrentGrid(lstar->ReturnCurrentGrid());
+          lstar = lstar->NextStar;
+        }  // ENDIF local
+        else
+          cstar->AssignCurrentGrid(NULL);
 
-	cstar = cstar->NextStar;
+        cstar = cstar->NextStar;
 
-      } // ENDFOR stars
+      }  // ENDFOR stars
 
       DeleteStarList(LocalStars);
 
     } /* ENDIF TotalNumberOfStars > 0 */
 
-    delete [] nCount;
-    delete [] displace;
+    delete[] nCount;
+    delete[] displace;
 #endif /* USE_MPI */
-  }  /* ENDIF NumberOfProcessors > 1 */
+  } /* ENDIF NumberOfProcessors > 1 */
   else {
     TotalNumberOfStars = LocalNumberOfStars;
     AllStars = LocalStars;
   }
 
   /* Find minimum stellar lifetime */
-  
+
   for (cstar = AllStars; cstar; cstar = cstar->NextStar)
     if (cstar->ReturnMass() > 1e-9)
       minStarLifetime = enzo::min(minStarLifetime, cstar->ReturnLifetime());
 
   /* Store in global variable */
-  
+
   G_TotalNumberOfStars = TotalNumberOfStars;
 
   return SUCCESS;
-
 }

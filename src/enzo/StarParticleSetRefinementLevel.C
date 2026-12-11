@@ -31,13 +31,10 @@
 #include "CommunicationUtilities.h"
 
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint StarParticleSetRefinementLevel(Star *AllStars)
-{
-
+Eint StarParticleSetRefinementLevel(Star *AllStars) {
   if (PopIIISupernovaMustRefine == FALSE)
     return SUCCESS;
 
@@ -48,12 +45,10 @@ Eint StarParticleSetRefinementLevel(Star *AllStars)
   FLOAT GridTime;
   Eint RefinementLevel = -1;
   Real factor, Diameter, DesiredResolution;
-  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
-    DensityUnits;
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
   Star *cstar;
 
   for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
-
     // CurrentGrid is NULL if the grid is not on this processor.
     if (cstar->ReturnCurrentGrid() == NULL)
       continue;
@@ -64,35 +59,30 @@ Eint StarParticleSetRefinementLevel(Star *AllStars)
     if (cstar->ReturnType() == PopIII) {
       GridTime = cstar->ReturnCurrentGrid()->ReturnTime();
       factor = (GridTime - cstar->ReturnBirthtime()) / cstar->ReturnLifetime();
-      if (factor > 1 && factor < EndRefineAtTime && 
-	  cstar->ReturnMass() <= 1e-9) {
+      if (factor > 1 && factor < EndRefineAtTime && cstar->ReturnMass() <= 1e-9) {
+        GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 GridTime);
 
-	GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-		 &TimeUnits, &VelocityUnits, GridTime);
+        Diameter = 2.0 * Real(CalculateBlastWaveRadius(cstar->ReturnFinalMass(), AmbientDensity,
+                                                       (factor - 1) * TimeUnits) /
+                              double(LengthUnits));
 
-	Diameter = 2.0 *
-	  Real(CalculateBlastWaveRadius(cstar->ReturnFinalMass(), 
-					 AmbientDensity,
-					 (factor-1)*TimeUnits) 
-		/ double(LengthUnits));
+        // Given how many cells we want to resolve the diameter,
+        // calculate the refinement level
+        DesiredResolution = Diameter / PopIIISupernovaMustRefineResolution;
 
-	// Given how many cells we want to resolve the diameter,
-	// calculate the refinement level
-	DesiredResolution = Diameter / PopIIISupernovaMustRefineResolution;
+        RefinementLevel = enzo::nint(ceil(logf(TopGridDx[0] / DesiredResolution) / logf(RefineBy)));
 
-	RefinementLevel = 
-	  enzo::nint(ceil(logf(TopGridDx[0]/DesiredResolution) / logf(RefineBy)));
+        enzo::print("Diameter = {:g}, factor = {:f}, Need_dx = {:g} (lvl {}), MustRefineTo = {}\n",
+                    Diameter, factor, DesiredResolution, cstar->ReturnLevel(), RefinementLevel);
+        RefinementLevel = enzo::min(enzo::max(RefinementLevel, 0), RefinementLevel);
 
-	enzo::print("Diameter = {:g}, factor = {:f}, Need_dx = {:g} (lvl {}), MustRefineTo = {}\n", Diameter, factor, DesiredResolution, cstar->ReturnLevel(), RefinementLevel);
-	RefinementLevel = enzo::min(enzo::max(RefinementLevel, 0), RefinementLevel);
+      }  // ENDIF recent SN
+    }  // ENDIF PopIII star
 
-      } // ENDIF recent SN
-    } // ENDIF PopIII star
-
-  } // ENDFOR stars
+  }  // ENDFOR stars
 
   MetallicityRefinementMinLevel = CommunicationMaxValue(RefinementLevel);
 
   return SUCCESS;
-
 }

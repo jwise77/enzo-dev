@@ -29,42 +29,36 @@
 #include "phys_constants.h"
 
 /* default constants */
-#define DEFAULT_MU 0.6       // mean molecular mass
-#define MIN_TEMP 1.0         // minimum temperature [K]
-
+#define DEFAULT_MU 0.6  // mean molecular mass
+#define MIN_TEMP 1.0    // minimum temperature [K]
 
 // function prototypes
 Eint InitializeRateData(FLOAT Time);
 
-
-
-
-Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, 
-			       HierarchyEntry &TopGrid,
-			       TopGridData &MetaData, Eint local)
-{
+Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, Eint local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering RHIonizationTestInitialize routine\n");
 
-  const char *kphHIName    = "HI_kph";
-  const char *kphHeIName   = "HeI_kph";
-  const char *kphHeIIName  = "HeII_kph";
-  const char *gammaName    = "PhotoGamma";
+  const char *kphHIName = "HI_kph";
+  const char *kphHeIName = "HeI_kph";
+  const char *kphHeIIName = "HeII_kph";
+  const char *gammaName = "PhotoGamma";
   const char *kdissH2IName = "H2I_kdiss";
-  const char *DensName  = "Density";
-  const char *TEName    = "TotalEnergy";
-  const char *IEName    = "Internal_Energy";
-  const char *Vel0Name  = "x-velocity";
-  const char *Vel1Name  = "y-velocity";
-  const char *Vel2Name  = "z-velocity";
-  const char *RadName   = "Grey_Radiation_Energy";
-  const char *HIName    = "HI_Density";
-  const char *HIIName   = "HII_Density";
-  const char *HeIName   = "HeI_Density";
-  const char *HeIIName  = "HeII_Density";
+  const char *DensName = "Density";
+  const char *TEName = "TotalEnergy";
+  const char *IEName = "Internal_Energy";
+  const char *Vel0Name = "x-velocity";
+  const char *Vel1Name = "y-velocity";
+  const char *Vel2Name = "z-velocity";
+  const char *RadName = "Grey_Radiation_Energy";
+  const char *HIName = "HI_Density";
+  const char *HIIName = "HII_Density";
+  const char *HeIName = "HeI_Density";
+  const char *HeIIName = "HeII_Density";
   const char *HeIIIName = "HeIII_Density";
-  const char *DeName    = "Electron_Density";
+  const char *DeName = "Electron_Density";
 
   // local declarations
   char line[MAX_LINE_LENGTH];
@@ -74,47 +68,48 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
   //  2. ambient gas velocity - free parameter
   //  3. ambient gas temperature
   //  4. ambient radiation energy
-  //  5. Hydrogen mass fraction 
+  //  5. Hydrogen mass fraction
   //  6. initial fraction HII
   //  7. initial fraction HeII
   //  8. initial fraction HeIII
   //  9. Number of chemical species
   // 10. mesh spacing
-  Real RadHydroX0Velocity           = 0.0;
-  Real RadHydroX1Velocity           = 0.0;
-  Real RadHydroX2Velocity           = 0.0;
-  Real RadHydroDensity              = 10.0;
-  Real RadHydroTemperature          = 1.0;
-  Real RadHydroIEnergy              = -1.0;
-  Real RadHydroRadiationEnergy      = 10.0;
+  Real RadHydroX0Velocity = 0.0;
+  Real RadHydroX1Velocity = 0.0;
+  Real RadHydroX2Velocity = 0.0;
+  Real RadHydroDensity = 10.0;
+  Real RadHydroTemperature = 1.0;
+  Real RadHydroIEnergy = -1.0;
+  Real RadHydroRadiationEnergy = 10.0;
   Real RadHydroHydrogenMassFraction = 1.0;
-  Real RadHydroInitialFractionHII   = 0.0;
-  Real RadHydroInitialFractionHeII  = 0.0;
+  Real RadHydroInitialFractionHII = 0.0;
+  Real RadHydroInitialFractionHeII = 0.0;
   Real RadHydroInitialFractionHeIII = 0.0;
-  Eint   RadHydroChemistry            = 1;
+  Eint RadHydroChemistry = 1;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
     FILE *RHfptr;
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
-	// read relevant problem parameters
-	enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity, RadHydroX2Velocity);
-	enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
-	enzo::read_param(line, "RadHydroDensity", RadHydroDensity);
-	enzo::read_param(line, "RadHydroTemperature", RadHydroTemperature);
-	enzo::read_param(line, "RadHydroIEnergy", RadHydroIEnergy);
-	enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
-	if (RadHydroChemistry > 0) {
-	  enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
-	  enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
-	}
-	if ((RadHydroChemistry == 3) || (MultiSpecies == 1)) {
-	  enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
-	  enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
-	}
- 
-      } // end input from parameter file
+        // read relevant problem parameters
+        enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity,
+                               RadHydroX2Velocity);
+        enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
+        enzo::read_param(line, "RadHydroDensity", RadHydroDensity);
+        enzo::read_param(line, "RadHydroTemperature", RadHydroTemperature);
+        enzo::read_param(line, "RadHydroIEnergy", RadHydroIEnergy);
+        enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
+        if (RadHydroChemistry > 0) {
+          enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
+          enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
+        }
+        if ((RadHydroChemistry == 3) || (MultiSpecies == 1)) {
+          enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
+          enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
+        }
+
+      }  // end input from parameter file
       fclose(RHfptr);
     }
   }
@@ -122,12 +117,15 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
   /* error checking */
   if (Mu != DEFAULT_MU) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print(stderr, "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu, DEFAULT_MU);
+      enzo::print(
+          stderr,
+          "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu,
+          DEFAULT_MU);
     Mu = DEFAULT_MU;
   }
 
   // set up CoolData object if not already set up
-  if (CoolData.ceHI == NULL) 
+  if (CoolData.ceHI == NULL)
     if (InitializeRateData(MetaData.Time) == FAIL) {
       enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
@@ -138,38 +136,35 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
     if (RadHydroTemperature == -1.0) {
       enzo::print(stderr, "Initialize error: either temperature or IEnergy required!\n");
       return FAIL;
-    }
-    else {
-      RadHydroTemperature = enzo::max(RadHydroTemperature,MIN_TEMP); // enforce minimum
+    } else {
+      RadHydroTemperature = enzo::max(RadHydroTemperature, MIN_TEMP);  // enforce minimum
       Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu;
-      if (RadHydroChemistry == 0) 
-	mu = DEFAULT_MU;
+      if (RadHydroChemistry == 0)
+        mu = DEFAULT_MU;
       else if (RadHydroChemistry == 1) {
-	nH = RadHydroDensity*RadHydroHydrogenMassFraction;
-	HI = nH*(1.0 - RadHydroInitialFractionHII);
-	HII = nH*RadHydroInitialFractionHII;
-	ne = HII;
-	num_dens = HI + HII + ne;
-	mu = RadHydroDensity/num_dens;
-      }
-      else if (RadHydroChemistry == 3) {
-	nH = RadHydroDensity*RadHydroHydrogenMassFraction;
-	nHe = RadHydroDensity*(1.0 - RadHydroHydrogenMassFraction);
-	HI = nH*(1.0 - RadHydroInitialFractionHII);
-	HII = nH*RadHydroInitialFractionHII;
-	HeII = nHe*RadHydroInitialFractionHeII;
-	HeIII = nHe*RadHydroInitialFractionHeIII;
-	HeI = nHe - HeII - HeIII;
-	ne = HII + HeII/4.0 + HeIII/2.0;
-	num_dens = 0.25*(HeI + HeII + HeIII) + HI + HII + ne;
-	mu = RadHydroDensity/num_dens;
-      }
-      else {
-	enzo::print(stderr, "Initialize error: NChem != {{0,1,3}}\n");
-	return FAIL;	
+        nH = RadHydroDensity * RadHydroHydrogenMassFraction;
+        HI = nH * (1.0 - RadHydroInitialFractionHII);
+        HII = nH * RadHydroInitialFractionHII;
+        ne = HII;
+        num_dens = HI + HII + ne;
+        mu = RadHydroDensity / num_dens;
+      } else if (RadHydroChemistry == 3) {
+        nH = RadHydroDensity * RadHydroHydrogenMassFraction;
+        nHe = RadHydroDensity * (1.0 - RadHydroHydrogenMassFraction);
+        HI = nH * (1.0 - RadHydroInitialFractionHII);
+        HII = nH * RadHydroInitialFractionHII;
+        HeII = nHe * RadHydroInitialFractionHeII;
+        HeIII = nHe * RadHydroInitialFractionHeIII;
+        HeI = nHe - HeII - HeIII;
+        ne = HII + HeII / 4.0 + HeIII / 2.0;
+        num_dens = 0.25 * (HeI + HeII + HeIII) + HI + HII + ne;
+        mu = RadHydroDensity / num_dens;
+      } else {
+        enzo::print(stderr, "Initialize error: NChem != {{0,1,3}}\n");
+        return FAIL;
       }
       // compute the internal energy
-      RadHydroIEnergy = kboltz*RadHydroTemperature/mu/mh/(Gamma-1.0);
+      RadHydroIEnergy = kboltz * RadHydroTemperature / mu / mh / (Gamma - 1.0);
     }
   }
 
@@ -177,11 +172,10 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
   HierarchyEntry *Temp = &TopGrid;
   while (Temp != NULL) {
     if (Temp->GridData->RHIonizationTestInitializeGrid(
-		        RadHydroChemistry, RadHydroDensity, RadHydroX0Velocity,
-			RadHydroX1Velocity, RadHydroX2Velocity, RadHydroIEnergy,
-			RadHydroRadiationEnergy, RadHydroHydrogenMassFraction,
-			RadHydroInitialFractionHII, RadHydroInitialFractionHeII,
-			RadHydroInitialFractionHeIII, local) == FAIL) {
+            RadHydroChemistry, RadHydroDensity, RadHydroX0Velocity, RadHydroX1Velocity,
+            RadHydroX2Velocity, RadHydroIEnergy, RadHydroRadiationEnergy,
+            RadHydroHydrogenMassFraction, RadHydroInitialFractionHII, RadHydroInitialFractionHeII,
+            RadHydroInitialFractionHeIII, local) == FAIL) {
       enzo::print(stderr, "Error in RHIonizationTestInitializeGrid.\n");
       return FAIL;
     }
@@ -192,7 +186,7 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
   Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
-  if (DualEnergyFormalism) 
+  if (DualEnergyFormalism)
     DataLabel[BaryonField++] = IEName;
   DataLabel[BaryonField++] = Vel0Name;
   DataLabel[BaryonField++] = Vel1Name;
@@ -221,7 +215,7 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
       DataLabel[BaryonField++] = kdissH2IName;
   }
 
-  for (Eint i=0; i<BaryonField; i++) 
+  for (Eint i = 0; i < BaryonField; i++)
     DataUnits[i] = NULL;
 
   return SUCCESS;
@@ -230,7 +224,6 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
 
   enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
- 
-#endif
 
+#endif
 }

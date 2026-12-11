@@ -27,9 +27,7 @@
 #include "fortran.def"
 #include "Grid.h"
 
-Eint grid::ConvertToCellCenteredRadiation()
-{
-
+Eint grid::ConvertToCellCenteredRadiation() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -39,8 +37,8 @@ Eint grid::ConvertToCellCenteredRadiation()
   /* Find radiative transfer fields. */
 
   Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
-				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   Eint rkph, rgamma, field;
 
@@ -49,46 +47,44 @@ Eint grid::ConvertToCellCenteredRadiation()
       rkph = FieldUndefined;
       rgamma = FieldUndefined;
       switch (FieldType[field]) {
-      case HIDensity:
-	rkph = kphHINum;
-	rgamma = gammaNum;
-	break;
-      case HeIDensity:
-	if (RadiativeTransferHydrogenOnly == FALSE)
-	  rkph = kphHeINum;
-	break;
-      case HeIIDensity:
-	if (RadiativeTransferHydrogenOnly == FALSE)
-	  rkph = kphHeIINum;
-	break;
-      } // ENDSWITCH field
+        case HIDensity:
+          rkph = kphHINum;
+          rgamma = gammaNum;
+          break;
+        case HeIDensity:
+          if (RadiativeTransferHydrogenOnly == FALSE)
+            rkph = kphHeINum;
+          break;
+        case HeIIDensity:
+          if (RadiativeTransferHydrogenOnly == FALSE)
+            rkph = kphHeIINum;
+          break;
+      }  // ENDSWITCH field
 
       if (rkph != FieldUndefined) {
-	if (InterpolatedField[rkph] == NULL) {
-	  ENZO_VFAIL("InterpolatedField[{}] not allocated.\n", rkph)
-	}
-	this->ComputeCellCenteredField(rkph);
+        if (InterpolatedField[rkph] == NULL) {
+          ENZO_VFAIL("InterpolatedField[{}] not allocated.\n", rkph)
+        }
+        this->ComputeCellCenteredField(rkph);
       }
 
       if (rgamma != FieldUndefined) {
-	if (InterpolatedField[rgamma] == NULL) {
-	  ENZO_VFAIL("InterpolatedField[{}] not allocated.\n", rgamma)
-	}
-	this->ComputeCellCenteredField(rgamma);
+        if (InterpolatedField[rgamma] == NULL) {
+          ENZO_VFAIL("InterpolatedField[{}] not allocated.\n", rgamma)
+        }
+        this->ComputeCellCenteredField(rgamma);
       }
 
-    } // ENDIF fields to interpolate
+    }  // ENDIF fields to interpolate
 
   /* Clean up :: these are defined in ComputeCellCenteredField */
 
   if (BaryonField[NumberOfBaryonFields] != NULL) {
-
-    delete [] BaryonField[NumberOfBaryonFields];
-    delete [] InterpolatedField[NumberOfBaryonFields];
+    delete[] BaryonField[NumberOfBaryonFields];
+    delete[] InterpolatedField[NumberOfBaryonFields];
     BaryonField[NumberOfBaryonFields] = NULL;
     InterpolatedField[NumberOfBaryonFields] = NULL;
   }
-  
-  return SUCCESS;
 
+  return SUCCESS;
 }

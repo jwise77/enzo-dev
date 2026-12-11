@@ -12,7 +12,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -21,17 +21,14 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* function prototypes */
- 
-void grid::DeleteBaryonFields()
-{
- 
+
+void grid::DeleteBaryonFields() {
   Eint i;
- 
+
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-    delete [] BaryonField[i];
-    BaryonField[i]    = NULL;
+    delete[] BaryonField[i];
+    BaryonField[i] = NULL;
   }
- 
 }

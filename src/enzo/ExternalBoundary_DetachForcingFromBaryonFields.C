@@ -13,7 +13,7 @@
 /    SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -23,19 +23,16 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint ExternalBoundary::DetachForcingFromBaryonFields()
-{
- 
+
+Eint ExternalBoundary::DetachForcingFromBaryonFields() {
   /* BaryonFields. */
- 
+
   for (Eint dim = 0; dim < BoundaryRank; dim++)
-    BoundaryFieldType[NumberOfBaryonFields-1-dim] = FieldUndefined;
+    BoundaryFieldType[NumberOfBaryonFields - 1 - dim] = FieldUndefined;
   NumberOfBaryonFields -= BoundaryRank;
- 
+
   if (debug)
     enzo::print("ForcingDetachedFromBoundary NBF {}\n", NumberOfBaryonFields);
- 
+
   return SUCCESS;
- 
 }

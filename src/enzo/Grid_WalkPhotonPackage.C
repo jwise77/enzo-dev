@@ -44,37 +44,34 @@
 #define MIN_TAU_IFRONT 0.1
 #define TAU_DELETE_PHOTON 10.0
 #define GEO_CORRECTION
-#define H_SPECIES           3         //Includes HI, HeI, HeII
-#define ALLSPECIES          6         //includes HI, HeI, HeII, H2I, H2II and HM
-#define HIField             0
-#define HeIField            1
-#define HeIIField           2
-#define H2IField            3
-#define HIIField            4
-#define HMField             5
-#define H2IIField           6
+#define H_SPECIES 3   //Includes HI, HeI, HeII
+#define ALLSPECIES 6  //includes HI, HeI, HeII, H2I, H2II and HM
+#define HIField 0
+#define HeIField 1
+#define HeIIField 2
+#define H2IField 3
+#define HIIField 4
+#define HMField 5
+#define H2IIField 6
 
 Eint SplitPhotonPackage(PhotonPackageEntry *PP);
 FLOAT FindCrossSection(Eint type, Real energy);
 Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint mode);
-static void CalculateCrossSection(PhotonPackageEntry **PP, FLOAT *sigma, Real LengthUnits, 
-				  Real &nSecondaryHII, Real &nSecondaryHeII);
+static void CalculateCrossSection(PhotonPackageEntry **PP, FLOAT *sigma, Real LengthUnits,
+                                  Real &nSecondaryHII, Real &nSecondaryHeII);
 static void ResetdPi(FLOAT *dPi);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, 
-			    grid **MoveToGrid, grid *ParentGrid, grid *CurrentGrid, 
-			    grid **Grids0, Eint nGrids0, Eint &DeleteMe, 
-			    Eint &PauseMe, Eint &DeltaLevel, Real LightCrossingTime,
-			    Real LightSpeed, Eint level, Real MinimumPhotonFlux) {
-
+Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *ParentGrid,
+                             grid *CurrentGrid, grid **Grids0, Eint nGrids0, Eint &DeleteMe,
+                             Eint &PauseMe, Eint &DeltaLevel, Real LightCrossingTime,
+                             Real LightSpeed, Eint level, Real MinimumPhotonFlux) {
   const Real EnergyThresholds[] = {13.6, 24.6, 54.4, 11.2, 0.755, 100.0};
-  const Real PopulationFractions[] = {1.0, 0.25, 0.25, 1.0, 1.0, 1.0, 1.0}; //Matches Fields
+  const Real PopulationFractions[] = {1.0, 0.25, 0.25, 1.0, 1.0, 1.0, 1.0};  //Matches Fields
   const Real EscapeRadiusFractions[] = {0.5, 1.0, 2.0};
-  const Eint offset[] = {1, GridDimension[0], GridDimension[0]*GridDimension[1]};
+  const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
   Eint i, index, dim, splitMe, direction;
   Eint keep_walking, TemperatureField = 0;
@@ -90,7 +87,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   FLOAT radius, oldr, cdt, dr;
   FLOAT CellVolume = 1, Volume_inv, Area_inv, SplitCriteron, SplitWithinRadius;
   FLOAT PauseRadius, r_merge, d_ss, d2_ss, u_dot_d, sqrt_term;
-  FLOAT sigma[H2II + 1]; //Accounts for all of the cross sections needed
+  FLOAT sigma[H2II + 1];  //Accounts for all of the cross sections needed
   FLOAT ddr, dP, dP1, EndTime;
   FLOAT dPi[H_SPECIES + 1], dPXray[H_SPECIES + 1];  //+ 1 is to account for Compton
   FLOAT thisDensity, min_dr;
@@ -108,13 +105,14 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
   if ((*PP) == NULL || (*PP)->PreviousPackage == NULL ||
       (*PP)->PreviousPackage->NextPackage != (*PP)) {
-    ENZO_VFAIL("Called grid::WalkPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p}\n", static_cast<const void*>((*PP)), static_cast<const void*>((*PP)->PreviousPackage), static_cast<const void*>(PhotonPackages))
+    ENZO_VFAIL("Called grid::WalkPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p}\n",
+               static_cast<const void *>((*PP)), static_cast<const void *>((*PP)->PreviousPackage),
+               static_cast<const void *>(PhotonPackages))
   }
   /* Get units. */
-  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
-    DensityUnits;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, PhotonTime) == FAIL) {
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               PhotonTime) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
   // Convert from #/s to RT units
@@ -122,26 +120,28 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
      exist in each cell */
 
   Real RaysPerCell = RadiativeTransferRaysPerCell;
-  Real ConvertToProperNumberDensity = DensityUnits/mh;
+  Real ConvertToProperNumberDensity = DensityUnits / mh;
   // Only split photons within this radius if specified
-  SplitWithinRadius = (RadiativeTransferSplitPhotonRadius > 0) ?
-    RadiativeTransferSplitPhotonRadius * (kpc_cm / LengthUnits) : 2.0;
+  SplitWithinRadius = (RadiativeTransferSplitPhotonRadius > 0)
+                          ? RadiativeTransferSplitPhotonRadius * (kpc_cm / LengthUnits)
+                          : 2.0;
 
   /* Convert escape fraction radius into code units */
 
   for (i = 0; i < 3; i++)
-    PhotonEscapeRadius[i] = EscapeRadiusFractions[i] * 
-      RadiativeTransferPhotonEscapeRadius * (kpc_cm / LengthUnits);
+    PhotonEscapeRadius[i] =
+        EscapeRadiusFractions[i] * RadiativeTransferPhotonEscapeRadius * (kpc_cm / LengthUnits);
 
   // speed of light in code units. note this one is independent of a(t)
   c = LightSpeed;
   c_inv = 1.0 / LightSpeed;
 
   /* Calculate the normal direction (HEALPix) */
-  pix2vec_nest64((int64_t) (1 << (*PP)->level), (*PP)->ipix, dir_vec);
+  pix2vec_nest64((int64_t)(1 << (*PP)->level), (*PP)->ipix, dir_vec);
 
-  if (DEBUG) 
-    enzo::print(stderr, "grid::WalkPhotonPackage: {:g} {:g} {:g}. \n", dir_vec[0], dir_vec[1], dir_vec[2]);
+  if (DEBUG)
+    enzo::print(stderr, "grid::WalkPhotonPackage: {:g} {:g} {:g}. \n", dir_vec[0], dir_vec[1],
+                dir_vec[2]);
 
   /***********************************************************************/
   /* Quantities that help finding the cell index and ray characteristics */
@@ -153,20 +153,20 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     s[dim] = (*PP)->SourcePosition[dim];
     u[dim] = dir_vec[dim];
     u_sign[dim] = enzo::sign(u[dim]);
-    u_dir[dim] = (u_sign[dim]+1) / 2;  // Ray direction
+    u_dir[dim] = (u_sign[dim] + 1) / 2;  // Ray direction
 
     // Zeros in y&z directions possible
     if (dim > 0)
       if (fabs(u[dim]) < enzo::coord_epsilon)
-	u[dim] = u_sign[dim]*enzo::coord_epsilon;
+        u[dim] = u_sign[dim] * enzo::coord_epsilon;
 
     u_inv[dim] = 1.0 / u[dim];
 
-    r[dim] = s[dim] + (*PP)->Radius * u[dim]; // Ray position
+    r[dim] = s[dim] + (*PP)->Radius * u[dim];  // Ray position
 
     // Current cell in integer and floating point
-    g[dim] = GridStartIndex[dim] + 
-      enzo::nint(floor((r[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]));
+    g[dim] =
+        GridStartIndex[dim] + enzo::nint(floor((r[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]));
 
     /* Check whether photon is inside the ghost zones.  They can exist
        outside after splitting in tightly packed grids, close to the
@@ -182,18 +182,16 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
     // On cell boundaries, the index will change in negative directions
     if (r[dim] == f[dim])
-      g[dim] += (u_sign[dim]-1)/2;
-
+      g[dim] += (u_sign[dim] - 1) / 2;
   }
 
   /* Before we do anything else, check if the photon belongs in this
      grid, or needs to be moved */
 
-  cindex = GRIDINDEX_NOGHOST(g[0],g[1],g[2]);
+  cindex = GRIDINDEX_NOGHOST(g[0], g[1], g[2]);
   if (SubgridMarker[cindex] != this) {
-    FindPhotonNewGrid(cindex, r, u, g, *PP, *MoveToGrid,
-		      DeltaLevel, DomainWidth, DeleteMe, 
-		      ParentGrid);
+    FindPhotonNewGrid(cindex, r, u, g, *PP, *MoveToGrid, DeltaLevel, DomainWidth, DeleteMe,
+                      ParentGrid);
     return SUCCESS;
   }
 
@@ -208,8 +206,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   */
 
   if (RadiativeTransferSourceClustering && (*PP)->CurrentSource != NULL) {
-    r_merge = RadiativeTransferPhotonMergeRadius *
-      (*PP)->CurrentSource->ClusteringRadius;
+    r_merge = RadiativeTransferPhotonMergeRadius * (*PP)->CurrentSource->ClusteringRadius;
     d2_ss = 0.0;
     u_dot_d = 0.0;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -217,7 +214,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
       d2_ss += d_ss * d_ss;
       u_dot_d += dir_vec[dim] * d_ss;
     }
-    sqrt_term = sqrt(u_dot_d*u_dot_d - d2_ss + r_merge*r_merge);
+    sqrt_term = sqrt(u_dot_d * u_dot_d - d2_ss + r_merge * r_merge);
     if (sqrt_term > u_dot_d)
       PauseRadius = -u_dot_d + sqrt_term;
     else
@@ -233,50 +230,51 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   Real nSecondaryHII = 1, nSecondaryHeII = 1;
   Real xx, heat_factor = 1.0;
   Real ion2_factor[] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
- 
-  CalculateCrossSection(PP, sigma, LengthUnits, nSecondaryHII, nSecondaryHeII);  //sigma in cm^2 * LengthUnits
-  
-  MinTauIfront = MIN_TAU_IFRONT / (sigma[type] / LengthUnits);  // absorb sigma
-  tau_delete = TAU_DELETE_PHOTON / (sigma[type] / LengthUnits); // and make dimensions cm^-2
+
+  CalculateCrossSection(PP, sigma, LengthUnits, nSecondaryHII,
+                        nSecondaryHeII);  //sigma in cm^2 * LengthUnits
+
+  MinTauIfront = MIN_TAU_IFRONT / (sigma[type] / LengthUnits);   // absorb sigma
+  tau_delete = TAU_DELETE_PHOTON / (sigma[type] / LengthUnits);  // and make dimensions cm^-2
 
   // solid angle associated with package (= 4 Pi/N_package[on this level])
   uint64_t Hlevel = (*PP)->level, res = 2L, BRP = 12L;
-  uint64_t Nlevel = BRP * (1L << (res*Hlevel));
+  uint64_t Nlevel = BRP * (1L << (res * Hlevel));
   double n_on_this_level = Nlevel;
-  double omega_package=4*pi/(n_on_this_level);
+  double omega_package = 4 * pi / (n_on_this_level);
   double dtheta = sqrt(omega_package);
-  if(n_on_this_level <= 0.0  || omega_package == INFINITY)  {
+  if (n_on_this_level <= 0.0 || omega_package == INFINITY) {
     enzo::print(stdout, "{}: level = {}\n", __FUNCTION__, level);
-    enzo::print(stdout, "{}: 2*(*PP)->level-1 = {}\n", __FUNCTION__, res*(*PP)->level-1);
-    enzo::print(stdout, "{}: 12 * (1 << (2*(*PP)->level)) = {}\n", __FUNCTION__, BRP * (1L << (res*(*PP)->level)));
+    enzo::print(stdout, "{}: 2*(*PP)->level-1 = {}\n", __FUNCTION__, res * (*PP)->level - 1);
+    enzo::print(stdout, "{}: 12 * (1 << (2*(*PP)->level)) = {}\n", __FUNCTION__,
+                BRP * (1L << (res * (*PP)->level)));
     enzo::print(stdout, "{}: Hlevel = {}\n", __FUNCTION__, Hlevel);
     enzo::print(stdout, "{}: Nlevel = {}\n", __FUNCTION__, Nlevel);
     enzo::print(stdout, "{}: n_on_this_level = {:f}\n", __FUNCTION__, n_on_this_level);
     ENZO_VFAIL("Computation of the number of pixels failed.\n\t level = {}\n", (long)(*PP)->level);
   }
- 
+
   if (RadiativeTransferAdaptiveTimestep)
     EndTime = PhotonTime + LightCrossingTime;
   else
     EndTime = PhotonTime + dtPhoton;
-  
+
   /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				       Vel3Num, TENum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
   /* Find the species fields */
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-    DINum, DIINum, HDINum;
-  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-			HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
-  
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
+  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+                        DINum, DIINum, HDINum);
+
   /* Find radiative transfer fields. */
   Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
-				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
   const Eint kphNum[] = {kphHINum, kphHeINum, kphHeIINum};  //MultiSpecies = 1
   /* Find the pressure fields */
   Eint RPresNum1, RPresNum2, RPresNum3;
@@ -286,23 +284,23 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
   type = (*PP)->Type;
   Real *density = BaryonField[DensNum];
-  Real *fields[7] = { BaryonField[HINum],                                  //HI   = 0
-		       BaryonField[HeINum],                                 //HeI  = 1
-		       BaryonField[HeIINum],                                //HeII = 2
-		       (MultiSpecies > 1) ? BaryonField[H2INum]  : NULL,    //H2I  = 3
-		       BaryonField[HIINum],                                 //HII  = 4
-		       (MultiSpecies > 1) ? BaryonField[HMNum]   : NULL,    //HM   = 5
-		       (MultiSpecies > 1) ? BaryonField[H2IINum] : NULL};   //H2II = 6
+  Real *fields[7] = {BaryonField[HINum],                                 //HI   = 0
+                     BaryonField[HeINum],                                //HeI  = 1
+                     BaryonField[HeIINum],                               //HeII = 2
+                     (MultiSpecies > 1) ? BaryonField[H2INum] : NULL,    //H2I  = 3
+                     BaryonField[HIINum],                                //HII  = 4
+                     (MultiSpecies > 1) ? BaryonField[HMNum] : NULL,     //HM   = 5
+                     (MultiSpecies > 1) ? BaryonField[H2IINum] : NULL};  //H2II = 6
 
   /* Pre-compute some quantities to speed things up */
 
   /* Pre-compute some quantities to speed things up */
-  if(RadiativeTransferH2ShieldType == 1) {
+  if (RadiativeTransferH2ShieldType == 1) {
     TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
   }
 
   dx = CellWidth[0][0];
-  dx2 = dx*dx;
+  dx2 = dx * dx;
   dxhalf = 0.5f * dx;
   SplitCriteron = dx2 / RaysPerCell;
   Volume_inv = 1.0 / CellVolume;
@@ -310,25 +308,24 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
   FLOAT emission_dt_inv = 1.0 / (*PP)->EmissionTimeInterval;
   FLOAT factor1 = emission_dt_inv;
-  FLOAT ExcessEnergyfactor[5]; //Includes iHI, iHeI, iHeII, LW & IR
-   
+  FLOAT ExcessEnergyfactor[5];  //Includes iHI, iHeI, iHeII, LW & IR
+
   /* For X-ray photons, we do heating and ionization for HI/HeI/HeII
      in one shot; see Table 2 of Shull & van Steenberg (1985) */
   if ((*PP)->Type == XRAYS) {
-    for (i = 0; i < 3; i++) //Loop over IONISING_HI -> IONISING_HeII 
+    for (i = 0; i < 3; i++)  //Loop over IONISING_HI -> IONISING_HeII
       if (RadiationXRaySecondaryIon)
-	ExcessEnergyfactor[i] = factor1 * (*PP)->Energy;
+        ExcessEnergyfactor[i] = factor1 * (*PP)->Energy;
       else
-	ExcessEnergyfactor[i] = factor1 * ((*PP)->Energy - EnergyThresholds[i]);
-    if (RadiationXRayComptonHeating) 
+        ExcessEnergyfactor[i] = factor1 * ((*PP)->Energy - EnergyThresholds[i]);
+    if (RadiationXRayComptonHeating)
       TemperatureField = this->GetTemperatureFieldNumberForComptonHeating();
-  }
-  else if ((*PP)->Type != TRACINGSPECTRUM) {
+  } else if ((*PP)->Type != TRACINGSPECTRUM) {
     for (i = 0; i <= (*PP)->Type; i++) {
-      if((*PP)->Type == LW)
-	ExcessEnergyfactor[LW] = 0.0;
+      if ((*PP)->Type == LW)
+        ExcessEnergyfactor[LW] = 0.0;
       else
-	ExcessEnergyfactor[i] = factor1 * ((*PP)->Energy - EnergyThresholds[i]);
+        ExcessEnergyfactor[i] = factor1 * ((*PP)->Energy - EnergyThresholds[i]);
     }
   }
 
@@ -339,19 +336,19 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   if (RadiationFieldType > 0 && RadiativeTransferSourceClustering > 0) {
     flux_floor = dtPhoton * RadiativeTransferFluxBackgroundLimit / sigma[type];
     switch (type) {
-    case iHI:
-      flux_floor *= RateData.k24;
-      break;
-    case iHeI:
-      flux_floor *= RateData.k25;
-      break;
-    case iHeII:
-      flux_floor *= RateData.k26;
-      break;
-    default:
-      flux_floor = 0;
-    } // ENDSWITCH
-  } // ENDIF
+      case iHI:
+        flux_floor *= RateData.k24;
+        break;
+      case iHeI:
+        flux_floor *= RateData.k25;
+        break;
+      case iHeII:
+        flux_floor *= RateData.k26;
+        break;
+      default:
+        flux_floor = 0;
+    }  // ENDSWITCH
+  }  // ENDIF
 
   /* Calculate conversion factor for radiation pressure.  In cgs, we
      actually calculate acceleration due to radiation pressure, (all
@@ -380,7 +377,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   double RadiationPressureConversion = 0.0;
   if (RadiationPressure)
     RadiationPressureConversion =
-      erg_eV * emission_dt_inv * Volume_inv / (DensityUnits * VelocityUnits * clight);
+        erg_eV * emission_dt_inv * Volume_inv / (DensityUnits * VelocityUnits * clight);
 
   // Mark that this grid has radiation (mainly for the coupled rate solver)
   HasRadiation = TRUE;
@@ -394,14 +391,12 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
   keep_walking = 1;
   //cindex = GRIDINDEX_NOGHOST(g[0],g[1],g[2]);
   while (keep_walking) {
-
     /* If the photon has left the grid, determine MoveToGrid,
        DeltaLevel, and DeleteMe, and exit the loop. */
 
     if (SubgridMarker[cindex] != this) {
-      FindPhotonNewGrid(cindex, r, u, g, *PP, *MoveToGrid,
-			DeltaLevel, DomainWidth, DeleteMe, 
-			ParentGrid);
+      FindPhotonNewGrid(cindex, r, u, g, *PP, *MoveToGrid, DeltaLevel, DomainWidth, DeleteMe,
+                        ParentGrid);
       break;
     }
 
@@ -413,13 +408,13 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
        another grid.  */
 
     if (GravityBoundaryType != SubGridIsolated && nGrids0 == 1)
-      if (this->PhotonPeriodicBoundary(cindex, r, g, s, *PP, *MoveToGrid,
-    				       DomainWidth, DeleteMe) == FALSE)
-    	break;
+      if (this->PhotonPeriodicBoundary(cindex, r, g, s, *PP, *MoveToGrid, DomainWidth, DeleteMe) ==
+          FALSE)
+        break;
 
     oldr = (*PP)->Radius;
     min_dr = 1e20;
-       
+
     /****** next cell edge crossing radii ******/
 
     // This and the next cell edge
@@ -435,15 +430,16 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     // the closest one is the one we want
     for (dim = 1, direction = 0, min_dr = dri[0]; dim < 3; dim++)
       if (dri[dim] < min_dr) {
-	direction = dim;
-	min_dr = dri[dim];
+        direction = dim;
+        min_dr = dri[dim];
       }
 
     radius = min_dr + enzo::coord_epsilon;
     dr = radius - oldr;
 
     if (dr < 0) {
-      enzo::print("dr < 0:   {} {} {}\n", enzo::full_prec(dr), enzo::full_prec(min_dr), enzo::full_prec(oldr));
+      enzo::print("dr < 0:   {} {} {}\n", enzo::full_prec(dr), enzo::full_prec(min_dr),
+                  enzo::full_prec(oldr));
       (*PP)->Photons = -1;
       DeleteMe = TRUE;
       return SUCCESS;
@@ -451,7 +447,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
     // My Position in coordinates [0..1]
     for (dim = 0; dim < 3; dim++)
-      r[dim] = s[dim] + radius*u[dim];
+      r[dim] = s[dim] + radius * u[dim];
 
     // splitting condition split package if its associated area is
     // larger than dx^2/RaysPerCell but only as long as the radius is
@@ -459,20 +455,18 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     // if the radiation is optically thin (Xray, LW)
 
     // One ray per cell in ionized cells
-//    if (HII[cindex] > 0.5*fH*density[cindex])
-//      splitMe = omega_package*r*r > SplitCriteronIonized;
-//    else
+    //    if (HII[cindex] > 0.5*fH*density[cindex])
+    //      splitMe = omega_package*r*r > SplitCriteronIonized;
+    //    else
     //float total_r = r + (*PP)->SourcePositionDiff;
     solid_angle = radius * radius * omega_package;
     splitMe = (solid_angle > SplitCriteron);
 
-    if (splitMe && radius < SplitWithinRadius && 
-	(*PP)->level < MAX_HEALPIX_LEVEL) {
-
+    if (splitMe && radius < SplitWithinRadius && (*PP)->level < MAX_HEALPIX_LEVEL) {
       // split the package
       Eint return_value = SplitPhotonPackage((*PP));
 
-      // discontinue parent ray 
+      // discontinue parent ray
       (*PP)->Photons = -1;
 
       DeleteMe = TRUE;
@@ -480,28 +474,30 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
       return return_value;
 
     }  // if (splitting condition)
-    
-    if (DEBUG > 1) 
-      enzo::print(stdout, "{:p} {} {} {} {} {}\t|\n", static_cast<const void*>((*PP)), g[0], g[1], g[2], enzo::full_prec((*PP)->Radius), enzo::full_prec(dr));
+
+    if (DEBUG > 1)
+      enzo::print(stdout, "{:p} {} {} {} {} {}\t|\n", static_cast<const void *>((*PP)), g[0], g[1],
+                  g[2], enzo::full_prec((*PP)->Radius), enzo::full_prec(dr));
 
     index = cindex;
-    ddr    = dr;
+    ddr = dr;
 
     // nor do we want transport longer than the grid timestep
-    ddr    = enzo::min(ddr, c*(EndTime-(*PP)->CurrentTime));
+    ddr = enzo::min(ddr, c * (EndTime - (*PP)->CurrentTime));
     cdt = ddr * c_inv;
 
     // Check for ray merging, only consider a fraction of the ray to
     // make r=PauseRadius and return.
-    if ((*PP)->Radius+ddr > PauseRadius) {
-      fraction = (PauseRadius-(*PP)->Radius) / ddr;
+    if ((*PP)->Radius + ddr > PauseRadius) {
+      fraction = (PauseRadius - (*PP)->Radius) / ddr;
       fraction = enzo::max(fraction, enzo::coord_epsilon);
       //fraction = min(fraction,0.1);
       //fraction = 1.0;
       ddr *= fraction;
       cdt *= fraction;
-      if (DEBUG > 1) 
-	enzo::print(stderr, "PAUSE: PP->Photons: {:g}  PP->Radius: {}\n", (*PP)->Photons, enzo::full_prec((*PP)->Radius));
+      if (DEBUG > 1)
+        enzo::print(stderr, "PAUSE: PP->Photons: {:g}  PP->Radius: {}\n", (*PP)->Photons,
+                    enzo::full_prec((*PP)->Radius));
       PauseMe = TRUE;
     }
 
@@ -510,22 +506,23 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
     if (RadiativeTransferPhotonEscapeRadius > 0 && (*PP)->Type == iHI) {
       for (i = 0; i < 3; i++) {
-	if (radius > PhotonEscapeRadius[i] && oldr < PhotonEscapeRadius[i])
-	  EscapedPhotonCount[i+1] += (*PP)->Photons;
-      } // ENDFOR i
-    } // ENDIF PhotonEscapeRadius > 0
+        if (radius > PhotonEscapeRadius[i] && oldr < PhotonEscapeRadius[i])
+          EscapedPhotonCount[i + 1] += (*PP)->Photons;
+      }  // ENDFOR i
+    }  // ENDIF PhotonEscapeRadius > 0
 
     /* Geometric correction factor because the ray's solid angle could
        not completely cover the cell */
 
 #ifdef GEO_CORRECTION
-    midpoint = oldr + 0.5f*ddr - enzo::coord_epsilon;
+    midpoint = oldr + 0.5f * ddr - enzo::coord_epsilon;
     for (dim = 0; dim < 3; dim++)
       m[dim] = fabs(s[dim] + midpoint * u[dim] - (ce[dim] + dxhalf));
     for (dim = 1, nearest_edge = m[0]; dim < 3; dim++)
-      if (m[dim] > nearest_edge) nearest_edge = m[dim];
-    sangle_inv = 1.0 / (dtheta*radius);
-    slice_factor = enzo::min(0.5f + (dxhalf-nearest_edge) * sangle_inv, 1.0f);
+      if (m[dim] > nearest_edge)
+        nearest_edge = m[dim];
+    sangle_inv = 1.0 / (dtheta * radius);
+    slice_factor = enzo::min(0.5f + (dxhalf - nearest_edge) * sangle_inv, 1.0f);
     slice_factor2 = slice_factor * slice_factor;
 #else
     slice_factor2 = 1.0;
@@ -533,7 +530,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
     // Adjust length and energy due to cosmological expansion
     // assumes that da/a=dl/l=2/3 dt/t which is strictly only true for OmegaM=1
-    // note that we only uses this locally though. 
+    // note that we only uses this locally though.
 
     /*
     if (ComovingCoordinates) {
@@ -557,248 +554,234 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
      *
      */
 #if DEBUG
-    enzo::print("{}: Radiation Type = {}\t PhotonEnergy = {:f}\n", __FUNCTION__, type, (*PP)->Energy);
+    enzo::print("{}: Radiation Type = {}\t PhotonEnergy = {:f}\n", __FUNCTION__, type,
+                (*PP)->Energy);
 #endif
     switch (type) {
+        /************************************************************/
+        /* HI or HeI or HeII */
+        /************************************************************/
+      case iHI:
+      case iHeI:
+      case iHeII:
+        dP = dN = tau = taua = 0.0;
+        ResetdPi(dPi);
+        /* Loop over absorbers - type = 0 or 1 or 2 */
+        for (i = 0; i <= type; i++) {
+          thisDensity = PopulationFractions[i] * fields[i][index] *
+                        ConvertToProperNumberDensity;  //[cm^-3] for species i
+          taua = thisDensity * ddr * sigma[i];         //in cgs
+          if (FAIL == RadiativeTransferIonization(PP, dPi, index, i, taua, factor1,
+                                                  ExcessEnergyfactor, slice_factor2, kphNum,
+                                                  gammaNum)) {
+            enzo::print(stderr, "Failed to calculate the ionizing radiation");
+            return FAIL;
+          }
+          // Exit the loop if everything's been absorbed
+          if (taua > 20.0)
+            break;
+        }
 
-      /************************************************************/
-      /* HI or HeI or HeII */
-      /************************************************************/
-    case iHI:
-    case iHeI:
-    case iHeII:
-      dP = dN = tau = taua = 0.0;
-      ResetdPi(dPi);
-      /* Loop over absorbers - type = 0 or 1 or 2 */
-      for (i = 0; i <= type; i++) {
-	thisDensity = PopulationFractions[i] * fields[i][index] * 
-	  ConvertToProperNumberDensity; //[cm^-3] for species i
-	taua = thisDensity * ddr * sigma[i];  //in cgs
-      if(FAIL == RadiativeTransferIonization(PP, dPi, index, i, taua, factor1, 
-					     ExcessEnergyfactor, slice_factor2, kphNum, 
-					     gammaNum))
-	{
-	  enzo::print(stderr, "Failed to calculate the ionizing radiation");
-	  return FAIL;
-	}
-      // Exit the loop if everything's been absorbed
-      if (taua > 20.0) break;
-	
-    } 
+        for (i = 0; i <= type; i++)
+          dP += dPi[i];
+        (*PP)->ColumnDensity += thisDensity * ddr * LengthUnits;  //in cgs
+        break;
 
-    for (i = 0; i <= type; i++) dP += dPi[i];
-    (*PP)->ColumnDensity += thisDensity * ddr * LengthUnits; //in cgs
-    break;
+        /************************************************************/
+        /* Lyman-Werner radiation  - Type 3 */
+        /************************************************************/
 
-      /************************************************************/
-      /* Lyman-Werner radiation  - Type 3 */
-      /************************************************************/
+      case LW:
+        if (MultiSpecies < 2)
+          break;
+        dP = 0;
+        thisDensity =
+            PopulationFractions[H2IField] * fields[H2IField][index] * ConvertToProperNumberDensity;
+        //Use either shielding due to Draine & Bertoldi (1996) or Wolcott-Green et al. (2011)
+        if (RadiativeTransferUseH2Shielding) {
+          if (FAIL == RadiativeTransferLWShielding(PP, dP, thisDensity, ddr, index, LengthUnits,
+                                                   kdissH2INum, TemperatureField, slice_factor2)) {
+            enzo::print(stderr, "Failed to calculate the LW radiation");
+            return FAIL;
+          }
+        } else {  //Calculate the dissociation rate based on the cross section
+          dN = thisDensity * ddr;
+          tau = dN * sigma[LW];  //[dimensionless]
 
-    case LW:
-      if(MultiSpecies < 2)
-	break;
-      dP = 0;
-      thisDensity = PopulationFractions[H2IField] * fields[H2IField][index] * 
-	  ConvertToProperNumberDensity;
-      //Use either shielding due to Draine & Bertoldi (1996) or Wolcott-Green et al. (2011)
-      if(RadiativeTransferUseH2Shielding) { 
-	if(FAIL == RadiativeTransferLWShielding(PP, dP, thisDensity, ddr, index, 
-						LengthUnits, kdissH2INum, TemperatureField,
-						slice_factor2)) {
-	  enzo::print(stderr, "Failed to calculate the LW radiation");
-	  return FAIL;
-	}
-      }
-      else { //Calculate the dissociation rate based on the cross section
-	dN = thisDensity * ddr;
-	tau = dN*sigma[LW];  //[dimensionless]
+          if (FAIL ==
+              RadiativeTransferLW(PP, dP, index, tau, factor1, slice_factor2, kdissH2INum)) {
+            enzo::print(stderr, "Failed to calculate the LW radiation");
+            return FAIL;
+          }
 
-	if(FAIL == RadiativeTransferLW(PP, dP, index, tau, factor1, 
-				       slice_factor2, kdissH2INum)) {
-	  enzo::print(stderr, "Failed to calculate the LW radiation");
-	  return FAIL;
-	}
-	
-	(*PP)->ColumnDensity += dN * LengthUnits; //update Column Density
+          (*PP)->ColumnDensity += dN * LengthUnits;  //update Column Density
+        }
 
-      }
-
-
-
-     if(RadiativeTransferH2IIDiss == TRUE) {
-	/* 
+        if (RadiativeTransferH2IIDiss == TRUE) {
+          /* 
 	 * A further consideration in this waveband is the dissociation of H2II.
 	 */
-	thisDensity = PopulationFractions[H2IIField] * fields[H2IIField][index] * 
-	  ConvertToProperNumberDensity;
-	dN = thisDensity * ddr;
+          thisDensity = PopulationFractions[H2IIField] * fields[H2IIField][index] *
+                        ConvertToProperNumberDensity;
+          dN = thisDensity * ddr;
 
-	tau = dN * sigma[H2II];  //[dimensionless]
-	
-	if(FAIL == RadiativeTransferH2II(PP, index, tau, factor1, 
-					 slice_factor2, kdissH2IINum)) {
-	  enzo::print(stderr, "Failed to calculate the LW radiation");
-	  return FAIL;
-	}
-      }
-   
-      break;
-      
-      /************************************************************/
-      /* IR radiation  Type 4 */
-      /************************************************************/
-    case IR:
-      if(MultiSpecies < 2)
-	break;
-      thisDensity = PopulationFractions[HMField] * fields[HMField][index] * 
-	ConvertToProperNumberDensity;
-      dN = thisDensity * ddr;
-      tau = dN*sigma[IR];  //[dimensionless]
+          tau = dN * sigma[H2II];  //[dimensionless]
 
-     
-      if(FAIL == RadiativeTransferIR(PP,dP, index, tau, factor1, 
-				     ExcessEnergyfactor, slice_factor2, 
-				     kphHMNum, gammaNum)) {
-	enzo::print(stderr, "Failed to calculate the IR radiation");
-	return FAIL;
-      }
-      
-      if(RadiativeTransferH2IIDiss == TRUE) {
-	/* 
+          if (FAIL == RadiativeTransferH2II(PP, index, tau, factor1, slice_factor2, kdissH2IINum)) {
+            enzo::print(stderr, "Failed to calculate the LW radiation");
+            return FAIL;
+          }
+        }
+
+        break;
+
+        /************************************************************/
+        /* IR radiation  Type 4 */
+        /************************************************************/
+      case IR:
+        if (MultiSpecies < 2)
+          break;
+        thisDensity =
+            PopulationFractions[HMField] * fields[HMField][index] * ConvertToProperNumberDensity;
+        dN = thisDensity * ddr;
+        tau = dN * sigma[IR];  //[dimensionless]
+
+        if (FAIL == RadiativeTransferIR(PP, dP, index, tau, factor1, ExcessEnergyfactor,
+                                        slice_factor2, kphHMNum, gammaNum)) {
+          enzo::print(stderr, "Failed to calculate the IR radiation");
+          return FAIL;
+        }
+
+        if (RadiativeTransferH2IIDiss == TRUE) {
+          /* 
 	 * A further consideration in this waveband is the dissociation of H2II.
 	 */
-	thisDensity = PopulationFractions[H2IIField] * fields[H2IIField][index] * 
-	  ConvertToProperNumberDensity;
-	dN = thisDensity * ddr;
+          thisDensity = PopulationFractions[H2IIField] * fields[H2IIField][index] *
+                        ConvertToProperNumberDensity;
+          dN = thisDensity * ddr;
 
-	tau = dN * sigma[H2II];  //[dimensionless]
-	if(FAIL == RadiativeTransferH2II(PP, index, tau, factor1, 
-					 slice_factor2, kdissH2IINum)) {
-	  enzo::print(stderr, "Failed to calculate the IR radiation");
-	  return FAIL;
-	}
-      }
-      break;
-	
-      /************************************************************/
-      /* X-rays (HI/HeI/HeII all in one!) - Type 5*/
-      /************************************************************/
-    case XRAYS:
+          tau = dN * sigma[H2II];  //[dimensionless]
+          if (FAIL == RadiativeTransferH2II(PP, index, tau, factor1, slice_factor2, kdissH2IINum)) {
+            enzo::print(stderr, "Failed to calculate the IR radiation");
+            return FAIL;
+          }
+        }
+        break;
 
-      // Shull & van Steenberg (1985)
-      if (RadiationXRaySecondaryIon) {
-	xx = enzo::max(fields[HIIField][index] / 
-		 (fields[HIIField][index] + fields[HIIField][index]), 1e-4);
-	heat_factor    = 0.9971 * (1 - powf(1 - powf(xx, 0.2663f), 1.3163));
+        /************************************************************/
+        /* X-rays (HI/HeI/HeII all in one!) - Type 5*/
+        /************************************************************/
+      case XRAYS:
 
-	ion2_factor[HIField] = 0.3908 * nSecondaryHII * 
-	  powf(1 - powf(xx, 0.4092f), 1.7592f);
-	ion2_factor[HeIField] = 0.0554 * nSecondaryHeII * 
-	  powf(1 - powf(xx, 0.4614f), 1.6660f);
-      }
-      else {
-	if(secondary_flag) {
-	  enzo::print(stderr, "{}: WARNING - Secondary ionisations NOT turned on\n", __FUNCTION__);
-	  secondary_flag = 0;
-	}
-      }
-      dP = 0.0; 
-      ResetdPi(dPi);
+        // Shull & van Steenberg (1985)
+        if (RadiationXRaySecondaryIon) {
+          xx = enzo::max(
+              fields[HIIField][index] / (fields[HIIField][index] + fields[HIIField][index]), 1e-4);
+          heat_factor = 0.9971 * (1 - powf(1 - powf(xx, 0.2663f), 1.3163));
 
-      /* Loop over absorbers */
-      for (i = 0; i < 3; i++) {   //##### for TraceSpectrum test 3 -> 1
+          ion2_factor[HIField] = 0.3908 * nSecondaryHII * powf(1 - powf(xx, 0.4092f), 1.7592f);
+          ion2_factor[HeIField] = 0.0554 * nSecondaryHeII * powf(1 - powf(xx, 0.4614f), 1.6660f);
+        } else {
+          if (secondary_flag) {
+            enzo::print(stderr, "{}: WARNING - Secondary ionisations NOT turned on\n",
+                        __FUNCTION__);
+            secondary_flag = 0;
+          }
+        }
+        dP = 0.0;
+        ResetdPi(dPi);
 
-	thisDensity = PopulationFractions[i] * fields[i][index] *
-	  ConvertToProperNumberDensity;
-	
-	// optical depth of ray segment
-	dN = thisDensity * ddr;
-	tau = dN*sigma[i];
+        /* Loop over absorbers */
+        for (i = 0; i < 3; i++) {  //##### for TraceSpectrum test 3 -> 1
 
-	if(FAIL == RadiativeTransferXRays(PP, dPi, index, i, ddr, tau, 
-					  slice_factor2, factor1, ExcessEnergyfactor, 
-					  ion2_factor, heat_factor, kphNum, gammaNum))
-	  {
-	     enzo::print(stderr, "Failed to calculate the LW radiation\n");
-	     return FAIL;
-	  }
-      } // ENDFOR absorber
-      /* Update Column Densities from all species */
-      (*PP)->ColumnDensity += dN * LengthUnits;
+          thisDensity = PopulationFractions[i] * fields[i][index] * ConvertToProperNumberDensity;
 
-      if (RadiationXRayComptonHeating) {  
+          // optical depth of ray segment
+          dN = thisDensity * ddr;
+          tau = dN * sigma[i];
 
-	thisDensity = BaryonField[DeNum][index] * ConvertToProperNumberDensity;
-	dN = thisDensity * ddr;
-	if(FAIL == RadiativeTransferComptonHeating(PP, dPi, index, LengthUnits, factor1, 
-						   TemperatureField, ddr, dN, slice_factor2, 
-						   gammaNum))
-	  {
-	     enzo::print(stderr, "Failed to calculate the Compton Heating\n");
-	     return FAIL;
-	  }
-      }
-      else {
-	if(compton_flag) {
-	  enzo::print(stderr, "{}: WARNING - Compton Heating NOT turned on\n", __FUNCTION__);
-	  compton_flag = 0;
-	}
-      }
-      
-      // find the total absorbed number of photons including Compton heating
-      for (i = 0; i < H_SPECIES + 1; i++) 
-	dP += dPi[i] * slice_factor2;
+          if (FAIL == RadiativeTransferXRays(PP, dPi, index, i, ddr, tau, slice_factor2, factor1,
+                                             ExcessEnergyfactor, ion2_factor, heat_factor, kphNum,
+                                             gammaNum)) {
+            enzo::print(stderr, "Failed to calculate the LW radiation\n");
+            return FAIL;
+          }
+        }  // ENDFOR absorber
+        /* Update Column Densities from all species */
+        (*PP)->ColumnDensity += dN * LengthUnits;
 
-      break;
+        if (RadiationXRayComptonHeating) {
+          thisDensity = BaryonField[DeNum][index] * ConvertToProperNumberDensity;
+          dN = thisDensity * ddr;
+          if (FAIL == RadiativeTransferComptonHeating(PP, dPi, index, LengthUnits, factor1,
+                                                      TemperatureField, ddr, dN, slice_factor2,
+                                                      gammaNum)) {
+            enzo::print(stderr, "Failed to calculate the Compton Heating\n");
+            return FAIL;
+          }
+        } else {
+          if (compton_flag) {
+            enzo::print(stderr, "{}: WARNING - Compton Heating NOT turned on\n", __FUNCTION__);
+            compton_flag = 0;
+          }
+        }
 
-      /************************************************************/
-      /* tracing spectrum (HI/HeI/HeII all in one!) - Type 6 */
-      /************************************************************/
-      // instead of calculating the optical depth (tau), ColumnDensity will 
-      // give all the necessary information of the photon spectrum: dP, min E
-      // at the moment, secondary ionization is ignored (Alvarez & Kim 2010)
-    case TRACINGSPECTRUM:
+        // find the total absorbed number of photons including Compton heating
+        for (i = 0; i < H_SPECIES + 1; i++)
+          dP += dPi[i] * slice_factor2;
 
-     dP = dN = 0.0;
-      for (i = 0; i < 4; i++) dPXray[i] = 0.0;
+        break;
 
-      // calculate dColumnDensity of this ray segment (only for the main absorber, HI)     
-      thisDensity = PopulationFractions[HIField] * fields[HIField][index] * 
-	ConvertToProperNumberDensity; 
-      dColumnDensity = thisDensity * ddr * LengthUnits;
-      
-      /* Loop over absorbers */
-      for (i = 0; i < 3; i++) {   //##### for TraceSpectrum test 3 -> 1
+        /************************************************************/
+        /* tracing spectrum (HI/HeI/HeII all in one!) - Type 6 */
+        /************************************************************/
+        // instead of calculating the optical depth (tau), ColumnDensity will
+        // give all the necessary information of the photon spectrum: dP, min E
+        // at the moment, secondary ionization is ignored (Alvarez & Kim 2010)
+      case TRACINGSPECTRUM:
 
-	// the spectrum table returns the fraction of photons absorbed at this column density
-	dPXray[i] = (*PP)->Photons * 
-	  ReturnValuesFromSpectrumTable((*PP)->ColumnDensity, dColumnDensity, i);
-	dP1 = dPXray[i] * slice_factor2;
+        dP = dN = 0.0;
+        for (i = 0; i < 4; i++)
+          dPXray[i] = 0.0;
 
-	// units are 1/s *TimeUnits
-	BaryonField[kphNum[i]][index] += dP1 * factor1; 
-	
-	// units are eV/s *TimeUnits;
-	// the spectrum table returns the mean energy of the spectrum at this column density
-	BaryonField[gammaNum][index] += dP1 * factor1 * 
-	  ( ReturnValuesFromSpectrumTable((*PP)->ColumnDensity, dColumnDensity, 3) - 
-	    EnergyThresholds[i] );
+        // calculate dColumnDensity of this ray segment (only for the main absorber, HI)
+        thisDensity =
+            PopulationFractions[HIField] * fields[HIField][index] * ConvertToProperNumberDensity;
+        dColumnDensity = thisDensity * ddr * LengthUnits;
 
-      }
+        /* Loop over absorbers */
+        for (i = 0; i < 3; i++) {  //##### for TraceSpectrum test 3 -> 1
 
-      // update column density
-      (*PP)->ColumnDensity += dColumnDensity;
+          // the spectrum table returns the fraction of photons absorbed at this column density
+          dPXray[i] = (*PP)->Photons *
+                      ReturnValuesFromSpectrumTable((*PP)->ColumnDensity, dColumnDensity, i);
+          dP1 = dPXray[i] * slice_factor2;
 
-      // find the total absorbed number of photons 
-      for (i = 0; i < 4; i++) dP += dPXray[i] * slice_factor2;
+          // units are 1/s *TimeUnits
+          BaryonField[kphNum[i]][index] += dP1 * factor1;
 
-      break;
-    default:
-      enzo::print("Photon type = {}, radius = {}, pos = {:f} {:f} {:f}\n", type, enzo::full_prec(radius), r[0], r[1], r[2]);
-      ENZO_FAIL("Bad photon type.");
+          // units are eV/s *TimeUnits;
+          // the spectrum table returns the mean energy of the spectrum at this column density
+          BaryonField[gammaNum][index] +=
+              dP1 * factor1 *
+              (ReturnValuesFromSpectrumTable((*PP)->ColumnDensity, dColumnDensity, 3) -
+               EnergyThresholds[i]);
+        }
 
-    } // ENDSWITCH type
+        // update column density
+        (*PP)->ColumnDensity += dColumnDensity;
 
+        // find the total absorbed number of photons
+        for (i = 0; i < 4; i++)
+          dP += dPXray[i] * slice_factor2;
+
+        break;
+      default:
+        enzo::print("Photon type = {}, radius = {}, pos = {:f} {:f} {:f}\n", type,
+                    enzo::full_prec(radius), r[0], r[1], r[2]);
+        ENZO_FAIL("Bad photon type.");
+
+    }  // ENDSWITCH type
 
     /* Keep track of the maximum hydrogen photo-ionization rate in the
        I-front, so we can calculate the maximum ionization timescale
@@ -806,27 +789,26 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
     if (RadiativeTransferHIIRestrictedTimestep)
       if (type == iHI || type == XRAYS) {
-	if ((*PP)->ColumnDensity > MinTauIfront) {
-	  if (BaryonField[kphNum[iHI]][index] > this->MaximumkphIfront) {
-	    this->MaximumkphIfront = BaryonField[kphNum[iHI]][index];
-	    this->IndexOfMaximumkph = index;
-	  } // ENDIF max
-	} // ENDIF tau > min_tau (I-front)
-      } // ENDIF type==iHI || Xrays
-      
+        if ((*PP)->ColumnDensity > MinTauIfront) {
+          if (BaryonField[kphNum[iHI]][index] > this->MaximumkphIfront) {
+            this->MaximumkphIfront = BaryonField[kphNum[iHI]][index];
+            this->IndexOfMaximumkph = index;
+          }  // ENDIF max
+        }  // ENDIF tau > min_tau (I-front)
+      }  // ENDIF type==iHI || Xrays
+
     /* Acceleration due to radiation pressure */
 
     // Remember:  dA = [~] * dP * Energy / Density * r_hat
-    if (RadiationPressure && 
-	(*PP)->Radius >= (*PP)->SourcePositionDiff)
+    if (RadiationPressure && (*PP)->Radius >= (*PP)->SourcePositionDiff)
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	BaryonField[RPresNum1+dim][index] += 
-	  RadiationPressureConversion * RadiationPressureScale * dP * (*PP)->Energy / 
-	  density[index] * dir_vec[dim];
+        BaryonField[RPresNum1 + dim][index] += RadiationPressureConversion *
+                                               RadiationPressureScale * dP * (*PP)->Energy /
+                                               density[index] * dir_vec[dim];
 
     (*PP)->CurrentTime += cdt;
-    (*PP)->Photons     -= dP;
-    (*PP)->Radius      += ddr;
+    (*PP)->Photons -= dP;
+    (*PP)->Radius += ddr;
 
     if (RadiativeTransferLoadBalance) {
       Eint RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
@@ -838,11 +820,14 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
       return SUCCESS;
 
     // return in case we're out of photons
-    if ((*PP)->Photons < MinimumPhotonFlux*(solid_angle*Area_inv) || 
-	(*PP)->ColumnDensity > tau_delete) {
+    if ((*PP)->Photons < MinimumPhotonFlux * (solid_angle * Area_inv) ||
+        (*PP)->ColumnDensity > tau_delete) {
       if (DEBUG > 1) {
-	enzo::print(stderr, "PP-Photons: {:g} ({}), PP->Radius: {}PP->CurrentTime: {:f}\n", (*PP)->Photons, enzo::full_prec(MinimumPhotonFlux*solid_angle*Area_inv), enzo::full_prec((*PP)->Radius), (*PP)->CurrentTime);
-	enzo::print(stderr, "\tdP: {}\tddr: {}\t cdt: {}\t tau: {:g}\n", enzo::full_prec(dP), enzo::full_prec(ddr), enzo::full_prec(cdt), tau);
+        enzo::print(stderr, "PP-Photons: {:g} ({}), PP->Radius: {}PP->CurrentTime: {:f}\n",
+                    (*PP)->Photons, enzo::full_prec(MinimumPhotonFlux * solid_angle * Area_inv),
+                    enzo::full_prec((*PP)->Radius), (*PP)->CurrentTime);
+        enzo::print(stderr, "\tdP: {}\tddr: {}\t cdt: {}\t tau: {:g}\n", enzo::full_prec(dP),
+                    enzo::full_prec(ddr), enzo::full_prec(cdt), tau);
       }
       (*PP)->Photons = -1;
       DeleteMe = TRUE;
@@ -857,27 +842,28 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     //   flux_floor = 0.01 * photon-ionization(background) / cross-section
     if (RadiationFieldType > 0 && RadiativeTransferSourceClustering > 0)
       if ((*PP)->Photons < flux_floor * solid_angle) {
-	if (DEBUG)
-	  enzo::print("Deleting photon {:p}: r={}, P={:g}, limit={:g}\n", static_cast<const void*>(*PP), enzo::full_prec(radius), (*PP)->Photons, flux_floor*solid_angle);
-	(*PP)->Photons = -1;
-	DeleteMe = TRUE;
-	return SUCCESS;
+        if (DEBUG)
+          enzo::print("Deleting photon {:p}: r={}, P={:g}, limit={:g}\n",
+                      static_cast<const void *>(*PP), enzo::full_prec(radius), (*PP)->Photons,
+                      flux_floor * solid_angle);
+        (*PP)->Photons = -1;
+        DeleteMe = TRUE;
+        return SUCCESS;
       }
-    
-    // are we done ? 
+
+    // are we done ?
     if (((*PP)->CurrentTime) >= EndTime) {
       if (RadiativeTransferAdaptiveTimestep) {
-	(*PP)->Photons = -1;
-	DeleteMe = TRUE;
+        (*PP)->Photons = -1;
+        DeleteMe = TRUE;
       }
       return SUCCESS;
     }
 
-    
     g[direction] += u_sign[direction];
     cindex += u_sign[direction] * offset[direction];
-    
-  } // while keep walking
+
+  }  // while keep walking
 
   return SUCCESS;
 }
@@ -892,53 +878,48 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
  * to be true in RadiativeTransferH2IILoopUpTable.h
  * This comes with a (substantial) computational cost. Currently Disabled.
  */
-static void CalculateCrossSection(PhotonPackageEntry **PP, 
-				  FLOAT *sigma, Real LengthUnits, 
-				  Real &nSecondaryHII, Real &nSecondaryHeII)
-{
-  Eint i = 0; 
+static void CalculateCrossSection(PhotonPackageEntry **PP, FLOAT *sigma, Real LengthUnits,
+                                  Real &nSecondaryHII, Real &nSecondaryHeII) {
+  Eint i = 0;
   Real X = 0.0;
   Real A = 3.486e-16;
   Real a = 3.35485518, b = 0.93891875, c = -0.01176537;
   /* If Radiation is ionising radiation (type = 0 or 1 or 2)*/
-  if ((*PP)->Type == iHI || (*PP)->Type == iHeI || 
-      (*PP)->Type == iHeII) {
+  if ((*PP)->Type == iHI || (*PP)->Type == iHeI || (*PP)->Type == iHeII) {
     for (i = 0; i <= (*PP)->Type; i++)
       if (i == (*PP)->Type)
-	sigma[i] = (*PP)->CrossSection * LengthUnits;
+        sigma[i] = (*PP)->CrossSection * LengthUnits;
       else
-	sigma[i] = FindCrossSection(i, (*PP)->Energy) * LengthUnits; //fits from Verner et al. 1996
+        sigma[i] = FindCrossSection(i, (*PP)->Energy) * LengthUnits;  //fits from Verner et al. 1996
   } /* If Radiation is H2 dissociating radiation (type = 3)*/
   else if ((*PP)->Type == LW) {
-    sigma[LW] = 3.71e-18 * LengthUnits; // H2I average cross-section
-     /* Fit created from Stancil et al. 1994 */
-    X = log((*PP)->Energy/8.0);
-    sigma[H2II] = a*enzo::pow(10.0, -b*X*X)*exp(-c*X) * 1e-18 * LengthUnits;
+    sigma[LW] = 3.71e-18 * LengthUnits;  // H2I average cross-section
+                                         /* Fit created from Stancil et al. 1994 */
+    X = log((*PP)->Energy / 8.0);
+    sigma[H2II] = a * enzo::pow(10.0, -b * X * X) * exp(-c * X) * 1e-18 * LengthUnits;
     //sigma[H2II] = 1.495509e-18 * LengthUnits; // H2II average cross-section
-    } /* If Radiation is in XRays (type = 5) plus ionising radiation */
+  } /* If Radiation is in XRays (type = 5) plus ionising radiation */
   else if ((*PP)->Type == XRAYS) {
     for (i = 0; i < 3; i++)
-      sigma[i] = FindCrossSection(i, (*PP)->Energy) * LengthUnits; //fits from Verner et al. 1996
+      sigma[i] = FindCrossSection(i, (*PP)->Energy) * LengthUnits;  //fits from Verner et al. 1996
     nSecondaryHII = (*PP)->Energy / 13.6;
-    nSecondaryHeII = (*PP)->Energy / 24.6; 
+    nSecondaryHeII = (*PP)->Energy / 24.6;
   } /* If radiation is in the IR (type = 4) */
   else if (((*PP)->Type == IR)) {
     /* Fit taken from Tegmark et al. (1997) */
     X = (*PP)->Energy / 0.74;
-    sigma[IR] = (A*enzo::pow((X - 1), 1.5)/enzo::pow(X, 3.11)) * LengthUnits;
+    sigma[IR] = (A * enzo::pow((X - 1), 1.5) / enzo::pow(X, 3.11)) * LengthUnits;
     /* Fit created from Stancil et al. 1994 */
-    X = log((*PP)->Energy/8.0);
-    sigma[H2II] = a*enzo::pow(10.0, -b*X*X)*exp(-c*X) * 1e-18 * LengthUnits;
+    X = log((*PP)->Energy / 8.0);
+    sigma[H2II] = a * enzo::pow(10.0, -b * X * X) * exp(-c * X) * 1e-18 * LengthUnits;
   }
   return;
 }
 
-static void ResetdPi(FLOAT *dPi)
-{
+static void ResetdPi(FLOAT *dPi) {
   Eint i = 0;
   for (i = 0; i < H_SPECIES + 1; i++) {
     dPi[i] = 0.0;
   }
   return;
 }
-

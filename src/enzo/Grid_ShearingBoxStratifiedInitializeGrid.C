@@ -28,179 +28,157 @@
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-Eint grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, Eint InitialMagneticFieldConfiguration)
-{
-
-  
+Eint grid::ShearingBoxStratifiedInitializeGrid(Real ThermalMagneticRatio, Real fraction,
+                                               Real ShearingGeometry,
+                                               Eint InitialMagneticFieldConfiguration) {
   /* declarations */
 
-
-  
- 
   NumberOfBaryonFields = 0;
-  FieldType[iden=NumberOfBaryonFields++] = Density;
-  FieldType[ivx=NumberOfBaryonFields++] = Velocity1;
-  FieldType[ivy=NumberOfBaryonFields++] = Velocity2;
-  FieldType[ivz=NumberOfBaryonFields++] = Velocity3;
- 
-  FieldType[ietot=NumberOfBaryonFields++] = TotalEnergy;
+  FieldType[iden = NumberOfBaryonFields++] = Density;
+  FieldType[ivx = NumberOfBaryonFields++] = Velocity1;
+  FieldType[ivy = NumberOfBaryonFields++] = Velocity2;
+  FieldType[ivz = NumberOfBaryonFields++] = Velocity3;
+
+  FieldType[ietot = NumberOfBaryonFields++] = TotalEnergy;
   if (DualEnergyFormalism) {
-    FieldType[ieint=NumberOfBaryonFields++] = InternalEnergy;
+    FieldType[ieint = NumberOfBaryonFields++] = InternalEnergy;
   }
-  if (UseMHD){
-  FieldType[iBx=NumberOfBaryonFields++] = Bfield1;
-  FieldType[iBy=NumberOfBaryonFields++] = Bfield2;
-  FieldType[iBz=NumberOfBaryonFields++] = Bfield3;
-  FieldType[NumberOfBaryonFields++] = PhiField;
+  if (UseMHD) {
+    FieldType[iBx = NumberOfBaryonFields++] = Bfield1;
+    FieldType[iBy = NumberOfBaryonFields++] = Bfield2;
+    FieldType[iBz = NumberOfBaryonFields++] = Bfield3;
+    FieldType[NumberOfBaryonFields++] = PhiField;
   }
-  
+
   /* Return if this doesn't concern us. */
-  
+
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
-  
 
-  
- 
-
-  
-//  int iBx, iBy, iBz;
-  Eint iB[3]={-1,-1,-1};
-  if (UseMHD){
-    iB[0]=iBx;
-    iB[1]=iBy;
-    if (GridRank==3){ 
-      iB[2]=iBz;
+  //  int iBx, iBy, iBz;
+  Eint iB[3] = {-1, -1, -1};
+  if (UseMHD) {
+    iB[0] = iBx;
+    iB[1] = iBy;
+    if (GridRank == 3) {
+      iB[2] = iBz;
     }
   }
 
-
   this->AllocateGrids();
 
-  srand(110182*ProcessorNumber);
+  srand(110182 * ProcessorNumber);
 
-
-  Eint i,j,k; 
-  Eint n=0; 
+  Eint i, j, k;
+  Eint n = 0;
   Real eint, v2;
 
   Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
-  Real PressureUnits = rhou*pow(velu,2);
+  Real PressureUnits = rhou * pow(velu, 2);
 
-  
-  Real magnitude=AngularVelocity*fraction;
-  Real rho=1.0;
+  Real magnitude = AngularVelocity * fraction;
+  Real rho = 1.0;
 
-  Real c_s=1e-3;
- 
-  Real lengthx=DomainRightEdge[0]-DomainLeftEdge[0]; 
-  Real lengthy=DomainRightEdge[1]-DomainLeftEdge[1];
-  Real lengthz=DomainRightEdge[2]-DomainLeftEdge[2];
+  Real c_s = 1e-3;
+
+  Real lengthx = DomainRightEdge[0] - DomainLeftEdge[0];
+  Real lengthy = DomainRightEdge[1] - DomainLeftEdge[1];
+  Real lengthz = DomainRightEdge[2] - DomainLeftEdge[2];
 
   Real h, cs, dpdrho, dpde, pressure;
-  Real bunit=sqrt(4.0*pi*rhou*velu*velu);
+  Real bunit = sqrt(4.0 * pi * rhou * velu * velu);
 
-  FLOAT x,y,z;
-
+  FLOAT x, y, z;
 
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++, n++) {
+        FLOAT xPos[3] = {(FLOAT)(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - lengthx / 2.0),
+                         (FLOAT)(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - lengthy / 2.0), 0.0};
 
-	FLOAT xPos[3] = {(FLOAT)(CellLeftEdge[0][i] + 0.5*CellWidth[0][i]-lengthx/2.0),
-		       (FLOAT)(CellLeftEdge[1][j] + 0.5*CellWidth[1][j]-lengthy/2.0),
-		       0.0};
+        x = xPos[0];
+        y = xPos[1];
+        z = 0.0;
 
-	
-	x=xPos[0]; y=xPos[1]; z=0.0;
+        if (GridRank == 3) {
+          xPos[2] = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - lengthz / 2.0;
+          z = xPos[2];
+        }
 
-	if (GridRank==3) {
-	  xPos[2]=CellLeftEdge[2][k] + 0.5*CellWidth[2][k]-lengthz/2.0;
-	  z=xPos[2];
-	}
-	
+        Real xVel[3] = {0, 0, 0};
 
-	Real xVel[3] ={0,0,0};
+        if (ShearingBoxProblemType == 0) {
+          if (x * x + y * y + z * z < 0.25 * ShearingGeometry * ShearingGeometry) {
+            BaryonField[iden][n] = 500.0 * rho;
 
-	if (ShearingBoxProblemType == 0){
-	  if (x*x+y*y+z*z<0.25*ShearingGeometry*ShearingGeometry){
-	    BaryonField[iden ][n]=500.0*rho;
-	    
-	  }
-	  else if (x*x+y*y+z*z<ShearingGeometry*ShearingGeometry){ 
-	    BaryonField[iden ][n]=50.0*rho;
-	    
-	  }
-	  else BaryonField[iden ][n]=rho;
-	  xVel[ShearingBoundaryDirection]=10*AngularVelocity;
-	 
-	}
-	else if (ShearingBoxProblemType == 1){ 
-	  xVel[ShearingBoundaryDirection]=magnitude*sin(xPos[ShearingOtherDirection]*2.0*ShearingGeometry*pi);
-	  xVel[ShearingVelocityDirection]=magnitude/3.*sin(xPos[ShearingVelocityDirection]*2.0*ShearingGeometry*pi);
-	  BaryonField[iden ][n] = rho;
+          } else if (x * x + y * y + z * z < ShearingGeometry * ShearingGeometry) {
+            BaryonField[iden][n] = 50.0 * rho;
 
-	  
-	}
+          } else
+            BaryonField[iden][n] = rho;
+          xVel[ShearingBoundaryDirection] = 10 * AngularVelocity;
 
-	Real rhoActual=BaryonField[iden ][n];
-	pressure=c_s*c_s*rhoActual/Gamma;
-	Real realpressure=pressure*PressureUnits;  
-	Real InitialBField=sqrt((8*pi*realpressure/(ThermalMagneticRatio)))/bunit;
+        } else if (ShearingBoxProblemType == 1) {
+          xVel[ShearingBoundaryDirection] =
+              magnitude * sin(xPos[ShearingOtherDirection] * 2.0 * ShearingGeometry * pi);
+          xVel[ShearingVelocityDirection] =
+              magnitude / 3. * sin(xPos[ShearingVelocityDirection] * 2.0 * ShearingGeometry * pi);
+          BaryonField[iden][n] = rho;
+        }
 
-	eint=0.0;
-	
-	if (HydroMethod == MHD_RK || HydroMethod == HD_RK) 
-	  EOS(pressure, rhoActual, eint, h, cs, dpdrho, dpde, EOSType, 1);
-	else eint=pressure/(rhoActual*(Gamma-1.0));
+        Real rhoActual = BaryonField[iden][n];
+        pressure = c_s * c_s * rhoActual / Gamma;
+        Real realpressure = pressure * PressureUnits;
+        Real InitialBField = sqrt((8 * pi * realpressure / (ThermalMagneticRatio))) / bunit;
 
-	xVel[ShearingVelocityDirection]+=(-(xPos[ShearingBoundaryDirection])*AngularVelocity*VelocityGradient);
-        
-	BaryonField[ivx  ][n] = xVel[0];
-	BaryonField[ivy  ][n] = xVel[1];
-	BaryonField[ivz  ][n] = xVel[2];
+        eint = 0.0;
 
-	
-	
-	if (DualEnergyFormalism) {
-	  BaryonField[ieint][n] = eint;
-	}
+        if (HydroMethod == MHD_RK || HydroMethod == HD_RK)
+          EOS(pressure, rhoActual, eint, h, cs, dpdrho, dpde, EOSType, 1);
+        else
+          eint = pressure / (rhoActual * (Gamma - 1.0));
 
-	v2=xVel[0]*xVel[0]+xVel[1]*xVel[1]+xVel[2]*xVel[2];
-	
-	if (UseMHD){
-	  BaryonField[iBx][n] = 0.0;
-	  BaryonField[iBy][n] = 0.0;
-	  BaryonField[iBz][n] = 0.0;
-	  
-	  if (InitialMagneticFieldConfiguration == 0) 
-	    BaryonField[iB[ShearingOtherDirection]][n] = InitialBField;
-	  else if (InitialMagneticFieldConfiguration == 1) 
-	    BaryonField[iB[ShearingOtherDirection]][n] = InitialBField*sin(2*pi*xPos[ShearingBoundaryDirection]);
-	  
-	  BaryonField[ietot][n] = eint + 0.5*v2
-	    + 0.5*(BaryonField[iB[ShearingOtherDirection]][n]*
-		   BaryonField[iB[ShearingOtherDirection]][n])/rhoActual;
-	}
-	else BaryonField[ietot][n] = eint + 0.5*v2;
-	
-	  
-      } // end loop over grid
+        xVel[ShearingVelocityDirection] +=
+            (-(xPos[ShearingBoundaryDirection]) * AngularVelocity * VelocityGradient);
+
+        BaryonField[ivx][n] = xVel[0];
+        BaryonField[ivy][n] = xVel[1];
+        BaryonField[ivz][n] = xVel[2];
+
+        if (DualEnergyFormalism) {
+          BaryonField[ieint][n] = eint;
+        }
+
+        v2 = xVel[0] * xVel[0] + xVel[1] * xVel[1] + xVel[2] * xVel[2];
+
+        if (UseMHD) {
+          BaryonField[iBx][n] = 0.0;
+          BaryonField[iBy][n] = 0.0;
+          BaryonField[iBz][n] = 0.0;
+
+          if (InitialMagneticFieldConfiguration == 0)
+            BaryonField[iB[ShearingOtherDirection]][n] = InitialBField;
+          else if (InitialMagneticFieldConfiguration == 1)
+            BaryonField[iB[ShearingOtherDirection]][n] =
+                InitialBField * sin(2 * pi * xPos[ShearingBoundaryDirection]);
+
+          BaryonField[ietot][n] = eint + 0.5 * v2 +
+                                  0.5 *
+                                      (BaryonField[iB[ShearingOtherDirection]][n] *
+                                       BaryonField[iB[ShearingOtherDirection]][n]) /
+                                      rhoActual;
+        } else
+          BaryonField[ietot][n] = eint + 0.5 * v2;
+
+      }  // end loop over grid
     }
   }
- 
 
- 
   return SUCCESS;
-
- 
-
- 
 }

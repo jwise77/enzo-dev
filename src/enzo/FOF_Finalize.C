@@ -38,17 +38,13 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
-Eint CommunicationTransferParticles(grid *GridPointer[], Eint NumberOfGrids,
-				   Eint TopGridDims[]);
-Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[],
-				  Eint level, bool ParticlesAreLocal, 
-				  bool SyncNumberOfParticles, 
-				  bool MoveStars, Eint CollectMode);
-Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
-				       Eint NumberOfGrids);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+Eint CommunicationTransferParticles(grid *GridPointer[], Eint NumberOfGrids, Eint TopGridDims[]);
+Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level,
+                                   bool ParticlesAreLocal, bool SyncNumberOfParticles,
+                                   bool MoveStars, Eint CollectMode);
+Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids);
 
 /* 
    Move all particles on this processor (slab) to the first root grid
@@ -56,89 +52,79 @@ Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
    CommunicationCollectParticles do all the work.
 */
 
-void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], 
-		  TopGridData *MetaData, Eint FOFOnly)
-{
-
+void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                  Eint FOFOnly) {
   /* Get enzo units */
 
-  Real TemperatureUnits, DensityUnits, LengthUnits, 
-    VelocityUnits, TimeUnits;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
   double MassUnits;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, MetaData->Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           MetaData->Time);
 
   // Sometimes MassUnits is infinite (in cgs) when using single
   // precision, so calculate it in double precision.
 
-  Eint TopGridDims3 = MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * 
-    MetaData->TopGridDims[2];
+  Eint TopGridDims3 =
+      MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * MetaData->TopGridDims[2];
 
-  MassUnits = (double) DensityUnits * pow(LengthUnits, 3.0) /
-    TopGridDims3;
+  MassUnits = (double)DensityUnits * pow(LengthUnits, 3.0) / TopGridDims3;
 
   Eint dummy, Zero = 0;
   LevelHierarchyEntry *Temp;
 
   for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
     if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      Temp->GridData->MoveParticlesFOF(Zero, D.Pbase, dummy, D,
-				       VelocityUnits, MassUnits, COPY_IN);
+      Temp->GridData->MoveParticlesFOF(Zero, D.Pbase, dummy, D, VelocityUnits, MassUnits, COPY_IN);
       break;
     }
 
   /* Particles are copied into the grid, now delete them in the FOF
      variable. */
 
-  delete [] D.Pbase;
+  delete[] D.Pbase;
   D.Pbase = NULL;
   D.P = NULL;
 
   if (FOFOnly == FALSE) {
-
-  /* Move the particles into their correct grids.  Just like
+    /* Move the particles into their correct grids.  Just like
      RebuildHierarchy. */
 
-  Eint level, n, ngrids = 0;
-  grid *GridPointer[MAX_NUMBER_OF_TASKS];
+    Eint level, n, ngrids = 0;
+    grid *GridPointer[MAX_NUMBER_OF_TASKS];
 
-  for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
-    ngrids++;
+    for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
+      ngrids++;
 
-  for (n = 0, Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel) {
-    GridPointer[n] = Temp->GridData;
-    n++;
-  }
+    for (n = 0, Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel) {
+      GridPointer[n] = Temp->GridData;
+      n++;
+    }
 
-  bool ParticlesAreLocal, SyncNumberOfParticles, MoveStars;
+    bool ParticlesAreLocal, SyncNumberOfParticles, MoveStars;
 
-  // Root grids (sync number of particles first)
-  ParticlesAreLocal = false;
-  SyncNumberOfParticles = false;
-  MoveStars = false;
-  CommunicationCollectParticles(LevelArray, 0, ParticlesAreLocal,
-				SyncNumberOfParticles, MoveStars,
-				SIBLINGS_ONLY);
+    // Root grids (sync number of particles first)
+    ParticlesAreLocal = false;
+    SyncNumberOfParticles = false;
+    MoveStars = false;
+    CommunicationCollectParticles(LevelArray, 0, ParticlesAreLocal, SyncNumberOfParticles,
+                                  MoveStars, SIBLINGS_ONLY);
 
-  CommunicationTransferParticles(GridPointer, ngrids, MetaData->TopGridDims);
+    CommunicationTransferParticles(GridPointer, ngrids, MetaData->TopGridDims);
 
-  ParticlesAreLocal = false;
-  SyncNumberOfParticles = true;
-  CommunicationCollectParticles(LevelArray, 0, ParticlesAreLocal, 
-				SyncNumberOfParticles, MoveStars,
-				SIBLINGS_ONLY);
+    ParticlesAreLocal = false;
+    SyncNumberOfParticles = true;
+    CommunicationCollectParticles(LevelArray, 0, ParticlesAreLocal, SyncNumberOfParticles,
+                                  MoveStars, SIBLINGS_ONLY);
 
-  // Move to subgrids.  SUBGRIDS_GLOBAL because subgrids could be
-  // distributed across many processors.
-  ParticlesAreLocal = true;
-  SyncNumberOfParticles = true;
-  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-    if (LevelArray[level] != NULL)
-      CommunicationCollectParticles(LevelArray, level, ParticlesAreLocal,
-				    SyncNumberOfParticles, MoveStars,
-				    SUBGRIDS_GLOBAL);
+    // Move to subgrids.  SUBGRIDS_GLOBAL because subgrids could be
+    // distributed across many processors.
+    ParticlesAreLocal = true;
+    SyncNumberOfParticles = true;
+    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+      if (LevelArray[level] != NULL)
+        CommunicationCollectParticles(LevelArray, level, ParticlesAreLocal, SyncNumberOfParticles,
+                                      MoveStars, SUBGRIDS_GLOBAL);
 
-  } // ENDIF FOFOnly == FALSE
-
+  }  // ENDIF FOFOnly == FALSE
 }

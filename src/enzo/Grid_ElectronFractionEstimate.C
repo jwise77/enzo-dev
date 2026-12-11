@@ -29,13 +29,10 @@
 #include "phys_constants.h"
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::ElectronFractionEstimate(Real dt)
-{
-
+Eint grid::ElectronFractionEstimate(Real dt) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -46,26 +43,24 @@ Eint grid::ElectronFractionEstimate(Real dt)
   /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
   Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, gammaNum, kphHMNum, kdissH2IINum;
 
-  IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-			     Vel3Num, TENum);
+  IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
-  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-			HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
+  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+                        DINum, DIINum, HDINum);
 
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
-				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   /* If using cosmology, get units. */
 
-  Real TemperatureUnits, DensityUnits, LengthUnits, 
-        VelocityUnits, TimeUnits;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
@@ -79,146 +74,136 @@ Eint grid::ElectronFractionEstimate(Real dt)
   Real efrac, x_eq;
   Real total, total_h, new_hii;
 
-
-
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = (k*GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+      index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+        efrac = BaryonField[DeNum][index] / BaryonField[DensNum][index];
 
-	efrac = BaryonField[DeNum][index] / BaryonField[DensNum][index];
-
-	if (BaryonField[kphHINum][index] > 0 && efrac < EFRAC_LOWERLIMIT) {
-
-	  /* Make an estimate of temperature only using the 6-species
+        if (BaryonField[kphHINum][index] > 0 && efrac < EFRAC_LOWERLIMIT) {
+          /* Make an estimate of temperature only using the 6-species
 	     model (H2 cooling) will be unimportant in the shells). */
 
 #ifdef UNUSED
-	  proper_d     = BaryonField[DensNum][index] 	/ a3;
-	  proper_de    = BaryonField[DeNum][index] 	/ a3;
-	  proper_hi    = BaryonField[HINum][index] 	/ a3;
-	  proper_hii   = BaryonField[HIINum][index] 	/ a3;
-	  proper_hei   = BaryonField[HeINum][index] 	/ a3;
-	  proper_heii  = BaryonField[HeIINum][index] 	/ a3;
-	  proper_heiii = BaryonField[HeIIINum][index] 	/ a3;
+          proper_d = BaryonField[DensNum][index] / a3;
+          proper_de = BaryonField[DeNum][index] / a3;
+          proper_hi = BaryonField[HINum][index] / a3;
+          proper_hii = BaryonField[HIINum][index] / a3;
+          proper_hei = BaryonField[HeINum][index] / a3;
+          proper_heii = BaryonField[HeIINum][index] / a3;
+          proper_heiii = BaryonField[HeIIINum][index] / a3;
 
-	  if (DualEnergyFormalism)
-	    pressure = (Gamma - 1.0) * proper_d * BaryonField[GENum][index];
-	  else {
-	    pressure = BaryonField[TENum][index]
-	      - 0.5 * (BaryonField[Vel1Num][index]*BaryonField[Vel1Num][index]
-		       +BaryonField[Vel2Num][index]*BaryonField[Vel2Num][index]
-		       +BaryonField[Vel3Num][index]*BaryonField[Vel3Num][index]);
-	    pressure = enzo::max((Gamma - 1.0) * proper_d * pressure, tiny_number);
-	  }
+          if (DualEnergyFormalism)
+            pressure = (Gamma - 1.0) * proper_d * BaryonField[GENum][index];
+          else {
+            pressure = BaryonField[TENum][index] -
+                       0.5 * (BaryonField[Vel1Num][index] * BaryonField[Vel1Num][index] +
+                              BaryonField[Vel2Num][index] * BaryonField[Vel2Num][index] +
+                              BaryonField[Vel3Num][index] * BaryonField[Vel3Num][index]);
+            pressure = enzo::max((Gamma - 1.0) * proper_d * pressure, tiny_number);
+          }
 
-	  temperature = 0.25*(proper_hei + proper_heii + proper_heiii) 
-	    + proper_hi + proper_hii + proper_de;
-	  max_edotplus = (temperature * MAX_IONTEMP) 
-	    / ((Gamma - 1.0) * proper_d * TemperatureUnits);
-	  temperature = enzo::max(pressure*TemperatureUnits/temperature, MIN_TEMP);
+          temperature =
+              0.25 * (proper_hei + proper_heii + proper_heiii) + proper_hi + proper_hii + proper_de;
+          max_edotplus =
+              (temperature * MAX_IONTEMP) / ((Gamma - 1.0) * proper_d * TemperatureUnits);
+          temperature = enzo::max(pressure * TemperatureUnits / temperature, MIN_TEMP);
 
-	  logtem = log(temperature);
-	  logtem0 = log(CoolData.TemperatureStart);
-	  logtem9 = log(CoolData.TemperatureEnd);
-	  dlogtem = (logtem9 - logtem0) / 
-	    Real(CoolData.NumberOfTemperatureBins);
-	  cindex = (logtem - logtem0) / dlogtem + 1;
+          logtem = log(temperature);
+          logtem0 = log(CoolData.TemperatureStart);
+          logtem9 = log(CoolData.TemperatureEnd);
+          dlogtem = (logtem9 - logtem0) / Real(CoolData.NumberOfTemperatureBins);
+          cindex = (logtem - logtem0) / dlogtem + 1;
 
-	  t1 = logtem0 + (cindex - 1) * dlogtem;
-	  t2 = logtem0 + (cindex    ) * dlogtem;
-	  tdef = 1.0 / (t2-t1);
+          t1 = logtem0 + (cindex - 1) * dlogtem;
+          t2 = logtem0 + (cindex)*dlogtem;
+          tdef = 1.0 / (t2 - t1);
 
-	  // Lookup cooling rates and linearly interpolate
-	  ceHI = CoolData.ceHI[cindex] + (logtem - t1) * 
-	    (CoolData.ceHI[cindex+1] - CoolData.ceHI[cindex]) * tdef;
-	  ceHeI = CoolData.ceHeI[cindex] + (logtem - t1) * 
-	    (CoolData.ceHeI[cindex+1] - CoolData.ceHeI[cindex]) * tdef;
-	  ceHeII = CoolData.ceHeII[cindex] + (logtem - t1) * 
-	    (CoolData.ceHeII[cindex+1] - CoolData.ceHeII[cindex]) * tdef;
-	  ciHI = CoolData.ciHI[cindex] + (logtem - t1) * 
-	    (CoolData.ciHI[cindex+1] - CoolData.ciHI[cindex]) * tdef;
-	  ciHeI = CoolData.ciHeI[cindex] + (logtem - t1) * 
-	    (CoolData.ciHeI[cindex+1] - CoolData.ciHeI[cindex]) * tdef;
-	  ciHeIS = CoolData.ciHeIS[cindex] + (logtem - t1) * 
-	    (CoolData.ciHeIS[cindex+1] - CoolData.ciHeIS[cindex]) * tdef;
-	  ciHeII = CoolData.ciHeII[cindex] + (logtem - t1) * 
-	    (CoolData.ciHeII[cindex+1] - CoolData.ciHeII[cindex]) * tdef;
-	  reHII = CoolData.reHII[cindex] + (logtem - t1) * 
-	    (CoolData.reHII[cindex+1] - CoolData.reHII[cindex]) * tdef;
-	  reHeII1 = CoolData.reHeII1[cindex] + (logtem - t1) * 
-	    (CoolData.reHeII1[cindex+1] - CoolData.reHeII1[cindex]) * tdef;
-	  reHeII2 = CoolData.reHeII2[cindex] + (logtem - t1) * 
-	    (CoolData.reHeII2[cindex+1] - CoolData.reHeII2[cindex]) * tdef;
-	  reHeIII = CoolData.reHeIII[cindex] + (logtem - t1) * 
-	    (CoolData.reHeIII[cindex+1] - CoolData.reHeIII[cindex]) * tdef;
-	  brem = CoolData.brem[cindex] + (logtem - t1) * 
-	    (CoolData.brem[cindex+1] - CoolData.brem[cindex]) * tdef;
+          // Lookup cooling rates and linearly interpolate
+          ceHI = CoolData.ceHI[cindex] +
+                 (logtem - t1) * (CoolData.ceHI[cindex + 1] - CoolData.ceHI[cindex]) * tdef;
+          ceHeI = CoolData.ceHeI[cindex] +
+                  (logtem - t1) * (CoolData.ceHeI[cindex + 1] - CoolData.ceHeI[cindex]) * tdef;
+          ceHeII = CoolData.ceHeII[cindex] +
+                   (logtem - t1) * (CoolData.ceHeII[cindex + 1] - CoolData.ceHeII[cindex]) * tdef;
+          ciHI = CoolData.ciHI[cindex] +
+                 (logtem - t1) * (CoolData.ciHI[cindex + 1] - CoolData.ciHI[cindex]) * tdef;
+          ciHeI = CoolData.ciHeI[cindex] +
+                  (logtem - t1) * (CoolData.ciHeI[cindex + 1] - CoolData.ciHeI[cindex]) * tdef;
+          ciHeIS = CoolData.ciHeIS[cindex] +
+                   (logtem - t1) * (CoolData.ciHeIS[cindex + 1] - CoolData.ciHeIS[cindex]) * tdef;
+          ciHeII = CoolData.ciHeII[cindex] +
+                   (logtem - t1) * (CoolData.ciHeII[cindex + 1] - CoolData.ciHeII[cindex]) * tdef;
+          reHII = CoolData.reHII[cindex] +
+                  (logtem - t1) * (CoolData.reHII[cindex + 1] - CoolData.reHII[cindex]) * tdef;
+          reHeII1 =
+              CoolData.reHeII1[cindex] +
+              (logtem - t1) * (CoolData.reHeII1[cindex + 1] - CoolData.reHeII1[cindex]) * tdef;
+          reHeII2 =
+              CoolData.reHeII2[cindex] +
+              (logtem - t1) * (CoolData.reHeII2[cindex + 1] - CoolData.reHeII2[cindex]) * tdef;
+          reHeIII =
+              CoolData.reHeIII[cindex] +
+              (logtem - t1) * (CoolData.reHeIII[cindex + 1] - CoolData.reHeIII[cindex]) * tdef;
+          brem = CoolData.brem[cindex] +
+                 (logtem - t1) * (CoolData.brem[cindex + 1] - CoolData.brem[cindex]) * tdef;
 
-	  edot = 
-	    - ceHI * proper_hi * proper_de
-	    - ceHeI * proper_heii * proper_de * proper_de * dom * 0.25
-	    - ceHeII * proper_heii * proper_de * 0.25
-	    - ciHI * proper_hi * proper_de
-	    - ciHeI * proper_hei * proper_de * 0.25
-	    - ciHeII * proper_heii * proper_de * 0.25
-	    - ciHeIS * proper_heii * proper_de * proper_de * dom * 0.25
-	    - reHII * proper_hii * proper_de
-	    - reHeII1 * proper_heii * proper_de * 0.25
-	    - reHeII2 * proper_heii * proper_de * 0.25
-	    - reHeIII * proper_heiii * proper_de * 0.25
-	    - comp1 * (temperature - comp2) * proper_de / dom
-	    - CoolData.comp_xray * (temperature - CoolData.temp_xray)
-	      * proper_de / dom
-	    - brem * (proper_hii + 0.25*proper_heii + proper_heiii) * proper_de;
+          edot = -ceHI * proper_hi * proper_de -
+                 ceHeI * proper_heii * proper_de * proper_de * dom * 0.25 -
+                 ceHeII * proper_heii * proper_de * 0.25 - ciHI * proper_hi * proper_de -
+                 ciHeI * proper_hei * proper_de * 0.25 - ciHeII * proper_heii * proper_de * 0.25 -
+                 ciHeIS * proper_heii * proper_de * proper_de * dom * 0.25 -
+                 reHII * proper_hii * proper_de - reHeII1 * proper_heii * proper_de * 0.25 -
+                 reHeII2 * proper_heii * proper_de * 0.25 -
+                 reHeIII * proper_heiii * proper_de * 0.25 -
+                 comp1 * (temperature - comp2) * proper_de / dom -
+                 CoolData.comp_xray * (temperature - CoolData.temp_xray) * proper_de / dom -
+                 brem * (proper_hii + 0.25 * proper_heii + proper_heiii) * proper_de;
 
-	  //	  printf("edot[0] = %" GSYM"\n", edot);
+          //	  printf("edot[0] = %" GSYM"\n", edot);
 
-	  edotplus = CoolData.ipiht * BaryonField[gammaNum][index] * rtunits
-	    * proper_hi / dom;
-	  edotplus = enzo::min(edotplus, max_edotplus);
+          edotplus = CoolData.ipiht * BaryonField[gammaNum][index] * rtunits * proper_hi / dom;
+          edotplus = enzo::min(edotplus, max_edotplus);
 
-	  edot += edotplus;
+          edot += edotplus;
 
-	  //	  printf("edotplus = %" GSYM" (%" GSYM")\n", edotplus, max_edotplus);
+          //	  printf("edotplus = %" GSYM" (%" GSYM")\n", edotplus, max_edotplus);
 
-	  if (DualEnergyFormalism)
+          if (DualEnergyFormalism)
 
-	    BaryonField[GENum][index] += edot / proper_d * dt;
-	  BaryonField[TENum][index] += edot / proper_d * dt;
+            BaryonField[GENum][index] += edot / proper_d * dt;
+          BaryonField[TENum][index] += edot / proper_d * dt;
 #endif /* UNUSED */
 
-//	  printf("(%" ISYM" %" ISYM" %" ISYM") tem=%.2g, gg=%.2g, edot=%.2g, "
-//		 "ge=%.2g\n",
-//		 i, j, k, temperature, BaryonField[gammaNum][index],
-//		 edot, BaryonField[GENum][index]);
+          //	  printf("(%" ISYM" %" ISYM" %" ISYM") tem=%.2g, gg=%.2g, edot=%.2g, "
+          //		 "ge=%.2g\n",
+          //		 i, j, k, temperature, BaryonField[gammaNum][index],
+          //		 edot, BaryonField[GENum][index]);
 
-	  /* Estimate ionization fraction */
+          /* Estimate ionization fraction */
 
-	  total = BaryonField[kphHINum][index] + 
-	    (alpha_recombination * BaryonField[DeNum][index]);
-	  x_eq = BaryonField[kphHINum][index] / total;
+          total = BaryonField[kphHINum][index] + (alpha_recombination * BaryonField[DeNum][index]);
+          x_eq = BaryonField[kphHINum][index] / total;
 
-	  /* Correct electron and hydrogen species for this estimate */
+          /* Correct electron and hydrogen species for this estimate */
 
-	  total_h = BaryonField[HINum][index] + BaryonField[HIINum][index];
-	  new_hii = x_eq * total_h;
+          total_h = BaryonField[HINum][index] + BaryonField[HIINum][index];
+          new_hii = x_eq * total_h;
 
-//	  printf("(%" ISYM" %" ISYM" %" ISYM") t_i=%.2g, x_eq=%.2g, t_frac=%.2g, "
-//		 "x_est=%.2g, x0=%.2g, kph=%.2g\n",
-//		 i, j, k, t_i, x_eq, t_frac, x_estimate, efrac, 
-//		 BaryonField[kphHINum][index]);
+          //	  printf("(%" ISYM" %" ISYM" %" ISYM") t_i=%.2g, x_eq=%.2g, t_frac=%.2g, "
+          //		 "x_est=%.2g, x0=%.2g, kph=%.2g\n",
+          //		 i, j, k, t_i, x_eq, t_frac, x_estimate, efrac,
+          //		 BaryonField[kphHINum][index]);
 
-	  BaryonField[DeNum][index] += new_hii - BaryonField[HIINum][index];
-	  BaryonField[HINum][index] = (1.0 - x_eq) * total_h;
-	  BaryonField[HIINum][index] = new_hii;
+          BaryonField[DeNum][index] += new_hii - BaryonField[HIINum][index];
+          BaryonField[HINum][index] = (1.0 - x_eq) * total_h;
+          BaryonField[HIINum][index] = new_hii;
 
-	} // ENDIF shell cell
-	
-      } // ENDFOR i
-    } // ENDFOR j
-  } // ENDFOR k
+        }  // ENDIF shell cell
+
+      }  // ENDFOR i
+    }  // ENDFOR j
+  }  // ENDFOR k
 
   return SUCCESS;
-
 }

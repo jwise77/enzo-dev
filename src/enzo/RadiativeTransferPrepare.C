@@ -26,21 +26,17 @@
 #include "LevelHierarchy.h"
 #include "Star.h"
 
-Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
-				     TopGridData *MetaData, Real dtLevelAbove,
-				     Eint level);
-Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level,
-			    Star *AllStars);
-Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		   Eint level, Star *AllStars);
+Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                      Real dtLevelAbove, Eint level);
+Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level, Star *AllStars);
+Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                    Star *AllStars);
 
-Eint RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], Eint level,
-			     TopGridData *MetaData, Star *&AllStars,
-			     Real dtLevelAbove)
-{
-
+Eint RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                              Star *&AllStars, Real dtLevelAbove) {
   /* Return if this does not concern us */
-  if (!RadiativeTransfer) return SUCCESS;
+  if (!RadiativeTransfer)
+    return SUCCESS;
 
   FLOAT GridTime, dt;
   GridTime = LevelArray[level]->GridData->ReturnTime();
@@ -51,19 +47,18 @@ Eint RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], Eint level,
 
   /* Only prepare if this is a restart or we're on the finest level */
 
-  if (GridTime+dt > PhotonTime && LevelArray[level+1] == NULL) {
-
+  if (GridTime + dt > PhotonTime && LevelArray[level + 1] == NULL) {
     /* Determine the photon timestep */
 
     RadiativeTransferComputeTimestep(LevelArray, MetaData, dtLevelAbove, level);
 
     /* Convert star particles into radiation sources only if we're going
        into EvolvePhotons */
-    if(AllStars != NULL)
+    if (AllStars != NULL)
       StarParticleRadTransfer(LevelArray, level, AllStars);
 
-  } // ENDIF
-  
+  }  // ENDIF
+
   /* If the first timestep after restart and we have radiation
      sources, go back a light crossing time of the box and run
      EvolvePhotons to populate the grids with the proper rates. */
@@ -76,9 +71,7 @@ Eint RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], Eint level,
        if requested */
 
     RadiativeTransferComputeTimestep(LevelArray, MetaData, dtLevelAbove, level);
-
   }
 
   return SUCCESS;
-
 }

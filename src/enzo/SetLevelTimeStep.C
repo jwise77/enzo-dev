@@ -11,7 +11,7 @@
 /       Determine the timestep for this iteration of the loop.
 /
 ************************************************************************/
- 
+
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -26,44 +26,38 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
- 
-
 Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
-		     Real *dtThisLevelSoFar, Real *dtThisLevel,
-		     Real dtLevelAbove)
-{
+                      Real *dtThisLevelSoFar, Real *dtThisLevel, Real dtLevelAbove) {
   Real dtGrid, dtActual;
   Eint grid1;
 
-  LCAPERF_START("SetLevelTimeStep"); // SetTimeStep()
+  LCAPERF_START("SetLevelTimeStep");  // SetTimeStep()
 
   if (level == 0) {
- 
     /* For root level, use dtLevelAbove. */
- 
-    *dtThisLevel      = dtLevelAbove;
+
+    *dtThisLevel = dtLevelAbove;
     *dtThisLevelSoFar = dtLevelAbove;
-    dtActual          = dtLevelAbove;
- 
+    dtActual = dtLevelAbove;
+
   } else {
- 
     /* Calculate timestep without conduction and get conduction separately later. */
 
     Eint my_isotropic_conduction = IsotropicConduction;
     Eint my_anisotropic_conduction = AnisotropicConduction;
     Eint dynamic_hierarchy_rebuild = ConductionDynamicRebuildHierarchy &&
-      level >= ConductionDynamicRebuildMinLevel &&
-      dtRebuildHierarchy[level] <= 0.0;
+                                     level >= ConductionDynamicRebuildMinLevel &&
+                                     dtRebuildHierarchy[level] <= 0.0;
 
     if (dynamic_hierarchy_rebuild) {
-      IsotropicConduction = AnisotropicConduction = FALSE;      
+      IsotropicConduction = AnisotropicConduction = FALSE;
     }
 
     /* Compute the mininum timestep for all grids. */
- 
+
     *dtThisLevel = huge_number;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      dtGrid      = Grids[grid1]->GridData->ComputeTimeStep();
+      dtGrid = Grids[grid1]->GridData->ComputeTimeStep();
       *dtThisLevel = enzo::min(*dtThisLevel, dtGrid);
     }
     *dtThisLevel = CommunicationMinValue(*dtThisLevel);
@@ -72,7 +66,6 @@ Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
        of iterations without rebuiding the hierarchy. */
 
     if (dynamic_hierarchy_rebuild) {
-
       /* Return conduction parameters to original values. */
       IsotropicConduction = my_isotropic_conduction;
       AnisotropicConduction = my_anisotropic_conduction;
@@ -81,21 +74,22 @@ Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
       Real dt_cond_temp;
       dt_conduction = huge_number;
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        if (Grids[grid1]->GridData->ComputeConductionTimeStep(dt_cond_temp) == FAIL) 
+        if (Grids[grid1]->GridData->ComputeConductionTimeStep(dt_cond_temp) == FAIL)
           ENZO_FAIL("Error in ComputeConductionTimeStep.\n");
-	dt_conduction = enzo::min(dt_conduction,dt_cond_temp);
+        dt_conduction = enzo::min(dt_conduction, dt_cond_temp);
       }
       dt_conduction = CommunicationMinValue(dt_conduction);
       dt_conduction *= Real(NumberOfGhostZones);  // for subcycling
 
-      Eint my_cycle_skip = enzo::max(1, (Eint) (*dtThisLevel / dt_conduction));
+      Eint my_cycle_skip = enzo::max(1, (Eint)(*dtThisLevel / dt_conduction));
       dtRebuildHierarchy[level] = *dtThisLevel;
       if (debug)
-        enzo::print(stderr, "Conduction dt[{}] = {:g}, will rebuild hierarchy in about {} cycles.\n", level, dt_conduction, my_cycle_skip);
+        enzo::print(stderr,
+                    "Conduction dt[{}] = {:g}, will rebuild hierarchy in about {} cycles.\n", level,
+                    dt_conduction, my_cycle_skip);
 
       /* Set actual timestep correctly. */
       *dtThisLevel = enzo::min(*dtThisLevel, dt_conduction);
-
     }
 
     dtActual = *dtThisLevel;
@@ -104,33 +98,31 @@ Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
 
     //    dtLimit = LevelZeroDeltaT/(4.0)/POW(RefineBy,level);
 
-    dtLimit = 0.5/(4.0)/enzo::pow(2.0,level);
+    dtLimit = 0.5 / (4.0) / enzo::pow(2.0, level);
 
-    if ( dtActual < dtLimit )
+    if (dtActual < dtLimit)
       *dtThisLevel = dtLimit;
 
 #endif
- 
+
     /* Advance dtThisLevelSoFar (don't go over dtLevelAbove). */
- 
-    if (*dtThisLevelSoFar+*dtThisLevel*1.05 >= dtLevelAbove) {
-      *dtThisLevel      = dtLevelAbove - *dtThisLevelSoFar;
+
+    if (*dtThisLevelSoFar + *dtThisLevel * 1.05 >= dtLevelAbove) {
+      *dtThisLevel = dtLevelAbove - *dtThisLevelSoFar;
       *dtThisLevelSoFar = dtLevelAbove;
-    }
-    else
+    } else
       *dtThisLevelSoFar += *dtThisLevel;
- 
   }
 
-  if (debug) 
-    enzo::print("Level[{}]: dt = {:g}  {:g} ({:g}/{:g})\n", level, *dtThisLevel, dtActual, *dtThisLevelSoFar, dtLevelAbove);
- 
+  if (debug)
+    enzo::print("Level[{}]: dt = {:g}  {:g} ({:g}/{:g})\n", level, *dtThisLevel, dtActual,
+                *dtThisLevelSoFar, dtLevelAbove);
+
   /* Set all grid's timestep to this minimum dt. */
- 
+
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
     Grids[grid1]->GridData->SetTimeStep(*dtThisLevel);
- 
 
-  LCAPERF_STOP("SetLevelTimeStep"); // SetTimeStep()
+  LCAPERF_STOP("SetLevelTimeStep");  // SetTimeStep()
   return SUCCESS;
 }

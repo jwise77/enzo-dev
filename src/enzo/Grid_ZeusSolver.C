@@ -55,64 +55,47 @@ c     minsupecoef - coefficient for minimum pressure support (0 - not used)
 #include "Grid.h"
 #include "fortran.def"
 
+Eint Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in, Eint jn, Eint kn,
+                     Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, Real dt,
+                     Real dx[], Real *f1, Eint bottom, Eint nsubgrids,
+                     std::int64_t GridGlobalStart[], fluxes *SubgridFluxes[], Eint DensNum,
+                     Eint TENum, Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
+                     Eint NumberOfColours, Eint colnum[]);
 
-Eint Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
-		    Eint in, Eint jn, Eint kn, Eint rank,
-		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
-		    Real dt, Real dx[], Real *f1, Eint bottom,
-		    Eint nsubgrids, std::int64_t GridGlobalStart[],
-		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
-		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
-		    Eint NumberOfColours, Eint colnum[]);
+Eint Zeus_yTransport(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in, Eint jn, Eint kn,
+                     Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, Real dt,
+                     Real dy[], Real *f1, Eint bottom, Eint nsubgrids,
+                     std::int64_t GridGlobalStart[], fluxes *SubgridFluxes[], Eint DensNum,
+                     Eint TENum, Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
+                     Eint NumberOfColours, Eint colnum[]);
 
-Eint Zeus_yTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
-		    Eint in, Eint jn, Eint kn, Eint rank,
-		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
-		    Real dt, Real dy[], Real *f1, Eint bottom,
-		    Eint nsubgrids, std::int64_t GridGlobalStart[],
-		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
-		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
-		    Eint NumberOfColours, Eint colnum[]);
+Eint Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in, Eint jn, Eint kn,
+                     Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, Real dt,
+                     Real dz[], Real *f1, Eint bottom, Eint nsubgrids,
+                     std::int64_t GridGlobalStart[], fluxes *SubgridFluxes[], Eint DensNum,
+                     Eint TENum, Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
+                     Eint NumberOfColours, Eint colnum[]);
 
-Eint Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w, 
-		    Eint in, Eint jn, Eint kn, Eint rank,
-		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
-		    Real dt, Real dz[], Real *f1, Eint bottom,
-		    Eint nsubgrids, std::int64_t GridGlobalStart[],
-		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
-		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
-		    Eint NumberOfColours, Eint colnum[]);
+Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, Eint in, Eint jn,
+                Eint kn, Eint rank, Eint igamfield, Eint is, Eint ie, Eint js, Eint je, Eint ks,
+                Eint ke, Real C1, Real C2, Eint ipresfree, Real *gamma, Real dt, Real pmin,
+                Real dx[], Real dy[], Real dz[], Eint gravity, Real *gr_xacc, Real *gr_yacc,
+                Real *gr_zacc, Eint bottom, Real minsupecoef, Eint CRModel, Real CRgamma);
 
-Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
-	       Eint in, Eint jn, Eint kn, Eint rank, Eint igamfield,
-	       Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, 
-	       Real C1, Real C2, Eint ipresfree,
-	       Real *gamma, Real dt, Real pmin, Real dx[], Real dy[], Real dz[],
-	       Eint gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
-	       Eint bottom, Real minsupecoef, Eint CRModel, Real CRgamma);
+Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Eint in, Eint jn, Eint kn,
+             Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, Real C1, Real C2,
+             Real *gamma, Real dt, Real dx[], Real dy[], Real dz[], Eint gravity, Real *gr_xacc,
+             Real *gr_yacc, Real *gr_zacc, Real minsupecoef, Real lapcoef);
 
-Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p,
-         Eint in, Eint jn, Eint kn, Eint rank,
-         Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, 
-         Real C1, Real C2, Real *gamma, Real dt, Real dx[], Real dy[], Real dz[],
-         Eint gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
-         Real minsupecoef, Real lapcoef);
-
-Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
-         Real *TemperatureUnits, Real *TimeUnits,
-         Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-
-Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, 
-		     Real dx[], Real dy[], Real dz[], 
-		     Eint gravity, Eint NumberOfSubgrids, std::int64_t GridGlobalStart[],
-		     fluxes *SubgridFluxes[],
-		     Eint NumberOfColours, Eint colnum[], Eint bottom,
-		     Real minsupecoef)
-{
-
+Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, Real dx[], Real dy[], Real dz[],
+                      Eint gravity, Eint NumberOfSubgrids, std::int64_t GridGlobalStart[],
+                      fluxes *SubgridFluxes[], Eint NumberOfColours, Eint colnum[], Eint bottom,
+                      Real minsupecoef) {
   /*  Locals */
 
   Eint i, ie, is, je, js, ks, ke, n, ixyz, ret = SUCCESS;
@@ -129,20 +112,20 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy,
 
   /* Allocate temporary space for Zeus_Hydro. */
 
-  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   Real *p = new Real[size];
-  
+
   /* Find fields: density, total energy, velocity1-3 and set pointers to them
      Create zero fields for velocity2-3 for low-dimension runs because solver
      assumes they exist. */
 
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum );
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
   if (CRModel) {
     if ((CRNum = FindField(CRDensity, FieldType, NumberOfBaryonFields)) < 0)
       ENZO_FAIL("Cannot Find Cosmic Rays");
     cr = BaryonField[CRNum];
   }
-  
+
   d = BaryonField[DensNum];
   e = BaryonField[TENum];
   u = BaryonField[Vel1Num];
@@ -158,7 +141,6 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy,
     for (i = 0; i < size; i++)
       w[i] = 0;
   }
-
 
   /*  Set grid start and end indicies */
 
@@ -186,14 +168,13 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy,
 
   /* FDM: if use more ghost zones */
   if (QuantumPressure) {
-    ie = ie+enzo::max(0,is-3);
-    je = je+enzo::max(0,js-3);
-    ke = ke+enzo::max(0,ks-3);
-    is = is-enzo::max(0,is-3);
-    js = js-enzo::max(0,js-3);
-    ks = ks-enzo::max(0,ks-3);
+    ie = ie + enzo::max(0, is - 3);
+    je = je + enzo::max(0, js - 3);
+    ke = ke + enzo::max(0, ks - 3);
+    is = is - enzo::max(0, is - 3);
+    js = js - enzo::max(0, js - 3);
+    ks = ks - enzo::max(0, ks - 3);
   }
-
 
   /* Set minimum pressure (better if it were a parameter) */
 
@@ -202,160 +183,143 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy,
   /* Error check */
 
   for (i = 0; i < size; i++) {
-    if (fabs(u[i]) > dx[0]/dtFixed ||
-	fabs(v[i]) > dy[0]/dtFixed ||
-	fabs(w[i]) > dz[0]/dtFixed) {
-      enzo::print(stderr, "u,v,w,d,e={:g},{:g},{:g},{:g},{:g}  dx={:g}  dt={:g}\n", u[i], v[i], w[i], d[i], e[i], dx[0], dtFixed);
+    if (fabs(u[i]) > dx[0] / dtFixed || fabs(v[i]) > dy[0] / dtFixed ||
+        fabs(w[i]) > dz[0] / dtFixed) {
+      enzo::print(stderr, "u,v,w,d,e={:g},{:g},{:g},{:g},{:g}  dx={:g}  dt={:g}\n", u[i], v[i],
+                  w[i], d[i], e[i], dx[0], dtFixed);
       ENZO_FAIL("Velocity too fast! (pre-call)\n");
     }
   }
-		 
+
   /*   1) Add source terms */
 
   /* FDM: if FDM is used */
 
   if (QuantumPressure) {
-  
-    Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
-      VelocityUnits = 1, TimeUnits = 1;
+    Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
 
-    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-		 &TimeUnits, &VelocityUnits, Time) == FAIL) {
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 Time) == FAIL) {
       ENZO_FAIL("Error in GetUnits.");
     }
 
     FLOAT a = 1, dadt;
     if (ComovingCoordinates)
-      if (CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt) == FAIL) {
-	ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+      if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL) {
+        ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
       }
     // calculate hbar/m
     Real afloat = Real(a);
-    Real hmcoef = 5.9157166856e27*TimeUnits/pow(LengthUnits/afloat,2)/FDMMass;
+    Real hmcoef = 5.9157166856e27 * TimeUnits / pow(LengthUnits / afloat, 2) / FDMMass;
     //(hbar/m)^2/2
-    double lapcoef = enzo::pow(hmcoef,2)/2.;
-  
-    if (ZeusFDM(d, e, u, v, w, p,
-		GridDimension[0], GridDimension[1], GridDimension[2],
-		GridRank, 
-		is, ie, js, je, ks, ke, 
-		ZEUSLinearArtificialViscosity,
-		ZEUSQuadraticArtificialViscosity,
-		gamma, dtFixed, dx, dy, dz,
-		gravity, AccelerationField[0], AccelerationField[1],
-		AccelerationField[2],
-		minsupecoef,lapcoef) == FAIL) {
-      enzo::print(stderr, "P({}): Error in ZeusFDM on step {} (dt={:g})\n", MyProcessorNumber, nhy, dtFixed);
-      enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
+    double lapcoef = enzo::pow(hmcoef, 2) / 2.;
+
+    if (ZeusFDM(d, e, u, v, w, p, GridDimension[0], GridDimension[1], GridDimension[2], GridRank,
+                is, ie, js, je, ks, ke, ZEUSLinearArtificialViscosity,
+                ZEUSQuadraticArtificialViscosity, gamma, dtFixed, dx, dy, dz, gravity,
+                AccelerationField[0], AccelerationField[1], AccelerationField[2], minsupecoef,
+                lapcoef) == FAIL) {
+      enzo::print(stderr, "P({}): Error in ZeusFDM on step {} (dt={:g})\n", MyProcessorNumber, nhy,
+                  dtFixed);
+      enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1],
+                  GridDimension[2]);
       ENZO_FAIL("Error in ZeusFDM!\n");
     }
 
   } else {
-
-  if (ZeusSource(d, e, u, v, w, p, cr, 
-		 GridDimension[0], GridDimension[1], GridDimension[2],
-		 GridRank, igamfield,
-		 is, ie, js, je, ks, ke, 
-		 ZEUSLinearArtificialViscosity,
-		 ZEUSQuadraticArtificialViscosity, PressureFree,
-		 gamma, dtFixed, pmin, dx, dy, dz,
-		 gravity, AccelerationField[0], AccelerationField[1],
-		 AccelerationField[2],
-		 bottom, minsupecoef, CRModel, CRgamma) == FAIL) {
-    enzo::print(stderr, "P({}): Error in ZeusSource on step {} (dt={:g})\n", MyProcessorNumber, nhy, dtFixed);
-    enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
-    ENZO_FAIL("Error in ZeusSource!\n");
+    if (ZeusSource(d, e, u, v, w, p, cr, GridDimension[0], GridDimension[1], GridDimension[2],
+                   GridRank, igamfield, is, ie, js, je, ks, ke, ZEUSLinearArtificialViscosity,
+                   ZEUSQuadraticArtificialViscosity, PressureFree, gamma, dtFixed, pmin, dx, dy, dz,
+                   gravity, AccelerationField[0], AccelerationField[1], AccelerationField[2],
+                   bottom, minsupecoef, CRModel, CRgamma) == FAIL) {
+      enzo::print(stderr, "P({}): Error in ZeusSource on step {} (dt={:g})\n", MyProcessorNumber,
+                  nhy, dtFixed);
+      enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1],
+                  GridDimension[2]);
+      ENZO_FAIL("Error in ZeusSource!\n");
+    }
   }
-}
 
   /* Error check */
-  
+
   Real CRcs = 0.0;
-  if (CRmaxSoundSpeed != 0.0){
-		  // Get system of units
-    Real CRsound,DensityUnits,LengthUnits,TemperatureUnits,
-          TimeUnits,VelocityUnits;
-    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-		 &TimeUnits, &VelocityUnits, Time) == FAIL) {
+  if (CRmaxSoundSpeed != 0.0) {
+    // Get system of units
+    Real CRsound, DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 Time) == FAIL) {
       ENZO_FAIL("Error in GetUnits.");
     }
 
-    CRsound = CRmaxSoundSpeed/VelocityUnits; 
-    CRcs = (CRgamma-1.0)/(CRsound*CRsound);
+    CRsound = CRmaxSoundSpeed / VelocityUnits;
+    CRcs = (CRgamma - 1.0) / (CRsound * CRsound);
   }
 
   for (i = 0; i < size; i++) {
-    if (fabs(u[i]) > dx[0]/dtFixed ||
-	fabs(v[i]) > dy[0]/dtFixed ||
-	fabs(w[i]) > dz[0]/dtFixed) {
-      enzo::print(stderr, "u,v,w,d,e={:g},{:g},{:g},{:g},{:g}  dx={:g}  dt={:g}\n", u[i], v[i], w[i], d[i], e[i], dx[0], dtFixed);
+    if (fabs(u[i]) > dx[0] / dtFixed || fabs(v[i]) > dy[0] / dtFixed ||
+        fabs(w[i]) > dz[0] / dtFixed) {
+      enzo::print(stderr, "u,v,w,d,e={:g},{:g},{:g},{:g},{:g}  dx={:g}  dt={:g}\n", u[i], v[i],
+                  w[i], d[i], e[i], dx[0], dtFixed);
       ENZO_FAIL("Velocity too fast! (post-call)\n");
     }
-  
+
     /* -- density/TE floor for CR model -- */
 
-    if ( CRModel ){
-      if ( CRdensFloor != 0.0 && d[i] < CRdensFloor ) d[i] = CRdensFloor;
-      if ( CRcs        != 0.0 && d[i] < CRcs*cr[i]  ) d[i] = CRcs*cr[i];   // Limits sound-speed 
-      if ( e[i] < tiny_number*1e-5                  ) e[i] = tiny_number*1e-5;
-    } // end cr model if
-  } // end i for
+    if (CRModel) {
+      if (CRdensFloor != 0.0 && d[i] < CRdensFloor)
+        d[i] = CRdensFloor;
+      if (CRcs != 0.0 && d[i] < CRcs * cr[i])
+        d[i] = CRcs * cr[i];  // Limits sound-speed
+      if (e[i] < tiny_number * 1e-5)
+        e[i] = tiny_number * 1e-5;
+    }  // end cr model if
+  }  // end i for
 
   /*  2) Transport step */
 
   ixyz = nhy % GridRank;
-  for(n=ixyz; n <= ixyz+GridRank-1; n++) {
-
+  for (n = ixyz; n <= ixyz + GridRank - 1; n++) {
     /* Transport step - x direction */
-    
+
     if ((n % GridRank) == 0)
-      ret = Zeus_xTransport(d, e, u, v, w, GridDimension[0], 
-			    GridDimension[1], GridDimension[2], GridRank,
-			    is, ie, js, je, ks, ke,
-			    dtFixed, dx, p, bottom,
-			    NumberOfSubgrids, GridGlobalStart,
-			    SubgridFluxes, DensNum, TENum,
-			    Vel1Num, Vel2Num, Vel3Num, BaryonField,
-			    NumberOfColours, colnum);
+      ret = Zeus_xTransport(d, e, u, v, w, GridDimension[0], GridDimension[1], GridDimension[2],
+                            GridRank, is, ie, js, je, ks, ke, dtFixed, dx, p, bottom,
+                            NumberOfSubgrids, GridGlobalStart, SubgridFluxes, DensNum, TENum,
+                            Vel1Num, Vel2Num, Vel3Num, BaryonField, NumberOfColours, colnum);
 
     /*  Transport step - y direction */
 
     if ((n % GridRank) == 1 && GridRank > 1)
-      ret = Zeus_yTransport(d, e, u, v, w, GridDimension[0], 
-			    GridDimension[1], GridDimension[2], GridRank,
-			    is, ie, js, je, ks, ke,
-			    dtFixed, dy, p, bottom,
-			    NumberOfSubgrids, GridGlobalStart,
-			    SubgridFluxes, DensNum, TENum,
-			    Vel1Num, Vel2Num, Vel3Num, BaryonField,
-			    NumberOfColours, colnum);
+      ret = Zeus_yTransport(d, e, u, v, w, GridDimension[0], GridDimension[1], GridDimension[2],
+                            GridRank, is, ie, js, je, ks, ke, dtFixed, dy, p, bottom,
+                            NumberOfSubgrids, GridGlobalStart, SubgridFluxes, DensNum, TENum,
+                            Vel1Num, Vel2Num, Vel3Num, BaryonField, NumberOfColours, colnum);
 
     /*  Transport step - z direction */
 
     if ((n % GridRank) == 2 && GridRank > 2)
-      ret = Zeus_zTransport(d, e, u, v, w, GridDimension[0], 
-			    GridDimension[1], GridDimension[2], GridRank,
-			    is, ie, js, je, ks, ke,
-			    dtFixed, dz, p, bottom,
-			    NumberOfSubgrids, GridGlobalStart,
-			    SubgridFluxes, DensNum, TENum,
-			    Vel1Num, Vel2Num, Vel3Num, BaryonField,
-			    NumberOfColours, colnum);
-  
+      ret = Zeus_zTransport(d, e, u, v, w, GridDimension[0], GridDimension[1], GridDimension[2],
+                            GridRank, is, ie, js, je, ks, ke, dtFixed, dz, p, bottom,
+                            NumberOfSubgrids, GridGlobalStart, SubgridFluxes, DensNum, TENum,
+                            Vel1Num, Vel2Num, Vel3Num, BaryonField, NumberOfColours, colnum);
+
     if (ret == FAIL) {
-      enzo::print(stderr, "P({}): Error on ZeusTransport dim={} (Cycle = {}, dt={:g})\n", MyProcessorNumber, n % GridRank, nhy, dtFixed);
-    enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
+      enzo::print(stderr, "P({}): Error on ZeusTransport dim={} (Cycle = {}, dt={:g})\n",
+                  MyProcessorNumber, n % GridRank, nhy, dtFixed);
+      enzo::print(stderr, "  grid dims = {} {} {}\n", GridDimension[0], GridDimension[1],
+                  GridDimension[2]);
       ENZO_FAIL("Error in ZeusSource!\n");
-      }
-  
-  } // end loop over n
-  
+    }
+
+  }  // end loop over n
+
   /* Clean up */
 
-  delete [] p;
-  if (GridRank < 2) delete [] v;
-  if (GridRank < 3) delete [] w;
-  
-  return SUCCESS;
+  delete[] p;
+  if (GridRank < 2)
+    delete[] v;
+  if (GridRank < 3)
+    delete[] w;
 
+  return SUCCESS;
 }

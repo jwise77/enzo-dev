@@ -59,10 +59,8 @@
 #include "InexactNewton.h"
 #include "global_data.h"
 
-
-Eint InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
-{
-//   if (debug)  printf("Entering InexactNewtonSolver::Solve routine\n");
+Eint InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
+  //   if (debug)  printf("Entering InexactNewtonSolver::Solve routine\n");
 
   // local variable (for convergence test)
   Real normscale = 1.0, fnormtest = 0.0;
@@ -70,28 +68,41 @@ Eint InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
   // get initial nonlinear residual and norm
   if (prob->nlresid(fvec, x) != SUCCESS) {
     enzo::print(stderr, "Error in problem nlresid routine.\n");
-     return FAIL;
+    return FAIL;
   }
   fnorm = fnorm0 = fvec->rmsnorm();
 
   // set convergence norm scalings if needed
-  if      (NtolNorm == 2)  normscale = fnorm0;
-  else if (NtolNorm == 3)  normscale = fvec->infnorm();
-  else if (NtolNorm == 6)  normscale = x->rmsnorm();
-  else if (NtolNorm == 7)  normscale = x->infnorm();
-  if (normscale < 1e-16)   normscale = 1.0;   // just in case
-
+  if (NtolNorm == 2)
+    normscale = fnorm0;
+  else if (NtolNorm == 3)
+    normscale = fvec->infnorm();
+  else if (NtolNorm == 6)
+    normscale = x->rmsnorm();
+  else if (NtolNorm == 7)
+    normscale = x->infnorm();
+  if (normscale < 1e-16)
+    normscale = 1.0;  // just in case
 
   // base convergence test scaling off of NtolNorm
-  if      (NtolNorm == 0)  fnormtest = fnorm;
-  else if (NtolNorm == 1)  fnormtest = fvec->infnorm();
-  else if (NtolNorm == 2)  fnormtest = fnorm/normscale;
-  else if (NtolNorm == 3)  fnormtest = fvec->infnorm()/normscale;
-  else if (NtolNorm == 4)  fnormtest = fnorm/(x->rmsnorm());
-  else if (NtolNorm == 5)  fnormtest = (fvec->infnorm())/(x->infnorm());
-  else if (NtolNorm == 6)  fnormtest = fnorm/normscale;
-  else if (NtolNorm == 7)  fnormtest = (fvec->infnorm())/normscale;
-  else                     fnormtest = fnorm;
+  if (NtolNorm == 0)
+    fnormtest = fnorm;
+  else if (NtolNorm == 1)
+    fnormtest = fvec->infnorm();
+  else if (NtolNorm == 2)
+    fnormtest = fnorm / normscale;
+  else if (NtolNorm == 3)
+    fnormtest = fvec->infnorm() / normscale;
+  else if (NtolNorm == 4)
+    fnormtest = fnorm / (x->rmsnorm());
+  else if (NtolNorm == 5)
+    fnormtest = (fvec->infnorm()) / (x->infnorm());
+  else if (NtolNorm == 6)
+    fnormtest = fnorm / normscale;
+  else if (NtolNorm == 7)
+    fnormtest = (fvec->infnorm()) / normscale;
+  else
+    fnormtest = fnorm;
 
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);
@@ -100,98 +111,105 @@ Eint InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
   // begin Newton iterations (if needed)
   Niters = 0;
   if (fnormtest >= Ntol) {
-    for (Niters=0; Niters<Nmax_it; Niters++) {
-    
+    for (Niters = 0; Niters < Nmax_it; Niters++) {
       if (debug) {
-	enzo::print("  -----------------------------------------------------------------------\n");	
-	enzo::print("   Newton iteration {}, ||f|| = {:g} (tol = {:g})\n", Niters, fnormtest, Ntol);
-	enzo::print("  -----------------------------------------------------------------------\n");	
+        enzo::print("  -----------------------------------------------------------------------\n");
+        enzo::print("   Newton iteration {}, ||f|| = {:g} (tol = {:g})\n", Niters, fnormtest, Ntol);
+        enzo::print("  -----------------------------------------------------------------------\n");
       }
-      
+
       // obtain inexact Newton force
       if (InexactNewtonForce() != SUCCESS) {
-	enzo::print(stderr, "Error: Inexact Newton Force error\n");
-	return FAIL;
+        enzo::print(stderr, "Error: Inexact Newton Force error\n");
+        return FAIL;
       }
-      
+
 #ifdef USE_MPI
       MPI_Barrier(MPI_COMM_WORLD);
 #endif
-      
+
       // set up Jacobian for Newton solve
       if (prob->lsetup(x) != SUCCESS) {
-	enzo::print(stderr, "Error: Newton linear system setup error\n");
-	return FAIL;
+        enzo::print(stderr, "Error: Newton linear system setup error\n");
+        return FAIL;
       }
-      
+
 #ifdef USE_MPI
       MPI_Barrier(MPI_COMM_WORLD);
 #endif
-      
+
       // solve problem-specific inexact Newton system, J(u)*dx=f
       if (prob->lsolve(dx, fvec, x, INforce) != SUCCESS) {
-	enzo::print(stderr, "Error: Newton linear solver error\n");
-	return FAIL;
+        enzo::print(stderr, "Error: Newton linear solver error\n");
+        return FAIL;
       }
-      
+
 #ifdef USE_MPI
       MPI_Barrier(MPI_COMM_WORLD);
 #endif
-      
-      if (DampNewt != 0) {
-	// perform linesearch globalization
-	if (LinesearchStepSize(prob, x, dx) != SUCCESS) {
-// 	  fprintf(stderr,"Error: Line-search step size error\n");
-// 	  return FAIL;
-	}
-	// NOTE: after a successful linesearch globalization, the temporary 
-	// vector tmp1 contains the Newton updated state x = x - LSsize*dx; 
-	// fvec contains the corresponding nonlinear residual, and fnorm 
-	// contains the RMS norm of fvec.
 
-	// copy vtmp1 to x
-	if (x->copy(tmp1) != SUCCESS) {
-	  enzo::print(stderr, "Error in EnzoVector copy routine\n");
-	  return FAIL;
-	}
-      }
-      else {
-	// perform the update manually
-	LSsize = 1.0;
-	if (x->axpy(-LSsize, dx) != SUCCESS) {
-	  enzo::print(stderr, "Error in EnzoVector axpy routine!\n");
-	  return FAIL;
-	}
-	if (prob->nlresid(fvec, x) != SUCCESS) {
-	  enzo::print(stderr, "Error in Problem nlresid routine!\n");
-	  return FAIL;
-	}
-	fnorm = fvec->rmsnorm();
+      if (DampNewt != 0) {
+        // perform linesearch globalization
+        if (LinesearchStepSize(prob, x, dx) != SUCCESS) {
+          // 	  fprintf(stderr,"Error: Line-search step size error\n");
+          // 	  return FAIL;
+        }
+        // NOTE: after a successful linesearch globalization, the temporary
+        // vector tmp1 contains the Newton updated state x = x - LSsize*dx;
+        // fvec contains the corresponding nonlinear residual, and fnorm
+        // contains the RMS norm of fvec.
+
+        // copy vtmp1 to x
+        if (x->copy(tmp1) != SUCCESS) {
+          enzo::print(stderr, "Error in EnzoVector copy routine\n");
+          return FAIL;
+        }
+      } else {
+        // perform the update manually
+        LSsize = 1.0;
+        if (x->axpy(-LSsize, dx) != SUCCESS) {
+          enzo::print(stderr, "Error in EnzoVector axpy routine!\n");
+          return FAIL;
+        }
+        if (prob->nlresid(fvec, x) != SUCCESS) {
+          enzo::print(stderr, "Error in Problem nlresid routine!\n");
+          return FAIL;
+        }
+        fnorm = fvec->rmsnorm();
       }
 
       // base convergence test scaling off of NtolNorm
-      if      (NtolNorm == 0)  fnormtest = fnorm;
-      else if (NtolNorm == 1)  fnormtest = fvec->infnorm();
-      else if (NtolNorm == 2)  fnormtest = fnorm/normscale;
-      else if (NtolNorm == 3)  fnormtest = fvec->infnorm()/normscale;
-      else if (NtolNorm == 4)  fnormtest = fnorm/(x->rmsnorm());
-      else if (NtolNorm == 5)  fnormtest = (fvec->infnorm())/(x->infnorm());
-      else if (NtolNorm == 6)  fnormtest = fnorm/normscale;
-      else if (NtolNorm == 7)  fnormtest = (fvec->infnorm())/normscale;
-      
+      if (NtolNorm == 0)
+        fnormtest = fnorm;
+      else if (NtolNorm == 1)
+        fnormtest = fvec->infnorm();
+      else if (NtolNorm == 2)
+        fnormtest = fnorm / normscale;
+      else if (NtolNorm == 3)
+        fnormtest = fvec->infnorm() / normscale;
+      else if (NtolNorm == 4)
+        fnormtest = fnorm / (x->rmsnorm());
+      else if (NtolNorm == 5)
+        fnormtest = (fvec->infnorm()) / (x->infnorm());
+      else if (NtolNorm == 6)
+        fnormtest = fnorm / normscale;
+      else if (NtolNorm == 7)
+        fnormtest = (fvec->infnorm()) / normscale;
+
       // check for convergence, otherwise set old residual value for next pass
       if (fnormtest < Ntol) {
-	Niters += 1;
-	break;
-      }
-      else fnorm0 = fnorm;
+        Niters += 1;
+        break;
+      } else
+        fnorm0 = fnorm;
     }
   }
-  
+
   // output final residual and return
   if (debug) {
     enzo::print("  -----------------------------------------------------------------------\n");
-    enzo::print("   Final Newton residual: {} iters, ||f|| = {:g} (tol = {:g})\n", std::int32_t(Niters), fnormtest, Ntol);
+    enzo::print("   Final Newton residual: {} iters, ||f|| = {:g} (tol = {:g})\n",
+                std::int32_t(Niters), fnormtest, Ntol);
     enzo::print("  =======================================================================\n");
   }
 

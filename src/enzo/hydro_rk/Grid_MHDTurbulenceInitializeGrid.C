@@ -23,18 +23,14 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, 
-			  Real kmin, Real kmax, Real dk,
-			  FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
+void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
+                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
 
-Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach, 
-				      Real Bnaught, Eint seed, Eint level, Eint SetBaryonFields)
-{
-
+Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach, Real Bnaught,
+                                       Eint seed, Eint level, Eint SetBaryonFields) {
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
   FieldType[NumberOfBaryonFields++] = Velocity1;
@@ -61,22 +57,19 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
     FieldType[NumberOfBaryonFields++] = DrivingField3;
   }
 
-  if (ProcessorNumber != MyProcessorNumber) 
+  if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
-  
-  if (SetBaryonFields == 0) 
-    return SUCCESS;
-  
 
-  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0,
-    velu = 1.0;
+  if (SetBaryonFields == 0)
+    return SUCCESS;
+
+  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0;
   if (UsePhysicalUnit)
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
-  
 
   this->AllocateGrids();
-  
-  for (Eint dim=0; dim < GridRank; dim++) 
+
+  for (Eint dim = 0; dim < GridRank; dim++)
     if (UseDrivingField && (HydroMethod < 3) && RandomForcingField[dim] == NULL) {
       enzo::print(stderr, "Driving turbulence only implemented for Hydromethod > 2 !\n");
       enzo::print(stderr, "Or turn UseDrivingField off to study decaying turbulence \n");
@@ -85,35 +78,39 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
       //      RandomForcingField[dim] = new float[size];
     }
 
-
-  Eint activesize = 1,n=0;
+  Eint activesize = 1, n = 0;
   for (Eint dim = 0; dim < GridRank; dim++) {
-    activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
+    activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
   }
 
   Real *TurbulenceVelocity[3] = {NULL, NULL, NULL}, *DrivingField[3] = {NULL, NULL, NULL};
   for (Eint dim = 0; dim < 3; dim++) {
     TurbulenceVelocity[dim] = new Real[activesize];
-    if (UseDrivingField) DrivingField[dim] = new Real[activesize];
+    if (UseDrivingField)
+      DrivingField[dim] = new Real[activesize];
     for (n = 0; n < activesize; n++) {
       TurbulenceVelocity[dim][n] = 0.0;
-    if (UseDrivingField) DrivingField[dim][n] = 0.0;
+      if (UseDrivingField)
+        DrivingField[dim][n] = 0.0;
     }
   }
 
-  if (debug) 
-    enzo::print("Begin generating turbulent velocity spectrum... {} {} {}\n", GridDimension[0]-2*NumberOfGhostZones, GridDimension[1]-2*NumberOfGhostZones, GridDimension[2]-2*NumberOfGhostZones);
+  if (debug)
+    enzo::print("Begin generating turbulent velocity spectrum... {} {} {}\n",
+                GridDimension[0] - 2 * NumberOfGhostZones,
+                GridDimension[1] - 2 * NumberOfGhostZones,
+                GridDimension[2] - 2 * NumberOfGhostZones);
 
-  Turbulence_Generator(TurbulenceVelocity, GridDimension[0]-2*NumberOfGhostZones,
-		       GridDimension[1]-2*NumberOfGhostZones,
-		       GridDimension[2]-2*NumberOfGhostZones,
-		       4.0, 1, 5, 1,
-		       CellLeftEdge, CellWidth, seed);
+  Turbulence_Generator(TurbulenceVelocity, GridDimension[0] - 2 * NumberOfGhostZones,
+                       GridDimension[1] - 2 * NumberOfGhostZones,
+                       GridDimension[2] - 2 * NumberOfGhostZones, 4.0, 1, 5, 1, CellLeftEdge,
+                       CellWidth, seed);
   enzo::print("Turbulent spectrum generated\n");
 
   Real VelocityNormalization = 1;
-// for level > 0 grids the CloudMachNumber passed in is actuall the Velocity normalization factor
-  if (level > 0) VelocityNormalization = mach; 
+  // for level > 0 grids the CloudMachNumber passed in is actuall the Velocity normalization factor
+  if (level > 0)
+    VelocityNormalization = mach;
 
   for (Eint i = 0; i < 3; i++) {
     for (n = 0; n < activesize; n++) {
@@ -121,68 +118,64 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
     }
   }
 
-
   // assume isothermal initially
 
-
-  // For coding efficiency, we set the radius, density contrast of the 
+  // For coding efficiency, we set the radius, density contrast of the
   // initial cloud by hand below. Should be changed in the future
   // Initialize field without turbulent velocity field
   Real eint;
-  eint = cs_medium*cs_medium/(Gamma-1.0);
+  eint = cs_medium * cs_medium / (Gamma - 1.0);
   FLOAT xc = 0.5, yc = 0.5, zc = 0.5, x, y, z, r;
-  FLOAT rs = 1.; // 0.3;
-  n=0;
+  FLOAT rs = 1.;  // 0.3;
+  n = 0;
   for (Eint k = 0; k < GridDimension[2]; k++) {
     for (Eint j = 0; j < GridDimension[1]; j++) {
       for (Eint i = 0; i < GridDimension[0]; i++, n++) {
-
-	x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-        y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-        z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-        r = sqrt(pow(fabs(x-xc),2)+pow(fabs(y-yc),2)+pow(fabs(z-zc),2));
-        r = enzo::max(r, 0.1*CellWidth[0][0]);
+        x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+        y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+        z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
+        r = sqrt(pow(fabs(x - xc), 2) + pow(fabs(y - yc), 2) + pow(fabs(z - zc), 2));
+        r = enzo::max(r, 0.1 * CellWidth[0][0]);
 
         if (r < rs) {
-          BaryonField[iden ][n] = rho_medium;
-          BaryonField[ivx  ][n] = 0.0;
-          BaryonField[ivy  ][n] = 0.0;
-          BaryonField[ivz  ][n] = 0.0;
-	  BaryonField[ietot][n] = eint + 0.5*Bnaught*Bnaught/rho_medium;
+          BaryonField[iden][n] = rho_medium;
+          BaryonField[ivx][n] = 0.0;
+          BaryonField[ivy][n] = 0.0;
+          BaryonField[ivz][n] = 0.0;
+          BaryonField[ietot][n] = eint + 0.5 * Bnaught * Bnaught / rho_medium;
           if (DualEnergyFormalism) {
             BaryonField[ieint][n] = eint;
           }
-        }
-	else {
-	  Real rho_out = rho_medium/10.0;
-	  Real eint_out = eint*10.0;
-	  BaryonField[iden ][n] = rho_out;
-          BaryonField[ivx  ][n] = 0.0;
-          BaryonField[ivy  ][n] = 0.0;
-          BaryonField[ivz  ][n] = 0.0;
-	  BaryonField[ietot][n] = eint_out + 0.5*Bnaught*Bnaught/rho_out;
+        } else {
+          Real rho_out = rho_medium / 10.0;
+          Real eint_out = eint * 10.0;
+          BaryonField[iden][n] = rho_out;
+          BaryonField[ivx][n] = 0.0;
+          BaryonField[ivy][n] = 0.0;
+          BaryonField[ivz][n] = 0.0;
+          BaryonField[ietot][n] = eint_out + 0.5 * Bnaught * Bnaught / rho_out;
           if (DualEnergyFormalism) {
             BaryonField[ieint][n] = eint_out;
           }
-	}
+        }
 
-	if (HydroMethod == MHD_RK) {
-	  BaryonField[iBx ][n] = 0.0;
-	  BaryonField[iBy ][n] = 0.0;
-	  BaryonField[iBz ][n] = Bnaught;
-	  BaryonField[iPhi][n] = 0.0;
-	  //	  BaryonField[ietot][n] += 0.5 * Bnaught*Bnaught / BaryonField[iden ][n] ;
-	}
-	if (UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK)) {
-	  BaryonField[idrivex][n] = 0.0;
-	  BaryonField[idrivey][n] = 0.0;
-	  BaryonField[idrivez][n] = 0.0;
-	}
-	if (UseDrivingField && (HydroMethod < 3)) {
-	  RandomForcingField[0][n] = 0.;
-	  RandomForcingField[1][n] = 0.;
-	  RandomForcingField[2][n] = 0.;
-	}
+        if (HydroMethod == MHD_RK) {
+          BaryonField[iBx][n] = 0.0;
+          BaryonField[iBy][n] = 0.0;
+          BaryonField[iBz][n] = Bnaught;
+          BaryonField[iPhi][n] = 0.0;
+          //	  BaryonField[ietot][n] += 0.5 * Bnaught*Bnaught / BaryonField[iden ][n] ;
+        }
+        if (UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK)) {
+          BaryonField[idrivex][n] = 0.0;
+          BaryonField[idrivey][n] = 0.0;
+          BaryonField[idrivez][n] = 0.0;
+        }
+        if (UseDrivingField && (HydroMethod < 3)) {
+          RandomForcingField[0][n] = 0.;
+          RandomForcingField[1][n] = 0.;
+          RandomForcingField[2][n] = 0.;
+        }
       }
     }
   }
@@ -194,30 +187,28 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-	igrid = i + GridDimension[0]*(j+k*GridDimension[1]);
-        x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-        y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-        z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-        r = sqrt(pow(fabs(x-xc),2)+pow(fabs(y-yc),2)+pow(fabs(z-zc),2));
-        r = enzo::max(r, 0.1*CellWidth[0][0]);
+        igrid = i + GridDimension[0] * (j + k * GridDimension[1]);
+        x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+        y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+        z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
+        r = sqrt(pow(fabs(x - xc), 2) + pow(fabs(y - yc), 2) + pow(fabs(z - zc), 2));
+        r = enzo::max(r, 0.1 * CellWidth[0][0]);
 
         if (r < rs) {
           BaryonField[ivx][igrid] = TurbulenceVelocity[0][n];
           BaryonField[ivy][igrid] = TurbulenceVelocity[1][n];
           BaryonField[ivz][igrid] = TurbulenceVelocity[2][n];
-          BaryonField[ietot][igrid] += 
-	    0.5*(TurbulenceVelocity[0][n]*TurbulenceVelocity[0][n] + 
-		 TurbulenceVelocity[1][n]*TurbulenceVelocity[1][n] + 
-		 TurbulenceVelocity[2][n]*TurbulenceVelocity[2][n]);
+          BaryonField[ietot][igrid] += 0.5 * (TurbulenceVelocity[0][n] * TurbulenceVelocity[0][n] +
+                                              TurbulenceVelocity[1][n] * TurbulenceVelocity[1][n] +
+                                              TurbulenceVelocity[2][n] * TurbulenceVelocity[2][n]);
         }
-
-      } 
+      }
     }
   }
 
   for (Eint i = 0; i < 3; i++) {
-    delete [] TurbulenceVelocity[i];
-    }
+    delete[] TurbulenceVelocity[i];
+  }
 
   /* Initialize driving force field = efficiency * density * velocity / t_ff*/
   enzo::print("UseDrivingField ={}\n", UseDrivingField);
@@ -227,13 +218,11 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
     k2 = 4.0;
     dk = 1.0;
     enzo::print("Begin generating driving force field ...\n");
-    Turbulence_Generator(DrivingField, GridDimension[0]-2*NumberOfGhostZones, 
-		       GridDimension[1]-2*NumberOfGhostZones,
-		       GridDimension[2]-2*NumberOfGhostZones, 
-			 4.0, k1, k2, dk,
-			 CellLeftEdge, CellWidth, seed);
+    Turbulence_Generator(DrivingField, GridDimension[0] - 2 * NumberOfGhostZones,
+                         GridDimension[1] - 2 * NumberOfGhostZones,
+                         GridDimension[2] - 2 * NumberOfGhostZones, 4.0, k1, k2, dk, CellLeftEdge,
+                         CellWidth, seed);
     enzo::print("Driving force field generated\n");
-
 
     /* Renormalize to ensure <F>=0 */
 
@@ -254,33 +243,30 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
       DrivingField[2][n] -= Fz;
     }
 
-
     n = 0;
     for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-	  igrid = i + GridDimension[0]*(j+k*GridDimension[1]);
-	  if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
-	    BaryonField[idrivex][igrid] = DrivingField[0][n];
-	    BaryonField[idrivey][igrid] = DrivingField[1][n];
-	    BaryonField[idrivez][igrid] = DrivingField[2][n];
-	  } else {
-	     RandomForcingField[0][igrid] = DrivingField[0][n]*DrivingEfficiency;
-	     RandomForcingField[1][igrid] = DrivingField[1][n]*DrivingEfficiency;
-	     RandomForcingField[2][igrid] = DrivingField[2][n]*DrivingEfficiency;
-	     //	     fprintf(stderr, "%" GSYM"\t",RandomForcingField[0][igrid]);
-	  }
-	}
+        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+          igrid = i + GridDimension[0] * (j + k * GridDimension[1]);
+          if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
+            BaryonField[idrivex][igrid] = DrivingField[0][n];
+            BaryonField[idrivey][igrid] = DrivingField[1][n];
+            BaryonField[idrivez][igrid] = DrivingField[2][n];
+          } else {
+            RandomForcingField[0][igrid] = DrivingField[0][n] * DrivingEfficiency;
+            RandomForcingField[1][igrid] = DrivingField[1][n] * DrivingEfficiency;
+            RandomForcingField[2][igrid] = DrivingField[2][n] * DrivingEfficiency;
+            //	     fprintf(stderr, "%" GSYM"\t",RandomForcingField[0][igrid]);
+          }
+        }
       }
     }
 
-
-     for (Eint dim = 0; dim < GridRank; dim++) {
-      delete [] DrivingField[dim];
-      }
-  }    
+    for (Eint dim = 0; dim < GridRank; dim++) {
+      delete[] DrivingField[dim];
+    }
+  }
 
   //printf("Grid_MHDTurb: COMPLETED\n");
   return SUCCESS;
 }
-

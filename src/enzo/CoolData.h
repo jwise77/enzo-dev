@@ -4,12 +4,11 @@
 /
 ***********************************************************************/
 
-struct CoolDataType
-{
-  Eint NumberOfTemperatureBins;   
-  Eint ih2co;                     // flag for H2 cooling (0-off/1-on)
-  Eint ipiht;                     // flag for photoionization cooling
-  Real TemperatureStart;        // range of temperature in K
+struct CoolDataType {
+  Eint NumberOfTemperatureBins;
+  Eint ih2co;             // flag for H2 cooling (0-off/1-on)
+  Eint ipiht;             // flag for photoionization cooling
+  Real TemperatureStart;  // range of temperature in K
   Real TemperatureEnd;
 
   /* Radiation parameters (should be put in own spot). */
@@ -31,27 +30,27 @@ struct CoolDataType
 
   /* 6 species rates */
 
-  Real *ceHI;                   // collisional excitation rates
+  Real *ceHI;  // collisional excitation rates
   Real *ceHeI;
   Real *ceHeII;
-  Real *ciHI;                   // collisional ionization
+  Real *ciHI;  // collisional ionization
   Real *ciHeI;
   Real *ciHeIS;
   Real *ciHeII;
-  Real *reHII;                  // recombination
+  Real *reHII;  // recombination
   Real *reHeII1;
   Real *reHeII2;
   Real *reHeIII;
-  Real *brem;                   // free-free (Bremsstrahlung)
-  Real comp;                    // Compton cooling
-  Real comp_xray;               // X-ray compton heating coefficient
-  Real temp_xray;               // X-ray compton heating temperature (K)
-  Real gammah;                  // Photoelectric heating
+  Real *brem;      // free-free (Bremsstrahlung)
+  Real comp;       // Compton cooling
+  Real comp_xray;  // X-ray compton heating coefficient
+  Real temp_xray;  // X-ray compton heating temperature (K)
+  Real gammah;     // Photoelectric heating
 
   /* radiative rates (external field). */
 
-  Real piHI;                    // photo-ionization cooling
-  Real piHeI;                   //    (no temperature dependance)
+  Real piHI;   // photo-ionization cooling
+  Real piHeI;  //    (no temperature dependance)
   Real piHeII;
 
   /* 9 species rates (including H2) 
@@ -105,5 +104,4 @@ struct CoolDataType
   Real MR_TemperatureEnd;
   Real MR_ElectronFracStart;
   Real MR_ElectronFracEnd;
-
 };

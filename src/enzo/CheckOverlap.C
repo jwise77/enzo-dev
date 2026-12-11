@@ -17,9 +17,8 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
-Eint one_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION],
-                FLOAT s[MAX_DIMENSION], FLOAT t[MAX_DIMENSION],
-                Eint dims) {
+Eint one_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
+                 FLOAT t[MAX_DIMENSION], Eint dims) {
   Eint dim;
   Eint overlap = SUCCESS;
   for (dim = 0; dim < dims; dim++) {
@@ -28,14 +27,16 @@ Eint one_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION],
       break;
     }
   }
-  if (overlap) {return SUCCESS;}
-  else {return FAIL;}
+  if (overlap) {
+    return SUCCESS;
+  } else {
+    return FAIL;
+  }
 }
 
-Eint check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION],
-                  FLOAT s[MAX_DIMENSION], FLOAT t[MAX_DIMENSION],
-                  Eint dims, FLOAT period[MAX_DIMENSION],
-                  Eint *shift, Eint skipto) {
+Eint check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
+                   FLOAT t[MAX_DIMENSION], Eint dims, FLOAT period[MAX_DIMENSION], Eint *shift,
+                   Eint skipto) {
   // a (left), b (right) - corners of box 1
   // s, t - corners of box 2
   // skipto - where to start the loops below.
@@ -62,11 +63,14 @@ Eint check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION],
   for (shift0 = -1; shift0 < 2; shift0++) {
     this_shift[0] = shift0;
     for (shift1 = -1; shift1 < max1; shift1++) {
-      if (i2) this_shift[1] = shift1;
+      if (i2)
+        this_shift[1] = shift1;
       for (shift2 = -1; shift2 < max2; shift2++) {
-        if (i1) this_shift[2] = shift2;
+        if (i1)
+          this_shift[2] = shift2;
         count += 1;
-        if (count < skipto) continue;
+        if (count < skipto)
+          continue;
         // if we're here, this is a new inspection.
         for (dim = 0; dim < dims; dim++) {
           a_temp[dim] = a[dim] + this_shift[dim] * period[dim];
@@ -76,14 +80,13 @@ Eint check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION],
         if (overlap) {
           for (dim = 0; dim < dims; dim++) {
             shift[dim] = this_shift[dim];
-            }
+          }
           return (count + 1);
-         } // if overlap
-      } // shift2
-    } // shift1
-  } // shift0
-  
+        }  // if overlap
+      }  // shift2
+    }  // shift1
+  }  // shift0
+
   // If we get here, they don't overlap.
   return -1;
 }
-

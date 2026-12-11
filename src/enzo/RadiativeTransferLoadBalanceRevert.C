@@ -34,15 +34,12 @@
 
 double ReturnWallTime(void);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 
 #define MIN_LEVEL 1
 
-Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOfGrids)
-{
-
+Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOfGrids) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -53,19 +50,18 @@ Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOf
   TotalNumberOfGrids = 0;
   for (level = MIN_LEVEL; level < MAX_DEPTH_OF_HIERARCHY; level++)
     TotalNumberOfGrids += NumberOfGrids[level];
-  
+
   index = 0;
   Eint *RadiationPresent = new Eint[TotalNumberOfGrids];
   for (level = MIN_LEVEL; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (i = 0; i < NumberOfGrids[level]; i++) {
       temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
       if (MyProcessorNumber == temp_proc)
-	RadiationPresent[index] = 
-	  Grids[level][i]->GridData->RadiationPresent();
+        RadiationPresent[index] = Grids[level][i]->GridData->RadiationPresent();
       else
-	RadiationPresent[index] = 0;
+        RadiationPresent[index] = 0;
       index++;
-    } // ENDFOR grids
+    }  // ENDFOR grids
 
   CommunicationAllSumValues(RadiationPresent, TotalNumberOfGrids);
 
@@ -74,7 +70,7 @@ Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOf
     for (i = 0; i < NumberOfGrids[level]; i++)
       Grids[level][i]->GridData->SetRadiation(RadiationPresent[index++]);
 
-  delete [] RadiationPresent;
+  delete[] RadiationPresent;
 
   /* Send updated baryon fields (species and energy in particular)
      back to the original processor */
@@ -82,47 +78,46 @@ Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOf
   /* Now we know where the grids are going, transfer them. */
 
   for (level = MIN_LEVEL; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+    /* Post receives */
 
-  /* Post receives */
+    CommunicationReceiveIndex = 0;
+    CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-  CommunicationReceiveIndex = 0;
-  CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-  CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-
-  for (i = 0; i < NumberOfGrids[level]; i++) {
-    ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
-    temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
-    if (ori_proc != temp_proc) {
-      Grids[level][i]->GridData->CommunicationMoveGrid(ori_proc, FALSE, FALSE);
+    for (i = 0; i < NumberOfGrids[level]; i++) {
+      ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
+      temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
+      if (ori_proc != temp_proc) {
+        Grids[level][i]->GridData->CommunicationMoveGrid(ori_proc, FALSE, FALSE);
+      }
     }
-  }
 
-  /* Send grids */
+    /* Send grids */
 
-  CommunicationDirection = COMMUNICATION_SEND;
+    CommunicationDirection = COMMUNICATION_SEND;
 
-  for (i = 0; i < NumberOfGrids[level]; i++) {
-    ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
-    temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
-    if (ori_proc != temp_proc) {
-      if (RandomForcing)  //AK
-	Grids[level][i]->GridData->AppendForcingToBaryonFields();
-      Grids[level][i]->GridData->CommunicationMoveGrid(ori_proc, FALSE, FALSE);
+    for (i = 0; i < NumberOfGrids[level]; i++) {
+      ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
+      temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
+      if (ori_proc != temp_proc) {
+        if (RandomForcing)  //AK
+          Grids[level][i]->GridData->AppendForcingToBaryonFields();
+        Grids[level][i]->GridData->CommunicationMoveGrid(ori_proc, FALSE, FALSE);
+      }
     }
-  }
 
-  /* Receive grids */
+    /* Receive grids */
 
-  if (CommunicationReceiveHandler() == FAIL)
-    ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+    if (CommunicationReceiveHandler() == FAIL)
+      ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
 
-  CommunicationBarrier();
+    CommunicationBarrier();
 
-//  if (MyProcessorNumber == ROOT_PROCESSOR && GridsMoved > 0)
-//    printf("RevertPhotonLoadBalance[%" ISYM "]: Number of grids moved = %" ISYM" out of %" ISYM"\n",
-//	   level, GridsMoved, NumberOfGrids[level]);
+    //  if (MyProcessorNumber == ROOT_PROCESSOR && GridsMoved > 0)
+    //    printf("RevertPhotonLoadBalance[%" ISYM "]: Number of grids moved = %" ISYM" out of %" ISYM"\n",
+    //	   level, GridsMoved, NumberOfGrids[level]);
 
-  } // ENDFOR level
+  }  // ENDFOR level
 
   /* Delete baryon fields in replicated grid */
 
@@ -131,25 +126,23 @@ Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOf
       ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
       temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
       if (MyProcessorNumber == temp_proc && ori_proc != temp_proc) {
-	Grids[level][i]->GridData->DeleteAllFields();
-	Grids[level][i]->GridData->DeleteSubgridMarker();
+        Grids[level][i]->GridData->DeleteAllFields();
+        Grids[level][i]->GridData->DeleteSubgridMarker();
       }
-    } // ENDFOR grids
-  } // ENDFOR Level
+    }  // ENDFOR grids
+  }  // ENDFOR Level
 
   /* Set processor number back to its original number */
 
   for (level = MIN_LEVEL; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-
     for (i = 0; i < NumberOfGrids[level]; i++) {
       ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
       temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
       if (ori_proc != temp_proc)
-	Grids[level][i]->GridData->SetProcessorNumber(ori_proc);
-    } // ENDFOR grids
+        Grids[level][i]->GridData->SetProcessorNumber(ori_proc);
+    }  // ENDFOR grids
 
-  } // ENDFOR level
+  }  // ENDFOR level
 
   return SUCCESS;
-
 }

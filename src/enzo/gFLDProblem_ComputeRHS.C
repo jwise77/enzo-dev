@@ -27,30 +27,25 @@
 #include "gFLDProblem.h"
 #include "CosmologyParameters.h"
 
-
-
-
-Eint gFLDProblem::ComputeRHS(EnzoVector *rhsvec, Real time, EnzoVector *u) 
-{
-//   if (debug)  printf("Entering gFLDProblem::ComputeRHS routine\n");
+Eint gFLDProblem::ComputeRHS(EnzoVector *rhsvec, Real time, EnzoVector *u) {
+  //   if (debug)  printf("Entering gFLDProblem::ComputeRHS routine\n");
 
   // get local mesh description and check input vector sizes
   Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
-  u->size(&usz[0], &usz[1], &usz[2], &usz[3], 
-	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
-  if (usz[0] != LocDims[0]) 
+  u->size(&usz[0], &usz[1], &usz[2], &usz[3], &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
+  if (usz[0] != LocDims[0])
     ENZO_FAIL("ComputeRHS error: x0 vector dims do not match");
   if (usz[1] != LocDims[1])
     ENZO_FAIL("ComputeRHS error: x1 vector dims do not match");
   if (usz[2] != LocDims[2])
     ENZO_FAIL("ComputeRHS error: x2 vector dims do not match");
-  if (usz[3] != (2+Nchem))
+  if (usz[3] != (2 + Nchem))
     ENZO_FAIL("ComputeRHS error: nspecies dims do not match");
-  if ((usz[0]+ghXl+ghXr) != ArrDims[0]) 
+  if ((usz[0] + ghXl + ghXr) != ArrDims[0])
     ENZO_FAIL("ComputeRHS error: x0 vector sizes do not match");
-  if ((usz[1]+ghYl+ghYr) != ArrDims[1]) 
+  if ((usz[1] + ghYl + ghYr) != ArrDims[1])
     ENZO_FAIL("ComputeRHS error: x1 vector sizes do not match");
-  if ((usz[2]+ghZl+ghZr) != ArrDims[2]) 
+  if ((usz[2] + ghZl + ghZr) != ArrDims[2])
     ENZO_FAIL("ComputeRHS error: x2 vector sizes do not match");
 
   // local rhs for all equations
@@ -58,7 +53,7 @@ Eint gFLDProblem::ComputeRHS(EnzoVector *rhsvec, Real time, EnzoVector *u)
     ENZO_FAIL("ComputeRHS error: LocRHS failure");
 
   // diffusive rhs for radiation energy equation
-  tmp1->constant(0.0);   // temporary EnzoVector stored in gFLDProblem object
+  tmp1->constant(0.0);  // temporary EnzoVector stored in gFLDProblem object
   Real *tmp1_E = tmp1->GetData(0);
   Real *Er = u->GetData(0);
   Real *Er0 = U0->GetData(0);
@@ -68,7 +63,7 @@ Eint gFLDProblem::ComputeRHS(EnzoVector *rhsvec, Real time, EnzoVector *u)
     ENZO_FAIL("ComputeRHS: Error in DiffRHS routine");
 
   //   combine pieces together and delete temporary storage
-  rhsvec->axpy_component(1.0,tmp1,0);
+  rhsvec->axpy_component(1.0, tmp1, 0);
 
   // return success
   return SUCCESS;

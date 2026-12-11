@@ -24,52 +24,53 @@
 
 /* function prototypes */
 
-Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid)
-{
-
+Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   /* declarations */
-    
+
   Eint i, j, k, dim, index;
   Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
 
-  /* if the field has not been allocated yet, do it here */ 
+  /* if the field has not been allocated yet, do it here */
 
   long size = 1;
 
   for (dim = 0; dim < GridRank; dim++)
-      size *= GridDimension[dim];
+    size *= GridDimension[dim];
 
   // Subgrid == NULL is the flag to allocate and initialize.
   if (Subgrid == NULL) {
     if (SubgridMarker != NULL)
-      delete [] SubgridMarker;
-    SubgridMarker = new grid*[size];
-    for (i=0; i<size; i++) SubgridMarker[i] = NULL;
+      delete[] SubgridMarker;
+    SubgridMarker = new grid *[size];
+    for (i = 0; i < size; i++)
+      SubgridMarker[i] = NULL;
     return SUCCESS;
   }
 
-  if (SubgridMarker == NULL)  {
+  if (SubgridMarker == NULL) {
     //    if (debug) printf("allocating SubgridMarker field\n");
-    SubgridMarker = new grid*[size];
+    SubgridMarker = new grid *[size];
     if (Subgrid == this) {
       // Set everything to this grid because any cells from subgrids,
       // siblings, or parents will overwrite these.
-      for (i=0; i<size; i++) SubgridMarker[i] = this;  //NULL;
-//      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-//	for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-//	  index = (k*GridDimension[1]+j)*GridDimension[0] + GridStartIndex[0];
-//	  for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
-//	    SubgridMarker[index] = this;
-//	} // ENDFOR j
+      for (i = 0; i < size; i++)
+        SubgridMarker[i] = this;  //NULL;
+                                  //      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+                                  //	for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      //	  index = (k*GridDimension[1]+j)*GridDimension[0] + GridStartIndex[0];
+      //	  for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
+      //	    SubgridMarker[index] = this;
+      //	} // ENDFOR j
       return SUCCESS;
 
     } else
-      for (i=0; i<size; i++) SubgridMarker[i] = NULL;
+      for (i = 0; i < size; i++)
+        SubgridMarker[i] = NULL;
   }
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -81,28 +82,25 @@ Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid)
      within this grid (and check to make sure subgrid is within this grid). */
 
   for (dim = 0; dim < GridRank; dim++) {
-
-    SubgridStart[dim] = enzo::nint(
-        (Subgrid->GridLeftEdge[dim] - GridLeftEdge[dim])/CellWidth[dim][0]
-			       ) + GridStartIndex[dim];
-    SubgridEnd[dim] = enzo::nint(
-	(Subgrid->GridRightEdge[dim] - GridLeftEdge[dim])/CellWidth[dim][0]
-			       ) + GridStartIndex[dim] - 1;
+    SubgridStart[dim] =
+        enzo::nint((Subgrid->GridLeftEdge[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]) +
+        GridStartIndex[dim];
+    SubgridEnd[dim] =
+        enzo::nint((Subgrid->GridRightEdge[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]) +
+        GridStartIndex[dim] - 1;
 
     SubgridStart[dim] = enzo::max(SubgridStart[dim], 0);
-    SubgridEnd[dim]   = enzo::min(SubgridEnd[dim], GridDimension[dim]-1);
-
+    SubgridEnd[dim] = enzo::min(SubgridEnd[dim], GridDimension[dim] - 1);
   }
 
   /* Now that there is overlap mark this grid with the subgrid pointer. */
 
   for (k = SubgridStart[2]; k <= SubgridEnd[2]; k++)
     for (j = SubgridStart[1]; j <= SubgridEnd[1]; j++) {
-      index = (k*GridDimension[1] + j)*GridDimension[0];
+      index = (k * GridDimension[1] + j) * GridDimension[0];
       for (i = SubgridStart[0]; i <= SubgridEnd[0]; i++)
-	SubgridMarker[index + i] = Subgrid;
+        SubgridMarker[index + i] = Subgrid;
     }
-  
+
   return SUCCESS;
-  
 }

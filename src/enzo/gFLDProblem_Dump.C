@@ -24,11 +24,8 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-
-Eint gFLDProblem::Dump(EnzoVector *ucur)
-{
-
-  if (debug) 
+Eint gFLDProblem::Dump(EnzoVector *ucur) {
+  if (debug)
     enzo::print(stderr, "\n\nDumping gFLDProblem:\n");
 
   if (debug) {
@@ -64,122 +61,119 @@ Eint gFLDProblem::Dump(EnzoVector *ucur)
     fclose(fptr);
   }
 
-
   Real rmstmp, inftmp;
-  for (Eint ns=0; ns<=Nchem+1; ns++) {
+  for (Eint ns = 0; ns <= Nchem + 1; ns++) {
     rmstmp = U0->rmsnorm_component(ns);
     inftmp = U0->infnorm_component(ns);
-    if (debug) 
+    if (debug)
       enzo::print(stderr, "\n  U0({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     rmstmp = ucur->rmsnorm_component(ns);
     inftmp = ucur->infnorm_component(ns);
-    if (debug) 
+    if (debug)
       enzo::print(stderr, "  u({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     rmstmp = rhs0->rmsnorm_component(ns);
     inftmp = rhs0->infnorm_component(ns);
-    if (debug) 
+    if (debug)
       enzo::print(stderr, "  rhs0({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
     rmstmp = rhs->rmsnorm_component(ns);
     inftmp = rhs->infnorm_component(ns);
-    if (debug) 
+    if (debug)
       enzo::print(stderr, "  rhs({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
-    for (Eint ns2=0; ns2<=Nchem+1; ns2++) {
+    for (Eint ns2 = 0; ns2 <= Nchem + 1; ns2++) {
       rmstmp = (L[ns])->rmsnorm_component(ns2);
       inftmp = (L[ns])->infnorm_component(ns2);
-      if (debug)  enzo::print(stderr, "  Lblock({},{}): rms = {:g}, max = {:g}\n", ns, ns2, rmstmp, inftmp);
+      if (debug)
+        enzo::print(stderr, "  Lblock({},{}): rms = {:g}, max = {:g}\n", ns, ns2, rmstmp, inftmp);
     }
   }
-  
 
   char *ofile = new char[160];
   char *tmp_str = new char[64];
   char *tmp_str2 = new char[64];
-  for (Eint ns=0; ns<=Nchem+1; ns++) {
-
+  for (Eint ns = 0; ns <= Nchem + 1; ns++) {
     enzo::format_to_buf(tmp_str, 64, "{}", ns);
 
-    strcpy(ofile,"u0_");
-    strcat(strcat(ofile,tmp_str),".vec");
-    if (debug) 
+    strcpy(ofile, "u0_");
+    strcat(strcat(ofile, tmp_str), ".vec");
+    if (debug)
       enzo::print(stderr, "  writing U0({}) to {}\n", ns, ofile);
-    U0->writeall(ofile,ns);
+    U0->writeall(ofile, ns);
 
-    strcpy(ofile,"u_");
-    strcat(strcat(ofile,tmp_str),".vec");
-    if (debug) 
+    strcpy(ofile, "u_");
+    strcat(strcat(ofile, tmp_str), ".vec");
+    if (debug)
       enzo::print(stderr, "  writing u({}) to {}\n", ns, ofile);
-    ucur->writeall(ofile,ns);
+    ucur->writeall(ofile, ns);
 
-    strcpy(ofile,"rhs0_");
-    strcat(strcat(ofile,tmp_str),".vec");
-    if (debug) 
+    strcpy(ofile, "rhs0_");
+    strcat(strcat(ofile, tmp_str), ".vec");
+    if (debug)
       enzo::print(stderr, "  writing rhs0({}) to {}\n", ns, ofile);
-    rhs0->writeall(ofile,ns);
+    rhs0->writeall(ofile, ns);
 
-    strcpy(ofile,"rhs_");
-    strcat(strcat(ofile,tmp_str),".vec");
-    if (debug) 
+    strcpy(ofile, "rhs_");
+    strcat(strcat(ofile, tmp_str), ".vec");
+    if (debug)
       enzo::print(stderr, "  writing rhs({}) to {}\n", ns, ofile);
-    rhs->writeall(ofile,ns);
- 
-    for (Eint ns2=0; ns2<=Nchem+1; ns2++) {
+    rhs->writeall(ofile, ns);
+
+    for (Eint ns2 = 0; ns2 <= Nchem + 1; ns2++) {
       enzo::format_to_buf(tmp_str2, 64, "{}", ns2);
-      strcpy(ofile,"Lblock_");
-      strcat(ofile,tmp_str);
-      strcat(ofile,tmp_str2);
-      strcat(ofile,".vec");
-      if (debug) 
-	enzo::print(stderr, "  writing Lblock({},{}) to {}\n", ns, ns2, ofile);
-      (L[ns])->writeall(ofile,ns2);
+      strcpy(ofile, "Lblock_");
+      strcat(ofile, tmp_str);
+      strcat(ofile, tmp_str2);
+      strcat(ofile, ".vec");
+      if (debug)
+        enzo::print(stderr, "  writing Lblock({},{}) to {}\n", ns, ns2, ofile);
+      (L[ns])->writeall(ofile, ns2);
     }
   }
 
   // output opacities (create temporary vector to do output)
   Eint empty = 1;
-  EnzoVector Opacities = EnzoVector(LocDims[0], LocDims[1], LocDims[2], 
-				    GhDims[0][0], GhDims[0][1], GhDims[1][0], 
-				    GhDims[1][1], GhDims[2][0], GhDims[2][1], 
-				    3, NBors[0][0], NBors[0][1], NBors[1][0], 
-				    NBors[1][1], NBors[2][0], NBors[2][1], empty);
+  EnzoVector Opacities =
+      EnzoVector(LocDims[0], LocDims[1], LocDims[2], GhDims[0][0], GhDims[0][1], GhDims[1][0],
+                 GhDims[1][1], GhDims[2][0], GhDims[2][1], 3, NBors[0][0], NBors[0][1], NBors[1][0],
+                 NBors[1][1], NBors[2][0], NBors[2][1], empty);
   Opacities.SetData(0, OpacityP);
   Opacities.SetData(1, OpacityE);
   rmstmp = Opacities.rmsnorm_component(0);
   inftmp = Opacities.infnorm_component(0);
-  if (debug) 
+  if (debug)
     enzo::print(stderr, "\n  Planck mean opacity: rms = {:g}, max = {:g}\n", rmstmp, inftmp);
   rmstmp = Opacities.rmsnorm_component(1);
   inftmp = Opacities.infnorm_component(1);
-  if (debug) 
+  if (debug)
     enzo::print(stderr, "  Energy mean opacity: rms = {:g}, max = {:g}\n", rmstmp, inftmp);
 
-  strcpy(ofile,"opacityP");
-  strcat(ofile,".vec");
-  if (debug) 
+  strcpy(ofile, "opacityP");
+  strcat(ofile, ".vec");
+  if (debug)
     enzo::print(stderr, "  writing Planck mean opacity to {}\n", ofile);
-  Opacities.writeall(ofile,0);
-  strcpy(ofile,"opacityE");
-  strcat(ofile,".vec");
-  if (debug) 
+  Opacities.writeall(ofile, 0);
+  strcpy(ofile, "opacityE");
+  strcat(ofile, ".vec");
+  if (debug)
     enzo::print(stderr, "  writing Energy mean opacity to {}\n", ofile);
-  Opacities.writeall(ofile,1);
+  Opacities.writeall(ofile, 1);
 
   // output current residual (store in tmp3)
-  this->nlresid(tmp3,ucur);
-  for (Eint ns=0; ns<=Nchem+1; ns++) {
+  this->nlresid(tmp3, ucur);
+  for (Eint ns = 0; ns <= Nchem + 1; ns++) {
     rmstmp = tmp3->rmsnorm_component(ns);
     inftmp = tmp3->infnorm_component(ns);
     if (debug)
       enzo::print(stderr, "  f({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
     enzo::format_to_buf(tmp_str, 64, "{}", ns);
-    strcpy(ofile,"fu_");
-    strcat(strcat(ofile,tmp_str),".vec");
-    if (debug) 
+    strcpy(ofile, "fu_");
+    strcat(strcat(ofile, tmp_str), ".vec");
+    if (debug)
       enzo::print(stderr, "  writing f({}) to {}\n", ns, ofile);
-    tmp3->writeall(ofile,ns);
+    tmp3->writeall(ofile, ns);
   }
   delete[] ofile;
   delete[] tmp_str;

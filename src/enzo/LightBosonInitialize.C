@@ -11,10 +11,10 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 // This routine intializes a new simulation based on the parameter file.
 //
- 
+
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -28,10 +28,9 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
- 
+
 Eint LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-			  TopGridData &MetaData)
-{
+                          TopGridData &MetaData) {
   const char *DensName = "Density";
   const char *TEName = "TotalEnergy";
   const char *Vel1Name = "x-velocity";
@@ -42,41 +41,40 @@ Eint LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   const char *FDMDensityName = "FDMDensity";
 
   /* declarations */
- 
+
   char line[MAX_LINE_LENGTH];
   Eint ret;
- 
+
   /* set default parameters */
- 
-  FLOAT LightBosonCenter = 0.5;     //
-  Eint LightBosonProblemType = 1;    
-  
+
+  FLOAT LightBosonCenter = 0.5;  //
+  Eint LightBosonProblemType = 1;
+
   /* read input from file */
- 
+
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
- 
     ret = 0;
- 
+
     /* read parameters */
- 
+
     ret += enzo::read_param(line, "LightBosonCenter", LightBosonCenter);
     ret += enzo::read_param(line, "LightBosonProblemType", LightBosonProblemType);
- 
+
     /* if the line is suspicious, issue a warning */
- 
+
     if (ret == 0 && strstr(line, "=") && strstr(line, "LightBoson"))
-      enzo::print(stderr, "LightBoson warning: the following parameter line was not interpreted:\n{}\n", line);
- 
+      enzo::print(stderr,
+                  "LightBoson warning: the following parameter line was not interpreted:\n{}\n",
+                  line);
   }
- 
+
   /* set up grid */
 
-  if (TopGrid.GridData->
-      LightBosonInitializeGrid(LightBosonCenter, LightBosonProblemType) == FAIL) {
+  if (TopGrid.GridData->LightBosonInitializeGrid(LightBosonCenter, LightBosonProblemType) == FAIL) {
     ENZO_FAIL("Error in LightBosonInitializeGrid (called from LightBosonInitialize).\n");
-  } 
+  }
 
-    /* set up field names and units */
+  /* set up field names and units */
 
   DataLabel[0] = DensName;
   DataLabel[1] = Vel1Name;
@@ -86,7 +84,7 @@ Eint LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   DataLabel[5] = RePsiName;
   DataLabel[6] = ImPsiName;
   DataLabel[7] = FDMDensityName;
- 
+
   DataUnits[0] = NULL;
   DataUnits[1] = NULL;
   DataUnits[2] = NULL;
@@ -96,9 +94,8 @@ Eint LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   DataUnits[6] = NULL;
   DataUnits[7] = NULL;
 
-  
   /* Write parameters to parameter output file */
- 
+
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "LightBosonCenter     = {:f}\n", LightBosonCenter);
     enzo::print(Outfptr, "LightBosonProblemType = {}\n", LightBosonProblemType);

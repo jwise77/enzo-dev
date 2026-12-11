@@ -28,42 +28,37 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-
 /* default constants */
-#define DEFAULT_MU 0.6       // mean molecular mass
-#define MIN_TEMP 1.0         // minimum temperature [K]
-
+#define DEFAULT_MU 0.6  // mean molecular mass
+#define MIN_TEMP 1.0    // minimum temperature [K]
 
 // function prototypes
 Eint InitializeRateData(FLOAT Time);
 
-
-Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, 
-				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, Eint local)
-{
+Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, Eint local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("Entering RHIonizationClumpInitialize routine\n");
 
-  const char *kphHIName    = "HI_kph";
-  const char *kphHeIName   = "HeI_kph";
-  const char *kphHeIIName  = "HeII_kph";
-  const char *gammaName    = "PhotoGamma";
+  const char *kphHIName = "HI_kph";
+  const char *kphHeIName = "HeI_kph";
+  const char *kphHeIIName = "HeII_kph";
+  const char *gammaName = "PhotoGamma";
   const char *kdissH2IName = "H2I_kdiss";
-  const char *DensName  = "Density";
-  const char *TEName    = "TotalEnergy";
-  const char *IEName    = "Internal_Energy";
-  const char *Vel0Name  = "x-velocity";
-  const char *Vel1Name  = "y-velocity";
-  const char *Vel2Name  = "z-velocity";
-  const char *RadName   = "Grey_Radiation_Energy";
-  const char *HIName    = "HI_Density";
-  const char *HIIName   = "HII_Density";
-  const char *HeIName   = "HeI_Density";
-  const char *HeIIName  = "HeII_Density";
+  const char *DensName = "Density";
+  const char *TEName = "TotalEnergy";
+  const char *IEName = "Internal_Energy";
+  const char *Vel0Name = "x-velocity";
+  const char *Vel1Name = "y-velocity";
+  const char *Vel2Name = "z-velocity";
+  const char *RadName = "Grey_Radiation_Energy";
+  const char *HIName = "HI_Density";
+  const char *HIIName = "HII_Density";
+  const char *HeIName = "HeI_Density";
+  const char *HeIIName = "HeII_Density";
   const char *HeIIIName = "HeIII_Density";
-  const char *DeName    = "Electron_Density";
+  const char *DeName = "Electron_Density";
 
   // local declarations
   char line[MAX_LINE_LENGTH];
@@ -73,52 +68,53 @@ Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
   //  2. ambient gas velocity - free parameter
   //  3. ambient gas temperature
   //  4. ambient radiation energy
-  //  5. Hydrogen mass fraction 
+  //  5. Hydrogen mass fraction
   //  6. initial fraction HII
   //  7. Number of chemical species
   //  8. mesh spacing
-  Real RadHydroX0Velocity           = 0.0;
-  Real RadHydroX1Velocity           = 0.0;
-  Real RadHydroX2Velocity           = 0.0;
-  Real RadHydroNumDensityIn         = 0.04;
-  Real RadHydroNumDensityOut        = 0.0002;
-  Real RadHydroTemperatureIn        = 40.0;     // K
-  Real RadHydroTemperatureOut       = 8000.0;   // K
-  Real RadHydroRadiationEnergy      = 1.0e-20;  // erg/cm^3
+  Real RadHydroX0Velocity = 0.0;
+  Real RadHydroX1Velocity = 0.0;
+  Real RadHydroX2Velocity = 0.0;
+  Real RadHydroNumDensityIn = 0.04;
+  Real RadHydroNumDensityOut = 0.0002;
+  Real RadHydroTemperatureIn = 40.0;       // K
+  Real RadHydroTemperatureOut = 8000.0;    // K
+  Real RadHydroRadiationEnergy = 1.0e-20;  // erg/cm^3
   Real RadHydroHydrogenMassFraction = 1.0;
-  Real RadHydroInitialFractionHII   = 0.0;
-  Real RadHydroInitialFractionHeII  = 0.0;
+  Real RadHydroInitialFractionHII = 0.0;
+  Real RadHydroInitialFractionHeII = 0.0;
   Real RadHydroInitialFractionHeIII = 0.0;
-  Eint   RadHydroChemistry            = 1;
-  Real ClumpCenterX                 = 5.0;  // normalized units
-  Real ClumpCenterY                 = 3.3;
-  Real ClumpCenterZ                 = 3.3;
-  Real ClumpRadius                  = 0.8;
+  Eint RadHydroChemistry = 1;
+  Real ClumpCenterX = 5.0;  // normalized units
+  Real ClumpCenterY = 3.3;
+  Real ClumpCenterZ = 3.3;
+  Real ClumpRadius = 0.8;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
     FILE *RHfptr;
     if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
       while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
-	// read relevant problem parameters
-	enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity, RadHydroX2Velocity);
-	enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
-	enzo::read_param(line, "RadHydroNumDensityIn", RadHydroNumDensityIn);
-	enzo::read_param(line, "RadHydroNumDensityOut", RadHydroNumDensityOut);
-	enzo::read_param(line, "RadHydroTemperatureIn", RadHydroTemperatureIn);
-	enzo::read_param(line, "RadHydroTemperatureOut", RadHydroTemperatureOut);
-	enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
-	enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
-	enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
-	if ((RadHydroChemistry == 3) || (MultiSpecies == 1)) {
-	  enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
-	  enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
-	}
-	
-	enzo::read_param_multi(line, "ClumpCenter", ClumpCenterX, ClumpCenterY, ClumpCenterZ);
-	enzo::read_param(line, "ClumpRadius", ClumpRadius);
+        // read relevant problem parameters
+        enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity,
+                               RadHydroX2Velocity);
+        enzo::read_param(line, "RadHydroChemistry", RadHydroChemistry);
+        enzo::read_param(line, "RadHydroNumDensityIn", RadHydroNumDensityIn);
+        enzo::read_param(line, "RadHydroNumDensityOut", RadHydroNumDensityOut);
+        enzo::read_param(line, "RadHydroTemperatureIn", RadHydroTemperatureIn);
+        enzo::read_param(line, "RadHydroTemperatureOut", RadHydroTemperatureOut);
+        enzo::read_param(line, "RadHydroRadiationEnergy", RadHydroRadiationEnergy);
+        enzo::read_param(line, "RadHydroInitialFractionHII", RadHydroInitialFractionHII);
+        enzo::read_param(line, "RadHydroHFraction", RadHydroHydrogenMassFraction);
+        if ((RadHydroChemistry == 3) || (MultiSpecies == 1)) {
+          enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
+          enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
+        }
 
-      } // end input from parameter file
+        enzo::read_param_multi(line, "ClumpCenter", ClumpCenterX, ClumpCenterY, ClumpCenterZ);
+        enzo::read_param(line, "ClumpRadius", ClumpRadius);
+
+      }  // end input from parameter file
       fclose(RHfptr);
     }
   }
@@ -126,74 +122,71 @@ Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
   /* error checking */
   if (Mu != DEFAULT_MU) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print(stderr, "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu, DEFAULT_MU);
+      enzo::print(
+          stderr,
+          "warning: mu ={:f} assumed in initialization; setting Mu = {:f} for consistency.\n", Mu,
+          DEFAULT_MU);
     Mu = DEFAULT_MU;
   }
 
   // set up CoolData object if not already set up
-  if (CoolData.ceHI == NULL) 
+  if (CoolData.ceHI == NULL)
     if (InitializeRateData(MetaData.Time) == FAIL) {
       enzo::print(stderr, "Error in InitializeRateData.\n");
       return FAIL;
     }
 
   // if temperature specified and not internal energy, perform conversion here
-  RadHydroTemperatureIn  = enzo::max(RadHydroTemperatureIn, MIN_TEMP); // enforce minimum
-  RadHydroTemperatureOut = enzo::max(RadHydroTemperatureOut,MIN_TEMP); // enforce minimum
+  RadHydroTemperatureIn = enzo::max(RadHydroTemperatureIn, MIN_TEMP);    // enforce minimum
+  RadHydroTemperatureOut = enzo::max(RadHydroTemperatureOut, MIN_TEMP);  // enforce minimum
   Real nH, HI, HII, nHe, HeI, HeII, HeIII, ne, num_dens, mu;
-  if (RadHydroChemistry == 0) 
+  if (RadHydroChemistry == 0)
     mu = DEFAULT_MU;
   else if (RadHydroChemistry == 1) {
     HI = 1.0 - RadHydroInitialFractionHII;
     HII = RadHydroInitialFractionHII;
     ne = HII;
     num_dens = HI + HII + ne;
-    mu = 1.0/num_dens;
-  }
-  else if (RadHydroChemistry == 3) {
+    mu = 1.0 / num_dens;
+  } else if (RadHydroChemistry == 3) {
     nH = RadHydroHydrogenMassFraction;
     nHe = (1.0 - RadHydroHydrogenMassFraction);
-    HI = nH*(1.0 - RadHydroInitialFractionHII);
-    HII = nH*RadHydroInitialFractionHII;
-    HeII = nHe*RadHydroInitialFractionHeII;
-    HeIII = nHe*RadHydroInitialFractionHeIII;
+    HI = nH * (1.0 - RadHydroInitialFractionHII);
+    HII = nH * RadHydroInitialFractionHII;
+    HeII = nHe * RadHydroInitialFractionHeII;
+    HeIII = nHe * RadHydroInitialFractionHeIII;
     HeI = nHe - HeII - HeIII;
-    ne = HII + HeII/4.0 + HeIII/2.0;
-    num_dens = 0.25*(HeI + HeII + HeIII) + HI + HII + ne;
-    mu = 1.0/num_dens;
-  }
-  else {
+    ne = HII + HeII / 4.0 + HeIII / 2.0;
+    num_dens = 0.25 * (HeI + HeII + HeIII) + HI + HII + ne;
+    mu = 1.0 / num_dens;
+  } else {
     enzo::print(stderr, "Initialize error: NChem != {{0,1,3}}\n");
-    return FAIL;	
+    return FAIL;
   }
   // compute the internal energy
-  Real RadHydroIEnergyIn  = kboltz*RadHydroTemperatureIn/mu/mh/(Gamma-1.0);
-  Real RadHydroIEnergyOut = kboltz*RadHydroTemperatureOut/mu/mh/(Gamma-1.0);
+  Real RadHydroIEnergyIn = kboltz * RadHydroTemperatureIn / mu / mh / (Gamma - 1.0);
+  Real RadHydroIEnergyOut = kboltz * RadHydroTemperatureOut / mu / mh / (Gamma - 1.0);
 
   // set up the grid(s) on this level
   HierarchyEntry *Temp = &TopGrid;
   while (Temp != NULL) {
     if (Temp->GridData->RHIonizationClumpInitializeGrid(
-			RadHydroChemistry, RadHydroNumDensityIn, 
-			RadHydroNumDensityOut, RadHydroX0Velocity, 
-			RadHydroX1Velocity, RadHydroX2Velocity, 
-			RadHydroIEnergyIn, RadHydroIEnergyOut, 
-			RadHydroRadiationEnergy, RadHydroHydrogenMassFraction, 
-			RadHydroInitialFractionHII, RadHydroInitialFractionHeII, 
-			RadHydroInitialFractionHeIII, ClumpCenterX, ClumpCenterY, 
-			ClumpCenterZ, ClumpRadius, local) == FAIL) {
+            RadHydroChemistry, RadHydroNumDensityIn, RadHydroNumDensityOut, RadHydroX0Velocity,
+            RadHydroX1Velocity, RadHydroX2Velocity, RadHydroIEnergyIn, RadHydroIEnergyOut,
+            RadHydroRadiationEnergy, RadHydroHydrogenMassFraction, RadHydroInitialFractionHII,
+            RadHydroInitialFractionHeII, RadHydroInitialFractionHeIII, ClumpCenterX, ClumpCenterY,
+            ClumpCenterZ, ClumpRadius, local) == FAIL) {
       enzo::print(stderr, "Error in RHIonizationClumpInitializeGrid.\n");
       return FAIL;
     }
     Temp = Temp->NextGridThisLevel;
   }
 
-
   // set up field names and units
   Eint BaryonField = 0;
   DataLabel[BaryonField++] = DensName;
   DataLabel[BaryonField++] = TEName;
-  if (DualEnergyFormalism) 
+  if (DualEnergyFormalism)
     DataLabel[BaryonField++] = IEName;
   DataLabel[BaryonField++] = Vel0Name;
   DataLabel[BaryonField++] = Vel1Name;
@@ -220,7 +213,7 @@ Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
       DataLabel[BaryonField++] = kdissH2IName;
   }
 
-  for (Eint i=0; i<BaryonField; i++) 
+  for (Eint i = 0; i < BaryonField; i++)
     DataUnits[i] = NULL;
 
   return SUCCESS;
@@ -229,7 +222,6 @@ Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
 
   enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
- 
-#endif
 
+#endif
 }

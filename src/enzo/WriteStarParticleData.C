@@ -17,7 +17,7 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <string.h>
 
@@ -27,23 +27,19 @@
 #include "global_data.h"
 #include "TopGridData.h"
 #include "StarParticleData.h"
- 
- 
-Eint WriteStarParticleData(FILE *fptr, TopGridData &MetaData)
-{
- 
+
+Eint WriteStarParticleData(FILE *fptr, TopGridData &MetaData) {
   if (StarParticleCreation == FALSE && EnabledActiveParticlesCount == 0)
     return SUCCESS;
-  
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
 
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
     /* Write out particle number data. */
 
-    enzo::print(fptr, "\n");    
+    enzo::print(fptr, "\n");
     enzo::print(fptr, "NumberOfStarParticles      = {}\n", NumberOfStarParticles);
     enzo::print(fptr, "NumberOfActiveParticles    = {}\n", NumberOfActiveParticles);
     enzo::print(fptr, "NextActiveParticleID       = {}\n", NextActiveParticleID);
-    enzo::print(fptr, "NumberOfOtherParticles     = {}\n", NumberOfOtherParticles); 
+    enzo::print(fptr, "NumberOfOtherParticles     = {}\n", NumberOfOtherParticles);
 
     /* mqk 12/04/2010: moved MBH particle data output to
        (Group_)WriteAllData, since this routine is not called when

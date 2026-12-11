@@ -27,32 +27,29 @@
 
 Eint FindField(Eint f, Eint farray[], Eint n);
 
-Eint grid::IdentifyRadiativeTransferFields(Eint &kphHINum, Eint &gammaNum,
-					  Eint &kphHeINum, 
-					  Eint &kphHeIINum,
-					  Eint &kdissH2INum,
-					  Eint &kphHMNum,
-					  Eint &kdissH2IINum) 
-{
-  
+Eint grid::IdentifyRadiativeTransferFields(Eint &kphHINum, Eint &gammaNum, Eint &kphHeINum,
+                                           Eint &kphHeIINum, Eint &kdissH2INum, Eint &kphHMNum,
+                                           Eint &kdissH2IINum) {
   kphHINum = gammaNum = kphHeINum = kphHeIINum = kdissH2INum = kphHMNum = kdissH2IINum = 0;
 
   if ((RadiativeTransfer) || (RadiativeTransferFLD)) {
-
-    kphHINum    = FindField(kphHI, FieldType, NumberOfBaryonFields); 
-    gammaNum    = FindField(PhotoGamma, FieldType, NumberOfBaryonFields);	  
+    kphHINum = FindField(kphHI, FieldType, NumberOfBaryonFields);
+    gammaNum = FindField(PhotoGamma, FieldType, NumberOfBaryonFields);
     if (RadiativeTransferHydrogenOnly == FALSE) {
-      kphHeINum   = FindField(kphHeI, FieldType, NumberOfBaryonFields);	  
-      kphHeIINum  = FindField(kphHeII, FieldType, NumberOfBaryonFields);	  
+      kphHeINum = FindField(kphHeI, FieldType, NumberOfBaryonFields);
+      kphHeIINum = FindField(kphHeII, FieldType, NumberOfBaryonFields);
     }
     if (MultiSpecies > 1) {
-      kdissH2INum = FindField(kdissH2I, FieldType, NumberOfBaryonFields);     
-      kphHMNum = FindField(kphHM, FieldType, NumberOfBaryonFields); 
-      kdissH2IINum = FindField(kdissH2II, FieldType, NumberOfBaryonFields);   
+      kdissH2INum = FindField(kdissH2I, FieldType, NumberOfBaryonFields);
+      kphHMNum = FindField(kphHM, FieldType, NumberOfBaryonFields);
+      kdissH2IINum = FindField(kdissH2II, FieldType, NumberOfBaryonFields);
     }
-    if (kphHINum<0 || gammaNum<0 || kphHeINum<0 || kphHeIINum<0 || 
-	kdissH2INum<0 || kphHMNum<0 || kdissH2IINum<0) {
-      ENZO_VFAIL("Could not identify a RadiativeTransferField!  kphHI={}, gamma={}, kphHeI={}, kphHeII={}, kdissH2I={}, kphHM={}, kdissH2II={}\n", kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+    if (kphHINum < 0 || gammaNum < 0 || kphHeINum < 0 || kphHeIINum < 0 || kdissH2INum < 0 ||
+        kphHMNum < 0 || kdissH2IINum < 0) {
+      ENZO_VFAIL(
+          "Could not identify a RadiativeTransferField!  kphHI={}, gamma={}, kphHeI={}, "
+          "kphHeII={}, kdissH2I={}, kphHM={}, kdissH2II={}\n",
+          kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
     }
   }
 

@@ -29,10 +29,8 @@
 #include "global_data.h"
 #include "StarParticleData.h"
 
-void ParticleMergeSmallToBig(ParticleEntry *List, const Eint &Size, 
-			     const Real &MergeMass, const FLOAT &MergeDistance, 
-			     Eint *Flag, Eint &GroupSize)
-{
+void ParticleMergeSmallToBig(ParticleEntry *List, const Eint &Size, const Real &MergeMass,
+                             const FLOAT &MergeDistance, Eint *Flag, Eint &GroupSize) {
   Eint *Center = new Eint[Size];
   for (Eint i = 0; i < Size; i++)
     Center[i] = -1;
@@ -42,9 +40,9 @@ void ParticleMergeSmallToBig(ParticleEntry *List, const Eint &Size,
 
   /* Pick only the star particles  -- June 30 2011 Eve*/
   Eint starn = 0;
-  for (Eint i = 0; i < Size; i++){
-      if (List[i].Type != PARTICLE_TYPE_DARK_MATTER)      
-	starn++;
+  for (Eint i = 0; i < Size; i++) {
+    if (List[i].Type != PARTICLE_TYPE_DARK_MATTER)
+      starn++;
   }
 
   Eint *star_index = new Eint[starn];
@@ -55,51 +53,50 @@ void ParticleMergeSmallToBig(ParticleEntry *List, const Eint &Size,
 
   /* Loop over star particles only -- June 30 2011 Eve */
   for (Eint i = 0; i < starn; i++) {
-    
-    if (List[star_index[i]].Mass > MergeMass) continue;
-    
+    if (List[star_index[i]].Mass > MergeMass)
+      continue;
+
     /* Find the nearest big particle */
 
     FLOAT MinDist2 = 1e20;
     MergeID = -1;
     MergeIndex = -1;
     for (Eint j = 0; j < starn; j++) {
-      if (List[star_index[j]].Mass <= MergeMass) continue;
+      if (List[star_index[j]].Mass <= MergeMass)
+        continue;
 
-      FLOAT dist2 = pow(List[star_index[i]].Position[0] - List[star_index[j]].Position[0],2) +
-	pow(List[star_index[i]].Position[1] - List[star_index[j]].Position[1],2) +
-	pow(List[star_index[i]].Position[2] - List[star_index[j]].Position[2],2);
+      FLOAT dist2 = pow(List[star_index[i]].Position[0] - List[star_index[j]].Position[0], 2) +
+                    pow(List[star_index[i]].Position[1] - List[star_index[j]].Position[1], 2) +
+                    pow(List[star_index[i]].Position[2] - List[star_index[j]].Position[2], 2);
       if (dist2 < MinDist2) {
-	MinDist2 = dist2;
-	MergeID = List[star_index[j]].Number;
-	MergeIndex = star_index[j];
+        MinDist2 = dist2;
+        MergeID = List[star_index[j]].Number;
+        MergeIndex = star_index[j];
       }
     }
-    
-    if (MergeIndex >= 0 && MinDist2 < MergeDist2) {
 
+    if (MergeIndex >= 0 && MinDist2 < MergeDist2) {
       /* if a group for this MergeID already exist, add to it */
 
       for (Eint j = 0; j < i; j++)
-	if (Center[star_index[j]] == MergeID) {
-	   Flag[star_index[i]] = Flag[star_index[j]];
- 	   Center[star_index[i]] = Center[star_index[j]];
-        }	
+        if (Center[star_index[j]] == MergeID) {
+          Flag[star_index[i]] = Flag[star_index[j]];
+          Center[star_index[i]] = Center[star_index[j]];
+        }
 
       /* if no group exists, create a new group */
 
       if (Center[star_index[i]] == -1) {
-	Center[star_index[i]] = MergeID;
-	Flag[star_index[i]] = GroupSize;
-	Flag[MergeIndex] = GroupSize;
-	GroupSize++;
-      }	
-
+        Center[star_index[i]] = MergeID;
+        Flag[star_index[i]] = GroupSize;
+        Flag[MergeIndex] = GroupSize;
+        GroupSize++;
+      }
     }
   }
 
-  delete [] Center;
-  delete [] star_index;
+  delete[] Center;
+  delete[] star_index;
 }
 
 /****************************************************************************
@@ -126,17 +123,14 @@ void ParticleMergeSmallToBig(ParticleEntry *List, const Eint &Size,
 
 /* declarations */
 
-Eint fof(FLOAT *x, FLOAT *y, FLOAT *z, const Eint &np, const FLOAT &l,
-        Eint *group, Eint &ng);
+Eint fof(FLOAT *x, FLOAT *y, FLOAT *z, const Eint &np, const FLOAT &l, Eint *group, Eint &ng);
 
-void ParticleMergeSmallGroup(ParticleEntry *List, const Eint &Size, 
-			     const Real &MergeMass, const FLOAT &MergeDistance, 
-			     Eint *Flag, Eint &GroupSize)
-{
+void ParticleMergeSmallGroup(ParticleEntry *List, const Eint &Size, const Real &MergeMass,
+                             const FLOAT &MergeDistance, Eint *Flag, Eint &GroupSize) {
   /* count the number of remaining small particles */
 
   Eint NumberOfRemainingSmallParticles = 0;
-  for (Eint i = 0; i < Size; i++){
+  for (Eint i = 0; i < Size; i++) {
     //if (List[i].Mass < MergeMass && Flag[i] == -1) //Jul 5 2011 Eve
     if (List[i].Mass < MergeMass && Flag[i] == -1 && List[i].Type != PARTICLE_TYPE_DARK_MATTER)
       NumberOfRemainingSmallParticles++;
@@ -166,7 +160,7 @@ void ParticleMergeSmallGroup(ParticleEntry *List, const Eint &Size,
     zp[i] = List[IndexArray[i]].Position[2];
   }
 
-  Eint *TempFlag = new Eint[NumberOfRemainingSmallParticles];  
+  Eint *TempFlag = new Eint[NumberOfRemainingSmallParticles];
   for (Eint i = 0; i < NumberOfRemainingSmallParticles; i++)
     TempFlag[i] = -1;
 
@@ -176,15 +170,14 @@ void ParticleMergeSmallGroup(ParticleEntry *List, const Eint &Size,
   /* copy the results to the output */
 
   for (Eint i = 0; i < NumberOfRemainingSmallParticles; i++)
-    if (TempFlag[i] >= 0) 
+    if (TempFlag[i] >= 0)
       Flag[IndexArray[i]] = TempFlag[i];
 
-  delete [] IndexArray;
-  delete [] TempFlag;
-  delete [] xp;
-  delete [] yp;
-  delete [] zp;
-
+  delete[] IndexArray;
+  delete[] TempFlag;
+  delete[] xp;
+  delete[] yp;
+  delete[] zp;
 }
 
 /**************************************************************************
@@ -202,39 +195,37 @@ void ParticleMergeSmallGroup(ParticleEntry *List, const Eint &Size,
 /
 ****************************************************************************/
 
-void MergeToNewList(ParticleEntry *List, const Eint &Size, Eint *Flag, 
-		    const Eint &NewSize, ParticleEntry *NewList)
-{
+void MergeToNewList(ParticleEntry *List, const Eint &Size, Eint *Flag, const Eint &NewSize,
+                    ParticleEntry *NewList) {
   //printf("\n Particle Merge to new list \n \n");
   for (Eint group = 0; group < NewSize; group++) {
-
     Real mass = 0.0, maxmass = -1.0;
     FLOAT position[3] = {0.0, 0.0, 0.0};
     Real velocity[3] = {0.0, 0.0, 0.0};
     Real dm = 0.0;
     Eint index = 0;
-    
+
     /* transverse the List to calculate the properties of the ith new particle */
-    
+
     for (Eint j = 0; j < Size; j++) {
       if (Flag[j] == group) {
-	dm += List[j].Attribute[2]; // mass increase used for stellar wind feedback
-	for (Eint dim = 0; dim < 3; dim++) {
-	  position[dim] = (mass*position[dim] + List[j].Mass*List[j].Position[dim])/
-	    (mass + List[j].Mass); // new position is the center of mass
-	  velocity[dim] = (mass*velocity[dim] + List[j].Mass*List[j].Velocity[dim])/
-	    (mass + List[j].Mass); // momentum conservation
-	}
-	mass += List[j].Mass;
+        dm += List[j].Attribute[2];  // mass increase used for stellar wind feedback
+        for (Eint dim = 0; dim < 3; dim++) {
+          position[dim] = (mass * position[dim] + List[j].Mass * List[j].Position[dim]) /
+                          (mass + List[j].Mass);  // new position is the center of mass
+          velocity[dim] = (mass * velocity[dim] + List[j].Mass * List[j].Velocity[dim]) /
+                          (mass + List[j].Mass);  // momentum conservation
+        }
+        mass += List[j].Mass;
 
-	if (List[j].Mass > maxmass) { // record the maximum mass one inside a group 
-	  maxmass = List[j].Mass;
-	  index = j;
-	}
+        if (List[j].Mass > maxmass) {  // record the maximum mass one inside a group
+          maxmass = List[j].Mass;
+          index = j;
+        }
       }
     }
 
-    NewList[group].Number = List[index].Number; // ID & attribute is the one with maximum mass
+    NewList[group].Number = List[index].Number;  // ID & attribute is the one with maximum mass
     NewList[group].Type = List[index].Type;
     NewList[group].Mass = mass;
     for (Eint dim = 0; dim < 3; dim++) {
@@ -243,7 +234,6 @@ void MergeToNewList(ParticleEntry *List, const Eint &Size, Eint *Flag,
     }
     for (Eint n = 0; n < NumberOfParticleAttributes; n++)
       NewList[group].Attribute[n] = List[index].Attribute[n];
-    NewList[group].Attribute[2] = dm; // reset the second one to what we calculated above
-
+    NewList[group].Attribute[2] = dm;  // reset the second one to what we calculated above
   }
 }

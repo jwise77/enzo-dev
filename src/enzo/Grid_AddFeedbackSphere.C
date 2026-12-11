@@ -45,14 +45,12 @@
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityUnits, 
-			    Real LengthUnits, Real VelocityUnits, 
-			    Real TemperatureUnits, Real TimeUnits, double EjectaDensity, 
-			    double EjectaMetalDensity, double EjectaThermalEnergy, 
-			    double Q_HI, double sigma_HI, Real deltaE, Eint &CellsModified)
-{
-
-  const Real WhalenMaxVelocity = 35;		// km/s
+Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityUnits,
+                             Real LengthUnits, Real VelocityUnits, Real TemperatureUnits,
+                             Real TimeUnits, double EjectaDensity, double EjectaMetalDensity,
+                             double EjectaThermalEnergy, double Q_HI, double sigma_HI, Real deltaE,
+                             Eint &CellsModified) {
+  const Real WhalenMaxVelocity = 35;  // km/s
 
   Eint dim, i, j, k, index;
   Eint sx, sy, sz;
@@ -66,7 +64,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     return SUCCESS;
 
   /* If the radius is less than the cell width, return */
-  
+
   if (radius < CellWidth[0][0])
     return SUCCESS;
 
@@ -74,7 +72,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
   for (dim = 0; dim < GridRank; dim++)
     if (cstar->pos[dim] - radius > GridRightEdge[dim] ||
-	cstar->pos[dim] + radius < GridLeftEdge[dim])
+        cstar->pos[dim] + radius < GridLeftEdge[dim])
       return SUCCESS;
 
   for (dim = 0; dim < GridRank; dim++)
@@ -83,33 +81,30 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				       Vel3Num, TENum) == FAIL) {
-        ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
-  
+
   /* Find Multi-species fields. */
 
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
-      HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-  if (MultiSpecies) 
-    if (this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, 
-				    HeIIINum, HMNum, H2INum, H2IINum, DINum, 
-				    DIINum, HDINum) == FAIL) {
-        ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+  if (MultiSpecies)
+    if (this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                    H2IINum, DINum, DIINum, HDINum) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
     }
 
   fh = CoolData.HydrogenFractionByMass;
 
   /* Find Metallicity or SNColour field and set flag. */
 
-  Eint SNColourNum, MetalNum, Metal2Num, MBHColourNum, Galaxy1ColourNum, 
-    Galaxy2ColourNum, MetalIaNum, MetalIINum;
+  Eint SNColourNum, MetalNum, Metal2Num, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
+      MetalIaNum, MetalIINum;
   Eint MetallicityField = FALSE;
 
-  if (this->IdentifyColourFields(SNColourNum, Metal2Num, MetalIaNum, 
-				 MetalIINum, MBHColourNum, Galaxy1ColourNum, 
-				 Galaxy2ColourNum) == FAIL)
+  if (this->IdentifyColourFields(SNColourNum, Metal2Num, MetalIaNum, MetalIINum, MBHColourNum,
+                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
 
   MetalNum = enzo::max(Metal2Num, SNColourNum);
@@ -118,8 +113,8 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     MetalNum = SNColourNum;
 
   const Eint ncolor = 7;
-  Eint MetalNumArray[ncolor] = {SNColourNum, Metal2Num, MetalIaNum, MetalIINum, 
-  	MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
+  Eint MetalNumArray[ncolor] = {SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
+                                MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
 
   Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
 
@@ -139,155 +134,147 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   Real metallicity = 0.0, fhz = 0.0, fhez = 0.0;
   Real outerRadius2 = 1.2 * 1.2 * radius * radius, delta_fz = 0.0;
 
-  if (cstar->FeedbackFlag == SUPERNOVA || 
-      cstar->FeedbackFlag == CONT_SUPERNOVA) {
-
-  // Correct for exaggerated influence radius for pair-instability supernovae
+  if (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA) {
+    // Correct for exaggerated influence radius for pair-instability supernovae
     if (cstar->FeedbackFlag == SUPERNOVA)
       radius /= 1.0;
 
-  // Correct if the volume with 27 cells is larger than the energy bubble volume
+    // Correct if the volume with 27 cells is larger than the energy bubble volume
 #ifdef UNUSED
-  Real BoxVolume = 27 * CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
-  Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
-  //printf("BoxVolume = %lg, BubbleVolume = %lg\n", BoxVolume, BubbleVolume);
-  if (BoxVolume > BubbleVolume) {
-    //printf("Reducing ejecta density by %g\n", BubbleVolume / BoxVolume);
-    EjectaDensity *= BubbleVolume / BoxVolume;
-    EjectaMetalDensity *= BubbleVolume / BoxVolume;
-    EjectaThermalEnergy *= BubbleVolume / BoxVolume;
-  }
+    Real BoxVolume = 27 * CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
+    Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
+    //printf("BoxVolume = %lg, BubbleVolume = %lg\n", BoxVolume, BubbleVolume);
+    if (BoxVolume > BubbleVolume) {
+      //printf("Reducing ejecta density by %g\n", BubbleVolume / BoxVolume);
+      EjectaDensity *= BubbleVolume / BoxVolume;
+      EjectaMetalDensity *= BubbleVolume / BoxVolume;
+      EjectaThermalEnergy *= BubbleVolume / BoxVolume;
+    }
 #endif
-//  if (cstar->level > level) {
-//    printf("Reducing ejecta density and energy by 10%% on "
-//	   "level %" ISYM" to avoid crashing.\n", level);
-//    EjectaDensity *= 0.1;
-//    EjectaMetalDensity *= 0.1;
-//    EjectaThermalEnergy *= 0.1;
-//  }
+    //  if (cstar->level > level) {
+    //    printf("Reducing ejecta density and energy by 10%% on "
+    //	   "level %" ISYM" to avoid crashing.\n", level);
+    //    EjectaDensity *= 0.1;
+    //    EjectaMetalDensity *= 0.1;
+    //    EjectaThermalEnergy *= 0.1;
+    //  }
 
-  // Correct for smaller enrichment radius
-  EjectaMetalDensity *= pow(MetalRadius, -3.0);
-  MetalRadius2 = radius * radius * MetalRadius * MetalRadius;
-  outerRadius2 = 1.2 * 1.2 * radius * radius;
+    // Correct for smaller enrichment radius
+    EjectaMetalDensity *= pow(MetalRadius, -3.0);
+    MetalRadius2 = radius * radius * MetalRadius * MetalRadius;
+    outerRadius2 = 1.2 * 1.2 * radius * radius;
 
     /* Remove mass from the star that will now be added to grids. 
        Also, because EjectaDensity will be added with zero net momentum, 
        increase the particle's velocity accordingly. - Ji-hoon Kim, Sep.2009 */
 
-//    printf("grid::AFS: before: cstar->Mass = %lf\n", cstar->Mass); 
+    //    printf("grid::AFS: before: cstar->Mass = %lf\n", cstar->Mass);
     if (cstar->FeedbackFlag != SUPERNOVA) {
       Real old_mass = (Real)(cstar->Mass);
-      cstar->Mass -= EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits,3.0) / SolarMass;  
+      cstar->Mass -=
+          EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits, 3.0) / SolarMass;
       Real frac = old_mass / cstar->Mass;
       cstar->vel[0] *= frac;
       cstar->vel[1] *= frac;
       cstar->vel[2] *= frac;
-    } // ENDIF !Supernova
+    }  // ENDIF !Supernova
 
-    maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma-1.0) * 0.6);
+    maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - 1.0) * 0.6);
 
     for (k = 0; k < GridDimension[2]; k++) {
-
-      delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
+      delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
       sz = enzo::sign(delz);
       delz = fabs(delz);
-      delz = enzo::min(delz, DomainWidth[2]-delz);
+      delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
+        dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
+        sy = enzo::sign(dely);
+        dely = fabs(dely);
+        dely = enzo::min(dely, DomainWidth[1] - dely);
 
-	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = enzo::sign(dely);
-	dely = fabs(dely);
-	dely = enzo::min(dely, DomainWidth[1]-dely);
+        index = (k * GridDimension[1] + j) * GridDimension[0];
+        for (i = 0; i < GridDimension[0]; i++, index++) {
+          delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0];
+          sx = enzo::sign(delx);
+          delx = fabs(delx);
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
-	index = (k*GridDimension[1] + j)*GridDimension[0];
-	for (i = 0; i < GridDimension[0]; i++, index++) {
+          radius2 = delx * delx + dely * dely + delz * delz;
+          if (radius2 <= outerRadius2) {
+            r1 = sqrt(radius2) / radius;
+            norm = 0.98;
+            ramp = norm * (0.5 - 0.5 * tanh(10.0 * (r1 - 1.0)));
+            //	    ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
 
-	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = enzo::sign(delx);
-	  delx = fabs(delx);
-	  delx = enzo::min(delx, DomainWidth[0]-delx);
-
-	  radius2 = delx*delx + dely*dely + delz*delz;
-	  if (radius2 <= outerRadius2) {
-
-	    r1 = sqrt(radius2) / radius;
-	    norm = 0.98;
-	    ramp = norm*(0.5 - 0.5 * tanh(10.0*(r1-1.0)));
-//	    ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
-
-	    /* 1/1.2^3 factor to dilute the density since we're
+            /* 1/1.2^3 factor to dilute the density since we're
 	       depositing a uniform ejecta in a sphere of 1.2*radius
 	       without a ramp.  The ramp is only applied to the
 	       energy*density factor. */
-	    factor = 0.578704;
+            factor = 0.578704;
 
-	    OldDensity = BaryonField[DensNum][index];
-	    BaryonField[DensNum][index] += factor*EjectaDensity;
+            OldDensity = BaryonField[DensNum][index];
+            BaryonField[DensNum][index] += factor * EjectaDensity;
 
-	    /* Add total energies of spheres together, then divide by
+            /* Add total energies of spheres together, then divide by
 	       density to get specific energy */
 
-	    if (GENum >= 0 && DualEnergyFormalism) {
+            if (GENum >= 0 && DualEnergyFormalism) {
+              newGE = (OldDensity * BaryonField[GENum][index] +
+                       ramp * factor * EjectaDensity * EjectaThermalEnergy) /
+                      BaryonField[DensNum][index];
+              newGE = enzo::min(newGE, maxGE);
+              BaryonField[GENum][index] = newGE;
+              BaryonField[TENum][index] = newGE;
 
-	      newGE = (OldDensity * BaryonField[GENum][index] +
-		       ramp * factor * EjectaDensity * EjectaThermalEnergy) /
-		BaryonField[DensNum][index];
-	      newGE = enzo::min(newGE, maxGE);
-	      BaryonField[GENum][index] = newGE;
-	      BaryonField[TENum][index] = newGE;
+              for (dim = 0; dim < GridRank; dim++)
+                BaryonField[TENum][index] +=
+                    0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
 
-	      for (dim = 0; dim < GridRank; dim++)
-		BaryonField[TENum][index] += 
-		  0.5 * BaryonField[Vel1Num+dim][index] * 
-		  BaryonField[Vel1Num+dim][index];
+            } else {
+              newGE = (OldDensity * BaryonField[TENum][index] +
+                       ramp * factor * EjectaDensity * EjectaThermalEnergy) /
+                      BaryonField[DensNum][index];
 
-	    } else {
+              newGE = enzo::min(newGE, maxGE);
+              BaryonField[TENum][index] = newGE;
 
-	      newGE = (OldDensity * BaryonField[TENum][index] +
-		       ramp * factor * EjectaDensity * EjectaThermalEnergy) /
-		BaryonField[DensNum][index];
+            }  //end if(GENum >= 0 && DualEnergyFormalism)
 
-	      newGE = enzo::min(newGE, maxGE);  
-	      BaryonField[TENum][index] = newGE;
+            /* Update species and colour fields */
 
-	    } //end if(GENum >= 0 && DualEnergyFormalism)
+            if (MetallicityField == TRUE && radius2 <= MetalRadius2)
+              delta_fz = EjectaMetalDensity / OldDensity;
+            else
+              delta_fz = 0.0;
+            increase = BaryonField[DensNum][index] / OldDensity - delta_fz;
 
-	    /* Update species and colour fields */
+            if (MultiSpecies) {
+              BaryonField[DeNum][index] *= increase;
+              BaryonField[HINum][index] *= increase;
+              BaryonField[HIINum][index] *= increase;
+              BaryonField[HeINum][index] *= increase;
+              BaryonField[HeIINum][index] *= increase;
+              BaryonField[HeIIINum][index] *= increase;
+            }
+            if (MultiSpecies > 1) {
+              BaryonField[HMNum][index] *= increase;
+              BaryonField[H2INum][index] *= increase;
+              BaryonField[H2IINum][index] *= increase;
+            }
+            if (MultiSpecies > 2) {
+              BaryonField[DINum][index] *= increase;
+              BaryonField[DIINum][index] *= increase;
+              BaryonField[HDINum][index] *= increase;
+            }
 
-	    if (MetallicityField == TRUE && radius2 <= MetalRadius2)
-	      delta_fz = EjectaMetalDensity / OldDensity;
-	    else
-	      delta_fz = 0.0;
-	    increase = BaryonField[DensNum][index] / OldDensity - delta_fz;
+            if (MetallicityField == TRUE)
+              BaryonField[MetalNum][index] += EjectaMetalDensity;
 
-	    if (MultiSpecies) {
-	      BaryonField[DeNum][index] *= increase;
-	      BaryonField[HINum][index] *= increase;
-	      BaryonField[HIINum][index] *= increase;
-	      BaryonField[HeINum][index] *= increase;
-	      BaryonField[HeIINum][index] *= increase;
-	      BaryonField[HeIIINum][index] *= increase;
-	    }
-	    if (MultiSpecies > 1) {
-	      BaryonField[HMNum][index] *= increase;
-	      BaryonField[H2INum][index] *= increase;
-	      BaryonField[H2IINum][index] *= increase;
-	    }
-	    if (MultiSpecies > 2) {
-	      BaryonField[DINum][index] *= increase;
-	      BaryonField[DIINum][index] *= increase;
-	      BaryonField[HDINum][index] *= increase;
-	    }
+            CellsModified++;
 
-	    if (MetallicityField == TRUE)
-	      BaryonField[MetalNum][index] += EjectaMetalDensity;
-
-	    CellsModified++;
-
-	  } // END if inside radius
-	}  // END i-direction
+          }  // END if inside radius
+        }  // END i-direction
       }  // END j-direction
     }  // END k-direction
 
@@ -303,152 +290,146 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   // The unit of EjectaThermalEnergy = ergs/cm^3, not ergs/g
 
   if (cstar->FeedbackFlag == MBH_THERMAL) {
-
     EjectaMetalDensity *= pow(MetalRadius, -3.0);
     MetalRadius2 = radius * radius * MetalRadius * MetalRadius;
     outerRadius2 = 1.2 * 1.2 * radius * radius;
-    maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma-1.0) * 0.6);
+    maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - 1.0) * 0.6);
 
     for (k = 0; k < GridDimension[2]; k++) {
-
-      delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
+      delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
       sz = enzo::sign(delz);
       delz = fabs(delz);
-      delz = enzo::min(delz, DomainWidth[2]-delz);
+      delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
+        dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
+        sy = enzo::sign(dely);
+        dely = fabs(dely);
+        dely = enzo::min(dely, DomainWidth[1] - dely);
 
-	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = enzo::sign(dely);
-	dely = fabs(dely);
-	dely = enzo::min(dely, DomainWidth[1]-dely);
+        index = (k * GridDimension[1] + j) * GridDimension[0];
+        for (i = 0; i < GridDimension[0]; i++, index++) {
+          delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0];
+          sx = enzo::sign(delx);
+          delx = fabs(delx);
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
-	index = (k*GridDimension[1] + j)*GridDimension[0];
-	for (i = 0; i < GridDimension[0]; i++, index++) {
+          radius2 = delx * delx + dely * dely + delz * delz;
+          if (radius2 <= outerRadius2) {
+            r1 = sqrt(radius2) / radius;
+            norm = 0.98;
+            ramp = norm * (0.5 - 0.5 * tanh(10.0 * (r1 - 1.0)));
+            //          ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
 
-	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = enzo::sign(delx);
-	  delx = fabs(delx);
-	  delx = enzo::min(delx, DomainWidth[0]-delx);
-
-	  radius2 = delx*delx + dely*dely + delz*delz;
-	  if (radius2 <= outerRadius2) {
-
-	    r1 = sqrt(radius2) / radius;
-	    norm = 0.98;
-	    ramp = norm*(0.5 - 0.5 * tanh(10.0*(r1-1.0)));
-//          ramp = min(max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
-
-	    /* 1/1.2^3 factor to dilute the density since we're
+            /* 1/1.2^3 factor to dilute the density since we're
 	       depositing a uniform ejecta in a sphere of 1.2*radius
 	       without a ramp.  The ramp is only applied to the
 	       energy*density factor. */
-	    factor = 0.578704;
+            factor = 0.578704;
 
-	    OldDensity = BaryonField[DensNum][index];
-	    BaryonField[DensNum][index] += factor*EjectaDensity;
+            OldDensity = BaryonField[DensNum][index];
+            BaryonField[DensNum][index] += factor * EjectaDensity;
 
-	    /* Get specific energy */
+            /* Get specific energy */
 
-	    if (GENum >= 0 && DualEnergyFormalism) {
-
-	      /* When injected energy is uniform throughout the volume;
+            if (GENum >= 0 && DualEnergyFormalism) {
+              /* When injected energy is uniform throughout the volume;
 		 EjectaThermalEnergy in ergs/cm3 */
-	      newGE = (OldDensity * BaryonField[GENum][index] +
-		       ramp * factor * EjectaThermalEnergy) /
-		BaryonField[DensNum][index];
+              newGE =
+                  (OldDensity * BaryonField[GENum][index] + ramp * factor * EjectaThermalEnergy) /
+                  BaryonField[DensNum][index];
 
 #ifdef USE_ONE_OVER_RSQUARED
-	      /* When injected energy is proportional to 1/R^2;
+              /* When injected energy is proportional to 1/R^2;
 		 EjectaThermalEnergy in ergs/cm3/(1/cm^2) */
-	      newGE = (OldDensity * BaryonField[GENum][index] +
-		       ramp * factor * EjectaThermalEnergy * 
-		       enzo::min(1.0/radius2, 1.0/(4.0*CellWidth[0][0]*CellWidth[0][0]))) /
-		BaryonField[DensNum][index];
+              newGE =
+                  (OldDensity * BaryonField[GENum][index] +
+                   ramp * factor * EjectaThermalEnergy *
+                       enzo::min(1.0 / radius2, 1.0 / (4.0 * CellWidth[0][0] * CellWidth[0][0]))) /
+                  BaryonField[DensNum][index];
 #endif
 
 #ifdef CONSTANT_SPECIFIC
-	      /* When injected energy is proportional to the cell mass;
+              /* When injected energy is proportional to the cell mass;
 		 EjectaThermalEnergy in ergs/g = cm2/s2 */
-	      newGE = (BaryonField[GENum][index] + EjectaThermalEnergy) *
-		OldDensity / BaryonField[DensNum][index];
+              newGE = (BaryonField[GENum][index] + EjectaThermalEnergy) * OldDensity /
+                      BaryonField[DensNum][index];
 #endif
 
-	      newGE = enzo::min(newGE, maxGE);  
+              newGE = enzo::min(newGE, maxGE);
 
-	      BaryonField[GENum][index] = newGE;
-	      BaryonField[TENum][index] = newGE;
+              BaryonField[GENum][index] = newGE;
+              BaryonField[TENum][index] = newGE;
 
-	      for (dim = 0; dim < GridRank; dim++)
-		BaryonField[TENum][index] += 
-		  0.5 * BaryonField[Vel1Num+dim][index] * 
-		  BaryonField[Vel1Num+dim][index];
+              for (dim = 0; dim < GridRank; dim++)
+                BaryonField[TENum][index] +=
+                    0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
 
-	    } else {
-
-	      newGE = (OldDensity * BaryonField[TENum][index] +
-		       ramp * factor * EjectaThermalEnergy) /
-		BaryonField[DensNum][index];
+            } else {
+              newGE =
+                  (OldDensity * BaryonField[TENum][index] + ramp * factor * EjectaThermalEnergy) /
+                  BaryonField[DensNum][index];
 
 #ifdef USE_ONE_OVER_RSQUARED
-	      newGE = (OldDensity * BaryonField[TENum][index] +
-		       ramp * factor * EjectaThermalEnergy * 
-		       enzo::min(1.0/radius2, 1.0/(4.0*CellWidth[0][0]*CellWidth[0][0]))) /
-		BaryonField[DensNum][index];
+              newGE =
+                  (OldDensity * BaryonField[TENum][index] +
+                   ramp * factor * EjectaThermalEnergy *
+                       enzo::min(1.0 / radius2, 1.0 / (4.0 * CellWidth[0][0] * CellWidth[0][0]))) /
+                  BaryonField[DensNum][index];
 #endif
-	      
+
 #ifdef CONSTANT_SPECIFIC
-	      newGE = (BaryonField[TENum][index] + EjectaThermalEnergy) *
-		OldDensity / BaryonField[DensNum][index];
+              newGE = (BaryonField[TENum][index] + EjectaThermalEnergy) * OldDensity /
+                      BaryonField[DensNum][index];
 #endif
 
-//	      printf("grid::AddFS: rho= %" GSYM"->%" GSYM", TE= %" GSYM"->%" GSYM", drho= %" GSYM", dE= %" GSYM"\n", 
-//		     OldDensity, BaryonField[DensNum][index], 
-//		     BaryonField[TENum][index], newGE, EjectaDensity, EjectaThermalEnergy * 1/radius2); 
+              //	      printf("grid::AddFS: rho= %" GSYM"->%" GSYM", TE= %" GSYM"->%" GSYM", drho= %" GSYM", dE= %" GSYM"\n",
+              //		     OldDensity, BaryonField[DensNum][index],
+              //		     BaryonField[TENum][index], newGE, EjectaDensity, EjectaThermalEnergy * 1/radius2);
 
-	      newGE = enzo::min(newGE, maxGE);  
-	      BaryonField[TENum][index] = newGE;
+              newGE = enzo::min(newGE, maxGE);
+              BaryonField[TENum][index] = newGE;
 
-	    } //end if(GENum >= 0 && DualEnergyFormalism)
+            }  //end if(GENum >= 0 && DualEnergyFormalism)
 
-	    /* Update species and colour fields */
+            /* Update species and colour fields */
 
-	    if (MetallicityField == TRUE && radius2 <= MetalRadius2)
-	      delta_fz = EjectaMetalDensity / OldDensity;
-	    else
-	      delta_fz = 0.0;
-	    increase = BaryonField[DensNum][index] / OldDensity - delta_fz;
+            if (MetallicityField == TRUE && radius2 <= MetalRadius2)
+              delta_fz = EjectaMetalDensity / OldDensity;
+            else
+              delta_fz = 0.0;
+            increase = BaryonField[DensNum][index] / OldDensity - delta_fz;
 
-	    if (MultiSpecies) {
-	      BaryonField[DeNum][index] *= increase;
-	      BaryonField[HINum][index] *= increase;
-	      BaryonField[HIINum][index] *= increase;
-	      BaryonField[HeINum][index] *= increase;
-	      BaryonField[HeIINum][index] *= increase;
-	      BaryonField[HeIIINum][index] *= increase;
-	    }
-	    if (MultiSpecies > 1) {
-	      BaryonField[HMNum][index] *= increase;
-	      BaryonField[H2INum][index] *= increase;
-	      BaryonField[H2IINum][index] *= increase;
-	    }
-	    if (MultiSpecies > 2) {
-	      BaryonField[DINum][index] *= increase;
-	      BaryonField[DIINum][index] *= increase;
-	      BaryonField[HDINum][index] *= increase;
-	    }
+            if (MultiSpecies) {
+              BaryonField[DeNum][index] *= increase;
+              BaryonField[HINum][index] *= increase;
+              BaryonField[HIINum][index] *= increase;
+              BaryonField[HeINum][index] *= increase;
+              BaryonField[HeIINum][index] *= increase;
+              BaryonField[HeIIINum][index] *= increase;
+            }
+            if (MultiSpecies > 1) {
+              BaryonField[HMNum][index] *= increase;
+              BaryonField[H2INum][index] *= increase;
+              BaryonField[H2IINum][index] *= increase;
+            }
+            if (MultiSpecies > 2) {
+              BaryonField[DINum][index] *= increase;
+              BaryonField[DIINum][index] *= increase;
+              BaryonField[HDINum][index] *= increase;
+            }
 
-	    if (MetallicityField == TRUE)
-	      BaryonField[MetalNum][index] += EjectaMetalDensity;
+            if (MetallicityField == TRUE)
+              BaryonField[MetalNum][index] += EjectaMetalDensity;
 
-	    /* MBHColour injected */
-	    if (MBHColourNum > 0)
-	      BaryonField[MBHColourNum][index] += factor*EjectaDensity;
+            /* MBHColour injected */
+            if (MBHColourNum > 0)
+              BaryonField[MBHColourNum][index] += factor * EjectaDensity;
 
-	    CellsModified++;
+            CellsModified++;
 
-	  } // END if inside radius
-	}  // END i-direction
+          }  // END if inside radius
+        }  // END i-direction
       }  // END j-direction
     }  // END k-direction
 
@@ -458,89 +439,92 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
                                  MBH_JETS
   ************************************************************************/
 
-  // Inject bipolar jets along the direction of the angular momentum 
+  // Inject bipolar jets along the direction of the angular momentum
   // vector L of the MBH particle (angular momentum accreted thus far)
   // or along the z-axis  - Ji-hoon Kim, Nov.2009
 
 #define MAX_SUPERCELL_NUMBER 1000
-  Eint SUPERCELL = 2; //2 for supercell of 5 cells wide = 5^3  
+  Eint SUPERCELL = 2;  //2 for supercell of 5 cells wide = 5^3
   Eint ind_cell_edge[MAX_SUPERCELL_NUMBER];
-  Real nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER], 
-    nz_cell_edge[MAX_SUPERCELL_NUMBER];
+  Real nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER],
+      nz_cell_edge[MAX_SUPERCELL_NUMBER];
   Eint n_cell_edge = 0, ibuff = NumberOfGhostZones;
   Eint ii, jj, kk, r_s, ic, sign;
-  Real m_cell_edge = 0.0, metal_cell_edge = 0.0, colour_cell_edge = 0.0, rho_jet, rho_metal_jet, rho_colour_jet;
-  Real L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(pi/3.9);
+  Real m_cell_edge = 0.0, metal_cell_edge = 0.0, colour_cell_edge = 0.0, rho_jet, rho_metal_jet,
+       rho_colour_jet;
+  Real L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(pi / 3.9);
   Real EjectaMass, EjectaMetalMass, MBHJetsVelocity;
 
   if (cstar->FeedbackFlag == MBH_JETS) {
-
     /* Calculate star indicies */
 
     Real CellWidthTemp = Real(CellWidth[0][0]);
     i = (Eint)((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidthTemp);
     j = (Eint)((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidthTemp);
     k = (Eint)((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidthTemp);
-    
+
     /* Note that we need to inject feedback only for the finest grid the MBH belongs to */
 
-    if (i < ibuff || i > GridDimension[0]-ibuff-1 ||
-	j < ibuff || j > GridDimension[1]-ibuff-1 || 
-	k < ibuff || k > GridDimension[2]-ibuff-1 ||
-	cstar->ReturnCurrentGrid() == NULL ||
-	cstar->level > level) {
-//    fprintf(stdout, "grid::AddFS: MBH_JETS - MBH doesn't belong to this grid.\n"); 
+    if (i < ibuff || i > GridDimension[0] - ibuff - 1 || j < ibuff ||
+        j > GridDimension[1] - ibuff - 1 || k < ibuff || k > GridDimension[2] - ibuff - 1 ||
+        cstar->ReturnCurrentGrid() == NULL || cstar->level > level) {
+      //    fprintf(stdout, "grid::AddFS: MBH_JETS - MBH doesn't belong to this grid.\n");
       return SUCCESS;
     }
 
     /* Calculate mass that has accumulated thus far; since EjectaDensity is calculated 
        for isotropic MBH_THERMAL, we use it only to compute EjectaMass, not apply it directly. */
 
-    cstar->NotEjectedMass += EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits,3.0) / SolarMass;  
+    cstar->NotEjectedMass +=
+        EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits, 3.0) / SolarMass;
 
-//    fprintf(stdout, "d1, d2, d3, i, j, k = %" ISYM " %" ISYM " %" ISYM " / %" ISYM " %" ISYM " %" ISYM "\n", 
-//	    GridDimension[0], GridDimension[1], GridDimension[2], i,j,k);
+    //    fprintf(stdout, "d1, d2, d3, i, j, k = %" ISYM " %" ISYM " %" ISYM " / %" ISYM " %" ISYM " %" ISYM "\n",
+    //	    GridDimension[0], GridDimension[1], GridDimension[2], i,j,k);
 
     /* If NotEjectedMass is still smaller than the threshold, return */
 
     if (cstar->NotEjectedMass <= MBHFeedbackJetsThresholdMass) {
-      enzo::print(stdout, "grid::AddFS: MBH_JETS - accumulated mass ({:g} Ms) not passed threshold.\n", cstar->NotEjectedMass);       
+      enzo::print(stdout,
+                  "grid::AddFS: MBH_JETS - accumulated mass ({:g} Ms) not passed threshold.\n",
+                  cstar->NotEjectedMass);
       return SUCCESS;
     }
 
     /* If the current grid cannot contain the whole supercell, return */
 
-    if (i < ibuff+SUPERCELL || i > GridDimension[0]-ibuff-SUPERCELL-1 || 
-	j < ibuff+SUPERCELL || j > GridDimension[1]-ibuff-SUPERCELL-1 ||
-	k < ibuff+SUPERCELL || k > GridDimension[2]-ibuff-SUPERCELL-1) {
-      enzo::print(stdout, "grid::AddFS: MBH_JETS - supercell not contained; accumulated mass ({:g} Ms).\n", cstar->NotEjectedMass); 
-      
+    if (i < ibuff + SUPERCELL || i > GridDimension[0] - ibuff - SUPERCELL - 1 ||
+        j < ibuff + SUPERCELL || j > GridDimension[1] - ibuff - SUPERCELL - 1 ||
+        k < ibuff + SUPERCELL || k > GridDimension[2] - ibuff - SUPERCELL - 1) {
+      enzo::print(stdout,
+                  "grid::AddFS: MBH_JETS - supercell not contained; accumulated mass ({:g} Ms).\n",
+                  cstar->NotEjectedMass);
+
       // if the supercell issue hasn't allowed the jet injection for too long,
       // issue an warning signal and output the current hierarchy at CheckForOutput
-      if (cstar->NotEjectedMass > 2.0 * MBHFeedbackJetsThresholdMass) { 
-	enzo::print(stdout, "grid::AddFS: MBH_JETS - jets haven't been ejected for too long!\n");
-	OutputWhenJetsHaveNotEjected = TRUE;  
-      } 
-      
+      if (cstar->NotEjectedMass > 2.0 * MBHFeedbackJetsThresholdMass) {
+        enzo::print(stdout, "grid::AddFS: MBH_JETS - jets haven't been ejected for too long!\n");
+        OutputWhenJetsHaveNotEjected = TRUE;
+      }
+
       // otherwise, just proceed and do it later
       return SUCCESS;
     }
-    
+
     /* Find ejecta mass */
 
-    EjectaMass = cstar->NotEjectedMass * SolarMass / DensityUnits / pow(LengthUnits,3.0); 
+    EjectaMass = cstar->NotEjectedMass * SolarMass / DensityUnits / pow(LengthUnits, 3.0);
     EjectaMetalMass = EjectaMass * MBHFeedbackMetalYield;
-    OutputWhenJetsHaveNotEjected = FALSE; 
+    OutputWhenJetsHaveNotEjected = FALSE;
 
     /* Find the directional vector n_L of angular momentum accreted thus far */
 
     L_x = cstar->accreted_angmom[0];
     L_y = cstar->accreted_angmom[1];
-    L_z = cstar->accreted_angmom[2]; 
-    L_s = sqrt(pow(L_x,2) + pow(L_y,2) + pow(L_z,2));
-    nx_L = L_x/L_s;  //normalized directional vector
-    ny_L = L_y/L_s;
-    nz_L = L_z/L_s;
+    L_z = cstar->accreted_angmom[2];
+    L_s = sqrt(pow(L_x, 2) + pow(L_y, 2) + pow(L_z, 2));
+    nx_L = L_x / L_s;  //normalized directional vector
+    ny_L = L_y / L_s;
+    nz_L = L_z / L_s;
 
     // if MBHFeedback = 3, direct the jets always along the z-axis
     if (MBHFeedback == 3) {
@@ -551,26 +535,34 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
     // if MBHFeedback = 4 or 5, provide the jet direction with a random noise
     if (MBHFeedback == 4 || MBHFeedback == 5) {
-
       Real theta, phi, MaximumNoiseAngle;
-      if (MBHFeedback == 4) MaximumNoiseAngle = 10.0;
-      if (MBHFeedback == 5) MaximumNoiseAngle = 90.0; //launching in random direction
+      if (MBHFeedback == 4)
+        MaximumNoiseAngle = 10.0;
+      if (MBHFeedback == 5)
+        MaximumNoiseAngle = 90.0;  //launching in random direction
 
       //find angles in spherical coordinate; n_L's are already normalized
-      theta = atan(ny_L/nx_L);  
-      phi   = acos(nz_L);
-      enzo::print("before: n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g})\n", nx_L, ny_L, nz_L, theta, phi);
+      theta = atan(ny_L / nx_L);
+      phi = acos(nz_L);
+      enzo::print("before: n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g})\n", nx_L, ny_L,
+                  nz_L, theta, phi);
 
       //add random noise to theta and phi
       srand(time(NULL));
-      theta += MaximumNoiseAngle * pi / 180.0 * ((2.0*(Real)rand()/((Real)(RAND_MAX)+(Real)(1))) - 1.0);  
-      phi   += MaximumNoiseAngle * pi / 180.0 * ((2.0*(Real)rand()/((Real)(RAND_MAX)+(Real)(1))) - 1.0);
+      theta += MaximumNoiseAngle * pi / 180.0 *
+               ((2.0 * (Real)rand() / ((Real)(RAND_MAX) + (Real)(1))) - 1.0);
+      phi += MaximumNoiseAngle * pi / 180.0 *
+             ((2.0 * (Real)rand() / ((Real)(RAND_MAX) + (Real)(1))) - 1.0);
 
       //get back to Cartesian coordinate; some tricks needed to preserve the signs of nx_L and ny_L
-      nx_L = enzo::sign(nx_L) * fabs(cos(theta))*sin(phi);  
-      ny_L = enzo::sign(ny_L) * fabs(sin(theta))*sin(phi);
+      nx_L = enzo::sign(nx_L) * fabs(cos(theta)) * sin(phi);
+      ny_L = enzo::sign(ny_L) * fabs(sin(theta)) * sin(phi);
       nz_L = cos(phi);
-      enzo::print("after : n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g}) and random angle example = {:g} deg\n", nx_L, ny_L, nz_L, theta, phi, MaximumNoiseAngle * ((2.0*(Real)rand()/((Real)(RAND_MAX)+(Real)(1))) - 1.0));
+      enzo::print(
+          "after : n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g}) and random angle example "
+          "= {:g} deg\n",
+          nx_L, ny_L, nz_L, theta, phi,
+          MaximumNoiseAngle * ((2.0 * (Real)rand() / ((Real)(RAND_MAX) + (Real)(1))) - 1.0));
     }
 
     /* Loop over the supercell around the MBH particle (5 * 5 * 5 = 125 cells, 
@@ -578,58 +570,54 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
     for (kk = -SUPERCELL; kk <= SUPERCELL; kk++) {
       for (jj = -SUPERCELL; jj <= SUPERCELL; jj++) {
-	for (ii = -SUPERCELL; ii <= SUPERCELL; ii++) {
+        for (ii = -SUPERCELL; ii <= SUPERCELL; ii++) {
+          if (enzo::abs(ii) == SUPERCELL || enzo::abs(jj) == SUPERCELL ||
+              enzo::abs(kk) == SUPERCELL) {  //if on edges
 
-	  if (enzo::abs(ii) == SUPERCELL || enzo::abs(jj) == SUPERCELL || enzo::abs(kk) == SUPERCELL) {  //if on edges
+            r_s = sqrt(pow(ii, 2) + pow(jj, 2) + pow(kk, 2));
 
-	    r_s = sqrt(pow(ii,2) + pow(jj,2) + pow(kk,2));	    
-	    
-	    if (fabs((ii*nx_L + jj*ny_L + kk*nz_L)/r_s) > costheta) { 
+            if (fabs((ii * nx_L + jj * ny_L + kk * nz_L) / r_s) > costheta) {
+              ind_cell_edge[n_cell_edge] =
+                  i + ii + (j + jj + (k + kk) * GridDimension[1]) * GridDimension[0];
+              nx_cell_edge[n_cell_edge] = ii / r_s;  //directional vector
+              ny_cell_edge[n_cell_edge] = jj / r_s;
+              nz_cell_edge[n_cell_edge] = kk / r_s;
+              m_cell_edge +=
+                  BaryonField[DensNum][ind_cell_edge[n_cell_edge]] * pow(CellWidth[0][0], 3);
+              if (MetallicityField == TRUE)
+                metal_cell_edge +=
+                    BaryonField[MetalNum][ind_cell_edge[n_cell_edge]] * pow(CellWidth[0][0], 3);
+              if (MBHColourNum > 0)
+                colour_cell_edge +=
+                    BaryonField[MBHColourNum][ind_cell_edge[n_cell_edge]] * pow(CellWidth[0][0], 3);
+              n_cell_edge++;
+            }
+          }
 
-	      ind_cell_edge[n_cell_edge] = i+ii+(j+jj+(k+kk)*GridDimension[1])*GridDimension[0];
-	      nx_cell_edge[n_cell_edge]  = ii / r_s;  //directional vector
-	      ny_cell_edge[n_cell_edge]  = jj / r_s;
-	      nz_cell_edge[n_cell_edge]  = kk / r_s;
-	      m_cell_edge += BaryonField[DensNum][ind_cell_edge[n_cell_edge]] * 
-		pow(CellWidth[0][0], 3);
-	      if (MetallicityField == TRUE) 
-		metal_cell_edge += BaryonField[MetalNum][ind_cell_edge[n_cell_edge]] * 
-		  pow(CellWidth[0][0], 3);
-	      if (MBHColourNum > 0) 
-		colour_cell_edge += BaryonField[MBHColourNum][ind_cell_edge[n_cell_edge]] * 
-		  pow(CellWidth[0][0], 3);
-	      n_cell_edge++;
-	    } 
-
-	  }  
-
-	}  // END ii-direction
+        }  // END ii-direction
       }  // END jj-direction
     }  // END kk-direction
 
-//    printf("EjectaM in SolarMass = %g, EjectaM = %g, EjectaMetalM = %g, m_cell_edge = %g, n_cell_edge = %" ISYM "\n",
-//	   cstar->NotEjectedMass, EjectaMass, EjectaMetalMass, m_cell_edge, n_cell_edge); 
+    //    printf("EjectaM in SolarMass = %g, EjectaM = %g, EjectaMetalM = %g, m_cell_edge = %g, n_cell_edge = %" ISYM "\n",
+    //	   cstar->NotEjectedMass, EjectaMass, EjectaMetalMass, m_cell_edge, n_cell_edge);
 
     /* Calculate the jet density */
 
-    rho_jet = (m_cell_edge + EjectaMass) / 
-      (n_cell_edge * pow(CellWidth[0][0], 3));
+    rho_jet = (m_cell_edge + EjectaMass) / (n_cell_edge * pow(CellWidth[0][0], 3));
 
     if (MetallicityField == TRUE) {
-      rho_metal_jet = (metal_cell_edge + EjectaMetalMass) / 
-	(n_cell_edge * pow(CellWidth[0][0], 3));
+      rho_metal_jet = (metal_cell_edge + EjectaMetalMass) / (n_cell_edge * pow(CellWidth[0][0], 3));
     } else
       ;
 
     if (MBHColourNum > 0) {
-      rho_colour_jet = (colour_cell_edge + EjectaMass) / 
-	(n_cell_edge * pow(CellWidth[0][0], 3));
+      rho_colour_jet = (colour_cell_edge + EjectaMass) / (n_cell_edge * pow(CellWidth[0][0], 3));
     } else
       ;
-      
-//    printf("rho_jet_prev = %g\n", m_cell_edge / (n_cell_edge * pow(CellWidth[0][0], 3)));
-//    printf("rho_jet =%g, rho_metal_jet = %g, rho_colour_jet = %g, metallicity_edge = %g\n", 
-//	   rho_jet, rho_metal_jet, rho_colour_jet, metallicity_edge); 
+
+    //    printf("rho_jet_prev = %g\n", m_cell_edge / (n_cell_edge * pow(CellWidth[0][0], 3)));
+    //    printf("rho_jet =%g, rho_metal_jet = %g, rho_colour_jet = %g, metallicity_edge = %g\n",
+    //	   rho_jet, rho_metal_jet, rho_colour_jet, metallicity_edge);
 
     /* Calculate MBHJetsVelocity using energy conservation below:
 
@@ -639,89 +627,88 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
        Note that EjectaThermalEnergy is never used; MBHFeedbackEnergyCoupling 
        should now be calculated considering gravitational redshift (Kim et al. 2010) */
 
-    MBHJetsVelocity = clight * sqrt( 2 * MBHFeedbackEnergyCoupling * MBHFeedbackRadiativeEfficiency 
-				      / MBHFeedbackMassEjectionFraction ) / VelocityUnits;
+    MBHJetsVelocity = clight *
+                      sqrt(2 * MBHFeedbackEnergyCoupling * MBHFeedbackRadiativeEfficiency /
+                           MBHFeedbackMassEjectionFraction) /
+                      VelocityUnits;
 
-    if (MBHJetsVelocity * VelocityUnits > 0.99*clight) {
-      ENZO_VFAIL("grid::AddFS: MBHJetsVelocity is ultra-relativistic! ({:g}/ {:g}/ {:g}/ {:g} c)\n", MBHFeedbackEnergyCoupling, MBHFeedbackRadiativeEfficiency, MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
+    if (MBHJetsVelocity * VelocityUnits > 0.99 * clight) {
+      ENZO_VFAIL("grid::AddFS: MBHJetsVelocity is ultra-relativistic! ({:g}/ {:g}/ {:g}/ {:g} c)\n",
+                 MBHFeedbackEnergyCoupling, MBHFeedbackRadiativeEfficiency,
+                 MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
     }
 
     /* Finally, add the jet feedback at the edges (outer part of the supercell) */
 
     for (ic = 0; ic < n_cell_edge; ic++) {
-
       index = ind_cell_edge[ic];
 
       /* Update velocities and TE; note that we now have kinetic (jet) energy added, so 
 	 for DualEnergyFormalism = 0 you don't have to update any energy field */
 
-      sign = enzo::sign(nx_cell_edge[ic]*nx_L + ny_cell_edge[ic]*ny_L + nz_cell_edge[ic]*nz_L);
+      sign =
+          enzo::sign(nx_cell_edge[ic] * nx_L + ny_cell_edge[ic] * ny_L + nz_cell_edge[ic] * nz_L);
 
-      if (GENum >= 0 && DualEnergyFormalism) 
-	for (dim = 0; dim < GridRank; dim++)
-	  BaryonField[TENum][index] -= 
-	    0.5 * BaryonField[Vel1Num+dim][index] * 
-	    BaryonField[Vel1Num+dim][index];
+      if (GENum >= 0 && DualEnergyFormalism)
+        for (dim = 0; dim < GridRank; dim++)
+          BaryonField[TENum][index] -=
+              0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
 
       /* Calculate grid velocity: the actual veloctiy injected in supercell edges.
 	 This is different from MBHJetsVelocity because it is the mass-weighted average 
-	 between MBHJetsVelocity and the original veloctiy in grid */  
-      
-      BaryonField[Vel1Num][index] = (BaryonField[DensNum][index] * BaryonField[Vel1Num][index] +
-				     EjectaMass / (n_cell_edge*pow(CellWidth[0][0], 3)) *
-				     sign * nx_L * MBHJetsVelocity) / 
-	                            (BaryonField[DensNum][index] + 
-				     EjectaMass / (n_cell_edge*pow(CellWidth[0][0], 3)));
-      BaryonField[Vel2Num][index] = (BaryonField[DensNum][index] * BaryonField[Vel2Num][index] +
-				     EjectaMass / (n_cell_edge*pow(CellWidth[0][0], 3)) *
-				     sign * ny_L * MBHJetsVelocity) / 
-	                            (BaryonField[DensNum][index] + 
-				     EjectaMass / (n_cell_edge*pow(CellWidth[0][0], 3)));
-      BaryonField[Vel3Num][index] = (BaryonField[DensNum][index] * BaryonField[Vel3Num][index] +
-				     EjectaMass / (n_cell_edge*pow(CellWidth[0][0], 3)) *
-				     sign * nz_L * MBHJetsVelocity) / 
-	                            (BaryonField[DensNum][index] + 
-				     EjectaMass / (n_cell_edge*pow(CellWidth[0][0], 3)));
-      
-      if (GENum >= 0 && DualEnergyFormalism) 
-	for (dim = 0; dim < GridRank; dim++)
-	  BaryonField[TENum][index] += 
-	    0.5 * BaryonField[Vel1Num+dim][index] * 
-	    BaryonField[Vel1Num+dim][index];
+	 between MBHJetsVelocity and the original veloctiy in grid */
+
+      BaryonField[Vel1Num][index] =
+          (BaryonField[DensNum][index] * BaryonField[Vel1Num][index] +
+           EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)) * sign * nx_L * MBHJetsVelocity) /
+          (BaryonField[DensNum][index] + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
+      BaryonField[Vel2Num][index] =
+          (BaryonField[DensNum][index] * BaryonField[Vel2Num][index] +
+           EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)) * sign * ny_L * MBHJetsVelocity) /
+          (BaryonField[DensNum][index] + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
+      BaryonField[Vel3Num][index] =
+          (BaryonField[DensNum][index] * BaryonField[Vel3Num][index] +
+           EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)) * sign * nz_L * MBHJetsVelocity) /
+          (BaryonField[DensNum][index] + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
+
+      if (GENum >= 0 && DualEnergyFormalism)
+        for (dim = 0; dim < GridRank; dim++)
+          BaryonField[TENum][index] +=
+              0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
 
       /* Update density, species and colour fields */
 
       OldDensity = BaryonField[DensNum][index];
       BaryonField[DensNum][index] = rho_jet;
       increase = rho_jet / OldDensity;
-//      printf("grid::AFS: increase = %lf\n", increase); 
-      
+      //      printf("grid::AFS: increase = %lf\n", increase);
+
       if (MultiSpecies) {
-	BaryonField[DeNum][index] *= increase;
-	BaryonField[HINum][index] *= increase;
-	BaryonField[HIINum][index] *= increase;
-	BaryonField[HeINum][index] *= increase;
-	BaryonField[HeIINum][index] *= increase;
-	BaryonField[HeIIINum][index] *= increase;
+        BaryonField[DeNum][index] *= increase;
+        BaryonField[HINum][index] *= increase;
+        BaryonField[HIINum][index] *= increase;
+        BaryonField[HeINum][index] *= increase;
+        BaryonField[HeIINum][index] *= increase;
+        BaryonField[HeIIINum][index] *= increase;
       }
       if (MultiSpecies > 1) {
-	BaryonField[HMNum][index] *= increase;
-	BaryonField[H2INum][index] *= increase;
-	BaryonField[H2IINum][index] *= increase;
+        BaryonField[HMNum][index] *= increase;
+        BaryonField[H2INum][index] *= increase;
+        BaryonField[H2IINum][index] *= increase;
       }
       if (MultiSpecies > 2) {
-	BaryonField[DINum][index] *= increase;
-	BaryonField[DIINum][index] *= increase;
-	BaryonField[HIINum][index] *= increase;
-	BaryonField[HDINum][index] *= increase;
+        BaryonField[DINum][index] *= increase;
+        BaryonField[DIINum][index] *= increase;
+        BaryonField[HIINum][index] *= increase;
+        BaryonField[HDINum][index] *= increase;
       }
-      
+
       if (MetallicityField == TRUE)
-	BaryonField[MetalNum][index] = rho_metal_jet;
+        BaryonField[MetalNum][index] = rho_metal_jet;
 
       if (MBHColourNum > 0)
-	BaryonField[MBHColourNum][index] = rho_colour_jet;
-      
+        BaryonField[MBHColourNum][index] = rho_colour_jet;
+
       CellsModified++;
 
     }  // END ic in n_cell_edge
@@ -729,16 +716,20 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     /* Remove ejected mass from star; now that we injected the NotEjectedMass, set it to zero */
 
     double old_mass = cstar->Mass;
-    cstar->Mass -= cstar->NotEjectedMass; 
+    cstar->Mass -= cstar->NotEjectedMass;
     cstar->NotEjectedMass = 0.0;
 
-    cstar->vel[0] *= old_mass / cstar->Mass; 
+    cstar->vel[0] *= old_mass / cstar->Mass;
     cstar->vel[1] *= old_mass / cstar->Mass;
-    cstar->vel[2] *= old_mass / cstar->Mass; 
-//    fprintf(stdout, "grid::AFS:  Mass = %lf -> %lf, vel[1] = %f -> %f\n", 
-//	    old_mass, cstar->Mass, old_vel1, cstar->vel[1]);  
+    cstar->vel[2] *= old_mass / cstar->Mass;
+    //    fprintf(stdout, "grid::AFS:  Mass = %lf -> %lf, vel[1] = %f -> %f\n",
+    //	    old_mass, cstar->Mass, old_vel1, cstar->vel[1]);
 
-    enzo::print(stdout, "grid::AddFS: jets injected (EjectaM = {:g} Ms, JetsVelocity = {:g}, grid v = {:g}, rho_jet = {:g}) along n_L = ({:g}, {:g}, {:g})\n", EjectaMass * DensityUnits * pow(LengthUnits,3.0) / SolarMass, MBHJetsVelocity, BaryonField[Vel3Num][n_cell_edge-1], rho_jet, nx_L, ny_L, nz_L); 
+    enzo::print(stdout,
+                "grid::AddFS: jets injected (EjectaM = {:g} Ms, JetsVelocity = {:g}, grid v = "
+                "{:g}, rho_jet = {:g}) along n_L = ({:g}, {:g}, {:g})\n",
+                EjectaMass * DensityUnits * pow(LengthUnits, 3.0) / SolarMass, MBHJetsVelocity,
+                BaryonField[Vel3Num][n_cell_edge - 1], rho_jet, nx_L, ny_L, nz_L);
 
   }  // END MBH_JETS
 
@@ -747,69 +738,63 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   ************************************************************************/
 
   if (cstar->FeedbackFlag == STROEMGREN) {
-    
-    maxVelocity = 1e5*WhalenMaxVelocity / VelocityUnits;
-    coef = maxVelocity / ( 0.8*0.8 + 2*0.8 );
+    maxVelocity = 1e5 * WhalenMaxVelocity / VelocityUnits;
+    coef = maxVelocity / (0.8 * 0.8 + 2 * 0.8);
     index = 0;
 
     for (k = 0; k < GridDimension[2]; k++) {
-
-      delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
+      delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
       sz = enzo::sign(delz);
       delz = fabs(delz);
-      delz = enzo::min(delz, DomainWidth[2]-delz);
+      delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
+        dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
+        sy = enzo::sign(dely);
+        dely = fabs(dely);
+        dely = enzo::min(dely, DomainWidth[1] - dely);
 
-	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = enzo::sign(dely);
-	dely = fabs(dely);
-	dely = enzo::min(dely, DomainWidth[1]-dely);
+        for (i = 0; i < GridDimension[0]; i++, index++) {
+          delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0];
+          sx = enzo::sign(delx);
+          delx = fabs(delx);
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
-	for (i = 0; i < GridDimension[0]; i++, index++) {
+          radius2 = delx * delx + dely * dely + delz * delz;
+          if (radius2 <= 1.2 * 1.2 * radius * radius) {
+            Real r1 = sqrt(radius2) / radius;
+            Real ramp = enzo::min(enzo::max(1.0 - (r1 - 0.8) / 0.4, 0.01), 1.0);
 
-	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = enzo::sign(delx);
-	  delx = fabs(delx);
-	  delx = enzo::min(delx, DomainWidth[0]-delx);
+            BaryonField[DensNum][index] = EjectaDensity * ramp;
 
-	  radius2 = delx*delx + dely*dely + delz*delz;
-	  if (radius2 <= 1.2*1.2*radius*radius) {
+            // Estimate of velocity profile
+            speed = coef * (r1 * r1 + 2 * r1) * ramp;
+            Radius = sqrt(radius2);
 
-	    Real r1 = sqrt(radius2) / radius;
-	    Real ramp = enzo::min(enzo::max(1.0 - (r1 - 0.8)/0.4, 0.01), 1.0);
-	    
-	    BaryonField[DensNum][index] = EjectaDensity * ramp;
-	  
-	    // Estimate of velocity profile
-	    speed = coef * (r1*r1 + 2*r1) * ramp;
-	    Radius = sqrt(radius2);
-	    
-	    if (Radius > TOLERANCE) {
-	      BaryonField[Vel1Num][index] = sx*speed*delx/Radius + cstar->vel[0];
-	      BaryonField[Vel2Num][index] = sy*speed*dely/Radius + cstar->vel[1];
-	      BaryonField[Vel3Num][index] = sz*speed*delz/Radius + cstar->vel[2];
-	    } else {
-	      BaryonField[Vel1Num][index] = cstar->vel[0];
-	      BaryonField[Vel2Num][index] = cstar->vel[1];
-	      BaryonField[Vel3Num][index] = cstar->vel[2];
-	    }
+            if (Radius > TOLERANCE) {
+              BaryonField[Vel1Num][index] = sx * speed * delx / Radius + cstar->vel[0];
+              BaryonField[Vel2Num][index] = sy * speed * dely / Radius + cstar->vel[1];
+              BaryonField[Vel3Num][index] = sz * speed * delz / Radius + cstar->vel[2];
+            } else {
+              BaryonField[Vel1Num][index] = cstar->vel[0];
+              BaryonField[Vel2Num][index] = cstar->vel[1];
+              BaryonField[Vel3Num][index] = cstar->vel[2];
+            }
 
-	    BaryonField[TENum][index] = EjectaThermalEnergy*ramp;
-	    if (GENum >= 0 && DualEnergyFormalism)
-	      BaryonField[GENum][index] = EjectaThermalEnergy*ramp;
-	    
-	    if (HydroMethod != Zeus_Hydro)
-	      for (dim = 0; dim < GridRank; dim++)
-		BaryonField[TENum][index] += 
-		  0.5 * BaryonField[Vel1Num+dim][index] *
-		  BaryonField[Vel1Num+dim][index];
-	    
-	    CellsModified++;
+            BaryonField[TENum][index] = EjectaThermalEnergy * ramp;
+            if (GENum >= 0 && DualEnergyFormalism)
+              BaryonField[GENum][index] = EjectaThermalEnergy * ramp;
 
-	  }  // END if inside radius
+            if (HydroMethod != Zeus_Hydro)
+              for (dim = 0; dim < GridRank; dim++)
+                BaryonField[TENum][index] +=
+                    0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
 
-	}  // END i-direction
+            CellsModified++;
+
+          }  // END if inside radius
+
+        }  // END i-direction
       }  // END j-direction
     }  // END k-direction
   }  // END Pop III sphere
@@ -824,7 +809,6 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   ionizedFraction = 0.999;  // Assume an initial HII region
 
   if (cstar->FeedbackFlag == FORMATION) {
-
     index = 0;
     //if (cstar->type == PopII)
     //MinimumTemperature = (MultiSpecies > 1) ? 1e3 : 1e4;
@@ -833,87 +817,84 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
        of the photo-ionization and photo-heating terms and also absorb
        the unit conversions and (1/4pi) into the cross-section. */
 
-    sigma_HI *= (double) TimeUnits / ((double)LengthUnits * (double)LengthUnits) 
-      / (4.0 * pi);
+    sigma_HI *= (double)TimeUnits / ((double)LengthUnits * (double)LengthUnits) / (4.0 * pi);
 
     /* Get photo-ionization fields */
 
     Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
     Eint gammaNum;
-    IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, 
-				    kdissH2INum, kphHMNum, kdissH2IINum);
-    
-    for (k = 0; k < GridDimension[2]; k++) {
+    IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                    kphHMNum, kdissH2IINum);
 
-      delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
+    for (k = 0; k < GridDimension[2]; k++) {
+      delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
       sz = enzo::sign(delz);
       delz = fabs(delz);
-      delz = enzo::min(delz, DomainWidth[2]-delz);
+      delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
+        dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
+        sy = enzo::sign(dely);
+        dely = fabs(dely);
+        dely = enzo::min(dely, DomainWidth[1] - dely);
 
-	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = enzo::sign(dely);
-	dely = fabs(dely);
-	dely = enzo::min(dely, DomainWidth[1]-dely);
+        for (i = 0; i < GridDimension[0]; i++, index++) {
+          delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0];
+          sx = enzo::sign(delx);
+          delx = fabs(delx);
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
-	for (i = 0; i < GridDimension[0]; i++, index++) {
+          radius2 = delx * delx + dely * dely + delz * delz;
+          if (radius2 <= radius * radius) {
+            radius2 =
+                enzo::max(radius2, 0.0625 * CellWidth[0][i] * CellWidth[0][i]);  // (0.25*dx)^2
 
-	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = enzo::sign(delx);
-	  delx = fabs(delx);
-	  delx = enzo::min(delx, DomainWidth[0]-delx);
+            if (MetallicityField == TRUE)
+              metallicity = BaryonField[MetalNum][index] / BaryonField[DensNum][index];
+            else
+              metallicity = 0;
 
-	  radius2 = delx*delx + dely*dely + delz*delz;
-	  if (radius2 <= radius*radius) {
+            fhz = fh * (1 - metallicity);
+            fhez = (1 - fh) * (1 - metallicity);
 
-	    radius2 = enzo::max(radius2, 0.0625*CellWidth[0][i]*CellWidth[0][i]); // (0.25*dx)^2
+            // Save ratio to adjust metal densities accordingly to keep the
+            // metallicities unchanged
+            rho_change = EjectaDensity / BaryonField[DensNum][index];
+            BaryonField[DensNum][index] = EjectaDensity;
 
-	    if (MetallicityField == TRUE)
-	      metallicity = BaryonField[MetalNum][index] / BaryonField[DensNum][index];
-	    else
-	      metallicity = 0;
+            if (MultiSpecies) {
+              BaryonField[DeNum][index] = BaryonField[DensNum][index] * ionizedFraction;
+              BaryonField[HINum][index] = BaryonField[DensNum][index] * (1 - ionizedFraction) * fhz;
+              BaryonField[HIINum][index] = BaryonField[DensNum][index] * ionizedFraction * fhz;
+              BaryonField[HeINum][index] =
+                  BaryonField[DensNum][index] * (1 - ionizedFraction) * fhez;
+              BaryonField[HeIINum][index] = BaryonField[DensNum][index] * (ionizedFraction)*fhez;
+              BaryonField[HeIIINum][index] = 1e-10 * BaryonField[DensNum][index];
+            }
+            if (MultiSpecies > 1) {
+              BaryonField[HMNum][index] = tiny_number;
+              BaryonField[H2INum][index] = tiny_number;
+              BaryonField[H2IINum][index] = tiny_number;
+            }
+            if (MultiSpecies > 2) {
+              BaryonField[DINum][index] = BaryonField[DensNum][index] * fh *
+                                          CoolData.DeuteriumToHydrogenRatio * (1 - ionizedFraction);
+              BaryonField[DIINum][index] = BaryonField[DensNum][index] * fh *
+                                           CoolData.DeuteriumToHydrogenRatio * ionizedFraction;
+              BaryonField[HDINum][index] = tiny_number * BaryonField[DensNum][index];
+            }
 
-	    fhz = fh * (1-metallicity);
-	    fhez = (1-fh) * (1-metallicity);
+            for (nc = 0; nc < ncolor; nc++) {
+              if (MetalNumArray[nc] > 0) {
+                BaryonField[MetalNumArray[nc]][index] *= rho_change;
+              }
+            }
 
-		// Save ratio to adjust metal densities accordingly to keep the 
-		// metallicities unchanged
-		rho_change = EjectaDensity / BaryonField[DensNum][index];
-	    BaryonField[DensNum][index] = EjectaDensity;
+            CellsModified++;
 
-	    if (MultiSpecies) {
-	      BaryonField[DeNum][index] = BaryonField[DensNum][index] * ionizedFraction;
-	      BaryonField[HINum][index] = BaryonField[DensNum][index] * (1-ionizedFraction) * fhz;
-	      BaryonField[HIINum][index] = BaryonField[DensNum][index] * ionizedFraction * fhz;
-	      BaryonField[HeINum][index] = BaryonField[DensNum][index] * (1-ionizedFraction) * fhez;
-	      BaryonField[HeIINum][index] = BaryonField[DensNum][index] * (ionizedFraction) * fhez;
-	      BaryonField[HeIIINum][index] = 1e-10 * BaryonField[DensNum][index];
-	    }
-	    if (MultiSpecies > 1) {
-	      BaryonField[HMNum][index] = tiny_number;
-	      BaryonField[H2INum][index] = tiny_number;
-	      BaryonField[H2IINum][index] = tiny_number;
-	    }
-	    if (MultiSpecies > 2) {
-	      BaryonField[DINum][index] = BaryonField[DensNum][index] * fh *
-		CoolData.DeuteriumToHydrogenRatio * (1-ionizedFraction);
-	      BaryonField[DIINum][index] = BaryonField[DensNum][index] * fh *
-		CoolData.DeuteriumToHydrogenRatio * ionizedFraction;
-	      BaryonField[HDINum][index] = tiny_number * BaryonField[DensNum][index];
-	    }
+          }  // END if inside radius
 
-		for (nc = 0; nc < ncolor; nc++) {
-			if (MetalNumArray[nc] > 0) {
-				BaryonField[MetalNumArray[nc]][index] *= rho_change;
-			}
-		}
-	    
-	    CellsModified++;
-
-	  }  // END if inside radius
-
-	}  // END i-direction
+        }  // END i-direction
       }  // END j-direction
     }  // END k-direction
   }  // END star birth
@@ -925,43 +906,39 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   if (cstar->FeedbackFlag == COLOR_FIELD) {
     Eint CellsModified2 = 0;
 
-    Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields); 
-    if (ColorField < 0) ENZO_FAIL("Couldn't Find Color Field!");
+    Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
+    if (ColorField < 0)
+      ENZO_FAIL("Couldn't Find Color Field!");
     index = 0;
 
     for (k = 0; k < GridDimension[2]; k++) {
-
-      delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
+      delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
       sz = enzo::sign(delz);
       delz = fabs(delz);
-      delz = enzo::min(delz, DomainWidth[2]-delz);
+      delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
+        dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
+        sy = enzo::sign(dely);
+        dely = fabs(dely);
+        dely = enzo::min(dely, DomainWidth[1] - dely);
 
-	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = enzo::sign(dely);
-	dely = fabs(dely);
-	dely = enzo::min(dely, DomainWidth[1]-dely);
+        for (i = 0; i < GridDimension[0]; i++, index++) {
+          delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0];
+          sx = enzo::sign(delx);
+          delx = fabs(delx);
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
-	for (i = 0; i < GridDimension[0]; i++, index++) {
+          radius2 = delx * delx + dely * dely + delz * delz;
+          if (radius2 <= radius * radius) {
+            BaryonField[ColorField][index] = BaryonField[DensNum][index];
 
-	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = enzo::sign(delx);
-	  delx = fabs(delx);
-	  delx = enzo::min(delx, DomainWidth[0]-delx);
+            CellsModified++;
+            CellsModified2++;
 
-	  radius2 = delx*delx + dely*dely + delz*delz;
-	  if (radius2 <= radius*radius) {
+          }  // END if inside radius
 
-	    BaryonField[ColorField][index] =
-            BaryonField[DensNum][index];
-
-	    CellsModified++;
-	    CellsModified2++;
-
-	  }  // END if inside radius
-
-	}  // END i-direction
+        }  // END i-direction
       }  // END j-direction
     }  // END k-direction
     enzo::print(stderr, "CellsModified: {}\n", CellsModified2);
@@ -971,8 +948,5 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
   //cstar->FeedbackFlag = NO_FEEDBACK;
 
-
   return SUCCESS;
-
 }
- 

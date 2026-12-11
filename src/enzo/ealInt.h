@@ -1,14 +1,13 @@
 #ifndef EAL_INT_H
 #define EAL_INT_H
 
-class ealInt{
-
+class ealInt {
  public:
-  ealInt(Eint size=1);
+  ealInt(Eint size = 1);
 
   ~ealInt();
 
-  ealInt( const ealInt & );
+  ealInt(const ealInt &);
 
   void Zero();
   Eint Sum();
@@ -22,10 +21,10 @@ class ealInt{
   Eint GlobalMax();
 
   void Bcast(Eint FromProcessor);
-  void Print(const char *fmt=NULL, FILE *stream=NULL);
-  void PrintWithIndex(const char *fmt=NULL, FILE *stream=NULL);
+  void Print(const char *fmt = NULL, FILE *stream = NULL);
+  void PrintWithIndex(const char *fmt = NULL, FILE *stream = NULL);
   Eint *Array;
- 
+
   Eint &operator[](Eint);
   Eint operator[](Eint) const;
 
@@ -45,7 +44,6 @@ class ealInt{
   const ealInt &operator/=(const ealInt &);
   const ealInt &operator/=(const Eint &);
 
-
   /******** Mathematical ********/
   const ealInt operator+(const ealInt &);
   const ealInt operator+(const Eint &);
@@ -59,10 +57,10 @@ class ealInt{
   const ealInt operator/(const ealInt &);
   const ealInt operator/(const Eint &);
 
-  inline Eint ReturnSize(){ return Size; };
+  inline Eint ReturnSize() { return Size; };
 
  private:
   Eint Size;
 };
 
-#endif 
+#endif

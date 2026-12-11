@@ -1,14 +1,14 @@
 /*
    This is just a C wrapper for drand48() called from Fortran code.
 */
- 
+
 #include <stdio.h>
 #include <stdlib.h>
- 
+
 #include "macros_and_parameters.h"
 
 extern "C" FLOAT FORTRAN_NAME(ran1)(Eint *idim);
- 
+
 /*
   amd    trailing underscore_            nec    trailing underscore_
   dec    trailing underscore_            sgi    trailing underscore_
@@ -20,21 +20,21 @@ extern "C" FLOAT FORTRAN_NAME(ran1)(Eint *idim);
  
   Cray uses UPPERCASE names.
 */
- 
-#if defined(IRIS4) || defined(SUN)   || defined(COMPAQ) || \
-    defined(IA64) || defined(LINUX) || defined(NEC) || defined(CRAYX1) || defined(XT3)
+
+#if defined(IRIS4) || defined(SUN) || defined(COMPAQ) || defined(IA64) || defined(LINUX) || \
+    defined(NEC) || defined(CRAYX1) || defined(XT3)
 extern "C" FLOAT enzo_ranf_(Eint *irangen)
 #endif
- 
+
 #if defined(SP2) || defined(HP)
-extern "C" FLOAT enzo_ranf(Eint *irangen)
+    extern "C" FLOAT enzo_ranf(Eint *irangen)
 #endif
- 
+
 {
   Eint Zero = 0;
 
   if (*irangen == 0)
-    return ((FLOAT) drand48());
+    return ((FLOAT)drand48());
 
   if (*irangen == 1)
     return FORTRAN_NAME(ran1)(&Zero);

@@ -23,94 +23,103 @@
 
 Real PreviousEnergy;
 
-Eint grid::MHD_Diagnose(const char * label, Real * &DivB)
-{
-
-  if( MyProcessorNumber != ProcessorNumber )
+Eint grid::MHD_Diagnose(const char *label, Real *&DivB) {
+  if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   // if Crash is true, MHD_Diagnose returns FAIL, and halts the function
   // of enzo on large divergences. If false, it only prints the warning.
   Eint Crash = FALSE;
 
-  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   Real AbsDivB = 0;
   Real TotalDivB = 0;
   Real divergence;
   Real MaxDivB = -1;
   Real dx = 1, dy = 1, dz = 1;
 
-  if( 0 == 0 ){
+  if (0 == 0) {
     dx = CellWidth[0][0];
-    if ( GridRank > 1 )
+    if (GridRank > 1)
       dy = CellWidth[1][0];
-    if ( GridRank > 2 )
+    if (GridRank > 2)
       dz = CellWidth[2][0];
   }
 
-  Eint i,j,k, index;
+  Eint i, j, k, index;
 
-  Eint max[3]={-1,-1,-1}, min[3] = {GridDimension[0],GridDimension[1],GridDimension[2]};
+  Eint max[3] = {-1, -1, -1}, min[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
   Real MaxTolerance = 1e-8;
 
-  if( DivB == NULL) {
+  if (DivB == NULL) {
     DivB = new Real[size];
-    for(i=0;i<size;i++) DivB[i] = 0.0;
-    
+    for (i = 0; i < size; i++)
+      DivB[i] = 0.0;
   }
 
-
-  for(i=0;i<3;i++)
-    if( MagneticField[i]==NULL ){
+  for (i = 0; i < 3; i++)
+    if (MagneticField[i] == NULL) {
       enzo::print(stderr, "MHD_Diag called with null MagField\n");
       return SUCCESS;
     }
 
-  for(k=GridStartIndex[2];k<=GridEndIndex[2]; k++)
-    for(j=GridStartIndex[1];j<=GridEndIndex[1];j++)
-      for(i=GridStartIndex[0];i<=GridEndIndex[0];i++){
-    
-    index = i + GridDimension[0]*(j + GridDimension[1]*k);
+  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
+      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+        index = i + GridDimension[0] * (j + GridDimension[1] * k);
 
-    divergence = 
-      (MagneticField[0][indexb1(i+1,j,k)] -MagneticField[0][indexb1(i,j,k)])/ (dx)+
-      ( (GridRank < 2 ) ? 0 : 
-        (MagneticField[1][indexb2(i,j+1,k)] -MagneticField[1][indexb2(i,j,k)])/ (dy )) +
-      ( (GridRank < 3 ) ? 0 : 
-        (MagneticField[2][indexb3(i,j,k+1)] -MagneticField[2][indexb3(i,j,k)])/ (dz )); 
-    
-    if( fabs(divergence) > MaxDivB ) MaxDivB = fabs(divergence);
+        divergence =
+            (MagneticField[0][indexb1(i + 1, j, k)] - MagneticField[0][indexb1(i, j, k)]) / (dx) +
+            ((GridRank < 2)
+                 ? 0
+                 : (MagneticField[1][indexb2(i, j + 1, k)] - MagneticField[1][indexb2(i, j, k)]) /
+                       (dy)) +
+            ((GridRank < 3)
+                 ? 0
+                 : (MagneticField[2][indexb3(i, j, k + 1)] - MagneticField[2][indexb3(i, j, k)]) /
+                       (dz));
 
-    if( divergence != divergence ) {
-      enzo::print(stderr, "Nan in divergence.  That's too bad...\n");
-      if( Crash == TRUE )
-        return FAIL;
-    }
-    DivB[index] = divergence;
-    
-    AbsDivB += fabs(divergence);
-    TotalDivB += divergence;
+        if (fabs(divergence) > MaxDivB)
+          MaxDivB = fabs(divergence);
 
-    // Keep track of the structure of the divergence, and one level of its geometry (only outer bounds).
+        if (divergence != divergence) {
+          enzo::print(stderr, "Nan in divergence.  That's too bad...\n");
+          if (Crash == TRUE)
+            return FAIL;
+        }
+        DivB[index] = divergence;
 
-    if( fabs(divergence) > MaxTolerance ) {
-      if( i > max[0] ) max[0] = i;
-      if( i < min[0] ) min[0] = i;
-      if( j > max[1] ) max[1] = j;
-      if( j < min[1] ) min[1] = j;
-      if( k > max[2] ) max[2] = k;
-      if( k < min[2] ) min[2] = k;
-      if ( debug1 && debug2 && debug ){
-        enzo::print(stderr, "++++ DivB larger than tollerable.  Some stats: ++++\n");
-        enzo::print(stderr, " ++++ L1 norm             L0 norm           L1/GridSize        Max    {}\n", label);
-        enzo::print(stderr, " ++++ {:13.12e} {:13.12e} {:13.12e} {:13.12e}\n", AbsDivB, TotalDivB, AbsDivB/size, MaxDivB);
+        AbsDivB += fabs(divergence);
+        TotalDivB += divergence;
+
+        // Keep track of the structure of the divergence, and one level of its geometry (only outer bounds).
+
+        if (fabs(divergence) > MaxTolerance) {
+          if (i > max[0])
+            max[0] = i;
+          if (i < min[0])
+            min[0] = i;
+          if (j > max[1])
+            max[1] = j;
+          if (j < min[1])
+            min[1] = j;
+          if (k > max[2])
+            max[2] = k;
+          if (k < min[2])
+            min[2] = k;
+          if (debug1 && debug2 && debug) {
+            enzo::print(stderr, "++++ DivB larger than tollerable.  Some stats: ++++\n");
+            enzo::print(
+                stderr,
+                " ++++ L1 norm             L0 norm           L1/GridSize        Max    {}\n",
+                label);
+            enzo::print(stderr, " ++++ {:13.12e} {:13.12e} {:13.12e} {:13.12e}\n", AbsDivB,
+                        TotalDivB, AbsDivB / size, MaxDivB);
+          }
+        }
       }
-    }
-    
-      }
 
-
-/*
+  /*
   if( MaxDivB >= MaxTolerance || TRUE ){
 
   if( Crash == TRUE )
@@ -122,5 +131,4 @@ Eint grid::MHD_Diagnose(const char * label, Real * &DivB)
 */
 
   return SUCCESS;
-
 }

@@ -1,9 +1,9 @@
 /* Cosmology Parameters */
 
 #ifdef DEFINE_STORAGE
-# define EXTERN
+#define EXTERN
 #else /* DEFINE_STORAGE */
-# define EXTERN extern
+#define EXTERN extern
 #endif
 
 /* The Hubble constant at z=0 (now) in units of 100 km/s/Mpc. */
@@ -37,4 +37,3 @@ EXTERN FLOAT ComovingBoxSize;
 /* The initial redshift. */
 
 EXTERN FLOAT InitialRedshift;
-

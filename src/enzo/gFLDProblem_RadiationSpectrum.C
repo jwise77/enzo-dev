@@ -25,36 +25,34 @@
 #include "gFLDProblem.h"
 #include "phys_constants.h"
 
-
-Real gFLDProblem::RadiationSpectrum(Real nu)
-{
-
+Real gFLDProblem::RadiationSpectrum(Real nu) {
   // set necessary constants
-  Real nu0 = hnu0_HI*erg_eV/h_planck;     // ionization threshold of Hydrogen (hz)
+  Real nu0 = hnu0_HI * erg_eV / h_planck;  // ionization threshold of Hydrogen (hz)
   Real sigma;
 
   // check that frequency is within the allowed range
   if (nu < nu0) {
-    enzo::print(stderr, "gFLDProblem::RadiationSpectrum Error: (nu = {:g}) < (nu0 = {:g})\n", nu, nu0);
+    enzo::print(stderr, "gFLDProblem::RadiationSpectrum Error: (nu = {:g}) < (nu0 = {:g})\n", nu,
+                nu0);
     return -1.0;
   }
 
   // evaluate the radiation spectrum based on the internal ESpectrum parameter
   switch (ESpectrum) {
+    case 1:
+      // T = 1e5 K blackbody spectrum
+      sigma = 8.0 * pi * h_planck * enzo::pow(nu / clight, 3) /
+              (exp(h_planck * nu / kboltz / 1e5) - 1.0);
+      break;
 
-  case 1:
-    // T = 1e5 K blackbody spectrum
-    sigma = 8.0*pi*h_planck*enzo::pow(nu/clight,3)/(exp(h_planck*nu/kboltz/1e5)-1.0);
-    break;
+      // Add new spectrum choices here
+      // case 2:
+      //   ...
+      //   break;
 
-  // Add new spectrum choices here
-  // case 2:
-  //   ...
-  //   break;
-
-  default:
-    // simple power law spectrum with power -1.5
-    sigma = enzo::pow((nu/nu0),-1.5);
+    default:
+      // simple power law spectrum with power -1.5
+      sigma = enzo::pow((nu / nu0), -1.5);
   }
 
   return sigma;

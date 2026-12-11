@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -22,28 +22,21 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
- 
- 
-Eint CopyOverlappingParticleMassFields(grid* CurrentGrid,
-				      TopGridData *MetaData,
-				      LevelHierarchyEntry *LevelArray[],
-				      Eint level)
-{
- 
+
+Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
+                                       LevelHierarchyEntry *LevelArray[], Eint level) {
   /* Loop over all grids in list (including self). */
- 
+
   LevelHierarchyEntry *Temp = LevelArray[level];
- 
+
   while (Temp != NULL) {
-    if (CurrentGrid->CheckForOverlap(Temp->GridData,
-				     MetaData->LeftFaceBoundaryCondition,
-				     MetaData->RightFaceBoundaryCondition,
-				     &grid::AddOverlappingParticleMassField)
-	== FAIL) {
+    if (CurrentGrid->CheckForOverlap(Temp->GridData, MetaData->LeftFaceBoundaryCondition,
+                                     MetaData->RightFaceBoundaryCondition,
+                                     &grid::AddOverlappingParticleMassField) == FAIL) {
       enzo::print(stderr, "Error in grid->AddOverlappingParticleMassFields.\n");
     }
     Temp = Temp->NextGridThisLevel;
   }
- 
+
   return SUCCESS;
 }

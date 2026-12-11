@@ -22,16 +22,8 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-Eint grid::MHD1DTestWavesInitializeGrid(Real rhol, 
-				  Real vxl,
-				  Real vyl,
-				  Real vzl,
-				  Real etotl,
-				  Real Bxl,
-				  Real Byl,
-				  Real Bzl)
-{  
-
+Eint grid::MHD1DTestWavesInitializeGrid(Real rhol, Real vxl, Real vyl, Real vzl, Real etotl,
+                                        Real Bxl, Real Byl, Real Bzl) {
   /* create fields */
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
@@ -58,74 +50,72 @@ Eint grid::MHD1DTestWavesInitializeGrid(Real rhol,
   Eint dim;
 
   for (dim = 0; dim < GridRank; dim++)
-  
-  this->AllocateGrids();
 
-  
+    this->AllocateGrids();
+
   FLOAT x, rhobg, bxbg, bybg, bzbg, etotbg, B2 = 0., ampl = 1.e-6;
   Eint i;
 
-  rhobg = 1.; 
+  rhobg = 1.;
   if (HydroMethod == MHD_RK) {
     bxbg = 1.;
     bybg = sqrt(2.);
     bzbg = 0.5;
     B2 = bxbg * bxbg + bybg * bybg + bzbg * bzbg;
   }
-  etotbg = rhobg / ((Gamma - 1.0)*rhobg) + 0.5 * B2/rhobg;
+  etotbg = rhobg / ((Gamma - 1.0) * rhobg) + 0.5 * B2 / rhobg;
 
   for (i = 0; i < GridDimension[0]; i++) {
-
     /* Compute position */
-    x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
+    x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
 
     // the following is for a sine wave
-    BaryonField[iden ][i] = rhobg + rhol * ampl * sin(2*PI*x);
-    BaryonField[ivx  ][i] = vxl * ampl * sin(2*PI*x);
-    BaryonField[ivy  ][i] = vyl * ampl * sin(2*PI*x);
-    BaryonField[ivz  ][i] = vzl * ampl * sin(2*PI*x);
-    BaryonField[ietot][i] = etotbg + etotl * ampl * sin(2*PI*x);
+    BaryonField[iden][i] = rhobg + rhol * ampl * sin(2 * PI * x);
+    BaryonField[ivx][i] = vxl * ampl * sin(2 * PI * x);
+    BaryonField[ivy][i] = vyl * ampl * sin(2 * PI * x);
+    BaryonField[ivz][i] = vzl * ampl * sin(2 * PI * x);
+    BaryonField[ietot][i] = etotbg + etotl * ampl * sin(2 * PI * x);
     if (DualEnergyFormalism) {
       enzo::print(stderr, "MHD1DTestWavesInitializeGrids: Dual Energy NOT IMPLEMENTED!!\n");
       //BaryonField[ieint][i] = pl / ((Gamma-1.0)*rhol);
     }
     if (HydroMethod == MHD_RK) {
-      BaryonField[iBx  ][i] = bxbg + Bxl * ampl * sin(2*PI*x);
-      BaryonField[iBy  ][i] = bybg + Byl * ampl * sin(2*PI*x);
-      BaryonField[iBz  ][i] = bzbg + Bzl * ampl * sin(2*PI*x);
-      BaryonField[iPhi ][i] = 0.0;
+      BaryonField[iBx][i] = bxbg + Bxl * ampl * sin(2 * PI * x);
+      BaryonField[iBy][i] = bybg + Byl * ampl * sin(2 * PI * x);
+      BaryonField[iBz][i] = bzbg + Bzl * ampl * sin(2 * PI * x);
+      BaryonField[iPhi][i] = 0.0;
     }
   }
 
   // the following is for a square wave test
 
-    // BaryonField[iden ][i] = rhobg;
-    // BaryonField[ivx  ][i] = 0.;
-    // BaryonField[ivy  ][i] = 0.;
-    // BaryonField[ivz  ][i] = 0.;
-    // BaryonField[ietot][i] = etotbg;
-    // if (HydroMethod == MHD_RK) {
-    //   BaryonField[iBx  ][i] = bxbg;
-    //   BaryonField[iBy  ][i] = bybg;
-    //   BaryonField[iBz  ][i] = bzbg;
-    //   BaryonField[iPhi ][i] = 0.0;
-    // }
-    
-    // if ((x < 0.75) && (x > 0.25)) {
-    //   BaryonField[iden ][i] += rhol * ampl;
-    //   BaryonField[ivx  ][i] += vxl * ampl;
-    //   BaryonField[ivy  ][i] += vyl * ampl;
-    //   BaryonField[ivz  ][i] += vzl * ampl;
-    //   BaryonField[ietot][i] += etotl * ampl;
-    //   if (DualEnergyFormalism) {
-    //     fprintf(stderr, "MHD1DTestWavesInitializeGrids: Dual Energy NOT IMPLEMENTED!!\n");
-    //     //BaryonField[ieint][i] = pl / ((Gamma-1.0)*rhol);
-    //   }
-    //   if (HydroMethod == MHD_RK) {
-    //     BaryonField[iBx  ][i] += Bxl * ampl;
-    //     BaryonField[iBy  ][i] += Byl * ampl;
-    //     BaryonField[iBz  ][i] += Bzl * ampl;
-    //   }
+  // BaryonField[iden ][i] = rhobg;
+  // BaryonField[ivx  ][i] = 0.;
+  // BaryonField[ivy  ][i] = 0.;
+  // BaryonField[ivz  ][i] = 0.;
+  // BaryonField[ietot][i] = etotbg;
+  // if (HydroMethod == MHD_RK) {
+  //   BaryonField[iBx  ][i] = bxbg;
+  //   BaryonField[iBy  ][i] = bybg;
+  //   BaryonField[iBz  ][i] = bzbg;
+  //   BaryonField[iPhi ][i] = 0.0;
+  // }
+
+  // if ((x < 0.75) && (x > 0.25)) {
+  //   BaryonField[iden ][i] += rhol * ampl;
+  //   BaryonField[ivx  ][i] += vxl * ampl;
+  //   BaryonField[ivy  ][i] += vyl * ampl;
+  //   BaryonField[ivz  ][i] += vzl * ampl;
+  //   BaryonField[ietot][i] += etotl * ampl;
+  //   if (DualEnergyFormalism) {
+  //     fprintf(stderr, "MHD1DTestWavesInitializeGrids: Dual Energy NOT IMPLEMENTED!!\n");
+  //     //BaryonField[ieint][i] = pl / ((Gamma-1.0)*rhol);
+  //   }
+  //   if (HydroMethod == MHD_RK) {
+  //     BaryonField[iBx  ][i] += Bxl * ampl;
+  //     BaryonField[iBy  ][i] += Byl * ampl;
+  //     BaryonField[iBz  ][i] += Bzl * ampl;
+  //   }
   //}
 
   return SUCCESS;

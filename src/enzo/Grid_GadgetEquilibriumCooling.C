@@ -47,12 +47,9 @@
 
 Real GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess, Real redshift);
 
-Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt, 
-		       Real *ne_guess, 
-		       Real *utem, Real *uxyz, Real *uaye, Real *urho, 
-		       Real *utim, Real redshift)
-{
-
+Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt, Real *ne_guess, Real *utem,
+                                     Real *uxyz, Real *uaye, Real *urho, Real *utim,
+                                     Real redshift) {
   //if(debug) printf("in Gadget_EquilibriumCooling\n");
 
   Real u, du;
@@ -61,8 +58,7 @@ Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt,
   Real LambdaNet;
   Eint iter = 0;
 
-
- //if(debug) printf("u_old is: %e %e\n",u_old,u_old);
+  //if(debug) printf("u_old is: %e %e\n",u_old,u_old);
 
   DoCool_u_old_input = u_old;
   DoCool_rho_input = rho;
@@ -76,7 +72,7 @@ Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt,
      see:  http://zeus.ncsa.uiuc.edu/~gbryan/amr_guide/output.html
      for units.
      This is now physical CGS units!  */
-  u_old *= enzo::pow( ( (*uxyz)*(1.0+redshift)/(*utim)/(1.0+InitialRedshift)),2.0);
+  u_old *= enzo::pow(((*uxyz) * (1.0 + redshift) / (*utim) / (1.0 + InitialRedshift)), 2.0);
 
   //if(debug) printf("in Gadget_EquilibriumCooling:2\n");
 
@@ -89,7 +85,7 @@ Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt,
      dt *= All.UnitTime_in_s / All.HubbleParam; 
      don't erase this until we KNOW it's useless */
 
-  nHcgs = XH * rho / PROTONMASS;	/* hydrogen number dens in cgs units */
+  nHcgs = XH * rho / PROTONMASS; /* hydrogen number dens in cgs units */
   ratefact = nHcgs * nHcgs / rho;
 
   u = u_old;
@@ -98,75 +94,72 @@ Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt,
 
   //if(debug) printf("in Gadget_EquilibriumCooling:3\n");
 
-  LambdaNet = GadgetCoolingRateFromU(u, rho, ne_guess,redshift);
+  LambdaNet = GadgetCoolingRateFromU(u, rho, ne_guess, redshift);
 
   /* bracketing */
   //if(debug) printf("in Gadget_EquilibriumCooling:4\n");
 
-  if(u - u_old - ratefact * LambdaNet * dt < 0)	/* heating */
-    {
-      u_upper *= sqrt(1.1);
-      u_lower /= sqrt(1.1);
-      while(u_upper - u_old - ratefact * GadgetCoolingRateFromU(u_upper, rho, ne_guess,redshift) * dt < 0)
-	{
-	  u_upper *= 1.1;
-	  u_lower *= 1.1;
-	}
+  if (u - u_old - ratefact * LambdaNet * dt < 0) /* heating */
+  {
+    u_upper *= sqrt(1.1);
+    u_lower /= sqrt(1.1);
+    while (u_upper - u_old -
+               ratefact * GadgetCoolingRateFromU(u_upper, rho, ne_guess, redshift) * dt <
+           0) {
+      u_upper *= 1.1;
+      u_lower *= 1.1;
     }
+  }
 
-  if(u - u_old - ratefact * LambdaNet * dt > 0)
-    {
-      u_lower /= sqrt(1.1);
-      u_upper *= sqrt(1.1);
-      while(u_lower - u_old - ratefact * GadgetCoolingRateFromU(u_lower, rho, ne_guess,redshift) * dt > 0)
-	{
-	  u_upper /= 1.1;
-	  u_lower /= 1.1;
-	}
+  if (u - u_old - ratefact * LambdaNet * dt > 0) {
+    u_lower /= sqrt(1.1);
+    u_upper *= sqrt(1.1);
+    while (u_lower - u_old -
+               ratefact * GadgetCoolingRateFromU(u_lower, rho, ne_guess, redshift) * dt >
+           0) {
+      u_upper /= 1.1;
+      u_lower /= 1.1;
     }
+  }
   //if(debug) printf("in Gadget_EquilibriumCooling:5\n");
 
-  do
-    {
-      u = 0.5 * (u_lower + u_upper);
+  do {
+    u = 0.5 * (u_lower + u_upper);
 
-      LambdaNet = GadgetCoolingRateFromU(u, rho, ne_guess,redshift);
+    LambdaNet = GadgetCoolingRateFromU(u, rho, ne_guess, redshift);
 
-      if(u - u_old - ratefact * LambdaNet * dt > 0)
-	{
-	  u_upper = u;
-	}
-      else
-	{
-	  u_lower = u;
-	}
-
-      du = u_upper - u_lower;
-
-      iter++;
-
-      if(iter >= (MAXITER - 10))
-	enzo::print("u= {:e}\n", u);
+    if (u - u_old - ratefact * LambdaNet * dt > 0) {
+      u_upper = u;
+    } else {
+      u_lower = u;
     }
-  while(fabs(du / u) > 1.0e-6 && iter < MAXITER);
+
+    du = u_upper - u_lower;
+
+    iter++;
+
+    if (iter >= (MAXITER - 10))
+      enzo::print("u= {:e}\n", u);
+  } while (fabs(du / u) > 1.0e-6 && iter < MAXITER);
 
   //if(debug) printf("in Gadget_EquilibriumCooling:6\n");
 
-  if(iter >= MAXITER)
-    {
-      enzo::print("failed to converge in DoCooling()\n");
-      enzo::print("DoCool_u_old_input={:e}\nDoCool_rho_input= {:e}\nDoCool_dt_input= {:e}\nDoCool_ne_guess_input= {:e}\n", DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input);
-      u = -1.0;  /* if we screw up return negative energy density so the code knows to shut down */
-      return u;
-    }
+  if (iter >= MAXITER) {
+    enzo::print("failed to converge in DoCooling()\n");
+    enzo::print(
+        "DoCool_u_old_input={:e}\nDoCool_rho_input= {:e}\nDoCool_dt_input= "
+        "{:e}\nDoCool_ne_guess_input= {:e}\n",
+        DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_input);
+    u = -1.0; /* if we screw up return negative energy density so the code knows to shut down */
+    return u;
+  }
 
-  /* u *= All.UnitDensity_in_cgs / All.UnitPressure_in_cgs; */	 /* to internal units */
+  /* u *= All.UnitDensity_in_cgs / All.UnitPressure_in_cgs; */ /* to internal units */
 
   /* back into code units */
-  u /= enzo::pow( ( (*uxyz)*(1.0+redshift)/(*utim)/(1.0+InitialRedshift)),2.0);
+  u /= enzo::pow(((*uxyz) * (1.0 + redshift) / (*utim) / (1.0 + InitialRedshift)), 2.0);
 
   //if(debug) printf("exiting Gadget_EquilibriumCooling\n");
 
   return u; /* make sure this is in CODE UNITS! */
-
 }

@@ -33,36 +33,34 @@
 #include "phys_constants.h"
 
 /* function prototypes */
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 Eint InitializeRateData(FLOAT Time);
 
-
-
-Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
-{
-
+Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
   // ensure that CoolData object has been set up
-  if (CoolData.ceHI == NULL) 
-    if (InitializeRateData(Time) == FAIL) 
+  if (CoolData.ceHI == NULL)
+    if (InitializeRateData(Time) == FAIL)
       ENZO_FAIL("Error in InitializeRateData.");
 
   // get current units
-  double mUnit=1;
-  Real dUnit=1, lUnit=1, TUnit=1, tUnit=1, vUnit=1;
-  if (GetUnits(&dUnit,&lUnit,&TUnit,&tUnit,&vUnit,&mUnit,Time) == FAIL) 
+  double mUnit = 1;
+  Real dUnit = 1, lUnit = 1, TUnit = 1, tUnit = 1, vUnit = 1;
+  if (GetUnits(&dUnit, &lUnit, &TUnit, &tUnit, &vUnit, &mUnit, Time) == FAIL)
     ENZO_FAIL("Error in GetUnits.\n");
-    
+
   // Find a TopLevel grid owned by this processor, to compute temperature
   HierarchyEntry *ThisGrid = &TopGrid;
-  Eint i, foundgrid=0;
-  for (i=0; i<=MAX_NUMBER_OF_SUBGRIDS; i++) {
-    if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber()) 
+  Eint i, foundgrid = 0;
+  for (i = 0; i <= MAX_NUMBER_OF_SUBGRIDS; i++) {
+    if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber())
       ThisGrid = ThisGrid->NextGridThisLevel;
-    else {foundgrid=1; break;}
+    else {
+      foundgrid = 1;
+      break;
+    }
   }
-  if (foundgrid == 0) 
+  if (foundgrid == 0)
     ENZO_FAIL("FreezeRateData could not find a level 0 grid!");
 
   // compute temperature
@@ -72,10 +70,10 @@ Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
   Eint ghYl = (rank > 1) ? NumberOfGhostZones : 0;
   Eint ghXl = NumberOfGhostZones;
   Eint n3[] = {1, 1, 1};
-  for (Eint dim=0; dim<rank; dim++)
-    n3[dim] = ThisGrid->GridData->GetGridEndIndex(dim)
-      - ThisGrid->GridData->GetGridStartIndex(dim) + 1;
-  Eint idx = (ghZl*(n3[1] + 2*ghYl) + ghYl)*(n3[0] + 2*ghXl) + ghXl;
+  for (Eint dim = 0; dim < rank; dim++)
+    n3[dim] =
+        ThisGrid->GridData->GetGridEndIndex(dim) - ThisGrid->GridData->GetGridStartIndex(dim) + 1;
+  Eint idx = (ghZl * (n3[1] + 2 * ghYl) + ghYl) * (n3[0] + 2 * ghXl) + ghXl;
 
   //    compute the internal energy
   Real eint;
@@ -83,16 +81,16 @@ Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
     Real *eint_ = ThisGrid->GridData->AccessGasEnergy();
     if (eint_ == NULL)
       ENZO_FAIL("Could not access internal energy field!");
-    eint = eint_[idx]*vUnit*vUnit;
-  } else {   // must compute internal energy from total energy
+    eint = eint_[idx] * vUnit * vUnit;
+  } else {  // must compute internal energy from total energy
     Real *etot_ = ThisGrid->GridData->AccessTotalEnergy();
     if (etot_ == NULL)
       ENZO_FAIL("Could not access total energy field!");
     Real *vx_ = ThisGrid->GridData->AccessVelocity1();
     Real *vy_ = ThisGrid->GridData->AccessVelocity2();
     Real *vz_ = ThisGrid->GridData->AccessVelocity3();
-    eint = vUnit*vUnit*(etot_[idx] - 0.5*(vx_[idx]*vx_[idx] 
-			+ vy_[idx]*vy_[idx] + vz_[idx]*vz_[idx]));
+    eint = vUnit * vUnit *
+           (etot_[idx] - 0.5 * (vx_[idx] * vx_[idx] + vy_[idx] * vy_[idx] + vz_[idx] * vz_[idx]));
   }
 
   //    compute the number density
@@ -104,212 +102,272 @@ Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid)
   if (HI_ == NULL)
     ENZO_FAIL("Could not access Density field!");
   Real HI = HI_[idx];
-  Real *HeI_  = ThisGrid->GridData->AccessHeIDensity();
+  Real *HeI_ = ThisGrid->GridData->AccessHeIDensity();
   Real HeI = (HeI_ == NULL) ? 0.0 : HeI_[idx];
   Real *HeII_ = ThisGrid->GridData->AccessHeIIDensity();
   Real HeII = (HeII_ == NULL) ? 0.0 : HeII_[idx];
   Real nHI = HI;
-  Real nHII = (rho*CoolData.HydrogenFractionByMass - nHI);
+  Real nHII = (rho * CoolData.HydrogenFractionByMass - nHI);
   Real nHeI = HeI;
   Real nHeII = HeII;
-  Real nHeIII = (rho*(1.0-CoolData.HydrogenFractionByMass) - nHeI - nHeII);
-  Real ne = nHII + nHeII/4.0 + nHeIII/2.0;
-  Real num_density = 0.25*(nHeI+nHeII+nHeIII) + nHI + nHII + ne;
+  Real nHeIII = (rho * (1.0 - CoolData.HydrogenFractionByMass) - nHeI - nHeII);
+  Real ne = nHII + nHeII / 4.0 + nHeIII / 2.0;
+  Real num_density = 0.25 * (nHeI + nHeII + nHeIII) + nHI + nHII + ne;
 
   //    put the temperature together
-  Real mu = rho/num_density;
-  Real Temp = enzo::max((Gamma-1.0)*mu*mh*eint/kboltz, 1.0);
+  Real mu = rho / num_density;
+  Real Temp = enzo::max((Gamma - 1.0) * mu * mh * eint / kboltz, 1.0);
 
   // find temperature bin
   Real lTempS = log(CoolData.TemperatureStart);
   Real lTempE = log(CoolData.TemperatureEnd);
-  Real dlTemp = (lTempE - lTempS)/(1.0*CoolData.NumberOfTemperatureBins - 1.0);
-  Real lTemp  = enzo::min(enzo::max(log(Temp), lTempS), lTempE);
-  Eint Tidx = enzo::min(CoolData.NumberOfTemperatureBins-1, enzo::max(1, Eint((lTemp-lTempS)/dlTemp)+1));
-  Eint Tidxp = Tidx+1;
-  Real Tl = lTempS + (Tidx-1)*dlTemp;
-  Real Tr = lTempS +  Tidx*dlTemp;
-  Real Tfac = (lTemp - Tl)/(Tr - Tl);
-
+  Real dlTemp = (lTempE - lTempS) / (1.0 * CoolData.NumberOfTemperatureBins - 1.0);
+  Real lTemp = enzo::min(enzo::max(log(Temp), lTempS), lTempE);
+  Eint Tidx = enzo::min(CoolData.NumberOfTemperatureBins - 1,
+                        enzo::max(1, Eint((lTemp - lTempS) / dlTemp) + 1));
+  Eint Tidxp = Tidx + 1;
+  Real Tl = lTempS + (Tidx - 1) * dlTemp;
+  Real Tr = lTempS + Tidx * dlTemp;
+  Real Tfac = (lTemp - Tl) / (Tr - Tl);
 
   // update all rate tables to use fixed values for this temperature
-  Real rate = CoolData.ceHI[Tidx] + (CoolData.ceHI[Tidxp] - CoolData.ceHI[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.ceHI[i] = rate;
-  
-  rate = CoolData.ceHeI[Tidx] + (CoolData.ceHeI[Tidxp] - CoolData.ceHeI[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.ceHeI[i] = rate;
-  
-  rate = CoolData.ceHeII[Tidx] + (CoolData.ceHeII[Tidxp] - CoolData.ceHeII[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.ceHeII[i] = rate;
-  
-  rate = CoolData.ciHI[Tidx] + (CoolData.ciHI[Tidxp] - CoolData.ciHI[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.ciHI[i] = rate;
-  
-  rate = CoolData.ciHeI[Tidx] + (CoolData.ciHeI[Tidxp] - CoolData.ciHeI[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.ciHeI[i] = rate;
-  
-  rate = CoolData.ciHeIS[Tidx] + (CoolData.ciHeIS[Tidxp] - CoolData.ciHeIS[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.ciHeIS[i] = rate;
-  
-  rate = CoolData.ciHeII[Tidx] + (CoolData.ciHeII[Tidxp] - CoolData.ciHeII[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.ciHeII[i] = rate;
-  
-  rate = CoolData.reHII[Tidx] + (CoolData.reHII[Tidxp] - CoolData.reHII[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.reHII[i] = rate;
-  
-  rate = CoolData.reHeII1[Tidx] + (CoolData.reHeII1[Tidxp] - CoolData.reHeII1[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.reHeII1[i] = rate;
-  
-  rate = CoolData.reHeII2[Tidx] + (CoolData.reHeII2[Tidxp] - CoolData.reHeII2[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.reHeII2[i] = rate;
-  
-  rate = CoolData.reHeIII[Tidx] + (CoolData.reHeIII[Tidxp] - CoolData.reHeIII[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.reHeIII[i] = rate;
-  
-  rate = CoolData.brem[Tidx] + (CoolData.brem[Tidxp] - CoolData.brem[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.brem[i] = rate;
-  
-  rate = CoolData.hyd01k[Tidx] + (CoolData.hyd01k[Tidxp] - CoolData.hyd01k[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.hyd01k[i] = rate;
-  
-  rate = CoolData.h2k01[Tidx] + (CoolData.h2k01[Tidxp] - CoolData.h2k01[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.h2k01[i] = rate;
-  
-  rate = CoolData.vibh[Tidx] + (CoolData.vibh[Tidxp] - CoolData.vibh[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.vibh[i] = rate;
-  
-  rate = CoolData.roth[Tidx] + (CoolData.roth[Tidxp] - CoolData.roth[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.roth[i] = rate;
-  
-  rate = CoolData.rotl[Tidx] + (CoolData.rotl[Tidxp] - CoolData.rotl[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.rotl[i] = rate;
-  
-  rate = CoolData.GP99LowDensityLimit[Tidx] + (CoolData.GP99LowDensityLimit[Tidxp] - CoolData.GP99LowDensityLimit[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.GP99LowDensityLimit[i] = rate;
-  
-  rate = CoolData.GP99HighDensityLimit[Tidx] + (CoolData.GP99HighDensityLimit[Tidxp] - CoolData.GP99HighDensityLimit[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.GP99HighDensityLimit[i] = rate;
-  
-  rate = CoolData.HDlte[Tidx] + (CoolData.HDlte[Tidxp] - CoolData.HDlte[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.HDlte[i] = rate;
-  
-  rate = CoolData.HDlow[Tidx] + (CoolData.HDlow[Tidxp] - CoolData.HDlow[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.HDlow[i] = rate;
-  
-  rate = CoolData.HDcool[Tidx] + (CoolData.HDcool[Tidxp] - CoolData.HDcool[Tidx])*Tfac;
-  for (i=0; i<5*CoolData.NumberOfTemperatureBins; i++)  CoolData.HDcool[i] = rate;
-  
-  rate = CoolData.cieco[Tidx] + (CoolData.cieco[Tidxp] - CoolData.cieco[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.cieco[i] = rate;
-  
-  rate = CoolData.GAHI[Tidx] + (CoolData.GAHI[Tidxp] - CoolData.GAHI[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.GAHI[i] = rate;
-  
-  rate = CoolData.GAH2[Tidx] + (CoolData.GAH2[Tidxp] - CoolData.GAH2[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.GAH2[i] = rate;
-  
-  rate = CoolData.GAHe[Tidx] + (CoolData.GAHe[Tidxp] - CoolData.GAHe[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.GAHe[i] = rate;
-  
-  rate = CoolData.GAHp[Tidx] + (CoolData.GAHp[Tidxp] - CoolData.GAHp[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.GAHp[i] = rate;
-  
-  rate = CoolData.GAel[Tidx] + (CoolData.GAel[Tidxp] - CoolData.GAel[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  CoolData.GAel[i] = rate;
-  
-  rate = RateData.k1[Tidx] + (RateData.k1[Tidxp] - RateData.k1[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k1[i] = rate;
-  
-  rate = RateData.k2[Tidx] + (RateData.k2[Tidxp] - RateData.k2[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k2[i] = rate;
-  
-  rate = RateData.k3[Tidx] + (RateData.k3[Tidxp] - RateData.k3[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k3[i] = rate;
-  
-  rate = RateData.k4[Tidx] + (RateData.k4[Tidxp] - RateData.k4[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k4[i] = rate;
-  
-  rate = RateData.k5[Tidx] + (RateData.k5[Tidxp] - RateData.k5[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k5[i] = rate;
-  
-  rate = RateData.k6[Tidx] + (RateData.k6[Tidxp] - RateData.k6[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k6[i] = rate;
-  
-  rate = RateData.k7[Tidx] + (RateData.k7[Tidxp] - RateData.k7[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k7[i] = rate;
-  
-  rate = RateData.k8[Tidx] + (RateData.k8[Tidxp] - RateData.k8[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k8[i] = rate;
-  
-  rate = RateData.k9[Tidx] + (RateData.k9[Tidxp] - RateData.k9[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k9[i] = rate;
-  
-  rate = RateData.k10[Tidx] + (RateData.k10[Tidxp] - RateData.k10[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k10[i] = rate;
-  
-  rate = RateData.k11[Tidx] + (RateData.k11[Tidxp] - RateData.k11[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k11[i] = rate;
-  
-  rate = RateData.k12[Tidx] + (RateData.k12[Tidxp] - RateData.k12[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k12[i] = rate;
-  
-  rate = RateData.k13[Tidx] + (RateData.k13[Tidxp] - RateData.k13[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k13[i] = rate;
-  
-  rate = RateData.k13dd[Tidx] + (RateData.k13dd[Tidxp] - RateData.k13dd[Tidx])*Tfac;
-  for (i=0; i<7*CoolData.NumberOfTemperatureBins; i++)  RateData.k13dd[i] = rate;
-  
-  rate = RateData.k14[Tidx] + (RateData.k14[Tidxp] - RateData.k14[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k14[i] = rate;
-  
-  rate = RateData.k15[Tidx] + (RateData.k15[Tidxp] - RateData.k15[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k15[i] = rate;
-  
-  rate = RateData.k16[Tidx] + (RateData.k16[Tidxp] - RateData.k16[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k16[i] = rate;
-  
-  rate = RateData.k17[Tidx] + (RateData.k17[Tidxp] - RateData.k17[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k17[i] = rate;
-  
-  rate = RateData.k18[Tidx] + (RateData.k18[Tidxp] - RateData.k18[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k18[i] = rate;
+  Real rate = CoolData.ceHI[Tidx] + (CoolData.ceHI[Tidxp] - CoolData.ceHI[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.ceHI[i] = rate;
 
-  rate = RateData.k19[Tidx] + (RateData.k19[Tidxp] - RateData.k19[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k19[i] = rate;
+  rate = CoolData.ceHeI[Tidx] + (CoolData.ceHeI[Tidxp] - CoolData.ceHeI[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.ceHeI[i] = rate;
 
-  rate = RateData.k20[Tidx] + (RateData.k20[Tidxp] - RateData.k20[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k20[i] = rate;
+  rate = CoolData.ceHeII[Tidx] + (CoolData.ceHeII[Tidxp] - CoolData.ceHeII[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.ceHeII[i] = rate;
 
-  rate = RateData.k21[Tidx] + (RateData.k21[Tidxp] - RateData.k21[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k21[i] = rate;
+  rate = CoolData.ciHI[Tidx] + (CoolData.ciHI[Tidxp] - CoolData.ciHI[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.ciHI[i] = rate;
 
-  rate = RateData.k22[Tidx] + (RateData.k22[Tidxp] - RateData.k22[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k22[i] = rate;
+  rate = CoolData.ciHeI[Tidx] + (CoolData.ciHeI[Tidxp] - CoolData.ciHeI[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.ciHeI[i] = rate;
 
-  rate = RateData.k23[Tidx] + (RateData.k23[Tidxp] - RateData.k23[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k23[i] = rate;
+  rate = CoolData.ciHeIS[Tidx] + (CoolData.ciHeIS[Tidxp] - CoolData.ciHeIS[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.ciHeIS[i] = rate;
 
-  rate = RateData.k50[Tidx] + (RateData.k50[Tidxp] - RateData.k50[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k50[i] = rate;
+  rate = CoolData.ciHeII[Tidx] + (CoolData.ciHeII[Tidxp] - CoolData.ciHeII[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.ciHeII[i] = rate;
 
-  rate = RateData.k51[Tidx] + (RateData.k51[Tidxp] - RateData.k51[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k51[i] = rate;
+  rate = CoolData.reHII[Tidx] + (CoolData.reHII[Tidxp] - CoolData.reHII[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.reHII[i] = rate;
 
-  rate = RateData.k52[Tidx] + (RateData.k52[Tidxp] - RateData.k52[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k52[i] = rate;
+  rate = CoolData.reHeII1[Tidx] + (CoolData.reHeII1[Tidxp] - CoolData.reHeII1[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.reHeII1[i] = rate;
 
-  rate = RateData.k53[Tidx] + (RateData.k53[Tidxp] - RateData.k53[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k53[i] = rate;
+  rate = CoolData.reHeII2[Tidx] + (CoolData.reHeII2[Tidxp] - CoolData.reHeII2[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.reHeII2[i] = rate;
 
-  rate = RateData.k54[Tidx] + (RateData.k54[Tidxp] - RateData.k54[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k54[i] = rate;
+  rate = CoolData.reHeIII[Tidx] + (CoolData.reHeIII[Tidxp] - CoolData.reHeIII[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.reHeIII[i] = rate;
 
-  rate = RateData.k55[Tidx] + (RateData.k55[Tidxp] - RateData.k55[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k55[i] = rate;
+  rate = CoolData.brem[Tidx] + (CoolData.brem[Tidxp] - CoolData.brem[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.brem[i] = rate;
 
-  rate = RateData.k56[Tidx] + (RateData.k56[Tidxp] - RateData.k56[Tidx])*Tfac;
-  for (i=0; i<CoolData.NumberOfTemperatureBins; i++)  RateData.k56[i] = rate;
+  rate = CoolData.hyd01k[Tidx] + (CoolData.hyd01k[Tidxp] - CoolData.hyd01k[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.hyd01k[i] = rate;
 
+  rate = CoolData.h2k01[Tidx] + (CoolData.h2k01[Tidxp] - CoolData.h2k01[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.h2k01[i] = rate;
+
+  rate = CoolData.vibh[Tidx] + (CoolData.vibh[Tidxp] - CoolData.vibh[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.vibh[i] = rate;
+
+  rate = CoolData.roth[Tidx] + (CoolData.roth[Tidxp] - CoolData.roth[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.roth[i] = rate;
+
+  rate = CoolData.rotl[Tidx] + (CoolData.rotl[Tidxp] - CoolData.rotl[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.rotl[i] = rate;
+
+  rate = CoolData.GP99LowDensityLimit[Tidx] +
+         (CoolData.GP99LowDensityLimit[Tidxp] - CoolData.GP99LowDensityLimit[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.GP99LowDensityLimit[i] = rate;
+
+  rate = CoolData.GP99HighDensityLimit[Tidx] +
+         (CoolData.GP99HighDensityLimit[Tidxp] - CoolData.GP99HighDensityLimit[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.GP99HighDensityLimit[i] = rate;
+
+  rate = CoolData.HDlte[Tidx] + (CoolData.HDlte[Tidxp] - CoolData.HDlte[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.HDlte[i] = rate;
+
+  rate = CoolData.HDlow[Tidx] + (CoolData.HDlow[Tidxp] - CoolData.HDlow[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.HDlow[i] = rate;
+
+  rate = CoolData.HDcool[Tidx] + (CoolData.HDcool[Tidxp] - CoolData.HDcool[Tidx]) * Tfac;
+  for (i = 0; i < 5 * CoolData.NumberOfTemperatureBins; i++)
+    CoolData.HDcool[i] = rate;
+
+  rate = CoolData.cieco[Tidx] + (CoolData.cieco[Tidxp] - CoolData.cieco[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.cieco[i] = rate;
+
+  rate = CoolData.GAHI[Tidx] + (CoolData.GAHI[Tidxp] - CoolData.GAHI[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.GAHI[i] = rate;
+
+  rate = CoolData.GAH2[Tidx] + (CoolData.GAH2[Tidxp] - CoolData.GAH2[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.GAH2[i] = rate;
+
+  rate = CoolData.GAHe[Tidx] + (CoolData.GAHe[Tidxp] - CoolData.GAHe[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.GAHe[i] = rate;
+
+  rate = CoolData.GAHp[Tidx] + (CoolData.GAHp[Tidxp] - CoolData.GAHp[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.GAHp[i] = rate;
+
+  rate = CoolData.GAel[Tidx] + (CoolData.GAel[Tidxp] - CoolData.GAel[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    CoolData.GAel[i] = rate;
+
+  rate = RateData.k1[Tidx] + (RateData.k1[Tidxp] - RateData.k1[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k1[i] = rate;
+
+  rate = RateData.k2[Tidx] + (RateData.k2[Tidxp] - RateData.k2[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k2[i] = rate;
+
+  rate = RateData.k3[Tidx] + (RateData.k3[Tidxp] - RateData.k3[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k3[i] = rate;
+
+  rate = RateData.k4[Tidx] + (RateData.k4[Tidxp] - RateData.k4[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k4[i] = rate;
+
+  rate = RateData.k5[Tidx] + (RateData.k5[Tidxp] - RateData.k5[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k5[i] = rate;
+
+  rate = RateData.k6[Tidx] + (RateData.k6[Tidxp] - RateData.k6[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k6[i] = rate;
+
+  rate = RateData.k7[Tidx] + (RateData.k7[Tidxp] - RateData.k7[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k7[i] = rate;
+
+  rate = RateData.k8[Tidx] + (RateData.k8[Tidxp] - RateData.k8[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k8[i] = rate;
+
+  rate = RateData.k9[Tidx] + (RateData.k9[Tidxp] - RateData.k9[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k9[i] = rate;
+
+  rate = RateData.k10[Tidx] + (RateData.k10[Tidxp] - RateData.k10[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k10[i] = rate;
+
+  rate = RateData.k11[Tidx] + (RateData.k11[Tidxp] - RateData.k11[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k11[i] = rate;
+
+  rate = RateData.k12[Tidx] + (RateData.k12[Tidxp] - RateData.k12[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k12[i] = rate;
+
+  rate = RateData.k13[Tidx] + (RateData.k13[Tidxp] - RateData.k13[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k13[i] = rate;
+
+  rate = RateData.k13dd[Tidx] + (RateData.k13dd[Tidxp] - RateData.k13dd[Tidx]) * Tfac;
+  for (i = 0; i < 7 * CoolData.NumberOfTemperatureBins; i++)
+    RateData.k13dd[i] = rate;
+
+  rate = RateData.k14[Tidx] + (RateData.k14[Tidxp] - RateData.k14[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k14[i] = rate;
+
+  rate = RateData.k15[Tidx] + (RateData.k15[Tidxp] - RateData.k15[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k15[i] = rate;
+
+  rate = RateData.k16[Tidx] + (RateData.k16[Tidxp] - RateData.k16[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k16[i] = rate;
+
+  rate = RateData.k17[Tidx] + (RateData.k17[Tidxp] - RateData.k17[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k17[i] = rate;
+
+  rate = RateData.k18[Tidx] + (RateData.k18[Tidxp] - RateData.k18[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k18[i] = rate;
+
+  rate = RateData.k19[Tidx] + (RateData.k19[Tidxp] - RateData.k19[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k19[i] = rate;
+
+  rate = RateData.k20[Tidx] + (RateData.k20[Tidxp] - RateData.k20[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k20[i] = rate;
+
+  rate = RateData.k21[Tidx] + (RateData.k21[Tidxp] - RateData.k21[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k21[i] = rate;
+
+  rate = RateData.k22[Tidx] + (RateData.k22[Tidxp] - RateData.k22[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k22[i] = rate;
+
+  rate = RateData.k23[Tidx] + (RateData.k23[Tidxp] - RateData.k23[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k23[i] = rate;
+
+  rate = RateData.k50[Tidx] + (RateData.k50[Tidxp] - RateData.k50[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k50[i] = rate;
+
+  rate = RateData.k51[Tidx] + (RateData.k51[Tidxp] - RateData.k51[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k51[i] = rate;
+
+  rate = RateData.k52[Tidx] + (RateData.k52[Tidxp] - RateData.k52[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k52[i] = rate;
+
+  rate = RateData.k53[Tidx] + (RateData.k53[Tidxp] - RateData.k53[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k53[i] = rate;
+
+  rate = RateData.k54[Tidx] + (RateData.k54[Tidxp] - RateData.k54[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k54[i] = rate;
+
+  rate = RateData.k55[Tidx] + (RateData.k55[Tidxp] - RateData.k55[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k55[i] = rate;
+
+  rate = RateData.k56[Tidx] + (RateData.k56[Tidxp] - RateData.k56[Tidx]) * Tfac;
+  for (i = 0; i < CoolData.NumberOfTemperatureBins; i++)
+    RateData.k56[i] = rate;
 
   return SUCCESS;
 }

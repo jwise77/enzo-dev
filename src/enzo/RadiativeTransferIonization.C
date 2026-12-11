@@ -27,24 +27,22 @@
 #include "CosmologyParameters.h"
 
 #define DEVCODE 1
-Eint grid::RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, Eint cellindex, 
-				      Eint species, Real tau, FLOAT photonrate, 
-				      FLOAT *excessrate, Real geo_correction,
-				      const Eint *kphNum, Eint gammaNum)
-{
+Eint grid::RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, Eint cellindex,
+                                       Eint species, Real tau, FLOAT photonrate, FLOAT *excessrate,
+                                       Real geo_correction, const Eint *kphNum, Eint gammaNum) {
   FLOAT dP1 = 0.0;
 #if DEVCODE
-  dPi[species] = (*PP)->Photons*(1-expf(-tau));
+  dPi[species] = (*PP)->Photons * (1 - expf(-tau));
 #else
   // at most use all photons for photo-ionizations
-  if (tau > 2.e1) //Completely Optically Thick
-    dPi[species] = (1.0+enzo::real_epsilon) * (*PP)->Photons;
-  else if (tau > 1.e-4) //Exponential decline in photons
-    dPi[species] = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
-  else //Optically thin case
-    dPi[species] = enzo::min((*PP)->Photons*tau, (*PP)->Photons);
+  if (tau > 2.e1)  //Completely Optically Thick
+    dPi[species] = (1.0 + enzo::real_epsilon) * (*PP)->Photons;
+  else if (tau > 1.e-4)  //Exponential decline in photons
+    dPi[species] = enzo::min((*PP)->Photons * (1 - expf(-tau)), (*PP)->Photons);
+  else  //Optically thin case
+    dPi[species] = enzo::min((*PP)->Photons * tau, (*PP)->Photons);
 #endif
-  
+
   //dP1 is the number of absorptions
   dP1 = dPi[species] * geo_correction;
 
@@ -52,23 +50,22 @@ Eint grid::RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, Eint
   // Units = 1/(LengthUnits^3)*1/CodeTime
   // BaryonField[kphNum[species]] needs to be normalised
   // see Grid_FinalizeRadiationField.C
-  BaryonField[kphNum[species]][cellindex] += dP1*photonrate;
-
+  BaryonField[kphNum[species]][cellindex] += dP1 * photonrate;
 
   // the heating rate is just the number of photo ionizations (1/(LengthUnits^3))
   // times the excess energy units here are eV/CodeTime.
   // Units = Ev per time [Ev/TimeUnits/(LengthUnits^3)]
   // BaryonField[gammaNum] needs to be normalised
   // see Grid_FinalizeRadiationField.C
-  BaryonField[gammaNum][cellindex] += dP1*excessrate[species];
+  BaryonField[gammaNum][cellindex] += dP1 * excessrate[species];
 #if !DEVCODE
   /* 
    * Check to make sure we are not just dealing with very small numbers 
    * that could cause problems later on
    */
-  if(BaryonField[kphNum[species]][cellindex] < tiny_number) 
+  if (BaryonField[kphNum[species]][cellindex] < tiny_number)
     BaryonField[kphNum[species]][cellindex] = tiny_number;
-  if(BaryonField[gammaNum][cellindex] < tiny_number) 
+  if (BaryonField[gammaNum][cellindex] < tiny_number)
     BaryonField[gammaNum][cellindex] = tiny_number;
 #endif
   return SUCCESS;

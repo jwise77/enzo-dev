@@ -13,7 +13,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -26,17 +26,14 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
- 
 /* function prototypes */
- 
-extern "C" void PFORTRAN_NAME(cic_flag)(Eint* irefflag, FLOAT *posx, FLOAT *posy,
-			FLOAT *posz, Eint *ndim, Eint *npositions,
-                        Eint *ffield, FLOAT *leftedge,
-                        Eint *dim1, Eint *dim2, Eint *dim3, FLOAT *cellsize,
-			Eint *buffersize);
 
-Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggingField)
-{
+extern "C" void PFORTRAN_NAME(cic_flag)(Eint *irefflag, FLOAT *posx, FLOAT *posy, FLOAT *posz,
+                                        Eint *ndim, Eint *npositions, Eint *ffield, FLOAT *leftedge,
+                                        Eint *dim1, Eint *dim2, Eint *dim3, FLOAT *cellsize,
+                                        Eint *buffersize);
+
+Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggingField) {
   /* declarations */
   //printf("grid::DepositMustRefineParticles called \n");
   Eint i, dim, size = 1;
@@ -44,12 +41,11 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
   Eint ParticleBufferSize;
 
   ParticleBufferSize = 1;
-  if (ProblemType == 106 || ProblemType ==107)
+  if (ProblemType == 106 || ProblemType == 107)
     ParticleBufferSize = 16;
 
-
   /* error check */
- 
+
   if (ParticleMassFlaggingField == NULL) {
     enzo::print(stderr, "Particle Mass Flagging Field is undefined.\n");
     return -1;
@@ -60,8 +56,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
      PARTICLE_TYPE_MUST_REFINE. */
 
   if (PopIIISupernovaMustRefine == TRUE)
-    this->ChangeParticleTypeBeforeSN(PARTICLE_TYPE_MUST_REFINE, level,
-				     &ParticleBufferSize);
+    this->ChangeParticleTypeBeforeSN(PARTICLE_TYPE_MUST_REFINE, level, &ParticleBufferSize);
 
   /* Set Left edge of grid. */
 
@@ -81,8 +76,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
 
   Real UniformParticleMass = 0.0;
   if (ProblemType == 30 &&
-      (MustRefineParticlesCreateParticles == 3 ||
-       MustRefineParticlesCreateParticles == 4))
+      (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4))
     UniformParticleMass = OmegaDarkMatterNow / OmegaMatterNow;
 
   /* Loop over all particles, marking wich ones are must refine
@@ -116,7 +110,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
   if (NumberOfAntiRules > 0) {
     IsParticleNotMustRefine = new Eint[NumberOfParticles];
   }
-  for (i = 0; i < NumberOfParticles; i ++){
+  for (i = 0; i < NumberOfParticles; i++) {
     IsParticleMustRefine[i] = 1;
     if (NumberOfParticleAttributes > 0)
       OriginalParticle = (ParticleAttribute[0][i] <= 0.0);
@@ -129,10 +123,10 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
     // particle merging
 
     // check particle type and uniform mass
-    rule0    = (ParticleType[i] == PARTICLE_TYPE_MUST_REFINE ||
-                ParticleType[i] == PARTICLE_TYPE_MBH) ||
-      (ParticleMass[i] < UniformParticleMass &&
-       ParticleType[i] == PARTICLE_TYPE_DARK_MATTER && OriginalParticle);
+    rule0 =
+        (ParticleType[i] == PARTICLE_TYPE_MUST_REFINE || ParticleType[i] == PARTICLE_TYPE_MBH) ||
+        (ParticleMass[i] < UniformParticleMass && ParticleType[i] == PARTICLE_TYPE_DARK_MATTER &&
+         OriginalParticle);
     rules[0] = rule0;
 
     // check particle mass greater than minimum mass
@@ -158,45 +152,41 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
       IsParticleNotMustRefine[i] *= antirules[j];
   }
 
-  PFORTRAN_NAME(cic_flag)(IsParticleMustRefine,
-	   ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
-	   &GridRank, &NumberOfParticles, FlaggingField,
-	   LeftEdge, GridDimension, GridDimension+1, GridDimension+2,
-	   &CellSize, &ParticleBufferSize);
+  PFORTRAN_NAME(cic_flag)(IsParticleMustRefine, ParticlePosition[0], ParticlePosition[1],
+                          ParticlePosition[2], &GridRank, &NumberOfParticles, FlaggingField,
+                          LeftEdge, GridDimension, GridDimension + 1, GridDimension + 2, &CellSize,
+                          &ParticleBufferSize);
 
   if (NumberOfAntiRules > 0) {
-    PFORTRAN_NAME(cic_flag)(IsParticleNotMustRefine,
-	   ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
-	   &GridRank, &NumberOfParticles, AntiFlaggingField,
-	   LeftEdge, GridDimension, GridDimension+1, GridDimension+2,
-	   &CellSize, &ParticleBufferSize);
+    PFORTRAN_NAME(cic_flag)(IsParticleNotMustRefine, ParticlePosition[0], ParticlePosition[1],
+                            ParticlePosition[2], &GridRank, &NumberOfParticles, AntiFlaggingField,
+                            LeftEdge, GridDimension, GridDimension + 1, GridDimension + 2,
+                            &CellSize, &ParticleBufferSize);
 
-    for (i = 0;i < size;i++) {
+    for (i = 0; i < size; i++) {
       FlaggingField[i] *= !(AntiFlaggingField[i]);
     }
   }
 
   /* Increase particle mass flagging field for definite refinement */
 
-  Real MustRefineMass = 
-    1.001*MinimumMassForRefinement[pmethod] * 
-    enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[pmethod]);
+  Real MustRefineMass = 1.001 * MinimumMassForRefinement[pmethod] *
+                        enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[pmethod]);
   if (ProblemType == 28)
     MustRefineMass = 0;
 
   /* Special case on level == MustRefineParticlesRefineToLevel when we
      restrict the additional AMR to regions with must-refine
      particles, and don't use the particle mass field. */
-  
+
   Eint NumberOfFlaggedCells = 0;
   if (!(ProblemType == 30 &&
-        (MustRefineParticlesCreateParticles == 3 ||
-         MustRefineParticlesCreateParticles == 4) &&
-	level == MustRefineParticlesRefineToLevel)) {
+        (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4) &&
+        level == MustRefineParticlesRefineToLevel)) {
     for (i = 0; i < size; i++)
       if (FlaggingField[i]) {
-	ParticleMassFlaggingField[i] = MustRefineMass;
-	NumberOfFlaggedCells++;
+        ParticleMassFlaggingField[i] = MustRefineMass;
+        NumberOfFlaggedCells++;
       }
   }
 
@@ -212,19 +202,18 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
   /* Clean up */
 
   if (!KeepFlaggingField) {
-    delete [] FlaggingField;
+    delete[] FlaggingField;
     FlaggingField = NULL;
   }
 
-  delete [] IsParticleMustRefine;
-  delete [] rules;
+  delete[] IsParticleMustRefine;
+  delete[] rules;
 
   if (NumberOfAntiRules > 0) {
-    delete [] AntiFlaggingField;
-    delete [] IsParticleNotMustRefine;
-    delete [] antirules;
+    delete[] AntiFlaggingField;
+    delete[] IsParticleNotMustRefine;
+    delete[] antirules;
   }
 
   return NumberOfFlaggedCells;
- 
 }

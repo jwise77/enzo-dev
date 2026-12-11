@@ -24,9 +24,7 @@
 #include "CosmologyParameters.h"
 #include "ActiveParticle.h"
 
-Eint grid::RemoveActiveParticle(PINT ID, Eint NewProcessorNumber)
-{
-
+Eint grid::RemoveActiveParticle(PINT ID, Eint NewProcessorNumber) {
   Eint i, found = FALSE;
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -35,12 +33,12 @@ Eint grid::RemoveActiveParticle(PINT ID, Eint NewProcessorNumber)
   if (NumberOfActiveParticles == 0)
     return found;
 
-  for (i=0; i < NumberOfActiveParticles; i++)
+  for (i = 0; i < NumberOfActiveParticles; i++)
     if (this->ActiveParticles[i]->ReturnID() == ID) {
       found = TRUE;
       break;
     }
-  
+
   if (found == FALSE)
     return found;
 
@@ -48,5 +46,4 @@ Eint grid::RemoveActiveParticle(PINT ID, Eint NewProcessorNumber)
   this->ActiveParticles.erase(i);
 
   return found;
-
 }

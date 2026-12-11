@@ -34,25 +34,21 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
-{
-
+Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
   /* declarations */
 
   Real density, gas_energy, total_energy;
   Real velocity1, velocity2 = 0.0, velocity3 = 0.0;
 
-  Real *ne_guess,guess;
+  Real *ne_guess, guess;
 
   // set electron fraction guess to be 1% for the first one, after that we just use
   // the previous cell
-  guess=0.01;
+  guess = 0.01;
   ne_guess = &guess;
-
 
   Eint i, size = 1;
 
@@ -66,9 +62,9 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
 
   Real coef, coefold;
   if (Time - OldTime > 0)
-    coef    = (time - OldTime)/(Time - OldTime);
+    coef = (time - OldTime) / (Time - OldTime);
   else
-    coef    = 1;
+    coef = 1;
 
   coefold = 1 - coef;
 
@@ -80,21 +76,18 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
   /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-					 Vel3Num, TENum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
 
   // get physical units
-  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1, 
-    TemperatureUnits=1;
-  double MassUnits=1;
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
+  double MassUnits = 1;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
-  
 
   /* If using Zeus_Hydro, then TotalEnergy is really GasEnergy so don't
      subtract the kinetic energy term. */
@@ -111,71 +104,58 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature)
   if (time == Time)
 
     for (i = 0; i < size; i++) {
-
-      total_energy  = BaryonField[TENum][i];
-      density       = BaryonField[DensNum][i];
-      velocity1     = BaryonField[Vel1Num][i];
+      total_energy = BaryonField[TENum][i];
+      density = BaryonField[DensNum][i];
+      velocity1 = BaryonField[Vel1Num][i];
       if (GridRank > 1)
-	velocity2   = BaryonField[Vel2Num][i];
+        velocity2 = BaryonField[Vel2Num][i];
       if (GridRank > 2)
-	velocity3   = BaryonField[Vel3Num][i];
+        velocity3 = BaryonField[Vel3Num][i];
 
       /* gas energy = E - 1/2 v^2. */
-      gas_energy    = total_energy - OneHalf*(velocity1*velocity1 +
-					      velocity2*velocity2 +
-					      velocity3*velocity3);
-
+      gas_energy = total_energy - OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 +
+                                             velocity3 * velocity3);
 
       // convert energy, density to CGS
-      gas_energy *= (VelocityUnits*VelocityUnits);
+      gas_energy *= (VelocityUnits * VelocityUnits);
 
       density *= DensityUnits;
 
       temperature[i] = Gadgetconvert_u_to_temp(gas_energy, density, ne_guess);
 
       if (temperature[i] < 1.0)
-	temperature[i] = 1.0;
+        temperature[i] = 1.0;
 
-    } // end of loop
+    }  // end of loop
 
   else
 
     /* general case: */
 
     for (i = 0; i < size; i++) {
-
-      total_energy  = coef   *   BaryonField[TENum][i] + 
-	              coefold*OldBaryonField[TENum][i];
-      density       = coef   *   BaryonField[DensNum][i] + 
-                      coefold*OldBaryonField[DensNum][i];
-      velocity1     = coef   *   BaryonField[Vel1Num][i] + 
-                      coefold*OldBaryonField[Vel1Num][i];
+      total_energy = coef * BaryonField[TENum][i] + coefold * OldBaryonField[TENum][i];
+      density = coef * BaryonField[DensNum][i] + coefold * OldBaryonField[DensNum][i];
+      velocity1 = coef * BaryonField[Vel1Num][i] + coefold * OldBaryonField[Vel1Num][i];
 
       if (GridRank > 1)
-	velocity2   = coef   *   BaryonField[Vel2Num][i] + 
-	              coefold*OldBaryonField[Vel2Num][i];
+        velocity2 = coef * BaryonField[Vel2Num][i] + coefold * OldBaryonField[Vel2Num][i];
       if (GridRank > 2)
-	velocity3   = coef   *   BaryonField[Vel3Num][i] + 
-	              coefold*OldBaryonField[Vel3Num][i];
+        velocity3 = coef * BaryonField[Vel3Num][i] + coefold * OldBaryonField[Vel3Num][i];
 
+      /* gas energy = E - 1/2 v^2. */
+      gas_energy = total_energy - OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 +
+                                             velocity3 * velocity3);
 
-      /* gas energy = E - 1/2 v^2. */    
-      gas_energy    = total_energy - OneHalf*(velocity1*velocity1 +
-					      velocity2*velocity2 +
-					      velocity3*velocity3);
-      
       // convert energy, density to CGS
-      gas_energy *= (VelocityUnits*VelocityUnits);
+      gas_energy *= (VelocityUnits * VelocityUnits);
 
       density *= DensityUnits;
 
       temperature[i] = Gadgetconvert_u_to_temp(gas_energy, density, ne_guess);
 
       if (temperature[i] < 1.0)
-	temperature[i] = 1.0;
-
+        temperature[i] = 1.0;
     }
-
 
   return SUCCESS;
 }

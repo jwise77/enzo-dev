@@ -28,135 +28,123 @@
 #include <hdf5.h>
 class ActiveParticleType;
 
-class ParticleAttributeHandler
-{
-
-  public:
-
-    std::string name;
+class ParticleAttributeHandler {
+ public:
+  std::string name;
 #ifdef USE_MPI
-    MPI_Datatype mpitype;
+  MPI_Datatype mpitype;
 #endif
-    hid_t hdf5type;
-    Eint element_size;
-    Eint offset;
+  hid_t hdf5type;
+  Eint element_size;
+  Eint offset;
 
-    virtual void SetAttribute(char **buffer, ActiveParticleType *pp) = 0;
+  virtual void SetAttribute(char **buffer, ActiveParticleType *pp) = 0;
 
-    virtual Eint GetAttribute(char **buffer, ActiveParticleType *pp)  = 0;
+  virtual Eint GetAttribute(char **buffer, ActiveParticleType *pp) = 0;
 
-    virtual void PrintAttribute(ActiveParticleType *pp)  = 0;
-
+  virtual void PrintAttribute(ActiveParticleType *pp) = 0;
 };
 
 template <class APClass, typename Type, Type APClass::*var>
-class Handler : public ParticleAttributeHandler
-{
-  public:
-
-    Handler(std::string name, Eint offset = 0) {
-        this->name = name;
-        this->offset = offset;
+class Handler : public ParticleAttributeHandler {
+ public:
+  Handler(std::string name, Eint offset = 0) {
+    this->name = name;
+    this->offset = offset;
 
 #ifdef USE_MPI
-        this->mpitype = enzo::mpi_type<Type>();
+    this->mpitype = enzo::mpi_type<Type>();
 #endif
-        this->hdf5type = enzo::hdf5_mem_type<Type>();
-        this->element_size = sizeof(Type);
-    }
+    this->hdf5type = enzo::hdf5_mem_type<Type>();
+    this->element_size = sizeof(Type);
+  }
 
-    void SetAttribute(char **buffer, ActiveParticleType *pp_) {
-        APClass *pp = static_cast<APClass*>(pp_);
-        Type *pb = (Type *)(*buffer);
-        pp->*var = *(pb++);
-        *buffer = (char *) pb;
-    }
+  void SetAttribute(char **buffer, ActiveParticleType *pp_) {
+    APClass *pp = static_cast<APClass *>(pp_);
+    Type *pb = (Type *)(*buffer);
+    pp->*var = *(pb++);
+    *buffer = (char *)pb;
+  }
 
-    Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
-        APClass *pp = static_cast<APClass*>(pp_);
-        Type *pb = (Type *)(*buffer);
-        *(pb++) = pp->*var;
-        *buffer = (char *) pb;
-        return this->element_size;
-    }
+  Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
+    APClass *pp = static_cast<APClass *>(pp_);
+    Type *pb = (Type *)(*buffer);
+    *(pb++) = pp->*var;
+    *buffer = (char *)pb;
+    return this->element_size;
+  }
 
-    void PrintAttribute(ActiveParticleType *pp_) {
-        APClass *pp = static_cast<APClass*>(pp_);
-        std::cout << std::setprecision(15) << this->name << ": " << pp->*var;
-    }
-
+  void PrintAttribute(ActiveParticleType *pp_) {
+    APClass *pp = static_cast<APClass *>(pp_);
+    std::cout << std::setprecision(15) << this->name << ": " << pp->*var;
+  }
 };
 
 template <class APClass, typename Type, Eint N, Type (APClass::*var)[N]>
-class ArrayHandler : public ParticleAttributeHandler
-{
-  public:
-
-    ArrayHandler(std::string name, Eint offset = 0) {
-        this->name = name;
-        this->offset = offset;
+class ArrayHandler : public ParticleAttributeHandler {
+ public:
+  ArrayHandler(std::string name, Eint offset = 0) {
+    this->name = name;
+    this->offset = offset;
 
 #ifdef USE_MPI
-        this->mpitype = enzo::mpi_type<Type>();
+    this->mpitype = enzo::mpi_type<Type>();
 #endif
-        this->hdf5type = enzo::hdf5_mem_type<Type>();
-	const char *_name = this->name.c_str();
-	/* particle_position and particle_velocity are not actually stored as arrays */
-	if(strncmp(_name, "particle_", 9) == 0)
-	  this->element_size = sizeof(Type);  
-	else
-	  this->element_size = sizeof(Type)*N;
-    }
+    this->hdf5type = enzo::hdf5_mem_type<Type>();
+    const char *_name = this->name.c_str();
+    /* particle_position and particle_velocity are not actually stored as arrays */
+    if (strncmp(_name, "particle_", 9) == 0)
+      this->element_size = sizeof(Type);
+    else
+      this->element_size = sizeof(Type) * N;
+  }
 
-    void SetAttribute(char **buffer, ActiveParticleType *pp_) {
-        APClass *pp = static_cast<APClass*>(pp_);
-        Type *pb = (Type *)(*buffer);
-	
-	/* For everything except particle_position and particle_velocity 
+  void SetAttribute(char **buffer, ActiveParticleType *pp_) {
+    APClass *pp = static_cast<APClass *>(pp_);
+    Type *pb = (Type *)(*buffer);
+
+    /* For everything except particle_position and particle_velocity 
 	 * we need to loop over the size of the arrays
 	 */
-	const char *_name = this->name.c_str();
-	
-	if(strncmp(_name, "particle_", 9) == 0) {
-	  (pp->*var)[this->offset] = *(pb++);
-	  *buffer = (char *) pb;
-	}
-	else {
-	  for(Eint ii = 0; ii < N; ii++) {
-	    (pp->*var)[ii] =  *(pb++);
-	    *(buffer)  = (char *) pb;
-	  }
-	}
+    const char *_name = this->name.c_str();
+
+    if (strncmp(_name, "particle_", 9) == 0) {
+      (pp->*var)[this->offset] = *(pb++);
+      *buffer = (char *)pb;
+    } else {
+      for (Eint ii = 0; ii < N; ii++) {
+        (pp->*var)[ii] = *(pb++);
+        *(buffer) = (char *)pb;
+      }
     }
+  }
 
-    Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
-        APClass *pp = static_cast<APClass*>(pp_);
-        Type *pb = (Type *)(*buffer);
+  Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
+    APClass *pp = static_cast<APClass *>(pp_);
+    Type *pb = (Type *)(*buffer);
 
-	/* For everything except particle_position and particle_velocity 
+    /* For everything except particle_position and particle_velocity 
 	 * we need to loop over the size of the arrays
 	 */
-	const char *_name = this->name.c_str();
-	if(strncmp(_name, "particle_", 9) == 0) {
-	  *(pb++) = (pp->*var)[this->offset];
-	  *buffer = (char *) pb;
-	}
-	else {
-	  for(Eint ii = 0; ii < N; ii++) {
-	    *(pb++) = (pp->*var)[ii];
-	    *(buffer) = (char *) pb;
-	  }
-	}
-        return this->element_size;
+    const char *_name = this->name.c_str();
+    if (strncmp(_name, "particle_", 9) == 0) {
+      *(pb++) = (pp->*var)[this->offset];
+      *buffer = (char *)pb;
+    } else {
+      for (Eint ii = 0; ii < N; ii++) {
+        *(pb++) = (pp->*var)[ii];
+        *(buffer) = (char *)pb;
+      }
     }
+    return this->element_size;
+  }
 
-    void PrintAttribute(ActiveParticleType *pp_) {
-        APClass *pp = static_cast<APClass*>(pp_);
-        std::cout << this->name << ": " << (pp->*var)[this->offset];
-    }
-
+  void PrintAttribute(ActiveParticleType *pp_) {
+    APClass *pp = static_cast<APClass *>(pp_);
+    std::cout << this->name << ": " << (pp->*var)[this->offset];
+  }
 };
 
-typedef std::vector<ParticleAttributeHandler*> AttributeVector ;
+typedef std::vector<ParticleAttributeHandler *> AttributeVector;
 
 #endif

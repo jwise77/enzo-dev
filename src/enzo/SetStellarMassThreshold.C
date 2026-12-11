@@ -31,11 +31,9 @@ void my_exit(Eint status);
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-Eint SetStellarMassThreshold(FLOAT time)
-{
-
-  FLOAT a, dadt, redshift=0.0;
-  Real early_mass, late_mass, current_mass, float_time=0.0, float_redshift=0.0;
+Eint SetStellarMassThreshold(FLOAT time) {
+  FLOAT a, dadt, redshift = 0.0;
+  Real early_mass, late_mass, current_mass, float_time = 0.0, float_redshift = 0.0;
 
   /* Return if not used */
   if (StarMakerMinimumMassRamp == 0)
@@ -44,79 +42,89 @@ Eint SetStellarMassThreshold(FLOAT time)
   /* Calculate redshift */
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(time, &a, &dadt);
-    redshift = (1 + InitialRedshift)/a - 1;
+    redshift = (1 + InitialRedshift) / a - 1;
   }
 
   /* recast redshift and time to be the same precision as everything else; only important if
      the two different floating-point precisions are different. */
-  float_redshift = (Real) redshift;
-  float_time = (Real) time;
+  float_redshift = (Real)redshift;
+  float_time = (Real)time;
 
-  if(StarMakerMinimumMassRamp == 1 || StarMakerMinimumMassRamp == 3){  // interpolation in time
+  if (StarMakerMinimumMassRamp == 1 || StarMakerMinimumMassRamp == 3) {  // interpolation in time
 
     /* Set early and late masses in linear or log */
-    if(StarMakerMinimumMassRamp == 1){ // mass evolution linear in time
+    if (StarMakerMinimumMassRamp == 1) {  // mass evolution linear in time
       early_mass = StarMakerMinimumMassRampStartMass;
       late_mass = StarMakerMinimumMassRampEndMass;
-    } else { // mass evolution exponential in time
+    } else {  // mass evolution exponential in time
       early_mass = log10(StarMakerMinimumMassRampStartMass);
       late_mass = log10(StarMakerMinimumMassRampEndMass);
     }
 
     /* set current stellar minimum mass threshold */
-    if(float_time <= StarMakerMinimumMassRampStartTime){ // if time is before ramp start time, use early mass
+    if (float_time <=
+        StarMakerMinimumMassRampStartTime) {  // if time is before ramp start time, use early mass
       current_mass = early_mass;
-    } else if (float_time >= StarMakerMinimumMassRampEndTime){ // if time is after ramp end time, use late mass
+    } else if (float_time >=
+               StarMakerMinimumMassRampEndTime) {  // if time is after ramp end time, use late mass
       current_mass = late_mass;
     } else {  // otherwise, linearly interpolate between start and end
-      current_mass = early_mass + (float_time - StarMakerMinimumMassRampStartTime)
-	* (late_mass-early_mass)/(StarMakerMinimumMassRampEndTime-StarMakerMinimumMassRampStartTime);  
+      current_mass =
+          early_mass + (float_time - StarMakerMinimumMassRampStartTime) * (late_mass - early_mass) /
+                           (StarMakerMinimumMassRampEndTime - StarMakerMinimumMassRampStartTime);
     }
 
     /* set StarMakerMinimumMass correctly */
-    if(StarMakerMinimumMassRamp == 1){
+    if (StarMakerMinimumMassRamp == 1) {
       StarMakerMinimumMass = current_mass;
     } else {
-      StarMakerMinimumMass = enzo::pow(10.0,current_mass);
+      StarMakerMinimumMass = enzo::pow(10.0, current_mass);
     }
 
-  } else if(StarMakerMinimumMassRamp == 2 || StarMakerMinimumMassRamp == 4){  // interpolation in redshift
+  } else if (StarMakerMinimumMassRamp == 2 ||
+             StarMakerMinimumMassRamp == 4) {  // interpolation in redshift
 
     /* set early and late masses in linear or log */
-    if(StarMakerMinimumMassRamp == 2){ // mass evolution linear in redshift
+    if (StarMakerMinimumMassRamp == 2) {  // mass evolution linear in redshift
       early_mass = StarMakerMinimumMassRampStartMass;
       late_mass = StarMakerMinimumMassRampEndMass;
-    } else { // mass evolution exponential in time
+    } else {  // mass evolution exponential in time
       early_mass = log10(StarMakerMinimumMassRampStartMass);
       late_mass = log10(StarMakerMinimumMassRampEndMass);
     }
 
     /* set current stellar minimum mass threshold */
-    if(float_redshift >= StarMakerMinimumMassRampStartTime){ // if redshift is prior to ramp start redshift, use early mass
+    if (float_redshift >=
+        StarMakerMinimumMassRampStartTime) {  // if redshift is prior to ramp start redshift, use early mass
       current_mass = early_mass;
-    } else if (float_redshift <= StarMakerMinimumMassRampEndTime){ // if redshift is after ramp end redshift, use late mass
+    } else if (
+        float_redshift <=
+        StarMakerMinimumMassRampEndTime) {  // if redshift is after ramp end redshift, use late mass
       current_mass = late_mass;
     } else {  // otherwise, linearly interpolate between start and end
-      current_mass = early_mass + (float_redshift - StarMakerMinimumMassRampStartTime)
-	* (late_mass-early_mass)/(StarMakerMinimumMassRampEndTime-StarMakerMinimumMassRampStartTime);
+      current_mass =
+          early_mass + (float_redshift - StarMakerMinimumMassRampStartTime) *
+                           (late_mass - early_mass) /
+                           (StarMakerMinimumMassRampEndTime - StarMakerMinimumMassRampStartTime);
     }
 
     /* set StarMakerMinimumMass correctly */
-    if(StarMakerMinimumMassRamp == 2){
+    if (StarMakerMinimumMassRamp == 2) {
       StarMakerMinimumMass = current_mass;
     } else {
-      StarMakerMinimumMass = enzo::pow(10.0,current_mass);
+      StarMakerMinimumMass = enzo::pow(10.0, current_mass);
     }
 
   } else {  // user has made a poor choice
     enzo::print(stderr, "SetStellarMassThreshold:  StarMakerMinimumMassRamp improperly set!\n");
     my_exit(EXIT_FAILURE);
   }
-  
-  if(debug){
-    enzo::print("SetStellarMassThreshold:  StarMakerMinimumMass set to {:f} at time {:f} (redshift {:f})\n", StarMakerMinimumMass, time, redshift);
-  }
-  
-  return SUCCESS;
 
+  if (debug) {
+    enzo::print(
+        "SetStellarMassThreshold:  StarMakerMinimumMass set to {:f} at time {:f} (redshift {:f})\n",
+        StarMakerMinimumMass, time, redshift);
+  }
+
+  return SUCCESS;
 }

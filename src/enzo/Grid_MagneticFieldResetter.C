@@ -12,7 +12,7 @@
 /    SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -29,17 +29,13 @@
 #include "phys_constants.h"
 
 /* function prototypes */
- 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
- 
-  
-Eint grid::MagneticFieldResetter(Eint level)
-{
 
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+
+Eint grid::MagneticFieldResetter(Eint level) {
   if (ResetMagneticField == FALSE)
     return SUCCESS;
 
@@ -48,41 +44,40 @@ Eint grid::MagneticFieldResetter(Eint level)
 
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
- 
+
   /* initialize */
- 
+
   Eint dim, size;
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   Eint B1Num, B2Num, B3Num, PhiNum;
 
   /* Compute size (in floats) of the current grid. */
- 
+
   size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* Find fields: density, total energy, velocity1-3. */
- 
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-				       Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum) == FAIL) {
-        ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num, PhiNum) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
- 
+
   /* Compute the redshift. */
- 
+
   FLOAT a = 1, dadt;
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
- 
+
   /* Set the units. */
- 
-  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1,
-    TimeUnits = 1, VelocityUnits = 1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
-        ENZO_FAIL("Error in GetUnits.");
+
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
+    ENZO_FAIL("Error in GetUnits.");
   }
-  Real MagneticUnits = sqrt(DensityUnits*4.0*pi)*VelocityUnits;
+  Real MagneticUnits = sqrt(DensityUnits * 4.0 * pi) * VelocityUnits;
 
   /* Convert magnetic amplitude into code unit */
 
@@ -92,30 +87,30 @@ Eint grid::MagneticFieldResetter(Eint level)
   /* Reset the magnetic field values, update the total energy */
 
   for (Eint i = 0; i < size; i++) {
-    BaryonField[TENum][i] -= 0.5*(BaryonField[B1Num][i]*BaryonField[B1Num][i] + 
-				  BaryonField[B2Num][i]*BaryonField[B2Num][i] + 
-				  BaryonField[B3Num][i]*BaryonField[B3Num][i])/BaryonField[DensNum][i];
+    BaryonField[TENum][i] -= 0.5 *
+                             (BaryonField[B1Num][i] * BaryonField[B1Num][i] +
+                              BaryonField[B2Num][i] * BaryonField[B2Num][i] +
+                              BaryonField[B3Num][i] * BaryonField[B3Num][i]) /
+                             BaryonField[DensNum][i];
     /* Set the magnetic field value when the density is bigger than the critical density */
 
-    if (BaryonField[DensNum][i] > 1.0) {   
-      
-      BaryonField[B1Num][i]  = ResetMagneticFieldAmplitude[0];
-      BaryonField[B2Num][i]  = ResetMagneticFieldAmplitude[1];
-      BaryonField[B3Num][i]  = ResetMagneticFieldAmplitude[2];
-      BaryonField[PhiNum][i] = 0.0;
-      
-      BaryonField[TENum][i] += 0.5*(BaryonField[B1Num][i]*BaryonField[B1Num][i] + 
-				    BaryonField[B2Num][i]*BaryonField[B2Num][i] + 
-				    BaryonField[B3Num][i]*BaryonField[B3Num][i])/BaryonField[DensNum][i];
-    } else {
-	    
-      BaryonField[B1Num][i]  = 0.0;
-      BaryonField[B2Num][i]  = 0.0;
-      BaryonField[B3Num][i]  = 0.0;
+    if (BaryonField[DensNum][i] > 1.0) {
+      BaryonField[B1Num][i] = ResetMagneticFieldAmplitude[0];
+      BaryonField[B2Num][i] = ResetMagneticFieldAmplitude[1];
+      BaryonField[B3Num][i] = ResetMagneticFieldAmplitude[2];
       BaryonField[PhiNum][i] = 0.0;
 
+      BaryonField[TENum][i] += 0.5 *
+                               (BaryonField[B1Num][i] * BaryonField[B1Num][i] +
+                                BaryonField[B2Num][i] * BaryonField[B2Num][i] +
+                                BaryonField[B3Num][i] * BaryonField[B3Num][i]) /
+                               BaryonField[DensNum][i];
+    } else {
+      BaryonField[B1Num][i] = 0.0;
+      BaryonField[B2Num][i] = 0.0;
+      BaryonField[B3Num][i] = 0.0;
+      BaryonField[PhiNum][i] = 0.0;
     }
-      
   }
 
   /* For future use, convert the amplitude back into Gauss */
@@ -124,5 +119,4 @@ Eint grid::MagneticFieldResetter(Eint level)
     ResetMagneticFieldAmplitude[dim] *= MagneticUnits;
 
   return SUCCESS;
-
 }

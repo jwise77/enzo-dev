@@ -15,7 +15,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
- 
+
 #include "ErrorExceptions.h"
 #include "list.h"
 #include "macros_and_parameters.h"
@@ -27,52 +27,50 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 #include "hydro_rk/SuperNova.h"
- 
-grid::grid()
-{
- 
+
+grid::grid() {
   /* clear scalars */
- 
-  GridRank                              = 0;
-  Time                                  = 0.0;
-  OldTime                               = 0.0;
-  NumberOfBaryonFields                  = 0;
-  dtFixed                               = 0.0;
-  NumberOfParticles                     = 0;
-  GravitatingMassFieldCellSize          = FLOAT_UNDEFINED;
+
+  GridRank = 0;
+  Time = 0.0;
+  OldTime = 0.0;
+  NumberOfBaryonFields = 0;
+  dtFixed = 0.0;
+  NumberOfParticles = 0;
+  GravitatingMassFieldCellSize = FLOAT_UNDEFINED;
   GravitatingMassFieldParticlesCellSize = FLOAT_UNDEFINED;
-  SubgridsAreStatic                     = FALSE;
-  ProcessorNumber                       = ROOT_PROCESSOR;
+  SubgridsAreStatic = FALSE;
+  ProcessorNumber = ROOT_PROCESSOR;
 
   SubgridFluxStorage = NULL;
   NumberOfSubgrids = 1;
- 
+
   /* clear MAX_DIMENSION vectors */
- 
+
   Eint i, j;
   for (i = 0; i < MAX_DIMENSION; i++) {
-    GridDimension[i]                 = 1;
-    GridStartIndex[i]                = 0;
-    GridEndIndex[i]                  = 0;
-    GridLeftEdge[i]                  = DomainLeftEdge[i];
-    GridRightEdge[i]                 = DomainRightEdge[i];
-    CellLeftEdge[i]                  = NULL;
-    CellWidth[i]                     = NULL;
-    ParticlePosition[i]              = NULL;
-    ParticleVelocity[i]              = NULL;
-    ParticleAcceleration[i]          = NULL;
-    ActiveParticleAcceleration[i]    = NULL;
-    AccelerationField[i]             = NULL;
+    GridDimension[i] = 1;
+    GridStartIndex[i] = 0;
+    GridEndIndex[i] = 0;
+    GridLeftEdge[i] = DomainLeftEdge[i];
+    GridRightEdge[i] = DomainRightEdge[i];
+    CellLeftEdge[i] = NULL;
+    CellWidth[i] = NULL;
+    ParticlePosition[i] = NULL;
+    ParticleVelocity[i] = NULL;
+    ParticleAcceleration[i] = NULL;
+    ActiveParticleAcceleration[i] = NULL;
+    AccelerationField[i] = NULL;
     GravitatingMassFieldDimension[i] = 0;
-    RandomForcingField[i]            = NULL;
-    PhaseFctMultEven[i]              = NULL; // WS
-    PhaseFctMultOdd[i]               = NULL; // WS
+    RandomForcingField[i] = NULL;
+    PhaseFctMultEven[i] = NULL;  // WS
+    PhaseFctMultOdd[i] = NULL;   // WS
   }
-  PhaseFctInitEven = NULL; // WS
-  PhaseFctInitOdd  = NULL; // WS
+  PhaseFctInitEven = NULL;  // WS
+  PhaseFctInitOdd = NULL;   // WS
 
   if (UseSGSModel == 1) {
-    for (i = 0; i < MAX_DIMENSION; i++) 
+    for (i = 0; i < MAX_DIMENSION; i++)
       for (j = 0; j < MAX_DIMENSION; j++) {
         JacVel[i][j] = NULL;
         JacB[i][j] = NULL;
@@ -85,23 +83,23 @@ grid::grid()
       FltrhoUU[i] = NULL;
       FltBB[i] = NULL;
     }
-    for (i = 0; i < 3; i++) 
+    for (i = 0; i < 3; i++)
       FltUB[i] = NULL;
   }
 
-  ParticleAcceleration[MAX_DIMENSION]      = NULL;
-  ActiveParticleAcceleration[MAX_DIMENSION] = NULL;	
- 
+  ParticleAcceleration[MAX_DIMENSION] = NULL;
+  ActiveParticleAcceleration[MAX_DIMENSION] = NULL;
+
   /* clear MAX_NUMBER_OF_BARYON_FIELDS vectors & [][MAX_DIMENSION] matricies */
- 
+
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-    BaryonField[i]          = NULL;
-    OldBaryonField[i]       = NULL;
-    InterpolatedField[i]    = NULL;
-    FieldType[i]            = FieldUndefined;
+    BaryonField[i] = NULL;
+    OldBaryonField[i] = NULL;
+    InterpolatedField[i] = NULL;
+    FieldType[i] = FieldUndefined;
   }
 
-/*
+  /*
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
     for (j = 0; j < MAX_DIMENSION; j++ ) {
       BoundaryFluxes->LeftFluxes[i][j]  = NULL;
@@ -119,29 +117,29 @@ grid::grid()
   AccelerationHack = FALSE;
 
   /* Clear miscelaneous pointers */
- 
-  ParticleMass                  = NULL;
-  ParticleNumber                = NULL;
-  ParticleType                  = NULL;
-  PotentialField                = NULL;
-  GravitatingMassField          = NULL;
+
+  ParticleMass = NULL;
+  ParticleNumber = NULL;
+  ParticleType = NULL;
+  PotentialField = NULL;
+  GravitatingMassField = NULL;
   GravitatingMassFieldParticles = NULL;
-  GravityBoundaryType           = GravityUndefined;
+  GravityBoundaryType = GravityUndefined;
   for (i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++)
     ParticleAttribute[i] = NULL;
 
-  BoundaryFluxes                = NULL;
- 
+  BoundaryFluxes = NULL;
+
   /* Clear flagging field pointers */
- 
-  ParticleMassFlaggingField     = NULL;
-  MassFlaggingField             = NULL;
-  FlaggingField                 = NULL;
+
+  ParticleMassFlaggingField = NULL;
+  MassFlaggingField = NULL;
+  FlaggingField = NULL;
 
 #ifdef TRANSFER
   NumberOfPhotonPackages = 0;
   PhotonPackages = new PhotonPackageEntry;
-  PhotonPackages->NextPackage     = NULL;
+  PhotonPackages->NextPackage = NULL;
   PhotonPackages->PreviousPackage = NULL;
 
   FinishedPhotonPackages = new PhotonPackageEntry;
@@ -151,29 +149,29 @@ grid::grid()
   PausedPhotonPackages = new PhotonPackageEntry;
   PausedPhotonPackages->NextPackage = NULL;
   PausedPhotonPackages->PreviousPackage = NULL;
- 
-  PhotonPackages->Photons         = 1.;
-  PhotonPackages->Type            = 0;          
-  PhotonPackages->Energy          = 0.;        
-  PhotonPackages->EmissionTimeInterval= 0.;      
-  PhotonPackages->EmissionTime    = 0.;  
-  PhotonPackages->CurrentTime     = 0.;   
-  PhotonPackages->Radius          = 0.;        
-  PhotonPackages->ipix            = 0;         
-  PhotonPackages->level           = 0;        
 
-  sfSeed                          = 0;
-  ID                              = 0;
-  HasRadiation                    = FALSE;
-  SubgridMarker                   = NULL;
+  PhotonPackages->Photons = 1.;
+  PhotonPackages->Type = 0;
+  PhotonPackages->Energy = 0.;
+  PhotonPackages->EmissionTimeInterval = 0.;
+  PhotonPackages->EmissionTime = 0.;
+  PhotonPackages->CurrentTime = 0.;
+  PhotonPackages->Radius = 0.;
+  PhotonPackages->ipix = 0;
+  PhotonPackages->level = 0;
 
-  MaximumkphIfront                = 0;
-  IndexOfMaximumkph               = INT_UNDEFINED;
+  sfSeed = 0;
+  ID = 0;
+  HasRadiation = FALSE;
+  SubgridMarker = NULL;
+
+  MaximumkphIfront = 0;
+  IndexOfMaximumkph = INT_UNDEFINED;
 
   /* Initialize top level parallelism information */
-  for (i=0; i<MAX_DIMENSION; i++) {
-    ProcLayout[i]       = 1;
-    ProcLocation[i]     = 0;
+  for (i = 0; i < MAX_DIMENSION; i++) {
+    ProcLayout[i] = 1;
+    ProcLocation[i] = 0;
     ProcNeighbors[i][0] = 0;
     ProcNeighbors[i][1] = 0;
   }
@@ -184,16 +182,16 @@ grid::grid()
 #endif
 
   /* Star particles */
-  
+
   NumberOfStars = 0;
   Stars = NULL;
 
   NumberOfActiveParticles = 0;
-  for (i=0; i<MAX_ACTIVE_PARTICLE_TYPES; i++) {
+  for (i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++) {
     ActiveParticleTypeCount[i] = 0;
   }
-  
-  for(i=0;i<3;i++){
+
+  for (i = 0; i < 3; i++) {
     MagneticField[i] = NULL;
     ElectricField[i] = NULL;
     AvgElectricField[i] = NULL;
@@ -218,13 +216,14 @@ grid::grid()
   DxyBz = NULL;
   DBzFlag = NULL;
 
-  for(Eint field=0;field<3;field++){
+  for (Eint field = 0; field < 3; field++) {
     MagneticSize[field] = -100;
     ElectricSize[field] = -100;
-    for(Eint dim=0;dim<3;dim++){
-      MHDAdd[field][dim]=(field==dim) ? 1:0;
+    for (Eint dim = 0; dim < 3; dim++) {
+      MHDAdd[field][dim] = (field == dim) ? 1 : 0;
       MagneticDims[field][dim] = -100;
-    }}
+    }
+  }
 
   /* For once-per-rootgrid-timestep star formation, the following flag
      determines whether SF is about to occur or not. It's currently
@@ -232,5 +231,6 @@ grid::grid()
      ignored for all other star makers. */
   MakeStars = 0;
 
-  if (UseMagneticSupernovaFeedback)  std::vector<SuperNova>  MagneticSupernovaList;
+  if (UseMagneticSupernovaFeedback)
+    std::vector<SuperNova> MagneticSupernovaList;
 }

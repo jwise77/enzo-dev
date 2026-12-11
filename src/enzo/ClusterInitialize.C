@@ -30,17 +30,14 @@
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-                     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum);
 
-
-Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, 
-                           HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior)
-{
+Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                       ExternalBoundary &Exterior) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
@@ -48,37 +45,33 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr,
 
   /* declarations */
 
-  char  line[MAX_LINE_LENGTH];
-  Eint   dim, ret, level, sphere, i;
+  char line[MAX_LINE_LENGTH];
+  Eint dim, ret, level, sphere, i;
 
   /* set default parameters */
 
   Eint ClusterNumberOfSpheres = 1;
-  Eint ClusterRefineAtStart   = TRUE;
-  Eint ClusterUseParticles    = FALSE;
-  Eint ClusterUseColour       = FALSE;
+  Eint ClusterRefineAtStart = TRUE;
+  Eint ClusterUseParticles = FALSE;
+  Eint ClusterUseColour = FALSE;
   Real ClusterInitialTemperature = 1000;
   Real ClusterInitialSpinParameter = 0.05;
-  Eint   ClusterSphereType[MAX_SPHERES];
-  Real ClusterSphereDensity[MAX_SPHERES],
-        ClusterSphereTemperature[MAX_SPHERES],
-        ClusterSphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-        ClusterUniformVelocity[MAX_DIMENSION];
-  FLOAT ClusterSphereRadius[MAX_SPHERES],
-        ClusterSphereCoreRadius[MAX_SPHERES],
-        ClusterSpherePosition[MAX_SPHERES][MAX_DIMENSION];
+  Eint ClusterSphereType[MAX_SPHERES];
+  Real ClusterSphereDensity[MAX_SPHERES], ClusterSphereTemperature[MAX_SPHERES],
+      ClusterSphereVelocity[MAX_SPHERES][MAX_DIMENSION], ClusterUniformVelocity[MAX_DIMENSION];
+  FLOAT ClusterSphereRadius[MAX_SPHERES], ClusterSphereCoreRadius[MAX_SPHERES],
+      ClusterSpherePosition[MAX_SPHERES][MAX_DIMENSION];
 
   for (sphere = 0; sphere < MAX_SPHERES; sphere++) {
-    ClusterSphereRadius[sphere]     = 1.0;
+    ClusterSphereRadius[sphere] = 1.0;
     ClusterSphereCoreRadius[sphere] = 0.1;
-    ClusterSphereDensity[sphere]    = 1.0;
+    ClusterSphereDensity[sphere] = 1.0;
     ClusterSphereTemperature[sphere] = 1.0;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      ClusterSpherePosition[sphere][dim] = 0.5*(DomainLeftEdge[dim] +
-                                                     DomainRightEdge[dim]);
+      ClusterSpherePosition[sphere][dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
       ClusterSphereVelocity[sphere][dim] = 0;
     }
-    ClusterSphereType[sphere]       = 0;
+    ClusterSphereType[sphere] = 0;
   }
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     ClusterUniformVelocity[dim] = 0;
@@ -86,7 +79,6 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr,
   /* read input from file */
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -108,22 +100,18 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr,
 
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "Cluster") 
-        && line[0] != '#')
+    if (ret == 0 && strstr(line, "=") && strstr(line, "Cluster") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
+  }  // end input from parameter file
 
   /* set up grid */
 
   if (TopGrid.GridData->ClusterInitializeGrid(
-             ClusterNumberOfSpheres, ClusterSphereRadius,
-             ClusterSphereCoreRadius, ClusterSphereDensity,
-             ClusterSphereTemperature, 
-             ClusterSpherePosition, ClusterSphereVelocity,
-             ClusterSphereType, ClusterUseParticles,
-             ClusterUniformVelocity, ClusterUseColour,
-             ClusterInitialTemperature, ClusterInitialSpinParameter, 0) == FAIL) {
+          ClusterNumberOfSpheres, ClusterSphereRadius, ClusterSphereCoreRadius,
+          ClusterSphereDensity, ClusterSphereTemperature, ClusterSpherePosition,
+          ClusterSphereVelocity, ClusterSphereType, ClusterUseParticles, ClusterUniformVelocity,
+          ClusterUseColour, ClusterInitialTemperature, ClusterInitialSpinParameter, 0) == FAIL) {
     enzo::print(stderr, "Error in ClusterInitializeGrid.\n");
     return FAIL;
   }
@@ -134,19 +122,17 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr,
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-        Real(MetaData.TopGridDims[dim]);
+      MinimumMassForRefinement[0] *=
+          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
   }
 
   Exterior.Prepare(TopGrid.GridData);
 
   Real Dummy[MAX_DIMENSION];
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
-    if (Exterior.InitializeExternalBoundaryFace(dim, 
-                                                MetaData.LeftFaceBoundaryCondition[dim],
-                                                MetaData.RightFaceBoundaryCondition[dim],
-                                                Dummy, Dummy)
-        == FAIL) {
+    if (Exterior.InitializeExternalBoundaryFace(dim, MetaData.LeftFaceBoundaryCondition[dim],
+                                                MetaData.RightFaceBoundaryCondition[dim], Dummy,
+                                                Dummy) == FAIL) {
       enzo::print(stderr, "Error in InitializeExternalBoundaryFace.\n");
       return FAIL;
     }
@@ -154,13 +140,12 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr,
   /* Initialize particle boundary conditions. */
 
   Exterior.InitializeExternalBoundaryParticles(MetaData.ParticleBoundaryType);
-  
+
   CommunicationPartitionGrid(&TopGrid, 0);
 
   /* If requested, refine the grid to the desired level. */
 
   if (ClusterRefineAtStart) {
-
     /* Declare, initialize and fill out the LevelArray. */
 
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
@@ -176,32 +161,31 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr,
         enzo::print(stderr, "Error in RebuildHierarchy.\n");
         return FAIL;
       }
-      if (LevelArray[level+1] == NULL)
+      if (LevelArray[level + 1] == NULL)
         break;
-      LevelHierarchyEntry *Temp = LevelArray[level+1];
+      LevelHierarchyEntry *Temp = LevelArray[level + 1];
       while (Temp != NULL) {
         if (Temp->GridData->ClusterInitializeGrid(
-             ClusterNumberOfSpheres, ClusterSphereRadius,
-             ClusterSphereCoreRadius, ClusterSphereDensity,
-             ClusterSphereTemperature, 
-             ClusterSpherePosition, ClusterSphereVelocity,
-             ClusterSphereType, ClusterUseParticles,
-             ClusterUniformVelocity, ClusterUseColour,
-             ClusterInitialTemperature, ClusterInitialSpinParameter, level+1) == FAIL) {
+                ClusterNumberOfSpheres, ClusterSphereRadius, ClusterSphereCoreRadius,
+                ClusterSphereDensity, ClusterSphereTemperature, ClusterSpherePosition,
+                ClusterSphereVelocity, ClusterSphereType, ClusterUseParticles,
+                ClusterUniformVelocity, ClusterUseColour, ClusterInitialTemperature,
+                ClusterInitialSpinParameter, level + 1) == FAIL) {
           enzo::print(stderr, "Error in ClusterInitializeGrid.\n");
           return FAIL;
         }
         Temp = Temp->NextGridThisLevel;
       }
-    } // end: loop over levels
+    }  // end: loop over levels
 
     /* Loop back from the bottom, restoring the consistency among levels. */
 
     for (level = MaximumRefinementLevel; level > 0; level--) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(*Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-//                                 *LevelArray[level-1]->GridData) == FAIL) {
+        if (Temp->GridData->ProjectSolutionToParentGrid(
+                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
+          //                                 *LevelArray[level-1]->GridData) == FAIL) {
           enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
           return FAIL;
         }
@@ -209,7 +193,7 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr,
       }
     }
 
-  } // end: if (ClusterRefineAtStart)
+  }  // end: if (ClusterRefineAtStart)
 
   /* set up field names and units */
 
@@ -234,25 +218,29 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr,
     enzo::print(Outfptr, "ClusterRefineAtStart      = {}\n", ClusterRefineAtStart);
     enzo::print(Outfptr, "ClusterUseParticles       = {}\n", ClusterUseParticles);
     enzo::print(Outfptr, "ClusterUseColour          = {}\n", ClusterUseColour);
-    enzo::print(Outfptr, "ClusterInitialTemperature = {}\n", enzo::full_prec(ClusterInitialTemperature));
+    enzo::print(Outfptr, "ClusterInitialTemperature = {}\n",
+                enzo::full_prec(ClusterInitialTemperature));
     enzo::print(fptr, "ClusterInitialSpinParameter   = {:f}\n", ClusterInitialSpinParameter);
-    enzo::print(Outfptr, "ClusterUniformVelocity    = {} {} {}\n", enzo::full_prec(ClusterUniformVelocity[0]), enzo::full_prec(ClusterUniformVelocity[1]), enzo::full_prec(ClusterUniformVelocity[2]));
+    enzo::print(Outfptr, "ClusterUniformVelocity    = {} {} {}\n",
+                enzo::full_prec(ClusterUniformVelocity[0]),
+                enzo::full_prec(ClusterUniformVelocity[1]),
+                enzo::full_prec(ClusterUniformVelocity[2]));
     for (sphere = 0; sphere < ClusterNumberOfSpheres; sphere++) {
       enzo::print(Outfptr, "ClusterSphereType[{}] = {}\n", sphere, ClusterSphereType[sphere]);
-      enzo::print(Outfptr, "ClusterSphereRadius[{}] = {}\n", sphere, enzo::full_prec(ClusterSphereRadius[sphere]));
-      enzo::print(Outfptr, "ClusterSphereCoreRadius[{}] = {}\n", sphere, enzo::full_prec(ClusterSphereCoreRadius[sphere]));
-      enzo::print(Outfptr, "ClusterSphereDensity[{}] = {}\n", sphere, enzo::full_prec(ClusterSphereDensity[sphere]));
-      enzo::print(Outfptr, "ClusterSphereTemperature[{}] = {}\n", sphere, enzo::full_prec(ClusterSphereTemperature[sphere]));
+      enzo::print(Outfptr, "ClusterSphereRadius[{}] = {}\n", sphere,
+                  enzo::full_prec(ClusterSphereRadius[sphere]));
+      enzo::print(Outfptr, "ClusterSphereCoreRadius[{}] = {}\n", sphere,
+                  enzo::full_prec(ClusterSphereCoreRadius[sphere]));
+      enzo::print(Outfptr, "ClusterSphereDensity[{}] = {}\n", sphere,
+                  enzo::full_prec(ClusterSphereDensity[sphere]));
+      enzo::print(Outfptr, "ClusterSphereTemperature[{}] = {}\n", sphere,
+                  enzo::full_prec(ClusterSphereTemperature[sphere]));
       enzo::print(Outfptr, "ClusterSpherePosition[{}] = ", sphere);
-      WriteListOfFloats(Outfptr, MetaData.TopGridRank,
-                        ClusterSpherePosition[sphere]);
+      WriteListOfFloats(Outfptr, MetaData.TopGridRank, ClusterSpherePosition[sphere]);
       enzo::print(Outfptr, "ClusterSphereVelocity[{}] = ", sphere);
-      WriteListOfFloats(Outfptr, MetaData.TopGridRank,
-                        ClusterSphereVelocity[sphere]);
+      WriteListOfFloats(Outfptr, MetaData.TopGridRank, ClusterSphereVelocity[sphere]);
     }
   }
 
   return SUCCESS;
-
 }
-

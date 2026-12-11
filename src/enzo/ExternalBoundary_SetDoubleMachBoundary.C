@@ -11,7 +11,7 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -22,47 +22,41 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* function prototypes */
- 
+
 Eint FindField(Eint f, Eint farray[], Eint n);
- 
- 
-Eint ExternalBoundary::SetDoubleMachBoundary(FLOAT time, FLOAT CellLeftEdge[],
-					    FLOAT CellWidth[])
-{
+
+Eint ExternalBoundary::SetDoubleMachBoundary(FLOAT time, FLOAT CellLeftEdge[], FLOAT CellWidth[]) {
   /* declarations */
- 
+
   Eint i, k, field, index;
-  Real x, xx = 1.0/6.0 + (1.0 + 20.0*time)/sqrt(3.0);
+  Real x, xx = 1.0 / 6.0 + (1.0 + 20.0 * time) / sqrt(3.0);
   boundary_type tmp;
- 
+
   for (k = 0; k < BoundaryDimension[2]; k++) {
-    index = k*BoundaryDimension[0];
+    index = k * BoundaryDimension[0];
     for (i = 0; i < BoundaryDimension[0]; i++) {
- 
       /* Set right side of Dimension 1. */
- 
-      x = CellLeftEdge[i] + 0.5*CellWidth[i];
+
+      x = CellLeftEdge[i] + 0.5 * CellWidth[i];
       if (x < xx)
-	tmp = inflow;
+        tmp = inflow;
       else
-	tmp = outflow;
+        tmp = outflow;
       for (field = 0; field < NumberOfBaryonFields; field++)
-	BoundaryType[field][1][1][index+i] = tmp;
- 
+        BoundaryType[field][1][1][index + i] = tmp;
+
       /* Set left side of Dimension 1. */
- 
-      if (x < 1.0/6.0)
-	tmp = inflow;
+
+      if (x < 1.0 / 6.0)
+        tmp = inflow;
       else
-	tmp = reflecting;
+        tmp = reflecting;
       for (field = 0; field < NumberOfBaryonFields; field++)
-	BoundaryType[field][1][0][index+i] = tmp;
- 
+        BoundaryType[field][1][0][index + i] = tmp;
     }
   }
- 
+
   return SUCCESS;
- 
 }

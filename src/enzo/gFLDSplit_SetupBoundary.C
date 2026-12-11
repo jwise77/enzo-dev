@@ -56,13 +56,9 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
-
-
-Eint gFLDSplit::SetupBoundary(Eint Dim, Eint Face, 
-			     Eint BdryConst, Real *BdryData) 
-{
-//   if (debug)
-//     printf("Entering gFLDSplit::SetupBoundary routine\n");
+Eint gFLDSplit::SetupBoundary(Eint Dim, Eint Face, Eint BdryConst, Real *BdryData) {
+  //   if (debug)
+  //     printf("Entering gFLDSplit::SetupBoundary routine\n");
 
   // local variables
   Eint size, facesize, index, i;
@@ -79,25 +75,26 @@ Eint gFLDSplit::SetupBoundary(Eint Dim, Eint Face,
 
   // compute size of local mesh and relevant faces
   size = 1;
-  for (i=0; i<rank; i++)  size *= LocDims[i];
-  facesize = size/LocDims[Dim];
+  for (i = 0; i < rank; i++)
+    size *= LocDims[i];
+  facesize = size / LocDims[Dim];
 
   // delete previous boundary values arrays
   if (BdryVals[Dim][Face] != NULL)
     delete[] BdryVals[Dim][Face];
-  
+
   // initialize and set boundary conditions
   BdryVals[Dim][Face] = new Real[facesize];
-  
+
   // set constant face conditions
   if (BdryConst) {
-    for (index=0; index<facesize; index++) 
+    for (index = 0; index < facesize; index++)
       BdryVals[Dim][Face][index] = *BdryData;
   }
-  
+
   // set spatially-varying face conditions
   else {
-    for (index=0; index<facesize; index++) 
+    for (index = 0; index < facesize; index++)
       BdryVals[Dim][Face][index] = BdryData[index];
   }
 

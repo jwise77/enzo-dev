@@ -8,11 +8,10 @@ struct ListOfParticles {
   Eint NumberOfValues;
   Real *ParticlePosition[MAX_DIMENSION];
   Real *ParticleVelocity[MAX_DIMENSION];
-  PINT   *ParticleIndex;
+  PINT *ParticleIndex;
   Real *ParticleRadius;
   Real *ParticleValue[MAX_NUMBER_OF_BARYON_FIELDS];
   ListOfParticles *NextList;
 };
-
 
 #endif

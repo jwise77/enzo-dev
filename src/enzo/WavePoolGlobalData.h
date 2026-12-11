@@ -12,9 +12,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define WPEXTERN
+#define WPEXTERN
 #else /* DEFINE_STORAGE */
-# define WPEXTERN extern
+#define WPEXTERN extern
 #endif /* DEFINE_STORAGE */
 
 /* Angle of the vector of propogation with respect to the x-axis.  */
@@ -38,4 +38,3 @@ WPEXTERN Real WavePoolNumberOfWaves;
 WPEXTERN Real WavePoolDensity;
 WPEXTERN Real WavePoolPressure;
 WPEXTERN Real WavePoolVelocity[MAX_DIMENSION];
-

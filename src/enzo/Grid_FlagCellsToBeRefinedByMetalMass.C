@@ -12,7 +12,7 @@
 /    number of flagged cells, or -1 on failure
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -23,18 +23,16 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::FlagCellsToBeRefinedByMetalMass(Eint level)
-{
 
+Eint grid::FlagCellsToBeRefinedByMetalMass(Eint level) {
   Eint i, dim, size, method;
   const Real Zsun = CoolData.SolarMetalFractionByMass;
- 
+
   /* Return if this grid is not on this processor. */
- 
+
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
- 
+
   /* error check */
 
   if (FlaggingField == NULL) {
@@ -61,17 +59,16 @@ Eint grid::FlagCellsToBeRefinedByMetalMass(Eint level)
     size *= GridDimension[dim];
 
   /* Compute cell volume */
- 
+
   Real CellVolume = 1.0;
   for (dim = 0; dim < GridRank; dim++)
     CellVolume *= CellWidth[dim][0];
- 
+
   /* Compute the ModifiedMinimumMass */
- 
+
   Real ModifiedMinimumMassForRefinement =
-    (MetallicityRefinementMinMetallicity*Zsun) * 
-    MinimumMassForRefinement[MassFlaggingMethod] * 
-    enzo::pow(RefineBy, level*MinimumMassForRefinementLevelExponent[MassFlaggingMethod]);
+      (MetallicityRefinementMinMetallicity * Zsun) * MinimumMassForRefinement[MassFlaggingMethod] *
+      enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[MassFlaggingMethod]);
 
   /* Metal cooling field numbers. */
 
@@ -86,8 +83,9 @@ Eint grid::FlagCellsToBeRefinedByMetalMass(Eint level)
 
   // Double check if there's a metal field when we have metal cooling
   if (MetalCooling && MetalFieldPresent == FALSE)
-    ENZO_FAIL("ERROR: No metal field found. "
-	      "Restart and turn OFF MetalMass refinement.");
+    ENZO_FAIL(
+        "ERROR: No metal field found. "
+        "Restart and turn OFF MetalMass refinement.");
 
   /* If both metal fields (Pop I/II and III) exist, create a field
      that contains their sum */
@@ -100,33 +98,32 @@ Eint grid::FlagCellsToBeRefinedByMetalMass(Eint level)
     for (i = 0; i < size; i++)
       TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
     MetalPointer = TotalMetals;
-  } // ENDIF both metal types
+  }  // ENDIF both metal types
   else {
     if (MetalNum != -1)
       MetalPointer = BaryonField[MetalNum];
     else if (SNColourNum != -1)
       MetalPointer = BaryonField[SNColourNum];
-  } // ENDELSE both metal types
+  }  // ENDELSE both metal types
 
   if (MetalPointer == NULL)
-    ENZO_FAIL("ERROR: No metal field found. "
-	      "Restart and turn OFF MetalMass refinement.");
+    ENZO_FAIL(
+        "ERROR: No metal field found. "
+        "Restart and turn OFF MetalMass refinement.");
 
   /* Flag points */
 
   for (i = 0; i < size; i++)
-    FlaggingField[i] += 
-      (CellVolume * MetalPointer[i] > ModifiedMinimumMassForRefinement) ? 1 : 0;
- 
+    FlaggingField[i] += (CellVolume * MetalPointer[i] > ModifiedMinimumMassForRefinement) ? 1 : 0;
+
   /* Count number of flagged Cells. */
- 
+
   Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;
- 
-  delete [] TotalMetals;
- 
+
+  delete[] TotalMetals;
+
   return NumberOfFlaggedCells;
- 
 }

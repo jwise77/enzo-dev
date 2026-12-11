@@ -24,14 +24,12 @@
 #include "Grid.h"
 #include "Star.h"
 
-void DeleteStarList(Star * &Node);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
-Star *PopStar(Star * &Node);
-Star* StarBufferToList(StarBuffer *buffer, Eint n);
+void DeleteStarList(Star *&Node);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
+Star *PopStar(Star *&Node);
+Star *StarBufferToList(StarBuffer *buffer, Eint n);
 
-Eint grid::MoveAllStars(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDimension)
-{
-
+Eint grid::MoveAllStars(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDimension) {
   Star *NewStar, *cstar;
 
   if (NumberOfGrids < 1) {
@@ -54,41 +52,40 @@ Eint grid::MoveAllStars(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDimens
 
   /* Debugging info. */
 
-//  if (debug) printf("MoveAllStars: %" ISYM" (before: ThisGrid = %" ISYM").\n",
-//		    TotalNumberOfStars, NumberOfStars);
+  //  if (debug) printf("MoveAllStars: %" ISYM" (before: ThisGrid = %" ISYM").\n",
+  //		    TotalNumberOfStars, NumberOfStars);
 
   /* Copy FromGrids' stars to new grid. */
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
-
-   /* Move to grid but not to the host processor.  We will take care
+    /* Move to grid but not to the host processor.  We will take care
       of that in CommunicationCollectParticles. */
 
     if (FromGrid[grid]->Stars != NULL) {
       cstar = FromGrid[grid]->Stars;
       while (cstar != NULL) {
-	NewStar = PopStar(cstar); // also advances cstar pointer
-	NewStar->CurrentGrid = this;
-	NewStar->level = ThisLevel;
-	NewStar->GridID = this->ID;
-	InsertStarAfter(this->Stars, NewStar);
-	//cstar = cstar->NextStar;
-      } // ENDWHILE stars
+        NewStar = PopStar(cstar);  // also advances cstar pointer
+        NewStar->CurrentGrid = this;
+        NewStar->level = ThisLevel;
+        NewStar->GridID = this->ID;
+        InsertStarAfter(this->Stars, NewStar);
+        //cstar = cstar->NextStar;
+      }  // ENDWHILE stars
       FromGrid[grid]->Stars = NULL;
     }
 
-//    /* Otherwise, communicate. */
-//
-//    else {
-//      if (MyProcessorNumber == ProcessorNumber ||
-//          MyProcessorNumber == FromGrid[grid]->ProcessorNumber)
-//	if (FromGrid[grid]->CommunicationSendStars(this, ProcessorNumber) == FAIL) {
-//	  ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
-//        }
-//
-//    } // ENDELSE same processor
+    //    /* Otherwise, communicate. */
+    //
+    //    else {
+    //      if (MyProcessorNumber == ProcessorNumber ||
+    //          MyProcessorNumber == FromGrid[grid]->ProcessorNumber)
+    //	if (FromGrid[grid]->CommunicationSendStars(this, ProcessorNumber) == FAIL) {
+    //	  ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
+    //        }
+    //
+    //    } // ENDELSE same processor
 
-  } // end: loop over grids.
+  }  // end: loop over grids.
 
   /* Set new number of stars in this grid. */
 
@@ -101,30 +98,17 @@ Eint grid::MoveAllStars(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDimens
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
     FromGrid[grid]->NumberOfStars = 0;
-//    if (MyProcessorNumber == FromGrid[grid]->ProcessorNumber)
-//      DeleteStarList(FromGrid[grid]->Stars);
+    //    if (MyProcessorNumber == FromGrid[grid]->ProcessorNumber)
+    //      DeleteStarList(FromGrid[grid]->Stars);
   }
 
   return SUCCESS;
 }
 
-
-
-
-
-
-
-
-
-
-
-
 /* Old version of MoveAllStars : 
    might just work for less computationally intensive runs */
 
-Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDimension)
-{
-
+Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDimension) {
   Star *NewStar, *cstar;
 
   if (NumberOfGrids < 1) {
@@ -147,26 +131,25 @@ Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDim
 
   /* Debugging info. */
 
-//  if (debug) printf("MoveAllStars: %" ISYM" (before: ThisGrid = %" ISYM").\n",
-//		    TotalNumberOfStars, NumberOfStars);
+  //  if (debug) printf("MoveAllStars: %" ISYM" (before: ThisGrid = %" ISYM").\n",
+  //		    TotalNumberOfStars, NumberOfStars);
 
   /* Copy FromGrids' stars to new grid. */
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
-
-   /* Move to grid but not to the host processor.  We will take care
+    /* Move to grid but not to the host processor.  We will take care
       of that in CommunicationCollectParticles. */
 
     if (FromGrid[grid]->Stars != NULL) {
       cstar = FromGrid[grid]->Stars;
       while (cstar != NULL) {
-	NewStar = PopStar(cstar); // also advances cstar pointer
-	NewStar->CurrentGrid = this;
-	NewStar->level = ThisLevel;
-	NewStar->GridID = this->ID;
-	InsertStarAfter(this->Stars, NewStar);
-	//cstar = cstar->NextStar;
-      } // ENDWHILE stars
+        NewStar = PopStar(cstar);  // also advances cstar pointer
+        NewStar->CurrentGrid = this;
+        NewStar->level = ThisLevel;
+        NewStar->GridID = this->ID;
+        InsertStarAfter(this->Stars, NewStar);
+        //cstar = cstar->NextStar;
+      }  // ENDWHILE stars
       FromGrid[grid]->Stars = NULL;
     }
 
@@ -175,13 +158,13 @@ Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDim
     else {
       if (MyProcessorNumber == ProcessorNumber ||
           MyProcessorNumber == FromGrid[grid]->ProcessorNumber)
-	if (FromGrid[grid]->CommunicationSendStars(this, ProcessorNumber) == FAIL) {
-	  ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
+        if (FromGrid[grid]->CommunicationSendStars(this, ProcessorNumber) == FAIL) {
+          ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
         }
 
-    } // ENDELSE same processor
+    }  // ENDELSE same processor
 
-  } // end: loop over grids.
+  }  // end: loop over grids.
 
   /* Set new number of stars in this grid. */
 

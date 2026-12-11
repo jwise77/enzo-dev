@@ -27,44 +27,38 @@
 
 /* function prototypes */
 
-Eint ExternalBoundary::DeleteObsoleteFields(Eint *ObsoleteFields,
-					   Eint NumberOfObsoleteFields)
-{
-
+Eint ExternalBoundary::DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfObsoleteFields) {
   Eint i, j, k, dim, field;
   Eint NumberOfDeletions = 0;
 
   for (field = 0; field < NumberOfObsoleteFields; field++)
     for (i = 0; i < NumberOfBaryonFields; i++)
       if (BoundaryFieldType[i] == ObsoleteFields[field]) {
-
-	/* Delete values and shift BoundaryFieldType and BoundaryType
+        /* Delete values and shift BoundaryFieldType and BoundaryType
 	   back */
 
-	for (j = i; j < MAX_NUMBER_OF_BARYON_FIELDS-1; j++)
-	  BoundaryFieldType[j] = BoundaryFieldType[j+1];
-	BoundaryFieldType[MAX_NUMBER_OF_BARYON_FIELDS-1] = FieldUndefined;
+        for (j = i; j < MAX_NUMBER_OF_BARYON_FIELDS - 1; j++)
+          BoundaryFieldType[j] = BoundaryFieldType[j + 1];
+        BoundaryFieldType[MAX_NUMBER_OF_BARYON_FIELDS - 1] = FieldUndefined;
 
-	for (dim = 0; dim < BoundaryRank; dim++)
-	  if (BoundaryDimension[dim] > 1) {
-	    for (j = 0; j < 2; j++) {
+        for (dim = 0; dim < BoundaryRank; dim++)
+          if (BoundaryDimension[dim] > 1) {
+            for (j = 0; j < 2; j++) {
+              delete[] BoundaryType[i][dim][j];
+              for (k = i; k < MAX_NUMBER_OF_BARYON_FIELDS - 1; k++)
+                BoundaryType[k][dim][j] = BoundaryType[k + 1][dim][j];
+              BoundaryType[MAX_NUMBER_OF_BARYON_FIELDS - 1][dim][j] = NULL;
 
-	      delete [] BoundaryType[i][dim][j];
-	      for (k = i; k < MAX_NUMBER_OF_BARYON_FIELDS-1; k++)
-		BoundaryType[k][dim][j] = BoundaryType[k+1][dim][j];
-	      BoundaryType[MAX_NUMBER_OF_BARYON_FIELDS-1][dim][j] = NULL;
+            }  // ENDFOR direction (face)
+          }  // ENDIF dimension > 1
 
-	    } // ENDFOR direction (face)
-	  } // ENDIF dimension > 1
+        NumberOfDeletions++;
 
-	NumberOfDeletions++;
+        break;
 
-	break;
-
-      } // ENDIF matching field
+      }  // ENDIF matching field
 
   NumberOfBaryonFields -= NumberOfDeletions;
 
   return SUCCESS;
-
 }

@@ -28,16 +28,13 @@
 #include "phys_constants.h"
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint grid::SolveOneZoneFreefall()
-{
-
+Eint grid::SolveOneZoneFreefall() {
   /* Return if this doesn't concern us. */
-  
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -49,23 +46,23 @@ Eint grid::SolveOneZoneFreefall()
   /* Declarations */
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
   FLOAT a = 1.0, dadt;
-    
+
   /* Find fields: density, total energy, velocity1-3. */
 
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				       Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
-        ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
 
   /* Find Multi-species fields. */
 
   if (MultiSpecies)
-    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
-                      HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
-            ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
+    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
     }
 
   /* Compute size of the current grid. */
@@ -77,22 +74,17 @@ Eint grid::SolveOneZoneFreefall()
 
   /* If using cosmology, compute the expansion factor and get units. */
 
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
-    VelocityUnits = 1, TimeUnits = 1;
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
 
   if (ComovingCoordinates) {
-
-    if (CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt) 
-	== FAIL) {
-            ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+    if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL) {
+      ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
     }
-
-
   }
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
-        ENZO_FAIL("Error in GetUnits.");
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
+    ENZO_FAIL("Error in GetUnits.");
   }
 
   /* Get gamma field for updating densities and energies. */
@@ -130,8 +122,7 @@ Eint grid::SolveOneZoneFreefall()
   /* Calculate new density and energy. */
 
   Real NewDensity, DensityRatio;
-  Real FreefallTimeConstant = enzo::pow(((32 * GravitationalConstant) /
-                                    (3 * pi)), 0.5);
+  Real FreefallTimeConstant = enzo::pow(((32 * GravitationalConstant) / (3 * pi)), 0.5);
 
   /* Initialize pressure and density history. */
   for (t = 0; t < 3; t++) {
@@ -144,8 +135,8 @@ Eint grid::SolveOneZoneFreefall()
 
   for (t = enzo::min(2, t); t > 0; t--) {
     for (i = 0; i < size; i++) {
-      freefall_density[t][i] = freefall_density[t-1][i];
-      freefall_pressure[t][i] = freefall_pressure[t-1][i];
+      freefall_density[t][i] = freefall_density[t - 1][i];
+      freefall_pressure[t][i] = freefall_pressure[t - 1][i];
     }
   }
 
@@ -157,39 +148,41 @@ Eint grid::SolveOneZoneFreefall()
 
   Eint max_rho_index = -1;
   Real max_rho = -1.0;
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) { // nothing
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) { // metallicity
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) { // energy
-	index = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
-	if (BaryonField[DensNum][index] > max_rho) {
-	  max_rho = BaryonField[DensNum][index];
-	  max_rho_index = index;
-	}
+  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {      // nothing
+    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {    // metallicity
+      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {  // energy
+        index = i + j * GridDimension[0] + k * GridDimension[0] * GridDimension[1];
+        if (BaryonField[DensNum][index] > max_rho) {
+          max_rho = BaryonField[DensNum][index];
+          max_rho_index = index;
+        }
       }
     }
   }
 
   /* Update all cells. */
 
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) { // nothing
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) { // metallicity
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) { // energy
+  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {      // nothing
+    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {    // metallicity
+      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {  // energy
 
-	index = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
+        index = i + j * GridDimension[0] + k * GridDimension[0] * GridDimension[1];
 
-	/* Modify the equation for free-fall collapse with a factor 
+        /* Modify the equation for free-fall collapse with a factor 
 	   taking into account the ratio of pressure gradient force 
 	   to gravity following Equation 9 from Omukai et al. (2005). */
 
-	NewDensity = enzo::pow((enzo::pow(BaryonField[DensNum][index], -0.5) - 
-                          (0.5 * FreefallTimeConstant * dtFixed *
-                           enzo::pow((1 - force_factor[index]), 0.5))), -2.);
-	DensityRatio = NewDensity / BaryonField[DensNum][index];
+        NewDensity = enzo::pow(
+            (enzo::pow(BaryonField[DensNum][index], -0.5) -
+             (0.5 * FreefallTimeConstant * dtFixed * enzo::pow((1 - force_factor[index]), 0.5))),
+            -2.);
+        DensityRatio = NewDensity / BaryonField[DensNum][index];
 
         /* Update enegy. */
 
-        BaryonField[TENum][index] += (Gamma - 1) * BaryonField[TENum][index] * 
-          FreefallTimeConstant * enzo::pow(BaryonField[DensNum][index], 0.5) * dtFixed;
+        BaryonField[TENum][index] += (Gamma - 1) * BaryonField[TENum][index] *
+                                     FreefallTimeConstant *
+                                     enzo::pow(BaryonField[DensNum][index], 0.5) * dtFixed;
         if (DualEnergyFormalism) {
           BaryonField[GENum][index] = BaryonField[TENum][index];
         }
@@ -198,9 +191,10 @@ Eint grid::SolveOneZoneFreefall()
 
         BaryonField[DensNum][index] = NewDensity;
 
-	if (index == max_rho_index) {
-	  enzo::print(stderr, "One-zone collapse: rho[{}, {}, {}] = {:e} g/cm^3, f = {:f}", i, j, k, (BaryonField[DensNum][index] * DensityUnits), force_factor[index]);
-	}
+        if (index == max_rho_index) {
+          enzo::print(stderr, "One-zone collapse: rho[{}, {}, {}] = {:e} g/cm^3, f = {:f}", i, j, k,
+                      (BaryonField[DensNum][index] * DensityUnits), force_factor[index]);
+        }
 
         /* Update species fields. */
 
@@ -215,10 +209,10 @@ Eint grid::SolveOneZoneFreefall()
             BaryonField[HMNum][index] *= DensityRatio;
             BaryonField[H2INum][index] *= DensityRatio;
             BaryonField[H2IINum][index] *= DensityRatio;
-	    if (index == max_rho_index) {
-	      enzo::print(stderr, ", f_H2 = {:e}", (BaryonField[H2INum][index] /
-		       BaryonField[DensNum][index]));
-	    }
+            if (index == max_rho_index) {
+              enzo::print(stderr, ", f_H2 = {:e}",
+                          (BaryonField[H2INum][index] / BaryonField[DensNum][index]));
+            }
           }
           if (MultiSpecies > 2) {
             BaryonField[DINum][index] *= DensityRatio;
@@ -230,23 +224,22 @@ Eint grid::SolveOneZoneFreefall()
         if (MetalFieldPresent) {
           BaryonField[MetalNum][index] *= DensityRatio;
           if (MultiMetals) {
-            BaryonField[MetalNum+1][index] *= DensityRatio;
-            BaryonField[MetalNum+2][index] *= DensityRatio;
+            BaryonField[MetalNum + 1][index] *= DensityRatio;
+            BaryonField[MetalNum + 2][index] *= DensityRatio;
           }
         }
 
-	if (index == max_rho_index) {
-	  enzo::print(stderr, ".\n");
-	}
+        if (index == max_rho_index) {
+          enzo::print(stderr, ".\n");
+        }
 
-      } // i
-    } // j
-  } // k
+      }  // i
+    }  // j
+  }  // k
 
-  delete [] gamma_field;
-  delete [] pressure;
-  delete [] force_factor;
+  delete[] gamma_field;
+  delete[] pressure;
+  delete[] force_factor;
 
   return SUCCESS;
-
 }

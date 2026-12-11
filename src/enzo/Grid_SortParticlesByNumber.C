@@ -11,7 +11,7 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -22,51 +22,47 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* function prototypes */
- 
-void QuickSortAndDrag(PINT List[], Eint left, Eint right,
-		      Eint NumberToDrag1, Real *DragList1[],
-		      Eint NumberToDrag2, FLOAT *DragList2[],
-		      Eint NumberToDrag3, Eint   *DragList3[]);
- 
- 
-void grid::SortParticlesByNumber()
-{
- 
+
+void QuickSortAndDrag(PINT List[], Eint left, Eint right, Eint NumberToDrag1, Real *DragList1[],
+                      Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+                      Eint *DragList3[]);
+
+void grid::SortParticlesByNumber() {
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber || NumberOfParticles == 0)
     return;
- 
+
   Eint dim, j;
- 
+
   /* Allocate arrays of pointer, one for float type and one for FLOAT type,
      and file them up with pointers to the particle data. */
- 
-  Real **DragList1 = new Real*[GridRank+1+NumberOfParticleAttributes];
-  FLOAT **DragList2 = new FLOAT*[GridRank];
-  Eint   **DragList3 = new Eint*[1];
+
+  Real **DragList1 = new Real *[GridRank + 1 + NumberOfParticleAttributes];
+  FLOAT **DragList2 = new FLOAT *[GridRank];
+  Eint **DragList3 = new Eint *[1];
   for (dim = 0; dim < GridRank; dim++) {
     DragList2[dim] = ParticlePosition[dim];
     DragList1[dim] = ParticleVelocity[dim];
   }
   DragList1[GridRank] = ParticleMass;
-  DragList3[0]        = ParticleType;
+  DragList3[0] = ParticleType;
   for (j = 0; j < NumberOfParticleAttributes; j++)
-    DragList1[GridRank+1+j] = ParticleAttribute[j];
- 
+    DragList1[GridRank + 1 + j] = ParticleAttribute[j];
+
   /* Sort by particle index, dragging the data along. */
- 
-  QuickSortAndDrag(ParticleNumber, 0, NumberOfParticles-1,
-		   GridRank+1+NumberOfParticleAttributes, DragList1,
-		   GridRank, DragList2, 1, DragList3);
- 
+
+  QuickSortAndDrag(ParticleNumber, 0, NumberOfParticles - 1,
+                   GridRank + 1 + NumberOfParticleAttributes, DragList1, GridRank, DragList2, 1,
+                   DragList3);
+
   /* Clean up. */
- 
-  delete [] DragList1;
-  delete [] DragList2;
-  delete [] DragList3;
- 
+
+  delete[] DragList1;
+  delete[] DragList2;
+  delete[] DragList3;
+
   return;
 }

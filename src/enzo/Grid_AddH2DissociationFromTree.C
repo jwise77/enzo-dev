@@ -27,18 +27,13 @@
 
 #define MIN_OPENING_ANGLE 0.2  // 0.2 = arctan(11.3 deg)
 
-Real CalculateLWFromTree(const FLOAT pos[], const Real angle, 
-			  const SuperSourceEntry *Leaf, const Real min_radius, 
-			  Real result0);
-Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
-			      Eint DEBUG);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceEntry *Leaf,
+                         const Real min_radius, Real result0);
+Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::AddH2DissociationFromTree(void)
-{
-
+Eint grid::AddH2DissociationFromTree(void) {
   Eint i, j, k, index;
   FLOAT pos[MAX_DIMENSION];
   double H2Luminosity, H2ISigma = 3.71e-18;
@@ -51,31 +46,30 @@ Eint grid::AddH2DissociationFromTree(void)
   if (SourceClusteringTree == NULL)
     return SUCCESS;
 
-  this->DebugCheck((char*) "Grid_AddH2Dissociation");
+  this->DebugCheck((char *)"Grid_AddH2Dissociation");
 
   /* Get photo-ionization fields */
 
   Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   Eint gammaNum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, 
-				  kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   /* If using cosmology, get units. */
 
   Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, PhotonTime);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
   // Absorb the unit conversions into the cross-section
   H2ISigma *= (double)TimeUnits / ((double)LengthUnits * (double)LengthUnits);
 
   // Dilution factor (prevent breaking in the rate solver near the star)
-  Real dilutionRadius = 10.0 * pc_cm / (double) LengthUnits;
+  Real dilutionRadius = 10.0 * pc_cm / (double)LengthUnits;
   Real dilRadius2 = dilutionRadius * dilutionRadius;
 
   // Convert from #/s to RT units
-  double LConv = (double) TimeUnits / pow(LengthUnits,3);
+  double LConv = (double)TimeUnits / pow(LengthUnits, 3);
   double LConv_inv = 1.0 / LConv;
 
   /* Find sources in the tree that contribute to the cells */
@@ -92,24 +86,23 @@ Eint grid::AddH2DissociationFromTree(void)
   angle = MIN_OPENING_ANGLE * RadiativeTransferPhotonMergeRadius;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    pos[2] = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
+    pos[2] = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      pos[1] = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
+      pos[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
       index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-	pos[0] = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
+        pos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
 
-	/* Find the leaves that have an opening angle smaller than
+        /* Find the leaves that have an opening angle smaller than
 	   the specified minimum and only include those in the
 	   calculation */
 
-	H2Luminosity = CalculateLWFromTree(pos, angle, Leaf, dilRadius2, 0);
-	BaryonField[kdissH2INum][index] = H2Luminosity * factor;
+        H2Luminosity = CalculateLWFromTree(pos, angle, Leaf, dilRadius2, 0);
+        BaryonField[kdissH2INum][index] = H2Luminosity * factor;
 
-      } // ENDFOR i
-    } // ENDFOR j
-  } // ENDFOR k
+      }  // ENDFOR i
+    }  // ENDFOR j
+  }  // ENDFOR k
 
   return SUCCESS;
-
 }

@@ -13,7 +13,7 @@
 /
 ************************************************************************/
 
-#include <math.h> 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "ErrorExceptions.h"
@@ -29,51 +29,53 @@
 #include "CosmologyParameters.h"
 #include "hydro_rk/EOS.h"
 
-
-
 // Member functions
-Eint grid::ComputeCRStreamingTimeStep (Real &dt) {
-  if (ProcessorNumber != MyProcessorNumber) {return SUCCESS;}
-  if (NumberOfBaryonFields == 0) {return SUCCESS;}
+Eint grid::ComputeCRStreamingTimeStep(Real &dt) {
+  if (ProcessorNumber != MyProcessorNumber) {
+    return SUCCESS;
+  }
+  if (NumberOfBaryonFields == 0) {
+    return SUCCESS;
+  }
   this->DebugCheck("ComputeCRDiffusionTimeStep");
 
   // Some locals
-  Real rho, v_stream,B2,dt_est;
+  Real rho, v_stream, B2, dt_est;
 
   Eint idx;
 
   FLOAT dx = CellWidth[0][0];
 
-  // We obtain the current cr field ...                                                                                                
+  // We obtain the current cr field ...
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,Vel3Num, TENum,
-				       B1Num, B2Num,B3Num, PhiNum, CRNum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num, PhiNum, CRNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
   // Find shortest time scale on the grid patch
   Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
-  for (Eint dim = 0; dim<GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = 1;
-    GridEnd[dim] = GridDimension[dim]-2;}
+    GridEnd[dim] = GridDimension[dim] - 2;
+  }
 
   dt = huge_number;
 
   for (Eint k = GridStart[2]; k <= GridEnd[2]; k++)
     for (Eint j = GridStart[1]; j <= GridEnd[1]; j++)
-      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++){
-       
-	idx = ELT(i,j,k);
-	rho = BaryonField[DensNum][idx];
-	
-	B2 = BaryonField[B1Num][idx]*BaryonField[B1Num][idx] 
-	    + BaryonField[B2Num][idx]*BaryonField[B2Num][idx]
-	    + BaryonField[B3Num][idx]*BaryonField[B3Num][idx];
-	v_stream = CRStreamVelocityFactor*sqrt(B2/rho);
+      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
+        idx = ELT(i, j, k);
+        rho = BaryonField[DensNum][idx];
 
-	dt_est = dx / (2.0 * CRStreamStabilityFactor * v_stream);
-	dt = enzo::min(dt, dt_est);
+        B2 = BaryonField[B1Num][idx] * BaryonField[B1Num][idx] +
+             BaryonField[B2Num][idx] * BaryonField[B2Num][idx] +
+             BaryonField[B3Num][idx] * BaryonField[B3Num][idx];
+        v_stream = CRStreamVelocityFactor * sqrt(B2 / rho);
 
-      } // end triple for loop
-  return SUCCESS; 
+        dt_est = dx / (2.0 * CRStreamStabilityFactor * v_stream);
+        dt = enzo::min(dt, dt_est);
+
+      }  // end triple for loop
+  return SUCCESS;
 }

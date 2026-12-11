@@ -9,15 +9,15 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -31,9 +31,7 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[])
-{
-
+Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -59,7 +57,7 @@ Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[])
       NumberOfPhotons[i] = Temp->GridData->CountPhotonNumber();
 
   /* Sum up numbers */
-  
+
   CommunicationAllSumValues(NumberOfPhotons, NumberOfGrids);
 
 #ifdef UNUSED
@@ -76,8 +74,7 @@ Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[])
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel, i++)
       Temp->GridData->SetNumberOfPhotonPackages(NumberOfPhotons[i]);
 
-  delete [] NumberOfPhotons;
+  delete[] NumberOfPhotons;
 
   return SUCCESS;
 }
-

@@ -30,21 +30,18 @@
 
 std::uint64_t mt_random(void);
 
-Eint Star::AssignFinalMassFromIMF(Real TimeUnits)
-{
-
+Eint Star::AssignFinalMassFromIMF(Real TimeUnits) {
   std::uint64_t random_int = mt_random();
-  const Eint max_random = (1<<16);
-  Real x = (Real) (random_int%max_random) / (Real) (max_random);
-  Real dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / 
-    (Real) (IMF_TABLE_ENTRIES-1);
+  const Eint max_random = (1 << 16);
+  Real x = (Real)(random_int % max_random) / (Real)(max_random);
+  Real dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / (Real)(IMF_TABLE_ENTRIES - 1);
 
   /* (binary) search for the mass bin corresponding to the random
      number */
 
-  Eint width = IMF_TABLE_ENTRIES/2;
-  Eint bin_number = IMF_TABLE_ENTRIES/2;
-  
+  Eint width = IMF_TABLE_ENTRIES / 2;
+  Eint bin_number = IMF_TABLE_ENTRIES / 2;
+
   while (width > 1) {
     width /= 2;
     if (x > IMFData[bin_number])
@@ -54,7 +51,7 @@ Eint Star::AssignFinalMassFromIMF(Real TimeUnits)
     else
       break;
   }
-  
+
   this->FinalMass = PopIIILowerMassCutoff * enzo::pow(10.0, bin_number * dm);
 
   /* Adjust the lifetime (taken from the fit in Schaerer 2002) now we
@@ -64,14 +61,14 @@ Eint Star::AssignFinalMassFromIMF(Real TimeUnits)
   Real logm = log10((Real)this->FinalMass);
 
   // First in years, then convert to code units
-  this->LifeTime = enzo::pow(10.0, (9.785 - 3.759*logm + 1.413*logm*logm - 
-			      0.186*logm*logm*logm)) / (TimeUnits/yr_s);
+  this->LifeTime =
+      enzo::pow(10.0, (9.785 - 3.759 * logm + 1.413 * logm * logm - 0.186 * logm * logm * logm)) /
+      (TimeUnits / yr_s);
 
-//  printf("random_num = %f, mass = %f Msun, lifetime = %f Myr\n",
-//	 x, this->FinalMass, this->LifeTime * TimeUnits / Myr_s);
+  //  printf("random_num = %f, mass = %f Msun, lifetime = %f Myr\n",
+  //	 x, this->FinalMass, this->LifeTime * TimeUnits / Myr_s);
 
   PopIIIInitialMassFunctionCalls++;
 
   return SUCCESS;
-
 }

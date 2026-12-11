@@ -26,19 +26,15 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, 
-				 Real &mass, Real &metallicity2, 
-				 Real &metallicity3,
-				 Real &coldgas_mass, Real AvgVelocity[])
-{
-
+Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &mass,
+                                  Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
+                                  Real AvgVelocity[]) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
- 
+
   /* Quick check to see if shell overlaps this grid.  Grid must
      overlap with a sphere of radius=radius1 but not be completely
      contained in a sphere with radius=radius0 */
@@ -47,16 +43,16 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1,
   bool inside_outer = true, contained_inner = true;
 
   for (dim = 0; dim < GridRank; dim++) {
-    contained_inner &= (GridLeftEdge[dim]  >= star->pos[dim] - radius0 &&
-			GridRightEdge[dim] <= star->pos[dim] + radius0);
+    contained_inner &= (GridLeftEdge[dim] >= star->pos[dim] - radius0 &&
+                        GridRightEdge[dim] <= star->pos[dim] + radius0);
     inside_outer &= !(star->pos[dim] - radius1 > GridRightEdge[dim] ||
-		      star->pos[dim] + radius1 < GridLeftEdge[dim]);
+                      star->pos[dim] + radius1 < GridLeftEdge[dim]);
   }
 
   if (!inside_outer || contained_inner)
     return SUCCESS;
 
-  this->DebugCheck((char*) "Grid_GetEnclosedMass");
+  this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
   FLOAT DomainWidth[MAX_DIMENSION];
   Eint size = 1;
@@ -67,31 +63,27 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1,
 
   /* Set the units. */
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, 
-    TimeUnits, VelocityUnits;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
-	   &VelocityUnits, Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
   Real CellWidthTemp = Real(CellWidth[0][0]);
 
-  Real MassConversion = (Real) (double(LengthUnits*CellWidthTemp) *
-				  double(LengthUnits*CellWidthTemp) *
-				  double(LengthUnits*CellWidthTemp) *
-				  double(DensityUnits) / SolarMass);
+  Real MassConversion =
+      (Real)(double(LengthUnits * CellWidthTemp) * double(LengthUnits * CellWidthTemp) *
+             double(LengthUnits * CellWidthTemp) * double(DensityUnits) / SolarMass);
 
   Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
   Eint Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields);
   Eint GENum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
-  Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields); 
+  Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
   if ((ColorField < 0) && (star->ReturnFeedbackFlag() == COLOR_FIELD))
-      ENZO_FAIL("Couldn't Find Color Field!");
+    ENZO_FAIL("Couldn't Find Color Field!");
 
   /* Find metallicity field and set flag. */
 
   Eint MetallicityField = FALSE, MetalNum;
-  if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) 
-      != -1)
+  if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) != -1)
     MetallicityField = TRUE;
   else
     MetalNum = 0;
@@ -99,8 +91,7 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1,
   /* Find SN colour field */
 
   Eint UseColour = FALSE, SNColourNum;
-  if ((SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields)) 
-      != -1)
+  if ((SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields)) != -1)
     UseColour = TRUE;
   else
     SNColourNum = 0;
@@ -115,7 +106,7 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1,
   Real ColdThreshold;
   Real MinimumTemperature = (MultiSpecies > 1) ? 1e3 : 1e4;
   if (DualEnergyFormalism) {
-    ColdThreshold = MinimumTemperature / (TemperatureUnits * (Gamma-1.0) * 0.6);
+    ColdThreshold = MinimumTemperature / (TemperatureUnits * (Gamma - 1.0) * 0.6);
     ThresholdField = BaryonField[GENum];
   } else {
     ColdThreshold = MinimumTemperature;
@@ -125,7 +116,6 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1,
 
   /* Set under subgrid field to zero */
 
-
   FLOAT delx, dely, delz;
   Real gasmass, dr2, radius0_2, radius1_2;
 
@@ -133,44 +123,41 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1,
   radius1_2 = radius1 * radius1;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - star->pos[2];
-    delz = enzo::min(delz, DomainWidth[2]-delz);
+    delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star->pos[2];
+    delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - star->pos[1];
-      dely = enzo::min(dely, DomainWidth[1]-dely);
-      index = (k*GridDimension[1] + j)*GridDimension[0] + GridStartIndex[0];
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) { 
+      dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star->pos[1];
+      dely = enzo::min(dely, DomainWidth[1] - dely);
+      index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+        if (BaryonField[NumberOfBaryonFields][index] != 0.0)
+          continue;
 
-	if (BaryonField[NumberOfBaryonFields][index] != 0.0)
-	  continue;
+        delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star->pos[0];
+        delx = enzo::min(delx, DomainWidth[0] - delx);
 
-	delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - star->pos[0];
-	delx = enzo::min(delx, DomainWidth[0]-delx);
+        dr2 = delx * delx + dely * dely + delz * delz;
 
-	dr2 = delx*delx + dely*dely + delz*delz;
-
-	if (dr2 >= radius0_2 && dr2 < radius1_2) {
-	  gasmass = BaryonField[DensNum][index] * MassConversion;
-	  mass += gasmass;
-	  if (star->ReturnFeedbackFlag() == COLOR_FIELD)
-	    BaryonField[ColorField][index] = BaryonField[DensNum][index];
-	  for (dim = 0; dim < GridRank; dim++)
-	    AvgVelocity[dim] += BaryonField[Vel1Num+dim][index] * gasmass;
-	  if (ThresholdField[index] < ColdThreshold)
-	    coldgas_mass += gasmass;
-	  if (MetallicityField)
-	    metallicity2 += BaryonField[MetalNum][index] * MassConversion;
-	  if (UseColour)
-	    metallicity3 += BaryonField[SNColourNum][index] * MassConversion;
-	}
-	
+        if (dr2 >= radius0_2 && dr2 < radius1_2) {
+          gasmass = BaryonField[DensNum][index] * MassConversion;
+          mass += gasmass;
+          if (star->ReturnFeedbackFlag() == COLOR_FIELD)
+            BaryonField[ColorField][index] = BaryonField[DensNum][index];
+          for (dim = 0; dim < GridRank; dim++)
+            AvgVelocity[dim] += BaryonField[Vel1Num + dim][index] * gasmass;
+          if (ThresholdField[index] < ColdThreshold)
+            coldgas_mass += gasmass;
+          if (MetallicityField)
+            metallicity2 += BaryonField[MetalNum][index] * MassConversion;
+          if (UseColour)
+            metallicity3 += BaryonField[SNColourNum][index] * MassConversion;
+        }
       }
     }
   }
 
   if (!DualEnergyFormalism)
-    delete [] ThresholdField;
+    delete[] ThresholdField;
 
   return SUCCESS;
-
 }

@@ -42,9 +42,8 @@ class SmartStarGrid : private grid {
   friend class ActiveParticleType_SmartStar;
 };
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 /*******************************
 
@@ -52,8 +51,7 @@ Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
  *******************************/
 
-ActiveParticleType::ActiveParticleType(void)
-{
+ActiveParticleType::ActiveParticleType(void) {
   Eint dim;
   CurrentGrid = NULL;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -67,8 +65,7 @@ ActiveParticleType::ActiveParticleType(void)
   Identifier = INT_UNDEFINED;
 }
 
-ActiveParticleType::ActiveParticleType(ActiveParticleType* part)
-{
+ActiveParticleType::ActiveParticleType(ActiveParticleType *part) {
   Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = part->pos[dim];
@@ -86,8 +83,7 @@ ActiveParticleType::ActiveParticleType(ActiveParticleType* part)
   WillDelete = part->WillDelete;
 }
 
-ActiveParticleType::ActiveParticleType(grid *_grid, ActiveParticleFormationData &data)
-{
+ActiveParticleType::ActiveParticleType(grid *_grid, ActiveParticleFormationData &data) {
   Eint dim;
   CurrentGrid = _grid;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -104,10 +100,7 @@ ActiveParticleType::ActiveParticleType(grid *_grid, ActiveParticleFormationData 
   WillDelete = false;
 }
 
-
-ActiveParticleType::~ActiveParticleType(void)
-{
-}
+ActiveParticleType::~ActiveParticleType(void) {}
 
 /***************
 
@@ -115,8 +108,7 @@ ActiveParticleType::~ActiveParticleType(void)
 
  ***************/
 
-void ActiveParticleType::operator=(ActiveParticleType *a)
-{
+void ActiveParticleType::operator=(ActiveParticleType *a) {
   Eint dim;
   CurrentGrid = a->CurrentGrid;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -140,9 +132,8 @@ void ActiveParticleType::operator=(ActiveParticleType *a)
 
  **********************/
 
-template<class active_particle_class>
-active_particle_class *ActiveParticleType::copy(void)
-{
+template <class active_particle_class>
+active_particle_class *ActiveParticleType::copy(void) {
   Eint i, dim;
   active_particle_class *a = new active_particle_class();
   a->CurrentGrid = CurrentGrid;
@@ -161,47 +152,41 @@ active_particle_class *ActiveParticleType::copy(void)
   return a;
 }
 
-void ActiveParticleType::ConvertMassToSolar(void)
-{
+void ActiveParticleType::ConvertMassToSolar(void) {
   double dx;
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits, MassConversion;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, CurrentGrid->Time);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, MassConversion;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           CurrentGrid->Time);
   dx = LengthUnits * CurrentGrid->CellWidth[0][0];
-  MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / SolarMass);
+  MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / SolarMass);
   this->Mass *= MassConversion;
   return;
 }
 
-void  ActiveParticleType::AdjustVelocity(Real VelocityIncrement[])
-{ 
+void ActiveParticleType::AdjustVelocity(Real VelocityIncrement[]) {
   Eint i;
-  for (i = 0; i<3; i++)
+  for (i = 0; i < 3; i++)
     vel[i] += VelocityIncrement[i];
   return;
 }
 
-void ActiveParticleType::SetVelocity(Real NewVelocity[])
-{
+void ActiveParticleType::SetVelocity(Real NewVelocity[]) {
   Eint i;
-  for (i = 0; i<3; i++)
+  for (i = 0; i < 3; i++)
     vel[i] = NewVelocity[i];
   return;
 }
 
-void ActiveParticleType::SetPosition(FLOAT NewPosition[])
-{
+void ActiveParticleType::SetPosition(FLOAT NewPosition[]) {
   Eint i;
-  for (i = 0; i<3; i++)
+  for (i = 0; i < 3; i++)
     pos[i] = NewPosition[i];
   return;
 }
 
-void ActiveParticleType::SetPositionPeriod(FLOAT period[])
-{
+void ActiveParticleType::SetPositionPeriod(FLOAT period[]) {
   Eint i;
-  for (i = 0; i<3; i++) {
+  for (i = 0; i < 3; i++) {
     pos[i] = fmod(pos[i], period[i]);
     if (pos[i] < 0) {
       pos[i] += period[i];
@@ -210,12 +195,10 @@ void ActiveParticleType::SetPositionPeriod(FLOAT period[])
   return;
 }
 
-
 /*
  * Merge active particles 
  */
-void ActiveParticleType::Merge(ActiveParticleType *a)
-{
+void ActiveParticleType::Merge(ActiveParticleType *a) {
   Eint dim;
   double ratio1, ratio2;
   ratio1 = Mass / (Mass + a->Mass);
@@ -229,7 +212,6 @@ void ActiveParticleType::Merge(ActiveParticleType *a)
 
   return;
 }
-
 
 /*
  * This is a little bit more advanced merging. 
@@ -238,8 +220,7 @@ void ActiveParticleType::Merge(ActiveParticleType *a)
  * This star becomes the "new star" if 
  * 1. It's mass is greater than the "a" star.
  */
-void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a)
-{
+void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a) {
   Eint dim;
   double ratio1, ratio2;
 
@@ -249,20 +230,17 @@ void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a)
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = ratio1 * pos[dim] + ratio2 * a->pos[dim];
     vel[dim] = ratio1 * vel[dim] + ratio2 * a->vel[dim];
- 
   }
-  if(Mass > a->Mass) {
+  if (Mass > a->Mass) {
     ;
-  }
-  else {
+  } else {
     BirthTime = a->BirthTime;
     oldmass = a->oldmass;
     TimeIndex = a->TimeIndex;
-    for(Eint i = 0; i < NTIMES; i++)
-      {
-	AccretionRateTime[i] = a->AccretionRateTime[i];
-	AccretionRate[i] = a->AccretionRate[i];	
-      }
+    for (Eint i = 0; i < NTIMES; i++) {
+      AccretionRateTime[i] = a->AccretionRateTime[i];
+      AccretionRate[i] = a->AccretionRate[i];
+    }
   }
   Mass += a->Mass;
   NotEjectedMass += a->NotEjectedMass;
@@ -270,16 +248,14 @@ void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a)
   return;
 }
 
-bool ActiveParticleType::Mergable(ActiveParticleType *a)
-{
+bool ActiveParticleType::Mergable(ActiveParticleType *a) {
   // Only merge yet-to-be born stars
   return type == a->type && type < 0;
 }
 
 #ifdef UNUSED
-bool ActiveParticleType::MergableMBH(ActiveParticleType *a)
-{
-  // Merge MBH particle with another 
+bool ActiveParticleType::MergableMBH(ActiveParticleType *a) {
+  // Merge MBH particle with another
   return type == a->type && type == MBH;
 }
 #endif
@@ -288,13 +264,12 @@ bool ActiveParticleType::MergableMBH(ActiveParticleType *a)
  * Return the square of the separation between two active 
  * particles
  */
-Real ActiveParticleType::Separation2(ActiveParticleType *a)
-{
+Real ActiveParticleType::Separation2(ActiveParticleType *a) {
   Eint dim;
   Real dr, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dr = pos[dim] - a->pos[dim];
-    result += dr*dr;
+    result += dr * dr;
   }
   return result;
 }
@@ -303,29 +278,29 @@ Real ActiveParticleType::Separation2(ActiveParticleType *a)
  * Return the the separation between two active 
  * particles
  */
-Real ActiveParticleType::Separation(ActiveParticleType *a)  { return sqrt(this->Separation2(a)); }
+Real ActiveParticleType::Separation(ActiveParticleType *a) {
+  return sqrt(this->Separation2(a));
+}
 
-Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a)
-{
+Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a) {
   Eint dim;
   Real dv, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dv = vel[dim] - a->vel[dim];
-    result += dv*dv;
+    result += dv * dv;
   }
   return result;
 }
 
-void ActiveParticleType::UpdatePositionVelocity(void)
-{
+void ActiveParticleType::UpdatePositionVelocity(void) {
   Eint i, dim;
   Eint _id = -1;
-  if (CurrentGrid != NULL && type >= 0) { // on local processor and active
+  if (CurrentGrid != NULL && type >= 0) {  // on local processor and active
     // Search for particle
     for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
       if (Identifier == CurrentGrid->ParticleNumber[i]) {
-	_id = i;
-	break;
+        _id = i;
+        break;
       }
     assert(_id >= 0);
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -336,8 +311,7 @@ void ActiveParticleType::UpdatePositionVelocity(void)
   return;
 }
 
-void ActiveParticleType::CopyFromParticle(grid *_grid, Eint _id, Eint _level)
-{
+void ActiveParticleType::CopyFromParticle(grid *_grid, Eint _id, Eint _level) {
   Eint dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = _grid->ParticlePosition[dim][_id];
@@ -348,35 +322,32 @@ void ActiveParticleType::CopyFromParticle(grid *_grid, Eint _id, Eint _level)
   GridID = _grid->ID;
 
   // No more attributes.  Everything stored in active particles.
-//  BirthTime = _grid->ParticleAttribute[0][_id];
-//  DynamicalTime = _grid->ParticleAttribute[1][_id];
-//  Metallicity = _grid->ParticleAttribute[2][_id];
+  //  BirthTime = _grid->ParticleAttribute[0][_id];
+  //  DynamicalTime = _grid->ParticleAttribute[1][_id];
+  //  Metallicity = _grid->ParticleAttribute[2][_id];
 
-  // below is removed because we want to keep Star->Mass as double 
+  // below is removed because we want to keep Star->Mass as double
   // during the run - Ji-hoon Kim, Dec.2009
-//  Mass = (double)(_grid->ParticleMass[_id]); 
-//  this->ConvertMassToSolar();
+  //  Mass = (double)(_grid->ParticleMass[_id]);
+  //  this->ConvertMassToSolar();
   return;
 }
 
-void ActiveParticleType::PrintInfo(void)
-{
-  enzo::print("[P{}] ActiveParticle {}: pos = {:f} {:f} {:f}, vel = {:f} {:f} {:f}\n", MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
+void ActiveParticleType::PrintInfo(void) {
+  enzo::print("[P{}] ActiveParticle {}: pos = {:f} {:f} {:f}, vel = {:f} {:f} {:f}\n",
+              MyProcessorNumber, Identifier, pos[0], pos[1], pos[2], vel[0], vel[1], vel[2]);
   enzo::print("\t birthtime = {:f}, tdyn = {:f}\n", BirthTime, DynamicalTime);
   enzo::print("\t Z = {:g}\n", Metallicity);
   enzo::print("\t mass = {:g}, type = {}, grid {}, lvl {}\n", Mass, type, GridID, level);
   return;
 }
 
-bool ActiveParticleType::ShouldDelete(void)
-{
+bool ActiveParticleType::ShouldDelete(void) {
   return this->WillDelete != 0;
 }
 
-
 #ifdef TRANSFER
-RadiationSourceEntry* ActiveParticleType::RadiationSourceInitialize(void)
-{
+RadiationSourceEntry *ActiveParticleType::RadiationSourceInitialize(void) {
   /* The active particle routine that calls this helper function needs to also define
      1. Lifetime
      2. Luminosity
@@ -385,22 +356,20 @@ RadiationSourceEntry* ActiveParticleType::RadiationSourceInitialize(void)
    */
   RadiationSourceEntry *source = new RadiationSourceEntry;
   source->PreviousSource = GlobalRadiationSources;
-  source->NextSource     = GlobalRadiationSources->NextSource;
-  source->SuperSource    = NULL; // Define this when constructing source tree
-  source->GridID         = this->GridID;
-  source->GridLevel      = this->level;
-  source->Type           = this->type;
-  source->CreationTime   = this->BirthTime;
-  source->RampTime       = 0.0;
-  source->Orientation    = NULL;
-  source->Position       = new FLOAT[3];
+  source->NextSource = GlobalRadiationSources->NextSource;
+  source->SuperSource = NULL;  // Define this when constructing source tree
+  source->GridID = this->GridID;
+  source->GridLevel = this->level;
+  source->Type = this->type;
+  source->CreationTime = this->BirthTime;
+  source->RampTime = 0.0;
+  source->Orientation = NULL;
+  source->Position = new FLOAT[3];
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
     if (this->pos[dim] < DomainLeftEdge[dim])
-      source->Position[dim] = this->pos[dim] +
-	DomainRightEdge[dim] - DomainLeftEdge[dim];
+      source->Position[dim] = this->pos[dim] + DomainRightEdge[dim] - DomainLeftEdge[dim];
     else if (this->pos[dim] >= DomainRightEdge[dim])
-      source->Position[dim] = this->pos[dim] -
-	DomainRightEdge[dim] + DomainLeftEdge[dim];
+      source->Position[dim] = this->pos[dim] - DomainRightEdge[dim] + DomainLeftEdge[dim];
     else
       source->Position[dim] = this->pos[dim];
   }
@@ -409,16 +378,13 @@ RadiationSourceEntry* ActiveParticleType::RadiationSourceInitialize(void)
 }
 #endif /* TRANSFER */
 
-Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
-{
-
+Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
   if (CurrentGrid == NULL)
     return SUCCESS;
-  SmartStarGrid *thisGrid =
-    static_cast<SmartStarGrid *>(CurrentGrid);
+  SmartStarGrid *thisGrid = static_cast<SmartStarGrid *>(CurrentGrid);
   if (CurrentGrid->GetGridRank() != MAX_DIMENSION) {
     ENZO_FAIL("SmartStar:AccreteAngularMomentum: 1 or 2 dimension is not implemented! \n");
-   }
+  }
 
   Eint dim, i, j, k, index;
   double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
@@ -427,73 +393,75 @@ Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum()
   FLOAT delx, dely, delz, velx, vely, velz, time = CurrentGrid->ReturnTime();
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-  	   &TimeUnits, &VelocityUnits, time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time);
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-					  Vel3Num, TENum);
+  CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
- if (ComovingCoordinates) {
+  if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(time, &a, &dadt);
-    BoxSize = ComovingBoxSize/HubbleConstantNow*a/(1+InitialRedshift);
+    BoxSize = ComovingBoxSize / HubbleConstantNow * a / (1 + InitialRedshift);
   } else
-    BoxSize = LengthUnits/Mpc_cm; // to Mpc
+    BoxSize = LengthUnits / Mpc_cm;  // to Mpc
 
-  DensityConversion = FLOAT(double(DensityUnits) / SolarMass * pow(Mpc_cm, 3)); // to Msun/Mpc^3
-  VelocityConversion = FLOAT(double(VelocityUnits) / 1.0e5); // to km/s
+  DensityConversion = FLOAT(double(DensityUnits) / SolarMass * pow(Mpc_cm, 3));  // to Msun/Mpc^3
+  VelocityConversion = FLOAT(double(VelocityUnits) / 1.0e5);                     // to km/s
 
   Real CellWidthTemp = CurrentGrid->GetCellWidth(0, 0);
 
-  for (dim = 0; dim < MAX_DIMENSION; dim++) 
-    CellVolume *= CellWidthTemp*BoxSize; // in Mpc^3
+  for (dim = 0; dim < MAX_DIMENSION; dim++)
+    CellVolume *= CellWidthTemp * BoxSize;  // in Mpc^3
 
   /* indices for SS particle */
 
-  i = (Eint)((pos[0] - CurrentGrid->GetCellLeftEdge(0,0)) / CellWidthTemp);
-  j = (Eint)((pos[1] - CurrentGrid->GetCellLeftEdge(1,0)) / CellWidthTemp);
-  k = (Eint)((pos[2] - CurrentGrid->GetCellLeftEdge(2,0)) / CellWidthTemp);
+  i = (Eint)((pos[0] - CurrentGrid->GetCellLeftEdge(0, 0)) / CellWidthTemp);
+  j = (Eint)((pos[1] - CurrentGrid->GetCellLeftEdge(1, 0)) / CellWidthTemp);
+  k = (Eint)((pos[2] - CurrentGrid->GetCellLeftEdge(2, 0)) / CellWidthTemp);
 
   /* Find angular momentum in 27 cells */
 
   for (Eint kk = -1; kk <= 1; kk++) {
     // relative position
-    delz = (CurrentGrid->GetCellLeftEdge(2, k+kk) + 0.5*CurrentGrid->GetCellWidth(2, 0)
-	    - pos[2]) * BoxSize; // in Mpc
+    delz =
+        (CurrentGrid->GetCellLeftEdge(2, k + kk) + 0.5 * CurrentGrid->GetCellWidth(2, 0) - pos[2]) *
+        BoxSize;  // in Mpc
 
     for (Eint jj = -1; jj <= 1; jj++) {
-      dely = (CurrentGrid->GetCellLeftEdge(1, j+jj) + 0.5*CurrentGrid->GetCellWidth(1,0) 
-	      - pos[1]) * BoxSize;
+      dely = (CurrentGrid->GetCellLeftEdge(1, j + jj) + 0.5 * CurrentGrid->GetCellWidth(1, 0) -
+              pos[1]) *
+             BoxSize;
 
       for (Eint ii = -1; ii <= 1; ii++) {
-	delx = (CurrentGrid->GetCellLeftEdge(0, i+ii) + 0.5*CurrentGrid->GetCellWidth(0, 0) 
-		- pos[0]) * BoxSize;
+        delx = (CurrentGrid->GetCellLeftEdge(0, i + ii) + 0.5 * CurrentGrid->GetCellWidth(0, 0) -
+                pos[0]) *
+               BoxSize;
 
-	index = i+ii+(j+jj+(k+kk)*CurrentGrid->GetGridDimension(1))*CurrentGrid->GetGridDimension(0);
-	gas_mass = thisGrid->BaryonField[DensNum][index] * 
-	  DensityConversion * CellVolume; // in Msun
+        index = i + ii +
+                (j + jj + (k + kk) * CurrentGrid->GetGridDimension(1)) *
+                    CurrentGrid->GetGridDimension(0);
+        gas_mass =
+            thisGrid->BaryonField[DensNum][index] * DensityConversion * CellVolume;  // in Msun
 
-	// relative velocity
-	velx = (thisGrid->BaryonField[Vel1Num][index] - vel[0]) * VelocityConversion; // in km/s
-	vely = (thisGrid->BaryonField[Vel2Num][index] - vel[1]) * VelocityConversion;
-	velz = (thisGrid->BaryonField[Vel3Num][index] - vel[2]) * VelocityConversion;
-	
-	// store gas angular momentum in: Msun * Mpc * km/s
-	gas_angmom[0] += gas_mass * ( vely*delz - velz*dely); 
-	gas_angmom[1] += gas_mass * (-velx*delz + velz*delx);
-	gas_angmom[2] += gas_mass * ( velx*dely - vely*delx);
-	total_gas_mass += gas_mass;
+        // relative velocity
+        velx = (thisGrid->BaryonField[Vel1Num][index] - vel[0]) * VelocityConversion;  // in km/s
+        vely = (thisGrid->BaryonField[Vel2Num][index] - vel[1]) * VelocityConversion;
+        velz = (thisGrid->BaryonField[Vel3Num][index] - vel[2]) * VelocityConversion;
+
+        // store gas angular momentum in: Msun * Mpc * km/s
+        gas_angmom[0] += gas_mass * (vely * delz - velz * dely);
+        gas_angmom[1] += gas_mass * (-velx * delz + velz * delx);
+        gas_angmom[2] += gas_mass * (velx * dely - vely * delx);
+        total_gas_mass += gas_mass;
       }
     }
   }
 
- // specific gas angular momentum in: Mpc * km/s
+  // specific gas angular momentum in: Mpc * km/s
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     gas_angmom[dim] /= total_gas_mass;
 
   // finally store angular momentum onto MBH in: Msun * Mpc * km/s
-  for (dim = 0; dim < MAX_DIMENSION; dim++) 
+  for (dim = 0; dim < MAX_DIMENSION; dim++)
     Accreted_angmom[dim] = (Real)(this->NotEjectedMass * gas_angmom[dim]);
   return SUCCESS;
 }
-

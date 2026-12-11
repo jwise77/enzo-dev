@@ -22,8 +22,6 @@
 #include <stdio.h>
 #include <math.h>
 
-
-
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -32,77 +30,73 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* function prototypes */
- 
+
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
- 
+
 /* This macro converts a float and writes it to the local buffer, which,
    when full is written to the file pointed to by fptr. */
- 
- 
-Eint grid::Group_WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_name, Eint grid_id, hid_t file_id)
-{
- 
+
+Eint grid::Group_WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_name, Eint grid_id,
+                                      hid_t file_id) {
   Eint dim, i, field, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* Compute coefficient factors for linear interpolation in time.
      Note: interp = coef1*Old + coef2*New. */
- 
+
   Real coef1 = 0, coef2 = 1;
   if (Time != WriteTime) {
     if (Time <= OldTime) {
       ENZO_FAIL("WGI: fields are at the same time or worse.\n");
     } else {
-      coef1 = enzo::max((Time - WriteTime)/
-		  (Time - OldTime), 0.0);
-      coef2  = (1.0 - coef1);
+      coef1 = enzo::max((Time - WriteTime) / (Time - OldTime), 0.0);
+      coef2 = (1.0 - coef1);
     }
   }
- 
+
   /* Interpolate grid to given time and save old variables. */
- 
+
   Real *SavedBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
   if (coef2 != 1 && MyProcessorNumber == ProcessorNumber)
     for (field = 0; field < NumberOfBaryonFields; field++) {
       SavedBaryonField[field] = BaryonField[field];
       BaryonField[field] = new Real[size];
       for (i = 0; i < size; i++)
-	BaryonField[field][i] = coef1*OldBaryonField[field][i] +
-	                        coef2*SavedBaryonField[field][i];
+        BaryonField[field][i] =
+            coef1 * OldBaryonField[field][i] + coef2 * SavedBaryonField[field][i];
     }
- 
+
   /* Move particles to given time. */
- 
+
   Real TimeDifference = WriteTime - Time;
   if (this->UpdateParticlePosition(TimeDifference) == FAIL) {
     ENZO_FAIL("Error in grid->UpdateParticlePosition.\n");
   }
- 
+
   /* Write grid (temporarily replace Time with WriteTime). */
- 
+
   FLOAT SavedTime = Time;
   Time = WriteTime;
   if (this->Group_WriteGrid(fptr, base_name, grid_id, file_id) == FAIL) {
     ENZO_FAIL("Error in grid->Group_WriteGrid.\n");
   }
   Time = SavedTime;
- 
+
   /* Move particles back. */
- 
+
   this->UpdateParticlePosition(-TimeDifference);
- 
+
   /* Copy saved baryon fields back. */
- 
+
   if (coef2 != 1 && MyProcessorNumber == ProcessorNumber)
 
     for (field = 0; field < NumberOfBaryonFields; field++) {
-      delete [] BaryonField[field];
+      delete[] BaryonField[field];
       BaryonField[field] = SavedBaryonField[field];
     }
- 
+
   return SUCCESS;
 }
- 

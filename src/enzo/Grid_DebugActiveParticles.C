@@ -26,9 +26,7 @@
 
 #include "ActiveParticle.h"
 
-Eint grid::DebugActiveParticles(Eint level)
-{
-
+Eint grid::DebugActiveParticles(Eint level) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfActiveParticles == 0)
     return SUCCESS;
 
@@ -49,14 +47,15 @@ Eint grid::DebugActiveParticles(Eint level)
     inside = this->PointInGrid(pos);
     if (inside == FALSE) {
       enzo::print("Active particle outside grid!  level {}, grid {}\n", level, this->ID);
-      enzo::print("\t pos       = {} {} {}\n", enzo::full_prec(pos[0]), enzo::full_prec(pos[1]), enzo::full_prec(pos[2]));
-      enzo::print("\t left edge = {} {} {}\n", enzo::full_prec(GridLeftEdge[0]), enzo::full_prec(GridLeftEdge[1]), enzo::full_prec(GridLeftEdge[2]));
-      enzo::print("\t right edge = {} {} {}\n", enzo::full_prec(GridRightEdge[0]), enzo::full_prec(GridRightEdge[1]), enzo::full_prec(GridRightEdge[2]));
+      enzo::print("\t pos       = {} {} {}\n", enzo::full_prec(pos[0]), enzo::full_prec(pos[1]),
+                  enzo::full_prec(pos[2]));
+      enzo::print("\t left edge = {} {} {}\n", enzo::full_prec(GridLeftEdge[0]),
+                  enzo::full_prec(GridLeftEdge[1]), enzo::full_prec(GridLeftEdge[2]));
+      enzo::print("\t right edge = {} {} {}\n", enzo::full_prec(GridRightEdge[0]),
+                  enzo::full_prec(GridRightEdge[1]), enzo::full_prec(GridRightEdge[2]));
       ENZO_FAIL("");
     }
-
   }
 
   return SUCCESS;
-
 }

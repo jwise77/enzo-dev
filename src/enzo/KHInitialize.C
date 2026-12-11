@@ -36,45 +36,40 @@
 #include "TopGridData.h"
 
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
-                     Eint level);
-Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                 TopGridData &MetaData)
-{
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
+  const char *TEName = "TotalEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
 
   /* parameter declarations */
 
-  
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint  dim, ret, level;
+  Eint dim, ret, level;
 
   /* set default parameters */
 
-  Eint RefineAtStart             = TRUE; 
-  Real KHInnerPressure         = 2.5;
-  Real KHOuterPressure         = 2.5;
-  Real KHVelocityJump          = 1.0;
+  Eint RefineAtStart = TRUE;
+  Real KHInnerPressure = 2.5;
+  Real KHOuterPressure = 2.5;
+  Real KHVelocityJump = 1.0;
   Real KHPerturbationAmplitude = 0.1;
-  Real KHInnerDensity          = 2.0;
-  Real KHOuterDensity          = 1.0;
-  Real KHBulkVelocity          = 0.0;
-  Eint   KHRamp                  = 1;    // Convergent ICs with Ramp
-  Real KHRampWidth             = 0.05;
-  Eint   KHRandomSeed            = 123456789;
+  Real KHInnerDensity = 2.0;
+  Real KHOuterDensity = 1.0;
+  Real KHBulkVelocity = 0.0;
+  Eint KHRamp = 1;  // Convergent ICs with Ramp
+  Real KHRampWidth = 0.05;
+  Eint KHRandomSeed = 123456789;
 
   Real KHInnerInternalEnergy, KHOuterInternalEnergy;
 
   /* read input from file */
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -92,29 +87,28 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "KH") && 
-        line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
+    if (ret == 0 && strstr(line, "=") && strstr(line, "KH") && line[0] != '#' &&
+        MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
-
+  }  // end input from parameter file
 
   /* Compute internal energies and set velocities */
 
-  KHInnerInternalEnergy    = KHInnerPressure/((Gamma - 1.0)*KHInnerDensity);
-  KHOuterInternalEnergy    = KHOuterPressure/((Gamma - 1.0)*KHOuterDensity);
+  KHInnerInternalEnergy = KHInnerPressure / ((Gamma - 1.0) * KHInnerDensity);
+  KHOuterInternalEnergy = KHOuterPressure / ((Gamma - 1.0) * KHOuterDensity);
   Real KHInnerVelocity[3] = {0.0, 0.0, 0.0};
   Real KHOuterVelocity[3] = {0.0, 0.0, 0.0};
   Real KHBField[3] = {0.0, 0.0, 0.0};
   /* gas initally moving right */
-  KHInnerVelocity[0]      += 0.5*KHVelocityJump + KHBulkVelocity; 
+  KHInnerVelocity[0] += 0.5 * KHVelocityJump + KHBulkVelocity;
   /* gas initally moving left */
-  KHOuterVelocity[0]      -= 0.5*KHVelocityJump - KHBulkVelocity; 
+  KHOuterVelocity[0] -= 0.5 * KHVelocityJump - KHBulkVelocity;
 
   /* set the periodic boundaries */
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-    MetaData.LeftFaceBoundaryCondition[dim]  = periodic;
+    MetaData.LeftFaceBoundaryCondition[dim] = periodic;
     MetaData.RightFaceBoundaryCondition[dim] = periodic;
   }
 
@@ -124,27 +118,18 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
      in domain.  */
 
   if (KHRamp == 0) {
-
     /* set up uniform grid without an inner flow */
-    if (TopGrid.GridData->InitializeUniformGrid(KHOuterDensity, 
-                                                KHOuterInternalEnergy,
-                                                KHOuterInternalEnergy,
-                                                KHOuterVelocity, 
+    if (TopGrid.GridData->InitializeUniformGrid(KHOuterDensity, KHOuterInternalEnergy,
+                                                KHOuterInternalEnergy, KHOuterVelocity,
                                                 KHBField) == FAIL) {
-        ENZO_FAIL("Error in InitializeUniformGrid.");
+      ENZO_FAIL("Error in InitializeUniformGrid.");
     }
 
     /* set up the inner flow and add noise to velocities */
-    if (TopGrid.GridData->KHInitializeGrid(KHInnerDensity, 
-                                           KHInnerInternalEnergy,
-                                           KHOuterInternalEnergy,
-                                           KHPerturbationAmplitude,
-                                           KHInnerVelocity[0], 
-                                           KHOuterVelocity[0],
-                                           KHInnerPressure,
-                                           KHOuterPressure,
-                                           KHRandomSeed)
-        == FAIL) {
+    if (TopGrid.GridData->KHInitializeGrid(KHInnerDensity, KHInnerInternalEnergy,
+                                           KHOuterInternalEnergy, KHPerturbationAmplitude,
+                                           KHInnerVelocity[0], KHOuterVelocity[0], KHInnerPressure,
+                                           KHOuterPressure, KHRandomSeed) == FAIL) {
       ENZO_FAIL("Error in KHInitializeGrid.");
     }
   }
@@ -156,34 +141,23 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
      convergent behavior as resolution increases.  */
 
   else {
-
     /* initialize grid and fields */
-    if (TopGrid.GridData->InitializeUniformGrid(KHOuterDensity, 
-                                                KHOuterInternalEnergy,
-                                                KHOuterInternalEnergy,
-                                                KHOuterVelocity, 
+    if (TopGrid.GridData->InitializeUniformGrid(KHOuterDensity, KHOuterInternalEnergy,
+                                                KHOuterInternalEnergy, KHOuterVelocity,
                                                 KHBField) == FAIL) {
-        ENZO_FAIL("Error in InitializeUniformGrid.");
+      ENZO_FAIL("Error in InitializeUniformGrid.");
     }
 
-    if (TopGrid.GridData->KHInitializeGridRamp(KHInnerDensity, 
-                                               KHOuterDensity,
-                                               KHInnerInternalEnergy,
-                                               KHOuterInternalEnergy,
-                                               KHPerturbationAmplitude,
-                                               KHInnerVelocity[0], 
-                                               KHOuterVelocity[0],
-                                               KHInnerPressure,
-                                               KHOuterPressure,
-                                               KHRampWidth)
-        == FAIL) {
+    if (TopGrid.GridData->KHInitializeGridRamp(
+            KHInnerDensity, KHOuterDensity, KHInnerInternalEnergy, KHOuterInternalEnergy,
+            KHPerturbationAmplitude, KHInnerVelocity[0], KHOuterVelocity[0], KHInnerPressure,
+            KHOuterPressure, KHRampWidth) == FAIL) {
       ENZO_FAIL("Error in KHInitializeGridRamp.");
     }
 
     /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
-
       /* Declare, initialize and fill out the LevelArray. */
 
       LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
@@ -198,40 +172,33 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
         if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
           ENZO_FAIL("Error in RebuildHierarchy.");
         }
-        if (LevelArray[level+1] == NULL)
+        if (LevelArray[level + 1] == NULL)
           break;
-        LevelHierarchyEntry *Temp = LevelArray[level+1];
+        LevelHierarchyEntry *Temp = LevelArray[level + 1];
         while (Temp != NULL) {
-          if (Temp->GridData->KHInitializeGridRamp(KHInnerDensity, 
-                                                   KHOuterDensity,
-                                                   KHInnerInternalEnergy,
-                                                   KHOuterInternalEnergy,
-                                                   KHPerturbationAmplitude,
-                                                   KHInnerVelocity[0], 
-                                                   KHOuterVelocity[0],
-                                                   KHInnerPressure,
-                                                   KHOuterPressure,
-                                                   KHRampWidth)
-              == FAIL) {
+          if (Temp->GridData->KHInitializeGridRamp(
+                  KHInnerDensity, KHOuterDensity, KHInnerInternalEnergy, KHOuterInternalEnergy,
+                  KHPerturbationAmplitude, KHInnerVelocity[0], KHOuterVelocity[0], KHInnerPressure,
+                  KHOuterPressure, KHRampWidth) == FAIL) {
             ENZO_FAIL("Error in KHInitializeGridRamp.");
           }
           Temp = Temp->NextGridThisLevel;
         }
-      } // end: loop over levels
+      }  // end: loop over levels
 
       /* Loop back from the bottom, restoring the consistency among levels. */
 
       for (level = MaximumRefinementLevel; level > 0; level--) {
         LevelHierarchyEntry *Temp = LevelArray[level];
         while (Temp != NULL) {
-          if (Temp->GridData->ProjectSolutionToParentGrid(
-                   *LevelArray[level-1]->GridData) == FAIL) {
+          if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) ==
+              FAIL) {
             ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
           }
           Temp = Temp->NextGridThisLevel;
         }
       }
-    } // end: if RefineAtStart
+    }  // end: if RefineAtStart
   }
   enzo::print("KH: single grid start-up.\n");
 
@@ -259,5 +226,4 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   return SUCCESS;
-
 }

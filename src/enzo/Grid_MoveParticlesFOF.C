@@ -24,12 +24,9 @@
 #include "Grid.h"
 
 #include "FOF_allvars.h"
- 
-Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data* &P, 
-			   Eint &Index, FOFData AllVars, Real VelocityUnits, 
-			   double MassUnits, Eint CopyDirection)
-{
 
+Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFData AllVars,
+                            Real VelocityUnits, double MassUnits, Eint CopyDirection) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -46,27 +43,25 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data* &P,
   BoxSizeInv = 1.0 / AllVars.BoxSize;
 
   if (CopyDirection == COPY_OUT) {
-
     Index0 = Index;
 
     for (dim = 0; dim < GridRank; dim++) {
       Index = Index0;
       for (i = 0; i < NumberOfParticles; i++, Index++) {
-	P[Index].Pos[dim] = AllVars.BoxSize * ParticlePosition[dim][i];
-	P[Index].Vel[dim] = ParticleVelocity[dim][i] * VelocityConv;
+        P[Index].Pos[dim] = AllVars.BoxSize * ParticlePosition[dim][i];
+        P[Index].Vel[dim] = ParticleVelocity[dim][i] * VelocityConv;
       }
     }
 
     for (j = 0; j < NumberOfParticleAttributes; j++) {
       Index = Index0;
       for (i = 0; i < NumberOfParticles; i++, Index++)
-    	P[Index].Attr[j] = ParticleAttribute[j][i];
+        P[Index].Attr[j] = ParticleAttribute[j][i];
     }
 
     Index = Index0;
     for (i = 0; i < NumberOfParticles; i++, Index++) {
-
-      P[Index].slab = (Eint) (ParticlePosition[0][i] * NumberOfProcessors);
+      P[Index].slab = (Eint)(ParticlePosition[0][i] * NumberOfProcessors);
 
       P[Index].Mass = ParticleMass[i] * MassConv;
 
@@ -77,22 +72,21 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data* &P,
 
       P[Index].Energy = 0.0;
       P[Index].Rho = 0.0;
-
     }
 
     this->DeleteParticles();
 
-  } // ENDIF (COPY_OUT)
+  }  // ENDIF (COPY_OUT)
 
   else {
-
     /* When we create the smoothed DM fields, we copy particles across
        periodic boundaries.  Don't copy back these duplicated
        particles. */
 
-    Eint npart = AllVars.Nlocal;//slab[MyProcessorNumber];
+    Eint npart = AllVars.Nlocal;  //slab[MyProcessorNumber];
     for (i = 0; i < AllVars.Nlocal; i++)
-      if (P[i].PartID < 0 || P[i].slab != MyProcessorNumber) npart--;
+      if (P[i].PartID < 0 || P[i].slab != MyProcessorNumber)
+        npart--;
 
     /* Only move particles in this slab -- exclude the shadows. */
 
@@ -100,27 +94,26 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data* &P,
 
     for (dim = 0; dim < GridRank; dim++)
       for (i = 0; i < AllVars.Nlocal; i++)
-	if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0) {
-	  ParticlePosition[dim][i] = P[i].Pos[dim] * BoxSizeInv;
-	  ParticleVelocity[dim][i] = P[i].Vel[dim] * VelConvInv;
-	}
+        if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0) {
+          ParticlePosition[dim][i] = P[i].Pos[dim] * BoxSizeInv;
+          ParticleVelocity[dim][i] = P[i].Vel[dim] * VelConvInv;
+        }
 
     for (j = 0; j < NumberOfParticleAttributes; j++)
       for (i = 0; i < AllVars.Nlocal; i++)
-	if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0)
-	  ParticleAttribute[j][i] = P[i].Attr[j];
+        if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0)
+          ParticleAttribute[j][i] = P[i].Attr[j];
 
-    for (i = 0; i < AllVars.Nlocal; i++) 
+    for (i = 0; i < AllVars.Nlocal; i++)
       if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0) {
-	ParticleMass[i] = P[i].Mass * MassConvInv;
-	ParticleType[i] = P[i].Type;
-	ParticleNumber[i] = P[i].PartID;
+        ParticleMass[i] = P[i].Mass * MassConvInv;
+        ParticleType[i] = P[i].Type;
+        ParticleNumber[i] = P[i].PartID;
       }
 
     NumberOfParticles = npart;
 
-  } // ENDELSE (COPY_IN)
+  }  // ENDELSE (COPY_IN)
 
   return SUCCESS;
-
 }

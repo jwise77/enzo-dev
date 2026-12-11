@@ -34,16 +34,13 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Star *PopStar(Star * &Node);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
-void DeleteStar(Star * &Node);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Star *PopStar(Star *&Node);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
+void DeleteStar(Star *&Node);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
-{
-
+Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   Star *ThisStar, *OtherStar, *MoveStar, *LastStar;
   Real rmerge2;
   double vcirc2;
@@ -61,8 +58,8 @@ Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     return SUCCESS;
 
   /* Get the time at the finest level */
-  
-  for (level = MAX_DEPTH_OF_HIERARCHY-1; level >= 0; level--)
+
+  for (level = MAX_DEPTH_OF_HIERARCHY - 1; level >= 0; level--)
     if (LevelArray[level] != NULL) {
       TimeNow = LevelArray[level]->GridData->ReturnTime();
       break;
@@ -70,10 +67,8 @@ Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 
   /* Set the units. */
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
-	   &VelocityUnits, TimeNow);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, TimeNow);
 
   /* Merge multiple MBH particles within r_merge */
 
@@ -82,10 +77,9 @@ Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar) {
     if (ThisStar->ReturnType() != MBH || ThisStar->IsUnborn() || ThisStar->MarkedToDelete())
       continue;
-    for (OtherStar = ThisStar->NextStar; OtherStar;
-	 OtherStar = OtherStar->NextStar) {
+    for (OtherStar = ThisStar->NextStar; OtherStar; OtherStar = OtherStar->NextStar) {
       if (ThisStar->ReturnID() == OtherStar->ReturnID()) {
-	ENZO_VFAIL("{} -- merging duplicate particle??\n", ThisStar->ReturnID())
+        ENZO_VFAIL("{} -- merging duplicate particle??\n", ThisStar->ReturnID())
       }
 
       /* To merge two MBH particles you should satisfy 3 conditions 
@@ -94,8 +88,8 @@ Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
          (3) relative velocity less than the circular velocity */
 
       /* Find the circular velocity using reduced mass dynamics, in code velocity unit */
-      vcirc2 = GravConst * (ThisStar->ReturnMass() + OtherStar->ReturnMass()) * SolarMass / 
-	ThisStar->Separation(OtherStar) / LengthUnits / (VelocityUnits*VelocityUnits) ; 
+      vcirc2 = GravConst * (ThisStar->ReturnMass() + OtherStar->ReturnMass()) * SolarMass /
+               ThisStar->Separation(OtherStar) / LengthUnits / (VelocityUnits * VelocityUnits);
 
       /*
       printf("Merging stars candidates: %" ISYM " (%g, %g, %g) and %" ISYM " (%g, %g, %g)\n", 
@@ -106,22 +100,25 @@ Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 	     ThisStar->RelativeVelocity2(OtherStar), vcirc2);
       */
 
-      if (ThisStar->MergableMBH(OtherStar) == 1 &&
-	  ThisStar->Separation2(OtherStar) < rmerge2 &&
-	  ThisStar->RelativeVelocity2(OtherStar) < vcirc2) {
-	ThisStar->Merge(OtherStar);
-	OtherStar->MarkForDeletion();
+      if (ThisStar->MergableMBH(OtherStar) == 1 && ThisStar->Separation2(OtherStar) < rmerge2 &&
+          ThisStar->RelativeVelocity2(OtherStar) < vcirc2) {
+        ThisStar->Merge(OtherStar);
+        OtherStar->MarkForDeletion();
 
-	enzo::print("Merging stars {} and {}\n", ThisStar->ReturnID(), OtherStar->ReturnID());  
-	enzo::print("Merging stars candidates: mergableMBH = {}, Separation2 = {:g}, rmerge2 = {:g}, RelVel2 = {:g}, vcirc2 = {:g} \n", ThisStar->MergableMBH(OtherStar), ThisStar->Separation2(OtherStar), rmerge2, ThisStar->RelativeVelocity2(OtherStar), vcirc2); 
-      } 
+        enzo::print("Merging stars {} and {}\n", ThisStar->ReturnID(), OtherStar->ReturnID());
+        enzo::print(
+            "Merging stars candidates: mergableMBH = {}, Separation2 = {:g}, rmerge2 = {:g}, "
+            "RelVel2 = {:g}, vcirc2 = {:g} \n",
+            ThisStar->MergableMBH(OtherStar), ThisStar->Separation2(OtherStar), rmerge2,
+            ThisStar->RelativeVelocity2(OtherStar), vcirc2);
+      }
 
-    } // ENDFOR OtherStar
-  } // ENDFOR ThisStar
+    }  // ENDFOR OtherStar
+  }  // ENDFOR ThisStar
 
   /* Delete all marked star particles and their associated normal
      particles */
-  
+
   ThisStar = AllStars;
   AllStars = NULL;
   LastStar = NULL;
@@ -129,19 +126,18 @@ Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     MoveStar = PopStar(ThisStar);  // ThisStar becomes the next star in PopStar()
     if (MoveStar->MarkedToDelete()) {
       MoveStar->DeleteCopyInGrid();
-      MoveStar->DisableParticle(LevelArray); // convert to a massless particle
+      MoveStar->DisableParticle(LevelArray);  // convert to a massless particle
       DeleteStar(MoveStar);
     } else {
       // Re-insert at the end of the list to keep the ordering the
       // same
       if (LastStar == NULL)
-	InsertStarAfter(AllStars, MoveStar);
+        InsertStarAfter(AllStars, MoveStar);
       else
-	InsertStarAfter(LastStar, MoveStar);
+        InsertStarAfter(LastStar, MoveStar);
       LastStar = MoveStar;
     }
-  } // ENDWHILE
+  }  // ENDWHILE
 
   return SUCCESS;
-
 }

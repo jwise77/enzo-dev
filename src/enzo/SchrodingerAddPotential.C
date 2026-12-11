@@ -36,41 +36,37 @@ c
 #include "macros_and_parameters.h"
 #include "fortran.def"
 
-#define IDX(a,b,c) ( ((c)*jn + (b))*in + (a) )
-#define GIDX(a,b,c) ( ((c)*gjn + (b))*gin + (a) )
+#define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
+#define GIDX(a, b, c) (((c) * gjn + (b)) * gin + (a))
 
-
-Eint SchrodingerAddPotential(Real *repsi, Real *impsi,
-         Eint in, Eint jn, Eint kn, Eint rank,
-         Eint gin, Eint gjn, Eint gkn,
-         Real dt, 
-         double hmcoef,
-         Real *p, Eint start1, Eint start2, Eint start3)
-{
-
+Eint SchrodingerAddPotential(Real *repsi, Real *impsi, Eint in, Eint jn, Eint kn, Eint rank,
+                             Eint gin, Eint gjn, Eint gkn, Real dt, double hmcoef, Real *p,
+                             Eint start1, Eint start2, Eint start3) {
   /* Local declarations */
 
   Eint i, j, k;
 
   /* ======================================================================= */
 
-  Real auxre, auxim;  
+  Real auxre, auxim;
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
-      for (i = 0; i < in; i++){
-        auxre = cos(p[GIDX(i+start1, j+start2, k+start3)] / hmcoef * dt ) * repsi[IDX(i,j,k)] 
-              + sin(p[GIDX(i+start1, j+start2, k+start3)] / hmcoef * dt ) * impsi[IDX(i,j,k)];
+      for (i = 0; i < in; i++) {
+        auxre =
+            cos(p[GIDX(i + start1, j + start2, k + start3)] / hmcoef * dt) * repsi[IDX(i, j, k)] +
+            sin(p[GIDX(i + start1, j + start2, k + start3)] / hmcoef * dt) * impsi[IDX(i, j, k)];
 
-        auxim = cos(p[GIDX(i+start1, j+start2, k+start3)] / hmcoef * dt ) * impsi[IDX(i,j,k)] 
-              - sin(p[GIDX(i+start1, j+start2, k+start3)] / hmcoef * dt ) * repsi[IDX(i,j,k)];
+        auxim =
+            cos(p[GIDX(i + start1, j + start2, k + start3)] / hmcoef * dt) * impsi[IDX(i, j, k)] -
+            sin(p[GIDX(i + start1, j + start2, k + start3)] / hmcoef * dt) * repsi[IDX(i, j, k)];
 
-        repsi[IDX(i,j,k)] = auxre;
-        impsi[IDX(i,j,k)] = auxim;
+        repsi[IDX(i, j, k)] = auxre;
+        impsi[IDX(i, j, k)] = auxim;
 
-      }// end loop over i
-    } // end loop over j
-  } // end loop over k */
+      }  // end loop over i
+    }  // end loop over j
+  }  // end loop over k */
 
   return SUCCESS;
 }

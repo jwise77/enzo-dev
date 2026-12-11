@@ -15,7 +15,7 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <string.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -27,20 +27,18 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "FastSiblingLocator.h"
- 
-Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh)
-{
- 
+
+Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh) {
   Eint i, dim, size = 1;
   ChainingMeshLink *link, *oldlink;
- 
+
   /* Calcualte number of mesh points in chaining mesh. */
- 
+
   for (dim = 0; dim < Mesh->Rank; dim++)
     size *= Mesh->Dimension[dim];
- 
+
   /* Delete linked list chains. */
- 
+
   for (i = 0; i < size; i++) {
     link = Mesh->HeadOfChain[i];
     while (link != NULL) {
@@ -49,19 +47,19 @@ Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh)
       delete oldlink;
     }
   }
- 
+
   /* Delete linked-list for grids outside the mesh. */
- 
+
   link = Mesh->OutsideMesh;
   while (link != NULL) {
     oldlink = link;
-      link = oldlink->NextLink;
+    link = oldlink->NextLink;
     delete oldlink;
   }
- 
+
   /* Delete the mesh itself. */
- 
-  delete [] Mesh->HeadOfChain;
- 
+
+  delete[] Mesh->HeadOfChain;
+
   return SUCCESS;
 }

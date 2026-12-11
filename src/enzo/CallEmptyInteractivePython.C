@@ -30,17 +30,15 @@
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-
 Eint CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-               Eint level, Eint from_topgrid)
-{
+                                Eint level, Eint from_topgrid) {
 #ifndef USE_LIBYT
-    return SUCCESS;
+  return SUCCESS;
 #else
 
   if (yt_run_InteractiveMode("LIBYT_STOP") != YT_SUCCESS) {
-      enzo::print("yt_interactive_mode failed!\n");
-      return 1;
+    enzo::print("yt_interactive_mode failed!\n");
+    return 1;
   }
 
   CommunicationBarrier();

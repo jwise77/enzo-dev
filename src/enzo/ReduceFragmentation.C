@@ -11,7 +11,7 @@
 /    reducing memory fragmentation in the process.
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
@@ -29,88 +29,78 @@
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
- 
+
 /* function prototypes */
- 
+
 Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		ExternalBoundary *Exterior, Real *Initialdt);
+                 ExternalBoundary *Exterior, Real *Initialdt);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
 char LastFileNameWritten[MAX_LINE_LENGTH];
-Eint CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
-			 LevelHierarchyEntry *LevelArray[], Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
- 
+Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                          LevelHierarchyEntry *LevelArray[], Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+
 /*  function */
- 
-Eint ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData,
-			ExternalBoundary *Exterior,
-			LevelHierarchyEntry *LevelArray[])
-{
- 
+
+Eint ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+                         LevelHierarchyEntry *LevelArray[]) {
   /* Declarations. */
- 
+
   Eint level;
   LevelHierarchyEntry *Previous, *Temp;
   Real dummy;
   /* Delete hierarchy, level array data and grids themselves. */
- 
+
   enzo::print(stderr, "Fragmentation reduction: deleting...");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     Temp = LevelArray[level];
     while (Temp != NULL) {
- 
       /* Delete grid itself. */
- 
+
       delete Temp->GridData;
- 
+
       /* Delete hierarchy entry except the top one. */
- 
+
       if (Temp->GridHierarchyEntry != &TopGrid)
-	delete Temp->GridHierarchyEntry;
- 
+        delete Temp->GridHierarchyEntry;
+
       Previous = Temp;
       Temp = Temp->NextGridThisLevel;
- 
+
       /* Delete previous level hierarchy entry. */
- 
+
       delete Previous;
- 
     }
   }
- 
+
   /* Reload data (unfortunately also reads in ExternalBoundary). */
- 
+
   enzo::print(stderr, "reading {}...", LastFileNameWritten);
   CommunicationBarrier();
-  if (ReadAllData(LastFileNameWritten, &TopGrid,
-		  MetaData, Exterior, &dummy) == FAIL) {
+  if (ReadAllData(LastFileNameWritten, &TopGrid, MetaData, Exterior, &dummy) == FAIL) {
     ENZO_VFAIL("Error reloading data: {}\n", LastFileNameWritten)
   }
   AddLevel(LevelArray, &TopGrid, 0);
   enzo::print(stderr, "done\n");
- 
+
   /* Set top grid boundary conditions. */
- 
+
   Temp = LevelArray[0];
   while (Temp != NULL) {
     if (Temp->GridData->SetExternalBoundaryValues(Exterior) == FAIL) {
       ENZO_FAIL("Error in grid->SetExternalBoundaryValues.\n");
     }
-    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0)
-	== FAIL) {
+    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL) {
       ENZO_FAIL("Error in CopyOverlappingZones.\n");
     }
     Temp = Temp->NextGridThisLevel;
   }
- 
+
   /* Rebuild the grids from level 0. */
- 
+
   if (RebuildHierarchy(&MetaData, LevelArray, 0) == FAIL) {
     ENZO_FAIL("Error in RebuildHierarchy.\n");
-
   }
- 
+
   return SUCCESS;
- 
 }

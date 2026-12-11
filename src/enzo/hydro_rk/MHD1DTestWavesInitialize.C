@@ -24,24 +24,20 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-Eint WriteAllData(char *basename, Eint filenumber,
-		 HierarchyEntry *TopGrid, TopGridData &MetaData, 
-		 ExternalBoundary *Exterior, FLOAT WriteTime);
+Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                  ExternalBoundary *Exterior, FLOAT WriteTime);
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr, 
-                             HierarchyEntry &TopGrid, TopGridData &MetaData) 
-{
+Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
@@ -52,26 +48,18 @@ Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
 
   /* declarations */
 
-  char  line[MAX_LINE_LENGTH];
+  char line[MAX_LINE_LENGTH];
   Eint ret, level, i;
 
   /* set default parameters */
 
-  Eint RefineAtStart   = FALSE;
-  Real  DensityPert = 1.0e-6, 
-    VelocityXPert = 0, 
-    VelocityYPert = 0, 
-    VelocityZPert = 0,
-    EtotPert = 1.0,
-    BxPert = 0.0,
-    ByPert = 0.0,
-    BzPert = 0.0;
-  
+  Eint RefineAtStart = FALSE;
+  Real DensityPert = 1.0e-6, VelocityXPert = 0, VelocityYPert = 0, VelocityZPert = 0,
+       EtotPert = 1.0, BxPert = 0.0, ByPert = 0.0, BzPert = 0.0;
+
   /* read input from file */
 
-
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -86,45 +74,41 @@ Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
     ret += enzo::read_param(line, "BzPert", BzPert);
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "CollapseTest") 
-	&& line[0] != '#')
+    if (ret == 0 && strstr(line, "=") && strstr(line, "CollapseTest") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
-  
-  Real DensityUnits = 1, LengthUnits = 1,
-    TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
+  }  // end input from parameter file
+
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               MetaData.Time) == FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
-  double PressureUnits = DensityUnits*pow(VelocityUnits,2);
-  double MagneticUnits = sqrt(4.0*M_PI*PressureUnits);
+  double PressureUnits = DensityUnits * pow(VelocityUnits, 2);
+  double MagneticUnits = sqrt(4.0 * M_PI * PressureUnits);
 
-  enzo::print("DensityUnits={:g},VelocityUnits={:g},LengthUnits={:g},TimeUnits={:g} ({:g} yr),PressureUnits={:g}\n", DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits/3.1558e7, PressureUnits);
+  enzo::print(
+      "DensityUnits={:g},VelocityUnits={:g},LengthUnits={:g},TimeUnits={:g} ({:g} "
+      "yr),PressureUnits={:g}\n",
+      DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits / 3.1558e7, PressureUnits);
 
   if (UsePhysicalUnit) {
     DensityPert /= DensityUnits;
-    VelocityXPert  /= VelocityUnits;
-    VelocityYPert  /= VelocityUnits;
-    VelocityZPert  /= VelocityUnits;
-    EtotPert   /= PressureUnits;
-    BxPert  /= MagneticUnits;
-    ByPert  /= MagneticUnits;
-    BzPert  /= MagneticUnits;
+    VelocityXPert /= VelocityUnits;
+    VelocityYPert /= VelocityUnits;
+    VelocityZPert /= VelocityUnits;
+    EtotPert /= PressureUnits;
+    BxPert /= MagneticUnits;
+    ByPert /= MagneticUnits;
+    BzPert /= MagneticUnits;
   }
 
   /* set up grid */
 
-  if (TopGrid.GridData->MHD1DTestWavesInitializeGrid(DensityPert, 
-						VelocityXPert,
-						VelocityYPert,
-						VelocityZPert,
-						EtotPert, 
-						BxPert,
-						ByPert,
-						BzPert)  == FAIL) {
+  if (TopGrid.GridData->MHD1DTestWavesInitializeGrid(DensityPert, VelocityXPert, VelocityYPert,
+                                                     VelocityZPert, EtotPert, BxPert, ByPert,
+                                                     BzPert) == FAIL) {
     enzo::print(stderr, "Error in MHD1DTestInitializeGrid.\n");
     return FAIL;
   }
@@ -135,14 +119,13 @@ Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	Real(MetaData.TopGridDims[dim]);
+      MinimumMassForRefinement[0] *=
+          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
   }
 
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-
     /* Declare, initialize and fill out the LevelArray. */
 
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
@@ -156,48 +139,40 @@ Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
     for (level = 0; level < MaximumRefinementLevel; level++) {
       enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	enzo::print(stderr, "Error in RebuildHierarchy.\n");
-	return FAIL;
+        enzo::print(stderr, "Error in RebuildHierarchy.\n");
+        return FAIL;
       }
-      if (LevelArray[level+1] == NULL)
-	break;
-      LevelHierarchyEntry *Temp = LevelArray[level+1];
+      if (LevelArray[level + 1] == NULL)
+        break;
+      LevelHierarchyEntry *Temp = LevelArray[level + 1];
       while (Temp != NULL) {
-	if (Temp->GridData->MHD1DTestWavesInitializeGrid(DensityPert,    
-						    VelocityXPert,  
-						    VelocityYPert,  
-						    VelocityZPert,  
-						    EtotPert,
-						    BxPert,
-						    ByPert,
-						    BzPert) == FAIL) {
-	  enzo::print(stderr, "Error in MHD1DTestInitializeGrid.\n");
-	  return FAIL;
-	}
-	Temp = Temp->NextGridThisLevel;
+        if (Temp->GridData->MHD1DTestWavesInitializeGrid(DensityPert, VelocityXPert, VelocityYPert,
+                                                         VelocityZPert, EtotPert, BxPert, ByPert,
+                                                         BzPert) == FAIL) {
+          enzo::print(stderr, "Error in MHD1DTestInitializeGrid.\n");
+          return FAIL;
+        }
+        Temp = Temp->NextGridThisLevel;
       }
-    } // end: loop over levels
-
+    }  // end: loop over levels
 
     /* Loop back from the bottom, restoring the consistency among levels. */
 
     for (level = MaximumRefinementLevel; level > 0; level--) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-	if (Temp->GridData->ProjectSolutionToParentGrid(
-				   *LevelArray[level-1]->GridData) == FAIL) {
-	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-	  return FAIL;
-	}
-	Temp = Temp->NextGridThisLevel;
+        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
+          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+          return FAIL;
+        }
+        Temp = Temp->NextGridThisLevel;
       }
     }
 
     //WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
     //       &TopGrid, MetaData, Exterior, -1);
 
-  } // end: if (RefineAtStart)
-
+  }  // end: if (RefineAtStart)
 
   /* set up field names and units */
 
@@ -233,6 +208,4 @@ Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr,
   }
   //return FAIL;
   return SUCCESS;
-
 }
-

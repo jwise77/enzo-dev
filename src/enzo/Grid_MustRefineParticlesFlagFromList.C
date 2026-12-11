@@ -26,10 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-
-Eint grid::MustRefineParticlesFlagFromList()
-{
-  
+Eint grid::MustRefineParticlesFlagFromList() {
   Eint i, LowerIndex, UpperIndex, MidPoint, ParticlesFound, ParticlesFlagged, *ParticleNumberList;
   FILE *fptr;
 
@@ -38,16 +35,18 @@ Eint grid::MustRefineParticlesFlagFromList()
 
   /*Read in particle indicies*/
 
-  fptr=fopen("MustRefineParticlesFlaggingList.in","r");
- 
+  fptr = fopen("MustRefineParticlesFlaggingList.in", "r");
+
   char line[MAX_LINE_LENGTH];
   ParticlesFound = 0;
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
-    if (line[0] != '#') ParticlesFound++;
-   
-  if (debug) enzo::print("P({}): ParticlesFound = {}\n", MyProcessorNumber, ParticlesFound);
-  
-  ParticleNumberList=new Eint[ParticlesFound]; //to allocate array space
+    if (line[0] != '#')
+      ParticlesFound++;
+
+  if (debug)
+    enzo::print("P({}): ParticlesFound = {}\n", MyProcessorNumber, ParticlesFound);
+
+  ParticleNumberList = new Eint[ParticlesFound];  //to allocate array space
 
   rewind(fptr);
   i = 0;
@@ -61,31 +60,32 @@ Eint grid::MustRefineParticlesFlagFromList()
   /* Loop over particles. A bisection search is employed to speed things up.
      For this to work, the ParticleNumberList must be sorted before it is 
      read in. */
-  ParticlesFlagged=0.;
+  ParticlesFlagged = 0.;
   for (i = 0; i < NumberOfParticles; i++) {
     /* Find place in sorted ParticleNumberList by bisection. */
 
     LowerIndex = -1;
     UpperIndex = ParticlesFound;
 
-    while (UpperIndex-LowerIndex > 1) {
-      MidPoint = (LowerIndex + UpperIndex)/2;
+    while (UpperIndex - LowerIndex > 1) {
+      MidPoint = (LowerIndex + UpperIndex) / 2;
       if (ParticleNumber[i] > ParticleNumberList[MidPoint])
-	LowerIndex = MidPoint;
+        LowerIndex = MidPoint;
       else
-	UpperIndex = MidPoint;
+        UpperIndex = MidPoint;
     }
-    
+
     /* If found, set left/right edge and output */
     if (ParticleNumber[i] == ParticleNumberList[LowerIndex] ||
-	ParticleNumber[i] == ParticleNumberList[UpperIndex]  ) {
+        ParticleNumber[i] == ParticleNumberList[UpperIndex]) {
       ParticleType[i] = PARTICLE_TYPE_MUST_REFINE;
-      ParticlesFlagged=ParticlesFlagged+1.;
-     } // end: if (index != -1)
+      ParticlesFlagged = ParticlesFlagged + 1.;
+    }  // end: if (index != -1)
 
-  } // end: loop over particles
+  }  // end: loop over particles
   if (ParticlesFlagged > 0)
-    enzo::print("P({}): MustRefineParticlesFlagFromList:ParticlesFlagged={}\n", MyProcessorNumber, ParticlesFlagged);
-  delete [] ParticleNumberList;
+    enzo::print("P({}): MustRefineParticlesFlagFromList:ParticlesFlagged={}\n", MyProcessorNumber,
+                ParticlesFlagged);
+  delete[] ParticleNumberList;
   return SUCCESS;
 }

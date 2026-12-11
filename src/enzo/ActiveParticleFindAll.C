@@ -30,16 +30,14 @@
 #include "ActiveParticle.h"
 #include "SortCompareFunctions.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
-void ActiveParticleFindAll(
-    LevelHierarchyEntry *LevelArray[], Eint *GlobalNumberOfActiveParticles, 
-    Eint ActiveParticleIDToFind, 
-    ActiveParticleList<ActiveParticleType>& GlobalList)
-{
-  Eint i, level, type, ap_id, GridNum, LocalNumberOfActiveParticles, LocalNumberOfActiveParticlesOnThisLevel, offset;
-  ActiveParticleList<ActiveParticleType> LocalActiveParticlesOfThisType, 
-    LocalActiveParticlesOnThisLevel, ParticlesOnThisProc;
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumberOfActiveParticles,
+                           Eint ActiveParticleIDToFind,
+                           ActiveParticleList<ActiveParticleType> &GlobalList) {
+  Eint i, level, type, ap_id, GridNum, LocalNumberOfActiveParticles,
+      LocalNumberOfActiveParticlesOnThisLevel, offset;
+  ActiveParticleList<ActiveParticleType> LocalActiveParticlesOfThisType,
+      LocalActiveParticlesOnThisLevel, ParticlesOnThisProc;
 
   HierarchyEntry **Grids = NULL;
   Eint NumberOfGrids, *NumberOfActiveParticlesInGrids = NULL;
@@ -49,80 +47,72 @@ void ActiveParticleFindAll(
   LocalNumberOfActiveParticles = 0;
 
   for (type = 0; type < EnabledActiveParticlesCount; type++) {
-      
     ap_info = EnabledActiveParticles[type];
     ap_id = ap_info->GetEnabledParticleID();
-    
+
     if (ap_id == ActiveParticleIDToFind) {
-      
       /* Traverse the hierarchy and generate a buffer of all of the active 
 	 particles of this type on this processor */
-      
+
       for (level = 0; level <= MaximumRefinementLevel; level++) {
-	NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-	NumberOfActiveParticlesInGrids = new Eint[NumberOfGrids];
-	LocalNumberOfActiveParticlesOnThisLevel = 0;
+        NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+        NumberOfActiveParticlesInGrids = new Eint[NumberOfGrids];
+        LocalNumberOfActiveParticlesOnThisLevel = 0;
 
-	/* In a first pass, find the number of active particles on each grid */
-	for(GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
-	  
-	  NumberOfActiveParticlesInGrids[GridNum] = Grids[GridNum]->GridData->
-	    ReturnNumberOfActiveParticlesOfThisType(ActiveParticleIDToFind);
-	  LocalNumberOfActiveParticlesOnThisLevel += NumberOfActiveParticlesInGrids[GridNum];
-	} /* ENDFOR grids */
-	
-	offset = 0;
-	
-	if (LocalNumberOfActiveParticlesOnThisLevel > 0) {
+        /* In a first pass, find the number of active particles on each grid */
+        for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
+          NumberOfActiveParticlesInGrids[GridNum] =
+              Grids[GridNum]->GridData->ReturnNumberOfActiveParticlesOfThisType(
+                  ActiveParticleIDToFind);
+          LocalNumberOfActiveParticlesOnThisLevel += NumberOfActiveParticlesInGrids[GridNum];
+        } /* ENDFOR grids */
 
-	  /* If we've already found active particles, save the list */
+        offset = 0;
 
-	  if (LocalNumberOfActiveParticles != 0) 
-	    {
-	      ParticlesOnThisProc = LocalActiveParticlesOfThisType;
-	      LocalActiveParticlesOfThisType.clear();
-	    }
-      
-      /* In a second pass, fill up the active particle list for this level*/
-	  for(GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
-        // I've removed this function from the grid class, do this another way.
-	    Grids[GridNum]->GridData->
-	      AppendActiveParticlesToList(LocalActiveParticlesOnThisLevel,
-              ActiveParticleIDToFind);
-	    offset += NumberOfActiveParticlesInGrids[GridNum];
-	  } 
+        if (LocalNumberOfActiveParticlesOnThisLevel > 0) {
+          /* If we've already found active particles, save the list */
 
-	  LocalActiveParticlesOfThisType.reserve(
-          offset + LocalNumberOfActiveParticles);
-	  
-	  /* If we've already found active particles, copy the cached
+          if (LocalNumberOfActiveParticles != 0) {
+            ParticlesOnThisProc = LocalActiveParticlesOfThisType;
+            LocalActiveParticlesOfThisType.clear();
+          }
+
+          /* In a second pass, fill up the active particle list for this level*/
+          for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
+            // I've removed this function from the grid class, do this another way.
+            Grids[GridNum]->GridData->AppendActiveParticlesToList(LocalActiveParticlesOnThisLevel,
+                                                                  ActiveParticleIDToFind);
+            offset += NumberOfActiveParticlesInGrids[GridNum];
+          }
+
+          LocalActiveParticlesOfThisType.reserve(offset + LocalNumberOfActiveParticles);
+
+          /* If we've already found active particles, copy the cached
 	     list to the new one and delete the old list */
-	  if (LocalNumberOfActiveParticles != 0) {
-	    for (i = 0; i < LocalNumberOfActiveParticles; i++)
-	      LocalActiveParticlesOfThisType.copy_and_insert(
-              *ParticlesOnThisProc[i]);
-	    ParticlesOnThisProc.clear();
-	  }
+          if (LocalNumberOfActiveParticles != 0) {
+            for (i = 0; i < LocalNumberOfActiveParticles; i++)
+              LocalActiveParticlesOfThisType.copy_and_insert(*ParticlesOnThisProc[i]);
+            ParticlesOnThisProc.clear();
+          }
 
-	  /* Finally, append the new active particles to the list */
-	  for(i = LocalNumberOfActiveParticles; i < offset + LocalNumberOfActiveParticles; i++) 
-	    LocalActiveParticlesOfThisType.copy_and_insert(
-            *LocalActiveParticlesOnThisLevel[i - LocalNumberOfActiveParticles]);
+          /* Finally, append the new active particles to the list */
+          for (i = LocalNumberOfActiveParticles; i < offset + LocalNumberOfActiveParticles; i++)
+            LocalActiveParticlesOfThisType.copy_and_insert(
+                *LocalActiveParticlesOnThisLevel[i - LocalNumberOfActiveParticles]);
 
-	  LocalNumberOfActiveParticles += LocalNumberOfActiveParticlesOnThisLevel;
-	    
-	  /* Delete the list for this level */
-      LocalActiveParticlesOnThisLevel.clear();
+          LocalNumberOfActiveParticles += LocalNumberOfActiveParticlesOnThisLevel;
 
-	} 
-	
-	delete [] Grids;
-	Grids = NULL;
-	delete [] NumberOfActiveParticlesInGrids;
-	NumberOfActiveParticlesInGrids = NULL;
+          /* Delete the list for this level */
+          LocalActiveParticlesOnThisLevel.clear();
+        }
+
+        delete[] Grids;
+        Grids = NULL;
+        delete[] NumberOfActiveParticlesInGrids;
+        NumberOfActiveParticlesInGrids = NULL;
 
       } /* ENDFOR level */
-      
+
     } /* ENDIF id == id to search for */
 
     /**************************************************/
@@ -132,21 +122,21 @@ void ActiveParticleFindAll(
     /**************************************************/
 
     Eint *nCount = NULL;
-        
+
     if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
-      
+
       nCount = new Eint[NumberOfProcessors];
-      
+
       MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
-      MPI_Allgather(&LocalNumberOfActiveParticles, 1, DataTypeInt, 
-		    nCount, 1, DataTypeInt, MPI_COMM_WORLD);
-      
+      MPI_Allgather(&LocalNumberOfActiveParticles, 1, DataTypeInt, nCount, 1, DataTypeInt,
+                    MPI_COMM_WORLD);
+
       for (i = 0; i < NumberOfProcessors; i++) {
-	*GlobalNumberOfActiveParticles += nCount[i];
+        *GlobalNumberOfActiveParticles += nCount[i];
       }
-      
+
 #endif /* USE_MPI */
     } /* ENDIF Number of processors > 1 */
     else {
@@ -157,101 +147,93 @@ void ActiveParticleFindAll(
     /* Gather the active particles on all processors  */
     /*                                                */
     /**************************************************/
-    
-    if (*GlobalNumberOfActiveParticles > 0) {
 
+    if (*GlobalNumberOfActiveParticles > 0) {
       GlobalList.reserve(*GlobalNumberOfActiveParticles);
 
       if (NumberOfProcessors > 1) {
-	
 #ifdef USE_MPI
-	/* Construct the MPI packed  buffer from the list of local particles*/
-	Eint proc, element_size, count;
-	std::int32_t *displace = new std::int32_t[NumberOfProcessors];
-	std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
-	std::int32_t total_buffer_size=0, local_buffer_size, position = 0;
-	char *send_buffer = NULL, *recv_buffer = NULL;
-	element_size = ap_info->ReturnElementSize();
-	
-	for (i = 0; i < NumberOfProcessors; i++) {
-	  all_buffer_sizes[i] = nCount[i]*element_size;
-	  total_buffer_size += all_buffer_sizes[i];
-	}
+        /* Construct the MPI packed  buffer from the list of local particles*/
+        Eint proc, element_size, count;
+        std::int32_t *displace = new std::int32_t[NumberOfProcessors];
+        std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
+        std::int32_t total_buffer_size = 0, local_buffer_size, position = 0;
+        char *send_buffer = NULL, *recv_buffer = NULL;
+        element_size = ap_info->ReturnElementSize();
 
-	displace[0] = position;
-	for (i = 1; i < NumberOfProcessors; i++) {
-	  if (nCount[i-1] > 0)
-	    position += all_buffer_sizes[i-1];
-	  displace[i] = position;
-	}
+        for (i = 0; i < NumberOfProcessors; i++) {
+          all_buffer_sizes[i] = nCount[i] * element_size;
+          total_buffer_size += all_buffer_sizes[i];
+        }
 
-	position = 0;
+        displace[0] = position;
+        for (i = 1; i < NumberOfProcessors; i++) {
+          if (nCount[i - 1] > 0)
+            position += all_buffer_sizes[i - 1];
+          displace[i] = position;
+        }
 
-	if (LocalNumberOfActiveParticles > 0)
-	  local_buffer_size = LocalNumberOfActiveParticles*element_size;
-	else
-	  local_buffer_size = 0;
+        position = 0;
 
-	send_buffer = new char[local_buffer_size];
-	recv_buffer = new char[total_buffer_size];
-	
-	ap_info->FillBuffer(LocalActiveParticlesOfThisType,
-                        LocalNumberOfActiveParticles,
-                        send_buffer);
+        if (LocalNumberOfActiveParticles > 0)
+          local_buffer_size = LocalNumberOfActiveParticles * element_size;
+        else
+          local_buffer_size = 0;
 
-	/* Share all data with all processors */
+        send_buffer = new char[local_buffer_size];
+        recv_buffer = new char[total_buffer_size];
 
-	MPI_Allgatherv(send_buffer, local_buffer_size, MPI_PACKED,
-		       recv_buffer, all_buffer_sizes, displace, MPI_PACKED, MPI_COMM_WORLD);
+        ap_info->FillBuffer(LocalActiveParticlesOfThisType, LocalNumberOfActiveParticles,
+                            send_buffer);
 
-	/* Unpack MPI buffers, generate global active particles list */
+        /* Share all data with all processors */
 
-	count = 0;
-	for (proc = 0; proc < NumberOfProcessors; proc++) {
-	  if (nCount[proc] > 0) {
-	    ap_info->UnpackBuffer(recv_buffer+displace[proc], count,
-				  GlobalList, nCount[proc]);
-	    count += nCount[proc];
-	  }
-	}
+        MPI_Allgatherv(send_buffer, local_buffer_size, MPI_PACKED, recv_buffer, all_buffer_sizes,
+                       displace, MPI_PACKED, MPI_COMM_WORLD);
 
-	delete [] nCount;
-	delete [] displace;
-	delete [] send_buffer;
-	delete [] recv_buffer;
-	delete [] all_buffer_sizes;
-	nCount = NULL;
-	displace = NULL;
-	send_buffer = NULL;
-	recv_buffer = NULL;
+        /* Unpack MPI buffers, generate global active particles list */
 
-	/* Set grid pointers */
-	for (i = 0; i < *GlobalNumberOfActiveParticles; i++) {
-	  NumberOfGrids = GenerateGridArray(LevelArray, 
-          GlobalList[i]->ReturnLevel(), &Grids);
-	  for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
-	    if (Grids[GridNum]->GridData->GetGridID() == 
-            GlobalList[i]->ReturnGridID())
-	      GlobalList[i]->AssignCurrentGrid(Grids[GridNum]->GridData);
-	  }
-	  delete [] Grids;
-	}
+        count = 0;
+        for (proc = 0; proc < NumberOfProcessors; proc++) {
+          if (nCount[proc] > 0) {
+            ap_info->UnpackBuffer(recv_buffer + displace[proc], count, GlobalList, nCount[proc]);
+            count += nCount[proc];
+          }
+        }
 
-	LocalActiveParticlesOfThisType.clear();
+        delete[] nCount;
+        delete[] displace;
+        delete[] send_buffer;
+        delete[] recv_buffer;
+        delete[] all_buffer_sizes;
+        nCount = NULL;
+        displace = NULL;
+        send_buffer = NULL;
+        recv_buffer = NULL;
+
+        /* Set grid pointers */
+        for (i = 0; i < *GlobalNumberOfActiveParticles; i++) {
+          NumberOfGrids = GenerateGridArray(LevelArray, GlobalList[i]->ReturnLevel(), &Grids);
+          for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
+            if (Grids[GridNum]->GridData->GetGridID() == GlobalList[i]->ReturnGridID())
+              GlobalList[i]->AssignCurrentGrid(Grids[GridNum]->GridData);
+          }
+          delete[] Grids;
+        }
+
+        LocalActiveParticlesOfThisType.clear();
 
 #endif /* USE_MPI */
-       
+
       } /* ENDIF multi-processor */
       else {
         GlobalList = LocalActiveParticlesOfThisType;
         LocalActiveParticlesOfThisType.clear();
-      } // ENDIF serial
-      
-    }  /* ENDIF number of active particles > 0 */
-    else 
-      delete [] nCount;
-    
-  } /* ENFOR Active particle types */
+      }  // ENDIF serial
 
+    } /* ENDIF number of active particles > 0 */
+    else
+      delete[] nCount;
+
+  } /* ENFOR Active particle types */
 }
-  

@@ -34,105 +34,103 @@
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
-		       Real *TemperatureUnits, Real *TimeUnits,
-		       Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, 
-		       Eint &GridID, FLOAT WriteTime, Eint reset, Eint ParentID, Eint level);
+Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID, FLOAT WriteTime,
+                         Eint reset, Eint ParentID, Eint level);
 void ExposeGridHierarchy(Eint NumberOfGrids);
 
 static PyObject *_parameterFindingError;
 
-static PyObject *PyGetEnzoParameter(PyObject *obj, PyObject *args)
-{
+static PyObject *PyGetEnzoParameter(PyObject *obj, PyObject *args) {
+  char *parameter_name;
 
-    char *parameter_name;
+  if (!PyArg_ParseTuple(args, "s", &parameter_name))
+    return PyErr_Format(_parameterFindingError, "FindBindingEnergy: Invalid parameters.");
 
-    if (!PyArg_ParseTuple(args, "s", &parameter_name))
-        return PyErr_Format(_parameterFindingError,
-                    "FindBindingEnergy: Invalid parameters.");
-
-    enzo::print(stderr, "Looking for {}\n", parameter_name);
+  enzo::print(stderr, "Looking for {}\n", parameter_name);
 #include "InitializePythonInterface_finderfunctions.inc"
 
-    return Py_None;
-    
+  return Py_None;
 }
 
-static PyMethodDef _EnzoModuleMethods[] = {
-  {"get_parameter", PyGetEnzoParameter, METH_VARARGS},
-  {NULL, NULL, 0, NULL}
-};
+static PyMethodDef _EnzoModuleMethods[] = {{"get_parameter", PyGetEnzoParameter, METH_VARARGS},
+                                           {NULL, NULL, 0, NULL}};
 
-Eint enzo_import_numpy()
-{
-    import_array1(FAIL);
-    return SUCCESS;
+Eint enzo_import_numpy() {
+  import_array1(FAIL);
+  return SUCCESS;
 }
 
-Eint InitializePythonInterface(Eint argc, char *argv[])
-{
+Eint InitializePythonInterface(Eint argc, char *argv[]) {
 #undef int
   static Eint PythonInterpreterInitialized = 0;
   PyObject *modstring, *mod;
-  if(PythonInterpreterInitialized == 0){
+  if (PythonInterpreterInitialized == 0) {
     Py_SetProgramName("embed_enzo");
     Py_InitializeEx(0);
-    if (!Py_IsInitialized()) ENZO_FAIL("Couldn't initialize Python!");
+    if (!Py_IsInitialized())
+      ENZO_FAIL("Couldn't initialize Python!");
     PySys_SetArgv(argc, argv);
     Eint rv = enzo_import_numpy();
     if (rv == FAIL) {
-        _import_array();
-        PyErr_PrintEx(0);
-        ENZO_FAIL("Couldn't import numpy.  Dying!");
+      _import_array();
+      PyErr_PrintEx(0);
+      ENZO_FAIL("Couldn't import numpy.  Dying!");
     }
     PyRun_SimpleString("import sys\nsys.path.insert(0,'.')\nsys._parallel = True\n");
     PyRun_SimpleString("import gc\n");
     PythonInterpreterInitialized = 1;
   }
   static Eint PythonEnzoModuleInitialized = 0;
-  if (PythonEnzoModuleInitialized == 0){
-    PyObject *enzo_module, *enzo_module_dict; 
+  if (PythonEnzoModuleInitialized == 0) {
+    PyObject *enzo_module, *enzo_module_dict;
     enzo_module = Py_InitModule("enzo", _EnzoModuleMethods);
     enzo_module_dict = PyModule_GetDict(enzo_module);
-    if(enzo_module == NULL) ENZO_FAIL("Failed on Enzo Module!");
-    if(enzo_module_dict == NULL) ENZO_FAIL("Failed on Dict!");
+    if (enzo_module == NULL)
+      ENZO_FAIL("Failed on Enzo Module!");
+    if (enzo_module_dict == NULL)
+      ENZO_FAIL("Failed on Dict!");
     PyDict_SetItemString(enzo_module_dict, "grid_data", grid_dictionary);
     PyDict_SetItemString(enzo_module_dict, "old_grid_data", old_grid_dictionary);
     PyDict_SetItemString(enzo_module_dict, "hierarchy_information", hierarchy_information);
     PyDict_SetItemString(enzo_module_dict, "yt_parameter_file", yt_parameter_file);
     PyDict_SetItemString(enzo_module_dict, "conversion_factors", conversion_factors);
     PyDict_SetItemString(enzo_module_dict, "my_processor", my_processor);
-    if (PyRun_SimpleString("import user_script\n")) ENZO_FAIL("Importing user_script failed!");
-    if(debug)enzo::print(stdout, "Completed Python interpreter initialization\n");
+    if (PyRun_SimpleString("import user_script\n"))
+      ENZO_FAIL("Importing user_script failed!");
+    if (debug)
+      enzo::print(stdout, "Completed Python interpreter initialization\n");
     PythonEnzoModuleInitialized = 1;
   }
   return SUCCESS;
 }
 
-Eint FinalizePythonInterface()
-{
+Eint FinalizePythonInterface() {
   Py_Finalize();
-  if(debug)enzo::print(stdout, "Completed Python interpreter finalization.\n");
+  if (debug)
+    enzo::print(stdout, "Completed Python interpreter finalization.\n");
   return SUCCESS;
 }
 
-#define TEMP_PYINT(A) Py_XDECREF(temp_int); temp_int = PyLong_FromLong((long) A);
-#define TEMP_PYFLOAT(A) Py_XDECREF(temp_float); temp_float = PyFloat_FromDouble((double) A);
-#define TEMP_PYSTRING(A) Py_XDECREF(temp_string); temp_string = PyString_FromString(A);
+#define TEMP_PYINT(A)   \
+  Py_XDECREF(temp_int); \
+  temp_int = PyLong_FromLong((long)A);
+#define TEMP_PYFLOAT(A)   \
+  Py_XDECREF(temp_float); \
+  temp_float = PyFloat_FromDouble((double)A);
+#define TEMP_PYSTRING(A)   \
+  Py_XDECREF(temp_string); \
+  temp_string = PyString_FromString(A);
 
-void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, 
-			 Real dtFixed)
-{
+void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed) {
   /* We need: */
 
-  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
-    VelocityUnits = 1;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, CurrentTime);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, CurrentTime);
 
   PyObject *temp_int = NULL;
   PyObject *temp_float = NULL;
@@ -142,12 +140,12 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
     FLOAT a, dadt, FinalRedshift, CurrentRedshift;
     CosmologyComputeExpansionFactor(MetaData->StopTime, &a, &dadt);
 
-    FinalRedshift = (1 + InitialRedshift)/a - 1;
+    FinalRedshift = (1 + InitialRedshift) / a - 1;
 
     /* Compute the current redshift (for information only). */
 
     CosmologyComputeExpansionFactor(CurrentTime, &a, &dadt);
-    CurrentRedshift = (1 + InitialRedshift)/a - 1;
+    CurrentRedshift = (1 + InitialRedshift) / a - 1;
 
     TEMP_PYFLOAT(CurrentRedshift);
     PyDict_SetItemString(yt_parameter_file, "CosmologyCurrentRedshift", temp_float);
@@ -156,16 +154,16 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
     PyDict_SetItemString(yt_parameter_file, "CosmologyComovingBoxSize", temp_float);
 
     TEMP_PYFLOAT(OmegaMatterNow);
-    PyDict_SetItemString(yt_parameter_file, "CosmologyOmegaMatterNow",temp_float);
+    PyDict_SetItemString(yt_parameter_file, "CosmologyOmegaMatterNow", temp_float);
 
     TEMP_PYFLOAT(OmegaLambdaNow);
-    PyDict_SetItemString(yt_parameter_file, "CosmologyOmegaLambdaNow",temp_float);
+    PyDict_SetItemString(yt_parameter_file, "CosmologyOmegaLambdaNow", temp_float);
 
     TEMP_PYFLOAT(HubbleConstantNow);
-    PyDict_SetItemString(yt_parameter_file, "CosmologyHubbleConstantNow",temp_float);
+    PyDict_SetItemString(yt_parameter_file, "CosmologyHubbleConstantNow", temp_float);
 
     TEMP_PYFLOAT(InitialRedshift);
-    PyDict_SetItemString(yt_parameter_file, "CosmologyInitialRedshift",temp_float);
+    PyDict_SetItemString(yt_parameter_file, "CosmologyInitialRedshift", temp_float);
   }
 
   TEMP_PYFLOAT(DensityUnits);
@@ -241,58 +239,70 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
   PyDict_SetItemString(yt_parameter_file, "WroteData", temp_int);
 
   PyObject *tgd_tuple, *tgd0, *tgd1, *tgd2;
-  
+
   /* Construct a tuple */
-  tgd0 = PyFloat_FromDouble((double) DomainLeftEdge[0]);
-  tgd1 = PyFloat_FromDouble((double) DomainLeftEdge[1]);
-  tgd2 = PyFloat_FromDouble((double) DomainLeftEdge[2]);
+  tgd0 = PyFloat_FromDouble((double)DomainLeftEdge[0]);
+  tgd1 = PyFloat_FromDouble((double)DomainLeftEdge[1]);
+  tgd2 = PyFloat_FromDouble((double)DomainLeftEdge[2]);
   tgd_tuple = PyTuple_Pack(3, tgd0, tgd1, tgd2);
   PyDict_SetItemString(yt_parameter_file, "DomainLeftEdge", tgd_tuple);
-  Py_XDECREF(tgd_tuple); Py_XDECREF(tgd0); Py_XDECREF(tgd1); Py_XDECREF(tgd2);
+  Py_XDECREF(tgd_tuple);
+  Py_XDECREF(tgd0);
+  Py_XDECREF(tgd1);
+  Py_XDECREF(tgd2);
 
-  tgd0 = PyFloat_FromDouble((double) DomainRightEdge[0]);
-  tgd1 = PyFloat_FromDouble((double) DomainRightEdge[1]);
-  tgd2 = PyFloat_FromDouble((double) DomainRightEdge[2]);
+  tgd0 = PyFloat_FromDouble((double)DomainRightEdge[0]);
+  tgd1 = PyFloat_FromDouble((double)DomainRightEdge[1]);
+  tgd2 = PyFloat_FromDouble((double)DomainRightEdge[2]);
   tgd_tuple = PyTuple_Pack(3, tgd0, tgd1, tgd2);
   PyDict_SetItemString(yt_parameter_file, "DomainRightEdge", tgd_tuple);
-  Py_XDECREF(tgd_tuple); Py_XDECREF(tgd0); Py_XDECREF(tgd1); Py_XDECREF(tgd2);
+  Py_XDECREF(tgd_tuple);
+  Py_XDECREF(tgd0);
+  Py_XDECREF(tgd1);
+  Py_XDECREF(tgd2);
 
-  tgd0 = PyLong_FromLong((long) MetaData->TopGridDims[0]);
-  tgd1 = PyLong_FromLong((long) MetaData->TopGridDims[1]);
-  tgd2 = PyLong_FromLong((long) MetaData->TopGridDims[2]);
+  tgd0 = PyLong_FromLong((long)MetaData->TopGridDims[0]);
+  tgd1 = PyLong_FromLong((long)MetaData->TopGridDims[1]);
+  tgd2 = PyLong_FromLong((long)MetaData->TopGridDims[2]);
   tgd_tuple = PyTuple_Pack(3, tgd0, tgd1, tgd2);
   PyDict_SetItemString(yt_parameter_file, "TopGridDimensions", tgd_tuple);
-  Py_XDECREF(tgd_tuple); Py_XDECREF(tgd0); Py_XDECREF(tgd1); Py_XDECREF(tgd2);
+  Py_XDECREF(tgd_tuple);
+  Py_XDECREF(tgd0);
+  Py_XDECREF(tgd1);
+  Py_XDECREF(tgd2);
 
-  tgd0 = PyLong_FromLong((long) MetaData->LeftFaceBoundaryCondition[0]);
-  tgd1 = PyLong_FromLong((long) MetaData->LeftFaceBoundaryCondition[1]);
-  tgd2 = PyLong_FromLong((long) MetaData->LeftFaceBoundaryCondition[2]);
+  tgd0 = PyLong_FromLong((long)MetaData->LeftFaceBoundaryCondition[0]);
+  tgd1 = PyLong_FromLong((long)MetaData->LeftFaceBoundaryCondition[1]);
+  tgd2 = PyLong_FromLong((long)MetaData->LeftFaceBoundaryCondition[2]);
   tgd_tuple = PyTuple_Pack(3, tgd0, tgd1, tgd2);
   PyDict_SetItemString(yt_parameter_file, "LeftFaceBoundaryCondition", tgd_tuple);
-  Py_XDECREF(tgd_tuple); Py_XDECREF(tgd0); Py_XDECREF(tgd1); Py_XDECREF(tgd2);
+  Py_XDECREF(tgd_tuple);
+  Py_XDECREF(tgd0);
+  Py_XDECREF(tgd1);
+  Py_XDECREF(tgd2);
 
   /* Do the conversion factors */
   for (Eint dim = 0; dim < MAX_NUMBER_OF_BARYON_FIELDS; dim++) {
     if (DataLabel[dim]) {
       if (strstr(DataLabel[dim], "Density") != NULL) {
         TEMP_PYFLOAT(DensityUnits);
-	    PyDict_SetItemString(conversion_factors, DataLabel[dim], temp_float);
-        }
+        PyDict_SetItemString(conversion_factors, DataLabel[dim], temp_float);
+      }
       if (strstr(DataLabel[dim], "velocity") != NULL) {
         TEMP_PYFLOAT(VelocityUnits);
-	    PyDict_SetItemString(conversion_factors, DataLabel[dim], temp_float);
-        }
-      if (strstr(DataLabel[dim], "_kph") != NULL)  {
-        TEMP_PYFLOAT(1./TimeUnits);
-	    PyDict_SetItemString(conversion_factors, DataLabel[dim], temp_float);
-        }
+        PyDict_SetItemString(conversion_factors, DataLabel[dim], temp_float);
+      }
+      if (strstr(DataLabel[dim], "_kph") != NULL) {
+        TEMP_PYFLOAT(1. / TimeUnits);
+        PyDict_SetItemString(conversion_factors, DataLabel[dim], temp_float);
+      }
     }
   }
 
-
-  Py_XDECREF(temp_int); Py_XDECREF(temp_float); Py_XDECREF(temp_string);
+  Py_XDECREF(temp_int);
+  Py_XDECREF(temp_float);
+  Py_XDECREF(temp_string);
   return;
 }
-
 
 #endif

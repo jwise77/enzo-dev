@@ -11,7 +11,7 @@
 /  RETURNS:
 /
 ************************************************************************/
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -23,43 +23,45 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* function prototypes */
- 
-Eint grid::ConvertTotalEnergyToGasEnergy()
-{
- 
+
+Eint grid::ConvertTotalEnergyToGasEnergy() {
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
- 
+
   Eint dim, i, size = 1;
- 
+
   /* Compute the size of the grid. */
- 
+
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* Find fields: density, total energy, velocity1-3. */
- 
+
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-					 Vel3Num, TENum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("CTETGE: Error in IdentifyPhysicalQuantities.\n");
   }
-  enzo::print("DensNum = {}, GENum = {}, vel1Num = {}, vel2Num = {},vel3Num = {},TENum = {} \n", DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum); 
+  enzo::print("DensNum = {}, GENum = {}, vel1Num = {}, vel2Num = {},vel3Num = {},TENum = {} \n",
+              DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
   /* Subtract kinetic component. */
-  //printf("BaryonField[DensNum][1] = %g \n",i,BaryonField[DensNum][1]); 
-  //printf("BaryonField[TENum][2] = %g \n",i,BaryonField[TENum][2]); 
+  //printf("BaryonField[DensNum][1] = %g \n",i,BaryonField[DensNum][1]);
+  //printf("BaryonField[TENum][2] = %g \n",i,BaryonField[TENum][2]);
   for (dim = 0; dim < GridRank; dim++)
-    for (i = 0; i < size; i++){
-      //printf("BaryonField[TENum][2] = %g, BaryonField[Vel1Num] = %g, BaryonField[Vel2Num] = %g, BaryonField[Vel3Num] = %g  \n",BaryonField[TENum][2], BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num]); 
+    for (i = 0; i < size; i++) {
+      //printf("BaryonField[TENum][2] = %g, BaryonField[Vel1Num] = %g, BaryonField[Vel2Num] = %g, BaryonField[Vel3Num] = %g  \n",BaryonField[TENum][2], BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num]);
 
-      BaryonField[TENum][i] -= 0.5*BaryonField[Vel1Num+dim][i]*BaryonField[Vel1Num+dim][i];
-      if((BaryonField[TENum][i] < 0.0) &(!QuantumPressure))
+      BaryonField[TENum][i] -= 0.5 * BaryonField[Vel1Num + dim][i] * BaryonField[Vel1Num + dim][i];
+      if ((BaryonField[TENum][i] < 0.0) & (!QuantumPressure))
 
-	enzo::print(" PROBLEM!!!! BaryonField[TENum][i] = {:g}, BaryonField[Vel1Num] = {:g}, BaryonField[Vel2Num] = {:g}, BaryonField[Vel3Num] = {:g}  \n", BaryonField[TENum][i], BaryonField[Vel1Num][i], BaryonField[Vel2Num][i], BaryonField[Vel3Num][i]);
+        enzo::print(
+            " PROBLEM!!!! BaryonField[TENum][i] = {:g}, BaryonField[Vel1Num] = {:g}, "
+            "BaryonField[Vel2Num] = {:g}, BaryonField[Vel3Num] = {:g}  \n",
+            BaryonField[TENum][i], BaryonField[Vel1Num][i], BaryonField[Vel2Num][i],
+            BaryonField[Vel3Num][i]);
     }
   return SUCCESS;
 }

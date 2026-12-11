@@ -31,18 +31,14 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
-Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-			     Eint level, Real &BondiRadius, Real &density,
-			     Real &RecalibrateAccretingMassRatio);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], Eint level,
+                              Real &BondiRadius, Real &density,
+                              Real &RecalibrateAccretingMassRatio);
 
-Eint StarParticleAccretion(TopGridData *MetaData, 
-			  LevelHierarchyEntry *LevelArray[], Eint level, 
-			  Star *&AllStars)
-{
-
+Eint StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                           Star *&AllStars) {
 #define NOT_SEDOV_TEST
 #define NOT_HII_REGION_TEST
 
@@ -62,21 +58,17 @@ Eint StarParticleAccretion(TopGridData *MetaData,
 
   /* Set the units. */
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
-
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar) {
-
     // Must be the finest level for any feedback except star formation
-    if (ThisStar->ReturnFeedbackFlag() != FORMATION &&
-	LevelArray[level+1] != NULL)   
+    if (ThisStar->ReturnFeedbackFlag() != FORMATION && LevelArray[level + 1] != NULL)
       continue;
 
     // needed for RecalibrateAccretingMass
-    BondiRadius = 0.0; density = 0.0;
+    BondiRadius = 0.0;
+    density = 0.0;
 
     /* Calculate accreting mass */
 
@@ -84,26 +76,24 @@ Eint StarParticleAccretion(TopGridData *MetaData,
       enzo::print(stderr, "Error in star::CalculateMassAccretion.\n");
       ENZO_FAIL("");
     }
-    
+
     /* Correct the accreting mass if requested */
 
-    if ((MBHAccretion > 0) &&
-	(MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL)) {
-
+    if ((MBHAccretion > 0) && (MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL)) {
       // communicate BondiRadius and density as it is known on only one processor
       CommunicationAllSumValues(&BondiRadius, 1);
       CommunicationAllSumValues(&density, 1);
 
       // calibrate the accretion rate
       RecalibrateAccretingMassRatio = 1.0;
-      RecalibrateAccretingMass(ThisStar->ReturnPosition(), LevelArray, level, 
-      			       BondiRadius, density, RecalibrateAccretingMassRatio);
-      enzo::print(stdout, "BondiRadius = {:g}, RecalibrateAccretingMassRatio = {:g}\n", BondiRadius, RecalibrateAccretingMassRatio);
+      RecalibrateAccretingMass(ThisStar->ReturnPosition(), LevelArray, level, BondiRadius, density,
+                               RecalibrateAccretingMassRatio);
+      enzo::print(stdout, "BondiRadius = {:g}, RecalibrateAccretingMassRatio = {:g}\n", BondiRadius,
+                  RecalibrateAccretingMassRatio);
 
-      if ((BondiRadius > 0.0) && (ThisStar->ReturnType() == MBH) && 
-	  (ThisStar->ReturnCurrentGrid() != NULL)) 
-	ThisStar->MultiplyAccretionRate(RecalibrateAccretingMassRatio);
-
+      if ((BondiRadius > 0.0) && (ThisStar->ReturnType() == MBH) &&
+          (ThisStar->ReturnCurrentGrid() != NULL))
+        ThisStar->MultiplyAccretionRate(RecalibrateAccretingMassRatio);
     }
 
     /* Add accreted mass to star particles */
@@ -117,10 +107,8 @@ Eint StarParticleAccretion(TopGridData *MetaData,
     if (ThisStar->AccreteAngularMomentum() == FAIL) {
       ENZO_FAIL("Error in star::AccreteAngularMomentum.\n");
     }
-
   }
 
   LCAPERF_STOP("StarParticleAccretion");
   return SUCCESS;
-
 }

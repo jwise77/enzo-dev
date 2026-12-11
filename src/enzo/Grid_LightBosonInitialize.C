@@ -27,13 +27,10 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-		      Real *TemperatureUnits, Real *TimeUnits,
-		      Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemType)
-{  
-
+Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemType) {
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
   FieldType[NumberOfBaryonFields++] = Velocity1;
@@ -66,11 +63,10 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
     if (BaryonField[field] == NULL)
       BaryonField[field] = new Real[size];
 
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
-    VelocityUnits = 1, TimeUnits = 1;
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-         &TimeUnits, &VelocityUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
 
@@ -79,120 +75,131 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
   ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
   FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
 
-  double coef = (5.9157166856e27*TimeUnits/enzo::pow(LengthUnits,2));
+  double coef = (5.9157166856e27 * TimeUnits / enzo::pow(LengthUnits, 2));
 
-  FLOAT x=0,y=0,z=0;
+  FLOAT x = 0, y = 0, z = 0;
   Real xv;
 
-  Real alpha = 1./500;
-  Real initialtime=-0.1;
-  Real sumsquare = pow(alpha,2)+enzo::pow(coef*initialtime,2);
+  Real alpha = 1. / 500;
+  Real initialtime = -0.1;
+  Real sumsquare = pow(alpha, 2) + enzo::pow(coef * initialtime, 2);
 
   Real a = 0.1;  // offset of Gaussian packets for (4) collision
   Real expa, expb;
-  Real k1 = 2*pi;
+  Real k1 = 2 * pi;
 
-  Eint i,j,k;
+  Eint i, j, k;
   for (k = 0; k < GridDimension[2]; k++) {
-  for (j = 0; j < GridDimension[1]; j++) {
-  for (i = 0; i < GridDimension[0]; i++) {
+    for (j = 0; j < GridDimension[1]; j++) {
+      for (i = 0; i < GridDimension[0]; i++) {
+        x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - CenterPosition;
+        xv = CellLeftEdge[0][i] - CenterPosition;
 
-    x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - CenterPosition;
-    xv = CellLeftEdge[0][i] - CenterPosition;
+        index = GRIDINDEX_NOGHOST(i, j, k);
 
-    index = GRIDINDEX_NOGHOST(i,j,k); 
+        // set up an initial Gaussian density profile, v=0
 
-    // set up an initial Gaussian density profile, v=0
+        // 1) Gaussian Density Field
 
-    // 1) Gaussian Density Field
+        if (LightBosonProblemType == 1) {
+          Real r1, i1, phase, r2, i2;
+          phase = -enzo::pow(x, 2) / sumsquare / 2 * coef * initialtime;
+          r1 = cos(phase);
+          i1 = -sin(phase);
+          r2 = sqrt((sqrt(sumsquare) + alpha) / 2.);
+          i2 = -sqrt((sqrt(sumsquare) - alpha) / 2.);
+          BaryonField[iden][index] =
+              1 * exp(-alpha * pow(x, 2) / sumsquare) / pow(sumsquare, 0.5) / 5;
+          BaryonField[RePsiNum][index] = 1 * exp(-alpha * pow(x, 2) / sumsquare / 2.) /
+                                         sqrt(sumsquare) *
+                                         (r1 * r2 - i1 * i2);  //sqrt(BaryonField[iden ][index]);
+          BaryonField[ImPsiNum][index] =
+              1 * exp(-alpha * pow(x, 2) / sumsquare / 2.) / sqrt(sumsquare) * (r1 * i2 + i1 * r2);
+          BaryonField[FDMDensNum][index] =
+              BaryonField[RePsiNum][index] * BaryonField[RePsiNum][index] +
+              BaryonField[ImPsiNum][index] * BaryonField[ImPsiNum][index];
 
-    if (LightBosonProblemType == 1) {
-      Real r1,i1,phase,r2,i2;
-      phase = -enzo::pow(x,2)/sumsquare/2*coef*initialtime;
-      r1 = cos(phase);
-      i1 = -sin(phase);
-      r2 = sqrt((sqrt(sumsquare)+alpha)/2.);
-      i2 = -sqrt((sqrt(sumsquare)-alpha)/2.);
-      BaryonField[iden ][index] = 1*exp(-alpha*pow(x,2)/sumsquare)/pow(sumsquare,0.5)/5; 
-      BaryonField[RePsiNum][index] = 1*exp(-alpha*pow(x,2)/sumsquare/2.)/sqrt(sumsquare)*(r1*r2-i1*i2); //sqrt(BaryonField[iden ][index]);
-      BaryonField[ImPsiNum][index] = 1*exp(-alpha*pow(x,2)/sumsquare/2.)/sqrt(sumsquare)*(r1*i2+i1*r2);
-      BaryonField[FDMDensNum][index] = BaryonField[RePsiNum][index]*BaryonField[RePsiNum][index] + BaryonField[ImPsiNum][index]*BaryonField[ImPsiNum][index];
+          //BaryonField[ivx ][index] = 1.e-4*exp(-alpha*pow(x,2)/sumsquare); // Gaussian Density Field
+          BaryonField[ivx][index] = xv / sumsquare * coef * coef * initialtime;
+          BaryonField[ietot][index] = 100;
+        }
 
-      //BaryonField[ivx ][index] = 1.e-4*exp(-alpha*pow(x,2)/sumsquare); // Gaussian Density Field
-      BaryonField[ivx  ][index] = xv/sumsquare*coef*coef*initialtime;
-      BaryonField[ietot][index] = 100;
-    }
+        // 2) Fresnel solution
 
-    // 2) Fresnel solution
-      
-    if (LightBosonProblemType == 2) {
-      if( x>0){
-	BaryonField[iden ][index] = 6.;
-	BaryonField[RePsiNum][index] = sqrt(6.);
-	BaryonField[ImPsiNum][index] = 0;
-      }else if (x==0.){
-	BaryonField[iden ][index] = 5.5;
-	BaryonField[RePsiNum][index] = sqrt(5.5);
-	BaryonField[ImPsiNum][index] = 0;
-      }else{
-	BaryonField[iden ][index] = 5.;
-	BaryonField[RePsiNum][index] = sqrt(5.);
-	BaryonField[ImPsiNum][index] = 0;
+        if (LightBosonProblemType == 2) {
+          if (x > 0) {
+            BaryonField[iden][index] = 6.;
+            BaryonField[RePsiNum][index] = sqrt(6.);
+            BaryonField[ImPsiNum][index] = 0;
+          } else if (x == 0.) {
+            BaryonField[iden][index] = 5.5;
+            BaryonField[RePsiNum][index] = sqrt(5.5);
+            BaryonField[ImPsiNum][index] = 0;
+          } else {
+            BaryonField[iden][index] = 5.;
+            BaryonField[RePsiNum][index] = sqrt(5.);
+            BaryonField[ImPsiNum][index] = 0;
+          }
+        }
+
+        // 3) Zeldovich Test
+
+        if (LightBosonProblemType == 3) {
+          BaryonField[iden][index] = 1;
+          if ((x < 0.5) && (x > 0.4)) {
+            BaryonField[iden][index] = 1 + cos(10 * 3.1415926536 * (x - 0.45));
+          } else if ((x > 0.5) && (x < 0.6)) {
+            BaryonField[iden][index] = 1 + cos(10 * 3.1415926536 * (x - 0.55));
+          }
+          BaryonField[ivx][index] = 0;
+          if ((BaryonField[iden][index] > (1 + 1e-6)) && (xv < 0.5)) {
+            BaryonField[ivx][index] = 1e0;
+          } else if ((BaryonField[iden][index] > (1 + 1e-6)) && (xv > 0.5)) {
+            BaryonField[ivx][index] = -1e0;
+          }
+        }
+
+        //  4) Two colliding Gaussian packets
+
+        if (LightBosonProblemType == 4) {
+          expa = exp(-alpha * pow((x + a), 2) / sumsquare / 2.) * 50;
+          expb = exp(-alpha * pow((x - a), 2) / sumsquare / 2.) * 50;
+          Real rho = expa * expa + expb * expb + expa * expb * 2 * cos(2 * k * x);
+
+          BaryonField[RePsiNum][index] =
+              25 + sin(16 * pi * x);         //expa*cos(k1*(x+a)) + expb*cos(k2*(x-a)) ;
+          BaryonField[ImPsiNum][index] = 0;  //expa*sin(k1*(x+a)) - expb*sin(k2*(x-a)) ;
+          BaryonField[FDMDensNum][index] =
+              BaryonField[RePsiNum][index] * BaryonField[RePsiNum][index] +
+              BaryonField[ImPsiNum][index] * BaryonField[ImPsiNum][index];
+          BaryonField[iden][index] = BaryonField[RePsiNum][index] * BaryonField[RePsiNum][index] +
+                                     BaryonField[ImPsiNum][index] * BaryonField[ImPsiNum][index];
+
+          BaryonField[ivx][index] = coef *
+                                    (k1 * (expa * expa - expb * expb) -
+                                     2 * a * alpha / sumsquare * expa * expb * sin(2 * k * x)) /
+                                    rho;
+
+          BaryonField[ivy][index] = 0;
+          BaryonField[ivz][index] = 0;
+          BaryonField[ietot][index] = 100;
+        }
       }
     }
-
-    // 3) Zeldovich Test
-
-    if (LightBosonProblemType == 3) {
-      BaryonField[iden  ][index] = 1;
-      if ((x<0.5)&&(x>0.4)){
-	BaryonField[iden  ][index] = 1+cos(10*3.1415926536*(x-0.45));
-      }else if ((x>0.5)&&(x<0.6)){
-	BaryonField[iden  ][index] = 1+cos(10*3.1415926536*(x-0.55));
-      }
-      BaryonField[ivx  ][index] = 0;
-      if ((BaryonField[iden ][index]>(1+1e-6))&&(xv<0.5)){
-	BaryonField[ivx  ][index] = 1e0;
-      }else if ((BaryonField[iden ][index]>(1+1e-6))&&(xv>0.5)){
-	BaryonField[ivx  ][index] = -1e0;
-      }
-    }
-
-    //  4) Two colliding Gaussian packets
-
-    if (LightBosonProblemType == 4) {
-      expa = exp(-alpha*pow((x+a),2)/sumsquare/2.)*50;
-      expb = exp(-alpha*pow((x-a),2)/sumsquare/2.)*50;
-      Real rho = expa*expa + expb*expb + expa*expb*2*cos(2*k*x);
-
-      BaryonField[RePsiNum][index] = 25+sin(16*pi*x);//expa*cos(k1*(x+a)) + expb*cos(k2*(x-a)) ;
-      BaryonField[ImPsiNum][index] = 0;//expa*sin(k1*(x+a)) - expb*sin(k2*(x-a)) ;
-      BaryonField[FDMDensNum][index] = BaryonField[RePsiNum][index]*BaryonField[RePsiNum][index] + BaryonField[ImPsiNum][index]*BaryonField[ImPsiNum][index];
-      BaryonField[iden][index] = BaryonField[RePsiNum][index]*BaryonField[RePsiNum][index] + BaryonField[ImPsiNum][index]*BaryonField[ImPsiNum][index];
-
-      BaryonField[ivx][index] = coef*(k1*(expa*expa-expb*expb)-2*a*alpha/sumsquare*expa*expb*sin(2*k*x))/rho;
-
-      BaryonField[ivy  ][index] = 0;
-      BaryonField[ivz  ][index] = 0;
-      BaryonField[ietot][index] = 100;
-    }
-  }
-  }
   }
 
   // set particles
 
   Eint SetupLoopCount, npart = 0;
   enzo::print(stderr, "initialize particles \n");
-  for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(UseParticles, 1); SetupLoopCount++) {
-
+  for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(UseParticles, 1); SetupLoopCount++) {
     /* Set particles. */
 
     if (UseParticles > 0 && SetupLoopCount > 0) {
-
       /* If particles already exist (coarse particles), then delete. */
 
-      if (NumberOfParticles > 0) this->DeleteParticles();
+      if (NumberOfParticles > 0)
+        this->DeleteParticles();
 
       /* Use count from previous loop to set particle number. */
 
@@ -205,59 +212,58 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
 
       /* Particle values will be set below. */
 
-    } // end: particle initialization
-            
+    }  // end: particle initialization
 
     /* Set particles if being used (generate a number of particle
        proportional to density). */
 
     for (k = 0; k < GridDimension[2]; k++)
-    for (j = 0; j < GridDimension[1]; j++)
-    for (i = 0; i < GridDimension[0]; i++) {
+      for (j = 0; j < GridDimension[1]; j++)
+        for (i = 0; i < GridDimension[0]; i++) {
+          /* Compute position */
+          index = GRIDINDEX_NOGHOST(i, j, k);
 
-      /* Compute position */
-      index = GRIDINDEX_NOGHOST(i,j,k); 
+          x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+          if (GridRank > 1)
+            y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+          if (GridRank > 2)
+            z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
+          if (UseParticles)
+            if (i >= GridStartIndex[0] && i <= GridEndIndex[0] && j >= GridStartIndex[1] &&
+                j <= GridEndIndex[1] && k >= GridStartIndex[2] && k <= GridEndIndex[2]) {
+              ParticleCount += Eint(BaryonField[FDMDensNum][index] / ParticleMeanDensity * 0.1);
+              while (ParticleCount >= 1) {
+                if (SetupLoopCount > 0) {
+                  ParticleMass[npart] = ParticleMeanDensity;
+                  ParticleNumber[npart] = CollapseTestParticleCount++;
+                  ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
+                  //fprintf(stderr, "%" ISYM " %" ISYM " %" ISYM " %" ISYM " %f %f \n", i,j,npart,ParticleCount , BaryonField[FDMDensNum][index],ParticleMeanDensity);
 
-      x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-      if (GridRank > 1)
-	y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-      if (GridRank > 2)
-	z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-      if (UseParticles)
-	if (i >= GridStartIndex[0] && i <= GridEndIndex[0] &&
-	    j >= GridStartIndex[1] && j <= GridEndIndex[1] &&
-	    k >= GridStartIndex[2] && k <= GridEndIndex[2]  ) {
-	  ParticleCount += Eint(BaryonField[FDMDensNum][index]/ParticleMeanDensity*0.1);
-	  while (ParticleCount >= 1) {
-	    if (SetupLoopCount > 0) {
-	      ParticleMass[npart] = ParticleMeanDensity;
-	      ParticleNumber[npart] = CollapseTestParticleCount++;
-	      ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
-      //fprintf(stderr, "%" ISYM " %" ISYM " %" ISYM " %" ISYM " %f %f \n", i,j,npart,ParticleCount , BaryonField[FDMDensNum][index],ParticleMeanDensity);
+                  /* Set random position within cell. */
 
-      /* Set random position within cell. */
+                  ParticlePosition[0][npart] =
+                      x + CellWidth[0][0] * (FLOAT(rand()) / FLOAT(RAND_MAX) - 0.5);
+                  if (GridRank > 1)
+                    ParticlePosition[1][npart] =
+                        y + CellWidth[1][0] * (FLOAT(rand()) / FLOAT(RAND_MAX) - 0.5);
+                  if (GridRank > 2)
+                    ParticlePosition[2][npart] =
+                        z + CellWidth[2][0] * (FLOAT(rand()) / FLOAT(RAND_MAX) - 0.5);
 
-	      ParticlePosition[0][npart] = x + CellWidth[0][0]*(FLOAT(rand())/FLOAT(RAND_MAX) - 0.5);
-	      if (GridRank > 1)
-		ParticlePosition[1][npart] = y + CellWidth[1][0]*(FLOAT(rand())/FLOAT(RAND_MAX) - 0.5);
-	      if (GridRank > 2)
-		ParticlePosition[2][npart] = z + CellWidth[2][0]*(FLOAT(rand())/FLOAT(RAND_MAX) - 0.5);
+                  /* Set bulk velocity. */
 
-      /* Set bulk velocity. */
-          
-	      for (dim = 0; dim < GridRank; dim++){
-		ParticleVelocity[dim][npart] = (ParticlePosition[0][npart]-0.5)/sumsquare*coef*coef*initialtime; 
-	      }
+                  for (dim = 0; dim < GridRank; dim++) {
+                    ParticleVelocity[dim][npart] =
+                        (ParticlePosition[0][npart] - 0.5) / sumsquare * coef * coef * initialtime;
+                  }
+                }
+                npart++;
+                ParticleCount -= 1.0;
+              }
+            }  // end: if statement
 
-	    }
-	    npart++;
-	    ParticleCount -= 1.0;
-	  }
-	} // end: if statement
-
-    } // end loop over grid
-  } // end loop SetupLoopCount
+        }  // end loop over grid
+  }  // end loop SetupLoopCount
 
   return SUCCESS;
 }
-

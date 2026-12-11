@@ -18,9 +18,8 @@
 #include "EventHooks.h"
 #include "ActiveParticle.h"
 
-class ActiveParticleType_Skeleton : public ActiveParticleType
-{
-public:
+class ActiveParticleType_Skeleton : public ActiveParticleType {
+ public:
   /*
    * Static variables should be defined here.  Since they are static, there is
    * only one copy of these variables for all instances of the class.  This is
@@ -35,28 +34,23 @@ public:
   Real AccretionRate;
 
   // void constructor (no arguments)
-  ActiveParticleType_Skeleton(void) : ActiveParticleType()
-    {
-      // Initialize any instance (i.e. not static) member variables here
-    };
+  ActiveParticleType_Skeleton(void)
+      : ActiveParticleType() {
+          // Initialize any instance (i.e. not static) member variables here
+        };
 
   // copy constructor
-  ActiveParticleType_Skeleton(ActiveParticleType_Skeleton* part) :
-    ActiveParticleType(static_cast<ActiveParticleType*>(part))
-    {
-      // Copy values of instance members using data from the particle instance
-      // that is passed as an argument to this function
-    }
-  
+  ActiveParticleType_Skeleton(ActiveParticleType_Skeleton *part)
+      : ActiveParticleType(static_cast<ActiveParticleType *>(part)) {
+    // Copy values of instance members using data from the particle instance
+    // that is passed as an argument to this function
+  }
+
   // Needed to Create a copy of a particle when only a pointer to the base
   // class is available.
-  ActiveParticleType* clone() 
-    {
-      return static_cast<ActiveParticleType*>(
-          new ActiveParticleType_Skeleton(this)
-        );
-    }
-  
+  ActiveParticleType *clone() {
+    return static_cast<ActiveParticleType *>(new ActiveParticleType_Skeleton(this));
+  }
 
   /*
    * Run an algorithm to determine whether a particle forms in a grid.
@@ -66,7 +60,6 @@ public:
    */
   static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
 
-
   /*
    * Run an algorithm to do feedback local to the grid the particle lives in.
    *
@@ -74,7 +67,6 @@ public:
    * turn called just after the grids take a hydro timestep in EvolveLevel.
    */
   static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
-
 
   /*
    * Set boolean flags to determine which supplemental data is passed to
@@ -104,13 +96,12 @@ public:
    * file.
    */
   template <class active_particle_class>
-  static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-      Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-      Eint ThisLevel, bool CallEvolvePhotons, Eint TotalActiveParticleCountPrevious[],
-      Eint SkeletonID)
-    {
-      return SUCCESS;
-    };
+  static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                                LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
+                                bool CallEvolvePhotons, Eint TotalActiveParticleCountPrevious[],
+                                Eint SkeletonID) {
+    return SUCCESS;
+  };
 
   /*
    * Perform distributed operations on the hierarchy.  This function can
@@ -131,13 +122,11 @@ public:
    * file.
    */
   template <class active_particle_class>
-  static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-				Eint ThisLevel, Eint TotalActiveParticleCountPrevious[],
-				Eint SkeletonID)
-    {
-      return SUCCESS;
-    };
+  static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                               LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
+                               Eint TotalActiveParticleCountPrevious[], Eint SkeletonID) {
+    return SUCCESS;
+  };
 
   /*
    * This function allows fine-grained control over how an active particle is
@@ -152,9 +141,11 @@ public:
    * which is itself called inside the RebuildHierarchy function.
    */
   template <class active_particle_class>
-    static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-				Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-				Eint ThisLevel, Eint GalaxyParticleID) {return SUCCESS; };
+  static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                          LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
+                          Eint GalaxyParticleID) {
+    return SUCCESS;
+  };
 
   /*
    * This function allows fine-grained control over grid refinement.  If for
@@ -164,8 +155,8 @@ public:
    * This is called inside the DepositActiveParticleMassFlaggingField function
    * which is itself called inside RebuildHierarchy.
    */
-  static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
-      Eint TopGridDims[], Eint ActiveParticleID);
+  static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[],
+                               Eint ActiveParticleID);
 
   /*
    * This function allows for the particle acceleration to be set to zero.
@@ -177,7 +168,7 @@ public:
    * This function is a brute force method to create this particle type.
    */
   static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-			    Eint particle_index);
+                             Eint particle_index);
   /*
    * Register class-level metadata about your particle type.  This includes
    * reading in parameter values, any class-level activities that only happen

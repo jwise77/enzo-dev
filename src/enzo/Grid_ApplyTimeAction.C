@@ -11,7 +11,7 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -22,83 +22,69 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
- 
+
 /* function prototypes */
- 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
- 
- 
- 
-Eint grid::ApplyTimeAction(Eint Type, Real Parameter)
-{
- 
+
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+
+Eint grid::ApplyTimeAction(Eint Type, Real Parameter) {
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
- 
-  /* Get the cosmology units so we can convert temperature later. */
- 
-  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
-    VelocityUnits=1;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits,
-	       InitialTimeInCodeUnits) == FAIL) {
+  /* Get the cosmology units so we can convert temperature later. */
+
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               InitialTimeInCodeUnits) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
- 
+
   /* Determine the size of the grids. */
- 
+
   Eint size = 1, i, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* Find the density, gas energy, velocities & total energy
      (where appropriate). */
- 
+
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-				       Vel3Num, TENum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
- 
+
   /* ----------------------------------------------------------------
      1) - Add a specific amount of heat to gas  Parameter is temperature
           increase in degrees K (i.e. energy per unit particle). */
- 
+
   if (Type == 1) {
- 
     if (NumberOfBaryonFields > 0) {
- 
       /* Set energy increase (per particle) in code units
 	 (Note: assumes mu=0.59). */
- 
-      Real EnergyIncrease = Parameter/TemperatureUnits/
-	                     ((Gamma - 1.0)*0.59);
- 
-      /* Add to total energy field (if zeus -- thermal energy). */
- 
-      for (i = 0; i < size; i++)
-	BaryonField[TENum][i] += EnergyIncrease;
- 
-      /* Add to thermal energy field, if required. */
- 
-      if (DualEnergyFormalism)
-	for (i = 0; i < size; i++)
-	  BaryonField[GENum][i] += EnergyIncrease;
- 
-    }
- 
-  } else {
- 
-    /* Type unknown. */
- 
-    ENZO_VFAIL("TimeAction Type {} unknown.\n", Type)
 
+      Real EnergyIncrease = Parameter / TemperatureUnits / ((Gamma - 1.0) * 0.59);
+
+      /* Add to total energy field (if zeus -- thermal energy). */
+
+      for (i = 0; i < size; i++)
+        BaryonField[TENum][i] += EnergyIncrease;
+
+      /* Add to thermal energy field, if required. */
+
+      if (DualEnergyFormalism)
+        for (i = 0; i < size; i++)
+          BaryonField[GENum][i] += EnergyIncrease;
+    }
+
+  } else {
+    /* Type unknown. */
+
+    ENZO_VFAIL("TimeAction Type {} unknown.\n", Type)
   }
- 
+
   return SUCCESS;
 }

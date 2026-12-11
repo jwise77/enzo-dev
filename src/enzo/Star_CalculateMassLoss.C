@@ -26,9 +26,7 @@
 
 #define LIFETIME_IN_TDYN 12.0
 
-Real Star::CalculateMassLoss(const Real dt)
-{
-
+Real Star::CalculateMassLoss(const Real dt) {
   Real MassLoss = 0.0;
 
   if (this->type != NormalStar)
@@ -39,10 +37,8 @@ Real Star::CalculateMassLoss(const Real dt)
   tdyn = this->LifeTime / LIFETIME_IN_TDYN;
   xv1 = (PhotonTime - this->BirthTime) / tdyn;
   xv2 = (PhotonTime + dt - this->BirthTime) / tdyn;
-  M0 = this->Mass / (1.0 - StarMassEjectionFraction * 
-		     (1.0 - (1.0 + xv1) * exp(-xv1)));
-  Mform = M0 * ((1.0 + xv1) * exp(-xv1) -
-		       (1.0 + xv2) * exp(-xv2));
+  M0 = this->Mass / (1.0 - StarMassEjectionFraction * (1.0 - (1.0 + xv1) * exp(-xv1)));
+  Mform = M0 * ((1.0 + xv1) * exp(-xv1) - (1.0 + xv2) * exp(-xv2));
   Mform = enzo::max(enzo::min(Mform, this->Mass), 0.0);
   MassLoss = StarMassEjectionFraction * Mform;
 #endif

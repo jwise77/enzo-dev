@@ -14,31 +14,28 @@
 
 /**************************** Functions Prototypes ******************************/
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
 // Read Equilibrium Table
-Eint ReadEquilibriumTable(char* name, FLOAT Time)
-{
-
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
-        VelocityUnits = 1, TimeUnits = 1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	            &TimeUnits, &VelocityUnits, Time) == FAIL) {
+Eint ReadEquilibriumTable(char *name, FLOAT Time) {
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
-  std::int64_t* size = new std::int64_t[1];
-  hid_t       file_id = -1, grp_id, dset_id, attr_id;
-  herr_t      status;
-  herr_t      h5_error = -1;   
+  std::int64_t *size = new std::int64_t[1];
+  hid_t file_id = -1, grp_id, dset_id, attr_id;
+  herr_t status;
+  herr_t h5_error = -1;
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     /* Read data in from hdf5 file.*/
 
-    if (debug) enzo::print(stderr, "Reading from {}.\n", name);
+    if (debug)
+      enzo::print(stderr, "Reading from {}.\n", name);
     file_id = H5Fopen(name, H5F_ACC_RDONLY, H5P_DEFAULT);
     grp_id = H5Gopen(file_id, "indexer");
     if (grp_id == h5_error) {
@@ -67,30 +64,30 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
       enzo::print(stderr, "Failed to close group in {}.\n", name);
       return FAIL;
     }
-  } // end root
+  }  // end root
 
 #ifdef USE_MPI
   MPI_Bcast(size, 1, MPI_LONG_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
 #endif
 
-  EquilibriumTable.dim_size = *size; // pointer to int
-  if (debug) enzo::print(stderr, "Equilibrium table size is {} x {}\n", EquilibriumTable.dim_size, EquilibriumTable.dim_size);
-  delete [] size;
+  EquilibriumTable.dim_size = *size;  // pointer to int
+  if (debug)
+    enzo::print(stderr, "Equilibrium table size is {} x {}\n", EquilibriumTable.dim_size,
+                EquilibriumTable.dim_size);
+  delete[] size;
 
   /* get and broadcast the rest of the data */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
     if (MultiSpecies) {
-      EquilibriumTable.HI = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
+      EquilibriumTable.HI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HI");
       if (dset_id == h5_error) {
         enzo::print(stderr, "Can't open /table/HI in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                        H5S_ALL, H5P_DEFAULT, EquilibriumTable.HI);
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                       EquilibriumTable.HI);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HI in {}.\n", name);
         return FAIL;
@@ -101,15 +98,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         return FAIL;
       }
 
-      EquilibriumTable.HII = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
+      EquilibriumTable.HII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HII");
       if (dset_id == h5_error) {
         enzo::print(stderr, "Can't open /table/HII in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                        H5S_ALL, H5P_DEFAULT, EquilibriumTable.HII);
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                       EquilibriumTable.HII);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HII in {}.\n", name);
         return FAIL;
@@ -120,15 +116,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         return FAIL;
       }
 
-      EquilibriumTable.HeI = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
+      EquilibriumTable.HeI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HeI");
       if (dset_id == h5_error) {
         enzo::print(stderr, "Can't open /table/HeI in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                        H5S_ALL, H5P_DEFAULT, EquilibriumTable.HeI);
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                       EquilibriumTable.HeI);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HeI in {}.\n", name);
         return FAIL;
@@ -139,15 +134,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         return FAIL;
       }
 
-      EquilibriumTable.HeII = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
+      EquilibriumTable.HeII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HeII");
       if (dset_id == h5_error) {
         enzo::print(stderr, "Can't open /table/HeII in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                        H5S_ALL, H5P_DEFAULT, EquilibriumTable.HeII);
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                       EquilibriumTable.HeII);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HeII in {}.\n", name);
         return FAIL;
@@ -158,15 +152,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         return FAIL;
       }
 
-      EquilibriumTable.HeIII = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
+      EquilibriumTable.HeIII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/HeIII");
       if (dset_id == h5_error) {
         enzo::print(stderr, "Can't open /table/HeIII in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                        H5S_ALL, H5P_DEFAULT, EquilibriumTable.HeIII);
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                       EquilibriumTable.HeIII);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HeIII in {}.\n", name);
         return FAIL;
@@ -177,15 +170,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         return FAIL;
       }
 
-      EquilibriumTable.de = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
+      EquilibriumTable.de = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       dset_id = H5Dopen(file_id, "/table/de");
       if (dset_id == h5_error) {
         enzo::print(stderr, "Can't open /table/de in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                        H5S_ALL, H5P_DEFAULT, EquilibriumTable.de);
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                       EquilibriumTable.de);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/de in {}.\n", name);
         return FAIL;
@@ -197,15 +189,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
       }
 
       if (MultiSpecies > 1) {
-        EquilibriumTable.HM = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
+        EquilibriumTable.HM = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/HM");
         if (dset_id == h5_error) {
           enzo::print(stderr, "Can't open /table/HM in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                          H5S_ALL, H5P_DEFAULT, EquilibriumTable.HM);
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                         EquilibriumTable.HM);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/HM in {}.\n", name);
           return FAIL;
@@ -216,15 +207,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           return FAIL;
         }
 
-        EquilibriumTable.H2I = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
+        EquilibriumTable.H2I = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/H2I");
         if (dset_id == h5_error) {
           enzo::print(stderr, "Can't open /table/H2I in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                          H5S_ALL, H5P_DEFAULT, EquilibriumTable.H2I);
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                         EquilibriumTable.H2I);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/H2I in {}.\n", name);
           return FAIL;
@@ -235,15 +225,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           return FAIL;
         }
 
-        EquilibriumTable.H2II = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
+        EquilibriumTable.H2II = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/H2II");
         if (dset_id == h5_error) {
           enzo::print(stderr, "Can't open /table/H2II in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                          H5S_ALL, H5P_DEFAULT, EquilibriumTable.H2II);
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                         EquilibriumTable.H2II);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/H2II in {}.\n", name);
           return FAIL;
@@ -255,15 +244,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         }
       }
       if (MultiSpecies > 2) {
-        EquilibriumTable.DI = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
+        EquilibriumTable.DI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/DI");
         if (dset_id == h5_error) {
           enzo::print(stderr, "Can't open /table/DI in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                          H5S_ALL, H5P_DEFAULT, EquilibriumTable.DI);
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                         EquilibriumTable.DI);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/DI in {}.\n", name);
           return FAIL;
@@ -274,15 +262,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           return FAIL;
         }
 
-        EquilibriumTable.DII = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
+        EquilibriumTable.DII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/DII");
         if (dset_id == h5_error) {
           enzo::print(stderr, "Can't open /table/DII in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                          H5S_ALL, H5P_DEFAULT, EquilibriumTable.DII);
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                         EquilibriumTable.DII);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/DII in {}.\n", name);
           return FAIL;
@@ -293,15 +280,14 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           return FAIL;
         }
 
-        EquilibriumTable.HDI = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
+        EquilibriumTable.HDI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
         dset_id = H5Dopen(file_id, "/table/HDI");
         if (dset_id == h5_error) {
           enzo::print(stderr, "Can't open /table/HDI in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                          H5S_ALL, H5P_DEFAULT, EquilibriumTable.HDI);
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                         EquilibriumTable.HDI);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/HDI in {}.\n", name);
           return FAIL;
@@ -312,7 +298,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           return FAIL;
         }
       }
-    } // end if MultiSpecies
+    }  // end if MultiSpecies
 
     /* Read in the density and temperature */
 
@@ -322,8 +308,8 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
       enzo::print(stderr, "Can't open /indexer/density in {}.\n", name);
       return FAIL;
     }
-    status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                      H5S_ALL, H5P_DEFAULT, EquilibriumTable.density);
+    status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                     EquilibriumTable.density);
     if (status == h5_error) {
       enzo::print(stderr, "Failed to read /indexer/density in {}.\n", name);
       return FAIL;
@@ -340,8 +326,8 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
       enzo::print(stderr, "Can't open /indexer/temperature in {}.\n", name);
       return FAIL;
     }
-    status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
-                      H5S_ALL, H5P_DEFAULT, EquilibriumTable.temperature);
+    status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                     EquilibriumTable.temperature);
     if (status == h5_error) {
       enzo::print(stderr, "Failed to read /indexer/temperature in {}.\n", name);
       return FAIL;
@@ -352,77 +338,65 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
       return FAIL;
     }
 
-    status = H5Fclose (file_id);
+    status = H5Fclose(file_id);
 
-  } else { // not root processor
+  } else {  // not root processor
     if (MultiSpecies) {
-      EquilibriumTable.HI = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
-      EquilibriumTable.HII = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
-      EquilibriumTable.HeI = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
-      EquilibriumTable.HeII = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
-      EquilibriumTable.HeIII = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
-      EquilibriumTable.de = new double[EquilibriumTable.dim_size
-                                        * EquilibriumTable.dim_size];
+      EquilibriumTable.HI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+      EquilibriumTable.HII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+      EquilibriumTable.HeI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+      EquilibriumTable.HeII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+      EquilibriumTable.HeIII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+      EquilibriumTable.de = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       if (MultiSpecies > 1) {
-        EquilibriumTable.HM = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
-        EquilibriumTable.H2I = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
-        EquilibriumTable.H2II = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
+        EquilibriumTable.HM = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+        EquilibriumTable.H2I = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+        EquilibriumTable.H2II = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       }
       if (MultiSpecies > 2) {
-        EquilibriumTable.DI = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
-        EquilibriumTable.DII = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
-        EquilibriumTable.HDI = new double[EquilibriumTable.dim_size
-                                          * EquilibriumTable.dim_size];
+        EquilibriumTable.DI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+        EquilibriumTable.DII = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
+        EquilibriumTable.HDI = new double[EquilibriumTable.dim_size * EquilibriumTable.dim_size];
       }
-    } // End MultiSpecies
+    }  // End MultiSpecies
 
     EquilibriumTable.density = new double[EquilibriumTable.dim_size];
     EquilibriumTable.temperature = new double[EquilibriumTable.dim_size];
 
-  } // end not root
+  }  // end not root
 
   // broadcast
 #ifdef USE_MPI
   Eint table_size = EquilibriumTable.dim_size * EquilibriumTable.dim_size;
   if (MultiSpecies) {
-  MPI_Bcast(EquilibriumTable.HI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.HII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.HeI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.HeII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.HeIII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.de, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  if (MultiSpecies > 1) {
-  MPI_Bcast(EquilibriumTable.HM, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.H2I, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.H2II, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    MPI_Bcast(EquilibriumTable.HI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    MPI_Bcast(EquilibriumTable.HII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    MPI_Bcast(EquilibriumTable.HeI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    MPI_Bcast(EquilibriumTable.HeII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    MPI_Bcast(EquilibriumTable.HeIII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    MPI_Bcast(EquilibriumTable.de, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (MultiSpecies > 1) {
+      MPI_Bcast(EquilibriumTable.HM, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+      MPI_Bcast(EquilibriumTable.H2I, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+      MPI_Bcast(EquilibriumTable.H2II, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    }
+    if (MultiSpecies > 2) {
+      MPI_Bcast(EquilibriumTable.DI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+      MPI_Bcast(EquilibriumTable.DII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+      MPI_Bcast(EquilibriumTable.HDI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    }
   }
-  if (MultiSpecies > 2) {
-  MPI_Bcast(EquilibriumTable.DI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.DII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.HDI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  }
-  }
-  MPI_Bcast(EquilibriumTable.density, EquilibriumTable.dim_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.temperature, EquilibriumTable.dim_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+  MPI_Bcast(EquilibriumTable.density, EquilibriumTable.dim_size, MPI_DOUBLE, ROOT_PROCESSOR,
+            MPI_COMM_WORLD);
+  MPI_Bcast(EquilibriumTable.temperature, EquilibriumTable.dim_size, MPI_DOUBLE, ROOT_PROCESSOR,
+            MPI_COMM_WORLD);
 #endif
-  
+
   /* convert from cgs to code units */
-  for (Eint i=0; i<EquilibriumTable.dim_size; ++i){
+  for (Eint i = 0; i < EquilibriumTable.dim_size; ++i) {
     EquilibriumTable.density[i] /= DensityUnits;
     //EquilibriumTable.temperature[i] /= TemperatureUnits; // keep in K
   }
 
-
   return SUCCESS;
 }
-

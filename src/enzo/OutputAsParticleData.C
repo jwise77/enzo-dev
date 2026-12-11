@@ -10,16 +10,12 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <hdf5.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 
- 
-
-
- 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -33,386 +29,382 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 void my_exit(Eint status);
- 
-// HDF5 function prototypes
- 
 
- 
+// HDF5 function prototypes
+
 // function prototypes
- 
+
 Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
- 
-Eint  DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
-Eint  CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
-			 LevelHierarchyEntry *LevelArray[], Eint level);
-Eint  CopyOverlappingParticleMassFields(grid* CurrentGrid,
-				      TopGridData *MetaData,
-				      LevelHierarchyEntry *LevelArray[],
-				      Eint level);
- 
- 
- 
- 
-Eint OutputAsParticleData(TopGridData &MetaData,
-			 LevelHierarchyEntry *LevelArray[],
-			 Eint RegionStart[], Eint RegionEnd[],
-			 FLOAT RegionStartCoordinate[],
-			 FLOAT RegionEndCoordinate[], Eint RegionLevel,
-			 const char *OutputFileName)
-{
- 
+
+Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
+Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                          LevelHierarchyEntry *LevelArray[], Eint level);
+Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
+                                       LevelHierarchyEntry *LevelArray[], Eint level);
+
+Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
+                          Eint RegionStart[], Eint RegionEnd[], FLOAT RegionStartCoordinate[],
+                          FLOAT RegionEndCoordinate[], Eint RegionLevel,
+                          const char *OutputFileName) {
   Eint i, j, k, dim, level, part, TotalRefineBy = 1;
   Real TempCellWidth, BaseRadius;
   FLOAT RegionLeft[MAX_DIMENSION], RegionRight[MAX_DIMENSION];
- 
+
   FILE *log_fptr;
- 
-  hid_t       file_id, dset_id;
+
+  hid_t file_id, dset_id;
   hid_t float_type_id;
-  hid_t       file_type_id, FILE_type_id;
-  hid_t       file_dsp_id, mem_dsp_id;
- 
-  herr_t      h5_status;
-  herr_t      h5_error = -1;
- 
-  hsize_t     Slab_Dims[2];
-  Eint         Slab_Rank;
+  hid_t file_type_id, FILE_type_id;
+  hid_t file_dsp_id, mem_dsp_id;
+
+  herr_t h5_status;
+  herr_t h5_error = -1;
+
+  hsize_t Slab_Dims[2];
+  Eint Slab_Rank;
   hsize_t mem_stride, mem_count;
   hsize_t file_stride[2], file_count[2];
- 
-  hsize_t    mem_offset;
-  hsize_t    file_offset[2];
- 
+
+  hsize_t mem_offset;
+  hsize_t file_offset[2];
+
   const char *dset_name;
- 
-  Eint         io_log = 1;
- 
- 
- 
+
+  Eint io_log = 1;
+
   Eint ii = sizeof(float);
- 
-  switch(ii)
-  {
- 
+
+  switch (ii) {
     case 4:
       float_type_id = enzo::hdf5_mem_type<float>();
       file_type_id = enzo::hdf5_file_type<float>();
       break;
- 
+
     case 8:
       float_type_id = enzo::hdf5_mem_type<double>();
       file_type_id = enzo::hdf5_file_type<double>();
       break;
- 
+
     default:
       float_type_id = enzo::hdf5_mem_type<float>();
       file_type_id = enzo::hdf5_file_type<float>();
- 
   }
- 
+
   Eint jj = sizeof(FLOAT);
- 
-  switch(jj)
-  {
- 
+
+  switch (jj) {
     case 4:
       FILE_type_id = enzo::hdf5_file_type<float>();
       break;
- 
+
     case 8:
       FILE_type_id = enzo::hdf5_file_type<double>();
       break;
- 
+
     case 16:
       FILE_type_id = H5Tcopy(H5T_STD_B8BE);
-                     H5Tset_size(FILE_type_id,16);
+      H5Tset_size(FILE_type_id, 16);
       break;
- 
+
     default:
       enzo::print("INCORRECT FLOAT DEFINITION\n");
- 
   }
- 
- 
+
   /* Set the Cell width of the root grid. */
- 
-  BaseRadius = (DomainRightEdge[0] - DomainLeftEdge[0])/
-      Real(MetaData.TopGridDims[0]);
- 
+
+  BaseRadius = (DomainRightEdge[0] - DomainLeftEdge[0]) / Real(MetaData.TopGridDims[0]);
+
   /* If undefined, set parameters. */
- 
+
   if (RegionLevel == INT_UNDEFINED)
     RegionLevel = 0;
- 
+
   for (level = 0; level < RegionLevel; level++)
     TotalRefineBy *= RefineBy;
- 
+
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
- 
     /* If the start/end coordinate have been set, use them to set the
        indexes. */
- 
-    TempCellWidth = (DomainRightEdge[dim] - DomainLeftEdge[dim])/
-      Real(MetaData.TopGridDims[dim]*TotalRefineBy);
- 
+
+    TempCellWidth = (DomainRightEdge[dim] - DomainLeftEdge[dim]) /
+                    Real(MetaData.TopGridDims[dim] * TotalRefineBy);
+
     if (RegionStartCoordinate[dim] != FLOAT_UNDEFINED)
-      RegionStart[dim] = enzo::nint((RegionStartCoordinate[dim] -
-				DomainLeftEdge[dim] ) / TempCellWidth );
- 
+      RegionStart[dim] =
+          enzo::nint((RegionStartCoordinate[dim] - DomainLeftEdge[dim]) / TempCellWidth);
+
     if (RegionEndCoordinate[dim] != FLOAT_UNDEFINED)
-      RegionEnd[dim] = enzo::nint((RegionEndCoordinate[dim] -
-			      DomainLeftEdge[dim] ) / TempCellWidth ) - 1;
- 
+      RegionEnd[dim] =
+          enzo::nint((RegionEndCoordinate[dim] - DomainLeftEdge[dim]) / TempCellWidth) - 1;
+
     /* If start/end indexes haven't been set, then set some default
        values. */
- 
+
     if (RegionStart[dim] == INT_UNDEFINED)
       RegionStart[dim] = 0;
     if (RegionEnd[dim] == INT_UNDEFINED)
-      RegionEnd[dim] = MetaData.TopGridDims[dim]*TotalRefineBy - 1;
- 
+      RegionEnd[dim] = MetaData.TopGridDims[dim] * TotalRefineBy - 1;
+
     /* Find the position (this is the same as RegionStart/EndCoordinate
        if they are set). */
- 
-    RegionLeft[dim] = DomainLeftEdge[dim] +
-      (DomainRightEdge[dim] - DomainLeftEdge[dim])*
-       FLOAT(RegionStart[dim])/FLOAT(MetaData.TopGridDims[dim]*TotalRefineBy);
- 
-    RegionRight[dim] = DomainLeftEdge[dim] +
-      (DomainRightEdge[dim] - DomainLeftEdge[dim])*
-       FLOAT(RegionEnd[dim]+1)/FLOAT(MetaData.TopGridDims[dim]*TotalRefineBy);
- 
+
+    RegionLeft[dim] = DomainLeftEdge[dim] + (DomainRightEdge[dim] - DomainLeftEdge[dim]) *
+                                                FLOAT(RegionStart[dim]) /
+                                                FLOAT(MetaData.TopGridDims[dim] * TotalRefineBy);
+
+    RegionRight[dim] = DomainLeftEdge[dim] + (DomainRightEdge[dim] - DomainLeftEdge[dim]) *
+                                                 FLOAT(RegionEnd[dim] + 1) /
+                                                 FLOAT(MetaData.TopGridDims[dim] * TotalRefineBy);
   }
- 
+
   if (debug)
-    enzo::print("OutputAsParticleData: Left = {} {} {}   Right = {} {} {}\n", enzo::full_prec(RegionLeft[0]), enzo::full_prec(RegionLeft[1]), enzo::full_prec(RegionLeft[2]), enzo::full_prec(RegionRight[0]), enzo::full_prec(RegionRight[1]), enzo::full_prec(RegionRight[2]));
- 
+    enzo::print("OutputAsParticleData: Left = {} {} {}   Right = {} {} {}\n",
+                enzo::full_prec(RegionLeft[0]), enzo::full_prec(RegionLeft[1]),
+                enzo::full_prec(RegionLeft[2]), enzo::full_prec(RegionRight[0]),
+                enzo::full_prec(RegionRight[1]), enzo::full_prec(RegionRight[2]));
+
   /* Error check. */
- 
+
   /* Initialize Particle List info */
- 
+
   ListOfParticles *ListOfParticlesHead[NUM_PARTICLE_TYPES];
   Eint TotalNumberOfParticles[NUM_PARTICLE_TYPES];
   for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
     ListOfParticlesHead[i] = NULL;
     TotalNumberOfParticles[i] = 0;
   }
- 
+
   /* --------------------------------------------------------------- */
   /* Loop over all the levels */
- 
+
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
- 
     /* If SelfGravity, set all the particle mass fields. */
- 
+
     LevelHierarchyEntry *Temp = LevelArray[level];
     if (SelfGravity)
       while (Temp != NULL) {
-	DepositParticleMassField(Temp->GridHierarchyEntry);
-	Temp = Temp->NextGridThisLevel;
+        DepositParticleMassField(Temp->GridHierarchyEntry);
+        Temp = Temp->NextGridThisLevel;
       }
- 
+
     /* Loop over all the grids. */
- 
+
     Temp = LevelArray[level];
     while (Temp != NULL) {
- 
       /* Allocate a new ListOfParticles for this grid. */
- 
+
       for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
-	ListOfParticles *Temp = ListOfParticlesHead[i];
-	ListOfParticlesHead[i] = new ListOfParticles;
-	ListOfParticlesHead[i]->NextList = Temp;
+        ListOfParticles *Temp = ListOfParticlesHead[i];
+        ListOfParticlesHead[i] = new ListOfParticles;
+        ListOfParticlesHead[i]->NextList = Temp;
       }
- 
+
       /* Set particle density. */
- 
+
       if (SelfGravity) {
-	CopyOverlappingParticleMassFields(Temp->GridData, &MetaData,
-					  LevelArray, level);
-	if (Temp->GridHierarchyEntry->ParentGrid != NULL)
-	  Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(), GRAVITATING_MASS_FIELD_PARTICLES);
+        CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
+        if (Temp->GridHierarchyEntry->ParentGrid != NULL)
+          Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(
+              Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(),
+              GRAVITATING_MASS_FIELD_PARTICLES);
       }
- 
+
       /* Initialize the UNDER_SUBGRID_FIELD for this grid. */
- 
+
       Temp->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
- 
+
       /* Zero the solution (on this grid) which is underneath any subgrid
 	 (so we get only the high resolution solution from the subgrid). */
- 
-      LevelHierarchyEntry *Temp2 = LevelArray[level+1];
+
+      LevelHierarchyEntry *Temp2 = LevelArray[level + 1];
       if (level < RegionLevel)
-	while (Temp2 != NULL) {
-	  Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData,
-						   ZERO_UNDER_SUBGRID_FIELD);
-	  Temp2 = Temp2->NextGridThisLevel;
-	}
- 
+        while (Temp2 != NULL) {
+          Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, ZERO_UNDER_SUBGRID_FIELD);
+          Temp2 = Temp2->NextGridThisLevel;
+        }
+
       /* Generate particle list for this grid. */
- 
-      Temp->GridData->OutputAsParticleData(RegionLeft, RegionRight,
-					   ListOfParticlesHead, BaseRadius);
- 
+
+      Temp->GridData->OutputAsParticleData(RegionLeft, RegionRight, ListOfParticlesHead,
+                                           BaseRadius);
+
       for (i = 0; i < NUM_PARTICLE_TYPES; i++)
         TotalNumberOfParticles[i] += ListOfParticlesHead[i]->NumberOfParticles;
- 
+
       /* Next grid on this level. */
- 
+
       Temp = Temp->NextGridThisLevel;
- 
-    } // end loop over grids
- 
-  } // end loop over levels
- 
- 
- 
- 
+
+    }  // end loop over grids
+
+  }  // end loop over levels
+
   /* Write out the particles. */
- 
+
   if (debug) {
-    enzo::print("TotalNumberOfParticles = {} {} {}\n", TotalNumberOfParticles[0], TotalNumberOfParticles[1], TotalNumberOfParticles[2]);
+    enzo::print("TotalNumberOfParticles = {} {} {}\n", TotalNumberOfParticles[0],
+                TotalNumberOfParticles[1], TotalNumberOfParticles[2]);
     enzo::print("Writing particle data to {}.\n", OutputFileName);
   }
- 
+
   char *logname = new char[9];
-  strcpy(logname,"OAPD.log");
+  strcpy(logname, "OAPD.log");
   log_fptr = fopen(logname, "a");
-  delete [] logname;
- 
+  delete[] logname;
+
   for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
- 
     char FileName[MAX_LINE_LENGTH];
     strcpy(FileName, OutputFileName);
- 
-    if (i == 0) strcat(FileName, ".gas");
-    if (i == 1) strcat(FileName, ".dm");
-    if (i == 2) strcat(FileName, ".star");
- 
-    if (io_log) enzo::print(log_fptr, "H5Fcreate with Name = {}\n", FileName);
- 
+
+    if (i == 0)
+      strcat(FileName, ".gas");
+    if (i == 1)
+      strcat(FileName, ".dm");
+    if (i == 2)
+      strcat(FileName, ".star");
+
+    if (io_log)
+      enzo::print(log_fptr, "H5Fcreate with Name = {}\n", FileName);
+
     file_id = H5Fcreate(FileName, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-      if (io_log) enzo::print(log_fptr, "H5Fcreate id: {}\n", file_id);
-      if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
+    if (io_log)
+      enzo::print(log_fptr, "H5Fcreate id: {}\n", file_id);
+    if (file_id == h5_error) {
+      my_exit(EXIT_FAILURE);
+    }
+
     if (TotalNumberOfParticles[i] > 0) {
- 
       /* Allocate a field for these particles. */
- 
+
       ListOfParticles FullList;
       FullList.ParticleIndex = NULL;
       FullList.NumberOfValues = ListOfParticlesHead[i]->NumberOfValues;
       if (debug)
-	enzo::print("NumberOfValues[{}] = {}\n", i, FullList.NumberOfValues);
+        enzo::print("NumberOfValues[{}] = {}\n", i, FullList.NumberOfValues);
       for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-	FullList.ParticlePosition[dim] = new Real[TotalNumberOfParticles[i]];
-	FullList.ParticleVelocity[dim] = new Real[TotalNumberOfParticles[i]];
+        FullList.ParticlePosition[dim] = new Real[TotalNumberOfParticles[i]];
+        FullList.ParticleVelocity[dim] = new Real[TotalNumberOfParticles[i]];
       }
       FullList.ParticleRadius = new Real[TotalNumberOfParticles[i]];
       for (j = 0; j < FullList.NumberOfValues; j++)
-	FullList.ParticleValue[j] = new Real[TotalNumberOfParticles[i]];
+        FullList.ParticleValue[j] = new Real[TotalNumberOfParticles[i]];
       if (i >= 1)
-	FullList.ParticleIndex = new PINT[TotalNumberOfParticles[i]];
- 
+        FullList.ParticleIndex = new PINT[TotalNumberOfParticles[i]];
+
       /* Copy grid lists into the full list. */
- 
+
       ListOfParticles *Temp = ListOfParticlesHead[i];
       Eint count = 0;
       while (Temp != NULL) {
-//     printf("i=%" ISYM" part=%" ISYM" count=%" ISYM"\n", i, Temp->NumberOfParticles, count);
-	for (dim = 0; dim < MetaData.TopGridRank; dim++)
-	  for (part = 0; part < Temp->NumberOfParticles; part++) {
-	    FullList.ParticlePosition[dim][count+part] =
-	      Temp->ParticlePosition[dim][part];
-	    FullList.ParticleVelocity[dim][count+part] =
-	      Temp->ParticleVelocity[dim][part];
-	  }
-	for (part = 0; part < Temp->NumberOfParticles; part++)
-	  FullList.ParticleRadius[count+part] = Temp->ParticleRadius[part];
-	for (j = 0; j < FullList.NumberOfValues; j++)
-	  for (part = 0; part < Temp->NumberOfParticles; part++)
-	    FullList.ParticleValue[j][count+part] =
-	      Temp->ParticleValue[j][part];
-	if (i >= 1)
-	  for (part = 0; part < Temp->NumberOfParticles; part++)
-	    FullList.ParticleIndex[count+part] = Temp->ParticleIndex[part];
- 
-	count += Temp->NumberOfParticles;
-	Temp = Temp->NextList;
+        //     printf("i=%" ISYM" part=%" ISYM" count=%" ISYM"\n", i, Temp->NumberOfParticles, count);
+        for (dim = 0; dim < MetaData.TopGridRank; dim++)
+          for (part = 0; part < Temp->NumberOfParticles; part++) {
+            FullList.ParticlePosition[dim][count + part] = Temp->ParticlePosition[dim][part];
+            FullList.ParticleVelocity[dim][count + part] = Temp->ParticleVelocity[dim][part];
+          }
+        for (part = 0; part < Temp->NumberOfParticles; part++)
+          FullList.ParticleRadius[count + part] = Temp->ParticleRadius[part];
+        for (j = 0; j < FullList.NumberOfValues; j++)
+          for (part = 0; part < Temp->NumberOfParticles; part++)
+            FullList.ParticleValue[j][count + part] = Temp->ParticleValue[j][part];
+        if (i >= 1)
+          for (part = 0; part < Temp->NumberOfParticles; part++)
+            FullList.ParticleIndex[count + part] = Temp->ParticleIndex[part];
+
+        count += Temp->NumberOfParticles;
+        Temp = Temp->NextList;
       }
- 
+
       /* Set dimensions of HDF field */
- 
- 
+
       Slab_Rank = 2;
       Slab_Dims[0] = MetaData.TopGridRank;
       Slab_Dims[1] = TotalNumberOfParticles[i];
- 
-      file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
-        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-        if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      file_stride[0] = 1;      // contiguous elements
-      file_count[0] = 1;       // one component per call
-      file_offset[0] = 0;      // component Part of Npart
- 
-// Data in memory is considered 1D, stride 1, with zero offset
- 
+
+      file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
+      if (io_log)
+        enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
+      if (file_dsp_id == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
+      file_stride[0] = 1;  // contiguous elements
+      file_count[0] = 1;   // one component per call
+      file_offset[0] = 0;  // component Part of Npart
+
+      // Data in memory is considered 1D, stride 1, with zero offset
+
       mem_stride = 1;            // contiguous elements
       mem_count = Slab_Dims[1];  // number of elements in field
       mem_offset = 0;            // zero offset in buffer
- 
-// 1D memory model
- 
-      mem_dsp_id = H5Screate_simple((std::int32_t) 1, &Slab_Dims[1], NULL);
-        if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-        if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      h5_status =  H5Sselect_hyperslab(mem_dsp_id,  H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
-        if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
- 
+
+      // 1D memory model
+
+      mem_dsp_id = H5Screate_simple((std::int32_t)1, &Slab_Dims[1], NULL);
+      if (io_log)
+        enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
+      if (mem_dsp_id == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
+      h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
+                                      &mem_count, NULL);
+      if (io_log)
+        enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       /* Create buffer. */
- 
+
       float *buffer = new float[TotalNumberOfParticles[i]];
- 
- 
+
       /* Write positions to HDF file. */
- 
+
       dset_name = "ParticlePosition";
- 
-      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
- 
+
+      if (io_log)
+        enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
+
       dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
-        if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
+      if (dset_id == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       WriteStringAttr(dset_id, "Label", "xyz_position", log_fptr);
       WriteStringAttr(dset_id, "Units", "none", log_fptr);
       WriteStringAttr(dset_id, "Format", "e10.3", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
- 
+
       for (j = 0; j < MetaData.TopGridRank; j++) {
- 
-	for (k = 0; k < TotalNumberOfParticles[i]; k++)
-	  buffer[k] = FullList.ParticlePosition[j][k];
- 
+        for (k = 0; k < TotalNumberOfParticles[i]; k++)
+          buffer[k] = FullList.ParticlePosition[j][k];
+
         file_stride[1] = 1;
         file_count[1] = TotalNumberOfParticles[i];
         file_offset[1] = 0;
- 
+
         file_offset[0] = j;
- 
-        h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride, file_count, NULL);
-          if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-          if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
-          if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
-          if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-/* HDF5 problem
+
+        h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride,
+                                        file_count, NULL);
+        if (io_log)
+          enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        h5_status =
+            H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)buffer);
+        if (io_log)
+          enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        /* HDF5 problem
         if (j == 0)
         {
           WriteStringAttr(dset_id, "Label", "x_position", log_fptr);
@@ -437,59 +429,77 @@ Eint OutputAsParticleData(TopGridData &MetaData,
           WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         }
 */
- 
       }
- 
+
       h5_status = H5Dclose(dset_id);
-        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       /* write velocities (note replication in baryons), sigh. */
- 
+
       dset_name = "ParticleVelocity";
- 
+
       Slab_Dims[0] = MetaData.TopGridRank;
- 
-      file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
-        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-        if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
- 
+
+      file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
+      if (io_log)
+        enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
+      if (file_dsp_id == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
+      if (io_log)
+        enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
+
       dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
-        if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
+      if (dset_id == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       WriteStringAttr(dset_id, "Label", "xyz_velocity", log_fptr);
       WriteStringAttr(dset_id, "Units", "km/s", log_fptr);
       WriteStringAttr(dset_id, "Format", "e10.3", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
- 
+
       for (j = 0; j < MetaData.TopGridRank; j++) {
- 
-	for (k = 0; k < TotalNumberOfParticles[i]; k++)
-	  buffer[k] = FullList.ParticleVelocity[j][k];
- 
+        for (k = 0; k < TotalNumberOfParticles[i]; k++)
+          buffer[k] = FullList.ParticleVelocity[j][k];
+
         file_stride[1] = 1;
         file_count[1] = TotalNumberOfParticles[i];
         file_offset[1] = 0;
- 
+
         file_offset[0] = j;
- 
-        h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride, file_count, NULL);
-          if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-          if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
-          if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
-          if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-/* HDF5 problem
+
+        h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride,
+                                        file_count, NULL);
+        if (io_log)
+          enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        h5_status =
+            H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)buffer);
+        if (io_log)
+          enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        /* HDF5 problem
         if (j == 0)
         {
           WriteStringAttr(dset_id, "Label", "x_velocity", log_fptr);
@@ -514,114 +524,150 @@ Eint OutputAsParticleData(TopGridData &MetaData,
           WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         }
 */
- 
       }
- 
+
       h5_status = H5Dclose(dset_id);
-        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       /* write radius. */
- 
+
       dset_name = "ParticleRadius";
- 
+
       Slab_Dims[0] = 1;
- 
-      file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
-        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-        if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
- 
+
+      file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
+      if (io_log)
+        enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
+      if (file_dsp_id == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
+      if (io_log)
+        enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
+
       dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
-        if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
+      if (dset_id == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       WriteStringAttr(dset_id, "Label", "radius", log_fptr);
       WriteStringAttr(dset_id, "Units", "box", log_fptr);
       WriteStringAttr(dset_id, "Format", "e10.3", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
- 
+
       for (k = 0; k < TotalNumberOfParticles[i]; k++)
-	buffer[k] = FullList.ParticleRadius[k];
- 
+        buffer[k] = FullList.ParticleRadius[k];
+
       file_stride[1] = 1;
       file_count[1] = TotalNumberOfParticles[i];
       file_offset[1] = 0;
- 
+
       file_offset[0] = 0;
- 
-      h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride, file_count, NULL);
-        if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
-        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
+
+      h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride,
+                                      file_count, NULL);
+      if (io_log)
+        enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
+      h5_status =
+          H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)buffer);
+      if (io_log)
+        enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       h5_status = H5Dclose(dset_id);
-        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       h5_status = H5Sclose(file_dsp_id);
-        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
- 
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
       /* write other values. */
- 
-      if (io_log) enzo::print(log_fptr, "FullList.NumberOfValues {}\n", FullList.NumberOfValues);
- 
-      if (FullList.NumberOfValues > 0)
-      {
- 
-      dset_name = "ParticleValue";
- 
-      Slab_Dims[0] = FullList.NumberOfValues;
- 
-      file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
-        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-        if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
- 
-      dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
-        if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-/* Can't do this like HDF4 */
- 
-      WriteStringAttr(dset_id, "Label", "other values", log_fptr);
-      WriteStringAttr(dset_id, "Units", "none", log_fptr);
-      WriteStringAttr(dset_id, "Format", "e10.3", log_fptr);
-      WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
- 
-      for (j = 0; j < FullList.NumberOfValues; j++) {
- 
-	for (k = 0; k < TotalNumberOfParticles[i]; k++)
-	  buffer[k] = FullList.ParticleValue[j][k];
- 
-        file_stride[1] = 1;
-        file_count[1] = TotalNumberOfParticles[i];
-        file_offset[1] = 0;
- 
-        file_offset[0] = j;
- 
-        h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride, file_count, NULL);
-          if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-          if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
-          if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
-          if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-/* HDF5 problem
+
+      if (io_log)
+        enzo::print(log_fptr, "FullList.NumberOfValues {}\n", FullList.NumberOfValues);
+
+      if (FullList.NumberOfValues > 0) {
+        dset_name = "ParticleValue";
+
+        Slab_Dims[0] = FullList.NumberOfValues;
+
+        file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
+        if (io_log)
+          enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
+        if (file_dsp_id == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        if (io_log)
+          enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
+
+        dset_id = H5Dcreate(file_id, dset_name, file_type_id, file_dsp_id, H5P_DEFAULT);
+        if (io_log)
+          enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
+        if (dset_id == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        /* Can't do this like HDF4 */
+
+        WriteStringAttr(dset_id, "Label", "other values", log_fptr);
+        WriteStringAttr(dset_id, "Units", "none", log_fptr);
+        WriteStringAttr(dset_id, "Format", "e10.3", log_fptr);
+        WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
+
+        for (j = 0; j < FullList.NumberOfValues; j++) {
+          for (k = 0; k < TotalNumberOfParticles[i]; k++)
+            buffer[k] = FullList.ParticleValue[j][k];
+
+          file_stride[1] = 1;
+          file_count[1] = TotalNumberOfParticles[i];
+          file_offset[1] = 0;
+
+          file_offset[0] = j;
+
+          h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride,
+                                          file_count, NULL);
+          if (io_log)
+            enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
+          if (h5_status == h5_error) {
+            my_exit(EXIT_FAILURE);
+          }
+
+          h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+                               (void *)buffer);
+          if (io_log)
+            enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
+          if (h5_status == h5_error) {
+            my_exit(EXIT_FAILURE);
+          }
+
+          /* HDF5 problem
         if (i == 0 && j == 0)
         {
           WriteStringAttr(dset_id, "Label", "baryon mass", log_fptr);
@@ -662,81 +708,111 @@ Eint OutputAsParticleData(TopGridData &MetaData,
           WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
         }
 */
- 
+        }
+
+        h5_status = H5Dclose(dset_id);
+        if (io_log)
+          enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        h5_status = H5Sclose(file_dsp_id);
+        if (io_log)
+          enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
       }
- 
-      h5_status = H5Dclose(dset_id);
-        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      h5_status = H5Sclose(file_dsp_id);
-        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      }
- 
+
       /* write particle index. */
- 
+
       if (i >= 1) {
- 
-      dset_name = "ParticleIndex";
- 
-      Slab_Dims[0] = 1;
- 
-      file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
-        if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-        if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
- 
-      dset_id = H5Dcreate(file_id, dset_name, enzo::hdf5_file_type<PINT>(), file_dsp_id, H5P_DEFAULT);
-        if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
-        if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      WriteStringAttr(dset_id, "Label", "particle_index", log_fptr);
-      WriteStringAttr(dset_id, "Units", "none", log_fptr);
-      WriteStringAttr(dset_id, "Format", "none", log_fptr);
-      WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
- 
-      file_stride[1] = 1;
-      file_count[1] = TotalNumberOfParticles[i];
-      file_offset[1] = 0;
- 
-      file_offset[0] = 0;
- 
-      h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride, file_count, NULL);
-        if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) FullList.ParticleIndex);
-        if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      h5_status = H5Dclose(dset_id);
-        if (io_log) enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      h5_status = H5Sclose(file_dsp_id);
-        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
+        dset_name = "ParticleIndex";
+
+        Slab_Dims[0] = 1;
+
+        file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
+        if (io_log)
+          enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
+        if (file_dsp_id == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        if (io_log)
+          enzo::print(log_fptr, "H5Dcreate with Name = {}\n", dset_name);
+
+        dset_id =
+            H5Dcreate(file_id, dset_name, enzo::hdf5_file_type<PINT>(), file_dsp_id, H5P_DEFAULT);
+        if (io_log)
+          enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
+        if (dset_id == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        WriteStringAttr(dset_id, "Label", "particle_index", log_fptr);
+        WriteStringAttr(dset_id, "Units", "none", log_fptr);
+        WriteStringAttr(dset_id, "Format", "none", log_fptr);
+        WriteStringAttr(dset_id, "Geometry", "none", log_fptr);
+
+        file_stride[1] = 1;
+        file_count[1] = TotalNumberOfParticles[i];
+        file_offset[1] = 0;
+
+        file_offset[0] = 0;
+
+        h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, file_offset, file_stride,
+                                        file_count, NULL);
+        if (io_log)
+          enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), mem_dsp_id, file_dsp_id,
+                             H5P_DEFAULT, (void *)FullList.ParticleIndex);
+        if (io_log)
+          enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        h5_status = H5Dclose(dset_id);
+        if (io_log)
+          enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
+
+        h5_status = H5Sclose(file_dsp_id);
+        if (io_log)
+          enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
+        if (h5_status == h5_error) {
+          my_exit(EXIT_FAILURE);
+        }
       }
- 
+
       h5_status = H5Sclose(mem_dsp_id);
-        if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-        if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-      delete [] buffer;
- 
-    } // end: if (TotalNumberOfParticles[i] > 0)
- 
+      if (io_log)
+        enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+
+      delete[] buffer;
+
+    }  // end: if (TotalNumberOfParticles[i] > 0)
+
     h5_status = H5Fclose(file_id);
-      if (io_log) enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-      if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
-  } // end: loop over dark matter/baryon particle lists
- 
+    if (io_log)
+      enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
+    if (h5_status == h5_error) {
+      my_exit(EXIT_FAILURE);
+    }
+
+  }  // end: loop over dark matter/baryon particle lists
+
   fclose(log_fptr);
- 
+
   return SUCCESS;
 }

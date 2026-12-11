@@ -24,15 +24,13 @@
 #include "GridList.h"
 #include "Grid.h"
 
-Eint grid::AllocateInterpolatedRadiation() 
-{
-
+Eint grid::AllocateInterpolatedRadiation() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
-				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   Eint i, field, dim, vcsize = 1;
 
@@ -42,40 +40,39 @@ Eint grid::AllocateInterpolatedRadiation()
   /* Initialize interpolated radiation fields if needed */
 
   Eint rkph, rgamma;
-  
+
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (FieldsToInterpolate[field] == TRUE) {
       rkph = FieldUndefined;
       rgamma = FieldUndefined;
       switch (FieldType[field]) {
-      case HIDensity:
-	rkph = kphHINum;
-	rgamma = gammaNum;
-	break;
-      case HeIDensity:
-	if (RadiativeTransferHydrogenOnly == FALSE)
-	  rkph = kphHeINum;
-	break;
-      case HeIIDensity:
-	if (RadiativeTransferHydrogenOnly == FALSE)
-	  rkph = kphHeIINum;
-	break;
-      } // ENDSWITCH field
+        case HIDensity:
+          rkph = kphHINum;
+          rgamma = gammaNum;
+          break;
+        case HeIDensity:
+          if (RadiativeTransferHydrogenOnly == FALSE)
+            rkph = kphHeINum;
+          break;
+        case HeIIDensity:
+          if (RadiativeTransferHydrogenOnly == FALSE)
+            rkph = kphHeIINum;
+          break;
+      }  // ENDSWITCH field
       if (rkph != FieldUndefined) {
-	if (InterpolatedField[rkph] == NULL)
-	  InterpolatedField[rkph] = new Real[vcsize];
-	for (i = 0; i < vcsize; i++)
-	  InterpolatedField[rkph][i] = 0.0f;
+        if (InterpolatedField[rkph] == NULL)
+          InterpolatedField[rkph] = new Real[vcsize];
+        for (i = 0; i < vcsize; i++)
+          InterpolatedField[rkph][i] = 0.0f;
       }
       if (rgamma != FieldUndefined) {
-	if (InterpolatedField[rgamma] == NULL)
-	  InterpolatedField[rgamma] = new Real[vcsize];
-	for (i = 0; i < vcsize; i++)
-	  InterpolatedField[rgamma][i] = 0.0f;
+        if (InterpolatedField[rgamma] == NULL)
+          InterpolatedField[rgamma] = new Real[vcsize];
+        for (i = 0; i < vcsize; i++)
+          InterpolatedField[rgamma][i] = 0.0f;
       }
 
-    } // ENDIF fields to interpolate
+    }  // ENDIF fields to interpolate
 
   return SUCCESS;
-
 }

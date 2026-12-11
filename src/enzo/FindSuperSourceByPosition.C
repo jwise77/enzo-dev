@@ -20,18 +20,18 @@
 
 /* ONLY VALID FOR MAX_LEAF=2! (i.e. binary tree) */
 
-Eint FindSuperSourceByPosition(PhotonPackageEntry **PP)
-{
-
+Eint FindSuperSourceByPosition(PhotonPackageEntry **PP) {
   Eint dim_search;
   SuperSourceEntry *temp = OldSourceClusteringTree;
   Real SearchRadius;  // min clustering search radius
-  SearchRadius = 0.5*(*PP)->Radius / RadiativeTransferPhotonMergeRadius;
+  SearchRadius = 0.5 * (*PP)->Radius / RadiativeTransferPhotonMergeRadius;
 
   while (1) {
-
     if (temp == NULL) {
-      ENZO_VFAIL("FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID = {}\n", temp->LeafID)
+      ENZO_VFAIL(
+          "FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID "
+          "= {}\n",
+          temp->LeafID)
     }
 
     //dim_search = loop_count % MAX_DIMENSION;
@@ -40,39 +40,34 @@ Eint FindSuperSourceByPosition(PhotonPackageEntry **PP)
     // Left leaf
     if ((*PP)->SourcePosition[dim_search] < temp->Position[dim_search]) {
       if (temp->ChildSource[0] == NULL)
-	break;
+        break;
       if (temp->ChildSource[0]->ClusteringRadius < SearchRadius)
-	break;
+        break;
       temp = temp->ChildSource[0];
-    } // ENDIF left leaf
+    }  // ENDIF left leaf
 
     // Right leaf
     else {
       if (temp->ChildSource[1] == NULL)
-	break;
+        break;
       if (temp->ChildSource[1]->ClusteringRadius < SearchRadius)
 
-	break;
+        break;
       temp = temp->ChildSource[1];
-    } // ENDELSE right left
-    
+    }  // ENDELSE right left
 
-  } // ENDWHILE
+  }  // ENDWHILE
 
   (*PP)->CurrentSource = temp;
-  
-  return SUCCESS;
 
+  return SUCCESS;
 }
 
 /**********************************************************************/
 // Overloaded function with a position instead of a photon package as
 // the input.  Using the new clustering tree.
 
-Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
-			      Eint DEBUG)
-{
-
+Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG) {
   Eint dim, dim_search;
   SuperSourceEntry *temp = SourceClusteringTree;
   Real merge_inv = 0.5 / RadiativeTransferPhotonMergeRadius;
@@ -81,9 +76,11 @@ Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
   //SearchRadius = 0.5*(*PP)->Radius / RadiativeTransferPhotonMergeRadius;
 
   while (1) {
-
     if (temp == NULL) {
-      ENZO_VFAIL("FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID = {}\n", temp->LeafID)
+      ENZO_VFAIL(
+          "FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID "
+          "= {}\n",
+          temp->LeafID)
     }
 
     //dim_search = loop_count % MAX_DIMENSION;
@@ -93,89 +90,87 @@ Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
       dim_search = temp->ParentSource->LeafID % MAX_DIMENSION;
 
     if (DEBUG)
-      enzo::print("leaf {}: dim = {}, pos = {:f} {:f} {:f}, leafpos = {:f} {:f} {:f}\n", temp->LeafID, dim_search, pos[0], pos[1], pos[2], temp->Position[0], temp->Position[1], temp->Position[2]);
+      enzo::print("leaf {}: dim = {}, pos = {:f} {:f} {:f}, leafpos = {:f} {:f} {:f}\n",
+                  temp->LeafID, dim_search, pos[0], pos[1], pos[2], temp->Position[0],
+                  temp->Position[1], temp->Position[2]);
 
     // Left leaf
     if (pos[dim_search] < temp->Position[dim_search]) {
-      if (DEBUG) enzo::print("--> Picking left leaf\n");
+      if (DEBUG)
+        enzo::print("--> Picking left leaf\n");
       if (temp->ChildSource[0] == NULL)
-	break;
+        break;
       // Compute distance from position to the first child
       SearchRadius = 0.0;
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	dx = pos[dim] - temp->ChildSource[0]->Position[dim];
-	SearchRadius += dx*dx;
+        dx = pos[dim] - temp->ChildSource[0]->Position[dim];
+        SearchRadius += dx * dx;
       }
       SearchRadius = merge_inv * sqrt(SearchRadius);
       if (DEBUG)
-	enzo::print("->> cluster_radius = {:g}, search = {}\n", temp->ChildSource[0]->ClusteringRadius, enzo::full_prec(SearchRadius));
+        enzo::print("->> cluster_radius = {:g}, search = {}\n",
+                    temp->ChildSource[0]->ClusteringRadius, enzo::full_prec(SearchRadius));
       if (temp->ChildSource[0]->ClusteringRadius < SearchRadius &&
-	  temp->ChildSource[0]->ClusteringRadius > 0)
-	break;
+          temp->ChildSource[0]->ClusteringRadius > 0)
+        break;
       temp = temp->ChildSource[0];
-    } // ENDIF left leaf
+    }  // ENDIF left leaf
 
     // Right leaf
     else {
-      if (DEBUG) enzo::print("--> Picking right leaf\n");
+      if (DEBUG)
+        enzo::print("--> Picking right leaf\n");
       if (temp->ChildSource[1] == NULL)
-	break;
+        break;
       // Compute distance from position to the second child
       SearchRadius = 0.0;
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	dx = pos[dim] - temp->ChildSource[1]->Position[dim];
-	SearchRadius += dx*dx;
+        dx = pos[dim] - temp->ChildSource[1]->Position[dim];
+        SearchRadius += dx * dx;
       }
       SearchRadius = merge_inv * sqrt(SearchRadius);
       if (DEBUG)
-	enzo::print("->> cluster_radius = {:g}, search = {}\n", temp->ChildSource[1]->ClusteringRadius, enzo::full_prec(SearchRadius));
+        enzo::print("->> cluster_radius = {:g}, search = {}\n",
+                    temp->ChildSource[1]->ClusteringRadius, enzo::full_prec(SearchRadius));
       if (temp->ChildSource[1]->ClusteringRadius < SearchRadius &&
-	  temp->ChildSource[1]->ClusteringRadius > 0)
-	break;
+          temp->ChildSource[1]->ClusteringRadius > 0)
+        break;
       temp = temp->ChildSource[1];
-    } // ENDELSE right left
-    
+    }  // ENDELSE right left
 
-  } // ENDWHILE
+  }  // ENDWHILE
 
   *result = temp;
-  
-  return SUCCESS;
 
+  return SUCCESS;
 }
 
 /* SSE intrinsic approximate inverse sqrt.  IEEE precision isn't
    required to choose the correct leafs. */
 
-inline void vrsqrt(float* __x, float* __outrsqrt)
-{
+inline void vrsqrt(float *__x, float *__outrsqrt) {
   __m128 x = _mm_set_ss(*__x);
   __m128 recip = _mm_rsqrt_ss(x);
   _mm_store_ss(__outrsqrt, recip);
-// _m128* precip = (__m128 *)__outrsqrt;
-// *precip = _mm_mul_ss(_mm_set_ss(0.5f), _mm_add_ss(recip, _mm_rcp_ss(_mm_mul_ss(x, recip))));
+  // _m128* precip = (__m128 *)__outrsqrt;
+  // *precip = _mm_mul_ss(_mm_set_ss(0.5f), _mm_add_ss(recip, _mm_rcp_ss(_mm_mul_ss(x, recip))));
 }
 
-Real CalculateLWFromTree(const FLOAT pos[], 
-			  const Real angle, 
-			  const SuperSourceEntry *Leaf, 
-			  const Real min_radius, 
-			  Real result0)
-{
-
+Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceEntry *Leaf,
+                         const Real min_radius, Real result0) {
   Eint dim;
   FLOAT dx, radius2;
   Real tan_angle, result;
   float temp, radius_inv;
 
-  if (Leaf == NULL) 
+  if (Leaf == NULL)
     return result0;
 
   result = result0;
   radius2 = 0.0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dx = Leaf->Position[dim] - pos[dim];
-    radius2 += dx*dx;
+    radius2 += dx * dx;
   }
 
   temp = (float)radius2;
@@ -184,9 +179,9 @@ Real CalculateLWFromTree(const FLOAT pos[],
   //radius_inv = 1.0 / sqrtf((float)radius2);
   tan_angle = Leaf->ClusteringRadius * radius_inv;
 
-//  int pid = (Leaf->ParentSource == NULL) ? -1 : Leaf->ParentSource->LeafID;
-//  printf("Leaf->ID = %" ISYM " (%" ISYM "), cradius = %g, radius = %g, tan_angle = %g, result0 = %g\n",
-//	 Leaf->LeafID, pid, Leaf->ClusteringRadius, sqrt(radius2), tan_angle, result0);
+  //  int pid = (Leaf->ParentSource == NULL) ? -1 : Leaf->ParentSource->LeafID;
+  //  printf("Leaf->ID = %" ISYM " (%" ISYM "), cradius = %g, radius = %g, tan_angle = %g, result0 = %g\n",
+  //	 Leaf->LeafID, pid, Leaf->ClusteringRadius, sqrt(radius2), tan_angle, result0);
 
   // Larger than opening angle -> go to children
   if (tan_angle > angle) {
@@ -202,5 +197,4 @@ Real CalculateLWFromTree(const FLOAT pos[],
   //printf("\t after[%" ISYM "] -- result = %g\n", Leaf->LeafID, result);
 
   return result;
-
 }

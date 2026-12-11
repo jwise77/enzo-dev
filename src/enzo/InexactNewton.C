@@ -52,7 +52,6 @@
 ************************************************************************/
 #include "InexactNewton.h"
 
-
 // Newton solver information routines:
 
 //   number of nonlinear iterations
@@ -70,62 +69,56 @@ Real InexactNewtonSolver::GetLinesearchStepsize() {
   return LSsize;
 }
 
-
-
 // Newton solver set-parameter routines
 
 //   Maximum number of Newton iterations, must be >= 1
 Eint InexactNewtonSolver::SetMaxIters(Eint maxit) {
-  if (maxit > 0) { 
-    Nmax_it = maxit; 
-    return SUCCESS; 
-  }
-  else  
+  if (maxit > 0) {
+    Nmax_it = maxit;
+    return SUCCESS;
+  } else
     return FAIL;
 }
 
-//   Choice of Inexact Newton forcing method.  See 
+//   Choice of Inexact Newton forcing method.  See
 //   InexactNewton_InexactNewtonForce for options.
 Eint InexactNewtonSolver::SetInexactNewton(Eint choice, Real p1, Real p2) {
-  INChoice = choice;  
-  IN1 = p1;  
-  IN2 = p2;  
+  INChoice = choice;
+  IN1 = p1;
+  IN2 = p2;
   return SUCCESS;
 }
 
 //   Choice of nonlinear convergence measure, as described above.
 Eint InexactNewtonSolver::SetNewtonNorm(Eint NormChoice) {
-  if ((NormChoice < 0) || (NormChoice > 5))  {
+  if ((NormChoice < 0) || (NormChoice > 5)) {
     NtolNorm = 0;
     enzo::print(stderr, " SetNewtonNorm warning: {} out of bounds\n", NormChoice);
-  }
-  else  NtolNorm = NormChoice;
+  } else
+    NtolNorm = NormChoice;
   return SUCCESS;
 }
 
 //   Nonlinear tolerance value, as described above.
 Eint InexactNewtonSolver::SetNewtonTolerance(Real tol) {
-  if (tol > 0.0)  {
-    Ntol = tol;  
-    return SUCCESS; 
-  }
-  else  
+  if (tol > 0.0) {
+    Ntol = tol;
+    return SUCCESS;
+  } else
     return FAIL;
 }
 
 //   Minimum value for line-search step size, must be > 0.
 Eint InexactNewtonSolver::SetMinLinesearch(Real min) {
-  if (min > 0.0)  {
-    LSmin = min;  
-    return SUCCESS; 
-  }
-  else  
+  if (min > 0.0) {
+    LSmin = min;
+    return SUCCESS;
+  } else
     return FAIL;
 }
 
 //   Use damped Newton (choice!=0) or not (choice=0)
 Eint InexactNewtonSolver::SetDampedNewton(Eint choice) {
   DampNewt = choice;
-  return SUCCESS; 
+  return SUCCESS;
 }
-

@@ -13,53 +13,51 @@
 /
 ************************************************************************/
 #include "AMRH5writer.h"
-struct TopGridData
-{
-
+struct TopGridData {
   /* Counters for the TopGrid. */
 
-  Eint   CycleNumber;         // Number of top grid timestep performed
-  Eint   SubcycleNumber;         // Number of top grid tximestep performed
-  FLOAT Time;                // Current problem time
-  double CPUTime;            // Current CPU time used
+  Eint CycleNumber;     // Number of top grid timestep performed
+  Eint SubcycleNumber;  // Number of top grid tximestep performed
+  FLOAT Time;           // Current problem time
+  double CPUTime;       // Current CPU time used
   double StartCPUTime;
-  double LastCycleCPUTime;    // CPU time used in the last cycle
-  Eint ResubmitOn;             // Resubmit job after StopCPUTime
+  double LastCycleCPUTime;  // CPU time used in the last cycle
+  Eint ResubmitOn;          // Resubmit job after StopCPUTime
 
   /* Script names for resubmission to queues and restarting to reduce
      memory fragmentation. */
 
-  char *ResubmitCommand;      // Script name for job resubmission
+  char *ResubmitCommand;  // Script name for job resubmission
 
   /* Stopping criteria for TopGrid. */
 
-  FLOAT StopTime;            // time to stop at
-  Eint   StopCycle;           // timestep number to stop at
-  Eint   StopSteps;           // stop after N steps (for heap fragmentation fix)
-  Real StopCPUTime;         // Maximum CPU time to be used
+  FLOAT StopTime;    // time to stop at
+  Eint StopCycle;    // timestep number to stop at
+  Eint StopSteps;    // stop after N steps (for heap fragmentation fix)
+  Real StopCPUTime;  // Maximum CPU time to be used
 
   /* Time step limit */
-  Real MaximumTopGridTimeStep; // limit the topgrid time step to be smaller than this
+  Real MaximumTopGridTimeStep;  // limit the topgrid time step to be smaller than this
 
   /* Parameters governing when output is done. */
 
   Real TimeLastRestartDump;  // CPU time of the last restart dump (seconds)
   Real dtRestartDump;        // CPU time between restart dumps (0 = never)
 
-  FLOAT TimeLastDataDump;     // Problem time of the last data dump
-  FLOAT dtDataDump;           // Problem time between data dumps (0 = never)
+  FLOAT TimeLastDataDump;  // Problem time of the last data dump
+  FLOAT dtDataDump;        // Problem time between data dumps (0 = never)
 
-  FLOAT TimeLastHistoryDump; // Problem time of the last history (small) dump
-  FLOAT dtHistoryDump;       // Problem time between history dumps (0 = never)
+  FLOAT TimeLastHistoryDump;  // Problem time of the last history (small) dump
+  FLOAT dtHistoryDump;        // Problem time between history dumps (0 = never)
 
-  FLOAT TimeLastMovieDump;   // Problem time of the last movie dump
-  FLOAT dtMovieDump;          // Problem time between movie dumps (0 = never)
+  FLOAT TimeLastMovieDump;  // Problem time of the last movie dump
+  FLOAT dtMovieDump;        // Problem time between movie dumps (0 = never)
 
-  FLOAT TimeLastTracerParticleDump;   // Problem time of last tracer part dump
-  FLOAT dtTracerParticleDump;         // Problem time between dumps (0 = never)
+  FLOAT TimeLastTracerParticleDump;  // Problem time of last tracer part dump
+  FLOAT dtTracerParticleDump;        // Problem time between dumps (0 = never)
 
-  FLOAT TimeLastInterpolatedDataDump;     // Problem time of the last interpolated data dump
-  FLOAT dtInterpolatedDataDump;           // Problem time between interpolated data dumps (0 = never)
+  FLOAT TimeLastInterpolatedDataDump;  // Problem time of the last interpolated data dump
+  FLOAT dtInterpolatedDataDump;        // Problem time between interpolated data dumps (0 = never)
 
   FLOAT NewMovieLeftEdge[MAX_DIMENSION];  // region for seq. movie output
   FLOAT NewMovieRightEdge[MAX_DIMENSION];
@@ -67,31 +65,31 @@ struct TopGridData
   Eint CycleLastRestartDump;  // Cycle of the last restart dump (seconds)
   Eint CycleSkipRestartDump;  // Cycles between restart dumps (0 = never)
 
-  Eint CycleLastDataDump;     // Cycle of the last data dump
-  Eint CycleSkipDataDump;     // Number of cycles between data dumps (0 = never)
+  Eint CycleLastDataDump;  // Cycle of the last data dump
+  Eint CycleSkipDataDump;  // Number of cycles between data dumps (0 = never)
 
-  Eint SubcycleLastDataDump;     // SubCycle of the last data dump
-  Eint SubcycleSkipDataDump;     // Number of subcycles between data dumps (0 = never)
+  Eint SubcycleLastDataDump;  // SubCycle of the last data dump
+  Eint SubcycleSkipDataDump;  // Number of subcycles between data dumps (0 = never)
 
-  Eint CycleLastHistoryDump;  // Cycle of the last history (small) dump
-  Eint CycleSkipHistoryDump;  // Cycles between history dumps (0 = never)
-  Eint CycleSkipGlobalDataDump;//AK Cycles between global data dumps (0 = never)
+  Eint CycleLastHistoryDump;     // Cycle of the last history (small) dump
+  Eint CycleSkipHistoryDump;     // Cycles between history dumps (0 = never)
+  Eint CycleSkipGlobalDataDump;  //AK Cycles between global data dumps (0 = never)
 
-  Eint OutputFirstTimeAtLevel; // Outputs when a new level is generated
-  Eint StopFirstTimeAtLevel;   // Stops when this level is first reached
+  Eint OutputFirstTimeAtLevel;  // Outputs when a new level is generated
+  Eint StopFirstTimeAtLevel;    // Stops when this level is first reached
 
-  Eint NumberOfOutputsBeforeExit; // Number of datadumps to write before exiting (0 = never)
-  Eint OutputsLeftBeforeExit;     // Number of datadumps actually left before exiting
+  Eint NumberOfOutputsBeforeExit;  // Number of datadumps to write before exiting (0 = never)
+  Eint OutputsLeftBeforeExit;      // Number of datadumps actually left before exiting
 
-  Eint WroteData;              // Flag if data dump written this iteration.
+  Eint WroteData;  // Flag if data dump written this iteration.
 
   /* Parameters governing output names. */
 
-  Eint RestartDumpNumber;        // number appended to end of restart dump name
-  Eint DataDumpNumber;           // number appended to end of data dump name
-  Eint HistoryDumpNumber;        // number appended to end of history dump
-  Eint MovieDumpNumber;          // number appended to end of movie dump name
-  Eint TracerParticleDumpNumber; // number of dump
+  Eint RestartDumpNumber;         // number appended to end of restart dump name
+  Eint DataDumpNumber;            // number appended to end of data dump name
+  Eint HistoryDumpNumber;         // number appended to end of history dump
+  Eint MovieDumpNumber;           // number appended to end of movie dump name
+  Eint TracerParticleDumpNumber;  // number of dump
 
   char *RestartDumpName;         // restart dump base name
   char *DataDumpName;            // data dump base name
@@ -106,11 +104,11 @@ struct TopGridData
   char *MovieDumpDir;           // movie dump directory name
   char *TracerParticleDumpDir;  // tracer particle dump directory name
   char *RedshiftDumpDir;        // redshift dump directory name
-  char * ExtraDumpDir;          // Another directory name.  For the extra dumps.
-  char * ExtraDumpName;          // Another directory name.  For the extra dumps.
+  char *ExtraDumpDir;           // Another directory name.  For the extra dumps.
+  char *ExtraDumpName;          // Another directory name.  For the extra dumps.
 
-  char *LocalDir;               // local disk directory name
-  char *GlobalDir;              // global disk directory name
+  char *LocalDir;   // local disk directory name
+  char *GlobalDir;  // global disk directory name
 
   char *MetaDataIdentifier;     // A name (string) that will be persisted between datasets
   char *SimulationUUID;         // Unique identifier for the simulation
@@ -119,15 +117,14 @@ struct TopGridData
 
   /* TopGrid Parameters governing hierarchy */
 
-  Eint StaticHierarchy;     // TRUE for static mesh refinement
+  Eint StaticHierarchy;  // TRUE for static mesh refinement
 
   /* Some grid defining data
      These are here out of convenience, the real ones are in the grids. */
 
   Eint TopGridRank;
   Eint TopGridDims[MAX_DIMENSION];
-  boundary_type  LeftFaceBoundaryCondition[MAX_DIMENSION],
-                RightFaceBoundaryCondition[MAX_DIMENSION];
+  boundary_type LeftFaceBoundaryCondition[MAX_DIMENSION], RightFaceBoundaryCondition[MAX_DIMENSION];
   char *BoundaryConditionName;
 
   /* Gravity data -- used only for top grid potential field solve */
@@ -144,21 +141,20 @@ struct TopGridData
   /* Particle and Particle boundary data. (real one in ExternalBoundary). */
 
   boundary_type ParticleBoundaryType;
-  PINT          NumberOfParticles;
+  PINT NumberOfParticles;
 
   /* Hydro Parameters.  
      These are here out of convenience, the real ones are in the grids. */
 
-  Real  CourantSafetyNumber;                       // Hydro parameter
-  Eint    PPMFlatteningParameter;                    // PPM parameter
-  Eint    PPMDiffusionParameter;                     // PPM parameter
-  Eint    PPMSteepeningParameter;                    // PPM parameter
+  Real CourantSafetyNumber;     // Hydro parameter
+  Eint PPMFlatteningParameter;  // PPM parameter
+  Eint PPMDiffusionParameter;   // PPM parameter
+  Eint PPMSteepeningParameter;  // PPM parameter
 
   AMRHDF5Writer AmiraGrid;
   Eint FirstTimestepAfterRestart;
   Eint MovieTimestepCounter;
   Real GlobalMaximumkphIfront;
-
 };
 
 #endif

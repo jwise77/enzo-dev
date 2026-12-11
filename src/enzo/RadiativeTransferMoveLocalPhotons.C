@@ -31,10 +31,7 @@
 #include "LevelHierarchy.h"
 #include "GroupPhotonList.h"
 
-Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons,
-				      Eint &keep_transporting)
-{
-
+Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons, Eint &keep_transporting) {
   ListOfPhotonsToMove *Mover, *Destroyer, *Last;
   PhotonPackageEntry *ToGridPackages = NULL;
   Eint ToGridNumber, FromGridNumber;
@@ -45,25 +42,25 @@ Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons,
   keep_transporting = FALSE;
   Last = *AllPhotons;
   Mover = (*AllPhotons)->NextPackageToMove;
-  while (Mover != NULL) {  
+  while (Mover != NULL) {
     if (MyProcessorNumber == Mover->ToGrid->ReturnProcessorNumber()) {
       ToGridNumber = Mover->ToGrid->ReturnNumberOfPhotonPackages();
       FromGridNumber = Mover->FromGrid->ReturnNumberOfPhotonPackages();
-      Mover->ToGrid->SetNumberOfPhotonPackages(ToGridNumber+1);
-      Mover->FromGrid->SetNumberOfPhotonPackages(FromGridNumber-1);
+      Mover->ToGrid->SetNumberOfPhotonPackages(ToGridNumber + 1);
+      Mover->FromGrid->SetNumberOfPhotonPackages(FromGridNumber - 1);
 
       if (Mover->PausedPhoton)
-	ToGridPackages = Mover->ToGrid->ReturnPausedPackagePointer();
+        ToGridPackages = Mover->ToGrid->ReturnPausedPackagePointer();
       else
-	ToGridPackages = Mover->ToGrid->ReturnPhotonPackagePointer();
+        ToGridPackages = Mover->ToGrid->ReturnPhotonPackagePointer();
       Mover->PhotonPackage->NextPackage = ToGridPackages->NextPackage;
-      if (ToGridPackages->NextPackage != NULL) 
-	ToGridPackages->NextPackage->PreviousPackage = Mover->PhotonPackage;
+      if (ToGridPackages->NextPackage != NULL)
+        ToGridPackages->NextPackage->PreviousPackage = Mover->PhotonPackage;
       ToGridPackages->NextPackage = Mover->PhotonPackage;
       Mover->PhotonPackage->PreviousPackage = ToGridPackages;
 
       if (Mover->PausedPhoton == FALSE)
-	keep_transporting = TRUE;
+        keep_transporting = TRUE;
 
       // Remove the photon from the move list and free memory
       Last->NextPackageToMove = Mover->NextPackageToMove;
@@ -71,14 +68,13 @@ Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons,
       Mover = Mover->NextPackageToMove;
       delete Destroyer;
 
-    } // ENDIF same processor
+    }  // ENDIF same processor
     else {
       Last = Mover;
-      Mover = Mover->NextPackageToMove;                // next one
+      Mover = Mover->NextPackageToMove;  // next one
     }
 
-  } // ENDWHILE Mover != NULL 
+  }  // ENDWHILE Mover != NULL
 
   return SUCCESS;
-
 }

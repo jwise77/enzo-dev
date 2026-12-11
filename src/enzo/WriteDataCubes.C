@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <string.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -22,40 +22,32 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
- 
- 
- 
- 
-Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[],
-		   char* base_name, Eint &GridID, FLOAT WriteTime)
-{
- 
+
+Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[], char *base_name, Eint &GridID,
+                    FLOAT WriteTime) {
   Eint NextGridThisLevelID;
- 
- 
+
   /* Write out grid data for this grid (if WriteTime is < 0 then output
      at the grid's time, otherwise interpolate to WriteTime and output). */
- 
+
   if (WriteTime < 0) {
     if (Grid->GridData->WriteCube(base_name, GridID, TGdims) == FAIL) {
       ENZO_FAIL("Error in grid->WriteCube.\n");
     }
+  } else if (Grid->GridData->WriteCubeInterpolate(WriteTime, base_name, GridID, TGdims) == FAIL) {
+    ENZO_FAIL("Error in grid->WriteCubeInterpolate.\n");
   }
-  else
-    if (Grid->GridData->WriteCubeInterpolate(WriteTime, base_name, GridID, TGdims) == FAIL) {
-      ENZO_FAIL("Error in grid->WriteCubeInterpolate.\n");
-    }
- 
+
   NextGridThisLevelID = GridID + 1;
-  if (Grid->NextGridThisLevel == NULL) NextGridThisLevelID = 0;
- 
+  if (Grid->NextGridThisLevel == NULL)
+    NextGridThisLevelID = 0;
+
   if (NextGridThisLevelID != 0) {
     GridID++;
     if (WriteDataCubes(Grid->NextGridThisLevel, TGdims, base_name, GridID, WriteTime) == FAIL) {
       ENZO_FAIL("Error in WriteDataCubes (1).\n");
-
     }
   }
- 
+
   return SUCCESS;
 }

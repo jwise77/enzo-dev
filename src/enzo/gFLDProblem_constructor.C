@@ -25,11 +25,8 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-
-gFLDProblem::gFLDProblem()
-{
-
-//   if (debug)  printf("\nEntering gFLDProblem::constructor routine\n");
+gFLDProblem::gFLDProblem() {
+  //   if (debug)  printf("\nEntering gFLDProblem::constructor routine\n");
   Eint dim, face;
 #ifndef MPI_INT
   Eint MPI_PROC_NULL = -3;
@@ -57,8 +54,8 @@ gFLDProblem::gFLDProblem()
   sol_printl = -1;
   sol_log = -1;
   totIters = -1;
-  for (dim=0; dim<3; dim++) {
-    for (face=0; face<2; face++)
+  for (dim = 0; dim < 3; dim++) {
+    for (face = 0; face < 2; face++)
       SolvIndices[dim][face] = 0;
     SolvOff[dim] = 0;
   }
@@ -76,13 +73,13 @@ gFLDProblem::gFLDProblem()
 
   // initialize problem grid information to -1/NULL
   rank = -1;
-  for (dim=0; dim<3; dim++) {
+  for (dim = 0; dim < 3; dim++) {
     layout[dim] = 1;    // initialize for single-processor run
     location[dim] = 0;  // initialize for single-processor run
     LocDims[dim] = 1;
     ArrDims[dim] = 1;
     dx[dim] = 1.0;
-    for (face=0; face<2; face++) {
+    for (face = 0; face < 2; face++) {
       OnBdry[dim][face] = false;
       NBors[dim][face] = MPI_PROC_NULL;
       GhDims[dim][face] = 0;
@@ -91,7 +88,7 @@ gFLDProblem::gFLDProblem()
       EBdryVals[dim][face] = NULL;
     }
   }
-  
+
   // initialize time-stepping related data to -1/NULL
   maxdt = 1.0e20;
   mindt = 0.0;
@@ -114,9 +111,8 @@ gFLDProblem::gFLDProblem()
   tmp1 = NULL;
   tmp2 = NULL;
   tmp3 = NULL;
-  
 
-  // initialize problem defining data 
+  // initialize problem defining data
   a = 1.0;
   adot = 0.0;
   aUnits = 1.0;
@@ -162,6 +158,5 @@ gFLDProblem::gFLDProblem()
   Temp = NULL;
   OpacityP = NULL;
   OpacityE = NULL;
-
 }
 #endif

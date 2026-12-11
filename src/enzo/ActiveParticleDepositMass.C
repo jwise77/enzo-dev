@@ -33,34 +33,34 @@
 
 /* prototypes */
 
-ActiveParticleList<ActiveParticleType> &ActiveParticleFindAll(
-    LevelHierarchyEntry *LevelArray[], Eint *GlobalNumberOfActiveParticles, 
-    Eint ActiveParticleIDToFind);
+ActiveParticleList<ActiveParticleType> &ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[],
+                                                              Eint *GlobalNumberOfActiveParticles,
+                                                              Eint ActiveParticleIDToFind);
 
-Eint ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-			   Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-			   Eint level)
-{
+Eint ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                               LevelHierarchyEntry *LevelArray[], Eint level) {
   Eint i;
 
-  if (EnabledActiveParticlesCount == 0) return SUCCESS;
+  if (EnabledActiveParticlesCount == 0)
+    return SUCCESS;
 
   LCAPERF_START("ActiveParticleFinalize");
 
 #ifdef DEBUG
-  
+
   Eint nParticles;
-  ActiveParticleList<ActiveParticleType> ParticleList = 
-    ActiveParticleFindAll(LevelArray, &nParticles, 0);
+  ActiveParticleList<ActiveParticleType> ParticleList =
+      ActiveParticleFindAll(LevelArray, &nParticles, 0);
 
   if (nParticles > 0) {
     PINT IDList[nParticles];
     for (i = 0; i < nParticles; i++)
       IDList[i] = ParticleList[i]->ReturnID();
-    std::sort(IDList, IDList + sizeof(IDList)/sizeof(IDList[0]));
-    for (i = 0; i < nParticles-1; i++)
-      if (IDList[i] == IDList[i+1]) {
-	ENZO_FAIL("Two active particles have identical IDs"); }
+    std::sort(IDList, IDList + sizeof(IDList) / sizeof(IDList[0]));
+    for (i = 0; i < nParticles - 1; i++)
+      if (IDList[i] == IDList[i + 1]) {
+        ENZO_FAIL("Two active particles have identical IDs");
+      }
   }
 
   if (NumberOfProcessors > 1)
@@ -73,19 +73,14 @@ Eint ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
 
   Eint ActiveParticleID;
 
-  for (i = 0 ; i < EnabledActiveParticlesCount; i++) {
-    
+  for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     ActiveParticleID = ActiveParticleTypeToEvaluate->GetEnabledParticleID();
-    
 
-    ActiveParticleTypeToEvaluate->
-      DepositMass(Grids,MetaData,NumberOfGrids,LevelArray, 
-		       level, ActiveParticleID);
-
+    ActiveParticleTypeToEvaluate->DepositMass(Grids, MetaData, NumberOfGrids, LevelArray, level,
+                                              ActiveParticleID);
   }
 
   LCAPERF_STOP("ActiveParticleFinalize");
   return SUCCESS;
-
 }

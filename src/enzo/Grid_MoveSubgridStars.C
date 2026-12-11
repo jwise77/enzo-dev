@@ -28,14 +28,10 @@
 #include "Hierarchy.h"
 #include "CommunicationUtilities.h"
 
-Star *PopStar(Star * &Node);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
+Star *PopStar(Star *&Node);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
 
-
-Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid* ToGrids[],
-			   Eint AllLocal)
-{
-
+Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLocal) {
   /* If there are no stars to move, we're done. */
 
   if (NumberOfStars == 0 || NumberOfSubgrids == 0)
@@ -52,8 +48,7 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid* ToGrids[],
 
   /* Error check. */
 
-  if (BaryonField[NumberOfBaryonFields] == NULL &&
-      MyProcessorNumber == ProcessorNumber) {
+  if (BaryonField[NumberOfBaryonFields] == NULL && MyProcessorNumber == ProcessorNumber) {
     ENZO_FAIL("Subgrid field not present.\n");
   }
 
@@ -64,50 +59,48 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid* ToGrids[],
     cstar = Stars;
     Stars = NULL;
     while (cstar != NULL) {
-
       /* Compute index of particle position. */
 
-      i0 = Eint((cstar->pos[0] - CellLeftEdge[0][0])/CellWidth[0][0]);
+      i0 = Eint((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
       if (GridRank > 1)
-	j0 = Eint((cstar->pos[1] - CellLeftEdge[1][0])/CellWidth[1][0]);
+        j0 = Eint((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 2)
-	k0 = Eint((cstar->pos[2] - CellLeftEdge[2][0])/CellWidth[2][0]);
+        k0 = Eint((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
       j0 = enzo::max(enzo::min(GridEndIndex[1], j0), GridStartIndex[1]);
       k0 = enzo::max(enzo::min(GridEndIndex[2], k0), GridStartIndex[2]);
 
-      index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
+      index = (k0 * GridDimension[1] + j0) * GridDimension[0] + i0;
 
       /* Find subgrid number of this particle, add to count, and move
 	 star to "fake" grid. */
 
-      subgrid = enzo::nint(BaryonField[NumberOfBaryonFields][index])-1;
+      subgrid = enzo::nint(BaryonField[NumberOfBaryonFields][index]) - 1;
 
-      if (subgrid < -1 || subgrid > NumberOfSubgrids-1) {
-	ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid, NumberOfSubgrids)
+      if (subgrid < -1 || subgrid > NumberOfSubgrids - 1) {
+        ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid, NumberOfSubgrids)
       }
 
       MoveStar = PopStar(cstar);  // also advances to NextStar
 
       if (subgrid >= 0) {
+        MoveStar->CurrentGrid = ToGrids[subgrid];
+        MoveStar->IncreaseLevel();
+        MoveStar->GridID = ToGrids[subgrid]->ID;
+        InsertStarAfter(ToGrids[subgrid]->Stars, MoveStar);
 
-	MoveStar->CurrentGrid = ToGrids[subgrid];
-	MoveStar->IncreaseLevel();
-	MoveStar->GridID = ToGrids[subgrid]->ID;
-	InsertStarAfter(ToGrids[subgrid]->Stars, MoveStar);
+        this->NumberOfStars--;
+        ToGrids[subgrid]->NumberOfStars++;
+        StarsToMove[subgrid]++;
 
-	this->NumberOfStars--;
-	ToGrids[subgrid]->NumberOfStars++;
-	StarsToMove[subgrid]++;
-
-      } // end: if (subgrid >= 0)
+      }  // end: if (subgrid >= 0)
       else
-	InsertStarAfter(this->Stars, MoveStar);
+        InsertStarAfter(this->Stars, MoveStar);
 
     }  // end: loop over stars
 
-  } // end: if (MyProcessorNumber)
+  }  // end: if (MyProcessorNumber)
 
   /* Communicate number of send stars to subgrids */
 
@@ -121,16 +114,15 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid* ToGrids[],
   for (subgrid = 0; subgrid < NumberOfSubgrids; subgrid++)
     if ((MyProcessorNumber == ProcessorNumber ||
          MyProcessorNumber == ToGrids[subgrid]->ProcessorNumber) &&
-	ProcessorNumber != ToGrids[subgrid]->ProcessorNumber)
+        ProcessorNumber != ToGrids[subgrid]->ProcessorNumber)
       if (StarsToMove[subgrid] > 0) {
-	if (this->CommunicationSendStars(ToGrids[subgrid], 
-		  ToGrids[subgrid]->ProcessorNumber) == FAIL) {
-	  ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
-
-	}
+        if (this->CommunicationSendStars(ToGrids[subgrid], ToGrids[subgrid]->ProcessorNumber) ==
+            FAIL) {
+          ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
+        }
       }
 
-  delete [] StarsToMove;
+  delete[] StarsToMove;
 
   return SUCCESS;
 }

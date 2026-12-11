@@ -23,30 +23,27 @@
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 
-Eint grid::RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dPIR, Eint cellindex, 
-			      Real tau, FLOAT photonrate, 
-			      FLOAT *excessrate, Real geo_correction,
-			      Eint kphHMNum, Eint gammaNum)
-{
-
+Eint grid::RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dPIR, Eint cellindex, Real tau,
+                               FLOAT photonrate, FLOAT *excessrate, Real geo_correction,
+                               Eint kphHMNum, Eint gammaNum) {
   // at most use all photons for photo-ionizations
-  if (tau > 2.e1) //Completely Optically Thick
-    dPIR = (1.0+enzo::real_epsilon) * (*PP)->Photons;
-  else if (tau > 1.e-4) //Exponential decline in photons
-    dPIR = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
-  else //Optically thin case
-    dPIR = enzo::min((*PP)->Photons*tau, (*PP)->Photons);
-  
+  if (tau > 2.e1)  //Completely Optically Thick
+    dPIR = (1.0 + enzo::real_epsilon) * (*PP)->Photons;
+  else if (tau > 1.e-4)  //Exponential decline in photons
+    dPIR = enzo::min((*PP)->Photons * (1 - expf(-tau)), (*PP)->Photons);
+  else  //Optically thin case
+    dPIR = enzo::min((*PP)->Photons * tau, (*PP)->Photons);
+
   //dPIR is the number of absorptions
   dPIR = dPIR * geo_correction;
 
   // contributions to the photoionization rate is over whole timestep
   // Units = (1/CodeTime)*(1/LengthUnits**3)
-  BaryonField[kphHMNum][cellindex] += dPIR*photonrate;
+  BaryonField[kphHMNum][cellindex] += dPIR * photonrate;
   // the heating rate is just the number of photo ionizations (Units = (1/LengthUnits**3))
   // times the excess energy units here are eV/CodeTime.
   // Units = Ev per time per LengthUnits^3 [Ev/CodeTime/LengthUnits**3]
-  BaryonField[gammaNum][cellindex] += dPIR*excessrate[IR];
-  
+  BaryonField[gammaNum][cellindex] += dPIR * excessrate[IR];
+
   return SUCCESS;
 }

@@ -44,41 +44,32 @@
 
 Eint ReadMetalCoolingRatios(char *filename);
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-Eint  DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
-Eint  CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData, 
-			 LevelHierarchyEntry *LevelArray[], Eint level);
-Eint  CopyOverlappingParticleMassFields(grid* CurrentGrid, 
-				      TopGridData *MetaData, 
-				      LevelHierarchyEntry *LevelArray[], 
-				      Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
+Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                          LevelHierarchyEntry *LevelArray[], Eint level);
+Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
+                                       LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 #ifdef TRANSFER
-Eint RadiativeTransferInitialize(char *ParameterFile, 
-				HierarchyEntry &TopGrid, 
-				TopGridData &MetaData,
-				ExternalBoundary &Exterior, 
-				ImplicitProblemABC* &ImplicitSolver,
-				LevelHierarchyEntry *LevelArray[]);
+Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, ExternalBoundary &Exterior,
+                                 ImplicitProblemABC *&ImplicitSolver,
+                                 LevelHierarchyEntry *LevelArray[]);
 #endif
 
 #define NUMBER_OF_PROJECTED_FIELDS 28
 
-
-Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
-		    TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
-		    Eint ProjectStartTemp[], Eint ProjectEndTemp[], 
-		    FLOAT ProjectStartCoordinate[],
-		    FLOAT ProjectEndCoordinate[], Eint ProjectLevel,
-		    Eint ProjectionDimension, const char *ProjectionFileName,
-		    Eint ProjectionSmooth, 
+Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                     LevelHierarchyEntry *LevelArray[], Eint ProjectStartTemp[],
+                     Eint ProjectEndTemp[], FLOAT ProjectStartCoordinate[],
+                     FLOAT ProjectEndCoordinate[], Eint ProjectLevel, Eint ProjectionDimension,
+                     const char *ProjectionFileName, Eint ProjectionSmooth,
 #ifdef TRANSFER
-		    ImplicitProblemABC *ImplicitSolver,
+                     ImplicitProblemABC *ImplicitSolver,
 #endif
-		    ExternalBoundary *Exterior)
-{
+                     ExternalBoundary *Exterior) {
 
   /* Declarations */
 
@@ -92,18 +83,17 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
   /* Read radiative transfer parameters */
 
 #ifdef TRANSFER
-  RadiativeTransferInitialize(ParameterFile, TopGrid, MetaData, *Exterior,
-			      ImplicitSolver, LevelArray);
+  RadiativeTransferInitialize(ParameterFile, TopGrid, MetaData, *Exterior, ImplicitSolver,
+                              LevelArray);
 #endif
 
   /* Copy ProjectStart and ProjectEnd into long int version so we can do
      deep projections. */
 
-  std::int64_t ProjectStart[MAX_DIMENSION], ProjectEnd[MAX_DIMENSION],
-           TotalRefineBy = 1;
+  std::int64_t ProjectStart[MAX_DIMENSION], ProjectEnd[MAX_DIMENSION], TotalRefineBy = 1;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     ProjectStart[dim] = ProjectStartTemp[dim];
-    ProjectEnd[dim]   = ProjectEndTemp[dim];
+    ProjectEnd[dim] = ProjectEndTemp[dim];
   }
 
   /* If undefined, set parameters. */
@@ -115,20 +105,20 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
     TotalRefineBy *= RefineBy;
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-
     /* If the start/end coordinate have been set, use them to set the
        indexes. */
 
-    TempCellWidth = (DomainRightEdge[dim] - DomainLeftEdge[dim])/
-      Real(MetaData.TopGridDims[dim]*TotalRefineBy);
+    TempCellWidth = (DomainRightEdge[dim] - DomainLeftEdge[dim]) /
+                    Real(MetaData.TopGridDims[dim] * TotalRefineBy);
 
     if (ProjectStartCoordinate[dim] != FLOAT_UNDEFINED)
-      ProjectStart[dim] = enzo::nint<std::int64_t>((ProjectStartCoordinate[dim] - 
-				DomainLeftEdge[dim] ) / TempCellWidth );
+      ProjectStart[dim] = enzo::nint<std::int64_t>(
+          (ProjectStartCoordinate[dim] - DomainLeftEdge[dim]) / TempCellWidth);
 
     if (ProjectEndCoordinate[dim] != FLOAT_UNDEFINED)
-      ProjectEnd[dim] = enzo::nint<std::int64_t>((ProjectEndCoordinate[dim] - 
-			      DomainLeftEdge[dim] ) / TempCellWidth ) - 1;
+      ProjectEnd[dim] = enzo::nint<std::int64_t>((ProjectEndCoordinate[dim] - DomainLeftEdge[dim]) /
+                                                 TempCellWidth) -
+                        1;
 
     /* If start/end indexes haven't been set, then set some default
        values. */
@@ -136,7 +126,7 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
     if (ProjectStart[dim] == INT_UNDEFINED)
       ProjectStart[dim] = 0;
     if (ProjectEnd[dim] == INT_UNDEFINED)
-      ProjectEnd[dim] = MetaData.TopGridDims[dim]*TotalRefineBy - 1;
+      ProjectEnd[dim] = MetaData.TopGridDims[dim] * TotalRefineBy - 1;
 
     /* Compute the dimension and the size. */
 
@@ -148,18 +138,20 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
     /* Find the position (this is the same as ProjectStart/EndCoordinate
        if they are set). */
 
-    ProjectLeft[dim] = DomainLeftEdge[dim] + 
-      (DomainRightEdge[dim] - DomainLeftEdge[dim])*
-       FLOAT(ProjectStart[dim])/FLOAT(MetaData.TopGridDims[dim]*TotalRefineBy);
+    ProjectLeft[dim] = DomainLeftEdge[dim] + (DomainRightEdge[dim] - DomainLeftEdge[dim]) *
+                                                 FLOAT(ProjectStart[dim]) /
+                                                 FLOAT(MetaData.TopGridDims[dim] * TotalRefineBy);
 
-    ProjectRight[dim] = DomainLeftEdge[dim] + 
-      (DomainRightEdge[dim] - DomainLeftEdge[dim])*
-       FLOAT(ProjectEnd[dim]+1)/FLOAT(MetaData.TopGridDims[dim]*TotalRefineBy);
-
+    ProjectRight[dim] = DomainLeftEdge[dim] + (DomainRightEdge[dim] - DomainLeftEdge[dim]) *
+                                                  FLOAT(ProjectEnd[dim] + 1) /
+                                                  FLOAT(MetaData.TopGridDims[dim] * TotalRefineBy);
   }
 
   if (debug)
-    enzo::print("ProjectToPlane: Left = {} {} {}   Right = {} {} {}\n", enzo::full_prec(ProjectLeft[0]), enzo::full_prec(ProjectLeft[1]), enzo::full_prec(ProjectLeft[2]), enzo::full_prec(ProjectRight[0]), enzo::full_prec(ProjectRight[1]), enzo::full_prec(ProjectRight[2]));
+    enzo::print("ProjectToPlane: Left = {} {} {}   Right = {} {} {}\n",
+                enzo::full_prec(ProjectLeft[0]), enzo::full_prec(ProjectLeft[1]),
+                enzo::full_prec(ProjectLeft[2]), enzo::full_prec(ProjectRight[0]),
+                enzo::full_prec(ProjectRight[1]), enzo::full_prec(ProjectRight[2]));
 
   /* Error check. */
 
@@ -183,17 +175,15 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
   /* Get units */
 
-  Real TemperatureUnits, DensityUnits, LengthUnits, 
-    VelocityUnits, TimeUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, MetaData.Time);
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           MetaData.Time);
 
   /* Allocate plane. */
 
-  ProjectedField = new Real*[NumberOfProjectedFields];
+  ProjectedField = new Real *[NumberOfProjectedFields];
 
   for (field = 0; field < NumberOfProjectedFields; field++) {
-
     ProjectedField[field] = new Real[size];
 
     for (i = 0; i < size; i++)
@@ -202,18 +192,16 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
   /* Determine redshift */
 
-  FLOAT a=1, dadt, CurrentRedshift = 0.0;
+  FLOAT a = 1, dadt, CurrentRedshift = 0.0;
   if (ComovingCoordinates) {
-    CosmologyComputeExpansionFactor(LevelArray[0]->GridData->ReturnTime(), 
-				    &a, &dadt);
-    CurrentRedshift = (1.0+InitialRedshift)/a - 1.0;
+    CosmologyComputeExpansionFactor(LevelArray[0]->GridData->ReturnTime(), &a, &dadt);
+    CurrentRedshift = (1.0 + InitialRedshift) / a - 1.0;
   }
 
   /* --------------------------------------------------------------- */
   /* Loop over the levels down to the requested one. */
 
   for (level = 0; level <= ProjectLevel; level++) {
-
     /* If SelfGravity, set all the particle mass fields. */
 
     LevelHierarchyEntry *Temp = LevelArray[level];
@@ -221,8 +209,8 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 #ifdef UNUSED
     if (SelfGravity)
       while (Temp != NULL) {
-	DepositParticleMassField(Temp->GridHierarchyEntry);
-	Temp = Temp->NextGridThisLevel;
+        DepositParticleMassField(Temp->GridHierarchyEntry);
+        Temp = Temp->NextGridThisLevel;
       }
 #endif /* UNUSED */
 
@@ -230,15 +218,13 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
     Temp = LevelArray[level];
     while (Temp != NULL) {
-
       /* Set particle density from parent (usually small effect). */
 
 #ifdef UNUSED
       if (SelfGravity) {
-	CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, 
-					  LevelArray, level);
-	//      if (Temp->GridHierarchyEntry->ParentGrid != NULL)
-	//	  Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(), GRAVITATING_MASS_FIELD_PARTICLES);
+        CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
+        //      if (Temp->GridHierarchyEntry->ParentGrid != NULL)
+        //	  Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(), GRAVITATING_MASS_FIELD_PARTICLES);
       }
 #endif
 
@@ -251,72 +237,70 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
       if (level > 0) {
         /* the following line make sure the times are identical so no
            time-interpolation is required. */
-	Temp->GridHierarchyEntry->ParentGrid->GridData->SetTime(
-				             Temp->GridData->ReturnTime());
-	Temp->GridData->InterpolateBoundaryFromParent
-	                   (Temp->GridHierarchyEntry->ParentGrid->GridData);
-	CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, level);
+        Temp->GridHierarchyEntry->ParentGrid->GridData->SetTime(Temp->GridData->ReturnTime());
+        Temp->GridData->InterpolateBoundaryFromParent(
+            Temp->GridHierarchyEntry->ParentGrid->GridData);
+        CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, level);
       } else
-	Temp->GridData->SetExternalBoundaryValues(Exterior);
+        Temp->GridData->SetExternalBoundaryValues(Exterior);
 
       /* Zero the solution (on this grid) which is underneath any subgrid
 	 (so we get only the high resolution solution from the subgrid). */
 
-      LevelHierarchyEntry *Temp2 = LevelArray[level+1];
+      LevelHierarchyEntry *Temp2 = LevelArray[level + 1];
       if (level < ProjectLevel)
-	while (Temp2 != NULL) {
-	  Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, 
-						   ZERO_UNDER_SUBGRID_FIELD);
-	  Temp2 = Temp2->NextGridThisLevel;
-	}
+        while (Temp2 != NULL) {
+          Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, ZERO_UNDER_SUBGRID_FIELD);
+          Temp2 = Temp2->NextGridThisLevel;
+        }
 
       /* Project to plane. */
 
-      Temp->GridData->ProjectToPlane2
-	(ProjectLeft, ProjectRight, ProjectDim, ProjectedField, 
-	 ProjectionDimension, ProjectionSmooth, NumberOfProjectedFields, 
-	 level, MetalLinesUseLookupTable, MetalLinesFilename);
+      Temp->GridData->ProjectToPlane2(ProjectLeft, ProjectRight, ProjectDim, ProjectedField,
+                                      ProjectionDimension, ProjectionSmooth,
+                                      NumberOfProjectedFields, level, MetalLinesUseLookupTable,
+                                      MetalLinesFilename);
 
       /* Next grid on this level. */
 
       Temp = Temp->NextGridThisLevel;
 
-    } // end loop over grids
+    }  // end loop over grids
 
-  } // end loop over levels
+  }  // end loop over levels
 
   /* Loop over the rest of levels if doing star particle (to complete
      star particle density fields -- the -1 means only star particle stuff). */
 
-  for (level = ProjectLevel+1; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+  for (level = ProjectLevel + 1; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     LevelHierarchyEntry *Temp = LevelArray[level];
     while (Temp != NULL) {
-      Temp->GridData->ProjectToPlane2
-	(ProjectLeft, ProjectRight, ProjectDim, ProjectedField, 
-	 ProjectionDimension, ProjectionSmooth, NumberOfProjectedFields, -1, 
-	 MetalLinesUseLookupTable, MetalLinesFilename);
+      Temp->GridData->ProjectToPlane2(ProjectLeft, ProjectRight, ProjectDim, ProjectedField,
+                                      ProjectionDimension, ProjectionSmooth,
+                                      NumberOfProjectedFields, -1, MetalLinesUseLookupTable,
+                                      MetalLinesFilename);
       Temp = Temp->NextGridThisLevel;
     }
   }
 
   /* Sum the contribution from each processor (except for the level field,
      for which we take the max value). */
-     
+
   for (field = 0; field < NumberOfProjectedFields; field++)
     CommunicationSumValues(ProjectedField[field], size);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
     /* Write out the projected planes. */
 
-    if (debug) enzo::print("Writing projected planes to {}.\n", ProjectionFileName);
+    if (debug)
+      enzo::print("Writing projected planes to {}.\n", ProjectionFileName);
 
     /* Set dimensions (reversed since this is c and we're using f77 order). */
 
     hsize_t OutDims[2];
     for (dim = 0, i = 0; dim < MetaData.TopGridRank; dim++)
       if (dim != ProjectionDimension)
-	OutDims[1 - i++] = ProjectDim[dim];
+        OutDims[1 - i++] = ProjectDim[dim];
 
     /* Open HDF5 file and create dataspace */
 
@@ -329,18 +313,19 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
     /* Write HDF5 attributes for simulation parameters */
 
-    Eint h5_floattype = (sizeof(Real) == 4) ? enzo::hdf5_mem_type<float>() : enzo::hdf5_mem_type<double>();
-    Eint h5_inttype = (sizeof(Eint) == 4) ? enzo::hdf5_mem_type<std::int32_t>() : enzo::hdf5_mem_type<std::int64_t>();
+    Eint h5_floattype =
+        (sizeof(Real) == 4) ? enzo::hdf5_mem_type<float>() : enzo::hdf5_mem_type<double>();
+    Eint h5_inttype = (sizeof(Eint) == 4) ? enzo::hdf5_mem_type<std::int32_t>()
+                                          : enzo::hdf5_mem_type<std::int64_t>();
 
     Eint err = 0;
     Real FieldOfView = (ProjectRight[0] - ProjectLeft[0]) * ComovingBoxSize /
-      (1.0 + CurrentRedshift) / HubbleConstantNow;
-    Real floatZ = (Real) CurrentRedshift;
+                       (1.0 + CurrentRedshift) / HubbleConstantNow;
+    Real floatZ = (Real)CurrentRedshift;
     err |= writeScalarAttribute(group_id, h5_floattype, "redshift", &floatZ);
-    err |= writeScalarAttribute(group_id, h5_floattype, "boxsize (Mpc/h)", 
-				&ComovingBoxSize);
-    err |= writeScalarAttribute(group_id, h5_floattype, "physical field of view (Mpc)", 
-				&FieldOfView);
+    err |= writeScalarAttribute(group_id, h5_floattype, "boxsize (Mpc/h)", &ComovingBoxSize);
+    err |=
+        writeScalarAttribute(group_id, h5_floattype, "physical field of view (Mpc)", &FieldOfView);
     H5Gclose(group_id);
 
     /* Write projected planes to HDF file. */
@@ -351,9 +336,8 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
     for (i = 0; i < size; i++)
       density_squared[i] = ProjectedField[2][i];
-  
-    for (i = 0; i < NumberOfProjectedFields; i++) {
 
+    for (i = 0; i < NumberOfProjectedFields; i++) {
       RhoWeighted = FALSE;
       Rho2Weighted = FALSE;
       LuminosityField = FALSE;
@@ -362,271 +346,268 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
       /* Set dataset name and units */
 
       switch (i) {
-      case 0:
-	FieldName = "projected_gas_density";
-	Units = "";
-	break;
-      case 1:
-	RhoWeighted = TRUE;
-	FieldName = "projected_rho2_weighted_temperature";
-	Units = "K";
-	break;
-      case 2:
-	RhoWeighted = TRUE;
-	FieldName = "projected_gas_density_squared";
-	Units = "";
-	break;
-      case 3:
-	RhoWeighted = TRUE;
-	FieldName = "projected_metallicity";
-	Units = "relative to solar";
-	break;
-      case 4:
-	FieldName = "projected_DM_density";
-	Units = "";
-	break;
-      case 5:
-	RhoWeighted = TRUE;
-	FieldName = "projected_electron_fraction";
-	Units = "";
-	break;
-      case 6:
-	RhoWeighted = TRUE;
-	FieldName = "projected_H2_fraction";
-	Units = "";
-	break;
-      case 7:
-	RhoWeighted = TRUE;
-	FieldName = "projected_spin_temperature";
-	Units = "K";
-	break;
-      case 8:
-	RhoWeighted = TRUE;
-	FieldName = "projected_diff_brightness_temp";
-	Units = "mK";
-	break;
-      case 9:
-	FieldName = "coll_exc_HI";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 10:
-	FieldName = "coll_exc_HeI";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 11:
-	FieldName = "coll_exc_HeII";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 12:
-	FieldName = "coll_ion_HI";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 13:
-	FieldName = "coll_ion_HeI";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 14:
-	FieldName = "coll_ion_HeII";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 15:
-	FieldName = "coll_ion_HeIS";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 16:
-	FieldName = "recomb_HII";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 17:
-	FieldName = "recomb_HeII1";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 18:
-	FieldName = "dielec_recomb_HeII";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 19:
-	FieldName = "recomb_HeIII";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 20:
-	FieldName = "compton_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 21:
-	FieldName = "compton_xray";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 22:
-	FieldName = "bremsstrahlung";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 23:
-	FieldName = "H2_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 24:
-	FieldName = "CIE_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 25:
-	FieldName = "HD_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 26:
-	FieldName = "Z_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 27:
-	FieldName = "Balmer_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	break;
-      case 28:
-	FieldName = "C+_157.7um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 29:
-	FieldName = "Si+_34.8um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 30:
-	FieldName = "C_609.2um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 31:
-	FieldName = "C_229.9um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 32:
-	FieldName = "C_369.0um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 33:
-	FieldName = "O_63.1um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 34:
-	FieldName = "O_44.2um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 35:
-	FieldName = "O_145.6um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 36:
-	FieldName = "Si_129.6um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 37:
-	FieldName = "Si_44.8um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      case 38:
-	FieldName = "Si_68.4um_cooling_rad";
-	Units = "erg/s/cm^2";
-	LuminosityField = TRUE;
-	SubmmField = TRUE;
-	break;
-      } // ENDSWITCH i
+        case 0:
+          FieldName = "projected_gas_density";
+          Units = "";
+          break;
+        case 1:
+          RhoWeighted = TRUE;
+          FieldName = "projected_rho2_weighted_temperature";
+          Units = "K";
+          break;
+        case 2:
+          RhoWeighted = TRUE;
+          FieldName = "projected_gas_density_squared";
+          Units = "";
+          break;
+        case 3:
+          RhoWeighted = TRUE;
+          FieldName = "projected_metallicity";
+          Units = "relative to solar";
+          break;
+        case 4:
+          FieldName = "projected_DM_density";
+          Units = "";
+          break;
+        case 5:
+          RhoWeighted = TRUE;
+          FieldName = "projected_electron_fraction";
+          Units = "";
+          break;
+        case 6:
+          RhoWeighted = TRUE;
+          FieldName = "projected_H2_fraction";
+          Units = "";
+          break;
+        case 7:
+          RhoWeighted = TRUE;
+          FieldName = "projected_spin_temperature";
+          Units = "K";
+          break;
+        case 8:
+          RhoWeighted = TRUE;
+          FieldName = "projected_diff_brightness_temp";
+          Units = "mK";
+          break;
+        case 9:
+          FieldName = "coll_exc_HI";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 10:
+          FieldName = "coll_exc_HeI";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 11:
+          FieldName = "coll_exc_HeII";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 12:
+          FieldName = "coll_ion_HI";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 13:
+          FieldName = "coll_ion_HeI";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 14:
+          FieldName = "coll_ion_HeII";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 15:
+          FieldName = "coll_ion_HeIS";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 16:
+          FieldName = "recomb_HII";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 17:
+          FieldName = "recomb_HeII1";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 18:
+          FieldName = "dielec_recomb_HeII";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 19:
+          FieldName = "recomb_HeIII";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 20:
+          FieldName = "compton_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 21:
+          FieldName = "compton_xray";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 22:
+          FieldName = "bremsstrahlung";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 23:
+          FieldName = "H2_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 24:
+          FieldName = "CIE_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 25:
+          FieldName = "HD_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 26:
+          FieldName = "Z_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 27:
+          FieldName = "Balmer_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          break;
+        case 28:
+          FieldName = "C+_157.7um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 29:
+          FieldName = "Si+_34.8um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 30:
+          FieldName = "C_609.2um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 31:
+          FieldName = "C_229.9um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 32:
+          FieldName = "C_369.0um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 33:
+          FieldName = "O_63.1um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 34:
+          FieldName = "O_44.2um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 35:
+          FieldName = "O_145.6um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 36:
+          FieldName = "Si_129.6um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 37:
+          FieldName = "Si_44.8um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+        case 38:
+          FieldName = "Si_68.4um_cooling_rad";
+          Units = "erg/s/cm^2";
+          LuminosityField = TRUE;
+          SubmmField = TRUE;
+          break;
+      }  // ENDSWITCH i
 
       /* for i == 1,5,6, divide by density squared. */
 
       if (Rho2Weighted)
-	for (j = 0; j < size; j++)
-	  ProjectedField[i][j] /= density_squared[j];
+        for (j = 0; j < size; j++)
+          ProjectedField[i][j] /= density_squared[j];
 
       /* for i == 2,3, divide by density. */
 
       if (RhoWeighted)
-	for (j = 0; j < size; j++)
-	  ProjectedField[i][j] /= ProjectedField[0][j];
+        for (j = 0; j < size; j++)
+          ProjectedField[i][j] /= ProjectedField[0][j];
 
       /* If a luminosity field, calculate total luminosity and scale
 	 the field to the total. */
 
       total_lum = 0;
       if (LuminosityField) {
-	for (j = 0; j < size; j++)
-	  total_lum += ProjectedField[i][j];
-	for (j = 0; j < size; j++)
-	  ProjectedField[i][j] /= total_lum;
-	total_lum *= double(LengthUnits) * double(LengthUnits);
-      } // ENDIF luminosity
+        for (j = 0; j < size; j++)
+          total_lum += ProjectedField[i][j];
+        for (j = 0; j < size; j++)
+          ProjectedField[i][j] /= total_lum;
+        total_lum *= double(LengthUnits) * double(LengthUnits);
+      }  // ENDIF luminosity
 
       /* Create dataset and write data. */
 
-      dset_id = H5Dcreate(file_id, FieldName, h5_floattype, dspace_id, 
-			  H5P_DEFAULT);
-      if ((status = H5Dwrite(dset_id, h5_floattype, H5S_ALL, H5S_ALL, 
-			     H5P_DEFAULT, ProjectedField[i])) < 0)
-	enzo::print(stderr, "Error in writing dataset for {}.\n", FieldName);
+      dset_id = H5Dcreate(file_id, FieldName, h5_floattype, dspace_id, H5P_DEFAULT);
+      if ((status = H5Dwrite(dset_id, h5_floattype, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                             ProjectedField[i])) < 0)
+        enzo::print(stderr, "Error in writing dataset for {}.\n", FieldName);
       err |= writeStringAttribute(dset_id, "units", Units);
       err |= writeScalarAttribute(dset_id, h5_inttype, "Luminosity", &LuminosityField);
       err |= writeScalarAttribute(dset_id, h5_inttype, "Submm", &SubmmField);
-      err |= writeScalarAttribute(dset_id, H5T_NATIVE_DOUBLE, "Total Luminosity", 
-				  &total_lum);
+      err |= writeScalarAttribute(dset_id, H5T_NATIVE_DOUBLE, "Total Luminosity", &total_lum);
 
       if (err)
-	ENZO_VFAIL("Error writing attributes for {}!\n", FieldName)
-      
-      if ((status = H5Dclose(dset_id)) < 0)
-	ENZO_VFAIL("Error in closing dataset for {}!\n", FieldName)
+        ENZO_VFAIL("Error writing attributes for {}!\n", FieldName)
 
-    } // ENDFOR fields
+      if ((status = H5Dclose(dset_id)) < 0)
+        ENZO_VFAIL("Error in closing dataset for {}!\n", FieldName)
+
+    }  // ENDFOR fields
 
     if (H5Fclose(file_id) < 0) {
       ENZO_VFAIL("Error closing HDF file {}.\n", ProjectionFileName)
     }
 
-	//    delete [] float_temp;
-    delete [] density_squared;
+    //    delete [] float_temp;
+    delete[] density_squared;
 
-  } // end: if (MyProcessNumber == ROOT_PROCESSOR)
-
+  }  // end: if (MyProcessNumber == ROOT_PROCESSOR)
 
   for (field = 0; field < NumberOfProjectedFields; field++)
-    delete [] ProjectedField[field];
-  delete [] ProjectedField;
+    delete[] ProjectedField[field];
+  delete[] ProjectedField;
 
   return SUCCESS;
 }

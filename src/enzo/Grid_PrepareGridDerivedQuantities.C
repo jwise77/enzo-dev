@@ -9,10 +9,10 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 //  Compute derived quantites
 //
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -22,39 +22,33 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-void grid::PrepareGridDerivedQuantities()
-{
- 
+
+void grid::PrepareGridDerivedQuantities() {
   /*  Baryons only: set up field quantities and allocate fields
       (we assume here the grid is uniform in each dimension) */
- 
+
   FLOAT AllCellWidth, GridLeftIncludingBoundary;
   Eint dim, j;
- 
+
   for (dim = 0; dim < GridRank; dim++) {
- 
     /* create cell position descriptors */
- 
+
     CellLeftEdge[dim] = new FLOAT[GridDimension[dim]];
-    CellWidth[dim]    = new FLOAT[GridDimension[dim]];
- 
+    CellWidth[dim] = new FLOAT[GridDimension[dim]];
+
     /* assuming uniform grid, compute the cell width and the left edge
        including the ghostzones (for this dimension) */
- 
-    AllCellWidth    = (GridRightEdge[dim] - GridLeftEdge[dim])/
-                      FLOAT(GridEndIndex[dim] - GridStartIndex[dim] + 1);
-    GridLeftIncludingBoundary = GridLeftEdge[dim] -
-                                AllCellWidth*FLOAT(GridStartIndex[dim]);
- 
+
+    AllCellWidth = (GridRightEdge[dim] - GridLeftEdge[dim]) /
+                   FLOAT(GridEndIndex[dim] - GridStartIndex[dim] + 1);
+    GridLeftIncludingBoundary = GridLeftEdge[dim] - AllCellWidth * FLOAT(GridStartIndex[dim]);
+
     /* based on these quantities, set the cell position descriptors */
- 
+
     for (j = 0; j < GridDimension[dim]; j++) {
-      CellLeftEdge[dim][j] = GridLeftIncludingBoundary + AllCellWidth*FLOAT(j);
-      CellWidth[dim][j]    = AllCellWidth;
+      CellLeftEdge[dim][j] = GridLeftIncludingBoundary + AllCellWidth * FLOAT(j);
+      CellWidth[dim][j] = AllCellWidth;
     }
- 
-  } // end: loop over dims
- 
+
+  }  // end: loop over dims
 }
- 

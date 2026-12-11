@@ -10,12 +10,12 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
-// This routine intializes the local components of a new simulation 
- 
+
+// This routine intializes the local components of a new simulation
+
 #include <string.h>
 #include <stdio.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -26,80 +26,71 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
- 
+
 // Function prototypes
- 
-Eint CosmologySimulationReInitialize(HierarchyEntry *TopGrid,
-                                    TopGridData &MetaData);
- 
-Eint NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid,
-                                          TopGridData &MetaData);
- 
-Eint TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid,
-                                    TopGridData &MetaData);
-                                    
+
+Eint CosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
+
+Eint NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
+
+Eint TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
+
 Eint ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid,
-                                    TopGridData &MetaData);//FDM collapse, ParallelIo
- 
- 
+                                     TopGridData &MetaData);  //FDM collapse, ParallelIo
 
-Eint InitializeLocal(Eint restart, HierarchyEntry &TopGrid, TopGridData &MetaData)
-{
-
+Eint InitializeLocal(Eint restart, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   // Call local problem initializer
   if (debug)
     enzo::print("InitializeLocal: Starting problem initialization.\n");
 
   // For problem 30 if starting from scratch, using ParallelGridIO,
   // read in data only after partitioning the grid
- 
+
   if (!restart) {
     if (debug)
       if (ParallelRootGridIO == TRUE && ProblemType == 30) {
-	if (PartitionNestedGrids) {
-	  enzo::print("InitializeLocal: Re-initialize NestedCosmologySimulation\n");
-	} else {
-	  enzo::print("InitializeLocal: Re-initialize CosmologySimulation\n");
-	}
+        if (PartitionNestedGrids) {
+          enzo::print("InitializeLocal: Re-initialize NestedCosmologySimulation\n");
+        } else {
+          enzo::print("InitializeLocal: Re-initialize CosmologySimulation\n");
+        }
       }
-    
+
     if (ParallelRootGridIO == TRUE && ProblemType == 30) {
       if (PartitionNestedGrids) {
-	if (NestedCosmologySimulationReInitialize(&TopGrid, MetaData) == FAIL) {
-	  ENZO_FAIL("Error in NestedCosmologySimulationReInitialize.\n");
-	}
+        if (NestedCosmologySimulationReInitialize(&TopGrid, MetaData) == FAIL) {
+          ENZO_FAIL("Error in NestedCosmologySimulationReInitialize.\n");
+        }
       } else {
-	if (CosmologySimulationReInitialize(&TopGrid, MetaData) == FAIL) {
-	  ENZO_FAIL("Error in CosmologySimulationReInitialize.\n");
-	}
+        if (CosmologySimulationReInitialize(&TopGrid, MetaData) == FAIL) {
+          ENZO_FAIL("Error in CosmologySimulationReInitialize.\n");
+        }
       }
     }
   }
- 
-  // For problem 60 if starting from scratch, using ParallelGridIO, 
+
+  // For problem 60 if starting from scratch, using ParallelGridIO,
   // read in data only after partitioning grid.
 
   if (!restart) {
     if (ParallelRootGridIO == TRUE && ProblemType == 60)
       if (TurbulenceSimulationReInitialize(&TopGrid, MetaData) == FAIL) {
-	ENZO_FAIL("Error in TurbulenceSimulationReInitialize.\n");
+        ENZO_FAIL("Error in TurbulenceSimulationReInitialize.\n");
       }
   }
 
   if (!restart) {
     if (ParallelRootGridIO == TRUE && ProblemType == 192)
       if (ParallelFDMCollapseReInitialize(&TopGrid, MetaData) == FAIL) {
-	ENZO_FAIL("Error in ParallelFDMCollapseReInitialize.\n");
+        ENZO_FAIL("Error in ParallelFDMCollapseReInitialize.\n");
       }
   }
 
   // Insert new problem intializer here...
- 
+
   if (debug)
 
     enzo::print("InitializeLocal: Finished problem initialization.\n");
- 
 
   return SUCCESS;
- 
 }

@@ -25,19 +25,17 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-#define GINDEX(i1,i2,i3) (((i3)*GravitatingMassFieldDimension[1]+(i2))*GravitatingMassFieldDimension[0]+(i1))
+#define GINDEX(i1, i2, i3) \
+  (((i3) * GravitatingMassFieldDimension[1] + (i2)) * GravitatingMassFieldDimension[0] + (i1))
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-       	      Real *TemperatureUnits, Real *TimeUnits,
-       	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-Eint grid::AddExternalPotentialField(Real *potential)
-{
-
+Eint grid::AddExternalPotentialField(Real *potential) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
-   return SUCCESS;
+    return SUCCESS;
 
   /* declarations */
 
@@ -48,77 +46,68 @@ Eint grid::AddExternalPotentialField(Real *potential)
 
   /* Get unit conversions */
 
-  Real DensityUnits = 1 , LengthUnits = 1, TemperatureUnits, 
-    TimeUnits = 1, VelocityUnits = 1, PotentialUnits = 1;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits, TimeUnits = 1, VelocityUnits = 1,
+       PotentialUnits = 1;
   double MassUnits = 1;
 
-   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-			&TimeUnits, &VelocityUnits, &MassUnits, Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
+           Time);
 
-   PotentialUnits = pow(LengthUnits/TimeUnits,2.0);
+  PotentialUnits = pow(LengthUnits / TimeUnits, 2.0);
 
-   for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
-     
-     if (GridRank > 2) 
-       zpos = GravitatingMassFieldLeftEdge[2] + (Real(k)+0.5)*GravitatingMassFieldCellSize -
-	 ExternalGravityPosition[2];
- 
-     for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
-	
-      if (GridRank > 1) 
-	ypos = GravitatingMassFieldLeftEdge[1] + (Real(j)+0.5)*GravitatingMassFieldCellSize -
-	  ExternalGravityPosition[1];
-       
+  for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
+    if (GridRank > 2)
+      zpos = GravitatingMassFieldLeftEdge[2] + (Real(k) + 0.5) * GravitatingMassFieldCellSize -
+             ExternalGravityPosition[2];
+
+    for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
+      if (GridRank > 1)
+        ypos = GravitatingMassFieldLeftEdge[1] + (Real(j) + 0.5) * GravitatingMassFieldCellSize -
+               ExternalGravityPosition[1];
+
       for (i = 0; i < GravitatingMassFieldDimension[0]; i++) {
+        xpos = GravitatingMassFieldLeftEdge[0] + (Real(i) + 0.5) * GravitatingMassFieldCellSize -
+               ExternalGravityPosition[0];
 
-	xpos = GravitatingMassFieldLeftEdge[0] + (Real(i)+0.5)*GravitatingMassFieldCellSize -
-	  ExternalGravityPosition[0];
-	
-	if (ExternalGravity == 10) {
-	  
-	  /* Potential taken from `Logarithmic Potentials' in Binney+Tremaine, p46, chap2 
+        if (ExternalGravity == 10) {
+          /* Potential taken from `Logarithmic Potentials' in Binney+Tremaine, p46, chap2 
 	     ExternalGravityConstant is the circular velocity in code units
 	     ExternalGravityRadius is radius of inner region where velocity drops to zero, in code units */
 
-	  Real q = 0.7; // controls shape of potential, see B+T
-	 	  
-	  /* 0.5 kpc for Tasker&Tan disk model */
-	  rcore = ExternalGravityRadius*LengthUnits; // [cm]
+          Real q = 0.7;  // controls shape of potential, see B+T
 
-	  /* 200 km/s for Tasker&Tan disk model */
-	  CircularVelocity = ExternalGravityConstant*VelocityUnits; // [CGS]
-	  
+          /* 0.5 kpc for Tasker&Tan disk model */
+          rcore = ExternalGravityRadius * LengthUnits;  // [cm]
 
-	  rsquared = double(xpos*LengthUnits)*double(xpos*LengthUnits) + 
-	             double(ypos*LengthUnits)*double(ypos*LengthUnits);
-	  
-	  zsquared = double(zpos*LengthUnits)*double(zpos*LengthUnits);
-	  
-	  ExternalPotential = 0.5*pow(CircularVelocity,2)*
-	    log(pow(rcore,2)*pow(rcore,-2)+rsquared*pow(rcore,-2)+zsquared*pow(rcore,-2)/pow(q,2));
+          /* 200 km/s for Tasker&Tan disk model */
+          CircularVelocity = ExternalGravityConstant * VelocityUnits;  // [CGS]
 
-	}
+          rsquared = double(xpos * LengthUnits) * double(xpos * LengthUnits) +
+                     double(ypos * LengthUnits) * double(ypos * LengthUnits);
 
-	if (ExternalGravity == 20){
+          zsquared = double(zpos * LengthUnits) * double(zpos * LengthUnits);
 
-	  /* Point source potential. 
+          ExternalPotential = 0.5 * pow(CircularVelocity, 2) *
+                              log(pow(rcore, 2) * pow(rcore, -2) + rsquared * pow(rcore, -2) +
+                                  zsquared * pow(rcore, -2) / pow(q, 2));
+        }
+
+        if (ExternalGravity == 20) {
+          /* Point source potential. 
 	     Duplicate to acceleration version in Grid_ComputeAccelerationFieldExternal 
 	     but useful for testing  */
-	    
-	  rcore = enzo::max(0.1*CellWidth[0][0], ExternalGravityRadius)*LengthUnits;
-	  
-	  rsquared = (xpos*xpos + ypos*ypos + zpos*zpos)*LengthUnits*LengthUnits;
-	  double GM = ExternalGravityConstant*LengthUnits*pow(VelocityUnits,2);
-	  ExternalPotential = -1.0*GM/enzo::max(rcore, sqrt(rsquared));
 
-	}
+          rcore = enzo::max(0.1 * CellWidth[0][0], ExternalGravityRadius) * LengthUnits;
 
-	potential[GINDEX(i,j,k)] = Real(ExternalPotential/PotentialUnits); 
+          rsquared = (xpos * xpos + ypos * ypos + zpos * zpos) * LengthUnits * LengthUnits;
+          double GM = ExternalGravityConstant * LengthUnits * pow(VelocityUnits, 2);
+          ExternalPotential = -1.0 * GM / enzo::max(rcore, sqrt(rsquared));
+        }
 
+        potential[GINDEX(i, j, k)] = Real(ExternalPotential / PotentialUnits);
       }
     }
-  } // end: loop over grid
+  }  // end: loop over grid
 
   return SUCCESS;
-
 }

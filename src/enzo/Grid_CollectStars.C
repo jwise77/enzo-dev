@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 
 #include "ErrorExceptions.h"
@@ -23,15 +23,12 @@
 #include "Star.h"
 #include "Hierarchy.h"
 
-void DeleteStarList(Star * &Node);
-Star* StarBufferToList(StarBuffer buffer);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
- 
-Eint grid::CollectStars(Eint GridNum, Eint* &NumberToMove, 
-		       Eint &StartIndex, Eint &EndIndex, 
-		       star_data* &List, Eint CopyDirection)
-{
- 
+void DeleteStarList(Star *&Node);
+Star *StarBufferToList(StarBuffer buffer);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
+
+Eint grid::CollectStars(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex, Eint &EndIndex,
+                        star_data *&List, Eint CopyDirection) {
   /* Declarations. */
 
   Eint i, n1;
@@ -41,7 +38,6 @@ Eint grid::CollectStars(Eint GridNum, Eint* &NumberToMove,
   /* Copy star out of grid. */
 
   if (CopyDirection == COPY_OUT) {
-
     /* If there are no stars to move, we're done. */
 
     if (NumberOfStars == 0)
@@ -57,36 +53,36 @@ Eint grid::CollectStars(Eint GridNum, Eint* &NumberToMove,
     // NumberOfStars is still the number of local stars, not the
     // actual total!
     NumberToMove[ProcessorNumber] += NumberOfStars;
- 
+
     /* Move and delete stars */
 
     if (Stars == NULL)
-      ENZO_FAIL("Star pointer cannot be NULL here.  NumberOfStars "
-		"and star pointer are mismatched.");
+      ENZO_FAIL(
+          "Star pointer cannot be NULL here.  NumberOfStars "
+          "and star pointer are mismatched.");
 
     for (i = 0, n1 = StartIndex, MoveStar = Stars; i < NumberOfStars;
          i++, n1++, MoveStar = MoveStar->NextStar) {
       MoveStar->StarToBuffer(&List[n1].data);
       List[n1].grid = GridNum;
       List[n1].proc = ProcessorNumber;
-    } // ENDFOR stars
+    }  // ENDFOR stars
 
     StartIndex = n1;
     DeleteStarList(Stars);
     NumberOfStars = 0;
 
-  } // end: if (COPY_OUT)
- 
+  }  // end: if (COPY_OUT)
+
   /* ----------------------------------------------------------------- */
   /* Copy stars back into grid. */
- 
-  else {
 
+  else {
     if (MyProcessorNumber != ProcessorNumber)
       return SUCCESS;
 
     /* Count up total number. */
- 
+
     Eint TotalNumberOfStars;
     Eint NumberOfNewStars = EndIndex - StartIndex;
 
@@ -94,17 +90,17 @@ Eint grid::CollectStars(Eint GridNum, Eint* &NumberToMove,
 
     if (NumberOfNewStars > 0)
       for (i = StartIndex; i < EndIndex; i++) {
-	MoveStar = StarBufferToList(List[i].data);
-	MoveStar->CurrentGrid = this;
-	MoveStar->GridID = this->ID;
-	InsertStarAfter(this->Stars, MoveStar);
+        MoveStar = StarBufferToList(List[i].data);
+        MoveStar->CurrentGrid = this;
+        MoveStar->GridID = this->ID;
+        InsertStarAfter(this->Stars, MoveStar);
       }
- 
+
     /* Set new number of stars in this grid. */
- 
+
     NumberOfStars = TotalNumberOfStars;
- 
-  } // end: if (COPY_IN)
- 
+
+  }  // end: if (COPY_IN)
+
   return SUCCESS;
 }

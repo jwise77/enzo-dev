@@ -21,40 +21,21 @@
 #include "CUDAUtil.h"
 #include "SaveSubgridFluxCUDA.h"
 #include "cuPPM.h"
-#include "cuPPM.cuh" 
+#include "cuPPM.cuh"
 
 //
 // Initializes various parameters the cuPPM solver needs
 //
-extern "C" 
-void cuPPMInitParameter(cuPPMParameter *Para,
-                        Eint DensNum, Eint TENum,
-                        Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Eint GENum,
-                        Eint MaxNumberOfBaryonFields,
-                        std::int64_t GridGlobalStart[],
-                        Eint GridStartIndex[],
-                        Eint GridEndIndex[],
-                        Eint GridDimension[], 
-                        Real dxx, Real dxy, Real dxz,
-                        Real Gamma,
-                        Eint PPMDiffusionParameter,
-                        Eint PPMFlatteningParameter,
-                        Eint PPMSteepeningParameter,
-                        Eint ConservativeReconstruction,
-                        Eint PositiveReconstruction,
-                        Eint GravityOn,
-                        Eint DualEnergyFormalism,
-                        Real DualEnergyFormalismEta1,
-                        Real DualEnergyFormalismEta2,
-                        Eint PressureFree,
-                        Real MinimumPressure,
-                        Eint RiemannSolver,
-                        Eint RiemannSolverFallback,
-                        Eint NumberOfColours, Eint *colnum)
-{
-  if (GridDimension[0] <= 1 || 
-      GridDimension[1] <= 1 ||
-      GridDimension[2] <= 1) {
+extern "C" void cuPPMInitParameter(
+    cuPPMParameter *Para, Eint DensNum, Eint TENum, Eint Vel1Num, Eint Vel2Num, Eint Vel3Num,
+    Eint GENum, Eint MaxNumberOfBaryonFields, std::int64_t GridGlobalStart[], Eint GridStartIndex[],
+    Eint GridEndIndex[], Eint GridDimension[], Real dxx, Real dxy, Real dxz, Real Gamma,
+    Eint PPMDiffusionParameter, Eint PPMFlatteningParameter, Eint PPMSteepeningParameter,
+    Eint ConservativeReconstruction, Eint PositiveReconstruction, Eint GravityOn,
+    Eint DualEnergyFormalism, Real DualEnergyFormalismEta1, Real DualEnergyFormalismEta2,
+    Eint PressureFree, Real MinimumPressure, Eint RiemannSolver, Eint RiemannSolverFallback,
+    Eint NumberOfColours, Eint *colnum) {
+  if (GridDimension[0] <= 1 || GridDimension[1] <= 1 || GridDimension[2] <= 1) {
     printf("GPU PPM solver works only for 3D.\n");
     exit(1);
   }
@@ -106,81 +87,79 @@ void cuPPMInitParameter(cuPPMParameter *Para,
 }
 //
 // Allocate arrays on GPU given the parameters
-//                              
-extern "C"
-void cuPPMInitData(cuPPMData *Data, cuPPMParameter &Para)
-{
+//
+extern "C" void cuPPMInitData(cuPPMData *Data, cuPPMParameter &Para) {
   size_t size = 1;
   for (Eint i = 0; i < 3; i++) {
     size *= Para.GridDimension[i];
   }
-  const size_t sizebytes = size*sizeof(Real);
+  const size_t sizebytes = size * sizeof(Real);
   // input variables
-  cumalloc((void**)&Data->d, sizebytes);
-  cumalloc((void**)&Data->e, sizebytes);
-  cumalloc((void**)&Data->p, sizebytes);
-  cumalloc((void**)&Data->u, sizebytes);
-  cumalloc((void**)&Data->v, sizebytes);
-  cumalloc((void**)&Data->w, sizebytes);
-  if (Para.GravityOn) 
+  cumalloc((void **)&Data->d, sizebytes);
+  cumalloc((void **)&Data->e, sizebytes);
+  cumalloc((void **)&Data->p, sizebytes);
+  cumalloc((void **)&Data->u, sizebytes);
+  cumalloc((void **)&Data->v, sizebytes);
+  cumalloc((void **)&Data->w, sizebytes);
+  if (Para.GravityOn)
     for (Eint i = 0; i < 3; i++)
-      cumalloc((void**)&Data->gr[i], sizebytes);
-  if (Para.DualEnergyFormalism) 
-    cumalloc((void**)&Data->ge, sizebytes);
-  if (Para.NumberOfColours > 0) 
-    cumalloc((void**)&Data->col, Para.NumberOfColours*sizebytes);
+      cumalloc((void **)&Data->gr[i], sizebytes);
+  if (Para.DualEnergyFormalism)
+    cumalloc((void **)&Data->ge, sizebytes);
+  if (Para.NumberOfColours > 0)
+    cumalloc((void **)&Data->col, Para.NumberOfColours * sizebytes);
   // transposed storage
-  cumalloc((void**)&Data->dslice, sizebytes);
-  cumalloc((void**)&Data->eslice, sizebytes);
-  cumalloc((void**)&Data->pslice, sizebytes);
-  cumalloc((void**)&Data->uslice, sizebytes);
-  cumalloc((void**)&Data->vslice, sizebytes);
-  cumalloc((void**)&Data->wslice, sizebytes);
-  if (Para.GravityOn) 
-    cumalloc((void**)&Data->grslice, sizebytes);
-  if (Para.DualEnergyFormalism) 
-    cumalloc((void**)&Data->geslice, sizebytes);
-  if (Para.NumberOfColours > 0) 
-    cumalloc((void**)&Data->colslice, Para.NumberOfColours*sizebytes);
+  cumalloc((void **)&Data->dslice, sizebytes);
+  cumalloc((void **)&Data->eslice, sizebytes);
+  cumalloc((void **)&Data->pslice, sizebytes);
+  cumalloc((void **)&Data->uslice, sizebytes);
+  cumalloc((void **)&Data->vslice, sizebytes);
+  cumalloc((void **)&Data->wslice, sizebytes);
+  if (Para.GravityOn)
+    cumalloc((void **)&Data->grslice, sizebytes);
+  if (Para.DualEnergyFormalism)
+    cumalloc((void **)&Data->geslice, sizebytes);
+  if (Para.NumberOfColours > 0)
+    cumalloc((void **)&Data->colslice, Para.NumberOfColours * sizebytes);
   // fluxes
-  cumalloc((void**)&Data->df, sizebytes);
-  cumalloc((void**)&Data->ef, sizebytes);
-  cumalloc((void**)&Data->uf, sizebytes);
-  cumalloc((void**)&Data->vf, sizebytes);
-  cumalloc((void**)&Data->wf, sizebytes);
-  if (Para.DualEnergyFormalism) 
-    cumalloc((void**)&Data->gef, sizebytes);
-  if (Para.NumberOfColours > 0) 
-    cumalloc((void**)&Data->colf, Para.NumberOfColours*sizebytes);
+  cumalloc((void **)&Data->df, sizebytes);
+  cumalloc((void **)&Data->ef, sizebytes);
+  cumalloc((void **)&Data->uf, sizebytes);
+  cumalloc((void **)&Data->vf, sizebytes);
+  cumalloc((void **)&Data->wf, sizebytes);
+  if (Para.DualEnergyFormalism)
+    cumalloc((void **)&Data->gef, sizebytes);
+  if (Para.NumberOfColours > 0)
+    cumalloc((void **)&Data->colf, Para.NumberOfColours * sizebytes);
   // temporaries
-  cumalloc((void**)&Data->dls, sizebytes);
-  cumalloc((void**)&Data->drs, sizebytes);
-  cumalloc((void**)&Data->pls, sizebytes);
-  cumalloc((void**)&Data->prs, sizebytes);
-  cumalloc((void**)&Data->gels, sizebytes);
-  cumalloc((void**)&Data->gers, sizebytes);
-  cumalloc((void**)&Data->uls, sizebytes);
-  cumalloc((void**)&Data->urs, sizebytes);
-  cumalloc((void**)&Data->vls, sizebytes);
-  cumalloc((void**)&Data->vrs, sizebytes);
-  cumalloc((void**)&Data->wls, sizebytes);
-  cumalloc((void**)&Data->wrs, sizebytes);
-  cumalloc((void**)&Data->pbar, sizebytes);
-  cumalloc((void**)&Data->ubar, sizebytes);
+  cumalloc((void **)&Data->dls, sizebytes);
+  cumalloc((void **)&Data->drs, sizebytes);
+  cumalloc((void **)&Data->pls, sizebytes);
+  cumalloc((void **)&Data->prs, sizebytes);
+  cumalloc((void **)&Data->gels, sizebytes);
+  cumalloc((void **)&Data->gers, sizebytes);
+  cumalloc((void **)&Data->uls, sizebytes);
+  cumalloc((void **)&Data->urs, sizebytes);
+  cumalloc((void **)&Data->vls, sizebytes);
+  cumalloc((void **)&Data->vrs, sizebytes);
+  cumalloc((void **)&Data->wls, sizebytes);
+  cumalloc((void **)&Data->wrs, sizebytes);
+  cumalloc((void **)&Data->pbar, sizebytes);
+  cumalloc((void **)&Data->ubar, sizebytes);
   if (Para.DualEnergyFormalism) {
-    cumalloc((void**)&Data->ges, sizebytes);
-    cumalloc((void**)&Data->gesf, sizebytes);
+    cumalloc((void **)&Data->ges, sizebytes);
+    cumalloc((void **)&Data->gesf, sizebytes);
   }
   if (Para.NumberOfColours > 0) {
-    cumalloc((void**)&Data->colls, Para.NumberOfColours*sizebytes);
-    cumalloc((void**)&Data->colrs, Para.NumberOfColours*sizebytes);
-  } 
-  if (Para.PPMDiffusionParameter) 
-    cumalloc((void**)&Data->diffcoef, sizebytes);
-  if (Para.PPMFlatteningParameter) 
-    cumalloc((void**)&Data->flatten, sizebytes);
+    cumalloc((void **)&Data->colls, Para.NumberOfColours * sizebytes);
+    cumalloc((void **)&Data->colrs, Para.NumberOfColours * sizebytes);
+  }
+  if (Para.PPMDiffusionParameter)
+    cumalloc((void **)&Data->diffcoef, sizebytes);
+  if (Para.PPMFlatteningParameter)
+    cumalloc((void **)&Data->flatten, sizebytes);
   if (Para.RiemannSolverFallback) {
-    cumalloc((void**)&Data->fallback, sizeof(Eint));
+    cumalloc((void **)&Data->fallback, sizeof(Eint));
     cudaMemset(Data->fallback, 0, sizeof(Eint));
   }
 }
@@ -188,9 +167,7 @@ void cuPPMInitData(cuPPMData *Data, cuPPMParameter &Para)
 //
 // Free space on GPU
 //
-extern "C"
-void cuPPMDestroy(cuPPMData &Data, cuPPMParameter &Para)
-{
+extern "C" void cuPPMDestroy(cuPPMData &Data, cuPPMParameter &Para) {
   // input variables
   cufree(Data.d);
   cufree(Data.e);
@@ -198,7 +175,7 @@ void cuPPMDestroy(cuPPMData &Data, cuPPMParameter &Para)
   cufree(Data.u);
   cufree(Data.v);
   cufree(Data.w);
-  if (Para.GravityOn) 
+  if (Para.GravityOn)
     for (Eint i = 0; i < 3; i++)
       cufree(Data.gr[i]);
   if (Para.DualEnergyFormalism)
@@ -224,7 +201,7 @@ void cuPPMDestroy(cuPPMData &Data, cuPPMParameter &Para)
   cufree(Data.uf);
   cufree(Data.vf);
   cufree(Data.wf);
-  if (Para.DualEnergyFormalism) 
+  if (Para.DualEnergyFormalism)
     cufree(Data.gef);
   if (Para.NumberOfColours > 0)
     cufree(Data.colf);
@@ -258,19 +235,15 @@ void cuPPMDestroy(cuPPMData &Data, cuPPMParameter &Para)
   if (Para.RiemannSolverFallback)
     cufree(Data.fallback);
 }
-    
+
 //
 // Transfer all BaryonFields from CPU to GPU
-//            
-extern "C"
-void cuPPMSetBaryon(cuPPMData &Data, cuPPMParameter &Para,
-                    Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS],
-                    Real *Pressure,
-                    Real *AccelerationField[MAX_DIMENSION])
-{
-  const size_t size = 
-    Para.GridDimension[0]*Para.GridDimension[1]*Para.GridDimension[2];
-  const size_t sizebytes = size*sizeof(Real);
+//
+extern "C" void cuPPMSetBaryon(cuPPMData &Data, cuPPMParameter &Para,
+                               Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS], Real *Pressure,
+                               Real *AccelerationField[MAX_DIMENSION]) {
+  const size_t size = Para.GridDimension[0] * Para.GridDimension[1] * Para.GridDimension[2];
+  const size_t sizebytes = size * sizeof(Real);
   cudaMemcpy(Data.d, BaryonField[Para.DensNum], sizebytes, cudaMemcpyHostToDevice);
   cudaMemcpy(Data.e, BaryonField[Para.TENum], sizebytes, cudaMemcpyHostToDevice);
   cudaMemcpy(Data.p, Pressure, sizebytes, cudaMemcpyHostToDevice);
@@ -278,28 +251,24 @@ void cuPPMSetBaryon(cuPPMData &Data, cuPPMParameter &Para,
   cudaMemcpy(Data.v, BaryonField[Para.Vel2Num], sizebytes, cudaMemcpyHostToDevice);
   cudaMemcpy(Data.w, BaryonField[Para.Vel3Num], sizebytes, cudaMemcpyHostToDevice);
   if (Para.GravityOn) {
-    for (Eint i = 0; i < 3; i++) 
-      cudaMemcpy(Data.gr[i], AccelerationField[i], sizebytes, 
-                 cudaMemcpyHostToDevice);
+    for (Eint i = 0; i < 3; i++)
+      cudaMemcpy(Data.gr[i], AccelerationField[i], sizebytes, cudaMemcpyHostToDevice);
   }
   if (Para.DualEnergyFormalism)
     cudaMemcpy(Data.ge, BaryonField[Para.GENum], sizebytes, cudaMemcpyHostToDevice);
   if (Para.NumberOfColours > 0) {
     for (Eint c = 0; c < Para.NumberOfColours; c++)
-      cudaMemcpy(Data.col+c*size, BaryonField[Para.colnum[c]], sizebytes,
+      cudaMemcpy(Data.col + c * size, BaryonField[Para.colnum[c]], sizebytes,
                  cudaMemcpyHostToDevice);
   }
 }
 //
 // Transfer all BaryonFields from GPU to CPU
 //
-extern "C"
-void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
-                    Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS])
-{
-  const size_t size = 
-    Para.GridDimension[0]*Para.GridDimension[1]*Para.GridDimension[2];
-  const size_t sizebytes = size*sizeof(Real);
+extern "C" void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
+                               Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS]) {
+  const size_t size = Para.GridDimension[0] * Para.GridDimension[1] * Para.GridDimension[2];
+  const size_t sizebytes = size * sizeof(Real);
   cudaMemcpy(BaryonField[Para.DensNum], Data.d, sizebytes, cudaMemcpyDeviceToHost);
   cudaMemcpy(BaryonField[Para.TENum], Data.e, sizebytes, cudaMemcpyDeviceToHost);
   cudaMemcpy(BaryonField[Para.Vel1Num], Data.u, sizebytes, cudaMemcpyDeviceToHost);
@@ -309,7 +278,7 @@ void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
     cudaMemcpy(BaryonField[Para.GENum], Data.ge, sizebytes, cudaMemcpyDeviceToHost);
   if (Para.NumberOfColours > 0) {
     for (Eint i = 0; i < Para.NumberOfColours; i++)
-      cudaMemcpy(BaryonField[Para.colnum[i]], Data.col+i*size, size*sizeof(Real),
+      cudaMemcpy(BaryonField[Para.colnum[i]], Data.col + i * size, size * sizeof(Real),
                  cudaMemcpyDeviceToHost);
   }
 }
@@ -317,9 +286,7 @@ void cuPPMGetBaryon(cuPPMData &Data, cuPPMParameter &Para,
 //
 // PPM sweep on GPU
 //
-extern "C"
-void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, Eint dir)
-{
+extern "C" void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, Eint dir) {
   //
   // Prepare parameter for calling 1D PPM solver
   //
@@ -377,7 +344,7 @@ void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, Eint dir)
       Transpose<1>(Data1.geslice, Data.ge, dimx, dimy, dimz);
     if (Para.NumberOfColours > 0)
       for (Eint c = 0; c < Para.NumberOfColours; c++)
-        Transpose<1>(Data1.colslice+c*size, Data.col+c*size, dimx, dimy, dimz);
+        Transpose<1>(Data1.colslice + c * size, Data.col + c * size, dimx, dimy, dimz);
   } else if (dir == 2) {
     Transpose<2>(Data1.dslice, Data.d, dimx, dimy, dimz);
     Transpose<2>(Data1.eslice, Data.e, dimx, dimy, dimz);
@@ -391,8 +358,8 @@ void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, Eint dir)
       Transpose<2>(Data1.geslice, Data.ge, dimx, dimy, dimz);
     if (Para.NumberOfColours > 0)
       for (Eint c = 0; c < Para.NumberOfColours; c++)
-        Transpose<2>(Data1.colslice+c*size, Data.col+c*size, dimx, dimy, dimz);
-  } 
+        Transpose<2>(Data1.colslice + c * size, Data.col + c * size, dimx, dimy, dimz);
+  }
   //
   // Call PPM solver on CUDA
   //
@@ -410,7 +377,7 @@ void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, Eint dir)
       Transpose<2>(Data.ge, Data.geslice, idim, jdim, kdim);
     if (Para.NumberOfColours > 0)
       for (Eint c = 0; c < Para.NumberOfColours; c++)
-        Transpose<2>(Data.col+c*size, Data.colslice+c*size, idim, jdim, kdim);
+        Transpose<2>(Data.col + c * size, Data.colslice + c * size, idim, jdim, kdim);
   } else if (dir == 2) {
     Transpose<1>(Data.d, Data1.dslice, idim, jdim, kdim);
     Transpose<1>(Data.e, Data1.eslice, idim, jdim, kdim);
@@ -421,35 +388,35 @@ void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, Eint dir)
       Transpose<1>(Data.ge, Data.geslice, idim, jdim, kdim);
     if (Para.NumberOfColours > 0)
       for (Eint c = 0; c < Para.NumberOfColours; c++)
-        Transpose<1>(Data.col+c*size, Data.colslice+c*size, idim, jdim, kdim);
-  }  
+        Transpose<1>(Data.col + c * size, Data.colslice + c * size, idim, jdim, kdim);
+  }
 }
 
 //
 // Save subgrid flux on GPU and transfer the results back to CPU
 //
-extern "C"
-void cuPPMSaveSubgridFluxes(
-  fluxes *SubgridFluxes[], Eint NumberOfSubgrids, std::int64_t GridGlobalStart[],
-  cuPPMData &Data, cuPPMParameter &Para, Eint dir)
-{
+extern "C" void cuPPMSaveSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
+                                       std::int64_t GridGlobalStart[], cuPPMData &Data,
+                                       cuPPMParameter &Para, Eint dir) {
   Eint dim, idim, jdim;
-  if (dir == 0) dim = 0, idim = 1, jdim = 2;
-  else if (dir == 1) dim = 1, idim = 0, jdim = 2;
-  else if (dir == 2) dim = 2, idim = 0, jdim = 1;
-  const Eint size = 
-    Para.GridDimension[0]*Para.GridDimension[1]*Para.GridDimension[2];
-  Eint *FluxId = (Eint*)malloc(Para.MaxNumberOfBaryonFields*sizeof(Eint));
-  Real **Flux3D = (Real**)malloc(Para.MaxNumberOfBaryonFields*sizeof(Real*));
+  if (dir == 0)
+    dim = 0, idim = 1, jdim = 2;
+  else if (dir == 1)
+    dim = 1, idim = 0, jdim = 2;
+  else if (dir == 2)
+    dim = 2, idim = 0, jdim = 1;
+  const Eint size = Para.GridDimension[0] * Para.GridDimension[1] * Para.GridDimension[2];
+  Eint *FluxId = (Eint *)malloc(Para.MaxNumberOfBaryonFields * sizeof(Eint));
+  Real **Flux3D = (Real **)malloc(Para.MaxNumberOfBaryonFields * sizeof(Real *));
   Eint FluxCount = 5;
   FluxId[0] = Para.DensNum, FluxId[1] = Para.TENum;
   FluxId[2] = Para.Vel1Num, FluxId[3] = Para.Vel2Num, FluxId[4] = Para.Vel3Num;
   Flux3D[0] = Data.df, Flux3D[1] = Data.ef;
   if (dir == 0)
     Flux3D[2] = Data.uf, Flux3D[3] = Data.vf, Flux3D[4] = Data.wf;
-  else if (dir == 1) 
+  else if (dir == 1)
     Flux3D[2] = Data.wf, Flux3D[3] = Data.uf, Flux3D[4] = Data.vf;
-  else if (dir == 2) 
+  else if (dir == 2)
     Flux3D[2] = Data.vf, Flux3D[3] = Data.wf, Flux3D[4] = Data.uf;
   if (Para.DualEnergyFormalism) {
     FluxId[5] = Para.GENum;
@@ -457,45 +424,35 @@ void cuPPMSaveSubgridFluxes(
     FluxCount++;
   }
   for (Eint c = 0; c < Para.NumberOfColours; c++) {
-    FluxId[6+c] = Para.colnum[c];
-    Flux3D[6+c] = Data.colf + c*size;
+    FluxId[6 + c] = Para.colnum[c];
+    Flux3D[6 + c] = Data.colf + c * size;
     FluxCount++;
   }
   for (Eint n = 0; n < NumberOfSubgrids; n++) {
-    const Eint fistart = SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][idim] -
-      GridGlobalStart[idim];
-    const Eint fiend   = SubgridFluxes[n]->RightFluxEndGlobalIndex[dim][idim] -
-      GridGlobalStart[idim];
-    const Eint fjstart = SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][jdim] - 
-      GridGlobalStart[jdim];
-    const Eint fjend   = SubgridFluxes[n]->RightFluxEndGlobalIndex[dim][jdim] -
-      GridGlobalStart[jdim];
-    const Eint lface = SubgridFluxes[n]->LeftFluxStartGlobalIndex[dim][dim] - 
-      GridGlobalStart[dim];
-    const Eint rface = SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][dim] -
-      GridGlobalStart[dim] + 1;
+    const Eint fistart =
+        SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][idim] - GridGlobalStart[idim];
+    const Eint fiend = SubgridFluxes[n]->RightFluxEndGlobalIndex[dim][idim] - GridGlobalStart[idim];
+    const Eint fjstart =
+        SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][jdim] - GridGlobalStart[jdim];
+    const Eint fjend = SubgridFluxes[n]->RightFluxEndGlobalIndex[dim][jdim] - GridGlobalStart[jdim];
+    const Eint lface = SubgridFluxes[n]->LeftFluxStartGlobalIndex[dim][dim] - GridGlobalStart[dim];
+    const Eint rface =
+        SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][dim] - GridGlobalStart[dim] + 1;
     Eint nfi = fiend - fistart + 1;
     Eint nfj = fjend - fjstart + 1;
-    Eint nf = nfi*nfj;
+    Eint nf = nfi * nfj;
     Real *LeftFlux, *RightFlux;
-    cumalloc((void**)&LeftFlux, nf*sizeof(Real));
-    cumalloc((void**)&RightFlux, nf*sizeof(Real));
+    cumalloc((void **)&LeftFlux, nf * sizeof(Real));
+    cumalloc((void **)&RightFlux, nf * sizeof(Real));
 
     for (Eint i = 0; i < FluxCount; i++)
       SaveSubgridFluxCUDA(SubgridFluxes[n]->LeftFluxes[FluxId[i]][dim],
-                          SubgridFluxes[n]->RightFluxes[FluxId[i]][dim],
-                          Flux3D[i], LeftFlux, RightFlux,
-                          Para.GridDimension[0], 
-                          Para.GridDimension[1], 
-                          Para.GridDimension[2],
-                          fistart, fiend, fjstart, fjend, lface, rface, dir);
+                          SubgridFluxes[n]->RightFluxes[FluxId[i]][dim], Flux3D[i], LeftFlux,
+                          RightFlux, Para.GridDimension[0], Para.GridDimension[1],
+                          Para.GridDimension[2], fistart, fiend, fjstart, fjend, lface, rface, dir);
     cufree(LeftFlux);
     cufree(RightFlux);
   }
   free(FluxId);
   free(Flux3D);
 }
-
-
-
-

@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #include <stdlib.h>
@@ -30,7 +30,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "communication.h"
- 
+
 /* function prototypes */
 void my_exit(Eint exit_status);
 
@@ -38,12 +38,9 @@ void my_exit(Eint exit_status);
 void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...);
 #endif
 
-
-Eint CommunicationInitialize(int *argc, char **argv[])
-{
- 
+Eint CommunicationInitialize(int *argc, char **argv[]) {
 #ifdef USE_MPI
- 
+
   /* Initialize MPI and get info. */
 
   int mpi_rank;
@@ -58,57 +55,52 @@ Eint CommunicationInitialize(int *argc, char **argv[])
 
   MyProcessorNumber = mpi_rank;
   NumberOfProcessors = mpi_size;
- 
+
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("MPI_Init: NumberOfProcessors = {}\n", NumberOfProcessors);
- 
+
 #else /* USE_MPI */
- 
-  MyProcessorNumber  = 0;
+
+  MyProcessorNumber = 0;
   NumberOfProcessors = 1;
- 
+
 #endif /* USE_MPI */
- 
+
   CommunicationTime = 0;
- 
+
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
- 
+
   return SUCCESS;
 }
- 
+
 #ifdef USE_MPI
-void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...)
-{
+void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...) {
   char error_string[1024];
   int length, error_class;
   if (*err != MPI_ERR_OTHER) {
-      MPI_Error_class(*err, &error_class);
-      MPI_Error_string(error_class, error_string, &length);
-      enzo::print(stderr, "P{}: {}\n", MyProcessorNumber, error_string);
-      MPI_Error_string(*err, error_string, &length);
-      enzo::print(stderr, "P{}: {}\n", MyProcessorNumber, error_string);
-      ENZO_FAIL("MPI communication error.");
-  } // ENDIF MPI_ERROR
+    MPI_Error_class(*err, &error_class);
+    MPI_Error_string(error_class, error_string, &length);
+    enzo::print(stderr, "P{}: {}\n", MyProcessorNumber, error_string);
+    MPI_Error_string(*err, error_string, &length);
+    enzo::print(stderr, "P{}: {}\n", MyProcessorNumber, error_string);
+    ENZO_FAIL("MPI communication error.");
+  }  // ENDIF MPI_ERROR
   return;
 }
 #endif /* USE_MPI */
- 
-Eint CommunicationFinalize()
-{
- 
+
+Eint CommunicationFinalize() {
 #ifdef USE_MPI
   MPI_Errhandler_free(&CommunicationErrorHandler);
   MPI_Finalize();
 #endif /* USE_MPI */
- 
+
   return SUCCESS;
 }
 
-void CommunicationAbort(Eint status)
-{
-
+void CommunicationAbort(Eint status) {
 #ifdef USE_MPI
-  MPI_Abort(MPI_COMM_WORLD,status);
+  MPI_Abort(MPI_COMM_WORLD, status);
 #else
   //  my_exit(status);
 #endif

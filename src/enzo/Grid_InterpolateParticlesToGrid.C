@@ -13,12 +13,12 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -38,19 +38,16 @@
 #include "FOF_proto.h"
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 #ifdef USE_MPI
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
-			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
+                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
-Eint grid::InterpolateParticlesToGrid(FOFData *D)
-{
-
+Eint grid::InterpolateParticlesToGrid(FOFData *D) {
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
       CommunicationDirection == COMMUNICATION_RECEIVE)
     if (NumberOfProcessors == 1 || MyProcessorNumber != ProcessorNumber)
@@ -79,26 +76,31 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D)
     min_slab = 0;
     max_slab = 0;
   } else {
-    min_slab = (Eint) (NumberOfProcessors * (GridLeftEdge[0] - DomainLeftEdge[0]) /
-		      (DomainRightEdge[0] - DomainLeftEdge[0]));
-    max_slab = (Eint) (NumberOfProcessors * (GridRightEdge[0] - DomainLeftEdge[0]) /
-		      (DomainRightEdge[0] - DomainLeftEdge[0]));
+    min_slab = (Eint)(NumberOfProcessors * (GridLeftEdge[0] - DomainLeftEdge[0]) /
+                      (DomainRightEdge[0] - DomainLeftEdge[0]));
+    max_slab = (Eint)(NumberOfProcessors * (GridRightEdge[0] - DomainLeftEdge[0]) /
+                      (DomainRightEdge[0] - DomainLeftEdge[0]));
     min_slab = enzo::max(min_slab, 0);
-    max_slab = enzo::min(max_slab, NumberOfProcessors-1);
+    max_slab = enzo::min(max_slab, NumberOfProcessors - 1);
   }
 
   /* Post receive mode :: allocate memory and post receives */
 
   switch (OutputSmoothedDarkMatter) {
-  case 1: NumberOfFields = 1; break;  // density
-  case 2: NumberOfFields = 5; break;  // + rms velocity + 3-velocity
-  default: 
-    enzo::print(stdout, "Unrecognized value for OutputSmoothedDarkMatter = {}\n", OutputSmoothedDarkMatter);
-    enzo::print(stdout, "Setting to 1.  Outputting smoothed density only.\n");
-    OutputSmoothedDarkMatter = 1;
-    NumberOfFields = 1;
-    break;
-  } // ENDSWITCH
+    case 1:
+      NumberOfFields = 1;
+      break;  // density
+    case 2:
+      NumberOfFields = 5;
+      break;  // + rms velocity + 3-velocity
+    default:
+      enzo::print(stdout, "Unrecognized value for OutputSmoothedDarkMatter = {}\n",
+                  OutputSmoothedDarkMatter);
+      enzo::print(stdout, "Setting to 1.  Outputting smoothed density only.\n");
+      OutputSmoothedDarkMatter = 1;
+      NumberOfFields = 1;
+      break;
+  }  // ENDSWITCH
 
   /* Assign field numbers */
 
@@ -117,42 +119,37 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D)
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-
     Count = size;
     for (proc = min_slab; proc <= max_slab; proc++)
       if (proc != MyProcessorNumber) {
-	
-	Source = proc;
-	for (field = 0; field < NumberOfFields; field++) {
+        Source = proc;
+        for (field = 0; field < NumberOfFields; field++) {
+          buffer = new Real[size];
+          Tag = MPI_SENDPARTFIELD_TAG + field;
+          MPI_Irecv(buffer, Count, DataType, Source, Tag, MPI_COMM_WORLD,
+                    CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
 
-	  buffer = new Real[size];
-	  Tag = MPI_SENDPARTFIELD_TAG+field;
-	  MPI_Irecv(buffer, Count, DataType, Source, Tag, MPI_COMM_WORLD,
-		    CommunicationReceiveMPI_Request+CommunicationReceiveIndex);
+          CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
+          CommunicationReceiveGridTwo[CommunicationReceiveIndex] = NULL;
+          CommunicationReceiveCallType[CommunicationReceiveIndex] = 17;
+          CommunicationReceiveBuffer[CommunicationReceiveIndex] = buffer;
+          CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = field;
+          CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
+              CommunicationReceiveCurrentDependsOn;
+          CommunicationReceiveIndex++;
 
-	  CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-	  CommunicationReceiveGridTwo[CommunicationReceiveIndex] = NULL;
-	  CommunicationReceiveCallType[CommunicationReceiveIndex] = 17;
-	  CommunicationReceiveBuffer[CommunicationReceiveIndex] = buffer;
-	  CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = field;
-	  CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-	    CommunicationReceiveCurrentDependsOn;
-	  CommunicationReceiveIndex++;
+        }  // ENDFOR field
 
-	} // ENDFOR field
-
-      } // ENDIF different processor
-  } // ENDIF post_receive
-#endif /* USE_MPI */    
+      }  // ENDIF different processor
+  }  // ENDIF post_receive
+#endif /* USE_MPI */
 
   /************************* SEND MODE *************************/
   // Interpolate from particles to grid here.  Then send if needed.
 
   if (CommunicationDirection == COMMUNICATION_SEND) {
-
     Real *r2list = NULL;
     Eint *ngblist = NULL;
-
 
     Eint slab, ind, ik, SlabStartIndex, SlabEndIndex, index;
     FLOAT SlabLeftEdge, SlabRightEdge;
@@ -161,37 +158,32 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D)
     double *wk = NULL;
 
     FLOAT a, dadt, CurrentRedshift = 0.0;
-    Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
-      DensityUnits, LengthConversion;
+    Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits, LengthConversion;
     Real UnitConversion[MAX_NUMBER_OF_BARYON_FIELDS];
-
 
     // Exit if not overlapping.  But we still need to allocate memory if
     // this is the host processor.
 
     if (MyProcessorNumber < min_slab || MyProcessorNumber > max_slab) {
       if (MyProcessorNumber == ProcessorNumber)
-	for (field = 0; field < NumberOfFields; field++) {
-	  InterpolatedField[field] = new Real[size];
-	  for (i = 0; i < size; i++)
-	    InterpolatedField[field][i] = 0.0;
-	}
+        for (field = 0; field < NumberOfFields; field++) {
+          InterpolatedField[field] = new Real[size];
+          for (i = 0; i < size; i++)
+            InterpolatedField[field][i] = 0.0;
+        }
       return SUCCESS;
     }
 
-
     // Get units
-    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	     &TimeUnits, &VelocityUnits, Time);
+    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
     if (ComovingCoordinates) {
       CosmologyComputeExpansionFactor(Time, &a, &dadt);
-      CurrentRedshift = (1 + InitialRedshift)/a - 1;
+      CurrentRedshift = (1 + InitialRedshift) / a - 1;
     }
-    
+
     // 1e10 Msun / (comoving kpc)^3 -> DensityUnits
     // 6.77e-22 = 1e10 Msun / kpc^3 in amu
-    UnitConversion[DensNum] = 6.76779e-22 * pow(1+CurrentRedshift, 3) /
-      DensityUnits;
+    UnitConversion[DensNum] = 6.76779e-22 * pow(1 + CurrentRedshift, 3) / DensityUnits;
 
     // proper km/s -> VelocityUnits
     for (field = VrmsNum; field <= Vel3Num; field++)
@@ -199,22 +191,20 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D)
 
     // Determine where the slab starts / ends in the grid.
     slab = MyProcessorNumber;
-    SlabLeftEdge = slab * (DomainRightEdge[0] - DomainLeftEdge[0]) /
-      NumberOfProcessors;
-    SlabRightEdge = (slab+1) * (DomainRightEdge[0] - DomainLeftEdge[0]) /
-      NumberOfProcessors;
-    
-    SlabStartIndex = (Eint) ((SlabLeftEdge - GridLeftEdge[0]) / CellWidth[0][0]);
+    SlabLeftEdge = slab * (DomainRightEdge[0] - DomainLeftEdge[0]) / NumberOfProcessors;
+    SlabRightEdge = (slab + 1) * (DomainRightEdge[0] - DomainLeftEdge[0]) / NumberOfProcessors;
+
+    SlabStartIndex = (Eint)((SlabLeftEdge - GridLeftEdge[0]) / CellWidth[0][0]);
     SlabStartIndex = enzo::max(SlabStartIndex, 0);
 
-    SlabEndIndex = (Eint) ((SlabRightEdge - GridLeftEdge[0]) / CellWidth[0][0]) - 1;
-    SlabEndIndex = enzo::min(SlabEndIndex, ActiveDim[0]-1);
+    SlabEndIndex = (Eint)((SlabRightEdge - GridLeftEdge[0]) / CellWidth[0][0]) - 1;
+    SlabEndIndex = enzo::min(SlabEndIndex, ActiveDim[0] - 1);
 
     // Allocate and zero memory
     for (field = 0; field < NumberOfFields; field++) {
       InterpolatedField[field] = new Real[size];
       for (i = 0; i < size; i++)
-	InterpolatedField[field][i] = 0.0;
+        InterpolatedField[field][i] = 0.0;
     }
 
     wk = new double[D->DesDensityNgb];
@@ -223,109 +213,98 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D)
     LengthConversion = (LengthUnits / kpc_cm) * (1.0 + CurrentRedshift);
 
     for (k = 0; k < ActiveDim[2]; k++) {
-      CellPos[2] = LengthConversion * 
-	(GridLeftEdge[2] + (k+0.5) * CellWidth[2][0]);
+      CellPos[2] = LengthConversion * (GridLeftEdge[2] + (k + 0.5) * CellWidth[2][0]);
       for (j = 0; j < ActiveDim[1]; j++) {
-	CellPos[1] = LengthConversion * 
-	  (GridLeftEdge[1] + (j+0.5) * CellWidth[1][0]);
-	index = SlabStartIndex + ActiveDim[0] * (j + ActiveDim[1]*k);
-	for (i = SlabStartIndex; i <= SlabEndIndex; i++, index++) {
+        CellPos[1] = LengthConversion * (GridLeftEdge[1] + (j + 0.5) * CellWidth[1][0]);
+        index = SlabStartIndex + ActiveDim[0] * (j + ActiveDim[1] * k);
+        for (i = SlabStartIndex; i <= SlabEndIndex; i++, index++) {
+          CellPos[0] = LengthConversion * (GridLeftEdge[0] + (i + 0.5) * CellWidth[0][0]);
+          h2 = ngb_treefind(D->P, CellPos, D->DesDensityNgb, 0, &ngblist, &r2list);
+          h = sqrt(h2);
+          hinv = 1.0 / h;
+          hinv3 = hinv * hinv * hinv;
+          weight = 0;
 
-	  CellPos[0] = LengthConversion * 
-	    (GridLeftEdge[0] + (i+0.5) * CellWidth[0][0]);
-	  h2 = ngb_treefind(D->P, CellPos, D->DesDensityNgb, 0, &ngblist, &r2list);
-	  h = sqrt(h2);
-	  hinv = 1.0 / h;
-	  hinv3 = hinv*hinv*hinv;
-	  weight = 0;
+          for (n = 0; n < D->DesDensityNgb; n++) {
+            r = sqrt(r2list[n]);
+            ind = ngblist[n];
+            if (r < h) {
+              u = r * hinv;
+              ik = (Eint)(u * KERNEL_TABLE);
+              wk[n] = D->P[ind].Mass * (D->Kernel[ik] + (D->Kernel[ik + 1] - D->Kernel[ik]) *
+                                                            (u - D->KernelRad[ik]) * KERNEL_TABLE);
+              weight += D->P[ind].Mass;
 
-	  for (n = 0; n < D->DesDensityNgb; n++) {
-	    r = sqrt(r2list[n]);
-	    ind = ngblist[n];
-	    if (r < h) {
-	      u = r*hinv;
-	      ik = (Eint) (u * KERNEL_TABLE);
-	      wk[n] = D->P[ind].Mass * 
-		( D->Kernel[ik] + (D->Kernel[ik+1] - D->Kernel[ik]) *
-		  (u - D->KernelRad[ik]) * KERNEL_TABLE);
-	      weight += D->P[ind].Mass;
+              // Density
+              InterpolatedField[DensNum][index] += wk[n];
 
-	      // Density
-	      InterpolatedField[DensNum][index] += wk[n];
+              // Particle velocities and velocity dispersions (later)
+              if (OutputSmoothedDarkMatter > 1)
+                for (dim = 0; dim < 3; dim++)
+                  InterpolatedField[Vel1Num + dim][index] += wk[n] * D->P[ind].Vel[dim];
+            }  // ENDIF r < h
+            else
+              wk[n] = 0.0;
 
-	      // Particle velocities and velocity dispersions (later)
-	      if (OutputSmoothedDarkMatter > 1)
-		for (dim = 0; dim < 3; dim++)
-		  InterpolatedField[Vel1Num+dim][index] += 
-		    wk[n] * D->P[ind].Vel[dim];
-	    } // ENDIF r < h
-	    else
-	      wk[n] = 0.0;
+          }  // ENDFOR n
 
-	  } // ENDFOR n
+          // After we've calculated the bulk velocity, we can compute
+          // the rms velocity.
+          if (OutputSmoothedDarkMatter > 1)
+            for (n = 0; n < D->DesDensityNgb; n++) {
+              ind = ngblist[n];
+              for (dim = 0; dim < 3; dim++) {
+                delv = InterpolatedField[Vel1Num + dim][index] - D->P[ind].Vel[dim];
+                InterpolatedField[VrmsNum][index] += wk[n] * delv * delv;
+              }  // ENDFOR dim
+            }  // ENDFOR n
 
-	  // After we've calculated the bulk velocity, we can compute
-	  // the rms velocity.
-	  if (OutputSmoothedDarkMatter > 1)
-	    for (n = 0; n < D->DesDensityNgb; n++) {
-	      ind = ngblist[n];
-	      for (dim = 0; dim < 3; dim++) {
-		delv = InterpolatedField[Vel1Num+dim][index] - D->P[ind].Vel[dim];
-		InterpolatedField[VrmsNum][index] += wk[n] * delv * delv;
-	      } // ENDFOR dim
-	    } // ENDFOR n
+          // Normalize and convert to enzo units
+          InterpolatedField[DensNum][index] *= hinv3;
 
-	  // Normalize and convert to enzo units
-	  InterpolatedField[DensNum][index] *= hinv3;
+          for (field = VrmsNum; field <= Vel3Num && field < NumberOfFields; field++)
+            InterpolatedField[field][index] /= weight;
 
-	  for (field = VrmsNum; field <= Vel3Num && field < NumberOfFields; field++)
-	    InterpolatedField[field][index] /= weight;
+          if (OutputSmoothedDarkMatter > 1)
+            InterpolatedField[VrmsNum][index] = sqrt(InterpolatedField[VrmsNum][index]);
 
-	  if (OutputSmoothedDarkMatter > 1)
-	    InterpolatedField[VrmsNum][index] =
-	      sqrt(InterpolatedField[VrmsNum][index]);
+          for (field = 0; field < NumberOfFields; field++)
+            InterpolatedField[field][index] *= UnitConversion[field];
 
-	  for (field = 0; field < NumberOfFields; field++)
-	    InterpolatedField[field][index] *= UnitConversion[field];
+        }  // ENDFOR i
+      }  // ENDFOR j
+    }  // ENDFOR k
 
-	} // ENDFOR i
-      } // ENDFOR j
-    } // ENDFOR k
-
-    delete [] wk;
+    delete[] wk;
 
 #ifdef USE_MPI
     if (MyProcessorNumber != ProcessorNumber) {
-
       for (field = 0; field < NumberOfFields; field++) {
-	Tag = MPI_SENDPARTFIELD_TAG + field;
-	CommunicationBufferedSend(InterpolatedField[field], size, DataType,
-				  ProcessorNumber, Tag, MPI_COMM_WORLD,
-				  size * sizeof(Real));
-	delete [] InterpolatedField[field];
-	InterpolatedField[field] = NULL;
-      } // ENDFOR field
-      
-    } // ENDIF different processors
+        Tag = MPI_SENDPARTFIELD_TAG + field;
+        CommunicationBufferedSend(InterpolatedField[field], size, DataType, ProcessorNumber, Tag,
+                                  MPI_COMM_WORLD, size * sizeof(Real));
+        delete[] InterpolatedField[field];
+        InterpolatedField[field] = NULL;
+      }  // ENDFOR field
+
+    }  // ENDIF different processors
 #endif /* USE_MPI */
 
-  } // ENDIF send
+  }  // ENDIF send
 
-  /************************* RECEIVE MODE *************************/  
+  /************************* RECEIVE MODE *************************/
   // Sum the data that's received.
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE) {
-
     buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
     field = CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex];
     for (i = 0; i < size; i++)
       InterpolatedField[field][i] += buffer[i];
-    delete [] buffer;
+    delete[] buffer;
 
-  } // ENDIF receive
+  }  // ENDIF receive
 #endif /* USE_MPI */
 
   return SUCCESS;
-
 }

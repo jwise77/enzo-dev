@@ -9,9 +9,9 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 // Allocate and clear the mass flagging field.
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -21,33 +21,30 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-void grid::ClearMassFlaggingField()
-{
- 
+
+void grid::ClearMassFlaggingField() {
   /* Return if this grid is not on this processor. */
- 
+
   if (MyProcessorNumber != ProcessorNumber)
     return;
- 
+
   /* error check */
- 
+
   if (MassFlaggingField != NULL) {
     enzo::print(stderr, "ClearMassFlaggingField: Warning, field not deleted.\n");
-    delete [] MassFlaggingField;
+    delete[] MassFlaggingField;
   }
- 
+
   /* compute size and allocate */
- 
+
   Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   MassFlaggingField = new Real[size];
- 
+
   /* Clear it */
- 
+
   for (Eint i = 0; i < size; i++)
     *(MassFlaggingField + i) = 0.0;
- 
 }

@@ -30,10 +30,8 @@
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
 
-Eint ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level, 
-					Real Radius)
-{
-
+Eint ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level,
+                                         Real Radius) {
   LevelHierarchyEntry *Temp;
   Eint i, dim, direction, cornersContained, Rank, result;
   bool inside;
@@ -51,7 +49,6 @@ Eint ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], Eint
 
   for (i = 0; i < 8; i++) {
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-
       // If the bit is true, forward.  If not, reverse.
       direction = (i >> dim & 1) ? 1 : -1;
       corners[dim][i] = pos[dim] + direction * Radius;
@@ -68,17 +65,17 @@ Eint ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], Eint
       Temp->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
       for (i = 0; i < 8; i++) {
-	if (cornerDone[i]) continue;  // Skip if already locally found
-	inside = true;
-	for (dim = 0; dim < MAX_DIMENSION; dim++)
-	  inside &= (corners[dim][i] >= LeftEdge[dim] &&
-		     corners[dim][i] <= RightEdge[dim]);
-	if (inside)
-	  cornerDone[i] = 1;
-      } // ENDFOR corners
+        if (cornerDone[i])
+          continue;  // Skip if already locally found
+        inside = true;
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          inside &= (corners[dim][i] >= LeftEdge[dim] && corners[dim][i] <= RightEdge[dim]);
+        if (inside)
+          cornerDone[i] = 1;
+      }  // ENDFOR corners
 
-    } // ENDIF MyProcessorNumber == ProcessorNumber
-  } // ENDFOR grids
+    }  // ENDIF MyProcessorNumber == ProcessorNumber
+  }  // ENDFOR grids
 
   /* Take the MPI_MAX of cornerDone flags, then sum them to see if
      they equal 8.  If so, the sphere is contained within grids on
@@ -95,5 +92,4 @@ Eint ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], Eint
   result = (cornersContained == 8);
   LCAPERF_STOP("star_SphereContained");
   return result;
-
 }

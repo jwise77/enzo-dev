@@ -24,30 +24,27 @@
 
 Eint FindField(Eint f, Eint farray[], Eint n);
 
-Eint grid::DeleteEmissivity(void)
-{
-
+Eint grid::DeleteEmissivity(void) {
   Eint field, FieldNum, FirstField, LastField;
 
-  if (RadiativeTransfer == FALSE || RadiativeTransferFLD == FALSE) 
+  if (RadiativeTransfer == FALSE || RadiativeTransferFLD == FALSE)
     return SUCCESS;
 
   FirstField = Emissivity0;
   LastField = Emissivity0;
 
   for (field = FirstField; field < LastField; field++) {
-
     FieldNum = FindField(field, FieldType, NumberOfBaryonFields);
     if (MyProcessorNumber == ProcessorNumber) {
-      delete [] BaryonField[FieldNum];
+      delete[] BaryonField[FieldNum];
       BaryonField[FieldNum] = NULL;
     }
 
     FieldType[FieldNum] = FieldUndefined;
 
-  } // ENDFOR field
+  }  // ENDFOR field
 
   NumberOfBaryonFields -= LastField - FirstField + 1;
-	 
+
   return SUCCESS;
 }

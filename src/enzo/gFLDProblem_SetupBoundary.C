@@ -58,13 +58,9 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-
-
-Eint gFLDProblem::SetupBoundary(Eint Dim, Eint Face, 
-			       Eint BdryConst, Real *BdryData) 
-{
-//   if (debug)
-//     printf("Entering gFLDProblem::SetupBoundary routine\n");
+Eint gFLDProblem::SetupBoundary(Eint Dim, Eint Face, Eint BdryConst, Real *BdryData) {
+  //   if (debug)
+  //     printf("Entering gFLDProblem::SetupBoundary routine\n");
 
   // local variables
   Eint size, facesize, index, i;
@@ -81,25 +77,26 @@ Eint gFLDProblem::SetupBoundary(Eint Dim, Eint Face,
 
   // compute size of local mesh and relevant faces
   size = 1;
-  for (i=0; i<rank; i++)  size *= LocDims[i];
-  facesize = size/LocDims[Dim];
+  for (i = 0; i < rank; i++)
+    size *= LocDims[i];
+  facesize = size / LocDims[Dim];
 
   // delete previous boundary values arrays
   if (EBdryVals[Dim][Face] != NULL)
     delete[] EBdryVals[Dim][Face];
-  
+
   // initialize and set boundary conditions
   EBdryVals[Dim][Face] = new Real[facesize];
-  
+
   // set constant face conditions
   if (BdryConst) {
-    for (index=0; index<facesize; index++) 
+    for (index = 0; index < facesize; index++)
       EBdryVals[Dim][Face][index] = *BdryData;
   }
-  
+
   // set spatially-varying face conditions
   else {
-    for (index=0; index<facesize; index++) 
+    for (index = 0; index < facesize; index++)
       EBdryVals[Dim][Face][index] = BdryData[index];
   }
 

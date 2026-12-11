@@ -11,12 +11,12 @@
 #include <cstdlib>
 #include <type_traits>
 
-#define REQUIRE(cond) \
-  do { \
-    if (!(cond)) { \
+#define REQUIRE(cond)                                                           \
+  do {                                                                          \
+    if (!(cond)) {                                                              \
       std::fprintf(stderr, "FAILED at %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-      std::abort(); \
-    } \
+      std::abort();                                                             \
+    }                                                                           \
   } while (0)
 
 int main() {
@@ -110,11 +110,11 @@ int main() {
   REQUIRE(enzo::hdf5_mem_type<enzo::Coord>() >= 0);
   REQUIRE(enzo::hdf5_mem_type<enzo::Int>() >= 0);
   REQUIRE(enzo::hdf5_mem_type<enzo::ParticleID>() >= 0);
-#  if defined(CONFIG_BFLOAT_4) && !defined(COMPACT_IO)
+#if defined(CONFIG_BFLOAT_4) && !defined(COMPACT_IO)
   REQUIRE(enzo::hdf5_file_real_type() == H5T_IEEE_F64BE);
-#  else
+#else
   REQUIRE(enzo::hdf5_file_real_type() == enzo::hdf5_file_type<enzo::Real>());
-#  endif
+#endif
 #endif
 
   std::puts("test_enzo_types PASSED");

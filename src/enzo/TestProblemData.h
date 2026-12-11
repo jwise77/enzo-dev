@@ -4,9 +4,7 @@
 /  Look in SetDefaultGlobalValues.C for default settings!
 /
 ***********************************************************************/
-struct TestProblemDataType
-{
-
+struct TestProblemDataType {
   Real HydrogenFractionByMass;
   Real HeliumFractionByMass;
   Real MetalFractionByMass;
@@ -40,7 +38,7 @@ struct TestProblemDataType
   Real DI_Fraction;
   Real DII_Fraction;
   Real HDI_Fraction;
-  
+
   Eint UseMassInjection;
   Real InitialHydrogenMass;
   Real InitialHeliumMass;
@@ -66,7 +64,7 @@ struct TestProblemDataType
 
   /* simon glover chemistry+cooling */
   Eint GloverChemistryModel;
-  
+
   Real StartOfHighTempRegime;
 
   // fractions in the interior (where the blast wave energy is injected)
@@ -88,7 +86,7 @@ struct TestProblemDataType
   Real O2I_Fraction_Inner;
 
   // fractions in the surrouding medium
-  // these are also the fractions used in the uniform grid setup 
+  // these are also the fractions used in the uniform grid setup
   // and constant density problem.
   Real CI_Fraction;
   Real CII_Fraction;
@@ -121,7 +119,7 @@ struct TestProblemDataType
   Eint CRDiffusion;
   Real CRkappa;
   Real CRgamma;
-  
+
   /* Shock Fields */
   Eint ShockMethod;
   Eint StorePreShockFields;

@@ -13,10 +13,10 @@
 /    SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 // Copy the current baryon fields to the old baryon fields
 //   (allocate old baryon fields if they don't exist).
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "performance.h"
@@ -27,25 +27,23 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::CopyBaryonFieldToOldBaryonField()
-{
 
+Eint grid::CopyBaryonFieldToOldBaryonField() {
   Eint i, field;
- 
+
   /* update the old baryon field time */
- 
+
   OldTime = Time;
- 
+
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
- 
+
   LCAPERF_START("grid_CopyBaryonFieldToOldBaryonField");
 
   /* compute the field size */
- 
+
   Eint size = 1;
 
   for (Eint dim = 0; dim < GridRank; dim++) {
@@ -53,45 +51,41 @@ Eint grid::CopyBaryonFieldToOldBaryonField()
   }
 
   /* copy fields */
- 
+
   for (field = 0; field < NumberOfBaryonFields; field++) {
- 
     /* Check to make sure BaryonField exists. */
- 
+
     if (BaryonField[field] == NULL) {
       ENZO_FAIL("BaryonField missing.\n");
     }
 
     /* Create OldBaryonField if necessary. */
- 
+
     if (OldBaryonField[field] == NULL)
       OldBaryonField[field] = new Real[size];
- 
+
     /* Copy. */
- 
+
     for (i = 0; i < size; i++)
       OldBaryonField[field][i] = BaryonField[field][i];
- 
-  } // end loop over fields
 
-  if(UseMHDCT){   
-    for(field=0;field<3;field++){
+  }  // end loop over fields
 
-      if(MagneticField[field] == NULL )
-	ENZO_FAIL("MagneticField mising in CopyBaryonFieldToOldBaryonField");
-      
-      if(OldMagneticField[field] == NULL) {
-	OldMagneticField[field] = new Real[MagneticSize[field]];
-      }
-      
-      for(i=0;i<MagneticSize[field];i++){
-	OldMagneticField[field][i] = MagneticField[field][i];
+  if (UseMHDCT) {
+    for (field = 0; field < 3; field++) {
+      if (MagneticField[field] == NULL)
+        ENZO_FAIL("MagneticField mising in CopyBaryonFieldToOldBaryonField");
+
+      if (OldMagneticField[field] == NULL) {
+        OldMagneticField[field] = new Real[MagneticSize[field]];
       }
 
-      
+      for (i = 0; i < MagneticSize[field]; i++) {
+        OldMagneticField[field][i] = MagneticField[field][i];
+      }
 
-    }//for(field < 3;)
-  }//end if(UseMHDCT)
+    }  //for(field < 3;)
+  }  //end if(UseMHDCT)
 
   // AccelerationHack
 
@@ -100,32 +94,26 @@ Eint grid::CopyBaryonFieldToOldBaryonField()
   // Mod from Brian O'Shea, 8th August 2006
   // In case there are no baryon fields
 
-  if( (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity ) && (NumberOfBaryonFields > 0) ) {
-
-    for(field = 0; field < GridRank; field++) {
-
-      if(AccelerationField[field] != NULL) {
-        if( OldAccelerationField[field] == NULL ) {
+  if ((SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
+      (NumberOfBaryonFields > 0)) {
+    for (field = 0; field < GridRank; field++) {
+      if (AccelerationField[field] != NULL) {
+        if (OldAccelerationField[field] == NULL) {
           OldAccelerationField[field] = new Real[size];
         }
-        for(i=0;i<size;i++) {
+        for (i = 0; i < size; i++) {
           OldAccelerationField[field][i] = AccelerationField[field][i];
         }
 
-      }else{
-
+      } else {
         ENZO_FAIL("Error-- in CopyBF to Old, no AccelerationField.\n");
-
-
       }
 
     }  //field, GravityFlags.
-
   }
 
 #endif /* SAB */
- 
+
   LCAPERF_STOP("grid_CopyBaryonFieldToOldBaryonField");
   return SUCCESS;
- 
 }

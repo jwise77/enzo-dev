@@ -19,7 +19,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
-#define MT_LEN       624
+#define MT_LEN 624
 
 Eint mt_index;
 std::uint64_t mt_buffer[MT_LEN];
@@ -30,79 +30,76 @@ void mt_init(unsigned int seed) {
   srand(seed);
 
   for (i = 0; i < MT_LEN; i++)
-    mt_buffer[i] = ((std::uint64_t) rand() );
+    mt_buffer[i] = ((std::uint64_t)rand());
   mt_index = 0;
 }
 
 Eint mt_save(char *fname) {
-    
-    FILE *fptr;	
+  FILE *fptr;
 
-    if ((fptr = fopen(fname, "w")) == NULL) 
-        ENZO_VFAIL("mt_save: failed to open file  {}\n", fname)
+  if ((fptr = fopen(fname, "w")) == NULL)
+    ENZO_VFAIL("mt_save: failed to open file  {}\n", fname)
 
-    enzo::print(fptr, "{}\n", mt_index);
+  enzo::print(fptr, "{}\n", mt_index);
 
-	for (Eint i = 0; i < MT_LEN; i++)
-        enzo::print(fptr, "{}\n", mt_buffer[i]);
-    
-    fclose(fptr);
+  for (Eint i = 0; i < MT_LEN; i++)
+    enzo::print(fptr, "{}\n", mt_buffer[i]);
 
-    return SUCCESS;
+  fclose(fptr);
+
+  return SUCCESS;
 }
 
 Eint mt_read(char *fname) {
-    
-    FILE *fptr;
+  FILE *fptr;
 
-    if ((fptr = fopen(fname, "r")) == NULL) 
-        ENZO_VFAIL("mt_read: failed to open file  {}\n", fname)
+  if ((fptr = fopen(fname, "r")) == NULL)
+    ENZO_VFAIL("mt_read: failed to open file  {}\n", fname)
 
-    char line[MAX_LINE_LENGTH];
-    
+  char line[MAX_LINE_LENGTH];
+
+  fgets(line, MAX_LINE_LENGTH, fptr);
+  enzo::scan_values(line, mt_index);
+
+  for (Eint i = 0; i < MT_LEN; i++) {
     fgets(line, MAX_LINE_LENGTH, fptr);
-    enzo::scan_values(line, mt_index);
-    
-	for (Eint i = 0; i < MT_LEN; i++) {
-        fgets(line, MAX_LINE_LENGTH, fptr);
-        enzo::scan_values(line, mt_buffer[i]);
-        }
-    
-    fclose(fptr);
+    enzo::scan_values(line, mt_buffer[i]);
+  }
 
-    return SUCCESS;
+  fclose(fptr);
+
+  return SUCCESS;
 }
-    
-#define MT_IA           397
-#define MT_IB           (MT_LEN - MT_IA)
-#define UPPER_MASK      0x80000000
-#define LOWER_MASK      0x7FFFFFFF
-#define MATRIX_A        0x9908B0DF
-#define TWIST(b,i,j)    ((b)[i] & UPPER_MASK) | ((b)[j] & LOWER_MASK)
-#define MAGIC(s)        (((s)&1)*MATRIX_A)
+
+#define MT_IA 397
+#define MT_IB (MT_LEN - MT_IA)
+#define UPPER_MASK 0x80000000
+#define LOWER_MASK 0x7FFFFFFF
+#define MATRIX_A 0x9908B0DF
+#define TWIST(b, i, j) ((b)[i] & UPPER_MASK) | ((b)[j] & LOWER_MASK)
+#define MAGIC(s) (((s) & 1) * MATRIX_A)
 
 std::uint64_t mt_random() {
-  std::uint64_t * b = mt_buffer;
+  std::uint64_t *b = mt_buffer;
   Eint idx = mt_index;
   std::uint64_t s;
   Eint i;
 
-  if (idx == MT_LEN*sizeof(std::uint64_t))
-    {
-      idx = 0;
-      i = 0;
-      for (; i < MT_IB; i++) {
-	s = TWIST(b, i, i+1);
-	b[i] = b[i + MT_IA] ^ (s >> 1) ^ MAGIC(s);
-      }
-      for (; i < MT_LEN-1; i++) {
-	s = TWIST(b, i, i+1);
-	b[i] = b[i - MT_IB] ^ (s >> 1) ^ MAGIC(s);
-      }
-      
-      s = TWIST(b, MT_LEN-1, 0);
-      b[MT_LEN-1] = b[MT_IA-1] ^ (s >> 1) ^ MAGIC(s);
+  if (idx == MT_LEN * sizeof(std::uint64_t)) {
+    idx = 0;
+    i = 0;
+    for (; i < MT_IB; i++) {
+      s = TWIST(b, i, i + 1);
+      b[i] = b[i + MT_IA] ^ (s >> 1) ^ MAGIC(s);
     }
+    for (; i < MT_LEN - 1; i++) {
+      s = TWIST(b, i, i + 1);
+      b[i] = b[i - MT_IB] ^ (s >> 1) ^ MAGIC(s);
+    }
+
+    s = TWIST(b, MT_LEN - 1, 0);
+    b[MT_LEN - 1] = b[MT_IA - 1] ^ (s >> 1) ^ MAGIC(s);
+  }
   mt_index = idx + sizeof(std::uint64_t);
   return *(std::uint64_t *)((unsigned char *)b + idx);
   /*

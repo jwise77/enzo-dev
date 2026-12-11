@@ -11,7 +11,7 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -21,48 +21,41 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 //
 //
-Eint ExternalBoundary::SetExternalBoundaryParticles(Eint FieldRank,
-						  Eint NumberOfParticles,
-						  FLOAT *Position[],
-						  Real *Velocity[])
-{
- 
+Eint ExternalBoundary::SetExternalBoundaryParticles(Eint FieldRank, Eint NumberOfParticles,
+                                                    FLOAT *Position[], Real *Velocity[]) {
   /* declarations */
- 
+
   Eint dim, i;
- 
+
   /* Error check: grid ranks. */
- 
+
   if (FieldRank != BoundaryRank) {
     ENZO_VFAIL("FieldRank({}) != BoundaryRank({}).\n", FieldRank, BoundaryRank)
   }
- 
+
   /* Error check: allowed boundary types. */
- 
+
   if (ParticleBoundaryType != periodic) {
     ENZO_FAIL("only periodic particle boundary conditions supported.\n");
   }
- 
-  /* PERIODIC BOUNDARY: wrap particles in each dimension. */
- 
-  if (ParticleBoundaryType == periodic && NumberOfProcessors == 1)
- 
-    for (dim = 0; dim < FieldRank; dim++)
- 
-      for (i = 0; i < NumberOfParticles; i++) {
- 
-	if (Position[dim][i] < DomainLeftEdge[dim])
-	  Position[dim][i] += DomainRightEdge[dim] - DomainLeftEdge[dim];
- 
-	if (Position[dim][i] > DomainRightEdge[dim])
 
-	  Position[dim][i] -= DomainRightEdge[dim] - DomainLeftEdge[dim];
- 
-      }	
- 
+  /* PERIODIC BOUNDARY: wrap particles in each dimension. */
+
+  if (ParticleBoundaryType == periodic && NumberOfProcessors == 1)
+
+    for (dim = 0; dim < FieldRank; dim++)
+
+      for (i = 0; i < NumberOfParticles; i++) {
+        if (Position[dim][i] < DomainLeftEdge[dim])
+          Position[dim][i] += DomainRightEdge[dim] - DomainLeftEdge[dim];
+
+        if (Position[dim][i] > DomainRightEdge[dim])
+
+          Position[dim][i] -= DomainRightEdge[dim] - DomainLeftEdge[dim];
+      }
+
   return SUCCESS;
- 
 }

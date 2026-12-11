@@ -13,7 +13,7 @@
 /
 ************************************************************************/
 
-#include <math.h> 
+#include <math.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -27,32 +27,28 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-            Real *TemperatureUnits, Real *TimeUnits,
-            Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-
-Eint grid::ComputeCRStreaming(){
-
+Eint grid::ComputeCRStreaming() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-
   // Some locals
-  Eint size = 1, idx, i,j,k; 
+  Eint size = 1, idx, i, j, k;
   Real *cr, *Bx, *By, *Bz, rho, inv_sqrt_rho, stability_factor;
   Real dCRdt, dCRdx, dCRdy, dCRdz, va_x, va_y, va_z, ecr;
-  
+
   Real *dx = new Real[GridRank];
 
   dx[0] = CellWidth[0][0];
   dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
   dx[2] = (GridRank > 2) ? CellWidth[2][0] : 1.0;
 
-  for (Eint dim = 0; dim < GridRank; dim++) 
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   Real *Fcx = new Real[size];
@@ -61,30 +57,29 @@ Eint grid::ComputeCRStreaming(){
 
   // We obtain the current cr field ...
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,Vel3Num, TENum,
-					   B1Num, B2Num,B3Num, PhiNum, CRNum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num, PhiNum, CRNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
   cr = BaryonField[CRNum];
-  Bx = BaryonField[B1Num]; 
-  By = BaryonField[B2Num]; 
-  Bz = BaryonField[B3Num]; 
-
+  Bx = BaryonField[B1Num];
+  By = BaryonField[B2Num];
+  Bz = BaryonField[B3Num];
 
   Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
   Real VelocityUnits = 1.0, TimeUnits = 1.0;
   double MassUnits = 1.0;
 
   // Get system of units
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-               &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
-  stability_factor = CRStreamStabilityFactor * dx[0]; 
+  stability_factor = CRStreamStabilityFactor * dx[0];
 
   Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
   /* Set up start and end indexes to cover all of grid except outermost cells. */
-  for (Eint dim = 0; dim<GridRank; dim++ ) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = GridStartIndex[dim] - 1;
     GridEnd[dim] = GridEndIndex[dim] + 1;
   }
@@ -93,71 +88,71 @@ Eint grid::ComputeCRStreaming(){
   for (k = GridStart[2]; k <= GridEnd[2]; k++)
     for (j = GridStart[1]; j <= GridEnd[1]; j++)
       for (i = GridStart[0]; i <= GridEnd[0]; i++) {
-	idx = ELT(i,j,k);
+        idx = ELT(i, j, k);
 
-	rho = BaryonField[DensNum][idx];	    
-	dCRdx = (cr[idx]-cr[ELT(i-1,j,k)])/dx[0];
-	dCRdy = (cr[idx]-cr[ELT(i,j-1,k)])/dx[1];
-	dCRdz = (cr[idx]-cr[ELT(i,j,k-1)])/dx[2];
+        rho = BaryonField[DensNum][idx];
+        dCRdx = (cr[idx] - cr[ELT(i - 1, j, k)]) / dx[0];
+        dCRdy = (cr[idx] - cr[ELT(i, j - 1, k)]) / dx[1];
+        dCRdz = (cr[idx] - cr[ELT(i, j, k - 1)]) / dx[2];
 
-	// CRs stream with a velocity proportional to the Alfven velocity     
-	inv_sqrt_rho = 1.0 / sqrt(rho);
-	va_x = Bx[idx] * inv_sqrt_rho;
-	va_y = By[idx] * inv_sqrt_rho;
-	va_z = Bz[idx] * inv_sqrt_rho;
-	
-	ecr = (cr[idx] == 0) ? 1.0 : cr[idx];
-	// Calculate CR flux
-	Fcx[idx] = CRgamma * cr[idx] * fabs(va_x) * tanh(stability_factor * dCRdx / ecr );
-	if( GridRank > 1)
-	  Fcy[idx] = CRgamma * cr[idx] * fabs(va_y) * tanh(stability_factor * dCRdy / ecr);
-	if( GridRank > 2)
-	  Fcz[idx] = CRgamma * cr[idx] * fabs(va_z) * tanh(stability_factor * dCRdz / ecr);
-      } // end triple for
+        // CRs stream with a velocity proportional to the Alfven velocity
+        inv_sqrt_rho = 1.0 / sqrt(rho);
+        va_x = Bx[idx] * inv_sqrt_rho;
+        va_y = By[idx] * inv_sqrt_rho;
+        va_z = Bz[idx] * inv_sqrt_rho;
+
+        ecr = (cr[idx] == 0) ? 1.0 : cr[idx];
+        // Calculate CR flux
+        Fcx[idx] = CRgamma * cr[idx] * fabs(va_x) * tanh(stability_factor * dCRdx / ecr);
+        if (GridRank > 1)
+          Fcy[idx] = CRgamma * cr[idx] * fabs(va_y) * tanh(stability_factor * dCRdy / ecr);
+        if (GridRank > 2)
+          Fcz[idx] = CRgamma * cr[idx] * fabs(va_z) * tanh(stability_factor * dCRdz / ecr);
+      }  // end triple for
 
   /* Trim GridEnd so that we don't apply fluxes to cells that don't have
      them computed on both faces. */
 
-  for (Eint dim = 0; dim<GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
     GridEnd[dim]--;
   }
 
-  for (k = GridStart[2]; k <= GridEnd[2]; k++) 
-    for (j = GridStart[1]; j <= GridEnd[1]; j++) 
+  for (k = GridStart[2]; k <= GridEnd[2]; k++)
+    for (j = GridStart[1]; j <= GridEnd[1]; j++)
       for (i = GridStart[0]; i <= GridEnd[0]; i++) {
-	idx = ELT(i,j,k);
+        idx = ELT(i, j, k);
 
-	dCRdt = 0.5 * (Fcx[ELT(i+1,j,k)]-Fcx[ELT(i-1,j,k)])/dx[0]; 
-	if( GridRank > 1 )
-	  dCRdt +=  0.5 * (Fcy[ELT(i,j+1,k)]-Fcy[ELT(i,j-1,k)])/dx[1];
-	if( GridRank > 2 )
-	  dCRdt += 0.5*(Fcz[ELT(i,j,k+1)]-Fcz[ELT(i,j,k-1)])/dx[2];
+        dCRdt = 0.5 * (Fcx[ELT(i + 1, j, k)] - Fcx[ELT(i - 1, j, k)]) / dx[0];
+        if (GridRank > 1)
+          dCRdt += 0.5 * (Fcy[ELT(i, j + 1, k)] - Fcy[ELT(i, j - 1, k)]) / dx[1];
+        if (GridRank > 2)
+          dCRdt += 0.5 * (Fcz[ELT(i, j, k + 1)] - Fcz[ELT(i, j, k - 1)]) / dx[2];
 
-	BaryonField[CRNum][idx] += CRStreamVelocityFactor * dCRdt * dtFixed;
+        BaryonField[CRNum][idx] += CRStreamVelocityFactor * dCRdt * dtFixed;
 
-	if((cr[idx]< 0) || isnan(cr[idx])){
-	      enzo::print("CR = {:e} < 0 (after stream), i,j,k = ({}, {}, {}), grid lims = ({}, {}, {}), ({}, {}, {})\n", cr[idx], i, j, k, GridStart[0], GridStart[1], GridStart[2], GridEnd[0], GridEnd[1], GridEnd[2]);		  
-	      cr[idx] = CRdensFloor; 
-	}
-      } // triple for loop
-
+        if ((cr[idx] < 0) || isnan(cr[idx])) {
+          enzo::print(
+              "CR = {:e} < 0 (after stream), i,j,k = ({}, {}, {}), grid lims = ({}, {}, {}), ({}, "
+              "{}, {})\n",
+              cr[idx], i, j, k, GridStart[0], GridStart[1], GridStart[2], GridEnd[0], GridEnd[1],
+              GridEnd[2]);
+          cr[idx] = CRdensFloor;
+        }
+      }  // triple for loop
 
   if (ProblemType == 251) {
     for (k = GridStart[2]; k <= GridEnd[2]; k++)
       for (j = GridStart[1]; j <= GridEnd[1]; j++)
-	for (i = 0; i <= GridStartIndex[0]; i++) {
-	  idx = ELT(i,j,k);
-	  BaryonField[CRNum][idx] = 3.0;
-      }
+        for (i = 0; i <= GridStartIndex[0]; i++) {
+          idx = ELT(i, j, k);
+          BaryonField[CRNum][idx] = 3.0;
+        }
   }
 
+  delete[] Fcx;
+  delete[] Fcy;
+  delete[] Fcz;
+  delete[] dx;
 
-	
-  delete [] Fcx;
-  delete [] Fcy;
-  delete [] Fcz;
-  delete [] dx; 
-
-  return SUCCESS;  
+  return SUCCESS;
 }
-

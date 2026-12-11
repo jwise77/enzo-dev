@@ -22,11 +22,9 @@
 #include "performance.h"
 #include "InexactNewton.h"
 
-
-InexactNewtonSolver::~InexactNewtonSolver()
-{
-//   if (debug)
-//     printf("Entering InexactNewtonSolver::destructor\n");
+InexactNewtonSolver::~InexactNewtonSolver() {
+  //   if (debug)
+  //     printf("Entering InexactNewtonSolver::destructor\n");
 
   // delete local vectors tmp1, dx and fvec
   delete tmp1;

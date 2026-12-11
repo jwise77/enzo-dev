@@ -26,25 +26,23 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ClearAvgElectricField(){
-  
+Eint grid::ClearAvgElectricField() {
   //Also clear and allocate the Average Electric Field.
-  //This has a similar function the Fluxes, but not the limited spatial extent that 
+  //This has a similar function the Fluxes, but not the limited spatial extent that
   //the Fluxes object does.
 
-  if(MyProcessorNumber != ProcessorNumber )
+  if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  if ( UseMHDCT != TRUE )
-      return SUCCESS;
+  if (UseMHDCT != TRUE)
+    return SUCCESS;
 
-  for(Eint field=0;field<3;field++){
-    
-    if( AvgElectricField[field] != NULL )
+  for (Eint field = 0; field < 3; field++) {
+    if (AvgElectricField[field] != NULL)
       delete AvgElectricField[field];
-    
-    AvgElectricField[field] = new Real[ ElectricSize[field] ];
-    
-    for(Eint i=0; i<ElectricSize[field]; i++)
+
+    AvgElectricField[field] = new Real[ElectricSize[field]];
+
+    for (Eint i = 0; i < ElectricSize[field]; i++)
       AvgElectricField[field][i] = 0.0;
   }
 

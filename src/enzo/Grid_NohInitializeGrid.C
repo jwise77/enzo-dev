@@ -23,8 +23,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0)
-{
+Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0) {
   /* declarations */
 
   Eint index, dim, i, j, k;
@@ -52,7 +51,7 @@ Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0)
 
   for (dim = 0; dim < GridRank; dim++)
 
-  this->AllocateGrids();
+    this->AllocateGrids();
 
   /* set fields */
 
@@ -61,37 +60,37 @@ Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0)
   Eint kshift = GridStartIndex[2];
 
   if (NohProblemFullBox == 1) {
-    if (GridDimension[0]%2 != 0 || GridDimension[1]%2 != 0)
+    if (GridDimension[0] % 2 != 0 || GridDimension[1] % 2 != 0)
       ERROR_MESSAGE;
     if (GridRank > 2)
-      if (GridDimension[2]%2 != 0)
-	ERROR_MESSAGE;
-    ishift = GridDimension[0]/2;
-    jshift = GridDimension[1]/2;
+      if (GridDimension[2] % 2 != 0)
+        ERROR_MESSAGE;
+    ishift = GridDimension[0] / 2;
+    jshift = GridDimension[1] / 2;
     if (GridRank > 2)
-      kshift = GridDimension[2]/2;
+      kshift = GridDimension[2] / 2;
   }
 
   for (k = 0; k < GridDimension[2]; k++)
     for (j = 0; j < GridDimension[1]; j++) {
-      index = k*GridDimension[0]*GridDimension[1] + j*GridDimension[0];
+      index = k * GridDimension[0] * GridDimension[1] + j * GridDimension[0];
       for (i = 0; i < GridDimension[0]; i++) {
-	BaryonField[0][index+i]  = d0;
-	BaryonField[1][index+i]  = p0/(Gamma-1.0)/d0;
-	xx = i + 0.5 - ishift;
-	yy = j + 0.5 - jshift;
-	if (GridRank > 2)
-	  zz = k + 0.5 - kshift;
-	radius = sqrt(xx*xx + yy*yy + zz*zz);
-	BaryonField[2][index+i]  = u0*xx/radius;
-	BaryonField[3][index+i]  = u0*yy/radius;
-	if (GridRank > 2)
-	  BaryonField[4][index+i]  = u0*zz/radius;
-	if (HydroMethod != Zeus_Hydro)
+        BaryonField[0][index + i] = d0;
+        BaryonField[1][index + i] = p0 / (Gamma - 1.0) / d0;
+        xx = i + 0.5 - ishift;
+        yy = j + 0.5 - jshift;
+        if (GridRank > 2)
+          zz = k + 0.5 - kshift;
+        radius = sqrt(xx * xx + yy * yy + zz * zz);
+        BaryonField[2][index + i] = u0 * xx / radius;
+        BaryonField[3][index + i] = u0 * yy / radius;
+        if (GridRank > 2)
+          BaryonField[4][index + i] = u0 * zz / radius;
+        if (HydroMethod != Zeus_Hydro)
 
-	  BaryonField[1][index+i] += 0.5*u0*u0;
+          BaryonField[1][index + i] += 0.5 * u0 * u0;
       }
     }
-  
+
   return SUCCESS;
 }

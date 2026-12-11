@@ -19,18 +19,15 @@
 #include "macros_and_parameters.h"
 #include "CosmologyParameters.h"
 
-FLOAT myageint(FLOAT a)
-{
+FLOAT myageint(FLOAT a) {
   FLOAT a2 = a * a;
-  Real OmegaCurvatureNow = 1 - OmegaMatterNow -
-    OmegaLambdaNow - OmegaRadiationNow;
-  return enzo::pow(((OmegaMatterNow / a) + (OmegaRadiationNow / a2) +
-              (OmegaLambdaNow * a2) + OmegaCurvatureNow), -0.5);
+  Real OmegaCurvatureNow = 1 - OmegaMatterNow - OmegaLambdaNow - OmegaRadiationNow;
+  return enzo::pow(
+      ((OmegaMatterNow / a) + (OmegaRadiationNow / a2) + (OmegaLambdaNow * a2) + OmegaCurvatureNow),
+      -0.5);
 }
 
-Eint InitializeCosmologyTable()
-{
-
+Eint InitializeCosmologyTable() {
   if ((CosmologyTableLoga != NULL) || (CosmologyTableLogt != NULL)) {
     ENZO_FAIL("Cosmology tables have already been initialized.\n");
   }
@@ -40,8 +37,7 @@ Eint InitializeCosmologyTable()
 
   FLOAT loga_i, dloga, coef, a_1, a_12, a_2, dadt_1, dadt_12, dadt_2;
   loga_i = CosmologyTableLogaInitial;
-  dloga = (CosmologyTableLogaFinal - loga_i) /
-    (CosmologyTableNumberOfBins - 1);
+  dloga = (CosmologyTableLogaFinal - loga_i) / (CosmologyTableNumberOfBins - 1);
 
   // Use Simpson's Rule to integrate
   a_1 = enzo::pow(10, (loga_i - dloga));
@@ -49,14 +45,14 @@ Eint InitializeCosmologyTable()
   for (Eint i = 0; i < CosmologyTableNumberOfBins; i++) {
     CosmologyTableLoga[i] = i * dloga + loga_i;
     a_2 = enzo::pow(10, (i * dloga + loga_i));
-    a_12  = 0.5 * (a_1 + a_2);
+    a_12 = 0.5 * (a_1 + a_2);
     coef = (a_2 - a_1) / 6.;
-    dadt_2  = myageint(a_2);
+    dadt_2 = myageint(a_2);
     dadt_12 = myageint(a_12);
 
     CosmologyTableLogt[i] = coef * (dadt_1 + 4 * dadt_12 + dadt_2);
     if (i > 0) {
-      CosmologyTableLogt[i] += CosmologyTableLogt[i-1];
+      CosmologyTableLogt[i] += CosmologyTableLogt[i - 1];
     }
 
     a_1 = a_2;
@@ -70,66 +66,58 @@ Eint InitializeCosmologyTable()
   return SUCCESS;
 }
 
-Eint CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time)
-{
+Eint CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time) {
   /* Compute t/tH0 from redshift. */
 
   Eint i;
   FLOAT loga, dloga;
 
   loga = log10(1. / (1 + z));
-  dloga = (CosmologyTableLogaFinal - CosmologyTableLogaInitial) /
-    (CosmologyTableNumberOfBins - 1);
+  dloga = (CosmologyTableLogaFinal - CosmologyTableLogaInitial) / (CosmologyTableNumberOfBins - 1);
 
   i = enzo::min(CosmologyTableNumberOfBins - 2,
-          enzo::max(0, Eint((loga - CosmologyTableLogaInitial) / dloga)));
-  *time = enzo::pow(10, ((CosmologyTableLogt[i+1] - CosmologyTableLogt[i]) *
-                   (loga - CosmologyTableLoga[i]) / dloga +
-                   CosmologyTableLogt[i]));
+                enzo::max(0, Eint((loga - CosmologyTableLogaInitial) / dloga)));
+  *time = enzo::pow(10, ((CosmologyTableLogt[i + 1] - CosmologyTableLogt[i]) *
+                             (loga - CosmologyTableLoga[i]) / dloga +
+                         CosmologyTableLogt[i]));
 
   return SUCCESS;
 }
 
-Eint CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a)
-{
+Eint CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a) {
   /* Compute expansion factor from t/tH0. */
 
   Eint bhigh, bmid;
   Eint i = CosmologyTableLogtIndex;
   FLOAT logt = log10(time);
-  FLOAT dloga = (CosmologyTableLogaFinal - CosmologyTableLogaInitial) /
-    (CosmologyTableNumberOfBins - 1);
+  FLOAT dloga =
+      (CosmologyTableLogaFinal - CosmologyTableLogaInitial) / (CosmologyTableNumberOfBins - 1);
 
   // If the last index is not right, compute with bisection.
-  if (!((logt >= CosmologyTableLogt[i]) &&
-        (logt <= CosmologyTableLogt[i+1]))) {
-
-      if (logt <= CosmologyTableLogt[1]) {
-        i = 0;
-      }
-      else if (logt >= CosmologyTableLogt[CosmologyTableNumberOfBins-2]) {
-        i = CosmologyTableNumberOfBins - 2;
-      }
-      else {
-        i = 1;
-        bhigh = CosmologyTableNumberOfBins - 2;
-        while ((bhigh - i) > 1) {
-          bmid = Eint((i + bhigh) / 2);
-          if (logt >= CosmologyTableLogt[bmid]) {
-            i = bmid;
-          }
-          else {
-            bhigh = bmid;
-          }
+  if (!((logt >= CosmologyTableLogt[i]) && (logt <= CosmologyTableLogt[i + 1]))) {
+    if (logt <= CosmologyTableLogt[1]) {
+      i = 0;
+    } else if (logt >= CosmologyTableLogt[CosmologyTableNumberOfBins - 2]) {
+      i = CosmologyTableNumberOfBins - 2;
+    } else {
+      i = 1;
+      bhigh = CosmologyTableNumberOfBins - 2;
+      while ((bhigh - i) > 1) {
+        bmid = Eint((i + bhigh) / 2);
+        if (logt >= CosmologyTableLogt[bmid]) {
+          i = bmid;
+        } else {
+          bhigh = bmid;
         }
       }
-
-      CosmologyTableLogtIndex = i;
     }
 
+    CosmologyTableLogtIndex = i;
+  }
+
   *a = enzo::pow(10, (dloga * (logt - CosmologyTableLogt[i]) /
-                (CosmologyTableLogt[i+1] - CosmologyTableLogt[i]) +
-                CosmologyTableLoga[i]));
+                          (CosmologyTableLogt[i + 1] - CosmologyTableLogt[i]) +
+                      CosmologyTableLoga[i]));
 
   return SUCCESS;
 }

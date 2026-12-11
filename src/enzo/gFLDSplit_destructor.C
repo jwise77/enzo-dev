@@ -21,12 +21,8 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
-
-
-gFLDSplit::~gFLDSplit()
-{
-
-//   if (debug)  printf("Entering gFLDSplit::destructor routine\n");
+gFLDSplit::~gFLDSplit() {
+  //   if (debug)  printf("Entering gFLDSplit::destructor routine\n");
 
   // delete HYPRE objects
 #ifdef USE_HYPRE
@@ -56,10 +52,10 @@ gFLDSplit::~gFLDSplit()
   delete[] Temperature0;
 
   // delete boundary condition arrays
-  for (i=0; i<3; i++)
-    for (j=0; j<2; j++) {
-      if (BdryVals[i][j] != NULL)  delete[] BdryVals[i][j];
+  for (i = 0; i < 3; i++)
+    for (j = 0; j < 2; j++) {
+      if (BdryVals[i][j] != NULL)
+        delete[] BdryVals[i][j];
     }
-
 }
 #endif

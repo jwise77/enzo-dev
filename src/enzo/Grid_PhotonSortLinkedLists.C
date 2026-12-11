@@ -24,19 +24,19 @@
 
 std::int32_t compare_ss(const void *a, const void *b);
 PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n);
-PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
-void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
+PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
+void InsertPhotonAfter(PhotonPackageEntry *&Node, PhotonPackageEntry *&NewNode);
 
-Eint grid::PhotonSortLinkedLists(void)
-{
+Eint grid::PhotonSortLinkedLists(void) {
   // Photons of all three types are sorted following the method used
   // in Grid_MergePausedPhotonPackages.
 
-  if (MyProcessorNumber != ProcessorNumber) return SUCCESS;
-  
+  if (MyProcessorNumber != ProcessorNumber)
+    return SUCCESS;
+
   Eint nphotons, dim, count;
   PhotonPackageEntry *PP, *TempPP, *NewPack;
-  
+
   // PhotonPackages
   nphotons = 0;
   PP = PhotonPackages->NextPackage;
@@ -44,12 +44,12 @@ Eint grid::PhotonSortLinkedLists(void)
     PP = PP->NextPackage;
     nphotons++;
   }
-  
+
   PP = PhotonPackages->NextPackage;
   TempPP = LinkedListToArray(PP, nphotons);
   // Sort the list.
   qsort(TempPP, nphotons, sizeof(PhotonPackageEntry), compare_ss);
-  
+
   // Now we need to clear out PhotonPackages before we fill it back up again.
   for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage)
     PP = DeletePhotonPackage(PP);
@@ -79,10 +79,9 @@ Eint grid::PhotonSortLinkedLists(void)
     InsertPhotonAfter(PP, NewPack);
     PP = PP->NextPackage;
   }
-  
+
   // clean up
-  delete [] TempPP;
-  
+  delete[] TempPP;
 
   // FinishedPhotonPackages
   nphotons = 0;
@@ -91,12 +90,12 @@ Eint grid::PhotonSortLinkedLists(void)
     PP = PP->NextPackage;
     nphotons++;
   }
-  
+
   PP = FinishedPhotonPackages->NextPackage;
   TempPP = LinkedListToArray(PP, nphotons);
   // Sort the list.
   qsort(TempPP, nphotons, sizeof(PhotonPackageEntry), compare_ss);
-  
+
   // Now we need to clear out FinishedPhotonPackages
   // before we fill it back up again.
   for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
@@ -127,9 +126,9 @@ Eint grid::PhotonSortLinkedLists(void)
     InsertPhotonAfter(PP, NewPack);
     PP = PP->NextPackage;
   }
-  
+
   // clean up
-  delete [] TempPP;
+  delete[] TempPP;
 
   // PausedPhotonPackages
   nphotons = 0;
@@ -138,12 +137,12 @@ Eint grid::PhotonSortLinkedLists(void)
     PP = PP->NextPackage;
     nphotons++;
   }
-  
+
   PP = PausedPhotonPackages->NextPackage;
   TempPP = LinkedListToArray(PP, nphotons);
   // Sort the list.
   qsort(TempPP, nphotons, sizeof(PhotonPackageEntry), compare_ss);
-  
+
   // Now we need to clear out PausedPhotonPackages
   // before we fill it back up again.
   for (PP = PausedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
@@ -174,9 +173,9 @@ Eint grid::PhotonSortLinkedLists(void)
     InsertPhotonAfter(PP, NewPack);
     PP = PP->NextPackage;
   }
-  
+
   // clean up
-  delete [] TempPP;
+  delete[] TempPP;
 
   return SUCCESS;
 }

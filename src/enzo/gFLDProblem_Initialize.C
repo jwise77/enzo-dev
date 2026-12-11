@@ -34,58 +34,46 @@
 // character strings
 EXTERN char outfilename[];
 
-
 // function prototypes
 Eint InitializeRateData(FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem initializer prototypes
-Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr,
-			      HierarchyEntry &TopGrid,
-			      TopGridData &MetaData, Eint local);
-Eint RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr,
-				 HierarchyEntry &TopGrid,
-				 TopGridData &MetaData, Eint local);
-Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
-			       HierarchyEntry &TopGrid,
-			       TopGridData &MetaData, Eint local);
-Eint RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr,
-				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, Eint local);
-Eint RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr,
-				      HierarchyEntry &TopGrid,
-				      TopGridData &MetaData, Eint local);
-Eint RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr,
-				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, Eint local);
-Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr,
-			       HierarchyEntry &TopGrid,
-			       TopGridData &MetaData, Eint local);
-Eint RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr,
-				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, Eint local);
-Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr,
-				HierarchyEntry &TopGrid,
-				TopGridData &MetaData, Eint local);
+Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, Eint local);
+Eint RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                  TopGridData &MetaData, Eint local);
+Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, Eint local);
+Eint RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, Eint local);
+Eint RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                       TopGridData &MetaData, Eint local);
+Eint RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, Eint local);
+Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, Eint local);
+Eint RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, Eint local);
+Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, Eint local);
 
-
-
-Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
-{
-
-  if (debug)  enzo::print("Entering gFLDProblem::Initialize routine\n");
-
+Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
+  if (debug)
+    enzo::print("Entering gFLDProblem::Initialize routine\n");
 
   // find the grid corresponding to this process from the Hierarcy
   HierarchyEntry *ThisGrid = &TopGrid;
-  Eint i, dim, face, foundgrid=0;
-  for (i=0; i<=MAX_NUMBER_OF_SUBGRIDS; i++) {
-    if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber()) 
+  Eint i, dim, face, foundgrid = 0;
+  for (i = 0; i <= MAX_NUMBER_OF_SUBGRIDS; i++) {
+    if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber())
       ThisGrid = ThisGrid->NextGridThisLevel;
-    else {foundgrid=1; break;}
+    else {
+      foundgrid = 1;
+      break;
+    }
   }
   if (foundgrid == 0) {
     enzo::print("FLD Initialize ERROR: p{} could not locate his grid\n", MyProcessorNumber);
@@ -99,37 +87,37 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 #endif
 
   // set rank of self-gravity problem to 3
-//   rank = 3;
+  //   rank = 3;
   rank = MetaData.TopGridRank;
 
   // get processor layout from Grid
-  for (dim=0; dim<rank; dim++) 
+  for (dim = 0; dim < rank; dim++)
     layout[dim] = ThisGrid->GridData->GetProcessorLayout(dim);
-  
+
   // get processor location in MPI grid
-  for (dim=0; dim<rank; dim++) 
+  for (dim = 0; dim < rank; dim++)
     location[dim] = ThisGrid->GridData->GetProcessorLocation(dim);
 
   // get neighbor information from grid
-  for (dim=0; dim<rank; dim++) 
-    for (face=0; face<2; face++) 
-      NBors[dim][face] = ThisGrid->GridData->GetProcessorNeighbors(dim,face);
+  for (dim = 0; dim < rank; dim++)
+    for (face = 0; face < 2; face++)
+      NBors[dim][face] = ThisGrid->GridData->GetProcessorNeighbors(dim, face);
 
-//   if (debug)  printf("  Initialize: setting default parameters\n");
+  //   if (debug)  printf("  Initialize: setting default parameters\n");
 
   // set default module parameters
-  Nchem  = 1;           // hydrogen only
-  Model  = 1;           // case-B HII recombination coefficient
-  HFrac  = 1.0;         // all Hydrogen
-  ESpectrum = 1;        // T=10^5 blackbody spectrum
-  theta  = 1.0;         // backwards euler implicit time discret.
-  dtnorm = 2.0;         // use 2-norm for time step estimation
-  LimType = 4;          // ZEUS limiter
-  ErScale = 1.0;        // no radiation equation scaling
-  ecScale = 1.0;        // no energy equation scaling
-  NiScale = 1.0;        // no chemistry equation scaling
-  for (dim=0; dim<rank; dim++)     // set default radiation boundaries to 
-    for (face=0; face<2; face++)   //   periodic in each direction
+  Nchem = 1;                          // hydrogen only
+  Model = 1;                          // case-B HII recombination coefficient
+  HFrac = 1.0;                        // all Hydrogen
+  ESpectrum = 1;                      // T=10^5 blackbody spectrum
+  theta = 1.0;                        // backwards euler implicit time discret.
+  dtnorm = 2.0;                       // use 2-norm for time step estimation
+  LimType = 4;                        // ZEUS limiter
+  ErScale = 1.0;                      // no radiation equation scaling
+  ecScale = 1.0;                      // no energy equation scaling
+  NiScale = 1.0;                      // no chemistry equation scaling
+  for (dim = 0; dim < rank; dim++)    // set default radiation boundaries to
+    for (face = 0; face < 2; face++)  //   periodic in each direction
       BdryType[dim][face] = 0;
 
   // set default opacity parameters
@@ -146,30 +134,30 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   EnergyOpacityC4 = 0.0;
 
   // set default solver parameters
-  approx_jac         = 0;         // analytical jacobian
-  initial_guess      = 0;         // previous time step
-  AnalyticChem       = 1;         // use analytical QSS approach
-  newt_linesearch    = 1;         // use a linesearch in the Newton solver
-  newt_maxit         = 20;        // 20 Newton iterations
-  newt_norm          = 0;         // standard RMS norm
-  newt_INconst       = 1.0e-8;    // inexact Newton forcing constant
-  newt_tol           = 1.0e-6;    // default nonlinear tolerance
-  newt_MinLinesearch = 1.0e-12;   // minimum linesearch step length
-  sol_relch          = 0;         // HYPRE relative change stopping crit.
-  sol_printl         = 1;         // HYPRE print level
-  sol_log            = 1;         // HYPRE logging level
-  sol_zeroguess      = 1;         // HYPRE uses a zero initial guess
-  sol_maxit          = 50;        // HYPRE max multigrid iters
-  sol_rlxtype        = 1;         // HYPRE relaxation type
-  sol_npre           = 1;         // HYPRE num pre-smoothing steps
-  sol_npost          = 1;         // HYPRE num post-smoothing steps
+  approx_jac = 0;                // analytical jacobian
+  initial_guess = 0;             // previous time step
+  AnalyticChem = 1;              // use analytical QSS approach
+  newt_linesearch = 1;           // use a linesearch in the Newton solver
+  newt_maxit = 20;               // 20 Newton iterations
+  newt_norm = 0;                 // standard RMS norm
+  newt_INconst = 1.0e-8;         // inexact Newton forcing constant
+  newt_tol = 1.0e-6;             // default nonlinear tolerance
+  newt_MinLinesearch = 1.0e-12;  // minimum linesearch step length
+  sol_relch = 0;                 // HYPRE relative change stopping crit.
+  sol_printl = 1;                // HYPRE print level
+  sol_log = 1;                   // HYPRE logging level
+  sol_zeroguess = 1;             // HYPRE uses a zero initial guess
+  sol_maxit = 50;                // HYPRE max multigrid iters
+  sol_rlxtype = 1;               // HYPRE relaxation type
+  sol_npre = 1;                  // HYPRE num pre-smoothing steps
+  sol_npost = 1;                 // HYPRE num post-smoothing steps
 
   // set default chemistry constants
-  hnu0_HI   = 13.6;      // ionization energy of HI   [eV]
-  hnu0_HeI  = 24.6;      // ionization energy of HeI  [eV]
-  hnu0_HeII = 54.4;      // ionization energy of HeII [eV]
-  
-//   if (debug)  printf("  Initialize: checking input file\n");
+  hnu0_HI = 13.6;    // ionization energy of HI   [eV]
+  hnu0_HeI = 24.6;   // ionization energy of HeI  [eV]
+  hnu0_HeII = 54.4;  // ionization energy of HeII [eV]
+
+  //   if (debug)  printf("  Initialize: checking input file\n");
 
   ////////////////////////////////
   // if input file present, over-write defaults with module inputs
@@ -182,143 +170,145 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   // check whether input file is non-null
   if (MetaData.RadHydroParameterFname != NULL) {
     if ((fptr = fopen(MetaData.RadHydroParameterFname, "r")) == NULL)
-      enzo::print(stderr, "Error opening RadHydro parameter file {}, using defaults\n", MetaData.RadHydroParameterFname);
+      enzo::print(stderr, "Error opening RadHydro parameter file {}, using defaults\n",
+                  MetaData.RadHydroParameterFname);
     else {
-
       // read until out of lines
       while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-	enzo::read_param(line, "RadHydroESpectrum", ESpectrum);
-	enzo::read_param(line, "RadHydroChemistry", Nchem);
-	enzo::read_param(line, "RadHydroHFraction", HFrac);
-	enzo::read_param(line, "RadHydroModel", Model);
-	enzo::read_param(line, "RadHydroMaxDt", maxdt);
-	enzo::read_param(line, "RadHydroMinDt", mindt);
-	enzo::read_param(line, "RadHydroInitDt", initdt);
-	enzo::read_param(line, "RadHydroDtNorm", dtnorm);
-	enzo::read_param(line, "RadHydroDtRadFac", dtfac[0]);
-	enzo::read_param(line, "RadHydroDtGasFac", dtfac[1]);
-	enzo::read_param(line, "RadHydroDtChemFac", dtfac[2]);
-	enzo::read_param(line, "RadiationScaling", ErScale);
-	enzo::read_param(line, "EnergyCorrectionScaling", ecScale);
-	enzo::read_param(line, "ChemistryScaling", NiScale);
-	enzo::read_param(line, "RadHydroTheta", theta);
-	enzo::read_param(line, "RadHydroLimiterType", LimType);
-	enzo::read_param_array(line, "RadiationBoundaryX0Faces", BdryType[0], 2);
-	if (rank > 1) {
-	  enzo::read_param_array(line, "RadiationBoundaryX1Faces", BdryType[1], 2);
-	  if (rank > 2) {
-	    enzo::read_param_array(line, "RadiationBoundaryX2Faces", BdryType[2], 2);
-	  }
-	}
-	enzo::read_param(line, "RadHydroAprxJacobian", approx_jac);
-	enzo::read_param(line, "RadHydroInitialGuess", initial_guess);
-	enzo::read_param(line, "RadHydroAnalyticChem", AnalyticChem);
-	enzo::read_param(line, "RadHydroNewtLinesearch", newt_linesearch);
-	enzo::read_param(line, "RadHydroNewtIters", newt_maxit);
-	enzo::read_param(line, "RadHydroNewtNorm", newt_norm);
-	enzo::read_param(line, "RadHydroINConst", newt_INconst);
-	enzo::read_param(line, "RadHydroNewtTolerance", newt_tol);
-	enzo::read_param(line, "RadHydroMinLinesearch", newt_MinLinesearch);
-	enzo::read_param(line, "RadHydroMaxMGIters", sol_maxit);
-	enzo::read_param(line, "RadHydroMGRelaxType", sol_rlxtype);
-	enzo::read_param(line, "RadHydroMGPreRelax", sol_npre);
-	enzo::read_param(line, "RadHydroMGPostRelax", sol_npost);
-	enzo::read_param(line, "PlanckOpacityC0", PlanckOpacityC0);
-	enzo::read_param(line, "PlanckOpacityC1", PlanckOpacityC1);
-	enzo::read_param(line, "PlanckOpacityC2", PlanckOpacityC2);
-	enzo::read_param(line, "PlanckOpacityC3", PlanckOpacityC3);
-	enzo::read_param(line, "PlanckOpacityC4", PlanckOpacityC4);
-	enzo::read_param(line, "EnergyOpacityC0", EnergyOpacityC0);
-	enzo::read_param(line, "EnergyOpacityC1", EnergyOpacityC1);
-	enzo::read_param(line, "EnergyOpacityC2", EnergyOpacityC2);
-	enzo::read_param(line, "EnergyOpacityC3", EnergyOpacityC3);
-	enzo::read_param(line, "EnergyOpacityC4", EnergyOpacityC4);
-	
+        enzo::read_param(line, "RadHydroESpectrum", ESpectrum);
+        enzo::read_param(line, "RadHydroChemistry", Nchem);
+        enzo::read_param(line, "RadHydroHFraction", HFrac);
+        enzo::read_param(line, "RadHydroModel", Model);
+        enzo::read_param(line, "RadHydroMaxDt", maxdt);
+        enzo::read_param(line, "RadHydroMinDt", mindt);
+        enzo::read_param(line, "RadHydroInitDt", initdt);
+        enzo::read_param(line, "RadHydroDtNorm", dtnorm);
+        enzo::read_param(line, "RadHydroDtRadFac", dtfac[0]);
+        enzo::read_param(line, "RadHydroDtGasFac", dtfac[1]);
+        enzo::read_param(line, "RadHydroDtChemFac", dtfac[2]);
+        enzo::read_param(line, "RadiationScaling", ErScale);
+        enzo::read_param(line, "EnergyCorrectionScaling", ecScale);
+        enzo::read_param(line, "ChemistryScaling", NiScale);
+        enzo::read_param(line, "RadHydroTheta", theta);
+        enzo::read_param(line, "RadHydroLimiterType", LimType);
+        enzo::read_param_array(line, "RadiationBoundaryX0Faces", BdryType[0], 2);
+        if (rank > 1) {
+          enzo::read_param_array(line, "RadiationBoundaryX1Faces", BdryType[1], 2);
+          if (rank > 2) {
+            enzo::read_param_array(line, "RadiationBoundaryX2Faces", BdryType[2], 2);
+          }
+        }
+        enzo::read_param(line, "RadHydroAprxJacobian", approx_jac);
+        enzo::read_param(line, "RadHydroInitialGuess", initial_guess);
+        enzo::read_param(line, "RadHydroAnalyticChem", AnalyticChem);
+        enzo::read_param(line, "RadHydroNewtLinesearch", newt_linesearch);
+        enzo::read_param(line, "RadHydroNewtIters", newt_maxit);
+        enzo::read_param(line, "RadHydroNewtNorm", newt_norm);
+        enzo::read_param(line, "RadHydroINConst", newt_INconst);
+        enzo::read_param(line, "RadHydroNewtTolerance", newt_tol);
+        enzo::read_param(line, "RadHydroMinLinesearch", newt_MinLinesearch);
+        enzo::read_param(line, "RadHydroMaxMGIters", sol_maxit);
+        enzo::read_param(line, "RadHydroMGRelaxType", sol_rlxtype);
+        enzo::read_param(line, "RadHydroMGPreRelax", sol_npre);
+        enzo::read_param(line, "RadHydroMGPostRelax", sol_npost);
+        enzo::read_param(line, "PlanckOpacityC0", PlanckOpacityC0);
+        enzo::read_param(line, "PlanckOpacityC1", PlanckOpacityC1);
+        enzo::read_param(line, "PlanckOpacityC2", PlanckOpacityC2);
+        enzo::read_param(line, "PlanckOpacityC3", PlanckOpacityC3);
+        enzo::read_param(line, "PlanckOpacityC4", PlanckOpacityC4);
+        enzo::read_param(line, "EnergyOpacityC0", EnergyOpacityC0);
+        enzo::read_param(line, "EnergyOpacityC1", EnergyOpacityC1);
+        enzo::read_param(line, "EnergyOpacityC2", EnergyOpacityC2);
+        enzo::read_param(line, "EnergyOpacityC3", EnergyOpacityC3);
+        enzo::read_param(line, "EnergyOpacityC4", EnergyOpacityC4);
+
       }  // end loop over file lines
 
-      // if doing a Marshak-type problem (20 <= Model < 30), input 
+      // if doing a Marshak-type problem (20 <= Model < 30), input
       // additional Marshak parameters from the input file
-      if ( Model >= 20 && Model <= 29 ) {
+      if (Model >= 20 && Model <= 29) {
         MarshakParms = new Real[numMarshakParms];
-	rewind(fptr);
+        rewind(fptr);
         while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-	  enzo::read_param(line, "SuOlsonGreyEps", MarshakParms[0]);
+          enzo::read_param(line, "SuOlsonGreyEps", MarshakParms[0]);
         }  // end loop over file lines
-//         if (debug) printf("gFLDProblem_Initialize: SuOlsonGreyEps = %g\n",MarshakParms[0]);
+        //         if (debug) printf("gFLDProblem_Initialize: SuOlsonGreyEps = %g\n",MarshakParms[0]);
       }  // end Model IF statement
 
-      // if doing an ionization problem (ProblemTypes 410-415),  
-      // input additional parameters 
+      // if doing an ionization problem (ProblemTypes 410-415),
+      // input additional parameters
       rewind(fptr);
       if ((ProblemType >= 410) && (ProblemType <= 415)) {
-	IonizationParms[0] = 0.0;  // set defaults
-	IonizationParms[1] = 0.0;
-	IonizationParms[2] = 0.0;
-	IonizationParms[3] = 0.0;
-	IonizationParms[4] = 0.0;
+        IonizationParms[0] = 0.0;  // set defaults
+        IonizationParms[1] = 0.0;
+        IonizationParms[2] = 0.0;
+        IonizationParms[3] = 0.0;
+        IonizationParms[4] = 0.0;
         while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-	  enzo::read_param(line, "NGammaDot", IonizationParms[0]);
-	  enzo::read_param(line, "EtaRadius", IonizationParms[1]);
-	  enzo::read_param_multi(line, "EtaCenter", IonizationParms[2], IonizationParms[3], IonizationParms[4]);
+          enzo::read_param(line, "NGammaDot", IonizationParms[0]);
+          enzo::read_param(line, "EtaRadius", IonizationParms[1]);
+          enzo::read_param_multi(line, "EtaCenter", IonizationParms[2], IonizationParms[3],
+                                 IonizationParms[4]);
         }  // end loop over file lines
         if (debug) {
-	  enzo::print("gFLDProblem_Initialize: NGammaDot = {:g}\n", IonizationParms[0]);
-	  enzo::print("gFLDProblem_Initialize: EtaRadius = {:g}\n", IonizationParms[1]);
-	  enzo::print("gFLDProblem_Initialize: EtaCenter = {:g} {:g} {:g}\n", IonizationParms[2], IonizationParms[3], IonizationParms[4]);
-	}
+          enzo::print("gFLDProblem_Initialize: NGammaDot = {:g}\n", IonizationParms[0]);
+          enzo::print("gFLDProblem_Initialize: EtaRadius = {:g}\n", IonizationParms[1]);
+          enzo::print("gFLDProblem_Initialize: EtaCenter = {:g} {:g} {:g}\n", IonizationParms[2],
+                      IonizationParms[3], IonizationParms[4]);
+        }
       }  // end ProblemType IF statement
 
       fclose(fptr);
     }  // end successful file open
   }  // end if file name exists
- 
+
   // clean up
   delete[] dummy;
 
-//   if (debug)  printf("  Initialize: verifying inputs\n");
+  //   if (debug)  printf("  Initialize: verifying inputs\n");
 
   ////////////////////////////////
 
   // check that these give appropriate values, otherwise set dim to periodic
-  for (dim=0; dim<rank; dim++) 
-    for (face=0; face<2; face++)
+  for (dim = 0; dim < rank; dim++)
+    for (face = 0; face < 2; face++)
       /// ADD NEW BOUNDARY CONDITION TYPES HERE!
       if ((BdryType[dim][face] < 0) || (BdryType[dim][face] > 2)) {
-	enzo::print(stderr, "gFLDProblem_Initialize Warning: re-setting BC to periodic, dim {}, face {}\n", dim, face);
-	BdryType[dim][face] = 0;
+        enzo::print(stderr,
+                    "gFLDProblem_Initialize Warning: re-setting BC to periodic, dim {}, face {}\n",
+                    dim, face);
+        BdryType[dim][face] = 0;
       }
 
   // check that periodic faces match
-  for (dim=0; dim<rank; dim++) 
-    if ((BdryType[dim][0]*BdryType[dim][1] == 0) && 
-	(BdryType[dim][0]+BdryType[dim][1] != 0)) {
-      enzo::print(stderr, "gFLDProblem_Initialize Warning: non-matching periodic BCs, dim {}\n", dim);
+  for (dim = 0; dim < rank; dim++)
+    if ((BdryType[dim][0] * BdryType[dim][1] == 0) && (BdryType[dim][0] + BdryType[dim][1] != 0)) {
+      enzo::print(stderr, "gFLDProblem_Initialize Warning: non-matching periodic BCs, dim {}\n",
+                  dim);
       BdryType[dim][0] = 0;
       BdryType[dim][1] = 0;
     }
 
-
   // ensure that new EBdryVals array pointers are set to NULL
-  for (dim=0; dim<rank; dim++) 
-    for (face=0; face<2; face++) 
+  for (dim = 0; dim < rank; dim++)
+    for (face = 0; face < 2; face++)
       EBdryVals[dim][face] = NULL;
 
-
-//   if (debug)  printf("  Initialize: setting up subdomain information\n");
+  //   if (debug)  printf("  Initialize: setting up subdomain information\n");
 
   // set up subdomain information
   //   EdgeVals gives the location of the left/right edge of the
   //      domain (no bdry) -- start with Enzo grid size
-  for (dim=0; dim<rank; dim++) {
+  for (dim = 0; dim < rank; dim++) {
     EdgeVals[dim][0] = ThisGrid->GridData->GetGridLeftEdge(dim);
     EdgeVals[dim][1] = ThisGrid->GridData->GetGridRightEdge(dim);
   }
 
-  //   LocDims holds the dimensions of the local domain, 
+  //   LocDims holds the dimensions of the local domain,
   //   active cells only (no ghost or boundary cells)
-  for (dim=0; dim<rank; dim++)
-    LocDims[dim] = ThisGrid->GridData->GetGridEndIndex(dim)
-      - ThisGrid->GridData->GetGridStartIndex(dim) + 1;
+  for (dim = 0; dim < rank; dim++)
+    LocDims[dim] =
+        ThisGrid->GridData->GetGridEndIndex(dim) - ThisGrid->GridData->GetGridStartIndex(dim) + 1;
 
   // Nchem gives the number of chemical species
   if ((Nchem < 0) || (Nchem > 10)) {
@@ -347,7 +337,7 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   }
 
   // AnalyticChem requires an approximate Jacobian
-  if ((AnalyticChem) && (approx_jac==0)) {
+  if ((AnalyticChem) && (approx_jac == 0)) {
     approx_jac = 1;  // turn on approximate Jacobian
   }
 
@@ -396,7 +386,8 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     NiScale = 1.0;  // default is no scaling
   }
   if (debug)
-    enzo::print("gFLDProblem::Initialize p{}: ErScale = {:g}, ecScale = {:g}, NiScale = {:g}\n", MyProcessorNumber, ErScale, ecScale, NiScale);
+    enzo::print("gFLDProblem::Initialize p{}: ErScale = {:g}, ecScale = {:g}, NiScale = {:g}\n",
+                MyProcessorNumber, ErScale, ecScale, NiScale);
 
   // dtfac gives the desired percent change in values per step
   if (dtfac[0] <= 0.0) {
@@ -430,62 +421,70 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   }
 
   // set flags denoting if this processor is on the external boundary
-  for (dim=0; dim<rank; dim++) {
-    if (layout[dim]==0) {
+  for (dim = 0; dim < rank; dim++) {
+    if (layout[dim] == 0) {
       OnBdry[dim][0] = OnBdry[dim][1] = true;
-    }
-    else {
+    } else {
       OnBdry[dim][0] = (location[dim] == 0);
-      OnBdry[dim][1] = (location[dim] == layout[dim]-1);
+      OnBdry[dim][1] = (location[dim] == layout[dim] - 1);
     }
   }
-  if (debug){
-    enzo::print("gFLDProblem::Initialize p{}: rank = {}, Nchem = {}, HFrac = {:g}\n", MyProcessorNumber, rank, Nchem, HFrac);
-    enzo::print("gFLDProblem::Initialize p{}: layout = ({},{},{})\n", MyProcessorNumber, layout[0], layout[1], layout[2]);
-    enzo::print("gFLDProblem::Initialize p{}: location = ({},{},{})\n", MyProcessorNumber, location[0], location[1], location[2]);
+  if (debug) {
+    enzo::print("gFLDProblem::Initialize p{}: rank = {}, Nchem = {}, HFrac = {:g}\n",
+                MyProcessorNumber, rank, Nchem, HFrac);
+    enzo::print("gFLDProblem::Initialize p{}: layout = ({},{},{})\n", MyProcessorNumber, layout[0],
+                layout[1], layout[2]);
+    enzo::print("gFLDProblem::Initialize p{}: location = ({},{},{})\n", MyProcessorNumber,
+                location[0], location[1], location[2]);
   }
 
   //   for non-periodic domain, unset neighbor info.
-  for (dim=0; dim<rank; dim++) {
+  for (dim = 0; dim < rank; dim++) {
     if ((OnBdry[dim][0]) && (BdryType[dim][0] != 0))
       NBors[dim][0] = MPI_PROC_NULL;
     if ((OnBdry[dim][1]) && (BdryType[dim][1] != 0))
       NBors[dim][1] = MPI_PROC_NULL;
   }
   if (debug) {
-    enzo::print("gFLDProblem::Initialize p{}: EdgeVals = ({:g}:{:g},{:g}:{:g},{:g}:{:g})\n", MyProcessorNumber, EdgeVals[0][0], EdgeVals[0][1], EdgeVals[1][0], EdgeVals[1][1], EdgeVals[2][0], EdgeVals[2][1]);
-    enzo::print("gFLDProblem::Initialize p{}: OnBdry = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, Eint(OnBdry[0][0]), Eint(OnBdry[0][1]), Eint(OnBdry[1][0]), Eint(OnBdry[1][1]), Eint(OnBdry[2][0]), Eint(OnBdry[2][1]));
-    enzo::print("gFLDProblem::Initialize p{}: BdryType = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, BdryType[0][0], BdryType[0][1], BdryType[1][0], BdryType[1][1], BdryType[2][0], BdryType[2][1]);
-    enzo::print("gFLDProblem::Initialize p{}: NBors = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, NBors[0][0], NBors[0][1], NBors[1][0], NBors[1][1], NBors[2][0], NBors[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: EdgeVals = ({:g}:{:g},{:g}:{:g},{:g}:{:g})\n",
+                MyProcessorNumber, EdgeVals[0][0], EdgeVals[0][1], EdgeVals[1][0], EdgeVals[1][1],
+                EdgeVals[2][0], EdgeVals[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: OnBdry = ({}:{},{}:{},{}:{})\n", MyProcessorNumber,
+                Eint(OnBdry[0][0]), Eint(OnBdry[0][1]), Eint(OnBdry[1][0]), Eint(OnBdry[1][1]),
+                Eint(OnBdry[2][0]), Eint(OnBdry[2][1]));
+    enzo::print("gFLDProblem::Initialize p{}: BdryType = ({}:{},{}:{},{}:{})\n", MyProcessorNumber,
+                BdryType[0][0], BdryType[0][1], BdryType[1][0], BdryType[1][1], BdryType[2][0],
+                BdryType[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: NBors = ({}:{},{}:{},{}:{})\n", MyProcessorNumber,
+                NBors[0][0], NBors[0][1], NBors[1][0], NBors[1][1], NBors[2][0], NBors[2][1]);
   }
 
   // set initial time step into TopGrid
   ThisGrid->GridData->SetMaxRadiationDt(initdt);
-  
+
   // compute global dimension information
-  for (dim=0; dim<rank; dim++)
+  for (dim = 0; dim < rank; dim++)
     GlobDims[dim] = MetaData.TopGridDims[dim];
 
   // dx gives grid cell size (comoving, normalized units)
-  for (dim=0; dim<rank; dim++)
-    dx[dim] = (EdgeVals[dim][1]-EdgeVals[dim][0])/LocDims[dim];
+  for (dim = 0; dim < rank; dim++)
+    dx[dim] = (EdgeVals[dim][1] - EdgeVals[dim][0]) / LocDims[dim];
 
   // compute global index information for this subdomain
   Real fCellsLeft;
-  for (dim=0; dim<rank; dim++) {
-
+  for (dim = 0; dim < rank; dim++) {
     // the global indexing is easy if we're at the left edge
-    if (location[dim]==0)  SolvIndices[dim][0]=0;
+    if (location[dim] == 0)
+      SolvIndices[dim][0] = 0;
 
     // otherwise we compute the number of intervening cells to left edge
     else {
-
       // get floating point value for number of cells
-      fCellsLeft = (EdgeVals[dim][0] - DomainLeftEdge[dim])/dx[dim];
+      fCellsLeft = (EdgeVals[dim][0] - DomainLeftEdge[dim]) / dx[dim];
 
       // round floating point value to closest integer
-      SolvIndices[dim][0] =  (long) (fCellsLeft >= 0.0) ?
-	(trunc(fCellsLeft+0.5)) : (trunc(fCellsLeft-0.5));
+      SolvIndices[dim][0] =
+          (long)(fCellsLeft >= 0.0) ? (trunc(fCellsLeft + 0.5)) : (trunc(fCellsLeft - 0.5));
     }
 
     // add on local size to obtain right edge indices
@@ -493,42 +492,46 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   }
 
   // adjust SolvIndices, SolvOff for Dirichlet boundary zones
-  for (dim=0; dim<rank; dim++) {
+  for (dim = 0; dim < rank; dim++) {
     SolvOff[dim] = 0;
-    if (OnBdry[dim][0]  && (BdryType[dim][0] == 1)) {
+    if (OnBdry[dim][0] && (BdryType[dim][0] == 1)) {
       SolvIndices[dim][0] -= 1;
       SolvOff[dim] = 1;
     }
-    if (OnBdry[dim][1]  && (BdryType[dim][1] == 1))
+    if (OnBdry[dim][1] && (BdryType[dim][1] == 1))
       SolvIndices[dim][1] += 1;
   }
 
   // store local array sizes (active + ghost)
-  for (dim=0; dim<rank; dim++)
-    ArrDims[dim] = LocDims[dim] + 2*NumberOfGhostZones;
+  for (dim = 0; dim < rank; dim++)
+    ArrDims[dim] = LocDims[dim] + 2 * NumberOfGhostZones;
 
   if (debug) {
-    enzo::print("gFLDProblem::Initialize p{}: SolvIndices = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, SolvIndices[0][0], SolvIndices[0][1], SolvIndices[1][0], SolvIndices[1][1], SolvIndices[2][0], SolvIndices[2][1]);
-    enzo::print("gFLDProblem::Initialize p{}: SolvOff = ({},{},{})\n", MyProcessorNumber, SolvOff[0], SolvOff[1], SolvOff[2]);
-    enzo::print("gFLDProblem::Initialize p{}: LocDims = ({},{},{})\n", MyProcessorNumber, LocDims[0], LocDims[1], LocDims[2]);
-    enzo::print("gFLDProblem::Initialize p{}: ArrDims = ({},{},{})\n", MyProcessorNumber, ArrDims[0], ArrDims[1], ArrDims[2]);
+    enzo::print("gFLDProblem::Initialize p{}: SolvIndices = ({}:{},{}:{},{}:{})\n",
+                MyProcessorNumber, SolvIndices[0][0], SolvIndices[0][1], SolvIndices[1][0],
+                SolvIndices[1][1], SolvIndices[2][0], SolvIndices[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: SolvOff = ({},{},{})\n", MyProcessorNumber,
+                SolvOff[0], SolvOff[1], SolvOff[2]);
+    enzo::print("gFLDProblem::Initialize p{}: LocDims = ({},{},{})\n", MyProcessorNumber,
+                LocDims[0], LocDims[1], LocDims[2]);
+    enzo::print("gFLDProblem::Initialize p{}: ArrDims = ({},{},{})\n", MyProcessorNumber,
+                ArrDims[0], ArrDims[1], ArrDims[2]);
   }
 
-//   if (debug)  printf("  Initialize: setting up EnzoVectors\n");
+  //   if (debug)  printf("  Initialize: setting up EnzoVectors\n");
 
   // set up vector container for previous time step (empty data)
-  Eint xghosts = NumberOfGhostZones, yghosts=0, zghosts=0;
+  Eint xghosts = NumberOfGhostZones, yghosts = 0, zghosts = 0;
   if (rank > 1) {
     yghosts = NumberOfGhostZones;
     if (rank > 2) {
       zghosts = NumberOfGhostZones;
     }
   }
-  Eint empty=1;
-  U0 = new EnzoVector(LocDims[0], LocDims[1], LocDims[2], 
-		      xghosts, xghosts, yghosts, yghosts, zghosts, zghosts, 
-		      2+Nchem, NBors[0][0], NBors[0][1], NBors[1][0], 
-		      NBors[1][1], NBors[2][0], NBors[2][1], empty);
+  Eint empty = 1;
+  U0 = new EnzoVector(LocDims[0], LocDims[1], LocDims[2], xghosts, xghosts, yghosts, yghosts,
+                      zghosts, zghosts, 2 + Nchem, NBors[0][0], NBors[0][1], NBors[1][0],
+                      NBors[1][1], NBors[2][0], NBors[2][1], empty);
   GhDims[0][0] = xghosts;
   GhDims[0][1] = xghosts;
   GhDims[1][0] = yghosts;
@@ -537,123 +540,125 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   GhDims[2][1] = zghosts;
 
   if (debug)
-    enzo::print("gFLDProblem::Initialize p{}: GhDims = ({}:{},{}:{},{}:{})\n", MyProcessorNumber, GhDims[0][0], GhDims[0][1], GhDims[1][0], GhDims[1][1], GhDims[2][0], GhDims[2][1]);
+    enzo::print("gFLDProblem::Initialize p{}: GhDims = ({}:{},{}:{},{}:{})\n", MyProcessorNumber,
+                GhDims[0][0], GhDims[0][1], GhDims[1][0], GhDims[1][1], GhDims[2][0], GhDims[2][1]);
 
   // set up vectors for temporary storage and Jacobian components
-  sol  = U0->clone();
+  sol = U0->clone();
   tmp1 = U0->clone();
   tmp2 = U0->clone();
   tmp3 = U0->clone();
-  rhs  = U0->clone();
+  rhs = U0->clone();
   rhs0 = U0->clone();
   extsrc = U0->clone();
-  FluidEnergyCorrection = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  Temp = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  OpacityP = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  OpacityE = new Real[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-//   Eta = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
-  L = (EnzoVector **) new EnzoVector*[2+Nchem];
-  for (i=0; i<(2+Nchem); i++)  L[i] = U0->clone();
+  FluidEnergyCorrection = new Real[ArrDims[0] * ArrDims[1] * ArrDims[2]];
+  Temp = new Real[ArrDims[0] * ArrDims[1] * ArrDims[2]];
+  OpacityP = new Real[ArrDims[0] * ArrDims[1] * ArrDims[2]];
+  OpacityE = new Real[ArrDims[0] * ArrDims[1] * ArrDims[2]];
+  //   Eta = new float[ArrDims[0]*ArrDims[1]*ArrDims[2]];
+  L = (EnzoVector **)new EnzoVector *[2 + Nchem];
+  for (i = 0; i < (2 + Nchem); i++)
+    L[i] = U0->clone();
 
   // set up InexactNewton solver
   INSolve = new InexactNewtonSolver(sol);
 
-
-//   if (debug)  printf("  Initialize: setting up CoolData object\n");
+  //   if (debug)  printf("  Initialize: setting up CoolData object\n");
 
   // ensure that CoolData object has been set up
-  if (CoolData.ceHI == NULL) 
-    if (InitializeRateData(MetaData.Time) == FAIL) 
+  if (CoolData.ceHI == NULL)
+    if (InitializeRateData(MetaData.Time) == FAIL)
       ENZO_FAIL("Error in InitializeRateData.");
   // un-scale rates for use within RadHydro solver (handles its own units)
   {
     DenUnits = LenUnits = TempUnits = TimeUnits = VelUnits = MassUnits = aUnits = 1.0;
-    if (GetUnits(&DenUnits, &LenUnits, &TempUnits, 
-	         &TimeUnits, &VelUnits, &MassUnits, MetaData.Time) == FAIL) 
+    if (GetUnits(&DenUnits, &LenUnits, &TempUnits, &TimeUnits, &VelUnits, &MassUnits,
+                 MetaData.Time) == FAIL)
       ENZO_FAIL("Error in GetUnits.");
-    a = 1.0; adot = 0.0;
+    a = 1.0;
+    adot = 0.0;
     if (ComovingCoordinates) {
-      if (CosmologyComputeExpansionFactor(MetaData.Time, &a, &adot) == FAIL) 
+      if (CosmologyComputeExpansionFactor(MetaData.Time, &a, &adot) == FAIL)
         ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
-      aUnits = 1.0/(1.0 + InitialRedshift);
+      aUnits = 1.0 / (1.0 + InitialRedshift);
     }
     Real tbase1 = TimeUnits;
-    Real xbase1 = LenUnits/(a*aUnits);
-    Real dbase1 = DenUnits*a*a*a*aUnits*aUnits*aUnits;
-    Real kunit  = (aUnits*aUnits*aUnits*mh) / (dbase1*tbase1);
-    Real kunit_3bdy  = kunit * (aUnits*aUnits*aUnits*mh) / dbase1;
-    Real coolunit = (aUnits*aUnits*aUnits*aUnits*aUnits*xbase1*xbase1*mh*mh) 
-                     / (tbase1*tbase1*tbase1*dbase1);
-    for (i=0; i<CoolData.NumberOfTemperatureBins; i++) {
-      RateData.k1[i]      *= kunit;
-      RateData.k2[i]      *= kunit;
-      RateData.k3[i]      *= kunit;
-      RateData.k4[i]      *= kunit;
-      RateData.k5[i]      *= kunit;
-      RateData.k6[i]      *= kunit;
-      RateData.k7[i]      *= kunit;
-      RateData.k8[i]      *= kunit;
-      RateData.k9[i]      *= kunit;
-      RateData.k10[i]     *= kunit;
-      RateData.k11[i]     *= kunit;
-      RateData.k12[i]     *= kunit;
-      RateData.k13[i]     *= kunit;
-      RateData.k13dd[i]   *= kunit;
-      RateData.k14[i]     *= kunit;
-      RateData.k15[i]     *= kunit;
-      RateData.k16[i]     *= kunit;
-      RateData.k17[i]     *= kunit;
-      RateData.k18[i]     *= kunit;
-      RateData.k19[i]     *= kunit;
-      RateData.k20[i]     *= kunit;
-      RateData.k21[i]     *= kunit;
-      RateData.k22[i]     *= kunit_3bdy;
-      RateData.k50[i]     *= kunit;
-      RateData.k51[i]     *= kunit;
-      RateData.k52[i]     *= kunit;
-      RateData.k53[i]     *= kunit;
-      RateData.k54[i]     *= kunit;
-      RateData.k55[i]     *= kunit;
-      RateData.k56[i]     *= kunit;
-      CoolData.ceHI[i]    *= coolunit;
-      CoolData.ceHeI[i]   *= coolunit;
-      CoolData.ceHeII[i]  *= coolunit;
-      CoolData.ciHI[i]    *= coolunit;
-      CoolData.ciHeI[i]   *= coolunit;
-      CoolData.ciHeIS[i]  *= coolunit;
-      CoolData.ciHeII[i]  *= coolunit;
-      CoolData.reHII[i]   *= coolunit;
+    Real xbase1 = LenUnits / (a * aUnits);
+    Real dbase1 = DenUnits * a * a * a * aUnits * aUnits * aUnits;
+    Real kunit = (aUnits * aUnits * aUnits * mh) / (dbase1 * tbase1);
+    Real kunit_3bdy = kunit * (aUnits * aUnits * aUnits * mh) / dbase1;
+    Real coolunit = (aUnits * aUnits * aUnits * aUnits * aUnits * xbase1 * xbase1 * mh * mh) /
+                    (tbase1 * tbase1 * tbase1 * dbase1);
+    for (i = 0; i < CoolData.NumberOfTemperatureBins; i++) {
+      RateData.k1[i] *= kunit;
+      RateData.k2[i] *= kunit;
+      RateData.k3[i] *= kunit;
+      RateData.k4[i] *= kunit;
+      RateData.k5[i] *= kunit;
+      RateData.k6[i] *= kunit;
+      RateData.k7[i] *= kunit;
+      RateData.k8[i] *= kunit;
+      RateData.k9[i] *= kunit;
+      RateData.k10[i] *= kunit;
+      RateData.k11[i] *= kunit;
+      RateData.k12[i] *= kunit;
+      RateData.k13[i] *= kunit;
+      RateData.k13dd[i] *= kunit;
+      RateData.k14[i] *= kunit;
+      RateData.k15[i] *= kunit;
+      RateData.k16[i] *= kunit;
+      RateData.k17[i] *= kunit;
+      RateData.k18[i] *= kunit;
+      RateData.k19[i] *= kunit;
+      RateData.k20[i] *= kunit;
+      RateData.k21[i] *= kunit;
+      RateData.k22[i] *= kunit_3bdy;
+      RateData.k50[i] *= kunit;
+      RateData.k51[i] *= kunit;
+      RateData.k52[i] *= kunit;
+      RateData.k53[i] *= kunit;
+      RateData.k54[i] *= kunit;
+      RateData.k55[i] *= kunit;
+      RateData.k56[i] *= kunit;
+      CoolData.ceHI[i] *= coolunit;
+      CoolData.ceHeI[i] *= coolunit;
+      CoolData.ceHeII[i] *= coolunit;
+      CoolData.ciHI[i] *= coolunit;
+      CoolData.ciHeI[i] *= coolunit;
+      CoolData.ciHeIS[i] *= coolunit;
+      CoolData.ciHeII[i] *= coolunit;
+      CoolData.reHII[i] *= coolunit;
       CoolData.reHeII1[i] *= coolunit;
       CoolData.reHeII2[i] *= coolunit;
       CoolData.reHeIII[i] *= coolunit;
-      CoolData.brem[i]    *= coolunit;
+      CoolData.brem[i] *= coolunit;
     }
-    CoolData.comp   *= coolunit;
-    CoolData.piHI   *= coolunit;
-    CoolData.piHeI  *= coolunit;
+    CoolData.comp *= coolunit;
+    CoolData.piHI *= coolunit;
+    CoolData.piHeI *= coolunit;
     CoolData.piHeII *= coolunit;
   }
 
-//   if (debug)  printf("  Initialize: computing radiation spectrum integrals\n");
+  //   if (debug)  printf("  Initialize: computing radiation spectrum integrals\n");
 
   // compute Radiation Energy spectrum integrals
-  if (this->ComputeRadiationIntegrals() == FAIL) 
+  if (this->ComputeRadiationIntegrals() == FAIL)
     ENZO_FAIL("gFLDProblem::Initialize Error in computing radiation spectrum integrals");
 
-//   if (debug)  printf("  Initialize: initializing HYPRE data structures\n");
+  //   if (debug)  printf("  Initialize: initializing HYPRE data structures\n");
 
 #ifdef USE_HYPRE
   // initialize HYPRE stuff
   //    initialize the diagnostic information
   totIters = 0;
 
-//   if (debug)  printf("     HYPRE_StructGridCreate\n");
+  //   if (debug)  printf("     HYPRE_StructGridCreate\n");
 
   //    set up the grid
   //       create the grid object
   HYPRE_StructGridCreate(MPI_COMM_WORLD, rank, &grid);
 
-//   if (debug)  printf("     HYPRE_StructGridSetExtents\n");
+  //   if (debug)  printf("     HYPRE_StructGridSetExtents\n");
 
   //       set my grid extents as if we have one part with multiple boxes.
   //       Have each processor describe it's own global extents
@@ -661,73 +666,90 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   std::int32_t iupper[3] = {SolvIndices[0][1], SolvIndices[1][1], SolvIndices[2][1]};
   HYPRE_StructGridSetExtents(grid, ilower, iupper);
 
-//   if (debug)  printf("     HYPRE_StructGridSetPeriodic\n");
+  //   if (debug)  printf("     HYPRE_StructGridSetPeriodic\n");
 
   //       set grid periodicity
   std::int32_t periodicity[3] = {0, 0, 0};
-  if (BdryType[0][0] == 0)  periodicity[0] = GlobDims[0];
-  if (BdryType[1][0] == 0)  periodicity[1] = GlobDims[1];
-  if (BdryType[2][0] == 0)  periodicity[2] = GlobDims[2];
+  if (BdryType[0][0] == 0)
+    periodicity[0] = GlobDims[0];
+  if (BdryType[1][0] == 0)
+    periodicity[1] = GlobDims[1];
+  if (BdryType[2][0] == 0)
+    periodicity[2] = GlobDims[2];
   HYPRE_StructGridSetPeriodic(grid, periodicity);
-  
-//   if (debug)  printf("     HYPRE_StructGridAssemble\n");
+
+  //   if (debug)  printf("     HYPRE_StructGridAssemble\n");
 
   //       assemble the grid
   HYPRE_StructGridAssemble(grid);
 
-//   if (debug)  printf("     HYPRE_StructStencilCreate\n");
+  //   if (debug)  printf("     HYPRE_StructStencilCreate\n");
 
   //   set up the stencil
-  if (rank == 1) 
+  if (rank == 1)
     stSize = 3;
   else if (rank == 2)
     stSize = 5;
-  else 
+  else
     stSize = 7;
   HYPRE_StructStencilCreate(rank, stSize, &stencil);
 
-//   if (debug)  printf("     HYPRE_StructStencilSetElement\n");
+  //   if (debug)  printf("     HYPRE_StructStencilSetElement\n");
 
   //      set stencil entries
   std::int32_t offset[3];
-  std::int32_t stentry=0;
+  std::int32_t stentry = 0;
   //         dependency to x2 left
   if (rank == 3) {
-    offset[0] = 0;  offset[1] = 0;  offset[2] = -1;
+    offset[0] = 0;
+    offset[1] = 0;
+    offset[2] = -1;
     HYPRE_StructStencilSetElement(stencil, stentry++, offset);
   }
   //         dependency to x1 left
   if (rank >= 2) {
-    offset[0] = 0;  offset[1] = -1;  offset[2] = 0;
+    offset[0] = 0;
+    offset[1] = -1;
+    offset[2] = 0;
     HYPRE_StructStencilSetElement(stencil, stentry++, offset);
   }
   //         dependency to x0 left
-  offset[0] = -1;  offset[1] = 0;  offset[2] = 0;
+  offset[0] = -1;
+  offset[1] = 0;
+  offset[2] = 0;
   HYPRE_StructStencilSetElement(stencil, stentry++, offset);
   //         dependency to self
-  offset[0] = 0;  offset[1] = 0;  offset[2] = 0;
+  offset[0] = 0;
+  offset[1] = 0;
+  offset[2] = 0;
   HYPRE_StructStencilSetElement(stencil, stentry++, offset);
   //         dependency to x0 right
-  offset[0] = 1;  offset[1] = 0;  offset[2] = 0;
+  offset[0] = 1;
+  offset[1] = 0;
+  offset[2] = 0;
   HYPRE_StructStencilSetElement(stencil, stentry++, offset);
   //         dependency to x1 right
   if (rank >= 2) {
-    offset[0] = 0;  offset[1] = 1;  offset[2] = 0;
+    offset[0] = 0;
+    offset[1] = 1;
+    offset[2] = 0;
     HYPRE_StructStencilSetElement(stencil, stentry++, offset);
   }
   //         dependency to x2 right
   if (rank == 3) {
-    offset[0] = 0;  offset[1] = 0;  offset[2] = 1;
+    offset[0] = 0;
+    offset[1] = 0;
+    offset[2] = 1;
     HYPRE_StructStencilSetElement(stencil, stentry++, offset);
   }
 
-//   if (debug)  printf("     HYPRE_Struct{Matrix/Vector}*\n");
+  //   if (debug)  printf("     HYPRE_Struct{Matrix/Vector}*\n");
 
   //   allocate temporary arrays
-  Eint Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
-  Eint Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
-  Eint Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
-  Ptmpvec = new double[stSize*Nx*Ny*Nz];
+  Eint Nx = (SolvIndices[0][1] - SolvIndices[0][0] + 1);
+  Eint Ny = (SolvIndices[1][1] - SolvIndices[1][0] + 1);
+  Eint Nz = (SolvIndices[2][1] - SolvIndices[2][0] + 1);
+  Ptmpvec = new double[stSize * Nx * Ny * Nz];
   HYPREbuff = new double[Nx];
   HYPRE_StructMatrixCreate(MPI_COMM_WORLD, grid, stencil, &P);
   HYPRE_StructMatrixInitialize(P);
@@ -739,17 +761,17 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 #else  // ifdef USE_HYPRE
 
   ENZO_FAIL("gFLDProblem_Initialize ERROR: module requires USE_HYPRE to be set!");
-  
+
 #endif
 
-//   if (debug)  printf("  Initialize: checking MG solver parameters\n");
+  //   if (debug)  printf("  Initialize: checking MG solver parameters\n");
 
   //   check MG solver parameters
   if (sol_maxit < 0) {
     enzo::print(stderr, "Illegal RadHydroMaxMGIters = {}. Setting to 20\n", sol_maxit);
     sol_maxit = 20;
   }
-  if ((sol_rlxtype<0) || (sol_rlxtype>3)) {
+  if ((sol_rlxtype < 0) || (sol_rlxtype > 3)) {
     enzo::print(stderr, "Illegal RadHydroMGRelaxType = {}. Setting to 1\n", sol_rlxtype);
     sol_rlxtype = 1;
   }
@@ -762,7 +784,7 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     sol_npost = 1;
   }
 
-//   if (debug)  printf("  Initialize: checking Newton solver parameters\n");
+  //   if (debug)  printf("  Initialize: checking Newton solver parameters\n");
 
   //   check Newton solver parameters
   if (newt_maxit < 1) {
@@ -782,453 +804,421 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
     newt_INconst = 1.0e-8;
   }
   if ((newt_MinLinesearch < 1.0e-15) || (newt_MinLinesearch > 1.0e-3)) {
-    enzo::print(stderr, "Illegal RadHydroMinLinesearch = {:g}. Setting to 1e-12\n", newt_MinLinesearch);
+    enzo::print(stderr, "Illegal RadHydroMinLinesearch = {:g}. Setting to 1e-12\n",
+                newt_MinLinesearch);
     newt_MinLinesearch = 1.0e-12;
   }
   // if linesearch enabled (default), force INconst to be small
   if ((newt_linesearch) && (newt_INconst > 1e-4)) {
-    if (debug) 
-      enzo::print("Warning: when using linesearch, RadHydroINConst should be small.  Resettingto 1.0e-4\n");
+    if (debug)
+      enzo::print(
+          "Warning: when using linesearch, RadHydroINConst should be small.  Resettingto 1.0e-4\n");
     newt_INconst = 1.0e-4;
   }
 
-
-
-//   if (debug)  printf("  Initialize: calling local problem initializers\n");
+  //   if (debug)  printf("  Initialize: calling local problem initializers\n");
 
   ////////////////////////////////
-  // set up the boundary conditions on the radiation field, 
+  // set up the boundary conditions on the radiation field,
   // depending on the ProblemType
   Real ZERO = 0.0;
-  Real ONE  = 1.0;
+  Real ONE = 1.0;
   Real SMALL = 1.0e-6;
   fptr = NULL;
 
   // set boundary conditions based on problem type
   // (default to homogeneous Dirichlet)
   switch (ProblemType) {
-    
-  // ODE test problem, set BCs based on input.  
-  // 0 implies periodic, otherwise set to homogeneous Dirichlet
-  case 400:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RadHydroConstTestInitialize(fptr, fptr, TopGrid, 
-				    MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in RadHydroConstTestInitialize.");
-    
-    if (BdryType[0][0] != 0) {
-      if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-      if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    }
-    if ( MetaData.TopGridRank >= 2 ) {
-      if (BdryType[1][0] != 0) {
-	if (this->SetupBoundary(1,0,1,&ZERO) == FAIL) 
-	  ENZO_FAIL("Error setting x1 left radiation BCs.");
-	if (this->SetupBoundary(1,1,1,&ZERO) == FAIL) 
-	  ENZO_FAIL("Error setting x1 right radiation BCs.");
+    // ODE test problem, set BCs based on input.
+    // 0 implies periodic, otherwise set to homogeneous Dirichlet
+    case 400:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RadHydroConstTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RadHydroConstTestInitialize.");
+
+      if (BdryType[0][0] != 0) {
+        if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
+        if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
       }
-    }
-    if ( MetaData.TopGridRank == 3 ) {
-      if (BdryType[2][0] != 0) {
-	if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-	  ENZO_FAIL("Error setting x2 left radiation BCs.");
-	if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-	  ENZO_FAIL("Error setting x2 right radiation BCs.");
+      if (MetaData.TopGridRank >= 2) {
+        if (BdryType[1][0] != 0) {
+          if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+            ENZO_FAIL("Error setting x1 left radiation BCs.");
+          if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+            ENZO_FAIL("Error setting x1 right radiation BCs.");
+        }
       }
-    }
-    break;
-    
-  // Streaming test problem: set Dirichlet BC to value of 1.0, 
-  // or Neumann BC to value of 0.0; leave Periodic BC alone
-  case 401:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RadHydroStreamTestInitialize(fptr, fptr, TopGrid, 
-				     MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in RadHydroStreamTestInitialize.");
-    
-    //   x0, left
-    if (BdryType[0][0] == 1) {
-      if (this->SetupBoundary(0,0,1,&ONE) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-    }
-    else if (BdryType[0][0] == 2) {
-      if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-    }
-    
-    //   x0, right
-    if (BdryType[0][1] == 1) {
-      if (this->SetupBoundary(0,1,1,&ONE) == FAIL) 
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    }
-    else if (BdryType[0][1] == 2) {
-      if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    }
-    
-    //   x1, left
-    if (BdryType[1][0] == 1) {
-      if (this->SetupBoundary(1,0,1,&ONE) == FAIL) 
-	ENZO_FAIL("Error setting x1 left radiation BCs.");
-    }
-    else if (BdryType[1][0] == 2) {
-      if (this->SetupBoundary(1,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x1 left radiation BCs.");
-    }
-    
-    //   x1, right
-    if (BdryType[1][1] == 1) {
-      if (this->SetupBoundary(1,1,1,&ONE) == FAIL) 
-	ENZO_FAIL("Error setting x1 right radiation BCs.");
-    }
-    else if (BdryType[1][1] == 2) {
-      if (this->SetupBoundary(1,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x1 right radiation BCs.");
-    }
-    
-    //   x2, left
-    if ( MetaData.TopGridRank == 3 ) {
-      if (BdryType[2][0] == 1) {
-	if (this->SetupBoundary(2,0,1,&ONE) == FAIL) 
-	  ENZO_FAIL("Error setting x2 left radiation BCs.");
+      if (MetaData.TopGridRank == 3) {
+        if (BdryType[2][0] != 0) {
+          if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+            ENZO_FAIL("Error setting x2 left radiation BCs.");
+          if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+            ENZO_FAIL("Error setting x2 right radiation BCs.");
+        }
       }
-      else if (BdryType[2][0] == 2) {
-	if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-	  ENZO_FAIL("Error setting x2 left radiation BCs.");
+      break;
+
+    // Streaming test problem: set Dirichlet BC to value of 1.0,
+    // or Neumann BC to value of 0.0; leave Periodic BC alone
+    case 401:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RadHydroStreamTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RadHydroStreamTestInitialize.");
+
+      //   x0, left
+      if (BdryType[0][0] == 1) {
+        if (this->SetupBoundary(0, 0, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
+      } else if (BdryType[0][0] == 2) {
+        if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
       }
-      
+
+      //   x0, right
+      if (BdryType[0][1] == 1) {
+        if (this->SetupBoundary(0, 1, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
+      } else if (BdryType[0][1] == 2) {
+        if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
+      }
+
+      //   x1, left
+      if (BdryType[1][0] == 1) {
+        if (this->SetupBoundary(1, 0, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x1 left radiation BCs.");
+      } else if (BdryType[1][0] == 2) {
+        if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x1 left radiation BCs.");
+      }
+
+      //   x1, right
+      if (BdryType[1][1] == 1) {
+        if (this->SetupBoundary(1, 1, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x1 right radiation BCs.");
+      } else if (BdryType[1][1] == 2) {
+        if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x1 right radiation BCs.");
+      }
+
+      //   x2, left
+      if (MetaData.TopGridRank == 3) {
+        if (BdryType[2][0] == 1) {
+          if (this->SetupBoundary(2, 0, 1, &ONE) == FAIL)
+            ENZO_FAIL("Error setting x2 left radiation BCs.");
+        } else if (BdryType[2][0] == 2) {
+          if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+            ENZO_FAIL("Error setting x2 left radiation BCs.");
+        }
+
+        //   x2, right
+        if (BdryType[2][1] == 1) {
+          if (this->SetupBoundary(2, 1, 1, &ONE) == FAIL)
+            ENZO_FAIL("Error setting x2 right radiation BCs.");
+        } else if (BdryType[2][1] == 2) {
+          if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+            ENZO_FAIL("Error setting x2 right radiation BCs.");
+        }
+      }
+      break;
+
+    // Pulse test problem: set Dirichlet BC to value of 1.0,
+    // or Neumann BC to value of 0.0; leave Periodic BC alone
+    case 402:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RadHydroPulseTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RadHydroPulseTestInitialize.");
+
+      //   x0, left
+      if (BdryType[0][0] == 1) {
+        if (this->SetupBoundary(0, 0, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
+      } else if (BdryType[0][0] == 2) {
+        if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
+      }
+
+      //   x0, right
+      if (BdryType[0][1] == 1) {
+        if (this->SetupBoundary(0, 1, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
+      } else if (BdryType[0][1] == 2) {
+        if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
+      }
+
+      //   x1, left
+      if (BdryType[1][0] == 1) {
+        if (this->SetupBoundary(1, 0, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x1 left radiation BCs.");
+      } else if (BdryType[1][0] == 2) {
+        if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x1 left radiation BCs.");
+      }
+
+      //   x1, right
+      if (BdryType[1][1] == 1) {
+        if (this->SetupBoundary(1, 1, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x1 right radiation BCs.");
+      } else if (BdryType[1][1] == 2) {
+        if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x1 right radiation BCs.");
+      }
+
+      //   x2, left
+      if (MetaData.TopGridRank == 3) {
+        if (BdryType[2][0] == 1) {
+          if (this->SetupBoundary(2, 0, 1, &ONE) == FAIL)
+            ENZO_FAIL("Error setting x2 left radiation BCs.");
+        } else if (BdryType[2][0] == 2) {
+          if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+            ENZO_FAIL("Error setting x2 left radiation BCs.");
+        }
+
+        //   x2, right
+        if (BdryType[2][1] == 1) {
+          if (this->SetupBoundary(2, 1, 1, &ONE) == FAIL)
+            ENZO_FAIL("Error setting x2 right radiation BCs.");
+        } else if (BdryType[2][1] == 2) {
+          if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+            ENZO_FAIL("Error setting x2 right radiation BCs.");
+        }
+      }
+      break;
+
+    // Grey Marshak test problem: set Dirichlet BC to value of 1.0,
+    // or Neumann BC to value of 0.0; leave Periodic BC alone
+    case 403:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RadHydroGreyMarshakWaveInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RadHydroGreyMarshakWaveInitialize.");
+
+      //   x0, left
+      if (BdryType[0][0] == 1) {
+        if (this->SetupBoundary(0, 0, 1, &ONE) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
+      } else if (BdryType[0][0] == 2) {
+        if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
+      }
+
+      //   x0, right
+      if (BdryType[0][1] == 1) {
+        //if (this->SetupBoundary(0,1,1,&ONE) == FAIL)
+        if (this->SetupBoundary(0, 1, 1, &SMALL) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
+      } else if (BdryType[0][1] == 2) {
+        if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
+      }
+      break;
+
+    // Astrophysical and Lowrie & Edwards Radiating shock test problems:
+    // set Neumann value to 0.0; leave Periodic BC alone
+    case 404:
+    case 405:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RadHydroRadShockInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RadHydroRadShockInitialize.");
+      //   x0, left
+      if (BdryType[0][0] == 2) {
+        if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
+      }
+
+      //   x0, right
+      if (BdryType[0][1] == 2) {
+        if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
+      }
+
+      //   x1, left
+      if (BdryType[1][0] == 2) {
+        if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x1 left radiation BCs.");
+      }
+
+      //   x1, right
+      if (BdryType[1][1] == 2) {
+        if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x1 right radiation BCs.");
+      }
+
+      //   x2, left
+      if (BdryType[2][0] == 2) {
+        if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x2 left radiation BCs.");
+      }
+
+      //   x1, right
+      if (BdryType[2][1] == 2) {
+        if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x2 right radiation BCs.");
+      }
+
+      break;
+
+    // Ionization tests 0 and 1: set zero-gradient (homogeneous Neumann)
+    // boundary conditions on all faces.
+    case 410:
+    case 411:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RHIonizationTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RHIonizationTestInitialize.");
+
+      //   x0, left
+      if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x0 left radiation BCs.");
+      //   x0, right
+      if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x0 right radiation BCs.");
+      //   x1, left
+      if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x1 left radiation BCs.");
+      //   x1, right
+      if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x1 right radiation BCs.");
+      //   x2, left
+      if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x2 left radiation BCs.");
       //   x2, right
-      if (BdryType[2][1] == 1) {
-	if (this->SetupBoundary(2,1,1,&ONE) == FAIL) 
-	  ENZO_FAIL("Error setting x2 right radiation BCs.");
-      }
-      else if (BdryType[2][1] == 2) {
-	if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-	  ENZO_FAIL("Error setting x2 right radiation BCs.");
-      }
-    }
-    break;
-    
-  // Pulse test problem: set Dirichlet BC to value of 1.0, 
-  // or Neumann BC to value of 0.0; leave Periodic BC alone
-  case 402:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RadHydroPulseTestInitialize(fptr, fptr, TopGrid, 
-				    MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in RadHydroPulseTestInitialize.");
-    
-    //   x0, left
-    if (BdryType[0][0] == 1) {
-      if (this->SetupBoundary(0,0,1,&ONE) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-    }
-    else if (BdryType[0][0] == 2) {
-      if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-    }
-    
-    //   x0, right
-    if (BdryType[0][1] == 1) {
-      if (this->SetupBoundary(0,1,1,&ONE) == FAIL) 
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    }
-    else if (BdryType[0][1] == 2) {
-      if (this->SetupBoundary(0,1,1,&ZERO) == FAIL)
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    }
-    
-    //   x1, left
-    if (BdryType[1][0] == 1) {
-      if (this->SetupBoundary(1,0,1,&ONE) == FAIL)
-	ENZO_FAIL("Error setting x1 left radiation BCs.");
-    }
-    else if (BdryType[1][0] == 2) {
-      if (this->SetupBoundary(1,0,1,&ZERO) == FAIL)
-	ENZO_FAIL("Error setting x1 left radiation BCs.");
-    }
-    
-    //   x1, right
-    if (BdryType[1][1] == 1) {
-      if (this->SetupBoundary(1,1,1,&ONE) == FAIL)
-	ENZO_FAIL("Error setting x1 right radiation BCs.");
-    }
-    else if (BdryType[1][1] == 2) {
-      if (this->SetupBoundary(1,1,1,&ZERO) == FAIL)
-	ENZO_FAIL("Error setting x1 right radiation BCs.");
-    }
-    
-    //   x2, left
-    if ( MetaData.TopGridRank == 3 ) {
-      if (BdryType[2][0] == 1) {
-	if (this->SetupBoundary(2,0,1,&ONE) == FAIL) 
-	  ENZO_FAIL("Error setting x2 left radiation BCs.");
-      }
-      else if (BdryType[2][0] == 2) {
-	if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-	  ENZO_FAIL("Error setting x2 left radiation BCs.");
-      }
-      
+      if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x2 right radiation BCs.");
+      break;
+
+    // Ionization test 2: set zero-gradient (homogeneous Neumann)
+    // boundary conditions on all faces.
+    case 412:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RHIonizationClumpInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RHIonizationSteepInitialize.");
+
+      //   x0, left
+      if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x0 left radiation BCs.");
+      //   x0, right
+      if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x0 right radiation BCs.");
+      //   x1, left
+      if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x1 left radiation BCs.");
+      //   x1, right
+      if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x1 right radiation BCs.");
+      //   x2, left
+      if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x2 left radiation BCs.");
       //   x2, right
-      if (BdryType[2][1] == 1) {
-	if (this->SetupBoundary(2,1,1,&ONE) == FAIL) 
-	  ENZO_FAIL("Error setting x2 right radiation BCs.");
-      }
-      else if (BdryType[2][1] == 2) {
-	if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-	  ENZO_FAIL("Error setting x2 right radiation BCs.");
-      }
-    }
-    break;
-    
-  // Grey Marshak test problem: set Dirichlet BC to value of 1.0, 
-  // or Neumann BC to value of 0.0; leave Periodic BC alone
-  case 403:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RadHydroGreyMarshakWaveInitialize(fptr, fptr, TopGrid, 
-					  MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in RadHydroGreyMarshakWaveInitialize.");
-    
-    //   x0, left
-    if (BdryType[0][0] == 1) {
-      if (this->SetupBoundary(0,0,1,&ONE) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-    }
-    else if (BdryType[0][0] == 2) {
-      if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-    }
-    
-    //   x0, right
-    if (BdryType[0][1] == 1) {
-      //if (this->SetupBoundary(0,1,1,&ONE) == FAIL) 
-      if (this->SetupBoundary(0,1,1,&SMALL) == FAIL) 
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    }
-    else if (BdryType[0][1] == 2) {
-      if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    }
-    break;
-    
-    
-  // Astrophysical and Lowrie & Edwards Radiating shock test problems: 
-  // set Neumann value to 0.0; leave Periodic BC alone
-  case 404:
-  case 405:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RadHydroRadShockInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in RadHydroRadShockInitialize.");
-    //   x0, left
-    if (BdryType[0][0] == 2) {
-      if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-    }
-    
-    //   x0, right
-    if (BdryType[0][1] == 2) {
-      if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    }
-    
-    //   x1, left
-    if (BdryType[1][0] == 2) {
-      if (this->SetupBoundary(1,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x1 left radiation BCs.");
-    }
-    
-    //   x1, right
-    if (BdryType[1][1] == 2) {
-      if (this->SetupBoundary(1,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x1 right radiation BCs.");
-    }
-    
-    //   x2, left
-    if (BdryType[2][0] == 2) {
-      if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x2 left radiation BCs.");
-    }
-    
-    //   x1, right
-    if (BdryType[2][1] == 2) {
-      if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x2 right radiation BCs.");
-    }
-    
-    break;
-    
-    
-  // Ionization tests 0 and 1: set zero-gradient (homogeneous Neumann)
-  // boundary conditions on all faces.
-  case 410:
-  case 411:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RHIonizationTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in RHIonizationTestInitialize.");
-    
-    //   x0, left
-    if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x0 left radiation BCs.");
-    //   x0, right
-    if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x0 right radiation BCs.");
-    //   x1, left
-    if (this->SetupBoundary(1,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x1 left radiation BCs.");
-    //   x1, right
-    if (this->SetupBoundary(1,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x1 right radiation BCs.");
-    //   x2, left
-    if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x2 left radiation BCs.");
-    //   x2, right
-    if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x2 right radiation BCs.");
-    break;
-    
-    
-  // Ionization test 2: set zero-gradient (homogeneous Neumann)
-  // boundary conditions on all faces.
-  case 412:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RHIonizationClumpInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in RHIonizationSteepInitialize.");
-    
-    //   x0, left
-    if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x0 left radiation BCs.");
-    //   x0, right
-    if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x0 right radiation BCs.");
-    //   x1, left
-    if (this->SetupBoundary(1,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x1 left radiation BCs.");
-    //   x1, right
-    if (this->SetupBoundary(1,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x1 right radiation BCs.");
-    //   x2, left
-    if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x2 left radiation BCs.");
-    //   x2, right
-    if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x2 right radiation BCs.");
-    break;
-    
-    
-  // Ionization test 13: set zero-gradient (homogeneous Neumann)
-  // boundary conditions on all faces.
-  case 413:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RHIonizationSteepInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
-      ENZO_FAIL("Error in RHIonizationSteepInitialize.");
-    
-    //   x0, left
-    if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x0 left radiation BCs.");
-    //   x0, right
-    if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x0 right radiation BCs.");
-    //   x1, left
-    if (this->SetupBoundary(1,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x1 left radiation BCs.");
-    //   x1, right
-    if (this->SetupBoundary(1,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x1 right radiation BCs.");
-    //   x2, left
-    if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x2 left radiation BCs.");
-    //   x2, right
-    if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x2 right radiation BCs.");
-    break;
-    
-    
-    
-  // Ionization test 14: periodic boundary conditions on all faces (store no data).
-  case 414:
-    // first call local problem initializer (to allocate/setup local data)
-    if (CosmoIonizationInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in CosmoIonizationInitialize.");
-    
-    break;
-    
+      if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x2 right radiation BCs.");
+      break;
 
+    // Ionization test 13: set zero-gradient (homogeneous Neumann)
+    // boundary conditions on all faces.
+    case 413:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RHIonizationSteepInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RHIonizationSteepInitialize.");
 
-  // Ionization test 15: set zero-gradient (homogeneous Neumann)
-  // boundary conditions on all faces.
-  case 415:
-    // first call local problem initializer (to allocate/setup local data)
-    if (CosmoIonizationInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in CosmoIonizationInitialize.");
-    
-    //   x0, left
-    if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x0 left radiation BCs.");
-    //   x0, right
-    if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x0 right radiation BCs.");
-    //   x1, left
-    if (this->SetupBoundary(1,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x1 left radiation BCs.");
-    //   x1, right
-    if (this->SetupBoundary(1,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x1 right radiation BCs.");
-    //   x2, left
-    if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x2 left radiation BCs.");
-    //   x2, right
-    if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-      ENZO_FAIL("Error setting x2 right radiation BCs.");
-    break;
-    
-    
-  // Temperature jump test 16: periodic BCs on all faces
-  case 416:
-    // first call local problem initializer (to allocate/setup local data)
-    if (RadHydroConstTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL) 
-      ENZO_FAIL("Error in RadHydroConstTestInitialize.");
-    break;
-    
+      //   x0, left
+      if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x0 left radiation BCs.");
+      //   x0, right
+      if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x0 right radiation BCs.");
+      //   x1, left
+      if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x1 left radiation BCs.");
+      //   x1, right
+      if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x1 right radiation BCs.");
+      //   x2, left
+      if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x2 left radiation BCs.");
+      //   x2, right
+      if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x2 right radiation BCs.");
+      break;
 
-    
-  // Insert new problem intializers here...
+    // Ionization test 14: periodic boundary conditions on all faces (store no data).
+    case 414:
+      // first call local problem initializer (to allocate/setup local data)
+      if (CosmoIonizationInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in CosmoIonizationInitialize.");
 
+      break;
 
-  default:
-    // set BC on all faces to homogeneous (if not periodic)
-    if (BdryType[0][0] != 0)
-      if (this->SetupBoundary(0,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 left radiation BCs.");
-    if (BdryType[0][1] != 0)
-      if (this->SetupBoundary(0,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x0 right radiation BCs.");
-    if (BdryType[1][0] != 0)
-      if (this->SetupBoundary(1,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x1 left radiation BCs.");
-    if (BdryType[1][1] != 0)
-      if (this->SetupBoundary(1,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x1 right radiation BCs.");
-    if (BdryType[2][0] != 0)
-      if (this->SetupBoundary(2,0,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x2 left radiation BCs.");
-    if (BdryType[2][1] != 0)
-      if (this->SetupBoundary(2,1,1,&ZERO) == FAIL) 
-	ENZO_FAIL("Error setting x2 right radiation BCs.");
-    break;
+    // Ionization test 15: set zero-gradient (homogeneous Neumann)
+    // boundary conditions on all faces.
+    case 415:
+      // first call local problem initializer (to allocate/setup local data)
+      if (CosmoIonizationInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in CosmoIonizationInitialize.");
+
+      //   x0, left
+      if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x0 left radiation BCs.");
+      //   x0, right
+      if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x0 right radiation BCs.");
+      //   x1, left
+      if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x1 left radiation BCs.");
+      //   x1, right
+      if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x1 right radiation BCs.");
+      //   x2, left
+      if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x2 left radiation BCs.");
+      //   x2, right
+      if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+        ENZO_FAIL("Error setting x2 right radiation BCs.");
+      break;
+
+    // Temperature jump test 16: periodic BCs on all faces
+    case 416:
+      // first call local problem initializer (to allocate/setup local data)
+      if (RadHydroConstTestInitialize(fptr, fptr, TopGrid, MetaData, 1) == FAIL)
+        ENZO_FAIL("Error in RadHydroConstTestInitialize.");
+      break;
+
+      // Insert new problem intializers here...
+
+    default:
+      // set BC on all faces to homogeneous (if not periodic)
+      if (BdryType[0][0] != 0)
+        if (this->SetupBoundary(0, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 left radiation BCs.");
+      if (BdryType[0][1] != 0)
+        if (this->SetupBoundary(0, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x0 right radiation BCs.");
+      if (BdryType[1][0] != 0)
+        if (this->SetupBoundary(1, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x1 left radiation BCs.");
+      if (BdryType[1][1] != 0)
+        if (this->SetupBoundary(1, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x1 right radiation BCs.");
+      if (BdryType[2][0] != 0)
+        if (this->SetupBoundary(2, 0, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x2 left radiation BCs.");
+      if (BdryType[2][1] != 0)
+        if (this->SetupBoundary(2, 1, 1, &ZERO) == FAIL)
+          ENZO_FAIL("Error setting x2 right radiation BCs.");
+      break;
   }
   ////////////////////////////////
 
-//   if (debug)  printf("  Initialize: outputting parameters to log file\n");
+  //   if (debug)  printf("  Initialize: outputting parameters to log file\n");
 
-  // output RadHydro solver parameters to output log file 
+  // output RadHydro solver parameters to output log file
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *outfptr;
     if ((outfptr = fopen(outfilename, "a")) == NULL) {
       enzo::print(stderr, "Error opening parameter output file {}!!\n", outfilename);
       return FAIL;
-    }
-    else {
+    } else {
       enzo::print(outfptr, "RadHydroESpectrum = {}\n", ESpectrum);
       enzo::print(outfptr, "RadHydroChemistry = {}\n", Nchem);
       enzo::print(outfptr, "RadHydroModel = {}\n", Model);
@@ -1246,24 +1236,25 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
       enzo::print(outfptr, "RadHydroLimiterType = {}\n", LimType);
       enzo::print(outfptr, "RadiationBoundaryX0Faces = {} {}\n", BdryType[0][0], BdryType[0][1]);
       if (rank > 1) {
-	enzo::print(outfptr, "RadiationBoundaryX1Faces = {} {}\n", BdryType[1][0], BdryType[1][1]);
-	if (rank > 2) {
-	  enzo::print(outfptr, "RadiationBoundaryX2Faces = {} {}\n", BdryType[2][0], BdryType[2][1]);
-	}
+        enzo::print(outfptr, "RadiationBoundaryX1Faces = {} {}\n", BdryType[1][0], BdryType[1][1]);
+        if (rank > 2) {
+          enzo::print(outfptr, "RadiationBoundaryX2Faces = {} {}\n", BdryType[2][0],
+                      BdryType[2][1]);
+        }
       }
-      enzo::print(outfptr, "RadHydroAprxJacobian = {}\n", approx_jac);    
-      enzo::print(outfptr, "RadHydroInitialGuess = {}\n", initial_guess);    
+      enzo::print(outfptr, "RadHydroAprxJacobian = {}\n", approx_jac);
+      enzo::print(outfptr, "RadHydroInitialGuess = {}\n", initial_guess);
       enzo::print(outfptr, "RadHydroAnalyticChem = {}\n", AnalyticChem);
       enzo::print(outfptr, "RadHydroNewtLinesearch = {}\n", newt_linesearch);
-      enzo::print(outfptr, "RadHydroNewtIters = {}\n", newt_maxit);    
-      enzo::print(outfptr, "RadHydroNewtNorm = {}\n", newt_norm);    
-      enzo::print(outfptr, "RadHydroINConst = {:g}\n", newt_INconst);    
-      enzo::print(outfptr, "RadHydroNewtTolerance = {:g}\n", newt_tol);    
-      enzo::print(outfptr, "RadHydroMinLinesearch = {:g}\n", newt_MinLinesearch);    
-      enzo::print(outfptr, "RadHydroMaxMGIters = {}\n", sol_maxit);    
-      enzo::print(outfptr, "RadHydroMGRelaxType = {}\n", sol_rlxtype);    
-      enzo::print(outfptr, "RadHydroMGPreRelax = {}\n", sol_npre);    
-      enzo::print(outfptr, "RadHydroMGPostRelax = {}\n", sol_npost);    
+      enzo::print(outfptr, "RadHydroNewtIters = {}\n", newt_maxit);
+      enzo::print(outfptr, "RadHydroNewtNorm = {}\n", newt_norm);
+      enzo::print(outfptr, "RadHydroINConst = {:g}\n", newt_INconst);
+      enzo::print(outfptr, "RadHydroNewtTolerance = {:g}\n", newt_tol);
+      enzo::print(outfptr, "RadHydroMinLinesearch = {:g}\n", newt_MinLinesearch);
+      enzo::print(outfptr, "RadHydroMaxMGIters = {}\n", sol_maxit);
+      enzo::print(outfptr, "RadHydroMGRelaxType = {}\n", sol_rlxtype);
+      enzo::print(outfptr, "RadHydroMGPreRelax = {}\n", sol_npre);
+      enzo::print(outfptr, "RadHydroMGPostRelax = {}\n", sol_npost);
       enzo::print(outfptr, "PlanckOpacityC0 = {:g}\n", PlanckOpacityC0);
       enzo::print(outfptr, "PlanckOpacityC1 = {:g}\n", PlanckOpacityC1);
       enzo::print(outfptr, "PlanckOpacityC2 = {:g}\n", PlanckOpacityC2);
@@ -1274,7 +1265,7 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
       enzo::print(outfptr, "EnergyOpacityC2 = {:g}\n", EnergyOpacityC2);
       enzo::print(outfptr, "EnergyOpacityC3 = {:g}\n", EnergyOpacityC3);
       enzo::print(outfptr, "EnergyOpacityC4 = {:g}\n", EnergyOpacityC4);
-      
+
       // close parameter file
       fclose(outfptr);
     }

@@ -255,39 +255,51 @@ struct treenode {
 };
 
 #define ROOT 1
-#define LEFT(i) (i<<1)
-#define RIGHT(i) ((i<<1)+1)
-#define PARENT(i) (i>>1)
-#define SIBLING(i) ((i&1)?i-1:i+1)
-#define SETNEXT(i) { while (i&1) i=i>>1; ++i; }
+#define LEFT(i) (i << 1)
+#define RIGHT(i) ((i << 1) + 1)
+#define PARENT(i) (i >> 1)
+#define SIBLING(i) ((i & 1) ? i - 1 : i + 1)
+#define SETNEXT(i) \
+  {                \
+    while (i & 1)  \
+      i = i >> 1;  \
+    ++i;           \
+  }
 
-static inline FLOAT fof_fmax(FLOAT a, FLOAT b) { return a > b ? a : b; }
-#define FMAX(a,b) fof_fmax((a), (b))
+static inline FLOAT fof_fmax(FLOAT a, FLOAT b) {
+  return a > b ? a : b;
+}
+#define FMAX(a, b) fof_fmax((a), (b))
 
-static inline FLOAT fof_fmin(FLOAT a, FLOAT b) { return a < b ? a : b; }
-#define FMIN(a,b) fof_fmin((a), (b))
+static inline FLOAT fof_fmin(FLOAT a, FLOAT b) {
+  return a < b ? a : b;
+}
+#define FMIN(a, b) fof_fmin((a), (b))
 
-#define IMAX(a,b) ((a) > (b) ? (a) : (b))
+#define IMAX(a, b) ((a) > (b) ? (a) : (b))
 
-static inline Eint fof_imin(Eint a, Eint b) { return a < b ? a : b; }
-#define IMIN(a,b) fof_imin((a), (b))
+static inline Eint fof_imin(Eint a, Eint b) {
+  return a < b ? a : b;
+}
+#define IMIN(a, b) fof_imin((a), (b))
 
 static FLOAT swaptmp;
-#define SWAP(a,b) swaptmp=(a),(a)=(b),(b)=swaptmp;
+#define SWAP(a, b) swaptmp = (a), (a) = (b), (b) = swaptmp;
 
 static Eint iswaptmp;
-#define ISWAP(a,b) iswaptmp=(a),(a)=(b),(b)=iswaptmp;
+#define ISWAP(a, b) iswaptmp = (a), (a) = (b), (b) = iswaptmp;
 
-#define SQR(a) ((a)*(a))
+#define SQR(a) ((a) * (a))
 
 static inline FLOAT fof_distsqr(const FLOAT *a, const FLOAT *b) {
-  if (a == b) return 0.0;
+  if (a == b)
+    return 0.0;
   FLOAT dx = a[0] - b[0];
   FLOAT dy = a[1] - b[1];
   FLOAT dz = a[2] - b[2];
-  return dx*dx + dy*dy + dz*dz;
+  return dx * dx + dy * dy + dz * dz;
 }
-#define DISTSQR(a,b) fof_distsqr((a), (b))
+#define DISTSQR(a, b) fof_distsqr((a), (b))
 
 /*******************/
 /* LOCAL FUNCTIONS */
@@ -303,66 +315,72 @@ static void ErrorHandler(const char *errstr) {
 /* Numerical Recipes quicksort routine */
 #define M 7
 #define NSTACK 50
-static void QuickSort(unsigned long n, FLOAT arr[])
-{
-  unsigned long i,ir=n,j,k,l=1,*istack;
-  Eint jstack=0;
+static void QuickSort(unsigned long n, FLOAT arr[]) {
+  unsigned long i, ir = n, j, k, l = 1, *istack;
+  Eint jstack = 0;
   FLOAT a;
 
-  if (!(istack=(unsigned long *) calloc(NSTACK,sizeof(long))))
+  if (!(istack = (unsigned long *)calloc(NSTACK, sizeof(long))))
     ErrorHandler("unable to allocate workspace in QuickSort");
-  istack=istack-1;
+  istack = istack - 1;
   for (;;) {
-    if (ir-l < M) {
-      for (j=l+1;j<=ir;j++) {
-	a=arr[j];
-	for (i=j-1;i>=l;i--) {
-	  if (arr[i] <= a) break;
-	  arr[i+1]=arr[i];
-	}
-	arr[i+1]=a;
+    if (ir - l < M) {
+      for (j = l + 1; j <= ir; j++) {
+        a = arr[j];
+        for (i = j - 1; i >= l; i--) {
+          if (arr[i] <= a)
+            break;
+          arr[i + 1] = arr[i];
+        }
+        arr[i + 1] = a;
       }
-      if (jstack == 0) break;
-      ir=istack[jstack--];
-      l=istack[jstack--];
+      if (jstack == 0)
+        break;
+      ir = istack[jstack--];
+      l = istack[jstack--];
     } else {
-      k=(l+ir) >> 1;
-      SWAP(arr[k],arr[l+1])
-	if (arr[l] > arr[ir]) {
-	  SWAP(arr[l],arr[ir])
-	    }
-      if (arr[l+1] > arr[ir]) {
-	SWAP(arr[l+1],arr[ir])
-	  }
-      if (arr[l] > arr[l+1]) {
-	SWAP(arr[l],arr[l+1])
-	  }
-      i=l+1;
-      j=ir;
-      a=arr[l+1];
-      for (;;) {
-	do i++; while (arr[i] < a);
-	do j--; while (arr[j] > a);
-	if (j < i) break;
-	SWAP(arr[i],arr[j]);
+      k = (l + ir) >> 1;
+      SWAP(arr[k], arr[l + 1])
+      if (arr[l] > arr[ir]) {
+        SWAP(arr[l], arr[ir])
       }
-      arr[l+1]=arr[j];
-      arr[j]=a;
+      if (arr[l + 1] > arr[ir]) {
+        SWAP(arr[l + 1], arr[ir])
+      }
+      if (arr[l] > arr[l + 1]) {
+        SWAP(arr[l], arr[l + 1])
+      }
+      i = l + 1;
+      j = ir;
+      a = arr[l + 1];
+      for (;;) {
+        do
+          i++;
+        while (arr[i] < a);
+        do
+          j--;
+        while (arr[j] > a);
+        if (j < i)
+          break;
+        SWAP(arr[i], arr[j]);
+      }
+      arr[l + 1] = arr[j];
+      arr[j] = a;
       jstack += 2;
       if (jstack > NSTACK)
-	ErrorHandler("stack size too small in QuickSort");
-      if (ir-i+1 >= j-l) {
-	istack[jstack]=ir;
-	istack[jstack-1]=i;
-	ir=j-1;
+        ErrorHandler("stack size too small in QuickSort");
+      if (ir - i + 1 >= j - l) {
+        istack[jstack] = ir;
+        istack[jstack - 1] = i;
+        ir = j - 1;
       } else {
-	istack[jstack]=j-1;
-	istack[jstack-1]=l;
-	l=i;
+        istack[jstack] = j - 1;
+        istack[jstack - 1] = l;
+        l = i;
       }
     }
   }
-  free(istack+1);
+  free(istack + 1);
 }
 #undef M
 #undef NSTACK
@@ -375,26 +393,27 @@ static void ParticleSort(struct treenode node, FLOAT *x) {
   FLOAT splitval;
 
   /* Initialize */
-  leftend=0;
-  rightend=node.nidx-1;
-  middle=(node.nidx-1)>>1;
+  leftend = 0;
+  rightend = node.nidx - 1;
+  middle = (node.nidx - 1) >> 1;
 
   /* Sort until separation is complete */
-  while (leftend<rightend) {
-
+  while (leftend < rightend) {
     /* Initialize pointers */
-    leftptr=leftend;
-    rightptr=rightend;
+    leftptr = leftend;
+    rightptr = rightend;
     /* Choose partition value */
-    splitval=x[3*node.idxlist[(leftptr+rightptr)/2]+node.splitdim];
+    splitval = x[3 * node.idxlist[(leftptr + rightptr) / 2] + node.splitdim];
 
     /* Put < partition value left, > partition value right */
     while (1) {
-      while ((x[3*node.idxlist[leftptr]+node.splitdim]<splitval) &&
-	     (leftptr<rightptr)) leftptr++;
-      while ((x[3*node.idxlist[rightptr]+node.splitdim]>splitval) &&
-	     (leftptr<=rightptr) && (rightptr!=0)) rightptr--;
-      if (leftptr>=rightptr) break;
+      while ((x[3 * node.idxlist[leftptr] + node.splitdim] < splitval) && (leftptr < rightptr))
+        leftptr++;
+      while ((x[3 * node.idxlist[rightptr] + node.splitdim] > splitval) && (leftptr <= rightptr) &&
+             (rightptr != 0))
+        rightptr--;
+      if (leftptr >= rightptr)
+        break;
       ISWAP(node.idxlist[leftptr], node.idxlist[rightptr]);
       leftptr++;
       rightptr--;
@@ -402,106 +421,103 @@ static void ParticleSort(struct treenode node, FLOAT *x) {
 
     /* Set rightptr to point to first element larger than partition
        value. */
-    if ((x[3*node.idxlist[rightptr]+node.splitdim]>splitval) &&
-	(leftptr<=rightptr)) rightptr--;
+    if ((x[3 * node.idxlist[rightptr] + node.splitdim] > splitval) && (leftptr <= rightptr))
+      rightptr--;
     rightptr++;
     /* Set leftend and rightend to point to enclose the part of the
        list containing the middle index. If the middle index is the
        only thing contained, then we're done. */
-    if (rightptr>middle) rightend=rightptr-1;
-    else leftend=rightptr;
+    if (rightptr > middle)
+      rightend = rightptr - 1;
+    else
+      leftend = rightptr;
   }
 }
 
-static struct treenode *BuildTree(FLOAT *x, Eint nidx, Eint *idxlist,
-				  Eint leafsize) {
+static struct treenode *BuildTree(FLOAT *x, Eint nidx, Eint *idxlist, Eint leafsize) {
   /* Routine to build a binary tree of particle positions. */
   Eint i, n, nodes, leaves, curnode;
   FLOAT width;
   struct treenode *tree;
 
   /* First figure out how many nodes we need and allocate */
-  for (n=nidx, nodes=1, leaves=1; n>=leafsize; n=n>>1) {
-    leaves=leaves<<1;
-    nodes+=leaves;
+  for (n = nidx, nodes = 1, leaves = 1; n >= leafsize; n = n >> 1) {
+    leaves = leaves << 1;
+    nodes += leaves;
   }
-  if (!(tree=(struct treenode *) calloc(nodes + 1, sizeof(struct treenode))))
+  if (!(tree = (struct treenode *)calloc(nodes + 1, sizeof(struct treenode))))
     ErrorHandler("unable to allocate memory for particle tree");
 
   /* Initialize root node by setting bounding box */
-  curnode=ROOT;
-  tree[curnode].nidx=nidx; /* Record number of particles */
-  tree[curnode].idxlist=idxlist; /* Record particle indices */
-  for (i=0; i<3; i++) /* Set bounding box */
-    tree[curnode].xmin[i]=tree[curnode].xmax[i]=x[i];
-  for (n=1; n<nidx; n++) {
-    for (i=0; i<3; i++) {
-      tree[curnode].xmin[i]=FMIN(tree[curnode].xmin[i], x[3*n+i]);
-      tree[curnode].xmax[i]=FMAX(tree[curnode].xmax[i], x[3*n+i]);
+  curnode = ROOT;
+  tree[curnode].nidx = nidx;       /* Record number of particles */
+  tree[curnode].idxlist = idxlist; /* Record particle indices */
+  for (i = 0; i < 3; i++)          /* Set bounding box */
+    tree[curnode].xmin[i] = tree[curnode].xmax[i] = x[i];
+  for (n = 1; n < nidx; n++) {
+    for (i = 0; i < 3; i++) {
+      tree[curnode].xmin[i] = FMIN(tree[curnode].xmin[i], x[3 * n + i]);
+      tree[curnode].xmax[i] = FMAX(tree[curnode].xmax[i], x[3 * n + i]);
     }
   }
 
   while (1) {
-      
     /* See if we should be a leaf or a parent */
     if (tree[curnode].nidx <= leafsize) { /* We are a leaf */
-      tree[curnode].splitdim=-1; /* No split */
-      SETNEXT(curnode); /* Move to next node */
-    } else { /* We are a parent */
+      tree[curnode].splitdim = -1;        /* No split */
+      SETNEXT(curnode);                   /* Move to next node */
+    } else {                              /* We are a parent */
       /* Figure out which dimension to split along */
-      width=tree[curnode].xmax[0]-tree[curnode].xmin[0];
-      tree[curnode].splitdim=0;
-      for (i=1; i<3; i++) {
-	if (tree[curnode].xmax[i]-tree[curnode].xmin[i] > width) {
-	  width=tree[curnode].xmax[i]-tree[curnode].xmin[i];
-	  tree[curnode].splitdim=i;
-	}
+      width = tree[curnode].xmax[0] - tree[curnode].xmin[0];
+      tree[curnode].splitdim = 0;
+      for (i = 1; i < 3; i++) {
+        if (tree[curnode].xmax[i] - tree[curnode].xmin[i] > width) {
+          width = tree[curnode].xmax[i] - tree[curnode].xmin[i];
+          tree[curnode].splitdim = i;
+        }
       }
       /* Put half of particles to the left, half to the right */
       ParticleSort(tree[curnode], x);
 
       /* Set bounding boxes for child nodes */
-      for (i=0; i<3; i++) {
-	tree[LEFT(curnode)].xmin[i]=tree[curnode].xmin[i];
-	tree[LEFT(curnode)].xmax[i]=tree[curnode].xmax[i];
-	tree[RIGHT(curnode)].xmin[i]=tree[curnode].xmin[i];
-	tree[RIGHT(curnode)].xmax[i]=tree[curnode].xmax[i];
+      for (i = 0; i < 3; i++) {
+        tree[LEFT(curnode)].xmin[i] = tree[curnode].xmin[i];
+        tree[LEFT(curnode)].xmax[i] = tree[curnode].xmax[i];
+        tree[RIGHT(curnode)].xmin[i] = tree[curnode].xmin[i];
+        tree[RIGHT(curnode)].xmax[i] = tree[curnode].xmax[i];
       }
       /* Set maximum for split dimension in left child node equal to
 	 the separation value (the value of the middle node) in that
 	 dimension. */
       tree[LEFT(curnode)].xmax[tree[curnode].splitdim] =
-	x[3*tree[curnode].idxlist[(tree[curnode].nidx-1)/2]+
-	 tree[curnode].splitdim];
+          x[3 * tree[curnode].idxlist[(tree[curnode].nidx - 1) / 2] + tree[curnode].splitdim];
       /* Set minimum for split dimension in right child node equal to
 	 the separation value (the value of the middle node) in that
 	 dimension. */
       tree[RIGHT(curnode)].xmin[tree[curnode].splitdim] =
-	x[3*tree[curnode].idxlist[(tree[curnode].nidx-1)/2]+
-	 tree[curnode].splitdim];
+          x[3 * tree[curnode].idxlist[(tree[curnode].nidx - 1) / 2] + tree[curnode].splitdim];
 
       /* Set particle indices for child nodes */
-      tree[LEFT(curnode)].nidx=(tree[curnode].nidx+1)/2;
-      tree[RIGHT(curnode)].nidx=tree[curnode].nidx/2;
-      tree[LEFT(curnode)].idxlist=tree[curnode].idxlist;
-      tree[RIGHT(curnode)].idxlist=tree[curnode].idxlist+
-	(tree[curnode].nidx+1)/2;
+      tree[LEFT(curnode)].nidx = (tree[curnode].nidx + 1) / 2;
+      tree[RIGHT(curnode)].nidx = tree[curnode].nidx / 2;
+      tree[LEFT(curnode)].idxlist = tree[curnode].idxlist;
+      tree[RIGHT(curnode)].idxlist = tree[curnode].idxlist + (tree[curnode].nidx + 1) / 2;
 
       /* Pass to next node */
-      curnode=LEFT(curnode);
+      curnode = LEFT(curnode);
     }
 
     /* Check if we're done */
-    if (curnode==ROOT) break;
+    if (curnode == ROOT)
+      break;
   }
 
   /* Return */
-  return(tree);
+  return (tree);
 }
 
-static struct treenode *BuildVarTree(FLOAT *x, FLOAT *link, Eint
-				     nidx, Eint *idxlist, Eint leafsize)
-{
+static struct treenode *BuildVarTree(FLOAT *x, FLOAT *link, Eint nidx, Eint *idxlist,
+                                     Eint leafsize) {
   /* Routine to build a binary tree of particle positions. */
   Eint i, n, nodes, leaves, curnode;
   FLOAT width;
@@ -509,76 +525,68 @@ static struct treenode *BuildVarTree(FLOAT *x, FLOAT *link, Eint
   struct treenode *tree;
 
   /* First figure out how many nodes we need and allocate */
-  for (n=nidx, nodes=1, leaves=1; n>=leafsize; n=n>>1) {
-    leaves=leaves<<1;
-    nodes+=leaves;
+  for (n = nidx, nodes = 1, leaves = 1; n >= leafsize; n = n >> 1) {
+    leaves = leaves << 1;
+    nodes += leaves;
   }
-  if (!(tree=(struct treenode *) calloc(nodes + 1, sizeof(struct treenode))))
+  if (!(tree = (struct treenode *)calloc(nodes + 1, sizeof(struct treenode))))
     ErrorHandler("unable to allocate memory for particle tree");
 
   /* Initialize root node by setting bounding box */
-  curnode=ROOT;
-  tree[curnode].nidx=nidx; /* Record number of particles */
-  tree[curnode].idxlist=idxlist; /* Record particle indices */
-  for (i=0; i<3; i++) { /* Set bounding box */
-    tree[curnode].xmin[i]=x[i]-link[0];
-    tree[curnode].xmax[i]=x[i]+link[0];
+  curnode = ROOT;
+  tree[curnode].nidx = nidx;       /* Record number of particles */
+  tree[curnode].idxlist = idxlist; /* Record particle indices */
+  for (i = 0; i < 3; i++) {        /* Set bounding box */
+    tree[curnode].xmin[i] = x[i] - link[0];
+    tree[curnode].xmax[i] = x[i] + link[0];
   }
-  for (n=1; n<nidx; n++) {
-    for (i=0; i<3; i++) {
-      tree[curnode].xmin[i]=FMIN(tree[curnode].xmin[i],
-				 x[3*n+i]-link[n]);
-      tree[curnode].xmax[i]=FMAX(tree[curnode].xmax[i],
-				 x[3*n+i]+link[n]);
+  for (n = 1; n < nidx; n++) {
+    for (i = 0; i < 3; i++) {
+      tree[curnode].xmin[i] = FMIN(tree[curnode].xmin[i], x[3 * n + i] - link[n]);
+      tree[curnode].xmax[i] = FMAX(tree[curnode].xmax[i], x[3 * n + i] + link[n]);
     }
   }
-  
+
   while (1) {
-    
     /* See if we should be a leaf or a parent */
     if (tree[curnode].nidx <= leafsize) { /* We are a leaf */
-      tree[curnode].splitdim=-1; /* No split */
-      SETNEXT(curnode); /* Move to next node */
-    }
-    else { /* We are a parent */
+      tree[curnode].splitdim = -1;        /* No split */
+      SETNEXT(curnode);                   /* Move to next node */
+    } else {                              /* We are a parent */
       /* Figure out which dimension to split along */
-      width=tree[curnode].xmax[0]-tree[curnode].xmin[0];
-      tree[curnode].splitdim=0;
-      for (i=1; i<3; i++) {
-	if (tree[curnode].xmax[i]-tree[curnode].xmin[i] > width) {
-	  width=tree[curnode].xmax[i]-tree[curnode].xmin[i];
-	  tree[curnode].splitdim=i;
-	}
+      width = tree[curnode].xmax[0] - tree[curnode].xmin[0];
+      tree[curnode].splitdim = 0;
+      for (i = 1; i < 3; i++) {
+        if (tree[curnode].xmax[i] - tree[curnode].xmin[i] > width) {
+          width = tree[curnode].xmax[i] - tree[curnode].xmin[i];
+          tree[curnode].splitdim = i;
+        }
       }
       /* Put half of particles to the left, half to the right */
       ParticleSort(tree[curnode], x);
 
       /* Set bounding boxes for child nodes */
-      for (i=0; i<3; i++) {
-	tree[LEFT(curnode)].xmin[i]=tree[curnode].xmin[i];
-	tree[LEFT(curnode)].xmax[i]=tree[curnode].xmax[i];
-	tree[RIGHT(curnode)].xmin[i]=tree[curnode].xmin[i];
-	tree[RIGHT(curnode)].xmax[i]=tree[curnode].xmax[i];
+      for (i = 0; i < 3; i++) {
+        tree[LEFT(curnode)].xmin[i] = tree[curnode].xmin[i];
+        tree[LEFT(curnode)].xmax[i] = tree[curnode].xmax[i];
+        tree[RIGHT(curnode)].xmin[i] = tree[curnode].xmin[i];
+        tree[RIGHT(curnode)].xmax[i] = tree[curnode].xmax[i];
       }
       /* Figure out new bounding box in split dimension by going
 	 through all particles on "left" side and checking position +
 	 linking length in split dimension. */
-      leftsplit=x[3*tree[curnode].idxlist[0]+tree[curnode].splitdim] +
-	link[tree[curnode].idxlist[0]];
-      for (i=1; i<(tree[curnode].nidx-1)/2; i++)
-	leftsplit=FMAX(leftsplit,
-		       x[3*tree[curnode].idxlist[0]
-			+ tree[curnode].splitdim] +
-		       link[tree[curnode].idxlist[0]]);
+      leftsplit =
+          x[3 * tree[curnode].idxlist[0] + tree[curnode].splitdim] + link[tree[curnode].idxlist[0]];
+      for (i = 1; i < (tree[curnode].nidx - 1) / 2; i++)
+        leftsplit = FMAX(leftsplit, x[3 * tree[curnode].idxlist[0] + tree[curnode].splitdim] +
+                                        link[tree[curnode].idxlist[0]]);
       /* Same for the minimum bounding box edge of particles on the
 	 "right" side. */
-      rightsplit=x[3*tree[curnode].idxlist[0]+tree[curnode].splitdim] -
-	link[tree[curnode].idxlist[0]];
-      for (i=(tree[curnode].nidx-1)/2; i<tree[curnode].nidx; i++)
-	rightsplit=FMIN(rightsplit,
-		       x[3*tree[curnode].idxlist[0]
-			+ tree[curnode].splitdim] -
-		       link[tree[curnode].idxlist[0]]);
+      rightsplit =
+          x[3 * tree[curnode].idxlist[0] + tree[curnode].splitdim] - link[tree[curnode].idxlist[0]];
+      for (i = (tree[curnode].nidx - 1) / 2; i < tree[curnode].nidx; i++)
+        rightsplit = FMIN(rightsplit, x[3 * tree[curnode].idxlist[0] + tree[curnode].splitdim] -
+                                          link[tree[curnode].idxlist[0]]);
       /* Set maximum for split dimension in left child node equal to
 	 the value for leftsplit we've just found. Ditto for
 	 rightsplit. */
@@ -586,203 +594,224 @@ static struct treenode *BuildVarTree(FLOAT *x, FLOAT *link, Eint
       tree[RIGHT(curnode)].xmin[tree[curnode].splitdim] = rightsplit;
 
       /* Set particle indices for child nodes */
-      tree[LEFT(curnode)].nidx=(tree[curnode].nidx+1)/2;
-      tree[RIGHT(curnode)].nidx=tree[curnode].nidx/2;
-      tree[LEFT(curnode)].idxlist=tree[curnode].idxlist;
-      tree[RIGHT(curnode)].idxlist=tree[curnode].idxlist+
-	(tree[curnode].nidx+1)/2;
+      tree[LEFT(curnode)].nidx = (tree[curnode].nidx + 1) / 2;
+      tree[RIGHT(curnode)].nidx = tree[curnode].nidx / 2;
+      tree[LEFT(curnode)].idxlist = tree[curnode].idxlist;
+      tree[RIGHT(curnode)].idxlist = tree[curnode].idxlist + (tree[curnode].nidx + 1) / 2;
 
       /* Pass to next node */
-      curnode=LEFT(curnode);
+      curnode = LEFT(curnode);
     }
 
     /* Check if we're done */
-    if (curnode==ROOT) break;
+    if (curnode == ROOT)
+      break;
   }
 
   /* Return */
-  return(tree);
+  return (tree);
 }
 
-static void AddToGroup(struct treenode *tree, Eint rootnode, Eint *fifo,
-		       Eint *fifotail, Eint *group, Eint groupnum, Eint
-		       *groupsize) {
+static void AddToGroup(struct treenode *tree, Eint rootnode, Eint *fifo, Eint *fifotail,
+                       Eint *group, Eint groupnum, Eint *groupsize) {
   /* Add all particles in this node and below to group */
   Eint n, curnode;
 
   /* Start with node passed to us */
-  curnode=rootnode;
+  curnode = rootnode;
   while (1) {
     /* Check if this is a leaf or a parent */
-    if (tree[curnode].splitdim==-1) { /* This is a leaf */
-      for (n=0; n<tree[curnode].nidx; n++) {
-	/* Skip already assigned particles */
-	if (group[tree[curnode].idxlist[n]]!=-1) continue;
-	group[tree[curnode].idxlist[n]]=groupnum; /* Add to group */
-	fifo[++(*fifotail)]=tree[curnode].idxlist[n]; /* Add to fifo */
-	(*groupsize)++; /* Add to groupsize */
+    if (tree[curnode].splitdim == -1) { /* This is a leaf */
+      for (n = 0; n < tree[curnode].nidx; n++) {
+        /* Skip already assigned particles */
+        if (group[tree[curnode].idxlist[n]] != -1)
+          continue;
+        group[tree[curnode].idxlist[n]] = groupnum;     /* Add to group */
+        fifo[++(*fifotail)] = tree[curnode].idxlist[n]; /* Add to fifo */
+        (*groupsize)++;                                 /* Add to groupsize */
       }
       SETNEXT(curnode);
-      if ((curnode<=rootnode) || (curnode==rootnode+1)) return;
-      else continue;
+      if ((curnode <= rootnode) || (curnode == rootnode + 1))
+        return;
+      else
+        continue;
     } else { /* This is a parent */
-      curnode=LEFT(curnode);
+      curnode = LEFT(curnode);
     }
   }
 }
 
-static Eint CheckContain(struct treenode node, FLOAT *pos, FLOAT
-			 link) {
+static Eint CheckContain(struct treenode node, FLOAT *pos, FLOAT link) {
   /* Check to see if a node is entirely contained within a sphere
      centered on pos */
   FLOAT corner[3];
 
-  corner[0]=node.xmin[0];
-  corner[1]=node.xmin[1];
-  corner[2]=node.xmin[2];
-  if (DISTSQR(corner,pos)>link*link) return(0);
-  corner[0]=node.xmin[0];
-  corner[1]=node.xmin[1];
-  corner[2]=node.xmax[2];
-  if (DISTSQR(corner,pos)>link*link) return(0);
-  corner[0]=node.xmin[0];
-  corner[1]=node.xmax[1];
-  corner[2]=node.xmin[2];
-  if (DISTSQR(corner,pos)>link*link) return(0);
-  corner[0]=node.xmax[0];
-  corner[1]=node.xmin[1];
-  corner[2]=node.xmin[2];
-  if (DISTSQR(corner,pos)>link*link) return(0);
-  corner[0]=node.xmin[0];
-  corner[1]=node.xmax[1];
-  corner[2]=node.xmax[2];
-  if (DISTSQR(corner,pos)>link*link) return(0);
-  corner[0]=node.xmax[0];
-  corner[1]=node.xmin[1];
-  corner[2]=node.xmax[2];
-  if (DISTSQR(corner,pos)>link*link) return(0);
-  corner[0]=node.xmax[0];
-  corner[1]=node.xmax[1];
-  corner[2]=node.xmin[2];
-  if (DISTSQR(corner,pos)>link*link) return(0);
-  corner[0]=node.xmax[0];
-  corner[1]=node.xmax[1];
-  corner[2]=node.xmax[2];
-  if (DISTSQR(corner,pos)>link*link) return(0);
-  return(1);
+  corner[0] = node.xmin[0];
+  corner[1] = node.xmin[1];
+  corner[2] = node.xmin[2];
+  if (DISTSQR(corner, pos) > link * link)
+    return (0);
+  corner[0] = node.xmin[0];
+  corner[1] = node.xmin[1];
+  corner[2] = node.xmax[2];
+  if (DISTSQR(corner, pos) > link * link)
+    return (0);
+  corner[0] = node.xmin[0];
+  corner[1] = node.xmax[1];
+  corner[2] = node.xmin[2];
+  if (DISTSQR(corner, pos) > link * link)
+    return (0);
+  corner[0] = node.xmax[0];
+  corner[1] = node.xmin[1];
+  corner[2] = node.xmin[2];
+  if (DISTSQR(corner, pos) > link * link)
+    return (0);
+  corner[0] = node.xmin[0];
+  corner[1] = node.xmax[1];
+  corner[2] = node.xmax[2];
+  if (DISTSQR(corner, pos) > link * link)
+    return (0);
+  corner[0] = node.xmax[0];
+  corner[1] = node.xmin[1];
+  corner[2] = node.xmax[2];
+  if (DISTSQR(corner, pos) > link * link)
+    return (0);
+  corner[0] = node.xmax[0];
+  corner[1] = node.xmax[1];
+  corner[2] = node.xmin[2];
+  if (DISTSQR(corner, pos) > link * link)
+    return (0);
+  corner[0] = node.xmax[0];
+  corner[1] = node.xmax[1];
+  corner[2] = node.xmax[2];
+  if (DISTSQR(corner, pos) > link * link)
+    return (0);
+  return (1);
 }
 
-static void SearchTree(FLOAT link, FLOAT *x, FLOAT *pos, struct
-		       treenode *tree, Eint *fifo, Eint *fifotail, Eint
-		       *group, Eint groupnum, Eint *groupsize) {
+static void SearchTree(FLOAT link, FLOAT *x, FLOAT *pos, struct treenode *tree, Eint *fifo,
+                       Eint *fifotail, Eint *group, Eint groupnum, Eint *groupsize) {
   /* Search around a position pos for particles to add to group */
   Eint n;
   Eint curnode;
 
   /* Start with root node */
-  curnode=ROOT;
+  curnode = ROOT;
 
   while (1) {
     /* First check if anything in this node could be in the linking
        radius. If not, move on. */
-    if ((tree[curnode].xmin[0]-link>pos[0]) ||
-	(tree[curnode].xmax[0]+link<pos[0]) ||
-	(tree[curnode].xmin[1]-link>pos[1]) ||
-	(tree[curnode].xmax[1]+link<pos[1]) ||
-	(tree[curnode].xmin[2]-link>pos[2]) ||
-	(tree[curnode].xmax[2]+link<pos[2])) {
+    if ((tree[curnode].xmin[0] - link > pos[0]) || (tree[curnode].xmax[0] + link < pos[0]) ||
+        (tree[curnode].xmin[1] - link > pos[1]) || (tree[curnode].xmax[1] + link < pos[1]) ||
+        (tree[curnode].xmin[2] - link > pos[2]) || (tree[curnode].xmax[2] + link < pos[2])) {
       SETNEXT(curnode);
-      if (curnode==ROOT) return; else continue;
+      if (curnode == ROOT)
+        return;
+      else
+        continue;
     }
 
     /* Now check if node is entirely contained in linking radius. If
        so, add all particles in all leaves of this node to group. */
-    if (CheckContain(tree[curnode],pos,link)) {
+    if (CheckContain(tree[curnode], pos, link)) {
       /* This node is entirely contained, so add all */
-      AddToGroup(tree, curnode, fifo, fifotail, group, groupnum,
-		 groupsize);
+      AddToGroup(tree, curnode, fifo, fifotail, group, groupnum, groupsize);
       SETNEXT(curnode);
-      if (curnode==ROOT) return; else continue;
+      if (curnode == ROOT)
+        return;
+      else
+        continue;
     }
 
     /* If we're here, box for the node is neither contained by nor
        disjoint from the linking sphere. If this node is a leaf, we
        now check all its members. If not, we move on to this node's
        children. */
-    if (tree[curnode].splitdim==-1) { /* This is a leaf */
-      for (n=0; n<tree[curnode].nidx; n++) {
-	/* Skip already-assigned particles */
-	if (group[tree[curnode].idxlist[n]]!=-1) continue;
-	/* Check if particle is in linking radius */
-	if (DISTSQR(pos,x+3*tree[curnode].idxlist[n])<link*link) {
-	  group[tree[curnode].idxlist[n]]=groupnum; /* Add to group */
-	  fifo[++(*fifotail)]=tree[curnode].idxlist[n]; /* Add to fifo */
-	  (*groupsize)++; /* Add to groupsize */
-	}
+    if (tree[curnode].splitdim == -1) { /* This is a leaf */
+      for (n = 0; n < tree[curnode].nidx; n++) {
+        /* Skip already-assigned particles */
+        if (group[tree[curnode].idxlist[n]] != -1)
+          continue;
+        /* Check if particle is in linking radius */
+        if (DISTSQR(pos, x + 3 * tree[curnode].idxlist[n]) < link * link) {
+          group[tree[curnode].idxlist[n]] = groupnum;     /* Add to group */
+          fifo[++(*fifotail)] = tree[curnode].idxlist[n]; /* Add to fifo */
+          (*groupsize)++;                                 /* Add to groupsize */
+        }
       }
       SETNEXT(curnode);
-      if (curnode==ROOT) return; else continue;
+      if (curnode == ROOT)
+        return;
+      else
+        continue;
     } else { /* This is a parent */
-      curnode=LEFT(curnode);
+      curnode = LEFT(curnode);
     }
   }
 }
 
-static void SearchVarTree(FLOAT *link, FLOAT *x, FLOAT *pos, FLOAT
-			  thislink, struct treenode *tree, Eint *fifo,
-			  Eint *fifotail, Eint *group, Eint groupnum, Eint
-			  *groupsize) {
+static void SearchVarTree(FLOAT *link, FLOAT *x, FLOAT *pos, FLOAT thislink, struct treenode *tree,
+                          Eint *fifo, Eint *fifotail, Eint *group, Eint groupnum, Eint *groupsize) {
   /* Search around a position pos with linking radius thislink for
      particles to add to group */
   Eint n;
   Eint curnode;
 
   /* Start with root node */
-  curnode=ROOT;
+  curnode = ROOT;
 
   while (1) {
     /* First check if anything in this node could be in the linking
        radius. If not, move on. */
-    if ((tree[curnode].xmin[0]-thislink>pos[0]) ||
-	(tree[curnode].xmax[0]+thislink<pos[0]) ||
-	(tree[curnode].xmin[1]-thislink>pos[1]) ||
-	(tree[curnode].xmax[1]+thislink<pos[1]) ||
-	(tree[curnode].xmin[2]-thislink>pos[2]) ||
-	(tree[curnode].xmax[2]+thislink<pos[2])) {
+    if ((tree[curnode].xmin[0] - thislink > pos[0]) ||
+        (tree[curnode].xmax[0] + thislink < pos[0]) ||
+        (tree[curnode].xmin[1] - thislink > pos[1]) ||
+        (tree[curnode].xmax[1] + thislink < pos[1]) ||
+        (tree[curnode].xmin[2] - thislink > pos[2]) ||
+        (tree[curnode].xmax[2] + thislink < pos[2])) {
       SETNEXT(curnode);
-      if (curnode==ROOT) return; else continue;
+      if (curnode == ROOT)
+        return;
+      else
+        continue;
     }
 
     /* Now check if node is entirely contained in linking radius. If
        so, add all particles in all leaves of this node to group. */
-    if (CheckContain(tree[curnode],pos,thislink)) {
+    if (CheckContain(tree[curnode], pos, thislink)) {
       /* This node is entirely contained, so add all */
-      AddToGroup(tree, curnode, fifo, fifotail, group, groupnum,
-		 groupsize);
+      AddToGroup(tree, curnode, fifo, fifotail, group, groupnum, groupsize);
       SETNEXT(curnode);
-      if (curnode==ROOT) return; else continue;
+      if (curnode == ROOT)
+        return;
+      else
+        continue;
     }
 
     /* If we're here, box for the node is neither contained by nor
        disjoint from the linking sphere. If this node is a leaf, we
        now check all its members. If not, we move on to this node's
        children. */
-    if (tree[curnode].splitdim==-1) { /* This is a leaf */
-      for (n=0; n<tree[curnode].nidx; n++) {
-	/* Skip already-assigned particles */
-	if (group[tree[curnode].idxlist[n]]!=-1) continue;
-	/* Check if particle is in linking radius */
-	if (DISTSQR(pos,x+3*tree[curnode].idxlist[n]) <
-	    SQR(FMAX(thislink, link[tree[curnode].idxlist[n]]))) {
-	  group[tree[curnode].idxlist[n]]=groupnum; /* Add to group */
-	  fifo[++(*fifotail)]=tree[curnode].idxlist[n]; /* Add to fifo */
-	  (*groupsize)++; /* Add to groupsize */
-	}
+    if (tree[curnode].splitdim == -1) { /* This is a leaf */
+      for (n = 0; n < tree[curnode].nidx; n++) {
+        /* Skip already-assigned particles */
+        if (group[tree[curnode].idxlist[n]] != -1)
+          continue;
+        /* Check if particle is in linking radius */
+        if (DISTSQR(pos, x + 3 * tree[curnode].idxlist[n]) <
+            SQR(FMAX(thislink, link[tree[curnode].idxlist[n]]))) {
+          group[tree[curnode].idxlist[n]] = groupnum;     /* Add to group */
+          fifo[++(*fifotail)] = tree[curnode].idxlist[n]; /* Add to fifo */
+          (*groupsize)++;                                 /* Add to groupsize */
+        }
       }
       SETNEXT(curnode);
-      if (curnode==ROOT) return; else continue;
+      if (curnode == ROOT)
+        return;
+      else
+        continue;
     } else { /* This is a parent */
-      curnode=LEFT(curnode);
+      curnode = LEFT(curnode);
     }
   }
 }
@@ -792,23 +821,22 @@ FLOAT MinBoxDistSqr(FLOAT *x, FLOAT *boxmin, FLOAT *boxmax) {
      in the box whose minimum and maximum corners are given by boxmin
      and boxmax, respectively. x, boxmin, and boxmax are all 3 element
      arrays. */
-  FLOAT sqrdist=0.0;
+  FLOAT sqrdist = 0.0;
   Eint n;
 
-  for (n=0; n<3; n++) {
-    if (x[n]<boxmin[n]) {
-      sqrdist+=SQR(x[n]-boxmin[n]);
-    } else if (x[n]>boxmax[n]) {
-      sqrdist+=SQR(boxmax[n]-x[n]);
+  for (n = 0; n < 3; n++) {
+    if (x[n] < boxmin[n]) {
+      sqrdist += SQR(x[n] - boxmin[n]);
+    } else if (x[n] > boxmax[n]) {
+      sqrdist += SQR(boxmax[n] - x[n]);
     }
   }
-  return(sqrdist);
+  return (sqrdist);
 }
 
 #define HUGE 1.0e33
-static void NeighborSearchTree(Eint nneighbor, FLOAT *x, Eint thisidx,
-			       struct treenode *tree, Eint *neighbors)
-{
+static void NeighborSearchTree(Eint nneighbor, FLOAT *x, Eint thisidx, struct treenode *tree,
+                               Eint *neighbors) {
   /* Routine to find the nneighbor particles closest to the particle
      with index thisidx. The results are returned in *neighbors. */
   Eint n, i;
@@ -826,7 +854,7 @@ static void NeighborSearchTree(Eint nneighbor, FLOAT *x, Eint thisidx,
      neighbors list. */
 
   /* Allocate workspace. */
-  if (!(sqrdistances=(FLOAT *) calloc(nneighbor, sizeof(FLOAT))))
+  if (!(sqrdistances = (FLOAT *)calloc(nneighbor, sizeof(FLOAT))))
     ErrorHandler("unable to allocate workspace in NeighborSearch()");
 
   /* It's important to make good initial guesses for the locations of
@@ -836,21 +864,22 @@ static void NeighborSearchTree(Eint nneighbor, FLOAT *x, Eint thisidx,
      use its leafmates as initial guesses. */
 
   /* Traverse tree down to base particle's leaf */
-  curnode=ROOT;
-  while (tree[curnode].splitdim!=-1) {
+  curnode = ROOT;
+  while (tree[curnode].splitdim != -1) {
     /* Determine if particle is to left or right of split, and go in
        that direction down the tree */
-    if (tree[LEFT(curnode)].xmax[tree[curnode].splitdim] >=
-	x[3*thisidx+tree[curnode].splitdim])
-      curnode=LEFT(curnode); else curnode=RIGHT(curnode);
+    if (tree[LEFT(curnode)].xmax[tree[curnode].splitdim] >= x[3 * thisidx + tree[curnode].splitdim])
+      curnode = LEFT(curnode);
+    else
+      curnode = RIGHT(curnode);
   }
   /* Load leafmates into neighbors and distances list */
-  for (n=nload=0; (n<tree[curnode].nidx) && (nload<nneighbor); n++) {
+  for (n = nload = 0; (n < tree[curnode].nidx) && (nload < nneighbor); n++) {
     /* Don't count base particle as its own neighbor */
-    if (tree[curnode].idxlist[n]==thisidx) continue;
+    if (tree[curnode].idxlist[n] == thisidx)
+      continue;
     /* Load square distance lists. */
-    sqrdistances[nload]= 
-      DISTSQR(x+3*thisidx, x+3*tree[curnode].idxlist[n]);
+    sqrdistances[nload] = DISTSQR(x + 3 * thisidx, x + 3 * tree[curnode].idxlist[n]);
     nload++;
   }
   /* If there weren't enough particles at this leaf to fill all the
@@ -859,30 +888,30 @@ static void NeighborSearchTree(Eint nneighbor, FLOAT *x, Eint thisidx,
      we can't do that, just fill in the remaining values with
      dummies. That's ok, because we're going to traverse the left side
      of the tree first anyway and won't get screwed in this case. */
-  while (nload<nneighbor) {
+  while (nload < nneighbor) {
     /* See if we can move left */
-    for (tempnode=curnode; !(tempnode & 1); tempnode=tempnode>>1);
-    if (tempnode==ROOT) { /* We can't move left, we're at the leftmost
+    for (tempnode = curnode; !(tempnode & 1); tempnode = tempnode >> 1)
+      ;
+    if (tempnode == ROOT) { /* We can't move left, we're at the leftmost
 			     leaf of the tree */
       /* Fill in remaining distances with dummy values. */
-      for (; nload<nneighbor; nload++) sqrdistances[nload]=HUGE;
+      for (; nload < nneighbor; nload++)
+        sqrdistances[nload] = HUGE;
       break;
     }
     /* We can move to the left neighbor leaf, so do so */
     curnode--;
     /* Load the particles from this leaf */
-    for (n=nload, nload0=nload; n<IMIN(nload0+tree[curnode].nidx,
-				       nneighbor); n++) {
-      neighbors[n]=tree[curnode].idxlist[n-nload0];
-      sqrdistances[n]=
-	DISTSQR(x+3*thisidx, x+3*tree[curnode].idxlist[n-nload0]);
+    for (n = nload, nload0 = nload; n < IMIN(nload0 + tree[curnode].nidx, nneighbor); n++) {
+      neighbors[n] = tree[curnode].idxlist[n - nload0];
+      sqrdistances[n] = DISTSQR(x + 3 * thisidx, x + 3 * tree[curnode].idxlist[n - nload0]);
       nload++;
     }
   }
   /* We've now loaded initial values into the neighbors and distance
      to neighbors lists. Now sort these lists to put the closest
      particles at the beginning and the furthest at the end. */
-  QuickSort(nneighbor, sqrdistances-1);
+  QuickSort(nneighbor, sqrdistances - 1);
 
   /* Final step in initializations -- remove all the neighbor
      particles from the neighbor list, and put fill all distances with
@@ -891,53 +920,56 @@ static void NeighborSearchTree(Eint nneighbor, FLOAT *x, Eint thisidx,
      put a certain particle into the list, but we know the distances
      we have pre-loaded will not prevent us from finding particles we
      should find. */
-  for (n=0; n<nneighbor; n++) {
-    sqrdistances[n] = 1.1 * sqrdistances[nneighbor-1];
+  for (n = 0; n < nneighbor; n++) {
+    sqrdistances[n] = 1.1 * sqrdistances[nneighbor - 1];
     neighbors[n] = -1;
   }
 
   /* Now we're ready to traverse the tree starting from root */
-  curnode=ROOT;
+  curnode = ROOT;
 
   /* Start traversing tree */
   while (1) {
     /* Check if we need to investigate this node */
-    if (sqrdistances[nneighbor-1] <
-	MinBoxDistSqr(x+3*thisidx, tree[curnode].xmin,
-		      tree[curnode].xmax)) {
+    if (sqrdistances[nneighbor - 1] <
+        MinBoxDistSqr(x + 3 * thisidx, tree[curnode].xmin, tree[curnode].xmax)) {
       SETNEXT(curnode);
-      if (curnode==ROOT) break;
+      if (curnode == ROOT)
+        break;
       continue;
     }
     /* If we're here, we have to investigate this node. Now check if
        it's a leaf or not. */
-    if (tree[curnode].splitdim!=-1) {
+    if (tree[curnode].splitdim != -1) {
       /* We're not a leaf, so go to left child */
-      curnode=LEFT(curnode);
+      curnode = LEFT(curnode);
       continue;
     }
     /* If we're here, we're a leaf, so check all particles in leaf */
-    for (n=0; n<tree[curnode].nidx; n++) {
+    for (n = 0; n < tree[curnode].nidx; n++) {
       /* Don't check the base particle against itself */
-      if (thisidx==tree[curnode].idxlist[n]) continue;
+      if (thisidx == tree[curnode].idxlist[n])
+        continue;
       /* Get square of distance between particle and base particle */
-      sqrdist = DISTSQR(x+3*thisidx, x+3*tree[curnode].idxlist[n]);
-      if (sqrdist < sqrdistances[nneighbor-1]) {
-	/* We've found a particle to be added to list */
-	for (i=nneighbor-1; i>0; i--) {
-	  /* Make room in list for new particle */
-	  if (sqrdist>sqrdistances[i-1]) break;
-	  sqrdistances[i]=sqrdistances[i-1];
-	  neighbors[i]=neighbors[i-1];
-	}	  
-	/* Insert new particle */
-	sqrdistances[i]=sqrdist;
-	neighbors[i]=tree[curnode].idxlist[n];
+      sqrdist = DISTSQR(x + 3 * thisidx, x + 3 * tree[curnode].idxlist[n]);
+      if (sqrdist < sqrdistances[nneighbor - 1]) {
+        /* We've found a particle to be added to list */
+        for (i = nneighbor - 1; i > 0; i--) {
+          /* Make room in list for new particle */
+          if (sqrdist > sqrdistances[i - 1])
+            break;
+          sqrdistances[i] = sqrdistances[i - 1];
+          neighbors[i] = neighbors[i - 1];
+        }
+        /* Insert new particle */
+        sqrdistances[i] = sqrdist;
+        neighbors[i] = tree[curnode].idxlist[n];
       }
     }
     /* We're done with this leaf, so move to next node */
     SETNEXT(curnode);
-    if (curnode==ROOT) break;
+    if (curnode == ROOT)
+      break;
   }
 
   /* Clean up memory */
@@ -945,333 +977,340 @@ static void NeighborSearchTree(Eint nneighbor, FLOAT *x, Eint thisidx,
 }
 #undef HUGE
 
-static void AddToNeighborList(struct treenode *tree, Eint thisidx, Eint
-			      rootnode, Eint *neighborlist, Eint
-			      *nneighbor) {
+static void AddToNeighborList(struct treenode *tree, Eint thisidx, Eint rootnode,
+                              Eint *neighborlist, Eint *nneighbor) {
   /* Add all particles at or beneath the current node to the neighbor
      list. */
   Eint n, curnode;
 
   /* Start with node passed to us */
-  curnode=rootnode;
+  curnode = rootnode;
   while (1) {
     /* Check if this is a leaf or a parent */
-    if (tree[curnode].splitdim==-1) { /* This is a leaf */
-      for (n=0; n<tree[curnode].nidx; n++) {
-	/* Don't count the particle as its own neighbor */
-	if (tree[curnode].idxlist[n]==thisidx) continue;
-	neighborlist[*nneighbor]=tree[curnode].idxlist[n];
-	(*nneighbor)++;
+    if (tree[curnode].splitdim == -1) { /* This is a leaf */
+      for (n = 0; n < tree[curnode].nidx; n++) {
+        /* Don't count the particle as its own neighbor */
+        if (tree[curnode].idxlist[n] == thisidx)
+          continue;
+        neighborlist[*nneighbor] = tree[curnode].idxlist[n];
+        (*nneighbor)++;
       }
       SETNEXT(curnode);
-      if ((curnode<=rootnode) || (curnode==rootnode+1)) return;
-      else continue;
+      if ((curnode <= rootnode) || (curnode == rootnode + 1))
+        return;
+      else
+        continue;
     } else { /* This is a parent */
-      curnode=LEFT(curnode);
+      curnode = LEFT(curnode);
     }
   }
 }
 
-
-static Eint FindNeighborTree(FLOAT *x, Eint thisidx, FLOAT rad, struct
-			    treenode *tree, Eint *neighborlist) {
+static Eint FindNeighborTree(FLOAT *x, Eint thisidx, FLOAT rad, struct treenode *tree,
+                             Eint *neighborlist) {
   /* Search for particles within distance rad of particle with index
      thisidx. Add these particles to the neighborlist. */
-  Eint n, nneighbor=0;
+  Eint n, nneighbor = 0;
   Eint curnode;
 
   /* Start with root node */
-  curnode=ROOT;
+  curnode = ROOT;
 
   while (1) {
     /* First check if anything in this node could be in the neighbor
        radius. If not, move on. */
-    if ((tree[curnode].xmin[0]-rad>x[3*thisidx]) ||
-	(tree[curnode].xmax[0]+rad<x[3*thisidx]) ||
-	(tree[curnode].xmin[1]-rad>x[3*thisidx+1]) ||
-	(tree[curnode].xmax[1]+rad<x[3*thisidx+1]) ||
-	(tree[curnode].xmin[2]-rad>x[3*thisidx+2]) ||
-	(tree[curnode].xmax[2]+rad<x[3*thisidx+2])) {
+    if ((tree[curnode].xmin[0] - rad > x[3 * thisidx]) ||
+        (tree[curnode].xmax[0] + rad < x[3 * thisidx]) ||
+        (tree[curnode].xmin[1] - rad > x[3 * thisidx + 1]) ||
+        (tree[curnode].xmax[1] + rad < x[3 * thisidx + 1]) ||
+        (tree[curnode].xmin[2] - rad > x[3 * thisidx + 2]) ||
+        (tree[curnode].xmax[2] + rad < x[3 * thisidx + 2])) {
       SETNEXT(curnode);
-      if (curnode==ROOT) break; else continue;
+      if (curnode == ROOT)
+        break;
+      else
+        continue;
     }
 
     /* Now check if node is entirely contained in neighbor radius. If
        so, add all particles in all leaves of this node to neighbor
        list. */
-    if (CheckContain(tree[curnode],x+3*thisidx,rad)) {
+    if (CheckContain(tree[curnode], x + 3 * thisidx, rad)) {
       /* This node is entirely contained, so add all */
-      AddToNeighborList(tree,thisidx,curnode,neighborlist,&nneighbor);
+      AddToNeighborList(tree, thisidx, curnode, neighborlist, &nneighbor);
       SETNEXT(curnode);
-      if (curnode==ROOT) break; else continue;
+      if (curnode == ROOT)
+        break;
+      else
+        continue;
     }
 
     /* If we're here, box for the node is neither contained by nor
        disjoint from the linking sphere. If this node is a leaf, we
        now check all its members. If not, we move on to this node's
        children. */
-    if (tree[curnode].splitdim==-1) { /* This is a leaf */
-      for (n=0; n<tree[curnode].nidx; n++) {
-	/* Don't count the particles as it's own neighbor */
-	if (tree[curnode].idxlist[n]==thisidx) continue;
-	/* Check if particle is in neighbor radius */
-	if (DISTSQR(x+3*thisidx,x+3*tree[curnode].idxlist[n]) <
-	    rad*rad) {
-	  neighborlist[nneighbor]=tree[curnode].idxlist[n];
-	  nneighbor++;
-	}
+    if (tree[curnode].splitdim == -1) { /* This is a leaf */
+      for (n = 0; n < tree[curnode].nidx; n++) {
+        /* Don't count the particles as it's own neighbor */
+        if (tree[curnode].idxlist[n] == thisidx)
+          continue;
+        /* Check if particle is in neighbor radius */
+        if (DISTSQR(x + 3 * thisidx, x + 3 * tree[curnode].idxlist[n]) < rad * rad) {
+          neighborlist[nneighbor] = tree[curnode].idxlist[n];
+          nneighbor++;
+        }
       }
       SETNEXT(curnode);
-      if (curnode==ROOT) break; else continue;
+      if (curnode == ROOT)
+        break;
+      else
+        continue;
     } else { /* This is a parent */
-      curnode=LEFT(curnode);
+      curnode = LEFT(curnode);
     }
   }
 
   /* Return number of neighbors */
-  return(nneighbor);
+  return (nneighbor);
 }
-  
 
 /********************/
 /* PUBLIC FUNCTIONS */
 /********************/
 
 #define LEAFSIZE 8
-Eint FofVar(Eint npart, FLOAT *x, FLOAT *link, Eint *group, Eint
-	**groupsize) {
+Eint FofVar(Eint npart, FLOAT *x, FLOAT *link, Eint *group, Eint **groupsize) {
   /* Do friends of friends algorithm with variable linking length list
      link. */
   Eint *fifo, fifohead, fifotail, *idxlist;
-  Eint groupnum=0;
+  Eint groupnum = 0;
   Eint n;
   struct treenode *root;
-  
+
   /* First allocate workspace and maximum size for output array
      groupsize */
-  if (!(fifo=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(fifo = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(idxlist = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  if (!(*groupsize=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(*groupsize = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  
+
   /* Initialize group list array and index list */
-  for (n=0; n<npart; n++) {
-    group[n]=-1;
-    idxlist[n]=n;
+  for (n = 0; n < npart; n++) {
+    group[n] = -1;
+    idxlist[n] = n;
   }
-  
+
   /* Build tree of particle positions */
-  root=BuildVarTree(x, link, npart, idxlist, LEAFSIZE);
+  root = BuildVarTree(x, link, npart, idxlist, LEAFSIZE);
 
   /* Now proceed through particle list */
-  for (n=0; n<npart; n++) {
-    if (group[n]!=-1) continue; /* Already in a group ? */
-    else group[n]=groupnum; /* Assign groupnum to particle */
-    (*groupsize)[groupnum]=1; /* Initial size of group */
-    fifo[0]=n; /* Load first particle into fifo */
+  for (n = 0; n < npart; n++) {
+    if (group[n] != -1)
+      continue; /* Already in a group ? */
+    else
+      group[n] = groupnum;      /* Assign groupnum to particle */
+    (*groupsize)[groupnum] = 1; /* Initial size of group */
+    fifo[0] = n;                /* Load first particle into fifo */
     /* Start with fifo head and tail pointers both at 0. In each step,
        find unassigned particles within linking length of particle
        whose index is fifo[fifohead]. Add them at the end of fifo and
        increment fifotail, because they need to be checked too. Once
        fifohead passes fifotail, we've checked all particles in this
        group and we're done. */
-    for (fifohead=fifotail=0; fifohead<=fifotail; fifohead++)
+    for (fifohead = fifotail = 0; fifohead <= fifotail; fifohead++)
       /* Search for friends and add to fifo */
-      SearchVarTree(link, x, x+3*fifo[fifohead], link[fifo[fifohead]],
-		    root, fifo, &fifotail, group, groupnum,
-		    *groupsize+groupnum);
+      SearchVarTree(link, x, x + 3 * fifo[fifohead], link[fifo[fifohead]], root, fifo, &fifotail,
+                    group, groupnum, *groupsize + groupnum);
     groupnum++; /* Increment group number */
   }
-  
+
   /* Free up unneeded memory */
   free(fifo);
-  *groupsize=(Eint *) realloc(*groupsize, groupnum*sizeof(Eint));
+  *groupsize = (Eint *)realloc(*groupsize, groupnum * sizeof(Eint));
   free(idxlist);
   free(root);
 
-  return(groupnum); /* Return number of groups */
+  return (groupnum); /* Return number of groups */
 }
 
-Eint FofVarList(Eint npart, FLOAT *x, FLOAT *link, Eint *group, Eint
-	**groupsize, Eint ***grouplist) {
+Eint FofVarList(Eint npart, FLOAT *x, FLOAT *link, Eint *group, Eint **groupsize,
+                Eint ***grouplist) {
   Eint fifohead, fifotail, *idxlist;
-  Eint groupnum=0;
+  Eint groupnum = 0;
   Eint n;
   struct treenode *root;
-  
+
   /* First allocate workspace and maximum size for output array
      groupsize */
-  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(idxlist = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FofList");
-  if (!(*groupsize=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(*groupsize = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FofList");
-  if (!(*grouplist=(Eint **) calloc(npart,sizeof(Eint *))))
+  if (!(*grouplist = (Eint **)calloc(npart, sizeof(Eint *))))
     ErrorHandler("unable to allocate workspace in FofList");
-  
+
   /* Initialize group list array */
-  for (n=0; n<npart; n++) {
-    group[n]=-1;
-    idxlist[n]=n;
+  for (n = 0; n < npart; n++) {
+    group[n] = -1;
+    idxlist[n] = n;
   }
-  
+
   /* Build tree of particle positions */
-  root=BuildVarTree(x, link, npart, idxlist, LEAFSIZE);
+  root = BuildVarTree(x, link, npart, idxlist, LEAFSIZE);
 
   /* Now proceed through particle list */
-  for (n=0; n<npart; n++) {
-    if (group[n]!=-1) continue; /* Already in a group ? */
-    else group[n]=groupnum; /* Assign groupnum to particle */
+  for (n = 0; n < npart; n++) {
+    if (group[n] != -1)
+      continue; /* Already in a group ? */
+    else
+      group[n] = groupnum; /* Assign groupnum to particle */
     /* Allocate space for particle list */
-    if (!((*grouplist)[groupnum]=(Eint *) calloc(npart,sizeof(Eint))))
+    if (!((*grouplist)[groupnum] = (Eint *)calloc(npart, sizeof(Eint))))
       ErrorHandler("unable to allocate workspace in FofList");
-    (*groupsize)[groupnum]=1; /* Initial size of group */
-    (*grouplist)[groupnum][0]=n; /* Load first particle into fifo */
+    (*groupsize)[groupnum] = 1;    /* Initial size of group */
+    (*grouplist)[groupnum][0] = n; /* Load first particle into fifo */
     /* Start with fifo head and tail pointers both at 0. In each step,
        find unassigned particles within linking length of particle
        whose index is fifo[fifohead]. Add them at the end of fifo and
        increment fifotail, because they need to be checked too. Once
        fifohead passes fifotail, we've checked all particles in this
        group and we're done. */
-    for (fifohead=fifotail=0; fifohead<=fifotail; fifohead++)
+    for (fifohead = fifotail = 0; fifohead <= fifotail; fifohead++)
       /* Search for friends and add to fifo */
-      SearchVarTree(link, x, x+3*(*grouplist)[groupnum][fifohead],
-		 link[(*grouplist)[groupnum][fifohead]], root,
-		 (*grouplist)[groupnum], &fifotail, group, groupnum,
-		 *groupsize+groupnum);
+      SearchVarTree(link, x, x + 3 * (*grouplist)[groupnum][fifohead],
+                    link[(*grouplist)[groupnum][fifohead]], root, (*grouplist)[groupnum], &fifotail,
+                    group, groupnum, *groupsize + groupnum);
     /* Free unused parts of group list */
-    (*grouplist)[groupnum]=(Eint *) realloc((*grouplist)[groupnum],
-				   fifotail*sizeof(Eint));
+    (*grouplist)[groupnum] = (Eint *)realloc((*grouplist)[groupnum], fifotail * sizeof(Eint));
     groupnum++; /* Increment group number */
   }
-  
+
   /* Free up unneeded memory */
-  *groupsize=(Eint *) realloc(*groupsize, groupnum*sizeof(Eint));
-  *grouplist=(Eint **) realloc(*grouplist, groupnum*sizeof(Eint *));
+  *groupsize = (Eint *)realloc(*groupsize, groupnum * sizeof(Eint));
+  *grouplist = (Eint **)realloc(*grouplist, groupnum * sizeof(Eint *));
   free(idxlist);
   free(root);
 
-  return(groupnum); /* Return number of groups */
+  return (groupnum); /* Return number of groups */
 }
 
-Eint Fof(Eint npart, FLOAT *x, FLOAT link, Eint *group, Eint **groupsize)
-{
+Eint Fof(Eint npart, FLOAT *x, FLOAT link, Eint *group, Eint **groupsize) {
   Eint *fifo, fifohead, fifotail, *idxlist;
-  Eint groupnum=0;
+  Eint groupnum = 0;
   Eint n;
   struct treenode *root;
-  
+
   /* First allocate workspace and maximum size for output array
      groupsize */
-  if (!(fifo=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(fifo = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(idxlist = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  if (!(*groupsize=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(*groupsize = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in Fof");
-  
+
   /* Initialize group list array and index list */
-  for (n=0; n<npart; n++) {
-    group[n]=-1;
-    idxlist[n]=n;
+  for (n = 0; n < npart; n++) {
+    group[n] = -1;
+    idxlist[n] = n;
   }
-  
+
   /* Build tree of particle positions */
-  root=BuildTree(x, npart, idxlist, LEAFSIZE);
+  root = BuildTree(x, npart, idxlist, LEAFSIZE);
 
   /* Now proceed through particle list */
-  for (n=0; n<npart; n++) {
-    if (group[n]!=-1) continue; /* Already in a group ? */
-    else group[n]=groupnum; /* Assign groupnum to particle */
-    (*groupsize)[groupnum]=1; /* Initial size of group */
-    fifo[0]=n; /* Load first particle into fifo */
+  for (n = 0; n < npart; n++) {
+    if (group[n] != -1)
+      continue; /* Already in a group ? */
+    else
+      group[n] = groupnum;      /* Assign groupnum to particle */
+    (*groupsize)[groupnum] = 1; /* Initial size of group */
+    fifo[0] = n;                /* Load first particle into fifo */
     /* Start with fifo head and tail pointers both at 0. In each step,
        find unassigned particles within linking length of particle
        whose index is fifo[fifohead]. Add them at the end of fifo and
        increment fifotail, because they need to be checked too. Once
        fifohead passes fifotail, we've checked all particles in this
        group and we're done. */
-    for (fifohead=fifotail=0; fifohead<=fifotail; fifohead++)
+    for (fifohead = fifotail = 0; fifohead <= fifotail; fifohead++)
       /* Search for friends and add to fifo */
-      SearchTree(link, x, x+3*fifo[fifohead], root, fifo, &fifotail,
-		 group, groupnum, *groupsize+groupnum);
+      SearchTree(link, x, x + 3 * fifo[fifohead], root, fifo, &fifotail, group, groupnum,
+                 *groupsize + groupnum);
     groupnum++; /* Increment group number */
   }
-  
+
   /* Free up unneeded memory */
   free(fifo);
-  *groupsize=(Eint *) realloc(*groupsize, groupnum*sizeof(Eint));
+  *groupsize = (Eint *)realloc(*groupsize, groupnum * sizeof(Eint));
   free(idxlist);
   free(root);
 
-  return(groupnum); /* Return number of groups */
+  return (groupnum); /* Return number of groups */
 }
 
-Eint FofList(Eint npart, FLOAT *x, FLOAT link, Eint *group, Eint
-	    **groupsize, Eint ***grouplist)
-{
+Eint FofList(Eint npart, FLOAT *x, FLOAT link, Eint *group, Eint **groupsize, Eint ***grouplist) {
   Eint fifohead, fifotail, *idxlist;
-  Eint groupnum=0;
+  Eint groupnum = 0;
   Eint n;
   struct treenode *root;
-  
+
   /* First allocate workspace and maximum size for output array
      groupsize */
-  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(idxlist = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FofList");
-  if (!(*groupsize=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(*groupsize = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FofList");
-  if (!(*grouplist=(Eint **) calloc(npart,sizeof(Eint *))))
+  if (!(*grouplist = (Eint **)calloc(npart, sizeof(Eint *))))
     ErrorHandler("unable to allocate workspace in FofList");
-  
+
   /* Initialize group list array */
-  for (n=0; n<npart; n++) {
-    group[n]=-1;
-    idxlist[n]=n;
+  for (n = 0; n < npart; n++) {
+    group[n] = -1;
+    idxlist[n] = n;
   }
-  
+
   /* Build tree of particle positions */
-  root=BuildTree(x, npart, idxlist, LEAFSIZE);
+  root = BuildTree(x, npart, idxlist, LEAFSIZE);
 
   /* Now proceed through particle list */
-  for (n=0; n<npart; n++) {
-    if (group[n]!=-1) continue; /* Already in a group ? */
-    else group[n]=groupnum; /* Assign groupnum to particle */
+  for (n = 0; n < npart; n++) {
+    if (group[n] != -1)
+      continue; /* Already in a group ? */
+    else
+      group[n] = groupnum; /* Assign groupnum to particle */
     /* Allocate space for particle list */
-    if (!((*grouplist)[groupnum]=(Eint *) calloc(npart,sizeof(Eint))))
+    if (!((*grouplist)[groupnum] = (Eint *)calloc(npart, sizeof(Eint))))
       ErrorHandler("unable to allocate workspace in FofList");
-    (*groupsize)[groupnum]=1; /* Initial size of group */
-    (*grouplist)[groupnum][0]=n; /* Load first particle into fifo */
+    (*groupsize)[groupnum] = 1;    /* Initial size of group */
+    (*grouplist)[groupnum][0] = n; /* Load first particle into fifo */
     /* Start with fifo head and tail pointers both at 0. In each step,
        find unassigned particles within linking length of particle
        whose index is fifo[fifohead]. Add them at the end of fifo and
        increment fifotail, because they need to be checked too. Once
        fifohead passes fifotail, we've checked all particles in this
        group and we're done. */
-    for (fifohead=fifotail=0; fifohead<=fifotail; fifohead++)
+    for (fifohead = fifotail = 0; fifohead <= fifotail; fifohead++)
       /* Search for friends and add to fifo */
-      SearchTree(link, x, x+3*(*grouplist)[groupnum][fifohead], root,
-		 (*grouplist)[groupnum], &fifotail, group, groupnum,
-		 *groupsize+groupnum);
+      SearchTree(link, x, x + 3 * (*grouplist)[groupnum][fifohead], root, (*grouplist)[groupnum],
+                 &fifotail, group, groupnum, *groupsize + groupnum);
     /* Free unused parts of group list */
-    (*grouplist)[groupnum] = 
-      (Eint *) realloc((*grouplist)[groupnum],
-		      (*groupsize)[groupnum]*sizeof(Eint));
+    (*grouplist)[groupnum] =
+        (Eint *)realloc((*grouplist)[groupnum], (*groupsize)[groupnum] * sizeof(Eint));
     groupnum++; /* Increment group number */
   }
-  
+
   /* Free up unneeded memory */
-  *groupsize=(Eint *) realloc(*groupsize, groupnum*sizeof(Eint));
-  *grouplist=(Eint **) realloc(*grouplist, groupnum*sizeof(Eint *));
+  *groupsize = (Eint *)realloc(*groupsize, groupnum * sizeof(Eint));
+  *grouplist = (Eint **)realloc(*grouplist, groupnum * sizeof(Eint *));
   free(idxlist);
   free(root);
 
-  return(groupnum); /* Return number of groups */
+  return (groupnum); /* Return number of groups */
 }
 
-Eint FofPrune(Eint npart, Eint ngroup, Eint *group, Eint **groupsize, Eint
-	     minsize) {
+Eint FofPrune(Eint npart, Eint ngroup, Eint *group, Eint **groupsize, Eint minsize) {
   /* Routine to eliminate groups with fewer than minsize
      particles. Group affiliations for particles whose groups are
      eliminated is set to -1. */
@@ -1279,31 +1318,35 @@ Eint FofPrune(Eint npart, Eint ngroup, Eint *group, Eint **groupsize, Eint
   Eint *newgroup;
 
   /* Allocate workspace */
-  if (!(newgroup=(Eint *) calloc(ngroup,sizeof(Eint))))
+  if (!(newgroup = (Eint *)calloc(ngroup, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace array in FofPrune");
 
   /* Figure out new group numbers */
-  for (n=newgroups=0; n<ngroup; n++)
-    if ((*groupsize)[n]<minsize) newgroup[n]=-1;
-    else newgroup[n]=newgroups++;
+  for (n = newgroups = 0; n < ngroup; n++)
+    if ((*groupsize)[n] < minsize)
+      newgroup[n] = -1;
+    else
+      newgroup[n] = newgroups++;
 
   /* Fix particle affiliations */
-  for (n=0; n<npart; n++) group[n]=newgroup[group[n]];
+  for (n = 0; n < npart; n++)
+    group[n] = newgroup[group[n]];
 
   /* Fix group sizes */
-  for (n=0; n<ngroup; n++)
-    if (newgroup[n]!=-1) (*groupsize)[newgroup[n]]=(*groupsize)[n];
+  for (n = 0; n < ngroup; n++)
+    if (newgroup[n] != -1)
+      (*groupsize)[newgroup[n]] = (*groupsize)[n];
 
   /* Free unneeded memory */
-  (*groupsize)=(Eint *) realloc(*groupsize, newgroups*sizeof(Eint));
+  (*groupsize) = (Eint *)realloc(*groupsize, newgroups * sizeof(Eint));
   free(newgroup);
 
   /* Return new number of groups */
-  return(newgroups);
+  return (newgroups);
 }
 
-Eint FofListPrune(Eint npart, Eint ngroup, Eint *group, Eint **groupsize,
-		 Eint ***grouplist, Eint minsize) {
+Eint FofListPrune(Eint npart, Eint ngroup, Eint *group, Eint **groupsize, Eint ***grouplist,
+                  Eint minsize) {
   /* Routine to eliminate groups with fewer than minsize
      particles. Group affiliations for particles whose groups are
      eliminated is set to -1. */
@@ -1311,61 +1354,64 @@ Eint FofListPrune(Eint npart, Eint ngroup, Eint *group, Eint **groupsize,
   Eint *newgroup;
 
   /* Allocate workspace */
-  if (!(newgroup=(Eint *) calloc(ngroup,sizeof(Eint))))
+  if (!(newgroup = (Eint *)calloc(ngroup, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace array in FofPrune");
 
   /* Figure out new group numbers */
-  for (n=newgroups=0; n<ngroup; n++) {
-    if ((*groupsize)[n]<minsize) newgroup[n]=-1;
-    else newgroup[n]=newgroups++;
+  for (n = newgroups = 0; n < ngroup; n++) {
+    if ((*groupsize)[n] < minsize)
+      newgroup[n] = -1;
+    else
+      newgroup[n] = newgroups++;
   }
 
   /* Fix particle affiliations */
-  for (n=0; n<npart; n++) group[n]=newgroup[group[n]];
+  for (n = 0; n < npart; n++)
+    group[n] = newgroup[group[n]];
 
   /* Fix group sizes and lists */
-  for (n=0; n<ngroup; n++)
-    if (newgroup[n]!=-1) {
-      (*groupsize)[newgroup[n]]=(*groupsize)[n];
-      (*grouplist)[newgroup[n]]=(*grouplist)[n];
-    } else free((*grouplist)[n]);
+  for (n = 0; n < ngroup; n++)
+    if (newgroup[n] != -1) {
+      (*groupsize)[newgroup[n]] = (*groupsize)[n];
+      (*grouplist)[newgroup[n]] = (*grouplist)[n];
+    } else
+      free((*grouplist)[n]);
 
   /* Free unneeded memory */
-  (*groupsize)=(Eint *) realloc(*groupsize,newgroups*sizeof(Eint));
-  (*grouplist)=(Eint **) realloc(*grouplist,newgroups*sizeof(Eint *));
+  (*groupsize) = (Eint *)realloc(*groupsize, newgroups * sizeof(Eint));
+  (*grouplist) = (Eint **)realloc(*grouplist, newgroups * sizeof(Eint *));
   free(newgroup);
 
   /* Return new number of groups */
-  return(newgroups);
+  return (newgroups);
 }
 
-void NearNeighbor(Eint npart, FLOAT *x, Eint nneighbor, Eint
-		  *neighborlist) {
+void NearNeighbor(Eint npart, FLOAT *x, Eint nneighbor, Eint *neighborlist) {
   /* Routine to return the N nearest neighbors of every particle. */
   Eint n;
   Eint *idxlist;
   struct treenode *root;
 
   /* First allocate particle index list workspace */
-  if (!(idxlist=(Eint *) calloc(npart+1,sizeof(Eint))))
+  if (!(idxlist = (Eint *)calloc(npart + 1, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in NearNeighbor");
-  for (n=0; n<npart; n++) idxlist[n]=n;
+  for (n = 0; n < npart; n++)
+    idxlist[n] = n;
 
   /* Build tree of particle positions */
-  root=BuildTree(x, npart, idxlist, LEAFSIZE);
+  root = BuildTree(x, npart, idxlist, LEAFSIZE);
 
   /* Search for nearest neighbors of each particle */
-  for (n=0; n<npart; n++)
-    NeighborSearchTree(nneighbor, x, n, root,
-		       neighborlist+nneighbor*n);
+  for (n = 0; n < npart; n++)
+    NeighborSearchTree(nneighbor, x, n, root, neighborlist + nneighbor * n);
 
   /* Clean up memory */
   free(root);
   free(idxlist);
 }
 
-void NearNeighborPartial(Eint npart, FLOAT *x, Eint nneighbor, Eint
-			 nsearch, Eint *searchlist, Eint *neighborlist) {
+void NearNeighborPartial(Eint npart, FLOAT *x, Eint nneighbor, Eint nsearch, Eint *searchlist,
+                         Eint *neighborlist) {
   /* Routine to return the N nearest neighbors of every particle in
      searchlist. */
   Eint n;
@@ -1373,25 +1419,24 @@ void NearNeighborPartial(Eint npart, FLOAT *x, Eint nneighbor, Eint
   struct treenode *root;
 
   /* First allocate particle index list workspace */
-  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(idxlist = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in NearNeighborPartial");
-  for (n=0; n<npart; n++) idxlist[n]=n;
+  for (n = 0; n < npart; n++)
+    idxlist[n] = n;
 
   /* Build tree of particle positions */
-  root=BuildTree(x, npart, idxlist, LEAFSIZE);
+  root = BuildTree(x, npart, idxlist, LEAFSIZE);
 
   /* Search for nearest neighbors of each particle in searchlist */
-  for (n=0; n<nsearch; n++)
-    NeighborSearchTree(nneighbor, x, searchlist[n], root,
-		       neighborlist+nneighbor*n);
+  for (n = 0; n < nsearch; n++)
+    NeighborSearchTree(nneighbor, x, searchlist[n], root, neighborlist + nneighbor * n);
 
   /* Clean up memory */
   free(root);
   free(idxlist);
 }
 
-void FindNeighbor(Eint npart, FLOAT *x, FLOAT rad, Eint ***neighborlist,
-		  Eint *nneighbor) {
+void FindNeighbor(Eint npart, FLOAT *x, FLOAT rad, Eint ***neighborlist, Eint *nneighbor) {
   /* Routine to find all neighbors of each particle, where a neighbor
      is defined as another particle within a distance rad. */
   Eint n;
@@ -1399,29 +1444,29 @@ void FindNeighbor(Eint npart, FLOAT *x, FLOAT rad, Eint ***neighborlist,
   struct treenode *root;
 
   /* First allocate particle index list workspace */
-  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(idxlist = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FindNeighbor");
-  for (n=0; n<npart; n++) idxlist[n]=n;
+  for (n = 0; n < npart; n++)
+    idxlist[n] = n;
 
   /* Build tree of particle positions */
-  root=BuildTree(x, npart, idxlist, LEAFSIZE);
+  root = BuildTree(x, npart, idxlist, LEAFSIZE);
 
   /* Allocate array of pointers to hold number of neighbors of each
      particle. */
-  if (!(*neighborlist=(Eint **) calloc(npart,sizeof(Eint *))))
+  if (!(*neighborlist = (Eint **)calloc(npart, sizeof(Eint *))))
     ErrorHandler("unable to allocate output array in FindNeighbor");
 
   /* Now go through particles finding neighbors */
-  for (n=0; n<npart; n++) {
+  for (n = 0; n < npart; n++) {
     /* Allocate enough memory to hold maximum possible number of
        neighbors */
-    if (!((*neighborlist)[n]=(Eint *) calloc(npart,sizeof(Eint))))
+    if (!((*neighborlist)[n] = (Eint *)calloc(npart, sizeof(Eint))))
       ErrorHandler("unable to allocate output array in FindNeighbor");
     /* Find neighbors and record how many */
-    nneighbor[n]=FindNeighborTree(x, n, rad, root, (*neighborlist)[n]);
+    nneighbor[n] = FindNeighborTree(x, n, rad, root, (*neighborlist)[n]);
     /* Free unused parts of neighbor list */
-    (*neighborlist)[n]=(Eint *) realloc((*neighborlist)[n],
-			       nneighbor[n]*sizeof(Eint));
+    (*neighborlist)[n] = (Eint *)realloc((*neighborlist)[n], nneighbor[n] * sizeof(Eint));
   }
 
   /* Clean up memory */
@@ -1429,9 +1474,8 @@ void FindNeighbor(Eint npart, FLOAT *x, FLOAT rad, Eint ***neighborlist,
   free(root);
 }
 
-void FindNeighborPartial(Eint npart, FLOAT *x, Eint nsearch, Eint
-			 *searchlist, FLOAT *searchrad, Eint
-			 ***neighborlist, Eint *nneighbor ) {
+void FindNeighborPartial(Eint npart, FLOAT *x, Eint nsearch, Eint *searchlist, FLOAT *searchrad,
+                         Eint ***neighborlist, Eint *nneighbor) {
   /* Routine to find all neighbors of each particle in the search
      list, where a neighbor is defined as another particle within a
      distance searchrad[n] on the nth element of searchlist. */
@@ -1440,30 +1484,29 @@ void FindNeighborPartial(Eint npart, FLOAT *x, Eint nsearch, Eint
   struct treenode *root;
 
   /* First allocate particle index list workspace */
-  if (!(idxlist=(Eint *) calloc(npart,sizeof(Eint))))
+  if (!(idxlist = (Eint *)calloc(npart, sizeof(Eint))))
     ErrorHandler("unable to allocate workspace in FindNeighbor");
-  for (n=0; n<npart; n++) idxlist[n]=n;
+  for (n = 0; n < npart; n++)
+    idxlist[n] = n;
 
   /* Build tree of particle positions */
-  root=BuildTree(x, npart, idxlist, LEAFSIZE);
+  root = BuildTree(x, npart, idxlist, LEAFSIZE);
 
   /* Allocate array of pointers to hold number of neighbors of each
      particle. */
-  if (!(*neighborlist=(Eint **) calloc(nsearch,sizeof(Eint *))))
+  if (!(*neighborlist = (Eint **)calloc(nsearch, sizeof(Eint *))))
     ErrorHandler("unable to allocate output array in FindNeighbor");
 
   /* Now go through particles finding neighbors */
-  for (n=0; n<nsearch; n++) {
+  for (n = 0; n < nsearch; n++) {
     /* Allocate enough memory to hold maximum possible number of
        neighbors */
-    if (!((*neighborlist)[n]=(Eint *) calloc(npart,sizeof(Eint))))
+    if (!((*neighborlist)[n] = (Eint *)calloc(npart, sizeof(Eint))))
       ErrorHandler("unable to allocate output array in FindNeighbor");
     /* Find neighbors and record how many */
-    nneighbor[n]=FindNeighborTree(x, searchlist[n], searchrad[n],
-				  root, (*neighborlist)[n]);
+    nneighbor[n] = FindNeighborTree(x, searchlist[n], searchrad[n], root, (*neighborlist)[n]);
     /* Free unused parts of neighbor list */
-    (*neighborlist)[n]=(Eint *) realloc((*neighborlist)[n],
-			       nneighbor[n]*sizeof(Eint));
+    (*neighborlist)[n] = (Eint *)realloc((*neighborlist)[n], nneighbor[n] * sizeof(Eint));
   }
 
   /* Clean up memory */

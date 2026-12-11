@@ -22,8 +22,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
-double ReturnWallTime()
-{
+double ReturnWallTime() {
 #ifdef USE_MPI
 
   return MPI_Wtime();
@@ -31,6 +30,6 @@ double ReturnWallTime()
 #else /* USE_MPI */
 
   return (double)(clock()) / ((double)CLOCKS_PER_SEC);
-  
+
 #endif /* USE_MPI */
 }

@@ -25,145 +25,139 @@
 #include "EOS.h"
 #include "phys_constants.h"
 
-Eint HydroLine(Real **Prim, Real **priml, Real **primr,
-		Real **species, Real **colors, Real **FluxLine, Eint ActiveSize,
-		Real dtdx, char direc, Eint ij, Eint ik, Eint fallback);
+Eint HydroLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
+               Real **FluxLine, Eint ActiveSize, Real dtdx, char direc, Eint ij, Eint ik,
+               Eint fallback);
 
-Eint HydroSweepY(Real **Prim, Real **Flux3D, Eint GridDimension[], 
-		Eint GridStartIndex[], FLOAT **CellWidth, Real dtdx, Real min_coeff, Eint fallback)
-  /*
+Eint HydroSweepY(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartIndex[],
+                 FLOAT **CellWidth, Real dtdx, Real min_coeff, Eint fallback)
+/*
     Input: U[NEQ_HYDRO][GridDimension^3].
            Prim[NEQ_HYDRO+1][GridDimension^3].
     Output: Flux3D[NEQ_HYDRO][(activesize+1)^3]
   */
 {
-
   Eint i, j, k, iflux, igrid;
   Eint idual = (DualEnergyFormalism) ? 1 : 0;
-  Real *FluxLine[NEQ_HYDRO+NSpecies+NColor];
-  Real *Prim1[NEQ_HYDRO+NSpecies+NColor-idual];
-  Real *priml[NEQ_HYDRO-idual], *primr[NEQ_HYDRO-idual], *species[NSpecies], *colors[NColor];
-  
-  Eint Xactivesize = GridDimension[0]-2*NumberOfGhostZones;
-  Eint Yactivesize = GridDimension[1] > 1 ? GridDimension[1]-2*NumberOfGhostZones : 1;
-  Eint Zactivesize = GridDimension[2] > 1 ? GridDimension[2]-2*NumberOfGhostZones : 1;
+  Real *FluxLine[NEQ_HYDRO + NSpecies + NColor];
+  Real *Prim1[NEQ_HYDRO + NSpecies + NColor - idual];
+  Real *priml[NEQ_HYDRO - idual], *primr[NEQ_HYDRO - idual], *species[NSpecies], *colors[NColor];
 
-  for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-    FluxLine[field] = new Real[Yactivesize+1];
+  Eint Xactivesize = GridDimension[0] - 2 * NumberOfGhostZones;
+  Eint Yactivesize = GridDimension[1] > 1 ? GridDimension[1] - 2 * NumberOfGhostZones : 1;
+  Eint Zactivesize = GridDimension[2] > 1 ? GridDimension[2] - 2 * NumberOfGhostZones : 1;
+
+  for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor; field++) {
+    FluxLine[field] = new Real[Yactivesize + 1];
   }
 
-  for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor-idual; field++) {
+  for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor - idual; field++) {
     Prim1[field] = new Real[GridDimension[1]];
   }
 
   Eint extra = (ReconstructionMethod == PPM);
-  for (Eint field = 0; field < NEQ_HYDRO-idual; field++) {
-    priml[field] = new Real[Yactivesize+1+extra];
-    primr[field] = new Real[Yactivesize+1+extra];
+  for (Eint field = 0; field < NEQ_HYDRO - idual; field++) {
+    priml[field] = new Real[Yactivesize + 1 + extra];
+    primr[field] = new Real[Yactivesize + 1 + extra];
   }
 
-  for (Eint field = 0; field < NSpecies; field ++) {
-    species[field] = new Real[Yactivesize+1];
+  for (Eint field = 0; field < NSpecies; field++) {
+    species[field] = new Real[Yactivesize + 1];
   }
 
-  for (Eint field = 0; field < NColor; field ++) {
-    colors[field] = new Real[Yactivesize+1];
+  for (Eint field = 0; field < NColor; field++) {
+    colors[field] = new Real[Yactivesize + 1];
   }
 
   Real etot, vx, vy, vz, v2, p = 0.0;
   for (k = 0; k < Zactivesize; k++) {
     for (i = 0; i < Xactivesize; i++) {
-
       // copy the relevant part of U and Prim into U1 and Prim1
       for (j = 0; j < GridDimension[1]; j++) {
-	igrid = (i + GridStartIndex[0]) + j * GridDimension[0] +
-	  (k + GridStartIndex[2]) * GridDimension[1] * GridDimension[0];
-	
-	Prim1[0][j] = Prim[iden][igrid]; // density
-	vx = Prim[ivy  ][igrid]; // vx = vy
-	vy = Prim[ivz  ][igrid]; // vy = vz
-	vz = Prim[ivx  ][igrid]; // vz = vx
+        igrid = (i + GridStartIndex[0]) + j * GridDimension[0] +
+                (k + GridStartIndex[2]) * GridDimension[1] * GridDimension[0];
 
-	if (DualEnergyFormalism) {
-	  Prim1[1][j] = Prim[ieint][igrid];
-	}
-	else {
-	  etot = Prim[ietot][igrid];
-	  v2 = vx*vx + vy*vy + vz*vz;
-	  Prim1[1][j] = etot - 0.5*v2;
-	}
-	if (EOSType > 0) {
-	  Real h, cs, dpdrho, dpde;
-	  EOS(p, Prim[iden][igrid], Prim1[1][j], h, cs, dpdrho, dpde, EOSType, 0);
-	  Prim1[1][j] = p;
-	  // then compare pressures, not energies, if using floor
-	  Prim1[1][j] = enzo::max(Prim1[1][j], min_coeff*Prim1[0][j]*Prim1[0][j]*(Gamma-1.0));
-	}
-	else
-	  // compare energies if using floor
-	  Prim1[1][j] = enzo::max(Prim1[1][j], min_coeff*Prim1[0][j]);
+        Prim1[0][j] = Prim[iden][igrid];  // density
+        vx = Prim[ivy][igrid];            // vx = vy
+        vy = Prim[ivz][igrid];            // vy = vz
+        vz = Prim[ivx][igrid];            // vz = vx
 
-	Prim1[2][j] = vx;
-	Prim1[3][j] = vy;
-	Prim1[4][j] = vz;
+        if (DualEnergyFormalism) {
+          Prim1[1][j] = Prim[ieint][igrid];
+        } else {
+          etot = Prim[ietot][igrid];
+          v2 = vx * vx + vy * vy + vz * vz;
+          Prim1[1][j] = etot - 0.5 * v2;
+        }
+        if (EOSType > 0) {
+          Real h, cs, dpdrho, dpde;
+          EOS(p, Prim[iden][igrid], Prim1[1][j], h, cs, dpdrho, dpde, EOSType, 0);
+          Prim1[1][j] = p;
+          // then compare pressures, not energies, if using floor
+          Prim1[1][j] =
+              enzo::max(Prim1[1][j], min_coeff * Prim1[0][j] * Prim1[0][j] * (Gamma - 1.0));
+        } else
+          // compare energies if using floor
+          Prim1[1][j] = enzo::max(Prim1[1][j], min_coeff * Prim1[0][j]);
+
+        Prim1[2][j] = vx;
+        Prim1[3][j] = vy;
+        Prim1[4][j] = vz;
       }
 
-      for (Eint field = NEQ_HYDRO; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-	for (j = 0; j < GridDimension[1]; j++) {
-	  igrid = (i + GridStartIndex[0]) + j * GridDimension[0] +
-	    (k + GridStartIndex[2]) * GridDimension[1] * GridDimension[0];
-	  Prim1[field-idual][j] = Prim[field][igrid];
-	}
+      for (Eint field = NEQ_HYDRO; field < NEQ_HYDRO + NSpecies + NColor; field++) {
+        for (j = 0; j < GridDimension[1]; j++) {
+          igrid = (i + GridStartIndex[0]) + j * GridDimension[0] +
+                  (k + GridStartIndex[2]) * GridDimension[1] * GridDimension[0];
+          Prim1[field - idual][j] = Prim[field][igrid];
+        }
       }
-	    
+
       // compute FluxLine from U1 and Prim1
-      if (HydroLine(Prim1, priml, primr, species, colors, 
-		    FluxLine, Yactivesize, dtdx, 'y', i, k, fallback) == FAIL) {
-	enzo::print("Hydroline failed failed in SweepY.\n");
-	return FAIL;
+      if (HydroLine(Prim1, priml, primr, species, colors, FluxLine, Yactivesize, dtdx, 'y', i, k,
+                    fallback) == FAIL) {
+        enzo::print("Hydroline failed failed in SweepY.\n");
+        return FAIL;
       }
-      
+
       // copy FluxLine to the corresponding part of Flux3D
-      for (j = 0; j < Yactivesize+1; j++) {
-	iflux = i + (Xactivesize+1)*(j + k*(Yactivesize+1));
-	Flux3D[iD  ][iflux] = FluxLine[iD  ][j];
-	Flux3D[iS1 ][iflux] = FluxLine[iS3 ][j];
-	Flux3D[iS2 ][iflux] = FluxLine[iS1 ][j];
-	Flux3D[iS3 ][iflux] = FluxLine[iS2 ][j];
-	Flux3D[iEtot][iflux] = FluxLine[iEtot][j];
-	if (DualEnergyFormalism) {
-	  Flux3D[iEint][iflux] = FluxLine[iEint][j];
-	}
-	for (Eint field = NEQ_HYDRO; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-	  Flux3D[field][iflux] = FluxLine[field][j];
-	}
+      for (j = 0; j < Yactivesize + 1; j++) {
+        iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
+        Flux3D[iD][iflux] = FluxLine[iD][j];
+        Flux3D[iS1][iflux] = FluxLine[iS3][j];
+        Flux3D[iS2][iflux] = FluxLine[iS1][j];
+        Flux3D[iS3][iflux] = FluxLine[iS2][j];
+        Flux3D[iEtot][iflux] = FluxLine[iEtot][j];
+        if (DualEnergyFormalism) {
+          Flux3D[iEint][iflux] = FluxLine[iEint][j];
+        }
+        for (Eint field = NEQ_HYDRO; field < NEQ_HYDRO + NSpecies + NColor; field++) {
+          Flux3D[field][iflux] = FluxLine[field][j];
+        }
       }
     }
   }
 
-
-  for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor; field++) {
-    delete [] FluxLine[field];
+  for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor; field++) {
+    delete[] FluxLine[field];
   }
 
-  for (Eint field = 0; field < NEQ_HYDRO+NSpecies+NColor-idual; field++) {
-    delete [] Prim1[field];
+  for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor - idual; field++) {
+    delete[] Prim1[field];
   }
 
-  for (Eint field = 0; field < NEQ_HYDRO-idual; field++) {
-    delete [] priml[field];
-    delete [] primr[field];
+  for (Eint field = 0; field < NEQ_HYDRO - idual; field++) {
+    delete[] priml[field];
+    delete[] primr[field];
   }
 
   for (Eint field = 0; field < NSpecies; field++) {
-    delete [] species[field];
+    delete[] species[field];
   }
 
   for (Eint field = 0; field < NColor; field++) {
-    delete [] colors[field];
+    delete[] colors[field];
   }
-
-
 
   return SUCCESS;
 }

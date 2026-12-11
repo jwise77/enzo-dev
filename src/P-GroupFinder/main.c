@@ -16,50 +16,46 @@
 #include "proto.h"
 #include "h5utilities.h"
 
-double LinkLength = 0.2;   /* in terms of mean interparticle seperation */
-int    GroupMinLen= 50;    /*  store only groups in the catalogue 
+double LinkLength = 0.2; /* in terms of mean interparticle seperation */
+int GroupMinLen = 50;    /*  store only groups in the catalogue 
                                with at least this number of particles */
 
-int    MaxPlacements= 4;
-int    Grid= 256;       /* dimension of coarse grid. Note: the actual
+int MaxPlacements = 4;
+int Grid = 256; /* dimension of coarse grid. Note: the actual
                          size of a mesh cell will usually be set to
                          its optimal size, i.e. equal to the linking
                          distance. The coarse grid will then be
                          shifted around to cover the full volume */
 
-void set_units(void)
-{
-  UnitLength_in_cm =          3.085678e21; 
-  UnitMass_in_g    =          1.989e43;
-  UnitVelocity_in_cm_per_s =  1.0e5;
+void set_units(void) {
+  UnitLength_in_cm = 3.085678e21;
+  UnitMass_in_g = 1.989e43;
+  UnitVelocity_in_cm_per_s = 1.0e5;
 
-  Theta=0.8;  /* opening angle for potential computation */
+  Theta = 0.8; /* opening angle for potential computation */
 
-  DesDensityNgb=  32;
-  DesLinkNgb=     DesDensityNgb;    /* DesLinkNgb is also the minimum
+  DesDensityNgb = 32;
+  DesLinkNgb = DesDensityNgb; /* DesLinkNgb is also the minimum
 				       size of a subgroup */
 
-  if(DesDensityNgb>GroupMinLen)
-    {
-      if(ThisTask==0)
-	enzo::print("One must have DesDensityNgb<=GroupMinLen\n");
-      MPI_Finalize(); 
-      exit(1);
-    }
+  if (DesDensityNgb > GroupMinLen) {
+    if (ThisTask == 0)
+      enzo::print("One must have DesDensityNgb<=GroupMinLen\n");
+    MPI_Finalize();
+    exit(1);
+  }
 
-  UnitTime_in_s= UnitLength_in_cm / UnitVelocity_in_cm_per_s;
-  UnitTime_in_Megayears= UnitTime_in_s/SEC_PER_MEGAYEAR;
-  G=GRAVITY/pow(UnitLength_in_cm,3)*UnitMass_in_g*pow(UnitTime_in_s,2);
-  UnitDensity_in_cgs=UnitMass_in_g/pow(UnitLength_in_cm,3);
-  UnitPressure_in_cgs=UnitMass_in_g/UnitLength_in_cm/pow(UnitTime_in_s,2);
-  UnitCoolingRate_in_cgs=UnitPressure_in_cgs/UnitTime_in_s;
-  UnitEnergy_in_cgs=UnitMass_in_g * pow(UnitLength_in_cm,2) / pow(UnitTime_in_s,2);
+  UnitTime_in_s = UnitLength_in_cm / UnitVelocity_in_cm_per_s;
+  UnitTime_in_Megayears = UnitTime_in_s / SEC_PER_MEGAYEAR;
+  G = GRAVITY / pow(UnitLength_in_cm, 3) * UnitMass_in_g * pow(UnitTime_in_s, 2);
+  UnitDensity_in_cgs = UnitMass_in_g / pow(UnitLength_in_cm, 3);
+  UnitPressure_in_cgs = UnitMass_in_g / UnitLength_in_cm / pow(UnitTime_in_s, 2);
+  UnitCoolingRate_in_cgs = UnitPressure_in_cgs / UnitTime_in_s;
+  UnitEnergy_in_cgs = UnitMass_in_g * pow(UnitLength_in_cm, 2) / pow(UnitTime_in_s, 2);
   H0 = HUBBLE * UnitTime_in_s;
 }
 
-
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
   char input_fname[1024];
   char cataloguetxt[1024];
   char scataloguetxt[1024];
@@ -74,49 +70,46 @@ int main(int argc, char **argv)
   char fofprop_fname[1024];
   char basename[200];
   char buf[1024];
-  int  Snapshot;
-  int  Files;   
-  int  formatType;
+  int Snapshot;
+  int Files;
+  int formatType;
   char path[500];
-  
+
   MPI_Init(&argc, &argv);
   MPI_Comm_rank(MPI_COMM_WORLD, &ThisTask);
   MPI_Comm_size(MPI_COMM_WORLD, &NTask);
 
-//  if(NTask<=1)
-//    {
-//      if(ThisTask==0)
-//	fprintf(stdout, "Number of processors MUST be a larger than 1.\n");
-//      MPI_Finalize(); 
-//      exit(1);
-//    }
+  //  if(NTask<=1)
+  //    {
+  //      if(ThisTask==0)
+  //	fprintf(stdout, "Number of processors MUST be a larger than 1.\n");
+  //      MPI_Finalize();
+  //      exit(1);
+  //    }
 
-  if(NTask&1 && NTask>1)
-    {
-      if(ThisTask==0)
-	enzo::print(stdout, "Number of processors MUST be a multiple of 2.\n");
-      MPI_Finalize(); 
-      exit(1);
-    }
+  if (NTask & 1 && NTask > 1) {
+    if (ThisTask == 0)
+      enzo::print(stdout, "Number of processors MUST be a multiple of 2.\n");
+    MPI_Finalize();
+    exit(1);
+  }
 
-  if(argc!=5)
-    {
-      if(ThisTask==0)
-	{
-	  enzo::print(stderr, "\n\nwrong argument(s).  Specify:\n\n");
-	  enzo::print(stderr, "<path>      (path)\n");
-	  enzo::print(stderr, "<basename>  (basename of snapshot files)\n");
-	  enzo::print(stderr, "<num>       (number of snapshot)\n");
-	  enzo::print(stderr, "<format>    (0 = GADGET, 1 = Enzo/HDF)\n");
-	  enzo::print(stderr, "\n\n");
-	}
-      MPI_Finalize(); 
-      exit(1);
+  if (argc != 5) {
+    if (ThisTask == 0) {
+      enzo::print(stderr, "\n\nwrong argument(s).  Specify:\n\n");
+      enzo::print(stderr, "<path>      (path)\n");
+      enzo::print(stderr, "<basename>  (basename of snapshot files)\n");
+      enzo::print(stderr, "<num>       (number of snapshot)\n");
+      enzo::print(stderr, "<format>    (0 = GADGET, 1 = Enzo/HDF)\n");
+      enzo::print(stderr, "\n\n");
     }
+    MPI_Finalize();
+    exit(1);
+  }
 
   strcpy(path, argv[1]);
   strcpy(basename, argv[2]);
-  Snapshot=atoi(argv[3]);
+  Snapshot = atoi(argv[3]);
   formatType = atoi(argv[4]);
 
   if (formatType != GADGET && formatType != ENZO) {
@@ -124,7 +117,7 @@ int main(int argc, char **argv)
     MPI_Finalize();
     exit(1);
   }
-  
+
   if (formatType == GADGET) {
     enzo::format_to_buf(input_fname, "{}/{}_{:03d}", path, basename, Snapshot);
     enzo::format_to_buf(particles_fname, "{}/groups/groups_{:03d}.pos", path, Snapshot);
@@ -135,7 +128,8 @@ int main(int argc, char **argv)
     enzo::format_to_buf(subhalos_fname, "{}/groups/groups_{:03d}.subcat", path, Snapshot);
     enzo::format_to_buf(subprop_fname, "{}/groups/groups_{:03d}.subprop", path, Snapshot);
     enzo::format_to_buf(fofprop_fname, "{}/groups/groups_{:03d}.fofprop", path, Snapshot);
-    enzo::format_to_buf(buf, "{}/groups", path);  mkdir(buf, 0xffff);
+    enzo::format_to_buf(buf, "{}/groups", path);
+    mkdir(buf, 0xffff);
   } else if (formatType == ENZO) {
     enzo::format_to_buf(input_fname, "{}/{}{:04d}", path, basename, Snapshot);
     mkdir("FOF", 0xffff);
@@ -164,12 +158,12 @@ int main(int argc, char **argv)
     enzo::format_to_buf(fofprop_fname, "FOF/groups_{:05d}.fofprop", CycleNumber);
   }
 
-  SearchRadius= LinkLength*BoxSize/pow(NumPart,1.0/3);
-  Epsilon=      0.05*BoxSize/pow(NumPart,1.0/3);  /* softening length
+  SearchRadius = LinkLength * BoxSize / pow(NumPart, 1.0 / 3);
+  Epsilon = 0.05 * BoxSize / pow(NumPart, 1.0 / 3); /* softening length
 						     for potential
 						     computation */
-  
-  if(ThisTask==0)
+
+  if (ThisTask == 0)
     enzo::print("\nComoving linking length: {:g} kpc/h \n\n", SearchRadius);
 
   if (formatType == GADGET)
@@ -186,33 +180,30 @@ int main(int argc, char **argv)
 
   marking();
 
-  if (NTask>1)
+  if (NTask > 1)
     exchange_shadow();
 
   init_coarse_grid();
-  
-  link_local_slab(); 
-    
-  if (NTask>1)
-    do
-      {
-	find_minids();
-      }
-    while(link_accross()>0);
-  
+
+  link_local_slab();
+
+  if (NTask > 1)
+    do {
+      find_minids();
+    } while (link_accross() > 0);
+
   find_minids();
-  
-  if (NTask>1)
-    stitch_together(); 
+
+  if (NTask > 1)
+    stitch_together();
 
   compile_group_catalogue();
 
-  save_groups(particles_fname, particles_fname5, catalogue_fname, 
-	      parttypes_fname, partids_fname, cataloguetxt);
+  save_groups(particles_fname, particles_fname5, catalogue_fname, parttypes_fname, partids_fname,
+              cataloguetxt);
 #ifndef FOF_ONLY
-  subfind(particles_fname, catalogue_fname, subhalos_fname, 
-	  parttypes_fname, partids_fname, subprop_fname, fofprop_fname,
-	  sparticles_fname5, scataloguetxt);
+  subfind(particles_fname, catalogue_fname, subhalos_fname, parttypes_fname, partids_fname,
+          subprop_fname, fofprop_fname, sparticles_fname5, scataloguetxt);
   //write_ascii_catalog(catalogue_fname, fofprop_fname, cataloguetxt);
 #endif
 
@@ -221,90 +212,79 @@ int main(int argc, char **argv)
   exit(0);
 }
 
-
-
-
-
-
-void save_groups(char *particles_fname, char *particles_fname5, 
-		 char *catalogue_fname, char *parttypes_fname, 
-		 char *partids_fname, char *cataloguetxt)
-{
-  FILE   *fd = NULL, *fdtypes = NULL, *fdids = NULL, *fdtxt = NULL;
-  int    i, gr, offset, index, dim;
-  int    ntot;
-  int    head = 0, len = 0;
-  char   ctype;
-  char   halo_name[200];
+void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_fname,
+                 char *parttypes_fname, char *partids_fname, char *cataloguetxt) {
+  FILE *fd = NULL, *fdtypes = NULL, *fdids = NULL, *fdtxt = NULL;
+  int i, gr, offset, index, dim;
+  int ntot;
+  int head = 0, len = 0;
+  char ctype;
+  char halo_name[200];
   double *temp;
   PINT *TempPINT;
-  float cm[3], cmv[3], AM[3], vrms, spin, mtot, mgas, mstars, 
-    sfr, mcloud, mvir, rvir;
+  float cm[3], cmv[3], AM[3], vrms, spin, mtot, mgas, mstars, sfr, mcloud, mvir, rvir;
   struct particle_data *Pbuf = NULL;
 
-  hid_t  file_id = -1, dset_id, dspace_id, group_id;
+  hid_t file_id = -1, dset_id, dspace_id, group_id;
   hsize_t hdims[2];
 
-  if(ThisTask==0)
-    {
-      enzo::print("writing group catalogue...\n");
-      
-      if(!(fd=fopen(catalogue_fname,"w")))
-	{
-	  enzo::print("can't open file `{}`\n", catalogue_fname);
-	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
-	}
+  if (ThisTask == 0) {
+    enzo::print("writing group catalogue...\n");
 
-      fwrite(&NgroupsAll, sizeof(int), 1, fd);
-      
-      for(gr=NgroupsAll-1; gr>=0; gr--)
-	fwrite(&GroupDatAll[gr].Len, sizeof(int), 1, fd);
-      
-      for(gr=NgroupsAll-1, offset=0; gr>=0; gr--)
-	{
-	  fwrite(&offset, sizeof(int), 1, fd);
-	  offset+= GroupDatAll[gr].Len;
-	}
-      fclose(fd);
+    if (!(fd = fopen(catalogue_fname, "w"))) {
+      enzo::print("can't open file `{}`\n", catalogue_fname);
+      MPI_Abort(MPI_COMM_WORLD, 1);
+      exit(1);
     }
 
-  if(ThisTask==0)
-    {
-      enzo::print("writing group particles...\n");
-  
-      if(!(fd=fopen(particles_fname,"w")))
-	{
-	  enzo::print("can't open file `{}`\n", particles_fname);
-	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
-	}
+    fwrite(&NgroupsAll, sizeof(int), 1, fd);
 
-      if(!(fdtypes=fopen(parttypes_fname,"w")))
-	{
-	  enzo::print("can't open file `{}`\n", parttypes_fname);
-	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
-	}
+    for (gr = NgroupsAll - 1; gr >= 0; gr--)
+      fwrite(&GroupDatAll[gr].Len, sizeof(int), 1, fd);
 
-      if(!(fdids=fopen(partids_fname,"w")))
-	{
-	  enzo::print("can't open file `{}`\n", partids_fname);
-	  MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
-	}
-
-      for(gr=NgroupsAll-1, ntot=0; gr>=0; gr--)
-	ntot+= GroupDatAll[gr].Len;
-
-      fwrite(&ntot, sizeof(int), 1, fd);
-      fwrite(&ntot, sizeof(int), 1, fdtypes);
-      fwrite(&ntot, sizeof(int), 1, fdids);
+    for (gr = NgroupsAll - 1, offset = 0; gr >= 0; gr--) {
+      fwrite(&offset, sizeof(int), 1, fd);
+      offset += GroupDatAll[gr].Len;
     }
+    fclose(fd);
+  }
 
   if (ThisTask == 0) {
+    enzo::print("writing group particles...\n");
 
+    if (!(fd = fopen(particles_fname, "w"))) {
+      enzo::print("can't open file `{}`\n", particles_fname);
+      MPI_Abort(MPI_COMM_WORLD, 1);
+      exit(1);
+    }
+
+    if (!(fdtypes = fopen(parttypes_fname, "w"))) {
+      enzo::print("can't open file `{}`\n", parttypes_fname);
+      MPI_Abort(MPI_COMM_WORLD, 1);
+      exit(1);
+    }
+
+    if (!(fdids = fopen(partids_fname, "w"))) {
+      enzo::print("can't open file `{}`\n", partids_fname);
+      MPI_Abort(MPI_COMM_WORLD, 1);
+      exit(1);
+    }
+
+    for (gr = NgroupsAll - 1, ntot = 0; gr >= 0; gr--)
+      ntot += GroupDatAll[gr].Len;
+
+    fwrite(&ntot, sizeof(int), 1, fd);
+    fwrite(&ntot, sizeof(int), 1, fdtypes);
+    fwrite(&ntot, sizeof(int), 1, fdids);
+  }
+
+  if (ThisTask == 0) {
     enzo::print(stdout, "Saving halo ASCII list to {}\n", cataloguetxt);
     enzo::print(stdout, "Saving halo HDF5 particle list to {}\n", particles_fname5);
     if ((fdtxt = fopen(cataloguetxt, "w")) == NULL) {
       enzo::print("can't open file `{}`\n", cataloguetxt);
-      MPI_Abort(MPI_COMM_WORLD, 1); exit(1);
+      MPI_Abort(MPI_COMM_WORLD, 1);
+      exit(1);
     }
 
     // Write header
@@ -332,7 +312,8 @@ void save_groups(char *particles_fname, char *particles_fname5,
     enzo::print(fdtxt, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
     enzo::print(fdtxt, "# Column 17. Spin parameter\n");
     enzo::print(fdtxt, "#\n");
-    enzo::print(fdtxt, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
+    enzo::print(fdtxt,
+                "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
     enzo::print(fdtxt, "#\n");
     enzo::print(fdtxt, "datavar 0 halo_number\n");
     enzo::print(fdtxt, "datavar 1 number_of_particles\n");
@@ -350,119 +331,111 @@ void save_groups(char *particles_fname, char *particles_fname5,
     enzo::print(fdtxt, "datavar 13 spin\n");
     enzo::print(fdtxt, "\n");
 
-    file_id = H5Fcreate(particles_fname5, H5F_ACC_TRUNC, H5P_DEFAULT, 
-			H5P_DEFAULT);
+    file_id = H5Fcreate(particles_fname5, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     group_id = H5Gcreate(file_id, "/Parameters", 0);
     writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Redshift", &redshift);
     writeScalarAttribute(group_id, H5T_NATIVE_DOUBLE, "Scale Factor", &Time);
     writeScalarAttribute(group_id, H5T_NATIVE_INT, "Number of groups", &NgroupsAll);
     H5Gclose(group_id);
 
-  } // ENDIF Task 0
-  
+  }  // ENDIF Task 0
 
-  for(gr=NgroupsAll-1; gr>=0; gr--)
-    {
-      if(ThisTask==0)
-	{
-	  head= GroupDatAll[gr].Tag;
-	  len=  GroupDatAll[gr].Len;
-	  Pbuf= static_cast<struct particle_data*>(mymalloc(sizeof(struct particle_data)*len));
-	}
+  for (gr = NgroupsAll - 1; gr >= 0; gr--) {
+    if (ThisTask == 0) {
+      head = GroupDatAll[gr].Tag;
+      len = GroupDatAll[gr].Len;
+      Pbuf = static_cast<struct particle_data *>(mymalloc(sizeof(struct particle_data) * len));
+    }
 
-      get_particles(0, head, len, Pbuf);
+    get_particles(0, head, len, Pbuf);
 
-      if(ThisTask==0)
-	{
-	  /* sort the particles 
+    if (ThisTask == 0) {
+      /* sort the particles 
 	     qsort(Pbuf, len, sizeof(struct particle_data), comp_func_partcoord);
 	  */
 
-	  for(i=0; i<len; i++)
-	    fwrite(&Pbuf[i].Pos[0], sizeof(double), 3, fd);
+      for (i = 0; i < len; i++)
+        fwrite(&Pbuf[i].Pos[0], sizeof(double), 3, fd);
 
-	  for(i=0; i<len; i++)
-	    fwrite(&Pbuf[i].PartID, sizeof(PINT), 1, fdids);
+      for (i = 0; i < len; i++)
+        fwrite(&Pbuf[i].PartID, sizeof(PINT), 1, fdids);
 
-	  for(i=0; i<len; i++)
-	    {
-	      ctype= Pbuf[i].Type;
-	      fwrite(&ctype, sizeof(char), 1, fdtypes);
-	    }
+      for (i = 0; i < len; i++) {
+        ctype = Pbuf[i].Type;
+        fwrite(&ctype, sizeof(char), 1, fdtypes);
+      }
 
-	  get_properties(Pbuf, len, &cm[0], &mtot, &mgas, &mstars, &sfr, &mcloud,
-			 0, &cmv[0], &mvir, &rvir, AM, &vrms, &spin);
+      get_properties(Pbuf, len, &cm[0], &mtot, &mgas, &mstars, &sfr, &mcloud, 0, &cmv[0], &mvir,
+                     &rvir, AM, &vrms, &spin);
 
-	  /* Write to ASCII catalog */
+      /* Write to ASCII catalog */
 
-	  enzo::print(fdtxt, "{:12.6f} {:12.6f} {:12.6f} {:12d} {:12d} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n", cm[0], cm[1], cm[2], NgroupsAll-1-gr, len, mtot, mvir, mstars, rvir, cmv[0], cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
+      enzo::print(fdtxt,
+                  "{:12.6f} {:12.6f} {:12.6f} {:12d} {:12d} {:12.6g} {:12.6g} {:12.6g} {:12.6g} "
+                  "{:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n",
+                  cm[0], cm[1], cm[2], NgroupsAll - 1 - gr, len, mtot, mvir, mstars, rvir, cmv[0],
+                  cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
 
-	  /* Write to HDF5 particle list */
+      /* Write to HDF5 particle list */
 
-	  temp = (double*) malloc(3*len*sizeof(double));
-	  TempPINT = (PINT*) malloc(len*sizeof(PINT));
+      temp = (double *)malloc(3 * len * sizeof(double));
+      TempPINT = (PINT *)malloc(len * sizeof(PINT));
 
-	  index = 0;
-	  for (dim = 0; dim < 3; dim++)
-	    for (i = 0; i < len; i++, index++)
-	      temp[index] = Pbuf[i].Pos[dim] / BoxSize;
-	  for (i = 0; i < len; i++)
-	    TempPINT[i] = Pbuf[i].PartID;
+      index = 0;
+      for (dim = 0; dim < 3; dim++)
+        for (i = 0; i < len; i++, index++)
+          temp[index] = Pbuf[i].Pos[dim] / BoxSize;
+      for (i = 0; i < len; i++)
+        TempPINT[i] = Pbuf[i].PartID;
 
-	  enzo::format_to_buf(halo_name, "Halo{:08d}", NgroupsAll-1-gr);
-	  group_id = H5Gcreate(file_id, halo_name, 0);
-	  writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Total Mass", &mtot);
-	  writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Stellar Mass", &mstars);
-	  writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Spin parameter", &spin);
-	  writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Velocity dispersion", &vrms);
-	  writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Center of mass", cm);
-	  writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Mean velocity [km/s]", cmv);
-	  writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Angular momentum [Mpc * km/s]", AM);
+      enzo::format_to_buf(halo_name, "Halo{:08d}", NgroupsAll - 1 - gr);
+      group_id = H5Gcreate(file_id, halo_name, 0);
+      writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Total Mass", &mtot);
+      writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Stellar Mass", &mstars);
+      writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Spin parameter", &spin);
+      writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Velocity dispersion", &vrms);
+      writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Center of mass", cm);
+      writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Mean velocity [km/s]", cmv);
+      writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Angular momentum [Mpc * km/s]", AM);
 
-	  hdims[0] = 3;
-	  hdims[1] = (hsize_t) len;
-	  dspace_id = H5Screate_simple(2, hdims, NULL);
-	  dset_id = H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE, dspace_id,
-			      H5P_DEFAULT);
-	  H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void*) temp);
-	  H5Sclose(dspace_id);
-	  H5Dclose(dset_id);
-	
-	  hdims[0] = (hsize_t) len;
-	  hdims[1] = 1;
-	  dspace_id = H5Screate_simple(1, hdims, NULL);
-	  dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
-			      H5P_DEFAULT);
-	  H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void*) TempPINT);
-	  H5Sclose(dspace_id);
-	  H5Dclose(dset_id);
+      hdims[0] = 3;
+      hdims[1] = (hsize_t)len;
+      dspace_id = H5Screate_simple(2, hdims, NULL);
+      dset_id = H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE, dspace_id, H5P_DEFAULT);
+      H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
+      H5Sclose(dspace_id);
+      H5Dclose(dset_id);
 
-	  H5Gclose(group_id);
+      hdims[0] = (hsize_t)len;
+      hdims[1] = 1;
+      dspace_id = H5Screate_simple(1, hdims, NULL);
+      dset_id =
+          H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id, H5P_DEFAULT);
+      H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+               (void *)TempPINT);
+      H5Sclose(dspace_id);
+      H5Dclose(dset_id);
 
-	  free(temp);
-	  free(TempPINT);
+      H5Gclose(group_id);
 
-	  free(Pbuf);
-	}
+      free(temp);
+      free(TempPINT);
+
+      free(Pbuf);
     }
+  }
 
-  if(ThisTask==0)
-    {
-      fclose(fdtxt);
-      fclose(fd);
-      fclose(fdids);
-      fclose(fdtypes);
-      H5Fclose(file_id);
-      enzo::print("done.\n");
-    }
+  if (ThisTask == 0) {
+    fclose(fdtxt);
+    fclose(fd);
+    fclose(fdids);
+    fclose(fdtypes);
+    H5Fclose(file_id);
+    enzo::print("done.\n");
+  }
 }
 
-
-
-
-
-int get_particles(int dest, int minid, int len, struct particle_data *buf) 
-{
+int get_particles(int dest, int minid, int len, struct particle_data *buf) {
   MPI_Status status;
   int i, imin, imax, pp, nlocal, nrecv;
   struct particle_data *localbuf;
@@ -478,208 +451,175 @@ int get_particles(int dest, int minid, int len, struct particle_data *buf)
     } while ((pp = Next[pp]));
 
     return len;
-  } // ENDIF
+  }  // ENDIF
 
-  MPI_Bcast(&minid,  1, MPI_INT, dest, MPI_COMM_WORLD);
-  MPI_Bcast(&len,    1, MPI_INT, dest, MPI_COMM_WORLD);
+  MPI_Bcast(&minid, 1, MPI_INT, dest, MPI_COMM_WORLD);
+  MPI_Bcast(&len, 1, MPI_INT, dest, MPI_COMM_WORLD);
 
-  localbuf= static_cast<struct particle_data*>(mymalloc(sizeof(struct particle_data)*len));
+  localbuf = static_cast<struct particle_data *>(mymalloc(sizeof(struct particle_data) * len));
 
-  nlocal=0;
+  nlocal = 0;
 
-  if(minid>=(1+Noffset[ThisTask]) && minid<(1+Noffset[ThisTask]+Nslab[ThisTask]))
-    {
-      pp= Head[minid-Noffset[ThisTask]];
-      do
-	{
-	  if(pp<=Nslab[ThisTask])
-	    localbuf[nlocal++]= P[pp];
-	}
-      while((pp = Next[pp]));
+  if (minid >= (1 + Noffset[ThisTask]) && minid < (1 + Noffset[ThisTask] + Nslab[ThisTask])) {
+    pp = Head[minid - Noffset[ThisTask]];
+    do {
+      if (pp <= Nslab[ThisTask])
+        localbuf[nlocal++] = P[pp];
+    } while ((pp = Next[pp]));
+  } else {
+    if (Ncontrib) {
+      imin = 0;
+      imax = Ncontrib - 1; /* do a bisection to speed things up */
+
+      if (ContribID[imin] <= minid && minid <= ContribID[imax]) {
+        i = (imin + imax) / 2;
+
+        while (ContribID[i] != minid) {
+          i = (imin + imax) / 2;
+
+          if (ContribID[i] < minid)
+            imin = i;
+
+          if (minid < ContribID[i])
+            imax = i;
+
+          if ((imax - imin) <= 1) {
+            if (ContribID[imax] == minid)
+              i = imax;
+            if (ContribID[imin] == minid)
+              i = imin;
+            break;
+          }
+        }
+
+        if (ContribID[i] == minid) {
+          pp = ContribHead[i];
+          do {
+            if (pp <= Nslab[ThisTask])
+              localbuf[nlocal++] = P[pp];
+          } while ((pp = Next[pp]));
+        }
+      }
     }
-  else
-    {
-      if(Ncontrib)  
-	{
-	  imin=0; imax=Ncontrib-1;  /* do a bisection to speed things up */
+  }
 
-	  if(ContribID[imin]<= minid && minid<=ContribID[imax])
-	    {
-	      i=(imin+imax)/2;
+  if (ThisTask == dest) {
+    for (i = 0; i < nlocal; i++)
+      buf[i] = localbuf[i];
 
-	      while(ContribID[i] != minid)
-		{
-		  i=(imin+imax)/2;
-	      
-		  if(ContribID[i] < minid)
-		    imin= i;
-
-		  if(minid < ContribID[i])
-		    imax= i;
-
-		  if((imax-imin)<=1)
-		    {
-		      if(ContribID[imax] == minid)
-			i=imax;
-		      if(ContribID[imin] == minid)
-			i=imin;
-		      break;
-		    }
-		}
-
-	      if(ContribID[i] == minid)
-		{
-		  pp= ContribHead[i];
-		  do
-		    {
-		      if(pp<=Nslab[ThisTask])
-			localbuf[nlocal++]= P[pp];
-		    }
-		  while((pp = Next[pp]));
-		}
-	    }
-	}
+    for (i = 0; i < NTask; i++) {
+      if (i != ThisTask) {
+        MPI_Recv(&nrecv, 1, MPI_INT, i, i, MPI_COMM_WORLD, &status);
+        if (nrecv) {
+          MPI_Recv(&buf[nlocal], nrecv * sizeof(struct particle_data), MPI_BYTE, i, i,
+                   MPI_COMM_WORLD, &status);
+          nlocal += nrecv;
+        }
+      }
     }
-
- 
-  if(ThisTask== dest)
-    {
-      for(i=0; i<nlocal; i++)
-	buf[i]= localbuf[i];
-      
-      for(i=0; i<NTask; i++)
-	{
-	  if(i!=ThisTask)
-	    {
-	      MPI_Recv(&nrecv, 1, MPI_INT, i, i, MPI_COMM_WORLD, &status);
-	      if(nrecv)
-		{
-		  MPI_Recv(&buf[nlocal], nrecv*sizeof(struct particle_data), 
-			   MPI_BYTE, i, i, MPI_COMM_WORLD, &status);
-		  nlocal+= nrecv;
-		}
- 	    }
-	}
-    }
-  else
-    {
-      MPI_Ssend(&nlocal, 1, MPI_INT, dest, ThisTask, MPI_COMM_WORLD);
-      if(nlocal)
-	MPI_Ssend(localbuf, nlocal*sizeof(struct particle_data), 
-		  MPI_BYTE, dest, ThisTask, MPI_COMM_WORLD);
-    }
+  } else {
+    MPI_Ssend(&nlocal, 1, MPI_INT, dest, ThisTask, MPI_COMM_WORLD);
+    if (nlocal)
+      MPI_Ssend(localbuf, nlocal * sizeof(struct particle_data), MPI_BYTE, dest, ThisTask,
+                MPI_COMM_WORLD);
+  }
 
   free(localbuf);
 
-  if(ThisTask==dest && nlocal!=len)
-    {
-      enzo::print("local= {}  len={}\n", nlocal, len);
-      fflush(stdout);
-      MPI_Abort(MPI_COMM_WORLD, 7777);
-
-    }
+  if (ThisTask == dest && nlocal != len) {
+    enzo::print("local= {}  len={}\n", nlocal, len);
+    fflush(stdout);
+    MPI_Abort(MPI_COMM_WORLD, 7777);
+  }
 
   return len;
 }
 
-
-
-
-
-int link_accross(void)
-{
+int link_accross(void) {
   MPI_Status status;
   struct particle_data *buftoleft, *buftoright, *buffer;
-  int    i, j, slab, nl, nr, nbuf;
-  int    leftTask, rightTask;
-  int    nlinktot;
+  int i, j, slab, nl, nr, nbuf;
+  int leftTask, rightTask;
+  int nlinktot;
   struct id_data *iddat;
 
-  buftoleft=  static_cast<struct particle_data*>(mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data)));
-  buftoright= static_cast<struct particle_data*>(mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
-  buffer=     static_cast<struct particle_data*>(mymalloc(Nshadow[ThisTask]  * sizeof(struct particle_data)));
+  buftoleft = static_cast<struct particle_data *>(
+      mymalloc(NtoLeft[ThisTask] * sizeof(struct particle_data)));
+  buftoright = static_cast<struct particle_data *>(
+      mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
+  buffer = static_cast<struct particle_data *>(
+      mymalloc(Nshadow[ThisTask] * sizeof(struct particle_data)));
 
-  nl= nr= nbuf= 0;
-  
-  for(i=1; i<=Nslab[ThisTask]; i++)
-    {
-      //slab= (P[i].Pos[0]/BoxSize)*NTask;
-      slab = P[i].slab;
+  nl = nr = nbuf = 0;
 
-      if(P[i].Pos[0] < slab*(BoxSize/NTask)+SearchRadius)
-	buftoleft[nl++]= P[i];
-      
-      if(P[i].Pos[0] > (slab+1)*(BoxSize/NTask)-SearchRadius)
-	buftoright[nr++]= P[i];
-    }
+  for (i = 1; i <= Nslab[ThisTask]; i++) {
+    //slab= (P[i].Pos[0]/BoxSize)*NTask;
+    slab = P[i].slab;
 
-  rightTask= ThisTask+1;
-  if(rightTask==NTask)
-    rightTask=0;
+    if (P[i].Pos[0] < slab * (BoxSize / NTask) + SearchRadius)
+      buftoleft[nl++] = P[i];
 
-  leftTask= ThisTask-1;
-  if(leftTask<0)
-    leftTask=NTask-1;
+    if (P[i].Pos[0] > (slab + 1) * (BoxSize / NTask) - SearchRadius)
+      buftoright[nr++] = P[i];
+  }
 
-  if(ThisTask&1)
-    {
-      MPI_Recv(&buffer[nbuf], NtoLeft[rightTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       rightTask, rightTask, MPI_COMM_WORLD, &status);
-      nbuf+=  NtoLeft[rightTask];
-      MPI_Ssend(buftoright, NtoRight[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		rightTask, ThisTask, MPI_COMM_WORLD);
-    }
-  else
-    {
-      MPI_Ssend(buftoleft, NtoLeft[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		leftTask,ThisTask, MPI_COMM_WORLD);
-      MPI_Recv(&buffer[nbuf], NtoRight[leftTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       leftTask, leftTask, MPI_COMM_WORLD, &status);
-      nbuf+=  NtoRight[leftTask];
-    }
+  rightTask = ThisTask + 1;
+  if (rightTask == NTask)
+    rightTask = 0;
 
-  if(ThisTask&1)
-    {
-      MPI_Recv(&buffer[nbuf], NtoRight[leftTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       leftTask,leftTask, MPI_COMM_WORLD, &status);
-      nbuf+=  NtoRight[leftTask];
-      MPI_Ssend(buftoleft, NtoLeft[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		leftTask, ThisTask, MPI_COMM_WORLD);
-    }
-  else
-    {
-      MPI_Ssend(buftoright, NtoRight[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		rightTask,ThisTask, MPI_COMM_WORLD);
-      MPI_Recv(&buffer[nbuf], NtoLeft[rightTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       rightTask,rightTask, MPI_COMM_WORLD, &status);
-      nbuf+=  NtoLeft[rightTask];
-    }
+  leftTask = ThisTask - 1;
+  if (leftTask < 0)
+    leftTask = NTask - 1;
 
+  if (ThisTask & 1) {
+    MPI_Recv(&buffer[nbuf], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+             rightTask, MPI_COMM_WORLD, &status);
+    nbuf += NtoLeft[rightTask];
+    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+              ThisTask, MPI_COMM_WORLD);
+  } else {
+    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+              ThisTask, MPI_COMM_WORLD);
+    MPI_Recv(&buffer[nbuf], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+             leftTask, MPI_COMM_WORLD, &status);
+    nbuf += NtoRight[leftTask];
+  }
 
-  iddat= static_cast<struct id_data*>(mymalloc(nbuf*sizeof(struct id_data)));
+  if (ThisTask & 1) {
+    MPI_Recv(&buffer[nbuf], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+             leftTask, MPI_COMM_WORLD, &status);
+    nbuf += NtoRight[leftTask];
+    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+              ThisTask, MPI_COMM_WORLD);
+  } else {
+    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+              ThisTask, MPI_COMM_WORLD);
+    MPI_Recv(&buffer[nbuf], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+             rightTask, MPI_COMM_WORLD, &status);
+    nbuf += NtoLeft[rightTask];
+  }
 
-  for(i=0; i<nbuf; i++)
-    {
-      iddat[i].ID=    buffer[i].MinID;
-      iddat[i].index= 1+Nslab[ThisTask]+i;
-    }
+  iddat = static_cast<struct id_data *>(mymalloc(nbuf * sizeof(struct id_data)));
+
+  for (i = 0; i < nbuf; i++) {
+    iddat[i].ID = buffer[i].MinID;
+    iddat[i].index = 1 + Nslab[ThisTask] + i;
+  }
 
   qsort(iddat, nbuf, sizeof(struct id_data), comp_func);
 
-  NLinkAccross= 0;
+  NLinkAccross = 0;
 
-  for(i=0; i<(nbuf-1);)
-    {
-      j=i+1; 
-      while(iddat[i].ID == iddat[j].ID)
-	{
-	  linkit(iddat[i].index, iddat[j].index);
-	  j++;
-	  if(j>=nbuf)
-	    break;
-	}
-      i=j;
+  for (i = 0; i < (nbuf - 1);) {
+    j = i + 1;
+    while (iddat[i].ID == iddat[j].ID) {
+      linkit(iddat[i].index, iddat[j].index);
+      j++;
+      if (j >= nbuf)
+        break;
     }
+    i = j;
+  }
   free(iddat);
   free(buffer);
   free(buftoright);
@@ -687,284 +627,235 @@ int link_accross(void)
 
   MPI_Allreduce(&NLinkAccross, &nlinktot, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 
-  if(ThisTask==0)
+  if (ThisTask == 0)
     enzo::print("nlinktot= {}\n", nlinktot);
 
   return nlinktot;
 }
 
-
-
-
-void compile_group_catalogue(void)
-{
-  MPI_Status  status;
+void compile_group_catalogue(void) {
+  MPI_Status status;
   int i, n, count;
   int nbound, Nbound;
-  
-  for(n=1, Ngroups=Ncontrib=nbound=0; n<=Nlocal; n++)
-    {
-      if(Head[n]==n)
-	if(P[n].GrLen>=GroupMinLen)
-	  {
-	    if(P[n].MinID>=(1+Noffset[ThisTask]) && P[n].MinID<(1+Noffset[ThisTask]+Nslab[ThisTask]))
-	      {
-		Ngroups++;  /* task hosts the global head of the group */
-		nbound+= P[n].GrLen;
-	      }
-	    else
-	      {
-		Ncontrib++;  /* task hosts a contribution to a group */
-	      }
-	  }
-    }
+
+  for (n = 1, Ngroups = Ncontrib = nbound = 0; n <= Nlocal; n++) {
+    if (Head[n] == n)
+      if (P[n].GrLen >= GroupMinLen) {
+        if (P[n].MinID >= (1 + Noffset[ThisTask]) &&
+            P[n].MinID < (1 + Noffset[ThisTask] + Nslab[ThisTask])) {
+          Ngroups++; /* task hosts the global head of the group */
+          nbound += P[n].GrLen;
+        } else {
+          Ncontrib++; /* task hosts a contribution to a group */
+        }
+      }
+  }
 
   if (NTask == 1) {
     NgroupsAll = Ngroups;
     Nbound = nbound;
+  } else {
+    MPI_Allreduce(&Ngroups, &NgroupsAll, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&nbound, &Nbound, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
   }
-  else {
-    MPI_Allreduce(&Ngroups,  &NgroupsAll, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(&nbound,   &Nbound, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+
+  if (ThisTask == 0) {
+    enzo::print("Number of groups: {}  bound: {}\n", NgroupsAll, Nbound);
   }
 
-  if(ThisTask==0)
-    {
-      enzo::print("Number of groups: {}  bound: {}\n", NgroupsAll, Nbound);
-    }
+  GroupDat = static_cast<struct gr_data *>(mymalloc(Ngroups * sizeof(struct gr_data)));
 
-  
-  GroupDat=  static_cast<struct gr_data*>(mymalloc(Ngroups*sizeof(struct gr_data)));
-  
-  ContribID=   ivector(0, Ncontrib-1); 
-  ContribHead= ivector(0, Ncontrib-1);
+  ContribID = ivector(0, Ncontrib - 1);
+  ContribHead = ivector(0, Ncontrib - 1);
 
-  for(n=1, Ngroups=Ncontrib=0; n<=Nlocal; n++)
-    {
-      if(Head[n]==n)
-	if(P[n].GrLen>=GroupMinLen)
-	  {
-	    if(P[n].MinID>=(1+Noffset[ThisTask]) && P[n].MinID<(1+Noffset[ThisTask]+Nslab[ThisTask]))
-	      {
-		GroupDat[Ngroups].Len= P[n].GrLen;
-		GroupDat[Ngroups].Tag= P[n].MinID;
-		Ngroups++; 
-	      }
-	    else
-	      {
-		ContribID[Ncontrib]=   P[n].MinID; 
-		ContribHead[Ncontrib]= Head[n];
-		Ncontrib++;
-	      }
-	  }
-    }
+  for (n = 1, Ngroups = Ncontrib = 0; n <= Nlocal; n++) {
+    if (Head[n] == n)
+      if (P[n].GrLen >= GroupMinLen) {
+        if (P[n].MinID >= (1 + Noffset[ThisTask]) &&
+            P[n].MinID < (1 + Noffset[ThisTask] + Nslab[ThisTask])) {
+          GroupDat[Ngroups].Len = P[n].GrLen;
+          GroupDat[Ngroups].Tag = P[n].MinID;
+          Ngroups++;
+        } else {
+          ContribID[Ncontrib] = P[n].MinID;
+          ContribHead[Ncontrib] = Head[n];
+          Ncontrib++;
+        }
+      }
+  }
 
-  if(Ncontrib>0)
-    sort2_int(Ncontrib, ContribID-1, ContribHead-1); 
+  if (Ncontrib > 0)
+    sort2_int(Ncontrib, ContribID - 1, ContribHead - 1);
 
-  NgroupsList= static_cast<int*>(mymalloc(sizeof(int)*NTask));
+  NgroupsList = static_cast<int *>(mymalloc(sizeof(int) * NTask));
 
   if (NTask == 1)
     NgroupsList[0] = Ngroups;
   else
     MPI_Allgather(&Ngroups, 1, MPI_INT, NgroupsList, 1, MPI_INT, MPI_COMM_WORLD);
 
+  GroupDatAll = static_cast<struct gr_data *>(mymalloc(NgroupsAll * sizeof(struct gr_data)));
 
-  GroupDatAll= static_cast<struct gr_data*>(mymalloc(NgroupsAll*sizeof(struct gr_data))); 
+  if (ThisTask == 0) {
+    for (i = 0; i < Ngroups; i++)
+      GroupDatAll[i] = GroupDat[i];
 
+    count = Ngroups;
 
-  if(ThisTask==0)
-    {
-      for(i=0; i<Ngroups; i++)
-	GroupDatAll[i]= GroupDat[i];
-      
-      count= Ngroups;
-
-      for(i=1; i<NTask; i++)
-	{
-	  MPI_Recv(&GroupDatAll[count], NgroupsList[i]*sizeof(struct gr_data), MPI_BYTE, i, 0, MPI_COMM_WORLD, &status);
-	  count+= NgroupsList[i];
-	}
+    for (i = 1; i < NTask; i++) {
+      MPI_Recv(&GroupDatAll[count], NgroupsList[i] * sizeof(struct gr_data), MPI_BYTE, i, 0,
+               MPI_COMM_WORLD, &status);
+      count += NgroupsList[i];
     }
-  else
-    {
-      MPI_Ssend(&GroupDat[0], Ngroups*sizeof(struct gr_data), MPI_BYTE, 0, 0, MPI_COMM_WORLD);
+  } else {
+    MPI_Ssend(&GroupDat[0], Ngroups * sizeof(struct gr_data), MPI_BYTE, 0, 0, MPI_COMM_WORLD);
+  }
+
+  if (ThisTask == 0) {
+    qsort(GroupDatAll, NgroupsAll, sizeof(struct gr_data), comp_func_gr);
+    /* ok sorted by size, with secondary criterion minid */
+
+    enzo::print("\n10 largest groups:\n");
+    enzo::print("--------------------------\n");
+    for (i = NgroupsAll - 1; i >= 0; i--) {
+      enzo::print("GroupNr= {:2d}   Size= {}\n", NgroupsAll - i, GroupDatAll[i].Len);
+      if (i <= NgroupsAll - 10)
+        break;
     }
-  
-  if(ThisTask==0)
-    {
-      qsort(GroupDatAll, NgroupsAll, sizeof(struct gr_data), comp_func_gr);
-      /* ok sorted by size, with secondary criterion minid */  
+    enzo::print("--------------------------\n");
+  }
 
-      enzo::print("\n10 largest groups:\n");
-      enzo::print("--------------------------\n");
-      for(i=NgroupsAll-1; i>=0; i--)
-	{
-	  enzo::print("GroupNr= {:2d}   Size= {}\n", NgroupsAll-i, GroupDatAll[i].Len);
-	  if(i<=NgroupsAll-10)
-	    break;
-	}
-      enzo::print("--------------------------\n");
-    }      
-
-  MPI_Bcast(GroupDatAll, NgroupsAll*sizeof(struct gr_data), MPI_BYTE, 0, MPI_COMM_WORLD); 
+  MPI_Bcast(GroupDatAll, NgroupsAll * sizeof(struct gr_data), MPI_BYTE, 0, MPI_COMM_WORLD);
 }
 
-
-
-
-void find_minids(void)
-{
+void find_minids(void) {
   int n, pp, len;
 
-  for(n=1; n<=Nlocal; n++)
-    {
-      if(Head[n]==n)
-	{
-	  pp= n; len=0;
-	  do
-	    {
-	      if(P[pp].ID>=(1+Noffset[ThisTask]) && P[pp].ID<(1+Noffset[ThisTask]+Nslab[ThisTask]))
-		len++;
-	    }
-	  while((pp = Next[pp]));
+  for (n = 1; n <= Nlocal; n++) {
+    if (Head[n] == n) {
+      pp = n;
+      len = 0;
+      do {
+        if (P[pp].ID >= (1 + Noffset[ThisTask]) &&
+            P[pp].ID < (1 + Noffset[ThisTask] + Nslab[ThisTask]))
+          len++;
+      } while ((pp = Next[pp]));
 
+      P[n].MinID = P[n].ID;
+      P[n].GrLen = len; /* Len[n]; */
 
-	  P[n].MinID= P[n].ID;
-	  P[n].GrLen= len; /* Len[n]; */
+      pp = n;
+      while ((pp = Next[pp])) {
+        if (P[n].MinID > P[pp].ID)
+          P[n].MinID = P[pp].ID;
+      }
 
-	  pp= n;
-	  while((pp = Next[pp]))
-	    {
-	      if(P[n].MinID> P[pp].ID)
-		P[n].MinID= P[pp].ID;
-	    }
-
-	  pp= n;
-	  while((pp = Next[pp]))
-	    {
-	      P[pp].MinID= P[n].MinID;
-	      P[pp].GrLen= P[n].GrLen;
-	    }
-	}
+      pp = n;
+      while ((pp = Next[pp])) {
+        P[pp].MinID = P[n].MinID;
+        P[pp].GrLen = P[n].GrLen;
+      }
     }
+  }
 }
 
-
-
-
-
-void stitch_together(void)
-{
+void stitch_together(void) {
   MPI_Status status;
   struct particle_data *buftoleft, *buftoright, *buffer;
-  int    i, slab, nl, nr, nbuf, len;
-  int    leftTask, rightTask;
-  int    pp;
-  PINT   newid;
+  int i, slab, nl, nr, nbuf, len;
+  int leftTask, rightTask;
+  int pp;
+  PINT newid;
   struct idmin_data *iddat;
 
+  buftoleft = static_cast<struct particle_data *>(
+      mymalloc(NtoLeft[ThisTask] * sizeof(struct particle_data)));
+  buftoright = static_cast<struct particle_data *>(
+      mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
+  buffer = static_cast<struct particle_data *>(
+      mymalloc(Nshadow[ThisTask] * sizeof(struct particle_data)));
 
-  buftoleft=  static_cast<struct particle_data*>(mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data)));
-  buftoright= static_cast<struct particle_data*>(mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
-  buffer=     static_cast<struct particle_data*>(mymalloc(Nshadow[ThisTask]  * sizeof(struct particle_data)));
+  nl = nr = nbuf = 0;
 
-  nl= nr= nbuf= 0;
-  
-  for(i=1; i<=Nslab[ThisTask]; i++)
-    {
-      //slab= (P[i].Pos[0]/BoxSize)*NTask;
-      slab = P[i].slab;
-		  
-      if(P[i].Pos[0] < slab*(BoxSize/NTask)+SearchRadius)
-	buftoleft[nl++]= P[i];
-      
-      if(P[i].Pos[0] > (slab+1)*(BoxSize/NTask)-SearchRadius)
-	buftoright[nr++]= P[i];
-    }
+  for (i = 1; i <= Nslab[ThisTask]; i++) {
+    //slab= (P[i].Pos[0]/BoxSize)*NTask;
+    slab = P[i].slab;
 
-  rightTask= ThisTask+1;
-  if(rightTask==NTask)
-    rightTask=0;
+    if (P[i].Pos[0] < slab * (BoxSize / NTask) + SearchRadius)
+      buftoleft[nl++] = P[i];
 
-  leftTask= ThisTask-1;
-  if(leftTask<0)
-    leftTask=NTask-1;
+    if (P[i].Pos[0] > (slab + 1) * (BoxSize / NTask) - SearchRadius)
+      buftoright[nr++] = P[i];
+  }
 
-  if(ThisTask&1)
-    {
-      MPI_Recv(&buffer[nbuf], NtoLeft[rightTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       rightTask, rightTask, MPI_COMM_WORLD, &status);
-      nbuf+=  NtoLeft[rightTask];
-      MPI_Ssend(buftoright, NtoRight[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		rightTask, ThisTask, MPI_COMM_WORLD);
-    }
-  else
-    {
-      MPI_Ssend(buftoleft, NtoLeft[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		leftTask,ThisTask, MPI_COMM_WORLD);
-      MPI_Recv(&buffer[nbuf], NtoRight[leftTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       leftTask, leftTask, MPI_COMM_WORLD, &status);
-      nbuf+=  NtoRight[leftTask];
-    }
+  rightTask = ThisTask + 1;
+  if (rightTask == NTask)
+    rightTask = 0;
 
-  if(ThisTask&1)
-    {
-      MPI_Recv(&buffer[nbuf], NtoRight[leftTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       leftTask,leftTask, MPI_COMM_WORLD, &status);
-      nbuf+=  NtoRight[leftTask];
-      MPI_Ssend(buftoleft, NtoLeft[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		leftTask, ThisTask, MPI_COMM_WORLD);
-    }
-  else
-    {
-      MPI_Ssend(buftoright, NtoRight[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		rightTask,ThisTask, MPI_COMM_WORLD);
-      MPI_Recv(&buffer[nbuf], NtoLeft[rightTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       rightTask,rightTask, MPI_COMM_WORLD, &status);
-      nbuf+=  NtoLeft[rightTask];
-    }
+  leftTask = ThisTask - 1;
+  if (leftTask < 0)
+    leftTask = NTask - 1;
 
-  
-  iddat= static_cast<struct idmin_data*>(mymalloc(nbuf*sizeof(struct idmin_data)));
+  if (ThisTask & 1) {
+    MPI_Recv(&buffer[nbuf], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+             rightTask, MPI_COMM_WORLD, &status);
+    nbuf += NtoLeft[rightTask];
+    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+              ThisTask, MPI_COMM_WORLD);
+  } else {
+    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+              ThisTask, MPI_COMM_WORLD);
+    MPI_Recv(&buffer[nbuf], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+             leftTask, MPI_COMM_WORLD, &status);
+    nbuf += NtoRight[leftTask];
+  }
 
-  for(i=0; i<nbuf; i++)
-    {
-      iddat[i].minID=    buffer[i].MinID;
-      iddat[i].index=    1+Nslab[ThisTask]+i;
-      iddat[i].len=      buffer[i].GrLen;
-    }
+  if (ThisTask & 1) {
+    MPI_Recv(&buffer[nbuf], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+             leftTask, MPI_COMM_WORLD, &status);
+    nbuf += NtoRight[leftTask];
+    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+              ThisTask, MPI_COMM_WORLD);
+  } else {
+    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+              ThisTask, MPI_COMM_WORLD);
+    MPI_Recv(&buffer[nbuf], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+             rightTask, MPI_COMM_WORLD, &status);
+    nbuf += NtoLeft[rightTask];
+  }
+
+  iddat = static_cast<struct idmin_data *>(mymalloc(nbuf * sizeof(struct idmin_data)));
+
+  for (i = 0; i < nbuf; i++) {
+    iddat[i].minID = buffer[i].MinID;
+    iddat[i].index = 1 + Nslab[ThisTask] + i;
+    iddat[i].len = buffer[i].GrLen;
+  }
 
   qsort(iddat, nbuf, sizeof(struct idmin_data), comp_func2);
 
-  for(i=0; i<nbuf;i++)
-    {
-      if(iddat[i].minID!= P[iddat[i].index].MinID || iddat[i].len>0)
-	{
-	  newid= P[iddat[i].index].MinID;
-	  if(iddat[i].minID<newid)
-	    newid= iddat[i].minID;
+  for (i = 0; i < nbuf; i++) {
+    if (iddat[i].minID != P[iddat[i].index].MinID || iddat[i].len > 0) {
+      newid = P[iddat[i].index].MinID;
+      if (iddat[i].minID < newid)
+        newid = iddat[i].minID;
 
-	  len=  P[iddat[i].index].GrLen + iddat[i].len;
+      len = P[iddat[i].index].GrLen + iddat[i].len;
 
-	  pp= Head[iddat[i].index];
-	  do
-	    {
-	      P[pp].MinID= newid;
-	      P[pp].GrLen=   len;
-	    }
-	  while((pp = Next[pp]));
+      pp = Head[iddat[i].index];
+      do {
+        P[pp].MinID = newid;
+        P[pp].GrLen = len;
+      } while ((pp = Next[pp]));
 
-	  while(i<(nbuf-1))
-	    {
-	      if(iddat[i+1].minID == iddat[i].minID)
-		i++;
-	      else
-		break;
-	    }
-	}
+      while (i < (nbuf - 1)) {
+        if (iddat[i + 1].minID == iddat[i].minID)
+          i++;
+        else
+          break;
+      }
     }
-
+  }
 
   free(iddat);
   free(buffer);
@@ -972,181 +863,159 @@ void stitch_together(void)
   free(buftoleft);
 }
 
-
-
-
-void exchange_shadow(void)
-{
+void exchange_shadow(void) {
   MPI_Status status;
   struct particle_data *buftoleft, *buftoright;
-  int    i, slab, nl, nr;
-  int    leftTask, rightTask;
+  int i, slab, nl, nr;
+  int leftTask, rightTask;
 
   if (ThisTask == 0) {
     enzo::print(stdout, "exchanging shadows ...\n");
     fflush(stdout);
   }
 
-  buftoleft=  static_cast<struct particle_data*>(mymalloc(NtoLeft[ThisTask]  * sizeof(struct particle_data)));
-  buftoright= static_cast<struct particle_data*>(mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
+  buftoleft = static_cast<struct particle_data *>(
+      mymalloc(NtoLeft[ThisTask] * sizeof(struct particle_data)));
+  buftoright = static_cast<struct particle_data *>(
+      mymalloc(NtoRight[ThisTask] * sizeof(struct particle_data)));
 
-  nl= nr= 0;
-  
-  for(i=1; i<=Nlocal; i++)
-    {
-      //slab= (P[i].Pos[0]/BoxSize)*NTask;
-      slab = P[i].slab;
+  nl = nr = 0;
 
-      if(slab!=ThisTask)
-	MPI_Abort(MPI_COMM_WORLD, 11);
+  for (i = 1; i <= Nlocal; i++) {
+    //slab= (P[i].Pos[0]/BoxSize)*NTask;
+    slab = P[i].slab;
 
-      if(P[i].Pos[0] < slab*(BoxSize/NTask)+SearchRadius)
-	buftoleft[nl++]= P[i];
-      
-      if(P[i].Pos[0] > (slab+1)*(BoxSize/NTask)-SearchRadius)
-	buftoright[nr++]= P[i];
-    }
+    if (slab != ThisTask)
+      MPI_Abort(MPI_COMM_WORLD, 11);
 
-  if (nl!=NtoLeft[ThisTask]) {
-    enzo::print(stderr, "[proc {}] error: shadows don't match! nl = {}, NtoLeft[{}] = {}\n", ThisTask, nl, ThisTask, NtoLeft[ThisTask]);
-    MPI_Abort(MPI_COMM_WORLD, 11);
+    if (P[i].Pos[0] < slab * (BoxSize / NTask) + SearchRadius)
+      buftoleft[nl++] = P[i];
+
+    if (P[i].Pos[0] > (slab + 1) * (BoxSize / NTask) - SearchRadius)
+      buftoright[nr++] = P[i];
   }
-  
-  if (nr!=NtoRight[ThisTask]) {
-    enzo::print(stderr, "[proc {}] error: shadows don't match! nr = {}, NtoRight[{}] = {}\n", ThisTask, nr, ThisTask, NtoRight[ThisTask]);
+
+  if (nl != NtoLeft[ThisTask]) {
+    enzo::print(stderr, "[proc {}] error: shadows don't match! nl = {}, NtoLeft[{}] = {}\n",
+                ThisTask, nl, ThisTask, NtoLeft[ThisTask]);
     MPI_Abort(MPI_COMM_WORLD, 11);
   }
 
-  rightTask= ThisTask+1;
-  if(rightTask==NTask)
-    rightTask=0;
+  if (nr != NtoRight[ThisTask]) {
+    enzo::print(stderr, "[proc {}] error: shadows don't match! nr = {}, NtoRight[{}] = {}\n",
+                ThisTask, nr, ThisTask, NtoRight[ThisTask]);
+    MPI_Abort(MPI_COMM_WORLD, 11);
+  }
 
-  leftTask= ThisTask-1;
-  if(leftTask<0)
-    leftTask=NTask-1;
+  rightTask = ThisTask + 1;
+  if (rightTask == NTask)
+    rightTask = 0;
 
+  leftTask = ThisTask - 1;
+  if (leftTask < 0)
+    leftTask = NTask - 1;
 
-  if(ThisTask&1)
-    {
-      MPI_Recv(&P[1+Nlocal], NtoLeft[rightTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       rightTask, rightTask, MPI_COMM_WORLD, &status);
-      Nlocal+=  NtoLeft[rightTask];
-      MPI_Ssend(buftoright, NtoRight[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		rightTask, ThisTask, MPI_COMM_WORLD);
-    }
-  else
-    {
-      MPI_Ssend(buftoleft, NtoLeft[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		leftTask,ThisTask, MPI_COMM_WORLD);
-      MPI_Recv(&P[1+Nlocal], NtoRight[leftTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       leftTask, leftTask, MPI_COMM_WORLD, &status);
-      Nlocal+=  NtoRight[leftTask];
-    }
+  if (ThisTask & 1) {
+    MPI_Recv(&P[1 + Nlocal], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+             rightTask, MPI_COMM_WORLD, &status);
+    Nlocal += NtoLeft[rightTask];
+    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+              ThisTask, MPI_COMM_WORLD);
+  } else {
+    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+              ThisTask, MPI_COMM_WORLD);
+    MPI_Recv(&P[1 + Nlocal], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+             leftTask, MPI_COMM_WORLD, &status);
+    Nlocal += NtoRight[leftTask];
+  }
 
-  if(ThisTask&1)
-    {
-      MPI_Recv(&P[1+Nlocal], NtoRight[leftTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       leftTask,leftTask, MPI_COMM_WORLD, &status);
-      Nlocal+=  NtoRight[leftTask];
-      MPI_Ssend(buftoleft, NtoLeft[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		leftTask, ThisTask, MPI_COMM_WORLD);
-    }
-  else
-    {
-      MPI_Ssend(buftoright, NtoRight[ThisTask]*sizeof(struct particle_data), MPI_BYTE, 
-		rightTask,ThisTask, MPI_COMM_WORLD);
-      MPI_Recv(&P[1+Nlocal], NtoLeft[rightTask]*sizeof(struct particle_data), MPI_BYTE, 
-	       rightTask,rightTask, MPI_COMM_WORLD, &status);
-      Nlocal+=  NtoLeft[rightTask];
-    }
+  if (ThisTask & 1) {
+    MPI_Recv(&P[1 + Nlocal], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+             leftTask, MPI_COMM_WORLD, &status);
+    Nlocal += NtoRight[leftTask];
+    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
+              ThisTask, MPI_COMM_WORLD);
+  } else {
+    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+              ThisTask, MPI_COMM_WORLD);
+    MPI_Recv(&P[1 + Nlocal], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
+             rightTask, MPI_COMM_WORLD, &status);
+    Nlocal += NtoLeft[rightTask];
+  }
 
   free(buftoright);
   free(buftoleft);
 }
 
+void link_local_slab(void) {
+  int nx, ny, nz;
+  int iter;
+  int count;
 
+  iter = 1;
 
+  for (GridCorner[0] = 0, nx = 0; nx < Nx;
+       GridCorner[0] += (Grid - 2.0) / Grid * GridExtension, nx++)
+    for (GridCorner[1] = 0, ny = 0; ny < Ny;
+         GridCorner[1] += (Grid - 2.0) / Grid * GridExtension, ny++)
+      for (GridCorner[2] = 0, nz = 0; nz < Nz;
+           GridCorner[2] += (Grid - 2.0) / Grid * GridExtension, nz++) {
+        if (ThisTask == 0)
+          enzo::print("Grid placement number: {} out of {}\n", iter++, Nx * Ny * Nz);
 
+        count = course_binning();
 
-void link_local_slab(void)
-{
-  int  nx,ny,nz;
-  int  iter;
-  int  count;
+        if (count)
+          find_groups();
+      }
 
-  iter=1;
-
-  for(GridCorner[0]=0, nx=0; nx<Nx; GridCorner[0]+= (Grid-2.0)/Grid*GridExtension, nx++)
-    for(GridCorner[1]=0, ny=0; ny<Ny; GridCorner[1]+= (Grid-2.0)/Grid*GridExtension, ny++)
-      for(GridCorner[2]=0, nz=0; nz<Nz; GridCorner[2]+= (Grid-2.0)/Grid*GridExtension, nz++)
-	{
-	  if(ThisTask==0)
-	    enzo::print("Grid placement number: {} out of {}\n", iter++, Nx*Ny*Nz);
-	  
-	  count= course_binning();
-	  
-	  if(count)
-	    find_groups();
-	}
-  
-  if(ThisTask==0)
-    {
-      enzo::print("main linking done.\n"); 
-      fflush(stdout);
-    }
+  if (ThisTask == 0) {
+    enzo::print("main linking done.\n");
+    fflush(stdout);
+  }
 }
 
-
-
-void init_coarse_grid(void)
-{
+void init_coarse_grid(void) {
   int i;
 
-  GridExtension=Grid * SearchRadius;
-  
-  if(GridExtension> BoxSize)
-    {
-      Grid= BoxSize/SearchRadius;
-      GridExtension=Grid * SearchRadius;
-    }
+  GridExtension = Grid * SearchRadius;
 
-  if(BoxSize/( (Grid-2.0)/Grid*GridExtension ) > MaxPlacements)
-    {
-      GridExtension= BoxSize/MaxPlacements *Grid/(Grid-2.001);
-    }
- 
-  Nx= (int)(BoxSize/( (Grid-2.0)/Grid*GridExtension) + 1);
-  Ny= (int)(BoxSize/( (Grid-2.0)/Grid*GridExtension) + 1);
-  Nz= (int)(BoxSize/( (Grid-2.0)/Grid*GridExtension) + 1);
+  if (GridExtension > BoxSize) {
+    Grid = BoxSize / SearchRadius;
+    GridExtension = Grid * SearchRadius;
+  }
 
-  if(ThisTask==0)
+  if (BoxSize / ((Grid - 2.0) / Grid * GridExtension) > MaxPlacements) {
+    GridExtension = BoxSize / MaxPlacements * Grid / (Grid - 2.001);
+  }
+
+  Nx = (int)(BoxSize / ((Grid - 2.0) / Grid * GridExtension) + 1);
+  Ny = (int)(BoxSize / ((Grid - 2.0) / Grid * GridExtension) + 1);
+  Nz = (int)(BoxSize / ((Grid - 2.0) / Grid * GridExtension) + 1);
+
+  if (ThisTask == 0)
     enzo::print("\n\nGrid has to be placed ({}|{}|{}) times in each dimension.\n\n", Nx, Ny, Nz);
 
-  GridFirst=i3tensor(0, Grid-1, 0, Grid-1, 0, Grid-1);
-  GridLast =i3tensor(0, Grid-1, 0, Grid-1, 0, Grid-1);
-  GridFlag =i3tensor(0, Grid-1, 0, Grid-1, 0, Grid-1);
+  GridFirst = i3tensor(0, Grid - 1, 0, Grid - 1, 0, Grid - 1);
+  GridLast = i3tensor(0, Grid - 1, 0, Grid - 1, 0, Grid - 1);
+  GridFlag = i3tensor(0, Grid - 1, 0, Grid - 1, 0, Grid - 1);
 
-  GridNext= ivector(1, Nlocal);
+  GridNext = ivector(1, Nlocal);
 
-  Tail=     ivector(1, Nlocal);
-  Len=      ivector(1, Nlocal);
-  Head=     ivector(1, Nlocal);
-  Next=     ivector(1, Nlocal);
+  Tail = ivector(1, Nlocal);
+  Len = ivector(1, Nlocal);
+  Head = ivector(1, Nlocal);
+  Next = ivector(1, Nlocal);
 
-  if(ThisTask==0)
+  if (ThisTask == 0)
     enzo::print("Nlocal= {} Task={}\n", Nlocal, ThisTask);
 
-  for(i=1; i<=Nlocal; i++)
-    {
-      Head[i]= Tail[i]= i;
-      Next[i]= 0;
-      Len[i]=  1;
-    }
+  for (i = 1; i <= Nlocal; i++) {
+    Head[i] = Tail[i] = i;
+    Next[i] = 0;
+    Len[i] = 1;
+  }
 }
-
-
-
-
 
 /*
 void marking(void)
@@ -1163,7 +1032,7 @@ void marking(void)
 void marking(void)
 /* New code added to ensure no two particles lie on top of each other. */
 {
-  int   i,k,iter,idone;
+  int i, k, iter, idone;
 
   if (ThisTask == 0) {
     enzo::print(stdout, "marking ...\n");
@@ -1171,386 +1040,305 @@ void marking(void)
   }
 
   iter = 0;
-  do 
-    {
-      qsort(&P[1], Nlocal, sizeof(struct particle_data), comp_func_partcoord);
+  do {
+    qsort(&P[1], Nlocal, sizeof(struct particle_data), comp_func_partcoord);
 
-      for(i=2, idone=0; i<=Nlocal; i++)
-	if(fabs(P[i-1].Pos[0]-P[i].Pos[0])<1.0e-3*Epsilon &&
-	   fabs(P[i-1].Pos[1]-P[i].Pos[1])<1.0e-3*Epsilon &&
-	   fabs(P[i-1].Pos[2]-P[i].Pos[2])<1.0e-3*Epsilon) 
-	  {
-	    for(k=0; k<3; k++)
-	      {
-		P[i].Pos[k] += (0.001*Epsilon)*(2*drand48()-1);
-	      }
-	    /*
+    for (i = 2, idone = 0; i <= Nlocal; i++)
+      if (fabs(P[i - 1].Pos[0] - P[i].Pos[0]) < 1.0e-3 * Epsilon &&
+          fabs(P[i - 1].Pos[1] - P[i].Pos[1]) < 1.0e-3 * Epsilon &&
+          fabs(P[i - 1].Pos[2] - P[i].Pos[2]) < 1.0e-3 * Epsilon) {
+        for (k = 0; k < 3; k++) {
+          P[i].Pos[k] += (0.001 * Epsilon) * (2 * drand48() - 1);
+        }
+        /*
 	      printf("Task %2d iter %d: Shifting particle %d (%e|%e|%e) -> (%e|%e|%e)\n",
 	      ThisTask,iter,i,
 	      posold[0], posold[1], posold[2],
 	      P[i].Pos[0],P[i].Pos[1],P[i].Pos[2]);
 	    */
-	    
-	    idone++;
-	  }
-      fflush(stdout);
-      iter++;
-    } 
-  while(idone>0 && iter<10);
+
+        idone++;
+      }
+    fflush(stdout);
+    iter++;
+  } while (idone > 0 && iter < 10);
 
   qsort(&P[1], Nlocal, sizeof(struct particle_data), comp_func_partcoord);
 
-  for(i=1; i<=Nlocal; i++)
-    P[i].ID = Noffset[ThisTask] + i; 
+  for (i = 1; i <= Nlocal; i++)
+    P[i].ID = Noffset[ThisTask] + i;
 }
 
+double periodic(double x) {
+  if (x > 0.5 * BoxSize)
+    x -= BoxSize;
 
+  if (x < -0.5 * BoxSize)
+    x += BoxSize;
 
-
-double periodic(double x)
-{
-  if(x>0.5*BoxSize)
-    x-= BoxSize;
-
-  if(x<-0.5*BoxSize)
-    x+= BoxSize;
-  
   return x;
 }
 
-double  periodic_wrap(double x)
-{
-  while(x>BoxSize)
-    x-= BoxSize;
+double periodic_wrap(double x) {
+  while (x > BoxSize)
+    x -= BoxSize;
 
-  while(x<0)
-    x+= BoxSize;
-  
+  while (x < 0)
+    x += BoxSize;
+
   return x;
 }
 
-
-
-
-
-
-
-
-
-
-int course_binning(void)
-{
-  int i,j,k,n,count;
+int course_binning(void) {
+  int i, j, k, n, count;
   double fac;
   double pos[3];
 
-  if(ThisTask==0)
-    {
-      enzo::print("course binning..."); fflush(stdout);
+  if (ThisTask == 0) {
+    enzo::print("course binning...");
+    fflush(stdout);
+  }
+
+  for (i = 0; i < Grid; i++)
+    for (j = 0; j < Grid; j++)
+      for (k = 0; k < Grid; k++) {
+        GridFirst[i][j][k] = 0;
+        GridFlag[i][j][k] = 0;
+      }
+
+  for (n = 1; n <= Nlocal; n++)
+    GridNext[n] = 0;
+
+  fac = Grid / GridExtension;
+
+  for (n = 1, count = 0; n <= Nlocal; n++) {
+    for (k = 0; k < 3; k++) {
+      pos[k] = P[n].Pos[k];
+      if (pos[k] < GridCorner[k])
+        pos[k] += BoxSize;
+      else {
+        if (pos[k] >= (GridCorner[k] + GridExtension))
+          pos[k] -= BoxSize;
+      }
     }
 
-  for(i=0;i<Grid;i++)
-    for(j=0;j<Grid;j++)
-      for(k=0;k<Grid;k++)
-	{
-	  GridFirst[i][j][k]=0;
-	  GridFlag[i][j][k]=0;
-	}
-  
-  for(n=1; n<=Nlocal; n++)
-    GridNext[n]=0;
- 
-  fac=Grid/GridExtension;
+    if (pos[0] >= GridCorner[0])
+      if (pos[0] < (GridCorner[0] + GridExtension))
+        if (pos[1] >= GridCorner[1])
+          if (pos[1] < (GridCorner[1] + GridExtension))
+            if (pos[2] >= GridCorner[2])
+              if (pos[2] < (GridCorner[2] + GridExtension)) {
+                i = (pos[0] - GridCorner[0]) * fac;
+                j = (pos[1] - GridCorner[1]) * fac;
+                k = (pos[2] - GridCorner[2]) * fac;
 
-  for(n=1, count=0; n<=Nlocal; n++)
-    {
-      for(k=0; k<3; k++)
-	{
-	  pos[k]= P[n].Pos[k];
-	  if(pos[k]<GridCorner[k])
-	    pos[k]+= BoxSize;
-	  else
-	    {
-	      if(pos[k]>=(GridCorner[k]+GridExtension))
-		pos[k]-= BoxSize;
-	    }
-	}
+                if (GridFirst[i][j][k]) {
+                  GridNext[GridLast[i][j][k]] = n;
+                  GridLast[i][j][k] = n;
+                } else {
+                  GridFirst[i][j][k] = GridLast[i][j][k] = n;
+                }
+                count++;
+              }
+  }
 
-      if(pos[0]>=GridCorner[0])
-	if(pos[0]<(GridCorner[0]+GridExtension))
-	  if(pos[1]>=GridCorner[1])
-	    if(pos[1]<(GridCorner[1]+GridExtension))
-	      if(pos[2]>=GridCorner[2])
-		if(pos[2]<(GridCorner[2]+GridExtension))
-		  {
-		    i= (pos[0]-GridCorner[0])*fac;
-		    j= (pos[1]-GridCorner[1])*fac;
-		    k= (pos[2]-GridCorner[2])*fac;
-
-		    if(GridFirst[i][j][k])
-		      {
-			GridNext[GridLast[i][j][k]]=n;
-			GridLast[i][j][k]=n;
-		      }
-		    else
-		      {
-			GridFirst[i][j][k]=GridLast[i][j][k]=n;
-		      }
-		    count++;
-		  }
-    }
-
-  if(ThisTask==0)
-    {
-      enzo::print("done.  (count={})\n", count);
-      fflush(stdout);
-    }
+  if (ThisTask == 0) {
+    enzo::print("done.  (count={})\n", count);
+    fflush(stdout);
+  }
 
   return count;
 }
 
-
-
-
-
-
-
-void find_groups(void)
-{
-  int i,j,k;
+void find_groups(void) {
+  int i, j, k;
   int p;
 
-  if(ThisTask==0)
-    {
-      enzo::print("linking..."); fflush(stdout);
-    }
+  if (ThisTask == 0) {
+    enzo::print("linking...");
+    fflush(stdout);
+  }
 
-  for(i=Grid-2; i>=1; i--)
-    for(j=Grid-2; j>=1; j--)
-      for(k=Grid-2; k>=1; k--)
-	{
-	  if((p = GridFirst[i][j][k]))
-	    {
-	      do
-		{
-		  check_cell(p, i+1,j  ,k  );
-		  check_cell(p, i+1,j+1,k  );
-		  check_cell(p, i+1,j  ,k+1);
-		  check_cell(p, i+1,j+1,k+1);
-		  check_cell(p, i  ,j+1,k  );
-		  check_cell(p, i  ,j+1,k+1);
-		  check_cell(p, i  ,j  ,k+1);
+  for (i = Grid - 2; i >= 1; i--)
+    for (j = Grid - 2; j >= 1; j--)
+      for (k = Grid - 2; k >= 1; k--) {
+        if ((p = GridFirst[i][j][k])) {
+          do {
+            check_cell(p, i + 1, j, k);
+            check_cell(p, i + 1, j + 1, k);
+            check_cell(p, i + 1, j, k + 1);
+            check_cell(p, i + 1, j + 1, k + 1);
+            check_cell(p, i, j + 1, k);
+            check_cell(p, i, j + 1, k + 1);
+            check_cell(p, i, j, k + 1);
 
-		  check_cell(p, i, j ,k);    
-		}
-	      while((p = GridNext[p]));
-	    }
-	} 
+            check_cell(p, i, j, k);
+          } while ((p = GridNext[p]));
+        }
+      }
 
+  for (i = Grid - 2; i >= 1; i--)
+    for (j = Grid - 2; j >= 1; j--)
+      for (k = Grid - 2; k >= 1; k--) {
+        if ((p = GridFirst[i][j][k])) {
+          do {
+            check_cell(p, i + 1, j, k - 1);
+            check_cell(p, i + 1, j - 1, k);
+            check_cell(p, i, j - 1, k + 1);
+            check_cell(p, i - 1, j + 1, k + 1);
+            check_cell(p, i - 1, j - 1, k + 1);
+            check_cell(p, i + 1, j - 1, k + 1);
+          } while ((p = GridNext[p]));
+        }
+      }
 
-  for(i=Grid-2; i>=1; i--)
-    for(j=Grid-2; j>=1; j--)
-      for(k=Grid-2; k>=1; k--)
-	{
-	  if((p = GridFirst[i][j][k]))
-	    {
-	      do
-		{
-		  check_cell(p, i+1,j  ,k-1);
-		  check_cell(p, i+1,j-1,k  );
-		  check_cell(p, i  ,j-1,k+1);
-		  check_cell(p, i-1,j+1,k+1);
-		  check_cell(p, i-1,j-1,k+1);
-		  check_cell(p, i+1,j-1,k+1);
-		}
-	      while((p = GridNext[p]));
-	    }
-	}
-
-  if(ThisTask==0)
-    {
-      enzo::print("done.\n");
-      fflush(stdout);
-    }
+  if (ThisTask == 0) {
+    enzo::print("done.\n");
+    fflush(stdout);
+  }
 }
 
-
-
-
-void check_cell(int p, int i, int j, int k)
-{
-  double r2,s2,dx,dy,dz;
-  int pp,ss;
+void check_cell(int p, int i, int j, int k) {
+  double r2, s2, dx, dy, dz;
+  int pp, ss;
   int s, flag;
 
-  
-  if((s = GridFirst[i][j][k]))
-    {
-      flag= Head[s];
-      if(GridFlag[i][j][k])
-	{
-	  if(Head[s]==Head[p])
-	    return; 
-	}
+  if ((s = GridFirst[i][j][k])) {
+    flag = Head[s];
+    if (GridFlag[i][j][k]) {
+      if (Head[s] == Head[p])
+        return;
     }
-  else
-    flag= 0;
+  } else
+    flag = 0;
 
-  s2= SearchRadius*SearchRadius;
+  s2 = SearchRadius * SearchRadius;
 
-  while(s)
+  while (s) {
+    if (Head[s] != flag)
+      flag = 0;
+
+    if (Head[p] != Head[s]) /* only if not yet linked */
     {
-      if(Head[s]!=flag)
-	flag=0;
+      dx = P[p].Pos[0] - P[s].Pos[0];
+      dy = P[p].Pos[1] - P[s].Pos[1];
+      dz = P[p].Pos[2] - P[s].Pos[2];
 
-      if(Head[p]!=Head[s])  /* only if not yet linked */
-	{
-	  dx= P[p].Pos[0] - P[s].Pos[0];
-	  dy= P[p].Pos[1] - P[s].Pos[1];
-	  dz= P[p].Pos[2] - P[s].Pos[2];
+      dx = periodic(dx);
+      dy = periodic(dy);
+      dz = periodic(dz);
 
-	  dx= periodic(dx);
-	  dy= periodic(dy);
-	  dz= periodic(dz);
-	  
-	  r2=dx*dx + dy*dy + dz*dz;
-	  
-	  if(r2 < s2)  /* ok, we have a partner */
-	    {
-	      if(Len[Head[p]] > Len[Head[s]]) /* p group is longer */
-		{
-		  Next[ Tail[Head[p]] ] = Head[s];
+      r2 = dx * dx + dy * dy + dz * dz;
 
-		  Tail[Head[p]] = Tail[Head[s]];
+      if (r2 < s2) /* ok, we have a partner */
+      {
+        if (Len[Head[p]] > Len[Head[s]]) /* p group is longer */
+        {
+          Next[Tail[Head[p]]] = Head[s];
 
-		  Len[Head[p]]+= Len[Head[s]];
+          Tail[Head[p]] = Tail[Head[s]];
 
-		  ss=Head[s];
-		  do
-		    {
-		      Head[ss]=Head[p];
-		    }
-		  while((ss = Next[ss]));
+          Len[Head[p]] += Len[Head[s]];
 
-		  flag=0;
-		}
-	      else
-		{
-		  Next[ Tail[Head[s]] ] = Head[p];
+          ss = Head[s];
+          do {
+            Head[ss] = Head[p];
+          } while ((ss = Next[ss]));
 
-		  Tail[Head[s]] = Tail[Head[p]];
+          flag = 0;
+        } else {
+          Next[Tail[Head[s]]] = Head[p];
 
-		  Len[Head[s]]+= Len[Head[p]];
+          Tail[Head[s]] = Tail[Head[p]];
 
-		  pp=Head[p];
-		  do
-		    {
-		      Head[pp]=Head[s];
-		    }
-		  while((pp = Next[pp]));
+          Len[Head[s]] += Len[Head[p]];
 
-		  flag=0;
-		}
-	      
-	      if(GridFlag[i][j][k])
-		return; 
-	    }
-	}
+          pp = Head[p];
+          do {
+            Head[pp] = Head[s];
+          } while ((pp = Next[pp]));
 
-      s=GridNext[s];
+          flag = 0;
+        }
+
+        if (GridFlag[i][j][k])
+          return;
+      }
     }
 
-  if(flag)
-    GridFlag[i][j][k]= 1;
+    s = GridNext[s];
+  }
+
+  if (flag)
+    GridFlag[i][j][k] = 1;
 }
 
-
-
-
-void linkit(int p, int s)
-{
+void linkit(int p, int s) {
   int ss, pp;
 
-  if(Head[p]!=Head[s])  /* only if not yet linked */
-    {
-      NLinkAccross++;
+  if (Head[p] != Head[s]) /* only if not yet linked */
+  {
+    NLinkAccross++;
 
-      if(Len[Head[p]] > Len[Head[s]]) /* p group is longer */
-	{
-	  Next[ Tail[Head[p]] ] = Head[s];
-	  
-	  Tail[Head[p]] = Tail[Head[s]];
-	  
-	  Len[Head[p]]+= Len[Head[s]];
-	  
-	  ss=Head[s];
-	  do
-	    {
-	      Head[ss]=Head[p];
-	    }
-	  while((ss = Next[ss]));
-	}
-      else
-	{
-	  Next[ Tail[Head[s]] ] = Head[p];
-	  
-	  Tail[Head[s]] = Tail[Head[p]];
-	  
-	  Len[Head[s]]+= Len[Head[p]];
-	  
-	  pp=Head[p];
-	  do
-	    {
-	      Head[pp]=Head[s];
-	    }
-	  while((pp = Next[pp]));
-	}
+    if (Len[Head[p]] > Len[Head[s]]) /* p group is longer */
+    {
+      Next[Tail[Head[p]]] = Head[s];
+
+      Tail[Head[p]] = Tail[Head[s]];
+
+      Len[Head[p]] += Len[Head[s]];
+
+      ss = Head[s];
+      do {
+        Head[ss] = Head[p];
+      } while ((ss = Next[ss]));
+    } else {
+      Next[Tail[Head[s]]] = Head[p];
+
+      Tail[Head[s]] = Tail[Head[p]];
+
+      Len[Head[s]] += Len[Head[p]];
+
+      pp = Head[p];
+      do {
+        Head[pp] = Head[s];
+      } while ((pp = Next[pp]));
     }
+  }
 }
 
-
-void *mymalloc(size_t size)
-{
+void *mymalloc(size_t size) {
   void *p;
 
-  p= malloc(size);
-  
-  if(!p)
-    {
-      enzo::print("Failed to alloc {} bytes on process {}.\n", (int)size, ThisTask);
-      fflush(stdout);
-      MPI_Abort(MPI_COMM_WORLD, 88);
-    }
+  p = malloc(size);
+
+  if (!p) {
+    enzo::print("Failed to alloc {} bytes on process {}.\n", (int)size, ThisTask);
+    fflush(stdout);
+    MPI_Abort(MPI_COMM_WORLD, 88);
+  }
   return p;
 }
-  
 
-void adjust_sfr()
-{
+void adjust_sfr() {
   int i;
   double tdyn, ratetdyn;
 
-  for(i=1; i<=Nlocal; i++)
-    {
-      if(P[i].Type==0)
-	{
-	  tdyn= 1/sqrt(4*PI*G*P[i].Rho/(Time*Time*Time));
+  for (i = 1; i <= Nlocal; i++) {
+    if (P[i].Type == 0) {
+      tdyn = 1 / sqrt(4 * PI * G * P[i].Rho / (Time * Time * Time));
 
-	  ratetdyn = (1-0.1) * 0.01 * P[i].Mclouds/tdyn;
+      ratetdyn = (1 - 0.1) * 0.01 * P[i].Mclouds / tdyn;
 
-	  ratetdyn *= (UnitMass_in_g/SOLAR_MASS)/(UnitTime_in_s/SEC_PER_YEAR);
-	  
-	  if(P[i].Sfr>1.1*ratetdyn && P[i].Rho<1.0e-5)
-	    P[i].Sfr = ratetdyn;
-	}
+      ratetdyn *= (UnitMass_in_g / SOLAR_MASS) / (UnitTime_in_s / SEC_PER_YEAR);
+
+      if (P[i].Sfr > 1.1 * ratetdyn && P[i].Rho < 1.0e-5)
+        P[i].Sfr = ratetdyn;
     }
-  
+  }
 }
 
-void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname, 
-			 char *cataloguetxt)
-{
-
+void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname, char *cataloguetxt) {
   FILE *in, *out;
   int i, Ngroups, *Npart_g;
   float *CM, *Mass;
@@ -1558,7 +1346,6 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname,
   float RootBoxSize[3];
 
   if (ThisTask == 0) {
-
     for (i = 0; i < 3; i++)
       RootBoxSize[i] = BoxSize / (rightEdge[i] - leftEdge[i]);
 
@@ -1566,30 +1353,33 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname,
     assert(in != NULL);
 
     fread(&Ngroups, sizeof(int), 1, in);
-    CM = static_cast<float*>(malloc(sizeof(float) * 3 * Ngroups));
-    Mass = static_cast<float*>(malloc(sizeof(float) * Ngroups));
-    fread(CM, sizeof(float), 3*Ngroups, in);
+    CM = static_cast<float *>(malloc(sizeof(float) * 3 * Ngroups));
+    Mass = static_cast<float *>(malloc(sizeof(float) * Ngroups));
+    fread(CM, sizeof(float), 3 * Ngroups, in);
     fread(Mass, sizeof(float), Ngroups, in);
     fclose(in);
 
     in = fopen(catalogue_fname, "r");
     assert(in != NULL);
     fread(&Ngroups, sizeof(int), 1, in);
-    Npart_g = static_cast<int*>(malloc(sizeof(int) * Ngroups));
+    Npart_g = static_cast<int *>(malloc(sizeof(int) * Ngroups));
     fread(Npart_g, sizeof(int), Ngroups, in);
     fclose(in);
 
     out = fopen(cataloguetxt, "w");
     assert(out != NULL);
-    enzo::print(out, "#{:>7s} {:>12s} {:>12s} {:>12s} {:>12s} {:>12s}\n", "Halo", "Npart", "Mass [Msun]", "CM(x)", "CM(y)", "CM(z)");
+    enzo::print(out, "#{:>7s} {:>12s} {:>12s} {:>12s} {:>12s} {:>12s}\n", "Halo", "Npart",
+                "Mass [Msun]", "CM(x)", "CM(y)", "CM(z)");
     for (i = 0; i < Ngroups; i++)
-      enzo::print(out, "{:8d} {:12d} {:12.6g} {:12.6f} {:12.6f} {:12.6f}\n", i, Npart_g[i], Mass[i]*SolarMass, CM[3*i+0] / RootBoxSize[0] + leftEdge[0], CM[3*i+1] / RootBoxSize[1] + leftEdge[1], CM[3*i+2] / RootBoxSize[2] + leftEdge[2]);
+      enzo::print(out, "{:8d} {:12d} {:12.6g} {:12.6f} {:12.6f} {:12.6f}\n", i, Npart_g[i],
+                  Mass[i] * SolarMass, CM[3 * i + 0] / RootBoxSize[0] + leftEdge[0],
+                  CM[3 * i + 1] / RootBoxSize[1] + leftEdge[1],
+                  CM[3 * i + 2] / RootBoxSize[2] + leftEdge[2]);
     fclose(out);
 
     free(Npart_g);
     free(Mass);
     free(CM);
 
-  } // ENDIF root task
-
+  }  // ENDIF root task
 }

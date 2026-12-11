@@ -30,13 +30,11 @@
 
 Eint CommunicationBufferPurge(void);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 
-Eint DistributeFeedbackZone(grid* FeedbackZone, HierarchyEntry** Grids, 
-			   Eint NumberOfGrids, Eint SendField)
-{
+Eint DistributeFeedbackZone(grid *FeedbackZone, HierarchyEntry **Grids, Eint NumberOfGrids,
+                            Eint SendField) {
   Eint i;
 
   FLOAT ZeroVector[] = {0, 0, 0};
@@ -46,20 +44,20 @@ Eint DistributeFeedbackZone(grid* FeedbackZone, HierarchyEntry** Grids,
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
   CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-  for (i = 0; i < NumberOfGrids; i++) 
-    if (Grids[i]->GridData->CopyActiveZonesFromGrid(FeedbackZone,ZeroVector,SendField) == FAIL)
+  for (i = 0; i < NumberOfGrids; i++)
+    if (Grids[i]->GridData->CopyActiveZonesFromGrid(FeedbackZone, ZeroVector, SendField) == FAIL)
       ENZO_FAIL("FeedbackZone copy failed!\n");
-    
+
   /* Send data */
-    
+
   CommunicationDirection = COMMUNICATION_SEND;
 
-  for (i = 0; i < NumberOfGrids; i++) 
-    if (Grids[i]->GridData->CopyActiveZonesFromGrid(FeedbackZone,ZeroVector,SendField) == FAIL)
+  for (i = 0; i < NumberOfGrids; i++)
+    if (Grids[i]->GridData->CopyActiveZonesFromGrid(FeedbackZone, ZeroVector, SendField) == FAIL)
       ENZO_FAIL("FeedbackZone copy failed!\n");
-  
+
   /* Receive data */
-  
+
   if (CommunicationReceiveHandler() == FAIL)
     ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
 

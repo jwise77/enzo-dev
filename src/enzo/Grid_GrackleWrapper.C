@@ -28,14 +28,11 @@
 /* function prototypes */
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint grid::GrackleWrapper()
-{
-
+Eint grid::GrackleWrapper() {
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == FALSE)
     return SUCCESS;
@@ -45,16 +42,16 @@ Eint grid::GrackleWrapper()
 
   LCAPERF_START("grid_GrackleWrapper");
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
 
   double dt_cool = dtFixed;
 #ifdef TRANSFER
   dt_cool = (grackle_data->radiative_transfer_intermediate_step == TRUE) ? dtPhoton : dtFixed;
 #endif
-  
+
   /* Compute the size of the fields. */
- 
+
   Eint i;
   Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
@@ -65,69 +62,67 @@ Eint grid::GrackleWrapper()
   g_grid_start = new std::int32_t[GridRank];
   g_grid_end = new std::int32_t[GridRank];
   for (i = 0; i < GridRank; i++) {
-    g_grid_dimension[i] = (std::int32_t) GridDimension[i];
-    g_grid_start[i] = (std::int32_t) GridStartIndex[i];
-    g_grid_end[i] = (std::int32_t) GridEndIndex[i];
+    g_grid_dimension[i] = (std::int32_t)GridDimension[i];
+    g_grid_start[i] = (std::int32_t)GridStartIndex[i];
+    g_grid_end[i] = (std::int32_t)GridEndIndex[i];
   }
- 
+
   /* Find fields: density, total energy, velocity1-3. */
- 
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-				       Vel3Num, TENum) == FAIL) {
+
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
- 
+
   /* Find Multi-species fields. */
 
-  DeNum = HINum = HIINum = HeINum = HeIINum = HeIIINum = HMNum = H2INum = 
-    H2IINum = DINum = DIINum = HDINum = 0;
- 
+  DeNum = HINum = HIINum = HeINum = HeIINum = HeIIINum = HMNum = H2INum = H2IINum = DINum = DIINum =
+      HDINum = 0;
+
   if (MultiSpecies)
-    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-		      HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
+    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
     }
- 
+
   /* Get easy to handle pointers for each variable. */
- 
-  Real *density     = BaryonField[DensNum];
-  Real *velocity1   = BaryonField[Vel1Num];
-  Real *velocity2   = BaryonField[Vel2Num];
-  Real *velocity3   = BaryonField[Vel3Num];
+
+  Real *density = BaryonField[DensNum];
+  Real *velocity1 = BaryonField[Vel1Num];
+  Real *velocity2 = BaryonField[Vel2Num];
+  Real *velocity3 = BaryonField[Vel3Num];
 
   Real *volumetric_heating_rate = NULL;
-  Real *specific_heating_rate   = NULL;
+  Real *specific_heating_rate = NULL;
 
   /* Compute the cooling time. */
 
   FLOAT a = 1.0, dadt;
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
-    VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+       aUnits = 1;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   if (ComovingCoordinates) {
-    CosmologyComputeExpansionFactor(Time+0.5*dt_cool, &a, &dadt);
- 
-    aUnits = 1.0/(1.0 + InitialRedshift);
-  } else if (RadiationFieldRedshift > -1){
-    a        = 1.0 / (1.0 + RadiationFieldRedshift);
-    aUnits   = 1.0;
+    CosmologyComputeExpansionFactor(Time + 0.5 * dt_cool, &a, &dadt);
+
+    aUnits = 1.0 / (1.0 + InitialRedshift);
+  } else if (RadiationFieldRedshift > -1) {
+    a = 1.0 / (1.0 + RadiationFieldRedshift);
+    aUnits = 1.0;
   }
 
   /* Update units. */
 
   code_units grackle_units;
-  grackle_units.comoving_coordinates = (std::int32_t) ComovingCoordinates;
-  grackle_units.density_units        = (double) DensityUnits;
-  grackle_units.length_units         = (double) LengthUnits;
-  grackle_units.time_units           = (double) TimeUnits;
-  grackle_units.velocity_units       = (double) VelocityUnits;
-  grackle_units.a_units              = (double) aUnits;
-  grackle_units.a_value              = (double) a;
+  grackle_units.comoving_coordinates = (std::int32_t)ComovingCoordinates;
+  grackle_units.density_units = (double)DensityUnits;
+  grackle_units.length_units = (double)LengthUnits;
+  grackle_units.time_units = (double)TimeUnits;
+  grackle_units.velocity_units = (double)VelocityUnits;
+  grackle_units.a_units = (double)aUnits;
+  grackle_units.a_value = (double)a;
 
   /* Metal cooling codes. */
- 
+
   Eint MetalNum = 0, SNColourNum = 0;
   Eint MetalFieldPresent = FALSE;
 
@@ -153,13 +148,13 @@ Eint grid::GrackleWrapper()
     for (i = 0; i < size; i++)
       TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
     MetalPointer = TotalMetals;
-  } // ENDIF both metal types
+  }  // ENDIF both metal types
   else {
     if (MetalNum != -1)
       MetalPointer = BaryonField[MetalNum];
     else if (SNColourNum != -1)
       MetalPointer = BaryonField[SNColourNum];
-  } // ENDELSE both metal types
+  }  // ENDELSE both metal types
 
   /*
     Cap the metal density at 90% of the gas density.
@@ -171,39 +166,37 @@ Eint grid::GrackleWrapper()
       MetalPointer[i] = enzo::min(MetalPointer[i], 0.9 * BaryonField[DensNum][i]);
     }
   }
- 
+
   Eint temp_thermal = FALSE;
   Real *thermal_energy;
-  if ( UseMHD ){
+  if (UseMHD) {
     iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
     iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
-    iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);  
+    iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
   }
 
-  if (HydroMethod==Zeus_Hydro) {
+  if (HydroMethod == Zeus_Hydro) {
     thermal_energy = BaryonField[TENum];
-  }
-  else if (DualEnergyFormalism) {
+  } else if (DualEnergyFormalism) {
     thermal_energy = BaryonField[GENum];
-  }
-  else {
+  } else {
     temp_thermal = TRUE;
     thermal_energy = new Real[size];
     for (i = 0; i < size; i++) {
-      thermal_energy[i] = BaryonField[TENum][i] - 
-        0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
-      if(GridRank > 1)
+      thermal_energy[i] = BaryonField[TENum][i] - 0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
+      if (GridRank > 1)
         thermal_energy[i] -= 0.5 * enzo::pow(BaryonField[Vel2Num][i], 2.0);
-      if(GridRank > 2)
+      if (GridRank > 2)
         thermal_energy[i] -= 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
 
-      if( UseMHD ) {
-        thermal_energy[i] -= 0.5 * (enzo::pow(BaryonField[iBx][i], 2.0) + 
-                                    enzo::pow(BaryonField[iBy][i], 2.0) + 
-                                    enzo::pow(BaryonField[iBz][i], 2.0)) / 
-          BaryonField[DensNum][i];
+      if (UseMHD) {
+        thermal_energy[i] -=
+            0.5 *
+            (enzo::pow(BaryonField[iBx][i], 2.0) + enzo::pow(BaryonField[iBy][i], 2.0) +
+             enzo::pow(BaryonField[iBz][i], 2.0)) /
+            BaryonField[DensNum][i];
       }
-    } // for (int i = 0; i < size; i++)
+    }  // for (int i = 0; i < size; i++)
   }
 
   //
@@ -214,11 +207,11 @@ Eint grid::GrackleWrapper()
   /* set up grackle fields object */
   grackle_field_data my_fields;
 
-  my_fields.grid_rank = (std::int32_t) GridRank;
+  my_fields.grid_rank = (std::int32_t)GridRank;
   my_fields.grid_dimension = g_grid_dimension;
-  my_fields.grid_start     = g_grid_start;
-  my_fields.grid_end       = g_grid_end;
-  my_fields.grid_dx        = this->CellWidth[0][0];
+  my_fields.grid_start = g_grid_start;
+  my_fields.grid_end = g_grid_end;
+  my_fields.grid_dx = this->CellWidth[0][0];
 
   GrackleFieldBuffer buf_dens, buf_te, buf_v1, buf_v2, buf_v3;
   GrackleFieldBuffer buf_HI, buf_HII, buf_HeI, buf_HeII, buf_HeIII, buf_e;
@@ -229,47 +222,46 @@ Eint grid::GrackleWrapper()
 #endif
 
   /* now add in the baryon fields */
-  my_fields.density         = buf_dens.prepare(density, size);
+  my_fields.density = buf_dens.prepare(density, size);
   my_fields.internal_energy = buf_te.prepare(thermal_energy, size);
-  my_fields.x_velocity      = buf_v1.prepare(velocity1, size);
-  my_fields.y_velocity      = buf_v2.prepare(velocity2, size);
-  my_fields.z_velocity      = buf_v3.prepare(velocity3, size);
-  my_fields.HI_density      = buf_HI.prepare(BaryonField[HINum], size);
-  my_fields.HII_density     = buf_HII.prepare(BaryonField[HIINum], size);
-  my_fields.HeI_density     = buf_HeI.prepare(BaryonField[HeINum], size);
-  my_fields.HeII_density    = buf_HeII.prepare(BaryonField[HeIINum], size);
-  my_fields.HeIII_density   = buf_HeIII.prepare(BaryonField[HeIIINum], size);
-  my_fields.e_density       = buf_e.prepare(BaryonField[DeNum], size);
+  my_fields.x_velocity = buf_v1.prepare(velocity1, size);
+  my_fields.y_velocity = buf_v2.prepare(velocity2, size);
+  my_fields.z_velocity = buf_v3.prepare(velocity3, size);
+  my_fields.HI_density = buf_HI.prepare(BaryonField[HINum], size);
+  my_fields.HII_density = buf_HII.prepare(BaryonField[HIINum], size);
+  my_fields.HeI_density = buf_HeI.prepare(BaryonField[HeINum], size);
+  my_fields.HeII_density = buf_HeII.prepare(BaryonField[HeIINum], size);
+  my_fields.HeIII_density = buf_HeIII.prepare(BaryonField[HeIIINum], size);
+  my_fields.e_density = buf_e.prepare(BaryonField[DeNum], size);
 
-  my_fields.HM_density      = buf_HM.prepare(BaryonField[HMNum], size);
-  my_fields.H2I_density     = buf_H2I.prepare(BaryonField[H2INum], size);
-  my_fields.H2II_density    = buf_H2II.prepare(BaryonField[H2IINum], size);
+  my_fields.HM_density = buf_HM.prepare(BaryonField[HMNum], size);
+  my_fields.H2I_density = buf_H2I.prepare(BaryonField[H2INum], size);
+  my_fields.H2II_density = buf_H2II.prepare(BaryonField[H2IINum], size);
 
-  my_fields.DI_density      = buf_DI.prepare(BaryonField[DINum], size);
-  my_fields.DII_density     = buf_DII.prepare(BaryonField[DIINum], size);
-  my_fields.HDI_density     = buf_HDI.prepare(BaryonField[HDINum], size);
+  my_fields.DI_density = buf_DI.prepare(BaryonField[DINum], size);
+  my_fields.DII_density = buf_DII.prepare(BaryonField[DIINum], size);
+  my_fields.HDI_density = buf_HDI.prepare(BaryonField[HDINum], size);
 
-  my_fields.metal_density   = buf_metal.prepare(MetalPointer, size);
+  my_fields.metal_density = buf_metal.prepare(MetalPointer, size);
 
   my_fields.volumetric_heating_rate = buf_vol_heat.prepare(volumetric_heating_rate, size);
-  my_fields.specific_heating_rate   = buf_spec_heat.prepare(specific_heating_rate, size);
+  my_fields.specific_heating_rate = buf_spec_heat.prepare(specific_heating_rate, size);
 
 #ifdef TRANSFER
   /* Find RT fields */
-  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum,
-        gammaNum, kphHMNum, kdissH2IINum;
+  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, gammaNum, kphHMNum, kdissH2IINum;
 
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum,
-                                  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   /* unit conversion from Enzo RT units to CGS */
   Real rtunits = erg_eV / TimeUnits;
 
-  if( RadiativeTransfer ){
-    my_fields.RT_HI_ionization_rate   = buf_rt_hi.prepare(BaryonField[kphHINum], size);
+  if (RadiativeTransfer) {
+    my_fields.RT_HI_ionization_rate = buf_rt_hi.prepare(BaryonField[kphHINum], size);
 
-    if (RadiativeTransferHydrogenOnly == FALSE){
-      my_fields.RT_HeI_ionization_rate  = buf_rt_hei.prepare(BaryonField[kphHeINum], size);
+    if (RadiativeTransferHydrogenOnly == FALSE) {
+      my_fields.RT_HeI_ionization_rate = buf_rt_hei.prepare(BaryonField[kphHeINum], size);
       my_fields.RT_HeII_ionization_rate = buf_rt_heii.prepare(BaryonField[kphHeIINum], size);
     }
 
@@ -277,17 +269,16 @@ Eint grid::GrackleWrapper()
       my_fields.RT_H2_dissociation_rate = buf_rt_h2.prepare(BaryonField[kdissH2INum], size);
 
     /* need to convert to CGS units */
-    for( i = 0; i < size; i++) BaryonField[gammaNum][i] *= rtunits;
+    for (i = 0; i < size; i++)
+      BaryonField[gammaNum][i] *= rtunits;
 
     my_fields.RT_heating_rate = buf_rt_heat.prepare(BaryonField[gammaNum], size);
-    
-
   }
-#endif // TRANSFER
+#endif  // TRANSFER
 
   /* Call the chemistry solver. */
 
-  if (solve_chemistry(&grackle_units, &my_fields, (double) dt_cool) == FAIL){
+  if (solve_chemistry(&grackle_units, &my_fields, (double)dt_cool) == FAIL) {
     enzo::print(stderr, "Error in Grackle solve_chemistry.\n");
     return FAIL;
   }
@@ -313,40 +304,39 @@ Eint grid::GrackleWrapper()
 
   if (HydroMethod != Zeus_Hydro) {
     for (i = 0; i < size; i++) {
-      BaryonField[TENum][i] = thermal_energy[i] +
-        0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
-      if(GridRank > 1)
+      BaryonField[TENum][i] = thermal_energy[i] + 0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
+      if (GridRank > 1)
         BaryonField[TENum][i] += 0.5 * enzo::pow(BaryonField[Vel2Num][i], 2.0);
-      if(GridRank > 2)
+      if (GridRank > 2)
         BaryonField[TENum][i] += 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
 
-      if( UseMHD ) {
-        BaryonField[TENum][i] += 0.5 * (enzo::pow(BaryonField[iBx][i], 2.0) + 
-                                        enzo::pow(BaryonField[iBy][i], 2.0) + 
-                                        enzo::pow(BaryonField[iBz][i], 2.0)) / 
-          BaryonField[DensNum][i];
+      if (UseMHD) {
+        BaryonField[TENum][i] +=
+            0.5 *
+            (enzo::pow(BaryonField[iBx][i], 2.0) + enzo::pow(BaryonField[iBy][i], 2.0) +
+             enzo::pow(BaryonField[iBz][i], 2.0)) /
+            BaryonField[DensNum][i];
       }
 
-    } // for (int i = 0; i < size; i++)
-  } // if (HydroMethod != Zeus_Hydro)
+    }  // for (int i = 0; i < size; i++)
+  }  // if (HydroMethod != Zeus_Hydro)
 
   if (temp_thermal == TRUE) {
-    delete [] thermal_energy;
+    delete[] thermal_energy;
   }
 
 #ifdef TRANSFER
-  if (RadiativeTransfer){
+  if (RadiativeTransfer) {
     /* convert the RT units back to Enzo */
-    for(i = 0; i < size; i ++) BaryonField[gammaNum][i] /= rtunits;
-
+    for (i = 0; i < size; i++)
+      BaryonField[gammaNum][i] /= rtunits;
   }
 #endif /* TRANSFER */
 
-
-  delete [] TotalMetals;
-  delete [] g_grid_dimension;
-  delete [] g_grid_start;
-  delete [] g_grid_end;
+  delete[] TotalMetals;
+  delete[] g_grid_dimension;
+  delete[] g_grid_start;
+  delete[] g_grid_end;
 
   LCAPERF_STOP("grid_GrackleWrapper");
 

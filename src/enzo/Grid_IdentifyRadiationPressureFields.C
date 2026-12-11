@@ -28,21 +28,19 @@
 
 Eint FindField(Eint f, Eint farray[], Eint n);
 
-Eint grid::IdentifyRadiationPressureFields(Eint &RPresNum1, Eint &RPresNum2,
-					  Eint &RPresNum3)
-{
-  
+Eint grid::IdentifyRadiationPressureFields(Eint &RPresNum1, Eint &RPresNum2, Eint &RPresNum3) {
   RPresNum1 = RPresNum2 = RPresNum3 = 0;
 
   if (RadiativeTransfer && RadiationPressure) {
-
-    RPresNum1 = FindField(RadPressure0, FieldType, NumberOfBaryonFields); 
-    RPresNum2 = FindField(RadPressure1, FieldType, NumberOfBaryonFields); 
-    RPresNum3 = FindField(RadPressure2, FieldType, NumberOfBaryonFields); 
+    RPresNum1 = FindField(RadPressure0, FieldType, NumberOfBaryonFields);
+    RPresNum2 = FindField(RadPressure1, FieldType, NumberOfBaryonFields);
+    RPresNum3 = FindField(RadPressure2, FieldType, NumberOfBaryonFields);
 
     if (RPresNum1 < 0 || RPresNum2 < 0 || RPresNum3 < 0) {
-      ENZO_VFAIL("Could not identify a RadiationPressureField! RadPressure0 = {}, RadPressure1 = {}, RadPressure2 = {}\n", RPresNum1, RPresNum2, RPresNum3)
-
+      ENZO_VFAIL(
+          "Could not identify a RadiationPressureField! RadPressure0 = {}, RadPressure1 = {}, "
+          "RadPressure2 = {}\n",
+          RPresNum1, RPresNum2, RPresNum3)
     }
   }
 

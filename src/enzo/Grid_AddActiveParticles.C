@@ -26,15 +26,13 @@
 
 #include "ActiveParticle.h"
 
-Eint grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticles, Eint start, Eint end)
-{
-
+Eint grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticles, Eint start,
+                              Eint end) {
   if (NewParticles.size() == 0)
     return SUCCESS;
 
   this->NumberOfActiveParticles += (end - start);
-  for (Eint i=start; i < end; i++)
-  {
+  for (Eint i = start; i < end; i++) {
     NewParticles[i]->SetGridID(this->ID);
     NewParticles[i]->AssignCurrentGrid(this);
     this->ActiveParticles.copy_and_insert(*NewParticles[i]);
@@ -60,14 +58,16 @@ Eint grid::AddActiveParticles(ActiveParticleList<ActiveParticleType> &NewParticl
     if (inside == FALSE) {
       enzo::print(stderr, "pos[0]: {:f}, pos[1]: {:f}, pos[2]: {:f}\n", pos[0], pos[1], pos[2]);
       enzo::print(stderr, "mass: {:f}\n", NewParticles[i]->ReturnMass());
-      enzo::print(stderr, "GridLeftEdge[0]: {:f}, GridLeftEdge[1]: {:f}, GridLeftEdge[2]: {:f}\n", GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
-      enzo::print(stderr, "GridRightEdge[0]: {:f}, GridRightEdge[1]: {:f}, GridRightEdge[2]: {:f}\n", GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);      
+      enzo::print(stderr, "GridLeftEdge[0]: {:f}, GridLeftEdge[1]: {:f}, GridLeftEdge[2]: {:f}\n",
+                  GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
+      enzo::print(stderr,
+                  "GridRightEdge[0]: {:f}, GridRightEdge[1]: {:f}, GridRightEdge[2]: {:f}\n",
+                  GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);
       ENZO_FAIL("ActiveParticle outside!\n");
     }
   }
   enzo::print(stdout, "AddActiveParticles: Total Mass added to grid = {:f}\n", TotalMass);
-#endif /* DEBUG */  
+#endif /* DEBUG */
 
   return SUCCESS;
-
 }

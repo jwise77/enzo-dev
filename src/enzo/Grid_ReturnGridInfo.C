@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -19,20 +19,17 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* Returns some grid info. */
- 
-Eint grid::ReturnGridInfo(Eint *Rank, Eint Dims[], FLOAT Left[], FLOAT Right[])
-{
- 
+
+Eint grid::ReturnGridInfo(Eint *Rank, Eint Dims[], FLOAT Left[], FLOAT Right[]) {
   *Rank = GridRank;
- 
+
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
     Dims[dim] = GridDimension[dim];
     Left[dim] = GridLeftEdge[dim];
     Right[dim] = GridRightEdge[dim];
   }
- 
+
   return SUCCESS;
 }
- 

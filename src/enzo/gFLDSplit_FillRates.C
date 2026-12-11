@@ -30,84 +30,87 @@
 #include "gFLDSplit.h"
 #include "phys_constants.h"
 
-Eint gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, 
-			 Real *phHeI, Real *phHeII, Real *photogamma, 
-			 Real *dissH2I)
-{
-
-//   if (debug)
-//     printf("Entering gFLDSplit::FillRates routine\n");
+Eint gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, Real *phHeI, Real *phHeII,
+                          Real *photogamma, Real *dissH2I) {
+  //   if (debug)
+  //     printf("Entering gFLDSplit::FillRates routine\n");
 
   // get local mesh description
   Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
-  u->size(&usz[0], &usz[1], &usz[2], &usz[3], 
-	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
-  if (usz[0] != LocDims[0]) 
+  u->size(&usz[0], &usz[1], &usz[2], &usz[3], &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
+  if (usz[0] != LocDims[0])
     ENZO_FAIL("FillRates error: x0 vector dims do not match");
-  if (usz[1] != LocDims[1]) 
+  if (usz[1] != LocDims[1])
     ENZO_FAIL("FillRates error: x1 vector dims do not match");
-  if (usz[2] != LocDims[2]) 
+  if (usz[2] != LocDims[2])
     ENZO_FAIL("FillRates error: x2 vector dims do not match");
-  if (usz[3] != (2+Nchem)) 
+  if (usz[3] != (2 + Nchem))
     ENZO_FAIL("FillRates error: nspecies dims do not match");
-  if ((usz[0]+ghXl+ghXr) != ArrDims[0]) 
+  if ((usz[0] + ghXl + ghXr) != ArrDims[0])
     ENZO_FAIL("FillRates error: x0 vector sizes do not match");
-  if ((usz[1]+ghYl+ghYr) != ArrDims[1]) 
+  if ((usz[1] + ghYl + ghYr) != ArrDims[1])
     ENZO_FAIL("FillRates error: x1 vector sizes do not match");
-  if ((usz[2]+ghZl+ghZr) != ArrDims[2]) 
+  if ((usz[2] + ghZl + ghZr) != ArrDims[2])
     ENZO_FAIL("FillRates error: x2 vector sizes do not match");
 
   // set some physical constants
-  Real dom = DenUnits*a*a*a/mh;
+  Real dom = DenUnits * a * a * a / mh;
   Real tbase1 = TimeUnits;
-  Real xbase1 = LenUnits/a/aUnits;
-  Real dbase1 = DenUnits*a*a*a*aUnits*aUnits*aUnits;
-  Real coolunit = aUnits*aUnits*aUnits*aUnits*aUnits * xbase1*xbase1
-    * mh*mh / tbase1/tbase1/tbase1 / dbase1;
-  Real rtunits = erg_eV/TimeUnits/coolunit/dom;
+  Real xbase1 = LenUnits / a / aUnits;
+  Real dbase1 = DenUnits * a * a * a * aUnits * aUnits * aUnits;
+  Real coolunit = aUnits * aUnits * aUnits * aUnits * aUnits * xbase1 * xbase1 * mh * mh / tbase1 /
+                  tbase1 / tbase1 / dbase1;
+  Real rtunits = erg_eV / TimeUnits / coolunit / dom;
 
   // float ErUn = ErUnits;  // original
-  Real ErUn = (ErUnits+ErUnits0)*0.5;   // arithmetic mean
+  Real ErUn = (ErUnits + ErUnits0) * 0.5;  // arithmetic mean
   // float ErUn = sqrt(ErUnits*ErUnits0);   // geometric mean
   // float ErUn = 2.0*ErUnits*ErUnits0/(ErUnits+ErUnits0);  // harmonic mean
-  
+
   // access radiation energy density array
   Real *Er = u->GetData(0);
 
   // compute the size of the fields
-  Eint i, dim, size=1;
-  for (dim=0; dim<rank; dim++)  size *= ArrDims[dim];
+  Eint i, dim, size = 1;
+  for (dim = 0; dim < rank; dim++)
+    size *= ArrDims[dim];
 
   // fill HI photo-ionization rate
-  Real pHIconst = clight*TimeUnits*intSigESigHInu/h_planck/intSigE;
-  for (i=0; i<size; i++)  phHI[i] = Er[i]*ErUn*pHIconst;
+  Real pHIconst = clight * TimeUnits * intSigESigHInu / h_planck / intSigE;
+  for (i = 0; i < size; i++)
+    phHI[i] = Er[i] * ErUn * pHIconst;
 
   // fill HeI and HeII photo-ionization rates
-  Real pHeIconst  = clight*TimeUnits*intSigESigHeInu/h_planck/intSigE;
-  Real pHeIIconst = clight*TimeUnits*intSigESigHeIInu/h_planck/intSigE;
+  Real pHeIconst = clight * TimeUnits * intSigESigHeInu / h_planck / intSigE;
+  Real pHeIIconst = clight * TimeUnits * intSigESigHeIInu / h_planck / intSigE;
   if (RadiativeTransferHydrogenOnly == FALSE) {
-    for (i=0; i<size; i++)  phHeI[i]  = Er[i]*ErUn*pHeIconst;
-    for (i=0; i<size; i++)  phHeII[i] = Er[i]*ErUn*pHeIIconst;
+    for (i = 0; i < size; i++)
+      phHeI[i] = Er[i] * ErUn * pHeIconst;
+    for (i = 0; i < size; i++)
+      phHeII[i] = Er[i] * ErUn * pHeIIconst;
   }
-   
+
   // fill photo-heating rate
-  Real phScale    = clight*TimeUnits/intSigE/VelUnits/VelUnits/mh/rtunits;
-  Real GHIconst   = phScale*(intSigESigHI   - 13.6*erg_eV/h_planck*intSigESigHInu);
-  Real GHeIconst  = phScale*(intSigESigHeI  - 24.6*erg_eV/h_planck*intSigESigHeInu);
-  Real GHeIIconst = phScale*(intSigESigHeII - 54.4*erg_eV/h_planck*intSigESigHeIInu);
+  Real phScale = clight * TimeUnits / intSigE / VelUnits / VelUnits / mh / rtunits;
+  Real GHIconst = phScale * (intSigESigHI - 13.6 * erg_eV / h_planck * intSigESigHInu);
+  Real GHeIconst = phScale * (intSigESigHeI - 24.6 * erg_eV / h_planck * intSigESigHeInu);
+  Real GHeIIconst = phScale * (intSigESigHeII - 54.4 * erg_eV / h_planck * intSigESigHeIInu);
   if (Nchem == 1)
-    for (i=0; i<size; i++)  photogamma[i] = Er[i]*ErUn*GHIconst;
+    for (i = 0; i < size; i++)
+      photogamma[i] = Er[i] * ErUn * GHIconst;
   if (Nchem == 3) {
     Real *HI = U0->GetData(2);
     Real *HeI = U0->GetData(3);
     Real *HeII = U0->GetData(4);
-    for (i=0; i<size; i++)  photogamma[i] = Er[i]*ErUn *
-	      (GHIconst*HI[i] + GHeIconst*HeI[i] + GHeIIconst*HeII[i])/HI[i];
+    for (i = 0; i < size; i++)
+      photogamma[i] =
+          Er[i] * ErUn * (GHIconst * HI[i] + GHeIconst * HeI[i] + GHeIIconst * HeII[i]) / HI[i];
   }
 
   // fill H2 dissociation rate (none for grey FLD problems)
-  if (MultiSpecies > 1) 
-    for (i=0; i<size; i++)  dissH2I[i] = 0.0;
+  if (MultiSpecies > 1)
+    for (i = 0; i < size; i++)
+      dissH2I[i] = 0.0;
 
   // return success
   return SUCCESS;

@@ -28,54 +28,49 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
 #define MAX_RADIUS 5
 
-Eint grid::InitializeSource(RadiationSourceEntry *RS)
-{
-
+Eint grid::InitializeSource(RadiationSourceEntry *RS) {
   /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
 
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				       Vel3Num, TENum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
   /* Find Multi-species fields. */
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
 
   if (MultiSpecies)
-    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
-                      HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
+    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
     }
 
   /* Get units. */
 
-  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
-    DensityUnits; 
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  Eint pos[3], rmin[3], radius = 1000000, dim, i, j, k;;
+  Eint pos[3], rmin[3], radius = 1000000, dim, i, j, k;
+  ;
 
   /* Determine the radius.  The sphere shouldn't go outside of the host grid */
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-
-    pos[dim] = (Eint) ((RS->Position[dim] - GridLeftEdge[dim]) / 
-		      CellWidth[dim][0]) + GridStartIndex[dim];
-    rmin[dim] = enzo::min(pos[dim]-GridStartIndex[dim], GridEndIndex[dim]-pos[dim]);
+    pos[dim] =
+        (Eint)((RS->Position[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]) + GridStartIndex[dim];
+    rmin[dim] = enzo::min(pos[dim] - GridStartIndex[dim], GridEndIndex[dim] - pos[dim]);
     radius = enzo::min(radius, rmin[dim]);
 
   } /* ENDFOR dim */
@@ -88,76 +83,74 @@ Eint grid::InitializeSource(RadiationSourceEntry *RS)
   Real *density, *HI, *HII, *f_e;
 
   //  if (RadiativeTransferCoupledRateSolver) {
-//  if (0) {
-//    density = NewBaryonField[DensNum];
-//    HI      = NewBaryonField[HINum];
-//    HII     = NewBaryonField[HIINum];
-//    f_e     = NewBaryonField[DeNum];
-//    te      = NewBaryonField[TENum];
-//    ge      = NewBaryonField[GENum];
-//  } else {
-    density = BaryonField[DensNum];
-    HI      = BaryonField[HINum];
-    HII     = BaryonField[HIINum];
-    f_e     = BaryonField[DeNum];
-    //  }
+  //  if (0) {
+  //    density = NewBaryonField[DensNum];
+  //    HI      = NewBaryonField[HINum];
+  //    HII     = NewBaryonField[HIINum];
+  //    f_e     = NewBaryonField[DeNum];
+  //    te      = NewBaryonField[TENum];
+  //    ge      = NewBaryonField[GENum];
+  //  } else {
+  density = BaryonField[DensNum];
+  HI = BaryonField[HINum];
+  HII = BaryonField[HIINum];
+  f_e = BaryonField[DeNum];
+  //  }
 
   Real HIRecombinationRate = 2.6e-13;
 
   Eint delk, delj, deli, index;
   FLOAT delr, delCell;
-  double Luminosity= (double) RS->Luminosity * (double) enzo::pow(LengthUnits,3) / 
-    (double) TimeUnits;
-  double ConvertToProperDensity = double(DensityUnits)/double(mh);
+  double Luminosity =
+      (double)RS->Luminosity * (double)enzo::pow(LengthUnits, 3) / (double)TimeUnits;
+  double ConvertToProperDensity = double(DensityUnits) / double(mh);
   Real fH, fHI, Old_fHII;
 
-  for (k = pos[2]-radius; k <= pos[2]+radius; k++) {
+  for (k = pos[2] - radius; k <= pos[2] + radius; k++) {
     delk = k - pos[2];
-    for (j = pos[1]-radius; j <= pos[1]+radius; j++) {
+    for (j = pos[1] - radius; j <= pos[1] + radius; j++) {
       delj = j - pos[1];
-      index = (GridDimension[1]*k + j) * GridDimension[0];
-      for (i = pos[0]-radius; i <= pos[0]+radius; i++) {
+      index = (GridDimension[1] * k + j) * GridDimension[0];
+      for (i = pos[0] - radius; i <= pos[0] + radius; i++) {
+        deli = i - pos[0];
+        delCell = sqrt(delk * delk + delj * delj + deli * deli);
+        delCell = enzo::max(delCell, 0.1);
+        delr = delCell * CellWidth[0][0] * LengthUnits;  // in cm
 
-	deli = i - pos[0];
-	delCell = sqrt(delk*delk + delj*delj + deli*deli);
-	delCell = enzo::max(delCell, 0.1);
-	delr = delCell * CellWidth[0][0] * LengthUnits;  // in cm
-	
-	if (delCell > radius) continue;
+        if (delCell > radius)
+          continue;
 
-	/* f_HI = (n/Flux) * (k_rec / sigma) :: Equation (5.10) in
+        /* f_HI = (n/Flux) * (k_rec / sigma) :: Equation (5.10) in
 	   "This Physics of the ISM" by Dyson & Williams */
 
-	fH = CoolData.HydrogenFractionByMass;
-	fHI = (ConvertToProperDensity * 
-	       (double) density[index+i] * fH / 
-	       (Luminosity / (4*pi*(double)enzo::pow(delr,2)))) *
-	  (HIRecombinationRate / sigmaHI);
+        fH = CoolData.HydrogenFractionByMass;
+        fHI = (ConvertToProperDensity * (double)density[index + i] * fH /
+               (Luminosity / (4 * pi * (double)enzo::pow(delr, 2)))) *
+              (HIRecombinationRate / sigmaHI);
 
-//	printf("rho = %" GSYM", SA = %" GSYM", ratio = %" GSYM"\n", 
-//	       ConvertToProperDensity * (double)BaryonField[DensNum][index+i]*fH,
-//	       (4*pi*(double)POW(delr,2)),
-//	       (HIRecombinationRate / sigmaHI));
-//	printf("fHI = %" GSYM", delr = %" GSYM", delC = %" GSYM", L = %" GSYM"\n", fHI, delr, delCell,
-//	       Luminosity);
-//	printf("delta(i,j,k) = %" ISYM" %" ISYM" %" ISYM"\n", deli, delj, delk);	
+        //	printf("rho = %" GSYM", SA = %" GSYM", ratio = %" GSYM"\n",
+        //	       ConvertToProperDensity * (double)BaryonField[DensNum][index+i]*fH,
+        //	       (4*pi*(double)POW(delr,2)),
+        //	       (HIRecombinationRate / sigmaHI));
+        //	printf("fHI = %" GSYM", delr = %" GSYM", delC = %" GSYM", L = %" GSYM"\n", fHI, delr, delCell,
+        //	       Luminosity);
+        //	printf("delta(i,j,k) = %" ISYM" %" ISYM" %" ISYM"\n", deli, delj, delk);
 
-	Old_fHII = HII[index+i];
+        Old_fHII = HII[index + i];
 
-	HI[index+i ] = fHI      * density[index+i];
-	HII[index+i] = (fH-fHI) * density[index+i];
-	f_e[index+i]+= HII[index+i] - Old_fHII;
+        HI[index + i] = fHI * density[index + i];
+        HII[index + i] = (fH - fHI) * density[index + i];
+        f_e[index + i] += HII[index + i] - Old_fHII;
 
-//	te[index+i] = 1e4 / TemperatureUnits;
-//
-//	if (DualEnergyFormalism)
+        //	te[index+i] = 1e4 / TemperatureUnits;
+        //
+        //	if (DualEnergyFormalism)
 
-//	  ge[index+i] = te[index+i];
+        //	  ge[index+i] = te[index+i];
 
       } /* ENDFOR i */
     } /* ENDFOR j */
   } /* ENDFOR k */
 
   return SUCCESS;
-
 }

@@ -25,14 +25,12 @@
 
 #include "ActiveParticle.h"
 
-void grid::GetActiveParticlePosition(FLOAT *ActiveParticlePosition[]) 
-{
+void grid::GetActiveParticlePosition(FLOAT *ActiveParticlePosition[]) {
   Eint i, dim;
 
   for (i = 0; i < NumberOfActiveParticles; i++) {
-    FLOAT* pos = ActiveParticles[i]->ReturnPosition();
+    FLOAT *pos = ActiveParticles[i]->ReturnPosition();
     for (dim = 0; dim < GridRank; dim++)
       ActiveParticlePosition[dim][i] = pos[dim];
   }
-
 }

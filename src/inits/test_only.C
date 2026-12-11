@@ -9,323 +9,296 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdlib.h>
 #include <stdio.h>
- 
+
 #include "macros_and_parameters.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
 #include "Parameters.h"
- 
+
 // function prototypes
- 
-extern "C" void FORTRAN_NAME(set_common)(FLOAT *lam0_in, FLOAT *omega0_in,
-					 FLOAT *zri_in, FLOAT *hub_in);
+
+extern "C" void FORTRAN_NAME(set_common)(FLOAT *lam0_in, FLOAT *omega0_in, FLOAT *zri_in,
+                                         FLOAT *hub_in);
 extern "C" FLOAT FORTRAN_NAME(calc_f)(FLOAT *aye);
 extern "C" FLOAT FORTRAN_NAME(calc_ayed)(FLOAT *aye);
- 
-Eint GenerateField(Eint Rank, Eint Dims[3], Eint MaxDims[3], Eint WaveNumberCutoff,
-		  FLOAT *Field, Eint FieldType, Eint NewCenter[3],
-		  Eint Refinement, Eint StartIndex[3], Eint Species);
+
+Eint GenerateField(Eint Rank, Eint Dims[3], Eint MaxDims[3], Eint WaveNumberCutoff, FLOAT *Field,
+                   Eint FieldType, Eint NewCenter[3], Eint Refinement, Eint StartIndex[3],
+                   Eint Species);
 Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Eint Npart,
-               Eint GridRank, Eint Starts[3], Eint Ends[3], Eint RootGridDims[3]);
+                Eint GridRank, Eint Starts[3], Eint Ends[3], Eint RootGridDims[3]);
 Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, Eint Npart,
-                  Eint GridRank, Eint Starts[3], Eint Ends[3], Eint RootGridDims[3]);
- 
+                   Eint GridRank, Eint Starts[3], Eint Ends[3], Eint RootGridDims[3]);
+
 void fcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
- 
-void RemoveSubGridParticles(FLOAT *From, FLOAT *To, Eint Dims[],
-			   Eint Start[], Eint End[]);
- 
- 
- 
-Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
-{
- 
+
+void RemoveSubGridParticles(FLOAT *From, FLOAT *To, Eint Dims[], Eint Start[], Eint End[]);
+
+Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
   FLOAT *ParticleField, *GridField, LeftEdge[3], RightEdge[3], ParticleOffset;
   Eint *ParticleTypeField;
- 
+
   FLOAT GrowthFunction, aye = 1.0, ayed, Temp;
   Eint i, j, k, dim, size, index, NumberOfParticles, MaxDimsThisLevel[3];
   std::int64_t big;
- 
+
   FILE *dumpfile;
- 
+
 #ifdef DUMP_OK
-  Eint         dump_ok = 1;
+  Eint dump_ok = 1;
 #else
-  Eint         dump_ok = 0;
+  Eint dump_ok = 0;
 #endif
- 
-  if (dump_ok) dumpfile = fopen("DumpGR","a");
- 
+
+  if (dump_ok)
+    dumpfile = fopen("DumpGR", "a");
+
   // Calculate some cosmological quantities for later use
- 
-  FORTRAN_NAME(set_common)(&OmegaLambdaNow, &OmegaMatterNow, &InitialRedshift,
-			   &HubbleConstantNow);
-  GrowthFunction = FORTRAN_NAME(calc_f)(&aye);  /* dlog(D)/dlog(a) */
-  ayed           = FORTRAN_NAME(calc_ayed)(&aye);
- 
-  if (debug) enzo::print("GrowthFunction: dlog(D+)/dlog(a) = {:g}\n", GrowthFunction);
- 
+
+  FORTRAN_NAME(set_common)(&OmegaLambdaNow, &OmegaMatterNow, &InitialRedshift, &HubbleConstantNow);
+  GrowthFunction = FORTRAN_NAME(calc_f)(&aye); /* dlog(D)/dlog(a) */
+  ayed = FORTRAN_NAME(calc_ayed)(&aye);
+
+  if (debug)
+    enzo::print("GrowthFunction: dlog(D+)/dlog(a) = {:g}\n", GrowthFunction);
+
   // Compute the position of the left corner of the particle grid
- 
+
   for (dim = 0; dim < Parameters->Rank; dim++) {
-    if (Parameters->NewCenter[0] != INT_UNDEFINED && Parameters->MaxDims[dim]
-	!= Parameters->ParticleDims[dim]*Parameters->ParticleRefinement)
-      LeftEdge[dim] =
-	FLOAT((Parameters->StartIndex[dim] + Parameters->MaxDims[dim]/2-1 -
-	       Parameters->NewCenter[dim] + Parameters->MaxDims[dim]      )
-	      % Parameters->MaxDims[dim]) /
-	FLOAT(Parameters->MaxDims[dim]);
+    if (Parameters->NewCenter[0] != INT_UNDEFINED &&
+        Parameters->MaxDims[dim] != Parameters->ParticleDims[dim] * Parameters->ParticleRefinement)
+      LeftEdge[dim] = FLOAT((Parameters->StartIndex[dim] + Parameters->MaxDims[dim] / 2 - 1 -
+                             Parameters->NewCenter[dim] + Parameters->MaxDims[dim]) %
+                            Parameters->MaxDims[dim]) /
+                      FLOAT(Parameters->MaxDims[dim]);
     else
-      LeftEdge[dim] = FLOAT(Parameters->StartIndex[dim]) /
-	              FLOAT(Parameters->MaxDims[dim]);
-    RightEdge[dim] = LeftEdge[dim] +
-      FLOAT(Parameters->ParticleDims[dim]*Parameters->ParticleRefinement)/
-      FLOAT(Parameters->MaxDims[dim]);
+      LeftEdge[dim] = FLOAT(Parameters->StartIndex[dim]) / FLOAT(Parameters->MaxDims[dim]);
+    RightEdge[dim] =
+        LeftEdge[dim] + FLOAT(Parameters->ParticleDims[dim] * Parameters->ParticleRefinement) /
+                            FLOAT(Parameters->MaxDims[dim]);
   }
- 
+
   if (debug) {
-    enzo::print("ParticleSubgridLeftEdge  = {:f} {:f} {:f}\n", LeftEdge[0], LeftEdge[1], LeftEdge[2]);
-    enzo::print("ParticleSubgridRightEdge = {:f} {:f} {:f}\n", RightEdge[0], RightEdge[1], RightEdge[2]);
+    enzo::print("ParticleSubgridLeftEdge  = {:f} {:f} {:f}\n", LeftEdge[0], LeftEdge[1],
+                LeftEdge[2]);
+    enzo::print("ParticleSubgridRightEdge = {:f} {:f} {:f}\n", RightEdge[0], RightEdge[1],
+                RightEdge[2]);
   }
- 
+
   /* ------------------------------------------------------------------- */
- 
+
   // Set particles
- 
+
   if (Parameters->InitializeParticles) {
- 
     // Compute required size and allocate field
- 
+
     size = 1, NumberOfParticles = 1;
- 
+
     for (dim = 0; dim < Parameters->Rank; dim++) {
       size *= (Parameters->ParticleDims[dim] + ((dim == 0) ? 2 : 0));
       NumberOfParticles *= Parameters->ParticleDims[dim];
     }
- 
+
 #ifdef RH_M
-    big = ((std::int64_t) (size)) * ((std::int64_t) (sizeof(FLOAT)));
+    big = ((std::int64_t)(size)) * ((std::int64_t)(sizeof(FLOAT)));
     enzo::print("Allocate {} bytes for ParticleField\n", big);
 #endif
- 
+
     if ((ParticleField = new FLOAT[size]) == NULL) {
       enzo::print(stderr, "GenerateRealization: malloc failure ({}).\n", size);
       exit(EXIT_FAILURE);
     }
- 
+
     // Find out where to remove particles if SubGridParameters is set
- 
+
     Eint SubStart[3], SubEnd[3], ParticlesRemoved = 1, Shift[3];
- 
+
     if (SubGridParameters) {
       for (dim = 0; dim < Parameters->Rank; dim++) {
-	if (Parameters->MaxDims[dim] != SubGridParameters->MaxDims[dim]) {
-	  enzo::print(stderr, "SubGridParameter MaxDims must match.\n");
-	  exit(EXIT_FAILURE);
-	}
-	if (SubGridParameters->StartIndex[dim] % Parameters->ParticleRefinement != 0) {
-	  enzo::print(stderr, "SubGrid StartIndex must be divisible by refinement.\n");
-	  exit(EXIT_FAILURE);
-	}
- 
-	// If this is the top grid, the corner is shifted if recentering
- 
-	if (Parameters->MaxDims[dim] ==
-	    Parameters->ParticleDims[dim]*Parameters->ParticleRefinement &&
-	    Parameters->NewCenter[dim] != INT_UNDEFINED)
-	  Shift[dim] = Parameters->NewCenter[dim] -
-	    (Parameters->MaxDims[dim]/2 - 1);
-	else
-	  Shift[dim] = 0;
- 
-	enzo::print("Shift[{}] = {}\n", dim, Shift[dim]);
- 
-	// Compute start and end indices subgrid region
- 
-	SubStart[dim] = ((SubGridParameters->StartIndex[dim]-
-			         Parameters->StartIndex[dim] - Shift[dim])
-			 % Parameters->MaxDims[dim])/ Parameters->ParticleRefinement;
- 
-	MaxDimsThisLevel[dim] = Parameters->MaxDims[dim]/ Parameters->ParticleRefinement;
- 
-	SubStart[dim] = (SubStart[dim] + MaxDimsThisLevel[dim]) %
-	                MaxDimsThisLevel[dim];
- 
-	SubEnd[dim] = ((SubGridParameters->StartIndex[dim] -
-		               Parameters->StartIndex[dim] +
-		        SubGridParameters->ParticleDims[dim]*
-		        SubGridParameters->ParticleRefinement - Shift[dim])
-		       % Parameters->MaxDims[dim])/ Parameters->ParticleRefinement - 1;
- 
-	SubEnd[dim] = (SubEnd[dim] + MaxDimsThisLevel[dim]) %
-	              MaxDimsThisLevel[dim];
- 
-	ParticlesRemoved *= SubEnd[dim] - SubStart[dim] + 1;
- 
-      } // end: loop over dims
- 
+        if (Parameters->MaxDims[dim] != SubGridParameters->MaxDims[dim]) {
+          enzo::print(stderr, "SubGridParameter MaxDims must match.\n");
+          exit(EXIT_FAILURE);
+        }
+        if (SubGridParameters->StartIndex[dim] % Parameters->ParticleRefinement != 0) {
+          enzo::print(stderr, "SubGrid StartIndex must be divisible by refinement.\n");
+          exit(EXIT_FAILURE);
+        }
+
+        // If this is the top grid, the corner is shifted if recentering
+
+        if (Parameters->MaxDims[dim] ==
+                Parameters->ParticleDims[dim] * Parameters->ParticleRefinement &&
+            Parameters->NewCenter[dim] != INT_UNDEFINED)
+          Shift[dim] = Parameters->NewCenter[dim] - (Parameters->MaxDims[dim] / 2 - 1);
+        else
+          Shift[dim] = 0;
+
+        enzo::print("Shift[{}] = {}\n", dim, Shift[dim]);
+
+        // Compute start and end indices subgrid region
+
+        SubStart[dim] =
+            ((SubGridParameters->StartIndex[dim] - Parameters->StartIndex[dim] - Shift[dim]) %
+             Parameters->MaxDims[dim]) /
+            Parameters->ParticleRefinement;
+
+        MaxDimsThisLevel[dim] = Parameters->MaxDims[dim] / Parameters->ParticleRefinement;
+
+        SubStart[dim] = (SubStart[dim] + MaxDimsThisLevel[dim]) % MaxDimsThisLevel[dim];
+
+        SubEnd[dim] =
+            ((SubGridParameters->StartIndex[dim] - Parameters->StartIndex[dim] +
+              SubGridParameters->ParticleDims[dim] * SubGridParameters->ParticleRefinement -
+              Shift[dim]) %
+             Parameters->MaxDims[dim]) /
+                Parameters->ParticleRefinement -
+            1;
+
+        SubEnd[dim] = (SubEnd[dim] + MaxDimsThisLevel[dim]) % MaxDimsThisLevel[dim];
+
+        ParticlesRemoved *= SubEnd[dim] - SubStart[dim] + 1;
+
+      }  // end: loop over dims
+
       NumberOfParticles -= ParticlesRemoved;
- 
+
       if (debug)
-	enzo::print("Removing Particle Region = {} {} {} -> {} {} {}\n", SubStart[0], SubStart[1], SubStart[2], SubEnd[0], SubEnd[1], SubEnd[2]);
+        enzo::print("Removing Particle Region = {} {} {} -> {} {} {}\n", SubStart[0], SubStart[1],
+                    SubStart[2], SubEnd[0], SubEnd[1], SubEnd[2]);
     }
- 
-    if (debug) enzo::print("NumberOfParticles = {}\n", NumberOfParticles);
- 
-      // Loop over dimensions
- 
+
+    if (debug)
+      enzo::print("NumberOfParticles = {}\n", NumberOfParticles);
+
+    // Loop over dimensions
+
     for (dim = 0; dim < Parameters->Rank; dim++) {
-      if (debug) enzo::print("GenerateRealization: particle dim {}.\n", dim);
- 
+      if (debug)
+        enzo::print("GenerateRealization: particle dim {}.\n", dim);
+
       /* 1) velocities
 	    -generate the displacement field (f delta_k -i vec(k)/k^2).
 	    -multiply by adot to get velocity */
-	
-      GenerateField(Parameters->Rank, Parameters->ParticleDims,
-		    Parameters->MaxDims, Parameters->WaveNumberCutoff,
-		    ParticleField, 1+dim, Parameters->NewCenter,
-		    Parameters->ParticleRefinement, Parameters->StartIndex, 1);
- 
+
+      GenerateField(Parameters->Rank, Parameters->ParticleDims, Parameters->MaxDims,
+                    Parameters->WaveNumberCutoff, ParticleField, 1 + dim, Parameters->NewCenter,
+                    Parameters->ParticleRefinement, Parameters->StartIndex, 1);
+
       Temp = ayed * GrowthFunction;
- 
+
       for (i = 0; i < size; i++)
-	ParticleField[i] *= Temp;
- 
+        ParticleField[i] *= Temp;
+
       /* Remove subgrid particles if necessary (using temp field),
          and write out field. */
- 
+
 #ifdef RH_M
-      if (SubGridParameters)
-      {
-        big = ((std::int64_t) (size) * (std::int64_t) (sizeof(FLOAT)));
+      if (SubGridParameters) {
+        big = ((std::int64_t)(size) * (std::int64_t)(sizeof(FLOAT)));
         enzo::print("Allocate {} bytes for TempField\n", big);
       }
 #endif
- 
+
       if (SubGridParameters) {
-	FLOAT *TempField = new FLOAT[size];
-	RemoveSubGridParticles(ParticleField, TempField,
-			       Parameters->ParticleDims, SubStart, SubEnd);
-	WriteField(1, &NumberOfParticles,
-		   TempField, Parameters->ParticleVelocityName, dim, 3,
-                   Parameters->Rank,
-                   Parameters->StartIndexInNewCenterTopGridSystem,
-                   Parameters->EndIndexInNewCenterTopGridSystem,
-                   Parameters->RootGridDims);
-	delete TempField;
-      }
-      else
-	WriteField(1, &NumberOfParticles,
-		   ParticleField, Parameters->ParticleVelocityName, dim, 3,
-                   Parameters->Rank,
-                   Parameters->StartIndexInNewCenterTopGridSystem,
-                   Parameters->EndIndexInNewCenterTopGridSystem,
-                   Parameters->RootGridDims);
- 
-	
+        FLOAT *TempField = new FLOAT[size];
+        RemoveSubGridParticles(ParticleField, TempField, Parameters->ParticleDims, SubStart,
+                               SubEnd);
+        WriteField(1, &NumberOfParticles, TempField, Parameters->ParticleVelocityName, dim, 3,
+                   Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
+                   Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
+        delete TempField;
+      } else
+        WriteField(1, &NumberOfParticles, ParticleField, Parameters->ParticleVelocityName, dim, 3,
+                   Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
+                   Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
+
       /* 2) Make the position field by converting velocity to displacement
 	    and adding the initial position. */
- 
-      Temp = 1.0/ayed;
- 
+
+      Temp = 1.0 / ayed;
+
       for (i = 0; i < size; i++)
-	ParticleField[i] *= Temp;
- 
-//      ParticleOffset = (Parameters->ParticleRefinement ==
-//			  Parameters->GridRefinement       ) ? 0.5 : 0.0;
- 
-        ParticleOffset = 0.5;
- 
+        ParticleField[i] *= Temp;
+
+      //      ParticleOffset = (Parameters->ParticleRefinement ==
+      //			  Parameters->GridRefinement       ) ? 0.5 : 0.0;
+
+      ParticleOffset = 0.5;
+
 #ifdef SHIFT_FOR_LARS
-        ParticleOffset = 1.0;
+      ParticleOffset = 1.0;
 #endif /* SHIFT_FOR_LARS */
- 
-      if (debug) enzo::print("ParticleOffset = {:g}\n", ParticleOffset);
- 
+
+      if (debug)
+        enzo::print("ParticleOffset = {:g}\n", ParticleOffset);
+
       for (k = 0; k < Parameters->ParticleDims[2]; k++)
-	for (j = 0; j < Parameters->ParticleDims[1]; j++) {
-	  index = (k*Parameters->ParticleDims[1] + j)*
-	          Parameters->ParticleDims[0];
-	  Temp = FLOAT(Parameters->ParticleRefinement) /
-	         FLOAT(Parameters->MaxDims[dim]);
-	  if (dim == 0)
-	    for (i = 0; i < Parameters->ParticleDims[0]; i++)
-	      ParticleField[index+i] += LeftEdge[dim] +
-		                 (FLOAT(i)+ParticleOffset)*Temp;
-	  if (dim == 1)
-	    for (i = 0; i < Parameters->ParticleDims[0]; i++)
-	      ParticleField[index+i] += LeftEdge[dim] +
-		                 (FLOAT(j)+ParticleOffset)*Temp;
-	  if (dim == 2)
-	    for (i = 0; i < Parameters->ParticleDims[0]; i++)
-	      ParticleField[index+i] += LeftEdge[dim] +
-		                 (FLOAT(k)+ParticleOffset)*Temp;
-	  for (i = 0; i < Parameters->ParticleDims[0]; i++) {
-	    if (ParticleField[index+i] <  0.0) ParticleField[index+i] += 1.0;
-	    if (ParticleField[index+i] >= 1.0) ParticleField[index+i] -= 1.0;
-	  }
-	}
- 
+        for (j = 0; j < Parameters->ParticleDims[1]; j++) {
+          index = (k * Parameters->ParticleDims[1] + j) * Parameters->ParticleDims[0];
+          Temp = FLOAT(Parameters->ParticleRefinement) / FLOAT(Parameters->MaxDims[dim]);
+          if (dim == 0)
+            for (i = 0; i < Parameters->ParticleDims[0]; i++)
+              ParticleField[index + i] += LeftEdge[dim] + (FLOAT(i) + ParticleOffset) * Temp;
+          if (dim == 1)
+            for (i = 0; i < Parameters->ParticleDims[0]; i++)
+              ParticleField[index + i] += LeftEdge[dim] + (FLOAT(j) + ParticleOffset) * Temp;
+          if (dim == 2)
+            for (i = 0; i < Parameters->ParticleDims[0]; i++)
+              ParticleField[index + i] += LeftEdge[dim] + (FLOAT(k) + ParticleOffset) * Temp;
+          for (i = 0; i < Parameters->ParticleDims[0]; i++) {
+            if (ParticleField[index + i] < 0.0)
+              ParticleField[index + i] += 1.0;
+            if (ParticleField[index + i] >= 1.0)
+              ParticleField[index + i] -= 1.0;
+          }
+        }
+
       /* Remove subgrid particles if necessary (using temp field),
          and write out field. */
- 
+
 #ifdef RH_M
-      if (SubGridParameters)
-      {
-        big = ((std::int64_t) (size) * (std::int64_t) (sizeof(FLOAT)));
+      if (SubGridParameters) {
+        big = ((std::int64_t)(size) * (std::int64_t)(sizeof(FLOAT)));
         enzo::print("Allocate {} bytes for TempField\n", big);
       }
 #endif
- 
+
       if (SubGridParameters) {
-	FLOAT *TempField = new FLOAT[size];
-	RemoveSubGridParticles(ParticleField, TempField,
-			       Parameters->ParticleDims, SubStart, SubEnd);
-	WriteField(1, &NumberOfParticles,
-		   TempField, Parameters->ParticlePositionName, dim, 3,
-                   Parameters->Rank,
-                   Parameters->StartIndexInNewCenterTopGridSystem,
-                   Parameters->EndIndexInNewCenterTopGridSystem,
-                   Parameters->RootGridDims);
-	delete TempField;
-      }
-      else
-	WriteField(1, &NumberOfParticles,
-		   ParticleField, Parameters->ParticlePositionName, dim, 3,
-                   Parameters->Rank,
-                   Parameters->StartIndexInNewCenterTopGridSystem,
-                   Parameters->EndIndexInNewCenterTopGridSystem,
-                   Parameters->RootGridDims);
- 
-    } // end: loop over dims
- 
+        FLOAT *TempField = new FLOAT[size];
+        RemoveSubGridParticles(ParticleField, TempField, Parameters->ParticleDims, SubStart,
+                               SubEnd);
+        WriteField(1, &NumberOfParticles, TempField, Parameters->ParticlePositionName, dim, 3,
+                   Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
+                   Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
+        delete TempField;
+      } else
+        WriteField(1, &NumberOfParticles, ParticleField, Parameters->ParticlePositionName, dim, 3,
+                   Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
+                   Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
+
+    }  // end: loop over dims
+
     // Generate and write out particle mass field
- 
+
     if (Parameters->ParticleMassName != NULL) {
-      FLOAT ParticleMass = (OmegaMatterNow-OmegaBaryonNow)/OmegaMatterNow;
+      FLOAT ParticleMass = (OmegaMatterNow - OmegaBaryonNow) / OmegaMatterNow;
       for (dim = 0; dim < Parameters->Rank; dim++)
-	ParticleMass *= Parameters->ParticleRefinement/
-	  Parameters->GridRefinement;
+        ParticleMass *= Parameters->ParticleRefinement / Parameters->GridRefinement;
       for (i = 0; i < NumberOfParticles; i++)
-	ParticleField[i] = ParticleMass;
-      WriteField(1, &NumberOfParticles,
-                 ParticleField,
-		 Parameters->ParticleMassName, 0, 1,
-                 Parameters->Rank,
-                 Parameters->StartIndexInNewCenterTopGridSystem,
-                 Parameters->EndIndexInNewCenterTopGridSystem,
-                 Parameters->RootGridDims);
+        ParticleField[i] = ParticleMass;
+      WriteField(1, &NumberOfParticles, ParticleField, Parameters->ParticleMassName, 0, 1,
+                 Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
+                 Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
     }
- 
+
     // Free field
- 
+
     delete ParticleField;
- 
-/*
+
+    /*
     // Generate and write out bogus particle type field
  
     if ((ParticleTypeField = new int[size]) == NULL) {
@@ -351,104 +324,92 @@ Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
     delete ParticleTypeField;
 */
- 
-  } // end: if (InitializeParticles)
- 
+
+  }  // end: if (InitializeParticles)
+
   /* ------------------------------------------------------------------- */
- 
+
   // Set grids
- 
+
   if (Parameters->InitializeGrids) {
- 
     // Compute required size and allocate field
- 
+
     size = 1;
- 
+
     for (dim = 0; dim < Parameters->Rank; dim++)
       size *= (Parameters->GridDims[dim] + ((dim == 0) ? 2 : 0));
- 
+
 #ifdef RH_M
-    big = ((std::int64_t) (size) * (std::int64_t) (sizeof(FLOAT)));
+    big = ((std::int64_t)(size) * (std::int64_t)(sizeof(FLOAT)));
     enzo::print("Allocate {} bytes for GridField\n", big);
 #endif
- 
+
     if ((GridField = new FLOAT[size]) == NULL) {
       enzo::print(stderr, "GenerateRealization: malloc failure ({}).\n", size);
       exit(EXIT_FAILURE);
     }
- 
+
     /* 1) density (add one and multiply by mean density). */
- 
-    if (debug) enzo::print("Generating grid densities.\n");
-    GenerateField(Parameters->Rank, Parameters->GridDims,
-		  Parameters->MaxDims, Parameters->WaveNumberCutoff,
-		  GridField, 0, Parameters->NewCenter,
-		  Parameters->GridRefinement, Parameters->StartIndex, 2);
- 
-    Temp = OmegaBaryonNow/OmegaMatterNow;
+
+    if (debug)
+      enzo::print("Generating grid densities.\n");
+    GenerateField(Parameters->Rank, Parameters->GridDims, Parameters->MaxDims,
+                  Parameters->WaveNumberCutoff, GridField, 0, Parameters->NewCenter,
+                  Parameters->GridRefinement, Parameters->StartIndex, 2);
+
+    Temp = OmegaBaryonNow / OmegaMatterNow;
     for (i = 0; i < size; i++)
       GridField[i] = enzo::max(GridField[i] + 1.0, 0.1) * Temp;
- 
-    WriteField(Parameters->Rank, Parameters->GridDims,
-	       GridField, Parameters->GridDensityName, 0, 1,
-               Parameters->Rank,
-               Parameters->StartIndexInNewCenterTopGridSystem,
-               Parameters->EndIndexInNewCenterTopGridSystem,
-               Parameters->RootGridDims);
- 
-    if (dump_ok) enzo::print(dumpfile, "Density, size={}\n", size);
-    if (dump_ok) fcol(GridField, size, 8, dumpfile);
- 
+
+    WriteField(Parameters->Rank, Parameters->GridDims, GridField, Parameters->GridDensityName, 0, 1,
+               Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
+               Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
+
+    if (dump_ok)
+      enzo::print(dumpfile, "Density, size={}\n", size);
+    if (dump_ok)
+      fcol(GridField, size, 8, dumpfile);
+
     /* 2) velocities. */
- 
+
     for (dim = 0; dim < Parameters->Rank; dim++) {
-      if (debug) enzo::print("GenerateRealization: grid velocity dim {}.\n", dim);
- 
+      if (debug)
+        enzo::print("GenerateRealization: grid velocity dim {}.\n", dim);
+
       /* 1) velocities
 	    -generate the displacement field (f delta_k -i vec(k)/k^2).
 	    -multiply adot to get velocity */
-	
-      GenerateField(Parameters->Rank, Parameters->GridDims,
-		    Parameters->MaxDims, Parameters->WaveNumberCutoff,
-		    GridField, 1+dim, Parameters->NewCenter,
-		    Parameters->GridRefinement, Parameters->StartIndex, 2);
- 
+
+      GenerateField(Parameters->Rank, Parameters->GridDims, Parameters->MaxDims,
+                    Parameters->WaveNumberCutoff, GridField, 1 + dim, Parameters->NewCenter,
+                    Parameters->GridRefinement, Parameters->StartIndex, 2);
+
       Temp = ayed * GrowthFunction;
- 
+
       for (i = 0; i < size; i++)
-	GridField[i] *= Temp;
- 
-      WriteField(Parameters->Rank, Parameters->GridDims,
-		 GridField, Parameters->GridVelocityName, dim,3,
-                 Parameters->Rank,
-                 Parameters->StartIndexInNewCenterTopGridSystem,
-                 Parameters->EndIndexInNewCenterTopGridSystem,
-                 Parameters->RootGridDims);
- 
-      if (dump_ok) fcol(GridField, size, 8, dumpfile);
- 
+        GridField[i] *= Temp;
+
+      WriteField(Parameters->Rank, Parameters->GridDims, GridField, Parameters->GridVelocityName,
+                 dim, 3, Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
+                 Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
+
+      if (dump_ok)
+        fcol(GridField, size, 8, dumpfile);
     }
- 
   }
- 
-  if (dump_ok) fclose(dumpfile);
- 
+
+  if (dump_ok)
+    fclose(dumpfile);
+
   return SUCCESS;
 }
- 
- 
-void RemoveSubGridParticles(FLOAT *From, FLOAT *To, Eint Dims[],
-			   Eint Start[], Eint End[])
-{
+
+void RemoveSubGridParticles(FLOAT *From, FLOAT *To, Eint Dims[], Eint Start[], Eint End[]) {
   Eint i, j, k, findex = 0, tindex = 0;
- 
+
   for (k = 0; k < Dims[2]; k++)
     for (j = 0; j < Dims[1]; j++)
       for (i = 0; i < Dims[0]; i++, findex++)
-	if (k < Start[2] || k > End[2] ||
-	    j < Start[1] || j > End[1] ||
-	    i < Start[0] || i > End[0])
-	  To[tindex++] = From[findex];
- 
+        if (k < Start[2] || k > End[2] || j < Start[1] || j > End[1] || i < Start[0] || i > End[0])
+          To[tindex++] = From[findex];
 }
-			

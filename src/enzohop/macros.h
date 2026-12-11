@@ -7,7 +7,6 @@
 #define SIZE_OF_INT sizeof(int)
 #define MAX_LINE_LENGTH 256
 
-
 /* return calls */
 #define SUCCESS 1
 #define FAILURE 0

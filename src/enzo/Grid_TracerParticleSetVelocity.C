@@ -15,7 +15,7 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -26,53 +26,46 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 /* function prototypes */
- 
+
 Eint FindField(Eint f, Eint farray[], Eint n);
-Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
-			Real *InterpolatedValue[], Eint *ParticleType,
-			Eint NumberOfParticles,
-			FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
-			Eint Dimension[MAX_DIMENSION], Eint Rank,
-			Real *Fields[],
-			Eint NumberOfFieldsToInterpolate, Eint FillMode);
- 
-Eint grid::TracerParticleSetVelocity()
-{
-  if (NumberOfParticles == 0 || NumberOfBaryonFields == 0 ||
-      MyProcessorNumber != ProcessorNumber)
+Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedValue[],
+                             Eint *ParticleType, Eint NumberOfParticles,
+                             FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
+                             Eint Dimension[MAX_DIMENSION], Eint Rank, Real *Fields[],
+                             Eint NumberOfFieldsToInterpolate, Eint FillMode);
+
+Eint grid::TracerParticleSetVelocity() {
+  if (NumberOfParticles == 0 || NumberOfBaryonFields == 0 || MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
- 
+
   /* Set the left edge of the field and the cellsize. */
- 
+
   Eint dim;
   FLOAT LeftEdge[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++)
     LeftEdge[dim] = CellLeftEdge[dim][0];
-  Real CellSize = CellWidth[0][0]; // assumes all dimensions are the same
- 
+  Real CellSize = CellWidth[0][0];  // assumes all dimensions are the same
+
   /* Set the fields to interpolate (Baryon Velocity) */
- 
+
   Eint Vel1Num;
   Real *VelocityFields[MAX_DIMENSION];
   if ((Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields)) < 0) {
     ENZO_FAIL("Could not find baryon velocity.\n");
   }
   for (dim = 0; dim < GridRank; dim++)
-    VelocityFields[dim] = BaryonField[Vel1Num+dim];
- 
+    VelocityFields[dim] = BaryonField[Vel1Num + dim];
+
   /* Interpolate the velocities from the grid for the tracer particles. */
- 
-  InterpolateTracerValues(ParticlePosition, ParticleVelocity, ParticleType,
-			  NumberOfParticles, LeftEdge, CellSize,
-			  GridDimension, GridRank,
-			  VelocityFields, GridRank, 0);
- 
+
+  InterpolateTracerValues(ParticlePosition, ParticleVelocity, ParticleType, NumberOfParticles,
+                          LeftEdge, CellSize, GridDimension, GridRank, VelocityFields, GridRank, 0);
+
   return SUCCESS;
 }
- 
- 
+
 /* This routine actually carries out the interpolation of tracer particles
    and is used both for the interpolation of the velocity fields and
    also for the density and temperature fields (as required in
@@ -93,193 +86,175 @@ Eint grid::TracerParticleSetVelocity()
       NumberOfFieldsToInterpolate - size of Field array
       FillMode - This integer flag (0 or 1) indicates how InterpolateValue
                  array is filled (see above). */
- 
-Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION],
-			Real *InterpolatedValue[], Eint *ParticleType,
-			Eint NumberOfParticles,
-			FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
-			Eint Dimension[MAX_DIMENSION], Eint Rank,
-			Real *Field[],
-			Eint NumberOfFieldsToInterpolate, Eint FillMode)
-{
- 
+
+Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedValue[],
+                             Eint *ParticleType, Eint NumberOfParticles,
+                             FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
+                             Eint Dimension[MAX_DIMENSION], Eint Rank, Real *Field[],
+                             Eint NumberOfFieldsToInterpolate, Eint FillMode) {
   /* Local declarations */
- 
+
   Eint i1, j1, k1, field, n, fillindex = 0;
   Real xpos, ypos, zpos, dx, dy, dz, fact, value;
   FLOAT edge1, edge2, edge3;
-  const Real half = 0.50001; // a bit more than 0.5 to ensure correct rounding
- 
+  const Real half = 0.50001;  // a bit more than 0.5 to ensure correct rounding
+
   /* Precompute factors */
- 
-  fact = 1.0/CellSize;
+
+  fact = 1.0 / CellSize;
   edge1 = Real(Dimension[0]) - half;
   if (Rank > 1)
     edge2 = Real(Dimension[1]) - half;
   if (Rank > 2)
     edge3 = Real(Dimension[2]) - half;
- 
-  /* ----------------------------------------------------------- */
- 
-  /* 1D Interpolation */
- 
-  if (Rank == 1) {
- 
-    for (n = 0; n < NumberOfParticles; n++) {
- 
-      /* Only do tracer particles */
- 
-      if (ParticleType[n] == PARTICLE_TYPE_TRACER) {
- 
-	/* Compute the position of the central cell */
- 
-	xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
- 
-	/* Convert this into an integer index */
-	
-	i1  = Eint(xpos - 0.5);
- 
-	/* Compute the weights */
- 
-	dx = Real(i1) + 1.5 - xpos;
- 
-	/* If in fill mode 1, then fill in tracer particle position. */
- 
-	if (FillMode == 1) {
-	  InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
-	}
- 
-	/* Interpolate from field into InterpolatedValue */
- 
-	for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
-	  value = Field[field][i1  ]*dx +
-	          Field[field][i1+1]*(1.0-dx);
-	  if (FillMode == 0)
-	    InterpolatedValue[field][n] = value;
-	  else
-	    InterpolatedValue[0][fillindex++] = value;
-	}
- 
-      } // end: if particle is tracer type
-    } // end: loop over particles
-  } // end: if Rank == 1
- 
-  /* ----------------------------------------------------------- */
- 
-  /* 2D Interpolation */
- 
-  if (Rank == 2) {
- 
-    for (n = 0; n < NumberOfParticles; n++) {
- 
-      if (ParticleType[n] == PARTICLE_TYPE_TRACER) {
- 
-	/* Compute the position of the central cell */
- 
-	xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
-	ypos = enzo::min(enzo::max((Position[1][n] - LeftEdge[1])*fact, half), edge2);
- 
-	/* Convert this into an integer index */
-	
-	i1  = Eint(xpos - 0.5);
-	j1  = Eint(ypos - 0.5);
- 
-	/* Compute the weights */
- 
-	dx = Real(i1) + 1.5 - xpos;
-	dy = Real(j1) + 1.5 - ypos;
- 
-	/* If in fill mode 1, then fill in tracer particle position. */
- 
-	if (FillMode == 1) {
-	  InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
-	  InterpolatedValue[0][fillindex++] = Real(Position[1][n]);
-	}
- 
-	/* Interpolate from field into InterpolatedValue */
- 
-	Eint index1 =  j1   *Dimension[0] + i1,
-	    index2 = (j1+1)*Dimension[0] + i1;
- 
-	for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
-	  value =
-	    Field[field][index1  ]*     dx *     dy  +
-	    Field[field][index1+1]*(1.0-dx)*     dy  +
-	    Field[field][index2  ]*     dx *(1.0-dy) +
-	    Field[field][index2+1]*(1.0-dx)*(1.0-dy);
-	  if (FillMode == 0)
-	    InterpolatedValue[field][n] = value;
-	  else
-	    InterpolatedValue[0][fillindex++] = value;
-	}
- 
-      } // end: if particle is tracer type
-    } // end: loop over particles
-  } // end: if Rank == 2
- 
-  /* ----------------------------------------------------------- */
- 
-  /* 3D Interpolation */
- 
-  if (Rank == 3) {
- 
-    for (n = 0; n < NumberOfParticles; n++) {
- 
-      if (ParticleType[n] == PARTICLE_TYPE_TRACER) {
- 
-	/* Compute the position of the central cell */
- 
-	xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0])*fact, half), edge1);
-	ypos = enzo::min(enzo::max((Position[1][n] - LeftEdge[1])*fact, half), edge2);
-	zpos = enzo::min(enzo::max((Position[2][n] - LeftEdge[2])*fact, half), edge3);
- 
-	/* Convert this into an integer index */
-	
-	i1  = Eint(xpos - 0.5);
-	j1  = Eint(ypos - 0.5);
-	k1  = Eint(zpos - 0.5);
- 
-	/* Compute the weights */
- 
-	dx = Real(i1) + 1.5 - xpos;
-	dy = Real(j1) + 1.5 - ypos;
-	dz = Real(k1) + 1.5 - zpos;
- 
-	/* If in fill mode 1, then fill in tracer particle position. */
- 
-	if (FillMode == 1) {
-	  InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
-	  InterpolatedValue[0][fillindex++] = Real(Position[1][n]);
-	  InterpolatedValue[0][fillindex++] = Real(Position[2][n]);
-	}
- 
-	/* Interpolate from field into InterpolatedValue */
- 
-	Eint index1 = ( k1   *Dimension[1] + j1  )*Dimension[0] + i1,
-	    index2 = ( k1   *Dimension[1] + j1+1)*Dimension[0] + i1,
-	    index3 = ((k1+1)*Dimension[1] + j1  )*Dimension[0] + i1,
-    	    index4 = ((k1+1)*Dimension[1] + j1+1)*Dimension[0] + i1;
- 
-	for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
-	  value =
-	    Field[field][index1  ]*     dx *     dy *     dz  +
-	    Field[field][index1+1]*(1.0-dx)*     dy *     dz  +
-	    Field[field][index2  ]*     dx *(1.0-dy)*     dz  +
-	    Field[field][index2+1]*(1.0-dx)*(1.0-dy)*     dz  +
-	    Field[field][index3  ]*     dx *     dy *(1.0-dz) +
-	    Field[field][index3+1]*(1.0-dx)*     dy *(1.0-dz) +
-	    Field[field][index4  ]*     dx *(1.0-dy)*(1.0-dz) +
-	    Field[field][index4+1]*(1.0-dx)*(1.0-dy)*(1.0-dz);
-	  if (FillMode == 0)
 
-	    InterpolatedValue[field][n] = value;
-	  else
-	    InterpolatedValue[0][fillindex++] = value;
-	}
- 
-      } // end: if particle is tracer type
-    } // end: loop over particles
-  } // end: if Rank == 3
- 
+  /* ----------------------------------------------------------- */
+
+  /* 1D Interpolation */
+
+  if (Rank == 1) {
+    for (n = 0; n < NumberOfParticles; n++) {
+      /* Only do tracer particles */
+
+      if (ParticleType[n] == PARTICLE_TYPE_TRACER) {
+        /* Compute the position of the central cell */
+
+        xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0]) * fact, half), edge1);
+
+        /* Convert this into an integer index */
+
+        i1 = Eint(xpos - 0.5);
+
+        /* Compute the weights */
+
+        dx = Real(i1) + 1.5 - xpos;
+
+        /* If in fill mode 1, then fill in tracer particle position. */
+
+        if (FillMode == 1) {
+          InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
+        }
+
+        /* Interpolate from field into InterpolatedValue */
+
+        for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
+          value = Field[field][i1] * dx + Field[field][i1 + 1] * (1.0 - dx);
+          if (FillMode == 0)
+            InterpolatedValue[field][n] = value;
+          else
+            InterpolatedValue[0][fillindex++] = value;
+        }
+
+      }  // end: if particle is tracer type
+    }  // end: loop over particles
+  }  // end: if Rank == 1
+
+  /* ----------------------------------------------------------- */
+
+  /* 2D Interpolation */
+
+  if (Rank == 2) {
+    for (n = 0; n < NumberOfParticles; n++) {
+      if (ParticleType[n] == PARTICLE_TYPE_TRACER) {
+        /* Compute the position of the central cell */
+
+        xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0]) * fact, half), edge1);
+        ypos = enzo::min(enzo::max((Position[1][n] - LeftEdge[1]) * fact, half), edge2);
+
+        /* Convert this into an integer index */
+
+        i1 = Eint(xpos - 0.5);
+        j1 = Eint(ypos - 0.5);
+
+        /* Compute the weights */
+
+        dx = Real(i1) + 1.5 - xpos;
+        dy = Real(j1) + 1.5 - ypos;
+
+        /* If in fill mode 1, then fill in tracer particle position. */
+
+        if (FillMode == 1) {
+          InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
+          InterpolatedValue[0][fillindex++] = Real(Position[1][n]);
+        }
+
+        /* Interpolate from field into InterpolatedValue */
+
+        Eint index1 = j1 * Dimension[0] + i1, index2 = (j1 + 1) * Dimension[0] + i1;
+
+        for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
+          value = Field[field][index1] * dx * dy + Field[field][index1 + 1] * (1.0 - dx) * dy +
+                  Field[field][index2] * dx * (1.0 - dy) +
+                  Field[field][index2 + 1] * (1.0 - dx) * (1.0 - dy);
+          if (FillMode == 0)
+            InterpolatedValue[field][n] = value;
+          else
+            InterpolatedValue[0][fillindex++] = value;
+        }
+
+      }  // end: if particle is tracer type
+    }  // end: loop over particles
+  }  // end: if Rank == 2
+
+  /* ----------------------------------------------------------- */
+
+  /* 3D Interpolation */
+
+  if (Rank == 3) {
+    for (n = 0; n < NumberOfParticles; n++) {
+      if (ParticleType[n] == PARTICLE_TYPE_TRACER) {
+        /* Compute the position of the central cell */
+
+        xpos = enzo::min(enzo::max((Position[0][n] - LeftEdge[0]) * fact, half), edge1);
+        ypos = enzo::min(enzo::max((Position[1][n] - LeftEdge[1]) * fact, half), edge2);
+        zpos = enzo::min(enzo::max((Position[2][n] - LeftEdge[2]) * fact, half), edge3);
+
+        /* Convert this into an integer index */
+
+        i1 = Eint(xpos - 0.5);
+        j1 = Eint(ypos - 0.5);
+        k1 = Eint(zpos - 0.5);
+
+        /* Compute the weights */
+
+        dx = Real(i1) + 1.5 - xpos;
+        dy = Real(j1) + 1.5 - ypos;
+        dz = Real(k1) + 1.5 - zpos;
+
+        /* If in fill mode 1, then fill in tracer particle position. */
+
+        if (FillMode == 1) {
+          InterpolatedValue[0][fillindex++] = Real(Position[0][n]);
+          InterpolatedValue[0][fillindex++] = Real(Position[1][n]);
+          InterpolatedValue[0][fillindex++] = Real(Position[2][n]);
+        }
+
+        /* Interpolate from field into InterpolatedValue */
+
+        Eint index1 = (k1 * Dimension[1] + j1) * Dimension[0] + i1,
+             index2 = (k1 * Dimension[1] + j1 + 1) * Dimension[0] + i1,
+             index3 = ((k1 + 1) * Dimension[1] + j1) * Dimension[0] + i1,
+             index4 = ((k1 + 1) * Dimension[1] + j1 + 1) * Dimension[0] + i1;
+
+        for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
+          value = Field[field][index1] * dx * dy * dz +
+                  Field[field][index1 + 1] * (1.0 - dx) * dy * dz +
+                  Field[field][index2] * dx * (1.0 - dy) * dz +
+                  Field[field][index2 + 1] * (1.0 - dx) * (1.0 - dy) * dz +
+                  Field[field][index3] * dx * dy * (1.0 - dz) +
+                  Field[field][index3 + 1] * (1.0 - dx) * dy * (1.0 - dz) +
+                  Field[field][index4] * dx * (1.0 - dy) * (1.0 - dz) +
+                  Field[field][index4 + 1] * (1.0 - dx) * (1.0 - dy) * (1.0 - dz);
+          if (FillMode == 0)
+
+            InterpolatedValue[field][n] = value;
+          else
+            InterpolatedValue[0][fillindex++] = value;
+        }
+
+      }  // end: if particle is tracer type
+    }  // end: loop over particles
+  }  // end: if Rank == 3
+
   return SUCCESS;
 }

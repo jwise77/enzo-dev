@@ -4,19 +4,18 @@
 /
 ************************************************************************/
 
-#define MAX_PROFILES 200   //############# I found it finally!!!
+#define MAX_PROFILES 200  //############# I found it finally!!!
 
 struct AnalyzeClusterParameters {
-
   /* Radial profile parameters (in Mpc). */
 
-  FLOAT rinner; 
+  FLOAT rinner;
   FLOAT router;
   Eint npoints;
 
   /* Virial overdensity parameter (times critical density). */
 
-  Real virial_dens; 
+  Real virial_dens;
 
   /* Fraction of rvir within which the mean velocity should be computed. */
 
@@ -25,7 +24,7 @@ struct AnalyzeClusterParameters {
   /* The maximum temperature of "cold gas" in K.  If the second parameter
      is > 0, then the first is set to Tvir * fraction. */
 
-  Real ColdTemperatureCutoff; 
+  Real ColdTemperatureCutoff;
   Real ColdTemperatureCutoffVirialFraction;
 
   /* Normalization of the M-T-z relation (f_T in Bryan & Norman 1998). */
@@ -43,12 +42,12 @@ struct AnalyzeClusterParameters {
 
   /* Boolean: if set to TRUE (1), then computes disk information. */
 
-  Eint   ComputeDiskInformation; 
+  Eint ComputeDiskInformation;
 
   /* Disk image size in pixels, and size of disk image in terms of the virial
      radius. */
 
-  Eint   DiskImageSize; 
+  Eint DiskImageSize;
   Real DiskRadius;
 
   /* Lower and Upper energy cutoff in luminosity look-up table computation,
@@ -57,7 +56,7 @@ struct AnalyzeClusterParameters {
 
   Real XrayLowerCutoffkeV;
   Real XrayUpperCutoffkeV;
-  char  *XrayTableFileName;
+  char *XrayTableFileName;
 
   /* Flag indicating if the special clumping factor computation should be
      called. */
@@ -74,8 +73,7 @@ struct AnalyzeClusterParameters {
   Eint LinearProfileRadiusForVertical;
 
   /* For printing out global profile values (averaged gas surface densities 
-     on the disk, averaged SFR surface densities on the disk, etc.) */ 
-  
-  Eint PrintGlobalProfileValues;
+     on the disk, averaged SFR surface densities on the disk, etc.) */
 
+  Eint PrintGlobalProfileValues;
 };

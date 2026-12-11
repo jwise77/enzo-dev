@@ -8,16 +8,15 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
- 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -31,29 +30,23 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 void my_exit(Eint status);
- 
+
 // function prototypes
- 
+
 int SysMkdir(const char *startdir, const char *directory);
- 
-Eint WriteDataCubes(HierarchyEntry *TopGrid, Eint TDdims[], char *gridbasename, Eint &GridID, FLOAT WriteTime);
- 
-Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
-			      HierarchyEntry **NewHierarchyPointer,
-			      FLOAT WriteTime, Eint RestartDump = FALSE);
+
+Eint WriteDataCubes(HierarchyEntry *TopGrid, Eint TDdims[], char *gridbasename, Eint &GridID,
+                    FLOAT WriteTime);
+
+Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
+                               FLOAT WriteTime, Eint RestartDump = FALSE);
 void DeleteGridHierarchy(HierarchyEntry *GridEntry);
- 
- 
- 
- 
-Eint WriteAllDataCubes(char *basename, Eint filenumber,
-		 HierarchyEntry *TopGrid, TopGridData &MetaData,
-		 ExternalBoundary *Exterior, FLOAT WriteTime = -1)
-{
- 
+
+Eint WriteAllDataCubes(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior, FLOAT WriteTime = -1) {
   char cycle_id[9];
   char name[MAX_LINE_LENGTH];
- 
+
   Eint GridJD = 1;
 
   /* If this is an interpolated time step, then temporary replace  the time
@@ -64,58 +57,58 @@ Eint WriteAllDataCubes(char *basename, Eint filenumber,
 
   //  cycle number
   enzo::format_to_buf(cycle_id, "{:08d}", MetaData.CycleNumber);
- 
+
   strcpy(name, "TS");
   strcat(name, cycle_id);
   //  fprintf(stderr, "Dump cycle: %" ISYM"  %s\n", MetaData.CycleNumber, name);
- 
+
   //  Start I/O timing
- 
+
 #ifdef USE_MPI
 //  io_start = MPI_Wtime();
 #endif /* USE_MPI */
- 
+
   /* Combine the top level grids into a single grid for output
      (TempTopGrid is the top of an entirely new hierarchy). */
- 
+
   HierarchyEntry *TempTopGrid;
   CommunicationCombineGrids(TopGrid, &TempTopGrid, WriteTime);
- 
+
   Eint TGdims[3];
- 
+
   TGdims[0] = MetaData.TopGridDims[0];
   TGdims[1] = MetaData.TopGridDims[1];
   TGdims[2] = MetaData.TopGridDims[2];
- 
+
   if (CubeDumpEnabled == 1) {
     if (WriteDataCubes(TempTopGrid, TGdims, name, GridJD, WriteTime) == FAIL) {
       ENZO_FAIL("Error in WriteDataCubes\n");
     }
   }
- 
+
   // Clean up combined top level grid, and first two levels of hierarchy
- 
+
   if (TempTopGrid != TopGrid) {
     if (TempTopGrid->NextGridNextLevel != NULL)
       DeleteGridHierarchy(TempTopGrid->NextGridNextLevel);
     delete TempTopGrid->GridData;
     delete TempTopGrid;
   }
- 
+
   // Replace the time in metadata with the saved value (above)
- 
+
   MetaData.Time = SavedTime;
   CommunicationBarrier();
- 
-//  Stop I/O timing
- 
+
+  //  Stop I/O timing
+
 #ifdef USE_MPI
 //  io_stop = MPI_Wtime();
 #endif /* USE_MPI */
- 
+
   return SUCCESS;
 }
- 
+
 /*
 void DeleteGridHierarchy(HierarchyEntry *GridEntry)
 {

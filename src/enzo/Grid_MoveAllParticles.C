@@ -14,9 +14,9 @@
 /    NOTE: We assume all the from grids are at the same level!
 /
 ************************************************************************/
- 
+
 //
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -29,13 +29,11 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-Eint grid::MoveAllParticles(Eint NumberOfGrids, grid* FromGrid[])
-{
-
+Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfGrids < 1) {
     ENZO_VFAIL("NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
- 
+
   /* Determine total number of local particles. */
 
   Eint NumberOfSubgridParticles = 0;
@@ -44,29 +42,30 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid* FromGrid[])
   Eint TotalNumberOfActiveParticles = NumberOfActiveParticles;
   Eint i, j, grid, dim, *Type = NULL;
   PINT *Number = NULL;
- 
+
   for (grid = 0; grid < NumberOfGrids; grid++)
     if (MyProcessorNumber == FromGrid[grid]->ProcessorNumber) {
       NumberOfSubgridParticles += FromGrid[grid]->NumberOfParticles;
       NumberOfSubgridActiveParticles += FromGrid[grid]->NumberOfActiveParticles;
     }
-  if (NumberOfSubgridParticles + NumberOfSubgridActiveParticles == 0) 
+  if (NumberOfSubgridParticles + NumberOfSubgridActiveParticles == 0)
     return SUCCESS;
-  
+
   TotalNumberOfParticles += NumberOfSubgridParticles;
   TotalNumberOfActiveParticles += NumberOfSubgridActiveParticles;
- 
+
   /* Debugging info. */
 
   if (debug1)
-    enzo::print("MoveAllParticles: {},{} (before: ThisGrid = {},{}).\n", TotalNumberOfParticles, TotalNumberOfActiveParticles, NumberOfParticles, NumberOfActiveParticles);
- 
+    enzo::print("MoveAllParticles: {},{} (before: ThisGrid = {},{}).\n", TotalNumberOfParticles,
+                TotalNumberOfActiveParticles, NumberOfParticles, NumberOfActiveParticles);
+
   /* Allocate space for the particles. */
- 
+
   FLOAT *Position[MAX_DIMENSION] = {NULL};
   Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
-        *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
- 
+       *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
+
   Mass = new Real[TotalNumberOfParticles];
   Number = new PINT[TotalNumberOfParticles];
   Type = new Eint[TotalNumberOfParticles];
@@ -76,27 +75,27 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid* FromGrid[])
   }
   for (Eint i = 0; i < NumberOfParticleAttributes; i++)
     Attribute[i] = new Real[TotalNumberOfParticles];
-  
-  if (GridRank > 0 && Velocity[GridRank-1] == NULL) {
+
+  if (GridRank > 0 && Velocity[GridRank - 1] == NULL) {
     ENZO_FAIL("malloc error (out of memory?)\n");
   }
- 
+
   /* Compute the decrease in mass for particles moving to this grid
      (We assume here all grids are from the same level). */
- 
+
   Real RefinementFactors[MAX_DIMENSION];
   this->ComputeRefinementFactorsFloat(FromGrid[0], RefinementFactors);
   Real MassDecrease = 1.0;
   for (dim = 0; dim < GridRank; dim++)
     MassDecrease *= RefinementFactors[dim];
-  MassDecrease = 1.0/MassDecrease;
- 
+  MassDecrease = 1.0 / MassDecrease;
+
   /* Copy this grid's particles to the new space. */
- 
+
   for (i = 0; i < NumberOfParticles; i++) {
-    Mass[i]   = ParticleMass[i];
+    Mass[i] = ParticleMass[i];
     Number[i] = ParticleNumber[i];
-    Type[i]   = ParticleType[i];
+    Type[i] = ParticleType[i];
   }
   for (dim = 0; dim < GridRank; dim++)
     for (i = 0; i < NumberOfParticles; i++) {
@@ -106,47 +105,45 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid* FromGrid[])
   for (j = 0; j < NumberOfParticleAttributes; j++)
     for (i = 0; i < NumberOfParticles; i++)
       Attribute[j][i] = ParticleAttribute[j][i];
- 
+
   /* Delete this grid's particles (now copied). */
- 
+
   this->DeleteParticles();
- 
+
   /* Copy new pointers into their correct position. */
- 
-  this->SetParticlePointers(Mass, Number, Type, Position, Velocity,
-			    Attribute);
- 
+
+  this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
+
   /* Copy FromGrids' particles to new space on local "fake" grid. */
- 
+
   Eint Index = NumberOfParticles;
   for (grid = 0; grid < NumberOfGrids; grid++) {
-
     for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
-      Mass[Index+i] = FromGrid[grid]->ParticleMass[i] * MassDecrease;
-      Number[Index+i] = FromGrid[grid]->ParticleNumber[i];
-      Type[Index+i] = FromGrid[grid]->ParticleType[i];
+      Mass[Index + i] = FromGrid[grid]->ParticleMass[i] * MassDecrease;
+      Number[Index + i] = FromGrid[grid]->ParticleNumber[i];
+      Type[Index + i] = FromGrid[grid]->ParticleType[i];
     }
-    
+
     for (dim = 0; dim < GridRank; dim++)
       for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
-	Position[dim][Index+i] = FromGrid[grid]->ParticlePosition[dim][i];
-	Velocity[dim][Index+i] = FromGrid[grid]->ParticleVelocity[dim][i];
+        Position[dim][Index + i] = FromGrid[grid]->ParticlePosition[dim][i];
+        Velocity[dim][Index + i] = FromGrid[grid]->ParticleVelocity[dim][i];
       }
 
     for (j = 0; j < NumberOfParticleAttributes; j++)
       for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++)
-	Attribute[j][Index+i] = FromGrid[grid]->ParticleAttribute[j][i];
-    
+        Attribute[j][Index + i] = FromGrid[grid]->ParticleAttribute[j][i];
+
     Index += FromGrid[grid]->NumberOfParticles;
 
-  } // ENDFOR grids 
-  
+  }  // ENDFOR grids
+
   /* Set new number of particles in this grid. */
- 
+
   NumberOfParticles = TotalNumberOfParticles;
- 
+
   /* Delete FromGrid's particles (and set number of particles to zero). */
- 
+
   for (grid = 0; grid < NumberOfGrids; grid++) {
     FromGrid[grid]->NumberOfParticles = 0;
     FromGrid[grid]->DeleteParticles();
@@ -156,7 +153,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid* FromGrid[])
 
   ActiveParticleList<ActiveParticleType> MoveParticles(NumberOfSubgridActiveParticles);
 
-  Eint dlevel = enzo::nint(logf(RefinementFactors[0]) / logf(RefineBy));  /* Fix by JHW */
+  Eint dlevel = enzo::nint(logf(RefinementFactors[0]) / logf(RefineBy)); /* Fix by JHW */
   //int dlevel = logf(RefinementFactors[0]) / logf(RefineBy);
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
@@ -171,26 +168,14 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid* FromGrid[])
   }
 
   this->AddActiveParticles(MoveParticles, 0, NumberOfSubgridActiveParticles);
- 
+
   return SUCCESS;
 }
-
-
-
-
-
-
-
-
-
-
 
 /* Old version of MoveAllParticles : 
    might just work for less computationally intensive runs */
 
-Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid* FromGrid[])  
-{
-
+Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfGrids < 1) {
     enzo::print(stderr, "NumberOfGrids({}) must be > 0.\n", NumberOfGrids);
     return FAIL;
@@ -209,29 +194,31 @@ Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid* FromGrid[])
 
   /* Debugging info. */
 
-  if (debug) enzo::print("MoveAllParticles: {} (before: ThisGrid = {}).\n", TotalNumberOfParticles, NumberOfParticles);
+  if (debug)
+    enzo::print("MoveAllParticles: {} (before: ThisGrid = {}).\n", TotalNumberOfParticles,
+                NumberOfParticles);
 
   /* Allocate space for the particles. */
 
   FLOAT *Position[MAX_DIMENSION] = {NULL};
   Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
-        *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
+       *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
 
   if (MyProcessorNumber == ProcessorNumber) {
-     Mass = new Real[TotalNumberOfParticles];
-     Number = new PINT[TotalNumberOfParticles]; 
-     Type = new Eint[TotalNumberOfParticles];
-     for (Eint dim = 0; dim < GridRank; dim++) {
-       Position[dim] = new FLOAT[TotalNumberOfParticles];
-       Velocity[dim] = new Real[TotalNumberOfParticles];
-     }
-     for (Eint i = 0; i < NumberOfParticleAttributes; i++)
-       Attribute[i] = new Real[TotalNumberOfParticles];
+    Mass = new Real[TotalNumberOfParticles];
+    Number = new PINT[TotalNumberOfParticles];
+    Type = new Eint[TotalNumberOfParticles];
+    for (Eint dim = 0; dim < GridRank; dim++) {
+      Position[dim] = new FLOAT[TotalNumberOfParticles];
+      Velocity[dim] = new Real[TotalNumberOfParticles];
+    }
+    for (Eint i = 0; i < NumberOfParticleAttributes; i++)
+      Attribute[i] = new Real[TotalNumberOfParticles];
 
-     if (Velocity[GridRank-1] == NULL) {
-       enzo::print(stderr, "malloc error (out of memory?)\n");
-       return FAIL;
-     }
+    if (Velocity[GridRank - 1] == NULL) {
+      enzo::print(stderr, "malloc error (out of memory?)\n");
+      return FAIL;
+    }
   }
 
   /* Compute the decrease in mass for particles moving to this grid
@@ -242,64 +229,61 @@ Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid* FromGrid[])
   Real MassDecrease = 1.0;
   for (dim = 0; dim < GridRank; dim++)
     MassDecrease *= RefinementFactors[dim];
-  MassDecrease = 1.0/MassDecrease;
+  MassDecrease = 1.0 / MassDecrease;
 
   /* Copy this grid's particles to the new space. */
 
-   if (MyProcessorNumber == ProcessorNumber) {
-     for (i = 0; i < NumberOfParticles; i++) {
-       Mass[i]   = ParticleMass[i];
-       Number[i] = ParticleNumber[i];
-       Type[i]   = ParticleType[i];
-     }
-     for (dim = 0; dim < GridRank; dim++)
-       for (i = 0; i < NumberOfParticles; i++) {
-	 Position[dim][i] = ParticlePosition[dim][i];
-	 Velocity[dim][i] = ParticleVelocity[dim][i];
-       }
-     for (j = 0; j < NumberOfParticleAttributes; j++)
-       for (i = 0; i < NumberOfParticles; i++)
-	 Attribute[j][i] = ParticleAttribute[j][i];
-   }
+  if (MyProcessorNumber == ProcessorNumber) {
+    for (i = 0; i < NumberOfParticles; i++) {
+      Mass[i] = ParticleMass[i];
+      Number[i] = ParticleNumber[i];
+      Type[i] = ParticleType[i];
+    }
+    for (dim = 0; dim < GridRank; dim++)
+      for (i = 0; i < NumberOfParticles; i++) {
+        Position[dim][i] = ParticlePosition[dim][i];
+        Velocity[dim][i] = ParticleVelocity[dim][i];
+      }
+    for (j = 0; j < NumberOfParticleAttributes; j++)
+      for (i = 0; i < NumberOfParticles; i++)
+        Attribute[j][i] = ParticleAttribute[j][i];
+  }
 
-  /* Delete this grid's particles (now copied). */  
+  /* Delete this grid's particles (now copied). */
 
   if (MyProcessorNumber == ProcessorNumber) {
     this->DeleteParticles();
 
     /* Copy new pointers into their correct position. */
 
-    this->SetParticlePointers(Mass, Number, Type, Position, Velocity,  
-			      Attribute);
+    this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
   }
 
   /* Copy FromGrids' particles to new space (starting at NumberOfParticles). */
 
   Eint Index = NumberOfParticles;
   for (grid = 0; grid < NumberOfGrids; grid++) {
-
-   /* If on the same processor, just copy. */
+    /* If on the same processor, just copy. */
 
     if (MyProcessorNumber == ProcessorNumber &&
         MyProcessorNumber == FromGrid[grid]->ProcessorNumber) {
-
       //      fprintf(stderr, "P(%" ISYM ") copying %" ISYM " particles\n", MyProcessorNumber,
       //	     FromGrid[grid]->NumberOfParticles);
 
       for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
-	Mass[Index+i] = FromGrid[grid]->ParticleMass[i] * MassDecrease;
-	Number[Index+i] = FromGrid[grid]->ParticleNumber[i];
-	Type[Index+i] = FromGrid[grid]->ParticleType[i];
+        Mass[Index + i] = FromGrid[grid]->ParticleMass[i] * MassDecrease;
+        Number[Index + i] = FromGrid[grid]->ParticleNumber[i];
+        Type[Index + i] = FromGrid[grid]->ParticleType[i];
       }
 
       for (dim = 0; dim < GridRank; dim++)
-	for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
-	  Position[dim][Index+i] = FromGrid[grid]->ParticlePosition[dim][i];
-	  Velocity[dim][Index+i] = FromGrid[grid]->ParticleVelocity[dim][i];
-	}
+        for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
+          Position[dim][Index + i] = FromGrid[grid]->ParticlePosition[dim][i];
+          Velocity[dim][Index + i] = FromGrid[grid]->ParticleVelocity[dim][i];
+        }
       for (j = 0; j < NumberOfParticleAttributes; j++)
-	for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++)
-	  Attribute[j][Index+i] = FromGrid[grid]->ParticleAttribute[j][i];
+        for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++)
+          Attribute[j][Index + i] = FromGrid[grid]->ParticleAttribute[j][i];
     }
 
     /* Otherwise, communicate. */
@@ -307,25 +291,24 @@ Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid* FromGrid[])
     else {
       if (MyProcessorNumber == ProcessorNumber ||
           MyProcessorNumber == FromGrid[grid]->ProcessorNumber)
-	if (FromGrid[grid]->CommunicationSendParticles(this, ProcessorNumber,
-              0, FromGrid[grid]->NumberOfParticles, Index) == FAIL) {
-	  enzo::print(stderr, "Error in grid->CommunicationSendParticles.\n");
-	  return FAIL;
+        if (FromGrid[grid]->CommunicationSendParticles(
+                this, ProcessorNumber, 0, FromGrid[grid]->NumberOfParticles, Index) == FAIL) {
+          enzo::print(stderr, "Error in grid->CommunicationSendParticles.\n");
+          return FAIL;
         }
 
       /* Change mass, as required. */
 
       if (MyProcessorNumber == ProcessorNumber)
-	for (i = Index; i < Index+FromGrid[grid]->NumberOfParticles; i++)
-	  Mass[i] *= MassDecrease;
-
+        for (i = Index; i < Index + FromGrid[grid]->NumberOfParticles; i++)
+          Mass[i] *= MassDecrease;
     }
 
     Index += FromGrid[grid]->NumberOfParticles;
 
-  } // end: loop over grids.
+  }  // end: loop over grids.
 
-  NumberOfParticles = TotalNumberOfParticles; 
+  NumberOfParticles = TotalNumberOfParticles;
 
   /* Delete FromGrid's particles (and set number of particles to zero). */
 

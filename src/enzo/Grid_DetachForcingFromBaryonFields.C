@@ -12,7 +12,7 @@
 /    SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -22,20 +22,17 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::DetachForcingFromBaryonFields()
-{
- 
+
+Eint grid::DetachForcingFromBaryonFields() {
   /* Detach RandomForcingFields from BaryonFields. */
- 
+
   for (Eint dim = 0; dim < GridRank; dim++) {
-    BaryonField[NumberOfBaryonFields-dim-1] = NULL;
-    FieldType[NumberOfBaryonFields-dim-1] = FieldUndefined;
-   }
+    BaryonField[NumberOfBaryonFields - dim - 1] = NULL;
+    FieldType[NumberOfBaryonFields - dim - 1] = FieldUndefined;
+  }
   NumberOfBaryonFields -= GridRank;
- 
+
   //  if (debug) printf("ForcingDetached[%" ISYM"]\n", ProcessorNumber);
- 
+
   return SUCCESS;
- 
 }

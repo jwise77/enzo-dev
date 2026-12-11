@@ -23,10 +23,7 @@
 #include "CommunicationUtilities.h"
 #include "global_data.h"
 
-
-Eint DetermineNumberOfNodes(void)
-{
-
+Eint DetermineNumberOfNodes(void) {
   if (NumberOfProcessors == 1) {
     CoresPerNode = 1;
     return NumberOfProcessors;
@@ -37,61 +34,57 @@ Eint DetermineNumberOfNodes(void)
   char host1[MAX_LINE_LENGTH], host2[MAX_LINE_LENGTH];
   bool unique;
 
-  hostname[MAX_LINE_LENGTH-1] = '\0';
-  gethostname(hostname, MAX_LINE_LENGTH-1);
+  hostname[MAX_LINE_LENGTH - 1] = '\0';
+  gethostname(hostname, MAX_LINE_LENGTH - 1);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     AllHosts = new char[NumberOfProcessors * MAX_LINE_LENGTH];
     UniqueHosts = new char[NumberOfProcessors * MAX_LINE_LENGTH];
-  } // ENDIF ROOT PROCESSOR
+  }  // ENDIF ROOT PROCESSOR
 
 #ifdef USE_MPI
-  MPI_Gather(hostname, MAX_LINE_LENGTH, MPI_BYTE, 
-	     AllHosts, MAX_LINE_LENGTH, MPI_BYTE,
-	     ROOT_PROCESSOR, MPI_COMM_WORLD);
+  MPI_Gather(hostname, MAX_LINE_LENGTH, MPI_BYTE, AllHosts, MAX_LINE_LENGTH, MPI_BYTE,
+             ROOT_PROCESSOR, MPI_COMM_WORLD);
 #endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
     // Count unique hostnames
     for (i = 0; i < NumberOfProcessors; i++) {
-
       // Extract hostname from array
-      memcpy(host1, AllHosts+i*MAX_LINE_LENGTH, MAX_LINE_LENGTH);
+      memcpy(host1, AllHosts + i * MAX_LINE_LENGTH, MAX_LINE_LENGTH);
 
       //printf("%" ISYM" :: %s\n", i, host1);
       unique = true;
       for (j = 0; j < NumberOfNodes; j++) {
-	memcpy(host2, UniqueHosts+j*MAX_LINE_LENGTH, MAX_LINE_LENGTH);
-	if (strcmp(host1, host2) == 0) {
-	  unique = false;
-	  break;
-	}
-      } // ENDFOR j
+        memcpy(host2, UniqueHosts + j * MAX_LINE_LENGTH, MAX_LINE_LENGTH);
+        if (strcmp(host1, host2) == 0) {
+          unique = false;
+          break;
+        }
+      }  // ENDFOR j
 
       if (unique) {
-	memcpy(UniqueHosts+NumberOfNodes*MAX_LINE_LENGTH, 
-	       host1, MAX_LINE_LENGTH);
-	NumberOfNodes++;
+        memcpy(UniqueHosts + NumberOfNodes * MAX_LINE_LENGTH, host1, MAX_LINE_LENGTH);
+        NumberOfNodes++;
       }
-    } // ENDFOR processors
+    }  // ENDFOR processors
 
-//    for (i = 0; i < NumberOfNodes; i++) {
-//      memcpy(host1, UniqueHosts+i*MAX_LINE_LENGTH, MAX_LINE_LENGTH);
-//      printf("Node %" ISYM" :: %s\n", i, host1);
-//    }
-    
-    delete [] UniqueHosts;
-    delete [] AllHosts;
+    //    for (i = 0; i < NumberOfNodes; i++) {
+    //      memcpy(host1, UniqueHosts+i*MAX_LINE_LENGTH, MAX_LINE_LENGTH);
+    //      printf("Node %" ISYM" :: %s\n", i, host1);
+    //    }
 
-  } // ENDIF ROOT_PROCESSOR
+    delete[] UniqueHosts;
+    delete[] AllHosts;
+
+  }  // ENDIF ROOT_PROCESSOR
 
   CommunicationBroadcastValue(&NumberOfNodes, ROOT_PROCESSOR);
   CoresPerNode = NumberOfProcessors / NumberOfNodes;
 
   if (debug)
-    enzo::print("DetermineNumberOfNodes: {} nodes, {} cores per node\n", NumberOfNodes, CoresPerNode);
+    enzo::print("DetermineNumberOfNodes: {} nodes, {} cores per node\n", NumberOfNodes,
+                CoresPerNode);
 
   return NumberOfNodes;
-
 }

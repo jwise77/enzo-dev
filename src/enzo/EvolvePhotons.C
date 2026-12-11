@@ -47,46 +47,39 @@
 /* function prototypes */
 void my_exit(Eint status);
 Eint RadiationFieldCalculateRates(FLOAT Time);
-Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
-				 bool local_transport,
-				 Eint &keep_transporting);
-Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[], 
-				 ListOfPhotonsToMove **AllPhotons, 
-				 char *kt_global,
-				 Eint &keep_transporting);
+Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[], bool local_transport,
+                                  Eint &keep_transporting);
+Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
+                                  ListOfPhotonsToMove **AllPhotons, char *kt_global,
+                                  Eint &keep_transporting);
 Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOfGrids);
 Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberOfGrids,
-					Eint FirstTimeAfterRestart);
-Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons,
-				      Eint &keep_transporting);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+                                         Eint FirstTimeAfterRestart);
+Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons, Eint &keep_transporting);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 Eint InitializePhotonMessages(void);
 Eint InitializePhotonCommunication(void);
 Eint FinalizePhotonCommunication(void);
-Eint KeepTransportingInitialize(char* &kt_global, bool initial_call);
-Eint KeepTransportingFinalize(char* &kt_global, Eint keep_transporting);
-Eint KeepTransportingCheck(char* &kt_global, Eint &keep_transporting);
+Eint KeepTransportingInitialize(char *&kt_global, bool initial_call);
+Eint KeepTransportingFinalize(char *&kt_global, Eint keep_transporting);
+Eint KeepTransportingCheck(char *&kt_global, Eint &keep_transporting);
 Eint KeepTransportingSend(Eint keep_transporting);
-RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS);
-PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
+RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
+PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
 Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
-			       LevelHierarchyEntry *LevelArray[]);
+                                LevelHierarchyEntry *LevelArray[]);
 Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
-Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
-				     TopGridData *MetaData, Real dtLevelAbove,
-				     Eint level);
+Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                      Real dtLevelAbove, Eint level);
 Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
-Eint SetSubgridMarker(TopGridData &MetaData, 
-		     LevelHierarchyEntry *LevelArray[], Eint level,
-		     Eint UpdateReplicatedGridsOnly);
+Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                      Eint UpdateReplicatedGridsOnly);
 void PrintMemoryUsage(const char *str);
 void fpcol(double *x, Eint n, Eint m, FILE *log_fptr);
 double ReturnWallTime();
 
 #ifdef USE_MPI
-Eint InitializePhotonReceive(Eint max_size, bool local_transport,
-			    MPI_Datatype MPI_PhotonType);
+Eint InitializePhotonReceive(Eint max_size, bool local_transport, MPI_Datatype MPI_PhotonType);
 static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_PhotonList;
 #endif
@@ -101,20 +94,17 @@ static MPI_Datatype MPI_PhotonList;
 #define START_PERF() ;
 #endif
 #ifdef REPORT_PERF
-#define END_PERF(A) \
+#define END_PERF(A)       \
   tt1 = ReturnWallTime(); \
-  PerfCounter[A] += tt1-tt0;
+  PerfCounter[A] += tt1 - tt0;
 #else
 #define END_PERF(A) ;
 #endif
 
 /* EvolvePhotons function */
-Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		  Star *&AllStars, FLOAT GridTime, Eint level, Eint LoopTime)
-{
-
-  struct ThinGridList
-  {
+Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star *&AllStars,
+                   FLOAT GridTime, Eint level, Eint LoopTime) {
+  struct ThinGridList {
     grid *ThisGrid;
     ThinGridList *NextGrid;
   };
@@ -133,12 +123,11 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Only call on the finest level */
 
-  if (LevelArray[level+1] != NULL && LoopTime)
+  if (LevelArray[level + 1] != NULL && LoopTime)
     return SUCCESS;
 
-
   if (dtPhoton < 0)
-    return SUCCESS;  
+    return SUCCESS;
 
   if (GridTime <= PhotonTime)
     return SUCCESS;
@@ -159,7 +148,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   /* For early termination with a background, calculate background
      intensities */
 
-  RadiationFieldCalculateRates(PhotonTime+0.5*dtPhoton);
+  RadiationFieldCalculateRates(PhotonTime + 0.5 * dtPhoton);
 
   grid *Helper;
   Eint i, lvl, GridNum;
@@ -169,8 +158,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   /* Find the finest grid that hosts each radiation source, and store
      them in a GridList */
 
-  ThinGridList *RS_GridList, *NewNode, *TempGridList, *TailNode, *LastNode, 
-    *Destroyer;
+  ThinGridList *RS_GridList, *NewNode, *TempGridList, *TailNode, *LastNode, *Destroyer;
   HierarchyEntry **Grids[MAX_DEPTH_OF_HIERARCHY];
   Eint nGrids[MAX_DEPTH_OF_HIERARCHY];
   for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
@@ -185,19 +173,17 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   for (RS = GlobalRadiationSources->NextSource; RS; RS = RS->NextSource) {
     // Search for grid, if not defined. Skip sources that aren't born
     // for PhotonTest
-    if (RS->GridID == INT_UNDEFINED && 
-	!(RS->CreationTime > PhotonTime && ProblemType == 50)) {
-      for (lvl = MAX_DEPTH_OF_HIERARCHY-1; lvl >= 0; lvl--) {
-	for (GridNum = 0; GridNum < nGrids[lvl]; GridNum++) {
-	  if (MyProcessorNumber == Grids[lvl][GridNum]->GridData->
-	      ReturnProcessorNumber())
-	    if (Grids[lvl][GridNum]->GridData->PointInGrid(RS->Position)) {
-	      RS->GridID = GridNum;
-	      RS->GridLevel = lvl;
-	    } // ENDIF PointInGrid
-	} // ENDFOR grids
-      } // ENDFOR level
-    } // ENDIF undefined grid
+    if (RS->GridID == INT_UNDEFINED && !(RS->CreationTime > PhotonTime && ProblemType == 50)) {
+      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+        for (GridNum = 0; GridNum < nGrids[lvl]; GridNum++) {
+          if (MyProcessorNumber == Grids[lvl][GridNum]->GridData->ReturnProcessorNumber())
+            if (Grids[lvl][GridNum]->GridData->PointInGrid(RS->Position)) {
+              RS->GridID = GridNum;
+              RS->GridLevel = lvl;
+            }  // ENDIF PointInGrid
+        }  // ENDFOR grids
+      }  // ENDFOR level
+    }  // ENDIF undefined grid
 
     /* Now we know which grid, we can add to the GridList */
 
@@ -210,7 +196,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     TailNode->NextGrid = NewNode;
     TailNode = NewNode;
 
-  } // ENDFOR RS
+  }  // ENDFOR RS
 
   /**********************************************************************
                        MAIN RADIATION TRANSPORT LOOP
@@ -220,7 +206,6 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   bool DeleteSources = FALSE;
 
   while (GridTime > PhotonTime) {
-
     /* Recalculate timestep if this isn't the first loop.  We already
        did this in RadiativeTransferPrepare */
 
@@ -232,7 +217,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
     if (debug && LoopTime == TRUE)
       enzo::print("EvolvePhotons[{}]: dt = {:g}, Time = {:f}, ", level, dtPhoton, PhotonTime);
-      
+
     /* delete source if we are passed (or before) their lifetime (only
        if not restarting).  We must remove the host grid from the grid
        list as well. */
@@ -241,88 +226,87 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     LastNode = RS_GridList;
     TempGridList = RS_GridList->NextGrid;
     NumberOfSources = 0;
-    DeleteSources = (FirstTime ||
-			  !(RadiativeTransferAdaptiveTimestep == FALSE &&
-			    RadiativeTransferSourceClustering == TRUE));
-			  
+    DeleteSources = (FirstTime || !(RadiativeTransferAdaptiveTimestep == FALSE &&
+                                    RadiativeTransferSourceClustering == TRUE));
+
     while (RS != NULL) {
-      if ( ((RS->CreationTime + RS->LifeTime) < PhotonTime) && LoopTime == TRUE &&
-	   DeleteSources) {
-	if (debug) {
-	  enzo::print(stdout, "\nEvolvePhotons: Deleted Source on lifetime limit \n");
-	  enzo::print(stdout, "EvolvePhotons:  {:g} {:g} {} \n", RS->CreationTime, RS->LifeTime, enzo::full_prec(PhotonTime));
-	}
-	RS = DeleteRadiationSource(RS);
-	
-	// Remove the grid from the list
-	LastNode->NextGrid = TempGridList->NextGrid;
-	Destroyer = TempGridList;
-	TempGridList = TempGridList->NextGrid;
-	delete Destroyer;
+      if (((RS->CreationTime + RS->LifeTime) < PhotonTime) && LoopTime == TRUE && DeleteSources) {
+        if (debug) {
+          enzo::print(stdout, "\nEvolvePhotons: Deleted Source on lifetime limit \n");
+          enzo::print(stdout, "EvolvePhotons:  {:g} {:g} {} \n", RS->CreationTime, RS->LifeTime,
+                      enzo::full_prec(PhotonTime));
+        }
+        RS = DeleteRadiationSource(RS);
+
+        // Remove the grid from the list
+        LastNode->NextGrid = TempGridList->NextGrid;
+        Destroyer = TempGridList;
+        TempGridList = TempGridList->NextGrid;
+        delete Destroyer;
 
       } else {
-	if (RS->CreationTime < PhotonTime)
-	  NumberOfSources++;                 // count sources
-	RS = RS->NextSource;
-	LastNode = TempGridList;
-	TempGridList = TempGridList->NextGrid;
+        if (RS->CreationTime < PhotonTime)
+          NumberOfSources++;  // count sources
+        RS = RS->NextSource;
+        LastNode = TempGridList;
+        TempGridList = TempGridList->NextGrid;
       }
     }
 
-    if (debug) enzo::print(stdout, "{} SRC(s)\n", NumberOfSources);
+    if (debug)
+      enzo::print(stdout, "{} SRC(s)\n", NumberOfSources);
 
     if (NumberOfSources == 0) {
       PhotonTime += dtPhoton;
       continue;
     }
 
-  /* Temporarily load balance grids according to the number of ray
+    /* Temporarily load balance grids according to the number of ray
      segments.  We'll move the grids back at the end of this
      routine */
 
     if (RadiativeTransferLoadBalance && NumberOfSources > 0) {
-      CommunicationLoadBalancePhotonGrids(Grids, nGrids, 
-					  MetaData->FirstTimestepAfterRestart);
+      CommunicationLoadBalancePhotonGrids(Grids, nGrids, MetaData->FirstTimestepAfterRestart);
     }
 
     /* Initialize radiation fields */
 
     START_PERF();
-    for (lvl = MAX_DEPTH_OF_HIERARCHY-1; lvl >= 0 ; lvl--)
-      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel) 
-	if (Temp->GridData->InitializeRadiativeTransferFields() == FAIL) {
-	  ENZO_FAIL("Error in InitializeRadiativeTransferFields.\n");
-	}
+    for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
+      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+        if (Temp->GridData->InitializeRadiativeTransferFields() == FAIL) {
+          ENZO_FAIL("Error in InitializeRadiativeTransferFields.\n");
+        }
     END_PERF(0);
 
-    /* create temperature fields for Compton heating */  
+    /* create temperature fields for Compton heating */
 
-    if (RadiationXRayComptonHeating)  
-      for (lvl = MAX_DEPTH_OF_HIERARCHY-1; lvl >= 0 ; lvl--)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel) 
-	  if (Temp->GridData->InitializeTemperatureFieldForComptonHeating() == FAIL) {  
-	    ENZO_FAIL("Error in InitializeTemperatureFieldForComptonHeating.\n");
-	  }	
+    if (RadiationXRayComptonHeating)
+      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          if (Temp->GridData->InitializeTemperatureFieldForComptonHeating() == FAIL) {
+            ENZO_FAIL("Error in InitializeTemperatureFieldForComptonHeating.\n");
+          }
     /* Initialize Temperature Field for H2 shielding approximation */
-    if(RadiativeTransferH2ShieldType == 1 || ProblemType == 50) {
-      for (lvl = MAX_DEPTH_OF_HIERARCHY-1; lvl >= 0 ; lvl--)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel) 
-	  if (Temp->GridData->InitializeTemperatureFieldForH2Shield() == FAIL) {
-	    ENZO_FAIL("Error in InitializeTemperatureFieldForH2Shield.\n");
-	  }
+    if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50) {
+      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          if (Temp->GridData->InitializeTemperatureFieldForH2Shield() == FAIL) {
+            ENZO_FAIL("Error in InitializeTemperatureFieldForH2Shield.\n");
+          }
     }
 
-#if USE_H2II_LOOKUP	
+#if USE_H2II_LOOKUP
     /* Initialize Temperature Field for H2II cross section approximation */
-    if(RadiativeTransferH2IIDiss == TRUE) {
-      for (lvl = MAX_DEPTH_OF_HIERARCHY-1; lvl >= 0 ; lvl--)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel) 
-	  if (Temp->GridData->InitializeTemperatureFieldForH2IICrossSection() == FAIL) {
-	    ENZO_FAIL("Error in InitializeTemperatureFieldForH2II.\n");
-	  }
+    if (RadiativeTransferH2IIDiss == TRUE) {
+      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          if (Temp->GridData->InitializeTemperatureFieldForH2IICrossSection() == FAIL) {
+            ENZO_FAIL("Error in InitializeTemperatureFieldForH2II.\n");
+          }
     }
 #endif
-    
+
     for (i = 0; i < 4; i++)
       EscapedPhotonCount[i] = 0.0;
 
@@ -332,7 +316,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     if (NumberOfSources == 0) {
       PhotonTime += dtPhoton;
       continue;
-    }    
+    }
 
     /* Create tree that clusters the sources if requested.  While
        creating tree (type SuperSource), compute position of the super
@@ -344,26 +328,25 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     }
     END_PERF(1);
 
-    // first identify sources and let them radiate 
+    // first identify sources and let them radiate
     RS = GlobalRadiationSources->NextSource;
     TempGridList = RS_GridList->NextGrid;
 
-    START_PERF(); 
+    START_PERF();
     while (RS != NULL) {
       if (TempGridList->ThisGrid != NULL)
-	TempGridList->ThisGrid->Shine(RS);
+        TempGridList->ThisGrid->Shine(RS);
       TempGridList = TempGridList->NextGrid;
       RS = RS->NextSource;
-    }    // while still sources 
+    }  // while still sources
     END_PERF(2);
 
 #ifdef USE_MPI
     if (RadiativeTransferInterpolateField)
-      CommunicationAllReduceValues(FieldsToInterpolate,
-				   MAX_NUMBER_OF_BARYON_FIELDS, MPI_MAX);
-#endif /* USE_MPI */  
+      CommunicationAllReduceValues(FieldsToInterpolate, MAX_NUMBER_OF_BARYON_FIELDS, MPI_MAX);
+#endif /* USE_MPI */
 
-    /* Initialize interpolated radiation fields */  
+    /* Initialize interpolated radiation fields */
 
     //  if (RadiativeTransferInterpolateField)
     //    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
@@ -372,9 +355,8 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     //	  ENZO_FAIL("Error in grid->AllocateInterpolatedRadiation.\n");
     //	}
 
-
     /* Evolve all photons by fixed timestep. */
-  
+
     ListOfPhotonsToMove *PhotonsToMove = new ListOfPhotonsToMove;
     PhotonsToMove->NextPackageToMove = NULL;
 
@@ -385,7 +367,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
     HierarchyEntry **Temp0;
     Eint nGrids0 = GenerateGridArray(LevelArray, 0, &Temp0);
-    grid **Grids0 = new grid*[nGrids0];
+    grid **Grids0 = new grid *[nGrids0];
     for (i = 0; i < nGrids0; i++)
       Grids0[i] = Temp0[i]->GridData;
 
@@ -400,108 +382,104 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     PrintMemoryUsage("EvolvePhotons -- before loop");
 
     while (secondary_kt_check == TRUE && iteration++ < MAX_ITERATIONS) {
-
 #ifdef NONBLOCKING_RT
-    KeepTransportingInitialize(kt_global, initial_call);
-    initial_call = false;
+      KeepTransportingInitialize(kt_global, initial_call);
+      initial_call = false;
 #endif
 
-    while (keep_transporting != NO_TRANSPORT && 
-	   keep_transporting != HALT_TRANSPORT) {
+      while (keep_transporting != NO_TRANSPORT && keep_transporting != HALT_TRANSPORT) {
 #ifndef NONBLOCKING_RT
-      InitializePhotonMessages();
+        InitializePhotonMessages();
 #endif
-      keep_transporting = 0;
-      PhotonsToMove->NextPackageToMove = NULL;
-      START_PERF();
+        keep_transporting = 0;
+        PhotonsToMove->NextPackageToMove = NULL;
+        START_PERF();
 #ifndef NONBLOCKING_RT
-      keep_transporting = 1;
+        keep_transporting = 1;
 #endif /* !NONBLOCKING_RT */
 
-      TIMER_START("RayTracing");
-      if (local_keep_transporting)
-      for (lvl = MAX_DEPTH_OF_HIERARCHY-1; lvl >= 0 ; lvl--) {
+        TIMER_START("RayTracing");
+        if (local_keep_transporting)
+          for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+            //NumberOfGrids = GenerateGridArray(LevelArray, lvl, &Grids);
+            for (Temp = LevelArray[lvl], GridNum = 0; Temp;
+                 Temp = Temp->NextGridThisLevel, GridNum++) {
+              //for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
 
-	//NumberOfGrids = GenerateGridArray(LevelArray, lvl, &Grids);
-	for (Temp = LevelArray[lvl], GridNum = 0;
-	     Temp; Temp = Temp->NextGridThisLevel, GridNum++) {
-	  //for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
-
-	  if (Temp->GridHierarchyEntry->ParentGrid != NULL) 
-	    Helper = Temp->GridHierarchyEntry->ParentGrid->GridData;
-	  else
-	    Helper = NULL;
+              if (Temp->GridHierarchyEntry->ParentGrid != NULL)
+                Helper = Temp->GridHierarchyEntry->ParentGrid->GridData;
+              else
+                Helper = NULL;
 
 #ifdef BITWISE_IDENTICALITY
-	  Temp->GridData->PhotonSortLinkedLists();
+              Temp->GridData->PhotonSortLinkedLists();
 #endif
-	  Temp->GridData->TransportPhotonPackages
-	    (lvl, level, &PhotonsToMove, GridNum, Grids0, nGrids0, Helper, 
-	     Temp->GridData);
+              Temp->GridData->TransportPhotonPackages(lvl, level, &PhotonsToMove, GridNum, Grids0,
+                                                      nGrids0, Helper, Temp->GridData);
 
-	} // ENDFOR grids
+            }  // ENDFOR grids
 
-	//delete [] Grids;
+            //delete [] Grids;
 
-      }                          // loop over levels
-      TIMER_STOP("RayTracing");
-      END_PERF(4);
+          }  // loop over levels
+        TIMER_STOP("RayTracing");
+        END_PERF(4);
 
-      if (PhotonsToMove->NextPackageToMove != NULL)
-	keep_transporting = 1;
-      else
-	keep_transporting = 0;
+        if (PhotonsToMove->NextPackageToMove != NULL)
+          keep_transporting = 1;
+        else
+          keep_transporting = 0;
 
-//    printf("EvoPH[P%" ISYM"]: keep_transporting = %" ISYM", PhotonsToMove = %x\n",
-//	     MyProcessorNumber, keep_transporting, PhotonsToMove->NextPackageToMove);
+        //    printf("EvoPH[P%" ISYM"]: keep_transporting = %" ISYM", PhotonsToMove = %x\n",
+        //	     MyProcessorNumber, keep_transporting, PhotonsToMove->NextPackageToMove);
 
-      /* Check if there are any photons leaving this grid.  If so, move them. */
-      
-      START_PERF();
-      TIMER_START("RayCommunication");
-      CommunicationTransferPhotons(LevelArray, &PhotonsToMove, kt_global,
-				   keep_transporting);
-      TIMER_STOP("RayCommunication");
-      END_PERF(5);
+        /* Check if there are any photons leaving this grid.  If so, move them. */
 
-      /* When all photons have been traced, all of the paused (to be
+        START_PERF();
+        TIMER_START("RayCommunication");
+        CommunicationTransferPhotons(LevelArray, &PhotonsToMove, kt_global, keep_transporting);
+        TIMER_STOP("RayCommunication");
+        END_PERF(5);
+
+        /* When all photons have been traced, all of the paused (to be
 	 merged) photons are in their correct grid, merge them */
 
-      Eint nmerges = 0;
-      if (RadiativeTransferSourceClustering && keep_transporting == 0) {
-	for (lvl = MAX_DEPTH_OF_HIERARCHY-1; lvl >= 0; lvl--)
-	  for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel) {
-	    nmerges += Temp->GridData->MergePausedPhotonPackages();
-	  } // ENDFOR grids
-	if (nmerges > 0) keep_transporting = TRUE;
-      }
+        Eint nmerges = 0;
+        if (RadiativeTransferSourceClustering && keep_transporting == 0) {
+          for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
+            for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel) {
+              nmerges += Temp->GridData->MergePausedPhotonPackages();
+            }  // ENDFOR grids
+          if (nmerges > 0)
+            keep_transporting = TRUE;
+        }
 
-      /* Receive keep_transporting messages and take the MAX */
+        /* Receive keep_transporting messages and take the MAX */
 
-      START_PERF();
-      TIMER_START("RayCommunication");
-      local_keep_transporting = keep_transporting;
+        START_PERF();
+        TIMER_START("RayCommunication");
+        local_keep_transporting = keep_transporting;
 #ifdef NONBLOCKING_RT
-      if (keep_transporting != last_keep_transporting)
-	KeepTransportingSend(keep_transporting);
-      KeepTransportingCheck(kt_global, keep_transporting);
+        if (keep_transporting != last_keep_transporting)
+          KeepTransportingSend(keep_transporting);
+        KeepTransportingCheck(kt_global, keep_transporting);
 #else /* NONBLOCKING_RT */
-      keep_transporting = CommunicationMaxValue(keep_transporting);
+        keep_transporting = CommunicationMaxValue(keep_transporting);
 #endif
-      TIMER_STOP("RayCommunication");
-      END_PERF(6);
+        TIMER_STOP("RayCommunication");
+        END_PERF(6);
 
-    }                           //  end while keep_transporting
+      }  //  end while keep_transporting
 
-#ifdef NONBLOCKING_RT    
-    KeepTransportingFinalize(kt_global, keep_transporting);
+#ifdef NONBLOCKING_RT
+      KeepTransportingFinalize(kt_global, keep_transporting);
 #ifdef USE_MPI
-    InitializePhotonReceive(PHOTON_BUFFER_SIZE, true, MPI_PhotonList);
+      InitializePhotonReceive(PHOTON_BUFFER_SIZE, true, MPI_PhotonList);
 #endif
-    CommunicationReceiverPhotons(LevelArray, false, local_keep_transporting);
-    secondary_kt_check = CommunicationMaxValue(local_keep_transporting);
+      CommunicationReceiverPhotons(LevelArray, false, local_keep_transporting);
+      secondary_kt_check = CommunicationMaxValue(local_keep_transporting);
 #else /* NONBLOCKING_RT */
-    secondary_kt_check = FALSE;
+      secondary_kt_check = FALSE;
 #endif
 
     }  // ENDWHILE secondary keep_transporting check
@@ -513,14 +491,14 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
        any photons to the next timestep. */
 
     START_PERF();
-    if (RadiativeTransferAdaptiveTimestep)  
+    if (RadiativeTransferAdaptiveTimestep)
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  Temp->GridData->DeletePhotonPackages();  
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          Temp->GridData->DeletePhotonPackages();
     else
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  Temp->GridData->MoveFinishedPhotonsBack();
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          Temp->GridData->MoveFinishedPhotonsBack();
     END_PERF(7);
     PrintMemoryUsage("EvolvePhotons -- deleted photons");
 
@@ -532,36 +510,39 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     if (RadiativeTransferPhotonEscapeRadius > 0) {
       CommunicationSumValues(EscapedPhotonCount, 4);
       if (MyProcessorNumber == ROOT_PROCESSOR) {
+        /* Open f_esc file for writing */
 
-	/* Open f_esc file for writing */
+        if (TotalEscapedPhotonCount[0] <= 0) {
+          if ((fptr = fopen(PhotonEscapeFilename, "w")) == NULL) {
+            ENZO_VFAIL("Error opening file {}\n", PhotonEscapeFilename)
+          }
+          enzo::print(fptr, "# Time TotalPhotons fesc(0.5rvir) fesc(rvir) fesc(2rvir)\n");
+        } else {
+          if ((fptr = fopen(PhotonEscapeFilename, "a")) == NULL) {
+            ENZO_VFAIL("Error opening file {}\n", PhotonEscapeFilename)
+          }
+        }
 
-	if (TotalEscapedPhotonCount[0] <= 0) {
-	  if ((fptr = fopen(PhotonEscapeFilename, "w")) == NULL) {
-	    ENZO_VFAIL("Error opening file {}\n", PhotonEscapeFilename)
-	  }
-	  enzo::print(fptr, "# Time TotalPhotons fesc(0.5rvir) fesc(rvir) fesc(2rvir)\n");
-	} else {
-	  if ((fptr = fopen(PhotonEscapeFilename, "a")) == NULL) {
-	    ENZO_VFAIL("Error opening file {}\n", PhotonEscapeFilename)
-	  }
-	}
+        for (i = 0; i < 4; i++)
+          TotalEscapedPhotonCount[i] += EscapedPhotonCount[i];
 
-	for (i = 0; i < 4; i++)
-	  TotalEscapedPhotonCount[i] += EscapedPhotonCount[i];
+        enzo::print(fptr, "{} {:g} {:g} {:g} {:g}\n", enzo::full_prec(PhotonTime),
+                    TotalEscapedPhotonCount[0],
+                    TotalEscapedPhotonCount[1] / TotalEscapedPhotonCount[0],
+                    TotalEscapedPhotonCount[2] / TotalEscapedPhotonCount[0],
+                    TotalEscapedPhotonCount[3] / TotalEscapedPhotonCount[0]);
 
-	enzo::print(fptr, "{} {:g} {:g} {:g} {:g}\n", enzo::full_prec(PhotonTime), TotalEscapedPhotonCount[0], TotalEscapedPhotonCount[1] / TotalEscapedPhotonCount[0], TotalEscapedPhotonCount[2] / TotalEscapedPhotonCount[0], TotalEscapedPhotonCount[3] / TotalEscapedPhotonCount[0]);
+        fclose(fptr);
 
-	fclose(fptr);
+      }  // ENDIF ROOT_PROCESSOR
 
-      } // ENDIF ROOT_PROCESSOR
-
-    } // ENDIF RTPhotonEscapeRadius
+    }  // ENDIF RTPhotonEscapeRadius
 
     PhotonTime += dtPhoton;
 
     delete PhotonsToMove;
-    delete [] Grids0;
-    delete [] Temp0;
+    delete[] Grids0;
+    delete[] Temp0;
 
     /* Sync photon counts after ray tracing */
 
@@ -587,65 +568,65 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     // Divide the photo-ionization and photo-heating rates by the
     // number of particles (rho * dx^3)
     START_PERF();
-    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY-1; lvl++)
+    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
       for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	if (Temp->GridData->RadiationPresent() == TRUE)
-	  Temp->GridData->FinalizeRadiationFields();
+        if (Temp->GridData->RadiationPresent() == TRUE)
+          Temp->GridData->FinalizeRadiationFields();
     END_PERF(8);
 
     /* Set the optically-thin H2 dissociation rates */
 
     START_PERF();
     if (RadiativeTransferOpticallyThinH2)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY-1; lvl++)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  Temp->GridData->AddH2Dissociation(AllStars, NumberOfSources);
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          Temp->GridData->AddH2Dissociation(AllStars, NumberOfSources);
     END_PERF(10);
 
     START_PERF();
     if (RadiativeTransferCoupledRateSolver)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY-1; lvl++)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  if (Temp->GridData->RadiationPresent() == TRUE) {
-
-	    Eint RTCoupledSolverIntermediateStep = TRUE;
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          if (Temp->GridData->RadiationPresent() == TRUE) {
+            Eint RTCoupledSolverIntermediateStep = TRUE;
 
 #ifdef USE_GRACKLE
-            if (grackle_data->use_grackle == TRUE){
-              grackle_data->radiative_transfer_intermediate_step = (std::int32_t) RTCoupledSolverIntermediateStep;
-              if (Temp->GridData->GrackleWrapper() == FAIL){
+            if (grackle_data->use_grackle == TRUE) {
+              grackle_data->radiative_transfer_intermediate_step =
+                  (std::int32_t)RTCoupledSolverIntermediateStep;
+              if (Temp->GridData->GrackleWrapper() == FAIL) {
                 ENZO_FAIL("Error in GrackleWrapper.\n");
               }
             } else
-#endif // USE_GRACKLE
-	    {
-	      Temp->GridData->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep);
-	    }
+#endif  // USE_GRACKLE
+            {
+              Temp->GridData->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep);
+            }
 
-	  } /* ENDIF radiation */
+          } /* ENDIF radiation */
     END_PERF(9);
 
     /* Clean up temperature field */
 
     if (RadiationXRayComptonHeating)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY-1; lvl++)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  if (Temp->GridData->FinalizeTemperatureFieldForComptonHeating() == FAIL) {  
-	    ENZO_FAIL("Error in FinalizeTemperatureFieldForComptonHeating.\n");
-	  }	
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          if (Temp->GridData->FinalizeTemperatureFieldForComptonHeating() == FAIL) {
+            ENZO_FAIL("Error in FinalizeTemperatureFieldForComptonHeating.\n");
+          }
     if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY-1; lvl++)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  if (Temp->GridData->FinalizeTemperatureFieldForH2Shield() == FAIL) {  
-	    ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
-	  }
-#if USE_H2II_LOOKUP	
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          if (Temp->GridData->FinalizeTemperatureFieldForH2Shield() == FAIL) {
+            ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
+          }
+#if USE_H2II_LOOKUP
     if (RadiativeTransferH2IIDiss == TRUE) {
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY-1; lvl++)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  if (Temp->GridData->FinalizeTemperatureFieldForH2IICrossSection() == FAIL) {  
-	    ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
-	  }	
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          if (Temp->GridData->FinalizeTemperatureFieldForH2IICrossSection() == FAIL) {
+            ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
+          }
     }
 #endif
     debug = debug_store;
@@ -656,10 +637,9 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     START_PERF();
     if (RadiativeTransferHIIRestrictedTimestep) {
       Real LocalMaximumkph = -1e20;
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY-1; lvl++)
-	for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	  LocalMaximumkph = enzo::max(LocalMaximumkph,
-				Temp->GridData->ReturnMaximumkphIfront());
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
+        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+          LocalMaximumkph = enzo::max(LocalMaximumkph, Temp->GridData->ReturnMaximumkphIfront());
       LocalMaximumkph = CommunicationMaxValue(LocalMaximumkph);
       MetaData->GlobalMaximumkphIfront = LocalMaximumkph;
     }
@@ -668,15 +648,15 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 #ifdef DEBUG
     for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
       for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	Temp->GridData->ErrorCheckPhotonNumber(lvl);
+        Temp->GridData->ErrorCheckPhotonNumber(lvl);
 #endif
 
     if (!LoopTime)
       break;
-    
+
     FirstTime = false;
 
-  } // ENDWHILE GridTime >= PhotonTime
+  }  // ENDWHILE GridTime >= PhotonTime
 
   /* Cleanup photon memory pool if we're deleting all photons between
      timesteps, i.e. no need to save photons */
@@ -688,24 +668,23 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   if (RadiativeTransferAdaptiveTimestep) {
     for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
       for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	Temp->GridData->DeletePhotonPackages(TRUE);
+        Temp->GridData->DeletePhotonPackages(TRUE);
     delete PhotonMemoryPool;
-    PhotonMemoryPool = new MPool::MemoryPool(PhotonMemorySize*PhotonSize,
-					     PhotonSize,
-					     PhotonMemorySize*PhotonSize/4);
+    PhotonMemoryPool = new MPool::MemoryPool(PhotonMemorySize * PhotonSize, PhotonSize,
+                                             PhotonMemorySize * PhotonSize / 4);
     for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
       for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-	Temp->GridData->InitializePhotonPackages();
+        Temp->GridData->InitializePhotonPackages();
   }
 #endif
   END_PERF(13);
 
 #ifdef REPORT_PERF
-  if (debug) enzo::print("EvolvePhotons: total time = {:g}\n", ReturnWallTime()-ep0);
+  if (debug)
+    enzo::print("EvolvePhotons: total time = {:g}\n", ReturnWallTime() - ep0);
   for (Eint i = 0; i < 1; i++) {  // Only report on ROOT, not all
     CommunicationBarrier();
     if (MyProcessorNumber == i) {
-
       enzo::print("P{}:", MyProcessorNumber);
       fpcol(PerfCounter, 14, 14, stdout);
       fflush(stdout);
@@ -715,28 +694,27 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Double check and clean up photon sources that have expired */
 
-  if (NumberOfSources > 0){
+  if (NumberOfSources > 0) {
     RS = GlobalRadiationSources->NextSource;
 
     /* Clean up photon sources if time is up */
-    while (RS != NULL){
-      if ( ((RS->CreationTime + RS->LifeTime) < PhotonTime) && LoopTime == TRUE &&
-             DeleteSources) {
-
+    while (RS != NULL) {
+      if (((RS->CreationTime + RS->LifeTime) < PhotonTime) && LoopTime == TRUE && DeleteSources) {
         if (debug) {
           enzo::print(stdout, "\nEvolvePhotons: Deleted Source on lifetime limit \n");
-          enzo::print(stdout, "EvolvePhotons:  {:g} {:g} {} \n", RS->CreationTime, RS->LifeTime, enzo::full_prec(PhotonTime));
+          enzo::print(stdout, "EvolvePhotons:  {:g} {:g} {} \n", RS->CreationTime, RS->LifeTime,
+                      enzo::full_prec(PhotonTime));
         }
 
         RS = DeleteRadiationSource(RS);
         NumberOfSources--;
 
-      }  else {
+      } else {
         RS = RS->NextSource;
       }
 
-    } // end while RS loop
-  } // end source clean up
+    }  // end while RS loop
+  }  // end source clean up
 
   /* Delete GridList and Reset Grid IDs in static sources */
 
@@ -745,7 +723,8 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   while (TempGridList != NULL) {
     Orphan = TempGridList;
     TempGridList = TempGridList->NextGrid;
-    if (Orphan != NULL) delete Orphan;
+    if (Orphan != NULL)
+      delete Orphan;
   }
 
   if (ProblemType == 50) {
@@ -758,10 +737,10 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   /* Delete grid lists */
 
   for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-    if (nGrids[lvl] > 0) delete [] Grids[lvl];
+    if (nGrids[lvl] > 0)
+      delete[] Grids[lvl];
 
   LCAPERF_STOP("EvolvePhotons");
   TIMER_STOP("EvolvePhotons");
   return SUCCESS;
-
 }

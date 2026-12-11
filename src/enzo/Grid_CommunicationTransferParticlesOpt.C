@@ -28,41 +28,33 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, 
-		       Eint total);
- 
-Eint grid::CommunicationTransferParticles(grid* Grids[], Eint NumberOfGrids,
-					 Eint ThisGridNum, Eint TopGridDims[],
-					 Eint *&NumberToMove, 
-					 Eint StartIndex, Eint EndIndex, 
-					 particle_data *&List,
-					 Eint *Layout, Eint *GStartIndex[], 
-					 Eint *GridMap, 
-					 Eint CopyDirection)
-{
- 
+Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, Eint total);
+
+Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Eint ThisGridNum,
+                                          Eint TopGridDims[], Eint *&NumberToMove, Eint StartIndex,
+                                          Eint EndIndex, particle_data *&List, Eint *Layout,
+                                          Eint *GStartIndex[], Eint *GridMap, Eint CopyDirection) {
   /* Declarations. */
- 
+
   Eint i, j, dim, grid, proc, grid_num, CenterIndex;
   Eint GridPosition[MAX_DIMENSION];
   Eint *ToGrid;
- 
+
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     GridPosition[dim] = 0;
 
   /* ----------------------------------------------------------------- */
   /* Copy particle out of grid. */
- 
-  if (CopyDirection == COPY_OUT) {
 
+  if (CopyDirection == COPY_OUT) {
     /* If there are no particles to move, we're done. */
- 
+
     if (NumberOfParticles == 0)
       return SUCCESS;
 
-//    if (MyProcessorNumber != ProcessorNumber)
-//      return SUCCESS;
- 
+    //    if (MyProcessorNumber != ProcessorNumber)
+    //      return SUCCESS;
+
     /* Count the number of particles already moved */
 
     Eint PreviousTotalToMove = 0;
@@ -71,245 +63,230 @@ Eint grid::CommunicationTransferParticles(grid* Grids[], Eint NumberOfGrids,
 
     /* Count particles to move.  Apply perioidic wrap to the
        particles. */
- 
+
     ToGrid = new Eint[NumberOfParticles];
 
     Real DomainWidth[MAX_DIMENSION], DomainWidthInv[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
-      DomainWidthInv[dim] = 1.0/DomainWidth[dim];
+      DomainWidthInv[dim] = 1.0 / DomainWidth[dim];
     }
 
     // Periodic boundaries
-    for (dim = 0; dim < GridRank; dim++) 
+    for (dim = 0; dim < GridRank; dim++)
       for (i = 0; i < NumberOfParticles; i++) {
-	if (ParticlePosition[dim][i] > DomainRightEdge[dim])
-	  ParticlePosition[dim][i] -= DomainWidth[dim];
-	else if (ParticlePosition[dim][i] < DomainLeftEdge[dim])
-	  ParticlePosition[dim][i] += DomainWidth[dim];
+        if (ParticlePosition[dim][i] > DomainRightEdge[dim])
+          ParticlePosition[dim][i] -= DomainWidth[dim];
+        else if (ParticlePosition[dim][i] < DomainLeftEdge[dim])
+          ParticlePosition[dim][i] += DomainWidth[dim];
       }
 
     for (i = 0; i < NumberOfParticles; i++) {
-
       for (dim = 0; dim < GridRank; dim++) {
+        if (Layout[dim] == 1) {
+          GridPosition[dim] = 0;
+        } else {
+          CenterIndex = (Eint)(TopGridDims[dim] * (ParticlePosition[dim][i] - DomainLeftEdge[dim]) *
+                               DomainWidthInv[dim]);
 
-	if (Layout[dim] == 1) {
-	  GridPosition[dim] = 0;
-	} else {
+          GridPosition[dim] =
+              search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim], Layout[dim]);
+          GridPosition[dim] = enzo::min(GridPosition[dim], Layout[dim] - 1);
 
-	  CenterIndex = 
-	  (Eint) (TopGridDims[dim] * 
-		 (ParticlePosition[dim][i] - DomainLeftEdge[dim]) *
-		 DomainWidthInv[dim]);
+        }  // ENDELSE
 
-	  GridPosition[dim] = 
-	    search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim],
-			       Layout[dim]);
-	  GridPosition[dim] = enzo::min(GridPosition[dim], Layout[dim]-1);
-	  
-	} // ENDELSE
+      }  // ENDFOR dim
 
-      } // ENDFOR dim
-
-      grid_num = GridPosition[0] + 
-	Layout[0] * (GridPosition[1] + Layout[1]*GridPosition[2]);
+      grid_num = GridPosition[0] + Layout[0] * (GridPosition[1] + Layout[1] * GridPosition[2]);
 
       grid = GridMap[grid_num];
       if (grid != ThisGridNum) {
-	proc = Grids[grid]->ReturnProcessorNumber();
-	NumberToMove[proc]++;
-//	printf("grid %" ISYM "->%" ISYM ": Pos = %f %f %f\n", ThisGridNum, grid, 
-//	       ParticlePosition[0][i], ParticlePosition[1][i], 
-//	       ParticlePosition[2][i]);
+        proc = Grids[grid]->ReturnProcessorNumber();
+        NumberToMove[proc]++;
+        //	printf("grid %" ISYM "->%" ISYM ": Pos = %f %f %f\n", ThisGridNum, grid,
+        //	       ParticlePosition[0][i], ParticlePosition[1][i],
+        //	       ParticlePosition[2][i]);
       }
 
       ToGrid[i] = grid;
 
-    } // ENDFOR particles
+    }  // ENDFOR particles
 
     /* Allocate space. */
- 
+
     Eint TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
 
     if (TotalToMove > PreviousTotalToMove) {
- 
       // Increase the size of the list to include the particles from
       // this grid
 
       particle_data *NewList = new particle_data[TotalToMove];
       memcpy(NewList, List, PreviousTotalToMove * sizeof(particle_data));
-      delete [] List;
+      delete[] List;
       List = NewList;
       //      particle_data *TempList = List;
       //      List = new particle_data[TotalToMove];
       //      for (i = 0; i < PreviousTotalToMove; i++)
       //	List[i] = TempList[i];
       //      delete [] TempList;
- 
+
       /* Move particles (mark those moved by setting mass = FLOAT_UNDEFINED). */
 
       Eint n1 = PreviousTotalToMove;
 
       for (i = 0; i < NumberOfParticles; i++) {
-	grid = ToGrid[i];
-	if (grid != ThisGridNum) {
-	  proc = Grids[grid]->ReturnProcessorNumber();
-	  for (dim = 0; dim < GridRank; dim++) {
-	    List[n1].pos[dim] = ParticlePosition[dim][i];
-	    List[n1].vel[dim] = ParticleVelocity[dim][i];
-	  }
-	  List[n1].mass = ParticleMass[i];
-	  List[n1].id = ParticleNumber[i];
-	  List[n1].type = ParticleType[i];
-	  for (j = 0; j < NumberOfParticleAttributes; j++)
-	    List[n1].attribute[j] = ParticleAttribute[j][i];
-	  List[n1].grid = grid;
-	  List[n1].proc = MyProcessorNumber;
-	  ParticleMass[i] = FLOAT_UNDEFINED;
-	  n1++;
-	} // ENDIF different grid
-      } // ENDFOR particles
+        grid = ToGrid[i];
+        if (grid != ThisGridNum) {
+          proc = Grids[grid]->ReturnProcessorNumber();
+          for (dim = 0; dim < GridRank; dim++) {
+            List[n1].pos[dim] = ParticlePosition[dim][i];
+            List[n1].vel[dim] = ParticleVelocity[dim][i];
+          }
+          List[n1].mass = ParticleMass[i];
+          List[n1].id = ParticleNumber[i];
+          List[n1].type = ParticleType[i];
+          for (j = 0; j < NumberOfParticleAttributes; j++)
+            List[n1].attribute[j] = ParticleAttribute[j][i];
+          List[n1].grid = grid;
+          List[n1].proc = MyProcessorNumber;
+          ParticleMass[i] = FLOAT_UNDEFINED;
+          n1++;
+        }  // ENDIF different grid
+      }  // ENDFOR particles
 
-    } // ENDIF TotalToMove > PreviousTotalToMove
+    }  // ENDIF TotalToMove > PreviousTotalToMove
 
-    delete [] ToGrid;
- 
-  } // end: if (COPY_OUT)
- 
+    delete[] ToGrid;
+
+  }  // end: if (COPY_OUT)
+
   /* ----------------------------------------------------------------- */
   /* Copy particle back into grid. */
- 
+
   else {
-
-
-
-
 #ifdef USE_MPI
     MPI_Wtime();
 #endif
- 
+
     /* Count up total number. */
- 
+
     Eint TotalNumberOfParticles;
     Eint NumberOfNewParticles = EndIndex - StartIndex;
 
     TotalNumberOfParticles = NumberOfParticles + NumberOfNewParticles;
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleMass[i] == FLOAT_UNDEFINED)
-	TotalNumberOfParticles--;
- 
+        TotalNumberOfParticles--;
+
     /* Allocate space for the particles. */
 
 #ifdef USE_MPI
     MPI_Wtime();
 #endif
- 
+
     FLOAT *Position[MAX_DIMENSION] = {NULL};
     Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
-      *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
+         *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
     PINT *Number = NULL;
     Eint *Type = NULL;
 
     if (TotalNumberOfParticles > 0) {
- 
       Mass = new Real[TotalNumberOfParticles];
       Number = new PINT[TotalNumberOfParticles];
       Type = new Eint[TotalNumberOfParticles];
       for (dim = 0; dim < GridRank; dim++) {
-	Position[dim] = new FLOAT[TotalNumberOfParticles];
-	Velocity[dim] = new Real[TotalNumberOfParticles];
+        Position[dim] = new FLOAT[TotalNumberOfParticles];
+        Velocity[dim] = new Real[TotalNumberOfParticles];
       }
       for (i = 0; i < NumberOfParticleAttributes; i++)
-	Attribute[i] = new Real[TotalNumberOfParticles];
+        Attribute[i] = new Real[TotalNumberOfParticles];
 
-      if (Velocity[GridRank-1] == NULL && TotalNumberOfParticles != 0) {
-	ENZO_FAIL("malloc error (out of memory?)\n");
+      if (Velocity[GridRank - 1] == NULL && TotalNumberOfParticles != 0) {
+        ENZO_FAIL("malloc error (out of memory?)\n");
       }
 
 #ifdef USE_MPI
       MPI_Wtime();
 #endif
- 
+
       /* Copy this grid's particles to the new space. */
 
       Eint n = 0;
 
       for (i = 0; i < NumberOfParticles; i++)
-	if (ParticleMass[i] >= 0) {
-	  Mass[n] = ParticleMass[i];
-	  Number[n] = ParticleNumber[i];
-	  Type[n] = ParticleType[i];
-	  n++;
-	}
+        if (ParticleMass[i] >= 0) {
+          Mass[n] = ParticleMass[i];
+          Number[n] = ParticleNumber[i];
+          Type[n] = ParticleType[i];
+          n++;
+        }
 
       for (dim = 0; dim < GridRank; dim++) {
-	n = 0;
-	for (i = 0; i < NumberOfParticles; i++)
-	  if (ParticleMass[i] >= 0) {
-	    Position[dim][n] = ParticlePosition[dim][i];
-	    Velocity[dim][n] = ParticleVelocity[dim][i];
-	    n++;
-	  }
+        n = 0;
+        for (i = 0; i < NumberOfParticles; i++)
+          if (ParticleMass[i] >= 0) {
+            Position[dim][n] = ParticlePosition[dim][i];
+            Velocity[dim][n] = ParticleVelocity[dim][i];
+            n++;
+          }
       }
-	
+
       for (j = 0; j < NumberOfParticleAttributes; j++) {
-	n = 0;
-	for (i = 0; i < NumberOfParticles; i++)
-	  if (ParticleMass[i] >= 0) {
-	    Attribute[j][n] = ParticleAttribute[j][i];
-	    n++;
-	  }
+        n = 0;
+        for (i = 0; i < NumberOfParticles; i++)
+          if (ParticleMass[i] >= 0) {
+            Attribute[j][n] = ParticleAttribute[j][i];
+            n++;
+          }
       }
 
 #ifdef USE_MPI
       MPI_Wtime();
 #endif
- 
+
       /* Copy new particles. Periodic wrap is now done in the COPY_OUT. */
 
       for (i = StartIndex; i < EndIndex; i++) {
+        for (dim = 0; dim < GridRank; dim++) {
+          Position[dim][n] = List[i].pos[dim];
+          Velocity[dim][n] = List[i].vel[dim];
+        }  // ENDFOR dim
 
-	for (dim = 0; dim < GridRank; dim++) {
-	  Position[dim][n] = List[i].pos[dim];
-	  Velocity[dim][n] = List[i].vel[dim];
-	} // ENDFOR dim
-      
-	Mass[n] = List[i].mass;
-	Number[n] = List[i].id;
-	Type[n] = List[i].type;
-	for (j = 0; j < NumberOfParticleAttributes; j++)
-	  Attribute[j][n] = List[i].attribute[j];
-      
-	n++;
+        Mass[n] = List[i].mass;
+        Number[n] = List[i].id;
+        Type[n] = List[i].type;
+        for (j = 0; j < NumberOfParticleAttributes; j++)
+          Attribute[j][n] = List[i].attribute[j];
 
-      } // ENDFOR particles
+        n++;
+
+      }  // ENDFOR particles
 
 #ifdef USE_MPI
       MPI_Wtime();
 #endif
 
-    } // ENDIF TotalNumberOfParticles > 0
- 
+    }  // ENDIF TotalNumberOfParticles > 0
+
     /* Set new number of particles in this grid. */
- 
+
     NumberOfParticles = TotalNumberOfParticles;
- 
+
     /* Copy new ones into place. */
- 
+
     this->DeleteParticles();
     if (NumberOfParticles > 0)
-      this->SetParticlePointers(Mass, Number, Type, Position, Velocity,
-				Attribute);
- 
+      this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
+
 #ifdef USE_MPI
     MPI_Wtime();
 #endif
     // fprintf(stderr, "COPY IN %" ISYM" : %16.6e : %16.6e %16.6e %16.6e %16.6e %16.6e\n", MyProcessorNumber, ttt,
     //         T1-t00, T2-T1, T3-T2, T4-T3, t01-T4);
 
-  } // end: if (COPY_IN)
+  }  // end: if (COPY_IN)
 
   return SUCCESS;
 }

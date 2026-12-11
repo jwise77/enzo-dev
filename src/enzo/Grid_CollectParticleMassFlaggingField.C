@@ -18,7 +18,7 @@
 
 #ifdef USE_MPI
 #include "mpi.h"
-#endif 
+#endif
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -29,17 +29,15 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::CollectParticleMassFlaggingField(void)
-{
- 
+
+Eint grid::CollectParticleMassFlaggingField(void) {
   /* If serial, do nothing. */
- 
+
   if (NumberOfProcessors == 1)
     return SUCCESS;
- 
+
   /* error check */
- 
+
   if (ParticleMassFlaggingField == NULL) {
     ENZO_FAIL("ParticleMassFlaggingField is undefined.\n");
   }
@@ -61,20 +59,19 @@ Eint grid::CollectParticleMassFlaggingField(void)
   for (i = 0; i < size; i++)
     buffer[i] = ParticleMassFlaggingField[i];
 
-  MPI_Reduce(buffer, ParticleMassFlaggingField, Count, DataType, MPI_SUM, 
-	     ProcessorNumber, MPI_COMM_WORLD);
+  MPI_Reduce(buffer, ParticleMassFlaggingField, Count, DataType, MPI_SUM, ProcessorNumber,
+             MPI_COMM_WORLD);
 
-  delete [] buffer;
+  delete[] buffer;
 
-#endif /* USE_MPI */  
+#endif /* USE_MPI */
 
   /* Delete MassFlaggingField if this isn't the main processor */
 
   if (MyProcessorNumber != ProcessorNumber) {
-
-    delete [] ParticleMassFlaggingField;
+    delete[] ParticleMassFlaggingField;
     ParticleMassFlaggingField = NULL;
   }
- 
+
   return SUCCESS;
 }

@@ -29,15 +29,15 @@
 #include "RadiativeTransferHealpixRoutines64.h"
 #define MAX_HEALPIX_LEVEL 29
 
-
-Eint grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
-				    grid** MoveToGrid, Eint &DeltaLevel,
-				    Eint &DeleteMe, const Real *DomainWidth,
-				    const Real LightSpeed)
-{
-
+Eint grid::RegridPausedPhotonPackage(PhotonPackageEntry **PP, grid *ParentGrid, grid **MoveToGrid,
+                                     Eint &DeltaLevel, Eint &DeleteMe, const Real *DomainWidth,
+                                     const Real LightSpeed) {
   if ((*PP) == NULL) {
-    ENZO_VFAIL("Called grid::RegridPausedPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p} {:p}\n", static_cast<const void*>((*PP)), static_cast<const void*>((*PP)->PreviousPackage), static_cast<const void*>((*PP)->PreviousPackage->NextPackage), static_cast<const void*>(PhotonPackages))
+    ENZO_VFAIL(
+        "Called grid::RegridPausedPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p} {:p}\n",
+        static_cast<const void *>((*PP)), static_cast<const void *>((*PP)->PreviousPackage),
+        static_cast<const void *>((*PP)->PreviousPackage->NextPackage),
+        static_cast<const void *>(PhotonPackages))
   }
 
   /* Reassign source position and recalculate HEALPix pixel number
@@ -48,34 +48,33 @@ Eint grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
   Eint int_pos[MAX_DIMENSION];
   FLOAT length, length2, length_inv;
   FLOAT new_pos[MAX_DIMENSION];
-  double original_vec[MAX_DIMENSION], vec[MAX_DIMENSION], 
-    new_vec[MAX_DIMENSION];
+  double original_vec[MAX_DIMENSION], vec[MAX_DIMENSION], new_vec[MAX_DIMENSION];
   Real dx_inv = 1.0 / this->CellWidth[0][0];
   Real dx2_inv = dx_inv * dx_inv;
-  const Real ln2_inv = 1.0/M_LN2;
+  const Real ln2_inv = 1.0 / M_LN2;
 
   // Calculate original unit directional vector
-  pix2vec_nest64((int64_t) (1 << (*PP)->level), (*PP)->ipix, original_vec);
+  pix2vec_nest64((int64_t)(1 << (*PP)->level), (*PP)->ipix, original_vec);
   for (dim = 0; dim < MAX_DIMENSION; dim++)
-    new_pos[dim] = (*PP)->SourcePosition[dim] + original_vec[dim]*(*PP)->Radius;
+    new_pos[dim] = (*PP)->SourcePosition[dim] + original_vec[dim] * (*PP)->Radius;
 
   length2 = 0.0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     // Unnormalized vector from super source to this package
-    vec[dim] = ((*PP)->SourcePosition[dim] + (*PP)->Radius * original_vec[dim])
-      - (*PP)->CurrentSource->Position[dim];
+    vec[dim] = ((*PP)->SourcePosition[dim] + (*PP)->Radius * original_vec[dim]) -
+               (*PP)->CurrentSource->Position[dim];
     length2 += vec[dim] * vec[dim];
-	
+
     // Change source to super source.
     (*PP)->SourcePosition[dim] = (*PP)->CurrentSource->Position[dim];
-  } // ENDFOR dim
+  }  // ENDFOR dim
   (*PP)->SourcePositionDiff = 0.0;
 
-//  printf("before %p: lvl %" ISYM" pix %" ISYM" :: r=%" GSYM", "
-//	 "x=%" GSYM" %" GSYM" %" GSYM"\n", 
-//	 (*PP), (*PP)->level, (*PP)->ipix, (*PP)->Radius,
-//	 new_pos[0], new_pos[1], new_pos[2]);
-  
+  //  printf("before %p: lvl %" ISYM" pix %" ISYM" :: r=%" GSYM", "
+  //	 "x=%" GSYM" %" GSYM" %" GSYM"\n",
+  //	 (*PP), (*PP)->level, (*PP)->ipix, (*PP)->Radius,
+  //	 new_pos[0], new_pos[1], new_pos[2]);
+
   length = sqrt(length2);
   length_inv = 1.0 / length;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -83,36 +82,32 @@ Eint grid::RegridPausedPhotonPackage(PhotonPackageEntry** PP, grid* ParentGrid,
 
   // With the new radius, calculate new HEALPix level
   (*PP)->Radius = length;
-  (*PP)->level = (Eint) (0.5*ln2_inv * 
-		     logf(3 * M_1_PI * ((*PP)->Radius*(*PP)->Radius * dx2_inv)));
+  (*PP)->level =
+      (Eint)(0.5 * ln2_inv * logf(3 * M_1_PI * ((*PP)->Radius * (*PP)->Radius * dx2_inv)));
   (*PP)->level = enzo::min(enzo::max((*PP)->level, 0), MAX_HEALPIX_LEVEL);
 
   // Adjust CurrentTime to equal (Radius / c)
   (*PP)->CurrentTime = PhotonTime + length / LightSpeed;
 
   // Calculate new pixel number with the super source
-  vec2pix_nest64((int64_t) (1 << (*PP)->level), vec, &((*PP)->ipix));
+  vec2pix_nest64((int64_t)(1 << (*PP)->level), vec, &((*PP)->ipix));
 
-  pix2vec_nest64((int64_t) (1 << (*PP)->level), (*PP)->ipix, new_vec);
+  pix2vec_nest64((int64_t)(1 << (*PP)->level), (*PP)->ipix, new_vec);
 
   // Calculate new photon package and see if it needs to be moved.
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    new_pos[dim] = (*PP)->SourcePosition[dim] + new_vec[dim]*(*PP)->Radius;
-    int_pos[dim] = (Eint) ((new_pos[dim] - this->GridLeftEdge[dim]) * dx_inv + 
-			  GridStartIndex[dim]);
+    new_pos[dim] = (*PP)->SourcePosition[dim] + new_vec[dim] * (*PP)->Radius;
+    int_pos[dim] = (Eint)((new_pos[dim] - this->GridLeftEdge[dim]) * dx_inv + GridStartIndex[dim]);
   }
-//  printf("after %p:  lvl %" ISYM" pix %" ISYM" :: r=%" GSYM", "
-//	 "x=%" GSYM" %" GSYM" %" GSYM"\n", 
-//	 (*PP), (*PP)->level, (*PP)->ipix, (*PP)->Radius,
-//	 new_pos[0], new_pos[1], new_pos[2]);
-    
+  //  printf("after %p:  lvl %" ISYM" pix %" ISYM" :: r=%" GSYM", "
+  //	 "x=%" GSYM" %" GSYM" %" GSYM"\n",
+  //	 (*PP), (*PP)->level, (*PP)->ipix, (*PP)->Radius,
+  //	 new_pos[0], new_pos[1], new_pos[2]);
+
   index = GRIDINDEX_NOGHOST(int_pos[0], int_pos[1], int_pos[2]);
   if (SubgridMarker[index] != this)
-    this->FindPhotonNewGrid(index, new_pos, new_vec, int_pos,
-			    *PP, *MoveToGrid,
-			    DeltaLevel, DomainWidth, DeleteMe, 
-			    ParentGrid);
+    this->FindPhotonNewGrid(index, new_pos, new_vec, int_pos, *PP, *MoveToGrid, DeltaLevel,
+                            DomainWidth, DeleteMe, ParentGrid);
 
   return SUCCESS;
-
 }

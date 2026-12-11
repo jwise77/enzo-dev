@@ -32,42 +32,35 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
 Eint MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-			  TopGridData *MetaData)
-{
-
+                           TopGridData *MetaData) {
   /* Return if this does not concern us */
 
-  if (ResetMagneticField != TRUE || 
-      (HydroMethod != MHD_RK && HydroMethod != HD_RK) ||
-      !(MetaData->FirstTimestepAfterRestart)) 
+  if (ResetMagneticField != TRUE || (HydroMethod != MHD_RK && HydroMethod != HD_RK) ||
+      !(MetaData->FirstTimestepAfterRestart))
     return SUCCESS;
 
   Eint level, grid1;
   HierarchyEntry **Grids;
   Eint NumberOfGrids;
-  
+
   enzo::print(stdout, "Resetting magnetic fields at the start.\n");
 
-  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY-1; level++) {
-    
-//  fprintf(stdout, "Resetting magnetic fields at level = %" ISYM " ...\n", level);
+  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++) {
+    //  fprintf(stdout, "Resetting magnetic fields at level = %" ISYM " ...\n", level);
 
     NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-    
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      
-      if (Grids[grid1]->GridData->MagneticFieldResetter(level) == FAIL) {
-	ENZO_FAIL("Error in grid::MagneticFieldResetter.\n");
 
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      if (Grids[grid1]->GridData->MagneticFieldResetter(level) == FAIL) {
+        ENZO_FAIL("Error in grid::MagneticFieldResetter.\n");
       }
-      
+
     }  // loop for grid1
-    
-    CommunicationBarrier(); 
+
+    CommunicationBarrier();
 
   }  // loop for level
 
@@ -76,12 +69,4 @@ Eint MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
   ResetMagneticField = 0;
 
   return SUCCESS;
-
 }
-
-
-
-
-
-
-

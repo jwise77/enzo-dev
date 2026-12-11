@@ -31,21 +31,15 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
-				 Eint TopGridDims[]);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
+Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
 Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
-Eint SetSubgridMarker(TopGridData &MetaData, 
-		     LevelHierarchyEntry *LevelArray[], Eint level,
-		     Eint UpdateReplicatedGridsOnly)
-{
-
+Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                      Eint UpdateReplicatedGridsOnly) {
   if (!RadiativeTransfer)
     return SUCCESS;
 
@@ -83,48 +77,43 @@ Eint SetSubgridMarker(TopGridData &MetaData,
   Eint temp_proc, ori_proc;
 
   if (UpdateReplicatedGridsOnly) {
-    for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY-1; i++) {
+    for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       if (NumberOfGrids[i] > 0) {
-	UpdateMask[i] = new char[NumberOfGrids[i]];
-	for (grid1 = 0; grid1 < NumberOfGrids[i]; grid1++) {
-	  temp_proc = Grids[i][grid1]->GridData->ReturnProcessorNumber();
-	  ori_proc = Grids[i][grid1]->GridData->ReturnOriginalProcessorNumber();
-	  UpdateMask[i][grid1] = (temp_proc != ori_proc) ? TRUE : FALSE;
-	} // ENDFOR grids
-      } // ENDIF grids>0
-    } // ENDFOR level
+        UpdateMask[i] = new char[NumberOfGrids[i]];
+        for (grid1 = 0; grid1 < NumberOfGrids[i]; grid1++) {
+          temp_proc = Grids[i][grid1]->GridData->ReturnProcessorNumber();
+          ori_proc = Grids[i][grid1]->GridData->ReturnOriginalProcessorNumber();
+          UpdateMask[i][grid1] = (temp_proc != ori_proc) ? TRUE : FALSE;
+        }  // ENDFOR grids
+      }  // ENDIF grids>0
+    }  // ENDFOR level
   } else {
-    for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY-1; i++) {
+    for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       if (NumberOfGrids[i] > 0) {
-	UpdateMask[i] = new char[NumberOfGrids[i]];
-	for (grid1 = 0; grid1 < NumberOfGrids[i]; grid1++)
-	  UpdateMask[i][grid1] = TRUE;
-      } // ENDIF grids>0
-    } // ENDFOR level
-  } // ENDELSE
+        UpdateMask[i] = new char[NumberOfGrids[i]];
+        for (grid1 = 0; grid1 < NumberOfGrids[i]; grid1++)
+          UpdateMask[i][grid1] = TRUE;
+      }  // ENDIF grids>0
+    }  // ENDFOR level
+  }  // ENDELSE
 
-  for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY-1; i++)  {
-
+  for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
     /* Initialize and fill out the fast sibling chaining mesh. */
 
-    FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank,
-				 MetaData.TopGridDims);
+    FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank, MetaData.TopGridDims);
     for (Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel)
       Temp->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
 
     /* 1. First the grid marks itself */
 
-    for (Temp = LevelArray[i], grid1 = 0; Temp; 
-	 Temp = Temp->NextGridThisLevel, grid1++)
+    for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++)
       if (UpdateMask[i][grid1]) {
-	Temp->GridData->
-	  CheckForOverlap(Temp->GridData,
-			  MetaData.LeftFaceBoundaryCondition,
-			  MetaData.RightFaceBoundaryCondition,
-			  &grid::SetSubgridMarkerFromSibling);
+        Temp->GridData->CheckForOverlap(Temp->GridData, MetaData.LeftFaceBoundaryCondition,
+                                        MetaData.RightFaceBoundaryCondition,
+                                        &grid::SetSubgridMarkerFromSibling);
       }
-      //Temp->GridData->SetSubgridMarkerFromSubgrid(Temp->GridData);
-      
+    //Temp->GridData->SetSubgridMarkerFromSubgrid(Temp->GridData);
+
     /* 2. Mark the parent in the ghost zones.  MOVED: after the grid
        loop to include SubgridMarker in parent's ghost zones. */
 
@@ -138,26 +127,23 @@ Eint SetSubgridMarker(TopGridData &MetaData,
     *******************************************************************/
 
     if (i > 0) {
-      
       /* First stage: Post receives */
 
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       CommunicationReceiveIndex = 0;
-      for (Temp = LevelArray[i], grid1=0; Temp; 
-	   Temp = Temp->NextGridThisLevel, grid1++) {
-	if (UpdateMask[i][grid1])
-	  Temp->GridData->SetSubgridMarkerFromParent
-	    (Temp->GridHierarchyEntry->ParentGrid->GridData, i);
+      for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++) {
+        if (UpdateMask[i][grid1])
+          Temp->GridData->SetSubgridMarkerFromParent(Temp->GridHierarchyEntry->ParentGrid->GridData,
+                                                     i);
       }
 
       /* Second stage: Send data */
 
       CommunicationDirection = COMMUNICATION_SEND;
-      for (Temp = LevelArray[i], grid1=0; Temp; 
-	   Temp = Temp->NextGridThisLevel, grid1++) {
-	if (UpdateMask[i][grid1])
-	  Temp->GridData->SetSubgridMarkerFromParent
-	    (Temp->GridHierarchyEntry->ParentGrid->GridData, i);
+      for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++) {
+        if (UpdateMask[i][grid1])
+          Temp->GridData->SetSubgridMarkerFromParent(Temp->GridHierarchyEntry->ParentGrid->GridData,
+                                                     i);
       }
 
       /* Third stage: Receive and process data */
@@ -168,71 +154,64 @@ Eint SetSubgridMarker(TopGridData &MetaData,
 	 in the ghost zones of SubgridMarker) received during
 	 communication into grid pointers if the parent is on a
 	 different processor */
-      
-      for (Temp = LevelArray[i], grid1=0; Temp; 
-	   Temp = Temp->NextGridThisLevel, grid1++)
-	if (UpdateMask[i][grid1])
-	  Temp->GridData->SubgridMarkerPostParallelGZ
-	    (Temp->GridHierarchyEntry->ParentGrid->GridData, Grids,
-	     NumberOfGrids);
 
-    } // ENDIF level > 0
+      for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++)
+        if (UpdateMask[i][grid1])
+          Temp->GridData->SubgridMarkerPostParallelGZ(
+              Temp->GridHierarchyEntry->ParentGrid->GridData, Grids, NumberOfGrids);
+
+    }  // ENDIF level > 0
 
     /* 3. Mark subgrids next */
 
-    for (Temp = LevelArray[i], grid1=0; Temp; 
-	 Temp = Temp->NextGridThisLevel, grid1++)
+    for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++)
       if (UpdateMask[i][grid1]) {
-	Subgrid = Temp->GridHierarchyEntry->NextGridNextLevel;
-	while (Subgrid != NULL) {
-	  Temp->GridData->SetSubgridMarkerFromSubgrid(Subgrid->GridData);
-	  Subgrid = Subgrid->NextGridThisLevel;
-	} // ENDWHILE Subgrid
-      } // ENDIF UpdateMask
+        Subgrid = Temp->GridHierarchyEntry->NextGridNextLevel;
+        while (Subgrid != NULL) {
+          Temp->GridData->SetSubgridMarkerFromSubgrid(Subgrid->GridData);
+          Subgrid = Subgrid->NextGridThisLevel;
+        }  // ENDWHILE Subgrid
+      }  // ENDIF UpdateMask
 
     /* 4. Mark ghost zones with any siblings for level>0 because we
        have to treat the domain boundaries differntly */
 
-    for (Temp = LevelArray[i], grid1=0; Temp; 
-	 Temp = Temp->NextGridThisLevel, grid1++)
+    for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++)
       if (UpdateMask[i][grid1]) {
-      
-	/* Get a list of possible siblings from the chaining mesh */
-	
-	Temp->GridData->FastSiblingLocatorFindSiblings
-	  (&ChainingMesh, &SiblingList, MetaData.LeftFaceBoundaryCondition,
-	   MetaData.RightFaceBoundaryCondition);
-	
-	for (grid2 = 0; grid2 < SiblingList.NumberOfSiblings; grid2++)
-	  if (Temp->GridData != SiblingList.GridList[grid2])
-	    Temp->GridData->
-	      CheckForOverlap(SiblingList.GridList[grid2],
-			      MetaData.LeftFaceBoundaryCondition,
-			      MetaData.RightFaceBoundaryCondition,
-			      &grid::SetSubgridMarkerFromSibling);
-	
-	delete [] SiblingList.GridList;
+        /* Get a list of possible siblings from the chaining mesh */
 
-      } // ENDIF UpdateMask
-    
+        Temp->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
+                                                       MetaData.LeftFaceBoundaryCondition,
+                                                       MetaData.RightFaceBoundaryCondition);
+
+        for (grid2 = 0; grid2 < SiblingList.NumberOfSiblings; grid2++)
+          if (Temp->GridData != SiblingList.GridList[grid2])
+            Temp->GridData->CheckForOverlap(
+                SiblingList.GridList[grid2], MetaData.LeftFaceBoundaryCondition,
+                MetaData.RightFaceBoundaryCondition, &grid::SetSubgridMarkerFromSibling);
+
+        delete[] SiblingList.GridList;
+
+      }  // ENDIF UpdateMask
+
 #define NO_DEBUG
 #ifdef DEBUG
     for (Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel) {
       Temp->GridData->CheckSubgridMarker();
     }
-#endif    
+#endif
 
-    FastSiblingLocatorFinalize(&ChainingMesh);      
+    FastSiblingLocatorFinalize(&ChainingMesh);
 
-  } // ENDFOR levels
+  }  // ENDFOR levels
 
   /* Cleanup */
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
     if (LevelArray[i] != NULL)
-      delete [] Grids[i];
+      delete[] Grids[i];
     if (UpdateMask[i] != NULL)
-      delete [] UpdateMask[i];
+      delete[] UpdateMask[i];
   }
 
   return SUCCESS;

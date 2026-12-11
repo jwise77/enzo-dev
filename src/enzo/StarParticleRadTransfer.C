@@ -32,16 +32,12 @@
 
 #define NO_MEAN_ENERGY
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
 void DeleteGlobalRadiationSources(void);
 
-Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level,
-			    Star *AllStars)
-{
-
+Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level, Star *AllStars) {
   /* If photon test simulation, don't change the radiation sources. */
   if (ProblemType == 50)
     return SUCCESS;
@@ -65,37 +61,36 @@ Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level,
   /* Retrieve the units */
 
   //FLOAT Time = LevelArray[level]->GridData->ReturnTime();
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, PhotonTime);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
   // Convert from #/s to RT units
-  double LConv = (double) TimeUnits / pow(LengthUnits,3);
+  double LConv = (double)TimeUnits / pow(LengthUnits, 3);
 
   // Convert to years
   Real TimeInYears = yr_s / TimeUnits;
 
   for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
-
     // Check the rules if this star particle is radiative
     if (cstar->IsARadiationSource(PhotonTime)) {
-
       // Calculate photon luminosity
       if (cstar->ComputePhotonRates(TimeUnits, nbins, energies, Q) == FAIL) {
-	ENZO_FAIL("Error in ComputePhotonRates.\n");
+        ENZO_FAIL("Error in ComputePhotonRates.\n");
       }
-      
+
       QTotal = 0;
-      for (j = 0; j < nbins; j++) QTotal += Q[j];
-      for (j = 0; j < nbins; j++) Q[j] /= QTotal;
-      if (QTotal < tiny_number) continue;
+      for (j = 0; j < nbins; j++)
+        QTotal += Q[j];
+      for (j = 0; j < nbins; j++)
+        Q[j] /= QTotal;
+      if (QTotal < tiny_number)
+        continue;
 
 #ifdef USE_MEAN_ENERGY
       double meanEnergy = 0;
       nbins = 1;
       for (j = 0; j < nbins; j++)
-	meanEnergy += energies[j] * Q[j];
+        meanEnergy += energies[j] * Q[j];
       meanEnergy /= QTotal;
       energies[0] = meanEnergy;
       Q[0] = QTotal;
@@ -103,50 +98,49 @@ Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level,
 
       /* (TODO) If requested, calculate ramping time for the luminosity */
 
-      Real ramptime = 0.0;   // zero for no ramp
+      Real ramptime = 0.0;  // zero for no ramp
       if (cstar->ReturnType() == PopII) {
-	if (StarClusterUnresolvedModel) {  // Cen & Ostriker
-	  ramptime = cstar->ReturnLifetime();
-	} else {  // Wise & Cen
-	  ramptime = TimeInYears * StarClusterMinDynamicalTime;
-	}
+        if (StarClusterUnresolvedModel) {  // Cen & Ostriker
+          ramptime = cstar->ReturnLifetime();
+        } else {  // Wise & Cen
+          ramptime = TimeInYears * StarClusterMinDynamicalTime;
+        }
       } else if (cstar->ReturnType() == PopIII)
-	// should be an parameter or determined from the data
-	ramptime = TimeInYears * 10e3;
+        // should be an parameter or determined from the data
+        ramptime = TimeInYears * 10e3;
       else if (cstar->ReturnType() == SimpleSource)
-	ramptime = TimeInYears * 1e6 * SimpleRampTime;
+        ramptime = TimeInYears * 1e6 * SimpleRampTime;
 
       /* Transfer the shining particle properties to the radiative
 	 transfer source particle */
 
       RadiationSourceEntry *RadSource;
       RadSource = cstar->RadiationSourceInitialize();
-      RadSource->Luminosity     = QTotal * LConv;
-      RadSource->RampTime       = ramptime;
-      RadSource->EnergyBins     = nbins;
-      RadSource->Energy         = new Real[nbins];
-      RadSource->SED            = new Real[nbins];
+      RadSource->Luminosity = QTotal * LConv;
+      RadSource->RampTime = ramptime;
+      RadSource->EnergyBins = nbins;
+      RadSource->Energy = new Real[nbins];
+      RadSource->SED = new Real[nbins];
       if (RadiativeTransferOpticallyThinH2)
-	RadSource->LWLuminosity = Q[3] * LConv;
+        RadSource->LWLuminosity = Q[3] * LConv;
       else
-	RadSource->LWLuminosity = 0.0;
-      
+        RadSource->LWLuminosity = 0.0;
+
       for (j = 0; j < nbins; j++) {
-	RadSource->Energy[j] = energies[j];
-	RadSource->SED[j]    = Q[j];
+        RadSource->Energy[j] = energies[j];
+        RadSource->SED[j] = Q[j];
       }
 
       // if the source needs a beaming direction, define it here
-      RadSource->Orientation    = NULL;
+      RadSource->Orientation = NULL;
 
       if (GlobalRadiationSources->NextSource != NULL)
-	GlobalRadiationSources->NextSource->PreviousSource = RadSource;
+        GlobalRadiationSources->NextSource->PreviousSource = RadSource;
       GlobalRadiationSources->NextSource = RadSource;
-      
-    } // ENDIF is a radiation source?
 
-  } // ENDFOR stars
+    }  // ENDIF is a radiation source?
+
+  }  // ENDFOR stars
 
   return SUCCESS;
-
 }

@@ -25,22 +25,19 @@
 #include "Grid.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
-{
-
+Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0,
-    B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
+       B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
 
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				   Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum);
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
 
   if (CRModel) {
     if ((CRNum = FindField(CRDensity, FieldType, NumberOfBaryonFields)) < 0)
@@ -53,14 +50,14 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
   }
 
   for (dim = 0, activesize = 1; dim < GridRank; dim++) {
-    activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
+    activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
   }
 
   Real *D = NULL, *sum = NULL;
   Real SmallX = 1e-20;
 
   // ORIGINAL
-  if ( (NSpecies+NColor) > 0) {
+  if ((NSpecies + NColor) > 0) {
     D = new Real[activesize];
     sum = new Real[activesize];
     for (i = 0; i < activesize; i++) {
@@ -69,36 +66,46 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
     }
   }
 
-  Real *Prim[NEQ_MHD+NSpecies+NColor];
-  Real *OldPrim[NEQ_MHD+NSpecies+NColor];
-  this->ReturnHydroRKPointers(Prim, false);   
+  Real *Prim[NEQ_MHD + NSpecies + NColor];
+  Real *OldPrim[NEQ_MHD + NSpecies + NColor];
+  this->ReturnHydroRKPointers(Prim, false);
   this->ReturnOldHydroRKPointers(OldPrim, false);
 
   //##### Want to mix species and colors for renormalization?  Normally you don't
   Eint NSpecies_renorm;
-  if (MixSpeciesAndColors) 
-    NSpecies_renorm = NSpecies+NColor;
+  if (MixSpeciesAndColors)
+    NSpecies_renorm = NSpecies + NColor;
   else if (NoMultiSpeciesButColors) {
     NSpecies_renorm = NSpecies;
-  }
-  else
-    switch (MultiSpecies) { //update pure species! not colours!
-    case 0:  NSpecies_renorm = 0;  break;
-    case 1:  NSpecies_renorm = 5;  break;
-    case 2:  NSpecies_renorm = 8;  break;
-    case 3:  NSpecies_renorm = 11; break;
-    default: NSpecies_renorm = 0;  break;
+  } else
+    switch (MultiSpecies) {  //update pure species! not colours!
+      case 0:
+        NSpecies_renorm = 0;
+        break;
+      case 1:
+        NSpecies_renorm = 5;
+        break;
+      case 2:
+        NSpecies_renorm = 8;
+        break;
+      case 3:
+        NSpecies_renorm = 11;
+        break;
+      default:
+        NSpecies_renorm = 0;
+        break;
     }
-  
+
   // update species
-  for (field = NEQ_MHD; field < NEQ_MHD+NSpecies_renorm; field++) {  
+  for (field = NEQ_MHD; field < NEQ_MHD + NSpecies_renorm; field++) {
     n = 0;
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+        igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
         for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++, igrid++) {
-          Prim[field][igrid] = c1*OldPrim[field][igrid] +
-            (1-c1)*Prim[field][igrid]*Prim[iden][igrid] + c2*dU[field][n];
+          Prim[field][igrid] = c1 * OldPrim[field][igrid] +
+                               (1 - c1) * Prim[field][igrid] * Prim[iden][igrid] +
+                               c2 * dU[field][n];
           if (NoMultiSpeciesButColors != 1)
             D[n] += Prim[field][igrid];
         }
@@ -106,22 +113,22 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
     }
   }
 
-  // renormalize species 
+  // renormalize species
   if (NoMultiSpeciesButColors != 1) {
-    for (field = NEQ_MHD; field < NEQ_MHD+NSpecies_renorm; field++) {
+    for (field = NEQ_MHD; field < NEQ_MHD + NSpecies_renorm; field++) {
       n = 0;
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
           igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
           for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++, igrid++) {
-            Prim[field][igrid] = enzo::min(1.0, enzo::max((Prim[field][igrid]/D[n]), SmallX));
+            Prim[field][igrid] = enzo::min(1.0, enzo::max((Prim[field][igrid] / D[n]), SmallX));
             sum[n] += Prim[field][igrid];
           }
         }
       }
     }
-    
-    for (field = NEQ_MHD; field < NEQ_MHD+NSpecies_renorm; field++) {
+
+    for (field = NEQ_MHD; field < NEQ_MHD + NSpecies_renorm; field++) {
       n = 0;
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -131,177 +138,188 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2)
         }
       }
     }
-  } //close if (NoMultiSpeciesButColors == 1)
+  }  //close if (NoMultiSpeciesButColors == 1)
   /* Update conserved variables */
 
-  Real rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old, eint_old = 0.0, rho, vx, vy, vz, etot, Tau, eint = 0.0, p = 0.0, v2 = 0.0, D_new, S1_new, S2_new, S3_new, Tau_new, h, cs, dpdrho, dpde, Eint_new = 0.0, Bx_old, By_old, Bz_old, Bx, By, Bz, Bx_new, By_new, Bz_new, Phi_old, Phi, Phi_new, B2, ecr_old = 0.0, ecr = 0.0, ECR_new = 0.0;
+  Real rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old,
+      eint_old = 0.0, rho, vx, vy, vz, etot, Tau, eint = 0.0, p = 0.0, v2 = 0.0, D_new, S1_new,
+      S2_new, S3_new, Tau_new, h, cs, dpdrho, dpde, Eint_new = 0.0, Bx_old, By_old, Bz_old, Bx, By,
+      Bz, Bx_new, By_new, Bz_new, Phi_old, Phi, Phi_new, B2, ecr_old = 0.0, ecr = 0.0,
+      ECR_new = 0.0;
 
   Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
 
   n = 0;
 
- 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-	// first convert to conserved variables to do the update
-	igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
+        // first convert to conserved variables to do the update
+        igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
 
-	rho_old  = OldBaryonField[DensNum][igrid];
-	vx_old   = OldBaryonField[Vel1Num][igrid];
-	vy_old   = OldBaryonField[Vel2Num][igrid];
-	vz_old   = OldBaryonField[Vel3Num][igrid];
-	etot_old = OldBaryonField[TENum][igrid];
-	Tau_old = rho_old*etot_old;
-	if (DualEnergyFormalism) {
-	  eint_old = OldBaryonField[GENum][igrid];
-	}
-	Bx_old   = OldBaryonField[B1Num][igrid];
-	By_old   = OldBaryonField[B2Num][igrid];
-	Bz_old   = OldBaryonField[B3Num][igrid];
-	Phi_old  = OldBaryonField[PhiNum][igrid];
-	if (CRModel){
+        rho_old = OldBaryonField[DensNum][igrid];
+        vx_old = OldBaryonField[Vel1Num][igrid];
+        vy_old = OldBaryonField[Vel2Num][igrid];
+        vz_old = OldBaryonField[Vel3Num][igrid];
+        etot_old = OldBaryonField[TENum][igrid];
+        Tau_old = rho_old * etot_old;
+        if (DualEnergyFormalism) {
+          eint_old = OldBaryonField[GENum][igrid];
+        }
+        Bx_old = OldBaryonField[B1Num][igrid];
+        By_old = OldBaryonField[B2Num][igrid];
+        Bz_old = OldBaryonField[B3Num][igrid];
+        Phi_old = OldBaryonField[PhiNum][igrid];
+        if (CRModel) {
           ecr_old = OldBaryonField[CRNum][igrid];
-	}
+        }
 
-	rho  = BaryonField[DensNum][igrid];
-	vx   = BaryonField[Vel1Num][igrid];
-	vy   = BaryonField[Vel2Num][igrid];
-	vz   = BaryonField[Vel3Num][igrid];
-	etot = BaryonField[TENum][igrid];
-	Tau  = rho*etot;
-	if (DualEnergyFormalism) {
-	  eint = BaryonField[GENum][igrid];
-	}
-	Bx   = BaryonField[B1Num][igrid];
-	By   = BaryonField[B2Num][igrid];
-	Bz   = BaryonField[B3Num][igrid];
-	Phi  = BaryonField[PhiNum ][igrid];
-        if (CRModel){
+        rho = BaryonField[DensNum][igrid];
+        vx = BaryonField[Vel1Num][igrid];
+        vy = BaryonField[Vel2Num][igrid];
+        vz = BaryonField[Vel3Num][igrid];
+        etot = BaryonField[TENum][igrid];
+        Tau = rho * etot;
+        if (DualEnergyFormalism) {
+          eint = BaryonField[GENum][igrid];
+        }
+        Bx = BaryonField[B1Num][igrid];
+        By = BaryonField[B2Num][igrid];
+        Bz = BaryonField[B3Num][igrid];
+        Phi = BaryonField[PhiNum][igrid];
+        if (CRModel) {
           ecr = BaryonField[CRNum][igrid];
-	}
+        }
 
-	D_new   = c1*rho_old + (1.0-c1)*rho + c2*dU[iD][n];
-	S1_new  = c1*rho_old*vx_old + (1.0-c1)*rho*vx + c2*dU[iS1][n];
-	S2_new  = c1*rho_old*vy_old + (1.0-c1)*rho*vy + c2*dU[iS2][n];
-	S3_new  = c1*rho_old*vz_old + (1.0-c1)*rho*vz + c2*dU[iS3][n];
-	Tau_new = c1*Tau_old + (1.0-c1)*Tau + c2*dU[iEtot][n];
-	Bx_new  = c1*Bx_old + (1.0-c1)*Bx + c2*dU[iBx][n];
-	By_new  = c1*By_old + (1.0-c1)*By + c2*dU[iBy][n];
-	Bz_new  = c1*Bz_old + (1.0-c1)*Bz + c2*dU[iBz][n];
-	Phi_new = c1*Phi_old + (1.0-c1)*Phi + c2*dU[iPhi][n];
-	if (DualEnergyFormalism) {
-	  Eint_new = c1*rho_old*eint_old + (1.0-c1)*rho*eint + c2*dU[iEint][n];
-	}
-	if (CRModel)
-          ECR_new = c1*ecr_old + (1.0-c1)*ecr + c2*dU[iCR][n];
+        D_new = c1 * rho_old + (1.0 - c1) * rho + c2 * dU[iD][n];
+        S1_new = c1 * rho_old * vx_old + (1.0 - c1) * rho * vx + c2 * dU[iS1][n];
+        S2_new = c1 * rho_old * vy_old + (1.0 - c1) * rho * vy + c2 * dU[iS2][n];
+        S3_new = c1 * rho_old * vz_old + (1.0 - c1) * rho * vz + c2 * dU[iS3][n];
+        Tau_new = c1 * Tau_old + (1.0 - c1) * Tau + c2 * dU[iEtot][n];
+        Bx_new = c1 * Bx_old + (1.0 - c1) * Bx + c2 * dU[iBx][n];
+        By_new = c1 * By_old + (1.0 - c1) * By + c2 * dU[iBy][n];
+        Bz_new = c1 * Bz_old + (1.0 - c1) * Bz + c2 * dU[iBz][n];
+        Phi_new = c1 * Phi_old + (1.0 - c1) * Phi + c2 * dU[iPhi][n];
+        if (DualEnergyFormalism) {
+          Eint_new = c1 * rho_old * eint_old + (1.0 - c1) * rho * eint + c2 * dU[iEint][n];
+        }
+        if (CRModel)
+          ECR_new = c1 * ecr_old + (1.0 - c1) * ecr + c2 * dU[iCR][n];
 
-	if (D_new < 0 || isnan(D_new)) {
+        if (D_new < 0 || isnan(D_new)) {
+          enzo::print(
+              "UpdateMHDPrim: rho <0 at {} {} {}: rho_old={:f}, rho={:f}, rho_new={:f}, "
+              "dU[iD]={:f}\n",
+              i, j, k, rho_old, rho, D_new, dU[iD][n]);
+          D_new = enzo::max(rho, SmallRho);
+          enzo::print("UpdateMHDPrim: use rho: {:f}\n", D_new);
+          //	  D_new = rho;
 
-	  enzo::print("UpdateMHDPrim: rho <0 at {} {} {}: rho_old={:f}, rho={:f}, rho_new={:f}, dU[iD]={:f}\n", i, j, k, rho_old, rho, D_new, dU[iD][n]);
-	  D_new = enzo::max(rho, SmallRho);
-	  enzo::print("UpdateMHDPrim: use rho: {:f}\n", D_new);
-	  //	  D_new = rho;
+          return FAIL;
+        }
 
-	  return FAIL;
-	}
-
-	// convert back to primitives
-	vx = S1_new/D_new;
-	vy = S2_new/D_new;
-	vz = S3_new/D_new;
-	etot = Tau_new/D_new;
-        if (CRModel){
+        // convert back to primitives
+        vx = S1_new / D_new;
+        vy = S2_new / D_new;
+        vz = S3_new / D_new;
+        etot = Tau_new / D_new;
+        if (CRModel) {
           if ((ECR_new < CRdensFloor) || isnan(ECR_new))
             ecr = CRdensFloor;
           else
             ecr = ECR_new;
         }
-	
-	if (etot < 0 && EOSType == 0) {
-	  v2 = vx*vx + vy*vy + vz*vz;
-	  Real v2_old = vx_old*vx_old + vy_old*vy_old + vz_old*vz_old;
-	  Real B2_old = Bx_old*vx_old + By_old*By_old + Bz_old*Bz_old;
-	  enzo::print("UpdateMHDPrim: tau < 0. etot_old={:g}, etot={:g}, etot_new={:g}, v2={:g}, v2old={:g}, dU[iTau] = {}, dtFixed = {:g}\n", Tau_old/rho_old, Tau/rho, Tau_new/D_new, v2, v2_old, enzo::full_prec(dU[iEtot][n]*CellWidth[0][0]/dtFixed), dtFixed);
-	  enzo::print("rho_new={:g}, rho={:g}, rho_old={:g}, B2_old/rho_old={:g}\n", D_new, rho, rho_old, B2_old/rho_old);
-	  //return FAIL;
-	}
 
+        if (etot < 0 && EOSType == 0) {
+          v2 = vx * vx + vy * vy + vz * vz;
+          Real v2_old = vx_old * vx_old + vy_old * vy_old + vz_old * vz_old;
+          Real B2_old = Bx_old * vx_old + By_old * By_old + Bz_old * Bz_old;
+          enzo::print(
+              "UpdateMHDPrim: tau < 0. etot_old={:g}, etot={:g}, etot_new={:g}, v2={:g}, "
+              "v2old={:g}, dU[iTau] = {}, dtFixed = {:g}\n",
+              Tau_old / rho_old, Tau / rho, Tau_new / D_new, v2, v2_old,
+              enzo::full_prec(dU[iEtot][n] * CellWidth[0][0] / dtFixed), dtFixed);
+          enzo::print("rho_new={:g}, rho={:g}, rho_old={:g}, B2_old/rho_old={:g}\n", D_new, rho,
+                      rho_old, B2_old / rho_old);
+          //return FAIL;
+        }
 
-	// if using polytropic EOS, calculate etot directly from density
-	if (EOSType > 0) { 
-	  EOS(p, D_new, eint, h, cs, dpdrho, dpde, EOSType, 0);
-	  v2 = vx*vx + vy*vy + vz*vz;
-	  B2 = Bx_new*Bx_new + By_new*By_new + Bz_new*Bz_new;
-	  etot = eint + 0.5*v2 + 0.5*B2/D_new;
-	}
-	
+        // if using polytropic EOS, calculate etot directly from density
+        if (EOSType > 0) {
+          EOS(p, D_new, eint, h, cs, dpdrho, dpde, EOSType, 0);
+          v2 = vx * vx + vy * vy + vz * vz;
+          B2 = Bx_new * Bx_new + By_new * By_new + Bz_new * Bz_new;
+          etot = eint + 0.5 * v2 + 0.5 * B2 / D_new;
+        }
 
-	BaryonField[DensNum][igrid] = D_new;
-	BaryonField[Vel1Num][igrid] = vx;
-	BaryonField[Vel2Num][igrid] = vy;
-	BaryonField[Vel3Num][igrid] = vz;
-	BaryonField[TENum][igrid] = etot;
-	BaryonField[B1Num][igrid] = Bx_new;
-	BaryonField[B2Num][igrid] = By_new;
-	BaryonField[B3Num][igrid] = Bz_new;
-	BaryonField[PhiNum][igrid] = Phi_new*exp(-c1*dtFixed*pow(C_h/C_p,2));
-	if (CRModel)
+        BaryonField[DensNum][igrid] = D_new;
+        BaryonField[Vel1Num][igrid] = vx;
+        BaryonField[Vel2Num][igrid] = vy;
+        BaryonField[Vel3Num][igrid] = vz;
+        BaryonField[TENum][igrid] = etot;
+        BaryonField[B1Num][igrid] = Bx_new;
+        BaryonField[B2Num][igrid] = By_new;
+        BaryonField[B3Num][igrid] = Bz_new;
+        BaryonField[PhiNum][igrid] = Phi_new * exp(-c1 * dtFixed * pow(C_h / C_p, 2));
+        if (CRModel)
           BaryonField[CRNum][igrid] = ecr;
 
-	if (DualEnergyFormalism) {
-	  v2 = vx*vx + vy*vy + vz*vz;
-	  B2 = Bx_new*Bx_new + By_new*By_new + Bz_new*Bz_new;
-	  eint = Eint_new/D_new;
-	  Real emin = SmallT/(Mu*(Gamma-1.0));
+        if (DualEnergyFormalism) {
+          v2 = vx * vx + vy * vy + vz * vz;
+          B2 = Bx_new * Bx_new + By_new * By_new + Bz_new * Bz_new;
+          eint = Eint_new / D_new;
+          Real emin = SmallT / (Mu * (Gamma - 1.0));
 
-	  Real eint1 = etot - 0.5*v2 - 0.5*B2/D_new;
-	  if (eint1 > 0) {
-	    EOS(p, D_new, eint1, h, cs, dpdrho, dpde, EOSType, 2);
-	  }
-	  else {
-	    cs = 0.0;
-	  }
-	  if (cs*cs > DualEnergyFormalismEta1*v2 &&  
-	      cs*cs > DualEnergyFormalismEta1*B2/D_new &&
-	      eint1 > 0.5*eint) {
-	    eint = eint1;
-	  }
-	  eint = enzo::max(eint, emin);
-	  BaryonField[GENum][igrid] = eint;
-	  BaryonField[TENum][igrid] = eint + 0.5*v2 + 0.5*B2/D_new;
+          Real eint1 = etot - 0.5 * v2 - 0.5 * B2 / D_new;
+          if (eint1 > 0) {
+            EOS(p, D_new, eint1, h, cs, dpdrho, dpde, EOSType, 2);
+          } else {
+            cs = 0.0;
+          }
+          if (cs * cs > DualEnergyFormalismEta1 * v2 &&
+              cs * cs > DualEnergyFormalismEta1 * B2 / D_new && eint1 > 0.5 * eint) {
+            eint = eint1;
+          }
+          eint = enzo::max(eint, emin);
+          BaryonField[GENum][igrid] = eint;
+          BaryonField[TENum][igrid] = eint + 0.5 * v2 + 0.5 * B2 / D_new;
 
-	            if (ProblemType == 251){
-		      //    BaryonField[DensNum][igrid] = 1;
-	    // BaryonField[GENum][igrid ] = 0;
+          if (ProblemType == 251) {
+            //    BaryonField[DensNum][igrid] = 1;
+            // BaryonField[GENum][igrid ] = 0;
             BaryonField[Vel1Num][igrid] = 0;
             BaryonField[Vel2Num][igrid] = 0;
             BaryonField[Vel3Num][igrid] = 0;
-	    }
+          }
 
-	  if (BaryonField[GENum][igrid] < 0.0) {
-	    enzo::print("UpdateMHDPrim: eint < 0, cs2={:g}, eta*v2={:g}, eint={:g}, etot={:g}, 0.5*v2={:g}, p={:g}, rho={:g},0.5*B2/rho={:g}\n", cs*cs, DualEnergyFormalismEta1*v2, eint, etot, 0.5*v2, p, D_new, 0.5*B2/rho);
-	    enzo::print("dU[{}]={:g}, dU[ieint]={:g}, eint_old={:g},eint1={:g}\n", iEtot, dU[iEtot][n], dU[iEint][n], eint_old, eint1);
-	    return FAIL;
-	  }
-	}
+          if (BaryonField[GENum][igrid] < 0.0) {
+            enzo::print(
+                "UpdateMHDPrim: eint < 0, cs2={:g}, eta*v2={:g}, eint={:g}, etot={:g}, "
+                "0.5*v2={:g}, p={:g}, rho={:g},0.5*B2/rho={:g}\n",
+                cs * cs, DualEnergyFormalismEta1 * v2, eint, etot, 0.5 * v2, p, D_new,
+                0.5 * B2 / rho);
+            enzo::print("dU[{}]={:g}, dU[ieint]={:g}, eint_old={:g},eint1={:g}\n", iEtot,
+                        dU[iEtot][n], dU[iEint][n], eint_old, eint1);
+            return FAIL;
+          }
+        }
       }
     }
   }
 
-  // Convert species from mass fraction to density  
+  // Convert species from mass fraction to density
   if (NoMultiSpeciesButColors != 1)
-    for (field = NEQ_MHD; field < NEQ_MHD+NSpecies+NColor; field++)  
-      for (n = 0; n < size; n++) 
+    for (field = NEQ_MHD; field < NEQ_MHD + NSpecies + NColor; field++)
+      for (n = 0; n < size; n++)
         Prim[field][n] *= Prim[iden][n];
 
   this->UpdateElectronDensity();
 
-  if ( (NSpecies+NColor) > 0) {
-    delete [] D;
-    delete [] sum;
+  if ((NSpecies + NColor) > 0) {
+    delete[] D;
+    delete[] sum;
   }
-  
+
   return SUCCESS;
 }

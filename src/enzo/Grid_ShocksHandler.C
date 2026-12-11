@@ -23,33 +23,34 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::ShocksHandler()
-{
-  if (!ShockMethod) return SUCCESS; 
+
+Eint grid::ShocksHandler() {
+  if (!ShockMethod)
+    return SUCCESS;
   Eint shock_status;
 
-  if (FindShocksOnlyOnOutput == 1) return SUCCESS;
-  
-  switch(ShockMethod){
-  case 1:
-    shock_status = this->FindShocks();
-    break;
-  case 2:
-    shock_status = this->FindTempSplitShocks();
-    break;
-  case 3:
-    shock_status = this->FindVelShocks();
-    break;
-  case 4:
-    shock_status = this->FindVelSplitShocks();
-    break;
-  default:
-    shock_status = FAIL;
-    enzo::print(stderr, "Invalid ShockMethod Value {}\n", ShockMethod);
+  if (FindShocksOnlyOnOutput == 1)
+    return SUCCESS;
+
+  switch (ShockMethod) {
+    case 1:
+      shock_status = this->FindShocks();
+      break;
+    case 2:
+      shock_status = this->FindTempSplitShocks();
+      break;
+    case 3:
+      shock_status = this->FindVelShocks();
+      break;
+    case 4:
+      shock_status = this->FindVelSplitShocks();
+      break;
+    default:
+      shock_status = FAIL;
+      enzo::print(stderr, "Invalid ShockMethod Value {}\n", ShockMethod);
   }
 
-  if(shock_status == FAIL){
+  if (shock_status == FAIL) {
     ENZO_FAIL("Error in grid->ShocksHandler.");
   }
   return SUCCESS;

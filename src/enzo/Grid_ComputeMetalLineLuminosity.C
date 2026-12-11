@@ -33,12 +33,9 @@
 
 Eint FindField(Eint f, Eint farray[], Eint n);
 
-Eint grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis, 
-				     Real *temperature)
-{
-
+Eint grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis, Real *temperature) {
   /* Return if this doesn't concern us. */
-  
+
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0)
     return SUCCESS;
 
@@ -60,13 +57,12 @@ Eint grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis,
   Real dlogtem, dlogxe, x_e;
   Eint xebin, tbin, bin;
 
-  dlogtem = log(CoolData.MR_TemperatureEnd / CoolData.MR_TemperatureStart) 
-    / Real(CoolData.MR_NumberOfTemperatureBins-1);
-  dlogxe = log(CoolData.MR_ElectronFracEnd / CoolData.MR_ElectronFracStart)
-    / Real(CoolData.MR_NumberOfElectronFracBins-1);
+  dlogtem = log(CoolData.MR_TemperatureEnd / CoolData.MR_TemperatureStart) /
+            Real(CoolData.MR_NumberOfTemperatureBins - 1);
+  dlogxe = log(CoolData.MR_ElectronFracEnd / CoolData.MR_ElectronFracStart) /
+           Real(CoolData.MR_NumberOfElectronFracBins - 1);
 
   for (i = 0; i < size; i++) {
-
     x_e = BaryonField[DeNum][i] / BaryonField[DensNum][i];
 
     /* Find table cell that corresponds to this x_e and temperature.
@@ -74,13 +70,12 @@ Eint grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis,
 
     tbin = log(temperature[i] / CoolData.MR_TemperatureStart) / dlogtem;
     xebin = log(x_e / CoolData.MR_ElectronFracStart) / dlogxe;
-    bin = (xebin * CoolData.MR_NumberOfTemperatureBins + tbin) * 
-      NUMBER_OF_COOLANTS;
+    bin = (xebin * CoolData.MR_NumberOfTemperatureBins + tbin) * NUMBER_OF_COOLANTS;
 
     for (j = 0; j < NUMBER_OF_COOLANTS; j++)
-      all_emis[j*size+i] = total_luminosity[i] * CoolData.metal_ratios[bin+j];
+      all_emis[j * size + i] = total_luminosity[i] * CoolData.metal_ratios[bin + j];
 
-  } // ENDFOR i
+  }  // ENDFOR i
 
   return SUCCESS;
 }

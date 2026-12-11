@@ -36,18 +36,14 @@
 
 #define CONVERGE 0.001
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
-Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		  Star *&AllStars, FLOAT GridTime, Eint level, Eint LoopTime = TRUE);
-Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level,
-			    Star *AllStars);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star *&AllStars,
+                   FLOAT GridTime, Eint level, Eint LoopTime = TRUE);
+Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level, Star *AllStars);
 
-Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		   Eint level, Star *AllStars)
-{
-
+Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                    Star *AllStars) {
   Eint _level;
   LevelHierarchyEntry *Temp;
 
@@ -58,19 +54,16 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Get units. */
 
-  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, 
-    DensityUnits; 
+  Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, MetaData->Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           MetaData->Time);
 
   StarParticleRadTransfer(LevelArray, level, AllStars);
 
   /* Light crossing time */
 
-
-  Real LightCrossingTime = (VelocityUnits) / 
-    (clight * RadiativeTransferPropagationSpeedFraction);
+  Real LightCrossingTime = (VelocityUnits) / (clight * RadiativeTransferPropagationSpeedFraction);
   FLOAT SavedPhotonTime = PhotonTime;
   Real SavedPhotonTimestep = dtPhoton;
   Eint savedCoupledChemistrySolver = RadiativeTransferCoupledRateSolver;
@@ -79,7 +72,7 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   if (RadiativeTransferAdaptiveTimestep == FALSE)
     dtPhoton = enzo::min(dtPhoton, LightCrossingTime);
   else
-    dtPhoton = 1.0*LightCrossingTime;
+    dtPhoton = 1.0 * LightCrossingTime;
 
   if (GlobalRadiationSources->NextSource == NULL) {
     RadiativeTransferCoupledRateSolver = savedCoupledChemistrySolver;
@@ -98,10 +91,8 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   RadiativeTransferCoupledRateSolver = FALSE;
   RadiativeTransferAdaptiveTimestep = FALSE;
 
-  while ((dtPhoton > 0.) && RadiativeTransfer && 
-	 (MetaData->Time >= PhotonTime))  {
-
-    if (debug) 
+  while ((dtPhoton > 0.) && RadiativeTransfer && (MetaData->Time >= PhotonTime)) {
+    if (debug)
       enzo::print("EvolvePhotons[restart]: dt = {:g}, Time = {:f}, ", dtPhoton, PhotonTime);
     EvolvePhotons(MetaData, LevelArray, AllStars, MetaData->Time, 0, FALSE);
 
@@ -109,24 +100,23 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     for (_level = 0; _level < MAX_DEPTH_OF_HIERARCHY; _level++) {
       Temp = LevelArray[_level];
       while (Temp != NULL) {
-	PhotonCount += Temp->GridData->CountPhotonNumber();
-	Temp = Temp->NextGridThisLevel;
+        PhotonCount += Temp->GridData->CountPhotonNumber();
+        Temp = Temp->NextGridThisLevel;
       }
     }
 
 #ifdef USE_MPI
     Eint value = PhotonCount;
     MPI_Allreduce(&value, &PhotonCount, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
-#endif /* USE_MPI */    
+#endif /* USE_MPI */
 
     if (LastPhotonCount > 0)
-      if (Real(PhotonCount-LastPhotonCount)/Real(LastPhotonCount) < CONVERGE) {
-	PhotonTime = SavedPhotonTime + enzo::coord_epsilon;
-	break;
+      if (Real(PhotonCount - LastPhotonCount) / Real(LastPhotonCount) < CONVERGE) {
+        PhotonTime = SavedPhotonTime + enzo::coord_epsilon;
+        break;
       }
 
-    if ((PhotonCount == 0 && LastPhotonCount == 0) ||
-	RadiativeTransferAdaptiveTimestep > 0) {
+    if ((PhotonCount == 0 && LastPhotonCount == 0) || RadiativeTransferAdaptiveTimestep > 0) {
       PhotonTime = SavedPhotonTime + enzo::coord_epsilon;
       break;
     }
@@ -139,8 +129,8 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   for (_level = 0; _level < MAX_DEPTH_OF_HIERARCHY; _level++)
     for (Temp = LevelArray[_level]; Temp; Temp = Temp->NextGridThisLevel)
-      Temp->GridData->DeletePhotonPackages();  
-  
+      Temp->GridData->DeletePhotonPackages();
+
   RadiativeTransferAdaptiveTimestep = savedAdaptiveTimestep;
   RadiativeTransferCoupledRateSolver = savedCoupledChemistrySolver;
   dtPhoton = SavedPhotonTimestep;
@@ -160,10 +150,9 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   if (RadiativeTransferOpticallyThinH2)
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
-	Temp->GridData->InitializeTemperatureFieldForH2Shield();
-	Temp->GridData->AddH2Dissociation(AllStars, NumberOfSources);
+        Temp->GridData->InitializeTemperatureFieldForH2Shield();
+        Temp->GridData->AddH2Dissociation(AllStars, NumberOfSources);
       }
-  
-  return SUCCESS;
 
+  return SUCCESS;
 }

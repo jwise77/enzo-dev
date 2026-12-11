@@ -36,19 +36,16 @@ c
 #include "macros_and_parameters.h"
 #include "fortran.def"
 
-#define IDX(a,b,c) ( ((c)*jn + (b))*in + (a) )
+#define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
-Eint rk4(Real *repsi, Real *impsi,
-         Eint in, Eint jn, Eint kn, Eint rank,
-         Real dt, Real dx[], Real dy[], Real dz[],
-         double hmcoef)
+Eint rk4(Real *repsi, Real *impsi, Eint in, Eint jn, Eint kn, Eint rank, Real dt, Real dx[],
+         Real dy[], Real dz[], double hmcoef)
 
 {
-
   /* Local declarations */
 
   Eint i, j, k;
-  Eint size = in*jn*kn;
+  Eint size = in * jn * kn;
 
   Real *r1 = new Real[size];
   Real *i1 = new Real[size];
@@ -73,166 +70,276 @@ Eint rk4(Real *repsi, Real *impsi,
   kep2 = min(ke+2, kn-1);*/
 
   /* Compute the laplacian term */
- // fprintf(stderr, " ksm1,kep1 %" ISYM", %" ISYM"\n", ks, ke);
+  // fprintf(stderr, " ksm1,kep1 %" ISYM", %" ISYM"\n", ks, ke);
 
   // 1st step
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
-      for (i = 0; i < in; i++){
-          r1[IDX(i,j,k)] = -1.*(-1./12.*(impsi[IDX(enzo::max(i-2,0),j,k)]+impsi[IDX(enzo::min(i+2,in-1),j,k)])
-                    +4./3.*(impsi[IDX(enzo::max(i-1,0),j,k)]+impsi[IDX(enzo::min(i+1,in-1),j,k)])
-                    -5./2.*impsi[IDX(i,j,k)])/(dx[i]*dx[i])/2.*hmcoef ;
-          i1[IDX(i,j,k)] = (-1./12.*(repsi[IDX(enzo::max(i-2,0),j,k)]+repsi[IDX(enzo::min(i+2,in-1),j,k)])
-                    +4./3.*(repsi[IDX(enzo::max(i-1,0),j,k)]+repsi[IDX(enzo::min(i+1,in-1),j,k)])
-                    -5./2.*repsi[IDX(i,j,k)])/(dx[i]*dx[i])/2.*hmcoef ;
+      for (i = 0; i < in; i++) {
+        r1[IDX(i, j, k)] = -1. *
+                           (-1. / 12. *
+                                (impsi[IDX(enzo::max(i - 2, 0), j, k)] +
+                                 impsi[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+                            4. / 3. *
+                                (impsi[IDX(enzo::max(i - 1, 0), j, k)] +
+                                 impsi[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+                            5. / 2. * impsi[IDX(i, j, k)]) /
+                           (dx[i] * dx[i]) / 2. * hmcoef;
+        i1[IDX(i, j, k)] = (-1. / 12. *
+                                (repsi[IDX(enzo::max(i - 2, 0), j, k)] +
+                                 repsi[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+                            4. / 3. *
+                                (repsi[IDX(enzo::max(i - 1, 0), j, k)] +
+                                 repsi[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+                            5. / 2. * repsi[IDX(i, j, k)]) /
+                           (dx[i] * dx[i]) / 2. * hmcoef;
 
-          if (rank > 1) {
-          r1[IDX(i,j,k)] += -1.*(-1./12.*(impsi[IDX(i,enzo::max(j-2,0),k)]+impsi[IDX(i,enzo::min(j+2,jn-1),k)])
-                    +4./3.*(impsi[IDX(i,enzo::max(j-1,0),k)]+impsi[IDX(i,enzo::min(j+1,jn-1),k)])
-                    -5./2.*impsi[IDX(i,j,k)])/(dy[j]*dy[j])/2.*hmcoef ;
-          i1[IDX(i,j,k)] += (-1./12.*(repsi[IDX(i,enzo::max(j-2,0),k)]+repsi[IDX(i,enzo::min(j+2,jn-1),k)])
-                    +4./3.*(repsi[IDX(i,enzo::max(j-1,0),k)]+repsi[IDX(i,enzo::min(j+1,jn-1),k)])
-                    -5./2.*repsi[IDX(i,j,k)])/(dy[j]*dy[j])/2.*hmcoef ;
+        if (rank > 1) {
+          r1[IDX(i, j, k)] += -1. *
+                              (-1. / 12. *
+                                   (impsi[IDX(i, enzo::max(j - 2, 0), k)] +
+                                    impsi[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+                               4. / 3. *
+                                   (impsi[IDX(i, enzo::max(j - 1, 0), k)] +
+                                    impsi[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+                               5. / 2. * impsi[IDX(i, j, k)]) /
+                              (dy[j] * dy[j]) / 2. * hmcoef;
+          i1[IDX(i, j, k)] += (-1. / 12. *
+                                   (repsi[IDX(i, enzo::max(j - 2, 0), k)] +
+                                    repsi[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+                               4. / 3. *
+                                   (repsi[IDX(i, enzo::max(j - 1, 0), k)] +
+                                    repsi[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+                               5. / 2. * repsi[IDX(i, j, k)]) /
+                              (dy[j] * dy[j]) / 2. * hmcoef;
 
-          }// end rank > 1
-          if (rank > 2) {
-          r1[IDX(i,j,k)] += -1.*(-1./12.*(impsi[IDX(i,j,enzo::max(k-2,0))]+impsi[IDX(i,j,enzo::min(k+2,kn-1))])
-                    +4./3.*(impsi[IDX(i,j,enzo::max(k-1,0))]+impsi[IDX(i,j,enzo::min(k+1,kn-1))])
-                    -5./2.*impsi[IDX(i,j,k)])/(dz[k]*dz[k])/2.*hmcoef ;
-          i1[IDX(i,j,k)] += (-1./12.*(repsi[IDX(i,j,enzo::max(k-2,0))]+repsi[IDX(i,j,enzo::min(k+2,kn-1))])
-                    +4./3.*(repsi[IDX(i,j,enzo::max(k-1,0))]+repsi[IDX(i,j,enzo::min(k+1,kn-1))])
-                    -5./2.*repsi[IDX(i,j,k)])/(dz[k]*dz[k])/2.*hmcoef ;
+        }  // end rank > 1
+        if (rank > 2) {
+          r1[IDX(i, j, k)] += -1. *
+                              (-1. / 12. *
+                                   (impsi[IDX(i, j, enzo::max(k - 2, 0))] +
+                                    impsi[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+                               4. / 3. *
+                                   (impsi[IDX(i, j, enzo::max(k - 1, 0))] +
+                                    impsi[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+                               5. / 2. * impsi[IDX(i, j, k)]) /
+                              (dz[k] * dz[k]) / 2. * hmcoef;
+          i1[IDX(i, j, k)] += (-1. / 12. *
+                                   (repsi[IDX(i, j, enzo::max(k - 2, 0))] +
+                                    repsi[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+                               4. / 3. *
+                                   (repsi[IDX(i, j, enzo::max(k - 1, 0))] +
+                                    repsi[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+                               5. / 2. * repsi[IDX(i, j, k)]) /
+                              (dz[k] * dz[k]) / 2. * hmcoef;
 
-          }// end rank > 2
-      }// end loop over i
-    } // end loop over j
-  } // end loop over k */
+        }  // end rank > 2
+      }  // end loop over i
+    }  // end loop over j
+  }  // end loop over k */
 
   // 2nd step
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
-      for (i = 0; i < in; i++){
-          r2[IDX(i,j,k)] = r1[IDX(i,j,k)] - (-1./12.*(i1[IDX(enzo::max(i-2,0),j,k)]+i1[IDX(enzo::min(i+2,in-1),j,k)])
-                    +4./3.*(i1[IDX(enzo::max(i-1,0),j,k)]+i1[IDX(enzo::min(i+1,in-1),j,k)])
-                    -5./2.*i1[IDX(i,j,k)])/(dx[i]*dx[i])/2.*hmcoef * dt/2.;
-          i2[IDX(i,j,k)] = i1[IDX(i,j,k)] + (-1./12.*(r1[IDX(enzo::max(i-2,0),j,k)]+r1[IDX(enzo::min(i+2,in-1),j,k)])
-                    +4./3.*(r1[IDX(enzo::max(i-1,0),j,k)]+r1[IDX(enzo::min(i+1,in-1),j,k)])
-                    -5./2.*r1[IDX(i,j,k)])/(dx[i]*dx[i])/2.*hmcoef * dt/2.;
+      for (i = 0; i < in; i++) {
+        r2[IDX(i, j, k)] =
+            r1[IDX(i, j, k)] -
+            (-1. / 12. *
+                 (i1[IDX(enzo::max(i - 2, 0), j, k)] + i1[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+             4. / 3. *
+                 (i1[IDX(enzo::max(i - 1, 0), j, k)] + i1[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+             5. / 2. * i1[IDX(i, j, k)]) /
+                (dx[i] * dx[i]) / 2. * hmcoef * dt / 2.;
+        i2[IDX(i, j, k)] =
+            i1[IDX(i, j, k)] +
+            (-1. / 12. *
+                 (r1[IDX(enzo::max(i - 2, 0), j, k)] + r1[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+             4. / 3. *
+                 (r1[IDX(enzo::max(i - 1, 0), j, k)] + r1[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+             5. / 2. * r1[IDX(i, j, k)]) /
+                (dx[i] * dx[i]) / 2. * hmcoef * dt / 2.;
 
-          if (rank > 1) {
-          r2[IDX(i,j,k)] += -(-1./12.*(i1[IDX(i,enzo::max(j-2,0),k)]+i1[IDX(i,enzo::min(j+2,jn-1),k)])
-                    +4./3.*(i1[IDX(i,enzo::max(j-1,0),k)]+i1[IDX(i,enzo::min(j+1,jn-1),k)])
-                    -5./2.*i1[IDX(i,j,k)])/(dy[j]*dy[j])/2.*hmcoef * dt/2.;
-          i2[IDX(i,j,k)] +=  (-1./12.*(r1[IDX(i,enzo::max(j-2,0),k)]+r1[IDX(i,enzo::min(j+2,jn-1),k)])
-                    +4./3.*(r1[IDX(i,enzo::max(j-1,0),k)]+r1[IDX(i,enzo::min(j+1,jn-1),k)])
-                    -5./2.*r1[IDX(i,j,k)])/(dy[j]*dy[j])/2.*hmcoef * dt/2.;
+        if (rank > 1) {
+          r2[IDX(i, j, k)] +=
+              -(-1. / 12. *
+                    (i1[IDX(i, enzo::max(j - 2, 0), k)] + i1[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+                4. / 3. *
+                    (i1[IDX(i, enzo::max(j - 1, 0), k)] + i1[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+                5. / 2. * i1[IDX(i, j, k)]) /
+              (dy[j] * dy[j]) / 2. * hmcoef * dt / 2.;
+          i2[IDX(i, j, k)] +=
+              (-1. / 12. *
+                   (r1[IDX(i, enzo::max(j - 2, 0), k)] + r1[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+               4. / 3. *
+                   (r1[IDX(i, enzo::max(j - 1, 0), k)] + r1[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+               5. / 2. * r1[IDX(i, j, k)]) /
+              (dy[j] * dy[j]) / 2. * hmcoef * dt / 2.;
 
-          }// end rank > 1
-          if (rank > 2) {
-          r2[IDX(i,j,k)] += -(-1./12.*(i1[IDX(i,j,enzo::max(k-2,0))]+i1[IDX(i,j,enzo::min(k+2,kn-1))])
-                    +4./3.*(i1[IDX(i,j,enzo::max(k-1,0))]+i1[IDX(i,j,enzo::min(k+1,kn-1))])
-                    -5./2.*i1[IDX(i,j,k)])/(dz[k]*dz[k])/2.*hmcoef * dt/2.;
-          i2[IDX(i,j,k)] +=  (-1./12.*(r1[IDX(i,j,enzo::max(k-2,0))]+r1[IDX(i,j,enzo::min(k+2,kn-1))])
-                    +4./3.*(r1[IDX(i,j,enzo::max(k-1,0))]+r1[IDX(i,j,enzo::min(k+1,kn-1))])
-                    -5./2.*r1[IDX(i,j,k)])/(dz[k]*dz[k])/2.*hmcoef * dt/2.;
+        }  // end rank > 1
+        if (rank > 2) {
+          r2[IDX(i, j, k)] +=
+              -(-1. / 12. *
+                    (i1[IDX(i, j, enzo::max(k - 2, 0))] + i1[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+                4. / 3. *
+                    (i1[IDX(i, j, enzo::max(k - 1, 0))] + i1[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+                5. / 2. * i1[IDX(i, j, k)]) /
+              (dz[k] * dz[k]) / 2. * hmcoef * dt / 2.;
+          i2[IDX(i, j, k)] +=
+              (-1. / 12. *
+                   (r1[IDX(i, j, enzo::max(k - 2, 0))] + r1[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+               4. / 3. *
+                   (r1[IDX(i, j, enzo::max(k - 1, 0))] + r1[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+               5. / 2. * r1[IDX(i, j, k)]) /
+              (dz[k] * dz[k]) / 2. * hmcoef * dt / 2.;
 
-          }// end rank > 2
-      }// end loop over i
-    } // end loop over j
-  } // end loop over k */
+        }  // end rank > 2
+      }  // end loop over i
+    }  // end loop over j
+  }  // end loop over k */
 
   // 3nd step
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
-      for (i = 0; i < in; i++){
-          r3[IDX(i,j,k)] = r1[IDX(i,j,k)] - (-1./12.*(i2[IDX(enzo::max(i-2,0),j,k)]+i2[IDX(enzo::min(i+2,in-1),j,k)])
-                    +4./3.*(i2[IDX(enzo::max(i-1,0),j,k)]+i2[IDX(enzo::min(i+1,in-1),j,k)])
-                    -5./2.*i2[IDX(i,j,k)])/(dx[i]*dx[i])/2.*hmcoef * dt/2.;
-          i3[IDX(i,j,k)] = i1[IDX(i,j,k)] + (-1./12.*(r2[IDX(enzo::max(i-2,0),j,k)]+r2[IDX(enzo::min(i+2,in-1),j,k)])
-                    +4./3.*(r2[IDX(enzo::max(i-1,0),j,k)]+r2[IDX(enzo::min(i+1,in-1),j,k)])
-                    -5./2.*r2[IDX(i,j,k)])/(dx[i]*dx[i])/2.*hmcoef * dt/2.;
+      for (i = 0; i < in; i++) {
+        r3[IDX(i, j, k)] =
+            r1[IDX(i, j, k)] -
+            (-1. / 12. *
+                 (i2[IDX(enzo::max(i - 2, 0), j, k)] + i2[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+             4. / 3. *
+                 (i2[IDX(enzo::max(i - 1, 0), j, k)] + i2[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+             5. / 2. * i2[IDX(i, j, k)]) /
+                (dx[i] * dx[i]) / 2. * hmcoef * dt / 2.;
+        i3[IDX(i, j, k)] =
+            i1[IDX(i, j, k)] +
+            (-1. / 12. *
+                 (r2[IDX(enzo::max(i - 2, 0), j, k)] + r2[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+             4. / 3. *
+                 (r2[IDX(enzo::max(i - 1, 0), j, k)] + r2[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+             5. / 2. * r2[IDX(i, j, k)]) /
+                (dx[i] * dx[i]) / 2. * hmcoef * dt / 2.;
 
-          if (rank > 1) {
-          r3[IDX(i,j,k)] += -(-1./12.*(i2[IDX(i,enzo::max(j-2,0),k)]+i2[IDX(i,enzo::min(j+2,jn-1),k)])
-                    +4./3.*(i2[IDX(i,enzo::max(j-1,0),k)]+i2[IDX(i,enzo::min(j+1,jn-1),k)])
-                    -5./2.*i2[IDX(i,j,k)])/(dy[j]*dy[j])/2.*hmcoef * dt/2.;
-          i3[IDX(i,j,k)] +=  (-1./12.*(r2[IDX(i,enzo::max(j-2,0),k)]+r2[IDX(i,enzo::min(j+2,jn-1),k)])
-                    +4./3.*(r2[IDX(i,enzo::max(j-1,0),k)]+r2[IDX(i,enzo::min(j+1,jn-1),k)])
-                    -5./2.*r2[IDX(i,j,k)])/(dy[j]*dy[j])/2.*hmcoef * dt/2.;
+        if (rank > 1) {
+          r3[IDX(i, j, k)] +=
+              -(-1. / 12. *
+                    (i2[IDX(i, enzo::max(j - 2, 0), k)] + i2[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+                4. / 3. *
+                    (i2[IDX(i, enzo::max(j - 1, 0), k)] + i2[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+                5. / 2. * i2[IDX(i, j, k)]) /
+              (dy[j] * dy[j]) / 2. * hmcoef * dt / 2.;
+          i3[IDX(i, j, k)] +=
+              (-1. / 12. *
+                   (r2[IDX(i, enzo::max(j - 2, 0), k)] + r2[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+               4. / 3. *
+                   (r2[IDX(i, enzo::max(j - 1, 0), k)] + r2[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+               5. / 2. * r2[IDX(i, j, k)]) /
+              (dy[j] * dy[j]) / 2. * hmcoef * dt / 2.;
 
-          }// end rank > 1
-          if (rank > 2) {
-          r3[IDX(i,j,k)] += -(-1./12.*(i2[IDX(i,j,enzo::max(k-2,0))]+i2[IDX(i,j,enzo::min(k+2,kn-1))])
-                    +4./3.*(i2[IDX(i,j,enzo::max(k-1,0))]+i2[IDX(i,j,enzo::min(k+1,kn-1))])
-                    -5./2.*i2[IDX(i,j,k)])/(dz[k]*dz[k])/2.*hmcoef * dt/2.;
-          i3[IDX(i,j,k)] +=  (-1./12.*(r2[IDX(i,j,enzo::max(k-2,0))]+r2[IDX(i,j,enzo::min(k+2,kn-1))])
-                    +4./3.*(r2[IDX(i,j,enzo::max(k-1,0))]+r2[IDX(i,j,enzo::min(k+1,kn-1))])
-                    -5./2.*r2[IDX(i,j,k)])/(dz[k]*dz[k])/2.*hmcoef * dt/2.;
+        }  // end rank > 1
+        if (rank > 2) {
+          r3[IDX(i, j, k)] +=
+              -(-1. / 12. *
+                    (i2[IDX(i, j, enzo::max(k - 2, 0))] + i2[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+                4. / 3. *
+                    (i2[IDX(i, j, enzo::max(k - 1, 0))] + i2[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+                5. / 2. * i2[IDX(i, j, k)]) /
+              (dz[k] * dz[k]) / 2. * hmcoef * dt / 2.;
+          i3[IDX(i, j, k)] +=
+              (-1. / 12. *
+                   (r2[IDX(i, j, enzo::max(k - 2, 0))] + r2[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+               4. / 3. *
+                   (r2[IDX(i, j, enzo::max(k - 1, 0))] + r2[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+               5. / 2. * r2[IDX(i, j, k)]) /
+              (dz[k] * dz[k]) / 2. * hmcoef * dt / 2.;
 
-          }// end rank > 2
-      }// end loop over i
-    } // end loop over j
-  } // end loop over k */
+        }  // end rank > 2
+      }  // end loop over i
+    }  // end loop over j
+  }  // end loop over k */
 
   // 4th step
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
-      for (i = 0; i < in; i++){
-          r4[IDX(i,j,k)] = r1[IDX(i,j,k)] - (-1./12.*(i3[IDX(enzo::max(i-2,0),j,k)]+i3[IDX(enzo::min(i+2,in-1),j,k)])
-                    +4./3.*(i3[IDX(enzo::max(i-1,0),j,k)]+i3[IDX(enzo::min(i+1,in-1),j,k)])
-                    -5./2.*i3[IDX(i,j,k)])/(dx[i]*dx[i])/2.*hmcoef * dt;
-          i4[IDX(i,j,k)] = i1[IDX(i,j,k)] + (-1./12.*(r3[IDX(enzo::max(i-2,0),j,k)]+r3[IDX(enzo::min(i+2,in-1),j,k)])
-                    +4./3.*(r3[IDX(enzo::max(i-1,0),j,k)]+r3[IDX(enzo::min(i+1,in-1),j,k)])
-                    -5./2.*r3[IDX(i,j,k)])/(dx[i]*dx[i])/2.*hmcoef * dt;
+      for (i = 0; i < in; i++) {
+        r4[IDX(i, j, k)] =
+            r1[IDX(i, j, k)] -
+            (-1. / 12. *
+                 (i3[IDX(enzo::max(i - 2, 0), j, k)] + i3[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+             4. / 3. *
+                 (i3[IDX(enzo::max(i - 1, 0), j, k)] + i3[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+             5. / 2. * i3[IDX(i, j, k)]) /
+                (dx[i] * dx[i]) / 2. * hmcoef * dt;
+        i4[IDX(i, j, k)] =
+            i1[IDX(i, j, k)] +
+            (-1. / 12. *
+                 (r3[IDX(enzo::max(i - 2, 0), j, k)] + r3[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+             4. / 3. *
+                 (r3[IDX(enzo::max(i - 1, 0), j, k)] + r3[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+             5. / 2. * r3[IDX(i, j, k)]) /
+                (dx[i] * dx[i]) / 2. * hmcoef * dt;
 
-          if (rank > 1) {
-          r4[IDX(i,j,k)] += -(-1./12.*(i3[IDX(i,enzo::max(j-2,0),k)]+i3[IDX(i,enzo::min(j+2,jn-1),k)])
-                    +4./3.*(i3[IDX(i,enzo::max(j-1,0),k)]+i3[IDX(i,enzo::min(j+1,jn-1),k)])
-                    -5./2.*i3[IDX(i,j,k)])/(dy[j]*dy[j])/2.*hmcoef * dt;
-          i4[IDX(i,j,k)] +=  (-1./12.*(r3[IDX(i,enzo::max(j-2,0),k)]+r3[IDX(i,enzo::min(j+2,jn-1),k)])
-                    +4./3.*(r3[IDX(i,enzo::max(j-1,0),k)]+r3[IDX(i,enzo::min(j+1,jn-1),k)])
-                    -5./2.*r3[IDX(i,j,k)])/(dy[j]*dy[j])/2.*hmcoef * dt;
+        if (rank > 1) {
+          r4[IDX(i, j, k)] +=
+              -(-1. / 12. *
+                    (i3[IDX(i, enzo::max(j - 2, 0), k)] + i3[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+                4. / 3. *
+                    (i3[IDX(i, enzo::max(j - 1, 0), k)] + i3[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+                5. / 2. * i3[IDX(i, j, k)]) /
+              (dy[j] * dy[j]) / 2. * hmcoef * dt;
+          i4[IDX(i, j, k)] +=
+              (-1. / 12. *
+                   (r3[IDX(i, enzo::max(j - 2, 0), k)] + r3[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+               4. / 3. *
+                   (r3[IDX(i, enzo::max(j - 1, 0), k)] + r3[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+               5. / 2. * r3[IDX(i, j, k)]) /
+              (dy[j] * dy[j]) / 2. * hmcoef * dt;
 
-          }// end rank > 1
-          if (rank > 2) {
-          r4[IDX(i,j,k)] += -(-1./12.*(i3[IDX(i,j,enzo::max(k-2,0))]+i3[IDX(i,j,enzo::min(k+2,kn-1))])
-                    +4./3.*(i3[IDX(i,j,enzo::max(k-1,0))]+i3[IDX(i,j,enzo::min(k+1,kn-1))])
-                    -5./2.*i3[IDX(i,j,k)])/(dz[k]*dz[k])/2.*hmcoef * dt;
-          i4[IDX(i,j,k)] +=  (-1./12.*(r3[IDX(i,j,enzo::max(k-2,0))]+r3[IDX(i,j,enzo::min(k+2,kn-1))])
-                    +4./3.*(r3[IDX(i,j,enzo::max(k-1,0))]+r3[IDX(i,j,enzo::min(k+1,kn-1))])
-                    -5./2.*r3[IDX(i,j,k)])/(dz[k]*dz[k])/2.*hmcoef * dt;
+        }  // end rank > 1
+        if (rank > 2) {
+          r4[IDX(i, j, k)] +=
+              -(-1. / 12. *
+                    (i3[IDX(i, j, enzo::max(k - 2, 0))] + i3[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+                4. / 3. *
+                    (i3[IDX(i, j, enzo::max(k - 1, 0))] + i3[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+                5. / 2. * i3[IDX(i, j, k)]) /
+              (dz[k] * dz[k]) / 2. * hmcoef * dt;
+          i4[IDX(i, j, k)] +=
+              (-1. / 12. *
+                   (r3[IDX(i, j, enzo::max(k - 2, 0))] + r3[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+               4. / 3. *
+                   (r3[IDX(i, j, enzo::max(k - 1, 0))] + r3[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+               5. / 2. * r3[IDX(i, j, k)]) /
+              (dz[k] * dz[k]) / 2. * hmcoef * dt;
 
-          }// end rank > 2
-      }// end loop over i
-    } // end loop over j
-  } // end loop over k */
-
-
+        }  // end rank > 2
+      }  // end loop over i
+    }  // end loop over j
+  }  // end loop over k */
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
-      for (i = 0; i < in; i++){
-          repsi[IDX(i,j,k)] = repsi[IDX(i,j,k)] + (r1[IDX(i,j,k)]+2.*r2[IDX(i,j,k)]+2.*r3[IDX(i,j,k)]+r4[IDX(i,j,k)])/6. *dt;
-          impsi[IDX(i,j,k)] = impsi[IDX(i,j,k)] + (i1[IDX(i,j,k)]+2.*i2[IDX(i,j,k)]+2.*i3[IDX(i,j,k)]+i4[IDX(i,j,k)])/6. *dt;
-      }// end loop over i
-    } // end loop over j
-  } // end loop over k */
+      for (i = 0; i < in; i++) {
+        repsi[IDX(i, j, k)] = repsi[IDX(i, j, k)] + (r1[IDX(i, j, k)] + 2. * r2[IDX(i, j, k)] +
+                                                     2. * r3[IDX(i, j, k)] + r4[IDX(i, j, k)]) /
+                                                        6. * dt;
+        impsi[IDX(i, j, k)] = impsi[IDX(i, j, k)] + (i1[IDX(i, j, k)] + 2. * i2[IDX(i, j, k)] +
+                                                     2. * i3[IDX(i, j, k)] + i4[IDX(i, j, k)]) /
+                                                        6. * dt;
+      }  // end loop over i
+    }  // end loop over j
+  }  // end loop over k */
 
-
-
-delete [] r1;
-delete [] i1;
-delete [] r2;
-delete [] i2;
-delete [] r3;
-delete [] i3;
-delete [] r4;
-delete [] i4;
-
+  delete[] r1;
+  delete[] i1;
+  delete[] r2;
+  delete[] i2;
+  delete[] r3;
+  delete[] i3;
+  delete[] r4;
+  delete[] i4;
 
   return SUCCESS;
 }

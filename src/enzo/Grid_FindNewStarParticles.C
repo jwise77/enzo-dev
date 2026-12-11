@@ -23,11 +23,9 @@
 #include "Grid.h"
 #include "Star.h"
 
-void InsertStarAfter(Star * &Node, Star * &NewNode);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
 
-Eint grid::FindNewStarParticles(Eint level)
-{
-
+Eint grid::FindNewStarParticles(Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -40,46 +38,41 @@ Eint grid::FindNewStarParticles(Eint level)
 
   for (i = 0; i < NumberOfParticles; i++)
     if (ParticleType[i] == -PARTICLE_TYPE_SINGLE_STAR ||
-	ParticleType[i] == -PARTICLE_TYPE_BLACK_HOLE ||
-	ParticleType[i] == -PARTICLE_TYPE_CLUSTER ||
-	ParticleType[i] == -PARTICLE_TYPE_COLOR_STAR ||
-	ParticleType[i] == -PARTICLE_TYPE_SIMPLE_SOURCE ||
-	enzo::abs(ParticleType[i]) == PARTICLE_TYPE_MBH ||
-	(StarParticleRadiativeFeedback == TRUE &&
-	 ParticleType[i] == PARTICLE_TYPE_STAR)) {
-
+        ParticleType[i] == -PARTICLE_TYPE_BLACK_HOLE || ParticleType[i] == -PARTICLE_TYPE_CLUSTER ||
+        ParticleType[i] == -PARTICLE_TYPE_COLOR_STAR ||
+        ParticleType[i] == -PARTICLE_TYPE_SIMPLE_SOURCE ||
+        enzo::abs(ParticleType[i]) == PARTICLE_TYPE_MBH ||
+        (StarParticleRadiativeFeedback == TRUE && ParticleType[i] == PARTICLE_TYPE_STAR)) {
       // Check if it already exists (wasn't activated on the last
       // timestep, usually because of insufficient mass)
       exists = false;
       for (cstar = Stars; cstar; cstar = cstar->NextStar)
-	if (cstar->Identifier == ParticleNumber[i]) {
-	  cstar->SetLevel(level);
-	  exists = true;
-	  break;
-	}
+        if (cstar->Identifier == ParticleNumber[i]) {
+          cstar->SetLevel(level);
+          exists = true;
+          break;
+        }
 
       if (!exists) {
-	NewStar = new Star(this, i, level);
+        NewStar = new Star(this, i, level);
 
-	/* If using an IMF for Pop III stars, assign the mass after
+        /* If using an IMF for Pop III stars, assign the mass after
 	   merging new (massless) star particles to avoid unnecessary
 	   calls to the IMF. */
 
-	if (ParticleType[i] == -PARTICLE_TYPE_SINGLE_STAR){
-	  if (PopIIIInitialMassFunction == FALSE){
-		  if (ProblemType != 252){
-	    	NewStar->AssignFinalMass(PopIIIStarMass);
-		  }
-	  }
-	}
-	if (ParticleType[i] == -PARTICLE_TYPE_SIMPLE_SOURCE) 
-	  NewStar->AssignFinalMass(PopIIIStarMass);
-	InsertStarAfter(Stars, NewStar);
-	NumberOfStars++;
+        if (ParticleType[i] == -PARTICLE_TYPE_SINGLE_STAR) {
+          if (PopIIIInitialMassFunction == FALSE) {
+            if (ProblemType != 252) {
+              NewStar->AssignFinalMass(PopIIIStarMass);
+            }
+          }
+        }
+        if (ParticleType[i] == -PARTICLE_TYPE_SIMPLE_SOURCE)
+          NewStar->AssignFinalMass(PopIIIStarMass);
+        InsertStarAfter(Stars, NewStar);
+        NumberOfStars++;
       }
-
     }
 
   return SUCCESS;
-
 }

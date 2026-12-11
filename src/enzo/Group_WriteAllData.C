@@ -19,16 +19,16 @@
 /
 ************************************************************************/
 #define SYSCALL
- 
+
 // This function writes out the data hierarchy (TopGrid), the External
 //   Boundary (Exterior), the TopGridData, and the global_data.
 #include "preincludes.h"
-#include "EnzoTiming.h" 
+#include "EnzoTiming.h"
 
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <hdf5.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,48 +54,47 @@
 #endif
 
 void my_exit(Eint status);
- 
+
 // HDF5 function prototypes
- 
+
 // function prototypes
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
 int SysMkdir(const char *startdir, const char *directory);
- 
+
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint WriteDataCubes(HierarchyEntry *TopGrid, Eint TDdims[], char *gridbasename, Eint &GridID, FLOAT WriteTime);
+Eint WriteDataCubes(HierarchyEntry *TopGrid, Eint TDdims[], char *gridbasename, Eint &GridID,
+                    FLOAT WriteTime);
 Eint Group_WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *TopGrid,
-		       char *gridbasename, Eint &GridID, FLOAT WriteTime, hid_t file_id,
-               Eint CheckpointDump = FALSE);
-Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData MetaData, LevelHierarchyEntry *LevelArray[]);
-Eint WriteMemoryMap(FILE *fptr, HierarchyEntry *TopGrid,
-		   char *gridbasename, Eint &GridID, FLOAT WriteTime);
+                              char *gridbasename, Eint &GridID, FLOAT WriteTime, hid_t file_id,
+                              Eint CheckpointDump = FALSE);
+Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData MetaData,
+                            LevelHierarchyEntry *LevelArray[]);
+Eint WriteMemoryMap(FILE *fptr, HierarchyEntry *TopGrid, char *gridbasename, Eint &GridID,
+                    FLOAT WriteTime);
 Eint WriteConfigure(FILE *optr);
-Eint WriteTaskMap(FILE *fptr, HierarchyEntry *TopGrid,
-		 char *gridbasename, Eint &GridID, FLOAT WriteTime);
+Eint WriteTaskMap(FILE *fptr, HierarchyEntry *TopGrid, char *gridbasename, Eint &GridID,
+                  FLOAT WriteTime);
 Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename);
 Eint WriteStarParticleData(FILE *fptr, TopGridData &MetaData);
 Eint WriteRadiationData(FILE *fptr);
- 
+
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
-			      HierarchyEntry **NewHierarchyPointer,
-			      FLOAT WriteTime, Eint CheckpointDump);
+Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
+                               FLOAT WriteTime, Eint CheckpointDump);
 void DeleteGridHierarchy(HierarchyEntry *GridEntry);
 void ContinueExecution(void);
 Eint CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
- 
-Eint CreateGriddedStarParticleFields(TopGridData &MetaData, HierarchyEntry *TopGrid); 
+
+Eint CreateGriddedStarParticleFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
 Eint mt_save(char *fname);
 
 #ifndef FAST_SIB
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                          Eint level, TopGridData *MetaData,
-                          ExternalBoundary *Exterior, LevelHierarchyEntry * Level);
-#endif 
-
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
+                           TopGridData *MetaData, ExternalBoundary *Exterior,
+                           LevelHierarchyEntry *Level);
+#endif
 
 #ifdef TRANSFER
 extern char RTSuffix[];
@@ -107,27 +106,21 @@ extern char hdfsuffix[];
 extern char RadiationSuffix[];
 extern char TaskMapSuffix[];
 extern char MemoryMapSuffix[];
-extern char ForcingSuffix[]; // WS
+extern char ForcingSuffix[];  // WS
 extern char MTSuffix[];
 extern char ConfigureSuffix[];
 
-char CPUSuffix[]       = ".cpu";
+char CPUSuffix[] = ".cpu";
 char BHierarchySuffix[] = ".harrays";
- 
+
 extern char LastFileNameWritten[MAX_LINE_LENGTH];
- 
- 
- 
- 
-Eint Group_WriteAllData(char *basename, Eint filenumber,
-		 HierarchyEntry *TopGrid, TopGridData &MetaData,
-		 ExternalBoundary *Exterior, 
+
+Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
+                        TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		 ImplicitProblemABC *ImplicitSolver,
+                        ImplicitProblemABC *ImplicitSolver,
 #endif
-		 FLOAT WriteTime = -1, 
-		 Eint CheckpointDump = FALSE)
-{
+                        FLOAT WriteTime = -1, Eint CheckpointDump = FALSE) {
 
   TIMER_START("Group_WriteAllData");
 
@@ -141,30 +134,30 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
   char memorymapname[MAX_LINE_LENGTH];
   char configurename[MAX_LINE_LENGTH];
   char groupfilename[MAX_LINE_LENGTH];
-  char forcingname[MAX_LINE_LENGTH]; // WS
+  char forcingname[MAX_LINE_LENGTH];  // WS
   char mtname[MAX_LINE_LENGTH];
- 
+
   Eint unixresult;
   Eint local, global;
   Eint ii, pe, nn;
   double twrite0 = 0.0, twrite1 = 0.0;
 
   char pid[MAX_TASK_TAG_SIZE];
- 
+
   FILE *fptr = NULL;
   FILE *sptr = NULL;
   FILE *mptr = NULL;
   FILE *optr = NULL;
- 
-  hid_t       file_id;
- 
-  herr_t      h5_status;
-  herr_t      h5_error = -1;
- 
+
+  hid_t file_id;
+
+  herr_t h5_status;
+  herr_t h5_error = -1;
+
   Eint GridID = 1;
   Eint GridJD = 1;
   Eint GridKD = 1;
- 
+
   /* If this is an interpolated time step, then temporary replace  the time
      in MetaData.  Note:  Modified 6 Feb 2006 to fix interpolated  data outputs. */
 
@@ -172,66 +165,61 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
   MetaData.Time = ((WriteTime < 0) || (CheckpointDump == TRUE)) ? MetaData.Time : WriteTime;
 
   // Global or local filesystem?
- 
+
   local = 0;
   global = 0;
- 
-  if (MetaData.LocalDir != NULL)
-  {
-     local = 1;
-     strcpy(dumpdirroot, MetaData.LocalDir);
-     // fprintf(stdout, "XXXX local dir: %s\n", MetaData.LocalDir);
-     // Create on node - locking?
+
+  if (MetaData.LocalDir != NULL) {
+    local = 1;
+    strcpy(dumpdirroot, MetaData.LocalDir);
+    // fprintf(stdout, "XXXX local dir: %s\n", MetaData.LocalDir);
+    // Create on node - locking?
   }
- 
-  if (MetaData.GlobalDir != NULL)
-  {
-     global = 1;
-     strcpy(dumpdirroot, MetaData.GlobalDir);
-     // fprintf(stdout, "XXXX global dir: %s\n", MetaData.GlobalDir);
-     // Create on task 0 only
+
+  if (MetaData.GlobalDir != NULL) {
+    global = 1;
+    strcpy(dumpdirroot, MetaData.GlobalDir);
+    // fprintf(stdout, "XXXX global dir: %s\n", MetaData.GlobalDir);
+    // Create on task 0 only
   }
-  
-  if (( local == 1) && (global == 1))
+
+  if ((local == 1) && (global == 1))
     enzo::print(stdout, "Local AND Global !!\n");
- 
+
   // Create main name
- 
+
   if (ComovingCoordinates && (cptr = strstr(name, "RRRR"))) {
     FLOAT a, dadt;
     CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
-    enzo::format_to_buf(cptr, 5, "{:04d}", enzo::nint(100*((1 + InitialRedshift)/a - 1)));
+    enzo::format_to_buf(cptr, 5, "{:04d}", enzo::nint(100 * ((1 + InitialRedshift) / a - 1)));
   } else {
- 
     enzo::format_to_buf(id, "{:04d}", filenumber);
     enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
     /******************** Extra Output ********************/
 
-    if ( (cptr = strstr(basename, MetaData.ExtraDumpName)) ) {
- 
-      if (MetaData.ExtraDumpDir != NULL)
-      {
+    if ((cptr = strstr(basename, MetaData.ExtraDumpName))) {
+      if (MetaData.ExtraDumpDir != NULL) {
         if (MetaData.LocalDir != NULL) {
           // Local fs
           strcpy(dumpdirname, MetaData.LocalDir);
           strcat(dumpdirname, "/");
           strcat(dumpdirname, MetaData.ExtraDumpDir);
           strcat(dumpdirname, id);
-  
+
           // Create once per node...
 #ifdef USE_NODE_LOCAL
-            strcat(dumpdirname, "/mpi");
-            strcat(dumpdirname, pid);
+          strcat(dumpdirname, "/mpi");
+          strcat(dumpdirname, pid);
 #endif /* USE_NODE_LOCAL */
- 
+
           strcpy(name, dumpdirname);
           strcat(name, "/");
           strcat(name, basename);
-        } // if LocalDir
- 
+        }  // if LocalDir
+
         else
- 
+
         {
           if (MetaData.GlobalDir != NULL) {
             // Global fs
@@ -243,54 +231,53 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
             strcpy(name, dumpdirname);
             strcat(name, "/");
             strcat(name, basename);
-          } // if GlobalDir
- 
+          }  // if GlobalDir
+
           else
- 
+
           {
             // No local or global specified
             strcpy(name, basename);
-          } // else GlobalDir
- 
-        } // else LocalDir
- 
-      } // if DataDumpDir
- 
+          }  // else GlobalDir
+
+        }  // else LocalDir
+
+      }  // if DataDumpDir
+
       else
- 
+
       {
         strcpy(name, basename);
-      } // else DataDumpDir
- 
-      if (debug) enzo::print(stdout, "Extra dump: {}\n", name);
+      }  // else DataDumpDir
 
-    } // if ExtraDumpName
+      if (debug)
+        enzo::print(stdout, "Extra dump: {}\n", name);
+
+    }  // if ExtraDumpName
     /******************** CYCLE / DT BASED OUTPUTS ********************/
- 
-    if ( (cptr = strstr(basename, MetaData.DataDumpName)) ) {
- 
-      if (MetaData.DataDumpDir != NULL)
-      {
+
+    if ((cptr = strstr(basename, MetaData.DataDumpName))) {
+      if (MetaData.DataDumpDir != NULL) {
         if (MetaData.LocalDir != NULL) {
           // Local fs
           strcpy(dumpdirname, MetaData.LocalDir);
           strcat(dumpdirname, "/");
           strcat(dumpdirname, MetaData.DataDumpDir);
           strcat(dumpdirname, id);
-  
+
           // Create once per node...
 #ifdef USE_NODE_LOCAL
-            strcat(dumpdirname, "/mpi");
-            strcat(dumpdirname, pid);
+          strcat(dumpdirname, "/mpi");
+          strcat(dumpdirname, pid);
 #endif /* USE_NODE_LOCAL */
- 
+
           strcpy(name, dumpdirname);
           strcat(name, "/");
           strcat(name, basename);
-        } // if LocalDir
- 
+        }  // if LocalDir
+
         else
- 
+
         {
           if (MetaData.GlobalDir != NULL) {
             // Global fs
@@ -302,55 +289,54 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
             strcpy(name, dumpdirname);
             strcat(name, "/");
             strcat(name, basename);
-          } // if GlobalDir
- 
+          }  // if GlobalDir
+
           else
- 
+
           {
             // No local or global specified
             strcpy(name, basename);
-          } // else GlobalDir
- 
-        } // else LocalDir
- 
-      } // if DataDumpDir
- 
+          }  // else GlobalDir
+
+        }  // else LocalDir
+
+      }  // if DataDumpDir
+
       else
- 
+
       {
         strcpy(name, basename);
-      } // else DataDumpDir
- 
-      if (debug) enzo::print(stdout, "DATA dump: {}\n", name);
- 
-    } // if DataDumpName
+      }  // else DataDumpDir
+
+      if (debug)
+        enzo::print(stdout, "DATA dump: {}\n", name);
+
+    }  // if DataDumpName
 
     /******************** REDSHIFT BASED OUTPUTS ********************/
- 
-    if ( (cptr = strstr(basename, MetaData.RedshiftDumpName)) ) {
- 
-      if (MetaData.RedshiftDumpDir != NULL)
-      {
+
+    if ((cptr = strstr(basename, MetaData.RedshiftDumpName))) {
+      if (MetaData.RedshiftDumpDir != NULL) {
         if (MetaData.LocalDir != NULL) {
           // Local fs
           strcpy(dumpdirname, MetaData.LocalDir);
           strcat(dumpdirname, "/");
           strcat(dumpdirname, MetaData.RedshiftDumpDir);
           strcat(dumpdirname, id);
-  
+
           // Create once per node...
 #ifdef USE_NODE_LOCAL
           strcat(dumpdirname, "/mpi");
           strcat(dumpdirname, pid);
 #endif /* USE_NODE_LOCAL */
- 
+
           strcpy(name, dumpdirname);
           strcat(name, "/");
           strcat(name, basename);
-        } // if LocalDir
- 
+        }  // if LocalDir
+
         else
- 
+
         {
           if (MetaData.GlobalDir != NULL) {
             // Global fs
@@ -362,56 +348,54 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
             strcpy(name, dumpdirname);
             strcat(name, "/");
             strcat(name, basename);
-          } // if GlobalDir
- 
+          }  // if GlobalDir
+
           else
- 
+
           {
             // No local or global specified
             strcpy(name, basename);
-          } // else GlobalDir
- 
-        } // else LocalDir
- 
-      } // if RedshiftDumpDir
- 
+          }  // else GlobalDir
+
+        }  // else LocalDir
+
+      }  // if RedshiftDumpDir
+
       else
- 
+
       {
         strcpy(name, basename);
-      } // else RedshiftDumpDir
+      }  // else RedshiftDumpDir
 
       if (debug)
-	enzo::print(stdout, "REDSHIFT dump: {}\n", name);
- 
-    } // if RedshiftDumpName
+        enzo::print(stdout, "REDSHIFT dump: {}\n", name);
+
+    }  // if RedshiftDumpName
 
     /******************** RESTART BASED OUTPUTS ********************/
 
-    if ( (cptr = strstr(basename, MetaData.RestartDumpName)) ) {
- 
-      if (MetaData.RestartDumpDir != NULL)
-      {
+    if ((cptr = strstr(basename, MetaData.RestartDumpName))) {
+      if (MetaData.RestartDumpDir != NULL) {
         if (MetaData.LocalDir != NULL) {
           // Local fs
           strcpy(dumpdirname, MetaData.LocalDir);
           strcat(dumpdirname, "/");
           strcat(dumpdirname, MetaData.RestartDumpDir);
           strcat(dumpdirname, id);
-  
+
           // Create once per node...
 #ifdef USE_NODE_LOCAL
           strcat(dumpdirname, "/mpi");
           strcat(dumpdirname, pid);
 #endif /* USE_NODE_LOCAL */
- 
+
           strcpy(name, dumpdirname);
           strcat(name, "/");
           strcat(name, basename);
-        } // if LocalDir
- 
+        }  // if LocalDir
+
         else
- 
+
         {
           if (MetaData.GlobalDir != NULL) {
             // Global fs
@@ -423,215 +407,226 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
             strcpy(name, dumpdirname);
             strcat(name, "/");
             strcat(name, basename);
-          } // if GlobalDir
- 
+          }  // if GlobalDir
+
           else
- 
+
           {
             // No local or global specified
             strcpy(name, basename);
-          } // else GlobalDir
- 
-        } // else LocalDir
- 
-      } // if RedshiftDumpDir
- 
+          }  // else GlobalDir
+
+        }  // else LocalDir
+
+      }  // if RedshiftDumpDir
+
       else
- 
+
       {
         strcpy(name, basename);
-      } // else RedshiftDumpDir
+      }  // else RedshiftDumpDir
 
       if (debug)
-	enzo::print(stdout, "RESTART dump: {}\n", name);
- 
-    } // if RestartDumpName
- 
+        enzo::print(stdout, "RESTART dump: {}\n", name);
+
+    }  // if RestartDumpName
+
     if (filenumber >= 0)
       strcat(name, id);
   }
- 
+
   strcpy(LastFileNameWritten, name);
- 
+
   strcpy(groupfilename, name);
   strcat(groupfilename, CPUSuffix);
   strcat(groupfilename, pid);
- 
+
   if (debug)
     enzo::print(stdout, "WriteAllData: writing group file {}\n", groupfilename);
- 
-//  Synchronization point for directory creation
- 
+
+  //  Synchronization point for directory creation
+
   CommunicationBarrier();
 #ifdef USE_MPI
   twrite0 = MPI_Wtime();
 #endif
- 
-//  Get cwd
-//  Generate command
-//  Execute system call
- 
-    if ( local )
-    {
 
-      int mpi_size;
-      int mpi_rank;
+  //  Get cwd
+  //  Generate command
+  //  Execute system call
+
+  if (local) {
+    int mpi_size;
+    int mpi_rank;
 
 #ifdef USE_MPI
-      MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-      MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
 #else
-      mpi_rank = 0;
-      mpi_size = 1;
+    mpi_rank = 0;
+    mpi_size = 1;
 #endif
 
-      pe = mpi_rank;
-      nn = mpi_size;
+    pe = mpi_rank;
+    nn = mpi_size;
 
- 
-      for ( ii = 0; ii < nn; ii++ )
-      {
-
-        CommunicationBarrier();
-        if( pe == ii )
-        {
-          if ( (cptr = strstr(basename, MetaData.ExtraDumpName)) ) {
-            if (MetaData.ExtraDumpDir != NULL) {
-#ifdef SYSCALL
-              unixresult = SysMkdir("", dumpdirname);
-              if (debug) enzo::print(stdout, "Extra dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
-#else
-              strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
-              unixresult = system(unixcommand);
-              if (debug) enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
-#endif
-            }
-
-          } // ENDIF extradump
- 
-          if ( (cptr = strstr(basename, MetaData.DataDumpName)) ) {
-            if (MetaData.DataDumpDir != NULL) {
-#ifdef SYSCALL
-              unixresult = SysMkdir("", dumpdirname);
-              if (debug) enzo::print(stdout, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
-#else
-              strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
-              unixresult = system(unixcommand);
-              if (debug) enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
-#endif
-            }
-          } // ENDIF datadump
- 
-          if ( (cptr = strstr(basename, MetaData.RedshiftDumpName)) ) {
-            if (MetaData.RedshiftDumpDir != NULL) {
-#ifdef SYSCALL
-              unixresult = SysMkdir("", dumpdirname);
-              enzo::print(stdout, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
-#else
-              strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
-              unixresult = system(unixcommand);
-              enzo::print(stdout, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
-#endif
-            }
-          } // ENDIF redshift
-
-          if ( (cptr = strstr(basename, MetaData.RestartDumpName)) ) {
-            if (MetaData.RestartDumpDir != NULL) {
-#ifdef SYSCALL
-              unixresult = SysMkdir("", dumpdirname);
-              enzo::print(stdout, "RESTART dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
-#else
-              strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
-              unixresult = system(unixcommand);
-              enzo::print(stdout, "RESTART dump: {} == {}\n", unixcommand, unixresult);
-#endif
-            }
-          } // ENDIF restart
-
-        } // ENDIF pe == ii
-      } // ENDFOR ii
-    } // ENDIF local
- 
-    if ( global )
-    {
-      if ( MyProcessorNumber == ROOT_PROCESSOR )
-      {
-        if ( (cptr = strstr(basename, MetaData.ExtraDumpName)) ) {
+    for (ii = 0; ii < nn; ii++) {
+      CommunicationBarrier();
+      if (pe == ii) {
+        if ((cptr = strstr(basename, MetaData.ExtraDumpName))) {
           if (MetaData.ExtraDumpDir != NULL) {
 #ifdef SYSCALL
             unixresult = SysMkdir("", dumpdirname);
-            if (debug) enzo::print(stdout, "Extra dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
+            if (debug)
+              enzo::print(stdout, "Extra dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
+                          unixresult);
 #else
             strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
             unixresult = system(unixcommand);
-            if (debug) enzo::print(stdout, "Extra dump: {} == {}\n", unixcommand, unixresult);
+            if (debug)
+              enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
 #endif
           }
-        } // ENDIF datadump
- 
-        if ( (cptr = strstr(basename, MetaData.DataDumpName)) ) {
+
+        }  // ENDIF extradump
+
+        if ((cptr = strstr(basename, MetaData.DataDumpName))) {
           if (MetaData.DataDumpDir != NULL) {
 #ifdef SYSCALL
             unixresult = SysMkdir("", dumpdirname);
-            if (debug) enzo::print(stdout, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
+            if (debug)
+              enzo::print(stdout, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
+                          unixresult);
 #else
             strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
             unixresult = system(unixcommand);
-            if (debug) enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
+            if (debug)
+              enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
 #endif
           }
-        } // ENDIF datadump
- 
-        if ( (cptr = strstr(basename, MetaData.RedshiftDumpName)) ) {
+        }  // ENDIF datadump
+
+        if ((cptr = strstr(basename, MetaData.RedshiftDumpName))) {
           if (MetaData.RedshiftDumpDir != NULL) {
 #ifdef SYSCALL
             unixresult = SysMkdir("", dumpdirname);
-            enzo::print(stdout, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
+            enzo::print(stdout, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
+                        unixresult);
 #else
             strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
             unixresult = system(unixcommand);
             enzo::print(stdout, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
 #endif
           }
-        } // ENDIF redshift
+        }  // ENDIF redshift
 
-        if ( (cptr = strstr(basename, MetaData.RestartDumpName)) ) {
+        if ((cptr = strstr(basename, MetaData.RestartDumpName))) {
           if (MetaData.RestartDumpDir != NULL) {
 #ifdef SYSCALL
             unixresult = SysMkdir("", dumpdirname);
-            enzo::print(stdout, "RESTART dump: dumpdirname=({}) == unixresult={}\n", dumpdirname, unixresult);
+            enzo::print(stdout, "RESTART dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
+                        unixresult);
 #else
             strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
             unixresult = system(unixcommand);
             enzo::print(stdout, "RESTART dump: {} == {}\n", unixcommand, unixresult);
 #endif
           }
-        } // ENDIF restart
- 
-      }
+        }  // ENDIF restart
+
+      }  // ENDIF pe == ii
+    }  // ENDFOR ii
+  }  // ENDIF local
+
+  if (global) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      if ((cptr = strstr(basename, MetaData.ExtraDumpName))) {
+        if (MetaData.ExtraDumpDir != NULL) {
+#ifdef SYSCALL
+          unixresult = SysMkdir("", dumpdirname);
+          if (debug)
+            enzo::print(stdout, "Extra dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
+                        unixresult);
+#else
+          strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
+          unixresult = system(unixcommand);
+          if (debug)
+            enzo::print(stdout, "Extra dump: {} == {}\n", unixcommand, unixresult);
+#endif
+        }
+      }  // ENDIF datadump
+
+      if ((cptr = strstr(basename, MetaData.DataDumpName))) {
+        if (MetaData.DataDumpDir != NULL) {
+#ifdef SYSCALL
+          unixresult = SysMkdir("", dumpdirname);
+          if (debug)
+            enzo::print(stdout, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
+                        unixresult);
+#else
+          strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
+          unixresult = system(unixcommand);
+          if (debug)
+            enzo::print(stdout, "DATA dump: {} == {}\n", unixcommand, unixresult);
+#endif
+        }
+      }  // ENDIF datadump
+
+      if ((cptr = strstr(basename, MetaData.RedshiftDumpName))) {
+        if (MetaData.RedshiftDumpDir != NULL) {
+#ifdef SYSCALL
+          unixresult = SysMkdir("", dumpdirname);
+          enzo::print(stdout, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
+                      unixresult);
+#else
+          strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
+          unixresult = system(unixcommand);
+          enzo::print(stdout, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
+#endif
+        }
+      }  // ENDIF redshift
+
+      if ((cptr = strstr(basename, MetaData.RestartDumpName))) {
+        if (MetaData.RestartDumpDir != NULL) {
+#ifdef SYSCALL
+          unixresult = SysMkdir("", dumpdirname);
+          enzo::print(stdout, "RESTART dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
+                      unixresult);
+#else
+          strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
+          unixresult = system(unixcommand);
+          enzo::print(stdout, "RESTART dump: {} == {}\n", unixcommand, unixresult);
+#endif
+        }
+      }  // ENDIF restart
     }
+  }
 
+  //  fprintf(stdout, "Sync point ok\n");
 
-  
-//  fprintf(stdout, "Sync point ok\n");
- 
   CommunicationBarrier();
- 
-//  Start I/O timing
- 
+
+  //  Start I/O timing
+
 #ifdef USE_HDF5_OUTPUT_BUFFERING
 
-  memory_increment = 1024*1024;
+  memory_increment = 1024 * 1024;
   dump_flag = 1;
 
-  file_acc_template = H5Pcreate (H5P_FILE_ACCESS);
-    if( file_acc_template == h5_error ){my_exit(EXIT_FAILURE);}
+  file_acc_template = H5Pcreate(H5P_FILE_ACCESS);
+  if (file_acc_template == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
 
   h5_status = H5Pset_fapl_core(file_acc_template, memory_increment, dump_flag);
-    if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
+  if (h5_status == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
 
   file_id = H5Fcreate(groupfilename, H5F_ACC_TRUNC, H5P_DEFAULT, file_acc_template);
-    if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
+  if (file_id == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
 
 #else
 
@@ -647,29 +642,28 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
       strcpy(forcingname, name);
       strcat(forcingname, ForcingSuffix);
       if (debug)
-          enzo::print("Group_WriteAllData: writing file {}.\n", forcingname);
+        enzo::print("Group_WriteAllData: writing file {}.\n", forcingname);
       if (Forcing.WriteSpectrum(forcingname) == FAIL) {
-          enzo::print(stderr, "Error in WriteSpectrum.\n");
-          return FAIL;
+        enzo::print(stderr, "Error in WriteSpectrum.\n");
+        return FAIL;
       }
-      
+
       /* Save state of RNG */
       strcpy(mtname, name);
       strcat(mtname, MTSuffix);
       if (debug)
-          enzo::print("Group_WriteAllData: writing file {}.\n", mtname);
+        enzo::print("Group_WriteAllData: writing file {}.\n", mtname);
       if (mt_save(mtname) == FAIL) {
-          enzo::print(stderr, "Error in mt_save.\n");
-          return FAIL;
+        enzo::print(stderr, "Error in mt_save.\n");
+        return FAIL;
       }
     }
-  } 
+  }
 
- 
   // Set MetaData.BoundaryConditionName
- 
+
   if (MetaData.BoundaryConditionName != NULL)
-    delete [] MetaData.BoundaryConditionName;
+    delete[] MetaData.BoundaryConditionName;
   MetaData.BoundaryConditionName = new char[MAX_LINE_LENGTH];
   strcpy(MetaData.BoundaryConditionName, name);
   strcat(MetaData.BoundaryConditionName, BCSuffix);
@@ -678,24 +672,25 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
      output in the parameter file. */
 
   CheckpointRestart = CheckpointDump;
- 
+
 #ifdef TRANSFER
   if (ImplicitProblem && MyProcessorNumber == ROOT_PROCESSOR) {
     // Output ImplicitSolver module parameter file
 
     //    Reset MetaData.RadHydroParameterFname
     if (MetaData.RadHydroParameterFname != NULL)
-      delete [] MetaData.RadHydroParameterFname;
+      delete[] MetaData.RadHydroParameterFname;
     MetaData.RadHydroParameterFname = new char[MAX_LINE_LENGTH];
     strcpy(MetaData.RadHydroParameterFname, name);
     strcat(MetaData.RadHydroParameterFname, RTSuffix);
-    
+
     // Open RT module parameter file
     if ((fptr = fopen(MetaData.RadHydroParameterFname, "w")) == NULL) {
-      enzo::print(stderr, "Error opening RT module parameter file: {}\n", MetaData.RadHydroParameterFname);
+      enzo::print(stderr, "Error opening RT module parameter file: {}\n",
+                  MetaData.RadHydroParameterFname);
       return FAIL;
     }
-    
+
     // Write RT module parameters to file
     if (ImplicitSolver->WriteParameters(fptr) == FAIL) {
       enzo::print(stderr, "Error in ImplicitSolver::WriteParameters\n");
@@ -704,48 +699,44 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
     fclose(fptr);
     fptr = NULL;
   }
-#endif		 
+#endif
 
   // Output TopGrid data
- 
+
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    if ((fptr = fopen(name, "w")) == NULL) 
+    if ((fptr = fopen(name, "w")) == NULL)
       ENZO_VFAIL("Error opening output file {}\n", name)
     if (CheckpointDump == TRUE) {
       enzo::print(fptr, "# WARNING! This is a checkpoint dump! Lots of data!\n");
-    }
-    else if (WriteTime >= 0) {
-      enzo::print(fptr, "# WARNING! Interpolated output: level = {}\n", MetaData.OutputFirstTimeAtLevel-1);
+    } else if (WriteTime >= 0) {
+      enzo::print(fptr, "# WARNING! Interpolated output: level = {}\n",
+                  MetaData.OutputFirstTimeAtLevel - 1);
     }
     if (WriteParameterFile(fptr, MetaData, name) == FAIL)
       ENZO_FAIL("Error in WriteParameterFile");
     fclose(fptr);
     fptr = NULL;
-  
   }
 
- 
   // Output Boundary condition info
- 
+
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    if ((fptr = fopen(MetaData.BoundaryConditionName, "w")) == NULL) 
+    if ((fptr = fopen(MetaData.BoundaryConditionName, "w")) == NULL)
       ENZO_VFAIL("Error opening boundary condition file: {}\n", MetaData.BoundaryConditionName)
     strcat(MetaData.BoundaryConditionName, hdfsuffix);
-    if (Exterior->WriteExternalBoundary(fptr, MetaData.BoundaryConditionName)
-	== FAIL)
+    if (Exterior->WriteExternalBoundary(fptr, MetaData.BoundaryConditionName) == FAIL)
       ENZO_FAIL("Error in WriteExternalBoundary");
     fclose(fptr);
     fptr = NULL;
- 
   }
- 
+
   // Create hierarchy name and grid base name
- 
+
   strcpy(hierarchyname, name);
   strcat(hierarchyname, HierarchySuffix);
- 
+
   strcpy(gridbasename, name);
-//  strcat(gridbasename, GridSuffix);
+  //  strcat(gridbasename, GridSuffix);
 
   strcpy(taskmapname, name);
   strcat(taskmapname, TaskMapSuffix);
@@ -757,47 +748,44 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
   strcpy(configurename, name);
   strcat(configurename, ConfigureSuffix);
 
- 
   /* If we're writing interpolated dark matter fields, create them now. */
 
   CreateSmoothedDarkMatterFields(MetaData, TopGrid);
- 
+
   /* Combine the top level grids into a single grid for output
      (TempTopGrid is the top of an entirely new hierarchy). */
- 
+
   Eint level;
   HierarchyEntry *TempTopGrid;
   CommunicationCombineGrids(TopGrid, &TempTopGrid, WriteTime, CheckpointDump);
- 
+
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     LevelArray[level] = NULL;
 
 #ifndef FAST_SIB
-    if (VelAnyl==1 || BAnyl==1) {
-      AddLevel(LevelArray, TempTopGrid, 0);
-      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-	HierarchyEntry **Grids;
-	Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-	if (LevelArray[level] != NULL)
-	  SetBoundaryConditions(Grids, NumberOfGrids, level, &MetaData, 
-				Exterior, LevelArray[level]);
-      }
+  if (VelAnyl == 1 || BAnyl == 1) {
+    AddLevel(LevelArray, TempTopGrid, 0);
+    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+      HierarchyEntry **Grids;
+      Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+      if (LevelArray[level] != NULL)
+        SetBoundaryConditions(Grids, NumberOfGrids, level, &MetaData, Exterior, LevelArray[level]);
     }
+  }
 #endif
-  
+
   // Output Data Hierarchy
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
-    if( HierarchyFileOutputFormat % 2 == 0 ) {
+    if (HierarchyFileOutputFormat % 2 == 0) {
       AddLevel(LevelArray, TempTopGrid, 0);
-      WriteHDF5HierarchyFile(name, TempTopGrid, MetaData, LevelArray);      
+      WriteHDF5HierarchyFile(name, TempTopGrid, MetaData, LevelArray);
     }
-    
+
     if (HierarchyFileOutputFormat > 0)
-      if ((fptr = fopen(hierarchyname, "w")) == NULL) 
-	ENZO_VFAIL("Error opening hierarchy file {}\n", hierarchyname);
+      if ((fptr = fopen(hierarchyname, "w")) == NULL)
+        ENZO_VFAIL("Error opening hierarchy file {}\n", hierarchyname);
   }
 
   /* Clean-up LevelArray */
@@ -806,27 +794,28 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
     LevelHierarchyEntry *Temp;
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       while (LevelArray[level] != NULL) {
-	Temp = LevelArray[level]->NextGridThisLevel;
-	delete LevelArray[level];
-	LevelArray[level] = Temp;
-      } // ENDWHILE
-  } // ENDIF
+        Temp = LevelArray[level]->NextGridThisLevel;
+        delete LevelArray[level];
+        LevelArray[level] = Temp;
+      }  // ENDWHILE
+  }  // ENDIF
 
-  if (Group_WriteDataHierarchy(fptr, MetaData, TempTopGrid,
-            gridbasename, GridID, WriteTime, file_id, CheckpointDump) == FAIL)
+  if (Group_WriteDataHierarchy(fptr, MetaData, TempTopGrid, gridbasename, GridID, WriteTime,
+                               file_id, CheckpointDump) == FAIL)
     ENZO_FAIL("Error in Group_WriteDataHierarchy");
 
-    hid_t metadata_group = H5Gcreate(file_id, "Metadata", 0);
-    if(metadata_group == h5_error)ENZO_FAIL("Error writing metadata!");
-    writeArrayAttribute(metadata_group, enzo::hdf5_mem_type<Eint>(), MAX_DEPTH_OF_HIERARCHY,
-                        "LevelCycleCount", LevelCycleCount);
-  if(CheckpointDump == TRUE){
+  hid_t metadata_group = H5Gcreate(file_id, "Metadata", 0);
+  if (metadata_group == h5_error)
+    ENZO_FAIL("Error writing metadata!");
+  writeArrayAttribute(metadata_group, enzo::hdf5_mem_type<Eint>(), MAX_DEPTH_OF_HIERARCHY,
+                      "LevelCycleCount", LevelCycleCount);
+  if (CheckpointDump == TRUE) {
     // Write our supplemental (global) data
     FLOAT dtThisLevelCopy[MAX_DEPTH_OF_HIERARCHY];
     FLOAT dtThisLevelSoFarCopy[MAX_DEPTH_OF_HIERARCHY];
     for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-        dtThisLevelCopy[level] = dtThisLevel[level];
-        dtThisLevelSoFarCopy[level] = dtThisLevelSoFar[level];
+      dtThisLevelCopy[level] = dtThisLevel[level];
+      dtThisLevelSoFarCopy[level] = dtThisLevelSoFar[level];
     }
     writeArrayAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), MAX_DEPTH_OF_HIERARCHY,
                         "dtThisLevel", dtThisLevelCopy);
@@ -834,23 +823,26 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
                         "dtThisLevelSoFar", dtThisLevelSoFarCopy);
     writeScalarAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), "Time", &MetaData.Time);
   }
-    H5Gclose(metadata_group);
+  H5Gclose(metadata_group);
 
   // At this point all the grid data has been written
 
   h5_status = H5Fclose(file_id);
-    if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
+  if (h5_status == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
 
 #ifdef USE_HDF5_OUTPUT_BUFFERING
 
   h5_status = H5Pclose(file_acc_template);
-    if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
+  if (h5_status == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
 
 #endif
 
-
   if (MyProcessorNumber == ROOT_PROCESSOR)
-    if ((mptr = fopen(memorymapname, "w")) == NULL) 
+    if ((mptr = fopen(memorymapname, "w")) == NULL)
       ENZO_VFAIL("Error opening memory map file {}\n", memorymapname)
 
   if (WriteMemoryMap(mptr, TempTopGrid, gridbasename, GridKD, WriteTime) == FAIL)
@@ -879,75 +871,74 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
   if (WriteTaskMap(tptr, TempTopGrid, gridbasename, GridLD, WriteTime) == FAIL)
     ENZO_FAIL("Error in WriteTaskMap");
 #endif
- 
+
   Eint TGdims[3];
- 
+
   TGdims[0] = MetaData.TopGridDims[0];
   TGdims[1] = MetaData.TopGridDims[1];
   TGdims[2] = MetaData.TopGridDims[2];
- 
+
   //  fprintf(stdout, "TGdims  %" ISYM"  %" ISYM"  %" ISYM"\n", TGdims[0], TGdims[1], TGdims[2]);
- 
+
   if (CubeDumpEnabled == 1)
     if (WriteDataCubes(TempTopGrid, TGdims, name, GridJD, WriteTime) == FAIL)
       ENZO_FAIL("Error in WriteDataCubes");
 
- 
   // Clean up combined top level grid, and first two levels of hierarchy
- 
+
   if (TempTopGrid != TopGrid) {
     if (TempTopGrid->NextGridNextLevel != NULL)
       DeleteGridHierarchy(TempTopGrid->NextGridNextLevel);
     delete TempTopGrid->GridData;
     delete TempTopGrid;
   }
- 
-  // Output star particle data 
- 
+
+  // Output star particle data
+
   if (WriteStarParticleData(fptr, MetaData) == FAIL)
     ENZO_FAIL("Error in WriteStarParticleData");
- 
+
   // Output MBH particle data
-  
+
   if (MBHParticleIO == TRUE && MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *MBHfptr;
 
     if ((MBHfptr = fopen(MBHParticleIOFilename, "a")) == NULL) {
       ENZO_VFAIL("Error opening file {}\n", MBHParticleIOFilename)
     }
-    
+
     // printing order: time, regular star count, MBH id, MBH mass, MBH angular momentum
-    for (Eint i = 0; i < G_TotalNumberOfStars; i++) { 
-      enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time, NumberOfStarParticles, (Eint)(MBHParticleIOTemp[i][0]), MBHParticleIOTemp[i][1], (Real)(MBHParticleIOTemp[i][2]), (Real)(MBHParticleIOTemp[i][3]), (Real)(MBHParticleIOTemp[i][4]), MBHParticleIOTemp[i][5]);
+    for (Eint i = 0; i < G_TotalNumberOfStars; i++) {
+      enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time,
+                  NumberOfStarParticles, (Eint)(MBHParticleIOTemp[i][0]), MBHParticleIOTemp[i][1],
+                  (Real)(MBHParticleIOTemp[i][2]), (Real)(MBHParticleIOTemp[i][3]),
+                  (Real)(MBHParticleIOTemp[i][4]), MBHParticleIOTemp[i][5]);
     }
-    
+
     fclose(MBHfptr);
-    
   }
 
   // Create radiation name and write radiation data
- 
+
   if (((RadiationFieldType >= 10 && RadiationFieldType <= 11) ||
        RadiationData.RadiationShield == TRUE) &&
       MyProcessorNumber == ROOT_PROCESSOR) {
- 
     FILE *Radfptr;
- 
+
     strcpy(radiationname, name);
     strcat(radiationname, RadiationSuffix);
- 
+
     if ((Radfptr = fopen(radiationname, "w")) == NULL) {
       ENZO_VFAIL("Error opening radiation file {}\n", radiationname)
     }
     if (WriteRadiationData(Radfptr) == FAIL)
       ENZO_FAIL("Error in WriteRadiationData");
- 
+
     fclose(Radfptr);
- 
   }
- 
+
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    if (HierarchyFileOutputFormat  > 0)
+    if (HierarchyFileOutputFormat > 0)
       fclose(fptr);
     fclose(mptr);
   }
@@ -957,38 +948,38 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
 #endif
 
   // Replace the time in metadata with the saved value (above)
- 
+
   MetaData.Time = SavedTime;
 
   /* This should always be false outside of writing and the restart process */
-    
+
   CheckpointRestart = FALSE;
 
   CommunicationBarrier();
-// if (debug)
-    //  fprintf(stdout, "WriteAllData: finished writing data\n");
- 
-//  Stop I/O timing
- 
-//  Synchronization point for SRB
- 
+  // if (debug)
+  //  fprintf(stdout, "WriteAllData: finished writing data\n");
+
+  //  Stop I/O timing
+
+  //  Synchronization point for SRB
+
   CommunicationBarrier();
- 
+
   ContinueExecution();
- 
+
   CommunicationBarrier();
 #ifdef USE_MPI
   twrite1 = MPI_Wtime();
 #endif
 
-  if ( MyProcessorNumber == ROOT_PROCESSOR ){
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
     sptr = fopen("OutputLog", "a");
-    enzo::print(sptr, "DATASET WRITTEN {} {:8d} {:18} {:18.8f} {:18.8f}\n",
-	    name, MetaData.CycleNumber, enzo::full_prec(MetaData.Time), twrite0, (twrite1-twrite0));
+    enzo::print(sptr, "DATASET WRITTEN {} {:8d} {:18} {:18.8f} {:18.8f}\n", name,
+                MetaData.CycleNumber, enzo::full_prec(MetaData.Time), twrite0, (twrite1 - twrite0));
     fclose(sptr);
   }
 
-  TIMER_STOP("Group_WriteAllData"); 
+  TIMER_STOP("Group_WriteAllData");
   return SUCCESS;
 }
 

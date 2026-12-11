@@ -10,7 +10,6 @@
 /
 ************************************************************************/
 
-
 #ifdef USE_MPI
 #endif
 #include "preincludes.h"
@@ -31,22 +30,19 @@
 
 #define DEBUG 0
 
-
 /*
  * Reset the acceleration for the given active particle
  * What is passed in is a 1 D arrays referring to a single direction 
  * for all active particles. We then loop over all active particles 
  * and call the API hook. 
  */
-Eint ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration)
-{
-
+Eint ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration) {
   /* Call reset accelerations routines for each active particle type  */
 
-  for (Eint i = 0 ; i < EnabledActiveParticlesCount; i++) {
+  for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     ActiveParticleTypeToEvaluate->GetEnabledParticleID();
-    
+
     /* 
      * For each enabled active particle reset the acceleration
      */
@@ -54,5 +50,4 @@ Eint ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration)
   }
 
   return SUCCESS;
-
 }

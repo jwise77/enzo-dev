@@ -1,4 +1,4 @@
-  
+
 /*****************************************************************************
  *                                                                           *
  * Copyright 2005 David Collins, Rick Wagner                                 *
@@ -32,7 +32,7 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -50,21 +50,16 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
-#ifdef FAST_SIB 
-Eint CreateSUBlingList(TopGridData *MetaData,
-		      LevelHierarchyEntry *LevelArray[], Eint level,
-		      SiblingGridList SiblingList[],
-		      LevelHierarchyEntry ***SUBlingList)
+#ifdef FAST_SIB
+Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                       SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList)
 #else
-Eint CreateSUBlingList(TopGridData *MetaData,
-		      LevelHierarchyEntry *LevelArray[], Eint level,
-		      LevelHierarchyEntry ***SUBlingList)
+Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                       LevelHierarchyEntry ***SUBlingList)
 #endif
 {
-
 
   Eint i, grid1, grid2, othergrid_id, count;
   Eint NumberOfGrids, NumberOfChildGrids, LocalNumberOfSUBlings, TotalNumberOfSUBlings = 0;
@@ -75,14 +70,13 @@ Eint CreateSUBlingList(TopGridData *MetaData,
   /* Create grid lists for level and level+1 */
 
   NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-  NumberOfChildGrids = GenerateGridArray(LevelArray, level+1, &ChildGrids);
+  NumberOfChildGrids = GenerateGridArray(LevelArray, level + 1, &ChildGrids);
 
-  if( FluxCorrection == 0 ) {
+  if (FluxCorrection == 0) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       (*SUBlingList)[grid1] = NULL;
     return SUCCESS;
   }
-
 
   /************************************************************************
      Create a SUBling list of ONLY the subgrid IDs for grids on this 
@@ -93,12 +87,12 @@ Eint CreateSUBlingList(TopGridData *MetaData,
      needed.  Array of coarse and SUBling grid IDs (packed together).
      We use NumberOfSUBlings[] for the displacements. */
 
-  const Eint SUBlingArrayIncr = 2*NumberOfChildGrids;
+  const Eint SUBlingArrayIncr = 2 * NumberOfChildGrids;
   Eint SUBlingArraySize = SUBlingArrayIncr;
   Eint *SUBlingIDs = new Eint[SUBlingArraySize];
 
   Eint *GlobalSUBlingIDs = NULL;  // Complete list after MPI_Allgatherv
-  Eint *NewList = NULL;  // Temporary list when reallocating
+  Eint *NewList = NULL;           // Temporary list when reallocating
 
   count = 0;
   LocalNumberOfSUBlings = 0;
@@ -106,55 +100,49 @@ Eint CreateSUBlingList(TopGridData *MetaData,
     if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
 #ifdef FAST_SIB
       for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-	// Not sure if the sibling list includes itself, so compare pointers
-	if (Grids[grid1]->GridData != SiblingList[grid1].GridList[grid2]) {
-	  othergrid_id = SiblingList[grid1].GridList[grid2]->GetGridID();
-	  OtherGrid = Grids[othergrid_id];
+        // Not sure if the sibling list includes itself, so compare pointers
+        if (Grids[grid1]->GridData != SiblingList[grid1].GridList[grid2]) {
+          othergrid_id = SiblingList[grid1].GridList[grid2]->GetGridID();
+          OtherGrid = Grids[othergrid_id];
 #else
       for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
-	if (grid1 != grid2) {
-	  OtherGrid = Grids[grid2];
+        if (grid1 != grid2) {
+          OtherGrid = Grids[grid2];
 #endif /* FAST_SIB */
-	  if (Grids[grid1]->GridData->
-	      CheckForSharedFace(OtherGrid->GridData,
-				 MetaData->LeftFaceBoundaryCondition,
-				 MetaData->RightFaceBoundaryCondition
-				 ) == TRUE) {
-	    NextGrid = OtherGrid->NextGridNextLevel;
-	    while( NextGrid ){
- 
-	      if (Grids[grid1]->GridData->
-		  CheckForSharedFace(NextGrid->GridData,
-				     MetaData->LeftFaceBoundaryCondition,
-				     MetaData->RightFaceBoundaryCondition
-				     ) == TRUE) {
+          if (Grids[grid1]->GridData->CheckForSharedFace(
+                  OtherGrid->GridData, MetaData->LeftFaceBoundaryCondition,
+                  MetaData->RightFaceBoundaryCondition) == TRUE) {
+            NextGrid = OtherGrid->NextGridNextLevel;
+            while (NextGrid) {
+              if (Grids[grid1]->GridData->CheckForSharedFace(
+                      NextGrid->GridData, MetaData->LeftFaceBoundaryCondition,
+                      MetaData->RightFaceBoundaryCondition) == TRUE) {
+                LocalNumberOfSUBlings++;
+                SUBlingIDs[count++] = grid1;
+                SUBlingIDs[count++] = NextGrid->GridData->GetGridID();
 
-		LocalNumberOfSUBlings++;
-		SUBlingIDs[count++] = grid1;
-		SUBlingIDs[count++] = NextGrid->GridData->GetGridID();
-		
-		// If SUBlingIDs[] has become too large, allocate some
-		// more memory
-		if (count >= SUBlingArraySize) {
-		  SUBlingArraySize += SUBlingArrayIncr;
-		  NewList = new Eint[SUBlingArraySize];
-		  memcpy(NewList, SUBlingIDs, count * sizeof(Eint));
-		  delete [] SUBlingIDs;
-		  SUBlingIDs = NewList;
-		} // ENDIF gridcount >= SUBlingArraySize
+                // If SUBlingIDs[] has become too large, allocate some
+                // more memory
+                if (count >= SUBlingArraySize) {
+                  SUBlingArraySize += SUBlingArrayIncr;
+                  NewList = new Eint[SUBlingArraySize];
+                  memcpy(NewList, SUBlingIDs, count * sizeof(Eint));
+                  delete[] SUBlingIDs;
+                  SUBlingIDs = NewList;
+                }  // ENDIF gridcount >= SUBlingArraySize
 
-	      } // ENDIF SharedFace(grid/subgrid)
-	      NextGrid = NextGrid->NextGridThisLevel;
-	    } // ENDWHILE NextGrid
-	  } // ENDIF SharedFace(othergrid/grid)
-	} // ENDIF othergrid != grid
-      } // ENDFOR grid2
-    } // ENDIF MyProcessorNumber == ProcessorNumber
-  } // ENDFOR grid1
+              }  // ENDIF SharedFace(grid/subgrid)
+              NextGrid = NextGrid->NextGridThisLevel;
+            }  // ENDWHILE NextGrid
+          }  // ENDIF SharedFace(othergrid/grid)
+        }  // ENDIF othergrid != grid
+      }  // ENDFOR grid2
+    }  // ENDIF MyProcessorNumber == ProcessorNumber
+  }  // ENDFOR grid1
 
-//  if (debug)
-//    for (i = 0; i < LocalNumberOfSUBlings; i++)
-//      printf("%" ISYM ": %" ISYM " %" ISYM "\n", i, SUBlingIDs[2*i], SUBlingIDs[2*i+1]);
+  //  if (debug)
+  //    for (i = 0; i < LocalNumberOfSUBlings; i++)
+  //      printf("%" ISYM ": %" ISYM " %" ISYM "\n", i, SUBlingIDs[2*i], SUBlingIDs[2*i+1]);
 
   /* Now we have the SUBlings on this processor, we need to gather the
      remote ones.  The serial version is easy enough -- just copy the
@@ -179,42 +167,40 @@ Eint CreateSUBlingList(TopGridData *MetaData,
 
     SendCount = 1;
     RecvCount = 1;
-    MPI_Allgather(&LocalNumberOfSUBlings, SendCount, enzo::mpi_type<Eint>(),
-		  SharedListCount, RecvCount, enzo::mpi_type<Eint>(),
-		  MPI_COMM_WORLD);
+    MPI_Allgather(&LocalNumberOfSUBlings, SendCount, enzo::mpi_type<Eint>(), SharedListCount,
+                  RecvCount, enzo::mpi_type<Eint>(), MPI_COMM_WORLD);
 
-  /* Create a global displacement array and get all SUBling IDs across
+    /* Create a global displacement array and get all SUBling IDs across
      processors.  Remember that we're passing 2 integers (coarse grid ID
      and SUBling ID) per entry. */
 
     TotalNumberOfSUBlings = 0;
     for (i = 0; i < NumberOfProcessors; i++) {
-      MPI_SharedListDisplacements[i] = 2*TotalNumberOfSUBlings;
+      MPI_SharedListDisplacements[i] = 2 * TotalNumberOfSUBlings;
       TotalNumberOfSUBlings += SharedListCount[i];
-      MPI_SharedListCount[i] = 2*SharedListCount[i];
+      MPI_SharedListCount[i] = 2 * SharedListCount[i];
     }
 
-    GlobalSUBlingIDs = new Eint[2*TotalNumberOfSUBlings];
-    SendCount = 2*LocalNumberOfSUBlings;
+    GlobalSUBlingIDs = new Eint[2 * TotalNumberOfSUBlings];
+    SendCount = 2 * LocalNumberOfSUBlings;
 
-    MPI_Allgatherv(SUBlingIDs, SendCount, enzo::mpi_type<Eint>(),
-		   GlobalSUBlingIDs, MPI_SharedListCount, MPI_SharedListDisplacements,
-		   enzo::mpi_type<Eint>(), MPI_COMM_WORLD);
+    MPI_Allgatherv(SUBlingIDs, SendCount, enzo::mpi_type<Eint>(), GlobalSUBlingIDs,
+                   MPI_SharedListCount, MPI_SharedListDisplacements, enzo::mpi_type<Eint>(),
+                   MPI_COMM_WORLD);
 
     /* Cleanup */
 
-    delete [] SharedListCount;
-    delete [] MPI_SharedListCount;
-    delete [] MPI_SharedListDisplacements;
+    delete[] SharedListCount;
+    delete[] MPI_SharedListCount;
+    delete[] MPI_SharedListDisplacements;
 
 #endif /* USE_MPI */
-  } // ENDELSE (NumberOfProcessors == 1)
-
+  }  // ENDELSE (NumberOfProcessors == 1)
 
   /*****************************************************************/
   /* Create the SUBlingList now that we have all of the SUBlingIDs */
   /*****************************************************************/
- 
+
   Eint CoarseGrid, SUBling;
   //*SUBlingList = new LevelHierarchyEntry*[NumberOfGrids];
   NextEntry = NULL;
@@ -224,15 +210,15 @@ Eint CreateSUBlingList(TopGridData *MetaData,
     (*SUBlingList)[grid1] = NULL;
 
   for (i = 0; i < TotalNumberOfSUBlings; i++) {
-    CoarseGrid = GlobalSUBlingIDs[2*i];
-    SUBling = GlobalSUBlingIDs[2*i+1];
+    CoarseGrid = GlobalSUBlingIDs[2 * i];
+    SUBling = GlobalSUBlingIDs[2 * i + 1];
 
     // If a SUBling already exists, insert after the head node
     if ((*SUBlingList)[CoarseGrid] != NULL) {
       LastEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
       (*SUBlingList)[CoarseGrid]->NextGridThisLevel = new LevelHierarchyEntry;
       NextEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
-    } 
+    }
 
     // If no SUBling, create the head node
     else {
@@ -244,16 +230,15 @@ Eint CreateSUBlingList(TopGridData *MetaData,
     NextEntry->GridHierarchyEntry = ChildGrids[SUBling];
     NextEntry->GridData = ChildGrids[SUBling]->GridData;
     NextEntry->NextGridThisLevel = LastEntry;
-  } // ENDFOR grid1
+  }  // ENDFOR grid1
 
   /* Cleanup */
 
   if (NumberOfProcessors > 1)
-    delete [] GlobalSUBlingIDs;
-  delete [] SUBlingIDs;
-  delete [] Grids;
-  delete [] ChildGrids;
+    delete[] GlobalSUBlingIDs;
+  delete[] SUBlingIDs;
+  delete[] Grids;
+  delete[] ChildGrids;
 
   return SUCCESS;
- 
 }

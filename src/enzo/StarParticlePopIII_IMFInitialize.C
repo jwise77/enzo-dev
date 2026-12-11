@@ -27,9 +27,7 @@
 void mt_init(unsigned int seed);
 std::uint64_t mt_random(void);
 
-Eint StarParticlePopIII_IMFInitialize(void)
-{
-
+Eint StarParticlePopIII_IMFInitialize(void) {
   const Real CutoffExponent = 1.6;
 
   if (IMFData != NULL)
@@ -40,32 +38,30 @@ Eint StarParticlePopIII_IMFInitialize(void)
   Eint i;
   Real m, m0, dm, total_fn;
 
-  dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / 
-    (Real) (IMF_TABLE_ENTRIES-1);
+  dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / (Real)(IMF_TABLE_ENTRIES - 1);
   m0 = log10(PopIIILowerMassCutoff);
   total_fn = 0;
   for (i = 0; i < IMF_TABLE_ENTRIES; i++) {
-    m = enzo::pow(10.0, m0 + i*dm);
-    total_fn += enzo::pow(m, PopIIIInitialMassFunctionSlope) * 
-      exp(-enzo::pow((PopIIIStarMass / m), CutoffExponent));
+    m = enzo::pow(10.0, m0 + i * dm);
+    total_fn += enzo::pow(m, PopIIIInitialMassFunctionSlope) *
+                exp(-enzo::pow((PopIIIStarMass / m), CutoffExponent));
     IMFData[i] = total_fn;
-  } // ENDFOR i
+  }  // ENDFOR i
 
   // Normalize
   for (i = 0; i < IMF_TABLE_ENTRIES; i++)
-    IMFData[i] /= IMFData[IMF_TABLE_ENTRIES-1];
+    IMFData[i] /= IMFData[IMF_TABLE_ENTRIES - 1];
 
   /* Initialize the random number generator.  Call it 1+NumberOfCalls
      to get the generator back to the same state as it was before the
      restart (if any). */
 
   if (PopIIIInitialMassFunctionSeed == INT_UNDEFINED)
-    mt_init(time(NULL)); //+100*MyProcessorNumber);
+    mt_init(time(NULL));  //+100*MyProcessorNumber);
   else
-    mt_init(PopIIIInitialMassFunctionSeed); //+100*MyProcessorNumber);
-  for (i = 0; i < 1+PopIIIInitialMassFunctionCalls; i++)
+    mt_init(PopIIIInitialMassFunctionSeed);  //+100*MyProcessorNumber);
+  for (i = 0; i < 1 + PopIIIInitialMassFunctionCalls; i++)
     mt_random();
 
   return SUCCESS;
-
 }

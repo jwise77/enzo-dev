@@ -10,51 +10,44 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-Eint WriteAllData(char *basename, Eint filenumber,
-		 HierarchyEntry *TopGrid, TopGridData &MetaData, 
-		 ExternalBoundary *Exterior, FLOAT WriteTime);
+Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                  ExternalBoundary *Exterior, FLOAT WriteTime);
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr, 
-			      HierarchyEntry &TopGrid, TopGridData &MetaData) 
-{
+Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
-  const char *MachName   = "Mach";
+  const char *MachName = "Mach";
   const char *PSTempName = "PreShock_Temperature";
-  const char *PSDenName  = "PreShock_Density";
+  const char *PSDenName = "PreShock_Density";
 
   /* declarations */
 
-  char  line[MAX_LINE_LENGTH];
+  char line[MAX_LINE_LENGTH];
   Eint ret, level, i;
 
   /* set default parameters */
 
-  Eint RefineAtStart   = FALSE;
-  Real  InitialDiscontinuity = 0.5, SecondDiscontinuity = FLOAT_UNDEFINED,
-    LeftDensity = 1.0, RightDensity = 1.0, CenterDensity = 1.0, 
-    LeftVelocityX = 0.0, RightVelocityX = 0.0, CenterVelocityX = 0.0,
-    LeftVelocityY = 0.0, RightVelocityY = 0.0, CenterVelocityY = 0.0,
-    LeftVelocityZ = 0.0, RightVelocityZ = 0.0, CenterVelocityZ = 0.0,
-    LeftPressure = 1.0, RightPressure = 1.0, CenterPressure = 1.0;
-  
+  Eint RefineAtStart = FALSE;
+  Real InitialDiscontinuity = 0.5, SecondDiscontinuity = FLOAT_UNDEFINED, LeftDensity = 1.0,
+       RightDensity = 1.0, CenterDensity = 1.0, LeftVelocityX = 0.0, RightVelocityX = 0.0,
+       CenterVelocityX = 0.0, LeftVelocityY = 0.0, RightVelocityY = 0.0, CenterVelocityY = 0.0,
+       LeftVelocityZ = 0.0, RightVelocityZ = 0.0, CenterVelocityZ = 0.0, LeftPressure = 1.0,
+       RightPressure = 1.0, CenterPressure = 1.0;
+
   /* read input from file */
 
-
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -79,16 +72,14 @@ Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr,
 
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "HydroShockTubes") 
-	&& line[0] != '#')
+    if (ret == 0 && strstr(line, "=") && strstr(line, "HydroShockTubes") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
-  
-  Real DensityUnits = 1, LengthUnits = 1,
-    TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
+  }  // end input from parameter file
+
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               MetaData.Time) == FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
@@ -97,19 +88,16 @@ Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr,
      sit on top of InitialDiscontinuity (to mimic a 2-region shock) */
 
   if (SecondDiscontinuity == FLOAT_UNDEFINED) {
-      SecondDiscontinuity = InitialDiscontinuity;
+    SecondDiscontinuity = InitialDiscontinuity;
   }
 
   /* set up grid */
 
-  TopGrid.GridData->
-    HydroShockTubesInitializeGrid(InitialDiscontinuity, 
-				  SecondDiscontinuity,
-				  LeftDensity, RightDensity, CenterDensity,
-				  LeftVelocityX,  RightVelocityX, CenterVelocityX,
-				  LeftVelocityY,  RightVelocityY, CenterVelocityY,
-				  LeftVelocityZ,  RightVelocityZ, CenterVelocityZ,
-				  LeftPressure,   RightPressure,  CenterPressure);
+  TopGrid.GridData->HydroShockTubesInitializeGrid(
+      InitialDiscontinuity, SecondDiscontinuity, LeftDensity, RightDensity, CenterDensity,
+      LeftVelocityX, RightVelocityX, CenterVelocityX, LeftVelocityY, RightVelocityY,
+      CenterVelocityY, LeftVelocityZ, RightVelocityZ, CenterVelocityZ, LeftPressure, RightPressure,
+      CenterPressure);
 
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
@@ -117,14 +105,13 @@ Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr,
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	Real(MetaData.TopGridDims[dim]);
+      MinimumMassForRefinement[0] *=
+          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
   }
 
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-
     /* Declare, initialize and fill out the LevelArray. */
 
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
@@ -138,45 +125,39 @@ Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr,
     for (level = 0; level < MaximumRefinementLevel; level++) {
       enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	enzo::print(stderr, "Error in RebuildHierarchy.\n");
-	return FAIL;
+        enzo::print(stderr, "Error in RebuildHierarchy.\n");
+        return FAIL;
       }
-      if (LevelArray[level+1] == NULL)
-	break;
-      LevelHierarchyEntry *Temp = LevelArray[level+1];
+      if (LevelArray[level + 1] == NULL)
+        break;
+      LevelHierarchyEntry *Temp = LevelArray[level + 1];
       while (Temp != NULL) {
-	Temp->GridData->
-	  HydroShockTubesInitializeGrid
-	  (InitialDiscontinuity, SecondDiscontinuity,
-	   LeftDensity, RightDensity, CenterDensity,
-	   LeftVelocityX,  RightVelocityX, CenterVelocityX,
-	   LeftVelocityY,  RightVelocityY, CenterVelocityY,
-	   LeftVelocityZ,  RightVelocityZ, CenterVelocityZ,
-	   LeftPressure,   RightPressure,  CenterPressure);
-	Temp = Temp->NextGridThisLevel;
+        Temp->GridData->HydroShockTubesInitializeGrid(
+            InitialDiscontinuity, SecondDiscontinuity, LeftDensity, RightDensity, CenterDensity,
+            LeftVelocityX, RightVelocityX, CenterVelocityX, LeftVelocityY, RightVelocityY,
+            CenterVelocityY, LeftVelocityZ, RightVelocityZ, CenterVelocityZ, LeftPressure,
+            RightPressure, CenterPressure);
+        Temp = Temp->NextGridThisLevel;
       }
-    } // end: loop over levels
-
+    }  // end: loop over levels
 
     /* Loop back from the bottom, restoring the consistency among levels. */
 
     for (level = MaximumRefinementLevel; level > 0; level--) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-	if (Temp->GridData->ProjectSolutionToParentGrid(
-				   *LevelArray[level-1]->GridData) == FAIL) {
-	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-	  return FAIL;
-	}
-	Temp = Temp->NextGridThisLevel;
+        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
+          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+          return FAIL;
+        }
+        Temp = Temp->NextGridThisLevel;
       }
     }
 
     //WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
     //       &TopGrid, MetaData, Exterior, -1);
 
-  } // end: if (RefineAtStart)
-
+  }  // end: if (RefineAtStart)
 
   /* set up field names and units */
 
@@ -196,11 +177,11 @@ Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr,
 
   if (ShockMethod) {
     DataLabel[count++] = MachName;
-    if(StorePreShockFields){
+    if (StorePreShockFields) {
       DataLabel[count++] = PSTempName;
       DataLabel[count++] = PSDenName;
     }
-  } 
+  }
 
   for (i = 0; i < count; i++)
     DataUnits[i] = NULL;
@@ -227,10 +208,7 @@ Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr,
     enzo::print(Outfptr, "HydroShockTubesCenterVelocityY     = {:f}\n", CenterVelocityY);
     enzo::print(Outfptr, "HydroShockTubesCenterVelocityZ     = {:f}\n", CenterVelocityZ);
     enzo::print(Outfptr, "HydroShockTubesCenterPressure      = {:f}\n", CenterPressure);
-
   }
   //return FAIL;
   return SUCCESS;
-
 }
-

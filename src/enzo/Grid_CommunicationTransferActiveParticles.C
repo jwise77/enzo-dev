@@ -27,37 +27,35 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 
-Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, 
-		       Eint total);
+Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, Eint total);
 
-Eint grid::CommunicationTransferActiveParticles(grid* Grids[], Eint NumberOfGrids, 
-	       Eint ThisGridNum, Eint TopGridDims[], Eint *&NumberToMove, 
-	       Eint StartIndex, Eint EndIndex, ActiveParticleList<ActiveParticleType> &List, 
-	       Eint *Layout, Eint *GStartIndex[], Eint *GridMap, Eint CopyDirection)
-{
- 
+Eint grid::CommunicationTransferActiveParticles(grid *Grids[], Eint NumberOfGrids, Eint ThisGridNum,
+                                                Eint TopGridDims[], Eint *&NumberToMove,
+                                                Eint StartIndex, Eint EndIndex,
+                                                ActiveParticleList<ActiveParticleType> &List,
+                                                Eint *Layout, Eint *GStartIndex[], Eint *GridMap,
+                                                Eint CopyDirection) {
   /* Declarations. */
- 
+
   Eint i, dim, grid, proc, grid_num, CenterIndex;
   Eint GridPosition[MAX_DIMENSION];
   Eint *ToGrid;
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     GridPosition[dim] = 0;
- 
+
   /* ----------------------------------------------------------------- */
   /* Copy active particles out of grid. */
- 
-  if (CopyDirection == COPY_OUT) {
 
+  if (CopyDirection == COPY_OUT) {
     /* If there are no active particles to move, we're done. */
- 
+
     if (this->NumberOfActiveParticles == 0)
       return SUCCESS;
 
-//    if (MyProcessorNumber != ProcessorNumber)
-//      return SUCCESS;
- 
+    //    if (MyProcessorNumber != ProcessorNumber)
+    //      return SUCCESS;
+
     /* Count the number of active particles already moved */
 
     Eint PreviousTotalToMove = 0;
@@ -65,17 +63,17 @@ Eint grid::CommunicationTransferActiveParticles(grid* Grids[], Eint NumberOfGrid
       PreviousTotalToMove += NumberToMove[i];
 
     /* Count active particles to move.  Apply perioidic wrap to them. */
- 
+
     ToGrid = new Eint[this->NumberOfActiveParticles];
 
     Real DomainWidth[MAX_DIMENSION], DomainWidthInv[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
-      DomainWidthInv[dim] = 1.0/DomainWidth[dim];
+      DomainWidthInv[dim] = 1.0 / DomainWidth[dim];
     }
 
     // Periodic boundaries
-    for (dim = 0; dim < GridRank; dim++) 
+    for (dim = 0; dim < GridRank; dim++)
       for (i = 0; i < this->NumberOfActiveParticles; i++) {
         if (this->ActiveParticles[i]->pos[dim] > DomainRightEdge[dim])
           this->ActiveParticles[i]->pos[dim] -= DomainWidth[dim];
@@ -83,40 +81,33 @@ Eint grid::CommunicationTransferActiveParticles(grid* Grids[], Eint NumberOfGrid
           this->ActiveParticles[i]->pos[dim] += DomainWidth[dim];
       }
 
-
     for (i = 0; i < this->NumberOfActiveParticles; i++) {
-      
       for (dim = 0; dim < GridRank; dim++) {
-
         if (Layout[dim] == 1) {
           GridPosition[dim] = 0;
         } else {
-          
-          CenterIndex = 
-            (Eint) (TopGridDims[dim] * 
-                (ActiveParticles[i]->pos[dim] - DomainLeftEdge[dim]) *
-                DomainWidthInv[dim]);
+          CenterIndex =
+              (Eint)(TopGridDims[dim] * (ActiveParticles[i]->pos[dim] - DomainLeftEdge[dim]) *
+                     DomainWidthInv[dim]);
 
-          GridPosition[dim] = 
-            search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim],
-                Layout[dim]);
-          GridPosition[dim] = enzo::min(GridPosition[dim], Layout[dim]-1);
-          
-        } // ENDELSE Layout
-        
-      } // ENDFOR dim
+          GridPosition[dim] =
+              search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim], Layout[dim]);
+          GridPosition[dim] = enzo::min(GridPosition[dim], Layout[dim] - 1);
 
-      grid_num = GridPosition[0] + 
-        Layout[0] * (GridPosition[1] + Layout[1]*GridPosition[2]);
+        }  // ENDELSE Layout
+
+      }  // ENDFOR dim
+
+      grid_num = GridPosition[0] + Layout[0] * (GridPosition[1] + Layout[1] * GridPosition[2]);
       grid = GridMap[grid_num];
       if (grid != ThisGridNum) {
         proc = Grids[grid]->ReturnProcessorNumber();
         NumberToMove[proc]++;
       }
-      
+
       ToGrid[i] = grid;
-      
-    } // ENDFOR active particles
+
+    }  // ENDFOR active particles
 
     /* Allocate space. */
 
@@ -131,7 +122,6 @@ Eint grid::CommunicationTransferActiveParticles(grid* Grids[], Eint NumberOfGrid
     Eint NumberLeft = this->NumberOfActiveParticles - NumberToMoveThisGrid;
 
     if (NumberToMoveThisGrid > 0) {
- 
       for (i = 0; i < this->NumberOfActiveParticles; i++) {
         grid = ToGrid[i];
         if (grid != ThisGridNum) {
@@ -139,35 +129,32 @@ Eint grid::CommunicationTransferActiveParticles(grid* Grids[], Eint NumberOfGrid
           ActiveParticles.mark_for_deletion(i);
           List[n1++]->SetGridID(grid);
         }
-      } // ENDFOR particles
+      }  // ENDFOR particles
 
       ActiveParticles.delete_marked_particles();
       this->NumberOfActiveParticles = NumberLeft;
 
-    } // ENDIF NumberToMoveThisProc > 0
+    }  // ENDIF NumberToMoveThisProc > 0
 
-    delete [] ToGrid;
- 
-  } // end: if (COPY_OUT)
- 
+    delete[] ToGrid;
+
+  }  // end: if (COPY_OUT)
+
   /* ----------------------------------------------------------------- */
   /* Copy active particles back into grid. */
- 
-  else {
 
+  else {
     /* Count up total number. */
- 
+
     Eint NumberOfNewActiveParticles = EndIndex - StartIndex;
 
- 
     /* Copy active particles from buffer */
 
     if (NumberOfNewActiveParticles > 0) {
       this->AddActiveParticles(List, StartIndex, EndIndex);
     }
 
+  }  // end: if (COPY_IN)
 
-  } // end: if (COPY_IN)
- 
   return SUCCESS;
 }

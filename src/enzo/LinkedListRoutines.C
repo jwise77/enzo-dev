@@ -11,32 +11,24 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode)
-{
-
+void InsertPhotonAfter(PhotonPackageEntry *&Node, PhotonPackageEntry *&NewNode) {
   NewNode->PreviousPackage = Node;
   NewNode->NextPackage = Node->NextPackage;
   if (Node->NextPackage != NULL)
     Node->NextPackage->PreviousPackage = NewNode;
   Node->NextPackage = NewNode;
   return;
-
 }
 
-PhotonPackageEntry *PopPhoton(PhotonPackageEntry * &Node)
-{
-
+PhotonPackageEntry *PopPhoton(PhotonPackageEntry *&Node) {
   if (Node->PreviousPackage != NULL)
     Node->PreviousPackage->NextPackage = Node->NextPackage;
   if (Node->NextPackage != NULL)
     Node->NextPackage->PreviousPackage = Node->PreviousPackage;
   return Node;
-
-
 }
 
-PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n)
-{
+PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n) {
   Eint dim, count = 0;
   PhotonPackageEntry *result = new PhotonPackageEntry[n];
   PhotonPackageEntry *tmp = Node;
@@ -71,9 +63,7 @@ PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n)
 /**********************************************************************/
 
 // Insert after a known node and return the node before inserted node
-PhotonPackageEntry *QSinsert(PhotonPackageEntry *Node, 
-			     PhotonPackageEntry *NewNode)
-{
+PhotonPackageEntry *QSinsert(PhotonPackageEntry *Node, PhotonPackageEntry *NewNode) {
   NewNode->PreviousPackage = Node;
   NewNode->NextPackage = Node->NextPackage;
   if (Node->NextPackage != NULL)
@@ -82,21 +72,20 @@ PhotonPackageEntry *QSinsert(PhotonPackageEntry *Node,
   return Node;
 }
 
-void QSdestroylist(PhotonPackageEntry **Node)
-{
+void QSdestroylist(PhotonPackageEntry **Node) {
   PhotonPackageEntry *tmp;
-  if (!Node || !*Node) return;
+  if (!Node || !*Node)
+    return;
   while (*Node) {
     tmp = (*Node)->NextPackage;
     delete *Node;
-    *Node = tmp;    
+    *Node = tmp;
   }
   return;
 }
 
 // Given a node in list, prints entire list after the node
-void QSprintlist(PhotonPackageEntry *Node)
-{
+void QSprintlist(PhotonPackageEntry *Node) {
   PhotonPackageEntry *t = Node;
   while (t) {
     enzo::print("Photon {:x} :: level {}, ipix {}\n", t, t->level, t->ipix);
@@ -106,10 +95,8 @@ void QSprintlist(PhotonPackageEntry *Node)
 }
 
 // Find previous node of curr node
-PhotonPackageEntry *QSfindPrev(PhotonPackageEntry *list, 
-			       PhotonPackageEntry *curr)
-{
-  for(;list && list->NextPackage; list=list->NextPackage)
+PhotonPackageEntry *QSfindPrev(PhotonPackageEntry *list, PhotonPackageEntry *curr) {
+  for (; list && list->NextPackage; list = list->NextPackage)
     if (curr == list->NextPackage)
       break;
   // Didn't find any element because we were searching for the

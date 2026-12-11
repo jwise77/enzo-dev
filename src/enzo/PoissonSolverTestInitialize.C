@@ -16,21 +16,18 @@
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-		      Real *TemperatureUnits, Real *TimeUnits,
-		      Real *VelocityUnits, FLOAT Time);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, 
-			    HierarchyEntry &TopGrid, TopGridData &MetaData)
-{
-  if (!UseMHD) 
+Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData) {
+  if (!UseMHD)
     ENZO_FAIL("DivergenceCleaning only useful with MHD simulations");
 
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
@@ -39,26 +36,21 @@ Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
   const char *BzName = "Bz";
   const char *PhiName = "Phi";
   const char *Phi_pName = "Phip";
-  
-
 
   /* declarations */
 
-  char  line[MAX_LINE_LENGTH];
+  char line[MAX_LINE_LENGTH];
   Eint i;
 
   /* set default parameters */
 
-  Eint TestType=0;
-  Real TestGeometryControl=1;
-  Eint RefineAtStart=0;
+  Eint TestType = 0;
+  Real TestGeometryControl = 1;
+  Eint RefineAtStart = 0;
 
   /* read input from file */
 
-
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
-
     /* read parameters */
 
     enzo::read_param(line, "PoissonSolverTestType", TestType);
@@ -66,9 +58,7 @@ Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
     enzo::read_param(line, "PoissonSolverTestRefineAtStart", RefineAtStart);
     /* if the line is suspicious, issue a warning */
 
-  } // end input from parameter file
-  
- 
+  }  // end input from parameter file
 
   if (TopGrid.GridData->PoissonSolverTestInitializeGrid(TestType, TestGeometryControl) == FAIL) {
     enzo::print(stderr, "Error in PoissonSolverTestInitializeGrid.\n");
@@ -77,9 +67,8 @@ Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
 
   /* If requested, refine the grid to the desired level. */
 
-
   if (RefineAtStart) {
-     /* Declare, initialize and fill out the LevelArray. */
+    /* Declare, initialize and fill out the LevelArray. */
 
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
     for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
@@ -91,20 +80,18 @@ Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
 
     for (Eint level = 0; level < MaximumRefinementLevel; level++) {
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	ENZO_FAIL("Error in RebuildHierarchy.\n");
+        ENZO_FAIL("Error in RebuildHierarchy.\n");
       }
-      if (LevelArray[level+1] == NULL)
-	break;
-      LevelHierarchyEntry *Temp = LevelArray[level+1];
+      if (LevelArray[level + 1] == NULL)
+        break;
+      LevelHierarchyEntry *Temp = LevelArray[level + 1];
       while (Temp != NULL) {
-	if (Temp->GridData->PoissonSolverTestInitializeGrid(TestType, TestGeometryControl)
-	    == FAIL) 
-	  ENZO_FAIL("Error in ShearingBoxInitializeGrid.\n");
-	Temp = Temp->NextGridThisLevel;
+        if (Temp->GridData->PoissonSolverTestInitializeGrid(TestType, TestGeometryControl) == FAIL)
+          ENZO_FAIL("Error in ShearingBoxInitializeGrid.\n");
+        Temp = Temp->NextGridThisLevel;
       }
-    } // end: loop over levels
-  } // end: if (RefineAtStart)
-
+    }  // end: loop over levels
+  }  // end: if (RefineAtStart)
 
   /* set up field names and units */
 
@@ -121,16 +108,13 @@ Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr,
   DataLabel[count++] = ByName;
   DataLabel[count++] = BzName;
   DataLabel[count++] = PhiName;
-  if(UsePoissonDivergenceCleaning){
-
+  if (UsePoissonDivergenceCleaning) {
     DataLabel[count++] = Phi_pName;
   }
-
 
   for (i = 0; i < count; i++) {
     DataUnits[i] = NULL;
   }
 
   return SUCCESS;
-
 }

@@ -23,9 +23,7 @@
 #include "Grid.h"
 #include "Star.h"
 
-Eint grid::UpdateStarParticles(Eint level)
-{
-
+Eint grid::UpdateStarParticles(Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -38,11 +36,10 @@ Eint grid::UpdateStarParticles(Eint level)
   for (cstar = Stars; cstar; cstar = cstar->NextStar)
     if (cstar->type > 0)  // living stars only (<0 == waiting to be created)
       for (i = 0; i < NumberOfParticles; i++)
-	if (cstar->Identifier == ParticleNumber[i]) {
-	  cstar->CopyFromParticle(this, i, level);
-	  break;
-	} // ENDIF matched ID
+        if (cstar->Identifier == ParticleNumber[i]) {
+          cstar->CopyFromParticle(this, i, level);
+          break;
+        }  // ENDIF matched ID
 
   return SUCCESS;
-
 }

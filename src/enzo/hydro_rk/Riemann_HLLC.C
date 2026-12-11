@@ -18,41 +18,42 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "ReconstructionRoutines.h"
-#include "EOS.h"  
+#include "EOS.h"
 
-Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize)
-{
+Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
   Real Ul[NEQ_HYDRO], Ur[NEQ_HYDRO], Fl[NEQ_HYDRO], Fr[NEQ_HYDRO], Fc[NEQ_HYDRO];
-  Real etot, eint_l, eint_r, h, dpdrho, dpde, ap = 0.0, am = 0.0, cs_l, cs_r, v2, vx_l, vx_r, vy_l, vy_r, vz_r, vz_l, rho_r, rho_l, p_l, p_r, lm_l, lp_l, lm_r, lp_r;
+  Real etot, eint_l, eint_r, h, dpdrho, dpde, ap = 0.0, am = 0.0, cs_l, cs_r, v2, vx_l, vx_r, vy_l,
+                                              vy_r, vz_r, vz_l, rho_r, rho_l, p_l, p_r, lm_l, lp_l,
+                                              lm_r, lp_r;
   Real eint_c, rho_c, p_c, vx_c, vy_c, vz_c, cs_c;
   Real lam_l, lam_r, lam_c;
 
-  for (Eint n = 0; n < ActiveSize+1; n++) {
+  for (Eint n = 0; n < ActiveSize + 1; n++) {
     // First, compute Fl and Ul
-    rho_l  = priml[0][n];
+    rho_l = priml[0][n];
     eint_l = priml[1][n];
-    vx_l   = priml[2][n];
-    vy_l   = priml[3][n];
-    vz_l   = priml[4][n];    
+    vx_l = priml[2][n];
+    vy_l = priml[3][n];
+    vz_l = priml[4][n];
 
-    v2 = vx_l*vx_l + vy_l*vy_l + vz_l*vz_l;
-    etot = eint_l + 0.5*v2;
+    v2 = vx_l * vx_l + vy_l * vy_l + vz_l * vz_l;
+    etot = eint_l + 0.5 * v2;
     EOS(p_l, rho_l, eint_l, h, cs_l, dpdrho, dpde, EOSType, 2);
 
-    Ul[iD   ] = rho_l;
-    Ul[iS1  ] = rho_l * vx_l;
-    Ul[iS2  ] = rho_l * vy_l;
-    Ul[iS3  ] = rho_l * vz_l;
+    Ul[iD] = rho_l;
+    Ul[iS1] = rho_l * vx_l;
+    Ul[iS2] = rho_l * vy_l;
+    Ul[iS3] = rho_l * vz_l;
     Ul[iEtot] = rho_l * etot;
     if (DualEnergyFormalism) {
       Ul[iEint] = rho_l * eint_l;
     }
 
-    Fl[iD   ] = rho_l * vx_l;
-    Fl[iS1  ] = Ul[iS1] * vx_l + p_l;
-    Fl[iS2  ] = Ul[iS2] * vx_l;
-    Fl[iS3  ] = Ul[iS3] * vx_l;
-    Fl[iEtot] = rho_l * (0.5*v2 + h) *vx_l;
+    Fl[iD] = rho_l * vx_l;
+    Fl[iS1] = Ul[iS1] * vx_l + p_l;
+    Fl[iS2] = Ul[iS2] * vx_l;
+    Fl[iS3] = Ul[iS3] * vx_l;
+    Fl[iEtot] = rho_l * (0.5 * v2 + h) * vx_l;
     if (DualEnergyFormalism) {
       Fl[iEint] = Ul[iEint] * vx_l;
     }
@@ -61,34 +62,33 @@ Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize)
     lm_l = vx_l - cs_l;
 
     // Then, Fr and Ur
-    rho_r  = primr[0][n];
+    rho_r = primr[0][n];
     eint_r = primr[1][n];
-    vx_r   = primr[2][n];
-    vy_r   = primr[3][n];
-    vz_r   = primr[4][n];
+    vx_r = primr[2][n];
+    vy_r = primr[3][n];
+    vz_r = primr[4][n];
 
-    v2 = vx_r*vx_r + vy_r*vy_r + vz_r*vz_r;
-    etot = eint_r + 0.5*v2;
+    v2 = vx_r * vx_r + vy_r * vy_r + vz_r * vz_r;
+    etot = eint_r + 0.5 * v2;
     EOS(p_r, rho_r, eint_r, h, cs_r, dpdrho, dpde, EOSType, 2);
 
-    Ur[iD   ] = rho_r;
-    Ur[iS1  ] = rho_r * vx_r;
-    Ur[iS2  ] = rho_r * vy_r;
-    Ur[iS3  ] = rho_r * vz_r;
+    Ur[iD] = rho_r;
+    Ur[iS1] = rho_r * vx_r;
+    Ur[iS2] = rho_r * vy_r;
+    Ur[iS3] = rho_r * vz_r;
     Ur[iEtot] = rho_r * etot;
     if (DualEnergyFormalism) {
       Ur[iEint] = rho_r * eint_r;
     }
 
-    Fr[iD   ] = rho_r * vx_r;
-    Fr[iS1  ] = Ur[iS1] * vx_r + p_r;
-    Fr[iS2  ] = Ur[iS2] * vx_r;
-    Fr[iS3  ] = Ur[iS3] * vx_r;
-    Fr[iEtot] = rho_r * (0.5*v2 + h) * vx_r;
+    Fr[iD] = rho_r * vx_r;
+    Fr[iS1] = Ur[iS1] * vx_r + p_r;
+    Fr[iS2] = Ur[iS2] * vx_r;
+    Fr[iS3] = Ur[iS3] * vx_r;
+    Fr[iEtot] = rho_r * (0.5 * v2 + h) * vx_r;
     if (DualEnergyFormalism) {
       Fr[iEint] = Ur[iEint] * vx_r;
     }
-
 
     lp_r = vx_r + cs_r;
     lm_r = vx_r - cs_r;
@@ -96,70 +96,73 @@ Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize)
     lam_l = enzo::min(lm_l, lm_r);
     lam_r = enzo::max(lp_l, lp_r);
 
-
-    lam_c = (rho_r*vx_r*(lam_r-vx_r) - rho_l*vx_l*(lam_l-vx_l)+p_l-p_r)/
-      (rho_r*(lam_r-vx_r) - rho_l*(lam_l-vx_l));
+    lam_c = (rho_r * vx_r * (lam_r - vx_r) - rho_l * vx_l * (lam_l - vx_l) + p_l - p_r) /
+            (rho_r * (lam_r - vx_r) - rho_l * (lam_l - vx_l));
 
     if (lam_l >= 0) {
       for (Eint field = 0; field < NEQ_HYDRO; field++) {
-	FluxLine[field][n] = Fl[field];
+        FluxLine[field][n] = Fl[field];
       }
     } else if (lam_r <= 0) {
       for (Eint field = 0; field < NEQ_HYDRO; field++) {
-	FluxLine[field][n] = Fr[field];
+        FluxLine[field][n] = Fr[field];
       }
     } else if (lam_c >= 0) {
       // compute Fc_l
-      rho_c = rho_l*(lam_l-vx_l)/(lam_l-lam_c);
-      p_c = p_l + rho_l*(vx_l-lam_l)*(vx_l-lam_c);
+      rho_c = rho_l * (lam_l - vx_l) / (lam_l - lam_c);
+      p_c = p_l + rho_l * (vx_l - lam_l) * (vx_l - lam_c);
       vx_c = lam_c;
-      vy_c = vy_l*rho_l/rho_c*(lam_l-vx_l)/(lam_l-lam_c);
-      vz_c = vz_l*rho_l/rho_c*(lam_l-vx_l)/(lam_l-lam_c);
-      v2 = vx_c*vx_c + vy_c*vy_c + vz_c*vz_c;
+      vy_c = vy_l * rho_l / rho_c * (lam_l - vx_l) / (lam_l - lam_c);
+      vz_c = vz_l * rho_l / rho_c * (lam_l - vx_l) / (lam_l - lam_c);
+      v2 = vx_c * vx_c + vy_c * vy_c + vz_c * vz_c;
       EOS(p_c, rho_c, eint_c, h, cs_c, dpdrho, dpde, EOSType, 1);
-      Fc[iD  ] = rho_c * vx_c;
-      Fc[iS1 ] = rho_c * vx_c * vx_c + p_c;
-      Fc[iS2 ] = rho_c * vy_c * vx_c;
-      Fc[iS3 ] = rho_c * vz_c * vx_c;
-      Fc[iEtot] = rho_c * (0.5*v2 + h) * vx_c;
+      Fc[iD] = rho_c * vx_c;
+      Fc[iS1] = rho_c * vx_c * vx_c + p_c;
+      Fc[iS2] = rho_c * vy_c * vx_c;
+      Fc[iS3] = rho_c * vz_c * vx_c;
+      Fc[iEtot] = rho_c * (0.5 * v2 + h) * vx_c;
       if (DualEnergyFormalism) {
-	Fc[iEint] = rho_c * eint_c * vx_c;
+        Fc[iEint] = rho_c * eint_c * vx_c;
       }
       for (Eint field = 0; field < NEQ_HYDRO; field++) {
-	FluxLine[field][n] = Fc[field];
+        FluxLine[field][n] = Fc[field];
       }
     } else {
       // compute Fc_r
-      rho_c = rho_r*(lam_r-vx_r)/(lam_r-lam_c);
-      p_c = p_r + rho_r*(vx_r-lam_r)*(vx_r-lam_c);
+      rho_c = rho_r * (lam_r - vx_r) / (lam_r - lam_c);
+      p_c = p_r + rho_r * (vx_r - lam_r) * (vx_r - lam_c);
       vx_c = lam_c;
-      vy_c = vy_r*rho_r/rho_c*(lam_r-vx_r)/(lam_r-lam_c);
-      vz_c = vz_r*rho_r/rho_c*(lam_r-vx_r)/(lam_r-lam_c);
-      v2 = vx_c*vx_c + vy_c*vy_c + vz_c*vz_c;
+      vy_c = vy_r * rho_r / rho_c * (lam_r - vx_r) / (lam_r - lam_c);
+      vz_c = vz_r * rho_r / rho_c * (lam_r - vx_r) / (lam_r - lam_c);
+      v2 = vx_c * vx_c + vy_c * vy_c + vz_c * vz_c;
       EOS(p_c, rho_c, eint_c, h, cs_c, dpdrho, dpde, EOSType, 1);
-      Fc[iD  ] = rho_c * vx_c;
-      Fc[iS1 ] = rho_c * vx_c * vx_c + p_c;
-      Fc[iS2 ] = rho_c * vy_c * vx_c;
-      Fc[iS3 ] = rho_c * vz_c * vx_c;
-      Fc[iEtot] = rho_c * (0.5*v2 + h) * vx_c;
+      Fc[iD] = rho_c * vx_c;
+      Fc[iS1] = rho_c * vx_c * vx_c + p_c;
+      Fc[iS2] = rho_c * vy_c * vx_c;
+      Fc[iS3] = rho_c * vz_c * vx_c;
+      Fc[iEtot] = rho_c * (0.5 * v2 + h) * vx_c;
       if (DualEnergyFormalism) {
-	Fc[iEint] = rho_c * eint_c * vx_c;
+        Fc[iEint] = rho_c * eint_c * vx_c;
       }
       for (Eint field = 0; field < NEQ_HYDRO; field++) {
-	FluxLine[field][n] = Fc[field];
+        FluxLine[field][n] = Fc[field];
       }
     }
-    
 
     if (isnan(FluxLine[iD][n])) {
-      enzo::print("F[iS1] NaN at n={}: fl[iS1]={:f}, fr[iS1]={:f}, Ul[iS1]={:f}, Ur[iS1]={:f}, ap={:f}, am = {:f}\n", n, Fl[iD], Fr[iD], Ul[iD], Ur[iD], ap, am);
-      enzo::print("lp_l={:f}, lm_l={:f}, lp_r={:f}, lm_r={:f}, cs_l={:f}, cs_r={:f}\n", lp_l, lm_l, lp_r, lm_r, cs_l, cs_r);
-      enzo::print("priml: rho = {:g}, eint = {:g}, vx = {:g}, vy = {:g}, vz = {:g}\n", priml[0][n], priml[1][n], priml[2][n], priml[3][n], priml[4][n]);
-      enzo::print("primr: rho = {:g}, eint = {:g}, vx = {:g}, vy = {:g}, vz = {:g}\n", primr[0][n], primr[1][n], primr[2][n], primr[3][n], primr[4][n]);
+      enzo::print(
+          "F[iS1] NaN at n={}: fl[iS1]={:f}, fr[iS1]={:f}, Ul[iS1]={:f}, Ur[iS1]={:f}, ap={:f}, am "
+          "= {:f}\n",
+          n, Fl[iD], Fr[iD], Ul[iD], Ur[iD], ap, am);
+      enzo::print("lp_l={:f}, lm_l={:f}, lp_r={:f}, lm_r={:f}, cs_l={:f}, cs_r={:f}\n", lp_l, lm_l,
+                  lp_r, lm_r, cs_l, cs_r);
+      enzo::print("priml: rho = {:g}, eint = {:g}, vx = {:g}, vy = {:g}, vz = {:g}\n", priml[0][n],
+                  priml[1][n], priml[2][n], priml[3][n], priml[4][n]);
+      enzo::print("primr: rho = {:g}, eint = {:g}, vx = {:g}, vy = {:g}, vz = {:g}\n", primr[0][n],
+                  primr[1][n], primr[2][n], primr[3][n], primr[4][n]);
       return FAIL;
     }
   }
-
 
   /*for (int n = 0; n < ActiveSize; n++) {
     if (fabs(FluxLine[iEtot][n+1]-FluxLine[iEtot][n]) > 1e5) {
@@ -238,7 +241,6 @@ Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize)
       return FAIL;
     }
     }*/
-
 
   //return FAIL;
   return SUCCESS;

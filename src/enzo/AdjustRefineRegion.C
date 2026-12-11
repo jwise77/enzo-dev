@@ -31,13 +31,9 @@
 #include "Star.h"
 #include "CommunicationUtilities.h"
 
-
-Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], 
-		       TopGridData *MetaData, Eint EL_level)
-{
-
-//if (!(RefineRegionAutoAdjust && EL_level == 0))
-  if (!(RefineRegionAutoAdjust >= 1 && EL_level == RefineRegionAutoAdjust-1)) 
+Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint EL_level) {
+  //if (!(RefineRegionAutoAdjust && EL_level == 0))
+  if (!(RefineRegionAutoAdjust >= 1 && EL_level == RefineRegionAutoAdjust - 1))
     return SUCCESS;
 
   if (RefineRegionLeftEdge[0] == DomainLeftEdge[0] &&
@@ -58,7 +54,7 @@ Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
       if (Temp->GridData->FindMinimumParticleMass(MinParticleMass, level) == FAIL) {
-	ENZO_FAIL("Error in grid::FindMinimumParticleMass.\n");
+        ENZO_FAIL("Error in grid::FindMinimumParticleMass.\n");
       }
   MinParticleMass = CommunicationMinValue(MinParticleMass);
 
@@ -89,10 +85,9 @@ Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
   }
 
   for (i = 0; i < MAX_STATIC_REGIONS; i++)
-    MaximumStaticRegionLevel = enzo::max(MaximumStaticRegionLevel,
-				   StaticRefineRegionLevel[i]+1);
-  dx = (DomainRightEdge[0] - DomainLeftEdge[0]) / 
-    (MetaData->TopGridDims[0] * pow(RefineBy, MaximumStaticRegionLevel));
+    MaximumStaticRegionLevel = enzo::max(MaximumStaticRegionLevel, StaticRefineRegionLevel[i] + 1);
+  dx = (DomainRightEdge[0] - DomainLeftEdge[0]) /
+       (MetaData->TopGridDims[0] * pow(RefineBy, MaximumStaticRegionLevel));
 
   /* Make a local list of massive particles inside the refine region. */
 
@@ -103,9 +98,9 @@ Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
   // Count number of massive particles first, then allocate memory
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      if (Temp->GridData->FindMassiveParticles(MinParticleMass, level, 
-				ParticlePos, NumberOfParticles, TRUE) == FAIL) {
-	ENZO_FAIL("Error in grid::FindMassiveParticles(count).\n");
+      if (Temp->GridData->FindMassiveParticles(MinParticleMass, level, ParticlePos,
+                                               NumberOfParticles, TRUE) == FAIL) {
+        ENZO_FAIL("Error in grid::FindMassiveParticles(count).\n");
       }
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -114,9 +109,9 @@ Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
   NumberOfParticles = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      if (Temp->GridData->FindMassiveParticles(MinParticleMass, level, 
-				ParticlePos, NumberOfParticles, FALSE) == FAIL) {
-	ENZO_FAIL("Error in grid::FindMassiveParticles.\n");
+      if (Temp->GridData->FindMassiveParticles(MinParticleMass, level, ParticlePos,
+                                               NumberOfParticles, FALSE) == FAIL) {
+        ENZO_FAIL("Error in grid::FindMassiveParticles.\n");
       }
 
   // Define some convenient variables, such as (1) a flagging field
@@ -124,29 +119,29 @@ Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
   // array with particle positions in units of cell widths.
 
   bool inside;
-  bool* RemoveFlag = new bool[NumberOfParticles];
-  Eint* CellPosition[MAX_DIMENSION];
+  bool *RemoveFlag = new bool[NumberOfParticles];
+  Eint *CellPosition[MAX_DIMENSION];
   Eint RefineRegionLeftEdgeCell[MAX_DIMENSION], RefineRegionRightEdgeCell[MAX_DIMENSION];
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     CellPosition[dim] = new Eint[NumberOfParticles];
     for (i = 0; i < NumberOfParticles; i++)
-      CellPosition[dim][i] = (Eint) (ParticlePos[dim][i] / dx);
-    delete [] ParticlePos[dim];
+      CellPosition[dim][i] = (Eint)(ParticlePos[dim][i] / dx);
+    delete[] ParticlePos[dim];
   }
 
   for (i = 0; i < NumberOfParticles; i++)
     RemoveFlag[i] = false;
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    RefineRegionLeftEdgeCell[dim]  = (Eint) (RefineRegionLeftEdge[dim] / dx);
-    RefineRegionRightEdgeCell[dim] = (Eint) (RefineRegionRightEdge[dim] / dx);
+    RefineRegionLeftEdgeCell[dim] = (Eint)(RefineRegionLeftEdge[dim] / dx);
+    RefineRegionRightEdgeCell[dim] = (Eint)(RefineRegionRightEdge[dim] / dx);
   }
-  
+
   // Refine boundaries until no massive particles are included inside.
   // Do this in units of cell widths since it's easier (and faster) to
   // deal with integers.
-  
+
   TotalNumberOfParticles = NumberOfParticles;
 #ifdef USE_MPI
   CommunicationAllReduceValues(&TotalNumberOfParticles, 1, MPI_SUM);
@@ -158,170 +153,168 @@ Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[],
   nRemoveTotal = INT_UNDEFINED;
   ParticlesLeft = TotalNumberOfParticles;
   if (rand_init == 0) {
-    srand( time(NULL) );
+    srand(time(NULL));
     rand_init = 1;
   }
 
   while (ParticlesLeft > 0) {
-
     nRemoveLast = nRemoveTotal;
     nRemoveTotal = 0;
 
     for (irand = 0; irand < 6; irand++) {
-
       // Randomize which face we pick in order to not favor refining
       // the first (x-dim) ones
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	face = rand() % 6;
+        face = rand() % 6;
       CommunicationBroadcastValue(&face, ROOT_PROCESSOR);
-      dim = face/2;
-      side = face%2;
-      dim1 = (dim+1) % MAX_DIMENSION;
-      dim2 = (dim+2) % MAX_DIMENSION;
-      
+      dim = face / 2;
+      side = face % 2;
+      dim1 = (dim + 1) % MAX_DIMENSION;
+      dim2 = (dim + 2) % MAX_DIMENSION;
+
       // Look for particles in the first and last slab of cells,
       // excluding the cells on edges.
 
       NumberToRemove = 0;
       if (side == 0) {
+        // Left face
 
-	// Left face
+        threshold = RefineRegionLeftEdgeCell[dim] + 1;
+        for (i = 0; i < NumberOfParticles; i++)
+          if (!RemoveFlag[i])
+            if (CellPosition[dim][i] <= threshold &&
+                CellPosition[dim1][i] > RefineRegionLeftEdgeCell[dim1] &&
+                CellPosition[dim1][i] < RefineRegionRightEdgeCell[dim1] &&
+                CellPosition[dim2][i] > RefineRegionLeftEdgeCell[dim2] &&
+                CellPosition[dim2][i] < RefineRegionRightEdgeCell[dim2])
+              NumberToRemove++;
 
-	threshold = RefineRegionLeftEdgeCell[dim] + 1;
-	for (i = 0; i < NumberOfParticles; i++)
-	  if (!RemoveFlag[i])
-	    if (CellPosition[dim][i] <= threshold &&
-		CellPosition[dim1][i] > RefineRegionLeftEdgeCell[dim1] &&
-		CellPosition[dim1][i] < RefineRegionRightEdgeCell[dim1] &&
-		CellPosition[dim2][i] > RefineRegionLeftEdgeCell[dim2] &&
-		CellPosition[dim2][i] < RefineRegionRightEdgeCell[dim2])
-	      NumberToRemove++;
+        if (NumberToRemove > 0 || nRemoveLast == 0) {
+          nRemoveCurrent = 0;
+          RefineRegionLeftEdgeCell[dim]++;
+          for (i = 0; i < NumberOfParticles; i++)
+            if (!RemoveFlag[i]) {
+              inside = true;
+              for (idim = 0; idim < MAX_DIMENSION; idim++)
+                inside &= (CellPosition[idim][i] > RefineRegionLeftEdgeCell[idim] &&
+                           CellPosition[idim][i] < RefineRegionRightEdgeCell[idim]);
+              if (!inside) {
+                RemoveFlag[i] = true;
+                nRemoveCurrent++;
+              }
+            }  // ENDIF !RemoveFlag
 
-	if (NumberToRemove > 0 || nRemoveLast == 0) {
-	  nRemoveCurrent = 0;
-	  RefineRegionLeftEdgeCell[dim]++;
-	  for (i = 0; i < NumberOfParticles; i++)
-	    if (!RemoveFlag[i]) {
-	      inside = true;
-	      for (idim = 0; idim < MAX_DIMENSION; idim++)
-		inside &= (CellPosition[idim][i] > RefineRegionLeftEdgeCell[idim] &&
-			   CellPosition[idim][i] < RefineRegionRightEdgeCell[idim]);
-	      if (!inside) {
-		RemoveFlag[i] = true;
-		nRemoveCurrent++;
-	      }
-	    } // ENDIF !RemoveFlag
+          // If we've removed any particles in the case where we
+          // didn't remove any particles in the previous pass
+          // (nRemoveLast == 0), reset the counter.
+          if (nRemoveCurrent > 0)
+            nRemoveLast = INT_UNDEFINED;
 
-	  // If we've removed any particles in the case where we
-	  // didn't remove any particles in the previous pass
-	  // (nRemoveLast == 0), reset the counter.
-	  if (nRemoveCurrent > 0)
-	    nRemoveLast = INT_UNDEFINED;
+        }  // ENDIF any particles to remove
 
-	} // ENDIF any particles to remove
-
-      } // ENDIF side == 0
+      }  // ENDIF side == 0
       else {
+        // Right face
 
-	// Right face
+        threshold = RefineRegionRightEdgeCell[dim] - 1;
+        for (i = 0; i < NumberOfParticles; i++)
+          if (!RemoveFlag[i])
+            if (CellPosition[dim][i] >= threshold &&
+                CellPosition[dim1][i] > RefineRegionLeftEdgeCell[dim1] &&
+                CellPosition[dim1][i] < RefineRegionRightEdgeCell[dim1] &&
+                CellPosition[dim2][i] > RefineRegionLeftEdgeCell[dim2] &&
+                CellPosition[dim2][i] < RefineRegionRightEdgeCell[dim2])
+              NumberToRemove++;
 
-	threshold = RefineRegionRightEdgeCell[dim] - 1;
-	for (i = 0; i < NumberOfParticles; i++)
-	  if (!RemoveFlag[i])
-	    if (CellPosition[dim][i] >= threshold &&
-		CellPosition[dim1][i] > RefineRegionLeftEdgeCell[dim1] &&
-		CellPosition[dim1][i] < RefineRegionRightEdgeCell[dim1] &&
-		CellPosition[dim2][i] > RefineRegionLeftEdgeCell[dim2] &&
-		CellPosition[dim2][i] < RefineRegionRightEdgeCell[dim2])
-	      NumberToRemove++;
+        if (NumberToRemove > 0 || nRemoveLast == 0) {
+          nRemoveCurrent = 0;
+          RefineRegionRightEdgeCell[dim]--;
+          for (i = 0; i < NumberOfParticles; i++)
+            if (!RemoveFlag[i]) {
+              inside = true;
+              for (idim = 0; idim < MAX_DIMENSION; idim++)
+                inside &= (CellPosition[idim][i] > RefineRegionLeftEdgeCell[idim] &&
+                           CellPosition[idim][i] < RefineRegionRightEdgeCell[idim]);
+              if (!inside) {
+                RemoveFlag[i] = true;
+                nRemoveCurrent++;
+              }
+            }  // ENDIF !RemoveFlag
 
-	if (NumberToRemove > 0 || nRemoveLast == 0) {
-	  nRemoveCurrent = 0;
-	  RefineRegionRightEdgeCell[dim]--;
-	  for (i = 0; i < NumberOfParticles; i++)
-	    if (!RemoveFlag[i]) {
-	      inside = true;
-	      for (idim = 0; idim < MAX_DIMENSION; idim++)
-		inside &= (CellPosition[idim][i] > RefineRegionLeftEdgeCell[idim] &&
-			   CellPosition[idim][i] < RefineRegionRightEdgeCell[idim]);
-	      if (!inside) {
-		RemoveFlag[i] = true;
-		nRemoveCurrent++;
-	      }
-	    } // ENDIF !RemoveFlag
+          // If we've removed any particles in the case where we
+          // didn't remove any particles in the previous pass
+          // (nRemoveLast == 0), reset the counter.
+          if (nRemoveCurrent > 0)
+            nRemoveLast = INT_UNDEFINED;
 
-	  // If we've removed any particles in the case where we
-	  // didn't remove any particles in the previous pass
-	  // (nRemoveLast == 0), reset the counter.
-	  if (nRemoveCurrent > 0)
-	    nRemoveLast = INT_UNDEFINED;
+        }  // ENDIF any particles to remove
 
-	} // ENDIF any particles to remove
-
-      } // ENDELSE side == 0
+      }  // ENDELSE side == 0
 
       nRemoveTotal += NumberToRemove;
       ParticlesLeft = 0;
       for (i = 0; i < NumberOfParticles; i++)
-	if (!RemoveFlag[i]) ParticlesLeft++;
+        if (!RemoveFlag[i])
+          ParticlesLeft++;
 
       // Synchronize over all processors
 #ifdef USE_MPI
       CommunicationAllReduceValues(&ParticlesLeft, 1, MPI_SUM);
       CommunicationAllReduceValues(&nRemoveLast, 1, MPI_MIN);
-      CommunicationAllReduceValues(RefineRegionLeftEdgeCell, 
-				   MAX_DIMENSION, MPI_MAX);
-      CommunicationAllReduceValues(RefineRegionRightEdgeCell, 
-				   MAX_DIMENSION, MPI_MIN);
+      CommunicationAllReduceValues(RefineRegionLeftEdgeCell, MAX_DIMENSION, MPI_MAX);
+      CommunicationAllReduceValues(RefineRegionRightEdgeCell, MAX_DIMENSION, MPI_MIN);
 #endif /* USE_MPI */
 
-//      if (debug) {
-//	printf("LeftEdge = %" ISYM" %" ISYM" %" ISYM"\n", RefineRegionLeftEdgeCell[0], 
-//	       RefineRegionLeftEdgeCell[1], RefineRegionLeftEdgeCell[2]);
-//	printf("RightEdge = %" ISYM" %" ISYM" %" ISYM"\n", RefineRegionRightEdgeCell[0], 
-//	       RefineRegionRightEdgeCell[1], RefineRegionRightEdgeCell[2]);
-//	printf("dim %" ISYM", side %" ISYM" :: removed %" ISYM", %" ISYM" particles left\n",
-//	       dim, side, NumberToRemove, ParticlesLeft);
-//      }
+      //      if (debug) {
+      //	printf("LeftEdge = %" ISYM" %" ISYM" %" ISYM"\n", RefineRegionLeftEdgeCell[0],
+      //	       RefineRegionLeftEdgeCell[1], RefineRegionLeftEdgeCell[2]);
+      //	printf("RightEdge = %" ISYM" %" ISYM" %" ISYM"\n", RefineRegionRightEdgeCell[0],
+      //	       RefineRegionRightEdgeCell[1], RefineRegionRightEdgeCell[2]);
+      //	printf("dim %" ISYM", side %" ISYM" :: removed %" ISYM", %" ISYM" particles left\n",
+      //	       dim, side, NumberToRemove, ParticlesLeft);
+      //      }
 
       if (ParticlesLeft == 0)
-	break;
+        break;
 
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	if (RefineRegionLeftEdgeCell[dim] >= RefineRegionRightEdgeCell[dim]) {
-	  enzo::print(stderr, "Refine region collapsed to nothing!\n");
-	  enzo::print(stderr, "RefineRegionLeftEdgeCell = {} {} {}\n", RefineRegionLeftEdgeCell[0], RefineRegionLeftEdgeCell[1], RefineRegionLeftEdgeCell[2]);
-	  enzo::print(stderr, "RefineRegionRightEdgeCell = {} {} {}\n", RefineRegionRightEdgeCell[0], RefineRegionRightEdgeCell[1], RefineRegionRightEdgeCell[2]);
-	  ENZO_FAIL("Refine region collapsed to nothing!\n");
-	}
+        if (RefineRegionLeftEdgeCell[dim] >= RefineRegionRightEdgeCell[dim]) {
+          enzo::print(stderr, "Refine region collapsed to nothing!\n");
+          enzo::print(stderr, "RefineRegionLeftEdgeCell = {} {} {}\n", RefineRegionLeftEdgeCell[0],
+                      RefineRegionLeftEdgeCell[1], RefineRegionLeftEdgeCell[2]);
+          enzo::print(stderr, "RefineRegionRightEdgeCell = {} {} {}\n",
+                      RefineRegionRightEdgeCell[0], RefineRegionRightEdgeCell[1],
+                      RefineRegionRightEdgeCell[2]);
+          ENZO_FAIL("Refine region collapsed to nothing!\n");
+        }
 
-    } // ENDFOR region faces
+    }  // ENDFOR region faces
 
     // Synchronize over all processors
 #ifdef USE_MPI
     CommunicationAllReduceValues(&nRemoveTotal, 1, MPI_SUM);
 #endif /* USE_MPI */
 
-  } // ENDWHILE particles left
+  }  // ENDWHILE particles left
 
   // Adjust the RefineRegion with the new cell-based region
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     RefineRegionLeftEdge[dim] = RefineRegionLeftEdgeCell[dim] * dx;
     RefineRegionRightEdge[dim] = RefineRegionRightEdgeCell[dim] * dx;
   }
-  
-  if (MyProcessorNumber == ROOT_PROCESSOR && TotalNumberOfParticles > 0) {
 
-    enzo::print("AdjustRefineRegion: Changed RefineRegionLeftEdge to [{:f} {:f} {:f}]\n", RefineRegionLeftEdge[0], RefineRegionLeftEdge[1], RefineRegionLeftEdge[2]);
-    enzo::print("AdjustRefineRegion: Changed RefineRegionRightEdge to [{:f} {:f} {:f}]\n", RefineRegionRightEdge[0], RefineRegionRightEdge[1], RefineRegionRightEdge[2]);
+  if (MyProcessorNumber == ROOT_PROCESSOR && TotalNumberOfParticles > 0) {
+    enzo::print("AdjustRefineRegion: Changed RefineRegionLeftEdge to [{:f} {:f} {:f}]\n",
+                RefineRegionLeftEdge[0], RefineRegionLeftEdge[1], RefineRegionLeftEdge[2]);
+    enzo::print("AdjustRefineRegion: Changed RefineRegionRightEdge to [{:f} {:f} {:f}]\n",
+                RefineRegionRightEdge[0], RefineRegionRightEdge[1], RefineRegionRightEdge[2]);
   }
 
   /* Clean up */
 
-  delete [] RemoveFlag;
+  delete[] RemoveFlag;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
-    delete [] CellPosition[dim];
+    delete[] CellPosition[dim];
 
   return SUCCESS;
-
 }

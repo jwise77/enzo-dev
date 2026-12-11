@@ -13,10 +13,10 @@
 /  RETURNS:
 /
 ************************************************************************/
- 
+
 // Use a lookup table to compute the X-ray emissivity in the requested
 //   band.  Current version assumes complete ionization.
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -31,187 +31,176 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
- 
+
 /* function prototypes */
- 
+
 Eint FindField(Eint f, Eint farray[], Eint n);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
- 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+
 /* The following variables are used only in computing the emissivity,
    and are read in from the specified file which is created with a
    Raymond-Smith code.
    SpectrumEnergykeV is the energy of each bin (in keV),
    SpectrumEmissivity is the emissivity in that bin, at that temperature,
    temp1, temp2 are log10(K) of the first and last temperature bins. */
- 
+
 static Eint FirstTimeCalled = TRUE;
 static Real *SpectrumEnergykeV, *SpectrumEmissivity, *TotalEmissivity;
 static Eint NumberOfSpectralBins;
 static Eint NumberOfTemperatureBins;
 static Real temp1, temp2;
- 
- 
- 
-Eint grid::ComputeXrayEmissivity(Real *temperature,
-				Real *xray_emissivity, Real keV1, Real keV2,
-				char *XrayTableFileName)
-{
+
+Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real keV1, Real keV2,
+                                 char *XrayTableFileName) {
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0)
     return SUCCESS;
- 
+
   /* Compute the size of the fields. */
- 
+
   Eint DensNum, i, j, size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* Find Density, if possible. */
- 
+
   if ((DensNum = FindField(Density, FieldType, NumberOfBaryonFields)) < 0) {
     ENZO_FAIL("Cannot find density.\n");
   }
- 
-  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
-    TemperatureUnits=1, CurrentRedshift = 1.0;
+
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1,
+       CurrentRedshift = 1.0;
   FLOAT a, dadt;
- 
+
   /* Find the temperature units. */
-  
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
+
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
-    CurrentRedshift = (1.0+InitialRedshift)/a - 1.0;
+    CurrentRedshift = (1.0 + InitialRedshift) / a - 1.0;
   }
- 
+
   /* If not already done so, read in spectral table. */
- 
+
   if (FirstTimeCalled) {
- 
     /* open file */
- 
+
     FILE *fptr = fopen(XrayTableFileName, "r");
     char *dummy = new char[MAX_LINE_LENGTH];
     if (fptr == NULL) {
       ENZO_VFAIL("Error in spectral file {}\n", XrayTableFileName)
     }
- 
+
     /* read in table description: ignore first two lines, then read
        # of temperature bins and min/max temperature (log10(K)), then
        skip one line and read in number of spectral bins.  */
- 
+
     fgets(dummy, MAX_LINE_LENGTH, fptr);
     fgets(dummy, MAX_LINE_LENGTH, fptr);
     if (enzo::fscan_values(fptr, NumberOfTemperatureBins, temp1, temp2) != 3) {
       ENZO_FAIL("Error reading temperature info\n");
     }
     if (debug)
-      enzo::print("NumberOfTemperatureBins = {} ({:g}-{:g})\n", NumberOfTemperatureBins, temp1, temp2);
+      enzo::print("NumberOfTemperatureBins = {} ({:g}-{:g})\n", NumberOfTemperatureBins, temp1,
+                  temp2);
     fgets(dummy, MAX_LINE_LENGTH, fptr);
     fgets(dummy, MAX_LINE_LENGTH, fptr);
     enzo::fscan_values(fptr, NumberOfSpectralBins);
     if (debug)
       enzo::print("NumberOfSpectralBins = {}\n", NumberOfSpectralBins);
- 
+
     /* Skip five lines and read in spectral energy bins and then emissivity
        table (one per temperature bin). */
- 
+
     for (j = 0; j < 5; j++)
       fgets(dummy, MAX_LINE_LENGTH, fptr);
     SpectrumEnergykeV = new Real[NumberOfSpectralBins];
-    SpectrumEmissivity =
-              new Real[NumberOfTemperatureBins*NumberOfSpectralBins];
- 
+    SpectrumEmissivity = new Real[NumberOfTemperatureBins * NumberOfSpectralBins];
+
     for (j = 0; j < NumberOfSpectralBins; j++)
       if (enzo::fscan_values(fptr, SpectrumEnergykeV[j]) != 1) {
-	ENZO_VFAIL("Error reading energy: {}\n", XrayTableFileName)
+        ENZO_VFAIL("Error reading energy: {}\n", XrayTableFileName)
       }
- 
+
     Eint n = 0;
     for (i = 0; i < NumberOfTemperatureBins; i++)
       for (j = 0; j < NumberOfSpectralBins; j++, n++) {
-	if (enzo::fscan_values(fptr, SpectrumEmissivity[n]) != 1) {
-	  ENZO_VFAIL("Error reading file {}\n", XrayTableFileName)
-	}
+        if (enzo::fscan_values(fptr, SpectrumEmissivity[n]) != 1) {
+          ENZO_VFAIL("Error reading file {}\n", XrayTableFileName)
+        }
       }
- 
+
     /* Create a single look-up table (to speed integration over bins). */
- 
-    Real keV1_shifted = keV1*(1.0+CurrentRedshift),
-          keV2_shifted = keV2*(1.0+CurrentRedshift);
+
+    Real keV1_shifted = keV1 * (1.0 + CurrentRedshift),
+         keV2_shifted = keV2 * (1.0 + CurrentRedshift);
     TotalEmissivity = new Real[NumberOfTemperatureBins];
     for (i = 0; i < NumberOfTemperatureBins; i++) {
       TotalEmissivity[i] = 0;
       for (j = 0; j < NumberOfSpectralBins; j++)
-	if (SpectrumEnergykeV[j] > keV1_shifted &&
-	    SpectrumEnergykeV[j] < keV2_shifted)
-	  TotalEmissivity[i] += SpectrumEmissivity[i*NumberOfSpectralBins+j];
+        if (SpectrumEnergykeV[j] > keV1_shifted && SpectrumEnergykeV[j] < keV2_shifted)
+          TotalEmissivity[i] += SpectrumEmissivity[i * NumberOfSpectralBins + j];
     }
- 
+
     FirstTimeCalled = FALSE;
-    delete [] dummy;
+    delete[] dummy;
   }
- 
+
   /* Loop over grid and compute emissivity
      (fh is hydrogen fraction by mass). */
- 
+
   Real temp, ne, nH, frac, fh = 0.76;
-  Real ConvertToNumberDensity = DensityUnits/mh;
-  Real deltemp = (temp2-temp1)/Real(NumberOfTemperatureBins-1);
+  Real ConvertToNumberDensity = DensityUnits / mh;
+  Real deltemp = (temp2 - temp1) / Real(NumberOfTemperatureBins - 1);
   for (i = 0; i < size; i++) {
- 
     /* Get temperature and electron number density (assume fully ionized). */
- 
+
     temp = log10(temperature[i]);
-    nH   = fh*BaryonField[DensNum][i] * ConvertToNumberDensity;
-    ne   = nH + 0.5*(1.0-fh)*BaryonField[DensNum][i] * ConvertToNumberDensity;
- 
+    nH = fh * BaryonField[DensNum][i] * ConvertToNumberDensity;
+    ne = nH + 0.5 * (1.0 - fh) * BaryonField[DensNum][i] * ConvertToNumberDensity;
+
 #define NO_ENTROPY_FLOOR
 #ifdef ENTROPY_FLOOR
- 
+
     /* If the density is greater than 200 times the mean (note: the problem
        is that we don't have access to the mean omega baryon, so just guess
        it -- fix this), then set the density such that the "entropy" is no
        greater than 100 keV cm^2. */
- 
-    if (BaryonField[DensNum][i] > 0.04/OmegaMatterNow*200.0) {
+
+    if (BaryonField[DensNum][i] > 0.04 / OmegaMatterNow * 200.0) {
       //      ne = min(ne, POW(temperature[i]/(100*1.16e7), 1.5));
-      ne = enzo::pow((enzo::pow(ne, -0.666666) + 200*1.16e7/temperature[i]), -1.5);
-      nH = ne*2.0*fh/(1.0+fh);
+      ne = enzo::pow((enzo::pow(ne, -0.666666) + 200 * 1.16e7 / temperature[i]), -1.5);
+      nH = ne * 2.0 * fh / (1.0 + fh);
     }
- 
+
 #endif /* ENTROPY_FLOOR */
- 
+
     /* Look-up temperature and compute temperature bins to interpolate from. */
- 
-    temp = enzo::min(enzo::max(temp, temp1), temp2*0.999);
-    j = Eint((temp-temp1)/deltemp);
-    frac = (temp - (temp1+j*deltemp))/deltemp;
- 
+
+    temp = enzo::min(enzo::max(temp, temp1), temp2 * 0.999);
+    j = Eint((temp - temp1) / deltemp);
+    frac = (temp - (temp1 + j * deltemp)) / deltemp;
+
     if (frac < -0.01 || frac > 1.01) {
       ENZO_VFAIL("prob: {:g} {} {} {:g}\n", frac, j, i, temp)
-
     }
     frac = enzo::min(enzo::max(frac, 0), 1);
- 
+
     /* Add up the emissivity in selected (redshifted) band and multiply
        by n_e * n_H (assuming complete ionization!),
        in units of 10^-23 erg cm^-3 s^-1. */
- 
-    xray_emissivity[i] = TotalEmissivity[j  ]*     frac +
-                         TotalEmissivity[j+1]*(1.0-frac);
-    xray_emissivity[i] *= ne*nH;
+
+    xray_emissivity[i] = TotalEmissivity[j] * frac + TotalEmissivity[j + 1] * (1.0 - frac);
+    xray_emissivity[i] *= ne * nH;
     xray_emissivity[i] = enzo::max(xray_emissivity[i], 1e-20);
- 
   }
- 
+
   return SUCCESS;
 }

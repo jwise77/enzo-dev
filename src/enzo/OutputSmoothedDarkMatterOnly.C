@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -31,26 +31,22 @@
 #endif
 #include "CosmologyParameters.h"
 
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-		 TopGridData &MetaData, ExternalBoundary *Exterior,
+                        TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		       ImplicitProblemABC *ImplicitSolver,
+                        ImplicitProblemABC *ImplicitSolver,
 #endif
-		 FLOAT WriteTime = -1, Eint RestartDump = FALSE);
+                        FLOAT WriteTime = -1, Eint RestartDump = FALSE);
 
-Eint OutputSmoothedDarkMatterOnly(char *ParameterFile,
-				 LevelHierarchyEntry *LevelArray[], 
-				 HierarchyEntry *TopGrid,
-				 TopGridData &MetaData,
-				 ExternalBoundary &Exterior
+Eint OutputSmoothedDarkMatterOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                                  HierarchyEntry *TopGrid, TopGridData &MetaData,
+                                  ExternalBoundary &Exterior
 #ifdef TRANSFER
-		       , ImplicitProblemABC *ImplicitSolver
+                                  ,
+                                  ImplicitProblemABC *ImplicitSolver
 #endif
-                )
-{
-
+) {
 
   /* Determine the parameter name prefix */
 
@@ -58,21 +54,18 @@ Eint OutputSmoothedDarkMatterOnly(char *ParameterFile,
   Eint DumpNumber;
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
-  if ( (cptr = strstr(ParameterFile, MetaData.DataDumpName)) ) {
+  if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
     strcpy(DumpName, MetaData.DataDumpName);
-  }
-  else if ( (cptr = strstr(ParameterFile, MetaData.RestartDumpName)) ) {
+  } else if ((cptr = strstr(ParameterFile, MetaData.RestartDumpName))) {
     strcpy(DumpName, MetaData.RestartDumpName);
-  }
-  else if ( (cptr = strstr(ParameterFile, MetaData.RedshiftDumpName)) ) {
+  } else if ((cptr = strstr(ParameterFile, MetaData.RedshiftDumpName))) {
     strcpy(DumpName, MetaData.RedshiftDumpName);
-  }
-  else
+  } else
     ENZO_FAIL("Cannot determine output type.");
 
   /* Extract output number */
-  
-  strncpy(NumberString, ParameterFile+2, 4);
+
+  strncpy(NumberString, ParameterFile + 2, 4);
   NumberString[4] = '\0';
   DumpNumber = atoi(NumberString);
 
@@ -89,10 +82,10 @@ Eint OutputSmoothedDarkMatterOnly(char *ParameterFile,
 
   Group_WriteAllData(DumpName, DumpNumber, TopGrid, MetaData, &Exterior
 #ifdef TRANSFER
-		       , ImplicitSolver
+                     ,
+                     ImplicitSolver
 #endif
-               );
-  
-  return SUCCESS;
+  );
 
+  return SUCCESS;
 }

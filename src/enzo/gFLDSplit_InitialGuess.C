@@ -25,42 +25,32 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
- 
- 
-
-Eint gFLDSplit::InitialGuess(EnzoVector *uvec)
-{
+Eint gFLDSplit::InitialGuess(EnzoVector *uvec) {
   // set initial guess depending on user choice
   switch (initial_guess) {
+    case 0:  // previous time step
 
+      uvec->copy(U0);
+      break;
 
-  case 0:  // previous time step
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:  // analytical initial guess for full reaction network
+      //   Note: extsrc is available thanks to the last call to ComputeRHS.
+      uvec->copy(U0);
+      if (this->AnalyticInitGuess(uvec, dt) == FAIL)
+        ENZO_FAIL("InitialGuess Error: AnalyticInitGuess failure");
+      break;
 
-    uvec->copy(U0);
-    break;
+    default:  // illegal choice
 
-
-  case 1:
-  case 2:
-  case 3:
-  case 4:
-  case 5:  // analytical initial guess for full reaction network
-    //   Note: extsrc is available thanks to the last call to ComputeRHS.
-    uvec->copy(U0);
-    if (this->AnalyticInitGuess(uvec,dt) == FAIL) 
-      ENZO_FAIL("InitialGuess Error: AnalyticInitGuess failure");
-    break;
-
-
-  default:  // illegal choice
-
-    enzo::print(stderr, "InitialGuess Error: illegal initial_guess choice = {}\n", initial_guess);
-    ENZO_FAIL("Error in gFLDSplit_InitialGuess");
-
+      enzo::print(stderr, "InitialGuess Error: illegal initial_guess choice = {}\n", initial_guess);
+      ENZO_FAIL("Error in gFLDSplit_InitialGuess");
   }
 
   return SUCCESS;
-
 }
 
 #endif

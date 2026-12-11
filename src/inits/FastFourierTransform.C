@@ -17,75 +17,67 @@
 /      direction       - +1 forward, -1 inverse
 /
 ************************************************************************/
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include "macros_and_parameters.h"
- 
+
 #ifdef GOT_FFT
-# undef GOT_FFT
+#undef GOT_FFT
 #endif
- 
+
 //  Function prototypes
- 
-Eint FastFourierTransformSGIMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
-                                Eint Dimension[], Eint direction, Eint type);
-Eint FastFourierTransformSUNMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
-                                Eint Dimension[], Eint direction, Eint type);
-Eint FastFourierTransformIBMMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
-                                Eint Dimension[], Eint direction, Eint type);
- 
+
+Eint FastFourierTransformSGIMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
+                                 Eint direction, Eint type);
+Eint FastFourierTransformSUNMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
+                                 Eint direction, Eint type);
+Eint FastFourierTransformIBMMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
+                                 Eint direction, Eint type);
+
 Eint FastFourierTransformPrepareComplex(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
-                                     Eint Dimension[], Eint direction, Eint type);
- 
- 
- 
- 
-Eint FastFourierTransform(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
-			 Eint Dimension[], Eint direction, Eint type)
-{
- 
+                                        Eint Dimension[], Eint direction, Eint type);
+
+Eint FastFourierTransform(FLOAT *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
+                          Eint direction, Eint type) {
 #if defined(IRIS4) && defined(SGI_MATH)
- 
+
   /* Use SGI's library routines. */
- 
-  if (FastFourierTransformSGIMATH(buffer, Rank, DimensionReal,
-				  Dimension, direction, type) == FAIL) {
+
+  if (FastFourierTransformSGIMATH(buffer, Rank, DimensionReal, Dimension, direction, type) ==
+      FAIL) {
     enzo::print(stderr, "Error in FastFourierTransformSGIMATH.\n");
     return FAIL;
   }
- 
+
 #define GOT_FFT
 #endif /* IRIS4 && SGI_MATH */
- 
- 
+
 #if defined(SUN_MATH)
- 
+
   /* Use SUN's library routines. */
- 
+
 #define GOT_FFT
 #endif /* SUN_MATH */
- 
- 
+
 #if defined(IBM_MATH)
- 
+
   /* Use IBM's library routines. */
- 
+
 #define GOT_FFT
 #endif /* IBM_MATH */
- 
- 
+
 #ifndef GOT_FFT
- 
+
   /* Catchall: if there is no library FFT, use Fortran Complex by Singleton */
- 
-  if (FastFourierTransformPrepareComplex(buffer, Rank, DimensionReal,
-				         Dimension, direction, type) == FAIL) {
+
+  if (FastFourierTransformPrepareComplex(buffer, Rank, DimensionReal, Dimension, direction, type) ==
+      FAIL) {
     enzo::print(stderr, "Error in FastFourierTransformPrepareComplex.\n");
     return FAIL;
   }
- 
+
 #endif /* GOT_FFT */
- 
+
   return SUCCESS;
 }

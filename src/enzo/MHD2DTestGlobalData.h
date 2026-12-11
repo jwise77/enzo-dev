@@ -14,9 +14,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define MHD2DEXTERN
+#define MHD2DEXTERN
 #else /* DEFINE_STORAGE */
-# define MHD2DEXTERN extern
+#define MHD2DEXTERN extern
 #endif /* DEFINE_STORAGE */
 
 /* Smoothing width  */
@@ -29,9 +29,9 @@ MHD2DEXTERN Real LowerVelocityX;
 MHD2DEXTERN Real UpperVelocityX;
 MHD2DEXTERN Real LowerVelocityY;
 MHD2DEXTERN Real UpperVelocityY;
-MHD2DEXTERN Real LowerPressure; 
+MHD2DEXTERN Real LowerPressure;
 MHD2DEXTERN Real UpperPressure;
-MHD2DEXTERN Real LowerBx; 
+MHD2DEXTERN Real LowerBx;
 MHD2DEXTERN Real UpperBx;
 MHD2DEXTERN Real LowerBy;
 MHD2DEXTERN Real UpperBy;

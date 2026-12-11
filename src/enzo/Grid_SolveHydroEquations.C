@@ -36,31 +36,20 @@ Eint FindField(Eint f, Eint farray[], Eint n);
 
 #ifdef PPM_LR
 extern "C" void FORTRAN_NAME(ppm_lr)(
-			  Real *d, Real *E, Real *u, Real *v, Real *w,
-			    Real *ge,
-                          Eint *grav, Real *gr_ax, Real *gr_ay, Real *gr_az,
-			  Real *gamma, Real *dt, Eint *cycle_number,
-                            Real dx[], Real dy[], Real dz[],
-			  Eint *rank, Eint *in, Eint *jn, Eint *kn,
-                            Eint is[], Eint ie[],
-			  Real gridvel[], Eint *flatten, Eint *ipresfree,
-			  Eint *diff, Eint *steepen, Eint *idual, 
-                            Real *eta1, Real *eta2,
-			  Eint *num_subgrids, Eint leftface[], Eint rightface[],
-			  Eint istart[], Eint iend[], Eint jstart[], Eint jend[],
-			  Real *standard, Eint dindex[], Eint Eindex[],
-			  Eint uindex[], Eint vindex[], Eint windex[],
-			    Eint geindex[], Real *temp,
-                          Eint *ncolour, Real *colourpt, Eint *coloff,
-                            Eint colindex[], Eint *ifloat_size);
+    Real *d, Real *E, Real *u, Real *v, Real *w, Real *ge, Eint *grav, Real *gr_ax, Real *gr_ay,
+    Real *gr_az, Real *gamma, Real *dt, Eint *cycle_number, Real dx[], Real dy[], Real dz[],
+    Eint *rank, Eint *in, Eint *jn, Eint *kn, Eint is[], Eint ie[], Real gridvel[], Eint *flatten,
+    Eint *ipresfree, Eint *diff, Eint *steepen, Eint *idual, Real *eta1, Real *eta2,
+    Eint *num_subgrids, Eint leftface[], Eint rightface[], Eint istart[], Eint iend[],
+    Eint jstart[], Eint jend[], Real *standard, Eint dindex[], Eint Eindex[], Eint uindex[],
+    Eint vindex[], Eint windex[], Eint geindex[], Real *temp, Eint *ncolour, Real *colourpt,
+    Eint *coloff, Eint colindex[], Eint *ifloat_size);
 #endif /* PPM_LR */
 
-Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, 
-			      fluxes *SubgridFluxes[], Eint level)
-{
-
+Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
+                               Eint level) {
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber || !UseHydro)
     return SUCCESS;
 
@@ -70,7 +59,6 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
   this->DebugCheck("SolveHydroEquations");
 
   if (NumberOfBaryonFields > 0) {
-
     /* initialize */
 
     // MAX_COLOR is defined in fortran.def
@@ -92,10 +80,9 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
     // use different color fields for RadiativeTransferFLD problems
     //   first, the standard Enzo color field advection
     if (MultiSpecies > 0 && RadiativeTransferFLD != 2) {
-      NumberOfColours = 6 + 3*(MultiSpecies-1);
+      NumberOfColours = 6 + 3 * (MultiSpecies - 1);
 
-      if ((ColourNum =
-           FindField(ElectronDensity, FieldType, NumberOfBaryonFields)) < 0) {
+      if ((ColourNum = FindField(ElectronDensity, FieldType, NumberOfBaryonFields)) < 0) {
         ENZO_FAIL("Could not find ElectronDensity.");
       }
 
@@ -103,211 +90,198 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
 	 (here assumed to start with ElectronDensity and continue in order). */
 
       for (i = 0; i < NumberOfColours; i++)
-        colnum[i] = ColourNum+i;
-
+        colnum[i] = ColourNum + i;
     }
-    // second, the color field advection if using RadiativeTransferFLD for 
+    // second, the color field advection if using RadiativeTransferFLD for
     // a radiation propagation problem (i.e. not using ray-tracing)
     if (RadiativeTransferFLD == 2) {
-      if (ImplicitProblem < 4)  {  // grey radiation problem
-	
-	// set the grey radiation field (required)
-	if ((ColourNum =
-	     FindField(RadiationFreq0, FieldType, NumberOfBaryonFields)) < 0) 
-	  ENZO_FAIL("Could not find RadiationFreq0.");
-	colnum[0] = ColourNum;
+      if (ImplicitProblem < 4) {  // grey radiation problem
 
-	// check for other chemistry fields; add if they're present
-	//   ElectronDensity
-	if ((ColourNum =
-	     FindField(ElectronDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   HIDensity
-	if ((ColourNum =
-	     FindField(HIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   HIIDensity
-	if ((ColourNum =
-	     FindField(HIIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   HeIDensity
-	if ((ColourNum =
-	     FindField(HeIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   HeIIDensity
-	if ((ColourNum =
-	     FindField(HeIIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   HeIIIDensity
-	if ((ColourNum =
-	     FindField(HeIIIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   HMDensity
-	if ((ColourNum =
-	     FindField(HMDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   H2IDensity
-	if ((ColourNum =
-	     FindField(H2IDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   H2IIDensity
-	if ((ColourNum =
-	     FindField(H2IIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   DIDensity
-	if ((ColourNum =
-	     FindField(DIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   DIIDensity
-	if ((ColourNum =
-	     FindField(DIIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
-	//   HDIDensity
-	if ((ColourNum =
-	     FindField(HDIDensity, FieldType, NumberOfBaryonFields)) >= 0) 
-	  colnum[++NumberOfColours] = ColourNum;
+        // set the grey radiation field (required)
+        if ((ColourNum = FindField(RadiationFreq0, FieldType, NumberOfBaryonFields)) < 0)
+          ENZO_FAIL("Could not find RadiationFreq0.");
+        colnum[0] = ColourNum;
+
+        // check for other chemistry fields; add if they're present
+        //   ElectronDensity
+        if ((ColourNum = FindField(ElectronDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   HIDensity
+        if ((ColourNum = FindField(HIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   HIIDensity
+        if ((ColourNum = FindField(HIIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   HeIDensity
+        if ((ColourNum = FindField(HeIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   HeIIDensity
+        if ((ColourNum = FindField(HeIIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   HeIIIDensity
+        if ((ColourNum = FindField(HeIIIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   HMDensity
+        if ((ColourNum = FindField(HMDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   H2IDensity
+        if ((ColourNum = FindField(H2IDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   H2IIDensity
+        if ((ColourNum = FindField(H2IIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   DIDensity
+        if ((ColourNum = FindField(DIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   DIIDensity
+        if ((ColourNum = FindField(DIIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+        //   HDIDensity
+        if ((ColourNum = FindField(HDIDensity, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
       }
     }
 
     /* Add "real" colour fields (metallicity, etc.) as colour variables. */
 
-    Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
-      MetalIaNum, MetalIINum; 
+    Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+        MetalIINum;
 
-    if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum,
-                MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
+    if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
+                                   Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
       ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
 
     if (MetalNum != -1) {
       colnum[NumberOfColours++] = MetalNum;
       if (MultiMetals || TestProblemData.MultiMetals) {
-	colnum[NumberOfColours++] = MetalNum+1; //ExtraType0
-	colnum[NumberOfColours++] = MetalNum+2; //ExtraType1
+        colnum[NumberOfColours++] = MetalNum + 1;  //ExtraType0
+        colnum[NumberOfColours++] = MetalNum + 2;  //ExtraType1
       }
     }
 
-    if (MetalIaNum       != -1) colnum[NumberOfColours++] = MetalIaNum;
-    if (MetalIINum       != -1) colnum[NumberOfColours++] = MetalIINum;
-    if (SNColourNum      != -1) colnum[NumberOfColours++] = SNColourNum;
-    if (MBHColourNum     != -1) colnum[NumberOfColours++] = MBHColourNum;
-    if (Galaxy1ColourNum != -1) colnum[NumberOfColours++] = Galaxy1ColourNum;
-    if (Galaxy2ColourNum != -1) colnum[NumberOfColours++] = Galaxy2ColourNum;
-
+    if (MetalIaNum != -1)
+      colnum[NumberOfColours++] = MetalIaNum;
+    if (MetalIINum != -1)
+      colnum[NumberOfColours++] = MetalIINum;
+    if (SNColourNum != -1)
+      colnum[NumberOfColours++] = SNColourNum;
+    if (MBHColourNum != -1)
+      colnum[NumberOfColours++] = MBHColourNum;
+    if (Galaxy1ColourNum != -1)
+      colnum[NumberOfColours++] = Galaxy1ColourNum;
+    if (Galaxy2ColourNum != -1)
+      colnum[NumberOfColours++] = Galaxy2ColourNum;
 
     /* Add Simon Glover's chemistry species as color fields */
 
-    if(TestProblemData.GloverChemistryModel){
-
+    if (TestProblemData.GloverChemistryModel) {
       // Declarations for Simon Glover's cooling.
       Eint HINum, HIINum, HeINum, HeIINum, HeIIINum, H2INum, DINum, DIINum, HDINum;
 
-      Eint CINum,CIINum,OINum,OIINum,SiINum,SiIINum,SiIIINum,CHINum,CH2INum,
-	CH3IINum,C2INum,COINum,HCOIINum,OHINum,H2OINum,O2INum;
+      Eint CINum, CIINum, OINum, OIINum, SiINum, SiIINum, SiIIINum, CHINum, CH2INum, CH3IINum,
+          C2INum, COINum, HCOIINum, OHINum, H2OINum, O2INum;
 
       Eint GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 
-      if (IdentifyGloverSpeciesFields(HIINum,HINum,H2INum,DINum,DIINum,HDINum,
-				      HeINum,HeIINum,HeIIINum,CINum,CIINum,OINum,
-				      OIINum,SiINum,SiIINum,SiIIINum,CHINum,CH2INum,
-				      CH3IINum,C2INum,COINum,HCOIINum,OHINum,H2OINum,
-				      O2INum) == FAIL) {
-	ENZO_FAIL("Error in IdentifyGloverSpeciesFields.");
+      if (IdentifyGloverSpeciesFields(HIINum, HINum, H2INum, DINum, DIINum, HDINum, HeINum, HeIINum,
+                                      HeIIINum, CINum, CIINum, OINum, OIINum, SiINum, SiIINum,
+                                      SiIIINum, CHINum, CH2INum, CH3IINum, C2INum, COINum, HCOIINum,
+                                      OHINum, H2OINum, O2INum) == FAIL) {
+        ENZO_FAIL("Error in IdentifyGloverSpeciesFields.");
       }
 
       colnum[NumberOfColours++] = HIINum;
       colnum[NumberOfColours++] = HINum;
       colnum[NumberOfColours++] = H2INum;
 
-      if( (GCM==1) || (GCM==2) || (GCM==3) || (GCM==7) ){
-	colnum[NumberOfColours++] = DINum;
-	colnum[NumberOfColours++] = DIINum;
-	colnum[NumberOfColours++] = HDINum;
-	colnum[NumberOfColours++] = HeINum;
-	colnum[NumberOfColours++] = HeIINum;
-	colnum[NumberOfColours++] = HeIIINum;
+      if ((GCM == 1) || (GCM == 2) || (GCM == 3) || (GCM == 7)) {
+        colnum[NumberOfColours++] = DINum;
+        colnum[NumberOfColours++] = DIINum;
+        colnum[NumberOfColours++] = HDINum;
+        colnum[NumberOfColours++] = HeINum;
+        colnum[NumberOfColours++] = HeIINum;
+        colnum[NumberOfColours++] = HeIIINum;
       }
 
-      if( (GCM==3) || (GCM==5) || (GCM==7) ){
-	colnum[NumberOfColours++] = COINum;
+      if ((GCM == 3) || (GCM == 5) || (GCM == 7)) {
+        colnum[NumberOfColours++] = COINum;
       }
 
-      if( (GCM==2) || (GCM==3) || (GCM==7) ){
-	colnum[NumberOfColours++] = CINum;
-	colnum[NumberOfColours++] = CIINum;
-	colnum[NumberOfColours++] = OINum;
-	colnum[NumberOfColours++] = OIINum;
+      if ((GCM == 2) || (GCM == 3) || (GCM == 7)) {
+        colnum[NumberOfColours++] = CINum;
+        colnum[NumberOfColours++] = CIINum;
+        colnum[NumberOfColours++] = OINum;
+        colnum[NumberOfColours++] = OIINum;
       }
 
-      if( (GCM==2) || (GCM==3) ){
-	colnum[NumberOfColours++] = SiINum;
-	colnum[NumberOfColours++] = SiIINum;
-	colnum[NumberOfColours++] = SiIIINum;
+      if ((GCM == 2) || (GCM == 3)) {
+        colnum[NumberOfColours++] = SiINum;
+        colnum[NumberOfColours++] = SiIINum;
+        colnum[NumberOfColours++] = SiIIINum;
       }
 
-      if( (GCM==3) || (GCM==7) ){
-	colnum[NumberOfColours++] = CHINum;
-	colnum[NumberOfColours++] = CH2INum;
-	colnum[NumberOfColours++] = CH3IINum;
-	colnum[NumberOfColours++] = C2INum;
-	colnum[NumberOfColours++] = HCOIINum;
-	colnum[NumberOfColours++] = OHINum;
-	colnum[NumberOfColours++] = H2OINum;
-	colnum[NumberOfColours++] = O2INum;
+      if ((GCM == 3) || (GCM == 7)) {
+        colnum[NumberOfColours++] = CHINum;
+        colnum[NumberOfColours++] = CH2INum;
+        colnum[NumberOfColours++] = CH3IINum;
+        colnum[NumberOfColours++] = C2INum;
+        colnum[NumberOfColours++] = HCOIINum;
+        colnum[NumberOfColours++] = OHINum;
+        colnum[NumberOfColours++] = H2OINum;
+        colnum[NumberOfColours++] = O2INum;
       }
-      
-    } // if(TestProblemData.GloverChemistryModel)
 
+    }  // if(TestProblemData.GloverChemistryModel)
 
     /* Add Cosmic Ray Energy Density as a colour variable. */
-    if(CRModel){
+    if (CRModel) {
       Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
-      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-                       Vel3Num, TENum, CRNum ) == FAIL )
+      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
+                                           CRNum) == FAIL)
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
       colnum[NumberOfColours++] = CRNum;
-    } // end CR if
+    }  // end CR if
 
     /* Add shock variables as a colour variable. */
 
-    if(ShockMethod){
-      Eint MachNum, PSTempNum,PSDenNum;
-      
-      if (IdentifyShockSpeciesFields(MachNum,PSTempNum,PSDenNum) == FAIL) {
-	ENZO_FAIL("Error in IdentifyShockSpeciesFields.")
+    if (ShockMethod) {
+      Eint MachNum, PSTempNum, PSDenNum;
+
+      if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL) {
+        ENZO_FAIL("Error in IdentifyShockSpeciesFields.")
       }
-      
+
       colnum[NumberOfColours++] = MachNum;
-      if(StorePreShockFields){
-	colnum[NumberOfColours++] = PSTempNum;
-	colnum[NumberOfColours++] = PSDenNum;
+      if (StorePreShockFields) {
+        colnum[NumberOfColours++] = PSTempNum;
+        colnum[NumberOfColours++] = PSDenNum;
       }
     }
     /* Determine if Gamma should be a scalar or a field. */
-    
+
     Eint UseGammaField = FALSE;
     Real *GammaField = NULL;
     if (HydroMethod == Zeus_Hydro && MultiSpecies > 1) {
       UseGammaField = TRUE;
       GammaField = new Real[size];
       if (this->ComputeGammaField(GammaField) == FAIL) {
-	ENZO_FAIL("Error in grid->ComputeGammaField.");
+        ENZO_FAIL("Error in grid->ComputeGammaField.");
       }
     } else {
       GammaField = new Real[1];
       GammaField[0] = Gamma;
-
     }
-    
+
     /* Set lowest level flag (used on Zeus hydro). */
 
-    Eint LowestLevel = (level > MaximumRefinementLevel-1) ? TRUE : FALSE;
+    Eint LowestLevel = (level > MaximumRefinementLevel - 1) ? TRUE : FALSE;
 
     /* Set minimum support (used natively in zeus hydro). */
 
     Real MinimumSupportEnergyCoefficient = 0;
-    if (UseMinimumPressureSupport == TRUE && level > MaximumRefinementLevel-1)
+    if (UseMinimumPressureSupport == TRUE && level > MaximumRefinementLevel - 1)
       if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL) {
-	ENZO_FAIL("Error in grid->SetMinimumSupport,");
+        ENZO_FAIL("Error in grid->SetMinimumSupport,");
       }
 
     /* allocate space for fluxes */
@@ -317,16 +291,15 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
     this->NumberOfSubgrids = NumberOfSubgrids;
 
     for (i = 0; i < NumberOfSubgrids; i++) {
-      for (dim = 0; dim < GridRank; dim++)  {
-
-	/* compute size (in floats) of flux storage */
+      for (dim = 0; dim < GridRank; dim++) {
+        /* compute size (in floats) of flux storage */
 
         size = 1;
         for (j = 0; j < GridRank; j++)
           size *= SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] -
                   SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] + 1;
 
-	/* set unused dims (for the solver, which is hardwired for 3d). */
+        /* set unused dims (for the solver, which is hardwired for 3d). */
 
         for (j = GridRank; j < 3; j++) {
           SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] = 0;
@@ -335,25 +308,24 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
           SubgridFluxes[i]->RightFluxEndGlobalIndex[dim][j] = 0;
         }
 
-	/* Allocate space (if necessary). */
+        /* Allocate space (if necessary). */
 
         for (field = 0; field < NumberOfBaryonFields; field++) {
-	  //
-	  if (SubgridFluxes[i]->LeftFluxes[field][dim] == NULL)
-	    SubgridFluxes[i]->LeftFluxes[field][dim]  = new Real[size];
-	  if (SubgridFluxes[i]->RightFluxes[field][dim] == NULL)
-	    SubgridFluxes[i]->RightFluxes[field][dim] = new Real[size];
-	  for (n = 0; n < size; n++) {
-	    SubgridFluxes[i]->LeftFluxes[field][dim][n] = 0;
-	    SubgridFluxes[i]->RightFluxes[field][dim][n] = 0;
-	  }
+          //
+          if (SubgridFluxes[i]->LeftFluxes[field][dim] == NULL)
+            SubgridFluxes[i]->LeftFluxes[field][dim] = new Real[size];
+          if (SubgridFluxes[i]->RightFluxes[field][dim] == NULL)
+            SubgridFluxes[i]->RightFluxes[field][dim] = new Real[size];
+          for (n = 0; n < size; n++) {
+            SubgridFluxes[i]->LeftFluxes[field][dim][n] = 0;
+            SubgridFluxes[i]->RightFluxes[field][dim][n] = 0;
+          }
         }
 
-	for (field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS;
-	     field++) {
+        for (field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
           SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
           SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
-	}
+        }
 
       }  // next dimension
 
@@ -363,24 +335,25 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
         for (field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
           SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
           SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
-	}
+        }
 
-    } // end of loop over subgrids
+    }  // end of loop over subgrids
 
     /* compute global start index for left edge of entire grid 
        (including boundary zones) */
 
     for (dim = 0; dim < GridRank; dim++)
-      GridGlobalStart[dim] = enzo::nint<std::int64_t>((GridLeftEdge[dim]-DomainLeftEdge[dim])/(*(CellWidth[dim]))) -
-	GridStartIndex[dim];
+      GridGlobalStart[dim] = enzo::nint<std::int64_t>((GridLeftEdge[dim] - DomainLeftEdge[dim]) /
+                                                      (*(CellWidth[dim]))) -
+                             GridStartIndex[dim];
 
     /* fix grid quantities so they are defined to at least 3 dims */
 
     for (i = GridRank; i < 3; i++) {
-      GridDimension[i]   = 1;
-      GridStartIndex[i]  = 0;
-      GridEndIndex[i]    = 0;
-      GridVelocity[i]    = 0.0;
+      GridDimension[i] = 1;
+      GridStartIndex[i] = 0;
+      GridEndIndex[i] = 0;
+      GridVelocity[i] = 0.0;
       GridGlobalStart[i] = 0;
     }
 
@@ -390,9 +363,8 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
        care of elsewhere). */
 
     if (ComovingCoordinates)
-      if (CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt) 
-	  == FAIL) {
-	ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+      if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL) {
+        ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
       }
 
     /* Create a cell width array to pass (and convert to absolute coords). */
@@ -401,116 +373,112 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       CellWidthTemp[dim] = new Real[GridDimension[dim]];
       for (i = 0; i < GridDimension[dim]; i++)
-	if (dim < GridRank)
-	  CellWidthTemp[dim][i] = Real(a*CellWidth[dim][i]);
-	else
-	  CellWidthTemp[dim][i] = 1.0;
+        if (dim < GridRank)
+          CellWidthTemp[dim][i] = Real(a * CellWidth[dim][i]);
+        else
+          CellWidthTemp[dim][i] = 1.0;
     }
 
     /* Prepare Gravity. */
 
     Eint GravityOn = 0;
-    if (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity )
+    if (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity)
       GravityOn = 1;
 #ifdef TRANSFER
     if (RadiationPressure)
       GravityOn = 1;
-#endif    
+#endif
 
     //Some setup for MHDCT
 
     Real *MagneticFlux[3][2] = {{NULL, NULL}, {NULL, NULL}, {NULL, NULL}};
-    if ( UseMHDCT ) {
-        MHDCT_ConvertEnergyToConservedS();  //Energy toggle.  Probably will be removed soon.
-        for(field=0;field<3;field++){
-            if(ElectricField[field] == NULL ) 
-                ElectricField[field] = new Real[ElectricSize[field]];
-            for(i=0;i<ElectricSize[field]; i++) ElectricField[field][i] = 0.0;
-        }
-        for(field=0;field<3;field++){
-          MagneticFlux[field][0] = new Real[2*MagneticSize[field]];
-          MagneticFlux[field][1] =  MagneticFlux[field][0] +MagneticSize[field];
-          for (i=0; i< 2*MagneticSize[field]; i++) MagneticFlux[field][0][i] = 0.0;
-        }
-        CenterMagneticField();
+    if (UseMHDCT) {
+      MHDCT_ConvertEnergyToConservedS();  //Energy toggle.  Probably will be removed soon.
+      for (field = 0; field < 3; field++) {
+        if (ElectricField[field] == NULL)
+          ElectricField[field] = new Real[ElectricSize[field]];
+        for (i = 0; i < ElectricSize[field]; i++)
+          ElectricField[field][i] = 0.0;
+      }
+      for (field = 0; field < 3; field++) {
+        MagneticFlux[field][0] = new Real[2 * MagneticSize[field]];
+        MagneticFlux[field][1] = MagneticFlux[field][0] + MagneticSize[field];
+        for (i = 0; i < 2 * MagneticSize[field]; i++)
+          MagneticFlux[field][0][i] = 0.0;
+      }
+      CenterMagneticField();
 #ifdef BIERMANN
-        
-        /* Compute Units. */
-        
-        Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
-          VelocityUnits = 1, BFieldUnits = 1;
-        
-        if(ComovingCoordinates){
-          if (MHDCosmologyGetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-          		     &TimeUnits, &VelocityUnits, Time,&BFieldUnits) == FAIL) {
-            enzo::print(stderr, "Error in MHD CosmologyGetUnits.\n");
-            return FAIL;
-          }
-          /* Transform speed of light, hydrogen mass and electron change in units of ENZO */
-          // Biermann battery constants in cgs units, convert to enzo units later
-          Real speedoflight = clight/VelocityUnits;
-          Real hydrogenmass = mh/DensityUnits*enzo::pow(LengthUnits,3);
-          Real electroncharge = 4.803e-10*
-                TimeUnits*BFieldUnits/(speedoflight*DensityUnits*enzo::pow(LengthUnits,3));
-          Real chi=1.0;
+
+      /* Compute Units. */
+
+      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+           VelocityUnits = 1, BFieldUnits = 1;
+
+      if (ComovingCoordinates) {
+        if (MHDCosmologyGetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits,
+                                 &VelocityUnits, Time, &BFieldUnits) == FAIL) {
+          enzo::print(stderr, "Error in MHD CosmologyGetUnits.\n");
+          return FAIL;
         }
-#endif //BIERMANN
-    }//UseMHDCT
+        /* Transform speed of light, hydrogen mass and electron change in units of ENZO */
+        // Biermann battery constants in cgs units, convert to enzo units later
+        Real speedoflight = clight / VelocityUnits;
+        Real hydrogenmass = mh / DensityUnits * enzo::pow(LengthUnits, 3);
+        Real electroncharge = 4.803e-10 * TimeUnits * BFieldUnits /
+                              (speedoflight * DensityUnits * enzo::pow(LengthUnits, 3));
+        Real chi = 1.0;
+      }
+#endif  //BIERMANN
+    }  //UseMHDCT
 
+    Real *Fluxes[3] = {MagneticFlux[0][0], MagneticFlux[1][0], MagneticFlux[2][0]};
+    if (UseMHDCT) {
+      if (HydroMethod == MHD_Li) {
+        this->SolveMHD_Li(CycleNumber, NumberOfSubgrids, SubgridFluxes, CellWidthTemp,
+                          GridGlobalStart, GravityOn, NumberOfColours, colnum, Fluxes);
+      }
 
-
-    Real* Fluxes[3] = {MagneticFlux[0][0],MagneticFlux[1][0],MagneticFlux[2][0]};
-    if ( UseMHDCT ){
-        if (HydroMethod == MHD_Li){
-          this->SolveMHD_Li(CycleNumber, NumberOfSubgrids, SubgridFluxes, 
-                CellWidthTemp, GridGlobalStart, GravityOn, 
-                NumberOfColours, colnum, Fluxes);
-        }
-
-        if( HydroMethod != NoHydro )
-            switch( MHD_CT_Method ){
-                case CT_BalsaraSpicer: //1
-                case CT_Athena_LF:     //2
-                case CT_Athena_Switch: //3
-                    ComputeElectricField(dtFixed, Fluxes);
-                    break;
-                case CT_Biermann:      //4
+      if (HydroMethod != NoHydro)
+        switch (MHD_CT_Method) {
+          case CT_BalsaraSpicer:  //1
+          case CT_Athena_LF:      //2
+          case CT_Athena_Switch:  //3
+            ComputeElectricField(dtFixed, Fluxes);
+            break;
+          case CT_Biermann:  //4
 #ifdef BIERMANN
-                    FORTRAN_NAME(create_e_biermann)(MagneticFlux[0][0], MagneticFlux[1][0], MagneticFlux[2][0],
-                                 MagneticFlux[0][1], MagneticFlux[1][1], MagneticFlux[2][1],
-                                 ElectricField[0], ElectricField[1], ElectricField[2],
-                                 CellWidthTemp[0], CellWidthTemp[1], CellWidthTemp[2],
-                                 BaryonField[DensNum],BaryonField[GENum],
-                                 GridDimension, GridDimension +1, GridDimension +2,
-                                 GridStartIndex, GridEndIndex,
-                                 GridStartIndex+1, GridEndIndex+1,
-                                 GridStartIndex+2, GridEndIndex+2, &dtFixed, &UseDT,
-                                 &Gamma, &speedoflight,&hydrogenmass, &electroncharge, &chi, a);
-                    break;
-#endif //BIERMANN
-                case CT_None:
-                default:
-                    if(MyProcessorNumber == ROOT_PROCESSOR )
-                        enzo::print(stderr, "Warning: No CT method used with MHD_Li.\n");
-                break;
-            }
-        MHD_UpdateMagneticField(level, NULL, TRUE);
-        CenterMagneticField();
-
-        MHDCT_ConvertEnergyToSpecificS();
-        for(field=0;field<3;field++){
-          delete [] MagneticFlux[field][0];
+            FORTRAN_NAME(create_e_biermann)(
+                MagneticFlux[0][0], MagneticFlux[1][0], MagneticFlux[2][0], MagneticFlux[0][1],
+                MagneticFlux[1][1], MagneticFlux[2][1], ElectricField[0], ElectricField[1],
+                ElectricField[2], CellWidthTemp[0], CellWidthTemp[1], CellWidthTemp[2],
+                BaryonField[DensNum], BaryonField[GENum], GridDimension, GridDimension + 1,
+                GridDimension + 2, GridStartIndex, GridEndIndex, GridStartIndex + 1,
+                GridEndIndex + 1, GridStartIndex + 2, GridEndIndex + 2, &dtFixed, &UseDT, &Gamma,
+                &speedoflight, &hydrogenmass, &electroncharge, &chi, a);
+            break;
+#endif  //BIERMANN
+          case CT_None:
+          default:
+            if (MyProcessorNumber == ROOT_PROCESSOR)
+              enzo::print(stderr, "Warning: No CT method used with MHD_Li.\n");
+            break;
         }
+      MHD_UpdateMagneticField(level, NULL, TRUE);
+      CenterMagneticField();
+
+      MHDCT_ConvertEnergyToSpecificS();
+      for (field = 0; field < 3; field++) {
+        delete[] MagneticFlux[field][0];
+      }
     }
     /* Call Solver on this grid.
        Notice that it is hard-wired for three dimensions, but it does
        the right thing for < 3 dimensions. */
     /* note: Start/EndIndex are zero based */
-        
+
     if (HydroMethod == PPM_DirectEuler)
-      this->SolvePPM_DE(CycleNumber, NumberOfSubgrids, SubgridFluxes,
-                        CellWidthTemp, GridGlobalStart, GravityOn,
-                        NumberOfColours, colnum,
+      this->SolvePPM_DE(CycleNumber, NumberOfSubgrids, SubgridFluxes, CellWidthTemp,
+                        GridGlobalStart, GravityOn, NumberOfColours, colnum,
                         MinimumSupportEnergyCoefficient);
 
     /* PPM LR has been withdrawn. */
@@ -518,53 +486,38 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
     if (HydroMethod == PPM_LagrangeRemap) {
 #ifdef PPM_LR
       FORTRAN_NAME(ppm_lr)(
-			density, totalenergy, velocity1, velocity2, velocity3,
-                          gasenergy,
-			&GravityOn, AccelerationField[0],
-                           AccelerationField[1],
-                           AccelerationField[2],
-			&Gamma, &dtFixed, &CycleNumber,
-                          CellWidthTemp[0], CellWidthTemp[1], CellWidthTemp[2],
-			&GridRank, &GridDimension[0], &GridDimension[1],
-                           &GridDimension[2], GridStartIndex, GridEndIndex,
-			GridVelocity, &PPMFlatteningParameter,
-                           &PressureFree,
-			&PPMDiffusionParameter, &PPMSteepeningParameter,
-                           &DualEnergyFormalism, &DualEnergyFormalismEta1,
-                           &DualEnergyFormalismEta2,
-			&NumberOfSubgrids, leftface, rightface,
-			istart, iend, jstart, jend,
-			standard, dindex, Eindex, uindex, vindex, windex,
-			  geindex, temp,
-                        &NumberOfColours, colourpt, coloff, colindex);
-#else /* PPM_LR */
+          density, totalenergy, velocity1, velocity2, velocity3, gasenergy, &GravityOn,
+          AccelerationField[0], AccelerationField[1], AccelerationField[2], &Gamma, &dtFixed,
+          &CycleNumber, CellWidthTemp[0], CellWidthTemp[1], CellWidthTemp[2], &GridRank,
+          &GridDimension[0], &GridDimension[1], &GridDimension[2], GridStartIndex, GridEndIndex,
+          GridVelocity, &PPMFlatteningParameter, &PressureFree, &PPMDiffusionParameter,
+          &PPMSteepeningParameter, &DualEnergyFormalism, &DualEnergyFormalismEta1,
+          &DualEnergyFormalismEta2, &NumberOfSubgrids, leftface, rightface, istart, iend, jstart,
+          jend, standard, dindex, Eindex, uindex, vindex, windex, geindex, temp, &NumberOfColours,
+          colourpt, coloff, colindex);
+#else  /* PPM_LR */
       ENZO_FAIL("PPM LR is not supported.");
 #endif /* PPM_LR */
     }
 
     if (HydroMethod == Zeus_Hydro)
-      if (this->ZeusSolver(GammaField, UseGammaField, CycleNumber, 
-               CellWidthTemp[0], CellWidthTemp[1], CellWidthTemp[2],
-               GravityOn, NumberOfSubgrids, GridGlobalStart,
-               SubgridFluxes,
-               NumberOfColours, colnum, LowestLevel,
-               MinimumSupportEnergyCoefficient) == FAIL)
-	ENZO_FAIL("ZeusSolver() failed!\n");
-	
-
+      if (this->ZeusSolver(GammaField, UseGammaField, CycleNumber, CellWidthTemp[0],
+                           CellWidthTemp[1], CellWidthTemp[2], GravityOn, NumberOfSubgrids,
+                           GridGlobalStart, SubgridFluxes, NumberOfColours, colnum, LowestLevel,
+                           MinimumSupportEnergyCoefficient) == FAIL)
+        ENZO_FAIL("ZeusSolver() failed!\n");
 
     /* Clean up allocated fields. */
 
-    delete [] GammaField;   
+    delete[] GammaField;
 
     for (dim = 0; dim < MAX_DIMENSION; dim++)
-      delete [] CellWidthTemp[dim];
+      delete[] CellWidthTemp[dim];
 
-  /* If we're supposed to be outputting on Density, we need to update
+    /* If we're supposed to be outputting on Density, we need to update
      the current maximum value of that Density. */
 
-    if (OutputOnDensity == 1 || 
-        StopFirstTimeAtDensity > 0. || 
+    if (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
         StopFirstTimeAtMetalEnrichedDensity > 0.) {
       Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
 
@@ -574,7 +527,6 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
       Real *TotalMetals = NULL;
 
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
-
         // First see if there's a metal field (so we can conserve species in
         // the solver)
         MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
@@ -594,40 +546,34 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
           for (Eint i = 0; i < size; i++)
             TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
           MetalPointer = TotalMetals;
-        } // ENDIF both metal types
+        }  // ENDIF both metal types
         else {
           if (MetalNum != -1)
             MetalPointer = BaryonField[MetalNum];
           else if (SNColourNum != -1)
             MetalPointer = BaryonField[SNColourNum];
-        } // ENDELSE both metal types
- 
+        }  // ENDELSE both metal types
       }
 
       for (i = 0; i < size; i++) {
-
-        CurrentMaximumDensity =
-            enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
+        CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
 
         if (StopFirstTimeAtMetalEnrichedDensity > 0. &&
             (MetalPointer[i] / BaryonField[DensNum][i]) > EnrichedMetalFraction) {
-          CurrentMaximumMetalEnrichedDensity = 
-            enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
+          CurrentMaximumMetalEnrichedDensity =
+              enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
         }
-
       }
 
-      delete [] TotalMetals;
+      delete[] TotalMetals;
 
-    } // end: if (OutputOnDensity == 1 || ...
+    }  // end: if (OutputOnDensity == 1 || ...
 
   }  // end: if (NumberOfBaryonFields > 0)
-
 
   this->DebugCheck("SolveHydroEquations (after)");
 
   TIMER_STOP("SolveHydroEquations");
   LCAPERF_STOP("grid_SolveHydroEquations");
   return SUCCESS;
-
 }

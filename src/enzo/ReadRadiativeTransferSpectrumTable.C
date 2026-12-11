@@ -28,10 +28,8 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
-Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, 
-				       Real aUnits, Real DensityUnits, Real TimeUnits)
-{
-
+Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, Real aUnits,
+                                        Real DensityUnits, Real TimeUnits) {
   FILE *fptr;
   char line[MAX_LINE_LENGTH];
   Eint i, nbins;
@@ -44,7 +42,7 @@ Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits,
 
   // The second line gives the number of lines in this file
 
-  fgets(line, MAX_LINE_LENGTH, fptr); // pass the first line
+  fgets(line, MAX_LINE_LENGTH, fptr);  // pass the first line
   fgets(line, MAX_LINE_LENGTH, fptr);
   if (line[0] != '#' || enzo::scan_values(line + 1, nbins) != 1) {
     ENZO_FAIL("Error reading number of bins (line 2)\n");
@@ -62,20 +60,16 @@ Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits,
   // Read the spectrum table
 
   for (i = 0; i < nbins; i++) {
-      if (enzo::fscan_values(fptr,
-			     RadiativeTransferSpectrumTable.columndensity_table[i],
-			     RadiativeTransferSpectrumTable.fractionphotons_table[0][i],
-			     RadiativeTransferSpectrumTable.fractionphotons_table[1][i],
-			     RadiativeTransferSpectrumTable.fractionphotons_table[2][i],
-			     RadiativeTransferSpectrumTable.meanenergy_table[i])
-	  != 5) {
-	ENZO_VFAIL("Error reading RadiationData line {}\n", i)
-
-      }
+    if (enzo::fscan_values(fptr, RadiativeTransferSpectrumTable.columndensity_table[i],
+                           RadiativeTransferSpectrumTable.fractionphotons_table[0][i],
+                           RadiativeTransferSpectrumTable.fractionphotons_table[1][i],
+                           RadiativeTransferSpectrumTable.fractionphotons_table[2][i],
+                           RadiativeTransferSpectrumTable.meanenergy_table[i]) != 5) {
+      ENZO_VFAIL("Error reading RadiationData line {}\n", i)
+    }
   }
 
   fclose(fptr);
-
 
 #ifdef OUTPUT_SPECTRUM_FOR_CHECK
   // Write out the spectrum table for check
@@ -83,14 +77,18 @@ Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits,
   FILE *fptr2;
 
   fptr2 = fopen("spectrum_table.out", "w");
-  for (i = 0; i < RadiativeTransferSpectrumTable.NumberOfColumnDensityBins; i++) 
-    enzo::print(fptr2, "{:g}  {:f}  {:f}  {:f}  {:f}\n", RadiativeTransferSpectrumTable.columndensity_table[i], RadiativeTransferSpectrumTable.fractionphotons_table[0][i], RadiativeTransferSpectrumTable.fractionphotons_table[1][i], RadiativeTransferSpectrumTable.fractionphotons_table[2][i], RadiativeTransferSpectrumTable.meanenergy_table[i]);
+  for (i = 0; i < RadiativeTransferSpectrumTable.NumberOfColumnDensityBins; i++)
+    enzo::print(fptr2, "{:g}  {:f}  {:f}  {:f}  {:f}\n",
+                RadiativeTransferSpectrumTable.columndensity_table[i],
+                RadiativeTransferSpectrumTable.fractionphotons_table[0][i],
+                RadiativeTransferSpectrumTable.fractionphotons_table[1][i],
+                RadiativeTransferSpectrumTable.fractionphotons_table[2][i],
+                RadiativeTransferSpectrumTable.meanenergy_table[i]);
 
   fclose(fptr2);
 #endif
 
   return SUCCESS;
-
 }
 
 #endif

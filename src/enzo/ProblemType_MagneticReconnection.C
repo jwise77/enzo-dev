@@ -32,409 +32,410 @@
 class ProblemType_MagneticReconnection;
 
 class MagneticReconnectionGrid : private grid {
-    friend class ProblemType_MagneticReconnection;
+  friend class ProblemType_MagneticReconnection;
 };
 
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
-	      Real *TemperatureUnits, Real *TimeUnits,
-	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-class ProblemType_MagneticReconnection : public EnzoProblemType
-{
-    private:
-        FLOAT MagneticReconnectionSubgridLeft, MagneticReconnectionSubgridRight;
-        FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
-        FLOAT MagneticReconnectionCenterPosition[MAX_DIMENSION];
-        Real MagneticReconnectionVelocity[3];   // gas initally at rest
-        Real MagneticReconnectionBField[3];   
-        Real MagneticReconnectionBperturbk[MAX_DIMENSION];   // perturbation wavenumbers
-        Real MagneticReconnectionLambda;
-        Real MagneticReconnectionBperturbation;
-        Real MagneticReconnectionOverdensity;
-        Real MagneticReconnectionDensity;
-        Real MagneticReconnectionTotalEnergy;
-        Eint MagneticReconnectionRefineAtStart;
+class ProblemType_MagneticReconnection : public EnzoProblemType {
+ private:
+  FLOAT MagneticReconnectionSubgridLeft, MagneticReconnectionSubgridRight;
+  FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
+  FLOAT MagneticReconnectionCenterPosition[MAX_DIMENSION];
+  Real MagneticReconnectionVelocity[3];  // gas initally at rest
+  Real MagneticReconnectionBField[3];
+  Real MagneticReconnectionBperturbk[MAX_DIMENSION];  // perturbation wavenumbers
+  Real MagneticReconnectionLambda;
+  Real MagneticReconnectionBperturbation;
+  Real MagneticReconnectionOverdensity;
+  Real MagneticReconnectionDensity;
+  Real MagneticReconnectionTotalEnergy;
+  Eint MagneticReconnectionRefineAtStart;
 
-    public:
-    ProblemType_MagneticReconnection() : EnzoProblemType()
-    { 
-        std::cout << "Creating problem type Magnetic Reconnection" << std::endl;
-        //RegisterEventPlugin("Printing", &JustPrintSomething);
-        //RegisterEventHook("EvolveLevelTop", "Printing");
+ public:
+  ProblemType_MagneticReconnection() : EnzoProblemType() {
+    std::cout << "Creating problem type Magnetic Reconnection" << std::endl;
+    //RegisterEventPlugin("Printing", &JustPrintSomething);
+    //RegisterEventHook("EvolveLevelTop", "Printing");
+  }
+
+  ~ProblemType_MagneticReconnection() {}
+
+  virtual Eint InitializeFromRestart(HierarchyEntry &TopGrid, TopGridData &MetaData) {
+    return SUCCESS;
+  }
+
+  virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                    TopGridData &MetaData) {
+    char *DensName = "Density";
+    char *TEName = "TotalEnergy";
+    char *GEName = "GasEnergy";
+    char *Vel1Name = "x-velocity";
+    char *Vel2Name = "y-velocity";
+    char *Vel3Name = "z-velocity";
+    char *MetalName = "Metal_Density";
+    char *BxName = "Bx";
+    char *ByName = "By";
+    char *BzName = "Bz";
+    char *PhiName = "Phi";
+    if (UseMHDCT) {
+      MHDLabel[0] = "BxF";
+      MHDLabel[1] = "ByF";
+      MHDLabel[2] = "BzF";
+
+      MHDeLabel[0] = "Ex";
+      MHDeLabel[1] = "Ey";
+      MHDeLabel[2] = "Ez";
+
+      MHDUnits[0] = "None";
+      MHDUnits[1] = "None";
+      MHDUnits[2] = "None";
+
+      MHDeUnits[0] = "None";
+      MHDeUnits[1] = "None";
+      MHDeUnits[2] = "None";
     }
 
-    ~ProblemType_MagneticReconnection()
-    {
-    }
+    /* local declarations */
 
-    virtual Eint InitializeFromRestart(
-            HierarchyEntry &TopGrid, TopGridData &MetaData)
-    {
-       return SUCCESS;
-    }
+    char line[MAX_LINE_LENGTH];
+    Eint i, j, dim, ret, level, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
-    virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
-            HierarchyEntry &TopGrid, TopGridData &MetaData)
-    {
-      char *DensName = "Density";
-      char *TEName   = "TotalEnergy";
-      char *GEName   = "GasEnergy";
-      char *Vel1Name = "x-velocity";
-      char *Vel2Name = "y-velocity";
-      char *Vel3Name = "z-velocity";
-      char *MetalName = "Metal_Density";
-      char *BxName = "Bx";
-      char *ByName = "By";
-      char *BzName = "Bz";
-      char *PhiName = "Phi";
-      if ( UseMHDCT ){
-         MHDLabel[0] = "BxF";
-         MHDLabel[1] = "ByF";
-         MHDLabel[2] = "BzF";
-         
-         MHDeLabel[0] = "Ex";
-         MHDeLabel[1] = "Ey";
-         MHDeLabel[2] = "Ez";
-         
-         MHDUnits[0] = "None";
-         MHDUnits[1] = "None";
-         MHDUnits[2] = "None";
-         
-         MHDeUnits[0] = "None";
-         MHDeUnits[1] = "None";
-         MHDeUnits[2] = "None";
-      }
-      
+    for (i = 0; i < MAX_DIMENSION; i++)
+      MagneticReconnectionCenterPosition[i] = 0.5;  // right in the middle of the box
 
-      /* local declarations */
+    MagneticReconnectionBperturbk[0] = 2.0 * pi;
+    MagneticReconnectionBperturbk[1] = pi;
+    MagneticReconnectionBperturbk[2] = 0;
 
-      char line[MAX_LINE_LENGTH];
-      Eint  i, j, dim, ret, level, NumberOfSubgridZones[MAX_DIMENSION],
-           SubgridDims[MAX_DIMENSION];
+    this->MagneticReconnectionVelocity[0] = this->MagneticReconnectionVelocity[1] =
+        this->MagneticReconnectionVelocity[2] = 0.0;  // gas initally at rest
+    this->MagneticReconnectionBField[0] = 1.0;
+    this->MagneticReconnectionBField[1] = this->MagneticReconnectionBField[2] =
+        0.0;                                        // gas initally at rest
+    this->MagneticReconnectionLambda = 0.5;         // in problem units!
+    this->MagneticReconnectionBperturbation = 0.1;  // in problem units!
+    this->MagneticReconnectionOverdensity = 1.;
+    this->MagneticReconnectionDensity = 0.2;
+    this->MagneticReconnectionTotalEnergy = 0.5;
+    this->MagneticReconnectionRefineAtStart = TRUE;
 
-      for(i=0; i<MAX_DIMENSION; i++) 
-        MagneticReconnectionCenterPosition[i] = 0.5;  // right in the middle of the box
+    /* set no subgrids by default. */
 
-      MagneticReconnectionBperturbk[0] = 2.0 * pi;  
-      MagneticReconnectionBperturbk[1] = pi;  
-      MagneticReconnectionBperturbk[2] = 0;
+    MagneticReconnectionSubgridLeft = 0.0;   // start of subgrid(s)
+    MagneticReconnectionSubgridRight = 0.0;  // end of subgrid(s)
 
+    /* read input from file */
 
-      this->MagneticReconnectionVelocity[0] = 
-        this->MagneticReconnectionVelocity[1] = 
-        this->MagneticReconnectionVelocity[2] = 0.0; // gas initally at rest
-      this->MagneticReconnectionBField[0] = 1.0;
-      this->MagneticReconnectionBField[1] =
-        this->MagneticReconnectionBField[2] = 0.0; // gas initally at rest
-      this->MagneticReconnectionLambda = 0.5; // in problem units!
-      this->MagneticReconnectionBperturbation = 0.1; // in problem units!
-      this->MagneticReconnectionOverdensity = 1.;
-      this->MagneticReconnectionDensity = 0.2;
-      this->MagneticReconnectionTotalEnergy = 0.5;
-      this->MagneticReconnectionRefineAtStart = TRUE;
+    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
+      ret = 0;
 
-      /* set no subgrids by default. */
+      /* read parameters specifically for radiating shock problem*/
 
-      MagneticReconnectionSubgridLeft         = 0.0;    // start of subgrid(s)
-      MagneticReconnectionSubgridRight        = 0.0;    // end of subgrid(s)
+      ret += enzo::read_param(line, "MagneticReconnectionOverdensity",
+                              MagneticReconnectionOverdensity);
+      ret += enzo::read_param(line, "MagneticReconnectionSubgridLeft",
+                              MagneticReconnectionSubgridLeft);
+      ret += enzo::read_param(line, "MagneticReconnectionSubgridRight",
+                              MagneticReconnectionSubgridRight);
+      ret += enzo::read_param(line, "MagneticReconnectionLambda", MagneticReconnectionLambda);
+      ret += enzo::read_param(line, "MagneticReconnectionBperturbation",
+                              MagneticReconnectionBperturbation);
 
-      /* read input from file */
+      ret += enzo::read_param(line, "MagneticReconnectionTotalEnergy",
+                              MagneticReconnectionTotalEnergy);
 
-      while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
+      ret += enzo::read_param_array(line, "MagneticReconnectionCenterPosition",
+                                    MagneticReconnectionCenterPosition, 3);
+      ret += enzo::read_param_array(line, "MagneticReconnectionBperturbk",
+                                    MagneticReconnectionBperturbk, 3);
+      ret +=
+          enzo::read_param_array(line, "MagneticReconnectionBField", MagneticReconnectionBField, 3);
+      ret += enzo::read_param(line, "MagneticReconnectionRefineAtStart",
+                              MagneticReconnectionRefineAtStart);
 
-        ret = 0;
+      ret += enzo::read_param(line, "TestProblemUseMetallicityField",
+                              TestProblemData.UseMetallicityField);
+      ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction",
+                              TestProblemData.MetallicityField_Fraction);
 
-        /* read parameters specifically for radiating shock problem*/
+      /* if the line is suspicious, issue a warning */
 
-        ret += enzo::read_param(line, "MagneticReconnectionOverdensity", MagneticReconnectionOverdensity);
-        ret += enzo::read_param(line, "MagneticReconnectionSubgridLeft", MagneticReconnectionSubgridLeft);
-        ret += enzo::read_param(line, "MagneticReconnectionSubgridRight", MagneticReconnectionSubgridRight);
-        ret += enzo::read_param(line, "MagneticReconnectionLambda", MagneticReconnectionLambda);
-        ret += enzo::read_param(line, "MagneticReconnectionBperturbation", MagneticReconnectionBperturbation);
+      if (ret == 0 && strstr(line, "=") &&
+          (strstr(line, "MagneticReconnection") || strstr(line, "TestProblem")) && line[0] != '#' &&
+          MyProcessorNumber == ROOT_PROCESSOR)
+        enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n",
+                    line);
 
-        ret += enzo::read_param(line, "MagneticReconnectionTotalEnergy", MagneticReconnectionTotalEnergy);
+    }  // end input from parameter file
 
-        ret += enzo::read_param_array(line, "MagneticReconnectionCenterPosition", MagneticReconnectionCenterPosition, 3);
-        ret += enzo::read_param_array(line, "MagneticReconnectionBperturbk", MagneticReconnectionBperturbk, 3);
-        ret += enzo::read_param_array(line, "MagneticReconnectionBField", MagneticReconnectionBField, 3);
-        ret += enzo::read_param(line, "MagneticReconnectionRefineAtStart", MagneticReconnectionRefineAtStart);
+    MHD_ProjectE = FALSE;
+    MHD_ProjectB = TRUE;
+    this->InitializeUniformGrid(TopGrid.GridData, MagneticReconnectionDensity,
+                                MagneticReconnectionTotalEnergy, MagneticReconnectionTotalEnergy,
+                                MagneticReconnectionVelocity, MagneticReconnectionBField);
+    this->InitializeGrid(TopGrid.GridData, TopGrid, MetaData);
+    if (MagneticReconnectionRefineAtStart) {
+      /* Declare, initialize, and fill out the LevelArray. */
+      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
+      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+        LevelArray[level] = NULL;
+      AddLevel(LevelArray, &TopGrid, 0);
 
-        ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
-        ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction);
-
-        /* if the line is suspicious, issue a warning */
-
-        if (ret == 0 && strstr(line, "=") && (strstr(line, "MagneticReconnection") || strstr(line, "TestProblem")) &&
-            line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-          enzo::print(stderr, "*** warning: the following parameter line was not interpreted:\n{}\n", line);
-
-      } // end input from parameter file
-
-
-
-      MHD_ProjectE = FALSE;
-      MHD_ProjectB = TRUE;
-      this->InitializeUniformGrid(TopGrid.GridData,
-            MagneticReconnectionDensity,
-            MagneticReconnectionTotalEnergy,
-            MagneticReconnectionTotalEnergy,
-            MagneticReconnectionVelocity,
-            MagneticReconnectionBField);
-      this->InitializeGrid(TopGrid.GridData, TopGrid, MetaData);
-      if (MagneticReconnectionRefineAtStart)
-         {
-            /* Declare, initialize, and fill out the LevelArray. */
-            LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-            for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-               LevelArray[level] = NULL;
-            AddLevel(LevelArray, &TopGrid, 0);
-
-            /* Add levels to the maximum depth or until no new levels are created,
+      /* Add levels to the maximum depth or until no new levels are created,
                and re-initialize the level after it is created. */
-            for (level = 0; level < MaximumRefinementLevel; level++) {
-               if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-                  enzo::print(stderr, "Error in RebuildHierarchy.\n");
-                  return FAIL;
-               }
-               if (LevelArray[level+1] == NULL)
-                  break;
-               LevelHierarchyEntry *Temp = LevelArray[level+1];
-               while (Temp != NULL) {
-                  if (this->InitializeGrid(Temp->GridData, TopGrid, MetaData) == FAIL)
-                     {
-                        ENZO_FAIL("Error in MagneticReconnection->InitializeGrid");
-                     }
-                  Temp = Temp->NextGridThisLevel;
-               } // end: loop over grids on this level
-            } // end: loop over levels
-         }
+      for (level = 0; level < MaximumRefinementLevel; level++) {
+        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
+          enzo::print(stderr, "Error in RebuildHierarchy.\n");
+          return FAIL;
+        }
+        if (LevelArray[level + 1] == NULL)
+          break;
+        LevelHierarchyEntry *Temp = LevelArray[level + 1];
+        while (Temp != NULL) {
+          if (this->InitializeGrid(Temp->GridData, TopGrid, MetaData) == FAIL) {
+            ENZO_FAIL("Error in MagneticReconnection->InitializeGrid");
+          }
+          Temp = Temp->NextGridThisLevel;
+        }  // end: loop over grids on this level
+      }  // end: loop over levels
+    }
 
-      /* set up field names and units -- NOTE: these absolutely MUST be in 
+    /* set up field names and units -- NOTE: these absolutely MUST be in 
          the same order that they are in Grid_InitializeUniformGrids.C, or 
          else you'll find out that data gets written into incorrectly-named
          fields.  Just FYI. */
 
-      i = 0;
-      DataLabel[i++] = DensName;
-      DataLabel[i++] = TEName;
-      if(DualEnergyFormalism)
-        DataLabel[i++] = GEName;
-      DataLabel[i++] = Vel1Name;
+    i = 0;
+    DataLabel[i++] = DensName;
+    DataLabel[i++] = TEName;
+    if (DualEnergyFormalism)
+      DataLabel[i++] = GEName;
+    DataLabel[i++] = Vel1Name;
 
-      if(MetaData.TopGridRank > 1 || UseMHD )
-        DataLabel[i++] = Vel2Name;
+    if (MetaData.TopGridRank > 1 || UseMHD)
+      DataLabel[i++] = Vel2Name;
 
-      if(MetaData.TopGridRank > 2 || UseMHD )
-        DataLabel[i++] = Vel3Name;
+    if (MetaData.TopGridRank > 2 || UseMHD)
+      DataLabel[i++] = Vel3Name;
 
-      if( UseMHD ){
-          DataLabel[i++] = BxName;
-          DataLabel[i++] = ByName;
-          DataLabel[i++] = BzName;
-      }
-      if (HydroMethod == MHD_RK){
-          DataLabel[i++] = PhiName;
-      }
-
-      if (TestProblemData.UseMetallicityField)
-        DataLabel[i++] = MetalName;
-
-      for(j=0; j < i; j++)
-        DataUnits[j] = NULL;
-
-      /* Write parameters to parameter output file */
-
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print(Outfptr, "MagneticReconnectionOverdensity         = {:f}\n", MagneticReconnectionOverdensity);
-        enzo::print(Outfptr, "MagneticReconnectionLambda         = {:f}\n", MagneticReconnectionLambda);
-        enzo::print(Outfptr, "MagneticReconnectionBperturbation  = {:f}\n", MagneticReconnectionBperturbation);
-        enzo::print(Outfptr, "MagneticReconnectionTotalEnergy         = {:f}\n", MagneticReconnectionTotalEnergy);
-        enzo::print(Outfptr, "MagneticReconnectionCenterPosition = {:f} {:f} {:f}\n", MagneticReconnectionCenterPosition, MagneticReconnectionCenterPosition+1, MagneticReconnectionCenterPosition+2);
-        enzo::print(Outfptr, "MagneticReconnectionBperturbk = {:f} {:f} {:f}\n", MagneticReconnectionBperturbk, MagneticReconnectionBperturbk+1, MagneticReconnectionBperturbk+2);
-        enzo::print(Outfptr, "MagneticReconnectionBField = {:f} {:f} {:f}\n", MagneticReconnectionBField, MagneticReconnectionBField+1, MagneticReconnectionBField+2);
-        enzo::print(Outfptr, "MagneticReconnectionRefineAtStart           = {}\n", MagneticReconnectionRefineAtStart);
-        enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
-        enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n", TestProblemData.MetallicityField_Fraction);
-
-      } //   if (MyProcessorNumber == ROOT_PROCESSOR) 
-
-      MHD_ProjectE = TRUE;
-      MHD_ProjectB = FALSE;
-
-      if(debug){
-        enzo::print("Exiting MagneticReconnectionInitialize\n");
-        fflush(stdout);
-      }
-
-      return SUCCESS;
-
+    if (UseMHD) {
+      DataLabel[i++] = BxName;
+      DataLabel[i++] = ByName;
+      DataLabel[i++] = BzName;
+    }
+    if (HydroMethod == MHD_RK) {
+      DataLabel[i++] = PhiName;
     }
 
-/*
+    if (TestProblemData.UseMetallicityField)
+      DataLabel[i++] = MetalName;
+
+    for (j = 0; j < i; j++)
+      DataUnits[j] = NULL;
+
+    /* Write parameters to parameter output file */
+
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(Outfptr, "MagneticReconnectionOverdensity         = {:f}\n",
+                  MagneticReconnectionOverdensity);
+      enzo::print(Outfptr, "MagneticReconnectionLambda         = {:f}\n",
+                  MagneticReconnectionLambda);
+      enzo::print(Outfptr, "MagneticReconnectionBperturbation  = {:f}\n",
+                  MagneticReconnectionBperturbation);
+      enzo::print(Outfptr, "MagneticReconnectionTotalEnergy         = {:f}\n",
+                  MagneticReconnectionTotalEnergy);
+      enzo::print(Outfptr, "MagneticReconnectionCenterPosition = {:f} {:f} {:f}\n",
+                  MagneticReconnectionCenterPosition, MagneticReconnectionCenterPosition + 1,
+                  MagneticReconnectionCenterPosition + 2);
+      enzo::print(Outfptr, "MagneticReconnectionBperturbk = {:f} {:f} {:f}\n",
+                  MagneticReconnectionBperturbk, MagneticReconnectionBperturbk + 1,
+                  MagneticReconnectionBperturbk + 2);
+      enzo::print(Outfptr, "MagneticReconnectionBField = {:f} {:f} {:f}\n",
+                  MagneticReconnectionBField, MagneticReconnectionBField + 1,
+                  MagneticReconnectionBField + 2);
+      enzo::print(Outfptr, "MagneticReconnectionRefineAtStart           = {}\n",
+                  MagneticReconnectionRefineAtStart);
+      enzo::print(Outfptr, "TestProblemUseMetallicityField  = {}\n",
+                  TestProblemData.UseMetallicityField);
+      enzo::print(Outfptr, "TestProblemInitialMetallicityFraction  = {:f}\n",
+                  TestProblemData.MetallicityField_Fraction);
+
+    }  //   if (MyProcessorNumber == ROOT_PROCESSOR)
+
+    MHD_ProjectE = TRUE;
+    MHD_ProjectB = FALSE;
+
+    if (debug) {
+      enzo::print("Exiting MagneticReconnectionInitialize\n");
+      fflush(stdout);
+    }
+
+    return SUCCESS;
+  }
+
+  /*
 
 This is the grid-by-grid initializer.
 
 */
-    Eint InitializeGrid(grid *thisgrid_orig,
-            HierarchyEntry &TopGrid, TopGridData &MetaData)
-    {
+  Eint InitializeGrid(grid *thisgrid_orig, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+    MagneticReconnectionGrid *thisgrid = static_cast<MagneticReconnectionGrid *>(thisgrid_orig);
 
-      MagneticReconnectionGrid *thisgrid =
-        static_cast<MagneticReconnectionGrid *>(thisgrid_orig);
-
-      if (thisgrid->ProcessorNumber != MyProcessorNumber)
-        return SUCCESS;
-
-      /* declarations */
-
-      Eint size = 1, dim, cellindex;
-
-      for (dim = 0; dim < thisgrid->GridRank; dim++)
-        size *= thisgrid->GridDimension[dim];
-
-      FLOAT r, x, y, z, xy, yx;
-
-
-      Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-      Real VelocityUnits = 1.0, TimeUnits = 1.0;
-      double MassUnits = 1.0;
-      
-      // Get system of units
-      if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, 
-                   &TimeUnits, &VelocityUnits, &MassUnits, thisgrid->Time) == FAIL) {
-         ENZO_FAIL("Error in GetUnits.");
-      }
-
-      Real lambda_scaled = MagneticReconnectionLambda/LengthUnits;
-
-      Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, MetalNum;
-      thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-                                           Vel3Num, TENum, B1Num, B2Num, B3Num);
-
-      Eint MetallicityField = FALSE;
-      if ((MetalNum = FindField(Metallicity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields))
-          != -1)
-        MetallicityField = TRUE;
-      else
-        MetalNum = 0;
-
-      /* set fields in the cylinder region */
-
-      Eint index, jndex, i, j, k;
-      Real outside_rho, outside_TE, outside_GE, kx, ky;
-      kx = MagneticReconnectionBperturbk[0];
-      ky = MagneticReconnectionBperturbk[1];
-
-      outside_rho =  thisgrid->BaryonField[DensNum][0];
-
-      if(HydroMethod==2){  // ZEUS
-
-        outside_TE = thisgrid->BaryonField[TENum][0];
-
-      } else { // PPM
-
-        outside_TE = thisgrid->BaryonField[TENum][0];
-
-        if(DualEnergyFormalism){
-          outside_GE = thisgrid->BaryonField[GENum][0];
-        }
-
-      }  // if(HydroMethod==2)
-
-  
-      // initialize B fields
-      Eint field;
-      for (field = 0; field < 3; field++)
-         for (k = 0; k < thisgrid->MagneticDims[field][2]; k++)
-            for (j = 0; j < thisgrid->MagneticDims[field][1]; j++)
-               for (i = 0; i < thisgrid->MagneticDims[field][0]; i++){
-
-                  /* Compute position */
-                  x=y=z=0.0;
-                  
-                  cellindex = i + j*thisgrid->MagneticDims[field][0]
-                     + k*thisgrid->MagneticDims[field][0]
-                     *thisgrid->MagneticDims[field][1];
-                  
-                  // for face centered fields, use functions f,g of position like so:
-                  // Bx = f(x,xy)
-                  // By = g(yx,y)
-                  x = thisgrid->CellLeftEdge[0][i];
-                  y = thisgrid->CellLeftEdge[1][j];
-                  xy = thisgrid->CellLeftEdge[0][i] + 0.5*thisgrid->CellWidth[0][i];
-                  yx = thisgrid->CellLeftEdge[1][j] + 0.5*thisgrid->CellWidth[1][j];
-
-                  if (thisgrid->GridRank == 3)
-                     z = thisgrid->CellLeftEdge[2][k] + k*thisgrid->CellWidth[2][k];
-                  
-                  switch (field) {
-                  case 0:
-                    thisgrid->MagneticField[field][cellindex] = MagneticReconnectionBField[0] * tanh((yx-MagneticReconnectionCenterPosition[1])/lambda_scaled) + MagneticReconnectionBperturbation * ky * cos(kx*LengthUnits * x) * sin(ky*LengthUnits * (yx-MagneticReconnectionCenterPosition[1]));
-                     break;
-                  case 1:
-                    thisgrid->MagneticField[field][cellindex] = MagneticReconnectionBField[1] -MagneticReconnectionBperturbation * kx * sin(kx*LengthUnits * xy) * cos(ky*LengthUnits * (y-MagneticReconnectionCenterPosition[1]));
-                     break;
-                  case 2:
-                     thisgrid->MagneticField[field][cellindex] = MagneticReconnectionBField[2];
-                     break;
-                  }
-               }
-
-
-      if( thisgrid->CenterMagneticField() == FAIL ) {
-         enzo::print(stderr, " error with CenterMagneticField\n");
-         return FAIL;
-      }
-
-      // Thermal Physics compensates for the field profile with a density bump
-      // and an assumed isothermal initial condition
-
-      // Use the MagneticReconnectionTotalEnergy as an isothermal sound speed...
-      MagneticReconnectionTotalEnergy = enzo::pow(MagneticReconnectionBField[0],2)/(2.* (MagneticReconnectionOverdensity + MagneticReconnectionDensity));
-      for (k = 0; k < thisgrid->GridDimension[2]; k++)
-        for (j = 0; j < thisgrid->GridDimension[1]; j++)
-          for (i = 0; i < thisgrid->GridDimension[0]; i++){
-
-            /* Compute position */
-            x=y=z=0.0;
-
-            cellindex = i + j*thisgrid->GridDimension[0]
-                          + k*thisgrid->GridDimension[0]
-                             *thisgrid->GridDimension[1];
-
-            x = thisgrid->CellLeftEdge[0][i] + 0.5*thisgrid->CellWidth[0][i];
-            y = thisgrid->CellLeftEdge[1][j] + 0.5*thisgrid->CellWidth[1][j];
-            if (thisgrid->GridRank == 3)
-               z = thisgrid->CellLeftEdge[2][k] + 0.5*thisgrid->CellWidth[2][k];
-
-            thisgrid->BaryonField[DensNum][cellindex] = 
-                MagneticReconnectionOverdensity/enzo::pow(cosh((y-MagneticReconnectionCenterPosition[1])/lambda_scaled),2) 
-                + MagneticReconnectionDensity;
-
-            thisgrid->BaryonField[TENum][cellindex] = 
-                MagneticReconnectionTotalEnergy/(Gamma - 1.0) 
-                        + 0.5 * (enzo::pow(thisgrid->BaryonField[B1Num][cellindex], 2) 
-                               + enzo::pow(thisgrid->BaryonField[B2Num][cellindex], 2) 
-                               + enzo::pow(thisgrid->BaryonField[B3Num][cellindex], 2))/
-                                  thisgrid->BaryonField[DensNum][cellindex];
-          } // for (i = 0; i < GridDimension[0]; i++)
-
+    if (thisgrid->ProcessorNumber != MyProcessorNumber)
       return SUCCESS;
 
-    } 
+    /* declarations */
 
+    Eint size = 1, dim, cellindex;
 
+    for (dim = 0; dim < thisgrid->GridRank; dim++)
+      size *= thisgrid->GridDimension[dim];
+
+    FLOAT r, x, y, z, xy, yx;
+
+    Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
+    Real VelocityUnits = 1.0, TimeUnits = 1.0;
+    double MassUnits = 1.0;
+
+    // Get system of units
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 &MassUnits, thisgrid->Time) == FAIL) {
+      ENZO_FAIL("Error in GetUnits.");
+    }
+
+    Real lambda_scaled = MagneticReconnectionLambda / LengthUnits;
+
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, MetalNum;
+    thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                         B2Num, B3Num);
+
+    Eint MetallicityField = FALSE;
+    if ((MetalNum = FindField(Metallicity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields)) !=
+        -1)
+      MetallicityField = TRUE;
+    else
+      MetalNum = 0;
+
+    /* set fields in the cylinder region */
+
+    Eint index, jndex, i, j, k;
+    Real outside_rho, outside_TE, outside_GE, kx, ky;
+    kx = MagneticReconnectionBperturbk[0];
+    ky = MagneticReconnectionBperturbk[1];
+
+    outside_rho = thisgrid->BaryonField[DensNum][0];
+
+    if (HydroMethod == 2) {  // ZEUS
+
+      outside_TE = thisgrid->BaryonField[TENum][0];
+
+    } else {  // PPM
+
+      outside_TE = thisgrid->BaryonField[TENum][0];
+
+      if (DualEnergyFormalism) {
+        outside_GE = thisgrid->BaryonField[GENum][0];
+      }
+
+    }  // if(HydroMethod==2)
+
+    // initialize B fields
+    Eint field;
+    for (field = 0; field < 3; field++)
+      for (k = 0; k < thisgrid->MagneticDims[field][2]; k++)
+        for (j = 0; j < thisgrid->MagneticDims[field][1]; j++)
+          for (i = 0; i < thisgrid->MagneticDims[field][0]; i++) {
+            /* Compute position */
+            x = y = z = 0.0;
+
+            cellindex = i + j * thisgrid->MagneticDims[field][0] +
+                        k * thisgrid->MagneticDims[field][0] * thisgrid->MagneticDims[field][1];
+
+            // for face centered fields, use functions f,g of position like so:
+            // Bx = f(x,xy)
+            // By = g(yx,y)
+            x = thisgrid->CellLeftEdge[0][i];
+            y = thisgrid->CellLeftEdge[1][j];
+            xy = thisgrid->CellLeftEdge[0][i] + 0.5 * thisgrid->CellWidth[0][i];
+            yx = thisgrid->CellLeftEdge[1][j] + 0.5 * thisgrid->CellWidth[1][j];
+
+            if (thisgrid->GridRank == 3)
+              z = thisgrid->CellLeftEdge[2][k] + k * thisgrid->CellWidth[2][k];
+
+            switch (field) {
+              case 0:
+                thisgrid->MagneticField[field][cellindex] =
+                    MagneticReconnectionBField[0] *
+                        tanh((yx - MagneticReconnectionCenterPosition[1]) / lambda_scaled) +
+                    MagneticReconnectionBperturbation * ky * cos(kx * LengthUnits * x) *
+                        sin(ky * LengthUnits * (yx - MagneticReconnectionCenterPosition[1]));
+                break;
+              case 1:
+                thisgrid->MagneticField[field][cellindex] =
+                    MagneticReconnectionBField[1] -
+                    MagneticReconnectionBperturbation * kx * sin(kx * LengthUnits * xy) *
+                        cos(ky * LengthUnits * (y - MagneticReconnectionCenterPosition[1]));
+                break;
+              case 2:
+                thisgrid->MagneticField[field][cellindex] = MagneticReconnectionBField[2];
+                break;
+            }
+          }
+
+    if (thisgrid->CenterMagneticField() == FAIL) {
+      enzo::print(stderr, " error with CenterMagneticField\n");
+      return FAIL;
+    }
+
+    // Thermal Physics compensates for the field profile with a density bump
+    // and an assumed isothermal initial condition
+
+    // Use the MagneticReconnectionTotalEnergy as an isothermal sound speed...
+    MagneticReconnectionTotalEnergy =
+        enzo::pow(MagneticReconnectionBField[0], 2) /
+        (2. * (MagneticReconnectionOverdensity + MagneticReconnectionDensity));
+    for (k = 0; k < thisgrid->GridDimension[2]; k++)
+      for (j = 0; j < thisgrid->GridDimension[1]; j++)
+        for (i = 0; i < thisgrid->GridDimension[0]; i++) {
+          /* Compute position */
+          x = y = z = 0.0;
+
+          cellindex = i + j * thisgrid->GridDimension[0] +
+                      k * thisgrid->GridDimension[0] * thisgrid->GridDimension[1];
+
+          x = thisgrid->CellLeftEdge[0][i] + 0.5 * thisgrid->CellWidth[0][i];
+          y = thisgrid->CellLeftEdge[1][j] + 0.5 * thisgrid->CellWidth[1][j];
+          if (thisgrid->GridRank == 3)
+            z = thisgrid->CellLeftEdge[2][k] + 0.5 * thisgrid->CellWidth[2][k];
+
+          thisgrid->BaryonField[DensNum][cellindex] =
+              MagneticReconnectionOverdensity /
+                  enzo::pow(cosh((y - MagneticReconnectionCenterPosition[1]) / lambda_scaled), 2) +
+              MagneticReconnectionDensity;
+
+          thisgrid->BaryonField[TENum][cellindex] =
+              MagneticReconnectionTotalEnergy / (Gamma - 1.0) +
+              0.5 *
+                  (enzo::pow(thisgrid->BaryonField[B1Num][cellindex], 2) +
+                   enzo::pow(thisgrid->BaryonField[B2Num][cellindex], 2) +
+                   enzo::pow(thisgrid->BaryonField[B3Num][cellindex], 2)) /
+                  thisgrid->BaryonField[DensNum][cellindex];
+        }  // for (i = 0; i < GridDimension[0]; i++)
+
+    return SUCCESS;
+  }
 };
 
 //.. register:
-namespace{
-    EnzoProblemType_creator_concrete<ProblemType_MagneticReconnection>
-        magnetic_reconnection("MagneticReconnection");
+namespace {
+EnzoProblemType_creator_concrete<ProblemType_MagneticReconnection> magnetic_reconnection(
+    "MagneticReconnection");
 }
 
 #endif

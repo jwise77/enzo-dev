@@ -17,21 +17,18 @@
 
 #define RT_ENERGY_BINS 4
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 void ReadListOfFloats(FILE *fptr, Eint N, Real floats[]);
 Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
-			       LevelHierarchyEntry *LevelArray[]);
+                                LevelHierarchyEntry *LevelArray[]);
 
-Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
-{
-
+Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
   Eint i, source, dim, ret;
 
-  Eint   PhotonTestNumberOfSources=1;
-  Eint   PhotonTestSourceType[MAX_SOURCES];
-  Eint   PhotonTestSourceEnergyBins[MAX_SOURCES];
+  Eint PhotonTestNumberOfSources = 1;
+  Eint PhotonTestSourceType[MAX_SOURCES];
+  Eint PhotonTestSourceEnergyBins[MAX_SOURCES];
   double PhotonTestSourceLuminosity[MAX_SOURCES];
   FLOAT PhotonTestSourcePosition[MAX_SOURCES][MAX_DIMENSION];
   Real PhotonTestSourceLifeTime[MAX_SOURCES];
@@ -48,95 +45,96 @@ Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
     PhotonTestSourceLuminosity[source] = 0.;
     PhotonTestSourceLifeTime[source] = 0.;
     if (CurrentTime > 0)
-      PhotonTestSourceCreationTime[source] = 0.999*CurrentTime;
+      PhotonTestSourceCreationTime[source] = 0.999 * CurrentTime;
     else
       PhotonTestSourceCreationTime[source] = -1.0;
     PhotonTestSourceRampTime[source] = 0.;
     PhotonTestSourceEnergyBins[source] = 1;
     PhotonTestSourceSED[source] = NULL;
     PhotonTestSourceEnergy[source] = NULL;
-    for (dim=0; dim < MAX_DIMENSION; dim++){
-      PhotonTestSourcePosition[source][dim] =
-	0.5*(DomainLeftEdge[dim] + DomainRightEdge[dim]);
+    for (dim = 0; dim < MAX_DIMENSION; dim++) {
+      PhotonTestSourcePosition[source][dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
     }
-    PhotonTestSourceOrientation[source][0] =
-      PhotonTestSourceOrientation[source][1] = 0.0;
+    PhotonTestSourceOrientation[source][0] = PhotonTestSourceOrientation[source][1] = 0.0;
     PhotonTestSourceOrientation[source][2] = 1.0;
   }
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
-    VelocityUnits;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, CurrentTime) == FAIL) {
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               CurrentTime) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
   char line[MAX_LINE_LENGTH];
-  char *delims = (char*) " ";
+  char *delims = (char *)" ";
   char *value;
   Eint count;
   bool EnergyBinsDefined = false;
 
   /* read input from file */
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-     ret = 0;
+    ret = 0;
     ret += enzo::read_param(line, "PhotonTestNumberOfSources", PhotonTestNumberOfSources);
     if (enzo::read_param_indexed(line, "PhotonTestSourceType", PhotonTestSourceType) == 1) {
       ret++;
       if (debug)
-	enzo::print(stdout, "ReadPhotonSources: Reading Parameters of Source...\n");
+        enzo::print(stdout, "ReadPhotonSources: Reading Parameters of Source...\n");
     }
-    ret += enzo::read_param_indexed_array(line, "PhotonTestSourcePosition", PhotonTestSourcePosition);
+    ret +=
+        enzo::read_param_indexed_array(line, "PhotonTestSourcePosition", PhotonTestSourcePosition);
     ret += enzo::read_param_indexed(line, "PhotonTestSourceLuminosity", PhotonTestSourceLuminosity);
-    ret += enzo::read_param_indexed(line, "PhotonTestSourceCreationTime", PhotonTestSourceCreationTime);
+    ret += enzo::read_param_indexed(line, "PhotonTestSourceCreationTime",
+                                    PhotonTestSourceCreationTime);
     ret += enzo::read_param_indexed(line, "PhotonTestSourceLifeTime", PhotonTestSourceLifeTime);
     ret += enzo::read_param_indexed(line, "PhotonTestSourceRampTime", PhotonTestSourceRampTime);
-    ret += enzo::read_param_indexed_array(line, "PhotonTestSourceOrientation", PhotonTestSourceOrientation);
-    if (enzo::read_param_indexed(line, "PhotonTestSourceEnergyBins", PhotonTestSourceEnergyBins) == 1) {
+    ret += enzo::read_param_indexed_array(line, "PhotonTestSourceOrientation",
+                                          PhotonTestSourceOrientation);
+    if (enzo::read_param_indexed(line, "PhotonTestSourceEnergyBins", PhotonTestSourceEnergyBins) ==
+        1) {
       ret++;
       EnergyBinsDefined = true;
     }
     const char *sed_vals = nullptr;
-    if (enzo::match_indexed_param(line, "PhotonTestSourceSED", source, sed_vals) &&
-        source >= 0 && source < MAX_SOURCES) {
+    if (enzo::match_indexed_param(line, "PhotonTestSourceSED", source, sed_vals) && source >= 0 &&
+        source < MAX_SOURCES) {
       if (!EnergyBinsDefined)
-	ENZO_FAIL("Must define PhotonTestSourceEnergyBins before SED!");
-      PhotonTestSourceSED[source] = new Real[PhotonTestSourceEnergyBins[source]+1];
+        ENZO_FAIL("Must define PhotonTestSourceEnergyBins before SED!");
+      PhotonTestSourceSED[source] = new Real[PhotonTestSourceEnergyBins[source] + 1];
       char sed_buf[MAX_LINE_LENGTH];
       enzo::format_to_buf(sed_buf, "{}", sed_vals);
       value = strtok(sed_buf, delims);
       count = 0;
       while (value != NULL) {
-	PhotonTestSourceSED[source][count++] = atof(value);
-	value = strtok(NULL, delims);
-	ret++;
+        PhotonTestSourceSED[source][count++] = atof(value);
+        value = strtok(NULL, delims);
+        ret++;
       }
     }
     const char *energy_vals = nullptr;
     if (enzo::match_indexed_param(line, "PhotonTestSourceEnergy", source, energy_vals) &&
         source >= 0 && source < MAX_SOURCES) {
       if (!EnergyBinsDefined)
-	ENZO_FAIL("Must define PhotonTestSourceEnergyBins before Energies!");
-      PhotonTestSourceEnergy[source] = new Real[PhotonTestSourceEnergyBins[source]+1];
+        ENZO_FAIL("Must define PhotonTestSourceEnergyBins before Energies!");
+      PhotonTestSourceEnergy[source] = new Real[PhotonTestSourceEnergyBins[source] + 1];
       char energy_buf[MAX_LINE_LENGTH];
       enzo::format_to_buf(energy_buf, "{}", energy_vals);
       value = strtok(energy_buf, delims);
       count = 0;
       while (value != NULL) {
-	PhotonTestSourceEnergy[source][count++] = atof(value);
-	value = strtok(NULL, delims);
-	ret++;
+        PhotonTestSourceEnergy[source][count++] = atof(value);
+        value = strtok(NULL, delims);
+        ret++;
       }
     }
 
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") &&
-	strstr(line, "PhotonTestSource") && line[0] != '#')
+    if (ret == 0 && strstr(line, "=") && strstr(line, "PhotonTestSource") && line[0] != '#')
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
-    
-  } // ENDWHILE line
+        enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n",
+                    line);
+
+  }  // ENDWHILE line
 
   // Set default SED and energies if not user-defined
 
@@ -145,13 +143,13 @@ Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
       PhotonTestSourceSED[source] = new Real[PhotonTestSourceEnergyBins[source]];
       PhotonTestSourceSED[source][0] = 1;
       for (i = 1; i < PhotonTestSourceEnergyBins[source]; i++)
-	PhotonTestSourceSED[source][i] = 0;
+        PhotonTestSourceSED[source][i] = 0;
     }
     if (PhotonTestSourceEnergy[source] == NULL) {
       PhotonTestSourceEnergy[source] = new Real[PhotonTestSourceEnergyBins[source]];
       PhotonTestSourceEnergy[source][0] = 14.6;
       for (i = 1; i < PhotonTestSourceEnergyBins[source]; i++)
-	PhotonTestSourceEnergy[source][i] = 0;
+        PhotonTestSourceEnergy[source][i] = 0;
     }
   }
 
@@ -159,10 +157,10 @@ Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
 
   Real totSED, sum;
   for (source = 0; source < PhotonTestNumberOfSources; source++) {
-    totSED = 0.;  
-    for (i=0; i<PhotonTestSourceEnergyBins[source]; i++) 
+    totSED = 0.;
+    for (i = 0; i < PhotonTestSourceEnergyBins[source]; i++)
       totSED += PhotonTestSourceSED[source][i];
-    for (i=0; i<PhotonTestSourceEnergyBins[source]; i++) 
+    for (i = 0; i < PhotonTestSourceEnergyBins[source]; i++)
       PhotonTestSourceSED[source][i] /= totSED;
   }
 
@@ -170,77 +168,78 @@ Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime)
   GlobalRadiationSources = new RadiationSourceEntry;
   GlobalRadiationSources->NextSource = NULL;
   GlobalRadiationSources->PreviousSource = NULL;
-  for (i=0; i<PhotonTestNumberOfSources; i++) {
-    if (debug) enzo::print(stdout, "ReadPhotonSources: {} {:g} {:g} {:g}\n", i, PhotonTestSourceLuminosity[i], TimeUnits, LengthUnits);
-    PhotonTestSourceLuminosity[i] *= TimeUnits/pow(LengthUnits,3);
-    if (debug) enzo::print(stdout, "ReadPhotonSources: {}  {:g}\n", i, PhotonTestSourceLuminosity[i]);
+  for (i = 0; i < PhotonTestNumberOfSources; i++) {
+    if (debug)
+      enzo::print(stdout, "ReadPhotonSources: {} {:g} {:g} {:g}\n", i,
+                  PhotonTestSourceLuminosity[i], TimeUnits, LengthUnits);
+    PhotonTestSourceLuminosity[i] *= TimeUnits / pow(LengthUnits, 3);
+    if (debug)
+      enzo::print(stdout, "ReadPhotonSources: {}  {:g}\n", i, PhotonTestSourceLuminosity[i]);
     RadiationSourceEntry *RadSources;
     RadSources = new RadiationSourceEntry;
     RadSources->PreviousSource = GlobalRadiationSources;
-    RadSources->NextSource     = GlobalRadiationSources->NextSource;
-    RadSources->SuperSource    = NULL;
-    RadSources->GridID         = INT_UNDEFINED;
-    RadSources->GridLevel      = INT_UNDEFINED;
-    RadSources->Type           = PhotonTestSourceType[i]; 
-    RadSources->Luminosity     = PhotonTestSourceLuminosity[i]; 
-    RadSources->LifeTime       = PhotonTestSourceLifeTime[i]; 
-    RadSources->RampTime       = PhotonTestSourceRampTime[i]; 
-    RadSources->CreationTime   = PhotonTestSourceCreationTime[i]; 
-    RadSources->Position       = new FLOAT[3];
-    RadSources->Position[0]    = PhotonTestSourcePosition[i][0]; 
-    RadSources->Position[1]    = PhotonTestSourcePosition[i][1]; 
-    RadSources->Position[2]    = PhotonTestSourcePosition[i][2]; 
-    RadSources->EnergyBins     = PhotonTestSourceEnergyBins[i];
-    RadSources->Energy         = new Real[PhotonTestSourceEnergyBins[i]];
-    RadSources->SED            = new Real[PhotonTestSourceEnergyBins[i]];
+    RadSources->NextSource = GlobalRadiationSources->NextSource;
+    RadSources->SuperSource = NULL;
+    RadSources->GridID = INT_UNDEFINED;
+    RadSources->GridLevel = INT_UNDEFINED;
+    RadSources->Type = PhotonTestSourceType[i];
+    RadSources->Luminosity = PhotonTestSourceLuminosity[i];
+    RadSources->LifeTime = PhotonTestSourceLifeTime[i];
+    RadSources->RampTime = PhotonTestSourceRampTime[i];
+    RadSources->CreationTime = PhotonTestSourceCreationTime[i];
+    RadSources->Position = new FLOAT[3];
+    RadSources->Position[0] = PhotonTestSourcePosition[i][0];
+    RadSources->Position[1] = PhotonTestSourcePosition[i][1];
+    RadSources->Position[2] = PhotonTestSourcePosition[i][2];
+    RadSources->EnergyBins = PhotonTestSourceEnergyBins[i];
+    RadSources->Energy = new Real[PhotonTestSourceEnergyBins[i]];
+    RadSources->SED = new Real[PhotonTestSourceEnergyBins[i]];
     RadSources->AddedEmissivity = false;
-    for (Eint j=0; j<PhotonTestSourceEnergyBins[i]; j++){
+    for (Eint j = 0; j < PhotonTestSourceEnergyBins[i]; j++) {
       RadSources->Energy[j] = PhotonTestSourceEnergy[i][j];
-      RadSources->SED[j]    = PhotonTestSourceSED[i][j];
+      RadSources->SED[j] = PhotonTestSourceSED[i][j];
     }
     if (RadSources->Type == Beamed) {
       RadSources->Orientation = new Real[3];
       sum = 0;  // for normalization
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	RadSources->Orientation[dim] = PhotonTestSourceOrientation[i][dim];
-	sum += PhotonTestSourceOrientation[i][dim] * PhotonTestSourceOrientation[i][dim];
+        RadSources->Orientation[dim] = PhotonTestSourceOrientation[i][dim];
+        sum += PhotonTestSourceOrientation[i][dim] * PhotonTestSourceOrientation[i][dim];
       }
       sum = sqrt(sum);
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	RadSources->Orientation[dim] /= sum;
+        RadSources->Orientation[dim] /= sum;
     } else {
       RadSources->Orientation = NULL;
     }
 
     if (RadSources->Type != Isotropic && RadSources->Type != Beamed &&
-	RadSources->Type != Episodic) {
+        RadSources->Type != Episodic) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print(stderr, "PhotonTestSourceType must be 1, -2, -3.\n\tChanging to 1 (isotropic)\n");
+        enzo::print(stderr,
+                    "PhotonTestSourceType must be 1, -2, -3.\n\tChanging to 1 (isotropic)\n");
       RadSources->Type = Isotropic;
     }
 
     GlobalRadiationSources->NextSource = RadSources;
-
-  }  
+  }
 
   /* Delete allocated memory for temporary (for I/O) photon sources */
 
   for (source = 0; source < PhotonTestNumberOfSources; source++) {
-    delete [] PhotonTestSourceEnergy[source];
-    delete [] PhotonTestSourceSED[source];
+    delete[] PhotonTestSourceEnergy[source];
+    delete[] PhotonTestSourceSED[source];
   }
 
   /* Create tree that clusters the sources if requested */
 
   /* While creating tree (type SuperSource), compute position of the
      super source in each leaf. */
-  
+
   if (RadiativeTransferSourceClustering == TRUE)
     if (CreateSourceClusteringTree(0, NULL, NULL) == FAIL) {
       ENZO_FAIL("Error in CreateSourceClusteringTree.\n");
-
     }
-  
-  return SUCCESS;
 
+  return SUCCESS;
 }

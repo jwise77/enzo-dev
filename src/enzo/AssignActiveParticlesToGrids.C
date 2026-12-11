@@ -17,7 +17,7 @@
 ************************************************************************/
 
 #ifdef USE_MPI
-#endif 
+#endif
 
 #include "preincludes.h"
 
@@ -39,29 +39,25 @@
 
 #define NO_DEBUG_ASSIGN
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
-Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],Eint NumberOfGrids);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids);
 
-Eint AssignActiveParticlesToGrids(
-    ActiveParticleList<ActiveParticleType>& ParticleList, 
-    Eint nParticles, 
-    LevelHierarchyEntry *LevelArray[]) 
-{
+Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &ParticleList,
+                                  Eint nParticles, LevelHierarchyEntry *LevelArray[]) {
   Eint LevelMax, SavedGrid, NumberOfGrids = -1, i, level, NumberOfLevelGrids = -1, gridnum;
   Eint dim;
 #ifdef USE_MPI
   Eint GlobalLevelMax = -1, SavedGridOffProc = -1;
 #endif
   HierarchyEntry **LevelGrids = NULL;
-  FLOAT* pos, pos1[3];
-  
+  FLOAT *pos, pos1[3];
+
   FLOAT period[3];
   for (dim = 0; dim < 3; dim++) {
     period[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
   }
-  
-  for (i = 0; i<nParticles; i++) {
+
+  for (i = 0; i < nParticles; i++) {
     pos = ParticleList[i]->ReturnPosition();
     for (dim = 0; dim < 3; dim++) {
       pos1[dim] = fmod(pos[dim], period[dim]);
@@ -75,73 +71,74 @@ Eint AssignActiveParticlesToGrids(
     GlobalLevelMax = SavedGridOffProc = -1;
 #endif
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-      NumberOfLevelGrids = GenerateGridArray(LevelArray, level, &LevelGrids);     
+      NumberOfLevelGrids = GenerateGridArray(LevelArray, level, &LevelGrids);
       for (gridnum = 0; gridnum < NumberOfLevelGrids; gridnum++) {
         if (LevelGrids[gridnum]->GridData->PointInGrid(pos1) == true) {
 #ifdef USE_MPI
-	      SavedGridOffProc = gridnum;
+          SavedGridOffProc = gridnum;
 #endif
-	      if (LevelGrids[gridnum]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-	        if (LevelGrids[gridnum]->GridData->isLocal() == true) { 
-	          SavedGrid = gridnum;
-	          LevelMax = level;
-	        }
-	      }
+          if (LevelGrids[gridnum]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            if (LevelGrids[gridnum]->GridData->isLocal() == true) {
+              SavedGrid = gridnum;
+              LevelMax = level;
+            }
+          }
 #ifdef USE_MPI
           GlobalLevelMax = level;
 #endif
-	    } // if MyProc
-	  } // for gridnum
-      delete [] LevelGrids;
+        }  // if MyProc
+      }  // for gridnum
+      delete[] LevelGrids;
       LevelGrids = NULL;
     }
-    
+
     /* Assign the merged particles to grids. */
-    
+
     if (NumberOfProcessors == 1) {
-      grid* OldGrid = ParticleList[i]->ReturnCurrentGrid();
+      grid *OldGrid = ParticleList[i]->ReturnCurrentGrid();
       Eint ID = ParticleList[i]->ReturnID();
-      NumberOfGrids = GenerateGridArray(LevelArray, LevelMax, &LevelGrids); 
+      NumberOfGrids = GenerateGridArray(LevelArray, LevelMax, &LevelGrids);
 
       if (SavedGrid != -1) {
-        OldGrid->RemoveActiveParticle(ID,LevelGrids[SavedGrid]->
-            GridData->ReturnProcessorNumber());
+        OldGrid->RemoveActiveParticle(ID, LevelGrids[SavedGrid]->GridData->ReturnProcessorNumber());
       }
       if (LevelGrids[SavedGrid]->GridData->AddActiveParticle(
-              static_cast<ActiveParticleType*>(ParticleList[i])) == FAIL)
+              static_cast<ActiveParticleType *>(ParticleList[i])) == FAIL)
         ENZO_FAIL("Active particle grid assignment failed!\n");
-    }
-    else {
+    } else {
 #ifdef USE_MPI
       /* Find the processor which has the maximum value of
 	  LevelMax and assign the particle to the
 	  SavedGrid on that processor.  */
-      struct { std::int32_t value; std::int32_t rank; } sendbuf;
+      struct {
+        std::int32_t value;
+        std::int32_t rank;
+      } sendbuf;
       MPI_Comm_rank(MPI_COMM_WORLD, &sendbuf.rank);
-      NumberOfGrids = GenerateGridArray(LevelArray, GlobalLevelMax, &LevelGrids); 
+      NumberOfGrids = GenerateGridArray(LevelArray, GlobalLevelMax, &LevelGrids);
       // We're moving it, make sure that the particle position is fixed (if required).
       ParticleList[i]->SetPositionPeriod(period);
       // Below this effectively removes the particle from the sending proc.
-      grid* OldGrid = ParticleList[i]->ReturnCurrentGrid();
+      grid *OldGrid = ParticleList[i]->ReturnCurrentGrid();
       Eint ID = ParticleList[i]->ReturnID();
-      OldGrid->RemoveActiveParticle(ID,LevelGrids[SavedGridOffProc]->GridData->ReturnProcessorNumber());
+      OldGrid->RemoveActiveParticle(
+          ID, LevelGrids[SavedGridOffProc]->GridData->ReturnProcessorNumber());
       // if this is the receiving proc, add it.
       if (LevelMax == GlobalLevelMax) {
-	    if (LevelGrids[SavedGrid]->GridData->AddActiveParticle(
-                static_cast<ActiveParticleType*>(ParticleList[i])) == FAIL) {
-	      ENZO_FAIL("Active particle grid assignment failed"); 
-	    } 
+        if (LevelGrids[SavedGrid]->GridData->AddActiveParticle(
+                static_cast<ActiveParticleType *>(ParticleList[i])) == FAIL) {
+          ENZO_FAIL("Active particle grid assignment failed");
+        }
       }
       LevelMax = GlobalLevelMax;
-#endif // endif parallel
-    } // end else
-    
+#endif  // endif parallel
+    }  // end else
+
     /* Sync the updated particle counts accross all proccessors */
-    
+
     CommunicationSyncNumberOfParticles(LevelGrids, NumberOfGrids);
-    
-    delete [] LevelGrids;
-    
+
+    delete[] LevelGrids;
   }
 
   return SUCCESS;

@@ -35,27 +35,22 @@
 #include "EnzoVector.h"
 #include "ImplicitProblemABC.h"
 
-
 class NullProblem : public virtual ImplicitProblemABC {
-
  public:
-
   // Constructor
   NullProblem();
-  
+
   // Destructor
   ~NullProblem();
 
   // Problem Initializer
   Eint Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
-  
+
   // Problem setup/solver
   Eint Evolve(HierarchyEntry *ThisGrid, Real deltat);
 
   // Write module parameters to file
   Eint WriteParameters(FILE *fptr);
-
 };
-
 
 #endif

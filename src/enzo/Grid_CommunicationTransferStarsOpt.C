@@ -30,23 +30,17 @@
 #include "Star.h"
 #include "Hierarchy.h"
 
-Star *PopStar(Star * &Node);
-Star* StarBufferToList(StarBuffer buffer);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
-Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, 
-		       Eint total);
- 
-Eint grid::CommunicationTransferStars(grid* Grids[], Eint NumberOfGrids,
-				     Eint ThisGridNum, Eint TopGridDims[],
-				     Eint *&NumberToMove, 
-				     Eint StartIndex, Eint EndIndex, 
-				     star_data *&List, Eint *Layout, 
-				     Eint *GStartIndex[], Eint *GridMap, 
-				     Eint CopyDirection)
-{
- 
+Star *PopStar(Star *&Node);
+Star *StarBufferToList(StarBuffer buffer);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
+Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, Eint total);
+
+Eint grid::CommunicationTransferStars(grid *Grids[], Eint NumberOfGrids, Eint ThisGridNum,
+                                      Eint TopGridDims[], Eint *&NumberToMove, Eint StartIndex,
+                                      Eint EndIndex, star_data *&List, Eint *Layout,
+                                      Eint *GStartIndex[], Eint *GridMap, Eint CopyDirection) {
   /* Declarations. */
- 
+
   Eint i, dim, grid, proc, grid_num, CenterIndex;
   Eint GridPosition[MAX_DIMENSION];
   Eint *ToGrid;
@@ -54,20 +48,19 @@ Eint grid::CommunicationTransferStars(grid* Grids[], Eint NumberOfGrids,
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     GridPosition[dim] = 0;
- 
+
   /* ----------------------------------------------------------------- */
   /* Copy stars out of grid. */
- 
-  if (CopyDirection == COPY_OUT) {
 
+  if (CopyDirection == COPY_OUT) {
     /* If there are no stars to move, we're done. */
- 
+
     if (NumberOfStars == 0)
       return SUCCESS;
 
-//    if (MyProcessorNumber != ProcessorNumber)
-//      return SUCCESS;
- 
+    //    if (MyProcessorNumber != ProcessorNumber)
+    //      return SUCCESS;
+
     /* Count the number of stars already moved */
 
     Eint PreviousTotalToMove = 0;
@@ -75,73 +68,65 @@ Eint grid::CommunicationTransferStars(grid* Grids[], Eint NumberOfGrids,
       PreviousTotalToMove += NumberToMove[i];
 
     /* Count stars to move.  Apply perioidic wrap to the stars. */
- 
+
     ToGrid = new Eint[NumberOfStars];
 
     Real DomainWidth[MAX_DIMENSION], DomainWidthInv[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
-      DomainWidthInv[dim] = 1.0/DomainWidth[dim];
+      DomainWidthInv[dim] = 1.0 / DomainWidth[dim];
     }
 
     // Periodic boundaries
-    for (dim = 0; dim < GridRank; dim++) 
+    for (dim = 0; dim < GridRank; dim++)
       for (cstar = Stars; cstar; cstar = cstar->NextStar) {
-	if (cstar->pos[dim] > DomainRightEdge[dim])
-	  cstar->pos[dim] -= DomainWidth[dim];
-	else if (cstar->pos[dim] < DomainLeftEdge[dim])
-	  cstar->pos[dim] += DomainWidth[dim];
+        if (cstar->pos[dim] > DomainRightEdge[dim])
+          cstar->pos[dim] -= DomainWidth[dim];
+        else if (cstar->pos[dim] < DomainLeftEdge[dim])
+          cstar->pos[dim] += DomainWidth[dim];
       }
 
     for (cstar = Stars, i = 0; cstar; cstar = cstar->NextStar, i++) {
-
       for (dim = 0; dim < GridRank; dim++) {
+        if (Layout[dim] == 1) {
+          GridPosition[dim] = 0;
+        } else {
+          CenterIndex = (Eint)(TopGridDims[dim] * (cstar->pos[dim] - DomainLeftEdge[dim]) *
+                               DomainWidthInv[dim]);
 
-	if (Layout[dim] == 1) {
-	  GridPosition[dim] = 0;
-	} else {
+          GridPosition[dim] =
+              search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim], Layout[dim]);
+          GridPosition[dim] = enzo::min(GridPosition[dim], Layout[dim] - 1);
 
-	  CenterIndex = 
-	  (Eint) (TopGridDims[dim] * 
-		 (cstar->pos[dim] - DomainLeftEdge[dim]) *
-		 DomainWidthInv[dim]);
+        }  // ENDELSE Layout
 
-	  GridPosition[dim] = 
-	    search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim],
-			       Layout[dim]);
-	  GridPosition[dim] = enzo::min(GridPosition[dim], Layout[dim]-1);
+      }  // ENDFOR dim
 
-	} // ENDELSE Layout
-
-      } // ENDFOR dim
-
-      grid_num = GridPosition[0] + 
-	Layout[0] * (GridPosition[1] + Layout[1]*GridPosition[2]);
+      grid_num = GridPosition[0] + Layout[0] * (GridPosition[1] + Layout[1] * GridPosition[2]);
       grid = GridMap[grid_num];
       if (grid != ThisGridNum) {
-	proc = Grids[grid]->ReturnProcessorNumber();
-	NumberToMove[proc]++;
+        proc = Grids[grid]->ReturnProcessorNumber();
+        NumberToMove[proc]++;
       }
 
       ToGrid[i] = grid;
 
-    } // ENDFOR stars
+    }  // ENDFOR stars
 
     /* Allocate space. */
- 
+
     Eint TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
 
     if (TotalToMove > PreviousTotalToMove) {
- 
       /* Move stars into list */
 
       // Increase the size of the list to include the stars from this grid
 
       star_data *NewList = new star_data[TotalToMove];
       memcpy(NewList, List, PreviousTotalToMove * sizeof(star_data));
-      delete [] List;
+      delete[] List;
       List = NewList;
 
       Eint n1 = PreviousTotalToMove;
@@ -152,61 +137,59 @@ Eint grid::CommunicationTransferStars(grid* Grids[], Eint NumberOfGrids,
 
       i = 0;
       while (cstar != NULL) {
+        MoveStar = PopStar(cstar);  // also advances to NextStar
+        grid = ToGrid[i];
 
-	MoveStar = PopStar(cstar);  // also advances to NextStar
-	grid = ToGrid[i];
-
-	if (grid != ThisGridNum) {
+        if (grid != ThisGridNum) {
           MoveStar->StarToBuffer(&List[n1].data);
-	  List[n1].grid = grid;
-	  List[n1].proc = MyProcessorNumber;
-	  n1++;
-	  delete MoveStar;
-	}  // ENDIF different processor
+          List[n1].grid = grid;
+          List[n1].proc = MyProcessorNumber;
+          n1++;
+          delete MoveStar;
+        }  // ENDIF different processor
 
-	// Same processor -- no move
-	else {
-	  InsertStarAfter(Stars, MoveStar);
-	  NumberOfStars++;
-	}
+        // Same processor -- no move
+        else {
+          InsertStarAfter(Stars, MoveStar);
+          NumberOfStars++;
+        }
 
-	i++;
+        i++;
 
-      } // ENDWHILE stars
-      
-    } // ENDIF TotalToMove > PreviousTotalToMove
+      }  // ENDWHILE stars
 
-    delete [] ToGrid;
- 
-  } // end: if (COPY_OUT)
- 
+    }  // ENDIF TotalToMove > PreviousTotalToMove
+
+    delete[] ToGrid;
+
+  }  // end: if (COPY_OUT)
+
   /* ----------------------------------------------------------------- */
   /* Copy stars back into grid. */
- 
-  else {
 
+  else {
     /* Count up total number. */
- 
+
     Eint TotalNumberOfStars;
     Eint NumberOfNewStars = EndIndex - StartIndex;
 
     TotalNumberOfStars = NumberOfStars + NumberOfNewStars;
- 
+
     /* Copy stars from buffer into linked list */
 
     if (NumberOfNewStars > 0)
       for (i = StartIndex; i < EndIndex; i++) {
-	MoveStar = StarBufferToList(List[i].data);
-	MoveStar->GridID = this->ID;
-	MoveStar->CurrentGrid = this;
-	InsertStarAfter(this->Stars, MoveStar);
-      } // ENDFOR stars
- 
+        MoveStar = StarBufferToList(List[i].data);
+        MoveStar->GridID = this->ID;
+        MoveStar->CurrentGrid = this;
+        InsertStarAfter(this->Stars, MoveStar);
+      }  // ENDFOR stars
+
     /* Set new number of stars in this grid. */
- 
+
     NumberOfStars = TotalNumberOfStars;
 
-  } // end: if (COPY_IN)
- 
+  }  // end: if (COPY_IN)
+
   return SUCCESS;
 }

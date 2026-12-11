@@ -22,15 +22,15 @@
 #include "Grid.h"
 
 Eint grid::AddParticlesFromList(ParticleEntry *List, const Eint &Size,
-			       Eint *AddedNewParticleNumber)
-{
-
+                                Eint *AddedNewParticleNumber) {
   /* Return if this doesn't involve us. */
 
-  if (MyProcessorNumber != ProcessorNumber) return SUCCESS;
+  if (MyProcessorNumber != ProcessorNumber)
+    return SUCCESS;
 
   //AddedNewParticleNumber = 0;
-  if (Size < 1) return SUCCESS;
+  if (Size < 1)
+    return SUCCESS;
 
   /* Count the number of unmoved particles. */
 
@@ -41,19 +41,16 @@ Eint grid::AddParticlesFromList(ParticleEntry *List, const Eint &Size,
   Eint Count = 0;
   for (Eint i = 0; i < Size; i++) {
     //printf("%" ISYM ": %g %g %g\n", List[i].Number, List[i].Position[0], List[i].Position[1], List[i].Position[2]);
-    if (List[i].Position[0] > GridLeftEdge[0] &&
-	List[i].Position[0] < GridRightEdge[0] &&
-	List[i].Position[1] > GridLeftEdge[1] &&
-	List[i].Position[1] < GridRightEdge[1] &&
-	List[i].Position[2] > GridLeftEdge[2] &&
-	List[i].Position[2] < GridRightEdge[2]) {
+    if (List[i].Position[0] > GridLeftEdge[0] && List[i].Position[0] < GridRightEdge[0] &&
+        List[i].Position[1] > GridLeftEdge[1] && List[i].Position[1] < GridRightEdge[1] &&
+        List[i].Position[2] > GridLeftEdge[2] && List[i].Position[2] < GridRightEdge[2]) {
       NewIndex[Count++] = i;
       AddedNewParticleNumber[i] = 1;
     }
   }
 
   if (!Count) {
-    delete [] NewIndex;
+    delete[] NewIndex;
     return SUCCESS;
   }
 
@@ -82,25 +79,23 @@ Eint grid::AddParticlesFromList(ParticleEntry *List, const Eint &Size,
   /* copy old particles to their new home. */
 
   for (Eint i = 0; i < NumberOfParticles - Count; i++) {
-
-    Mass[i]   = ParticleMass[i];
+    Mass[i] = ParticleMass[i];
     Number[i] = ParticleNumber[i];
-    Type[i]   = ParticleType[i];
+    Type[i] = ParticleType[i];
     for (Eint dim = 0; dim < GridRank; dim++) {
       Position[dim][i] = ParticlePosition[dim][i];
       Velocity[dim][i] = ParticleVelocity[dim][i];
     }
     for (Eint n = 0; n < NumberOfParticleAttributes; n++)
       Attribute[n][i] = ParticleAttribute[n][i];
-  
   }
 
   /* append new particles */
-  
+
   for (Eint i = NumberOfParticles - Count, j = 0; i < NumberOfParticles; i++, j++) {
-    Mass[i]   = List[NewIndex[j]].Mass/pow(CellWidth[0][0],3);
+    Mass[i] = List[NewIndex[j]].Mass / pow(CellWidth[0][0], 3);
     Number[i] = List[NewIndex[j]].Number;
-    Type[i]   = List[NewIndex[j]].Type;
+    Type[i] = List[NewIndex[j]].Type;
     for (Eint dim = 0; dim < GridRank; dim++) {
       Position[dim][i] = List[NewIndex[j]].Position[dim];
       Velocity[dim][i] = List[NewIndex[j]].Velocity[dim];
@@ -112,33 +107,27 @@ Eint grid::AddParticlesFromList(ParticleEntry *List, const Eint &Size,
   /* Delete FromGrid's particles (now copied). */
 
   this->DeleteParticles();
-  
-  /* Copy new pointers into their correct position. */
-  
-  this->SetParticlePointers(Mass, Number, Type, Position, Velocity, 
-			    Attribute);
 
-  delete [] NewIndex;
+  /* Copy new pointers into their correct position. */
+
+  this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
+
+  delete[] NewIndex;
 
   return SUCCESS;
 }
 
 /************************************************************************/
 
-Eint grid::CheckGridBoundaries(FLOAT *Position)
-{
+Eint grid::CheckGridBoundaries(FLOAT *Position) {
   //printf("x: %g %g y: %g %g z: %g %g\n", GridLeftEdge[0], GridRightEdge[0],
   // GridLeftEdge[1],GridRightEdge[1],
   // GridLeftEdge[2],GridRightEdge[2]);
 
-  if (Position[0] >= GridLeftEdge[0] &&
-      Position[0] <= GridRightEdge[0] &&
-      Position[1] >= GridLeftEdge[1] &&
-      Position[1] <= GridRightEdge[1] &&
-      Position[2] >= GridLeftEdge[2] &&
-      Position[2] <= GridRightEdge[2])
+  if (Position[0] >= GridLeftEdge[0] && Position[0] <= GridRightEdge[0] &&
+      Position[1] >= GridLeftEdge[1] && Position[1] <= GridRightEdge[1] &&
+      Position[2] >= GridLeftEdge[2] && Position[2] <= GridRightEdge[2])
     return 1;
 
   return 0;
-
 }

@@ -30,38 +30,31 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
-	     Eint EndIndex[], Eint BufferOffset[], Real *buffer,
-	     enzo::InitsReal **tempbuffer, Eint Part, Eint Npart);
+Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
+              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
+              Eint Npart);
 
-Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
-		Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
-		Eint **tempbuffer, Eint Part, Eint Npart);
+Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
+                 Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart);
 
 #define NO_ICPART_SHIFT8
 
-Eint grid::CosmologyReadParticles3D(
-		   char *CosmologySimulationParticleVelocityName,
-		   char *CosmologySimulationParticleMassName,
-		   char *CosmologySimulationParticleTypeName,
-		   char *CosmologySimulationParticlePositionNames[],
-		   char *CosmologySimulationParticleVelocityNames[],
-		   Real CosmologySimulationOmegaBaryonNow,
-		   Eint *Offset, Eint level)
-{
-
+Eint grid::CosmologyReadParticles3D(char *CosmologySimulationParticleVelocityName,
+                                    char *CosmologySimulationParticleMassName,
+                                    char *CosmologySimulationParticleTypeName,
+                                    char *CosmologySimulationParticlePositionNames[],
+                                    char *CosmologySimulationParticleVelocityNames[],
+                                    Real CosmologySimulationOmegaBaryonNow, Eint *Offset,
+                                    Eint level) {
   Eint dim, i, j, k, index;
 
-  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
-    VelocityUnits=1;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits,
-	       InitialTimeInCodeUnits) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               InitialTimeInCodeUnits) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
@@ -69,8 +62,9 @@ Eint grid::CosmologyReadParticles3D(
 
   if (CosmologySimulationParticleVelocityName != NULL &&
       CosmologySimulationParticleVelocityNames[0] != NULL) {
-    ENZO_FAIL("Both 3-component and 1-component particle velocity files are defined. "
-	      "Choose one or the other!\n");
+    ENZO_FAIL(
+        "Both 3-component and 1-component particle velocity files are defined. "
+        "Choose one or the other!\n");
   }
 
   /* First create a mask in which we will omit particles because of
@@ -95,30 +89,30 @@ Eint grid::CosmologyReadParticles3D(
     skip = false;
     if (StaticRefineRegionLevel[region] == level) {
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	if (enzo::max(StaticRefineRegionLeftEdge[region][dim],  GridLeftEdge[dim]) >=
-	    enzo::min(StaticRefineRegionRightEdge[region][dim], GridRightEdge[dim]))
-	  skip = true;
-      if (skip) break;
+        if (enzo::max(StaticRefineRegionLeftEdge[region][dim], GridLeftEdge[dim]) >=
+            enzo::min(StaticRefineRegionRightEdge[region][dim], GridRightEdge[dim]))
+          skip = true;
+      if (skip)
+        break;
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	StartRegion[dim] = (Eint) enzo::nint((StaticRefineRegionLeftEdge[region][dim] - 
-				       GridLeftEdge[dim]) / CellWidth[dim][0]);
-	EndRegion[dim] = (Eint) enzo::nint((StaticRefineRegionRightEdge[region][dim] - 
-				     GridLeftEdge[dim]) / CellWidth[dim][0]);
-	StartRegion[dim] = enzo::max(StartRegion[dim], 0);
-	EndRegion[dim] = enzo::min(EndRegion[dim], ActiveDim[dim]);
+        StartRegion[dim] = (Eint)enzo::nint(
+            (StaticRefineRegionLeftEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
+        EndRegion[dim] = (Eint)enzo::nint(
+            (StaticRefineRegionRightEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
+        StartRegion[dim] = enzo::max(StartRegion[dim], 0);
+        EndRegion[dim] = enzo::min(EndRegion[dim], ActiveDim[dim]);
       }
 
       for (k = StartRegion[2]; k < EndRegion[2]; k++)
-	for (j = StartRegion[1]; j < EndRegion[1]; j++) {
-	  index = (k*ActiveDim[1] + j)*ActiveDim[0] + StartRegion[0];
-	  for (i = StartRegion[0]; i < EndRegion[0]; i++, index++) {
-	    mask[index] = false;
-	    NumberOfParticles--;
-	  } // ENDFOR i
-	} // ENDFOR j
-    } // ENDIF level
-  } // ENDFOR region
-
+        for (j = StartRegion[1]; j < EndRegion[1]; j++) {
+          index = (k * ActiveDim[1] + j) * ActiveDim[0] + StartRegion[0];
+          for (i = StartRegion[0]; i < EndRegion[0]; i++, index++) {
+            mask[index] = false;
+            NumberOfParticles--;
+          }  // ENDFOR i
+        }  // ENDFOR j
+    }  // ENDIF level
+  }  // ENDFOR region
 
   /* Read in particle velocities, positions (with displacements),
      store velocities, and then clean up. */
@@ -126,104 +120,98 @@ Eint grid::CosmologyReadParticles3D(
   Real *temp_vel[MAX_DIMENSION];
   FLOAT *temp_pos[MAX_DIMENSION];
   Real *mass = NULL;
-  Eint  *types = NULL;
+  Eint *types = NULL;
   enzo::InitsReal *tempbuffer = NULL;
   Eint *int_tempbuffer = NULL;
   for (dim = 0; dim < GridRank; dim++) {
-
     // Positions
-    if (ReadFile(CosmologySimulationParticlePositionNames[dim], GridRank,
-		 GridDimension, GridStartIndex, GridEndIndex, Offset,
-		 NULL, &tempbuffer, 0, 1) == FAIL)
+    if (ReadFile(CosmologySimulationParticlePositionNames[dim], GridRank, GridDimension,
+                 GridStartIndex, GridEndIndex, Offset, NULL, &tempbuffer, 0, 1) == FAIL)
       ENZO_VFAIL("Error reading particle position field {}.\n", dim)
     temp_pos[dim] = new FLOAT[size];
     for (i = 0; i < size; i++)
-      temp_pos[dim][i] = (FLOAT) tempbuffer[i];
+      temp_pos[dim][i] = (FLOAT)tempbuffer[i];
 
     // Velocities
-    if (ReadFile(CosmologySimulationParticleVelocityNames[dim], GridRank,
-		 GridDimension, GridStartIndex, GridEndIndex, Offset,
-		 NULL, &tempbuffer, 0, 1) == FAIL)
+    if (ReadFile(CosmologySimulationParticleVelocityNames[dim], GridRank, GridDimension,
+                 GridStartIndex, GridEndIndex, Offset, NULL, &tempbuffer, 0, 1) == FAIL)
       ENZO_VFAIL("Error reading particle velocity field {}.\n", dim)
     temp_vel[dim] = new Real[size];
     for (i = 0; i < size; i++)
-      temp_vel[dim][i] = (Real) tempbuffer[i];
-
+      temp_vel[dim][i] = (Real)tempbuffer[i];
   }
 
   if (CosmologySimulationParticleMassName != NULL) {
-    if (ReadFile(CosmologySimulationParticleMassName, GridRank,
-		 GridDimension, GridStartIndex, GridEndIndex, Offset,
-		 NULL, &tempbuffer, 0, 1) == FAIL) {
+    if (ReadFile(CosmologySimulationParticleMassName, GridRank, GridDimension, GridStartIndex,
+                 GridEndIndex, Offset, NULL, &tempbuffer, 0, 1) == FAIL) {
       ENZO_FAIL("Error reading particle mass.\n");
     }
     mass = new Real[size];
     for (i = 0; i < size; i++)
-      mass[i] = (Real) tempbuffer[i];
-  } // ENDIF read masses
+      mass[i] = (Real)tempbuffer[i];
+  }  // ENDIF read masses
 
   if (CosmologySimulationParticleTypeName != NULL) {
     int_tempbuffer = new Eint[size];
-    if (ReadIntFile(CosmologySimulationParticleTypeName, GridRank,
-		 GridDimension, GridStartIndex, GridEndIndex, Offset,
-		 NULL, &int_tempbuffer, 0, 1) == FAIL) {
+    if (ReadIntFile(CosmologySimulationParticleTypeName, GridRank, GridDimension, GridStartIndex,
+                    GridEndIndex, Offset, NULL, &int_tempbuffer, 0, 1) == FAIL) {
       ENZO_FAIL("Error reading particle mass.\n");
     }
     types = new Eint[size];
     for (i = 0; i < size; i++)
-      types[i] = (Eint) int_tempbuffer[i];
-  } // ENDIF read masses
+      types[i] = (Eint)int_tempbuffer[i];
+  }  // ENDIF read masses
 
   // Cleanup
-  delete [] tempbuffer;
+  delete[] tempbuffer;
   if (int_tempbuffer != NULL)
-    delete [] int_tempbuffer;
+    delete[] int_tempbuffer;
 
   // Store positions and velocities
   count = 0;
   this->AllocateNewParticles(NumberOfParticles);
   for (k = 0; k < ActiveDim[2]; k++) {
     for (j = 0; j < ActiveDim[1]; j++) {
-      index = (k*ActiveDim[1] + j)*ActiveDim[0];
+      index = (k * ActiveDim[1] + j) * ActiveDim[0];
       for (i = 0; i < ActiveDim[0]; i++, index++) {
-	if (mask[index]) {
-	  for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	    ParticleVelocity[dim][count] = temp_vel[dim][index];
-	    ParticlePosition[dim][count] = temp_pos[dim][index];
-	  }
-	  count++;
-	} // ENDIF mask
-      } // ENDFOR i
-    } // ENDFOR j
-  } // ENDFOR k
+        if (mask[index]) {
+          for (dim = 0; dim < MAX_DIMENSION; dim++) {
+            ParticleVelocity[dim][count] = temp_vel[dim][index];
+            ParticlePosition[dim][count] = temp_pos[dim][index];
+          }
+          count++;
+        }  // ENDIF mask
+      }  // ENDFOR i
+    }  // ENDFOR j
+  }  // ENDFOR k
 
   // If provided, store masses
   count = 0;
   if (mass != NULL) {
     for (k = 0; k < ActiveDim[2]; k++)
       for (j = 0; j < ActiveDim[1]; j++) {
-	index = (k*ActiveDim[1] + j)*ActiveDim[0];
-	for (i = 0; i < ActiveDim[0]; i++, index++)
-	  if (mask[index]) {
-	    ParticleMass[count] = mass[index];
-	    count++;
-	  } // ENDIF mask
-      } // ENDFOR j
-  } // ENDIF mass
+        index = (k * ActiveDim[1] + j) * ActiveDim[0];
+        for (i = 0; i < ActiveDim[0]; i++, index++)
+          if (mask[index]) {
+            ParticleMass[count] = mass[index];
+            count++;
+          }  // ENDIF mask
+      }  // ENDFOR j
+  }  // ENDIF mass
 
   // If provided, store types
   count = 0;
   if (types != NULL) {
     for (k = 0; k < ActiveDim[2]; k++)
       for (j = 0; j < ActiveDim[1]; j++) {
-	index = (k*ActiveDim[1] + j)*ActiveDim[0];
-	for (i = 0; i < ActiveDim[0]; i++, index++)
-	  if (mask[index]) {
-	    ParticleType[count] = types[index];
-	    count++;
-	  } // ENDIF mask
-      } // ENDFOR j
-  } // ENDIF types
+        index = (k * ActiveDim[1] + j) * ActiveDim[0];
+        for (i = 0; i < ActiveDim[0]; i++, index++)
+          if (mask[index]) {
+            ParticleType[count] = types[index];
+            count++;
+          }  // ENDIF mask
+      }  // ENDFOR j
+  }  // ENDIF types
 
 #ifdef ICPART_SHIFT8
   /* Check to see if the particle is adjacent to static grid boundary
@@ -245,85 +233,80 @@ Eint grid::CosmologyReadParticles3D(
   Eint *index_arr = new Eint[size];
   for (k = 0; k < ActiveDim[2]; k++)
     for (j = 0; j < ActiveDim[1]; j++) {
-      index = (k*ActiveDim[1] + j)*ActiveDim[0];
+      index = (k * ActiveDim[1] + j) * ActiveDim[0];
       for (i = 0; i < ActiveDim[0]; i++, index++)
-	if (mask[index]) {
-	  index_arr[index] = count;
-	  count++;
-	} else
-	  index_arr[index] = INT_UNDEFINED;
-    } // ENDFOR j
+        if (mask[index]) {
+          index_arr[index] = count;
+          count++;
+        } else
+          index_arr[index] = INT_UNDEFINED;
+    }  // ENDFOR j
 
-  shift = CellWidth[0][0] / 
-    (8.0 * (1.0 - CosmologySimulationOmegaBaryonNow/OmegaMatterNow));
+  shift = CellWidth[0][0] / (8.0 * (1.0 - CosmologySimulationOmegaBaryonNow / OmegaMatterNow));
 
   if (level == 0) {
     for (region = 0; region < MAX_STATIC_REGIONS; region++) {
       if (StaticRefineRegionLevel[region] == level) {
-	for (dim = 0; dim < MAX_DIMENSION; dim++) {
+        for (dim = 0; dim < MAX_DIMENSION; dim++) {
+          StartRegion[dim] = (Eint)enzo::nint(
+              (StaticRefineRegionLeftEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
+          EndRegion[dim] = (Eint)enzo::nint(
+              (StaticRefineRegionRightEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
 
-	  StartRegion[dim] = (Eint) enzo::nint((StaticRefineRegionLeftEdge[region][dim] - 
-					 GridLeftEdge[dim]) / CellWidth[dim][0]);
-	  EndRegion[dim] = (Eint) enzo::nint((StaticRefineRegionRightEdge[region][dim] - 
-				       GridLeftEdge[dim]) / CellWidth[dim][0]);
+          // Check if the faces (dim=StartRegion-1 and dim=EndRegion)
+          // are on this processor.
+          inside1[dim] = StartRegion[dim] - 1 >= 0 && StartRegion[dim] - 1 < ActiveDim[dim];
+          inside2[dim] = EndRegion[dim] + 1 > 0 && EndRegion[dim] + 1 < ActiveDim[dim];
+          StartRegion[dim] = enzo::max(StartRegion[dim], 0);
+          EndRegion[dim] = enzo::min(EndRegion[dim], ActiveDim[dim]);
+        }  // ENDFOR dim
 
-	  // Check if the faces (dim=StartRegion-1 and dim=EndRegion)
-	  // are on this processor.
-	  inside1[dim] = StartRegion[dim]-1 >= 0 &&
-	    StartRegion[dim]-1 < ActiveDim[dim];
-	  inside2[dim] = EndRegion[dim]+1 > 0 && EndRegion[dim]+1 < ActiveDim[dim];
-	  StartRegion[dim] = enzo::max(StartRegion[dim], 0);
-	  EndRegion[dim] = enzo::min(EndRegion[dim], ActiveDim[dim]);
-	} // ENDFOR dim
+        for (dim = 0; dim < MAX_DIMENSION; dim++) {
+          dim2 = (dim + 1) % MAX_DIMENSION;
+          dim3 = (dim + 2) % MAX_DIMENSION;
 
-	for (dim = 0; dim < MAX_DIMENSION; dim++) {
+          for (j = StartRegion[dim3]; j < EndRegion[dim3]; j++) {
+            for (i = StartRegion[dim2]; i < EndRegion[dim2]; i++) {
+              switch (dim) {
+                case 0:
+                  index1 = (j * ActiveDim[1] + i) * ActiveDim[0] + StartRegion[0] - 1;
+                  index2 = (j * ActiveDim[1] + i) * ActiveDim[0] + EndRegion[0] + 1;
+                  break;
+                case 1:
+                  index1 = (i * ActiveDim[1] + StartRegion[1] - 1) * ActiveDim[0] + j;
+                  index2 = (i * ActiveDim[1] + EndRegion[1] + 1) * ActiveDim[0] + j;
+                  break;
+                case 2:
+                  index1 = ((StartRegion[2] - 1) * ActiveDim[1] + j) * ActiveDim[0] + i;
+                  index2 = ((EndRegion[2] + 1) * ActiveDim[1] + j) * ActiveDim[0] + i;
+                  break;
+              }  // ENDSWITCH dim
 
-	  dim2 = (dim+1) % MAX_DIMENSION;
-	  dim3 = (dim+2) % MAX_DIMENSION;
+              if (inside1[dim])
+                ParticlePosition[dim][index_arr[index1]] += shift;
+              if (inside2[dim])
+                ParticlePosition[dim][index_arr[index2]] -= shift;
 
-	  for (j = StartRegion[dim3]; j < EndRegion[dim3]; j++) {
-	    for (i = StartRegion[dim2]; i < EndRegion[dim2]; i++) {
-	      switch (dim) {
-	      case 0:
-		index1 = (j*ActiveDim[1] + i)*ActiveDim[0] + StartRegion[0] - 1;
-		index2 = (j*ActiveDim[1] + i)*ActiveDim[0] + EndRegion[0] + 1;
-		break;
-	      case 1:
-		index1 = (i*ActiveDim[1] + StartRegion[1] - 1)*ActiveDim[0] + j;
-		index2 = (i*ActiveDim[1] + EndRegion[1] + 1)*ActiveDim[0] + j;
-		break;
-	      case 2:
-		index1 = ((StartRegion[2]-1)*ActiveDim[1] + j)*ActiveDim[0] + i;
-		index2 = ((EndRegion[2]+1)*ActiveDim[1] + j)*ActiveDim[0] + i;
-		break;
-	      } // ENDSWITCH dim
-
-	      if (inside1[dim])
-		ParticlePosition[dim][index_arr[index1]] += shift;
-	      if (inside2[dim])
-		ParticlePosition[dim][index_arr[index2]] -= shift;
-	      
-	    } // ENDFOR i
-	  } // ENDFOR j
-	} // ENDFOR dims
-      } // ENDIF right level
-    } // ENDFOR region
-  } // ENDIF level 0
-  delete [] index_arr;
+            }  // ENDFOR i
+          }  // ENDFOR j
+        }  // ENDFOR dims
+      }  // ENDIF right level
+    }  // ENDFOR region
+  }  // ENDIF level 0
+  delete[] index_arr;
 #endif /* ICPART_SHIFT8 */
 
   // Clean up
   for (dim = 0; dim < GridRank; dim++) {
-    delete [] temp_vel[dim];
-    delete [] temp_pos[dim];
+    delete[] temp_vel[dim];
+    delete[] temp_pos[dim];
   }
-  delete [] mask;
+  delete[] mask;
   if (mass != NULL)
-    delete [] mass;
+    delete[] mass;
   if (types != NULL)
 
-    delete [] types;
+    delete[] types;
 
   return SUCCESS;
-
 }

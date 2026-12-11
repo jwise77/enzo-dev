@@ -36,20 +36,16 @@ c
 #include "macros_and_parameters.h"
 #include "fortran.def"
 
-#define IDX(a,b,c) ( ((c)*jn + (b))*in + (a) )
+#define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
-Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p,
-	       Eint in, Eint jn, Eint kn, Eint rank,
-	       Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, 
-	       Real C1, Real C2, Real *gamma, Real dt, Real dx[], Real dy[], Real dz[],
-	       Eint gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc, 
-	       Real minsupecoef, Real lapcoef)
-{
-
+Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Eint in, Eint jn, Eint kn,
+             Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, Real C1, Real C2,
+             Real *gamma, Real dt, Real dx[], Real dy[], Real dz[], Eint gravity, Real *gr_xacc,
+             Real *gr_yacc, Real *gr_zacc, Real minsupecoef, Real lapcoef) {
   /* Local declarations */
 
   Eint i, j, k, jsm1, ksm1, jep2, kep2;
-  Eint size = in*jn*kn;
+  Eint size = in * jn * kn;
   Real deltav;
   Real *logd = new Real[size];
 
@@ -57,18 +53,19 @@ Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p,
 
   /* Compute varients on start indexes */
 
-  jsm1 = enzo::max(js-1, 0);
-  jep2 = enzo::min(je+2, jn-1);
-  ksm1 = enzo::max(ks-1, 0);
-  kep2 = enzo::min(ke+2, kn-1);
+  jsm1 = enzo::max(js - 1, 0);
+  jep2 = enzo::min(je + 2, jn - 1);
+  ksm1 = enzo::max(ks - 1, 0);
+  kep2 = enzo::min(ke + 2, kn - 1);
 
   /* compute log of density */
-  
-   for (i = 0; i < size; i++) {
+
+  for (i = 0; i < size; i++) {
     if (d[i] < 0) {
-      enzo::print(stderr, "u,v,w,d,e={:g},{:g},{:g},{:g},{:g}  dx={:g}  dt={:g}\n", u[i], v[i], w[i], d[i], p[i], dx[0], dt);
+      enzo::print(stderr, "u,v,w,d,e={:g},{:g},{:g},{:g},{:g}  dx={:g}  dt={:g}\n", u[i], v[i],
+                  w[i], d[i], p[i], dx[0], dt);
       ENZO_FAIL("ZeusSolver: Negative Density! \n");
-    } else{
+    } else {
       logd[i] = log(d[i]);
     }
   }
@@ -79,124 +76,184 @@ Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p,
 
   for (k = 0; k < kn; k++) {
     for (j = 0; j < jn; j++) {
-      for (i = 0; i < in; i++){
-
-	  //1st order differentiaion - keep just in case it is useful to explore this
+      for (i = 0; i < in; i++) {
+        //1st order differentiaion - keep just in case it is useful to explore this
 #ifdef QP_1ST_ORDER
-	p[IDX(i,j,k)] = (pow(d[IDX(enzo::max(i-1,0),j,k)],0.5)-2.0*pow(d[IDX(i,j,k)],0.5)+pow(d[IDX(enzo::min(i+1,in-1),j,k)],0.5))/pow(dx[i],2);
+        p[IDX(i, j, k)] =
+            (pow(d[IDX(enzo::max(i - 1, 0), j, k)], 0.5) - 2.0 * pow(d[IDX(i, j, k)], 0.5) +
+             pow(d[IDX(enzo::min(i + 1, in - 1), j, k)], 0.5)) /
+            pow(dx[i], 2);
 #endif
 
-          //2nd order differentiation - keep just in case it is useful to explore this
+        //2nd order differentiation - keep just in case it is useful to explore this
 #ifdef QP_2ND_ORDER
-	p[IDX(i,j,k)] = (logd[IDX(enzo::max(i-1,0),j,k)]-2.0*logd[IDX(i,j,k)]+logd[IDX(enzo::min(i+1,in-1),j,k)])/(dx[i]*dx[i])/2.;
-	p[IDX(i,j,k)] = p[IDX(i,j,k)] + pow((logd[IDX(enzo::min(i+1,in-1),j,k)]-logd[IDX(enzo::max(i-1,0),j,k)])/(dx[i]*2.),2)/4.;
+        p[IDX(i, j, k)] = (logd[IDX(enzo::max(i - 1, 0), j, k)] - 2.0 * logd[IDX(i, j, k)] +
+                           logd[IDX(enzo::min(i + 1, in - 1), j, k)]) /
+                          (dx[i] * dx[i]) / 2.;
+        p[IDX(i, j, k)] =
+            p[IDX(i, j, k)] +
+            pow((logd[IDX(enzo::min(i + 1, in - 1), j, k)] - logd[IDX(enzo::max(i - 1, 0), j, k)]) /
+                    (dx[i] * 2.),
+                2) /
+                4.;
 #endif
 
-          //4th order differentiation - use this
+        //4th order differentiation - use this
 #ifdef QP_4TH_ORDER
-          p[IDX(i,j,k)] = (-1./12.*(logd[IDX(enzo::max(i-2,0),j,k)]+logd[IDX(enzo::min(i+2,in-1),j,k)])
-          				  +4./3.*(logd[IDX(enzo::max(i-1,0),j,k)]+logd[IDX(enzo::min(i+1,in-1),j,k)])
-          				  -5./2.*logd[IDX(i,j,k)])/(dx[i]*dx[i])/2.;
-          p[IDX(i,j,k)] = p[IDX(i,j,k)] 
-          				+ pow((1./12.*(logd[IDX(enzo::max(i-2,0),j,k)]-logd[IDX(enzo::min(i+2,in-1),j,k)])
-          				  -2./3.*(logd[IDX(enzo::max(i-1,0),j,k)]-logd[IDX(enzo::min(i+1,in-1),j,k)]))/dx[i],2)/4.;
+        p[IDX(i, j, k)] = (-1. / 12. *
+                               (logd[IDX(enzo::max(i - 2, 0), j, k)] +
+                                logd[IDX(enzo::min(i + 2, in - 1), j, k)]) +
+                           4. / 3. *
+                               (logd[IDX(enzo::max(i - 1, 0), j, k)] +
+                                logd[IDX(enzo::min(i + 1, in - 1), j, k)]) -
+                           5. / 2. * logd[IDX(i, j, k)]) /
+                          (dx[i] * dx[i]) / 2.;
+        p[IDX(i, j, k)] = p[IDX(i, j, k)] + pow((1. / 12. *
+                                                     (logd[IDX(enzo::max(i - 2, 0), j, k)] -
+                                                      logd[IDX(enzo::min(i + 2, in - 1), j, k)]) -
+                                                 2. / 3. *
+                                                     (logd[IDX(enzo::max(i - 1, 0), j, k)] -
+                                                      logd[IDX(enzo::min(i + 1, in - 1), j, k)])) /
+                                                    dx[i],
+                                                2) /
+                                                4.;
 #endif /* QP_4TH_ORDER */
 
-          //visx[IDX(i,j,k)] = u[IDX(max(i-1,0),j,k)]-2.0*u[IDX(i,j,k)]+u[IDX(min(i+1,in-1),j,k)];
+        //visx[IDX(i,j,k)] = u[IDX(max(i-1,0),j,k)]-2.0*u[IDX(i,j,k)]+u[IDX(min(i+1,in-1),j,k)];
 
-          if (rank > 1) {
+        if (rank > 1) {
 #ifdef QP_1ST_ORDER
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)] + (pow(d[IDX(i,enzo::max(j-1,0),k)],0.5)-2.0*pow(d[IDX(i,j,k)],0.5)+pow(d[IDX(i,enzo::min(j+1,jn-1),k)],0.5))/pow(dy[j],2);
+          p[IDX(i, j, k)] = p[IDX(i, j, k)] + (pow(d[IDX(i, enzo::max(j - 1, 0), k)], 0.5) -
+                                               2.0 * pow(d[IDX(i, j, k)], 0.5) +
+                                               pow(d[IDX(i, enzo::min(j + 1, jn - 1), k)], 0.5)) /
+                                                  pow(dy[j], 2);
 #endif
 
 #ifdef QP_2ND_ORDER
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)] + (logd[IDX(i,enzo::max(j-1,0),k)]-2.0*logd[IDX(i,j,k)]+logd[IDX(i,enzo::min(j+1,jn-1),k)])/(dy[j]*dy[j])/2.;
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)] + pow((logd[IDX(i,enzo::min(j+1,jn-1),k)]-logd[IDX(i,enzo::max(j-1,0),k)])/(dy[j]*2.),2)/4.;
+          p[IDX(i, j, k)] =
+              p[IDX(i, j, k)] + (logd[IDX(i, enzo::max(j - 1, 0), k)] - 2.0 * logd[IDX(i, j, k)] +
+                                 logd[IDX(i, enzo::min(j + 1, jn - 1), k)]) /
+                                    (dy[j] * dy[j]) / 2.;
+          p[IDX(i, j, k)] = p[IDX(i, j, k)] + pow((logd[IDX(i, enzo::min(j + 1, jn - 1), k)] -
+                                                   logd[IDX(i, enzo::max(j - 1, 0), k)]) /
+                                                      (dy[j] * 2.),
+                                                  2) /
+                                                  4.;
 #endif
 
-	    //4th order differentiation
-#ifdef QP_4TH_ORDER
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)]
-          				  +(-1./12.*(logd[IDX(i,enzo::max(j-2,0),k)]+logd[IDX(i,enzo::min(j+2,jn-1),k)])
-          				  +4./3.*(logd[IDX(i,enzo::max(j-1,0),k)]+logd[IDX(i,enzo::min(j+1,jn-1),k)])
-          				  -5./2.*logd[IDX(i,j,k)])/(dy[j]*dy[j])/2.;
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)] 
-          				+ pow((1./12.*(logd[IDX(i,enzo::max(j-2,0),k)]-logd[IDX(i,enzo::min(j+2,jn-1),k)])
-          				  -2./3.*(logd[IDX(i,enzo::max(j-1,0),k)]-logd[IDX(i,enzo::min(j+1,jn-1),k)]))/dy[j],2)/4.;
-#endif /* QP_4TH_ORDER */
-
-          }// end rank > 1
-
-          if (rank > 2) {
-#ifdef QP_1ST_ORDER
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)] + (pow(d[IDX(i,j,enzo::max(k-1,0))],0.5)-2.0*pow(d[IDX(i,j,k)],0.5)+pow(d[IDX(i,j,enzo::min(k+1,kn-1))],0.5))/pow(dz[k],2);
-#endif
-		
-#ifdef QP_2ND_ORDER
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)] + (logd[IDX(i,j,enzo::max(k-1,0))]-2.0*logd[IDX(i,j,k)]+logd[IDX(i,j,enzo::min(k+1,kn-1))])/(dz[k]*dz[k])/2.;
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)] + pow((logd[IDX(i,j,enzo::min(k+1,kn-1))]-logd[IDX(i,j,enzo::max(k-1,0))])/(dz[k]*2.),2)/4.;
-#endif
-	    
           //4th order differentiation
 #ifdef QP_4TH_ORDER
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)]
-          				  +(-1./12.*(logd[IDX(i,j,enzo::max(k-2,0))]+logd[IDX(i,j,enzo::min(k+2,kn-1))])
-          				  +4./3.*(logd[IDX(i,j,enzo::max(k-1,0))]+logd[IDX(i,j,enzo::min(k+1,kn-1))])
-          				  -5./2.*logd[IDX(i,j,k)])/(dz[k]*dz[k])/2.;
-	    p[IDX(i,j,k)] = p[IDX(i,j,k)] 
-          				+ pow((1./12.*(logd[IDX(i,j,enzo::max(k-2,0))]-logd[IDX(i,j,enzo::min(k+2,kn-1))])
-          				  -2./3.*(logd[IDX(i,j,enzo::max(k-1,0))]-logd[IDX(i,j,enzo::min(k+1,kn-1))]))/dz[k],2)/4.;
+          p[IDX(i, j, k)] = p[IDX(i, j, k)] + (-1. / 12. *
+                                                   (logd[IDX(i, enzo::max(j - 2, 0), k)] +
+                                                    logd[IDX(i, enzo::min(j + 2, jn - 1), k)]) +
+                                               4. / 3. *
+                                                   (logd[IDX(i, enzo::max(j - 1, 0), k)] +
+                                                    logd[IDX(i, enzo::min(j + 1, jn - 1), k)]) -
+                                               5. / 2. * logd[IDX(i, j, k)]) /
+                                                  (dy[j] * dy[j]) / 2.;
+          p[IDX(i, j, k)] =
+              p[IDX(i, j, k)] + pow((1. / 12. *
+                                         (logd[IDX(i, enzo::max(j - 2, 0), k)] -
+                                          logd[IDX(i, enzo::min(j + 2, jn - 1), k)]) -
+                                     2. / 3. *
+                                         (logd[IDX(i, enzo::max(j - 1, 0), k)] -
+                                          logd[IDX(i, enzo::min(j + 1, jn - 1), k)])) /
+                                        dy[j],
+                                    2) /
+                                    4.;
 #endif /* QP_4TH_ORDER */
 
-          }// end rank > 2
+        }  // end rank > 1
 
-          p[IDX(i,j,k)] = p[IDX(i,j,k)]*lapcoef;
-          
-          e[IDX(i,j,k)] = 1e3;          
+        if (rank > 2) {
+#ifdef QP_1ST_ORDER
+          p[IDX(i, j, k)] = p[IDX(i, j, k)] + (pow(d[IDX(i, j, enzo::max(k - 1, 0))], 0.5) -
+                                               2.0 * pow(d[IDX(i, j, k)], 0.5) +
+                                               pow(d[IDX(i, j, enzo::min(k + 1, kn - 1))], 0.5)) /
+                                                  pow(dz[k], 2);
+#endif
 
-      }// end loop over i
-    } // end loop over j
-  } // end loop over k 
+#ifdef QP_2ND_ORDER
+          p[IDX(i, j, k)] =
+              p[IDX(i, j, k)] + (logd[IDX(i, j, enzo::max(k - 1, 0))] - 2.0 * logd[IDX(i, j, k)] +
+                                 logd[IDX(i, j, enzo::min(k + 1, kn - 1))]) /
+                                    (dz[k] * dz[k]) / 2.;
+          p[IDX(i, j, k)] = p[IDX(i, j, k)] + pow((logd[IDX(i, j, enzo::min(k + 1, kn - 1))] -
+                                                   logd[IDX(i, j, enzo::max(k - 1, 0))]) /
+                                                      (dz[k] * 2.),
+                                                  2) /
+                                                  4.;
+#endif
+
+          //4th order differentiation
+#ifdef QP_4TH_ORDER
+          p[IDX(i, j, k)] = p[IDX(i, j, k)] + (-1. / 12. *
+                                                   (logd[IDX(i, j, enzo::max(k - 2, 0))] +
+                                                    logd[IDX(i, j, enzo::min(k + 2, kn - 1))]) +
+                                               4. / 3. *
+                                                   (logd[IDX(i, j, enzo::max(k - 1, 0))] +
+                                                    logd[IDX(i, j, enzo::min(k + 1, kn - 1))]) -
+                                               5. / 2. * logd[IDX(i, j, k)]) /
+                                                  (dz[k] * dz[k]) / 2.;
+          p[IDX(i, j, k)] =
+              p[IDX(i, j, k)] + pow((1. / 12. *
+                                         (logd[IDX(i, j, enzo::max(k - 2, 0))] -
+                                          logd[IDX(i, j, enzo::min(k + 2, kn - 1))]) -
+                                     2. / 3. *
+                                         (logd[IDX(i, j, enzo::max(k - 1, 0))] -
+                                          logd[IDX(i, j, enzo::min(k + 1, kn - 1))])) /
+                                        dz[k],
+                                    2) /
+                                    4.;
+#endif /* QP_4TH_ORDER */
+
+        }  // end rank > 2
+
+        p[IDX(i, j, k)] = p[IDX(i, j, k)] * lapcoef;
+
+        e[IDX(i, j, k)] = 1e3;
+
+      }  // end loop over i
+    }  // end loop over j
+  }  // end loop over k
 
   /* 1) Substep 1 -- pressure and gravity terms */
-      /* Update velocities */
+  /* Update velocities */
 
   for (k = ksm1; k <= kep2; k++) {
     for (j = jsm1; j <= jep2; j++) {
-      for (i = is-1; i <= ie+2; i++) {
-      		
-	deltav =  dt*(p[IDX(i,j,k)]-p[IDX(i-1,j,k)])/dx[i];
-	u[IDX(i,j,k)] = u[IDX(i,j,k)] + deltav;
+      for (i = is - 1; i <= ie + 2; i++) {
+        deltav = dt * (p[IDX(i, j, k)] - p[IDX(i - 1, j, k)]) / dx[i];
+        u[IDX(i, j, k)] = u[IDX(i, j, k)] + deltav;
 
-	if (rank > 1) {
-	  deltav =  dt*(p[IDX(i,j,k)]-p[IDX(i,j-1,k)])/dy[j];
-      	  v[IDX(i,j,k)] = v[IDX(i,j,k)] + deltav;
-	}// end rank >1
+        if (rank > 1) {
+          deltav = dt * (p[IDX(i, j, k)] - p[IDX(i, j - 1, k)]) / dy[j];
+          v[IDX(i, j, k)] = v[IDX(i, j, k)] + deltav;
+        }  // end rank >1
 
-	if (rank > 2) {
-	  deltav =  dt*(p[IDX(i,j,k)]-p[IDX(i,j,k-1)])/dz[k];
-      	  w[IDX(i,j,k)] = w[IDX(i,j,k)] + deltav;
-        }// end rank>2
+        if (rank > 2) {
+          deltav = dt * (p[IDX(i, j, k)] - p[IDX(i, j, k - 1)]) / dz[k];
+          w[IDX(i, j, k)] = w[IDX(i, j, k)] + deltav;
+        }  // end rank>2
 
-	/* Update velocities with acceleration */
+        /* Update velocities with acceleration */
 
-        if(gravity ==1 ){
+        if (gravity == 1) {
+          u[IDX(i, j, k)] = u[IDX(i, j, k)] + dt * gr_xacc[IDX(i, j, k)];
 
-    	  u[IDX(i,j,k)] = u[IDX(i,j,k)] + dt*gr_xacc[IDX(i,j,k)];
+          if (rank > 1)
+            v[IDX(i, j, k)] = v[IDX(i, j, k)] + dt * gr_yacc[IDX(i, j, k)];
 
-	  if (rank > 1)
-	    v[IDX(i,j,k)] = v[IDX(i,j,k)] + dt*gr_yacc[IDX(i,j,k)];
+          if (rank > 2)
+            w[IDX(i, j, k)] = w[IDX(i, j, k)] + dt * gr_zacc[IDX(i, j, k)];
+        }
+        e[IDX(i, j, k)] = 1e3;
 
-	  if (rank > 2)
-	    w[IDX(i,j,k)] = w[IDX(i,j,k)] + dt*gr_zacc[IDX(i,j,k)];
-	}
-	e[IDX(i,j,k)] = 1e3;
+      }  // end loop over i
+    }  // end: loop over j
+  }  // end: loop over k
 
-      }// end loop over i
-    } // end: loop over j
-  } // end: loop over k
-
-  delete [] logd;
+  delete[] logd;
 
   return SUCCESS;
 }

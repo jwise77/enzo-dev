@@ -31,9 +31,8 @@
 
 /********************* PROTOTYPES *********************/
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Real ph_gasdev();
 
@@ -49,55 +48,32 @@ double ph_Maxwellian(double c_tilda, double vel_unit, double mu, double gamma);
 
 static Eint PhotonTestParticleCount = 0;
 
-Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
-			     Real SphereRadius[MAX_SPHERES],
-			     Real SphereCoreRadius[MAX_SPHERES],
-			     Real SphereDensity[MAX_SPHERES],
-			     Real SphereTemperature[MAX_SPHERES],
-			     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-			     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-                             Real SphereFracKeplerianRot[MAX_SPHERES],
-                             Real SphereTurbulence[MAX_SPHERES],
-                             Real SphereCutOff[MAX_SPHERES],
-                             Real SphereAng1[MAX_SPHERES],
-                             Real SphereAng2[MAX_SPHERES],
-                             Eint   SphereNumShells[MAX_SPHERES],
-			     Eint   SphereType[MAX_SPHERES],
-			     Eint   SphereConstantPressure[MAX_SPHERES],
-			     Eint   SphereSmoothSurface[MAX_SPHERES],
-			     Real SphereSmoothRadius[MAX_SPHERES],
-			     Real SphereHII[MAX_SPHERES],
-			     Real SphereHeII[MAX_SPHERES],
-			     Real SphereHeIII[MAX_SPHERES],
-			     Real SphereH2I[MAX_SPHERES],
-			     Eint   SphereUseParticles,
-			     Real UniformVelocity[MAX_DIMENSION],
-			     Eint   SphereUseColour,
-			     Real InitialTemperature, Eint level, 
-			     Real PhotonTestInitialFractionHII, 
-			     Real PhotonTestInitialFractionHeII,
-			     Real PhotonTestInitialFractionHeIII, 
-			     Real PhotonTestInitialFractionHM,
-			     Real PhotonTestInitialFractionH2I, 
-			     Real PhotonTestInitialFractionH2II,
-			     Eint RefineByOpticalDepth,
-			     Eint TotalRefinement,
-			     char *DensityFilename,
-			     char *HIIFractionFilename,
-			     char *HeIIFractionFilename,
-			     char *HeIIIFractionFilename,
-			     char *TemperatureFilename)
-{
+Eint grid::PhotonTestInitializeGrid(
+    Eint NumberOfSpheres, Real SphereRadius[MAX_SPHERES], Real SphereCoreRadius[MAX_SPHERES],
+    Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
+    FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
+    Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION], Real SphereFracKeplerianRot[MAX_SPHERES],
+    Real SphereTurbulence[MAX_SPHERES], Real SphereCutOff[MAX_SPHERES],
+    Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES], Eint SphereNumShells[MAX_SPHERES],
+    Eint SphereType[MAX_SPHERES], Eint SphereConstantPressure[MAX_SPHERES],
+    Eint SphereSmoothSurface[MAX_SPHERES], Real SphereSmoothRadius[MAX_SPHERES],
+    Real SphereHII[MAX_SPHERES], Real SphereHeII[MAX_SPHERES], Real SphereHeIII[MAX_SPHERES],
+    Real SphereH2I[MAX_SPHERES], Eint SphereUseParticles, Real UniformVelocity[MAX_DIMENSION],
+    Eint SphereUseColour, Real InitialTemperature, Eint level, Real PhotonTestInitialFractionHII,
+    Real PhotonTestInitialFractionHeII, Real PhotonTestInitialFractionHeIII,
+    Real PhotonTestInitialFractionHM, Real PhotonTestInitialFractionH2I,
+    Real PhotonTestInitialFractionH2II, Eint RefineByOpticalDepth, Eint TotalRefinement,
+    char *DensityFilename, char *HIIFractionFilename, char *HeIIFractionFilename,
+    char *HeIIIFractionFilename, char *TemperatureFilename) {
   /* declarations */
 
   Eint dim, i, j, k, m, sphere, active_size, index, cindex;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
-    HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0,
-    kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0,
-    kdissH2INum = 0, kdissH2IINum = 0, kphHMNum = 0,
-    RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
-  Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, 
-    *HeIII_field = NULL, *Temperature_field = NULL;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, kphHINum = 0, gammaNum = 0,
+       kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kdissH2IINum = 0, kphHMNum = 0,
+       RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
+  Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL,
+       *Temperature_field = NULL;
 
   /* create fields */
   NumberOfBaryonFields = 0;
@@ -107,26 +83,26 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
   Eint ivel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1) 
+  if (GridRank > 1)
     FieldType[NumberOfBaryonFields++] = Velocity2;
   if (GridRank > 2)
     FieldType[NumberOfBaryonFields++] = Velocity3;
   if (MultiSpecies) {
-    FieldType[DeNum    = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum    = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum   = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum   = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum  = NumberOfBaryonFields++] = HeIIDensity;
+    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
+    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
+    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
+    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
+    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
     FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
     if (MultiSpecies > 1) {
-      FieldType[HMNum    = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum   = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum  = NumberOfBaryonFields++] = H2IIDensity;
+      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
+      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
+      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
     }
     if (MultiSpecies > 2) {
-      FieldType[DINum   = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum  = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum  = NumberOfBaryonFields++] = HDIDensity;
+      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
+      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
+      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
     }
   }
   Eint ColourNum = NumberOfBaryonFields;
@@ -140,18 +116,18 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
   //   Allocate fields for photo ionization and heating rates
   if (RadiativeTransfer)
     if (MultiSpecies) {
-      FieldType[kphHINum    = NumberOfBaryonFields++] = kphHI;
-      FieldType[gammaNum    = NumberOfBaryonFields++] = PhotoGamma;
+      FieldType[kphHINum = NumberOfBaryonFields++] = kphHI;
+      FieldType[gammaNum = NumberOfBaryonFields++] = PhotoGamma;
       if (RadiativeTransferHydrogenOnly == FALSE) {
-	FieldType[kphHeINum   = NumberOfBaryonFields++] = kphHeI;
-	FieldType[kphHeIINum  = NumberOfBaryonFields++] = kphHeII;
+        FieldType[kphHeINum = NumberOfBaryonFields++] = kphHeI;
+        FieldType[kphHeIINum = NumberOfBaryonFields++] = kphHeII;
       }
       if (MultiSpecies > 1) {
-	FieldType[kdissH2INum     = NumberOfBaryonFields++] = kdissH2I;
-	FieldType[kdissH2IINum    = NumberOfBaryonFields++] = kdissH2II;
-	FieldType[kphHMNum        = NumberOfBaryonFields++] = kphHM;
+        FieldType[kdissH2INum = NumberOfBaryonFields++] = kdissH2I;
+        FieldType[kdissH2IINum = NumberOfBaryonFields++] = kdissH2II;
+        FieldType[kphHMNum = NumberOfBaryonFields++] = kphHM;
       }
-    } 
+    }
 
   if (RadiationPressure && RadiativeTransfer) {
     FieldType[RPresNum1 = NumberOfBaryonFields++] = RadPressure0;
@@ -160,12 +136,12 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
   }
 
   NumberOfPhotonPackages = 0;
-  PhotonPackages-> NextPackage= NULL;
+  PhotonPackages->NextPackage = NULL;
 
   /* Return if this doesn't concern us. */
 
-  Eint ReadData = (ParallelRootGridIO == FALSE ||
-		  (ParallelRootGridIO == TRUE && TotalRefinement < 0));
+  Eint ReadData =
+      (ParallelRootGridIO == FALSE || (ParallelRootGridIO == TRUE && TotalRefinement < 0));
 
   if (ProcessorNumber != MyProcessorNumber || !ReadData) {
     NumberOfParticles = (SphereUseParticles > 0) ? 1 : 0;
@@ -176,17 +152,16 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 
   /* Set various units. */
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
-    VelocityUnits, CriticalDensity = 1, BoxLength = 1, mu = 0.6, mu_data;
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits,
+      CriticalDensity = 1, BoxLength = 1, mu = 0.6, mu_data;
 
   FLOAT a, dadt, ExpansionFactor = 1;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
-    ExpansionFactor = a/(1.0+InitialRedshift);
-    CriticalDensity = 2.78e11*pow(HubbleConstantNow, 2); // in Msolar/Mpc^3
-    BoxLength = ComovingBoxSize*ExpansionFactor/HubbleConstantNow;  // in Mpc
+    ExpansionFactor = a / (1.0 + InitialRedshift);
+    CriticalDensity = 2.78e11 * pow(HubbleConstantNow, 2);              // in Msolar/Mpc^3
+    BoxLength = ComovingBoxSize * ExpansionFactor / HubbleConstantNow;  // in Mpc
   } else {
     BoxLength = LengthUnits / Mpc_cm;
   }
@@ -199,33 +174,34 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 
 #define NFW_POINTS 500
   Real NFWMass[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1,
-        NFWDensity[NFW_POINTS], NFWSigma[NFW_POINTS], m200;
+      NFWDensity[NFW_POINTS], NFWSigma[NFW_POINTS], m200;
   FLOAT NFWRadius[NFW_POINTS];
   double dpdr = 0, dpdr_old;
   sphere = 0;
-  m200   = 0;
+  m200 = 0;
   NFWPressure[0] = 1.0 * kboltz * InitialTemperature / (mu * mh);
   FILE *fptr = fopen("NFWProfile.out", "w");
   for (i = 0; i < NFW_POINTS; i++) {
-    NFWRadius[i] = SphereRadius[sphere]*pow(10, -3*(Real(i)/NFW_POINTS));
-    x1 = NFWRadius[i]/SphereCoreRadius[sphere];
-    NFWDensity[i] = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));
-    NFWMass[i] = 4.0*pi*SphereDensity[sphere]*
-                      (CriticalDensity/pow(ExpansionFactor, 3)) *
-		pow(SphereCoreRadius[sphere]*BoxLength, 3) *
-		(log(1.0+x1) - x1/(x1+1.0));  // in Msolar
+    NFWRadius[i] = SphereRadius[sphere] * pow(10, -3 * (Real(i) / NFW_POINTS));
+    x1 = NFWRadius[i] / SphereCoreRadius[sphere];
+    NFWDensity[i] = SphereDensity[sphere] / (x1 * (1.0 + x1) * (1.0 + x1));
+    NFWMass[i] = 4.0 * pi * SphereDensity[sphere] * (CriticalDensity / pow(ExpansionFactor, 3)) *
+                 pow(SphereCoreRadius[sphere] * BoxLength, 3) *
+                 (log(1.0 + x1) - x1 / (x1 + 1.0));  // in Msolar
     dpdr_old = dpdr;
-    dpdr = GravConst * NFWMass[i] * SolarMass * 
-           NFWDensity[i] / 
-           pow(NFWRadius[i]*BoxLength*Mpc_cm, 2);
+    dpdr = GravConst * NFWMass[i] * SolarMass * NFWDensity[i] /
+           pow(NFWRadius[i] * BoxLength * Mpc_cm, 2);
     if (i > 0)
-      NFWPressure[i] = NFWPressure[i-1] -
-	0.5*(dpdr+dpdr_old)*(NFWRadius[i]-NFWRadius[i-1])*BoxLength*Mpc_cm;
-    NFWTemp[i] = NFWPressure[i]*mu*mh/(kboltz*NFWDensity[i]); // in K
-    NFWSigma[i] = sqrt(kboltz * NFWTemp[i] / (mu * mh));  // in cm/s
-    Real mean_overdensity = 3.0*SphereDensity[sphere] / (x1*x1*x1) *
-        (log(1.0+x1) - x1/(x1+1.0));
-    enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]), NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i], mean_overdensity);
+      NFWPressure[i] = NFWPressure[i - 1] - 0.5 * (dpdr + dpdr_old) *
+                                                (NFWRadius[i] - NFWRadius[i - 1]) * BoxLength *
+                                                Mpc_cm;
+    NFWTemp[i] = NFWPressure[i] * mu * mh / (kboltz * NFWDensity[i]);  // in K
+    NFWSigma[i] = sqrt(kboltz * NFWTemp[i] / (mu * mh));               // in cm/s
+    Real mean_overdensity =
+        3.0 * SphereDensity[sphere] / (x1 * x1 * x1) * (log(1.0 + x1) - x1 / (x1 + 1.0));
+    enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]),
+                NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i],
+                mean_overdensity);
     if (mean_overdensity > 200 && m200 == 0)
       m200 = NFWMass[i];
   }
@@ -236,662 +212,635 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
      time to initialize them. */
 
   Eint SetupLoopCount, npart = 0;
-  for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(SphereUseParticles, 1);
+  for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(SphereUseParticles, 1);
        SetupLoopCount++) {
+    /* Set densities */
 
-  /* Set densities */
+    Real BaryonMeanDensity = SphereUseParticles ? 0.174 : 1.0;
+    if (SphereUseParticles == 2)
+      BaryonMeanDensity = 0.826;
+    Real ParticleMeanDensity = 1.0 - BaryonMeanDensity, ParticleCount = 0;
 
-  Real BaryonMeanDensity = SphereUseParticles ? 0.174 : 1.0;
-  if (SphereUseParticles == 2) BaryonMeanDensity = 0.826;
-  Real ParticleMeanDensity = 1.0 - BaryonMeanDensity, ParticleCount = 0;
+    /* Set particles. */
 
-  /* Set particles. */
+    if (SphereUseParticles > 0 && SetupLoopCount > 0) {
+      /* If particles already exist (coarse particles), then delete. */
+      if (NumberOfParticles > 0)
+        this->DeleteParticles();
+      /* Use count from previous loop to set particle number. */
+      NumberOfParticles = npart;
+      npart = 0;
+      /* Allocate space. */
+      this->AllocateNewParticles(NumberOfParticles);
+      /* Particle values will be set below. */
+    }  // end: particle initialization
 
-  if (SphereUseParticles > 0 && SetupLoopCount > 0) {
-    /* If particles already exist (coarse particles), then delete. */
-    if (NumberOfParticles > 0)
-      this->DeleteParticles();
-    /* Use count from previous loop to set particle number. */
-    NumberOfParticles = npart;
-    npart = 0;
-    /* Allocate space. */
-    this->AllocateNewParticles(NumberOfParticles);
-    /* Particle values will be set below. */
-  } // end: particle initialization
-
-  /* Set up the baryon field. */
-  /* compute size of fields */
-  active_size = 1;
-  Eint ActiveDims[MAX_DIMENSION];
-  for (dim = 0; dim < GridRank; dim++) {
-    ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-    active_size *= ActiveDims[dim];
-  }
-
-  /* allocate fields */
-  if (SetupLoopCount == 0)
-    {
-        this->AllocateGrids();
+    /* Set up the baryon field. */
+    /* compute size of fields */
+    active_size = 1;
+    Eint ActiveDims[MAX_DIMENSION];
+    for (dim = 0; dim < GridRank; dim++) {
+      ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+      active_size *= ActiveDims[dim];
     }
 
-  /* Initialize radiation fields */
+    /* allocate fields */
+    if (SetupLoopCount == 0) {
+      this->AllocateGrids();
+    }
 
-  if (this->InitializeRadiativeTransferFields() == FAIL) {
-    ENZO_FAIL("\nError in InitializeRadiativeTransferFields.\n");
-  }
+    /* Initialize radiation fields */
 
-  /* Read density field, if given */
+    if (this->InitializeRadiativeTransferFields() == FAIL) {
+      ENZO_FAIL("\nError in InitializeRadiativeTransferFields.\n");
+    }
 
-  if (DensityFilename != NULL) {
-    char *data_filename, *dataset_name;
-    hsize_t OutDims[MAX_DIMENSION];
-    herr_t h5error;
-    hid_t file_id;
+    /* Read density field, if given */
 
-    // Parse DensityFilename into filename and dataset name
-    const char *delim = "/";
-    data_filename = strtok(DensityFilename, delim);
-    dataset_name = strtok(NULL, delim);
+    if (DensityFilename != NULL) {
+      char *data_filename, *dataset_name;
+      hsize_t OutDims[MAX_DIMENSION];
+      herr_t h5error;
+      hid_t file_id;
 
-    file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-    if (file_id == -1) ENZO_FAIL("Error opening density field.");
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-    density_field = new Real[active_size];
-    this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-		       enzo::hdf5_mem_type<Real>(), density_field, FALSE, NULL, NULL);
-    h5error = H5Fclose(file_id);
-    if (h5error == -1) ENZO_FAIL("Error closing density field.");
-
-    /* HII, HeI, HeII, HeIII density fields */
-
-    if (HIIFractionFilename != NULL) {
-      data_filename = strtok(HIIFractionFilename, delim);
+      // Parse DensityFilename into filename and dataset name
+      const char *delim = "/";
+      data_filename = strtok(DensityFilename, delim);
       dataset_name = strtok(NULL, delim);
+
       file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (file_id == -1) ENZO_FAIL("Error opening HII field.");
+      if (file_id == -1)
+        ENZO_FAIL("Error opening density field.");
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      HII_field = new Real[active_size];
-      this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-			 enzo::hdf5_mem_type<Real>(), HII_field, FALSE, NULL, NULL);
+        OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+      density_field = new Real[active_size];
+      this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
+                         density_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
-      if (h5error == -1) ENZO_FAIL("Error closing HII field.");
-    }
+      if (h5error == -1)
+        ENZO_FAIL("Error closing density field.");
 
-    if (HeIIFractionFilename != NULL) {
-      data_filename = strtok(HeIIFractionFilename, delim);
-      dataset_name = strtok(NULL, delim);
-      file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (file_id == -1) ENZO_FAIL("Error opening HeII field.");
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      HeII_field = new Real[active_size];
-      this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-			 enzo::hdf5_mem_type<Real>(), HeII_field, FALSE, NULL, NULL);
-      h5error = H5Fclose(file_id);
-      if (h5error == -1) ENZO_FAIL("Error closing HeII field.");
-    }
+      /* HII, HeI, HeII, HeIII density fields */
 
-    if (HeIIIFractionFilename != NULL) {
-      data_filename = strtok(HeIIIFractionFilename, delim);
-      dataset_name = strtok(NULL, delim);
-      file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (file_id == -1) ENZO_FAIL("Error opening HeIII field.");
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      HeIII_field = new Real[active_size];
-      this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-			 enzo::hdf5_mem_type<Real>(), HeIII_field, FALSE, NULL, NULL);
-      h5error = H5Fclose(file_id);
-      if (h5error == -1) ENZO_FAIL("Error closing HeIII field.");
-    }
-
-    if (TemperatureFilename != NULL) {
-      data_filename = strtok(TemperatureFilename, delim);
-      dataset_name = strtok(NULL, delim);
-      file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (file_id == -1) ENZO_FAIL("Error opening temperature field.");
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      Temperature_field = new Real[active_size];
-      this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-			 enzo::hdf5_mem_type<Real>(), Temperature_field, FALSE, NULL, NULL);
-      h5error = H5Fclose(file_id);
-      if (h5error == -1) ENZO_FAIL("Error closing temperature field.");
-    }
-
-
-  } // ENDIF DensityFilename
-
-  /* Loop over the mesh. */
-  Real density = 1.0, dens1 = 0.0, Velocity[MAX_DIMENSION],
-    temperature = InitialTemperature, temp1 = InitialTemperature,
-    sigma = 0.0, sigma1 = 0.0, colour = 1.0e-10, outer_radius = 0.0;
-  Real HII_Fraction = PhotonTestInitialFractionHII,
-    HeII_Fraction = PhotonTestInitialFractionHeII,
-    HeIII_Fraction = PhotonTestInitialFractionHeIII,
-    H2I_Fraction = PhotonTestInitialFractionH2I;
-  FLOAT r, x, y = 0, z = 0;
-  Eint n = 0;
-
-  Real SphereRotationalPeriod[MAX_SPHERES];
-  Real HydrostaticTemperature[MAX_SPHERES];
-  Real VelocityKep = 0;
-  Real VelocitySound[MAX_SPHERES];
-  double SphereMass = 0.0, SphereCoreMass = 0.0, SphereCoreDens = 0.0;
-
-  /* Pre-compute cloud properties before looping over mesh */
-
-  for (sphere = 0; sphere < NumberOfSpheres; sphere++) {
-    HydrostaticTemperature[sphere] = (2*pi * GravConst * mh) / 
-      (3.0*kboltz) * (SphereDensity[sphere] * DensityUnits) * 
-      pow(SphereRadius[sphere] * LengthUnits, 2.0);
-    if (SphereFracKeplerianRot[sphere] > 0.0) {
-//      if (SphereType[sphere] == 7)
-//	HydrostaticTemperature[sphere] *= 1.0 - SphereFracKeplerianRot[sphere];
-      if (SphereType[sphere] == 5) {
-	SphereCoreDens = (SphereDensity[sphere]*DensityUnits) * 
-	  pow(SphereCoreRadius[sphere] / SphereRadius[sphere], -2);
-	SphereCoreMass = (4*pi/3) * 
-	  pow((SphereCoreRadius[sphere]*LengthUnits),3) * (SphereCoreDens);
-	SphereMass = (4*pi*SphereDensity[sphere]*DensityUnits * 
-		      pow(SphereRadius[sphere]*LengthUnits, 2) *
-		      ((SphereRadius[sphere] - SphereCoreRadius[sphere]) * 
-		       LengthUnits)) + SphereCoreMass;
-	enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass/SolarMass);
+      if (HIIFractionFilename != NULL) {
+        data_filename = strtok(HIIFractionFilename, delim);
+        dataset_name = strtok(NULL, delim);
+        file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
+        if (file_id == -1)
+          ENZO_FAIL("Error opening HII field.");
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+        HII_field = new Real[active_size];
+        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
+                           HII_field, FALSE, NULL, NULL);
+        h5error = H5Fclose(file_id);
+        if (h5error == -1)
+          ENZO_FAIL("Error closing HII field.");
       }
-      else if (SphereType[sphere] == 1 || SphereType[sphere] == 7) {
-	SphereMass = double(4*pi/3) *
-	  pow((SphereRadius[sphere]*LengthUnits), 3) *
-	  double(SphereDensity[sphere]*DensityUnits);
-	enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass/SolarMass);
-      } 
-      else if (SphereType[sphere] == 6) {
-	VelocitySound[sphere] = sqrt((SphereTemperature[sphere] * Gamma)/mu);
-	SphereMass = pow(VelocitySound[sphere],3) / 
-	  (sqrt(4*pi*pow((GravConst)/(4*pi),3) * 
-		(SphereDensity[sphere]))) * 
-	  ph_q(SphereCutOff[sphere]);
-	SphereMass = SphereMass*DensityUnits*pow(LengthUnits,3);
-	enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass/SolarMass);
+
+      if (HeIIFractionFilename != NULL) {
+        data_filename = strtok(HeIIFractionFilename, delim);
+        dataset_name = strtok(NULL, delim);
+        file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
+        if (file_id == -1)
+          ENZO_FAIL("Error opening HeII field.");
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+        HeII_field = new Real[active_size];
+        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
+                           HeII_field, FALSE, NULL, NULL);
+        h5error = H5Fclose(file_id);
+        if (h5error == -1)
+          ENZO_FAIL("Error closing HeII field.");
       }
-      
-      VelocityKep = sqrt(GravConst*SphereMass/(SphereRadius[sphere]*(LengthUnits)));
-      SphereRotationalPeriod[sphere] = 2*pi*SphereRadius[sphere]*(LengthUnits)/
-	(SphereFracKeplerianRot[sphere]*VelocityKep);
-      SphereRotationalPeriod[sphere] = SphereRotationalPeriod[sphere]/(TimeUnits);
 
-      enzo::print("\nKeplerian Rotation Period (s): {:f}\n", SphereRotationalPeriod[sphere] 
-	     * SphereFracKeplerianRot[sphere]*TimeUnits);
-      enzo::print("\nSphere Rotation Period (s): {:f}\n", SphereRotationalPeriod[sphere]
-	     * TimeUnits);
-    } else
-      SphereRotationalPeriod[sphere] = 0.0;
+      if (HeIIIFractionFilename != NULL) {
+        data_filename = strtok(HeIIIFractionFilename, delim);
+        dataset_name = strtok(NULL, delim);
+        file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
+        if (file_id == -1)
+          ENZO_FAIL("Error opening HeIII field.");
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+        HeIII_field = new Real[active_size];
+        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
+                           HeIII_field, FALSE, NULL, NULL);
+        h5error = H5Fclose(file_id);
+        if (h5error == -1)
+          ENZO_FAIL("Error closing HeIII field.");
+      }
 
+      if (TemperatureFilename != NULL) {
+        data_filename = strtok(TemperatureFilename, delim);
+        dataset_name = strtok(NULL, delim);
+        file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
+        if (file_id == -1)
+          ENZO_FAIL("Error opening temperature field.");
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+        Temperature_field = new Real[active_size];
+        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
+                           Temperature_field, FALSE, NULL, NULL);
+        h5error = H5Fclose(file_id);
+        if (h5error == -1)
+          ENZO_FAIL("Error closing temperature field.");
+      }
 
+    }  // ENDIF DensityFilename
 
-    // Calculate speed of sound for this sphere
-    VelocitySound[sphere] = sqrt((SphereTemperature[sphere] * Gamma)/mu);
-    enzo::print("\nVelocitySound (cm s^-1): {:f}\n", VelocitySound[sphere] * 
-	   (LengthUnits/TimeUnits));
+    /* Loop over the mesh. */
+    Real density = 1.0, dens1 = 0.0, Velocity[MAX_DIMENSION], temperature = InitialTemperature,
+         temp1 = InitialTemperature, sigma = 0.0, sigma1 = 0.0, colour = 1.0e-10,
+         outer_radius = 0.0;
+    Real HII_Fraction = PhotonTestInitialFractionHII, HeII_Fraction = PhotonTestInitialFractionHeII,
+         HeIII_Fraction = PhotonTestInitialFractionHeIII,
+         H2I_Fraction = PhotonTestInitialFractionH2I;
+    FLOAT r, x, y = 0, z = 0;
+    Eint n = 0;
 
-  } // ENDFOR sphere
+    Real SphereRotationalPeriod[MAX_SPHERES];
+    Real HydrostaticTemperature[MAX_SPHERES];
+    Real VelocityKep = 0;
+    Real VelocitySound[MAX_SPHERES];
+    double SphereMass = 0.0, SphereCoreMass = 0.0, SphereCoreDens = 0.0;
 
-  /* Loop over mesh */
+    /* Pre-compute cloud properties before looping over mesh */
 
-  for (k = 0; k < GridDimension[2]; k++)
-    for (j = 0; j < GridDimension[1]; j++)
-      for (i = 0; i < GridDimension[0]; i++, n++) {
+    for (sphere = 0; sphere < NumberOfSpheres; sphere++) {
+      HydrostaticTemperature[sphere] = (2 * pi * GravConst * mh) / (3.0 * kboltz) *
+                                       (SphereDensity[sphere] * DensityUnits) *
+                                       pow(SphereRadius[sphere] * LengthUnits, 2.0);
+      if (SphereFracKeplerianRot[sphere] > 0.0) {
+        //      if (SphereType[sphere] == 7)
+        //	HydrostaticTemperature[sphere] *= 1.0 - SphereFracKeplerianRot[sphere];
+        if (SphereType[sphere] == 5) {
+          SphereCoreDens = (SphereDensity[sphere] * DensityUnits) *
+                           pow(SphereCoreRadius[sphere] / SphereRadius[sphere], -2);
+          SphereCoreMass =
+              (4 * pi / 3) * pow((SphereCoreRadius[sphere] * LengthUnits), 3) * (SphereCoreDens);
+          SphereMass = (4 * pi * SphereDensity[sphere] * DensityUnits *
+                        pow(SphereRadius[sphere] * LengthUnits, 2) *
+                        ((SphereRadius[sphere] - SphereCoreRadius[sphere]) * LengthUnits)) +
+                       SphereCoreMass;
+          enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass / SolarMass);
+        } else if (SphereType[sphere] == 1 || SphereType[sphere] == 7) {
+          SphereMass = double(4 * pi / 3) * pow((SphereRadius[sphere] * LengthUnits), 3) *
+                       double(SphereDensity[sphere] * DensityUnits);
+          enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass / SolarMass);
+        } else if (SphereType[sphere] == 6) {
+          VelocitySound[sphere] = sqrt((SphereTemperature[sphere] * Gamma) / mu);
+          SphereMass = pow(VelocitySound[sphere], 3) /
+                       (sqrt(4 * pi * pow((GravConst) / (4 * pi), 3) * (SphereDensity[sphere]))) *
+                       ph_q(SphereCutOff[sphere]);
+          SphereMass = SphereMass * DensityUnits * pow(LengthUnits, 3);
+          enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass / SolarMass);
+        }
 
-	/* Compute position */
+        VelocityKep = sqrt(GravConst * SphereMass / (SphereRadius[sphere] * (LengthUnits)));
+        SphereRotationalPeriod[sphere] = 2 * pi * SphereRadius[sphere] * (LengthUnits) /
+                                         (SphereFracKeplerianRot[sphere] * VelocityKep);
+        SphereRotationalPeriod[sphere] = SphereRotationalPeriod[sphere] / (TimeUnits);
 
-	x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	if (GridRank > 1)
-	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	if (GridRank > 2)
-	  z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
+        enzo::print("\nKeplerian Rotation Period (s): {:f}\n",
+                    SphereRotationalPeriod[sphere] * SphereFracKeplerianRot[sphere] * TimeUnits);
+        enzo::print("\nSphere Rotation Period (s): {:f}\n",
+                    SphereRotationalPeriod[sphere] * TimeUnits);
+      } else
+        SphereRotationalPeriod[sphere] = 0.0;
 
-	/* Loop over spheres. */
+      // Calculate speed of sound for this sphere
+      VelocitySound[sphere] = sqrt((SphereTemperature[sphere] * Gamma) / mu);
+      enzo::print("\nVelocitySound (cm s^-1): {:f}\n",
+                  VelocitySound[sphere] * (LengthUnits / TimeUnits));
 
-	density = 1.0;
-	dens1 = 0.0;
-	temperature = temp1 = InitialTemperature;
-	HII_Fraction = PhotonTestInitialFractionHII;
-	HeII_Fraction = PhotonTestInitialFractionHeII;
-	HeIII_Fraction = PhotonTestInitialFractionHeIII;
+    }  // ENDFOR sphere
 
-	if (i >= GridStartIndex[0] && i <= GridEndIndex[0] &&
-	    j >= GridStartIndex[1] && j <= GridEndIndex[1] &&
-	    k >= GridStartIndex[2] && k <= GridEndIndex[2]) {
-	  cindex = (i-GridStartIndex[0]) + ActiveDims[0] *
-	    ((j-GridStartIndex[1]) + (k-GridStartIndex[2])*ActiveDims[1]);
-	  if (density_field != NULL)
-	    density = enzo::max(density_field[cindex], 1e-6);
-	  if (HII_field != NULL)
-	    HII_Fraction = HII_field[cindex];
-	  if (HeII_field != NULL)
-	    HeII_Fraction = HeII_field[cindex];
-	  if (HeIII_field != NULL)
-	    HeIII_Fraction = HeIII_field[cindex];
-	  if (Temperature_field != NULL)
-	    temperature = temp1 = Temperature_field[cindex];
-	}
+    /* Loop over mesh */
 
-	H2I_Fraction = PhotonTestInitialFractionH2I;
-	sigma = sigma1 = 0;
-	colour = 1.0e-10;
-	for (dim = 0; dim < MAX_DIMENSION; dim++)
-	  Velocity[dim] = 0;
+    for (k = 0; k < GridDimension[2]; k++)
+      for (j = 0; j < GridDimension[1]; j++)
+        for (i = 0; i < GridDimension[0]; i++, n++) {
+          /* Compute position */
 
-	for (sphere = 0; sphere < NumberOfSpheres; sphere++) {
+          x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+          if (GridRank > 1)
+            y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+          if (GridRank > 2)
+            z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
 
-	  /* Find distance from center. */
+          /* Loop over spheres. */
 
-	  r = sqrt(pow(fabs(x-SpherePosition[sphere][0]), 2) +
-		   pow(fabs(y-SpherePosition[sphere][1]), 2) +
-		   pow(fabs(z-SpherePosition[sphere][2]), 2) );
-	  r = enzo::max(r, 0.1*CellWidth[0][0]);
+          density = 1.0;
+          dens1 = 0.0;
+          temperature = temp1 = InitialTemperature;
+          HII_Fraction = PhotonTestInitialFractionHII;
+          HeII_Fraction = PhotonTestInitialFractionHeII;
+          HeIII_Fraction = PhotonTestInitialFractionHeIII;
 
-	  outer_radius = (SphereSmoothSurface[sphere] == TRUE) ? 
-	    SphereSmoothRadius[sphere]*SphereRadius[sphere] : SphereRadius[sphere];
-	  if (r < outer_radius) {
+          if (i >= GridStartIndex[0] && i <= GridEndIndex[0] && j >= GridStartIndex[1] &&
+              j <= GridEndIndex[1] && k >= GridStartIndex[2] && k <= GridEndIndex[2]) {
+            cindex =
+                (i - GridStartIndex[0]) +
+                ActiveDims[0] * ((j - GridStartIndex[1]) + (k - GridStartIndex[2]) * ActiveDims[1]);
+            if (density_field != NULL)
+              density = enzo::max(density_field[cindex], 1e-6);
+            if (HII_field != NULL)
+              HII_Fraction = HII_field[cindex];
+            if (HeII_field != NULL)
+              HeII_Fraction = HeII_field[cindex];
+            if (HeIII_field != NULL)
+              HeIII_Fraction = HeIII_field[cindex];
+            if (Temperature_field != NULL)
+              temperature = temp1 = Temperature_field[cindex];
+          }
 
-	    /* Compute Cartesian coordinates for rotational properties */
+          H2I_Fraction = PhotonTestInitialFractionH2I;
+          sigma = sigma1 = 0;
+          colour = 1.0e-10;
+          for (dim = 0; dim < MAX_DIMENSION; dim++)
+            Velocity[dim] = 0;
 
-            FLOAT xpos, ypos, zpos;
+          for (sphere = 0; sphere < NumberOfSpheres; sphere++) {
+            /* Find distance from center. */
 
-	    xpos = x-SpherePosition[sphere][0] - (dim == 1 ? 0.5*CellWidth[0][0] : 0.0);
-	    ypos = y-SpherePosition[sphere][1] - (dim == 2 ? 0.5*CellWidth[1][0] : 0.0);
-	    zpos = z-SpherePosition[sphere][2] - (dim == 3 ? 0.5*CellWidth[2][0] : 0.0);
+            r = sqrt(pow(fabs(x - SpherePosition[sphere][0]), 2) +
+                     pow(fabs(y - SpherePosition[sphere][1]), 2) +
+                     pow(fabs(z - SpherePosition[sphere][2]), 2));
+            r = enzo::max(r, 0.1 * CellWidth[0][0]);
 
-	    // Find out which shell the cell is in
-	    a = ph_Ang(SphereAng1[sphere],SphereAng2[sphere],SphereRadius[sphere],r);
+            outer_radius = (SphereSmoothSurface[sphere] == TRUE)
+                               ? SphereSmoothRadius[sphere] * SphereRadius[sphere]
+                               : SphereRadius[sphere];
+            if (r < outer_radius) {
+              /* Compute Cartesian coordinates for rotational properties */
 
-	    /* Start with solid body rotation and then add in a
+              FLOAT xpos, ypos, zpos;
+
+              xpos = x - SpherePosition[sphere][0] - (dim == 1 ? 0.5 * CellWidth[0][0] : 0.0);
+              ypos = y - SpherePosition[sphere][1] - (dim == 2 ? 0.5 * CellWidth[1][0] : 0.0);
+              zpos = z - SpherePosition[sphere][2] - (dim == 3 ? 0.5 * CellWidth[2][0] : 0.0);
+
+              // Find out which shell the cell is in
+              a = ph_Ang(SphereAng1[sphere], SphereAng2[sphere], SphereRadius[sphere], r);
+
+              /* Start with solid body rotation and then add in a
 	       velocity of a fraction of sound speed in a random
 	       direction to create turbulence */
-	    
-	    if (SphereRotationalPeriod[sphere] > 0) {
-	      Velocity[0] = -2*pi*(ypos*cos(a) + zpos*sin(a)) / 
-		SphereRotationalPeriod[sphere];
-	      Velocity[1] = 2*pi*(xpos*cos(a)) / SphereRotationalPeriod[sphere];
-	      Velocity[2] = 2*pi*(xpos*sin(a)) / SphereRotationalPeriod[sphere];
-	    }
-	    Velocity[0] += SphereTurbulence[sphere] * 
-	      ph_Maxwellian(VelocitySound[sphere], LengthUnits/TimeUnits, mu, Gamma);
-	    Velocity[1] += SphereTurbulence[sphere] * 
-	      ph_Maxwellian(VelocitySound[sphere], LengthUnits/TimeUnits, mu, Gamma);
-             if (dim == 0 || dim == 3)
-	       Velocity[2] += SphereTurbulence[sphere] * 
-		 ph_Maxwellian(VelocitySound[sphere], LengthUnits/TimeUnits, mu, Gamma);
-	     m = 0;
 
-	    /* 1) Uniform */
+              if (SphereRotationalPeriod[sphere] > 0) {
+                Velocity[0] =
+                    -2 * pi * (ypos * cos(a) + zpos * sin(a)) / SphereRotationalPeriod[sphere];
+                Velocity[1] = 2 * pi * (xpos * cos(a)) / SphereRotationalPeriod[sphere];
+                Velocity[2] = 2 * pi * (xpos * sin(a)) / SphereRotationalPeriod[sphere];
+              }
+              Velocity[0] +=
+                  SphereTurbulence[sphere] *
+                  ph_Maxwellian(VelocitySound[sphere], LengthUnits / TimeUnits, mu, Gamma);
+              Velocity[1] +=
+                  SphereTurbulence[sphere] *
+                  ph_Maxwellian(VelocitySound[sphere], LengthUnits / TimeUnits, mu, Gamma);
+              if (dim == 0 || dim == 3)
+                Velocity[2] +=
+                    SphereTurbulence[sphere] *
+                    ph_Maxwellian(VelocitySound[sphere], LengthUnits / TimeUnits, mu, Gamma);
+              m = 0;
 
-	    if (SphereType[sphere] == 1)
-	      dens1 = SphereDensity[sphere];
+              /* 1) Uniform */
 
-	    /* 2) r^-2 power law */
+              if (SphereType[sphere] == 1)
+                dens1 = SphereDensity[sphere];
 
-	    if (SphereType[sphere] == 2)
-	      dens1 = SphereDensity[sphere]*pow(r/SphereRadius[sphere], -2);
+              /* 2) r^-2 power law */
 
-	    /* 3) NFW profile (use look-up table for temperature and
+              if (SphereType[sphere] == 2)
+                dens1 = SphereDensity[sphere] * pow(r / SphereRadius[sphere], -2);
+
+              /* 3) NFW profile (use look-up table for temperature and
 	          velocity dispersion)*/
 
-	    if (SphereType[sphere] == 3) {
-	      x1 = r/SphereCoreRadius[sphere];
-	      dens1 = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));
-	      for (m = 1; m < NFW_POINTS; m++)
-		if (r > NFWRadius[m]) {
-		  temp1 = NFWTemp[m] + (NFWTemp[m-1] - NFWTemp[m])*
-		    (r - NFWRadius[m])/(NFWRadius[m-1] - NFWRadius[m]);
-		  sigma1 = NFWSigma[m] + (NFWSigma[m-1] - NFWSigma[m])*
-		    (r - NFWRadius[m])/(NFWRadius[m-1] - NFWRadius[m]);
-		  break;
-		}
-	    }
+              if (SphereType[sphere] == 3) {
+                x1 = r / SphereCoreRadius[sphere];
+                dens1 = SphereDensity[sphere] / (x1 * (1.0 + x1) * (1.0 + x1));
+                for (m = 1; m < NFW_POINTS; m++)
+                  if (r > NFWRadius[m]) {
+                    temp1 = NFWTemp[m] + (NFWTemp[m - 1] - NFWTemp[m]) * (r - NFWRadius[m]) /
+                                             (NFWRadius[m - 1] - NFWRadius[m]);
+                    sigma1 = NFWSigma[m] + (NFWSigma[m - 1] - NFWSigma[m]) * (r - NFWRadius[m]) /
+                                               (NFWRadius[m - 1] - NFWRadius[m]);
+                    break;
+                  }
+              }
 
-	    /* 4) Gaussian */
-	    if (SphereType[sphere] == 4) {
-	      dens1 = SphereDensity[sphere]*
-                      enzo::exp(-0.5*pow(r/SphereCoreRadius[sphere], 2));
-	    }
+              /* 4) Gaussian */
+              if (SphereType[sphere] == 4) {
+                dens1 =
+                    SphereDensity[sphere] * enzo::exp(-0.5 * pow(r / SphereCoreRadius[sphere], 2));
+              }
 
-	    /* 5) r^-2 power law with core radius */
+              /* 5) r^-2 power law with core radius */
 
-	    if (SphereType[sphere] == 5) {
-	      if (r < SphereCoreRadius[sphere]) {
-		dens1 = SphereDensity[sphere]*pow(SphereCoreRadius[sphere]/
-						  SphereRadius[sphere], -2);
-                //dens1 = dens1*(1.1 + 0.1*cos(2*theta));
-	      } else {
-		dens1 = SphereDensity[sphere]*pow(r/SphereRadius[sphere], -2);
-                //dens1 = dens1*(1.1 + 0.1*cos(2*theta));
-	      }
-	    }
+              if (SphereType[sphere] == 5) {
+                if (r < SphereCoreRadius[sphere]) {
+                  dens1 = SphereDensity[sphere] *
+                          pow(SphereCoreRadius[sphere] / SphereRadius[sphere], -2);
+                  //dens1 = dens1*(1.1 + 0.1*cos(2*theta));
+                } else {
+                  dens1 = SphereDensity[sphere] * pow(r / SphereRadius[sphere], -2);
+                  //dens1 = dens1*(1.1 + 0.1*cos(2*theta));
+                }
+              }
 
-	    /* 6) Free expansion blastwave (see FreeExpansionInitialize) */
+              /* 6) Free expansion blastwave (see FreeExpansionInitialize) */
 
-	    if (SphereType[sphere] == 6) {
+              if (SphereType[sphere] == 6) {
+                const Real DensitySlope = 9.0;
+                double M_ej, E_ej, v_max, BlastTime, v_core, normalization, speed;
 
-	      const Real DensitySlope = 9.0;
-	      double M_ej, E_ej, v_max, BlastTime, v_core, normalization, speed;
+                M_ej = SphereDensity[sphere] * (4.0 * pi / 3.0) *
+                       enzo::pow(SphereRadius[sphere] * LengthUnits, 3.0) * DensityUnits;
+                E_ej = M_ej * kboltz * SphereTemperature[sphere] / (mh * mu);
 
-	      M_ej = SphereDensity[sphere] * (4.0*pi/3.0) * 
-		enzo::pow(SphereRadius[sphere]*LengthUnits, 3.0) * DensityUnits;
-	      E_ej = M_ej * kboltz * SphereTemperature[sphere] / (mh*mu);
+                // Temperature parameter is a proxy for total energy
+                // (convert to velocity)
+                v_max = 0.333333 * sqrt(2.0 * SphereTemperature[sphere] / TemperatureUnits /
+                                        ((Gamma - 1.0) * mu));
+                BlastTime = SphereRadius[sphere] / v_max;
+                v_core =
+                    sqrt((10.0 * E_ej * (DensitySlope - 5)) / (3.0 * M_ej * (DensitySlope - 3)));
+                normalization = (10.0 * (DensitySlope - 5) * E_ej) / (4.0 * pi * DensitySlope) /
+                                enzo::pow(v_core, 5.0);
+                enzo::print("v_max = {:g}\n", v_max * VelocityUnits * 1e-5);
 
-	      // Temperature parameter is a proxy for total energy
-	      // (convert to velocity)
-	      v_max = 0.333333 * sqrt(2.0 * SphereTemperature[sphere] / 
-				      TemperatureUnits / ((Gamma-1.0)*mu));
-	      BlastTime = SphereRadius[sphere] / v_max;
-	      v_core = sqrt( (10.0 * E_ej * (DensitySlope-5)) /
-			     (3.0 * M_ej * (DensitySlope-3)) );
-	      normalization = (10.0 * (DensitySlope-5) * E_ej) / 
-		(4.0 * pi * DensitySlope) / enzo::pow(v_core, 5.0);
-	      enzo::print("v_max = {:g}\n", v_max * VelocityUnits * 1e-5);
-	      
-	      v_core /= VelocityUnits;
-	      speed = r / BlastTime;
-	      if (speed <= v_core)
-		dens1 = normalization / enzo::pow(BlastTime*TimeUnits, 3.0) / DensityUnits;
-	      else
-		dens1 = normalization / enzo::pow(BlastTime*TimeUnits, 3.0) /
-		  enzo::pow(speed/v_core, DensitySlope) / DensityUnits;
-	      dens1 = enzo::max(dens1, SphereDensity[sphere]);
-	      Velocity[0] = speed * xpos / r;
-	      Velocity[1] = speed * ypos / r;
-	      Velocity[2] = speed * zpos / r;
-	      temp1 = 10.0;
+                v_core /= VelocityUnits;
+                speed = r / BlastTime;
+                if (speed <= v_core)
+                  dens1 = normalization / enzo::pow(BlastTime * TimeUnits, 3.0) / DensityUnits;
+                else
+                  dens1 = normalization / enzo::pow(BlastTime * TimeUnits, 3.0) /
+                          enzo::pow(speed / v_core, DensitySlope) / DensityUnits;
+                dens1 = enzo::max(dens1, SphereDensity[sphere]);
+                Velocity[0] = speed * xpos / r;
+                Velocity[1] = speed * ypos / r;
+                Velocity[2] = speed * zpos / r;
+                temp1 = 10.0;
 
-	    } // ENDIF SphereType 6
+              }  // ENDIF SphereType 6
 
-	    /* 7) Uniform density in hydrostatic equilbrium */
+              /* 7) Uniform density in hydrostatic equilbrium */
 
-	    if (SphereType[sphere] == 7) {
-	      dens1 = SphereDensity[sphere];
-	      temp1 = HydrostaticTemperature[sphere] *
-		pow(r / SphereRadius[sphere], 2.0);
-	      temp1 = enzo::max(temp1, 1.0);
-	    } // ENDIF type 7
+              if (SphereType[sphere] == 7) {
+                dens1 = SphereDensity[sphere];
+                temp1 = HydrostaticTemperature[sphere] * pow(r / SphereRadius[sphere], 2.0);
+                temp1 = enzo::max(temp1, 1.0);
+              }  // ENDIF type 7
 
-	    /* 10) disk (ok, it's not a sphere, so shoot me) */
+              /* 10) disk (ok, it's not a sphere, so shoot me) */
 
-	    if (SphereType[sphere] == 10) {
+              if (SphereType[sphere] == 10) {
+                FLOAT xpos, ypos, zpos, xpos1, ypos1, zpos1, zheight, drad;
+                FLOAT ScaleHeightz = SphereCoreRadius[sphere] / 6.0,
+                      ScaleHeightR = SphereCoreRadius[sphere];
 
-	      FLOAT xpos, ypos, zpos, xpos1, ypos1, zpos1, zheight, drad;
-	      FLOAT ScaleHeightz = SphereCoreRadius[sphere]/6.0,
-	            ScaleHeightR = SphereCoreRadius[sphere];
+                /* Loop over dims if using Zeus (since vel's face-centered). */
 
-	      /* Loop over dims if using Zeus (since vel's face-centered). */
+                for (dim = 0; dim < 1 + (HydroMethod == Zeus_Hydro ? GridRank : 0); dim++) {
+                  /* Compute position. */
 
-	      for (dim = 0; dim < 1+(HydroMethod == Zeus_Hydro ? GridRank : 0);
-		   dim++) {
+                  xpos = x - SpherePosition[sphere][0] - (dim == 1 ? 0.5 * CellWidth[0][0] : 0.0);
+                  ypos = y - SpherePosition[sphere][1] - (dim == 2 ? 0.5 * CellWidth[1][0] : 0.0);
+                  zpos = z - SpherePosition[sphere][2] - (dim == 3 ? 0.5 * CellWidth[2][0] : 0.0);
 
-		/* Compute position. */
+                  /* Compute z and r_perp (SphereVelocity is angular momentum 
+		   and must have unit length). */
 
-		xpos = x-SpherePosition[sphere][0] - 
-		  (dim == 1 ? 0.5*CellWidth[0][0] : 0.0);
-		ypos = y-SpherePosition[sphere][1] -
-		  (dim == 2 ? 0.5*CellWidth[1][0] : 0.0);
-		zpos = z-SpherePosition[sphere][2] -
-		  (dim == 3 ? 0.5*CellWidth[2][0] : 0.0);
+                  zheight = SphereVelocity[sphere][0] * xpos + SphereVelocity[sphere][1] * ypos +
+                            SphereVelocity[sphere][2] * zpos;
+                  xpos1 = xpos - zheight * SphereVelocity[sphere][0];
+                  ypos1 = ypos - zheight * SphereVelocity[sphere][1];
+                  zpos1 = zpos - zheight * SphereVelocity[sphere][2];
+                  drad = sqrt(xpos1 * xpos1 + ypos1 * ypos1 + zpos1 * zpos1);
 
-		/* Compute z and r_perp (SphereVelocity is angular momentum 
-		   and must have unit length). */    
+                  /* If we're above the disk, then exit. */
 
-		zheight = SphereVelocity[sphere][0]*xpos + 
-		          SphereVelocity[sphere][1]*ypos +
-		          SphereVelocity[sphere][2]*zpos;
-		xpos1 = xpos - zheight*SphereVelocity[sphere][0];
-		ypos1 = ypos - zheight*SphereVelocity[sphere][1];
-		zpos1 = zpos - zheight*SphereVelocity[sphere][2];
-		drad = sqrt(xpos1*xpos1 + ypos1*ypos1 + zpos1*zpos1);
+                  //		if (zheight > max(5.0*ScaleHeightz, 2.0*CellWidth[0][0]))
+                  //		  continue;
 
-		/* If we're above the disk, then exit. */
+                  /* Compute density (Kruit & Searle 1982). */
 
-//		if (zheight > max(5.0*ScaleHeightz, 2.0*CellWidth[0][0]))
-//		  continue;
+                  if (dim == 0)
+                    dens1 = SphereDensity[sphere] * enzo::exp(-drad / ScaleHeightR) /
+                            pow(cosh(zheight / enzo::max(ScaleHeightz, CellWidth[0][0])), 2);
 
-		/* Compute density (Kruit & Searle 1982). */
+                  if (dens1 < density)
+                    break;
 
-		if (dim == 0)
-		  dens1 = SphereDensity[sphere]*enzo::exp(-drad/ScaleHeightR)/
-		    pow(cosh(zheight/enzo::max(ScaleHeightz, CellWidth[0][0])), 2);
-
-		if (dens1 < density)
-		  break;
-
-		/* Compute velocity magnitude (divided by drad). 
+                  /* Compute velocity magnitude (divided by drad). 
 		   This assumes PointSourceGravityPosition and Sphere center 
 		   are the same.  This should be fixed to use the disk mass
 		   as well, but that's a bit tricky. */
 
-//		float vel = sqrt(PointSourceGravityConstant/drad)/drad;
+                  //		float vel = sqrt(PointSourceGravityConstant/drad)/drad;
 
-		Real accel = 0;
-		if (PointSourceGravity == 1)
-		  accel = PointSourceGravityConstant/
-		    (pow(drad,3) + pow(PointSourceGravityCoreRadius, 3));
-		if (PointSourceGravity == 2) {
-		  x1 = drad/PointSourceGravityCoreRadius;
-		  accel = PointSourceGravityConstant*(log(1+x1)-x1/(1+x1))/
-		           pow(drad, 3);
-		}
-		
-		Real vel = sqrt(accel);
-		
-		/* Compute velocty: L x r_perp. */
+                  Real accel = 0;
+                  if (PointSourceGravity == 1)
+                    accel = PointSourceGravityConstant /
+                            (pow(drad, 3) + pow(PointSourceGravityCoreRadius, 3));
+                  if (PointSourceGravity == 2) {
+                    x1 = drad / PointSourceGravityCoreRadius;
+                    accel =
+                        PointSourceGravityConstant * (log(1 + x1) - x1 / (1 + x1)) / pow(drad, 3);
+                  }
 
-		if (dim == 0 || dim == 1)
-		  Velocity[0] = vel*(SphereVelocity[sphere][1]*zpos1 -
-				     SphereVelocity[sphere][2]*ypos1);
-		if (dim == 0 || dim == 2)
-		  Velocity[1] = vel*(SphereVelocity[sphere][2]*xpos1 +
-				     SphereVelocity[sphere][0]*zpos1);
-		if (dim == 0 || dim == 3)
-		  Velocity[2] = vel*(SphereVelocity[sphere][0]*ypos1 -
-				     SphereVelocity[sphere][1]*xpos1);
+                  Real vel = sqrt(accel);
 
-	      } // end: loop over dims
+                  /* Compute velocty: L x r_perp. */
 
-	    } // end: disk
-	    
-	    /* If the density is larger than the background (or the previous
+                  if (dim == 0 || dim == 1)
+                    Velocity[0] = vel * (SphereVelocity[sphere][1] * zpos1 -
+                                         SphereVelocity[sphere][2] * ypos1);
+                  if (dim == 0 || dim == 2)
+                    Velocity[1] = vel * (SphereVelocity[sphere][2] * xpos1 +
+                                         SphereVelocity[sphere][0] * zpos1);
+                  if (dim == 0 || dim == 3)
+                    Velocity[2] = vel * (SphereVelocity[sphere][0] * ypos1 -
+                                         SphereVelocity[sphere][1] * xpos1);
+
+                }  // end: loop over dims
+
+              }  // end: disk
+
+              /* If the density is larger than the background (or the previous
 	       sphere), then set the velocity. */
 
-	    if (dens1 > density) {
-	      density = dens1;
-	      if (SphereType[sphere] != 7 && SphereType[sphere] != 9) {
-            if (temp1 == InitialTemperature) {
-              if (SphereConstantPressure[sphere] == TRUE) {
-                temperature = SphereTemperature[sphere] * 
-                  (SphereDensity[sphere] / dens1);
-              } else {
-                temperature = SphereTemperature[sphere];
+              if (dens1 > density) {
+                density = dens1;
+                if (SphereType[sphere] != 7 && SphereType[sphere] != 9) {
+                  if (temp1 == InitialTemperature) {
+                    if (SphereConstantPressure[sphere] == TRUE) {
+                      temperature = SphereTemperature[sphere] * (SphereDensity[sphere] / dens1);
+                    } else {
+                      temperature = SphereTemperature[sphere];
+                    }
+                  } else {
+                    temperature = temp1;
+                  }
+                }
+
+                sigma = sigma1;
+                if (SphereType[sphere] != 6 && SphereType[sphere] != 10 &&
+                    SphereRotationalPeriod[sphere] <= 0)
+                  for (dim = 0; dim < GridRank; dim++)
+                    Velocity[dim] = SphereVelocity[sphere][dim];
+                if (sphere == 0)
+                  colour = dens1; /* only mark first sphere */
+                HII_Fraction = SphereHII[sphere];
+                HeII_Fraction = SphereHeII[sphere];
+                HeIII_Fraction = SphereHeIII[sphere];
+                H2I_Fraction = SphereH2I[sphere];
               }
-            } else {
-              temperature = temp1;
-            }
+
+            }  // end: if (r < SphereRadius)
+
+            if (SphereSmoothSurface[sphere] == TRUE &&
+                r < SphereSmoothRadius[sphere] * SphereRadius[sphere] && r > SphereRadius[sphere]) {
+              Real ramp = 1.0 - 1.0 * tanh((3.0 / (SphereSmoothRadius[sphere] - 1.0)) *
+                                           (r / SphereRadius[sphere] - 1.0));
+              ramp = enzo::max(ramp, 1.0 / density);
+              density *= ramp;
+              if (SphereConstantPressure[sphere] == TRUE) {
+                temperature /= ramp;
+              }
+            }  // end: if (SmoothSurface)
+
+          }  // end: loop over spheres
+
+          /* Set density. */
+
+          BaryonField[0][n] = enzo::max(density * BaryonMeanDensity, tiny_number);
+
+          /* If doing multi-species (HI, etc.), set these. */
+
+          if (MultiSpecies > 0) {
+            BaryonField[HIINum][n] =
+                HII_Fraction * CoolData.HydrogenFractionByMass * BaryonField[0][n];
+            BaryonField[HeIINum][n] =
+                HeII_Fraction * BaryonField[0][n] * 4.0 * (1.0 - CoolData.HydrogenFractionByMass);
+            BaryonField[HeIIINum][n] =
+                HeIII_Fraction * BaryonField[0][n] * 4.0 * (1.0 - CoolData.HydrogenFractionByMass);
+            BaryonField[HeINum][n] = (1.0 - CoolData.HydrogenFractionByMass) * BaryonField[0][n] -
+                                     BaryonField[HeIINum][n] - BaryonField[HeIIINum][n];
+          }
+          if (MultiSpecies > 1) {
+            BaryonField[HMNum][n] =
+                PhotonTestInitialFractionHM * BaryonField[HIINum][n] * pow(temperature, Real(0.88));
+            BaryonField[H2IINum][n] = PhotonTestInitialFractionH2II * 2.0 * BaryonField[HIINum][n] *
+                                      pow(temperature, Real(1.8));
+            if (ComovingCoordinates)
+              BaryonField[H2INum][n] =
+                  H2I_Fraction * BaryonField[0][n] * CoolData.HydrogenFractionByMass *
+                  pow(301.0, 5.1) * pow(OmegaMatterNow, Real(1.5)) /
+                  (OmegaMatterNow * BaryonMeanDensity) / HubbleConstantNow * 2.0;
+            else
+              BaryonField[H2INum][n] = H2I_Fraction * BaryonField[0][n] *
+                                       CoolData.HydrogenFractionByMass * pow(301.0, 5.1) /
+                                       (2.0 * BaryonMeanDensity);
+            BaryonField[kdissH2INum][n] = 0.0;
+            BaryonField[kphHMNum][n] = 0.0;
+            BaryonField[kdissH2IINum][n] = 0.0;
           }
 
-	      sigma = sigma1;
-	      if (SphereType[sphere] != 6 &&
-		  SphereType[sphere] != 10 &&
-		  SphereRotationalPeriod[sphere] <= 0)
-		for (dim = 0; dim < GridRank; dim++)
-		  Velocity[dim] = SphereVelocity[sphere][dim];
-	      if (sphere == 0)
-		colour = dens1; /* only mark first sphere */
-	      HII_Fraction = SphereHII[sphere];
-	      HeII_Fraction = SphereHeII[sphere];
-	      HeIII_Fraction = SphereHeIII[sphere];
-	      H2I_Fraction = SphereH2I[sphere];
-	    }
+          BaryonField[HINum][n] =
+              CoolData.HydrogenFractionByMass * BaryonField[0][n] - BaryonField[HIINum][n];
+          if (MultiSpecies > 1)
+            BaryonField[HINum][n] -=
+                BaryonField[HMNum][n] + BaryonField[H2IINum][n] + BaryonField[H2INum][n];
 
-	  } // end: if (r < SphereRadius)
+          BaryonField[DeNum][n] = BaryonField[HIINum][n] + 0.25 * BaryonField[HeIINum][n] +
+                                  0.5 * BaryonField[HeIIINum][n];
+          if (MultiSpecies > 1)
+            BaryonField[DeNum][n] += 0.5 * BaryonField[H2IINum][n] - BaryonField[HMNum][n];
 
-	  if (SphereSmoothSurface[sphere] == TRUE && 
-	      r < SphereSmoothRadius[sphere]*SphereRadius[sphere] &&
-		  r > SphereRadius[sphere]) {
-	    Real ramp = 1.0 - 1.0 * tanh((3.0/(SphereSmoothRadius[sphere]-1.0))*
-					  (r/SphereRadius[sphere] - 1.0));
-	    ramp = enzo::max(ramp, 1.0/density);
-	    density *= ramp;
-	    if (SphereConstantPressure[sphere] == TRUE) {
-	      temperature /= ramp;
-	    }
-	  } // end: if (SmoothSurface)
-	  
-	} // end: loop over spheres
+          /* Set Deuterium species (assumed to be negligible). */
 
-	/* Set density. */
+          if (MultiSpecies > 2) {
+            BaryonField[DINum][n] = CoolData.DeuteriumToHydrogenRatio * BaryonField[HINum][n];
+            BaryonField[DIINum][n] = CoolData.DeuteriumToHydrogenRatio * BaryonField[HIINum][n];
+            BaryonField[HDINum][n] = CoolData.DeuteriumToHydrogenRatio * BaryonField[H2INum][n];
+          }
 
-	BaryonField[0][n] = enzo::max(density*BaryonMeanDensity, tiny_number);
+          /* If there is a colour field, set it. */
 
-	/* If doing multi-species (HI, etc.), set these. */
+          if (SphereUseColour)
+            BaryonField[ColourNum][n] = colour;
 
-	if (MultiSpecies > 0) {
-	  BaryonField[HIINum][n] = HII_Fraction *
-	    CoolData.HydrogenFractionByMass * BaryonField[0][n];
-	  BaryonField[HeIINum][n] = HeII_Fraction *
-	    BaryonField[0][n] * 4.0 * (1.0-CoolData.HydrogenFractionByMass);
-	  BaryonField[HeIIINum][n] = HeIII_Fraction *
-	    BaryonField[0][n] * 4.0 * (1.0-CoolData.HydrogenFractionByMass);
-	  BaryonField[HeINum][n] = 
-	    (1.0 - CoolData.HydrogenFractionByMass)*BaryonField[0][n] -
-	    BaryonField[HeIINum][n] - BaryonField[HeIIINum][n];
-	}
-	if (MultiSpecies > 1) {
-	  BaryonField[HMNum][n] = PhotonTestInitialFractionHM*
-	    BaryonField[HIINum][n]* pow(temperature,Real(0.88));
-	  BaryonField[H2IINum][n] = PhotonTestInitialFractionH2II*
-	    2.0*BaryonField[HIINum][n]* pow(temperature,Real(1.8));
-	  if (ComovingCoordinates)
-	    BaryonField[H2INum][n] = H2I_Fraction *
-	      BaryonField[0][n]*CoolData.HydrogenFractionByMass*pow(301.0,5.1)*
-	      pow(OmegaMatterNow, Real(1.5))/
-	      (OmegaMatterNow*BaryonMeanDensity)/
-	      HubbleConstantNow*2.0;
-	  else
-	    BaryonField[H2INum][n] = H2I_Fraction *
-	      BaryonField[0][n]*CoolData.HydrogenFractionByMass*pow(301.0,5.1)/
-	      (2.0*BaryonMeanDensity);
-	  BaryonField[kdissH2INum][n] = 0.0;
-	  BaryonField[kphHMNum][n] = 0.0;
-	  BaryonField[kdissH2IINum][n] = 0.0;
-	}
-	
-	BaryonField[HINum][n] = 
-	  CoolData.HydrogenFractionByMass*BaryonField[0][n]
-	  - BaryonField[HIINum][n];
-	if (MultiSpecies > 1)
-	  BaryonField[HINum][n] -= BaryonField[HMNum][n]
-	    + BaryonField[H2IINum][n]
-	    + BaryonField[H2INum][n];
-	
-	BaryonField[DeNum][n] = BaryonField[HIINum][n] + 
-	  0.25*BaryonField[HeIINum][n] + 0.5*BaryonField[HeIIINum][n];
-	if (MultiSpecies > 1)
-	  BaryonField[DeNum][n] += 0.5*BaryonField[H2IINum][n] - 
-	    BaryonField[HMNum][n];
-	
-	/* Set Deuterium species (assumed to be negligible). */
-	
-	if (MultiSpecies > 2) {
-	  BaryonField[DINum][n] = CoolData.DeuteriumToHydrogenRatio*
-	    BaryonField[HINum][n];
-	  BaryonField[DIINum][n] = CoolData.DeuteriumToHydrogenRatio*
-	    BaryonField[HIINum][n];
-	  BaryonField[HDINum][n] = CoolData.DeuteriumToHydrogenRatio*
-	    BaryonField[H2INum][n];
-	}
-	
-	
-	/* If there is a colour field, set it. */
-	
-	if (SphereUseColour)
-	  BaryonField[ColourNum][n] = colour;
-	
-	/* Set Velocities. */
-	
-	for (dim = 0; dim < GridRank; dim++)
-	  BaryonField[ivel+dim][n] = Velocity[dim] + UniformVelocity[dim];
-	
-	/* Set energy (thermal and then total if necessary). */
+          /* Set Velocities. */
 
-	if (MultiSpecies) {
-	  mu_data =  
-	    0.25*(BaryonField[HeINum][n]  + BaryonField[HeIINum][n] +
-		  BaryonField[HeIIINum][n]                        ) +
-	    BaryonField[HINum][n]   + BaryonField[HIINum][n]  +
-	    BaryonField[DeNum][n];
-	  if (MultiSpecies > 1)
-	    mu_data += BaryonField[HMNum][n]   +
-	      0.5*(BaryonField[H2INum][n]  + BaryonField[H2IINum][n]);
-	  mu_data = BaryonField[0][n] / mu_data;
-	} else
-	  mu_data = mu;
+          for (dim = 0; dim < GridRank; dim++)
+            BaryonField[ivel + dim][n] = Velocity[dim] + UniformVelocity[dim];
 
-	BaryonField[1][n] = temperature/TemperatureUnits/
-	  ((Gamma-1.0)*mu_data);
-	
-	if (DualEnergyFormalism)
-	  BaryonField[2][n] = BaryonField[1][n];
-	
-	if (HydroMethod != Zeus_Hydro)
-	  for (dim = 0; dim < GridRank; dim++)
-	    BaryonField[1][n] += 0.5*pow(BaryonField[ivel+dim][n], 2);
+          /* Set energy (thermal and then total if necessary). */
 
-	/* Set particles if being used (generate a number of particle
+          if (MultiSpecies) {
+            mu_data = 0.25 * (BaryonField[HeINum][n] + BaryonField[HeIINum][n] +
+                              BaryonField[HeIIINum][n]) +
+                      BaryonField[HINum][n] + BaryonField[HIINum][n] + BaryonField[DeNum][n];
+            if (MultiSpecies > 1)
+              mu_data +=
+                  BaryonField[HMNum][n] + 0.5 * (BaryonField[H2INum][n] + BaryonField[H2IINum][n]);
+            mu_data = BaryonField[0][n] / mu_data;
+          } else
+            mu_data = mu;
+
+          BaryonField[1][n] = temperature / TemperatureUnits / ((Gamma - 1.0) * mu_data);
+
+          if (DualEnergyFormalism)
+            BaryonField[2][n] = BaryonField[1][n];
+
+          if (HydroMethod != Zeus_Hydro)
+            for (dim = 0; dim < GridRank; dim++)
+              BaryonField[1][n] += 0.5 * pow(BaryonField[ivel + dim][n], 2);
+
+          /* Set particles if being used (generate a number of particle
 	   proportional to density). */
 
-	if (SphereUseParticles)
-	  if (i >= GridStartIndex[0] && i <= GridEndIndex[0] &&
-	      j >= GridStartIndex[1] && j <= GridEndIndex[1] &&
-	      k >= GridStartIndex[2] && k <= GridEndIndex[2]  ) {
-	    ParticleCount += density/pow(Real(RefineBy), GridRank*level);
-	    while (ParticleCount > 1) {
-	      if (SetupLoopCount > 0) {
-		ParticleMass[npart] = ParticleMeanDensity*
-		                      pow(Real(RefineBy), GridRank*level);
-		ParticleNumber[npart] = PhotonTestParticleCount++;
-		ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
+          if (SphereUseParticles)
+            if (i >= GridStartIndex[0] && i <= GridEndIndex[0] && j >= GridStartIndex[1] &&
+                j <= GridEndIndex[1] && k >= GridStartIndex[2] && k <= GridEndIndex[2]) {
+              ParticleCount += density / pow(Real(RefineBy), GridRank * level);
+              while (ParticleCount > 1) {
+                if (SetupLoopCount > 0) {
+                  ParticleMass[npart] = ParticleMeanDensity * pow(Real(RefineBy), GridRank * level);
+                  ParticleNumber[npart] = PhotonTestParticleCount++;
+                  ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
 
-		/* Set random position within cell. */
+                  /* Set random position within cell. */
 
-		ParticlePosition[0][npart] = x + 
-		        CellWidth[0][0]*(FLOAT(rand())/FLOAT(RAND_MAX) - 0.5);
-		ParticlePosition[1][npart] = y +
-		        CellWidth[1][0]*(FLOAT(rand())/FLOAT(RAND_MAX) - 0.5);
-		ParticlePosition[2][npart] = z +
-		        CellWidth[2][0]*(FLOAT(rand())/FLOAT(RAND_MAX) - 0.5);
+                  ParticlePosition[0][npart] =
+                      x + CellWidth[0][0] * (FLOAT(rand()) / FLOAT(RAND_MAX) - 0.5);
+                  ParticlePosition[1][npart] =
+                      y + CellWidth[1][0] * (FLOAT(rand()) / FLOAT(RAND_MAX) - 0.5);
+                  ParticlePosition[2][npart] =
+                      z + CellWidth[2][0] * (FLOAT(rand()) / FLOAT(RAND_MAX) - 0.5);
 
-		/* Set bulk velocity. */
+                  /* Set bulk velocity. */
 
-		for (dim = 0; dim < GridRank; dim++)
-		  ParticleVelocity[dim][npart] = 
-		    Velocity[dim]+UniformVelocity[dim];
+                  for (dim = 0; dim < GridRank; dim++)
+                    ParticleVelocity[dim][npart] = Velocity[dim] + UniformVelocity[dim];
 
-		/* Add random velocity; */
+                  /* Add random velocity; */
 
-		if (sigma != 0)
-		  for (dim = 0; dim < GridRank; dim++)
-		    ParticleVelocity[dim][npart] += 
-		      ph_gasdev()*sigma/VelocityUnits;
+                  if (sigma != 0)
+                    for (dim = 0; dim < GridRank; dim++)
+                      ParticleVelocity[dim][npart] += ph_gasdev() * sigma / VelocityUnits;
+                }
+                npart++;
+                ParticleCount -= 1.0;
+              }
+            }  // end: if statement
 
-	      }
-	      npart++;
-	      ParticleCount -= 1.0;
-	    }
-	  } // end: if statement
+        }  // end loop over grid
 
-	} // end loop over grid
-	
-  } // end loop SetupLoopCount
+  }  // end loop SetupLoopCount
 
   /* If needed, set a radiation field in the cell where the
      sources resides to flag the cells by optical depth */
@@ -901,24 +850,24 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
   RadiationSourceEntry *Source = GlobalRadiationSources->NextSource;
 
   if (RefineByOpticalDepth) {
-
     while (Source != NULL) {
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	pos[dim] = Source->Position[dim];
-	ci[dim] = Eint((pos[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
+        pos[dim] = Source->Position[dim];
+        ci[dim] = Eint((pos[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
       }
 
-      enzo::print("PhotonTest[{}]: Left edge = {:f} {:f} {:f}\n", level, GridLeftEdge[0], GridLeftEdge[1], GridLeftEdge[2]);
-      enzo::print("PhotonTest[{}]: source ({:f} {:f} {:f}) in {} {} {}\n", level, pos[0], pos[1], pos[2], ci[0], ci[1], ci[2]);
+      enzo::print("PhotonTest[{}]: Left edge = {:f} {:f} {:f}\n", level, GridLeftEdge[0],
+                  GridLeftEdge[1], GridLeftEdge[2]);
+      enzo::print("PhotonTest[{}]: source ({:f} {:f} {:f}) in {} {} {}\n", level, pos[0], pos[1],
+                  pos[2], ci[0], ci[1], ci[2]);
 
-      if (pos[0] >= GridLeftEdge[0] && pos[0] <= GridRightEdge[0] &&
-	  pos[1] >= GridLeftEdge[1] && pos[1] <= GridRightEdge[1] &&
-	  pos[2] >= GridLeftEdge[2] && pos[2] <= GridRightEdge[2]) {
+      if (pos[0] >= GridLeftEdge[0] && pos[0] <= GridRightEdge[0] && pos[1] >= GridLeftEdge[1] &&
+          pos[1] <= GridRightEdge[1] && pos[2] >= GridLeftEdge[2] && pos[2] <= GridRightEdge[2]) {
+        index = GRIDINDEX(ci[0], ci[1], ci[2]);
+        BaryonField[kphHINum][index] = 1;
 
-	index = GRIDINDEX(ci[0], ci[1], ci[2]);
-	BaryonField[kphHINum][index] = 1;
-
-	enzo::print("PhotonTest[{}]: set kphHI in {} {} {} ({})\n", level, ci[0], ci[1], ci[2], index);
+        enzo::print("PhotonTest[{}]: set kphHI in {} {} {} ({})\n", level, ci[0], ci[1], ci[2],
+                    index);
 
       } /* ENDIF inside grid */
 
@@ -931,12 +880,12 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
   if (SphereUseParticles && debug)
     enzo::print("PhotonTestInitialize: DM NumberOfParticles = {}\n", NumberOfParticles);
 
-  delete [] density_field;
-  delete [] HII_field;
-  delete [] HeII_field;
-  delete [] HeIII_field;
-  delete [] Temperature_field;
-  
+  delete[] density_field;
+  delete[] HII_field;
+  delete[] HeII_field;
+  delete[] HeIII_field;
+  delete[] Temperature_field;
+
   return SUCCESS;
 }
 
@@ -947,22 +896,20 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 static Eint ph_gasdev_iset = 0;
 static Real ph_gasdev_gset;
 
-Real ph_gasdev()
-{
+Real ph_gasdev() {
   Real v1 = 0.0, v2 = 0.0, r = 0, fac, ph_gasdev_ret;
   if (ph_gasdev_iset == 0) {
-
     while (r >= 1 || r == 0) {
-      v1 = 2.0*Real(rand())/(Real(RAND_MAX)) - 1.0;
-      v2 = 2.0*Real(rand())/(Real(RAND_MAX)) - 1.0;
-      r = v1*v1 + v2*v2;
+      v1 = 2.0 * Real(rand()) / (Real(RAND_MAX)) - 1.0;
+      v2 = 2.0 * Real(rand()) / (Real(RAND_MAX)) - 1.0;
+      r = v1 * v1 + v2 * v2;
     }
-    fac = sqrt(-2.0*log(r)/r);
-    ph_gasdev_gset = v1*fac;
-    ph_gasdev_ret  = v2*fac;
+    fac = sqrt(-2.0 * log(r) / r);
+    ph_gasdev_gset = v1 * fac;
+    ph_gasdev_ret = v2 * fac;
     ph_gasdev_iset = 1;
   } else {
-    ph_gasdev_ret  = ph_gasdev_gset;
+    ph_gasdev_ret = ph_gasdev_gset;
     ph_gasdev_iset = 0;
   }
   return ph_gasdev_ret;
@@ -970,47 +917,42 @@ Real ph_gasdev()
 
 /************************************************************************/
 
-double ph_BE(double r)
-{
+double ph_BE(double r) {
   double factor;
-  factor = 4.8089e-04*pow(r,5) - 1.0173e-02*pow(r,4) + 7.7899e-02*pow(r,3) - 
-    2.3299e-01*pow(r,2) + 1.4721e-02*r + 1.0008e+00;
+  factor = 4.8089e-04 * pow(r, 5) - 1.0173e-02 * pow(r, 4) + 7.7899e-02 * pow(r, 3) -
+           2.3299e-01 * pow(r, 2) + 1.4721e-02 * r + 1.0008e+00;
   return factor;
 }
 
 /************************************************************************/
 
-double ph_q(double r)
-{
+double ph_q(double r) {
   double factor;
-  factor = 0.0015970*pow(r,5) - 0.0229113*pow(r,4) + 0.0386709*pow(r,3) + 
-    0.7350457*pow(r,2) - 0.5490283*r + 0.0872061;
+  factor = 0.0015970 * pow(r, 5) - 0.0229113 * pow(r, 4) + 0.0386709 * pow(r, 3) +
+           0.7350457 * pow(r, 2) - 0.5490283 * r + 0.0872061;
   return factor;
 }
 
 /************************************************************************/
 
-double ph_Ang(double a1, double a2, double R, double r)
-{
-  return ((a2-a1)/R)*r + a1;
+double ph_Ang(double a1, double a2, double R, double r) {
+  return ((a2 - a1) / R) * r + a1;
 }
 
 /************************************************************************/
 
-double ph_Maxwellian(double c_tilda, double vel_unit, double mu, double gamma)
-{
+double ph_Maxwellian(double c_tilda, double vel_unit, double mu, double gamma) {
+  // Compute temperature in cgs units
+  double c = c_tilda * vel_unit;
+  double T = (pow(c, 2) * mu * mh) / (kboltz * gamma);
 
-   // Compute temperature in cgs units
-   double c = c_tilda*vel_unit;
-   double T = (pow(c,2)*mu*mh)/(kboltz*gamma);
-
-   // Compute random Maxwellian velocity
-   double mean = 0;
-   double stdev = sqrt((kboltz*T)/(mu*mh));
-   double u1 = rand();
-   u1 = u1/RAND_MAX;
-   double u2 = rand();
-   u2 = u2/RAND_MAX;
-   double x1 = mean + stdev*sqrt(-2*log(u1))*cos(2*pi*u2);
-   return (x1/vel_unit);
+  // Compute random Maxwellian velocity
+  double mean = 0;
+  double stdev = sqrt((kboltz * T) / (mu * mh));
+  double u1 = rand();
+  u1 = u1 / RAND_MAX;
+  double u2 = rand();
+  u2 = u2 / RAND_MAX;
+  double x1 = mean + stdev * sqrt(-2 * log(u1)) * cos(2 * pi * u2);
+  return (x1 / vel_unit);
 }

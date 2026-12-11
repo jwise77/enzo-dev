@@ -24,39 +24,35 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
-Eint WriteAllData(char *basename, Eint filenumber,
-		 HierarchyEntry *TopGrid, TopGridData &MetaData, 
-		 ExternalBoundary *Exterior, FLOAT WriteTime);
+Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                  ExternalBoundary *Exterior, FLOAT WriteTime);
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, 
-			HierarchyEntry &TopGrid, TopGridData &MetaData) 
-{
+Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                         TopGridData &MetaData) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
   const char *ElectronName = "Electron_Density";
-  const char *HIName    = "HI_Density";
-  const char *HIIName   = "HII_Density";
-  const char *HeIName   = "HeI_Density";
-  const char *HeIIName  = "HeII_Density";
+  const char *HIName = "HI_Density";
+  const char *HIIName = "HII_Density";
+  const char *HeIName = "HeI_Density";
+  const char *HeIIName = "HeII_Density";
   const char *HeIIIName = "HeIII_Density";
-  const char *HMName    = "HM_Density";
-  const char *H2IName   = "H2I_Density";
-  const char *H2IIName  = "H2II_Density";
-  const char *DIName    = "DI_Density";
-  const char *DIIName   = "DII_Density";
-  const char *HDIName   = "HDI_Density";
+  const char *HMName = "HM_Density";
+  const char *H2IName = "H2I_Density";
+  const char *H2IIName = "H2II_Density";
+  const char *DIName = "DI_Density";
+  const char *DIIName = "DII_Density";
+  const char *HDIName = "HDI_Density";
   const char *BxName = "Bx";
   const char *ByName = "By";
   const char *BzName = "Bz";
@@ -64,26 +60,19 @@ Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
   const char *CRName = "CREnergyDensity";
   /* declarations */
 
-  char  line[MAX_LINE_LENGTH];
+  char line[MAX_LINE_LENGTH];
   Eint level, i;
 
   /* set default parameters */
 
-  Eint RefineAtStart   = FALSE;
+  Eint RefineAtStart = FALSE;
   Eint MHD3DProblemType = 0;
-  Real  rhol = 1.0, rhou = 1.0, 
-    vxl = 0, vxu = 0, 
-    vyl = 0, vyu = 0, 
-    pl = 1.0, pu = 1.0,
-    Bxl = 0.0, Bxu = 0.0,
-    Byl = 0.0, Byu = 0.0;
-  
+  Real rhol = 1.0, rhou = 1.0, vxl = 0, vxu = 0, vyl = 0, vyu = 0, pl = 1.0, pu = 1.0, Bxl = 0.0,
+       Bxu = 0.0, Byl = 0.0, Byu = 0.0;
+
   /* read input from file */
 
-
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
-
     /* read parameters */
     enzo::read_param(line, "RefineAtStart", RefineAtStart);
     enzo::read_param(line, "LeftVelocityX", vxl);
@@ -100,25 +89,19 @@ Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
     enzo::read_param(line, "RightBy", Byu);
     enzo::read_param(line, "MHD3DProblemType", MHD3DProblemType);
 
-  } // end input from parameter file
+  }  // end input from parameter file
 
-  Real DensityUnits = 1, LengthUnits = 1,
-    TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, MetaData.Time) == FAIL) {
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               MetaData.Time) == FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
   /* set up grid */
 
-  if (TopGrid.GridData->MHD3DTestInitializeGrid(MHD3DProblemType,
-						rhol, rhou,
-						vxl,  vxu,
-						vyl,  vyu,
-						pl,   pu,
-						Bxl,  Bxu,
-						Byl,  Byu)  == FAIL) {
+  if (TopGrid.GridData->MHD3DTestInitializeGrid(MHD3DProblemType, rhol, rhou, vxl, vxu, vyl, vyu,
+                                                pl, pu, Bxl, Bxu, Byl, Byu) == FAIL) {
     enzo::print(stderr, "Error in MHD3DTestInitializeGrid.\n");
     return FAIL;
   }
@@ -129,14 +112,13 @@ Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
   if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
     for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	Real(MetaData.TopGridDims[dim]);
+      MinimumMassForRefinement[0] *=
+          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
   }
 
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-
     /* Declare, initialize and fill out the LevelArray. */
 
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
@@ -150,85 +132,77 @@ Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
     for (level = 0; level < MaximumRefinementLevel; level++) {
       enzo::print("In level {}\n", level);
       if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	enzo::print(stderr, "Error in RebuildHierarchy.\n");
-	return FAIL;
+        enzo::print(stderr, "Error in RebuildHierarchy.\n");
+        return FAIL;
       }
-      if (LevelArray[level+1] == NULL)
-	break;
-      LevelHierarchyEntry *Temp = LevelArray[level+1];
+      if (LevelArray[level + 1] == NULL)
+        break;
+      LevelHierarchyEntry *Temp = LevelArray[level + 1];
       while (Temp != NULL) {
-	if (Temp->GridData->MHD3DTestInitializeGrid(MHD3DProblemType,
-						    rhol, rhou,
-						    vxl,  vxu,
-						    vyl,  vyu,
-						    pl,   pu,
-						    Bxl,  Bxu,
-						    Byl,  Byu) == FAIL) {
-	  enzo::print(stderr, "Error in MHD3DTestInitializeGrid.\n");
-	  return FAIL;
-	}
-	Temp = Temp->NextGridThisLevel;
+        if (Temp->GridData->MHD3DTestInitializeGrid(MHD3DProblemType, rhol, rhou, vxl, vxu, vyl,
+                                                    vyu, pl, pu, Bxl, Bxu, Byl, Byu) == FAIL) {
+          enzo::print(stderr, "Error in MHD3DTestInitializeGrid.\n");
+          return FAIL;
+        }
+        Temp = Temp->NextGridThisLevel;
       }
-    } // end: loop over levels
-
+    }  // end: loop over levels
 
     /* Loop back from the bottom, restoring the consistency among levels. */
 
     for (level = MaximumRefinementLevel; level > 0; level--) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-	if (Temp->GridData->ProjectSolutionToParentGrid(
-				   *LevelArray[level-1]->GridData) == FAIL) {
-	  enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-	  return FAIL;
-	}
-	Temp = Temp->NextGridThisLevel;
+        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
+          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+          return FAIL;
+        }
+        Temp = Temp->NextGridThisLevel;
       }
     }
 
     //WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
     //       &TopGrid, MetaData, Exterior, -1);
 
-  } // end: if (RefineAtStart)
-
+  }  // end: if (RefineAtStart)
 
   /* set up field names and units */
 
   Eint count = 0;
-  DataLabel[count++] = (char*) DensName;
-  DataLabel[count++] = (char*) Vel1Name;
-  DataLabel[count++] = (char*) Vel2Name;
-  DataLabel[count++] = (char*) Vel3Name;
-  DataLabel[count++] = (char*) TEName;
+  DataLabel[count++] = (char *)DensName;
+  DataLabel[count++] = (char *)Vel1Name;
+  DataLabel[count++] = (char *)Vel2Name;
+  DataLabel[count++] = (char *)Vel3Name;
+  DataLabel[count++] = (char *)TEName;
   if (DualEnergyFormalism) {
-    DataLabel[count++] = (char*) GEName;
+    DataLabel[count++] = (char *)GEName;
   }
 
   if (HydroMethod == MHD_RK) {
-    DataLabel[count++] = (char*) BxName;
-    DataLabel[count++] = (char*) ByName;
-    DataLabel[count++] = (char*) BzName;
-    DataLabel[count++] = (char*) PhiName;
+    DataLabel[count++] = (char *)BxName;
+    DataLabel[count++] = (char *)ByName;
+    DataLabel[count++] = (char *)BzName;
+    DataLabel[count++] = (char *)PhiName;
   }
 
   if (CRModel)
-    DataLabel[count++] = (char*) CRName; 
+    DataLabel[count++] = (char *)CRName;
   if (MultiSpecies) {
-    DataLabel[count++] = (char*) ElectronName;
-    DataLabel[count++] = (char*) HIName;
-    DataLabel[count++] = (char*) HIIName;
-    DataLabel[count++] = (char*) HeIName;
-    DataLabel[count++] = (char*) HeIIName;
-    DataLabel[count++] = (char*) HeIIIName;
+    DataLabel[count++] = (char *)ElectronName;
+    DataLabel[count++] = (char *)HIName;
+    DataLabel[count++] = (char *)HIIName;
+    DataLabel[count++] = (char *)HeIName;
+    DataLabel[count++] = (char *)HeIIName;
+    DataLabel[count++] = (char *)HeIIIName;
     if (MultiSpecies > 1) {
-      DataLabel[count++] = (char*) HMName;
-      DataLabel[count++] = (char*) H2IName;
-      DataLabel[count++] = (char*) H2IIName;
+      DataLabel[count++] = (char *)HMName;
+      DataLabel[count++] = (char *)H2IName;
+      DataLabel[count++] = (char *)H2IIName;
     }
     if (MultiSpecies > 2) {
-      DataLabel[count++] = (char*) DIName;
-      DataLabel[count++] = (char*) DIIName;
-      DataLabel[count++] = (char*) HDIName;
+      DataLabel[count++] = (char *)DIName;
+      DataLabel[count++] = (char *)DIIName;
+      DataLabel[count++] = (char *)HDIName;
     }
   }  // if Multispecies
 
@@ -267,6 +241,4 @@ Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr,
 	    }*/
 
   return SUCCESS;
-
 }
-

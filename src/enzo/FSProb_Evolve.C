@@ -34,15 +34,10 @@
 
 /* function prototypes */
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-
-
-
-Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) 
-{
+Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   //  if (debug)  printf("Entering FSProb::Evolve routine\n");
 
   // Only continue if we own this grid
@@ -57,7 +52,8 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   int MPI_id;
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
-    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber, Eint(MPI_id));
+    enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber,
+                Eint(MPI_id));
     ENZO_FAIL(" ");
   }
 #endif
@@ -75,7 +71,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   // get information from Grid
   dt = deltat;
   told = ThisGrid->GridData->ReturnTime();
-  tnew = told+dt;
+  tnew = told + dt;
 
   // attach radiation array to U0 vector (depends on how called)
   Real *Efold;
@@ -94,25 +90,24 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   Real TempUnits, VelUnits, RadUnits;
   LenUnits0 = TimeUnits0 = LenUnits = TimeUnits = 1.0;
   DenUnits0 = TempUnits = VelUnits = MassUnits = RadUnits = 1.0;
-  if (GetUnits(&DenUnits0, &LenUnits0, &TempUnits, 
-	       &TimeUnits0, &VelUnits, &MassUnits, told) == FAIL) 
+  if (GetUnits(&DenUnits0, &LenUnits0, &TempUnits, &TimeUnits0, &VelUnits, &MassUnits, told) ==
+      FAIL)
     ENZO_FAIL("FSProb Evolve: Error in GetUnits.");
-  RadUnits = DenUnits0*VelUnits*VelUnits;
-  EUnits0 = RadUnits*EScale;
+  RadUnits = DenUnits0 * VelUnits * VelUnits;
+  EUnits0 = RadUnits * EScale;
   DenUnits = TempUnits = VelUnits = MassUnits = 1.0;
-  if (GetUnits(&DenUnits, &LenUnits, &TempUnits, 
-	       &TimeUnits, &VelUnits, &MassUnits, tnew) == FAIL) 
+  if (GetUnits(&DenUnits, &LenUnits, &TempUnits, &TimeUnits, &VelUnits, &MassUnits, tnew) == FAIL)
     ENZO_FAIL("FSProb Evolve: Error in GetUnits.");
-  RadUnits = DenUnits*VelUnits*VelUnits;
-  EUnits = RadUnits*EScale;
+  RadUnits = DenUnits * VelUnits * VelUnits;
+  EUnits = RadUnits * EScale;
 
   // set a, adot, unit scalings to correct time-level values
   if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(told, &a0, &adot0) == FAIL) 
+    if (CosmologyComputeExpansionFactor(told, &a0, &adot0) == FAIL)
       ENZO_FAIL("FSProb Evolve: CosmologyComputeExpansionFactor error.");
-    if (CosmologyComputeExpansionFactor(tnew, &a, &adot) == FAIL) 
+    if (CosmologyComputeExpansionFactor(tnew, &a, &adot) == FAIL)
       ENZO_FAIL("FSProb Evolve: CosmologyComputeExpansionFactor error.");
-    aUnits = 1.0/(1.0 + InitialRedshift);
+    aUnits = 1.0 / (1.0 + InitialRedshift);
   }
 
   // rescale the time to physical values
@@ -136,29 +131,29 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
     ENZO_FAIL("FSProb Evolve: could not access Radiation source.");
   //   access emissivity field provided by RadiativeTransfer module (John Wise)
   if (RadiativeTransfer > 0) {
-    // access external emissivity field 
+    // access external emissivity field
     EmissivitySource = ThisGrid->GridData->AccessEmissivity0();
-    if (EmissivitySource == NULL) 
+    if (EmissivitySource == NULL)
       ENZO_FAIL("FSProb Evolve: could not access emissivity field");
     // copy data
-    for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
+    for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
       RadSrc[i] = EmissivitySource[i];
     src_set = 1;
   }
 #ifdef EMISSIVITY
   //   access emissivity field provided by StarMaker routines (Geoffrey So)
   if (StarMakerEmissivityField) {
-    // access external emissivity field 
+    // access external emissivity field
     EmissivitySource = ThisGrid->GridData->AccessEmissivity0();
-    if (EmissivitySource == NULL) 
+    if (EmissivitySource == NULL)
       ENZO_FAIL("FSProb Evolve: could not access emissivity field");
     // copy data
-    for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
+    for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
       RadSrc[i] = EmissivitySource[i];
     src_set = 1;
   }
 #endif
-  //   if left unset, call the local routine to set up the emissivity field 
+  //   if left unset, call the local routine to set up the emissivity field
   //   (based on ProblemType)
   if (src_set == 0) {
     if (this->RadiationSource(RadSrc) != SUCCESS)
@@ -167,41 +162,42 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   }
 
   // have U0 finish communication of neighbor information
-  if (U0->exchange_end() == FAIL) 
+  if (U0->exchange_end() == FAIL)
     ENZO_FAIL("FSProb Evolve: vector exchange_end error");
 
   // output norm of radiation sources
   Real srcNorm = extsrc->rmsnorm();
-  Real srcMax  = extsrc->infnorm();
-  if (debug) 
+  Real srcMax = extsrc->infnorm();
+  if (debug)
     enzo::print("    emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
 
   // rescale Enzo units with input scalings to non-dimensionalize within solver
-  U0->scale_component(0,1.0/EScale);
+  U0->scale_component(0, 1.0 / EScale);
 
   // output status of current solution
   Real Efs_rms = U0->rmsnorm();
   Real Efs_max = U0->infnorm();
   if (debug) {
     enzo::print("    current internal (physical) values:\n");
-    enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms, Efs_rms*EUnits0, Efs_max, Efs_max*EUnits0);
+    enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms,
+                Efs_rms * EUnits0, Efs_max, Efs_max * EUnits0);
   }
 
   // enforce boundary conditions on the state U0
-  if (this->EnforceBoundary(U0) != SUCCESS) 
-      ENZO_FAIL("FSProb Evolve: Error in EnforceBoundary routine");
+  if (this->EnforceBoundary(U0) != SUCCESS)
+    ENZO_FAIL("FSProb Evolve: Error in EnforceBoundary routine");
 
   // check whether solver even needs to be called
   if ((srcMax == 0.0) && (Efs_rms == Efs_max))
-    return SUCCESS;        // no sources, nothing interesting
+    return SUCCESS;  // no sources, nothing interesting
 
   // calculate initial guess at time-evolved solution
-  if (this->InitialGuess(sol,U0,extsrc) != SUCCESS) 
+  if (this->InitialGuess(sol, U0, extsrc) != SUCCESS)
     ENZO_FAIL("FSProb Evolve: Error in InitialGuess routine");
 
   // enforce boundary conditions on new time step initial guess
-  if (this->EnforceBoundary(sol) != SUCCESS) 
-      ENZO_FAIL("FSProb Evolve: Error in EnforceBoundary routine");
+  if (this->EnforceBoundary(sol) != SUCCESS)
+    ENZO_FAIL("FSProb Evolve: Error in EnforceBoundary routine");
 
   // Calculate the spatially-dependent opacity (if used as LW solver).
   if (RadiativeTransferFLD == 1) {
@@ -214,29 +210,28 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
       kappa_max = kappa->infnorm();
       kappa_min = kappa->minval();
       kappa_rms = kappa->rmsnorm();
-    }
-    else  kappa_max = kappa_min = kappa_rms = kappa0;
-    if (debug) 
-      enzo::print("    max(kappa) = {:10.4e}, min(kappa) = {:10.4e}, mean(kappa) = {:10.4e}\n", kappa_max, kappa_min, kappa_rms);
-  }
-  else
-    if (debug)  enzo::print("    kappa = {:10.4e}\n", kappa0);
+    } else
+      kappa_max = kappa_min = kappa_rms = kappa0;
+    if (debug)
+      enzo::print("    max(kappa) = {:10.4e}, min(kappa) = {:10.4e}, mean(kappa) = {:10.4e}\n",
+                  kappa_max, kappa_min, kappa_rms);
+  } else if (debug)
+    enzo::print("    kappa = {:10.4e}\n", kappa0);
 
   // set up the linear system matrix & rhs
   Real *Efnew = sol->GetData(0);
   Real *opacity = kappa->GetData(0);
   Real rhsnorm;
-  if (this->SetupSystem(matentries, rhsentries, &rhsnorm, 
-			Efnew, Efold, RadSrc, opacity) != SUCCESS)
+  if (this->SetupSystem(matentries, rhsentries, &rhsnorm, Efnew, Efold, RadSrc, opacity) != SUCCESS)
     ENZO_FAIL("FSProb Evolve: Error in SetupSystem routine");
-  
-  // solve the free-streaming radiation problem to obtain the 
+
+  // solve the free-streaming radiation problem to obtain the
   // background propagation.
 #ifdef USE_HYPRE
   std::int32_t entries[7] = {0, 1, 2, 3, 4, 5, 6};
-  std::int32_t ilower[3] = {SolvIndices[0][0],SolvIndices[1][0],SolvIndices[2][0]};
-  std::int32_t iupper[3] = {SolvIndices[0][1],SolvIndices[1][1],SolvIndices[2][1]};
-  HYPRE_StructMatrixSetBoxValues(J, ilower, iupper, stSize, entries, matentries); 
+  std::int32_t ilower[3] = {SolvIndices[0][0], SolvIndices[1][0], SolvIndices[2][0]};
+  std::int32_t iupper[3] = {SolvIndices[0][1], SolvIndices[1][1], SolvIndices[2][1]};
+  HYPRE_StructMatrixSetBoxValues(J, ilower, iupper, stSize, entries, matentries);
 
   //       assemble matrix
   HYPRE_StructMatrixAssemble(J);
@@ -245,29 +240,29 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   HYPRE_StructVectorSetBoxValues(rhsvec, ilower, iupper, rhsentries);
 
   //       set the linear solver tolerance (rescale to relative residual and not actual)
-  double delta = enzo::min(sol_tolerance/rhsnorm, 1.0e-8);
+  double delta = enzo::min(sol_tolerance / rhsnorm, 1.0e-8);
 
   //       insert zero initial guess into HYPRE vector solvec
   Eint ix, iy, iz, size;
-  size = (SolvIndices[0][1]-SolvIndices[0][0]+1)
-        *(SolvIndices[1][1]-SolvIndices[1][0]+1)
-        *(SolvIndices[2][1]-SolvIndices[2][0]+1);
-  for (ix=0; ix<size; ix++)  matentries[ix] = 0.0;
+  size = (SolvIndices[0][1] - SolvIndices[0][0] + 1) * (SolvIndices[1][1] - SolvIndices[1][0] + 1) *
+         (SolvIndices[2][1] - SolvIndices[2][0] + 1);
+  for (ix = 0; ix < size; ix++)
+    matentries[ix] = 0.0;
   HYPRE_StructVectorSetBoxValues(solvec, ilower, iupper, matentries);
 
   //       assemble vectors
   HYPRE_StructVectorAssemble(solvec);
   HYPRE_StructVectorAssemble(rhsvec);
 
-//   if (debug)  printf("Writing out matrix to file J.mat\n");
-//   HYPRE_StructMatrixPrint("J.mat",J,0);
-//   ENZO_FAIL("FSProb Evolve: stopping prematurely after writing matrix.");
+  //   if (debug)  printf("Writing out matrix to file J.mat\n");
+  //   HYPRE_StructMatrixPrint("J.mat",J,0);
+  //   ENZO_FAIL("FSProb Evolve: stopping prematurely after writing matrix.");
 
-//   if (debug)  printf("Writing out rhs to file b.vec\n");
-//   HYPRE_StructVectorPrint("b.vec",rhsvec,0);
+  //   if (debug)  printf("Writing out rhs to file b.vec\n");
+  //   HYPRE_StructVectorPrint("b.vec",rhsvec,0);
 
-//   if (debug)  printf("Writing out initial guess to file x.vec\n");
-//   HYPRE_StructVectorPrint("x.vec",solvec,0);
+  //   if (debug)  printf("Writing out initial guess to file x.vec\n");
+  //   HYPRE_StructVectorPrint("x.vec",solvec,0);
 
   //       set up the solver [GMRES] and preconditioner [PFMG]
   //          create the solver & preconditioner
@@ -287,52 +282,57 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   HYPRE_StructGMRESSetLogging(solver, sol_log);
   if (rank > 1) {
     HYPRE_StructGMRESSetMaxIter(solver, sol_maxit);
-    HYPRE_StructGMRESSetPrecond(solver, 
-		     (HYPRE_PtrToStructSolverFcn) HYPRE_StructPFMGSolve,  
-		     (HYPRE_PtrToStructSolverFcn) HYPRE_StructPFMGSetup, 
-		      preconditioner);
+    HYPRE_StructGMRESSetPrecond(solver, (HYPRE_PtrToStructSolverFcn)HYPRE_StructPFMGSolve,
+                                (HYPRE_PtrToStructSolverFcn)HYPRE_StructPFMGSetup, preconditioner);
+  } else {  // ignore preconditioner for 1D tests (bug); increase CG its
+    HYPRE_StructGMRESSetMaxIter(solver, sol_maxit * 500);
   }
-  else {    // ignore preconditioner for 1D tests (bug); increase CG its
-    HYPRE_StructGMRESSetMaxIter(solver, sol_maxit*500);
-  }
-  if (delta != 0.0)  HYPRE_StructGMRESSetTol(solver, delta);
+  if (delta != 0.0)
+    HYPRE_StructGMRESSetTol(solver, delta);
   HYPRE_StructGMRESSetup(solver, J, rhsvec, solvec);
 
   //       solve the linear system
   HYPRE_StructGMRESSolve(solver, J, rhsvec, solvec);
 
   //       extract solver & preconditioner statistics
-  double finalresid=1.0;
-  std::int32_t Sits=0;
-  std::int32_t Pits=0;
+  double finalresid = 1.0;
+  std::int32_t Sits = 0;
+  std::int32_t Pits = 0;
   HYPRE_StructGMRESGetFinalRelativeResidualNorm(solver, &finalresid);
   HYPRE_StructGMRESGetNumIterations(solver, &Sits);
   HYPRE_StructPFMGGetNumIterations(preconditioner, &Pits);
   totIters += Sits;
   if (debug)
-    enzo::print("    lin resid = {:.1e} (tol = {:.1e}, init = {:.1e}), its = ({},{})\n", finalresid*rhsnorm, sol_tolerance, rhsnorm, Sits, Pits);
+    enzo::print("    lin resid = {:.1e} (tol = {:.1e}, init = {:.1e}), its = ({},{})\n",
+                finalresid * rhsnorm, sol_tolerance, rhsnorm, Sits, Pits);
   if ((sol_tolerance != 0.0) || (finalresid != finalresid)) {
     // if the final actual residual is too large, or is nan, quit
-    if ((finalresid*rhsnorm > sol_tolerance) || (finalresid != finalresid)) {
-      enzo::print(stderr, " ----------------------------------------------------------------------\n");
+    if ((finalresid * rhsnorm > sol_tolerance) || (finalresid != finalresid)) {
+      enzo::print(stderr,
+                  " ----------------------------------------------------------------------\n");
       enzo::print(stderr, "   Error: could not achieve prescribed tolerance!\n");
-      enzo::print(stderr, " ======================================================================\n\n");
+      enzo::print(stderr,
+                  " ======================================================================\n\n");
       ENZO_FAIL(" ");
     }
   }
 
-  //       extract values from solution vector 
+  //       extract values from solution vector
   Eint Zbl, Ybl, xBuff, yBuff, zBuff;
-  xBuff = GhDims[0][0]-SolvOff[0];
-  yBuff = (GhDims[1][0]-SolvOff[1])-SolvIndices[1][0];
-  zBuff = (GhDims[2][0]-SolvOff[2])-SolvIndices[2][0];
-  for (iz=SolvIndices[2][0]; iz<=SolvIndices[2][1]; iz++) {
-    Zbl = (iz+zBuff)*ArrDims[0]*ArrDims[1];  ilower[2] = iz;  iupper[2] = iz;
-    for (iy=SolvIndices[1][0]; iy<=SolvIndices[1][1]; iy++) {
-      Ybl = (iy+yBuff)*ArrDims[0];  ilower[1] = iy;  iupper [1] = iy;
+  xBuff = GhDims[0][0] - SolvOff[0];
+  yBuff = (GhDims[1][0] - SolvOff[1]) - SolvIndices[1][0];
+  zBuff = (GhDims[2][0] - SolvOff[2]) - SolvIndices[2][0];
+  for (iz = SolvIndices[2][0]; iz <= SolvIndices[2][1]; iz++) {
+    Zbl = (iz + zBuff) * ArrDims[0] * ArrDims[1];
+    ilower[2] = iz;
+    iupper[2] = iz;
+    for (iy = SolvIndices[1][0]; iy <= SolvIndices[1][1]; iy++) {
+      Ybl = (iy + yBuff) * ArrDims[0];
+      ilower[1] = iy;
+      iupper[1] = iy;
       HYPRE_StructVectorGetBoxValues(solvec, ilower, iupper, HYPREbuff);
-      for (ix=0; ix<=SolvIndices[0][1]-SolvIndices[0][0]; ix++) 
-	Efnew[Zbl+Ybl+xBuff+ix] += HYPREbuff[ix];
+      for (ix = 0; ix <= SolvIndices[0][1] - SolvIndices[0][0]; ix++)
+        Efnew[Zbl + Ybl + xBuff + ix] += HYPREbuff[ix];
     }
   }
 
@@ -343,12 +343,12 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
 #else  // ifdef USE_HYPRE
 
   ENZO_FAIL("FSProb_Evolve ERROR: this module requires USE_HYPRE to be set!");
-  
+
 #endif
 
   // enforce a solution floor on the radiation values
   Real Ef_floor = 1.0e-50;
-  for (i=0; i<ArrDims[0]*ArrDims[1]*ArrDims[2]; i++)
+  for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
     Efnew[i] = enzo::max(Efnew[i], Ef_floor);
 
   // output status of resulting solution
@@ -356,7 +356,8 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   Efs_max = sol->infnorm();
   if (debug) {
     enzo::print("    resulting internal (physical) values:\n");
-    enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms, Efs_rms*EUnits, Efs_max, Efs_max*EUnits);
+    enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms,
+                Efs_rms * EUnits, Efs_max, Efs_max * EUnits);
   }
 
   // estimate the next time step size (in case it is asked)
@@ -365,87 +366,88 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   Eint x1len = LocDims[1] + GhDims[1][0] + GhDims[1][1];
 
   // perform local estimates for the radiation energy relative change
-  Real dtfac = 0.0;    //// change this to an input parameter ////
-  Real dtnorm = 2.0;   //// change this to an input parameter ////
-  Real atol = 1.0;     //// change this to an input parameter ////
-  Real mindt = 0.0;    //// change this to an input parameter ////
-  if (dtfac > 0.0) { 
+  Real dtfac = 0.0;   //// change this to an input parameter ////
+  Real dtnorm = 2.0;  //// change this to an input parameter ////
+  Real atol = 1.0;    //// change this to an input parameter ////
+  Real mindt = 0.0;   //// change this to an input parameter ////
+  if (dtfac > 0.0) {
     Real loc_est = 0.0;
     if (dtnorm > 0.0) {
-      for (k=GhDims[2][0]; k<LocDims[2]+GhDims[2][0]; k++) 
-	for (j=GhDims[1][0]; j<LocDims[1]+GhDims[1][0]; j++)
-	  for (i=GhDims[0][0]; i<LocDims[0]+GhDims[0][0]; i++) {
-	    w = dtfac*(sqrt(fabs(Efnew[(k*x1len + j)*x0len + i]
-				*Efold[(k*x1len + j)*x0len + i])) 
-			  + atol);
-	    diff = Efnew[(k*x1len + j)*x0len + i] 
-  	         - Efold[(k*x1len + j)*x0len + i];
-	    tmp = fabs(diff/w);
-	    loc_est += enzo::pow(tmp,dtnorm);
-	  }
+      for (k = GhDims[2][0]; k < LocDims[2] + GhDims[2][0]; k++)
+        for (j = GhDims[1][0]; j < LocDims[1] + GhDims[1][0]; j++)
+          for (i = GhDims[0][0]; i < LocDims[0] + GhDims[0][0]; i++) {
+            w = dtfac * (sqrt(fabs(Efnew[(k * x1len + j) * x0len + i] *
+                                   Efold[(k * x1len + j) * x0len + i])) +
+                         atol);
+            diff = Efnew[(k * x1len + j) * x0len + i] - Efold[(k * x1len + j) * x0len + i];
+            tmp = fabs(diff / w);
+            loc_est += enzo::pow(tmp, dtnorm);
+          }
+    } else {
+      for (k = GhDims[2][0]; k < LocDims[2] + GhDims[2][0]; k++)
+        for (j = GhDims[1][0]; j < LocDims[1] + GhDims[1][0]; j++)
+          for (i = GhDims[0][0]; i < LocDims[0] + GhDims[0][0]; i++) {
+            w = dtfac * (sqrt(fabs(Efnew[(k * x1len + j) * x0len + i] *
+                                   Efold[(k * x1len + j) * x0len + i])) +
+                         atol);
+            diff = Efnew[(k * x1len + j) * x0len + i] - Efold[(k * x1len + j) * x0len + i];
+            tmp = fabs(diff / w);
+            loc_est = (loc_est > tmp) ? loc_est : tmp;
+          }
     }
-    else {
-      for (k=GhDims[2][0]; k<LocDims[2]+GhDims[2][0]; k++) 
-	for (j=GhDims[1][0]; j<LocDims[1]+GhDims[1][0]; j++)
-	  for (i=GhDims[0][0]; i<LocDims[0]+GhDims[0][0]; i++) {
-	    w = dtfac*(sqrt(fabs(Efnew[(k*x1len + j)*x0len + i]
-				*Efold[(k*x1len + j)*x0len + i])) 
-			  + atol);
-	    diff = Efnew[(k*x1len + j)*x0len + i] 
-  	         - Efold[(k*x1len + j)*x0len + i];
-	    tmp = fabs(diff/w);
-	    loc_est = (loc_est > tmp) ? loc_est : tmp;
-	  }
-    }
-    
+
     // communicate to obtain overall sum/max
     Real glob_est;
-    Eint Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
+    Eint Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
 #ifdef USE_MPI
-    if (Nglobal == LocDims[0]*LocDims[1]*LocDims[2])  glob_est = loc_est;
+    if (Nglobal == LocDims[0] * LocDims[1] * LocDims[2])
+      glob_est = loc_est;
     else {
       MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-      if (dtnorm > 0.0) 
-	MPI_Allreduce(&loc_est,&glob_est,1,DataType,MPI_SUM,MPI_COMM_WORLD);
+      if (dtnorm > 0.0)
+        MPI_Allreduce(&loc_est, &glob_est, 1, DataType, MPI_SUM, MPI_COMM_WORLD);
       else
-	MPI_Allreduce(&loc_est,&glob_est,1,DataType,MPI_MAX,MPI_COMM_WORLD);
+        MPI_Allreduce(&loc_est, &glob_est, 1, DataType, MPI_MAX, MPI_COMM_WORLD);
     }
 #else
     glob_est = loc_est;
 #endif
-    
+
     // compute overall norm
-    if (dtnorm > 0.0) glob_est = enzo::pow(glob_est/Nglobal, 1.0/dtnorm);
-    
+    if (dtnorm > 0.0)
+      glob_est = enzo::pow(glob_est / Nglobal, 1.0 / dtnorm);
+
     // compute time step estimate (physical units)
-    dt_suggest = (glob_est == 0.0) ? huge_number : dt/glob_est;
+    dt_suggest = (glob_est == 0.0) ? huge_number : dt / glob_est;
     dt_suggest = enzo::min(dt_suggest, huge_number);
-    
+
     // limit maximum growth per step
-    dt_suggest = enzo::min(dt_suggest, 1.1*dt);
-    
+    dt_suggest = enzo::min(dt_suggest, 1.1 * dt);
+
     // rescale dt estimates to normalized values
     dt_suggest /= TimeUnits;
-    
+
     // account for min/max time step size (according to user)
     dt_suggest = enzo::max(dt_suggest, mindt);
     dt_suggest = enzo::min(dt_suggest, maxdt);
 
-    if (debug)  enzo::print("    dt_suggest = {:8.2e}\n", dt_suggest);
+    if (debug)
+      enzo::print("    dt_suggest = {:8.2e}\n", dt_suggest);
     if (dt_suggest > 0.0)
       ThisGrid->GridData->SetMaxRadiationDt(dt_suggest);
 
-  } // end if (dtfac > 0.0)
+  }  // end if (dtfac > 0.0)
   else if (maxdt > 0.0) {
     dt_suggest = maxdt;
-    if (debug)  enzo::print("    dt_suggest = {:8.2e}\n", dt_suggest);
+    if (debug)
+      enzo::print("    dt_suggest = {:8.2e}\n", dt_suggest);
     if (dt_suggest > 0.0)
       ThisGrid->GridData->SetMaxRadiationDt(dt_suggest);
   }
 
   // rescale results back to Enzo units
-  sol->scale_component(0,EScale);
-  
+  sol->scale_component(0, EScale);
+
   // rescale the time to normalized values
   dt /= TimeUnits;
   told /= TimeUnits0;
@@ -462,8 +464,9 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
 #else
   Real ftime = 0.0;
 #endif
-  FStime += ftime-stime;
-  if (debug)  enzo::print("    FS cumulative wall time = {:g}\n", FStime);
+  FStime += ftime - stime;
+  if (debug)
+    enzo::print("    FS cumulative wall time = {:g}\n", FStime);
 
   if (debug)
     enzo::print("  =====================================================================\n");

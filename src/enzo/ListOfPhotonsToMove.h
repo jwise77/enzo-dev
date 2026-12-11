@@ -2,13 +2,13 @@
 /
 / List of Photons to be moved
 /
-*****************************/ 
+*****************************/
 
 struct ListOfPhotonsToMove {
-  PhotonPackageEntry  *PhotonPackage;
+  PhotonPackageEntry *PhotonPackage;
   ListOfPhotonsToMove *NextPackageToMove;
   grid *FromGrid;
-  grid *ToGrid;  
+  grid *ToGrid;
   Eint ToLevel;
   Eint ToProcessor;
   Eint ToGridNum;

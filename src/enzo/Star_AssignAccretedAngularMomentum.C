@@ -24,9 +24,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-void Star::AssignAccretedAngularMomentum(void)
-{
-
+void Star::AssignAccretedAngularMomentum(void) {
   if (CurrentGrid == NULL)
     return;
 
@@ -35,39 +33,35 @@ void Star::AssignAccretedAngularMomentum(void)
   Real dummy[2], AccretedAngularMomentum[] = {0.0, 0.0, 0.0};
   double dummy_double[2];
   char line[MAX_LINE_LENGTH];
-  
+
   if ((fptr = fopen(MBHParticleIOFilename, "r")) == NULL) {
     enzo::print(stderr, "Error opening file {}\n", MBHParticleIOFilename);
     enzo::print(stderr, "Assume zero angular momentum accreted onto MBH so far.\n");
   } else {
-
     // naturally, the last line in the file matching the ID is used for angular momentum
-    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) 
+    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
       if (line[0] != '#') {
-	// order: time, regular star count, MBH id, MBH mass, MBH angular momentum 
-	if (enzo::scan_values(line,
-			      dummy[0], dummy_int[0], dummy_int[1], dummy_double[0],
-			      AccretedAngularMomentum[0], AccretedAngularMomentum[1],
-			      AccretedAngularMomentum[2], dummy_double[1]) != 8) {
-	  ENZO_VFAIL("star::AAAM: File structure wrong: {}\n", MBHParticleIOFilename)
-	}
+        // order: time, regular star count, MBH id, MBH mass, MBH angular momentum
+        if (enzo::scan_values(line, dummy[0], dummy_int[0], dummy_int[1], dummy_double[0],
+                              AccretedAngularMomentum[0], AccretedAngularMomentum[1],
+                              AccretedAngularMomentum[2], dummy_double[1]) != 8) {
+          ENZO_VFAIL("star::AAAM: File structure wrong: {}\n", MBHParticleIOFilename)
+        }
 
-	// go through the file and pick the right one that matches the ID
-	if (Identifier == dummy_int[1]) {
-
-	  // accreted angular momentum
-	  for (dim = 0; dim < MAX_DIMENSION; dim++) 
-	    accreted_angmom[dim] = AccretedAngularMomentum[dim];
-	  // not ejected mass yet
-	  NotEjectedMass = dummy_double[1];
-//	  NotEjectedMass = fmod((double)(Mass * MBHFeedbackMassEjectionFraction), 
-//				(double)(MBHFeedbackJetsThresholdMass));	  
-	}
+        // go through the file and pick the right one that matches the ID
+        if (Identifier == dummy_int[1]) {
+          // accreted angular momentum
+          for (dim = 0; dim < MAX_DIMENSION; dim++)
+            accreted_angmom[dim] = AccretedAngularMomentum[dim];
+          // not ejected mass yet
+          NotEjectedMass = dummy_double[1];
+          //	  NotEjectedMass = fmod((double)(Mass * MBHFeedbackMassEjectionFraction),
+          //				(double)(MBHFeedbackJetsThresholdMass));
+        }
       }
 
     fclose(fptr);
   }
 
   return;
-
 }

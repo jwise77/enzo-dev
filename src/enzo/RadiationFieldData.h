@@ -4,16 +4,14 @@
 /
 ***********************************************************************/
 
-struct RadiationFieldDataType
-{
-
+struct RadiationFieldDataType {
   FLOAT TimeFieldLastUpdated;
-  Eint  RadiationShield;
+  Eint RadiationShield;
 
   /* Frequency dependant information (constant). */
 
   Eint NumberOfFrequencyBins;
-  Real FrequencyBinWidth;    // in log10(eV)
+  Real FrequencyBinWidth;  // in log10(eV)
 
   Real *HICrossSection;
   Real *HeICrossSection;
@@ -61,5 +59,4 @@ struct RadiationFieldDataType
   Eint NumberOfLWRedshiftBins;
   Real *LymanWerner_J21;
   Real *LymanWerner_redshift;
-
 };

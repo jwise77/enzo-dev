@@ -11,10 +11,10 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 // This routine intializes a new simulation based on the parameter file.
 //
- 
+
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -28,63 +28,58 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
- 
- 
+
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
- 
- 
-Eint GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
-			      HierarchyEntry &TopGrid, TopGridData &MetaData)
-{
+
+Eint GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                      TopGridData &MetaData) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
- 
+
   /* declarations */
- 
-  char  line[MAX_LINE_LENGTH];
-  Eint   ret;
- 
+
+  char line[MAX_LINE_LENGTH];
+  Eint ret;
+
   /* Error check. */
- 
+
   if (!UniformGravity)
     enzo::print(stderr, "warning: UniformGravity is off, should be on");
- 
+
   /* set default parameters */
- 
+
   Real GravityEquilibriumTestScaleHeight = 0.1;
- 
+
   /* read input from file */
- 
+
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
- 
     ret = 0;
- 
+
     /* read parameters */
- 
-    ret += enzo::read_param(line, "GravityEquilibriumTestScaleHeight", GravityEquilibriumTestScaleHeight);
- 
+
+    ret += enzo::read_param(line, "GravityEquilibriumTestScaleHeight",
+                            GravityEquilibriumTestScaleHeight);
+
     /* if the line is suspicious, issue a warning */
- 
-    if (ret == 0 && strstr(line, "=") &&
-	strstr(line, "GravityEquilibriumTest") && line[0] != '#')
+
+    if (ret == 0 && strstr(line, "=") && strstr(line, "GravityEquilibriumTest") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
- 
-  } // end input from parameter file
- 
+
+  }  // end input from parameter file
+
   /* Set up grid. */
- 
-  if (TopGrid.GridData->GravityEquilibriumTestInitializeGrid(
-				GravityEquilibriumTestScaleHeight
-						  ) == FAIL){
+
+  if (TopGrid.GridData->GravityEquilibriumTestInitializeGrid(GravityEquilibriumTestScaleHeight) ==
+      FAIL) {
     ENZO_FAIL("Error in GravityEquilibriumTestInitializeGrid.\n");
   }
- 
+
   /* set up field names and units */
- 
+
   Eint count = 0;
   DataLabel[count++] = DensName;
   DataLabel[count++] = TEName;
@@ -93,20 +88,20 @@ Eint GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr,
   DataLabel[count++] = Vel1Name;
   DataLabel[count++] = Vel2Name;
   DataLabel[count++] = Vel3Name;
- 
+
   DataUnits[0] = NULL;
   DataUnits[1] = NULL;
   DataUnits[2] = NULL;
   DataUnits[3] = NULL;
   DataUnits[4] = NULL;
   DataUnits[5] = NULL;
- 
+
   /* Write parameters to parameter output file */
- 
+
   if (MyProcessorNumber == ROOT_PROCESSOR)
 
-    enzo::print(Outfptr, "GravityEquilibriumTestScaleHeight = {:g}\n", GravityEquilibriumTestScaleHeight);
- 
+    enzo::print(Outfptr, "GravityEquilibriumTestScaleHeight = {:g}\n",
+                GravityEquilibriumTestScaleHeight);
+
   return SUCCESS;
- 
 }

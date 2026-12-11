@@ -35,20 +35,16 @@
 
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], Eint level, FLOAT star_pos[],
-				   double star_mass, Real star_last_accretion_rate, star_type star_type,
-				   grid *star_CurrentGrid, 
-				   Real StarLevelCellWidth, Real dtForThisStar,
-				   Real &Radius, double &Subtraction);
+                                    double star_mass, Real star_last_accretion_rate,
+                                    star_type star_type, grid *star_CurrentGrid,
+                                    Real StarLevelCellWidth, Real dtForThisStar, Real &Radius,
+                                    double &Subtraction);
 
-Eint StarParticleSubtractAccretedMass(TopGridData *MetaData, 
-				     LevelHierarchyEntry *LevelArray[], Eint level, 
-				     Star *&AllStars)
-{
-
+Eint StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+                                      Eint level, Star *&AllStars) {
   Star *cstar;
   bool MarkedSubgrids = false;
   Eint l, SphereContained, SphereContainedNextLevel, dummy;
@@ -76,18 +72,14 @@ Eint StarParticleSubtractAccretedMass(TopGridData *MetaData,
 
   /* Set the units. */
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
   for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
+    //    if (debug)
+    //      cstar->PrintInfo();
 
-//    if (debug)
-//      cstar->PrintInfo();
-
-    if (cstar->ReturnType() != BlackHole && 
-	enzo::abs(cstar->ReturnType()) != MBH)
+    if (cstar->ReturnType() != BlackHole && enzo::abs(cstar->ReturnType()) != MBH)
       continue;
 
     if (enzo::abs(cstar->ReturnType()) == MBH && MBHAccretion <= 0)
@@ -96,113 +88,106 @@ Eint StarParticleSubtractAccretedMass(TopGridData *MetaData,
     /* Now let us do the job! */
 
     switch (cstar->ReturnType()) {
-    case BlackHole:
+      case BlackHole:
 
-      /* If BlackHole, subtract mass from a single cell (old way) so as 
-	 not to bother John or others at the moment! */ 
+        /* If BlackHole, subtract mass from a single cell (old way) so as 
+	 not to bother John or others at the moment! */
 
-      if (cstar->SubtractAccretedMassFromCell() == FAIL) {
-	ENZO_FAIL("Error in star::SubtractAccretedMass.\n");
-      }
+        if (cstar->SubtractAccretedMassFromCell() == FAIL) {
+          ENZO_FAIL("Error in star::SubtractAccretedMass.\n");
+        }
 
-      break;
+        break;
 
-    case MBH:
+      case MBH:
 
-      /* If MBH, subtract mass from multiple cells defined by MBHAccretionRadius */
+        /* If MBH, subtract mass from multiple cells defined by MBHAccretionRadius */
 
-      dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
-      StarLevelCellWidth = RootCellWidth / powf(Real(RefineBy), Real(cstar->ReturnLevel()));
+        dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
+        StarLevelCellWidth = RootCellWidth / powf(Real(RefineBy), Real(cstar->ReturnLevel()));
 
-      /* Compute some parameters, similar to Star_CalculateFeedbackParameters */
+        /* Compute some parameters, similar to Star_CalculateFeedbackParameters */
 
+        CalculateSubtractionParameters(
+            LevelArray, level, cstar->ReturnPosition(), cstar->ReturnMass(),
+            cstar->ReturnLastAccretionRate(), cstar->ReturnType(), cstar->ReturnCurrentGrid(),
+            StarLevelCellWidth, dtForThisStar, influenceRadius, Subtraction);
 
-      CalculateSubtractionParameters(LevelArray, level, cstar->ReturnPosition(), cstar->ReturnMass(),
-				     cstar->ReturnLastAccretionRate(), cstar->ReturnType(),
-				     cstar->ReturnCurrentGrid(), 
-				     StarLevelCellWidth, dtForThisStar, 
-				     influenceRadius, Subtraction);
+        //      fprintf(stdout, "SPSAM: Subtraction=%g, influenceRadius=%g\n", Subtraction, influenceRadius);
 
-//      fprintf(stdout, "SPSAM: Subtraction=%g, influenceRadius=%g\n", Subtraction, influenceRadius); 
-
-      /* Determine if a sphere with influenceRadius is enclosed within grids on this level 
+        /* Determine if a sphere with influenceRadius is enclosed within grids on this level 
 	 we use FindFeedbackSphere function, but we are not doing any "feedback" here; 
 	 we simply subtract the mass */
 
-      cstar->FindFeedbackSphere(LevelArray, level, influenceRadius, 
-				Subtraction, dummy_float, 
-				SphereContained, dummy, DensityUnits, 
-				LengthUnits, TemperatureUnits, TimeUnits, 
-				VelocityUnits, Time, MarkedSubgrids);
+        cstar->FindFeedbackSphere(LevelArray, level, influenceRadius, Subtraction, dummy_float,
+                                  SphereContained, dummy, DensityUnits, LengthUnits,
+                                  TemperatureUnits, TimeUnits, VelocityUnits, Time, MarkedSubgrids);
 
-      /* If something weird happens, don't bother. */
+        /* If something weird happens, don't bother. */
 
-      if ( influenceRadius <= tiny_number || 
-	   influenceRadius >= RootCellWidth/2 )
-	break;
+        if (influenceRadius <= tiny_number || influenceRadius >= RootCellWidth / 2)
+          break;
 
-      /* Determine if a sphere is enclosed within the grids on next level
+        /* Determine if a sphere is enclosed within the grids on next level
 	 If that is the case, we perform SubtractAccretedMass not here, 
 	 but in the EvolveLevel of the next level. */
-      
-      SphereContainedNextLevel = FALSE;
 
-      if (LevelArray[level+1] != NULL) {
-	cstar->FindFeedbackSphere(LevelArray, level+1, influenceRadius, 
-				  Subtraction, dummy_float, 
-				  SphereContainedNextLevel, dummy, DensityUnits, 
-				  LengthUnits, TemperatureUnits, TimeUnits, 
-				  VelocityUnits, Time, MarkedSubgrids);
-      }
+        SphereContainedNextLevel = FALSE;
 
-//    fprintf(stdout, "SPSAM: SkipMassRemoval=%" ISYM ", SphereContained=%" ISYM ", SphereContainedNextLevel=%" ISYM "\n", 
-//	    SkipMassRemoval, SphereContained, SphereContainedNextLevel);  
+        if (LevelArray[level + 1] != NULL) {
+          cstar->FindFeedbackSphere(LevelArray, level + 1, influenceRadius, Subtraction,
+                                    dummy_float, SphereContainedNextLevel, dummy, DensityUnits,
+                                    LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, Time,
+                                    MarkedSubgrids);
+        }
 
-      /* Quit this routine when 
+        //    fprintf(stdout, "SPSAM: SkipMassRemoval=%" ISYM ", SphereContained=%" ISYM ", SphereContainedNextLevel=%" ISYM "\n",
+        //	    SkipMassRemoval, SphereContained, SphereContainedNextLevel);
+
+        /* Quit this routine when 
 	 (1) sphere is not contained, or 
-	 (2) sphere is contained, but the next level can contain the sphere, too. */ 
-      if ((SphereContained == FALSE) ||
-	  (SphereContained == TRUE && SphereContainedNextLevel == TRUE))
-	break;
+	 (2) sphere is contained, but the next level can contain the sphere, too. */
+        if ((SphereContained == FALSE) ||
+            (SphereContained == TRUE && SphereContainedNextLevel == TRUE))
+          break;
 
-//      if ((cstar->ReturnLastAccretionRate() < tiny_number) ||
-//	  ABS(Subtraction) < tiny_number)
-//	break;
+        //      if ((cstar->ReturnLastAccretionRate() < tiny_number) ||
+        //	  ABS(Subtraction) < tiny_number)
+        //	break;
 
-      /* Now set cells within the radius to their values after subtraction. */
-      
-      Eint CellsModified = 0;
-      
-      for (l = level; l < MAX_DEPTH_OF_HIERARCHY; l++)
-	for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel) 
-	  Temp->GridData->SubtractAccretedMassFromSphere
-	    (cstar, l, influenceRadius, DensityUnits, LengthUnits, 
-	     VelocityUnits, TemperatureUnits, TimeUnits, Subtraction, 
-	     CellsModified);
+        /* Now set cells within the radius to their values after subtraction. */
 
-//    fprintf(stdout, "StarParticleSubtractAccretedMass[%" ISYM"][%" ISYM"]: "
-//	    "Radius = %e pc, changed %" ISYM" cells.\n", 
-//	    cstar->ReturnID(), level, influenceRadius*LengthUnits/pc, CellsModified); 
+        Eint CellsModified = 0;
+
+        for (l = level; l < MAX_DEPTH_OF_HIERARCHY; l++)
+          for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
+            Temp->GridData->SubtractAccretedMassFromSphere(
+                cstar, l, influenceRadius, DensityUnits, LengthUnits, VelocityUnits,
+                TemperatureUnits, TimeUnits, Subtraction, CellsModified);
+
+        //    fprintf(stdout, "StarParticleSubtractAccretedMass[%" ISYM"][%" ISYM"]: "
+        //	    "Radius = %e pc, changed %" ISYM" cells.\n",
+        //	    cstar->ReturnID(), level, influenceRadius*LengthUnits/pc, CellsModified);
 
 #ifdef UNUSED
-      temp_int = CellsModified;
-      MPI_Reduce(&temp_int, &CellsModified, 1, MPI_INT, MPI_SUM, ROOT_PROCESSOR,
-		 MPI_COMM_WORLD);
+        temp_int = CellsModified;
+        MPI_Reduce(&temp_int, &CellsModified, 1, MPI_INT, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
 
-      if (debug) {
-	if (cstar->ReturnFeedbackFlag() != FORMATION)
-	  enzo::print(stdout, "StarParticleSubtractAccretedMass[{}][{}]: Radius = {:g} pc\n", cstar->ReturnID(), level, influenceRadius*LengthUnits/pc_cm);
-	enzo::print(stdout, "StarParticleSubtractAccretedMass[{}][{}]: changed {} cells.\n", cstar->ReturnID(), level, CellsModified);
-      }
-#endif      
+        if (debug) {
+          if (cstar->ReturnFeedbackFlag() != FORMATION)
+            enzo::print(stdout, "StarParticleSubtractAccretedMass[{}][{}]: Radius = {:g} pc\n",
+                        cstar->ReturnID(), level, influenceRadius * LengthUnits / pc_cm);
+          enzo::print(stdout, "StarParticleSubtractAccretedMass[{}][{}]: changed {} cells.\n",
+                      cstar->ReturnID(), level, CellsModified);
+        }
+#endif
 
-      break;
+        break;
 
-    } // ENDSWITCH ReturnType()
+    }  // ENDSWITCH ReturnType()
 
-  } // ENDFOR stars
+  }  // ENDFOR stars
 
   LCAPERF_STOP("StarParticleSubtractAccretedMass");
   return SUCCESS;
-
 }

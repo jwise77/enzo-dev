@@ -27,21 +27,18 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
-Eint Star::DeleteCopyInGridGlobal(LevelHierarchyEntry *LevelArray[])
-{
-
+Eint Star::DeleteCopyInGridGlobal(LevelHierarchyEntry *LevelArray[]) {
   Eint i, NumberOfGrids, changedGrid = INT_UNDEFINED;
   HierarchyEntry **Grids;
-  
+
   NumberOfGrids = GenerateGridArray(LevelArray, this->level, &Grids);
   if (this->CurrentGrid != NULL)  // i.e. star on local processor
     for (i = 0; i < NumberOfGrids; i++)
       if (Grids[i]->GridData == this->CurrentGrid) {
-	changedGrid = i;
-	break;
+        changedGrid = i;
+        break;
       }
 
 #ifdef USE_MPI
@@ -50,17 +47,17 @@ Eint Star::DeleteCopyInGridGlobal(LevelHierarchyEntry *LevelArray[])
 
   if (changedGrid == INT_UNDEFINED) {
     if (debug)
-      enzo::print(stdout, "Star::DeleteCopyInGridGlobal: WARNING -- star {} not found...\n", this->Identifier);
-    delete [] Grids;
+      enzo::print(stdout, "Star::DeleteCopyInGridGlobal: WARNING -- star {} not found...\n",
+                  this->Identifier);
+    delete[] Grids;
     return SUCCESS;
   }
 
-  if (this->CurrentGrid != NULL) // meaning that the grid is on this processor
+  if (this->CurrentGrid != NULL)  // meaning that the grid is on this processor
     this->DeleteCopyInGrid();
   Grids[changedGrid]->GridData->NumberOfStars--;
 
-  delete [] Grids;
+  delete[] Grids;
 
   return SUCCESS;
-
 }

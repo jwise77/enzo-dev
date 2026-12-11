@@ -12,7 +12,7 @@
 /    SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -22,12 +22,10 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::AppendForcingToBaryonFields()
-{
- 
+
+Eint grid::AppendForcingToBaryonFields() {
   /* check if this does concern us. */
- 
+
   if (ProcessorNumber == MyProcessorNumber) {
     Eint size = 1;
     for (Eint dim = 0; dim < GridRank; dim++)
@@ -35,24 +33,24 @@ Eint grid::AppendForcingToBaryonFields()
     if (RandomForcingField[0] == NULL) {
       RandomForcingField[0] = new Real[size];
       for (Eint i = 0; i < size; i++)
-	RandomForcingField[0][i] = 0.0;
+        RandomForcingField[0][i] = 0.0;
     }
     if (GridRank > 1)
       if (RandomForcingField[1] == NULL) {
-	RandomForcingField[1] = new Real[size];
-	for (Eint i = 0; i < size; i++)
-	  RandomForcingField[1][i] = 0.0;
+        RandomForcingField[1] = new Real[size];
+        for (Eint i = 0; i < size; i++)
+          RandomForcingField[1][i] = 0.0;
       }
     if (GridRank > 2)
       if (RandomForcingField[2] == NULL) {
-	RandomForcingField[2] = new Real[size];
-	for (Eint i = 0; i < size; i++)
-	  RandomForcingField[2][i] = 0.0;
+        RandomForcingField[2] = new Real[size];
+        for (Eint i = 0; i < size; i++)
+          RandomForcingField[2][i] = 0.0;
       }
   }
- 
+
   /* Add RandomForcingFields as extra BaryonFields. */
- 
+
   BaryonField[NumberOfBaryonFields] = RandomForcingField[0];
   FieldType[NumberOfBaryonFields++] = Velocity1;
   if (GridRank > 1) {
@@ -63,12 +61,11 @@ Eint grid::AppendForcingToBaryonFields()
     BaryonField[NumberOfBaryonFields] = RandomForcingField[2];
     FieldType[NumberOfBaryonFields++] = Velocity3;
   }
- 
+
   /*  if (debug)
     printf("ForcingAppended[%" ISYM"] NBF %" ISYM"\n", ProcessorNumber,
 	   NumberOfBaryonFields);
   */
- 
+
   return SUCCESS;
- 
 }

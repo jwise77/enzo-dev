@@ -12,216 +12,195 @@
 
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE CIC_DEPOSIT  \\\\\\\\\\\\\\\\\\\\\\c */
-/* Subroutine */ 
-extern "C" Eint cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, 
-		Eint *ndim, Eint *npositions, Real *mass, Real *field, 
-		FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3, 
-		Real *cellsize)
-{
-    /* System generated locals */
-    Eint field_dim1, field_dim2, field_offset, i__1;
-    FLOAT r__1, r__2;
+/* Subroutine */
+extern "C" Eint cic_deposit_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim, Eint *npositions,
+                              Real *mass, Real *field, FLOAT *leftedge, Eint *dim1, Eint *dim2,
+                              Eint *dim3, Real *cellsize) {
+  /* System generated locals */
+  Eint field_dim1, field_dim2, field_offset, i__1;
+  FLOAT r__1, r__2;
 
-    /* Local variables */
-    static Eint n, i1, j1, k1;
-    static FLOAT dx, dy, dz, fact, xpos, ypos, zpos;
-    static FLOAT edge1, edge2, edge3;
+  /* Local variables */
+  static Eint n, i1, j1, k1;
+  static FLOAT dx, dy, dz, fact, xpos, ypos, zpos;
+  static FLOAT edge1, edge2, edge3;
 
-/*  PERFORMS 1/2/3D CLOUD-IN-CELL INTERPOLATION FROM FIELD TO SUMFIELD */
+  /*  PERFORMS 1/2/3D CLOUD-IN-CELL INTERPOLATION FROM FIELD TO SUMFIELD */
 
-/*  written by: Greg Bryan */
-/*  date:       January, 1998 */
-/*  modified1: */
+  /*  written by: Greg Bryan */
+  /*  date:       January, 1998 */
+  /*  modified1: */
 
-/*  PURPOSE: This routine performs a three-dimension, second-order */
-/*           interpolation from field to sumfield (without clearing sumfield */
-/*           first) at the positions specified. */
+  /*  PURPOSE: This routine performs a three-dimension, second-order */
+  /*           interpolation from field to sumfield (without clearing sumfield */
+  /*           first) at the positions specified. */
 
-/*  INPUTS: */
-/*     ndim       - dimensionality */
-/*     cellsize   - the cell size of field */
-/*     dim1,2,3   - real dimensions of field */
-/*     leftedge   - the left edge(s) of field */
-/*     npositions - number of particles */
-/*     posx,y,z   - particle positions */
-/*     sumfield   - 1D field (length npositions) of masses */
+  /*  INPUTS: */
+  /*     ndim       - dimensionality */
+  /*     cellsize   - the cell size of field */
+  /*     dim1,2,3   - real dimensions of field */
+  /*     leftedge   - the left edge(s) of field */
+  /*     npositions - number of particles */
+  /*     posx,y,z   - particle positions */
+  /*     sumfield   - 1D field (length npositions) of masses */
 
-/*  OUTPUT ARGUMENTS: */
-/*     field      - field to be deposited to */
+  /*  OUTPUT ARGUMENTS: */
+  /*     field      - field to be deposited to */
 
-/*  EXTERNALS: */
+  /*  EXTERNALS: */
 
-/*  LOCALS: */
+  /*  LOCALS: */
 
-/* ----------------------------------------------------------------------- */
+  /* ----------------------------------------------------------------------- */
 
+  /* ----------------------------------------------------------------------- */
 
-/* ----------------------------------------------------------------------- */
+  /*  argument declarations */
 
-/*  argument declarations */
+  /*  locals */
 
+  /* \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////// */
+  /* ======================================================================= */
 
-/*  locals */
+  /* Parameter adjustments */
+  --mass;
+  --posz;
+  --posy;
+  --posx;
+  --leftedge;
+  field_dim1 = *dim1;
+  field_dim2 = *dim2;
+  field_offset = 1 + field_dim1 * (1 + field_dim2);
+  field -= field_offset;
 
+  /* Function Body */
+  fact = ((FLOAT)1.0) / *cellsize;
+  edge1 = (FLOAT)(*dim1) - 0.5001;
+  edge2 = (FLOAT)(*dim2) - 0.5001;
+  edge3 = (FLOAT)(*dim3) - 0.5001;
 
-/* \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////// */
-/* ======================================================================= */
+  /*     1D */
 
-    /* Parameter adjustments */
-    --mass;
-    --posz;
-    --posy;
-    --posx;
-    --leftedge;
-    field_dim1 = *dim1;
-    field_dim2 = *dim2;
-    field_offset = 1 + field_dim1 * (1 + field_dim2);
-    field -= field_offset;
+  if (*ndim == 1) {
+    i__1 = *npositions;
+    for (n = 1; n <= i__1; ++n) {
+      /*           Compute the position of the central cell */
 
-    /* Function Body */
-    fact = ((FLOAT) 1.0) / *cellsize;
-    edge1 = (FLOAT) (*dim1) - 0.5001;
-    edge2 = (FLOAT) (*dim2) - 0.5001;
-    edge3 = (FLOAT) (*dim3) - 0.5001;
+      /* Computing min */
+      /* Computing max */
+      r__2 = (posx[n] - leftedge[1]) * fact;
+      r__1 = enzo::max(r__2, 0.5001);
+      xpos = enzo::min(r__1, edge1);
 
-/*     1D */
+      /*           Convert this into an int index */
 
-    if (*ndim == 1) {
+      i1 = (Eint)(xpos + ((FLOAT)0.5));
 
-	i__1 = *npositions;
-	for (n = 1; n <= i__1; ++n) {
+      /*           Compute the weights */
 
-/*           Compute the position of the central cell */
+      dx = (Real)i1 + ((FLOAT)0.5) - xpos;
 
-/* Computing min */
-/* Computing max */
-	    r__2 = (posx[n] - leftedge[1]) * fact;
-	    r__1 = enzo::max(r__2,0.5001);
-	    xpos = enzo::min(r__1,edge1);
+      /*           Interpolate from field into sumfield */
 
-/*           Convert this into an int index */
-
-	    i1 = (Eint) (xpos + ((FLOAT) 0.5));
-
-/*           Compute the weights */
-
-	    dx = (Real) i1 + ((FLOAT) 0.5) - xpos;
-
-/*           Interpolate from field into sumfield */
-
-	    field[i1 + (field_dim2 + 1) * field_dim1] += mass[n] * dx;
-	    field[i1 + 1 + (field_dim2 + 1) * field_dim1] += mass[n] * (((FLOAT) 1.0) - 
-		    dx);
-
-	}
-
+      field[i1 + (field_dim2 + 1) * field_dim1] += mass[n] * dx;
+      field[i1 + 1 + (field_dim2 + 1) * field_dim1] += mass[n] * (((FLOAT)1.0) - dx);
     }
+  }
 
-/*     2D */
+  /*     2D */
 
-    if (*ndim == 2) {
+  if (*ndim == 2) {
+    i__1 = *npositions;
+    for (n = 1; n <= i__1; ++n) {
+      /*           Compute the position of the central cell */
 
-	i__1 = *npositions;
-	for (n = 1; n <= i__1; ++n) {
+      /* Computing min */
+      /* Computing max */
+      r__2 = (posx[n] - leftedge[1]) * fact;
+      r__1 = enzo::max(r__2, 0.5001);
+      xpos = enzo::min(r__1, edge1);
+      /* Computing min */
+      /* Computing max */
+      r__2 = (posy[n] - leftedge[2]) * fact;
+      r__1 = enzo::max(r__2, 0.5001);
+      ypos = enzo::min(r__1, edge2);
 
-/*           Compute the position of the central cell */
+      /*           Convert this into an int index */
 
-/* Computing min */
-/* Computing max */
-	    r__2 = (posx[n] - leftedge[1]) * fact;
-	    r__1 = enzo::max(r__2,0.5001);
-	    xpos = enzo::min(r__1,edge1);
-/* Computing min */
-/* Computing max */
-	    r__2 = (posy[n] - leftedge[2]) * fact;
-	    r__1 = enzo::max(r__2,0.5001);
-	    ypos = enzo::min(r__1,edge2);
+      i1 = (Eint)(xpos + ((FLOAT)0.5));
+      j1 = (Eint)(ypos + ((FLOAT)0.5));
 
-/*           Convert this into an int index */
+      /*           Compute the weights */
 
-	    i1 = (Eint) (xpos + ((FLOAT) 0.5));
-	    j1 = (Eint) (ypos + ((FLOAT) 0.5));
+      dx = (Real)i1 + ((FLOAT)0.5) - xpos;
+      dy = (Real)j1 + ((FLOAT)0.5) - ypos;
 
-/*           Compute the weights */
+      /*           Interpolate from field into sumfield */
 
-	    dx = (Real) i1 + ((FLOAT) 0.5) - xpos;
-	    dy = (Real) j1 + ((FLOAT) 0.5) - ypos;
-
-/*           Interpolate from field into sumfield */
-
-	    field[i1 + (j1 + field_dim2) * field_dim1] += mass[n] * dx * dy;
-	    field[i1 + 1 + (j1 + field_dim2) * field_dim1] += mass[n] * (((FLOAT) 1.0) 
-		    - dx) * dy;
-	    field[i1 + (j1 + 1 + field_dim2) * field_dim1] += mass[n] * dx * (
-		    ((FLOAT) 1.0) - dy);
-	    field[i1 + 1 + (j1 + 1 + field_dim2) * field_dim1] += mass[n] * (
-		    ((FLOAT) 1.0) - dx) * (((FLOAT) 1.0) - dy);
-
-	}
-
+      field[i1 + (j1 + field_dim2) * field_dim1] += mass[n] * dx * dy;
+      field[i1 + 1 + (j1 + field_dim2) * field_dim1] += mass[n] * (((FLOAT)1.0) - dx) * dy;
+      field[i1 + (j1 + 1 + field_dim2) * field_dim1] += mass[n] * dx * (((FLOAT)1.0) - dy);
+      field[i1 + 1 + (j1 + 1 + field_dim2) * field_dim1] +=
+          mass[n] * (((FLOAT)1.0) - dx) * (((FLOAT)1.0) - dy);
     }
+  }
 
-/*     3D */
+  /*     3D */
 
-    if (*ndim == 3) {
+  if (*ndim == 3) {
+    i__1 = *npositions;
+    for (n = 1; n <= i__1; ++n) {
+      /*           Compute the position of the central cell */
 
-	i__1 = *npositions;
-	for (n = 1; n <= i__1; ++n) {
+      /* Computing min */
+      /* Computing max */
+      r__2 = (posx[n] - leftedge[1]) * fact;
+      r__1 = enzo::max(r__2, 0.5001);
+      xpos = enzo::min(r__1, edge1);
+      /* Computing min */
+      /* Computing max */
+      r__2 = (posy[n] - leftedge[2]) * fact;
+      r__1 = enzo::max(r__2, 0.5001);
+      ypos = enzo::min(r__1, edge2);
+      /* Computing min */
+      /* Computing max */
+      r__2 = (posz[n] - leftedge[3]) * fact;
+      r__1 = enzo::max(r__2, 0.5001);
+      zpos = enzo::min(r__1, edge3);
 
-/*           Compute the position of the central cell */
+      /*           Convert this into an integer index */
 
-/* Computing min */
-/* Computing max */
-	    r__2 = (posx[n] - leftedge[1]) * fact;
-	    r__1 = enzo::max(r__2,0.5001);
-	    xpos = enzo::min(r__1,edge1);
-/* Computing min */
-/* Computing max */
-	    r__2 = (posy[n] - leftedge[2]) * fact;
-	    r__1 = enzo::max(r__2,0.5001);
-	    ypos = enzo::min(r__1,edge2);
-/* Computing min */
-/* Computing max */
-	    r__2 = (posz[n] - leftedge[3]) * fact;
-	    r__1 = enzo::max(r__2,0.5001);
-	    zpos = enzo::min(r__1,edge3);
+      i1 = (Eint)(xpos + ((FLOAT)0.5));
+      j1 = (Eint)(ypos + ((FLOAT)0.5));
+      k1 = (Eint)(zpos + ((FLOAT)0.5));
 
-/*           Convert this into an integer index */
+      /*           Compute the weights */
 
-	    i1 = (Eint) (xpos + ((FLOAT) 0.5));
-	    j1 = (Eint) (ypos + ((FLOAT) 0.5));
-	    k1 = (Eint) (zpos + ((FLOAT) 0.5));
+      dx = (FLOAT)i1 + ((FLOAT)0.5) - xpos;
+      dy = (FLOAT)j1 + ((FLOAT)0.5) - ypos;
+      dz = (FLOAT)k1 + ((FLOAT)0.5) - zpos;
 
-/*           Compute the weights */
+      /*           Interpolate from field into sumfield */
 
-	    dx = (FLOAT) i1 + ((FLOAT) 0.5) - xpos;
-	    dy = (FLOAT) j1 + ((FLOAT) 0.5) - ypos;
-	    dz = (FLOAT) k1 + ((FLOAT) 0.5) - zpos;
-
-/*           Interpolate from field into sumfield */
-
-	    field[i1 + (j1 + k1 * field_dim2) * field_dim1] += mass[n] * dx * 
-		    dy * dz;
-	    field[i1 + 1 + (j1 + k1 * field_dim2) * field_dim1] += mass[n] * (
-		    ((FLOAT) 1.0) - dx) * dy * dz;
-	    field[i1 + (j1 + 1 + k1 * field_dim2) * field_dim1] += mass[n] * 
-		    dx * (((FLOAT) 1.0) - dy) * dz;
-	    field[i1 + 1 + (j1 + 1 + k1 * field_dim2) * field_dim1] += mass[n]
-		     * (((FLOAT) 1.0) - dx) * (((FLOAT) 1.0) - dy) * dz;
-	    field[i1 + (j1 + (k1 + 1) * field_dim2) * field_dim1] += mass[n] *
-		     dx * dy * (((FLOAT) 1.0) - dz);
-	    field[i1 + 1 + (j1 + (k1 + 1) * field_dim2) * field_dim1] += mass[
-		    n] * (((FLOAT) 1.0) - dx) * dy * (((FLOAT) 1.0) - dz);
-	    field[i1 + (j1 + 1 + (k1 + 1) * field_dim2) * field_dim1] += mass[
-		    n] * dx * (((FLOAT) 1.0) - dy) * (((FLOAT) 1.0) - dz);
-	    field[i1 + 1 + (j1 + 1 + (k1 + 1) * field_dim2) * field_dim1] += 
-		    mass[n] * (((FLOAT) 1.0) - dx) * (((FLOAT) 1.0) - dy) * (((FLOAT) 1.0) - dz);
-
-	}
-
+      field[i1 + (j1 + k1 * field_dim2) * field_dim1] += mass[n] * dx * dy * dz;
+      field[i1 + 1 + (j1 + k1 * field_dim2) * field_dim1] +=
+          mass[n] * (((FLOAT)1.0) - dx) * dy * dz;
+      field[i1 + (j1 + 1 + k1 * field_dim2) * field_dim1] +=
+          mass[n] * dx * (((FLOAT)1.0) - dy) * dz;
+      field[i1 + 1 + (j1 + 1 + k1 * field_dim2) * field_dim1] +=
+          mass[n] * (((FLOAT)1.0) - dx) * (((FLOAT)1.0) - dy) * dz;
+      field[i1 + (j1 + (k1 + 1) * field_dim2) * field_dim1] +=
+          mass[n] * dx * dy * (((FLOAT)1.0) - dz);
+      field[i1 + 1 + (j1 + (k1 + 1) * field_dim2) * field_dim1] +=
+          mass[n] * (((FLOAT)1.0) - dx) * dy * (((FLOAT)1.0) - dz);
+      field[i1 + (j1 + 1 + (k1 + 1) * field_dim2) * field_dim1] +=
+          mass[n] * dx * (((FLOAT)1.0) - dy) * (((FLOAT)1.0) - dz);
+      field[i1 + 1 + (j1 + 1 + (k1 + 1) * field_dim2) * field_dim1] +=
+          mass[n] * (((FLOAT)1.0) - dx) * (((FLOAT)1.0) - dy) * (((FLOAT)1.0) - dz);
     }
+  }
 
-    return 0;
+  return 0;
 } /* cic_deposit__ */
 
 #endif

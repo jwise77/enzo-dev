@@ -30,10 +30,10 @@
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 #ifdef EMISSIVITY
-Eint grid::ClearEmissivity(){
-  if( MyProcessorNumber != ProcessorNumber)
+Eint grid::ClearEmissivity() {
+  if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  Eint size = GridDimension[0]*GridDimension[1]*GridDimension[2];
+  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   Eint EtaNum;
 
   // Copying what's done in Grid_IdentifyPhysicalQuantities to check
@@ -41,7 +41,7 @@ Eint grid::ClearEmissivity(){
     enzo::print(stderr, "Cannot find EmissivityField.\n");
     return FAIL;
   }
-  for(Eint i=0; i<size; i++) {
+  for (Eint i = 0; i < size; i++) {
     if (BaryonField[EtaNum][i] > 1e-40)
       enzo::print("before clear was {:22.16e}\n", BaryonField[EtaNum][i]);
     BaryonField[EtaNum][i] = 0;

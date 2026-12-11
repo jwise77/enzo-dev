@@ -29,10 +29,7 @@
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
 
-Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid* ToGrids[],
-				     Eint AllLocal)
-{
-
+Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLocal) {
   /* If there are no stars to move, we're done. */
 
   if (NumberOfActiveParticles == 0 || NumberOfSubgrids == 0)
@@ -48,8 +45,7 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid* ToGrids[],
 
   /* Error check. */
 
-  if (BaryonField[NumberOfBaryonFields] == NULL &&
-      MyProcessorNumber == ProcessorNumber) {
+  if (BaryonField[NumberOfBaryonFields] == NULL && MyProcessorNumber == ProcessorNumber) {
     ENZO_FAIL("Subgrid field not present.\n");
   }
 
@@ -62,34 +58,30 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid* ToGrids[],
 
   if (MyProcessorNumber == ProcessorNumber) {
     for (i = 0; i < NumberOfActiveParticles; i++) {
-
       /* Compute index of particle position. */
 
-      i0 = Eint((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / 
-          CellWidth[0][0]);
+      i0 = Eint((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
       if (GridRank > 1)
-        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / 
-            CellWidth[1][0]);
+        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 2)
-        k0 = Eint((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / 
-            CellWidth[2][0]);
+        k0 = Eint((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
       j0 = enzo::max(enzo::min(GridEndIndex[1], j0), GridStartIndex[1]);
       k0 = enzo::max(enzo::min(GridEndIndex[2], k0), GridStartIndex[2]);
 
-      index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
+      index = (k0 * GridDimension[1] + j0) * GridDimension[0] + i0;
 
       /* Find subgrid number of this particle, add to count, and move
 	 star to "fake" grid. */
 
-      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index])-1;
+      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index]) - 1;
 
-      if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids-1) {
-	ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
+      if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids - 1) {
+        ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
       }
 
-    } // ENDFOR particles
+    }  // ENDFOR particles
 
     Real RefinementFactors[MAX_DIMENSION], MassIncrease = 1.0;
     this->ComputeRefinementFactorsFloat(ToGrids[0], RefinementFactors);
@@ -106,19 +98,19 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid* ToGrids[],
         np->IncreaseLevel();
         np->AdjustMassByFactor(MassIncrease);
         np->GridID = ToGrids[subgrid[i]]->ID;
-        
+
         ToGrids[subgrid[i]]->AddActiveParticle(np);
         delete np;
 
         this->NumberOfActiveParticles--;
         ToGrids[subgrid[i]]->NumberOfActiveParticles++;
         NumberToMove[subgrid[i]]++;
-        
-      } // end: if (subgrid[i] >= 0)
+
+      }  // end: if (subgrid[i] >= 0)
 
     }  // end: loop over stars
-    
-  } // end: if (MyProcessorNumber)
+
+  }  // end: if (MyProcessorNumber)
 
   /* Communicate number of send stars to subgrids */
 
@@ -132,13 +124,12 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid* ToGrids[],
   Eint sg;
   for (sg = 0; sg < NumberOfSubgrids; sg++)
     if ((MyProcessorNumber == ProcessorNumber ||
-            MyProcessorNumber == ToGrids[sg]->ProcessorNumber) &&
+         MyProcessorNumber == ToGrids[sg]->ProcessorNumber) &&
         ProcessorNumber != ToGrids[sg]->ProcessorNumber)
       if (NumberToMove[sg] > 0) {
-        if (this->CommunicationSendActiveParticles(ToGrids[sg], 
-                ToGrids[sg]->ProcessorNumber) == FAIL) {
+        if (this->CommunicationSendActiveParticles(ToGrids[sg], ToGrids[sg]->ProcessorNumber) ==
+            FAIL) {
           ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
-          
         }
       }
 

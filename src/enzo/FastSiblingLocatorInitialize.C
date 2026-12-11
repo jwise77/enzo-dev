@@ -15,7 +15,7 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <string.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -27,14 +27,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "FastSiblingLocator.h"
- 
- 
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
-				 Eint TopGridDims[])
-{
- 
+
+Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]) {
   /* Fill out structure. */
- 
+
   Eint dim, i, size = 1;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     Mesh->Dimension[dim] = 1;
@@ -43,35 +39,33 @@ Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
     Mesh->Rank = Rank;
     //Mesh->Dimension[dim] = 128;  // this should be tuned
     Mesh->Dimension[dim] = enzo::min(TopGridDims[dim] / 4, 128);
- 
+
     /* Set the chaining mesh size to be the same as the entire domain. */
 
     if (FastSiblingLocatorEntireDomain) {
-
       Mesh->LeftEdge[dim] = DomainLeftEdge[dim];
       Mesh->RightEdge[dim] = DomainRightEdge[dim];
       Mesh->BoundaryType[dim] = periodic;
     }
 
     /* The other option is to just use the AMR refine region. */
- 
+
     else {
       Mesh->LeftEdge[dim] = RefineRegionLeftEdge[dim];
       Mesh->RightEdge[dim] = RefineRegionRightEdge[dim];
-      Mesh->BoundaryType[dim] = outflow; // i.e. not periodic
+      Mesh->BoundaryType[dim] = outflow;  // i.e. not periodic
     }
- 
-    Mesh->CellSize[dim] = (Mesh->RightEdge[dim] - Mesh->LeftEdge[dim])/
-                          Mesh->Dimension[dim];
+
+    Mesh->CellSize[dim] = (Mesh->RightEdge[dim] - Mesh->LeftEdge[dim]) / Mesh->Dimension[dim];
     size *= Mesh->Dimension[dim];
   }
- 
+
   /* Generate empty head-of-chain stubs for each point in mesh. */
- 
+
   Mesh->HeadOfChain = new ChainingMeshLink *[size];
   for (i = 0; i < size; i++)
     Mesh->HeadOfChain[i] = NULL;
   Mesh->OutsideMesh = NULL;
- 
+
   return SUCCESS;
 }

@@ -26,24 +26,22 @@
 #include "performance.h"
 #include "InexactNewton.h"
 
-
-Eint InexactNewtonSolver::InexactNewtonForce()
-{
-//   if (debug)
-//     printf("Entering InexactNewtonSolver::InexactNewtonForce routine\n");
+Eint InexactNewtonSolver::InexactNewtonForce() {
+  //   if (debug)
+  //     printf("Entering InexactNewtonSolver::InexactNewtonForce routine\n");
 
   // Compute forcing term based on inexact Newton method choice
   switch (INChoice) {
-  case 1:    // choice not implemented yet
-  case 2:    // choice not implemented yet
-  default:   // constant forcing term (floor at 1e-12, ceil at 0.1)
-//     INforce = IN1*fnorm + 1.0e-12;
-//     INforce = (INforce > 0.1) ? 0.1 : INforce;
-    INforce = IN1*fnorm;
-//     fprintf(stdout,"   INforce: IN1 = %g, fnorm = %g, INforce = %g\n",IN1,fnorm,INforce);
-    break;
+    case 1:   // choice not implemented yet
+    case 2:   // choice not implemented yet
+    default:  // constant forcing term (floor at 1e-12, ceil at 0.1)
+              //     INforce = IN1*fnorm + 1.0e-12;
+              //     INforce = (INforce > 0.1) ? 0.1 : INforce;
+      INforce = IN1 * fnorm;
+      //     fprintf(stdout,"   INforce: IN1 = %g, fnorm = %g, INforce = %g\n",IN1,fnorm,INforce);
+      break;
   }
-  
+
   // return success
   return SUCCESS;
 }

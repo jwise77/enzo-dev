@@ -13,9 +13,8 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 double BE(double r);
 
@@ -23,27 +22,21 @@ Real InitialFractionHII = 0.0;
 Real InitialFractionHeII = 0.0;
 Real InitialFractionHeIII = 0.0;
 
-Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
-				   FLOAT r_sphere[MAX_SPHERES],
-				   FLOAT rc_sphere[MAX_SPHERES],
-				   Real rho_sphere[MAX_SPHERES],
-				   Real p_sphere[MAX_SPHERES],
-				   Real cs_sphere[MAX_SPHERES],
-				   FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
-				   Real omega_sphere[MAX_SPHERES],
-				   Eint   sphere_type[MAX_SPHERES],
-				   Real rho_medium, Real p_medium, Eint level)
-{
+Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
+                                    FLOAT rc_sphere[MAX_SPHERES], Real rho_sphere[MAX_SPHERES],
+                                    Real p_sphere[MAX_SPHERES], Real cs_sphere[MAX_SPHERES],
+                                    FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
+                                    Real omega_sphere[MAX_SPHERES], Eint sphere_type[MAX_SPHERES],
+                                    Real rho_medium, Real p_medium, Eint level) {
   /* declarations */
 
   Eint dim, i, j, k, sphere;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
-    HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 #ifdef TRANSFER
-  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0,
-    kphHeIINum = 0, kdissH2INum = 0, RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
+  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, RPresNum1 = 0,
+       RPresNum2 = 0, RPresNum3 = 0;
 #endif
-
 
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
@@ -55,24 +48,23 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
   }
   if (MultiSpecies) {
-    FieldType[DeNum    = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum    = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum   = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum   = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum  = NumberOfBaryonFields++] = HeIIDensity;
+    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
+    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
+    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
+    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
+    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
     FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
     if (MultiSpecies > 1) {
-      FieldType[HMNum    = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum   = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum  = NumberOfBaryonFields++] = H2IIDensity;
+      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
+      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
+      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
     }
     if (MultiSpecies > 2) {
-      FieldType[DINum   = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum  = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum  = NumberOfBaryonFields++] = HDIDensity;
+      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
+      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
+      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
     }
   }
-
 
   /* Return if this doesn't concern us. */
 
@@ -84,15 +76,15 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
     enzo::print(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
     return FAIL;
   }
-  //   Allocate fields for photo ionization and heating rates                           
+  //   Allocate fields for photo ionization and heating rates
   if (RadiativeTransfer)
     if (MultiSpecies) {
-      FieldType[kphHINum    = NumberOfBaryonFields++] = kphHI;
-      FieldType[gammaNum    = NumberOfBaryonFields++] = PhotoGamma;
-      FieldType[kphHeINum   = NumberOfBaryonFields++] = kphHeI;
-      FieldType[kphHeIINum  = NumberOfBaryonFields++] = kphHeII;
+      FieldType[kphHINum = NumberOfBaryonFields++] = kphHI;
+      FieldType[gammaNum = NumberOfBaryonFields++] = PhotoGamma;
+      FieldType[kphHeINum = NumberOfBaryonFields++] = kphHeI;
+      FieldType[kphHeIINum = NumberOfBaryonFields++] = kphHeII;
       if (MultiSpecies > 1) {
-        FieldType[kdissH2INum    = NumberOfBaryonFields++] = kdissH2I;
+        FieldType[kdissH2INum = NumberOfBaryonFields++] = kdissH2I;
       }
     }
 
@@ -102,14 +94,12 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
     FieldType[RPresNum3 = NumberOfBaryonFields++] = RadPressure2;
   }
   NumberOfPhotonPackages = 0;
-  PhotonPackages-> NextPackage= NULL;
+  PhotonPackages->NextPackage = NULL;
 #endif
 
-
-  Real rhou, lenu, tempu, tu, velu;  
+  Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
-  double massu = rhou*pow(lenu,3);
-
+  double massu = rhou * pow(lenu, 3);
 
   this->AllocateGrids();
 
@@ -121,7 +111,8 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
   }
 #endif
 
-  enzo::print("rho_sphere={:g}, cs_sphere={:g}, rho_medium={:g}, p_medium={:g}\n", rho_sphere[0], cs_sphere[0], rho_medium, p_medium);
+  enzo::print("rho_sphere={:g}, cs_sphere={:g}, rho_medium={:g}, p_medium={:g}\n", rho_sphere[0],
+              cs_sphere[0], rho_medium, p_medium);
 
   // if use BE sphere, read in the BE sphere density profile
 
@@ -143,172 +134,163 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
     fclose(fptr);
   }
 
-  
   Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2;
   FLOAT sinphi, cosphi;
   Eint n = 0;
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++, n++) {
+        FLOAT x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+        FLOAT y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+        FLOAT z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
 
-	FLOAT x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	FLOAT y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	FLOAT z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
+        rho = rho_medium;
+        EOS(p_medium, rho_medium, eint, h, cs, dpdrho, dpde, EOSType, 1);
+        for (dim = 0; dim < 3; dim++) {
+          vel[dim] = 0.0;
+        }
 
-	rho = rho_medium;
-	EOS(p_medium, rho_medium, eint, h, cs, dpdrho, dpde, EOSType, 1);
-	for (dim = 0; dim < 3; dim++) {
-	  vel[dim] = 0.0;
-	}
+        /* Loop over spheres. */
+        for (sphere = 0; sphere < n_sphere; sphere++) {
+          /* Find distance from center. */
 
-	/* Loop over spheres. */
-	for (sphere = 0; sphere < n_sphere; sphere++) {
-          
-	  /* Find distance from center. */
+          FLOAT r = sqrt(pow(fabs(x - sphere_position[sphere][0]), 2) +
+                         pow(fabs(y - sphere_position[sphere][1]), 2) +
+                         pow(fabs(z - sphere_position[sphere][2]), 2));
+          r = enzo::max(r, 0.1 * CellWidth[0][0]);
 
-	  FLOAT r = sqrt(pow(fabs(x-sphere_position[sphere][0]), 2) +
-		   pow(fabs(y-sphere_position[sphere][1]), 2) +
-		   pow(fabs(z-sphere_position[sphere][2]), 2) );
-	  r = enzo::max(r, 0.1*CellWidth[0][0]);
-
-	  if (r < r_sphere[sphere]) {
-
+          if (r < r_sphere[sphere]) {
             FLOAT xpos, ypos;
-                                                                                                                                                          
-	    /* Compute position. */
-	    
-	    xpos = x-sphere_position[sphere][0];
-	    ypos = y-sphere_position[sphere][1];
 
-	    // compute the azimuthal angle
-	    cosphi = xpos/sqrt(xpos*xpos+ypos*ypos);
-	    sinphi = ypos/sqrt(xpos*xpos+ypos*ypos);
-	    
-	    /* 1. Uniform density */
+            /* Compute position. */
+
+            xpos = x - sphere_position[sphere][0];
+            ypos = y - sphere_position[sphere][1];
+
+            // compute the azimuthal angle
+            cosphi = xpos / sqrt(xpos * xpos + ypos * ypos);
+            sinphi = ypos / sqrt(xpos * xpos + ypos * ypos);
+
+            /* 1. Uniform density */
 
             if (sphere_type[sphere] == 1) {
               rho = rho_sphere[sphere];
-	      EOS(p_sphere[sphere], rho, eint, h, cs, dpdrho, dpde, EOSType, 1);
-	      /*float ps;
+              EOS(p_sphere[sphere], rho, eint, h, cs, dpdrho, dpde, EOSType, 1);
+              /*float ps;
 	      EOS(ps, rho, eint, 0, 2);
 	      printf("ps=%" GSYM", pm=%" GSYM", eint=%" GSYM"\n", ps, p_medium, eint);*/
             }
-	    
-	    /* 2. Uniform, uniformly rotating */
 
-	    if (sphere_type[sphere] == 2) {
-	      rho = rho_sphere[sphere];
-	      //rho *= (1.0 + 0.5*cos2phi);
-	      //rho *= (1.0 + 0.5*cos3phi);
-	      //EOS(p_sphere[sphere], rho, eint, h, cs, dpdrho, dpde, EOSType, 1);
-	      eint = pow(cs_sphere[sphere], 2)/(Gamma-1.0);
-	      vel[0] = -omega_sphere[sphere]*ypos;
-	      vel[1] = omega_sphere[sphere]*xpos;
-	      enzo::print("cs={:g}, vel[0]={:g} ", cs, vel[0]);
-	      double mach_turb = 0.0;
-	      vel[0] += mach_turb*Gaussian(cs);
-	      vel[1] += mach_turb*Gaussian(cs);
-	      vel[2] += mach_turb*Gaussian(cs);
-	      //printf("vel[0]=%" GSYM" \n", vel[0]);
-	    }
+            /* 2. Uniform, uniformly rotating */
 
-	    /* 3. Bonnor-Ebert sphere */
+            if (sphere_type[sphere] == 2) {
+              rho = rho_sphere[sphere];
+              //rho *= (1.0 + 0.5*cos2phi);
+              //rho *= (1.0 + 0.5*cos3phi);
+              //EOS(p_sphere[sphere], rho, eint, h, cs, dpdrho, dpde, EOSType, 1);
+              eint = pow(cs_sphere[sphere], 2) / (Gamma - 1.0);
+              vel[0] = -omega_sphere[sphere] * ypos;
+              vel[1] = omega_sphere[sphere] * xpos;
+              enzo::print("cs={:g}, vel[0]={:g} ", cs, vel[0]);
+              double mach_turb = 0.0;
+              vel[0] += mach_turb * Gaussian(cs);
+              vel[1] += mach_turb * Gaussian(cs);
+              vel[2] += mach_turb * Gaussian(cs);
+              //printf("vel[0]=%" GSYM" \n", vel[0]);
+            }
 
-	    if (sphere_type[sphere] == 3) {
-	      double ksi_e = 6.451; // critical radius of BE sphere
-	      FLOAT r_be = r*ksi_e/r_sphere[sphere];
-	      // find the position of r_be in rho_be
-	      FLOAT dis_old = 1e10, dis;
-	      Eint n;
-	      for (n = 0; n < n_bin; n++) {
-		dis = fabs(radius[n]-r_be);
-		if (dis > dis_old) {
-		  break;
-		} else {
-		  dis_old = dis;
-		}
-	      }
-	      if (n == n_bin) {
-		n = n_bin -1;
-	      }
-	      rho = rho_sphere[sphere]*rho_be[n];
-	      eint = pow(cs_sphere[sphere], 2)/(Gamma-1.0);
-	      FLOAT cos2phi = cosphi*cosphi - sinphi*sinphi;
-	      FLOAT omega2 = 0.0;//omega_sphere[sphere]; // velocity perturbation
-	      FLOAT omega = omega_sphere[sphere] + omega2*cos2phi;
-	      //rho *= (1.0 + 0.5*(cos2phi+cos3phi0));
-	      //rho *= (1.0 + 0.1*cos2phi);
-	      vel[0] = -omega*ypos;
-	      vel[1] = omega*xpos;
-	      double mach_turb = 0.0;
-	      vel[0] += mach_turb*Gaussian(cs_sphere[sphere]);
-	      vel[1] += mach_turb*Gaussian(cs_sphere[sphere]);
-	      vel[2] += mach_turb*Gaussian(cs_sphere[sphere]);
-	    }	      
+            /* 3. Bonnor-Ebert sphere */
 
-	    /* 4. Flattened 1/r^2 sphere */
+            if (sphere_type[sphere] == 3) {
+              double ksi_e = 6.451;  // critical radius of BE sphere
+              FLOAT r_be = r * ksi_e / r_sphere[sphere];
+              // find the position of r_be in rho_be
+              FLOAT dis_old = 1e10, dis;
+              Eint n;
+              for (n = 0; n < n_bin; n++) {
+                dis = fabs(radius[n] - r_be);
+                if (dis > dis_old) {
+                  break;
+                } else {
+                  dis_old = dis;
+                }
+              }
+              if (n == n_bin) {
+                n = n_bin - 1;
+              }
+              rho = rho_sphere[sphere] * rho_be[n];
+              eint = pow(cs_sphere[sphere], 2) / (Gamma - 1.0);
+              FLOAT cos2phi = cosphi * cosphi - sinphi * sinphi;
+              FLOAT omega2 = 0.0;  //omega_sphere[sphere]; // velocity perturbation
+              FLOAT omega = omega_sphere[sphere] + omega2 * cos2phi;
+              //rho *= (1.0 + 0.5*(cos2phi+cos3phi0));
+              //rho *= (1.0 + 0.1*cos2phi);
+              vel[0] = -omega * ypos;
+              vel[1] = omega * xpos;
+              double mach_turb = 0.0;
+              vel[0] += mach_turb * Gaussian(cs_sphere[sphere]);
+              vel[1] += mach_turb * Gaussian(cs_sphere[sphere]);
+              vel[2] += mach_turb * Gaussian(cs_sphere[sphere]);
+            }
 
-	    if (sphere_type[sphere] == 4) {
-	      rho = rho_sphere[sphere] / (1.0 + pow(3.0*r/r_sphere[sphere],2));
-	      eint = pow(cs_sphere[sphere], 2)/(Gamma-1.0);
-	      vel[0] = -omega_sphere[sphere]*ypos;
-	      vel[1] = omega_sphere[sphere]*xpos;
-	    }
+            /* 4. Flattened 1/r^2 sphere */
 
-	  } // if (r < r_sphere)
-	} // end: loop over spheres
+            if (sphere_type[sphere] == 4) {
+              rho = rho_sphere[sphere] / (1.0 + pow(3.0 * r / r_sphere[sphere], 2));
+              eint = pow(cs_sphere[sphere], 2) / (Gamma - 1.0);
+              vel[0] = -omega_sphere[sphere] * ypos;
+              vel[1] = omega_sphere[sphere] * xpos;
+            }
 
-	v2 = vel[0]*vel[0] + vel[1]*vel[1] + vel[2]*vel[2];
-	BaryonField[iden ][n] = rho;
-	BaryonField[ivx  ][n] = vel[0];
-	BaryonField[ivy  ][n] = vel[1];
-	BaryonField[ivz  ][n] = vel[2];
-	BaryonField[ietot][n] = eint + 0.5*v2;
-	
-	if (DualEnergyFormalism) {
-	  BaryonField[ieint][n] = eint;
-	}
+          }  // if (r < r_sphere)
+        }  // end: loop over spheres
+
+        v2 = vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2];
+        BaryonField[iden][n] = rho;
+        BaryonField[ivx][n] = vel[0];
+        BaryonField[ivy][n] = vel[1];
+        BaryonField[ivz][n] = vel[2];
+        BaryonField[ietot][n] = eint + 0.5 * v2;
+
+        if (DualEnergyFormalism) {
+          BaryonField[ieint][n] = eint;
+        }
 
         if (MultiSpecies > 0) {
-          BaryonField[HIINum][n] = InitialFractionHII *
-            CoolData.HydrogenFractionByMass * BaryonField[0][n];
-          BaryonField[HeIINum][n] = InitialFractionHeII*
-            BaryonField[0][n] * 4.0 * (1.0-CoolData.HydrogenFractionByMass);
-          BaryonField[HeIIINum][n] = InitialFractionHeIII*
-            BaryonField[0][n] * 4.0 * (1.0-CoolData.HydrogenFractionByMass);
-          BaryonField[HeINum][n] =
-            (1.0 - CoolData.HydrogenFractionByMass)*BaryonField[0][n] -
-            BaryonField[HeIINum][n] - BaryonField[HeIIINum][n];
-        
-	  BaryonField[HINum][n] =
-	    CoolData.HydrogenFractionByMass*BaryonField[0][n] - BaryonField[HIINum][n];
+          BaryonField[HIINum][n] =
+              InitialFractionHII * CoolData.HydrogenFractionByMass * BaryonField[0][n];
+          BaryonField[HeIINum][n] = InitialFractionHeII * BaryonField[0][n] * 4.0 *
+                                    (1.0 - CoolData.HydrogenFractionByMass);
+          BaryonField[HeIIINum][n] = InitialFractionHeIII * BaryonField[0][n] * 4.0 *
+                                     (1.0 - CoolData.HydrogenFractionByMass);
+          BaryonField[HeINum][n] = (1.0 - CoolData.HydrogenFractionByMass) * BaryonField[0][n] -
+                                   BaryonField[HeIINum][n] - BaryonField[HeIIINum][n];
 
-	  if (MultiSpecies > 1) {
-	    BaryonField[HINum][n] -= 
-	      BaryonField[HMNum][n] + BaryonField[H2IINum][n] + BaryonField[H2INum][n];
-	  }
+          BaryonField[HINum][n] =
+              CoolData.HydrogenFractionByMass * BaryonField[0][n] - BaryonField[HIINum][n];
 
-	  // electron "density": n_e * m_p                                                                                     
-	  BaryonField[DeNum][n] = BaryonField[HIINum][n] +
-	    0.25*BaryonField[HeIINum][n] + 0.5*BaryonField[HeIIINum][n];
-	  if (MultiSpecies > 1) {
-	    BaryonField[DeNum][n] += 0.5*BaryonField[H2IINum][n] -
-	      BaryonField[HMNum][n];
-	  }
+          if (MultiSpecies > 1) {
+            BaryonField[HINum][n] -=
+                BaryonField[HMNum][n] + BaryonField[H2IINum][n] + BaryonField[H2INum][n];
+          }
 
-	  /* Set Deuterium species (assumed to be negligible). */
+          // electron "density": n_e * m_p
+          BaryonField[DeNum][n] = BaryonField[HIINum][n] + 0.25 * BaryonField[HeIINum][n] +
+                                  0.5 * BaryonField[HeIIINum][n];
+          if (MultiSpecies > 1) {
+            BaryonField[DeNum][n] += 0.5 * BaryonField[H2IINum][n] - BaryonField[HMNum][n];
+          }
 
-	  if (MultiSpecies > 2) {
-	    BaryonField[DINum][n] = CoolData.DeuteriumToHydrogenRatio*
-            BaryonField[HINum][n];
-	    BaryonField[DIINum][n] = CoolData.DeuteriumToHydrogenRatio*
-	      BaryonField[HIINum][n];
-	    BaryonField[HDINum][n] = CoolData.DeuteriumToHydrogenRatio*
-	      BaryonField[H2INum][n];
-	  }
-	} // if (MultiSpecies > 0)
+          /* Set Deuterium species (assumed to be negligible). */
 
-      } // end loop over grid
+          if (MultiSpecies > 2) {
+            BaryonField[DINum][n] = CoolData.DeuteriumToHydrogenRatio * BaryonField[HINum][n];
+            BaryonField[DIINum][n] = CoolData.DeuteriumToHydrogenRatio * BaryonField[HIINum][n];
+            BaryonField[HDINum][n] = CoolData.DeuteriumToHydrogenRatio * BaryonField[H2INum][n];
+          }
+        }  // if (MultiSpecies > 0)
+
+      }  // end loop over grid
     }
   }
 
@@ -349,15 +331,14 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
 
   } */
   Eint SetStarParticle = 0;
-  
+
   if (SetStarParticle && level == 0) {
     double mass_p = 10.0 * 1.989e33;
     mass_p /= massu;
     double dx = CellWidth[0][0];
-    double den_p = mass_p / pow(dx,3);
-    double t_dyn = sqrt(3*M_PI/(6.672e-8*den_p*rhou));
+    double den_p = mass_p / pow(dx, 3);
+    double t_dyn = sqrt(3 * M_PI / (6.672e-8 * den_p * rhou));
     t_dyn /= tu;
-      
 
     NumberOfParticles = 1;
     NumberOfStarParticles = 1;
@@ -365,16 +346,16 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
     ParticleMass[0] = den_p;
     ParticleNumber[0] = 0;
     ParticleType[0] = PARTICLE_TYPE_MUST_REFINE;
-    ParticlePosition[0][0] = 0.501; // 0.6; // 0.55;                                                    
+    ParticlePosition[0][0] = 0.501;  // 0.6; // 0.55;
     ParticlePosition[1][0] = 0.501;
     ParticlePosition[2][0] = 0.501;
 
     ParticleVelocity[0][0] = 0.0;
     ParticleVelocity[1][0] = 0.0;
     ParticleVelocity[2][0] = 0.0;
-    ParticleAttribute[0][0] = 0.001; // creation time
-    ParticleAttribute[1][0] = t_dyn; // dynamical time
-    ParticleAttribute[2][0] = 0.0; // 
+    ParticleAttribute[0][0] = 0.001;  // creation time
+    ParticleAttribute[1][0] = t_dyn;  // dynamical time
+    ParticleAttribute[2][0] = 0.0;    //
     enzo::print("NumberOfParticles = {}\n", NumberOfParticles);
   }
 
@@ -385,16 +366,14 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere,
 
 /* generate random number using gaussian distribution, based on Numerical Recipe */
 
-double Gaussian(double cs)
-{
-
+double Gaussian(double cs) {
   double mean = 0;
   double stdev = cs;
   double u1 = rand();
-  u1 = u1/RAND_MAX;
+  u1 = u1 / RAND_MAX;
   double u2 = rand();
-  u2 = u2/RAND_MAX;
-  double x = mean + stdev*sqrt(-2*log(u1))*cos(2*M_PI*u2);
-  
+  u2 = u2 / RAND_MAX;
+  double x = mean + stdev * sqrt(-2 * log(u1)) * cos(2 * M_PI * u2);
+
   return x;
 }

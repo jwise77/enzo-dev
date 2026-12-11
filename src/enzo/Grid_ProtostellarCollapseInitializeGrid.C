@@ -22,13 +22,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ProtostellarCollapseInitializeGrid(
-	    Real ProtostellarCollapseCoreDensity,
-            Real ProtostellarCollapseCoreEnergy,
-            Real ProtostellarCollapseCoreRadius,
-	    Real ProtostellarCollapseAnguarVelocity)
-{
-
+Eint grid::ProtostellarCollapseInitializeGrid(Real ProtostellarCollapseCoreDensity,
+                                              Real ProtostellarCollapseCoreEnergy,
+                                              Real ProtostellarCollapseCoreRadius,
+                                              Real ProtostellarCollapseAnguarVelocity) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -42,31 +39,31 @@ Eint grid::ProtostellarCollapseInitializeGrid(
 
   Eint index, jndex, kndex, i;
   Real zonex, zoney, zonez;
-  Real r2 = ProtostellarCollapseCoreRadius*ProtostellarCollapseCoreRadius;
-  Real xcenter = (DomainRightEdge[0] - DomainLeftEdge[0])/2.0;
-  Real ycenter = (DomainRightEdge[1] - DomainLeftEdge[1])/2.0;
-  Real zcenter = (DomainRightEdge[2] - DomainLeftEdge[2])/2.0;
+  Real r2 = ProtostellarCollapseCoreRadius * ProtostellarCollapseCoreRadius;
+  Real xcenter = (DomainRightEdge[0] - DomainLeftEdge[0]) / 2.0;
+  Real ycenter = (DomainRightEdge[1] - DomainLeftEdge[1]) / 2.0;
+  Real zcenter = (DomainRightEdge[2] - DomainLeftEdge[2]) / 2.0;
   for (i = 0; i < size; i++) {
-
     index = i % GridDimension[0];
-    jndex = ((i-index) % (GridDimension[0]*GridDimension[1]))/GridDimension[0];
-    kndex = (i-index-jndex*GridDimension[0])/GridDimension[0]/GridDimension[1];
+    jndex = ((i - index) % (GridDimension[0] * GridDimension[1])) / GridDimension[0];
+    kndex = (i - index - jndex * GridDimension[0]) / GridDimension[0] / GridDimension[1];
 
-    zonex = *(CellLeftEdge[0] + index) + 0.5*(*(CellWidth[0] + index)) - xcenter;
-    zoney = *(CellLeftEdge[1] + jndex) + 0.5*(*(CellWidth[1] + jndex)) - ycenter;
-    zonez = *(CellLeftEdge[2] + kndex) + 0.5*(*(CellWidth[2] + kndex)) - zcenter;;
+    zonex = *(CellLeftEdge[0] + index) + 0.5 * (*(CellWidth[0] + index)) - xcenter;
+    zoney = *(CellLeftEdge[1] + jndex) + 0.5 * (*(CellWidth[1] + jndex)) - ycenter;
+    zonez = *(CellLeftEdge[2] + kndex) + 0.5 * (*(CellWidth[2] + kndex)) - zcenter;
+    ;
 
-    if (zonex*zonex + zoney*zoney + zonez*zonez < r2) {
+    if (zonex * zonex + zoney * zoney + zonez * zonez < r2) {
       BaryonField[0][i] = ProtostellarCollapseCoreDensity;
       // thermal energy
       BaryonField[1][i] = ProtostellarCollapseCoreEnergy;
       // solid body clockwise rotation
-      BaryonField[2][i] =   ProtostellarCollapseAnguarVelocity*zoney;
-      BaryonField[3][i] = - ProtostellarCollapseAnguarVelocity*zonex;
-      BaryonField[4][i] = 0.0; // the rotation axis is || to z.
+      BaryonField[2][i] = ProtostellarCollapseAnguarVelocity * zoney;
+      BaryonField[3][i] = -ProtostellarCollapseAnguarVelocity * zonex;
+      BaryonField[4][i] = 0.0;  // the rotation axis is || to z.
       // total energy
-      BaryonField[1][i] += (BaryonField[2][i]*BaryonField[2][i] +
-			    BaryonField[3][i]*BaryonField[3][i])/2.0;
+      BaryonField[1][i] +=
+          (BaryonField[2][i] * BaryonField[2][i] + BaryonField[3][i] * BaryonField[3][i]) / 2.0;
     }
   }
 

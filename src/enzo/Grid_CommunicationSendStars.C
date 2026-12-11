@@ -33,21 +33,18 @@
 #ifdef USE_MPI
 static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_STAR;
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
-                              Eint Target, Eint Tag, MPI_Comm CommWorld, 
-			      Eint BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
+                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
-Star* StarBufferToList(StarBuffer *buffer, Eint n);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
-void DeleteStarList(Star * &Node);
+Star *StarBufferToList(StarBuffer *buffer, Eint n);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
+void DeleteStarList(Star *&Node);
 
 /* Send particle from this grid to ToGrid on processor ToProcessor, using
    FromNumber particles counting from FromStart.  Place into ToGrid at
    particle number ToStart. If ToStart = -1, then add to end. */
 
-Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor)
-{
-
+Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor) {
   Eint TransferSize;
   StarBuffer *buffer = NULL;
   Star *RecvStars = NULL;
@@ -65,7 +62,7 @@ Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor)
   TransferSize = this->NumberOfStars;
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
-    buffer = (StarBuffer*) CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = (StarBuffer *)CommunicationReceiveBuffer[CommunicationReceiveIndex];
   else
 #endif
     buffer = new StarBuffer[TransferSize];
@@ -76,7 +73,7 @@ Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor)
     this->Stars->StarListToBuffer(buffer, this->NumberOfStars);
     DeleteStarList(this->Stars);
   }
-    
+
   /* Send buffer. */
 
 #ifdef USE_MPI
@@ -84,7 +81,6 @@ Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor)
   /* only send if processor numbers are not identical */
 
   if (ProcessorNumber != ToProcessor) {
-
     if (FirstTimeCalled) {
       MPI_Type_contiguous(sizeof(StarBuffer), MPI_BYTE, &MPI_STAR);
       MPI_Type_commit(&MPI_STAR);
@@ -100,62 +96,55 @@ Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor)
     starttime = MPI_Wtime();
 #endif
     if (MyProcessorNumber == ProcessorNumber)
-      CommunicationBufferedSend(buffer, Count, MPI_STAR, 
-				Dest, MPI_SENDSTAR_TAG, MPI_COMM_WORLD, 
-				BUFFER_IN_PLACE);
+      CommunicationBufferedSend(buffer, Count, MPI_STAR, Dest, MPI_SENDSTAR_TAG, MPI_COMM_WORLD,
+                                BUFFER_IN_PLACE);
 
     if (MyProcessorNumber == ToProcessor) {
-
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-	MPI_Irecv(buffer, Count, MPI_STAR, Source,
-		  MPI_SENDSTAR_TAG, MPI_COMM_WORLD,
-		  CommunicationReceiveMPI_Request+CommunicationReceiveIndex);
+        MPI_Irecv(buffer, Count, MPI_STAR, Source, MPI_SENDSTAR_TAG, MPI_COMM_WORLD,
+                  CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
 
-	CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-	CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
-	CommunicationReceiveCallType[CommunicationReceiveIndex] = 18;
-	CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = NumberOfStars;
+        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
+        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
+        CommunicationReceiveCallType[CommunicationReceiveIndex] = 18;
+        CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = NumberOfStars;
 
-	CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *) buffer;
-	CommunicationReceiveDependsOn[CommunicationReceiveIndex] = 
-	  CommunicationReceiveCurrentDependsOn;
-	CommunicationReceiveIndex++;
+        CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *)buffer;
+        CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
+            CommunicationReceiveCurrentDependsOn;
+        CommunicationReceiveIndex++;
       }
 
       if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
-	MPI_Recv(buffer, Count, MPI_STAR, Source,
-		 MPI_SENDSTAR_TAG, MPI_COMM_WORLD, &status);
+        MPI_Recv(buffer, Count, MPI_STAR, Source, MPI_SENDSTAR_TAG, MPI_COMM_WORLD, &status);
 
-    } // ENDIF MyProcessorNumber == ToProcessor
+    }  // ENDIF MyProcessorNumber == ToProcessor
 
 #ifdef MPI_INSTRUMENTATION
     /* Zhiling Lan's instrumented part */
     endtime = MPI_Wtime();
-    timer[7] += endtime-starttime;
-    counter[7] ++;
+    timer[7] += endtime - starttime;
+    counter[7]++;
     timer[8] += double(TransferSize);
-    timer[28] += double(TransferSize*TransferSize);
-    timer[27] += (endtime-starttime)*(endtime-starttime);
+    timer[28] += double(TransferSize * TransferSize);
+    timer[27] += (endtime - starttime) * (endtime - starttime);
 #endif /* MPI_INSTRUMENTATION */
-  
-  } // end: if (ProcessorNumber != ToProcessor)
+
+  }  // end: if (ProcessorNumber != ToProcessor)
 
 #endif /* USE_MPI */
 
   /* If this is the to processor, unpack fields. */
 
-  if (MyProcessorNumber == ToProcessor &&
-      (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
-       CommunicationDirection == COMMUNICATION_RECEIVE)) {
-
+  if (MyProcessorNumber == ToProcessor && (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
+                                           CommunicationDirection == COMMUNICATION_RECEIVE)) {
     RecvStars = StarBufferToList(buffer, TransferSize);
     InsertStarAfter(ToGrid->Stars, RecvStars);
     for (cstar = ToGrid->Stars; cstar; cstar = cstar->NextStar)
       cstar->CurrentGrid = ToGrid;
-    delete [] buffer;
-			  
-  } // end: if (MyProcessorNumber...)
+    delete[] buffer;
+
+  }  // end: if (MyProcessorNumber...)
 
   return SUCCESS;
 }
-

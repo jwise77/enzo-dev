@@ -40,32 +40,28 @@ Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
 Eint DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData);
 Eint InitializeRadiativeTransferSpectrumTable(FLOAT Time);
 
-Eint RadiativeTransferInitialize(char *ParameterFile, 
-				HierarchyEntry &TopGrid, 
-				TopGridData &MetaData,
-				ExternalBoundary &Exterior, 
-				ImplicitProblemABC* &ImplicitSolver,
-				LevelHierarchyEntry *LevelArray[])
-{
-
-  const char	*kphHIName     = "HI_kph";
-  const char	*gammaName     = "PhotoGamma";
-  const char	*kphHeIName    = "HeI_kph";
-  const char	*kphHeIIName   = "HeII_kph";
-  const char	*kdissH2IName  = "H2I_kdiss";
-  const char	*kphHMName     = "HM_kph";
-  const char	*kdissH2IIName = "H2II_kdiss";
-  const char	*RadAccel1Name = "RadAccel1";
-  const char	*RadAccel2Name = "RadAccel2";
-  const char	*RadAccel3Name = "RadAccel3";
-  const char	*MetalName     = "Metal_Density";
-  const char    *MetalIaName = "MetalSNIa_Density";
-  const char	*ColourName    = "SN_Colour";
-  const char    *RaySegName    = "Ray_Segments";
-  const char    *Rad0Name      = "Radiation0";
-  const char    *Rad1Name      = "Radiation1";
-  const char    *Rad2Name      = "Radiation2";
-  const char    *Rad3Name      = "Radiation3";
+Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, ExternalBoundary &Exterior,
+                                 ImplicitProblemABC *&ImplicitSolver,
+                                 LevelHierarchyEntry *LevelArray[]) {
+  const char *kphHIName = "HI_kph";
+  const char *gammaName = "PhotoGamma";
+  const char *kphHeIName = "HeI_kph";
+  const char *kphHeIIName = "HeII_kph";
+  const char *kdissH2IName = "H2I_kdiss";
+  const char *kphHMName = "HM_kph";
+  const char *kdissH2IIName = "H2II_kdiss";
+  const char *RadAccel1Name = "RadAccel1";
+  const char *RadAccel2Name = "RadAccel2";
+  const char *RadAccel3Name = "RadAccel3";
+  const char *MetalName = "Metal_Density";
+  const char *MetalIaName = "MetalSNIa_Density";
+  const char *ColourName = "SN_Colour";
+  const char *RaySegName = "Ray_Segments";
+  const char *Rad0Name = "Radiation0";
+  const char *Rad1Name = "Radiation1";
+  const char *Rad2Name = "Radiation2";
+  const char *Rad3Name = "Radiation3";
 
   Eint i, j, k, level;
   FILE *fptr;
@@ -73,9 +69,7 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
   Eint NumberOfObsoleteFields;
   Eint ObsoleteFields[MAX_NUMBER_OF_BARYON_FIELDS];
 
-  if (RadiativeTransfer == FALSE && RadiativeTransferFLD == FALSE &&  
-      StarParticleFeedback == 0) {
-
+  if (RadiativeTransfer == FALSE && RadiativeTransferFLD == FALSE && StarParticleFeedback == 0) {
     /* Check for radiation fields and delete them */
 
     NumberOfObsoleteFields = 13;
@@ -95,8 +89,7 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
 
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-	Temp->GridData->DeleteObsoleteFields(ObsoleteFields, 
-					     NumberOfObsoleteFields);
+        Temp->GridData->DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
 
     Exterior.DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
 
@@ -123,25 +116,25 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
   if (RadiativeTransferPhotonEscapeRadius > 0) {
     PhotonEscapeFilename = new char[80];
     enzo::format_to_buf(PhotonEscapeFilename, 80, "fesc{:04d}.dat",
-			static_cast<std::int32_t>(MetaData.DataDumpNumber - 1));
+                        static_cast<std::int32_t>(MetaData.DataDumpNumber - 1));
   }
 
-
   // If FLD solver handles LW radiation, set solver type
-  if (RadiativeTransferFLD == 1)   ImplicitProblem = 2;
+  if (RadiativeTransferFLD == 1)
+    ImplicitProblem = 2;
 
   // if using an implicit RT solver, declare the appropriate object here
   if (RadiativeTransferFLD) {
     if (ImplicitProblem == 1)
-      ImplicitSolver = new gFLDProblem; 
+      ImplicitSolver = new gFLDProblem;
     else if (ImplicitProblem == 2)
-      ImplicitSolver = new FSProb; 
+      ImplicitSolver = new FSProb;
     else if (ImplicitProblem == 3)
-      ImplicitSolver = new gFLDSplit; 
+      ImplicitSolver = new gFLDSplit;
     // else if (ImplicitProblem == 4)    // MFProb has been removed
-    //   ImplicitSolver = new MFProb; 
+    //   ImplicitSolver = new MFProb;
     // else if (ImplicitProblem == 5)    // MFSplit has been disabled
-    //   ImplicitSolver = new MFSplit; 
+    //   ImplicitSolver = new MFSplit;
     else
       ImplicitSolver = new NullProblem;
   }
@@ -160,14 +153,13 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
     ENZO_FAIL("Error: cannot use RadiativeTransferFLD without HYPRE.");
 #endif
 
-
   /* Create all StarParticles from normal particles */
 
-//  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-//    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-//      if (Temp->GridData->FindNewStarParticles(level) == FAIL) {
-//	ENZO_FAIL("Error in grid::FindStarParticles.\n");
-//      }
+  //  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+  //    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
+  //      if (Temp->GridData->FindNewStarParticles(level) == FAIL) {
+  //	ENZO_FAIL("Error in grid::FindStarParticles.\n");
+  //      }
 
   /* If we're restarting from a non-radiative run, create radiation
      fields.  We will check if the field already exists inside the
@@ -182,38 +174,34 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
     ExistingTypes[i] = FieldUndefined;
 
   if (RadiativeTransfer || StarParticleFeedback) {
-
     if (RadiativeTransfer) {
       TypesToAdd[FieldsToAdd++] = kphHI;
       TypesToAdd[FieldsToAdd++] = PhotoGamma;
       if (RadiativeTransferHydrogenOnly == FALSE) {
-	TypesToAdd[FieldsToAdd++] = kphHeI;
-	TypesToAdd[FieldsToAdd++] = kphHeII;
+        TypesToAdd[FieldsToAdd++] = kphHeI;
+        TypesToAdd[FieldsToAdd++] = kphHeII;
       }
       if (MultiSpecies > 1) {
-	TypesToAdd[FieldsToAdd++] = kdissH2I;
-	TypesToAdd[FieldsToAdd++] = kphHM;
-	TypesToAdd[FieldsToAdd++] = kdissH2II;
+        TypesToAdd[FieldsToAdd++] = kdissH2I;
+        TypesToAdd[FieldsToAdd++] = kphHM;
+        TypesToAdd[FieldsToAdd++] = kdissH2II;
       }
       if (RadiationPressure)
-	for (i = RadPressure0; i <= RadPressure2; i++)
-	  TypesToAdd[FieldsToAdd++] = i;
+        for (i = RadPressure0; i <= RadPressure2; i++)
+          TypesToAdd[FieldsToAdd++] = i;
       if (PopIIISupernovaUseColour)
-	TypesToAdd[FieldsToAdd++] = SNColour;
-      if (StarClusterUseMetalField &&
-	  StarParticleFeedback > 0 &&
-	  StarParticleFeedback != (1 << POP3_STAR)) {
-	TypesToAdd[FieldsToAdd++] = Metallicity;
-	AddedMetallicity = true;
+        TypesToAdd[FieldsToAdd++] = SNColour;
+      if (StarClusterUseMetalField && StarParticleFeedback > 0 &&
+          StarParticleFeedback != (1 << POP3_STAR)) {
+        TypesToAdd[FieldsToAdd++] = Metallicity;
+        AddedMetallicity = true;
       }
       if (RadiativeTransferLoadBalance)
-	TypesToAdd[FieldsToAdd++] = RaySegments;
+        TypesToAdd[FieldsToAdd++] = RaySegments;
     }
     // Add metallicity if Pop II star feedback
-    if (StarParticleFeedback > 0 && 
-	StarParticleFeedback != (1 << POP3_STAR) && 
-	!AddedMetallicity)
-      TypesToAdd[FieldsToAdd++] = Metallicity;      //#####
+    if (StarParticleFeedback > 0 && StarParticleFeedback != (1 << POP3_STAR) && !AddedMetallicity)
+      TypesToAdd[FieldsToAdd++] = Metallicity;  //#####
 
     if (StarMakerTypeIaSNe && StarParticleFeedback > 0)
       TypesToAdd[FieldsToAdd++] = MetalSNIaDensity;
@@ -222,18 +210,17 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
       TypesToAdd[i] = FieldUndefined;
 
     /* Check if the fields already exist. */
-    OldNumberOfBaryonFields = LevelArray[0]->GridData->
-      ReturnNumberOfBaryonFields();
+    OldNumberOfBaryonFields = LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
     LevelArray[0]->GridData->ReturnFieldType(ExistingTypes);
 
     for (i = 0; i < FieldsToAdd; i++)
       for (j = 0; j < OldNumberOfBaryonFields; j++)
-	if (TypesToAdd[i] == ExistingTypes[j]) {
-	  for (k = i; k < FieldsToAdd; k++)
-	    TypesToAdd[k] = TypesToAdd[k+1];
-	  i--;
-	  break;
-	} // ENDIF matching type
+        if (TypesToAdd[i] == ExistingTypes[j]) {
+          for (k = i; k < FieldsToAdd; k++)
+            TypesToAdd[k] = TypesToAdd[k + 1];
+          i--;
+          break;
+        }  // ENDIF matching type
     FieldsToAdd = 0;
     while (TypesToAdd[FieldsToAdd] != FieldUndefined)
       FieldsToAdd++;
@@ -245,13 +232,13 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
       TypesToAdd[FieldsToAdd++] = kphHI;
       TypesToAdd[FieldsToAdd++] = PhotoGamma;
       if (RadiativeTransferHydrogenOnly == FALSE) {
-	TypesToAdd[FieldsToAdd++] = kphHeI;
-	TypesToAdd[FieldsToAdd++] = kphHeII;
+        TypesToAdd[FieldsToAdd++] = kphHeI;
+        TypesToAdd[FieldsToAdd++] = kphHeII;
       }
       if (MultiSpecies > 1) {
-	TypesToAdd[FieldsToAdd++] = kdissH2I;
-	TypesToAdd[FieldsToAdd++] = kphHM;
-	TypesToAdd[FieldsToAdd++] = kdissH2II;
+        TypesToAdd[FieldsToAdd++] = kdissH2I;
+        TypesToAdd[FieldsToAdd++] = kphHM;
+        TypesToAdd[FieldsToAdd++] = kdissH2II;
       }
     }
 
@@ -260,31 +247,31 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
       TypesToAdd[i] = FieldUndefined;
 
     // Check if the fields already exist
-    OldNumberOfBaryonFields = LevelArray[0]->GridData->
-      ReturnNumberOfBaryonFields();
+    OldNumberOfBaryonFields = LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
     LevelArray[0]->GridData->ReturnFieldType(ExistingTypes);
     for (i = 0; i < FieldsToAdd; i++)
       for (j = 0; j < OldNumberOfBaryonFields; j++)
-	if (TypesToAdd[i] == ExistingTypes[j]) {
-	  for (k = i; k < FieldsToAdd; k++)
-	    TypesToAdd[k] = TypesToAdd[k+1];
-	  i--;
-	  break;
-	} // ENDIF matching type
+        if (TypesToAdd[i] == ExistingTypes[j]) {
+          for (k = i; k < FieldsToAdd; k++)
+            TypesToAdd[k] = TypesToAdd[k + 1];
+          i--;
+          break;
+        }  // ENDIF matching type
     FieldsToAdd = 0;
     while (TypesToAdd[FieldsToAdd] != FieldUndefined)
       FieldsToAdd++;
 
-  } // ENDIF RadiativeTransferFLD
-
+  }  // ENDIF RadiativeTransferFLD
 
   // Add the necessary fields
   if (FieldsToAdd > 0 && debug)
-    enzo::print(stdout, "RadiativeTransferInitialize: Increasing baryon fields from {} to {}\n", OldNumberOfBaryonFields, OldNumberOfBaryonFields+FieldsToAdd);
+    enzo::print(stdout, "RadiativeTransferInitialize: Increasing baryon fields from {} to {}\n",
+                OldNumberOfBaryonFields, OldNumberOfBaryonFields + FieldsToAdd);
 
   // Add an extra 1 because we will need it for flagging/marking cells.
-  if (OldNumberOfBaryonFields+FieldsToAdd+1 > MAX_NUMBER_OF_BARYON_FIELDS)
-    ENZO_FAIL("Exceeds MAX_NUMBER_OF_BARYON_FIELDS.  "
+  if (OldNumberOfBaryonFields + FieldsToAdd + 1 > MAX_NUMBER_OF_BARYON_FIELDS)
+    ENZO_FAIL(
+        "Exceeds MAX_NUMBER_OF_BARYON_FIELDS.  "
         "Please increase and re-compile.");
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
@@ -294,70 +281,69 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
   // Add external boundaries
   for (i = 0; i < FieldsToAdd; i++) {
     Exterior.AddField(TypesToAdd[i]);
-  } // ENDFOR fields
-
+  }  // ENDFOR fields
 
   // Assign the radiation field DataLabels
   for (i = 0; i < FieldsToAdd; i++) {
     switch (TypesToAdd[i]) {
-    case kphHI:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) kphHIName;
-      break;
-    case PhotoGamma:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) gammaName;
-      break;
-    case kphHeI:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) kphHeIName;
-      break;
-    case kphHeII:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) kphHeIIName;
-      break;
-    case kdissH2I:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) kdissH2IName;
-      break;
-    case kphHM:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) kphHMName;
-      break;
-    case kdissH2II:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) kdissH2IIName;
-      break;
-    case RadPressure0:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) RadAccel1Name;
-      break;
-    case RadPressure1:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) RadAccel2Name;
-      break;
-    case RadPressure2:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) RadAccel3Name;
-      break;
-    case Metallicity:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) MetalName;
-      break;
-    case MetalSNIaDensity:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) MetalIaName;
-      break;
-    case SNColour:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) ColourName;
-      break;
-    case RadiationFreq0:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) Rad0Name;
-      break;
-    case RadiationFreq1:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) Rad1Name;
-      break;
-    case RadiationFreq2:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) Rad2Name;
-      break;
-    case RadiationFreq3:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) Rad3Name;
-      break;
-    case RaySegments:
-      DataLabel[OldNumberOfBaryonFields+i] = (char*) RaySegName;
-      break;
-    } // ENDSWITCH
-    if (debug) 
-      enzo::print("Adding new field {}\n", DataLabel[OldNumberOfBaryonFields+i]);
-  } // ENDFOR fields
+      case kphHI:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)kphHIName;
+        break;
+      case PhotoGamma:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)gammaName;
+        break;
+      case kphHeI:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)kphHeIName;
+        break;
+      case kphHeII:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)kphHeIIName;
+        break;
+      case kdissH2I:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)kdissH2IName;
+        break;
+      case kphHM:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)kphHMName;
+        break;
+      case kdissH2II:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)kdissH2IIName;
+        break;
+      case RadPressure0:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)RadAccel1Name;
+        break;
+      case RadPressure1:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)RadAccel2Name;
+        break;
+      case RadPressure2:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)RadAccel3Name;
+        break;
+      case Metallicity:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)MetalName;
+        break;
+      case MetalSNIaDensity:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)MetalIaName;
+        break;
+      case SNColour:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)ColourName;
+        break;
+      case RadiationFreq0:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)Rad0Name;
+        break;
+      case RadiationFreq1:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)Rad1Name;
+        break;
+      case RadiationFreq2:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)Rad2Name;
+        break;
+      case RadiationFreq3:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)Rad3Name;
+        break;
+      case RaySegments:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)RaySegName;
+        break;
+    }  // ENDSWITCH
+    if (debug)
+      enzo::print("Adding new field {}\n", DataLabel[OldNumberOfBaryonFields + i]);
+  }  // ENDFOR fields
 
   /* Check for old gammaHeI and gammaHeII fields.  Delete if they
      exist. */
@@ -375,19 +361,16 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      Temp->GridData->DeleteObsoleteFields(ObsoleteFields, 
-					   NumberOfObsoleteFields);
+      Temp->GridData->DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
 
   Exterior.DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
 
   /* If set, initialize spectrum table */
-  if (RadiativeTransfer == TRUE &&
-      RadiativeTransferTraceSpectrum == TRUE) {
-    if (InitializeRadiativeTransferSpectrumTable(MetaData.Time) == FAIL) {  
+  if (RadiativeTransfer == TRUE && RadiativeTransferTraceSpectrum == TRUE) {
+    if (InitializeRadiativeTransferSpectrumTable(MetaData.Time) == FAIL) {
       ENZO_FAIL("Error in InitializeRadiativeTransferSpectrumTable.");
     }
   }
 
   return SUCCESS;
-
 }

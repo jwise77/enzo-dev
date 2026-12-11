@@ -2,7 +2,7 @@
 //
 // File: jb-promote.C
 //
-// Usage: jb-promote <global1> [ <global2> ... ] 
+// Usage: jb-promote <global1> [ <global2> ... ]
 //
 // Description: Converts the listed global variables to attributes in all
 // Description: records
@@ -22,7 +22,7 @@ int main(int argc, char **argv)
 {
   int i;
 
-  map<string,string> Globals;
+  map<string, string> Globals;
   vector<string> Attribute_names;
   vector<string> Counter_names;
   vector<string> Counter_types;
@@ -44,7 +44,7 @@ int main(int argc, char **argv)
 
   new_attributes.clear();
   attribute_string = "";
-  for (i=1; i<argc; i++) {
+  for (i = 1; i < argc; i++) {
     if (Globals.find(argv[i]) != Globals.end()) {
       new_attributes.push_back(argv[i]);
       attribute_string = attribute_string + " " + Globals[argv[i]];
@@ -52,30 +52,29 @@ int main(int argc, char **argv)
     }
   }
 
-  jb_print_globals (Globals);
+  jb_print_globals(Globals);
 
   // Read and write data header
 
   jb_read_header(fp, Attribute_names, Counter_names, Counter_types);
 
   int num_attributes = Attribute_names.size();
-  for (size_t j=0; j<new_attributes.size(); j++) {
+  for (size_t j = 0; j < new_attributes.size(); j++) {
     Attribute_names.push_back(new_attributes[j]);
   }
 
-  jb_print_header (Attribute_names, Counter_names, Counter_types);
+  jb_print_header(Attribute_names, Counter_names, Counter_types);
 
   // Now print only selected records based on region names:
 
-  while (jb_read_next_record(fp,num_attributes,Counter_names.size(),augregion,counters)) {
-
-    jb_split (augregion, augregion_split);
+  while (jb_read_next_record(fp, num_attributes, Counter_names.size(), augregion, counters)) {
+    jb_split(augregion, augregion_split);
 
     // Determine whether to print the record
-    
+
     augregion = augregion + attribute_string;
 
-    jb_print_record (augregion, counters);
+    jb_print_record(augregion, counters);
 
     // Get next record
   }

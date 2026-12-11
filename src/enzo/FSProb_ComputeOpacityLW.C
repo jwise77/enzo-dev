@@ -23,11 +23,9 @@
 #include "FSProb.h"
 #include "phys_constants.h"
 
-Eint FSProb::ComputeOpacityLW(Real *H2Density)
-{
-
+Eint FSProb::ComputeOpacityLW(Real *H2Density) {
   const Real H2ISigma = 3.71e-18;  // cm^-2
-  double factor = H2ISigma * (DenUnits/mh);
+  double factor = H2ISigma * (DenUnits / mh);
 
   Eint i, dim, size;
 
@@ -42,6 +40,5 @@ Eint FSProb::ComputeOpacityLW(Real *H2Density)
     opacity[i] = H2Density[i] * factor;
 
   return SUCCESS;
-
 }
-#endif // TRANSFER
+#endif  // TRANSFER

@@ -22,12 +22,14 @@
 
 #include <stdio.h>
 #ifdef MEMORY_POOL
-namespace MPool { class MemoryPool; }
+namespace MPool {
+class MemoryPool;
+}
 #endif
 #ifdef DEFINE_STORAGE
-# define EXTERN
+#define EXTERN
 #else /* DEFINE_STORAGE */
-# define EXTERN extern
+#define EXTERN extern
 #endif
 
 #ifdef NEW_PROBLEM_TYPES
@@ -169,13 +171,13 @@ EXTERN Eint CellFlaggingMethod[MAX_FLAGGING_METHODS];
 /* left and right boundaries of the 'must refine region'
    for CellFlaggingMethod = 10 */
 
-EXTERN FLOAT MustRefineRegionLeftEdge[MAX_DIMENSION];  // left edge
+EXTERN FLOAT MustRefineRegionLeftEdge[MAX_DIMENSION];   // left edge
 EXTERN FLOAT MustRefineRegionRightEdge[MAX_DIMENSION];  // right edge
 
 /* left and right boundaries of the 'avoid refine region'
    for CellFlaggingMethod = 101 */
 
-EXTERN Eint   AvoidRefineRegionLevel[MAX_STATIC_REGIONS];
+EXTERN Eint AvoidRefineRegionLevel[MAX_STATIC_REGIONS];
 EXTERN FLOAT AvoidRefineRegionLeftEdge[MAX_STATIC_REGIONS][MAX_DIMENSION];
 EXTERN FLOAT AvoidRefineRegionRightEdge[MAX_STATIC_REGIONS][MAX_DIMENSION];
 
@@ -383,12 +385,12 @@ EXTERN EquilibriumTableType EquilibriumTable;
 
 EXTERN Eint GadgetEquilibriumCooling;
 
-/* Random Forcing on/off flag and associated data. */ //AK
+/* Random Forcing on/off flag and associated data. */  //AK
 
-EXTERN Eint     RandomForcing;
-EXTERN FLOAT   RandomForcingEdot;
-EXTERN FLOAT   RandomForcingMachNumber;  //#####
-EXTERN fpos_t  BaryonFileNamePosition;
+EXTERN Eint RandomForcing;
+EXTERN FLOAT RandomForcingEdot;
+EXTERN FLOAT RandomForcingMachNumber;  //#####
+EXTERN fpos_t BaryonFileNamePosition;
 
 /* StochasticForcing variables */
 
@@ -454,8 +456,8 @@ EXTERN Eint CRDiffusion;
  */
 EXTERN Real CRFeedback;
 
-EXTERN Eint CRHeating; // 0 is off, 1 is on
-EXTERN Eint CRStreaming; // 0 is off, 1 is on 
+EXTERN Eint CRHeating;    // 0 is off, 1 is on
+EXTERN Eint CRStreaming;  // 0 is off, 1 is on
 EXTERN Real CRStreamVelocityFactor;
 EXTERN Real CRStreamStabilityFactor;
 EXTERN Real CRkappa;
@@ -463,7 +465,7 @@ EXTERN Real CRCourantSafetyNumber;
 EXTERN Real CRdensFloor;
 EXTERN Real CRmaxSoundSpeed;
 EXTERN Real CRgamma;
-EXTERN Real CosmologySimulationUniformCR; // FIXME
+EXTERN Real CosmologySimulationUniformCR;  // FIXME
 
 /* Shock Finding Method
  * 0: Off - default
@@ -472,11 +474,10 @@ EXTERN Real CosmologySimulationUniformCR; // FIXME
  * 3: velocity unsplit
  * 4: velocity split
  */
-EXTERN Eint ShockMethod; 
+EXTERN Eint ShockMethod;
 EXTERN Real ShockTemperatureFloor;
 EXTERN Eint StorePreShockFields;
 EXTERN Eint FindShocksOnlyOnOutput;
-
 
 /* Type of radiation field. 
    0 - none,                    1 - Haardt & Madau alpha=-1.5
@@ -484,8 +485,8 @@ EXTERN Eint FindShocksOnlyOnOutput;
    10 - homogenous internal radiation field (a la Renyue's work) */
 
 EXTERN Eint RadiationFieldType;
-EXTERN Eint AdjustUVBackground; 
-EXTERN Eint AdjustUVBackgroundHighRedshift; 
+EXTERN Eint AdjustUVBackground;
+EXTERN Eint AdjustUVBackgroundHighRedshift;
 EXTERN Real SetUVBAmplitude;
 EXTERN Real SetHeIIHeatingScale;
 EXTERN RadiationFieldDataType RadiationData;
@@ -534,41 +535,40 @@ EXTERN Real MinimumPressureSupportParameter;
 /* Parameters for statically refined regions. */
 EXTERN FLOAT StaticRefineRegionLeftEdge[MAX_STATIC_REGIONS][MAX_DIMENSION];
 EXTERN FLOAT StaticRefineRegionRightEdge[MAX_STATIC_REGIONS][MAX_DIMENSION];
-EXTERN Eint   StaticRefineRegionLevel[MAX_STATIC_REGIONS];
+EXTERN Eint StaticRefineRegionLevel[MAX_STATIC_REGIONS];
 
 /* Evolving refinement region. */
 EXTERN char *RefineRegionFile;
-EXTERN Eint RefineRegionTimeType; // 0=time 1=redshift
+EXTERN Eint RefineRegionTimeType;  // 0=time 1=redshift
 EXTERN Eint EvolveRefineRegionNtimes;
-EXTERN FLOAT EvolveRefineRegionTime[MAX_REFINE_REGIONS]; // time bins
-EXTERN FLOAT EvolveRefineRegionLeftEdge[MAX_REFINE_REGIONS][3]; // left corners
-EXTERN FLOAT EvolveRefineRegionRightEdge[MAX_REFINE_REGIONS][3]; // right corners
+EXTERN FLOAT EvolveRefineRegionTime[MAX_REFINE_REGIONS];          // time bins
+EXTERN FLOAT EvolveRefineRegionLeftEdge[MAX_REFINE_REGIONS][3];   // left corners
+EXTERN FLOAT EvolveRefineRegionRightEdge[MAX_REFINE_REGIONS][3];  // right corners
 
 /* Evolving MustRefine region. */
 EXTERN char *MustRefineRegionFile;
-EXTERN Eint MustRefineRegionTimeType; // 0=time 1=redshift
+EXTERN Eint MustRefineRegionTimeType;  // 0=time 1=redshift
 EXTERN Eint EvolveMustRefineRegionNtimes;
-EXTERN FLOAT EvolveMustRefineRegionTime[MAX_REFINE_REGIONS]; // time bins
-EXTERN FLOAT EvolveMustRefineRegionLeftEdge[MAX_REFINE_REGIONS][3]; // left corners
-EXTERN FLOAT EvolveMustRefineRegionRightEdge[MAX_REFINE_REGIONS][3]; // right corners
-EXTERN Eint EvolveMustRefineRegionMinLevel[MAX_REFINE_REGIONS]; // minimum allowable level
+EXTERN FLOAT EvolveMustRefineRegionTime[MAX_REFINE_REGIONS];          // time bins
+EXTERN FLOAT EvolveMustRefineRegionLeftEdge[MAX_REFINE_REGIONS][3];   // left corners
+EXTERN FLOAT EvolveMustRefineRegionRightEdge[MAX_REFINE_REGIONS][3];  // right corners
+EXTERN Eint EvolveMustRefineRegionMinLevel[MAX_REFINE_REGIONS];       // minimum allowable level
 
 /* Cooling refinement region. */
 
 // user parameters for cooling refinement region
 EXTERN Eint UseCoolingRefineRegion;
 EXTERN Eint EvolveCoolingRefineRegion;
-EXTERN FLOAT CoolingRefineRegionLeftEdge[MAX_DIMENSION];  // left edge
+EXTERN FLOAT CoolingRefineRegionLeftEdge[MAX_DIMENSION];   // left edge
 EXTERN FLOAT CoolingRefineRegionRightEdge[MAX_DIMENSION];  // right edge
 EXTERN char *CoolingRefineRegionFile;
-EXTERN Eint CoolingRefineRegionTimeType; // 0=time 1=redshift
+EXTERN Eint CoolingRefineRegionTimeType;  // 0=time 1=redshift
 
 // internal parameters for cooling refinement region
 EXTERN Eint EvolveCoolingRefineRegionNtimes;
-EXTERN FLOAT EvolveCoolingRefineRegionTime[MAX_REFINE_REGIONS]; // time bins
-EXTERN FLOAT EvolveCoolingRefineRegionLeftEdge[MAX_REFINE_REGIONS][3]; // left corners
-EXTERN FLOAT EvolveCoolingRefineRegionRightEdge[MAX_REFINE_REGIONS][3]; // right corners
-
+EXTERN FLOAT EvolveCoolingRefineRegionTime[MAX_REFINE_REGIONS];          // time bins
+EXTERN FLOAT EvolveCoolingRefineRegionLeftEdge[MAX_REFINE_REGIONS][3];   // left corners
+EXTERN FLOAT EvolveCoolingRefineRegionRightEdge[MAX_REFINE_REGIONS][3];  // right corners
 
 /* Processor identifier for this thread/processor */
 
@@ -662,13 +662,13 @@ EXTERN Real JeansRefinementColdTemperature;
 /* For CellFlaggingMethod = 8,
    The level to which the must refine particles apply */
 
-EXTERN Eint   MustRefineParticlesRefineToLevel;
+EXTERN Eint MustRefineParticlesRefineToLevel;
 
 /* For CellFlaggingMethod = 8,
    The physical length (in pc) to which the must refine particles apply 
    The above parameter will be automatically adjusted to match this length */
 
-EXTERN Eint   MustRefineParticlesRefineToLevelAutoAdjust;
+EXTERN Eint MustRefineParticlesRefineToLevelAutoAdjust;
 
 /* For CellFlaggingMethod = 8,
    For new particle system only refine around particles above the minimum mass */
@@ -723,17 +723,17 @@ EXTERN Eint NohProblemFullBox;
 /* A boolean flag indicating if we are using coordinate comoving with the
    expansion of the universe. */
 
-EXTERN Eint   ComovingCoordinates;
+EXTERN Eint ComovingCoordinates;
 
 /* A flag indicating if we are using star particles. */
 
-EXTERN Eint   StarParticleCreation;
-EXTERN Eint   StarParticleFeedback;
-EXTERN Eint   StarParticleRadiativeFeedback;
-EXTERN Eint   NumberOfParticleAttributes;
-EXTERN Eint   AddParticleAttributes;
-EXTERN Eint   BigStarFormation;
-EXTERN Eint   BigStarFormationDone;
+EXTERN Eint StarParticleCreation;
+EXTERN Eint StarParticleFeedback;
+EXTERN Eint StarParticleRadiativeFeedback;
+EXTERN Eint NumberOfParticleAttributes;
+EXTERN Eint AddParticleAttributes;
+EXTERN Eint BigStarFormation;
+EXTERN Eint BigStarFormationDone;
 EXTERN Real BigStarSeparation;
 EXTERN double SimpleQ;
 EXTERN Real SimpleRampTime;
@@ -742,47 +742,46 @@ EXTERN Real SimpleRampTime;
    step (at the beginning) and with a SFR proportional to the full
    root grid time step (as in Kravtsov 2004, for example). Currently
    only implemented for H2REG_STAR. */
-EXTERN Eint   StarFormationOncePerRootGridTimeStep;
-
+EXTERN Eint StarFormationOncePerRootGridTimeStep;
 
 /* Parameters governing certain time or redshift-dependent actions. */
 
-EXTERN Eint   TimeActionType[MAX_TIME_ACTIONS];
+EXTERN Eint TimeActionType[MAX_TIME_ACTIONS];
 EXTERN FLOAT TimeActionTime[MAX_TIME_ACTIONS];
 EXTERN FLOAT TimeActionRedshift[MAX_TIME_ACTIONS];
 EXTERN Real TimeActionParameter[MAX_TIME_ACTIONS];
 
 /* Parameters for direct unigrid dumps of entire top grid */
 
-EXTERN char  *CubeDumps[MAX_CUBE_DUMPS];
+EXTERN char *CubeDumps[MAX_CUBE_DUMPS];
 
 /* Parameters governing whether tracer particles are on or off. */
 
-EXTERN Eint   TracerParticleOn;
-EXTERN Eint   TracerParticleOutputVelocity;
+EXTERN Eint TracerParticleOn;
+EXTERN Eint TracerParticleOutputVelocity;
 EXTERN FLOAT TracerParticleCreationSpacing;
 EXTERN FLOAT TracerParticleCreationLeftEdge[MAX_DIMENSION];
 EXTERN FLOAT TracerParticleCreationRightEdge[MAX_DIMENSION];
 
-EXTERN Eint   ParticleTypeInFile;
-EXTERN Eint   OutputParticleTypeGrouping;
+EXTERN Eint ParticleTypeInFile;
+EXTERN Eint OutputParticleTypeGrouping;
 
-EXTERN Eint   ExternalBoundaryIO;
-EXTERN Eint   ExternalBoundaryTypeIO;
-EXTERN Eint   ExternalBoundaryValueIO;
-EXTERN Eint   ExternalBoundaryField;
-EXTERN Eint   SimpleConstantBoundary;
+EXTERN Eint ExternalBoundaryIO;
+EXTERN Eint ExternalBoundaryTypeIO;
+EXTERN Eint ExternalBoundaryValueIO;
+EXTERN Eint ExternalBoundaryField;
+EXTERN Eint SimpleConstantBoundary;
 
-EXTERN Eint   StoreDomainBoundaryMassFlux;
-EXTERN Eint   BoundaryMassFluxFieldNumbers[MAX_NUMBER_OF_BARYON_FIELDS];
+EXTERN Eint StoreDomainBoundaryMassFlux;
+EXTERN Eint BoundaryMassFluxFieldNumbers[MAX_NUMBER_OF_BARYON_FIELDS];
 EXTERN Real BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS];
 EXTERN const char *BoundaryMassFluxFilename;
 
 EXTERN std::int64_t TaskMemory[MAX_NUMBER_OF_TASKS];
-EXTERN Eint    TaskMap[MAX_NUMBER_OF_TASKS];
+EXTERN Eint TaskMap[MAX_NUMBER_OF_TASKS];
 
 EXTERN double NodeMem[MAX_NUMBER_OF_NODES];
-EXTERN Eint    NodeMap[MAX_NUMBER_OF_NODES];
+EXTERN Eint NodeMap[MAX_NUMBER_OF_NODES];
 
 /* Boolean to control reading when fields and particles get read in. */
 
@@ -835,7 +834,7 @@ EXTERN Eint MovieVertexCentered;
 EXTERN char *NewMovieName;
 EXTERN Eint NewMovieDumpNumber;
 EXTERN Eint NewMovieParticleOn;
-EXTERN FLOAT *StarParticlesOnProcOnLvl_Position[128][3]; 
+EXTERN FLOAT *StarParticlesOnProcOnLvl_Position[128][3];
 EXTERN Real *StarParticlesOnProcOnLvl_Velocity[128][3];
 EXTERN Real *StarParticlesOnProcOnLvl_Mass[128];
 EXTERN Real *StarParticlesOnProcOnLvl_Attr[128][MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
@@ -921,8 +920,6 @@ EXTERN Real PoissonDivergenceCleaningThreshold;
 EXTERN Real PoissonApproximationThreshold;
 EXTERN Eint PoissonBoundaryType;
 
-
-
 /* Star Particle paramters */
 
 EXTERN Eint ShiningParticleID;
@@ -938,11 +935,10 @@ EXTERN Eint NBodyDirectSummation;
 EXTERN Eint UseDrivingField;
 EXTERN Real DrivingEfficiency;
 
-/* Parameters to use CUDA extensions */ 
+/* Parameters to use CUDA extensions */
 EXTERN Eint UseCUDA;
 
 /* End of Stanford block */
-
 
 /* ran1 initialization flag for star_maker5 */
 
@@ -989,7 +985,7 @@ EXTERN Real dtLibytCall;
 EXTERN Real TimeLastLibytCall;
 EXTERN void *param_libyt;
 EXTERN void *param_yt;
-EXTERN std::vector<void*> libyt_generated_data;
+EXTERN std::vector<void *> libyt_generated_data;
 EXTERN Eint libyt_field_lookup[FieldUndefined];
 EXTERN Eint NumberOfLibytCalls;
 EXTERN Eint NumberOfLibytTopGridCalls;
@@ -1025,7 +1021,7 @@ EXTERN MPool::MemoryPool *PhotonMemoryPool;
    [2]:              1.0           -"-
    [3]:              2.0           -"-
 */
-EXTERN double EscapedPhotonCount[4];  
+EXTERN double EscapedPhotonCount[4];
 EXTERN double TotalEscapedPhotonCount[4];
 EXTERN char *PhotonEscapeFilename;
 EXTERN Eint FieldsToInterpolate[MAX_NUMBER_OF_BARYON_FIELDS];
@@ -1050,12 +1046,10 @@ EXTERN Eint ConductionDynamicRebuildMinLevel;
 /* Coupled radiative transfer, cooling, and rate solver */
 EXTERN Eint RadiativeTransferCoupledRateSolver;
 
-
 //   2 - FLD radiation transfer only (no ray-tracing at all)
 //   1 - FLD radiation transfer (for optically-thin LW radiation)
 //   0 - none
 EXTERN Eint RadiativeTransferFLD;
-
 
 /* Implicit problem decision flag (only 0 through 3 work for now)
       0 => do not use any implicit solver
@@ -1082,11 +1076,10 @@ EXTERN Eint ShearingOtherDirection;
 EXTERN Eint UseMHD;
 EXTERN Eint MaxVelocityIndex;
 EXTERN FLOAT TopGridDx[MAX_DIMENSION];
-EXTERN Eint ShearingBoxProblemType; // 0 = advecting sphere; 1 = shearing box; 2 = vortex wave ; 3 = stratified
+EXTERN Eint
+    ShearingBoxProblemType;  // 0 = advecting sphere; 1 = shearing box; 2 = vortex wave ; 3 = stratified
 
 EXTERN Real IsothermalSoundSpeed;
-
-
 
 EXTERN Eint MoveParticlesBetweenSiblings;
 
@@ -1110,15 +1103,15 @@ EXTERN Real ResetMagneticFieldAmplitude[MAX_DIMENSION];
 
 EXTERN Eint MBHParticleIO;
 EXTERN char *MBHParticleIOFilename;
-EXTERN double MBHParticleIOTemp[30][5+MAX_DIMENSION];
+EXTERN double MBHParticleIOTemp[30][5 + MAX_DIMENSION];
 EXTERN char *MBHInsertLocationFilename;
 EXTERN Eint OutputWhenJetsHaveNotEjected;
 
 /* Star Class Radiation Particle IO (PARTICLE_TYPE_RAD) */
 EXTERN char *RadiationSourcesFileName;
-EXTERN Eint   NumberOfRadiationParticles;
+EXTERN Eint NumberOfRadiationParticles;
 EXTERN double PhotonsPerSecond;
-EXTERN Eint   NumberOfEnergyBins;
+EXTERN Eint NumberOfEnergyBins;
 EXTERN Real RadiationEnergyInBin[255];
 EXTERN Real RadiationBinSED[255];
 
@@ -1136,38 +1129,38 @@ EXTERN Real GasDragCoefficient;
 
 /* Thermal conduction */
 
-EXTERN Eint IsotropicConduction;  // TRUE OR FALSE
-EXTERN Eint AnisotropicConduction;  // TRUE OR FALSE
-EXTERN Real IsotropicConductionSpitzerFraction;  // f_Spitzer
+EXTERN Eint IsotropicConduction;                   // TRUE OR FALSE
+EXTERN Eint AnisotropicConduction;                 // TRUE OR FALSE
+EXTERN Real IsotropicConductionSpitzerFraction;    // f_Spitzer
 EXTERN Real AnisotropicConductionSpitzerFraction;  // f_Spitzer
 EXTERN Real ConductionCourantSafetyNumber;
-EXTERN Eint SpeedOfLightTimeStepLimit; // TRUE OR FALSE
+EXTERN Eint SpeedOfLightTimeStepLimit;  // TRUE OR FALSE
 
 /* SMBH Feedback in galaxy clusters*/
-EXTERN Eint ClusterSMBHFeedback;  // TRUE OR FALSE
-EXTERN Real ClusterSMBHJetMdot;  // JetMdot in SolarMass/yr 
-EXTERN Real ClusterSMBHJetVelocity;  // JetVelocity in km/s 
-EXTERN Real ClusterSMBHJetRadius;  // JetRadius in cellwidth 
-EXTERN Real ClusterSMBHJetLaunchOffset;  //in cellwidth
-EXTERN Real ClusterSMBHStartTime;  // in codeunits, usually is InitialTime of restart 
-EXTERN Real ClusterSMBHTramp;  // in Myr
-EXTERN Real ClusterSMBHJetOpenAngleRadius;  // in cellwidth 
-EXTERN Real ClusterSMBHFastJetRadius;  // FastJetRadius in cellwidth 
-EXTERN Real ClusterSMBHFastJetVelocity;  // FastJetVelocity in km/s 
-EXTERN Real ClusterSMBHJetEdot;  // Total feedback Edot in 10^44 ergs/s 
-EXTERN Real ClusterSMBHKineticFraction;  // fraction of kinetic feedback (0-1)
-EXTERN Real ClusterSMBHJetAngleTheta;  // from 0 to 1/2, in pi
-EXTERN Real ClusterSMBHJetAnglePhi;  // from 0 to 2, in pi
+EXTERN Eint ClusterSMBHFeedback;             // TRUE OR FALSE
+EXTERN Real ClusterSMBHJetMdot;              // JetMdot in SolarMass/yr
+EXTERN Real ClusterSMBHJetVelocity;          // JetVelocity in km/s
+EXTERN Real ClusterSMBHJetRadius;            // JetRadius in cellwidth
+EXTERN Real ClusterSMBHJetLaunchOffset;      //in cellwidth
+EXTERN Real ClusterSMBHStartTime;            // in codeunits, usually is InitialTime of restart
+EXTERN Real ClusterSMBHTramp;                // in Myr
+EXTERN Real ClusterSMBHJetOpenAngleRadius;   // in cellwidth
+EXTERN Real ClusterSMBHFastJetRadius;        // FastJetRadius in cellwidth
+EXTERN Real ClusterSMBHFastJetVelocity;      // FastJetVelocity in km/s
+EXTERN Real ClusterSMBHJetEdot;              // Total feedback Edot in 10^44 ergs/s
+EXTERN Real ClusterSMBHKineticFraction;      // fraction of kinetic feedback (0-1)
+EXTERN Real ClusterSMBHJetAngleTheta;        // from 0 to 1/2, in pi
+EXTERN Real ClusterSMBHJetAnglePhi;          // from 0 to 2, in pi
 EXTERN Real ClusterSMBHJetPrecessionPeriod;  //in Myr
-EXTERN Eint ClusterSMBHCalculateGasMass;  // TRUE OR FALSE
-EXTERN Eint ClusterSMBHFeedbackSwitch;  // TRUE OR FALSE
-EXTERN Real ClusterSMBHEnoughColdGas;  // To turn jet on, in SolarMass 
-EXTERN Real ClusterSMBHAccretionTime;  // Used only when CalculateGasMass=2
-EXTERN Eint ClusterSMBHJetDim;  // Jet dimension
-EXTERN Real ClusterSMBHAccretionEpsilon;  // Edot=epsilon*Mdot(accreted/removed)*c^2
-EXTERN Real ClusterSMBHDiskRadius; // The size of the "disk" (actually a cube) in kpc
-EXTERN Real ClusterSMBHBCG; // 1.0 is including BCG gravity; 0.0 makes it 0
-EXTERN Real ClusterSMBHMass; // The mass of the SMBH in SolarMass
+EXTERN Eint ClusterSMBHCalculateGasMass;     // TRUE OR FALSE
+EXTERN Eint ClusterSMBHFeedbackSwitch;       // TRUE OR FALSE
+EXTERN Real ClusterSMBHEnoughColdGas;        // To turn jet on, in SolarMass
+EXTERN Real ClusterSMBHAccretionTime;        // Used only when CalculateGasMass=2
+EXTERN Eint ClusterSMBHJetDim;               // Jet dimension
+EXTERN Real ClusterSMBHAccretionEpsilon;     // Edot=epsilon*Mdot(accreted/removed)*c^2
+EXTERN Real ClusterSMBHDiskRadius;           // The size of the "disk" (actually a cube) in kpc
+EXTERN Real ClusterSMBHBCG;                  // 1.0 is including BCG gravity; 0.0 makes it 0
+EXTERN Real ClusterSMBHMass;                 // The mass of the SMBH in SolarMass
 
 /* Stellar Feedback in Elliptical galaxies*/
 EXTERN Real EllipticalGalaxyRe;
@@ -1187,15 +1180,17 @@ EXTERN Eint MHDCTPowellSource;
 EXTERN Eint MHDCTUseSpecificEnergy;
 EXTERN Eint WriteBoundary;
 EXTERN Eint WriteAcceleration;
-EXTERN Eint TracerParticlesAddToRestart;// forces addition of tracer particles to already initialized simulations
-EXTERN Eint MHD_ProjectThisFace[3]; //Used for determining face projection/communication needs for 
-                                   //face centered fields
+EXTERN Eint
+    TracerParticlesAddToRestart;  // forces addition of tracer particles to already initialized simulations
+EXTERN Eint MHD_ProjectThisFace[3];  //Used for determining face projection/communication needs for
+                                     //face centered fields
 EXTERN Real CT_AthenaDissipation;
 EXTERN Eint MHD_WriteElectric;
 EXTERN Real tiny_pressure;
 EXTERN Eint MHD_CT_Method;
-EXTERN Eint MHD_ProjectB;// Should always be FALSE for the evoloution. May be used in initialization.
-EXTERN Eint MHD_ProjectE;// Should always be TRUE for the evoloution
+EXTERN Eint
+    MHD_ProjectB;  // Should always be FALSE for the evoloution. May be used in initialization.
+EXTERN Eint MHD_ProjectE;  // Should always be TRUE for the evoloution
 EXTERN Eint UseMHDCT;
 EXTERN Eint EquationOfState;
 EXTERN const char *MHDLabel[3];
@@ -1224,12 +1219,12 @@ EXTERN Eint SmartStarStellarRadiativeFeedback;
 EXTERN Real SmartStarFeedbackEnergyCoupling;
 EXTERN Real SmartStarFeedbackJetsThresholdMass;
 EXTERN Real SmartStarJetVelocity;
-EXTERN Real SmartStarSpin; 
+EXTERN Real SmartStarSpin;
 EXTERN Eint SmartStarSuperEddingtonAdjustment;
 EXTERN Real SmartStarSMSLifetime;
 
 /* For EnzoTiming Behavior */
-EXTERN Eint TimingCycleSkip; // Frequency of timing data dumps.
+EXTERN Eint TimingCycleSkip;  // Frequency of timing data dumps.
 
 /* For the galaxy simulation boundary method */
 EXTERN Eint GalaxySimulationRPSWind;
@@ -1247,7 +1242,7 @@ EXTERN Real GalaxySimulationRPSWindVelocity[MAX_DIMENSION];
 EXTERN Real GalaxySimulationRPSWindPressure;
 
 EXTERN Real GalaxySimulationPreWindDensity;
-EXTERN Real GalaxySimulationPreWindTotalEnergy; 
+EXTERN Real GalaxySimulationPreWindTotalEnergy;
 EXTERN Real GalaxySimulationPreWindVelocity[MAX_DIMENSION];
 
 /* Supernova magnetic seed field */

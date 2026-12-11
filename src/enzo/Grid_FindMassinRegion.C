@@ -20,9 +20,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, Eint DensNum)
-{
-
+Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, Eint DensNum) {
   Eint i = 0, j = 0, k = 0;
   FLOAT pos[3];
   FLOAT dx = CellWidth[0][0];
@@ -32,17 +30,16 @@ Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, Eint DensNum)
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-	index = GRIDINDEX_NOGHOST(i, j, k);
-	pos[0] = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	pos[1] = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	pos[2] = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-	/* Use only values within the control volume */
-	if(sqrt((cellpos[0] - pos[0])*(cellpos[0] - pos[0]) +
-		(cellpos[1] - pos[1])*(cellpos[1] - pos[1]) +
-		(cellpos[2] - pos[2])*(cellpos[2] - pos[2])) < radius)
-	{
-	  TotalMass += density[index]*dx*dx*dx;
-	}
+        index = GRIDINDEX_NOGHOST(i, j, k);
+        pos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+        pos[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+        pos[2] = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
+        /* Use only values within the control volume */
+        if (sqrt((cellpos[0] - pos[0]) * (cellpos[0] - pos[0]) +
+                 (cellpos[1] - pos[1]) * (cellpos[1] - pos[1]) +
+                 (cellpos[2] - pos[2]) * (cellpos[2] - pos[2])) < radius) {
+          TotalMass += density[index] * dx * dx * dx;
+        }
       }
     }
   }
@@ -50,8 +47,7 @@ Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, Eint DensNum)
   return TotalMass;
 }
 
-Real grid::FindMassinGrid(Eint DensNum)
-{
+Real grid::FindMassinGrid(Eint DensNum) {
   Eint i = 0, j = 0, k = 0;
   FLOAT dx = CellWidth[0][0];
   Real TotalMass = 0.0;
@@ -60,12 +56,11 @@ Real grid::FindMassinGrid(Eint DensNum)
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-	index = GRIDINDEX_NOGHOST(i, j, k);
-	TotalMass += density[index]*dx*dx*dx;
+        index = GRIDINDEX_NOGHOST(i, j, k);
+        TotalMass += density[index] * dx * dx * dx;
       }
     }
   }
 
   return TotalMass;
 }
-

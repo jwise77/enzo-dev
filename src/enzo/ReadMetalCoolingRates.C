@@ -28,11 +28,8 @@
 
 #include "phys_constants.h"
 
-Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, 
-			  Real aUnits, Real DensityUnits, Real TimeUnits, 
-			  Real aye)
-{
-
+Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits, Real DensityUnits,
+                           Real TimeUnits, Real aye) {
   FILE *fptr;
   char line[MAX_LINE_LENGTH];
   Eint i, NumberOfTemperatureBins;
@@ -47,27 +44,32 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits,
 
   fgets(line, MAX_LINE_LENGTH, fptr);
   fgets(line, MAX_LINE_LENGTH, fptr);
-  if (line[0] != '#' ||
-      enzo::scan_values(line + 1, NumberOfTemperatureBins,
-			CoolData.NumberOfElectronFracBins) != 2) {
+  if (line[0] != '#' || enzo::scan_values(line + 1, NumberOfTemperatureBins,
+                                          CoolData.NumberOfElectronFracBins) != 2) {
     ENZO_FAIL("Error reading number of bins (line 2)\n");
   }
 
   if (NumberOfTemperatureBins != CoolData.NumberOfTemperatureBins) {
-    ENZO_VFAIL("Number of temperature bins (={}) in metal cooling table MUST equal\nNumberOfTemperatureBins in other rate tables (={})\n", NumberOfTemperatureBins, CoolData.NumberOfTemperatureBins)
+    ENZO_VFAIL(
+        "Number of temperature bins (={}) in metal cooling table MUST "
+        "equal\nNumberOfTemperatureBins in other rate tables (={})\n",
+        NumberOfTemperatureBins, CoolData.NumberOfTemperatureBins)
   }
 
   fgets(line, MAX_LINE_LENGTH, fptr);
   if (line[0] != '#' ||
-      enzo::scan_values(line + 1,
-			TemperatureRange[0], TemperatureRange[1],
-			CoolData.ElectronFracStart, CoolData.ElectronFracEnd) != 4) {
+      enzo::scan_values(line + 1, TemperatureRange[0], TemperatureRange[1],
+                        CoolData.ElectronFracStart, CoolData.ElectronFracEnd) != 4) {
     ENZO_FAIL("Error reading number of ranges (line 3)\n");
   }
 
   if (TemperatureRange[0] != CoolData.TemperatureStart ||
       TemperatureRange[1] != CoolData.TemperatureEnd) {
-    ENZO_VFAIL("Temperature range [{:g}, {:g}] in metal cooling table MUST equal the\ntemperature range [{:g}, {:g}] in the other rate tables.\n", TemperatureRange[0], TemperatureRange[1], CoolData.TemperatureStart, CoolData.TemperatureEnd)
+    ENZO_VFAIL(
+        "Temperature range [{:g}, {:g}] in metal cooling table MUST equal the\ntemperature range "
+        "[{:g}, {:g}] in the other rate tables.\n",
+        TemperatureRange[0], TemperatureRange[1], CoolData.TemperatureStart,
+        CoolData.TemperatureEnd)
   }
 
   long prev_pos = ftell(fptr);
@@ -80,18 +82,17 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits,
     if (line[0] != '#') {
       fseek(fptr, prev_pos, SEEK_SET);
       break;
-    } // ENDIF not comment
+    }  // ENDIF not comment
     prev_pos = ftell(fptr);
-  } // ENDWHILE file
+  }  // ENDWHILE file
 
   // Read the rate table
   index = 0;
   for (itemp = 0; itemp < CoolData.NumberOfTemperatureBins; itemp++)
     for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
-      index = ixe*CoolData.NumberOfTemperatureBins + itemp;
+      index = ixe * CoolData.NumberOfTemperatureBins + itemp;
       if (enzo::fscan_values(fptr, CoolData.metals[index]) != 1) {
-	ENZO_VFAIL("EOF reached at itemp = {}, ixe = {}\n", itemp, ixe)
-
+        ENZO_VFAIL("EOF reached at itemp = {}, ixe = {}\n", itemp, ixe)
       }
     }
 
@@ -103,9 +104,8 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits,
 
   tbase1 = TimeUnits;
   xbase1 = LengthUnits / (aye * aUnits);
-  dbase1 = DensityUnits * pow(aye*aUnits, 3.0);
-  coolunit = (pow(aUnits, 5) * xbase1*xbase1 * mh*mh) / 
-    (pow(tbase1, 3) * dbase1);
+  dbase1 = DensityUnits * pow(aye * aUnits, 3.0);
+  coolunit = (pow(aUnits, 5) * xbase1 * xbase1 * mh * mh) / (pow(tbase1, 3) * dbase1);
 
   for (i = 0; i < nbins; i++)
     CoolData.metals[i] /= coolunit;
@@ -119,12 +119,12 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits,
 
   fptr2 = fopen("metal_cool_rates.out", "w");
   for (itemp = 0; itemp < CoolData.NumberOfTemperatureBins; itemp++) {
-    enzo::print(fptr2, "{:g}\t", log10(CoolData.TemperatureStart) +
-	   (log10(CoolData.TemperatureEnd)-
-	    log10(CoolData.TemperatureStart)) * Real(itemp)/
-	    Real(CoolData.NumberOfTemperatureBins-1));
+    enzo::print(fptr2, "{:g}\t",
+                log10(CoolData.TemperatureStart) +
+                    (log10(CoolData.TemperatureEnd) - log10(CoolData.TemperatureStart)) *
+                        Real(itemp) / Real(CoolData.NumberOfTemperatureBins - 1));
     for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
-      index = ixe*CoolData.NumberOfTemperatureBins + itemp;
+      index = ixe * CoolData.NumberOfTemperatureBins + itemp;
       enzo::print(fptr2, "{:g}\t", CoolData.metals[index]);
     }
     enzo::print(fptr2, "\n");
@@ -133,5 +133,4 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits,
 #endif
 
   return SUCCESS;
-
 }

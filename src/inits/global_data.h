@@ -12,9 +12,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define EXTERN
+#define EXTERN
 #else /* DEFINE_STORAGE */
-# define EXTERN extern
+#define EXTERN extern
 #endif
 
 /* debugging flag */

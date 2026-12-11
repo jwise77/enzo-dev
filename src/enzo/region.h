@@ -18,8 +18,8 @@ struct commSndRcv {
 */
 
 struct commSndRcv {
- struct region *Sends, *Receives;
- Eint sends, receives, SendSize, ReceiveSize;
+  struct region *Sends, *Receives;
+  Eint sends, receives, SendSize, ReceiveSize;
 };
 
 /* int first_pass = 0; */

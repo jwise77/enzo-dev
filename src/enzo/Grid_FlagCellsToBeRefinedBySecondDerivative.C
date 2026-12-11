@@ -26,8 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::FlagCellsToBeRefinedBySecondDerivative()
-{
+Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
   /* declarations */
 
   Eint i, j, k, index, dim;
@@ -54,53 +53,53 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative()
   }
 
   /* loop over all zones */
- 
+
   for (dim = 0; dim < 3; dim++) {
     Start[dim] = GridStartIndex[dim];
-    End[dim]   = GridEndIndex[dim];
+    End[dim] = GridEndIndex[dim];
   }
- 
+
   /* compute size */
- 
+
   Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* allocate a temporary second derivative and normalization field. */
- 
+
   Real *TopBuffer = new Real[size];
   Real *BottomBuffer = new Real[size];
- 
+
   /* some problems do not need to check all the fields, in particular
      the velocity components */
- 
+
   /* Force the user to specify fields if they want to use this on more than 
      one field */
   Eint NumberOfFields = 1;
-  if (SecondDerivativeFlaggingFields[0] != INT_UNDEFINED){
+  if (SecondDerivativeFlaggingFields[0] != INT_UNDEFINED) {
     NumberOfFields = NumberOfBaryonFields;
   }
 
-  bool doField=false;
+  bool doField = false;
   Real MinimumSecondDerivativeForRefinementThis;
   Eint Offsets[3];
-  for (dim=0; dim<GridRank; dim++)
+  for (dim = 0; dim < GridRank; dim++)
     Offsets[dim] = 1;
-  
-  for (dim = 0; dim<GridRank-1; dim++){
-    Offsets[dim+1] = Offsets[dim]*GridDimension[dim]; 
+
+  for (dim = 0; dim < GridRank - 1; dim++) {
+    Offsets[dim + 1] = Offsets[dim] * GridDimension[dim];
   }
 
   for (Eint field = 0; field < NumberOfFields; field++) {
     doField = false;
-    if (SecondDerivativeFlaggingFields[0]==INT_UNDEFINED){ 
-      MinimumSecondDerivativeForRefinementThis=MinimumSecondDerivativeForRefinement[0];
-      doField=true;
+    if (SecondDerivativeFlaggingFields[0] == INT_UNDEFINED) {
+      MinimumSecondDerivativeForRefinementThis = MinimumSecondDerivativeForRefinement[0];
+      doField = true;
     } else {
-      for (Eint g=0; g<MAX_FLAGGING_METHODS; g++){
-        if (SecondDerivativeFlaggingFields[g]==FieldType[field]){
-          MinimumSecondDerivativeForRefinementThis=MinimumSecondDerivativeForRefinement[g];
-          doField=true;
+      for (Eint g = 0; g < MAX_FLAGGING_METHODS; g++) {
+        if (SecondDerivativeFlaggingFields[g] == FieldType[field]) {
+          MinimumSecondDerivativeForRefinementThis = MinimumSecondDerivativeForRefinement[g];
+          doField = true;
         }
       }
     }
@@ -109,54 +108,55 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative()
       continue;
 
     /* loop over active dimensions */
-    for (i = 0; i < size; i++){
+    for (i = 0; i < size; i++) {
       TopBuffer[i] = 0.0;
-      BottomBuffer[i] = 1.0; //Protects from 0.0/0.0 later on.
+      BottomBuffer[i] = 1.0;  //Protects from 0.0/0.0 later on.
     }
 
     /* compute second derivative criteria */
     for (k = Start[2]; k <= End[2]; k++)
       for (j = Start[1]; j <= End[1]; j++)
         for (i = Start[0]; i <= End[0]; i++) {
-          index = i + j*GridDimension[0] +
-              k*GridDimension[1]*GridDimension[0];
+          index = i + j * GridDimension[0] + k * GridDimension[1] * GridDimension[0];
           BottomBuffer[index] = 0.0;
-          for (Eint dimk = 0; dimk < GridRank; dimk++){
-            for (Eint diml = 0; diml < GridRank; diml++){
+          for (Eint dimk = 0; dimk < GridRank; dimk++) {
+            for (Eint diml = 0; diml < GridRank; diml++) {
               // Top buffer is the 2nd order partial derivatives
-              TopBuffer[index] += 
-                  0.125*enzo::pow(BaryonField[field][index + Offsets[dimk] + Offsets[diml]] -
-                            BaryonField[field][index + Offsets[dimk] - Offsets[diml]] -
-                            BaryonField[field][index - Offsets[dimk] + Offsets[diml]] +
-                            BaryonField[field][index - Offsets[dimk] - Offsets[diml]], 2.0);
-              // BottomBuffer is the normalization, which is an average of the 
-              // first derivatives + SecondDerivativeEpsilong * an average of 
-              // the field values, filtering out oscillations. 
-              BottomBuffer[index] +=
-                  enzo::pow(0.5*(fabs(BaryonField[field][index + Offsets[dimk]] -
-                                BaryonField[field][index]) +
-                           fabs(BaryonField[field][index] -
-                                BaryonField[field][index - Offsets[dimk]])) +
-                      SecondDerivativeEpsilon * (fabs(BaryonField[field][index + Offsets[dimk] + Offsets[diml]]) +
-                                        fabs(BaryonField[field][index + Offsets[dimk] - Offsets[diml]]) +
-                                        fabs(BaryonField[field][index - Offsets[dimk] + Offsets[diml]]) +
-                                        fabs(BaryonField[field][index - Offsets[dimk] - Offsets[dimk]])) , 2.0);
+              TopBuffer[index] +=
+                  0.125 * enzo::pow(BaryonField[field][index + Offsets[dimk] + Offsets[diml]] -
+                                        BaryonField[field][index + Offsets[dimk] - Offsets[diml]] -
+                                        BaryonField[field][index - Offsets[dimk] + Offsets[diml]] +
+                                        BaryonField[field][index - Offsets[dimk] - Offsets[diml]],
+                                    2.0);
+              // BottomBuffer is the normalization, which is an average of the
+              // first derivatives + SecondDerivativeEpsilong * an average of
+              // the field values, filtering out oscillations.
+              BottomBuffer[index] += enzo::pow(
+                  0.5 * (fabs(BaryonField[field][index + Offsets[dimk]] -
+                              BaryonField[field][index]) +
+                         fabs(BaryonField[field][index] -
+                              BaryonField[field][index - Offsets[dimk]])) +
+                      SecondDerivativeEpsilon *
+                          (fabs(BaryonField[field][index + Offsets[dimk] + Offsets[diml]]) +
+                           fabs(BaryonField[field][index + Offsets[dimk] - Offsets[diml]]) +
+                           fabs(BaryonField[field][index - Offsets[dimk] + Offsets[diml]]) +
+                           fabs(BaryonField[field][index - Offsets[dimk] - Offsets[dimk]])),
+                  2.0);
             }
           }
         }
 
     /* flag field based on second derivative */
-    for (i = 0; i < size; i++){
-      TopBuffer[i] = sqrt(TopBuffer[i]/BottomBuffer[i]);
+    for (i = 0; i < size; i++) {
+      TopBuffer[i] = sqrt(TopBuffer[i] / BottomBuffer[i]);
       FlaggingField[i] += (TopBuffer[i] > MinimumSecondDerivativeForRefinementThis) ? 1 : 0;
     }
   }  // end loop over field
 
-
   /* delete buffer */
 
-  delete [] TopBuffer;
-  delete [] BottomBuffer;
+  delete[] TopBuffer;
+  delete[] BottomBuffer;
 
   /* Count number of flagged Cells. */
 
@@ -166,5 +166,4 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative()
       NumberOfFlaggedCells++;
 
   return NumberOfFlaggedCells;
-
 }

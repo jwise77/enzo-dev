@@ -21,7 +21,6 @@
 /
 ************************************************************************/
 
-
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -32,324 +31,322 @@
 #include "Grid.h"
 #include "StochasticForcing.h"
 
-
 /* normalisation factor for FT */
 #define FT_NORM 1.4142135623730951
 
 Eint FindField(Eint f, Eint farray[], Eint n);
 
-Eint grid::FTStochasticForcing(Eint FieldDim)
-{
-    Eint dim, m, mi, mj, mk;
-    Eint size = Forcing.get_NumNonZeroModes();
-    Eint numberOfGridZones = 1;
-    Eint numberOfPhases = 0;
-    /* WARNING: for broad spectra with a large number of modes, 
+Eint grid::FTStochasticForcing(Eint FieldDim) {
+  Eint dim, m, mi, mj, mk;
+  Eint size = Forcing.get_NumNonZeroModes();
+  Eint numberOfGridZones = 1;
+  Eint numberOfPhases = 0;
+  /* WARNING: for broad spectra with a large number of modes, 
        the present implementation of the FT will not work efficiently */
 
-    if (size > MAX_FORCING_MODES) {
-    if (MyProcessorNumber == ROOT_PROCESSOR) 
-        enzo::print("Number of forcing modes exceeds MAX_FORCING_MODES = {}\n", MAX_FORCING_MODES);
+  if (size > MAX_FORCING_MODES) {
+    if (MyProcessorNumber == ROOT_PROCESSOR)
+      enzo::print("Number of forcing modes exceeds MAX_FORCING_MODES = {}\n", MAX_FORCING_MODES);
     return FAIL;
-    }
+  }
 
-    Eint StochAccelNum;  
-    if ((StochAccelNum = FindField(DrivingField1, FieldType, NumberOfBaryonFields)) < 0) {
-        enzo::print(stderr, "Cannot find stochastic acceleration field.\n");
-        return FAIL;
-    };
+  Eint StochAccelNum;
+  if ((StochAccelNum = FindField(DrivingField1, FieldType, NumberOfBaryonFields)) < 0) {
+    enzo::print(stderr, "Cannot find stochastic acceleration field.\n");
+    return FAIL;
+  };
 
-    StochAccelNum += FieldDim;
+  StochAccelNum += FieldDim;
 
-    if (MyProcessorNumber == ProcessorNumber) {
-
+  if (MyProcessorNumber == ProcessorNumber) {
     Real sum;
     Real buf[size];
     Real ModeEven[size];
     Real ModeOdd[size];
-    Real* PhaseFctEven[GridRank];
-    Real* PhaseFctOdd[GridRank];
+    Real *PhaseFctEven[GridRank];
+    Real *PhaseFctOdd[GridRank];
 
     /* copy modes from Forcing object */
 
-    Forcing.copy_SpectrumOdd (FieldDim, ModeOdd);
+    Forcing.copy_SpectrumOdd(FieldDim, ModeOdd);
     Forcing.copy_SpectrumEven(FieldDim, ModeEven);
 
     for (dim = 0; dim < GridRank; dim++) {
-        numberOfGridZones *= GridDimension[dim];
-        numberOfPhases += size*GridDimension[dim];
+      numberOfGridZones *= GridDimension[dim];
+      numberOfPhases += size * GridDimension[dim];
     }
 
-        if (debug)
-            enzo::print("Grid patch: #zones = {}, #phases = {}\n", numberOfGridZones, numberOfPhases);
+    if (debug)
+      enzo::print("Grid patch: #zones = {}, #phases = {}\n", numberOfGridZones, numberOfPhases);
 
     /* check if memory is allocated */
 
     if ((GridRank > 1) && (numberOfPhases < numberOfGridZones)) {
-
-        for (dim = 0; dim < GridRank; dim++) {
-
+      for (dim = 0; dim < GridRank; dim++) {
         PhaseFctEven[dim] = new Real[numberOfPhases];
-        PhaseFctOdd[dim]  = new Real[numberOfPhases];
+        PhaseFctOdd[dim] = new Real[numberOfPhases];
 
         // initialize phase factors
-        if (dim == GridRank-1) {
-            for (m = 0; m < size; m++) {
-            PhaseFctEven[dim][m] = PhaseFctInitEven[m]; 
-            PhaseFctOdd [dim][m] = PhaseFctInitOdd [m];
-            }
+        if (dim == GridRank - 1) {
+          for (m = 0; m < size; m++) {
+            PhaseFctEven[dim][m] = PhaseFctInitEven[m];
+            PhaseFctOdd[dim][m] = PhaseFctInitOdd[m];
+          }
         } else {
-            for (m = 0; m < size; m++) {
-            PhaseFctEven[dim][m] = 1.0; 
-            PhaseFctOdd [dim][m] = 0.0;
-            }
+          for (m = 0; m < size; m++) {
+            PhaseFctEven[dim][m] = 1.0;
+            PhaseFctOdd[dim][m] = 0.0;
+          }
         }
 
         // iterate phase factors
         for (Eint i = 1; i < GridDimension[dim]; i++) {
-            for (m = 0, mi = i*size; m < size; m++, mi++) {
-            buf[m] = PhaseFctEven[dim][mi-size];
-            PhaseFctEven[dim][mi] = PhaseFctMultEven[dim][m] * PhaseFctEven[dim][mi-size] -
-                                    PhaseFctMultOdd [dim][m] * PhaseFctOdd [dim][mi-size]; 
-            PhaseFctOdd [dim][mi] = PhaseFctMultEven[dim][m] * PhaseFctOdd [dim][mi-size] +
-                                    PhaseFctMultOdd [dim][m] * buf[m];          
-            }           
+          for (m = 0, mi = i * size; m < size; m++, mi++) {
+            buf[m] = PhaseFctEven[dim][mi - size];
+            PhaseFctEven[dim][mi] = PhaseFctMultEven[dim][m] * PhaseFctEven[dim][mi - size] -
+                                    PhaseFctMultOdd[dim][m] * PhaseFctOdd[dim][mi - size];
+            PhaseFctOdd[dim][mi] = PhaseFctMultEven[dim][m] * PhaseFctOdd[dim][mi - size] +
+                                   PhaseFctMultOdd[dim][m] * buf[m];
+          }
         }
-        }
+      }
 
-        switch (GridRank) {
+      switch (GridRank) {
+          /* 2D inverse FT */
 
-        /* 2D inverse FT */
-            
-        case 2: 
-            
-            // sum over all modes
-            for (Eint j = 0; j < GridDimension[1]; j++)
+        case 2:
+
+          // sum over all modes
+          for (Eint j = 0; j < GridDimension[1]; j++)
             for (Eint i = 0; i < GridDimension[0]; i++) {
-                
-                for (m = 0, mi = i*size, mj = j*size, sum = 0.0; m < size; m++, mi++, mj++) {
-                sum += (PhaseFctEven[0][mi] * PhaseFctEven[1][mj] - 
-                    PhaseFctOdd [0][mi] * PhaseFctOdd [1][mj]) * ModeEven[m] + 
-                       (PhaseFctEven[0][mi] * PhaseFctOdd [1][mj]  + 
-                        PhaseFctOdd [0][mi] * PhaseFctEven[1][mj]) * ModeOdd[m];
-                }
+              for (m = 0, mi = i * size, mj = j * size, sum = 0.0; m < size; m++, mi++, mj++) {
+                sum += (PhaseFctEven[0][mi] * PhaseFctEven[1][mj] -
+                        PhaseFctOdd[0][mi] * PhaseFctOdd[1][mj]) *
+                           ModeEven[m] +
+                       (PhaseFctEven[0][mi] * PhaseFctOdd[1][mj] +
+                        PhaseFctOdd[0][mi] * PhaseFctEven[1][mj]) *
+                           ModeOdd[m];
+              }
 
-                BaryonField[StochAccelNum][i + j*GridDimension[0]] = FT_NORM * sum;
-                }
+              BaryonField[StochAccelNum][i + j * GridDimension[0]] = FT_NORM * sum;
+            }
 
-            break;
-            
-        /* 3D inverse FT */
-            
-        case 3: 
-            
-            // sum over all modes
-            for (Eint k = 0; k < GridDimension[2]; k++)
+          break;
+
+          /* 3D inverse FT */
+
+        case 3:
+
+          // sum over all modes
+          for (Eint k = 0; k < GridDimension[2]; k++)
             for (Eint j = 0; j < GridDimension[1]; j++)
-                for (Eint i = 0; i < GridDimension[0]; i++) {
-                
-                for (m = 0, mi = i*size, mj = j*size, mk = k*size, sum = 0.0; m < size; m++, mi++, mj++, mk++) {
-                    sum += ((PhaseFctEven[0][mi] * PhaseFctEven[1][mj] - 
-                         PhaseFctOdd [0][mi] * PhaseFctOdd [1][mj]) * PhaseFctEven[2][mk] -
-                        (PhaseFctEven[0][mi] * PhaseFctOdd [1][mj]  + 
-                         PhaseFctOdd [0][mi] * PhaseFctEven[1][mj]) * PhaseFctOdd [2][mk]) * ModeEven[m] -
-                       ((PhaseFctEven[0][mi] * PhaseFctEven[1][mj] - 
-                         PhaseFctOdd [0][mi] * PhaseFctOdd [1][mj]) * PhaseFctOdd [2][mk] +
-                        (PhaseFctEven[0][mi] * PhaseFctOdd [1][mj] + 
-                         PhaseFctOdd [0][mi] * PhaseFctEven[1][mj]) * PhaseFctEven[2][mk]) * ModeOdd[m]; 
+              for (Eint i = 0; i < GridDimension[0]; i++) {
+                for (m = 0, mi = i * size, mj = j * size, mk = k * size, sum = 0.0; m < size;
+                     m++, mi++, mj++, mk++) {
+                  sum += ((PhaseFctEven[0][mi] * PhaseFctEven[1][mj] -
+                           PhaseFctOdd[0][mi] * PhaseFctOdd[1][mj]) *
+                              PhaseFctEven[2][mk] -
+                          (PhaseFctEven[0][mi] * PhaseFctOdd[1][mj] +
+                           PhaseFctOdd[0][mi] * PhaseFctEven[1][mj]) *
+                              PhaseFctOdd[2][mk]) *
+                             ModeEven[m] -
+                         ((PhaseFctEven[0][mi] * PhaseFctEven[1][mj] -
+                           PhaseFctOdd[0][mi] * PhaseFctOdd[1][mj]) *
+                              PhaseFctOdd[2][mk] +
+                          (PhaseFctEven[0][mi] * PhaseFctOdd[1][mj] +
+                           PhaseFctOdd[0][mi] * PhaseFctEven[1][mj]) *
+                              PhaseFctEven[2][mk]) *
+                             ModeOdd[m];
                 }
 
-                BaryonField[StochAccelNum][i + 
-                                 j*GridDimension[0] + 
-                                 k*GridDimension[0]*GridDimension[1]] = FT_NORM * sum;
-                }
+                BaryonField[StochAccelNum][i + j * GridDimension[0] +
+                                           k * GridDimension[0] * GridDimension[1]] = FT_NORM * sum;
+              }
 
-            break;
+          break;
 
         default:
 
-            return FAIL;
-        }           
+          return FAIL;
+      }
 
     } else {
-
-        for (dim = 0; dim < GridRank; dim++) {
+      for (dim = 0; dim < GridRank; dim++) {
         PhaseFctEven[dim] = new Real[size];
-        PhaseFctOdd[dim]  = new Real[size];
-        }
+        PhaseFctOdd[dim] = new Real[size];
+      }
 
-        switch (GridRank) {
+      switch (GridRank) {
+          /* 1D inverse FT */
 
-            /* 1D inverse FT */
+        case 1:
 
-        case 1: 
-        
-            // initialize phase factors
-            for (m = 0; m < size; m++) {
-            PhaseFctEven[0][m] = PhaseFctInitEven[m]; 
-            PhaseFctOdd [0][m] = PhaseFctInitOdd [m];
-            }
-            
-            for (Eint i = 0; i < GridDimension[0]; i++) {
+          // initialize phase factors
+          for (m = 0; m < size; m++) {
+            PhaseFctEven[0][m] = PhaseFctInitEven[m];
+            PhaseFctOdd[0][m] = PhaseFctInitOdd[m];
+          }
 
+          for (Eint i = 0; i < GridDimension[0]; i++) {
             // sum over all modes
             for (m = 0, sum = 0.0; m < size; m++) {
-                sum += PhaseFctEven[0][m]* ModeEven[m] + PhaseFctOdd[0][m] * ModeOdd[m];
+              sum += PhaseFctEven[0][m] * ModeEven[m] + PhaseFctOdd[0][m] * ModeOdd[m];
             }
 
             BaryonField[StochAccelNum][i] = FT_NORM * sum;
-            
+
             // iterate phase factors
             for (m = 0; m < size; m++) {
-                buf[m] = PhaseFctEven[0][m];
-                PhaseFctEven[0][m] = PhaseFctMultEven[0][m] * PhaseFctEven[0][m] -
-                                 PhaseFctMultOdd [0][m] * PhaseFctOdd [0][m]; 
-                PhaseFctOdd [0][m] = PhaseFctMultEven[0][m] * PhaseFctOdd [0][m] +
-                                 PhaseFctMultOdd [0][m] * buf[m]; 
-            }           
+              buf[m] = PhaseFctEven[0][m];
+              PhaseFctEven[0][m] = PhaseFctMultEven[0][m] * PhaseFctEven[0][m] -
+                                   PhaseFctMultOdd[0][m] * PhaseFctOdd[0][m];
+              PhaseFctOdd[0][m] =
+                  PhaseFctMultEven[0][m] * PhaseFctOdd[0][m] + PhaseFctMultOdd[0][m] * buf[m];
             }
-            
-            break;
-            
-        /* 2D inverse FT */
-            
-        case 2: 
-            
-            // initialize y-phase factors (complete phase information of grid origin)
-            for (m = 0; m < size; m++) {
+          }
+
+          break;
+
+          /* 2D inverse FT */
+
+        case 2:
+
+          // initialize y-phase factors (complete phase information of grid origin)
+          for (m = 0; m < size; m++) {
             PhaseFctEven[1][m] = PhaseFctInitEven[m];
-            PhaseFctOdd [1][m] = PhaseFctInitOdd [m];
-            }
-            
-            for (Eint j = 0; j < GridDimension[1]; j++) {
-            
+            PhaseFctOdd[1][m] = PhaseFctInitOdd[m];
+          }
+
+          for (Eint j = 0; j < GridDimension[1]; j++) {
             // initialize x-phase factors
             for (m = 0; m < size; m++) {
-                PhaseFctEven[0][m] = 1.0; 
-                PhaseFctOdd [0][m] = 0.0;
+              PhaseFctEven[0][m] = 1.0;
+              PhaseFctOdd[0][m] = 0.0;
             }
-            
+
             for (Eint i = 0; i < GridDimension[0]; i++) {
-                
-                // sum over all modes
-                for (m = 0, sum = 0.0; m < size; m++) {
-                sum += (PhaseFctEven[0][m] * PhaseFctEven[1][m] - 
-                    PhaseFctOdd [0][m] * PhaseFctOdd [1][m]) * ModeEven[m] + 
-                       (PhaseFctEven[0][m] * PhaseFctOdd [1][m]  + 
-                        PhaseFctOdd [0][m] * PhaseFctEven[1][m]) * ModeOdd[m];
-                }
-                
-                BaryonField[StochAccelNum][i + j*GridDimension[0]] = FT_NORM * sum;
-                
-                // iterate x-phase factors
-                for (m = 0; m < size; m++) {
+              // sum over all modes
+              for (m = 0, sum = 0.0; m < size; m++) {
+                sum += (PhaseFctEven[0][m] * PhaseFctEven[1][m] -
+                        PhaseFctOdd[0][m] * PhaseFctOdd[1][m]) *
+                           ModeEven[m] +
+                       (PhaseFctEven[0][m] * PhaseFctOdd[1][m] +
+                        PhaseFctOdd[0][m] * PhaseFctEven[1][m]) *
+                           ModeOdd[m];
+              }
+
+              BaryonField[StochAccelNum][i + j * GridDimension[0]] = FT_NORM * sum;
+
+              // iterate x-phase factors
+              for (m = 0; m < size; m++) {
                 buf[m] = PhaseFctEven[0][m];
                 PhaseFctEven[0][m] = PhaseFctMultEven[0][m] * PhaseFctEven[0][m] -
-                                     PhaseFctMultOdd [0][m] * PhaseFctOdd [0][m]; 
-                PhaseFctOdd [0][m] = PhaseFctMultEven[0][m] * PhaseFctOdd [0][m] +
-                                     PhaseFctMultOdd [0][m] * buf[m]; 
-                }           
+                                     PhaseFctMultOdd[0][m] * PhaseFctOdd[0][m];
+                PhaseFctOdd[0][m] =
+                    PhaseFctMultEven[0][m] * PhaseFctOdd[0][m] + PhaseFctMultOdd[0][m] * buf[m];
+              }
             }
-            
+
             // iterate y-phase factors
             for (m = 0; m < size; m++) {
-                buf[m] = PhaseFctEven[1][m];
-                PhaseFctEven[1][m] = PhaseFctMultEven[1][m] * PhaseFctEven[1][m] -
-                                 PhaseFctMultOdd [1][m] * PhaseFctOdd [1][m]; 
-                PhaseFctOdd [1][m] = PhaseFctMultEven[1][m] * PhaseFctOdd [1][m] +
-                                 PhaseFctMultOdd [1][m] * buf[m]; 
-            }   
-            }       
-            
-            break;
-            
-        /* 3D inverse FT */
-            
-        case 3: 
-            
-            // initialize z-phase factors (complete phase information of grid origin)
-            for (m = 0; m < size; m++) {
-            PhaseFctEven[2][m] = PhaseFctInitEven[m]; 
-            PhaseFctOdd [2][m] = PhaseFctInitOdd [m];
+              buf[m] = PhaseFctEven[1][m];
+              PhaseFctEven[1][m] = PhaseFctMultEven[1][m] * PhaseFctEven[1][m] -
+                                   PhaseFctMultOdd[1][m] * PhaseFctOdd[1][m];
+              PhaseFctOdd[1][m] =
+                  PhaseFctMultEven[1][m] * PhaseFctOdd[1][m] + PhaseFctMultOdd[1][m] * buf[m];
             }
+          }
 
-            for (Eint k = 0; k < GridDimension[2]; k++) {
-            
+          break;
+
+          /* 3D inverse FT */
+
+        case 3:
+
+          // initialize z-phase factors (complete phase information of grid origin)
+          for (m = 0; m < size; m++) {
+            PhaseFctEven[2][m] = PhaseFctInitEven[m];
+            PhaseFctOdd[2][m] = PhaseFctInitOdd[m];
+          }
+
+          for (Eint k = 0; k < GridDimension[2]; k++) {
             // initialize y-phase factors
             for (m = 0; m < size; m++) {
-                PhaseFctEven[1][m] = 1.0;
-                PhaseFctOdd [1][m] = 0.0;
+              PhaseFctEven[1][m] = 1.0;
+              PhaseFctOdd[1][m] = 0.0;
             }
-            
+
             for (Eint j = 0; j < GridDimension[1]; j++) {
-                
-                // initialize x-phase factors
-                for (m = 0; m < size; m++) {
-                PhaseFctEven[0][m] = 1.0; 
-                PhaseFctOdd [0][m] = 0.0;
-                }
-                
-                for (Eint i = 0; i < GridDimension[0]; i++) {
-                
+              // initialize x-phase factors
+              for (m = 0; m < size; m++) {
+                PhaseFctEven[0][m] = 1.0;
+                PhaseFctOdd[0][m] = 0.0;
+              }
+
+              for (Eint i = 0; i < GridDimension[0]; i++) {
                 // sum over all modes
                 for (m = 0, sum = 0.0; m < size; m++) {
-                    sum += ((PhaseFctEven[0][m] * PhaseFctEven[1][m] - 
-                         PhaseFctOdd [0][m] * PhaseFctOdd [1][m]) * PhaseFctEven[2][m] -
-                        (PhaseFctEven[0][m] * PhaseFctOdd [1][m]  + 
-                         PhaseFctOdd [0][m] * PhaseFctEven[1][m]) * PhaseFctOdd [2][m]) * ModeEven[m] -
-                       ((PhaseFctEven[0][m] * PhaseFctEven[1][m] - 
-                         PhaseFctOdd [0][m] * PhaseFctOdd [1][m]) * PhaseFctOdd [2][m] +
-                        (PhaseFctEven[0][m] * PhaseFctOdd [1][m] + 
-                         PhaseFctOdd [0][m] * PhaseFctEven[1][m]) * PhaseFctEven[2][m]) * ModeOdd[m]; 
+                  sum += ((PhaseFctEven[0][m] * PhaseFctEven[1][m] -
+                           PhaseFctOdd[0][m] * PhaseFctOdd[1][m]) *
+                              PhaseFctEven[2][m] -
+                          (PhaseFctEven[0][m] * PhaseFctOdd[1][m] +
+                           PhaseFctOdd[0][m] * PhaseFctEven[1][m]) *
+                              PhaseFctOdd[2][m]) *
+                             ModeEven[m] -
+                         ((PhaseFctEven[0][m] * PhaseFctEven[1][m] -
+                           PhaseFctOdd[0][m] * PhaseFctOdd[1][m]) *
+                              PhaseFctOdd[2][m] +
+                          (PhaseFctEven[0][m] * PhaseFctOdd[1][m] +
+                           PhaseFctOdd[0][m] * PhaseFctEven[1][m]) *
+                              PhaseFctEven[2][m]) *
+                             ModeOdd[m];
                 }
-                
-                BaryonField[StochAccelNum][i + 
-                                 j*GridDimension[0] + 
-                                 k*GridDimension[0]*GridDimension[1]] = FT_NORM * sum;
+
+                BaryonField[StochAccelNum][i + j * GridDimension[0] +
+                                           k * GridDimension[0] * GridDimension[1]] = FT_NORM * sum;
                 // iterate x-phase factors
                 for (m = 0; m < size; m++) {
-                    buf[m] = PhaseFctEven[0][m];
-                    PhaseFctEven[0][m] = PhaseFctMultEven[0][m] * PhaseFctEven[0][m] -
-                                     PhaseFctMultOdd [0][m] * PhaseFctOdd [0][m]; 
-                    PhaseFctOdd [0][m] = PhaseFctMultEven[0][m] * PhaseFctOdd [0][m] +
-                                     PhaseFctMultOdd [0][m] * buf[m]; 
-                }           
+                  buf[m] = PhaseFctEven[0][m];
+                  PhaseFctEven[0][m] = PhaseFctMultEven[0][m] * PhaseFctEven[0][m] -
+                                       PhaseFctMultOdd[0][m] * PhaseFctOdd[0][m];
+                  PhaseFctOdd[0][m] =
+                      PhaseFctMultEven[0][m] * PhaseFctOdd[0][m] + PhaseFctMultOdd[0][m] * buf[m];
                 }
-                
-                // iterate y-phase factors
-                for (m = 0; m < size; m++) {
+              }
+
+              // iterate y-phase factors
+              for (m = 0; m < size; m++) {
                 buf[m] = PhaseFctEven[1][m];
                 PhaseFctEven[1][m] = PhaseFctMultEven[1][m] * PhaseFctEven[1][m] -
-                                     PhaseFctMultOdd [1][m] * PhaseFctOdd [1][m]; 
-                PhaseFctOdd [1][m] = PhaseFctMultEven[1][m] * PhaseFctOdd [1][m] +
-                                     PhaseFctMultOdd [1][m] * buf[m]; 
-                
-                }   
+                                     PhaseFctMultOdd[1][m] * PhaseFctOdd[1][m];
+                PhaseFctOdd[1][m] =
+                    PhaseFctMultEven[1][m] * PhaseFctOdd[1][m] + PhaseFctMultOdd[1][m] * buf[m];
+              }
             }
-            
+
             // iterate z-phase factors
             for (m = 0; m < size; m++) {
-                buf[m] = PhaseFctEven[2][m];
-                PhaseFctEven[2][m] = PhaseFctMultEven[2][m] * PhaseFctEven[2][m] -
-                                 PhaseFctMultOdd [2][m] * PhaseFctOdd [2][m]; 
-                PhaseFctOdd [2][m] = PhaseFctMultEven[2][m] * PhaseFctOdd [2][m] +
-                                 PhaseFctMultOdd [2][m] * buf[m]; 
-            }   
+              buf[m] = PhaseFctEven[2][m];
+              PhaseFctEven[2][m] = PhaseFctMultEven[2][m] * PhaseFctEven[2][m] -
+                                   PhaseFctMultOdd[2][m] * PhaseFctOdd[2][m];
+              PhaseFctOdd[2][m] =
+                  PhaseFctMultEven[2][m] * PhaseFctOdd[2][m] + PhaseFctMultOdd[2][m] * buf[m];
             }
-            
-            break;
-            
+          }
+
+          break;
+
         default:
 
-            return FAIL;
-        }
-    }    
-    
-    for (dim = 0; dim < GridRank; dim++) {
-        delete [] PhaseFctEven[dim];
-        delete [] PhaseFctOdd[dim];
-    }
+          return FAIL;
+      }
     }
 
-    return SUCCESS;
+    for (dim = 0; dim < GridRank; dim++) {
+      delete[] PhaseFctEven[dim];
+      delete[] PhaseFctOdd[dim];
+    }
+  }
+
+  return SUCCESS;
 }

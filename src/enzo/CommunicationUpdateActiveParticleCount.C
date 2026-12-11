@@ -23,10 +23,10 @@
 /    This routines keeps track of the number of new active particles.
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #endif /* USE_MPI */
- 
+
 #include "preincludes.h"
 #include "performance.h"
 #include "ErrorExceptions.h"
@@ -44,34 +44,29 @@
 
 #define NO_DEBUG
 
-Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[],
-					 TopGridData *MetaData,
-					 Eint NumberOfGrids, 
-					 Eint NumberOfNewActiveParticles[])
-{
-
+Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                            Eint NumberOfGrids, Eint NumberOfNewActiveParticles[]) {
   LCAPERF_START("UpdateActiveParticleCount");
 
   Eint grid, *TotalNewActiveParticleCount = new Eint[NumberOfGrids],
-      *PartialNewActiveParticleCount = new Eint[NumberOfGrids];
- 
+             *PartialNewActiveParticleCount = new Eint[NumberOfGrids];
+
   /* Set ParticleCount to zero and record number of particles for grids
      on this processor. */
- 
+
   for (grid = 0; grid < NumberOfGrids; grid++) {
     TotalNewActiveParticleCount[grid] = 0;
     if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      PartialNewActiveParticleCount[grid] = NumberOfNewActiveParticles[grid];	
-    }
-    else {
+      PartialNewActiveParticleCount[grid] = NumberOfNewActiveParticles[grid];
+    } else {
       PartialNewActiveParticleCount[grid] = 0;
     }
-}
- 
+  }
+
 #ifdef USE_MPI
- 
+
   /* Get counts from each processor to get total list of new particles. */
- 
+
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();
 #endif
@@ -79,39 +74,35 @@ Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[],
   MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
   int GridCount = NumberOfGrids;
-   
-  MPI_Allreduce(PartialNewActiveParticleCount, TotalNewActiveParticleCount, GridCount,
-		DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
+
+  MPI_Allreduce(PartialNewActiveParticleCount, TotalNewActiveParticleCount, GridCount, DataTypeInt,
+                MPI_SUM, MPI_COMM_WORLD);
 
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();
-  timer[11] += endtime-starttime;
-  counter[11] ++;
-  GlobalCommunication += endtime-starttime;
-  CommunicationTime += endtime-starttime;
+  timer[11] += endtime - starttime;
+  counter[11]++;
+  GlobalCommunication += endtime - starttime;
+  CommunicationTime += endtime - starttime;
 #endif /* MPI_INSTRUMENTATION */
- 
-#endif /* USE_MPI */
- 
-  /* Set new particle count for each grid. */
- 
-  for (grid = 0; grid < NumberOfGrids; grid++) {
 
+#endif /* USE_MPI */
+
+  /* Set new particle count for each grid. */
+
+  for (grid = 0; grid < NumberOfGrids; grid++) {
     NumberOfActiveParticles += TotalNewActiveParticleCount[grid];
-    
-    if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) 
+
+    if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber)
       /* If this grid is on this processor, then call routine to set the
 	 particle index numbers.  */
-        Grids[grid]->GridData->SetNewActiveParticleIndex(NextActiveParticleID);
+      Grids[grid]->GridData->SetNewActiveParticleIndex(NextActiveParticleID);
     else {
- 
       /* If not on this processor, then keep track of the number of new
 	 star particles to ensure the active particle IDs are unique */
 
       NextActiveParticleID += TotalNewActiveParticleCount[grid];
-
     }
-
   }
 
   // Update ActiveParticleType counts as well
@@ -123,30 +114,29 @@ Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[],
   for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += stride)
     if (Grids[i]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       Grids[i]->GridData->ReturnNumberOfActiveParticles();
-	  for (j = 0; j < EnabledActiveParticlesCount; j++) {
-	    buffer[idx+j] = Grids[i]->GridData->ReturnNumberOfActiveParticlesOfThisType(j);
-	  }
-    }
-    else {
+      for (j = 0; j < EnabledActiveParticlesCount; j++) {
+        buffer[idx + j] = Grids[i]->GridData->ReturnNumberOfActiveParticlesOfThisType(j);
+      }
+    } else {
       for (j = 0; j < EnabledActiveParticlesCount; j++)
         buffer[idx + j] = 0;
     }
-  
+
 #ifdef USE_MPI
   CommunicationAllReduceValues(buffer, NumberOfGrids * stride, MPI_SUM);
 #endif
 
   for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += stride)
     for (j = 0; j < EnabledActiveParticlesCount; j++)
-      Grids[i]->GridData->SetActiveParticleTypeCounts(j, buffer[idx+j]);
-  
+      Grids[i]->GridData->SetActiveParticleTypeCounts(j, buffer[idx + j]);
+
   /* Clean up. */
- 
-  delete [] TotalNewActiveParticleCount;
-  delete [] PartialNewActiveParticleCount;
-  delete [] buffer;
+
+  delete[] TotalNewActiveParticleCount;
+  delete[] PartialNewActiveParticleCount;
+  delete[] buffer;
 
   LCAPERF_STOP("UpdateActiveParticleCount");
- 
+
   return SUCCESS;
 }

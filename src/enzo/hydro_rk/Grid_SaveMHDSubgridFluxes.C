@@ -25,55 +25,51 @@
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-Eint grid::SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
-			       Real *Flux3D[], Eint flux, Real fluxcoef, Real dt)
-{
-
+Eint grid::SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Real *Flux3D[],
+                                Eint flux, Real fluxcoef, Real dt) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   Eint Start[MAX_DIMENSION], End[MAX_DIMENSION], Dim[MAX_DIMENSION], Activesize[MAX_DIMENSION],
-    Offset, iflux, igridflux;
+      Offset, iflux, igridflux;
 
+  Activesize[0] = GridDimension[0] - 2 * NumberOfGhostZones;
+  Activesize[1] = GridDimension[1] > 1 ? GridDimension[1] - 2 * NumberOfGhostZones : 1;
+  Activesize[2] = GridDimension[2] > 1 ? GridDimension[2] - 2 * NumberOfGhostZones : 1;
 
-  Activesize[0] = GridDimension[0]-2*NumberOfGhostZones;
-  Activesize[1] = GridDimension[1] > 1 ? GridDimension[1]-2*NumberOfGhostZones : 1;
-  Activesize[2] = GridDimension[2] > 1 ? GridDimension[2]-2*NumberOfGhostZones : 1;
-
-    FLOAT a = 1, dadt;
+  FLOAT a = 1, dadt;
 
   /* If using comoving coordinates, multiply dx by a(n+1/2).
      In one fell swoop, this recasts the equations solved by solver
      in comoving form (except for the expansion terms which are taken
      care of elsewhere). */
-  
+
   if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt) 
-	== FAIL) {
+    if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL) {
       enzo::print(stderr, "Error in CosmologyComputeExpansionFactors.\n");
       return FAIL;
     }
   }
 
-    /* Start: subgrid left flux start index relative to this grid
+  /* Start: subgrid left flux start index relative to this grid
      End: subgrid left flux start index relative to this grid */
 
   for (Eint subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
-    
     for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
       Start[dim] = 0;
       End[dim] = 0;
     }
 
     for (Eint dim = 0; dim < GridRank; dim++) {
-      Start[dim] = SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][dim]
-	-enzo::nint<std::int64_t>((GridLeftEdge[dim]-DomainLeftEdge[dim])/CellWidth[dim][0]);
-      End[dim] = SubgridFluxes[subgrid]->LeftFluxEndGlobalIndex[flux][dim]
-	-enzo::nint<std::int64_t>((GridLeftEdge[dim]-DomainLeftEdge[dim])/CellWidth[dim][0]);
+      Start[dim] =
+          SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][dim] -
+          enzo::nint<std::int64_t>((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
+      End[dim] =
+          SubgridFluxes[subgrid]->LeftFluxEndGlobalIndex[flux][dim] -
+          enzo::nint<std::int64_t>((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
 
       //Start[flux] = max(Start[flux]-1, 0);
       End[flux] = Start[flux];
-
     }
 
     //printf("Start=%" ISYM", End=%" ISYM"\n", Start[flux], End[flux]);
@@ -82,36 +78,33 @@ Eint grid::SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
       Dim[dim] = End[dim] - Start[dim] + 1;
     }
 
-    Offset = SubgridFluxes[subgrid]->RightFluxStartGlobalIndex[flux][flux]
-      - SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][flux] + 1;
+    Offset = SubgridFluxes[subgrid]->RightFluxStartGlobalIndex[flux][flux] -
+             SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][flux] + 1;
     //Offset = min(Offset, GridDimension[flux] - 1);
 
     for (Eint dim = 0; dim < flux; dim++) {
-      Offset *= (Activesize[dim]+1);
+      Offset *= (Activesize[dim] + 1);
     }
-    
-    FLOAT dtdx = dtFixed/(a*CellWidth[flux][0]);
+
+    FLOAT dtdx = dtFixed / (a * CellWidth[flux][0]);
     for (Eint field = 0; field < NEQ_MHD; field++) {
       for (Eint k = Start[2]; k <= End[2]; k++) {
-	for (Eint j = Start[1]; j <= End[1]; j++) {
-	  for (Eint i = Start[0]; i <= End[0]; i++) {
-	    iflux = (k-Start[2])*Dim[1]*Dim[0] + (j-Start[1])*Dim[0] +
-	      (i-Start[0]);
-	    igridflux = i + j * (Activesize[0] + 1) +
-	      k * (Activesize[0] + 1) * (Activesize[1] + 1);
-	    SubgridFluxes[subgrid]->LeftFluxes[field][flux][iflux] += 
-	      fluxcoef*Flux3D[field][igridflux]*dtdx;
-	    SubgridFluxes[subgrid]->RightFluxes[field][flux][iflux] += 
-	      fluxcoef*Flux3D[field][igridflux+Offset]*dtdx;
-	    //printf("iflux=%" ISYM", igridflux=%" ISYM", offset=%" ISYM"\n",
-	    //   iflux, igridflux, Offset);
-	  }
-	}
+        for (Eint j = Start[1]; j <= End[1]; j++) {
+          for (Eint i = Start[0]; i <= End[0]; i++) {
+            iflux = (k - Start[2]) * Dim[1] * Dim[0] + (j - Start[1]) * Dim[0] + (i - Start[0]);
+            igridflux = i + j * (Activesize[0] + 1) + k * (Activesize[0] + 1) * (Activesize[1] + 1);
+            SubgridFluxes[subgrid]->LeftFluxes[field][flux][iflux] +=
+                fluxcoef * Flux3D[field][igridflux] * dtdx;
+            SubgridFluxes[subgrid]->RightFluxes[field][flux][iflux] +=
+                fluxcoef * Flux3D[field][igridflux + Offset] * dtdx;
+            //printf("iflux=%" ISYM", igridflux=%" ISYM", offset=%" ISYM"\n",
+            //   iflux, igridflux, Offset);
+          }
+        }
       }
     }
   }
 
-    
   /*for (int field = 0; field < NEQ_SRHYDRO; field++) {
     for (int n = 0; n < Activesize[0]+1; n++) {
       printf("%" GSYM" ", Flux3D[field][n]);
@@ -122,7 +115,5 @@ Eint grid::SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
 	 SubgridFluxes[0]->LeftFluxes[1][0][0],
 	 SubgridFluxes[0]->RightFluxes[1][0][0]);*/
 
-
   return SUCCESS;
-
 }

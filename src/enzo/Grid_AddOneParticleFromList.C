@@ -22,14 +22,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::AddOneParticleFromList(ParticleEntry *List, const Eint place)
-{
-
+Eint grid::AddOneParticleFromList(ParticleEntry *List, const Eint place) {
   /* Return if this doesn't involve us. */
 
   NumberOfParticles++;
 
-  if (MyProcessorNumber != ProcessorNumber) return SUCCESS;
+  if (MyProcessorNumber != ProcessorNumber)
+    return SUCCESS;
 
   /* Copy the old and new ones to a new list and
      get rid of the old one. */
@@ -55,25 +54,23 @@ Eint grid::AddOneParticleFromList(ParticleEntry *List, const Eint place)
   /* copy old particles to their new home. */
 
   for (i = 0; i < NumberOfParticles - 1; i++) {
-
-    Mass[i]   = ParticleMass[i];
+    Mass[i] = ParticleMass[i];
     Number[i] = ParticleNumber[i];
-    Type[i]   = ParticleType[i];
+    Type[i] = ParticleType[i];
     for (dim = 0; dim < GridRank; dim++) {
       Position[dim][i] = ParticlePosition[dim][i];
       Velocity[dim][i] = ParticleVelocity[dim][i];
     }
     for (n = 0; n < NumberOfParticleAttributes; n++)
       Attribute[n][i] = ParticleAttribute[n][i];
-  
   }
 
   /* append new particles */
 
   i = NumberOfParticles - 1;
-  Mass[i]   = List[place].Mass/pow(CellWidth[0][0],3);
+  Mass[i] = List[place].Mass / pow(CellWidth[0][0], 3);
   Number[i] = List[place].Number;
-  Type[i]   = List[place].Type;
+  Type[i] = List[place].Type;
   for (dim = 0; dim < GridRank; dim++) {
     Position[dim][i] = List[place].Position[dim];
     Velocity[dim][i] = List[place].Velocity[dim];
@@ -84,12 +81,10 @@ Eint grid::AddOneParticleFromList(ParticleEntry *List, const Eint place)
   /* Delete FromGrid's particles (now copied). */
 
   this->DeleteParticles();
-  
+
   /* Copy new pointers into their correct position. */
-  
-  this->SetParticlePointers(Mass, Number, Type, Position, Velocity, 
-			    Attribute);
+
+  this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
 
   return SUCCESS;
 }
-

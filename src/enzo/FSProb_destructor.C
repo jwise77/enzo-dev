@@ -21,12 +21,8 @@
 #ifdef TRANSFER
 #include "FSProb.h"
 
-
-
-FSProb::~FSProb()
-{
-
-//   if (debug)  printf("Entering FSProb::destructor routine\n");
+FSProb::~FSProb() {
+  //   if (debug)  printf("Entering FSProb::destructor routine\n");
 
   // delete HYPRE objects
 #ifdef USE_HYPRE
@@ -52,10 +48,10 @@ FSProb::~FSProb()
   delete[] HYPREbuff;
 
   // delete boundary condition arrays
-  for (i=0; i<3; i++)
-    for (j=0; j<2; j++) {
-      if (BdryVals[i][j] != NULL)  delete[] BdryVals[i][j];
+  for (i = 0; i < 3; i++)
+    for (j = 0; j < 2; j++) {
+      if (BdryVals[i][j] != NULL)
+        delete[] BdryVals[i][j];
     }
-
 }
 #endif

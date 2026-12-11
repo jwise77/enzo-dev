@@ -26,23 +26,17 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-#define DEFAULT_MU 0.6   // mean molecular mass for temperature field
-
+#define DEFAULT_MU 0.6  // mean molecular mass for temperature field
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
-	     Real *TemperatureUnits, Real *TimeUnits, 
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-
-
-Eint grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, 
-					  Real EgConstant, 
-					  Eint RadPulseDim, Eint local)
-{
+Eint grid::RadHydroPulseTestInitializeGrid(Real DensityConstant, Real EgConstant, Eint RadPulseDim,
+                                           Eint local) {
 #ifdef TRANSFER
-//   if (debug)
-//     fprintf(stdout,"Entering grid::RadHydroConstTestInitializeGrid routine\n");
+  //   if (debug)
+  //     fprintf(stdout,"Entering grid::RadHydroConstTestInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
   Eint NewData = TRUE;
@@ -57,27 +51,26 @@ Eint grid::RadHydroPulseTestInitializeGrid(Real DensityConstant,
   Eint RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum;
   NumberOfBaryonFields = 0;
   FieldType[RhoNum = NumberOfBaryonFields++] = Density;
-  FieldType[TENum = NumberOfBaryonFields++]  = TotalEnergy;
-  if (DualEnergyFormalism) 
+  FieldType[TENum = NumberOfBaryonFields++] = TotalEnergy;
+  if (DualEnergyFormalism)
     FieldType[IENum = NumberOfBaryonFields++] = InternalEnergy;
   FieldType[V0Num = NumberOfBaryonFields++] = Velocity1;
   FieldType[V1Num = NumberOfBaryonFields++] = Velocity2;
   FieldType[V2Num = NumberOfBaryonFields++] = Velocity3;
   FieldType[EgNum = NumberOfBaryonFields++] = RadiationFreq0;
-  
+
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids
- 
+
   // Return if this doesn't concern us.
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   // Get various units
-  double MassUnits=1;
-  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
-    VelocityUnits=1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
+  double MassUnits = 1;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, Time) == FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
@@ -90,129 +83,127 @@ Eint grid::RadHydroPulseTestInitializeGrid(Real DensityConstant,
 
   // compute size of fields
   Eint size = 1;
-  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
- 
+  for (Eint dim = 0; dim < GridRank; dim++)
+    size *= GridDimension[dim];
+
   // allocate fields
   if (NewData == TRUE) {
-//     printf("\n  P%" ISYM": Allocating %" ISYM" baryon fields of size %" ISYM" (%" ISYM"x%" ISYM"x%" ISYM")\n",
-// 	   MyProcessorNumber, NumberOfBaryonFields, size, 
-// 	   GridDimension[0], GridDimension[1], GridDimension[2]);
+    //     printf("\n  P%" ISYM": Allocating %" ISYM" baryon fields of size %" ISYM" (%" ISYM"x%" ISYM"x%" ISYM")\n",
+    // 	   MyProcessorNumber, NumberOfBaryonFields, size,
+    // 	   GridDimension[0], GridDimension[1], GridDimension[2]);
 
     this->AllocateGrids();
-    
- 
-    // set fluid density, total energy, [internal energy,] velocities, 
+
+    // set fluid density, total energy, [internal energy,] velocities,
     // radiation energy, electron density, chemical species
     Eint i, j, k;
 
-    Real StBz=5.6704e-5;
-    Real RadCon = 4.0*StBz/clight;
+    Real StBz = 5.6704e-5;
+    Real RadCon = 4.0 * StBz / clight;
 
-    Real IEConstant = 1.0/(Gamma-1.0)/DEFAULT_MU*sqrt(sqrt((EgConstant/RadCon)));
+    Real IEConstant = 1.0 / (Gamma - 1.0) / DEFAULT_MU * sqrt(sqrt((EgConstant / RadCon)));
     Real TEConstant = IEConstant;
-    Real eUnits = VelocityUnits*VelocityUnits;
-    Real EUnits = DensityUnits*eUnits;
-    
-    for (i=0; i<size; i++) {
-      BaryonField[RhoNum][i]   = DensityConstant/DensityUnits;
-      BaryonField[TENum][i]    = TEConstant/eUnits;
-      BaryonField[V0Num][i]    = 0.0;
-      BaryonField[V1Num][i]    = 0.0;
-      BaryonField[V2Num][i]    = 0.0;
+    Real eUnits = VelocityUnits * VelocityUnits;
+    Real EUnits = DensityUnits * eUnits;
+
+    for (i = 0; i < size; i++) {
+      BaryonField[RhoNum][i] = DensityConstant / DensityUnits;
+      BaryonField[TENum][i] = TEConstant / eUnits;
+      BaryonField[V0Num][i] = 0.0;
+      BaryonField[V1Num][i] = 0.0;
+      BaryonField[V2Num][i] = 0.0;
     }
     if (DualEnergyFormalism)
-      for (i=0; i<size; i++)
-	BaryonField[IENum][i] = IEConstant/eUnits;
-    
+      for (i = 0; i < size; i++)
+        BaryonField[IENum][i] = IEConstant / eUnits;
+
     if (debug) {
       enzo::print(stdout, "RadHydroPulseTestInitializeGrid:\n");
       enzo::print("        RadPulseDim = {}\n", RadPulseDim);
       enzo::print("     MaxRadiationDt = {:g}\n", MaxRadiationDt);
 
-      enzo::print("    DensityConstant = {:g}\n", DensityConstant);    
-      enzo::print("         TEConstant = {:g}\n", TEConstant);    
+      enzo::print("    DensityConstant = {:g}\n", DensityConstant);
+      enzo::print("         TEConstant = {:g}\n", TEConstant);
       if (DualEnergyFormalism)
-	enzo::print("         IEConstant = {:g}\n", IEConstant);    
-      enzo::print("         EgConstant = {:g}\n", EgConstant);    
-      
+        enzo::print("         IEConstant = {:g}\n", IEConstant);
+      enzo::print("         EgConstant = {:g}\n", EgConstant);
+
       enzo::print("Corresponding scaled values:\n");
-      enzo::print("    Density = {:g}\n", DensityConstant/DensityUnits);
-      enzo::print("         TE = {:g}\n", TEConstant/eUnits);
+      enzo::print("    Density = {:g}\n", DensityConstant / DensityUnits);
+      enzo::print("         TE = {:g}\n", TEConstant / eUnits);
       if (DualEnergyFormalism)
-	enzo::print("         IE = {:g}\n", IEConstant/eUnits);
-      enzo::print("         Eg = {:g}\n", EgConstant/EUnits);
+        enzo::print("         IE = {:g}\n", IEConstant / eUnits);
+      enzo::print("         Eg = {:g}\n", EgConstant / EUnits);
     }
 
     Eint idx;
     Real XCoord, YCoord, ZCoord, Arg, Center;
     Real EgAmp, EgVar, Fwhm;
     Real dX, dY, dZ;
-        
+
     EgAmp = 1.0;
-    Fwhm  = 10.0;
-    
-    if( RadPulseDim ==0) Center = 0.5 * (GridRightEdge[0] - GridLeftEdge[0]);
-    if( RadPulseDim ==1) Center = 0.5 * (GridRightEdge[1] - GridLeftEdge[1]);
-    if( RadPulseDim ==2) Center = 0.5 * (GridRightEdge[2] - GridLeftEdge[2]);
-    
+    Fwhm = 10.0;
+
+    if (RadPulseDim == 0)
+      Center = 0.5 * (GridRightEdge[0] - GridLeftEdge[0]);
+    if (RadPulseDim == 1)
+      Center = 0.5 * (GridRightEdge[1] - GridLeftEdge[1]);
+    if (RadPulseDim == 2)
+      Center = 0.5 * (GridRightEdge[2] - GridLeftEdge[2]);
+
     dX = *CellWidth[0];
     dY = *CellWidth[1];
     dZ = *CellWidth[2];
-    
+
     if (RadPulseDim == 0) {
-      for (k=GridStartIndex[2]; k<=GridEndIndex[2]; k++)
-	for (j=GridStartIndex[1]; j<=GridEndIndex[1]; j++)
-	  for (i=GridStartIndex[0]; i<=GridEndIndex[0]; i++) {
-	    idx = (k*GridDimension[1] + j)*GridDimension[0] + i;
-	    XCoord = GridLeftEdge[0] + (0.5 + Real(i - GridStartIndex[0]))*dX;
-	    Arg    = (XCoord - Center)/Fwhm;
-	    EgVar  = EgConstant + EgAmp*exp( -Arg*Arg );
-	    BaryonField[EgNum][idx] = EgVar;
-	    BaryonField[TENum][idx] = DensityConstant/(Gamma-1.0)/DEFAULT_MU 
-	                              * sqrt( sqrt( EgVar/RadCon ) );
-	  }
-    }
-    else if (RadPulseDim == 1) {
-      for (k=GridStartIndex[2]; k<=GridEndIndex[2]; k++)
-	for (i=GridStartIndex[0]; i<=GridEndIndex[0]; i++) 
-	  for (j=GridStartIndex[1]; j<=GridEndIndex[1]; j++) {
-	    idx = (k*GridDimension[1] + j)*GridDimension[0] + i;
-	    YCoord = GridLeftEdge[1] + (0.5 + Real(j - GridStartIndex[1]))*dY;
-	    Arg    = (YCoord - Center)/Fwhm;
-	    EgVar  = EgConstant + EgAmp*exp( -Arg*Arg );
-	    BaryonField[EgNum][idx] = EgVar;
-	    BaryonField[TENum][idx] = DensityConstant/(Gamma-1.0)/DEFAULT_MU 
-	                              * sqrt( sqrt( EgVar/RadCon ) );
-	  }
-    }
-    else if (RadPulseDim == 2) {
-      for (j=GridStartIndex[1]; j<=GridEndIndex[1]; j++)
-	for (i=GridStartIndex[0]; i<=GridEndIndex[0]; i++)
-	  for (k=GridStartIndex[2]; k<=GridEndIndex[2]; k++) {
-	    idx = (k*GridDimension[1] + j)*GridDimension[0] + i;
-	    ZCoord = GridLeftEdge[2] + (0.5 + Real(k - GridStartIndex[2]))*dZ;
-	    Arg    = (ZCoord - Center)/Fwhm;
-	    EgVar  = EgConstant + EgAmp*exp( -Arg*Arg );
-	    BaryonField[EgNum][idx] = EgVar;
-	    BaryonField[TENum][idx] = DensityConstant/(Gamma-1.0)/DEFAULT_MU 
-	                              * sqrt( sqrt( EgVar/RadCon ) );
-	  }
-    }
-    else {
+      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+        for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
+          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+            idx = (k * GridDimension[1] + j) * GridDimension[0] + i;
+            XCoord = GridLeftEdge[0] + (0.5 + Real(i - GridStartIndex[0])) * dX;
+            Arg = (XCoord - Center) / Fwhm;
+            EgVar = EgConstant + EgAmp * exp(-Arg * Arg);
+            BaryonField[EgNum][idx] = EgVar;
+            BaryonField[TENum][idx] =
+                DensityConstant / (Gamma - 1.0) / DEFAULT_MU * sqrt(sqrt(EgVar / RadCon));
+          }
+    } else if (RadPulseDim == 1) {
+      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
+          for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+            idx = (k * GridDimension[1] + j) * GridDimension[0] + i;
+            YCoord = GridLeftEdge[1] + (0.5 + Real(j - GridStartIndex[1])) * dY;
+            Arg = (YCoord - Center) / Fwhm;
+            EgVar = EgConstant + EgAmp * exp(-Arg * Arg);
+            BaryonField[EgNum][idx] = EgVar;
+            BaryonField[TENum][idx] =
+                DensityConstant / (Gamma - 1.0) / DEFAULT_MU * sqrt(sqrt(EgVar / RadCon));
+          }
+    } else if (RadPulseDim == 2) {
+      for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
+        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
+          for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+            idx = (k * GridDimension[1] + j) * GridDimension[0] + i;
+            ZCoord = GridLeftEdge[2] + (0.5 + Real(k - GridStartIndex[2])) * dZ;
+            Arg = (ZCoord - Center) / Fwhm;
+            EgVar = EgConstant + EgAmp * exp(-Arg * Arg);
+            BaryonField[EgNum][idx] = EgVar;
+            BaryonField[TENum][idx] =
+                DensityConstant / (Gamma - 1.0) / DEFAULT_MU * sqrt(sqrt(EgVar / RadCon));
+          }
+    } else {
       enzo::print(stderr, "RHPulseTest Error: illegal dimension = {}\n", RadPulseDim);
-      return FAIL;    
+      return FAIL;
     }
-    
-    
-  } // end if NewData == TRUE
+
+  }  // end if NewData == TRUE
 
   return SUCCESS;
-    
+
 #else
 
   enzo::print(stderr, "Error: TRANSFER must be enabled for this test!\n");
   return FAIL;
 
 #endif
-
 }

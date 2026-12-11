@@ -35,23 +35,21 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
 Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-			    TopGridData &MetaData)
-{
-  const char *DensName  = "Density";
-  const char *TEName	   = "TotalEnergy";
-  const char *GEName	   = "GasEnergy";
-  const char *Vel1Name  = "x-velocity";
-  const char *Vel2Name  = "y-velocity";
-  const char *Vel3Name  = "z-velocity";
-  const char *B1Name	   = "Bx";
-  const char *B2Name	   = "By";
-  const char *B3Name	   = "Bz";
-  const char *PhiName   = "Phi";
+                             TopGridData &MetaData) {
+  const char *DensName = "Density";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
+  const char *Vel1Name = "x-velocity";
+  const char *Vel2Name = "y-velocity";
+  const char *Vel3Name = "z-velocity";
+  const char *B1Name = "Bx";
+  const char *B2Name = "By";
+  const char *B3Name = "Bz";
+  const char *PhiName = "Phi";
   const char *Phi_pName = "Phip";
 
   /* parameter declarations */
@@ -59,35 +57,32 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real FreeExpansionTotalEnergy, FreeExpansionGasEnergy, B2, V2;
   FLOAT FreeExpansionSubgridLeft, FreeExpansionSubgridRight;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
-  
+
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint  dim, ret, NumberOfSubgridZones[MAX_DIMENSION],
-                          SubgridDims[MAX_DIMENSION];
+  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
-  Eint   FreeExpansionFullBox     = FALSE;
-  Real FreeExpansionVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally (t=0) at rest
-  Real FreeExpansionBField[3]   = {0.0, 0.0, 0.0};     // Gauss
-  Real FreeExpansionDensity    = 1.0;
+  Eint FreeExpansionFullBox = FALSE;
+  Real FreeExpansionVelocity[3] = {0.0, 0.0, 0.0};  // gas initally (t=0) at rest
+  Real FreeExpansionBField[3] = {0.0, 0.0, 0.0};    // Gauss
+  Real FreeExpansionDensity = 1.0;
   Real FreeExpansionMaxVelocity = FLOAT_UNDEFINED;  // km/s
-  Real FreeExpansionRadius    = 0.1;
-  Real FreeExpansionMass    = 1.0;   // Msun
-  double FreeExpansionEnergy        = 1e51;   // ergs
+  Real FreeExpansionRadius = 0.1;
+  Real FreeExpansionMass = 1.0;         // Msun
+  double FreeExpansionEnergy = 1e51;    // ergs
   Real FreeExpansionTemperature = 100;  // K
 
   /* Use 3.5 zones on the finest level to resolve the initial explosion at t=0. */
 
-
   /* set no subgrids by default. */
 
-  FreeExpansionSubgridLeft         = 0.0;    // start of subgrid(s)
-  FreeExpansionSubgridRight        = 0.0;    // end of subgrid(s)
+  FreeExpansionSubgridLeft = 0.0;   // start of subgrid(s)
+  FreeExpansionSubgridRight = 0.0;  // end of subgrid(s)
 
   /* read input from file */
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -106,33 +101,31 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "FreeExpansion") && 
-	line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
+    if (ret == 0 && strstr(line, "=") && strstr(line, "FreeExpansion") && line[0] != '#' &&
+        MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
-
+  }  // end input from parameter file
 
   /* get units */
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
-    VelocityUnits, PressureUnits, MagneticUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
-	   &VelocityUnits, 0.0);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, PressureUnits,
+      MagneticUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, 0.0);
 
-  PressureUnits = DensityUnits * (LengthUnits/TimeUnits)*(LengthUnits/TimeUnits);
-  MagneticUnits = sqrt(PressureUnits*4.0*pi);
+  PressureUnits = DensityUnits * (LengthUnits / TimeUnits) * (LengthUnits / TimeUnits);
+  MagneticUnits = sqrt(PressureUnits * 4.0 * pi);
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     FreeExpansionBField[dim] /= MagneticUnits;
 
-  if (debug) 
-    enzo::print("Bunits = {:g} G, Bfield(code) = {:g} {:g} {:g}\n", MagneticUnits, FreeExpansionBField[0], FreeExpansionBField[1], FreeExpansionBField[2]);
+  if (debug)
+    enzo::print("Bunits = {:g} G, Bfield(code) = {:g} {:g} {:g}\n", MagneticUnits,
+                FreeExpansionBField[0], FreeExpansionBField[1], FreeExpansionBField[2]);
 
   /* Set up current problem time, ambient total energy. */
 
-  MetaData.Time         = 0.0;
-  FreeExpansionGasEnergy = FreeExpansionTemperature / TemperatureUnits / 
-    ((Gamma-1.0)*Mu);
+  MetaData.Time = 0.0;
+  FreeExpansionGasEnergy = FreeExpansionTemperature / TemperatureUnits / ((Gamma - 1.0) * Mu);
 
   V2 = 0;
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
@@ -146,116 +139,106 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     FreeExpansionTotalEnergy += 0.5 * B2 / FreeExpansionDensity;
   }
 
-  
   /* set periodic boundaries (if FullBox=1),
      otherwise keep reflecting (the default) */
 
   if (FreeExpansionFullBox)
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-      MetaData.LeftFaceBoundaryCondition[dim]  = periodic;
+      MetaData.LeftFaceBoundaryCondition[dim] = periodic;
       MetaData.RightFaceBoundaryCondition[dim] = periodic;
     }
 
   /* set up uniform grid as of before explosion */
 
-  TopGrid.GridData->InitializeUniformGrid(FreeExpansionDensity, 
-					  FreeExpansionTotalEnergy,
-					  FreeExpansionGasEnergy,
-					  FreeExpansionVelocity,
-					  FreeExpansionBField);
+  TopGrid.GridData->InitializeUniformGrid(FreeExpansionDensity, FreeExpansionTotalEnergy,
+                                          FreeExpansionGasEnergy, FreeExpansionVelocity,
+                                          FreeExpansionBField);
 
   /* Create as many subgrids as there are refinement levels 
      needed to resolve the initial explosion region upon the start-up. */
 
-  HierarchyEntry ** Subgrid;
-  if (MaximumRefinementLevel > 0) 
-    Subgrid   = new HierarchyEntry*[MaximumRefinementLevel];
+  HierarchyEntry **Subgrid;
+  if (MaximumRefinementLevel > 0)
+    Subgrid = new HierarchyEntry *[MaximumRefinementLevel];
 
   /* Create new HierarchyEntries. */
 
   Eint lev;
-  for (lev = 0; lev < MaximumRefinementLevel; lev++) 
+  for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
 
   for (lev = 0; lev < MaximumRefinementLevel; lev++) {
-
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       NumberOfSubgridZones[dim] =
-	enzo::nint((FreeExpansionSubgridRight - FreeExpansionSubgridLeft)/
-	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	      Real(MetaData.TopGridDims[dim])))
-        *enzo::pow(RefineBy, lev + 1);
+          enzo::nint(
+              (FreeExpansionSubgridRight - FreeExpansionSubgridLeft) /
+              ((DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]))) *
+          enzo::pow(RefineBy, lev + 1);
 
     if (debug)
-      enzo::print("FreeExpansion:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
+      enzo::print("FreeExpansion:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev + 1,
+                  NumberOfSubgridZones[0]);
 
     if (NumberOfSubgridZones[0] > 0) {
-
       /* fill them out */
 
       if (lev == 0)
-	TopGrid.NextGridNextLevel  = Subgrid[0];
+        TopGrid.NextGridNextLevel = Subgrid[0];
       Subgrid[lev]->NextGridThisLevel = NULL;
-      if (lev == MaximumRefinementLevel-1)
-	Subgrid[lev]->NextGridNextLevel = NULL;
+      if (lev == MaximumRefinementLevel - 1)
+        Subgrid[lev]->NextGridNextLevel = NULL;
       else
-	Subgrid[lev]->NextGridNextLevel = Subgrid[lev+1];
+        Subgrid[lev]->NextGridNextLevel = Subgrid[lev + 1];
       if (lev == 0)
-	Subgrid[lev]->ParentGrid        = &TopGrid;
+        Subgrid[lev]->ParentGrid = &TopGrid;
       else
-	Subgrid[lev]->ParentGrid        = Subgrid[lev-1];
+        Subgrid[lev]->ParentGrid = Subgrid[lev - 1];
 
       /* compute the dimensions and left/right edges for the subgrid */
 
       for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-	SubgridDims[dim] = NumberOfSubgridZones[dim] + 2*NumberOfGhostZones;
-	LeftEdge[dim]    = FreeExpansionSubgridLeft;
-	RightEdge[dim]   = FreeExpansionSubgridRight;
+        SubgridDims[dim] = NumberOfSubgridZones[dim] + 2 * NumberOfGhostZones;
+        LeftEdge[dim] = FreeExpansionSubgridLeft;
+        RightEdge[dim] = FreeExpansionSubgridRight;
       }
 
       /* create a new subgrid and initialize it */
 
       Subgrid[lev]->GridData = new grid;
       Subgrid[lev]->GridData->InheritProperties(TopGrid.GridData);
-      Subgrid[lev]->GridData->PrepareGrid(MetaData.TopGridRank, SubgridDims,
-					  LeftEdge, RightEdge, 0);
-      Subgrid[lev]->GridData->InitializeUniformGrid(FreeExpansionDensity,
-						    FreeExpansionTotalEnergy,
-						    FreeExpansionGasEnergy,
-						    FreeExpansionVelocity,
-						    FreeExpansionBField);
+      Subgrid[lev]->GridData->PrepareGrid(MetaData.TopGridRank, SubgridDims, LeftEdge, RightEdge,
+                                          0);
+      Subgrid[lev]->GridData->InitializeUniformGrid(FreeExpansionDensity, FreeExpansionTotalEnergy,
+                                                    FreeExpansionGasEnergy, FreeExpansionVelocity,
+                                                    FreeExpansionBField);
 
       /* set up the initial explosion area on the finest resolution subgrid */
 
       if (lev == MaximumRefinementLevel - 1)
-	Subgrid[lev]->GridData->
-	  FreeExpansionInitializeGrid(FreeExpansionFullBox, FreeExpansionDensity,
-				      FreeExpansionEnergy, FreeExpansionMaxVelocity,
-				      FreeExpansionMass, FreeExpansionRadius, 
-				      DensityUnits, VelocityUnits, LengthUnits,
-				      TimeUnits);
+        Subgrid[lev]->GridData->FreeExpansionInitializeGrid(
+            FreeExpansionFullBox, FreeExpansionDensity, FreeExpansionEnergy,
+            FreeExpansionMaxVelocity, FreeExpansionMass, FreeExpansionRadius, DensityUnits,
+            VelocityUnits, LengthUnits, TimeUnits);
 
     } else
       enzo::print("FreeExpansion: single grid start-up.\n");
-  } // ENDFOR levels
+  }  // ENDFOR levels
 
   /* set up subgrids from level 1 to max refinement level -1 */
 
   for (lev = MaximumRefinementLevel - 1; lev > 0; lev--)
-    
-    Subgrid[lev]->GridData->ProjectSolutionToParentGrid(*(Subgrid[lev-1]->GridData));
-  
+
+    Subgrid[lev]->GridData->ProjectSolutionToParentGrid(*(Subgrid[lev - 1]->GridData));
+
   /* set up the root grid */
 
   if (MaximumRefinementLevel > 0)
     Subgrid[0]->GridData->ProjectSolutionToParentGrid(*(TopGrid.GridData));
   else
-    TopGrid.GridData->
-      FreeExpansionInitializeGrid(FreeExpansionFullBox, FreeExpansionDensity,
-				  FreeExpansionEnergy, FreeExpansionMaxVelocity,
-				  FreeExpansionMass, FreeExpansionRadius, 
-				  DensityUnits, VelocityUnits, LengthUnits, 
-				  TimeUnits);
+    TopGrid.GridData->FreeExpansionInitializeGrid(
+        FreeExpansionFullBox, FreeExpansionDensity, FreeExpansionEnergy, FreeExpansionMaxVelocity,
+        FreeExpansionMass, FreeExpansionRadius, DensityUnits, VelocityUnits, LengthUnits,
+        TimeUnits);
 
   /* set up field names and units */
   Eint i = 0;
@@ -276,7 +259,7 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     }
   }
 
-  for (Eint j=0; j< i; j++) 
+  for (Eint j = 0; j < i; j++)
     DataUnits[j] = NULL;
 
   /* Write parameters to parameter output file */
@@ -292,5 +275,4 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   return SUCCESS;
-
 }

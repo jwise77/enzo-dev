@@ -41,40 +41,34 @@
 
 #define NO_DEBUG_PS
 
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
-Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
-					 TopGridData *MetaData,
-					 Eint NumberOfGrids,
-					 Eint TotalStarParticleCountPrevious[]);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                          Eint NumberOfGrids,
+                                          Eint TotalStarParticleCountPrevious[]);
 Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
-				  Eint TotalStarParticleCountPrevious[]);
+                                  Eint TotalStarParticleCountPrevious[]);
 
-Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-		     TopGridData *MetaData)
-{
-
+Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel, TopGridData *MetaData) {
   Eint level, i, grid1;
   HierarchyEntry **Grids;
   Eint NumberOfGrids;
 
   /* Rebuild hierarchy and return if this does not concern us */
 
-  if (ParticleSplitterIterations <= 0 || 
-      ParticleSplitterChildrenParticleSeparation <=0) {
-    RebuildHierarchy(MetaData, LevelArray, 0);  
+  if (ParticleSplitterIterations <= 0 || ParticleSplitterChildrenParticleSeparation <= 0) {
+    RebuildHierarchy(MetaData, LevelArray, 0);
     return SUCCESS;
   }
 
-  if(ParticleSplitterIterations > MAX_SPLIT_ITERATIONS) {
-    fprintf(stderr, "WARNING: Splitting iterations exceeds maximum allowed\n" \
-	    "Resetting to %d\n",  MAX_SPLIT_ITERATIONS);
+  if (ParticleSplitterIterations > MAX_SPLIT_ITERATIONS) {
+    fprintf(stderr,
+            "WARNING: Splitting iterations exceeds maximum allowed\n"
+            "Resetting to %d\n",
+            MAX_SPLIT_ITERATIONS);
     ParticleSplitterIterations = MAX_SPLIT_ITERATIONS;
   }
-    
 
   /* Find total NumberOfParticles in all grids; this is needed in 
      CommunicationUpdateStarParticleCount below */
@@ -86,36 +80,31 @@ Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
 
   long *MustRefineIDs = NULL;
   Eint NumberOfIDs = 0;
-  
-  if (ParticleSplitterMustRefine &&
-      ParticleSplitterMustRefineIDFile != NULL) {
 
+  if (ParticleSplitterMustRefine && ParticleSplitterMustRefineIDFile != NULL) {
     hid_t file_id, dataset_id, dataspace_id;
     hsize_t dims[1], maxdims[1];
-    
-    file_id = H5Fopen(ParticleSplitterMustRefineIDFile,
-		      H5F_ACC_RDONLY, H5P_DEFAULT);
+
+    file_id = H5Fopen(ParticleSplitterMustRefineIDFile, H5F_ACC_RDONLY, H5P_DEFAULT);
     dataset_id = H5Dopen2(file_id, "/particle_identifier", H5P_DEFAULT);
     dataspace_id = H5Dget_space(dataset_id);
     // Get number of particles and allocate variable
     H5Sget_simple_extent_dims(dataspace_id, dims, maxdims);
     MustRefineIDs = new long[dims[0]];
     NumberOfIDs = dims[0];
-    H5Dread(dataset_id, H5T_NATIVE_LLONG, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-     		     MustRefineIDs);
+    H5Dread(dataset_id, H5T_NATIVE_LLONG, H5S_ALL, H5S_ALL, H5P_DEFAULT, MustRefineIDs);
     H5Dclose(dataset_id);
     H5Fclose(file_id);
-    
   }
-  
+
   /* Initialize all star particles if this is a restart */
 
   for (i = 0; i < ParticleSplitterIterations; i++) {
-
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY-1; level++) {
-
+    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++) {
 #ifdef DEBUG_PS
-      enzo::print(stdout, "MetaData->NumberOfParticles when ParticleSplitter [level={}] starts = {}\n", level, MetaData->NumberOfParticles);
+      enzo::print(stdout,
+                  "MetaData->NumberOfParticles when ParticleSplitter [level={}] starts = {}\n",
+                  level, MetaData->NumberOfParticles);
 #endif
 
       NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
@@ -124,43 +113,41 @@ Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
       /* Record the star particle number on each grid,
 	 will be used in CommunicationUpdateStarParticleCount */
 
-      RecordTotalStarParticleCount(Grids, NumberOfGrids, 
-				   TotalStarParticleCountPrevious);
-      //      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) 
-      //	fprintf(stdout, "TotalStarParticleCountPrevious[grid=%" ISYM "] = %" ISYM "\n", grid1, 
+      RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
+      //      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+      //	fprintf(stdout, "TotalStarParticleCountPrevious[grid=%" ISYM "] = %" ISYM "\n", grid1,
       //		TotalStarParticleCountPrevious[grid1]);
-      
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
 
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
 #ifdef DEBUG_PS
-	enzo::print(stdout, "ParticleSplitter [grid->NumberOfParticles={}] starts. \n", Grids[grid1]->GridData->ReturnNumberOfParticles());
+        enzo::print(stdout, "ParticleSplitter [grid->NumberOfParticles={}] starts. \n",
+                    Grids[grid1]->GridData->ReturnNumberOfParticles());
 #endif
-	
-	if (Grids[grid1]->GridData->ParticleSplitter(level, i, NumberOfIDs,
-						     MustRefineIDs) == FAIL) {
-	  ENZO_FAIL("Error in grid::ParticleSplitter.\n");
-	}
+
+        if (Grids[grid1]->GridData->ParticleSplitter(level, i, NumberOfIDs, MustRefineIDs) ==
+            FAIL) {
+          ENZO_FAIL("Error in grid::ParticleSplitter.\n");
+        }
 
       }  // loop for grid1
 
-      CommunicationBarrier(); 
+      CommunicationBarrier();
 
       /* Assign indices for star particles and update the star particle counters 
 	 using the same routine in StarParticleFinalize */
-      
-      if (CommunicationUpdateStarParticleCount(Grids, MetaData,
-					       NumberOfGrids, 
-					       TotalStarParticleCountPrevious) == FAIL) {
-	ENZO_FAIL("Error in CommunicationUpdateStarParticleCount.\n");
+
+      if (CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
+                                               TotalStarParticleCountPrevious) == FAIL) {
+        ENZO_FAIL("Error in CommunicationUpdateStarParticleCount.\n");
       }
 
     }  // loop for level
 
     /* Redistribute the particles as the newly created particles 
        might have crossed the grid boundaries */
-  
-    RebuildHierarchy(MetaData, LevelArray, 0);  
-    
+
+    RebuildHierarchy(MetaData, LevelArray, 0);
+
     /* Set MetaData->NumberOfParticles again; might be needed somewhere */
 
     MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
@@ -175,78 +162,52 @@ Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
 
   /* Set splitter parameter zero; otherwise it will split particles again at next restart */
 
-  delete [] MustRefineIDs;
+  delete[] MustRefineIDs;
   ParticleSplitterIterations = 0;
 
   return SUCCESS;
-
 }
-
-
-
-
-
-
-
-
-
 
 /* Find the total number of particles in all grids
    to update MetaData->NumberOfParticles */
 
-Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[])
-{
-
+Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]) {
   Eint level, TotalNumberOfParticles = 0;
   LevelHierarchyEntry *Temp;
 
-  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY-1; level++) 
+  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
       TotalNumberOfParticles += Temp->GridData->ReturnNumberOfParticles();
 
   return TotalNumberOfParticles;
-
 }
-
-
-
-
-
-
-
-
 
 /* Record the star particle number on each grid; 
    mostly used in CommunicationUpdateStarParticleCount */
 
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
-				  Eint TotalStarParticleCountPrevious[])
-{
-
+                                  Eint TotalStarParticleCountPrevious[]) {
   Eint grid, *PartialStarParticleCountPrevious = new Eint[NumberOfGrids];
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
     TotalStarParticleCountPrevious[grid] = 0;
     if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      PartialStarParticleCountPrevious[grid] =
-	Grids[grid]->GridData->ReturnNumberOfStarParticles();
-    }
-    else {
+      PartialStarParticleCountPrevious[grid] = Grids[grid]->GridData->ReturnNumberOfStarParticles();
+    } else {
       PartialStarParticleCountPrevious[grid] = 0;
     }
   }
- 
+
 #ifdef USE_MPI
   /* Get counts from each processor to get total list of new particles. */
- 
+
   MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
   int GridCount = NumberOfGrids;
-   
+
   MPI_Allreduce(PartialStarParticleCountPrevious, TotalStarParticleCountPrevious, GridCount,
-		DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
+                DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
 #endif
 
-  delete [] PartialStarParticleCountPrevious;
-
+  delete[] PartialStarParticleCountPrevious;
 }

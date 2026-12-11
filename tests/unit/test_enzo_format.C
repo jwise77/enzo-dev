@@ -9,12 +9,12 @@
 #include <cstring>
 #include <string>
 
-#define REQUIRE(cond) \
-  do { \
-    if (!(cond)) { \
+#define REQUIRE(cond)                                                           \
+  do {                                                                          \
+    if (!(cond)) {                                                              \
       std::fprintf(stderr, "FAILED at %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-      std::abort(); \
-    } \
+      std::abort();                                                             \
+    }                                                                           \
   } while (0)
 
 int main() {
@@ -25,8 +25,7 @@ int main() {
   enzo::Real rval = static_cast<enzo::Real>(2.5);
   enzo::Coord cval = static_cast<enzo::Coord>(0.125);
 
-  std::string s = enzo::format("i32={} i64={} lli={} r={:g} c={:g}",
-                               i32, i64, lli, rval, cval);
+  std::string s = enzo::format("i32={} i64={} lli={} r={:g} c={:g}", i32, i64, lli, rval, cval);
   REQUIRE(s == "i32=-12345 i64=9876543210123 lli=12345678901234 r=2.5 c=0.125");
 
   // 2. Bounds-safe buffer formatting
@@ -99,13 +98,15 @@ int main() {
   REQUIRE(flag == true);
   REQUIRE(enzo::read_param("DataDumpName = DD\n", "DataDumpName", label) == 1);
   REQUIRE(label == "DD");
-  REQUIRE(enzo::read_param("DataDumpName = TooLongDumpNameForBuffer\n", "DataDumpName", cname) == 1);
+  REQUIRE(enzo::read_param("DataDumpName = TooLongDumpNameForBuffer\n", "DataDumpName", cname) ==
+          1);
   REQUIRE(std::strlen(cname) == 15);
 
   // 7. Array parameter parsing
   enzo::Coord edge[3] = {0, 0, 0};
   REQUIRE(enzo::read_param_array("DomainRightEdge = 1.5 2.5 3.5\n", "DomainRightEdge", edge) == 3);
-  REQUIRE(edge[0] == enzo::Coord(1.5) && edge[1] == enzo::Coord(2.5) && edge[2] == enzo::Coord(3.5));
+  REQUIRE(edge[0] == enzo::Coord(1.5) && edge[1] == enzo::Coord(2.5) &&
+          edge[2] == enzo::Coord(3.5));
 
   // 8. Bracket-indexed scalar and array parsing + out-of-bounds protection
   double radii[4] = {-1.0, -1.0, -1.0, -1.0};
@@ -115,20 +116,18 @@ int main() {
   REQUIRE(enzo::read_param_indexed("SphereRadius[4] = 9.0\n", "SphereRadius", radii) == 0);
 
   double pos[4][3] = {};
-  REQUIRE(enzo::read_param_indexed_array("SpherePosition[1] = 0.1 0.2 0.3\n", "SpherePosition", pos) == 3);
-  REQUIRE(std::fabs(pos[1][0] - 0.1) < 1e-12 &&
-          std::fabs(pos[1][1] - 0.2) < 1e-12 &&
+  REQUIRE(enzo::read_param_indexed_array("SpherePosition[1] = 0.1 0.2 0.3\n", "SpherePosition",
+                                         pos) == 3);
+  REQUIRE(std::fabs(pos[1][0] - 0.1) < 1e-12 && std::fabs(pos[1][1] - 0.2) < 1e-12 &&
           std::fabs(pos[1][2] - 0.3) < 1e-12);
-  REQUIRE(enzo::read_param_indexed_array("SpherePosition[4] = 1.0 2.0 3.0\n", "SpherePosition", pos) == 0);
+  REQUIRE(enzo::read_param_indexed_array("SpherePosition[4] = 1.0 2.0 3.0\n", "SpherePosition",
+                                         pos) == 0);
 
   // 9. Enum formatting/parsing & nullable char* adaptation
   enum LegacyEnum { OPT_ZERO = 0, OPT_TWO = 2 };
   LegacyEnum ev = OPT_TWO;
-  REQUIRE(enzo::format("enum={} ptr1={} ptr2={}",
-                       ev,
-                       static_cast<const char*>(nullptr),
-                       static_cast<char*>(nullptr)) ==
-          "enum=2 ptr1=(null) ptr2=(null)");
+  REQUIRE(enzo::format("enum={} ptr1={} ptr2={}", ev, static_cast<const char *>(nullptr),
+                       static_cast<char *>(nullptr)) == "enum=2 ptr1=(null) ptr2=(null)");
   LegacyEnum ev_parsed = OPT_ZERO;
   REQUIRE(enzo::read_param("HydroMethod = 2\n", "HydroMethod", ev_parsed) == 1);
   REQUIRE(ev_parsed == OPT_TWO);
@@ -136,18 +135,17 @@ int main() {
   // 10. Indexed scalar/str returning index, multi, scan_values, fscan_values, fscan_param_line
   enzo::Int idx_out = -1;
   double val_out = 0.0;
-  REQUIRE(enzo::read_param_indexed_scalar("TimeActionTime[5] = 12.5\n",
-                                          "TimeActionTime", idx_out, val_out) == 1);
+  REQUIRE(enzo::read_param_indexed_scalar("TimeActionTime[5] = 12.5\n", "TimeActionTime", idx_out,
+                                          val_out) == 1);
   REQUIRE(idx_out == 5 && std::fabs(val_out - 12.5) < 1e-12);
 
   char str_out[16] = {0};
-  REQUIRE(enzo::read_param_indexed_str("DataLabel[3] = Density\n",
-                                       "DataLabel", idx_out, str_out, sizeof(str_out)) == 1);
+  REQUIRE(enzo::read_param_indexed_str("DataLabel[3] = Density\n", "DataLabel", idx_out, str_out,
+                                       sizeof(str_out)) == 1);
   REQUIRE(idx_out == 3 && std::strcmp(str_out, "Density") == 0);
 
   double m1 = 0.0, m2 = 0.0;
-  REQUIRE(enzo::read_param_multi("PopIIIMassRange = 10.0 300.0\n",
-                                 "PopIIIMassRange", m1, m2) == 2);
+  REQUIRE(enzo::read_param_multi("PopIIIMassRange = 10.0 300.0\n", "PopIIIMassRange", m1, m2) == 2);
   REQUIRE(std::fabs(m1 - 10.0) < 1e-12 && std::fabs(m2 - 300.0) < 1e-12);
 
   enzo::Int sv_i = 0;

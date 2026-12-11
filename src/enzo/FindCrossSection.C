@@ -30,64 +30,59 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-FLOAT FindCrossSection(Eint type, Real energy)
-{
-
+FLOAT FindCrossSection(Eint type, Real energy) {
   Real sigma;
   Real e0 = 0.0, sigma0 = 0.0, ya = 0.0, P = 0.0, yw = 0.0, y0 = 0.0, y1 = 0.0;
 
   switch (type) {
+      // HI
+    case 0:
+      e0 = 4.298e-1;
+      sigma0 = 5.475e4;
+      ya = 32.88;
+      P = 2.963;
+      yw = y0 = y1 = 0.0;
+      break;
 
-    // HI
-  case 0:
-    e0 = 4.298e-1;
-    sigma0 = 5.475e4;
-    ya = 32.88;
-    P = 2.963;
-    yw = y0 = y1 = 0.0;
-    break;
+      // HeI
+    case 1:
+      e0 = 13.61;
+      sigma0 = 9.492e2;
+      ya = 1.469;
+      P = 3.188;
+      yw = 2.039;
+      y0 = 0.4434;
+      y1 = 2.136;
+      break;
 
-    // HeI
-  case 1:
-    e0 = 13.61;
-    sigma0 = 9.492e2;
-    ya = 1.469;
-    P = 3.188;
-    yw = 2.039;
-    y0 = 0.4434;
-    y1 = 2.136;
-    break;
-  
-    // HeII
-  case 2:
-    e0 = 1.720;
-    sigma0 = 1.369e4;
-    ya = 32.88;
-    P = 2.963;
-    yw = y0 = y1 = 0.0;
-    break;
+      // HeII
+    case 2:
+      e0 = 1.720;
+      sigma0 = 1.369e4;
+      ya = 32.88;
+      P = 2.963;
+      yw = y0 = y1 = 0.0;
+      break;
 
-    // Lyman-Werner
-  case 3:
-    sigma0 = 3.71;  
-    break;
+      // Lyman-Werner
+    case 3:
+      sigma0 = 3.71;
+      break;
 
-  default:
-    return tiny_number;
+    default:
+      return tiny_number;
 
-  } // ENDSWITCH
+  }  // ENDSWITCH
 
   Real x, y, fy;
   if (type != 3) {
-    x = energy/e0 - y0;
-    y = sqrt(x*x + y1*y1);
-    fy = ((x-1.0)*(x-1.0) + yw*yw) * pow(y, 0.5*P-5.5) * 
-      pow((1.0 + sqrt(y/ya)), -P);
+    x = energy / e0 - y0;
+    y = sqrt(x * x + y1 * y1);
+    fy = ((x - 1.0) * (x - 1.0) + yw * yw) * pow(y, 0.5 * P - 5.5) * pow((1.0 + sqrt(y / ya)), -P);
   } else
     fy = 1.0;
 
   sigma = sigma0 * fy * 1e-18;
 
   return sigma;
-
 }

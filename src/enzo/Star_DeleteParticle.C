@@ -28,15 +28,12 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
-Eint Star::DeleteParticle(LevelHierarchyEntry *LevelArray[])
-{
-
+Eint Star::DeleteParticle(LevelHierarchyEntry *LevelArray[]) {
   Eint i, NumberOfGrids, changedGrid = INT_UNDEFINED, found = FALSE;
   HierarchyEntry **Grids;
-  
+
   NumberOfGrids = GenerateGridArray(LevelArray, this->level, &Grids);
   for (i = 0; i < NumberOfGrids; i++) {
     found = Grids[i]->GridData->RemoveParticle(this->Identifier);
@@ -44,7 +41,7 @@ Eint Star::DeleteParticle(LevelHierarchyEntry *LevelArray[])
       changedGrid = i;
       break;
     }
-  } // ENDFOR grids
+  }  // ENDFOR grids
 
   /* Now clean up deleted particle on the local processor and adjust
      NumberOfParticles on others */
@@ -55,20 +52,20 @@ Eint Star::DeleteParticle(LevelHierarchyEntry *LevelArray[])
 
   if (changedGrid == INT_UNDEFINED) {
     if (debug)
-      enzo::print(stdout, "RemoveParticles: WARNING -- particle {} not found...\n", this->Identifier);
-    delete [] Grids;
+      enzo::print(stdout, "RemoveParticles: WARNING -- particle {} not found...\n",
+                  this->Identifier);
+    delete[] Grids;
     return SUCCESS;
   }
 
-  if (found) // meaning that the grid is on this processor
+  if (found)  // meaning that the grid is on this processor
     Grids[changedGrid]->GridData->CleanUpMovedParticles();
   else
     Grids[changedGrid]->GridData->NumberOfParticles--;
 
   Grids[changedGrid]->GridData->NumberOfStars--;
 
-  delete [] Grids;
+  delete[] Grids;
 
   return SUCCESS;
-
 }

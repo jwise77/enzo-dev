@@ -35,24 +35,19 @@
 static std::int32_t PH_ListOfIndices[MAX_PH_RECEIVE_BUFFERS];
 static MPI_Status PH_ListOfStatuses[MAX_PH_RECEIVE_BUFFERS];
 Eint CommunicationFindOpenRequest(MPI_Request *requests, std::int32_t last_free,
-				 std::int32_t nrequests, std::int32_t index, 
-				 std::int32_t &max_index);
+                                  std::int32_t nrequests, std::int32_t index,
+                                  std::int32_t &max_index);
 #endif /* USE_MPI */
 
-void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
-Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, 
-		    Eint SearchNewTree = TRUE);
+void InsertPhotonAfter(PhotonPackageEntry *&Node, PhotonPackageEntry *&NewNode);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, Eint SearchNewTree = TRUE);
 
 #define NO_DEBUG_CRP
 #define NO_DEBUG_CRP2
 
-Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
-				 bool local_transport,
-				 Eint &keep_transporting)
-{
-
+Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[], bool local_transport,
+                                  Eint &keep_transporting) {
 #ifdef USE_MPI
 
   /* Get any buffered receives */
@@ -73,7 +68,8 @@ Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
     return SUCCESS;
 
 #ifdef DEBUG_CRP
-  enzo::print("P({}) in PH_CRH with {} requests (local={})\n", MyProcessorNumber, TotalReceives, local_transport);
+  enzo::print("P({}) in PH_CRH with {} requests (local={})\n", MyProcessorNumber, TotalReceives,
+              local_transport);
 #endif
 
   CompletedRequests = new bool[TotalReceives];
@@ -84,163 +80,166 @@ Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
   if (TotalReceives > 0)
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       if (LevelArray[level] != NULL)
-	nGrids[level] = GenerateGridArray(LevelArray, level, &Grids[level]);
+        nGrids[level] = GenerateGridArray(LevelArray, level, &Grids[level]);
   while (ReceivesCompletedToDate < TotalReceives) {
 #endif
 
-  NumberOfCompletedRequests = 0;
+    NumberOfCompletedRequests = 0;
 
-  /* Wait for >1 receives */
+    /* Wait for >1 receives */
 
-  if (local_transport)
-    MPI_Testsome(TotalReceives, PH_CommunicationReceiveMPI_Request,
-		 &NumberOfCompletedRequests, 
-		 PH_ListOfIndices, PH_ListOfStatuses);
-  else
-    MPI_Waitsome(TotalReceives, PH_CommunicationReceiveMPI_Request,
-		 &NumberOfCompletedRequests, 
-		 PH_ListOfIndices, PH_ListOfStatuses);
-  
-#ifdef DEBUG_CRP
-  enzo::print("PH_CRH[{}][b]: {} {} {} ({} {} {})\n", MyProcessorNumber, TotalReceives, ReceivesCompletedToDate, NumberOfCompletedRequests, PH_ListOfIndices[0], PH_ListOfIndices[1], PH_ListOfIndices[2]);
-  fflush(stdout);
-#endif
-
-  /* Get grid lists */
-
-#ifdef NONBLOCKING_RT
-  if (NumberOfCompletedRequests > 0) {
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      if (LevelArray[level] != NULL)
-	nGrids[level] = GenerateGridArray(LevelArray, level, &Grids[level]);
-  }
-#endif
-
-  /* Loop over receive handles, looking for completed (i.e. null)
-     requests. */
-
-  GroupPhotonList *RecvBuffer = NULL;
-  Eint irecv, NumberReceives, ToCount;
-
-  for (irecv = 0; irecv < NumberOfCompletedRequests; irecv++) {
-
-    index = PH_ListOfIndices[irecv];
-    if (CompletedRequests[index])
-      continue;
+    if (local_transport)
+      MPI_Testsome(TotalReceives, PH_CommunicationReceiveMPI_Request, &NumberOfCompletedRequests,
+                   PH_ListOfIndices, PH_ListOfStatuses);
+    else
+      MPI_Waitsome(TotalReceives, PH_CommunicationReceiveMPI_Request, &NumberOfCompletedRequests,
+                   PH_ListOfIndices, PH_ListOfStatuses);
 
 #ifdef DEBUG_CRP
-    enzo::print("PH_CRH[P{}][{}]: processing request {}\n", MyProcessorNumber, irecv, index);
+    enzo::print("PH_CRH[{}][b]: {} {} {} ({} {} {})\n", MyProcessorNumber, TotalReceives,
+                ReceivesCompletedToDate, NumberOfCompletedRequests, PH_ListOfIndices[0],
+                PH_ListOfIndices[1], PH_ListOfIndices[2]);
     fflush(stdout);
 #endif
 
-    /* Locate received data */
+    /* Get grid lists */
 
-    RecvBuffer = (GroupPhotonList *) PH_CommunicationReceiveBuffer[index];
+#ifdef NONBLOCKING_RT
+    if (NumberOfCompletedRequests > 0) {
+      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+        if (LevelArray[level] != NULL)
+          nGrids[level] = GenerateGridArray(LevelArray, level, &Grids[level]);
+    }
+#endif
 
-    /* Count photons first ... in case, I figure out a way to allocate
+    /* Loop over receive handles, looking for completed (i.e. null)
+     requests. */
+
+    GroupPhotonList *RecvBuffer = NULL;
+    Eint irecv, NumberReceives, ToCount;
+
+    for (irecv = 0; irecv < NumberOfCompletedRequests; irecv++) {
+      index = PH_ListOfIndices[irecv];
+      if (CompletedRequests[index])
+        continue;
+
+#ifdef DEBUG_CRP
+      enzo::print("PH_CRH[P{}][{}]: processing request {}\n", MyProcessorNumber, irecv, index);
+      fflush(stdout);
+#endif
+
+      /* Locate received data */
+
+      RecvBuffer = (GroupPhotonList *)PH_CommunicationReceiveBuffer[index];
+
+      /* Count photons first ... in case, I figure out a way to allocate
        the memory in a contiguous block (i.e. new
        photon_t[NumberReceives]).  I believe this will be much
        faster. */
 
-    NumberReceives = 0;
-    while (RecvBuffer[NumberReceives].ToLevel != BUFFER_END &&
-	   NumberReceives < PHOTON_BUFFER_SIZE)
-      NumberReceives++;
-    TotalReceivedPhotons += NumberReceives;
+      NumberReceives = 0;
+      while (RecvBuffer[NumberReceives].ToLevel != BUFFER_END &&
+             NumberReceives < PHOTON_BUFFER_SIZE)
+        NumberReceives++;
+      TotalReceivedPhotons += NumberReceives;
 
 #ifdef DEBUG_CRP
-    enzo::print("CTPhR(P{}): Received {} photons\n", MyProcessorNumber, NumberReceives);
+      enzo::print("CTPhR(P{}): Received {} photons\n", MyProcessorNumber, NumberReceives);
 #endif
 
-    /* Insert received photons in the photon list of the receiving
+      /* Insert received photons in the photon list of the receiving
        grid */
 
-    for (i = 0; i < NumberReceives; i++) {
-	  
-      lvl	 = RecvBuffer[i].ToLevel;
-      gi	 = RecvBuffer[i].ToGrid;
+      for (i = 0; i < NumberReceives; i++) {
+        lvl = RecvBuffer[i].ToLevel;
+        gi = RecvBuffer[i].ToGrid;
 
-      // Double check if the grids exists on this processor and if the
-      // grid number is valid.  If not, skip and warn the user.
-      if (gi >= nGrids[lvl]) {
-	enzo::print("P{}: WARNING: CommunicationReceiverPhotons: Bad grid number = {}\n\t Receive {}, level {}, NumberOfGrids = {}.  SKIPPING!\n", MyProcessorNumber, gi, i, lvl, nGrids[lvl]);
-	continue;
-      }
-      else if (Grids[lvl][gi]->GridData->ReturnProcessorNumber() != 
-	       MyProcessorNumber) {
-	enzo::print("P{}: WARNING: CommunicationReceiverPhotons: This grid isn't on this processor!\n\t Grid {} (P{}), Receive {}, level {}, NumberOfGrids = {}. SKIPPING!\n", MyProcessorNumber, gi, Grids[lvl][gi]->GridData->ReturnProcessorNumber(), i, lvl, nGrids[lvl]);
-	continue;
-      }
-      ToGrid = Grids[lvl][gi]->GridData;
-      if (RecvBuffer[i].PausedPhoton == FALSE)
-	ToPP	 = ToGrid->ReturnPhotonPackagePointer();
-      else
-	ToPP	 = ToGrid->ReturnPausedPackagePointer();
+        // Double check if the grids exists on this processor and if the
+        // grid number is valid.  If not, skip and warn the user.
+        if (gi >= nGrids[lvl]) {
+          enzo::print(
+              "P{}: WARNING: CommunicationReceiverPhotons: Bad grid number = {}\n\t Receive {}, "
+              "level {}, NumberOfGrids = {}.  SKIPPING!\n",
+              MyProcessorNumber, gi, i, lvl, nGrids[lvl]);
+          continue;
+        } else if (Grids[lvl][gi]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+          enzo::print(
+              "P{}: WARNING: CommunicationReceiverPhotons: This grid isn't on this processor!\n\t "
+              "Grid {} (P{}), Receive {}, level {}, NumberOfGrids = {}. SKIPPING!\n",
+              MyProcessorNumber, gi, Grids[lvl][gi]->GridData->ReturnProcessorNumber(), i, lvl,
+              nGrids[lvl]);
+          continue;
+        }
+        ToGrid = Grids[lvl][gi]->GridData;
+        if (RecvBuffer[i].PausedPhoton == FALSE)
+          ToPP = ToGrid->ReturnPhotonPackagePointer();
+        else
+          ToPP = ToGrid->ReturnPausedPackagePointer();
 
-      NewPack = new PhotonPackageEntry;
-      NewPack->Photons		= RecvBuffer[i].buffer.Photons;
-      NewPack->Type			= RecvBuffer[i].buffer.Type;
-      NewPack->Energy		= RecvBuffer[i].buffer.Energy;
-      NewPack->EmissionTimeInterval = 
-	RecvBuffer[i].buffer.EmissionTimeInterval;
-      NewPack->EmissionTime		= RecvBuffer[i].buffer.EmissionTime;
-      NewPack->CurrentTime		= RecvBuffer[i].buffer.CurrentTime;
-      NewPack->ColumnDensity	= RecvBuffer[i].buffer.ColumnDensity;
-      NewPack->CrossSection		= RecvBuffer[i].buffer.CrossSection;
-      NewPack->Radius		= RecvBuffer[i].buffer.Radius;
-      NewPack->ipix			= RecvBuffer[i].buffer.ipix;
-      NewPack->level		= RecvBuffer[i].buffer.level;
+        NewPack = new PhotonPackageEntry;
+        NewPack->Photons = RecvBuffer[i].buffer.Photons;
+        NewPack->Type = RecvBuffer[i].buffer.Type;
+        NewPack->Energy = RecvBuffer[i].buffer.Energy;
+        NewPack->EmissionTimeInterval = RecvBuffer[i].buffer.EmissionTimeInterval;
+        NewPack->EmissionTime = RecvBuffer[i].buffer.EmissionTime;
+        NewPack->CurrentTime = RecvBuffer[i].buffer.CurrentTime;
+        NewPack->ColumnDensity = RecvBuffer[i].buffer.ColumnDensity;
+        NewPack->CrossSection = RecvBuffer[i].buffer.CrossSection;
+        NewPack->Radius = RecvBuffer[i].buffer.Radius;
+        NewPack->ipix = RecvBuffer[i].buffer.ipix;
+        NewPack->level = RecvBuffer[i].buffer.level;
 
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-	NewPack->SourcePosition[dim] = 
-	  RecvBuffer[i].buffer.SourcePosition[dim];
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          NewPack->SourcePosition[dim] = RecvBuffer[i].buffer.SourcePosition[dim];
 
-      NewPack->SourcePositionDiff = RecvBuffer[i].buffer.SourcePositionDiff;
+        NewPack->SourcePositionDiff = RecvBuffer[i].buffer.SourcePositionDiff;
 
-      /* Search for the corresponding SuperSource, given a source ID
+        /* Search for the corresponding SuperSource, given a source ID
 	 on the tree */
 
 #ifdef DEBUG_CRP2
-      enzo::print("CTPhR(P{}): Photon {} :: lvl {}, grid {}, srcid={}, L = {:g}\n", MyProcessorNumber, i, lvl, gi, RecvBuffer[i].buffer.SuperSourceID, NewPack->Photons);
+        enzo::print("CTPhR(P{}): Photon {} :: lvl {}, grid {}, srcid={}, L = {:g}\n",
+                    MyProcessorNumber, i, lvl, gi, RecvBuffer[i].buffer.SuperSourceID,
+                    NewPack->Photons);
 #endif
 
-      if (RadiativeTransferSourceClustering)
-	FindSuperSource(&NewPack, RecvBuffer[i].buffer.SuperSourceID);
-      else
-	NewPack->CurrentSource = NULL;
+        if (RadiativeTransferSourceClustering)
+          FindSuperSource(&NewPack, RecvBuffer[i].buffer.SuperSourceID);
+        else
+          NewPack->CurrentSource = NULL;
 
-      InsertPhotonAfter(ToPP, NewPack);
+        InsertPhotonAfter(ToPP, NewPack);
 
-      /* Update photon count */
+        /* Update photon count */
 
-      ToCount = ToGrid->ReturnNumberOfPhotonPackages();
-      ToGrid->SetNumberOfPhotonPackages(ToCount+1);
+        ToCount = ToGrid->ReturnNumberOfPhotonPackages();
+        ToGrid->SetNumberOfPhotonPackages(ToCount + 1);
 
 #ifdef DEBUG_CRP2
-      enzo::print("CTPhR(P{}): Photon {} :: lvl {}, grid {}, srcid={}, L = {:g} ({:g})\n", MyProcessorNumber, i, lvl, gi, RecvBuffer[i].buffer.SuperSourceID, NewPack->Photons, ToPP->NextPackage->Photons);
+        enzo::print("CTPhR(P{}): Photon {} :: lvl {}, grid {}, srcid={}, L = {:g} ({:g})\n",
+                    MyProcessorNumber, i, lvl, gi, RecvBuffer[i].buffer.SuperSourceID,
+                    NewPack->Photons, ToPP->NextPackage->Photons);
 #endif
 
-    } // ENDFOR transferred photons (i)
+      }  // ENDFOR transferred photons (i)
 
-    delete [] RecvBuffer;
-    CompletedRequests[index] = true;
-    //      if (PH_CommunicationReceiveMPI_Request[index] != MPI_REQUEST_NULL)
-    //        MPI_Request_free(PH_CommunicationReceiveMPI_Request+index);
-    //      PH_CommunicationReceiveMPI_Request[index] = NULL;
-    ReceivesCompletedToDate++;
+      delete[] RecvBuffer;
+      CompletedRequests[index] = true;
+      //      if (PH_CommunicationReceiveMPI_Request[index] != MPI_REQUEST_NULL)
+      //        MPI_Request_free(PH_CommunicationReceiveMPI_Request+index);
+      //      PH_CommunicationReceiveMPI_Request[index] = NULL;
+      ReceivesCompletedToDate++;
 
-  } // ENDFOR completed requests (index)
+    }  // ENDFOR completed requests (index)
 
 #ifndef NONBLOCKING_RT
-  } // ENDWHILE receiving
+  }  // ENDWHILE receiving
   PH_CommunicationReceiveIndex = 0;
   PH_CommunicationReceiveMaxIndex = 0;
 #else
-  PH_CommunicationReceiveIndex = 
-    CommunicationFindOpenRequest(PH_CommunicationReceiveMPI_Request, NO_HINT,
-				 MAX_PH_RECEIVE_BUFFERS,
-				 PH_CommunicationReceiveIndex,
-				 PH_CommunicationReceiveMaxIndex);
+  PH_CommunicationReceiveIndex = CommunicationFindOpenRequest(
+      PH_CommunicationReceiveMPI_Request, NO_HINT, MAX_PH_RECEIVE_BUFFERS,
+      PH_CommunicationReceiveIndex, PH_CommunicationReceiveMaxIndex);
 #endif
 
 #ifdef NONBLOCKING_RT
@@ -250,18 +249,18 @@ Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
 #endif
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       if (LevelArray[level] != NULL)
-	delete [] Grids[level];
+        delete[] Grids[level];
 
-  delete [] CompletedRequests;
+  delete[] CompletedRequests;
   if (TotalReceivedPhotons > 0)
     keep_transporting = 1;
-  
+
 #ifdef DEBUG_CRP
-  enzo::print("P({}) out of PH_CRH with {} requests. nphotons={}, kt={}\n", MyProcessorNumber, PH_CommunicationReceiveMaxIndex, TotalReceivedPhotons, keep_transporting);
+  enzo::print("P({}) out of PH_CRH with {} requests. nphotons={}, kt={}\n", MyProcessorNumber,
+              PH_CommunicationReceiveMaxIndex, TotalReceivedPhotons, keep_transporting);
 #endif
 
 #endif /* USE_MPI */
 
   return SUCCESS;
-
 }

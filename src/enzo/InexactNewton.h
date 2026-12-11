@@ -63,56 +63,47 @@
 #include "EnzoVector.h"
 #include "NonlinearProblemABC.h"
 
-
-class InexactNewtonSolver
-{
-
+class InexactNewtonSolver {
  private:
-  
   // temporary vectors for inexact Newton method
   EnzoVector *tmp1;
   EnzoVector *dx;
   EnzoVector *fvec;
-  
+
   // solver parameters
-  Eint    DampNewt;  // use damped Newton (linesearch) [!=0] or not [=0]
-  Eint    Nmax_it;   // maximum number of Newton iterations
-  Eint    INChoice;  // inexact Newton method
-  Eint    NtolNorm;  // choice of norm for testing nonlinear convergence:
-  Real  Ntol;      // nonlinear solver tolerance
-  Real  IN1;       // inexact Newton parameter
-  Real  IN2;       // inexact Newton parameter
-  Real  LSmin;     // minimum line-search step size
+  Eint DampNewt;  // use damped Newton (linesearch) [!=0] or not [=0]
+  Eint Nmax_it;   // maximum number of Newton iterations
+  Eint INChoice;  // inexact Newton method
+  Eint NtolNorm;  // choice of norm for testing nonlinear convergence:
+  Real Ntol;      // nonlinear solver tolerance
+  Real IN1;       // inexact Newton parameter
+  Real IN2;       // inexact Newton parameter
+  Real LSmin;     // minimum line-search step size
 
-  // solver diagnostics and internal constants 
-  Eint    Niters;    // number of Newton iterations performed
-  Real  INforce;   // inexact Newton force
-  Real  fnorm;     // nonlinear residual norm
-  Real  fnorm0;    // temporary nonlinear residual norm
-  Real  LSsize;    // line-search step size
-
+  // solver diagnostics and internal constants
+  Eint Niters;   // number of Newton iterations performed
+  Real INforce;  // inexact Newton force
+  Real fnorm;    // nonlinear residual norm
+  Real fnorm0;   // temporary nonlinear residual norm
+  Real LSsize;   // line-search step size
 
   // internal utility routines:
   //   computes the inexact Newton force
   Eint InexactNewtonForce();
   //   computes the linesearch step size
-  Eint LinesearchStepSize(NonlinearProblemABC *prob, 
-			 EnzoVector *x, EnzoVector *dx);
-
+  Eint LinesearchStepSize(NonlinearProblemABC *prob, EnzoVector *x, EnzoVector *dx);
 
  public:
-
-
   // Constructor
   InexactNewtonSolver(EnzoVector *x);
 
   // Destructor
   ~InexactNewtonSolver();
 
-  // Performs nonlinear solve: prob is Implicit Problem object, 
+  // Performs nonlinear solve: prob is Implicit Problem object,
   //   x is vector object with initial guess (in) and solution (out)
   Eint Solve(NonlinearProblemABC *prob, EnzoVector *x);
-  
+
   // Newton solver information routines:
   //   number of nonlinear iterations
   Eint GetNonlinearIterations();
@@ -124,7 +115,7 @@ class InexactNewtonSolver
   // Newton solver set-parameter routine
   //   Maximum number of Newton iterations, must be >= 1
   Eint SetMaxIters(Eint maxit);
-  //   Choice of Inexact Newton forcing method.  See 
+  //   Choice of Inexact Newton forcing method.  See
   //   InexactNewton_InexactNewtonForce for options.
   Eint SetInexactNewton(Eint choice, Real p1, Real p2);
   //   Choice of nonlinear convergence measure, as described above.
@@ -135,8 +126,6 @@ class InexactNewtonSolver
   Eint SetMinLinesearch(Real min);
   //   Damped Newton
   Eint SetDampedNewton(Eint choice);
-
 };
-
 
 #endif

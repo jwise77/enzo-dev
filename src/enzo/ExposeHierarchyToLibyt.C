@@ -31,14 +31,11 @@
 
 /* function prototypes */
 
-
 #ifdef USE_LIBYT
 
-Eint ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, 
-               Eint &GridID, Eint &LocalGridID, FLOAT WriteTime, Eint ParentID,
-               Eint level, yt_grid *GridInfoArray)
-{
-
+Eint ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID,
+                            Eint &LocalGridID, FLOAT WriteTime, Eint ParentID, Eint level,
+                            yt_grid *GridInfoArray) {
   Eint OriginalID;
 
   /* Write out header info for this grid */
@@ -48,16 +45,16 @@ Eint ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid,
   /* We should have a call for interpolation here */
 
   if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      /* We do a similar */
+    /* We do a similar */
     Grid->GridData->ConvertToLibyt(LocalGridID, GridID, ParentID, level,
-            GridInfoArray[LocalGridID-1]);
+                                   GridInfoArray[LocalGridID - 1]);
     LocalGridID++;
   }
 
   if (Grid->NextGridThisLevel != NULL) {
     GridID++;
-    if (ExposeHierarchyToLibyt(MetaData, Grid->NextGridThisLevel, GridID, LocalGridID,
-			   WriteTime, ParentID, level, GridInfoArray) == FAIL) {
+    if (ExposeHierarchyToLibyt(MetaData, Grid->NextGridThisLevel, GridID, LocalGridID, WriteTime,
+                               ParentID, level, GridInfoArray) == FAIL) {
       enzo::print(stderr, "Error in ExposeHierarchyToLibyt(1).\n");
       return FAIL;
     }
@@ -65,8 +62,8 @@ Eint ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid,
 
   if (Grid->NextGridNextLevel != NULL) {
     GridID++;
-    if (ExposeHierarchyToLibyt(MetaData, Grid->NextGridNextLevel, GridID, LocalGridID,
-			   WriteTime, OriginalID, level+1, GridInfoArray) == FAIL) {
+    if (ExposeHierarchyToLibyt(MetaData, Grid->NextGridNextLevel, GridID, LocalGridID, WriteTime,
+                               OriginalID, level + 1, GridInfoArray) == FAIL) {
       enzo::print(stderr, "Error in ExposeDataHierarchy(2).\n");
       return FAIL;
     }

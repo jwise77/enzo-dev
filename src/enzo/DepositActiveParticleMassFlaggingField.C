@@ -10,7 +10,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include "preincludes.h"
 
 #include "ErrorExceptions.h"
@@ -27,28 +27,25 @@
 
 #include "ActiveParticle.h"
 
-
-Eint DepositActiveParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
-					   Eint level, Eint TopGridDims[] )
-{
-
+Eint DepositActiveParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
+                                            Eint TopGridDims[]) {
   /* Check if there are any grids on this level, and if we're already
      at the maximum refinement level */
-  
+
   if (LevelArray[level] == NULL)
     return SUCCESS;
 
   if (level >= MaximumRefinementLevel)
     return SUCCESS;
 
-  Eint i,ActiveParticleID;
+  Eint i, ActiveParticleID;
 
-  for (i = 0 ; i < EnabledActiveParticlesCount ; i++) {
+  for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     ActiveParticleID = ActiveParticleTypeToEvaluate->GetEnabledParticleID();
-    ActiveParticleTypeToEvaluate->SetFlaggingField(LevelArray,level,TopGridDims,ActiveParticleID);
+    ActiveParticleTypeToEvaluate->SetFlaggingField(LevelArray, level, TopGridDims,
+                                                   ActiveParticleID);
   }
-  
+
   return SUCCESS;
-    
 }

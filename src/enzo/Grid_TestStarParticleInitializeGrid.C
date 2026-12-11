@@ -25,39 +25,36 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, 
-					 Real *Initialdt,
-					 FLOAT TestStarParticleStarVelocity[],
-					 FLOAT TestStarParticleStarPosition[])
-{
+Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
+                                          FLOAT TestStarParticleStarVelocity[],
+                                          FLOAT TestStarParticleStarPosition[]) {
   /* declarations */
 
   Real CentralMass = 1.0;
   Eint i, dim;
-  
+
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
-  
+
   /* Get Units. */
 
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
-    VelocityUnits = 1, TimeUnits = 1;
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   double MassUnits = 1;
-  
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
+
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
   /* Set Central Mass in simulation units */
 
-  CentralMass = TestStarParticleStarMass*1.99e33* pow(LengthUnits*CellWidth[0][0],-3.0)/DensityUnits;
+  CentralMass =
+      TestStarParticleStarMass * 1.99e33 * pow(LengthUnits * CellWidth[0][0], -3.0) / DensityUnits;
 
   enzo::print("Central Mass: {:f} \n", CentralMass);
 
@@ -75,26 +72,27 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass,
     ParticleType[i] = PARTICLE_TYPE_STAR;
   }
 
-  /* Set central particle. */ 
+  /* Set central particle. */
   for (dim = 0; dim < GridRank; dim++) {
-    ParticlePosition[dim][0] = TestStarParticleStarPosition[dim]*
-      (DomainLeftEdge[dim]+DomainRightEdge[dim]) + 0.5*CellWidth[0][0];
-    ParticleVelocity[dim][0] = TestStarParticleStarVelocity[dim]*1e5*TimeUnits/LengthUnits;
+    ParticlePosition[dim][0] =
+        TestStarParticleStarPosition[dim] * (DomainLeftEdge[dim] + DomainRightEdge[dim]) +
+        0.5 * CellWidth[0][0];
+    ParticleVelocity[dim][0] = TestStarParticleStarVelocity[dim] * 1e5 * TimeUnits / LengthUnits;
   }
   ParticleMass[0] = CentralMass;
-  ParticleAttribute[0][0] = Time+1e-7;
+  ParticleAttribute[0][0] = Time + 1e-7;
 
-  if (STARFEED_METHOD(UNIGRID_STAR)) ParticleAttribute[1][0] = 10.0 * Myr_s/TimeUnits;
+  if (STARFEED_METHOD(UNIGRID_STAR))
+    ParticleAttribute[1][0] = 10.0 * Myr_s / TimeUnits;
   if (STARFEED_METHOD(MOM_STAR)) {
-    if(StarMakerExplosionDelayTime >= 0.0)
+    if (StarMakerExplosionDelayTime >= 0.0)
       ParticleAttribute[1][0] = 1.0;
     else
-      ParticleAttribute[1][0] = 10.0 * Myr_s/TimeUnits;
+      ParticleAttribute[1][0] = 10.0 * Myr_s / TimeUnits;
   }
-  
+
   ParticleAttribute[2][0] = 0.0;  // Metal fraction
   ParticleAttribute[3][0] = 0.0;  // metalfSNIa
 
   return SUCCESS;
 }
-

@@ -18,20 +18,21 @@
 //------------------------------------------------------------------------
 
 int partition_x(vector<struct reg_struct *> &y, int f, int l) {
-  int up,down;
-  int ipiv = int(float(rand())/RAND_MAX*(l-f-1)+f);
+  int up, down;
+  int ipiv = int(float(rand()) / RAND_MAX * (l - f - 1) + f);
   struct reg_struct *piv = y[ipiv];
-  swap(y[ipiv],y[f]);
+  swap(y[ipiv], y[f]);
   up = f;
   down = l;
-  do { 
+  do {
     while (y[up]->x <= piv->x && up < l) {
       up++;
     }
-    while (y[down]->x > piv->x  && down > f ) {
+    while (y[down]->x > piv->x && down > f) {
       down--;
     }
-    if (up < down ) swap(y[up],y[down]);
+    if (up < down)
+      swap(y[up], y[down]);
   } while (down > up);
   y[f] = y[down];
   y[down] = piv;
@@ -40,30 +41,31 @@ int partition_x(vector<struct reg_struct *> &y, int f, int l) {
 
 void jb_sort_x(vector<struct reg_struct *> &x, int first, int last) {
   int pivIndex = 0;
-  if(first < last) {
-    pivIndex = partition_x(x,first, last);
-    jb_sort_x(x,first,(pivIndex-1));
-    jb_sort_x(x,(pivIndex+1),last);
+  if (first < last) {
+    pivIndex = partition_x(x, first, last);
+    jb_sort_x(x, first, (pivIndex - 1));
+    jb_sort_x(x, (pivIndex + 1), last);
   }
 }
 
 //------------------------------------------------------------------------
 
 int partition_sorted(vector<struct reg_struct *> &y, int f, int l) {
-  int up,down;
-  int ipiv = int(float(rand())/RAND_MAX*(l-f-1)+f);
+  int up, down;
+  int ipiv = int(float(rand()) / RAND_MAX * (l - f - 1) + f);
   struct reg_struct *piv = y[ipiv];
-  swap(y[ipiv],y[f]);
+  swap(y[ipiv], y[f]);
   up = f;
   down = l;
-  do { 
+  do {
     while (y[up]->sorted <= piv->sorted && up < l) {
       up++;
     }
-    while (y[down]->sorted > piv->sorted  && down > f ) {
+    while (y[down]->sorted > piv->sorted && down > f) {
       down--;
     }
-    if (up < down ) swap(y[up],y[down]);
+    if (up < down)
+      swap(y[up], y[down]);
   } while (down > up);
   y[f] = y[down];
   y[down] = piv;
@@ -72,9 +74,9 @@ int partition_sorted(vector<struct reg_struct *> &y, int f, int l) {
 
 void jb_sort_sorted(vector<struct reg_struct *> &x, int first, int last) {
   int pivIndex = 0;
-  if(first < last) {
-    pivIndex = partition_sorted(x,first, last);
-        jb_sort_sorted(x,first,(pivIndex-1));
-        jb_sort_sorted(x,(pivIndex+1),last);
-    }
+  if (first < last) {
+    pivIndex = partition_sorted(x, first, last);
+    jb_sort_sorted(x, first, (pivIndex - 1));
+    jb_sort_sorted(x, (pivIndex + 1), last);
+  }
 }

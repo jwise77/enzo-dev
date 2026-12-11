@@ -13,7 +13,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include "preincludes.h"
 
 #include "ErrorExceptions.h"
@@ -27,13 +27,12 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 
-Eint grid::TransferSubgridActiveParticles
-(grid* Subgrids[], Eint NumberOfSubgrids, Eint* &NumberToMove, Eint StartIndex, 
- Eint EndIndex, ActiveParticleList<ActiveParticleType> &List, bool KeepLocal, 
- bool ParticlesAreLocal, Eint CopyDirection, Eint IncludeGhostZones, 
- Eint CountOnly)
-{
- 
+Eint grid::TransferSubgridActiveParticles(grid *Subgrids[], Eint NumberOfSubgrids,
+                                          Eint *&NumberToMove, Eint StartIndex, Eint EndIndex,
+                                          ActiveParticleList<ActiveParticleType> &List,
+                                          bool KeepLocal, bool ParticlesAreLocal,
+                                          Eint CopyDirection, Eint IncludeGhostZones,
+                                          Eint CountOnly) {
   /* Declarations. */
 
   Eint i, index, dim, n1, proc;
@@ -43,7 +42,6 @@ Eint grid::TransferSubgridActiveParticles
   /* Copy stars out of grid. */
 
   if (CopyDirection == COPY_OUT) {
-
     /* If stars aren't distributed over several processors, exit
        if this isn't the host processor. */
 
@@ -57,52 +55,48 @@ Eint grid::TransferSubgridActiveParticles
 
     /* Set boundaries (with and without ghost zones) */
 
-    Eint StartIndex[] = {1,1,1}, EndIndex[] = {1,1,1};
+    Eint StartIndex[] = {1, 1, 1}, EndIndex[] = {1, 1, 1};
     if (IncludeGhostZones)
       for (dim = 0; dim < GridRank; dim++) {
         StartIndex[dim] = 0;
-        EndIndex[dim] = GridDimension[dim]-1;
+        EndIndex[dim] = GridDimension[dim] - 1;
       }
     else
       for (dim = 0; dim < GridRank; dim++) {
         StartIndex[dim] = GridStartIndex[dim];
         EndIndex[dim] = GridEndIndex[dim];
       }
- 
+
     /* Count the number of stars already moved */
 
     Eint PreviousTotalToMove = 0;
     for (i = 0; i < NumberOfProcessors; i++)
       PreviousTotalToMove += NumberToMove[i];
- 
+
     /* Count stars to move */
 
     Eint *subgrid = NULL;
     subgrid = new Eint[NumberOfActiveParticles];
 
     for (i = 0; i < NumberOfActiveParticles; i++) {
-
       /* Compute index of star position. */
- 
-      i0 = Eint((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / 
-          CellWidth[0][0]);
+
+      i0 = Eint((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
       if (GridRank > 0)
-        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / 
-            CellWidth[1][0]);
+        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 1)
-        k0 = Eint((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / 
-            CellWidth[2][0]);
- 
+        k0 = Eint((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
+
       i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
       j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
       k0 = enzo::max(enzo::min(EndIndex[2], k0), StartIndex[2]);
- 
-      index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
- 
+
+      index = (k0 * GridDimension[1] + j0) * GridDimension[0] + i0;
+
       /* Find and store subgrid number of this star, and add to
 	 count. */
 
-      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index])-1;
+      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index]) - 1;
       if (subgrid[i] >= 0) {
         if (KeepLocal)
           proc = MyProcessorNumber;
@@ -110,12 +104,12 @@ Eint grid::TransferSubgridActiveParticles
           proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
         NumberToMove[proc]++;
       }
-      if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids-1) {
+      if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids - 1) {
         ENZO_VFAIL("star subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
-          }
-      
-    } // ENDFOR particles
-    
+      }
+
+    }  // ENDFOR particles
+
     if (CountOnly == TRUE) {
       delete[] subgrid;
       return SUCCESS;
@@ -129,23 +123,22 @@ Eint grid::TransferSubgridActiveParticles
       TotalToMove += NumberToMove[proc];
 
     if (TotalToMove > PreviousTotalToMove) {
-
       /* Compute the increase in mass for particles moving to the subgrid. */
- 
+
       Real RefinementFactors[MAX_DIMENSION], MassIncrease = 1.0;
       this->ComputeRefinementFactorsFloat(Subgrids[0], RefinementFactors);
       for (dim = 0; dim < GridRank; dim++)
         MassIncrease *= RefinementFactors[dim];
 
       /* Move active particles */
-      
+
       NumberToMoveThisGrid = TotalToMove - PreviousTotalToMove;
       ParticlesLeft = NumberOfActiveParticles - NumberToMoveThisGrid;
 
       /* Move particles from grid array to a separate list. */
 
       n1 = PreviousTotalToMove;
-      
+
       for (i = 0; i < NumberOfActiveParticles; i++) {
         if (subgrid[i] >= 0) {
           List.copy_and_insert(*ActiveParticles[i]);
@@ -159,42 +152,40 @@ Eint grid::TransferSubgridActiveParticles
             List[n1]->AdjustMassByFactor(MassIncrease);
           }
           n1++;
-        } // ENDIF subgrid
-      } // ENDFOR particles
+        }  // ENDIF subgrid
+      }  // ENDFOR particles
 
       ActiveParticles.delete_marked_particles();
 
       NumberOfActiveParticles = ParticlesLeft;
 
-    } // ENDIF stars to move
+    }  // ENDIF stars to move
 
-    delete [] subgrid;
- 
-  } // end: if (COPY_OUT)
- 
+    delete[] subgrid;
+
+  }  // end: if (COPY_OUT)
+
   /* ----------------------------------------------------------------- */
   /* Copy stars back into grid. */
- 
-  else {
 
+  else {
     /* Count up total number. */
- 
+
     Eint NumberOfNewActiveParticles = EndIndex - StartIndex;
 
     /* Copy stars from buffer into linked list */
-    
-    if (NumberOfNewActiveParticles > 0) {
 
+    if (NumberOfNewActiveParticles > 0) {
       // Increase the level if moving to a subgrid
-//      if (IncludeGhostZones == FALSE)
-//	for (i = StartIndex; i < EndIndex; i++) {
-//	}
-      
+      //      if (IncludeGhostZones == FALSE)
+      //	for (i = StartIndex; i < EndIndex; i++) {
+      //	}
+
       this->AddActiveParticles(List, StartIndex, EndIndex);
 
-    } // ENDIF new particles
+    }  // ENDIF new particles
 
-  } // end: if (COPY_IN)
- 
+  }  // end: if (COPY_IN)
+
   return SUCCESS;
 }

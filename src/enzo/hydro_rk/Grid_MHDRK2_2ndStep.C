@@ -22,21 +22,18 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-
 double ReturnWallTime();
-Eint MHDTimeUpdate_CUDA(Real **Prim, Eint GridDimension[], 
-			Eint GridStartIndex[], Eint GridEndIndex[], Eint GridRank,
-		        Real dtdx, Real dt, Real C_h, Real C_p, Real cTheta_Limiter);
+Eint MHDTimeUpdate_CUDA(Real **Prim, Eint GridDimension[], Eint GridStartIndex[],
+                        Eint GridEndIndex[], Eint GridRank, Real dtdx, Real dt, Real C_h, Real C_p,
+                        Real cTheta_Limiter);
 
-Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], 
-			 Eint NumberOfSubgrids, Eint level,
-			 ExternalBoundary *Exterior)
-  /*
+Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
+                          ExternalBoundary *Exterior)
+/*
     NumberOfSubgrids: the actual number of subgrids + 1
     SubgridFluxes[NumberOfSubgrids]
   */
 {
-
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -51,34 +48,33 @@ Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
     this->CudaMHDRK2_2ndStep(SubgridFluxes, NumberOfSubgrids, level, Exterior);
     TIMER_STOP("MHDRK2");
     return SUCCESS;
-  }     
-#endif 
+  }
+#endif
 
+  Real *Prim[NEQ_MHD + NSpecies + NColor];
+  Real *OldPrim[NEQ_MHD + NSpecies + NColor];
 
-  Real *Prim[NEQ_MHD+NSpecies+NColor];
-  Real *OldPrim[NEQ_MHD+NSpecies+NColor];
-
-  this->ReturnHydroRKPointers(Prim, false);  
-  this->ReturnOldHydroRKPointers(OldPrim, false);  
-
+  this->ReturnHydroRKPointers(Prim, false);
+  this->ReturnOldHydroRKPointers(OldPrim, false);
 
   if (StellarWindFeedback)
     this->ReduceWindBoundary();
 
-  Real *dU[NEQ_MHD+NSpecies+NColor];
+  Real *dU[NEQ_MHD + NSpecies + NColor];
   Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  
+
   Eint activesize = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
-    activesize *= (GridDimension[dim] - 2*NumberOfGhostZones);
+    activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
 
-  for (Eint field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
+  for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor; field++) {
     dU[field] = new Real[activesize];
   }
 
-  this->ReturnHydroRKPointers(Prim, true);  //##### added! because Hydro3D needs fractions for species
+  this->ReturnHydroRKPointers(Prim,
+                              true);  //##### added! because Hydro3D needs fractions for species
 
   Real MinimumSupportEnergyCoefficient = 0;
   if (UseMinimumPressureSupport && level == MaximumRefinementLevel)
@@ -86,18 +82,17 @@ Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
       ENZO_FAIL("Error in grid->SetMinimumSupport");
     }
 
-
   /* Compute dU */
 
   Eint fallback = 0;
-  if (this->MHD3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 
-		  0.5, MinimumSupportEnergyCoefficient, fallback) == FAIL) {
+  if (this->MHD3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 0.5,
+                  MinimumSupportEnergyCoefficient, fallback) == FAIL) {
     return FAIL;
   }
 
   /* Add source terms */
 
-    this->MHDSourceTerms(dU, MinimumSupportEnergyCoefficient);
+  this->MHDSourceTerms(dU, MinimumSupportEnergyCoefficient);
 
   /* Update primitive variables */
 
@@ -107,19 +102,19 @@ Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
 
     this->CopyOldBaryonFieldToBaryonField();
     // change species from density to mass fraction
-    for (Eint ns = NEQ_MHD; ns < NEQ_MHD+NSpecies+NColor; ns++) {
+    for (Eint ns = NEQ_MHD; ns < NEQ_MHD + NSpecies + NColor; ns++) {
       for (Eint n = 0; n < size; n++) {
-	Prim[ns][n] /= Prim[iden][n];
+        Prim[ns][n] /= Prim[iden][n];
       }
     }
 
     this->ZeroFluxes(SubgridFluxes, NumberOfSubgrids);
     fallback = 1;
-    if (this->MHD3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 
-                    0.5, MinimumSupportEnergyCoefficient, fallback) == FAIL) {
+    if (this->MHD3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 0.5,
+                    MinimumSupportEnergyCoefficient, fallback) == FAIL) {
       return FAIL;
     }
-      this->MHDSourceTerms(dU, MinimumSupportEnergyCoefficient);
+    this->MHDSourceTerms(dU, MinimumSupportEnergyCoefficient);
     if (this->UpdateMHDPrim(dU, 0.5, 0.5) == FAIL) {
       enzo::print(stderr, "Grid_MHDRK2_2ndStep: Fallback failed, give up...\n");
       return FAIL;
@@ -127,21 +122,20 @@ Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[],
     return FAIL;
   }
 
-  for (Eint field = 0; field < NEQ_MHD+NSpecies+NColor; field++) {
-    delete [] dU[field];
+  for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor; field++) {
+    delete[] dU[field];
   }
-  
+
   TIMER_STOP("MHDRK2");
 
   /* If we're supposed to be outputting on Density, we need to update
   the current maximum value of that Density. */
-  
-  if(OutputOnDensity == 1){
+
+  if (OutputOnDensity == 1) {
     Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-    for(Eint i = 0; i < size; i++)
+    for (Eint i = 0; i < size; i++)
       CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
   }
 
   return SUCCESS;
-
 }

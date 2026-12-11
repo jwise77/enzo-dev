@@ -33,12 +33,10 @@ void my_exit(Eint status);
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-Eint SetStellarFeedbackEfficiency(FLOAT time)
-{
-
-  FLOAT a, dadt, redshift=0.0;
-  FLOAT fb_avg, tdiff; // for option 5 to make the code more legible
-  Real early_fbeff, late_fbeff, current_fbeff, float_time=0.0, float_redshift=0.0;
+Eint SetStellarFeedbackEfficiency(FLOAT time) {
+  FLOAT a, dadt, redshift = 0.0;
+  FLOAT fb_avg, tdiff;  // for option 5 to make the code more legible
+  Real early_fbeff, late_fbeff, current_fbeff, float_time = 0.0, float_redshift = 0.0;
 
   /* Return if not used */
   if (StarFeedbackThermalEfficiencyRamp == 0)
@@ -47,86 +45,104 @@ Eint SetStellarFeedbackEfficiency(FLOAT time)
   /* Calculate redshift */
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(time, &a, &dadt);
-    redshift = (1 + InitialRedshift)/a - 1;
+    redshift = (1 + InitialRedshift) / a - 1;
   }
 
   /* recast redshift and time to be the same precision as everything else; only important if
      the two different floating-point precisions are different. */
-  float_redshift = (Real) redshift;
-  float_time = (Real) time;
+  float_redshift = (Real)redshift;
+  float_time = (Real)time;
 
-  if(StarFeedbackThermalEfficiencyRamp == 1
-     || StarFeedbackThermalEfficiencyRamp == 3
-     || StarFeedbackThermalEfficiencyRamp == 5){  // interpolation in time
+  if (StarFeedbackThermalEfficiencyRamp == 1 || StarFeedbackThermalEfficiencyRamp == 3 ||
+      StarFeedbackThermalEfficiencyRamp == 5) {  // interpolation in time
 
     /* Set early and late efficiencies in linear or log */
-    if(StarFeedbackThermalEfficiencyRamp == 1){
+    if (StarFeedbackThermalEfficiencyRamp == 1) {
       early_fbeff = StarFeedbackThermalEfficiencyRampStartValue;
       late_fbeff = StarFeedbackThermalEfficiencyRampEndValue;
-    } else { 
+    } else {
       early_fbeff = log10(StarFeedbackThermalEfficiencyRampStartValue);
       late_fbeff = log10(StarFeedbackThermalEfficiencyRampEndValue);
     }
 
     /* set current stellar feedback efficiency */
-    if(float_time <= StarFeedbackThermalEfficiencyRampStartTime){ // if time is before ramp start time, use early mass
+    if (float_time <=
+        StarFeedbackThermalEfficiencyRampStartTime) {  // if time is before ramp start time, use early mass
       current_fbeff = early_fbeff;
-    } else if (float_time >= StarFeedbackThermalEfficiencyRampEndTime){ // if time is after ramp end time, use late mass
+    } else if (
+        float_time >=
+        StarFeedbackThermalEfficiencyRampEndTime) {  // if time is after ramp end time, use late mass
       current_fbeff = late_fbeff;
-    } else if (StarFeedbackThermalEfficiencyRamp < 5) {  // linearly interpolate between start and end
-      current_fbeff = early_fbeff + (float_time - StarFeedbackThermalEfficiencyRampStartTime)
-	* (late_fbeff-early_fbeff)/(StarFeedbackThermalEfficiencyRampEndTime-StarFeedbackThermalEfficiencyRampStartTime);
-    } else { // tanh party time. Stretched using x=+/-3 as the start and end of the transition
-      fb_avg = (late_fbeff - early_fbeff)/2;
-      tdiff = (StarFeedbackThermalEfficiencyRampEndTime-StarFeedbackThermalEfficiencyRampStartTime);
-      current_fbeff = early_fbeff+fb_avg + fb_avg*tanh( 6/tdiff *
-							(float_time - tdiff/2+StarFeedbackThermalEfficiencyRampStartTime));
+    } else if (StarFeedbackThermalEfficiencyRamp <
+               5) {  // linearly interpolate between start and end
+      current_fbeff = early_fbeff + (float_time - StarFeedbackThermalEfficiencyRampStartTime) *
+                                        (late_fbeff - early_fbeff) /
+                                        (StarFeedbackThermalEfficiencyRampEndTime -
+                                         StarFeedbackThermalEfficiencyRampStartTime);
+    } else {  // tanh party time. Stretched using x=+/-3 as the start and end of the transition
+      fb_avg = (late_fbeff - early_fbeff) / 2;
+      tdiff =
+          (StarFeedbackThermalEfficiencyRampEndTime - StarFeedbackThermalEfficiencyRampStartTime);
+      current_fbeff =
+          early_fbeff + fb_avg +
+          fb_avg * tanh(6 / tdiff *
+                        (float_time - tdiff / 2 + StarFeedbackThermalEfficiencyRampStartTime));
     }
 
     /* set StarEnergyToThermalFeedback correctly */
-    if(StarFeedbackThermalEfficiencyRamp == 1){
+    if (StarFeedbackThermalEfficiencyRamp == 1) {
       StarEnergyToThermalFeedback = current_fbeff;
     } else {
-      StarEnergyToThermalFeedback = enzo::pow(10.0,current_fbeff);
+      StarEnergyToThermalFeedback = enzo::pow(10.0, current_fbeff);
     }
 
-  } else if(StarFeedbackThermalEfficiencyRamp == 2 || StarFeedbackThermalEfficiencyRamp == 4){  // interpolation in redshift
+  } else if (StarFeedbackThermalEfficiencyRamp == 2 ||
+             StarFeedbackThermalEfficiencyRamp == 4) {  // interpolation in redshift
 
     /* set early and late efficiencies in linear or log */
-    if(StarFeedbackThermalEfficiencyRamp == 2){ // mass evolution linear in redshift
+    if (StarFeedbackThermalEfficiencyRamp == 2) {  // mass evolution linear in redshift
       early_fbeff = StarFeedbackThermalEfficiencyRampStartValue;
       late_fbeff = StarFeedbackThermalEfficiencyRampEndValue;
-    } else { // efficiency evolution exponential in time
+    } else {  // efficiency evolution exponential in time
       early_fbeff = log10(StarFeedbackThermalEfficiencyRampStartValue);
       late_fbeff = log10(StarFeedbackThermalEfficiencyRampEndValue);
     }
 
     /* set current stellar feedback efficiency */
-    if(float_redshift >= StarFeedbackThermalEfficiencyRampStartTime){ // if redshift is prior to ramp start redshift, use early mass
+    if (float_redshift >=
+        StarFeedbackThermalEfficiencyRampStartTime) {  // if redshift is prior to ramp start redshift, use early mass
       current_fbeff = early_fbeff;
-    } else if (float_redshift <= StarFeedbackThermalEfficiencyRampEndTime){ // if redshift is after ramp end redshift, use late mass
+    } else if (
+        float_redshift <=
+        StarFeedbackThermalEfficiencyRampEndTime) {  // if redshift is after ramp end redshift, use late mass
       current_fbeff = late_fbeff;
     } else {  // otherwise, linearly interpolate between start and end
-      current_fbeff = early_fbeff + (float_redshift - StarFeedbackThermalEfficiencyRampStartTime)
-	* (late_fbeff-early_fbeff)/(StarFeedbackThermalEfficiencyRampEndTime-StarFeedbackThermalEfficiencyRampStartTime);
+      current_fbeff = early_fbeff + (float_redshift - StarFeedbackThermalEfficiencyRampStartTime) *
+                                        (late_fbeff - early_fbeff) /
+                                        (StarFeedbackThermalEfficiencyRampEndTime -
+                                         StarFeedbackThermalEfficiencyRampStartTime);
     }
 
     /* set StarEnergyToThermalFeedback correctly */
-    if(StarFeedbackThermalEfficiencyRamp == 2){
+    if (StarFeedbackThermalEfficiencyRamp == 2) {
       StarEnergyToThermalFeedback = current_fbeff;
     } else {
-      StarEnergyToThermalFeedback = enzo::pow(10.0,current_fbeff);
+      StarEnergyToThermalFeedback = enzo::pow(10.0, current_fbeff);
     }
 
   } else {  // user has made a poor choice
-    enzo::print(stderr, "SetStellarFeedbackEfficiency:  StarFeedbackThermalEfficiencyRamp improperly set!\n");
+    enzo::print(
+        stderr,
+        "SetStellarFeedbackEfficiency:  StarFeedbackThermalEfficiencyRamp improperly set!\n");
     my_exit(EXIT_FAILURE);
   }
-  
-  if(debug){
-    enzo::print("SetStellarFeedbackEfficiency:  StarEnergyToThermalFeedback set to {:f} at time {:f} (redshift {:f})\n", StarEnergyToThermalFeedback, time, redshift);
-  }
-  
-  return SUCCESS;
 
+  if (debug) {
+    enzo::print(
+        "SetStellarFeedbackEfficiency:  StarEnergyToThermalFeedback set to {:f} at time {:f} "
+        "(redshift {:f})\n",
+        StarEnergyToThermalFeedback, time, redshift);
+  }
+
+  return SUCCESS;
 }

@@ -24,10 +24,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-
-Eint grid::RemoveParticle(Eint ID, bool disable)
-{
-
+Eint grid::RemoveParticle(Eint ID, bool disable) {
   Eint i, found = FALSE;
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -36,14 +33,13 @@ Eint grid::RemoveParticle(Eint ID, bool disable)
   for (i = 0; i < NumberOfParticles; i++)
     if (ParticleNumber[i] == ID) {
       if (disable) {
-	ParticleType[i] = PARTICLE_TYPE_DARK_MATTER;
-	ParticleMass[i] = tiny_number;
+        ParticleType[i] = PARTICLE_TYPE_DARK_MATTER;
+        ParticleMass[i] = tiny_number;
       } else
-	ParticleMass[i] = FLOAT_UNDEFINED;
+        ParticleMass[i] = FLOAT_UNDEFINED;
       found = TRUE;
       break;
     }
 
   return found;
-
 }

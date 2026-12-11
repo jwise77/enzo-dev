@@ -11,7 +11,7 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -23,35 +23,29 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
- 
-/* function prototypes */
- 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
- 
- 
-Eint grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient)
-{
 
+/* function prototypes */
+
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+
+Eint grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient) {
   if (NumberOfBaryonFields > 0) {
- 
     /* Compute cosmology factors. */
- 
+
     FLOAT a = 1, dadt;
     if (ComovingCoordinates)
       if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
-	ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
+        ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
       }
-    Real CosmoFactor = 1.0/a;
- 
-    /* Calculate scaling factor for minimum pressure */
- 
-    MinimumSupportEnergyCoefficient =
-      GravitationalConstant/(4.0*pi) / (pi * (Gamma*(Gamma-1.0))) *
-                  CosmoFactor * MinimumPressureSupportParameter *
-                  CellWidth[0][0] * CellWidth[0][0];
- 
-  } // end: if (NumberOfBaryonFields > 0)
+    Real CosmoFactor = 1.0 / a;
 
- 
+    /* Calculate scaling factor for minimum pressure */
+
+    MinimumSupportEnergyCoefficient =
+        GravitationalConstant / (4.0 * pi) / (pi * (Gamma * (Gamma - 1.0))) * CosmoFactor *
+        MinimumPressureSupportParameter * CellWidth[0][0] * CellWidth[0][0];
+
+  }  // end: if (NumberOfBaryonFields > 0)
+
   return SUCCESS;
 }

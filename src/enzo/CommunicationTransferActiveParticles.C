@@ -14,9 +14,9 @@
 ************************************************************************/
 #ifdef USE_MPI
 #endif /* USE_MPI */
- 
+
 #include "preincludes.h"
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -33,20 +33,17 @@
 #include "ActiveParticle.h"
 
 void my_exit(Eint status);
- 
+
 // function prototypes
- 
+
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
-Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, 
-		       Eint total);
+Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, Eint total);
 
 // Remove define.  This method will always be used.
 //#define KEEP_PARTICLES_LOCAL
- 
-Eint CommunicationTransferActiveParticles
-(grid *GridPointer[], Eint NumberOfGrids, Eint TopGridDims[])
-{
 
+Eint CommunicationTransferActiveParticles(grid *GridPointer[], Eint NumberOfGrids,
+                                          Eint TopGridDims[]) {
   if (NumberOfGrids == 1)
     return SUCCESS;
 
@@ -70,11 +67,11 @@ Eint CommunicationTransferActiveParticles
     StartIndex[dim] = NULL;
   }
 
-  GridPointer[0]->ReturnGridInfo(&Rank, Dims, Left, Right); // need rank
+  GridPointer[0]->ReturnGridInfo(&Rank, Dims, Left, Right);  // need rank
   Enzo_Dims_create(NumberOfGrids, Rank, LayoutTemp);
 
   for (dim = 0; dim < Rank; dim++)
-    Layout[Rank-1-dim] = LayoutTemp[dim];
+    Layout[Rank - 1 - dim] = LayoutTemp[dim];
   for (dim = Rank; dim < MAX_DIMENSION; dim++)
     Layout[dim] = 0;
 
@@ -83,8 +80,7 @@ Eint CommunicationTransferActiveParticles
      them. */
 
   for (dim = 0; dim < Rank; dim++) {
-
-    StartIndex[dim] = new Eint[Layout[dim]+1];
+    StartIndex[dim] = new Eint[Layout[dim] + 1];
     ExactDims = Real(TopGridDims[dim]) / Real(Layout[dim]);
     ExactCount = 0.0;
     DisplacementCount = 0;
@@ -92,61 +88,57 @@ Eint CommunicationTransferActiveParticles
     for (i = 0; i < Layout[dim]; i++) {
       ExactCount += ExactDims;
       if (dim == 0)
-	ThisCount = enzo::nint(0.5*ExactCount)*2 - DisplacementCount;
+        ThisCount = enzo::nint(0.5 * ExactCount) * 2 - DisplacementCount;
       else
-	ThisCount = enzo::nint(ExactCount) - DisplacementCount;
+        ThisCount = enzo::nint(ExactCount) - DisplacementCount;
       StartIndex[dim][i] = DisplacementCount;
       DisplacementCount += ThisCount;
-    } // ENDFOR i    
+    }  // ENDFOR i
 
     StartIndex[dim][Layout[dim]] = TopGridDims[dim];
 
-  } // ENDFOR dim
+  }  // ENDFOR dim
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
     GridPointer[grid]->ReturnGridInfo(&Rank, Dims, Left, Right);
     for (dim = 0; dim < Rank; dim++) {
-
       if (Layout[dim] == 1) {
-	GridPosition[dim] = 0;
+        GridPosition[dim] = 0;
       } else {
+        CenterIndex =
+            Eint(TopGridDims[dim] * (0.5 * (Right[dim] + Left[dim]) - DomainLeftEdge[dim]) /
+                 (DomainRightEdge[dim] - DomainLeftEdge[dim]));
 
-	CenterIndex = 
-	  Eint(TopGridDims[dim] *
-	      (0.5*(Right[dim]+Left[dim]) - DomainLeftEdge[dim]) /
-	      (DomainRightEdge[dim] - DomainLeftEdge[dim]));
+        GridPosition[dim] =
+            search_lower_bound(StartIndex[dim], CenterIndex, 0, Layout[dim], Layout[dim]);
 
-	GridPosition[dim] = 
-	  search_lower_bound(StartIndex[dim], CenterIndex, 0, Layout[dim],
-			     Layout[dim]);
+      }  // ENDELSE
 
-      } // ENDELSE
-
-    } // ENDFOR dim
-    grid_num = GridPosition[0] + 
-      Layout[0] * (GridPosition[1] + Layout[1]*GridPosition[2]);
+    }  // ENDFOR dim
+    grid_num = GridPosition[0] + Layout[0] * (GridPosition[1] + Layout[1] * GridPosition[2]);
     GridMap[grid_num] = grid;
-  } // ENDFOR grids
- 
+  }  // ENDFOR grids
+
   Eint *NumberToMove = new Eint[NumberOfProcessors];
   ActiveParticleList<ActiveParticleType> SendList;
- 
+
   for (i = 0; i < NumberOfProcessors; i++)
     NumberToMove[i] = 0;
 
 #ifdef DEBUG_CTP
-  if (MyProcessorNumber == ROOT_PROCESSOR) 
-  for (j = 0; j < NumberOfGrids; j++)
-    enzo::print(stderr, "Pa({}) CTP grid[{}] = {}\n", MyProcessorNumber, j, GridPointer[j]->ReturnNumberOfStars());
+  if (MyProcessorNumber == ROOT_PROCESSOR)
+    for (j = 0; j < NumberOfGrids; j++)
+      enzo::print(stderr, "Pa({}) CTP grid[{}] = {}\n", MyProcessorNumber, j,
+                  GridPointer[j]->ReturnNumberOfStars());
 #endif
- 
+
   /* Generate the list of star moves. */
 
   Eint Zero = 0;
   for (grid = 0; grid < NumberOfGrids; grid++)
-    GridPointer[grid]->CommunicationTransferActiveParticles
-      (GridPointer, NumberOfGrids, grid, TopGridDims, NumberToMove, Zero, Zero, 
-       SendList, Layout, StartIndex, GridMap, COPY_OUT);
+    GridPointer[grid]->CommunicationTransferActiveParticles(
+        GridPointer, NumberOfGrids, grid, TopGridDims, NumberToMove, Zero, Zero, SendList, Layout,
+        StartIndex, GridMap, COPY_OUT);
 
   Eint TotalNumberToMove = 0;
   for (proc = 0; proc < NumberOfProcessors; proc++)
@@ -170,24 +162,25 @@ Eint CommunicationTransferActiveParticles
   if (NumberOfReceives > 0) {
     for (j = 0; j < NumberOfGrids && jend < NumberOfReceives; j++) {
       while (SendList[jend]->ReturnGridID() <= j) {
-	jend++;
-	if (jend == NumberOfReceives) break;
+        jend++;
+        if (jend == NumberOfReceives)
+          break;
       }
 
-      GridPointer[j]->CommunicationTransferActiveParticles
-	(GridPointer, NumberOfGrids, j, TopGridDims, NumberToMove, 
-	 jstart, jend, SendList, Layout, StartIndex, GridMap, COPY_IN);
+      GridPointer[j]->CommunicationTransferActiveParticles(
+          GridPointer, NumberOfGrids, j, TopGridDims, NumberToMove, jstart, jend, SendList, Layout,
+          StartIndex, GridMap, COPY_IN);
 
       jstart = jend;
-    } // ENDFOR grids
-  } // ENDIF NumberOfRecieves > 0
+    }  // ENDFOR grids
+  }  // ENDIF NumberOfRecieves > 0
 
   /* Cleanup. */
 
-  delete [] NumberToMove;
-  delete [] GridMap;
+  delete[] NumberToMove;
+  delete[] GridMap;
   for (dim = 0; dim < Rank; dim++)
-    delete [] StartIndex[dim];
+    delete[] StartIndex[dim];
 
   CommunicationSumValues(&TotalNumberToMove, 1);
   if (debug)
@@ -195,4 +188,3 @@ Eint CommunicationTransferActiveParticles
 
   return SUCCESS;
 }
-

@@ -17,7 +17,7 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -29,142 +29,136 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "ActiveParticle.h"
- 
+
 /* This controls the maximum particle mass which will be deposited in
    the MASS_FLAGGING_FIELD.  Only set in Grid_SetFlaggingField. */
- 
+
 extern Real DepositParticleMaximumParticleMass;
- 
-Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField,
-					bool BothFlags)
-{
- 
+
+Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, bool BothFlags) {
   /* Declarations. */
- 
+
   Eint dim, i, size;
   Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
- 
+
   /* If there are no particles, don't deposit anything. */
- 
+
   if (NumberOfParticles == 0 && NumberOfActiveParticles == 0)
     return SUCCESS;
- 
+
   /* If the Target is this grid and the DepositField is MassFlaggingField,
      then multiply the Particle density by the volume to get the mass. */
- 
-  if (DepositField == MASS_FLAGGING_FIELD || 
-      DepositField == PARTICLE_MASS_FLAGGING_FIELD)
+
+  if (DepositField == MASS_FLAGGING_FIELD || DepositField == PARTICLE_MASS_FLAGGING_FIELD)
     for (dim = 0; dim < GridRank; dim++)
       MassFactor *= CellWidth[dim][0];
- 
+
   /* If required, Change the mass of particles in this grid. */
- 
+
   if (MassFactor != 1.0) {
     ParticleMassTemp = new Real[NumberOfParticles];
     for (i = 0; i < NumberOfParticles; i++)
-      ParticleMassTemp[i] = ParticleMass[i]*MassFactor;
+      ParticleMassTemp[i] = ParticleMass[i] * MassFactor;
     ParticleMassPointer = ParticleMassTemp;
   } else
     ParticleMassPointer = ParticleMass;
 
   /* Allocate and fill the ActiveParticleMassPointer, obtain
      ActiveParticlePosition from the grid object */
-  
-  Real* ActiveParticleMassPointer = new Real[NumberOfActiveParticles];
-  for (i = 0; i < NumberOfActiveParticles; i++)
-    ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass()*MassFactor;
 
-  FLOAT** ActiveParticlePosition = new FLOAT*[GridRank];
+  Real *ActiveParticleMassPointer = new Real[NumberOfActiveParticles];
+  for (i = 0; i < NumberOfActiveParticles; i++)
+    ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass() * MassFactor;
+
+  FLOAT **ActiveParticlePosition = new FLOAT *[GridRank];
   for (dim = 0; dim < GridRank; dim++)
     ActiveParticlePosition[dim] = new FLOAT[NumberOfActiveParticles];
 
   this->GetActiveParticlePosition(ActiveParticlePosition);
- 
+
   /* If the target field is MASS_FLAGGING_FIELD, then set masses of
      particles which are too large to zero (to prevent run-away refinement). */
- 
-  if ((DepositField == MASS_FLAGGING_FIELD ||
-       DepositField == PARTICLE_MASS_FLAGGING_FIELD) &&
+
+  if ((DepositField == MASS_FLAGGING_FIELD || DepositField == PARTICLE_MASS_FLAGGING_FIELD) &&
       DepositParticleMaximumParticleMass > 0 && MassFactor != 1.0) {
     for (i = 0; i < NumberOfParticles; i++)
-      ParticleMassPointer[i] = enzo::min(DepositParticleMaximumParticleMass,
-                                   ParticleMassPointer[i]);
+      ParticleMassPointer[i] =
+          enzo::min(DepositParticleMaximumParticleMass, ParticleMassPointer[i]);
     for (i = 0; i < NumberOfActiveParticles; i++)
-      ActiveParticleMassPointer[i] = enzo::min(DepositParticleMaximumParticleMass,
-                                         ActiveParticleMassPointer[i]);
+      ActiveParticleMassPointer[i] =
+          enzo::min(DepositParticleMaximumParticleMass, ActiveParticleMassPointer[i]);
   }
- 
+
   /* Compute difference between current time and DepositTime. */
- 
+
   Real TimeDifference = DepositTime - Time;
- 
+
   /* Move particles to positions at Time + TimeDifference. */
- 
+
   this->UpdateParticlePosition(TimeDifference);
- 
+
   /* Deposit particles. */
- 
-//  fprintf(stderr, "----DPP Call this->DepositPositions with NP = %" ISYM"\n", NumberOfParticles);
- 
-  if (this->DepositPositions(ParticlePosition, ParticleMassPointer,
-			     NumberOfParticles, DepositField) == FAIL) {
+
+  //  fprintf(stderr, "----DPP Call this->DepositPositions with NP = %" ISYM"\n", NumberOfParticles);
+
+  if (this->DepositPositions(ParticlePosition, ParticleMassPointer, NumberOfParticles,
+                             DepositField) == FAIL) {
     ENZO_FAIL("Error in grid->DepositPositions\n");
   }
 
   if (this->DepositPositions(ActiveParticlePosition, ActiveParticleMassPointer,
-                 NumberOfActiveParticles, DepositField) == FAIL) {
+                             NumberOfActiveParticles, DepositField) == FAIL) {
     ENZO_FAIL("Error in grid->DepositPositions\n");
   }
 
   /* If requested, only consider cells that have already been flagged. */
 
   if (BothFlags) {
-
     Real *DepositFieldPointer = NULL;
     switch (DepositField) {
-    case GRAVITATING_MASS_FIELD:
-      DepositFieldPointer = GravitatingMassField;
-      break;
-    case GRAVITATING_MASS_FIELD_PARTICLES:
-      DepositFieldPointer = GravitatingMassFieldParticles;
-      break;
-    case MASS_FLAGGING_FIELD:
-      DepositFieldPointer = MassFlaggingField;
-      break;
-    case PARTICLE_MASS_FLAGGING_FIELD:
-      DepositFieldPointer = ParticleMassFlaggingField;
-      break;
-    default:
-      ENZO_VFAIL("DepositField = {} not recognized.\n", DepositField)
-    } // ENDSWITCH
-    
+      case GRAVITATING_MASS_FIELD:
+        DepositFieldPointer = GravitatingMassField;
+        break;
+      case GRAVITATING_MASS_FIELD_PARTICLES:
+        DepositFieldPointer = GravitatingMassFieldParticles;
+        break;
+      case MASS_FLAGGING_FIELD:
+        DepositFieldPointer = MassFlaggingField;
+        break;
+      case PARTICLE_MASS_FLAGGING_FIELD:
+        DepositFieldPointer = ParticleMassFlaggingField;
+        break;
+      default:
+        ENZO_VFAIL("DepositField = {} not recognized.\n", DepositField)
+    }  // ENDSWITCH
+
     for (dim = 0, size = 1; dim < GridRank; dim++)
       size *= GridDimension[dim];
     for (i = 0; i < size; i++)
       if (FlaggingField[i] == 0)
-	DepositFieldPointer[i] = 0.0;
+        DepositFieldPointer[i] = 0.0;
   }
-  
+
   /* Delete the ActiveParticlePosition array */
 
   for (dim = 0; dim < GridRank; dim++)
-    delete [] ActiveParticlePosition[dim];
-  delete [] ActiveParticlePosition;
-  delete [] ActiveParticleMassPointer;
- 
+    delete[] ActiveParticlePosition[dim];
+  delete[] ActiveParticlePosition;
+  delete[] ActiveParticleMassPointer;
+
   /* If necessary, delete the particle mass temporary. */
- 
+
   if (MassFactor != 1.0)
-    delete [] ParticleMassTemp;
+    delete[] ParticleMassTemp;
 
   if (BothFlags) {
-    delete [] FlaggingField;
+    delete[] FlaggingField;
     FlaggingField = NULL;
   }
 
   /* Return particles to positions at Time. */
- 
+
   this->UpdateParticlePosition(-TimeDifference);
- 
+
   return SUCCESS;
 }

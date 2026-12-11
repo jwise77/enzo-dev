@@ -1,10 +1,10 @@
 /*
    This is just a C wrapper for srand48() called from Fortran code.
 */
- 
+
 #include <stdio.h>
 #include <stdlib.h>
- 
+
 #include "macros_and_parameters.h"
 
 extern "C" void FORTRAN_NAME(ran1)(Eint *idim);
@@ -20,21 +20,21 @@ extern "C" void FORTRAN_NAME(ran1)(Eint *idim);
  
   Cray uses UPPERCASE names.
 */
- 
-#if defined(IRIS4) || defined(SUN)   || defined(COMPAQ) || \
-    defined(IA64) || defined(LINUX) || defined(NEC) || defined(CRAYX1) || defined(XT3)
+
+#if defined(IRIS4) || defined(SUN) || defined(COMPAQ) || defined(IA64) || defined(LINUX) || \
+    defined(NEC) || defined(CRAYX1) || defined(XT3)
 extern "C" void enzo_seed_(Eint *seed, Eint *irangen)
 #endif
- 
+
 #if defined(SP2) || defined(HP)
-  extern "C" void enzo_seed(Eint *seed, Eint *irangen)
+    extern "C" void enzo_seed(Eint *seed, Eint *irangen)
 #endif
- 
+
 {
   long seed_value;
 
   if (*irangen == 0) {
-    seed_value = (long) (*seed);
+    seed_value = (long)(*seed);
     enzo::print("Seed value {}\n", seed_value);
     srand48(seed_value);
   }
@@ -48,5 +48,4 @@ extern "C" void enzo_seed_(Eint *seed, Eint *irangen)
     enzo::print("Value of RandomNumberGenerator = {} is unknown.\n", *irangen);
     exit(EXIT_FAILURE);
   }
-
 }

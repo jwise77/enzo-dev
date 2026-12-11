@@ -27,15 +27,12 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
-Eint Star::DisableParticle(LevelHierarchyEntry *LevelArray[])
-{
-
+Eint Star::DisableParticle(LevelHierarchyEntry *LevelArray[]) {
   Eint i, NumberOfGrids, changedGrid = INT_UNDEFINED, found = FALSE;
   HierarchyEntry **Grids;
-  
+
   NumberOfGrids = GenerateGridArray(LevelArray, this->level, &Grids);
   for (i = 0; i < NumberOfGrids; i++) {
     found = Grids[i]->GridData->RemoveParticle(this->Identifier, true);
@@ -43,7 +40,7 @@ Eint Star::DisableParticle(LevelHierarchyEntry *LevelArray[])
       changedGrid = i;
       break;
     }
-  } // ENDFOR grids
+  }  // ENDFOR grids
 
   /* Now clean up deleted particle on the local processor and adjust
      NumberOfParticles on others */
@@ -59,12 +56,11 @@ Eint Star::DisableParticle(LevelHierarchyEntry *LevelArray[])
   }
 
   Grids[changedGrid]->GridData->NumberOfStars--;
-//  G_TotalNumberOfStars--;
-//  NumberOfStarParticles--;
-//  NumberOfOtherParticles++;
+  //  G_TotalNumberOfStars--;
+  //  NumberOfStarParticles--;
+  //  NumberOfOtherParticles++;
 
-  delete [] Grids;
+  delete[] Grids;
 
   return SUCCESS;
-
 }

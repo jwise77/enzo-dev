@@ -28,23 +28,19 @@
 /* function prototypes */
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-extern "C" void FORTRAN_NAME(expand_terms)(
-   Eint *rank, Eint *isize, Eint *idual, Real *coef, Eint *imethod, Real *gamma,
-   Real *p,  Real *d, Real *e, Real *ge, 
-      Real *u, Real *v, Real *w,
-   Real *dold, Real *eold, Real *geold, Real *uold, Real *vold, 
-   Real *wold, Eint *icr, Real *ecr, Real *ecrold);
-extern "C" void FORTRAN_NAME(expand_mhd_terms)(
-   Eint *rank, Eint *isize, Eint *idual, Real *coef, Eint *imethod, Real *gamma,
-   Real *p, Real *pdual, Real *d, Real *e, Real *ge, 
-   Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz,
-   Real *dold, Real *eold, Real *geold, Real *uold, Real *vold, 
-      Real *wold, Real *bxold, Real *byold, Real *bzold);
+extern "C" void FORTRAN_NAME(expand_terms)(Eint *rank, Eint *isize, Eint *idual, Real *coef,
+                                           Eint *imethod, Real *gamma, Real *p, Real *d, Real *e,
+                                           Real *ge, Real *u, Real *v, Real *w, Real *dold,
+                                           Real *eold, Real *geold, Real *uold, Real *vold,
+                                           Real *wold, Eint *icr, Real *ecr, Real *ecrold);
+extern "C" void FORTRAN_NAME(expand_mhd_terms)(Eint *rank, Eint *isize, Eint *idual, Real *coef,
+                                               Eint *imethod, Real *gamma, Real *p, Real *pdual,
+                                               Real *d, Real *e, Real *ge, Real *u, Real *v,
+                                               Real *w, Real *bx, Real *by, Real *bz, Real *dold,
+                                               Real *eold, Real *geold, Real *uold, Real *vold,
+                                               Real *wold, Real *bxold, Real *byold, Real *bzold);
 
-
-Eint grid::ComovingExpansionTerms()
-{
-
+Eint grid::ComovingExpansionTerms() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -54,15 +50,13 @@ Eint grid::ComovingExpansionTerms()
   this->DebugCheck("ComovingExpansionTerms");
 
   if (NumberOfBaryonFields > 0) {
-
     /* Compute adot/a at time = t-1/2dt (time-centered). */
 
     FLOAT a, dadt;
-    if (CosmologyComputeExpansionFactor(0.5*(Time+OldTime), &a, &dadt) 
-	== FAIL) {
-            ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
+    if (CosmologyComputeExpansionFactor(0.5 * (Time + OldTime), &a, &dadt) == FAIL) {
+      ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
     }
-    Real Coefficient = dtFixed*dadt/a;
+    Real Coefficient = dtFixed * dadt / a;
 
     /* Determine the size of the grids. */
 
@@ -73,11 +67,10 @@ Eint grid::ComovingExpansionTerms()
     /* Find the density, gas energy, velocities & total energy
        (where appropriate). */
 
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, 
-		    B1Num, B2Num, B3Num, PhiNum, CRNum;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-					 Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum) == FAIL) {
-            ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum;
+    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                         B2Num, B3Num, PhiNum, CRNum) == FAIL) {
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
     }
 
     Real *Pressure = new Real[size];
@@ -86,7 +79,7 @@ Eint grid::ComovingExpansionTerms()
 
     FLOAT PressureTime = Time;
     if (OldBaryonField[0] != NULL)
-      PressureTime = 0.5*(Time+OldTime);
+      PressureTime = 0.5 * (Time + OldTime);
 
 #ifdef USE_FORTRAN
 
@@ -113,99 +106,91 @@ Eint grid::ComovingExpansionTerms()
 				 OldBaryonField[B2Num], OldBaryonField[B3Num]);
     else 
     */
-      FORTRAN_NAME(expand_terms)(
-				 &GridRank, &size, &DualEnergyFormalism, &Coefficient, 
-				 (Eint*) &HydroMethod, &Gamma,
-				 Pressure, 
-				 BaryonField[DensNum], BaryonField[TENum], 
-				 BaryonField[GENum], BaryonField[Vel1Num], 
-				 BaryonField[Vel2Num], BaryonField[Vel3Num],
-				 OldBaryonField[DensNum], OldBaryonField[TENum], 
-				 OldBaryonField[GENum], OldBaryonField[Vel1Num], 
-				 OldBaryonField[Vel2Num], OldBaryonField[Vel3Num],
-				 &CRModel, BaryonField[CRNum], OldBaryonField[CRNum]);
-    
+    FORTRAN_NAME(expand_terms)(
+        &GridRank, &size, &DualEnergyFormalism, &Coefficient, (Eint *)&HydroMethod, &Gamma,
+        Pressure, BaryonField[DensNum], BaryonField[TENum], BaryonField[GENum],
+        BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num], OldBaryonField[DensNum],
+        OldBaryonField[TENum], OldBaryonField[GENum], OldBaryonField[Vel1Num],
+        OldBaryonField[Vel2Num], OldBaryonField[Vel3Num], &CRModel, BaryonField[CRNum],
+        OldBaryonField[CRNum]);
 
 #else /* USE_FORTRAN */
 
     /* Compute the time-centered pressure for this grid. */
 
-      this->ComputePressure(PressureTime, Pressure);
-
+    this->ComputePressure(PressureTime, Pressure);
 
     for (i = 0; i < size; i++)
 
-    /* Apply the expansion terms using time-centered quantities
+      /* Apply the expansion terms using time-centered quantities
        (BaryonFields are at t, OldBaryonFields at t-dt).  We apply
        the expansion term over the entire grid because we can and
        its faster. */
 
       if (CRModel) {
-	double cr_coeff = (2.0-Coefficient)/(2.0+Coefficient);
-	for( i = 0 ; i != size; ++i )
-	  BaryonField[CRNum][i] *= cr_coeff;
+        double cr_coeff = (2.0 - Coefficient) / (2.0 + Coefficient);
+        for (i = 0; i != size; ++i)
+          BaryonField[CRNum][i] *= cr_coeff;
       }
 
     if (HydroMethod == Zeus_Hydro) {
-      if( CRModel ){
-	double gas_coeff = (1.0-Coefficient)/(1.0+Coefficient);
-      	for (i = 0; i < size; i++)
-	  BaryonField[TENum][i] *= gas_coeff;
-      } // end CR model if
+      if (CRModel) {
+        double gas_coeff = (1.0 - Coefficient) / (1.0 + Coefficient);
+        for (i = 0; i < size; i++)
+          BaryonField[TENum][i] *= gas_coeff;
+      }  // end CR model if
       else {
-	for (i = 0; i < size; i++) {
-	  BaryonField[TENum][i] -= enzo::min(Coefficient*6.0*Pressure[i]/
-				       (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]),
-				       0.5*BaryonField[TENum][i]);
-	} // end for 
-      } // end CR if/else
+        for (i = 0; i < size; i++) {
+          BaryonField[TENum][i] -=
+              enzo::min(Coefficient * 6.0 * Pressure[i] /
+                            (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]),
+                        0.5 * BaryonField[TENum][i]);
+        }  // end for
+      }  // end CR if/else
 
     } else {
-
       for (i = 0; i < size; i++) {
-
-    /* (A) Total energy (first add v^2 to sum in pressure field). */
+        /* (A) Total energy (first add v^2 to sum in pressure field). */
 
 #define ENERGY_METHOD3
 
 #ifdef ENERGY_METHOD1
-	Pressure[i] = 6.0*Pressure[i] / (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]);
-  	Pressure[i] += 0.25*(BaryonField[Vel1Num][i]*BaryonField[Vel1Num][i] +
-			     OldBaryonField[Vel1Num][i]*OldBaryonField[Vel1Num][i]);
-	if (Vel2Num != 0)
-	  Pressure[i] += 0.25*(BaryonField[Vel2Num][i]*BaryonField[Vel2Num][i] +
-			      OldBaryonField[Vel2Num][i]*OldBaryonField[Vel2Num][i]);
-	if (Vel3Num != 0)
-	  Pressure[i] += 0.25*(BaryonField[Vel3Num][i]*BaryonField[Vel3Num][i] +
-			     OldBaryonField[Vel3Num][i]*OldBaryonField[Vel3Num][i]);
-	BaryonField[TENum][i] -= enzo::min(Coefficient*Pressure[i], 0.5*BaryonField[TENum][i]);
+        Pressure[i] = 6.0 * Pressure[i] / (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]);
+        Pressure[i] += 0.25 * (BaryonField[Vel1Num][i] * BaryonField[Vel1Num][i] +
+                               OldBaryonField[Vel1Num][i] * OldBaryonField[Vel1Num][i]);
+        if (Vel2Num != 0)
+          Pressure[i] += 0.25 * (BaryonField[Vel2Num][i] * BaryonField[Vel2Num][i] +
+                                 OldBaryonField[Vel2Num][i] * OldBaryonField[Vel2Num][i]);
+        if (Vel3Num != 0)
+          Pressure[i] += 0.25 * (BaryonField[Vel3Num][i] * BaryonField[Vel3Num][i] +
+                                 OldBaryonField[Vel3Num][i] * OldBaryonField[Vel3Num][i]);
+        BaryonField[TENum][i] -= enzo::min(Coefficient * Pressure[i], 0.5 * BaryonField[TENum][i]);
 #endif /* ENERGY_METHOD1 */
 
 #ifdef ENERGY_METHOD2
-	Pressure[i] = 3.0*Pressure[i] / BaryonField[DensNum][i];
-  	Pressure[i] += BaryonField[Vel1Num][i]*BaryonField[Vel1Num][i];
-	if (Vel2Num != 0)
-	  Pressure[i] += BaryonField[Vel2Num][i]*BaryonField[Vel2Num][i];
-	if (Vel3Num != 0)
-	  Pressure[i] += BaryonField[Vel3Num][i]*BaryonField[Vel3Num][i];
-	BaryonField[TENum][i] -= enzo::min(Coefficient*3.0*Pressure[i] /
-			  BaryonField[DensNum][i], 0.5*BaryonField[GENum][i]);
+        Pressure[i] = 3.0 * Pressure[i] / BaryonField[DensNum][i];
+        Pressure[i] += BaryonField[Vel1Num][i] * BaryonField[Vel1Num][i];
+        if (Vel2Num != 0)
+          Pressure[i] += BaryonField[Vel2Num][i] * BaryonField[Vel2Num][i];
+        if (Vel3Num != 0)
+          Pressure[i] += BaryonField[Vel3Num][i] * BaryonField[Vel3Num][i];
+        BaryonField[TENum][i] -= enzo::min(
+            Coefficient * 3.0 * Pressure[i] / BaryonField[DensNum][i], 0.5 * BaryonField[GENum][i]);
 #endif /* ENERGY_METHOD2 */
 
 #ifdef ENERGY_METHOD3
-	BaryonField[TENum][i] *= (1.0 - Coefficient)/(1.0 + Coefficient);
-	// Extra term missing if gamma != 5/3
+        BaryonField[TENum][i] *= (1.0 - Coefficient) / (1.0 + Coefficient);
+        // Extra term missing if gamma != 5/3
 #endif /* ENERGY_METHOD3 */
 
-      } // end: loop over i
+      }  // end: loop over i
 
-    } // end: if (HydroMethod)
+    }  // end: if (HydroMethod)
 
     /* If we're using the dual energy formalism, we must recompute the
        pressure from the gas energy (for consistency). */
 
     if (DualEnergyFormalism) {
-
       this->ComputePressure(PressureTime, Pressure);
 
       /* Replace pressure with the time-centered combination 3*p/d. */
@@ -213,24 +198,24 @@ Eint grid::ComovingExpansionTerms()
       for (i = 0; i < size; i++) {
 
 #ifdef ENERGY_METHOD1
-	BaryonField[GENum][i] -= enzo::min(Coefficient*6.0*Pressure[i] /
-		       (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]), 
-				     0.5*BaryonField[GENum][i]);
+        BaryonField[GENum][i] -=
+            enzo::min(Coefficient * 6.0 * Pressure[i] /
+                          (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]),
+                      0.5 * BaryonField[GENum][i]);
 #endif /* ENERGY_METHOD1 */
 
 #ifdef ENERGY_METHOD2
-	BaryonField[GENum][i] -= enzo::min(Coefficient*3.0*Pressure[i] /
-			  BaryonField[DensNum][i], 0.5*BaryonField[GENum][i]);
+        BaryonField[GENum][i] -= enzo::min(
+            Coefficient * 3.0 * Pressure[i] / BaryonField[DensNum][i], 0.5 * BaryonField[GENum][i]);
 #endif /* ENERGY_METHOD2 */
 
 #ifdef ENERGY_METHOD3
-	BaryonField[GENum][i] *= (1.0 - Coefficient)/(1.0 + Coefficient);
-	// Extra term missing if gamma != 5/3
+        BaryonField[GENum][i] *= (1.0 - Coefficient) / (1.0 + Coefficient);
+        // Extra term missing if gamma != 5/3
 #endif /* ENERGY_METHOD3 */
-
       }
 
-    } // end: if (DualEnergyFormalism)
+    }  // end: if (DualEnergyFormalism)
 
     /* (B) velocity terms. */
 
@@ -241,14 +226,14 @@ Eint grid::ComovingExpansionTerms()
     /*    i) partial time-centering: */
 
     for (i = 0; i < size; i++) {
-      BaryonField[Vel1Num][i] -= Coefficient*0.5*(   BaryonField[Vel1Num][i] + 
-						  OldBaryonField[Vel1Num][i] );
+      BaryonField[Vel1Num][i] -=
+          Coefficient * 0.5 * (BaryonField[Vel1Num][i] + OldBaryonField[Vel1Num][i]);
       if (Vel2Num != 0)
-	BaryonField[Vel2Num][i] -= Coefficient*0.5*(   BaryonField[Vel2Num][i] +
-				                    OldBaryonField[Vel2Num][i] );
+        BaryonField[Vel2Num][i] -=
+            Coefficient * 0.5 * (BaryonField[Vel2Num][i] + OldBaryonField[Vel2Num][i]);
       if (Vel3Num != 0)
-	BaryonField[Vel3Num][i] -= Coefficient*0.5*(   BaryonField[Vel3Num][i] + 
-						    OldBaryonField[Vel3Num][i]);
+        BaryonField[Vel3Num][i] -=
+            Coefficient * 0.5 * (BaryonField[Vel3Num][i] + OldBaryonField[Vel3Num][i]);
     }
 
 #endif /* VELOCITY_METHOD1 */
@@ -258,13 +243,13 @@ Eint grid::ComovingExpansionTerms()
     /*    ii) time-forward: */
 
     for (i = 0; i < size; i++) {
-      BaryonField[Vel1Num][i] -= Coefficient*BaryonField[Vel1Num][i];
+      BaryonField[Vel1Num][i] -= Coefficient * BaryonField[Vel1Num][i];
       if (Vel2Num != 0)
-	BaryonField[Vel2Num][i] -= Coefficient*BaryonField[Vel2Num][i];
+        BaryonField[Vel2Num][i] -= Coefficient * BaryonField[Vel2Num][i];
       if (Vel3Num != 0)
-	BaryonField[Vel3Num][i] -= Coefficient*BaryonField[Vel3Num][i];
+        BaryonField[Vel3Num][i] -= Coefficient * BaryonField[Vel3Num][i];
     }
-					
+
 #endif /* VELOCITY_METHOD2 */
 
 #ifdef VELOCITY_METHOD3
@@ -272,38 +257,37 @@ Eint grid::ComovingExpansionTerms()
     /*    iii) semi-implicit way: */
 
     for (i = 0; i < size; i++) {
-      BaryonField[Vel1Num][i] *= (1.0 - 0.5*Coefficient)/(1.0 + 0.5*Coefficient);
+      BaryonField[Vel1Num][i] *= (1.0 - 0.5 * Coefficient) / (1.0 + 0.5 * Coefficient);
       if (Vel2Num != 0)
-	BaryonField[Vel2Num][i] *= (1.0 - 0.5*Coefficient)/(1.0 + 0.5*Coefficient);
+        BaryonField[Vel2Num][i] *= (1.0 - 0.5 * Coefficient) / (1.0 + 0.5 * Coefficient);
       if (Vel3Num != 0)
-	BaryonField[Vel3Num][i] *= (1.0 - 0.5*Coefficient)/(1.0 + 0.5*Coefficient);
+        BaryonField[Vel3Num][i] *= (1.0 - 0.5 * Coefficient) / (1.0 + 0.5 * Coefficient);
     }
 
 #endif /* VELOCITY_METHOD3 */
 
-//     if (HydroMethod == MHD_RK) {  THIS PART IS NOW DONE IN GRID_MHDSourceTerms
+    //     if (HydroMethod == MHD_RK) {  THIS PART IS NOW DONE IN GRID_MHDSourceTerms
 
-//       /*************** NOT TESTED ******************************/
-//     /*    iii) semi-implicit way: */
+    //       /*************** NOT TESTED ******************************/
+    //     /*    iii) semi-implicit way: */
 
-//       float Bcoeff = 0.25*Coefficient;
-//       for (i = 0; i < size; i++) {
-// 	BaryonField[B1Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
-// 	if (B2Num != 0)
-// 	  BaryonField[B2Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
-// 	if (B3Num != 0)
-// 	  BaryonField[B3Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
-//       }
-//     }
+    //       float Bcoeff = 0.25*Coefficient;
+    //       for (i = 0; i < size; i++) {
+    // 	BaryonField[B1Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
+    // 	if (B2Num != 0)
+    // 	  BaryonField[B2Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
+    // 	if (B3Num != 0)
+    // 	  BaryonField[B3Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
+    //       }
+    //     }
 
-//     // ADD PHI field expansion terms here! 
+    //     // ADD PHI field expansion terms here!
 
 #endif /* USE_FORTRAN */
 
     /* clean up */
 
-    delete [] Pressure;
-
+    delete[] Pressure;
   }
 
   LCAPERF_STOP("ComovingExpansionTerms");

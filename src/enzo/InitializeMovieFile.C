@@ -29,24 +29,21 @@
 #include "fortran.def"
 #include "AMRH5writer.h"
 
-Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
-{
-
+Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   if (MovieSkipTimestep == INT_UNDEFINED)
     return SUCCESS;
 
   /* If streaming movie output, write header file. */
 
   FILE *header;
-  char *headerName = (char*) "movieHeader.dat";
+  char *headerName = (char *)"movieHeader.dat";
   Eint sizeOfFLOAT = sizeof(FLOAT);
-  Eint sizeOfRecord = (7+MAX_MOVIE_FIELDS)*sizeof(Eint) + sizeof(Real) + 
-    6*sizeof(FLOAT);
-  char *movieVersion = (char*) "1.3";
+  Eint sizeOfRecord = (7 + MAX_MOVIE_FIELDS) * sizeof(Eint) + sizeof(Real) + 6 * sizeof(FLOAT);
+  char *movieVersion = (char *)"1.3";
   Eint nMovieFields = 0, dim;
-  while (MovieDataField[nMovieFields] != INT_UNDEFINED &&
- 	 nMovieFields < MAX_MOVIE_FIELDS) nMovieFields++;
-     
+  while (MovieDataField[nMovieFields] != INT_UNDEFINED && nMovieFields < MAX_MOVIE_FIELDS)
+    nMovieFields++;
+
   if ((header = fopen(headerName, "w")) == NULL) {
     enzo::print(stderr, "Error in opening movie header.\n");
     return FAIL;
@@ -59,23 +56,24 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
   enzo::print(header, "NumCPUs = {}\n", NumberOfProcessors);
   enzo::print(header, "FileStem = {}\n", NewMovieName);
   fclose(header);
- 
+
   /* Open Amira Data file, if requested */
- 
+
   char *AmiraFileName = new char[80];
   Eint *RefineByArray = new Eint[3];
   bool error = FALSE;
   hid_t DataType = H5T_NATIVE_FLOAT;
   char fileID[16], pid[16];
   Real root_dx = 1.0 / MetaData.TopGridDims[0];
-   
+
   staggering stag = CELL_CENTERED;
   fieldtype field_type = SCALAR;
-  for (dim = 0; dim < MAX_DIMENSION; dim++) RefineByArray[dim] = RefineBy;
- 
+  for (dim = 0; dim < MAX_DIMENSION; dim++)
+    RefineByArray[dim] = RefineBy;
+
   enzo::format_to_buf(pid, "_P{:03d}", MyProcessorNumber);
   enzo::format_to_buf(fileID, "{:04d}", NewMovieDumpNumber);
- 
+
   strcpy(AmiraFileName, NewMovieName);
   strcat(AmiraFileName, fileID);
   strcat(AmiraFileName, pid);
@@ -88,35 +86,29 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
 
   TopGrid.GridData->ReturnNumberOfBaryonFields();
 
-  char **FieldNames = new char*[nFields];
+  char **FieldNames = new char *[nFields];
   for (field = 0; field < nFields; field++) {
     FieldNames[field] = new char[64];
-      
+
     if (MovieDataField[field] != TEMPERATURE_FIELD)
       strcpy(FieldNames[field], DataLabel[MovieDataField[field]]);
     else
       strcpy(FieldNames[field], "Temperature");
   }
-  
+
   if (Movie3DVolumes > 0) {
-    MetaData.AmiraGrid.AMRHDF5Create(AmiraFileName, RefineByArray, 
-				     DataType, stag, field_type, 
-				     MetaData.CycleNumber, MetaData.Time, 
-				     InitialRedshift, root_dx, 1,
-				     (MyProcessorNumber == ROOT_PROCESSOR),
-				     nFields, 
-				     (NewMovieParticleOn > 0 &&
-				      NewMovieParticleOn < 3),
-				     NumberOfParticleAttributes, FieldNames, 
-				     error);
+    MetaData.AmiraGrid.AMRHDF5Create(AmiraFileName, RefineByArray, DataType, stag, field_type,
+                                     MetaData.CycleNumber, MetaData.Time, InitialRedshift, root_dx,
+                                     1, (MyProcessorNumber == ROOT_PROCESSOR), nFields,
+                                     (NewMovieParticleOn > 0 && NewMovieParticleOn < 3),
+                                     NumberOfParticleAttributes, FieldNames, error);
     if (error) {
       enzo::print(stderr, "Error in AMRHDF5Writer.\n");
       return FAIL;
     }
 
     if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL ||
-	NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {   
-
+        NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
       char *AmiraParticleFileName = new char[80];
       strcpy(AmiraParticleFileName, NewMovieName);
       strcat(AmiraParticleFileName, "Particle");
@@ -124,23 +116,20 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid)
       strcat(AmiraParticleFileName, pid);
       strcat(AmiraParticleFileName, ".hdf5");
 
-      MetaData.AmiraGrid.AMRHDF5CreateSeparateParticles(AmiraParticleFileName, 
-							(NewMovieParticleOn > 0),
-							NumberOfParticleAttributes,  
-							error);
+      MetaData.AmiraGrid.AMRHDF5CreateSeparateParticles(
+          AmiraParticleFileName, (NewMovieParticleOn > 0), NumberOfParticleAttributes, error);
       if (error) {
-	enzo::print(stderr, "Error in AMRHDF5Writer.\n");
-	return FAIL;
+        enzo::print(stderr, "Error in AMRHDF5Writer.\n");
+        return FAIL;
       }
-      delete [] AmiraParticleFileName;
+      delete[] AmiraParticleFileName;
     }
   }
 
-  delete [] AmiraFileName;
-  delete [] RefineByArray;
+  delete[] AmiraFileName;
+  delete[] RefineByArray;
   for (field = 0; field < nFields; field++)
-    delete [] FieldNames[field];
+    delete[] FieldNames[field];
 
   return SUCCESS;
-
 }

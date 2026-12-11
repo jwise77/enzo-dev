@@ -13,7 +13,7 @@
 /
 ************************************************************************/
 
-#include <math.h> 
+#include <math.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -27,55 +27,51 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-Eint grid::ConductHeat(){
-
+Eint grid::ConductHeat() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-
   this->DebugCheck("ConductHeat");
 
   // Some locals
-  Eint size = 1, idx, i,j,k, Nsub=0; 
+  Eint size = 1, idx, i, j, k, Nsub = 0;
   Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
   Real *e, eold;
   Real dtSubcycle, dtSoFar;
 
-  for (Eint dim = 0; dim < GridRank; dim++) 
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   Real *dedt = new Real[size];
 
   // Get internal energy field
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) 
-    {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-    }
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  }
 
-  if (UseMHD){
-    iBx=FindField(Bfield1, FieldType, NumberOfBaryonFields);
-    iBy=FindField(Bfield2, FieldType, NumberOfBaryonFields);
-    iBz=FindField(Bfield3, FieldType, NumberOfBaryonFields);  
+  if (UseMHD) {
+    iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
+    iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
+    iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
   }
 
   // figure out what is actually internal energy and set it.  If we
-  // use PPM, convert total energy into internal energy regardless, 
+  // use PPM, convert total energy into internal energy regardless,
   // because it has to be updated to keep everything consistent.
 
-  if (HydroMethod==Zeus_Hydro){
+  if (HydroMethod == Zeus_Hydro) {
     e = BaryonField[TENum];  // 'total energy' is really gas internal energy in zeus
-  } else if (HydroMethod==PPM_DirectEuler) {
-    if(DualEnergyFormalism){
+  } else if (HydroMethod == PPM_DirectEuler) {
+    if (DualEnergyFormalism) {
       e = BaryonField[GENum];  // if DEF, gas energy is really gas energy.
-    }
-    else {
+    } else {
       // energy will be calculated below inside time loop.
       e = new Real[size];
-    } 
-  } else if ( UseMHD ) {
+    }
+  } else if (UseMHD) {
     e = new Real[size];
   } else {  // fails for PPM_LR, HD_RK
     ENZO_FAIL("Error in Grid::ConductHeat - your Hydro/MHD method is not supported!\n");
@@ -89,31 +85,33 @@ Eint grid::ConductHeat(){
 
   dtSoFar = 0.0;
 
-  Nsub=0;  // number of subcycles
+  Nsub = 0;  // number of subcycles
 
-  while(dtSoFar < dtFixed){
-
+  while (dtSoFar < dtFixed) {
     // convert total energy into internal energy
-    if(HydroMethod==PPM_DirectEuler && DualEnergyFormalism==0) {
+    if (HydroMethod == PPM_DirectEuler && DualEnergyFormalism == 0) {
       for (i = 0; i < size; i++) {
-	e[i] = BaryonField[TENum][i] - 0.5*enzo::pow(BaryonField[Vel1Num][i], 2.0);
-	if(GridRank > 1)
-	  e[i] -= 0.5*enzo::pow(BaryonField[Vel2Num][i], 2.0);
-	if(GridRank > 2)
-	  e[i] -= 0.5*enzo::pow(BaryonField[Vel3Num][i], 2.0);
+        e[i] = BaryonField[TENum][i] - 0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
+        if (GridRank > 1)
+          e[i] -= 0.5 * enzo::pow(BaryonField[Vel2Num][i], 2.0);
+        if (GridRank > 2)
+          e[i] -= 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
       }
     }
 
-    if( UseMHD ){  // convert total energy into internal energy: subract off kinetic, magnetic energy
-      
+    if (UseMHD) {  // convert total energy into internal energy: subract off kinetic, magnetic energy
+
       for (i = 0; i < size; i++) {
-	e[i] = BaryonField[TENum][i] - 0.5*enzo::pow(BaryonField[Vel1Num][i], 2.0);
-	if(GridRank > 1)
-	  e[i] -= 0.5*enzo::pow(BaryonField[Vel2Num][i], 2.0);
-	if(GridRank > 2)
-	  e[i] -= 0.5*enzo::pow(BaryonField[Vel3Num][i], 2.0);
-	
-	e[i] -= 0.5*(enzo::pow(BaryonField[iBx][i],2.0) + enzo::pow(BaryonField[iBy][i],2.0) + enzo::pow(BaryonField[iBz][i],2.0))/BaryonField[DensNum][i];
+        e[i] = BaryonField[TENum][i] - 0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
+        if (GridRank > 1)
+          e[i] -= 0.5 * enzo::pow(BaryonField[Vel2Num][i], 2.0);
+        if (GridRank > 2)
+          e[i] -= 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
+
+        e[i] -= 0.5 *
+                (enzo::pow(BaryonField[iBx][i], 2.0) + enzo::pow(BaryonField[iBy][i], 2.0) +
+                 enzo::pow(BaryonField[iBz][i], 2.0)) /
+                BaryonField[DensNum][i];
       }
     }
 
@@ -122,7 +120,7 @@ Eint grid::ConductHeat(){
       ENZO_FAIL("Error in ComputeConductionTimeStep.\n");
 
     // make sure we don't extend past dtFixed
-    dtSubcycle = enzo::min(dtSubcycle, dtFixed-dtSoFar);
+    dtSubcycle = enzo::min(dtSubcycle, dtFixed - dtSoFar);
 
     // compute de/dt for each cell.
     if (this->ComputeHeat(dedt) == FAIL) {
@@ -133,57 +131,59 @@ Eint grid::ConductHeat(){
        cell in any given 1-D sweep.*/
     Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
-    for (Eint dim = 0; dim<GridRank; dim++) {
+    for (Eint dim = 0; dim < GridRank; dim++) {
       GridStart[dim] = 0;
       GridEnd[dim] = GridDimension[dim] - 1;
     }
 
-    for (k = GridStart[2]; k <= GridEnd[2]; k++) 
-      for (j = GridStart[1]; j <= GridEnd[1]; j++) 
-  	for (i = GridStart[0]; i <= GridEnd[0]; i++) {
+    for (k = GridStart[2]; k <= GridEnd[2]; k++)
+      for (j = GridStart[1]; j <= GridEnd[1]; j++)
+        for (i = GridStart[0]; i <= GridEnd[0]; i++) {
+          idx = ELT(i, j, k);
 
-	  idx = ELT(i,j,k);
+          eold = e[idx];
 
-	  eold=e[idx];
+          e[idx] += dedt[idx] * dtSubcycle;
 
-  	  e[idx] += dedt[idx]*dtSubcycle;
+          if (e[idx] < 0) {
+            ENZO_VFAIL(
+                "Grid_ConductHeat: e={:g} dedt={:g} (eold={:g}) i,j,k={},{},{}  dtFixed,dtSub: "
+                "{:e}, {:e}\n",
+                e[ELT(i, j, k)], dedt[idx], eold, i, j, k, dtFixed, dtSubcycle);
+          }
 
-	  if (e[idx]<0) {
-	    ENZO_VFAIL("Grid_ConductHeat: e={:g} dedt={:g} (eold={:g}) i,j,k={},{},{}  dtFixed,dtSub: {:e}, {:e}\n", e[ELT(i,j,k)], dedt[idx], eold, i, j, k, dtFixed, dtSubcycle);
-	  }
+          // energy needs to be updated here if hydro is PPM or MHD
+          if (HydroMethod != Zeus_Hydro) {
+            BaryonField[TENum][idx] = e[idx] + 0.5 * enzo::pow(BaryonField[Vel1Num][idx], 2.0);
+            if (GridRank > 1)
+              BaryonField[TENum][idx] += 0.5 * enzo::pow(BaryonField[Vel2Num][idx], 2.0);
+            if (GridRank > 2)
+              BaryonField[TENum][idx] += 0.5 * enzo::pow(BaryonField[Vel3Num][idx], 2.0);
 
-	  // energy needs to be updated here if hydro is PPM or MHD
-	  if(HydroMethod != Zeus_Hydro){
+            if (UseMHD)
+              BaryonField[TENum][idx] +=
+                  0.5 *
+                  (enzo::pow(BaryonField[iBx][idx], 2.0) + enzo::pow(BaryonField[iBy][idx], 2.0) +
+                   enzo::pow(BaryonField[iBz][idx], 2.0)) /
+                  BaryonField[DensNum][idx];
 
-	    BaryonField[TENum][idx] = e[idx] + 0.5*enzo::pow(BaryonField[Vel1Num][idx], 2.0);
-	    if(GridRank > 1)
-	      BaryonField[TENum][idx] += 0.5*enzo::pow(BaryonField[Vel2Num][idx], 2.0);
-	    if(GridRank > 2)
-	      BaryonField[TENum][idx] += 0.5*enzo::pow(BaryonField[Vel3Num][idx], 2.0);
+          }  // if(HydroMethod != Zeus_Hydro)
 
-	    if(UseMHD)
-	      BaryonField[TENum][idx] += 0.5*(enzo::pow(BaryonField[iBx][idx],2.0) + 
-					      enzo::pow(BaryonField[iBy][idx],2.0) + 
-					      enzo::pow(BaryonField[iBz][idx],2.0))/BaryonField[DensNum][idx];
-
-	  } // if(HydroMethod != Zeus_Hydro)
-
-	} // triple for loop
+        }  // triple for loop
 
     // increment timestep
     dtSoFar += dtSubcycle;
     Nsub++;
 
-  } // while(dtSoFar < dtFixed)
+  }  // while(dtSoFar < dtFixed)
 
-  if(debug1) enzo::print("Grid::ConductHeat:  Nsubcycles = {}\n", Nsub);
+  if (debug1)
+    enzo::print("Grid::ConductHeat:  Nsubcycles = {}\n", Nsub);
 
-  if((HydroMethod==PPM_DirectEuler && DualEnergyFormalism==0) || ( UseMHD ))
-    delete [] e;
+  if ((HydroMethod == PPM_DirectEuler && DualEnergyFormalism == 0) || (UseMHD))
+    delete[] e;
 
-  delete [] dedt;
+  delete[] dedt;
 
   return SUCCESS;
-  
 }
-

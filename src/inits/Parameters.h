@@ -11,7 +11,6 @@
 ************************************************************************/
 
 struct parmstruct {
-
   /* Size parameters */
 
   Eint Rank;
@@ -59,5 +58,4 @@ struct parmstruct {
   /* Power spectrum. */
 
   Eint WaveNumberCutoff;
-
 };

@@ -16,9 +16,9 @@
 /
 ************************************************************************/
 #ifdef DEFINE_STORAGE
-# define EXTERN
+#define EXTERN
 #else /* DEFINE_STORAGE */
-# define EXTERN extern
+#define EXTERN extern
 #endif
 
 #ifdef USE_MPI
@@ -90,12 +90,12 @@ EXTERN Eint CommunicationReceiveIndex;
 
 #ifdef USE_MPI
 
-EXTERN Eint          CommunicationReceiveCallType[MAX_RECEIVE_BUFFERS];
-EXTERN MPI_Request  CommunicationReceiveMPI_Request[MAX_RECEIVE_BUFFERS];
-EXTERN Real       *CommunicationReceiveBuffer[MAX_RECEIVE_BUFFERS];
-EXTERN grid        *CommunicationReceiveGridOne[MAX_RECEIVE_BUFFERS];
-EXTERN grid        *CommunicationReceiveGridTwo[MAX_RECEIVE_BUFFERS];
-EXTERN Eint          CommunicationReceiveDependsOn[MAX_RECEIVE_BUFFERS];
+EXTERN Eint CommunicationReceiveCallType[MAX_RECEIVE_BUFFERS];
+EXTERN MPI_Request CommunicationReceiveMPI_Request[MAX_RECEIVE_BUFFERS];
+EXTERN Real *CommunicationReceiveBuffer[MAX_RECEIVE_BUFFERS];
+EXTERN grid *CommunicationReceiveGridOne[MAX_RECEIVE_BUFFERS];
+EXTERN grid *CommunicationReceiveGridTwo[MAX_RECEIVE_BUFFERS];
+EXTERN Eint CommunicationReceiveDependsOn[MAX_RECEIVE_BUFFERS];
 EXTERN FLOAT CommunicationReceiveArgument[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
 EXTERN Eint CommunicationReceiveArgumentInt[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
 EXTERN MPI_Errhandler CommunicationErrorHandler;

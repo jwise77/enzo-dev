@@ -23,15 +23,13 @@
 #include "ActiveParticle.h"
 #include "SortCompareFunctions.h"
 
-
 Eint grid::ReturnNumberOfActiveParticlesOfThisType(Eint ActiveParticleIDToFind) {
-
   // Return if this does not concern us
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
-  
+
   Eint NumberOfActiveParticlesOfThisType = 0;
-  for (Eint j = 0; j<NumberOfActiveParticles; j++) {
+  for (Eint j = 0; j < NumberOfActiveParticles; j++) {
     Eint apid = this->ActiveParticles[j]->GetEnabledParticleID();
     if (apid == ActiveParticleIDToFind) {
       NumberOfActiveParticlesOfThisType++;

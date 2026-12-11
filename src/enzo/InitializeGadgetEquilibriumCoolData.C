@@ -34,34 +34,32 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 void GadgetInitCoolMemory(void);
 void GadgetMakeCoolingTable(void);
 void GadgetReadIonizeParams(const char *fname);
 void GadgetIonizeParamsTable(Real redshift);
 
-Eint InitializeGadgetEquilibriumCoolData(FLOAT Time)
-{
+Eint InitializeGadgetEquilibriumCoolData(FLOAT Time) {
+  if (debug)
+    enzo::print(stderr, "in InitializeGadgetEquilibriumCoolData\n");
 
-  if(debug) enzo::print(stderr, "in InitializeGadgetEquilibriumCoolData\n");
+  FLOAT a = 1.0, dadt, redshift = 0.;
 
-  FLOAT a = 1.0, dadt, redshift=0.;
-  
-  if (ComovingCoordinates) 
-    {
-      if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
-	ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
-      }
-      redshift = (1 + InitialRedshift)/a - 1;
+  if (ComovingCoordinates) {
+    if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
+      ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
     }
+    redshift = (1 + InitialRedshift) / a - 1;
+  }
 
   GadgetInitCoolMemory();
-  GadgetMakeCoolingTable();  
+  GadgetMakeCoolingTable();
   GadgetReadIonizeParams("TREECOOL");
   GadgetIonizeParamsTable(redshift);
-  
-  if(debug) enzo::print("InitializeGadgetEquilibriumCoolData:  Cooling tables initialized.  Done\n");
+
+  if (debug)
+    enzo::print("InitializeGadgetEquilibriumCoolData:  Cooling tables initialized.  Done\n");
 
   return SUCCESS;
 }

@@ -28,43 +28,31 @@
 
 /* function prototypes */
 
-
 #ifdef USE_PYTHON
 
-Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, 
-		       Eint &GridID, FLOAT WriteTime, Eint reset, Eint ParentID, Eint level)
-{
-
+Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID, FLOAT WriteTime,
+                         Eint reset, Eint ParentID, Eint level) {
   Eint OriginalID, NextGridThisLevelID, NextGridNextLevelID;
   Eint flagged, noParent = 0;
   static PyArrayObject *container[11];
-  
+
   /* Borrowed reference */
-  if(reset == 1) {
-        Eint i = 0;
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridDimensions");
-        container[i++] =  (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridStartIndices");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridEndIndices");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridLeftEdge");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridRightEdge");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridLevels");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridTimes");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridOldTimes");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridProcs");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridNumberOfParticles");
-        container[i++] = (PyArrayObject *)
-            PyDict_GetItemString(hierarchy_information, "GridParentIDs");
-      }
+  if (reset == 1) {
+    Eint i = 0;
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridDimensions");
+    container[i++] =
+        (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridStartIndices");
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridEndIndices");
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridLeftEdge");
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridRightEdge");
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridLevels");
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridTimes");
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridOldTimes");
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridProcs");
+    container[i++] =
+        (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridNumberOfParticles");
+    container[i++] = (PyArrayObject *)PyDict_GetItemString(hierarchy_information, "GridParentIDs");
+  }
 
   /* Write out header info for this grid */
 
@@ -77,12 +65,13 @@ Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid,
   /* Write out pointer information for the next grid this level */
 
   NextGridThisLevelID = GridID + 1;
-  if (Grid->NextGridThisLevel == NULL) NextGridThisLevelID = 0;
+  if (Grid->NextGridThisLevel == NULL)
+    NextGridThisLevelID = 0;
 
   if (NextGridThisLevelID != 0) {
     GridID++;
-    if (ExposeDataHierarchy(MetaData, Grid->NextGridThisLevel, GridID,
-			   WriteTime, 0, ParentID, level) == FAIL) {
+    if (ExposeDataHierarchy(MetaData, Grid->NextGridThisLevel, GridID, WriteTime, 0, ParentID,
+                            level) == FAIL) {
       enzo::print(stderr, "Error in ExposeDataHierarchy(1).\n");
       return FAIL;
     }
@@ -91,12 +80,13 @@ Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid,
   /* Write out pointer information for the next grid next level */
 
   NextGridNextLevelID = GridID + 1;
-  if (Grid->NextGridNextLevel == NULL) NextGridNextLevelID = 0;
+  if (Grid->NextGridNextLevel == NULL)
+    NextGridNextLevelID = 0;
 
   if (NextGridNextLevelID != 0) {
     GridID++;
-    if (ExposeDataHierarchy(MetaData, Grid->NextGridNextLevel, GridID,
-			   WriteTime, 0, OriginalID, level+1) == FAIL) {
+    if (ExposeDataHierarchy(MetaData, Grid->NextGridNextLevel, GridID, WriteTime, 0, OriginalID,
+                            level + 1) == FAIL) {
       enzo::print(stderr, "Error in ExposeDataHierarchy(1).\n");
       return FAIL;
     }

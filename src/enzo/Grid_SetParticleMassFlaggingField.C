@@ -14,7 +14,7 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -28,28 +28,26 @@
 #include "communication.h"
 
 #ifdef USE_MPI
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
-			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
+                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 Eint Return_MPI_Tag(Eint grid_num, Eint proc);
 
 /* The following is defined in Grid_DepositParticlePositions.C. */
- 
-extern Real DepositParticleMaximumParticleMass;
- 
-Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level, 
-				       Eint ParticleMassMethod, Eint MustRefineMethod,
-				       Eint *SendProcs, Eint NumberOfSends)
-{
 
+extern Real DepositParticleMaximumParticleMass;
+
+Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level,
+                                        Eint ParticleMassMethod, Eint MustRefineMethod,
+                                        Eint *SendProcs, Eint NumberOfSends) {
   //printf("grid::SetParticleMassFlaggingField called \n");
   bool and_flag;
 
   /* Return if we're not needed here */
 
-//  if (MyProcessorNumber == ProcessorNumber &&
-//      CommunicationDirection == COMMUNICATION_SEND)
-//    return SUCCESS;
+  //  if (MyProcessorNumber == ProcessorNumber &&
+  //      CommunicationDirection == COMMUNICATION_SEND)
+  //    return SUCCESS;
 
   //printf("    grid::SetParticleMassFlaggingField   \n");
 
@@ -58,10 +56,10 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
        CommunicationDirection == COMMUNICATION_POST_RECEIVE))
     return SUCCESS;
 
-//  printf("--> SetPMFlag[P%" ISYM"/%" ISYM"]: level %" ISYM", grid %" ISYM", "
-//	 "comm_dir = %" ISYM", npart = %" ISYM"\n", 
-//	 MyProcessorNumber, ProcessorNumber, level, GridNum, 
-//	 CommunicationDirection, NumberOfParticles);
+  //  printf("--> SetPMFlag[P%" ISYM"/%" ISYM"]: level %" ISYM", grid %" ISYM", "
+  //	 "comm_dir = %" ISYM", npart = %" ISYM"\n",
+  //	 MyProcessorNumber, ProcessorNumber, level, GridNum,
+  //	 CommunicationDirection, NumberOfParticles);
 
 #ifdef USE_MPI
   Eint i, dim, size = 1, proc;
@@ -75,7 +73,6 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
 #endif /* USE_MPI */
 
   if (CommunicationDirection == COMMUNICATION_SEND) {
-
     Eint NumberOfFlaggedCells;
     bool KeepFlaggingField;
 
@@ -92,8 +89,8 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
     // If not local, only calculate if the processor is within the
     // given range and has particles.
     if (MyProcessorNumber != ProcessorNumber &&
-	(MyProcessorNumber < StartProc || MyProcessorNumber >= EndProc ||
-	 (NumberOfParticles == 0 && NumberOfActiveParticles == 0)))
+        (MyProcessorNumber < StartProc || MyProcessorNumber >= EndProc ||
+         (NumberOfParticles == 0 && NumberOfActiveParticles == 0)))
       return SUCCESS;
 
     /***********************************************************************/
@@ -106,51 +103,45 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
        occupied by the high-resolution region is not refined.  Thus,
        must-refine flagging must be done first.
     */
-  
+
     /* Allocate and clear mass flagging field. */
- 
+
     this->ClearParticleMassFlaggingField();
 
     /* ==== METHOD 8: BY POSITION OF MUST-REFINE PARTICLES  ==== */
- 
-    if (MustRefineMethod >= 0 &&
-	level <= MustRefineParticlesRefineToLevel) {
 
+    if (MustRefineMethod >= 0 && level <= MustRefineParticlesRefineToLevel) {
       KeepFlaggingField = (level == MustRefineParticlesRefineToLevel);
-      NumberOfFlaggedCells = 
-	this->DepositMustRefineParticles(ParticleMassMethod, level,
-					 KeepFlaggingField);
+      NumberOfFlaggedCells =
+          this->DepositMustRefineParticles(ParticleMassMethod, level, KeepFlaggingField);
 
       if (NumberOfFlaggedCells < 0) {
-	ENZO_FAIL("Error in grid->DepositMustRefineParticles.\n");
+        ENZO_FAIL("Error in grid->DepositMustRefineParticles.\n");
       }
 
-    } // ENDIF MustRefineMethod
-    
+    }  // ENDIF MustRefineMethod
+
     /* ==== METHOD 4: BY PARTICLE MASS ==== */
 
     if (ParticleMassMethod >= 0 &&
-	(level >= MustRefineParticlesRefineToLevel ||
-	 MustRefineParticlesCreateParticles == 0)) {
+        (level >= MustRefineParticlesRefineToLevel || MustRefineParticlesCreateParticles == 0)) {
+      and_flag =
+          (level == MustRefineParticlesRefineToLevel && MustRefineParticlesCreateParticles > 0);
 
-      and_flag = (level == MustRefineParticlesRefineToLevel &&
-		  MustRefineParticlesCreateParticles > 0);
-      
       /* Set the maximum particle mass to be deposited (cleared below). */
-      
+
       DepositParticleMaximumParticleMass =
-	0.99999*MinimumMassForRefinement[ParticleMassMethod]*enzo::pow(RefineBy,
- 	 level*MinimumMassForRefinementLevelExponent[ParticleMassMethod]);
- 
+          0.99999 * MinimumMassForRefinement[ParticleMassMethod] *
+          enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[ParticleMassMethod]);
+
       /* Deposit particles in this grid to MassFlaggingField. */
- 
-      this->DepositParticlePositionsLocal(this->ReturnTime(),
-					  PARTICLE_MASS_FLAGGING_FIELD,
-					  and_flag);
-      
+
+      this->DepositParticlePositionsLocal(this->ReturnTime(), PARTICLE_MASS_FLAGGING_FIELD,
+                                          and_flag);
+
       DepositParticleMaximumParticleMass = 0;
 
-    } // ENDIF ParticleMassMethod
+    }  // ENDIF ParticleMassMethod
 
     /* End of Cell flagging criterion routine                              */
     /***********************************************************************/
@@ -160,81 +151,75 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
 #ifdef USE_MPI
     if (MyProcessorNumber != ProcessorNumber) {
       //MPI_Tag = Return_MPI_Tag(GridNum, MyProcessorNumber);
-//      printf("----> SetPMFlag[P%" ISYM"/%" ISYM"]: sending %" ISYM" floats.\n",
-//	     MyProcessorNumber, ProcessorNumber, size);
-      CommunicationBufferedSend(ParticleMassFlaggingField, size, DataType,
-				ProcessorNumber, MPI_SENDPMFLAG_TAG, 
-				MPI_COMM_WORLD, size*sizeof(Real));
-      delete [] ParticleMassFlaggingField;
+      //      printf("----> SetPMFlag[P%" ISYM"/%" ISYM"]: sending %" ISYM" floats.\n",
+      //	     MyProcessorNumber, ProcessorNumber, size);
+      CommunicationBufferedSend(ParticleMassFlaggingField, size, DataType, ProcessorNumber,
+                                MPI_SENDPMFLAG_TAG, MPI_COMM_WORLD, size * sizeof(Real));
+      delete[] ParticleMassFlaggingField;
       ParticleMassFlaggingField = NULL;
     }
 #endif /* USE_MPI */
 
     return SUCCESS;
 
-  } // ENDIF: COMMUNICATION_SEND
+  }  // ENDIF: COMMUNICATION_SEND
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE) {
-
     /* Receive the data and sum it */
 
     buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
     for (i = 0; i < size; i++)
       ParticleMassFlaggingField[i] += buffer[i];
-    delete [] buffer;
+    delete[] buffer;
 
-  } // ENDIF receive
+  }  // ENDIF receive
 
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-
     /* Post receive requests */
 
     Count = size;
     for (proc = 0; proc < NumberOfSends; proc++) {
       Source = SendProcs[proc];
-//      printf("----> SetPMFlag[P%" ISYM"/%" ISYM"]: "
-//	     "posting receive for %" ISYM" floats, coming from P%" ISYM".\n",
-//	     MyProcessorNumber, ProcessorNumber, size, Source);
+      //      printf("----> SetPMFlag[P%" ISYM"/%" ISYM"]: "
+      //	     "posting receive for %" ISYM" floats, coming from P%" ISYM".\n",
+      //	     MyProcessorNumber, ProcessorNumber, size, Source);
 
       if (Source >= StartProc && Source < EndProc) {
-	buffer = new Real[size];
-	MPI_Irecv(buffer, Count, DataType, Source, MPI_SENDPMFLAG_TAG, MPI_COMM_WORLD, 
-		  CommunicationReceiveMPI_Request+CommunicationReceiveIndex);
+        buffer = new Real[size];
+        MPI_Irecv(buffer, Count, DataType, Source, MPI_SENDPMFLAG_TAG, MPI_COMM_WORLD,
+                  CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
 
-	CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-	CommunicationReceiveGridTwo[CommunicationReceiveIndex] = NULL;
-	CommunicationReceiveCallType[CommunicationReceiveIndex] = 13;
-	CommunicationReceiveBuffer[CommunicationReceiveIndex] = buffer;
-//	CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = StartProc;
-//	CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] = EndProc;
-	CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-	  CommunicationReceiveCurrentDependsOn;
-	CommunicationReceiveIndex++;
-      } // ENDIF inside processor range
+        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
+        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = NULL;
+        CommunicationReceiveCallType[CommunicationReceiveIndex] = 13;
+        CommunicationReceiveBuffer[CommunicationReceiveIndex] = buffer;
+        //	CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = StartProc;
+        //	CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] = EndProc;
+        CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
+            CommunicationReceiveCurrentDependsOn;
+        CommunicationReceiveIndex++;
+      }  // ENDIF inside processor range
 
-    } // ENDFOR processors
+    }  // ENDFOR processors
 
-  } // ENDIF post receive
+  }  // ENDIF post receive
 
 #endif /* USE_MPI */
-   
+
   return SUCCESS;
- 
 }
 
 /************************************************************************/
 
-Eint Return_MPI_Tag(Eint grid_num, Eint proc)
-{
+Eint Return_MPI_Tag(Eint grid_num, Eint proc) {
   // Return a somewhat-unique MPI tag for communication.  The factors
   // are prime.
-  return 6373*MPI_SENDPMFLAG_TAG + 4041*grid_num + 1973*proc;
+  return 6373 * MPI_SENDPMFLAG_TAG + 4041 * grid_num + 1973 * proc;
 }
 
 #ifdef UNUSED
-void InitializeParticleMassFlaggingFieldCommunication(void)
-{
+void InitializeParticleMassFlaggingFieldCommunication(void) {
 #ifdef USE_MPI
   Eint i;
   irq = 0;
@@ -242,7 +227,7 @@ void InitializeParticleMassFlaggingFieldCommunication(void)
     FlagRequestHandle[i] = NULL;
     if (FlagBuffer[i] != NULL)
 
-      delete [] FlagBuffer[i];
+      delete[] FlagBuffer[i];
     FlagBuffer[i] = NULL;
   }
 #endif USE_MPI

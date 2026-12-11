@@ -21,13 +21,10 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::MirrorStarParticles(void)
-{
-
+Eint grid::MirrorStarParticles(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -35,24 +32,20 @@ Eint grid::MirrorStarParticles(void)
   Real MassConversion;
   Star *cstar;
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
-  MassConversion = (Real) (double(LengthUnits*CellWidth[0][0]) *
-			    double(LengthUnits*CellWidth[0][0]) *
-			    double(LengthUnits*CellWidth[0][0]) *
-			    double(DensityUnits) / SolarMass);
+  MassConversion =
+      (Real)(double(LengthUnits * CellWidth[0][0]) * double(LengthUnits * CellWidth[0][0]) *
+             double(LengthUnits * CellWidth[0][0]) * double(DensityUnits) / SolarMass);
 
   for (cstar = Stars; cstar; cstar = cstar->NextStar) {
-
     // Find where this star particle is stored in main arrays
     place = -1;
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleNumber[i] == cstar->Identifier) {
-	place = i;
-	break;
+        place = i;
+        break;
       }
 
     if (place < 0)
@@ -63,12 +56,12 @@ Eint grid::MirrorStarParticles(void)
       ParticlePosition[dim][place] = cstar->pos[dim];
       ParticleVelocity[dim][place] = cstar->vel[dim];
     }
-    ParticleMass[place] = (Real) (cstar->Mass / MassConversion);
+    ParticleMass[place] = (Real)(cstar->Mass / MassConversion);
     ParticleType[place] = cstar->type;
     ParticleAttribute[0][place] = cstar->BirthTime;
     ParticleAttribute[1][place] = cstar->LifeTime;
 
-  } // ENDFOR stars
-  
+  }  // ENDFOR stars
+
   return SUCCESS;
 }

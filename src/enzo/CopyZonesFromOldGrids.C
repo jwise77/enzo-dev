@@ -13,11 +13,11 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif
- 
+
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
- 
+
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
@@ -39,19 +39,15 @@
 
 Eint CommunicationBufferPurge(void);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 
-Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, 
-			  TopGridData *MetaData,
-			  ChainingMeshStructure ChainingMesh)
-{
-
+Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
+                           ChainingMeshStructure ChainingMesh) {
   Eint i, dim, size, NumberOfGrids, gridcount, totalcount, Rank, ncells;
   Eint EndGrid, Dims[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
-  FLOAT ZeroVector[] = {0,0,0};
+  FLOAT ZeroVector[] = {0, 0, 0};
   LevelHierarchyEntry *Temp, *FirstGrid;
   SiblingGridList SiblingList;
 
@@ -66,16 +62,15 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids,
   totalcount = 0;
   FirstGrid = OldGrids;
   while (totalcount < NumberOfGrids && FirstGrid != NULL) {
-
     /* Find how many grids have CELLS_PER_LOOP */
 
     for (Temp = FirstGrid, ncells = 0, gridcount = 0;
-	 Temp && ncells < CELLS_PER_LOOP && gridcount < GRIDS_PER_LOOP;
-	 Temp = Temp->NextGridThisLevel, gridcount++) {
+         Temp && ncells < CELLS_PER_LOOP && gridcount < GRIDS_PER_LOOP;
+         Temp = Temp->NextGridThisLevel, gridcount++) {
       Temp->GridData->ReturnGridInfo(&Rank, Dims, Left, Right);
       size = 1;
       for (dim = 0; dim < Rank; dim++)
-	size *= Dims[dim];
+        size *= Dims[dim];
       ncells += size;
     }
 
@@ -86,46 +81,41 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids,
     CommunicationReceiveIndex = 0;
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-    
-    for (Temp = FirstGrid, gridcount = 0; 
-	 Temp && gridcount < EndGrid; 
-	 Temp = Temp->NextGridThisLevel, gridcount++) {
 
+    for (Temp = FirstGrid, gridcount = 0; Temp && gridcount < EndGrid;
+         Temp = Temp->NextGridThisLevel, gridcount++) {
       // Find sibling grids
-      Temp->GridData->FastSiblingLocatorFindSiblings
-	(&ChainingMesh, &SiblingList, MetaData->LeftFaceBoundaryCondition, 
-	 MetaData->RightFaceBoundaryCondition);
+      Temp->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
+                                                     MetaData->LeftFaceBoundaryCondition,
+                                                     MetaData->RightFaceBoundaryCondition);
 
       // For each of the sibling grids, copy data.
       for (i = 0; i < SiblingList.NumberOfSiblings; i++)
-	SiblingList.GridList[i]->CopyZonesFromGrid(Temp->GridData, ZeroVector);
+        SiblingList.GridList[i]->CopyZonesFromGrid(Temp->GridData, ZeroVector);
 
       // Don't delete the old grids yet, we need to copy their data in
       // the next step.
-    
-      delete [] SiblingList.GridList;
 
+      delete[] SiblingList.GridList;
     }
 
     /* Send data */
 
     CommunicationDirection = COMMUNICATION_SEND;
 
-    for (Temp = FirstGrid, gridcount = 0; 
-	 Temp && gridcount < EndGrid; 
-	 Temp = Temp->NextGridThisLevel, gridcount++) {
-
+    for (Temp = FirstGrid, gridcount = 0; Temp && gridcount < EndGrid;
+         Temp = Temp->NextGridThisLevel, gridcount++) {
       /* Find sibling grids.  Note that we do this twice to save memory.
 	 This step isn't that expensive, so we can afford to compute
 	 this twice.  However this may change in larger simulations. */
 
-      Temp->GridData->FastSiblingLocatorFindSiblings
-	(&ChainingMesh, &SiblingList, MetaData->LeftFaceBoundaryCondition, 
-	 MetaData->RightFaceBoundaryCondition);
+      Temp->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
+                                                     MetaData->LeftFaceBoundaryCondition,
+                                                     MetaData->RightFaceBoundaryCondition);
 
       // For each of the sibling grids, copy data.
       for (i = 0; i < SiblingList.NumberOfSiblings; i++)
-	SiblingList.GridList[i]->CopyZonesFromGrid(Temp->GridData, ZeroVector);
+        SiblingList.GridList[i]->CopyZonesFromGrid(Temp->GridData, ZeroVector);
 
       /* Delete all fields (only on the host processor -- we need
 	 BaryonField on the receiving processor) after sending them.  We
@@ -133,10 +123,9 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids,
 	 everything's done. */
 
       if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
-	Temp->GridData->DeleteAllFields();
+        Temp->GridData->DeleteAllFields();
 
-      delete [] SiblingList.GridList;
-
+      delete[] SiblingList.GridList;
     }
 
     /* Receive data */
@@ -144,13 +133,11 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids,
     if (CommunicationReceiveHandler() == FAIL)
       ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
 
-
     /* Delete old grids and increase total grid count and then advance
        FirstGrid pointer */
 
-    for (Temp = FirstGrid, gridcount = 0; 
-	 Temp && gridcount < EndGrid; 
-	 Temp = Temp->NextGridThisLevel, gridcount++) {
+    for (Temp = FirstGrid, gridcount = 0; Temp && gridcount < EndGrid;
+         Temp = Temp->NextGridThisLevel, gridcount++) {
       delete Temp->GridData;
       Temp->GridData = NULL;
       totalcount++;
@@ -160,8 +147,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids,
 #ifdef USE_MPI
     CommunicationBufferPurge();
 #endif /* USE_MPI */
-  } // ENDWHILE grid batches
+  }  // ENDWHILE grid batches
 
   return SUCCESS;
-
 }

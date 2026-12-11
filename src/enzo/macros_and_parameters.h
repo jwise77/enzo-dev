@@ -14,7 +14,7 @@
 #ifdef USE_PYTHON
 #ifndef ENZO_PYTHON_IMPORTED
 #define PY_ARRAY_UNIQUE_SYMBOL enzo_ARRAY_API
-#define NO_IMPORT_ARRAY 
+#define NO_IMPORT_ARRAY
 #include <Python.h>
 #include "numpy/arrayobject.h"
 #endif
@@ -29,84 +29,82 @@
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
 
-using enzo::Real;
 using enzo::Coord;
-using Eint  = enzo::Int;
+using enzo::Real;
+using Eint = enzo::Int;
 using Euint = enzo::UInt;
-using PINT  = enzo::ParticleID;
+using PINT = enzo::ParticleID;
 using FLOAT = enzo::Coord;
-
 
 /* Modifiable Parameters */
 
-#define MAX_NUMBER_OF_TASKS             16384
+#define MAX_NUMBER_OF_TASKS 16384
 
-#define MAX_NUMBER_OF_NODES              1024
+#define MAX_NUMBER_OF_NODES 1024
 
-#define MAX_TASKS_PER_NODE                   __max_cpu_per_node
+#define MAX_TASKS_PER_NODE __max_cpu_per_node
 
-#define MAX_NUMBER_OF_BARYON_FIELDS          __max_baryons  /* must be at least 6 */
+#define MAX_NUMBER_OF_BARYON_FIELDS __max_baryons /* must be at least 6 */
 
-#define MAX_NUMBER_OF_SUBGRIDS               __max_subgrids
+#define MAX_NUMBER_OF_SUBGRIDS __max_subgrids
 
-#define MAX_DEPTH_OF_HIERARCHY             50
+#define MAX_DEPTH_OF_HIERARCHY 50
 
-#define MAX_LINE_LENGTH                   512
+#define MAX_LINE_LENGTH 512
 
-#define MAX_NAME_LENGTH                   512
+#define MAX_NAME_LENGTH 512
 
-#define MAX_GRID_TAG_SIZE         16
-#define MAX_TASK_TAG_SIZE         16
-#define MAX_GROUP_TAG_SIZE        16
-#define MAX_CYCLE_TAG_SIZE        16
-#define GRID_TAG_FORMAT        "4.4"
-#define TASK_TAG_FORMAT        "4.4"
-#define GROUP_TAG_FORMAT       "8.8"
-#define CYCLE_TAG_FORMAT       "4.4"
-#define MAX_COUNTERS              40
+#define MAX_GRID_TAG_SIZE 16
+#define MAX_TASK_TAG_SIZE 16
+#define MAX_GROUP_TAG_SIZE 16
+#define MAX_CYCLE_TAG_SIZE 16
+#define GRID_TAG_FORMAT "4.4"
+#define TASK_TAG_FORMAT "4.4"
+#define GROUP_TAG_FORMAT "8.8"
+#define CYCLE_TAG_FORMAT "4.4"
+#define MAX_COUNTERS 40
 
-#define MEMORY_POOL_SIZE  __memory_pool_size
+#define MEMORY_POOL_SIZE __memory_pool_size
 
+#define MAX_NUMBER_OF_OUTPUT_REDSHIFTS 500
 
-#define MAX_NUMBER_OF_OUTPUT_REDSHIFTS    500
+#define GRAVITY_BUFFER_SIZE 3
 
-#define GRAVITY_BUFFER_SIZE                 3
+#define MAX_FLAGGING_METHODS 9
 
-#define MAX_FLAGGING_METHODS                9
+#define MAX_STATIC_REGIONS 1000
 
-#define MAX_STATIC_REGIONS               1000
+#define MAX_REFINE_REGIONS 8000
 
-#define MAX_REFINE_REGIONS               8000
-
-#ifdef WINDS 
-#define MAX_NUMBER_OF_PARTICLE_ATTRIBUTES  7
+#ifdef WINDS
+#define MAX_NUMBER_OF_PARTICLE_ATTRIBUTES 7
 #else
-#define MAX_NUMBER_OF_PARTICLE_ATTRIBUTES  4
+#define MAX_NUMBER_OF_PARTICLE_ATTRIBUTES 4
 #endif
 
-#define MAX_TIME_ACTIONS                   10
+#define MAX_TIME_ACTIONS 10
 
-#define MAX_CUBE_DUMPS                     50
+#define MAX_CUBE_DUMPS 50
 
-#define MAX_MOVIE_FIELDS                    6
+#define MAX_MOVIE_FIELDS 6
 
-#define MAX_POTENTIAL_ITERATIONS            80
+#define MAX_POTENTIAL_ITERATIONS 80
 
-#define MAX_ENERGY_BINS                    10
+#define MAX_ENERGY_BINS 10
 
-#define MAX_ACTIVE_PARTICLE_TYPES          30
+#define MAX_ACTIVE_PARTICLE_TYPES 30
 
-#define MAX_CROSS_SECTIONS                  4
+#define MAX_CROSS_SECTIONS 4
 
-#define ROOT_PROCESSOR                      0
+#define ROOT_PROCESSOR 0
 
-#define VERSION                             2.6  /* current version number */
+#define VERSION 2.6 /* current version number */
 
-#define NUMBER_ENZO_PARTICLE_TYPES           3  /* Dark Matter, Stars, Active Particles */
+#define NUMBER_ENZO_PARTICLE_TYPES 3 /* Dark Matter, Stars, Active Particles */
 
 /* Unmodifiable Parameters */
 
-#define MAX_DIMENSION                       3  /* must be 3! */
+#define MAX_DIMENSION 3 /* must be 3! */
 
 #include "message.h"
 
@@ -126,10 +124,11 @@ using FLOAT = enzo::Coord;
 /* Fortran name generator (cpp blues) */
 
 #if defined(SUN_OLD)
-#define FORTRAN_NAME(NAME) NAME/**/_
+#define FORTRAN_NAME(NAME) NAME /**/ _
 #endif
 
-#if defined(IRIS4) || defined(CONVEX) || defined(COMPAQ) || defined(SUN) || defined(LINUX) || defined(IA64) || defined(CRAYX1) || defined(XT3)
+#if defined(IRIS4) || defined(CONVEX) || defined(COMPAQ) || defined(SUN) || defined(LINUX) || \
+    defined(IA64) || defined(CRAYX1) || defined(XT3)
 #define FORTRAN_NAME(NAME) NAME##_
 #endif
 
@@ -146,18 +145,18 @@ using FLOAT = enzo::Coord;
 /* Standard definitions (well, fairly standard) */
 
 #ifndef NULL
-#define NULL      0
+#define NULL 0
 #endif
 
 #ifdef FAIL
 #undef FAIL
 #endif
-#define FAIL      0
-#define SUCCESS   1
+#define FAIL 0
+#define SUCCESS 1
 
 #ifndef FALSE
-#define FALSE     0
-#define TRUE      1
+#define FALSE 0
+#define TRUE 1
 #endif
 
 /* Not-so standard definitions */
@@ -165,8 +164,8 @@ using FLOAT = enzo::Coord;
 #define HDF_FAIL -1
 #endif
 
-#define FLOAT_UNDEFINED  -99999.0
-#define INT_UNDEFINED    -99999
+#define FLOAT_UNDEFINED -99999.0
+#define INT_UNDEFINED -99999
 
 /* Macro definitions (things C should have) */
 
@@ -174,76 +173,81 @@ using FLOAT = enzo::Coord;
 #define PI 3.1415927
 #endif
 
-#define ceil_log2(size) ((size) > 1 ? ((size_t)pow(2, (int)log2(size-1)+1)) : 1 )
+#define ceil_log2(size) ((size) > 1 ? ((size_t)pow(2, (int)log2(size - 1) + 1)) : 1)
 
 /* Macros for grid indices (with and without ghost zones, and
    vertex-centered data) */
 
-#define GRIDINDEX(A,B,C) ((((C)+GridStartIndex[2])*GridDimension[1]+((B)+GridStartIndex[1]))*GridDimension[0]+GridStartIndex[0]+(A))
-#define GRIDINDEX_NOGHOST(A,B,C) (((C)*GridDimension[1]+(B))*GridDimension[0]+A)
-#define VCGRIDINDEX(A,B,C) (((C)*(GridEndIndex[1]-GridStartIndex[1]+2) + (B)) * (GridEndIndex[0]-GridStartIndex[0]+2) + A)
+#define GRIDINDEX(A, B, C)                                                                         \
+  ((((C) + GridStartIndex[2]) * GridDimension[1] + ((B) + GridStartIndex[1])) * GridDimension[0] + \
+   GridStartIndex[0] + (A))
+#define GRIDINDEX_NOGHOST(A, B, C) (((C) * GridDimension[1] + (B)) * GridDimension[0] + A)
+#define VCGRIDINDEX(A, B, C)                                 \
+  (((C) * (GridEndIndex[1] - GridStartIndex[1] + 2) + (B)) * \
+       (GridEndIndex[0] - GridStartIndex[0] + 2) +           \
+   A)
 
 /* Definitions for FastFourierTransform and related routines */
 
-#define FFT_FORWARD  +1
-#define FFT_INVERSE  -1
-#define REAL_TO_COMPLEX    0
+#define FFT_FORWARD +1
+#define FFT_INVERSE -1
+#define REAL_TO_COMPLEX 0
 #define COMPLEX_TO_COMPLEX 1
 
 /* Definitions for grid::RestoreEnergyConsistency */
 
-#define ENTIRE_REGION  0
-#define ONLY_BOUNDARY  1
+#define ENTIRE_REGION 0
+#define ONLY_BOUNDARY 1
 
 /* Definitions for grid::ZeroSolutionUnderSubgrid */
 
-#define ZERO_ALL_FIELDS          0
+#define ZERO_ALL_FIELDS 0
 #define ZERO_UNDER_SUBGRID_FIELD 1
 
 /* Definitions for grid::CommunicationSend/ReceiveRegion and 
    grid::DepositPositions */
 //If MAX_EXTRA_OUTPUTS neesd to be changed, change statements in ReadParameterFile and WriteParameterFile.
-#define MAX_EXTRA_OUTPUTS                10 
+#define MAX_EXTRA_OUTPUTS 10
 
-#define BARYONS_ELECTRIC                 -13
-#define BARYONS_MAGNETIC                 -12
-#define JUST_BARYONS                     -11
-#define MAGNETIC_FIELD                   -10
-#define ELECTRIC_FIELD                   -9
+#define BARYONS_ELECTRIC -13
+#define BARYONS_MAGNETIC -12
+#define JUST_BARYONS -11
+#define MAGNETIC_FIELD -10
+#define ELECTRIC_FIELD -9
 #define nBfields 3
 
-#define INTERPOLATED_FIELDS              -8
-#define PARTICLE_MASS_FLAGGING_FIELD     -7
-#define MASS_FLAGGING_FIELD              -6
-#define ACCELERATION_FIELDS              -5
-#define POTENTIAL_FIELD                  -4
-#define GRAVITATING_MASS_FIELD           -3
+#define INTERPOLATED_FIELDS -8
+#define PARTICLE_MASS_FLAGGING_FIELD -7
+#define MASS_FLAGGING_FIELD -6
+#define ACCELERATION_FIELDS -5
+#define POTENTIAL_FIELD -4
+#define GRAVITATING_MASS_FIELD -3
 #define GRAVITATING_MASS_FIELD_PARTICLES -2
-#define ALL_FIELDS   -1
+#define ALL_FIELDS -1
 
-#define NEW_AND_OLD   0
-#define NEW_ONLY      1
-#define OLD_ONLY      2
+#define NEW_AND_OLD 0
+#define NEW_ONLY 1
+#define OLD_ONLY 2
 
 /* Definitions for grid::ComputeAccelerationField */
 
-#define PARTICLES  0
-#define GRIDS      1
+#define PARTICLES 0
+#define GRIDS 1
 #define ZEUS_GRIDS 2
 
 #define DIFFERENCE_TYPE_STAGGERED 0
-#define DIFFERENCE_TYPE_NORMAL    1
+#define DIFFERENCE_TYPE_NORMAL 1
 
 /* Definitions for CommunicationTranspose */
 
-#define NORMAL_ORDER      0
+#define NORMAL_ORDER 0
 #define TRANSPOSE_FORWARD 1
 #define TRANSPOSE_REVERSE 2
 
 /* Definitions for CommunicationTransferParticles */
 
-#define COPY_IN   0
-#define COPY_OUT  1
+#define COPY_IN 0
+#define COPY_OUT 1
 
 /* Definitions for CommunicationCollectParticles */
 
@@ -256,8 +260,8 @@ using FLOAT = enzo::Coord;
 
 #define COMMUNICATION_SEND_RECEIVE 0
 #define COMMUNICATION_POST_RECEIVE 1
-#define COMMUNICATION_SEND         2
-#define COMMUNICATION_RECEIVE      3
+#define COMMUNICATION_SEND 2
+#define COMMUNICATION_RECEIVE 3
 
 /* MPI Tags */
 
@@ -298,46 +302,46 @@ using FLOAT = enzo::Coord;
 
 #define NUM_PARTICLE_TYPES 11
 
-#define PARTICLE_TYPE_RESET         -1
-#define PARTICLE_TYPE_GAS            0
-#define PARTICLE_TYPE_DARK_MATTER    1
-#define PARTICLE_TYPE_STAR           2
-#define PARTICLE_TYPE_TRACER         3
-#define PARTICLE_TYPE_MUST_REFINE    4
-#define PARTICLE_TYPE_SINGLE_STAR    5
-#define PARTICLE_TYPE_BLACK_HOLE     6
-#define PARTICLE_TYPE_CLUSTER        7
-#define PARTICLE_TYPE_MBH            8
-#define PARTICLE_TYPE_COLOR_STAR     9
+#define PARTICLE_TYPE_RESET -1
+#define PARTICLE_TYPE_GAS 0
+#define PARTICLE_TYPE_DARK_MATTER 1
+#define PARTICLE_TYPE_STAR 2
+#define PARTICLE_TYPE_TRACER 3
+#define PARTICLE_TYPE_MUST_REFINE 4
+#define PARTICLE_TYPE_SINGLE_STAR 5
+#define PARTICLE_TYPE_BLACK_HOLE 6
+#define PARTICLE_TYPE_CLUSTER 7
+#define PARTICLE_TYPE_MBH 8
+#define PARTICLE_TYPE_COLOR_STAR 9
 #define PARTICLE_TYPE_SIMPLE_SOURCE 10
-#define PARTICLE_TYPE_RAD           11
+#define PARTICLE_TYPE_RAD 11
 
-#define CHILDRENPERPARENT           12
+#define CHILDRENPERPARENT 12
 
 /* Splitting particles more than 4 times can induce numerical
    artifacts */
 
-#define MAX_SPLIT_ITERATIONS        4
+#define MAX_SPLIT_ITERATIONS 4
 
 /* Ways to deposit particles from a subgrid. */
 
-#define CIC_DEPOSIT        0
-#define CIC_DEPOSIT_SMALL  1
-#define NGP_DEPOSIT        2
+#define CIC_DEPOSIT 0
+#define CIC_DEPOSIT_SMALL 1
+#define NGP_DEPOSIT 2
 
 /* Star particle handling */
 
-#define NORMAL_STAR	0
-#define UNIGRID_STAR    1
-#define KRAVTSOV_STAR   2
-#define POP3_STAR	3
-#define SINK_PARTICLE	4
-#define STAR_CLUSTER    5
-#define INSTANT_STAR    7
+#define NORMAL_STAR 0
+#define UNIGRID_STAR 1
+#define KRAVTSOV_STAR 2
+#define POP3_STAR 3
+#define SINK_PARTICLE 4
+#define STAR_CLUSTER 5
+#define INSTANT_STAR 7
 #define SPRINGEL_HERNQUIST_STAR 8
-#define MBH_PARTICLE    9
-#define COLORED_POP3_STAR  10
-#define H2REG_STAR     11
+#define MBH_PARTICLE 9
+#define COLORED_POP3_STAR 10
+#define H2REG_STAR 11
 #define SINGLE_SUPERNOVA 12
 #define DISTR_FEEDBACK 13
 #define MOM_STAR 14
@@ -363,7 +367,7 @@ using FLOAT = enzo::Coord;
 
 #define LOCAL_ACCRETION 0  // accrete a fraction of the mass in the cell
 #define BONDI_ACCRETION 1
-#define RADIAL_ACCRETION 2 // accrete based on a radial profile of dM/dt
+#define RADIAL_ACCRETION 2  // accrete based on a radial profile of dM/dt
 
 /* Correcting Bondi accretion rate */
 
@@ -378,7 +382,7 @@ using FLOAT = enzo::Coord;
 
 /* Definitions for grid::ComputeHeat, grid::ComputeConductionTimeStep, and grid::ConductHeat */
 
-#define ELT(a,b,c) ( (a) + GridDimension[0]*((b) + GridDimension[1]*(c)) )
+#define ELT(a, b, c) ((a) + GridDimension[0] * ((b) + GridDimension[1] * (c)))
 
 /* Streaming format parameters */
 
@@ -393,7 +397,7 @@ using FLOAT = enzo::Coord;
 #define MAX_LEAF 2
 
 /* Maximum number of stochastic foring modes. */
-#define MAX_FORCING_MODES                 255
+#define MAX_FORCING_MODES 255
 
 /* Number of entries in the Pop III IMF lookup table */
 
@@ -411,14 +415,13 @@ using FLOAT = enzo::Coord;
 
 #ifdef TIME_MESSAGING
 #define PROCS_PER_NODE 8
-#define TIME_MSG(A) \
-  time (&rawtime); \
-  timeinfo = localtime(&rawtime); \
-  if (MyProcessorNumber % (NumberOfProcessors/PROCS_PER_NODE) == 0) \
+#define TIME_MSG(A)                                                   \
+  time(&rawtime);                                                     \
+  timeinfo = localtime(&rawtime);                                     \
+  if (MyProcessorNumber % (NumberOfProcessors / PROCS_PER_NODE) == 0) \
     enzo::print("{} :: P{} :: {}", A, MyProcessorNumber, asctime(timeinfo));
 #else
 #define TIME_MSG(A) ;
 #endif
-
 
 #endif

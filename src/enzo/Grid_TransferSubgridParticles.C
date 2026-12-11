@@ -11,7 +11,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <string.h>
 
@@ -24,15 +24,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "Hierarchy.h"
- 
-Eint grid::TransferSubgridParticles(grid* Subgrids[], Eint NumberOfSubgrids, 
-				   Eint* &NumberToMove, Eint StartIndex, 
-				   Eint EndIndex, particle_data* &List, 
-				   bool KeepLocal, bool ParticlesAreLocal,
-				   Eint CopyDirection, Eint IncludeGhostZones,
-				   Eint CountOnly)
-{
- 
+
+Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
+                                    Eint StartIndex, Eint EndIndex, particle_data *&List,
+                                    bool KeepLocal, bool ParticlesAreLocal, Eint CopyDirection,
+                                    Eint IncludeGhostZones, Eint CountOnly) {
   /* Declarations. */
 
   Eint i, j, index, dim, n1, proc;
@@ -42,7 +38,6 @@ Eint grid::TransferSubgridParticles(grid* Subgrids[], Eint NumberOfSubgrids,
   /* Copy particle out of grid. */
 
   if (CopyDirection == COPY_OUT) {
-
     /* If particles aren't distributed over several processors, exit
        if this isn't the host processor. */
 
@@ -56,8 +51,8 @@ Eint grid::TransferSubgridParticles(grid* Subgrids[], Eint NumberOfSubgrids,
       // move the particles.  The active particle routine analog needs
       // this field.
       if (CountOnly == FALSE) {
-	delete [] BaryonField[NumberOfBaryonFields];
-	BaryonField[NumberOfBaryonFields] = NULL;
+        delete[] BaryonField[NumberOfBaryonFields];
+        BaryonField[NumberOfBaryonFields] = NULL;
       }
       return SUCCESS;
     }
@@ -70,58 +65,57 @@ Eint grid::TransferSubgridParticles(grid* Subgrids[], Eint NumberOfSubgrids,
 
     /* Set boundaries (with and without ghost zones) */
 
-    Eint StartIndex[] = {1,1,1}, EndIndex[] = {1,1,1};
+    Eint StartIndex[] = {1, 1, 1}, EndIndex[] = {1, 1, 1};
     if (IncludeGhostZones)
       for (dim = 0; dim < GridRank; dim++) {
-	StartIndex[dim] = 0;
-	EndIndex[dim] = GridDimension[dim]-1;
+        StartIndex[dim] = 0;
+        EndIndex[dim] = GridDimension[dim] - 1;
       }
     else
       for (dim = 0; dim < GridRank; dim++) {
-	StartIndex[dim] = GridStartIndex[dim];
-	EndIndex[dim] = GridEndIndex[dim];
+        StartIndex[dim] = GridStartIndex[dim];
+        EndIndex[dim] = GridEndIndex[dim];
       }
- 
+
     /* Count particles to move */
 
     Eint *subgrid = NULL;
     subgrid = new Eint[NumberOfParticles];
 
     for (i = 0; i < NumberOfParticles; i++) {
-
       /* Compute index of particle position. */
- 
-      i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0])/CellWidth[0][0]);
+
+      i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidth[0][0]);
       if (GridRank > 0)
-       j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0])/CellWidth[1][0]);
+        j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 1)
-       k0 = Eint((ParticlePosition[2][i] - CellLeftEdge[2][0])/CellWidth[2][0]);
- 
+        k0 = Eint((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidth[2][0]);
+
       i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
       j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
       k0 = enzo::max(enzo::min(EndIndex[2], k0), StartIndex[2]);
- 
-      index = (k0*GridDimension[1] + j0)*GridDimension[0] + i0;
- 
+
+      index = (k0 * GridDimension[1] + j0) * GridDimension[0] + i0;
+
       /* Find and store subgrid number of this particle, and add to
 	 count. */
- 
-      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index])-1;
+
+      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index]) - 1;
       if (subgrid[i] >= 0) {
-	if (KeepLocal)
-	  proc = MyProcessorNumber;
-	else
-	  proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
-	NumberToMove[proc]++;
+        if (KeepLocal)
+          proc = MyProcessorNumber;
+        else
+          proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
+        NumberToMove[proc]++;
       }
-      if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids-1) {
-	ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
+      if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids - 1) {
+        ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
       }
-      
-    } // ENDFOR particles
+
+    }  // ENDFOR particles
 
     if (CountOnly == TRUE) {
-      delete [] subgrid;
+      delete[] subgrid;
       return SUCCESS;
     }
 
@@ -130,69 +124,67 @@ Eint grid::TransferSubgridParticles(grid* Subgrids[], Eint NumberOfSubgrids,
       TotalToMove += NumberToMove[proc];
 
     if (TotalToMove > PreviousTotalToMove) {
-
       // Increase the size of the list to include the particles from
       // this grid
 
-//      particle_data *NewList = new particle_data[TotalToMove];
-//      memcpy(NewList, List, PreviousTotalToMove * sizeof(particle_data));
-//      delete [] List;
-//      List = NewList;
-//      particle_data *TempList = List;
-//      List = new particle_data[TotalToMove];
-//      for (i = 0; i < PreviousTotalToMove; i++)
-//	List[i] = TempList[i];
-//      delete [] TempList;
+      //      particle_data *NewList = new particle_data[TotalToMove];
+      //      memcpy(NewList, List, PreviousTotalToMove * sizeof(particle_data));
+      //      delete [] List;
+      //      List = NewList;
+      //      particle_data *TempList = List;
+      //      List = new particle_data[TotalToMove];
+      //      for (i = 0; i < PreviousTotalToMove; i++)
+      //	List[i] = TempList[i];
+      //      delete [] TempList;
 
       /* Compute the increase in mass for particles moving to the subgrid. */
- 
+
       Real RefinementFactors[MAX_DIMENSION], MassIncrease = 1.0;
       this->ComputeRefinementFactorsFloat(Subgrids[0], RefinementFactors);
       for (dim = 0; dim < GridRank; dim++)
-	MassIncrease *= RefinementFactors[dim];
+        MassIncrease *= RefinementFactors[dim];
 
       /* Move particles (mark those moved by setting mass = FLOAT_UNDEFINED). */
 
       n1 = PreviousTotalToMove;
 
       for (i = 0; i < NumberOfParticles; i++) {
-	if (subgrid[i] >= 0) {
-	  if (KeepLocal)
-	    proc = MyProcessorNumber;
-	  else
-	    proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
-	  for (dim = 0; dim < GridRank; dim++) {
-	    List[n1].pos[dim] = ParticlePosition[dim][i];
-	    List[n1].vel[dim] = ParticleVelocity[dim][i];
-	  }
-	  List[n1].mass = ParticleMass[i] * MassIncrease;
-	  List[n1].id = ParticleNumber[i];
-	  List[n1].type = ParticleType[i];
-	  for (j = 0; j < NumberOfParticleAttributes; j++)
-	    List[n1].attribute[j] = ParticleAttribute[j][i];
-	  List[n1].grid = subgrid[i];
-	  List[n1].proc = proc;
-	  ParticleMass[i] = FLOAT_UNDEFINED;
-	  n1++;
-	} // ENDIF move to subgrid
-      } // ENDFOR particles
+        if (subgrid[i] >= 0) {
+          if (KeepLocal)
+            proc = MyProcessorNumber;
+          else
+            proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
+          for (dim = 0; dim < GridRank; dim++) {
+            List[n1].pos[dim] = ParticlePosition[dim][i];
+            List[n1].vel[dim] = ParticleVelocity[dim][i];
+          }
+          List[n1].mass = ParticleMass[i] * MassIncrease;
+          List[n1].id = ParticleNumber[i];
+          List[n1].type = ParticleType[i];
+          for (j = 0; j < NumberOfParticleAttributes; j++)
+            List[n1].attribute[j] = ParticleAttribute[j][i];
+          List[n1].grid = subgrid[i];
+          List[n1].proc = proc;
+          ParticleMass[i] = FLOAT_UNDEFINED;
+          n1++;
+        }  // ENDIF move to subgrid
+      }  // ENDFOR particles
 
       if (TotalToMove != PreviousTotalToMove)
-	this->CleanUpMovedParticles();
+        this->CleanUpMovedParticles();
 
-    } // ENDIF particles to move
+    }  // ENDIF particles to move
 
-    delete [] subgrid;
-    delete [] BaryonField[NumberOfBaryonFields];
+    delete[] subgrid;
+    delete[] BaryonField[NumberOfBaryonFields];
     BaryonField[NumberOfBaryonFields] = NULL;
 
-  } // end: if (COPY_OUT)
- 
+  }  // end: if (COPY_OUT)
+
   /* ----------------------------------------------------------------- */
   /* Copy particle back into grid. */
- 
-  else {
 
+  else {
     /* If particles aren't distributed over several processors, exit
        if this isn't the host processor. */
 
@@ -200,7 +192,7 @@ Eint grid::TransferSubgridParticles(grid* Subgrids[], Eint NumberOfSubgrids,
       return SUCCESS;
 
     /* Count up total number. */
- 
+
     Eint TotalNumberOfParticles;
     Eint NumberOfNewParticles = EndIndex - StartIndex;
 
@@ -210,89 +202,85 @@ Eint grid::TransferSubgridParticles(grid* Subgrids[], Eint NumberOfSubgrids,
 
     FLOAT *Position[MAX_DIMENSION] = {NULL};
     Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
-          *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
+         *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
     PINT *Number = NULL;
-    Eint  *Type = NULL;
- 
+    Eint *Type = NULL;
+
     if (TotalNumberOfParticles > 0) {
+      Mass = new Real[TotalNumberOfParticles];
+      Number = new PINT[TotalNumberOfParticles];
+      Type = new Eint[TotalNumberOfParticles];
+      for (dim = 0; dim < GridRank; dim++) {
+        Position[dim] = new FLOAT[TotalNumberOfParticles];
+        Velocity[dim] = new Real[TotalNumberOfParticles];
+      }
+      for (i = 0; i < NumberOfParticleAttributes; i++)
+        Attribute[i] = new Real[TotalNumberOfParticles];
 
-    Mass = new Real[TotalNumberOfParticles];
-    Number = new PINT[TotalNumberOfParticles];
-    Type = new Eint[TotalNumberOfParticles];
-    for (dim = 0; dim < GridRank; dim++) {
-      Position[dim] = new FLOAT[TotalNumberOfParticles];
-      Velocity[dim] = new Real[TotalNumberOfParticles];
-    }
-    for (i = 0; i < NumberOfParticleAttributes; i++)
-      Attribute[i] = new Real[TotalNumberOfParticles];
+      if (Velocity[GridRank - 1] == NULL && TotalNumberOfParticles != 0) {
+        enzo::print(stderr, "malloc error (out of memory?)\n");
+        ENZO_FAIL("Error in Grid_TransferSubgridParticles.C");
+      }
 
-    if (Velocity[GridRank-1] == NULL && TotalNumberOfParticles != 0) {
-      enzo::print(stderr, "malloc error (out of memory?)\n");
-      ENZO_FAIL("Error in Grid_TransferSubgridParticles.C");
-    }
+      /* Copy this grid's particles to the new space. */
 
-    /* Copy this grid's particles to the new space. */
-
-    for (i = 0; i < NumberOfParticles; i++) {
-      Mass[i] = ParticleMass[i];
-      Number[i] = ParticleNumber[i];
-      Type[i] = ParticleType[i];
-    }
-
-    for (dim = 0; dim < GridRank; dim++)
       for (i = 0; i < NumberOfParticles; i++) {
-	Position[dim][i] = ParticlePosition[dim][i];
-	Velocity[dim][i] = ParticleVelocity[dim][i];
+        Mass[i] = ParticleMass[i];
+        Number[i] = ParticleNumber[i];
+        Type[i] = ParticleType[i];
       }
-	
-    for (j = 0; j < NumberOfParticleAttributes; j++)
-      for (i = 0; i < NumberOfParticles; i++)
-	  Attribute[j][i] = ParticleAttribute[j][i];
- 
-    /* Copy new particles */
 
-    Eint n = NumberOfParticles;
+      for (dim = 0; dim < GridRank; dim++)
+        for (i = 0; i < NumberOfParticles; i++) {
+          Position[dim][i] = ParticlePosition[dim][i];
+          Velocity[dim][i] = ParticleVelocity[dim][i];
+        }
 
-    for (i = StartIndex; i < EndIndex; i++) {
-      Mass[n] = List[i].mass;
-      Number[n] = List[i].id;
-      Type[n] = List[i].type;
-      n++;
-    }
+      for (j = 0; j < NumberOfParticleAttributes; j++)
+        for (i = 0; i < NumberOfParticles; i++)
+          Attribute[j][i] = ParticleAttribute[j][i];
 
-    for (dim = 0; dim < GridRank; dim++) {
-      n = NumberOfParticles;
+      /* Copy new particles */
+
+      Eint n = NumberOfParticles;
+
       for (i = StartIndex; i < EndIndex; i++) {
-	Position[dim][n] = List[i].pos[dim];
-	Velocity[dim][n] = List[i].vel[dim];
-	n++;
+        Mass[n] = List[i].mass;
+        Number[n] = List[i].id;
+        Type[n] = List[i].type;
+        n++;
       }
-    }
-      
-    for (j = 0; j < NumberOfParticleAttributes; j++) {
-      n = NumberOfParticles;
-      for (i = StartIndex; i < EndIndex; i++) {
-	Attribute[j][n] = List[i].attribute[j];
-	n++;
+
+      for (dim = 0; dim < GridRank; dim++) {
+        n = NumberOfParticles;
+        for (i = StartIndex; i < EndIndex; i++) {
+          Position[dim][n] = List[i].pos[dim];
+          Velocity[dim][n] = List[i].vel[dim];
+          n++;
+        }
       }
-    }
-      
-    } // ENDIF TotalNumberOfParticles > 0
+
+      for (j = 0; j < NumberOfParticleAttributes; j++) {
+        n = NumberOfParticles;
+        for (i = StartIndex; i < EndIndex; i++) {
+          Attribute[j][n] = List[i].attribute[j];
+          n++;
+        }
+      }
+
+    }  // ENDIF TotalNumberOfParticles > 0
 
     /* Set new number of particles in this grid. */
- 
+
     NumberOfParticles = TotalNumberOfParticles;
- 
+
     /* Copy new ones into place. */
- 
+
     this->DeleteParticles();
     if (TotalNumberOfParticles > 0)
-      this->SetParticlePointers(Mass, Number, Type, Position, Velocity,
-				Attribute);
- 
-  } // end: if (COPY_IN)
+      this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
 
+  }  // end: if (COPY_IN)
 
- 
   return SUCCESS;
 }

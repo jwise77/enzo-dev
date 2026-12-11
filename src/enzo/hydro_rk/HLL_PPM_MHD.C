@@ -30,44 +30,41 @@ Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveS
 Eint plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize);
 Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize);
 
-Eint HLL_PPM_MHD(Real **prim, Real **priml, Real **primr,
-		Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
-		char direc, Eint jj, Eint kk)
-{
-
+Eint HLL_PPM_MHD(Real **prim, Real **priml, Real **primr, Real **species, Real **colors,
+                 Real **FluxLine, Eint ActiveSize, char direc, Eint jj, Eint kk) {
   // compute priml and primr
   if (ppm(prim, priml, primr, ActiveSize, NEQ_MHD) == FAIL) {
     return FAIL;
   }
 
-  for (Eint field = 0; field < NEQ_MHD; field++) 
-    for (Eint i=0; i<ActiveSize+1; i++) {
-      priml[field][i] = priml[field][i+1];
-      primr[field][i] = primr[field][i+1];
+  for (Eint field = 0; field < NEQ_MHD; field++)
+    for (Eint i = 0; i < ActiveSize + 1; i++) {
+      priml[field][i] = priml[field][i + 1];
+      primr[field][i] = primr[field][i + 1];
     }
 
   // compute FluxLine
-  if (hll_mhd(FluxLine, priml, primr, prim, ActiveSize)==FAIL) {
+  if (hll_mhd(FluxLine, priml, primr, prim, ActiveSize) == FAIL) {
     return FAIL;
   }
 
   if (NSpecies > 0) {
     plm_species(prim, 9, species, FluxLine[iD], ActiveSize);
-    for (Eint field = NEQ_MHD; field < NEQ_MHD+NSpecies; field++) {
-      for (Eint i = 0; i < ActiveSize+1; i++) {
-	FluxLine[field][i] = FluxLine[iD][i]*species[field-NEQ_MHD][i];
+    for (Eint field = NEQ_MHD; field < NEQ_MHD + NSpecies; field++) {
+      for (Eint i = 0; i < ActiveSize + 1; i++) {
+        FluxLine[field][i] = FluxLine[iD][i] * species[field - NEQ_MHD][i];
       }
     }
   }
 
   if (NColor > 0) {
     plm_color(prim, 9, colors, FluxLine[iD], ActiveSize);
-    for (Eint field = NEQ_MHD+NSpecies; field < NEQ_MHD+NSpecies+NColor; field++) {
-      for (Eint i = 0; i < ActiveSize+1; i++) {
-	FluxLine[field][i] = FluxLine[iD][i]*colors[field-NEQ_MHD-NSpecies][i];
+    for (Eint field = NEQ_MHD + NSpecies; field < NEQ_MHD + NSpecies + NColor; field++) {
+      for (Eint i = 0; i < ActiveSize + 1; i++) {
+        FluxLine[field][i] = FluxLine[iD][i] * colors[field - NEQ_MHD - NSpecies][i];
       }
     }
   }
-  
+
   return SUCCESS;
 }

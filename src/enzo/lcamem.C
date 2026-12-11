@@ -24,26 +24,25 @@
 #undef ARRAYS_ONLY
 
 #ifdef ARRAYS_ONLY
-  const bool lcamem_define_arrays_only = true;
+const bool lcamem_define_arrays_only = true;
 #else
-  const bool lcamem_define_arrays_only = false;
+const bool lcamem_define_arrays_only = false;
 #endif
 
 namespace lcamem {
-  void *new_(size_t bytes) throw (std::bad_alloc);
-  void delete_(void *p) throw ();
-  long long bytes_ = 0;
-  long long bytesHigh_ = 0;
-  long long newCalls_ = 0;
-  long long newBytes_ = 0;
-  long long deleteCalls_ = 0;
-  long long deleteBytes_ = 0;
-}
+void *new_(size_t bytes) throw(std::bad_alloc);
+void delete_(void *p) throw();
+long long bytes_ = 0;
+long long bytesHigh_ = 0;
+long long newCalls_ = 0;
+long long newBytes_ = 0;
+long long deleteCalls_ = 0;
+long long deleteBytes_ = 0;
+}  // namespace lcamem
 
 //----------------------------------------------------------------------
 
-void lcamem::clear_ ()
-{
+void lcamem::clear_() {
   lcamem::bytes_ = 0;
   lcamem::bytesHigh_ = 0;
   lcamem::newCalls_ = 0;
@@ -55,35 +54,37 @@ void lcamem::clear_ ()
 
 //----------------------------------------------------------------------
 
-void *lcamem::new_(size_t bytes) throw (std::bad_alloc)
-{
-  if (bytes==0) return NULL;
+void *lcamem::new_(size_t bytes) throw(std::bad_alloc) {
+  if (bytes == 0)
+    return NULL;
 
   long long *pi;
 
-  pi = (long long *)(malloc(bytes+sizeof(long long)));
-  if (pi==0) throw std::bad_alloc();
+  pi = (long long *)(malloc(bytes + sizeof(long long)));
+  if (pi == 0)
+    throw std::bad_alloc();
 
   pi[0] = bytes;
 
-  ++ lcamem::newCalls_ ;
+  ++lcamem::newCalls_;
   lcamem::newBytes_ += bytes;
   lcamem::bytes_ += bytes;
-  if (lcamem::bytes_ > lcamem::bytesHigh_) lcamem::bytesHigh_ = lcamem::bytes_;
+  if (lcamem::bytes_ > lcamem::bytesHigh_)
+    lcamem::bytesHigh_ = lcamem::bytes_;
 
-  return (void *)(pi+1);
+  return (void *)(pi + 1);
 }
 
 //----------------------------------------------------------------------
 
-void lcamem::delete_ (void *p) throw ()
+void lcamem::delete_(void *p) throw()
 
 {
   // Assumes p != 0
 
-  long long *pi = (long long *)(p) - 1;
+  long long *pi = (long long *)(p)-1;
 
-  ++ lcamem::deleteCalls_ ;
+  ++lcamem::deleteCalls_;
   lcamem::deleteBytes_ += pi[0];
   lcamem::bytes_ -= pi[0];
 
@@ -92,40 +93,42 @@ void lcamem::delete_ (void *p) throw ()
 
 //----------------------------------------------------------------------
 
-void *operator new (size_t bytes) throw (std::bad_alloc)
-{
-
+void *operator new(size_t bytes) throw(std::bad_alloc) {
 #ifdef TRACE
-  enzo::print("Entering lcamem new ({}) ({},{})\n", (Eint) bytes, lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem new ({}) ({},{})\n", (Eint)bytes, lcamem::bytes_,
+              lcamem::bytesHigh_);
 #endif
 
-  long long * p = (long long *) lcamem::new_(bytes);
+  long long *p = (long long *)lcamem::new_(bytes);
 
 #ifdef TRACE
-  enzo::print("Exiting lcamem new ({:p}) ({},{})\n", static_cast<const void*>(p), lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Exiting lcamem new ({:p}) ({},{})\n", static_cast<const void *>(p), lcamem::bytes_,
+              lcamem::bytesHigh_);
 #endif
 
   // Return pointer to new storage
 
-  return (void *) p;
+  return (void *)p;
 }
 
 //----------------------------------------------------------------------
 #ifndef ARRAYS_ONLY
 //----------------------------------------------------------------------
 
-void operator delete (void *p) throw ()
-{
-  if (p==0) return;
+void operator delete(void *p) throw() {
+  if (p == 0)
+    return;
 
 #ifdef TRACE
-  enzo::print("Entering lcamem delete ({},{:p}) ({},{})\n", *((long long *)(p)-1), static_cast<const void*>(p), lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem delete ({},{:p}) ({},{})\n", *((long long *)(p)-1),
+              static_cast<const void *>(p), lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   lcamem::delete_(p);
 
 #ifdef TRACE
-  enzo::print("Exiting lcamem delete ({}) ({},{})\n", *((long long *)(p)-1), lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Exiting lcamem delete ({}) ({},{})\n", *((long long *)(p)-1), lcamem::bytes_,
+              lcamem::bytesHigh_);
 #endif
 }
 
@@ -133,40 +136,39 @@ void operator delete (void *p) throw ()
 #endif
 //----------------------------------------------------------------------
 
-void *operator new [] (size_t bytes) throw (std::bad_alloc)
-{
+void *operator new[](size_t bytes) throw(std::bad_alloc) {
 #ifdef TRACE
-  enzo::print("Entering lcamem new [] ({}) ({},{})\n", (Eint)bytes, lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem new [] ({}) ({},{})\n", (Eint)bytes, lcamem::bytes_,
+              lcamem::bytesHigh_);
 #endif
 
-  long long * p = (long long *) lcamem::new_(bytes);
+  long long *p = (long long *)lcamem::new_(bytes);
 
 #ifdef TRACE
-  enzo::print("Exiting lcamem new [] ({:p}) ({},{})\n", static_cast<const void*>(p), lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Exiting lcamem new [] ({:p}) ({},{})\n", static_cast<const void *>(p),
+              lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   // Return pointer to new storage
 
   return (void *)(p);
-
 }
 
 //----------------------------------------------------------------------
 
-void operator delete [] (void *p) throw ()
-{
-  if (p==0) return;
+void operator delete[](void *p) throw() {
+  if (p == 0)
+    return;
 
 #ifdef TRACE
-  enzo::print("Entering lcamem delete [] ({},{:p}) ({},{})\n", *((long long *)(p)-1), static_cast<const void*>(p), lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Entering lcamem delete [] ({},{:p}) ({},{})\n", *((long long *)(p)-1),
+              static_cast<const void *>(p), lcamem::bytes_, lcamem::bytesHigh_);
 #endif
 
   lcamem::delete_(p);
 
 #ifdef TRACE
-  enzo::print("Exiting lcamem delete [] ({}) ({},{})\n", *((long long *)(p)-1), lcamem::bytes_, lcamem::bytesHigh_);
+  enzo::print("Exiting lcamem delete [] ({}) ({},{})\n", *((long long *)(p)-1), lcamem::bytes_,
+              lcamem::bytesHigh_);
 #endif
 }
-
-
-

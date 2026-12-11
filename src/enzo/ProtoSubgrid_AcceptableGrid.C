@@ -10,7 +10,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -21,8 +21,8 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "fortran.def" 
- 
+#include "fortran.def"
+
 /* function prototypes */
 
 /*
@@ -32,12 +32,10 @@
    MINIMUM_SIDE_LENGTH 4
    MAXIMUM_SIZE 2000
 */
- 
-Eint ProtoSubgrid::AcceptableSubgrid()
-{
- 
+
+Eint ProtoSubgrid::AcceptableSubgrid() {
   /* If NumberFlagged hasn't been computed yet, then compute it. */
- 
+
   if (NumberFlagged == INT_UNDEFINED) {
     this->ComputeSignature(0);
     NumberFlagged = 0;
@@ -46,34 +44,34 @@ Eint ProtoSubgrid::AcceptableSubgrid()
   }
 
   /* Compute size and efficiency. */
- 
+
   Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++){
+  for (Eint dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
-    if( GridDimension[dim] >= 0.5*MAX_ANY_SINGLE_DIRECTION)
-        return FALSE;
+    if (GridDimension[dim] >= 0.5 * MAX_ANY_SINGLE_DIRECTION)
+      return FALSE;
   }
- 
-  Real efficiency = Real(NumberFlagged)/Real(size);
+
+  Real efficiency = Real(NumberFlagged) / Real(size);
 
   /* For size restrictions, use the number of child cells */
- 
+
   //size *= 8;
 
   /* Subgrid is acceptable if it is efficient enough or small enough,
      but if we are using multiple processors, then make sure it is
      not too big (for good load balancing). */
- 
+
   if (size <= enzo::pow(Real(MinimumSubgridEdge), GridRank))
     return TRUE;
- 
+
   if (size > MaximumSubgridSize && NumberOfProcessors > 1)
     return FALSE;
- 
+
   if (efficiency > MinimumEfficiency)
     return TRUE;
 
   /* Not acceptable yet -- keep refining. */
- 
+
   return FALSE;
 }

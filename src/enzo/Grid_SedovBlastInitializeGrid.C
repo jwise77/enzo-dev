@@ -23,10 +23,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::SedovBlastInitializeGrid(Real dr,
-				   Real SedovBlastInnerTotalEnergy)
-{
-
+Eint grid::SedovBlastInitializeGrid(Real dr, Real SedovBlastInnerTotalEnergy) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -39,17 +36,15 @@ Eint grid::SedovBlastInitializeGrid(Real dr,
   /* set fields in the initial explosion region: x^2+y^2 < dr^2. */
 
   Eint index, jndex, i;
-  Real zonex, zoney, dr2 = dr*dr;
+  Real zonex, zoney, dr2 = dr * dr;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];
-    jndex = (i-index)/GridDimension[0];
-    zonex = *(CellLeftEdge[0] + index) + 0.5*(*(CellWidth[0] + index));
-    zoney = *(CellLeftEdge[1] + jndex) + 0.5*(*(CellWidth[1] + jndex));
-    zonex -= 0.5*CellWidth[0][0]*(GridEndIndex[0] - GridStartIndex[0] + 1) +
-      GridLeftEdge[0];
-    zoney -= 0.5*CellWidth[1][0]*(GridEndIndex[1] - GridStartIndex[1] + 1) +
-      GridLeftEdge[1];
-    if (zonex*zonex + zoney*zoney < dr2)
+    jndex = (i - index) / GridDimension[0];
+    zonex = *(CellLeftEdge[0] + index) + 0.5 * (*(CellWidth[0] + index));
+    zoney = *(CellLeftEdge[1] + jndex) + 0.5 * (*(CellWidth[1] + jndex));
+    zonex -= 0.5 * CellWidth[0][0] * (GridEndIndex[0] - GridStartIndex[0] + 1) + GridLeftEdge[0];
+    zoney -= 0.5 * CellWidth[1][0] * (GridEndIndex[1] - GridStartIndex[1] + 1) + GridLeftEdge[1];
+    if (zonex * zonex + zoney * zoney < dr2)
       BaryonField[1][i] = SedovBlastInnerTotalEnergy;
   }
 

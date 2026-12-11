@@ -9,9 +9,9 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 // Allocate and clear the particle mass flagging field.
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -21,28 +21,25 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-void grid::ClearParticleMassFlaggingField()
-{
- 
+
+void grid::ClearParticleMassFlaggingField() {
   /* error check */
- 
+
   if (ParticleMassFlaggingField != NULL) {
     enzo::print(stderr, "ClearParticleMassFlaggingField: Warning, field not deleted.\n");
-    delete [] ParticleMassFlaggingField;
+    delete[] ParticleMassFlaggingField;
   }
- 
+
   /* compute size and allocate */
- 
+
   Eint i, dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   ParticleMassFlaggingField = new Real[size];
- 
+
   /* Clear it */
- 
+
   for (i = 0; i < size; i++)
     ParticleMassFlaggingField[i] = 0.0;
- 
 }

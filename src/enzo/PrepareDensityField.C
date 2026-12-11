@@ -24,7 +24,7 @@
 #ifdef USE_MPI
 #include <mpi.h>
 #endif /* USE_MPI */
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "EnzoTiming.h"
@@ -46,82 +46,72 @@
 #include "ActiveParticle.h"
 
 /* function prototypes */
- 
+
 Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
 
 Eint CommunicationBufferPurge(void);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 
-Eint ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData,
-               Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-               Eint level);
- 
+Eint ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                               LevelHierarchyEntry *LevelArray[], Eint level);
+
 Eint PrepareGravitatingMassField1(HierarchyEntry *Grid);
 #ifdef FAST_SIB
-Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, Eint grid1,
-				 SiblingGridList SiblingList[],
-				 TopGridData *MetaData, Eint level,
-				 FLOAT When);
+Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, Eint grid1, SiblingGridList SiblingList[],
+                                   TopGridData *MetaData, Eint level, FLOAT When);
 #else
 Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
-				 LevelHierarchyEntry *LevelArray[], Eint level,
-				 FLOAT When);
+                                   LevelHierarchyEntry *LevelArray[], Eint level, FLOAT When);
 #endif
 
 Eint PrepareGravitatingMassField2b(HierarchyEntry *Grid, Eint level);
- 
+
 #ifdef FAST_SIB
-Eint ComputePotentialFieldLevelZero(TopGridData *MetaData,
-				   SiblingGridList SiblingList[],
-				   HierarchyEntry *Grids[], Eint NumberOfGrids);
+Eint ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList SiblingList[],
+                                    HierarchyEntry *Grids[], Eint NumberOfGrids);
 #else
-Eint ComputePotentialFieldLevelZero(TopGridData *MetaData,
-				   HierarchyEntry *Grids[], Eint NumberOfGrids);
+Eint ComputePotentialFieldLevelZero(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                    Eint NumberOfGrids);
 #endif
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
- 
- 
- 
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+
 extern Eint CopyPotentialFieldAverage;
- 
+
 #define GRIDS_PER_LOOP 100000
 
- 
-
 #ifdef FAST_SIB
-Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
-			Eint level, TopGridData *MetaData, FLOAT When,SiblingGridList **SiblingGridListStorage)
+Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                         FLOAT When, SiblingGridList **SiblingGridListStorage)
 #else   // !FAST_SIB
-Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
-			Eint level, TopGridData *MetaData, FLOAT When)
+Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                         FLOAT When)
 #endif  // end FAST_SIB
 {
 
   /* Return if this does not concern us */
-  if (!SelfGravity) return SUCCESS;
- 
+  if (!SelfGravity)
+    return SUCCESS;
+
   LCAPERF_START("PrepareDensityField");
 
   Eint grid1, grid2, StartGrid, EndGrid;
- 
+
   /* Set the time for evaluation of the fields, etc. */
- 
+
   FLOAT EvaluateTime = LevelArray[level]->GridData->ReturnTime() +
-    When*LevelArray[level]->GridData->ReturnTimeStep();
- 
+                       When * LevelArray[level]->GridData->ReturnTimeStep();
+
   /* If level is above MaximumGravityRefinementLevel, then just
      update the gravity at the MaximumGravityRefinementLevel. */
- 
+
   Eint reallevel = level;
   level = enzo::min(level, MaximumGravityRefinementLevel);
- 
+
   /* Create an array (Grids) of all the grids. */
- 
+
   HierarchyEntry **Grids;
   Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
   SiblingGridList *SiblingList = SiblingGridListStorage[level];
@@ -131,10 +121,10 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
      (Do a batch of grids at a time; this is a loop over the batches)
   */
 
-  if (traceMPI) 
+  if (traceMPI)
     enzo::print(tracePtr, "PrepareDensityField: Enter DepositParticleMassField (Send)\n");
 
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
 
@@ -151,13 +141,13 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       DepositParticleMassField(Grids[grid1], EvaluateTime);
 
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
     CommunicationBarrier();
 #endif
 
-    if (traceMPI) 
+    if (traceMPI)
       enzo::print(tracePtr, "PrepareDensityField: Enter DepositParticleMassField (Receive)\n");
- 
+
     /* Next, send data and process grids on the same processor. */
 
     CommunicationDirection = COMMUNICATION_SEND;
@@ -165,28 +155,27 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
       DepositParticleMassField(Grids[grid1], EvaluateTime);
 
     /* Finally, receive the data and process it. */
-    
+
     CommunicationReceiveHandler();
 
-  } // ENDFOR grid batches
+  }  // ENDFOR grid batches
   LCAPERF_STOP("DepositParticleMassField");
-    
 
 #ifdef FORCE_BUFFER_PURGE
   CommunicationBufferPurge();
 #endif
 
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
 
   /******************************************************************/
   /* Grids: compute the GravitatingMassField (baryons & particles). */
   /*   This is now split into two section. */
- 
-  if (traceMPI) 
+
+  if (traceMPI)
     enzo::print(tracePtr, "PrepareDensityField: P({}): PGMF1 (send)\n", MyProcessorNumber);
- 
+
   TIME_MSG("PrepareGravitatingMassField1");
   LCAPERF_START("PrepareGravitatingMassField1");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
@@ -198,7 +187,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
     CommunicationReceiveIndex = 0;
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
- 
+
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       PrepareGravitatingMassField1(Grids[grid1]);
 
@@ -209,20 +198,19 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
       PrepareGravitatingMassField1(Grids[grid1]);
 
     /* Finally, receive the data and process it. */
-    
+
     CommunicationReceiveHandler();
 
-  } // ENDFOR grid batches
+  }  // ENDFOR grid batches
   LCAPERF_STOP("PrepareGravitatingMassField1");
 
-
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
 
-  if (traceMPI) 
+  if (traceMPI)
     enzo::print(tracePtr, "PrepareDensityField: P({}): PGMF2 (receive)\n", MyProcessorNumber);
- 
+
   TIME_MSG("PrepareGravitatingMassField2");
   LCAPERF_START("PrepareGravitatingMassField2a");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
@@ -238,15 +226,13 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
 #else
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 #endif
-      
+
 #ifdef FAST_SIB
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-      PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList,
-				    MetaData, level, When);
+      PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level, When);
 #else
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-      PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray,
-				    level, When);
+      PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray, level, When);
 #endif
 
 #ifndef BITWISE_IDENTICALITY
@@ -255,28 +241,26 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
     CommunicationDirection = COMMUNICATION_SEND;
 #ifdef FAST_SIB
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-      PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList,
-				   MetaData, level, When);
+      PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level, When);
 #else
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-      PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray,
-				   level, When);
+      PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray, level, When);
 #endif
 
     CommunicationReceiveHandler();
 #endif /* BITWISE_IDENTICALITY */
 
-  } // ENDFOR grid batches
+  }  // ENDFOR grid batches
   LCAPERF_STOP("PrepareGravitatingMassField2a");
 
 #ifdef FORCE_BUFFER_PURGE
   CommunicationBufferPurge();
 #endif
 
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
- 
+
   /************************************************************************/
   LCAPERF_START("PrepareGravitatingMassField2b");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
@@ -288,7 +272,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
     CommunicationReceiveIndex = 0;
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      
+
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       PrepareGravitatingMassField2b(Grids[grid1], level);
 
@@ -300,17 +284,17 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
 
     CommunicationReceiveHandler();
 
-  } // ENDFOR grid batches
+  }  // ENDFOR grid batches
   LCAPERF_STOP("PrepareGravitatingMassField2b");
 
   /************************************************************************/
   /* Copy overlapping mass fields to ensure consistency and B.C.'s. */
- 
+
   //  if (level > 0)
- 
-  if (traceMPI) 
+
+  if (traceMPI)
     enzo::print(tracePtr, "PrepareDensityField: P({}): COMF1 (send)\n", MyProcessorNumber);
- 
+
   TIME_MSG("CopyOverlappingMassField");
   LCAPERF_START("CopyOverlappingMassField");
   for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
@@ -319,55 +303,48 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
     CommunicationReceiveIndex = 0;
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-      
+
 #ifdef FAST_SIB
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-	Grids[grid1]->GridData->
-	  CheckForOverlap(SiblingList[grid1].GridList[grid2],
+        Grids[grid1]->GridData->CheckForOverlap(SiblingList[grid1].GridList[grid2],
 
-			  MetaData->LeftFaceBoundaryCondition,
-			  MetaData->RightFaceBoundaryCondition,
-			  &grid::CopyOverlappingMassField);
+                                                MetaData->LeftFaceBoundaryCondition,
+                                                MetaData->RightFaceBoundaryCondition,
+                                                &grid::CopyOverlappingMassField);
 #else
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-	Grids[grid1]->GridData->
-	  CheckForOverlap(Grids[grid2]->GridData,
-			  MetaData->LeftFaceBoundaryCondition,
-			  MetaData->RightFaceBoundaryCondition,
-			  &grid::CopyOverlappingMassField);
+        Grids[grid1]->GridData->CheckForOverlap(
+            Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+            MetaData->RightFaceBoundaryCondition, &grid::CopyOverlappingMassField);
 #endif
 
     CommunicationDirection = COMMUNICATION_SEND;
 #ifdef FAST_SIB
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-	Grids[grid1]->GridData->
-	  CheckForOverlap(SiblingList[grid1].GridList[grid2],
-			  MetaData->LeftFaceBoundaryCondition,
-			  MetaData->RightFaceBoundaryCondition,
-			  &grid::CopyOverlappingMassField);
+        Grids[grid1]->GridData->CheckForOverlap(
+            SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
+            MetaData->RightFaceBoundaryCondition, &grid::CopyOverlappingMassField);
 #else
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-	Grids[grid1]->GridData->
-	  CheckForOverlap(Grids[grid2]->GridData,
-			  MetaData->LeftFaceBoundaryCondition,
-			  MetaData->RightFaceBoundaryCondition,
-			  &grid::CopyOverlappingMassField);
+        Grids[grid1]->GridData->CheckForOverlap(
+            Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+            MetaData->RightFaceBoundaryCondition, &grid::CopyOverlappingMassField);
 #endif
 
     CommunicationReceiveHandler();
 
-  } // ENDFOR grid batches
+  }  // ENDFOR grid batches
   LCAPERF_STOP("CopyOverlappingMassField");
 
 #ifdef FORCE_BUFFER_PURGE
   CommunicationBufferPurge();
 #endif
 
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
 
@@ -377,234 +354,212 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
   /* Here Active particles have the opportunity to deposit mass into the
      temporary mass buffers.
    */
-  
-  ActiveParticleDepositMass(Grids, MetaData, NumberOfGrids, LevelArray,
-                            level);
- 
+
+  ActiveParticleDepositMass(Grids, MetaData, NumberOfGrids, LevelArray, level);
+
   /************************************************************************/
   /* Compute the potential for the top grid. */
- 
+
   if (level == 0) {
     TIME_MSG("ComputePotentialFieldLevelZero");
     LCAPERF_START("ComputePotentialFieldLevelZero");
     TIMER_START("ComputePotentialFieldLevelZero");
-    if (traceMPI) 
-      enzo::print(tracePtr, "PrepareDensityField: P({}): CPFLZero (send-receive)\n", MyProcessorNumber);
+    if (traceMPI)
+      enzo::print(tracePtr, "PrepareDensityField: P({}): CPFLZero (send-receive)\n",
+                  MyProcessorNumber);
 #ifdef FAST_SIB
-    ComputePotentialFieldLevelZero(MetaData, SiblingList,
-				   Grids, NumberOfGrids);
+    ComputePotentialFieldLevelZero(MetaData, SiblingList, Grids, NumberOfGrids);
 #else
     ComputePotentialFieldLevelZero(MetaData, Grids, NumberOfGrids);
 #endif
     TIMER_STOP("ComputePotentialFieldLevelZero");
     LCAPERF_STOP("ComputePotentialFieldLevelZero");
   }
-       
+
   /************************************************************************/
   /* Compute a first iteration of the potential and share BV's. */
- 
+
   Eint iterate;
   if (level > 0) {
     LCAPERF_START("SolveForPotential");
     TIMER_START("SolveForPotential");
     CopyPotentialFieldAverage = 1;
     for (iterate = 0; iterate < PotentialIterations; iterate++) {
-      
       if (iterate > 0)
-	CopyPotentialFieldAverage = 2;
+        CopyPotentialFieldAverage = 2;
 
- 
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-	Grids[grid1]->GridData->SolveForPotential(level, EvaluateTime);
-	if (CopyGravPotential)
-	  Grids[grid1]->GridData->CopyPotentialToBaryonField();
+        Grids[grid1]->GridData->SolveForPotential(level, EvaluateTime);
+        if (CopyGravPotential)
+          Grids[grid1]->GridData->CopyPotentialToBaryonField();
       }
- 
-      if (traceMPI) enzo::print(tracePtr, "ITPOT post-recv\n");
-	
-#ifdef FORCE_MSG_PROGRESS 
+
+      if (traceMPI)
+        enzo::print(tracePtr, "ITPOT post-recv\n");
+
+#ifdef FORCE_MSG_PROGRESS
       CommunicationBarrier();
 #endif
 
       TIME_MSG("CopyPotentialField");
-      for (StartGrid = 0; StartGrid < NumberOfGrids; 
-	   StartGrid += GRIDS_PER_LOOP) {
-	EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
-  
+      for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+        EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+
 #ifdef BITWISE_IDENTICALITY
-	CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 #else
-    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 #endif
-	CommunicationReceiveIndex = 0;
-	CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+        CommunicationReceiveIndex = 0;
+        CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
 #ifdef FAST_SIB
-	for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
- 
-	  //fprintf(stderr, "#SIBSend on cpu %" ISYM": %" ISYM"\n", MyProcessorNumber, SiblingList[grid1].NumberOfSiblings);
- 
-	  // for (grid2 = SiblingList[grid1].NumberOfSiblings-1; grid2 = 0; grid2--)
-	  for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-	    Grids[grid1]->GridData->
-	      CheckForOverlap(SiblingList[grid1].GridList[grid2],
-			      MetaData->LeftFaceBoundaryCondition,
-			      MetaData->RightFaceBoundaryCondition,
-			      &grid::CopyPotentialField);
-	    
-	  grid2 = grid1;
-	  Grids[grid1]->GridData->
-	    CheckForOverlap(Grids[grid2]->GridData,
-			    MetaData->LeftFaceBoundaryCondition,
-			    MetaData->RightFaceBoundaryCondition,
-			    &grid::CopyPotentialField);
-	  
-	} // ENDFOR grid1
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          //fprintf(stderr, "#SIBSend on cpu %" ISYM": %" ISYM"\n", MyProcessorNumber, SiblingList[grid1].NumberOfSiblings);
+
+          // for (grid2 = SiblingList[grid1].NumberOfSiblings-1; grid2 = 0; grid2--)
+          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
+            Grids[grid1]->GridData->CheckForOverlap(
+                SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
+                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+
+          grid2 = grid1;
+          Grids[grid1]->GridData->CheckForOverlap(
+              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+              MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+
+        }  // ENDFOR grid1
 #else
-	for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-	  for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-	    Grids[grid1]->GridData->
-	      CheckForOverlap(Grids[grid2]->GridData,
-			      MetaData->LeftFaceBoundaryCondition,
-			      MetaData->RightFaceBoundaryCondition,
-			      &grid::CopyPotentialField);
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+          for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
+            Grids[grid1]->GridData->CheckForOverlap(
+                Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
 #endif
 
 #ifndef BITWISE_IDENTICALITY
-#ifdef FORCE_MSG_PROGRESS 
-	CommunicationBarrier();
+#ifdef FORCE_MSG_PROGRESS
+        CommunicationBarrier();
 #endif
 
-	if (traceMPI) enzo::print(tracePtr, "ITPOT send\n");
- 
-	CommunicationDirection = COMMUNICATION_SEND;
+        if (traceMPI)
+          enzo::print(tracePtr, "ITPOT send\n");
 
- 
+        CommunicationDirection = COMMUNICATION_SEND;
+
 #ifdef FAST_SIB
-	for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
- 
-	  //fprintf(stderr, "#SIBRecv on cpu %" ISYM": %" ISYM"\n", MyProcessorNumber, SiblingList[grid1].NumberOfSiblings);
- 
-	  // for (grid2 = SiblingList[grid1].NumberOfSiblings-1; grid2 = 0; grid2--)
-	  for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-	    Grids[grid1]->GridData->
-	      CheckForOverlap(SiblingList[grid1].GridList[grid2],
-			      MetaData->LeftFaceBoundaryCondition,
-			      MetaData->RightFaceBoundaryCondition,
-			      &grid::CopyPotentialField);
- 
-	  grid2 = grid1;
-	  Grids[grid1]->GridData->
-	    CheckForOverlap(Grids[grid2]->GridData,
-			    MetaData->LeftFaceBoundaryCondition,
-			    MetaData->RightFaceBoundaryCondition,
-			    &grid::CopyPotentialField);
- 
-	} // ENDFOR grid1
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          //fprintf(stderr, "#SIBRecv on cpu %" ISYM": %" ISYM"\n", MyProcessorNumber, SiblingList[grid1].NumberOfSiblings);
+
+          // for (grid2 = SiblingList[grid1].NumberOfSiblings-1; grid2 = 0; grid2--)
+          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
+            Grids[grid1]->GridData->CheckForOverlap(
+                SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
+                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+
+          grid2 = grid1;
+          Grids[grid1]->GridData->CheckForOverlap(
+              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+              MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+
+        }  // ENDFOR grid1
 #else
-	for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-	  for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-	    Grids[grid1]->GridData->
-	      CheckForOverlap(Grids[grid2]->GridData,
-			      MetaData->LeftFaceBoundaryCondition,
-			      MetaData->RightFaceBoundaryCondition,
-			      &grid::CopyPotentialField);
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+          for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
+            Grids[grid1]->GridData->CheckForOverlap(
+                Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
 #endif
 
-	CommunicationReceiveHandler();
+        CommunicationReceiveHandler();
 #endif
 
-      } // ENDFOR grid batches
-    } // ENDFOR iterations
+      }  // ENDFOR grid batches
+    }  // ENDFOR iterations
     CopyPotentialFieldAverage = 0;
     TIMER_STOP("SolveForPotential");
     LCAPERF_STOP("SolveForPotential");
-  } // ENDIF level > 0
-  
+  }  // ENDIF level > 0
+
   /* if level > MaximumGravityRefinementLevel, then do final potential
      solve (and acceleration interpolation) here rather than in the main
      EvolveLevel since it involves communications. */
-  
+
   if (reallevel > MaximumGravityRefinementLevel) {
- 
     /* compute potential and acceleration on coarser level [LOCAL]
        (but only if there is at least a subgrid -- it should be only
        if there is a subgrrid on reallevel, but this is ok). */
- 
+
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       if (Grids[grid1]->NextGridNextLevel != NULL) {
-	Grids[grid1]->GridData->SolveForPotential(MaximumGravityRefinementLevel);
-	if (CopyGravPotential)
-	  Grids[grid1]->GridData->CopyPotentialToBaryonField();
-	else
-	  Grids[grid1]->GridData->ComputeAccelerationField
-	    ((HydroMethod == Zeus_Hydro) ? DIFFERENCE_TYPE_STAGGERED : 
-	     DIFFERENCE_TYPE_NORMAL, MaximumGravityRefinementLevel);
+        Grids[grid1]->GridData->SolveForPotential(MaximumGravityRefinementLevel);
+        if (CopyGravPotential)
+          Grids[grid1]->GridData->CopyPotentialToBaryonField();
+        else
+          Grids[grid1]->GridData->ComputeAccelerationField(
+              (HydroMethod == Zeus_Hydro) ? DIFFERENCE_TYPE_STAGGERED : DIFFERENCE_TYPE_NORMAL,
+              MaximumGravityRefinementLevel);
       }
- 
+
     /* Interpolate potential for reallevel grids from coarser grids. */
- 
+
     if (!CopyGravPotential) {
- 
       Eint Dummy, GridCount;
       LevelHierarchyEntry *Temp, *LastTemp;
       HierarchyEntry *Temp3;
       LevelHierarchyEntry *FirstTemp = LevelArray[reallevel];
-	
-#ifdef FORCE_MSG_PROGRESS 
+
+#ifdef FORCE_MSG_PROGRESS
       CommunicationBarrier();
 #endif
 
       do {
+        GridCount = 0;
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        CommunicationReceiveIndex = 0;
+        CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+        Temp = FirstTemp;
+        while (Temp != NULL && GridCount++ < GRIDS_PER_LOOP) {
+          Temp3 = Temp->GridHierarchyEntry;
+          for (Dummy = reallevel; Dummy > MaximumGravityRefinementLevel; Dummy--)
+            Temp3 = Temp3->ParentGrid;
+          Temp->GridData->InterpolateAccelerations(Temp3->GridData);
+          Temp = Temp->NextGridThisLevel;
+        }  // ENDWHILE
+        LastTemp = Temp;
 
-	GridCount = 0;
-	CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-	CommunicationReceiveIndex = 0;
-	CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-	Temp = FirstTemp;
-	while (Temp != NULL && GridCount++ < GRIDS_PER_LOOP) {
-	  Temp3 = Temp->GridHierarchyEntry;
-	  for (Dummy = reallevel; Dummy > MaximumGravityRefinementLevel; Dummy--)
-	    Temp3 = Temp3->ParentGrid;
-	  Temp->GridData->InterpolateAccelerations(Temp3->GridData);
-	  Temp = Temp->NextGridThisLevel;
-	} // ENDWHILE
-	LastTemp = Temp;
+        CommunicationDirection = COMMUNICATION_SEND;
+        Temp = FirstTemp;
+        while (Temp != LastTemp) {
+          Temp3 = Temp->GridHierarchyEntry;
+          for (Dummy = reallevel; Dummy > MaximumGravityRefinementLevel; Dummy--)
+            Temp3 = Temp3->ParentGrid;
+          Temp->GridData->InterpolateAccelerations(Temp3->GridData);
+          Temp = Temp->NextGridThisLevel;
+        }
+        FirstTemp = LastTemp;
 
-	CommunicationDirection = COMMUNICATION_SEND;
-	Temp = FirstTemp;
-	while (Temp != LastTemp) {
-	  Temp3 = Temp->GridHierarchyEntry;
-	  for (Dummy = reallevel; Dummy > MaximumGravityRefinementLevel; Dummy--)
-	    Temp3 = Temp3->ParentGrid;
-	  Temp->GridData->InterpolateAccelerations(Temp3->GridData);
-	  Temp = Temp->NextGridThisLevel;
-	}
-	FirstTemp = LastTemp;
-
-	CommunicationReceiveHandler();
+        CommunicationReceiveHandler();
 
       } while (LastTemp != NULL);
 
-    } // end:  if (!CopyGravPotential)
- 
-  } // end: if (reallevel > MaximumGravityRefinementLevel)
+    }  // end:  if (!CopyGravPotential)
 
-    // --------------------------------------------------
-    // MEMORY LEAK FIX
-    //
-    // valgrind error: "1,388,304 (67,352 direct, 1,320,952 indirect)
-    // bytes in 130 blocks are definitely lost in loss record 22 of 46"
-    //
-    // Adding missing delete [] () for Grids[] allocated in
-    // GenerateGridArray()
-    // --------------------------------------------------
+  }  // end: if (reallevel > MaximumGravityRefinementLevel)
 
-  delete [] Grids;
+  // --------------------------------------------------
+  // MEMORY LEAK FIX
+  //
+  // valgrind error: "1,388,304 (67,352 direct, 1,320,952 indirect)
+  // bytes in 130 blocks are definitely lost in loss record 22 of 46"
+  //
+  // Adding missing delete [] () for Grids[] allocated in
+  // GenerateGridArray()
+  // --------------------------------------------------
+
+  delete[] Grids;
 
   // --------------------------------------------------
 
   LCAPERF_STOP("PrepareDensityField");
   return SUCCESS;
-
 }
- 

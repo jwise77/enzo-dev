@@ -34,31 +34,22 @@
 #define KILL_ALL 2
 
 Eint StarParticleSetRefinementLevel(Star *AllStars);
-Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[],
-					 TopGridData *MetaData,
-					 Eint NumberOfGrids,
-					 Eint TotalStarParticleCountPrevious[]);
-Eint StarParticleAddFeedback(TopGridData *MetaData, 
-			    LevelHierarchyEntry *LevelArray[], Eint level, 
-			    Star* &AllStars, bool* &AddedFeedback);
-Eint StarParticleAccretion(TopGridData *MetaData, 
-			  LevelHierarchyEntry *LevelArray[], Eint level, 
-			  Star *&AllStars);
-Eint StarParticleSubtractAccretedMass(TopGridData *MetaData, 
-				     LevelHierarchyEntry *LevelArray[], Eint level, 
-				     Star *&AllStars);
-Eint StarParticleDeath(LevelHierarchyEntry *LevelArray[], Eint level,
-		      Star *&AllStars);
+Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                          Eint NumberOfGrids,
+                                          Eint TotalStarParticleCountPrevious[]);
+Eint StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                             Star *&AllStars, bool *&AddedFeedback);
+Eint StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                           Star *&AllStars);
+Eint StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+                                      Eint level, Star *&AllStars);
+Eint StarParticleDeath(LevelHierarchyEntry *LevelArray[], Eint level, Star *&AllStars);
 Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids);
-void DeleteStarList(Star * &Node);
+void DeleteStarList(Star *&Node);
 
-Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
-			 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-			 Eint level, Star *&AllStars,
-			 Eint TotalStarParticleCountPrevious[],
-			 Eint &OutputNow)
-{
-
+Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                          LevelHierarchyEntry *LevelArray[], Eint level, Star *&AllStars,
+                          Eint TotalStarParticleCountPrevious[], Eint &OutputNow) {
   if (!StarParticleCreation && !StarParticleFeedback)
     return SUCCESS;
 
@@ -82,14 +73,13 @@ Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
   /* Update the star particle counters. */
 
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
-				       TotalStarParticleCountPrevious);
+                                       TotalStarParticleCountPrevious);
 
   /* Update position and velocity of star particles from the actual
      particles */
 
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar)
     ThisStar->UpdatePositionVelocity();
-
 
   /* Apply any stellar feedback onto the grids and add any gas to the
      accretion rates of the star particles */
@@ -101,22 +91,23 @@ Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
   StarParticleAccretion(MetaData, LevelArray, level, AllStars);
 
   /* Collect all sink particles and report the total mass to STDOUT */
-  
+
   if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) {
     TotalMass = 0.0;
     for (l = 0; l <= MaximumRefinementLevel; l++)
       for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
-	TotalMass += Temp->GridData->ReturnTotalSinkMass();
+        TotalMass += Temp->GridData->ReturnTotalSinkMass();
 #ifdef USE_MPI
     CommunicationReduceValues(&TotalMass, 1, MPI_SUM);
 #endif
     if (debug)
-      enzo::print(stdout, "SinkParticle: Time = {}, TotalMass = {:g}\n", enzo::full_prec(TimeNow), TotalMass);
+      enzo::print(stdout, "SinkParticle: Time = {}, TotalMass = {:g}\n", enzo::full_prec(TimeNow),
+                  TotalMass);
   }
 
   /* Subtract gas from the grids that has accreted on to the star particles */
 
-  StarParticleSubtractAccretedMass(MetaData, LevelArray, level, AllStars);  
+  StarParticleSubtractAccretedMass(MetaData, LevelArray, level, AllStars);
 
   /* Check for any stellar deaths */
 
@@ -136,14 +127,14 @@ Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
   OutputNow = FALSE;
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar, count++) {
     //TimeNow = LevelArray[ThisStar->ReturnLevel()]->GridData->ReturnTime();
-//    if (debug) {
-//      printf("AddedFeedback[%" ISYM "] = %" ISYM "\n", count, AddedFeedback[count]);
-//     ThisStar->PrintInfo();
-//    } 
+    //    if (debug) {
+    //      printf("AddedFeedback[%" ISYM "] = %" ISYM "\n", count, AddedFeedback[count]);
+    //     ThisStar->PrintInfo();
+    //    }
     if (AddedFeedback[count]) {
       ThisStar->ActivateNewStar(TimeNow, Timestep);
       if (ThisStar->ReturnType() == PopIII && PopIIIOutputOnFeedback == TRUE)
-	OutputNow = TRUE;
+        OutputNow = TRUE;
     }
     ThisStar->ResetAccretion();
     ThisStar->CopyToGrid();
@@ -153,25 +144,26 @@ Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
     // set the pointers in the global copy to NULL before deleting the stars.
     ThisStar->ResetAccretionPointers();
 
-    // If you use MBHParticleIO, copy some info to MBHParticleIOTemp[][]  
+    // If you use MBHParticleIO, copy some info to MBHParticleIOTemp[][]
     // for later use.  - Ji-hoon Kim, Nov.2009
     if (MBHParticleIO == TRUE && ThisStar->ReturnType() == PARTICLE_TYPE_MBH) {
       MBHParticleIOTemp[mbh_particle_io_count][0] = (double)(ThisStar->ReturnID());
-      MBHParticleIOTemp[mbh_particle_io_count][1] = ThisStar->ReturnMass();      
-      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) 
-	MBHParticleIOTemp[mbh_particle_io_count][2+dim] = (double)(ThisStar->ReturnAccretedAngularMomentum()[dim]);
-      MBHParticleIOTemp[mbh_particle_io_count][5] = ThisStar->ReturnNotEjectedMass();      
+      MBHParticleIOTemp[mbh_particle_io_count][1] = ThisStar->ReturnMass();
+      for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+        MBHParticleIOTemp[mbh_particle_io_count][2 + dim] =
+            (double)(ThisStar->ReturnAccretedAngularMomentum()[dim]);
+      MBHParticleIOTemp[mbh_particle_io_count][5] = ThisStar->ReturnNotEjectedMass();
       mbh_particle_io_count++;
     }
 
-  } // ENDFOR stars
+  }  // ENDFOR stars
 
   if (PopIIIOutputOnFeedback)
     OutputNow = CommunicationMaxValue(OutputNow);
-  
+
   /* Merge star particles */
 
-  if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) {  
+  if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) {
     if (CommunicationMergeStarParticle(Grids, NumberOfGrids) == FAIL) {
       enzo::print("CommunicationMergeStarParticle failed.\n");
       return FAIL;
@@ -185,9 +177,8 @@ Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
   /* Delete the global star particle list, AllStars */
 
   DeleteStarList(AllStars);
-  delete [] AddedFeedback;
+  delete[] AddedFeedback;
 
   LCAPERF_STOP("StarParticleFinalize");
   return SUCCESS;
-
 }

@@ -20,8 +20,7 @@
 int main(int argc, char **argv)
 
 {
-
-  map<string,string> Globals;
+  map<string, string> Globals;
   vector<string> Attribute_names;
   vector<string> Counter_names;
   vector<string> Counter_types;
@@ -38,26 +37,25 @@ int main(int argc, char **argv)
   // Read and write globals
 
   jb_read_globals(fp, Globals);
-  jb_print_globals (Globals);
+  jb_print_globals(Globals);
 
   // Read and write data header
 
   jb_read_header(fp, Attribute_names, Counter_names, Counter_types);
-  jb_print_header (Attribute_names, Counter_names, Counter_types);
+  jb_print_header(Attribute_names, Counter_names, Counter_types);
 
   // Now print only selected records based on region names:
 
-  while (jb_read_next_record(fp,Attribute_names.size(),Counter_names.size(),
-			     augregion, counters)) {
-
-    jb_split (augregion, augregion_split);
+  while (
+      jb_read_next_record(fp, Attribute_names.size(), Counter_names.size(), augregion, counters)) {
+    jb_split(augregion, augregion_split);
 
     // Determine whether to print the record
-    
-    for (int i=1; i<argc; i++) {
-      if (strcmp(argv[i],augregion_split[0].c_str())==0) {
-	jb_print_record (augregion, counters);
-	break;
+
+    for (int i = 1; i < argc; i++) {
+      if (strcmp(argv[i], augregion_split[0].c_str()) == 0) {
+        jb_print_record(augregion, counters);
+        break;
       }
     }
 

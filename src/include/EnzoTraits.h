@@ -28,18 +28,28 @@ namespace enzo {
 template <typename T>
 inline MPI_Datatype mpi_type() noexcept {
   using U = std::remove_cv_t<T>;
-  if constexpr (std::is_same_v<U, std::int32_t>)            return MPI_INT32_T;
-  else if constexpr (std::is_same_v<U, std::int64_t>)       return MPI_INT64_T;
-  else if constexpr (std::is_same_v<U, long long>)          return MPI_LONG_LONG_INT;
-  else if constexpr (std::is_same_v<U, std::uint32_t>)      return MPI_UINT32_T;
-  else if constexpr (std::is_same_v<U, std::uint64_t>)      return MPI_UINT64_T;
-  else if constexpr (std::is_same_v<U, unsigned long long>) return MPI_UNSIGNED_LONG_LONG;
-  else if constexpr (std::is_same_v<U, float>)              return MPI_FLOAT;
-  else if constexpr (std::is_same_v<U, double>)             return MPI_DOUBLE;
-  else if constexpr (std::is_same_v<U, long double>)        return MPI_LONG_DOUBLE;
+  if constexpr (std::is_same_v<U, std::int32_t>)
+    return MPI_INT32_T;
+  else if constexpr (std::is_same_v<U, std::int64_t>)
+    return MPI_INT64_T;
+  else if constexpr (std::is_same_v<U, long long>)
+    return MPI_LONG_LONG_INT;
+  else if constexpr (std::is_same_v<U, std::uint32_t>)
+    return MPI_UINT32_T;
+  else if constexpr (std::is_same_v<U, std::uint64_t>)
+    return MPI_UINT64_T;
+  else if constexpr (std::is_same_v<U, unsigned long long>)
+    return MPI_UNSIGNED_LONG_LONG;
+  else if constexpr (std::is_same_v<U, float>)
+    return MPI_FLOAT;
+  else if constexpr (std::is_same_v<U, double>)
+    return MPI_DOUBLE;
+  else if constexpr (std::is_same_v<U, long double>)
+    return MPI_LONG_DOUBLE;
   else if constexpr (std::is_same_v<U, char> || std::is_same_v<U, unsigned char>)
     return MPI_BYTE;
-  else static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::mpi_type<T>()");
+  else
+    static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::mpi_type<T>()");
 }
 
 template <typename T>
@@ -48,23 +58,33 @@ inline int mpi_count(T n) noexcept {
                        static_cast<std::uint64_t>(std::numeric_limits<int>::max()));
   return static_cast<int>(n);
 }
-#endif // USE_MPI
+#endif  // USE_MPI
 
 // --- HDF5 Memory & File Datatype Traits ---
 #if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5) && !defined(__CUDACC__)
 template <typename T>
 inline hid_t hdf5_mem_type() noexcept {
   using U = std::remove_cv_t<T>;
-  if constexpr (std::is_same_v<U, std::int32_t>)            return H5T_NATIVE_INT32;
-  else if constexpr (std::is_same_v<U, std::int64_t>)       return H5T_NATIVE_INT64;
-  else if constexpr (std::is_same_v<U, long long>)          return H5T_NATIVE_LLONG;
-  else if constexpr (std::is_same_v<U, std::uint32_t>)      return H5T_NATIVE_UINT32;
-  else if constexpr (std::is_same_v<U, std::uint64_t>)      return H5T_NATIVE_UINT64;
-  else if constexpr (std::is_same_v<U, unsigned long long>) return H5T_NATIVE_ULLONG;
-  else if constexpr (std::is_same_v<U, float>)              return H5T_NATIVE_FLOAT;
-  else if constexpr (std::is_same_v<U, double>)             return H5T_NATIVE_DOUBLE;
-  else if constexpr (std::is_same_v<U, long double>)        return H5T_NATIVE_LDOUBLE;
-  else static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::hdf5_mem_type<T>()");
+  if constexpr (std::is_same_v<U, std::int32_t>)
+    return H5T_NATIVE_INT32;
+  else if constexpr (std::is_same_v<U, std::int64_t>)
+    return H5T_NATIVE_INT64;
+  else if constexpr (std::is_same_v<U, long long>)
+    return H5T_NATIVE_LLONG;
+  else if constexpr (std::is_same_v<U, std::uint32_t>)
+    return H5T_NATIVE_UINT32;
+  else if constexpr (std::is_same_v<U, std::uint64_t>)
+    return H5T_NATIVE_UINT64;
+  else if constexpr (std::is_same_v<U, unsigned long long>)
+    return H5T_NATIVE_ULLONG;
+  else if constexpr (std::is_same_v<U, float>)
+    return H5T_NATIVE_FLOAT;
+  else if constexpr (std::is_same_v<U, double>)
+    return H5T_NATIVE_DOUBLE;
+  else if constexpr (std::is_same_v<U, long double>)
+    return H5T_NATIVE_LDOUBLE;
+  else
+    static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::hdf5_mem_type<T>()");
 }
 
 template <typename T>
@@ -84,7 +104,8 @@ inline hid_t hdf5_file_type() noexcept {
     return H5T_IEEE_F64BE;
   else if constexpr (std::is_same_v<U, long double>)
     return H5T_NATIVE_LDOUBLE;
-  else static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::hdf5_file_type<T>()");
+  else
+    static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::hdf5_file_type<T>()");
 }
 
 // Preserves legacy COMPACT_IO semantics: FP32 baryon fields are stored as IEEE F64BE unless COMPACT_IO.
@@ -95,20 +116,27 @@ inline hid_t hdf5_file_real_type() noexcept {
   return hdf5_file_type<Real>();
 #endif
 }
-#endif // !USE_HDF4 && !ENZO_NO_HDF5 && !__CUDACC__
+#endif  // !USE_HDF4 && !ENZO_NO_HDF5 && !__CUDACC__
 
 // --- NumPy & libyt Datatype Traits ---
 #if defined(USE_PYTHON) && defined(NPY_FLOAT)
 template <typename T>
 inline int numpy_type() noexcept {
   using U = std::remove_cv_t<T>;
-  if constexpr (std::is_same_v<U, std::int32_t>)       return NPY_INT32;
-  else if constexpr (std::is_same_v<U, std::int64_t>)  return NPY_INT64;
-  else if constexpr (std::is_same_v<U, long long>)     return NPY_LONGLONG;
-  else if constexpr (std::is_same_v<U, float>)         return NPY_FLOAT;
-  else if constexpr (std::is_same_v<U, double>)        return NPY_DOUBLE;
-  else if constexpr (std::is_same_v<U, long double>)   return NPY_LONGDOUBLE;
-  else static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::numpy_type<T>()");
+  if constexpr (std::is_same_v<U, std::int32_t>)
+    return NPY_INT32;
+  else if constexpr (std::is_same_v<U, std::int64_t>)
+    return NPY_INT64;
+  else if constexpr (std::is_same_v<U, long long>)
+    return NPY_LONGLONG;
+  else if constexpr (std::is_same_v<U, float>)
+    return NPY_FLOAT;
+  else if constexpr (std::is_same_v<U, double>)
+    return NPY_DOUBLE;
+  else if constexpr (std::is_same_v<U, long double>)
+    return NPY_LONGDOUBLE;
+  else
+    static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::numpy_type<T>()");
 }
 #endif
 
@@ -119,8 +147,10 @@ inline yt_dtype libyt_type() noexcept {
   if constexpr (std::is_same_v<U, std::int32_t>) {
     return YT_INT;
   } else if constexpr (std::is_same_v<U, std::int64_t>) {
-    if constexpr (std::is_same_v<std::int64_t, long>) return YT_LONG;
-    else return YT_LONGLONG;
+    if constexpr (std::is_same_v<std::int64_t, long>)
+      return YT_LONG;
+    else
+      return YT_LONGLONG;
   } else if constexpr (std::is_same_v<U, long long>) {
     return YT_LONGLONG;
   } else if constexpr (std::is_same_v<U, float>) {
@@ -143,7 +173,8 @@ inline int set_libyt_user_param(const char *name, int len, T *val) {
     return yt_set_UserParameterDouble(name, len, val);
   } else if constexpr (std::is_same_v<U, long double>) {
     std::vector<double> tmp(len);
-    for (int k = 0; k < len; ++k) tmp[k] = static_cast<double>(val[k]);
+    for (int k = 0; k < len; ++k)
+      tmp[k] = static_cast<double>(val[k]);
     return yt_set_UserParameterDouble(name, len, tmp.data());
   } else if constexpr (std::is_same_v<U, std::int32_t>) {
     return yt_set_UserParameterInt(name, len, val);
@@ -211,13 +242,13 @@ inline T modf(T x, T *iptr) noexcept {
 
 template <typename X, typename Y>
 inline auto pow(X x, Y y) noexcept {
-  using F = std::conditional_t<
-      std::is_same_v<std::common_type_t<X, Y>, long double>, long double, double>;
+  using F = std::conditional_t<std::is_same_v<std::common_type_t<X, Y>, long double>, long double,
+                               double>;
   return std::pow(static_cast<F>(x), static_cast<F>(y));
 }
 
 #undef ENZO_HOST_DEVICE
 
-} // namespace enzo
+}  // namespace enzo
 
-#endif // ENZO_INCLUDE_ENZO_TRAITS_H_
+#endif  // ENZO_INCLUDE_ENZO_TRAITS_H_

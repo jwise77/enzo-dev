@@ -23,10 +23,9 @@
 #include "LevelHierarchy.h"
 #include "RadiationSource.h"
 
-
 #define APDEBUG 0
 #define NUMPARAMS 4
-#define RadiationSourceLifeTime 1e10   //i.e. infinite
+#define RadiationSourceLifeTime 1e10  //i.e. infinite
 
 /* We need to make sure that we can operate on the grid, so this dance is
  * necessary to make sure that grid is 'friend' to this particle type. */
@@ -36,24 +35,23 @@ class RadiationParticleGrid : private grid {
 };
 
 //Initialize static variables
-Eint ActiveParticleType_RadiationParticle::RadiationNumSources          = INT_UNDEFINED;
-InitData *ActiveParticleType_RadiationParticle::Root                   = NULL;
-Eint ActiveParticleType_RadiationParticle::RadiationSEDNumberOfBins     = INT_UNDEFINED;
-Real* ActiveParticleType_RadiationParticle::RadiationEnergyBins       = NULL;
-Real* ActiveParticleType_RadiationParticle::RadiationSED              = NULL;
-Real ActiveParticleType_RadiationParticle::RadiationLifetime          = FLOAT_UNDEFINED;
-Real ActiveParticleType_RadiationParticle::RadiationPhotonsPerSecond  = FLOAT_UNDEFINED;
-bool ActiveParticleType_RadiationParticle::FixedInSpace                = TRUE;
+Eint ActiveParticleType_RadiationParticle::RadiationNumSources = INT_UNDEFINED;
+InitData *ActiveParticleType_RadiationParticle::Root = NULL;
+Eint ActiveParticleType_RadiationParticle::RadiationSEDNumberOfBins = INT_UNDEFINED;
+Real *ActiveParticleType_RadiationParticle::RadiationEnergyBins = NULL;
+Real *ActiveParticleType_RadiationParticle::RadiationSED = NULL;
+Real ActiveParticleType_RadiationParticle::RadiationLifetime = FLOAT_UNDEFINED;
+Real ActiveParticleType_RadiationParticle::RadiationPhotonsPerSecond = FLOAT_UNDEFINED;
+bool ActiveParticleType_RadiationParticle::FixedInSpace = TRUE;
 //Redshift
 Real CR = 0.0;
 
 Eint ActiveParticleType_RadiationParticle::InitializeParticleType() {
-
   RadiationNumSources = NumberOfRadiationParticles;
   RadiationSEDNumberOfBins = NumberOfEnergyBins;
   RadiationEnergyBins = new Real[RadiationSEDNumberOfBins];
   RadiationSED = new Real[RadiationSEDNumberOfBins];
-  for(Eint i = 0; i < RadiationSEDNumberOfBins; i++) {
+  for (Eint i = 0; i < RadiationSEDNumberOfBins; i++) {
     RadiationEnergyBins[i] = RadiationEnergyInBin[i];
     RadiationSED[i] = RadiationBinSED[i];
   }
@@ -70,7 +68,7 @@ Eint ActiveParticleType_RadiationParticle::InitializeParticleType() {
   // RadiationSED[5] = 100.0/RadiationSEDNumberOfBins;
   RadiationLifetime = RadiationSourceLifeTime;
   RadiationPhotonsPerSecond = PhotonsPerSecond;
-  FixedInSpace = TRUE; //Hardcoded for the moment but could potentially be a parameter
+  FixedInSpace = TRUE;  //Hardcoded for the moment but could potentially be a parameter
 
   /* Error check parameters */
 
@@ -78,11 +76,11 @@ Eint ActiveParticleType_RadiationParticle::InitializeParticleType() {
     ENZO_FAIL("RadiativeTransfer must be turned on with RadiationParticle.");
 
   enzo::print(stdout, "{}: Initialize RadiationParticle\n", __FUNCTION__);
-  if(SUCCESS != ReadRadiationParameterFile()) {
+  if (SUCCESS != ReadRadiationParameterFile()) {
     enzo::print(stderr, "ERROR: Failure to read Radiation Source File.\n");
     ENZO_FAIL("Failure in ActiveParticle_RadiationParticle.\n");
   }
-      
+
   /* Add on the Particle Array Handlers */
   typedef ActiveParticleType_RadiationParticle ap;
   /* AttributeVector is a vector of ParticleAttributeHandler */
@@ -93,221 +91,199 @@ Eint ActiveParticleType_RadiationParticle::InitializeParticleType() {
 }
 
 template <class active_particle_class>
-Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel
-(HierarchyEntry *Grids[], TopGridData *MetaData,
- Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
- Eint ThisLevel, bool CallEvolvePhotons, 
- Eint TotalStarParticleCountPrevious[],
- Eint RadiationParticleID)
-{
-  
+Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
+    HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+    LevelHierarchyEntry *LevelArray[], Eint ThisLevel, bool CallEvolvePhotons,
+    Eint TotalStarParticleCountPrevious[], Eint RadiationParticleID) {
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
-  
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
+
   Real current_redshift = 0.0;
-  FLOAT  a = 0.0, dadt = 0.0;
+  FLOAT a = 0.0, dadt = 0.0;
   InitData *node = Root;
   ActiveParticleList<ActiveParticleType> RadiationParticleList;
   Eint nParticles = 0, ipart = 0;
   CosmologyComputeExpansionFactor(Time, &a, &dadt);
-  current_redshift = (1 + InitialRedshift)/a - 1;
+  current_redshift = (1 + InitialRedshift) / a - 1;
   CR = current_redshift;
-  
+
   ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
   /* 
    * First lets see if its time to create this particle yet 
    * If a particle is ready mark it as alive
    */
-  while(node != NULL) {
+  while (node != NULL) {
     // creation time is given w.r.t. the current time
     if (current_redshift > node->Redshift) {
 #if APDEBUG
-      enzo::print(stderr, "{}: Not ready to create Radiation source yet "
-		  " - please try again later\n", __FUNCTION__);
+      enzo::print(stderr,
+                  "{}: Not ready to create Radiation source yet "
+                  " - please try again later\n",
+                  __FUNCTION__);
 #endif
       node->Create = false;
-    }
-    else if (current_redshift <= node->Redshift_end) {
+    } else if (current_redshift <= node->Redshift_end) {
 #if APDEBUG
-      if(node->Alive == true)
-	enzo::print(stderr, "{}: P[{}]: Deleting Radiation Particle, "
-		    "current redshift (created at z = {:f}) = {:f}\n",
-		    __FUNCTION__, MyProcessorNumber, node->Redshift, current_redshift);
+      if (node->Alive == true)
+        enzo::print(stderr,
+                    "{}: P[{}]: Deleting Radiation Particle, "
+                    "current redshift (created at z = {:f}) = {:f}\n",
+                    __FUNCTION__, MyProcessorNumber, node->Redshift, current_redshift);
 #endif
       node->Deleteme = true;
       node->Create = false;
-    }
-    else {
-      if(nParticles >= NumberOfRadiationParticles)  { //Check that we don't duplicate
-	node->Create = false;
-      }
-      else {
-	node->Create = true;
+    } else {
+      if (nParticles >= NumberOfRadiationParticles) {  //Check that we don't duplicate
+        node->Create = false;
+      } else {
+        node->Create = true;
       }
       /* Set up radiative transfer variables */
 #ifdef TRANSFER
       if (CallEvolvePhotons) {
-	const double LConv = (double) TimeUnits / pow(LengthUnits,3);
-	ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
-	RadiationSourceEntry* source;
-	ActiveParticleType_RadiationParticle *ThisParticle;
-	for (ipart = 0; ipart < nParticles; ipart++) {
-	  if (RadiationParticleList[ipart]->IsARadiationSource(Time)) {
-	    ThisParticle =
-	      static_cast<ActiveParticleType_RadiationParticle*>(RadiationParticleList[ipart]);
-	    source = ThisParticle->RadiationSourceInitialize();
-	    source->LifeTime   = RadiationLifetime;
-	    source->Luminosity = RadiationPhotonsPerSecond * LConv;
-	    source->EnergyBins = RadiationSEDNumberOfBins;
-	    source->Energy = new Real[RadiationSEDNumberOfBins];
-	    source->SED = new Real[RadiationSEDNumberOfBins];
-	    source->Type = Isotropic; //Can be Isotropic, Beamed or Episodic
-	    source->IsActiveParticle = true;
-	    for (Eint j = 0; j < RadiationSEDNumberOfBins; j++) {
-	      source->Energy[j] = RadiationEnergyBins[j];
-	      source->SED[j] = RadiationSED[j];
-	    }
-	    if (GlobalRadiationSources->NextSource != NULL)
-	      GlobalRadiationSources->NextSource->PreviousSource = source;
-	    GlobalRadiationSources->NextSource = source;
-	  }
-	}
+        const double LConv = (double)TimeUnits / pow(LengthUnits, 3);
+        ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
+        RadiationSourceEntry *source;
+        ActiveParticleType_RadiationParticle *ThisParticle;
+        for (ipart = 0; ipart < nParticles; ipart++) {
+          if (RadiationParticleList[ipart]->IsARadiationSource(Time)) {
+            ThisParticle =
+                static_cast<ActiveParticleType_RadiationParticle *>(RadiationParticleList[ipart]);
+            source = ThisParticle->RadiationSourceInitialize();
+            source->LifeTime = RadiationLifetime;
+            source->Luminosity = RadiationPhotonsPerSecond * LConv;
+            source->EnergyBins = RadiationSEDNumberOfBins;
+            source->Energy = new Real[RadiationSEDNumberOfBins];
+            source->SED = new Real[RadiationSEDNumberOfBins];
+            source->Type = Isotropic;  //Can be Isotropic, Beamed or Episodic
+            source->IsActiveParticle = true;
+            for (Eint j = 0; j < RadiationSEDNumberOfBins; j++) {
+              source->Energy[j] = RadiationEnergyBins[j];
+              source->SED[j] = RadiationSED[j];
+            }
+            if (GlobalRadiationSources->NextSource != NULL)
+              GlobalRadiationSources->NextSource->PreviousSource = source;
+            GlobalRadiationSources->NextSource = source;
+          }
+        }
       }
 #endif
-
     }
     node = node->next;
   }
 
-  if(APDEBUG) {
+  if (APDEBUG) {
     ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
     ActiveParticleType_RadiationParticle *ThisParticle;
     for (ipart = 0; ipart < nParticles; ipart++) {
       if (RadiationParticleList[ipart]->IsARadiationSource(Time)) {
-	ThisParticle =
-	  static_cast<ActiveParticleType_RadiationParticle*>(RadiationParticleList[ipart]);
-	
-	ThisParticle->PrintInfo();
+        ThisParticle =
+            static_cast<ActiveParticleType_RadiationParticle *>(RadiationParticleList[ipart]);
+
+        ThisParticle->PrintInfo();
       }
     }
   }
-  
+
   return SUCCESS;
 }
 
-
-Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig, 
-							    ActiveParticleFormationData &data)
-{
-  if (CheckForParticleAction(Root) == false)  
+Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig,
+                                                             ActiveParticleFormationData &data) {
+  if (CheckForParticleAction(Root) == false)
     return SUCCESS;  //No particle to form yet
   RadiationParticleGrid *thisGrid = static_cast<RadiationParticleGrid *>(thisgrid_orig);
   Eint i = 0;
   Eint GhostZones = thisGrid->GridStartIndex[0];
   Eint mindex = 0;
   Eint *GridIndices = NULL;
-  FLOAT edge[3], cellwidth=0.0;
+  FLOAT edge[3], cellwidth = 0.0;
   InitData *node = Root, *curnode = NULL;
   FLOAT ppos[3];
-  Eint GridDimension[3] = {thisGrid->GridDimension[0],
-                          thisGrid->GridDimension[1],
-                          thisGrid->GridDimension[2]};
+  Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
+                           thisGrid->GridDimension[2]};
 
   /* Covenience local */
   edge[0] = thisGrid->CellLeftEdge[0][0];
   edge[1] = thisGrid->CellLeftEdge[1][0];
   edge[2] = thisGrid->CellLeftEdge[2][0];
   cellwidth = thisGrid->CellWidth[0][0];
-  while(node != NULL) {
+  while (node != NULL) {
     //Check for the first time
-    if(node->Create == true && node->Alive == false) {   
-      for(i = 0; i < 3; i++)
-	ppos[i]  = node->Position[i];
+    if (node->Create == true && node->Alive == false) {
+      for (i = 0; i < 3; i++)
+        ppos[i] = node->Position[i];
       /* Find the indices in the grid */
       GridIndices = GetGridIndices(ppos, edge, cellwidth);
-      
+
       /* Only if the indices are all good-looking, and if this 
 	 grid is at the finest level in the hierarchy, then 
 	 insert the particles; otherwise, this particle should 
 	 be created in one of the other grids! */
-      
-      if ( (GridIndices[0] >= GhostZones)               && 
-	   (GridIndices[0] < (GridDimension[0] - GhostZones)) && 
-	   (GridIndices[1] >= GhostZones)               && 
-	   (GridIndices[1] < (GridDimension[1] - GhostZones)) &&
-	   (GridIndices[2] >= GhostZones)               && 
-	   (GridIndices[2] < (GridDimension[2] - GhostZones)) ) {	      
-	mindex = (GridIndices[2] * GridDimension[1] + GridIndices[1]) * 
-	  GridDimension[0] + GridIndices[0];
-	
-	if (thisGrid->BaryonField[thisGrid->NumberOfBaryonFields][mindex] == 0.0) { 
-	  /*
+
+      if ((GridIndices[0] >= GhostZones) && (GridIndices[0] < (GridDimension[0] - GhostZones)) &&
+          (GridIndices[1] >= GhostZones) && (GridIndices[1] < (GridDimension[1] - GhostZones)) &&
+          (GridIndices[2] >= GhostZones) && (GridIndices[2] < (GridDimension[2] - GhostZones))) {
+        mindex = (GridIndices[2] * GridDimension[1] + GridIndices[1]) * GridDimension[0] +
+                 GridIndices[0];
+
+        if (thisGrid->BaryonField[thisGrid->NumberOfBaryonFields][mindex] == 0.0) {
+          /*
 	   * ====================================================================
 	   * PARTICLE CREATION
 	   * ====================================================================
 	   */
-	  ActiveParticleType_RadiationParticle *np = 
-	    new ActiveParticleType_RadiationParticle();
-	  data.NumberOfNewParticles++;
-	  data.NewParticles.insert(*np);
-	  np->BirthTime = thisGrid->Time;
-	  
-	  //Mass
-	  np->Mass = 0.0; //massless source particles
-	  
-	  //Positions
-	  np->pos[0] = ppos[0]; 
-	  np->pos[1] = ppos[1]; 
-	  np->pos[2] = ppos[2]; 
-	  
-	  // Velocities are initialised to zero
-	  np->vel[0] = 0.0;
-	  np->vel[1] = 0.0;
-	  np->vel[2] = 0.0;
-	  np->RadiationLifetime = RadiationSourceLifeTime;
-	  np->type =  np->GetEnabledParticleID(); //PARTICLE_TYPE_RAD;
-	  np->level = data.level;
-	  np->GridID = data.GridID;
-	  np->CurrentGrid = thisGrid;
-	  
-	  enzo::print(stdout, "{}: A radiation particle inserted at ({:f},{:f},{:f}) "
-		      "with v=({:f},{:f},{:f}), m={:f}, type={}, "
-		      "redshift = {:f}\n", __FUNCTION__,
-		      np->pos[0],
-		      np->pos[1],
-		      np->pos[2],
-		      np->vel[0],
-		      np->vel[1],
-		      np->vel[2],
-		      np->Mass,
-		      np->type,
-		      CR);
-	  np->Metallicity = 0.0;
-	  node->Alive = true;
-	} // refinement field
-      } // indices all OK
+          ActiveParticleType_RadiationParticle *np = new ActiveParticleType_RadiationParticle();
+          data.NumberOfNewParticles++;
+          data.NewParticles.insert(*np);
+          np->BirthTime = thisGrid->Time;
+
+          //Mass
+          np->Mass = 0.0;  //massless source particles
+
+          //Positions
+          np->pos[0] = ppos[0];
+          np->pos[1] = ppos[1];
+          np->pos[2] = ppos[2];
+
+          // Velocities are initialised to zero
+          np->vel[0] = 0.0;
+          np->vel[1] = 0.0;
+          np->vel[2] = 0.0;
+          np->RadiationLifetime = RadiationSourceLifeTime;
+          np->type = np->GetEnabledParticleID();  //PARTICLE_TYPE_RAD;
+          np->level = data.level;
+          np->GridID = data.GridID;
+          np->CurrentGrid = thisGrid;
+
+          enzo::print(stdout,
+                      "{}: A radiation particle inserted at ({:f},{:f},{:f}) "
+                      "with v=({:f},{:f},{:f}), m={:f}, type={}, "
+                      "redshift = {:f}\n",
+                      __FUNCTION__, np->pos[0], np->pos[1], np->pos[2], np->vel[0], np->vel[1],
+                      np->vel[2], np->Mass, np->type, CR);
+          np->Metallicity = 0.0;
+          node->Alive = true;
+        }  // refinement field
+      }  // indices all OK
     }
     curnode = node;
     node = node->next;
-    if(curnode->Deleteme == true && curnode->Alive == true) {
-      enzo::print(stderr, "{}: A radiation particle was made inactive "
-		  "({:f},{:f},{:f}) "
-		  "redshift = {:f}\n", __FUNCTION__,
-		  curnode->Position[0],
-		  curnode->Position[1],
-		  curnode->Position[2],
-		  CR);
+    if (curnode->Deleteme == true && curnode->Alive == true) {
+      enzo::print(stderr,
+                  "{}: A radiation particle was made inactive "
+                  "({:f},{:f},{:f}) "
+                  "redshift = {:f}\n",
+                  __FUNCTION__, curnode->Position[0], curnode->Position[1], curnode->Position[2],
+                  CR);
       fflush(stderr);
       curnode->Alive = false;
       /* Delete Radiation Source from Global List */
+    } else {
     }
-    else {
-    }
-    
-  } //end while
+
+  }  //end while
   /*
    * This is not ideal but if RadiativeTransfer is turned on 
    * midrun then the RT values are all zero rather than 
@@ -317,33 +293,30 @@ Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig
   SetRadiationDefaults();
 
   if (APDEBUG && data.NumberOfNewParticles > 0) {
-    enzo::print(stdout, "AP_RadiationParticle: Have created {} new particles\n", data.NumberOfNewParticles);
+    enzo::print(stdout, "AP_RadiationParticle: Have created {} new particles\n",
+                data.NumberOfNewParticles);
   }
-
 
   return SUCCESS;
 }
 
 // Radiation particle Feedback - done through Radiative Transfer
-Eint ActiveParticleType_RadiationParticle::EvaluateFeedback
-(grid *thisgrid_orig, ActiveParticleFormationData &supp_data)
-{
+Eint ActiveParticleType_RadiationParticle::EvaluateFeedback(
+    grid *thisgrid_orig, ActiveParticleFormationData &supp_data) {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_RadiationParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[], 
-							   Eint level, Eint TopGridDims[], 
-							   Eint PopIIIParticleID)
-{
+Eint ActiveParticleType_RadiationParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
+                                                            Eint level, Eint TopGridDims[],
+                                                            Eint PopIIIParticleID) {
   return SUCCESS;
 }
 
 /* 
  * Reset the acceleration here if the particle is going to be fixed in space
  */
-Eint ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticleAcceleration)
-{
-  if(FixedInSpace == TRUE) {
+Eint ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticleAcceleration) {
+  if (FixedInSpace == TRUE) {
     *ActiveParticleAcceleration = 0.0;
   }
   return SUCCESS;
@@ -354,15 +327,13 @@ Eint ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticl
  * star objects to active particles.
  */
 Eint ActiveParticleType_RadiationParticle::CreateParticle(grid *thisgrid_orig,
-							 ActiveParticleFormationData &supp_data,
-							 Eint particle_index)
-{
+                                                          ActiveParticleFormationData &supp_data,
+                                                          Eint particle_index) {
   return SUCCESS;
-} 
+}
 
-void ActiveParticleType_RadiationParticle::DescribeSupplementalData(ActiveParticleFormationDataFlags &flags)
-{
-
+void ActiveParticleType_RadiationParticle::DescribeSupplementalData(
+    ActiveParticleFormationDataFlags &flags) {
   /*
    * For every entry in the ActiveparticleFormationData struct, we have a bool
    * here. If a flag is set to true, some derived data is calculated and attached
@@ -382,68 +353,59 @@ void ActiveParticleType_RadiationParticle::DescribeSupplementalData(ActivePartic
   flags.CoolingRate = false;
 }
 
-
 /*
  * Get the Cell indices given the positions and the cell bounds. 
  */
-Eint* ActiveParticleType_RadiationParticle::GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge, Real CellWidth)
-{
+Eint *ActiveParticleType_RadiationParticle::GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge,
+                                                           Real CellWidth) {
   static Eint ind[3];
-  ind[0] = (Eint) ((position[0] - GridLeftEdge[0]) / CellWidth);
-  ind[1] = (Eint) ((position[1] - GridLeftEdge[1]) / CellWidth);
-  ind[2] = (Eint) ((position[2] - GridLeftEdge[2]) / CellWidth);
+  ind[0] = (Eint)((position[0] - GridLeftEdge[0]) / CellWidth);
+  ind[1] = (Eint)((position[1] - GridLeftEdge[1]) / CellWidth);
+  ind[2] = (Eint)((position[2] - GridLeftEdge[2]) / CellWidth);
   return ind;
 }
 
-
-void ActiveParticleType_RadiationParticle::SetRadiationDefaults()
-{
+void ActiveParticleType_RadiationParticle::SetRadiationDefaults() {
 #ifdef TRANSFER
   if (RadiativeTransfer == TRUE) {
-     
-    if(RadiativeTransferInitialHEALPixLevel == 0)
+    if (RadiativeTransferInitialHEALPixLevel == 0)
       RadiativeTransferInitialHEALPixLevel = 2;
-    if(RadiativeTransferPropagationSpeedFraction == 0) 
+    if (RadiativeTransferPropagationSpeedFraction == 0)
       RadiativeTransferPropagationSpeedFraction = 1.0;
-    if(RadiativeTransferRaysPerCell == 0.0)
+    if (RadiativeTransferRaysPerCell == 0.0)
       RadiativeTransferRaysPerCell = 5.1;
-    if(RadiativeTransferCoupledRateSolver == 0)
+    if (RadiativeTransferCoupledRateSolver == 0)
       RadiativeTransferCoupledRateSolver = 1;
-    if(RadiativeTransferFluxBackgroundLimit == 0.0)
+    if (RadiativeTransferFluxBackgroundLimit == 0.0)
       RadiativeTransferFluxBackgroundLimit = 0.1;
-    if(RadiativeTransferSplitPhotonRadius == 0)
-      RadiativeTransferSplitPhotonRadius = FLOAT_UNDEFINED; // kpc
-    if(RadiativeTransferPhotonMergeRadius == 0.0)
+    if (RadiativeTransferSplitPhotonRadius == 0)
+      RadiativeTransferSplitPhotonRadius = FLOAT_UNDEFINED;  // kpc
+    if (RadiativeTransferPhotonMergeRadius == 0.0)
       RadiativeTransferPhotonMergeRadius = 10.0;
-    if(RadiativeTransferTimestepVelocityLimit == 0.0)
+    if (RadiativeTransferTimestepVelocityLimit == 0.0)
       RadiativeTransferTimestepVelocityLimit = 100.0;
-    if(RadiativeTransferAdaptiveTimestep == FALSE)
+    if (RadiativeTransferAdaptiveTimestep == FALSE)
       RadiativeTransferAdaptiveTimestep = TRUE;
-    if(RadiativeTransferPeriodicBoundary == 0)
+    if (RadiativeTransferPeriodicBoundary == 0)
       RadiativeTransferPeriodicBoundary = 1;
-    
   }
   return;
 #endif
 }
 
-bool ActiveParticleType_RadiationParticle::IsARadiationSource(FLOAT Time)
-{
+bool ActiveParticleType_RadiationParticle::IsARadiationSource(FLOAT Time) {
   return true;
 }
 
-
-Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile()
-{
-
+Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
   Eint i = 0;
-  FILE *fd = NULL; 
+  FILE *fd = NULL;
   char line[MAX_LINE_LENGTH];
-  
+
   InitData *node = NULL, *pnode = NULL, *cnode = NULL;
   pnode = NULL;
   //Create nodes for LL
-  for(i = 0; i < RadiationNumSources; i++) {
+  for (i = 0; i < RadiationNumSources; i++) {
     node = new InitData;
     node->Redshift = 0.0;
     node->Redshift_end = 0.0;
@@ -451,69 +413,63 @@ Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile()
     node->Alive = false;
     node->Deleteme = false;
     node->next = NULL;
-    if(pnode)
+    if (pnode)
       pnode->next = node;
     else
       Root = node;
-    pnode = node; 
+    pnode = node;
   }
   cnode = Root;
   i = 0;
-  while(i < RadiationNumSources) {
+  while (i < RadiationNumSources) {
     /* Open the file and read in the MBH masses and locations */
     if ((fd = fopen(RadiationSourcesFileName, "r")) == NULL) {
       enzo::print(stderr, "{}: Error opening file {}\n", __FUNCTION__, RadiationSourcesFileName);
-      delete Root;	      
-      return FAIL;     
-    } 
-    else { 
+      delete Root;
+      return FAIL;
+    } else {
       /* Now read the files line by line */
       while (fgets(line, MAX_LINE_LENGTH, fd) != NULL) {
-	if (line[0] != '#' && strlen(line) > 1) {  
-	  /* order: Position[3], Creation redshift, Deletion Redshift */
-	  enzo::print(stdout, "line = {}\n", line);
-	  if (enzo::scan_values(line,
-				cnode->Position[0], cnode->Position[1],
-				cnode->Position[2], cnode->Redshift, cnode->Redshift_end) < NUMPARAMS) {
-	    enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__, RadiationSourcesFileName);
-	    enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
-	    continue;
-	  }
-	  else {
-	    enzo::print(stdout, "Particle Positions = ({:f}, {:f}, {:f})\n", cnode->Position[0], cnode->Position[1], cnode->Position[2]);
-	    enzo::print(stdout, "Particle will be created at z <= {:f}\n", cnode->Redshift);
-	    enzo::print(stdout, "Particle will be deleted at z <= {:f}\n", cnode->Redshift_end);
-	  }  
-	}
+        if (line[0] != '#' && strlen(line) > 1) {
+          /* order: Position[3], Creation redshift, Deletion Redshift */
+          enzo::print(stdout, "line = {}\n", line);
+          if (enzo::scan_values(line, cnode->Position[0], cnode->Position[1], cnode->Position[2],
+                                cnode->Redshift, cnode->Redshift_end) < NUMPARAMS) {
+            enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__,
+                        RadiationSourcesFileName);
+            enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
+            continue;
+          } else {
+            enzo::print(stdout, "Particle Positions = ({:f}, {:f}, {:f})\n", cnode->Position[0],
+                        cnode->Position[1], cnode->Position[2]);
+            enzo::print(stdout, "Particle will be created at z <= {:f}\n", cnode->Redshift);
+            enzo::print(stdout, "Particle will be deleted at z <= {:f}\n", cnode->Redshift_end);
+          }
+        }
       }
       cnode = cnode->next;
-      if(cnode == NULL)
-	break;
+      if (cnode == NULL)
+        break;
     }
   }
   return SUCCESS;
 }
 
 /* Check to see if we should form any radiation particle yet */
-bool CheckForParticleAction(InitData *Root)
-{
-   InitData *node = Root;
-   while(node != NULL) {
-     if(node->Create == true || node->Deleteme == true) {
-       return true;
-     }
-     node = node->next;
-   }
-   return false;
-
+bool CheckForParticleAction(InitData *Root) {
+  InitData *node = Root;
+  while (node != NULL) {
+    if (node->Create == true || node->Deleteme == true) {
+      return true;
+    }
+    node = node->next;
+  }
+  return false;
 }
-
 
 namespace {
-  ActiveParticleType_info *RadiationParticleInfo = 
-    register_ptype <ActiveParticleType_RadiationParticle> ("RadiationParticle");
+ActiveParticleType_info *RadiationParticleInfo =
+    register_ptype<ActiveParticleType_RadiationParticle>("RadiationParticle");
 }
 
-std::vector<ParticleAttributeHandler*>
-  ActiveParticleType_RadiationParticle::AttributeHandlers;
-
+std::vector<ParticleAttributeHandler *> ActiveParticleType_RadiationParticle::AttributeHandlers;

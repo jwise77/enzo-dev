@@ -38,85 +38,81 @@
 #include "CosmologyParameters.h"
 
 void my_exit(Eint status);
- 
+
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
 #endif
 
 /********************* PROTOTYPES *********************/
-Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
-       Eint EndIndex[], Eint BufferOffset[], Real *buffer,
-       enzo::InitsReal **tempbuffer, Eint Part, Eint Npart);
- 
-Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
-    Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
-    Eint **tempbuffer, Eint Part, Eint Npart);
+Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
+              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
+              Eint Npart);
 
-void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr, Eint io_log);
+Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
+                 Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart);
+
+void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr,
+                   Eint io_log);
 Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 /*******************************************************/
 #define READFILE ReadFile
 
-Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, 
-                                    char *FDMCollapseImPsiName,
-                                    char *FDMCollapseAbsBdName,
-                                    Eint FDMUseParticles,
-                                    Real FDMParticleMeanDensity,
-                                    Eint FDMCollapseSubgridsAreStatic,
-                                    Eint TotalRefinement)
-{
+Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FDMCollapseImPsiName,
+                                             char *FDMCollapseAbsBdName, Eint FDMUseParticles,
+                                             Real FDMParticleMeanDensity,
+                                             Eint FDMCollapseSubgridsAreStatic,
+                                             Eint TotalRefinement) {
   /* declarations */
   Eint dim;
- 
- 
+
   enzo::InitsReal *tempbuffer = NULL;
- 
+
   FILE *log_fptr;
- 
+
 #ifdef IO_LOG
-  Eint         io_log = 1;
+  Eint io_log = 1;
 #else
-  Eint         io_log = 0;
+  Eint io_log = 0;
 #endif
 
   char pid[MAX_TASK_TAG_SIZE];
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
- 
+
   char *logname = new char[MAX_NAME_LENGTH];
   strcpy(logname, "TSlog.");
-  strcat(logname,pid);
- 
+  strcat(logname, pid);
+
   if (io_log) {
     log_fptr = fopen(logname, "a");
     enzo::print(log_fptr, "\n");
     enzo::print(log_fptr, "TSIG ParallelRootGridIO = {}\n", ParallelRootGridIO);
-    enzo::print(log_fptr, "Processor {}, Target processor {}\n", MyProcessorNumber, ProcessorNumber);
+    enzo::print(log_fptr, "Processor {}, Target processor {}\n", MyProcessorNumber,
+                ProcessorNumber);
     enzo::print(log_fptr, "TotalRefinement = {}\n", TotalRefinement);
   }
 
   /* Determine if the data should be loaded in or not. */
- 
-  Eint ReadData = TRUE, Offset[] = {0,0,0};
- 
+
+  Eint ReadData = TRUE, Offset[] = {0, 0, 0};
+
   if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
     ReadData = FALSE;
- 
-  if (io_log) enzo::print(log_fptr, "ReadData = {}\n", ReadData);
 
-    /* Calculate buffer Offset (same as Grid unless doing ParallelRootGridIO
+  if (io_log)
+    enzo::print(log_fptr, "ReadData = {}\n", ReadData);
+
+  /* Calculate buffer Offset (same as Grid unless doing ParallelRootGridIO
      (TotalRefinement = -1 if used as a signal that we should really load
      in the data regardless of the value of ParallelRootGridIO). */
- 
+
   if (ParallelRootGridIO == TRUE && TotalRefinement == -1)
     for (dim = 0; dim < GridRank; dim++)
-      Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/CellWidth[dim][0]);
-
+      Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
 
   /* create fields */
 
@@ -125,7 +121,7 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
   FieldType[NumberOfBaryonFields++] = TotalEnergy;
 
   FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1) 
+  if (GridRank > 1)
     FieldType[NumberOfBaryonFields++] = Velocity2;
   if (GridRank > 2)
     FieldType[NumberOfBaryonFields++] = Velocity3;
@@ -133,141 +129,134 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
   FieldType[NumberOfBaryonFields++] = RePsi;
   FieldType[NumberOfBaryonFields++] = ImPsi;
   FieldType[NumberOfBaryonFields++] = FDMDensity;
-  
+
   //printf("%" ISYM " \n", NumberOfBaryonFields);
-  if(WritePotential)
+  if (WritePotential)
     FieldType[NumberOfBaryonFields++] = GravPotential;
 
   /* Set the subgrid static flag. */
- 
+
   SubgridsAreStatic = FDMCollapseSubgridsAreStatic;
 
   if (ProcessorNumber == MyProcessorNumber) {
- 
-  /* Skip following if NumberOfBaryonFields == 0. */
- 
-  if (NumberOfBaryonFields > 0) {
+    /* Skip following if NumberOfBaryonFields == 0. */
 
-      Eint DensNum = -1, GENum = -1, Vel1Num = -1, 
-                         Vel2Num=-1, Vel3Num=-1, TENum=-1,
-                         B1Num=-1, B2Num=-1, B3Num=-1, PhiNum=-1;
-      IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, 
-                           Vel2Num, Vel3Num, TENum,
-                           B1Num, B2Num, B3Num, PhiNum);
-      
-      Eint RePsiNum = -1, ImPsiNum=-1;
-      
+    if (NumberOfBaryonFields > 0) {
+      Eint DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1,
+           B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1;
+      IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                 B3Num, PhiNum);
+
+      Eint RePsiNum = -1, ImPsiNum = -1;
+
       RePsiNum = FindField(RePsi, FieldType, NumberOfBaryonFields);
       ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
 
-    /* Determine the size of the fields. */
- 
- 
-    for (dim = 0; dim < GridRank; dim++)
- 
-    /* Allocate space for the fields. */
- 
-    if (ReadData == TRUE) {
-      this->AllocateGrids();
-    }
-    
-    if (FDMCollapseAbsBdName !=NULL && ReadData){
-      if (ReadFile(FDMCollapseAbsBdName, GridRank, GridDimension,
-              GridStartIndex, GridEndIndex, Offset, BaryonField[0],
-              &tempbuffer, 0, 1) == FAIL) {
-        ENZO_FAIL("Error reading density field.\n");
-      }
-    }
+      /* Determine the size of the fields. */
 
-    if (FDMCollapseRePsiName != NULL && ReadData){
-      if (ReadFile(FDMCollapseRePsiName, GridRank, GridDimension,
-              GridStartIndex, GridEndIndex, Offset, BaryonField[RePsiNum],
-              &tempbuffer, 0, 1) == FAIL) {
-        ENZO_FAIL("Error reading real part of wave function.\n");
-      }
-    }
-  
-    if (FDMCollapseImPsiName != NULL && ReadData){
-      if (ReadFile(FDMCollapseImPsiName, GridRank, GridDimension,
-              GridStartIndex, GridEndIndex, Offset, BaryonField[ImPsiNum],
-              &tempbuffer, 0, 1) == FAIL) {
-        ENZO_FAIL("Error reading imaginary part of wave function.\n");
-      }
-    }
+      for (dim = 0; dim < GridRank; dim++)
 
-  } // end: if (NumberOfBaryonFields > 0)
-  } // end: if (ProcessorNumber == MyProcessorNumber)
+        /* Allocate space for the fields. */
+
+        if (ReadData == TRUE) {
+          this->AllocateGrids();
+        }
+
+      if (FDMCollapseAbsBdName != NULL && ReadData) {
+        if (ReadFile(FDMCollapseAbsBdName, GridRank, GridDimension, GridStartIndex, GridEndIndex,
+                     Offset, BaryonField[0], &tempbuffer, 0, 1) == FAIL) {
+          ENZO_FAIL("Error reading density field.\n");
+        }
+      }
+
+      if (FDMCollapseRePsiName != NULL && ReadData) {
+        if (ReadFile(FDMCollapseRePsiName, GridRank, GridDimension, GridStartIndex, GridEndIndex,
+                     Offset, BaryonField[RePsiNum], &tempbuffer, 0, 1) == FAIL) {
+          ENZO_FAIL("Error reading real part of wave function.\n");
+        }
+      }
+
+      if (FDMCollapseImPsiName != NULL && ReadData) {
+        if (ReadFile(FDMCollapseImPsiName, GridRank, GridDimension, GridStartIndex, GridEndIndex,
+                     Offset, BaryonField[ImPsiNum], &tempbuffer, 0, 1) == FAIL) {
+          ENZO_FAIL("Error reading imaginary part of wave function.\n");
+        }
+      }
+
+    }  // end: if (NumberOfBaryonFields > 0)
+  }  // end: if (ProcessorNumber == MyProcessorNumber)
   OldTime = Time;
- 
-  if (io_log) fclose(log_fptr);
+
+  if (io_log)
+    fclose(log_fptr);
 
   /* Set various units. */
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
 
   FLOAT a, dadt;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
-	   &VelocityUnits, Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
   } else {
     HubbleConstantNow = 1.0;
     OmegaMatterNow = 1.0;
-	a = 1.0;
+    a = 1.0;
   }
 
   // If use particle, initial particles according to the FDM values and turn off QuantumPressure
   Eint CollapseTestParticleCount = 0;
   Eint SetupLoopCount, npart = 0;
   Eint ParticleCount = 0;
-  double r,theta,phi;
-  double cluster_radius = 200*3e18/LengthUnits;
+  double r, theta, phi;
+  double cluster_radius = 200 * 3e18 / LengthUnits;
 
-  if (FDMUseParticles > 0){
+  if (FDMUseParticles > 0) {
     if (ProcessorNumber != MyProcessorNumber) {
       NumberOfParticles = (FDMUseParticles > 0) ? 1 : 0;
-    for (dim = 0; dim < GridRank; dim++)
-      NumberOfParticles *= (GridEndIndex[dim] - GridStartIndex[dim] + 1);
-    return SUCCESS;
+      for (dim = 0; dim < GridRank; dim++)
+        NumberOfParticles *= (GridEndIndex[dim] - GridStartIndex[dim] + 1);
+      return SUCCESS;
     }
 
     enzo::print(stdout, "FDMCollapse: initialize particles on processor {} \n", MyProcessorNumber);
-    for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(FDMUseParticles, 1); SetupLoopCount++) {
-     if (SetupLoopCount > 0) {
-      /* If particles already exist (coarse particles), then delete. */
-        if (NumberOfParticles > 0) this->DeleteParticles();
-      /* Use count from previous loop to set particle number. */
+    for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(FDMUseParticles, 1); SetupLoopCount++) {
+      if (SetupLoopCount > 0) {
+        /* If particles already exist (coarse particles), then delete. */
+        if (NumberOfParticles > 0)
+          this->DeleteParticles();
+        /* Use count from previous loop to set particle number. */
         NumberOfParticles = npart;
         npart = 0;
-      /* Allocate space. */
+        /* Allocate space. */
         this->AllocateNewParticles(NumberOfParticles);
-      /* Particle values will be set below. */
+        /* Particle values will be set below. */
       }
-	// set some test particles
-	ParticleCount = 1000;
+      // set some test particles
+      ParticleCount = 1000;
 
-	// set many particles
-	while (ParticleCount > 0) {
+      // set many particles
+      while (ParticleCount > 0) {
         if (SetupLoopCount > 0) {
-		    ParticleMass[npart] = FDMParticleMeanDensity;
-	        ParticleNumber[npart] = CollapseTestParticleCount++;
-            ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
-         // Set random position within cell.
-		    theta = acos(2*(FLOAT(rand())/FLOAT(RAND_MAX) - 0.5));
-			phi = 2*M_PI*(FLOAT(rand())/FLOAT(RAND_MAX));
-		    r = cluster_radius*enzo::pow(FLOAT(rand())/FLOAT(RAND_MAX),1./3.);
-		    ParticlePosition[0][npart] = 0.5 + r*sin(theta)*cos(phi);
-		    ParticlePosition[1][npart] = 0.5 + r*sin(theta)*sin(phi);
-		    ParticlePosition[2][npart] = 0.5 + r*cos(theta);
-			ParticleVelocity[0][npart] = 0.0;//-2.5e6/(LengthUnits/TimeUnits)*sin(theta);
-			ParticleVelocity[1][npart] = 0.0;//2.0e6 /(LengthUnits/TimeUnits);//*cos(theta);
-			ParticleVelocity[2][npart] = 0.0;
-		}
-		ParticleCount--;
-		npart++;
-	}
+          ParticleMass[npart] = FDMParticleMeanDensity;
+          ParticleNumber[npart] = CollapseTestParticleCount++;
+          ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
+          // Set random position within cell.
+          theta = acos(2 * (FLOAT(rand()) / FLOAT(RAND_MAX) - 0.5));
+          phi = 2 * M_PI * (FLOAT(rand()) / FLOAT(RAND_MAX));
+          r = cluster_radius * enzo::pow(FLOAT(rand()) / FLOAT(RAND_MAX), 1. / 3.);
+          ParticlePosition[0][npart] = 0.5 + r * sin(theta) * cos(phi);
+          ParticlePosition[1][npart] = 0.5 + r * sin(theta) * sin(phi);
+          ParticlePosition[2][npart] = 0.5 + r * cos(theta);
+          ParticleVelocity[0][npart] = 0.0;  //-2.5e6/(LengthUnits/TimeUnits)*sin(theta);
+          ParticleVelocity[1][npart] = 0.0;  //2.0e6 /(LengthUnits/TimeUnits);//*cos(theta);
+          ParticleVelocity[2][npart] = 0.0;
+        }
+        ParticleCount--;
+        npart++;
+      }
 
-    // set particles following the FDM density
-    /*
+      // set particles following the FDM density
+      /*
     for (k = 0; k < GridDimension[2]; k++)
     for (j = 0; j < GridDimension[1]; j++)
     for (i = 0; i < GridDimension[0]; i++) {
@@ -338,14 +327,14 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
 	      ParticleCount -= 1.0;
         }// end while
       }
-      }// end for loop over grid */ 
-   } // end loop SetupLoopCount
-   NumberOfParticles = npart;
-   enzo::print("FDMCollapseInitialize: Number of Particles = {} on Processor {}\n", NumberOfParticles, MyProcessorNumber);
+      }// end for loop over grid */
+    }  // end loop SetupLoopCount
+    NumberOfParticles = npart;
+    enzo::print("FDMCollapseInitialize: Number of Particles = {} on Processor {}\n",
+                NumberOfParticles, MyProcessorNumber);
 
-
-  // turn off quantum pressure, do a pure CDM sim
-  // QuantumPressure = 0;
+    // turn off quantum pressure, do a pure CDM sim
+    // QuantumPressure = 0;
   }
   return SUCCESS;
 }

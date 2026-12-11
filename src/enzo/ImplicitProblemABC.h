@@ -39,26 +39,21 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-class ImplicitProblemABC 
-{
-
+class ImplicitProblemABC {
  public:
-
   // Destructor
   //  virtual ~ImplicitProblemABC() = 0;
-  
+
   // Problem initializer
-  virtual Eint Initialize(HierarchyEntry &TopGrid, 
-			 TopGridData &MetaData) = 0;
-  
-  // Problem-specific Linear system setup function, sets up the 
+  virtual Eint Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) = 0;
+
+  // Problem-specific Linear system setup function, sets up the
   //   linear Newton system matrix J(u) given an updated state u.
   virtual Eint WriteParameters(FILE *fptr) = 0;
-  
-  // Problem-specific Linear solver function 
+
+  // Problem-specific Linear solver function
   //   solves ||J(u)*s - b|| to tolerance delta
   virtual Eint Evolve(HierarchyEntry *ThisGrid, Real deltat) = 0;
-  
 };
-  
+
 #endif

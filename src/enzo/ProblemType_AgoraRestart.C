@@ -30,45 +30,39 @@
 #include "EventHooks.h"
 #include "phys_constants.h"
 
-
 #define VCIRC_TABLE_LENGTH 10000
 
 void mt_init(unsigned int seed);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-inline Eint nlines(const char* fname);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
+inline Eint nlines(const char *fname);
 
-Eint nlines(const char* fname) {
-
-  FILE* fptr = fopen(fname, "r");
+Eint nlines(const char *fname) {
+  FILE *fptr = fopen(fname, "r");
   Eint ch, n = 0;
 
-  do
-  {
+  do {
     ch = fgetc(fptr);
-    if(ch == '\n')
+    if (ch == '\n')
       n++;
   } while (ch != EOF);
 
   fclose(fptr);
-  if (debug) enzo::print(stderr, "Read {} lines \n", n);
+  if (debug)
+    enzo::print(stderr, "Read {} lines \n", n);
   return n;
 }
 
 class ProblemType_AgoraRestart;
 
-class AgoraRestartGrid : private grid
-{
+class AgoraRestartGrid : private grid {
   friend class ProblemType_AgoraRestart;
 };
 
-class ProblemType_AgoraRestart : public EnzoProblemType
-{
-private:
+class ProblemType_AgoraRestart : public EnzoProblemType {
+ private:
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT CenterPosition[MAX_DIMENSION];
   Real Bfield[MAX_DIMENSION];
@@ -85,49 +79,43 @@ private:
   Real VCircVelocity[VCIRC_TABLE_LENGTH];
   Eint RefineAtStart;
 
-public:
-  ProblemType_AgoraRestart() : EnzoProblemType()
-  {
+ public:
+  ProblemType_AgoraRestart() : EnzoProblemType() {
     if (MyProcessorNumber == 0)
       std::cout << "Creating problem type Agora Restart" << std::endl;
   }
 
   ~ProblemType_AgoraRestart() {}
 
-  virtual Eint InitializeFromRestart(
-    HierarchyEntry &TopGrid, TopGridData &MetaData)
-  {
+  virtual Eint InitializeFromRestart(HierarchyEntry &TopGrid, TopGridData &MetaData) {
     return SUCCESS;
   }
 
-  virtual Eint InitializeSimulation(
-    FILE *fptr, FILE *Outfptr,
-    HierarchyEntry &TopGrid, TopGridData &MetaData)
-  {
-    if(debug)
-    {
+  virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                    TopGridData &MetaData) {
+    if (debug) {
       enzo::print("Entering AgoraRestartInitialize\n");
       fflush(stdout);
     }
 
     char *DensName = "Density";
-    char *TEName   = "TotalEnergy";
-    char *GEName   = "GasEnergy";
+    char *TEName = "TotalEnergy";
+    char *GEName = "GasEnergy";
     char *Vel1Name = "x-velocity";
     char *Vel2Name = "y-velocity";
     char *Vel3Name = "z-velocity";
     char *ElectronName = "Electron_Density";
-    char *HIName    = "HI_Density";
-    char *HIIName   = "HII_Density";
-    char *HeIName   = "HeI_Density";
-    char *HeIIName  = "HeII_Density";
+    char *HIName = "HI_Density";
+    char *HIIName = "HII_Density";
+    char *HeIName = "HeI_Density";
+    char *HeIIName = "HeII_Density";
     char *HeIIIName = "HeIII_Density";
-    char *HMName    = "HM_Density";
-    char *H2IName   = "H2I_Density";
-    char *H2IIName  = "H2II_Density";
-    char *DIName    = "DI_Density";
-    char *DIIName   = "DII_Density";
-    char *HDIName   = "HDI_Density";
+    char *HMName = "HM_Density";
+    char *H2IName = "H2I_Density";
+    char *H2IIName = "H2II_Density";
+    char *DIName = "DI_Density";
+    char *DIIName = "DII_Density";
+    char *HDIName = "HDI_Density";
     char *MetalName = "Metal_Density";
     char *MetalSNIaName = "MetalSNIa_Density";
     char *MetalSNIIName = "MetalSNII_Density";
@@ -139,18 +127,16 @@ public:
     /* local declarations */
 
     char line[MAX_LINE_LENGTH];
-    Eint  i, ret, level;
+    Eint i, ret, level;
 
     /* make sure it is 3D */
 
-    if (MetaData.TopGridRank != 3)
-    {
+    if (MetaData.TopGridRank != 3) {
       enzo::print("Cannot do AcoraRestart in {} dimension(s)\n", MetaData.TopGridRank);
       ENZO_FAIL("Agora Restart simulations must be 3D!");
     }
 
-    for (i=0; i < MAX_DIMENSION; i++)
-    {
+    for (i = 0; i < MAX_DIMENSION; i++) {
       this->CenterPosition[i] = 0.5;
       this->Bfield[i] = 0.;
     }
@@ -160,23 +146,22 @@ public:
     // Mass: 10^9 Msun
     // Length: kpc
     // Temperature: K
-    this->ScaleLength         = .0343218;
-    this->ScaleHeight         = .00343218;
-    this->DiskMass            = 42.9661;
-    this->GasFraction         = 0.2;
-    this->DiskTemperature     = 1e4;
-    this->DiskMetallicity     = 0.0;
-    this->HaloMass            = 0.10000;
-    this->HaloTemperature     = this->DiskTemperature;
-    this->HaloMetallicity     = 0.0;
-    this->RefineAtStart       = TRUE;
+    this->ScaleLength = .0343218;
+    this->ScaleHeight = .00343218;
+    this->DiskMass = 42.9661;
+    this->GasFraction = 0.2;
+    this->DiskTemperature = 1e4;
+    this->DiskMetallicity = 0.0;
+    this->HaloMass = 0.10000;
+    this->HaloTemperature = this->DiskTemperature;
+    this->HaloMetallicity = 0.0;
+    this->RefineAtStart = TRUE;
 
     // set this from global data (kind of a hack)
     TestProblemData.MultiSpecies = MultiSpecies;
 
     /* read input from file */
-    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
-    {
+    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
       ret = 0;
       ret += enzo::read_param_array(line, "AgoraRestartCenterPosition", CenterPosition, 3);
       ret += enzo::read_param(line, "AgoraRestartScaleLength", ScaleLength);
@@ -191,50 +176,55 @@ public:
       ret += enzo::read_param_array(line, "AgoraRestartMagneticField", Bfield, 3);
 
       ret += enzo::read_param(line, "AgoraRestartRefineAtStart", RefineAtStart);
-      ret += enzo::read_param(line, "AgoraRestartHydrogenFractionByMass", TestProblemData.HydrogenFractionByMass);
-      ret += enzo::read_param(line, "AgoraRestartHeliumFractionByMass", TestProblemData.HeliumFractionByMass);
-      ret += enzo::read_param(line, "AgoraRestartMetalFractionByMass", TestProblemData.MetalFractionByMass);
-      ret += enzo::read_param(line, "AgoraRestartDeuteriumToHydrogenRatio", TestProblemData.DeuteriumToHydrogenRatio);
+      ret += enzo::read_param(line, "AgoraRestartHydrogenFractionByMass",
+                              TestProblemData.HydrogenFractionByMass);
+      ret += enzo::read_param(line, "AgoraRestartHeliumFractionByMass",
+                              TestProblemData.HeliumFractionByMass);
+      ret += enzo::read_param(line, "AgoraRestartMetalFractionByMass",
+                              TestProblemData.MetalFractionByMass);
+      ret += enzo::read_param(line, "AgoraRestartDeuteriumToHydrogenRatio",
+                              TestProblemData.DeuteriumToHydrogenRatio);
       ret += enzo::read_param(line, "AgoraRestartInitialHIFraction", TestProblemData.HI_Fraction);
       ret += enzo::read_param(line, "AgoraRestartInitialHIIFraction", TestProblemData.HII_Fraction);
       ret += enzo::read_param(line, "AgoraRestartInitialHeIFraction", TestProblemData.HeI_Fraction);
-      ret += enzo::read_param(line, "AgoraRestartInitialHeIIFraction", TestProblemData.HeII_Fraction);
-      ret += enzo::read_param(line, "AgoraRestartInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
+      ret +=
+          enzo::read_param(line, "AgoraRestartInitialHeIIFraction", TestProblemData.HeII_Fraction);
+      ret += enzo::read_param(line, "AgoraRestartInitialHeIIIFraction",
+                              TestProblemData.HeIII_Fraction);
       ret += enzo::read_param(line, "AgoraRestartInitialHMFraction", TestProblemData.HM_Fraction);
       ret += enzo::read_param(line, "AgoraRestartInitialH2IFraction", TestProblemData.H2I_Fraction);
-      ret += enzo::read_param(line, "AgoraRestartInitialH2IIFraction", TestProblemData.H2II_Fraction);
+      ret +=
+          enzo::read_param(line, "AgoraRestartInitialH2IIFraction", TestProblemData.H2II_Fraction);
       ret += enzo::read_param(line, "AgoraRestartInitialDIFraction", TestProblemData.DI_Fraction);
       ret += enzo::read_param(line, "AgoraRestartInitialDIIFraction", TestProblemData.DII_Fraction);
       ret += enzo::read_param(line, "AgoraRestartInitialHDIFraction", TestProblemData.HDI_Fraction);
-      ret += enzo::read_param(line, "AgoraRestartUseMetallicityField", TestProblemData.UseMetallicityField);
-
+      ret += enzo::read_param(line, "AgoraRestartUseMetallicityField",
+                              TestProblemData.UseMetallicityField);
 
       if (ret == 0 && strstr(line, "=") &&
-	  (strstr(line, "AgoraRestart") || strstr(line, "TestProblem")) &&
-	  line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print(stderr, "*** warning: the following parameter line from AgoraRestart was not interpreted:\n{}\n", line);
+          (strstr(line, "AgoraRestart") || strstr(line, "TestProblem")) && line[0] != '#' &&
+          MyProcessorNumber == ROOT_PROCESSOR)
+        enzo::print(stderr,
+                    "*** warning: the following parameter line from AgoraRestart was not "
+                    "interpreted:\n{}\n",
+                    line);
 
-    } // end input from parameter file
+    }  // end input from parameter file
 
     // Read in circular velocity table
 
     this->ReadInVcircData();
 
-
-
-
     /* set up top grid */
 
     Real dummy_density = 1.0;
-    Real dummy_gas_energy = 1.0; // Only used if DualEnergyFormalism is True
+    Real dummy_gas_energy = 1.0;  // Only used if DualEnergyFormalism is True
     Real dummy_total_energy = 1.0;
     Real dummy_velocity[3] = {0.0, 0.0, 0.0};
-    Real dummy_b_field[3] = {1e-20, 1e-20, 1e-20}; // Only set if HydroMethod = mhd_rk
+    Real dummy_b_field[3] = {1e-20, 1e-20, 1e-20};  // Only set if HydroMethod = mhd_rk
 
-    if (this->InitializeUniformGrid(
-	  TopGrid.GridData, dummy_density, dummy_total_energy,
-	  dummy_gas_energy, dummy_velocity, dummy_b_field) == FAIL)
-    {
+    if (this->InitializeUniformGrid(TopGrid.GridData, dummy_density, dummy_total_energy,
+                                    dummy_gas_energy, dummy_velocity, dummy_b_field) == FAIL) {
       ENZO_FAIL("Error in InitializeUniformGrid");
     }
 
@@ -248,97 +238,89 @@ public:
     if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
       MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
       for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-	MinimumMassForRefinement[0] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	  Real(MetaData.TopGridDims[dim]);
+        MinimumMassForRefinement[0] *=
+            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
     }
 
     /* If requested, refine the grid to the desired level. */
 
-    if (RefineAtStart)
-    {
+    if (RefineAtStart) {
       /* Declare, initialize, and fill out the first level of the LevelArray. */
       LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
       for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-	LevelArray[level] = NULL;
+        LevelArray[level] = NULL;
       AddLevel(LevelArray, &TopGrid, 0);
 
       /* Add levels to the maximum depth or until no new levels are created,
 	 and re-initialize the level after it is created. */
       for (level = 0; level < MaximumRefinementLevel; level++) {
-	if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	  enzo::print(stderr, "Error in RebuildHierarchy.\n");
-	  return FAIL;
-	}
-	if (LevelArray[level+1] == NULL)
-	  break;
-	LevelHierarchyEntry *Temp = LevelArray[level+1];
-	while (Temp != NULL) {
-	  if (this->InitializeGrid(Temp->GridData, TopGrid, MetaData) == FAIL)
-	  {
-	    ENZO_FAIL("Error in AgoraRestart->InitializeGrid");
-	  }
-	  Temp = Temp->NextGridThisLevel;
-	} // end: loop over grids on this level
-      } // end: loop over levels
+        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
+          enzo::print(stderr, "Error in RebuildHierarchy.\n");
+          return FAIL;
+        }
+        if (LevelArray[level + 1] == NULL)
+          break;
+        LevelHierarchyEntry *Temp = LevelArray[level + 1];
+        while (Temp != NULL) {
+          if (this->InitializeGrid(Temp->GridData, TopGrid, MetaData) == FAIL) {
+            ENZO_FAIL("Error in AgoraRestart->InitializeGrid");
+          }
+          Temp = Temp->NextGridThisLevel;
+        }  // end: loop over grids on this level
+      }  // end: loop over levels
     }
-
-
 
     /* set up field names and units */
     Eint count = 0;
     DataLabel[count++] = DensName;
     DataLabel[count++] = Vel1Name;
-    if(MetaData.TopGridRank > 1)
+    if (MetaData.TopGridRank > 1)
       DataLabel[count++] = Vel2Name;
-    if(MetaData.TopGridRank > 2)
+    if (MetaData.TopGridRank > 2)
       DataLabel[count++] = Vel3Name;
     DataLabel[count++] = TEName;
     if (DualEnergyFormalism)
       DataLabel[count++] = GEName;
 
     if (HydroMethod == MHD_RK) {
-      DataLabel[count++] = (char*) BxName;
-      DataLabel[count++] = (char*) ByName;
-      DataLabel[count++] = (char*) BzName;
-      DataLabel[count++] = (char*) PhiName;
+      DataLabel[count++] = (char *)BxName;
+      DataLabel[count++] = (char *)ByName;
+      DataLabel[count++] = (char *)BzName;
+      DataLabel[count++] = (char *)PhiName;
     }
 
-    if (MultiSpecies)
-    {
+    if (MultiSpecies) {
       DataLabel[count++] = ElectronName;
       DataLabel[count++] = HIName;
       DataLabel[count++] = HIIName;
       DataLabel[count++] = HeIName;
       DataLabel[count++] = HeIIName;
       DataLabel[count++] = HeIIIName;
-      if (MultiSpecies > 1)
-      {
-	DataLabel[count++] = HMName;
-	DataLabel[count++] = H2IName;
-	DataLabel[count++] = H2IIName;
+      if (MultiSpecies > 1) {
+        DataLabel[count++] = HMName;
+        DataLabel[count++] = H2IName;
+        DataLabel[count++] = H2IIName;
       }
-      if (MultiSpecies > 2)
-      {
-	DataLabel[count++] = DIName;
-	DataLabel[count++] = DIIName;
-	DataLabel[count++] = HDIName;
+      if (MultiSpecies > 2) {
+        DataLabel[count++] = DIName;
+        DataLabel[count++] = DIIName;
+        DataLabel[count++] = HDIName;
       }
     }
     if (TestProblemData.UseMetallicityField)
       DataLabel[count++] = MetalName;
     if (StarMakerTypeIaSNe)
-        DataLabel[count++] = MetalSNIaName;
+      DataLabel[count++] = MetalSNIaName;
     if (StarMakerTypeIISNeMetalField)
-        DataLabel[count++] = MetalSNIIName;
+      DataLabel[count++] = MetalSNIIName;
     for (i = 0; i < count; i++)
       DataUnits[i] = NULL;
 
-
-
-    if (MyProcessorNumber == ROOT_PROCESSOR)
-    {
-      enzo::print(Outfptr, "AgoraRestartCenterPosition          = {:f} {:f} {:f}\n", CenterPosition[0], CenterPosition[1], CenterPosition[2]);
-      enzo::print(Outfptr, "AgoraRestartMagneticField           = {:f} {:f} {:f}", Bfield[0], Bfield[1], Bfield[2]);
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(Outfptr, "AgoraRestartCenterPosition          = {:f} {:f} {:f}\n",
+                  CenterPosition[0], CenterPosition[1], CenterPosition[2]);
+      enzo::print(Outfptr, "AgoraRestartMagneticField           = {:f} {:f} {:f}", Bfield[0],
+                  Bfield[1], Bfield[2]);
       enzo::print(Outfptr, "AgoraRestartScaleLength             = {:f}\n", ScaleLength);
       enzo::print(Outfptr, "AgoraRestartScaleHeight             = {:f}\n", ScaleHeight);
       enzo::print(Outfptr, "AgoraRestartDiskMass                = {:f}\n", DiskMass);
@@ -347,79 +329,83 @@ public:
       enzo::print(Outfptr, "AgoraRestartHaloMass                = {:f}\n", HaloMass);
       enzo::print(Outfptr, "AgoraRestartHaloTemperature         = {:f}\n", HaloTemperature);
       enzo::print(Outfptr, "AgoraRestartRefineAtStart           = {}\n", RefineAtStart);
-      enzo::print(Outfptr, "AgoraRestartHydrogenFractionByMass = {:f}\n", TestProblemData.HydrogenFractionByMass);
-      enzo::print(Outfptr, "AgoraRestartHeliumFractionByMass = {:f}\n", TestProblemData.HeliumFractionByMass);
-      enzo::print(Outfptr, "AgoraRestartMetalFractionByMass = {:f}\n", TestProblemData.MetalFractionByMass);
+      enzo::print(Outfptr, "AgoraRestartHydrogenFractionByMass = {:f}\n",
+                  TestProblemData.HydrogenFractionByMass);
+      enzo::print(Outfptr, "AgoraRestartHeliumFractionByMass = {:f}\n",
+                  TestProblemData.HeliumFractionByMass);
+      enzo::print(Outfptr, "AgoraRestartMetalFractionByMass = {:f}\n",
+                  TestProblemData.MetalFractionByMass);
       enzo::print(Outfptr, "AgoraRestartInitialHIFraction  = {:f}\n", TestProblemData.HI_Fraction);
-      enzo::print(Outfptr, "AgoraRestartInitialHIIFraction  = {:f}\n", TestProblemData.HII_Fraction);
-      enzo::print(Outfptr, "AgoraRestartInitialHeIFraction  = {:f}\n", TestProblemData.HeI_Fraction);
-      enzo::print(Outfptr, "AgoraRestartInitialHeIIFraction  = {:f}\n", TestProblemData.HeII_Fraction);
-      enzo::print(Outfptr, "AgoraRestartInitialHeIIIIFraction  = {:f}\n", TestProblemData.HeIII_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHIIFraction  = {:f}\n",
+                  TestProblemData.HII_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHeIFraction  = {:f}\n",
+                  TestProblemData.HeI_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHeIIFraction  = {:f}\n",
+                  TestProblemData.HeII_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHeIIIIFraction  = {:f}\n",
+                  TestProblemData.HeIII_Fraction);
       enzo::print(Outfptr, "AgoraRestartInitialHMFraction  = {:f}\n", TestProblemData.HM_Fraction);
-      enzo::print(Outfptr, "AgoraRestartInitialH2IFraction  = {:f}\n", TestProblemData.H2I_Fraction);
-      enzo::print(Outfptr, "AgoraRestartInitialH2IIFraction  = {:f}\n", TestProblemData.H2II_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialH2IFraction  = {:f}\n",
+                  TestProblemData.H2I_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialH2IIFraction  = {:f}\n",
+                  TestProblemData.H2II_Fraction);
       enzo::print(Outfptr, "AgoraRestartInitialDIFraction  = {:f}\n", TestProblemData.DI_Fraction);
-      enzo::print(Outfptr, "AgoraRestartInitialDIIFraction  = {:f}\n", TestProblemData.DII_Fraction);
-      enzo::print(Outfptr, "AgoraRestartInitialHDIFraction  = {:f}\n", TestProblemData.HDI_Fraction);
-      enzo::print(Outfptr, "AgoraRestartUseMetallicityField  = {}\n", TestProblemData.UseMetallicityField);
+      enzo::print(Outfptr, "AgoraRestartInitialDIIFraction  = {:f}\n",
+                  TestProblemData.DII_Fraction);
+      enzo::print(Outfptr, "AgoraRestartInitialHDIFraction  = {:f}\n",
+                  TestProblemData.HDI_Fraction);
+      enzo::print(Outfptr, "AgoraRestartUseMetallicityField  = {}\n",
+                  TestProblemData.UseMetallicityField);
     }
- 
+
     return SUCCESS;
 
-  } // InitializeSimulation
+  }  // InitializeSimulation
 
-  Eint InitializeGrid(grid *thisgrid_orig, HierarchyEntry &TopGrid,
-		     TopGridData &MetaData)
-  {
-
-    if(debug)
+  Eint InitializeGrid(grid *thisgrid_orig, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+    if (debug)
       enzo::print("Entering AgoraRestart InitializeGrid\n");
 
-    AgoraRestartGrid *thisgrid =
-      static_cast<AgoraRestartGrid *>(thisgrid_orig);
+    AgoraRestartGrid *thisgrid = static_cast<AgoraRestartGrid *>(thisgrid_orig);
 
     if (thisgrid->ProcessorNumber != MyProcessorNumber)
       return SUCCESS;
 
     /* Get units */
-    Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
-      TemperatureUnits=1;
-    double MassUnits=1;
+    Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
+    double MassUnits = 1;
 
-    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-		 &TimeUnits, &VelocityUnits, &MassUnits, thisgrid->Time) == FAIL) {
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 &MassUnits, thisgrid->Time) == FAIL) {
       ENZO_FAIL("Error in GetUnits.");
     }
 
     /* Identify physical quantities */
     Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum, MetalNum;
 
-    Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
+    Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+        HDINum;
 
-    if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-					     Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum) == FAIL) {
+    if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
+                                             B1Num, B2Num, B3Num, PhiNum) == FAIL) {
       enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
       ENZO_FAIL("");
     }
 
     if (TestProblemData.MultiSpecies)
-      if (thisgrid->IdentifySpeciesFields(
-	    DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-	    HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL)
-	ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
+      if (thisgrid->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum,
+                                          H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL)
+        ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
 
     Eint MetallicityField = FALSE;
-    if ((MetalNum = FindField(
-	   Metallicity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields)
-	  ) != -1)
+    if ((MetalNum = FindField(Metallicity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields)) !=
+        -1)
       MetallicityField = TRUE;
     else
       MetalNum = 0;
 
-    Eint dim, i, j, k, size, index=0;
-    Real RhoZero, DiskGasEnergy, DiskDensity, HaloGasEnergy, HaloDensity,
-      BoxVolume, vcirc, mu;
+    Eint dim, i, j, k, size, index = 0;
+    Real RhoZero, DiskGasEnergy, DiskDensity, HaloGasEnergy, HaloDensity, BoxVolume, vcirc, mu;
     FLOAT x, y, z, radius, xy_radius, cellwidth;
 
     /* Compute size of this grid */
@@ -437,349 +423,325 @@ public:
 
     if (TestProblemData.MultiSpecies == FALSE)
       mu = Mu;
-    else
-    {
+    else {
       // Atomic hydrogen
       mu = TestProblemData.HydrogenFractionByMass *
-	(TestProblemData.HI_Fraction + 2.0*TestProblemData.HII_Fraction);
+           (TestProblemData.HI_Fraction + 2.0 * TestProblemData.HII_Fraction);
 
       // Helium
       mu += TestProblemData.HeliumFractionByMass / 4.0 *
-	(TestProblemData.HeI_Fraction + 2.0*TestProblemData.HeII_Fraction +
-	 3.0*TestProblemData.HeIII_Fraction);
+            (TestProblemData.HeI_Fraction + 2.0 * TestProblemData.HeII_Fraction +
+             3.0 * TestProblemData.HeIII_Fraction);
 
       // Molecular hydrogen, ignore Deuterium
       if (TestProblemData.MultiSpecies > 1)
-	mu += TestProblemData.HydrogenFractionByMass / 2.0 *
-	  (TestProblemData.H2I_Fraction + 2.0*TestProblemData.H2II_Fraction);
+        mu += TestProblemData.HydrogenFractionByMass / 2.0 *
+              (TestProblemData.H2I_Fraction + 2.0 * TestProblemData.H2II_Fraction);
 
       // Metals
       if (TestProblemData.UseMetallicityField)
-	mu += TestProblemData.MetalFractionByMass / 16.0;
+        mu += TestProblemData.MetalFractionByMass / 16.0;
 
       mu = enzo::pow(mu, -1);
-
     }
 
     /* Find global physical properties */
-    RhoZero = this->DiskMass * this->GasFraction / (4.*pi) /
-      (enzo::pow((this->ScaleLength),2)*(this->ScaleHeight));
+    RhoZero = this->DiskMass * this->GasFraction / (4. * pi) /
+              (enzo::pow((this->ScaleLength), 2) * (this->ScaleHeight));
 
-    HaloGasEnergy = this->HaloTemperature / mu / (Gamma - 1) /
-      TemperatureUnits;
+    HaloGasEnergy = this->HaloTemperature / mu / (Gamma - 1) / TemperatureUnits;
 
     HaloDensity = this->HaloMass / BoxVolume;
 
-    DiskGasEnergy = this->DiskTemperature / mu / (Gamma - 1) /
-      TemperatureUnits;
+    DiskGasEnergy = this->DiskTemperature / mu / (Gamma - 1) / TemperatureUnits;
 
     /* Loop over the mesh. */
 
-    for (k = 0; k < thisgrid->GridDimension[2]; k++)
-    {
-      for (j = 0; j < thisgrid->GridDimension[1]; j++)
-      {
-	for (i = 0; i < thisgrid->GridDimension[0]; i++, index++)
-	{
-	  /* Compute position */
+    for (k = 0; k < thisgrid->GridDimension[2]; k++) {
+      for (j = 0; j < thisgrid->GridDimension[1]; j++) {
+        for (i = 0; i < thisgrid->GridDimension[0]; i++, index++) {
+          /* Compute position */
 
-	  x = (thisgrid->CellLeftEdge[0][i] + 0.5*thisgrid->CellWidth[0][i]) *
-	    LengthUnits;
-	  y = (thisgrid->CellLeftEdge[1][j] + 0.5*thisgrid->CellWidth[1][j]) *
-	    LengthUnits;
-	  z = (thisgrid->CellLeftEdge[2][k] + 0.5*thisgrid->CellWidth[2][k]) *
-	    LengthUnits;
+          x = (thisgrid->CellLeftEdge[0][i] + 0.5 * thisgrid->CellWidth[0][i]) * LengthUnits;
+          y = (thisgrid->CellLeftEdge[1][j] + 0.5 * thisgrid->CellWidth[1][j]) * LengthUnits;
+          z = (thisgrid->CellLeftEdge[2][k] + 0.5 * thisgrid->CellWidth[2][k]) * LengthUnits;
 
-	  x -= this->CenterPosition[0]*LengthUnits;
-	  y -= this->CenterPosition[1]*LengthUnits;
-	  z -= this->CenterPosition[2]*LengthUnits;
+          x -= this->CenterPosition[0] * LengthUnits;
+          y -= this->CenterPosition[1] * LengthUnits;
+          z -= this->CenterPosition[2] * LengthUnits;
 
-	  radius = sqrt(enzo::pow(x, 2) +
-			enzo::pow(y, 2) +
-			enzo::pow(z, 2) );
+          radius = sqrt(enzo::pow(x, 2) + enzo::pow(y, 2) + enzo::pow(z, 2));
 
-	  xy_radius = sqrt(enzo::pow(x, 2) +
-			   enzo::pow(y, 2) );
+          xy_radius = sqrt(enzo::pow(x, 2) + enzo::pow(y, 2));
 
-	  /* Find disk density, halo density and internal energy */
+          /* Find disk density, halo density and internal energy */
 
-	  DiskDensity = gauss_mass(RhoZero, x/LengthUnits, y/LengthUnits,
-				   z/LengthUnits, cellwidth) / enzo::pow(cellwidth, 3);
+          DiskDensity =
+              gauss_mass(RhoZero, x / LengthUnits, y / LengthUnits, z / LengthUnits, cellwidth) /
+              enzo::pow(cellwidth, 3);
 
-	  if ( HaloDensity*HaloTemperature > DiskDensity*DiskTemperature )
-	  {
-	    thisgrid->BaryonField[DensNum][index] = HaloDensity;
-	    thisgrid->BaryonField[TENum][index] = HaloGasEnergy;
-	    if (DualEnergyFormalism)
-	      thisgrid->BaryonField[GENum][index] = HaloGasEnergy;
+          if (HaloDensity * HaloTemperature > DiskDensity * DiskTemperature) {
+            thisgrid->BaryonField[DensNum][index] = HaloDensity;
+            thisgrid->BaryonField[TENum][index] = HaloGasEnergy;
+            if (DualEnergyFormalism)
+              thisgrid->BaryonField[GENum][index] = HaloGasEnergy;
 
+            thisgrid->BaryonField[Vel1Num][index] = 0;
+            thisgrid->BaryonField[Vel2Num][index] = 0;
+            thisgrid->BaryonField[Vel3Num][index] = 0;
 
-	    thisgrid->BaryonField[Vel1Num][index] = 0;
-	    thisgrid->BaryonField[Vel2Num][index] = 0;
-	    thisgrid->BaryonField[Vel3Num][index] = 0;
+            if (TestProblemData.UseMetallicityField)
+              thisgrid->BaryonField[MetalNum][index] = thisgrid->BaryonField[DensNum][index] *
+                                                       TestProblemData.MetalFractionByMass *
+                                                       HaloMetallicity;
+          } else  // Ok, we're in the disk
+          {
+            thisgrid->BaryonField[DensNum][index] = DiskDensity;
 
-	    if (TestProblemData.UseMetallicityField)
-	      thisgrid->BaryonField[MetalNum][index] = thisgrid->BaryonField[DensNum][index] *
-		TestProblemData.MetalFractionByMass * HaloMetallicity;
-	  }
-	  else // Ok, we're in the disk
-	  {
-	    thisgrid->BaryonField[DensNum][index] = DiskDensity;
+            vcirc = this->InterpolateVcircTable(xy_radius);
 
-	    vcirc = this->InterpolateVcircTable(xy_radius);
+            thisgrid->BaryonField[Vel1Num][index] = -vcirc * y / xy_radius / VelocityUnits;
+            thisgrid->BaryonField[Vel2Num][index] = vcirc * x / xy_radius / VelocityUnits;
+            thisgrid->BaryonField[Vel3Num][index] = 0;
 
-	    thisgrid->BaryonField[Vel1Num][index] =
-	      -vcirc*y/xy_radius/VelocityUnits;
-	    thisgrid->BaryonField[Vel2Num][index] =
-	      vcirc*x/xy_radius/VelocityUnits;
-	    thisgrid->BaryonField[Vel3Num][index] = 0;
+            thisgrid->BaryonField[TENum][index] = DiskGasEnergy;
+            if (HydroMethod != Zeus_Hydro) {
+              thisgrid->BaryonField[TENum][index] +=
+                  0.5 * (enzo::pow(thisgrid->BaryonField[Vel1Num][index], 2) +
+                         enzo::pow(thisgrid->BaryonField[Vel2Num][index], 2) +
+                         enzo::pow(thisgrid->BaryonField[Vel3Num][index], 2));
+            }
 
-	    thisgrid->BaryonField[TENum][index] = DiskGasEnergy; 
-	    if(HydroMethod != Zeus_Hydro) {
-	      thisgrid->BaryonField[TENum][index] +=  0.5 *
-		(enzo::pow(thisgrid->BaryonField[Vel1Num][index],2) +
-		 enzo::pow(thisgrid->BaryonField[Vel2Num][index],2) +
-		 enzo::pow(thisgrid->BaryonField[Vel3Num][index],2));
-	    }
-	    
-	    if (DualEnergyFormalism)
-	      {
-		thisgrid->BaryonField[GENum][index] = DiskGasEnergy;
-	      }
+            if (DualEnergyFormalism) {
+              thisgrid->BaryonField[GENum][index] = DiskGasEnergy;
+            }
 
-	    if (TestProblemData.UseMetallicityField) {
-	      thisgrid->BaryonField[MetalNum][index] = thisgrid->BaryonField[DensNum][index] *
-		TestProblemData.MetalFractionByMass * DiskMetallicity;
-
-	    }
-	  }
-      if (StarMakerTypeIaSNe) {
-          Eint SNIaNum = FindField(MetalSNIaDensity , thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
-          if(SNIaNum != -1) {
-              thisgrid->BaryonField[SNIaNum][index] = thisgrid->BaryonField[DensNum][index] * 1.0e-8;
+            if (TestProblemData.UseMetallicityField) {
+              thisgrid->BaryonField[MetalNum][index] = thisgrid->BaryonField[DensNum][index] *
+                                                       TestProblemData.MetalFractionByMass *
+                                                       DiskMetallicity;
+            }
           }
-      }
-      if (StarMakerTypeIISNeMetalField) {
-          Eint SNIINum = FindField(MetalSNIIDensity , thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
-          if(SNIINum != -1) {
-              thisgrid->BaryonField[SNIINum][index] = thisgrid->BaryonField[DensNum][index] * 1.0e-8;
+          if (StarMakerTypeIaSNe) {
+            Eint SNIaNum =
+                FindField(MetalSNIaDensity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
+            if (SNIaNum != -1) {
+              thisgrid->BaryonField[SNIaNum][index] =
+                  thisgrid->BaryonField[DensNum][index] * 1.0e-8;
+            }
           }
-          else {
+          if (StarMakerTypeIISNeMetalField) {
+            Eint SNIINum =
+                FindField(MetalSNIIDensity, thisgrid->FieldType, thisgrid->NumberOfBaryonFields);
+            if (SNIINum != -1) {
+              thisgrid->BaryonField[SNIINum][index] =
+                  thisgrid->BaryonField[DensNum][index] * 1.0e-8;
+            } else {
               ENZO_FAIL("Thought we would find a SNII field but did not.");
+            }
           }
-      }
 
-	  if(TestProblemData.MultiSpecies)
-	  {
-	    thisgrid->BaryonField[HINum][index] = TestProblemData.HI_Fraction *
-	      TestProblemData.HydrogenFractionByMass * thisgrid->BaryonField[DensNum][index];
+          if (TestProblemData.MultiSpecies) {
+            thisgrid->BaryonField[HINum][index] = TestProblemData.HI_Fraction *
+                                                  TestProblemData.HydrogenFractionByMass *
+                                                  thisgrid->BaryonField[DensNum][index];
 
-	    thisgrid->BaryonField[HIINum][index] = TestProblemData.HII_Fraction *
-	      TestProblemData.HydrogenFractionByMass * thisgrid->BaryonField[DensNum][index];
+            thisgrid->BaryonField[HIINum][index] = TestProblemData.HII_Fraction *
+                                                   TestProblemData.HydrogenFractionByMass *
+                                                   thisgrid->BaryonField[DensNum][index];
 
-	    thisgrid->BaryonField[HeINum][index] = TestProblemData.HeI_Fraction *
-	      TestProblemData.HeliumFractionByMass * thisgrid->BaryonField[DensNum][index];
+            thisgrid->BaryonField[HeINum][index] = TestProblemData.HeI_Fraction *
+                                                   TestProblemData.HeliumFractionByMass *
+                                                   thisgrid->BaryonField[DensNum][index];
 
-	    thisgrid->BaryonField[HeIINum][index] = TestProblemData.HeII_Fraction *
-	      TestProblemData.HeliumFractionByMass * thisgrid->BaryonField[DensNum][index];
+            thisgrid->BaryonField[HeIINum][index] = TestProblemData.HeII_Fraction *
+                                                    TestProblemData.HeliumFractionByMass *
+                                                    thisgrid->BaryonField[DensNum][index];
 
-	    thisgrid->BaryonField[HeIIINum][index] = TestProblemData.HeIII_Fraction *
-	      TestProblemData.HeliumFractionByMass * thisgrid->BaryonField[DensNum][index];
+            thisgrid->BaryonField[HeIIINum][index] = TestProblemData.HeIII_Fraction *
+                                                     TestProblemData.HeliumFractionByMass *
+                                                     thisgrid->BaryonField[DensNum][index];
 
-	    if(TestProblemData.MultiSpecies > 1){
-	      thisgrid->BaryonField[HMNum][index] = TestProblemData.HM_Fraction *
-		TestProblemData.HydrogenFractionByMass * thisgrid->BaryonField[DensNum][index];
+            if (TestProblemData.MultiSpecies > 1) {
+              thisgrid->BaryonField[HMNum][index] = TestProblemData.HM_Fraction *
+                                                    TestProblemData.HydrogenFractionByMass *
+                                                    thisgrid->BaryonField[DensNum][index];
 
-	      thisgrid->BaryonField[H2INum][index] = 2 * TestProblemData.H2I_Fraction *
-		TestProblemData.HydrogenFractionByMass * thisgrid->BaryonField[DensNum][index];
+              thisgrid->BaryonField[H2INum][index] = 2 * TestProblemData.H2I_Fraction *
+                                                     TestProblemData.HydrogenFractionByMass *
+                                                     thisgrid->BaryonField[DensNum][index];
 
-	      thisgrid->BaryonField[H2IINum][index] = 2 * TestProblemData.H2II_Fraction *
-		TestProblemData.HydrogenFractionByMass * thisgrid->BaryonField[DensNum][index];
-	    }
+              thisgrid->BaryonField[H2IINum][index] = 2 * TestProblemData.H2II_Fraction *
+                                                      TestProblemData.HydrogenFractionByMass *
+                                                      thisgrid->BaryonField[DensNum][index];
+            }
 
-	    if (TestProblemData.MultiSpecies > 1)
-	      thisgrid->BaryonField[HIINum][index] -=
-		(thisgrid->BaryonField[HMNum][index] + thisgrid->BaryonField[H2IINum][index]
-		 + thisgrid->BaryonField[H2INum][index]);
+            if (TestProblemData.MultiSpecies > 1)
+              thisgrid->BaryonField[HIINum][index] -=
+                  (thisgrid->BaryonField[HMNum][index] + thisgrid->BaryonField[H2IINum][index] +
+                   thisgrid->BaryonField[H2INum][index]);
 
-	    // Electron "density" (remember, this is a factor of m_p/m_e scaled
-	    // from the 'normal' density for convenience) is calculated by
-	    // summing up all of the ionized species.  The factors of 0.25 and
-	    // 0.5 in front of HeII and HeIII are to fix the fact that we're
-	    // calculating mass density, not number density (because the
-	    // thisgrid->BaryonField values are 4x as heavy for helium for a single
-	    // electron)
-	    thisgrid->BaryonField[DeNum][index] = thisgrid->BaryonField[HIINum][index] +
-	      0.25*thisgrid->BaryonField[HeIINum][index] +
-	      0.5*thisgrid->BaryonField[HeIIINum][index];
+            // Electron "density" (remember, this is a factor of m_p/m_e scaled
+            // from the 'normal' density for convenience) is calculated by
+            // summing up all of the ionized species.  The factors of 0.25 and
+            // 0.5 in front of HeII and HeIII are to fix the fact that we're
+            // calculating mass density, not number density (because the
+            // thisgrid->BaryonField values are 4x as heavy for helium for a single
+            // electron)
+            thisgrid->BaryonField[DeNum][index] = thisgrid->BaryonField[HIINum][index] +
+                                                  0.25 * thisgrid->BaryonField[HeIINum][index] +
+                                                  0.5 * thisgrid->BaryonField[HeIIINum][index];
 
-	    if (TestProblemData.MultiSpecies > 1)
-	      thisgrid->BaryonField[DeNum][index] += 0.5*thisgrid->BaryonField[H2IINum][index] -
-		thisgrid->BaryonField[HMNum][index];
+            if (TestProblemData.MultiSpecies > 1)
+              thisgrid->BaryonField[DeNum][index] +=
+                  0.5 * thisgrid->BaryonField[H2IINum][index] - thisgrid->BaryonField[HMNum][index];
 
-	    // Set deuterium species (assumed to be a negligible fraction of the
-	    // total, so not counted in the conservation)
-	    if(TestProblemData.MultiSpecies > 2){
-	      thisgrid->BaryonField[DINum ][index] =
-		CoolData.DeuteriumToHydrogenRatio * thisgrid->BaryonField[HINum][index];
-	      thisgrid->BaryonField[DIINum][index] =
-		CoolData.DeuteriumToHydrogenRatio * thisgrid->BaryonField[HIINum][index];
-	      thisgrid->BaryonField[HDINum][index] = 0.75 *
-		CoolData.DeuteriumToHydrogenRatio * thisgrid->BaryonField[H2INum][index];
-	    }
-	  } // if(TestProblemData.MultiSpecies)
+            // Set deuterium species (assumed to be a negligible fraction of the
+            // total, so not counted in the conservation)
+            if (TestProblemData.MultiSpecies > 2) {
+              thisgrid->BaryonField[DINum][index] =
+                  CoolData.DeuteriumToHydrogenRatio * thisgrid->BaryonField[HINum][index];
+              thisgrid->BaryonField[DIINum][index] =
+                  CoolData.DeuteriumToHydrogenRatio * thisgrid->BaryonField[HIINum][index];
+              thisgrid->BaryonField[HDINum][index] =
+                  0.75 * CoolData.DeuteriumToHydrogenRatio * thisgrid->BaryonField[H2INum][index];
+            }
+          }  // if(TestProblemData.MultiSpecies)
 
-	    if (HydroMethod == MHD_RK)
-	      {
-		thisgrid->BaryonField[B1Num][index] = Bfield[0];
-		thisgrid->BaryonField[B2Num][index] = Bfield[1];
-		thisgrid->BaryonField[B3Num][index] = Bfield[2];
+          if (HydroMethod == MHD_RK) {
+            thisgrid->BaryonField[B1Num][index] = Bfield[0];
+            thisgrid->BaryonField[B2Num][index] = Bfield[1];
+            thisgrid->BaryonField[B3Num][index] = Bfield[2];
 
-		thisgrid->BaryonField[TENum][index] += 
-		  0.5*(enzo::pow(thisgrid->BaryonField[B1Num][index], 2) +
-		       enzo::pow(thisgrid->BaryonField[B2Num][index], 2) + 
-		       enzo::pow(thisgrid->BaryonField[B3Num][index], 2))/thisgrid->BaryonField[DensNum][index];
-	      }
+            thisgrid->BaryonField[TENum][index] +=
+                0.5 *
+                (enzo::pow(thisgrid->BaryonField[B1Num][index], 2) +
+                 enzo::pow(thisgrid->BaryonField[B2Num][index], 2) +
+                 enzo::pow(thisgrid->BaryonField[B3Num][index], 2)) /
+                thisgrid->BaryonField[DensNum][index];
+          }
 
-
-
-	} // i
-      } // j
-    } // k
+        }  // i
+      }  // j
+    }  // k
 
     return SUCCESS;
 
-  } // InitializeGrid
+  }  // InitializeGrid
 
-  void InitializeParticles(grid *thisgrid_orig, HierarchyEntry &TopGrid,
-			  TopGridData &MetaData)
-  {
-    AgoraRestartGrid *thisgrid =
-      static_cast<AgoraRestartGrid *>(thisgrid_orig);
+  void InitializeParticles(grid *thisgrid_orig, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+    AgoraRestartGrid *thisgrid = static_cast<AgoraRestartGrid *>(thisgrid_orig);
 
     mt_init(thisgrid->ID);
 
-    if(debug)
+    if (debug)
       enzo::print("Entering AgoraRestart InitializeParticles\n");
 
     // Determine the number of particles of each type
     Eint nBulge, nDisk, nHalo, nParticles;
     nBulge = nlines("bulge.dat");
-    if(debug) enzo::print(stderr, "InitializeParticles: Number of Bulge Particles {}\n", nBulge);
+    if (debug)
+      enzo::print(stderr, "InitializeParticles: Number of Bulge Particles {}\n", nBulge);
     nDisk = nlines("disk.dat");
-    if(debug) enzo::print(stderr, "InitializeParticles: Number of Disk Particles {}\n", nDisk);
+    if (debug)
+      enzo::print(stderr, "InitializeParticles: Number of Disk Particles {}\n", nDisk);
     nHalo = nlines("halo.dat");
-    if(debug) enzo::print(stderr, "InitializeParticles: Number of Halo Particles {}\n", nHalo);
+    if (debug)
+      enzo::print(stderr, "InitializeParticles: Number of Halo Particles {}\n", nHalo);
     nParticles = nBulge + nDisk + nHalo;
-    if(debug) enzo::print(stderr, "InitializeParticles: Total Number of Particles {}\n", nParticles);
-
+    if (debug)
+      enzo::print(stderr, "InitializeParticles: Total Number of Particles {}\n", nParticles);
 
     // Initialize particle arrays
     PINT *Number = new PINT[nParticles];
     Eint *Type = new Eint[nParticles];
     FLOAT *Position[MAX_DIMENSION];
     Real *Velocity[MAX_DIMENSION];
-    for (Eint i = 0; i < thisgrid->GridRank; i++)
-    {
+    for (Eint i = 0; i < thisgrid->GridRank; i++) {
       Position[i] = new FLOAT[nParticles];
       Velocity[i] = new Real[nParticles];
     }
     Real *Mass = new Real[nParticles];
     Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-    for (Eint i = 0; i < NumberOfParticleAttributes; i++)
-    {
+    for (Eint i = 0; i < NumberOfParticleAttributes; i++) {
       Attribute[i] = new Real[nParticles];
       for (Eint j = 0; j < nParticles; j++)
-	Attribute[i][j] = FLOAT_UNDEFINED;
+        Attribute[i][j] = FLOAT_UNDEFINED;
     }
 
     FLOAT dx = thisgrid->CellWidth[0][0];
 
     // Read them in and assign them as we go
     Eint count = 0;
-    this->ReadParticlesFromFile(
-      Number, Type, Position, Velocity, Mass,
-      "bulge.dat", PARTICLE_TYPE_STAR, count, dx);
-    this->ReadParticlesFromFile(
-      Number, Type, Position, Velocity, Mass,
-      "disk.dat", PARTICLE_TYPE_STAR, count, dx);
-    this->ReadParticlesFromFile(
-      Number, Type, Position, Velocity, Mass,
-      "halo.dat", PARTICLE_TYPE_DARK_MATTER, count, dx);
+    this->ReadParticlesFromFile(Number, Type, Position, Velocity, Mass, "bulge.dat",
+                                PARTICLE_TYPE_STAR, count, dx);
+    this->ReadParticlesFromFile(Number, Type, Position, Velocity, Mass, "disk.dat",
+                                PARTICLE_TYPE_STAR, count, dx);
+    this->ReadParticlesFromFile(Number, Type, Position, Velocity, Mass, "halo.dat",
+                                PARTICLE_TYPE_DARK_MATTER, count, dx);
 
     thisgrid->SetNumberOfParticles(count);
-    thisgrid->SetParticlePointers(Mass, Number, Type, Position,
-				  Velocity, Attribute);
+    thisgrid->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
     MetaData.NumberOfParticles = count;
-    if(debug) enzo::print(stderr, "InitializeParticles: Set Number of Particles {}\n", count);
-
+    if (debug)
+      enzo::print(stderr, "InitializeParticles: Set Number of Particles {}\n", count);
   }
 
-  Real gauss_mass(
-    Real RhoZero, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT cellwidth)
-  {
+  Real gauss_mass(Real RhoZero, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT cellwidth) {
     // Computes the total mass in a given cell by integrating the density
     // profile using 5-point Gaussian quadrature.
     // http://mathworld.wolfram.com/Legendre-GaussQuadrature.html
-    FLOAT EvaluationPoints [5] = {-0.90617985,-0.53846931,0.0,0.53846931,0.90617985};
-    FLOAT Weights [5] = {0.23692689,0.47862867,0.56888889,0.47862867,0.23692689};
-    FLOAT xResult [5];
-    FLOAT yResult [5];
+    FLOAT EvaluationPoints[5] = {-0.90617985, -0.53846931, 0.0, 0.53846931, 0.90617985};
+    FLOAT Weights[5] = {0.23692689, 0.47862867, 0.56888889, 0.47862867, 0.23692689};
+    FLOAT xResult[5];
+    FLOAT yResult[5];
     FLOAT r, z;
     Real Mass = 0;
-    Eint i,j,k;
+    Eint i, j, k;
 
-    for (i=0;i<5;i++)
-    {
+    for (i = 0; i < 5; i++) {
       xResult[i] = 0.0;
-      for (j=0;j<5;j++)
-      {
-	yResult[j] = 0.0;
-	for (k=0;k<5;k++)
-	{
-	  r = sqrt((enzo::pow(xpos+EvaluationPoints[i]*cellwidth/2.0, 2.0) +
-		    enzo::pow(ypos+EvaluationPoints[j]*cellwidth/2.0, 2.0) ) );
-	  z = fabs(zpos+EvaluationPoints[k]*cellwidth/2.0);
-	  yResult[j] +=
-	    cellwidth/2.0 * Weights[k] * RhoZero *
-	    enzo::exp(-r/this->ScaleLength) *
-	    enzo::exp(-fabs(z)/this->ScaleHeight);
-	}
-	xResult[i] += cellwidth/2.0*Weights[j]*yResult[j];
+      for (j = 0; j < 5; j++) {
+        yResult[j] = 0.0;
+        for (k = 0; k < 5; k++) {
+          r = sqrt((enzo::pow(xpos + EvaluationPoints[i] * cellwidth / 2.0, 2.0) +
+                    enzo::pow(ypos + EvaluationPoints[j] * cellwidth / 2.0, 2.0)));
+          z = fabs(zpos + EvaluationPoints[k] * cellwidth / 2.0);
+          yResult[j] += cellwidth / 2.0 * Weights[k] * RhoZero * enzo::exp(-r / this->ScaleLength) *
+                        enzo::exp(-fabs(z) / this->ScaleHeight);
+        }
+        xResult[i] += cellwidth / 2.0 * Weights[j] * yResult[j];
       }
-      Mass += cellwidth/2.0*Weights[i]*xResult[i];
+      Mass += cellwidth / 2.0 * Weights[i] * xResult[i];
     }
     return Mass;
   }
 
-  void ReadInVcircData(void)
-  {
+  void ReadInVcircData(void) {
     FILE *fptr;
     char line[MAX_LINE_LENGTH];
-    Eint i=0, ret;
+    Eint i = 0, ret;
     Real vcirc;
     FLOAT rad;
 
-    fptr = fopen("vcirc.dat" , "r");
+    fptr = fopen("vcirc.dat", "r");
 
-    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
-    {
+    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
       ret += enzo::scan_values(line, rad, vcirc);
-      this->VCircRadius[i] = rad*kpc_cm; // 3.08567758e21 = kpc/cm
-      this->VCircVelocity[i] = vcirc*1e5; // 1e5 = (km/s)/(cm/s)
+      this->VCircRadius[i] = rad * kpc_cm;   // 3.08567758e21 = kpc/cm
+      this->VCircVelocity[i] = vcirc * 1e5;  // 1e5 = (km/s)/(cm/s)
       i += 1;
     }
 
     fclose(fptr);
-  } // ReadInVcircData
+  }  // ReadInVcircData
 
-  Real InterpolateVcircTable(FLOAT radius)
-  {
+  Real InterpolateVcircTable(FLOAT radius) {
     Eint i;
 
     for (i = 0; i < VCIRC_TABLE_LENGTH; i++)
       if (radius < this->VCircRadius[i])
-	break;
+        break;
 
     if (i == 0)
       return (VCircVelocity[i]) * (radius - VCircRadius[0]) / VCircRadius[0];
@@ -787,16 +749,14 @@ public:
       ENZO_FAIL("Fell off the circular velocity interpolation table");
 
     // we know the radius is between i and i-1
-    return VCircVelocity[i-1] +
-      (VCircVelocity[i] - VCircVelocity[i-1]) *
-      (radius - VCircRadius[i-1])  /
-      (VCircRadius[i] - VCircRadius[i-1]);
+    return VCircVelocity[i - 1] + (VCircVelocity[i] - VCircVelocity[i - 1]) *
+                                      (radius - VCircRadius[i - 1]) /
+                                      (VCircRadius[i] - VCircRadius[i - 1]);
   }
 
-  Eint ReadParticlesFromFile(PINT *Number, Eint *Type, FLOAT *Position[],
-			    Real *Velocity[], Real* Mass, const char* fname,
-			    std::int32_t particle_type, Eint &c, FLOAT dx)
-  {
+  Eint ReadParticlesFromFile(PINT *Number, Eint *Type, FLOAT *Position[], Real *Velocity[],
+                             Real *Mass, const char *fname, std::int32_t particle_type, Eint &c,
+                             FLOAT dx) {
     FILE *fptr;
     char line[MAX_LINE_LENGTH];
     Eint ret;
@@ -804,19 +764,17 @@ public:
     Real vx, vy, vz;
     double mass;
 
-    Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
-      TemperatureUnits=1;
-    double MassUnits=1;
+    Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
+    double MassUnits = 1;
 
-    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-		 &TimeUnits, &VelocityUnits, &MassUnits, 0) == FAIL) {
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 &MassUnits, 0) == FAIL) {
       ENZO_FAIL("Error in GetUnits.");
     }
 
     fptr = fopen(fname, "r");
 
-    while(fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
-    {
+    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
       ret += enzo::scan_values(line, x, y, z, vx, vy, vz, mass);
 
       Position[0][c] = x * kpc_cm / LengthUnits + this->CenterPosition[0];
@@ -836,18 +794,13 @@ public:
     fclose(fptr);
 
     return c;
-  } // ReadParticlesFromFile
+  }  // ReadParticlesFromFile
 
-}; // class declaration
-
+};  // class declaration
 
 //.. register:
 namespace {
-    EnzoProblemType_creator_concrete<ProblemType_AgoraRestart>
-        agora_restart("AgoraRestart");
+EnzoProblemType_creator_concrete<ProblemType_AgoraRestart> agora_restart("AgoraRestart");
 }
-
-
-
 
 #endif

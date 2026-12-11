@@ -14,28 +14,26 @@
 
 #include "MemoryBlock.h"
 
-namespace MPool
-{
+namespace MPool {
 
-  /* 
+/* 
      This struct will hold and manage the actual allocated
      memory. Every MemoryChunk will point to a MemoryBlock and the
      next MemoryChunk in the linked list. 
   */
 
-  typedef struct MemoryChunk
-  {
-    TByte* Data;  // data
-    size_t DataSize;  // size of data
-    size_t UsedSize;  // actual used size
+typedef struct MemoryChunk {
+  TByte *Data;      // data
+  size_t DataSize;  // size of data
+  size_t UsedSize;  // actual used size
 
-    // true when this MemoryChunk's Data can be deallocated with free()
-    bool IsAllocationChunk;
+  // true when this MemoryChunk's Data can be deallocated with free()
+  bool IsAllocationChunk;
 
-    // Next block in the linked list
-    MemoryChunk* Next;
-  } MemoryChunk;
+  // Next block in the linked list
+  MemoryChunk *Next;
+} MemoryChunk;
 
-}
+}  // namespace MPool
 
 #endif

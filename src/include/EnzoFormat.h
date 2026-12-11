@@ -4,29 +4,29 @@
 // Type-safe string formatting and stdio output built on std::format / {fmt}.
 
 #if defined(ENZO_USE_STD_FORMAT)
-#  include <format>
-#  define ENZO_FMT_NS std
+#include <format>
+#define ENZO_FMT_NS std
 #elif defined(ENZO_USE_FMTLIB)
-#  ifndef FMT_HEADER_ONLY
-#    define FMT_HEADER_ONLY
-#  endif
-#  include <fmt/core.h>
-#  include <fmt/format.h>
-#  define ENZO_FMT_NS fmt
+#ifndef FMT_HEADER_ONLY
+#define FMT_HEADER_ONLY
+#endif
+#include <fmt/core.h>
+#include <fmt/format.h>
+#define ENZO_FMT_NS fmt
 #else
-#  if defined(__has_include) && __has_include(<format>) && (__cplusplus >= 202002L)
-#    include <format>
-#    define ENZO_USE_STD_FORMAT 1
-#    define ENZO_FMT_NS std
-#  else
-#    ifndef FMT_HEADER_ONLY
-#      define FMT_HEADER_ONLY
-#    endif
-#    include <fmt/core.h>
-#    include <fmt/format.h>
-#    define ENZO_USE_FMTLIB 1
-#    define ENZO_FMT_NS fmt
-#  endif
+#if defined(__has_include) && __has_include(<format>) && (__cplusplus >= 202002L)
+#include <format>
+#define ENZO_USE_STD_FORMAT 1
+#define ENZO_FMT_NS std
+#else
+#ifndef FMT_HEADER_ONLY
+#define FMT_HEADER_ONLY
+#endif
+#include <fmt/core.h>
+#include <fmt/format.h>
+#define ENZO_USE_FMTLIB 1
+#define ENZO_FMT_NS fmt
+#endif
 #endif
 
 #include <cstddef>
@@ -47,7 +47,7 @@ inline constexpr int coord_print_digits = 21;
 #else
 inline constexpr int coord_print_digits = 14;
 #endif
-} // namespace detail
+}  // namespace detail
 
 inline constexpr int pfloat_digits = detail::coord_print_digits;
 
@@ -59,11 +59,9 @@ using remove_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
 template <typename T, bool IsEnum = std::is_enum_v<remove_cvref_t<T>>>
 struct adapted_type_impl {
   using U = remove_cvref_t<T>;
-  using type = std::conditional_t<
-      std::is_same_v<U, char*> || std::is_same_v<U, const char*> ||
-          std::is_same_v<U, char[]> || std::is_same_v<U, const char[]>,
-      const char*,
-      T>;
+  using type = std::conditional_t<std::is_same_v<U, char *> || std::is_same_v<U, const char *> ||
+                                      std::is_same_v<U, char[]> || std::is_same_v<U, const char[]>,
+                                  const char *, T>;
 };
 
 template <typename T>
@@ -75,26 +73,25 @@ template <typename T>
 using adapted_t = typename adapted_type_impl<T>::type;
 
 template <typename T>
-inline decltype(auto) adapt_arg(T&& v) noexcept {
+inline decltype(auto) adapt_arg(T &&v) noexcept {
   using U = remove_cvref_t<T>;
   if constexpr (std::is_enum_v<U>) {
     return static_cast<std::underlying_type_t<U>>(v);
-  } else if constexpr (std::is_same_v<U, char*> || std::is_same_v<U, const char*>) {
-    return (v != nullptr) ? static_cast<const char*>(v) : "(null)";
+  } else if constexpr (std::is_same_v<U, char *> || std::is_same_v<U, const char *>) {
+    return (v != nullptr) ? static_cast<const char *>(v) : "(null)";
   } else if constexpr (std::is_same_v<U, char[]> || std::is_same_v<U, const char[]>) {
-    return static_cast<const char*>(v);
+    return static_cast<const char *>(v);
   } else {
     return std::forward<T>(v);
   }
 }
 
-} // namespace detail
+}  // namespace detail
 
 // Type-agnostic full-precision wrapper replacing GOUTSYM and (FLOAT) casts.
 template <typename T>
 struct FullPrec {
-  static_assert(std::is_floating_point_v<T>,
-                "enzo::full_prec requires a floating-point argument");
+  static_assert(std::is_floating_point_v<T>, "enzo::full_prec requires a floating-point argument");
   T value;
 };
 
@@ -105,14 +102,13 @@ constexpr FullPrec<std::remove_cv_t<T>> full_prec(T v) noexcept {
 
 template <typename... Args>
 inline std::string format(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
-                          Args&&... args) {
+                          Args &&...args) {
   return ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 template <typename... Args>
-inline void print(std::FILE *fp,
-                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
-                  Args&&... args) {
+inline void print(std::FILE *fp, ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
+                  Args &&...args) {
   const std::string s = ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
   if (!s.empty()) {
     std::fwrite(s.data(), 1, s.size(), fp);
@@ -120,18 +116,17 @@ inline void print(std::FILE *fp,
 }
 
 template <typename... Args>
-inline void print(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
-                  Args&&... args) {
+inline void print(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt, Args &&...args) {
   enzo::print(stdout, fmt, std::forward<Args>(args)...);
 }
 
 template <std::size_t N, typename... Args>
 inline std::size_t format_to_buf(char (&buf)[N],
                                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
-                                 Args&&... args) {
+                                 Args &&...args) {
   static_assert(N > 0, "Buffer size must be > 0");
-  auto res = ENZO_FMT_NS::format_to_n(
-      buf, N - 1, fmt, detail::adapt_arg(std::forward<Args>(args))...);
+  auto res =
+      ENZO_FMT_NS::format_to_n(buf, N - 1, fmt, detail::adapt_arg(std::forward<Args>(args))...);
   *res.out = '\0';
   return static_cast<std::size_t>(res.out - buf);
 }
@@ -139,24 +134,23 @@ inline std::size_t format_to_buf(char (&buf)[N],
 template <typename... Args>
 inline std::size_t format_to_buf(char *buf, std::size_t size,
                                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
-                                 Args&&... args) {
+                                 Args &&...args) {
   if (buf == nullptr || size == 0) {
     return 0;
   }
-  auto res = ENZO_FMT_NS::format_to_n(
-      buf, size - 1, fmt, detail::adapt_arg(std::forward<Args>(args))...);
+  auto res =
+      ENZO_FMT_NS::format_to_n(buf, size - 1, fmt, detail::adapt_arg(std::forward<Args>(args))...);
   *res.out = '\0';
   return static_cast<std::size_t>(res.out - buf);
 }
 
 template <typename... Args>
-inline std::string format_error_msg(
-    ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
-    Args&&... args) {
+inline std::string format_error_msg(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
+                                    Args &&...args) {
   return ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
 }
 
-} // namespace enzo
+}  // namespace enzo
 
 // Formatter specialization for enzo::FullPrec<T>
 namespace ENZO_FMT_NS {
@@ -190,8 +184,8 @@ struct formatter<enzo::FullPrec<T>, char> {
     return format_to(ctx.out(), "{:>{}.{}g}", v.value, width, enzo::pfloat_digits);
   }
 };
-} // namespace ENZO_FMT_NS
+}  // namespace ENZO_FMT_NS
 
 #undef ENZO_FMT_NS
 
-#endif // ENZO_INCLUDE_ENZO_FORMAT_H_
+#endif  // ENZO_INCLUDE_ENZO_FORMAT_H_

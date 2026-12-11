@@ -26,69 +26,65 @@
 #include "Grid.h"
 #include "SortCompareFunctions.h"
 
-PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
-void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
+PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
+void InsertPhotonAfter(PhotonPackageEntry *&Node, PhotonPackageEntry *&NewNode);
 PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n);
 
-std::int32_t compare_pix (const void *a, const void *b)
-{
-  PhotonPackageEntry *ia = (PhotonPackageEntry*) a;
-  PhotonPackageEntry *ib = (PhotonPackageEntry*) b;
-  if ( ia->ipix < ib->ipix)
+std::int32_t compare_pix(const void *a, const void *b) {
+  PhotonPackageEntry *ia = (PhotonPackageEntry *)a;
+  PhotonPackageEntry *ib = (PhotonPackageEntry *)b;
+  if (ia->ipix < ib->ipix)
     return -1;
-  else if ( ia->ipix > ib->ipix)
+  else if (ia->ipix > ib->ipix)
     return 1;
   return 0;
 }
-std::int32_t compare_lvl (const void *a, const void *b)
-{
-  PhotonPackageEntry *ia = (PhotonPackageEntry*) a;
-  PhotonPackageEntry *ib = (PhotonPackageEntry*) b;
-  if ( ia->level < ib->level)
+std::int32_t compare_lvl(const void *a, const void *b) {
+  PhotonPackageEntry *ia = (PhotonPackageEntry *)a;
+  PhotonPackageEntry *ib = (PhotonPackageEntry *)b;
+  if (ia->level < ib->level)
     return -1;
-  else if ( ia->level > ib->level)
+  else if (ia->level > ib->level)
     return 1;
   return 0;
 }
-std::int32_t compare_ss (const void *a, const void *b)
-{
-  PhotonPackageEntry *ia = (PhotonPackageEntry*) a;
-  PhotonPackageEntry *ib = (PhotonPackageEntry*) b;
+std::int32_t compare_ss(const void *a, const void *b) {
+  PhotonPackageEntry *ia = (PhotonPackageEntry *)a;
+  PhotonPackageEntry *ib = (PhotonPackageEntry *)b;
   // Sort by source, then level, then pixel number, then photon type
-  if ( ia->CurrentSource < ib->CurrentSource )
+  if (ia->CurrentSource < ib->CurrentSource)
     return -1;
-  else if ( ia->CurrentSource > ib->CurrentSource )
+  else if (ia->CurrentSource > ib->CurrentSource)
     return 1;
   else {
-    if ( ia->level < ib->level)
+    if (ia->level < ib->level)
       return -1;
-    else if ( ia->level > ib->level)
+    else if (ia->level > ib->level)
       return 1;
     else {
-      if ( ia->ipix < ib->ipix)
-	return -1;
-      else if ( ia->ipix > ib->ipix)
-	return 1;
+      if (ia->ipix < ib->ipix)
+        return -1;
+      else if (ia->ipix > ib->ipix)
+        return 1;
       else {
-	if ( ia->Type < ib->Type)
-	  return -1;
-	else if ( ia->Type > ib->Type)
-	  return 1;
-	else
-	  return 0;
+        if (ia->Type < ib->Type)
+          return -1;
+        else if (ia->Type > ib->Type)
+          return 1;
+        else
+          return 0;
       }
     }
   }
 }
 
 Eint grid::MergePausedPhotonPackages() {
-
   if (PausedPhotonPackages->NextPackage == NULL)
     return 0;
 
   Eint i, dim, nphotons;
   PhotonPackageEntry *PP, *TempPP;
-  
+
   /* It's easier to sort an array with qsort rather than a linked
      list, so let's put the photons in a temp. array.  After sorting
      we should reassign the links. */
@@ -109,7 +105,10 @@ Eint grid::MergePausedPhotonPackages() {
   if (DEBUG) {
     enzo::print("========== BEFORE SORTING ==========\n");
     for (i = 0; i < nphotons; i++)
-      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", i, TempPP[i].Type, (long)TempPP[i].level, (long)TempPP[i].ipix, enzo::full_prec(TempPP[i].Radius), TempPP[i].Photons, static_cast<const void*>((void*)TempPP[i].CurrentSource));
+      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", i,
+                  TempPP[i].Type, (long)TempPP[i].level, (long)TempPP[i].ipix,
+                  enzo::full_prec(TempPP[i].Radius), TempPP[i].Photons,
+                  static_cast<const void *>((void *)TempPP[i].CurrentSource));
   }
 
   qsort(TempPP, nphotons, sizeof(PhotonPackageEntry), compare_ss);
@@ -118,7 +117,10 @@ Eint grid::MergePausedPhotonPackages() {
   if (DEBUG) {
     enzo::print("========== AFTER ALL SORTING ==========\n");
     for (i = 0; i < nphotons; i++)
-      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", i, TempPP[i].Type, (long)TempPP[i].level, (long)TempPP[i].ipix, enzo::full_prec(TempPP[i].Radius), TempPP[i].Photons, static_cast<const void*>((void*)TempPP[i].CurrentSource));
+      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", i,
+                  TempPP[i].Type, (long)TempPP[i].level, (long)TempPP[i].ipix,
+                  enzo::full_prec(TempPP[i].Radius), TempPP[i].Photons,
+                  static_cast<const void *>((void *)TempPP[i].CurrentSource));
   }
 
   /* Now that the list is sorted, we can easily merge pixels with the
@@ -131,15 +133,13 @@ Eint grid::MergePausedPhotonPackages() {
   Eint match, merges = 0;
   Real weight;
   for (i = 0; i < nphotons; i++) {
-
-//    if (TempPP[i].Photons <= tiny_number)
-//      continue;
+    //    if (TempPP[i].Photons <= tiny_number)
+    //      continue;
 
     if (i > 0)
-      match = ((TempPP[i].level == TempPP[i-1].level) &&
-	       (TempPP[i].ipix  == TempPP[i-1].ipix)  &&
-	       (TempPP[i].Type  == TempPP[i-1].Type) &&
-	       (TempPP[i].CurrentSource == TempPP[i-1].CurrentSource));
+      match = ((TempPP[i].level == TempPP[i - 1].level) && (TempPP[i].ipix == TempPP[i - 1].ipix) &&
+               (TempPP[i].Type == TempPP[i - 1].Type) &&
+               (TempPP[i].CurrentSource == TempPP[i - 1].CurrentSource));
     else
       match = FALSE;
 
@@ -151,17 +151,20 @@ Eint grid::MergePausedPhotonPackages() {
       //NewPack->Radius += TempPP[i].Radius * weight;
       NewPack->ColumnDensity += TempPP[i].ColumnDensity * weight;
       this->NumberOfPhotonPackages--;
-    } else { // ENDIF match
+    } else {  // ENDIF match
 
       // First put the previous package (after correcting several
       // values for weighted averages) in the linked list if not NULL
       if (NewPack != NULL) {
-	//NewPack->Radius /= NewPack->Photons;
-	NewPack->EmissionTimeInterval /= NewPack->Photons;
-	NewPack->ColumnDensity /= NewPack->Photons;
-	if (DEBUG)
-	  enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", merges, NewPack->Type, (long)NewPack->level, (long)NewPack->ipix, enzo::full_prec(NewPack->Radius), NewPack->Photons, static_cast<const void*>((void*)NewPack->CurrentSource));
-	InsertPhotonAfter(this->PhotonPackages, NewPack);
+        //NewPack->Radius /= NewPack->Photons;
+        NewPack->EmissionTimeInterval /= NewPack->Photons;
+        NewPack->ColumnDensity /= NewPack->Photons;
+        if (DEBUG)
+          enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", merges,
+                      NewPack->Type, (long)NewPack->level, (long)NewPack->ipix,
+                      enzo::full_prec(NewPack->Radius), NewPack->Photons,
+                      static_cast<const void *>((void *)NewPack->CurrentSource));
+        InsertPhotonAfter(this->PhotonPackages, NewPack);
       }
 
       // Create a new package
@@ -180,22 +183,25 @@ Eint grid::MergePausedPhotonPackages() {
       NewPack->level = TempPP[i].level;
       NewPack->SourcePositionDiff = 0.0;
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	NewPack->SourcePosition[dim] = TempPP[i].SourcePosition[dim];
-      
+        NewPack->SourcePosition[dim] = TempPP[i].SourcePosition[dim];
+
       // go up one level up in the source tree
       NewPack->CurrentSource = TempPP[i].CurrentSource->ParentSource;
-	
+
       merges++;
-    } // ENDELSE match
-  } // ENDFOR photons
-  
+    }  // ENDELSE match
+  }  // ENDFOR photons
+
   // Insert the last ray into the linked list
   if (NewPack != NULL) {
     //NewPack->Radius /= NewPack->Photons;
     NewPack->EmissionTimeInterval /= NewPack->Photons;
     NewPack->ColumnDensity /= NewPack->Photons;
     if (DEBUG)
-      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", merges, NewPack->Type, (long)NewPack->level, (long)NewPack->ipix, enzo::full_prec(NewPack->Radius), NewPack->Photons, static_cast<const void*>((void*)NewPack->CurrentSource));
+      enzo::print("photon {}: type {}, lvl {}, pix {}, r={}, L={:g}, CSRC={:p}\n", merges,
+                  NewPack->Type, (long)NewPack->level, (long)NewPack->ipix,
+                  enzo::full_prec(NewPack->Radius), NewPack->Photons,
+                  static_cast<const void *>((void *)NewPack->CurrentSource));
     InsertPhotonAfter(this->PhotonPackages, NewPack);
   }
 
@@ -208,10 +214,11 @@ Eint grid::MergePausedPhotonPackages() {
   }
   PausedPhotonPackages->NextPackage = NULL;
   PausedPhotonPackages->PreviousPackage = NULL;
-  delete [] TempPP;
+  delete[] TempPP;
 
   if (DEBUG)
-    enzo::print("P{}: MergePausedPhotonPackages: {} => {} photons\n", MyProcessorNumber, nphotons, merges);
+    enzo::print("P{}: MergePausedPhotonPackages: {} => {} photons\n", MyProcessorNumber, nphotons,
+                merges);
 
   return merges;
 }

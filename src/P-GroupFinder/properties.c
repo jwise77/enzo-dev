@@ -5,19 +5,13 @@
 #include <math.h>
 #include <unistd.h>
 
-
 #include "allvars.h"
 #include "proto.h"
 
-
-
-
-void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot, 
-		    float *pmgas, float *pmstars, float *pmsfr, float *pmcold,
-		    int subgroup, float *pcmv, float *pmvir, float *prvir,
-		    float *pL, float *pvrms, float *pspin)
-{
-  int i,k,dim, irvir;
+void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot, float *pmgas,
+                    float *pmstars, float *pmsfr, float *pmcold, int subgroup, float *pcmv,
+                    float *pmvir, float *prvir, float *pL, float *pvrms, float *pspin) {
+  int i, k, dim, irvir;
   double s[3], sv[3], L[3], delx[3], delv[3], del, vrms, spin, mvir, rvir;
   double mtot, mgas, mstars, sfr, mcold, menc, rho, factor, rho200, r3;
   double dwidth_inv;
@@ -29,44 +23,41 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot,
     sv[i] = 0.0;
     L[i] = 0.0;
   }
-    
-  mtot= mgas= mstars= mcold= 0;
-  sfr= 0;
-  vrms= 0;
 
-  for(i=0; i<len; i++)
-    {
-      for(k=0; k<3; k++) {
-	s[k]+= p[i].Mass * periodic(p[i].Pos[k] - p[0].Pos[k]);
-	sv[k] += p[i].Mass * p[i].Vel[k];
-      }
+  mtot = mgas = mstars = mcold = 0;
+  sfr = 0;
+  vrms = 0;
 
-      mtot+= p[i].Mass;
-      switch(p[i].Type)
-	{
-	case 0:
-	  mgas+=    (p[i].Mass-p[i].Mfs-p[i].Mclouds);
-	  mcold+=   p[i].Mclouds;
-	  mstars+=  p[i].Mfs;
-	  sfr+=  p[i].Sfr;
-	  break;
-	case 2:
-	case 5:
-	case 7:
-	  mstars+= p[i].Mass; 
-	  break;
-	}
+  for (i = 0; i < len; i++) {
+    for (k = 0; k < 3; k++) {
+      s[k] += p[i].Mass * periodic(p[i].Pos[k] - p[0].Pos[k]);
+      sv[k] += p[i].Mass * p[i].Vel[k];
     }
 
-  for(k=0; k<3; k++)
-    {
-      s[k]= s[k]/mtot;
-      s[k]= periodic_wrap(s[k] + p[0].Pos[k]); 
-      sv[k] = sv[k] / mtot;
+    mtot += p[i].Mass;
+    switch (p[i].Type) {
+      case 0:
+        mgas += (p[i].Mass - p[i].Mfs - p[i].Mclouds);
+        mcold += p[i].Mclouds;
+        mstars += p[i].Mfs;
+        sfr += p[i].Sfr;
+        break;
+      case 2:
+      case 5:
+      case 7:
+        mstars += p[i].Mass;
+        break;
     }
+  }
 
-  for(k=0; k<3; k++) {
-    pcm[k]= s[k];
+  for (k = 0; k < 3; k++) {
+    s[k] = s[k] / mtot;
+    s[k] = periodic_wrap(s[k] + p[0].Pos[k]);
+    sv[k] = sv[k] / mtot;
+  }
+
+  for (k = 0; k < 3; k++) {
+    pcm[k] = s[k];
     pcmv[k] = sv[k];
   }
 
@@ -75,15 +66,15 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot,
   // Sort by radius and search for an enclosed density of 200 times
   // the critical density.  Search outside-in.
 
-  pindex = (int*) malloc((len + 1) * sizeof(int));
+  pindex = (int *)malloc((len + 1) * sizeof(int));
 
   if (subgroup == 0) {
-    radius = (float*) malloc((len + 1) * sizeof(float));
+    radius = (float *)malloc((len + 1) * sizeof(float));
     for (i = 0; i < len; i++) {
       radius[i + 1] = 0;
       for (dim = 0; dim < 3; dim++) {
-	del = periodic(p[i].Pos[dim] - pcm[dim]);
-	radius[i + 1] += del*del;
+        del = periodic(p[i].Pos[dim] - pcm[dim]);
+        radius[i + 1] += del * del;
       }
       radius[i + 1] = sqrt(radius[i + 1]);
     }
@@ -98,16 +89,16 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot,
     // Convert to Msun from 1e10 Msun and pre-compute the (4PI/3)
     // factor.  Rho will be in units of Msun / kpc^3, as is rho_crit.
     // Radius is comoving.
-    factor = 1e10 / (4*M_PI/3.0);
+    factor = 1e10 / (4 * M_PI / 3.0);
     rho200 = 200 * RhoCritical0;
 
     menc = mtot;
-    for (i = len-1; i >= 0; i--) {
+    for (i = len - 1; i >= 0; i--) {
       menc -= p[pindex[i]].Mass;
       r3 = radius[pindex[i]] * radius[pindex[i]] * radius[pindex[i]];
       rho = factor * menc / enzo::max(r3, 1e-20);
-      if (rho > rho200) 
-	break;
+      if (rho > rho200)
+        break;
     }
 
     irvir = enzo::max(i, 0);
@@ -116,19 +107,18 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot,
 
     free(radius);
 
-  } // ENDIF !subgroup
+  }  // ENDIF !subgroup
 
   else {
-
     // Skip finding the overdense sphere for subgroups
 
-    irvir = len-1;
+    irvir = len - 1;
     rvir = 0;
     mvir = mtot;
     for (i = 0; i < len; i++)
       pindex[i] = i;
 
-  } // ENDELSE !subgroup
+  }  // ENDELSE !subgroup
 
   /* Calculate other quantities :: RMS velocity, angular momentum (Mpc * km/s),
      spin parameter */
@@ -141,11 +131,11 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot,
       vrms += p[k].Mass * delv[dim] * delv[dim];
     }
 
-    L[0] += p[k].Mass * ( delv[1]*delx[2] - delv[2]*delx[1]);
-    L[1] += p[k].Mass * (-delv[0]*delx[2] + delv[2]*delx[0]);
-    L[2] += p[k].Mass * ( delv[0]*delx[1] - delv[1]*delx[0]);
+    L[0] += p[k].Mass * (delv[1] * delx[2] - delv[2] * delx[1]);
+    L[1] += p[k].Mass * (-delv[0] * delx[2] + delv[2] * delx[0]);
+    L[2] += p[k].Mass * (delv[0] * delx[1] - delv[1] * delx[0]);
 
-  } // ENDFOR particles
+  }  // ENDFOR particles
 
   /* Divide out weight (m_vir) */
   // 1e3 to convert from kpc to Mpc, comoving -> proper
@@ -158,7 +148,7 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot,
   mvir *= 1e10;
   mtot *= 1e10;
   mstars *= 1e10;
-  dwidth_inv = 1.0/(rightEdge[0] - leftEdge[0]);
+  dwidth_inv = 1.0 / (rightEdge[0] - leftEdge[0]);
   for (dim = 0; dim < 3; dim++) {
     pcm[dim] /= BoxSize * dwidth_inv;
     pcm[dim] += leftEdge[dim];
@@ -173,17 +163,16 @@ void get_properties(struct particle_data *p, int len, float *pcm, float *pmtot,
   spin = SpinUnits * ang_mom * vrms / mvir;
 
   free(pindex);
-  
-  *pmtot=   mtot;
-  *pmgas=   mgas;
-  *pmstars= mstars;
-  *pmsfr=   sfr;
-  *pmcold=  mcold;
+
+  *pmtot = mtot;
+  *pmgas = mgas;
+  *pmstars = mstars;
+  *pmsfr = sfr;
+  *pmcold = mcold;
   *pvrms = vrms;
   *pspin = spin;
   *pmvir = mvir;
   *prvir = rvir;
   for (dim = 0; dim < 3; dim++)
     pL[dim] = L[dim];
-
 }

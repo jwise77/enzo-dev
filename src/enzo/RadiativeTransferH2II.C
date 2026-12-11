@@ -25,30 +25,27 @@
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 
-Eint grid::RadiativeTransferH2II(PhotonPackageEntry **PP, Eint cellindex, 
-				Real tau, FLOAT photonrate, Real geo_correction,
-				Eint kdissH2IINum)
-{
+Eint grid::RadiativeTransferH2II(PhotonPackageEntry **PP, Eint cellindex, Real tau,
+                                 FLOAT photonrate, Real geo_correction, Eint kdissH2IINum) {
   FLOAT dPH2II = 0.0;
   // at most use all photons for photo-ionizations
-  if (tau > 2.e1) //Completely Optically Thick
-    dPH2II = (1.0+enzo::real_epsilon) * (*PP)->Photons;
-  else if (tau > 1.e-4) //Exponential decline in photons
-    dPH2II = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
-  else //Optically thin case
-    dPH2II = enzo::min((*PP)->Photons*tau, (*PP)->Photons);
-  
+  if (tau > 2.e1)  //Completely Optically Thick
+    dPH2II = (1.0 + enzo::real_epsilon) * (*PP)->Photons;
+  else if (tau > 1.e-4)  //Exponential decline in photons
+    dPH2II = enzo::min((*PP)->Photons * (1 - expf(-tau)), (*PP)->Photons);
+  else  //Optically thin case
+    dPH2II = enzo::min((*PP)->Photons * tau, (*PP)->Photons);
+
   //dPH2II is the number of absorptions due to H2II
   dPH2II = dPH2II * geo_correction;
   // contributions to the photoionization rate is over whole timestep
   // Units = (1/CodeTime)*(1/LengthUnits^3)
-  // BaryonField[kdissH2IINum] needs to be normalised - see 
+  // BaryonField[kdissH2IINum] needs to be normalised - see
   // Grid_FinalizeRadiationFields.C
-  BaryonField[kdissH2IINum][cellindex] += dPH2II*photonrate;
-  if(BaryonField[kdissH2IINum][cellindex] < tiny_number)
-    {
-      BaryonField[kdissH2IINum][cellindex] = tiny_number;
-    }
-      
+  BaryonField[kdissH2IINum][cellindex] += dPH2II * photonrate;
+  if (BaryonField[kdissH2IINum][cellindex] < tiny_number) {
+    BaryonField[kdissH2IINum][cellindex] = tiny_number;
+  }
+
   return SUCCESS;
 }

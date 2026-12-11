@@ -19,8 +19,7 @@
 int main(int argc, char **argv)
 
 {
-
-  map<string,string> Globals;
+  map<string, string> Globals;
   vector<string> Attribute_names;
   vector<string> Counter_names;
   vector<string> Counter_types;
@@ -41,7 +40,7 @@ int main(int argc, char **argv)
   // Read and write data header
 
   jb_read_header(fp, Attribute_names, Counter_names, Counter_types);
-  jb_print_header (Attribute_names, Counter_names, Counter_types);
+  jb_print_header(Attribute_names, Counter_names, Counter_types);
 
   jb_log("stop", argv[0]);
 }

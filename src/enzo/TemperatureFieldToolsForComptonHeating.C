@@ -25,8 +25,7 @@
 #include "GridList.h"
 #include "Grid.h"
 
-Eint grid::InitializeTemperatureFieldForComptonHeating() 
-{
+Eint grid::InitializeTemperatureFieldForComptonHeating() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -36,28 +35,27 @@ Eint grid::InitializeTemperatureFieldForComptonHeating()
   Eint TemperatureField, size = 1;
   Real *temperature;
 
-  for (Eint dim=0; dim<GridRank; dim++) size *= GridDimension[dim];
+  for (Eint dim = 0; dim < GridRank; dim++)
+    size *= GridDimension[dim];
   temperature = new Real[size];
-  
+
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
     return FAIL;
   }
 
   TemperatureField = this->GetTemperatureFieldNumberForComptonHeating();
-  
+
   BaryonField[TemperatureField] = new Real[size];
   for (Eint i = 0; i < size; i++)
     BaryonField[TemperatureField][i] = temperature[i];
 
-  delete [] temperature;
+  delete[] temperature;
 
   return SUCCESS;
 }
 
-
-Eint grid::FinalizeTemperatureFieldForComptonHeating() 
-{
+Eint grid::FinalizeTemperatureFieldForComptonHeating() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -68,16 +66,13 @@ Eint grid::FinalizeTemperatureFieldForComptonHeating()
   TemperatureField = this->GetTemperatureFieldNumberForComptonHeating();
 
   if (BaryonField[TemperatureField] != NULL) {
-    delete [] BaryonField[TemperatureField];
+    delete[] BaryonField[TemperatureField];
     BaryonField[TemperatureField] = NULL;
   }
 
   return SUCCESS;
 }
 
-
-Eint grid::GetTemperatureFieldNumberForComptonHeating()
-{
-  return NumberOfBaryonFields+1;
+Eint grid::GetTemperatureFieldNumberForComptonHeating() {
+  return NumberOfBaryonFields + 1;
 }
-

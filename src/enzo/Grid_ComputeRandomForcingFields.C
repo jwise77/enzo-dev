@@ -24,14 +24,11 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(turboinit)(Eint *rank, Eint *nbox,
-                          Real *u, Real *v, Real *w,
-                          Eint *in, Eint *jn, Eint *kn,
-					Eint *ig, Eint *jg, Eint *kg, FLOAT * RandomMachNumber);
+extern "C" void FORTRAN_NAME(turboinit)(Eint *rank, Eint *nbox, Real *u, Real *v, Real *w, Eint *in,
+                                        Eint *jn, Eint *kn, Eint *ig, Eint *jg, Eint *kg,
+                                        FLOAT *RandomMachNumber);
 
-Eint grid::ComputeRandomForcingFields(Eint mode)
-{
-
+Eint grid::ComputeRandomForcingFields(Eint mode) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -39,7 +36,6 @@ Eint grid::ComputeRandomForcingFields(Eint mode)
 
   if (NumberOfBaryonFields < 3)
     ERROR_MESSAGE;
-
 
   /* initialize */
 
@@ -52,11 +48,10 @@ Eint grid::ComputeRandomForcingFields(Eint mode)
   size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  
+
   /* Find fields: density, total energy, velocity1-3. */
-  
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-				       Vel3Num, TENum) == FAIL) {
+
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
@@ -80,7 +75,7 @@ Eint grid::ComputeRandomForcingFields(Eint mode)
       velocity2 = BaryonField[Vel2Num];
     else {
       if (RandomForcingField[1] == NULL)
-	RandomForcingField[1] = new Real[size];
+        RandomForcingField[1] = new Real[size];
       velocity2 = RandomForcingField[1];
     }
   } else {
@@ -94,7 +89,7 @@ Eint grid::ComputeRandomForcingFields(Eint mode)
       velocity3 = BaryonField[Vel3Num];
     else {
       if (RandomForcingField[2] == NULL)
-	RandomForcingField[2] = new Real[size];
+        RandomForcingField[2] = new Real[size];
       velocity3 = RandomForcingField[2];
     }
   } else {
@@ -102,32 +97,30 @@ Eint grid::ComputeRandomForcingFields(Eint mode)
     for (i = 0; i < size; i++)
       velocity3[i] = 0.0;
   }
-  
+
   /* allows for the domain to start at position < 0 */
-  
+
   for (dim = 0; dim < GridRank; dim++)
-    Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
-				(*(CellWidth[dim]))) - GridStartIndex[dim];
-  
+    Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim]) / (*(CellWidth[dim]))) -
+                  GridStartIndex[dim];
+
   /* compute linear box size in mesh points */
 
-  nbox = enzo::nint((DomainRightEdge[0] - DomainLeftEdge[0])/
-	      (*(CellWidth[0])));
+  nbox = enzo::nint((DomainRightEdge[0] - DomainLeftEdge[0]) / (*(CellWidth[0])));
 
-   if (debug)
+  if (debug)
     enzo::print("GCRFF: nbox = {} {} {} {}\n", nbox, Offset[0], Offset[1], Offset[2]);
 
-  FORTRAN_NAME(turboinit)(&GridRank, &nbox, velocity1, velocity2, velocity3,
-			  &GridDimension[0], &GridDimension[1], &GridDimension[2],
-			  &Offset[0],&Offset[1],&Offset[2], &RandomForcingMachNumber);
-                            
+  FORTRAN_NAME(turboinit)(&GridRank, &nbox, velocity1, velocity2, velocity3, &GridDimension[0],
+                          &GridDimension[1], &GridDimension[2], &Offset[0], &Offset[1], &Offset[2],
+                          &RandomForcingMachNumber);
+
   /* deallocate temporary space for solver */
-  
-  if (GridRank < 3) delete [] velocity3;
-  if (GridRank < 2) delete [] velocity2;
-  
+
+  if (GridRank < 3)
+    delete[] velocity3;
+  if (GridRank < 2)
+    delete[] velocity2;
+
   return SUCCESS;
-
 }
-
-

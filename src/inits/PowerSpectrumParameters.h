@@ -1,9 +1,9 @@
 /* Power Spectrum Parameters */
 
 #ifdef DEFINE_STORAGE
-# define EXTERN
+#define EXTERN
 #else /* DEFINE_STORAGE */
-# define EXTERN extern
+#define EXTERN extern
 #endif
 
 /* Setable parameters. */
@@ -12,11 +12,11 @@ EXTERN FLOAT sigma8;
 EXTERN FLOAT PrimordialIndex;
 EXTERN FLOAT Gamma;
 EXTERN FLOAT kcutoff;
-EXTERN Eint   RandomSeed;
+EXTERN Eint RandomSeed;
 EXTERN FLOAT kmin;
 EXTERN FLOAT kmax;
-EXTERN Eint   NumberOfkPoints;
-EXTERN Eint   PowerSpectrumType;
+EXTERN Eint NumberOfkPoints;
+EXTERN Eint PowerSpectrumType;
 
 EXTERN char *PSFileName[2];
 

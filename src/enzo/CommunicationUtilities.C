@@ -33,12 +33,12 @@
 
 #ifdef MPI_INSTRUMENTATION
 #define START_TIMING starttime = MPI_Wtime();
-#define END_TIMING				\
-  endtime = MPI_Wtime();			\
-  timer[16]+= endtime-starttime;		\
-  counter[16] ++;				\
-  GlobalCommunication += endtime-starttime;	\
-  CommunicationTime += endtime-starttime;
+#define END_TIMING                            \
+  endtime = MPI_Wtime();                      \
+  timer[16] += endtime - starttime;           \
+  counter[16]++;                              \
+  GlobalCommunication += endtime - starttime; \
+  CommunicationTime += endtime - starttime;
 #else
 #define START_TIMING ;
 #define END_TIMING ;
@@ -49,8 +49,7 @@
 ************************************************************************/
 
 template <typename T>
-T CommunicationMinValue(T Value)
-{
+T CommunicationMinValue(T Value) {
   if (NumberOfProcessors == 1)
     return Value;
 
@@ -72,8 +71,7 @@ T CommunicationMinValue(T Value)
 ************************************************************************/
 
 template <typename T>
-T CommunicationMaxValue(T Value)
-{
+T CommunicationMaxValue(T Value) {
   if (NumberOfProcessors == 1)
     return Value;
 
@@ -95,8 +93,7 @@ T CommunicationMaxValue(T Value)
 ************************************************************************/
 
 template <typename T>
-Eint CommunicationSumValues(T *Values, Eint Number)
-{
+Eint CommunicationSumValues(T *Values, Eint Number) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -112,7 +109,7 @@ Eint CommunicationSumValues(T *Values, Eint Number)
   MPI_Reduce(buffer, Values, Count, DataType, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
   END_TIMING;
 
-  delete [] buffer;
+  delete[] buffer;
 #endif /* USE_MPI */
 
   return SUCCESS;
@@ -123,8 +120,7 @@ Eint CommunicationSumValues(T *Values, Eint Number)
 ************************************************************************/
 
 template <typename T>
-Eint CommunicationAllSumValues(T *Values, Eint Number)
-{
+Eint CommunicationAllSumValues(T *Values, Eint Number) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -140,7 +136,7 @@ Eint CommunicationAllSumValues(T *Values, Eint Number)
   MPI_Allreduce(buffer, Values, Count, DataType, MPI_SUM, MPI_COMM_WORLD);
   END_TIMING;
 
-  delete [] buffer;
+  delete[] buffer;
 #endif /* USE_MPI */
 
   return SUCCESS;
@@ -152,8 +148,7 @@ Eint CommunicationAllSumValues(T *Values, Eint Number)
 ************************************************************************/
 
 template <typename T>
-Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation)
-{
+Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -165,11 +160,10 @@ Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation)
     buffer[i] = Values[i];
 
   START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, ReduceOperation, ROOT_PROCESSOR,
-             MPI_COMM_WORLD);
+  MPI_Reduce(buffer, Values, Count, DataType, ReduceOperation, ROOT_PROCESSOR, MPI_COMM_WORLD);
   END_TIMING;
 
-  delete [] buffer;
+  delete[] buffer;
 
   return SUCCESS;
 }
@@ -179,8 +173,7 @@ Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation)
 ************************************************************************/
 
 template <typename T>
-Eint CommunicationAllReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation)
-{
+Eint CommunicationAllReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -192,11 +185,10 @@ Eint CommunicationAllReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation
     buffer[i] = Values[i];
 
   START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, ReduceOperation,
-                MPI_COMM_WORLD);
+  MPI_Allreduce(buffer, Values, Count, DataType, ReduceOperation, MPI_COMM_WORLD);
   END_TIMING;
 
-  delete [] buffer;
+  delete[] buffer;
 
   return SUCCESS;
 }
@@ -243,10 +235,9 @@ template Eint CommunicationAllReduceValues<std::int64_t>(std::int64_t *, Eint, M
 
 /***********************************************************************
                                BARRIER
-************************************************************************/ 
+************************************************************************/
 
-Eint CommunicationBarrier()
-{
+Eint CommunicationBarrier() {
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);
 #endif /* USE_MPI */
@@ -258,38 +249,33 @@ Eint CommunicationBarrier()
   any processor numbers
 ************************************************************************/
 
-Eint CommunicationShouldExit(Eint FromProc, Eint ToProc)
-{
+Eint CommunicationShouldExit(Eint FromProc, Eint ToProc) {
+  /* Return if neither grid lives on this processor. */
 
-    /* Return if neither grid lives on this processor. */
+  if (MyProcessorNumber != ToProc && MyProcessorNumber != FromProc)
+    return SUCCESS;
 
-    if (MyProcessorNumber != ToProc && 
-        MyProcessorNumber != FromProc)
-      return SUCCESS;
-
-    /* If the two grids are on the same processor then return if
+  /* If the two grids are on the same processor then return if
        either in post-receive or receive modes to avoid duplicating method
        (i.e. action is only carried out if in send mode (or send-receive)). */
 
-    if (ToProc == FromProc)
-      if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
-	  CommunicationDirection == COMMUNICATION_RECEIVE)
-        return SUCCESS;
-
-    /* If in send mode then exit if the send grid is not on this processor. */
-
-    if (CommunicationDirection == COMMUNICATION_SEND &&
-        MyProcessorNumber != FromProc)
+  if (ToProc == FromProc)
+    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
+        CommunicationDirection == COMMUNICATION_RECEIVE)
       return SUCCESS;
 
-    /* If in either receive phase then exit if receive grid is not on this 
+  /* If in send mode then exit if the send grid is not on this processor. */
+
+  if (CommunicationDirection == COMMUNICATION_SEND && MyProcessorNumber != FromProc)
+    return SUCCESS;
+
+  /* If in either receive phase then exit if receive grid is not on this 
        processor. */
 
-    if ((CommunicationDirection == COMMUNICATION_RECEIVE ||
-         CommunicationDirection == COMMUNICATION_POST_RECEIVE) &&
-        MyProcessorNumber != ToProc)
-      return SUCCESS;
+  if ((CommunicationDirection == COMMUNICATION_RECEIVE ||
+       CommunicationDirection == COMMUNICATION_POST_RECEIVE) &&
+      MyProcessorNumber != ToProc)
+    return SUCCESS;
 
-    return FAIL; /* i.e. method should not exit immediately. */
-
+  return FAIL; /* i.e. method should not exit immediately. */
 }

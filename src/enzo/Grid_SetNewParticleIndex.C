@@ -12,7 +12,7 @@
 /
 ************************************************************************/
 
-#include <stdlib.h> 
+#include <stdlib.h>
 #include <stdio.h>
 #include <iostream>
 #include "ErrorExceptions.h"
@@ -25,38 +25,33 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-void grid::SetNewParticleIndex(Eint &NumberCount1, PINT &NumberCount2)
-{
+void grid::SetNewParticleIndex(Eint &NumberCount1, PINT &NumberCount2) {
   Eint n, abstype;
-  for (n = 0; n < NumberOfParticles; n++) 
+  for (n = 0; n < NumberOfParticles; n++)
     if (ParticleNumber[n] == INT_UNDEFINED) {
       abstype = enzo::abs(ParticleType[n]);
       if (abstype == PARTICLE_TYPE_STAR ||
-	  (abstype >= PARTICLE_TYPE_MUST_REFINE &&
-	   abstype != PARTICLE_TYPE_MBH))
-	ParticleNumber[n] = NumberCount1++ + NumberCount2;
-      else 
-	ParticleNumber[n] = NumberCount1 + NumberCount2++;
-//      printf("New star particle index = %" ISYM " (%" ISYM " %" ISYM ")\n",
-//	     ParticleNumber[n], NumberCount1, NumberCount2);
+          (abstype >= PARTICLE_TYPE_MUST_REFINE && abstype != PARTICLE_TYPE_MBH))
+        ParticleNumber[n] = NumberCount1++ + NumberCount2;
+      else
+        ParticleNumber[n] = NumberCount1 + NumberCount2++;
+      //      printf("New star particle index = %" ISYM " (%" ISYM " %" ISYM ")\n",
+      //	     ParticleNumber[n], NumberCount1, NumberCount2);
     }
   return;
 }
 
 #define NO_DEBUG
 
-void grid::SetNewActiveParticleIndex(PINT &next_id)
-{
-
+void grid::SetNewActiveParticleIndex(PINT &next_id) {
   Eint n;
 
   for (n = 0; n < NumberOfActiveParticles; n++)
     if (ActiveParticles[n]->Identifier == INT_UNDEFINED) {
       ActiveParticles[n]->Identifier = next_id++;
 #ifdef DEBUG
-      std::cout << "SNPI[" << MyProcessorNumber << "] " << "GridID: "
-        << this->ID << " APID: " << ActiveParticles[n]->Identifier
-        << std::endl;
+      std::cout << "SNPI[" << MyProcessorNumber << "] " << "GridID: " << this->ID
+                << " APID: " << ActiveParticles[n]->Identifier << std::endl;
 #endif
     }
 

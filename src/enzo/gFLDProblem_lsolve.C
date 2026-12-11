@@ -69,126 +69,118 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-
-Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, 
-			EnzoVector *u, Real delta)
-{
-//   if (debug)  printf("Entering gFLDProblem::lsolve routine\n");
+Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta) {
+  //   if (debug)  printf("Entering gFLDProblem::lsolve routine\n");
 
   // check that the gFLDProblem has been set up
-  if (!prepared) 
+  if (!prepared)
     ENZO_FAIL("lsolve error: gFLDProblem not yet prepared");
 
   // in case MPI is not included
 #ifndef MPI_INT
   Eint MPI_COMM_WORLD = 0;
 #endif
-  
+
   // have b communicate neighbor information and enforce BCs
-//   if (b->exchange() == FAIL) 
-//      ENZO_FAIL("lsolve error: vector exchange failure");
-  if (this->EnforceBoundary(b,1) == FAIL) 
+  //   if (b->exchange() == FAIL)
+  //      ENZO_FAIL("lsolve error: vector exchange failure");
+  if (this->EnforceBoundary(b, 1) == FAIL)
     ENZO_FAIL("lsolve error: EnforceBoundary failure");
 
   // check that b matches local vector size (including ghosts, etc)
   Eint ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   Eint vsz[4];
-  b->size(&vsz[0], &vsz[1], &vsz[2], &vsz[3], 
-	  &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
-  if (vsz[0] != LocDims[0]) 
+  b->size(&vsz[0], &vsz[1], &vsz[2], &vsz[3], &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
+  if (vsz[0] != LocDims[0])
     ENZO_FAIL("lsolve error: x0 vector dims do not match");
-  if (vsz[1] != LocDims[1]) 
+  if (vsz[1] != LocDims[1])
     ENZO_FAIL("lsolve error: x1 vector dims do not match");
-  if (vsz[2] != LocDims[2]) 
+  if (vsz[2] != LocDims[2])
     ENZO_FAIL("lsolve error: x2 vector dims do not match");
-  if (vsz[3] != (2+Nchem)) 
+  if (vsz[3] != (2 + Nchem))
     ENZO_FAIL("lsolve error: nspecies do not match");
-  if ((vsz[0]+ghXl+ghXr) != ArrDims[0]) 
+  if ((vsz[0] + ghXl + ghXr) != ArrDims[0])
     ENZO_FAIL("lsolve error: x0 vector sizes do not match");
-  if ((vsz[1]+ghYl+ghYr) != ArrDims[1]) 
+  if ((vsz[1] + ghYl + ghYr) != ArrDims[1])
     ENZO_FAIL("lsolve error: x1 vector sizes do not match");
-  if ((vsz[2]+ghZl+ghZr) != ArrDims[2]) 
+  if ((vsz[2] + ghZl + ghZr) != ArrDims[2])
     ENZO_FAIL("lsolve error: x2 vector sizes do not match");
 
-//   if (debug)
-//     printf("gFLDProblem::lsolve -- creating Schur comp. temp vector\n");
+  //   if (debug)
+  //     printf("gFLDProblem::lsolve -- creating Schur comp. temp vector\n");
 
   // create temporary vector yvec for Schur complement correction
   EnzoVector *yvec = tmp1;
   yvec->constant(0.0);
 
-//   if (debug)  printf("gFLDProblem::lsolve -- performing steps 1-2\n");
+  //   if (debug)  printf("gFLDProblem::lsolve -- performing steps 1-2\n");
 
   //////////////////////////////////////////////////////////////
-  // steps (1) and (2): local solves 
-  //          c_m = Mi*b_m   (store c_m in b_m) 
+  // steps (1) and (2): local solves
+  //          c_m = Mi*b_m   (store c_m in b_m)
   //          y_m = Mi*U
-  Eint ix, iy, iz, idx, irow, icol, size=Nchem+1, two=2;
+  Eint ix, iy, iz, idx, irow, icol, size = Nchem + 1, two = 2;
   Real *Lblock, *tmp;
-  Real *M = new Real[size*size];
-  Real *bvec = new Real[2*size];
-  Real *xvec = new Real[2*size];
+  Real *M = new Real[size * size];
+  Real *bvec = new Real[2 * size];
+  Real *xvec = new Real[2 * size];
   Real D;
-  for (iz=ghZl; iz<ghZl+vsz[2]; iz++) {
-    for (iy=ghYl; iy<ghYl+vsz[1]; iy++) {
-      for (ix=ghXl; ix<ghXl+vsz[0]; ix++) {
-	idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
+  for (iz = ghZl; iz < ghZl + vsz[2]; iz++) {
+    for (iy = ghYl; iy < ghYl + vsz[1]; iy++) {
+      for (ix = ghXl; ix < ghXl + vsz[0]; ix++) {
+        idx = (iz * ArrDims[1] + iy) * ArrDims[0] + ix;
 
-	// set up local multiple RHS matrix system 
-	//     M*[c_m, y_m] = [b_m, U]
-	for (irow=0; irow<size; irow++) {
-	  for (icol=0; icol<size; icol++) {
+        // set up local multiple RHS matrix system
+        //     M*[c_m, y_m] = [b_m, U]
+        for (irow = 0; irow < size; irow++) {
+          for (icol = 0; icol < size; icol++) {
+            // set matrix element with correct Jacobian component
+            Lblock = L[irow + 1]->GetData(icol + 1);
+            M[icol * size + irow] = Lblock[idx];
+          }
 
-	    // set matrix element with correct Jacobian component
-	    Lblock = L[irow+1]->GetData(icol+1);
-	    M[icol*size+irow] = Lblock[idx];
-	  }
+          // set up rhs vector bvec (1st column is b_m, 2nd is U)
+          //    1st column contains b_m
+          tmp = b->GetData(irow + 1);
+          bvec[irow] = tmp[idx];
+          //    2nd column contains U
+          tmp = (L[irow + 1])->GetData(0);
+          bvec[size + irow] = tmp[idx];
+        }
 
-	  // set up rhs vector bvec (1st column is b_m, 2nd is U)
-	  //    1st column contains b_m
-	  tmp = b->GetData(irow+1);
-	  bvec[irow] = tmp[idx];
-	  //    2nd column contains U
-	  tmp = (L[irow+1])->GetData(0);
-	  bvec[size+irow] = tmp[idx];
-	}
+        // solve dense local systems
+        //   without chemistry, this is a pair of scalar problems
+        if (Nchem == 0) {
+          xvec[0] = bvec[0] / M[0];
+          xvec[1] = bvec[1] / M[0];
+        } else if (Nchem == 1) {
+          D = M[0] * M[3] - M[1] * M[2];
+          xvec[0] = (M[3] * bvec[0] - M[2] * bvec[1]) / D;
+          xvec[1] = (M[0] * bvec[1] - M[1] * bvec[0]) / D;
+          xvec[2] = (M[3] * bvec[2] - M[2] * bvec[3]) / D;
+          xvec[3] = (M[0] * bvec[3] - M[1] * bvec[2]) / D;
+        } else {
+          if (this->BlockSolve(M, xvec, bvec, &size, &two) != SUCCESS)
+            ENZO_FAIL("lsolve: Error in BlockSolve routine");
+        }
 
+        // extract solution components to appropriate locations
+        for (irow = 0; irow < size; irow++) {
+          //    put c_m back in b_m
+          tmp = b->GetData(irow + 1);
+          tmp[idx] = xvec[irow];
 
-	// solve dense local systems
-	//   without chemistry, this is a pair of scalar problems
-	if (Nchem == 0) {
-	  xvec[0] = bvec[0]/M[0];
-	  xvec[1] = bvec[1]/M[0];
-	}
-	else if (Nchem == 1) {
-	  D = M[0]*M[3] - M[1]*M[2];
-	  xvec[0] = (M[3]*bvec[0] - M[2]*bvec[1])/D;
-	  xvec[1] = (M[0]*bvec[1] - M[1]*bvec[0])/D;
-	  xvec[2] = (M[3]*bvec[2] - M[2]*bvec[3])/D;
-	  xvec[3] = (M[0]*bvec[3] - M[1]*bvec[2])/D;
-	}
-	else {
-	  if (this->BlockSolve(M, xvec, bvec, &size, &two) != SUCCESS) 
-	    ENZO_FAIL("lsolve: Error in BlockSolve routine");
-	}
-
-	// extract solution components to appropriate locations
-	for (irow=0; irow<size; irow++) {
-	  //    put c_m back in b_m
-	  tmp = b->GetData(irow+1);
-	  tmp[idx]= xvec[irow];
-
-	  //    put Mi*U into y_m vector (all of yvec except species 0)
-	  tmp = yvec->GetData(irow+1);
-	  tmp[idx] = xvec[size+irow];
-	}
+          //    put Mi*U into y_m vector (all of yvec except species 0)
+          tmp = yvec->GetData(irow + 1);
+          tmp[idx] = xvec[size + irow];
+        }
       }
     }
   }
   delete[] M;
   delete[] xvec;
   delete[] bvec;
-//   if (debug)  printf("gFLDProblem::lsolve -- performing steps 3-4\n");
+  //   if (debug)  printf("gFLDProblem::lsolve -- performing steps 3-4\n");
 
   //////////////////////////////////////////////////////////////
   // steps (3) and (4): Construct local update for P and adjust rhs b_E
@@ -198,78 +190,77 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   Real *b_E = b->GetData(0);
   Real *Ldiag = (L[0])->GetData(0);
   Real *b_m, *y_m;
-  for (iz=ghZl; iz<ghZl+vsz[2]; iz++) {
-    for (iy=ghYl; iy<ghYl+vsz[1]; iy++) {
-      for (ix=ghXl; ix<ghXl+vsz[0]; ix++) {
-	idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
-	
- 	// set y_E with L_EE at first
-	y_E[idx] = Ldiag[idx];
-	
-	// iterate over other fluid energy, chemistry 
-	// (radiation in irow 0)
-	for (irow=1; irow<(2+Nchem); irow++) {
+  for (iz = ghZl; iz < ghZl + vsz[2]; iz++) {
+    for (iy = ghYl; iy < ghYl + vsz[1]; iy++) {
+      for (ix = ghXl; ix < ghXl + vsz[0]; ix++) {
+        idx = (iz * ArrDims[1] + iy) * ArrDims[0] + ix;
 
-	  // L_E* is contained in L[0]
-	  Lblock = (L[0])->GetData(irow);
+        // set y_E with L_EE at first
+        y_E[idx] = Ldiag[idx];
 
-	  // update y_E component
-	  //   Mi*U is contained in y_m (the rest of yvec)
-	  y_m = yvec->GetData(irow);
-	  y_E[idx] -= Lblock[idx]*y_m[idx];
+        // iterate over other fluid energy, chemistry
+        // (radiation in irow 0)
+        for (irow = 1; irow < (2 + Nchem); irow++) {
+          // L_E* is contained in L[0]
+          Lblock = (L[0])->GetData(irow);
 
-	  // update rhs vector b_E
-	  //   store c_m in b_m
-	  b_m = b->GetData(irow);
-	  b_E[idx] -= Lblock[idx]*b_m[idx];
-	}
+          // update y_E component
+          //   Mi*U is contained in y_m (the rest of yvec)
+          y_m = yvec->GetData(irow);
+          y_E[idx] -= Lblock[idx] * y_m[idx];
+
+          // update rhs vector b_E
+          //   store c_m in b_m
+          b_m = b->GetData(irow);
+          b_E[idx] -= Lblock[idx] * b_m[idx];
+        }
       }
     }
   }
 
-
-//   if (debug)  printf("gFLDProblem::lsolve -- performing step 5\n");
+  //   if (debug)  printf("gFLDProblem::lsolve -- performing step 5\n");
 
   //////////////////////////////////////////////////////////////
-  // step (5): Construct (locally) the Schur complement matrix 
-  //    P = D-L*Mi*U.  In the code, this corresponds to the 
-  //    matrix  P = D_EE + I*y_E;  we then scale the system 
+  // step (5): Construct (locally) the Schur complement matrix
+  //    P = D-L*Mi*U.  In the code, this corresponds to the
+  //    matrix  P = D_EE + I*y_E;  we then scale the system
   //    via  P = diag(P)^{-1}*P,  b_E = diag(P)^{-1}*b_E
   Real *s_E = s->GetData(0);
 
   //       communicate yvec to spread local corrections to neighbors
-  if (yvec->exchange_component(0) == FAIL) 
+  if (yvec->exchange_component(0) == FAIL)
     ENZO_FAIL("lsolve error: vector exchange_component error");
-    
+
 #ifdef USE_HYPRE
 
   //       set matrix values over grid
   Real *u_E = u->GetData(0);
   Real *u0_E = U0->GetData(0);
-  Eint Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
-  Eint Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
-  Eint Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
-  for (ix=0; ix<stSize*Nx*Ny*Nz; ix++)  Ptmpvec[ix]=0.0;
+  Eint Nx = (SolvIndices[0][1] - SolvIndices[0][0] + 1);
+  Eint Ny = (SolvIndices[1][1] - SolvIndices[1][0] + 1);
+  Eint Nz = (SolvIndices[2][1] - SolvIndices[2][0] + 1);
+  for (ix = 0; ix < stSize * Nx * Ny * Nz; ix++)
+    Ptmpvec[ix] = 0.0;
   //       NOTE: Temp and OpacityE are still valid from nlresid
   //
-  if (this->MatrixEntries(Ptmpvec, u_E, u0_E, Temp, OpacityE, y_E) != SUCCESS) 
+  if (this->MatrixEntries(Ptmpvec, u_E, u0_E, Temp, OpacityE, y_E) != SUCCESS)
     ENZO_FAIL("lsolve: Error in MatrixEntries routine");
-  if (this->SetNewtonBCs(Ptmpvec, b_E) != SUCCESS) 
+  if (this->SetNewtonBCs(Ptmpvec, b_E) != SUCCESS)
     ENZO_FAIL("lsolve: Error in SetNewtonBCs routine");
-//   if (debug)  printf("lsolve: calling HYPRE_StructMatrixSetBoxValues\n");
+  //   if (debug)  printf("lsolve: calling HYPRE_StructMatrixSetBoxValues\n");
   std::int32_t entries[7] = {0, 1, 2, 3, 4, 5, 6};
-  std::int32_t ilower[3] = {SolvIndices[0][0],SolvIndices[1][0],SolvIndices[2][0]};
-  std::int32_t iupper[3] = {SolvIndices[0][1],SolvIndices[1][1],SolvIndices[2][1]};
-  HYPRE_StructMatrixSetBoxValues(P, ilower, iupper, stSize, entries, Ptmpvec); 
+  std::int32_t ilower[3] = {SolvIndices[0][0], SolvIndices[1][0], SolvIndices[2][0]};
+  std::int32_t iupper[3] = {SolvIndices[0][1], SolvIndices[1][1], SolvIndices[2][1]};
+  HYPRE_StructMatrixSetBoxValues(P, ilower, iupper, stSize, entries, Ptmpvec);
 
   //       assemble matrix
-//   if (debug)  printf("lsolve: calling HYPRE_StructMatrixAssemble\n");
+  //   if (debug)  printf("lsolve: calling HYPRE_StructMatrixAssemble\n");
   HYPRE_StructMatrixAssemble(P);
 
   // set symmetry of matrix
   //  HYPRE_StructMatrixSetSymmetric(P, one);
 
-//   if (debug)  printf("gFLDProblem::lsolve -- performing step 6\n");
+  //   if (debug)  printf("gFLDProblem::lsolve -- performing step 6\n");
 
   //////////////////////////////////////////////////////////////
   // step (6): Solve the (nonlocal) Schur complement system,
@@ -283,28 +274,30 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   ilower[0] = SolvIndices[0][0];
   iupper[0] = SolvIndices[0][1];
   Eint xBuff, yBuff, zBuff;
-  xBuff = ghXl-SolvOff[0];
-  yBuff = (ghYl-SolvOff[1])-SolvIndices[1][0];
-  zBuff = (ghZl-SolvOff[2])-SolvIndices[2][0];
+  xBuff = ghXl - SolvOff[0];
+  yBuff = (ghYl - SolvOff[1]) - SolvIndices[1][0];
+  zBuff = (ghZl - SolvOff[2]) - SolvIndices[2][0];
   Eint Zbl, Ybl;
-//   if (debug)  printf("lsolve: calling HYPRE_StructVectorSetBoxValues\n");
-  for (iz=SolvIndices[2][0]; iz<=SolvIndices[2][1]; iz++) {
-    Zbl = (iz+zBuff)*ArrDims[0]*ArrDims[1];
-    ilower[2] = iz;  iupper[2] = iz;
-    for (iy=SolvIndices[1][0]; iy<=SolvIndices[1][1]; iy++) {
-      Ybl = (iy+yBuff)*ArrDims[0];
-      ilower[1] = iy;  iupper[1] = iy;
-      for (ix=0; ix<=SolvIndices[0][1]-SolvIndices[0][0]; ix++) 
-	HYPREbuff[ix] = b_E[Zbl+Ybl+xBuff+ix];
+  //   if (debug)  printf("lsolve: calling HYPRE_StructVectorSetBoxValues\n");
+  for (iz = SolvIndices[2][0]; iz <= SolvIndices[2][1]; iz++) {
+    Zbl = (iz + zBuff) * ArrDims[0] * ArrDims[1];
+    ilower[2] = iz;
+    iupper[2] = iz;
+    for (iy = SolvIndices[1][0]; iy <= SolvIndices[1][1]; iy++) {
+      Ybl = (iy + yBuff) * ArrDims[0];
+      ilower[1] = iy;
+      iupper[1] = iy;
+      for (ix = 0; ix <= SolvIndices[0][1] - SolvIndices[0][0]; ix++)
+        HYPREbuff[ix] = b_E[Zbl + Ybl + xBuff + ix];
       HYPRE_StructVectorSetBoxValues(rhsvec, ilower, iupper, HYPREbuff);
-      for (ix=0; ix<=SolvIndices[0][1]-SolvIndices[0][0]; ix++) 
-	HYPREbuff[ix] = 0.0;
+      for (ix = 0; ix <= SolvIndices[0][1] - SolvIndices[0][0]; ix++)
+        HYPREbuff[ix] = 0.0;
       HYPRE_StructVectorSetBoxValues(solvec, ilower, iupper, HYPREbuff);
     }
   }
 
   //       assemble vectors
-//   if (debug)  printf("lsolve: calling HYPRE_StructVectorAssemble\n");
+  //   if (debug)  printf("lsolve: calling HYPRE_StructVectorAssemble\n");
   HYPRE_StructVectorAssemble(solvec);
   HYPRE_StructVectorAssemble(rhsvec);
 
@@ -312,68 +305,69 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   //          create the solver & preconditioner
   HYPRE_StructSolver solver;
   HYPRE_StructSolver preconditioner;
-//   if (debug)  printf("lsolve: calling HYPRE_StructPCGCreate\n");
+  //   if (debug)  printf("lsolve: calling HYPRE_StructPCGCreate\n");
   HYPRE_StructPCGCreate(MPI_COMM_WORLD, &solver);
-//   if (debug)  printf("lsolve: calling HYPRE_StructPFMGCreate\n");
+  //   if (debug)  printf("lsolve: calling HYPRE_StructPFMGCreate\n");
   HYPRE_StructPFMGCreate(MPI_COMM_WORLD, &preconditioner);
 
   //          set preconditioner options
-//   if (debug)  printf("lsolve: calling HYPRE_StructPFMGSet*\n");
-  HYPRE_StructPFMGSetMaxIter(preconditioner, sol_maxit/5);
-//   HYPRE_StructPFMGSetMaxIter(preconditioner, 10);
-//   HYPRE_StructPFMGSetRelChange(preconditioner, sol_relch);
+  //   if (debug)  printf("lsolve: calling HYPRE_StructPFMGSet*\n");
+  HYPRE_StructPFMGSetMaxIter(preconditioner, sol_maxit / 5);
+  //   HYPRE_StructPFMGSetMaxIter(preconditioner, 10);
+  //   HYPRE_StructPFMGSetRelChange(preconditioner, sol_relch);
   HYPRE_StructPFMGSetRelaxType(preconditioner, sol_rlxtype);
   HYPRE_StructPFMGSetNumPreRelax(preconditioner, sol_npre);
   HYPRE_StructPFMGSetNumPostRelax(preconditioner, sol_npost);
   HYPRE_StructPFMGSetPrintLevel(preconditioner, sol_printl);
   HYPRE_StructPFMGSetLogging(preconditioner, sol_log);
-//    if (delta != 0.0)   
-//     HYPRE_StructPFMGSetTol(preconditioner, Eflt64(delta*10));
-//   if (sol_zeroguess)  HYPRE_StructPFMGSetZeroGuess(preconditioner);
+  //    if (delta != 0.0)
+  //     HYPRE_StructPFMGSetTol(preconditioner, Eflt64(delta*10));
+  //   if (sol_zeroguess)  HYPRE_StructPFMGSetZeroGuess(preconditioner);
 
   //          set solver options
-//   if (debug)  printf("lsolve: calling HYPRE_StructPCGSet*\n");
+  //   if (debug)  printf("lsolve: calling HYPRE_StructPCGSet*\n");
   if (rank > 1) {
     HYPRE_StructPCGSetMaxIter(solver, sol_maxit);
-    HYPRE_StructPCGSetPrecond(solver, 
-		     (HYPRE_PtrToStructSolverFcn) HYPRE_StructPFMGSolve,  
-		     (HYPRE_PtrToStructSolverFcn) HYPRE_StructPFMGSetup, 
-		      preconditioner);
+    HYPRE_StructPCGSetPrecond(solver, (HYPRE_PtrToStructSolverFcn)HYPRE_StructPFMGSolve,
+                              (HYPRE_PtrToStructSolverFcn)HYPRE_StructPFMGSetup, preconditioner);
+  } else {  // ignore pfmg preconditioner for 1D tests (bug); increase CG its
+    HYPRE_StructPCGSetMaxIter(solver, sol_maxit * 500);
   }
-  else {    // ignore pfmg preconditioner for 1D tests (bug); increase CG its
-    HYPRE_StructPCGSetMaxIter(solver, sol_maxit*500);
-  }
-  if (delta != 0.0)   HYPRE_StructPCGSetTol(solver, double(delta));
+  if (delta != 0.0)
+    HYPRE_StructPCGSetTol(solver, double(delta));
   HYPRE_StructPCGSetup(solver, P, rhsvec, solvec);
 
   //       solve the linear system
-//   if (debug)  printf("lsolve: calling HYPRE_StructPCGSolve\n");
+  //   if (debug)  printf("lsolve: calling HYPRE_StructPCGSolve\n");
   HYPRE_StructPCGSolve(solver, P, rhsvec, solvec);
 
   //       extract solver & preconditioner statistics
-  double finalresid=1.0;
-  std::int32_t Sits=0;
-  std::int32_t Pits=0;
-//   if (debug)  printf("lsolve: calling HYPRE_StructPCGGet*\n");
+  double finalresid = 1.0;
+  std::int32_t Sits = 0;
+  std::int32_t Pits = 0;
+  //   if (debug)  printf("lsolve: calling HYPRE_StructPCGGet*\n");
   HYPRE_StructPCGGetFinalRelativeResidualNorm(solver, &finalresid);
   HYPRE_StructPCGGetNumIterations(solver, &Sits);
-//   if (debug)  printf("lsolve: calling HYPRE_StructPFMGGet*\n");
+  //   if (debug)  printf("lsolve: calling HYPRE_StructPFMGGet*\n");
   HYPRE_StructPFMGGetNumIterations(preconditioner, &Pits);
   totIters += Sits;
   if (debug)
-    enzo::print("   HYPRE resid = {:g} (tol = {:g}), PCG = {}, PFMG = {}\n", finalresid, delta, Sits, Pits);
+    enzo::print("   HYPRE resid = {:g} (tol = {:g}), PCG = {}, PFMG = {}\n", finalresid, delta,
+                Sits, Pits);
 
-  //       extract values from solution vector 
-//   if (debug)  printf("lsolve: calling HYPRE_StructVectorGetBoxValues\n");
-  for (iz=SolvIndices[2][0]; iz<=SolvIndices[2][1]; iz++) {
-    Zbl = (iz+zBuff)*ArrDims[0]*ArrDims[1];
-    ilower[2] = iz;  iupper[2] = iz;
-    for (iy=SolvIndices[1][0]; iy<=SolvIndices[1][1]; iy++) {
-      Ybl = (iy+yBuff)*ArrDims[0];
-      ilower[1] = iy;  iupper [1] = iy;
+  //       extract values from solution vector
+  //   if (debug)  printf("lsolve: calling HYPRE_StructVectorGetBoxValues\n");
+  for (iz = SolvIndices[2][0]; iz <= SolvIndices[2][1]; iz++) {
+    Zbl = (iz + zBuff) * ArrDims[0] * ArrDims[1];
+    ilower[2] = iz;
+    iupper[2] = iz;
+    for (iy = SolvIndices[1][0]; iy <= SolvIndices[1][1]; iy++) {
+      Ybl = (iy + yBuff) * ArrDims[0];
+      ilower[1] = iy;
+      iupper[1] = iy;
       HYPRE_StructVectorGetBoxValues(solvec, ilower, iupper, HYPREbuff);
-      for (ix=0; ix<=SolvIndices[0][1]-SolvIndices[0][0]; ix++) 
-	s_E[Zbl+Ybl+xBuff+ix] = HYPREbuff[ix];
+      for (ix = 0; ix <= SolvIndices[0][1] - SolvIndices[0][0]; ix++)
+        s_E[Zbl + Ybl + xBuff + ix] = HYPREbuff[ix];
     }
   }
 
@@ -384,29 +378,28 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
 #else  // ifdef USE_HYPRE
 
   ENZO_FAIL("gFLDProblem_lsolve ERROR: module requires USE_HYPRE to be set!");
-  
+
 #endif
 
-
-//   if (debug)  printf("gFLDProblem::lsolve -- performing step 7\n");
+  //   if (debug)  printf("gFLDProblem::lsolve -- performing step 7\n");
 
   //////////////////////////////////////////////////////////////
   // step (7) Set s_m = c_m - y_m*s_E  (Note: c_m stored in b_m)
   Real *s_m;
-  for (iz=ghZl; iz<ghZl+vsz[2]; iz++) {
-    for (iy=ghYl; iy<ghYl+vsz[1]; iy++) {
-      for (ix=ghXl; ix<ghXl+vsz[0]; ix++) {
-	idx = (iz*ArrDims[1] + iy)*ArrDims[0] + ix;
-	for (irow=1; irow<(2+Nchem); irow++) {
-	  b_m = b->GetData(irow);
-	  y_m = yvec->GetData(irow);
-	  s_m = s->GetData(irow);
-	  s_m[idx] = b_m[idx] - y_m[idx]*s_E[idx];
-	}
+  for (iz = ghZl; iz < ghZl + vsz[2]; iz++) {
+    for (iy = ghYl; iy < ghYl + vsz[1]; iy++) {
+      for (ix = ghXl; ix < ghXl + vsz[0]; ix++) {
+        idx = (iz * ArrDims[1] + iy) * ArrDims[0] + ix;
+        for (irow = 1; irow < (2 + Nchem); irow++) {
+          b_m = b->GetData(irow);
+          y_m = yvec->GetData(irow);
+          s_m = s->GetData(irow);
+          s_m[idx] = b_m[idx] - y_m[idx] * s_E[idx];
+        }
       }
     }
   }
-//   if (debug)  printf("gFLDProblem::lsolve -- finished!\n");
+  //   if (debug)  printf("gFLDProblem::lsolve -- finished!\n");
 
   // return success
   return SUCCESS;

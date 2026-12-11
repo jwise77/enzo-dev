@@ -43,52 +43,49 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level)
-{
-
+Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level) {
   if (MustRefineParticlesRefineToLevelAutoAdjust == FALSE || EL_level != 0)
     return SUCCESS;
 
   if (!ComovingCoordinates)
     return SUCCESS;
 
-  if (!(MetaData->TopGridRank == 3 &&
-	MetaData->TopGridDims[0] == MetaData->TopGridDims[1] &&
-	MetaData->TopGridDims[1] == MetaData->TopGridDims[2])) {
+  if (!(MetaData->TopGridRank == 3 && MetaData->TopGridDims[0] == MetaData->TopGridDims[1] &&
+        MetaData->TopGridDims[1] == MetaData->TopGridDims[2])) {
     ENZO_FAIL("Your setup of assymmetrical topgrid is never tested.\n");
   }
-      
+
   const double ln2 = 0.69314718;
   Eint MustRefineParticlesRefineToLevel_prev = MustRefineParticlesRefineToLevel;
 
   /* Compute Units. */
- 
-  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
-    VelocityUnits = 1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, MetaData->Time) == FAIL) {
+
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               MetaData->Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
   /* Compute new MustRefineParticlesRefineToLevel */
 
-  //   Note:  LengthUnits / TopGridDims[0] / (2^MustRefineParticlesRefineToLevel) 
+  //   Note:  LengthUnits / TopGridDims[0] / (2^MustRefineParticlesRefineToLevel)
   //          = MustRefineParticlesRefineToLevelAutoAdjust
 
-  MustRefineParticlesRefineToLevel = 
-    (Eint) floor( log( LengthUnits / MetaData->TopGridDims[0] 
-		     / MustRefineParticlesRefineToLevelAutoAdjust / pc_cm) / ln2);
+  MustRefineParticlesRefineToLevel =
+      (Eint)floor(log(LengthUnits / MetaData->TopGridDims[0] /
+                      MustRefineParticlesRefineToLevelAutoAdjust / pc_cm) /
+                  ln2);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
-    enzo::print("AdjustMustRefineParticlesRefineToLevel: Changed MustRefineParticlesRefineToLevel from {} to {}\n", MustRefineParticlesRefineToLevel_prev, MustRefineParticlesRefineToLevel);
-//  printf("AdjustMustRefineParticlesRefineToLevel: LengthUnits = %g\n", LengthUnits);
+    enzo::print(
+        "AdjustMustRefineParticlesRefineToLevel: Changed MustRefineParticlesRefineToLevel from {} "
+        "to {}\n",
+        MustRefineParticlesRefineToLevel_prev, MustRefineParticlesRefineToLevel);
+    //  printf("AdjustMustRefineParticlesRefineToLevel: LengthUnits = %g\n", LengthUnits);
   }
 
   return SUCCESS;
-
 }

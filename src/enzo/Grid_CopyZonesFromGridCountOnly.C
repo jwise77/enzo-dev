@@ -11,11 +11,11 @@
 /  RETURNS: FAIL or SUCCESS
 /
 ************************************************************************/
- 
+
 // This routine checks for overlap between the grid in the argument
 //   and the current grid.
 //
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -25,33 +25,32 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::CopyZonesFromGridCountOnly(grid *OtherGrid, Eint &Overlap)
-{
+
+Eint grid::CopyZonesFromGridCountOnly(grid *OtherGrid, Eint &Overlap) {
   /* declarations */
- 
+
   Eint dim;
   Overlap = FALSE;
- 
+
   /* Compute the left and right edges of this grid (including ghost zones). */
- 
+
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
-    GridLeft[dim]  = CellLeftEdge[dim][0];
-    GridRight[dim] = CellLeftEdge[dim][GridDimension[dim]-1] +
-                     CellWidth[dim][GridDimension[dim]-1];
+    GridLeft[dim] = CellLeftEdge[dim][0];
+    GridRight[dim] =
+        CellLeftEdge[dim][GridDimension[dim] - 1] + CellWidth[dim][GridDimension[dim] - 1];
   }
- 
+
   /* Do a quick check to see if there is any overlap. */
- 
+
   for (dim = 0; dim < GridRank; dim++)
-    if (GridLeft[dim]  >= OtherGrid->GridRightEdge[dim] ||
-        GridRight[dim] <= OtherGrid->GridLeftEdge[dim]   )
+    if (GridLeft[dim] >= OtherGrid->GridRightEdge[dim] ||
+        GridRight[dim] <= OtherGrid->GridLeftEdge[dim])
       return SUCCESS;
- 
+
   /* There is some overlap, so set flag and exit. */
- 
+
   Overlap = TRUE;
- 
+
   return SUCCESS;
 }

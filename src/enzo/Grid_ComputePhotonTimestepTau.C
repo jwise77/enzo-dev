@@ -32,60 +32,56 @@
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
-				     Real VelocityUnits, Real aye)
-{
-
+Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real VelocityUnits,
+                                    Real aye) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
     return huge_number;
 
-//  if (this->HasRadiation == FALSE)
-//    return huge_number;
+  //  if (this->HasRadiation == FALSE)
+  //    return huge_number;
 
   Eint i, j, k, dim, index, size;
   Real dt, this_dt, sigma_dx, *temperature;
 
   dt = huge_number;
-  
+
   for (dim = 0, size = 1; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-			     Vel3Num, TENum);
+  IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
   /* Find Multi-species fields and expansion factor. */
- 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
+
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
   FLOAT a = 1.0, dadt;
- 
-  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-			HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
+
+  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+                        DINum, DIINum, HDINum);
 
   if (ComovingCoordinates)
-    CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt);
- 
+    CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt);
+
   /* Find photo-ionization fields */
 
   Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   Eint gammaNum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
-				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
-
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   /* Compute temperature field */
 
   temperature = new Real[size];
-  this->ComputeTemperatureField(temperature);  
+  this->ComputeTemperatureField(temperature);
 
   Eint tidx, nbins;
   Real HIIdot, a3inv, a6inv, kr1, kr2, tau;
   Real logtem, logtem0, logtem9, dlogtem, t1, t2, tdef;
 
-  a3inv = 1.0/(a*a*a);
+  a3inv = 1.0 / (a * a * a);
   a6inv = a3inv * a3inv;
 
 #ifdef USE_GRACKLE
@@ -93,77 +89,77 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits,
     logtem0 = log(grackle_data->TemperatureStart);
     logtem9 = log(grackle_data->TemperatureEnd);
     nbins = grackle_data->NumberOfTemperatureBins;
-    dlogtem = (logtem9 - logtem0) / Real(nbins-1);
+    dlogtem = (logtem9 - logtem0) / Real(nbins - 1);
   } else
 #endif
   {
     logtem0 = log(RateData.TemperatureStart);
     logtem9 = log(RateData.TemperatureEnd);
     nbins = RateData.NumberOfTemperatureBins;
-    dlogtem = (logtem9 - logtem0) / Real(nbins-1);
+    dlogtem = (logtem9 - logtem0) / Real(nbins - 1);
   }
 
   // Absorb all unit conversions into this factor, so we only have to
   // multiple by density.
-  sigma_dx = Real(sigmaHI * double(LengthUnits) * double(DensityUnits)/mh * 
-		   double(CellWidth[0][0]));
+  sigma_dx =
+      Real(sigmaHI * double(LengthUnits) * double(DensityUnits) / mh * double(CellWidth[0][0]));
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
+      index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+        /* Remember to convert densities from comoving to proper. */
 
-	/* Remember to convert densities from comoving to proper. */
-	
-	if (BaryonField[kphHINum][index] > 0) {
+        if (BaryonField[kphHINum][index] > 0) {
+          // optical depth in a cell
+          tau = sigma_dx * BaryonField[HINum][index];
 
-	  // optical depth in a cell
-	  tau = sigma_dx * BaryonField[HINum][index];
-
-	  logtem = enzo::min( enzo::max( log(temperature[index]), logtem0 ), logtem9 );
-	  tidx = enzo::min( nbins-1, enzo::max(1, Eint((logtem - logtem0) / dlogtem)+1) );
-	  t1 = logtem0 + (tidx - 1) * dlogtem;
-	  t2 = logtem0 + (tidx    ) * dlogtem;
-	  tdef = t2 - t1;
+          logtem = enzo::min(enzo::max(log(temperature[index]), logtem0), logtem9);
+          tidx = enzo::min(nbins - 1, enzo::max(1, Eint((logtem - logtem0) / dlogtem) + 1));
+          t1 = logtem0 + (tidx - 1) * dlogtem;
+          t2 = logtem0 + (tidx)*dlogtem;
+          tdef = t2 - t1;
 
 #ifdef USE_GRACKLE
-	  if (grackle_data->use_grackle == TRUE) {
-	    kr1 = grackle_rates.k1[tidx] + (logtem - t1) * 
-	      (grackle_rates.k1[tidx+1] - grackle_rates.k1[tidx]) / tdef;
-	    kr2 = grackle_rates.k2[tidx] + (logtem - t1) * 
-	      (grackle_rates.k2[tidx+1] - grackle_rates.k2[tidx]) / tdef;
-	  } else
+          if (grackle_data->use_grackle == TRUE) {
+            kr1 = grackle_rates.k1[tidx] +
+                  (logtem - t1) * (grackle_rates.k1[tidx + 1] - grackle_rates.k1[tidx]) / tdef;
+            kr2 = grackle_rates.k2[tidx] +
+                  (logtem - t1) * (grackle_rates.k2[tidx + 1] - grackle_rates.k2[tidx]) / tdef;
+          } else
 #endif
-	  {
-	    kr1 = RateData.k1[tidx] + (logtem - t1) * 
-	      (RateData.k1[tidx+1] - RateData.k1[tidx]) / tdef;
-	    kr2 = RateData.k2[tidx] + (logtem - t1) * 
-	      (RateData.k2[tidx+1] - RateData.k2[tidx]) / tdef;
-	  }
+          {
+            kr1 = RateData.k1[tidx] +
+                  (logtem - t1) * (RateData.k1[tidx + 1] - RateData.k1[tidx]) / tdef;
+            kr2 = RateData.k2[tidx] +
+                  (logtem - t1) * (RateData.k2[tidx + 1] - RateData.k2[tidx]) / tdef;
+          }
 
-	  HIIdot = a6inv *
-	    (kr1 * BaryonField[HINum][index] * BaryonField[DeNum][index] -
-	     kr2 * BaryonField[HIINum][index] * BaryonField[DeNum][index]) +
-	    a3inv * BaryonField[HINum][index] * BaryonField[kphHINum][index];
+          HIIdot = a6inv * (kr1 * BaryonField[HINum][index] * BaryonField[DeNum][index] -
+                            kr2 * BaryonField[HIINum][index] * BaryonField[DeNum][index]) +
+                   a3inv * BaryonField[HINum][index] * BaryonField[kphHINum][index];
 
-	  this_dt = MAX_CHANGE * BaryonField[HINum][index] / 
-	    (HIIdot * enzo::min(tau, 1.0));
-	  if (this_dt > 0) dt = enzo::min(dt, this_dt);
+          this_dt = MAX_CHANGE * BaryonField[HINum][index] / (HIIdot * enzo::min(tau, 1.0));
+          if (this_dt > 0)
+            dt = enzo::min(dt, this_dt);
 #ifdef UNUSED
-	  if (this_dt > 0) {
-	    if (this_dt < dt) {
-	      dt = this_dt;
-	      enzo::print("dtPhoton: ijk = {} {} {}, dt={:g}, tau={:g}, HIIdot={:g}, HI={:g}, kph={:g}\n", i, j, k, this_dt, tau, HIIdot, BaryonField[HINum][index], BaryonField[kphHINum][index]);
-	    }
-	  }
+          if (this_dt > 0) {
+            if (this_dt < dt) {
+              dt = this_dt;
+              enzo::print(
+                  "dtPhoton: ijk = {} {} {}, dt={:g}, tau={:g}, HIIdot={:g}, HI={:g}, kph={:g}\n",
+                  i, j, k, this_dt, tau, HIIdot, BaryonField[HINum][index],
+                  BaryonField[kphHINum][index]);
+            }
+          }
 #endif /* UNUSED */
 
-	} // ENDIF radiation
+        }  // ENDIF radiation
 
-      } // ENDFOR i
-    } // ENDFOR j
-  
-  delete [] temperature;
+      }  // ENDFOR i
+    }  // ENDFOR j
+
+  delete[] temperature;
 
   return dt;
 }

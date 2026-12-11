@@ -9,10 +9,9 @@ is set to true.  Parameters are written with the new numbering.
 
 **************************/
 
- 
 #include <string.h>
 #include <stdio.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -25,9 +24,8 @@ is set to true.  Parameters are written with the new numbering.
 #include "TopGridData.h"
 #include "StarParticleData.h"
 
-Eint MHDCT_ParameterJuggle(){
-
-  if( UseMHDCT == FALSE)
+Eint MHDCT_ParameterJuggle() {
+  if (UseMHDCT == FALSE)
     return SUCCESS;
 
   //
@@ -35,11 +33,14 @@ Eint MHDCT_ParameterJuggle(){
   //
 
   //MHDBlast
-  if( ProblemType == 100)
+  if (ProblemType == 100)
     ProblemType = 500;
 
-  if( HydroMethod == HD_RK || HydroMethod == MHD_RK )
-    ENZO_VFAIL("Error: HydroMethod {} from Old MHD incompatable with New MHD.\n Either set UseMHDCT = 0, or use HydroMethod 6.", HydroMethod);
-  
+  if (HydroMethod == HD_RK || HydroMethod == MHD_RK)
+    ENZO_VFAIL(
+        "Error: HydroMethod {} from Old MHD incompatable with New MHD.\n Either set UseMHDCT = 0, "
+        "or use HydroMethod 6.",
+        HydroMethod);
+
   return SUCCESS;
 }

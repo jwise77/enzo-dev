@@ -11,7 +11,7 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -21,58 +21,49 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
- 
- 
-Eint grid::ClearParticleAccelerations()
-{
- 
+
+Eint grid::ClearParticleAccelerations() {
   Eint i, dim;
- 
+
   if (NumberOfParticles > 0)
- 
+
     /* Loop over active dimension */
- 
-    for (dim = 0; dim < GridRank+ComputePotential; dim++) {
- 
+
+    for (dim = 0; dim < GridRank + ComputePotential; dim++) {
       /* Error check. */
- 
+
       if (ParticleAcceleration[dim] != NULL)
-	enzo::print(stderr, "ClearParticleAccelerations: Field not NULL.\n");
- 
+        enzo::print(stderr, "ClearParticleAccelerations: Field not NULL.\n");
+
       /* Allocate accleration field. */
- 
+
       ParticleAcceleration[dim] = new Real[NumberOfParticles];
- 
+
       /* Clear it. */
- 
+
       for (i = 0; i < NumberOfParticles; i++)
-	ParticleAcceleration[dim][i] = 0.0;
- 
+        ParticleAcceleration[dim][i] = 0.0;
     }
 
   if (NumberOfActiveParticles > 0)
 
     /* Loop over active dimension */
-    
-    for (dim = 0; dim < GridRank+ComputePotential; dim++) {
-      
+
+    for (dim = 0; dim < GridRank + ComputePotential; dim++) {
       /* Error check. */
-      
+
       if (ActiveParticleAcceleration[dim] != NULL)
         enzo::print(stderr, "ClearParticleAccelerations: Field not NULL.\n");
-      
+
       /* Allocate accleration field. */
-      
+
       ActiveParticleAcceleration[dim] = new Real[NumberOfActiveParticles];
-      
+
       /* Clear it. */
-      
+
       for (i = 0; i < NumberOfActiveParticles; i++)
         ActiveParticleAcceleration[dim][i] = 0.0;
-      
     }
- 
+
   return SUCCESS;
 }
- 

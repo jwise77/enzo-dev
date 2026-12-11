@@ -5,83 +5,77 @@
   CONSTANTS
 ************************************************************************/
 
-#define  KERNEL_TABLE 10000
+#define KERNEL_TABLE 10000
 #ifndef PI
-#define  PI               3.1415927
+#define PI 3.1415927
 #endif
-#define  GRAVITY     6.672e-8
-#define  SOLAR_MASS  1.989e33
-#define  SOLAR_LUM   3.826e33
-#define  RAD_CONST   7.565e-15
-#define  AVOGADRO    6.0222e23
-#define  BOLTZMANN   1.3806e-16
-#define  GAS_CONST   8.31425e7
+#define GRAVITY 6.672e-8
+#define SOLAR_MASS 1.989e33
+#define SOLAR_LUM 3.826e33
+#define RAD_CONST 7.565e-15
+#define AVOGADRO 6.0222e23
+#define BOLTZMANN 1.3806e-16
+#define GAS_CONST 8.31425e7
 
-#define  PLANCK      6.6262e-27
-#define  CM_PER_MPC  3.085678e24
-#define  PROTONMASS  1.6726e-24
-#define  ELECTRONMASS  9.10953e-28
-#define  THOMPSON    6.65245e-25
+#define PLANCK 6.6262e-27
+#define CM_PER_MPC 3.085678e24
+#define PROTONMASS 1.6726e-24
+#define ELECTRONMASS 9.10953e-28
+#define THOMPSON 6.65245e-25
 
-#define  HUBBLE      3.2407789e-18   /* in h/sec */
+#define HUBBLE 3.2407789e-18 /* in h/sec */
 
-#define  SEC_PER_MEGAYEAR   3.155e13
-#define  SEC_PER_YEAR       3.155e7
+#define SEC_PER_MEGAYEAR 3.155e13
+#define SEC_PER_YEAR 3.155e7
 
 #ifndef __GAMMA_DEFINED_
 #define __GAMMA_DEFINED_
-#define  GAMMA         (5.0/3)
-#define  GAMMA_MINUS1  (GAMMA-1)
+#define GAMMA (5.0 / 3)
+#define GAMMA_MINUS1 (GAMMA - 1)
 #endif
 
 /************************************************************************
    STRUCTURES
 ************************************************************************/
 
-struct gr_data
-{
+struct gr_data {
   Eint Len, Tag;
 };
 
-struct FOF_particle_data 
-{
-  double  	Pos[3];
-  Real  	Vel[3];
-  char    	Type;
-  PINT    	ID;
-  PINT    	MinID;
-  std::int32_t    	GrLen;
-  Real  	Mass;
-  Real  	Attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-  Real  	Energy;
-  Real  	Rho;
-  PINT    	PartID;
-  std::int32_t        slab;
+struct FOF_particle_data {
+  double Pos[3];
+  Real Vel[3];
+  char Type;
+  PINT ID;
+  PINT MinID;
+  std::int32_t GrLen;
+  Real Mass;
+  Real Attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+  Real Energy;
+  Real Rho;
+  PINT PartID;
+  std::int32_t slab;
   //int           level;
   //int           GridID;
 };
 
-struct id_data 
-{
-  PINT    ID;
-  PINT    index;
-};
- 
-
-struct idmin_data 
-{
-  PINT    minID;
-  PINT    index;
-  Eint     len;
+struct id_data {
+  PINT ID;
+  PINT index;
 };
 
-struct grouptree_data
-{
+struct idmin_data {
+  PINT minID;
+  PINT index;
+  Eint len;
+};
+
+struct grouptree_data {
   Eint lefthead, leftlen;
   Eint righthead, rightlen;
   Eint left, right;
 };
- 
+
 /************************************************************************
   HALO FINDER VARIABLES
   -- Previously everything was global in the standalone version.  Put 
@@ -89,35 +83,34 @@ struct grouptree_data
 *************************************************************************/
 
 struct FOFData {
+  double LinkLength;
+  Eint GroupMinLen;
+  Eint MaxPlacement;
+  Eint Grid;
 
-  double  LinkLength;
-  Eint     GroupMinLen;
-  Eint     MaxPlacement;
-  Eint     Grid;
+  double RhoCritical0;
+  double Time;
+  double BoxSize;
 
-  double  RhoCritical0;
-  double  Time;
-  double  BoxSize;
+  double SearchRadius;
 
-  double  SearchRadius;
+  PINT NumPart; /* total particle number */
 
-  PINT    NumPart;   /* total particle number */
+  PINT *Nslab, *Nshadow;
+  PINT Nlocal, *Noffset;
+  PINT Nlocal_in_file;
+  PINT *NtoLeft, *NtoRight;
 
-  PINT    *Nslab, *Nshadow;
-  PINT    Nlocal, *Noffset;
-  PINT    Nlocal_in_file;
-  PINT    *NtoLeft, *NtoRight;
+  Eint Ncontrib, *ContribID, *ContribHead;
 
-  Eint     Ncontrib, *ContribID, *ContribHead;
+  Eint NLinkAcross;
 
-  Eint     NLinkAcross;
-
-  double  GridExtension, GridCorner[3];
-  Eint     ***GridFirst, ***GridLast, ***GridFlag;
-  Eint     *GridNext;
-  Eint     *Head,*Next;   /* for link-lists of groups */
-  Eint     *Tail,*Len;
-  Eint     Ngroups, NgroupsAll, *NgroupsList;
+  double GridExtension, GridCorner[3];
+  Eint ***GridFirst, ***GridLast, ***GridFlag;
+  Eint *GridNext;
+  Eint *Head, *Next; /* for link-lists of groups */
+  Eint *Tail, *Len;
+  Eint Ngroups, NgroupsAll, *NgroupsList;
 
   Eint Nx, Ny, Nz;
 
@@ -128,47 +121,42 @@ struct FOFData {
 
   /************************* UNITS *************************/
 
-  double UnitLength_in_cm, UnitMass_in_g, UnitVelocity_in_cm_per_s, 
-    UnitTime_in_s, UnitTime_in_Megayears, UnitDensity_in_cgs, 
-    UnitPressure_in_cgs, UnitCoolingRate_in_cgs, UnitEnergy_in_cgs, 
-    G, Hubble, EnzoMassUnit, EnzoVelocityUnit, EnzoTimeUnit;
+  double UnitLength_in_cm, UnitMass_in_g, UnitVelocity_in_cm_per_s, UnitTime_in_s,
+      UnitTime_in_Megayears, UnitDensity_in_cgs, UnitPressure_in_cgs, UnitCoolingRate_in_cgs,
+      UnitEnergy_in_cgs, G, Hubble, EnzoMassUnit, EnzoVelocityUnit, EnzoTimeUnit;
 
   /************************* SUBFIND VARIABLES *************************/
 
-  Eint    DesDensityNgb;
-  Eint    DesLinkNgb;
-  Real  Theta;
+  Eint DesDensityNgb;
+  Eint DesLinkNgb;
+  Real Theta;
 
   double Omega;
   double OmegaLambda;
   double H0;
-  Real  Epsilon;
+  Real Epsilon;
 
   grouptree_data *GroupTree;
 
-  Eint   NumInGroup;
-  Eint   NSubGroups, NSubGroupsAll;
+  Eint NumInGroup;
+  Eint NSubGroups, NSubGroupsAll;
 
-  Eint    AnzNodes;
-  Eint    MaxNodes;
+  Eint AnzNodes;
+  Eint MaxNodes;
 
-
-  Eint   *Id;
-  Eint   *SubGroupLen, *SubGroupTag;
-  Eint   *Index;
-  Eint   *NewHead;
-  Eint   *Node;
-  Eint   *SortId;
+  Eint *Id;
+  Eint *SubGroupLen, *SubGroupTag;
+  Eint *Index;
+  Eint *NewHead;
+  Eint *Node;
+  Eint *SortId;
   Real *Density;
   Real *Potential;
   Real *Energy;
 
   /* tabulated smoothing kernel */
 
-  double  Kernel[KERNEL_TABLE+1],
-    KernelDer[KERNEL_TABLE+1],
-    KernelRad[KERNEL_TABLE+1];
-
+  double Kernel[KERNEL_TABLE + 1], KernelDer[KERNEL_TABLE + 1], KernelRad[KERNEL_TABLE + 1];
 };
 
 #include "FOF_nrutil.h"

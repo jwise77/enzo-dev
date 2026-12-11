@@ -33,13 +33,9 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-Eint NohInitialize(FILE *fptr, 
-		  FILE *Outfptr, 
-		  HierarchyEntry &TopGrid,
-		  TopGridData &MetaData)
-{
+Eint NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
+  const char *TEName = "TotalEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
@@ -47,8 +43,7 @@ Eint NohInitialize(FILE *fptr,
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint  dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0},
-       SubgridDims[MAX_DIMENSION] = {0};
+  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION] = {0};
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
   /* The setup & parameters:
@@ -74,17 +69,16 @@ Eint NohInitialize(FILE *fptr,
 
   /* Default parameters */
 
-  NohProblemFullBox      = 0;
-  Real NohDensity       = 1.0000000000;
-  Real NohPressure      = 1.0000000000e-6;
-  Real NohVelocity      = - 1.0000000000;
-  Real NohSubgridLeft   = 0.0;    // start of subgrid
-  Real NohSubgridRight  = 0.0;    // end of subgrid
+  NohProblemFullBox = 0;
+  Real NohDensity = 1.0000000000;
+  Real NohPressure = 1.0000000000e-6;
+  Real NohVelocity = -1.0000000000;
+  Real NohSubgridLeft = 0.0;   // start of subgrid
+  Real NohSubgridRight = 0.0;  // end of subgrid
 
   /* read input from file */
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -98,67 +92,59 @@ Eint NohInitialize(FILE *fptr,
     if (ret == 0 && strstr(line, "=") && strstr(line, "Noh"))
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
+  }  // end input from parameter file
 
   /* set up grid */
 
-  if (TopGrid.GridData->NohInitializeGrid(NohDensity,
-					  NohPressure,
-					  NohVelocity) == FAIL) {
+  if (TopGrid.GridData->NohInitializeGrid(NohDensity, NohPressure, NohVelocity) == FAIL) {
     ENZO_FAIL("Error in NohInitializeGrid.\n");
   }
 
   /* If requested, create a subgrid */
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
-    NumberOfSubgridZones[dim] = 
-      enzo::nint((NohSubgridRight - NohSubgridLeft)/
-	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
-	    FLOAT(MetaData.TopGridDims[dim])))
-	*RefineBy;
+    NumberOfSubgridZones[dim] = enzo::nint((NohSubgridRight - NohSubgridLeft) /
+                                           ((DomainRightEdge[dim] - DomainLeftEdge[dim]) /
+                                            FLOAT(MetaData.TopGridDims[dim]))) *
+                                RefineBy;
 
   if (NumberOfSubgridZones[0] > 0) {
-
     /* create a new HierarchyEntry, attach to the top grid and fill it out */
 
-    HierarchyEntry *Subgrid    = new HierarchyEntry;
-    TopGrid.NextGridNextLevel  = Subgrid;
+    HierarchyEntry *Subgrid = new HierarchyEntry;
+    TopGrid.NextGridNextLevel = Subgrid;
     Subgrid->NextGridNextLevel = NULL;
     Subgrid->NextGridThisLevel = NULL;
-    Subgrid->ParentGrid        = &TopGrid;
+    Subgrid->ParentGrid = &TopGrid;
 
     /* compute the dimensions and left/right edges for the subgrid */
 
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-      SubgridDims[dim] = NumberOfSubgridZones[dim] + 2*NumberOfGhostZones;
-      LeftEdge[dim]    = NohSubgridLeft;
-      RightEdge[dim]   = NohSubgridRight;
+      SubgridDims[dim] = NumberOfSubgridZones[dim] + 2 * NumberOfGhostZones;
+      LeftEdge[dim] = NohSubgridLeft;
+      RightEdge[dim] = NohSubgridRight;
     }
 
     /* create a new subgrid and initialize it */
 
     Subgrid->GridData = new grid;
     Subgrid->GridData->InheritProperties(TopGrid.GridData);
-    Subgrid->GridData->PrepareGrid(MetaData.TopGridRank, SubgridDims,
-				   LeftEdge, RightEdge, 0);
-    if (Subgrid->GridData->NohInitializeGrid(NohDensity,
-					  NohPressure,
-					  NohVelocity)
-	== FAIL) {
+    Subgrid->GridData->PrepareGrid(MetaData.TopGridRank, SubgridDims, LeftEdge, RightEdge, 0);
+    if (Subgrid->GridData->NohInitializeGrid(NohDensity, NohPressure, NohVelocity) == FAIL) {
       ENZO_FAIL("Error in NohInitializeGrid (subgrid).\n");
-    }			   
+    }
   }
 
   /* set up boundary types. */
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-    MetaData.LeftFaceBoundaryCondition[dim]  = reflecting;
+    MetaData.LeftFaceBoundaryCondition[dim] = reflecting;
     MetaData.RightFaceBoundaryCondition[dim] = BoundaryUndefined;
   }
 
   if (NohProblemFullBox == 1)
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
-      MetaData.LeftFaceBoundaryCondition[dim]  = BoundaryUndefined;
+      MetaData.LeftFaceBoundaryCondition[dim] = BoundaryUndefined;
 
   /* set up field names and units */
 
@@ -177,11 +163,9 @@ Eint NohInitialize(FILE *fptr,
   /* Write parameters to parameter output file */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
     enzo::print(Outfptr, "NohSubgridLeft  = {}\n", enzo::full_prec(NohSubgridLeft));
     enzo::print(Outfptr, "NohSubgridRight = {}\n\n", enzo::full_prec(NohSubgridRight));
   }
 
   return SUCCESS;
-
 }

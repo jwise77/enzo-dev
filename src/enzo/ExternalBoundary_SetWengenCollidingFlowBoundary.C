@@ -14,7 +14,7 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -28,156 +28,146 @@
 #include "MHD2DTestGlobalData.h"
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
- 
+
 /* function prototypes */
- 
+
 Eint FindField(Eint f, Eint farray[], Eint n);
- 
- 
+
 Eint ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftEdge[],
-					    FLOAT CellWidth[])
-{
+                                                      FLOAT CellWidth[]) {
   /* declarations */
- 
+
   Eint i, j, dim, index;
   Eint NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
- 
+
   /* Compute size of entire mesh. */
- 
+
   Eint size = 1;
   for (dim = 0; dim < BoundaryRank; dim++)
-    size = size*BoundaryDimension[dim];
- 
+    size = size * BoundaryDimension[dim];
+
   /* Find fields: density, total energy, velocity1-3. */
- 
+
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				       Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num, PhiNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
- 
+
   /* set the appropriate BoundaryValues on the left side */
   //  fprintf(stdout, "boundary ints: %" ISYM " %" ISYM " %" ISYM " \n", BoundaryDimension[0],BoundaryDimension[1],BoundaryRank);
   for (dim = 0; dim < BoundaryRank; dim++)
     if (BoundaryDimension[dim] != 1) {
- 
       /* If the BoundaryValue fields are missing, create them. */
- 
+
       for (Eint field = 0; field < NumberOfBaryonFields; field++) {
-	if (BoundaryValue[field][dim][0] == NULL)
-	  BoundaryValue[field][dim][0] =
-	    new Real[size/BoundaryDimension[dim]];
-	if (BoundaryValue[field][dim][1] == NULL)
-	  BoundaryValue[field][dim][1] =
-	    new Real[size/BoundaryDimension[dim]];
+        if (BoundaryValue[field][dim][0] == NULL)
+          BoundaryValue[field][dim][0] = new Real[size / BoundaryDimension[dim]];
+        if (BoundaryValue[field][dim][1] == NULL)
+          BoundaryValue[field][dim][1] = new Real[size / BoundaryDimension[dim]];
       }
       /* Compute quantities needed for boundary face loop (below). */
- 
+
       Eint dim1, dim2;
-      FLOAT x,y;
+      FLOAT x, y;
       dim1 = (dim == 0) ? 1 : 0;
       dim2 = dim1 + 1;
-      dim2 = (dim2 == dim) ? dim2+1 : dim2;
+      dim2 = (dim2 == dim) ? dim2 + 1 : dim2;
       for (i = 0; i < 3; i++) {
-	NumberOfZones[i] = enzo::max(BoundaryDimension[i] - 2*NumberOfGhostZones,1);
-	Offset[i]        = enzo::min(NumberOfGhostZones, BoundaryDimension[i]) - 1;
+        NumberOfZones[i] = enzo::max(BoundaryDimension[i] - 2 * NumberOfGhostZones, 1);
+        Offset[i] = enzo::min(NumberOfGhostZones, BoundaryDimension[i]) - 1;
       }
       //      fprintf(stdout, "ints: %" ISYM " %" ISYM " %" ISYM " \n", dim, dim1, dim2);
       //      fprintf(stdout, "ints: %" ISYM " %" ISYM " %" ISYM " \n", NumberOfZones[dim], NumberOfZones[dim1], NumberOfZones[dim2]);
       /* Loop over the boundary face. */
- 
+
       for (i = 0; i < BoundaryDimension[dim1]; i++)
-	for (j = 0; j < BoundaryDimension[dim2]; j++) {
- 	  x = (Real(i-Offset[dim1]) -0.5 )*
-	    ((DomainRightEdge[dim1]-DomainLeftEdge[dim1]) /
-	    Real(NumberOfZones[dim1])) ;
-	  y = (Real(j-Offset[dim2]) -0.5)*
-	    ((DomainRightEdge[dim]-DomainLeftEdge[dim]) /
-	     Real(NumberOfZones[dim])) ;
+        for (j = 0; j < BoundaryDimension[dim2]; j++) {
+          x = (Real(i - Offset[dim1]) - 0.5) *
+              ((DomainRightEdge[dim1] - DomainLeftEdge[dim1]) / Real(NumberOfZones[dim1]));
+          y = (Real(j - Offset[dim2]) - 0.5) *
+              ((DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(NumberOfZones[dim]));
 
-	  /* Set the field values. */
-	  //	  fprintf(stdout, "lower: %g %g \n", x ,y);
+          /* Set the field values. */
+          //	  fprintf(stdout, "lower: %g %g \n", x ,y);
 
-	  index = j*BoundaryDimension[dim1] + i;
-	  Real pres, eintl, h, cs, dpdrho, dpde, ramp;
-	  Real rho, vx, vy, bx,by, f, vxu, vxl, vyu, vyl, Bxl, Byl, Bxu, Byu, etotl;
-	  rho = LowerDensity;
-	  vxl = LowerVelocityX;
-	  vxu = UpperVelocityX;
-	  vyl = LowerVelocityY;
-	  vyu = UpperVelocityY;
-	  Bxl = LowerBx;
-	  Byl = LowerBy;
-	  Bxu = UpperBx;
-	  Byu = UpperBy;
+          index = j * BoundaryDimension[dim1] + i;
+          Real pres, eintl, h, cs, dpdrho, dpde, ramp;
+          Real rho, vx, vy, bx, by, f, vxu, vxl, vyu, vyl, Bxl, Byl, Bxu, Byu, etotl;
+          rho = LowerDensity;
+          vxl = LowerVelocityX;
+          vxu = UpperVelocityX;
+          vyl = LowerVelocityY;
+          vyu = UpperVelocityY;
+          Bxl = LowerBx;
+          Byl = LowerBy;
+          Bxu = UpperBx;
+          Byu = UpperBy;
 
-	  // lower y boundary
-	  pres = 0.112611*0.112611* rho; // isothermal sound speed = 0.112611
-	  pres = (EOSType > 0) ? EOSSoundSpeed*EOSSoundSpeed*rho : // 
-	    EOSSoundSpeed*EOSSoundSpeed*rho ; 
-	  EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1); // compute eintl
-	  ramp =  1./(1.+exp(-2/RampWidth*(y-0.5)));
-	  f = cos(2.*pi*x*10.)*exp(-fabs(y-0.5)*10.)*cos(2.*pi*x*3);
-	  vx = f * (vxl + ramp*(vxu-vxl)) ;
-	  vy = vyl + ramp*(vyu - vyl);
-	  bx = (Bxl+ ramp*(Bxu-Bxl))  ;
-	  by = (Byl+ ramp*(Byu-Byl))  ;
+          // lower y boundary
+          pres = 0.112611 * 0.112611 * rho;  // isothermal sound speed = 0.112611
+          pres = (EOSType > 0) ? EOSSoundSpeed * EOSSoundSpeed * rho :  //
+                     EOSSoundSpeed * EOSSoundSpeed * rho;
+          EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);  // compute eintl
+          ramp = 1. / (1. + exp(-2 / RampWidth * (y - 0.5)));
+          f = cos(2. * pi * x * 10.) * exp(-fabs(y - 0.5) * 10.) * cos(2. * pi * x * 3);
+          vx = f * (vxl + ramp * (vxu - vxl));
+          vy = vyl + ramp * (vyu - vyl);
+          bx = (Bxl + ramp * (Bxu - Bxl));
+          by = (Byl + ramp * (Byu - Byl));
 
-	  etotl = eintl + 0.5*(vx*vx + vy*vy) + 0.5*(bx*bx+by*by)/rho;
+          etotl = eintl + 0.5 * (vx * vx + vy * vy) + 0.5 * (bx * bx + by * by) / rho;
 
-	  *(BoundaryValue[DensNum][dim][0] + index) = rho;
-	  *(BoundaryValue[TENum][dim][0]   + index) = etotl;
-	  *(BoundaryValue[Vel1Num][dim][0] + index) = vx ;
-	  if (BoundaryRank > 1)
-	    *(BoundaryValue[Vel2Num][dim][0] + index) = vy;
-	  if (BoundaryRank > 2)
-	    *(BoundaryValue[Vel3Num][dim][0] + index) = 0.;
+          *(BoundaryValue[DensNum][dim][0] + index) = rho;
+          *(BoundaryValue[TENum][dim][0] + index) = etotl;
+          *(BoundaryValue[Vel1Num][dim][0] + index) = vx;
+          if (BoundaryRank > 1)
+            *(BoundaryValue[Vel2Num][dim][0] + index) = vy;
+          if (BoundaryRank > 2)
+            *(BoundaryValue[Vel3Num][dim][0] + index) = 0.;
 
-	  if (HydroMethod == MHD_RK) {
-	    *(BoundaryValue[B1Num][dim][0] + index) = bx ;
-	    *(BoundaryValue[B2Num][dim][0] + index) = by;
-	    *(BoundaryValue[B3Num][dim][0] + index) = 0;
-	  }
+          if (HydroMethod == MHD_RK) {
+            *(BoundaryValue[B1Num][dim][0] + index) = bx;
+            *(BoundaryValue[B2Num][dim][0] + index) = by;
+            *(BoundaryValue[B3Num][dim][0] + index) = 0;
+          }
 
-	  // upper y boundary
+          // upper y boundary
 
-	  y = DomainRightEdge[dim] + (Real(j-Offset[dim2]) + 0.5)*
-	    ((DomainRightEdge[dim]-DomainLeftEdge[dim]) /
-	     Real(NumberOfZones[dim])) ;
+          y = DomainRightEdge[dim] +
+              (Real(j - Offset[dim2]) + 0.5) *
+                  ((DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(NumberOfZones[dim]));
 
-	  //	  fprintf(stdout, "upper: %g %g \n", x,y);
+          //	  fprintf(stdout, "upper: %g %g \n", x,y);
 
-	  pres = 0.112611*0.112611* rho; // isothermal sound speed = 0.112611
-	  pres = (EOSType > 0) ? EOSSoundSpeed*EOSSoundSpeed*rho : // 
-	    EOSSoundSpeed*EOSSoundSpeed*rho ; 
-	  EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1); // compute eintl
-	  ramp =  1./(1.+exp(-2/RampWidth*(y-0.5)));
-	  f = cos(2.*pi*x*10.)*exp(-fabs(y-0.5)*10.)*cos(2.*pi*x*3);
-	  vx = f * (vxl + ramp*(vxu-vxl)) ;
-	  vy = vyl + ramp*(vyu - vyl);
-	  bx = (Bxl+ ramp*(Bxu-Bxl))  ;
-	  by = (Byl+ ramp*(Byu-Byl))  ;
+          pres = 0.112611 * 0.112611 * rho;  // isothermal sound speed = 0.112611
+          pres = (EOSType > 0) ? EOSSoundSpeed * EOSSoundSpeed * rho :  //
+                     EOSSoundSpeed * EOSSoundSpeed * rho;
+          EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);  // compute eintl
+          ramp = 1. / (1. + exp(-2 / RampWidth * (y - 0.5)));
+          f = cos(2. * pi * x * 10.) * exp(-fabs(y - 0.5) * 10.) * cos(2. * pi * x * 3);
+          vx = f * (vxl + ramp * (vxu - vxl));
+          vy = vyl + ramp * (vyu - vyl);
+          bx = (Bxl + ramp * (Bxu - Bxl));
+          by = (Byl + ramp * (Byu - Byl));
 
-	  etotl = eintl + 0.5*(vx*vx + vy*vy) + 0.5*(bx*bx+by*by)/rho;
- 
-	  *(BoundaryValue[DensNum][dim][1] + index) = rho;
-	  *(BoundaryValue[TENum][dim][1]   + index) = etotl;
-	  *(BoundaryValue[Vel1Num][dim][1] + index) = vx ;
-	  if (BoundaryRank > 1)
-	    *(BoundaryValue[Vel2Num][dim][1] + index) = vy;
-	  if (BoundaryRank > 2)
-	    *(BoundaryValue[Vel3Num][dim][1] + index) = 0.;
+          etotl = eintl + 0.5 * (vx * vx + vy * vy) + 0.5 * (bx * bx + by * by) / rho;
 
-	  if (HydroMethod == MHD_RK) {
-	    *(BoundaryValue[B1Num][dim][1] + index) = bx;
-	    *(BoundaryValue[B2Num][dim][1] + index) = by;
-	    *(BoundaryValue[B3Num][dim][1] + index) = 0;
-	  }
+          *(BoundaryValue[DensNum][dim][1] + index) = rho;
+          *(BoundaryValue[TENum][dim][1] + index) = etotl;
+          *(BoundaryValue[Vel1Num][dim][1] + index) = vx;
+          if (BoundaryRank > 1)
+            *(BoundaryValue[Vel2Num][dim][1] + index) = vy;
+          if (BoundaryRank > 2)
+            *(BoundaryValue[Vel3Num][dim][1] + index) = 0.;
 
- 
-    } // end loop over boundary directions
+          if (HydroMethod == MHD_RK) {
+            *(BoundaryValue[B1Num][dim][1] + index) = bx;
+            *(BoundaryValue[B2Num][dim][1] + index) = by;
+            *(BoundaryValue[B3Num][dim][1] + index) = 0;
+          }
 
-    } 
+        }  // end loop over boundary directions
+    }
   return SUCCESS;
- 
 }

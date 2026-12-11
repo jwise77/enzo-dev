@@ -36,30 +36,26 @@
 
 /* function prototypes */
 
-Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, 
-			    Real *InputGridWork, Eint *NewProcessorNumber);
+Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Real *InputGridWork,
+                             Eint *NewProcessorNumber);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 double ReturnWallTime(void);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 void fpcol(float *x, Eint n, Eint m, FILE *log_fptr);
 void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
 
-std::int32_t _compare(const void * a, const void * b)
-{
-  return ( *(Real*)a - *(Real*)b );
+std::int32_t _compare(const void *a, const void *b) {
+  return (*(Real *)a - *(Real *)b);
 }
 
 Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberOfGrids,
-					Eint FirstTimeAfterRestart)
-{
-
+                                         Eint FirstTimeAfterRestart) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
-#ifdef TRANSFER // nee TRANSFER
+#ifdef TRANSFER  // nee TRANSFER
 
   if (RadiativeTransfer == FALSE)
     return SUCCESS;
@@ -92,11 +88,10 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
 
   for (i = 0; i < TotalNumberOfGrids; i++)
     ComputeTime[i] = 0.0;
-  
+
   /* Compute work for each grid. */
 
-  NumberOfBaryonFields = Grids[0][0]->GridData->
-    ReturnNumberOfBaryonFields();
+  NumberOfBaryonFields = Grids[0][0]->GridData->ReturnNumberOfBaryonFields();
   Grids[0][0]->GridData->ReturnFieldType(FieldTypes);
   Eint RaySegNum = FindField(RaySegments, FieldTypes, NumberOfBaryonFields);
 
@@ -104,23 +99,22 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
   Nonzero = 0;
   for (lvl = MIN_LEVEL; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
     for (i = 0; i < NumberOfGrids[lvl]; i++, index++) {
-
       proc = Grids[lvl][i]->GridData->ReturnProcessorNumber();
       Grids[lvl][i]->GridData->SetOriginalProcessorNumber(proc);
       if (MyProcessorNumber == proc) {
-//	if (FirstTimeAfterRestart)  // Possible to have no ray segment data
-//	  ComputeTime[index] = Grids[lvl][i]->GridData->
-//	    CountRadiationCells();
-//	else
-	ComputeTime[index] = Grids[lvl][i]->GridData->
-	  ReturnTotalNumberOfRaySegments(RaySegNum);
-	if (ComputeTime[index] > 0) Nonzero++;
+        //	if (FirstTimeAfterRestart)  // Possible to have no ray segment data
+        //	  ComputeTime[index] = Grids[lvl][i]->GridData->
+        //	    CountRadiationCells();
+        //	else
+        ComputeTime[index] = Grids[lvl][i]->GridData->ReturnTotalNumberOfRaySegments(RaySegNum);
+        if (ComputeTime[index] > 0)
+          Nonzero++;
       } else
-	ComputeTime[index] = 0.0;
+        ComputeTime[index] = 0.0;
 
       NewProcessorNumber[index] = proc;
 
-  } // ENDFOR grids
+    }  // ENDFOR grids
 
   /* Get total compute time over all processors */
 
@@ -130,127 +124,123 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
   /* Don't load balance if there are 0/1 grids with radiation */
 
   if (Nonzero <= 1) {
-    delete [] ComputeTime;
-    delete [] NewProcessorNumber;
+    delete[] ComputeTime;
+    delete[] NewProcessorNumber;
     return SUCCESS;
   }
-  
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-  /* Find grids with non-zero amount of work and only load balance
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    /* Find grids with non-zero amount of work and only load balance
      those grids.  Construct a contiguous grid list with work. */
 
-  NonZeroComputeTime = new Real[Nonzero];
-  NonZeroList = new Eint[Nonzero];
-  for (i = 0, index = 0; i < TotalNumberOfGrids; i++)
-    if (ComputeTime[i] > 0) {
-      NonZeroComputeTime[index] = ComputeTime[i];
-      NonZeroList[index++] = i;
-    } // ENDIF
+    NonZeroComputeTime = new Real[Nonzero];
+    NonZeroList = new Eint[Nonzero];
+    for (i = 0, index = 0; i < TotalNumberOfGrids; i++)
+      if (ComputeTime[i] > 0) {
+        NonZeroComputeTime[index] = ComputeTime[i];
+        NonZeroList[index++] = i;
+      }  // ENDIF
 
-  NonZeroGrids = new grid*[Nonzero];
-  index = 0;
-  index2 = 0;
-  for (lvl = MIN_LEVEL; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-    for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
-      if (ComputeTime[index] > 0)
-	NonZeroGrids[index2++] = Grids[lvl][i]->GridData;
+    NonZeroGrids = new grid *[Nonzero];
+    index = 0;
+    index2 = 0;
+    for (lvl = MIN_LEVEL; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
+      for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
+        if (ComputeTime[index] > 0)
+          NonZeroGrids[index2++] = Grids[lvl][i]->GridData;
 
-  /* Transfer grids from heavily-loaded processors. */
+    /* Transfer grids from heavily-loaded processors. */
 
-  Eint *NonZeroProcs = new Eint[Nonzero];
-  LoadBalanceHilbertCurve(NonZeroGrids, Nonzero, NonZeroComputeTime,
-			  NonZeroProcs);
+    Eint *NonZeroProcs = new Eint[Nonzero];
+    LoadBalanceHilbertCurve(NonZeroGrids, Nonzero, NonZeroComputeTime, NonZeroProcs);
 
-  // Change processor number in list.
-  for (i = 0; i < Nonzero; i++)
-    NewProcessorNumber[NonZeroList[i]] = NonZeroProcs[i];
+    // Change processor number in list.
+    for (i = 0; i < Nonzero; i++)
+      NewProcessorNumber[NonZeroList[i]] = NonZeroProcs[i];
 
-  delete [] NonZeroComputeTime;
-  delete [] NonZeroList;
-  delete [] NonZeroGrids;
-  delete [] NonZeroProcs;
+    delete[] NonZeroComputeTime;
+    delete[] NonZeroList;
+    delete[] NonZeroGrids;
+    delete[] NonZeroProcs;
 
-  } // ENDIF ROOT_PROCESSOR
+  }  // ENDIF ROOT_PROCESSOR
 
 #ifdef USE_MPI
   int Root = ROOT_PROCESSOR;
   int Count = TotalNumberOfGrids;
-  MPI_Bcast ((void*) NewProcessorNumber, Count, enzo::mpi_type<Eint>(),
-	     Root, MPI_COMM_WORLD);
+  MPI_Bcast((void *)NewProcessorNumber, Count, enzo::mpi_type<Eint>(), Root, MPI_COMM_WORLD);
 #endif
 
   /* Now we know where the grids are going, transfer them. */
 
   index2 = 0;
   for (lvl = MIN_LEVEL; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+    GridsMoved = 0;
+    tt0 = ReturnWallTime();
 
-  GridsMoved = 0;
-  tt0 = ReturnWallTime();
+    /* Post receives */
 
-  /* Post receives */
+    CommunicationReceiveIndex = 0;
+    CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-  CommunicationReceiveIndex = 0;
-  CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-  CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    index = index2;
+    for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
+      if (Grids[lvl][i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[index]) {
+        Grids[lvl][i]->GridData->CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE,
+                                                       TRUE);
+        GridsMoved++;
+      }
 
-  index = index2;
-  for (i = 0; i < NumberOfGrids[lvl]; i++, index++) 
-    if (Grids[lvl][i]->GridData->ReturnProcessorNumber() !=
-	NewProcessorNumber[index]) {
-      Grids[lvl][i]->GridData->
-	CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE, TRUE);
-      GridsMoved++;
-    }
+    /* Send grids */
 
-  /* Send grids */
+    CommunicationDirection = COMMUNICATION_SEND;
 
-  CommunicationDirection = COMMUNICATION_SEND;
+    index = index2;
+    for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
+      if (Grids[lvl][i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[index]) {
+        if (RandomForcing)  //AK
+          Grids[lvl][i]->GridData->AppendForcingToBaryonFields();
+        Grids[lvl][i]->GridData->CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE,
+                                                       TRUE);
+      }
 
-  index = index2;
-  for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
-    if (Grids[lvl][i]->GridData->ReturnProcessorNumber() !=
-	NewProcessorNumber[index]) {
+    /* Receive grids */
+
+    if (CommunicationReceiveHandler() == FAIL)
+      ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+
+    /* Update processor numbers */
+
+    index = index2;
+    for (i = 0; i < NumberOfGrids[lvl]; i++, index++) {
+      Grids[lvl][i]->GridData->SetProcessorNumber(NewProcessorNumber[index]);
       if (RandomForcing)  //AK
-	Grids[lvl][i]->GridData->AppendForcingToBaryonFields();
-      Grids[lvl][i]->GridData->
-	CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE, TRUE);
+        Grids[lvl][i]->GridData->RemoveForcingFromBaryonFields();
     }
 
-  /* Receive grids */
+    /* Post-process SubgridMarker to obtain grid pointers */
 
-  if (CommunicationReceiveHandler() == FAIL)
-    ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+    index = index2;
+    for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
+      Grids[lvl][i]->GridData->SubgridMarkerPostParallel(Grids, NumberOfGrids);
 
-  /* Update processor numbers */
+    index2 += NumberOfGrids[lvl];
+    CommunicationBarrier();
 
-  index = index2;
-  for (i = 0; i < NumberOfGrids[lvl]; i++, index++) {
-    Grids[lvl][i]->GridData->SetProcessorNumber(NewProcessorNumber[index]);
-    if (RandomForcing)  //AK
-      Grids[lvl][i]->GridData->RemoveForcingFromBaryonFields();
-  }
+    if (MyProcessorNumber == ROOT_PROCESSOR && GridsMoved > 0) {
+      tt1 = ReturnWallTime();
+      enzo::print(
+          "PhotonLoadBalance[{}]: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n",
+          lvl, GridsMoved, NumberOfGrids[lvl], tt1 - tt0);
+    }
 
-  /* Post-process SubgridMarker to obtain grid pointers */
-
-  index = index2;
-  for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
-    Grids[lvl][i]->GridData->SubgridMarkerPostParallel(Grids, NumberOfGrids);
-
-  index2 += NumberOfGrids[lvl];
-  CommunicationBarrier();
-
-  if (MyProcessorNumber == ROOT_PROCESSOR && GridsMoved > 0) {
-    tt1 = ReturnWallTime();
-    enzo::print("PhotonLoadBalance[{}]: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n", lvl, GridsMoved, NumberOfGrids[lvl], tt1-tt0);
-  }
-
-  } // ENDFOR level
+  }  // ENDFOR level
 
   /* Cleanup */
 
-  delete [] ComputeTime;
-  delete [] NewProcessorNumber;
+  delete[] ComputeTime;
+  delete[] NewProcessorNumber;
 
 #endif /* TRANSFER */
 

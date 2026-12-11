@@ -16,113 +16,99 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-
-std::int32_t comp_func_partminid(void const *a, void const *b)
-{
+std::int32_t comp_func_partminid(void const *a, void const *b) {
   FOF_particle_data *pa, *pb;
-  
-  pa = (FOF_particle_data*) a;
-  pb = (FOF_particle_data*) b;
 
-  if(pa->MinID < pb->MinID)
+  pa = (FOF_particle_data *)a;
+  pb = (FOF_particle_data *)b;
+
+  if (pa->MinID < pb->MinID)
     return -1;
 
-  if(pa->MinID > pb->MinID)
-    return +1;
-  
-  return 0;
-}
-
-
-
-std::int32_t comp_func_partcoord(void const *a, void const *b)
-{
-  FOF_particle_data *pa, *pb;
-  
-  pa = (FOF_particle_data*) a;
-  pb = (FOF_particle_data*) b;
-
-  if(pa->Pos[0]<pb->Pos[0])
-    return -1;
-
-  if(pa->Pos[0]>pb->Pos[0])
-    return +1;
-
-  if(pa->Pos[1]<pb->Pos[1])
-    return -1;
-
-  if(pa->Pos[1]>pb->Pos[1])
-    return +1;
-
-  if(pa->Pos[2]<pb->Pos[2])
-    return -1;
-
-  if(pa->Pos[2]>pb->Pos[2])
+  if (pa->MinID > pb->MinID)
     return +1;
 
   return 0;
 }
 
+std::int32_t comp_func_partcoord(void const *a, void const *b) {
+  FOF_particle_data *pa, *pb;
 
-std::int32_t comp_func(void const *a, void const *b)
-{
+  pa = (FOF_particle_data *)a;
+  pb = (FOF_particle_data *)b;
+
+  if (pa->Pos[0] < pb->Pos[0])
+    return -1;
+
+  if (pa->Pos[0] > pb->Pos[0])
+    return +1;
+
+  if (pa->Pos[1] < pb->Pos[1])
+    return -1;
+
+  if (pa->Pos[1] > pb->Pos[1])
+    return +1;
+
+  if (pa->Pos[2] < pb->Pos[2])
+    return -1;
+
+  if (pa->Pos[2] > pb->Pos[2])
+    return +1;
+
+  return 0;
+}
+
+std::int32_t comp_func(void const *a, void const *b) {
   id_data *pa, *pb;
-  pa = (id_data*) a;
-  pb = (id_data*) b;
+  pa = (id_data *)a;
+  pb = (id_data *)b;
 
-  if(pa->ID < pb->ID)
+  if (pa->ID < pb->ID)
     return -1;
 
-  if(pa->ID > pb->ID)
+  if (pa->ID > pb->ID)
     return +1;
 
   return 0;
 }
 
-
-
-std::int32_t comp_func2(void const *a, void const *b)
-{
+std::int32_t comp_func2(void const *a, void const *b) {
   idmin_data *pa, *pb;
-  pa = (idmin_data*) a;
-  pb = (idmin_data*) b;
+  pa = (idmin_data *)a;
+  pb = (idmin_data *)b;
 
-  if(pa->minID < pb->minID)
+  if (pa->minID < pb->minID)
     return -1;
 
-  if(pa->minID > pb->minID)
+  if (pa->minID > pb->minID)
     return +1;
 
   return 0;
 }
 
-
-
-std::int32_t comp_func_gr(void const *a, void const *b)
-{
+std::int32_t comp_func_gr(void const *a, void const *b) {
   gr_data *pa, *pb;
-  pa = (gr_data*) a;
-  pb = (gr_data*) b;
+  pa = (gr_data *)a;
+  pb = (gr_data *)b;
 
-  if(pa->Len < pb->Len)
+  if (pa->Len < pb->Len)
     return -1;
 
-  if(pa->Len > pb->Len)
+  if (pa->Len > pb->Len)
     return +1;
 
-  if(pa->Tag < pb->Tag)
+  if (pa->Tag < pb->Tag)
     return -1;
 
-  if(pa->Tag > pb->Tag)
+  if (pa->Tag > pb->Tag)
     return +1;
 
   return 0;
 }
 
-std::int32_t compare_slab(const void *a, const void *b)
-{
-  struct FOF_particle_data *ia = (struct FOF_particle_data*) a;
-  struct FOF_particle_data *ib = (struct FOF_particle_data*) b;
+std::int32_t compare_slab(const void *a, const void *b) {
+  struct FOF_particle_data *ia = (struct FOF_particle_data *)a;
+  struct FOF_particle_data *ib = (struct FOF_particle_data *)b;
   if (ia->slab - ib->slab < 0)
     return -1;
   else if (ia->slab - ib->slab > 0)

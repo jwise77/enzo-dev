@@ -31,24 +31,17 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-extern "C" void FORTRAN_NAME(mhd_interpolate)
-                               (Real *parentx, Real *parenty, Real *parentz,
-				Eint parentdim[], Eint refine[],
-				Real * childx, Real * childy, Real *childz,
-				Eint childdim[], Eint childstart[], Eint refinedim[],
-				Real * otherbx, Real * otherby, Real * otherbz,
-				Eint otherdim[], Eint otherstart[],
-				Real* DyBx, Real* DzBx, Real* DyzBx,
-				Real* DxBy, Real* DzBy, Real* DxzBy,
-				Real* DxBz, Real* DyBz, Real* DxyBz,
-				Eint* DBxFlag,Eint* DByFlag,Eint* DBzFlag,
-				FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
-                                Eint *face, Eint * step, Eint * counter);
+extern "C" void FORTRAN_NAME(mhd_interpolate)(
+    Real *parentx, Real *parenty, Real *parentz, Eint parentdim[], Eint refine[], Real *childx,
+    Real *childy, Real *childz, Eint childdim[], Eint childstart[], Eint refinedim[], Real *otherbx,
+    Real *otherby, Real *otherbz, Eint otherdim[], Eint otherstart[], Real *DyBx, Real *DzBx,
+    Real *DyzBx, Real *DxBy, Real *DzBy, Real *DxzBy, Real *DxBz, Real *DyBz, Real *DxyBz,
+    Eint *DBxFlag, Eint *DByFlag, Eint *DBzFlag, FLOAT *cellsizex, FLOAT *cellsizey,
+    FLOAT *cellsizez, Eint *face, Eint *step, Eint *counter);
 
-
-//In order to reuse CheckForOverlap, I need to get around it's fixed 
+//In order to reuse CheckForOverlap, I need to get around it's fixed
 //signature by putting some extra parameters in this structure.
-struct CID_Parameters{
+struct CID_Parameters {
   Eint Offset[MAX_DIMENSION];
   Eint TempDim[MAX_DIMENSION];
   Eint Refinement[MAX_DIMENSION];
@@ -56,383 +49,384 @@ struct CID_Parameters{
 CID_Parameters CID_Params;
 
 //MHD_ Calculate Interpolation Derivatives
-Eint grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
-
+Eint grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   //This is a flag for the interpolator.  Step = 1 tells mhd_interpolate to only take derivatives
   //don't actually interpolate.
-  Eint Step = 1, ver = FALSE, ver2=FALSE,Overlap, dim, i, OnlyOneFace, field;
+  Eint Step = 1, ver = FALSE, ver2 = FALSE, Overlap, dim, i, OnlyOneFace, field;
   Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
   Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
   Eint OtherDim[MAX_DIMENSION];
-  
+
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION], Some;
   FLOAT OverlapLeft, OverlapRight;
 
   char Label[30] = "MHD_CID";
 
-  //In order to reuse CheckForOverlap, I need to get around it's fixed 
+  //In order to reuse CheckForOverlap, I need to get around it's fixed
   //signature by putting some extra parameters in this structure.
   Eint Offset[MAX_DIMENSION];
   Eint TempDim[MAX_DIMENSION];
 
-  for(dim=0;dim<GridRank;dim++){
-    Offset[dim] =CID_Params.Offset[dim];
-    TempDim[dim]=CID_Params.TempDim[dim];
+  for (dim = 0; dim < GridRank; dim++) {
+    Offset[dim] = CID_Params.Offset[dim];
+    TempDim[dim] = CID_Params.TempDim[dim];
   }
 
   OnlyOneFace = -1;
   Overlap = TRUE;
-  
+
   //Overlap will be changed during this loop, so it's important to check at the beginning.
-  for(dim=0;dim<3;dim++){
-    if(Overlap == TRUE){
-      
-      
+  for (dim = 0; dim < 3; dim++) {
+    if (Overlap == TRUE) {
       //Calculate left and right edge of the entire New Fine Grid Expanded.
-      //The expansion generalizes the interpolation to any refinement level, 
+      //The expansion generalizes the interpolation to any refinement level,
       //eliminating the need to re-allign ghost zones that might not line up.
       //
       //EdgeOffset is the ammount this grid has been 'periodically shifted.'
-      GridLeft[dim]=CellLeftEdge[dim][0]-CellWidth[dim][0]*Offset[dim] + EdgeOffset[dim];
-      GridRight[dim]=CellLeftEdge[dim][GridDimension[dim]-1]+
-	CellWidth[dim][GridDimension[dim]-1]*(1+Offset[dim]) + EdgeOffset[dim];
-      
-      
+      GridLeft[dim] = CellLeftEdge[dim][0] - CellWidth[dim][0] * Offset[dim] + EdgeOffset[dim];
+      GridRight[dim] = CellLeftEdge[dim][GridDimension[dim] - 1] +
+                       CellWidth[dim][GridDimension[dim] - 1] * (1 + Offset[dim]) + EdgeOffset[dim];
+
       //"Some" is to make the ensuing floating point logic more rigorous.
       //Just comparing two floats for equality is a dumb idea, but there's no native
       //global integer position for the grid boundaries.
-      
-      Some = 0.1*CellWidth[dim][0];
-      
-      if( GridLeft[dim] > OldFineGrid->GridRightEdge[dim]+Some ) {
-	Overlap = FALSE;
-	if(ver==TRUE) enzo::print(stderr, "MHD_CID: left too right ({} {:f} {:f} {:f})\n", dim, GridLeft[dim], OldFineGrid->GridRightEdge[dim], Some);
+
+      Some = 0.1 * CellWidth[dim][0];
+
+      if (GridLeft[dim] > OldFineGrid->GridRightEdge[dim] + Some) {
+        Overlap = FALSE;
+        if (ver == TRUE)
+          enzo::print(stderr, "MHD_CID: left too right ({} {:f} {:f} {:f})\n", dim, GridLeft[dim],
+                      OldFineGrid->GridRightEdge[dim], Some);
       }
-      
-      if( GridRight[dim] < OldFineGrid->GridLeftEdge[dim]-Some ) {
-	Overlap = FALSE;
-	if(ver==TRUE) enzo::print(stderr, "MHD_CID: right too left ({} {:f} {:f} {:f})\n", dim, GridRight[dim], OldFineGrid->GridLeftEdge[dim], Some);
-	
+
+      if (GridRight[dim] < OldFineGrid->GridLeftEdge[dim] - Some) {
+        Overlap = FALSE;
+        if (ver == TRUE)
+          enzo::print(stderr, "MHD_CID: right too left ({} {:f} {:f} {:f})\n", dim, GridRight[dim],
+                      OldFineGrid->GridLeftEdge[dim], Some);
       }
-      
-      if( fabs(GridLeft[dim]-OldFineGrid->GridRightEdge[dim]) < Some ){
-	if( OnlyOneFace == -1 )
-	  OnlyOneFace = dim;
-	else{
-	  if(ver==TRUE) enzo::print(stderr, "PFG: too many faces: {}, {}\n", OnlyOneFace, dim);
-	  Overlap = FALSE;
-	}
+
+      if (fabs(GridLeft[dim] - OldFineGrid->GridRightEdge[dim]) < Some) {
+        if (OnlyOneFace == -1)
+          OnlyOneFace = dim;
+        else {
+          if (ver == TRUE)
+            enzo::print(stderr, "PFG: too many faces: {}, {}\n", OnlyOneFace, dim);
+          Overlap = FALSE;
+        }
       }
-      
-      if( fabs(GridRight[dim]-OldFineGrid->GridLeftEdge[dim]) < Some ){
-	if( OnlyOneFace == -1 )
-	  OnlyOneFace = 10+dim;
-	else{
-	  if(ver==TRUE) enzo::print(stderr, "PFG: too many faces: {}, {}\n", OnlyOneFace, dim);
-	  Overlap = FALSE;
-	}
+
+      if (fabs(GridRight[dim] - OldFineGrid->GridLeftEdge[dim]) < Some) {
+        if (OnlyOneFace == -1)
+          OnlyOneFace = 10 + dim;
+        else {
+          if (ver == TRUE)
+            enzo::print(stderr, "PFG: too many faces: {}, {}\n", OnlyOneFace, dim);
+          Overlap = FALSE;
+        }
       }
-      
+
       // Clearly the code has gotten this far, so some prolonging must happen.
-      
+
       //
       // Compute the start and stop indices of the overlapping region.
       //
-      
+
       //initialize
-      Start[dim]      = 0;
-      End[dim]        = 0;
+      Start[dim] = 0;
+      End[dim] = 0;
       StartOther[dim] = 0;
-      OtherDim[dim]   = 1;
-      
+      OtherDim[dim] = 1;
+
       //Determine position in Spatial coordinates
-      OverlapLeft  = enzo::max(GridLeft[dim], OldFineGrid->GridLeftEdge[dim]);
+      OverlapLeft = enzo::max(GridLeft[dim], OldFineGrid->GridLeftEdge[dim]);
       OverlapRight = enzo::min(GridRight[dim], OldFineGrid->GridRightEdge[dim]);
 
       //convert to GridCoordinates
-      Start[dim] = enzo::nint((OverlapLeft  - GridLeft[dim]) / CellWidth[dim][0]);
-      End[dim]   = enzo::nint((OverlapRight - GridLeft[dim]) / CellWidth[dim][0]) - 1;
-      
-      if (End[dim] - Start[dim] < 0){
-	if(ver==TRUE) enzo::print(stderr, "PFG: End < Start\n");
-	
-	Overlap = FALSE;
+      Start[dim] = enzo::nint((OverlapLeft - GridLeft[dim]) / CellWidth[dim][0]);
+      End[dim] = enzo::nint((OverlapRight - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
+      if (End[dim] - Start[dim] < 0) {
+        if (ver == TRUE)
+          enzo::print(stderr, "PFG: End < Start\n");
+
+        Overlap = FALSE;
       }
-      
-      if(ver==TRUE) 
-	enzo::print(stderr, "MHD_CID:     dim {} OverlapLeft {:f} OverlapRight {:f} Ss {} {}\n", dim, 16*OverlapLeft, 16*OverlapRight, Start[dim], End[dim]);
-      
-      StartOther[dim] = enzo::nint((OverlapLeft - OldFineGrid->CellLeftEdge[dim][0])/
-			     CellWidth[dim][0]);
-      
+
+      if (ver == TRUE)
+        enzo::print(stderr, "MHD_CID:     dim {} OverlapLeft {:f} OverlapRight {:f} Ss {} {}\n",
+                    dim, 16 * OverlapLeft, 16 * OverlapRight, Start[dim], End[dim]);
+
+      StartOther[dim] =
+          enzo::nint((OverlapLeft - OldFineGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0]);
+
       //This is more than just simplification: if the two grids aren't on the same processor,
       //only the relevant information is coppied.  OtherDim must reflect that.
       OtherDim[dim] = OldFineGrid->GridDimension[dim];
-      
-      
-    }//Overlap == TRUE
-  }// dim<3
+
+    }  //Overlap == TRUE
+  }  // dim<3
 
   //If there's no overlap, get out of this damned loop.
-  if( Overlap == FALSE ){
-    if(ver==TRUE) enzo::print(stderr, "MHD_CID: continuing.  No overlap.\n");
+  if (Overlap == FALSE) {
+    if (ver == TRUE)
+      enzo::print(stderr, "MHD_CID: continuing.  No overlap.\n");
     return SUCCESS;
   }
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
-    Dim[dim] = End[dim] - Start[dim] + 1;//dcf
-  
+    Dim[dim] = End[dim] - Start[dim] + 1;  //dcf
+
   //If the controlling processor doesn't own the Old Subgrid, allocate space for it.
-  if( MyProcessorNumber != OldFineGrid->ProcessorNumber) {
-    for(field=0;field<3;field++){
-      if( OldFineGrid->MagneticField[field] != NULL )
-	enzo::print(stderr, "WTF? MHD_CID, there's a magnetic field where there shouldn't be.\n");
-      
-      Eint Size=1;
-      for(dim=0;dim<3;dim++)
-	Size*=Dim[dim] + ((field==dim)? 1:0);
-      
+  if (MyProcessorNumber != OldFineGrid->ProcessorNumber) {
+    for (field = 0; field < 3; field++) {
+      if (OldFineGrid->MagneticField[field] != NULL)
+        enzo::print(stderr, "WTF? MHD_CID, there's a magnetic field where there shouldn't be.\n");
+
+      Eint Size = 1;
+      for (dim = 0; dim < 3; dim++)
+        Size *= Dim[dim] + ((field == dim) ? 1 : 0);
+
       OldFineGrid->MagneticField[field] = new Real[Size];
-      for(i=0;i<Size;i++)
-	OldFineGrid->MagneticField[field][i]=0.0;
+      for (i = 0; i < Size; i++)
+        OldFineGrid->MagneticField[field][i] = 0.0;
     }
   }
 
   //Communicate, if I need to.
   if (ProcessorNumber != OldFineGrid->ProcessorNumber) {
-    OldFineGrid->CommunicationSendRegion(OldFineGrid, ProcessorNumber, 
-					 ALL_FIELDS, NEW_ONLY, StartOther, Dim);
+    OldFineGrid->CommunicationSendRegion(OldFineGrid, ProcessorNumber, ALL_FIELDS, NEW_ONLY,
+                                         StartOther, Dim);
     for (dim = 0; dim < GridRank; dim++) {
       OtherDim[dim] = Dim[dim];
       StartOther[dim] = 0;
     }
   }
-  
+
   //The processor that doesn't have ThisGrid has nothing else to do.
 
-  if (ProcessorNumber != MyProcessorNumber){
+  if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
-    
-  //Oh yeah, in my notation "Left" and "Right" refer to the "other" grid    
-  Eint ProlongStart[3], ProlongStartOther[3], ProlongDim[3] = {1,1,1}, Face = -12;    
+
+  //Oh yeah, in my notation "Left" and "Right" refer to the "other" grid
+  Eint ProlongStart[3], ProlongStartOther[3], ProlongDim[3] = {1, 1, 1}, Face = -12;
   Eint Prolong = FALSE;
-  
-  for( Eint Looper=1;Looper<=6;Looper++){
+
+  for (Eint Looper = 1; Looper <= 6; Looper++) {
     Prolong = FALSE;
-    switch(Looper){
-    case 1:
-      
-      //This is the important flag.
-      
-      if( OnlyOneFace == -1 || OnlyOneFace == 0  )
-	if( Start[0] > 0){
-	  
-	  for(i=0;i<3;i++){
-	    ProlongStart[i] = Start[i];
-	    ProlongDim[i] = End[i] - Start[i]+1;
-	    ProlongStartOther[i] = StartOther[i];
-	  }
-	  
-	  ProlongDim[0] = 2;
-	  ProlongStart[0] -= 2;
-	  Face = -1;
-	  
-	  Prolong = TRUE;
-	}//x left
-      
-      break;
-      
-    case 2:
-      if( OnlyOneFace == -1 || OnlyOneFace == 10 )
-	if( End[0] < GridDimension[0] - 1 ){
-	  
-	  if( ver2==TRUE)enzo::print(stderr, "Prolong x r {}\n", Label);
-	  
-	  for(i=0;i<3;i++){
-	    ProlongStart[i] = Start[i];
-	    ProlongStartOther[i] = StartOther[i];
-	    ProlongDim[i] = End[i] - Start[i]+1;
-	  }
-	  
-	  ProlongDim[0] = 2;
-	  ProlongStart[0] = End[0]+1;
-	  ProlongStartOther[0] = StartOther[0]+Dim[0];
-	  Face = -2;
-	  Prolong = TRUE;
-	}//x Right
-      
-      break;
-      
-    case 3:
-      if( OnlyOneFace == -1 || OnlyOneFace == 1 )
-	if( Start[1] > 0 ){
-	  if( ver2==TRUE)enzo::print(stderr, "Prolong y l {}\n", Label);
-	  
-	  for(i=0;i<3;i++){
-	    ProlongStart[i] = Start[i];
-	    ProlongDim[i] = End[i] - Start[i]+1;
-	    ProlongStartOther[i] = StartOther[i];
-	  }
-	  
-	  ProlongDim[1] = 2;
-	  ProlongStart[1] -= 2;
-	  Face = -3;
-	  
-	  Prolong = TRUE;
-	}//Y left
-      
-      break;
-      
-    case 4:
-      if(OnlyOneFace == -1 || OnlyOneFace == 11 )
-	if( End[1] < GridDimension[1]-1 ){
-	  if( ver2==TRUE)enzo::print(stderr, "Prolong y r {}\n", Label);
-	  
-	  for(i=0;i<3;i++){
-	    ProlongStart[i] = Start[i];
-	    ProlongStartOther[i] = StartOther[i];
-	    ProlongDim[i] = End[i] - Start[i]+1;
-	  }
-	  
-	  ProlongDim[1] = 2;
-	  ProlongStart[1] = End[1]+1;
-	  ProlongStartOther[1] = StartOther[1]+Dim[1];
-	  Face = -4;
-	  Prolong = TRUE;
-	}//Y right
-      
-      break;
-      
-    case 5:
-      if(OnlyOneFace == -1 || OnlyOneFace == 2)
-	if( Start[2] > 0 ){
-	  if( ver2==TRUE)enzo::print(stderr, "Prolong z l {}\n", Label);
-	  
-	  for(i=0;i<3;i++){
-	    ProlongStart[i] = Start[i];
-	    ProlongDim[i] = End[i] - Start[i]+1;
-	    ProlongStartOther[i] = StartOther[i];
-	  }
-	  
-	  ProlongDim[2] = 2;
-	  ProlongStart[2] -= 2;
-	  Face = -5;
-	  
-	  Prolong = TRUE;
-	}//Z left
-      
-      break;
-      
-    case 6:
-      if(OnlyOneFace == -1 || OnlyOneFace == 12 )
-	if( End[2] < GridDimension[2] -1 ){
-	  if( ver2==TRUE)enzo::print(stderr, "Prolong z r {}\n", Label);
-	  
-	  for(i=0;i<3;i++){
-	    ProlongStart[i] = Start[i];
-	    ProlongStartOther[i] = StartOther[i];
-	    ProlongDim[i] = End[i] - Start[i]+1;
-	  }
-	  
-	  
-	  //Yes, the value for prolongstartother is correct.  It's a magneticfield.
-	  ProlongDim[2] = 2;
-	  ProlongStart[2] = End[2]+1;
-	  ProlongStartOther[2] = StartOther[2]+Dim[2];
-	  Face = -6;
-	  Prolong = TRUE;
-	}//Z right
-      
-      break;
-      
-    default:
-      break;
-      
-    }//switch
-    
-    if(Prolong == TRUE){
-      
+    switch (Looper) {
+      case 1:
+
+        //This is the important flag.
+
+        if (OnlyOneFace == -1 || OnlyOneFace == 0)
+          if (Start[0] > 0) {
+            for (i = 0; i < 3; i++) {
+              ProlongStart[i] = Start[i];
+              ProlongDim[i] = End[i] - Start[i] + 1;
+              ProlongStartOther[i] = StartOther[i];
+            }
+
+            ProlongDim[0] = 2;
+            ProlongStart[0] -= 2;
+            Face = -1;
+
+            Prolong = TRUE;
+          }  //x left
+
+        break;
+
+      case 2:
+        if (OnlyOneFace == -1 || OnlyOneFace == 10)
+          if (End[0] < GridDimension[0] - 1) {
+            if (ver2 == TRUE)
+              enzo::print(stderr, "Prolong x r {}\n", Label);
+
+            for (i = 0; i < 3; i++) {
+              ProlongStart[i] = Start[i];
+              ProlongStartOther[i] = StartOther[i];
+              ProlongDim[i] = End[i] - Start[i] + 1;
+            }
+
+            ProlongDim[0] = 2;
+            ProlongStart[0] = End[0] + 1;
+            ProlongStartOther[0] = StartOther[0] + Dim[0];
+            Face = -2;
+            Prolong = TRUE;
+          }  //x Right
+
+        break;
+
+      case 3:
+        if (OnlyOneFace == -1 || OnlyOneFace == 1)
+          if (Start[1] > 0) {
+            if (ver2 == TRUE)
+              enzo::print(stderr, "Prolong y l {}\n", Label);
+
+            for (i = 0; i < 3; i++) {
+              ProlongStart[i] = Start[i];
+              ProlongDim[i] = End[i] - Start[i] + 1;
+              ProlongStartOther[i] = StartOther[i];
+            }
+
+            ProlongDim[1] = 2;
+            ProlongStart[1] -= 2;
+            Face = -3;
+
+            Prolong = TRUE;
+          }  //Y left
+
+        break;
+
+      case 4:
+        if (OnlyOneFace == -1 || OnlyOneFace == 11)
+          if (End[1] < GridDimension[1] - 1) {
+            if (ver2 == TRUE)
+              enzo::print(stderr, "Prolong y r {}\n", Label);
+
+            for (i = 0; i < 3; i++) {
+              ProlongStart[i] = Start[i];
+              ProlongStartOther[i] = StartOther[i];
+              ProlongDim[i] = End[i] - Start[i] + 1;
+            }
+
+            ProlongDim[1] = 2;
+            ProlongStart[1] = End[1] + 1;
+            ProlongStartOther[1] = StartOther[1] + Dim[1];
+            Face = -4;
+            Prolong = TRUE;
+          }  //Y right
+
+        break;
+
+      case 5:
+        if (OnlyOneFace == -1 || OnlyOneFace == 2)
+          if (Start[2] > 0) {
+            if (ver2 == TRUE)
+              enzo::print(stderr, "Prolong z l {}\n", Label);
+
+            for (i = 0; i < 3; i++) {
+              ProlongStart[i] = Start[i];
+              ProlongDim[i] = End[i] - Start[i] + 1;
+              ProlongStartOther[i] = StartOther[i];
+            }
+
+            ProlongDim[2] = 2;
+            ProlongStart[2] -= 2;
+            Face = -5;
+
+            Prolong = TRUE;
+          }  //Z left
+
+        break;
+
+      case 6:
+        if (OnlyOneFace == -1 || OnlyOneFace == 12)
+          if (End[2] < GridDimension[2] - 1) {
+            if (ver2 == TRUE)
+              enzo::print(stderr, "Prolong z r {}\n", Label);
+
+            for (i = 0; i < 3; i++) {
+              ProlongStart[i] = Start[i];
+              ProlongStartOther[i] = StartOther[i];
+              ProlongDim[i] = End[i] - Start[i] + 1;
+            }
+
+            //Yes, the value for prolongstartother is correct.  It's a magneticfield.
+            ProlongDim[2] = 2;
+            ProlongStart[2] = End[2] + 1;
+            ProlongStartOther[2] = StartOther[2] + Dim[2];
+            Face = -6;
+            Prolong = TRUE;
+          }  //Z right
+
+        break;
+
+      default:
+        break;
+
+    }  //switch
+
+    if (Prolong == TRUE) {
       Step = 1;
 
-      FORTRAN_NAME(mhd_interpolate)(this->MHDParentTemp[0], this->MHDParentTemp[1], 
-				    this->MHDParentTemp[2], this->MHDParentTempPermanent,
-				    this->MHDRefinementFactors,
-				    MagneticField[0], MagneticField[1], MagneticField[2],
-				    TempDim, ProlongStart, ProlongDim,
-				    OldFineGrid->MagneticField[0], OldFineGrid->MagneticField[1],
-				    OldFineGrid->MagneticField[2],
-				    OtherDim, ProlongStartOther,
-				    DyBx, DzBx, DyzBx, DxBy, DzBy, DxzBy, DxBz, DyBz, DxyBz,
-				    DBxFlag,DByFlag,DBzFlag,
-				    &this->ParentDx, &this->ParentDy, &this->ParentDz,
-				    &Face, &Step, &Step);
-      
+      FORTRAN_NAME(mhd_interpolate)(
+          this->MHDParentTemp[0], this->MHDParentTemp[1], this->MHDParentTemp[2],
+          this->MHDParentTempPermanent, this->MHDRefinementFactors, MagneticField[0],
+          MagneticField[1], MagneticField[2], TempDim, ProlongStart, ProlongDim,
+          OldFineGrid->MagneticField[0], OldFineGrid->MagneticField[1],
+          OldFineGrid->MagneticField[2], OtherDim, ProlongStartOther, DyBx, DzBx, DyzBx, DxBy, DzBy,
+          DxzBy, DxBz, DyBz, DxyBz, DBxFlag, DByFlag, DBzFlag, &this->ParentDx, &this->ParentDy,
+          &this->ParentDz, &Face, &Step, &Step);
+
       char oot[30];
       enzo::format_to_buf(oot, "CID, loop {}", Looper);
-    }	  
+    }
 
-  }//Loop	
+  }  //Loop
 
   // 10/4: the copy to the smaller grid will go here.
   //Remove this delete.
   // set "OffProcessorHasRegion = TRUE "
-  if( MyProcessorNumber != OldFineGrid->ProcessorNumber) {
-    for(field=0;field<NumberOfBaryonFields;field++){
+  if (MyProcessorNumber != OldFineGrid->ProcessorNumber) {
+    for (field = 0; field < NumberOfBaryonFields; field++) {
       delete OldFineGrid->BaryonField[field];
       OldFineGrid->BaryonField[field] = NULL;
     }
-    
-    for(field=0;field<3;field++){
+
+    for (field = 0; field < 3; field++) {
       delete OldFineGrid->MagneticField[field];
       OldFineGrid->MagneticField[field] = NULL;
     }
   }
 
-  if(ver==TRUE) enzo::print(stderr, "MHD_CID: OldFineLevel \n");
+  if (ver == TRUE)
+    enzo::print(stderr, "MHD_CID: OldFineLevel \n");
   return SUCCESS;
 }
 
-Eint grid::MHD_CID(LevelHierarchyEntry * OldFineLevel, TopGridData *MetaData, Eint Offset[], 
-		  Eint TempDim[], Eint Refinement[])
-{
-
-  if( UseMHDCT != TRUE )
+Eint grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, Eint Offset[],
+                   Eint TempDim[], Eint Refinement[]) {
+  if (UseMHDCT != TRUE)
     return SUCCESS;
 
-  grid * OldFineGrid;
+  grid *OldFineGrid;
   LevelHierarchyEntry *OldFineLevelIterator = OldFineLevel;
 
   Eint ver = FALSE;
-  
+
   Eint dim;
 
-  //In order to reuse CheckForOverlap, I need to get around its fixed 
+  //In order to reuse CheckForOverlap, I need to get around its fixed
   //signature by putting some extra parameters in this structure.
-  for(dim=0;dim<GridRank;dim++){
+  for (dim = 0; dim < GridRank; dim++) {
     CID_Params.Offset[dim] = Offset[dim];
-    CID_Params.TempDim[dim]= TempDim[dim];
+    CID_Params.TempDim[dim] = TempDim[dim];
     CID_Params.Refinement[dim] = Refinement[dim];
   }
 
-  if(ver==TRUE) enzo::print(stderr, "MHD_CID: Offset {} {} {}\n", Offset[0], Offset[1], Offset[2]);
-  if(ver==TRUE) enzo::print(stderr, "MHD_CID: TempDim {} {} {}\n", TempDim[0], TempDim[1], TempDim[2]);
-  if(ver==TRUE) enzo::print(stderr, "MHD_CID: Refinement {} {} {}\n", Refinement[0], Refinement[1], Refinement[2]);
-  if(ver==TRUE) enzo::print(stderr, "MHD_CID: MHDParentTempPermanent {} {} {}\n", MHDParentTempPermanent[0], MHDParentTempPermanent[1], MHDParentTempPermanent[2]);
+  if (ver == TRUE)
+    enzo::print(stderr, "MHD_CID: Offset {} {} {}\n", Offset[0], Offset[1], Offset[2]);
+  if (ver == TRUE)
+    enzo::print(stderr, "MHD_CID: TempDim {} {} {}\n", TempDim[0], TempDim[1], TempDim[2]);
+  if (ver == TRUE)
+    enzo::print(stderr, "MHD_CID: Refinement {} {} {}\n", Refinement[0], Refinement[1],
+                Refinement[2]);
+  if (ver == TRUE)
+    enzo::print(stderr, "MHD_CID: MHDParentTempPermanent {} {} {}\n", MHDParentTempPermanent[0],
+                MHDParentTempPermanent[1], MHDParentTempPermanent[2]);
 
-  while( OldFineLevelIterator != NULL ){
-    
+  while (OldFineLevelIterator != NULL) {
     OldFineGrid = OldFineLevelIterator->GridData;
 
-    if( OldFineGrid == NULL ){
+    if (OldFineGrid == NULL) {
       OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
       continue;
     }
-      
 
-    if (MyProcessorNumber != ProcessorNumber && 
-	MyProcessorNumber != OldFineGrid->ProcessorNumber){
+    if (MyProcessorNumber != ProcessorNumber && MyProcessorNumber != OldFineGrid->ProcessorNumber) {
       OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
       continue;
     }
@@ -441,31 +435,29 @@ Eint grid::MHD_CID(LevelHierarchyEntry * OldFineLevel, TopGridData *MetaData, Ei
     //Run this routine if the procesors arent the same AND this processor has the OldGrid
     //(the negation of the second clause: !(a || b ) <=> !a && !b)
     if (CommunicationDirection == COMMUNICATION_SEND &&
-	(ProcessorNumber == OldFineGrid->ProcessorNumber ||
-	 MyProcessorNumber != OldFineGrid->ProcessorNumber )){
-      
+        (ProcessorNumber == OldFineGrid->ProcessorNumber ||
+         MyProcessorNumber != OldFineGrid->ProcessorNumber)) {
       OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
       continue;
     }
-    
+
     //Inside Interpolate Field Values:
     //Only run on the processor with the New Subgrid (this.)
-    if (CommunicationDirection == COMMUNICATION_RECEIVE &&
-	MyProcessorNumber != ProcessorNumber ){
+    if (CommunicationDirection == COMMUNICATION_RECEIVE && MyProcessorNumber != ProcessorNumber) {
       OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
       continue;
-    }  
+    }
 
-    FLOAT PeriodicOffset[3] = {0,0,0};
-    this->MHD_CIDWorker( OldFineGrid,PeriodicOffset);
+    FLOAT PeriodicOffset[3] = {0, 0, 0};
+    this->MHD_CIDWorker(OldFineGrid, PeriodicOffset);
 
-    if( this->CheckForOverlap( OldFineGrid, MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition, //TopLeftBoundary, TopRightBoundary,
-			       &grid::MHD_CIDWorker) == FAIL )
+    if (this->CheckForOverlap(
+            OldFineGrid, MetaData->LeftFaceBoundaryCondition,
+            MetaData->RightFaceBoundaryCondition,  //TopLeftBoundary, TopRightBoundary,
+            &grid::MHD_CIDWorker) == FAIL)
       ENZO_FAIL("MHD_CID: CheckForOverlap failed.");
     OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
-
   }
 
   return SUCCESS;
-
 }

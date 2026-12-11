@@ -39,8 +39,7 @@
 
 //  Vector Boundary Communication Routine
 //  (may be used for parallelism, or even for single-proc. periodic BCs)
-Eint EnzoVector::exchange_end()
-{
+Eint EnzoVector::exchange_end() {
 #ifdef USE_MPI
 
   // some local variables
@@ -56,145 +55,143 @@ Eint EnzoVector::exchange_end()
   // allocate MPI status object
   MPI_Status status;
 
-  Real *mydata=NULL;
+  Real *mydata = NULL;
 
   /////////////////////////
   // wait for receives to complete
 
   // wait for x0L data, and update ghost cells
   if (Nbors[0][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x0l, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x0l, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x0L wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (l=0; l<Nspecies; l++) {
+    idx = 0;
+    for (l = 0; l < Nspecies; l++) {
       mydata = data[l];
-      for (k=0; k<x2len; k++)
-	for (j=0; j<x1len; j++)
-	  for (i=0; i<Ng0l; i++)
-	    mydata[(k*x1len + j)*x0len + i] = RecvBufX0l[idx++];
+      for (k = 0; k < x2len; k++)
+        for (j = 0; j < x1len; j++)
+          for (i = 0; i < Ng0l; i++)
+            mydata[(k * x1len + j) * x0len + i] = RecvBufX0l[idx++];
     }
   }
   // wait for x0R data, and update ghost cells
   if (Nbors[0][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x0r, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x0r, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x0R wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (l=0; l<Nspecies; l++) {
+    idx = 0;
+    for (l = 0; l < Nspecies; l++) {
       mydata = data[l];
-      for (k=0; k<x2len; k++)
-	for (j=0; j<x1len; j++)
-	  for (i=x0len-Ng0r; i<x0len; i++)
-	    mydata[(k*x1len + j)*x0len + i] = RecvBufX0r[idx++];
+      for (k = 0; k < x2len; k++)
+        for (j = 0; j < x1len; j++)
+          for (i = x0len - Ng0r; i < x0len; i++)
+            mydata[(k * x1len + j) * x0len + i] = RecvBufX0r[idx++];
     }
-  }      
+  }
   // wait for x1L data, and update ghost cells
   if (Nbors[1][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x1l, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x1l, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x1L wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (l=0; l<Nspecies; l++) {
+    idx = 0;
+    for (l = 0; l < Nspecies; l++) {
       mydata = data[l];
-      for (k=0; k<x2len; k++)
-	for (j=0; j<Ng1l; j++)
-	  for (i=0; i<x0len; i++)
-	    mydata[(k*x1len + j)*x0len + i] = RecvBufX1l[idx++];
+      for (k = 0; k < x2len; k++)
+        for (j = 0; j < Ng1l; j++)
+          for (i = 0; i < x0len; i++)
+            mydata[(k * x1len + j) * x0len + i] = RecvBufX1l[idx++];
     }
   }
   // wait for x1R data, and update ghost cells
   if (Nbors[1][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x1r, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x1r, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x1R wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (l=0; l<Nspecies; l++) {
+    idx = 0;
+    for (l = 0; l < Nspecies; l++) {
       mydata = data[l];
-      for (k=0; k<x2len; k++)
-	for (j=x1len-Ng1r; j<x1len; j++)
-	  for (i=0; i<x0len; i++)
-	    mydata[(k*x1len + j)*x0len + i] = RecvBufX1r[idx++];
+      for (k = 0; k < x2len; k++)
+        for (j = x1len - Ng1r; j < x1len; j++)
+          for (i = 0; i < x0len; i++)
+            mydata[(k * x1len + j) * x0len + i] = RecvBufX1r[idx++];
     }
-  }      
+  }
   // wait for x2L data, and update ghost cells
   if (Nbors[2][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x2l, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x2l, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x2L wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (l=0; l<Nspecies; l++) {
+    idx = 0;
+    for (l = 0; l < Nspecies; l++) {
       mydata = data[l];
-      for (k=0; k<Ng2l; k++)
-	for (j=0; j<x1len; j++)
-	  for (i=0; i<x0len; i++)
-	    mydata[(k*x1len + j)*x0len + i] = RecvBufX2l[idx++];
+      for (k = 0; k < Ng2l; k++)
+        for (j = 0; j < x1len; j++)
+          for (i = 0; i < x0len; i++)
+            mydata[(k * x1len + j) * x0len + i] = RecvBufX2l[idx++];
     }
   }
   // wait for x2R data, and update ghost cells
   if (Nbors[2][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x2r, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x2r, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x2R wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (l=0; l<Nspecies; l++) {
+    idx = 0;
+    for (l = 0; l < Nspecies; l++) {
       mydata = data[l];
-      for (k=x2len-Ng2r; k<x2len; k++)
-	for (j=0; j<x1len; j++)
-	  for (i=0; i<x0len; i++)
-	    mydata[(k*x1len + j)*x0len + i] = RecvBufX2r[idx++];
+      for (k = x2len - Ng2r; k < x2len; k++)
+        for (j = 0; j < x1len; j++)
+          for (i = 0; i < x0len; i++)
+            mydata[(k * x1len + j) * x0len + i] = RecvBufX2r[idx++];
     }
   }
 
-
-      
   /////////////////////////
   // wait for deliveries to complete
 
   // wait to ensure proper delivery of x0R data
   if (Nbors[0][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x0l, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x0l, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x0L wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x0L data
   if (Nbors[0][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x0r, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x0r, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x0R wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x1R data
   if (Nbors[1][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x1l, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x1l, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x1L wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x1L data
   if (Nbors[1][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x1r, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x1r, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x1R wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x2R data
   if (Nbors[2][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x2l, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x2l, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x2L wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x2L data
   if (Nbors[2][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x2r, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x2r, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange p{}: x2R wait error\n", myrank);
       return FAIL;
     }
@@ -206,12 +203,9 @@ Eint EnzoVector::exchange_end()
 
 /******************************************************************/
 
-
-
 //  Vector Boundary Communication Routine (single component)
 //  (may be used for parallelism, or even for single-proc. periodic BCs)
-Eint EnzoVector::exchange_end_component(Eint ivar)
-{
+Eint EnzoVector::exchange_end_component(Eint ivar) {
 #ifdef USE_MPI
 
   // some local variables
@@ -234,120 +228,118 @@ Eint EnzoVector::exchange_end_component(Eint ivar)
 
   // wait for x0L data, and update ghost cells
   if (Nbors[0][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x0l_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x0l_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x0L wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (k=0; k<x2len; k++)
-      for (j=0; j<x1len; j++)
-	for (i=0; i<Ng0l; i++)
-	  mydata[(k*x1len + j)*x0len + i] = RecvBufX0l_comp[idx++];
+    idx = 0;
+    for (k = 0; k < x2len; k++)
+      for (j = 0; j < x1len; j++)
+        for (i = 0; i < Ng0l; i++)
+          mydata[(k * x1len + j) * x0len + i] = RecvBufX0l_comp[idx++];
   }
   // wait for x0R data, and update ghost cells
   if (Nbors[0][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x0r_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x0r_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x0R wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (k=0; k<x2len; k++)
-      for (j=0; j<x1len; j++)
-	for (i=x0len-Ng0r; i<x0len; i++)
-	  mydata[(k*x1len + j)*x0len + i] = RecvBufX0r_comp[idx++];
-  }      
+    idx = 0;
+    for (k = 0; k < x2len; k++)
+      for (j = 0; j < x1len; j++)
+        for (i = x0len - Ng0r; i < x0len; i++)
+          mydata[(k * x1len + j) * x0len + i] = RecvBufX0r_comp[idx++];
+  }
   // wait for x1L data, and update ghost cells
   if (Nbors[1][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x1l_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x1l_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x1L wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (k=0; k<x2len; k++)
-      for (j=0; j<Ng1l; j++)
-	for (i=0; i<x0len; i++)
-	  mydata[(k*x1len + j)*x0len + i] = RecvBufX1l_comp[idx++];
+    idx = 0;
+    for (k = 0; k < x2len; k++)
+      for (j = 0; j < Ng1l; j++)
+        for (i = 0; i < x0len; i++)
+          mydata[(k * x1len + j) * x0len + i] = RecvBufX1l_comp[idx++];
   }
   // wait for x1R data, and update ghost cells
   if (Nbors[1][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x1r_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x1r_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x1R wait error\n", myrank);
       return FAIL;
     }
-    idx=0;
-    for (k=0; k<x2len; k++)
-      for (j=x1len-Ng1r; j<x1len; j++)
-	for (i=0; i<x0len; i++)
-	  mydata[(k*x1len + j)*x0len + i] = RecvBufX1r_comp[idx++];
-  }      
+    idx = 0;
+    for (k = 0; k < x2len; k++)
+      for (j = x1len - Ng1r; j < x1len; j++)
+        for (i = 0; i < x0len; i++)
+          mydata[(k * x1len + j) * x0len + i] = RecvBufX1r_comp[idx++];
+  }
   // wait for x2L data, and update ghost cells
   if (Nbors[2][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x2l_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x2l_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x2L wait error\n", myrank);
       return FAIL;
     }
-    idx=0; 
-    for (k=0; k<Ng2l; k++)
-      for (j=0; j<x1len; j++)
-	for (i=0; i<x0len; i++)
-	  mydata[(k*x1len + j)*x0len + i] = RecvBufX2l_comp[idx++];
+    idx = 0;
+    for (k = 0; k < Ng2l; k++)
+      for (j = 0; j < x1len; j++)
+        for (i = 0; i < x0len; i++)
+          mydata[(k * x1len + j) * x0len + i] = RecvBufX2l_comp[idx++];
   }
   // wait for x2R data, and update ghost cells
   if (Nbors[2][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_recv_x2r_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_recv_x2r_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x2R wait error\n", myrank);
       return FAIL;
     }
-    idx=0; 
-    for (k=x2len-Ng2r; k<x2len; k++)
-      for (j=0; j<x1len; j++)
-	for (i=0; i<x0len; i++)
-	  mydata[(k*x1len + j)*x0len + i] = RecvBufX2r_comp[idx++];
+    idx = 0;
+    for (k = x2len - Ng2r; k < x2len; k++)
+      for (j = 0; j < x1len; j++)
+        for (i = 0; i < x0len; i++)
+          mydata[(k * x1len + j) * x0len + i] = RecvBufX2r_comp[idx++];
   }
 
-
-      
   /////////////////////////
   // wait for deliveries to complete
 
   // wait to ensure proper delivery of x0R data
   if (Nbors[0][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x0l_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x0l_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x0L wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x0L data
   if (Nbors[0][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x0r_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x0r_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x0R wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x1R data
   if (Nbors[1][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x1l_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x1l_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x1L wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x1L data
   if (Nbors[1][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x1r_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x1r_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x1R wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x2R data
   if (Nbors[2][1] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x2l_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x2l_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x2L wait error\n", myrank);
       return FAIL;
     }
   }
   // wait to ensure proper delivery of x2L data
   if (Nbors[2][0] != MPI_PROC_NULL) {
-    if (MPI_Wait((MPI_Request *) id_send_x2r_comp, &status) != 0) {
+    if (MPI_Wait((MPI_Request *)id_send_x2r_comp, &status) != 0) {
       enzo::print(stderr, "EnzoVector_Exchange_Component p{}: x2R wait error\n", myrank);
       return FAIL;
     }

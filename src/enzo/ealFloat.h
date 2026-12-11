@@ -1,17 +1,13 @@
 #ifndef EAL_FLOAT_H
 #define EAL_FLOAT_H
 
-class ealFloat{
-
+class ealFloat {
  public:
-  ealFloat(Eint size=1,
-			 Real start=0.,
-			 Real end=1.,
-			 const char *axis_type="none");
+  ealFloat(Eint size = 1, Real start = 0., Real end = 1., const char *axis_type = "none");
 
   ~ealFloat();
 
-  ealFloat( const ealFloat & );
+  ealFloat(const ealFloat &);
 
   void Zero();
   void Log(Real start, Real end);
@@ -27,10 +23,10 @@ class ealFloat{
   Real GlobalMax();
 
   void Bcast(Eint FromProcessor);
-  void Print(const char *fmt=NULL, FILE *stream=NULL);
-  void PrintWithIndex(const char *fmt=NULL, FILE *stream=NULL);
+  void Print(const char *fmt = NULL, FILE *stream = NULL);
+  void PrintWithIndex(const char *fmt = NULL, FILE *stream = NULL);
   Real *Array;
- 
+
   Real &operator[](Eint);
   Real operator[](Eint) const;
 
@@ -50,7 +46,6 @@ class ealFloat{
   const ealFloat &operator/=(const ealFloat &);
   const ealFloat &operator/=(const Real &);
 
-
   /******** Mathematical ********/
   const ealFloat operator+(const ealFloat &);
   const ealFloat operator+(const Real &);
@@ -64,7 +59,7 @@ class ealFloat{
   const ealFloat operator/(const ealFloat &);
   const ealFloat operator/(const Real &);
 
-  inline Eint ReturnSize(){ return Size; };
+  inline Eint ReturnSize() { return Size; };
 
  private:
   Eint Size;

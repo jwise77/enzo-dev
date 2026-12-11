@@ -26,9 +26,9 @@ void grid::ConvertColorFieldsToFractions() {
      by total baryonic density).  At the end we will multiply by the new
      density so that species fractions are maintained. */
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  Eint i,j,k,field,index;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-        Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
+  Eint i, j, k, field, index;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
   for (field = 0; field < NumberOfBaryonFields; field++)
@@ -36,8 +36,7 @@ void grid::ConvertColorFieldsToFractions() {
     if (FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1)
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-          index = (k*GridDimension[1] + j)*GridDimension[0] +
-            GridStartIndex[0];
+          index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
           for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
             BaryonField[field][index] /= BaryonField[DensNum][index];
         }
@@ -48,9 +47,9 @@ void grid::ConvertColorFieldsFromFractions() {
      by total baryonic density).  At the end we will multiply by the new
      density so that species fractions are maintained. */
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  Eint i,j,k,field,index;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-        Vel3Num, TENum, B1Num, B2Num, B3Num) == FAIL) {
+  Eint i, j, k, field, index;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
   for (field = 0; field < NumberOfBaryonFields; field++)
@@ -58,8 +57,7 @@ void grid::ConvertColorFieldsFromFractions() {
     if (FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1)
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-          index = (k*GridDimension[1] + j)*GridDimension[0] +
-            GridStartIndex[0];
+          index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
           for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
             BaryonField[field][index] *= BaryonField[DensNum][index];
         }

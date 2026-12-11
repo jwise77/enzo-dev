@@ -33,16 +33,13 @@
 #include "CommunicationUtilities.h"
 
 /****************************** Prototypes ******************************/
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 /************************************************************************/
 
-Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
-		    TopGridData *MetaData, Eint *CycleCount, Eint open=FALSE) 
-{
-
+Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                     Eint *CycleCount, Eint open = FALSE) {
   Real root_dx = 1.0 / MetaData->TopGridDims[0];
   FLOAT *pos;
   Eint i, j;
@@ -50,9 +47,8 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
   Eint Zero = FALSE;
   LevelHierarchyEntry *Temp;
 
-
-//  if (debug)
-//    printf("Movie: %" ISYM " %" ISYM "\n", level, CycleCount[level]);
+  //  if (debug)
+  //    printf("Movie: %" ISYM " %" ISYM "\n", level, CycleCount[level]);
 
   if (MovieSkipTimestep == INT_UNDEFINED)
     return SUCCESS;
@@ -70,27 +66,25 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
   if (MetaData->FirstTimestepAfterRestart) {
     NewMovieDumpNumber++;
     open = TRUE;
-//    if (!RadiativeTransfer)
-//      MetaData->FirstTimestepAfterRestart = FALSE;
+    //    if (!RadiativeTransfer)
+    //      MetaData->FirstTimestepAfterRestart = FALSE;
   }
 
   /* Open file if it's the first timestep */
 
   if (open == TRUE) {
-
     FILE *header;
-    char *headerName = (char*) "movieHeader.dat";
+    char *headerName = (char *)"movieHeader.dat";
     Eint sizeOfFLOAT = sizeof(FLOAT);
-    Eint sizeOfRecord = (7+MAX_MOVIE_FIELDS)*sizeof(Eint) + sizeof(Real) + 
-      6*sizeof(FLOAT);
-    char *movieVersion = (char*) "1.3";
+    Eint sizeOfRecord = (7 + MAX_MOVIE_FIELDS) * sizeof(Eint) + sizeof(Real) + 6 * sizeof(FLOAT);
+    char *movieVersion = (char *)"1.3";
     Eint nMovieFields = 0;
-    while (MovieDataField[nMovieFields] != INT_UNDEFINED &&
-	   nMovieFields < MAX_MOVIE_FIELDS) nMovieFields++;
-    
+    while (MovieDataField[nMovieFields] != INT_UNDEFINED && nMovieFields < MAX_MOVIE_FIELDS)
+      nMovieFields++;
+
     if (MovieSkipTimestep != INT_UNDEFINED) {
       if ((header = fopen(headerName, "w")) == NULL)
-	ENZO_FAIL("Error in opening movie header.\n");
+        ENZO_FAIL("Error in opening movie header.\n");
       enzo::print(header, "MovieVersion = {}\n", movieVersion);
       enzo::print(header, "RootReso = {}\n", MetaData->TopGridDims[0]);
       enzo::print(header, "FLOATSize = {}\n", sizeOfFLOAT);
@@ -107,14 +101,14 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
       nFields++;
     LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
 
-    char **FieldNames = new char*[nFields];
+    char **FieldNames = new char *[nFields];
     for (field = 0; field < nFields; field++) {
       FieldNames[field] = new char[64];
-      
+
       if (MovieDataField[field] != TEMPERATURE_FIELD)
-	strcpy(FieldNames[field], DataLabel[MovieDataField[field]]);
+        strcpy(FieldNames[field], DataLabel[MovieDataField[field]]);
       else
-	strcpy(FieldNames[field], "Temperature");
+        strcpy(FieldNames[field], "Temperature");
     }
 
     char *AmiraFileName = new char[80];
@@ -122,17 +116,18 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
     bool error = FALSE;
     hid_t DataType = H5T_NATIVE_FLOAT;
     char fileID[16], pid[16];
-  
+
     staggering stag = (MovieVertexCentered) ? VERTEX_CENTERED : CELL_CENTERED;
     fieldtype field_type = SCALAR;
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) RefineByArray[dim] = RefineBy;
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+      RefineByArray[dim] = RefineBy;
 
     /* Get expansion factor */
 
     FLOAT CurrentRedshift, a = 1, dadt;
     if (ComovingCoordinates)
       CosmologyComputeExpansionFactor(MetaData->Time, &a, &dadt);
-    CurrentRedshift = (1 + InitialRedshift)/a - 1;
+    CurrentRedshift = (1 + InitialRedshift) / a - 1;
 
     // Restarts will have a number of -001, not to overwrite any
     // previous data
@@ -140,63 +135,53 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
 
     enzo::format_to_buf(pid, "_P{:03d}", MyProcessorNumber);
     enzo::format_to_buf(fileID, "{:04d}", NewMovieDumpNumber);
-    
+
     strcpy(AmiraFileName, NewMovieName);
     strcat(AmiraFileName, fileID);
     strcat(AmiraFileName, pid);
     strcat(AmiraFileName, ".hdf5");
 
     if (Movie3DVolumes > 0) {
-      MetaData->AmiraGrid.AMRHDF5Create(AmiraFileName, RefineByArray, 
-					DataType, stag, field_type, 
-					MetaData->CycleNumber, MetaData->Time, 
-					CurrentRedshift, root_dx, TRUE, 
-					(MyProcessorNumber == ROOT_PROCESSOR),
-					nFields, 
-					(NewMovieParticleOn > 0 &&
-					 NewMovieParticleOn < 3),
-					NumberOfParticleAttributes, FieldNames, 
-					error);
+      MetaData->AmiraGrid.AMRHDF5Create(AmiraFileName, RefineByArray, DataType, stag, field_type,
+                                        MetaData->CycleNumber, MetaData->Time, CurrentRedshift,
+                                        root_dx, TRUE, (MyProcessorNumber == ROOT_PROCESSOR),
+                                        nFields, (NewMovieParticleOn > 0 && NewMovieParticleOn < 3),
+                                        NumberOfParticleAttributes, FieldNames, error);
       if (error)
-	ENZO_FAIL("Error in AMRHDF5Writer.\n");
+        ENZO_FAIL("Error in AMRHDF5Writer.\n");
 
       if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL ||
-	  NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {   
+          NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
+        char *AmiraParticleFileName = new char[80];
+        strcpy(AmiraParticleFileName, NewMovieName);
+        strcat(AmiraParticleFileName, "Particle");
+        strcat(AmiraParticleFileName, fileID);
+        strcat(AmiraParticleFileName, pid);
+        strcat(AmiraParticleFileName, ".hdf5");
 
-	char *AmiraParticleFileName = new char[80];
-	strcpy(AmiraParticleFileName, NewMovieName);
-	strcat(AmiraParticleFileName, "Particle");
-	strcat(AmiraParticleFileName, fileID);
-	strcat(AmiraParticleFileName, pid);
-	strcat(AmiraParticleFileName, ".hdf5");
-	
-	MetaData->AmiraGrid.AMRHDF5CreateSeparateParticles(AmiraParticleFileName, 
-							   (NewMovieParticleOn > 0),
-							   NumberOfParticleAttributes,  
-							   error);
-	if (error) {
-	  enzo::print(stderr, "Error in AMRHDF5Writer.\n");
-	  return FAIL;
-	}
-	delete [] AmiraParticleFileName;
+        MetaData->AmiraGrid.AMRHDF5CreateSeparateParticles(
+            AmiraParticleFileName, (NewMovieParticleOn > 0), NumberOfParticleAttributes, error);
+        if (error) {
+          enzo::print(stderr, "Error in AMRHDF5Writer.\n");
+          return FAIL;
+        }
+        delete[] AmiraParticleFileName;
       }
-
     }
 
-    delete [] AmiraFileName;
-    delete [] RefineByArray;
+    delete[] AmiraFileName;
+    delete[] RefineByArray;
     for (field = 0; field < nFields; field++)
-      delete [] FieldNames[field];
+      delete[] FieldNames[field];
 
-  } // ENDIF open == TRUE
+  }  // ENDIF open == TRUE
 
   /* Get units. */
 
-  Real TemperatureUnits, DensityUnits, LengthUnits, 
-    VelocityUnits, TimeUnits;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, MetaData->Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           MetaData->Time);
 
   /* Write all grids at (1) l<level with radiation (their temperatures
      can change quickly!) or (2) l=level and finer */
@@ -212,13 +197,14 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
   // has something other than density or metallicity
   FineGrainWriting = FALSE;
   for (i = 0; i < MAX_MOVIE_FIELDS; i++) {
-    if (MovieDataField[i] == INT_UNDEFINED) break;
+    if (MovieDataField[i] == INT_UNDEFINED)
+      break;
     if (!(MovieDataField[i] == Density || MovieDataField[i] == SNColour ||
-	  MovieDataField[i] == Metallicity)) {
+          MovieDataField[i] == Metallicity)) {
       FineGrainWriting = TRUE;
       break;
-    } // ENDIF not Density or Metallicity
-  } // ENDFOR movie fields
+    }  // ENDIF not Density or Metallicity
+  }  // ENDFOR movie fields
 
   // First search grids with l<level for ionization fronts
   if (RadiativeTransfer && level > 0 && FineGrainWriting) {
@@ -226,31 +212,31 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
       IonFrontPresent[ilvl] = FALSE;
       Temp = LevelArray[ilvl];
       while (Temp != NULL) {
-	if (Temp->GridData->DetectIonizationFrontApprox(TemperatureUnits) == TRUE) {
-	  IonFrontPresent[ilvl] = TRUE;
-	  break;
-	} else
-	  Temp = Temp->NextGridThisLevel;
-      } // ENDWHILE grids
-    } // ENDFOR level
+        if (Temp->GridData->DetectIonizationFrontApprox(TemperatureUnits) == TRUE) {
+          IonFrontPresent[ilvl] = TRUE;
+          break;
+        } else
+          Temp = Temp->NextGridThisLevel;
+      }  // ENDWHILE grids
+    }  // ENDFOR level
 
     for (ilvl = 0; ilvl < level; ilvl++)
       if (IonFrontPresent[ilvl] == TRUE) {
-	StartLevel = ilvl;
-	break;
+        StartLevel = ilvl;
+        break;
       }
-    
+
 #ifdef USE_MPI
     CommunicationAllReduceValues(&StartLevel, 1, MPI_MIN);
 #endif
 
-  } // ENDIF RadiativeTransfer  
+  }  // ENDIF RadiativeTransfer
 #endif /* TRANSFER */
 
   Eint NumberOfStarParticlesOnProcOnLvl[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY];
   Eint alreadyopened[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY];
-  
-  for (i = 0; i < NumberOfProcessors; i++) 
+
+  for (i = 0; i < NumberOfProcessors; i++)
     for (j = 0; j < MAX_DEPTH_OF_HIERARCHY; j++) {
       alreadyopened[i][j] = FALSE;  //whether the group for a certain timestep is already opened
       NumberOfStarParticlesOnProcOnLvl[i][j] = 0;
@@ -258,27 +244,23 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
 
   /* Print out particles merged by level if requested.  
      This is to speed up the access to the particle data 
-     when only particles are being drawn.  - Ji-hoon Kim, Apr.2010 */  
-    
+     when only particles are being drawn.  - Ji-hoon Kim, Apr.2010 */
+
   if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL) {
-    
     // collect the number of star particles on each processor
     for (ilvl = StartLevel; ilvl < MAX_DEPTH_OF_HIERARCHY; ilvl++) {
-      
       Temp = LevelArray[ilvl];
-      
+
       while (Temp != NULL) {
-	
-	/* Write data */
-	if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-	  NumberOfStarParticlesOnProcOnLvl[Temp->GridData->ReturnProcessorNumber()][ilvl]
-	    += Temp->GridData->ReturnNumberOfStarParticles();
-	}
+        /* Write data */
+        if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          NumberOfStarParticlesOnProcOnLvl[Temp->GridData->ReturnProcessorNumber()][ilvl] +=
+              Temp->GridData->ReturnNumberOfStarParticles();
+        }
 
-	Temp = Temp->NextGridThisLevel;
-
-      } 
-    } 
+        Temp = Temp->NextGridThisLevel;
+      }
+    }
 
 #ifdef USE_MPI
     CommunicationBarrier();
@@ -290,15 +272,15 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
  	fprintf(stdout, "WriteStreamData: NumberOfStarParticlesOnProcOnLvl[%" ISYM "][%" ISYM "] = %" ISYM "\n", 
  		i, j, NumberOfStarParticlesOnProcOnLvl[i][j]); 
     */
-    
-  } // ENDIF NON_DM_PARTICLES_MERGED_LEVEL
+
+  }  // ENDIF NON_DM_PARTICLES_MERGED_LEVEL
 
   if (debug)
-    enzo::print("WriteStreamData: level = {}, StartLevel = {}, timestep = {}\n", level, StartLevel, MetaData->MovieTimestepCounter);
+    enzo::print("WriteStreamData: level = {}, StartLevel = {}, timestep = {}\n", level, StartLevel,
+                MetaData->MovieTimestepCounter);
 
   for (ilvl = StartLevel; ilvl < MAX_DEPTH_OF_HIERARCHY; ilvl++) {
-
-#ifdef USE_MPI  
+#ifdef USE_MPI
     CommunicationBarrier();
 #endif
 
@@ -308,44 +290,43 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
 
     for (Eint l = 0; l < NumberOfProcessors; l++) {
       if (NumberOfStarParticlesOnProcOnLvl[l][ilvl] > 0) {
-	for (Eint dim = 0; dim < 3; dim++) {
-	  StarParticlesOnProcOnLvl_Position[l][dim] = new FLOAT[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
-	  StarParticlesOnProcOnLvl_Velocity[l][dim] = new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
-	}
-	StarParticlesOnProcOnLvl_Mass[l] = new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
-	for (Eint nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
-	  StarParticlesOnProcOnLvl_Attr[l][nattr] = new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
-	StarParticlesOnProcOnLvl_Type[l] = new Eint[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
-	StarParticlesOnProcOnLvl_Number[l] = new PINT[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+        for (Eint dim = 0; dim < 3; dim++) {
+          StarParticlesOnProcOnLvl_Position[l][dim] =
+              new FLOAT[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+          StarParticlesOnProcOnLvl_Velocity[l][dim] =
+              new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+        }
+        StarParticlesOnProcOnLvl_Mass[l] = new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+        for (Eint nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
+          StarParticlesOnProcOnLvl_Attr[l][nattr] =
+              new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+        StarParticlesOnProcOnLvl_Type[l] = new Eint[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+        StarParticlesOnProcOnLvl_Number[l] = new PINT[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
 
-	// to use it later to determine whether all particles are collected
-	for (i = 0; i < NumberOfStarParticlesOnProcOnLvl[l][ilvl]; i++)
-	  StarParticlesOnProcOnLvl_Type[l][i] = 0;
+        // to use it later to determine whether all particles are collected
+        for (i = 0; i < NumberOfStarParticlesOnProcOnLvl[l][ilvl]; i++)
+          StarParticlesOnProcOnLvl_Type[l][i] = 0;
       }
     }
 
-
-
     while (Temp != NULL) {
-
       /* Write data */
-      Temp->GridData->WriteNewMovieData
-	(MetaData->NewMovieLeftEdge, MetaData->NewMovieRightEdge, 
-	 MetaData->TopGridDims[0], MetaData->StopTime, MetaData->AmiraGrid, 
-	 Zero, MetaData->CycleNumber, WriteMe, 
-	 MetaData->MovieTimestepCounter, open, WriteTime,
-	 alreadyopened, NumberOfStarParticlesOnProcOnLvl);
+      Temp->GridData->WriteNewMovieData(MetaData->NewMovieLeftEdge, MetaData->NewMovieRightEdge,
+                                        MetaData->TopGridDims[0], MetaData->StopTime,
+                                        MetaData->AmiraGrid, Zero, MetaData->CycleNumber, WriteMe,
+                                        MetaData->MovieTimestepCounter, open, WriteTime,
+                                        alreadyopened, NumberOfStarParticlesOnProcOnLvl);
 
 #define NOFIND_DENSEST
 #ifdef FIND_DENSEST
       Temp->GridData->FindMaximumBaryonDensity(&MaxDensity, pos);
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-	Temp->GridData->ReturnGridInfo(&Rank, Dims, Left, Right);
-	for (i = 0; i < MAX_DIMENSION; i++) {
-	  lbbox[i] = MIN(lbbox[i], Left[i]);
-	  rbbox[i] = MAX(rbbox[i], Right[i]);
-	}
+        Temp->GridData->ReturnGridInfo(&Rank, Dims, Left, Right);
+        for (i = 0; i < MAX_DIMENSION; i++) {
+          lbbox[i] = MIN(lbbox[i], Left[i]);
+          rbbox[i] = MAX(rbbox[i], Right[i]);
+        }
       }
 
 #endif /* FIND_DENSEST */
@@ -358,55 +339,41 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
     CommunicationBarrier();
 #endif
 
-
     /* Free memory */
 
     for (Eint l = 0; l < NumberOfProcessors; l++) {
       if (NumberOfStarParticlesOnProcOnLvl[l][ilvl] > 0) {
-	for (Eint dim = 0; dim < 3; dim++) {
-	  delete [] StarParticlesOnProcOnLvl_Position[l][dim];
-	  delete [] StarParticlesOnProcOnLvl_Velocity[l][dim];
-	}
-	for (Eint nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
-	  delete [] StarParticlesOnProcOnLvl_Attr[l][nattr];
-	delete [] StarParticlesOnProcOnLvl_Mass[l];
-	delete [] StarParticlesOnProcOnLvl_Type[l];
-	delete [] StarParticlesOnProcOnLvl_Number[l];
-      } 
+        for (Eint dim = 0; dim < 3; dim++) {
+          delete[] StarParticlesOnProcOnLvl_Position[l][dim];
+          delete[] StarParticlesOnProcOnLvl_Velocity[l][dim];
+        }
+        for (Eint nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
+          delete[] StarParticlesOnProcOnLvl_Attr[l][nattr];
+        delete[] StarParticlesOnProcOnLvl_Mass[l];
+        delete[] StarParticlesOnProcOnLvl_Type[l];
+        delete[] StarParticlesOnProcOnLvl_Number[l];
+      }
     }
-
-
 
     /* Increase particlegridId for NON_DM_PARTICLES_MERGED_LEVEL
        when a level is done with nonzero star particles 
        (the group name should be the same on a level) 
        now this is done AmiraGrid.writeParticles2 */
 
-    if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL) 
-      MetaData->AmiraGrid.IncreaseParticleGridCount();  
+    if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL)
+      MetaData->AmiraGrid.IncreaseParticleGridCount();
 
-#ifdef USE_MPI 
+#ifdef USE_MPI
     CommunicationBarrier();
 #endif
 
   } /* ENDFOR: level loop */
 
-
-
-
-
-
-
-
-
-
-
   /* Print out particles all merged to a separate file if requested.  
      This is to speed up the access to the particle data 
-     when only particles are being drawn.  - Ji-hoon Kim, Apr.2010 */  
+     when only particles are being drawn.  - Ji-hoon Kim, Apr.2010 */
 
   if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
-    
     Eint NumberOfStarParticlesOnProc[NumberOfProcessors];
     Eint alreadyopened[NumberOfProcessors];
 
@@ -417,48 +384,41 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
 
     // collect the number of star particles on each processor
     for (ilvl = 0; ilvl < MAX_DEPTH_OF_HIERARCHY; ilvl++) {
-      
       Temp = LevelArray[ilvl];
-      
+
       while (Temp != NULL) {
-	
-	/* Write data */
-	if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-	  NumberOfStarParticlesOnProc[Temp->GridData->ReturnProcessorNumber()]
-	    += Temp->GridData->ReturnNumberOfStarParticles();
-	}
+        /* Write data */
+        if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          NumberOfStarParticlesOnProc[Temp->GridData->ReturnProcessorNumber()] +=
+              Temp->GridData->ReturnNumberOfStarParticles();
+        }
 
-	Temp = Temp->NextGridThisLevel;
-
-      } 
-    } 
+        Temp = Temp->NextGridThisLevel;
+      }
+    }
 
 #ifdef USE_MPI
     CommunicationBarrier();
 #endif
 
-//    for (i = 0; i < NumberOfProcessors; i++)
-//      fprintf(stdout, "WriteStreamData: NumberOfStarParticlesOnProc[%" ISYM "] = %" ISYM "\n", 
-//	      i, NumberOfStarParticlesOnProc[i]);  
+    //    for (i = 0; i < NumberOfProcessors; i++)
+    //      fprintf(stdout, "WriteStreamData: NumberOfStarParticlesOnProc[%" ISYM "] = %" ISYM "\n",
+    //	      i, NumberOfStarParticlesOnProc[i]);
 
     // starting from ilvl=0, to print all the particles in the dataset
     for (ilvl = 0; ilvl < MAX_DEPTH_OF_HIERARCHY; ilvl++) {
-      
       Temp = LevelArray[ilvl];
-      
+
       while (Temp != NULL) {
-	
-	/* Write data */
-	Temp->GridData->WriteNewMovieDataSeparateParticles
-	  (MetaData->NewMovieLeftEdge, MetaData->NewMovieRightEdge, 
-	   MetaData->StopTime, MetaData->AmiraGrid, 
-	   Zero, WriteMe, WriteTime, 
-	   alreadyopened, NumberOfStarParticlesOnProc);
+        /* Write data */
+        Temp->GridData->WriteNewMovieDataSeparateParticles(
+            MetaData->NewMovieLeftEdge, MetaData->NewMovieRightEdge, MetaData->StopTime,
+            MetaData->AmiraGrid, Zero, WriteMe, WriteTime, alreadyopened,
+            NumberOfStarParticlesOnProc);
 
-	Temp = Temp->NextGridThisLevel;
-
-      } 
-    } 
+        Temp = Temp->NextGridThisLevel;
+      }
+    }
 
 #ifdef USE_MPI
     CommunicationBarrier();
@@ -466,10 +426,9 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
 
     MetaData->AmiraGrid.IncreaseOutputParticleCount();
 
-#ifdef USE_MPI  
+#ifdef USE_MPI
     CommunicationBarrier();
 #endif
-
   }
 
 #ifdef FIND_DENSEST
@@ -480,7 +439,8 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
 
 #ifdef USE_MPI
   CommunicationAllReduceValues(&value, 1, MPI_MAX);
-  if (fabs(value-MaxDensity) < 1e-5) haveMax = TRUE;
+  if (fabs(value - MaxDensity) < 1e-5)
+    haveMax = TRUE;
   MaxDensity = value;
 
   if (haveMax == FALSE)
@@ -488,25 +448,29 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
       pos[i] = -huge_number;
 
   CommunicationReduceValues(pos, 3, MPI_MAX);
-#endif /* USE_MPI */    
+#endif /* USE_MPI */
 
   FILE *fptr;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (open == TRUE) {
       if ((fptr = fopen("densestPoint.dat", "w")) == NULL)
-	ENZO_FAIL("Error in opening file densestPoint.dat\n");
-      enzo::print(fptr, "# Time   Density   Densest_Point    Left_Bounding_Box    Right_Bounding_Box\n");
-    } else
-      if ((fptr = fopen("densestPoint.dat", "a")) == NULL)
-	ENZO_FAIL("Error in opening file densestPoint.dat\n");
+        ENZO_FAIL("Error in opening file densestPoint.dat\n");
+      enzo::print(fptr,
+                  "# Time   Density   Densest_Point    Left_Bounding_Box    Right_Bounding_Box\n");
+    } else if ((fptr = fopen("densestPoint.dat", "a")) == NULL)
+      ENZO_FAIL("Error in opening file densestPoint.dat\n");
 
-    enzo::print(fptr, "{} {:15.6g} {} {} {} {} {} {} {} {} {}\n", enzo::full_prec(MetaData->Time), MaxDensity, enzo::full_prec(pos[0]), enzo::full_prec(pos[1]), enzo::full_prec(pos[2]), enzo::full_prec(lbbox[0]), enzo::full_prec(lbbox[1]), enzo::full_prec(lbbox[2]), enzo::full_prec(rbbox[0]), enzo::full_prec(rbbox[1]), enzo::full_prec(rbbox[2]));
+    enzo::print(fptr, "{} {:15.6g} {} {} {} {} {} {} {} {} {}\n", enzo::full_prec(MetaData->Time),
+                MaxDensity, enzo::full_prec(pos[0]), enzo::full_prec(pos[1]),
+                enzo::full_prec(pos[2]), enzo::full_prec(lbbox[0]), enzo::full_prec(lbbox[1]),
+                enzo::full_prec(lbbox[2]), enzo::full_prec(rbbox[0]), enzo::full_prec(rbbox[1]),
+                enzo::full_prec(rbbox[2]));
     fclose(fptr);
-  } // ENDIF ROOT PROCESSOR
+  }  // ENDIF ROOT PROCESSOR
 
-#endif  /* FIND_DENSEST */
+#endif /* FIND_DENSEST */
 
-  delete [] pos;
+  delete[] pos;
 
   // Increase movie cycle count
   for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++)
@@ -514,5 +478,4 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
   CycleCount[level]++;
 
   return SUCCESS;
-
 }

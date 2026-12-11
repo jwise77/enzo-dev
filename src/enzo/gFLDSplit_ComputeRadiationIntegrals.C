@@ -58,27 +58,24 @@
 #include "gFLDSplit.h"
 #include "phys_constants.h"
 
- 
- 
-
-Eint gFLDSplit::ComputeRadiationIntegrals()
-{
-
-  if (debug)  enzo::print("Entering gFLDSplit::ComputeRadiationIntegrals\n");
+Eint gFLDSplit::ComputeRadiationIntegrals() {
+  if (debug)
+    enzo::print("Entering gFLDSplit::ComputeRadiationIntegrals\n");
 
   // set necessary constants
-  Real nu0_HI = hnu0_HI*erg_eV/h_planck;       // ionization threshold of HI (hz)
-  Real nu0_HeI = hnu0_HeI*erg_eV/h_planck;     // ionization threshold of HeI (hz)
-  Real nu0_HeII = hnu0_HeII*erg_eV/h_planck;   // ionization threshold of HeII (hz)
-  Real epsilon = 1.0;                   // floating point roundoff
-  Real nuMoray = 5.0777776e+15;         // 21 eV photon frequency (Hz)
-  while ((1.0 + epsilon) > 1.0)  epsilon*=0.5;
+  Real nu0_HI = hnu0_HI * erg_eV / h_planck;      // ionization threshold of HI (hz)
+  Real nu0_HeI = hnu0_HeI * erg_eV / h_planck;    // ionization threshold of HeI (hz)
+  Real nu0_HeII = hnu0_HeII * erg_eV / h_planck;  // ionization threshold of HeII (hz)
+  Real epsilon = 1.0;                             // floating point roundoff
+  Real nuMoray = 5.0777776e+15;                   // 21 eV photon frequency (Hz)
+  while ((1.0 + epsilon) > 1.0)
+    epsilon *= 0.5;
 
   // set integration parameters
-  Real FreqH = 1e-4;        // normalized width of quadrature bins
-  Real Llimit, Ulimit;           // limits of integration, shift away 
-  Llimit = enzo::pow(epsilon,0.35);     // from [0,1] to avoid overflow/underflow
-  Ulimit = 1.0-enzo::pow(epsilon,0.47); //  errors in calculations.
+  Real FreqH = 1e-4;                        // normalized width of quadrature bins
+  Real Llimit, Ulimit;                      // limits of integration, shift away
+  Llimit = enzo::pow(epsilon, 0.35);        // from [0,1] to avoid overflow/underflow
+  Ulimit = 1.0 - enzo::pow(epsilon, 0.47);  //  errors in calculations.
 
   // initialize integrals
   intSigE = intSigESigHI = intSigESigHeI = intSigESigHeII = 0.0;
@@ -88,21 +85,20 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
   Real xl, xm, xr, nu_m, nu_r, fl, fm, fr;
   Real fl_E, fm_E, fr_E, fl_ni, fm_ni, fr_ni, fl_nu, fm_nu, fr_nu;
 
-
   // for monochromatic problems, integration uses delta function
   //    monochromatic at nu0_HI
   if (ESpectrum == -1) {
     // evaluation point
-    nu_m = nu0_HI*(1.0 + 2.0*epsilon);
+    nu_m = nu0_HI * (1.0 + 2.0 * epsilon);
 
     // integral( delta_{nu0}(nu) )
     intSigE = 1.0;
 
     // integral( delta_{nu0}(nu) * sig_{HI}(nu) )
-    intSigESigHI = this->CrossSections(nu_m,0);
+    intSigESigHI = this->CrossSections(nu_m, 0);
 
     // integral( delta_{nu0}(nu) * sig_{HI}(nu) / nu )
-    intSigESigHInu = this->CrossSections(nu_m,0) / nu_m;
+    intSigESigHInu = this->CrossSections(nu_m, 0) / nu_m;
 
     if (debug) {
       enzo::print("  Computed Radiation Integrals:\n");
@@ -118,22 +114,22 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
   //    monochromatic at nu0_HeI
   if (ESpectrum == -2) {
     // evaluation point
-    nu_m = nu0_HeI*(1.0 + 2.0*epsilon);
+    nu_m = nu0_HeI * (1.0 + 2.0 * epsilon);
 
     // integral( delta_{nu0}(nu) )
     intSigE = 1.0;
 
     // integral( delta_{nu0}(nu) * sig_{HI}(nu) )
-    intSigESigHI = this->CrossSections(nu_m,0);
+    intSigESigHI = this->CrossSections(nu_m, 0);
 
     // integral( delta_{nu0}(nu) * sig_{HI}(nu) / nu )
-    intSigESigHInu = this->CrossSections(nu_m,0) / nu_m;
+    intSigESigHInu = this->CrossSections(nu_m, 0) / nu_m;
 
     // integral( delta_{nu0}(nu) * sig_{HeI}(nu) )
-    intSigESigHeI = this->CrossSections(nu_m,1);
+    intSigESigHeI = this->CrossSections(nu_m, 1);
 
     // integral( delta_{nu0}(nu) * sig_{HeI}(nu) / nu )
-    intSigESigHeInu = this->CrossSections(nu_m,1) / nu_m;
+    intSigESigHeInu = this->CrossSections(nu_m, 1) / nu_m;
 
     if (debug) {
       enzo::print("  Computed Radiation Integrals:\n");
@@ -151,28 +147,28 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
   //    monochromatic at nu0_HeII
   if (ESpectrum == -3) {
     // evaluation point
-    nu_m = nu0_HeII*(1.0 + 2.0*epsilon);
+    nu_m = nu0_HeII * (1.0 + 2.0 * epsilon);
 
     // integral( delta_{nu0}(nu) )
     intSigE = 1.0;
 
     // integral( delta_{nu0}(nu) * sig_{HI}(nu) )
-    intSigESigHI = this->CrossSections(nu_m,0);
+    intSigESigHI = this->CrossSections(nu_m, 0);
 
     // integral( delta_{nu0}(nu) * sig_{HI}(nu) / nu )
-    intSigESigHInu = this->CrossSections(nu_m,0) / nu_m;
+    intSigESigHInu = this->CrossSections(nu_m, 0) / nu_m;
 
     // integral( delta_{nu0}(nu) * sig_{HeI}(nu) )
-    intSigESigHeI = this->CrossSections(nu_m,1);
+    intSigESigHeI = this->CrossSections(nu_m, 1);
 
     // integral( delta_{nu0}(nu) * sig_{HeI}(nu) / nu )
-    intSigESigHeInu = this->CrossSections(nu_m,1) / nu_m;
+    intSigESigHeInu = this->CrossSections(nu_m, 1) / nu_m;
 
     // integral( delta_{nu0}(nu) * sig_{HeII}(nu) )
-    intSigESigHeII = this->CrossSections(nu_m,2);
+    intSigESigHeII = this->CrossSections(nu_m, 2);
 
     // integral( delta_{nu0}(nu) * sig_{HeII}(nu) / nu )
-    intSigESigHeIInu = this->CrossSections(nu_m,2) / nu_m;
+    intSigESigHeIInu = this->CrossSections(nu_m, 2) / nu_m;
 
     if (debug) {
       enzo::print("  Computed Radiation Integrals:\n");
@@ -191,16 +187,16 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
   if (ESpectrum == -10) {
     // evaluation point
     // changing nu0_HI to 5.0777e15 Hz for 21 eV photons
-    nu_m = nuMoray*(1.0 + 2.0*epsilon);
+    nu_m = nuMoray * (1.0 + 2.0 * epsilon);
 
     // integral( delta_{nu0}(nu) )
     intSigE = 1.0;
 
     // integral( delta_{nu0}(nu) * sig_{HI}(nu) )
-    intSigESigHI = this->CrossSections(nu_m,0);
+    intSigESigHI = this->CrossSections(nu_m, 0);
 
     // integral( delta_{nu0}(nu) * sig_{HI}(nu) / nu )
-    intSigESigHInu = this->CrossSections(nu_m,0) / nu_m;
+    intSigESigHInu = this->CrossSections(nu_m, 0) / nu_m;
 
     if (debug) {
       enzo::print("  Computed Radiation Integrals:\n");
@@ -213,28 +209,26 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
     return SUCCESS;
   }
 
-
   //////////////////////////////////////////////////////////////
   // Compute intSigE, intSigESigHI and intSigESigHInu integrals
 
   //   left end of integration
   //      can't start at 0, shift over a bit
   xr = Llimit;
-  nu_r = nu0_HI/xr;
+  nu_r = nu0_HI / xr;
   //      get function values at this location
   fr_E = this->RadiationSpectrum(nu_r);
-  fr_ni = this->CrossSections(nu_r,0);
-  fr_nu = 1.0/nu_r;
-  if ((fr_E == -1.0) || (fr_ni == -1.0)) 
+  fr_ni = this->CrossSections(nu_r, 0);
+  fr_nu = 1.0 / nu_r;
+  if ((fr_E == -1.0) || (fr_ni == -1.0))
     ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
-  //   iterate over intervals
-  for (Eint i=1; i<1e9; i++) {
 
+  //   iterate over intervals
+  for (Eint i = 1; i < 1e9; i++) {
     //      set quadrature points in interval
     xl = xr;  // cannot start at 0, so shift over a bit
-    xr = enzo::min(xl+FreqH,Ulimit);
-    xm = 0.5*(xl+xr);
+    xr = enzo::min(xl + FreqH, Ulimit);
+    xm = 0.5 * (xl + xr);
 
     //      copy left subinterval function value, location, etc
     fl_E = fr_E;
@@ -242,42 +236,40 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
     fl_nu = fr_nu;
 
     //      evaluate sigma_E(), sigma_HI, 1/nu at remapped quad. pts.
-    nu_m = nu0_HI/xm;
+    nu_m = nu0_HI / xm;
     fm_E = this->RadiationSpectrum(nu_m);
-    fm_ni = this->CrossSections(nu_m,0);
-    fm_nu = 1.0/nu_m;
-    if ((fm_E == -1.0) || (fm_ni == -1.0)) 
+    fm_ni = this->CrossSections(nu_m, 0);
+    fm_nu = 1.0 / nu_m;
+    if ((fm_E == -1.0) || (fm_ni == -1.0))
       ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
-    nu_r = nu0_HI/xr;
+
+    nu_r = nu0_HI / xr;
     fr_E = this->RadiationSpectrum(nu_r);
-    fr_ni = this->CrossSections(nu_r,0);
-    fr_nu = 1.0/nu_r;
-    if ((fr_E == -1.0) || (fr_ni == -1.0)) 
+    fr_ni = this->CrossSections(nu_r, 0);
+    fr_nu = 1.0 / nu_r;
+    if ((fr_E == -1.0) || (fr_ni == -1.0))
       ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
+
     //      compute integrals using re-scaled function values
-    fl = fl_E/xl/xl;
-    fm = fm_E/xm/xm;
-    fr = fr_E/xr/xr;
-    intSigE += nu0_HI*(xr-xl)/6.0*(fl + 4.0*fm + fr);
-    
-    fl = fl_E*fl_ni/xl/xl;
-    fm = fm_E*fm_ni/xm/xm;
-    fr = fr_E*fr_ni/xr/xr;  
-    intSigESigHI += nu0_HI*(xr-xl)/6.0*(fl + 4.0*fm + fr);
-    
-    fl = fl_E*fl_ni*fl_nu/xl/xl;
-    fm = fm_E*fm_ni*fm_nu/xm/xm;
-    fr = fr_E*fr_ni*fr_nu/xr/xr;
-    intSigESigHInu += nu0_HI*(xr-xl)/6.0*(fl + 4.0*fm + fr);
+    fl = fl_E / xl / xl;
+    fm = fm_E / xm / xm;
+    fr = fr_E / xr / xr;
+    intSigE += nu0_HI * (xr - xl) / 6.0 * (fl + 4.0 * fm + fr);
+
+    fl = fl_E * fl_ni / xl / xl;
+    fm = fm_E * fm_ni / xm / xm;
+    fr = fr_E * fr_ni / xr / xr;
+    intSigESigHI += nu0_HI * (xr - xl) / 6.0 * (fl + 4.0 * fm + fr);
+
+    fl = fl_E * fl_ni * fl_nu / xl / xl;
+    fm = fm_E * fm_ni * fm_nu / xm / xm;
+    fr = fr_E * fr_ni * fr_nu / xr / xr;
+    intSigESigHInu += nu0_HI * (xr - xl) / 6.0 * (fl + 4.0 * fm + fr);
 
     //      quit if we have finished interval
-    if (xr >= (Ulimit-10.0*epsilon))  break;
-  
+    if (xr >= (Ulimit - 10.0 * epsilon))
+      break;
   }
-  
-
 
   //////////////////////////////////////////////////////////////
   // Compute intSigESigHeI and intSigESigHeInu integrals
@@ -285,21 +277,20 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
   //   left end of integration
   //      can't start at 0, shift over a bit
   xr = Llimit;
-  nu_r = nu0_HeI/xr;
+  nu_r = nu0_HeI / xr;
   //      get function values at this location
   fr_E = this->RadiationSpectrum(nu_r);
-  fr_ni = this->CrossSections(nu_r,1);
-  fr_nu = 1.0/nu_r;
-  if ((fr_E == -1.0) || (fr_ni == -1.0)) 
+  fr_ni = this->CrossSections(nu_r, 1);
+  fr_nu = 1.0 / nu_r;
+  if ((fr_E == -1.0) || (fr_ni == -1.0))
     ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
-  //   iterate over intervals
-  for (Eint i=1; i<1e9; i++) {
 
+  //   iterate over intervals
+  for (Eint i = 1; i < 1e9; i++) {
     //      set quadrature points in interval
     xl = xr;  // cannot start at 0, so shift over a bit
-    xr = enzo::min(xl+FreqH,Ulimit);
-    xm = 0.5*(xl+xr);
+    xr = enzo::min(xl + FreqH, Ulimit);
+    xm = 0.5 * (xl + xr);
 
     //      copy left subinterval function value, location, etc
     fl_E = fr_E;
@@ -307,36 +298,35 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
     fl_nu = fr_nu;
 
     //      evaluate sigma_E(), sigma_HeI, 1/nu at remapped quad. pts.
-    nu_m = nu0_HeI/xm;
+    nu_m = nu0_HeI / xm;
     fm_E = this->RadiationSpectrum(nu_m);
-    fm_ni = this->CrossSections(nu_m,1);
-    fm_nu = 1.0/nu_m;
-    if ((fm_E == -1.0) || (fm_ni == -1.0)) 
+    fm_ni = this->CrossSections(nu_m, 1);
+    fm_nu = 1.0 / nu_m;
+    if ((fm_E == -1.0) || (fm_ni == -1.0))
       ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
-    nu_r = nu0_HeI/xr;
+
+    nu_r = nu0_HeI / xr;
     fr_E = this->RadiationSpectrum(nu_r);
-    fr_ni = this->CrossSections(nu_r,1);
-    fr_nu = 1.0/nu_r;
-    if ((fr_E == -1.0) || (fr_ni == -1.0)) 
+    fr_ni = this->CrossSections(nu_r, 1);
+    fr_nu = 1.0 / nu_r;
+    if ((fr_E == -1.0) || (fr_ni == -1.0))
       ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
+
     //      compute integrals using re-scaled function values
-    fl = fl_E*fl_ni/xl/xl;
-    fm = fm_E*fm_ni/xm/xm;
-    fr = fr_E*fr_ni/xr/xr;
-    intSigESigHeI += nu0_HeI*(xr-xl)/6.0*(fl + 4.0*fm + fr);
-    
-    fl = fl_E*fl_ni*fl_nu/xl/xl;
-    fm = fm_E*fm_ni*fm_nu/xm/xm;
-    fr = fr_E*fr_ni*fr_nu/xr/xr;
-    intSigESigHeInu += nu0_HeI*(xr-xl)/6.0*(fl + 4.0*fm + fr);
+    fl = fl_E * fl_ni / xl / xl;
+    fm = fm_E * fm_ni / xm / xm;
+    fr = fr_E * fr_ni / xr / xr;
+    intSigESigHeI += nu0_HeI * (xr - xl) / 6.0 * (fl + 4.0 * fm + fr);
+
+    fl = fl_E * fl_ni * fl_nu / xl / xl;
+    fm = fm_E * fm_ni * fm_nu / xm / xm;
+    fr = fr_E * fr_ni * fr_nu / xr / xr;
+    intSigESigHeInu += nu0_HeI * (xr - xl) / 6.0 * (fl + 4.0 * fm + fr);
 
     //      quit if we have finished interval
-    if (xr >= (Ulimit-10.0*epsilon))  break;
-  
+    if (xr >= (Ulimit - 10.0 * epsilon))
+      break;
   }
-  
 
   //////////////////////////////////////////////////////////////
   // Compute intSigESigHeII and intSigESigHeIInu integrals
@@ -344,21 +334,20 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
   //   left end of integration
   //      can't start at 0, shift over a bit
   xr = Llimit;
-  nu_r = nu0_HeII/xr;
+  nu_r = nu0_HeII / xr;
   //      get function values at this location
   fr_E = this->RadiationSpectrum(nu_r);
-  fr_ni = this->CrossSections(nu_r,2);
-  fr_nu = 1.0/nu_r;
-  if ((fr_E == -1.0) || (fr_ni == -1.0)) 
+  fr_ni = this->CrossSections(nu_r, 2);
+  fr_nu = 1.0 / nu_r;
+  if ((fr_E == -1.0) || (fr_ni == -1.0))
     ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
-  //   iterate over intervals
-  for (Eint i=1; i<1e9; i++) {
 
+  //   iterate over intervals
+  for (Eint i = 1; i < 1e9; i++) {
     //      set quadrature points in interval
     xl = xr;  // cannot start at 0, so shift over a bit
-    xr = enzo::min(xl+FreqH,Ulimit);
-    xm = 0.5*(xl+xr);
+    xr = enzo::min(xl + FreqH, Ulimit);
+    xm = 0.5 * (xl + xr);
 
     //      copy left subinterval function value, location, etc
     fl_E = fr_E;
@@ -366,36 +355,35 @@ Eint gFLDSplit::ComputeRadiationIntegrals()
     fl_nu = fr_nu;
 
     //      evaluate sigma_E(), sigma_HeII, 1/nu at remapped quad. pts.
-    nu_m = nu0_HeII/xm;
+    nu_m = nu0_HeII / xm;
     fm_E = this->RadiationSpectrum(nu_m);
-    fm_ni = this->CrossSections(nu_m,2);
-    fm_nu = 1.0/nu_m;
-    if ((fm_E == -1.0) || (fm_ni == -1.0)) 
+    fm_ni = this->CrossSections(nu_m, 2);
+    fm_nu = 1.0 / nu_m;
+    if ((fm_E == -1.0) || (fm_ni == -1.0))
       ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
-    nu_r = nu0_HeII/xr;
+
+    nu_r = nu0_HeII / xr;
     fr_E = this->RadiationSpectrum(nu_r);
-    fr_ni = this->CrossSections(nu_r,2);
-    fr_nu = 1.0/nu_r;
-    if ((fr_E == -1.0) || (fr_ni == -1.0)) 
+    fr_ni = this->CrossSections(nu_r, 2);
+    fr_nu = 1.0 / nu_r;
+    if ((fr_E == -1.0) || (fr_ni == -1.0))
       ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
-  
+
     //      compute integrals using re-scaled function values
-    fl = fl_E*fl_ni/xl/xl;
-    fm = fm_E*fm_ni/xm/xm;
-    fr = fr_E*fr_ni/xr/xr;
-    intSigESigHeII += nu0_HeII*(xr-xl)/6.0*(fl + 4.0*fm + fr);
-    
-    fl = fl_E*fl_ni*fl_nu/xl/xl;
-    fm = fm_E*fm_ni*fm_nu/xm/xm;
-    fr = fr_E*fr_ni*fr_nu/xr/xr;
-    intSigESigHeIInu += nu0_HeII*(xr-xl)/6.0*(fl + 4.0*fm + fr);
+    fl = fl_E * fl_ni / xl / xl;
+    fm = fm_E * fm_ni / xm / xm;
+    fr = fr_E * fr_ni / xr / xr;
+    intSigESigHeII += nu0_HeII * (xr - xl) / 6.0 * (fl + 4.0 * fm + fr);
+
+    fl = fl_E * fl_ni * fl_nu / xl / xl;
+    fm = fm_E * fm_ni * fm_nu / xm / xm;
+    fr = fr_E * fr_ni * fr_nu / xr / xr;
+    intSigESigHeIInu += nu0_HeII * (xr - xl) / 6.0 * (fl + 4.0 * fm + fr);
 
     //      quit if we have finished interval
-    if (xr >= (Ulimit-10.0*epsilon))  break;
-  
+    if (xr >= (Ulimit - 10.0 * epsilon))
+      break;
   }
-  
 
   if (debug) {
     enzo::print("  Computed Radiation Integrals:\n");

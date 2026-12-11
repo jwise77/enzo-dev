@@ -25,77 +25,71 @@
 
 /* function prototypes */
 
-Eint grid::SetSubgridMarkerFromSibling(grid *Sibling, 
-				      FLOAT EdgeOffset[MAX_DIMENSION])
-{
-
+Eint grid::SetSubgridMarkerFromSibling(grid *Sibling, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   /* declarations */
-    
+
   Eint i, j, k, dim, index, size;
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
   Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
 
-  /* if the field has not been allocated yet, do it here */ 
+  /* if the field has not been allocated yet, do it here */
 
-  if (SubgridMarker == NULL)  {
+  if (SubgridMarker == NULL) {
     for (dim = 0, size = 1; dim < GridRank; dim++)
       size *= GridDimension[dim];
-    SubgridMarker = new grid*[size];
-    for (i=0; i<size; i++) SubgridMarker[i] = NULL;
+    SubgridMarker = new grid *[size];
+    for (i = 0; i < size; i++)
+      SubgridMarker[i] = NULL;
   }
 
   /* Compute the left and right edges of this grid (including ghost zones). */
- 
+
   for (dim = 0; dim < GridRank; dim++) {
-    GridLeft[dim]  = CellLeftEdge[dim][0] + EdgeOffset[dim];
-    GridRight[dim] = CellLeftEdge[dim][GridDimension[dim]-1] +
-      CellWidth[dim][GridDimension[dim]-1] +
-      EdgeOffset[dim];
+    GridLeft[dim] = CellLeftEdge[dim][0] + EdgeOffset[dim];
+    GridRight[dim] = CellLeftEdge[dim][GridDimension[dim] - 1] +
+                     CellWidth[dim][GridDimension[dim] - 1] + EdgeOffset[dim];
   }
 
   /* Do a quick check to see if there is any overlap. */
- 
+
   for (dim = 0; dim < GridRank; dim++)
-    if (GridLeft[dim]  >= Sibling->GridRightEdge[dim] ||
-        GridRight[dim] <= Sibling->GridLeftEdge[dim]   )   
+    if (GridLeft[dim] >= Sibling->GridRightEdge[dim] ||
+        GridRight[dim] <= Sibling->GridLeftEdge[dim])
       return SUCCESS;
 
   /* Compute start and stop indices of the active region of the subgrid
      within this grid (and check to make sure subgrid is within this grid). */
 
   for (dim = 0; dim < GridRank; dim++) {
-
     /* Compute left and right positions in problem space.  note:
        include buffer zones of this grid but not the other grid. */
- 
-    Left[dim]  = enzo::max(GridLeft[dim], Sibling->GridLeftEdge[dim]);
+
+    Left[dim] = enzo::max(GridLeft[dim], Sibling->GridLeftEdge[dim]);
     Right[dim] = enzo::min(GridRight[dim], Sibling->GridRightEdge[dim]);
 
     /* Convert this to index positions in this grid */
- 
-    Start[dim] = enzo::nint((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);
-    End[dim]   = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+
+    Start[dim] = enzo::nint((Left[dim] - GridLeft[dim]) / CellWidth[dim][0]);
+    End[dim] = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
     if (End[dim] - Start[dim] < 0)
       return SUCCESS;
-
   }
 
   /* Now that there is overlap mark this grid with the subgrid pointer. */
 
   for (k = Start[2]; k <= End[2]; k++)
     for (j = Start[1]; j <= End[1]; j++) {
-      index = (k*GridDimension[1] + j)*GridDimension[0];
+      index = (k * GridDimension[1] + j) * GridDimension[0];
       for (i = Start[0]; i <= End[0]; i++)
-	SubgridMarker[index + i] = Sibling;
+        SubgridMarker[index + i] = Sibling;
     }
-  
+
   return SUCCESS;
-  
 }

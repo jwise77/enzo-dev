@@ -25,50 +25,44 @@
 #include "CosmologyParameters.h"
 #include "ActiveParticle.h"
 
-Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType)
-{
-
-
+Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
   bool present = false;
   Eint numtypes = 0;
-  
-  for(Eint ptype = 0; ptype <=  MAX_ACTIVE_PARTICLE_TYPES; ptype++)
-    {
-      present = false;
-      switch(ptype) {
 
+  for (Eint ptype = 0; ptype <= MAX_ACTIVE_PARTICLE_TYPES; ptype++) {
+    present = false;
+    switch (ptype) {
       case PARTICLE_TYPE_SINGLE_STAR:
-	for(Eint part = 0; part < NumberOfParticles; part++) {
-	  if(ParticleType == NULL || ParticleType[part] != ptype)
-	    continue;
-	  if(ParticleType[part] == ptype){
-	    present = true;
-	    numtypes++;
-	  }
-	}
-	if(present == true){
-	  strcpy(ActiveParticleType[ptype], "PopIII");
-	  SetActiveParticleTypeCounts(ptype, numtypes);
-	}
-	break;
+        for (Eint part = 0; part < NumberOfParticles; part++) {
+          if (ParticleType == NULL || ParticleType[part] != ptype)
+            continue;
+          if (ParticleType[part] == ptype) {
+            present = true;
+            numtypes++;
+          }
+        }
+        if (present == true) {
+          strcpy(ActiveParticleType[ptype], "PopIII");
+          SetActiveParticleTypeCounts(ptype, numtypes);
+        }
+        break;
 
       case PARTICLE_TYPE_CLUSTER:
-	for(Eint part = 0; part < NumberOfParticles; part++) {
-	   if(ParticleType == NULL || ParticleType[part] != ptype)
-	    continue;
-	  if(ParticleType[part] == ptype) {
-	    present = true;
-	    numtypes++;
-	  }
-	}
-	if(present == true) {
-	  strcpy(ActiveParticleType[ptype], "CenOstriker");
-	  SetActiveParticleTypeCounts(ptype, numtypes);
-	}
-	break;
-      }
-      
+        for (Eint part = 0; part < NumberOfParticles; part++) {
+          if (ParticleType == NULL || ParticleType[part] != ptype)
+            continue;
+          if (ParticleType[part] == ptype) {
+            present = true;
+            numtypes++;
+          }
+        }
+        if (present == true) {
+          strcpy(ActiveParticleType[ptype], "CenOstriker");
+          SetActiveParticleTypeCounts(ptype, numtypes);
+        }
+        break;
     }
-  
+  }
+
   return numtypes;
 }

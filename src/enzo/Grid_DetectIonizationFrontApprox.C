@@ -23,9 +23,7 @@
 #include "GridList.h"
 #include "Grid.h"
 
-Eint grid::DetectIonizationFrontApprox(Real TemperatureUnits)
-{
-
+Eint grid::DetectIonizationFrontApprox(Real TemperatureUnits) {
   if (MyProcessorNumber != ProcessorNumber)
     return FALSE;
 
@@ -37,16 +35,15 @@ Eint grid::DetectIonizationFrontApprox(Real TemperatureUnits)
   Real maxDT, dT;
   Real TOLERANCE = 5e3;  // if abs[dT(i+1) - dT(i)] > TOLERANCE, then we return TRUE
 
-  Eint eNum, kphHINum, gammaNum, kphHeINum, kphHeIINum, 
-    kdissH2INum, kphHMNum, kdissH2IINum;
+  Eint eNum, kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
 
   if (DualEnergyFormalism)
     eNum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
   else
     eNum = FindField(TotalEnergy, FieldType, NumberOfBaryonFields);
 
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
-				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   maxDT = -1e20;
   TOLERANCE /= TemperatureUnits;
@@ -65,17 +62,16 @@ Eint grid::DetectIonizationFrontApprox(Real TemperatureUnits)
     for (j = GridStartIndex[1]; j < GridEndIndex[1]; j++) {
       index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
       for (i = GridStartIndex[0]; i < GridEndIndex[0]; i++, index++) {
-	if (BaryonField[kphHINum][index] > 0)
-	  for (n = 0; n < 3; n++) {
-	    dT = fabs(BaryonField[eNum][index+off[n]] - BaryonField[eNum][index]);
-	    maxDT = enzo::max(maxDT, dT);
-	  } // ENDFOR n
-      } // ENDFOR i
-    } // ENDFOR j
+        if (BaryonField[kphHINum][index] > 0)
+          for (n = 0; n < 3; n++) {
+            dT = fabs(BaryonField[eNum][index + off[n]] - BaryonField[eNum][index]);
+            maxDT = enzo::max(maxDT, dT);
+          }  // ENDFOR n
+      }  // ENDFOR i
+    }  // ENDFOR j
 
   ret = (maxDT > TOLERANCE) ? TRUE : FALSE;
   //printf("DetectIFront[P%" ISYM"]: max (ret) = %" GSYM" (%" ISYM")\n", MyProcessorNumber, maxDT, ret);
 
   return ret;
-
 }

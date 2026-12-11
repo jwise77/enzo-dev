@@ -11,7 +11,6 @@
 /
 ************************************************************************/
 
-
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -25,9 +24,7 @@
 #include "fortran.def"
 #include "Grid.h"
 
-Eint grid::CorrectRadiationIncompleteness(void)
-{
-
+Eint grid::CorrectRadiationIncompleteness(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -41,19 +38,19 @@ Eint grid::CorrectRadiationIncompleteness(void)
   /* Find radiative transfer fields. */
 
   Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, 
-				  kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum);
+  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
+                                  kdissH2IINum);
 
   Eint nsrc;
 
   for (i = 0; i < size; i++)
     if (BaryonField[kphHeIINum][i] > 0) {
-      nsrc = enzo::max(Eint(BaryonField[kphHeIINum][i]-0.1), 1);
+      nsrc = enzo::max(Eint(BaryonField[kphHeIINum][i] - 0.1), 1);
       BaryonField[kphHINum][i] /= BaryonField[kphHeIINum][i] / nsrc;
       BaryonField[gammaNum][i] /= BaryonField[kphHeIINum][i] / nsrc;
     }
 
-#endif /* TRANSFER */  
-  
+#endif /* TRANSFER */
+
   return SUCCESS;
 }

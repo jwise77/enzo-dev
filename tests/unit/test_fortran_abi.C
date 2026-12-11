@@ -4,12 +4,12 @@
 #include <cstdio>
 #include <cstdlib>
 
-#define REQUIRE(cond) \
-  do { \
-    if (!(cond)) { \
+#define REQUIRE(cond)                                                           \
+  do {                                                                          \
+    if (!(cond)) {                                                              \
       std::fprintf(stderr, "FAILED at %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-      std::abort(); \
-    } \
+      std::abort();                                                             \
+    }                                                                           \
   } while (0)
 
 #if defined(CONFIG_PFLOAT_16)
@@ -18,12 +18,11 @@ using FortranCoord = double;
 using FortranCoord = Coord;
 #endif
 
-extern "C" void FORTRAN_NAME(enzo_abi_probe)(
-    const Eint *i_in, Eint *i_out,
-    const Real *r_in, Real *r_out,
-    const FortranCoord *p_in, FortranCoord *p_out,
-    const PINT *pid_in, PINT *pid_out,
-    Eint *i_bytes, Eint *r_bytes, Eint *p_bytes, Eint *pid_bytes);
+extern "C" void FORTRAN_NAME(enzo_abi_probe)(const Eint *i_in, Eint *i_out, const Real *r_in,
+                                             Real *r_out, const FortranCoord *p_in,
+                                             FortranCoord *p_out, const PINT *pid_in, PINT *pid_out,
+                                             Eint *i_bytes, Eint *r_bytes, Eint *p_bytes,
+                                             Eint *pid_bytes);
 
 int main() {
   Eint i_in = 35, i_out = 0;
@@ -32,8 +31,7 @@ int main() {
   PINT pid_in = 1000, pid_out = 0;
   Eint i_bytes = 0, r_bytes = 0, p_bytes = 0, pid_bytes = 0;
 
-  FORTRAN_NAME(enzo_abi_probe)(&i_in, &i_out, &r_in, &r_out, &p_in, &p_out,
-                               &pid_in, &pid_out,
+  FORTRAN_NAME(enzo_abi_probe)(&i_in, &i_out, &r_in, &r_out, &p_in, &p_out, &pid_in, &pid_out,
                                &i_bytes, &r_bytes, &p_bytes, &pid_bytes);
 
   REQUIRE(i_out == 42);

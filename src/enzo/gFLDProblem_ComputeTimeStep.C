@@ -27,37 +27,32 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
- 
- 
-
-Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, 
-				   Eint NewtIts, Real FStep, Real FResid)
-{
+Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint NewtIts, Real FStep,
+                                  Real FResid) {
   // get local mesh description
   Eint Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   unew->size(&Nx, &Ny, &Nz, &Nvar, &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
-  if (Nx != LocDims[0]) 
+  if (Nx != LocDims[0])
     ENZO_FAIL("ComputeTimeStep error: x0 vector dims do not match");
-  if (Ny != LocDims[1]) 
+  if (Ny != LocDims[1])
     ENZO_FAIL("ComputeTimeStep error: x1 vector dims do not match");
-  if (Nz != LocDims[2]) 
+  if (Nz != LocDims[2])
     ENZO_FAIL("ComputeTimeStep error: x2 vector dims do not match");
-  if (Nvar != (2+Nchem)) 
+  if (Nvar != (2 + Nchem))
     ENZO_FAIL("ComputeTimeStep error: nspecies dims do not match");
-  if ((Nx+ghXl+ghXr) != ArrDims[0]) 
+  if ((Nx + ghXl + ghXr) != ArrDims[0])
     ENZO_FAIL("ComputeTimeStep error: x0 vector sizes do not match");
-  if ((Ny+ghYl+ghYr) != ArrDims[1]) 
+  if ((Ny + ghYl + ghYr) != ArrDims[1])
     ENZO_FAIL("ComputeTimeStep error: x1 vector sizes do not match");
-  if ((Nz+ghZl+ghZr) != ArrDims[2]) 
+  if ((Nz + ghZl + ghZr) != ArrDims[2])
     ENZO_FAIL("ComputeTimeStep error: x2 vector sizes do not match");
 
-
   // Set time step depending on how it has been set up by the user:
-  //    If dtfac is set for any species, compute maximum time step 
-  //    as estimate allowing dtfac relative change.  This relative 
+  //    If dtfac is set for any species, compute maximum time step
+  //    as estimate allowing dtfac relative change.  This relative
   //    change is estimated as follows:
   //       dt_new = dt_old / relerr_fac
-  //    where relerr_fac gives the ratio between an estimated 
+  //    where relerr_fac gives the ratio between an estimated
   //    local truncation error and the desired relative change:
   //       relerr_fac = || (unew - uold) / w ||_p
   //    with the scaling vector w given by
@@ -67,20 +62,20 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
   //           **all p-norms here divide by the total number of cells**
   //       dtfac - desired relative change per step (input)
   //       atol - 1e-3 (assumes units are all normalized)
-  //    For the gas energy correction, this is different since we do 
-  //    not have uold: 
+  //    For the gas energy correction, this is different since we do
+  //    not have uold:
   //       relerr_fac = || unew / w ||_p
   //       w = dtfac*(|unew| + atol).
   //
-  //    If dtfac is not set for any species, use a heuristic to shoot 
-  //    for 2 to 3 newton iterations per time step, with linesearch 
+  //    If dtfac is not set for any species, use a heuristic to shoot
+  //    for 2 to 3 newton iterations per time step, with linesearch
   //    step length equal to 1.
   Real dt_est = huge_number;
   Real test = dtfac[0];
   Eint i;
-  for (i=0; i<2+Nchem; i++)  test = enzo::min(dtfac[i],test);
+  for (i = 0; i < 2 + Nchem; i++)
+    test = enzo::min(dtfac[i], test);
   if (test != huge_number) {
-
     // initialize variables
     Real diff, w, tmp, atol;
     Eint i, j, k, l;
@@ -93,32 +88,29 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
     if (dtfac[0] != huge_number) {
       Real *Eold = uold->GetData(0);
       Real *Enew = unew->GetData(0);
-      atol = 0.001; // assumes values are normalized
+      atol = 0.001;  // assumes values are normalized
       if (dtnorm > 0.0) {
-	for (k=ghZl; k<Nz+ghZl; k++) 
-	  for (j=ghYl; j<Ny+ghYl; j++)
-	    for (i=ghXl; i<Nx+ghXl; i++) {
-	      w = dtfac[0]*(sqrt(fabs(Enew[(k*x1len + j)*x0len + i]
-				     *Eold[(k*x1len + j)*x0len + i])) 
-			    + atol);
-	      diff = Enew[(k*x1len + j)*x0len + i] 
-		   - Eold[(k*x1len + j)*x0len + i];
-	      tmp = fabs(diff/w);
-	      loc_est[0] += enzo::pow(tmp,dtnorm);
-	    }
-      }
-      else {
-	for (k=ghZl; k<Nz+ghZl; k++) 
-	  for (j=ghYl; j<Ny+ghYl; j++)
-	    for (i=ghXl; i<Nx+ghXl; i++) {
-	      w = dtfac[0]*(sqrt(fabs(Enew[(k*x1len + j)*x0len + i]
-				     *Eold[(k*x1len + j)*x0len + i])) 
-			    + atol);
-	      diff = Enew[(k*x1len + j)*x0len + i] 
-  		   - Eold[(k*x1len + j)*x0len + i];
-	      tmp = fabs(diff/w);
-	      loc_est[0] = (loc_est[0] > tmp) ? loc_est[0] : tmp;
-	    }
+        for (k = ghZl; k < Nz + ghZl; k++)
+          for (j = ghYl; j < Ny + ghYl; j++)
+            for (i = ghXl; i < Nx + ghXl; i++) {
+              w = dtfac[0] * (sqrt(fabs(Enew[(k * x1len + j) * x0len + i] *
+                                        Eold[(k * x1len + j) * x0len + i])) +
+                              atol);
+              diff = Enew[(k * x1len + j) * x0len + i] - Eold[(k * x1len + j) * x0len + i];
+              tmp = fabs(diff / w);
+              loc_est[0] += enzo::pow(tmp, dtnorm);
+            }
+      } else {
+        for (k = ghZl; k < Nz + ghZl; k++)
+          for (j = ghYl; j < Ny + ghYl; j++)
+            for (i = ghXl; i < Nx + ghXl; i++) {
+              w = dtfac[0] * (sqrt(fabs(Enew[(k * x1len + j) * x0len + i] *
+                                        Eold[(k * x1len + j) * x0len + i])) +
+                              atol);
+              diff = Enew[(k * x1len + j) * x0len + i] - Eold[(k * x1len + j) * x0len + i];
+              tmp = fabs(diff / w);
+              loc_est[0] = (loc_est[0] > tmp) ? loc_est[0] : tmp;
+            }
       }
     }
 
@@ -126,114 +118,113 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
     loc_est[1] = 0.0;
     if (dtfac[1] != huge_number) {
       Real *ec = unew->GetData(1);
-      atol = 0.001; // assumes values are normalized
+      atol = 0.001;  // assumes values are normalized
       if (dtnorm > 0.0) {
-	for (k=ghZl; k<Nz+ghZl; k++) 
-	  for (j=ghYl; j<Ny+ghYl; j++)
-	    for (i=ghXl; i<Nx+ghXl; i++) {
-	      w = dtfac[1]*(fabs(ec[(k*x1len + j)*x0len + i]
-			       + eh[(k*x1len + j)*x0len + i]/ecScale) 
-			    + atol);
-	      diff = ec[(k*x1len + j)*x0len + i];
-	      tmp = fabs(diff/w);
-	      loc_est[1] += enzo::pow(tmp,dtnorm);
-	    }
-      }
-      else {
-	for (k=ghZl; k<Nz+ghZl; k++) 
-	  for (j=ghYl; j<Ny+ghYl; j++)
-	    for (i=ghXl; i<Nx+ghXl; i++) {
-	      w = dtfac[1]*(fabs(ec[(k*x1len + j)*x0len + i]
-			       + eh[(k*x1len + j)*x0len + i]/ecScale) 
-			    + atol);
-	      diff = ec[(k*x1len + j)*x0len + i];
-	      tmp = fabs(diff/w);
-	      loc_est[1] = (loc_est[1] > tmp) ? loc_est[1] : tmp;
-	    }
+        for (k = ghZl; k < Nz + ghZl; k++)
+          for (j = ghYl; j < Ny + ghYl; j++)
+            for (i = ghXl; i < Nx + ghXl; i++) {
+              w = dtfac[1] * (fabs(ec[(k * x1len + j) * x0len + i] +
+                                   eh[(k * x1len + j) * x0len + i] / ecScale) +
+                              atol);
+              diff = ec[(k * x1len + j) * x0len + i];
+              tmp = fabs(diff / w);
+              loc_est[1] += enzo::pow(tmp, dtnorm);
+            }
+      } else {
+        for (k = ghZl; k < Nz + ghZl; k++)
+          for (j = ghYl; j < Ny + ghYl; j++)
+            for (i = ghXl; i < Nx + ghXl; i++) {
+              w = dtfac[1] * (fabs(ec[(k * x1len + j) * x0len + i] +
+                                   eh[(k * x1len + j) * x0len + i] / ecScale) +
+                              atol);
+              diff = ec[(k * x1len + j) * x0len + i];
+              tmp = fabs(diff / w);
+              loc_est[1] = (loc_est[1] > tmp) ? loc_est[1] : tmp;
+            }
       }
     }
 
     // perform estimates for the chemistry
     Real *niold, *ninew;
-    for (l=2; l<=Nchem+1; l++) {
+    for (l = 2; l <= Nchem + 1; l++) {
       loc_est[l] = 0.0;
       if (dtfac[2] != huge_number) {
-	niold = uold->GetData(l);
-	ninew = unew->GetData(l);
-	atol = 0.001; // assumes values are normalized
-	if (dtnorm > 0.0) {
-	  for (k=ghZl; k<Nz+ghZl; k++) 
-	    for (j=ghYl; j<Ny+ghYl; j++)
-	      for (i=ghXl; i<Nx+ghXl; i++) {
-		w = dtfac[2]*(sqrt(fabs(ninew[(k*x1len + j)*x0len + i]
-				       *niold[(k*x1len + j)*x0len + i])) 
-				+ atol);
-		diff = ninew[(k*x1len + j)*x0len + i] 
-		     - niold[(k*x1len + j)*x0len + i];
-		tmp = fabs(diff/w);
-		loc_est[l] += enzo::pow(tmp,dtnorm);
-	      }
-	}
-	else {
-	  for (k=ghZl; k<Nz+ghZl; k++) 
-	    for (j=ghYl; j<Ny+ghYl; j++)
-	      for (i=ghXl; i<Nx+ghXl; i++) {
-		w = dtfac[2]*(sqrt(fabs(ninew[(k*x1len + j)*x0len + i]
-				       *niold[(k*x1len + j)*x0len + i])) 
-				+ atol);
-		diff = ninew[(k*x1len + j)*x0len + i]
-   	 	     - niold[(k*x1len + j)*x0len + i];
-		tmp = fabs(diff/w);
-		loc_est[l] = (loc_est[l] > tmp) ? loc_est[l] : tmp;
-	      }
-	}
+        niold = uold->GetData(l);
+        ninew = unew->GetData(l);
+        atol = 0.001;  // assumes values are normalized
+        if (dtnorm > 0.0) {
+          for (k = ghZl; k < Nz + ghZl; k++)
+            for (j = ghYl; j < Ny + ghYl; j++)
+              for (i = ghXl; i < Nx + ghXl; i++) {
+                w = dtfac[2] * (sqrt(fabs(ninew[(k * x1len + j) * x0len + i] *
+                                          niold[(k * x1len + j) * x0len + i])) +
+                                atol);
+                diff = ninew[(k * x1len + j) * x0len + i] - niold[(k * x1len + j) * x0len + i];
+                tmp = fabs(diff / w);
+                loc_est[l] += enzo::pow(tmp, dtnorm);
+              }
+        } else {
+          for (k = ghZl; k < Nz + ghZl; k++)
+            for (j = ghYl; j < Ny + ghYl; j++)
+              for (i = ghXl; i < Nx + ghXl; i++) {
+                w = dtfac[2] * (sqrt(fabs(ninew[(k * x1len + j) * x0len + i] *
+                                          niold[(k * x1len + j) * x0len + i])) +
+                                atol);
+                diff = ninew[(k * x1len + j) * x0len + i] - niold[(k * x1len + j) * x0len + i];
+                tmp = fabs(diff / w);
+                loc_est[l] = (loc_est[l] > tmp) ? loc_est[l] : tmp;
+              }
+        }
       }
     }
 
     // communicate to obtain overall sum/max
     Real glob_est[Nvar];
-    Eint Nglobal = GlobDims[0]*GlobDims[1]*GlobDims[2];
+    Eint Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
 #ifdef USE_MPI
-    if (Nglobal == Nx*Ny*Nz) 
-      for (l=0; l<Nvar; l++)  glob_est[l] = loc_est[l];
+    if (Nglobal == Nx * Ny * Nz)
+      for (l = 0; l < Nvar; l++)
+        glob_est[l] = loc_est[l];
     else {
       MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
       int vars = Nvar;
-      if (dtnorm > 0.0) 
-	MPI_Allreduce(&loc_est,&glob_est,vars,DataType,MPI_SUM,MPI_COMM_WORLD);
+      if (dtnorm > 0.0)
+        MPI_Allreduce(&loc_est, &glob_est, vars, DataType, MPI_SUM, MPI_COMM_WORLD);
       else
-	MPI_Allreduce(&loc_est,&glob_est,vars,DataType,MPI_MAX,MPI_COMM_WORLD);
+        MPI_Allreduce(&loc_est, &glob_est, vars, DataType, MPI_MAX, MPI_COMM_WORLD);
     }
 #else
-    for (l=0; l<Nvar; l++)  glob_est[l] = loc_est[l];
+    for (l = 0; l < Nvar; l++)
+      glob_est[l] = loc_est[l];
 #endif
 
     // compute overall norms
-    if (dtnorm > 0.0) 
-      for (l=0; l<Nvar; l++) {
-	glob_est[l] /= Nglobal;
-	glob_est[l] = enzo::pow(glob_est[l],1.0/dtnorm);
+    if (dtnorm > 0.0)
+      for (l = 0; l < Nvar; l++) {
+        glob_est[l] /= Nglobal;
+        glob_est[l] = enzo::pow(glob_est[l], 1.0 / dtnorm);
       }
 
     // compute variable-specific time step estimates (physical units)
     Real dt_est_var[Nvar];
-    for (l=0; l<Nvar; l++) {
-      dt_est_var[l] = (glob_est[l] == 0.0) ? huge_number : dt/glob_est[l];
+    for (l = 0; l < Nvar; l++) {
+      dt_est_var[l] = (glob_est[l] == 0.0) ? huge_number : dt / glob_est[l];
       dt_est_var[l] = enzo::min(dt_est_var[l], huge_number);
     }
 
     // set estimated time step as minimum of component time steps
-    dt_est = maxdt*TimeUnits;    // max time step estimate (physical units)
-    for (l=0; l<Nvar; l++) {
+    dt_est = maxdt * TimeUnits;  // max time step estimate (physical units)
+    for (l = 0; l < Nvar; l++) {
       dt_est = enzo::min(dt_est, dt_est_var[l]);
     }
 
     // limit maximum growth per step
-    dt_est = enzo::min(dt_est, 1.1*dt);    // time step growth (physical units)
+    dt_est = enzo::min(dt_est, 1.1 * dt);  // time step growth (physical units)
 
     // rescale dt estimates to normalized values
     dt_est /= TimeUnits;
-    for (l=0; l<Nvar; l++)  dt_est_var[l] /= TimeUnits;
+    for (l = 0; l < Nvar; l++)
+      dt_est_var[l] /= TimeUnits;
 
     // account for min/max time step size (according to user)
     dt_est = enzo::max(dt_est, mindt);
@@ -241,7 +232,8 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
 
     if (debug) {
       enzo::print("gFLDProblem_ComputeTimestep: (E, e, ni) dt_est = (");
-      for (l=0; l<Nvar; l++)  enzo::print(" {:8.2e} ", dt_est_var[l]);
+      for (l = 0; l < Nvar; l++)
+        enzo::print(" {:8.2e} ", dt_est_var[l]);
       enzo::print(")\ngFLDProblem_ComputeTimeStep: dt_est = {:g}\n", dt_est);
     }
   }

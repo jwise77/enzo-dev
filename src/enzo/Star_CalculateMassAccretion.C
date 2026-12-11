@@ -27,15 +27,11 @@
 #include "phys_constants.h"
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
-{
-
-  if ((this->type != BlackHole && this->type != MBH) || 
-      (this->CurrentGrid == NULL)) 
+Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
+  if ((this->type != BlackHole && this->type != MBH) || (this->CurrentGrid == NULL))
     return SUCCESS;
 
   if (this->type == MBH && MBHAccretion == 0)
@@ -47,29 +43,25 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
   if (time <= 0)
     time = CurrentGrid->Time - CurrentGrid->dtFixed;
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, time);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time);
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
-    
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
+
   /* Find fields: density, total energy, velocity1-3. */
 
-  if (CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-					      Vel3Num, TENum) == FAIL) {
+  if (CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
+      FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
   /* Find Multi-species fields. */
 
   if (MultiSpecies)
-    if (CurrentGrid->
-	IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
-			      HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) 
-	== FAIL) {
+    if (CurrentGrid->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum,
+                                           H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
     }
 
@@ -80,8 +72,7 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= CurrentGrid->GridDimension[dim];
-    igrid[dim] = (Eint) ((pos[dim] - CurrentGrid->GridLeftEdge[dim]) /
-			CurrentGrid->CellWidth[0][0]);
+    igrid[dim] = (Eint)((pos[dim] - CurrentGrid->GridLeftEdge[dim]) / CurrentGrid->CellWidth[0][0]);
   }
 
   temperature = new Real[size];
@@ -94,29 +85,26 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
   this->ResetAccretion();
 
   if (AccretionType == LOCAL_ACCRETION && this->type != MBH) {
-
     // Calculate gas density inside cell
-    index = 
-      ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-       igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-      igrid[0] + CurrentGrid->GridStartIndex[0];
+    index = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+             igrid[1] + CurrentGrid->GridStartIndex[1]) *
+                CurrentGrid->GridDimension[0] +
+            igrid[0] + CurrentGrid->GridStartIndex[0];
     density = CurrentGrid->BaryonField[DensNum][index];
     if (MultiSpecies == 0) {
       number_density = density * DensityUnits / (Mu * mh);
       mu = Mu;
     } else {
-      number_density = 
-	CurrentGrid->BaryonField[HINum][index] + 
-	CurrentGrid->BaryonField[HIINum][index] +
-	CurrentGrid->BaryonField[DeNum][index] +
-	0.25 * (CurrentGrid->BaryonField[HeINum][index] +
-		CurrentGrid->BaryonField[HeIINum][index] +
-		CurrentGrid->BaryonField[HeIIINum][index]);
+      number_density =
+          CurrentGrid->BaryonField[HINum][index] + CurrentGrid->BaryonField[HIINum][index] +
+          CurrentGrid->BaryonField[DeNum][index] +
+          0.25 *
+              (CurrentGrid->BaryonField[HeINum][index] + CurrentGrid->BaryonField[HeIINum][index] +
+               CurrentGrid->BaryonField[HeIIINum][index]);
       if (MultiSpecies > 1)
-	number_density += 
-	  CurrentGrid->BaryonField[HMNum][index] +
-	  0.5 * (CurrentGrid->BaryonField[H2INum][index] +
-		 CurrentGrid->BaryonField[H2IINum][index]);
+        number_density += CurrentGrid->BaryonField[HMNum][index] +
+                          0.5 * (CurrentGrid->BaryonField[H2INum][index] +
+                                 CurrentGrid->BaryonField[H2IINum][index]);
       mu = density / number_density;
     }
 
@@ -126,14 +114,14 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
     // Calculate gas relative velocity (cm/s)
     v_rel = 0.0;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      delta_vel[dim] = vel[dim] - CurrentGrid->BaryonField[Vel1Num+dim][index];
+      delta_vel[dim] = vel[dim] - CurrentGrid->BaryonField[Vel1Num + dim][index];
       v_rel += delta_vel[dim] * delta_vel[dim];
     }
     v_rel = sqrt(v_rel) * VelocityUnits;
 
     // Calculate accretion rate in SolarMass/s
-    mdot = 4.0 * PI * GravConst*GravConst * (old_mass * old_mass * SolarMass) * 
-      (density * DensityUnits) / enzo::pow(c_s * c_s + v_rel * v_rel, 1.5);
+    mdot = 4.0 * PI * GravConst * GravConst * (old_mass * old_mass * SolarMass) *
+           (density * DensityUnits) / enzo::pow(c_s * c_s + v_rel * v_rel, 1.5);
 
     //this->DeltaMass += mdot * (CurrentGrid->dtFixed * TimeUnits);
 
@@ -146,34 +134,34 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
     this->accretion_time[0] = time;
 
     if (mdot > 0.0)
-      enzo::print(stdout, "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = {:g} g/cm3, T = {:g} K, v_rel = {:g} cm/s, pos = {} {} {}, vel = {:f} {:f} {:f}\n", Identifier, time, mdot*yr_s, Mass, density*DensityUnits, temperature[index], v_rel, enzo::full_prec(pos[0]), enzo::full_prec(pos[1]), enzo::full_prec(pos[2]), vel[0], vel[1], vel[2]);
+      enzo::print(
+          stdout,
+          "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = "
+          "{:g} g/cm3, T = {:g} K, v_rel = {:g} cm/s, pos = {} {} {}, vel = {:f} {:f} {:f}\n",
+          Identifier, time, mdot * yr_s, Mass, density * DensityUnits, temperature[index], v_rel,
+          enzo::full_prec(pos[0]), enzo::full_prec(pos[1]), enzo::full_prec(pos[2]), vel[0], vel[1],
+          vel[2]);
 
-  } // ENDIF LOCAL_ACCRETION with type != MBH
-
-
-
-
-
+  }  // ENDIF LOCAL_ACCRETION with type != MBH
 
   /* Let us just make a separate routine for MBH Accretion;
      It became too comlicated...  By Ji-hoon Kim in Dec.2010 */
 
   if (AccretionType == LOCAL_ACCRETION && this->type == MBH) {
-
     // Calculate gas density inside cell
-    index = 
-      ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-       igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-      igrid[0] + CurrentGrid->GridStartIndex[0];
+    index = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+             igrid[1] + CurrentGrid->GridStartIndex[1]) *
+                CurrentGrid->GridDimension[0] +
+            igrid[0] + CurrentGrid->GridStartIndex[0];
     density = CurrentGrid->BaryonField[DensNum][index];
 
-//     fprintf(stdout, "index = %" ISYM ", density = %g\n", index, density);  
-//     fprintf(stdout, "igrid[0], igrid[1], igrid[2] = %" ISYM ", %" ISYM ", %" ISYM "\n", igrid[0], igrid[1], igrid[2]); 
-//     fprintf(stdout, "pos[0], [1], [2] = %g %g %g\n", pos[0], pos[1], pos[2]); 
-//     fprintf(stdout, "GridLeftEdge[0], [1], [2] = %g, %g, %g\n",
-// 	    CurrentGrid->GridLeftEdge[0], CurrentGrid->GridLeftEdge[1], CurrentGrid->GridLeftEdge[2]);
-//     fprintf(stdout, "GridDimension[0], [1], [2] = %" ISYM ", %" ISYM ", %" ISYM "\n",
-// 	    CurrentGrid->GridDimension[0], CurrentGrid->GridDimension[1], CurrentGrid->GridDimension[2]);
+    //     fprintf(stdout, "index = %" ISYM ", density = %g\n", index, density);
+    //     fprintf(stdout, "igrid[0], igrid[1], igrid[2] = %" ISYM ", %" ISYM ", %" ISYM "\n", igrid[0], igrid[1], igrid[2]);
+    //     fprintf(stdout, "pos[0], [1], [2] = %g %g %g\n", pos[0], pos[1], pos[2]);
+    //     fprintf(stdout, "GridLeftEdge[0], [1], [2] = %g, %g, %g\n",
+    // 	    CurrentGrid->GridLeftEdge[0], CurrentGrid->GridLeftEdge[1], CurrentGrid->GridLeftEdge[2]);
+    //     fprintf(stdout, "GridDimension[0], [1], [2] = %" ISYM ", %" ISYM ", %" ISYM "\n",
+    // 	    CurrentGrid->GridDimension[0], CurrentGrid->GridDimension[1], CurrentGrid->GridDimension[2]);
 
     if (MultiSpecies == 0) {
       number_density = density * DensityUnits / (Mu * mh);
@@ -183,37 +171,34 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
       printf("star::CMA: HI, HII, De, HeI, HeII, HeIII, index = %" ISYM " %" ISYM " %" ISYM " %" ISYM " %" ISYM " %" ISYM " %" ISYM "\n",
 	     HINum, HIINum, DeNum, HeINum, HeIINum, HeIIINum, index);
       */
-      number_density = 
-	CurrentGrid->BaryonField[HINum][index] + 
-	CurrentGrid->BaryonField[HIINum][index] +
-	CurrentGrid->BaryonField[DeNum][index] +
-	0.25 * (CurrentGrid->BaryonField[HeINum][index] +
-		CurrentGrid->BaryonField[HeIINum][index] +
-		CurrentGrid->BaryonField[HeIIINum][index]);
+      number_density =
+          CurrentGrid->BaryonField[HINum][index] + CurrentGrid->BaryonField[HIINum][index] +
+          CurrentGrid->BaryonField[DeNum][index] +
+          0.25 *
+              (CurrentGrid->BaryonField[HeINum][index] + CurrentGrid->BaryonField[HeIINum][index] +
+               CurrentGrid->BaryonField[HeIIINum][index]);
       if (MultiSpecies > 1)
-	number_density += 
-	  CurrentGrid->BaryonField[HMNum][index] +
-	  0.5 * (CurrentGrid->BaryonField[H2INum][index] +
-		 CurrentGrid->BaryonField[H2IINum][index]);
+        number_density += CurrentGrid->BaryonField[HMNum][index] +
+                          0.5 * (CurrentGrid->BaryonField[H2INum][index] +
+                                 CurrentGrid->BaryonField[H2IINum][index]);
       mu = density / number_density;
     }
 
     // Calculate gas relative velocity (cm/s)
     v_rel = 0.0;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      delta_vel[dim] = vel[dim] - CurrentGrid->BaryonField[Vel1Num+dim][index];
+      delta_vel[dim] = vel[dim] - CurrentGrid->BaryonField[Vel1Num + dim][index];
       v_rel += delta_vel[dim] * delta_vel[dim];
     }
     v_rel = sqrt(v_rel) * VelocityUnits;
- 
-    // For MBH, if requested, fix the temperature and/or zero v_rel 
+
+    // For MBH, if requested, fix the temperature and/or zero v_rel
     // so you don't get overpowered by high T SN bubble
 
     if (MBHAccretion == 2 || MBHAccretion == 12) {
       v_rel = 0.0;
-      temperature[index] = MBHAccretionFixedTemperature;   
-    } else if (MBHAccretion == 4 || MBHAccretion == 14 ||
-	       MBHAccretion == 5 || MBHAccretion == 15) {
+      temperature[index] = MBHAccretionFixedTemperature;
+    } else if (MBHAccretion == 4 || MBHAccretion == 14 || MBHAccretion == 5 || MBHAccretion == 15) {
       v_rel = 0.0;
     }
 
@@ -222,8 +207,8 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
     old_mass = (Real)(this->Mass);
 
     // Calculate accretion rate in SolarMass/s
-    mdot = 4.0 * PI * GravConst*GravConst * (old_mass * old_mass * SolarMass) * 
-      (density * DensityUnits) / enzo::pow(c_s * c_s + v_rel * v_rel, 1.5);
+    mdot = 4.0 * PI * GravConst * GravConst * (old_mass * old_mass * SolarMass) *
+           (density * DensityUnits) / enzo::pow(c_s * c_s + v_rel * v_rel, 1.5);
 
     /* For MBH, MBHAccretingMassRatio is implemented; when we resolve Bondi radius, 
        the local density used to calculate mdot can be higher than what was supposed 
@@ -233,112 +218,134 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
        (similar to Wang et al. 2009) -Ji-hoon Kim, Sep.2009 */
 
     mdot_original = mdot;
-    BondiRadius = 2.0 * GravConst * old_mass * SolarMass / (c_s * c_s + v_rel * v_rel) / LengthUnits;
+    BondiRadius =
+        2.0 * GravConst * old_mass * SolarMass / (c_s * c_s + v_rel * v_rel) / LengthUnits;
 
     if (MBHAccretingMassRatio > 0) {
       mdot *= MBHAccretingMassRatio;
     } else if (MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_ANALYTIC) {
-      mdot *= enzo::min(enzo::pow(CurrentGrid->CellWidth[0][0]/BondiRadius, 1.5), 1.0);
-    } 
-    
+      mdot *= enzo::min(enzo::pow(CurrentGrid->CellWidth[0][0] / BondiRadius, 1.5), 1.0);
+    }
+
     /* Don't take out too much mass suddenly; this is usually not needed 
        because mdot is almost always very small */
 
-//  mdot_UpperLimit = 0.10 * density * DensityUnits * 
-//	POW(CurrentGrid->CellWidth[0][0]*LengthUnits, 3.0) / SolarMass / 
-//	(CurrentGrid->dtFixed) / TimeUnits;
-//  mdot = min(mdot, mdot_UpperLimit);
+    //  mdot_UpperLimit = 0.10 * density * DensityUnits *
+    //	POW(CurrentGrid->CellWidth[0][0]*LengthUnits, 3.0) / SolarMass /
+    //	(CurrentGrid->dtFixed) / TimeUnits;
+    //  mdot = min(mdot, mdot_UpperLimit);
 
-      
     /* If requested, just fix mdot (e.g. to 1e-4 SolarMass/yr) */
 
     if (MBHAccretion == 3 || MBHAccretion == 13)
-      mdot = MBHAccretionFixedRate / yr_s; 
+      mdot = MBHAccretionFixedRate / yr_s;
 
     /* If requested, modify (suppress) Bondi-Hoyle formalism 
        by taking vorticity into account using Krumholz et al.(2006); see Eq.(3) */
 
     if (MBHAccretion == 5 || MBHAccretion == 15) {
-
-      if (CurrentGrid->GridRank != 3) 
-	ENZO_FAIL("Devised only for three dimension.");
+      if (CurrentGrid->GridRank != 3)
+        ENZO_FAIL("Devised only for three dimension.");
 
       double vorticity;
       Real curl_x, curl_y, curl_z;
       Eint index_yp1, index_ym1, index_zp1, index_zm1;
-      FLOAT dx = CurrentGrid->CellWidth[0][0], 
-	dy = CurrentGrid->CellWidth[1][0], 
-	dz = CurrentGrid->CellWidth[2][0];
+      FLOAT dx = CurrentGrid->CellWidth[0][0], dy = CurrentGrid->CellWidth[1][0],
+            dz = CurrentGrid->CellWidth[2][0];
 
-      index_yp1 = 
-	((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] + 1 + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + CurrentGrid->GridStartIndex[0];
-      index_ym1 = 
-	((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] - 1 + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + CurrentGrid->GridStartIndex[0];
-      index_zp1 = 
-	((igrid[2] + 1 + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + CurrentGrid->GridStartIndex[0];
-      index_zm1 = 
-	((igrid[2] - 1 + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + CurrentGrid->GridStartIndex[0];      
-      curl_x = 
-	Real((0.5*(CurrentGrid->BaryonField[Vel3Num][index_yp1] - CurrentGrid->BaryonField[Vel3Num][index_ym1])/dy -
-	       0.5*(CurrentGrid->BaryonField[Vel2Num][index_zp1] - CurrentGrid->BaryonField[Vel2Num][index_zm1])/dz));
-      curl_y = 
-	Real((0.5*(CurrentGrid->BaryonField[Vel1Num][index_zp1] - CurrentGrid->BaryonField[Vel1Num][index_zm1])/dz -
-	       0.5*(CurrentGrid->BaryonField[Vel3Num][index+1] - CurrentGrid->BaryonField[Vel3Num][index-1])/dx));
-      curl_z = 
-	Real((0.5*(CurrentGrid->BaryonField[Vel2Num][index+1] - CurrentGrid->BaryonField[Vel2Num][index-1])/dx -
-	       0.5*(CurrentGrid->BaryonField[Vel1Num][index_yp1] - CurrentGrid->BaryonField[Vel1Num][index_ym1])/dy));
+      index_yp1 = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                   igrid[1] + 1 + CurrentGrid->GridStartIndex[1]) *
+                      CurrentGrid->GridDimension[0] +
+                  igrid[0] + CurrentGrid->GridStartIndex[0];
+      index_ym1 = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                   igrid[1] - 1 + CurrentGrid->GridStartIndex[1]) *
+                      CurrentGrid->GridDimension[0] +
+                  igrid[0] + CurrentGrid->GridStartIndex[0];
+      index_zp1 = ((igrid[2] + 1 + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                   igrid[1] + CurrentGrid->GridStartIndex[1]) *
+                      CurrentGrid->GridDimension[0] +
+                  igrid[0] + CurrentGrid->GridStartIndex[0];
+      index_zm1 = ((igrid[2] - 1 + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                   igrid[1] + CurrentGrid->GridStartIndex[1]) *
+                      CurrentGrid->GridDimension[0] +
+                  igrid[0] + CurrentGrid->GridStartIndex[0];
+      curl_x = Real((0.5 *
+                         (CurrentGrid->BaryonField[Vel3Num][index_yp1] -
+                          CurrentGrid->BaryonField[Vel3Num][index_ym1]) /
+                         dy -
+                     0.5 *
+                         (CurrentGrid->BaryonField[Vel2Num][index_zp1] -
+                          CurrentGrid->BaryonField[Vel2Num][index_zm1]) /
+                         dz));
+      curl_y = Real((0.5 *
+                         (CurrentGrid->BaryonField[Vel1Num][index_zp1] -
+                          CurrentGrid->BaryonField[Vel1Num][index_zm1]) /
+                         dz -
+                     0.5 *
+                         (CurrentGrid->BaryonField[Vel3Num][index + 1] -
+                          CurrentGrid->BaryonField[Vel3Num][index - 1]) /
+                         dx));
+      curl_z = Real((0.5 *
+                         (CurrentGrid->BaryonField[Vel2Num][index + 1] -
+                          CurrentGrid->BaryonField[Vel2Num][index - 1]) /
+                         dx -
+                     0.5 *
+                         (CurrentGrid->BaryonField[Vel1Num][index_yp1] -
+                          CurrentGrid->BaryonField[Vel1Num][index_ym1]) /
+                         dy));
 
       // Calculate dimensionless vorticity described in Krumholz et al.
-      vorticity = sqrt(curl_x*curl_x + curl_y*curl_y + curl_z*curl_z) / TimeUnits * 
-	BondiRadius * LengthUnits / c_s;
+      vorticity = sqrt(curl_x * curl_x + curl_y * curl_y + curl_z * curl_z) / TimeUnits *
+                  BondiRadius * LengthUnits / c_s;
 
       mdot *= enzo::pow(1 + enzo::pow(0.34 / (1 + enzo::pow(vorticity, 0.9)), -2.0), -0.5);
 
       if (mdot > 0.0) {
-	enzo::print(stdout, "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = {:g} g/cm3, c_s = {:g} cm/s, vorticity = {:g} /s, suppression factor = {:g}\n", Identifier, time, mdot*yr_s, Mass, density*DensityUnits, c_s, vorticity, enzo::pow(1 + enzo::pow(0.34 / (1 + enzo::pow(vorticity, 0.9)), -2.0), -0.5));
-//	this->PrintInfo();  
+        enzo::print(
+            stdout,
+            "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = "
+            "{:g} g/cm3, c_s = {:g} cm/s, vorticity = {:g} /s, suppression factor = {:g}\n",
+            Identifier, time, mdot * yr_s, Mass, density * DensityUnits, c_s, vorticity,
+            enzo::pow(1 + enzo::pow(0.34 / (1 + enzo::pow(vorticity, 0.9)), -2.0), -0.5));
+        //	this->PrintInfo();
       }
-
     }
 
     /* If requested, adandon Bondi-Hoyle formalism and
        use the alpha disk formalism in DeBuhr et al.(2010); see Eq.(6)  */
 
     if (MBHAccretion == 6 || MBHAccretion == 16) {
-
-      double alpha = 0.1; 
+      double alpha = 0.1;
 
       // Calculate accretion rate in SolarMass/s
       // mdot = 3pi*alpha * c_s^2 * Sigma / Omega
       //      = 3pi*alpha * c_s^2 * rho*R / sqrt(G*M/(R/2)^3)
       //      = 3pi*alpha * c_s^2 * rho*R / sqrt(G*rho*8 + G*M_BH/(R/2)^3)
-      mdot = 3.0 * PI * alpha * (c_s * c_s) / SolarMass * 
-	(density * DensityUnits * CurrentGrid->CellWidth[0][0]*LengthUnits) /
-	sqrt(GravConst * density * DensityUnits * 8.0 + 
-	     GravConst * (old_mass * SolarMass) / enzo::pow(CurrentGrid->CellWidth[0][0]*LengthUnits/2.0, 3.0));
+      mdot = 3.0 * PI * alpha * (c_s * c_s) / SolarMass *
+             (density * DensityUnits * CurrentGrid->CellWidth[0][0] * LengthUnits) /
+             sqrt(GravConst * density * DensityUnits * 8.0 +
+                  GravConst * (old_mass * SolarMass) /
+                      enzo::pow(CurrentGrid->CellWidth[0][0] * LengthUnits / 2.0, 3.0));
 
       if (mdot > 0.0) {
-	enzo::print(stdout, "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = {:g} g/cm3, c_s = {:g} cm/s, T = {:g} K, Omega1 = {:g} /s, Omeag2 = {:g} /s\n", Identifier, time, mdot*yr_s, Mass, density*DensityUnits, c_s, temperature[index], sqrt(GravConst * density * DensityUnits * 8.0), sqrt(GravConst * old_mass * SolarMass / enzo::pow(CurrentGrid->CellWidth[0][0]*LengthUnits/2.0, 3.0)));
-//	this->PrintInfo();  
+        enzo::print(
+            stdout,
+            "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = "
+            "{:g} g/cm3, c_s = {:g} cm/s, T = {:g} K, Omega1 = {:g} /s, Omeag2 = {:g} /s\n",
+            Identifier, time, mdot * yr_s, Mass, density * DensityUnits, c_s, temperature[index],
+            sqrt(GravConst * density * DensityUnits * 8.0),
+            sqrt(GravConst * old_mass * SolarMass /
+                 enzo::pow(CurrentGrid->CellWidth[0][0] * LengthUnits / 2.0, 3.0)));
+        //	this->PrintInfo();
       }
-
-    }		   
+    }
 
     /* If requested, adandon Bondi-Hoyle formalism and
        use modified version of the alpha disk formalism derived with Cen (2011) */
 
     if (MBHAccretion == 7 || MBHAccretion == 17) {
-
       Eint index_L;
-      double alpha  = 0.1, kappa  = 0.4, lambda;
+      double alpha = 0.1, kappa = 0.4, lambda;
       double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
       FLOAT CellVolume = 1, BoxSize = 1, DensityConversion = 1, VelocityConversion = 1;
       FLOAT a = 1, dadt;
@@ -346,70 +353,78 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
       const double sigma_SB = 5.67e-5;
 
       if (ComovingCoordinates) {
-	CosmologyComputeExpansionFactor(time, &a, &dadt);
-	BoxSize = ComovingBoxSize/HubbleConstantNow*a/(1+InitialRedshift);
+        CosmologyComputeExpansionFactor(time, &a, &dadt);
+        BoxSize = ComovingBoxSize / HubbleConstantNow * a / (1 + InitialRedshift);
       } else
-	BoxSize = LengthUnits/Mpc_cm; // to Mpc
+        BoxSize = LengthUnits / Mpc_cm;  // to Mpc
 
-      DensityConversion = FLOAT(double(DensityUnits) / SolarMass * enzo::pow(Mpc_cm, 3)); // to SolarMass/Mpc^3
-      VelocityConversion = FLOAT(double(VelocityUnits) / km_cm); // to km/s
+      DensityConversion =
+          FLOAT(double(DensityUnits) / SolarMass * enzo::pow(Mpc_cm, 3));  // to SolarMass/Mpc^3
+      VelocityConversion = FLOAT(double(VelocityUnits) / km_cm);           // to km/s
 
-      for (dim = 0; dim < MAX_DIMENSION; dim++) 
-	CellVolume *= CurrentGrid->CellWidth[0][0]*BoxSize; // in Mpc^3
+      for (dim = 0; dim < MAX_DIMENSION; dim++)
+        CellVolume *= CurrentGrid->CellWidth[0][0] * BoxSize;  // in Mpc^3
 
       /* Find angular momentum in 27 cells */
-	
+
       for (Eint kk = -1; kk <= 1; kk++) {
-	// relative position
-	delz = (CurrentGrid->CellLeftEdge[2][igrid[2] + kk + CurrentGrid->GridStartIndex[2]] + 
-		0.5*CurrentGrid->CellWidth[2][0] - pos[2]) * BoxSize; // in Mpc
-	
-	for (Eint jj = -1; jj <= 1; jj++) {
-	  dely = (CurrentGrid->CellLeftEdge[1][igrid[1] + jj + CurrentGrid->GridStartIndex[1]] + 
-		  0.5*CurrentGrid->CellWidth[1][0] - pos[1]) * BoxSize;
-	  
-	  for (Eint ii = -1; ii <= 1; ii++) {
-	    delx = (CurrentGrid->CellLeftEdge[0][igrid[0] + ii + CurrentGrid->GridStartIndex[0]] + 
-		    0.5*CurrentGrid->CellWidth[0][0] - pos[0]) * BoxSize;
+        // relative position
+        delz = (CurrentGrid->CellLeftEdge[2][igrid[2] + kk + CurrentGrid->GridStartIndex[2]] +
+                0.5 * CurrentGrid->CellWidth[2][0] - pos[2]) *
+               BoxSize;  // in Mpc
 
-	    index_L = 
-	      ((igrid[2] + kk + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	       igrid[1] + jj + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	      igrid[0] + ii + CurrentGrid->GridStartIndex[0];
+        for (Eint jj = -1; jj <= 1; jj++) {
+          dely = (CurrentGrid->CellLeftEdge[1][igrid[1] + jj + CurrentGrid->GridStartIndex[1]] +
+                  0.5 * CurrentGrid->CellWidth[1][0] - pos[1]) *
+                 BoxSize;
 
-	    gas_mass = CurrentGrid->BaryonField[DensNum][index_L] * 
-	      DensityConversion * CellVolume; // in SolarMass
-	    
-	    // relative velocity
-	    velx = (CurrentGrid->BaryonField[Vel1Num][index_L] - vel[0]) * VelocityConversion; // in km/s
-	    vely = (CurrentGrid->BaryonField[Vel2Num][index_L] - vel[1]) * VelocityConversion;
-	    velz = (CurrentGrid->BaryonField[Vel3Num][index_L] - vel[2]) * VelocityConversion;
-	    
-	    // store gas angular momentum in: SolarMass * Mpc * km/s
-	    gas_angmom[0] += gas_mass * ( vely*delz - velz*dely); 
-	    gas_angmom[1] += gas_mass * (-velx*delz + velz*delx);
-	    gas_angmom[2] += gas_mass * ( velx*dely - vely*delx);
-	    total_gas_mass += gas_mass;
-	  }
-	}
+          for (Eint ii = -1; ii <= 1; ii++) {
+            delx = (CurrentGrid->CellLeftEdge[0][igrid[0] + ii + CurrentGrid->GridStartIndex[0]] +
+                    0.5 * CurrentGrid->CellWidth[0][0] - pos[0]) *
+                   BoxSize;
+
+            index_L =
+                ((igrid[2] + kk + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                 igrid[1] + jj + CurrentGrid->GridStartIndex[1]) *
+                    CurrentGrid->GridDimension[0] +
+                igrid[0] + ii + CurrentGrid->GridStartIndex[0];
+
+            gas_mass = CurrentGrid->BaryonField[DensNum][index_L] * DensityConversion *
+                       CellVolume;  // in SolarMass
+
+            // relative velocity
+            velx = (CurrentGrid->BaryonField[Vel1Num][index_L] - vel[0]) *
+                   VelocityConversion;  // in km/s
+            vely = (CurrentGrid->BaryonField[Vel2Num][index_L] - vel[1]) * VelocityConversion;
+            velz = (CurrentGrid->BaryonField[Vel3Num][index_L] - vel[2]) * VelocityConversion;
+
+            // store gas angular momentum in: SolarMass * Mpc * km/s
+            gas_angmom[0] += gas_mass * (vely * delz - velz * dely);
+            gas_angmom[1] += gas_mass * (-velx * delz + velz * delx);
+            gas_angmom[2] += gas_mass * (velx * dely - vely * delx);
+            total_gas_mass += gas_mass;
+          }
+        }
       }
 
       // specific gas angular momentum in: Mpc * km/s
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	gas_angmom[dim] /= total_gas_mass;
+        gas_angmom[dim] /= total_gas_mass;
 
       // the specific angular momentum in Keplerian orbit in: Mpc * km/s
-      double Keplerian_angmom = sqrt(GravConst * old_mass * SolarMass / (CurrentGrid->CellWidth[0][0]*LengthUnits)) / km_cm *
-	CurrentGrid->CellWidth[0][0] * BoxSize;
+      double Keplerian_angmom =
+          sqrt(GravConst * old_mass * SolarMass / (CurrentGrid->CellWidth[0][0] * LengthUnits)) /
+          km_cm * CurrentGrid->CellWidth[0][0] * BoxSize;
 
       // now lambda = the ratio of specific angular momentum (the real vs. the Keplerian orbit)
       lambda = fabs(gas_angmom[2]) / Keplerian_angmom;
 
       if (mdot > 0.0) {
- 	enzo::print(stdout, "Star::CalculateMassAccretion: method=7: lambda = {:g}, gas_angmom[2] = {:g}, Keplerian_angmom = {:g}\n", lambda, gas_angmom[2], Keplerian_angmom);
+        enzo::print(stdout,
+                    "Star::CalculateMassAccretion: method=7: lambda = {:g}, gas_angmom[2] = {:g}, "
+                    "Keplerian_angmom = {:g}\n",
+                    lambda, gas_angmom[2], Keplerian_angmom);
       }
-
-
 
 #ifdef DONT_BOTHER_AND_JUST_FIX_LAMBDA
       lambda = 0.1;
@@ -419,72 +434,74 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
       // mdot = 3pi*alpha * c_s^2 * Sigma / Omega
       //      = 3^(4/3)/4^(1/3) * pi * (3*kboltz/mh)^(4/3) * (3*kappa/(16*sigma_SB*G))^(1/3) * alpha^(4/3) *
       //        M^(-1/3) * Sigma^(5/3) * R * lambda^(-4/3)
-      mdot = enzo::pow(3.0, 4.0/3.0)/enzo::pow(4.0, 1.0/3.0) * PI / SolarMass * enzo::pow(3.0*kboltz/mh, 4.0/3.0) *
-	enzo::pow(3.0*kappa/16.0/sigma_SB/GravConst, 1.0/3.0) * enzo::pow(alpha, 4.0/3.0) * enzo::pow(old_mass * SolarMass, -1.0/3.0) *
-	enzo::pow(density * DensityUnits * CurrentGrid->CellWidth[0][0]*LengthUnits, 5.0/3.0) *
-	CurrentGrid->CellWidth[0][0]*LengthUnits * enzo::pow(lambda, -7.0/3.0);
+      mdot = enzo::pow(3.0, 4.0 / 3.0) / enzo::pow(4.0, 1.0 / 3.0) * PI / SolarMass *
+             enzo::pow(3.0 * kboltz / mh, 4.0 / 3.0) *
+             enzo::pow(3.0 * kappa / 16.0 / sigma_SB / GravConst, 1.0 / 3.0) *
+             enzo::pow(alpha, 4.0 / 3.0) * enzo::pow(old_mass * SolarMass, -1.0 / 3.0) *
+             enzo::pow(density * DensityUnits * CurrentGrid->CellWidth[0][0] * LengthUnits,
+                       5.0 / 3.0) *
+             CurrentGrid->CellWidth[0][0] * LengthUnits * enzo::pow(lambda, -7.0 / 3.0);
 
-//    if (mdot > 0.0) {
-// 	fprintf(stdout, "BH Accretion[%" ISYM"]: time = %" FSYM", mdot = %" GSYM" SolarMass/yr, "
-// 		"M_BH = %lf SolarMass, rho = %" GSYM" g/cm3, c_s = %" GSYM" cm/s, T = %" GSYM" K\n",
-// 		Identifier, time, mdot*yr, Mass, density*DensityUnits, c_s, temperature[index]);
-//	this->PrintInfo();  
-//    }
-
-    }		   
+      //    if (mdot > 0.0) {
+      // 	fprintf(stdout, "BH Accretion[%" ISYM"]: time = %" FSYM", mdot = %" GSYM" SolarMass/yr, "
+      // 		"M_BH = %lf SolarMass, rho = %" GSYM" g/cm3, c_s = %" GSYM" cm/s, T = %" GSYM" K\n",
+      // 		Identifier, time, mdot*yr, Mass, density*DensityUnits, c_s, temperature[index]);
+      //	this->PrintInfo();
+      //    }
+    }
 
     /* If requested, adandon Bondi-Hoyle formalism and
        just use the actual converging mass into the cell to calculate mdot */
 
     if (MBHAccretion == 8 || MBHAccretion == 18) {
-
       Eint index_i1, index_j1, index_k1, index_i2, index_j2, index_k2, divergence;
-      index_i1 = 
-	((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + 1 + CurrentGrid->GridStartIndex[0];
-      index_j1 = 
-	((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] + 1 + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + CurrentGrid->GridStartIndex[0];
-      index_k1 = 
-	((igrid[2] + 1 + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + CurrentGrid->GridStartIndex[0];
-      index_i2 = 
-	((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] - 1 + CurrentGrid->GridStartIndex[0];
-      index_j2 = 
-	((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] - 1 + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + CurrentGrid->GridStartIndex[0];
-      index_k2 = 
-	((igrid[2] - 1 + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-	 igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-	igrid[0] + CurrentGrid->GridStartIndex[0];
+      index_i1 = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                  igrid[1] + CurrentGrid->GridStartIndex[1]) *
+                     CurrentGrid->GridDimension[0] +
+                 igrid[0] + 1 + CurrentGrid->GridStartIndex[0];
+      index_j1 = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                  igrid[1] + 1 + CurrentGrid->GridStartIndex[1]) *
+                     CurrentGrid->GridDimension[0] +
+                 igrid[0] + CurrentGrid->GridStartIndex[0];
+      index_k1 = ((igrid[2] + 1 + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                  igrid[1] + CurrentGrid->GridStartIndex[1]) *
+                     CurrentGrid->GridDimension[0] +
+                 igrid[0] + CurrentGrid->GridStartIndex[0];
+      index_i2 = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                  igrid[1] + CurrentGrid->GridStartIndex[1]) *
+                     CurrentGrid->GridDimension[0] +
+                 igrid[0] - 1 + CurrentGrid->GridStartIndex[0];
+      index_j2 = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                  igrid[1] - 1 + CurrentGrid->GridStartIndex[1]) *
+                     CurrentGrid->GridDimension[0] +
+                 igrid[0] + CurrentGrid->GridStartIndex[0];
+      index_k2 = ((igrid[2] - 1 + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
+                  igrid[1] + CurrentGrid->GridStartIndex[1]) *
+                     CurrentGrid->GridDimension[0] +
+                 igrid[0] + CurrentGrid->GridStartIndex[0];
 
       if (HydroMethod == 2) {
-	divergence = CurrentGrid->BaryonField[Vel1Num+dim][index_i1]
-	  - CurrentGrid->BaryonField[Vel1Num+dim][index]
-	  + CurrentGrid->BaryonField[Vel1Num+dim][index_j1]
-	  - CurrentGrid->BaryonField[Vel1Num+dim][index]
-	  + CurrentGrid->BaryonField[Vel1Num+dim][index_k1]
-	  - CurrentGrid->BaryonField[Vel1Num+dim][index];
+        divergence = CurrentGrid->BaryonField[Vel1Num + dim][index_i1] -
+                     CurrentGrid->BaryonField[Vel1Num + dim][index] +
+                     CurrentGrid->BaryonField[Vel1Num + dim][index_j1] -
+                     CurrentGrid->BaryonField[Vel1Num + dim][index] +
+                     CurrentGrid->BaryonField[Vel1Num + dim][index_k1] -
+                     CurrentGrid->BaryonField[Vel1Num + dim][index];
       } else {
-	divergence = CurrentGrid->BaryonField[Vel1Num+dim][index_i1]
-	  - CurrentGrid->BaryonField[Vel1Num+dim][index_i2]
-	  + CurrentGrid->BaryonField[Vel1Num+dim][index_j1]
-	  - CurrentGrid->BaryonField[Vel1Num+dim][index_j2]
-	  + CurrentGrid->BaryonField[Vel1Num+dim][index_k1]
-	  - CurrentGrid->BaryonField[Vel1Num+dim][index_k2];
+        divergence = CurrentGrid->BaryonField[Vel1Num + dim][index_i1] -
+                     CurrentGrid->BaryonField[Vel1Num + dim][index_i2] +
+                     CurrentGrid->BaryonField[Vel1Num + dim][index_j1] -
+                     CurrentGrid->BaryonField[Vel1Num + dim][index_j2] +
+                     CurrentGrid->BaryonField[Vel1Num + dim][index_k1] -
+                     CurrentGrid->BaryonField[Vel1Num + dim][index_k2];
       }
 
       // Calculate accretion rate in SolarMass/s
       // mdot = -rho * A * div(v) in SolarMass/sec (if no converging flow, no accretion)
-      mdot = enzo::max(0.0, -density * DensityUnits * enzo::pow(CurrentGrid->CellWidth[0][0]*LengthUnits, 2.0) *
-		 divergence * VelocityUnits / SolarMass);	
-    }		   
+      mdot = enzo::max(0.0, -density * DensityUnits *
+                                enzo::pow(CurrentGrid->CellWidth[0][0] * LengthUnits, 2.0) *
+                                divergence * VelocityUnits / SolarMass);
+    }
 
     /* Calculate Eddington accretion rate in SolarMass/s; In general, when calculating 
        the Eddington limit the radiative efficiency shouldn't be smaller than 
@@ -492,17 +509,17 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
        a logistical purpose (to combine radiative+mechanical feedbacks for example) */
 
     mdot_Edd = 4.0 * PI * GravConst * old_mass * mh /
-      enzo::max(MBHFeedbackRadiativeEfficiency, 0.1) / sigma_thompson / clight;     
+               enzo::max(MBHFeedbackRadiativeEfficiency, 0.1) / sigma_thompson / clight;
     if (MBHAccretion < 10 && MBHAccretingMassRatio != BONDI_ACCRETION_CORRECT_NUMERICAL) {
-      mdot = enzo::min(mdot, mdot_Edd); 
+      mdot = enzo::min(mdot, mdot_Edd);
     }
 
     /* No accretion if the BH is in some low-density and cold cell. */
-    if (density < tiny_number || temperature[index] < 10 || isnan(mdot)) 
+    if (density < tiny_number || temperature[index] < 10 || isnan(mdot))
       mdot = 0.0;
 
     //this->DeltaMass += mdot * (CurrentGrid->dtFixed * TimeUnits);
-    
+
     this->naccretions = 1;
     if (this->accretion_rate == NULL) {
       this->accretion_rate = new Real[naccretions];
@@ -510,26 +527,23 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
     }
     this->accretion_rate[0] = mdot;
     this->accretion_time[0] = time;
-    
+
     if (mdot > 0.0) {
-      enzo::print(stdout, "BH Accretion[{}]: time = {:f}, mdot = {:g} ({:g}/{:g}) SolarMass/yr, M_BH = {:f} SolarMass, rho = {:g} g/cm3, T = {:g} K, v_rel = {:g} cm/s\n", Identifier, time, mdot*yr_s, mdot_original*yr_s, mdot_Edd*yr_s, Mass, density*DensityUnits, temperature[index], v_rel);
-      //    this->PrintInfo();  
+      enzo::print(stdout,
+                  "BH Accretion[{}]: time = {:f}, mdot = {:g} ({:g}/{:g}) SolarMass/yr, M_BH = "
+                  "{:f} SolarMass, rho = {:g} g/cm3, T = {:g} K, v_rel = {:g} cm/s\n",
+                  Identifier, time, mdot * yr_s, mdot_original * yr_s, mdot_Edd * yr_s, Mass,
+                  density * DensityUnits, temperature[index], v_rel);
+      //    this->PrintInfo();
     }
-    
-  } // ENDIF LOCAL_ACCRETION with type == MBH
 
+  }  // ENDIF LOCAL_ACCRETION with type == MBH
 
-
-
-
-
-
-  if (AccretionType == BONDI_ACCRETION ||
-      AccretionType == RADIAL_ACCRETION) {
+  if (AccretionType == BONDI_ACCRETION || AccretionType == RADIAL_ACCRETION) {
     ENZO_VFAIL("AccretionType = {} not implemented yet.\n", AccretionType);
   }
 
-  delete [] temperature;
+  delete[] temperature;
 
   return SUCCESS;
 }

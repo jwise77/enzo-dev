@@ -22,8 +22,7 @@
 #include "phys_constants.h"
 
 #define TAKEAVERAGE 1
-Real grid::CalculateJeansMass(Eint DensNum, Real *T, Real DensityUnits)
-{
+Real grid::CalculateJeansMass(Eint DensNum, Real *T, Real DensityUnits) {
   Eint i = 0, j = 0, k = 0;
   Eint index = 0, count = 0;
   Real avgdensity = -1, JeansMass = 0.0;
@@ -31,26 +30,26 @@ Real grid::CalculateJeansMass(Eint DensNum, Real *T, Real DensityUnits)
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-	index = GRIDINDEX_NOGHOST(i, j, k);
-	avgdensity += density[index];
-	count++;
-	avgtemp += T[index];
-	if(density[index] > maxdensity) {
-	  maxdensity = density[index];
-	}
+        index = GRIDINDEX_NOGHOST(i, j, k);
+        avgdensity += density[index];
+        count++;
+        avgtemp += T[index];
+        if (density[index] > maxdensity) {
+          maxdensity = density[index];
+        }
       }
     }
   }
 #if TAKEAVERAGE
-  avgdensity = avgdensity/(Real)count;
-  avgtemp = avgtemp/(Real)count;
-  avgdensity *= DensityUnits/mh;   //in cm^-3
+  avgdensity = avgdensity / (Real)count;
+  avgtemp = avgtemp / (Real)count;
+  avgdensity *= DensityUnits / mh;  //in cm^-3
   //printf("%s: avgdensity = %g\t avgtemp = %g\n", __FUNCTION__,
   //	avgdensity, avgtemp);
-  JeansMass = 3e4*sqrt(enzo::pow(avgtemp, 3.0)/(avgdensity*1e6)); //In Msolar
+  JeansMass = 3e4 * sqrt(enzo::pow(avgtemp, 3.0) / (avgdensity * 1e6));  //In Msolar
 #else
-  JeansMass = 3e4*sqrt(enzo::pow(T[maxindex], 3.0)/(maxdensity*1e6)); //In Msolar  
+  JeansMass = 3e4 * sqrt(enzo::pow(T[maxindex], 3.0) / (maxdensity * 1e6));  //In Msolar
 #endif
   //printf("%s: JeansMass = %g\n", __FUNCTION__, JeansMass);
-  return JeansMass; 
+  return JeansMass;
 }

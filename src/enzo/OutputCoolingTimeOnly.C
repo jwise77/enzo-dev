@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -30,38 +30,33 @@
 #endif
 #include "CosmologyParameters.h"
 
-Eint Group_WriteAllData(char *basename, Eint filenumber,
-		       HierarchyEntry *TopGrid, TopGridData &MetaData,
-		       ExternalBoundary *Exterior, 
+Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
+                        TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		       ImplicitProblemABC *ImplicitSolver,
+                        ImplicitProblemABC *ImplicitSolver,
 #endif
-		       FLOAT WriteTime = -1, 
-		       Eint CheckpointDump = FALSE);
+                        FLOAT WriteTime = -1, Eint CheckpointDump = FALSE);
 
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 #ifdef TRANSFER
 Eint RadiativeTransferReadParameters(FILE *fptr);
 #endif
 
-Eint OutputCoolingTimeOnly(char *ParameterFile,
-			  LevelHierarchyEntry *LevelArray[], 
-			  HierarchyEntry *TopGrid,
-			  TopGridData &MetaData,
-			  ExternalBoundary &Exterior
+Eint OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                           HierarchyEntry *TopGrid, TopGridData &MetaData,
+                           ExternalBoundary &Exterior
 #ifdef TRANSFER
-			  , ImplicitProblemABC *ImplicitSolver
+                           ,
+                           ImplicitProblemABC *ImplicitSolver
 #endif
-			  )
-{
-
+) {
 
   /* Exit if OutputCoolingTime is already on. */
 
   if (OutputCoolingTime == TRUE) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print("OutputCoolingTime is already on.  Change to 0 in {} to recompute.\n", ParameterFile);
+      enzo::print("OutputCoolingTime is already on.  Change to 0 in {} to recompute.\n",
+                  ParameterFile);
     return SUCCESS;
   }
 
@@ -71,21 +66,18 @@ Eint OutputCoolingTimeOnly(char *ParameterFile,
   Eint DumpNumber;
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
-  if ( (cptr = strstr(ParameterFile, MetaData.DataDumpName)) ) {
+  if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
     strcpy(DumpName, MetaData.DataDumpName);
-  }
-  else if ( (cptr = strstr(ParameterFile, MetaData.RestartDumpName)) ) {
+  } else if ((cptr = strstr(ParameterFile, MetaData.RestartDumpName))) {
     strcpy(DumpName, MetaData.RestartDumpName);
-  }
-  else if ( (cptr = strstr(ParameterFile, MetaData.RedshiftDumpName)) ) {
+  } else if ((cptr = strstr(ParameterFile, MetaData.RedshiftDumpName))) {
     strcpy(DumpName, MetaData.RedshiftDumpName);
-  }
-  else
+  } else
     ENZO_FAIL("Cannot determine output type.");
 
   /* Extract output number */
-  
-  strncpy(NumberString, ParameterFile+2, 4);
+
+  strncpy(NumberString, ParameterFile + 2, 4);
   NumberString[4] = '\0';
   DumpNumber = atoi(NumberString);
 
@@ -115,11 +107,10 @@ Eint OutputCoolingTimeOnly(char *ParameterFile,
 
   Group_WriteAllData(DumpName, DumpNumber, TopGrid, MetaData, &Exterior
 #ifdef TRANSFER
-		       , ImplicitSolver
+                     ,
+                     ImplicitSolver
 #endif
-               );
-  
+  );
 
   return SUCCESS;
-
 }

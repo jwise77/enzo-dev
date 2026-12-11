@@ -17,9 +17,7 @@
 Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, Eint SearchNewTree);
 Eint FindSuperSourceByPosition(PhotonPackageEntry **PP);
 
-Eint grid::ReassignSuperSources(void)
-{
-
+Eint grid::ReassignSuperSources(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -33,7 +31,6 @@ Eint grid::ReassignSuperSources(void)
   FLOAT OldPosition[MAX_DIMENSION];
 
   for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
-
     if (PP->CurrentSource == NULL)
       continue;
 
@@ -47,11 +44,11 @@ Eint grid::ReassignSuperSources(void)
     radius2 = 0;
     if (PP->CurrentSource != NULL) {
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	dx = PP->CurrentSource->Position[dim] - OldPosition[dim];
-	radius2 += dx*dx;
+        dx = PP->CurrentSource->Position[dim] - OldPosition[dim];
+        radius2 += dx * dx;
       }
-      outside = (radius2 > PP->CurrentSource->ClusteringRadius *
-		PP->CurrentSource->ClusteringRadius);
+      outside =
+          (radius2 > PP->CurrentSource->ClusteringRadius * PP->CurrentSource->ClusteringRadius);
     }
 
     /* In the case where the leaf ID has changed (check by change in
@@ -61,11 +58,10 @@ Eint grid::ReassignSuperSources(void)
 
     if (outside || LeafID == INT_UNDEFINED || PP->CurrentSource == NULL)
       if (FindSuperSourceByPosition(&PP) == FAIL) {
-	ENZO_FAIL("Error in FindSuperSourceByPosition.\n");
+        ENZO_FAIL("Error in FindSuperSourceByPosition.\n");
       }
 
-  } // ENDFOR photons
+  }  // ENDFOR photons
 
   return SUCCESS;
-
 }

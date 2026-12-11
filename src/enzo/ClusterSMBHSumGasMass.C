@@ -13,7 +13,7 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -35,15 +35,12 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-             Real *TemperatureUnits, Real *TimeUnits,
-             Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
 Real ClusterSMBHColdGasMass;
 
-Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level)
-{
-
+Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level) {
   /* Return if not running Cluster SMBH feedback */
   if (ProblemType != 108)
     return SUCCESS;
@@ -62,64 +59,82 @@ Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
 
   ClusterSMBHColdGasMass = 0;
   for (grid = 0; grid < NumberOfGrids; grid++) {
-//    if (level == MaximumRefinementLevel)
-      Grids[grid]->GridData->ClusterSMBHEachGridGasMass(level);
+    //    if (level == MaximumRefinementLevel)
+    Grids[grid]->GridData->ClusterSMBHEachGridGasMass(level);
   }
 
   /* Sum over all processors. */
 
   CommunicationAllSumValues(&ClusterSMBHColdGasMass, 1);
   FLOAT Time = Grids[0]->GridData->ReturnTime();
-  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1,
-    TimeUnits = 1.0, VelocityUnits = 1.0;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
+       VelocityUnits = 1.0;
   double MassUnits = 1.0;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-               &TimeUnits, &VelocityUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
-  MassUnits = DensityUnits*enzo::pow(LengthUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
 
-  Real ColdGasMassMsun=ClusterSMBHColdGasMass*MassUnits/SolarMass;
-  if (ClusterSMBHCalculateGasMass >1 ){   //2-calculate&remove,3-calculate&remove&re-orient,4-Bondi
-    if (ClusterSMBHCalculateGasMass == 3){
-       ClusterSMBHJetDim = floor(Time*TimeUnits/(1.0e6*yr_s*ClusterSMBHJetPrecessionPeriod));   //ClusterSMBHJetPrecessionPeriod is now the Dim changing period.
+  Real ColdGasMassMsun = ClusterSMBHColdGasMass * MassUnits / SolarMass;
+  if (ClusterSMBHCalculateGasMass > 1) {  //2-calculate&remove,3-calculate&remove&re-orient,4-Bondi
+    if (ClusterSMBHCalculateGasMass == 3) {
+      ClusterSMBHJetDim = floor(
+          Time * TimeUnits /
+          (1.0e6 * yr_s *
+           ClusterSMBHJetPrecessionPeriod));  //ClusterSMBHJetPrecessionPeriod is now the Dim changing period.
     }
-    if (ColdGasMassMsun  > 0.000001) {
-       ClusterSMBHFeedbackSwitch = TRUE;
-      if (ClusterSMBHCalculateGasMass == 4){  // no matter how much cold gas there is; accretiontime is now =dtFixed
-         ClusterSMBHJetMdot = (ColdGasMassMsun/(ClusterSMBHAccretionTime))/2.0;  // AccretionTime already in s; Mdot in Msun/s. Devide it by 2 because Mdot is for only one jet.
-         ClusterSMBHJetEdot = (ClusterSMBHAccretionEpsilon*ClusterSMBHJetMdot * SolarMass) * enzo::pow(clight,2)/1.0e44;   //for one jet
-         } 
-         else {
-       ClusterSMBHJetMdot = (ColdGasMassMsun/(ClusterSMBHAccretionTime*1e6))/2.0;  // AccretionTime from Myr to yr; reset Mdot, still in Msun/yr. Devide it by 2 because Mdot is for only one jet.
-       ClusterSMBHJetEdot = (ClusterSMBHAccretionEpsilon*ClusterSMBHJetMdot * SolarMass/yr_s) * enzo::pow(clight,2)/1.0e44;   //for one jet
-       }
+    if (ColdGasMassMsun > 0.000001) {
+      ClusterSMBHFeedbackSwitch = TRUE;
+      if (ClusterSMBHCalculateGasMass ==
+          4) {  // no matter how much cold gas there is; accretiontime is now =dtFixed
+        ClusterSMBHJetMdot =
+            (ColdGasMassMsun / (ClusterSMBHAccretionTime)) /
+            2.0;  // AccretionTime already in s; Mdot in Msun/s. Devide it by 2 because Mdot is for only one jet.
+        ClusterSMBHJetEdot = (ClusterSMBHAccretionEpsilon * ClusterSMBHJetMdot * SolarMass) *
+                             enzo::pow(clight, 2) / 1.0e44;  //for one jet
+      } else {
+        ClusterSMBHJetMdot =
+            (ColdGasMassMsun / (ClusterSMBHAccretionTime * 1e6)) /
+            2.0;  // AccretionTime from Myr to yr; reset Mdot, still in Msun/yr. Devide it by 2 because Mdot is for only one jet.
+        ClusterSMBHJetEdot = (ClusterSMBHAccretionEpsilon * ClusterSMBHJetMdot * SolarMass / yr_s) *
+                             enzo::pow(clight, 2) / 1.0e44;  //for one jet
       }
-    else
-       ClusterSMBHFeedbackSwitch = FALSE;    // if there is not enough ColdGas, then do not turn jet on.
-  } // end if ClusterSMBHCalculateGasMass > 1
+    } else
+      ClusterSMBHFeedbackSwitch =
+          FALSE;  // if there is not enough ColdGas, then do not turn jet on.
+  }  // end if ClusterSMBHCalculateGasMass > 1
   if (ClusterSMBHCalculateGasMass == 1) {
     Eint LastClusterSMBHFeedbackSwitch = ClusterSMBHFeedbackSwitch;
     if (ColdGasMassMsun < 1.0e5)
-       ClusterSMBHFeedbackSwitch = FALSE;
+      ClusterSMBHFeedbackSwitch = FALSE;
     else
-       ClusterSMBHFeedbackSwitch = (ColdGasMassMsun <= ClusterSMBHEnoughColdGas && LastClusterSMBHFeedbackSwitch == FALSE) ? FALSE : TRUE;
+      ClusterSMBHFeedbackSwitch =
+          (ColdGasMassMsun <= ClusterSMBHEnoughColdGas && LastClusterSMBHFeedbackSwitch == FALSE)
+              ? FALSE
+              : TRUE;
 
     if (LastClusterSMBHFeedbackSwitch == FALSE && ClusterSMBHFeedbackSwitch == TRUE) {
-       ClusterSMBHStartTime = Time + ClusterSMBHTramp*1.0e6*yr_s/TimeUnits;
-       if (ClusterSMBHJetPrecessionPeriod < 0.00001 && ClusterSMBHJetPrecessionPeriod > -0.00001)  //if precession off (set to 0), change the angle of the jets
-       ClusterSMBHJetAnglePhi += 0.5;
-    if (ClusterSMBHJetPrecessionPeriod < -0.00001)  //if precession negative, change the jet dimension
-       ClusterSMBHJetDim += 1;
+      ClusterSMBHStartTime = Time + ClusterSMBHTramp * 1.0e6 * yr_s / TimeUnits;
+      if (ClusterSMBHJetPrecessionPeriod < 0.00001 &&
+          ClusterSMBHJetPrecessionPeriod >
+              -0.00001)  //if precession off (set to 0), change the angle of the jets
+        ClusterSMBHJetAnglePhi += 0.5;
+      if (ClusterSMBHJetPrecessionPeriod <
+          -0.00001)  //if precession negative, change the jet dimension
+        ClusterSMBHJetDim += 1;
     }
-  } // end if ClusterSMBHCalculateGasMass == 1
-    
+  }  // end if ClusterSMBHCalculateGasMass == 1
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    FILE *fptr=fopen("MT.out","a");
-    enzo::print(fptr, "Time, ClusterSMBHJetMdot, ClusterSMBHAccretionTime, and Total ClusterSMBHColdGasMass in Msun = {} {:e} {:e} {:e}\n", enzo::full_prec(Time), ClusterSMBHJetMdot, ClusterSMBHAccretionTime, ColdGasMassMsun);
+    FILE *fptr = fopen("MT.out", "a");
+    enzo::print(fptr,
+                "Time, ClusterSMBHJetMdot, ClusterSMBHAccretionTime, and Total "
+                "ClusterSMBHColdGasMass in Msun = {} {:e} {:e} {:e}\n",
+                enzo::full_prec(Time), ClusterSMBHJetMdot, ClusterSMBHAccretionTime,
+                ColdGasMassMsun);
     fclose(fptr);
   }
   return SUCCESS;

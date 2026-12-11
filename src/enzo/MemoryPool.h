@@ -15,97 +15,89 @@
 #include "MemoryBlock.h"
 #include "MemoryChunk.h"
 
-namespace MPool
-{
+namespace MPool {
 
-  static const size_t DEFAULT_MEMORY_POOL_SIZE = 1024;  // Bytes
-  static const size_t DEFAULT_MEMORY_CHUNK_SIZE = 16;   // Bytes
-  static const size_t DEFAULT_MEMORY_ALLOCATION = 16*DEFAULT_MEMORY_CHUNK_SIZE;
+static const size_t DEFAULT_MEMORY_POOL_SIZE = 1024;  // Bytes
+static const size_t DEFAULT_MEMORY_CHUNK_SIZE = 16;   // Bytes
+static const size_t DEFAULT_MEMORY_ALLOCATION = 16 * DEFAULT_MEMORY_CHUNK_SIZE;
 
-  class MemoryPool : public virtual MemoryBlock
-  {
+class MemoryPool : public virtual MemoryBlock {
+ private:
+  // Allocates MemorySize bytes from the OS
+  bool AllocateMemory(const size_t &MemorySize);
 
-  private:
-    
-    // Allocates MemorySize bytes from the OS
-    bool AllocateMemory(const size_t &MemorySize);
+  // Frees all allocated memory back to the OS
+  void FreeAllAllocatedMemory(void);
 
-    // Frees all allocated memory back to the OS
-    void FreeAllAllocatedMemory(void);
+  // Returns number of memory chunks to hold MemorySize bytes
+  size_t CalculateNeededChunks(const size_t &MemorySize);
 
-    // Returns number of memory chunks to hold MemorySize bytes
-    size_t CalculateNeededChunks(const size_t &MemorySize);
+  // Returns the amount of memory that's best managed by the memory chunks
+  size_t CalculateBestMemoryBlockSize(const size_t &RequestedMemoryBlockSize);
 
-    // Returns the amount of memory that's best managed by the memory chunks
-    size_t CalculateBestMemoryBlockSize
-    (const size_t &RequestedMemoryBlockSize);
-    
-    // Returns a chunk that can hold MemorySize bytes
-    MemoryChunk* FindChunkSuitableToHoldMemory(const size_t &MemorySize);
-    
-    // Finds a chunk whose data points to this pointer.  If not found,
-    // return NULL.
-    MemoryChunk* FindChunkHoldingPointer(void *sMemoryBlock);
+  // Returns a chunk that can hold MemorySize bytes
+  MemoryChunk *FindChunkSuitableToHoldMemory(const size_t &MemorySize);
 
-    // Skip the given amount of chunks, starting at the given starting
-    // pointer
-    MemoryChunk* SkipChunks(MemoryChunk* StartChunk, size_t ChunksToSkip);
-    
-    // Set default values to the Chunk
-    MemoryChunk* SetChunkDefaults(MemoryChunk* Chunk);
+  // Finds a chunk whose data points to this pointer.  If not found,
+  // return NULL.
+  MemoryChunk *FindChunkHoldingPointer(void *sMemoryBlock);
 
-    // Frees memory linked to the given chunk back to the MemoryPool again.
-    void FreeChunks(MemoryChunk* Chunk);
+  // Skip the given amount of chunks, starting at the given starting
+  // pointer
+  MemoryChunk *SkipChunks(MemoryChunk *StartChunk, size_t ChunksToSkip);
 
-    // Deallocates all memory chunks back to the OS
-    void DeallocateAllChunks(void);
+  // Set default values to the Chunk
+  MemoryChunk *SetChunkDefaults(MemoryChunk *Chunk);
 
-    // Link the given block to the linked list of memory chunks
-    bool LinkChunksToData(MemoryChunk* NewChunk, size_t ChunkCount,
-			  TByte* NewMemBlock);
+  // Frees memory linked to the given chunk back to the MemoryPool again.
+  void FreeChunks(MemoryChunk *Chunk);
 
-    // Sets the UsedSize of this chunk pointer to MemBlockSize
-    void SetMemoryChunkValues(MemoryChunk* Chunk,
-			      const size_t &MemBlockSize);
+  // Deallocates all memory chunks back to the OS
+  void DeallocateAllChunks(void);
 
-    // Recalculates the DataSize of all chunks when the memory pool
-    // grows by AllocateMemory()
-    bool RecalcChunkMemorySize(MemoryChunk* Chunks, size_t ChunkCount);
+  // Link the given block to the linked list of memory chunks
+  bool LinkChunksToData(MemoryChunk *NewChunk, size_t ChunkCount, TByte *NewMemBlock);
 
-    // Pointer to the first and last chunk
-    MemoryChunk* FirstChunk;
-    MemoryChunk* LastChunk;
+  // Sets the UsedSize of this chunk pointer to MemBlockSize
+  void SetMemoryChunkValues(MemoryChunk *Chunk, const size_t &MemBlockSize);
 
-    // Cursor chunk that speeds up navigation in the linked list
-    MemoryChunk* CursorChunk;
+  // Recalculates the DataSize of all chunks when the memory pool
+  // grows by AllocateMemory()
+  bool RecalcChunkMemorySize(MemoryChunk *Chunks, size_t ChunkCount);
 
-    // Total size of the memory pool in bytes
-    size_t TotalMemoryPoolSize;
-    
-    // Used and Free memory in bytes
-    size_t UsedMemoryPoolSize;
-    size_t FreeMemoryPoolSize;
-    
-    // Amount of memory in a single chunk
-    size_t MemoryChunkSize;
+  // Pointer to the first and last chunk
+  MemoryChunk *FirstChunk;
+  MemoryChunk *LastChunk;
 
-    // Total amount of memory chunks
-    size_t MemoryChunkCount;
-    
-    // Counter for GetMemory() and FreeMemory() calls.  Indirectly
-    // counts the number of objects inside the memory pool.
-    size_t ObjectCount;
+  // Cursor chunk that speeds up navigation in the linked list
+  MemoryChunk *CursorChunk;
 
-    // Set to true, if all (de)allocated memory is set to a predefined
-    // value through memset().  Useful for debugging.
-    bool SetMemoryData;
+  // Total size of the memory pool in bytes
+  size_t TotalMemoryPoolSize;
 
-    // Minimal amount of memory that can allocated by AllocateMemory()
-    size_t MinimalMemorySizeToAllocate;
+  // Used and Free memory in bytes
+  size_t UsedMemoryPoolSize;
+  size_t FreeMemoryPoolSize;
 
-  public:
+  // Amount of memory in a single chunk
+  size_t MemoryChunkSize;
 
-    /* CONSTRUCTOR:
+  // Total amount of memory chunks
+  size_t MemoryChunkCount;
+
+  // Counter for GetMemory() and FreeMemory() calls.  Indirectly
+  // counts the number of objects inside the memory pool.
+  size_t ObjectCount;
+
+  // Set to true, if all (de)allocated memory is set to a predefined
+  // value through memset().  Useful for debugging.
+  bool SetMemoryData;
+
+  // Minimal amount of memory that can allocated by AllocateMemory()
+  size_t MinimalMemorySizeToAllocate;
+
+ public:
+  /* CONSTRUCTOR:
        InitializeMemoryPoolSize: initial size (in bytes) of the memory pool
 
        MemoryChunkSize: size of each memory chunk.  Low values
@@ -119,26 +111,23 @@ namespace MPool
                       value, which is useful for debugging.  Bad for runtimes.
      */
 
-    MemoryPool(const size_t &sInitialMemoryPoolSize = 
-	       DEFAULT_MEMORY_POOL_SIZE,
-	       const size_t &sMemoryChunkSize = DEFAULT_MEMORY_CHUNK_SIZE,
-	       const size_t &sMinimalMemorySizeToAllocate =
-	       DEFAULT_MEMORY_ALLOCATION,
-	       bool bSetMemoryData = false);
+  MemoryPool(const size_t &sInitialMemoryPoolSize = DEFAULT_MEMORY_POOL_SIZE,
+             const size_t &sMemoryChunkSize = DEFAULT_MEMORY_CHUNK_SIZE,
+             const size_t &sMinimalMemorySizeToAllocate = DEFAULT_MEMORY_ALLOCATION,
+             bool bSetMemoryData = false);
 
-    /* DESTRUCTOR */
-    ~MemoryPool(void);
+  /* DESTRUCTOR */
+  ~MemoryPool(void);
 
-    // Gets MemorySize bytes from memory pool
-    void* GetMemory(const size_t &MemorySize);
+  // Gets MemorySize bytes from memory pool
+  void *GetMemory(const size_t &MemorySize);
 
-    // Free the allocated memory
-    void FreeMemory(void *sMemoryBlock);
+  // Free the allocated memory
+  void FreeMemory(void *sMemoryBlock);
 
-    // Checks if the pointer is in the memory pool
-    bool IsValidPointer(void* Pointer);
-
-  };
-}
+  // Checks if the pointer is in the memory pool
+  bool IsValidPointer(void *Pointer);
+};
+}  // namespace MPool
 
 #endif

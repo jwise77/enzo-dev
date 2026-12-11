@@ -30,16 +30,11 @@
 #include "phys_constants.h"
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint Star::AccreteAngularMomentum(void)
-{
-
-  if (CurrentGrid == NULL || 
-      type != MBH || 
-      (MBHFeedback < 2 || MBHFeedback > 5))
+Eint Star::AccreteAngularMomentum(void) {
+  if (CurrentGrid == NULL || type != MBH || (MBHFeedback < 2 || MBHFeedback > 5))
     return SUCCESS;
 
   if (CurrentGrid->GridRank != MAX_DIMENSION) {
@@ -53,26 +48,25 @@ Eint Star::AccreteAngularMomentum(void)
   FLOAT delx, dely, delz, velx, vely, velz, time = CurrentGrid->Time;
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time);
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-					  Vel3Num, TENum);
+  CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(time, &a, &dadt);
-    BoxSize = ComovingBoxSize/HubbleConstantNow*a/(1+InitialRedshift);
+    BoxSize = ComovingBoxSize / HubbleConstantNow * a / (1 + InitialRedshift);
   } else
-    BoxSize = LengthUnits/Mpc_cm; // to Mpc
+    BoxSize = LengthUnits / Mpc_cm;  // to Mpc
 
-  DensityConversion = FLOAT(double(DensityUnits) / SolarMass * pow(Mpc_cm, 3)); // to SolarMass/Mpc^3
-  VelocityConversion = FLOAT(double(VelocityUnits) / 1.0e5); // to km/s
+  DensityConversion =
+      FLOAT(double(DensityUnits) / SolarMass * pow(Mpc_cm, 3));  // to SolarMass/Mpc^3
+  VelocityConversion = FLOAT(double(VelocityUnits) / 1.0e5);     // to km/s
 
   Real CellWidthTemp = Real(CurrentGrid->CellWidth[0][0]);
 
-  for (dim = 0; dim < MAX_DIMENSION; dim++) 
-    CellVolume *= CellWidthTemp*BoxSize; // in Mpc^3
+  for (dim = 0; dim < MAX_DIMENSION; dim++)
+    CellVolume *= CellWidthTemp * BoxSize;  // in Mpc^3
 
   /* indices for Star particle */
 
@@ -82,59 +76,61 @@ Eint Star::AccreteAngularMomentum(void)
 
   /* Check whether the current grid contains the whole 27 cells */
 
-//   if (i < ibuff+1 || i > CurrentGrid->GridDimension[0]-ibuff-2 || 
-//       j < ibuff+1 || j > CurrentGrid->GridDimension[1]-ibuff-2 ||
-//       k < ibuff+1 || k > CurrentGrid->GridDimension[2]-ibuff-2) {
-//     fprintf(stdout, "star::AAM: 27 cells around MBH not contained; moving on.\n"); 
-//     return SUCCESS;
-//   }
-  
+  //   if (i < ibuff+1 || i > CurrentGrid->GridDimension[0]-ibuff-2 ||
+  //       j < ibuff+1 || j > CurrentGrid->GridDimension[1]-ibuff-2 ||
+  //       k < ibuff+1 || k > CurrentGrid->GridDimension[2]-ibuff-2) {
+  //     fprintf(stdout, "star::AAM: 27 cells around MBH not contained; moving on.\n");
+  //     return SUCCESS;
+  //   }
+
   /* Find angular momentum in 27 cells */
 
   for (Eint kk = -1; kk <= 1; kk++) {
     // relative position
-    delz = (CurrentGrid->CellLeftEdge[2][k+kk] + 0.5*CurrentGrid->CellWidth[2][0] 
-	    - pos[2]) * BoxSize; // in Mpc
+    delz = (CurrentGrid->CellLeftEdge[2][k + kk] + 0.5 * CurrentGrid->CellWidth[2][0] - pos[2]) *
+           BoxSize;  // in Mpc
 
     for (Eint jj = -1; jj <= 1; jj++) {
-      dely = (CurrentGrid->CellLeftEdge[1][j+jj] + 0.5*CurrentGrid->CellWidth[1][0] 
-	      - pos[1]) * BoxSize;
+      dely = (CurrentGrid->CellLeftEdge[1][j + jj] + 0.5 * CurrentGrid->CellWidth[1][0] - pos[1]) *
+             BoxSize;
 
       for (Eint ii = -1; ii <= 1; ii++) {
-	delx = (CurrentGrid->CellLeftEdge[0][i+ii] + 0.5*CurrentGrid->CellWidth[0][0] 
-		- pos[0]) * BoxSize;
+        delx =
+            (CurrentGrid->CellLeftEdge[0][i + ii] + 0.5 * CurrentGrid->CellWidth[0][0] - pos[0]) *
+            BoxSize;
 
-	index = i+ii+(j+jj+(k+kk)*CurrentGrid->GridDimension[1])*CurrentGrid->GridDimension[0];
-	gas_mass = CurrentGrid->BaryonField[DensNum][index] * 
-	  DensityConversion * CellVolume; // in SolarMass
+        index = i + ii +
+                (j + jj + (k + kk) * CurrentGrid->GridDimension[1]) * CurrentGrid->GridDimension[0];
+        gas_mass = CurrentGrid->BaryonField[DensNum][index] * DensityConversion *
+                   CellVolume;  // in SolarMass
 
-	// relative velocity
-	velx = (CurrentGrid->BaryonField[Vel1Num][index] - vel[0]) * VelocityConversion; // in km/s
-	vely = (CurrentGrid->BaryonField[Vel2Num][index] - vel[1]) * VelocityConversion;
-	velz = (CurrentGrid->BaryonField[Vel3Num][index] - vel[2]) * VelocityConversion;
-	
-	// store gas angular momentum in: SolarMass * Mpc * km/s
-	gas_angmom[0] += gas_mass * ( vely*delz - velz*dely); 
-	gas_angmom[1] += gas_mass * (-velx*delz + velz*delx);
-	gas_angmom[2] += gas_mass * ( velx*dely - vely*delx);
-	total_gas_mass += gas_mass;
+        // relative velocity
+        velx = (CurrentGrid->BaryonField[Vel1Num][index] - vel[0]) * VelocityConversion;  // in km/s
+        vely = (CurrentGrid->BaryonField[Vel2Num][index] - vel[1]) * VelocityConversion;
+        velz = (CurrentGrid->BaryonField[Vel3Num][index] - vel[2]) * VelocityConversion;
+
+        // store gas angular momentum in: SolarMass * Mpc * km/s
+        gas_angmom[0] += gas_mass * (vely * delz - velz * dely);
+        gas_angmom[1] += gas_mass * (-velx * delz + velz * delx);
+        gas_angmom[2] += gas_mass * (velx * dely - vely * delx);
+        total_gas_mass += gas_mass;
       }
     }
   }
 
-//  fprintf(stdout, "star::AAM: gas_angmom = (%g, %g, %g), total_gas_mass = %g, DeltaMass = %g\n", 
-//	  gas_angmom[0], gas_angmom[1], gas_angmom[2], total_gas_mass, DeltaMass); 
+  //  fprintf(stdout, "star::AAM: gas_angmom = (%g, %g, %g), total_gas_mass = %g, DeltaMass = %g\n",
+  //	  gas_angmom[0], gas_angmom[1], gas_angmom[2], total_gas_mass, DeltaMass);
 
   // specific gas angular momentum in: Mpc * km/s
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     gas_angmom[dim] /= total_gas_mass;
 
   // finally store angular momentum onto MBH in: SolarMass * Mpc * km/s
-  for (dim = 0; dim < MAX_DIMENSION; dim++) 
+  for (dim = 0; dim < MAX_DIMENSION; dim++)
     this->accreted_angmom[dim] += (Real)(this->DeltaMass * gas_angmom[dim]);
 
-//  fprintf(stdout, "star::AAM: this->accreted_angmom = (%g, %g, %g)\n", 
-//	  this->accreted_angmom[0], this->accreted_angmom[1], this->accreted_angmom[2]); 
+  //  fprintf(stdout, "star::AAM: this->accreted_angmom = (%g, %g, %g)\n",
+  //	  this->accreted_angmom[0], this->accreted_angmom[1], this->accreted_angmom[2]);
 
   return SUCCESS;
 }

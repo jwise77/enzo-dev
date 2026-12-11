@@ -34,24 +34,21 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Star *PopStar(Star * &Node);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
-void DeleteStar(Star * &Node);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Star *PopStar(Star *&Node);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
+void DeleteStar(Star *&Node);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
-{
-
+Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   Star *ThisStar, *OtherStar, *LastStar, *MoveStar;
   Real rmerge2, rmerge2o, dx, dx2;
   FLOAT TimeNow = 0.0;
   Eint level;
 
   /* Get the time at the finest level */
-  
-  for (level = MAX_DEPTH_OF_HIERARCHY-1; level >= 0; level--)
+
+  for (level = MAX_DEPTH_OF_HIERARCHY - 1; level >= 0; level--)
     if (LevelArray[level] != NULL) {
       TimeNow = LevelArray[level]->GridData->ReturnTime();
       break;
@@ -59,10 +56,8 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 
   /* Set the units. */
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, 
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, 
-	   &VelocityUnits, TimeNow);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, TimeNow);
 
   /* Merge all yet-to-be born stars within r_merge */
 
@@ -75,30 +70,29 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     // Merge stars with separations less than a
     // StarClusterCombineRadius or a cell width
     dx = TopGridDx[0] * enzo::pow(RefineBy, -ThisStar->ReturnLevel());
-    dx2 = dx*dx;
+    dx2 = dx * dx;
     rmerge2 = enzo::max(rmerge2o, dx2);
 
-    for (OtherStar = ThisStar->NextStar; OtherStar;
-	 OtherStar = OtherStar->NextStar) {
+    for (OtherStar = ThisStar->NextStar; OtherStar; OtherStar = OtherStar->NextStar) {
       if (ThisStar->ReturnID() == OtherStar->ReturnID()) {
-	if (debug) {
-	  enzo::print("{} -- merging duplicate particle??\n", ThisStar->ReturnID());
-	  enzo::print("ThisStar:\n");
-	  ThisStar->PrintInfo();
-	  enzo::print("OtherStar:\n");
-	  OtherStar->PrintInfo();
-	}
-	ENZO_FAIL("Merging Duplicate Particle!?\n");
+        if (debug) {
+          enzo::print("{} -- merging duplicate particle??\n", ThisStar->ReturnID());
+          enzo::print("ThisStar:\n");
+          ThisStar->PrintInfo();
+          enzo::print("OtherStar:\n");
+          OtherStar->PrintInfo();
+        }
+        ENZO_FAIL("Merging Duplicate Particle!?\n");
       }
       if (ThisStar->Mergable(*OtherStar))
-	if (ThisStar->Separation2(*OtherStar) <= rmerge2) {
-	  ThisStar->Merge(OtherStar);
-	  OtherStar->MarkForDeletion();
-//	  printf("Merging stars %" ISYM" and %" ISYM"\n", ThisStar->ReturnID(),
-//		 OtherStar->ReturnID());
-	} // ENDIF radius2 < rmerge2
-    } // ENDFOR OtherStar
-  } // ENDFOR ThisStar
+        if (ThisStar->Separation2(*OtherStar) <= rmerge2) {
+          ThisStar->Merge(OtherStar);
+          OtherStar->MarkForDeletion();
+          //	  printf("Merging stars %" ISYM" and %" ISYM"\n", ThisStar->ReturnID(),
+          //		 OtherStar->ReturnID());
+        }  // ENDIF radius2 < rmerge2
+    }  // ENDFOR OtherStar
+  }  // ENDFOR ThisStar
 
   /* For Pop III stars, don't allow stars to form if a protostar (Star
      is still is ramping up its luminosity) is nearby.  Not good for
@@ -110,44 +104,36 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 #define NO_POP3_BINARIES
 #ifdef NO_POP3_BINARIES
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar) {
-
     // If Pop III protostar
-    if (enzo::abs(ThisStar->ReturnType()) == PopIII && 
-	!ThisStar->MarkedToDelete() &&
-	(TimeNow < ThisStar->ReturnBirthTime()+PopIIIRampTime ||
-	 ThisStar->IsUnborn())) {
+    if (enzo::abs(ThisStar->ReturnType()) == PopIII && !ThisStar->MarkedToDelete() &&
+        (TimeNow < ThisStar->ReturnBirthTime() + PopIIIRampTime || ThisStar->IsUnborn())) {
+      for (OtherStar = ThisStar->NextStar; OtherStar; OtherStar = OtherStar->NextStar) {
+        // If Pop III protostar
+        if (enzo::abs(OtherStar->ReturnType()) == PopIII && !OtherStar->MarkedToDelete() &&
+            (TimeNow < OtherStar->ReturnBirthTime() + PopIIIRampTime || OtherStar->IsUnborn())) {
+          // Separations less than a StarClusterCombineRadius or a
+          // cell width
+          dx = TopGridDx[0] * enzo::pow(RefineBy, -ThisStar->ReturnLevel());
+          dx2 = dx * dx;
+          rmerge2 = enzo::max(rmerge2o, dx2);
 
-      for (OtherStar = ThisStar->NextStar; OtherStar; 
-	   OtherStar = OtherStar->NextStar) {
+          if (OtherStar->Separation2(*ThisStar) < rmerge2) {
+            // Delete the unborn one.
+            if (ThisStar->IsUnborn())
+              ThisStar->MarkForDeletion();
+            if (OtherStar->IsUnborn())
+              OtherStar->MarkForDeletion();
 
-	// If Pop III protostar
-	if (enzo::abs(OtherStar->ReturnType()) == PopIII &&
-	    !OtherStar->MarkedToDelete() &&
-	    (TimeNow < OtherStar->ReturnBirthTime()+PopIIIRampTime ||
-	     OtherStar->IsUnborn())) {
-
-	  // Separations less than a StarClusterCombineRadius or a
-	  // cell width
-	  dx = TopGridDx[0] * enzo::pow(RefineBy, -ThisStar->ReturnLevel());
-	  dx2 = dx*dx;
-	  rmerge2 = enzo::max(rmerge2o, dx2);
-
-	  if (OtherStar->Separation2(*ThisStar) < rmerge2) {
-
-	    // Delete the unborn one.
-	    if (ThisStar ->IsUnborn()) ThisStar ->MarkForDeletion();
-	    if (OtherStar->IsUnborn()) OtherStar->MarkForDeletion();
-
-	  } // ENDIF close
-	} // ENDIF OtherStar Pop III
-      } // ENDFOR OtherStar
-    } // ENDIF ThisStar PopIII
-  } // ENDFOR ThisStar
+          }  // ENDIF close
+        }  // ENDIF OtherStar Pop III
+      }  // ENDFOR OtherStar
+    }  // ENDIF ThisStar PopIII
+  }  // ENDFOR ThisStar
 #endif /* NO_POP3_BINARIES */
 
   /* Delete all marked star particles and their associated normal
      particles */
-  
+
   ThisStar = AllStars;
   AllStars = NULL;
   LastStar = NULL;
@@ -155,18 +141,18 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
     MoveStar = PopStar(ThisStar);  // ThisStar becomes the next star in PopStar()
     if (MoveStar->MarkedToDelete()) {
       MoveStar->DeleteCopyInGrid();
-      MoveStar->DisableParticle(LevelArray); // convert to a massless particle
+      MoveStar->DisableParticle(LevelArray);  // convert to a massless particle
       DeleteStar(MoveStar);
     } else {
       // Re-insert at the end of the list to keep the ordering the
       // same
       if (LastStar == NULL)
-	InsertStarAfter(AllStars, MoveStar);
+        InsertStarAfter(AllStars, MoveStar);
       else
-	InsertStarAfter(LastStar, MoveStar);
+        InsertStarAfter(LastStar, MoveStar);
       LastStar = MoveStar;
     }
-  } // ENDWHILE
+  }  // ENDWHILE
 
   /* After we've merged new star particles, we can assign the masses
      to Pop III stars, if using an IMF.  Only assign the mass once.
@@ -176,13 +162,11 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
   if (PopIIIInitialMassFunction == TRUE) {
     ThisStar = AllStars;
     while (ThisStar) {
-      if (ThisStar->ReturnType() == -PopIII &&
-	  ThisStar->ReturnFeedbackFlag() == NO_FEEDBACK)
-	ThisStar->AssignFinalMassFromIMF(TimeUnits);
+      if (ThisStar->ReturnType() == -PopIII && ThisStar->ReturnFeedbackFlag() == NO_FEEDBACK)
+        ThisStar->AssignFinalMassFromIMF(TimeUnits);
       ThisStar = ThisStar->NextStar;
     }
   }
 
   return SUCCESS;
-
 }

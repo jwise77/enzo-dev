@@ -28,36 +28,30 @@
 #include "PhotonPackage.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-
-Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, 
-					 Real *Initialdt,
-					 FLOAT TestStarParticleStarVelocity[],
-					 FLOAT TestStarParticleStarPosition[],
-           Real TestStarParticleDensity,
-           Real TestStarParticleEnergy,
-           Real TestStarParticleVelocity[])
-{
+Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
+                                                   FLOAT TestStarParticleStarVelocity[],
+                                                   FLOAT TestStarParticleStarPosition[],
+                                                   Real TestStarParticleDensity,
+                                                   Real TestStarParticleEnergy,
+                                                   Real TestStarParticleVelocity[]) {
   /* declarations */
 
   Real CentralMass = 1.0;
   Eint dim, i, size;
 
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
-      HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0,
-      MetalNum = 0;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
 
-  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0,
-      kdissH2INum = 0, kdissH2IINum = 0, kphHMNum = 0,
-      RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
+  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kdissH2IINum = 0,
+       kphHMNum = 0, RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
 
+  Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL,
+       *Temperature_field = NULL;
 
-  Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL, *Temperature_field = NULL;
-
-   /* create fields */
+  /* create fields */
 
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
@@ -66,52 +60,53 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
   Eint vel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1) 
+  if (GridRank > 1)
     FieldType[NumberOfBaryonFields++] = Velocity2;
   if (GridRank > 2)
     FieldType[NumberOfBaryonFields++] = Velocity3;
   if (MultiSpecies) {
-    FieldType[DeNum    = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum    = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum   = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum   = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum  = NumberOfBaryonFields++] = HeIIDensity;
+    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
+    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
+    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
+    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
+    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
     FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
     if (MultiSpecies > 1) {
-      FieldType[HMNum    = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum   = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum  = NumberOfBaryonFields++] = H2IIDensity;
+      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
+      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
+      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
     }
     if (MultiSpecies > 2) {
-      FieldType[DINum   = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum  = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum  = NumberOfBaryonFields++] = HDIDensity;
+      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
+      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
+      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
     }
   }
 
-  if (TestProblemData.UseMetallicityField){
+  if (TestProblemData.UseMetallicityField) {
     MetalNum = NumberOfBaryonFields;
     FieldType[NumberOfBaryonFields++] = Metallicity;
   }
   if (RadiativeTransfer && (MultiSpecies < 1)) {
-    ENZO_FAIL("Grid_TestRadiatingStarParticleInitialize: Radiative Transfer but not MultiSpecies set");
+    ENZO_FAIL(
+        "Grid_TestRadiatingStarParticleInitialize: Radiative Transfer but not MultiSpecies set");
   }
 
   //   Allocate fields for photo ionization and heating rates
   if (RadiativeTransfer)
     if (MultiSpecies) {
-      FieldType[kphHINum    = NumberOfBaryonFields++] = kphHI;
-      FieldType[gammaNum    = NumberOfBaryonFields++] = PhotoGamma;
+      FieldType[kphHINum = NumberOfBaryonFields++] = kphHI;
+      FieldType[gammaNum = NumberOfBaryonFields++] = PhotoGamma;
       if (RadiativeTransferHydrogenOnly == FALSE) {
-        FieldType[kphHeINum   = NumberOfBaryonFields++] = kphHeI;
-        FieldType[kphHeIINum  = NumberOfBaryonFields++] = kphHeII;
+        FieldType[kphHeINum = NumberOfBaryonFields++] = kphHeI;
+        FieldType[kphHeIINum = NumberOfBaryonFields++] = kphHeII;
       }
       if (MultiSpecies > 1) {
-        FieldType[kdissH2INum     = NumberOfBaryonFields++] = kdissH2I;
-        FieldType[kdissH2IINum    = NumberOfBaryonFields++] = kdissH2II;
-        FieldType[kphHMNum        = NumberOfBaryonFields++] = kphHM;
+        FieldType[kdissH2INum = NumberOfBaryonFields++] = kdissH2I;
+        FieldType[kdissH2IINum = NumberOfBaryonFields++] = kdissH2II;
+        FieldType[kphHMNum = NumberOfBaryonFields++] = kphHM;
       }
-    } 
+    }
 
   if (RadiationPressure && RadiativeTransfer) {
     FieldType[RPresNum1 = NumberOfBaryonFields++] = RadPressure0;
@@ -120,8 +115,8 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
   }
 
   NumberOfPhotonPackages = 0;
-  PhotonPackages-> NextPackage= NULL;
-  
+  PhotonPackages->NextPackage = NULL;
+
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -129,12 +124,12 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
 
   /* Get Units. */
 
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, 
-    VelocityUnits = 1, TimeUnits = 1, mu = 0.6, mu_data;
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+       mu = 0.6, mu_data;
   double MassUnits = 1;
-  
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
+
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
@@ -144,19 +139,19 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
   NumberOfParticleAttributes = 4;
   this->AllocateNewParticles(NumberOfParticles);
   enzo::print("Allocated {} particles\n", NumberOfParticles);
- 
-  /* Set up the baryon field. */ 
-   /* compute size of fields */
- 
+
+  /* Set up the baryon field. */
+  /* compute size of fields */
+
   size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  
+
   /* allocate fields */
 
-  this->AllocateGrids();  
+  this->AllocateGrids();
 
-  /* Initialize radiation fields */ // need this
+  /* Initialize radiation fields */  // need this
 
   if (this->InitializeRadiativeTransferFields() == FAIL) {
     ENZO_FAIL("\nError in InitializeRadiativeTransferFields.\n");
@@ -168,97 +163,90 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
   }
 
   /* set velocities */
- 
+
   for (dim = 0; dim < GridRank; dim++)
     for (i = 0; i < size; i++)
-      BaryonField[vel+dim][i] = TestStarParticleVelocity[dim];
+      BaryonField[vel + dim][i] = TestStarParticleVelocity[dim];
 
   /* Set internal energy if necessary. */
- 
+
   if (DualEnergyFormalism)
     for (i = 0; i < size; i++)
       BaryonField[2][i] = BaryonField[1][i];
 
-  for (i = 0; i < size; i++){
+  for (i = 0; i < size; i++) {
+    if (MultiSpecies > 0) {
+      BaryonField[HIINum][i] = TestProblemData.HII_Fraction *
+                               TestProblemData.HydrogenFractionByMass * TestStarParticleDensity;
 
-    if(MultiSpecies > 0){
+      BaryonField[HeIINum][i] = TestProblemData.HeII_Fraction * TestStarParticleDensity *
+                                (1.0 - TestProblemData.HydrogenFractionByMass);
 
-      BaryonField[HIINum][i] = TestProblemData.HII_Fraction * 
-	TestProblemData.HydrogenFractionByMass * TestStarParticleDensity;
- 
-      BaryonField[HeIINum][i] =  TestProblemData.HeII_Fraction *
-	TestStarParticleDensity * (1.0-TestProblemData.HydrogenFractionByMass);
-
-      BaryonField[HeIIINum][i] = TestProblemData.HeIII_Fraction *
-	TestStarParticleDensity * (1.0-TestProblemData.HydrogenFractionByMass);
+      BaryonField[HeIIINum][i] = TestProblemData.HeIII_Fraction * TestStarParticleDensity *
+                                 (1.0 - TestProblemData.HydrogenFractionByMass);
 
       BaryonField[HeINum][i] =
-	(1.0 - TestProblemData.HydrogenFractionByMass)*TestStarParticleDensity -
-	BaryonField[HeIINum][i] - BaryonField[HeIIINum][i];
+          (1.0 - TestProblemData.HydrogenFractionByMass) * TestStarParticleDensity -
+          BaryonField[HeIINum][i] - BaryonField[HeIIINum][i];
 
-      if(MultiSpecies > 1){
-	BaryonField[HMNum][i] = TestProblemData.HM_Fraction *
-	  BaryonField[HIINum][i];
+      if (MultiSpecies > 1) {
+        BaryonField[HMNum][i] = TestProblemData.HM_Fraction * BaryonField[HIINum][i];
 
-	BaryonField[H2INum][i] = TestProblemData.H2I_Fraction *
-	  BaryonField[0][i] * TestProblemData.HydrogenFractionByMass;
+        BaryonField[H2INum][i] = TestProblemData.H2I_Fraction * BaryonField[0][i] *
+                                 TestProblemData.HydrogenFractionByMass;
 
-	BaryonField[H2IINum][i] = TestProblemData.H2II_Fraction * 2.0 *
-	  BaryonField[HIINum][i];
+        BaryonField[H2IINum][i] = TestProblemData.H2II_Fraction * 2.0 * BaryonField[HIINum][i];
 
-	if (RadiativeTransfer) {
-	  BaryonField[kdissH2INum][i] = 0.0;
-	  BaryonField[kphHMNum][i] = 0.0;
-	  BaryonField[kdissH2IINum][i] = 0.0;
-	}
+        if (RadiativeTransfer) {
+          BaryonField[kdissH2INum][i] = 0.0;
+          BaryonField[kphHMNum][i] = 0.0;
+          BaryonField[kdissH2IINum][i] = 0.0;
+        }
       }
 
-      BaryonField[HINum][i] = TestProblemData.HydrogenFractionByMass*BaryonField[0][i]
-	- BaryonField[HIINum][i];
+      BaryonField[HINum][i] =
+          TestProblemData.HydrogenFractionByMass * BaryonField[0][i] - BaryonField[HIINum][i];
       if (MultiSpecies > 1)
-	BaryonField[HINum][i] -= (BaryonField[HMNum][i] + BaryonField[H2IINum][i]
-				  + BaryonField[H2INum][i]);
+        BaryonField[HINum][i] -=
+            (BaryonField[HMNum][i] + BaryonField[H2IINum][i] + BaryonField[H2INum][i]);
 
-      BaryonField[DeNum][i] = BaryonField[HIINum][i] +
-	0.25*BaryonField[HeIINum][i] + 0.5*BaryonField[HeIIINum][i];
+      BaryonField[DeNum][i] =
+          BaryonField[HIINum][i] + 0.25 * BaryonField[HeIINum][i] + 0.5 * BaryonField[HeIIINum][i];
       if (MultiSpecies > 1)
-	BaryonField[DeNum][i] += 0.5*BaryonField[H2IINum][i] -
-	  BaryonField[HMNum][i];
+        BaryonField[DeNum][i] += 0.5 * BaryonField[H2IINum][i] - BaryonField[HMNum][i];
 
-      if(MultiSpecies > 2){
-	BaryonField[DINum ][i]  = TestProblemData.DeuteriumToHydrogenRatio * BaryonField[HINum][i];
-	BaryonField[DIINum][i] = TestProblemData.DeuteriumToHydrogenRatio * BaryonField[HIINum][i];
-	BaryonField[HDINum][i] = 0.75 * TestProblemData.DeuteriumToHydrogenRatio * BaryonField[H2INum][i];
+      if (MultiSpecies > 2) {
+        BaryonField[DINum][i] = TestProblemData.DeuteriumToHydrogenRatio * BaryonField[HINum][i];
+        BaryonField[DIINum][i] = TestProblemData.DeuteriumToHydrogenRatio * BaryonField[HIINum][i];
+        BaryonField[HDINum][i] =
+            0.75 * TestProblemData.DeuteriumToHydrogenRatio * BaryonField[H2INum][i];
       }
 
-    } // if(TestProblemData.MultiSpecies)
+    }  // if(TestProblemData.MultiSpecies)
 
     // metallicity fields
-    if(TestProblemData.UseMetallicityField){
-      BaryonField[MetalNum][i] = TestProblemData.MetallicityField_Fraction* TestStarParticleDensity;
+    if (TestProblemData.UseMetallicityField) {
+      BaryonField[MetalNum][i] =
+          TestProblemData.MetallicityField_Fraction * TestStarParticleDensity;
+    }
 
-      }
+    if (MultiSpecies) {
+      mu_data =
+          0.25 * (BaryonField[HeINum][i] + BaryonField[HeIINum][i] + BaryonField[HeIIINum][i]) +
+          BaryonField[HINum][i] + BaryonField[HIINum][i] + BaryonField[DeNum][i];
+      if (MultiSpecies > 1)
+        mu_data += BaryonField[HMNum][i] + 0.5 * (BaryonField[H2INum][i] + BaryonField[H2IINum][i]);
+      mu_data = BaryonField[0][i] / mu_data;
+    } else
+      mu_data = mu;
 
-if (MultiSpecies) {
-	  mu_data =  
-	    0.25*(BaryonField[HeINum][i]  + BaryonField[HeIINum][i] +
-		  BaryonField[HeIIINum][i]                        ) +
-	    BaryonField[HINum][i]   + BaryonField[HIINum][i]  +
-	    BaryonField[DeNum][i];
-	  if (MultiSpecies > 1)
-	    mu_data += BaryonField[HMNum][i]   +
-	      0.5*(BaryonField[H2INum][i]  + BaryonField[H2IINum][i]);
-	  mu_data = BaryonField[0][i] / mu_data;
-	} else
-	  mu_data = mu;
-
-
-      } // for (i = 0; i < size; i++)
+  }  // for (i = 0; i < size; i++)
 
   /* Set Central Mass in simulation units */
 
-  CentralMass = TestStarParticleStarMass*SolarMass* pow(LengthUnits*CellWidth[0][0],-3.0)/DensityUnits;
-  
+  CentralMass = TestStarParticleStarMass * SolarMass * pow(LengthUnits * CellWidth[0][0], -3.0) /
+                DensityUnits;
+
   enzo::print("Central Mass: {:f} \n", CentralMass);
 
   /* Set particle IDs and types */
@@ -271,30 +259,31 @@ if (MultiSpecies) {
   }
   ParticleMass[0] = CentralMass;
 
-  /* Set central particle. */ 
+  /* Set central particle. */
   for (dim = 0; dim < GridRank; dim++) {
-    ParticlePosition[dim][0] = TestStarParticleStarPosition[dim]*
-      (DomainLeftEdge[dim]+DomainRightEdge[dim]) + 0.5*CellWidth[0][0];
-    ParticleVelocity[dim][0] = TestStarParticleStarVelocity[dim]*1e5*TimeUnits/LengthUnits;
+    ParticlePosition[dim][0] =
+        TestStarParticleStarPosition[dim] * (DomainLeftEdge[dim] + DomainRightEdge[dim]) +
+        0.5 * CellWidth[0][0];
+    ParticleVelocity[dim][0] = TestStarParticleStarVelocity[dim] * 1e5 * TimeUnits / LengthUnits;
   }
 
-  if (STARFEED_METHOD(UNIGRID_STAR)) ParticleAttribute[1][0] = 10.0 * Myr_s/TimeUnits;
+  if (STARFEED_METHOD(UNIGRID_STAR))
+    ParticleAttribute[1][0] = 10.0 * Myr_s / TimeUnits;
   if (STARFEED_METHOD(MOM_STAR)) {
-    if(StarMakerExplosionDelayTime >= 0.0)
+    if (StarMakerExplosionDelayTime >= 0.0)
       ParticleAttribute[1][0] = 1.0;
     else
-      ParticleAttribute[1][0] = 10.0 * Myr_s/TimeUnits;
+      ParticleAttribute[1][0] = 10.0 * Myr_s / TimeUnits;
   }
-  
+
   ParticleAttribute[2][0] = 0.0;  // Metal fraction
   ParticleAttribute[3][0] = 0.0;  // metalfSNIa
 
-  delete [] density_field;
-  delete [] HII_field;
-  delete [] HeII_field;
-  delete [] HeIII_field;
-  delete [] Temperature_field;
+  delete[] density_field;
+  delete[] HII_field;
+  delete[] HeII_field;
+  delete[] HeIII_field;
+  delete[] Temperature_field;
 
   return SUCCESS;
 }
-

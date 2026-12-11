@@ -34,26 +34,20 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-void Star::MultiplyAccretionRate(Real &RecalibrateAccretingMassRatio)
-{
-
+void Star::MultiplyAccretionRate(Real &RecalibrateAccretingMassRatio) {
   Real mdot, mdot_Edd;
 
   // Multiplication
-  mdot = accretion_rate[0] * RecalibrateAccretingMassRatio; 
+  mdot = accretion_rate[0] * RecalibrateAccretingMassRatio;
 
   // Below is exactly the same as in Star_CalculateMassAccretion
   mdot_Edd = 4.0 * PI * GravConst * this->Mass * mh /
-    enzo::max(MBHFeedbackRadiativeEfficiency, 0.1) / sigma_thompson / clight; 
+             enzo::max(MBHFeedbackRadiativeEfficiency, 0.1) / sigma_thompson / clight;
 
   accretion_rate[0] = enzo::min(mdot, mdot_Edd);
 
-//  fprintf(stderr, "RecalibrateAccretingMassRatio = %g\n", 
-//	  RecalibrateAccretingMassRatio);  
+  //  fprintf(stderr, "RecalibrateAccretingMassRatio = %g\n",
+  //	  RecalibrateAccretingMassRatio);
 
   return;
 }
-
-
-
-

@@ -34,27 +34,24 @@
 #define MINIMUM_EDGE 4
 #define MINIMUM_SIZE 2000
 
-Eint DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, Eint level, Eint MaximumStaticSubgridLevel)
-{
-
+Eint DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, Eint level,
+                                 Eint MaximumStaticSubgridLevel) {
   if (SubgridSizeAutoAdjust == FALSE)
     return SUCCESS;
 
   /* Now determine subgrid size parameters */
 
-  Eint grids_per_proc = (level > MaximumStaticSubgridLevel) ?
-    OptimalSubgridsPerProcessor : 8;
+  Eint grids_per_proc = (level > MaximumStaticSubgridLevel) ? OptimalSubgridsPerProcessor : 8;
 
-  MaximumSubgridSize = NumberOfCells / 
-    (NumberOfProcessors * grids_per_proc);
+  MaximumSubgridSize = NumberOfCells / (NumberOfProcessors * grids_per_proc);
   MaximumSubgridSize = enzo::max(MaximumSubgridSize, MINIMUM_SIZE);
   MinimumSubgridEdge = enzo::nint(pow(MaximumSubgridSize, 0.33333) * 0.25);
   MinimumSubgridEdge += MinimumSubgridEdge % 2;
   MinimumSubgridEdge = enzo::max(MinimumSubgridEdge, MINIMUM_EDGE);
 
   if (debug)
-    enzo::print("DetermineSGSize: MaxSubgridSize = {}, MinSubgridEdge = {}, ncells = {}\n", MaximumSubgridSize, MinimumSubgridEdge, NumberOfCells);
+    enzo::print("DetermineSGSize: MaxSubgridSize = {}, MinSubgridEdge = {}, ncells = {}\n",
+                MaximumSubgridSize, MinimumSubgridEdge, NumberOfCells);
 
   return SUCCESS;
-
 }

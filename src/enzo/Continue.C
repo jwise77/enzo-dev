@@ -28,12 +28,9 @@
 #include "CosmologyParameters.h"
 #include "version.def"
 
-
 void my_exit(Eint status);
 
-void ContinueExecution(void)
-{
-
+void ContinueExecution(void) {
   FILE *con;
   Eint flag, zero;
 
@@ -41,7 +38,6 @@ void ContinueExecution(void)
   flag = 1;
 
   if (MyProcessorNumber == 0) {
-
     con = fopen("ContinueFlag", "r");
 
     if (con != NULL) {
@@ -50,15 +46,11 @@ void ContinueExecution(void)
     }
 
     enzo::print(stderr, "Continuation Flag = {}\n", flag);
-
   }
 
   CommunicationBroadcastValue(&flag, zero);
 
-  if ( flag == FALSE ) {
-
+  if (flag == FALSE) {
     my_exit(zero);
-
   }
-
 }

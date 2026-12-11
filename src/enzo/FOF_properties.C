@@ -12,17 +12,15 @@
 
 /************************************************************************/
 
-void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
-		    Real *pcm, 
-		    Real *pcmv, Real *pmtot, Real *pmstars, Real *pmvir,
-		    Real *prvir, Real *pL, Real *pvrms, Real *pspin)
-{
+void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup, Real *pcm, Real *pcmv,
+                    Real *pmtot, Real *pmstars, Real *pmvir, Real *prvir, Real *pL, Real *pvrms,
+                    Real *pspin) {
   Eint i, k, dim, irvir;
   double s[3], sv[3], L[3], delx[3], delv[3], vrms, spin, mvir, rvir, del;
   double mtot, mtot0, mstars, menc, rho, factor, rho178, r3, e2;
   Real *radius;
   Eint *pindex;
-  
+
   vrms = 0;
   for (i = 0; i < 3; i++) {
     s[i] = 0;
@@ -41,21 +39,21 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
 
     mtot += p[i].Mass;
     switch (p[i].Type) {
-    case PARTICLE_TYPE_STAR:
-    case PARTICLE_TYPE_SINGLE_STAR:
-    case PARTICLE_TYPE_CLUSTER:
-      mstars += p[i].Mass; 
-      break;
-    } // ENDSWITCH
-  } // ENDFOR
+      case PARTICLE_TYPE_STAR:
+      case PARTICLE_TYPE_SINGLE_STAR:
+      case PARTICLE_TYPE_CLUSTER:
+        mstars += p[i].Mass;
+        break;
+    }  // ENDSWITCH
+  }  // ENDFOR
 
-  for(k=0; k<3; k++) {
+  for (k = 0; k < 3; k++) {
     s[k] = s[k] / mtot;
     s[k] = FOF_periodic_wrap(s[k] + p[0].Pos[k], D.BoxSize);
     sv[k] = sv[k] / mtot;
   }
 
-  for(k=0; k<3; k++) {
+  for (k = 0; k < 3; k++) {
     pcm[k] = s[k];
     pcmv[k] = sv[k];
   }
@@ -74,22 +72,22 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
     for (i = 0; i < len; i++) {
       radius[i] = 0;
       for (dim = 0; dim < 3; dim++) {
-	del = FOF_periodic(p[i].Pos[dim] - pcm[dim], D.BoxSize);
-	radius[i] += del*del;
+        del = FOF_periodic(p[i].Pos[dim] - pcm[dim], D.BoxSize);
+        radius[i] += del * del;
       }
       radius[i] = sqrt(radius[i]);
     }
-    indexx(len, radius-1, pindex-1);
+    indexx(len, radius - 1, pindex - 1);
     for (i = 0; i < len; i++)
       pindex[i]--;
     // Search for particle with r ~ 0.95*(previous search radius)
     ninside = len;
     if (!first) {
       rmax *= 0.95;
-      while (radius[pindex[ninside-1]] > rmax)
-	ninside--;
+      while (radius[pindex[ninside - 1]] > rmax)
+        ninside--;
     } else {
-      rmax = radius[pindex[ninside-1]];
+      rmax = radius[pindex[ninside - 1]];
     }
     // Re-calculate center of mass
     mtot = 0.0;
@@ -97,8 +95,8 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
       pcm[dim] = 0;
     for (i = 0; i < ninside; i++) {
       for (dim = 0; dim < 3; dim++) {
-	pcm[dim] += p[pindex[i]].Mass * 
-	  FOF_periodic(p[pindex[i]].Pos[dim] - p[0].Pos[dim], D.BoxSize);
+        pcm[dim] +=
+            p[pindex[i]].Mass * FOF_periodic(p[pindex[i]].Pos[dim] - p[0].Pos[dim], D.BoxSize);
       }
       mtot += p[pindex[i]].Mass;
     }
@@ -107,7 +105,7 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
       pcm[dim] = FOF_periodic_wrap(pcm[dim] + p[0].Pos[dim], D.BoxSize);
     }
     first = false;
-  } // ENDWHILE (ninside > 2)
+  }  // ENDWHILE (ninside > 2)
 
   /* For groups, find the virial radius (r200) and calculate virial mass */
 
@@ -118,12 +116,12 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
     for (i = 0; i < len; i++) {
       radius[i] = 0;
       for (dim = 0; dim < 3; dim++) {
-	del = FOF_periodic(p[i].Pos[dim] - pcm[dim], D.BoxSize);
-	radius[i] += del*del;
+        del = FOF_periodic(p[i].Pos[dim] - pcm[dim], D.BoxSize);
+        radius[i] += del * del;
       }
       radius[i] = sqrt(radius[i]);
     }
-    indexx(len, radius-1, pindex-1);
+    indexx(len, radius - 1, pindex - 1);
 
     // Convert one-based (from indexx) to zero-based.
     for (i = 0; i < len; i++)
@@ -134,36 +132,35 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
     // kpc^3, as is rho_crit.
     e2 = D.OmegaLambda + D.Omega * pow(D.Time, -3.0);
     // 1/a^3 factor converts comoving radius to proper.
-    factor = 1e10 / (4*pi/3.0) * pow(D.Time, -3.0);
+    factor = 1e10 / (4 * pi / 3.0) * pow(D.Time, -3.0);
     rho178 = 178.0 * D.RhoCritical0 * e2;
 
     mtot = mtot0;
     menc = mtot;
-    for (i = len-1; i >= 0; i--) {
+    for (i = len - 1; i >= 0; i--) {
       menc -= p[pindex[i]].Mass;
       r3 = radius[pindex[i]] * radius[pindex[i]] * radius[pindex[i]];
       rho = factor * menc / enzo::max(r3, tiny_number);
-      if (rho > rho178) 
-	break;
+      if (rho > rho178)
+        break;
     }
 
     irvir = enzo::max(i, 0);
     rvir = radius[pindex[irvir]] * D.Time;  // comoving -> proper
-    mvir = menc + p[pindex[irvir]].Mass;  // Add the last particle removed
+    mvir = menc + p[pindex[irvir]].Mass;    // Add the last particle removed
 
-  } // ENDIF !subgroup
+  }  // ENDIF !subgroup
 
   else {
-
     // Skip finding the overdense sphere for subgroups
 
-    irvir = len-1;
+    irvir = len - 1;
     rvir = 0;
     mvir = mtot;
     for (i = 0; i < len; i++)
       pindex[i] = i;
 
-  } // ENDELSE !subgroup
+  }  // ENDELSE !subgroup
 
   /* Calculate other quantities :: RMS velocity, angular momentum (Mpc * km/s),
      spin parameter */
@@ -176,11 +173,11 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
       vrms += p[k].Mass * delv[dim] * delv[dim];
     }
 
-    L[0] += p[k].Mass * ( delv[1]*delx[2] - delv[2]*delx[1]);
-    L[1] += p[k].Mass * (-delv[0]*delx[2] + delv[2]*delx[0]);
-    L[2] += p[k].Mass * ( delv[0]*delx[1] - delv[1]*delx[0]);
+    L[0] += p[k].Mass * (delv[1] * delx[2] - delv[2] * delx[1]);
+    L[1] += p[k].Mass * (-delv[0] * delx[2] + delv[2] * delx[0]);
+    L[2] += p[k].Mass * (delv[0] * delx[1] - delv[1] * delx[0]);
 
-  } // ENDFOR particles
+  }  // ENDFOR particles
 
   /* Divide out weight (m_vir) */
   // 1e3 to convert from kpc to Mpc, comoving -> proper
@@ -204,10 +201,10 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
   ang_mom = sqrt(ang_mom);
   spin = SpinUnits * ang_mom * vrms / mvir;
 
-  delete [] radius;
-  delete [] pindex;
+  delete[] radius;
+  delete[] pindex;
 
-  *pmtot   = mtot;
+  *pmtot = mtot;
   *pmstars = mstars;
   for (dim = 0; dim < 3; dim++)
     pL[dim] = L[dim];
@@ -215,5 +212,4 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup,
   *pspin = spin;
   *pmvir = mvir;
   *prvir = rvir;
-
 }

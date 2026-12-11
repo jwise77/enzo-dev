@@ -13,184 +13,168 @@
 
 void my_exit(Eint exit_status);
 
-ealFloat::ealFloat(Eint size,
-			 Real start, Real end,
-			 const char *axis_type){
-
+ealFloat::ealFloat(Eint size, Real start, Real end, const char *axis_type) {
   Size = size;
   Array = new Real[size];
-  if(!strcmp(axis_type,"none")){
+  if (!strcmp(axis_type, "none")) {
     Zero();
-  }else if(!strcmp(axis_type,"linear")){
+  } else if (!strcmp(axis_type, "linear")) {
     Linear(start, end);
-  }else if(!strcmp(axis_type,"log")){
+  } else if (!strcmp(axis_type, "log")) {
     Log(start, end);
-  }else{
+  } else {
     enzo::print(stderr, "ealFloat::ealFloat, invalid axis type.\n");
     enzo::print(stderr, "Given {}, valid arguments are \"log\" or \"linear\".\n", axis_type);
     my_exit(EXIT_FAILURE);
   }
 }
 
-
-ealFloat::ealFloat( const ealFloat & orig)
-  :Size(orig.Size)
-{
+ealFloat::ealFloat(const ealFloat &orig) : Size(orig.Size) {
   Array = new Real[Size];
-  for(Eint i = 0; i < Size; i++)
+  for (Eint i = 0; i < Size; i++)
     Array[i] = orig.Array[i];
 }
 
-ealFloat::~ealFloat(){
+ealFloat::~ealFloat() {
   delete[] Array;
 }
 
-void ealFloat::Print(const char *fmt, FILE *stream){
+void ealFloat::Print(const char *fmt, FILE *stream) {
   FILE *out = stream ? stream : stdout;
   if (fmt == NULL) {
-    for(Eint i = 0; i < Size; i++)
+    for (Eint i = 0; i < Size; i++)
       enzo::print(out, "{:6.3f}", Array[i]);
   } else {
-    for(Eint i = 0; i < Size; i++)
+    for (Eint i = 0; i < Size; i++)
       fprintf(out, fmt, Array[i]);
   }
 }
 
-void ealFloat::PrintWithIndex(const char *fmt, FILE *stream){
+void ealFloat::PrintWithIndex(const char *fmt, FILE *stream) {
   FILE *out = stream ? stream : stdout;
   if (fmt == NULL) {
-    for(Eint i = 0; i < Size; i++)
+    for (Eint i = 0; i < Size; i++)
       enzo::print(out, "{}  {:6.3f}", i, Array[i]);
   } else {
-    for(Eint i = 0; i < Size; i++)
+    for (Eint i = 0; i < Size; i++)
       fprintf(out, fmt, i, Array[i]);
   }
 }
 
-void ealFloat::Zero(){
-
-  for(Eint i = 0; i < Size; i++)
+void ealFloat::Zero() {
+  for (Eint i = 0; i < Size; i++)
     Array[i] = 0.0;
 }
 
-void ealFloat::Log(Real start, Real end){
-
+void ealFloat::Log(Real start, Real end) {
   Eint i;
-  Real step = 1./((Real)(Size-1))*log10(end/start);
+  Real step = 1. / ((Real)(Size - 1)) * log10(end / start);
 
   Array[0] = start;
   Array[Size - 1] = end;
 
-  for( i=1; i < (Size - 1); i++)
-    Array[i] = Array[i-1]*enzo::pow(10., step); 
+  for (i = 1; i < (Size - 1); i++)
+    Array[i] = Array[i - 1] * enzo::pow(10., step);
 }
 
-
-void ealFloat::Linear(Real start, Real end){
-
+void ealFloat::Linear(Real start, Real end) {
   Eint i;
-  Real step = (end - start)/((Real)(Size-1));
+  Real step = (end - start) / ((Real)(Size - 1));
 
   Array[0] = start;
   Array[Size - 1] = end;
 
-  for( i=1; i < (Size - 1); i++)
-    Array[i] = i*step + Array[0]; 
+  for (i = 1; i < (Size - 1); i++)
+    Array[i] = i * step + Array[0];
 }
 
-Real ealFloat::Sum(){
+Real ealFloat::Sum() {
   Real result = 0;
 
-  for( Eint i=0; i < Size; i++)
-    result+=Array[i];
+  for (Eint i = 0; i < Size; i++)
+    result += Array[i];
 
   return result;
 }
 
-Real ealFloat::Min(){
+Real ealFloat::Min() {
   Real min_element = Array[0];
 
-  for( Eint i=1; i < Size; i++)
-    min_element = enzo::min( min_element, Array[i] );
+  for (Eint i = 1; i < Size; i++)
+    min_element = enzo::min(min_element, Array[i]);
 
   return min_element;
 }
 
-Real ealFloat::Max(){
+Real ealFloat::Max() {
   Real max_element = Array[0];
 
-  for( Eint i=1; i < Size; i++)
-    max_element = enzo::max( max_element, Array[i] );
+  for (Eint i = 1; i < Size; i++)
+    max_element = enzo::max(max_element, Array[i]);
 
   return max_element;
 }
 
-void ealFloat::ReduceSum(){
-
+void ealFloat::ReduceSum() {
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
-  std::int32_t array_size = (std::int32_t) Size;
-  Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
-			       enzo::mpi_type<Real>(), MPI_SUM, MPI_COMM_WORLD );
+  std::int32_t array_size = (std::int32_t)Size;
+  Eint mpi_err =
+      MPI_Allreduce(Array, RecvBuffer, array_size, enzo::mpi_type<Real>(), MPI_SUM, MPI_COMM_WORLD);
 
-  if( mpi_err != MPI_SUCCESS ){
+  if (mpi_err != MPI_SUCCESS) {
     enzo::print(stderr, "ealFloat::ReduceSum, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
-  for( Eint i = 0; i < Size; i++ )
+  for (Eint i = 0; i < Size; i++)
     Array[i] = RecvBuffer[i];
 
   delete[] RecvBuffer;
 #endif
-
 }
 
-void ealFloat::ReduceMin(){
-
+void ealFloat::ReduceMin() {
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
-  std::int32_t array_size = (std::int32_t) Size;
-  Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
-			       enzo::mpi_type<Real>(), MPI_MIN, MPI_COMM_WORLD );
+  std::int32_t array_size = (std::int32_t)Size;
+  Eint mpi_err =
+      MPI_Allreduce(Array, RecvBuffer, array_size, enzo::mpi_type<Real>(), MPI_MIN, MPI_COMM_WORLD);
 
-  if( mpi_err != MPI_SUCCESS ){
+  if (mpi_err != MPI_SUCCESS) {
     enzo::print(stderr, "ealFloat::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
-  for( Eint i = 0; i < Size; i++ )
+  for (Eint i = 0; i < Size; i++)
     Array[i] = RecvBuffer[i];
 
   delete[] RecvBuffer;
 #endif
-
 }
 
-void ealFloat::ReduceMax(){
-
+void ealFloat::ReduceMax() {
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
-  std::int32_t array_size = (std::int32_t) Size;
-  Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
-			       enzo::mpi_type<Real>(), MPI_MAX, MPI_COMM_WORLD );
+  std::int32_t array_size = (std::int32_t)Size;
+  Eint mpi_err =
+      MPI_Allreduce(Array, RecvBuffer, array_size, enzo::mpi_type<Real>(), MPI_MAX, MPI_COMM_WORLD);
 
-  if( mpi_err != MPI_SUCCESS ){
+  if (mpi_err != MPI_SUCCESS) {
     enzo::print(stderr, "ealFloat::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 
-  for( Eint i = 0; i < Size; i++ )
+  for (Eint i = 0; i < Size; i++)
     Array[i] = RecvBuffer[i];
 
   delete[] RecvBuffer;
 #endif
-
 }
 
-Real ealFloat::GlobalSum(){
+Real ealFloat::GlobalSum() {
 #ifdef USE_MPI
-  ealFloat temp( *this );
+  ealFloat temp(*this);
   temp.ReduceSum();
   return temp.Sum();
 #else
@@ -198,9 +182,9 @@ Real ealFloat::GlobalSum(){
 #endif
 }
 
-Real ealFloat::GlobalMin(){
+Real ealFloat::GlobalMin() {
 #ifdef USE_MPI
-  ealFloat temp( *this );
+  ealFloat temp(*this);
   temp.ReduceMin();
   return temp.Min();
 #else
@@ -208,9 +192,9 @@ Real ealFloat::GlobalMin(){
 #endif
 }
 
-Real ealFloat::GlobalMax(){
+Real ealFloat::GlobalMax() {
 #ifdef USE_MPI
-  ealFloat temp( *this );
+  ealFloat temp(*this);
   temp.ReduceMax();
   return temp.Max();
 #else
@@ -218,26 +202,21 @@ Real ealFloat::GlobalMax(){
 #endif
 }
 
-void ealFloat::Bcast(Eint FromProcessor){
-
+void ealFloat::Bcast(Eint FromProcessor) {
 #ifdef USE_MPI
-  std::int32_t array_size = (std::int32_t) Size;
-  Eint mpi_err =   MPI_Bcast( Array, array_size, 
-			     enzo::mpi_type<Real>(), FromProcessor,
-			     MPI_COMM_WORLD);
+  std::int32_t array_size = (std::int32_t)Size;
+  Eint mpi_err =
+      MPI_Bcast(Array, array_size, enzo::mpi_type<Real>(), FromProcessor, MPI_COMM_WORLD);
 
-  if( mpi_err != MPI_SUCCESS ){
+  if (mpi_err != MPI_SUCCESS) {
     enzo::print(stderr, "ealFloat::Bcast, mpi_err = {}, exiting.\n", mpi_err);
     my_exit(EXIT_FAILURE);
   }
 #endif
-
 }
 
-
-Real &ealFloat::operator[](Eint subscript){
-
-  if(subscript < 0 || subscript >=Size){
+Real &ealFloat::operator[](Eint subscript) {
+  if (subscript < 0 || subscript >= Size) {
     enzo::print(stderr, "ealFloat: subscript {} out of range.\n", subscript);
     my_exit(EXIT_FAILURE);
   }
@@ -245,11 +224,8 @@ Real &ealFloat::operator[](Eint subscript){
   return Array[subscript];
 }
 
-
-Real ealFloat::operator[](Eint subscript) const
-{ 
-
-  if(subscript < 0 || subscript >=Size){
+Real ealFloat::operator[](Eint subscript) const {
+  if (subscript < 0 || subscript >= Size) {
     enzo::print(stderr, "ealFloat: subscript {} out of range.\n", subscript);
     my_exit(EXIT_FAILURE);
   }
@@ -257,205 +233,185 @@ Real ealFloat::operator[](Eint subscript) const
   return Array[subscript];
 }
 
-const ealFloat &ealFloat::operator=(const ealFloat &right){
-
-  if(Size != right.Size && right.Size != 1){
+const ealFloat &ealFloat::operator=(const ealFloat &right) {
+  if (Size != right.Size && right.Size != 1) {
     enzo::print(stderr, "ealFloat::assignment Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
-  if( &right != this ){
-    if( right.Size != 1){
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] = right.Array[i];
-    }else{
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] = right.Array[0];
+  if (&right != this) {
+    if (right.Size != 1) {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] = right.Array[i];
+    } else {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] = right.Array[0];
     }
   }
 
   return *this;
 }
 
-const ealFloat &ealFloat::operator=(const Real &right){
+const ealFloat &ealFloat::operator=(const Real &right) {
+  for (Eint i = 0; i < Size; i++)
+    Array[i] = right;
 
-  for( Eint i = 0; i < Size; i++ )
-      Array[i] = right;
-
-  return *this;  
+  return *this;
 }
 
-
 /********** Addition **********/
-const ealFloat 
-&ealFloat::operator+=(const ealFloat &right){
-
-  if(Size != right.Size && right.Size != 1){
+const ealFloat &ealFloat::operator+=(const ealFloat &right) {
+  if (Size != right.Size && right.Size != 1) {
     enzo::print(stderr, "ealFloat::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
-  if( &right != this ){
-    if( right.Size != 1){
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] += right.Array[i];
-    }else{
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] += right.Array[0];
+  if (&right != this) {
+    if (right.Size != 1) {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] += right.Array[i];
+    } else {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] += right.Array[0];
     }
   }
-  
+
   return *this;
 }
 
-const ealFloat &ealFloat::operator+=(const Real &right){
-
-  for( Eint i = 0; i < Size; i++ )
+const ealFloat &ealFloat::operator+=(const Real &right) {
+  for (Eint i = 0; i < Size; i++)
     Array[i] += right;
 
   return *this;
 }
 
 /********** Subtraction **********/
-const ealFloat 
-&ealFloat::operator-=(const ealFloat &right){
-
-  if(Size != right.Size && right.Size != 1){
+const ealFloat &ealFloat::operator-=(const ealFloat &right) {
+  if (Size != right.Size && right.Size != 1) {
     enzo::print(stderr, "ealFloat::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
-  if( &right != this ){
-    if( right.Size != 1){
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] -= right.Array[i];
-    }else{
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] -= right.Array[0];
+  if (&right != this) {
+    if (right.Size != 1) {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] -= right.Array[i];
+    } else {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] -= right.Array[0];
     }
   }
-  
+
   return *this;
 }
 
-const ealFloat &ealFloat::operator-=(const Real &right){
-
-  for( Eint i = 0; i < Size; i++ )
+const ealFloat &ealFloat::operator-=(const Real &right) {
+  for (Eint i = 0; i < Size; i++)
     Array[i] -= right;
 
   return *this;
 }
 
 /********** Multiplication **********/
-const ealFloat 
-&ealFloat::operator*=(const ealFloat &right){
-
-  if(Size != right.Size && right.Size != 1){
+const ealFloat &ealFloat::operator*=(const ealFloat &right) {
+  if (Size != right.Size && right.Size != 1) {
     enzo::print(stderr, "ealFloat::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
-  if( &right != this ){
-    if( right.Size != 1){
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] *= right.Array[i];
-    }else{
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] *= right.Array[0];
+  if (&right != this) {
+    if (right.Size != 1) {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] *= right.Array[i];
+    } else {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] *= right.Array[0];
     }
   }
-  
+
   return *this;
 }
 
-const ealFloat &ealFloat::operator*=(const Real &right){
-
-  for( Eint i = 0; i < Size; i++ )
+const ealFloat &ealFloat::operator*=(const Real &right) {
+  for (Eint i = 0; i < Size; i++)
     Array[i] *= right;
 
   return *this;
 }
 
 /********** Division **********/
-const ealFloat 
-&ealFloat::operator/=(const ealFloat &right){
-
-  if(Size != right.Size && right.Size != 1){
+const ealFloat &ealFloat::operator/=(const ealFloat &right) {
+  if (Size != right.Size && right.Size != 1) {
     enzo::print(stderr, "ealFloat::Math Error Size {} != right.Size {}.\n", Size, right.Size);
     my_exit(EXIT_FAILURE);
   }
 
-  if( &right != this ){
-    if( right.Size != 1){
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] /= right.Array[i];
-    }else{
-      for( Eint i = 0; i < Size; i++ )
-	Array[i] /= right.Array[0];
+  if (&right != this) {
+    if (right.Size != 1) {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] /= right.Array[i];
+    } else {
+      for (Eint i = 0; i < Size; i++)
+        Array[i] /= right.Array[0];
     }
   }
-  
+
   return *this;
 }
 
-const ealFloat &ealFloat::operator/=(const Real &right){
-
-  for( Eint i = 0; i < Size; i++ )
+const ealFloat &ealFloat::operator/=(const Real &right) {
+  for (Eint i = 0; i < Size; i++)
     Array[i] /= right;
 
   return *this;
 }
 
-
 /******** Math Ops ********/
-const ealFloat 
-ealFloat::operator+(const ealFloat &right){
-  ealFloat result( *this );
+const ealFloat ealFloat::operator+(const ealFloat &right) {
+  ealFloat result(*this);
   result += right;
   return result;
 }
 
-const ealFloat ealFloat::operator+(const Real &right){
-  ealFloat result( *this );
+const ealFloat ealFloat::operator+(const Real &right) {
+  ealFloat result(*this);
   result += right;
   return result;
 }
 
-const ealFloat 
-ealFloat::operator-(const ealFloat &right){
-  ealFloat result( *this );
+const ealFloat ealFloat::operator-(const ealFloat &right) {
+  ealFloat result(*this);
   result -= right;
   return result;
 }
 
-const ealFloat ealFloat::operator-(const Real &right){
-  ealFloat result( *this );
+const ealFloat ealFloat::operator-(const Real &right) {
+  ealFloat result(*this);
   result -= right;
   return result;
 }
 
-const ealFloat 
-ealFloat::operator*(const ealFloat &right){
-  ealFloat result( *this );
+const ealFloat ealFloat::operator*(const ealFloat &right) {
+  ealFloat result(*this);
   result *= right;
   return result;
 }
 
-const ealFloat ealFloat::operator*(const Real &right){
-  ealFloat result( *this );
+const ealFloat ealFloat::operator*(const Real &right) {
+  ealFloat result(*this);
   result *= right;
   return result;
 }
 
-const ealFloat 
-ealFloat::operator/(const ealFloat &right){
-  ealFloat result( *this );
+const ealFloat ealFloat::operator/(const ealFloat &right) {
+  ealFloat result(*this);
   result /= right;
   return result;
 }
 
-const ealFloat ealFloat::operator/(const Real &right){
-  ealFloat result( *this );
+const ealFloat ealFloat::operator/(const Real &right) {
+  ealFloat result(*this);
   result /= right;
   return result;
 }

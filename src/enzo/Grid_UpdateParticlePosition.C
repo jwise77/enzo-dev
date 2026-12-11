@@ -18,7 +18,7 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -30,76 +30,67 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "ActiveParticle.h"
- 
+
 /* function prototypes */
- 
+
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
- 
- 
-Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate)
-{
- 
+
+Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
   /* Return if this doesn't concern us. */
   /* OffProcessorUpdate defaults to FALSE */
   if (ProcessorNumber != MyProcessorNumber && OffProcessorUpdate == FALSE)
     return SUCCESS;
- 
-  if (NumberOfParticles == 0 && NumberOfActiveParticles == 0) return SUCCESS;
- 
+
+  if (NumberOfParticles == 0 && NumberOfActiveParticles == 0)
+    return SUCCESS;
+
   FLOAT a = 1.0, dadt;
   Eint i, dim;
- 
-//  if (debug)
-//    printf("UpdateParticlePosition: moving %" ISYM" particles forward by %" FSYM".\n",
-//	   NumberOfParticles, TimeStep);
- 
+
+  //  if (debug)
+  //    printf("UpdateParticlePosition: moving %" ISYM" particles forward by %" FSYM".\n",
+  //	   NumberOfParticles, TimeStep);
+
   /* If using comoving coordinates, divide the acceleration by a(t) first.
      (We use abs(TimeStep) because this routine is occasionally used to
      move particles forward dt and then immediately reverse this (-dt);
      using abs(dt) keeps things consistent). */
- 
+
   if (ComovingCoordinates)
-    if (CosmologyComputeExpansionFactor(Time + 0.5*fabs(TimeStep), &a, &dadt)
-	== FAIL) {
-            ENZO_FAIL("Error in CsomologyComputeExpansionFactors.");
+    if (CosmologyComputeExpansionFactor(Time + 0.5 * fabs(TimeStep), &a, &dadt) == FAIL) {
+      ENZO_FAIL("Error in CsomologyComputeExpansionFactors.");
     }
- 
-  Real Coefficient = TimeStep/a;
+
+  Real Coefficient = TimeStep / a;
   /* Loop over dimensions. */
 
   if (NumberOfParticles > 0) {
     for (dim = 0; dim < GridRank; dim++) {
- 
       /* Error check. */
- 
+
       if (ParticleVelocity[dim] == NULL) {
         ENZO_FAIL("No ParticleVelocity present.");
       }
- 
-      /* update velocities. */
- 
 
-   
-    for (i = 0; i < NumberOfParticles; i++)
-      ParticlePosition[dim][i] += Coefficient*ParticleVelocity[dim][i];
- 
-    /* wrap particle positions for periodic case.
+      /* update velocities. */
+
+      for (i = 0; i < NumberOfParticles; i++)
+        ParticlePosition[dim][i] += Coefficient * ParticleVelocity[dim][i];
+
+      /* wrap particle positions for periodic case.
        (now done in CommunicationTransferParticles) */
- 
-      
     }
   }
 
   if (NumberOfActiveParticles > 0) {
     for (i = 0; i < NumberOfActiveParticles; i++) {
-
-      FLOAT* appos;
-      Real* apvel;
+      FLOAT *appos;
+      Real *apvel;
       appos = ActiveParticles[i]->ReturnPosition();
       apvel = ActiveParticles[i]->ReturnVelocity();
 
       for (dim = 0; dim < GridRank; dim++)
-        appos[dim] += Coefficient*apvel[dim];
+        appos[dim] += Coefficient * apvel[dim];
 
       ActiveParticles[i]->SetPosition(appos);
 

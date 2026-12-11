@@ -26,14 +26,12 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 
-Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                    Eint level, Eint from_topgrid);
+Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
+                     Eint from_topgrid);
 
 Eint CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData) {
   /* Check for libyt call: cycle-based. */
-  if (MetaData.CycleNumber >= CycleLastLibytCall + CycleSkipLibytCall   &&
-      CycleSkipLibytCall > 0) {
-
+  if (MetaData.CycleNumber >= CycleLastLibytCall + CycleSkipLibytCall && CycleSkipLibytCall > 0) {
     CycleLastLibytCall += CycleSkipLibytCall;
 
     // Call libyt in situ routine
@@ -41,11 +39,10 @@ Eint CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData)
   }
 
   /* Check for libyt call: time-based. */
-  if (MetaData.Time >= TimeLastLibytCall + dtLibytCall &&
-      dtLibytCall > 0.0) {
-
+  if (MetaData.Time >= TimeLastLibytCall + dtLibytCall && dtLibytCall > 0.0) {
     TimeLastLibytCall += dtLibytCall;
-    std::cout << "(CheckForLibytCall) TimeLastLibytCall -- after: " << TimeLastLibytCall << std::endl;
+    std::cout << "(CheckForLibytCall) TimeLastLibytCall -- after: " << TimeLastLibytCall
+              << std::endl;
 
     // Call libyt in situ routine
     CallInSitulibyt(LevelArray, &MetaData, 0, 1);
@@ -54,4 +51,4 @@ Eint CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData)
   return SUCCESS;
 }
 
-#endif // #ifdef USE_LIBYT
+#endif  // #ifdef USE_LIBYT

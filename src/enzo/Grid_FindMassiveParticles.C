@@ -22,9 +22,7 @@
 #include "Grid.h"
 
 Eint grid::FindMassiveParticles(Real min_mass, Eint level, FLOAT *pos[], Eint &npart,
-			       Eint CountOnly)
-{
-
+                                Eint CountOnly) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -39,38 +37,36 @@ Eint grid::FindMassiveParticles(Real min_mass, Eint level, FLOAT *pos[], Eint &n
   AdjustedMass = 1.5 * min_mass * pow(8.0, level);
 
   if (CountOnly == TRUE) {
-
     for (i = 0; i < NumberOfParticles; i++)
-      if (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER &&
-	  ParticleMass[i] > AdjustedMass) {
-	inside = true;
-	for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	  inside &= (ParticlePosition[dim][i] >= RefineRegionLeftEdge[dim] &&
-		     ParticlePosition[dim][i] <= RefineRegionRightEdge[dim]);
-	  if (!inside) break;
-	}
-	if (inside) npart++;
-      } // ENDIF low-resolution DM particle
-  } // ENDIF CountOnly
+      if (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER && ParticleMass[i] > AdjustedMass) {
+        inside = true;
+        for (dim = 0; dim < MAX_DIMENSION; dim++) {
+          inside &= (ParticlePosition[dim][i] >= RefineRegionLeftEdge[dim] &&
+                     ParticlePosition[dim][i] <= RefineRegionRightEdge[dim]);
+          if (!inside)
+            break;
+        }
+        if (inside)
+          npart++;
+      }  // ENDIF low-resolution DM particle
+  }  // ENDIF CountOnly
   else {
-
     for (i = 0; i < NumberOfParticles; i++)
-      if (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER &&
-	  ParticleMass[i] > AdjustedMass) {
-	inside = true;
-	for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	  inside &= (ParticlePosition[dim][i] >= RefineRegionLeftEdge[dim] &&
-		     ParticlePosition[dim][i] <= RefineRegionRightEdge[dim]);
-	  if (!inside) break;
-	}
-	if (inside) {
-	  for (dim = 0; dim < MAX_DIMENSION; dim++)
-	    pos[dim][npart] = ParticlePosition[dim][i];
-	  npart++;
-	} // ENDIF inside
-      } // ENDIF low-resolution DM particle
-  } // ENDELSE CountOnly
+      if (ParticleType[i] == PARTICLE_TYPE_DARK_MATTER && ParticleMass[i] > AdjustedMass) {
+        inside = true;
+        for (dim = 0; dim < MAX_DIMENSION; dim++) {
+          inside &= (ParticlePosition[dim][i] >= RefineRegionLeftEdge[dim] &&
+                     ParticlePosition[dim][i] <= RefineRegionRightEdge[dim]);
+          if (!inside)
+            break;
+        }
+        if (inside) {
+          for (dim = 0; dim < MAX_DIMENSION; dim++)
+            pos[dim][npart] = ParticlePosition[dim][i];
+          npart++;
+        }  // ENDIF inside
+      }  // ENDIF low-resolution DM particle
+  }  // ENDELSE CountOnly
 
   return SUCCESS;
-
 }

@@ -22,11 +22,8 @@
 #ifdef TRANSFER
 #include "FSProb.h"
 
-
-Eint FSProb::Dump(EnzoVector *ucur)
-{
-
-  if (debug) 
+Eint FSProb::Dump(EnzoVector *ucur) {
+  if (debug)
     enzo::print(stderr, "\n\nDumping FSProb:\n");
 
   if (debug) {
@@ -55,10 +52,10 @@ Eint FSProb::Dump(EnzoVector *ucur)
   }
 
   char *ofile = new char[12];
-  strcpy(ofile,"Ef.vec");
-  if (debug) 
+  strcpy(ofile, "Ef.vec");
+  if (debug)
     enzo::print(stderr, "  writing FS radiation to {}\n", ofile);
-  sol->writeall(ofile,0);
+  sol->writeall(ofile, 0);
 
   return SUCCESS;
 }

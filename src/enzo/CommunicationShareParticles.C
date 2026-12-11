@@ -14,7 +14,7 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -35,11 +35,8 @@ static MPI_Datatype MPI_ParticleMoveList;
 std::int32_t compare_proc(const void *a, const void *b);
 std::int32_t compare_grid(const void *a, const void *b);
 
-Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
-				Eint &NumberOfReceives,
-				particle_data* &SharedList)
-{
-
+Eint CommunicationShareParticles(Eint *NumberToMove, particle_data *&SendList,
+                                 Eint &NumberOfReceives, particle_data *&SharedList) {
   Eint proc;
 
   // In order to call Alltoallv, we need to sort the list by
@@ -49,7 +46,7 @@ Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
   for (proc = 0; proc < NumberOfProcessors; proc++)
     TotalNumberToMove += NumberToMove[proc];
   //qsort(SendList, TotalNumberToMove, particle_data_size, compare_proc);
-  std::sort(SendList, SendList+TotalNumberToMove, cmp_proc());
+  std::sort(SendList, SendList + TotalNumberToMove, cmp_proc());
 
   SharedList = NULL;
 
@@ -63,19 +60,19 @@ Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
 #endif /* USE_MPI */
 
   if (NumberOfProcessors > 1) {
-
 #ifdef USE_MPI
 
     Eint i, NumberOfSends;
 
     /* Generate a new MPI type corresponding to the ParticleMoveList data. */
- 
+
     if (FirstTimeCalled) {
       Count = sizeof(particle_data);
       //  fprintf(stderr, "Size of ParticleMoveList %" ISYM"\n", Count);
       stat = MPI_Type_contiguous(Count, DataTypeByte, &MPI_ParticleMoveList);
       stat |= MPI_Type_commit(&MPI_ParticleMoveList);
-      if (stat != MPI_SUCCESS) ENZO_FAIL("");
+      if (stat != MPI_SUCCESS)
+        ENZO_FAIL("");
       FirstTimeCalled = FALSE;
     }
 
@@ -113,14 +110,15 @@ Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
     /******************************
        Share the particle counts
     ******************************/
-    
-    stat = MPI_Alltoall(NumberToMove, SendCount, DataTypeInt,
-			RecvListCount, RecvCount, DataTypeInt, MPI_COMM_WORLD);
-    if (stat != MPI_SUCCESS) ENZO_FAIL("");
+
+    stat = MPI_Alltoall(NumberToMove, SendCount, DataTypeInt, RecvListCount, RecvCount, DataTypeInt,
+                        MPI_COMM_WORLD);
+    if (stat != MPI_SUCCESS)
+      ENZO_FAIL("");
 
     /* Allocate buffers and generated displacement list. */
 
-    NumberOfReceives = 0;  
+    NumberOfReceives = 0;
     for (i = 0; i < NumberOfProcessors; i++) {
       MPI_RecvListDisplacements[i] = NumberOfReceives;
       NumberOfReceives += RecvListCount[i];
@@ -128,47 +126,45 @@ Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
     }
 
     SharedList = new particle_data[NumberOfReceives];
- 
+
     /******************************
           Share the particles
     ******************************/
 
     stat = MPI_Alltoallv(SendList, MPI_SendListCount, MPI_SendListDisplacements,
-			   MPI_ParticleMoveList,
-			 SharedList, MPI_RecvListCount, MPI_RecvListDisplacements,
-			   MPI_ParticleMoveList,
-			 MPI_COMM_WORLD);
-    if (stat != MPI_SUCCESS) ENZO_FAIL("");
+                         MPI_ParticleMoveList, SharedList, MPI_RecvListCount,
+                         MPI_RecvListDisplacements, MPI_ParticleMoveList, MPI_COMM_WORLD);
+    if (stat != MPI_SUCCESS)
+      ENZO_FAIL("");
 
 #ifdef MPI_INSTRUMENTATION
     endtime = MPI_Wtime();
-    timer[9] += endtime-starttime;
-    counter[9] ++;
+    timer[9] += endtime - starttime;
+    counter[9]++;
     timer[10] += double(NumberOfReceives);
-    GlobalCommunication += endtime-starttime;
-    CommunicationTime += endtime-starttime;
+    GlobalCommunication += endtime - starttime;
+    CommunicationTime += endtime - starttime;
 #endif /* MPI_INSTRUMENTATION */
- 
-    delete [] MPI_SendListCount;
-    delete [] MPI_SendListDisplacements;
 
-    delete [] RecvListCount;
-    delete [] MPI_RecvListCount;
-    delete [] MPI_RecvListDisplacements;
+    delete[] MPI_SendListCount;
+    delete[] MPI_SendListDisplacements;
 
-#endif /* USE_MPI */    
+    delete[] RecvListCount;
+    delete[] MPI_RecvListCount;
+    delete[] MPI_RecvListDisplacements;
 
-  } // ENDIF multi-processor
+#endif /* USE_MPI */
+
+  }  // ENDIF multi-processor
   else {
     NumberOfReceives = TotalNumberToMove;
     SharedList = SendList;
   }
-  
+
   // First sort the list by destination grid, so the searching for
   // grids is more efficient.
   //qsort(SharedList, NumberOfReceives, particle_data_size, compare_grid);
-  std::sort(SharedList, SharedList+NumberOfReceives, cmp_grid());
+  std::sort(SharedList, SharedList + NumberOfReceives, cmp_grid());
 
   return SUCCESS;
-
 }

@@ -11,9 +11,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define SIEXTERN
+#define SIEXTERN
 #else /* DEFINE_STORAGE */
-# define SIEXTERN extern
+#define SIEXTERN extern
 #endif /* DEFINE_STORAGE */
 
 /* Flag indicating whether to use fixed perturbation mass. */

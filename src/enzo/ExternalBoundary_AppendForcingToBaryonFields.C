@@ -13,7 +13,7 @@
 /    SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -23,22 +23,18 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint ExternalBoundary::AppendForcingToBaryonFields()
-{
- 
+
+Eint ExternalBoundary::AppendForcingToBaryonFields() {
   /* BaryonFields. */
- 
+
   BoundaryFieldType[NumberOfBaryonFields++] = Velocity1;
   if (BoundaryRank > 1)
     BoundaryFieldType[NumberOfBaryonFields++] = Velocity2;
   if (BoundaryRank > 2)
-  BoundaryFieldType[NumberOfBaryonFields++] = Velocity3;
- 
- 
+    BoundaryFieldType[NumberOfBaryonFields++] = Velocity3;
+
   if (debug)
     enzo::print("ForcingAppendedToBoundary NBF {}\n", NumberOfBaryonFields);
- 
+
   return SUCCESS;
- 
 }

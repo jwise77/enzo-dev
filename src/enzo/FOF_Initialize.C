@@ -41,18 +41,15 @@
 
 /************************************************************************/
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-int SysMkdir (const char *startDir, const char *directory);
+int SysMkdir(const char *startDir, const char *directory);
 
 /************************************************************************/
 
-void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
-		    FOFData &D, bool SmoothData)
-{
-
+void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FOFData &D,
+                    bool SmoothData) {
   /* Check if the FOF directory exists */
 
   char FOF_dir[MAX_LINE_LENGTH];
@@ -66,40 +63,37 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Get enzo units */
 
-  Real TemperatureUnits, DensityUnits, LengthUnits, 
-    VelocityUnits, TimeUnits;
-  double MassUnits=1;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
+  double MassUnits = 1;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, &MassUnits, MetaData->Time);
-  
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
+           MetaData->Time);
+
   // Time = a = 1/(1+z).  In enzo, the scale factor is in units of (1+z0).
   FLOAT a = 1, dadt;
   if (ComovingCoordinates) {
     // Mpc/h -> kpc
     D.BoxSize = 1e3 * ComovingBoxSize / HubbleConstantNow;
-  
+
     CosmologyComputeExpansionFactor(MetaData->Time, &a, &dadt);
     D.Time = a / (1 + InitialRedshift);
-  }
-  else {
+  } else {
     D.BoxSize = LengthUnits / kpc_cm;
     D.Time = 1.0;
   }
 
   // Critical density in units of Msun / kpc^3
-  D.RhoCritical0 = 1.4775867e31 * 
-    ((3.0 * enzo::pow(100 * HubbleConstantNow / 3.086e19, 2)) / (8.0 * pi * GRAVITY));
+  D.RhoCritical0 = 1.4775867e31 * ((3.0 * enzo::pow(100 * HubbleConstantNow / 3.086e19, 2)) /
+                                   (8.0 * pi * GRAVITY));
   //D.RhoCritical /= pow(D.Time, 3);
 
   // Sometimes MassUnits is infinite (in cgs) when using single
   // precision, so calculate it in double precision.
 
-  Eint TopGridDims3 = MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * 
-    MetaData->TopGridDims[2];
+  Eint TopGridDims3 =
+      MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * MetaData->TopGridDims[2];
 
-  MassUnits = (double) DensityUnits * pow(LengthUnits, 3.0) /
-    TopGridDims3;
+  MassUnits = (double)DensityUnits * pow(LengthUnits, 3.0) / TopGridDims3;
 
   // Copy other cosmology parameters
   D.Omega = OmegaMatterNow;
@@ -109,10 +103,10 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   // length for potential computation.  Be careful about nested grid
   // simulations.
 
-  Real StaticRegionCellWidth[MAX_STATIC_REGIONS+1];
+  Real StaticRegionCellWidth[MAX_STATIC_REGIONS + 1];
   Eint i, level, FinestStaticLevel = 0;
   LevelHierarchyEntry *Temp;
-  
+
   D.NumPart = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
@@ -120,30 +114,28 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   // Search for the finest nested static grid
   for (i = 0; i < MAX_STATIC_REGIONS; i++)
-    FinestStaticLevel = enzo::max(StaticRefineRegionLevel[i]+1, FinestStaticLevel);
+    FinestStaticLevel = enzo::max(StaticRefineRegionLevel[i] + 1, FinestStaticLevel);
 
-  D.SearchRadius = D.LinkLength * D.BoxSize / pow(TopGridDims3, 1.0/3) / 
-    pow(RefineBy, FinestStaticLevel);
+  D.SearchRadius =
+      D.LinkLength * D.BoxSize / pow(TopGridDims3, 1.0 / 3) / pow(RefineBy, FinestStaticLevel);
 
   // softening length for potential computation
-  D.Epsilon = 0.05 * D.BoxSize / pow(TopGridDims3, 1.0/3) / 
-    pow(RefineBy, FinestStaticLevel);
+  D.Epsilon = 0.05 * D.BoxSize / pow(TopGridDims3, 1.0 / 3) / pow(RefineBy, FinestStaticLevel);
 
   // Pre-compute cell widths for each static region (for adaptive smoothing)
   StaticRegionCellWidth[0] = D.BoxSize / MetaData->TopGridDims[0];
   for (i = 0; i < MAX_STATIC_REGIONS; i++) {
     if (StaticRefineRegionRightEdge[i][0] > 0)
-      StaticRegionCellWidth[i+1] = D.BoxSize / MetaData->TopGridDims[0] /
-	pow(RefineBy, StaticRefineRegionLevel[i]+1);
+      StaticRegionCellWidth[i + 1] =
+          D.BoxSize / MetaData->TopGridDims[0] / pow(RefineBy, StaticRefineRegionLevel[i] + 1);
     else
-      StaticRegionCellWidth[i+1] = 0;
+      StaticRegionCellWidth[i + 1] = 0;
   }
 
   if (debug && !SmoothData) {
     enzo::print(stdout, "Inline halo finder starting...\n");
     enzo::print(stdout, "FOF: Comoving linking length: {:g} kpc\n", D.SearchRadius);
   }
-
 
   /****************** MOVE PARTICLES TO P-GROUPFINDER ******************/
 
@@ -162,7 +154,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
       if (MyProcessorNumber == Temp->GridData->ReturnProcessorNumber())
-	NumberOfLocalParticles += Temp->GridData->ReturnNumberOfParticles();
+        NumberOfLocalParticles += Temp->GridData->ReturnNumberOfParticles();
 
   // Allocate memory
   Plocal = new FOF_particle_data[NumberOfLocalParticles];
@@ -171,8 +163,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   Index = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
-      Temp->GridData->MoveParticlesFOF(level, Plocal, Index, D,
-				       VelocityUnits, MassUnits, COPY_OUT);
+      Temp->GridData->MoveParticlesFOF(level, Plocal, Index, D, VelocityUnits, MassUnits, COPY_OUT);
       Temp->GridData->SetNumberOfParticles(0);
     }
 
@@ -185,7 +176,6 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   D.Noffset = new PINT[NumberOfProcessors];
 
   if (NumberOfProcessors == 1) {
-
     D.Nlocal = NumberOfLocalParticles;
     D.Nslab[0] = NumberOfLocalParticles;
     D.NtoLeft[0] = 0;
@@ -194,13 +184,12 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     D.Noffset[0] = 0;
 
     allocate_memory(D);
-    memcpy(D.P+1, Plocal, sizeof(FOF_particle_data)*NumberOfLocalParticles);
-    delete [] Plocal;
+    memcpy(D.P + 1, Plocal, sizeof(FOF_particle_data) * NumberOfLocalParticles);
+    delete[] Plocal;
 
-  } // ENDIF serial
+  }  // ENDIF serial
 
   else {
-
     Nslab_local = new PINT[NumberOfProcessors];
     NtoLeft_local = new PINT[NumberOfProcessors];
     NtoRight_local = new PINT[NumberOfProcessors];
@@ -214,10 +203,9 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       D.NtoRight[proc] = 0;
       D.Nshadow[proc] = 0;
       D.Noffset[proc] = 0;
-    } 
+    }
 
     for (i = 0; i < NumberOfLocalParticles; i++) {
-
       slab = Plocal[i].slab;
       Nslab_local[slab]++;
 
@@ -225,67 +213,64 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 	 depending on which static grid the particle is in. */
 
       if (SmoothData) {
+        sr = D.LinkLength * StaticRegionCellWidth[0];
+        for (region = MAX_STATIC_REGIONS - 1; region >= 0; region--) {
+          if (StaticRefineRegionLevel[region] < 0)
+            continue;
+          inside = true;
+          for (dim = 0; dim < 3; dim++) {
+            inside &= Plocal[i].Pos[dim] >= StaticRefineRegionLeftEdge[region][dim] &&
+                      Plocal[i].Pos[dim] <= StaticRefineRegionRightEdge[region][dim];
+            if (!inside)
+              break;
+          }  // ENDFOR dim
 
-	sr = D.LinkLength * StaticRegionCellWidth[0];
-	for (region = MAX_STATIC_REGIONS-1; region >= 0; region--) {
-	  if (StaticRefineRegionLevel[region] < 0)
-	    continue;
-	  inside = true;
-	  for (dim = 0; dim < 3; dim++) {
-	    inside &= 
-	      Plocal[i].Pos[dim] >= StaticRefineRegionLeftEdge[region][dim] &&
-	      Plocal[i].Pos[dim] <= StaticRefineRegionRightEdge[region][dim];
-	    if (!inside)
-	      break;
-	  } // ENDFOR dim
+          if (inside) {
+            sr = D.LinkLength * StaticRegionCellWidth[region + 1];
+            break;
+          }
 
-	  if (inside) {
-	    sr = D.LinkLength * StaticRegionCellWidth[region+1];
-	    break;
-	  }
+        }  // ENDFOR region
 
-	} // ENDFOR region
-
-      } // ENDIF SmoothData
+      }  // ENDIF SmoothData
       else
-	sr = D.SearchRadius;
+        sr = D.SearchRadius;
 
       // Left and right "shadows"
-      if (Plocal[i].Pos[0] < (slab*(D.BoxSize / NumberOfProcessors) + sr))
-	NtoLeft_local[slab]++;
+      if (Plocal[i].Pos[0] < (slab * (D.BoxSize / NumberOfProcessors) + sr))
+        NtoLeft_local[slab]++;
 
-      if (Plocal[i].Pos[0] > ((slab+1)*(D.BoxSize / NumberOfProcessors) - sr))
-	NtoRight_local[slab]++;
+      if (Plocal[i].Pos[0] > ((slab + 1) * (D.BoxSize / NumberOfProcessors) - sr))
+        NtoRight_local[slab]++;
 
-    } // ENDFOR particles
+    }  // ENDFOR particles
 
 #ifdef USE_MPI
     // Get counts over all processors
-    MPI_Allreduce(Nslab_local, D.Nslab, NumberOfProcessors, enzo::mpi_type<PINT>(),
-		  MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(NtoLeft_local, D.NtoLeft, NumberOfProcessors, enzo::mpi_type<PINT>(),
-		  MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(NtoRight_local, D.NtoRight, NumberOfProcessors, enzo::mpi_type<PINT>(),
-		  MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(Nslab_local, D.Nslab, NumberOfProcessors, enzo::mpi_type<PINT>(), MPI_SUM,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(NtoLeft_local, D.NtoLeft, NumberOfProcessors, enzo::mpi_type<PINT>(), MPI_SUM,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(NtoRight_local, D.NtoRight, NumberOfProcessors, enzo::mpi_type<PINT>(), MPI_SUM,
+                  MPI_COMM_WORLD);
 #endif
 
     for (proc = 0; proc < NumberOfProcessors; proc++) {
-      
-      if (proc < NumberOfProcessors-1)
-	D.Nshadow[proc] += D.NtoLeft[proc+1];
+      if (proc < NumberOfProcessors - 1)
+        D.Nshadow[proc] += D.NtoLeft[proc + 1];
       else
-	D.Nshadow[proc] += D.NtoLeft[0];
+        D.Nshadow[proc] += D.NtoLeft[0];
 
       if (proc > 0)
-	D.Nshadow[proc] += D.NtoRight[proc-1];
+        D.Nshadow[proc] += D.NtoRight[proc - 1];
       else
-	D.Nshadow[proc] += D.NtoRight[NumberOfProcessors-1];
+        D.Nshadow[proc] += D.NtoRight[NumberOfProcessors - 1];
 
-    } // ENDFOR processors
+    }  // ENDFOR processors
 
     for (proc = 0; proc < NumberOfProcessors; proc++)
       for (j = 0, D.Noffset[proc] = 0; j < proc; j++)
-	D.Noffset[proc] += D.Nslab[j];
+        D.Noffset[proc] += D.Nslab[j];
 
     /* Now we need to sort the local particles by slab, so we can send
        them to their correct processor (==slab) */
@@ -302,11 +287,11 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     PINT *disp_local, *disp_recv, *Nslab_recv;
 
     disp_local = new PINT[NumberOfProcessors];
-    disp_recv  = new PINT[NumberOfProcessors];
+    disp_recv = new PINT[NumberOfProcessors];
     Nslab_recv = new PINT[NumberOfProcessors];
 
     MPI_disp_local = new int[NumberOfProcessors];
-    MPI_disp_recv  = new int[NumberOfProcessors];
+    MPI_disp_recv = new int[NumberOfProcessors];
     MPI_Nslab_local = new int[NumberOfProcessors];
     MPI_Nslab_recv = new int[NumberOfProcessors];
 
@@ -320,7 +305,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     // First gather the number of local particles on each processor
 #ifdef USE_MPI
     MPI_Alltoall(Nslab_local, 1, enzo::mpi_type<PINT>(), Nslab_recv, 1, enzo::mpi_type<PINT>(),
-		 MPI_COMM_WORLD);
+                 MPI_COMM_WORLD);
 #endif
 
     TotalRecv = 0;
@@ -335,30 +320,28 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     // data types)
     for (proc = 0; proc < NumberOfProcessors; proc++) {
       MPI_Nslab_local[proc] = ptype_size * Nslab_local[proc];
-      MPI_Nslab_recv[proc]  = ptype_size * Nslab_recv[proc];
-      MPI_disp_local[proc]  = ptype_size * disp_local[proc];
-      MPI_disp_recv[proc]   = ptype_size * disp_recv[proc];
+      MPI_Nslab_recv[proc] = ptype_size * Nslab_recv[proc];
+      MPI_disp_local[proc] = ptype_size * disp_local[proc];
+      MPI_disp_recv[proc] = ptype_size * disp_recv[proc];
     }
 
     // Now we can do the big collective call
 #ifdef USE_MPI
-    MPI_Alltoallv(Plocal, MPI_Nslab_local, MPI_disp_local, MPI_BYTE,
-		  D.P+1, MPI_Nslab_recv, MPI_disp_recv, MPI_BYTE,
-		  MPI_COMM_WORLD);
+    MPI_Alltoallv(Plocal, MPI_Nslab_local, MPI_disp_local, MPI_BYTE, D.P + 1, MPI_Nslab_recv,
+                  MPI_disp_recv, MPI_BYTE, MPI_COMM_WORLD);
 #endif
 
-    delete [] Plocal;
-    delete [] Nslab_local;
-    delete [] NtoLeft_local;
-    delete [] NtoRight_local;
-    delete [] Nslab_recv;
-    delete [] disp_local;
-    delete [] disp_recv;
-    delete [] MPI_disp_local;
-    delete [] MPI_disp_recv;
-    delete [] MPI_Nslab_local;
-    delete [] MPI_Nslab_recv;
+    delete[] Plocal;
+    delete[] Nslab_local;
+    delete[] NtoLeft_local;
+    delete[] NtoRight_local;
+    delete[] Nslab_recv;
+    delete[] disp_local;
+    delete[] disp_recv;
+    delete[] MPI_disp_local;
+    delete[] MPI_disp_recv;
+    delete[] MPI_Nslab_local;
+    delete[] MPI_Nslab_recv;
 
-  } // ENDELSE multi-processor
-
+  }  // ENDELSE multi-processor
 }

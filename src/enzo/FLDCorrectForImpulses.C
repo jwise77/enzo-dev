@@ -33,15 +33,11 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[],
-			  Eint level, Star *AllStars, FLOAT FLDTime, 
-			  Real dtFLD)
-{
-
+Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[], Eint level,
+                           Star *AllStars, FLOAT FLDTime, Real dtFLD) {
   RadiationSourceEntry *RS = NULL;
   Star *cstar = NULL;
 
@@ -51,15 +47,15 @@ Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[],
   Real TimeFraction, Lifetime, energies[MAX_ENERGY_BINS];
   LevelHierarchyEntry *Temp;
 
-
   switch (field) {
-  case kdissH2I:
-    sigma = 3.71e-18;
-    break;
-  default:
-    if (debug) enzo::print(stderr, "radiation field = {}\n", field);
-    ENZO_FAIL("Free-streaming radiation field not recognized.");
-    break;
+    case kdissH2I:
+      sigma = 3.71e-18;
+      break;
+    default:
+      if (debug)
+        enzo::print(stderr, "radiation field = {}\n", field);
+      ENZO_FAIL("Free-streaming radiation field not recognized.");
+      break;
   }
 
   /* Loop over stars or sources, looking for ones that were created
@@ -72,54 +68,51 @@ Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[],
 
   /* If using cosmology, get units. */
 
-  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, 
-    TimeUnits;
+  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, PhotonTime);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
   // Convert from #/s to RT units
-  LConv = (double) TimeUnits / pow(LengthUnits,3);
+  LConv = (double)TimeUnits / pow(LengthUnits, 3);
 
   while (RS != NULL && cstar != NULL) {
-
     if (ProblemType == 50) {
       // Check if this source was created since the last FLD timestep.
       // Only add its flux once!
-      if (RS->AddedEmissivity || RS->CreationTime < FLDTime-dtFLD)
-	continue;
+      if (RS->AddedEmissivity || RS->CreationTime < FLDTime - dtFLD)
+        continue;
       BirthTime = RS->CreationTime;
       Position = RS->Position;
       Luminosity = RS->Luminosity * RS->SED[3] / LConv;
       TimeFraction = (enzo::min(RS->CreationTime + RS->LifeTime, FLDTime) -
-		      enzo::max(RS->CreationTime, FLDTime-dtFLD)) / dtFLD;
+                      enzo::max(RS->CreationTime, FLDTime - dtFLD)) /
+                     dtFLD;
       RS->AddedEmissivity = true;
     } else {
       BirthTime = cstar->ReturnBirthTime();
-      if (cstar->ReturnEmissivityFlag() || BirthTime < FLDTime-dtFLD)
-	continue;
+      if (cstar->ReturnEmissivityFlag() || BirthTime < FLDTime - dtFLD)
+        continue;
       Lifetime = cstar->ReturnLifetime();
       Position = cstar->ReturnPosition();
       cstar->ComputePhotonRates(TimeUnits, nbins, energies, LL);
       Luminosity = LL[3];
-      TimeFraction = (enzo::min(BirthTime + Lifetime, FLDTime) -
-		      enzo::max(BirthTime, FLDTime-dtFLD)) / dtFLD;
+      TimeFraction =
+          (enzo::min(BirthTime + Lifetime, FLDTime) - enzo::max(BirthTime, FLDTime - dtFLD)) /
+          dtFLD;
       cstar->AddEmissivityFlag();
     }
 
     Luminosity *= TimeFraction;
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-	Temp->GridData->AddRadiationImpulse(field, Luminosity, sigma, BirthTime,
-					    Position);
-    
+        Temp->GridData->AddRadiationImpulse(field, Luminosity, sigma, BirthTime, Position);
+
     if (ProblemType == 50)
       RS = RS->NextSource;
     else
       cstar = cstar->NextStar;
 
-  } // ENDWHILE sources/stars
+  }  // ENDWHILE sources/stars
 
   return SUCCESS;
-
 }

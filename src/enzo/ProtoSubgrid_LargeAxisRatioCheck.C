@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -19,11 +19,9 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
- 
-Eint ProtoSubgrid::LargeAxisRatioCheck(Eint &SplitDim, Eint GridEnds[MAX_DIMENSION*2][2], Real CriticalRatio)
-{
 
+Eint ProtoSubgrid::LargeAxisRatioCheck(Eint &SplitDim, Eint GridEnds[MAX_DIMENSION * 2][2],
+                                       Real CriticalRatio) {
   SplitDim = -1;
 
   if (GridRank == 1)
@@ -32,27 +30,25 @@ Eint ProtoSubgrid::LargeAxisRatioCheck(Eint &SplitDim, Eint GridEnds[MAX_DIMENSI
   /* Find longest and shortest dimension. */
 
   Eint DimLong = this->ReturnNthLongestDimension(0);
-  Eint DimShort = this->ReturnNthLongestDimension(GridRank-1);
+  Eint DimShort = this->ReturnNthLongestDimension(GridRank - 1);
 
   /* If ratio of longest to shortest is above a critical value, then split grid
      in half along longest dimension. */
 
-  if (Real(GridDimension[DimLong])/Real(GridDimension[DimShort]) > CriticalRatio) {
-
-
+  if (Real(GridDimension[DimLong]) / Real(GridDimension[DimShort]) > CriticalRatio) {
     SplitDim = DimLong;
-    Eint Center = (GridDimension[SplitDim]-1)/2;
+    Eint Center = (GridDimension[SplitDim] - 1) / 2;
     //printf("GridDims are %" ISYM ",\n",Center,SplitDim);
-    GridEnds[SplitDim*2][0] = StartIndex[SplitDim];
-    GridEnds[SplitDim*2][1] = StartIndex[SplitDim] + Center;
-    GridEnds[SplitDim*2+1][0] = enzo::min(GridEnds[SplitDim*2][1]+1, EndIndex[SplitDim]);
-    GridEnds[SplitDim*2+1][1] = EndIndex[SplitDim];
+    GridEnds[SplitDim * 2][0] = StartIndex[SplitDim];
+    GridEnds[SplitDim * 2][1] = StartIndex[SplitDim] + Center;
+    GridEnds[SplitDim * 2 + 1][0] = enzo::min(GridEnds[SplitDim * 2][1] + 1, EndIndex[SplitDim]);
+    GridEnds[SplitDim * 2 + 1][1] = EndIndex[SplitDim];
 
     //    printf("Ori GridEnds: %" ISYM " %" ISYM "\n",StartIndex[SplitDim],EndIndex[SplitDim]);
     // printf("New GridEnds: %" ISYM " %" ISYM " %" ISYM " %" ISYM "\n",GridEnds[SplitDim*2][0],GridEnds[SplitDim*2][1],GridEnds[SplitDim*2+1][0],GridEnds[SplitDim*2+1][1]);
     // printf("Original grid ratio %g; new grid ratios %g\n",float(GridDimension[DimLong])/float(GridDimension[DimShort]),float(GridDimension[DimLong])/2.0/float(GridDimension[DimShort]));
     // printf("LeftEdge is %g %g %g\n",GridLeftEdge[0],GridLeftEdge[1],GridLeftEdge[2]);
   }
- 
+
   return SUCCESS;
 }

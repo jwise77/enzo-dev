@@ -9,15 +9,15 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -32,9 +32,7 @@
 #include "CommunicationUtilities.h"
 
 Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
-				       Eint NumberOfGrids)
-{
-
+                                        Eint NumberOfGrids) {
   Eint i, j, idx;
   Eint stride = NUMBER_ENZO_PARTICLE_TYPES + MAX_ACTIVE_PARTICLE_TYPES;
   Eint *buffer = new Eint[NumberOfGrids * stride];
@@ -42,22 +40,22 @@ Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
   for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += stride)
     if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       buffer[idx] = GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles();
-      buffer[idx+1] = GridHierarchyPointer[i]->GridData->ReturnNumberOfStars();
-      buffer[idx+2] = GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles();
+      buffer[idx + 1] = GridHierarchyPointer[i]->GridData->ReturnNumberOfStars();
+      buffer[idx + 2] = GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles();
       for (j = 0; j < MAX_ACTIVE_PARTICLE_TYPES; j++) {
         if (j < EnabledActiveParticlesCount) {
-          buffer[idx+3+j] = GridHierarchyPointer[i]->GridData->
-            ReturnNumberOfActiveParticlesOfThisType(j);
+          buffer[idx + 3 + j] =
+              GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticlesOfThisType(j);
         } else {
-          buffer[idx+3+j] = 0.;
+          buffer[idx + 3 + j] = 0.;
         }
       }
     } else {
       buffer[idx] = 0;
-      buffer[idx+1] = 0;
-      buffer[idx+2] = 0;
+      buffer[idx + 1] = 0;
+      buffer[idx + 2] = 0;
       for (j = 0; j < MAX_ACTIVE_PARTICLE_TYPES; j++) {
-        buffer[idx+3+j] = 0;
+        buffer[idx + 3 + j] = 0;
       }
     }
 
@@ -67,16 +65,14 @@ Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
 
   for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += stride) {
     GridHierarchyPointer[i]->GridData->SetNumberOfParticles(buffer[idx]);
-    GridHierarchyPointer[i]->GridData->SetNumberOfStars(buffer[idx+1]);
-    GridHierarchyPointer[i]->GridData->SetNumberOfActiveParticles(buffer[idx+2]);
+    GridHierarchyPointer[i]->GridData->SetNumberOfStars(buffer[idx + 1]);
+    GridHierarchyPointer[i]->GridData->SetNumberOfActiveParticles(buffer[idx + 2]);
     for (j = 0; j < MAX_ACTIVE_PARTICLE_TYPES; j++) {
-      GridHierarchyPointer[i]->GridData->SetActiveParticleTypeCounts(j,
-        buffer[idx+3+j]);
+      GridHierarchyPointer[i]->GridData->SetActiveParticleTypeCounts(j, buffer[idx + 3 + j]);
     }
   }
 
-  delete [] buffer;
+  delete[] buffer;
 
   return SUCCESS;
 }
-

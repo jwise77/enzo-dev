@@ -24,12 +24,10 @@
 #include "InexactNewton.h"
 #include "global_data.h"
 
-
-Eint InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob, 
-					    EnzoVector *x, EnzoVector *s)
-{
-//   if (debug)
-//     printf("Entering InexactNewtonSolver::LinesearchStepSize routine\n");
+Eint InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob, EnzoVector *x,
+                                             EnzoVector *s) {
+  //   if (debug)
+  //     printf("Entering InexactNewtonSolver::LinesearchStepSize routine\n");
 
   // check whether linesearch needed
   LSsize = 1.0;
@@ -48,16 +46,17 @@ Eint InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob,
   fnorm = fvec->rmsnorm();
 
   if (fnorm < fnorm0) {
-    if (debug) enzo::print("   lambda = {:g}  ->  fnorm = {:g} (relchange = {:g})\n", LSsize, fnorm, fnorm/fnorm0);
+    if (debug)
+      enzo::print("   lambda = {:g}  ->  fnorm = {:g} (relchange = {:g})\n", LSsize, fnorm,
+                  fnorm / fnorm0);
     return SUCCESS;
   }
 
   // perform backtracking line-search
   while (LSsize > LSmin) {
-
     // reduce line-search step length
     LSsize *= 0.5;
-    
+
     // check residual with this step length
     if (tmp1->copy(x) != SUCCESS) {
       enzo::print(stderr, "Error in EnzoVector copy routine!\n");
@@ -74,15 +73,16 @@ Eint InexactNewtonSolver::LinesearchStepSize(NonlinearProblemABC *prob,
     fnorm = fvec->rmsnorm();
 
     if (fnorm < fnorm0) {
-      if (debug) enzo::print("   lambda = {:g}  ->  fnorm = {:g} (relchange = {:g})\n", LSsize, fnorm, fnorm/fnorm0);
+      if (debug)
+        enzo::print("   lambda = {:g}  ->  fnorm = {:g} (relchange = {:g})\n", LSsize, fnorm,
+                    fnorm / fnorm0);
       return SUCCESS;
     }
   }
-  
-  // if we've made it to this point, then LSsize < LSmin, 
+
+  // if we've made it to this point, then LSsize < LSmin,
   // so set LSsize = LSmin and return with error
   if (debug)
     enzo::print("   line search failure: returning with minimum search length\n");
   return FAIL;
-  
 }

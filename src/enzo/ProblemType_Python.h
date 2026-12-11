@@ -32,9 +32,10 @@ class ProblemType_Python;
 #include "EventHooks.h"
 
 class PythonGrid : private grid {
-    friend class ProblemType_Python;
-    public:
-        Eint Level;
+  friend class ProblemType_Python;
+
+ public:
+  Eint Level;
 };
 
 /* 
@@ -52,24 +53,20 @@ with C++ code mixed with public APIs.  It may some day become obsolete.
 
 #define PyArray_NOOWNDATA(obj) (((PyArrayObject *)(obj))->flags &= ~NPY_OWNDATA)
 
-class ProblemType_Python : public EnzoProblemType
-{
-    public:
-    ProblemType_Python();
-    ~ProblemType_Python();
-    /*PyObject *problem_creator_wrapper;*/
+class ProblemType_Python : public EnzoProblemType {
+ public:
+  ProblemType_Python();
+  ~ProblemType_Python();
+  /*PyObject *problem_creator_wrapper;*/
 
-    virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
-            HierarchyEntry &TopGrid, TopGridData &MetaData);
+  virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                    TopGridData &MetaData);
 
-    void SetField(PythonGrid *grid, Eint FieldIndex, Real *data, Eint FieldType);
-    Real* GetField(PythonGrid *grid, Eint FieldIndex);
+  void SetField(PythonGrid *grid, Eint FieldIndex, Real *data, Eint FieldType);
+  Real *GetField(PythonGrid *grid, Eint FieldIndex);
 
-    void GetGridInformation(PythonGrid *grid,
-        Eint ActiveDimensions[MAX_DIMENSION],
-        FLOAT GridLeftEdge[MAX_DIMENSION],
-        FLOAT GridRightEdge[MAX_DIMENSION]);
-
+  void GetGridInformation(PythonGrid *grid, Eint ActiveDimensions[MAX_DIMENSION],
+                          FLOAT GridLeftEdge[MAX_DIMENSION], FLOAT GridRightEdge[MAX_DIMENSION]);
 };
 
 #endif /* USE_PYTHON */

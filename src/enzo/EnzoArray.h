@@ -1,86 +1,79 @@
 #ifndef ARRAY_H_
 #define ARRAY_H_
 
-template<typename T>
-class EnzoArray
-{
-public:
-
-  EnzoArray(Eint rank, Eint *dims, Eint *start, Eint *end,
-	    FLOAT *cell_size=NULL, Eint derived=FALSE){
-    
+template <typename T>
+class EnzoArray {
+ public:
+  EnzoArray(Eint rank, Eint *dims, Eint *start, Eint *end, FLOAT *cell_size = NULL,
+            Eint derived = FALSE) {
     this->DerivedType = derived;
     Eint i;
     this->Rank = rank;
-    
-    for(i = 0; i < MAX_DIMENSION; i++){
+
+    for (i = 0; i < MAX_DIMENSION; i++) {
       this->Dimension[i] = 0;
       this->StartIndex[i] = 0;
       this->EndIndex[i] = 0;
       this->CellWidth[i] = 0.0;
     }
-    
-    for(i = 0; i < rank; i++){
+
+    for (i = 0; i < rank; i++) {
       this->Dimension[i] = dims[i];
       this->StartIndex[i] = start[i];
       this->EndIndex[i] = end[i];
-      if(cell_size)
-	this->CellWidth[i] = cell_size[i];
+      if (cell_size)
+        this->CellWidth[i] = cell_size[i];
     }
-    
+
     Array = NULL;
-    
-    for(i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++){
+
+    for (i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++) {
       Vector[i] = NULL;
     }
   };
 
   // No real destructor, because it doesn't allocate data.
-  ~EnzoArray(){
-
+  ~EnzoArray() {
     // If this is derived data, we delete the fields.
     // ONLY if this is derived data.
-    if(this->DerivedType){
-
-      if(this->Array){
-	delete [] this->Array;
+    if (this->DerivedType) {
+      if (this->Array) {
+        delete[] this->Array;
       }
 
-      for(Eint i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++){
-	if(this->Vector){
-	  delete [] this->Vector[i];
-	}
-      }    
+      for (Eint i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++) {
+        if (this->Vector) {
+          delete[] this->Vector[i];
+        }
+      }
     }
   };
 
-  Eint Rank;                        // number of dimensions
-  Eint Dimension[MAX_DIMENSION];    // total dimensions of all grids
-  Eint StartIndex[MAX_DIMENSION];   // starting index of the active region
+  Eint Rank;                       // number of dimensions
+  Eint Dimension[MAX_DIMENSION];   // total dimensions of all grids
+  Eint StartIndex[MAX_DIMENSION];  // starting index of the active region
                                    //   (zero based)
-  Eint EndIndex[MAX_DIMENSION];     // stoping index of the active region
+  Eint EndIndex[MAX_DIMENSION];    // stoping index of the active region
                                    //   (zero based)
   FLOAT CellWidth[MAX_DIMENSION];
-  
+
   T *Array;
 
   // used for velocities and positions
   T *Vector[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 
  private:
-
   // Super scary variable. If this is true, the destructor will delete
   // the Array and Vector fields.
   Eint DerivedType;
-
 };
 
 #ifndef EnzoArrayFLOAT
 #define EnzoArrayFLOAT EnzoArray<FLOAT>
 #define EnzoArrayFloat EnzoArray<Real>
-#define EnzoArrayInt   EnzoArray<Eint>
-#define EnzoArrayPINT  EnzoArray<PINT>
-#define EnzoArrayBool  EnzoArray<bool>
+#define EnzoArrayInt EnzoArray<Eint>
+#define EnzoArrayPINT EnzoArray<PINT>
+#define EnzoArrayBool EnzoArray<bool>
 #endif
 
 #endif

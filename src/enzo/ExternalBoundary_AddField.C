@@ -27,14 +27,12 @@
 
 /* function prototypes */
 
-Eint READ_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize, 
-	    Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
-Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize, 
-	     Eint BoundaryDimension[], Eint BoundaryRank, Eint NumberOfBaryonFields);
+Eint READ_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
+             Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
+Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
+              Eint BoundaryDimension[], Eint BoundaryRank, Eint NumberOfBaryonFields);
 
-Eint ExternalBoundary::AddField(Eint FieldType)
-{
-
+Eint ExternalBoundary::AddField(Eint FieldType) {
   Eint i, j, dim, ifield, size;
 #ifdef OOC_BOUNDARY
   Eint slabsize;
@@ -55,13 +53,12 @@ Eint ExternalBoundary::AddField(Eint FieldType)
 
   for (dim = 0; dim < BoundaryRank; dim++)
     if (BoundaryDimension[dim] > 1) {
-
       /* Calculate boundary size */
 
       size = 1;
       for (i = 0; i < BoundaryRank; i++)
-	if (i != dim)
-	  size *= BoundaryDimension[i];
+        if (i != dim)
+          size *= BoundaryDimension[i];
 
 #ifdef OOC_BOUNDARY
 
@@ -70,42 +67,40 @@ Eint ExternalBoundary::AddField(Eint FieldType)
 	 won't work for simulations with different boundary types for
 	 different fields.  Does this ever happen?  */
 
-      slabsize = size/BoundaryDimension[dim];
-      bt_buffer0  = new boundary_type[slabsize];
-      bt_buffer1  = new boundary_type[slabsize];
+      slabsize = size / BoundaryDimension[dim];
+      bt_buffer0 = new boundary_type[slabsize];
+      bt_buffer1 = new boundary_type[slabsize];
       READ_BT(bt_buffer0, 0, dim, 0, slabsize, BoundaryDimension, BoundaryRank,
-	      NumberOfBaryonFields);
+              NumberOfBaryonFields);
       READ_BT(bt_buffer1, 0, dim, 1, slabsize, BoundaryDimension, BoundaryRank,
-	      NumberOfBaryonFields);
+              NumberOfBaryonFields);
 
       // Overwrite the boundary type file with the added field
-      for (field = 0; field < NumberOfBaryonFields+1; field) {
-	WRITE_BT(bt_buffer0, field, dim, 0, slabsize, BoundaryDimension,
-		 BoundaryRank, NumberOfBaryonFields+1);
-	WRITE_BT(bt_buffer1, field, dim, 1, slabsize, BoundaryDimension,
-		 BoundaryRank, NumberOfBaryonFields+1);
+      for (field = 0; field < NumberOfBaryonFields + 1; field) {
+        WRITE_BT(bt_buffer0, field, dim, 0, slabsize, BoundaryDimension, BoundaryRank,
+                 NumberOfBaryonFields + 1);
+        WRITE_BT(bt_buffer1, field, dim, 1, slabsize, BoundaryDimension, BoundaryRank,
+                 NumberOfBaryonFields + 1);
       }
-      delete [] bt_buffer0;
-      delete [] bt_buffer1;
+      delete[] bt_buffer0;
+      delete[] bt_buffer1;
 #else
       for (i = 0; i < 2; i++) {
+        /* allocate room for BoundaryType */
 
-	/* allocate room for BoundaryType */
-	
-	BoundaryType[ifield][dim][i] = new boundary_type[size];
+        BoundaryType[ifield][dim][i] = new boundary_type[size];
 
-	/* assign boundary of the new field the same as the first field */
+        /* assign boundary of the new field the same as the first field */
 
-	for (j = 0; j < size; j++)
-	  BoundaryType[ifield][dim][i][j] = BoundaryType[0][dim][i][j];
+        for (j = 0; j < size; j++)
+          BoundaryType[ifield][dim][i][j] = BoundaryType[0][dim][i][j];
 
-      }   // end of loop over dims
+      }  // end of loop over dims
 #endif /* OOC_BOUNDARY */
 
-    } // ENDIF BoundaryDimension > 1
+    }  // ENDIF BoundaryDimension > 1
 
   NumberOfBaryonFields++;
 
   return SUCCESS;
-
 }

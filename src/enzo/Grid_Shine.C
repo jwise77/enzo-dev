@@ -32,19 +32,16 @@
 
 #define MAX_HEALPIX_LEVEL 29
 
-
-
-RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS);
+RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
 FLOAT FindCrossSection(Eint type, Real energy);
 
-Eint grid::Shine(RadiationSourceEntry *RadiationSource)
-{
-
+Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  const Real EnergyThresholds[] = {13.6, 24.6, 54.4, 100.0}; //Only used for determining HI,HeI,HeII
- 
+  const Real EnergyThresholds[] = {13.6, 24.6, 54.4,
+                                   100.0};  //Only used for determining HI,HeI,HeII
+
   RadiationSourceEntry *RS = RadiationSource;
   FLOAT min_beam_zvec = 0.0, dot_prod = 0.0;
   double vec[3];
@@ -57,7 +54,7 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource)
   /* base number of rays to star with: for min_level=2 this is 192
      photon packages per source */
 
-  BasePackages = 12*(Eint)pow(4,min_level);
+  BasePackages = 12 * (Eint)pow(4, min_level);
 
   /* If using a beamed source, calculate the minimum z-component of
      the ray normal (always beamed in the polar coordinate). */
@@ -69,35 +66,37 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource)
 
   /* At most how many new Photon Packages should be allocated and
      created?  */
-  
-  NumberOfNewPhotonPackages = BasePackages*stype;
-  if (MYPROC && DEBUG) 
-    enzo::print(stdout, "grid::Shine: Maximum Number of New Photon Packages {}\n", NumberOfNewPhotonPackages);
+
+  NumberOfNewPhotonPackages = BasePackages * stype;
+  if (MYPROC && DEBUG)
+    enzo::print(stdout, "grid::Shine: Maximum Number of New Photon Packages {}\n",
+                NumberOfNewPhotonPackages);
 
   if (MyProcessorNumber != ProcessorNumber) {
-    NumberOfPhotonPackages += NumberOfNewPhotonPackages; 
+    NumberOfPhotonPackages += NumberOfNewPhotonPackages;
     return SUCCESS;
   }
 
   /* Find Multi-species fields. */
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-    DINum, DIINum, HDINum;
-  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-			HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
+  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
+                        DINum, DIINum, HDINum);
 
   /* allocate temporary array of pointers */
   FLOAT AllCellWidth[3];
-  for (dim=0; dim<GridRank; dim++) 
-    AllCellWidth[dim] =(GridRightEdge[dim] - GridLeftEdge[dim])/
-      FLOAT(GridEndIndex[dim] - GridStartIndex[dim] + 1);
+  for (dim = 0; dim < GridRank; dim++)
+    AllCellWidth[dim] = (GridRightEdge[dim] - GridLeftEdge[dim]) /
+                        FLOAT(GridEndIndex[dim] - GridStartIndex[dim] + 1);
 
   if (rand_init == 0) {
-    srand( time(NULL) );
+    srand(time(NULL));
     rand_init = 1;
   }
-  
-  if (MYPROC && DEBUG) enzo::print(stdout, "grid::Shine: Loop over sources and packages \n");
+
+  if (MYPROC && DEBUG)
+    enzo::print(stdout, "grid::Shine: Loop over sources and packages \n");
 
   Eint ebin = 0, this_type = 0, type_count = 0;
   FLOAT FuzzyLength = 0.0;
@@ -107,14 +106,13 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource)
   if (RS->Type == Episodic) {
     const Real sigma_inv = 4.0;
     Real t = PhotonTime - RS->CreationTime + dtPhoton;
-    Real frac = 2.0 * fabs(t - round(t/RS->RampTime) * RS->RampTime) /
-      RS->RampTime;
-    RampPercent = exp((frac-1)*sigma_inv);
-  } // ENDIF episodic
-  else if (PhotonTime < (RS->CreationTime + RS->RampTime)) {   
-    Real t = PhotonTime-RS->CreationTime+dtPhoton;
-    Real frac = t / (RS->RampTime+dtPhoton);
-    RampPercent = (exp(frac)-1) / (M_E-1);   // M_E = e = 2.71828...
+    Real frac = 2.0 * fabs(t - round(t / RS->RampTime) * RS->RampTime) / RS->RampTime;
+    RampPercent = exp((frac - 1) * sigma_inv);
+  }  // ENDIF episodic
+  else if (PhotonTime < (RS->CreationTime + RS->RampTime)) {
+    Real t = PhotonTime - RS->CreationTime + dtPhoton;
+    Real frac = t / (RS->RampTime + dtPhoton);
+    RampPercent = (exp(frac) - 1) / (M_E - 1);  // M_E = e = 2.71828...
     RampPercent = enzo::max(enzo::min(RampPercent, 1), 0);
   }
 
@@ -125,10 +123,11 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource)
   //ShakeSource[dim] = (-0.01 + 0.02*float(rand())/RAND_MAX) * CellWidth[dim][0];
 
   if (MYPROC && DEBUG)
-    enzo::print("Shine: ramp = {:f}, lapsed = {}/{:f}, L = {:g}\n", RampPercent, enzo::full_prec(PhotonTime-RS->CreationTime+dtPhoton), RS->LifeTime, RS->Luminosity);
+    enzo::print("Shine: ramp = {:f}, lapsed = {}/{:f}, L = {:g}\n", RampPercent,
+                enzo::full_prec(PhotonTime - RS->CreationTime + dtPhoton), RS->LifeTime,
+                RS->Luminosity);
 
-
-  /* Loop over Energy Bins  - stype is the number of energy bins */ 
+  /* Loop over Energy Bins  - stype is the number of energy bins */
   /* The types are:
    * Type0: HI Ionising Radiation
    * Type1: HeI Ionising Radiation
@@ -138,20 +137,19 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource)
    * Type5: XRAYS (which heat and ionise HI, HeI and HeII also)
    * Type6: 
    */
-  for (ebin=0; ebin < stype; ebin++) {
-
+  for (ebin = 0; ebin < stype; ebin++) {
     if (MYPROC && DEBUG)
       enzo::print(stdout, "Shine: Energy = {:f} eV", RS->Energy[ebin]);
     Real photons_per_package;
 
-    if(RS->Energy[ebin] <= 0)
+    if (RS->Energy[ebin] <= 0)
       continue;
     /* If we are doing simple H2I, H2II and HM rates continue here. */
-    if(RS->Energy[ebin] <= 13.6 && RadiativeTransferOpticallyThinH2 == 1)
+    if (RS->Energy[ebin] <= 13.6 && RadiativeTransferOpticallyThinH2 == 1)
       continue;
-    
-    photons_per_package = RampPercent * RS->Luminosity * 
-      RS->SED[ebin] * dtPhoton / Real(BasePackages);
+
+    photons_per_package =
+        RampPercent * RS->Luminosity * RS->SED[ebin] * dtPhoton / Real(BasePackages);
 
     if (ebin == 0)
       EscapedPhotonCount[0] += photons_per_package * BasePackages;
@@ -159,125 +157,120 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource)
     /* 
      * Associate Energy Bin with type e.g. IR -> XRAYS 
      */
-    if(RS->Energy[ebin] >= 0.01 && RS->Energy[ebin] < 11.2) {
+    if (RS->Energy[ebin] >= 0.01 && RS->Energy[ebin] < 11.2) {
       this_type = IR; /* IR Case */
-    }
-    else if(RS->Energy[ebin] < 13.6) {
-      this_type = LW;  /* LW Case */
-    }
-    else if (RS->Energy[ebin] < 100.0) { //Set iHI or iHeI or iHeII
-      for (type_count = 0; type_count < 3; type_count++)
-	{
-	  if (RS->Energy[ebin] >= EnergyThresholds[type_count] &&
-	      RS->Energy[ebin] <  EnergyThresholds[type_count+1]) {
-	    this_type = type_count;
-	    break;
-	  }
-	}
-    }
-    else if (RS->Energy[ebin] >= 100.0)
+    } else if (RS->Energy[ebin] < 13.6) {
+      this_type = LW;                       /* LW Case */
+    } else if (RS->Energy[ebin] < 100.0) {  //Set iHI or iHeI or iHeII
+      for (type_count = 0; type_count < 3; type_count++) {
+        if (RS->Energy[ebin] >= EnergyThresholds[type_count] &&
+            RS->Energy[ebin] < EnergyThresholds[type_count + 1]) {
+          this_type = type_count;
+          break;
+        }
+      }
+    } else if (RS->Energy[ebin] >= 100.0)
       this_type = XRAYS;
     else {
       enzo::print(stderr, "Undefined energy bin found\n");
       return FAIL;
     }
 
-    if (MYPROC && DEBUG)
-      {
-	enzo::print(stdout, "Shine: Photons/package[{}]: {:g} eV, Luminosity = {:g}\n "
-		    "Ramp Luminosity = {:g} \n "
-		    "SED = {:g}\n Photons per Package = {:g}\n Type = {}\n",
-		    ebin, RS->Energy[ebin], RS->Luminosity, RampPercent*RS->Luminosity,
-		    RS->SED[ebin], photons_per_package, this_type);
-      }
+    if (MYPROC && DEBUG) {
+      enzo::print(stdout,
+                  "Shine: Photons/package[{}]: {:g} eV, Luminosity = {:g}\n "
+                  "Ramp Luminosity = {:g} \n "
+                  "SED = {:g}\n Photons per Package = {:g}\n Type = {}\n",
+                  ebin, RS->Energy[ebin], RS->Luminosity, RampPercent * RS->Luminosity,
+                  RS->SED[ebin], photons_per_package, this_type);
+    }
 
     /* Loop over each Ray */
-    for (ray=0; ray<BasePackages; ray++) {
-
+    for (ray = 0; ray < BasePackages; ray++) {
       if (RS->Type == Beamed) {
-	pix2vec_nest64((int64_t) (1 << min_level), (int64_t) ray, vec);
-	// Dot product of the source orientation (already normalized
-	// to 1) and ray normal must be greater than cos(beaming angle)
-	dot_prod = 0.0;
-	for (dim = 0; dim < MAX_DIMENSION; dim++)
-	  dot_prod += RS->Orientation[dim] * vec[dim];
-	if (fabs(dot_prod) < min_beam_zvec)
-	  continue;
+        pix2vec_nest64((int64_t)(1 << min_level), (int64_t)ray, vec);
+        // Dot product of the source orientation (already normalized
+        // to 1) and ray normal must be greater than cos(beaming angle)
+        dot_prod = 0.0;
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          dot_prod += RS->Orientation[dim] * vec[dim];
+        if (fabs(dot_prod) < min_beam_zvec)
+          continue;
       }
 
       //      for (j=0; j<1; j++) {
       //	if (photons_per_package>tiny_number) { //removed and changed to below by Ji-hoon Kim in Sep.2009
-      if (!isnan(photons_per_package) && photons_per_package > 0) { 
-	PhotonPackageEntry *NewPack = new PhotonPackageEntry;
-	NewPack->NextPackage = PhotonPackages->NextPackage;
-	PhotonPackages->NextPackage = NewPack;
-	NewPack->PreviousPackage = PhotonPackages;
-	if (NewPack->NextPackage != NULL) 
-	  NewPack->NextPackage->PreviousPackage  = NewPack;
-	NewPack->Photons = photons_per_package;
-	NewPack->Type = this_type;
+      if (!isnan(photons_per_package) && photons_per_package > 0) {
+        PhotonPackageEntry *NewPack = new PhotonPackageEntry;
+        NewPack->NextPackage = PhotonPackages->NextPackage;
+        PhotonPackages->NextPackage = NewPack;
+        NewPack->PreviousPackage = PhotonPackages;
+        if (NewPack->NextPackage != NULL)
+          NewPack->NextPackage->PreviousPackage = NewPack;
+        NewPack->Photons = photons_per_package;
+        NewPack->Type = this_type;
 
-	// Type 6 = tracing spectrum (check Grid_WalkPhotonPackage)
-	if (RadiativeTransferTraceSpectrum) NewPack->Type = TRACINGSPECTRUM;
+        // Type 6 = tracing spectrum (check Grid_WalkPhotonPackage)
+        if (RadiativeTransferTraceSpectrum)
+          NewPack->Type = TRACINGSPECTRUM;
 
-	// Override if we're only doing hydrogen ionization
-	if (RadiativeTransferHydrogenOnly) NewPack->Type = 0;
+        // Override if we're only doing hydrogen ionization
+        if (RadiativeTransferHydrogenOnly)
+          NewPack->Type = 0;
 
-	NewPack->EmissionTimeInterval = dtPhoton;
-	NewPack->EmissionTime = PhotonTime;
-	NewPack->CurrentTime  = PhotonTime;
-	NewPack->ColumnDensity = 0;
-	NewPack->Radius = 0.;
-	NewPack->ipix = ray;
-	NewPack->level = min_level;
-	NewPack->Energy = RS->Energy[ebin];
-	NewPack->CrossSection = 0.0;
-	double dir_vec[3];
-	pix2vec_nest64((int64_t) (1 << NewPack->level), NewPack->ipix, dir_vec);
-	/* Find the cross section for each radiation type */
-	if (NewPack->Type < 4)
-	  NewPack->CrossSection = 
-	    FindCrossSection(NewPack->Type, NewPack->Energy);
-	else
-	  NewPack->CrossSection = tiny_number;
-	/* Set the photon origin to the source radius (0 = point src) */
+        NewPack->EmissionTimeInterval = dtPhoton;
+        NewPack->EmissionTime = PhotonTime;
+        NewPack->CurrentTime = PhotonTime;
+        NewPack->ColumnDensity = 0;
+        NewPack->Radius = 0.;
+        NewPack->ipix = ray;
+        NewPack->level = min_level;
+        NewPack->Energy = RS->Energy[ebin];
+        NewPack->CrossSection = 0.0;
+        double dir_vec[3];
+        pix2vec_nest64((int64_t)(1 << NewPack->level), NewPack->ipix, dir_vec);
+        /* Find the cross section for each radiation type */
+        if (NewPack->Type < 4)
+          NewPack->CrossSection = FindCrossSection(NewPack->Type, NewPack->Energy);
+        else
+          NewPack->CrossSection = tiny_number;
+        /* Set the photon origin to the source radius (0 = point src) */
 
-	NewPack->SourcePositionDiff = 0.0;
+        NewPack->SourcePositionDiff = 0.0;
 
-	for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	  FuzzyLength = RadiativeTransferSourceRadius * dir_vec[dim] * 
-	    AllCellWidth[dim] + ShakeSource[dim];
-	  NewPack->SourcePosition[dim] = RS->Position[dim] + FuzzyLength;
-	  NewPack->SourcePositionDiff += FuzzyLength * FuzzyLength;
-	}
-	NewPack->SourcePositionDiff = sqrt(NewPack->SourcePositionDiff);
-	NewPack->CurrentSource = RS->SuperSource;
+        for (dim = 0; dim < MAX_DIMENSION; dim++) {
+          FuzzyLength =
+              RadiativeTransferSourceRadius * dir_vec[dim] * AllCellWidth[dim] + ShakeSource[dim];
+          NewPack->SourcePosition[dim] = RS->Position[dim] + FuzzyLength;
+          NewPack->SourcePositionDiff += FuzzyLength * FuzzyLength;
+        }
+        NewPack->SourcePositionDiff = sqrt(NewPack->SourcePositionDiff);
+        NewPack->CurrentSource = RS->SuperSource;
 
-	/* Consider the first super source with a leaf size greater
+        /* Consider the first super source with a leaf size greater
 	   than the cell size. */
 
 #define NO_PRE_MERGE
 #ifdef PRE_MERGE
-	while (NewPack->CurrentSource != NULL &&
-	       RadiativeTransferPhotonMergeRadius * 
-	       NewPack->CurrentSource->ClusteringRadius < CellWidth[0][0])
-	  NewPack->CurrentSource = NewPack->CurrentSource->ParentSource;
+        while (NewPack->CurrentSource != NULL &&
+               RadiativeTransferPhotonMergeRadius * NewPack->CurrentSource->ClusteringRadius <
+                   CellWidth[0][0])
+          NewPack->CurrentSource = NewPack->CurrentSource->ParentSource;
 #endif
-	if(MYPROC && DEBUG == 2)  //Dumps info on 
-	  NewPack->PrintInfo();
+        if (MYPROC && DEBUG == 2)  //Dumps info on
+          NewPack->PrintInfo();
 
-//	if (DEBUG) {
-//	  printf("Shine: MBH = %" ISYM ", RS->Type = %" ISYM ", E=%g, NewPack->Type = %" ISYM "\n", 
-//	         MBH, RS->Type, RS->Energy[ebin], NewPack->Type);  
-//	  NewPack->PrintInfo();
-//	}
+        //	if (DEBUG) {
+        //	  printf("Shine: MBH = %" ISYM ", RS->Type = %" ISYM ", E=%g, NewPack->Type = %" ISYM "\n",
+        //	         MBH, RS->Type, RS->Energy[ebin], NewPack->Type);
+        //	  NewPack->PrintInfo();
+        //	}
 
-	count++;
-      } // if enough photons
-    } // Loop over BasePackages (rays)
-  } //Loop over energy bins
+        count++;
+      }  // if enough photons
+    }  // Loop over BasePackages (rays)
+  }  //Loop over energy bins
 
- 
   // Set the new number of photon packages on this grid
   NumberOfPhotonPackages += NumberOfNewPhotonPackages;
 
@@ -290,11 +283,16 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource)
       count++;
       PP = PP->NextPackage;
     }
-    if (DEBUG) enzo::print(stdout, "Shine: done.\n");
-    if (DEBUG) enzo::print(stdout, "counted {} packages\n", count);
+    if (DEBUG)
+      enzo::print(stdout, "Shine: done.\n");
+    if (DEBUG)
+      enzo::print(stdout, "counted {} packages\n", count);
   }
 
-  if (DEBUG) enzo::print(stdout, "Shine: PhotonPackages : {:p}   NextPackage  {:p}\n", static_cast<const void*>(PhotonPackages), static_cast<const void*>(PhotonPackages->NextPackage));
-  
+  if (DEBUG)
+    enzo::print(stdout, "Shine: PhotonPackages : {:p}   NextPackage  {:p}\n",
+                static_cast<const void *>(PhotonPackages),
+                static_cast<const void *>(PhotonPackages->NextPackage));
+
   return SUCCESS;
 };

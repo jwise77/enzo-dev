@@ -35,35 +35,28 @@
 #include "GroupPhotonList.h"
 #include "PhotonCommunication.h"
 
-PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
-Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[],
-				 bool local_transport,
-				 Eint &keep_transporting);
+PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[], bool local_transport,
+                                  Eint &keep_transporting);
 Eint CommunicationNumberOfPhotonSends(Eint *nPhoton, Eint size);
 //int InitiatePhotonNumberSend(int *nPhoton);
 //int InitializePhotonReceive(int group_size);
-void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
+void InsertPhotonAfter(PhotonPackageEntry *&Node, PhotonPackageEntry *&NewNode);
 #ifdef USE_MPI
-Eint InitializePhotonReceive(Eint max_size, bool local_transport, 
-			    MPI_Datatype MPI_PhotonType);
+Eint InitializePhotonReceive(Eint max_size, bool local_transport, MPI_Datatype MPI_PhotonType);
 Eint CommunicationBufferPurge(void);
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, 
-                              Eint Target, Eint Tag, MPI_Comm CommWorld, 
-			      Eint BufferSize);
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
+                               MPI_Comm CommWorld, Eint BufferSize);
 
 static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_PhotonList;
 
 #endif /* USE_MPI */
 
-Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[], 
-				 ListOfPhotonsToMove **AllPhotons,
-				 char *kt_global,
-				 Eint &keep_transporting)
-{
-
+Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
+                                  ListOfPhotonsToMove **AllPhotons, char *kt_global,
+                                  Eint &keep_transporting) {
   ListOfPhotonsToMove *Mover, *Destroyer;
   PhotonPackageEntry *ToGridPackages = NULL;
   Eint ToGridNumber, FromGridNumber;
@@ -76,38 +69,37 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
 
       ToGridNumber = Mover->ToGrid->ReturnNumberOfPhotonPackages();
       FromGridNumber = Mover->FromGrid->ReturnNumberOfPhotonPackages();
-      Mover->ToGrid->SetNumberOfPhotonPackages(ToGridNumber+1);
-      Mover->FromGrid->SetNumberOfPhotonPackages(FromGridNumber-1);
+      Mover->ToGrid->SetNumberOfPhotonPackages(ToGridNumber + 1);
+      Mover->FromGrid->SetNumberOfPhotonPackages(FromGridNumber - 1);
 
       if (Mover->PausedPhoton == FALSE)
-	ToGridPackages = Mover->ToGrid->ReturnPhotonPackagePointer();
+        ToGridPackages = Mover->ToGrid->ReturnPhotonPackagePointer();
       else
-	ToGridPackages = Mover->ToGrid->ReturnPausedPackagePointer();
+        ToGridPackages = Mover->ToGrid->ReturnPausedPackagePointer();
       Mover->PhotonPackage->NextPackage = ToGridPackages->NextPackage;
-      if (ToGridPackages->NextPackage != NULL) 
-	ToGridPackages->NextPackage->PreviousPackage = Mover->PhotonPackage;
+      if (ToGridPackages->NextPackage != NULL)
+        ToGridPackages->NextPackage->PreviousPackage = Mover->PhotonPackage;
       ToGridPackages->NextPackage = Mover->PhotonPackage;
       Mover->PhotonPackage->PreviousPackage = ToGridPackages;
-      Mover = Mover->NextPackageToMove;                // next one
+      Mover = Mover->NextPackageToMove;  // next one
 
-    } // end      while Mover != Null 
+    }  // end      while Mover != Null
 
     Mover = (*AllPhotons)->NextPackageToMove;
     while (Mover != NULL) {  // free memory
       Destroyer = Mover;
-      Mover = Mover->NextPackageToMove;                // next one	
+      Mover = Mover->NextPackageToMove;  // next one
       delete Destroyer;
     }
 
     return SUCCESS;
 
-  }  /* ENDIF serial */
+  } /* ENDIF serial */
 
 #ifdef USE_MPI
 
-  
   /* Generate a new MPI type corresponding to the PhotonList struct. */
-  
+
   if (FirstTimeCalled) {
     MPI_Type_contiguous(sizeof(GroupPhotonList), MPI_BYTE, &MPI_PhotonList);
     MPI_Type_commit(&MPI_PhotonList);
@@ -119,7 +111,7 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
 
   Eint i, dim, proc;
 
-  GroupPhotonList **SendList = new GroupPhotonList*[NumberOfProcessors];
+  GroupPhotonList **SendList = new GroupPhotonList *[NumberOfProcessors];
   Eint *PhotonCounter = new Eint[NumberOfProcessors];
   Eint *nPhoton = new Eint[NumberOfProcessors];
 
@@ -151,11 +143,10 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
   //InitiatePhotonNumberSend(nPhoton);
   CommunicationNumberOfPhotonSends(nPhoton, PHOTON_BUFFER_SIZE);
 
-
   /* Allocate memory */
 
   for (proc = 0; proc < NumberOfProcessors; proc++)
-    if (proc != MyProcessorNumber) 
+    if (proc != MyProcessorNumber)
       SendList[proc] = new GroupPhotonList[nPhoton[proc]];
     else
       SendList[proc] = NULL;
@@ -168,7 +159,6 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
 
   Mover = (*AllPhotons)->NextPackageToMove;
   while (Mover != NULL) {
-
     ToProc = Mover->ToProcessor;
     ToCount = PhotonCounter[ToProc];
 
@@ -176,19 +166,18 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
        processor, transfer them as in the serial case */
 
     if (ToProc == MyProcessorNumber) {
-
       ToGridNumber = Mover->ToGrid->ReturnNumberOfPhotonPackages();
       FromGridNumber = Mover->FromGrid->ReturnNumberOfPhotonPackages();
-      Mover->ToGrid->SetNumberOfPhotonPackages(ToGridNumber+1);
-      Mover->FromGrid->SetNumberOfPhotonPackages(FromGridNumber-1);
+      Mover->ToGrid->SetNumberOfPhotonPackages(ToGridNumber + 1);
+      Mover->FromGrid->SetNumberOfPhotonPackages(FromGridNumber - 1);
 
       if (Mover->PausedPhoton == FALSE)
-	ToGridPackages = Mover->ToGrid->ReturnPhotonPackagePointer();
+        ToGridPackages = Mover->ToGrid->ReturnPhotonPackagePointer();
       else
-	ToGridPackages = Mover->ToGrid->ReturnPausedPackagePointer();
+        ToGridPackages = Mover->ToGrid->ReturnPausedPackagePointer();
       Mover->PhotonPackage->NextPackage = ToGridPackages->NextPackage;
-      if (ToGridPackages->NextPackage != NULL) 
-	ToGridPackages->NextPackage->PreviousPackage = Mover->PhotonPackage;
+      if (ToGridPackages->NextPackage != NULL)
+        ToGridPackages->NextPackage->PreviousPackage = Mover->PhotonPackage;
       ToGridPackages->NextPackage = Mover->PhotonPackage;
       Mover->PhotonPackage->PreviousPackage = ToGridPackages;
 
@@ -197,60 +186,57 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
     } /* ENDIF same processor */
 
     else {
-
       TempLevel = Mover->ToLevel;
       TempGridNum = Mover->ToGridNum;
 
       /* Add the photon information to the send list */
 
-      SendList[ToProc][ToCount].ToLevel	       = TempLevel;
-      SendList[ToProc][ToCount].ToGrid	       = TempGridNum;
-      SendList[ToProc][ToCount].PausedPhoton   = Mover->PausedPhoton;
+      SendList[ToProc][ToCount].ToLevel = TempLevel;
+      SendList[ToProc][ToCount].ToGrid = TempGridNum;
+      SendList[ToProc][ToCount].PausedPhoton = Mover->PausedPhoton;
       SendList[ToProc][ToCount].buffer.Photons = Mover->PhotonPackage->Photons;
-      SendList[ToProc][ToCount].buffer.Type    = Mover->PhotonPackage->Type;
-      SendList[ToProc][ToCount].buffer.Energy  = Mover->PhotonPackage->Energy;
+      SendList[ToProc][ToCount].buffer.Type = Mover->PhotonPackage->Type;
+      SendList[ToProc][ToCount].buffer.Energy = Mover->PhotonPackage->Energy;
 
-      SendList[ToProc][ToCount].buffer.EmissionTimeInterval = 
-	Mover->PhotonPackage->EmissionTimeInterval;
-      SendList[ToProc][ToCount].buffer.EmissionTime	    = 
-	Mover->PhotonPackage->EmissionTime;
-      SendList[ToProc][ToCount].buffer.CurrentTime	    = 
-	Mover->PhotonPackage->CurrentTime;
-      SendList[ToProc][ToCount].buffer.ColumnDensity        = 
-	Mover->PhotonPackage->ColumnDensity;
-      SendList[ToProc][ToCount].buffer.CrossSection         = 
-	Mover->PhotonPackage->CrossSection;
+      SendList[ToProc][ToCount].buffer.EmissionTimeInterval =
+          Mover->PhotonPackage->EmissionTimeInterval;
+      SendList[ToProc][ToCount].buffer.EmissionTime = Mover->PhotonPackage->EmissionTime;
+      SendList[ToProc][ToCount].buffer.CurrentTime = Mover->PhotonPackage->CurrentTime;
+      SendList[ToProc][ToCount].buffer.ColumnDensity = Mover->PhotonPackage->ColumnDensity;
+      SendList[ToProc][ToCount].buffer.CrossSection = Mover->PhotonPackage->CrossSection;
 
       SendList[ToProc][ToCount].buffer.Radius = Mover->PhotonPackage->Radius;
-      SendList[ToProc][ToCount].buffer.ipix   = Mover->PhotonPackage->ipix;
-      SendList[ToProc][ToCount].buffer.level  = Mover->PhotonPackage->level;
+      SendList[ToProc][ToCount].buffer.ipix = Mover->PhotonPackage->ipix;
+      SendList[ToProc][ToCount].buffer.level = Mover->PhotonPackage->level;
 
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	SendList[ToProc][ToCount].buffer.SourcePosition[dim] = 
-	  Mover->PhotonPackage->SourcePosition[dim];
-      SendList[ToProc][ToCount].buffer.SourcePositionDiff = 
-	Mover->PhotonPackage->SourcePositionDiff;
+        SendList[ToProc][ToCount].buffer.SourcePosition[dim] =
+            Mover->PhotonPackage->SourcePosition[dim];
+      SendList[ToProc][ToCount].buffer.SourcePositionDiff =
+          Mover->PhotonPackage->SourcePositionDiff;
       if (Mover->PhotonPackage->CurrentSource != NULL)
-	SendList[ToProc][ToCount].buffer.SuperSourceID =
-	  Mover->PhotonPackage->CurrentSource->LeafID;
+        SendList[ToProc][ToCount].buffer.SuperSourceID =
+            Mover->PhotonPackage->CurrentSource->LeafID;
       else
-	SendList[ToProc][ToCount].buffer.SuperSourceID = -1;
+        SendList[ToProc][ToCount].buffer.SuperSourceID = -1;
 
       PhotonCounter[ToProc]++;
 
       /* Update photon count */
 
       FromNumber = Mover->FromGrid->ReturnNumberOfPhotonPackages();
-      Mover->FromGrid->SetNumberOfPhotonPackages(FromNumber-1);
+      Mover->FromGrid->SetNumberOfPhotonPackages(FromNumber - 1);
 
-//      printf("CTPh(P%" ISYM"): Photon %" ISYM" (=>P%" ISYM") :: lvl %" ISYM", grid %" ISYM", srcid=%" ISYM", L = %" GSYM"\n",
-//	     MyProcessorNumber, ToCount, ToProc, TempLevel, TempGridNum,
-//	     SendList[ToProc][ToCount].buffer.SuperSourceID,
-//	     SendList[ToProc][ToCount].buffer.Photons);
+      //      printf("CTPh(P%" ISYM"): Photon %" ISYM" (=>P%" ISYM") :: lvl %" ISYM", grid %" ISYM", srcid=%" ISYM", L = %" GSYM"\n",
+      //	     MyProcessorNumber, ToCount, ToProc, TempLevel, TempGridNum,
+      //	     SendList[ToProc][ToCount].buffer.SuperSourceID,
+      //	     SendList[ToProc][ToCount].buffer.Photons);
       if (DEBUG > 1)
-	enzo::print("CTPh(P{}): Photon {} (=>P{}) :: lvl {}, grid {}, L = {:g}\n", MyProcessorNumber, ToCount, ToProc, TempLevel, TempGridNum, SendList[ToProc][ToCount].buffer.Photons);
+        enzo::print("CTPh(P{}): Photon {} (=>P{}) :: lvl {}, grid {}, L = {:g}\n",
+                    MyProcessorNumber, ToCount, ToProc, TempLevel, TempGridNum,
+                    SendList[ToProc][ToCount].buffer.Photons);
 
-    }  /* ENDELSE different processor */
+    } /* ENDELSE different processor */
 
     Mover = Mover->NextPackageToMove;
 
@@ -266,9 +252,10 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
   if (DEBUG) {
     for (proc = 0; proc < NumberOfProcessors; proc++)
       if (PhotonCounter[proc])
-	enzo::print("CTPh(P{}): Packed {} photons into COMM buffer #{}.\n", MyProcessorNumber, PhotonCounter[proc], proc);
+        enzo::print("CTPh(P{}): Packed {} photons into COMM buffer #{}.\n", MyProcessorNumber,
+                    PhotonCounter[proc], proc);
     if (localCounter)
-      enzo::print("CTPh(P{}): Transferred {} photons locally.\n", MyProcessorNumber, localCounter);  
+      enzo::print("CTPh(P{}): Transferred {} photons locally.\n", MyProcessorNumber, localCounter);
   }
 
   /* Now that we're done reading the photon move list, delete it */
@@ -282,7 +269,7 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
     if (Mover->ToProcessor != MyProcessorNumber)
       delete dummy;
 
-    Mover = Mover->NextPackageToMove;                // next one
+    Mover = Mover->NextPackageToMove;  // next one
     delete Destroyer;
   }
 
@@ -294,7 +281,7 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
   bool local_transport;
   Eint NumberOfMessages, Offset;
   std::int32_t tag, SizeOfGroupPhotonList, Size;
-  
+
   local_transport = (localCounter > 0);
   MPI_Type_size(MPI_PhotonList, &SizeOfGroupPhotonList);
   //SizeOfGroupPhotonList = sizeof(GroupPhotonList);
@@ -310,25 +297,25 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
 #endif
 
   /* Second stage: post sends to processors */
-     
+
   for (proc = 0; proc < NumberOfProcessors; proc++)
     if (proc != MyProcessorNumber) {
       NumberOfMessages = nPhoton[proc] / PHOTON_BUFFER_SIZE;
-      if (nPhoton[proc] % PHOTON_BUFFER_SIZE > 0) NumberOfMessages++;
+      if (nPhoton[proc] % PHOTON_BUFFER_SIZE > 0)
+        NumberOfMessages++;
       //tag = MPI_PHOTONGROUP_TAG*10 + nPhoton[proc];
       tag = MPI_PHOTONGROUP_TAG;
       if (DEBUG && NumberOfMessages > 0)
-	enzo::print("CTPh(P{}): Sending {} photons to P{} ({} messages, TAG={})\n", MyProcessorNumber, nPhoton[proc], proc, NumberOfMessages, tag);
+        enzo::print("CTPh(P{}): Sending {} photons to P{} ({} messages, TAG={})\n",
+                    MyProcessorNumber, nPhoton[proc], proc, NumberOfMessages, tag);
       for (i = 0; i < NumberOfMessages; i++) {
-	Offset = i*PHOTON_BUFFER_SIZE;
-	Size = (i < NumberOfMessages-1) ? PHOTON_BUFFER_SIZE : (nPhoton[proc]-Offset);
-	CommunicationBufferedSend(SendList[proc]+Offset, 
-				  Size, MPI_PhotonList, proc, tag, 
-				  MPI_COMM_WORLD,
-				  Size*sizeof(GroupPhotonList));
-      } // ENDFOR messages
-      delete [] SendList[proc];
-    } // ENDIF other processor
+        Offset = i * PHOTON_BUFFER_SIZE;
+        Size = (i < NumberOfMessages - 1) ? PHOTON_BUFFER_SIZE : (nPhoton[proc] - Offset);
+        CommunicationBufferedSend(SendList[proc] + Offset, Size, MPI_PhotonList, proc, tag,
+                                  MPI_COMM_WORLD, Size * sizeof(GroupPhotonList));
+      }  // ENDFOR messages
+      delete[] SendList[proc];
+    }  // ENDIF other processor
 
   /* Third stage: finally receive the data and transfer them to their
      respective grids  */
@@ -336,26 +323,23 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
 #ifndef NONBLOCKING_RT
   local_transport = false;
 #endif
-  CommunicationReceiverPhotons(LevelArray, local_transport, 
-			       keep_transporting);
+  CommunicationReceiverPhotons(LevelArray, local_transport, keep_transporting);
 
   if (kt_global != NULL)
     for (proc = 0; proc < NumberOfProcessors; proc++)
-      if (proc != MyProcessorNumber && nPhoton[proc] > 0 &&
-	  kt_global[proc] != HALT_TRANSPORT) {
-	kt_global[proc] = SENT_DATA;
-	keep_transporting = 1;
+      if (proc != MyProcessorNumber && nPhoton[proc] > 0 && kt_global[proc] != HALT_TRANSPORT) {
+        kt_global[proc] = SENT_DATA;
+        keep_transporting = 1;
       }
 
   /* Clean up */
 
   CommunicationBufferPurge();
-  delete [] SendList;
-  delete [] nPhoton;
-  delete [] PhotonCounter;
+  delete[] SendList;
+  delete[] nPhoton;
+  delete[] PhotonCounter;
 
 #endif /* USE_MPI */
 
   return SUCCESS;
-
 }

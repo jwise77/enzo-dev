@@ -25,25 +25,16 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
-	     Real *TemperatureUnits, Real *TimeUnits, 
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-
-Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant, 
-					 Real TEConstant, 
-					 Real REConstant,
-					 Real VelocityConstant,
-                                         Eint   ShockDir,
-					 Eint   local)
-{
-
+Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, Real REConstant,
+                                          Real VelocityConstant, Eint ShockDir, Eint local) {
 #ifdef TRANSFER
-//   if (MyProcessorNumber == ROOT_PROCESSOR)
-//     fprintf(stdout,"Entering grid::RadHydroRadShockInitializeGrid routine\n");
- 
+  //   if (MyProcessorNumber == ROOT_PROCESSOR)
+  //     fprintf(stdout,"Entering grid::RadHydroRadShockInitializeGrid routine\n");
+
   // determine whether data should be allocated/initialized or not
   Eint NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
@@ -53,32 +44,30 @@ Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant,
   if ((NumberOfBaryonFields > 5) && (BaryonField[5] != NULL))
     return SUCCESS;
 
-
   // create necessary baryon fields
   Eint RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum;
   NumberOfBaryonFields = 0;
-  FieldType[RhoNum = NumberOfBaryonFields++]   = Density;
-  FieldType[TENum = NumberOfBaryonFields++]    = TotalEnergy;
-  if (DualEnergyFormalism) 
-    FieldType[IENum = NumberOfBaryonFields++]  = InternalEnergy;
-  FieldType[V0Num = NumberOfBaryonFields++]    = Velocity1;
-  FieldType[V1Num = NumberOfBaryonFields++]    = Velocity2;
-  FieldType[V2Num = NumberOfBaryonFields++]    = Velocity3;
-  FieldType[EgNum = NumberOfBaryonFields++]    = RadiationFreq0;
-  
+  FieldType[RhoNum = NumberOfBaryonFields++] = Density;
+  FieldType[TENum = NumberOfBaryonFields++] = TotalEnergy;
+  if (DualEnergyFormalism)
+    FieldType[IENum = NumberOfBaryonFields++] = InternalEnergy;
+  FieldType[V0Num = NumberOfBaryonFields++] = Velocity1;
+  FieldType[V1Num = NumberOfBaryonFields++] = Velocity2;
+  FieldType[V2Num = NumberOfBaryonFields++] = Velocity3;
+  FieldType[EgNum = NumberOfBaryonFields++] = RadiationFreq0;
+
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids
- 
+
   // Return if this doesn't concern us.
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   // Get various units
-  Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1,
-    VelocityUnits=1;
-  double MassUnits=1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  double MassUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, Time) == FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
@@ -91,68 +80,69 @@ Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant,
 
   // compute size of fields
   Eint size = 1;
-  for (Eint dim=0; dim<GridRank; dim++)  size *= GridDimension[dim];
- 
+  for (Eint dim = 0; dim < GridRank; dim++)
+    size *= GridDimension[dim];
+
   // allocate fields
   if (NewData == TRUE) {
     this->AllocateGrids();
- 
-    // set fluid density, total energy, [internal energy,] velocities, 
+
+    // set fluid density, total energy, [internal energy,] velocities,
     // radiation energy
     Eint i;
     Real IEConstant = TEConstant - 0.5 * VelocityConstant * VelocityConstant;
-    Real eUnits = VelocityUnits*VelocityUnits;
-    Real EUnits = DensityUnits*eUnits;
-    for (i=0; i<size; i++) {
-      BaryonField[RhoNum][i] = DensityConstant/DensityUnits;
-      BaryonField[TENum][i]  = TEConstant/eUnits;
-      BaryonField[EgNum][i]  = REConstant/EUnits;
+    Real eUnits = VelocityUnits * VelocityUnits;
+    Real EUnits = DensityUnits * eUnits;
+    for (i = 0; i < size; i++) {
+      BaryonField[RhoNum][i] = DensityConstant / DensityUnits;
+      BaryonField[TENum][i] = TEConstant / eUnits;
+      BaryonField[EgNum][i] = REConstant / EUnits;
     }
-    
-    if ( ShockDir == 0 )
-      for (i=0; i<size; i++) {
-        BaryonField[V0Num][i]  = VelocityConstant/VelocityUnits;
-        BaryonField[V1Num][i]  = 0.0;
-        BaryonField[V2Num][i]  = 0.0;
+
+    if (ShockDir == 0)
+      for (i = 0; i < size; i++) {
+        BaryonField[V0Num][i] = VelocityConstant / VelocityUnits;
+        BaryonField[V1Num][i] = 0.0;
+        BaryonField[V2Num][i] = 0.0;
       }
 
-    if ( ShockDir == 1 ) 
-      for (i=0; i<size; i++) {
-        BaryonField[V0Num][i]  = 0.0;
-        BaryonField[V1Num][i]  = VelocityConstant/VelocityUnits;
-        BaryonField[V2Num][i]  = 0.0;
+    if (ShockDir == 1)
+      for (i = 0; i < size; i++) {
+        BaryonField[V0Num][i] = 0.0;
+        BaryonField[V1Num][i] = VelocityConstant / VelocityUnits;
+        BaryonField[V2Num][i] = 0.0;
       }
 
-    if ( ShockDir == 2 ) 
-      for (i=0; i<size; i++) {
-        BaryonField[V0Num][i]  = 0.0;
-        BaryonField[V1Num][i]  = 0.0;
-        BaryonField[V2Num][i]  = VelocityConstant/VelocityUnits;
+    if (ShockDir == 2)
+      for (i = 0; i < size; i++) {
+        BaryonField[V0Num][i] = 0.0;
+        BaryonField[V1Num][i] = 0.0;
+        BaryonField[V2Num][i] = VelocityConstant / VelocityUnits;
       }
 
     if (DualEnergyFormalism)
-      for (i=0; i<size; i++)
-	BaryonField[IENum][i] = IEConstant/eUnits;
+      for (i = 0; i < size; i++)
+        BaryonField[IENum][i] = IEConstant / eUnits;
 
     if (debug) {
       enzo::print(stdout, "RadHydroRadShockInitializeGrid:\n");
       enzo::print("           ShockDir = {}\n", ShockDir);
-      
-      enzo::print("    DensityConstant = {:g}\n", DensityConstant);    
-      enzo::print("         TEConstant = {:g}\n", TEConstant);    
+
+      enzo::print("    DensityConstant = {:g}\n", DensityConstant);
+      enzo::print("         TEConstant = {:g}\n", TEConstant);
       if (DualEnergyFormalism)
-	enzo::print("         IEConstant = {:g}\n", IEConstant);    
-      enzo::print("         REConstant = {:g}\n", REConstant);    
-      
+        enzo::print("         IEConstant = {:g}\n", IEConstant);
+      enzo::print("         REConstant = {:g}\n", REConstant);
+
       enzo::print("Corresponding scaled values:\n");
-      enzo::print("    Density = {:g}\n", DensityConstant/DensityUnits);
-      enzo::print("         TE = {:g}\n", TEConstant/eUnits);
+      enzo::print("    Density = {:g}\n", DensityConstant / DensityUnits);
+      enzo::print("         TE = {:g}\n", TEConstant / eUnits);
       if (DualEnergyFormalism)
-	enzo::print("         IE = {:g}\n", IEConstant/eUnits);
-      enzo::print("         RE = {:g}\n", REConstant/EUnits);
+        enzo::print("         IE = {:g}\n", IEConstant / eUnits);
+      enzo::print("         RE = {:g}\n", REConstant / EUnits);
     }
 
-  } // end if NewData == TRUE
+  }  // end if NewData == TRUE
 
   return SUCCESS;
 
@@ -162,5 +152,4 @@ Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant,
   return FAIL;
 
 #endif
-
 }

@@ -32,28 +32,27 @@
 
 /* prototypes */
 
-Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[],
-					 TopGridData *MetaData,
-					 Eint NumberOfGrids,
-					 Eint TotalActiveParticleCountPrevious[]);
+Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                            Eint NumberOfGrids,
+                                            Eint TotalActiveParticleCountPrevious[]);
 
-Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
-			   Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-			   Eint level, Eint NumberOfNewActiveParticles[])
-{
+Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                            LevelHierarchyEntry *LevelArray[], Eint level,
+                            Eint NumberOfNewActiveParticles[]) {
   Eint i;
 
-  if (EnabledActiveParticlesCount == 0) return SUCCESS;
+  if (EnabledActiveParticlesCount == 0)
+    return SUCCESS;
 
   LCAPERF_START("ActiveParticleFinalize");
 
   /* Update the active particle counters. */
 
   CommunicationUpdateActiveParticleCount(Grids, MetaData, NumberOfGrids,
-					 NumberOfNewActiveParticles);
+                                         NumberOfNewActiveParticles);
 
 #ifdef DEBUG
-  
+
   Eint nParticles;
   ActiveParticleList ParticleList;
 
@@ -63,10 +62,11 @@ Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
     PINT IDList[nParticles];
     for (i = 0; i < nParticles; i++)
       IDList[i] = ParticleList[i]->ReturnID();
-    std::sort(IDList, IDList + sizeof(IDList)/sizeof(IDList[0]));
-    for (i = 0; i < nParticles-1; i++)
-      if (IDList[i] == IDList[i+1]) {
-	ENZO_FAIL("Two active particles have identical IDs"); }
+    std::sort(IDList, IDList + sizeof(IDList) / sizeof(IDList[0]));
+    for (i = 0; i < nParticles - 1; i++)
+      if (IDList[i] == IDList[i + 1]) {
+        ENZO_FAIL("Two active particles have identical IDs");
+      }
   }
 
 #endif
@@ -75,19 +75,15 @@ Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
 
   Eint ActiveParticleID;
 
-  for (i = 0 ; i < EnabledActiveParticlesCount; i++) {
-    
+  for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     ActiveParticleID = ActiveParticleTypeToEvaluate->GetEnabledParticleID();
-    
 
-    ActiveParticleTypeToEvaluate->
-      AfterEvolveLevel(Grids,MetaData,NumberOfGrids,LevelArray, 
-		       level, NumberOfNewActiveParticles, ActiveParticleID);
-
+    ActiveParticleTypeToEvaluate->AfterEvolveLevel(Grids, MetaData, NumberOfGrids, LevelArray,
+                                                   level, NumberOfNewActiveParticles,
+                                                   ActiveParticleID);
   }
 
   LCAPERF_STOP("ActiveParticleFinalize");
   return SUCCESS;
-
 }

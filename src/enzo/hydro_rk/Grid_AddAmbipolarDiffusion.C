@@ -27,15 +27,12 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::AddAmbipolarDiffusion()
-{
-
+Eint grid::AddAmbipolarDiffusion() {
   /* Return if this doesn't concern us. */
-  
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -44,16 +41,15 @@ Eint grid::AddAmbipolarDiffusion()
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   Eint B1Num, B2Num, B3Num, PhiNum;
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
-				   TENum, B1Num, B2Num, B3Num, PhiNum);
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
 
-  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
-    TimeUnits = 1.0, VelocityUnits = 1.0;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
+       VelocityUnits = 1.0;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
-  double A = 1.4/(3.5e13*3e-16);
-  A = A/(TimeUnits*sqrt(DensityUnits));
+  double A = 1.4 / (3.5e13 * 3e-16);
+  A = A / (TimeUnits * sqrt(DensityUnits));
 
   Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++) {
@@ -68,99 +64,95 @@ Eint grid::AddAmbipolarDiffusion()
   }
 
   /* Compute AD time step */
- 
+
   FLOAT dt_ad = dtFixed, dt1;
   FLOAT dx = CellWidth[0][0];
 
   double rho, Bx, By, Bz, B2;
   Eint nx = (GridRank > 1) ? GridDimension[0] : 0, ny = (GridRank > 2) ? GridDimension[1] : 0;
   Eint igrid;
-  Eint kmp = (GridRank > 2) ? 1 : 0,
-    jmp = (GridRank > 1) ? 1 : 0;
+  Eint kmp = (GridRank > 2) ? 1 : 0, jmp = (GridRank > 1) ? 1 : 0;
   for (Eint k = GridStartIndex[2] - kmp; k <= GridEndIndex[2] + kmp; k++) {
     for (Eint j = GridStartIndex[1] - jmp; j <= GridEndIndex[1] + jmp; j++) {
-      for (Eint i = GridStartIndex[0]-1; i <= GridEndIndex[0]+1; i++) {
-	
-	igrid = i + (j + k*ny)*nx;
+      for (Eint i = GridStartIndex[0] - 1; i <= GridEndIndex[0] + 1; i++) {
+        igrid = i + (j + k * ny) * nx;
 
-	rho = BaryonField[DensNum][igrid];
-	Bx  = BaryonField[B1Num][igrid];
-	By  = BaryonField[B2Num][igrid];
-	Bz  = BaryonField[B3Num][igrid];
-	B2  = Bx*Bx + By*By + Bz*Bz;
+        rho = BaryonField[DensNum][igrid];
+        Bx = BaryonField[B1Num][igrid];
+        By = BaryonField[B2Num][igrid];
+        Bz = BaryonField[B3Num][igrid];
+        B2 = Bx * Bx + By * By + Bz * Bz;
 
-	dt1 = 0.3*dx*pow(rho,1.5)/(A*B2)*dx;
+        dt1 = 0.3 * dx * pow(rho, 1.5) / (A * B2) * dx;
 
-	if (dt1 < dt_ad) dt_ad = dt1;
-
+        if (dt1 < dt_ad)
+          dt_ad = dt1;
       }
     }
   }
 
   enzo::print("AD time step = {}\n", enzo::full_prec(dt_ad));
-  
+
   FLOAT dt_total = 0;
   while (dt_total < dtFixed) {
-  
     /* First calculate D */
-    
+
     double dBxdy, dBxdz, dBydx, dBydz, dBzdx, dBzdy;
-    for (Eint k = GridStartIndex[2]-kmp; k <= GridEndIndex[2]+kmp; k++) {
-      for (Eint j = GridStartIndex[1]-jmp; j <= GridEndIndex[1]+jmp; j++) {
-	for (Eint i = GridStartIndex[0]-1; i <= GridEndIndex[0]+1; i++) {
+    for (Eint k = GridStartIndex[2] - kmp; k <= GridEndIndex[2] + kmp; k++) {
+      for (Eint j = GridStartIndex[1] - jmp; j <= GridEndIndex[1] + jmp; j++) {
+        for (Eint i = GridStartIndex[0] - 1; i <= GridEndIndex[0] + 1; i++) {
+          igrid = i + (j + k * ny) * nx;
 
-	  igrid = i + (j + k*ny)*nx;
-	  
-	  rho = BaryonField[DensNum][igrid];
-	  Bx  = BaryonField[B1Num][igrid];
-	  By  = BaryonField[B2Num][igrid];
-	  Bz  = BaryonField[B3Num][igrid];
-	
+          rho = BaryonField[DensNum][igrid];
+          Bx = BaryonField[B1Num][igrid];
+          By = BaryonField[B2Num][igrid];
+          Bz = BaryonField[B3Num][igrid];
 
-	  dBxdy = (BaryonField[B1Num][igrid+nx   ] - BaryonField[B1Num][igrid-nx   ]);
-	  dBxdz = (BaryonField[B1Num][igrid+nx*ny] - BaryonField[B1Num][igrid-nx*ny]);
-	  dBydx = (BaryonField[B2Num][igrid+1    ] - BaryonField[B2Num][igrid-1    ]);
-	  dBydz = (BaryonField[B2Num][igrid+nx*ny] - BaryonField[B2Num][igrid-nx*ny]);
-	  dBzdx = (BaryonField[B3Num][igrid+1    ] - BaryonField[B3Num][igrid-1    ]);
-	  dBzdy = (BaryonField[B3Num][igrid+nx   ] - BaryonField[B3Num][igrid-nx   ]);
-	  
-	  D[0][igrid] = Bx*Bz*(dBydx-dBxdy)-(By*By+Bz*Bz)*(dBzdy-dBydz)+Bx*By*(dBxdz-dBzdx);
-	  D[1][igrid] = Bx*By*(dBzdy-dBydz)-(Bx*Bx+Bz*Bz)*(dBxdz-dBzdx)+By*Bz*(dBydx-dBxdy);
-	  D[2][igrid] = By*Bz*(dBxdz-dBzdx)-(Bx*Bx+By*By)*(dBydx-dBxdy)+Bx*Bz*(dBzdy-dBydz);
+          dBxdy = (BaryonField[B1Num][igrid + nx] - BaryonField[B1Num][igrid - nx]);
+          dBxdz = (BaryonField[B1Num][igrid + nx * ny] - BaryonField[B1Num][igrid - nx * ny]);
+          dBydx = (BaryonField[B2Num][igrid + 1] - BaryonField[B2Num][igrid - 1]);
+          dBydz = (BaryonField[B2Num][igrid + nx * ny] - BaryonField[B2Num][igrid - nx * ny]);
+          dBzdx = (BaryonField[B3Num][igrid + 1] - BaryonField[B3Num][igrid - 1]);
+          dBzdy = (BaryonField[B3Num][igrid + nx] - BaryonField[B3Num][igrid - nx]);
 
-	  D[0][igrid] *= A/dx/pow(rho,1.5);
-	  D[1][igrid] *= A/dx/pow(rho,1.5);
-	  D[2][igrid] *= A/dx/pow(rho,1.5);
+          D[0][igrid] = Bx * Bz * (dBydx - dBxdy) - (By * By + Bz * Bz) * (dBzdy - dBydz) +
+                        Bx * By * (dBxdz - dBzdx);
+          D[1][igrid] = Bx * By * (dBzdy - dBydz) - (Bx * Bx + Bz * Bz) * (dBxdz - dBzdx) +
+                        By * Bz * (dBydx - dBxdy);
+          D[2][igrid] = By * Bz * (dBxdz - dBzdx) - (Bx * Bx + By * By) * (dBydx - dBxdy) +
+                        Bx * Bz * (dBzdy - dBydz);
 
-       
-	}
+          D[0][igrid] *= A / dx / pow(rho, 1.5);
+          D[1][igrid] *= A / dx / pow(rho, 1.5);
+          D[2][igrid] *= A / dx / pow(rho, 1.5);
+        }
       }
     }
-    
+
     /* Then calculte the AD term and update B field */
 
     double AD[3];
     for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-	  
-	  igrid = i + (j + k*ny)*nx;
-	  
-	  AD[0] = (D[2][igrid+nx   ]-D[2][igrid-nx   ])-(D[1][igrid+nx*ny]-D[1][igrid-nx*ny]);
-	  AD[1] = (D[0][igrid+nx*ny]-D[0][igrid-nx*ny])-(D[2][igrid+1    ]-D[2][igrid-1    ]);
-	  AD[2] = (D[1][igrid+1    ]-D[1][igrid-1    ])-(D[0][igrid+nx   ]-D[0][igrid-nx   ]);
+        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+          igrid = i + (j + k * ny) * nx;
 
-	  BaryonField[B1Num][igrid] += dt_ad/dx*AD[0];
-	  BaryonField[B2Num][igrid] += dt_ad/dx*AD[1]; 
-	  BaryonField[B3Num][igrid] += dt_ad/dx*AD[2];
+          AD[0] = (D[2][igrid + nx] - D[2][igrid - nx]) -
+                  (D[1][igrid + nx * ny] - D[1][igrid - nx * ny]);
+          AD[1] =
+              (D[0][igrid + nx * ny] - D[0][igrid - nx * ny]) - (D[2][igrid + 1] - D[2][igrid - 1]);
+          AD[2] = (D[1][igrid + 1] - D[1][igrid - 1]) - (D[0][igrid + nx] - D[0][igrid - nx]);
 
-	}
+          BaryonField[B1Num][igrid] += dt_ad / dx * AD[0];
+          BaryonField[B2Num][igrid] += dt_ad / dx * AD[1];
+          BaryonField[B3Num][igrid] += dt_ad / dx * AD[2];
+        }
       }
     }
-    
+
     dt_total += dt_ad;
-    if (dt_total + dt_ad > dtFixed) dt_ad = dtFixed - dt_total;
-    
+    if (dt_total + dt_ad > dtFixed)
+      dt_ad = dtFixed - dt_total;
   }
 
   /*for (int i = 0; i < size; i++) {
@@ -168,11 +160,9 @@ Eint grid::AddAmbipolarDiffusion()
   }
   printf("\n");*/
 
-
   for (Eint dim = 0; dim < 3; dim++) {
     delete D[dim];
   }
-  
-  return SUCCESS;
 
+  return SUCCESS;
 }

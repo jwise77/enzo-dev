@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -19,52 +19,50 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
- 
+
 Eint ProtoSubgrid::FindGridsByZeroSignature(Eint dim, Eint &NumberOfNewGrids,
-				     Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2])
-{
+                                            Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2]) {
   /* Error check */
- 
+
   if (dim >= GridRank) {
     ENZO_VFAIL("Passed dim({}) > GridRank({})\n", dim, GridRank)
   }
- 
+
   if (Signature[dim] == NULL) {
     ENZO_VFAIL("Signature {} not yet computed.\n", dim)
   }
- 
+
   /* Initialize */
- 
+
   Eint i = 0;
   NumberOfNewGrids = 0;
- 
+
   /* Loop over signature. */
- 
+
   while (i < GridDimension[dim]) {
- 
     /* Look for the start of a new subgrid. */
- 
+
     if (Signature[dim][i] != 0) {
       GridEnds[NumberOfNewGrids][0] = StartIndex[dim] + i;
- 
+
       /* Now find the end of the subgrid. */
- 
+
       while (i < GridDimension[dim] && Signature[dim][i] != 0)
-	i++;
-      GridEnds[NumberOfNewGrids++][1] = StartIndex[dim] + i-1;
+        i++;
+      GridEnds[NumberOfNewGrids++][1] = StartIndex[dim] + i - 1;
 
-      if ( NumberOfNewGrids > MAX_NUMBER_OF_SUBGRIDS ) {
-        ENZO_VFAIL("PE {} NumberOfNewGrids > MAX_NUMBER_OF_SUBGRIDS in ProtoSubgrid_FindGridsByZeroSignature\n", MyProcessorNumber)
-
+      if (NumberOfNewGrids > MAX_NUMBER_OF_SUBGRIDS) {
+        ENZO_VFAIL(
+            "PE {} NumberOfNewGrids > MAX_NUMBER_OF_SUBGRIDS in "
+            "ProtoSubgrid_FindGridsByZeroSignature\n",
+            MyProcessorNumber)
       }
-
     }
- 
+
     /* Next zone in signature. */
- 
+
     i++;
   }
- 
+
   return SUCCESS;
 }

@@ -23,9 +23,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-bool Star::ApplyFeedbackTrue(Real dt)
-{
-
+bool Star::ApplyFeedbackTrue(Real dt) {
   bool result = true;
   bool *rules;
   Eint i;
@@ -42,7 +40,7 @@ bool Star::ApplyFeedbackTrue(Real dt)
   for (i = 0; i < NumberOfRules; i++)
     result &= rules[i];
 
-  delete [] rules;
-  
+  delete[] rules;
+
   return result;
 }

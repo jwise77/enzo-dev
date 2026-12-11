@@ -68,11 +68,11 @@
 /
 ************************************************************************/
 #include "preincludes.h"
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -101,177 +101,153 @@
 #else
 void RunEventHooks(const char *, HierarchyEntry *Grid[], TopGridData &MetaData) {}
 #endif
- 
+
 /* function prototypes */
- 
+
 #ifdef TRANSFER
 #define IMPLICIT_MACRO , ImplicitSolver
 #else
-#define IMPLICIT_MACRO 
+#define IMPLICIT_MACRO
 #endif
 
-#define EXTRA_OUTPUT_MACRO(A,B) ExtraOutput(A,LevelArray,MetaData,level,Exterior IMPLICIT_MACRO,B);
-Eint ExtraOutput(Eint output_flag, LevelHierarchyEntry *LevelArray[],TopGridData *MetaData, Eint level, ExternalBoundary *Exterior
+#define EXTRA_OUTPUT_MACRO(A, B) \
+  ExtraOutput(A, LevelArray, MetaData, level, Exterior IMPLICIT_MACRO, B);
+Eint ExtraOutput(Eint output_flag, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                 Eint level, ExternalBoundary *Exterior
 #ifdef TRANSFER
-			  , ImplicitProblemABC *ImplicitSolver
+                 ,
+                 ImplicitProblemABC *ImplicitSolver
 #endif
-        , const char * output_string);
+                 ,
+                 const char *output_string);
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
-Eint SetSubgridMarker(TopGridData &MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level,
-		     Eint UpdateReplicatedGridsOnly);
-Eint  UpdateParticlePositions(grid *Grid);
-Eint  CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid,
-			     Eint NumberOfGrids, Eint level, Real dt);
-Eint ComputeDednerWaveSpeeds(TopGridData *MetaData,LevelHierarchyEntry *LevelArray[], 
-			    Eint level, FLOAT dt0);
-Eint  RebuildHierarchy(TopGridData *MetaData,
-		      LevelHierarchyEntry *LevelArray[], Eint level);
-Eint  ReportMemoryUsage(const char *header = NULL);
-Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level,
-		    TopGridData *MetaData, Eint *CycleCount, Eint open=FALSE);
-Eint CallProblemSpecificRoutines(TopGridData * MetaData, HierarchyEntry *ThisGrid,
-				Eint GridNum, Real *norm, Real TopGridTimeStep, 
-				Eint level, Eint LevelCycleCount[]);  
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                      Eint UpdateReplicatedGridsOnly);
+Eint UpdateParticlePositions(grid *Grid);
+Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid, Eint NumberOfGrids, Eint level,
+                             Real dt);
+Eint ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                             FLOAT dt0);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint ReportMemoryUsage(const char *header = NULL);
+Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                     Eint *CycleCount, Eint open = FALSE);
+Eint CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, Eint GridNum,
+                                 Real *norm, Real TopGridTimeStep, Eint level,
+                                 Eint LevelCycleCount[]);
 
 #ifdef FAST_SIB
-Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
-			Eint level, TopGridData *MetaData, FLOAT When, SiblingGridList **SiblingGridListStorage);
-#else  // !FAST_SIB
-Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[],
-                        Eint level, TopGridData *MetaData, FLOAT When);
+Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                         FLOAT When, SiblingGridList **SiblingGridListStorage);
+#else   // !FAST_SIB
+Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                         FLOAT When);
 #endif  // end FAST_SIB
- 
+
 #ifdef FAST_SIB
 Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			  SiblingGridList SiblingList[],
-			  Eint level, TopGridData *MetaData,
-			  ExternalBoundary *Exterior, LevelHierarchyEntry * Level);
+                           SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
+                           ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
 #else
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                          Eint level, TopGridData *MetaData,
-                          ExternalBoundary *Exterior, LevelHierarchyEntry * Level);
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
+                           TopGridData *MetaData, ExternalBoundary *Exterior,
+                           LevelHierarchyEntry *Level);
 #endif
-
-
 
 #ifdef SAB
 #ifdef FAST_SIB
 Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			    SiblingGridList SiblingList[],
-			    Eint level, TopGridData *MetaData,
-			    ExternalBoundary *Exterior,
-			    LevelHierarchyEntry * Level,
-			    Eint CycleNumber);
+                             SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
+                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                             Eint CycleNumber);
 #else
-Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			    Eint level, TopGridData *MetaData, 
-			    ExternalBoundary *Exterior,
-			    LevelHierarchyEntry * Level,
-			    Eint CycleNumber);
+Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
+                             TopGridData *MetaData, ExternalBoundary *Exterior,
+                             LevelHierarchyEntry *Level, Eint CycleNumber);
 #endif
 #endif
 
 Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrids,
-			 Eint NumberOfSubgrids[],
-			 fluxes **SubgridFluxesEstimate[],
-			 LevelHierarchyEntry *SUBlingList[],
-			 TopGridData *MetaData);
+                          Eint NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
+                          LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData);
 
-Eint CreateFluxes(HierarchyEntry *Grids[],fluxes **SubgridFluxesEstimate[],
-		 Eint NumberOfGrids,Eint NumberOfSubgrids[]);		 
-Eint FinalizeFluxes(HierarchyEntry *Grids[],fluxes **SubgridFluxesEstimate[],
-		 Eint NumberOfGrids,Eint NumberOfSubgrids[]);		 
-Eint RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], Eint level,
-			 TopGridData *MetaData);
+Eint CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
+                  Eint NumberOfSubgrids[]);
+Eint FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
+                    Eint NumberOfSubgrids[]);
+Eint RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData);
 
-
-Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[],TopGridData *MetaData,
-			  Eint level, ExternalBoundary *Exterior, Eint OutputNow
+Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
+                           ExternalBoundary *Exterior, Eint OutputNow
 #ifdef TRANSFER
-			  , ImplicitProblemABC *ImplicitSolver
+                           ,
+                           ImplicitProblemABC *ImplicitSolver
 #endif
-			  );
- 
-Eint ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[],
-                                      Eint level, TopGridData *MetaData,
-                                      Real * norm, Real * pTopGridTimeStep);
+);
 
-Eint ComputeStochasticForcing(TopGridData *MetaData,
-        HierarchyEntry *Grids[], Eint NumberOfGrids);
+Eint ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[], Eint level,
+                                       TopGridData *MetaData, Real *norm, Real *pTopGridTimeStep);
+
+Eint ComputeStochasticForcing(TopGridData *MetaData, HierarchyEntry *Grids[], Eint NumberOfGrids);
 
 Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level);
-Eint CreateSiblingList(HierarchyEntry ** Grids, Eint NumberOfGrids, SiblingGridList *SiblingList, 
-		      Eint StaticLevelZero,TopGridData * MetaData,Eint level);
+Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
+                       Eint StaticLevelZero, TopGridData *MetaData, Eint level);
 
-#ifdef FAST_SIB 
-Eint CreateSUBlingList(TopGridData *MetaData,
-		      LevelHierarchyEntry *LevelArray[], Eint level,
-		      SiblingGridList SiblingList[],
-		      LevelHierarchyEntry ***SUBlingList);
+#ifdef FAST_SIB
+Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                       SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList);
 #else
-Eint CreateSUBlingList(TopGridData *MetaData,
-		      LevelHierarchyEntry *LevelArray[], Eint level,
-		      LevelHierarchyEntry ***SUBlingList);
+Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                       LevelHierarchyEntry ***SUBlingList);
 #endif /* FAST_SIB */
-Eint DeleteSUBlingList(Eint NumberOfGrids,
-		      LevelHierarchyEntry **SUBlingList);
+Eint DeleteSUBlingList(Eint NumberOfGrids, LevelHierarchyEntry **SUBlingList);
 
-Eint ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData,
-                 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-                 Eint ThisLevel);
-Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
-               Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[],
-               Eint level, Eint NumberOfNewActiveParticles[]);
-Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData,
-			   Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-			   Eint ThisLevel, Star *&AllStars,
-			   Eint TotalStarParticleCountPrevious[]);
-Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData,
-			 Eint NumberOfGrids, LevelHierarchyEntry *LevelArray[], 
-			 Eint level, Star *&AllStars,
-			 Eint TotalStarParticleCountPrevious[], Eint &OutputNow);
-Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], 
-		       TopGridData *MetaData, Eint EL_level);
+Eint ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                              LevelHierarchyEntry *LevelArray[], Eint ThisLevel);
+Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                            LevelHierarchyEntry *LevelArray[], Eint level,
+                            Eint NumberOfNewActiveParticles[]);
+Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                            LevelHierarchyEntry *LevelArray[], Eint ThisLevel, Star *&AllStars,
+                            Eint TotalStarParticleCountPrevious[]);
+Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
+                          LevelHierarchyEntry *LevelArray[], Eint level, Star *&AllStars,
+                          Eint TotalStarParticleCountPrevious[], Eint &OutputNow);
+Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint EL_level);
 Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level);
 
 #ifdef TRANSFER
-Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		  Star *&AllStars, FLOAT GridTime, Eint level, Eint LoopTime = TRUE);
-Eint RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], Eint level,
-			     TopGridData *MetaData, Star *&AllStars,
-			     Real dtLevelAbove);
-Eint RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], Eint level,
-			     TopGridData *MetaData, Star *AllStars, 
-			     ImplicitProblemABC *ImplicitSolver);
+Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star *&AllStars,
+                   FLOAT GridTime, Eint level, Eint LoopTime = TRUE);
+Eint RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                              Star *&AllStars, Real dtLevelAbove);
+Eint RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
+                              Star *AllStars, ImplicitProblemABC *ImplicitSolver);
 #endif
 
-Eint ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], Eint level,
-                                  Eint NumberOfGrids,
-                                  TopGridData *MetaData);
+Eint ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], Eint level, Eint NumberOfGrids,
+                                   TopGridData *MetaData);
 
-Eint SetLevelTimeStep(HierarchyEntry *Grids[],
-        Eint NumberOfGrids, Eint level,
-        Real *dtThisLevelSoFar, Real *dtThisLevel,
-        Real dtLevelAbove);
+Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
+                      Real *dtThisLevelSoFar, Real *dtThisLevel, Real dtLevelAbove);
 
 void my_exit(Eint status);
- 
-Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-               Eint level, Eint from_topgrid);
+
+Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
+                Eint from_topgrid);
 //int CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 //               int level, int from_topgrid);
-Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                    Eint level, Eint from_topgrid);
+Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
+                     Eint from_topgrid);
 Eint MovieCycleCount[MAX_DEPTH_OF_HIERARCHY];
 double LevelWallTime[MAX_DEPTH_OF_HIERARCHY];
 double LevelZoneCycleCount[MAX_DEPTH_OF_HIERARCHY];
 double LevelZoneCycleCountPerProc[MAX_DEPTH_OF_HIERARCHY];
- 
-static Real norm = 0.0;            //AK
-static Real TopGridTimeStep = 0.0; //AK
+
+static Real norm = 0.0;             //AK
+static Real TopGridTimeStep = 0.0;  //AK
 #ifdef STATIC_SIBLING_LIST
 static Eint StaticLevelZero = 1;
 #else
@@ -280,15 +256,14 @@ static Eint StaticLevelZero = 0;
 
 extern Eint RK2SecondStepBaryonDeposit;
 
-
-Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		Eint level, Real dtLevelAbove, ExternalBoundary *Exterior
+Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                 Real dtLevelAbove, ExternalBoundary *Exterior
 #ifdef TRANSFER
-		, ImplicitProblemABC *ImplicitSolver
+                 ,
+                 ImplicitProblemABC *ImplicitSolver
 #endif
-    , FLOAT dt0, SiblingGridList *SiblingGridListStorage[] 
-		)
-{
+                 ,
+                 FLOAT dt0, SiblingGridList *SiblingGridListStorage[]) {
   /* Declarations */
 
   Eint dbx = 0;
@@ -301,12 +276,12 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   char level_name[MAX_LINE_LENGTH];
   enzo::format_to_buf(level_name, "Level_{:02d}", level);
-    
+
   // Update lcaperf "level" attribute
 #ifdef USE_LCAPERF
-  lcaperf.attribute ("level",&lcaperf_level,LCAPERF_INT);
+  lcaperf.attribute("level", &lcaperf_level, LCAPERF_INT);
 #endif
-  
+
   /* Create an array (Grids) of all the grids. */
 
   HierarchyEntry **Grids;
@@ -322,11 +297,12 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   /* Initialize the chaining mesh used in the FastSiblingLocator. */
 
-  if (dbx) enzo::print(stderr, "EL: Initialize FSL \n"); 
+  if (dbx)
+    enzo::print(stderr, "EL: Initialize FSL \n");
   SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
   SiblingGridListStorage[level] = SiblingList;
-  CreateSiblingList(Grids, NumberOfGrids, SiblingList, StaticLevelZero,MetaData,level);
-  
+  CreateSiblingList(Grids, NumberOfGrids, SiblingList, StaticLevelZero, MetaData, level);
+
   /* Adjust the refine region so that only the finest particles 
      are included.  We don't want the more massive particles
      to contaminate the high-resolution region. */
@@ -340,19 +316,19 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   /* ================================================================== */
   /* For each grid: a) interpolate boundaries from its parent.
                     b) copy any overlapping zones.  */
- 
+
   if (CheckpointRestart == FALSE) {
 #ifdef FAST_SIB
-    if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList,
-                  level, MetaData, Exterior, LevelArray[level]) == FAIL)
+    if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              LevelArray[level]) == FAIL)
       ENZO_FAIL("Error in SetBoundaryConditions (FastSib)");
 #else
-    if (SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData,
-                              Exterior, LevelArray[level]) == FAIL)
+    if (SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]) ==
+        FAIL)
       ENZO_FAIL("Error in SetBoundaryConditions (SlowSib)");
 #endif
   }
- 
+
   Grids[0]->GridData->SetNumberOfColours();
   /* Clear the boundary fluxes for all Grids (this will be accumulated over
      the subcycles below (i.e. during one current grid step) and used to by the
@@ -361,49 +337,44 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
      If we're just coming in off a CheckpointRestart, instead we take the
      fluxes that were stored in the file and then in the Grid object, and we 
      put them into the SubgridFluxesEstimate array. */
- 
-  if(CheckpointRestart == TRUE) {
+
+  if (CheckpointRestart == TRUE) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      if (Grids[grid1]->GridData->FillFluxesFromStorage(
-        &NumberOfSubgrids[grid1],
-        &SubgridFluxesEstimate[grid1]) != -1) {
+      if (Grids[grid1]->GridData->FillFluxesFromStorage(&NumberOfSubgrids[grid1],
+                                                        &SubgridFluxesEstimate[grid1]) != -1) {
         /*fprintf(stderr, "Level: %" ISYM" Grid: %" ISYM" NS: %" ISYM"\n",
             level, grid1, NumberOfSubgrids[grid1]);*/
       }
     }
   } else {
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++){
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       Grids[grid1]->GridData->ClearBoundaryFluxes();
-      if ( level > 0 )
-      Grids[grid1]->GridData->ClearAvgElectricField();
+      if (level > 0)
+        Grids[grid1]->GridData->ClearAvgElectricField();
     }
-
   }
- 
+
   /* After we calculate the ghost zones, we can initialize streaming
      data files (only on level 0) */
 
   if (MetaData->FirstTimestepAfterRestart == TRUE && level == 0)
     WriteStreamData(LevelArray, level, MetaData, MovieCycleCount);
 
-
   /* ================================================================== */
   /* Loop over grid timesteps until the elapsed time equals the timestep
      from the level above (or loop once for the top level). */
- 
+
   EXTRA_OUTPUT_MACRO(1, "Before Time Loop")
 
-  while ((CheckpointRestart == TRUE)
-        || (dtThisLevelSoFar[level] < dtLevelAbove)) {
-    if(CheckpointRestart == FALSE) {
+  while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
+    if (CheckpointRestart == FALSE) {
+      TIMER_START(level_name);
+      SetLevelTimeStep(Grids, NumberOfGrids, level, &dtThisLevelSoFar[level], &dtThisLevel[level],
+                       dtLevelAbove);
 
-    TIMER_START(level_name);
-    SetLevelTimeStep(Grids, NumberOfGrids, level, 
-        &dtThisLevelSoFar[level], &dtThisLevel[level], dtLevelAbove);
+      TimeSinceRebuildHierarchy[level] += dtThisLevel[level];
 
-    TimeSinceRebuildHierarchy[level] += dtThisLevel[level];
-
-    /* If StarFormationOncePerRootGridTimeStep, stars are only created
+      /* If StarFormationOncePerRootGridTimeStep, stars are only created
     once per root grid time step and only on MaximumRefinementLevel
     grids. The following sets the MakeStars flag for all
     MaximumRefinementLevel grids when level==0. Post star formation,
@@ -411,120 +382,111 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     prevent further star formation until the next root grid time
     step. */
 
-    /* Currently (September 2023) this is only implemented for H2REG_STAR
+      /* Currently (September 2023) this is only implemented for H2REG_STAR
     and NORMAL_STAR. MakeStars is completely ignored in all other star makers. */
 
-    if ( (STARMAKE_METHOD(H2REG_STAR) || STARMAKE_METHOD(NORMAL_STAR)) && 
-	 (level==0) && 
-	 (StarFormationOncePerRootGridTimeStep) ) {
-      /* At top level, set Grid::MakeStars to 1 for all grids.
+      if ((STARMAKE_METHOD(H2REG_STAR) || STARMAKE_METHOD(NORMAL_STAR)) && (level == 0) &&
+          (StarFormationOncePerRootGridTimeStep)) {
+        /* At top level, set Grid::MakeStars to 1 for all grids.
          Individual star maker routines will need to check
          whether or not each cell is the highest refined. */
-      LevelHierarchyEntry *Temp;
-      for (Eint i = level; i < MAX_DEPTH_OF_HIERARCHY; i++){
-        Temp = LevelArray[i];
-        while (Temp != NULL) {
-          Temp->GridData->SetMakeStars();
-          Temp = Temp->NextGridThisLevel;
+        LevelHierarchyEntry *Temp;
+        for (Eint i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
+          Temp = LevelArray[i];
+          while (Temp != NULL) {
+            Temp->GridData->SetMakeStars();
+            Temp = Temp->NextGridThisLevel;
+          }
+        }
+
+        TopGridTimeStep = LevelArray[0]->GridData->ReturnTimeStep();
+      }
+
+      /* Streaming movie output (write after all parent grids are
+       updated) */
+
+      WriteStreamData(LevelArray, level, MetaData, MovieCycleCount);
+
+      /* Initialize the star particles */
+
+      ActiveParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level);
+
+      Star *AllStars = NULL;
+      StarParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
+                             TotalStarParticleCountPrevious);
+
+      /* Calculate ClusterSMBHColdGasMass */
+
+      ClusterSMBHSumGasMass(Grids, NumberOfGrids, level);
+
+#ifdef TRANSFER
+      /* Initialize the radiative transfer */
+
+      TIMER_STOP(level_name);
+      RadiativeTransferPrepare(LevelArray, level, MetaData, AllStars, dtLevelAbove);
+      RadiativeTransferCallFLD(LevelArray, level, MetaData, AllStars, ImplicitSolver);
+
+      /* Solve the radiative transfer */
+
+      FLOAT GridTime = Grids[0]->GridData->ReturnTime() + dtThisLevel[level];
+      EvolvePhotons(MetaData, LevelArray, AllStars, GridTime, level);
+      TIMER_START(level_name);
+
+#endif /* TRANSFER */
+
+      /* trying to clear Emissivity here after FLD uses it, doesn't work */
+
+      CreateFluxes(Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
+
+      if ((HydroMethod == MHD_RK) && (level == 0))
+        ComputeDednerWaveSpeeds(MetaData, LevelArray, level, dt0);
+
+      if (debug1 && HydroMethod == MHD_RK && (MyProcessorNumber == ROOT_PROCESSOR))
+        enzo::print(stderr, "wave speeds: timestep: {}  C_h: {:g}  C_p: {:g}\n ",
+                    enzo::full_prec(dt0), C_h, C_p);
+      /* ------------------------------------------------------- */
+      /* Prepare the density field (including particle density). */
+
+      When = 0.5;
+
+#ifdef FAST_SIB
+      PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
+#else   // !FAST_SIB
+      PrepareDensityField(LevelArray, level, MetaData, When);
+#endif  // end FAST_SIB
+
+      /* Prepare normalization for random forcing. Involves top grid only. */
+
+      ComputeRandomForcingNormalization(LevelArray, 0, MetaData, &norm, &TopGridTimeStep);
+
+      /* Compute stochastic force field via FFT from the spectrum. */
+      if (DrivenFlowProfile) {
+        if (ComputeStochasticForcing(MetaData, Grids, NumberOfGrids) == FAIL) {
+          enzo::print(stderr, "Error in ComputeStochasticForcing.\n");
+          return FAIL;
         }
       }
 
-      TopGridTimeStep = LevelArray[0]->GridData->ReturnTimeStep();
+      /* ------------------------------------------------------- */
+      /* Evolve all grids by timestep dtThisLevel. */
 
-    }
-
-    /* Streaming movie output (write after all parent grids are
-       updated) */
-
-    WriteStreamData(LevelArray, level, MetaData, MovieCycleCount);
-
-    /* Initialize the star particles */
-
-    ActiveParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray,
-                             level);
-    
-    Star *AllStars = NULL;
-    StarParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray,
-			   level, AllStars, TotalStarParticleCountPrevious);
-
-    /* Calculate ClusterSMBHColdGasMass */
-
-    ClusterSMBHSumGasMass(Grids, NumberOfGrids, level);
-
-#ifdef TRANSFER
-    /* Initialize the radiative transfer */
-
-    TIMER_STOP(level_name);
-    RadiativeTransferPrepare(LevelArray, level, MetaData, AllStars, 
-			     dtLevelAbove);
-    RadiativeTransferCallFLD(LevelArray, level, MetaData, AllStars, 
-			     ImplicitSolver);
-
-    /* Solve the radiative transfer */
-	
-    FLOAT GridTime = Grids[0]->GridData->ReturnTime() + dtThisLevel[level];
-    EvolvePhotons(MetaData, LevelArray, AllStars, GridTime, level);
-    TIMER_START(level_name);
- 
-#endif /* TRANSFER */
-
-    /* trying to clear Emissivity here after FLD uses it, doesn't work */
- 
-    CreateFluxes(Grids,SubgridFluxesEstimate,NumberOfGrids,NumberOfSubgrids);
-
-    if ((HydroMethod == MHD_RK) && (level == 0))
-      ComputeDednerWaveSpeeds(MetaData, LevelArray, level, dt0);
-	
-    if (debug1 && HydroMethod == MHD_RK && (MyProcessorNumber == ROOT_PROCESSOR)) 
-      enzo::print(stderr, "wave speeds: timestep: {}  C_h: {:g}  C_p: {:g}\n ", enzo::full_prec(dt0), C_h, C_p);
-    /* ------------------------------------------------------- */
-    /* Prepare the density field (including particle density). */
-
-    When = 0.5;
-
-#ifdef FAST_SIB
-     PrepareDensityField(LevelArray,  level, MetaData, When, SiblingGridListStorage);
-#else   // !FAST_SIB
-     PrepareDensityField(LevelArray, level, MetaData, When);
-#endif  // end FAST_SIB
- 
- 
-    /* Prepare normalization for random forcing. Involves top grid only. */
- 
-    ComputeRandomForcingNormalization(LevelArray, 0, MetaData,
-				      &norm, &TopGridTimeStep);
-
-
-    /* Compute stochastic force field via FFT from the spectrum. */
-    if (DrivenFlowProfile) {
-        if (ComputeStochasticForcing(MetaData, Grids, NumberOfGrids) == FAIL) {
-            enzo::print(stderr, "Error in ComputeStochasticForcing.\n");
-            return FAIL;
-        }
-    }
-
-    /* ------------------------------------------------------- */
-    /* Evolve all grids by timestep dtThisLevel. */
-
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
- 
-        CallProblemSpecificRoutines(MetaData, Grids[grid1], grid1, &norm, 
-                TopGridTimeStep, level, LevelCycleCount);
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        CallProblemSpecificRoutines(MetaData, Grids[grid1], grid1, &norm, TopGridTimeStep, level,
+                                    LevelCycleCount);
         /* Gravity: compute acceleration field for grid and particles. */
         if (SelfGravity) {
-            if (level <= MaximumGravityRefinementLevel) {
+          if (level <= MaximumGravityRefinementLevel) {
+            /* Compute the potential. */
 
-                /* Compute the potential. */
-
-                if (level > 0)
-                    Grids[grid1]->GridData->SolveForPotential(level);
-                Grids[grid1]->GridData->ComputeAccelerations(level);
-                Grids[grid1]->GridData->CopyPotentialToBaryonField();
-            }
-            /* otherwise, interpolate potential from coarser grid, which is
+            if (level > 0)
+              Grids[grid1]->GridData->SolveForPotential(level);
+            Grids[grid1]->GridData->ComputeAccelerations(level);
+            Grids[grid1]->GridData->CopyPotentialToBaryonField();
+          }
+          /* otherwise, interpolate potential from coarser grid, which is
                now done in PrepareDensity. */
 
-        } // end: if (SelfGravity)
+        }  // end: if (SelfGravity)
 
         /* Gravity: compute field due to preset sources. */
 
@@ -544,27 +506,27 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
            }
            */
 #ifdef SAB
-    } // End of loop over grids
+      }  // End of loop over grids
 
-    //Ensure the consistency of the AccelerationField
-    SetAccelerationBoundary(Grids, NumberOfGrids,SiblingList,level, MetaData,
-            Exterior, LevelArray[level], LevelCycleCount[level]);
+      //Ensure the consistency of the AccelerationField
+      SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              LevelArray[level], LevelCycleCount[level]);
 
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-#endif //SAB.
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+#endif  //SAB.
         /* Copy current fields (with their boundaries) to the old fields
            in preparation for the new step. */
 
         Grids[grid1]->GridData->CopyBaryonFieldToOldBaryonField();
 
-	/* Call Schrodinger solver. */
+        /* Call Schrodinger solver. */
 
-	if (QuantumPressure == 1)
-	  Grids[grid1]->GridData->SchrodingerSolver(LevelCycleCount[level]);
+        if (QuantumPressure == 1)
+          Grids[grid1]->GridData->SchrodingerSolver(LevelCycleCount[level]);
 
-	// Find recently-supernova stars to add them the MagneticSupernovaList 
-	if ((UseMagneticSupernovaFeedback) && (level == MaximumRefinementLevel))
-	  Grids[grid1]->GridData->AddMagneticSupernovaeToList();
+        // Find recently-supernova stars to add them the MagneticSupernovaList
+        if ((UseMagneticSupernovaFeedback) && (level == MaximumRefinementLevel))
+          Grids[grid1]->GridData->AddMagneticSupernovaeToList();
 
         /* Call hydro solver and save fluxes around subgrids. 
          * HD_RK and MHD_RK are the 2nd order Runge-Kutta integrations, which 
@@ -572,115 +534,108 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
          * and additional boundary condition calls.
          * All others (PPM, Zeus, MHD_Li/CT) are called from SolveHydroEquations
          */
-           
 
-     if( UseHydro) {
-        if( HydroMethod != HD_RK && HydroMethod != MHD_RK ){
+        if (UseHydro) {
+          if (HydroMethod != HD_RK && HydroMethod != MHD_RK) {
             Grids[grid1]->GridData->SolveHydroEquations(LevelCycleCount[level],
-                    NumberOfSubgrids[grid1], SubgridFluxesEstimate[grid1], level);
-        }else{
-                if (HydroMethod == HD_RK)
-                    Grids[grid1]->GridData->RungeKutta2_1stStep
-                        (SubgridFluxesEstimate[grid1], NumberOfSubgrids[grid1], level, Exterior);
-                else if (HydroMethod == MHD_RK) {
-                    Grids[grid1]->GridData->MHDRK2_1stStep
-                        (SubgridFluxesEstimate[grid1], NumberOfSubgrids[grid1], level, Exterior);
-                }
-            }//hydro method
-        }//usehydro
-    }//grids
+                                                        NumberOfSubgrids[grid1],
+                                                        SubgridFluxesEstimate[grid1], level);
+          } else {
+            if (HydroMethod == HD_RK)
+              Grids[grid1]->GridData->RungeKutta2_1stStep(SubgridFluxesEstimate[grid1],
+                                                          NumberOfSubgrids[grid1], level, Exterior);
+            else if (HydroMethod == MHD_RK) {
+              Grids[grid1]->GridData->MHDRK2_1stStep(SubgridFluxesEstimate[grid1],
+                                                     NumberOfSubgrids[grid1], level, Exterior);
+            }
+          }  //hydro method
+        }  //usehydro
+      }  //grids
 
-    if( HydroMethod == HD_RK || HydroMethod == MHD_RK ){
+      if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
 #ifdef FAST_SIB
-        SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior, LevelArray[level]);
+        SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              LevelArray[level]);
 #else
         SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
 #endif
 
-
-        RK2SecondStepBaryonDeposit = 1; // set this to (0/1) to (not use/use) this extra step  //#####
-        if (RK2SecondStepBaryonDeposit && SelfGravity && UseHydro) {  
-
-            When = 0.5;
+        RK2SecondStepBaryonDeposit =
+            1;  // set this to (0/1) to (not use/use) this extra step  //#####
+        if (RK2SecondStepBaryonDeposit && SelfGravity && UseHydro) {
+          When = 0.5;
 #ifdef FAST_SIB
-            PrepareDensityField(LevelArray,  level, MetaData, When, SiblingGridListStorage);
-#else  
-            PrepareDensityField(LevelArray, level, MetaData, When);
+          PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
+#else
+          PrepareDensityField(LevelArray, level, MetaData, When);
 #endif  // end FAST_SIB
 
+          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+            /* Gravity: compute acceleration field for grid and particles. */
+            if (RK2SecondStepBaryonDeposit && SelfGravity) {
+              if (level <= MaximumGravityRefinementLevel) {
+                if (level > 0)
+                  Grids[grid1]->GridData->SolveForPotential(level);
+                Grids[grid1]->GridData->ComputeAccelerations(level);
+              }
+            }  // end: if (SelfGravity)
 
-            for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+            Grids[grid1]->GridData->ComputeAccelerationFieldExternal();
 
-                /* Gravity: compute acceleration field for grid and particles. */
-                if (RK2SecondStepBaryonDeposit && SelfGravity) {
-                    if (level <= MaximumGravityRefinementLevel) {
-                        if (level > 0) 
-                            Grids[grid1]->GridData->SolveForPotential(level) ;
-                        Grids[grid1]->GridData->ComputeAccelerations(level) ;
-                    }
-                } // end: if (SelfGravity)
+          }  // End of loop over grids
 
-                Grids[grid1]->GridData->ComputeAccelerationFieldExternal() ;
+#ifdef SAB
+          //Ensure the consistency of the AccelerationField
+          SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                  LevelArray[level], LevelCycleCount[level]);
 
-            } // End of loop over grids
-
-
-#ifdef SAB    
-            //Ensure the consistency of the AccelerationField
-            SetAccelerationBoundary(Grids, NumberOfGrids,SiblingList,level, MetaData,
-                    Exterior, LevelArray[level], LevelCycleCount[level]);
-
-#endif //SAB.    
-
+#endif  //SAB.
         }
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          if (UseHydro) {
+            if (HydroMethod == HD_RK)
+              Grids[grid1]->GridData->RungeKutta2_2ndStep(SubgridFluxesEstimate[grid1],
+                                                          NumberOfSubgrids[grid1], level, Exterior);
 
-            if (UseHydro) {
-                if (HydroMethod == HD_RK)
-                    Grids[grid1]->GridData->RungeKutta2_2ndStep
-                        (SubgridFluxesEstimate[grid1], NumberOfSubgrids[grid1], level, Exterior);
+            else if (HydroMethod == MHD_RK) {
+              Grids[grid1]->GridData->MHDRK2_2ndStep(SubgridFluxesEstimate[grid1],
+                                                     NumberOfSubgrids[grid1], level, Exterior);
+              if (UseAmbipolarDiffusion)
+                Grids[grid1]->GridData->AddAmbipolarDiffusion();
 
-                else if (HydroMethod == MHD_RK) {
+              if (UseResistivity)
+                Grids[grid1]->GridData->AddResistivity();
 
-                    Grids[grid1]->GridData->MHDRK2_2ndStep
-                        (SubgridFluxesEstimate[grid1], NumberOfSubgrids[grid1], level, Exterior);
-                    if (UseAmbipolarDiffusion) 
-                        Grids[grid1]->GridData->AddAmbipolarDiffusion();
+            }  // ENDIF MHD_RK
 
-                    if (UseResistivity) 
-                        Grids[grid1]->GridData->AddResistivity();
+            //time1 = ReturnWallTime(); dcc get this, I guess.
 
-                } // ENDIF MHD_RK
+            /* Add viscosity */
 
-                //time1 = ReturnWallTime(); dcc get this, I guess.
+            if (UseViscosity)
+              Grids[grid1]->GridData->AddViscosity();
 
-                /* Add viscosity */
+          }  // ENDIF UseHydro
+        }  //grid
+      }  //RK hydro
 
-                if (UseViscosity) 
-                    Grids[grid1]->GridData->AddViscosity();
-
-
-            } // ENDIF UseHydro
-        }//grid
-    }//RK hydro
-    
       /* Solve the cooling and species rate equations. */
- 
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      Grids[grid1]->GridData->MultiSpeciesHandler();
 
-      /* Update particle positions (if present). */
- 
-      UpdateParticlePositions(Grids[grid1]->GridData);
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        Grids[grid1]->GridData->MultiSpeciesHandler();
 
-    /*Trying after solving for radiative transfer */
+        /* Update particle positions (if present). */
+
+        UpdateParticlePositions(Grids[grid1]->GridData);
+
+        /*Trying after solving for radiative transfer */
 #ifdef EMISSIVITY
-    /*                                                                                                           
+        /*                                                                                                           
         clear the Emissivity of the level below, after the level below                                            
         updated the current level (it's parent) and before the next
         timestep at the current level.                                                                            
     */
-      /*    if (StarMakerEmissivityField > 0) {
+        /*    if (StarMakerEmissivityField > 0) {
     LevelHierarchyEntry *Temp;
     Temp = LevelArray[level];
     while (Temp != NULL) {
@@ -690,174 +645,171 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       }*/
 #endif
 
+        /* Include 'star' particle creation and feedback. */
 
-      /* Include 'star' particle creation and feedback. */
+        Grids[grid1]->GridData->StarParticleHandler(Grids[grid1]->NextGridNextLevel, level,
+                                                    dtLevelAbove, TopGridTimeStep);
 
-      Grids[grid1]->GridData->StarParticleHandler
-	(Grids[grid1]->NextGridNextLevel, level ,dtLevelAbove, TopGridTimeStep);
+        Grids[grid1]->GridData->ActiveParticleHandler(Grids[grid1]->NextGridNextLevel, level,
+                                                      dtLevelAbove,
+                                                      NumberOfNewActiveParticles[grid1]);
 
-      Grids[grid1]->GridData->ActiveParticleHandler
-        (Grids[grid1]->NextGridNextLevel, level ,dtLevelAbove,
-         NumberOfNewActiveParticles[grid1]);
+        /* Include shock-finding */
 
-      /* Include shock-finding */
+        Grids[grid1]->GridData->ShocksHandler();
 
-      Grids[grid1]->GridData->ShocksHandler();
-
-      /* Compute and apply thermal conduction. */
-      if(IsotropicConduction || AnisotropicConduction){
-	if(Grids[grid1]->GridData->ConductHeat() == FAIL){
-	  ENZO_FAIL("Error in grid->ConductHeat.\n");
-	}
-      }
-
-      /* Compute and Apply Cosmic Ray Diffusion and Streaming*/
-      if(CRModel){
-        if(CRDiffusion == 1){ // isotropic diffusion                                                                               
-          if(Grids[grid1]->GridData->ComputeCRDiffusion() == FAIL){
-            enzo::print(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
-            return FAIL;
+        /* Compute and apply thermal conduction. */
+        if (IsotropicConduction || AnisotropicConduction) {
+          if (Grids[grid1]->GridData->ConductHeat() == FAIL) {
+            ENZO_FAIL("Error in grid->ConductHeat.\n");
           }
         }
-        else if(CRDiffusion == 2){ // anisotripic diffusion                                                                        
-          if(Grids[grid1]->GridData->ComputeAnisotropicCRDiffusion() == FAIL){
-            enzo::print(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
-            return FAIL;
-          }
-        }
-        if(CRStreaming){ // cosmic ray streaming                                                                                   
-          if(Grids[grid1]->GridData->ComputeCRStreaming() == FAIL){
-            enzo::print(stderr, "Error in grid->ComputeCRStreaming .\n");
-            return FAIL;
-          }
-        }
-      }// end CRModel if 
 
-      /* Gravity: clean up AccelerationField. */
+        /* Compute and Apply Cosmic Ray Diffusion and Streaming*/
+        if (CRModel) {
+          if (CRDiffusion == 1) {  // isotropic diffusion
+            if (Grids[grid1]->GridData->ComputeCRDiffusion() == FAIL) {
+              enzo::print(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
+              return FAIL;
+            }
+          } else if (CRDiffusion == 2) {  // anisotripic diffusion
+            if (Grids[grid1]->GridData->ComputeAnisotropicCRDiffusion() == FAIL) {
+              enzo::print(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
+              return FAIL;
+            }
+          }
+          if (CRStreaming) {  // cosmic ray streaming
+            if (Grids[grid1]->GridData->ComputeCRStreaming() == FAIL) {
+              enzo::print(stderr, "Error in grid->ComputeCRStreaming .\n");
+              return FAIL;
+            }
+          }
+        }  // end CRModel if
+
+        /* Gravity: clean up AccelerationField. */
 
 #ifndef SAB
-      if ((level != MaximumGravityRefinementLevel ||
-	   MaximumGravityRefinementLevel == MaximumRefinementLevel) &&
-	  !PressureFree)
-	Grids[grid1]->GridData->DeleteAccelerationField();
-#endif //!SAB
+        if ((level != MaximumGravityRefinementLevel ||
+             MaximumGravityRefinementLevel == MaximumRefinementLevel) &&
+            !PressureFree)
+          Grids[grid1]->GridData->DeleteAccelerationField();
+#endif  //!SAB
 
-      Grids[grid1]->GridData->DeleteParticleAcceleration();
+        Grids[grid1]->GridData->DeleteParticleAcceleration();
 
-      if (UseFloor) 
-	Grids[grid1]->GridData->SetFloor();
- 
-      /* Update current problem time of this subgrid. */
- 
-      Grids[grid1]->GridData->SetTimeNextTimestep();
- 
-      /* If using comoving co-ordinates, do the expansion terms now. */
- 
-      if (ComovingCoordinates)
-	Grids[grid1]->GridData->ComovingExpansionTerms();
- 
-      if (UseMagneticSupernovaFeedback)
-	Grids[grid1]->GridData->MagneticSupernovaList.clear(); 
-    } //end loop over grids
+        if (UseFloor)
+          Grids[grid1]->GridData->SetFloor();
 
-    /* Finalize (accretion, feedback etc) for Active particles. */
-    ActiveParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray,
-                           level, NumberOfNewActiveParticles);
-    /* Finalize (accretion, feedback, etc.) star particles */
-    StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray,
-			 level, AllStars, TotalStarParticleCountPrevious, OutputNow);
+        /* Update current problem time of this subgrid. */
 
-    /* For each grid: a) interpolate boundaries from the parent grid.
+        Grids[grid1]->GridData->SetTimeNextTimestep();
+
+        /* If using comoving co-ordinates, do the expansion terms now. */
+
+        if (ComovingCoordinates)
+          Grids[grid1]->GridData->ComovingExpansionTerms();
+
+        if (UseMagneticSupernovaFeedback)
+          Grids[grid1]->GridData->MagneticSupernovaList.clear();
+      }  //end loop over grids
+
+      /* Finalize (accretion, feedback etc) for Active particles. */
+      ActiveParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level,
+                             NumberOfNewActiveParticles);
+      /* Finalize (accretion, feedback, etc.) star particles */
+      StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
+                           TotalStarParticleCountPrevious, OutputNow);
+
+      /* For each grid: a) interpolate boundaries from the parent grid.
                       b) copy any overlapping zones from siblings. */
- 
-    EXTRA_OUTPUT_MACRO(2,"After SolveHydroEquations grid loop")
 
-    if (UsePoissonDivergenceCleaning != 0){
+      EXTRA_OUTPUT_MACRO(2, "After SolveHydroEquations grid loop")
+
+      if (UsePoissonDivergenceCleaning != 0) {
+#ifdef FAST_SIB
+        SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              LevelArray[level]);
+#else
+        SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
+#endif
+
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+          Grids[grid1]->GridData->PoissonSolver(level);
+      }
+      EXTRA_OUTPUT_MACRO(25, "After SBC")
 
 #ifdef FAST_SIB
-      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior, LevelArray[level]);
+      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                            LevelArray[level]);
 #else
       SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
 #endif
-      
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) 
-	Grids[grid1]->GridData->PoissonSolver(level);
-    
-    }
-    EXTRA_OUTPUT_MACRO(25,"After SBC")
+      EXTRA_OUTPUT_MACRO(27, "After SBC")
 
-#ifdef FAST_SIB
-    SetBoundaryConditions(Grids, NumberOfGrids, SiblingList,
-			  level, MetaData, Exterior, LevelArray[level]);
-#else
-    SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData,
-			  Exterior, LevelArray[level]);
-#endif
-    EXTRA_OUTPUT_MACRO(27,"After SBC")
+      /* If cosmology, then compute grav. potential for output if needed. */
 
-    /* If cosmology, then compute grav. potential for output if needed. */
+      /* For each grid, delete the GravitatingMassFieldParticles. */
 
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+        Grids[grid1]->GridData->DeleteGravitatingMassFieldParticles();
 
-    /* For each grid, delete the GravitatingMassFieldParticles. */
- 
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-      Grids[grid1]->GridData->DeleteGravitatingMassFieldParticles();
+      TIMER_STOP(level_name);
+      /* ----------------------------------------- */
+      /* Evolve the next level down (recursively). */
 
-    TIMER_STOP(level_name);
-    /* ----------------------------------------- */
-    /* Evolve the next level down (recursively). */
- 
-    MetaData->FirstTimestepAfterRestart = FALSE;
+      MetaData->FirstTimestepAfterRestart = FALSE;
 
-    } else { // CheckpointRestart
-        // dtThisLevelSoFar set during restart
-        // dtThisLevel set during restart
-        // Set dtFixed on each grid to dtThisLevel
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-          Grids[grid1]->GridData->SetTimeStep(dtThisLevel[level]);
+    } else {  // CheckpointRestart
+      // dtThisLevelSoFar set during restart
+      // dtThisLevel set during restart
+      // Set dtFixed on each grid to dtThisLevel
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+        Grids[grid1]->GridData->SetTimeStep(dtThisLevel[level]);
     }
 
-    if (LevelArray[level+1] != NULL) {
-      if (EvolveLevel(MetaData, LevelArray, level+1, dtThisLevel[level], Exterior
+    if (LevelArray[level + 1] != NULL) {
+      if (EvolveLevel(MetaData, LevelArray, level + 1, dtThisLevel[level], Exterior
 #ifdef TRANSFER
-		      , ImplicitSolver
+                      ,
+                      ImplicitSolver
 #endif
-          ,dt0,SiblingGridListStorage
-		      ) == FAIL) {
-	ENZO_VFAIL("Error in EvolveLevel ({}).\n", level)
+                      ,
+                      dt0, SiblingGridListStorage) == FAIL) {
+        ENZO_VFAIL("Error in EvolveLevel ({}).\n", level)
       }
     }
 
 #ifdef USE_LCAPERF
     // Update lcaperf "level" attribute
 
-    lcaperf.attribute ("level",&lcaperf_level,LCAPERF_INT);
+    lcaperf.attribute("level", &lcaperf_level, LCAPERF_INT);
 #endif
 
     OutputFromEvolveLevel(LevelArray, MetaData, level, Exterior, OutputNow
 #ifdef TRANSFER
-			  , ImplicitSolver
+                          ,
+                          ImplicitSolver
 #endif
-			  );
+    );
 #ifdef USE_PYTHON
     LCAPERF_START("CallPython");
     CallPython(LevelArray, MetaData, level, 0);
     LCAPERF_STOP("CallPython");
 #endif
 
-//#ifdef USE_LIBYT
-//    LCAPERF_START("CallInSitulibyt");
-//    //CallEmptyInteractivePython(LevelArray, MetaData, level, 0);
-//    CallInSitulibyt(LevelArray, MetaData, level, 0);
-//    LCAPERF_STOP("CallInSitulibyt");
-//#endif
+    //#ifdef USE_LIBYT
+    //    LCAPERF_START("CallInSitulibyt");
+    //    //CallEmptyInteractivePython(LevelArray, MetaData, level, 0);
+    //    CallInSitulibyt(LevelArray, MetaData, level, 0);
+    //    LCAPERF_STOP("CallInSitulibyt");
+    //#endif
 
     /* Update SubcycleNumber and the timestep counter for the
        streaming data if this is the bottom of the hierarchy -- Note
        that this not unique based on which level is the highest, it
        just keeps going */
 
-    if (LevelArray[level+1] == NULL) {
+    if (LevelArray[level + 1] == NULL) {
       MetaData->SubcycleNumber++;
       MetaData->MovieTimestepCounter++;
     }
@@ -865,8 +817,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     /* Once MBH particles are inserted throughout the whole grid hierarchy,
        turn off MBH creation (at the bottom of the hierarchy) */
 
-    if (STARMAKE_METHOD(MBH_PARTICLE) && (LevelArray[level+1] == NULL)) { 
-      StarParticleCreation -= pow(2, MBH_PARTICLE);  
+    if (STARMAKE_METHOD(MBH_PARTICLE) && (LevelArray[level + 1] == NULL)) {
+      StarParticleCreation -= pow(2, MBH_PARTICLE);
     }
 
     /* ------------------------------------------------------- */
@@ -875,104 +827,98 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
      * (b) correct for the difference between this grid's fluxes and the
      *     subgrid's fluxes. (step #19)
      */
- 
-    SUBlingList = new LevelHierarchyEntry*[NumberOfGrids];
+
+    SUBlingList = new LevelHierarchyEntry *[NumberOfGrids];
 #ifdef FAST_SIB
-    CreateSUBlingList(MetaData, LevelArray, level, SiblingList,
-		      &SUBlingList);
+    CreateSUBlingList(MetaData, LevelArray, level, SiblingList, &SUBlingList);
 #else
     CreateSUBlingList(MetaData, LevelArray, level, &SUBlingList);
 #endif /* FAST_SIB */
 
+    EXTRA_OUTPUT_MACRO(3, "Before UFG")
 
-    EXTRA_OUTPUT_MACRO(3,"Before UFG")
+    UpdateFromFinerGrids(level, Grids, NumberOfGrids, NumberOfSubgrids, SubgridFluxesEstimate,
+                         SUBlingList, MetaData);
 
-    UpdateFromFinerGrids(level, Grids, NumberOfGrids, NumberOfSubgrids,
-			     SubgridFluxesEstimate,SUBlingList,MetaData);
+    DeleteSUBlingList(NumberOfGrids, SUBlingList);
 
-    DeleteSUBlingList( NumberOfGrids, SUBlingList );
+    EXTRA_OUTPUT_MACRO(4, "After UFG")
 
-    EXTRA_OUTPUT_MACRO(4,"After UFG")
+    if (UseMHDCT == TRUE && MHD_ProjectE == TRUE) {
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        Grids[grid1]->GridData->MHD_UpdateMagneticField(level, LevelArray[level + 1], FALSE);
+      }
+    }  //MHD True
 
+    EXTRA_OUTPUT_MACRO(5, "After UMF")
 
-    if(UseMHDCT == TRUE && MHD_ProjectE == TRUE){
-      for(grid1=0;grid1<NumberOfGrids; grid1++){
-        Grids[grid1]->GridData->MHD_UpdateMagneticField(level, LevelArray[level+1], FALSE);
-        }
-    }//MHD True
-
-    EXTRA_OUTPUT_MACRO(5,"After UMF")
-
-  /* ------------------------------------------------------- */
-  /* Add the saved fluxes (in the last subsubgrid entry) to the exterior
+    /* ------------------------------------------------------- */
+    /* Add the saved fluxes (in the last subsubgrid entry) to the exterior
      fluxes for this subgrid .
      (Note: this must be done after CorrectForRefinedFluxes). */
 
-    if( UseMHDCT ){
+    if (UseMHDCT) {
 #ifdef FAST_SIB
-    SetBoundaryConditions(Grids, NumberOfGrids, SiblingList,
-			  level, MetaData, Exterior, LevelArray[level]);
+      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                            LevelArray[level]);
 #else
-    SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData,
-			  Exterior, LevelArray[level]);
+      SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
 #endif
     }
 
     EXTRA_OUTPUT_MACRO(51, "After SBC")
 
-    FinalizeFluxes(Grids,SubgridFluxesEstimate,NumberOfGrids,NumberOfSubgrids);
+    FinalizeFluxes(Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
 
     /* Check for mass flux across outer boundaries of domain */
     ComputeDomainBoundaryMassFlux(Grids, level, NumberOfGrids, MetaData);
 
-
     /* Recompute radiation field, if requested. */
     RadiationFieldUpdate(LevelArray, level, MetaData);
- 
-//     //dcc cut second potential cut: Duplicate?
- 
-//     if (SelfGravity && WritePotential) {
-//       CopyGravPotential = TRUE;
-//       When = 0.0;
- 
-// #ifdef FAST_SIB
-//       PrepareDensityField(LevelArray, SiblingList, level, MetaData, When);
-// #else   // !FAST_SIB
-//       PrepareDensityField(LevelArray, level, MetaData, When);
-// #endif  // end FAST_SIB
- 
- 
-//       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-//         if (level <= MaximumGravityRefinementLevel) {
- 
-//           /* Compute the potential. */
- 
-//           if (level > 0)
-//             Grids[grid1]->GridData->SolveForPotential(level);
-//           Grids[grid1]->GridData->CopyPotentialToBaryonField();
-//         }
-//       } //  end loop over grids
-//        CopyGravPotential = FALSE;
 
-//     } // if WritePotential
- 
+    //     //dcc cut second potential cut: Duplicate?
+
+    //     if (SelfGravity && WritePotential) {
+    //       CopyGravPotential = TRUE;
+    //       When = 0.0;
+
+    // #ifdef FAST_SIB
+    //       PrepareDensityField(LevelArray, SiblingList, level, MetaData, When);
+    // #else   // !FAST_SIB
+    //       PrepareDensityField(LevelArray, level, MetaData, When);
+    // #endif  // end FAST_SIB
+
+    //       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+    //         if (level <= MaximumGravityRefinementLevel) {
+
+    //           /* Compute the potential. */
+
+    //           if (level > 0)
+    //             Grids[grid1]->GridData->SolveForPotential(level);
+    //           Grids[grid1]->GridData->CopyPotentialToBaryonField();
+    //         }
+    //       } //  end loop over grids
+    //        CopyGravPotential = FALSE;
+
+    //     } // if WritePotential
+
     /* Count up number of grids on this level. */
 
     Eint GridMemory, NumberOfCells, CellsTotal, Particles;
     Real AxialRatio, GridVolume;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      Grids[grid1]->GridData->CollectGridInformation
-        (GridMemory, GridVolume, NumberOfCells, AxialRatio, CellsTotal, Particles);
+      Grids[grid1]->GridData->CollectGridInformation(GridMemory, GridVolume, NumberOfCells,
+                                                     AxialRatio, CellsTotal, Particles);
       LevelZoneCycleCount[level] += NumberOfCells;
       TIMER_ADD_CELLS(level, NumberOfCells);
       if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber())
-	LevelZoneCycleCountPerProc[level] += NumberOfCells;
+        LevelZoneCycleCountPerProc[level] += NumberOfCells;
     }
     TIMER_SET_NGRIDS(level, NumberOfGrids);
 
     /* Rebuild the Grids on the next level down.
        Don't bother on the last cycle, as we'll rebuild this grid soon. */
- 
+
     if (dtThisLevelSoFar[level] < dtLevelAbove)
       RebuildHierarchy(MetaData, LevelArray, level);
 
@@ -980,51 +926,48 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     LevelCycleCount[level]++;
     LevelSubCycleCount[level]++;
     if ((MetaData->StaticHierarchy == 0) && (level < MaximumRefinementLevel)) {
-      LevelSubCycleCount[level+1] = 0;
+      LevelSubCycleCount[level + 1] = 0;
     }
- 
-  } // end of loop over subcycles
- 
-    EXTRA_OUTPUT_MACRO(6, "After Subcycle Loop")
+
+  }  // end of loop over subcycles
+
+  EXTRA_OUTPUT_MACRO(6, "After Subcycle Loop")
   if (debug)
-    enzo::print(stdout, "EvolveLevel[{}]: NumberOfSubCycles = {} ({} total, {} sub)\n", level, cycle, LevelCycleCount[level], LevelSubCycleCount[level]);
- 
+    enzo::print(stdout, "EvolveLevel[{}]: NumberOfSubCycles = {} ({} total, {} sub)\n", level,
+                cycle, LevelCycleCount[level], LevelSubCycleCount[level]);
+
   /* If possible & desired, report on memory usage. */
- 
+
   ReportMemoryUsage("Memory usage report: Evolve Level");
- 
+
 #ifdef USE_LCAPERF
-  lcaperf.attribute ("level",0,LCAPERF_NULL);
+  lcaperf.attribute("level", 0, LCAPERF_NULL);
 #endif
 
-  
   /* Clean up. */
- 
-  delete [] NumberOfSubgrids;
-  delete [] NumberOfNewActiveParticles;
-  delete [] Grids;
-  delete [] SubgridFluxesEstimate;
-  delete [] TotalStarParticleCountPrevious;
+
+  delete[] NumberOfSubgrids;
+  delete[] NumberOfNewActiveParticles;
+  delete[] Grids;
+  delete[] SubgridFluxesEstimate;
+  delete[] TotalStarParticleCountPrevious;
 
   dtThisLevel[level] = dtThisLevelSoFar[level] = 0.0;
- 
+
   /* Clean up the sibling list. */
 
-
-  if ((NumberOfGrids >1) || ( StaticLevelZero == 1 && level != 0 ) || StaticLevelZero == 0 ) {
-
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++){
+  if ((NumberOfGrids > 1) || (StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       // Need this check to match that from CreateSiblingList.C and
       // Grid_FastSiblingLocatorFindSiblings.C
       if (NumberOfGrids == 1)
         delete SiblingList[grid1].GridList;
       else
-        delete [] SiblingList[grid1].GridList;
+        delete[] SiblingList[grid1].GridList;
     }
-    delete [] SiblingList;
+    delete[] SiblingList;
     SiblingGridListStorage[level] = NULL;
   }
 
   return SUCCESS;
- 
 }

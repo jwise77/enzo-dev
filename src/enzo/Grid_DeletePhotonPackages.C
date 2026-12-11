@@ -22,10 +22,9 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
+PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
 
 Eint grid::DeletePhotonPackages(Eint DeleteHeadPointer) {
-
   PhotonPackageEntry *PP;
 
   for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage)
@@ -40,8 +39,7 @@ Eint grid::DeletePhotonPackages(Eint DeleteHeadPointer) {
     PhotonPackages = NULL;
     FinishedPhotonPackages = NULL;
     PausedPhotonPackages = NULL;
-  }
-  else {
+  } else {
     PhotonPackages->NextPackage = NULL;
     PhotonPackages->PreviousPackage = NULL;
     FinishedPhotonPackages->NextPackage = NULL;
@@ -51,5 +49,4 @@ Eint grid::DeletePhotonPackages(Eint DeleteHeadPointer) {
   this->NumberOfPhotonPackages = 0;
 
   return SUCCESS;
-  
 }

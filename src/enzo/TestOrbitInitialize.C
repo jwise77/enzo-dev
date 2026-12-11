@@ -33,11 +33,10 @@
 #include "TopGridData.h"
 
 Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-			TopGridData &MetaData)
-{
+                         TopGridData &MetaData) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
@@ -45,7 +44,7 @@ Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* declarations */
 
-  char  line[MAX_LINE_LENGTH];
+  char line[MAX_LINE_LENGTH];
   Eint ret;
 
   /* Error check. */
@@ -55,14 +54,14 @@ Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* set default parameters */
 
-  Eint   TestOrbitNumberOfParticles = 1;    // number of test particles
-  FLOAT TestOrbitRadius            = 0.2;  
-  Real TestOrbitCentralMass       = 1.0;
-  Real TestOrbitTestMass          = 1.0e-6;
-  Eint   TestOrbitUseBaryons        = FALSE; // not on by default
+  Eint TestOrbitNumberOfParticles = 1;  // number of test particles
+  FLOAT TestOrbitRadius = 0.2;
+  Real TestOrbitCentralMass = 1.0;
+  Real TestOrbitTestMass = 1.0e-6;
+  Eint TestOrbitUseBaryons = FALSE;  // not on by default
 
   // Quantities for the baryon field if we turn it on (necessary for the potential)
-  Real TestOrbitBackgroundVelocity[3]   = {0.0, 0.0, 0.0};   // gas initally at rest
+  Real TestOrbitBackgroundVelocity[3] = {0.0, 0.0, 0.0};  // gas initally at rest
   Real TestOrbitBackgroundDensity;
   Real TestOrbitBackgroundEnergy = 1.0;
   Real ZeroBField[3] = {0.0, 0.0, 0.0};
@@ -77,13 +76,11 @@ Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
      the big particle at the center of the volume, everything ought to be fine.
      --BWO, May 2013 */
 
-  TestOrbitBackgroundDensity = tiny_number;   
-  
+  TestOrbitBackgroundDensity = tiny_number;
 
   /* read input from file */
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -96,37 +93,29 @@ Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "TestOrbit") 
-	&& line[0] != '#')
+    if (ret == 0 && strstr(line, "=") && strstr(line, "TestOrbit") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
+  }  // end input from parameter file
 
-
-  if(TestOrbitUseBaryons == TRUE && UseHydro == TRUE){
+  if (TestOrbitUseBaryons == TRUE && UseHydro == TRUE) {
     UseHydro = FALSE;
     enzo::print(stderr, "TestOrbit: UseBaryons = TRUE, turning off hydro!\n");
   }
 
   /* set up uniform top grid if we're using baryon fields (this
      must be done if we want to write out the gravitational potential). */
-  if(TestOrbitUseBaryons == TRUE)
-    if (TopGrid.GridData->InitializeUniformGrid(TestOrbitBackgroundDensity,
-						TestOrbitBackgroundEnergy,
-						TestOrbitBackgroundEnergy,
-						TestOrbitBackgroundVelocity,
-						ZeroBField
-						) == FAIL) {
+  if (TestOrbitUseBaryons == TRUE)
+    if (TopGrid.GridData->InitializeUniformGrid(
+            TestOrbitBackgroundDensity, TestOrbitBackgroundEnergy, TestOrbitBackgroundEnergy,
+            TestOrbitBackgroundVelocity, ZeroBField) == FAIL) {
       ENZO_FAIL("Error in InitializeUniformGrid.");
     }
 
   /* put particles in the grid - doesn't need grid baryon quantities initialized */
-  if (TopGrid.GridData->TestOrbitInitializeGrid(TestOrbitNumberOfParticles,
-						TestOrbitRadius,
-						TestOrbitCentralMass,
-						TestOrbitTestMass,
-						TestOrbitUseBaryons
-						) == FAIL){
+  if (TopGrid.GridData->TestOrbitInitializeGrid(TestOrbitNumberOfParticles, TestOrbitRadius,
+                                                TestOrbitCentralMass, TestOrbitTestMass,
+                                                TestOrbitUseBaryons) == FAIL) {
     ENZO_FAIL("Error in TestOrbitInitializeGrid.\n");
   }
 
@@ -142,23 +131,21 @@ Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   DataLabel[count++] = Vel3Name;
 
   if (WritePotential)
-    DataLabel[count++] = GPotName;  
+    DataLabel[count++] = GPotName;
 
   for (Eint j = 0; j < count; j++)
     DataUnits[j] = NULL;
 
   /* Write parameters to parameter output file */
-  
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
 
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "TestOrbitNumberOfParticles = {}\n", TestOrbitNumberOfParticles);
     enzo::print(Outfptr, "TestOrbitRadius            = {}\n", enzo::full_prec(TestOrbitRadius));
-    enzo::print(Outfptr, "TestOrbitCentralMass       = {}\n", enzo::full_prec(TestOrbitCentralMass));
+    enzo::print(Outfptr, "TestOrbitCentralMass       = {}\n",
+                enzo::full_prec(TestOrbitCentralMass));
     enzo::print(Outfptr, "TestOrbitTestMass          = {}\n", enzo::full_prec(TestOrbitTestMass));
     enzo::print(Outfptr, "TestOrbitUseBaryons        = {}\n\n", TestOrbitUseBaryons);
   }
 
   return SUCCESS;
-
 }
-

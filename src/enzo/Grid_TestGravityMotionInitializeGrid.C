@@ -11,7 +11,7 @@
 /  RETURNS: FAIL or SUCCESS
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -23,46 +23,41 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
- 
-Eint grid::TestGravityMotionInitializeGrid(Real InitialVelocity)
-{
+
+Eint grid::TestGravityMotionInitializeGrid(Real InitialVelocity) {
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
- 
+
   /* declarations */
- 
+
   Eint dim, i, NumberOfNewParticles = 1;
- 
+
   /* Set particles. */
- 
+
   if (NumberOfNewParticles > 0) {
- 
     /* Set number of particles for this grid. */
- 
+
     NumberOfParticles = NumberOfNewParticles;
- 
+
     /* Allocate space. */
- 
+
     this->AllocateNewParticles(NumberOfParticles);
- 
+
     /* Set up particle positon & velocity. */
- 
+
     for (dim = 0; dim < GridRank; dim++)
       for (i = 0; i < NumberOfParticles; i++) {
-	ParticlePosition[dim][i] = 0.5*(DomainLeftEdge[dim] +
-					DomainRightEdge[dim]);
-	ParticleVelocity[dim][i] = 0;
-	if (dim == 0)
-	  ParticleVelocity[dim][i] = InitialVelocity;
-	ParticleMass[i]          = 1.0;
-	ParticleNumber[i]        = i;
-	ParticleType[i]          = PARTICLE_TYPE_DARK_MATTER;
+        ParticlePosition[dim][i] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
+        ParticleVelocity[dim][i] = 0;
+        if (dim == 0)
+          ParticleVelocity[dim][i] = InitialVelocity;
+        ParticleMass[i] = 1.0;
+        ParticleNumber[i] = i;
+        ParticleType[i] = PARTICLE_TYPE_DARK_MATTER;
       }
- 
   }
- 
+
   return SUCCESS;
 }

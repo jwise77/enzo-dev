@@ -26,9 +26,7 @@
 #define KILL_STAR 1
 #define KILL_ALL 2
 
-Eint Star::HitEndpoint(FLOAT Time)
-{
-
+Eint Star::HitEndpoint(FLOAT Time) {
   const Real TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
   const Real PISNLowerMass = 140, PISNUpperMass = 260;
 
@@ -36,71 +34,71 @@ Eint Star::HitEndpoint(FLOAT Time)
      constrains based on its star type */
 
   Eint result = NO_DEATH;
-  if ((Time > this->BirthTime + this->LifeTime) && this->type >=0)
+  if ((Time > this->BirthTime + this->LifeTime) && this->type >= 0)
     result = KILL_STAR;
   else
     return result;
 
   switch (this->type) {
+    case PopIII:
+      // If a Pop III star is going supernova, only kill it after it has
+      // applied its feedback sphere
+      if ((this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) ||
+          ((this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass) &&
+           PopIIISupernovaExplosions == TRUE)) {
+        // Needs to be non-zero (multiply by a small number to retain
+        // memory of mass)
+        if (this->FeedbackFlag == DEATH) {
+          this->Mass *= tiny_number;
 
-  case PopIII:
-    // If a Pop III star is going supernova, only kill it after it has
-    // applied its feedback sphere
-    if ((this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) ||
-        ((this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass) &&
-            PopIIISupernovaExplosions == TRUE)) {
+          // Set lifetime so the time of death is exactly now.
+          this->LifeTime = Time - this->BirthTime;
 
-      // Needs to be non-zero (multiply by a small number to retain
-      // memory of mass)
-      if (this->FeedbackFlag == DEATH) {
-	this->Mass *= tiny_number;  
+          //this->FeedbackFlag = NO_FEEDBACK;
+          result = KILL_STAR;
+          //result = NO_DEATH;
+        } else {
+          result = NO_DEATH;
+        }
 
+        // Check mass: Don't want to kill tracer SN particles formed
+        // (above) in the previous timesteps.
 
-	// Set lifetime so the time of death is exactly now.
-	this->LifeTime = Time - this->BirthTime;
+      } else if (this->Mass > 1e-9) {
+        // Turn particle into a black hole (either radiative or tracer)
+        if (PopIIIBlackHoles) {
+          this->type = BlackHole;
+          this->LifeTime = huge_number;
+          this->FeedbackFlag = NO_FEEDBACK;
+          result = NO_DEATH;
+        } else {
+          this->type = PARTICLE_TYPE_DARK_MATTER;
+          result = KILL_STAR;
+        }
+      } else  // SN tracers (must refine)
+        result = NO_DEATH;
 
-	//this->FeedbackFlag = NO_FEEDBACK;
-	result = KILL_STAR;
-	//result = NO_DEATH;
-      } else {
-	result = NO_DEATH;
-      }
+      if (debug)
+        enzo::print(
+            "HitEndpoint[{}]: type = {}, mass = {}, result = {}, feedback = {}, Time = {:f}/{:f}\n",
+            this->Identifier, this->type, enzo::full_prec(this->Mass), result, this->FeedbackFlag,
+            Time, this->BirthTime + this->LifeTime);
 
-    // Check mass: Don't want to kill tracer SN particles formed
-    // (above) in the previous timesteps.
+      break;
 
-    } else if (this->Mass > 1e-9) {
-      // Turn particle into a black hole (either radiative or tracer)
-      if (PopIIIBlackHoles) {
-	this->type = BlackHole;
-	this->LifeTime = huge_number;
-	this->FeedbackFlag = NO_FEEDBACK;
-	result = NO_DEATH;
-      } else {
-	this->type = PARTICLE_TYPE_DARK_MATTER;
-	result = KILL_STAR;
-      }
-    } else // SN tracers (must refine)
-      result = NO_DEATH;
+    case PopII:
+      break;
 
-    if (debug)
-      enzo::print("HitEndpoint[{}]: type = {}, mass = {}, result = {}, feedback = {}, Time = {:f}/{:f}\n", this->Identifier, this->type, enzo::full_prec(this->Mass), result, this->FeedbackFlag, Time, this->BirthTime+this->LifeTime);
+    case BlackHole:
+      break;
 
-    break;
-    
-  case PopII:
-    break;
+    case MBH:
+      break;
 
-  case BlackHole:
-    break;
-    
-  case MBH:
-    break;
+    case PopIII_CF:
+      break;
 
-  case PopIII_CF:
-    break;
-
-  } // ENDSWITCH
+  }  // ENDSWITCH
 
   return result;
 }

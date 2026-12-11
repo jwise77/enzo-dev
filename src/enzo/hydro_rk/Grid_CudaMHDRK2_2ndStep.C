@@ -25,15 +25,13 @@
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-Eint grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[], 
-                             Eint NumberOfSubgrids, Eint level,
-                             ExternalBoundary *Exterior)
-  /*
+Eint grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
+                              ExternalBoundary *Exterior)
+/*
     NumberOfSubgrids: the actual number of subgrids + 1
     SubgridFluxes[NumberOfSubgrids]
   */
 {
-
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -41,7 +39,6 @@ Eint grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[],
   if (NumberOfBaryonFields == 0) {
     return SUCCESS;
   }
-
 
   Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
@@ -51,24 +48,22 @@ Eint grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[],
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   Eint B1Num, B2Num, B3Num, PhiNum;
 
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-                                   Vel3Num, TENum, B1Num, B2Num, B3Num, 
-                                   PhiNum);
-  Eint IdxBaryon[10] = 
-    {DensNum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, GENum};
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
+  Eint IdxBaryon[10] = {DensNum, Vel1Num, Vel2Num, Vel3Num, TENum,
+                        B1Num,   B2Num,   B3Num,   PhiNum,  GENum};
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
   if (MultiSpecies)
-    this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
-                                HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
+    this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                H2IINum, DINum, DIINum, HDINum);
 
   //
   // Copy data from CPU to GPU
   //
   for (Eint i = 0; i < NEQ_MHD; i++)
-    cudaMemcpy(MHDData.Baryon[i], BaryonField[IdxBaryon[i]], sizebytes,
-               cudaMemcpyHostToDevice);
+    cudaMemcpy(MHDData.Baryon[i], BaryonField[IdxBaryon[i]], sizebytes, cudaMemcpyHostToDevice);
   if (MultiSpecies) {
     cudaMemcpy(MHDData.Species[0], BaryonField[HINum], sizebytes, cudaMemcpyHostToDevice);
     cudaMemcpy(MHDData.Species[1], BaryonField[HIINum], sizebytes, cudaMemcpyHostToDevice);
@@ -86,33 +81,32 @@ Eint grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[],
       cudaMemcpy(MHDData.Species[10], BaryonField[HDINum], sizebytes, cudaMemcpyHostToDevice);
     }
   }
-  CUDA_SAFE_CALL( cudaGetLastError() );
+  CUDA_SAFE_CALL(cudaGetLastError());
   //
   // Solve MHD equation on GPU
   //
   this->CudaSolveMHDEquations(SubgridFluxes, NumberOfSubgrids, 2);
 
   //
-  // Copy results from CPU to GPU                                                    
+  // Copy results from CPU to GPU
   //
   for (Eint i = 0; i < NEQ_MHD; i++)
-    cudaMemcpy(BaryonField[IdxBaryon[i]], MHDData.Baryon[i], sizebytes,
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(BaryonField[IdxBaryon[i]], MHDData.Baryon[i], sizebytes, cudaMemcpyDeviceToHost);
   if (MultiSpecies) {
-    cudaMemcpy(BaryonField[HINum   ], MHDData.Species[0], sizebytes, cudaMemcpyDeviceToHost);
-    cudaMemcpy(BaryonField[HIINum  ], MHDData.Species[1], sizebytes, cudaMemcpyDeviceToHost);
-    cudaMemcpy(BaryonField[HeINum  ], MHDData.Species[2], sizebytes, cudaMemcpyDeviceToHost);
-    cudaMemcpy(BaryonField[HeIINum ], MHDData.Species[3], sizebytes, cudaMemcpyDeviceToHost);
+    cudaMemcpy(BaryonField[HINum], MHDData.Species[0], sizebytes, cudaMemcpyDeviceToHost);
+    cudaMemcpy(BaryonField[HIINum], MHDData.Species[1], sizebytes, cudaMemcpyDeviceToHost);
+    cudaMemcpy(BaryonField[HeINum], MHDData.Species[2], sizebytes, cudaMemcpyDeviceToHost);
+    cudaMemcpy(BaryonField[HeIINum], MHDData.Species[3], sizebytes, cudaMemcpyDeviceToHost);
     cudaMemcpy(BaryonField[HeIIINum], MHDData.Species[4], sizebytes, cudaMemcpyDeviceToHost);
     if (MultiSpecies > 1) {
-      cudaMemcpy(BaryonField[HMNum  ], MHDData.Species[5], sizebytes, cudaMemcpyDeviceToHost);
-      cudaMemcpy(BaryonField[H2INum ], MHDData.Species[6], sizebytes, cudaMemcpyDeviceToHost);
+      cudaMemcpy(BaryonField[HMNum], MHDData.Species[5], sizebytes, cudaMemcpyDeviceToHost);
+      cudaMemcpy(BaryonField[H2INum], MHDData.Species[6], sizebytes, cudaMemcpyDeviceToHost);
       cudaMemcpy(BaryonField[H2IINum], MHDData.Species[7], sizebytes, cudaMemcpyDeviceToHost);
     }
     if (MultiSpecies > 2) {
-      cudaMemcpy(BaryonField[DINum ], MHDData.Species[8], sizebytes, cudaMemcpyDeviceToHost);
+      cudaMemcpy(BaryonField[DINum], MHDData.Species[8], sizebytes, cudaMemcpyDeviceToHost);
       cudaMemcpy(BaryonField[DIINum], MHDData.Species[9], sizebytes, cudaMemcpyDeviceToHost);
-      cudaMemcpy(BaryonField[HDINum], MHDData.Species[10],sizebytes, cudaMemcpyDeviceToHost);
+      cudaMemcpy(BaryonField[HDINum], MHDData.Species[10], sizebytes, cudaMemcpyDeviceToHost);
     }
   }
   //
@@ -125,4 +119,3 @@ Eint grid::CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[],
 
   return SUCCESS;
 }
-

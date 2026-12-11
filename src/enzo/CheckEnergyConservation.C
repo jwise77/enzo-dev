@@ -9,7 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -22,15 +22,11 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
- 
- 
+
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
- 
- 
-Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid,
-			    Eint NumberOfGrids, Eint level, Real dt)
-{
- 
+
+Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid, Eint NumberOfGrids, Eint level,
+                             Real dt) {
   /* Preserves the energy values:
       0 - baryon kinetic energy
       1 - baryon thermal energy
@@ -39,16 +35,16 @@ Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid,
       4 - total energy.
       5 - Old dt
       6 - Layzer-Irvine energy term */
- 
+
   static Real EnergySum[MAX_DEPTH_OF_HIERARCHY][7];
   static Real EnergySumOld[MAX_DEPTH_OF_HIERARCHY][7];
-  static Eint   PrintHeader = TRUE;
- 
+  static Eint PrintHeader = TRUE;
+
   Eint i, l;
- 
+
   /* If this is the first grid, zero the Energy values for this level
      (except for the cumulative LI term). */
- 
+
   if (grid == 0) {
     for (i = 0; i < 6; i++) {
       EnergySumOld[level][i] = EnergySum[level][i];
@@ -56,81 +52,82 @@ Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid,
     }
     EnergySum[level][5] = dt;
   }
- 
+
   /* Compute energy sum in this grid. */
- 
-  if (Grids[grid]->GridData->ComputeEnergy(&EnergySum[level][0]) ==
-      FAIL) {
+
+  if (Grids[grid]->GridData->ComputeEnergy(&EnergySum[level][0]) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeEnergy.\n");
   }
- 
+
   /* If this is the last grid, sum it up and output result. */
- 
-  if (grid == NumberOfGrids-1) {
- 
+
+  if (grid == NumberOfGrids - 1) {
     /* Layzer-Irvine term. */
- 
+
     FLOAT a = 1, ayed, aold, anew;
     FLOAT Time = Grids[grid]->GridData->ReturnTime();
     if (ComovingCoordinates) {
- 
       CosmologyComputeExpansionFactor(Time, &a, &ayed);
-      CosmologyComputeExpansionFactor(Time-EnergySumOld[level][5],&aold,&ayed);
-      CosmologyComputeExpansionFactor(Time+dt, &anew, &ayed);
-      EnergySum[level][6] += (anew - a)*(
-		    EnergySum[level][0] +
-		    EnergySum[level][2] +
-		  (3.0*Gamma-4.0)*
-		    EnergySum[level][1]
+      CosmologyComputeExpansionFactor(Time - EnergySumOld[level][5], &aold, &ayed);
+      CosmologyComputeExpansionFactor(Time + dt, &anew, &ayed);
+      EnergySum[level][6] +=
+          (anew - a) * (EnergySum[level][0] + EnergySum[level][2] +
+                        (3.0 * Gamma - 4.0) *
+                            EnergySum[level][1]
 #ifdef UNUSED
-		    0.5*(EnergySum[level][0]+EnergySumOld[level][0]) +
-		    0.5*(EnergySum[level][2]+EnergySumOld[level][2]) +
-		  (3.0*Gamma-4.0)*
-		    0.5*(EnergySum[level][1]+EnergySumOld[level][1])
+                            0.5 *
+                            (EnergySum[level][0] + EnergySumOld[level][0]) +
+                        0.5 * (EnergySum[level][2] + EnergySumOld[level][2]) +
+                        (3.0 * Gamma - 4.0) * 0.5 * (EnergySum[level][1] + EnergySumOld[level][1])
 #endif /* UNUSED */
-					);
+                       );
     }
- 
+
     /* Sum individual energy terms. */
- 
+
     for (i = 0; i < 4; i++)
-      EnergySum[level][4] += a*EnergySum[level][i];
+      EnergySum[level][4] += a * EnergySum[level][i];
     EnergySum[level][4] += EnergySum[level][6];
- 
+
     /* Sum over levels. */
- 
+
     Real Energy[7];
     for (i = 0; i < 7; i++) {
       Energy[i] = 0;
       for (l = 0; l < MAX_DEPTH_OF_HIERARCHY; l++)
-	Energy[i] += EnergySum[l][i];
+        Energy[i] += EnergySum[l][i];
     }
- 
+
     /* Output results. */
- 
+
     FILE *fptr;
     if ((fptr = fopen("amr_energy.out", "a")) == NULL) {
       ENZO_FAIL("error opening amr_energy.out\n");
     }
- 
+
     if (PrintHeader) {
       enzo::print(fptr, "# Time       ");
-      if (ComovingCoordinates) enzo::print(fptr, "a/ai     ");
+      if (ComovingCoordinates)
+        enzo::print(fptr, "a/ai     ");
       enzo::print(fptr, "E_tot    E_kin (gas)  E_gas     E_kin (dm)    E_grav");
-      if (ComovingCoordinates) enzo::print(fptr, "   LI term");
+      if (ComovingCoordinates)
+        enzo::print(fptr, "   LI term");
       enzo::print(fptr, "\n");
       PrintHeader = FALSE;
     }
     enzo::print(fptr, "{:8.4f}  ", Time);
-    if (ComovingCoordinates) enzo::print(fptr, "{:8.3f}  ", a);
-    enzo::print(fptr, "{:8.3e}  {:8.3e}  {:8.3e}  {:8.3e}  {:8.3e}", Energy[4], (double)(a*Energy[0]), (double)(a*Energy[1]), (double)(a*Energy[2]), (double)(a*Energy[3]));
-    if (ComovingCoordinates) enzo::print(fptr, "  {:8.3e}", Energy[6]);
+    if (ComovingCoordinates)
+      enzo::print(fptr, "{:8.3f}  ", a);
+    enzo::print(fptr, "{:8.3e}  {:8.3e}  {:8.3e}  {:8.3e}  {:8.3e}", Energy[4],
+                (double)(a * Energy[0]), (double)(a * Energy[1]), (double)(a * Energy[2]),
+                (double)(a * Energy[3]));
+    if (ComovingCoordinates)
+      enzo::print(fptr, "  {:8.3e}", Energy[6]);
 
     enzo::print(fptr, "\n");
- 
+
     fclose(fptr);
- 
   }
- 
+
   return SUCCESS;
 }

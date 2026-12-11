@@ -16,10 +16,10 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 // This function reads in the data hierarchy (TopGrid), the External
 //   Boundary (Exterior), the TopGridData, and the global_data.
- 
+
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
@@ -40,24 +40,25 @@
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
 void my_exit(Eint status);
- 
+
 /* function prototypes */
- 
-Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid, Eint GridID, HierarchyEntry *ParentGrid, FILE *log_fptr);
+
+Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid, Eint GridID,
+                       HierarchyEntry *ParentGrid, FILE *log_fptr);
 Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 Eint ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
 Eint ReadRadiationData(FILE *fptr);
 Eint AssignGridToTaskMap(std::int64_t *GridIndex, std::int64_t *Mem, Eint Ngrids);
 Eint mt_read(char *fname);
- 
+
 extern char RadiationSuffix[];
 extern char HierarchySuffix[];
 extern char hdfsuffix[];
 extern char TaskMapSuffix[];
-extern char MemoryMapSuffix[]; 
+extern char MemoryMapSuffix[];
 extern char ForcingSuffix[];
 extern char MTSuffix[];
- 
+
 //#define IO_LOG
 #ifdef IO_LOG
 Eint io_log = 1;
@@ -71,12 +72,11 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint &Attribu
 Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], FILE *log_fptr);
 
 Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
-		ExternalBoundary *Exterior, Real *Initialdt)
- 
+                 ExternalBoundary *Exterior, Real *Initialdt)
+
 {
- 
   /* declarations */
- 
+
 #ifdef USE_MPI
   char pid[MAX_TASK_TAG_SIZE];
 #endif
@@ -96,103 +96,108 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
 
   Eint GridID = 1;
 
-
   // store the original parameter file name, in case we need it later
   strcpy(PrevParameterFileName, name);
 
   CommunicationBarrier();
 
   /* Read TopGrid data. */
- 
+
   if ((fptr = fopen(name, "r")) == NULL) {
     ENZO_VFAIL("Error opening input file {}.\n", name)
   }
   if (ReadParameterFile(fptr, MetaData, Initialdt) == FAIL) {
-        ENZO_FAIL("Error in ReadParameterFile.");
+    ENZO_FAIL("Error in ReadParameterFile.");
   }
- 
+
   /* Close main file. */
-  enzo::print(stderr, "fclose: opening boundary condition file: {}\n", MetaData.BoundaryConditionName);
- 
+  enzo::print(stderr, "fclose: opening boundary condition file: {}\n",
+              MetaData.BoundaryConditionName);
+
   fclose(fptr);
 
   if (DrivenFlowProfile) {
-      strcpy(forcingname, name);
-      strcat(forcingname, ForcingSuffix);
-      if (debug)
-          enzo::print("ReadAllData: reading file {}.\n", forcingname);
-      if (Forcing.ReadSpectrum(forcingname) == FAIL) {
-          enzo::print(stderr, "Error in ReadSpectrum.\n");
-          return FAIL;
-     }
-      
-     /* Load state of RNG */
-      strcpy(mtname, name);
-      strcat(mtname, MTSuffix);
-      if (debug)
-          enzo::print("ReadAllData: reading file {}.\n", mtname);
-      if (mt_read(mtname) == FAIL) {
-          enzo::print(stderr, "Error in mt_read.\n");
-          return FAIL;
-     }
+    strcpy(forcingname, name);
+    strcat(forcingname, ForcingSuffix);
+    if (debug)
+      enzo::print("ReadAllData: reading file {}.\n", forcingname);
+    if (Forcing.ReadSpectrum(forcingname) == FAIL) {
+      enzo::print(stderr, "Error in ReadSpectrum.\n");
+      return FAIL;
+    }
+
+    /* Load state of RNG */
+    strcpy(mtname, name);
+    strcat(mtname, MTSuffix);
+    if (debug)
+      enzo::print("ReadAllData: reading file {}.\n", mtname);
+    if (mt_read(mtname) == FAIL) {
+      enzo::print(stderr, "Error in mt_read.\n");
+      return FAIL;
+    }
   }
 
-
- 
   /* Set the number of particle attributes, if left unset. */
 
-  if (NumberOfParticleAttributes == INT_UNDEFINED ||
-      NumberOfParticleAttributes == 0) {
+  if (NumberOfParticleAttributes == INT_UNDEFINED || NumberOfParticleAttributes == 0) {
     if (StarParticleCreation || StarParticleFeedback) {
       NumberOfParticleAttributes = 3;
-      if (StarMakerTypeIaSNe) NumberOfParticleAttributes++;
-      if (StarMakerTypeIISNeMetalField) NumberOfParticleAttributes++;
+      if (StarMakerTypeIaSNe)
+        NumberOfParticleAttributes++;
+      if (StarMakerTypeIISNeMetalField)
+        NumberOfParticleAttributes++;
       AddParticleAttributes = TRUE;
     } else {
       NumberOfParticleAttributes = 0;
     }
-
   }
 
   /* Read Boundary condition info. */
-  enzo::print(stderr, "fopen: opening boundary condition file: {}\n", MetaData.BoundaryConditionName);
- 
-  Eint BRerr = 0 ;
+  enzo::print(stderr, "fopen: opening boundary condition file: {}\n",
+              MetaData.BoundaryConditionName);
+
+  Eint BRerr = 0;
   if ((fptr = fopen(MetaData.BoundaryConditionName, "r")) == NULL) {
-    enzo::print(stderr, "Error opening boundary condition file: {}\n", MetaData.BoundaryConditionName);
+    enzo::print(stderr, "Error opening boundary condition file: {}\n",
+                MetaData.BoundaryConditionName);
     //BRerr = 1;
     my_exit(EXIT_FAILURE);
-  } 
+  }
 
   // Try to read external boundaries. If they don't fit grid data we'll set them later below
   Eint ReadHDF4B = 0;
 #ifdef USE_HDF4
-  if (Exterior->ReadExternalBoundaryHDF4(fptr) == FAIL) {  
-    enzo::print(stderr, "Error in ReadExternalBoundary using HDF4  ({}).\n", MetaData.BoundaryConditionName);                  
+  if (Exterior->ReadExternalBoundaryHDF4(fptr) == FAIL) {
+    enzo::print(stderr, "Error in ReadExternalBoundary using HDF4  ({}).\n",
+                MetaData.BoundaryConditionName);
     enzo::print(stderr, "Will try HDF5 instead.\n");
     //BRerr = 1;
     my_exit(EXIT_FAILURE);
-  } else ReadHDF4B = 1;
-#endif // HDF4
+  } else
+    ReadHDF4B = 1;
+#endif  // HDF4
   if (ReadHDF4B != 1) {
-    if(LoadGridDataAtStart) {    
+    if (LoadGridDataAtStart) {
       if (Exterior->ReadExternalBoundary(fptr) == FAIL) {
-	enzo::print(stderr, "Error in ReadExternalBoundary ({}).\n", MetaData.BoundaryConditionName);
-	//BRerr = 1;
-	my_exit(EXIT_FAILURE);
+        enzo::print(stderr, "Error in ReadExternalBoundary ({}).\n",
+                    MetaData.BoundaryConditionName);
+        //BRerr = 1;
+        my_exit(EXIT_FAILURE);
       }
     } else {
       if (Exterior->ReadExternalBoundary(fptr, TRUE, FALSE) == FAIL) {
-	enzo::print(stderr, "Error in ReadExternalBoundary ({}).\n", MetaData.BoundaryConditionName);
-	//BRerr = 1;
-	my_exit(EXIT_FAILURE);
+        enzo::print(stderr, "Error in ReadExternalBoundary ({}).\n",
+                    MetaData.BoundaryConditionName);
+        //BRerr = 1;
+        my_exit(EXIT_FAILURE);
       }
     }
   }
 
-
-  if (BRerr ==0) strcat(MetaData.BoundaryConditionName, hdfsuffix);
-  if ((fptr != NULL) && (BRerr == 0)) fclose(fptr);
+  if (BRerr == 0)
+    strcat(MetaData.BoundaryConditionName, hdfsuffix);
+  if ((fptr != NULL) && (BRerr == 0))
+    fclose(fptr);
 
   /* Create the memory map name */
 
@@ -202,7 +207,7 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
 #ifdef USE_MPI
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 #endif
- 
+
   /* Read the memory map */
 
   CommunicationBarrier();
@@ -216,13 +221,14 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   Eint i, ntask;
   i = 0;
 
-  while( fscanf(mptr, "Grid %8lld  PN %8lld  Memory %16lld\n", &GridIndex[i], &OldPN, &Mem[i]) != EOF) {
+  while (fscanf(mptr, "Grid %8lld  PN %8lld  Memory %16lld\n", &GridIndex[i], &OldPN, &Mem[i]) !=
+         EOF) {
     i++;
   }
   ntask = i;
 
   if (AssignGridToTaskMap(GridIndex, Mem, ntask) == FAIL) {
-        ENZO_FAIL("Error in AssignGridToTaskMap.");
+    ENZO_FAIL("Error in AssignGridToTaskMap.");
   }
 
   fclose(mptr);
@@ -232,42 +238,41 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
 
   strcpy(hierarchyname, name);
   strcat(hierarchyname, HierarchySuffix);
- 
+
   //  if (HierarchyFileInputFormat == 0) {
   if (HierarchyFileInputFormat % 2 == 0) {
     enzo::format_to_buf(HDF5hierarchyname, sizeof(HDF5hierarchyname), "{}.hdf5", hierarchyname);
-    
+
     if (io_log) {
       char logname[MAX_LINE_LENGTH * 2 + 32];
       enzo::format_to_buf(logname, sizeof(logname), "{}.in_log", HDF5hierarchyname);
-      
-      log_fptr = fopen(logname,"w");
+
+      log_fptr = fopen(logname, "w");
     }
-    
+
     Hfile_id = H5Fopen(HDF5hierarchyname, H5F_ACC_RDONLY, H5P_DEFAULT);
-    if( Hfile_id == h5_error )
+    if (Hfile_id == h5_error)
       ENZO_VFAIL("Error opening HDF5 hierarchy file: {}", HDF5hierarchyname)
 
     // read TotalNumberOfGrids attribute
     HDF5_ReadAttribute(Hfile_id, "TotalNumberOfGrids", TotalNumberOfGrids, log_fptr);
 
-    
     // read LevelLookupTable
     LevelLookupTable = new Eint[TotalNumberOfGrids];
     HDF5_ReadDataset(Hfile_id, "LevelLookupTable", LevelLookupTable, log_fptr);
-    
-//     if(MyProcessorNumber == ROOT_PROCESSOR)
-//       for(int i=0;i<TotalNumberOfGrids;i++)
-// 	fprintf(stderr,"LevelLookupTable[%" ISYM "] = %" ISYM "\n",i,LevelLookupTable[i]);
-  } 
+
+    //     if(MyProcessorNumber == ROOT_PROCESSOR)
+    //       for(int i=0;i<TotalNumberOfGrids;i++)
+    // 	fprintf(stderr,"LevelLookupTable[%" ISYM "] = %" ISYM "\n",i,LevelLookupTable[i]);
+  }
 
   if (HierarchyFileInputFormat == 1) {
     if ((fptr = fopen(hierarchyname, "r")) == NULL) {
       ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname)
-	}
+    }
   }
 
-  /* Read Data Hierarchy. */ 
+  /* Read Data Hierarchy. */
 
   GridID = 1;
   if (ReadDataHierarchy(fptr, Hfile_id, TopGrid, GridID, NULL, log_fptr) == FAIL) {
@@ -291,30 +296,28 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       Dummy[dim] = 0.0;
     enzo::print(stderr, "Because of trouble in reading the boundary we reset it now.\n");
-    
+
     SimpleConstantBoundary = TRUE;
-    
+
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
       if (MetaData.LeftFaceBoundaryCondition[dim] != periodic ||
-	  MetaData.RightFaceBoundaryCondition[dim] != periodic) {
-	SimpleConstantBoundary = FALSE;
+          MetaData.RightFaceBoundaryCondition[dim] != periodic) {
+        SimpleConstantBoundary = FALSE;
       }
     }
-    
+
     Exterior->Prepare(TopGrid->GridData);
-    
+
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-      Exterior->InitializeExternalBoundaryFace(dim,
-					       MetaData.LeftFaceBoundaryCondition[dim],
-					       MetaData.RightFaceBoundaryCondition[dim],
-					       Dummy, Dummy);
-      enzo::print(stderr, " {}  {} \n", MetaData.LeftFaceBoundaryCondition[dim], MetaData.RightFaceBoundaryCondition[dim]);
+      Exterior->InitializeExternalBoundaryFace(dim, MetaData.LeftFaceBoundaryCondition[dim],
+                                               MetaData.RightFaceBoundaryCondition[dim], Dummy,
+                                               Dummy);
+      enzo::print(stderr, " {}  {} \n", MetaData.LeftFaceBoundaryCondition[dim],
+                  MetaData.RightFaceBoundaryCondition[dim]);
     }
-    
-    Exterior->InitializeExternalBoundaryParticles(
-						  MetaData.ParticleBoundaryType);
-    
-    
+
+    Exterior->InitializeExternalBoundaryParticles(MetaData.ParticleBoundaryType);
+
     /*
     HierarchyEntry *NextGrid;
     NextGrid = TopGrid->NextGridThisLevel;
@@ -324,18 +327,18 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
       NextGrid = NextGrid->NextGridThisLevel;
     }
     */
-    
+
   } /* Setting External Boundary */
 
   /* Read StarParticle data. */
- 
+
   if (ReadStarParticleData(fptr, Hfile_id, log_fptr) == FAIL) {
-        ENZO_FAIL("Error in ReadStarParticleData.");
+    ENZO_FAIL("Error in ReadStarParticleData.");
   }
- 
+
   /* Create radiation name and read radiation data. */
- 
-  if ((RadiationFieldType >= 10 && RadiationFieldType <= 11) || 
+
+  if ((RadiationFieldType >= 10 && RadiationFieldType <= 11) ||
       (RadiationData.RadiationShield == TRUE && RadiationFieldType != 12)) {
     FILE *Radfptr;
     strcpy(radiationname, name);
@@ -344,25 +347,23 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
       ENZO_VFAIL("Error opening radiation file {}.\n", name)
     }
     if (ReadRadiationData(Radfptr) == FAIL) {
-
-            ENZO_FAIL("Error in ReadRadiationData.");
+      ENZO_FAIL("Error in ReadRadiationData.");
     }
     fclose(Radfptr);
   }
- 
- 
+
   //  if (HierarchyFileInputFormat == 0) {
   if (HierarchyFileInputFormat % 2 == 0) {
     h5_status = H5Fclose(Hfile_id);
     if (h5_status == h5_error)
-      ENZO_FAIL("Error closing HDF5 hierarchy file.");    
+      ENZO_FAIL("Error closing HDF5 hierarchy file.");
 
-    delete [] LevelLookupTable;
+    delete[] LevelLookupTable;
   }
-  
+
   if (HierarchyFileInputFormat == 1)
     fclose(fptr);
-  
+
   /* If we added new particle attributes, unset flag so we don't carry
      this parameter to later data. */
 

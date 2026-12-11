@@ -22,11 +22,12 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::MultiSpeciesHandler()
-{
-  if ((!MultiSpecies) && (!RadiativeCooling)) return SUCCESS; 
-  if (GadgetEquilibriumCooling != 0) return SUCCESS;
+
+Eint grid::MultiSpeciesHandler() {
+  if ((!MultiSpecies) && (!RadiativeCooling))
+    return SUCCESS;
+  if (GadgetEquilibriumCooling != 0)
+    return SUCCESS;
 
   LCAPERF_START("grid_MultiSpeciesHandler");
 
@@ -40,7 +41,7 @@ Eint grid::MultiSpeciesHandler()
   }
 #endif
 
-  if (MultiSpecies && RadiativeCooling ) {
+  if (MultiSpecies && RadiativeCooling) {
     Eint RTCoupledSolverIntermediateStep = FALSE;
     this->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep);
   } else {

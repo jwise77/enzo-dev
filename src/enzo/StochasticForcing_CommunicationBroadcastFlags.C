@@ -12,7 +12,6 @@
 /
 ************************************************************************/
 
-
 #include "preincludes.h"
 #include <stdlib.h>
 #include "macros_and_parameters.h"
@@ -25,14 +24,15 @@
 
 void my_exit(Eint status);
 
-void StochasticForcing::CommunicationBroadcastFlags(void)
-{
-  if (NumberOfProcessors == 1) return;
-    
+void StochasticForcing::CommunicationBroadcastFlags(void) {
+  if (NumberOfProcessors == 1)
+    return;
+
 #ifdef USE_MPI
- 
-  if (debug) enzo::print("Broadcasting flags, proc #{}\n", MyProcessorNumber);
- 
+
+  if (debug)
+    enzo::print("Broadcasting flags, proc #{}\n", MyProcessorNumber);
+
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();
 #endif
@@ -41,15 +41,17 @@ void StochasticForcing::CommunicationBroadcastFlags(void)
   int stat;
 
   stat = MPI_Bcast(mask, NumModes, DataTypeInt, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    if( stat != MPI_SUCCESS ){my_exit(EXIT_FAILURE);}
- 
+  if (stat != MPI_SUCCESS) {
+    my_exit(EXIT_FAILURE);
+  }
+
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();
-  timer[15]+= endtime-starttime;
-  counter[15] ++;
-  GlobalCommunication += endtime-starttime;
-  CommunicationTime += endtime-starttime;
+  timer[15] += endtime - starttime;
+  counter[15]++;
+  GlobalCommunication += endtime - starttime;
+  CommunicationTime += endtime - starttime;
 #endif /* MPI_INSTRUMENTATION */
- 
+
 #endif /* USE_MPI */
 }

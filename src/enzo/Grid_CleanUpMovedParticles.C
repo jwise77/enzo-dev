@@ -9,9 +9,9 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 //
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -21,43 +21,38 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::CleanUpMovedParticles()
-{
- 
+
+Eint grid::CleanUpMovedParticles() {
   /* If there are no particles to clean up, we're done. */
- 
+
   if (NumberOfParticles == 0)
     return SUCCESS;
- 
-  Eint i, j, n, dim, NumberOfParticlesRemaining = NumberOfParticles,
-    *Type;
+
+  Eint i, j, n, dim, NumberOfParticlesRemaining = NumberOfParticles, *Type;
   PINT *Number;
   FLOAT *Position[MAX_DIMENSION];
-  Real *Velocity[MAX_DIMENSION], *Mass,
-        *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
- 
+  Real *Velocity[MAX_DIMENSION], *Mass, *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+
   /* Count the number of unmoved particles. */
- 
+
   for (i = 0; i < NumberOfParticles; i++)
     if (ParticleMass[i] == FLOAT_UNDEFINED)
       NumberOfParticlesRemaining--;
- 
+
   if (NumberOfParticlesRemaining == NumberOfParticles)
     return SUCCESS;
- 
+
   /* Get rid of moved particles in FromGrid. */
- 
+
   if (NumberOfParticlesRemaining == 0)
     this->DeleteParticles();
- 
+
   /* If there are unmoved particles left, then copy them to a new list and
      get rid of the old one. */
- 
+
   else {
- 
     /* Allocate space for the new set of particles. */
- 
+
     Mass = new Real[NumberOfParticlesRemaining];
     Number = new PINT[NumberOfParticlesRemaining];
     Type = new Eint[NumberOfParticlesRemaining];
@@ -67,42 +62,38 @@ Eint grid::CleanUpMovedParticles()
     }
     for (i = 0; i < NumberOfParticleAttributes; i++)
       Attribute[i] = new Real[NumberOfParticlesRemaining];
- 
+
     /* Copy unmoved particles to their new home. */
- 
+
     j = 0;
     for (i = 0; i < NumberOfParticles; i++)
- 
+
       if (ParticleMass[i] != FLOAT_UNDEFINED) {
- 
-	Mass  [j] = ParticleMass  [i];
-	Number[j] = ParticleNumber[i];
-	Type  [j] = ParticleType  [i];
-	for (dim = 0; dim < GridRank; dim++) {
-	  Position[dim][j] = ParticlePosition[dim][i];
-	  Velocity[dim][j] = ParticleVelocity[dim][i];
-	}
-	for (n = 0; n < NumberOfParticleAttributes; n++)
-	  Attribute[n][j] = ParticleAttribute[n][i];
- 
-	j++;   // increment moved particle counter
- 
+        Mass[j] = ParticleMass[i];
+        Number[j] = ParticleNumber[i];
+        Type[j] = ParticleType[i];
+        for (dim = 0; dim < GridRank; dim++) {
+          Position[dim][j] = ParticlePosition[dim][i];
+          Velocity[dim][j] = ParticleVelocity[dim][i];
+        }
+        for (n = 0; n < NumberOfParticleAttributes; n++)
+          Attribute[n][j] = ParticleAttribute[n][i];
+
+        j++;  // increment moved particle counter
       }
- 
+
     /* Delete FromGrid's particles (now copied). */
- 
+
     this->DeleteParticles();
- 
+
     /* Copy new pointers into their correct position. */
- 
-    this->SetParticlePointers(Mass, Number, Type, Position, Velocity,
-			      Attribute);
- 
+
+    this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
   }
- 
+
   /* Set the new number of particles. */
- 
+
   NumberOfParticles = NumberOfParticlesRemaining;
- 
+
   return SUCCESS;
 }

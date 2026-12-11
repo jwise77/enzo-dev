@@ -30,25 +30,19 @@
 
 Eint CommunicationBufferPurge(void);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 
-
-
-grid* ConstructFeedbackZone(ActiveParticleType* ThisParticle,Eint FeedbackRadius,
-			    FLOAT dx, HierarchyEntry** Grids, Eint NumberOfGrids,
-			    Eint SendField)
-{
+grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, Eint FeedbackRadius, FLOAT dx,
+                            HierarchyEntry **Grids, Eint NumberOfGrids, Eint SendField) {
   Eint j, dim, size;
   Eint FeedbackZoneRank;
   FLOAT FBRdx;
-  FLOAT ParticlePosition[3] = {ThisParticle->ReturnPosition()[0],
-			       ThisParticle->ReturnPosition()[1],
-			       ThisParticle->ReturnPosition()[2]};
+  FLOAT ParticlePosition[3] = {ThisParticle->ReturnPosition()[0], ThisParticle->ReturnPosition()[1],
+                               ThisParticle->ReturnPosition()[2]};
 
   /* Build array of AP grids and check for errors */
-  grid* APGrid;
+  grid *APGrid;
 
   APGrid = ThisParticle->ReturnCurrentGrid();
   FBRdx = dx * FLOAT(FeedbackRadius);
@@ -57,40 +51,40 @@ grid* ConstructFeedbackZone(ActiveParticleType* ThisParticle,Eint FeedbackRadius
     ENZO_FAIL("Particle CurrentGrid is invalid!\n");
 
   // This should only happen if the grid pointer is invalid
-  if ((APGrid->GetGridLeftEdge(0) > ParticlePosition[0]+FBRdx) ||
-      (APGrid->GetGridLeftEdge(1) > ParticlePosition[1]+FBRdx) ||
-      (APGrid->GetGridLeftEdge(2) > ParticlePosition[2]+FBRdx) ||
-      (APGrid->GetGridRightEdge(0) < ParticlePosition[0]-FBRdx) ||
-      (APGrid->GetGridRightEdge(1) < ParticlePosition[1]-FBRdx) ||
-      (APGrid->GetGridRightEdge(2) < ParticlePosition[2]-FBRdx))
+  if ((APGrid->GetGridLeftEdge(0) > ParticlePosition[0] + FBRdx) ||
+      (APGrid->GetGridLeftEdge(1) > ParticlePosition[1] + FBRdx) ||
+      (APGrid->GetGridLeftEdge(2) > ParticlePosition[2] + FBRdx) ||
+      (APGrid->GetGridRightEdge(0) < ParticlePosition[0] - FBRdx) ||
+      (APGrid->GetGridRightEdge(1) < ParticlePosition[1] - FBRdx) ||
+      (APGrid->GetGridRightEdge(2) < ParticlePosition[2] - FBRdx))
     ENZO_FAIL("Particle outside own grid!\n");
-
 
   /* Setup Feedback Zones before copying data */
 
   FeedbackZoneRank = APGrid->GetGridRank();
 
   Eint FeedbackZoneDimension[MAX_DIMENSION];
-  FLOAT FeedbackZoneLeftEdge[MAX_DIMENSION], FeedbackZoneRightEdge[MAX_DIMENSION], ncells[MAX_DIMENSION];
+  FLOAT FeedbackZoneLeftEdge[MAX_DIMENSION], FeedbackZoneRightEdge[MAX_DIMENSION],
+      ncells[MAX_DIMENSION];
   FLOAT CellSize, GridGZLeftEdge;
 
   for (dim = 0; dim < FeedbackZoneRank; dim++) {
-    FeedbackZoneDimension[dim] = (2*(FeedbackRadius+NumberOfGhostZones)+1);
-    CellSize = APGrid->GetCellWidth(dim,0);
-    GridGZLeftEdge = APGrid->GetCellLeftEdge(dim,0);
+    FeedbackZoneDimension[dim] = (2 * (FeedbackRadius + NumberOfGhostZones) + 1);
+    CellSize = APGrid->GetCellWidth(dim, 0);
+    GridGZLeftEdge = APGrid->GetCellLeftEdge(dim, 0);
 
-    enzo::modf((ParticlePosition[dim]-GridGZLeftEdge)/CellSize,&ncells[dim]);
+    enzo::modf((ParticlePosition[dim] - GridGZLeftEdge) / CellSize, &ncells[dim]);
 
-    FeedbackZoneLeftEdge[dim]  = GridGZLeftEdge + CellSize*(ncells[dim]-FeedbackRadius);
-    FeedbackZoneRightEdge[dim] = GridGZLeftEdge + CellSize*(ncells[dim]+FeedbackRadius+1);
+    FeedbackZoneLeftEdge[dim] = GridGZLeftEdge + CellSize * (ncells[dim] - FeedbackRadius);
+    FeedbackZoneRightEdge[dim] = GridGZLeftEdge + CellSize * (ncells[dim] + FeedbackRadius + 1);
   }
 
-  grid* FeedbackZone = new grid;
+  grid *FeedbackZone = new grid;
 
   FeedbackZone->InheritProperties(APGrid);
 
-  FeedbackZone->PrepareGrid(FeedbackZoneRank, FeedbackZoneDimension,
-			    FeedbackZoneLeftEdge,FeedbackZoneRightEdge,0);
+  FeedbackZone->PrepareGrid(FeedbackZoneRank, FeedbackZoneDimension, FeedbackZoneLeftEdge,
+                            FeedbackZoneRightEdge, 0);
 
   FeedbackZone->SetProcessorNumber(APGrid->ReturnProcessorNumber());
 
@@ -111,7 +105,7 @@ grid* ConstructFeedbackZone(ActiveParticleType* ThisParticle,Eint FeedbackRadius
   }
 
   // Copy zones from this grid (which must overlap the position of the AP).
-  FLOAT ZeroVector[] = {0,0,0};
+  FLOAT ZeroVector[] = {0, 0, 0};
 
   /* Post receives */
 
@@ -120,7 +114,7 @@ grid* ConstructFeedbackZone(ActiveParticleType* ThisParticle,Eint FeedbackRadius
   CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
   for (j = 0; j < NumberOfGrids; j++)
-    if (FeedbackZone->CopyActiveZonesFromGrid(Grids[j]->GridData,ZeroVector,SendField) == FAIL)
+    if (FeedbackZone->CopyActiveZonesFromGrid(Grids[j]->GridData, ZeroVector, SendField) == FAIL)
       ENZO_FAIL("FeedbackZone copy failed!\n");
 
   /* Send data */
@@ -128,7 +122,7 @@ grid* ConstructFeedbackZone(ActiveParticleType* ThisParticle,Eint FeedbackRadius
   CommunicationDirection = COMMUNICATION_SEND;
 
   for (j = 0; j < NumberOfGrids; j++)
-    if (FeedbackZone->CopyActiveZonesFromGrid(Grids[j]->GridData,ZeroVector,SendField) == FAIL)
+    if (FeedbackZone->CopyActiveZonesFromGrid(Grids[j]->GridData, ZeroVector, SendField) == FAIL)
       ENZO_FAIL("FeedbackZone copy failed!\n");
 
   /* Receive data */
@@ -141,5 +135,4 @@ grid* ConstructFeedbackZone(ActiveParticleType* ThisParticle,Eint FeedbackRadius
 #endif
 
   return FeedbackZone;
-
 }

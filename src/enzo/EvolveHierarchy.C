@@ -30,14 +30,14 @@
 /
 ************************************************************************/
 #include "preincludes.h"
- 
+
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
- 
+
 #include <stdio.h>
 
-#include "EnzoTiming.h" 
+#include "EnzoTiming.h"
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -57,107 +57,91 @@
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
- 
+
 // function prototypes
- 
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
 
-Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-		Eint level, Real dtLevelAbove, ExternalBoundary *Exterior
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+
+Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
+                 Real dtLevelAbove, ExternalBoundary *Exterior
 #ifdef TRANSFER
-		, ImplicitProblemABC *ImplicitSolver
+                 ,
+                 ImplicitProblemABC *ImplicitSolver
 #endif
-    ,FLOAT dt0, SiblingGridList *SiblingGridListStorage[]
-		);
+                 ,
+                 FLOAT dt0, SiblingGridList *SiblingGridListStorage[]);
 
-Eint WriteAllData(char *basename, Eint filenumber,
-		 HierarchyEntry *TopGrid, TopGridData &MetaData,
-		 ExternalBoundary *Exterior, 
+Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                  ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		 ImplicitProblemABC *ImplicitSolver,
-#endif		 
-		 FLOAT WriteTime = -1);
+                  ImplicitProblemABC *ImplicitSolver,
+#endif
+                  FLOAT WriteTime = -1);
 
-Eint Group_WriteAllData(char *basename, Eint filenumber,
-		 HierarchyEntry *TopGrid, TopGridData &MetaData,
-		 ExternalBoundary *Exterior, 
+Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
+                        TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		 ImplicitProblemABC *ImplicitSolver,
-#endif		 
-		 FLOAT WriteTime = -1,
-		 Eint RestartDump = FALSE);
+                        ImplicitProblemABC *ImplicitSolver,
+#endif
+                        FLOAT WriteTime = -1, Eint RestartDump = FALSE);
 
-Eint CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
-			 LevelHierarchyEntry *LevelArray[], Eint level);
+Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                          LevelHierarchyEntry *LevelArray[], Eint level);
 Eint TestGravityCheckResults(LevelHierarchyEntry *LevelArray[]);
 Eint TestGravitySphereCheckResults(LevelHierarchyEntry *LevelArray[]);
-Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
-		   ExternalBoundary *Exterior, 
+Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		   ImplicitProblemABC *ImplicitSolver,
-#endif		 
-		   Eint Restart = FALSE);
-Eint CheckForTimeAction(LevelHierarchyEntry *LevelArray[],
-		       TopGridData &MetaData);
+                    ImplicitProblemABC *ImplicitSolver,
+#endif
+                    Eint Restart = FALSE);
+Eint CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
 Eint CheckForResubmit(TopGridData &MetaData, Eint &Stop);
 Eint CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData,
-			   LevelHierarchyEntry *LevelArray[]);
+Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]);
 Eint PrepareGravitatingMassField(HierarchyEntry *Grid, TopGridData *MetaData,
-				LevelHierarchyEntry *LevelArray[], Eint level);
-Eint ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData,
-			ExternalBoundary *Exterior,
-			LevelHierarchyEntry *LevelArray[]);
+                                 LevelHierarchyEntry *LevelArray[], Eint level);
+Eint ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+                         LevelHierarchyEntry *LevelArray[]);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 double ReturnWallTime(void);
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
-Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
-	Eint WroteData, Eint FOFOnly=FALSE);
+Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint WroteData,
+         Eint FOFOnly = FALSE);
 Eint StarParticleCountOnly(LevelHierarchyEntry *LevelArray[]);
-Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], 
-				      Eint TopGridRank, Eint CycleNumber);
-Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-		     TopGridData *MetaData); 
+Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], Eint TopGridRank,
+                                       Eint CycleNumber);
+Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel, TopGridData *MetaData);
 Eint MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-			  TopGridData *MetaData); 
+                           TopGridData *MetaData);
 void PrintMemoryUsage(const char *str);
 Eint SetEvolveRefineRegion(FLOAT time);
 
 Eint SetStellarMassThreshold(FLOAT time);
 Eint SetStellarFeedbackEfficiency(FLOAT time);
-Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                    Eint level, Eint from_topgrid);
+Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
+                     Eint from_topgrid);
 
 #ifdef MEM_TRACE
 std::int64_t mused(void);
 #endif
 #ifdef USE_PYTHON
-Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-               Eint level, Eint from_topgrid);
+Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
+                Eint from_topgrid);
 #endif
 
- 
- 
 #define NO_REDUCE_FRAGMENTATION
- 
 
-
- 
-Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
-                    ExternalBoundary *Exterior,
+Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		    ImplicitProblemABC *ImplicitSolver,
+                     ImplicitProblemABC *ImplicitSolver,
 #endif
-		    LevelHierarchyEntry *LevelArray[], Real Initialdt)
-{
- 
+                     LevelHierarchyEntry *LevelArray[], Real Initialdt) {
+
   Real dt;
- 
+
   Eint i, Stop = FALSE;
   Eint StoppedByOutput = FALSE;
   Eint Restart = FALSE;
@@ -167,20 +151,22 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
   LCAPERF_BEGIN("EL");
   LCAPERF_START("EvolveHierarchy");
- 
-  if (MetaData.Time        >= MetaData.StopTime ) Stop = TRUE;
-  if (MetaData.CycleNumber >= MetaData.StopCycle) Stop = TRUE;
+
+  if (MetaData.Time >= MetaData.StopTime)
+    Stop = TRUE;
+  if (MetaData.CycleNumber >= MetaData.StopCycle)
+    Stop = TRUE;
   MetaData.StartCPUTime = LastCPUTime = ReturnWallTime();
   MetaData.LastCycleCPUTime = 0.0;
 
   // Reset CPUTime, if it's very large (absolute UNIX time), which
   // was the default from before.
-  if (MetaData.CPUTime > 1e2*MetaData.StopCPUTime)
+  if (MetaData.CPUTime > 1e2 * MetaData.StopCPUTime)
     MetaData.CPUTime = 0.0;
- 
+
   /* Attach RandomForcingFields to BaryonFields temporarily to apply BCs */
- 
-  if (RandomForcing) { //AK
+
+  if (RandomForcing) {  //AK
     Temp = LevelArray[0];
     while (Temp != NULL) {
       Temp->GridData->AppendForcingToBaryonFields();
@@ -188,7 +174,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
     }
     Exterior->AppendForcingToBaryonFields();
   }
- 
+
   /* Set top grid boundary conditions. */
 
   Temp = LevelArray[0];
@@ -207,25 +193,22 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
     if (Temp->GridData->SetExternalBoundaryValues(Exterior) == FAIL) {
       //      ENZO_FAIL("Error in grid->SetExternalBoundaryValues.\n");
       Exterior->Prepare(Temp->GridData);
-
     }
-    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0)
-	== FAIL)
+    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL)
       ENZO_FAIL("Error in CopyOverlappingZones.");
     Temp = Temp->NextGridThisLevel;
   }
-  
+
   CommunicationDirection = COMMUNICATION_SEND;
 
   Temp = LevelArray[0];
   while (Temp != NULL) {
-    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0)
-	== FAIL)
+    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL)
       ENZO_FAIL("Error in CopyOverlappingZones.");
     Temp = Temp->NextGridThisLevel;
   }
 
-#ifdef FORCE_MSG_PROGRESS 
+#ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif
 
@@ -236,10 +219,10 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 #endif
 
   PrintMemoryUsage("Bdry set");
- 
+
   /* Remove RandomForcingFields from BaryonFields when BCs are set. */
- 
-  if (RandomForcing) { //AK
+
+  if (RandomForcing) {  //AK
     LevelHierarchyEntry *Temp = LevelArray[0];
     while (Temp != NULL) {
       Temp->GridData->DetachForcingFromBaryonFields();
@@ -247,28 +230,28 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
     }
     Exterior->DetachForcingFromBaryonFields();
   }
- 
+
   /* Check for output. */
- 
-  CheckForOutput(&TopGrid, MetaData, Exterior, 
+
+  CheckForOutput(&TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
-		 ImplicitSolver,
-#endif		 
-		 Restart);
+                 ImplicitSolver,
+#endif
+                 Restart);
 
   PrintMemoryUsage("Output");
 
 #ifdef USE_LIBYT
-    LCAPERF_START("CallInSitulibyt");
-    CheckForLibytCall(LevelArray, MetaData);
-    LCAPERF_STOP("CallInSitulibyt");
+  LCAPERF_START("CallInSitulibyt");
+  CheckForLibytCall(LevelArray, MetaData);
+  LCAPERF_STOP("CallInSitulibyt");
 #endif
- 
+
   /* Compute the acceleration field so ComputeTimeStep can find dtAccel.
      (Actually, this is a huge pain-in-the-ass, so only do it if the
       problem really requires it). */
- 
-/*
+
+  /*
   if (ProblemType == 21) {
     PrepareGravitatingMassField(&TopGrid, &MetaData, LevelArray, 0);
     ComputePotentialFieldLevelZero(&MetaData, Grids, NumberOfGrids);
@@ -279,33 +262,29 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
   /* Particle Splitter. Split particles into 13 (=1+12) child
      particles. The hierarchy is rebuilt inside this routine. */
 
-  if (MetaData.FirstTimestepAfterRestart == TRUE &&
-      ParticleSplitterIterations > 0) {
-
+  if (MetaData.FirstTimestepAfterRestart == TRUE && ParticleSplitterIterations > 0) {
     ParticleSplitter(LevelArray, 0, &MetaData);
 
   } else {
+    /* Do the first grid regeneration. */
 
-  /* Do the first grid regeneration. */
-
-    if(CheckpointRestart == FALSE) {
+    if (CheckpointRestart == FALSE) {
       RebuildHierarchy(&MetaData, LevelArray, 0);
     }
 
-  } // ENDELSE particle splitting
+  }  // ENDELSE particle splitting
 
   PrintMemoryUsage("1st rebuild");
- 
+
   /* Reset magnetic fields if requested. */
-  
-  if (MetaData.FirstTimestepAfterRestart == TRUE &&
-      ResetMagneticField == TRUE)
+
+  if (MetaData.FirstTimestepAfterRestart == TRUE && ResetMagneticField == TRUE)
     MagneticFieldResetter(LevelArray, 0, &MetaData);
 
   /* Open the OutputLevelInformation file. */
- 
+
   FILE *LevelInfofptr = NULL;
- 
+
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     LevelInfofptr = fopen("OutputLevelInformation.out", "w");
     fclose(LevelInfofptr);
@@ -315,7 +294,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
      to restrict the timesteps.  Collect info here. */
 
   StarParticleCountOnly(LevelArray);
- 
+
 #ifdef USE_LCAPERF
   std::int32_t lcaperf_iter;
 #endif
@@ -324,24 +303,23 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
   LCAPERF_END("EH");
 
   SiblingGridList *SiblingGridListStorage[MAX_DEPTH_OF_HIERARCHY];
-  for( Eint level=0; level < MAX_DEPTH_OF_HIERARCHY; level++ ){
+  for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     SiblingGridListStorage[level] = NULL;
   }
-
 
   /* ====== MAIN LOOP ===== */
 
   bool FirstLoop = true;
   while (!Stop) {
-
-  TIMER_START("Total");
+    TIMER_START("Total");
 
 #ifdef USE_LCAPERF
     lcaperf_iter = MetaData.CycleNumber;
     static bool isFirstCall = true;
-    if ((lcaperf_iter % LCAPERF_DUMP_FREQUENCY)==0 || isFirstCall) lcaperf.begin("EL");
+    if ((lcaperf_iter % LCAPERF_DUMP_FREQUENCY) == 0 || isFirstCall)
+      lcaperf.begin("EL");
     isFirstCall = false;
-    lcaperf.attribute ("timestep",&lcaperf_iter, LCAPERF_INT);
+    lcaperf.attribute("timestep", &lcaperf_iter, LCAPERF_INT);
     lcaperf.start("EL");
 #endif
 
@@ -351,17 +329,16 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
 #ifdef MEM_TRACE
     enzo::print(memtracePtr, "==== CYCLE {} ====\n", MetaData.CycleNumber);
-#endif    
+#endif
     PrintMemoryUsage("Top");
 
     /* Load balance the root grids if this isn't the initial call */
 
     if ((CheckpointRestart == FALSE) && (!FirstLoop))
-      CommunicationLoadBalanceRootGrids(LevelArray, MetaData.TopGridRank, 
-					MetaData.CycleNumber);
+      CommunicationLoadBalanceRootGrids(LevelArray, MetaData.TopGridRank, MetaData.CycleNumber);
 
     /* Output level information to log file. */
- 
+
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       LevelInfofptr = fopen("OutputLevelInformation.out", "a");
       if (LevelInfofptr == NULL)
@@ -375,28 +352,29 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
     if (MyProcessorNumber == ROOT_PROCESSOR)
       fclose(LevelInfofptr);
- 
+
     /* Compute minimum timestep on the top level. */
- 
-    Real dtProc   = huge_number;
+
+    Real dtProc = huge_number;
     Temp = LevelArray[0];
- 
+
     // Start skipping
-    if(CheckpointRestart == FALSE) {
+    if (CheckpointRestart == FALSE) {
       while (Temp != NULL) {
         Real dtProcTemp = Temp->GridData->ComputeTimeStep();
         dtProc = enzo::min(dtProc, dtProcTemp);
         Temp = Temp->NextGridThisLevel;
       }
 
-      dt = RootGridCourantSafetyNumber*CommunicationMinValue(dtProc);
+      dt = RootGridCourantSafetyNumber * CommunicationMinValue(dtProc);
       dt = enzo::min(MetaData.MaximumTopGridTimeStep, dt);
 
-      if (debug) enzo::print(stderr, "dt, Initialdt: {:g} {:g} \n", dt, Initialdt);
+      if (debug)
+        enzo::print(stderr, "dt, Initialdt: {:g} {:g} \n", dt, Initialdt);
       if (Initialdt != 0) {
-      
-	dt = enzo::min(dt, Initialdt);
-	if (debug) enzo::print(stderr, "dt, Initialdt: {:g} {:g} \n", dt, Initialdt);
+        dt = enzo::min(dt, Initialdt);
+        if (debug)
+          enzo::print(stderr, "dt, Initialdt: {:g} {:g} \n", dt, Initialdt);
         Initialdt = 0;
       }
 
@@ -405,22 +383,22 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
       if (ComovingCoordinates)
         for (i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
           if (CosmologyOutputRedshift[i] != -1)
-            dt = enzo::min(1.0001*(CosmologyOutputRedshiftTime[i]-MetaData.Time), dt);
+            dt = enzo::min(1.0001 * (CosmologyOutputRedshiftTime[i] - MetaData.Time), dt);
       for (i = 0; i < MAX_TIME_ACTIONS; i++)
         if (TimeActionTime[i] > 0 && TimeActionType[i] > 0)
-          dt = enzo::min(1.0001*(TimeActionTime[i] - MetaData.Time), dt);
+          dt = enzo::min(1.0001 * (TimeActionTime[i] - MetaData.Time), dt);
       if (MetaData.dtDataDump > 0.0) {
-        while (MetaData.TimeLastDataDump+MetaData.dtDataDump < MetaData.Time)
+        while (MetaData.TimeLastDataDump + MetaData.dtDataDump < MetaData.Time)
           MetaData.TimeLastDataDump += MetaData.dtDataDump;
-        dt = enzo::min(1.0001*(MetaData.TimeLastDataDump + MetaData.dtDataDump -
-              MetaData.Time), dt);
+        dt = enzo::min(1.0001 * (MetaData.TimeLastDataDump + MetaData.dtDataDump - MetaData.Time),
+                       dt);
       }
 #ifdef USE_LIBYT
       if (dtLibytCall > 0.0) {
         while (TimeLastLibytCall + dtLibytCall < MetaData.Time) {
           TimeLastLibytCall += dtLibytCall;
         }
-        dt = enzo::min(1.0001*(TimeLastLibytCall + dtLibytCall - MetaData.Time), dt);
+        dt = enzo::min(1.0001 * (TimeLastLibytCall + dtLibytCall - MetaData.Time), dt);
       }
 #endif
 
@@ -428,13 +406,13 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
          set dt = StopTime - Time */
 
       dt = enzo::min(MetaData.StopTime - MetaData.Time, dt);
-    } else { 
-      dt = dtThisLevel[0]; 
+    } else {
+      dt = dtThisLevel[0];
     }
 
     /* Set the time step.  If it will cause Time += dt > StopTime, then
        set dt = StopTime - Time */
- 
+
     dt = enzo::min(MetaData.StopTime - MetaData.Time, dt);
     Temp = LevelArray[0];
     // Stop skipping
@@ -444,7 +422,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
       Temp->GridData->SetTimeStep(dt);
       Temp = Temp->NextGridThisLevel;
     }
- 
+
 #ifdef CONFIG_TESTING
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print("enzo-test: MetaData.CycleNumber {}\n", MetaData.CycleNumber);
@@ -455,17 +433,18 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 #endif
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print(stderr, "TopGrid dt = {:e}     time = {}    cycle = {}", dt, enzo::full_prec(MetaData.Time), MetaData.CycleNumber);
+      enzo::print(stderr, "TopGrid dt = {:e}     time = {}    cycle = {}", dt,
+                  enzo::full_prec(MetaData.Time), MetaData.CycleNumber);
 
       if (ComovingCoordinates) {
-	FLOAT a, dadt;
-	CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
-	enzo::print(stderr, "    z = {}", enzo::full_prec((1 + InitialRedshift)/a - 1));
+        FLOAT a, dadt;
+        CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
+        enzo::print(stderr, "    z = {}", enzo::full_prec((1 + InitialRedshift) / a - 1));
       }
       enzo::print(stderr, "\n");
     }
     //}
- 
+
     /* Inline halo finder */
 
     FOF(&MetaData, LevelArray, MetaData.WroteData);
@@ -473,33 +452,33 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
     /* If provided, set RefineRegion from evolving RefineRegion 
        OR set MustRefineRegion from evolving MustRefineRegion 
        OR set CoolingRefineRegion from evolving CoolingRefineRegion */
-    if ((RefineRegionTimeType == 1) || (RefineRegionTimeType == 0)
-        || (MustRefineRegionTimeType == 1) || (MustRefineRegionTimeType == 0)
-        || (CoolingRefineRegionTimeType == 1) || (CoolingRefineRegionTimeType == 0)) {
-        if (SetEvolveRefineRegion(MetaData.Time) == FAIL) 
-	  ENZO_FAIL("Error in SetEvolveRefineRegion.");
+    if ((RefineRegionTimeType == 1) || (RefineRegionTimeType == 0) ||
+        (MustRefineRegionTimeType == 1) || (MustRefineRegionTimeType == 0) ||
+        (CoolingRefineRegionTimeType == 1) || (CoolingRefineRegionTimeType == 0)) {
+      if (SetEvolveRefineRegion(MetaData.Time) == FAIL)
+        ENZO_FAIL("Error in SetEvolveRefineRegion.");
     }
 
     /* Set evolving stellar mass threshold */
     if (StarMakerMinimumMassRamp > 0) {
-        if (SetStellarMassThreshold(MetaData.Time) == FAIL) 
-	  ENZO_FAIL("Error in SetStellarMassThreshold.");
+      if (SetStellarMassThreshold(MetaData.Time) == FAIL)
+        ENZO_FAIL("Error in SetStellarMassThreshold.");
     }
 
     /* Set evolving feedback efficiency */
     if (StarFeedbackThermalEfficiencyRamp > 0) {
-        if (SetStellarFeedbackEfficiency(MetaData.Time) == FAIL) 
-	  ENZO_FAIL("Error in SetStellarFeedbackEfficiency.");
+      if (SetStellarFeedbackEfficiency(MetaData.Time) == FAIL)
+        ENZO_FAIL("Error in SetStellarFeedbackEfficiency.");
     }
 
     /* Evolve the stochastic forcing spectrum and add
      *  the force to the acceleration fields */
     if (DrivenFlowProfile)
-        Forcing.Evolve(dt); 
+      Forcing.Evolve(dt);
 
     /* Evolve the top grid (and hence the entire hierarchy). */
 
-#ifdef USE_MPI 
+#ifdef USE_MPI
     CommunicationBarrier();
     tlev0 = MPI_Wtime();
 #endif
@@ -522,34 +501,34 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
     if (EvolveLevel(&MetaData, LevelArray, 0, dt, Exterior
 #ifdef TRANSFER
-                , ImplicitSolver
+                    ,
+                    ImplicitSolver
 #endif
-                ,dt, SiblingGridListStorage
-                ) == FAIL) {
-        if (NumberOfProcessors == 1) {
-            enzo::print(stderr, "Error in EvolveLevel.\n");
-            enzo::print(stderr, "--> Dumping data (output number {}).\n", MetaData.DataDumpNumber);
-            Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
-                    &TopGrid, MetaData, Exterior
+                    ,
+                    dt, SiblingGridListStorage) == FAIL) {
+      if (NumberOfProcessors == 1) {
+        enzo::print(stderr, "Error in EvolveLevel.\n");
+        enzo::print(stderr, "--> Dumping data (output number {}).\n", MetaData.DataDumpNumber);
+        Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber, &TopGrid, MetaData,
+                           Exterior
 #ifdef TRANSFER
-                    , ImplicitSolver
-#endif 
-                    );
-        }
-        return FAIL;
+                           ,
+                           ImplicitSolver
+#endif
+        );
+      }
+      return FAIL;
     }
 
-
-
-#ifdef USE_MPI 
+#ifdef USE_MPI
     CommunicationBarrier();
     tlev1 = MPI_Wtime();
 #endif
-  
+
     /* Add time and check stopping criteria (steps #21 & #22)
        (note the topgrid is also keeping its own time but this statement will
        keep the two in synch). */
- 
+
     MetaData.Time += dt;
     MetaData.CycleNumber++;
     MetaData.LastCycleCPUTime = ReturnWallTime() - LastCPUTime;
@@ -557,33 +536,29 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
     LastCPUTime = ReturnWallTime();
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-	
-    if (MetaData.Time >= MetaData.StopTime) {
-      if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print("Stopping on top grid time limit.\n");
-      Stop = TRUE;
-    } else
-    if (MetaData.CycleNumber >= MetaData.StopCycle) {
-      if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print("Stopping on top grid cycle limit.\n");
-      Stop = TRUE;
-    } else
-    if (MetaData.CPUTime >= MetaData.StopCPUTime) {
-      if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print("Stopping on CPU time limit.\n");
-      Stop = TRUE;
-    } else
-    if ((ReturnWallTime() - MetaData.StartCPUTime >= MetaData.dtRestartDump &&
-	 MetaData.dtRestartDump > 0) ||
-	(MetaData.CycleNumber - MetaData.CycleLastRestartDump >= 
-	 MetaData.CycleSkipRestartDump &&
-	 MetaData.CycleSkipRestartDump > 0)) {
-      if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print("Stopping to restart.\n");
-      Stop = TRUE;
-      Restart = TRUE;
-    }
-    } // ENDIF ROOT_PROCESSOR
+      if (MetaData.Time >= MetaData.StopTime) {
+        if (MyProcessorNumber == ROOT_PROCESSOR)
+          enzo::print("Stopping on top grid time limit.\n");
+        Stop = TRUE;
+      } else if (MetaData.CycleNumber >= MetaData.StopCycle) {
+        if (MyProcessorNumber == ROOT_PROCESSOR)
+          enzo::print("Stopping on top grid cycle limit.\n");
+        Stop = TRUE;
+      } else if (MetaData.CPUTime >= MetaData.StopCPUTime) {
+        if (MyProcessorNumber == ROOT_PROCESSOR)
+          enzo::print("Stopping on CPU time limit.\n");
+        Stop = TRUE;
+      } else if ((ReturnWallTime() - MetaData.StartCPUTime >= MetaData.dtRestartDump &&
+                  MetaData.dtRestartDump > 0) ||
+                 (MetaData.CycleNumber - MetaData.CycleLastRestartDump >=
+                      MetaData.CycleSkipRestartDump &&
+                  MetaData.CycleSkipRestartDump > 0)) {
+        if (MyProcessorNumber == ROOT_PROCESSOR)
+          enzo::print("Stopping to restart.\n");
+        Stop = TRUE;
+        Restart = TRUE;
+      }
+    }  // ENDIF ROOT_PROCESSOR
 
     CommunicationBroadcastValue(&Stop, ROOT_PROCESSOR);
     CommunicationBroadcastValue(&Restart, ROOT_PROCESSOR);
@@ -595,7 +570,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 #endif
 
     PrintMemoryUsage("Pre loop rebuild");
- 
+
     if (ProblemType != 25 && Restart == FALSE)
       RebuildHierarchy(&MetaData, LevelArray, 0);
 
@@ -604,18 +579,18 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 #ifdef USE_MPI
     treb1 = MPI_Wtime();
 #endif
- 
+
     /* Check for time-actions. */
- 
+
     CheckForTimeAction(LevelArray, MetaData);
- 
+
     /* Check for output. */
- 
-    CheckForOutput(&TopGrid, MetaData, Exterior, 
+
+    CheckForOutput(&TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
-		   ImplicitSolver,
-#endif		 
-		   Restart);
+                   ImplicitSolver,
+#endif
+                   Restart);
 
     /* Call inline analysis. */
 
@@ -632,7 +607,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 #endif
 
     /* Check for resubmission */
-    
+
     if (!Restart)
       CheckForResubmit(MetaData, Stop);
 
@@ -642,28 +617,29 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
       FOF(&MetaData, LevelArray, TRUE);
 
     /* Try to cut down on memory fragmentation. */
- 
+
 #ifdef REDUCE_FRAGMENTATION
- 
+
     if (MetaData.WroteData && !Stop)
       ReduceFragmentation(TopGrid, MetaData, Exterior, LevelArray);
- 
+
 #endif /* REDUCE_FRAGMENTATION */
 
 #ifdef USE_LCAPERF
     lcaperf.stop("EL");
-    if (((lcaperf_iter+1) % LCAPERF_DUMP_FREQUENCY)==0) lcaperf.end("EL");
+    if (((lcaperf_iter + 1) % LCAPERF_DUMP_FREQUENCY) == 0)
+      lcaperf.end("EL");
 #endif
 
     PrintMemoryUsage("Bot");
 
-  for ( i = 0; i < MAX_NUMBER_OF_TASKS; i++ ) {
-    TaskMemory[i] = -1;
-  }
+    for (i = 0; i < MAX_NUMBER_OF_TASKS; i++) {
+      TaskMemory[i] = -1;
+    }
 
 #ifdef MEM_TRACE
 
-  /*
+    /*
   MPI_Datatype DataTypeInt = (sizeof(Eint64) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
   MPI_Arg ThisTask;
   MPI_Arg TaskCount;
@@ -690,7 +666,8 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       evlog = fopen("Evtime", "a");
-      enzo::print(evlog, "{:8d}  {:16.9e}  {:16.9e}  {:16.9e}\n", MetaData.CycleNumber, tlev1-tlev0, treb1-treb0, tloop1-tloop0);
+      enzo::print(evlog, "{:8d}  {:16.9e}  {:16.9e}  {:16.9e}\n", MetaData.CycleNumber,
+                  tlev1 - tlev0, treb1 - treb0, tloop1 - tloop0);
       fclose(evlog);
     }
 
@@ -708,70 +685,72 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 #endif
 
     TIMER_STOP("Total");
-    if ((MetaData.CycleNumber-1) % TimingCycleSkip == 0)
-		  TIMER_WRITE(MetaData.CycleNumber);
+    if ((MetaData.CycleNumber - 1) % TimingCycleSkip == 0)
+      TIMER_WRITE(MetaData.CycleNumber);
 
     FirstLoop = false;
- 
+
     /* If simulation is set to stop after writing a set number of outputs, check that here. */
 
     if (MetaData.NumberOfOutputsBeforeExit && MetaData.WroteData) {
       MetaData.OutputsLeftBeforeExit--;
       if (MetaData.OutputsLeftBeforeExit <= 0) {
         if (MyProcessorNumber == ROOT_PROCESSOR) {
-          enzo::print(stderr, "Exiting after writing {} datadumps.\n", MetaData.NumberOfOutputsBeforeExit);
-        }      
+          enzo::print(stderr, "Exiting after writing {} datadumps.\n",
+                      MetaData.NumberOfOutputsBeforeExit);
+        }
         Stop = TRUE;
         StoppedByOutput = TRUE;
       }
     }
 
-  } // ===== end of main loop ====
+  }  // ===== end of main loop ====
 
 #ifdef USE_LCAPERF
-  if (((lcaperf_iter+1) % LCAPERF_DUMP_FREQUENCY)!=0) lcaperf.end("EL");
-  lcaperf.attribute ("timestep",0, LCAPERF_NULL);
+  if (((lcaperf_iter + 1) % LCAPERF_DUMP_FREQUENCY) != 0)
+    lcaperf.end("EL");
+  lcaperf.attribute("timestep", 0, LCAPERF_NULL);
 #endif
 
   MetaData.CPUTime = ReturnWallTime() - MetaData.StartCPUTime;
- 
+
   /* Done, so report on current time, etc. */
- 
+
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    enzo::print("Time     = {:9f}   CycleNumber = {:6d}    Wallclock   = {:9f}\n", MetaData.Time, MetaData.CycleNumber, MetaData.CPUTime);
+    enzo::print("Time     = {:9f}   CycleNumber = {:6d}    Wallclock   = {:9f}\n", MetaData.Time,
+                MetaData.CycleNumber, MetaData.CPUTime);
     enzo::print("StopTime = {:9f}   StopCycle   = {:6d}\n", MetaData.StopTime, MetaData.StopCycle);
   }
- 
+
   /* If we are running problem 23, TestGravity, then check the results. */
- 
+
   if (ProblemType == 23)
     TestGravityCheckResults(LevelArray);
   if (ProblemType == 25 && NumberOfProcessors == 0)
     TestGravitySphereCheckResults(LevelArray);
- 
+
   /* if we are doing data dumps, then do one last one */
- 
-  if ((MetaData.dtDataDump != 0.0 || MetaData.CycleSkipDataDump != 0) &&
-      !MetaData.WroteData)
+
+  if ((MetaData.dtDataDump != 0.0 || MetaData.CycleSkipDataDump != 0) && !MetaData.WroteData)
     //#ifdef USE_HDF5_GROUPS
-    if (Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
-			   &TopGrid, MetaData, Exterior, 
+    if (Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber, &TopGrid, MetaData,
+                           Exterior,
 #ifdef TRANSFER
-			   ImplicitSolver, 
-#endif		 
-			   -666) == FAIL)
+                           ImplicitSolver,
+#endif
+                           -666) == FAIL)
       ENZO_FAIL("Error in Group_WriteAllData.");
-// #else
-//     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
-// 		     &TopGrid, MetaData, Exterior, 
-//#ifdef TRANSFER
-//		     ImplicitSolver, 
-//#endif		 
-//                   -666) == FAIL) {
-//       ENZO_FAIL("Error in WriteAllData.\n");
-//     }
-// #endif
- 
+  // #else
+  //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
+  // 		     &TopGrid, MetaData, Exterior,
+  //#ifdef TRANSFER
+  //		     ImplicitSolver,
+  //#endif
+  //                   -666) == FAIL) {
+  //       ENZO_FAIL("Error in WriteAllData.\n");
+  //     }
+  // #endif
+
   /* Write a file to indicate that we're finished. */
 
   FILE *Exit_fptr;
@@ -784,8 +763,9 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
   if (NumberOfProcessors > 1)
 
-    enzo::print("Communication: processor {} CommunicationTime = {:f}\n", MyProcessorNumber, CommunicationTime);
- 
+    enzo::print("Communication: processor {} CommunicationTime = {:f}\n", MyProcessorNumber,
+                CommunicationTime);
+
   /* done */
 
   return SUCCESS;

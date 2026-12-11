@@ -33,51 +33,45 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
- 
+
 /* function prototypes */
- 
+
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
- 
-Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits,
-		      Real *TemperatureUnits, Real *TimeUnits,
-		      Real *VelocityUnits, FLOAT Time)
-{
- 
+
+Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
+                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time) {
   /* From the time, compute the current redshift. */
- 
+
   FLOAT a, dadt;
   if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
     ENZO_FAIL("Error in ComputeExpansionFactor.\n");
-
   }
- 
+
   /* Compute the current redshift (remember a(init) = 1). */
- 
-  FLOAT CurrentRedshift = (1 + InitialRedshift)/a - 1;
- 
+
+  FLOAT CurrentRedshift = (1 + InitialRedshift) / a - 1;
+
   /* Determine the units. */
- 
-  *DensityUnits     = 1.8788e-29*OmegaMatterNow*enzo::pow(HubbleConstantNow,2)*
-                      enzo::pow(1 + CurrentRedshift,3);
- 
-  *LengthUnits      = Mpc_cm*ComovingBoxSize/HubbleConstantNow/
-                      (1 + CurrentRedshift);
- 
-  *TemperatureUnits = 1.81723e6*enzo::pow(ComovingBoxSize,2)*OmegaMatterNow*
-                      (1 + InitialRedshift);
- 
-  *TimeUnits        = 2.519445e17/sqrt(OmegaMatterNow)/HubbleConstantNow/
-                      enzo::pow(1 + InitialRedshift,FLOAT(1.5));
- 
-  *VelocityUnits    = 1.22475e7*ComovingBoxSize*sqrt(OmegaMatterNow)*
-                      sqrt(1 + InitialRedshift);
- 
+
+  *DensityUnits = 1.8788e-29 * OmegaMatterNow * enzo::pow(HubbleConstantNow, 2) *
+                  enzo::pow(1 + CurrentRedshift, 3);
+
+  *LengthUnits = Mpc_cm * ComovingBoxSize / HubbleConstantNow / (1 + CurrentRedshift);
+
+  *TemperatureUnits =
+      1.81723e6 * enzo::pow(ComovingBoxSize, 2) * OmegaMatterNow * (1 + InitialRedshift);
+
+  *TimeUnits = 2.519445e17 / sqrt(OmegaMatterNow) / HubbleConstantNow /
+               enzo::pow(1 + InitialRedshift, FLOAT(1.5));
+
+  *VelocityUnits = 1.22475e7 * ComovingBoxSize * sqrt(OmegaMatterNow) * sqrt(1 + InitialRedshift);
+
   return SUCCESS;
 }

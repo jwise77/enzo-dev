@@ -25,44 +25,37 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint Star::Accrete(void)
-{
-   if (this->CurrentGrid == NULL || 
-      (this->naccretions == 0 && fabs(this->DeltaMass) < tiny_number))
+Eint Star::Accrete(void) {
+  if (this->CurrentGrid == NULL || (this->naccretions == 0 && fabs(this->DeltaMass) < tiny_number))
     return SUCCESS;
-  
 
   Eint dim, i, n, count;
   FLOAT time = CurrentGrid->Time;
   Real dt = CurrentGrid->dtFixed;
   Real this_dt = 0.0;
-  
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, time);
+
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time);
 
   /* Sum up prescribed mass accretion, then add to mass */
 
   n = 0;
-  while (n < naccretions && accretion_time[n] <= time+dt) {
-    if (n+1 == naccretions)
+  while (n < naccretions && accretion_time[n] <= time + dt) {
+    if (n + 1 == naccretions)
       this_dt = time - accretion_time[n];
     else
-      this_dt = accretion_time[n+1] - accretion_time[n];
+      this_dt = accretion_time[n + 1] - accretion_time[n];
     DeltaMass += accretion_rate[n++] * this_dt * TimeUnits;
   }
-  
-//  printf("star::Accrete: old_Mass = %lf, DeltaMass = %f\n", Mass, DeltaMass); 
+
+  //  printf("star::Accrete: old_Mass = %lf, DeltaMass = %f\n", Mass, DeltaMass);
   double old_mass = Mass;
   Mass += (double)(DeltaMass);
-//  FinalMass += (double)(DeltaMass);
-//  printf("star::Accrete: new_Mass = %lf, DeltaMass = %f\n", Mass, DeltaMass); 
-
+  //  FinalMass += (double)(DeltaMass);
+  //  printf("star::Accrete: new_Mass = %lf, DeltaMass = %f\n", Mass, DeltaMass);
 
   /* Conserve momentum: change star particle velocity due to accreted material */
 
@@ -95,20 +88,25 @@ Eint Star::Accrete(void)
      just decrease the particle's velocity accordingly. */
 
   if (type == MBH) {
-//    printf("star::Accrete: old_vel[1] = %g\n", vel[1]);
-    vel[0] *= old_mass / Mass; 
+    //    printf("star::Accrete: old_vel[1] = %g\n", vel[1]);
+    vel[0] *= old_mass / Mass;
     vel[1] *= old_mass / Mass;
-    vel[2] *= old_mass / Mass; 
-//    printf("star::Accrete: old_mass = %lf  ->  Mass = %lf\n", old_mass, Mass); 
-//    printf("star::Accrete: new_vel[1] = %g\n", vel[1]);
+    vel[2] *= old_mass / Mass;
+    //    printf("star::Accrete: old_mass = %lf  ->  Mass = %lf\n", old_mass, Mass);
+    //    printf("star::Accrete: new_vel[1] = %g\n", vel[1]);
   }
-
 
   /* Keep the last accretion_rate for future use */
 
-  if (n > 0)  last_accretion_rate = accretion_rate[n-1]; 
+  if (n > 0)
+    last_accretion_rate = accretion_rate[n - 1];
 
-  enzo::print(stdout, "star::Accrete:  last_accretion_rate = {} SolarMass/yr, time = {}, accretion_time[0] = {}, this_dt = {}, DeltaMass = {}, Mass = {:f}\n", enzo::full_prec(last_accretion_rate*yr_s), enzo::full_prec(time), enzo::full_prec(accretion_time[0]), enzo::full_prec(this_dt), enzo::full_prec(DeltaMass), Mass);
+  enzo::print(stdout,
+              "star::Accrete:  last_accretion_rate = {} SolarMass/yr, time = {}, accretion_time[0] "
+              "= {}, this_dt = {}, DeltaMass = {}, Mass = {:f}\n",
+              enzo::full_prec(last_accretion_rate * yr_s), enzo::full_prec(time),
+              enzo::full_prec(accretion_time[0]), enzo::full_prec(this_dt),
+              enzo::full_prec(DeltaMass), Mass);
 
   /* Remove these entries in the accretion table */
 
@@ -117,22 +115,22 @@ Eint Star::Accrete(void)
   if (naccretions > 0) {
     FLOAT *temp_time = new FLOAT[naccretions];
     Real *temp_rate = new Real[naccretions];
-    for (i = 0; i < naccretions+n; i++)
-      if (accretion_time[i] <= time+dt) {
-	temp_rate[count] = accretion_rate[i];
-	temp_time[count] = accretion_time[i];
-	count++;
+    for (i = 0; i < naccretions + n; i++)
+      if (accretion_time[i] <= time + dt) {
+        temp_rate[count] = accretion_rate[i];
+        temp_time[count] = accretion_time[i];
+        count++;
       }
-  
-    delete [] accretion_rate;
-    delete [] accretion_time;
+
+    delete[] accretion_rate;
+    delete[] accretion_time;
     accretion_rate = temp_rate;
     accretion_time = temp_time;
-  } else {  
+  } else {
     // No more accretion data
     accretion_rate = NULL;
     accretion_time = NULL;
   }
-  
+
   return SUCCESS;
 }

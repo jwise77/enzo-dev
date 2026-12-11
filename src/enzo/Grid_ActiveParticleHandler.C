@@ -14,7 +14,7 @@
 /    SUCCESS or FAIL
 /
 ************************************************************************/
-#include <assert.h> 
+#include <assert.h>
 #include "preincludes.h"
 #include "ErrorExceptions.h"
 #include "performance.h"
@@ -31,22 +31,20 @@
 #include "ActiveParticle.h"
 #define H_DEBUG 0
 /* function prototypes */
- 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
- 
-Eint grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
-                                Real dtLevelAbove, Eint &NumberOfNewParticles)
-{
 
-  if (EnabledActiveParticlesCount == 0) return SUCCESS;
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+
+Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real dtLevelAbove,
+                                 Eint &NumberOfNewParticles) {
+  if (EnabledActiveParticlesCount == 0)
+    return SUCCESS;
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
- 
+
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
@@ -65,8 +63,7 @@ Eint grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
   struct ActiveParticleFormationDataFlags flags = flags_default;
 
   Eint i;
-  for (i = 0; i < EnabledActiveParticlesCount; i++)
-  {
+  for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     ActiveParticleTypeToEvaluate->DescribeSupplementalData(flags);
   }
@@ -81,13 +78,10 @@ Eint grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
 
   NumberOfNewParticles = 0;
   /* Now we iterate */
-  for (i = 0; i < EnabledActiveParticlesCount; i++)
-  {
+  for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
-    ActiveParticleTypeToEvaluate->EvaluateFormation(
-                                this, supplemental_data);
+    ActiveParticleTypeToEvaluate->EvaluateFormation(this, supplemental_data);
     NumberOfNewParticles += supplemental_data.NumberOfNewParticles;
-    
   }
 
   /* Now we copy the particles from NewParticles into a statically allocated
@@ -103,12 +97,11 @@ Eint grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
 
   /* Now we iterate */
   if (NumberOfActiveParticles > 0)
-    for (i = 0; i < EnabledActiveParticlesCount; i++)
-      {
-	ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
-	ActiveParticleTypeToEvaluate->EvaluateFeedback(this, supplemental_data);
-      }
-  
+    for (i = 0; i < EnabledActiveParticlesCount; i++) {
+      ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
+      ActiveParticleTypeToEvaluate->EvaluateFeedback(this, supplemental_data);
+    }
+
   ActiveParticleType::DestroyData(this, supplemental_data);
 
   //if (debug) printf("StarParticle: end\n");
@@ -117,30 +110,28 @@ Eint grid::ActiveParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
   return SUCCESS;
 }
 
-
-Eint grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, Eint level,
-                                Eint gridnum, Eint &NumberOfNewParticles)
-{
-  if(NumberOfParticles == 0)
+Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint level, Eint gridnum,
+                                         Eint &NumberOfNewParticles) {
+  if (NumberOfParticles == 0)
     return SUCCESS;
-   if (MyProcessorNumber != ProcessorNumber)
-    return SUCCESS; 
+  if (MyProcessorNumber != ProcessorNumber)
+    return SUCCESS;
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
   struct ActiveParticleFormationData supplemental_data = data_default;
   supplemental_data.level = level;
   supplemental_data.GridID = this->ID;
   supplemental_data.NumberOfNewParticles = 0;
-   /* First, set under_subgrid field */
+  /* First, set under_subgrid field */
   HierarchyEntry *Subgrid;
   this->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
   for (Subgrid = SubgridPointer; Subgrid; Subgrid = Subgrid->NextGridThisLevel)
     this->ZeroSolutionUnderSubgrid(Subgrid->GridData, ZERO_UNDER_SUBGRID_FIELD);
- 
+
   /* initialize */
-  
+
   LCAPERF_START("grid_ActiveParticleHandler_Convert");
- 
+
   Eint particles2convert = 0;
 
   Eint *hasharray = new Eint[NumberOfParticles];
@@ -148,53 +139,53 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, Eint le
     hasharray[i] = 1;
   NumberOfNewParticles = 0;
   for (Eint i = 0; i < NumberOfParticles; i++) {
-    switch(ParticleType[i]) {
-    case PARTICLE_TYPE_CLUSTER: 
-      //      if (this->Time >= ParticleAttribute[0][i] &&
-      //	  this->Time <= ParticleAttribute[0][i] + 
-      //	  LifetimeFactor * ParticleAttribute[1][i]) {
-	
-	//printf("P%" ISYM ": OK we are going to convert particle type %" ISYM " (P2) on grid %" ISYM "\n",
-	//		 MyProcessorNumber, ParticleType[i], gridnum);
-      {
-      particles2convert++;
-      char *dummy = new char[MAX_LINE_LENGTH];
-      strcpy(dummy, "CenOstriker");
-      ActiveParticleType_info *my_type =
-        get_active_particle_types()[dummy];
-      Eint enabled_num = my_type->GetEnabledParticleID();
-      hasharray[i] = 0;
-      /* OK we found a CenOstriker particles - make it into an active particle */
-      ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[enabled_num];
-      ActiveParticleTypeToEvaluate->CreateParticle(this, supplemental_data, i);
-      }
-      break;
-	
-    case PARTICLE_TYPE_SINGLE_STAR:
-      //       if (this->Time >= ParticleAttribute[0][i] &&
-      //	  this->Time <= ParticleAttribute[0][i] + 
-      //	  LifetimeFactor * ParticleAttribute[1][i]) {
-	 //printf("P%" ISYM ": OK we are going to convert particle type %" ISYM " (P3) on grid %" ISYM "\n",
-	 //     MyProcessorNumber, ParticleType[i], gridnum);
-      {
-      particles2convert++;
-      char *dummy = new char[MAX_LINE_LENGTH];
-      strcpy(dummy, "PopIII");
-      ActiveParticleType_info *my_type =
-        get_active_particle_types()[dummy];
-      Eint enabled_num = my_type->GetEnabledParticleID();
-      hasharray[i] = 0;
-      /* OK we found a PopIII particles - make it into an active particle */
-      ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[enabled_num];
-      ActiveParticleTypeToEvaluate->CreateParticle(this, supplemental_data, i);
-      }
-      break;
+    switch (ParticleType[i]) {
+      case PARTICLE_TYPE_CLUSTER:
+        //      if (this->Time >= ParticleAttribute[0][i] &&
+        //	  this->Time <= ParticleAttribute[0][i] +
+        //	  LifetimeFactor * ParticleAttribute[1][i]) {
+
+        //printf("P%" ISYM ": OK we are going to convert particle type %" ISYM " (P2) on grid %" ISYM "\n",
+        //		 MyProcessorNumber, ParticleType[i], gridnum);
+        {
+          particles2convert++;
+          char *dummy = new char[MAX_LINE_LENGTH];
+          strcpy(dummy, "CenOstriker");
+          ActiveParticleType_info *my_type = get_active_particle_types()[dummy];
+          Eint enabled_num = my_type->GetEnabledParticleID();
+          hasharray[i] = 0;
+          /* OK we found a CenOstriker particles - make it into an active particle */
+          ActiveParticleType_info *ActiveParticleTypeToEvaluate =
+              EnabledActiveParticles[enabled_num];
+          ActiveParticleTypeToEvaluate->CreateParticle(this, supplemental_data, i);
+        }
+        break;
+
+      case PARTICLE_TYPE_SINGLE_STAR:
+        //       if (this->Time >= ParticleAttribute[0][i] &&
+        //	  this->Time <= ParticleAttribute[0][i] +
+        //	  LifetimeFactor * ParticleAttribute[1][i]) {
+        //printf("P%" ISYM ": OK we are going to convert particle type %" ISYM " (P3) on grid %" ISYM "\n",
+        //     MyProcessorNumber, ParticleType[i], gridnum);
+        {
+          particles2convert++;
+          char *dummy = new char[MAX_LINE_LENGTH];
+          strcpy(dummy, "PopIII");
+          ActiveParticleType_info *my_type = get_active_particle_types()[dummy];
+          Eint enabled_num = my_type->GetEnabledParticleID();
+          hasharray[i] = 0;
+          /* OK we found a PopIII particles - make it into an active particle */
+          ActiveParticleType_info *ActiveParticleTypeToEvaluate =
+              EnabledActiveParticles[enabled_num];
+          ActiveParticleTypeToEvaluate->CreateParticle(this, supplemental_data, i);
+        }
+        break;
     }
   }
-  
+
   /* Now we copy the particles from NewParticles into a statically allocated
    * array */
- 
+
   //if(totalconverted)
   // printf("%s: Adding %" ISYM " new active particles to grid (total = %" ISYM ")\n", __FUNCTION__,
   //	   supplemental_data.NumberOfNewParticles, totalconverted); fflush(stdout);
@@ -202,43 +193,45 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry* SubgridPointer, Eint le
   if (NumberOfNewParticles > 0) {
     this->AddActiveParticles(supplemental_data.NewParticles, 0, NumberOfNewParticles);
     //printf("Creating %" ISYM " new active particles\n", NumberOfNewParticles);
-  }  
-#if H_DEBUG  
-if(particles2convert) {
-    enzo::print("{}: P{}: particles2convert = {}\t NumberOfParticles = {}\n", __FUNCTION__, MyProcessorNumber, particles2convert, NumberOfParticles);
+  }
+#if H_DEBUG
+  if (particles2convert) {
+    enzo::print("{}: P{}: particles2convert = {}\t NumberOfParticles = {}\n", __FUNCTION__,
+                MyProcessorNumber, particles2convert, NumberOfParticles);
     enzo::print("{}: NumberOfStars = {}\n", __FUNCTION__, ReturnNumberOfStars());
     enzo::print("{}: NumberOfStarParticles = {}\n", __FUNCTION__, ReturnNumberOfStarParticles());
-  } 
+  }
 #endif
-  if(particles2convert > 0) {
+  if (particles2convert > 0) {
     Eint ii = 0;
     /* Destroy particles that are now active particles */
-    for(Eint i = 0; i < NumberOfParticles; i++) {
-      if(hasharray[i] == 1) {
-	for(Eint j = 0; j < MAX_DIMENSION; j++) {
-	  ParticlePosition[j][ii] = ParticlePosition[j][i];
-	  ParticleVelocity[j][ii] = ParticleVelocity[j][i];
-	  //ParticleAcceleration[j][ii] = ParticleAcceleration[j][i];
-	}
-	//if(ParticleAcceleration[i] != NULL)
-	// ParticleAcceleration[MAX_DIMENSION][ii] = ParticleAcceleration[MAX_DIMENSION][i];
-     
-	ParticleMass[ii] = ParticleMass[i];
-	ParticleNumber[ii] = ParticleNumber[i];
-	ParticleType[ii] = ParticleType[i];
-	for(Eint j = 0; j < NumberOfParticleAttributes;j++) 
-	  ParticleAttribute[j][ii] = ParticleAttribute[j][i];
-	ii++;
+    for (Eint i = 0; i < NumberOfParticles; i++) {
+      if (hasharray[i] == 1) {
+        for (Eint j = 0; j < MAX_DIMENSION; j++) {
+          ParticlePosition[j][ii] = ParticlePosition[j][i];
+          ParticleVelocity[j][ii] = ParticleVelocity[j][i];
+          //ParticleAcceleration[j][ii] = ParticleAcceleration[j][i];
+        }
+        //if(ParticleAcceleration[i] != NULL)
+        // ParticleAcceleration[MAX_DIMENSION][ii] = ParticleAcceleration[MAX_DIMENSION][i];
+
+        ParticleMass[ii] = ParticleMass[i];
+        ParticleNumber[ii] = ParticleNumber[i];
+        ParticleType[ii] = ParticleType[i];
+        for (Eint j = 0; j < NumberOfParticleAttributes; j++)
+          ParticleAttribute[j][ii] = ParticleAttribute[j][i];
+        ii++;
       }
     }
     SetNumberOfParticles(ii);
     NumberOfStarParticles = NumberOfStarParticles - particles2convert;
   }
- 
+
   LCAPERF_STOP("grid_ActiveParticleHandler_Convert");
 #if H_DEBUG
-  if(particles2convert) {
-    enzo::print("P{}: NumberOfParticles now on grid = {}\t Number of Star Particles = {}\n", MyProcessorNumber, NumberOfParticles, NumberOfStarParticles);
+  if (particles2convert) {
+    enzo::print("P{}: NumberOfParticles now on grid = {}\t Number of Star Particles = {}\n",
+                MyProcessorNumber, NumberOfParticles, NumberOfStarParticles);
   }
 #endif
   return SUCCESS;

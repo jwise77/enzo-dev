@@ -66,20 +66,13 @@ void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 //  WriteDataHierarchy.C, EvolveLevel.C, SetDefaultGlobalValues.C,
 //  Grid.h
 
-Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], 
-			    Eint RootResolution, FLOAT StopTime, 
-			    AMRHDF5Writer &AmiraGrid,
-			    Eint lastMovieStep, Eint TopGridCycle, 
-			    Eint WriteMe, Eint MovieTimestepCounter, Eint open, 
-			    FLOAT WriteTime, 
-			    Eint alreadyopened[][MAX_DEPTH_OF_HIERARCHY], 
-			    Eint NumberOfStarParticlesOnProcOnLvl[][MAX_DEPTH_OF_HIERARCHY])
-{
-
-
-
+Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Eint RootResolution,
+                             FLOAT StopTime, AMRHDF5Writer &AmiraGrid, Eint lastMovieStep,
+                             Eint TopGridCycle, Eint WriteMe, Eint MovieTimestepCounter, Eint open,
+                             FLOAT WriteTime, Eint alreadyopened[][MAX_DEPTH_OF_HIERARCHY],
+                             Eint NumberOfStarParticlesOnProcOnLvl[][MAX_DEPTH_OF_HIERARCHY]) {
   /* Declarations */
-  Eint i, j, k, dim, field, size=1, allsize=1, vcsize = 1;
+  Eint i, j, k, dim, field, size = 1, allsize = 1, vcsize = 1;
   Eint gridindex, tempindex;
   Eint ActiveDim[MAX_DIMENSION];
   Eint dataWritten;
@@ -87,12 +80,11 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   Real *temp = NULL, *ThisField = NULL;
   Real *temperature = NULL;
   const double ln2 = 0.69314718;
-  Eint TemperatureField = NumberOfBaryonFields+1;
-  Eint thislevel;   
+  Eint TemperatureField = NumberOfBaryonFields + 1;
+  Eint thislevel;
   Real root_dx = 1.0 / RootResolution;
-  
-  double doubleTime, doubleRedshift;
 
+  double doubleTime, doubleRedshift;
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -108,10 +100,11 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   dataWritten = (lastMovieStep || WriteMe);
 
   // If not n-th timestep, exit
-  if (!dataWritten) return SUCCESS;
+  if (!dataWritten)
+    return SUCCESS;
 
   /* If outside the region, skip the grid */
-  
+
   for (dim = 0; dim < GridRank; dim++) {
     Left[dim] = enzo::max(RegionLeftEdge[dim], GridLeftEdge[dim]);
     Right[dim] = enzo::min(RegionRightEdge[dim], GridRightEdge[dim]);
@@ -122,14 +115,14 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   Eint nFields = 0;
   Eint NeedTemperature = FALSE;
   while (MovieDataField[nFields] != INT_UNDEFINED) {
-    if (MovieDataField[nFields] == TEMPERATURE_FIELD) 
+    if (MovieDataField[nFields] == TEMPERATURE_FIELD)
       NeedTemperature = TRUE;
     nFields++;
   }
-  if (NumberOfBaryonFields <= 0) nFields = 0;
+  if (NumberOfBaryonFields <= 0)
+    nFields = 0;
 
   /* Find the density field. */
-
 
   /* Get expansion factor */
   if (ComovingCoordinates) {
@@ -137,7 +130,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
       enzo::print(stderr, "Error in CosmologyComputeExpansionFactors.\n");
       return FAIL;
     }
-    CurrentRedshift = (1 + InitialRedshift)/a - 1;
+    CurrentRedshift = (1 + InitialRedshift) / a - 1;
   } else
     CurrentRedshift = -1.0;
 
@@ -147,13 +140,13 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     //printf("Inside: %" ISYM " %" ISYM " %" ISYM "\n", NewMovieDumpNumber, TopGridCycle, open);
     NewMovieDumpNumber = TopGridCycle;
 
-    char **FieldNames = new char*[nFields];
+    char **FieldNames = new char *[nFields];
     for (field = 0; field < nFields; field++) {
       FieldNames[field] = new char[64];
       if (MovieDataField[field] != TEMPERATURE_FIELD)
-	strcpy(FieldNames[field], DataLabel[MovieDataField[field]]);
+        strcpy(FieldNames[field], DataLabel[MovieDataField[field]]);
       else
-	strcpy(FieldNames[field], "Temperature");
+        strcpy(FieldNames[field], "Temperature");
     }
 
     char *AmiraFileName = new char[80];
@@ -161,10 +154,11 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     bool error = FALSE;
     hid_t DataType = H5T_NATIVE_FLOAT;
     char Amira_fileID[16], Amira_pid[16];
-  
+
     staggering stag = (MovieVertexCentered) ? VERTEX_CENTERED : CELL_CENTERED;
     fieldtype field_type = SCALAR;
-    for (dim = 0; dim < MAX_DIMENSION; dim++) RefineByArray[dim] = RefineBy;
+    for (dim = 0; dim < MAX_DIMENSION; dim++)
+      RefineByArray[dim] = RefineBy;
 
     enzo::format_to_buf(Amira_pid, "_P{:03d}", MyProcessorNumber);
     enzo::format_to_buf(Amira_fileID, "{:04d}", NewMovieDumpNumber);
@@ -173,54 +167,46 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     strcat(AmiraFileName, Amira_fileID);
     strcat(AmiraFileName, Amira_pid);
     strcat(AmiraFileName, ".hdf5");
-    
+
     if (Movie3DVolumes > 0) {
       AmiraGrid.AMRHDF5Close();
-      AmiraGrid.AMRHDF5Create(AmiraFileName, RefineByArray, 
-			      DataType, stag, field_type, TopGridCycle,
-			      Time, CurrentRedshift, root_dx, 0, 
-			      (MyProcessorNumber == ROOT_PROCESSOR),
-			      nFields, 
-			      (NewMovieParticleOn > 0 &&
-			       NewMovieParticleOn < 3),
-			      NumberOfParticleAttributes, FieldNames, 
-			      error);
+      AmiraGrid.AMRHDF5Create(AmiraFileName, RefineByArray, DataType, stag, field_type,
+                              TopGridCycle, Time, CurrentRedshift, root_dx, 0,
+                              (MyProcessorNumber == ROOT_PROCESSOR), nFields,
+                              (NewMovieParticleOn > 0 && NewMovieParticleOn < 3),
+                              NumberOfParticleAttributes, FieldNames, error);
       //printf("NewMovie: Opened movie data file %s\n", AmiraFileName);
 
       if (error) {
-	enzo::print(stderr, "Error in AMRHDF5Writer {}.\n", AmiraFileName);
-	return FAIL;
+        enzo::print(stderr, "Error in AMRHDF5Writer {}.\n", AmiraFileName);
+        return FAIL;
       }
 
       if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL ||
-	  NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {   
+          NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
+        char *AmiraParticleFileName = new char[80];
+        strcpy(AmiraParticleFileName, NewMovieName);
+        strcat(AmiraParticleFileName, "Particle");
+        strcat(AmiraParticleFileName, Amira_fileID);
+        strcat(AmiraParticleFileName, Amira_pid);
+        strcat(AmiraParticleFileName, ".hdf5");
 
-	char *AmiraParticleFileName = new char[80];
-	strcpy(AmiraParticleFileName, NewMovieName);
-	strcat(AmiraParticleFileName, "Particle");
-	strcat(AmiraParticleFileName, Amira_fileID);
-	strcat(AmiraParticleFileName, Amira_pid);
-	strcat(AmiraParticleFileName, ".hdf5");
-	
-	AmiraGrid.AMRHDF5CloseSeparateParticles();
-	AmiraGrid.AMRHDF5CreateSeparateParticles(AmiraParticleFileName, 
-						 (NewMovieParticleOn > 0),
-						 NumberOfParticleAttributes,  
-						 error);
-	if (error) {
-	  enzo::print(stderr, "Error in AMRHDF5Writer.\n");
-	  return FAIL;
-	}
-	delete [] AmiraParticleFileName;
+        AmiraGrid.AMRHDF5CloseSeparateParticles();
+        AmiraGrid.AMRHDF5CreateSeparateParticles(AmiraParticleFileName, (NewMovieParticleOn > 0),
+                                                 NumberOfParticleAttributes, error);
+        if (error) {
+          enzo::print(stderr, "Error in AMRHDF5Writer.\n");
+          return FAIL;
+        }
+        delete[] AmiraParticleFileName;
       }
-
     }
 
     for (field = 0; field < nFields; field++)
-      delete [] FieldNames[field];
-    delete [] FieldNames;
-    delete [] AmiraFileName;
-    delete [] RefineByArray;
+      delete[] FieldNames[field];
+    delete[] FieldNames;
+    delete[] AmiraFileName;
+    delete[] RefineByArray;
 
   } /* ENDIF start new movie file */
 
@@ -237,17 +223,17 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   //PART 1
 
-  for (dim=0; dim<GridRank; dim++) {
+  for (dim = 0; dim < GridRank; dim++) {
     size *= ActiveDim[dim];
-    vcsize *= ActiveDim[dim]+1;
+    vcsize *= ActiveDim[dim] + 1;
     allsize *= GridDimension[dim];
   }
 
   /* Create attributes for this grid's entry */
 
-  thislevel = (Eint) enzo::nint( -log( *CellWidth[0] * RootResolution) / ln2);
-  doubleTime = (double) WriteTime;
-  doubleRedshift = (double) CurrentRedshift;
+  thislevel = (Eint)enzo::nint(-log(*CellWidth[0] * RootResolution) / ln2);
+  doubleTime = (double)WriteTime;
+  doubleRedshift = (double)CurrentRedshift;
 
   for (i = 0; i < 6; i++)
     ghostzoneFlags[i] = 0;
@@ -256,11 +242,11 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   for (dim = 0; dim < 3; dim++) {
     numGhostzones[dim] = 0;
-    integerOrigin[dim] = (std::int64_t) (GridLeftEdge[dim] / *CellWidth[0]);
-    delta[dim] = (double) *CellWidth[0];
+    integerOrigin[dim] = (std::int64_t)(GridLeftEdge[dim] / *CellWidth[0]);
+    delta[dim] = (double)*CellWidth[0];
     //AmiraDims[2-dim] = ActiveDim[dim];
     AmiraDims[dim] = ActiveDim[dim] + DimensionCorrection;
-    doubleGridLeftEdge[dim] = (double) GridLeftEdge[dim];
+    doubleGridLeftEdge[dim] = (double)GridLeftEdge[dim];
   }
 
   if (NeedTemperature == TRUE) {
@@ -274,107 +260,99 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     BaryonField[TemperatureField] = new Real[allsize];
     for (i = 0; i < allsize; i++)
       BaryonField[TemperatureField][i] = temperature[i];
-
   }
 
   Eint field_num;
 
   if (Movie3DVolumes > 0) {
     for (field = 0; field < nFields; field++) {
-
       //PART 2
 
       /* Now output the field to the movie file */
 
       /* Prepare to write the field to file */
 
-      // Check if the field isn't temperature                
+      // Check if the field isn't temperature
       // Create temp[] : "number of baryon" or "temperature" (?)
       // Copy non-ghost grid points into temp array
 
-      field_num = (MovieDataField[field] == TEMPERATURE_FIELD) ? TemperatureField :
-	MovieDataField[field];
-      
+      field_num =
+          (MovieDataField[field] == TEMPERATURE_FIELD) ? TemperatureField : MovieDataField[field];
+
       if (MovieVertexCentered) {
+        /* VERTEX-CENTERED DATA */
 
-	/* VERTEX-CENTERED DATA */
+        if (this->ComputeVertexCenteredField(field_num) == FAIL) {
+          enzo::print(stderr, "Error in grid->ComputeVertexCenteredField.\n");
+          return FAIL;
+        }
 
-	if (this->ComputeVertexCenteredField(field_num) == FAIL) {
-	  enzo::print(stderr, "Error in grid->ComputeVertexCenteredField.\n");
-	  return FAIL;
-	}
-
-	temp = new Real[vcsize];
-	for (i = 0; i < vcsize; i++)
-	  temp[i] = InterpolatedField[field_num][i];
+        temp = new Real[vcsize];
+        for (i = 0; i < vcsize; i++)
+          temp[i] = InterpolatedField[field_num][i];
 
       } else {
+        /* CELL-CENTERED DATA */
 
-	/* CELL-CENTERED DATA */
+        temp = new Real[size];
+        ThisField = BaryonField[field_num];
 
-	temp = new Real[size];
-	ThisField = BaryonField[field_num];
-      
-	for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-	  for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	    gridindex = (j + k*GridDimension[1]) * GridDimension[0] + 
-	      GridStartIndex[0];
-	    tempindex = ((k-GridStartIndex[2])*ActiveDim[1] + (j-GridStartIndex[1])) *
-	      ActiveDim[0];
-	    for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, gridindex++, 
-		   tempindex++)
-	      temp[tempindex] = ThisField[gridindex];
-	  } /* ENDFOR: j */
-      } // ENDELSE vertex centered
-      
+        for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+          for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+            gridindex = (j + k * GridDimension[1]) * GridDimension[0] + GridStartIndex[0];
+            tempindex =
+                ((k - GridStartIndex[2]) * ActiveDim[1] + (j - GridStartIndex[1])) * ActiveDim[0];
+            for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, gridindex++, tempindex++)
+              temp[tempindex] = ThisField[gridindex];
+          } /* ENDFOR: j */
+      }  // ENDELSE vertex centered
+
       //PART 3
 
       char FieldName[100];
       if (MovieDataField[field] != TEMPERATURE_FIELD)
-	strcpy(FieldName, DataLabel[MovieDataField[field]]);
+        strcpy(FieldName, DataLabel[MovieDataField[field]]);
       else
-	strcpy(FieldName, "Temperature");
+        strcpy(FieldName, "Temperature");
 
       Eint NumberOfWrittenParticles = 0;
       if (NewMovieParticleOn == ALL_PARTICLES)
-	NumberOfWrittenParticles = NumberOfParticles;
+        NumberOfWrittenParticles = NumberOfParticles;
       else if (NewMovieParticleOn == NON_DM_PARTICLES)
-	for (i = 0; i < NumberOfParticles; i++)
-	  if (ParticleType[i] != PARTICLE_TYPE_DARK_MATTER)
-	    NumberOfWrittenParticles++;
+        for (i = 0; i < NumberOfParticles; i++)
+          if (ParticleType[i] != PARTICLE_TYPE_DARK_MATTER)
+            NumberOfWrittenParticles++;
 
-      if (AmiraGrid.WriteFlat(MovieTimestepCounter, doubleTime, doubleRedshift, 
-			      thislevel, delta, doubleGridLeftEdge, 
-			      integerOrigin, ghostzoneFlags, numGhostzones, 
-			      AmiraDims, field, nFields, NumberOfWrittenParticles, 
-			      FieldName, (void*) temp) != 0) {
-	enzo::print(stderr, "Error in WriteFlat.\n");fflush(stdout);
-	delete [] temp;
-	return FAIL;
+      if (AmiraGrid.WriteFlat(MovieTimestepCounter, doubleTime, doubleRedshift, thislevel, delta,
+                              doubleGridLeftEdge, integerOrigin, ghostzoneFlags, numGhostzones,
+                              AmiraDims, field, nFields, NumberOfWrittenParticles, FieldName,
+                              (void *)temp) != 0) {
+        enzo::print(stderr, "Error in WriteFlat.\n");
+        fflush(stdout);
+        delete[] temp;
+        return FAIL;
       }
-   
+
       if (MovieVertexCentered) {
-	delete [] InterpolatedField[field_num];
-	InterpolatedField[field_num] = NULL;
+        delete[] InterpolatedField[field_num];
+        InterpolatedField[field_num] = NULL;
       }
 
-      delete [] temp;
+      delete[] temp;
       temp = NULL;
 
     } /* END: Field output */
 
     // If no baryon data exists, just write the index file
     if (nFields == 0)
-      if (AmiraGrid.WriteFlat(MovieTimestepCounter, doubleTime, doubleRedshift, 
-			      thislevel, delta, doubleGridLeftEdge, 
-			      integerOrigin, ghostzoneFlags, numGhostzones, 
-			      AmiraDims, field, nFields, NumberOfParticles, 
-			      NULL, NULL) != 0) {
-	enzo::print(stderr, "Error in WriteFlat.\n");
-	return FAIL;
+      if (AmiraGrid.WriteFlat(MovieTimestepCounter, doubleTime, doubleRedshift, thislevel, delta,
+                              doubleGridLeftEdge, integerOrigin, ghostzoneFlags, numGhostzones,
+                              AmiraDims, field, nFields, NumberOfParticles, NULL, NULL) != 0) {
+        enzo::print(stderr, "Error in WriteFlat.\n");
+        return FAIL;
       }
 
-    delete [] temp;
+    delete[] temp;
 
   } /* ENDIF: 3D Volumes */
 
@@ -383,22 +361,18 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   /*********** Output Particle Data ***********/
 
   if (NewMovieParticleOn == ALL_PARTICLES) {
-    if (AmiraGrid.writeParticles(NumberOfParticles, NumberOfParticleAttributes,
-				 NumberOfBaryonFields, GridRank, 
-				 (void **) ParticlePosition, 
-				 (void **) ParticleVelocity,
-				 (void *) ParticleType, (void *) ParticleNumber, 
-				 (void *) ParticleMass,
-				 (void **) ParticleAttribute) != 0) {
+    if (AmiraGrid.writeParticles(
+            NumberOfParticles, NumberOfParticleAttributes, NumberOfBaryonFields, GridRank,
+            (void **)ParticlePosition, (void **)ParticleVelocity, (void *)ParticleType,
+            (void *)ParticleNumber, (void *)ParticleMass, (void **)ParticleAttribute) != 0) {
       enzo::print(stderr, "Error in AMRHDF5Writer->writeParticles\n");
       return FAIL;
     }
-//  fprintf(stdout, "grid::WriteNewMovieData: NumberOfParticles = %" ISYM "\n", NumberOfParticles); 
-//    fprintf(stdout, "ParticleNumber[j][0] = %" ISYM "", ParticleNumber[j][0]);
+    //  fprintf(stdout, "grid::WriteNewMovieData: NumberOfParticles = %" ISYM "\n", NumberOfParticles);
+    //    fprintf(stdout, "ParticleNumber[j][0] = %" ISYM "", ParticleNumber[j][0]);
   } /* ENDIF: output all particles */
 
   if (NewMovieParticleOn == NON_DM_PARTICLES) {
-
     /* Search for non dark matter particles and record their array
        element.  We don't store the data first because we need the
        particle number first. */
@@ -412,51 +386,48 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     Real *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     Eint *TempType = NULL;
     PINT *TempNumber = NULL;
-    
+
     for (i = 0; i < NumberOfParticles; i++)
       NonDMParticleIndices[i] = -1;
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleType[i] != PARTICLE_TYPE_DARK_MATTER)
-	NonDMParticleIndices[NumberOfNonDMParticles++] = i;
+        NonDMParticleIndices[NumberOfNonDMParticles++] = i;
 
     /* Allocate memory */
 
     if (NumberOfNonDMParticles > 0) {
       for (dim = 0; dim < GridRank; dim++) {
-	TempPosition[dim] = new FLOAT[NumberOfNonDMParticles];
-	TempVelocity[dim] = new Real[NumberOfNonDMParticles];
+        TempPosition[dim] = new FLOAT[NumberOfNonDMParticles];
+        TempVelocity[dim] = new Real[NumberOfNonDMParticles];
       }
       TempMass = new Real[NumberOfNonDMParticles];
       for (i = 0; i < NumberOfParticleAttributes; i++)
-	TempAttr[i] = new Real[NumberOfNonDMParticles];
+        TempAttr[i] = new Real[NumberOfNonDMParticles];
       TempType = new Eint[NumberOfNonDMParticles];
       TempNumber = new PINT[NumberOfNonDMParticles];
-    } // ENDIF non-DM particles > 0
+    }  // ENDIF non-DM particles > 0
 
     /* Move non-DM particles into temp arrays */
 
     for (i = 0; i < NumberOfNonDMParticles; i++) {
       j = NonDMParticleIndices[i];
       for (dim = 0; dim < GridRank; dim++) {
-	TempPosition[dim][i] = ParticlePosition[dim][j];
-	TempVelocity[dim][i] = ParticleVelocity[dim][j];
+        TempPosition[dim][i] = ParticlePosition[dim][j];
+        TempVelocity[dim][i] = ParticleVelocity[dim][j];
       }
       TempMass[i] = ParticleMass[j];
       for (iattr = 0; iattr < NumberOfParticleAttributes; iattr++)
-	TempAttr[iattr][i] = ParticleAttribute[iattr][j];
+        TempAttr[iattr][i] = ParticleAttribute[iattr][j];
       TempType[i] = ParticleType[j];
       TempNumber[i] = ParticleNumber[j];
-    } // ENDFOR non-DM particles
+    }  // ENDFOR non-DM particles
 
     /* Write */
 
     if (AmiraGrid.writeParticles(NumberOfNonDMParticles, NumberOfParticleAttributes,
-				 NumberOfBaryonFields, GridRank, 
-				 (void **) TempPosition, 
-				 (void **) TempVelocity,
-				 (void *) TempType, (void *) TempNumber, 
-				 (void *) TempMass,
-				 (void **) TempAttr) != 0) {
+                                 NumberOfBaryonFields, GridRank, (void **)TempPosition,
+                                 (void **)TempVelocity, (void *)TempType, (void *)TempNumber,
+                                 (void *)TempMass, (void **)TempAttr) != 0) {
       enzo::print(stderr, "Error in AMRHDF5Writer->writeParticles\n");
       return FAIL;
     }
@@ -465,42 +436,26 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
     if (NumberOfNonDMParticles > 0) {
       for (dim = 0; dim < GridRank; dim++) {
-	delete [] TempPosition[dim];
-	delete [] TempVelocity[dim];
+        delete[] TempPosition[dim];
+        delete[] TempVelocity[dim];
       }
       for (i = 0; i < NumberOfParticleAttributes; i++)
-	delete [] TempAttr[i];
-      delete [] TempMass;
-      delete [] TempType;
-      delete [] TempNumber;
-    } // ENDIF non-DM particles > 0
+        delete[] TempAttr[i];
+      delete[] TempMass;
+      delete[] TempType;
+      delete[] TempNumber;
+    }  // ENDIF non-DM particles > 0
 
-    delete [] NonDMParticleIndices;
+    delete[] NonDMParticleIndices;
 
-  } // ENDIF Non-DM particles
+  }  // ENDIF Non-DM particles
 
   AmiraGrid.IncreaseGridCount();
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
   /* Print out particles merged by level if requested.
      - Ji-hoon Kim, Apr.2010 */
 
   if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL) {
-
     Eint *NonDMParticleIndices = new Eint[NumberOfParticles];
     Eint NumberOfNonDMParticles = 0, filled_upto_here = 0;
     Eint iattr;
@@ -509,16 +464,15 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
       NonDMParticleIndices[i] = -1;
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleType[i] == PARTICLE_TYPE_STAR)
-	NonDMParticleIndices[NumberOfNonDMParticles++] = i;
-
+        NonDMParticleIndices[NumberOfNonDMParticles++] = i;
 
     /* Figure out upto which index the particles are filled by previous grids */
 
     if (NumberOfNonDMParticles > 0) {
       filled_upto_here = 0;
       while (StarParticlesOnProcOnLvl_Type[ProcessorNumber][filled_upto_here] != 0 &&
-	     filled_upto_here < NumberOfStarParticlesOnProcOnLvl[ProcessorNumber][thislevel])
-	filled_upto_here++;
+             filled_upto_here < NumberOfStarParticlesOnProcOnLvl[ProcessorNumber][thislevel])
+        filled_upto_here++;
     }
 
     /* Move star particles into temp arrays */
@@ -526,32 +480,27 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     for (i = 0; i < NumberOfNonDMParticles; i++) {
       j = NonDMParticleIndices[i];
       for (dim = 0; dim < GridRank; dim++) {
-	StarParticlesOnProcOnLvl_Position[ProcessorNumber][dim][filled_upto_here+i] 
-	  = ParticlePosition[dim][j];
-	StarParticlesOnProcOnLvl_Velocity[ProcessorNumber][dim][filled_upto_here+i] 
-	  = ParticleVelocity[dim][j];
+        StarParticlesOnProcOnLvl_Position[ProcessorNumber][dim][filled_upto_here + i] =
+            ParticlePosition[dim][j];
+        StarParticlesOnProcOnLvl_Velocity[ProcessorNumber][dim][filled_upto_here + i] =
+            ParticleVelocity[dim][j];
       }
-      StarParticlesOnProcOnLvl_Mass[ProcessorNumber][filled_upto_here+i] = ParticleMass[j];
+      StarParticlesOnProcOnLvl_Mass[ProcessorNumber][filled_upto_here + i] = ParticleMass[j];
       for (iattr = 0; iattr < NumberOfParticleAttributes; iattr++)
-	StarParticlesOnProcOnLvl_Attr[ProcessorNumber][iattr][filled_upto_here+i] 
-	  = ParticleAttribute[iattr][j];
-      StarParticlesOnProcOnLvl_Type[ProcessorNumber][filled_upto_here+i] = ParticleType[j];
-      StarParticlesOnProcOnLvl_Number[ProcessorNumber][filled_upto_here+i] = ParticleNumber[j];
-    } // ENDFOR non-DM particles
-
-
-
+        StarParticlesOnProcOnLvl_Attr[ProcessorNumber][iattr][filled_upto_here + i] =
+            ParticleAttribute[iattr][j];
+      StarParticlesOnProcOnLvl_Type[ProcessorNumber][filled_upto_here + i] = ParticleType[j];
+      StarParticlesOnProcOnLvl_Number[ProcessorNumber][filled_upto_here + i] = ParticleNumber[j];
+    }  // ENDFOR non-DM particles
 
     /* Check whether we are doen with collecting the particles */
 
     if (NumberOfNonDMParticles > 0) {
       filled_upto_here = 0;
       while (StarParticlesOnProcOnLvl_Type[ProcessorNumber][filled_upto_here] != 0 &&
-	     filled_upto_here < NumberOfStarParticlesOnProcOnLvl[ProcessorNumber][thislevel])
-	filled_upto_here++;
+             filled_upto_here < NumberOfStarParticlesOnProcOnLvl[ProcessorNumber][thislevel])
+        filled_upto_here++;
     }
-
-
 
     /*
     int NumStar = 0;
@@ -561,51 +510,41 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
     if (NumStar == NumberOfStarParticlesOnProcOnLvl[ProcessorNumber][thislevel]) {
     */
 
-
-
     /* Write (printing star particles when one level is done on a processor) */
 
     if (filled_upto_here == NumberOfStarParticlesOnProcOnLvl[ProcessorNumber][thislevel]) {
-
       alreadyopened[ProcessorNumber][thislevel] = FALSE;  //##### nothing hasn't been written
 
-      if (AmiraGrid.writeParticles2(NumberOfNonDMParticles, NumberOfParticleAttributes,
-				    NumberOfBaryonFields, GridRank, 
-				    (void **) StarParticlesOnProcOnLvl_Position[ProcessorNumber], 
-				    (void **) StarParticlesOnProcOnLvl_Velocity[ProcessorNumber],
-				    (void *) StarParticlesOnProcOnLvl_Type[ProcessorNumber], 
-				    (void *) StarParticlesOnProcOnLvl_Number[ProcessorNumber], 
-				    (void *) StarParticlesOnProcOnLvl_Mass[ProcessorNumber],
-				    (void **) StarParticlesOnProcOnLvl_Attr[ProcessorNumber],
-				    alreadyopened[ProcessorNumber][thislevel],
-				    NumberOfStarParticlesOnProcOnLvl[ProcessorNumber][thislevel],
-				    MovieTimestepCounter, doubleTime, doubleRedshift, 
-				    thislevel, delta, doubleGridLeftEdge,
-				    integerOrigin, ghostzoneFlags, numGhostzones) != 0) {
-	enzo::print(stderr, "Error in AMRHDF5Writer->writeParticles2\n");
-	return FAIL;
+      if (AmiraGrid.writeParticles2(
+              NumberOfNonDMParticles, NumberOfParticleAttributes, NumberOfBaryonFields, GridRank,
+              (void **)StarParticlesOnProcOnLvl_Position[ProcessorNumber],
+              (void **)StarParticlesOnProcOnLvl_Velocity[ProcessorNumber],
+              (void *)StarParticlesOnProcOnLvl_Type[ProcessorNumber],
+              (void *)StarParticlesOnProcOnLvl_Number[ProcessorNumber],
+              (void *)StarParticlesOnProcOnLvl_Mass[ProcessorNumber],
+              (void **)StarParticlesOnProcOnLvl_Attr[ProcessorNumber],
+              alreadyopened[ProcessorNumber][thislevel],
+              NumberOfStarParticlesOnProcOnLvl[ProcessorNumber][thislevel], MovieTimestepCounter,
+              doubleTime, doubleRedshift, thislevel, delta, doubleGridLeftEdge, integerOrigin,
+              ghostzoneFlags, numGhostzones) != 0) {
+        enzo::print(stderr, "Error in AMRHDF5Writer->writeParticles2\n");
+        return FAIL;
       }
-
     }
 
+    delete[] NonDMParticleIndices;
 
-
-
-
-    delete [] NonDMParticleIndices;
-
-  } // ENDIF NON_DM_PARTICLES_MERGED_LEVEL
+  }  // ENDIF NON_DM_PARTICLES_MERGED_LEVEL
 
   /* Clean up */
 
   if (NeedTemperature == TRUE) {
-    delete [] temperature;
+    delete[] temperature;
     if (BaryonField[TemperatureField] != NULL) {
-      delete [] BaryonField[TemperatureField];
+      delete[] BaryonField[TemperatureField];
       BaryonField[TemperatureField] = NULL;
     }
   }
-  
-  return SUCCESS;
 
+  return SUCCESS;
 }

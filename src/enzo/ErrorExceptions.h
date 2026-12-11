@@ -27,7 +27,7 @@
 #include <string>
 #endif
 
-// Example from 
+// Example from
 //
 // http://www.ibm.com/developerworks/linux/library/l-cppexcep.html
 //
@@ -35,37 +35,27 @@
 // This must be included BEFORE macros_and_parameters.h
 // so we use int here
 
- class EnzoFatalException
- {
+class EnzoFatalException {
  public:
-     EnzoFatalException(const char *error_msg,
-                        const char *filename = NULL,
-                        int line_number = 0)
-     {
-         void * array[25];
-         int nSize = backtrace(array, 25);
-         char ** symbols = backtrace_symbols(array, nSize);
-         fprintf(stderr, "Caught fatal exception:\n\n");
-         fprintf(stderr, "   '%s'\n", error_msg);
-         if(filename != NULL)
-	   fprintf(stderr, "at %s:%lld\n\n", filename, (long long) line_number);
-         fprintf(stderr, "Backtrace:\n\n");
+  EnzoFatalException(const char *error_msg, const char *filename = NULL, int line_number = 0) {
+    void *array[25];
+    int nSize = backtrace(array, 25);
+    char **symbols = backtrace_symbols(array, nSize);
+    fprintf(stderr, "Caught fatal exception:\n\n");
+    fprintf(stderr, "   '%s'\n", error_msg);
+    if (filename != NULL)
+      fprintf(stderr, "at %s:%lld\n\n", filename, (long long)line_number);
+    fprintf(stderr, "Backtrace:\n\n");
 
-         for (int i = 0; i < nSize; i++)
-         {
-             fprintf(stderr, "BT symbol: %s\n", symbols[i]);
-         }
-
-         delete [] symbols;
-     }
-     EnzoFatalException(const std::string &error_msg,
-                        const char *filename = NULL,
-                        int line_number = 0)
-         : EnzoFatalException(error_msg.c_str(), filename, line_number) {}
-    void WriteDebuggingOutput()
-    {
-
+    for (int i = 0; i < nSize; i++) {
+      fprintf(stderr, "BT symbol: %s\n", symbols[i]);
     }
- };
+
+    delete[] symbols;
+  }
+  EnzoFatalException(const std::string &error_msg, const char *filename = NULL, int line_number = 0)
+      : EnzoFatalException(error_msg.c_str(), filename, line_number) {}
+  void WriteDebuggingOutput() {}
+};
 
 #endif

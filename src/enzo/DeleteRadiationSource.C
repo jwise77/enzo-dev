@@ -19,44 +19,42 @@
 #include "RadiationSource.h"
 #include "global_data.h"
 
-RadiationSourceEntry* DeleteRadiationSource(RadiationSourceEntry *RS)
-{
+RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS) {
   if (RS->PreviousSource == NULL) {
     enzo::print(stderr, "DeleteRadiationSource: Warning Previous Radiation Source == NULL");
   }
 
-  RadiationSourceEntry* dummy;
-  //end of list ? 
+  RadiationSourceEntry *dummy;
+  //end of list ?
   if (RS->NextSource == NULL) {
     RS->PreviousSource->NextSource = NULL;
     dummy = NULL;
-    delete [] RS->Position;
-    delete [] RS->SED;
-    delete [] RS->Energy;
-    delete [] RS->Orientation;
+    delete[] RS->Position;
+    delete[] RS->SED;
+    delete[] RS->Energy;
+    delete[] RS->Orientation;
     delete RS;
-  } 
+  }
   // beginning
-  else if (RS->PreviousSource == NULL) { 
+  else if (RS->PreviousSource == NULL) {
     enzo::print(stderr, "delete head of list???\n");
     return RS;
   } else {
     (RS->PreviousSource)->NextSource = RS->NextSource;
     (RS->NextSource)->PreviousSource = RS->PreviousSource;
     dummy = RS->NextSource;
-    delete [] RS->Position;
-    delete [] RS->SED;
-    delete [] RS->Energy;
-    delete [] RS->Orientation;
+    delete[] RS->Position;
+    delete[] RS->SED;
+    delete[] RS->Energy;
+    delete[] RS->Orientation;
     delete RS;
   }
   return dummy;
 }
 
-void DeleteGlobalRadiationSources(void){
-
+void DeleteGlobalRadiationSources(void) {
   RadiationSourceEntry *dummy;
-  if (GlobalRadiationSources!=NULL){
+  if (GlobalRadiationSources != NULL) {
     dummy = GlobalRadiationSources->NextSource;
     while (dummy != NULL) {
       dummy = DeleteRadiationSource(dummy);

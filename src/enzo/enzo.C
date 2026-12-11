@@ -16,16 +16,16 @@
 ************************************************************************/
 
 #include "preincludes.h"
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
- 
+
 #define DEFINE_STORAGE
 #include "EnzoTiming.h"
 #include "ErrorExceptions.h"
@@ -68,197 +68,161 @@ Eint FinalizeLibytInterface();
 #endif
 
 // Function prototypes
- 
-Eint InitializeNew(  char *filename, HierarchyEntry &TopGrid, TopGridData &tgd,
-		    ExternalBoundary &Exterior, Real *Initialdt);
+
+Eint InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &tgd,
+                   ExternalBoundary &Exterior, Real *Initialdt);
 Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
 
-Eint InitializeLocal(Eint restart, HierarchyEntry &TopGrid, 
-		    TopGridData &MetaData);
+Eint InitializeLocal(Eint restart, HierarchyEntry &TopGrid, TopGridData &MetaData);
 
 Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		ExternalBoundary *Exterior, Real *Inititaldt);
+                 ExternalBoundary *Exterior, Real *Inititaldt);
 Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		      ExternalBoundary *Exterior, Real *Initialdt,
-		      bool ReadParticlesOnly=false);
+                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 
-Eint  MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *LevelArray[]);
+Eint MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+                        LevelHierarchyEntry *LevelArray[]);
 
-Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &tgd,
-		    ExternalBoundary *Exterior, 
+Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &tgd, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		    ImplicitProblemABC *ImplicitSolver,
+                     ImplicitProblemABC *ImplicitSolver,
 #endif
-		    LevelHierarchyEntry *Array[], Real Initialdt);
+                     LevelHierarchyEntry *Array[], Real Initialdt);
 
-void ExtractSection(HierarchyEntry &TopGrid, TopGridData &tgd,
-		    LevelHierarchyEntry *Array[], ExternalBoundary *Exterior,
-		    Eint ExtractStart[], Eint ExtractEnd[],
-		    FLOAT ProjectStartCoordinates[],
-		    FLOAT ProjectEndCoordinates[], Eint ExtractLevel);
-Eint OutputLevelInformation(FILE *fptr, TopGridData &tgd,
-			   LevelHierarchyEntry *Array[]);
-Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
-		   Eint ProjectStart[], Eint ProjectEnd[],
-		   FLOAT ProjectStartCoordinates[],
-		   FLOAT ProjectEndCoordinates[], Eint ProjectLevel,
-		   Eint ProjectionDimension, const char *ProjectionFileName,
-		   Eint ProjectionSmooth, ExternalBoundary *Exterior);
-Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
-		    TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
-		    Eint ProjectStartTemp[], Eint ProjectEndTemp[], 
-		    FLOAT ProjectStartCoordinate[],
-		    FLOAT ProjectEndCoordinate[], Eint ProjectLevel,
-		    Eint ProjectionDimension, const char *ProjectionFileName,
-		    Eint ProjectionSmooth,
+void ExtractSection(HierarchyEntry &TopGrid, TopGridData &tgd, LevelHierarchyEntry *Array[],
+                    ExternalBoundary *Exterior, Eint ExtractStart[], Eint ExtractEnd[],
+                    FLOAT ProjectStartCoordinates[], FLOAT ProjectEndCoordinates[],
+                    Eint ExtractLevel);
+Eint OutputLevelInformation(FILE *fptr, TopGridData &tgd, LevelHierarchyEntry *Array[]);
+Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], Eint ProjectStart[],
+                    Eint ProjectEnd[], FLOAT ProjectStartCoordinates[],
+                    FLOAT ProjectEndCoordinates[], Eint ProjectLevel, Eint ProjectionDimension,
+                    const char *ProjectionFileName, Eint ProjectionSmooth,
+                    ExternalBoundary *Exterior);
+Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                     LevelHierarchyEntry *LevelArray[], Eint ProjectStartTemp[],
+                     Eint ProjectEndTemp[], FLOAT ProjectStartCoordinate[],
+                     FLOAT ProjectEndCoordinate[], Eint ProjectLevel, Eint ProjectionDimension,
+                     const char *ProjectionFileName, Eint ProjectionSmooth,
 #ifdef TRANSFER
-		    ImplicitProblemABC *ImplicitSolver,
+                     ImplicitProblemABC *ImplicitSolver,
 #endif
-		    ExternalBoundary *Exterior);
-Eint OutputAsParticleData(TopGridData &MetaData,
-			 LevelHierarchyEntry *LevelArray[],
-			 Eint RegionStart[], Eint RegionEnd[],
-			 FLOAT RegionStartCoordinates[],
-			 FLOAT RegionEndCoordinates[], Eint RegionLevel,
-			 const char *OutputFileName);
-Eint InterpretCommandLine(Eint argc, char *argv[], char *myname,
-			 Eint &restart, Eint &debug, Eint &extract,
-			 Eint &InformationOutput,
-			 Eint &OutputAsParticleDataFlag,
-			 Eint &project, Eint &ProjectionDimension,
-			 Eint &ProjectionSmooth, Eint &velanyl,
-			 char *ParameterFile[],
-			 Eint RegionStart[], Eint RegionEnd[],
-			 FLOAT RegionStartCoordinates[],
-			 FLOAT RegionEndCoordinates[],
-			 Eint &Level, Eint &HaloFinderOnly, 
-			 Eint &WritePotentialOnly,
-			 Eint &SmoothedDarkMatterOnly,
-			 Eint &WriteCoolingTimeOnly,
-			 Eint &WriteDustTemperatureOnly,
-			 Eint MyProcessorNumber);
+                     ExternalBoundary *Exterior);
+Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
+                          Eint RegionStart[], Eint RegionEnd[], FLOAT RegionStartCoordinates[],
+                          FLOAT RegionEndCoordinates[], Eint RegionLevel,
+                          const char *OutputFileName);
+Eint InterpretCommandLine(Eint argc, char *argv[], char *myname, Eint &restart, Eint &debug,
+                          Eint &extract, Eint &InformationOutput, Eint &OutputAsParticleDataFlag,
+                          Eint &project, Eint &ProjectionDimension, Eint &ProjectionSmooth,
+                          Eint &velanyl, char *ParameterFile[], Eint RegionStart[],
+                          Eint RegionEnd[], FLOAT RegionStartCoordinates[],
+                          FLOAT RegionEndCoordinates[], Eint &Level, Eint &HaloFinderOnly,
+                          Eint &WritePotentialOnly, Eint &SmoothedDarkMatterOnly,
+                          Eint &WriteCoolingTimeOnly, Eint &WriteDustTemperatureOnly,
+                          Eint MyProcessorNumber);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
 Eint SetDefaultGlobalValues(TopGridData &MetaData);
 
-Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-                 TopGridData &MetaData, ExternalBoundary *Exterior,
+Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                  ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		 ImplicitProblemABC *ImplicitSolver,
+                  ImplicitProblemABC *ImplicitSolver,
 #endif
-                 FLOAT WriteTime = -1);
+                  FLOAT WriteTime = -1);
 
-Eint Group_WriteAllData(char *basename, Eint filenumber,
-		 HierarchyEntry *TopGrid, TopGridData &MetaData,
-		 ExternalBoundary *Exterior, 
+Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
+                        TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-		 ImplicitProblemABC *ImplicitSolver,
+                        ImplicitProblemABC *ImplicitSolver,
 #endif
-		 FLOAT WriteTime = -1, Eint RestartDump = FALSE);
-
-
+                        FLOAT WriteTime = -1, Eint RestartDump = FALSE);
 
 #ifdef FAST_SIB
 Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			  SiblingGridList SiblingList[],
-			  Eint level, TopGridData *MetaData,
-			  ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
+                           SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
+                           ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
 #else
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			  Eint level, TopGridData *MetaData,
-			  ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
+                           TopGridData *MetaData, ExternalBoundary *Exterior,
+                           LevelHierarchyEntry *Level);
 #endif
 
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
-                                 Eint TopGridDims[]);
+Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
 Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData,
-			 LevelHierarchyEntry *LevelArray[], Eint level);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                          LevelHierarchyEntry *LevelArray[], Eint level);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
-Eint CreateSiblingList(HierarchyEntry ** Grids, Eint NumberOfGrids, SiblingGridList *SiblingList, 
-		      Eint StaticLevelZero,TopGridData * MetaData,Eint level);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
+Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
+                       Eint StaticLevelZero, TopGridData *MetaData, Eint level);
 
-
-
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
 Eint CommunicationInitialize(int *argc, char **argv[]);
 Eint CommunicationFinalize();
 
 Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum);
-Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
-			      HierarchyEntry **NewHierarchyPointer,
-			      FLOAT WriteTime);
+Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
+                               FLOAT WriteTime);
 void DeleteGridHierarchy(HierarchyEntry *GridEntry);
-Eint OutputPotentialFieldOnly(char *ParameterFile,
-			     LevelHierarchyEntry *LevelArray[], 
-			     HierarchyEntry *TopGrid,
-			     TopGridData &MetaData,
-			     ExternalBoundary &Exterior,
+Eint OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                              HierarchyEntry *TopGrid, TopGridData &MetaData,
+                              ExternalBoundary &Exterior,
 #ifdef TRANSFER
-		         ImplicitProblemABC *ImplicitSolver,
+                              ImplicitProblemABC *ImplicitSolver,
 #endif
-			     Eint OutputDM);
-Eint OutputSmoothedDarkMatterOnly(char *ParameterFile,
-				 LevelHierarchyEntry *LevelArray[], 
-				 HierarchyEntry *TopGrid,
-				 TopGridData &MetaData,
-				 ExternalBoundary &Exterior
+                              Eint OutputDM);
+Eint OutputSmoothedDarkMatterOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                                  HierarchyEntry *TopGrid, TopGridData &MetaData,
+                                  ExternalBoundary &Exterior
 #ifdef TRANSFER
-		       , ImplicitProblemABC *ImplicitSolver
+                                  ,
+                                  ImplicitProblemABC *ImplicitSolver
 #endif
-                 );
-Eint OutputCoolingTimeOnly(char *ParameterFile,
-			  LevelHierarchyEntry *LevelArray[], 
-			  HierarchyEntry *TopGrid,
-			  TopGridData &MetaData,
-			  ExternalBoundary &Exterior
+);
+Eint OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                           HierarchyEntry *TopGrid, TopGridData &MetaData,
+                           ExternalBoundary &Exterior
 #ifdef TRANSFER
-			  , ImplicitProblemABC *ImplicitSolver
+                           ,
+                           ImplicitProblemABC *ImplicitSolver
 #endif
-			  );
-Eint OutputDustTemperatureOnly(char *ParameterFile,
-			      LevelHierarchyEntry *LevelArray[], 
-			      HierarchyEntry *TopGrid,
-			      TopGridData &MetaData,
-			      ExternalBoundary &Exterior
+);
+Eint OutputDustTemperatureOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                               HierarchyEntry *TopGrid, TopGridData &MetaData,
+                               ExternalBoundary &Exterior
 #ifdef TRANSFER
-			      , ImplicitProblemABC *ImplicitSolver
+                               ,
+                               ImplicitProblemABC *ImplicitSolver
 #endif
-			  );
-
+);
 
 void CommunicationAbort(Eint);
 void WriteConfigure(FILE *fp);
-Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
-	Eint WroteData=1, Eint FOFOnly=FALSE);
+Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint WroteData = 1,
+         Eint FOFOnly = FALSE);
 
 #ifdef TASKMAP
 Eint GetNodeFreeMemory(void);
 #endif
 
 #ifdef TRANSFER
-Eint RadiativeTransferInitialize(char *ParameterFile, 
-				HierarchyEntry &TopGrid, 
-				TopGridData &MetaData,
-				ExternalBoundary &Exterior, 
-				ImplicitProblemABC* &ImplicitSolver,
-				LevelHierarchyEntry *LevelArray[]);
+Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, ExternalBoundary &Exterior,
+                                 ImplicitProblemABC *&ImplicitSolver,
+                                 LevelHierarchyEntry *LevelArray[]);
 #endif
 
 #ifdef USE_LCAPERF
-void lcaperfInitialize (Eint max_level);
+void lcaperfInitialize(Eint max_level);
 #endif
 
 void my_exit(Eint status);
 void PrintMemoryUsage(const char *str);
-
 
 //  ENZO Main Program
 
@@ -268,14 +232,12 @@ void PrintMemoryUsage(const char *str);
 #define MAIN_NAME main
 #endif
 
-int MAIN_NAME(int argc, char *argv[])
-{
-
+int MAIN_NAME(int argc, char *argv[]) {
   Eint i;
 
   // Initialize Communications
 
-  CommunicationInitialize(&argc, &argv); 
+  CommunicationInitialize(&argc, &argv);
 
   //#define DEBUG_MPI
 #ifdef DEBUG_MPI
@@ -298,7 +260,7 @@ int MAIN_NAME(int argc, char *argv[])
 
   Eint int_argc;
   int_argc = argc;
- 
+
 #ifdef USE_MPI
   double t_init0, t_init1;
 
@@ -316,16 +278,15 @@ int MAIN_NAME(int argc, char *argv[])
 
 #ifdef USE_LCAPERF
 
-    // Initialize lcaperf performance collecting
+  // Initialize lcaperf performance collecting
 
   lcaperfInitialize(MaximumRefinementLevel);
 
 #endif
 
-
   // Task Mapping
 
-  for (i = 0; i < MAX_NUMBER_OF_TASKS; i++ ) {
+  for (i = 0; i < MAX_NUMBER_OF_TASKS; i++) {
     TaskMemory[i] = -1;
   }
 
@@ -341,13 +302,12 @@ int MAIN_NAME(int argc, char *argv[])
 #ifdef MEMORY_POOL
   const Eint PhotonMemorySize = MEMORY_POOL_SIZE;
   Eint PhotonSize = sizeof(PhotonPackageEntry);
-  PhotonMemoryPool = new MPool::MemoryPool(PhotonMemorySize*PhotonSize,
-					   PhotonSize,
-					   PhotonMemorySize*PhotonSize/4);
+  PhotonMemoryPool = new MPool::MemoryPool(PhotonMemorySize * PhotonSize, PhotonSize,
+                                           PhotonMemorySize * PhotonSize / 4);
 #endif
 #endif
 
-  // Begin 
+  // Begin
 
 #ifdef MPI_INSTRUMENTATION
   Start_Wall_Time = MPI_Wtime();
@@ -371,80 +331,69 @@ int MAIN_NAME(int argc, char *argv[])
   }
 
   // Main declarations
- 
+
   TopGridData MetaData;
   HierarchyEntry TopGrid;
   ExternalBoundary Exterior;
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
 
- 
   // Initialize
- 
-  Eint restart                  = FALSE,
-    OutputAsParticleDataFlag = FALSE,
-    InformationOutput        = FALSE,
-    HaloFinderOnly           = FALSE,
-    WritePotentialOnly       = FALSE,
-    SmoothedDarkMatterOnly   = FALSE,
-    WriteCoolingTimeOnly     = FALSE,
-    WriteDustTemperatureOnly = FALSE,
-    project                  = FALSE,
-    ProjectionDimension      = INT_UNDEFINED,
-    ProjectionSmooth         = FALSE,
-    velanyl                  = FALSE;
-  debug                        = FALSE;
-  extract                      = FALSE;
-  flow_trace_on                = FALSE;
-  char *ParameterFile          = NULL;
-  char *myname                 = argv[0];
 
-  Eint RegionStart[MAX_DIMENSION],
-      RegionEnd[MAX_DIMENSION],
-      RegionLevel;
-  FLOAT RegionStartCoordinates[MAX_DIMENSION],
-        RegionEndCoordinates[MAX_DIMENSION];
+  Eint restart = FALSE, OutputAsParticleDataFlag = FALSE, InformationOutput = FALSE,
+       HaloFinderOnly = FALSE, WritePotentialOnly = FALSE, SmoothedDarkMatterOnly = FALSE,
+       WriteCoolingTimeOnly = FALSE, WriteDustTemperatureOnly = FALSE, project = FALSE,
+       ProjectionDimension = INT_UNDEFINED, ProjectionSmooth = FALSE, velanyl = FALSE;
+  debug = FALSE;
+  extract = FALSE;
+  flow_trace_on = FALSE;
+  char *ParameterFile = NULL;
+  char *myname = argv[0];
+
+  Eint RegionStart[MAX_DIMENSION], RegionEnd[MAX_DIMENSION], RegionLevel;
+  FLOAT RegionStartCoordinates[MAX_DIMENSION], RegionEndCoordinates[MAX_DIMENSION];
 
   Real Initialdt = 0;
- 
+
 #ifdef FLOW_TRACE
   char pid[MAX_TASK_TAG_SIZE];
   char flow_trace_log[MAX_NAME_LENGTH];
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
   strcpy(flow_trace_log, "FlowTrace.");
   strcat(flow_trace_log, pid);
-  flow_trace_fptr = fopen( flow_trace_log, "w" );
+  flow_trace_fptr = fopen(flow_trace_log, "w");
   flow_trace_level = 0;
   flow_trace_on = TRUE;
 #endif
- 
-  if (flow_trace_on) flow_trace1("ENZO");
- 
+
+  if (flow_trace_on)
+    flow_trace1("ENZO");
+
 #ifdef TRANSFER
   ImplicitProblemABC *ImplicitSolver;
 #endif
 
 #ifdef MPI_INSTRUMENTATION
   char perfname[MAX_NAME_LENGTH];
- 
+
   flagging_count = 0;
   moving_count = 0;
   in_count = 0;
   out_count = 0;
   flagging_pct = 0.0;
   moving_pct = 0.0;
- 
+
   GlobalCommunication = 0.0;
   RecvComm = 0.0;
   WaitComm = 0.0;
- 
-  for (i=0; i < MAX_COUNTERS; i++) {
+
+  for (i = 0; i < MAX_COUNTERS; i++) {
     timer[i] = 0.0;
     counter[i] = 0;
   }
- 
+
   enzo::format_to_buf(perfname, "perfdata_{}.{}", NumberOfProcessors, MyProcessorNumber);
   perfname[strlen(perfname)] = '\0';
- 
+
   enzo::format_to_buf(tracename, "trace_{}.{}", NumberOfProcessors, MyProcessorNumber);
   tracename[strlen(tracename)] = '\0';
 
@@ -465,167 +414,150 @@ int MAIN_NAME(int argc, char *argv[])
   traceMEM = TRUE;
 #endif /* MEM_TRACE */
 
-
   // START
- 
+
   for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     LevelArray[level] = NULL;
   }
- 
 
   // Interpret command-line arguments
- 
-  if (InterpretCommandLine(int_argc, argv, myname, restart, debug, extract,
-			   InformationOutput, OutputAsParticleDataFlag,
-			   project, ProjectionDimension, ProjectionSmooth,  velanyl,
-			   &ParameterFile,
-			   RegionStart, RegionEnd,
-			   RegionStartCoordinates, RegionEndCoordinates,
-			   RegionLevel, HaloFinderOnly,
-			   WritePotentialOnly, SmoothedDarkMatterOnly,
-			   WriteCoolingTimeOnly, WriteDustTemperatureOnly,
-			   MyProcessorNumber) == FAIL) {
-    if(int_argc==1){
+
+  if (InterpretCommandLine(int_argc, argv, myname, restart, debug, extract, InformationOutput,
+                           OutputAsParticleDataFlag, project, ProjectionDimension, ProjectionSmooth,
+                           velanyl, &ParameterFile, RegionStart, RegionEnd, RegionStartCoordinates,
+                           RegionEndCoordinates, RegionLevel, HaloFinderOnly, WritePotentialOnly,
+                           SmoothedDarkMatterOnly, WriteCoolingTimeOnly, WriteDustTemperatureOnly,
+                           MyProcessorNumber) == FAIL) {
+    if (int_argc == 1) {
       my_exit(EXIT_SUCCESS);
     } else {
       my_exit(EXIT_FAILURE);
     }
   }
 
- 
   // If we need to read the parameter file as a restart file, do it now
- 
-  if (restart || OutputAsParticleDataFlag || extract || InformationOutput || project  ||  velanyl || WritePotentialOnly || WriteCoolingTimeOnly || SmoothedDarkMatterOnly) {
- 
+
+  if (restart || OutputAsParticleDataFlag || extract || InformationOutput || project || velanyl ||
+      WritePotentialOnly || WriteCoolingTimeOnly || SmoothedDarkMatterOnly) {
     SetDefaultGlobalValues(MetaData);
- 
-    if (debug) enzo::print("Reading parameter file {}\n", ParameterFile);
 
+    if (debug)
+      enzo::print("Reading parameter file {}\n", ParameterFile);
 
-  // First expect to read in packed-HDF5
+    // First expect to read in packed-HDF5
 
 #ifdef USE_HDF5_GROUPS
     bool ReadParticlesOnly = (HaloFinderOnly == TRUE);
     if (Group_ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &Initialdt,
-			  ReadParticlesOnly) == FAIL) {
+                          ReadParticlesOnly) == FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-	enzo::print(stderr, "Error in Group_ReadAllData {}\n", ParameterFile);
-	enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
+        enzo::print(stderr, "Error in Group_ReadAllData {}\n", ParameterFile);
+        enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
       }
 #endif
       // If not packed-HDF5, then try usual HDF5 or HDF4
       if (ReadAllData(ParameterFile, &TopGrid, MetaData, &Exterior, &Initialdt) == FAIL) {
-	if (MyProcessorNumber == ROOT_PROCESSOR)
-	  enzo::print(stderr, "Error in ReadAllData {}.\n", ParameterFile);
-	my_exit(EXIT_FAILURE);
+        if (MyProcessorNumber == ROOT_PROCESSOR)
+          enzo::print(stderr, "Error in ReadAllData {}.\n", ParameterFile);
+        my_exit(EXIT_FAILURE);
       }
 #ifdef USE_HDF5_GROUPS
     }
 #endif
 
 #ifdef NEW_PROBLEM_TYPES
-  if (ProblemType == -978)
-  {
-    CurrentProblemType = select_problem_type(ProblemTypeName);
-    /* This gives us the poblem type, but we do not yet have
+    if (ProblemType == -978) {
+      CurrentProblemType = select_problem_type(ProblemTypeName);
+      /* This gives us the poblem type, but we do not yet have
        our event hooks set up.  When the day comes that event hooks are all
        stored in parameter files, this will not be necessary. */
-    CurrentProblemType->InitializeFromRestart(TopGrid, MetaData);
-  }
+      CurrentProblemType->InitializeFromRestart(TopGrid, MetaData);
+    }
 #endif
 
     // TA: Changed this:
     //    if (!ParallelRootGridIO && restart && TopGrid.NextGridThisLevel == NULL) {
-    // thinking that TopGrid.NextGridThisLevel == NULL when was ParallelRootGridIO == 0 
-    // in the run that wrote this restart dump. 
+    // thinking that TopGrid.NextGridThisLevel == NULL when was ParallelRootGridIO == 0
+    // in the run that wrote this restart dump.
     // Removing it however lets one to restart from a single grid
     // but write parallel root grid io for all new outputs
 
     if (restart && TopGrid.NextGridThisLevel == NULL && !HaloFinderOnly) {
       Eint ParallelRootGridIOHold = ParallelRootGridIO;
       if (TopGrid.NextGridThisLevel == NULL && ParallelRootGridIO == TRUE)
-         ParallelRootGridIO = FALSE;
+        ParallelRootGridIO = FALSE;
       CommunicationPartitionGrid(&TopGrid, 0);  // partition top grid if necessary
       ParallelRootGridIO = ParallelRootGridIOHold;
     }
- 
+
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr, "Successfully read ParameterFile {}.\n", ParameterFile);
     }
- 
-    AddLevel(LevelArray, &TopGrid, 0);    // recursively add levels
+
+    AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
 
     // Initialize streaming files if necessary
     InitializeMovieFile(MetaData, TopGrid);
- 
   }
 
-
   // Information dump
- 
+
   if (InformationOutput) {
     OutputLevelInformation(stdout, MetaData, LevelArray);
     my_exit(EXIT_SUCCESS);
   }
- 
- 
-  // Extract a grid subsection (doesn't return)
- 
-  if (extract) {
-    ExtractSection(TopGrid, MetaData, LevelArray, &Exterior,
-		   RegionStart, RegionEnd,
-		   RegionStartCoordinates, RegionEndCoordinates, RegionLevel);
-  }
- 
- 
-  // Output fields as particle data
- 
-  if (OutputAsParticleDataFlag) {
-    if (OutputAsParticleData(MetaData, LevelArray, RegionStart, RegionEnd,
-			     RegionStartCoordinates, RegionEndCoordinates,
-			     RegionLevel, "amr.particles") == FAIL)
-      my_exit(EXIT_FAILURE);
-    else
-      my_exit(EXIT_SUCCESS);
-  } 
 
- 
-  // Project 3D field to 2D plane
- 
-  if (project == 1) {
-    if (ProjectToPlane(MetaData, LevelArray, RegionStart, RegionEnd,
-		     RegionStartCoordinates, RegionEndCoordinates,
-		     RegionLevel, ProjectionDimension, "amr.project",
-		     ProjectionSmooth, &Exterior) == FAIL)
+  // Extract a grid subsection (doesn't return)
+
+  if (extract) {
+    ExtractSection(TopGrid, MetaData, LevelArray, &Exterior, RegionStart, RegionEnd,
+                   RegionStartCoordinates, RegionEndCoordinates, RegionLevel);
+  }
+
+  // Output fields as particle data
+
+  if (OutputAsParticleDataFlag) {
+    if (OutputAsParticleData(MetaData, LevelArray, RegionStart, RegionEnd, RegionStartCoordinates,
+                             RegionEndCoordinates, RegionLevel, "amr.particles") == FAIL)
       my_exit(EXIT_FAILURE);
     else
       my_exit(EXIT_SUCCESS);
-  } 
+  }
+
+  // Project 3D field to 2D plane
+
+  if (project == 1) {
+    if (ProjectToPlane(MetaData, LevelArray, RegionStart, RegionEnd, RegionStartCoordinates,
+                       RegionEndCoordinates, RegionLevel, ProjectionDimension, "amr.project",
+                       ProjectionSmooth, &Exterior) == FAIL)
+      my_exit(EXIT_FAILURE);
+    else
+      my_exit(EXIT_SUCCESS);
+  }
 
   Eint dim, dim1, dim2;
   char proj_name[100];
   if (project == 2) {
     dim1 = (ProjectionDimension == -1) ? 0 : ProjectionDimension;
-    dim2 = (ProjectionDimension == -1) ? 
-      MetaData.TopGridRank : ProjectionDimension+1;
+    dim2 = (ProjectionDimension == -1) ? MetaData.TopGridRank : ProjectionDimension + 1;
     for (dim = dim1; dim < dim2; dim++) {
-      enzo::format_to_buf(proj_name, "project_{:04d}_{:c}.h5", MetaData.CycleNumber, (std::int32_t)(120+dim));
+      enzo::format_to_buf(proj_name, "project_{:04d}_{:c}.h5", MetaData.CycleNumber,
+                          (std::int32_t)(120 + dim));
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print("ProjectToPlane: dimension {}.  Output {}\n", dim, proj_name);
-      if (ProjectToPlane2(ParameterFile, TopGrid, MetaData, LevelArray, 
-			  RegionStart, RegionEnd,
-			  RegionStartCoordinates, RegionEndCoordinates,
-			  RegionLevel, dim, proj_name, ProjectionSmooth, 
+        enzo::print("ProjectToPlane: dimension {}.  Output {}\n", dim, proj_name);
+      if (ProjectToPlane2(ParameterFile, TopGrid, MetaData, LevelArray, RegionStart, RegionEnd,
+                          RegionStartCoordinates, RegionEndCoordinates, RegionLevel, dim, proj_name,
+                          ProjectionSmooth,
 #ifdef TRANSFER
-			  ImplicitSolver,
+                          ImplicitSolver,
 #endif
-			  &Exterior) == FAIL)
-	my_exit(EXIT_FAILURE);
+                          &Exterior) == FAIL)
+        my_exit(EXIT_FAILURE);
       else
-	my_exit(EXIT_SUCCESS);
-    } // ENDFOR dim
-  } 
- 
+        my_exit(EXIT_SUCCESS);
+    }  // ENDFOR dim
+  }
+
   if (HaloFinderOnly) {
     InlineHaloFinder = TRUE;
     HaloFinderSubfind = FALSE;
@@ -634,135 +566,127 @@ int MAIN_NAME(int argc, char *argv[])
   }
 
   if (WritePotentialOnly) {
-    OutputPotentialFieldOnly(ParameterFile, LevelArray, &TopGrid,
-			     MetaData, Exterior, 
+    OutputPotentialFieldOnly(ParameterFile, LevelArray, &TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
-		         ImplicitSolver,
+                             ImplicitSolver,
 #endif
-                SmoothedDarkMatterOnly);
+                             SmoothedDarkMatterOnly);
     my_exit(EXIT_SUCCESS);
   }
 
   if (SmoothedDarkMatterOnly) {
-    OutputSmoothedDarkMatterOnly(ParameterFile, LevelArray, &TopGrid, 
-				 MetaData, Exterior
+    OutputSmoothedDarkMatterOnly(ParameterFile, LevelArray, &TopGrid, MetaData, Exterior
 #ifdef TRANSFER
-		       , ImplicitSolver
+                                 ,
+                                 ImplicitSolver
 #endif
-               );
+    );
     my_exit(EXIT_SUCCESS);
   }
 
   if (WriteCoolingTimeOnly) {
-    OutputCoolingTimeOnly(ParameterFile, LevelArray, &TopGrid,
-			  MetaData, Exterior
+    OutputCoolingTimeOnly(ParameterFile, LevelArray, &TopGrid, MetaData, Exterior
 #ifdef TRANSFER
-			  , ImplicitSolver
+                          ,
+                          ImplicitSolver
 #endif
-			  );
+    );
     my_exit(EXIT_SUCCESS);
   }
 
   if (WriteDustTemperatureOnly) {
-    OutputDustTemperatureOnly(ParameterFile, LevelArray, &TopGrid,
-			      MetaData, Exterior
+    OutputDustTemperatureOnly(ParameterFile, LevelArray, &TopGrid, MetaData, Exterior
 #ifdef TRANSFER
-			      , ImplicitSolver
+                              ,
+                              ImplicitSolver
 #endif
-			  );
+    );
     my_exit(EXIT_SUCCESS);
   }
 
   /* Do vector analysis */
-  
+
   if (velanyl) {
     VelAnyl = 1;
-  //   RebuildHierarchy(&MetaData, LevelArray, 0);
-    
+    //   RebuildHierarchy(&MetaData, LevelArray, 0);
 
-//     for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-//       HierarchyEntry **Grids;
-//       int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-//       if (LevelArray[level] != NULL) {
-// 	/* Initialize the chaining mesh used in the FastSiblingLocator. */
-	
-// 	ChainingMeshStructure ChainingMesh;
-// 	FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank,
-// 				     MetaData.TopGridDims);
-// 	SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
-// 	if (SiblingList == NULL) {
-// 	  fprintf(stderr, "Error allocating SiblingList\n");
-// 	  return FAIL;
-// 	}
-	
-// 	/* Add all the grids to the chaining mesh. */
-	
-// 	for (int grid1 = 0; grid1 < NumberOfGrids; grid1++)
-// 	  Grids[grid1]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
-	
-// 	/* For each grid, get a list of possible siblings from the chaining mesh. */
-	
-// 	for (int grid1 = 0; grid1 < NumberOfGrids; grid1++)
-// 	  if (Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
-// 					   &ChainingMesh, &SiblingList[grid1],
-// 					   MetaData.LeftFaceBoundaryCondition,
-// 					   MetaData.RightFaceBoundaryCondition) == FAIL) {
-// 	    fprintf(stderr, "Error in grid->FastSiblingLocatorFindSiblings.\n");
-// 	    return FAIL;
-// 	  }
+    //     for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+    //       HierarchyEntry **Grids;
+    //       int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+    //       if (LevelArray[level] != NULL) {
+    // 	/* Initialize the chaining mesh used in the FastSiblingLocator. */
 
-// 	/* Clean up the chaining mesh. */
-	
-// 	FastSiblingLocatorFinalize(&ChainingMesh);
-	
-// 	if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, &MetaData, 
-// 				  &Exterior, LevelArray[level]) == FAIL) {
-// 	  printf("error setboundary");
-// 	}
-//       }
-//     }
-    
-//     if (Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber-1,
-//                      &TopGrid, MetaData, 
-// #ifdef TRANSFER
-//                      ImplicitSolver,
-// #endif
-//                      &Exterior) == FAIL) {
-//       fprintf(stderr, "Error in WriteAllData.\n");
-//       return FAIL;
-//     }
-//     my_exit(EXIT_SUCCESS);
+    // 	ChainingMeshStructure ChainingMesh;
+    // 	FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank,
+    // 				     MetaData.TopGridDims);
+    // 	SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
+    // 	if (SiblingList == NULL) {
+    // 	  fprintf(stderr, "Error allocating SiblingList\n");
+    // 	  return FAIL;
+    // 	}
+
+    // 	/* Add all the grids to the chaining mesh. */
+
+    // 	for (int grid1 = 0; grid1 < NumberOfGrids; grid1++)
+    // 	  Grids[grid1]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
+
+    // 	/* For each grid, get a list of possible siblings from the chaining mesh. */
+
+    // 	for (int grid1 = 0; grid1 < NumberOfGrids; grid1++)
+    // 	  if (Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
+    // 					   &ChainingMesh, &SiblingList[grid1],
+    // 					   MetaData.LeftFaceBoundaryCondition,
+    // 					   MetaData.RightFaceBoundaryCondition) == FAIL) {
+    // 	    fprintf(stderr, "Error in grid->FastSiblingLocatorFindSiblings.\n");
+    // 	    return FAIL;
+    // 	  }
+
+    // 	/* Clean up the chaining mesh. */
+
+    // 	FastSiblingLocatorFinalize(&ChainingMesh);
+
+    // 	if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, &MetaData,
+    // 				  &Exterior, LevelArray[level]) == FAIL) {
+    // 	  printf("error setboundary");
+    // 	}
+    //       }
+    //     }
+
+    //     if (Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber-1,
+    //                      &TopGrid, MetaData,
+    // #ifdef TRANSFER
+    //                      ImplicitSolver,
+    // #endif
+    //                      &Exterior) == FAIL) {
+    //       fprintf(stderr, "Error in WriteAllData.\n");
+    //       return FAIL;
+    //     }
+    //     my_exit(EXIT_SUCCESS);
   }
-
 
   // Normal start: Open and read parameter file
 
   PrintMemoryUsage("Call initialize");
 
- 
   if (!restart) {
-
     if (InitializeNew(ParameterFile, TopGrid, MetaData, Exterior, &Initialdt) == FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print(stderr, "Error in Parameter File {}.\n", ParameterFile);
+        enzo::print(stderr, "Error in Parameter File {}.\n", ParameterFile);
       my_exit(EXIT_FAILURE);
-    }
-    else {
+    } else {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print(stderr, "Successfully read in parameter file {}.\n", ParameterFile);
+        enzo::print(stderr, "Successfully read in parameter file {}.\n", ParameterFile);
       //      Exterior.Prepare(TopGrid.GridData);
-      AddLevel(LevelArray, &TopGrid, 0);    // recursively add levels
+      AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
     }
- 
 
 #ifdef USE_MPI
     CommunicationBarrier();
     t_init1 = MPI_Wtime();
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print(stderr, "INITIALIZATION TIME = {:16.8e}\n", (t_init1-t_init0));
+      enzo::print(stderr, "INITIALIZATION TIME = {:16.8e}\n", (t_init1 - t_init0));
     CommunicationBarrier();
 #endif /* USE_MPI */
-
   }
 
 #ifdef ECUDA
@@ -777,8 +701,8 @@ int MAIN_NAME(int argc, char *argv[])
   /* Initialize the radiative transfer */
 
 #ifdef TRANSFER
-  if (RadiativeTransferInitialize(ParameterFile, TopGrid, MetaData, Exterior, 
-				  ImplicitSolver, LevelArray) == FAIL) {
+  if (RadiativeTransferInitialize(ParameterFile, TopGrid, MetaData, Exterior, ImplicitSolver,
+                                  LevelArray) == FAIL) {
     enzo::print(stderr, "Error in RadiativeTransferInitialize.\n");
     my_exit(EXIT_FAILURE);
   }
@@ -788,79 +712,83 @@ int MAIN_NAME(int argc, char *argv[])
 
 #ifdef USE_PYTHON
   // We initialize our Python interface now
-  if(debug)enzo::print(stdout, "Initializing Python interface\n");
+  if (debug)
+    enzo::print(stdout, "Initializing Python interface\n");
   InitializePythonInterface(argc, argv);
-#endif 
+#endif
 
 #ifdef USE_LIBYT
   // libyt handles the python initialization for us
-  if(debug)enzo::print(stdout, "Initializing libyt interface\n");
+  if (debug)
+    enzo::print(stdout, "Initializing libyt interface\n");
   InitializeLibytInterface(argc, argv);
 #endif
 
   MHDCT_EnergyToggle(TopGrid, MetaData, &Exterior, LevelArray);
 
   // Call the main evolution routine
-  if (debug) enzo::print(stderr, "INITIALDT ::::::::::: {:16.8e}\n", Initialdt);
+  if (debug)
+    enzo::print(stderr, "INITIALDT ::::::::::: {:16.8e}\n", Initialdt);
   try {
-  if (EvolveHierarchy(TopGrid, MetaData, &Exterior, 
+    if (EvolveHierarchy(TopGrid, MetaData, &Exterior,
 #ifdef TRANSFER
-		      ImplicitSolver,
+                        ImplicitSolver,
 #endif
-		      LevelArray, Initialdt) == FAIL) {
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print(stderr, "Error in EvolveHierarchy.\n");
+                        LevelArray, Initialdt) == FAIL) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr, "Error in EvolveHierarchy.\n");
+      }
+      // Close the streaming files
+      if (MovieSkipTimestep != INT_UNDEFINED) {
+        enzo::print(stderr, "Closing movie file.\n");
+        MetaData.AmiraGrid.AMRHDF5Close();
+        MetaData.AmiraGrid.AMRHDF5CloseSeparateParticles();
+      }
+      my_exit(EXIT_FAILURE);
+    } else {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr, "Successful run, exiting.\n");
+      }
     }
-    // Close the streaming files
-    if (MovieSkipTimestep != INT_UNDEFINED) {
-      enzo::print(stderr, "Closing movie file.\n");
-      MetaData.AmiraGrid.AMRHDF5Close();
-      MetaData.AmiraGrid.AMRHDF5CloseSeparateParticles();
-    }
-    my_exit(EXIT_FAILURE);
-  }
-  else
-  {
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print(stderr, "Successful run, exiting.\n");
-    }
-  }
-  } catch(EnzoFatalException&) {
+  } catch (EnzoFatalException &) {
     enzo::print(stderr, "Failure reported on processor {}\n", MyProcessorNumber);
     CommunicationAbort(EXIT_FAILURE);
   }
 
- 
-  if (flow_trace_on) flow_trace2("ENZO");
-
-
-
+  if (flow_trace_on)
+    flow_trace2("ENZO");
 
   // Terminate
-  
+
 #ifdef MPI_INSTRUMENTATION
 
   End_Wall_Time = MPI_Wtime();
   WallTime = End_Wall_Time - Start_Wall_Time;
- 
+
   filePtr = fopen(perfname, "w");
   enzo::print(filePtr, "Elapsed wall time:                   {:12.6e}\n", WallTime);
   enzo::print(filePtr, "Communication time:                  {:12.6e}\n", CommunicationTime);
   enzo::print(filePtr, "Global communication time:           {:12.6e}\n", GlobalCommunication);
   enzo::print(filePtr, "Receive communication time:          {:12.6e}\n", RecvComm);
   enzo::print(filePtr, "Waiting communication time:          {:12.6e}\n", WaitComm);
- 
+
   enzo::print(filePtr, "\n\n");
   enzo::print(filePtr, "Transferring region       ({:8d} times) {:12.6e}\n", counter[5], timer[5]);
   enzo::print(filePtr, "Sending particles         ({:8d} times) {:12.6e}\n", counter[7], timer[7]);
   enzo::print(filePtr, "Transferring particles    ({:8d} times) {:12.6e}\n", counter[9], timer[9]);
-  enzo::print(filePtr, "Transferring Fluxes       ({:8d} times) {:12.6e}\n", counter[12], timer[12]);
-  enzo::print(filePtr, "ShareGrids                ({:8d} times) {:12.6e}\n", counter[13], timer[13]);
-  enzo::print(filePtr, "Transpose                 ({:8d} times) {:12.6e}\n", counter[14], timer[14]);
-  enzo::print(filePtr, "BroadcastValue            ({:8d} times) {:12.6e}\n", counter[15], timer[15]);
-  enzo::print(filePtr, "MinValue                  ({:8d} times) {:12.6e}\n", counter[16], timer[16]);
-  enzo::print(filePtr, "UpdateStarParticleCount   ({:8d} times) {:12.6e}\n", counter[11], timer[11]);
- 
+  enzo::print(filePtr, "Transferring Fluxes       ({:8d} times) {:12.6e}\n", counter[12],
+              timer[12]);
+  enzo::print(filePtr, "ShareGrids                ({:8d} times) {:12.6e}\n", counter[13],
+              timer[13]);
+  enzo::print(filePtr, "Transpose                 ({:8d} times) {:12.6e}\n", counter[14],
+              timer[14]);
+  enzo::print(filePtr, "BroadcastValue            ({:8d} times) {:12.6e}\n", counter[15],
+              timer[15]);
+  enzo::print(filePtr, "MinValue                  ({:8d} times) {:12.6e}\n", counter[16],
+              timer[16]);
+  enzo::print(filePtr, "UpdateStarParticleCount   ({:8d} times) {:12.6e}\n", counter[11],
+              timer[11]);
+
   enzo::print(filePtr, "\n\n");
   enzo::print(filePtr, "RebuildHierarchy          ({:8d} times) {:12.6e}\n", counter[1], timer[1]);
   enzo::print(filePtr, "RebuildHierarchy interval ({:8d} times) {:12.6e}\n", counter[0], timer[0]);
@@ -868,25 +796,28 @@ int MAIN_NAME(int argc, char *argv[])
   enzo::print(filePtr, "Region transfer size      ({:8d} times) {:12.6e}\n", counter[5], timer[6]);
   enzo::print(filePtr, "Particles sent            ({:8d} times) {:12.6e}\n", counter[7], timer[8]);
   enzo::print(filePtr, "Particle transfer size    ({:8d} times) {:12.6e}\n", counter[9], timer[10]);
- 
+
   enzo::print(filePtr, "\n\n");
-  enzo::print(filePtr, "Number of load balancing calls {}/{} (LOAD_BALANCE_RATIO={:f})\n", counter[3], counter[2], timer[3]);
+  enzo::print(filePtr, "Number of load balancing calls {}/{} (LOAD_BALANCE_RATIO={:f})\n",
+              counter[3], counter[2], timer[3]);
   enzo::print(filePtr, "Number of flagging cells  ({:8d} times) {:12.6e}\n", counter[4], timer[4]);
- 
+
   enzo::print(filePtr, "\n\n");
 
-  if ( flagging_count != 0 )
-    enzo::print(filePtr, "Average percentage of flagging cells {:12.6e}(= {:12.6e}/{})\n", flagging_pct/flagging_count, flagging_pct, flagging_count);
+  if (flagging_count != 0)
+    enzo::print(filePtr, "Average percentage of flagging cells {:12.6e}(= {:12.6e}/{})\n",
+                flagging_pct / flagging_count, flagging_pct, flagging_count);
   else
     enzo::print(filePtr, "Average percentage of flagging cells 0\n");
- 
-  if ( moving_count != 0 )
-    enzo::print(filePtr, "Average percentage of moving cells   {:12.6e}(= {:12.6e}/{})\n", moving_pct/moving_count, moving_pct, moving_count);
+
+  if (moving_count != 0)
+    enzo::print(filePtr, "Average percentage of moving cells   {:12.6e}(= {:12.6e}/{})\n",
+                moving_pct / moving_count, moving_pct, moving_count);
   else
     enzo::print(filePtr, "Average percentage of moving cells 0\n");
- 
+
   fclose(filePtr);
- 
+
 #ifdef MPI_TRACE
   fclose(tracePtr);
 #endif /* MPI_TRACE */
@@ -896,17 +827,15 @@ int MAIN_NAME(int argc, char *argv[])
 #ifdef MEM_TRACE
   fclose(memtracePtr);
 #endif /* MEM_TRACE */
- 
+
 #ifdef FLOW_TRACE
-    fclose(flow_trace_fptr);
+  fclose(flow_trace_fptr);
 #endif
- 
+
   my_exit(EXIT_SUCCESS);
- 
 }
- 
-void my_exit(Eint status)
-{
+
+void my_exit(Eint status) {
   // Exit gracefully if successful; abort on error
 #ifdef USE_PYTHON
   FinalizePythonInterface();
@@ -917,8 +846,7 @@ void my_exit(Eint status)
 #endif
 
   if (status == EXIT_SUCCESS) {
-
-    if (MyProcessorNumber==0) {
+    if (MyProcessorNumber == 0) {
       enzo::print(stdout, "{}:{} Exiting.\n", __FILE__, __LINE__);
     }
 
@@ -927,18 +855,16 @@ void my_exit(Eint status)
     exit(status);
 
   } else if (status == EXIT_FAILURE) {
-
     enzo::print(stderr, "{}:{} {} ABORT ON EXIT_FAILURE!\n", __FILE__, __LINE__, MyProcessorNumber);
 
     ENZO_FAIL("my_exit has been called.");
     CommunicationAbort(status);
 
   } else {
-
-    enzo::print(stderr, "{}:{} {} ABORT ON UNKNOWN EXIT VALUE {}!\n", __FILE__, __LINE__, MyProcessorNumber, status);
+    enzo::print(stderr, "{}:{} {} ABORT ON UNKNOWN EXIT VALUE {}!\n", __FILE__, __LINE__,
+                MyProcessorNumber, status);
 
     ENZO_FAIL("my_exit has been called without a known exit value.");
     CommunicationAbort(status);
-
   }
 }

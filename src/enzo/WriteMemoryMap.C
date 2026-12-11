@@ -9,7 +9,7 @@
 /  PURPOSE: DO NOT USE if GRIDS:Processors != 1:1
 /
 ************************************************************************/
- 
+
 #include <string.h>
 #include <stdio.h>
 
@@ -23,31 +23,25 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
- 
- 
- 
- 
-Eint WriteMemoryMap(FILE *fptr, HierarchyEntry *Grid,
-		   char* base_name, Eint &GridID, FLOAT WriteTime)
-{
- 
+
+Eint WriteMemoryMap(FILE *fptr, HierarchyEntry *Grid, char *base_name, Eint &GridID,
+                    FLOAT WriteTime) {
   Eint NextGridThisLevelID;
- 
- 
+
   if (Grid->GridData->WriteMemoryMap(fptr, base_name, GridID) == FAIL) {
     ENZO_FAIL("Error in grid->WriteMemoryMap.\n");
   }
- 
+
   NextGridThisLevelID = GridID + 1;
-  if (Grid->NextGridThisLevel == NULL) NextGridThisLevelID = 0;
- 
+  if (Grid->NextGridThisLevel == NULL)
+    NextGridThisLevelID = 0;
+
   if (NextGridThisLevelID != 0) {
     GridID++;
     if (WriteMemoryMap(fptr, Grid->NextGridThisLevel, base_name, GridID, WriteTime) == FAIL) {
       ENZO_FAIL("Error in WriteMemoryMap (1).\n");
-
     }
   }
- 
+
   return SUCCESS;
 }

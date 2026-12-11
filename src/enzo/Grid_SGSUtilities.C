@@ -43,89 +43,89 @@
  * 
  */
 Eint grid::SGSUtil_FilterFields() {
-    if (ProcessorNumber != MyProcessorNumber) {
-        return SUCCESS;
-    }
+  if (ProcessorNumber != MyProcessorNumber) {
+    return SUCCESS;
+  }
 
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
-        B1Num, B2Num, B3Num, PhiNum;
-    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
-            TENum, B1Num, B2Num, B3Num, PhiNum);
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
 
-    Eint size = 1;
-    Eint StartIndex[MAX_DIMENSION];
-    Eint EndIndex[MAX_DIMENSION];
+  Eint size = 1;
+  Eint StartIndex[MAX_DIMENSION];
+  Eint EndIndex[MAX_DIMENSION];
 
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-        size *= GridDimension[dim];
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    size *= GridDimension[dim];
 
-        /* we need the filtered fields in the second ghost zone as well
+    /* we need the filtered fields in the second ghost zone as well
          * as we need derivatives in first ghost zone */
-        StartIndex[dim] = GridStartIndex[dim] - 2;
-        EndIndex[dim] = GridEndIndex[dim] + 2;
+    StartIndex[dim] = GridStartIndex[dim] - 2;
+    EndIndex[dim] = GridEndIndex[dim] + 2;
+  }
+
+  Eint NumFilteredFields;
+  if (UseMHD)
+    NumFilteredFields = 7;
+  else
+    NumFilteredFields = 4;
+
+  for (Eint m = 0; m < NumFilteredFields; m++)
+    if (FilteredFields[m] == NULL) {
+      FilteredFields[m] = new Real[size];
+      for (Eint o = 0; o < size; o++)
+        FilteredFields[m][o] = 0.;
     }
 
-    Eint NumFilteredFields;
-    if (UseMHD)
-      NumFilteredFields = 7;
-    else
-      NumFilteredFields = 4;
+  Eint N = SGSFilterStencil / 2;
+  Eint igrid, ifilter;
+  Real totalWeight;
 
-    for (Eint m = 0; m < NumFilteredFields; m++)
-        if (FilteredFields[m] == NULL) {
-            FilteredFields[m] = new Real[size];
-            for (Eint o = 0; o < size; o++)
-                FilteredFields[m][o] = 0.;
-        }
+  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++) {
+    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++) {
+      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-    Eint N = SGSFilterStencil/2;
-    Eint igrid, ifilter;
-    Real totalWeight;
+        for (Eint l = 0; l < NumFilteredFields; l++)
+          FilteredFields[l][igrid] = 0.;
 
-    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++) {
-      for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++) {
-        for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
-        
-          igrid = i + (j+k*GridDimension[1])*GridDimension[0];
+        for (Eint l = -N; l <= N; l++) {
+          for (Eint m = -N; m <= N; m++) {
+            for (Eint n = -N; n <= N; n++) {
+              ifilter = i + l + (j + m + (k + n) * GridDimension[1]) * GridDimension[0];
+              totalWeight = SGSFilterWeights[enzo::abs(l)] * SGSFilterWeights[enzo::abs(m)] *
+                            SGSFilterWeights[enzo::abs(n)];
 
-          for (Eint l = 0; l < NumFilteredFields; l++)
-            FilteredFields[l][igrid] = 0.;
+              // rho
+              FilteredFields[0][igrid] += totalWeight * BaryonField[DensNum][ifilter];
 
-          for (Eint  l = -N; l <= N; l++) {
-            for (Eint  m = -N; m <= N; m++) {
-              for (Eint  n = -N; n <= N; n++) {
+              // prepare mass weighted velocity fields
+              FilteredFields[1][igrid] +=
+                  totalWeight * BaryonField[DensNum][ifilter] * BaryonField[Vel1Num][ifilter];
+              FilteredFields[2][igrid] +=
+                  totalWeight * BaryonField[DensNum][ifilter] * BaryonField[Vel2Num][ifilter];
+              FilteredFields[3][igrid] +=
+                  totalWeight * BaryonField[DensNum][ifilter] * BaryonField[Vel3Num][ifilter];
 
-
-                ifilter = i + l + (j + m + (k+n)*GridDimension[1])*GridDimension[0];
-                totalWeight =  SGSFilterWeights[enzo::abs(l)] * SGSFilterWeights[enzo::abs(m)] * SGSFilterWeights[enzo::abs(n)];
-            
-                // rho
-                FilteredFields[0][igrid] += totalWeight * BaryonField[DensNum][ifilter];
-            
-                // prepare mass weighted velocity fields
-                FilteredFields[1][igrid] += totalWeight * BaryonField[DensNum][ifilter]*BaryonField[Vel1Num][ifilter];
-                FilteredFields[2][igrid] += totalWeight * BaryonField[DensNum][ifilter]*BaryonField[Vel2Num][ifilter];
-                FilteredFields[3][igrid] += totalWeight * BaryonField[DensNum][ifilter]*BaryonField[Vel3Num][ifilter];
-            
-                // magnetic fields
-                if (UseMHD) {
-                  FilteredFields[4][igrid] += totalWeight * BaryonField[B1Num][ifilter];
-                  FilteredFields[5][igrid] += totalWeight * BaryonField[B2Num][ifilter];
-                  FilteredFields[6][igrid] += totalWeight * BaryonField[B3Num][ifilter];
-                }
+              // magnetic fields
+              if (UseMHD) {
+                FilteredFields[4][igrid] += totalWeight * BaryonField[B1Num][ifilter];
+                FilteredFields[5][igrid] += totalWeight * BaryonField[B2Num][ifilter];
+                FilteredFields[6][igrid] += totalWeight * BaryonField[B3Num][ifilter];
               }
             }
-          } // end of innter triple for
+          }
+        }  // end of innter triple for
 
-          // now that the density is filtered, we can finalize mass-weighted filtering
-          FilteredFields[1][igrid] /= FilteredFields[0][igrid];
-          FilteredFields[2][igrid] /= FilteredFields[0][igrid];
-          FilteredFields[3][igrid] /= FilteredFields[0][igrid];
-        }
+        // now that the density is filtered, we can finalize mass-weighted filtering
+        FilteredFields[1][igrid] /= FilteredFields[0][igrid];
+        FilteredFields[2][igrid] /= FilteredFields[0][igrid];
+        FilteredFields[3][igrid] /= FilteredFields[0][igrid];
       }
-    } // end of outer triple for
+    }
+  }  // end of outer triple for
 
-    return SUCCESS;
+  return SUCCESS;
 }
 
 /*
@@ -133,196 +133,201 @@ Eint grid::SGSUtil_FilterFields() {
  * field (components given by field1, field2, and field3).
  * The result is stored in the Jac array.
  */
-Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION],Real *field1,Real* field2,Real* field3) {
-    if (ProcessorNumber != MyProcessorNumber) {
-        return SUCCESS;
-    }
-
-    Eint size = 1;
-    Eint StartIndex[MAX_DIMENSION];
-    Eint EndIndex[MAX_DIMENSION];
-
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-        size *= GridDimension[dim];
-
-        /* we need the Jacobians in the first ghost zone as well
-         * as we'll take another derivative later on */
-        StartIndex[dim] = GridStartIndex[dim] - 1;
-        EndIndex[dim] = GridEndIndex[dim] + 1;
-    }
-
-    for (Eint m = 0; m < MAX_DIMENSION; m++) 
-        for (Eint n = 0; n < MAX_DIMENSION; n++) {
-            if (Jac[m][n] == NULL) {
-                Jac[m][n] = new Real[size];
-                for (Eint o = 0; o < size; o++)
-                    Jac[m][n][o] = 0.;
-            }
-        }
-
-
-    Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
-    Real facX = 1. / (2. * CellWidth[0][0]);
-    Real facY = 1. / (2. * CellWidth[1][0]);
-    Real facZ = 1. / (2. * CellWidth[2][0]);
-
-    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
-        for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
-            for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
-
-                igrid = i + (j+k*GridDimension[1])*GridDimension[0];
-                ip1 = i+1 + (j+k*GridDimension[1])*GridDimension[0];
-                im1 = i-1 + (j+k*GridDimension[1])*GridDimension[0];
-                jp1 = i + (j+1+k*GridDimension[1])*GridDimension[0];
-                jm1 = i + (j-1+k*GridDimension[1])*GridDimension[0];
-                kp1 = i + (j+(k+1)*GridDimension[1])*GridDimension[0];
-                km1 = i + (j+(k-1)*GridDimension[1])*GridDimension[0];
-
-                // xdx
-                Jac[SGSX][SGSX][igrid] = (field1[ip1] - field1[im1]) * facX;
-                // xdy
-                Jac[SGSX][SGSY][igrid] = (field1[jp1] - field1[jm1]) * facY;
-                // xdz
-                Jac[SGSX][SGSZ][igrid] = (field1[kp1] - field1[km1]) * facZ;
-
-                // ydx
-                Jac[SGSY][SGSX][igrid] = (field2[ip1] - field2[im1]) * facX;
-                // ydy
-                Jac[SGSY][SGSY][igrid] = (field2[jp1] - field2[jm1]) * facY;
-                // ydz
-                Jac[SGSY][SGSZ][igrid] = (field2[kp1] - field2[km1]) * facZ;
-
-                // zdx
-                Jac[SGSZ][SGSX][igrid] = (field3[ip1] - field3[im1]) * facX;
-                // zdy
-                Jac[SGSZ][SGSY][igrid] = (field3[jp1] - field3[jm1]) * facY;
-                // zdz
-                Jac[SGSZ][SGSZ][igrid] = (field3[kp1] - field3[km1]) * facZ;
-
-            }
-
-
+Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION], Real *field1, Real *field2,
+                                   Real *field3) {
+  if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
+  }
+
+  Eint size = 1;
+  Eint StartIndex[MAX_DIMENSION];
+  Eint EndIndex[MAX_DIMENSION];
+
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    size *= GridDimension[dim];
+
+    /* we need the Jacobians in the first ghost zone as well
+         * as we'll take another derivative later on */
+    StartIndex[dim] = GridStartIndex[dim] - 1;
+    EndIndex[dim] = GridEndIndex[dim] + 1;
+  }
+
+  for (Eint m = 0; m < MAX_DIMENSION; m++)
+    for (Eint n = 0; n < MAX_DIMENSION; n++) {
+      if (Jac[m][n] == NULL) {
+        Jac[m][n] = new Real[size];
+        for (Eint o = 0; o < size; o++)
+          Jac[m][n][o] = 0.;
+      }
+    }
+
+  Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
+  Real facX = 1. / (2. * CellWidth[0][0]);
+  Real facY = 1. / (2. * CellWidth[1][0]);
+  Real facZ = 1. / (2. * CellWidth[2][0]);
+
+  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
+    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
+      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+        ip1 = i + 1 + (j + k * GridDimension[1]) * GridDimension[0];
+        im1 = i - 1 + (j + k * GridDimension[1]) * GridDimension[0];
+        jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
+        jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
+        kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
+        km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
+
+        // xdx
+        Jac[SGSX][SGSX][igrid] = (field1[ip1] - field1[im1]) * facX;
+        // xdy
+        Jac[SGSX][SGSY][igrid] = (field1[jp1] - field1[jm1]) * facY;
+        // xdz
+        Jac[SGSX][SGSZ][igrid] = (field1[kp1] - field1[km1]) * facZ;
+
+        // ydx
+        Jac[SGSY][SGSX][igrid] = (field2[ip1] - field2[im1]) * facX;
+        // ydy
+        Jac[SGSY][SGSY][igrid] = (field2[jp1] - field2[jm1]) * facY;
+        // ydz
+        Jac[SGSY][SGSZ][igrid] = (field2[kp1] - field2[km1]) * facZ;
+
+        // zdx
+        Jac[SGSZ][SGSX][igrid] = (field3[ip1] - field3[im1]) * facX;
+        // zdy
+        Jac[SGSZ][SGSY][igrid] = (field3[jp1] - field3[jm1]) * facY;
+        // zdz
+        Jac[SGSZ][SGSZ][igrid] = (field3[kp1] - field3[km1]) * facZ;
+      }
+
+  return SUCCESS;
 }
-    
+
 /*
  * This function conducts an explicit filter operation on mixed quantities, e.g.
  * flt(rho u_i u_j), which are required by the scale-similarity SGS model.
  * The same general comments as for SGSUtil_FilterFields (see above) apply.
  */
 Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
-
-    if (ProcessorNumber != MyProcessorNumber) {
-        return SUCCESS;
-    }
-    
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
-        B1Num, B2Num, B3Num, PhiNum;
-    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
-            TENum, B1Num, B2Num, B3Num, PhiNum);
-
-    Eint size = 1;
-    Eint StartIndex[MAX_DIMENSION];
-    Eint EndIndex[MAX_DIMENSION];
-
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-        size *= GridDimension[dim];
-
-        /* we need the mixed terms in the first ghost zone as well
-         * as we'll take another derivative later on */
-        StartIndex[dim] = GridStartIndex[dim] - 1;
-        EndIndex[dim] = GridEndIndex[dim] + 1;
-    }
-
-    for (Eint m = 0; m < 6; m++) {
-        if (FltrhoUU[m] == NULL) {
-            FltrhoUU[m] = new Real[size];
-            for (Eint o = 0; o < size; o++)
-                FltrhoUU[m][o] = 0.;
-        }
-    }
-    
-    if (UseMHD) {
-      for (Eint m = 0; m < 6; m++) {
-          if (FltBB[m] == NULL) {
-              FltBB[m] = new Real[size];
-              for (Eint o = 0; o < size; o++)
-                  FltBB[m][o] = 0.;
-          }
-      }
-      for (Eint m = 0; m < 3; m++) {
-          if (FltUB[m] == NULL) {
-              FltUB[m] = new Real[size];
-              for (Eint o = 0; o < size; o++)
-                  FltUB[m][o] = 0.;
-          }
-      }
-    }
-
-    Eint N = SGSFilterStencil/2;
-    Eint igrid, ifilter;
-    Real totalWeight;
-
-    /* this is !highly! inefficient, just making sure it's working */
-    for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++) {
-      for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++) {
-        for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
-        
-          igrid = i + (j+k*GridDimension[1])*GridDimension[0];
-
-          for (Eint l = 0; l < 6; l++) {
-            FltrhoUU[l][igrid] = 0.;
-            FltBB[l][igrid] = 0.;
-          }
-          for (Eint l = 0; l < 3; l++)
-            FltUB[l][igrid] = 0.;
-
-          for (Eint  l = -N; l <= N; l++) {
-            for (Eint  m = -N; m <= N; m++) {
-              for (Eint  n = -N; n <= N; n++) {
-
-
-                ifilter = i + l + (j + m + (k+n)*GridDimension[1])*GridDimension[0];
-                  totalWeight =  SGSFilterWeights[enzo::abs(l)] * SGSFilterWeights[enzo::abs(m)] * SGSFilterWeights[enzo::abs(n)];
-            
-                FltrhoUU[SGSXX][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
-                  BaryonField[Vel1Num][ifilter] * BaryonField[Vel1Num][ifilter];
-                FltrhoUU[SGSYY][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
-                  BaryonField[Vel2Num][ifilter] * BaryonField[Vel2Num][ifilter];
-                FltrhoUU[SGSZZ][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
-                  BaryonField[Vel3Num][ifilter] * BaryonField[Vel3Num][ifilter];
-                FltrhoUU[SGSXY][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
-                  BaryonField[Vel1Num][ifilter] * BaryonField[Vel2Num][ifilter];
-                FltrhoUU[SGSYZ][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
-                  BaryonField[Vel2Num][ifilter] * BaryonField[Vel3Num][ifilter];
-                FltrhoUU[SGSXZ][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
-                  BaryonField[Vel1Num][ifilter] * BaryonField[Vel3Num][ifilter];
-
-                if (!UseMHD)
-                  continue;
-            
-                FltBB[SGSXX][igrid] += totalWeight * BaryonField[B1Num][ifilter] * BaryonField[B1Num][ifilter];
-                FltBB[SGSYY][igrid] += totalWeight * BaryonField[B2Num][ifilter] * BaryonField[B2Num][ifilter];
-                FltBB[SGSZZ][igrid] += totalWeight * BaryonField[B3Num][ifilter] * BaryonField[B3Num][ifilter];
-                FltBB[SGSXY][igrid] += totalWeight * BaryonField[B1Num][ifilter] * BaryonField[B2Num][ifilter];
-                FltBB[SGSYZ][igrid] += totalWeight * BaryonField[B2Num][ifilter] * BaryonField[B3Num][ifilter];
-                FltBB[SGSXZ][igrid] += totalWeight * BaryonField[B1Num][ifilter] * BaryonField[B3Num][ifilter];
-            
-                FltUB[SGSX][igrid] += totalWeight * (
-                  BaryonField[Vel2Num][ifilter] * BaryonField[B3Num][ifilter] -
-                  BaryonField[Vel3Num][ifilter] * BaryonField[B2Num][ifilter]);
-                FltUB[SGSY][igrid] += totalWeight * (
-                  BaryonField[Vel3Num][ifilter] * BaryonField[B1Num][ifilter] -
-                  BaryonField[Vel1Num][ifilter] * BaryonField[B3Num][ifilter]);
-                FltUB[SGSZ][igrid] += totalWeight * (
-                  BaryonField[Vel1Num][ifilter] * BaryonField[B2Num][ifilter] -
-                  BaryonField[Vel2Num][ifilter] * BaryonField[B1Num][ifilter]);
-              }
-            }
-          } // end of inner triple for
-        }
-      }
-    } // end of outer triple for
-
+  if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
+  }
+
+  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
+
+  Eint size = 1;
+  Eint StartIndex[MAX_DIMENSION];
+  Eint EndIndex[MAX_DIMENSION];
+
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    size *= GridDimension[dim];
+
+    /* we need the mixed terms in the first ghost zone as well
+         * as we'll take another derivative later on */
+    StartIndex[dim] = GridStartIndex[dim] - 1;
+    EndIndex[dim] = GridEndIndex[dim] + 1;
+  }
+
+  for (Eint m = 0; m < 6; m++) {
+    if (FltrhoUU[m] == NULL) {
+      FltrhoUU[m] = new Real[size];
+      for (Eint o = 0; o < size; o++)
+        FltrhoUU[m][o] = 0.;
+    }
+  }
+
+  if (UseMHD) {
+    for (Eint m = 0; m < 6; m++) {
+      if (FltBB[m] == NULL) {
+        FltBB[m] = new Real[size];
+        for (Eint o = 0; o < size; o++)
+          FltBB[m][o] = 0.;
+      }
+    }
+    for (Eint m = 0; m < 3; m++) {
+      if (FltUB[m] == NULL) {
+        FltUB[m] = new Real[size];
+        for (Eint o = 0; o < size; o++)
+          FltUB[m][o] = 0.;
+      }
+    }
+  }
+
+  Eint N = SGSFilterStencil / 2;
+  Eint igrid, ifilter;
+  Real totalWeight;
+
+  /* this is !highly! inefficient, just making sure it's working */
+  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++) {
+    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++) {
+      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+
+        for (Eint l = 0; l < 6; l++) {
+          FltrhoUU[l][igrid] = 0.;
+          FltBB[l][igrid] = 0.;
+        }
+        for (Eint l = 0; l < 3; l++)
+          FltUB[l][igrid] = 0.;
+
+        for (Eint l = -N; l <= N; l++) {
+          for (Eint m = -N; m <= N; m++) {
+            for (Eint n = -N; n <= N; n++) {
+              ifilter = i + l + (j + m + (k + n) * GridDimension[1]) * GridDimension[0];
+              totalWeight = SGSFilterWeights[enzo::abs(l)] * SGSFilterWeights[enzo::abs(m)] *
+                            SGSFilterWeights[enzo::abs(n)];
+
+              FltrhoUU[SGSXX][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
+                                        BaryonField[Vel1Num][ifilter] *
+                                        BaryonField[Vel1Num][ifilter];
+              FltrhoUU[SGSYY][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
+                                        BaryonField[Vel2Num][ifilter] *
+                                        BaryonField[Vel2Num][ifilter];
+              FltrhoUU[SGSZZ][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
+                                        BaryonField[Vel3Num][ifilter] *
+                                        BaryonField[Vel3Num][ifilter];
+              FltrhoUU[SGSXY][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
+                                        BaryonField[Vel1Num][ifilter] *
+                                        BaryonField[Vel2Num][ifilter];
+              FltrhoUU[SGSYZ][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
+                                        BaryonField[Vel2Num][ifilter] *
+                                        BaryonField[Vel3Num][ifilter];
+              FltrhoUU[SGSXZ][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
+                                        BaryonField[Vel1Num][ifilter] *
+                                        BaryonField[Vel3Num][ifilter];
+
+              if (!UseMHD)
+                continue;
+
+              FltBB[SGSXX][igrid] +=
+                  totalWeight * BaryonField[B1Num][ifilter] * BaryonField[B1Num][ifilter];
+              FltBB[SGSYY][igrid] +=
+                  totalWeight * BaryonField[B2Num][ifilter] * BaryonField[B2Num][ifilter];
+              FltBB[SGSZZ][igrid] +=
+                  totalWeight * BaryonField[B3Num][ifilter] * BaryonField[B3Num][ifilter];
+              FltBB[SGSXY][igrid] +=
+                  totalWeight * BaryonField[B1Num][ifilter] * BaryonField[B2Num][ifilter];
+              FltBB[SGSYZ][igrid] +=
+                  totalWeight * BaryonField[B2Num][ifilter] * BaryonField[B3Num][ifilter];
+              FltBB[SGSXZ][igrid] +=
+                  totalWeight * BaryonField[B1Num][ifilter] * BaryonField[B3Num][ifilter];
+
+              FltUB[SGSX][igrid] +=
+                  totalWeight * (BaryonField[Vel2Num][ifilter] * BaryonField[B3Num][ifilter] -
+                                 BaryonField[Vel3Num][ifilter] * BaryonField[B2Num][ifilter]);
+              FltUB[SGSY][igrid] +=
+                  totalWeight * (BaryonField[Vel3Num][ifilter] * BaryonField[B1Num][ifilter] -
+                                 BaryonField[Vel1Num][ifilter] * BaryonField[B3Num][ifilter]);
+              FltUB[SGSZ][igrid] +=
+                  totalWeight * (BaryonField[Vel1Num][ifilter] * BaryonField[B2Num][ifilter] -
+                                 BaryonField[Vel2Num][ifilter] * BaryonField[B1Num][ifilter]);
+            }
+          }
+        }  // end of inner triple for
+      }
+    }
+  }  // end of outer triple for
+
+  return SUCCESS;
 }

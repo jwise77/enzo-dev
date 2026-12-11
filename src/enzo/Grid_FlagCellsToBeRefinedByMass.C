@@ -12,7 +12,7 @@
 /    number of flagged cells, or -1 on failure
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -23,19 +23,17 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag)
-{
- 
+
+Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag) {
   /* Return if this grid is not on this processor. */
- 
+
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
- 
+
   /* error check */
 
   Eint ThisFlaggingMethod = CellFlaggingMethod[method];
- 
+
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
@@ -45,26 +43,26 @@ Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag
     enzo::print(stderr, "Mass Flagging Field is undefined.\n");
     return -1;
   }
- 
+
   if (ParticleMassFlaggingField == NULL && ThisFlaggingMethod == 4) {
     enzo::print(stderr, "Mass Flagging Field is undefined.\n");
     return -1;
   }
- 
+
   /* compute size */
- 
+
   Eint i, size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* Compute the ModifiedMinimumMass */
- 
+
   Real ModifiedMinimumMassForRefinement =
-    MinimumMassForRefinement[method]*enzo::pow(RefineBy,
-		    level*MinimumMassForRefinementLevelExponent[method]);
+      MinimumMassForRefinement[method] *
+      enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[method]);
   if (ProblemType == 28)
     ModifiedMinimumMassForRefinement = 0;
- 
+
   /* Flag points */
 
   Real *ffield;
@@ -83,31 +81,29 @@ Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag
 
   if (RestrictFlag) {
     for (i = 0; i < size; i++)
-      FlaggingField[i] = ((ffield[i] > ModifiedMinimumMassForRefinement) &&
-			  (FlaggingField[i] > 0)) ? 1 : 0;
+      FlaggingField[i] =
+          ((ffield[i] > ModifiedMinimumMassForRefinement) && (FlaggingField[i] > 0)) ? 1 : 0;
   } else {
     for (i = 0; i < size; i++)
       FlaggingField[i] += (ffield[i] > ModifiedMinimumMassForRefinement) ? 1 : 0;
   }
 
   /* Count number of flagged Cells. */
- 
+
   Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;
- 
+
   /* remove MassFlaggingField. */
- 
+
   if (ThisFlaggingMethod == 2) {
-    delete [] MassFlaggingField;
+    delete[] MassFlaggingField;
     MassFlaggingField = NULL;
   } else if (ThisFlaggingMethod == 4) {
-
-    delete [] ParticleMassFlaggingField;
+    delete[] ParticleMassFlaggingField;
     ParticleMassFlaggingField = NULL;
   }
- 
+
   return NumberOfFlaggedCells;
- 
 }

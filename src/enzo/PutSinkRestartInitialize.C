@@ -14,10 +14,10 @@
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 // This routine intializes a new simulation based on the parameter file.
 //
- 
+
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -37,99 +37,90 @@
 #include "phys_constants.h"
 
 /* function prototypes */
- 
+
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		ExternalBoundary *Exterior, Real *Initialdt);
+                 ExternalBoundary *Exterior, Real *Initialdt);
 Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		      ExternalBoundary *Exterior, Real *Initialdt,
-		      bool ReadParticlesOnly=false);
+                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
- 
- 
- 
-Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
-			       HierarchyEntry &TopGrid, TopGridData &MetaData,
-			       ExternalBoundary &Exterior)
-{
-  enzo::print("       PutSinkRestart STARTED\n"); 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+
+Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData, ExternalBoundary &Exterior) {
+  enzo::print("       PutSinkRestart STARTED\n");
   /* declarations */
- 
+
   char line[MAX_LINE_LENGTH];
   Eint level, ret;
   Real dummyf;
   /* Set default supernova parameters. */
- 
-//   float SupernovaRestartEjectaMass   = 1.0;   // in solar masses
-//   float SupernovaRestartEjectaRadius = 1.0;   // in pc
-//   float SupernovaRestartEjectaEnergy = 1.0;   // in 10^51 erg
-//   FLOAT SupernovaRestartEjectaCenter[MAX_DIMENSION];
-//   int   SupernovaRestartColourField   = FALSE;
- 
+
+  //   float SupernovaRestartEjectaMass   = 1.0;   // in solar masses
+  //   float SupernovaRestartEjectaRadius = 1.0;   // in pc
+  //   float SupernovaRestartEjectaEnergy = 1.0;   // in 10^51 erg
+  //   FLOAT SupernovaRestartEjectaCenter[MAX_DIMENSION];
+  //   int   SupernovaRestartColourField   = FALSE;
+
   char *PutSinkRestartName = NULL;
- 
-//   for (dim = 0; dim < MAX_DIMENSION; dim++)
-//     SupernovaRestartEjectaCenter[dim] = FLOAT_UNDEFINED;
- 
+
+  //   for (dim = 0; dim < MAX_DIMENSION; dim++)
+  //     SupernovaRestartEjectaCenter[dim] = FLOAT_UNDEFINED;
+
   /* Error check. */
- 
+
   /* Read input from file. */
- 
+
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
- 
+
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
- 
     ret = 0;
- 
+
     /* Read parameters */
- 
-//     ret += sscanf(line, "SupernovaRestartEjectaMass = %" FSYM,
-// 		  &SupernovaRestartEjectaMass);
-//     ret += sscanf(line, "SupernovaRestartEjectaRadius = %" FSYM,
-// 		  &SupernovaRestartEjectaRadius);
-//     ret += sscanf(line, "SupernovaRestartEjectaEnergy = %" FSYM,
-// 		  &SupernovaRestartEjectaEnergy);
-//     ret += sscanf(line, "SupernovaRestartEjectaCenter = %" PSYM" %" PSYM" %" PSYM,
-// 		  SupernovaRestartEjectaCenter,
-// 		  SupernovaRestartEjectaCenter+1,
-// 		  SupernovaRestartEjectaCenter+2);
-//     ret += sscanf(line, "SupernovaRestartColourField = %" ISYM,
-// 		  &SupernovaRestartColourField);
- 
+
+    //     ret += sscanf(line, "SupernovaRestartEjectaMass = %" FSYM,
+    // 		  &SupernovaRestartEjectaMass);
+    //     ret += sscanf(line, "SupernovaRestartEjectaRadius = %" FSYM,
+    // 		  &SupernovaRestartEjectaRadius);
+    //     ret += sscanf(line, "SupernovaRestartEjectaEnergy = %" FSYM,
+    // 		  &SupernovaRestartEjectaEnergy);
+    //     ret += sscanf(line, "SupernovaRestartEjectaCenter = %" PSYM" %" PSYM" %" PSYM,
+    // 		  SupernovaRestartEjectaCenter,
+    // 		  SupernovaRestartEjectaCenter+1,
+    // 		  SupernovaRestartEjectaCenter+2);
+    //     ret += sscanf(line, "SupernovaRestartColourField = %" ISYM,
+    // 		  &SupernovaRestartColourField);
+
     if (enzo::read_param_str(line, "PutSinkRestartName", dummy, MAX_LINE_LENGTH) == 1)
       PutSinkRestartName = dummy;
- 
+
     /* If the dummy char space was used, then make another. */
- 
+
     if (dummy[0] != 0) {
       dummy = new char[MAX_LINE_LENGTH];
       ret++;
     }
- 
+
     /* if the line is suspicious, issue a warning */
- 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "PutSinkRestart") &&
-	line[0] != '#')
+
+    if (ret == 0 && strstr(line, "=") && strstr(line, "PutSinkRestart") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
- 
   }
- 
+
   /* More error checking. */
- 
+
   if (PutSinkRestartName == NULL) {
     ENZO_FAIL("Missing restart file name.\n");
   }
 
   /* -------------------------------------------------------------------- */
   /* Read the restart file. */
- 
+
   if (debug)
     enzo::print("reading restart parameter file {}\n", PutSinkRestartName);
- 
+
 #ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -138,10 +129,9 @@ Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
     }
 #endif
     // If not packed-HDF5, then try usual HDF5 or HDF4
-    if (ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf)
-	== FAIL) {
+    if (ReadAllData(PutSinkRestartName, &TopGrid, MetaData, &Exterior, &dummyf) == FAIL) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_VFAIL("Error in ParameterFile {}.\n", PutSinkRestartName)
+        ENZO_VFAIL("Error in ParameterFile {}.\n", PutSinkRestartName)
     }
 #ifdef USE_HDF5_GROUPS
   }
@@ -149,114 +139,104 @@ Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr,
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stderr, "Successfully read restart file {}.\n", PutSinkRestartName);
- 
-  enzo::print("    PutSinkRestartName = {}   \n", PutSinkRestartName); 
+
+  enzo::print("    PutSinkRestartName = {}   \n", PutSinkRestartName);
 
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     LevelArray[level] = NULL;
-  AddLevel(LevelArray, &TopGrid, 0);    // recursively add levels
- 
+  AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
+
   /* Convert Mass, Radius and Energy into code units of density, radius
      and thermal energy (by assuming mass and energy is evenly distributed
      within radius).
      If comoving coordinate is set then assume mass is in solar units,
      radius in pc, and energy in 10^51 erg; otherwise do no conversion.*/
- 
- 
-  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
-    TemperatureUnits = 1;
- 
+
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
+
   FLOAT Time = TopGrid.GridData->ReturnTime();
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
- 
+
   if (ComovingCoordinates) {
- 
- 
   }
- 
-//   float EjectaRadius = SupernovaRestartEjectaRadius * LengthConversion;
-//   float EjectaDensity = SupernovaRestartEjectaMass * MassConversion/
-//                         (4.0/3.0*pi*POW(EjectaRadius, 3));
-//   float EjectaThermalEnergy = SupernovaRestartEjectaEnergy * EnergyConversion /
-//         (SupernovaRestartEjectaMass * MassConversion);
- 
-//   EjectaRadius        /= LengthUnits;
-//   EjectaDensity       /= DensityUnits;
-//   EjectaThermalEnergy /= VelocityUnits*VelocityUnits;
- 
-//   if (debug) {
-//     printf("PutSinkRestart: initial T = %" GSYM" K\n",
-// 	   EjectaThermalEnergy*TemperatureUnits*(Gamma-1.0)*0.6);
-//     printf("PutSinkRestart: r (code units) = %" GSYM"\n", EjectaRadius);
-//     printf("PutSinkRestart: density (code units) = %" GSYM"\n", EjectaDensity);
-//   }
- 
+
+  //   float EjectaRadius = SupernovaRestartEjectaRadius * LengthConversion;
+  //   float EjectaDensity = SupernovaRestartEjectaMass * MassConversion/
+  //                         (4.0/3.0*pi*POW(EjectaRadius, 3));
+  //   float EjectaThermalEnergy = SupernovaRestartEjectaEnergy * EnergyConversion /
+  //         (SupernovaRestartEjectaMass * MassConversion);
+
+  //   EjectaRadius        /= LengthUnits;
+  //   EjectaDensity       /= DensityUnits;
+  //   EjectaThermalEnergy /= VelocityUnits*VelocityUnits;
+
+  //   if (debug) {
+  //     printf("PutSinkRestart: initial T = %" GSYM" K\n",
+  // 	   EjectaThermalEnergy*TemperatureUnits*(Gamma-1.0)*0.6);
+  //     printf("PutSinkRestart: r (code units) = %" GSYM"\n", EjectaRadius);
+  //     printf("PutSinkRestart: density (code units) = %" GSYM"\n", EjectaDensity);
+  //   }
+
   /* -------------------------------------------------------------------- */
   /* Loop over all the grids and call the initializer to modify them
      if necessary. */
- 
+
   LevelHierarchyEntry *Temp, *Temp2;
   Eint NumberOfCellsSet = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
- 
     Temp = LevelArray[level];
- 
+
     while (Temp != NULL) {
- 
-      if (Temp->GridData->PutSinkRestartInitialize(level,&NumberOfCellsSet) == FAIL) {
-	ENZO_FAIL("Error in grid->PutSinkRestartInitialize\n");
+      if (Temp->GridData->PutSinkRestartInitialize(level, &NumberOfCellsSet) == FAIL) {
+        ENZO_FAIL("Error in grid->PutSinkRestartInitialize\n");
       }
       Temp = Temp->NextGridThisLevel;
     }
- 
   }
   if (debug)
     enzo::print("PutSinkRestart: NumberOfCellsSet = {}\n", NumberOfCellsSet);
- 
+
   /* -------------------------------------------------------------------- */
   /* Loop over grid and project solution to parent to maintain consistency. */
- 
+
   for (level = MaximumRefinementLevel; level > 0; level--) {
     Temp = LevelArray[level];
     while (Temp != NULL) {
       if (Temp->GridData->ProjectSolutionToParentGrid(
-                *(Temp->GridHierarchyEntry->ParentGrid->GridData)) == FAIL) {
-	ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.\n");
+              *(Temp->GridHierarchyEntry->ParentGrid->GridData)) == FAIL) {
+        ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.\n");
       }
       Temp2 = Temp->NextGridThisLevel;
-      delete Temp;   // clean up as we go along
+      delete Temp;  // clean up as we go along
       Temp = Temp2;
     }
   }
- 
+
   /* -------------------------------------------------------------------- */
   /* Write parameters to parameter output file */
- 
- 
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
 
-//     fprintf(Outfptr, "SupernovaRestartEjectaMass   = %" FSYM"\n",
-// 	    SupernovaRestartEjectaMass);
-//     fprintf(Outfptr, "SupernovaRestartEjectaRadius = %" FSYM"\n",
-// 	    SupernovaRestartEjectaRadius);
-//     fprintf(Outfptr, "SupernovaRestartEjectaEnergy = %" FSYM"\n",
-// 	    SupernovaRestartEjectaEnergy);
-//     fprintf(Outfptr, "SupernovaRestartEjectaCenter = ");
-//     WriteListOfFloats(Outfptr, MetaData.TopGridRank,
-// 		      SupernovaRestartEjectaCenter);
-//     fprintf(Outfptr, "SupernovaRestartColourField  = %" ISYM"\n",
-// 	    SupernovaRestartColourField);
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    //     fprintf(Outfptr, "SupernovaRestartEjectaMass   = %" FSYM"\n",
+    // 	    SupernovaRestartEjectaMass);
+    //     fprintf(Outfptr, "SupernovaRestartEjectaRadius = %" FSYM"\n",
+    // 	    SupernovaRestartEjectaRadius);
+    //     fprintf(Outfptr, "SupernovaRestartEjectaEnergy = %" FSYM"\n",
+    // 	    SupernovaRestartEjectaEnergy);
+    //     fprintf(Outfptr, "SupernovaRestartEjectaCenter = ");
+    //     WriteListOfFloats(Outfptr, MetaData.TopGridRank,
+    // 		      SupernovaRestartEjectaCenter);
+    //     fprintf(Outfptr, "SupernovaRestartColourField  = %" ISYM"\n",
+    // 	    SupernovaRestartColourField);
     enzo::print(Outfptr, "PutSinkRestartName         = {}\n", PutSinkRestartName);
- 
   }
- 
+
   /* Clean up. */
- 
+
   delete dummy;
- 
+
   return SUCCESS;
 }

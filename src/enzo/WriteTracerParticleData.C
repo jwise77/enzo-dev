@@ -15,13 +15,10 @@
 /     Each processor creates its own file to eliminate communication.
 /
 ************************************************************************/
- 
- 
+
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
- 
-
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -35,61 +32,56 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
- 
+
 /* function prototypes */
- 
+
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
- 
- 
-Eint WriteTracerParticleData(char *basename, Eint dumpnumber,
-		   LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-		   FLOAT WriteTime)
-{
+
+Eint WriteTracerParticleData(char *basename, Eint dumpnumber, LevelHierarchyEntry *LevelArray[],
+                             TopGridData *MetaData, FLOAT WriteTime) {
   /* Exit if tracer particles not turned on. */
- 
+
   if (TracerParticleOn == FALSE)
     return SUCCESS;
- 
+
   /* declarations */
- 
+
   char id[7], name[MAX_LINE_LENGTH];
   FILE *fptr = NULL;
   Eint level, Zero = 0;
- 
+
   /* Compute redshift and units. */
- 
+
   FLOAT a = 1, dadt, Redshift = 0;
-  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
-    TemperatureUnits = 1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, WriteTime) == FAIL) {
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               WriteTime) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(WriteTime, &a, &dadt);
-    Redshift = (1.0+InitialRedshift)/a - 1;
+    Redshift = (1.0 + InitialRedshift) / a - 1;
   }
- 
+
   /* Create output filename */
- 
+
   strcpy(name, basename);
-  enzo::format_to_buf(id, "{:<d}", MyProcessorNumber);  /* create processor # */
+  enzo::format_to_buf(id, "{:<d}", MyProcessorNumber); /* create processor # */
   strcat(name, id);
- 
+
   if (debug)
     enzo::print("WriteTracerParticleData: writing file {}.\n", name);
- 
+
   /* Open file. */
- 
+
   if ((fptr = fopen(name, "ab")) == NULL) {
     ENZO_VFAIL("Error opening output file {}\n", name)
   }
- 
+
   /* Output header information to the file :
         0) time in problem units
         1) redshift
@@ -100,61 +92,56 @@ Eint WriteTracerParticleData(char *basename, Eint dumpnumber,
         6) Number of values per tracer particle
            This is currently either 2 + simulation dimensionality (density and temperature
 	   plus position), or 2 + 2*simulation dimensionality (as before, but with velocity).  */
- 
+
   Real float_temp = Real(WriteTime);  // convert from FLOAT to float
-  fwrite((void*) &float_temp, sizeof(Real), 1, fptr);
+  fwrite((void *)&float_temp, sizeof(Real), 1, fptr);
   float_temp = Real(Redshift);
-  fwrite((void*) &float_temp, sizeof(Real), 1, fptr);
-  fwrite((void*) &TimeUnits, sizeof(Real), 1, fptr);
-  fwrite((void*) &LengthUnits, sizeof(Real), 1, fptr);
-  fwrite((void*) &DensityUnits, sizeof(Real), 1, fptr);
-  fwrite((void*) &VelocityUnits, sizeof(Real), 1, fptr);
+  fwrite((void *)&float_temp, sizeof(Real), 1, fptr);
+  fwrite((void *)&TimeUnits, sizeof(Real), 1, fptr);
+  fwrite((void *)&LengthUnits, sizeof(Real), 1, fptr);
+  fwrite((void *)&DensityUnits, sizeof(Real), 1, fptr);
+  fwrite((void *)&VelocityUnits, sizeof(Real), 1, fptr);
 
   Eint int_temp;
-  
 
   int_temp = 2 + MetaData->TopGridRank;  // 2 fields we're tracking plus TopGridRank position fields
 
-  if(TracerParticleOutputVelocity)
+  if (TracerParticleOutputVelocity)
     int_temp += MetaData->TopGridRank;  // TopGridRank velocity fields
-
 
   // printf("tracer particle: writing %" ISYM " fields and sizeof(int) is %" ISYM "\n",int_temp,sizeof(int));
 
-  fwrite((void*) &int_temp, sizeof(Eint), 1, fptr);  // write number of fields
- 
+  fwrite((void *)&int_temp, sizeof(Eint), 1, fptr);  // write number of fields
+
   /* --------------------------------------------------------------- */
   /* Loop over grids and write grid data to files. */
- 
+
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
- 
     /* Loop over all the grids. */
- 
+
     LevelHierarchyEntry *Temp = LevelArray[level];
     while (Temp != NULL) {
- 
       /* Write out grid info (also deletes the under subgrid field). */
- 
-      if (Temp->GridData->TracerParticleOutputData(fptr, WriteTime) == FAIL) {
-	ENZO_FAIL("Error in grid->OutputTracerParticleData.\n");
 
+      if (Temp->GridData->TracerParticleOutputData(fptr, WriteTime) == FAIL) {
+        ENZO_FAIL("Error in grid->OutputTracerParticleData.\n");
       }
- 
+
       /* Next grid on this level. */
- 
+
       Temp = Temp->NextGridThisLevel;
- 
-    } // end loop over grids
- 
-  } // end loop over levels
- 
+
+    }  // end loop over grids
+
+  }  // end loop over levels
+
   /* Write a 0 to indicate no more data at this time. */
- 
-  fwrite((void*) &Zero, sizeof(Eint), 1, fptr);
- 
+
+  fwrite((void *)&Zero, sizeof(Eint), 1, fptr);
+
   /* close file. */
- 
+
   fclose(fptr);
- 
+
   return SUCCESS;
 }

@@ -11,77 +11,82 @@
 /  RETURNS: SUCCESS or FAILS HARD
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
- 
+
 #include <hdf5.h>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 void my_exit(Eint status);
- 
+
 // HDF5 function prototypes
- 
 
- 
- 
- 
- 
-Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr)
-{
- 
-  hid_t       attr_id;
-  hid_t       attr_dsp_id;
-  hid_t       attr_type_id;
-  herr_t      h5_status = 0;
-  herr_t      h5_error = -1;
- 
-  const char  *NoString = "none";
- 
+Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr) {
+  hid_t attr_id;
+  hid_t attr_dsp_id;
+  hid_t attr_type_id;
+  herr_t h5_status = 0;
+  herr_t h5_error = -1;
+
+  const char *NoString = "none";
+
 #ifdef IO_LOG
-  Eint         io_log = 1;
+  Eint io_log = 1;
 #else
-  Eint         io_log = 0;
+  Eint io_log = 0;
 #endif
- 
-  if (io_log) enzo::print(log_fptr, "Enter WSA\n");
- 
-//  if (io_log) fprintf(log_fptr, "  Alabel: %" ISYM" %s\n", strlen(Alabel), Alabel);
-//  if (io_log) fprintf(log_fptr, "  String: %" ISYM" %s\n", strlen(String), String);
- 
-  attr_dsp_id = H5Screate(H5S_SCALAR);
-    if (io_log) enzo::print(log_fptr, "  H5Screate attr_dsp_id: {}\n", (long) attr_dsp_id);
-    if( attr_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
- 
-  attr_type_id = H5Tcopy(H5T_C_S1);
-                 H5Tset_size(attr_type_id, 80);
- 
-  attr_id = H5Acreate(dset_id, Alabel, attr_type_id,  attr_dsp_id, H5P_DEFAULT);
-    if (io_log) enzo::print(log_fptr, "  H5Acreate attr_id: {}\n", (long) attr_id);
-    if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
 
-    if (String != NULL && strlen(String) > 0)
-    {
-      h5_status = H5Awrite(attr_id, attr_type_id, (void *) String);
-    }
-    else
-    {
-      h5_status = H5Awrite(attr_id, attr_type_id, (void *) NoString);
-    }
- 
-    if (io_log) enzo::print(log_fptr, "  H5Awrite: {}\n", h5_status);
-    if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
+  if (io_log)
+    enzo::print(log_fptr, "Enter WSA\n");
+
+  //  if (io_log) fprintf(log_fptr, "  Alabel: %" ISYM" %s\n", strlen(Alabel), Alabel);
+  //  if (io_log) fprintf(log_fptr, "  String: %" ISYM" %s\n", strlen(String), String);
+
+  attr_dsp_id = H5Screate(H5S_SCALAR);
+  if (io_log)
+    enzo::print(log_fptr, "  H5Screate attr_dsp_id: {}\n", (long)attr_dsp_id);
+  if (attr_dsp_id == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
+
+  attr_type_id = H5Tcopy(H5T_C_S1);
+  H5Tset_size(attr_type_id, 80);
+
+  attr_id = H5Acreate(dset_id, Alabel, attr_type_id, attr_dsp_id, H5P_DEFAULT);
+  if (io_log)
+    enzo::print(log_fptr, "  H5Acreate attr_id: {}\n", (long)attr_id);
+  if (attr_id == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
+
+  if (String != NULL && strlen(String) > 0) {
+    h5_status = H5Awrite(attr_id, attr_type_id, (void *)String);
+  } else {
+    h5_status = H5Awrite(attr_id, attr_type_id, (void *)NoString);
+  }
+
+  if (io_log)
+    enzo::print(log_fptr, "  H5Awrite: {}\n", h5_status);
+  if (h5_status == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
+
   h5_status = H5Aclose(attr_id);
-    if (io_log) enzo::print(log_fptr, "  H5Aclose: {}\n", h5_status);
-    if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
+  if (io_log)
+    enzo::print(log_fptr, "  H5Aclose: {}\n", h5_status);
+  if (h5_status == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
+
   h5_status = H5Sclose(attr_dsp_id);
-    if (io_log) enzo::print(log_fptr, "  H5Sclose: {}\n", h5_status);
-    if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
- 
+  if (io_log)
+    enzo::print(log_fptr, "  H5Sclose: {}\n", h5_status);
+  if (h5_status == h5_error) {
+    my_exit(EXIT_FAILURE);
+  }
+
   return SUCCESS;
- 
 }

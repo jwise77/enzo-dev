@@ -31,12 +31,10 @@
 
 void my_exit(Eint status);
 
-Eint CommunicationShareActiveParticles(Eint *NumberToMove, 
-				      ActiveParticleList<ActiveParticleType> &SendList,
-				      Eint &NumberOfReceives, 
-				      ActiveParticleList<ActiveParticleType> &SharedList)
-{
-
+Eint CommunicationShareActiveParticles(Eint *NumberToMove,
+                                       ActiveParticleList<ActiveParticleType> &SendList,
+                                       Eint &NumberOfReceives,
+                                       ActiveParticleList<ActiveParticleType> &SharedList) {
   Eint proc;
 
   Eint TotalNumberToMove = 0, GlobalNumberToMove;
@@ -46,13 +44,13 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 #ifdef USE_MPI
   CommunicationAllReduceValues(&GlobalNumberToMove, 1, MPI_SUM);
 #endif
-  if (GlobalNumberToMove == 0) return SUCCESS;
+  if (GlobalNumberToMove == 0)
+    return SUCCESS;
 
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
   if (NumberOfProcessors > 1) {
-
 #ifdef USE_MPI
 
     Eint i, type;
@@ -64,7 +62,6 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
        buffers into one buffer and communicate it as a whole. */
 
     for (type = 0; type < EnabledActiveParticlesCount; type++) {
-
       ap_info = EnabledActiveParticles[type];
       ap_info->GetEnabledParticleID();
 
@@ -74,28 +71,28 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 
       NumberToSend = 0;
       for (i = 0; i < TotalNumberToMove; i++)
-        if (SendList[i]->ReturnType() == type) NumberToSend++;
+        if (SendList[i]->ReturnType() == type)
+          NumberToSend++;
 
       Eint *nCount = new Eint[NumberOfProcessors];
 
       MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
-      MPI_Allgather(&NumberToSend, 1, DataTypeInt,
-		    nCount, 1, DataTypeInt, MPI_COMM_WORLD);
+      MPI_Allgather(&NumberToSend, 1, DataTypeInt, nCount, 1, DataTypeInt, MPI_COMM_WORLD);
 
       NumberOfNewParticles = 0;
       for (i = 0; i < NumberOfProcessors; i++) {
-	NumberOfNewParticles += nCount[i];
+        NumberOfNewParticles += nCount[i];
       }
 
       /* Create a MPI packed buffer from the SendList */
-      
+
       instance_size = ap_info->ReturnElementSize();
 
       if (NumberToSend != 0)
-	local_buffer_size = NumberToSend*instance_size;
+        local_buffer_size = NumberToSend * instance_size;
       else
-	local_buffer_size = 0;
+        local_buffer_size = 0;
 
       char *send_buffer = new char[local_buffer_size];
       // This will break if more than one AP type is in the simulation
@@ -108,44 +105,43 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
       std::int32_t total_buffer_size = 0, position = 0;
 
       for (i = 0; i < NumberOfProcessors; i++) {
-	all_buffer_sizes[i] = nCount[i]*instance_size;
-	total_buffer_size += all_buffer_sizes[i];
+        all_buffer_sizes[i] = nCount[i] * instance_size;
+        total_buffer_size += all_buffer_sizes[i];
       }
 
       displace[0] = position;
       for (i = 1; i < NumberOfProcessors; i++) {
-	if (all_buffer_sizes[i-1] > 0)
-	  position += all_buffer_sizes[i-1];
-	displace[i] = position;
+        if (all_buffer_sizes[i - 1] > 0)
+          position += all_buffer_sizes[i - 1];
+        displace[i] = position;
       }
 
       position = 0;
 
       /* Allocate the receive buffer and gather the particle buffers */
 
-      char* recv_buffer = new char[total_buffer_size];
+      char *recv_buffer = new char[total_buffer_size];
 
-      MPI_Allgatherv(send_buffer, local_buffer_size, MPI_PACKED,
-		     recv_buffer, all_buffer_sizes, displace, MPI_PACKED, MPI_COMM_WORLD);
+      MPI_Allgatherv(send_buffer, local_buffer_size, MPI_PACKED, recv_buffer, all_buffer_sizes,
+                     displace, MPI_PACKED, MPI_COMM_WORLD);
 
       /* Unpack the particle buffers, generate global shared active particle list */
-      
+
       Eint count = 0;
       for (proc = 0; proc < NumberOfProcessors; proc++) {
         if (nCount[proc] > 0) {
-          ap_info->UnpackBuffer(recv_buffer+displace[proc], count, 
-              SharedList, nCount[proc]);
+          ap_info->UnpackBuffer(recv_buffer + displace[proc], count, SharedList, nCount[proc]);
           count += nCount[proc];
         }
       }
 
       /* clean up */
 
-      delete [] nCount;
-      delete [] displace;
-      delete [] send_buffer;
-      delete [] recv_buffer;
-      delete [] all_buffer_sizes;
+      delete[] nCount;
+      delete[] displace;
+      delete[] send_buffer;
+      delete[] recv_buffer;
+      delete[] all_buffer_sizes;
       nCount = NULL;
       displace = NULL;
       send_buffer = NULL;
@@ -155,18 +151,18 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 
 #ifdef MPI_INSTRUMENTATION
       endtime = MPI_Wtime();
-      timer[9] += endtime-starttime;
-      counter[9] ++;
+      timer[9] += endtime - starttime;
+      counter[9]++;
       timer[10] += double(NumberOfReceives);
-      GlobalCommunication += endtime-starttime;
-      CommunicationTime += endtime-starttime;
+      GlobalCommunication += endtime - starttime;
+      CommunicationTime += endtime - starttime;
 #endif /* MPI_INSTRUMENTATION */
- 
-    } // ENDFOR types
 
-#endif /* USE_MPI */    
+    }  // ENDFOR types
 
-  } // ENDIF multi-processor
+#endif /* USE_MPI */
+
+  }  // ENDIF multi-processor
   else {
     NumberOfReceives = TotalNumberToMove;
     SharedList = SendList;
@@ -178,5 +174,4 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
   SharedList.sort_grid(0, NumberOfReceives);
 
   return SUCCESS;
-
 }

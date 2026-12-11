@@ -13,7 +13,7 @@
 /
 ************************************************************************/
 
-#include <math.h> 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "ErrorExceptions.h"
@@ -28,16 +28,18 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-
 // Function prototypes
-Eint GetUnits (Real *DensityUnits, Real *LengthUnits,
-	      Real *TemperatureUnits, Real *TimeUnits,
-	      Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Member functions
-Eint grid::ComputeCRDiffusionTimeStep (Real &dt) {
-  if (ProcessorNumber != MyProcessorNumber) {return SUCCESS;}
-  if (NumberOfBaryonFields == 0) {return SUCCESS;}
+Eint grid::ComputeCRDiffusionTimeStep(Real &dt) {
+  if (ProcessorNumber != MyProcessorNumber) {
+    return SUCCESS;
+  }
+  if (NumberOfBaryonFields == 0) {
+    return SUCCESS;
+  }
   this->DebugCheck("ComputeCRDiffusionTimeStep");
 
   // Some locals
@@ -47,37 +49,35 @@ Eint grid::ComputeCRDiffusionTimeStep (Real &dt) {
   double MassUnits = 1.0;
 
   // Get system of units
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-               &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
 
-  double units = ((double)LengthUnits)*LengthUnits/TimeUnits;
+  double units = ((double)LengthUnits) * LengthUnits / TimeUnits;
 
   FLOAT dx = CellWidth[0][0];
 
-
   // Find shortest time scale on the grid patch
   Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
-  for (Eint dim = 0; dim<GridRank; dim++) {
+  for (Eint dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = 1;
-    GridEnd[dim] = GridDimension[dim]-2;}
+    GridEnd[dim] = GridDimension[dim] - 2;
+  }
 
   dt = huge_number;
 
-
   /* timestep is calculated as dt < 0.5 * dx^2 / kappa, where
-     kappa is the cosmic ray diffusion constant.  */ 
+     kappa is the cosmic ray diffusion constant.  */
   kappa = CRkappa / units;
- 
+
   for (Eint k = GridStart[2]; k <= GridEnd[2]; k++)
     for (Eint j = GridStart[1]; j <= GridEnd[1]; j++)
-      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++){
-	  
-	dt_est = .5 * dx*dx / kappa;
+      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
+        dt_est = .5 * dx * dx / kappa;
 
-	dt = enzo::min(dt, dt_est);
+        dt = enzo::min(dt, dt_est);
 
-      } // end triple for loop
-  return SUCCESS; 
+      }  // end triple for loop
+  return SUCCESS;
 }

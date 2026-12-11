@@ -12,7 +12,7 @@
 /    number of flagged cells, or -1 on failure
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -23,17 +23,15 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
+
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint grid::FlagCellsToAvoidRefinement()
-{
- 
+Eint grid::FlagCellsToAvoidRefinement() {
   /* Return if this grid is not on this processor. */
- 
+
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
- 
+
   /* error check */
 
   if (FlaggingField == NULL) {
@@ -41,25 +39,24 @@ Eint grid::FlagCellsToAvoidRefinement()
   }
 
   /* compute size */
- 
+
   Eint i, size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   Eint NumberOfFlaggedCells = 0;
-  Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields); 
+  Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
   if (ColorField == -1)
     ENZO_FAIL("Can't avoid refinement without ForbiddenRefinement field!");
-  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields); 
+  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
   if (ColorField == -1)
     ENZO_FAIL("Can't find Density field.");
- 
+
   for (i = 0; i < size; i++)
-    if(BaryonField[ColorField][i] > 0.125 * BaryonField[DensNum][i]) {
+    if (BaryonField[ColorField][i] > 0.125 * BaryonField[DensNum][i]) {
       FlaggingField[i] = 0.0;
       //NumberOfFlaggedCells++;
     }
- 
+
   return NumberOfFlaggedCells;
- 
 }

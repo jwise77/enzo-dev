@@ -11,7 +11,7 @@
 /  RETURNS: FAIL or SUCCESS
 /
 ************************************************************************/
- 
+
 // This routine copies zones which overlap from the grid in the argument
 //   to the current grid.  We use only the active region of the OtherGrid,
 //   but copy into the entire region (including boundaries) of this grid.
@@ -23,7 +23,7 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -36,427 +36,397 @@
 #include "Grid.h"
 #include "communication.h"
 
-extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest,
-                                   Eint *dim1, Eint *dim2, Eint *dim3,
-                                   Eint *sdim1, Eint *sdim2, Eint *sdim3,
-                                   Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                   Eint *sstart1, Eint *sstart2, Eint *sstart3,
-                                   Eint *dstart1, Eint *dstart2, Eint *dstart3);
+extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, Eint *dim1, Eint *dim2,
+                                        Eint *dim3, Eint *sdim1, Eint *sdim2, Eint *sdim3,
+                                        Eint *ddim1, Eint *ddim2, Eint *ddim3, Eint *sstart1,
+                                        Eint *sstart2, Eint *sstart3, Eint *dstart1, Eint *dstart2,
+                                        Eint *dstart3);
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
- 
-Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
-{
- 
+Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this doesn't involve us. */
- 
 
- 
-  if (ProcessorNumber != MyProcessorNumber &&
-      OtherGrid->ProcessorNumber != MyProcessorNumber)
+  if (ProcessorNumber != MyProcessorNumber && OtherGrid->ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
- 
 
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
   this->DebugCheck("CopyZonesFromGrid (before)");
- 
+
   /* declarations */
- 
+
   Eint i, j, k, dim, loop, iLoop, field, otherindexB;
   Real vx, vy, vz, v2, rho, bx, by, bz, b2;
 
-  bool shiftPos = false, shiftNeg = false; Real delta = 0.0; FLOAT L = 0.0;
+  bool shiftPos = false, shiftNeg = false;
+  Real delta = 0.0;
+  FLOAT L = 0.0;
 
-  if (ShearingBoundaryDirection!=-1){
-    L=(DomainRightEdge[ShearingBoundaryDirection]-DomainLeftEdge[ShearingBoundaryDirection]);
+  if (ShearingBoundaryDirection != -1) {
+    L = (DomainRightEdge[ShearingBoundaryDirection] - DomainLeftEdge[ShearingBoundaryDirection]);
 
-    delta=L*AngularVelocity*VelocityGradient;
-  
+    delta = L * AngularVelocity * VelocityGradient;
+
     //printf("L: %" GSYM" Delta: %" GSYM" %" GSYM" (%" GSYM" %" GSYM")\n", L, delta, delta, AngularVelocity, VelocityGradient);
 
-    if (fabs(EdgeOffset[ShearingBoundaryDirection]-FLOAT(1.0)*L)<=
-	CellWidth[ShearingBoundaryDirection][0]*0.1) 
-      shiftPos=true;
-    else shiftPos=false;
-    if (fabs(EdgeOffset[ShearingBoundaryDirection]+FLOAT(1.0)*L)<=
-	CellWidth[ShearingBoundaryDirection][0]*0.1) 
-      shiftNeg=true;
-    else shiftNeg=false;
+    if (fabs(EdgeOffset[ShearingBoundaryDirection] - FLOAT(1.0) * L) <=
+        CellWidth[ShearingBoundaryDirection][0] * 0.1)
+      shiftPos = true;
+    else
+      shiftPos = false;
+    if (fabs(EdgeOffset[ShearingBoundaryDirection] + FLOAT(1.0) * L) <=
+        CellWidth[ShearingBoundaryDirection][0] * 0.1)
+      shiftNeg = true;
+    else
+      shiftNeg = false;
   }
 
-  bool isShearing= (ShearingBoundaryDirection!=-1 && (shiftNeg || shiftPos));
+  bool isShearing = (ShearingBoundaryDirection != -1 && (shiftNeg || shiftPos));
 
   /* Compute the left and right edges of this grid (including ghost zones). */
- 
-  FLOAT GridLeft[MAX_DIMENSION]; FLOAT GridRight[MAX_DIMENSION];
+
+  FLOAT GridLeft[MAX_DIMENSION];
+  FLOAT GridRight[MAX_DIMENSION];
 
   for (dim = 0; dim < GridRank; dim++) {
-    GridLeft[dim]  = CellLeftEdge[dim][0] + EdgeOffset[dim];
-    GridRight[dim] = CellLeftEdge[dim][GridDimension[dim]-1] +
-      CellWidth[dim][GridDimension[dim]-1]    +
-      EdgeOffset[dim];
+    GridLeft[dim] = CellLeftEdge[dim][0] + EdgeOffset[dim];
+    GridRight[dim] = CellLeftEdge[dim][GridDimension[dim] - 1] +
+                     CellWidth[dim][GridDimension[dim] - 1] + EdgeOffset[dim];
   }
- 
+
   /* Do a quick check to see if there is any overlap. */
- 
+
   for (dim = 0; dim < GridRank; dim++)
-    if (GridLeft[dim]  >= OtherGrid->GridRightEdge[dim] ||
-        GridRight[dim] <= OtherGrid->GridLeftEdge[dim]   )   
+    if (GridLeft[dim] >= OtherGrid->GridRightEdge[dim] ||
+        GridRight[dim] <= OtherGrid->GridLeftEdge[dim])
       return SUCCESS;
- 
 
   /* There is some overlap, so copy overlapping region */
- 
+
   //FLOAT Left, Right;
   FLOAT Left[MAX_DIMENSION];
   FLOAT Right[MAX_DIMENSION];
   Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
   Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
   Eint OtherDim[MAX_DIMENSION];
-  
- 
+
   /* compute start and stop indicies of overlapping region for both this
      grid and the Other grid. */
- 
+
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    Start[dim]      = 0;
-    End[dim]        = 0;
+    Start[dim] = 0;
+    End[dim] = 0;
     StartOther[dim] = 0;
-    OtherDim[dim]   = 1;
-    Dim[dim]        = 1;
+    OtherDim[dim] = 1;
+    Dim[dim] = 1;
   }
 
-
- 
   //bool isShearing=false;
 
-  for (dim = 0; dim < GridRank; dim++){
+  for (dim = 0; dim < GridRank; dim++) {
     if (GridDimension[dim] > 1) {
- 
       //printf("Dim %" ISYM "", dim);
       /* Compute left and right positions in problem space.
 	 note: include buffer zones of this grid but not the other grid. */
- 
-      Left[dim]  = enzo::max(GridLeft[dim], OtherGrid->GridLeftEdge[dim]);
+
+      Left[dim] = enzo::max(GridLeft[dim], OtherGrid->GridLeftEdge[dim]);
       Right[dim] = enzo::min(GridRight[dim], OtherGrid->GridRightEdge[dim]);
- 
+
       /* Convert this to index positions in this grid */
- 
-      Start[dim] = enzo::nint((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);
-      End[dim]   = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
-      if (ShearingVelocityDirection==dim && isShearing){
+      Start[dim] = enzo::nint((Left[dim] - GridLeft[dim]) / CellWidth[dim][0]);
+      End[dim] = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
-       
-	Start[dim]=(Eint) ceil ((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);	
-	End[dim] = (Eint) ceil ((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+      if (ShearingVelocityDirection == dim && isShearing) {
+        Start[dim] = (Eint)ceil((Left[dim] - GridLeft[dim]) / CellWidth[dim][0]);
+        End[dim] = (Eint)ceil((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
-	if (Start[dim] >= GridDimension[dim] || End[dim] >= GridDimension [dim] ) return SUCCESS;
-
+        if (Start[dim] >= GridDimension[dim] || End[dim] >= GridDimension[dim])
+          return SUCCESS;
       }
-      
-      if (End[dim] - Start[dim] < 0)
-	return SUCCESS;
-    
 
-      Dim[dim] = End[dim] - Start[dim] + 1;  
+      if (End[dim] - Start[dim] < 0)
+        return SUCCESS;
+
+      Dim[dim] = End[dim] - Start[dim] + 1;
 
       /* Compute index positions in the other grid */
- 
-      StartOther[dim] = enzo::nint((Left[dim] - OtherGrid->CellLeftEdge[dim][0])/
-			     CellWidth[dim][0]);
- 
-      if (isShearing && ShearingVelocityDirection==dim){
-	StartOther[dim] = (Eint) floor((Left[dim] - OtherGrid->CellLeftEdge[dim][0]) / 
-				      CellWidth[dim][0]);
+
+      StartOther[dim] =
+          enzo::nint((Left[dim] - OtherGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0]);
+
+      if (isShearing && ShearingVelocityDirection == dim) {
+        StartOther[dim] =
+            (Eint)floor((Left[dim] - OtherGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0]);
       }
 
-   
-
       /* Copy dimensions into temporary space */
- 
-      OtherDim[dim] = OtherGrid->GridDimension[dim];
-    }}
 
+      OtherDim[dim] = OtherGrid->GridDimension[dim];
+    }
+  }
 
   //Shearing Boundary Variables
-  Eint thisindex, otherindex=0;
-  FLOAT a = 0.0, b = 0.0;  FLOAT val1=-9999;FLOAT val2=-9999;
-  
-  if (isShearing){
-    a=(CellLeftEdge[ShearingVelocityDirection][Start[ShearingVelocityDirection]] + 
-       EdgeOffset[ShearingVelocityDirection]-
-       OtherGrid->CellLeftEdge[ShearingVelocityDirection][StartOther[ShearingVelocityDirection]])/
-      CellWidth[ShearingVelocityDirection][Start[ShearingVelocityDirection]];
-    
-    b=1.0-a;
+  Eint thisindex, otherindex = 0;
+  FLOAT a = 0.0, b = 0.0;
+  FLOAT val1 = -9999;
+  FLOAT val2 = -9999;
+
+  if (isShearing) {
+    a = (CellLeftEdge[ShearingVelocityDirection][Start[ShearingVelocityDirection]] +
+         EdgeOffset[ShearingVelocityDirection] -
+         OtherGrid
+             ->CellLeftEdge[ShearingVelocityDirection][StartOther[ShearingVelocityDirection]]) /
+        CellWidth[ShearingVelocityDirection][Start[ShearingVelocityDirection]];
+
+    b = 1.0 - a;
   }
-  
-  
+
   /* Calculate dimensions */
-  
+
   // for (dim = 0; dim < MAX_DIMENSION; dim++)
 
- 
-  
-  //need extra cell if you want to do shearing boundaries 
+  //need extra cell if you want to do shearing boundaries
   //and that needs to be communicated from other grids possibly
 
-  Eint ShearingCommunicationDims[MAX_DIMENSION];  
-  
-  for (dim = 0; dim <  MAX_DIMENSION; dim++){
+  Eint ShearingCommunicationDims[MAX_DIMENSION];
+
+  for (dim = 0; dim < MAX_DIMENSION; dim++) {
     ShearingCommunicationDims[dim] = Dim[dim];
-    if (isShearing && dim==ShearingVelocityDirection)
+    if (isShearing && dim == ShearingVelocityDirection)
       ShearingCommunicationDims[dim] = Dim[dim] + 1;
   }
-  
+
   /* If posting a receive, then record details of call. */
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       MyProcessorNumber == ProcessorNumber) {
-    CommunicationReceiveGridOne[CommunicationReceiveIndex]  = this;
-    CommunicationReceiveGridTwo[CommunicationReceiveIndex]  = OtherGrid;
+    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
+    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = OtherGrid;
     CommunicationReceiveCallType[CommunicationReceiveIndex] = 2;
     for (dim = 0; dim < GridRank; dim++)
-      CommunicationReceiveArgument[dim][CommunicationReceiveIndex] = 
-	EdgeOffset[dim];
+      CommunicationReceiveArgument[dim][CommunicationReceiveIndex] = EdgeOffset[dim];
   }
 #endif /* USE_MPI */
 
   /* Copy data from other processor if needed (modify OtherDim and
      StartOther to reflect the fact that we are only coping part of
      the grid. */
- 
-  if (traceMPI) 
-    enzo::print(tracePtr, "CopyZones SendRegion from {} to {}\n", ProcessorNumber, OtherGrid->ProcessorNumber);
- 
-  
+
+  if (traceMPI)
+    enzo::print(tracePtr, "CopyZones SendRegion from {} to {}\n", ProcessorNumber,
+                OtherGrid->ProcessorNumber);
+
   if (ProcessorNumber != OtherGrid->ProcessorNumber) {
-    OtherGrid->CommunicationSendRegion(OtherGrid, ProcessorNumber,
-				       ALL_FIELDS, NEW_ONLY, StartOther, 
-				       ShearingCommunicationDims);
-    
+    OtherGrid->CommunicationSendRegion(OtherGrid, ProcessorNumber, ALL_FIELDS, NEW_ONLY, StartOther,
+                                       ShearingCommunicationDims);
+
     if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
-	CommunicationDirection == COMMUNICATION_SEND)
-      return SUCCESS;    
-    
+        CommunicationDirection == COMMUNICATION_SEND)
+      return SUCCESS;
+
     for (dim = 0; dim < GridRank; dim++) {
-      OtherDim[dim]=ShearingCommunicationDims[dim];
+      OtherDim[dim] = ShearingCommunicationDims[dim];
       StartOther[dim] = 0;
     }
   }
 
-
   /* Return if this is not our concern. */
- 
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
-
-
 
   // If DualEnergyFormalism is turned off, subtract v and b from Etotal to get Eint
 
   Eint iden = 0, ivx = 0, ivy = 0, ivz = 0, ietot = 0, ieint = 0, iBx = 0, iBy = 0, iBz = 0;
-  if (isShearing){
+  if (isShearing) {
+    iden = FindField(Density, FieldType, NumberOfBaryonFields);
+    ivx = FindField(Velocity1, FieldType, NumberOfBaryonFields);
+    ivy = FindField(Velocity2, FieldType, NumberOfBaryonFields);
+    ivz = FindField(Velocity3, FieldType, NumberOfBaryonFields);
+    ietot = FindField(TotalEnergy, FieldType, NumberOfBaryonFields);
+    if (DualEnergyFormalism)
+      ieint = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
 
-    iden=FindField(Density, FieldType, NumberOfBaryonFields);
-    ivx=FindField(Velocity1, FieldType, NumberOfBaryonFields);
-    ivy=FindField(Velocity2, FieldType, NumberOfBaryonFields);
-    ivz=FindField(Velocity3, FieldType, NumberOfBaryonFields);
-    ietot=FindField(TotalEnergy, FieldType, NumberOfBaryonFields);
-    if (DualEnergyFormalism) ieint=FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
-    
-    if (UseMHD){
-      iBx=FindField(Bfield1, FieldType, NumberOfBaryonFields);
-      iBy=FindField(Bfield2, FieldType, NumberOfBaryonFields);
-      if (GridRank==3) iBz=FindField(Bfield3, FieldType, NumberOfBaryonFields);
-      }
+    if (UseMHD) {
+      iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
+      iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
+      if (GridRank == 3)
+        iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
+    }
   }
-    
-
 
   //   PrintToScreenBoundaries(BaryonField[ieint], "Eint before a copy");
   //   PrintToScreenBoundaries(BaryonField[ietot], "Etot before a copy");
 
   /* Copy zones */
 
- 
-
-  Eint addDim[3] = {1, OtherDim[0], OtherDim[0]*OtherDim[1]};
-  Eint velocityTypes[3]={Velocity1, Velocity2, Velocity3};
+  Eint addDim[3] = {1, OtherDim[0], OtherDim[0] * OtherDim[1]};
+  Eint velocityTypes[3] = {Velocity1, Velocity2, Velocity3};
 
   if (!isShearing)
     for (field = 0; field < NumberOfBaryonFields; field++)
-      FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field],
-			      Dim, Dim+1, Dim+2,
-			      OtherDim, OtherDim+1, OtherDim+2,
-			      GridDimension, GridDimension+1, GridDimension+2,
-			      StartOther, StartOther+1, StartOther+2,
-			      Start, Start+1, Start+2);
+      FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field], Dim, Dim + 1,
+                              Dim + 2, OtherDim, OtherDim + 1, OtherDim + 2, GridDimension,
+                              GridDimension + 1, GridDimension + 2, StartOther, StartOther + 1,
+                              StartOther + 2, Start, Start + 1, Start + 2);
 
   if (isShearing) {
     for (field = 0; field < NumberOfBaryonFields; field++)
       for (k = 0; k < Dim[2]; k++)
-	for (j = 0; j < Dim[1]; j++) {
-	  thisindex = (0 + Start[0]) + (j + Start[1])*GridDimension[0] +
-	    (k + Start[2])*GridDimension[0]*GridDimension[1];
-	  otherindex = (0 + StartOther[0]) + (j + StartOther[1])*OtherDim[0] +
-	    (k + StartOther[2])*OtherDim[0]*OtherDim[1];
-	  for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++){
+        for (j = 0; j < Dim[1]; j++) {
+          thisindex = (0 + Start[0]) + (j + Start[1]) * GridDimension[0] +
+                      (k + Start[2]) * GridDimension[0] * GridDimension[1];
+          otherindex = (0 + StartOther[0]) + (j + StartOther[1]) * OtherDim[0] +
+                       (k + StartOther[2]) * OtherDim[0] * OtherDim[1];
+          for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++) {
+            otherindexB = otherindex + addDim[ShearingVelocityDirection];
 
-	    otherindexB=otherindex+ addDim[ShearingVelocityDirection];
-	    
-	    val1=OtherGrid->BaryonField[field][otherindex];
-	    val2=OtherGrid->BaryonField[field][otherindexB];
-	    
-	    if (DualEnergyFormalism==0 && FieldType[field]==TotalEnergy) {
-	      for (loop=0; loop < 2; loop++){
-		iLoop=otherindex;
-		if (loop==1) iLoop= otherindexB;
+            val1 = OtherGrid->BaryonField[field][otherindex];
+            val2 = OtherGrid->BaryonField[field][otherindexB];
 
-		v2=0.0;
-		rho= OtherGrid->BaryonField[iden][iLoop];
-		vx= OtherGrid->BaryonField[ivx][iLoop];
-		vy= OtherGrid->BaryonField[ivy][iLoop];  
-		if (GridRank==3) vz=OtherGrid->BaryonField[ivz][iLoop];  
-		else vz=0.0;
-		v2=vx*vx+vy*vy+vz*vz;
-		
-		b2=0.0;
-		if (UseMHD) {
-		  bx= OtherGrid->BaryonField[iBx][iLoop];
-		  by= OtherGrid->BaryonField[iBy][iLoop];  
-		  if (GridRank==3) bz= OtherGrid->BaryonField[iBz][iLoop];  
-		  else
-		    bz=0.0;
-		  b2=bx*bx+by*by+bz*bz;
-		}
-		
-		if (loop==0) val1=val1- 0.5*v2 - 0.5*b2/rho;
-		else if (loop==1) val2=val2- 0.5*v2 - 0.5*b2/rho;
+            if (DualEnergyFormalism == 0 && FieldType[field] == TotalEnergy) {
+              for (loop = 0; loop < 2; loop++) {
+                iLoop = otherindex;
+                if (loop == 1)
+                  iLoop = otherindexB;
 
-	
-	      }  
-	    }
-	    
-	    BaryonField[field][thisindex] = (Real) (b*val1+a*val2);
-		     
+                v2 = 0.0;
+                rho = OtherGrid->BaryonField[iden][iLoop];
+                vx = OtherGrid->BaryonField[ivx][iLoop];
+                vy = OtherGrid->BaryonField[ivy][iLoop];
+                if (GridRank == 3)
+                  vz = OtherGrid->BaryonField[ivz][iLoop];
+                else
+                  vz = 0.0;
+                v2 = vx * vx + vy * vy + vz * vz;
 
-	    if (FieldType[field]==velocityTypes[ShearingVelocityDirection]){ 
-	      if (shiftNeg){
-		BaryonField[field][thisindex] -=delta;	  
-	      }
-	      else if (shiftPos){
-		BaryonField[field][thisindex] +=delta;
-	      }
-	    }
-	  } // ENDFOR i
-	} // ENDFOR j
-  } // ENDIF isShearing	      
+                b2 = 0.0;
+                if (UseMHD) {
+                  bx = OtherGrid->BaryonField[iBx][iLoop];
+                  by = OtherGrid->BaryonField[iBy][iLoop];
+                  if (GridRank == 3)
+                    bz = OtherGrid->BaryonField[iBz][iLoop];
+                  else
+                    bz = 0.0;
+                  b2 = bx * bx + by * by + bz * bz;
+                }
 
-   //Update the energys due to sheared boundaries
-  if (isShearing){
-    
+                if (loop == 0)
+                  val1 = val1 - 0.5 * v2 - 0.5 * b2 / rho;
+                else if (loop == 1)
+                  val2 = val2 - 0.5 * v2 - 0.5 * b2 / rho;
+              }
+            }
+
+            BaryonField[field][thisindex] = (Real)(b * val1 + a * val2);
+
+            if (FieldType[field] == velocityTypes[ShearingVelocityDirection]) {
+              if (shiftNeg) {
+                BaryonField[field][thisindex] -= delta;
+              } else if (shiftPos) {
+                BaryonField[field][thisindex] += delta;
+              }
+            }
+          }  // ENDFOR i
+        }  // ENDFOR j
+  }  // ENDIF isShearing
+
+  //Update the energys due to sheared boundaries
+  if (isShearing) {
     for (k = 0; k < Dim[2]; k++)
       for (j = 0; j < Dim[1]; j++) {
-	thisindex = (0 + Start[0]) + (j + Start[1])*GridDimension[0] +
-	  (k + Start[2])*GridDimension[0]*GridDimension[1];
-	for (i = 0; i < Dim[0]; i++, thisindex++){
-	  rho= BaryonField[iden][thisindex];  
-	  vx= BaryonField[ivx][thisindex];
-	  vy= BaryonField[ivy][thisindex];  
-	  if (GridRank==3) vz=BaryonField[ivz][thisindex];  
-	  else vz=0.0;
-	  v2=vx*vx+vy*vy+vz*vz;
-	  
-	  b2=0.0;
-	  if (UseMHD) {
-	    bx= BaryonField[iBx][thisindex];
-	    by= BaryonField[iBy][thisindex];  
-	    if (GridRank==3) bz= BaryonField[iBz][thisindex];  
-	    else
-	      bz=0.0;
-	    b2=bx*bx+by*by+bz*bz;
-	  }
-	  
+        thisindex = (0 + Start[0]) + (j + Start[1]) * GridDimension[0] +
+                    (k + Start[2]) * GridDimension[0] * GridDimension[1];
+        for (i = 0; i < Dim[0]; i++, thisindex++) {
+          rho = BaryonField[iden][thisindex];
+          vx = BaryonField[ivx][thisindex];
+          vy = BaryonField[ivy][thisindex];
+          if (GridRank == 3)
+            vz = BaryonField[ivz][thisindex];
+          else
+            vz = 0.0;
+          v2 = vx * vx + vy * vy + vz * vz;
 
+          b2 = 0.0;
+          if (UseMHD) {
+            bx = BaryonField[iBx][thisindex];
+            by = BaryonField[iBy][thisindex];
+            if (GridRank == 3)
+              bz = BaryonField[iBz][thisindex];
+            else
+              bz = 0.0;
+            b2 = bx * bx + by * by + bz * bz;
+          }
 
-	  if  (DualEnergyFormalism==0){
-	   
-		BaryonField[ietot][thisindex] = BaryonField[ietot][thisindex] + 0.5*v2 +0.5*b2/rho;
-	  }
-	  else{
-	
-		BaryonField[ietot][thisindex] = BaryonField[ieint][thisindex] + 0.5*v2 +0.5*b2/rho;
-	  }
-	  
-	}}}
- 
-  
-  if( UseMHDCT ){
-    
+          if (DualEnergyFormalism == 0) {
+            BaryonField[ietot][thisindex] =
+                BaryonField[ietot][thisindex] + 0.5 * v2 + 0.5 * b2 / rho;
+          } else {
+            BaryonField[ietot][thisindex] =
+                BaryonField[ieint][thisindex] + 0.5 * v2 + 0.5 * b2 / rho;
+          }
+        }
+      }
+  }
+
+  if (UseMHDCT) {
     //
     // Face Centered Magnetic Field
     //
-    
+
     // set up some Magnetic Field properties
     // The DimToAdd business controlls whether or not to add the first active
     // face centered field.  (i.e., Bzf(z=0) on the z boundary.)
     // Only the right edge, face centered field (i.e. Bzf(z=1) on the z face) is coppied
     // for boundary calls.  This ensures correct periodicity. dcc.
-    
+
     Eint MHDDim[3][3], MHDOtherDim[3][3], MHDShift[3][3];
-    
-    for(field=0;field<3;field++)
-      for(dim=0;dim<3;dim++){
-	MHDShift[field][dim]=0;
-	MHDDim[field][dim] = Dim[dim] + ( (field == dim) ? 1 : 0 );
-	MHDOtherDim[field][dim] = OtherDim[dim] + ((field == dim) ?1:0);
+
+    for (field = 0; field < 3; field++)
+      for (dim = 0; dim < 3; dim++) {
+        MHDShift[field][dim] = 0;
+        MHDDim[field][dim] = Dim[dim] + ((field == dim) ? 1 : 0);
+        MHDOtherDim[field][dim] = OtherDim[dim] + ((field == dim) ? 1 : 0);
       }
-    
-    for (field =0; field<3; field++){
-      
-      if( MagneticField[field] == NULL )
-	ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
-      
-      for( k=0; k<MHDDim[field][2]; k++)
-	for( j=0; j<MHDDim[field][1]; j++)
-	  for( i=0; i<MHDDim[field][0]; i++){
-	    thisindex = ( (i + Start[0]+MHDShift[field][0])
-			  +(j+ Start[1]+MHDShift[field][1])*MagneticDims[field][0]
-			  +(k+ Start[2]+MHDShift[field][2])*MagneticDims[field][1]*MagneticDims[field][0] );
-	    
-	    otherindex= ( (i + StartOther[0]+MHDShift[field][0] )
-			  +(j+ StartOther[1]+MHDShift[field][1] )*(MHDOtherDim[field][0])
-			  +(k+ StartOther[2]+MHDShift[field][2] )*(MHDOtherDim[field][0]*MHDOtherDim[field][1]));
-	    
-	    //MagneticField[field][thisindex] = ((dccCounter < 0 )? 0 : OtherGrid->MagneticField[field][otherindex]);
-	    MagneticField[field][thisindex] = OtherGrid->MagneticField[field][otherindex];
-	    }//i
-    }//field
-    
-    
+
+    for (field = 0; field < 3; field++) {
+      if (MagneticField[field] == NULL)
+        ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
+
+      for (k = 0; k < MHDDim[field][2]; k++)
+        for (j = 0; j < MHDDim[field][1]; j++)
+          for (i = 0; i < MHDDim[field][0]; i++) {
+            thisindex = ((i + Start[0] + MHDShift[field][0]) +
+                         (j + Start[1] + MHDShift[field][1]) * MagneticDims[field][0] +
+                         (k + Start[2] + MHDShift[field][2]) * MagneticDims[field][1] *
+                             MagneticDims[field][0]);
+
+            otherindex = ((i + StartOther[0] + MHDShift[field][0]) +
+                          (j + StartOther[1] + MHDShift[field][1]) * (MHDOtherDim[field][0]) +
+                          (k + StartOther[2] + MHDShift[field][2]) *
+                              (MHDOtherDim[field][0] * MHDOtherDim[field][1]));
+
+            //MagneticField[field][thisindex] = ((dccCounter < 0 )? 0 : OtherGrid->MagneticField[field][otherindex]);
+            MagneticField[field][thisindex] = OtherGrid->MagneticField[field][otherindex];
+          }  //i
+    }  //field
+
     /* Clean up if we have transfered data. */
-  }//UseMHDCT
+  }  //UseMHDCT
 
   /* Clean up if we have transfered data. */
-  
+
   if (MyProcessorNumber != OtherGrid->ProcessorNumber)
     OtherGrid->DeleteAllFields();
 
- 
- 
   this->DebugCheck("CopyZonesFromGrid (after)");
- //  PrintToScreenBoundaries(BaryonField[ieint], "Eint after a copy");
-//   PrintToScreenBoundaries(BaryonField[ietot], "Etot after a copy");
+  //  PrintToScreenBoundaries(BaryonField[ieint], "Eint after a copy");
+  //   PrintToScreenBoundaries(BaryonField[ietot], "Etot after a copy");
   //  printf("***Labels copy %" ISYM " \n", FieldType[ivy]);
 
-   
   return SUCCESS;
-  
 }
-  

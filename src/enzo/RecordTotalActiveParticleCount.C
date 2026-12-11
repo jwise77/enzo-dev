@@ -29,34 +29,29 @@
 #include "CommunicationUtilities.h"
 
 void RecordTotalActiveParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
-				    Eint TotalActiveParticleCountPrevious[])
-{
-
+                                    Eint TotalActiveParticleCountPrevious[]) {
   Eint grid, *PartialActiveParticleCountPrevious = new Eint[NumberOfGrids];
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
     TotalActiveParticleCountPrevious[grid] = 0;
     if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       PartialActiveParticleCountPrevious[grid] =
-	Grids[grid]->GridData->ReturnNumberOfActiveParticles();
-    }
-    else {
+          Grids[grid]->GridData->ReturnNumberOfActiveParticles();
+    } else {
       PartialActiveParticleCountPrevious[grid] = 0;
     }
   }
- 
+
 #ifdef USE_MPI
   /* Get counts from each processor to get total list of new particles. */
- 
+
   MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
   int GridCount = NumberOfGrids;
-   
-  MPI_Allreduce(PartialActiveParticleCountPrevious, 
-		TotalActiveParticleCountPrevious, GridCount,
-		DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
+
+  MPI_Allreduce(PartialActiveParticleCountPrevious, TotalActiveParticleCountPrevious, GridCount,
+                DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
 #endif
 
-  delete [] PartialActiveParticleCountPrevious;
-
+  delete[] PartialActiveParticleCountPrevious;
 }

@@ -12,210 +12,185 @@
 
 /* ======================================================================= */
 /* //////////////////////  SUBROUTINE CIC_FLAG  \\\\\\\\\\\\\\\\\\\\\\c */
-/* Subroutine */ 
-extern "C" Eint cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim, Eint *npositions, 
-	     Eint *itype, Eint *ffield, FLOAT *leftedge, Eint *dim1, Eint *dim2, 
-	       Eint *dim3, Real *cellsize, Eint *imatch1, Eint *imatch2,
-	       Eint *buffersize)
-{
-    /* System generated locals */
-    Eint ffield_dim1, ffield_dim2, ffield_offset, i__1;
-    FLOAT r__1, r__2;
+/* Subroutine */
+extern "C" Eint cic_flag_c(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim, Eint *npositions,
+                           Eint *itype, Eint *ffield, FLOAT *leftedge, Eint *dim1, Eint *dim2,
+                           Eint *dim3, Real *cellsize, Eint *imatch1, Eint *imatch2,
+                           Eint *buffersize) {
+  /* System generated locals */
+  Eint ffield_dim1, ffield_dim2, ffield_offset, i__1;
+  FLOAT r__1, r__2;
 
-    /* Local variables */
-    static Eint n, i1, j1, k1;
-    static FLOAT fact,  xpos, ypos, zpos;
-    static FLOAT edge1, edge2, edge3;
+  /* Local variables */
+  static Eint n, i1, j1, k1;
+  static FLOAT fact, xpos, ypos, zpos;
+  static FLOAT edge1, edge2, edge3;
 
-/*  PERFORMS 1/2/3D CLOUD-IN-CELL MARKING OF FLAGGING FIELD */
+  /*  PERFORMS 1/2/3D CLOUD-IN-CELL MARKING OF FLAGGING FIELD */
 
-/*  written by: Greg Bryan */
-/*  date:       September, 2003 */
-/*  modified1: */
+  /*  written by: Greg Bryan */
+  /*  date:       September, 2003 */
+  /*  modified1: */
 
-/*  PURPOSE: This routine performs a 1,2 or 3 dimension setting of a */
-/*           flagging field for must-refine particles. */
+  /*  PURPOSE: This routine performs a 1,2 or 3 dimension setting of a */
+  /*           flagging field for must-refine particles. */
 
-/*  INPUTS: */
-/*     ndim       - dimensionality */
-/*     cellsize   - the cell size of field */
-/*     dim1,2,3   - real dimensions of field */
-/*     leftedge   - the left edge(s) of field */
-/*     npositions - number of particles */
-/*     posx,y,z   - particle positions */
-/*     itype      - 1D field (length npositions) of types */
-/*     imatch     - integer indicating type of particle to match */
+  /*  INPUTS: */
+  /*     ndim       - dimensionality */
+  /*     cellsize   - the cell size of field */
+  /*     dim1,2,3   - real dimensions of field */
+  /*     leftedge   - the left edge(s) of field */
+  /*     npositions - number of particles */
+  /*     posx,y,z   - particle positions */
+  /*     itype      - 1D field (length npositions) of types */
+  /*     imatch     - integer indicating type of particle to match */
 
-/*  OUTPUT ARGUMENTS: */
-/*     ffield      - field to be deposited to */
+  /*  OUTPUT ARGUMENTS: */
+  /*     ffield      - field to be deposited to */
 
-/*  EXTERNALS: */
+  /*  EXTERNALS: */
 
-/*  LOCALS: */
+  /*  LOCALS: */
 
-/* ----------------------------------------------------------------------- */
+  /* ----------------------------------------------------------------------- */
 
+  /* ----------------------------------------------------------------------- */
 
-/* ----------------------------------------------------------------------- */
+  /*  argument declarations */
 
-/*  argument declarations */
+  /*  locals */
 
+  /* \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////// */
+  /* ======================================================================= */
 
-/*  locals */
+  /* Parameter adjustments */
+  --itype;
+  --posz;
+  --posy;
+  --posx;
+  --leftedge;
+  ffield_dim1 = *dim1;
+  ffield_dim2 = *dim2;
+  ffield_offset = 1 + ffield_dim1 * (1 + ffield_dim2);
+  ffield -= ffield_offset;
 
+  /* Function Body */
+  fact = 1.f / *cellsize;
+  edge1 = (FLOAT)(*dim1) - 0.5001;
+  edge2 = (FLOAT)(*dim2) - 0.5001;
+  edge3 = (FLOAT)(*dim3) - 0.5001;
 
-/* \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////// */
-/* ======================================================================= */
+  /*     1D */
 
-    /* Parameter adjustments */
-    --itype;
-    --posz;
-    --posy;
-    --posx;
-    --leftedge;
-    ffield_dim1 = *dim1;
-    ffield_dim2 = *dim2;
-    ffield_offset = 1 + ffield_dim1 * (1 + ffield_dim2);
-    ffield -= ffield_offset;
+  if (*ndim == 1) {
+    i__1 = *npositions;
+    for (n = 1; n <= i__1; ++n) {
+      /*           only do this for must-refine particles */
 
-    /* Function Body */
-    fact = 1.f / *cellsize;
-    edge1 = (FLOAT) (*dim1) - 0.5001;
-    edge2 = (FLOAT) (*dim2) - 0.5001;
-    edge3 = (FLOAT) (*dim3) - 0.5001;
+      if (itype[n] == *imatch1 || itype[n] == *imatch2) {
+        /*           Compute the position of the central cell */
 
-/*     1D */
+        /* Computing min */
+        /* Computing max */
+        r__2 = (posx[n] - leftedge[1]) * fact;
+        r__1 = enzo::max(r__2, 0.5001);
+        xpos = enzo::min(r__1, edge1);
 
-    if (*ndim == 1) {
+        /*           Convert this into an integer index */
 
-	i__1 = *npositions;
-	for (n = 1; n <= i__1; ++n) {
+        i1 = (Eint)(xpos + .5f);
 
-/*           only do this for must-refine particles */
+        /*           set flagging field */
 
-	    if (itype[n] == *imatch1 || itype[n] == *imatch2) {
-
-/*           Compute the position of the central cell */
-
-/* Computing min */
-/* Computing max */
-		r__2 = (posx[n] - leftedge[1]) * fact;
-		r__1 = enzo::max(r__2,0.5001);
-		xpos = enzo::min(r__1,edge1);
-
-/*           Convert this into an integer index */
-
-		i1 = (Eint) (xpos + .5f);
-
-/*           set flagging field */
-
-		++ffield[i1 + (ffield_dim2 + 1) * ffield_dim1];
-		++ffield[i1 + 1 + (ffield_dim2 + 1) * ffield_dim1];
-
-	    }
-
-	}
-
+        ++ffield[i1 + (ffield_dim2 + 1) * ffield_dim1];
+        ++ffield[i1 + 1 + (ffield_dim2 + 1) * ffield_dim1];
+      }
     }
+  }
 
-/*     2D */
+  /*     2D */
 
-    if (*ndim == 2) {
+  if (*ndim == 2) {
+    i__1 = *npositions;
+    for (n = 1; n <= i__1; ++n) {
+      /*           only do this for must-refine particles */
 
-	i__1 = *npositions;
-	for (n = 1; n <= i__1; ++n) {
+      if (itype[n] == *imatch1 || itype[n] == *imatch2) {
+        /*           Compute the position of the central cell */
 
-/*           only do this for must-refine particles */
+        /* Computing min */
+        /* Computing max */
+        r__2 = (posx[n] - leftedge[1]) * fact;
+        r__1 = enzo::max(r__2, 0.5001);
+        xpos = enzo::min(r__1, edge1);
+        /* Computing min */
+        /* Computing max */
+        r__2 = (posy[n] - leftedge[2]) * fact;
+        r__1 = enzo::max(r__2, 0.5001);
+        ypos = enzo::min(r__1, edge2);
 
-	    if (itype[n] == *imatch1 || itype[n] == *imatch2) {
+        /*           Convert this into an integer index */
 
-/*           Compute the position of the central cell */
+        i1 = (Eint)(xpos + .5f);
+        j1 = (Eint)(ypos + .5f);
 
-/* Computing min */
-/* Computing max */
-		r__2 = (posx[n] - leftedge[1]) * fact;
-		r__1 = enzo::max(r__2,0.5001);
-		xpos = enzo::min(r__1,edge1);
-/* Computing min */
-/* Computing max */
-		r__2 = (posy[n] - leftedge[2]) * fact;
-		r__1 = enzo::max(r__2,0.5001);
-		ypos = enzo::min(r__1,edge2);
+        /*           Interpolate from field into sumfield */
 
-/*           Convert this into an integer index */
-
-		i1 = (Eint) (xpos + .5f);
-		j1 = (Eint) (ypos + .5f);
-
-/*           Interpolate from field into sumfield */
-
-		++ffield[i1 + (j1 + ffield_dim2) * ffield_dim1];
-		++ffield[i1 + 1 + (j1 + ffield_dim2) * ffield_dim1];
-		++ffield[i1 + (j1 + 1 + ffield_dim2) * ffield_dim1];
-		++ffield[i1 + 1 + (j1 + 1 + ffield_dim2) * ffield_dim1];
-
-	    }
-
-	}
-
+        ++ffield[i1 + (j1 + ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + 1 + (j1 + ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + (j1 + 1 + ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + 1 + (j1 + 1 + ffield_dim2) * ffield_dim1];
+      }
     }
+  }
 
-/*     3D */
+  /*     3D */
 
-    if (*ndim == 3) {
+  if (*ndim == 3) {
+    i__1 = *npositions;
+    for (n = 1; n <= i__1; ++n) {
+      /*           only do this for must-refine particles */
 
-	i__1 = *npositions;
-	for (n = 1; n <= i__1; ++n) {
+      if (itype[n] == *imatch1 || itype[n] == *imatch2) {
+        /*           Compute the position of the central cell */
 
-/*           only do this for must-refine particles */
+        /* Computing min */
+        /* Computing max */
+        r__2 = (posx[n] - leftedge[1]) * fact;
+        r__1 = enzo::max(r__2, 0.5001);
+        xpos = enzo::min(r__1, edge1);
+        /* Computing min */
+        /* Computing max */
+        r__2 = (posy[n] - leftedge[2]) * fact;
+        r__1 = enzo::max(r__2, 0.5001);
+        ypos = enzo::min(r__1, edge2);
+        /* Computing min */
+        /* Computing max */
+        r__2 = (posz[n] - leftedge[3]) * fact;
+        r__1 = enzo::max(r__2, 0.5001);
+        zpos = enzo::min(r__1, edge3);
 
-	    if (itype[n] == *imatch1 || itype[n] == *imatch2) {
+        /*           Convert this into an integer index */
 
-/*           Compute the position of the central cell */
+        i1 = (Eint)(xpos + .5f);
+        j1 = (Eint)(ypos + .5f);
+        k1 = (Eint)(zpos + .5f);
 
-/* Computing min */
-/* Computing max */
-		r__2 = (posx[n] - leftedge[1]) * fact;
-		r__1 = enzo::max(r__2,0.5001);
-		xpos = enzo::min(r__1,edge1);
-/* Computing min */
-/* Computing max */
-		r__2 = (posy[n] - leftedge[2]) * fact;
-		r__1 = enzo::max(r__2,0.5001);
-		ypos = enzo::min(r__1,edge2);
-/* Computing min */
-/* Computing max */
-		r__2 = (posz[n] - leftedge[3]) * fact;
-		r__1 = enzo::max(r__2,0.5001);
-		zpos = enzo::min(r__1,edge3);
+        /*           Set flagging field */
 
-/*           Convert this into an integer index */
-
-		i1 = (Eint) (xpos + .5f);
-		j1 = (Eint) (ypos + .5f);
-		k1 = (Eint) (zpos + .5f);
-
-/*           Set flagging field */
-
-		++ffield[i1 + (j1 + k1 * ffield_dim2) * ffield_dim1];
-		++ffield[i1 + 1 + (j1 + k1 * ffield_dim2) * ffield_dim1];
-		++ffield[i1 + (j1 + 1 + k1 * ffield_dim2) * ffield_dim1];
-		++ffield[i1 + 1 + (j1 + 1 + k1 * ffield_dim2) * ffield_dim1];
-		++ffield[i1 + (j1 + (k1 + 1) * ffield_dim2) * ffield_dim1];
-		++ffield[i1 + 1 + (j1 + (k1 + 1) * ffield_dim2) * ffield_dim1]
-			;
-		++ffield[i1 + (j1 + 1 + (k1 + 1) * ffield_dim2) * ffield_dim1]
-			;
-		++ffield[i1 + 1 + (j1 + 1 + (k1 + 1) * ffield_dim2) * 
-			ffield_dim1];
-
-	    }
-
-	}
-
+        ++ffield[i1 + (j1 + k1 * ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + 1 + (j1 + k1 * ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + (j1 + 1 + k1 * ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + 1 + (j1 + 1 + k1 * ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + (j1 + (k1 + 1) * ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + 1 + (j1 + (k1 + 1) * ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + (j1 + 1 + (k1 + 1) * ffield_dim2) * ffield_dim1];
+        ++ffield[i1 + 1 + (j1 + 1 + (k1 + 1) * ffield_dim2) * ffield_dim1];
+      }
     }
+  }
 
-    return 0;
+  return 0;
 } /* cic_flag__ */
 
 #endif

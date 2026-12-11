@@ -30,253 +30,241 @@
 
 /* External routines */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 /* Internal routines */
 
-Real gas_velocity(FLOAT r, FLOAT cdensity, 
-		  FLOAT totaldmmass, FLOAT rs, FLOAT hs, 
-		  FLOAT dmc, FLOAT router);
-	     
-Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, 
-		      FLOAT cellwidth, FLOAT xpos, FLOAT ypos, FLOAT zpos);
+Real gas_velocity(FLOAT r, FLOAT cdensity, FLOAT totaldmmass, FLOAT rs, FLOAT hs, FLOAT dmc,
+                  FLOAT router);
 
+Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, FLOAT cellwidth, FLOAT xpos,
+                     FLOAT ypos, FLOAT zpos);
 
-Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
-				     Real RDScaleHeight, 
-				     Real RDTemperature,
-				     Real RDDMConcentration, 
-				     Real RDTotalDMMass,
-				     Real RDCentralDensity,
-				     Real RDOuterRadius)
-{
-
-  
+Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Real RDTemperature,
+                                      Real RDDMConcentration, Real RDTotalDMMass,
+                                      Real RDCentralDensity, Real RDOuterRadius) {
   /* create fields */
-	
-   Eint vel;
-   NumberOfBaryonFields = 0;
-   FieldType[NumberOfBaryonFields++] = Density;
-   FieldType[NumberOfBaryonFields++] = TotalEnergy;
-   if (DualEnergyFormalism)
-     FieldType[NumberOfBaryonFields++] = InternalEnergy;
-   vel = NumberOfBaryonFields;
-   FieldType[NumberOfBaryonFields++] = Velocity1;
-   if (GridRank > 1) 
-     FieldType[NumberOfBaryonFields++] = Velocity2;
-   if (GridRank > 2)
-     FieldType[NumberOfBaryonFields++] = Velocity3;	
 
+  Eint vel;
+  NumberOfBaryonFields = 0;
+  FieldType[NumberOfBaryonFields++] = Density;
+  FieldType[NumberOfBaryonFields++] = TotalEnergy;
+  if (DualEnergyFormalism)
+    FieldType[NumberOfBaryonFields++] = InternalEnergy;
+  vel = NumberOfBaryonFields;
+  FieldType[NumberOfBaryonFields++] = Velocity1;
+  if (GridRank > 1)
+    FieldType[NumberOfBaryonFields++] = Velocity2;
+  if (GridRank > 2)
+    FieldType[NumberOfBaryonFields++] = Velocity3;
 
-   /* Set various units. */
+  /* Set various units. */
 
-   Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits; 
-   double MassUnits;
-   
-   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	    &TimeUnits, &VelocityUnits, &MassUnits, Time);
+  Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits;
+  double MassUnits;
 
-   GravitationalConstant = 4.0*pi*GravConst*MassUnits*pow(TimeUnits,2)/pow(LengthUnits,3);
-  
-   // NFW external potential required for this test problem
-   PointSourceGravity = 2;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
+           Time);
 
-   /* Return if this grid is not being computed on this processor */
-  
-   if (MyProcessorNumber != ProcessorNumber) 
-     return SUCCESS;
-  
-   /* declarations */
-	
-   Eint dim, i, j, k;
-   FLOAT density, velocity[MAX_DIMENSION], temperature;
-   FLOAT x, y = 0, z = 0, velocity_mag;
-   Eint n = 0;
-   
-		
-   /* allocate memory for baryon fields */
-		
-   this->AllocateGrids();
-   
-   /* make disk position the same as external gravity center */
+  GravitationalConstant =
+      4.0 * pi * GravConst * MassUnits * pow(TimeUnits, 2) / pow(LengthUnits, 3);
 
-   for (dim = 0; dim < MAX_DIMENSION; dim++ ) 
-     PointSourceGravityPosition[dim]= 0.5*(DomainRightEdge[dim]-DomainLeftEdge[dim]);
+  // NFW external potential required for this test problem
+  PointSourceGravity = 2;
 
-   
-   /* Loop over the mesh. */
-   
-   for (k = 0; k < GridDimension[2]; k++)
-     for (j = 0; j < GridDimension[1]; j++)
-       for (i = 0; i < GridDimension[0]; i++, n++) {
-	 
-	 /* Compute physical position of each cell */
-	
-	 x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	 if (GridRank > 1)
-	   y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	 if (GridRank > 2)
-	   z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-	
-	 /* Background properties */
-	 density = 1e-10;
-	 temperature = RDTemperature;
-	 for (dim = 0; dim < MAX_DIMENSION; dim++)
-	   velocity[dim] = 0;
-   
-	 FLOAT xpos, ypos, zpos, drad;
+  /* Return if this grid is not being computed on this processor */
 
-	 /* Loop over dims if using Zeus (since vel's face-centered). */							
-	 for (dim = 0; dim < 1+(HydroMethod == Zeus_Hydro ? GridRank : 0);  dim++) {
-	 
-	   /* Compute position from centre of galaxy */									
-	   xpos = x-PointSourceGravityPosition[0] - 
-	     (dim == 1 ? 0.5*CellWidth[0][0] : 0.0);
-	   ypos = y-PointSourceGravityPosition[1] -
-	     (dim == 2 ? 0.5*CellWidth[1][0] : 0.0);
-	   zpos = z-PointSourceGravityPosition[2] -
-	     (dim == 3 ? 0.5*CellWidth[2][0] : 0.0);
+  if (MyProcessorNumber != ProcessorNumber)
+    return SUCCESS;
 
-	   /* position in plane of disk */
-	   drad = sqrt(xpos*xpos + ypos*ypos);
+  /* declarations */
 
-	   xpos = xpos/drad;
-	   ypos = ypos/drad;
-	   zpos = zpos/drad;
+  Eint dim, i, j, k;
+  FLOAT density, velocity[MAX_DIMENSION], temperature;
+  FLOAT x, y = 0, z = 0, velocity_mag;
+  Eint n = 0;
 
-	   if (drad < RDOuterRadius ) 
-	      if (dim == 0) { // calculate everything except velocities if using Zeus
-		
-		if (RDScaleHeight > CellWidth[0][0])
-		  // calculate average density of cell in code units
-		  density = average_density(drad, RDCentralDensity, RDScaleRadius, RDScaleHeight, 
-				   CellWidth[0][0],  xpos*drad, ypos*drad, zpos*drad);
-		else
-		  density = RDCentralDensity*enzo::exp(-drad/RDScaleRadius)/enzo::pow(cosh(zpos*drad/CellWidth[0][0]), 2);
+  /* allocate memory for baryon fields */
 
-	      } // end if dim == 0
-	  
-	   velocity_mag = gas_velocity(drad, RDCentralDensity, RDTotalDMMass, RDScaleRadius, RDScaleHeight, RDDMConcentration, RDOuterRadius);
-	    
-	   /* Compute velocty: L x r_perp. */
-						      
-	   if (dim == 0 || dim == 1)
-	     velocity[0] = -velocity_mag*ypos;
-	   if (dim == 0 || dim == 2)
-	     velocity[1] = velocity_mag*xpos;
-	   if (dim == 0 || dim == 3)
-	     velocity[2] = 0.0;
-	   
-	 } // end: loop over dims
+  this->AllocateGrids();
 
-	 BaryonField[0][n] = enzo::max(density, 1e-10);
-								
-	 /* Set energy (thermal and then total if necessary). */
-	 BaryonField[1][n] = temperature/TemperatureUnits/((Gamma-1.0)*Mu);
+  /* make disk position the same as external gravity center */
 
-	 if (DualEnergyFormalism)
-	   BaryonField[2][n] = BaryonField[1][n];
+  for (dim = 0; dim < MAX_DIMENSION; dim++)
+    PointSourceGravityPosition[dim] = 0.5 * (DomainRightEdge[dim] - DomainLeftEdge[dim]);
 
-	 if (HydroMethod != Zeus_Hydro)
-	   for (dim = 0; dim < GridRank; dim++)
-	     BaryonField[1][n] += 0.5*enzo::pow(BaryonField[vel+dim][n], 2);
-							
-	 for (dim = 0; dim < GridRank; dim++)
-	   BaryonField[vel+dim][n] = velocity[dim];
+  /* Loop over the mesh. */
 
-       } // end loop over grid
-   
-   return SUCCESS;
+  for (k = 0; k < GridDimension[2]; k++)
+    for (j = 0; j < GridDimension[1]; j++)
+      for (i = 0; i < GridDimension[0]; i++, n++) {
+        /* Compute physical position of each cell */
+
+        x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+        if (GridRank > 1)
+          y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+        if (GridRank > 2)
+          z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
+
+        /* Background properties */
+        density = 1e-10;
+        temperature = RDTemperature;
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          velocity[dim] = 0;
+
+        FLOAT xpos, ypos, zpos, drad;
+
+        /* Loop over dims if using Zeus (since vel's face-centered). */
+        for (dim = 0; dim < 1 + (HydroMethod == Zeus_Hydro ? GridRank : 0); dim++) {
+          /* Compute position from centre of galaxy */
+          xpos = x - PointSourceGravityPosition[0] - (dim == 1 ? 0.5 * CellWidth[0][0] : 0.0);
+          ypos = y - PointSourceGravityPosition[1] - (dim == 2 ? 0.5 * CellWidth[1][0] : 0.0);
+          zpos = z - PointSourceGravityPosition[2] - (dim == 3 ? 0.5 * CellWidth[2][0] : 0.0);
+
+          /* position in plane of disk */
+          drad = sqrt(xpos * xpos + ypos * ypos);
+
+          xpos = xpos / drad;
+          ypos = ypos / drad;
+          zpos = zpos / drad;
+
+          if (drad < RDOuterRadius)
+            if (dim == 0) {  // calculate everything except velocities if using Zeus
+
+              if (RDScaleHeight > CellWidth[0][0])
+                // calculate average density of cell in code units
+                density = average_density(drad, RDCentralDensity, RDScaleRadius, RDScaleHeight,
+                                          CellWidth[0][0], xpos * drad, ypos * drad, zpos * drad);
+              else
+                density = RDCentralDensity * enzo::exp(-drad / RDScaleRadius) /
+                          enzo::pow(cosh(zpos * drad / CellWidth[0][0]), 2);
+
+            }  // end if dim == 0
+
+          velocity_mag = gas_velocity(drad, RDCentralDensity, RDTotalDMMass, RDScaleRadius,
+                                      RDScaleHeight, RDDMConcentration, RDOuterRadius);
+
+          /* Compute velocty: L x r_perp. */
+
+          if (dim == 0 || dim == 1)
+            velocity[0] = -velocity_mag * ypos;
+          if (dim == 0 || dim == 2)
+            velocity[1] = velocity_mag * xpos;
+          if (dim == 0 || dim == 3)
+            velocity[2] = 0.0;
+
+        }  // end: loop over dims
+
+        BaryonField[0][n] = enzo::max(density, 1e-10);
+
+        /* Set energy (thermal and then total if necessary). */
+        BaryonField[1][n] = temperature / TemperatureUnits / ((Gamma - 1.0) * Mu);
+
+        if (DualEnergyFormalism)
+          BaryonField[2][n] = BaryonField[1][n];
+
+        if (HydroMethod != Zeus_Hydro)
+          for (dim = 0; dim < GridRank; dim++)
+            BaryonField[1][n] += 0.5 * enzo::pow(BaryonField[vel + dim][n], 2);
+
+        for (dim = 0; dim < GridRank; dim++)
+          BaryonField[vel + dim][n] = velocity[dim];
+
+      }  // end loop over grid
+
+  return SUCCESS;
 }
 
+Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, FLOAT cellwidth, FLOAT xpos,
+                     FLOAT ypos, FLOAT zpos) {
+  // routine to return the average gas density in a grid cell
+  // Routine samples density in r plane of grid and averages
+  // Assumes all input units are code.
 
-Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, 
-	     FLOAT cellwidth, FLOAT xpos, FLOAT ypos, FLOAT zpos)
-{
-	// routine to return the average gas density in a grid cell
-	// Routine samples density in r plane of grid and averages
-	// Assumes all input units are code.
-	
-  Eint i,points;
-  double den,r1,nx,ny;
-	
+  Eint i, points;
+  double den, r1, nx, ny;
+
   points = 100;
-  den = cdensity*enzo::exp(-r/rs)/(enzo::pow(cosh(zpos/(hs)),2));
-	
-  for (i=0;i<points;i++)
-    {
-      nx = drand48()*cellwidth-cellwidth/2.0;
-      ny = drand48()*cellwidth-cellwidth/2.0;
-      r1 = sqrt(enzo::pow((xpos+nx),2)+enzo::pow((ypos+ny),2)); 
-      den = den+cdensity*enzo::exp(-r1/rs)/(enzo::pow(cosh(zpos/(hs)),2));
-    }
-	
-  double av_den = den/points;
-	
-  return av_den; //code units
-	
+  den = cdensity * enzo::exp(-r / rs) / (enzo::pow(cosh(zpos / (hs)), 2));
+
+  for (i = 0; i < points; i++) {
+    nx = drand48() * cellwidth - cellwidth / 2.0;
+    ny = drand48() * cellwidth - cellwidth / 2.0;
+    r1 = sqrt(enzo::pow((xpos + nx), 2) + enzo::pow((ypos + ny), 2));
+    den = den + cdensity * enzo::exp(-r1 / rs) / (enzo::pow(cosh(zpos / (hs)), 2));
+  }
+
+  double av_den = den / points;
+
+  return av_den;  //code units
 }
 
-Real gas_velocity(FLOAT radius, FLOAT cdensity, FLOAT totaldmmass, FLOAT rscale, 
-		   FLOAT hscale, FLOAT DMC, FLOAT router)
-{
-
+Real gas_velocity(FLOAT radius, FLOAT cdensity, FLOAT totaldmmass, FLOAT rscale, FLOAT hscale,
+                  FLOAT DMC, FLOAT router) {
   /* calculates the circular velocity from mass of gas and dark matter */
 
   // cosmology values for dark matter halo
-  double Redshift=1.0;	  
-  double ExpansionFactor=1.0/(1.0+Redshift);
-  double OmegaLambda=0.7;
-  double OmegaMatter=0.3;
-  double HubbleConstant=0.73;
-  double OMEGA=OmegaLambda+OmegaMatter; // Flat Universe
+  double Redshift = 1.0;
+  double ExpansionFactor = 1.0 / (1.0 + Redshift);
+  double OmegaLambda = 0.7;
+  double OmegaMatter = 0.3;
+  double HubbleConstant = 0.73;
+  double OMEGA = OmegaLambda + OmegaMatter;  // Flat Universe
 
-  // units 
-	
-  Real DensityUnits=1, LengthUnits=1, VelocityUnits=1, TimeUnits=1,
-    TemperatureUnits=1, time1=0.0;
-  double MassUnits=1;
-  
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, &MassUnits, time1) == FAIL) {
+  // units
+
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1,
+       time1 = 0.0;
+  double MassUnits = 1;
+
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               &MassUnits, time1) == FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
 
-  double r_cgs = double(radius*LengthUnits);          // Radius [cm]
-  double M_200 = double(totaldmmass*SolarMass);      // Virial Mass [g]
-  
+  double r_cgs = double(radius * LengthUnits);     // Radius [cm]
+  double M_200 = double(totaldmmass * SolarMass);  // Virial Mass [g]
+
   // Hubble constant at z = Redshift
-  double H = sqrt(HubbleConstant*100*HubbleConstant*100*(OmegaLambda+OmegaMatter*enzo::pow(ExpansionFactor,-3)-(OMEGA-1.)*enzo::pow(ExpansionFactor,-2)));     
+  double H = sqrt(HubbleConstant * 100 * HubbleConstant * 100 *
+                  (OmegaLambda + OmegaMatter * enzo::pow(ExpansionFactor, -3) -
+                   (OMEGA - 1.) * enzo::pow(ExpansionFactor, -2)));
 
   // Virial radius: equation from Navarro, Frank and White, 1997 gives r_200 in kpc. Convert to cm.
-  double r_200 = (1.63e-2*enzo::pow(totaldmmass*MassUnits/SolarMass,1./3.)*enzo::pow((OmegaLambda+OmegaMatter*enzo::pow(ExpansionFactor, -3)-(OMEGA-1.0)*enzo::pow(ExpansionFactor,-2)),-1.0/3.0)*ExpansionFactor*enzo::pow(H,-2.0/3.0)*enzo::pow(100,2.0/3.0))*kpc_cm;
+  double r_200 = (1.63e-2 * enzo::pow(totaldmmass * MassUnits / SolarMass, 1. / 3.) *
+                  enzo::pow((OmegaLambda + OmegaMatter * enzo::pow(ExpansionFactor, -3) -
+                             (OMEGA - 1.0) * enzo::pow(ExpansionFactor, -2)),
+                            -1.0 / 3.0) *
+                  ExpansionFactor * enzo::pow(H, -2.0 / 3.0) * enzo::pow(100, 2.0 / 3.0)) *
+                 kpc_cm;
 
   double massgas, massdm, masstotal, accel, vcirc;
-  double fC = log(1.0+DMC)-DMC/(1.0+DMC);
-  double rs = r_200/DMC;  //[m]
+  double fC = log(1.0 + DMC) - DMC / (1.0 + DMC);
+  double rs = r_200 / DMC;  //[m]
 
-  if (radius < router) 
-    massgas = 4.0*pi*double(hscale)*enzo::pow(double(rscale),2.0)*double(cdensity)*enzo::exp(-double(radius/rscale))*(enzo::exp(double(radius/rscale))-double(radius/rscale)-1.0)*MassUnits; 
-  
-  else // if we're past outer radius
-    massgas = 4.0*pi*double(hscale)*enzo::pow(double(rscale),2.0)*double(cdensity)*enzo::exp(-double(router/rscale))*(enzo::exp(double(router/rscale))-double(router/rscale)-1.0)*MassUnits;
+  if (radius < router)
+    massgas = 4.0 * pi * double(hscale) * enzo::pow(double(rscale), 2.0) * double(cdensity) *
+              enzo::exp(-double(radius / rscale)) *
+              (enzo::exp(double(radius / rscale)) - double(radius / rscale) - 1.0) * MassUnits;
 
-  massdm=(M_200/fC)*(log(1.0+r_cgs/rs)-(r_cgs/rs)/(1.0+r_cgs/rs));
-  
+  else  // if we're past outer radius
+    massgas = 4.0 * pi * double(hscale) * enzo::pow(double(rscale), 2.0) * double(cdensity) *
+              enzo::exp(-double(router / rscale)) *
+              (enzo::exp(double(router / rscale)) - double(router / rscale) - 1.0) * MassUnits;
+
+  massdm = (M_200 / fC) * (log(1.0 + r_cgs / rs) - (r_cgs / rs) / (1.0 + r_cgs / rs));
+
   if (SelfGravity == 1)
-    masstotal = massdm+massgas;
+    masstotal = massdm + massgas;
   else
     masstotal = massdm;
 
-  PointSourceGravityConstant = FLOAT((M_200/fC)*(log(1.0+1.0)-1.0/(1.0+1.0)));
+  PointSourceGravityConstant = FLOAT((M_200 / fC) * (log(1.0 + 1.0) - 1.0 / (1.0 + 1.0)));
   PointSourceGravityCoreRadius = FLOAT(rs);
 
-  accel = double(GravConst)*masstotal/(double(r_cgs)*double(r_cgs));
-  vcirc = sqrt(r_cgs*accel);   
-  
-  return (FLOAT(vcirc/VelocityUnits));  //code units
-   
+  accel = double(GravConst) * masstotal / (double(r_cgs) * double(r_cgs));
+  vcirc = sqrt(r_cgs * accel);
+
+  return (FLOAT(vcirc / VelocityUnits));  //code units
 }

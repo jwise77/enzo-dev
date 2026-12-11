@@ -23,34 +23,23 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Real gasdev();
 
-
-
-Eint grid::ClusterInitializeGrid(Eint NumberOfSpheres,
-			     FLOAT SphereRadius[MAX_SPHERES],
-			     FLOAT SphereCoreRadius[MAX_SPHERES],
-			     Real SphereDensity[MAX_SPHERES],
-			     Real SphereTemperature[MAX_SPHERES],
-			     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-			     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-			     Eint   SphereType[MAX_SPHERES],
-			     Eint   SphereUseParticles,
-			     Real UniformVelocity[MAX_DIMENSION],
-			     Eint   SphereUseColour,
-			     Real InitialTemperature, 
-			     Real ClusterInitialSpinParameter,
-			     Eint level)
-{
+Eint grid::ClusterInitializeGrid(
+    Eint NumberOfSpheres, FLOAT SphereRadius[MAX_SPHERES], FLOAT SphereCoreRadius[MAX_SPHERES],
+    Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
+    FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
+    Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION], Eint SphereType[MAX_SPHERES],
+    Eint SphereUseParticles, Real UniformVelocity[MAX_DIMENSION], Eint SphereUseColour,
+    Real InitialTemperature, Real ClusterInitialSpinParameter, Eint level) {
   /* declarations */
 
   Eint dim, i, j, k, m, sphere;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
 
   /* create fields */
 
@@ -61,26 +50,26 @@ Eint grid::ClusterInitializeGrid(Eint NumberOfSpheres,
     FieldType[NumberOfBaryonFields++] = InternalEnergy;
   Eint ivel = NumberOfBaryonFields;
   FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1) 
+  if (GridRank > 1)
     FieldType[NumberOfBaryonFields++] = Velocity2;
   if (GridRank > 2)
     FieldType[NumberOfBaryonFields++] = Velocity3;
   if (MultiSpecies) {
-    FieldType[DeNum    = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum    = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum   = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum   = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum  = NumberOfBaryonFields++] = HeIIDensity;
+    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
+    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
+    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
+    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
+    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
     FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
     if (MultiSpecies > 1) {
-      FieldType[HMNum    = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum   = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum  = NumberOfBaryonFields++] = H2IIDensity;
+      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
+      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
+      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
     }
     if (MultiSpecies > 2) {
-      FieldType[DINum   = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum  = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum  = NumberOfBaryonFields++] = HDIDensity;
+      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
+      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
+      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
     }
   }
   if (SphereUseColour)
@@ -88,37 +77,39 @@ Eint grid::ClusterInitializeGrid(Eint NumberOfSpheres,
 
   /* Set various units. */
 
-  const double keV=1.1604e7;
+  const double keV = 1.1604e7;
 
-  Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits, CriticalDensity = 1, mu = 0.6;
+  Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits,
+                                  CriticalDensity = 1, mu = 0.6;
   double MassUnits = 1;
   FLOAT a, dadt;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, &MassUnits, Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
+           Time);
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
-    CriticalDensity = 2.78e11*enzo::pow(HubbleConstantNow, 2); // in Msolar/Mpc^3
+    CriticalDensity = 2.78e11 * enzo::pow(HubbleConstantNow, 2);  // in Msolar/Mpc^3
   } else {
-    CriticalDensity = 2.78e11*enzo::pow(0.74,2); // in Msolar/Mpc^3 for h=0.74
+    CriticalDensity = 2.78e11 * enzo::pow(0.74, 2);  // in Msolar/Mpc^3 for h=0.74
     HubbleConstantNow = 1.0;
     OmegaMatterNow = 1.0;
   }
 
-
   /* Set densities */
 
   Real BaryonMeanDensity = SphereUseParticles ? 0.1 : 1.0;
-  if (SphereUseParticles == 2) BaryonMeanDensity = 0.9;
+  if (SphereUseParticles == 2)
+    BaryonMeanDensity = 0.9;
 
   /* Set the point source gravity parameters for the NFW profile. */
   if (PointSourceGravity == 2) {
-    PointSourceGravityCoreRadius = SphereCoreRadius[0]*LengthUnits; // in CGS
-enzo::print("begin calculating PointSourceGravityConstant");
-    PointSourceGravityConstant = 4.0*pi*SphereDensity[0]*DensityUnits *
-                enzo::pow(SphereCoreRadius[0]*LengthUnits, 3) *
-               (log(1.0+1.0) - 1.0/(1.0+1.0))/SolarMass;// in Msun. Not Mvir, but Ms.
-    BaryonMeanDensity = 0.15; // 15% baryon fraction
-enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
+    PointSourceGravityCoreRadius = SphereCoreRadius[0] * LengthUnits;  // in CGS
+    enzo::print("begin calculating PointSourceGravityConstant");
+    PointSourceGravityConstant = 4.0 * pi * SphereDensity[0] * DensityUnits *
+                                 enzo::pow(SphereCoreRadius[0] * LengthUnits, 3) *
+                                 (log(1.0 + 1.0) - 1.0 / (1.0 + 1.0)) /
+                                 SolarMass;  // in Msun. Not Mvir, but Ms.
+    BaryonMeanDensity = 0.15;                // 15% baryon fraction
+    enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
   }
   /* Return if this doesn't concern us. */
 
@@ -136,7 +127,8 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
      dispersion. */
 
 #define NFW_POINTS 2000
-  Real Allg[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1, NFWDensity[NFW_POINTS], GasDensity[NFW_POINTS];
+  Real Allg[NFW_POINTS], NFWPressure[NFW_POINTS], NFWTemp[NFW_POINTS], x1, NFWDensity[NFW_POINTS],
+      GasDensity[NFW_POINTS];
   FLOAT NFWRadius[NFW_POINTS];
   double dpdr = 0, dpdr_old, rkpc;
   sphere = 0;
@@ -144,199 +136,224 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
   FILE *fptr = fopen("NFWProfile.out", "w");
 
   for (i = 0; i < NFW_POINTS; i++) {
-    NFWRadius[i] = SphereRadius[sphere]*enzo::pow(10, -5*(Real(i)/NFW_POINTS));
-    x1 = NFWRadius[i]/SphereCoreRadius[sphere];
-    NFWDensity[i] = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));    // DM Density
-    if (SphereType[sphere]>=6 && SphereType[sphere] <= 8) {  //aka 6, 7, 8: Perseus Cluster
-    rkpc=NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm);
-    /*  Initial Temperature */
-    if (rkpc > 300.0){
-      NFWTemp[i]=7.0594*1.3*enzo::pow((1.0+1.5*NFWRadius[i]/SphereRadius[sphere]),-1.6)*keV;  // in K
-    } else{
-      NFWTemp[i]=8.12e7*(1.0+enzo::pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm*71),3))/(2.3 + pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm*71),3));
-      if (SphereType[sphere]==8)
-         NFWTemp[i]=8.12e7;
+    NFWRadius[i] = SphereRadius[sphere] * enzo::pow(10, -5 * (Real(i) / NFW_POINTS));
+    x1 = NFWRadius[i] / SphereCoreRadius[sphere];
+    NFWDensity[i] = SphereDensity[sphere] / (x1 * (1.0 + x1) * (1.0 + x1));  // DM Density
+    if (SphereType[sphere] >= 6 && SphereType[sphere] <= 8) {  //aka 6, 7, 8: Perseus Cluster
+      rkpc = NFWRadius[i] * LengthUnits / (1.0e-3 * Mpc_cm);
+      /*  Initial Temperature */
+      if (rkpc > 300.0) {
+        NFWTemp[i] = 7.0594 * 1.3 *
+                     enzo::pow((1.0 + 1.5 * NFWRadius[i] / SphereRadius[sphere]), -1.6) *
+                     keV;  // in K
+      } else {
+        NFWTemp[i] = 8.12e7 *
+                     (1.0 + enzo::pow(NFWRadius[i] * LengthUnits / (1.0e-3 * Mpc_cm * 71), 3)) /
+                     (2.3 + pow(NFWRadius[i] * LengthUnits / (1.0e-3 * Mpc_cm * 71), 3));
+        if (SphereType[sphere] == 8)
+          NFWTemp[i] = 8.12e7;
+      }
+      /*  Set Gravity. NFW Dark Matter, BCG+BH */
+      Allg[i] =
+          GravConst * PointSourceGravityConstant * SolarMass *
+              ((log(1.0 + x1) - x1 / (1.0 + x1)) / (log(1.0 + 1.0) - 1.0 / (1.0 + 1.0))) /
+              enzo::pow(NFWRadius[i] * LengthUnits, 2.0) +
+          ClusterSMBHBCG *
+              enzo::pow(
+                  (enzo::pow(
+                       enzo::pow(NFWRadius[i] * LengthUnits / (1.0e-3 * Mpc_cm), 0.5975) / 3.206e-7,
+                       0.9) +
+                   enzo::pow(
+                       enzo::pow(NFWRadius[i] * LengthUnits / (1.0e-3 * Mpc_cm), 1.849) / 1.861e-6,
+                       0.9)),
+                  -1.0 / 0.9) +
+          GravConst * SolarMass * ClusterSMBHMass / enzo::pow(NFWRadius[i] * LengthUnits, 2);
+    }  //end Perseus
+    else {                            //Elliptical galaxies
+      if (SphereType[sphere] == 1) {  //NGC 4472
+        NFWTemp[i] =
+            1.16059e7 *
+            (1.17 - (1.17 - 0.6) * exp(-NFWRadius[i] * LengthUnits / (2.0 * 5 * 1.0e-3 * Mpc_cm)));
+      }
+      if (SphereType[sphere] == 2) {  //NGC 6482
+        NFWTemp[i] = 1.16059e7 *
+                     (0.4 + 0.4 * exp(-NFWRadius[i] * LengthUnits / (2.0 * 8.0 * 1.0e-3 * Mpc_cm)));
+      }
+      Allg[i] =
+          GravConst * PointSourceGravityConstant * SolarMass *
+              ((log(1.0 + x1) - x1 / (1.0 + x1)) / (log(1.0 + 1.0) - 1.0 / (1.0 + 1.0))) /
+              enzo::pow(NFWRadius[i] * LengthUnits, 2.0) +
+          GravConst * (ClusterSMBHBCG * SolarMass * 1.0e11) /
+              enzo::pow(NFWRadius[i] * LengthUnits + EllipticalGalaxyRe * 1.0e-3 * Mpc_cm / 1.8153,
+                        2) +  //ClusterSMBHBCG is M_* here
+          GravConst * SolarMass * ClusterSMBHMass / enzo::pow(NFWRadius[i] * LengthUnits, 2);
     }
-   /*  Set Gravity. NFW Dark Matter, BCG+BH */
-    Allg[i]=GravConst*PointSourceGravityConstant*SolarMass*
-            ((log(1.0+x1)-x1/(1.0+x1)) /(log(1.0+1.0)-1.0/(1.0+1.0)))/enzo::pow(NFWRadius[i]*LengthUnits, 2.0)  +
-            ClusterSMBHBCG*enzo::pow((enzo::pow(enzo::pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
-            enzo::pow(enzo::pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) +
-            GravConst*SolarMass* ClusterSMBHMass / enzo::pow(NFWRadius[i]*LengthUnits, 2)  ;
-  }//end Perseus
-    else{ //Elliptical galaxies
-  if (SphereType[sphere]==1) {  //NGC 4472
-     NFWTemp[i]=1.16059e7*(1.17-(1.17-0.6)*exp(-NFWRadius[i]*LengthUnits/(2.0*5*1.0e-3*Mpc_cm)));
-  }
-  if (SphereType[sphere]==2) {  //NGC 6482
-     NFWTemp[i]=1.16059e7*(0.4+0.4*exp(-NFWRadius[i]*LengthUnits/(2.0*8.0*1.0e-3*Mpc_cm)));
-  }
-     Allg[i]=GravConst*PointSourceGravityConstant*SolarMass*
-            ((log(1.0+x1)-x1/(1.0+x1)) /(log(1.0+1.0)-1.0/(1.0+1.0)))/enzo::pow(NFWRadius[i]*LengthUnits, 2.0)  +
-            GravConst*(ClusterSMBHBCG*SolarMass*1.0e11)/enzo::pow(NFWRadius[i]*LengthUnits+EllipticalGalaxyRe*1.0e-3*Mpc_cm/1.8153, 2) +  //ClusterSMBHBCG is M_* here
-            GravConst*SolarMass* ClusterSMBHMass / enzo::pow(NFWRadius[i]*LengthUnits, 2)  ;
-  }
 
-    if (i==0){
-    GasDensity[i]=NFWDensity[i]*DensityUnits*0.15;  // in cgs 
-    NFWPressure[i]=kboltz*NFWTemp[i]*GasDensity[i]/ (mu * mh);  // in cgs
-    dpdr = -Allg[i]*GasDensity[i];
+    if (i == 0) {
+      GasDensity[i] = NFWDensity[i] * DensityUnits * 0.15;               // in cgs
+      NFWPressure[i] = kboltz * NFWTemp[i] * GasDensity[i] / (mu * mh);  // in cgs
+      dpdr = -Allg[i] * GasDensity[i];
     }
-    dpdr_old=dpdr;
-    if (i>0) {
-    NFWPressure[i]= (NFWPressure[i-1] + (NFWRadius[i]-NFWRadius[i-1])*16.0*Mpc_cm*0.5*dpdr_old)/(1.0+(NFWRadius[i]-NFWRadius[i-1])*16.0*Mpc_cm*0.5*Allg[i]/(kboltz*NFWTemp[i]/(mu * mh)));
-    GasDensity[i]=NFWPressure[i]/(kboltz * NFWTemp[i]/(mu * mh));
-    dpdr = -Allg[i]* GasDensity[i];
+    dpdr_old = dpdr;
+    if (i > 0) {
+      NFWPressure[i] = (NFWPressure[i - 1] +
+                        (NFWRadius[i] - NFWRadius[i - 1]) * 16.0 * Mpc_cm * 0.5 * dpdr_old) /
+                       (1.0 + (NFWRadius[i] - NFWRadius[i - 1]) * 16.0 * Mpc_cm * 0.5 * Allg[i] /
+                                  (kboltz * NFWTemp[i] / (mu * mh)));
+      GasDensity[i] = NFWPressure[i] / (kboltz * NFWTemp[i] / (mu * mh));
+      dpdr = -Allg[i] * GasDensity[i];
     }
-    
-  enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} \n", i, enzo::full_prec(NFWRadius[i]), NFWDensity[i], Allg[i], NFWPressure[i], NFWTemp[i], GasDensity[i]);
-}  //end for
-  enzo::print(fptr, "CriticalDensity = {:g} , DensityUnits = {:g}, TimeUnits={:g}, LengthUnits= {:g}\n", CriticalDensity, DensityUnits, TimeUnits, LengthUnits);
+
+    enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} \n", i, enzo::full_prec(NFWRadius[i]),
+                NFWDensity[i], Allg[i], NFWPressure[i], NFWTemp[i], GasDensity[i]);
+  }  //end for
+  enzo::print(fptr,
+              "CriticalDensity = {:g} , DensityUnits = {:g}, TimeUnits={:g}, LengthUnits= {:g}\n",
+              CriticalDensity, DensityUnits, TimeUnits, LengthUnits);
   fclose(fptr);
 
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
 
   Eint SetupLoopCount;
-  for (SetupLoopCount = 0; SetupLoopCount < 1+enzo::min(SphereUseParticles, 1);
+  for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(SphereUseParticles, 1);
        SetupLoopCount++) {
+    if (SetupLoopCount == 0)
+      this->AllocateGrids();
 
+    /* Loop over the mesh. */
 
-  if (SetupLoopCount == 0) this->AllocateGrids();
+    Real density, dens1, Velocity[MAX_DIMENSION], temperature, temp1, gas_density, gas_dens1;
+    FLOAT r, x, y = 0, z = 0;
+    Eint n = 0;
 
-  /* Loop over the mesh. */
+    for (k = 0; k < GridDimension[2]; k++)
+      for (j = 0; j < GridDimension[1]; j++)
+        for (i = 0; i < GridDimension[0]; i++, n++) {
+          /* Compute position */
 
-  Real density, dens1, Velocity[MAX_DIMENSION], temperature, temp1, gas_density, gas_dens1;
-  FLOAT r, x, y = 0, z = 0;
-  Eint n = 0;
+          x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+          if (GridRank > 1)
+            y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+          if (GridRank > 2)
+            z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
 
-  for (k = 0; k < GridDimension[2]; k++)
-    for (j = 0; j < GridDimension[1]; j++)
-      for (i = 0; i < GridDimension[0]; i++, n++) {
+          /* Loop over spheres. */
 
-        /* Compute position */
+          density = 1.0;                              //Set background DM density
+          dens1 = 0.0;                                //for DM
+          gas_density = density * BaryonMeanDensity;  //Set background gas density
+          gas_dens1 = gas_density;                    //for gas
+          temperature = temp1 = InitialTemperature;
+          for (dim = 0; dim < MAX_DIMENSION; dim++)
+            Velocity[dim] = 0;
+          for (sphere = 0; sphere < NumberOfSpheres; sphere++) {
+            ;
 
-        x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-        if (GridRank > 1)
-          y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-        if (GridRank > 2)
-          z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
+            /* Find distance from center. */
 
-        /* Loop over spheres. */
+            r = sqrt(enzo::pow(fabs(x - SpherePosition[sphere][0]), 2) +
+                     enzo::pow(fabs(y - SpherePosition[sphere][1]), 2) +
+                     enzo::pow(fabs(z - SpherePosition[sphere][2]), 2));
+            r = enzo::max(r, 0.1 * CellWidth[0][0]);
 
-        density = 1.0;                              //Set background DM density
-        dens1   = 0.0;                              //for DM
-        gas_density = density * BaryonMeanDensity;  //Set background gas density
-        gas_dens1 = gas_density;                     //for gas
-        temperature = temp1 = InitialTemperature;
-        for (dim = 0; dim < MAX_DIMENSION; dim++)
-          Velocity[dim] = 0;
-        for (sphere = 0; sphere < NumberOfSpheres; sphere++) {;
-
-          /* Find distance from center. */
-
-          r = sqrt(enzo::pow(fabs(x-SpherePosition[sphere][0]), 2) +
-                   enzo::pow(fabs(y-SpherePosition[sphere][1]), 2) +
-                   enzo::pow(fabs(z-SpherePosition[sphere][2]), 2) );
-          r = enzo::max(r, 0.1*CellWidth[0][0]);
-
-          if (r < SphereRadius[sphere]) {
-
+            if (r < SphereRadius[sphere]) {
               FLOAT xpos, ypos, vc, rz;
-              x1 = r/SphereCoreRadius[sphere];
-              dens1 = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));
-            /* 6 Perseus with self-gravity */
-            /* 3, 7, 8 Perseus no gas self-gravity, force HSE */
-            for (m = 1; m < NFW_POINTS; m++)
+              x1 = r / SphereCoreRadius[sphere];
+              dens1 = SphereDensity[sphere] / (x1 * (1.0 + x1) * (1.0 + x1));
+              /* 6 Perseus with self-gravity */
+              /* 3, 7, 8 Perseus no gas self-gravity, force HSE */
+              for (m = 1; m < NFW_POINTS; m++)
                 if (r > NFWRadius[m]) {
-                  temp1 = NFWTemp[m] + (NFWTemp[m-1] - NFWTemp[m])*
-                    (r - NFWRadius[m])/(NFWRadius[m-1] - NFWRadius[m]);               // in K
-                    if (SphereType[sphere] == 6) {
-                     gas_dens1 =mh*(0.0192/(1.0+enzo::pow(r*LengthUnits/(18.0e-3*Mpc_cm),3.0))+0.046/pow((1.0+pow(r*LengthUnits/(57.0e-3*Mpc_cm), 2.0)), 1.8)+
-                     0.0048/enzo::pow((1.0+pow(r*LengthUnits/(200.0e-3*Mpc_cm), 2.0)), 1.1))/DensityUnits/0.88;
-                    }
-                     else{
-                     gas_dens1 = (GasDensity[m] + (GasDensity[m-1] - GasDensity[m])*
-                      (r - NFWRadius[m])/(NFWRadius[m-1] - NFWRadius[m]))/DensityUnits;  // in code unit
-                     }
+                  temp1 = NFWTemp[m] + (NFWTemp[m - 1] - NFWTemp[m]) * (r - NFWRadius[m]) /
+                                           (NFWRadius[m - 1] - NFWRadius[m]);  // in K
+                  if (SphereType[sphere] == 6) {
+                    gas_dens1 =
+                        mh *
+                        (0.0192 / (1.0 + enzo::pow(r * LengthUnits / (18.0e-3 * Mpc_cm), 3.0)) +
+                         0.046 / pow((1.0 + pow(r * LengthUnits / (57.0e-3 * Mpc_cm), 2.0)), 1.8) +
+                         0.0048 / enzo::pow((1.0 + pow(r * LengthUnits / (200.0e-3 * Mpc_cm), 2.0)),
+                                            1.1)) /
+                        DensityUnits / 0.88;
+                  } else {
+                    gas_dens1 =
+                        (GasDensity[m] + (GasDensity[m - 1] - GasDensity[m]) * (r - NFWRadius[m]) /
+                                             (NFWRadius[m - 1] - NFWRadius[m])) /
+                        DensityUnits;  // in code unit
+                  }
                   break;  // break when NFWRadius just drops below r
-            }
+                }
 
               /* Loop over dims if using Zeus (since vel's face-centered). */
 
-              for (dim = 0; dim < 1+(HydroMethod == Zeus_Hydro ? GridRank : 0);
-                   dim++) {
-
+              for (dim = 0; dim < 1 + (HydroMethod == Zeus_Hydro ? GridRank : 0); dim++) {
                 /* Compute position. */
 
-              xpos = x-SpherePosition[sphere][0] - (dim == 1 ? 0.5*CellWidth[0][0] : 0.0);
-              ypos = y-SpherePosition[sphere][1] - (dim == 2 ? 0.5*CellWidth[1][0] : 0.0);
+                xpos = x - SpherePosition[sphere][0] - (dim == 1 ? 0.5 * CellWidth[0][0] : 0.0);
+                ypos = y - SpherePosition[sphere][1] - (dim == 2 ? 0.5 * CellWidth[1][0] : 0.0);
 
-              vc = ClusterInitialSpinParameter*sqrt(GravConst*PointSourceGravityConstant*SolarMass/(PointSourceGravityCoreRadius)); /*in GCS unit*/
+                vc = ClusterInitialSpinParameter *
+                     sqrt(GravConst * PointSourceGravityConstant * SolarMass /
+                          (PointSourceGravityCoreRadius)); /*in GCS unit*/
 
-              rz = sqrt(enzo::pow(fabs(xpos), 2) + pow(fabs(ypos), 2));
-              rz = enzo::max(rz, 0.1*CellWidth[0][0]);
-              
-              if (r > 6.25e-4) {  //10kpc
-                if (dim == 0 || dim == 1)
-                  Velocity[0] = (-ypos*vc/rz+gasdev()*1.0e5*SphereVelocity[0][dim])/VelocityUnits; 
-                if (dim == 0 || dim == 2)
-                  Velocity[1] = (xpos*vc/rz+gasdev()*1.0e5*SphereVelocity[0][dim])/VelocityUnits;
-                if (dim == 0 || dim == 3)
-                  Velocity[2] = gasdev()*1.0e5*SphereVelocity[0][dim]/VelocityUnits;
-              } 
-              else {
-                if (dim == 0 || dim == 1)
-                  Velocity[0] = (-ypos*vc/rz)/VelocityUnits; 
-                if (dim == 0 || dim == 2)
-                  Velocity[1] = (xpos*vc/rz)/VelocityUnits;
-                if (dim == 0 || dim == 3)
-                  Velocity[2] = 0;                    
-              } 
-              } // end: loop over dims
+                rz = sqrt(enzo::pow(fabs(xpos), 2) + pow(fabs(ypos), 2));
+                rz = enzo::max(rz, 0.1 * CellWidth[0][0]);
 
-            /* If the density is larger than the background (or the previous
+                if (r > 6.25e-4) {  //10kpc
+                  if (dim == 0 || dim == 1)
+                    Velocity[0] = (-ypos * vc / rz + gasdev() * 1.0e5 * SphereVelocity[0][dim]) /
+                                  VelocityUnits;
+                  if (dim == 0 || dim == 2)
+                    Velocity[1] = (xpos * vc / rz + gasdev() * 1.0e5 * SphereVelocity[0][dim]) /
+                                  VelocityUnits;
+                  if (dim == 0 || dim == 3)
+                    Velocity[2] = gasdev() * 1.0e5 * SphereVelocity[0][dim] / VelocityUnits;
+                } else {
+                  if (dim == 0 || dim == 1)
+                    Velocity[0] = (-ypos * vc / rz) / VelocityUnits;
+                  if (dim == 0 || dim == 2)
+                    Velocity[1] = (xpos * vc / rz) / VelocityUnits;
+                  if (dim == 0 || dim == 3)
+                    Velocity[2] = 0;
+                }
+              }  // end: loop over dims
+
+              /* If the density is larger than the background (or the previous
 
                sphere), then set the velocity. */
 
+              if (dens1 > density) {
+                gas_density = gas_dens1;
+                if (temp1 == InitialTemperature)
+                  temp1 = SphereTemperature[sphere];
+                temperature = temp1;
+              }
 
-            if (dens1 > density) {
-              gas_density = gas_dens1;
-              if (temp1 == InitialTemperature)
-                temp1 = SphereTemperature[sphere];
-              temperature = temp1;
-            }
+            }  // end: if (r < SphereRadius)
+          }  // end: loop over spheres
 
-          } // end: if (r < SphereRadius)
-        } // end: loop over spheres
+          /* Set density. */
+          BaryonField[0][n] = gas_density;
 
+          /* Set Velocities. */
 
+          for (dim = 0; dim < GridRank; dim++)
+            BaryonField[ivel + dim][n] = Velocity[dim] + UniformVelocity[dim];
 
-        /* Set density. */
-    BaryonField[0][n] = gas_density;
+          /* Set energy (thermal and then total if necessary). */
 
+          BaryonField[1][n] = temperature / TemperatureUnits / ((Gamma - 1.0) * mu);
 
-	/* Set Velocities. */
+          if (DualEnergyFormalism)
+            BaryonField[2][n] = BaryonField[1][n];
 
-	for (dim = 0; dim < GridRank; dim++)
-	  BaryonField[ivel+dim][n] = Velocity[dim] + UniformVelocity[dim];
+          if (HydroMethod != Zeus_Hydro)
+            for (dim = 0; dim < GridRank; dim++)
+              BaryonField[1][n] += 0.5 * enzo::pow(BaryonField[ivel + dim][n], 2);
 
-	/* Set energy (thermal and then total if necessary). */
+        }  // end loop over grid
 
-	BaryonField[1][n] = temperature/TemperatureUnits/
-                            ((Gamma-1.0)*mu);
-
-	if (DualEnergyFormalism)
-	  BaryonField[2][n] = BaryonField[1][n];
-
-	if (HydroMethod != Zeus_Hydro)
-	  for (dim = 0; dim < GridRank; dim++)
-	    BaryonField[1][n] += 0.5*enzo::pow(BaryonField[ivel+dim][n], 2);
-
-      } // end loop over grid
-
-  } // end loop SetupLoopCount
+  }  // end loop SetupLoopCount
 
   return SUCCESS;
 }
-

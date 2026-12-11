@@ -21,13 +21,10 @@
 #include "LevelHierarchy.h"
 #include "ActiveParticle.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-void ActiveParticleType::MirrorToParticle(void)
-{
-
+void ActiveParticleType::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;
 
@@ -35,24 +32,29 @@ void ActiveParticleType::MirrorToParticle(void)
   Eint i, dim, place = -1;
   Real MassConversion;
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-    VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, CurrentGrid->Time);
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           CurrentGrid->Time);
 
   double dx = LengthUnits * CurrentGrid->CellWidth[0][0];
-  MassConversion = (Real) (dx*dx*dx * double(DensityUnits) / Msun);
+  MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / Msun);
 
   // Find where this star particle is stored in main arrays
-  for (i = 0; i < CurrentGrid->NumberOfParticles; i++) 
+  for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
     if (CurrentGrid->ParticleNumber[i] == this->Identifier) {
       place = i;
       break;
     }
 
   if (place < 0) {
-    enzo::print("star::MTP: CurrentGrid->NumberOfParticles = {}, level = {}, place ={}, Mass = {:f}, GridID = {}\n", CurrentGrid->NumberOfParticles, level, place, Mass, GridID); 
-    enzo::print("star::MTP: LeftEdge // RightEdge = {:f} {:f} {:f} // {:f} {:f} {:f}\n", CurrentGrid->GridLeftEdge[0], CurrentGrid->GridLeftEdge[1], CurrentGrid->GridLeftEdge[2], CurrentGrid->GridRightEdge[0], CurrentGrid->GridRightEdge[1], CurrentGrid->GridRightEdge[2]);
+    enzo::print(
+        "star::MTP: CurrentGrid->NumberOfParticles = {}, level = {}, place ={}, Mass = {:f}, "
+        "GridID = {}\n",
+        CurrentGrid->NumberOfParticles, level, place, Mass, GridID);
+    enzo::print("star::MTP: LeftEdge // RightEdge = {:f} {:f} {:f} // {:f} {:f} {:f}\n",
+                CurrentGrid->GridLeftEdge[0], CurrentGrid->GridLeftEdge[1],
+                CurrentGrid->GridLeftEdge[2], CurrentGrid->GridRightEdge[0],
+                CurrentGrid->GridRightEdge[1], CurrentGrid->GridRightEdge[2]);
     this->PrintInfo();
     ENZO_FAIL("Cannot find matching particle for this star.");
   }
@@ -68,6 +70,6 @@ void ActiveParticleType::MirrorToParticle(void)
   CurrentGrid->ParticleAttribute[0][place] = this->BirthTime;
   CurrentGrid->ParticleAttribute[1][place] = this->DynamicalTime;
   CurrentGrid->ParticleAttribute[2][place] = this->Metallicity;
-  
+
   return;
 }

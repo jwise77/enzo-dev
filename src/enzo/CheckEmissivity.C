@@ -30,8 +30,8 @@
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 #ifdef EMISSIVITY
-Eint grid::CheckEmissivity(){
-  if( MyProcessorNumber != ProcessorNumber)
+Eint grid::CheckEmissivity() {
+  if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
   //int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
   Eint EtaNum;
@@ -41,17 +41,18 @@ Eint grid::CheckEmissivity(){
     enzo::print(stderr, "Cannot find Emissivity0.\n");
     return FAIL;
   }
-  Eint emis_x=0, emis_y=0, emis_z=0, emis_index=0;
-    for(Eint emis_z=0; emis_z< GridDimension[2]; emis_z++)
-      for(Eint emis_y=0; emis_y< GridDimension[1]; emis_y++)
-	for(Eint emis_x=0; emis_x< GridDimension[0]; emis_x++){
-	  emis_index = emis_x + GridDimension[0]*(emis_y + GridDimension[1]*emis_z);
-	  if(BaryonField[EtaNum][emis_index] != 0){
-	    enzo::print("Check Emiss {:0.12g} at {} {} {}\n", BaryonField[EtaNum][emis_index], emis_x, emis_y, emis_z);
-	    enzo::print("This is processor {} in EvolveLevel\n", MyProcessorNumber);
-	  }
-	}
-    //  printf("DONE \n");
-    return SUCCESS;
+  Eint emis_x = 0, emis_y = 0, emis_z = 0, emis_index = 0;
+  for (Eint emis_z = 0; emis_z < GridDimension[2]; emis_z++)
+    for (Eint emis_y = 0; emis_y < GridDimension[1]; emis_y++)
+      for (Eint emis_x = 0; emis_x < GridDimension[0]; emis_x++) {
+        emis_index = emis_x + GridDimension[0] * (emis_y + GridDimension[1] * emis_z);
+        if (BaryonField[EtaNum][emis_index] != 0) {
+          enzo::print("Check Emiss {:0.12g} at {} {} {}\n", BaryonField[EtaNum][emis_index], emis_x,
+                      emis_y, emis_z);
+          enzo::print("This is processor {} in EvolveLevel\n", MyProcessorNumber);
+        }
+      }
+  //  printf("DONE \n");
+  return SUCCESS;
 }
 #endif

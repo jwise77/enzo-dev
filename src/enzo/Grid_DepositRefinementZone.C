@@ -13,7 +13,7 @@
 /    number of flagged cells, or -1 on failure
 /
 ************************************************************************/
- 
+
 #include "preincludes.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -24,20 +24,17 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-FLOAT calc_dist2(FLOAT x1, FLOAT y1, FLOAT z1,
-    FLOAT x2, FLOAT y2, FLOAT z2, FLOAT width[]);
+FLOAT calc_dist2(FLOAT x1, FLOAT y1, FLOAT z1, FLOAT x2, FLOAT y2, FLOAT z2, FLOAT width[]);
 
-Eint grid::DepositRefinementZone(Eint level, FLOAT* ParticlePosition,
-    FLOAT RefinementRadius)
-{
+Eint grid::DepositRefinementZone(Eint level, FLOAT *ParticlePosition, FLOAT RefinementRadius) {
   /* Return if this grid is not on this processor. */
 
-  Eint dim, method = 0, ParticleMassMethod = 0, i, j, k, size=1;
+  Eint dim, method = 0, ParticleMassMethod = 0, i, j, k, size = 1;
   Real MustRefineMass;
   bool overlaps[GridRank];
   FLOAT CellSize, LeftCorner[MAX_DIMENSION], RightCorner[MAX_DIMENSION];
   FLOAT period[MAX_DIMENSION], left, right, pleft, pright, dist2, rad2;
-  
+
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -52,7 +49,7 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT* ParticlePosition,
   for (dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
     LeftCorner[dim] = CellLeftEdge[dim][0];
-    RightCorner[dim] = LeftCorner[dim] + CellSize*FLOAT((GridDimension[dim]+1));
+    RightCorner[dim] = LeftCorner[dim] + CellSize * FLOAT((GridDimension[dim] + 1));
     period[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     overlaps[dim] = true;
   }
@@ -75,10 +72,11 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT* ParticlePosition,
         overlaps[dim] = true;
       }
     }
-  } // dim
+  }  // dim
 
   for (dim = 0; dim < GridRank; dim++) {
-    if (overlaps[dim] == false) return SUCCESS;
+    if (overlaps[dim] == false)
+      return SUCCESS;
   }
 
   /* Error checks */
@@ -92,9 +90,10 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT* ParticlePosition,
   }
 
   /* Find mass that will trigger refinement */
-  
-  MustRefineMass = 1.001*MinimumMassForRefinement[ParticleMassMethod] *
-    enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[ParticleMassMethod]);
+
+  MustRefineMass =
+      1.001 * MinimumMassForRefinement[ParticleMassMethod] *
+      enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[ParticleMassMethod]);
 
   /* Temporarily set the flagging field, then we will increase the
      particle mass flagging field above the minimimum needed to trigger refinemtn */
@@ -110,25 +109,23 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT* ParticlePosition,
   for (i = 0; i < GridDimension[0]; i++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (k = 0; k < GridDimension[2]; k++) {
-	index = (k*GridDimension[1]+j)*GridDimension[0]+i;
-	dist2 = calc_dist2(CellLeftEdge[0][i] + CellSize/2.,
-		  CellLeftEdge[1][j] + CellSize/2.,
-		  CellLeftEdge[2][k] + CellSize/2.,
-		  ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
-		  period);
-	if (dist2 <= rad2) {
-	  FlaggingField[index] = 1;
-	}
-      } // k
-    } // j
-  } // i
+        index = (k * GridDimension[1] + j) * GridDimension[0] + i;
+        dist2 = calc_dist2(CellLeftEdge[0][i] + CellSize / 2., CellLeftEdge[1][j] + CellSize / 2.,
+                           CellLeftEdge[2][k] + CellSize / 2., ParticlePosition[0],
+                           ParticlePosition[1], ParticlePosition[2], period);
+        if (dist2 <= rad2) {
+          FlaggingField[index] = 1;
+        }
+      }  // k
+    }  // j
+  }  // i
 
   /* Set ParticleMassFlaggingField appropriately */
 
   for (i = 0; i < size; i++)
     ParticleMassFlaggingField[i] += (FlaggingField[i] > 0) ? MustRefineMass : 0;
 
-  delete [] FlaggingField;
+  delete[] FlaggingField;
   FlaggingField = NULL;
 
   return SUCCESS;

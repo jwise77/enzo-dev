@@ -23,11 +23,7 @@
 Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters);
 Eint intpow(Eint base, Eint exponent);
 
-
-
-Eint AutomaticSubgridGeneration(parmstruct *Parameters)
-{
-
+Eint AutomaticSubgridGeneration(parmstruct *Parameters) {
   /* locals */
 
   Eint level, dim, StartIndex[3], EndIndex[3], LevelDims[3];
@@ -37,7 +33,9 @@ Eint AutomaticSubgridGeneration(parmstruct *Parameters)
   /* Some error checking. */
 
   if (Parameters->StartIndexInNewCenterTopGridSystem[0] != INT_UNDEFINED) {
-    enzo::print(stderr, "Cannot set both StartIndexInNewCenterTopGridSystem and MaximumInitialRefinementLevel; pick only one.\n");
+    enzo::print(stderr,
+                "Cannot set both StartIndexInNewCenterTopGridSystem and "
+                "MaximumInitialRefinementLevel; pick only one.\n");
     exit(EXIT_FAILURE);
   }
 
@@ -48,8 +46,7 @@ Eint AutomaticSubgridGeneration(parmstruct *Parameters)
 
   /* Loop over levels to be generated. */
 
-  for (level=0; level <= Parameters->MaximumInitialRefinementLevel; level++) {
-
+  for (level = 0; level <= Parameters->MaximumInitialRefinementLevel; level++) {
     /* create a copy of the parameter file. */
 
     LevelParms[level] = *Parameters;
@@ -58,166 +55,168 @@ Eint AutomaticSubgridGeneration(parmstruct *Parameters)
 
     if (level > 0) {
       for (dim = 0; dim < Parameters->Rank; dim++) {
-
-	/* Compute the dimensions at the level which is one coarser so that we 
+        /* Compute the dimensions at the level which is one coarser so that we 
 	   start and end of a grid boundary of that level's grid. */
 
-	LevelDims[dim] = Parameters->RootGridDims[dim]*
-	                 intpow(Parameters->RefineBy, level-1);
-	
-	/* Compute the start and end indices in the coarse level grid.   This is the
+        LevelDims[dim] = Parameters->RootGridDims[dim] * intpow(Parameters->RefineBy, level - 1);
+
+        /* Compute the start and end indices in the coarse level grid.   This is the
 	   bit of code which actually sets the size of the regions. */
 
-	StartIndex[dim] = enzo::max(Eint(LevelDims[dim]*Parameters->RefineRegionLeftEdge[dim]) - Parameters->AutomaticSubgridBuffer, 0);
-	EndIndex[dim] = Eint(LevelDims[dim]*Parameters->RefineRegionRightEdge[dim]) + Parameters->AutomaticSubgridBuffer;
+        StartIndex[dim] = enzo::max(Eint(LevelDims[dim] * Parameters->RefineRegionLeftEdge[dim]) -
+                                        Parameters->AutomaticSubgridBuffer,
+                                    0);
+        EndIndex[dim] = Eint(LevelDims[dim] * Parameters->RefineRegionRightEdge[dim]) +
+                        Parameters->AutomaticSubgridBuffer;
 
-	/* Convert to the most refined level for start index. */
+        /* Convert to the most refined level for start index. */
 
-	LevelParms[level].StartIndex[dim] = StartIndex[dim]*intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel-(level-1));
+        LevelParms[level].StartIndex[dim] =
+            StartIndex[dim] *
+            intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel - (level - 1));
 
-	/* Compute the dimensions of the grid on this level. */
+        /* Compute the dimensions of the grid on this level. */
 
-	if (Parameters->GridRefinement)
-	  LevelParms[level].GridDims[dim] = 
-	    (EndIndex[dim] - StartIndex[dim] + 1)*Parameters->RefineBy;
-	if (Parameters->ParticleRefinement)
-	  LevelParms[level].ParticleDims[dim] = 
-	    (EndIndex[dim] - StartIndex[dim] + 1)*Parameters->RefineBy;
+        if (Parameters->GridRefinement)
+          LevelParms[level].GridDims[dim] =
+              (EndIndex[dim] - StartIndex[dim] + 1) * Parameters->RefineBy;
+        if (Parameters->ParticleRefinement)
+          LevelParms[level].ParticleDims[dim] =
+              (EndIndex[dim] - StartIndex[dim] + 1) * Parameters->RefineBy;
 
-      }	 // end: loop over dims
-    } // end: if (level > 0)
+      }  // end: loop over dims
+    }  // end: if (level > 0)
 
     /* Set the names. */
 
     if (Parameters->ParticlePositionName != NULL) {
       LevelParms[level].ParticlePositionName = new char[MAX_LINE_LENGTH];
-      enzo::format_to_buf(LevelParms[level].ParticlePositionName, MAX_LINE_LENGTH,
-			  "{}.{}", Parameters->ParticlePositionName, level);
+      enzo::format_to_buf(LevelParms[level].ParticlePositionName, MAX_LINE_LENGTH, "{}.{}",
+                          Parameters->ParticlePositionName, level);
     }
     if (Parameters->ParticleVelocityName != NULL) {
       LevelParms[level].ParticleVelocityName = new char[MAX_LINE_LENGTH];
-      enzo::format_to_buf(LevelParms[level].ParticleVelocityName, MAX_LINE_LENGTH,
-			  "{}.{}", Parameters->ParticleVelocityName, level);
+      enzo::format_to_buf(LevelParms[level].ParticleVelocityName, MAX_LINE_LENGTH, "{}.{}",
+                          Parameters->ParticleVelocityName, level);
     }
     if (Parameters->ParticleMassName != NULL) {
       LevelParms[level].ParticleMassName = new char[MAX_LINE_LENGTH];
-      enzo::format_to_buf(LevelParms[level].ParticleMassName, MAX_LINE_LENGTH,
-			  "{}.{}", Parameters->ParticleMassName, level);
+      enzo::format_to_buf(LevelParms[level].ParticleMassName, MAX_LINE_LENGTH, "{}.{}",
+                          Parameters->ParticleMassName, level);
     }
     if (Parameters->GridDensityName != NULL) {
       LevelParms[level].GridDensityName = new char[MAX_LINE_LENGTH];
-      enzo::format_to_buf(LevelParms[level].GridDensityName, MAX_LINE_LENGTH,
-			  "{}.{}", Parameters->GridDensityName, level);
+      enzo::format_to_buf(LevelParms[level].GridDensityName, MAX_LINE_LENGTH, "{}.{}",
+                          Parameters->GridDensityName, level);
     }
     if (Parameters->GridVelocityName != NULL) {
       LevelParms[level].GridVelocityName = new char[MAX_LINE_LENGTH];
-      enzo::format_to_buf(LevelParms[level].GridVelocityName, MAX_LINE_LENGTH,
-			  "{}.{}", Parameters->GridVelocityName, level);
+      enzo::format_to_buf(LevelParms[level].GridVelocityName, MAX_LINE_LENGTH, "{}.{}",
+                          Parameters->GridVelocityName, level);
     }
 
     /* Set Grid and Particle Refinement. */
 
     for (dim = 0; dim < Parameters->Rank; dim++) {
-      LevelParms[level].GridRefinement     = Parameters->GridRefinement*
-           intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel-level);
-      LevelParms[level].ParticleRefinement = Parameters->ParticleRefinement*
-           intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel-level);
-    } // end: loop over dims
+      LevelParms[level].GridRefinement =
+          Parameters->GridRefinement *
+          intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel - level);
+      LevelParms[level].ParticleRefinement =
+          Parameters->ParticleRefinement *
+          intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel - level);
+    }  // end: loop over dims
 
     enzo::print("level {}   ", level);
     if (Parameters->GridRefinement) {
       enzo::print("GridDims = ");
       for (dim = 0; dim < Parameters->Rank; dim++)
-	enzo::print("{} ", LevelParms[level].GridDims[dim]);
+        enzo::print("{} ", LevelParms[level].GridDims[dim]);
     }
     if (Parameters->ParticleRefinement) {
       enzo::print("   ParticleDims = ");
       for (dim = 0; dim < Parameters->Rank; dim++)
-	enzo::print("{} ", LevelParms[level].ParticleDims[dim]);
+        enzo::print("{} ", LevelParms[level].ParticleDims[dim]);
     }
     enzo::print("\n");
 
-  } // end: loop over levels
+  }  // end: loop over levels
 
   /* Create the output for the enzo parameter file. */
 
   FILE *fptr = fopen("EnzoMultigridParameters", "w");
   if (fptr != NULL) {
-    enzo::print(fptr, "CosmologySimulationNumberOfInitialGrids = {}\n", Parameters->MaximumInitialRefinementLevel+1);
-    for (level=1; level <= Parameters->MaximumInitialRefinementLevel; level++) {
-
+    enzo::print(fptr, "CosmologySimulationNumberOfInitialGrids = {}\n",
+                Parameters->MaximumInitialRefinementLevel + 1);
+    for (level = 1; level <= Parameters->MaximumInitialRefinementLevel; level++) {
       /* Compute the position of the left corner of the grid in the final, moved
 	 coordinate system.   This is only required for output here and should
 	 match the code in GenerateRealization. */
 
       for (dim = 0; dim < Parameters->Rank; dim++) {
-	if (LevelParms[level].NewCenter[0] != INT_UNDEFINED && 
-	    LevelParms[level].MaxDims[dim] != LevelParms[level].ParticleDims[dim]*
-	                              LevelParms[level].ParticleRefinement)
-	  FinalLeftEdge[dim] = 
-	    FLOAT((LevelParms[level].StartIndex[dim] + LevelParms[level].MaxDims[dim]/2-1 -
-		 LevelParms[level].NewCenter[dim] + LevelParms[level].MaxDims[dim]      ) 
-		% LevelParms[level].MaxDims[dim]) /
-	    FLOAT(LevelParms[level].MaxDims[dim]);
-	else
-	  FinalLeftEdge[dim] = FLOAT(LevelParms[level].StartIndex[dim]) / 
-	                       FLOAT(LevelParms[level].MaxDims[dim]);
-	FinalRightEdge[dim] = FinalLeftEdge[dim] + 
-	  FLOAT(LevelParms[level].ParticleDims[dim]*LevelParms[level].ParticleRefinement)/
-	  FLOAT(LevelParms[level].MaxDims[dim]);
-      } // end: loop over dims
+        if (LevelParms[level].NewCenter[0] != INT_UNDEFINED &&
+            LevelParms[level].MaxDims[dim] !=
+                LevelParms[level].ParticleDims[dim] * LevelParms[level].ParticleRefinement)
+          FinalLeftEdge[dim] =
+              FLOAT((LevelParms[level].StartIndex[dim] + LevelParms[level].MaxDims[dim] / 2 - 1 -
+                     LevelParms[level].NewCenter[dim] + LevelParms[level].MaxDims[dim]) %
+                    LevelParms[level].MaxDims[dim]) /
+              FLOAT(LevelParms[level].MaxDims[dim]);
+        else
+          FinalLeftEdge[dim] =
+              FLOAT(LevelParms[level].StartIndex[dim]) / FLOAT(LevelParms[level].MaxDims[dim]);
+        FinalRightEdge[dim] = FinalLeftEdge[dim] + FLOAT(LevelParms[level].ParticleDims[dim] *
+                                                         LevelParms[level].ParticleRefinement) /
+                                                       FLOAT(LevelParms[level].MaxDims[dim]);
+      }  // end: loop over dims
 
       /* Output parameters to a fragment of an enzo parameter file. */
 
       enzo::print(fptr, "CosmologySimulationGridDimension[{}]     = ", level);
       for (dim = 0; dim < Parameters->Rank; dim++)
-	if (Parameters->GridRefinement)
-	  enzo::print(fptr, "{} ", LevelParms[level].GridDims[dim]);
-	else
-	  enzo::print(fptr, "{} ", LevelParms[level].ParticleDims[dim]);
+        if (Parameters->GridRefinement)
+          enzo::print(fptr, "{} ", LevelParms[level].GridDims[dim]);
+        else
+          enzo::print(fptr, "{} ", LevelParms[level].ParticleDims[dim]);
       enzo::print(fptr, "\n");
 
       enzo::print(fptr, "CosmologySimulationGridLeftEdge[{}]     = ", level);
       for (dim = 0; dim < Parameters->Rank; dim++)
-	enzo::print(fptr, "{} ", enzo::full_prec(FinalLeftEdge[dim]));
+        enzo::print(fptr, "{} ", enzo::full_prec(FinalLeftEdge[dim]));
       enzo::print(fptr, "\n");
 
       enzo::print(fptr, "CosmologySimulationGridRightEdge[{}]     = ", level);
       for (dim = 0; dim < Parameters->Rank; dim++)
-	enzo::print(fptr, "{} ", enzo::full_prec(FinalRightEdge[dim]));
+        enzo::print(fptr, "{} ", enzo::full_prec(FinalRightEdge[dim]));
       enzo::print(fptr, "\n");
 
       enzo::print(fptr, "CosmologySimulationGridLevel[{}]         = {}\n", level, level);
 
-    } // end: loop over levels
+    }  // end: loop over levels
 
     fclose(fptr);
 
-  } // end: if (fptr != NULL)
+  }  // end: if (fptr != NULL)
 
   /* Now, actually generate each level. */
 
   for (level = 0; level < Parameters->MaximumInitialRefinementLevel; level++) {
-
     enzo::print("Generating level {}\n", level);
-    if (GenerateRealization(LevelParms+level, LevelParms+level+1) 
-	== FAIL) {
+    if (GenerateRealization(LevelParms + level, LevelParms + level + 1) == FAIL) {
       enzo::print(stderr, "Error in GenerateRealization on level {}\n", level);
       exit(EXIT_FAILURE);
     }
 
-  } // end: loop over levels
+  }  // end: loop over levels
 
   enzo::print("Generating level {}\n", level);
-  GenerateRealization(LevelParms+Parameters->MaximumInitialRefinementLevel, NULL);
+  GenerateRealization(LevelParms + Parameters->MaximumInitialRefinementLevel, NULL);
 
   return SUCCESS;
 }
 
 /* Integer power, this isn't efficient but it keeps things integer. */
 
-Eint intpow(Eint base, Eint exponent)
-{
+Eint intpow(Eint base, Eint exponent) {
   Eint ret = 1;
   for (Eint i = 0; i < exponent; i++)
     ret *= base;

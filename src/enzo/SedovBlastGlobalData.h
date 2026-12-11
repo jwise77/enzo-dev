@@ -12,9 +12,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define SEDEXTERN
+#define SEDEXTERN
 #else /* DEFINE_STORAGE */
-# define SEDEXTERN extern
+#define SEDEXTERN extern
 #endif /* DEFINE_STORAGE */
 
 /* Type of Sedov blast: 
@@ -28,7 +28,7 @@ SEDEXTERN Eint SedovBlastType;
 
 /* Density and total energy in the ambient medium. */
 
-SEDEXTERN Eint   SedovBlastFullBox;
+SEDEXTERN Eint SedovBlastFullBox;
 SEDEXTERN Real SedovBlastDensity;
 SEDEXTERN Real SedovBlastTotalEnergy;
 SEDEXTERN Real SedovBlastInputEnergy;
@@ -40,6 +40,6 @@ SEDEXTERN Real SedovBlastInnerTotalEnergy;
 /* Radius in cell lengths (on finest level) that energy is 
    injected into (type 0 and 2) and 
    the total number of cells this equates to. */
- 
+
 SEDEXTERN Real SedovBlastEnergyZones;
 SEDEXTERN Eint SedovBlastEnergyZonesUsed;

@@ -22,12 +22,8 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-
-
-gFLDProblem::~gFLDProblem()
-{
-
-//   if (debug)  printf("Entering gFLDProblem::destructor routine\n");
+gFLDProblem::~gFLDProblem() {
+  //   if (debug)  printf("Entering gFLDProblem::destructor routine\n");
 
 #ifdef USE_HYPRE
   // delete HYPRE objects
@@ -48,7 +44,7 @@ gFLDProblem::~gFLDProblem()
   delete extsrc;
   delete rhs0;
   delete rhs;
-  for (i=0; i<(Nchem+2); i++)
+  for (i = 0; i < (Nchem + 2); i++)
     delete L[i];
 
   //   arrays require deleting the array
@@ -68,9 +64,9 @@ gFLDProblem::~gFLDProblem()
     delete[] MarshakParms;
 
   // delete boundary condition arrays
-  for (i=0; i<3; i++)
-    for (j=0; j<2; j++) 
-      if (EBdryVals[i][j] != NULL)  delete[] EBdryVals[i][j];
-
+  for (i = 0; i < 3; i++)
+    for (j = 0; j < 2; j++)
+      if (EBdryVals[i][j] != NULL)
+        delete[] EBdryVals[i][j];
 }
 #endif

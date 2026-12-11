@@ -38,48 +38,43 @@
 
 FLOAT FindCrossSection(Eint type, Real energy);
 
-Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, 
-				    Eint mode)
-{
-
+Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint mode) {
   if (mode < 0 || mode > 3) {
     ENZO_FAIL("ReturnValuesFromSpectrumTable: mode unrecognized\n");
   }
-    
+
   Eint index_in, index_out;
   Real frac_in = 0.0, frac_out = 0.0, photon_fraction = 0.0, mean_energy;
   Real change, tau;
   Real logC_start, logC_end, logC_step, logC_in, logC_out;
   FLOAT pseudo_CrossSection;
 
-  Eint nbins  = RadiativeTransferSpectrumTable.NumberOfColumnDensityBins;
+  Eint nbins = RadiativeTransferSpectrumTable.NumberOfColumnDensityBins;
   logC_start = log(RadiativeTransferSpectrumTable.columndensity_table[0]);
-  logC_end   = log(RadiativeTransferSpectrumTable.columndensity_table[nbins-1]);
-  logC_step  = (logC_end - logC_start) / (nbins-1);
+  logC_end = log(RadiativeTransferSpectrumTable.columndensity_table[nbins - 1]);
+  logC_step = (logC_end - logC_start) / (nbins - 1);
 
   /* calculate indices for ColumnDensity and ColumnDensity+dColumnDensity */
 
-  logC_in   = log(ColumnDensity);
-  logC_out  = log(ColumnDensity + dColumnDensity);
+  logC_in = log(ColumnDensity);
+  logC_out = log(ColumnDensity + dColumnDensity);
 
-  index_in  = enzo::min(nbins-1, enzo::max(1, Eint((logC_in  - logC_start)/logC_step)+1));
-  index_out = enzo::min(nbins-1, enzo::max(1, Eint((logC_out - logC_start)/logC_step)+1));
+  index_in = enzo::min(nbins - 1, enzo::max(1, Eint((logC_in - logC_start) / logC_step) + 1));
+  index_out = enzo::min(nbins - 1, enzo::max(1, Eint((logC_out - logC_start) / logC_step) + 1));
 
   /* find mean energy */
-  
+
   mean_energy = RadiativeTransferSpectrumTable.meanenergy_table[index_in];
 
   /* return values */
 
   if (mode == 3) {
-
     return mean_energy;
 
   } else if (mode >= 0 && mode <= 2) {
-
     /* find photons left for ColumnDensity and ColumnDensity+dColumnDensity */
 
-    frac_in  = RadiativeTransferSpectrumTable.fractionphotons_table[mode][index_in];
+    frac_in = RadiativeTransferSpectrumTable.fractionphotons_table[mode][index_in];
     frac_out = RadiativeTransferSpectrumTable.fractionphotons_table[mode][index_out];
 
     /* find fraction of photons absorbed by species w.r.t. the incoming number of photons;
@@ -89,27 +84,27 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity,
     /* tau = dColumnDensity * FindCrossSection(0, mean_energy), but we cannot use this!
        instead, we find the proportionality constant near ColumnDensity using
        frac_in = exp(-pseudo_CrossSection * ColumnDensity) */
-    
-    pseudo_CrossSection = -log(frac_in) / 
-      enzo::max(ColumnDensity, RadiativeTransferSpectrumTable.columndensity_table[0]);
+
+    pseudo_CrossSection =
+        -log(frac_in) /
+        enzo::max(ColumnDensity, RadiativeTransferSpectrumTable.columndensity_table[0]);
 
     /* expf(-tau) = frac_out / frac_in, below is to avoid cases such as frac_in = 0.0 */
 
     change = frac_out / frac_in;
-    tau = (isnan(change)) ? 
-      dColumnDensity * pseudo_CrossSection : -log(frac_out / frac_in);   
+    tau = (isnan(change)) ? dColumnDensity * pseudo_CrossSection : -log(frac_out / frac_in);
 
     /* return photon_fraction */
 
-    if (tau > 2.e1) 
-      photon_fraction = (1.0+enzo::real_epsilon);
-    else if (tau > 1.e-4) 
+    if (tau > 2.e1)
+      photon_fraction = (1.0 + enzo::real_epsilon);
+    else if (tau > 1.e-4)
       photon_fraction = enzo::min(1 - frac_out / frac_in, 1.0);
     else
-      photon_fraction = enzo::min(dColumnDensity * pseudo_CrossSection, 1.0);  
+      photon_fraction = enzo::min(dColumnDensity * pseudo_CrossSection, 1.0);
 
-//    fprintf(stderr, "RVFST: id_in = %" ISYM ", id_out = %" ISYM ", f_in =%f, f_out = %f, tau = %f, photon_f = %f\n", 
-//	    index_in, index_out, frac_in, frac_out, tau, photon_fraction); 
+    //    fprintf(stderr, "RVFST: id_in = %" ISYM ", id_out = %" ISYM ", f_in =%f, f_out = %f, tau = %f, photon_f = %f\n",
+    //	    index_in, index_out, frac_in, frac_out, tau, photon_fraction);
 
     return photon_fraction;
 
@@ -117,44 +112,33 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity,
     ENZO_FAIL("Unreconized Mode!\n");
   }
 
-
-
-
-
 #ifdef TEST_WITH_FORMULA  // this was for test
 
-  mean_energy = 2000;  
+  mean_energy = 2000;
 
   if (mode == 3) {
-
     return mean_energy;
 
   } else if (mode >= 0 && mode <= 2) {
-
     // optical depth of ray segment (by HI, note that dColumnDensity already has LengthUnits in it)
 
     Real tau = dColumnDensity * FindCrossSection(0, mean_energy);
-  
+
     // calculate the fraction of photons absorbed at this column density
-    if (tau > 2.e1) 
-      photon_fraction = (1.0+enzo::real_epsilon);
-    else if (tau > 1.e-4) 
-      photon_fraction = enzo::min((1-expf(-tau)), 1.0);
+    if (tau > 2.e1)
+      photon_fraction = (1.0 + enzo::real_epsilon);
+    else if (tau > 1.e-4)
+      photon_fraction = enzo::min((1 - expf(-tau)), 1.0);
     else
-      photon_fraction = enzo::min(tau, 1.0);  
+      photon_fraction = enzo::min(tau, 1.0);
 
     return photon_fraction;
 
   } else {
-
     ENZO_FAIL("ReturnValuesFromSpectrumTable: mode unrecognized\n");
-
-
   }
 
 #endif
-
-
 }
 
 #endif

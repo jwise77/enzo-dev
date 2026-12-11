@@ -54,8 +54,7 @@ inline bool match_param_name(const char *line, std::string_view name,
 
 // Indexed parameter match: `<ws><name>[<idx>]<ws>=<ws><value>`
 inline bool match_indexed_param_name(const char *line, std::string_view name,
-                                     std::ptrdiff_t &idx_out,
-                                     const char *&value_out) noexcept {
+                                     std::ptrdiff_t &idx_out, const char *&value_out) noexcept {
   if (line == nullptr) {
     return false;
   }
@@ -99,12 +98,14 @@ inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noe
     long long v = 0;
     const char *start = p;
     // Match numeric 0/1 or true/false
-    if (std::strncmp(p, "true", 4) == 0 && (p[4] == '\0' || std::isspace(static_cast<unsigned char>(p[4])))) {
+    if (std::strncmp(p, "true", 4) == 0 &&
+        (p[4] == '\0' || std::isspace(static_cast<unsigned char>(p[4])))) {
       out = true;
       next_out = p + 4;
       return true;
     }
-    if (std::strncmp(p, "false", 5) == 0 && (p[5] == '\0' || std::isspace(static_cast<unsigned char>(p[5])))) {
+    if (std::strncmp(p, "false", 5) == 0 &&
+        (p[5] == '\0' || std::isspace(static_cast<unsigned char>(p[5])))) {
       out = false;
       next_out = p + 5;
       return true;
@@ -139,15 +140,18 @@ inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noe
     errno = 0;
     if constexpr (std::is_same_v<T, float>) {
       float tmp = std::strtof(p, &endptr);
-      if (endptr == p) return false;
+      if (endptr == p)
+        return false;
       out = tmp;
     } else if constexpr (std::is_same_v<T, double>) {
       double tmp = std::strtod(p, &endptr);
-      if (endptr == p) return false;
+      if (endptr == p)
+        return false;
       out = tmp;
     } else {
       long double tmp = std::strtold(p, &endptr);
-      if (endptr == p) return false;
+      if (endptr == p)
+        return false;
       out = tmp;
     }
     next_out = endptr;
@@ -242,7 +246,7 @@ inline bool read_file_token(std::FILE *fp, std::string &tok) {
   return !tok.empty();
 }
 
-} // namespace detail
+}  // namespace detail
 
 // --- Scalar Parameter Reader ---
 template <typename T>
@@ -270,8 +274,8 @@ inline int read_param(const char *line, std::string_view name, char (&buf)[N]) n
   return detail::parse_cstr_token(val, buf, N, next) ? 1 : 0;
 }
 
-inline int read_param_str(const char *line, std::string_view name,
-                          char *buf, std::size_t buf_size) noexcept {
+inline int read_param_str(const char *line, std::string_view name, char *buf,
+                          std::size_t buf_size) noexcept {
   const char *val = nullptr;
   if (!detail::match_param_name(line, name, val)) {
     return 0;
@@ -283,8 +287,7 @@ inline int read_param_str(const char *line, std::string_view name,
 // --- Array / Vector Parameter Reader ---
 // Returns the number of elements successfully parsed (matching legacy sscanf return convention).
 template <typename T>
-inline int read_param_array(const char *line, std::string_view name,
-                            T *arr, std::size_t count) {
+inline int read_param_array(const char *line, std::string_view name, T *arr, std::size_t count) {
   if (arr == nullptr || count == 0) {
     return 0;
   }
@@ -311,8 +314,8 @@ inline int read_param_array(const char *line, std::string_view name, T (&arr)[N]
 
 // --- Bracket-Indexed Parameter Readers (`Name[idx] = val`) ---
 template <typename T>
-inline int read_param_indexed(const char *line, std::string_view name,
-                              T *arr, std::size_t max_count) {
+inline int read_param_indexed(const char *line, std::string_view name, T *arr,
+                              std::size_t max_count) {
   if (arr == nullptr || max_count == 0) {
     return 0;
   }
@@ -322,8 +325,7 @@ inline int read_param_indexed(const char *line, std::string_view name,
     return 0;
   }
   if (idx < 0 || static_cast<std::size_t>(idx) >= max_count) {
-    enzo::print(stderr,
-                "Warning: Parameter '{}[{}]' index out of bounds (valid range: 0..{}).\n",
+    enzo::print(stderr, "Warning: Parameter '{}[{}]' index out of bounds (valid range: 0..{}).\n",
                 name, idx, max_count - 1);
     return 0;
   }
@@ -342,16 +344,14 @@ inline int read_param_indexed(const char *line, std::string_view name, T (&arr)[
 
 // Indexed vector parameter reader: `Name[idx] = v0 v1 ...`
 template <typename T, std::size_t N, std::size_t M>
-inline int read_param_indexed_array(const char *line, std::string_view name,
-                                    T (&arr)[N][M]) {
+inline int read_param_indexed_array(const char *line, std::string_view name, T (&arr)[N][M]) {
   std::ptrdiff_t idx = -1;
   const char *p = nullptr;
   if (!detail::match_indexed_param_name(line, name, idx, p)) {
     return 0;
   }
   if (idx < 0 || static_cast<std::size_t>(idx) >= N) {
-    enzo::print(stderr,
-                "Warning: Parameter '{}[{}]' index out of bounds (valid range: 0..{}).\n",
+    enzo::print(stderr, "Warning: Parameter '{}[{}]' index out of bounds (valid range: 0..{}).\n",
                 name, idx, N - 1);
     return 0;
   }
@@ -369,8 +369,8 @@ inline int read_param_indexed_array(const char *line, std::string_view name,
 
 // Expose bracket-indexed matcher for custom value tokenizers (`Name[idx] = ...`).
 template <typename IdxT>
-inline bool match_indexed_param(const char *line, std::string_view name,
-                                IdxT &idx_out, const char *&value_out) noexcept {
+inline bool match_indexed_param(const char *line, std::string_view name, IdxT &idx_out,
+                                const char *&value_out) noexcept {
   std::ptrdiff_t idx = -1;
   if (!detail::match_indexed_param_name(line, name, idx, value_out)) {
     return false;
@@ -381,8 +381,8 @@ inline bool match_indexed_param(const char *line, std::string_view name,
 
 // Indexed scalar parameter reader returning parsed index and value for custom bounds checks.
 template <typename IdxT, typename T>
-inline int read_param_indexed_scalar(const char *line, std::string_view name,
-                                     IdxT &idx_out, T &val_out) {
+inline int read_param_indexed_scalar(const char *line, std::string_view name, IdxT &idx_out,
+                                     T &val_out) {
   std::ptrdiff_t idx = -1;
   const char *p = nullptr;
   if (!detail::match_indexed_param_name(line, name, idx, p)) {
@@ -397,8 +397,8 @@ inline int read_param_indexed_scalar(const char *line, std::string_view name,
 
 // Indexed string parameter reader (`Name[idx] = token`).
 template <typename IdxT>
-inline int read_param_indexed_str(const char *line, std::string_view name,
-                                  IdxT &idx_out, char *buf, std::size_t buf_size) noexcept {
+inline int read_param_indexed_str(const char *line, std::string_view name, IdxT &idx_out, char *buf,
+                                  std::size_t buf_size) noexcept {
   if (buf == nullptr || buf_size == 0) {
     return 0;
   }
@@ -417,7 +417,7 @@ inline int read_param_indexed_str(const char *line, std::string_view name,
 
 // Multi-variable parameter reader (`Name = val1 val2 ...`).
 template <typename... Args>
-inline int read_param_multi(const char *line, std::string_view name, Args&... args) {
+inline int read_param_multi(const char *line, std::string_view name, Args &...args) {
   const char *p = nullptr;
   if (!detail::match_param_name(line, name, p)) {
     return 0;
@@ -430,7 +430,7 @@ inline int read_param_multi(const char *line, std::string_view name, Args&... ar
 
 // Free-form whitespace-separated token parser (replaces non-`Name = val` sscanf calls).
 template <typename... Args>
-inline int scan_values(const char *str, Args&... args) {
+inline int scan_values(const char *str, Args &...args) {
   if (str == nullptr) {
     return 0;
   }
@@ -443,7 +443,7 @@ inline int scan_values(const char *str, Args&... args) {
 
 // Stream token parser (replaces numeric-table and mid-line fscanf calls without over-reading).
 template <typename... Args>
-inline int fscan_values(std::FILE *fp, Args&... args) {
+inline int fscan_values(std::FILE *fp, Args &...args) {
   if (fp == nullptr) {
     return 0;
   }
@@ -464,7 +464,7 @@ inline int fscan_values(std::FILE *fp, Args&... args) {
 // Reads lines from fp (skipping leading whitespace-only lines) and parses `Name = val1 val2 ...`.
 // Restores stream position on mismatch, matching fscanf failure semantics.
 template <typename... Args>
-inline int fscan_param_line(std::FILE *fp, std::string_view name, Args&... args) {
+inline int fscan_param_line(std::FILE *fp, std::string_view name, Args &...args) {
   if (fp == nullptr) {
     return 0;
   }
@@ -490,8 +490,8 @@ inline int fscan_param_line(std::FILE *fp, std::string_view name, Args&... args)
 
 // Reads lines from fp (skipping leading whitespace-only lines) and parses `Name = token` into buf.
 // Restores stream position on mismatch.
-inline int fscan_param_str(std::FILE *fp, std::string_view name,
-                           char *buf, std::size_t buf_size) noexcept {
+inline int fscan_param_str(std::FILE *fp, std::string_view name, char *buf,
+                           std::size_t buf_size) noexcept {
   if (fp == nullptr || buf == nullptr || buf_size == 0) {
     return 0;
   }
@@ -532,6 +532,6 @@ inline void write_param_full(std::FILE *fp, std::string_view name, const T &val)
   enzo::print(fp, "{} = {}\n", name, enzo::full_prec(val));
 }
 
-} // namespace enzo
+}  // namespace enzo
 
-#endif // ENZO_INCLUDE_ENZO_PARAM_IO_H_
+#endif  // ENZO_INCLUDE_ENZO_PARAM_IO_H_

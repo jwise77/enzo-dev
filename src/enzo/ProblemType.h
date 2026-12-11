@@ -14,92 +14,74 @@
 
 #include <string>
 
-class EnzoProblemType
-{
-/* These will be overridden in the public namespace by implementations */
-public:
+class EnzoProblemType {
+  /* These will be overridden in the public namespace by implementations */
+ public:
+  virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                    TopGridData &MetaData) {
+    return SUCCESS;
+  }
+  virtual Eint InitializeFromRestart(HierarchyEntry &TopGrid, TopGridData &MetaData) {
+    return SUCCESS;
+  }
+  virtual Eint InitializeGrid(grid *thisgrid, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+    return SUCCESS;
+  }
+  Eint AddDataLabel(const char *FieldName);
 
-    virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr,
-            HierarchyEntry &TopGrid, TopGridData &MetaData)
-    {return SUCCESS;}
-    virtual Eint InitializeFromRestart(HierarchyEntry &TopGrid,
-            TopGridData &MetaData)
-    {return SUCCESS;}
-    virtual Eint InitializeGrid(grid *thisgrid,
-            HierarchyEntry &TopGrid, TopGridData &MetaData)
-    {return SUCCESS;}
-    Eint AddDataLabel(const char *FieldName);
+ protected:
+  //.. constructor
+  EnzoProblemType();
+  virtual ~EnzoProblemType() {}
+  Eint DataLabelCount;
 
-protected:
-    //.. constructor
-    EnzoProblemType();
-    virtual ~EnzoProblemType()
-    {}
-    Eint DataLabelCount;
+  grid *CreateNewUniformGrid(grid *ParentGrid, Eint Rank, Eint Dimensions[], FLOAT LeftEdge[],
+                             FLOAT RightEdge[], Eint NumParticles, Real UniformDensity,
+                             Real UniformTotalEnergy, Real UniformInternalEnergy,
+                             Real UniformVelocity[], Real UniformBField[]);
 
-    grid *CreateNewUniformGrid(grid *ParentGrid,
-            Eint Rank, Eint Dimensions[], 
-		    FLOAT LeftEdge[], FLOAT RightEdge[], Eint NumParticles,
-            Real UniformDensity,
-			Real UniformTotalEnergy,
-			Real UniformInternalEnergy,
-			Real UniformVelocity[], 
-			Real UniformBField[]);
+  Eint InitializeUniformGrid(grid *thisgrid, Real UniformDensity, Real UniformTotalEnergy,
+                             Real UniformInternalEnergy, Real UniformVelocity[],
+                             Real UniformBField[]);
 
-    Eint InitializeUniformGrid(
-                grid *thisgrid,
-                Real UniformDensity,
-				Real UniformTotalEnergy,
-				Real UniformInternalEnergy,
-                Real UniformVelocity[], 
-                Real UniformBField[]);
+  void FinalizeGrids(HierarchyEntry **RefLevels, HierarchyEntry &TopGrid, TopGridData &MetaData);
 
-    void FinalizeGrids(HierarchyEntry **RefLevels, HierarchyEntry &TopGrid,
-                       TopGridData &MetaData);
-
-    protected:
-
-    private:
+ protected:
+ private:
 };
 
 /*!
  * @brief implements abstract factory design pattern for plug-ins
  */
-struct EnzoProblemType_creator
-{
-    //! create an instance of a plug-in
-    virtual EnzoProblemType * create( ) const = 0;
-    
-    //! destroy an instance of a plug-in
-    virtual ~EnzoProblemType_creator() { }
+struct EnzoProblemType_creator {
+  //! create an instance of a plug-in
+  virtual EnzoProblemType *create() const = 0;
+
+  //! destroy an instance of a plug-in
+  virtual ~EnzoProblemType_creator() {}
 };
 
 typedef std::map<std::string, EnzoProblemType_creator *> EnzoProblemMap;
 
-//! maps the name of a plug-in to a pointer of the factory pattern 
+//! maps the name of a plug-in to a pointer of the factory pattern
 EnzoProblemMap &get_problem_types();
 
 /*!
  * @brief concrete factory pattern for plug-ins
  */
-template< class DerivedProblemType >
-struct EnzoProblemType_creator_concrete : public EnzoProblemType_creator
-{
-    //! register the plug-in by its name
-    EnzoProblemType_creator_concrete( const std::string& problem_type_name )
-    {
-        get_problem_types()[ problem_type_name ] = this;
-    }
-    
-    //! create an instance of the plug-in
-    EnzoProblemType * create( ) const
-    {
-        return new DerivedProblemType( );
-    }
+template <class DerivedProblemType>
+struct EnzoProblemType_creator_concrete : public EnzoProblemType_creator {
+  //! register the plug-in by its name
+  EnzoProblemType_creator_concrete(const std::string &problem_type_name) {
+    get_problem_types()[problem_type_name] = this;
+  }
+
+  //! create an instance of the plug-in
+  EnzoProblemType *create() const { return new DerivedProblemType(); }
 };
 
 //! failsafe version to select the plug-in
-EnzoProblemType *select_problem_type( std::string problem_type_name );
+EnzoProblemType *select_problem_type(std::string problem_type_name);
 
 #endif
 #endif

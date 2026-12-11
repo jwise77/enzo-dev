@@ -32,64 +32,57 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-
 Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-			       TopGridData &MetaData,Real *Initialdt)
-{
-  const char *DensName = "Density";   
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+                                         TopGridData &MetaData, Real *Initialdt) {
+  const char *DensName = "Density";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
   const char *MetalName = "Metal_Density";
   const char *ElectronName = "Electron_Density";
-  const char *HIName    = "HI_Density";
-  const char *HIIName   = "HII_Density";
-  const char *HeIName   = "HeI_Density";
-  const char *HeIIName  = "HeII_Density";
+  const char *HIName = "HI_Density";
+  const char *HIIName = "HII_Density";
+  const char *HeIName = "HeI_Density";
+  const char *HeIIName = "HeII_Density";
   const char *HeIIIName = "HeIII_Density";
-  const char *HMName    = "HM_Density";
-  const char *H2IName   = "H2I_Density";
-  const char *H2IIName  = "H2II_Density";
-  const char *DIName    = "DI_Density";
-  const char *DIIName   = "DII_Density";
-  const char *HDIName   = "HDI_Density";
-  const char *kphHIName    = "HI_kph";
-  const char *gammaName  = "PhotoGamma";
-  const char *kphHeIName   = "HeI_kph";   
-  const char *kphHeIIName  = "HeII_kph";
-  const char *kphHMName   = "HM_kph";   
-  const char *kdissH2IIName  = "H2II_kdiss";
-  const char *kdissH2IName = "H2I_kdiss"; 
+  const char *HMName = "HM_Density";
+  const char *H2IName = "H2I_Density";
+  const char *H2IIName = "H2II_Density";
+  const char *DIName = "DI_Density";
+  const char *DIIName = "DII_Density";
+  const char *HDIName = "HDI_Density";
+  const char *kphHIName = "HI_kph";
+  const char *gammaName = "PhotoGamma";
+  const char *kphHeIName = "HeI_kph";
+  const char *kphHeIIName = "HeII_kph";
+  const char *kphHMName = "HM_kph";
+  const char *kdissH2IIName = "H2II_kdiss";
+  const char *kdissH2IName = "H2I_kdiss";
   const char *RadAccel1Name = "x-RadPressure";
   const char *RadAccel2Name = "y-RadPressure";
   const char *RadAccel3Name = "z-RadPressure";
 
-
   /* declarations */
 
-  char  line[MAX_LINE_LENGTH];
+  char line[MAX_LINE_LENGTH];
   char *dummy = new char[MAX_LINE_LENGTH];
   Eint ret;
   dummy[0] = 0;
 
   /* Error check. */
 
-
   /* set default parameters */
 
-  Real TestStarParticleDensity     = 1.0;
-  Real TestStarParticleEnergy      = 1.0;
+  Real TestStarParticleDensity = 1.0;
+  Real TestStarParticleEnergy = 1.0;
   Real TestStarParticleVelocity[3] = {0.0, 0.0, 0.0};
   FLOAT TestStarParticleStarVelocity[3] = {0.0, 0.0, 0.0};
   FLOAT TestStarParticleStarPosition[3] = {0.5, 0.5, 0.5};
-  Real TestStarParticleStarMass    = 100.0;
+  Real TestStarParticleStarMass = 100.0;
   Eint TestProblemUseMetallicityField = 1;
-  Real TestProblemInitialMetallicityFraction = 2e-3; // 0.1 Zsun
-
-
-
+  Real TestProblemInitialMetallicityFraction = 2e-3;  // 0.1 Zsun
 
   TestProblemData.MultiSpecies = MultiSpecies;
   TestProblemData.UseMetallicityField = TestProblemUseMetallicityField;
@@ -99,7 +92,6 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
 
   rewind(fptr);
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -107,12 +99,15 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
     ret += enzo::read_param(line, "TestStarParticleDensity", TestStarParticleDensity);
     ret += enzo::read_param(line, "TestStarParticleEnergy", TestStarParticleEnergy);
     ret += enzo::read_param(line, "TestStarParticleStarMass", TestStarParticleStarMass);
-    ret += enzo::read_param_array(line, "TestStarParticleStarVelocity", TestStarParticleStarVelocity, 3);
-    ret += enzo::read_param_array(line, "TestStarParticleStarPosition", TestStarParticleStarPosition, 3);
-    
+    ret += enzo::read_param_array(line, "TestStarParticleStarVelocity",
+                                  TestStarParticleStarVelocity, 3);
+    ret += enzo::read_param_array(line, "TestStarParticleStarPosition",
+                                  TestStarParticleStarPosition, 3);
 
-    ret += enzo::read_param(line, "TestProblemUseMetallicityField", TestProblemData.UseMetallicityField);
-    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction", TestProblemData.MetallicityField_Fraction); 
+    ret += enzo::read_param(line, "TestProblemUseMetallicityField",
+                            TestProblemData.UseMetallicityField);
+    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction",
+                            TestProblemData.MetallicityField_Fraction);
 
     //ret += sscanf(line, "TestProblemInitialHIFraction  = %" FSYM, &TestProblemData.HI_Fraction);
     //ret += sscanf(line, "TestProblemInitialHIIFraction  = %" FSYM, &TestProblemData.HII_Fraction);
@@ -121,99 +116,88 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
     //ret += sscanf(line, "TestProblemInitialHeIIIIFraction  = %" FSYM, &TestProblemData.HeIII_Fraction);
     //ret += sscanf(line, "TestProblemHydrogenFractionByMass = %" FSYM, &TestProblemData.HydrogenFractionByMass);
 
-
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "TestStarParticle") 
-	&& line[0] != '#')
+    if (ret == 0 && strstr(line, "=") && strstr(line, "TestStarParticle") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
+  }  // end input from parameter file
 
   /* set up uniform grid as of before explosion */
 
-  if (TopGrid.GridData->
-      TestRadiatingStarParticleInitializeGrid(TestStarParticleStarMass,
-				     Initialdt, 
-				     TestStarParticleStarVelocity,
-				     TestStarParticleStarPosition,
-             TestStarParticleDensity,
-             TestStarParticleEnergy, 
-             TestStarParticleVelocity) == FAIL)
-  ENZO_FAIL("Error in TestRadiatingStarParticleInitializeGrid.\n");
+  if (TopGrid.GridData->TestRadiatingStarParticleInitializeGrid(
+          TestStarParticleStarMass, Initialdt, TestStarParticleStarVelocity,
+          TestStarParticleStarPosition, TestStarParticleDensity, TestStarParticleEnergy,
+          TestStarParticleVelocity) == FAIL)
+    ENZO_FAIL("Error in TestRadiatingStarParticleInitializeGrid.\n");
 
   /* set up field names and units */
-  
+
   Eint count = 0;
-  DataLabel[count++] = (char*) DensName;
-  DataLabel[count++] = (char*) TEName;
+  DataLabel[count++] = (char *)DensName;
+  DataLabel[count++] = (char *)TEName;
   if (DualEnergyFormalism)
-    DataLabel[count++] = (char*) GEName;
-  DataLabel[count++] = (char*) Vel1Name;
-  DataLabel[count++] = (char*) Vel2Name;
-  DataLabel[count++] = (char*) Vel3Name;
-  if (MultiSpecies){
-    DataLabel[count++] = (char*) ElectronName;
-    DataLabel[count++] = (char*) HIName;
-    DataLabel[count++] = (char*) HIIName;
-    DataLabel[count++] = (char*) HeIName;
-    DataLabel[count++] = (char*) HeIIName;
-    DataLabel[count++] = (char*) HeIIIName;
+    DataLabel[count++] = (char *)GEName;
+  DataLabel[count++] = (char *)Vel1Name;
+  DataLabel[count++] = (char *)Vel2Name;
+  DataLabel[count++] = (char *)Vel3Name;
+  if (MultiSpecies) {
+    DataLabel[count++] = (char *)ElectronName;
+    DataLabel[count++] = (char *)HIName;
+    DataLabel[count++] = (char *)HIIName;
+    DataLabel[count++] = (char *)HeIName;
+    DataLabel[count++] = (char *)HeIIName;
+    DataLabel[count++] = (char *)HeIIIName;
     if (MultiSpecies > 1) {
-      DataLabel[count++] = (char*) HMName;
-      DataLabel[count++] = (char*) H2IName;
-      DataLabel[count++] = (char*) H2IIName;
+      DataLabel[count++] = (char *)HMName;
+      DataLabel[count++] = (char *)H2IName;
+      DataLabel[count++] = (char *)H2IIName;
     }
     if (MultiSpecies > 2) {
-      DataLabel[count++] = (char*) DIName;
-      DataLabel[count++] = (char*) DIIName;
-      DataLabel[count++] = (char*) HDIName;
+      DataLabel[count++] = (char *)DIName;
+      DataLabel[count++] = (char *)DIIName;
+      DataLabel[count++] = (char *)HDIName;
     }
-  } // if Multispecies
+  }  // if Multispecies
   if (TestProblemData.UseMetallicityField)
-    DataLabel[count++] = (char*) MetalName;
+    DataLabel[count++] = (char *)MetalName;
 
   if (RadiativeTransfer)
     if (MultiSpecies) {
-      DataLabel[count++]  = (char*) kphHIName;
-      DataLabel[count++]  = (char*) gammaName;
-      DataLabel[count++]  = (char*) kphHeIName;
-      DataLabel[count++]  = (char*) kphHeIIName;
+      DataLabel[count++] = (char *)kphHIName;
+      DataLabel[count++] = (char *)gammaName;
+      DataLabel[count++] = (char *)kphHeIName;
+      DataLabel[count++] = (char *)kphHeIIName;
       if (MultiSpecies > 1) {
-	DataLabel[count++]= (char*) kdissH2IName;
-	DataLabel[count++]= (char*) kdissH2IIName;
-	DataLabel[count++]= (char*) kphHMName;
+        DataLabel[count++] = (char *)kdissH2IName;
+        DataLabel[count++] = (char *)kdissH2IIName;
+        DataLabel[count++] = (char *)kphHMName;
       }
-    } // if RadiativeTransfer
+    }  // if RadiativeTransfer
 
   if (RadiationPressure) {
-    DataLabel[count++]  = (char*) RadAccel1Name;
-    DataLabel[count++]  = (char*) RadAccel2Name;
-    DataLabel[count++]  = (char*) RadAccel3Name;
+    DataLabel[count++] = (char *)RadAccel1Name;
+    DataLabel[count++] = (char *)RadAccel2Name;
+    DataLabel[count++] = (char *)RadAccel3Name;
   }
 
-
   Eint j;
-  for(j=0; j < count; j++)
+  for (j = 0; j < count; j++)
     DataUnits[j] = NULL;
 
-   
   /* Write parameters to parameter output file */
-  
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
 
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "TestStarParticleDensity = {:f}\n", TestStarParticleDensity);
     enzo::print(Outfptr, "TestStarParticleEnergy = {:f}\n", TestStarParticleEnergy);
-    enzo::print(Outfptr, "MetallicityField_Fraction = {:f}\n", TestProblemData.MetallicityField_Fraction);
+    enzo::print(Outfptr, "MetallicityField_Fraction = {:f}\n",
+                TestProblemData.MetallicityField_Fraction);
   }
 
   enzo::print(stderr, "TestStarParticleDensity = {:f}\n", TestStarParticleDensity);
   enzo::print(stderr, "TestStarParticleEnergy = {:f}\n", TestStarParticleEnergy);
-  enzo::print(stderr, "MetallicityField_Fraction = {:f}\n", TestProblemData.MetallicityField_Fraction);
-
-
+  enzo::print(stderr, "MetallicityField_Fraction = {:f}\n",
+              TestProblemData.MetallicityField_Fraction);
 
   return SUCCESS;
-
 }
-

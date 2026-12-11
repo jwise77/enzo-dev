@@ -1,9 +1,9 @@
 /* Radiative Transfer Parameters */
 
 #ifdef DEFINE_STORAGE
-# define EXTERN
+#define EXTERN
 #else /* DEFINE_STORAGE */
-# define EXTERN extern
+#define EXTERN extern
 #endif
 
 /* Radiation emitted not from a single point but from the surface of a sphere */

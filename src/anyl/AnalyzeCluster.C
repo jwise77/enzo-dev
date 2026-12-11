@@ -39,7 +39,7 @@
 #include "../enzo/Hierarchy.h"
 #include "../enzo/LevelHierarchy.h"
 #include "../enzo/TopGridData.h"
-#include "../enzo/CosmologyParameters.h"  
+#include "../enzo/CosmologyParameters.h"
 #include "../enzo/communication.h"
 #include "../enzo/flowdefs.h"
 #include "../enzo/PhotonCommunication.h"
@@ -51,51 +51,40 @@
 
 /* function prototypes */
 Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-		ExternalBoundary *Exterior, Real *Inititaldt);
+                 ExternalBoundary *Exterior, Real *Inititaldt);
 Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-              ExternalBoundary *Exterior, Real *Initialdt,
-              bool ReadParticlesOnly=false);
+                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
 Eint SetDefaultGlobalValues(TopGridData &MetaData);
-Eint CopyOverlappingZones(grid* CurrentGrid, TopGridData *MetaData, 
-			 LevelHierarchyEntry *LevelArray[], Eint level);
-Eint AnalyzeClusterReadParameterFile(char *filename, Eint &NumberOfCenters,
-				    FLOAT *CenterList[],
-				    AnalyzeClusterParameters *parameters);
-Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[],
-					TopGridData *MetaData,
-					Eint NumberOfGridPoints,
-					Eint NumberOfParticles,
-					FLOAT SphereCenter[], 
-					Real SphereRadius, char *Name);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
-		      HierarchyEntry **Grids[]);
+Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                          LevelHierarchyEntry *LevelArray[], Eint level);
+Eint AnalyzeClusterReadParameterFile(char *filename, Eint &NumberOfCenters, FLOAT *CenterList[],
+                                     AnalyzeClusterParameters *parameters);
+Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                         Eint NumberOfGridPoints, Eint NumberOfParticles,
+                                         FLOAT SphereCenter[], Real SphereRadius, char *Name);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			  SiblingGridList SiblingList[],
-			  Eint level, TopGridData *MetaData, 
-			  ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
+                           SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
+                           ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
 Eint CommunicationInitialize(int *argc, char **argv[]);
 Eint CommunicationFinalize();
 void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
-		      Real critical_density, Real BoxSize,
-		      FLOAT *Center, FLOAT OuterEdge, FLOAT MeanVelocity[MAX_DIMENSION][3], 
-		      Eint NumberOfPoints, FLOAT *ProfileRadius, FLOAT ProfileValue[][MAX_PROFILES],
-		      FLOAT ProfileWeight[][MAX_PROFILES], const char *ProfileName[MAX_PROFILES],
-		      AnalyzeClusterParameters *parameters);
+                      Real critical_density, Real BoxSize, FLOAT *Center, FLOAT OuterEdge,
+                      FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfPoints,
+                      FLOAT *ProfileRadius, FLOAT ProfileValue[][MAX_PROFILES],
+                      FLOAT ProfileWeight[][MAX_PROFILES], const char *ProfileName[MAX_PROFILES],
+                      AnalyzeClusterParameters *parameters);
 void my_exit(Eint status);
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank,
-				 Eint TopGridDims[]);
+Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
 Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
-Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, 
-              Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, 
-              Real *TemperatureUnits, Real *TimeUnits,
+Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
+                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
               Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-int main(int argc, char *argv[])
-{
+int main(int argc, char *argv[]) {
   CommunicationInitialize(&argc, &argv);
 
   /* Main declarations */
@@ -107,8 +96,8 @@ int main(int argc, char *argv[])
 
   /* Initialize */
 
-  debug                = (MyProcessorNumber == ROOT_PROCESSOR) ? TRUE : FALSE;
-  char *myname         = argv[0];
+  debug = (MyProcessorNumber == ROOT_PROCESSOR) ? TRUE : FALSE;
+  char *myname = argv[0];
   AnalyzeClusterParameters parameters;
 
   /* general declarations. */
@@ -133,154 +122,144 @@ int main(int argc, char *argv[])
 
   /* Read the saved file. */
 
-  SetDefaultGlobalValues(MetaData); 
+  SetDefaultGlobalValues(MetaData);
 
   // First expect to read in packed-HDF5
   Real dummy;
 #ifdef USE_HDF5_GROUPS
   if (Group_ReadAllData(argv[1], &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
-	enzo::print(stderr, "Error in Group_ReadAllData {}\n", argv[1]);
-	enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
-      }
-#endif
-      // If not packed-HDF5, then try usual HDF5 or HDF4
-      if (ReadAllData(argv[1], &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
-	if (MyProcessorNumber == ROOT_PROCESSOR) {
-	  enzo::print(stderr, "Error in ReadAllData {}.\n", argv[1]);
-	}
-	my_exit(EXIT_FAILURE);
-      }
-#ifdef USE_HDF5_GROUPS
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "Error in Group_ReadAllData {}\n", argv[1]);
+      enzo::print(stderr, "Probably not in a packed-HDF5 format. Trying other read routines.\n");
     }
+#endif
+    // If not packed-HDF5, then try usual HDF5 or HDF4
+    if (ReadAllData(argv[1], &TopGrid, MetaData, &Exterior, &dummy) == FAIL) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr, "Error in ReadAllData {}.\n", argv[1]);
+      }
+      my_exit(EXIT_FAILURE);
+    }
+#ifdef USE_HDF5_GROUPS
+  }
 #endif
 
   // recursively add levels
 
-  AddLevel(LevelArray, &TopGrid, 0);    
+  AddLevel(LevelArray, &TopGrid, 0);
 
   /* Read the anyl parameter file. */
 
   Eint NumberOfCenters;
-  FLOAT *CenterList[MAX_DIMENSION]; 
+  FLOAT *CenterList[MAX_DIMENSION];
 
-  AnalyzeClusterReadParameterFile(argv[2], NumberOfCenters, CenterList,  
-				  &parameters);
+  AnalyzeClusterReadParameterFile(argv[2], NumberOfCenters, CenterList, &parameters);
 
   Eint NumberOfPoints = parameters.npoints;
 
   /* Set default constants for Cosmology Simulation(Type=30) if ComovingCoordinates = 0 */
 
   if (ComovingCoordinates != 1) {
-    InitialRedshift = 0; 
+    InitialRedshift = 0;
     //    FinalRedshift = 0;
-    HubbleConstantNow = 0.7; 
+    HubbleConstantNow = 0.7;
     OmegaMatterNow = 0.3;
     OmegaLambdaNow = 0.7;
     //    float ComovingBoxSize = 1;
     //    float MaxExpansionRate = 1;
-  }  
+  }
 
   /* From the time, compute the current redshift. */
 
-  FLOAT a=1, dadt, CurrentRedshift = 0.0;
+  FLOAT a = 1, dadt, CurrentRedshift = 0.0;
   Real OmegaCurvatureNow = 0.0, Esquared, critical_density = 1.0;
   if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(LevelArray[0]->GridData->ReturnTime(),
-					&a, &dadt) == FAIL) {
+    if (CosmologyComputeExpansionFactor(LevelArray[0]->GridData->ReturnTime(), &a, &dadt) == FAIL) {
       enzo::print(stderr, "Error in ComputeExpansionFactor.\n");
       my_exit(EXIT_FAILURE);
     }
 
-    CurrentRedshift = (1.0+InitialRedshift)/a - 1.0;
+    CurrentRedshift = (1.0 + InitialRedshift) / a - 1.0;
 
     /* If unset, then set virial_dens according to spherical top-hot collapse
        (see Bryan & Norman 1998). */
 
     OmegaCurvatureNow = 1.0 - OmegaMatterNow - OmegaLambdaNow;
-    Esquared = OmegaMatterNow    * pow(1.0+CurrentRedshift, 3) +
-               OmegaCurvatureNow * pow(1.0+CurrentRedshift, 2) +
-               OmegaLambdaNow;
-    Real x = OmegaMatterNow * pow(1.0+CurrentRedshift, 3) / Esquared - 1.0;
+    Esquared = OmegaMatterNow * pow(1.0 + CurrentRedshift, 3) +
+               OmegaCurvatureNow * pow(1.0 + CurrentRedshift, 2) + OmegaLambdaNow;
+    Real x = OmegaMatterNow * pow(1.0 + CurrentRedshift, 3) / Esquared - 1.0;
     if (parameters.virial_dens < 0) {
       if (OmegaCurvatureNow < 1.0e-4)
-	parameters.virial_dens = 18.0*pi*pi + 82.0*x - 39.0*x*x;
+        parameters.virial_dens = 18.0 * pi * pi + 82.0 * x - 39.0 * x * x;
       else if (OmegaLambdaNow < 1.0e-4)
-	parameters.virial_dens = 18.0*pi*pi + 60.0*x - 32.0*x*x;
+        parameters.virial_dens = 18.0 * pi * pi + 60.0 * x - 32.0 * x * x;
       else {
-	enzo::print("This cosmology not supported.\n");
-	my_exit(EXIT_FAILURE);
+        enzo::print("This cosmology not supported.\n");
+        my_exit(EXIT_FAILURE);
       }
     }
 
-    critical_density = 2.78e11*pow(HubbleConstantNow, 2) * Esquared;
+    critical_density = 2.78e11 * pow(HubbleConstantNow, 2) * Esquared;
 
-  } // end: if (ComovingCoordinates)
+  }  // end: if (ComovingCoordinates)
 
-  else { 
-
-    CurrentRedshift = (1.0+InitialRedshift)/a - 1.0;
+  else {
+    CurrentRedshift = (1.0 + InitialRedshift) / a - 1.0;
 
     OmegaCurvatureNow = 1.0 - OmegaMatterNow - OmegaLambdaNow;
-    Esquared = OmegaMatterNow    * pow(1.0+CurrentRedshift, 3) +
-               OmegaCurvatureNow * pow(1.0+CurrentRedshift, 2) +
-               OmegaLambdaNow;
+    Esquared = OmegaMatterNow * pow(1.0 + CurrentRedshift, 3) +
+               OmegaCurvatureNow * pow(1.0 + CurrentRedshift, 2) + OmegaLambdaNow;
   }
 
   /* Set BoxSize. */
 
-  Real BoxSize = 1; 
+  Real BoxSize = 1;
 
-  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
-        TemperatureUnits = 1; 
+  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
 
-  if (ComovingCoordinates)  {
-    BoxSize = ComovingBoxSize/HubbleConstantNow;  
+  if (ComovingCoordinates) {
+    BoxSize = ComovingBoxSize / HubbleConstantNow;
     // Added by Matt Turk, to get TimeUnits.
-    if (CosmologyGetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-			  &TimeUnits, &VelocityUnits, 
-			  LevelArray[0]->GridData->ReturnTime()) == FAIL) {
+    if (CosmologyGetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits,
+                          &VelocityUnits, LevelArray[0]->GridData->ReturnTime()) == FAIL) {
       enzo::print(stderr, "Error in CosmologyGetUnits.\n");
       return FAIL;
     }
-  }
-  else {
-    
-    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,  
-              &TimeUnits, &VelocityUnits, LevelArray[0]->GridData->ReturnTime()) == FAIL) {
+  } else {
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 LevelArray[0]->GridData->ReturnTime()) == FAIL) {
       enzo::print(stderr, "Error in GetUnits.\n");
       return FAIL;
     }
 
-    BoxSize = LengthUnits/Mpc;  
-
+    BoxSize = LengthUnits / Mpc;
   }
 
-  FLOAT InnerEdge = parameters.rinner/BoxSize, OuterEdge = parameters.router/BoxSize;  
+  FLOAT InnerEdge = parameters.rinner / BoxSize, OuterEdge = parameters.router / BoxSize;
 
-  BoxSize *= a/(1+InitialRedshift); 
+  BoxSize *= a / (1 + InitialRedshift);
 
   /* ------------------------------------------------------------ */
   /* Set the boundary conditions.                                 */
 
-  if (debug) enzo::print("->setting BCs\n");
+  if (debug)
+    enzo::print("->setting BCs\n");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    if (debug) enzo::print("level {}\n", level);
+    if (debug)
+      enzo::print("level {}\n", level);
     NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
     if (level > 0)
       for (grid = 0; grid < NumberOfGrids; grid++)
-	Grids[grid]->ParentGrid->GridData->SetTime(
-				       Grids[grid]->GridData->ReturnTime());
+        Grids[grid]->ParentGrid->GridData->SetTime(Grids[grid]->GridData->ReturnTime());
 
     /*----------------------------------------------*/
     /* Create chaining mesh for FastSiblingLocator. */
     /*----------------------------------------------*/
-    
+
     /* Initialize the chaining mesh used in the FastSiblingLocator. */
 
     ChainingMeshStructure ChainingMesh;
-    FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank,
-				 MetaData.TopGridDims);
+    FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank, MetaData.TopGridDims);
     SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
     if (SiblingList == NULL) {
       enzo::print(stderr, "Error allocating SiblingList\n");
@@ -295,37 +274,36 @@ int main(int argc, char *argv[])
     /* For each grid, get a list of possible siblings from the chaining mesh. */
 
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-      if (Grids[grid1]->GridData->
-	  FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList[grid1],
-				     MetaData.LeftFaceBoundaryCondition,
-				     MetaData.RightFaceBoundaryCondition) == FAIL) {
-	enzo::print(stderr, "Error in grid->FastSiblingLocatorFindSiblings.\n");
-	return FAIL;
+      if (Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
+              &ChainingMesh, &SiblingList[grid1], MetaData.LeftFaceBoundaryCondition,
+              MetaData.RightFaceBoundaryCondition) == FAIL) {
+        enzo::print(stderr, "Error in grid->FastSiblingLocatorFindSiblings.\n");
+        return FAIL;
       }
 
     /* Clean up the chaining mesh. */
 
-    FastSiblingLocatorFinalize(&ChainingMesh);	
+    FastSiblingLocatorFinalize(&ChainingMesh);
 
-    SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, &MetaData, 
-			  &Exterior, LevelArray[level]);
+    SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, &MetaData, &Exterior,
+                          LevelArray[level]);
 
-  } // ENDFOR level
+  }  // ENDFOR level
 
   /* ------------------------------------------------------------ */
   /* Zero the solution (on this grid) which is underneath any subgrid
      (so we get only the high resolution solution from the subgrid). */
 
-  if (debug) enzo::print("->zeroing redundant solution\n");
-  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY-1; level++) {
+  if (debug)
+    enzo::print("->zeroing redundant solution\n");
+  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++) {
     Temp = LevelArray[level];
     while (Temp != NULL) {
       Temp->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-      Temp2 = LevelArray[level+1];
+      Temp2 = LevelArray[level + 1];
       while (Temp2 != NULL) {
-	Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, 
-						 ZERO_UNDER_SUBGRID_FIELD);
-	Temp2 = Temp2->NextGridThisLevel;
+        Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, ZERO_UNDER_SUBGRID_FIELD);
+        Temp2 = Temp2->NextGridThisLevel;
       }
       Temp = Temp->NextGridThisLevel;
     }
@@ -362,102 +340,100 @@ int main(int argc, char *argv[])
     Real MaxDensity = -huge_number;
     //float MinCoolingTime = huge_number;
     if (Center[0] == FLOAT_UNDEFINED) {
-      if (debug) enzo::print("->finding maximum\n");
+      if (debug)
+        enzo::print("->finding maximum\n");
       for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    //float MinCoolingTime = huge_number;
-	Temp = LevelArray[level];
-     enzo::print("LEVEL = {}\n", level+1);
-	while (Temp != NULL) {
-      //printf("\tlevel = %i grid = %i\n", level+1, gridID++);
-	  Temp->GridData->FindMaximumBaryonDensity(Center, &MaxDensity);
-      //Temp->GridData->FindMinimumCoolingTime(CTCenter, &MinCoolingTime);
-	  Temp = Temp->NextGridThisLevel;
-	}
-     //printf("-> -> MinCoolingTime = %g (TU = %0.4e)\n", MinCoolingTime,TimeUnits);
-     //printf("-> -> Center = %g %g %g\n", CTCenter[0],CTCenter[1],CTCenter[2]);
+        //float MinCoolingTime = huge_number;
+        Temp = LevelArray[level];
+        enzo::print("LEVEL = {}\n", level + 1);
+        while (Temp != NULL) {
+          //printf("\tlevel = %i grid = %i\n", level+1, gridID++);
+          Temp->GridData->FindMaximumBaryonDensity(Center, &MaxDensity);
+          //Temp->GridData->FindMinimumCoolingTime(CTCenter, &MinCoolingTime);
+          Temp = Temp->NextGridThisLevel;
+        }
+        //printf("-> -> MinCoolingTime = %g (TU = %0.4e)\n", MinCoolingTime,TimeUnits);
+        //printf("-> -> Center = %g %g %g\n", CTCenter[0],CTCenter[1],CTCenter[2]);
       }
 
 #ifdef USE_MPI
 
       if (NumberOfProcessors > 1) {
+        /* Copy center and maxdensity into a buffer and send to root. */
 
-	/* Copy center and maxdensity into a buffer and send to root. */
+        FLOAT Buffer1[MAX_DIMENSION + 1], *Buffer2;
+        Buffer2 = new FLOAT[NumberOfProcessors * (MAX_DIMENSION + 1)];
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          Buffer1[dim + 1] = Center[dim];
+        Buffer1[0] = FLOAT(MaxDensity);
+        MPI_Gather(Buffer1, MAX_DIMENSION + 1, enzo::mpi_type<Coord>(), Buffer2,
+                   NumberOfProcessors * (MAX_DIMENSION + 1), enzo::mpi_type<Coord>(),
+                   ROOT_PROCESSOR, MPI_COMM_WORLD);
 
-	FLOAT Buffer1[MAX_DIMENSION+1], *Buffer2;
-	Buffer2 = new FLOAT[NumberOfProcessors*(MAX_DIMENSION+1)];
-	for (dim = 0; dim < MAX_DIMENSION; dim++)
-	  Buffer1[dim+1] = Center[dim];
-	Buffer1[0] = FLOAT(MaxDensity);
-	MPI_Gather(Buffer1, MAX_DIMENSION+1, enzo::mpi_type<Coord>(), 
-		   Buffer2, NumberOfProcessors*(MAX_DIMENSION+1), enzo::mpi_type<Coord>(),
-		   ROOT_PROCESSOR, MPI_COMM_WORLD);
+        /* Find max on root. */
 
-	/* Find max on root. */
+        Eint MaxIndex = 0;
+        if (MyProcessorNumber == ROOT_PROCESSOR)
+          for (i = 0; i < NumberOfProcessors; i++)
+            if (Buffer2[i * (MAX_DIMENSION + 1)] > MaxDensity) {
+              MaxIndex = i * (MAX_DIMENSION + 1);
+              MaxDensity = Buffer2[i * (MAX_DIMENSION + 1)];
+            }
 
-	Eint MaxIndex = 0;
-	if (MyProcessorNumber == ROOT_PROCESSOR)
-	  for (i = 0; i < NumberOfProcessors; i++)
-	    if (Buffer2[i*(MAX_DIMENSION+1)] > MaxDensity) {
-	      MaxIndex = i*(MAX_DIMENSION+1);
-	      MaxDensity = Buffer2[i*(MAX_DIMENSION+1)];
-	    }
+        /* Broadcast back center and maxdensity. */
 
-	/* Broadcast back center and maxdensity. */
-
-	MPI_Bcast(Buffer2+MaxIndex, MAX_DIMENSION+1, enzo::mpi_type<Coord>(), 
-		  ROOT_PROCESSOR, MPI_COMM_WORLD);
-	MaxDensity = Real(Buffer2[MaxIndex]);
-	for (dim = 0; dim < MAX_DIMENSION; dim++)
-	  Center[dim] = Buffer2[MaxIndex+dim+1];
-	delete [] Buffer2;
-
+        MPI_Bcast(Buffer2 + MaxIndex, MAX_DIMENSION + 1, enzo::mpi_type<Coord>(), ROOT_PROCESSOR,
+                  MPI_COMM_WORLD);
+        MaxDensity = Real(Buffer2[MaxIndex]);
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          Center[dim] = Buffer2[MaxIndex + dim + 1];
+        delete[] Buffer2;
       }
 
-#endif /* USE_MPI */      
+#endif /* USE_MPI */
 
-    } // end: if (Center[0] == FLOAT_UNDEFINED)
+    }  // end: if (Center[0] == FLOAT_UNDEFINED)
 
     /* ------------------------------------------------------------ */
     /* Set up radial grid. */
 
-    FLOAT ProfileValue[MAX_BINS][MAX_PROFILES], ProfileRadius[MAX_BINS+1],
-          ProfileWeight[MAX_BINS][MAX_PROFILES];
+    FLOAT ProfileValue[MAX_BINS][MAX_PROFILES], ProfileRadius[MAX_BINS + 1],
+        ProfileWeight[MAX_BINS][MAX_PROFILES];
     const char *ProfileName[MAX_PROFILES];
 
     for (i = 0; i < MAX_PROFILES; i++) {
       for (j = 0; j < MAX_BINS; j++) {
-	ProfileValue[j][i] = 0.0;
-	ProfileWeight[j][i] = 0.0;
+        ProfileValue[j][i] = 0.0;
+        ProfileWeight[j][i] = 0.0;
       }
       ProfileName[i] = NULL;
     }
 
-    /* Compute radii (ProfileRadius is inner edge of bin). */ 
+    /* Compute radii (ProfileRadius is inner edge of bin). */
 
     ProfileRadius[0] = 0;
-    Real dlogRadius = (log10(OuterEdge) - log10(InnerEdge)) /
-      Real(NumberOfPoints-1);
-    for (i = 1; i < NumberOfPoints+1; i++)
-      ProfileRadius[i] = enzo::pow(10, log10(InnerEdge) + Real(i-1)*dlogRadius); 
+    Real dlogRadius = (log10(OuterEdge) - log10(InnerEdge)) / Real(NumberOfPoints - 1);
+    for (i = 1; i < NumberOfPoints + 1; i++)
+      ProfileRadius[i] = enzo::pow(10, log10(InnerEdge) + Real(i - 1) * dlogRadius);
 
     /* Linearly binned "ProfileRadius2" for .Vertical profile only 
        becuase logarithmic interval may not make sense for vertical profile. - Ji-hoon Kim */
 
-    FLOAT ProfileRadius2[MAX_BINS+1];  
+    FLOAT ProfileRadius2[MAX_BINS + 1];
     ProfileRadius2[0] = 0;
-    Real dRadius = (OuterEdge - InnerEdge) /
-      Real(NumberOfPoints-1);
-    for (i = 1; i < NumberOfPoints+1; i++)
-      ProfileRadius2[i] = InnerEdge + Real(i-1)*dRadius;  
+    Real dRadius = (OuterEdge - InnerEdge) / Real(NumberOfPoints - 1);
+    for (i = 1; i < NumberOfPoints + 1; i++)
+      ProfileRadius2[i] = InnerEdge + Real(i - 1) * dRadius;
 
-    /* ------------------------------------------------------------ */  
+    /* ------------------------------------------------------------ */
     /* Calculate rvirial. */
     /* Compute total density and find rvir (dvir is overdensity of virial_dens 
        M(solar)/Mpc^3). */
 
     /* First, compute profiles. */
 
-    if (debug) enzo::print("->computing r_virial (now with critical_dens)\n");
+    if (debug)
+      enzo::print("->computing r_virial (now with critical_dens)\n");
     FLOAT MeanVelocity[MAX_DIMENSION][3], MeanVelocityWeight[MAX_DIMENSION][3];
     for (i = 0; i < MAX_DIMENSION; i++) {
       MeanVelocity[i][0] = 0;
@@ -466,10 +442,9 @@ int main(int argc, char *argv[])
 
     Real rvir = 0, mvir = 0, mvir_gas = 0, spin_gas = 0, spin_dm = 0, mvir_star = 0, r500 = 0;
 
-    FindVirialRadius(LevelArray, rvir, r500,
-                     critical_density, BoxSize, Center, OuterEdge, MeanVelocity,
-                     NumberOfPoints, ProfileRadius, ProfileValue, ProfileWeight, ProfileName,
-                     &parameters);
+    FindVirialRadius(LevelArray, rvir, r500, critical_density, BoxSize, Center, OuterEdge,
+                     MeanVelocity, NumberOfPoints, ProfileRadius, ProfileValue, ProfileWeight,
+                     ProfileName, &parameters);
 
     if (rvir > OuterEdge || rvir == 0) {
       enzo::print("warning: rvir ({:0.9e}) > OuterEdge ({})\n", rvir, enzo::full_prec(OuterEdge));
@@ -482,37 +457,36 @@ int main(int argc, char *argv[])
 // Loop 100 times to find the centroid of the halo.
 #define MAX_ITERATIONS 100
     for (i = 0; i < MAX_ITERATIONS; i++) {
-      rnew = 0.90*rnew;
-      enzo::print("NewCenter({}) = {:f} {:f} {:f}  r = {:g}\n", i, Center[0], Center[1], Center[2], rnew);
+      rnew = 0.90 * rnew;
+      enzo::print("NewCenter({}) = {:f} {:f} {:f}  r = {:g}\n", i, Center[0], Center[1], Center[2],
+                  rnew);
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	    NewCenter[dim] = 0;
+        NewCenter[dim] = 0;
       NewCenterWeight = 0;
       for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-	    LevelHierarchyEntry *Temp = LevelArray[level];
-	    while (Temp != NULL) {
-	      Temp->GridData->FindMeanVelocityAndCenter(Center, rnew, NewCenter, NewCenterWeight,
-						    MeanVelocity, MeanVelocityWeight);
-	      Temp = Temp->NextGridThisLevel;
-	    }
+        LevelHierarchyEntry *Temp = LevelArray[level];
+        while (Temp != NULL) {
+          Temp->GridData->FindMeanVelocityAndCenter(Center, rnew, NewCenter, NewCenterWeight,
+                                                    MeanVelocity, MeanVelocityWeight);
+          Temp = Temp->NextGridThisLevel;
+        }
       }
       CommunicationAllSumValues(NewCenter, MAX_DIMENSION);
       CommunicationAllSumValues(&NewCenterWeight, 1);
 
       for (dim = 0; dim < MAX_DIMENSION; dim++)
-	if (NewCenterWeight > 0) {
-	  NewCenter[dim] /= NewCenterWeight;
-	  Center[dim] += NewCenter[dim];
-	}
-//      printf("shift = %g %g %g  weight = %g\n", NewCenter[0], NewCenter[1], NewCenter[2], NewCenterWeight);
+        if (NewCenterWeight > 0) {
+          NewCenter[dim] /= NewCenterWeight;
+          Center[dim] += NewCenter[dim];
+        }
+      //      printf("shift = %g %g %g  weight = %g\n", NewCenter[0], NewCenter[1], NewCenter[2], NewCenterWeight);
     }
 
-    FindVirialRadius(LevelArray, rvir, r500, 
-		     critical_density, BoxSize, Center, OuterEdge, MeanVelocity,
-		     NumberOfPoints, ProfileRadius, ProfileValue, ProfileWeight, ProfileName,
-		     &parameters);
-    
-    mvir = pow(rvir*BoxSize, 3)*4.0/3.0*pi*critical_density*
-           parameters.virial_dens;
+    FindVirialRadius(LevelArray, rvir, r500, critical_density, BoxSize, Center, OuterEdge,
+                     MeanVelocity, NumberOfPoints, ProfileRadius, ProfileValue, ProfileWeight,
+                     ProfileName, &parameters);
+
+    mvir = pow(rvir * BoxSize, 3) * 4.0 / 3.0 * pi * critical_density * parameters.virial_dens;
 
     /* ------------------------------------------------------------ */
     /* Calculate the mean velocity. */
@@ -523,161 +497,157 @@ int main(int argc, char *argv[])
       MeanVelocityWeight[i][0] = 0;
       MeanVelocityWeight[i][1] = 0;
     }
-    FLOAT MeanVelocityOuterEdge = parameters.MeanVelocityVirialFraction*rvir;
+    FLOAT MeanVelocityOuterEdge = parameters.MeanVelocityVirialFraction * rvir;
 
-    if (debug) enzo::print("->finding mean velocity\n");
+    if (debug)
+      enzo::print("->finding mean velocity\n");
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-	Temp->GridData->FindMeanVelocityAndCenter(Center, MeanVelocityOuterEdge,
-						  NewCenter, NewCenterWeight,
-						  MeanVelocity, MeanVelocityWeight);
-	Temp = Temp->NextGridThisLevel;
+        Temp->GridData->FindMeanVelocityAndCenter(Center, MeanVelocityOuterEdge, NewCenter,
+                                                  NewCenterWeight, MeanVelocity,
+                                                  MeanVelocityWeight);
+        Temp = Temp->NextGridThisLevel;
       }
     }
-    CommunicationAllSumValues(&MeanVelocity[0][0], MAX_DIMENSION*2);
-    CommunicationAllSumValues(&MeanVelocityWeight[0][0], MAX_DIMENSION*2);
+    CommunicationAllSumValues(&MeanVelocity[0][0], MAX_DIMENSION * 2);
+    CommunicationAllSumValues(&MeanVelocityWeight[0][0], MAX_DIMENSION * 2);
 
     /* Compute mean velocities within MeanVelocityOuterEdge for gas [0], 
        dm [1], and total [2]. */
 
     for (i = 0; i < MAX_DIMENSION; i++) {
       if ((MeanVelocityWeight[i][0] + MeanVelocityWeight[i][1]) > 0)
-	MeanVelocity[i][2] = (MeanVelocity[i][0] + MeanVelocity[i][1])/
-	  (MeanVelocityWeight[i][0] + MeanVelocityWeight[i][1]);
+        MeanVelocity[i][2] = (MeanVelocity[i][0] + MeanVelocity[i][1]) /
+                             (MeanVelocityWeight[i][0] + MeanVelocityWeight[i][1]);
       if (MeanVelocityWeight[i][0] > 0)
-	MeanVelocity[i][0] /= MeanVelocityWeight[i][0];
+        MeanVelocity[i][0] /= MeanVelocityWeight[i][0];
       if (MeanVelocityWeight[i][1] > 0)
-	MeanVelocity[i][1] /= MeanVelocityWeight[i][1];
+        MeanVelocity[i][1] /= MeanVelocityWeight[i][1];
     }
 
     /* Set Tvirial (in K) and (if required) the cold temperature cutoff
        (from Bryan & Norman, 1998). */
 
-    Real mu = 1.22;    // Set the mean mass per particle either to fully
+    Real mu = 1.22;     // Set the mean mass per particle either to fully
     if (mvir > 1.0e13)  //   ionized or fully neutral depending on (arbitrary)
       mu = 0.59;        //    cutoff.
     Real Tvir = parameters.VirialTemperatureNormalization * 2.73e7 * mu *
-                 pow(mvir/1.0e15, 2.0/3.0) * 
-                 pow(HubbleConstantNow*HubbleConstantNow*
-		     parameters.virial_dens * Esquared, Real(1.0/3.0));
+                pow(mvir / 1.0e15, 2.0 / 3.0) *
+                pow(HubbleConstantNow * HubbleConstantNow * parameters.virial_dens * Esquared,
+                    Real(1.0 / 3.0));
     if (parameters.ColdTemperatureCutoffVirialFraction > 0)
-      parameters.ColdTemperatureCutoff = 
-	parameters.ColdTemperatureCutoffVirialFraction * Tvir;
+      parameters.ColdTemperatureCutoff = parameters.ColdTemperatureCutoffVirialFraction * Tvir;
 
     /* ------------------------------------------------------------ */
     /* Calculate profiles. */
 
     for (i = 0; i < MAX_PROFILES; i++) {
       for (j = 0; j < MAX_BINS; j++) {
-	ProfileValue[j][i] = 0;
-	ProfileWeight[j][i] = 0;
+        ProfileValue[j][i] = 0;
+        ProfileWeight[j][i] = 0;
       }
       ProfileName[i] = NULL;
     }
 
-    if (debug) enzo::print("->finding profiles\n");
+    if (debug)
+      enzo::print("->finding profiles\n");
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-	Temp->GridData->AddToRadialProfile(Center, OuterEdge, MeanVelocity, 
-					   NumberOfPoints, ProfileRadius,
-					   ProfileValue, ProfileWeight,
-					   ProfileName, &parameters);
-	Temp = Temp->NextGridThisLevel;
+        Temp->GridData->AddToRadialProfile(Center, OuterEdge, MeanVelocity, NumberOfPoints,
+                                           ProfileRadius, ProfileValue, ProfileWeight, ProfileName,
+                                           &parameters);
+        Temp = Temp->NextGridThisLevel;
       }
     }
-    CommunicationAllSumValues(&ProfileValue[0][0], MAX_BINS*MAX_PROFILES);
-    CommunicationAllSumValues(&ProfileWeight[0][0], MAX_BINS*MAX_PROFILES);
+    CommunicationAllSumValues(&ProfileValue[0][0], MAX_BINS * MAX_PROFILES);
+    CommunicationAllSumValues(&ProfileWeight[0][0], MAX_BINS * MAX_PROFILES);
 
-    /* Compute the cummulative mass and overdensity. */    
+    /* Compute the cummulative mass and overdensity. */
 
     for (j = 0; j < NumberOfPoints; j++) {
-
       /* Compute the mass (gas+dm+star), in M(solar), within this annalus. */
 
-      ProfileValue[j][38] = ProfileValue[j][0] + ProfileValue[j][30] +
-	                    ProfileValue[j][60];
+      ProfileValue[j][38] = ProfileValue[j][0] + ProfileValue[j][30] + ProfileValue[j][60];
 
-      /* Keep a running sum of the total mass within radius j+1. */  
+      /* Keep a running sum of the total mass within radius j+1. */
 
-      ProfileValue[j][29] = ProfileValue[enzo::max(j-1,0)][29] + ProfileValue[j][0];
-      ProfileValue[j][57] = ProfileValue[enzo::max(j-1,0)][57] + ProfileValue[j][30];
-      ProfileValue[j][68] = ProfileValue[enzo::max(j-1,0)][68] + ProfileValue[j][60];
-      ProfileValue[j][90] = ProfileValue[enzo::max(j-1,0)][90] + ProfileValue[j][83]; 
+      ProfileValue[j][29] = ProfileValue[enzo::max(j - 1, 0)][29] + ProfileValue[j][0];
+      ProfileValue[j][57] = ProfileValue[enzo::max(j - 1, 0)][57] + ProfileValue[j][30];
+      ProfileValue[j][68] = ProfileValue[enzo::max(j - 1, 0)][68] + ProfileValue[j][60];
+      ProfileValue[j][90] = ProfileValue[enzo::max(j - 1, 0)][90] + ProfileValue[j][83];
 
       if (j > 0)
-	ProfileValue[j][38] += ProfileValue[j-1][38];
+        ProfileValue[j][38] += ProfileValue[j - 1][38];
 
       /* Compute the average overdensity within the sphere with radius [j+1].*/
-      
-      ProfileValue[j][39] = ProfileValue[j][38] / 
-	(pow(ProfileRadius[j+1]*BoxSize, 3) * 4.0*pi/3.0) / critical_density;   
+
+      ProfileValue[j][39] = ProfileValue[j][38] /
+                            (pow(ProfileRadius[j + 1] * BoxSize, 3) * 4.0 * pi / 3.0) /
+                            critical_density;
 
       /* Compute the dynamical time within the sphere with radius j+1. */
 
-      ProfileValue[j][22] = sqrt(3*pi/(16*GravConst*
-				       enzo::max(ProfileValue[j][39],1e-20)*
-				       critical_density*SolarMass/(Mpc*Mpc*Mpc)));
+      ProfileValue[j][22] = sqrt(3 * pi /
+                                 (16 * GravConst * enzo::max(ProfileValue[j][39], 1e-20) *
+                                  critical_density * SolarMass / (Mpc * Mpc * Mpc)));
     }
 
     ProfileName[22] = "T_dyn (s)";
-    ProfileName[39] = "od_total";   
-    ProfileName[29] = "m_gas (Ms)";   
-    ProfileName[38] = "m_total (Ms)";  
-    ProfileName[57] = "m_dm (Ms)";   
+    ProfileName[39] = "od_total";
+    ProfileName[29] = "m_gas (Ms)";
+    ProfileName[38] = "m_total (Ms)";
+    ProfileName[57] = "m_dm (Ms)";
     if (ProfileName[60] != NULL)
-      ProfileName[68] = "m_star (Ms)"; 
-    ProfileName[90] = "m_gas_metal (Ms)";   
-    
+      ProfileName[68] = "m_star (Ms)";
+    ProfileName[90] = "m_gas_metal (Ms)";
+
     /* If the ProfileWeight is < 0, it is to be replaced by the effective 
-       volume in the annulus. */  
+       volume in the annulus. */
 
     for (i = 0; i < MAX_PROFILES; i++)
       for (j = 0; j < NumberOfPoints; j++)
-	if (ProfileWeight[j][i] < 0)
-	  ProfileWeight[j][i] = pow(BoxSize, 3) * 4.0*pi/3.0 *
-	    (pow(ProfileRadius[j+1], 3) - pow(ProfileRadius[j], 3));
+        if (ProfileWeight[j][i] < 0)
+          ProfileWeight[j][i] = pow(BoxSize, 3) * 4.0 * pi / 3.0 *
+                                (pow(ProfileRadius[j + 1], 3) - pow(ProfileRadius[j], 3));
 
     /* Normalize profile values by dividing each by it's cumulative weight. */
 
     for (i = 0; i < MAX_PROFILES; i++)
       for (j = 0; j < NumberOfPoints; j++) {
+        if (ProfileWeight[j][i] > 0.0) {
+          ProfileValue[j][i] /= ProfileWeight[j][i];
+          /*        fprintf(stderr,"profile is greater than zero! %i\n ",i);*/
+        }
 
-	if (ProfileWeight[j][i] > 0.0){
-	  ProfileValue[j][i] /= ProfileWeight[j][i];  
-	  /*        fprintf(stderr,"profile is greater than zero! %i\n ",i);*/
-
-	}
-
-	/* If this is a radial velocity dispersion, subtract the mean velocity   
+        /* If this is a radial velocity dispersion, subtract the mean velocity   
 	   which MUST be the profile immediately before. */
 
-	if (ProfileName[i] != NULL)
-	  if (strstr(ProfileName[i], "vr_rms") != NULL)
-	    ProfileValue[j][i] -= pow(ProfileValue[j][i-1],2);
+        if (ProfileName[i] != NULL)
+          if (strstr(ProfileName[i], "vr_rms") != NULL)
+            ProfileValue[j][i] -= pow(ProfileValue[j][i - 1], 2);
 
-	/* If this is a velocity rms profile, convert from 3D ms to 3D rms. */  
- 
-	if (ProfileName[i] != NULL)
-	  if (strstr(ProfileName[i], "_rms") != NULL) {
-	    ProfileValue[j][i] = sqrt(enzo::max(fabs(ProfileValue[j][i]),0.0)/1.0);
-	    //	    fprintf(stderr, "%"GOUTSYM"\n ", ProfileValue[j][i]);
-	  }
+        /* If this is a velocity rms profile, convert from 3D ms to 3D rms. */
+
+        if (ProfileName[i] != NULL)
+          if (strstr(ProfileName[i], "_rms") != NULL) {
+            ProfileValue[j][i] = sqrt(enzo::max(fabs(ProfileValue[j][i]), 0.0) / 1.0);
+            //	    fprintf(stderr, "%"GOUTSYM"\n ", ProfileValue[j][i]);
+          }
       }
 
     /* Compute the dark matter relaxation time due to the finite
        number of particles (from (8-71) in Binney & Tremaine). */
-    
+
     for (j = 0; j < NumberOfPoints; j++)
       if (ProfileValue[j][32] > 1) {
-	ProfileValue[j][56] = 0.34 * pow(ProfileValue[j][31]*1e5, 3) /
-	  (pow(GravConst, 2) * 
-	   (ProfileValue[j][30]*ProfileWeight[j][30] / 
-	    ProfileValue[j][32]) * SolarMass *
-	   ProfileValue[j][30] * SolarMass / (Mpc*Mpc*Mpc) *
-	   log(0.4*ProfileValue[j][32]) );
-	ProfileName[56] = "T_relax (s)";
+        ProfileValue[j][56] =
+            0.34 * pow(ProfileValue[j][31] * 1e5, 3) /
+            (pow(GravConst, 2) *
+             (ProfileValue[j][30] * ProfileWeight[j][30] / ProfileValue[j][32]) * SolarMass *
+             ProfileValue[j][30] * SolarMass / (Mpc * Mpc * Mpc) * log(0.4 * ProfileValue[j][32]));
+        ProfileName[56] = "T_relax (s)";
       }
 
     /* Compute the cumulative luminosity and luminosity-weighted
@@ -686,9 +656,9 @@ int main(int argc, char *argv[])
     Real CumLum = 0, CumTemp = 0, CumClump = 0;
     for (j = 0; j < NumberOfPoints; j++) {
       CumLum += ProfileValue[j][3];
-      CumTemp += ProfileValue[j][84]*ProfileValue[j][3];
+      CumTemp += ProfileValue[j][84] * ProfileValue[j][3];
       ProfileValue[j][85] = CumLum;
-      ProfileValue[j][86] = CumTemp/CumLum;
+      ProfileValue[j][86] = CumTemp / CumLum;
     }
     ProfileName[85] = "xray_cumulative_luminosity (erg/s)";
     ProfileName[86] = "temp_gas_cumulative_xray_weighted (K)";
@@ -697,41 +667,39 @@ int main(int argc, char *argv[])
 
     for (j = 0; j < NumberOfPoints; j++) {
       if (ProfileValue[j][0] > 0)
-	ProfileValue[j][87] /= ProfileValue[j][0]*ProfileValue[j][0];
-      CumClump += ProfileValue[j][87]*(ProfileValue[j][29] - 
-	       ( (j==0) ? 0 : ProfileValue[j-1][29]));
-      ProfileValue[j][88] = CumClump/ProfileValue[j][29];
+        ProfileValue[j][87] /= ProfileValue[j][0] * ProfileValue[j][0];
+      CumClump +=
+          ProfileValue[j][87] * (ProfileValue[j][29] - ((j == 0) ? 0 : ProfileValue[j - 1][29]));
+      ProfileValue[j][88] = CumClump / ProfileValue[j][29];
     }
     ProfileName[88] = "cumulative clumping factor";
 
     /* ------------------------------------------------------------ */
-    /* Compute properties averaged over rvir. */  
+    /* Compute properties averaged over rvir. */
 
-    FLOAT RvirRadius[2], RvirValue[1][MAX_PROFILES],  
-          RvirWeight[1][MAX_PROFILES];
+    FLOAT RvirRadius[2], RvirValue[1][MAX_PROFILES], RvirWeight[1][MAX_PROFILES];
 
     /* Allocate and clear rvir data. */
 
     RvirRadius[0] = 0;
     RvirRadius[1] = rvir;
     for (i = 0; i < MAX_PROFILES; i++) {
-      RvirValue[0][i] = 0;    
+      RvirValue[0][i] = 0;
       RvirWeight[0][i] = 0;
     }
 
     if (rvir > 0) {
-
       /* Find values within rvir. */
 
-      if (debug) enzo::print("->finding rvir average\n");  
+      if (debug)
+        enzo::print("->finding rvir average\n");
       for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-	LevelHierarchyEntry *Temp = LevelArray[level];
-	while (Temp != NULL) {
-	  Temp->GridData->AddToRadialProfile(Center, rvir, MeanVelocity, 1,
-					     RvirRadius, RvirValue, RvirWeight,
-					     ProfileName, &parameters);
-	  Temp = Temp->NextGridThisLevel;
-	}
+        LevelHierarchyEntry *Temp = LevelArray[level];
+        while (Temp != NULL) {
+          Temp->GridData->AddToRadialProfile(Center, rvir, MeanVelocity, 1, RvirRadius, RvirValue,
+                                             RvirWeight, ProfileName, &parameters);
+          Temp = Temp->NextGridThisLevel;
+        }
       }
       CommunicationAllSumValues(&RvirValue[0][0], MAX_BINS);
       CommunicationAllSumValues(&RvirWeight[0][0], MAX_BINS);
@@ -745,31 +713,29 @@ int main(int argc, char *argv[])
       /* If the RvirWeight is < 0, it is replaced by the annulus volume. */
 
       for (i = 0; i < MAX_PROFILES; i++)
-	if (RvirWeight[0][i] < 0) 
-	  RvirWeight[0][i] = pow(BoxSize, 3) * 4.0*pi/3.0 *
-	    (pow(RvirRadius[1], 3) - pow(RvirRadius[0], 3));
+        if (RvirWeight[0][i] < 0)
+          RvirWeight[0][i] =
+              pow(BoxSize, 3) * 4.0 * pi / 3.0 * (pow(RvirRadius[1], 3) - pow(RvirRadius[0], 3));
 
       /* Normalize profile values by dividing each by cumulative weight. */
 
       for (i = 0; i < MAX_PROFILES; i++) {
+        if (RvirWeight[0][i] > 0)
+          RvirValue[0][i] /= RvirWeight[0][i];
 
-	if (RvirWeight[0][i] > 0) 
-	  RvirValue[0][i] /= RvirWeight[0][i];
-
-	/* If this is a radial velocity dispersion, subtract the mean velocity 
+        /* If this is a radial velocity dispersion, subtract the mean velocity 
 	   which MUST be the profile immediately before. */
 
-	if (ProfileName[i] != NULL)
-	  if (strstr(ProfileName[i], "vr_rms") != NULL) {
-	    RvirValue[0][i] -= pow(RvirValue[0][i-1], 2);
-	  }
+        if (ProfileName[i] != NULL)
+          if (strstr(ProfileName[i], "vr_rms") != NULL) {
+            RvirValue[0][i] -= pow(RvirValue[0][i - 1], 2);
+          }
 
-	/* If this is an rms profile, convert from 3D rms^2 to 3D rms. */   
+        /* If this is an rms profile, convert from 3D rms^2 to 3D rms. */
 
-	if (ProfileName[i] != NULL)
-	  if (strstr(ProfileName[i], "_rms") != NULL)
-	    RvirValue[0][i] = sqrt(enzo::max(RvirValue[0][i],0.0)/1.0);
-
+        if (ProfileName[i] != NULL)
+          if (strstr(ProfileName[i], "_rms") != NULL)
+            RvirValue[0][i] = sqrt(enzo::max(RvirValue[0][i], 0.0) / 1.0);
       }
 
       /* Compute the spin parameter.  Note: this is usually defined as    
@@ -777,202 +743,184 @@ int main(int argc, char *argv[])
 	 specific angular momentum (specific energy).*/
 
       //Changed to sqrt(0.5) * sqrt(mv^2) by Matt Turk, 2008-02-12"
-      Real ang_mom, SpinUnits = Mpc * 1.0e5 * 1.0e5 /
-	                         (GravConst * SolarMass);
-      ang_mom = sqrt(RvirValue[0][17]*RvirValue[0][17] +
-		     RvirValue[0][18]*RvirValue[0][18] +
-		     RvirValue[0][19]*RvirValue[0][19] );
-      spin_gas = SpinUnits * ang_mom * sqrt(0.5) *RvirValue[0][1] / mvir;
+      Real ang_mom, SpinUnits = Mpc * 1.0e5 * 1.0e5 / (GravConst * SolarMass);
+      ang_mom = sqrt(RvirValue[0][17] * RvirValue[0][17] + RvirValue[0][18] * RvirValue[0][18] +
+                     RvirValue[0][19] * RvirValue[0][19]);
+      spin_gas = SpinUnits * ang_mom * sqrt(0.5) * RvirValue[0][1] / mvir;
       //spin_gas = SpinUnits * ang_mom *RvirValue[0][1] / mvir;
 
-      ang_mom = sqrt(RvirValue[0][35]*RvirValue[0][35] +
-		     RvirValue[0][36]*RvirValue[0][36] +
-		     RvirValue[0][37]*RvirValue[0][37] );
-      spin_dm = SpinUnits * ang_mom * sqrt(0.5) *RvirValue[0][31] / mvir;
+      ang_mom = sqrt(RvirValue[0][35] * RvirValue[0][35] + RvirValue[0][36] * RvirValue[0][36] +
+                     RvirValue[0][37] * RvirValue[0][37]);
+      spin_dm = SpinUnits * ang_mom * sqrt(0.5) * RvirValue[0][31] / mvir;
       //spin_dm = SpinUnits * ang_mom *RvirValue[0][31] / mvir;
 
       /* Compute clumping factor. */
 
-      RvirValue[0][87] /= RvirValue[0][0]*RvirValue[0][0];
-    } // end: if (rvir > 0)
+      RvirValue[0][87] /= RvirValue[0][0] * RvirValue[0][0];
+    }  // end: if (rvir > 0)
 
     /* ------------------------------------------------------------ */
     /* If requested, compute special clumping factor. */
 
     if (parameters.ComputeClumpingFactor)
-      if (AnalyzeClusterComputeClumpingFactor(LevelArray, &MetaData,
-		 enzo::nint(RvirValue[0][4]), enzo::nint(RvirValue[0][32]), 
-                 Center, rvir, Name) == FAIL) {
-	enzo::print(stderr, "Error in AnalyzeClusterComputeClumpingFactor\n");
-	my_exit(EXIT_FAILURE);
+      if (AnalyzeClusterComputeClumpingFactor(LevelArray, &MetaData, enzo::nint(RvirValue[0][4]),
+                                              enzo::nint(RvirValue[0][32]), Center, rvir,
+                                              Name) == FAIL) {
+        enzo::print(stderr, "Error in AnalyzeClusterComputeClumpingFactor\n");
+        my_exit(EXIT_FAILURE);
       }
 
     /* ------------------------------------------------------------ */
     /* If requested, compute disk properties. */
 
-    if (rvir > 0 && parameters.ComputeDiskInformation) {  
-
+    if (rvir > 0 && parameters.ComputeDiskInformation) {
       /* Allocate space. */
 
       Eint const nimages = 6;
-      Eint image_size = parameters.DiskImageSize*parameters.DiskImageSize;
+      Eint image_size = parameters.DiskImageSize * parameters.DiskImageSize;
       FLOAT *DiskImage[nimages];
       for (j = 0; j < nimages; j++) {
-	DiskImage[j] = new FLOAT[image_size];
-	for (i = 0; i < image_size; i++)
-	  DiskImage[j][i] = 0;
+        DiskImage[j] = new FLOAT[image_size];
+        for (i = 0; i < image_size; i++)
+          DiskImage[j][i] = 0;
       }
 
       /* Compute unit disk vector. */
 
-     Real length = sqrt(RvirValue[0][80]*RvirValue[0][80] +
-		    RvirValue[0][81]*RvirValue[0][81] +
-		    RvirValue[0][82]*RvirValue[0][82]);
+      Real length = sqrt(RvirValue[0][80] * RvirValue[0][80] + RvirValue[0][81] * RvirValue[0][81] +
+                         RvirValue[0][82] * RvirValue[0][82]);
       for (dim = 0; dim < 3; dim++)
-	DiskVector[dim] = RvirValue[0][80+dim]/length;  
+        DiskVector[dim] = RvirValue[0][80 + dim] / length;
 
       /* Get info from grids. */
 
-      if (debug) enzo::print("->finding disk profile\n");
+      if (debug)
+        enzo::print("->finding disk profile\n");
 
       for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-	LevelHierarchyEntry *Temp = LevelArray[level];
-	while (Temp != NULL) {
-	  Temp->GridData->AddToDiskProfile(Center, rvir, MeanVelocity,   
-				       NumberOfPoints,
-				       ProfileRadius,
-				       ProfileValue, ProfileWeight,
-				       ProfileName, &parameters,
-				       DiskVector, DiskImage,
-				       parameters.DiskImageSize, 
-					   parameters.DiskRadius);
-	  Temp = Temp->NextGridThisLevel;
-	}
+        LevelHierarchyEntry *Temp = LevelArray[level];
+        while (Temp != NULL) {
+          Temp->GridData->AddToDiskProfile(Center, rvir, MeanVelocity, NumberOfPoints,
+                                           ProfileRadius, ProfileValue, ProfileWeight, ProfileName,
+                                           &parameters, DiskVector, DiskImage,
+                                           parameters.DiskImageSize, parameters.DiskRadius);
+          Temp = Temp->NextGridThisLevel;
+        }
       }
-      CommunicationSumValues(&ProfileValue[0][100], MAX_BINS*6);
-      CommunicationSumValues(&ProfileWeight[0][100], MAX_BINS*6);
+      CommunicationSumValues(&ProfileValue[0][100], MAX_BINS * 6);
+      CommunicationSumValues(&ProfileWeight[0][100], MAX_BINS * 6);
       for (j = 0; j < nimages; j++)
-	CommunicationSumValues(DiskImage[j], image_size);
+        CommunicationSumValues(DiskImage[j], image_size);
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
+        /* If the RvirWeight is < 0, it is replaced by the annulus volume. */
 
-	/* If the RvirWeight is < 0, it is replaced by the annulus volume. */  
+        for (i = 100; i < 120; i++)
+          for (j = 0; j < NumberOfPoints; j++)
+            if (ProfileWeight[j][i] < 0)
+              ProfileWeight[j][i] =
+                  pow(BoxSize, 2) * pi * (pow(ProfileRadius[j + 1], 2) - pow(ProfileRadius[j], 2));
 
-      for (i = 100; i < 120; i++)
-	for (j = 0; j < NumberOfPoints; j++)
-	  if (ProfileWeight[j][i] < 0)             
-	    ProfileWeight[j][i] = pow(BoxSize, 2) * pi *
-	      (pow(ProfileRadius[j+1], 2) - pow(ProfileRadius[j], 2));
+        /* Normalize profile values by dividing each by cumulative weight. */
 
-      /* Normalize profile values by dividing each by cumulative weight. */  
-
-      for (i = 100; i < 120; i++)
-	for (j = 0; j < NumberOfPoints; j++)
-	  if (ProfileWeight[j][i] > 0) 
-	    ProfileValue[j][i] /= ProfileWeight[j][i];  
+        for (i = 100; i < 120; i++)
+          for (j = 0; j < NumberOfPoints; j++)
+            if (ProfileWeight[j][i] > 0)
+              ProfileValue[j][i] /= ProfileWeight[j][i];
 
 #ifdef USE_HDF4
-      /* Save disk image. */
+        /* Save disk image. */
 
-      Eint ret = HDF_FAIL;
-      char DiskImageName[MAX_LINE_LENGTH];
-      std::int32_t OutDims[2];
-      OutDims[0] = OutDims[1] = parameters.DiskImageSize;
-      if (DFSDsetdims(2, OutDims) == HDF_FAIL) {
-	enzo::print(stderr, "Error in DFSDsetdims.\n");
-	return FAIL;
-      }
+        Eint ret = HDF_FAIL;
+        char DiskImageName[MAX_LINE_LENGTH];
+        std::int32_t OutDims[2];
+        OutDims[0] = OutDims[1] = parameters.DiskImageSize;
+        if (DFSDsetdims(2, OutDims) == HDF_FAIL) {
+          enzo::print(stderr, "Error in DFSDsetdims.\n");
+          return FAIL;
+        }
 
-      strcpy(DiskImageName, Name);
-      strcat(DiskImageName, ".DiskImage");
+        strcpy(DiskImageName, Name);
+        strcat(DiskImageName, ".DiskImage");
 
-      float *float_temp = new float[image_size];
-      for (j = 0; j < nimages; j++) {
-	
-	for (i = 0; i < image_size; i++)
-	  float_temp[i] = float(DiskImage[j][i]);
+        float *float_temp = new float[image_size];
+        for (j = 0; j < nimages; j++) {
+          for (i = 0; i < image_size; i++)
+            float_temp[i] = float(DiskImage[j][i]);
 
-	if (j == 0)
-	  ret = DFSDputdata(DiskImageName, 2, OutDims, (void *) float_temp);
-	if (j != 0)
-	  ret = DFSDadddata(DiskImageName, 2, OutDims, (void *) float_temp);
+          if (j == 0)
+            ret = DFSDputdata(DiskImageName, 2, OutDims, (void *)float_temp);
+          if (j != 0)
+            ret = DFSDadddata(DiskImageName, 2, OutDims, (void *)float_temp);
 
-	if (ret == HDF_FAIL) {
-	  enzo::print(stderr, "Error in DFSDput/adddata.\n");
-	  return FAIL;
-	}
+          if (ret == HDF_FAIL) {
+            enzo::print(stderr, "Error in DFSDput/adddata.\n");
+            return FAIL;
+          }
+        }
 
-      }
+        /* Clean up. */
 
-      /* Clean up. */
-
-      delete [] float_temp;
+        delete[] float_temp;
 #endif  //USE_HDF4
 
-      } // end: if (MyProcessorNumber == ROOT_PROCESSOR)
+      }  // end: if (MyProcessorNumber == ROOT_PROCESSOR)
 
       for (j = 0; j < nimages; j++)
-	delete [] DiskImage[j];
+        delete[] DiskImage[j];
 
       /* ------------------------------------------------------------ */
       /* While calculating disk profile, ompute vertical profile as well
 	 using ProfileRadius2 defined above.  - Ji-hoon Kim */
 
-      if (debug) enzo::print("->finding vertical profile\n");
+      if (debug)
+        enzo::print("->finding vertical profile\n");
 
       for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-	LevelHierarchyEntry *Temp = LevelArray[level];
-	while (Temp != NULL) {
-	  if(parameters.LinearProfileRadiusForVertical){
-	    Temp->GridData->AddToVerticalProfile(Center, rvir, MeanVelocity,   
-				       NumberOfPoints,
-				       ProfileRadius2,   
-				       ProfileValue, ProfileWeight,
-				       ProfileName, &parameters,
-				       DiskVector);  
-	  } else {
-	    Temp->GridData->AddToVerticalProfile(Center, rvir, MeanVelocity,   
-				       NumberOfPoints,
-				       ProfileRadius,   
-				       ProfileValue, ProfileWeight,
-				       ProfileName, &parameters,
-				       DiskVector);  
-	  }
-	  Temp = Temp->NextGridThisLevel;
-	}
+        LevelHierarchyEntry *Temp = LevelArray[level];
+        while (Temp != NULL) {
+          if (parameters.LinearProfileRadiusForVertical) {
+            Temp->GridData->AddToVerticalProfile(Center, rvir, MeanVelocity, NumberOfPoints,
+                                                 ProfileRadius2, ProfileValue, ProfileWeight,
+                                                 ProfileName, &parameters, DiskVector);
+          } else {
+            Temp->GridData->AddToVerticalProfile(Center, rvir, MeanVelocity, NumberOfPoints,
+                                                 ProfileRadius, ProfileValue, ProfileWeight,
+                                                 ProfileName, &parameters, DiskVector);
+          }
+          Temp = Temp->NextGridThisLevel;
+        }
       }
-      CommunicationSumValues(&ProfileValue[0][100], MAX_BINS*6);
-      CommunicationSumValues(&ProfileWeight[0][100], MAX_BINS*6);
+      CommunicationSumValues(&ProfileValue[0][100], MAX_BINS * 6);
+      CommunicationSumValues(&ProfileWeight[0][100], MAX_BINS * 6);
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
+        /* If the RvirWeight is < 0, it is replaced by the slab edge-on area */
 
-      /* If the RvirWeight is < 0, it is replaced by the slab edge-on area */  
+        for (i = 150; i < 190; i++)
+          for (j = 0; j < NumberOfPoints; j++)
+            if (ProfileWeight[j][i] < 0) {
+              if (parameters.LinearProfileRadiusForVertical) {
+                ProfileWeight[j][i] = parameters.DiskRadiusCutoff * BoxSize *
+                                      (ProfileRadius2[j + 1] - ProfileRadius2[j]);
+              } else {
+                ProfileWeight[j][i] = parameters.DiskRadiusCutoff * BoxSize *
+                                      (ProfileRadius[j + 1] - ProfileRadius[j]);
+              }
+            }
 
-      for (i = 150; i < 190; i++)
-	for (j = 0; j < NumberOfPoints; j++)
-	  if (ProfileWeight[j][i] < 0) {
-	    if (parameters.LinearProfileRadiusForVertical) {
-	      ProfileWeight[j][i] = parameters.DiskRadiusCutoff *
-		BoxSize * (ProfileRadius2[j+1] - ProfileRadius2[j]);
-	    } else {
-	      ProfileWeight[j][i] = parameters.DiskRadiusCutoff *
-		BoxSize * (ProfileRadius[j+1] - ProfileRadius[j]);
-	    }
-	  }
+        /* Normalize profile values by dividing each by cumulative weight. */
 
-      /* Normalize profile values by dividing each by cumulative weight. */  
+        for (i = 150; i < 190; i++)
+          for (j = 0; j < NumberOfPoints; j++)
+            if (ProfileWeight[j][i] > 0)
+              ProfileValue[j][i] /= ProfileWeight[j][i];
 
-      for (i = 150; i < 190; i++)
-	for (j = 0; j < NumberOfPoints; j++)
-	  if (ProfileWeight[j][i] > 0) 
-	    ProfileValue[j][i] /= ProfileWeight[j][i];  
+      }  // end: if (MyProcessorNumber == ROOT_PROCESSOR)
 
-      } // end: if (MyProcessorNumber == ROOT_PROCESSOR)
-      
-    } //end: if (rvir > 0 && parameters.ComputeDiskInformation) 
-  
+    }  //end: if (rvir > 0 && parameters.ComputeDiskInformation)
 
-    /* ------------------------------------------------------------ */ 
+    /* ------------------------------------------------------------ */
     /* Output the data: naming convention:
        file 0: Name
        file 1: Name.Inertial
@@ -983,273 +931,315 @@ int main(int argc, char *argv[])
        file 6: Name.Vertical */
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-    
-#define NUMBER_OF_FILES 7 
+#define NUMBER_OF_FILES 7
 
-    FILE *fptrs[NUMBER_OF_FILES];
-    char *FileName[NUMBER_OF_FILES];
-    Eint   ColumnNumber[NUMBER_OF_FILES];
+      FILE *fptrs[NUMBER_OF_FILES];
+      char *FileName[NUMBER_OF_FILES];
+      Eint ColumnNumber[NUMBER_OF_FILES];
 
-    /* Generate output file names. */
+      /* Generate output file names. */
 
-    for (i = 0; i < NUMBER_OF_FILES; i++) {
-      ColumnNumber[i] = 3;
-      FileName[i] = new char[MAX_LINE_LENGTH];
-      strcpy(FileName[i], Name);
-    }
-    strcat(FileName[1], ".Inertial");  
-    strcat(FileName[2], ".Species");
-    strcat(FileName[3], ".DarkMatter");
-    strcat(FileName[4], ".StarParticles");
-    strcat(FileName[5], ".Disk");
-    strcat(FileName[6], ".Vertical"); 
+      for (i = 0; i < NUMBER_OF_FILES; i++) {
+        ColumnNumber[i] = 3;
+        FileName[i] = new char[MAX_LINE_LENGTH];
+        strcpy(FileName[i], Name);
+      }
+      strcat(FileName[1], ".Inertial");
+      strcat(FileName[2], ".Species");
+      strcat(FileName[3], ".DarkMatter");
+      strcat(FileName[4], ".StarParticles");
+      strcat(FileName[5], ".Disk");
+      strcat(FileName[6], ".Vertical");
 
-    /* Open output files. */
+      /* Open output files. */
 
-    for (i = 0; i < NUMBER_OF_FILES; i++) {
-      fptrs[i] = NULL;
-      if ((i != 4 || StarParticleCreation > 0) &&
-	  (i != 5 || parameters.ComputeDiskInformation == TRUE))
-	fptrs[i] = fopen(FileName[i], "w");
-    }
+      for (i = 0; i < NUMBER_OF_FILES; i++) {
+        fptrs[i] = NULL;
+        if ((i != 4 || StarParticleCreation > 0) &&
+            (i != 5 || parameters.ComputeDiskInformation == TRUE))
+          fptrs[i] = fopen(FileName[i], "w");
+      }
 
-    /* Generate an array of file pointers so each profile knows which   
+      /* Generate an array of file pointers so each profile knows which   
        file it should be sent to. */
 
-    Eint ProfileFile[MAX_PROFILES];
-    for (profile = 0; profile < 8; profile++)
-      ProfileFile[profile] = 0;
-    for (profile = 8; profile < 17; profile++)
-      ProfileFile[profile] = 2;
-    for (profile = 17; profile < 30; profile++)
-      ProfileFile[profile] = 0;
-    for (profile = 25; profile < 28; profile++)
-      ProfileFile[profile] = 2;
-    for (profile = 40; profile < 46; profile++)
-      ProfileFile[profile] = 1;
-    ProfileFile[46] = 0;
-    for (profile = 30; profile < 40; profile++)
-      ProfileFile[profile] = 3;
-    for (profile = 50; profile < 56; profile++)
-      ProfileFile[profile] = 1;
-    ProfileFile[56] = ProfileFile[57] = 3;
-    if (StarParticleCreation > 0)
-      for (profile = 60; profile < 70; profile++)
-	ProfileFile[profile] = 4;
-    for (profile = 80; profile < 89; profile++)
-      ProfileFile[profile] = 0;
-    ProfileFile[83] = 2; 
-    ProfileFile[90] = 2; 
-    for (profile = 100; profile < 120; profile++)  
-      ProfileFile[profile] = 5;
-    for (profile = 120; profile < 130; profile++)
-      ProfileFile[profile] = 2;
-    for (profile = 150; profile < 190; profile++)  
-      ProfileFile[profile] = 6;
-    for (profile = 191; profile < 194; profile++)  
-      ProfileFile[profile] = 0;
+      Eint ProfileFile[MAX_PROFILES];
+      for (profile = 0; profile < 8; profile++)
+        ProfileFile[profile] = 0;
+      for (profile = 8; profile < 17; profile++)
+        ProfileFile[profile] = 2;
+      for (profile = 17; profile < 30; profile++)
+        ProfileFile[profile] = 0;
+      for (profile = 25; profile < 28; profile++)
+        ProfileFile[profile] = 2;
+      for (profile = 40; profile < 46; profile++)
+        ProfileFile[profile] = 1;
+      ProfileFile[46] = 0;
+      for (profile = 30; profile < 40; profile++)
+        ProfileFile[profile] = 3;
+      for (profile = 50; profile < 56; profile++)
+        ProfileFile[profile] = 1;
+      ProfileFile[56] = ProfileFile[57] = 3;
+      if (StarParticleCreation > 0)
+        for (profile = 60; profile < 70; profile++)
+          ProfileFile[profile] = 4;
+      for (profile = 80; profile < 89; profile++)
+        ProfileFile[profile] = 0;
+      ProfileFile[83] = 2;
+      ProfileFile[90] = 2;
+      for (profile = 100; profile < 120; profile++)
+        ProfileFile[profile] = 5;
+      for (profile = 120; profile < 130; profile++)
+        ProfileFile[profile] = 2;
+      for (profile = 150; profile < 190; profile++)
+        ProfileFile[profile] = 6;
+      for (profile = 191; profile < 194; profile++)
+        ProfileFile[profile] = 0;
 
-    /* Output global values. */
+      /* Output global values. */
 
-    enzo::print(fptrs[0], "# Center             = {} {} {}\n", enzo::full_prec(Center[0]), enzo::full_prec(Center[1]), enzo::full_prec(Center[2]));
-    enzo::print(fptrs[0], "# MaxBaryonValue     = {:g}\n", MaxDensity);
-    //fprintf(fptrs[0], "# MinCoolingTime     = %g\n", MinCoolingTime);
-    //fprintf(fptrs[0], "# CoolingCenter      = %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",
-          //CTCenter[0], CTCenter[1], CTCenter[2]);
-    enzo::print(fptrs[0], "# MeanVelocity (gas) = {} {} {} (km/s)\n", enzo::full_prec(MeanVelocity[0][0]), enzo::full_prec(MeanVelocity[1][0]), enzo::full_prec(MeanVelocity[2][0]));
-    enzo::print(fptrs[0], "# MeanVelocity (dm ) = {} {} {} (km/s)\n", enzo::full_prec(MeanVelocity[0][1]), enzo::full_prec(MeanVelocity[1][1]), enzo::full_prec(MeanVelocity[2][1]));
-    enzo::print(fptrs[0], "# MeanVelocity (tot) = {} {} {} (km/s)\n", enzo::full_prec(MeanVelocity[0][2]), enzo::full_prec(MeanVelocity[1][2]), enzo::full_prec(MeanVelocity[2][2]));
-    enzo::print(fptrs[0], "#  (Within r = {} Mpc)\n#\n", enzo::full_prec(MeanVelocityOuterEdge*BoxSize));
-    enzo::print(fptrs[0], "# L (gas)            = {} {} {} (Mpc km/s)\n", enzo::full_prec(RvirValue[0][17]), enzo::full_prec(RvirValue[0][18]), enzo::full_prec(RvirValue[0][19]));
-    enzo::print(fptrs[0], "# L (dm)             = {} {} {} (Mpc km/s)\n", enzo::full_prec(RvirValue[0][35]), enzo::full_prec(RvirValue[0][36]), enzo::full_prec(RvirValue[0][37]));
-    enzo::print(fptrs[0], "# L (star)           = {} {} {} (Mpc km/s)\n", enzo::full_prec(RvirValue[0][65]), enzo::full_prec(RvirValue[0][66]), enzo::full_prec(RvirValue[0][67]));
-    enzo::print(fptrs[0], "# InnerEdge = {} Mpc  OuterEdge = {} Mpc\n\n", enzo::full_prec(InnerEdge*BoxSize), enzo::full_prec(OuterEdge*BoxSize));
+      enzo::print(fptrs[0], "# Center             = {} {} {}\n", enzo::full_prec(Center[0]),
+                  enzo::full_prec(Center[1]), enzo::full_prec(Center[2]));
+      enzo::print(fptrs[0], "# MaxBaryonValue     = {:g}\n", MaxDensity);
+      //fprintf(fptrs[0], "# MinCoolingTime     = %g\n", MinCoolingTime);
+      //fprintf(fptrs[0], "# CoolingCenter      = %" GOUTSYM " %" GOUTSYM " %" GOUTSYM "\n",
+      //CTCenter[0], CTCenter[1], CTCenter[2]);
+      enzo::print(fptrs[0], "# MeanVelocity (gas) = {} {} {} (km/s)\n",
+                  enzo::full_prec(MeanVelocity[0][0]), enzo::full_prec(MeanVelocity[1][0]),
+                  enzo::full_prec(MeanVelocity[2][0]));
+      enzo::print(fptrs[0], "# MeanVelocity (dm ) = {} {} {} (km/s)\n",
+                  enzo::full_prec(MeanVelocity[0][1]), enzo::full_prec(MeanVelocity[1][1]),
+                  enzo::full_prec(MeanVelocity[2][1]));
+      enzo::print(fptrs[0], "# MeanVelocity (tot) = {} {} {} (km/s)\n",
+                  enzo::full_prec(MeanVelocity[0][2]), enzo::full_prec(MeanVelocity[1][2]),
+                  enzo::full_prec(MeanVelocity[2][2]));
+      enzo::print(fptrs[0], "#  (Within r = {} Mpc)\n#\n",
+                  enzo::full_prec(MeanVelocityOuterEdge * BoxSize));
+      enzo::print(fptrs[0], "# L (gas)            = {} {} {} (Mpc km/s)\n",
+                  enzo::full_prec(RvirValue[0][17]), enzo::full_prec(RvirValue[0][18]),
+                  enzo::full_prec(RvirValue[0][19]));
+      enzo::print(fptrs[0], "# L (dm)             = {} {} {} (Mpc km/s)\n",
+                  enzo::full_prec(RvirValue[0][35]), enzo::full_prec(RvirValue[0][36]),
+                  enzo::full_prec(RvirValue[0][37]));
+      enzo::print(fptrs[0], "# L (star)           = {} {} {} (Mpc km/s)\n",
+                  enzo::full_prec(RvirValue[0][65]), enzo::full_prec(RvirValue[0][66]),
+                  enzo::full_prec(RvirValue[0][67]));
+      enzo::print(fptrs[0], "# InnerEdge = {} Mpc  OuterEdge = {} Mpc\n\n",
+                  enzo::full_prec(InnerEdge * BoxSize), enzo::full_prec(OuterEdge * BoxSize));
 
-    /* Output general information about simulation. */
+      /* Output general information about simulation. */
 
-    enzo::print(fptrs[0], "# OmegaMatterNow     = {:g}\n", OmegaMatterNow);
-    enzo::print(fptrs[0], "# OmegaLambdaNow     = {:g}\n", OmegaLambdaNow);
-    enzo::print(fptrs[0], "# HubbleConstantNow  = {:g}\n", HubbleConstantNow);
-    enzo::print(fptrs[0], "# CurrentRedshift    = {}\n", enzo::full_prec(CurrentRedshift));
-    enzo::print(fptrs[0], "# AMR file name      = {}\n\n", argv[1]);
-    if (parameters.MetaData != NULL) {
-      enzo::print(fptrs[0], "# MetaData           = {}\n\n", parameters.MetaData);
-    }
-
-    /* Output rvir information. */
-
-    enzo::print(fptrs[0], "# rvir               = {:g} (Mpc)\n", rvir*BoxSize);
-    enzo::print(fptrs[0], "# r500               = {:g} (Mpc)\n", r500*BoxSize);
-    enzo::print(fptrs[0], "# mvir               = {:g} (M_solar)\n", mvir);
-    enzo::print(fptrs[0], "# VirialDensity      = {:g} (to critical density)\n", parameters.virial_dens);
-    enzo::print(fptrs[0], "# mvir (gas,dm,star) = {:g} {:g} {:g} (M_solar)\n", mvir_gas, mvir - mvir_gas - mvir_star, mvir_star);
-    enzo::print(fptrs[0], "# spin (gas, dm)     = ({:g}, {:g})\n", spin_gas, spin_dm); 
-    enzo::print(fptrs[0], "# Tvir predicted (K) = {:g}\n", Tvir);
-    if (parameters.XrayTableFileName != NULL) {
-      enzo::print(fptrs[0], "# XrayLowerCutoffkeV = {:g}\n", parameters.XrayLowerCutoffkeV);
-      enzo::print(fptrs[0], "# XrayUpperCutoffkeV = {:g}\n", parameters.XrayUpperCutoffkeV);
-      enzo::print(fptrs[0], "# XrayTableFileName  = {}\n", parameters.XrayTableFileName);
-    }
-    enzo::print(fptrs[0], "# ColdTempCutoff (K) = {:g}\n\n", parameters.ColdTemperatureCutoff);
-    if (parameters.ComputeDiskInformation)
-        enzo::print(fptrs[0], "# Disk Vector = {:f} {:f} {:f}\n", DiskVector[0], DiskVector[1], DiskVector[2]);
-
-    for (i = 0; i < NUMBER_OF_FILES; i++)
-      if (fptrs[i] != NULL)
-	enzo::print(fptrs[i], "#");
-
-    for (profile = 0; profile < MAX_PROFILES; profile++)
-      if (ProfileName[profile] != NULL) {
-	if (debug) {
-	  enzo::print(stderr, "point {} Rvir: {} \n ", profile, enzo::full_prec(RvirValue[0][profile]));
-	}
-	enzo::print(fptrs[ProfileFile[profile]], "{} ", enzo::full_prec(RvirValue[0][profile]));
-      }
-    
-    for (i = 0; i < NUMBER_OF_FILES; i++)
-      if (fptrs[i] != NULL)
-	enzo::print(fptrs[i], "\n#\n");
-
-    /* Print column info. */
-
-    for (i = 0; i < NUMBER_OF_FILES; i++)
-      if (fptrs[i] != NULL) {
-	enzo::print(fptrs[i], "#\n# COLUMN   DESCRIPTION\n");
-	enzo::print(fptrs[i], "#   {:3d}    {}\n", 1, "bin central radius (Mpc)");
-	enzo::print(fptrs[i], "#   {:3d}    {}\n", 2, "bin outer radius (Mpc)");
+      enzo::print(fptrs[0], "# OmegaMatterNow     = {:g}\n", OmegaMatterNow);
+      enzo::print(fptrs[0], "# OmegaLambdaNow     = {:g}\n", OmegaLambdaNow);
+      enzo::print(fptrs[0], "# HubbleConstantNow  = {:g}\n", HubbleConstantNow);
+      enzo::print(fptrs[0], "# CurrentRedshift    = {}\n", enzo::full_prec(CurrentRedshift));
+      enzo::print(fptrs[0], "# AMR file name      = {}\n\n", argv[1]);
+      if (parameters.MetaData != NULL) {
+        enzo::print(fptrs[0], "# MetaData           = {}\n\n", parameters.MetaData);
       }
 
-    for (profile = 0; profile < MAX_PROFILES; profile++)     
-      if (ProfileName[profile] != NULL) {
-	enzo::print(fptrs[ProfileFile[profile]], "#   {:3d}    {}\n", ColumnNumber[ProfileFile[profile]]++, ProfileName[profile]);
+      /* Output rvir information. */
+
+      enzo::print(fptrs[0], "# rvir               = {:g} (Mpc)\n", rvir * BoxSize);
+      enzo::print(fptrs[0], "# r500               = {:g} (Mpc)\n", r500 * BoxSize);
+      enzo::print(fptrs[0], "# mvir               = {:g} (M_solar)\n", mvir);
+      enzo::print(fptrs[0], "# VirialDensity      = {:g} (to critical density)\n",
+                  parameters.virial_dens);
+      enzo::print(fptrs[0], "# mvir (gas,dm,star) = {:g} {:g} {:g} (M_solar)\n", mvir_gas,
+                  mvir - mvir_gas - mvir_star, mvir_star);
+      enzo::print(fptrs[0], "# spin (gas, dm)     = ({:g}, {:g})\n", spin_gas, spin_dm);
+      enzo::print(fptrs[0], "# Tvir predicted (K) = {:g}\n", Tvir);
+      if (parameters.XrayTableFileName != NULL) {
+        enzo::print(fptrs[0], "# XrayLowerCutoffkeV = {:g}\n", parameters.XrayLowerCutoffkeV);
+        enzo::print(fptrs[0], "# XrayUpperCutoffkeV = {:g}\n", parameters.XrayUpperCutoffkeV);
+        enzo::print(fptrs[0], "# XrayTableFileName  = {}\n", parameters.XrayTableFileName);
       }
-
-    /* Print header. */
-  
-    for (i = 0; i < NUMBER_OF_FILES; i++)
-      if (fptrs[i] != NULL)
-	enzo::print(fptrs[i], "#\n#{:>12.12s} {:>12.12s} ", "r_cent (Mpc)", "r_edge (Mpc)");
-
-    for (profile = 0; profile < MAX_PROFILES; profile++) {
-      if (ProfileName[profile] != NULL) {
-	enzo::print(fptrs[ProfileFile[profile]], "{:>12.12s} ", ProfileName[profile]);
-      }
-    }
-    enzo::print(fptrs[0], "{:>12.12s} {:>12.12s} {:>12.12s} ", "vol_gas (real)", "vol (calc)", "vol_dm (real)");
-
-    for (i = 0; i < NUMBER_OF_FILES; i++)
-      if (fptrs[i] != NULL)
-	enzo::print(fptrs[i], "\n");
-
-    /* Loop over all radial bins, printing each. */
-
-    for (j = 0; j < NumberOfPoints; j++) {
-
-      FLOAT rmid = 0.5*(ProfileRadius[j]+ProfileRadius[j+1])*BoxSize;            
+      enzo::print(fptrs[0], "# ColdTempCutoff (K) = {:g}\n\n", parameters.ColdTemperatureCutoff);
+      if (parameters.ComputeDiskInformation)
+        enzo::print(fptrs[0], "# Disk Vector = {:f} {:f} {:f}\n", DiskVector[0], DiskVector[1],
+                    DiskVector[2]);
 
       for (i = 0; i < NUMBER_OF_FILES; i++)
-	if (fptrs[i] != NULL) 
-	  enzo::print(fptrs[i], "{} {} ", enzo::full_prec(rmid), enzo::full_prec(ProfileRadius[j+1]*BoxSize));
+        if (fptrs[i] != NULL)
+          enzo::print(fptrs[i], "#");
 
-      for (profile = 0; profile < MAX_PROFILES; profile++)  
-	if (ProfileName[profile] != NULL)
-	  enzo::print(fptrs[ProfileFile[profile]], "{} ", enzo::full_prec((ProfileValue[j][profile] == 0) ? 
-		  tiny_number : ProfileValue[j][profile]));  
-
-      enzo::print(fptrs[0], "{} {} {} ", enzo::full_prec(ProfileWeight[j][0]), enzo::full_prec(FLOAT((enzo::pow(ProfileRadius[j+1], 3) - enzo::pow(ProfileRadius[j], 3) ) *
-	      enzo::pow(BoxSize, 3) * 4.0*pi/3.0)), enzo::full_prec(ProfileWeight[j][30]));
-
-      /* Print vertical profile using ProfileRadius2.  JHK in Dec.2007 */
-
-      if ((fptrs[6] != NULL) && (parameters.LinearProfileRadiusForVertical)) {
-	FLOAT rmid = 0.5*(ProfileRadius2[j]+ProfileRadius2[j+1])*BoxSize;                   
-	enzo::print(fptrs[6], "{} {} ", enzo::full_prec(rmid), enzo::full_prec(ProfileRadius2[j+1]*BoxSize)); 
-      }
+      for (profile = 0; profile < MAX_PROFILES; profile++)
+        if (ProfileName[profile] != NULL) {
+          if (debug) {
+            enzo::print(stderr, "point {} Rvir: {} \n ", profile,
+                        enzo::full_prec(RvirValue[0][profile]));
+          }
+          enzo::print(fptrs[ProfileFile[profile]], "{} ", enzo::full_prec(RvirValue[0][profile]));
+        }
 
       for (i = 0; i < NUMBER_OF_FILES; i++)
-	if (fptrs[i] != NULL)
-	  enzo::print(fptrs[i], "\n");
+        if (fptrs[i] != NULL)
+          enzo::print(fptrs[i], "\n#\n");
 
-    }//end of j
+      /* Print column info. */
 
-    /* close files */
+      for (i = 0; i < NUMBER_OF_FILES; i++)
+        if (fptrs[i] != NULL) {
+          enzo::print(fptrs[i], "#\n# COLUMN   DESCRIPTION\n");
+          enzo::print(fptrs[i], "#   {:3d}    {}\n", 1, "bin central radius (Mpc)");
+          enzo::print(fptrs[i], "#   {:3d}    {}\n", 2, "bin outer radius (Mpc)");
+        }
 
-    for (i = 0; i < NUMBER_OF_FILES; i++)
-      if (fptrs[i] != NULL)
-	fclose(fptrs[i]);
+      for (profile = 0; profile < MAX_PROFILES; profile++)
+        if (ProfileName[profile] != NULL) {
+          enzo::print(fptrs[ProfileFile[profile]], "#   {:3d}    {}\n",
+                      ColumnNumber[ProfileFile[profile]]++, ProfileName[profile]);
+        }
 
+      /* Print header. */
 
-    /* Print additional info for Kennicutt-Schmidt relations, JHK in Nov.2007 */
+      for (i = 0; i < NUMBER_OF_FILES; i++)
+        if (fptrs[i] != NULL)
+          enzo::print(fptrs[i], "#\n#{:>12.12s} {:>12.12s} ", "r_cent (Mpc)", "r_edge (Mpc)");
 
-    if (parameters.PrintGlobalProfileValues) { 
+      for (profile = 0; profile < MAX_PROFILES; profile++) {
+        if (ProfileName[profile] != NULL) {
+          enzo::print(fptrs[ProfileFile[profile]], "{:>12.12s} ", ProfileName[profile]);
+        }
+      }
+      enzo::print(fptrs[0], "{:>12.12s} {:>12.12s} {:>12.12s} ", "vol_gas (real)", "vol (calc)",
+                  "vol_dm (real)");
 
-      FILE *fpLKS, *fpGKS, *fpSSD;
-      double AverageGasSurfaceDensity = 0.0;  
-      double AverageSFRSurfaceDensity = 0.0;  
-      FLOAT ObservableDiskRadiusForKS = ProfileRadius[NumberOfPoints-1];
+      for (i = 0; i < NUMBER_OF_FILES; i++)
+        if (fptrs[i] != NULL)
+          enzo::print(fptrs[i], "\n");
 
-      fpLKS = fopen("local_KS.dat","w");      
-      fpGKS = fopen("global_KS.dat","a");
-      fpSSD = fopen("stellar_surface_density.dat", "a");
-//      fprintf(fpGKS, "# time  Sigma_gas  Sigma_SFR  R_vir  M_vir  M_vir_star  M_vir_gas  M_vir_DM\n");
+      /* Loop over all radial bins, printing each. */
 
-      /* Print gas surface density and SFR surface density for local K-S law.  
+      for (j = 0; j < NumberOfPoints; j++) {
+        FLOAT rmid = 0.5 * (ProfileRadius[j] + ProfileRadius[j + 1]) * BoxSize;
+
+        for (i = 0; i < NUMBER_OF_FILES; i++)
+          if (fptrs[i] != NULL)
+            enzo::print(fptrs[i], "{} {} ", enzo::full_prec(rmid),
+                        enzo::full_prec(ProfileRadius[j + 1] * BoxSize));
+
+        for (profile = 0; profile < MAX_PROFILES; profile++)
+          if (ProfileName[profile] != NULL)
+            enzo::print(
+                fptrs[ProfileFile[profile]], "{} ",
+                enzo::full_prec((ProfileValue[j][profile] == 0) ? tiny_number
+                                                                : ProfileValue[j][profile]));
+
+        enzo::print(fptrs[0], "{} {} {} ", enzo::full_prec(ProfileWeight[j][0]),
+                    enzo::full_prec(FLOAT(
+                        (enzo::pow(ProfileRadius[j + 1], 3) - enzo::pow(ProfileRadius[j], 3)) *
+                        enzo::pow(BoxSize, 3) * 4.0 * pi / 3.0)),
+                    enzo::full_prec(ProfileWeight[j][30]));
+
+        /* Print vertical profile using ProfileRadius2.  JHK in Dec.2007 */
+
+        if ((fptrs[6] != NULL) && (parameters.LinearProfileRadiusForVertical)) {
+          FLOAT rmid = 0.5 * (ProfileRadius2[j] + ProfileRadius2[j + 1]) * BoxSize;
+          enzo::print(fptrs[6], "{} {} ", enzo::full_prec(rmid),
+                      enzo::full_prec(ProfileRadius2[j + 1] * BoxSize));
+        }
+
+        for (i = 0; i < NUMBER_OF_FILES; i++)
+          if (fptrs[i] != NULL)
+            enzo::print(fptrs[i], "\n");
+
+      }  //end of j
+
+      /* close files */
+
+      for (i = 0; i < NUMBER_OF_FILES; i++)
+        if (fptrs[i] != NULL)
+          fclose(fptrs[i]);
+
+      /* Print additional info for Kennicutt-Schmidt relations, JHK in Nov.2007 */
+
+      if (parameters.PrintGlobalProfileValues) {
+        FILE *fpLKS, *fpGKS, *fpSSD;
+        double AverageGasSurfaceDensity = 0.0;
+        double AverageSFRSurfaceDensity = 0.0;
+        FLOAT ObservableDiskRadiusForKS = ProfileRadius[NumberOfPoints - 1];
+
+        fpLKS = fopen("local_KS.dat", "w");
+        fpGKS = fopen("global_KS.dat", "a");
+        fpSSD = fopen("stellar_surface_density.dat", "a");
+        //      fprintf(fpGKS, "# time  Sigma_gas  Sigma_SFR  R_vir  M_vir  M_vir_star  M_vir_gas  M_vir_DM\n");
+
+        /* Print gas surface density and SFR surface density for local K-S law.  
 	 Msun/pc^2 vs. Msun/yr/kpc^2 */
 
-      for (j = 1; j < NumberOfPoints; j++) {
+        for (j = 1; j < NumberOfPoints; j++) {
+          enzo::print(
+              fpLKS, "{}   {}   {} \n", enzo::full_prec(ProfileRadius[j]),
+              enzo::full_prec(FLOAT(log10((ProfileValue[j][106] == 0)
+                                              ? tiny_number
+                                              : ProfileValue[j][106] / enzo::pow(1e6, 2)))),
+              enzo::full_prec(FLOAT(log10((ProfileValue[j][116] == 0)
+                                              ? tiny_number
+                                              : ProfileValue[j][116] / enzo::pow(1e3, 2)))));
 
-	enzo::print(fpLKS, "{}   {}   {} \n", enzo::full_prec(ProfileRadius[j]), enzo::full_prec(FLOAT(log10( (ProfileValue[j][106] == 0) ? tiny_number : ProfileValue[j][106]/enzo::pow(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][116] == 0) ? tiny_number : ProfileValue[j][116]/enzo::pow(1e3, 2) ))));
+          AverageGasSurfaceDensity +=
+              ProfileValue[j][106] * ProfileWeight[j][106];  //weights are annuli
+          AverageSFRSurfaceDensity += ProfileValue[j][116] * ProfileWeight[j][116];
+        }
 
-	AverageGasSurfaceDensity += ProfileValue[j][106]*ProfileWeight[j][106];//weights are annuli
-	AverageSFRSurfaceDensity += ProfileValue[j][116]*ProfileWeight[j][116];
-
-      }
-
-      /* Print disk-averaged gas surface density and disk-averaged SFR surface
+        /* Print disk-averaged gas surface density and disk-averaged SFR surface
 	 density for global K-S law.  Msun/pc^2 vs. Msun/yr/kpc^2  */
 
-      enzo::print(fpGKS, "{}   {}   {}    {:g}    {:g}    {:g}    {:g}    {:g}\n", enzo::full_prec(MetaData.Time), enzo::full_prec(FLOAT(log10( AverageGasSurfaceDensity/pi/enzo::pow((ObservableDiskRadiusForKS*BoxSize),2)/enzo::pow(1e6, 2) ))), enzo::full_prec(FLOAT(log10( AverageSFRSurfaceDensity/pi/enzo::pow((ObservableDiskRadiusForKS*BoxSize),2)/enzo::pow(1e3, 2) ))), rvir*BoxSize, mvir, mvir_star, mvir_gas, mvir - mvir_gas - mvir_star); 
+        enzo::print(fpGKS, "{}   {}   {}    {:g}    {:g}    {:g}    {:g}    {:g}\n",
+                    enzo::full_prec(MetaData.Time),
+                    enzo::full_prec(FLOAT(log10(
+                        AverageGasSurfaceDensity / pi /
+                        enzo::pow((ObservableDiskRadiusForKS * BoxSize), 2) / enzo::pow(1e6, 2)))),
+                    enzo::full_prec(FLOAT(log10(
+                        AverageSFRSurfaceDensity / pi /
+                        enzo::pow((ObservableDiskRadiusForKS * BoxSize), 2) / enzo::pow(1e3, 2)))),
+                    rvir * BoxSize, mvir, mvir_star, mvir_gas, mvir - mvir_gas - mvir_star);
 
-      /* Print stellar/gas/SFR surface density w.r.t. time and radius (in Msun/pc^2, Msun/yr/kpc^2) */
+        /* Print stellar/gas/SFR surface density w.r.t. time and radius (in Msun/pc^2, Msun/yr/kpc^2) */
 
-      for (j = 1; j < NumberOfPoints; j++) {
+        for (j = 1; j < NumberOfPoints; j++) {
+          if (ProfileValue[j][114] != 0)
+            enzo::print(
+                fpSSD, "{}   {}   {}   {}   {}\n", enzo::full_prec(MetaData.Time),
+                enzo::full_prec(ProfileRadius[j]),
+                enzo::full_prec(FLOAT(log10((ProfileValue[j][114] == 0)
+                                                ? tiny_number
+                                                : ProfileValue[j][114] / enzo::pow(1e6, 2)))),
+                enzo::full_prec(FLOAT(log10((ProfileValue[j][106] == 0)
+                                                ? tiny_number
+                                                : ProfileValue[j][106] / enzo::pow(1e6, 2)))),
+                enzo::full_prec(FLOAT(log10((ProfileValue[j][116] == 0)
+                                                ? tiny_number
+                                                : ProfileValue[j][116] / enzo::pow(1e3, 2)))));
+        }
 
-	if (ProfileValue[j][114] != 0)
-	  enzo::print(fpSSD, "{}   {}   {}   {}   {}\n", enzo::full_prec(MetaData.Time), enzo::full_prec(ProfileRadius[j]), enzo::full_prec(FLOAT(log10( (ProfileValue[j][114] == 0) ? tiny_number : ProfileValue[j][114]/enzo::pow(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][106] == 0) ? tiny_number : ProfileValue[j][106]/enzo::pow(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][116] == 0) ? tiny_number : ProfileValue[j][116]/enzo::pow(1e3, 2) ))));
+        fclose(fpLKS);
+        fclose(fpGKS);
+        fclose(fpSSD);
 
-      }
+      }  // end: if (parameters.PrintGlobalProfileValues)
 
-      fclose(fpLKS);
-      fclose(fpGKS);
-      fclose(fpSSD);
-      
-    } // end: if (parameters.PrintGlobalProfileValues)
+    }  // end: if (MyProcessorNumber == ROOT_PROCESSOR)
 
-    } // end: if (MyProcessorNumber == ROOT_PROCESSOR)
-
-  } // end: loop over centers
+  }  // end: loop over centers
 
   my_exit(EXIT_SUCCESS);
-
 }
 
-
-void my_exit(Eint status)
-{
+void my_exit(Eint status) {
   CommunicationFinalize();
   exit(status);
 }
 
 void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
-		      Real critical_density, Real BoxSize,
-		      FLOAT *Center, FLOAT OuterEdge, FLOAT MeanVelocity[MAX_DIMENSION][3], 
-		      Eint NumberOfPoints, FLOAT *ProfileRadius, FLOAT ProfileValue[][MAX_PROFILES],
-		      FLOAT ProfileWeight[][MAX_PROFILES], const char *ProfileName[MAX_PROFILES],
-		      AnalyzeClusterParameters *parameters)
-{
+                      Real critical_density, Real BoxSize, FLOAT *Center, FLOAT OuterEdge,
+                      FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfPoints,
+                      FLOAT *ProfileRadius, FLOAT ProfileValue[][MAX_PROFILES],
+                      FLOAT ProfileWeight[][MAX_PROFILES], const char *ProfileName[MAX_PROFILES],
+                      AnalyzeClusterParameters *parameters) {
   Eint i, j, level;
   const Real pi = 3.14159;
-
 
   for (i = 0; i < MAX_PROFILES; i++) {
     for (j = 0; j < MAX_BINS; j++) {
@@ -1259,44 +1249,40 @@ void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
     ProfileName[i] = NULL;
   }
 
-
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     enzo::print("level {}\n", level);
     LevelHierarchyEntry *Temp = LevelArray[level];
     while (Temp != NULL) {
-      if (Temp->GridData->AddToRadialProfile(Center, OuterEdge, MeanVelocity,
-					     NumberOfPoints, ProfileRadius,
-					     ProfileValue, ProfileWeight,
-					     ProfileName, parameters) == FAIL) {
-	enzo::print(stderr, "Error in grid->AddToRadialProfile.\n");
-	exit(EXIT_FAILURE);
+      if (Temp->GridData->AddToRadialProfile(Center, OuterEdge, MeanVelocity, NumberOfPoints,
+                                             ProfileRadius, ProfileValue, ProfileWeight,
+                                             ProfileName, parameters) == FAIL) {
+        enzo::print(stderr, "Error in grid->AddToRadialProfile.\n");
+        exit(EXIT_FAILURE);
       }
       Temp = Temp->NextGridThisLevel;
     }
   }
-  CommunicationAllSumValues(&ProfileValue[0][0], MAX_BINS*MAX_PROFILES);
-  CommunicationAllSumValues(&ProfileWeight[0][0], MAX_BINS*MAX_PROFILES);
+  CommunicationAllSumValues(&ProfileValue[0][0], MAX_BINS * MAX_PROFILES);
+  CommunicationAllSumValues(&ProfileWeight[0][0], MAX_BINS * MAX_PROFILES);
 
   /* Compute rvir based on critical density (as of Feb 21/2000). */
 
   for (j = 0; j < NumberOfPoints; j++) {
-
     /* Compute the mass (gas+dm+star), in M(solar), within this annulus. */
-    
-    ProfileValue[j][38] = ProfileValue[j][0] + ProfileValue[j][30] +
-	                  ProfileValue[j][60];
+
+    ProfileValue[j][38] = ProfileValue[j][0] + ProfileValue[j][30] + ProfileValue[j][60];
 
     /* Keep a running sum of the total mass within radius j+1. */
 
     if (j > 0)
-      ProfileValue[j][38] += ProfileValue[j-1][38];
+      ProfileValue[j][38] += ProfileValue[j - 1][38];
 
     /* Compute the average overdensity within the sphere with radius [j+1].*/
 
-    ProfileValue[j][39] = ProfileValue[j][38] / 
-	(pow(ProfileRadius[j+1]*BoxSize, 3) * 4.0*pi/3.0) / critical_density;
+    ProfileValue[j][39] = ProfileValue[j][38] /
+                          (pow(ProfileRadius[j + 1] * BoxSize, 3) * 4.0 * pi / 3.0) /
+                          critical_density;
   }
-
 
   /* Find the radius at which the cumulative overdensity goes through 
      virial_dens (typically 200); also compute r500 while we're at it.
@@ -1304,36 +1290,33 @@ void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
      to calculate rvir.  This assure you have sufficient mass in center
      (even if you aren't *right* on a halo). */
 
-    if (ProfileValue[NumberOfPoints-1][39] >= parameters->virial_dens) {
-        enzo::print(stderr, "Error: Choose a larger OuterEdge; rvir > OuterEdge ({})\n", enzo::full_prec(OuterEdge));
-        my_exit(EXIT_FAILURE);
-    }
-    for (j = NumberOfPoints-1; j >= 0; j--) {
-
+  if (ProfileValue[NumberOfPoints - 1][39] >= parameters->virial_dens) {
+    enzo::print(stderr, "Error: Choose a larger OuterEdge; rvir > OuterEdge ({})\n",
+                enzo::full_prec(OuterEdge));
+    my_exit(EXIT_FAILURE);
+  }
+  for (j = NumberOfPoints - 1; j >= 0; j--) {
     /* Check to see if the overdensity has increased beyond virial_dens. */
     if (ProfileValue[j][39] >= parameters->virial_dens && rvir == 0) {
+      /* interpolate in log-space since overdensity ~ r^alpha */
 
-        /* interpolate in log-space since overdensity ~ r^alpha */
+      rvir = log(ProfileRadius[j + 1]) +
+             (log(ProfileRadius[j + 2]) - log(ProfileRadius[j + 1])) *
+                 (log(parameters->virial_dens) - log(ProfileValue[j][39])) /
+                 (log(ProfileValue[j + 1][39]) - log(ProfileValue[j][39]) + tiny_number);
 
-        rvir = log(ProfileRadius[j+1]) +
-            (log(ProfileRadius[j+2])     - log(ProfileRadius[j+1])     ) *
-            (log(parameters->virial_dens) - log(ProfileValue[j][39])) /
-            (log(ProfileValue[j+1][39])    - log(ProfileValue[j][39]) +
-            tiny_number);
-
-        rvir = exp(rvir);
+      rvir = exp(rvir);
     }
 
     /* Check to see if the overdensity has increased beyond 500. */
 
     if (ProfileValue[j][39] >= 500 && r500 == 0) {
-        r500 = log(ProfileRadius[j+1]) +
-               (log(ProfileRadius[j+2])     - log(ProfileRadius[j+1])     ) *
-               (log(500.0)                  - log(ProfileValue[j][39])) /
-               (log(ProfileValue[j+1][39])    - log(ProfileValue[j][39]) +
-                tiny_number);
-        r500 = exp(r500);
-        break;
+      r500 = log(ProfileRadius[j + 1]) +
+             (log(ProfileRadius[j + 2]) - log(ProfileRadius[j + 1])) *
+                 (log(500.0) - log(ProfileValue[j][39])) /
+                 (log(ProfileValue[j + 1][39]) - log(ProfileValue[j][39]) + tiny_number);
+      r500 = exp(r500);
+      break;
     }
   }
   return;

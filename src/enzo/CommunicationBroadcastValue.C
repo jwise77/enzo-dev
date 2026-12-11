@@ -9,11 +9,11 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <cstdint>
 #include <stdio.h>
 #include <string.h>
@@ -34,8 +34,7 @@
 void my_exit(Eint status);
 
 template <typename T>
-Eint CommunicationBroadcastValue(T *Value, Eint BroadcastProcessor)
-{
+Eint CommunicationBroadcastValue(T *Value, Eint BroadcastProcessor) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -65,8 +64,7 @@ Eint CommunicationBroadcastValue(T *Value, Eint BroadcastProcessor)
 }
 
 template <typename T>
-Eint CommunicationBroadcastValues(T *Values, Eint Number, Eint BroadcastProcessor)
-{
+Eint CommunicationBroadcastValues(T *Values, Eint Number, Eint BroadcastProcessor) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 

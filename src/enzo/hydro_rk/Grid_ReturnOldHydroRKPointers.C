@@ -24,9 +24,7 @@
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
-{
-
+Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -36,28 +34,26 @@ Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
   Eint i, n, dim, size, nfield = 0, n0 = 0;
   Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
   Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0,
-      HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
   /* Add the physical quantities */
 
   if (HydroMethod == HD_RK) {
-    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				     Vel3Num, TENum);
+    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
     nfield = n0 = NEQ_HYDRO;
   }
 
   else if (HydroMethod == MHD_RK) {
     if (CRModel)
-      this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-                                       Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum);
+      this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num, PhiNum, CRNum);
     else
-      this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-				       Vel3Num, TENum, B1Num, B2Num, B3Num,
-				       PhiNum);
+      this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num, PhiNum);
     nfield = n0 = NEQ_MHD;
   }
-  
+
   Prim[iden] = OldBaryonField[DensNum];
   Prim[ivx] = OldBaryonField[Vel1Num];
   if (GridRank > 1)
@@ -74,16 +70,15 @@ Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
     Prim[iBz] = OldBaryonField[B3Num];
     Prim[iPhi] = OldBaryonField[PhiNum];
   }
- 
-  if (CRModel){
+
+  if (CRModel) {
     Prim[iCR] = OldBaryonField[CRNum];
   }
   /* Add the species */
 
   if (MultiSpecies) {
-
-    this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
-				HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
+    this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                H2IINum, DINum, DIINum, HDINum);
 
     //Prim[nfield++] = OldBaryonField[DeNum];
     Prim[nfield++] = OldBaryonField[HINum];
@@ -104,19 +99,19 @@ Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
       Prim[nfield++] = OldBaryonField[HDINum];
     }
 
-  } // ENDIF MultiSpecies
+  }  // ENDIF MultiSpecies
 
   /* Add the colours (treat them as species) */
 
-  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum, 
-    Galaxy2ColourNum; 
+  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum,
+      Galaxy2ColourNum;
 
-  if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, 
-				 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
+  if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
+                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
     enzo::print(stderr, "Error in grid->IdentifyColourFields.\n");
     return FAIL;
   }
-  
+
   if (MetalNum != -1) {
     Prim[nfield++] = OldBaryonField[MetalNum];
     if (StarMakerTypeIaSNe)
@@ -124,12 +119,13 @@ Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
     if (StarMakerTypeIISNeMetalField)
       Prim[nfield++] = OldBaryonField[MetalIINum];
     if (MultiMetals || TestProblemData.MultiMetals) {
-      Prim[nfield++] = OldBaryonField[MetalNum+1];
-      Prim[nfield++] = OldBaryonField[MetalNum+2];
+      Prim[nfield++] = OldBaryonField[MetalNum + 1];
+      Prim[nfield++] = OldBaryonField[MetalNum + 2];
     }
   }
 
-  if (SNColourNum      != -1) Prim[nfield++] = OldBaryonField[SNColourNum];  
+  if (SNColourNum != -1)
+    Prim[nfield++] = OldBaryonField[SNColourNum];
   /*   //##### These fields are currently not being used and only causing interpolation problems
   if (MBHColourNum     != -1) Prim[nfield++] = OldBaryonField[MBHColourNum];
   if (Galaxy1ColourNum != -1) Prim[nfield++] = OldBaryonField[Galaxy1ColourNum];
@@ -141,11 +137,10 @@ Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions)
   for (dim = 0, size = 1; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  if (ReturnMassFractions)  
+  if (ReturnMassFractions)
     for (n = n0; n < nfield; n++)
       for (i = 0; i < size; i++)
-	Prim[n][i] /= Prim[iden][i];  
+        Prim[n][i] /= Prim[iden][i];
 
   return SUCCESS;
-
 }

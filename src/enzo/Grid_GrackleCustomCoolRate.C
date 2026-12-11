@@ -12,7 +12,7 @@
 /  RETURNS:
 /
 ************************************************************************/
- 
+
 // Compute the cooling time
 
 #include "preincludes.h"
@@ -25,44 +25,38 @@
 #include "Grid.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"
- 
+
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
- 
+
 extern Eint RadiationFieldRecomputeMetalRates;
- 
+
 /* function prototypes */
- 
+
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint RadiationFieldCalculateRates(FLOAT Time);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
-				Real *dens, Real *thrmeng,
-				Real *velx, Real *vely, Real *velz,
-				Real *HIdens, Real *HIIdens,
-				Real *HeIdens, Real *HeIIdens, Real *HeIIIdens,
-				Real *edens,
-				Real *HMdens, Real *H2Idens, Real *H2IIdens,
-				Real *DIdens, Real *DIIdens, Real *HDIdens,
-				Real *metaldens,
-				Real *kphHI, Real *kphHeI, Real *kphHeII,
-				Real *kdissH2I, Real *gamma)
-{
-
+Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *dens, Real *thrmeng,
+                                 Real *velx, Real *vely, Real *velz, Real *HIdens, Real *HIIdens,
+                                 Real *HeIdens, Real *HeIIdens, Real *HeIIIdens, Real *edens,
+                                 Real *HMdens, Real *H2Idens, Real *H2IIdens, Real *DIdens,
+                                 Real *DIIdens, Real *HDIdens, Real *metaldens, Real *kphHI,
+                                 Real *kphHeI, Real *kphHeII, Real *kdissH2I, Real *gamma) {
   // All passed fields should be in code units
 
-#ifdef USE_GRACKLE 
+#ifdef USE_GRACKLE
 
   /* Return if this doesn't concern us. */
 
-  if (grackle_data->use_grackle == FALSE) return SUCCESS;
-  
-  if (RadiativeCooling == 0) return SUCCESS;
- 
+  if (grackle_data->use_grackle == FALSE)
+    return SUCCESS;
+
+  if (RadiativeCooling == 0)
+    return SUCCESS;
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -70,32 +64,33 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
   Eint size = 1;
   for (Eint d = 0; d < rank; d++)
     size *= dim[d];
- 
-  /* Compute the cooling time. */
- 
-  FLOAT a = 1.0, dadt;
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1,
-    VelocityUnits = 1, TimeUnits = 1, aUnits = 1;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
+  /* Compute the cooling time. */
+
+  FLOAT a = 1.0, dadt;
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+       aUnits = 1;
+
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   if (ComovingCoordinates) {
-    CosmologyComputeExpansionFactor(Time+0.5*dtFixed, &a, &dadt);
- 
-    aUnits = 1.0/(1.0 + InitialRedshift);
-  } else if (RadiationFieldRedshift > -1){
-    a       = 1.0 / (1.0 + RadiationFieldRedshift);
-    aUnits  = 1.0;
+    CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt);
+
+    aUnits = 1.0 / (1.0 + InitialRedshift);
+  } else if (RadiationFieldRedshift > -1) {
+    a = 1.0 / (1.0 + RadiationFieldRedshift);
+    aUnits = 1.0;
   }
 
   Real *volumetric_heating_rate = NULL;
-  Real *specific_heating_rate   = NULL;
+  Real *specific_heating_rate = NULL;
 
   // Double check if there's a metal field when we have metal cooling
   Eint metal_cooling = MetalCooling;
   if (metal_cooling && !metaldens) {
     if (debug)
-      enzo::print(stderr, "Warning: No metal field passed to GrackleCustomCoolRate. Not using metal cooling.\n");
+      enzo::print(
+          stderr,
+          "Warning: No metal field passed to GrackleCustomCoolRate. Not using metal cooling.\n");
     metal_cooling = FALSE;
   }
 
@@ -106,37 +101,37 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
 
   // Fortran code will act as if there are 3 dimensions regardless...
   for (i = 0; i < rank; i++) {
-    g_grid_dimension[i] = (std::int32_t) dim[i];
-    g_grid_start[i] = (std::int32_t) 0;
-    g_grid_end[i] = (std::int32_t) dim[i]-1;
+    g_grid_dimension[i] = (std::int32_t)dim[i];
+    g_grid_start[i] = (std::int32_t)0;
+    g_grid_end[i] = (std::int32_t)dim[i] - 1;
   }
   // ...so for any unused dimensions, set quantities to 0.
   // will do nothing if rank == 2 (3-dimensional problem)
-  for (i = rank; i < 3; i++){
-    g_grid_dimension[i] = (std::int32_t) 0;
-    g_grid_start[i] = (std::int32_t) 0;
-    g_grid_end[i] = (std::int32_t) 0;
+  for (i = rank; i < 3; i++) {
+    g_grid_dimension[i] = (std::int32_t)0;
+    g_grid_start[i] = (std::int32_t)0;
+    g_grid_end[i] = (std::int32_t)0;
   }
 
   /* Update units. */
 
   code_units grackle_units;
-  grackle_units.comoving_coordinates = (std::int32_t) ComovingCoordinates;
-  grackle_units.density_units        = (double) DensityUnits;
-  grackle_units.length_units         = (double) LengthUnits;
-  grackle_units.time_units           = (double) TimeUnits;
-  grackle_units.velocity_units       = (double) VelocityUnits;
-  grackle_units.a_units              = (double) aUnits;
-  grackle_units.a_value              = (double) a;
+  grackle_units.comoving_coordinates = (std::int32_t)ComovingCoordinates;
+  grackle_units.density_units = (double)DensityUnits;
+  grackle_units.length_units = (double)LengthUnits;
+  grackle_units.time_units = (double)TimeUnits;
+  grackle_units.velocity_units = (double)VelocityUnits;
+  grackle_units.a_units = (double)aUnits;
+  grackle_units.a_value = (double)a;
 
   /* set up the my_fields */
   grackle_field_data my_fields;
 
-  my_fields.grid_rank = (std::int32_t) rank;
+  my_fields.grid_rank = (std::int32_t)rank;
   my_fields.grid_dimension = g_grid_dimension;
-  my_fields.grid_start     = g_grid_start;
-  my_fields.grid_end       = g_grid_end;
-  my_fields.grid_dx        = this->CellWidth[0][0]; // CHANGE
+  my_fields.grid_start = g_grid_start;
+  my_fields.grid_end = g_grid_end;
+  my_fields.grid_dx = this->CellWidth[0][0];  // CHANGE
 
   GrackleFieldBuffer buf_dens, buf_te, buf_v1, buf_v2, buf_v3;
   GrackleFieldBuffer buf_HI, buf_HII, buf_HeI, buf_HeII, buf_HeIII, buf_e;
@@ -148,37 +143,37 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
 #endif
 
   /* now add in the baryon fields */
-  my_fields.density         = buf_dens.prepare(dens, size);
+  my_fields.density = buf_dens.prepare(dens, size);
   my_fields.internal_energy = buf_te.prepare(thrmeng, size);
-  my_fields.x_velocity      = buf_v1.prepare(velx, size);
-  my_fields.y_velocity      = buf_v2.prepare(vely, size);
-  my_fields.z_velocity      = buf_v3.prepare(velz, size);
+  my_fields.x_velocity = buf_v1.prepare(velx, size);
+  my_fields.y_velocity = buf_v2.prepare(vely, size);
+  my_fields.z_velocity = buf_v3.prepare(velz, size);
 
   if (MultiSpecies) {
-    my_fields.HI_density      = buf_HI.prepare(HIdens, size);
-    my_fields.HII_density     = buf_HII.prepare(HIIdens, size);
-    my_fields.HeI_density     = buf_HeI.prepare(HeIdens, size);
-    my_fields.HeII_density    = buf_HeII.prepare(HeIIdens, size);
-    my_fields.HeIII_density   = buf_HeIII.prepare(HeIIIdens, size);
-    my_fields.e_density       = buf_e.prepare(edens, size);
+    my_fields.HI_density = buf_HI.prepare(HIdens, size);
+    my_fields.HII_density = buf_HII.prepare(HIIdens, size);
+    my_fields.HeI_density = buf_HeI.prepare(HeIdens, size);
+    my_fields.HeII_density = buf_HeII.prepare(HeIIdens, size);
+    my_fields.HeIII_density = buf_HeIII.prepare(HeIIIdens, size);
+    my_fields.e_density = buf_e.prepare(edens, size);
 
     if (MultiSpecies > 1) {
-      my_fields.HM_density      = buf_HM.prepare(HMdens, size);
-      my_fields.H2I_density     = buf_H2I.prepare(H2Idens, size);
-      my_fields.H2II_density    = buf_H2II.prepare(H2IIdens, size);
-    
+      my_fields.HM_density = buf_HM.prepare(HMdens, size);
+      my_fields.H2I_density = buf_H2I.prepare(H2Idens, size);
+      my_fields.H2II_density = buf_H2II.prepare(H2IIdens, size);
+
       if (MultiSpecies > 2) {
-	my_fields.DI_density      = buf_DI.prepare(DIdens, size);
-	my_fields.DII_density     = buf_DII.prepare(DIIdens, size);
-	my_fields.HDI_density     = buf_HDI.prepare(HDIdens, size);
+        my_fields.DI_density = buf_DI.prepare(DIdens, size);
+        my_fields.DII_density = buf_DII.prepare(DIIdens, size);
+        my_fields.HDI_density = buf_HDI.prepare(HDIdens, size);
       }
     }
   }
-  
-  my_fields.metal_density   = buf_metal.prepare(metaldens, size);
-  
-  my_fields.volumetric_heating_rate  = buf_vol_heat.prepare(volumetric_heating_rate, size);
-  my_fields.specific_heating_rate    = buf_spec_heat.prepare(specific_heating_rate, size);
+
+  my_fields.metal_density = buf_metal.prepare(metaldens, size);
+
+  my_fields.volumetric_heating_rate = buf_vol_heat.prepare(volumetric_heating_rate, size);
+  my_fields.specific_heating_rate = buf_spec_heat.prepare(specific_heating_rate, size);
 
 #ifdef TRANSFER
 
@@ -186,11 +181,11 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
   const Real ev2erg = 1.60217653E-12;
   Real rtunits = ev2erg / TimeUnits;
 
-  if ( RadiativeTransfer ){
+  if (RadiativeTransfer) {
     my_fields.RT_HI_ionization_rate = buf_rt_hi.prepare(kphHI, size);
 
-    if (RadiativeTransferHydrogenOnly == FALSE){
-      my_fields.RT_HeI_ionization_rate  = buf_rt_hei.prepare(kphHeI, size);
+    if (RadiativeTransferHydrogenOnly == FALSE) {
+      my_fields.RT_HeI_ionization_rate = buf_rt_hei.prepare(kphHeI, size);
       my_fields.RT_HeII_ionization_rate = buf_rt_heii.prepare(kphHeII, size);
     }
 
@@ -198,12 +193,12 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
       my_fields.RT_H2_dissociation_rate = buf_rt_h2.prepare(kdissH2I, size);
 
     /* need to convert to CGS units */
-    for( i = 0; i < size; i++) gamma[i] *= rtunits;
+    for (i = 0; i < size; i++)
+      gamma[i] *= rtunits;
 
     my_fields.RT_heating_rate = buf_rt_heat.prepare(gamma, size);
-
   }
-#endif // TRANSFER
+#endif  // TRANSFER
 
   gr_float *cool_rate_ptr = buf_cool_rate.prepare(cool_rate, size, false);
 
@@ -216,27 +211,24 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
   for (i = 0; i < size; i++) {
     cool_rate[i] = thrmeng[i] / fabs(cool_rate[i]) / dens[i];
   }
-    
+
 #ifdef TRANSFER
-  if (RadiativeTransfer){
+  if (RadiativeTransfer) {
     /* convert the RT units back to Enzo */
-    for(i = 0; i < size; i ++) gamma[i] /= rtunits;
-
+    for (i = 0; i < size; i++)
+      gamma[i] /= rtunits;
   }
-#endif // TRANSFER
+#endif  // TRANSFER
 
-  delete [] g_grid_dimension;
-  delete [] g_grid_start;
-  delete [] g_grid_end;
+  delete[] g_grid_dimension;
+  delete[] g_grid_start;
+  delete[] g_grid_end;
 
 #else
 
-    enzo::print("WARNING: Calling GrackleCustomCoolRate but USE_GRACKLE is False!\n");
-    
-#endif // USE_GRACKLE
-    
-    return SUCCESS;
+  enzo::print("WARNING: Calling GrackleCustomCoolRate but USE_GRACKLE is False!\n");
+
+#endif  // USE_GRACKLE
+
+  return SUCCESS;
 }
-
-
-

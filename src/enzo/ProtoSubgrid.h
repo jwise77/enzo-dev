@@ -13,13 +13,11 @@
 #ifndef PROTO_SUBGRID_DEFINED__
 #define PROTO_SUBGRID_DEFINED__
 
-class ProtoSubgrid
-{
+class ProtoSubgrid {
  private:
-
   Eint GridRank;
   Eint GridDimension[MAX_DIMENSION];
-  
+
   Eint Level;
 
   FLOAT GridLeftEdge[MAX_DIMENSION];
@@ -30,40 +28,34 @@ class ProtoSubgrid
 
   Eint NumberFlagged;
 
-  Eint  *GridFlaggingField;
-  Eint  *Signature[MAX_DIMENSION];
+  Eint *GridFlaggingField;
+  Eint *Signature[MAX_DIMENSION];
 
  public:
-
   ProtoSubgrid();
   ~ProtoSubgrid();
 
   Eint AcceptableSubgrid();
   Eint ReturnNthLongestDimension(Eint n);
   Eint ComputeSignature(Eint dim);
-  Eint FindGridsByZeroSignature(Eint dim, Eint &NumberOfNewGrids, 
-			       Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2]);
-  Eint CopyToNewSubgrid(Eint dim, Eint GridStart, Eint GridEnd, 
-		       ProtoSubgrid *NewGrid);
-  Eint ComputeSecondDerivative(Eint dim, Eint &ZeroCrossStrength, 
-			      Eint GridEnds[2][2]);
-  Eint LargeAxisRatioCheck(Eint &dim, Eint GridEnds[MAX_DIMENSION*2][2], 
-			  Real CriticalRatio);
+  Eint FindGridsByZeroSignature(Eint dim, Eint &NumberOfNewGrids,
+                                Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2]);
+  Eint CopyToNewSubgrid(Eint dim, Eint GridStart, Eint GridEnd, ProtoSubgrid *NewGrid);
+  Eint ComputeSecondDerivative(Eint dim, Eint &ZeroCrossStrength, Eint GridEnds[2][2]);
+  Eint LargeAxisRatioCheck(Eint &dim, Eint GridEnds[MAX_DIMENSION * 2][2], Real CriticalRatio);
   Eint CopyFlaggedZonesFromGrid(grid *Grid);
   Eint ShrinkToMinimumSize();
   Eint CleanUp();
 
-  Eint ReturnGridRank() {return GridRank;};
-  Eint *ReturnGridDimension() {return GridDimension;};
-  FLOAT *ReturnGridLeftEdge() {return GridLeftEdge;};
-  FLOAT *ReturnGridRightEdge() {return GridRightEdge;};
-  
+  Eint ReturnGridRank() { return GridRank; };
+  Eint *ReturnGridDimension() { return GridDimension; };
+  FLOAT *ReturnGridLeftEdge() { return GridLeftEdge; };
+  FLOAT *ReturnGridRightEdge() { return GridRightEdge; };
+
   /* Return, set level */
 
   void SetLevel(Eint level) { Level = level; };
   Eint GetLevel(void) { return Level; };
-
 };
-
 
 #endif

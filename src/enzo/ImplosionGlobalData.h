@@ -12,9 +12,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define IMPLOSION_EXTERN
+#define IMPLOSION_EXTERN
 #else /* DEFINE_STORAGE */
-# define IMPLOSION_EXTERN extern
+#define IMPLOSION_EXTERN extern
 #endif /* DEFINE_STORAGE */
 
 /* Density, pressure and velocity of the surrounding state. */
@@ -26,5 +26,3 @@ IMPLOSION_EXTERN Real ImplosionTotalEnergy;
 
 IMPLOSION_EXTERN Real ImplosionDiamondDensity;
 IMPLOSION_EXTERN Real ImplosionDiamondTotalEnergy;
-
- 

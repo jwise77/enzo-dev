@@ -16,7 +16,7 @@
 /
 ************************************************************************/
 #include "preincludes.h"
- 
+
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -36,15 +36,15 @@
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
- 
+
 /* function prototypes */
 //#ifdef USE_HDF5_GROUPS
 Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-		 TopGridData &MetaData, ExternalBoundary *Exterior,
+                        TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-	         ImplicitProblemABC *ImplicitSolver,
+                        ImplicitProblemABC *ImplicitSolver,
 #endif
-		 FLOAT WriteTime = -1, Eint RestartDump = FALSE);
+                        FLOAT WriteTime = -1, Eint RestartDump = FALSE);
 //#else
 /* 
 int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
@@ -59,17 +59,14 @@ int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 double ReturnWallTime(void);
 void my_exit(Eint status);
 
-
-Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
-		   ExternalBoundary *Exterior, 
+Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-	           ImplicitProblemABC *ImplicitSolver,
+                    ImplicitProblemABC *ImplicitSolver,
 #endif
-		   Eint Restart)
-{
- 
+                    Eint Restart) {
+
   /* Declarations. */
- 
+
   char *Name;
   Eint i, Number;
   MetaData.WroteData = FALSE;
@@ -81,17 +78,17 @@ Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
   FILE *pfptr;
 
   if (Restart == TRUE && MetaData.WroteData == FALSE) {
-
     MetaData.CycleLastRestartDump = MetaData.CycleNumber;
 
-    if (debug) enzo::print("Writing restart dump.\n");
-    Group_WriteAllData(MetaData.RestartDumpName, MetaData.RestartDumpNumber++,
-		       TopGrid, MetaData, Exterior
+    if (debug)
+      enzo::print("Writing restart dump.\n");
+    Group_WriteAllData(MetaData.RestartDumpName, MetaData.RestartDumpNumber++, TopGrid, MetaData,
+                       Exterior
 #ifdef TRANSFER
-		       , ImplicitSolver
+                       ,
+                       ImplicitSolver
 #endif
-		       );
-
+    );
 
     /* On the root processor, write the restart parameter filename to
        a file that will be read by a (batch) script to restart enzo.
@@ -100,25 +97,25 @@ Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       param = new char[512];
       if (MetaData.RestartDumpDir != NULL)
-	enzo::format_to_buf(param, 512, "{}{:04d}/{}{:04d}",
-			    MetaData.RestartDumpDir, MetaData.RestartDumpNumber-1,
-			    MetaData.RestartDumpName, MetaData.RestartDumpNumber-1);
+        enzo::format_to_buf(param, 512, "{}{:04d}/{}{:04d}", MetaData.RestartDumpDir,
+                            MetaData.RestartDumpNumber - 1, MetaData.RestartDumpName,
+                            MetaData.RestartDumpNumber - 1);
       else
-	enzo::format_to_buf(param, 512, "{}{:04d}",
-			    MetaData.RestartDumpName, MetaData.RestartDumpNumber-1);
+        enzo::format_to_buf(param, 512, "{}{:04d}", MetaData.RestartDumpName,
+                            MetaData.RestartDumpNumber - 1);
 
       if ((pfptr = fopen("RestartParamFile", "w")) == NULL)
-	ENZO_FAIL("Error opening RestartParamFile");
+        ENZO_FAIL("Error opening RestartParamFile");
       enzo::print(pfptr, "{}", param);
       fclose(pfptr);
-      
-      delete [] param;
-    } // ENDIF ROOT_PROCESSOR
+
+      delete[] param;
+    }  // ENDIF ROOT_PROCESSOR
 
     MetaData.WroteData = TRUE;
     return SUCCESS;
   }
-    
+
   /* Check for output: CPU time-based.  
 
      If there is less time until (StopCPUTime - LastCycleCPUTime) than
@@ -128,140 +125,139 @@ Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData,
   Real FractionalCPUTime = 1.0 - MetaData.LastCycleCPUTime / MetaData.StopCPUTime;
 
   if (debug)
-    enzo::print("CPUTime-output: Frac = {:f}, Current = {:g} ({:g}), Stop = {:f}, Last = {:g}\n", FractionalCPUTime, ReturnWallTime()-MetaData.StartCPUTime, MetaData.CPUTime, MetaData.StopCPUTime, MetaData.LastCycleCPUTime);
-  if (MetaData.CPUTime + MetaData.LastCycleCPUTime > 
-      FractionalCPUTime*MetaData.StopCPUTime && MetaData.StartCPUTime > 0 &&
-      MetaData.WroteData == FALSE) {
+    enzo::print("CPUTime-output: Frac = {:f}, Current = {:g} ({:g}), Stop = {:f}, Last = {:g}\n",
+                FractionalCPUTime, ReturnWallTime() - MetaData.StartCPUTime, MetaData.CPUTime,
+                MetaData.StopCPUTime, MetaData.LastCycleCPUTime);
+  if (MetaData.CPUTime + MetaData.LastCycleCPUTime > FractionalCPUTime * MetaData.StopCPUTime &&
+      MetaData.StartCPUTime > 0 && MetaData.WroteData == FALSE) {
     MetaData.CycleLastDataDump = MetaData.CycleNumber;
     SavedCPUTime = MetaData.CPUTime;
     MetaData.CPUTime = 0.0;
-    if (debug) enzo::print("CPUtime-based output!\n");
-    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-		       TopGrid, MetaData, Exterior
+    if (debug)
+      enzo::print("CPUtime-based output!\n");
+    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData, Exterior
 #ifdef TRANSFER
-		       , ImplicitSolver
+                       ,
+                       ImplicitSolver
 #endif
-		       );
+    );
     MetaData.CPUTime = SavedCPUTime;
     MetaData.WroteData = TRUE;
-  } // ENDIF
+  }  // ENDIF
 
   /* Check for output: time-based. */
- 
-  if (MetaData.Time >= MetaData.TimeLastDataDump + MetaData.dtDataDump
-      && MetaData.dtDataDump > 0.0) {
+
+  if (MetaData.Time >= MetaData.TimeLastDataDump + MetaData.dtDataDump &&
+      MetaData.dtDataDump > 0.0) {
     SavedCPUTime = MetaData.CPUTime;
     MetaData.CPUTime = 0.0;
     MetaData.TimeLastDataDump += MetaData.dtDataDump;
 
     //#ifdef USE_HDF5_GROUPS
-    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-		       TopGrid, MetaData, Exterior
+    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData, Exterior
 #ifdef TRANSFER
-		       , ImplicitSolver
+                       ,
+                       ImplicitSolver
 #endif
-		       );
-// #else
-//     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-// 		        TopGrid, MetaData, Exterior
-//#ifdef TRANSFER
-//			, ImplicitSolver
-//#endif
-//		        ) == FAIL {
-// 	ENZO_FAIL("Error in WriteAllData.\n");
-//     }
-// #endif
+    );
+    // #else
+    //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
+    // 		        TopGrid, MetaData, Exterior
+    //#ifdef TRANSFER
+    //			, ImplicitSolver
+    //#endif
+    //		        ) == FAIL {
+    // 	ENZO_FAIL("Error in WriteAllData.\n");
+    //     }
+    // #endif
 
     MetaData.CPUTime = SavedCPUTime;
     MetaData.WroteData = TRUE;
   }
- 
+
   /* Check for output: cycle-based. */
- 
-  if (MetaData.CycleNumber >= MetaData.CycleLastDataDump +
-                              MetaData.CycleSkipDataDump   &&
+
+  if (MetaData.CycleNumber >= MetaData.CycleLastDataDump + MetaData.CycleSkipDataDump &&
       MetaData.CycleSkipDataDump > 0) {
     SavedCPUTime = MetaData.CPUTime;
     MetaData.CPUTime = 0.0;
     MetaData.CycleLastDataDump += MetaData.CycleSkipDataDump;
 
     //#ifdef USE_HDF5_GROUPS
-    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-		       TopGrid, MetaData, Exterior
+    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData, Exterior
 #ifdef TRANSFER
-		       , ImplicitSolver
+                       ,
+                       ImplicitSolver
 #endif
-		       );
-// #else
-//     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-// 		        TopGrid, MetaData, Exterior
-//#ifdef TRANSFER
-//			, ImplicitSolver
-//#endif
-//                      ) == FAIL) {
-// 	ENZO_FAIL("Error in WriteAllData.\n");
-//     }
-// #endif
+    );
+    // #else
+    //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
+    // 		        TopGrid, MetaData, Exterior
+    //#ifdef TRANSFER
+    //			, ImplicitSolver
+    //#endif
+    //                      ) == FAIL) {
+    // 	ENZO_FAIL("Error in WriteAllData.\n");
+    //     }
+    // #endif
 
     MetaData.CPUTime = SavedCPUTime;
     MetaData.WroteData = TRUE;
   }
- 
+
   /* Check for output: redshift-based. */
- 
+
   if (ComovingCoordinates)
     for (i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
       if (CosmologyOutputRedshift[i] != -1)
-	if (MetaData.Time >= CosmologyOutputRedshiftTime[i]) {
-	  CosmologyOutputRedshift[i] = -1; // done, turn it off
-	  if (CosmologyOutputRedshiftName[i] == NULL) {
-	    Name   = MetaData.RedshiftDumpName;
-	    Number = i;   // append number to end of name
-	  }
-	  else {
-	    Name   = CosmologyOutputRedshiftName[i];
-	    Number = -1;  // Don't append number (####) to end of name
-	  }
+        if (MetaData.Time >= CosmologyOutputRedshiftTime[i]) {
+          CosmologyOutputRedshift[i] = -1;  // done, turn it off
+          if (CosmologyOutputRedshiftName[i] == NULL) {
+            Name = MetaData.RedshiftDumpName;
+            Number = i;  // append number to end of name
+          } else {
+            Name = CosmologyOutputRedshiftName[i];
+            Number = -1;  // Don't append number (####) to end of name
+          }
 
-	  SavedCPUTime = MetaData.CPUTime;
-	  MetaData.CPUTime = 0.0;
-	  //#ifdef USE_HDF5_GROUPS
-	  Group_WriteAllData(Name, Number, TopGrid, MetaData, Exterior
+          SavedCPUTime = MetaData.CPUTime;
+          MetaData.CPUTime = 0.0;
+          //#ifdef USE_HDF5_GROUPS
+          Group_WriteAllData(Name, Number, TopGrid, MetaData, Exterior
 #ifdef TRANSFER
-			     , ImplicitSolver
+                             ,
+                             ImplicitSolver
 #endif
-			     );
-// #else
-// 	  if (WriteAllData(Name, Number, TopGrid, MetaData, Exterior
-//#ifdef TRANSFER
-//			   , ImplicitSolver
-//#endif
-//                         ) == FAIL) {
-// 	    ENZO_FAIL("Error in WriteAllData.\n");
-// 	  }
-// #endif
+          );
+          // #else
+          // 	  if (WriteAllData(Name, Number, TopGrid, MetaData, Exterior
+          //#ifdef TRANSFER
+          //			   , ImplicitSolver
+          //#endif
+          //                         ) == FAIL) {
+          // 	    ENZO_FAIL("Error in WriteAllData.\n");
+          // 	  }
+          // #endif
 
-	  MetaData.CPUTime = SavedCPUTime;
-	  MetaData.WroteData = TRUE;
-	}
+          MetaData.CPUTime = SavedCPUTime;
+          MetaData.WroteData = TRUE;
+        }
 
 #ifdef UNUSED
   /* Check for output: when the MBH jets haven't been ejected for too long 
-                       this is currently a test - Ji-hoon Kim, Mar.2010 */  
- 
-  if ((MBHFeedback >= 2 && MBHFeedback <= 5) && 
-      OutputWhenJetsHaveNotEjected == TRUE) {
+                       this is currently a test - Ji-hoon Kim, Mar.2010 */
 
-    enzo::print(stdout, "CheckForOutput: MBH_JETS - file output complete; restart with the dump!\n");
-    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++,
-		       TopGrid, MetaData, Exterior);
+  if ((MBHFeedback >= 2 && MBHFeedback <= 5) && OutputWhenJetsHaveNotEjected == TRUE) {
+    enzo::print(stdout,
+                "CheckForOutput: MBH_JETS - file output complete; restart with the dump!\n");
+    Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber++, TopGrid, MetaData,
+                       Exterior);
 
     OutputWhenJetsHaveNotEjected = FALSE;
     MetaData.WroteData = TRUE;
     my_exit(EXIT_SUCCESS);
-
   }
-#endif   
+#endif
 
   return SUCCESS;
 }

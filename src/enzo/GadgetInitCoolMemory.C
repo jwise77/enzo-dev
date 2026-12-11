@@ -38,10 +38,9 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-void GadgetInitCoolMemory(void)
-{
-
-  if(debug) enzo::print("in GadgetInitCoolMemory\n");
+void GadgetInitCoolMemory(void) {
+  if (debug)
+    enzo::print("in GadgetInitCoolMemory\n");
 
   /* the executive decision was made to use 'new' rather
      than 'malloc' because it's easier.  As of 27 June 2002
@@ -50,15 +49,14 @@ void GadgetInitCoolMemory(void)
      will be freed when the simulation finishes anyhow.
   */
 
-  BetaH0 = new Real [(NCOOLTAB + 1)];
-  BetaHep = new Real [(NCOOLTAB + 1)];
-  AlphaHp = new Real [(NCOOLTAB + 1)];
-  AlphaHep = new Real [(NCOOLTAB + 1)];
-  Alphad = new Real [(NCOOLTAB + 1)];
-  AlphaHepp = new Real [(NCOOLTAB + 1)];
-  GammaeH0 = new Real [(NCOOLTAB + 1)];
-  GammaeHe0 = new Real [(NCOOLTAB + 1)];
-  GammaeHep = new Real [(NCOOLTAB + 1)];
-  Betaff = new Real [(NCOOLTAB + 1)];
-  
+  BetaH0 = new Real[(NCOOLTAB + 1)];
+  BetaHep = new Real[(NCOOLTAB + 1)];
+  AlphaHp = new Real[(NCOOLTAB + 1)];
+  AlphaHep = new Real[(NCOOLTAB + 1)];
+  Alphad = new Real[(NCOOLTAB + 1)];
+  AlphaHepp = new Real[(NCOOLTAB + 1)];
+  GammaeH0 = new Real[(NCOOLTAB + 1)];
+  GammaeHe0 = new Real[(NCOOLTAB + 1)];
+  GammaeHep = new Real[(NCOOLTAB + 1)];
+  Betaff = new Real[(NCOOLTAB + 1)];
 }

@@ -35,37 +35,32 @@
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-					Eint level, Real &Radius, 
-					double &EjectaDensity, double &EjectaMetalDensity,
-					double &EjectaThermalEnergy)
-{
-
+Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[],
+                                         Eint level, Real &Radius, double &EjectaDensity,
+                                         double &EjectaMetalDensity, double &EjectaThermalEnergy) {
   Real AvgVelocity[MAX_DIMENSION], MassEnclosed = 0, Metallicity = 0, ColdGasMass = 0;
-  Real OneOverRSquaredSum, initialRadius; 
+  Real OneOverRSquaredSum, initialRadius;
   Eint l, dim, FirstLoop = TRUE, MBHFeedbackThermalRadiusTooSmall;
   LevelHierarchyEntry *Temp, *Temp2;
   FLOAT Time;
 
   /* This routine is invoked only when MBHFeedbackThermalRadius < 0 */
 
-  if (MBHFeedback != 1 || MBHFeedbackThermalRadius >= 0) 
+  if (MBHFeedback != 1 || MBHFeedbackThermalRadius >= 0)
     return SUCCESS;
 
-//  printf("RecalibrateMFTR: MyProcNum = %" ISYM ", star_pos[] = %g, %g, %g\n", 
-//	 MyProcessorNumber, star_pos[0], star_pos[1], star_pos[2]); 
+  //  printf("RecalibrateMFTR: MyProcNum = %" ISYM ", star_pos[] = %g, %g, %g\n",
+  //	 MyProcessorNumber, star_pos[0], star_pos[1], star_pos[2]);
 
   /* Set the units. */
 
   Temp = LevelArray[level];
   Time = Temp->GridData->ReturnTime();
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
   /* Get cell width */
 
@@ -73,7 +68,7 @@ Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *
   Real CellWidth;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   LevelArray[level]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
-  CellWidth = (RightEdge[0] - LeftEdge[0]) / (Dims[0] - 2*NumberOfGhostZones);
+  CellWidth = (RightEdge[0] - LeftEdge[0]) / (Dims[0] - 2 * NumberOfGhostZones);
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     AvgVelocity[dim] = 0.0;
@@ -86,7 +81,7 @@ Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *
 
   MBHFeedbackThermalRadiusTooSmall = (MBHFeedbackThermalRadius < 0);
 
-  while (MBHFeedbackThermalRadiusTooSmall) { 
+  while (MBHFeedbackThermalRadiusTooSmall) {
     Radius += CellWidth;
     MassEnclosed = 0;
     Metallicity = 0;
@@ -97,36 +92,32 @@ Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *
     for (l = 0; l < MAX_DEPTH_OF_HIERARCHY; l++) {
       Temp = LevelArray[l];
       while (Temp != NULL) {
+        /* Zero under subgrid field */
 
-	/* Zero under subgrid field */
+        if (FirstLoop == 1) {
+          Temp->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
+          Temp2 = LevelArray[l + 1];
+          while (Temp2 != NULL) {
+            Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, ZERO_UNDER_SUBGRID_FIELD);
+            Temp2 = Temp2->NextGridThisLevel;
+          }
+        }
 
-	if (FirstLoop == 1) {
-	  Temp->GridData->
-	    ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-	  Temp2 = LevelArray[l+1];
-	  while (Temp2 != NULL) {
-	    Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, 
-						     ZERO_UNDER_SUBGRID_FIELD);
-	    Temp2 = Temp2->NextGridThisLevel;
-	  }
-	}
+        /* Sum enclosed mass in this grid */
 
-	/* Sum enclosed mass in this grid */
+        if (Temp->GridData->GetEnclosedMass(star_pos, Radius, MassEnclosed, Metallicity,
+                                            ColdGasMass, AvgVelocity, OneOverRSquaredSum) == FAIL) {
+          ENZO_FAIL("Error in GetEnclosedMass.");
+        }
 
-	if (Temp->GridData->GetEnclosedMass(star_pos, Radius, MassEnclosed, 
-					    Metallicity, ColdGasMass, 
-					    AvgVelocity, OneOverRSquaredSum) == FAIL) {
-	  ENZO_FAIL("Error in GetEnclosedMass.");
-	}
+        Temp = Temp->NextGridThisLevel;
 
-	Temp = Temp->NextGridThisLevel;
+      }  // END: Grids
 
-      } // END: Grids
+      if (l == MAX_DEPTH_OF_HIERARCHY - 1)
+        FirstLoop = 0;
 
-      if (l == MAX_DEPTH_OF_HIERARCHY-1)
-	FirstLoop = 0;
-
-    } // END: level
+    }  // END: level
 
     CommunicationAllSumValues(&Metallicity, 1);
     CommunicationAllSumValues(&MassEnclosed, 1);
@@ -142,38 +133,36 @@ Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       AvgVelocity[dim] /= MassEnclosed;
 
-    MBHFeedbackThermalRadiusTooSmall = 
-      (MassEnclosed < 4*pi/3.0*pow(-MBHFeedbackThermalRadius, 3)); 
+    MBHFeedbackThermalRadiusTooSmall =
+        (MassEnclosed < 4 * pi / 3.0 * pow(-MBHFeedbackThermalRadius, 3));
 
-//    fprintf(stdout, "RecalibrateMFTR: MassEnclosed = %g, MassEnclosedTarget = %g, Radius = %g\n", 
-//	    MassEnclosed, 4*pi/3.0*pow(-MBHFeedbackThermalRadius, 3), Radius); 
-    
+    //    fprintf(stdout, "RecalibrateMFTR: MassEnclosed = %g, MassEnclosedTarget = %g, Radius = %g\n",
+    //	    MassEnclosed, 4*pi/3.0*pow(-MBHFeedbackThermalRadius, 3), Radius);
+
   }  // ENDWHILE (too little mass)
-
 
   /* Reduce EjectaDensity */
 
-  EjectaDensity *= pow(initialRadius/Radius, 3); 
-  EjectaMetalDensity *= pow(initialRadius/Radius, 3); 
+  EjectaDensity *= pow(initialRadius / Radius, 3);
+  EjectaMetalDensity *= pow(initialRadius / Radius, 3);
 
   /* Find EjectaThermalEnergy in a new expanded Radius; 
      check Grid_AddFeedbackSphere for different options */
 
-  EjectaThermalEnergy *= pow(initialRadius/Radius, 3); 
+  EjectaThermalEnergy *= pow(initialRadius / Radius, 3);
 
 #ifdef USE_ONE_OVER_RSQUARED
-  EjectaThermalEnergy *= pow(initialRadius/Radius, 3)/OneOverRSquaredSum; 
+  EjectaThermalEnergy *= pow(initialRadius / Radius, 3) / OneOverRSquaredSum;
 #endif
 
 #ifdef CONSTANT_SPECIFIC
-  EjectaThermalEnergy *= 4*pi/3.0*pow(-MBHFeedbackThermalRadius, 3)/MassEnclosed;
+  EjectaThermalEnergy *= 4 * pi / 3.0 * pow(-MBHFeedbackThermalRadius, 3) / MassEnclosed;
 #endif
 
-//  fprintf(stdout, "RecalibrateMFTR: OneOverRSquaredSum = %g\n", OneOverRSquaredSum); 
-//  fprintf(stdout, "RecalibrateMFTR: Radius = %g -> %g, EjectaThermalEnergy = %g -> %g, MassEnclosed = %g SolarMass\n", 
-//	  initialRadius, Radius, EjectaThermalEnergy/pow(initialRadius/Radius,3), 
-//	  EjectaThermalEnergy, MassEnclosed); 
+  //  fprintf(stdout, "RecalibrateMFTR: OneOverRSquaredSum = %g\n", OneOverRSquaredSum);
+  //  fprintf(stdout, "RecalibrateMFTR: Radius = %g -> %g, EjectaThermalEnergy = %g -> %g, MassEnclosed = %g SolarMass\n",
+  //	  initialRadius, Radius, EjectaThermalEnergy/pow(initialRadius/Radius,3),
+  //	  EjectaThermalEnergy, MassEnclosed);
 
   return SUCCESS;
-
 }

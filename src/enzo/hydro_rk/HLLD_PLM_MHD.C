@@ -33,11 +33,8 @@ Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveS
 Eint plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize);
 Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize);
 
-Eint HLLD_PLM_MHD(Real **prim, Real **priml, Real **primr,
-		Real **species, Real **colors,  Real **FluxLine, Eint ActiveSize,
-		char direc, Eint jj, Eint kk)
-{
-
+Eint HLLD_PLM_MHD(Real **prim, Real **priml, Real **primr, Real **species, Real **colors,
+                  Real **FluxLine, Eint ActiveSize, char direc, Eint jj, Eint kk) {
   // compute priml and primr
   if (ConservativeReconstruction == 1)
     cons_plm(prim, priml, primr, ActiveSize, 9, direc);
@@ -45,27 +42,27 @@ Eint HLLD_PLM_MHD(Real **prim, Real **priml, Real **primr,
     plm(prim, priml, primr, ActiveSize, 9);
 
   // compute FluxLine
-  if (hlld_mhd(FluxLine, priml, primr, prim, ActiveSize)==FAIL) {
+  if (hlld_mhd(FluxLine, priml, primr, prim, ActiveSize) == FAIL) {
     return FAIL;
   }
 
   if (NSpecies > 0) {
     plm_species(prim, 9, species, FluxLine[iD], ActiveSize);
-    for (Eint field = NEQ_MHD; field < NEQ_MHD+NSpecies; field++) {
-      for (Eint i = 0; i < ActiveSize+1; i++) {
-	FluxLine[field][i] = FluxLine[iD][i]*species[field-NEQ_MHD][i];
+    for (Eint field = NEQ_MHD; field < NEQ_MHD + NSpecies; field++) {
+      for (Eint i = 0; i < ActiveSize + 1; i++) {
+        FluxLine[field][i] = FluxLine[iD][i] * species[field - NEQ_MHD][i];
       }
     }
   }
 
   if (NColor > 0) {
     plm_color(prim, 9, colors, FluxLine[iD], ActiveSize);
-    for (Eint field = NEQ_MHD+NSpecies; field < NEQ_MHD+NSpecies+NColor; field++) {
-      for (Eint i = 0; i < ActiveSize+1; i++) {
-	FluxLine[field][i] = FluxLine[iD][i]*colors[field-NEQ_MHD-NSpecies][i];
+    for (Eint field = NEQ_MHD + NSpecies; field < NEQ_MHD + NSpecies + NColor; field++) {
+      for (Eint i = 0; i < ActiveSize + 1; i++) {
+        FluxLine[field][i] = FluxLine[iD][i] * colors[field - NEQ_MHD - NSpecies][i];
       }
     }
   }
-  
+
   return SUCCESS;
 }

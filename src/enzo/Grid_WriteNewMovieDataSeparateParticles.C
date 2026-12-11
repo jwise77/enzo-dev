@@ -30,13 +30,11 @@
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 
-Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], 
-					     FLOAT StopTime, AMRHDF5Writer &AmiraGrid,
-					     Eint lastMovieStep, Eint WriteMe, 
-					     FLOAT WriteTime, 
-					     Eint alreadyopened[], Eint NumberOfStarParticlesOnProc[])
-{
-
+Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
+                                              FLOAT StopTime, AMRHDF5Writer &AmiraGrid,
+                                              Eint lastMovieStep, Eint WriteMe, FLOAT WriteTime,
+                                              Eint alreadyopened[],
+                                              Eint NumberOfStarParticlesOnProc[]) {
   /* Declarations */
   Eint i, j, dim;
   Eint dataWritten;
@@ -58,10 +56,11 @@ Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regi
   dataWritten = (lastMovieStep || WriteMe);
 
   // If not n-th timestep, exit
-  if (!dataWritten) return SUCCESS;
+  if (!dataWritten)
+    return SUCCESS;
 
   /* If outside the region, skip the grid */
-  
+
   for (dim = 0; dim < GridRank; dim++) {
     Left[dim] = enzo::max(RegionLeftEdge[dim], GridLeftEdge[dim]);
     Right[dim] = enzo::min(RegionRightEdge[dim], GridRightEdge[dim]);
@@ -76,19 +75,18 @@ Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regi
       enzo::print(stderr, "Error in CosmologyComputeExpansionFactors.\n");
       return FAIL;
     }
-    CurrentRedshift = (1 + InitialRedshift)/a - 1;
+    CurrentRedshift = (1 + InitialRedshift) / a - 1;
   } else
     CurrentRedshift = -1.0;
 
   /* Create attributes for this grid's entry */
 
-  doubleTime = (double) WriteTime;
-  doubleRedshift = (double) CurrentRedshift;
+  doubleTime = (double)WriteTime;
+  doubleRedshift = (double)CurrentRedshift;
 
   /* Output particles */
 
   if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
-
     /* Search for non dark matter particles and record their array
        element.  We don't store the data first because we need the
        particle number first. */
@@ -102,55 +100,49 @@ Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regi
     Real *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     Eint *TempType = NULL;
     PINT *TempNumber = NULL;
-    
+
     for (i = 0; i < NumberOfParticles; i++)
       NonDMParticleIndices[i] = -1;
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleType[i] != PARTICLE_TYPE_DARK_MATTER)
-	NonDMParticleIndices[NumberOfNonDMParticles++] = i;
+        NonDMParticleIndices[NumberOfNonDMParticles++] = i;
 
     /* Allocate memory */
 
     if (NumberOfNonDMParticles > 0) {
       for (dim = 0; dim < GridRank; dim++) {
-	TempPosition[dim] = new FLOAT[NumberOfNonDMParticles];
-	TempVelocity[dim] = new Real[NumberOfNonDMParticles];
+        TempPosition[dim] = new FLOAT[NumberOfNonDMParticles];
+        TempVelocity[dim] = new Real[NumberOfNonDMParticles];
       }
       TempMass = new Real[NumberOfNonDMParticles];
       for (i = 0; i < NumberOfParticleAttributes; i++)
-	TempAttr[i] = new Real[NumberOfNonDMParticles];
+        TempAttr[i] = new Real[NumberOfNonDMParticles];
       TempType = new Eint[NumberOfNonDMParticles];
       TempNumber = new PINT[NumberOfNonDMParticles];
-    } // ENDIF non-DM particles > 0
+    }  // ENDIF non-DM particles > 0
 
     /* Move non-DM particles into temp arrays */
 
     for (i = 0; i < NumberOfNonDMParticles; i++) {
       j = NonDMParticleIndices[i];
       for (dim = 0; dim < GridRank; dim++) {
-	TempPosition[dim][i] = ParticlePosition[dim][j];
-	TempVelocity[dim][i] = ParticleVelocity[dim][j];
+        TempPosition[dim][i] = ParticlePosition[dim][j];
+        TempVelocity[dim][i] = ParticleVelocity[dim][j];
       }
       TempMass[i] = ParticleMass[j];
       for (iattr = 0; iattr < NumberOfParticleAttributes; iattr++)
-	TempAttr[iattr][i] = ParticleAttribute[iattr][j];
+        TempAttr[iattr][i] = ParticleAttribute[iattr][j];
       TempType[i] = ParticleType[j];
       TempNumber[i] = ParticleNumber[j];
-    } // ENDFOR non-DM particles
+    }  // ENDFOR non-DM particles
 
-    //    fprintf(stdout, "alreadyopened[] = %" ISYM "\n", alreadyopened[ProcessorNumber]);  
+    //    fprintf(stdout, "alreadyopened[] = %" ISYM "\n", alreadyopened[ProcessorNumber]);
 
-    if (AmiraGrid.writeSeparateParticles(NumberOfNonDMParticles, NumberOfParticleAttributes,
-					 GridRank, 
-					 (void **) TempPosition, 
-					 (void **) TempVelocity,
-					 (void *) TempType, (void *) TempNumber, 
-					 (void *) TempMass,
-					 (void **) TempAttr, 
-					 doubleTime, doubleRedshift, 
-					 alreadyopened[ProcessorNumber],
-					 NumberOfStarParticlesOnProc[ProcessorNumber]) 
-	!= 0) {
+    if (AmiraGrid.writeSeparateParticles(
+            NumberOfNonDMParticles, NumberOfParticleAttributes, GridRank, (void **)TempPosition,
+            (void **)TempVelocity, (void *)TempType, (void *)TempNumber, (void *)TempMass,
+            (void **)TempAttr, doubleTime, doubleRedshift, alreadyopened[ProcessorNumber],
+            NumberOfStarParticlesOnProc[ProcessorNumber]) != 0) {
       enzo::print(stderr, "Error in AMRHDF5Writer->writeSeparateParticles\n");
       return FAIL;
     }
@@ -159,22 +151,21 @@ Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regi
 
     if (NumberOfNonDMParticles > 0) {
       for (dim = 0; dim < GridRank; dim++) {
-	delete [] TempPosition[dim];
-	delete [] TempVelocity[dim];
+        delete[] TempPosition[dim];
+        delete[] TempVelocity[dim];
       }
       for (i = 0; i < NumberOfParticleAttributes; i++)
-	delete [] TempAttr[i];
-      delete [] TempMass;
-      delete [] TempType;
-      delete [] TempNumber;
-    } // ENDIF non-DM particles > 0
+        delete[] TempAttr[i];
+      delete[] TempMass;
+      delete[] TempType;
+      delete[] TempNumber;
+    }  // ENDIF non-DM particles > 0
 
-    delete [] NonDMParticleIndices;
+    delete[] NonDMParticleIndices;
 
-  } // ENDIF Non-DM particles
+  }  // ENDIF Non-DM particles
 
   AmiraGrid.IncreaseGridCount();
 
   return SUCCESS;
-
 }

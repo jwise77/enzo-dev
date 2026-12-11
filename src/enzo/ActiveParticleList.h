@@ -16,20 +16,20 @@
 
 class ActiveParticleType;
 
-template <class ap_type> class ActiveParticleList
-{
-private:
-  std::vector<ap_type*> internalBuffer;
+template <class ap_type>
+class ActiveParticleList {
+ private:
+  std::vector<ap_type *> internalBuffer;
 
-public:
+ public:
   ActiveParticleList(void) {};
   ActiveParticleList(const Eint inputParticleCount);
   ActiveParticleList(const ActiveParticleList &OtherList);
   ~ActiveParticleList(void);
-  ap_type*& operator[] (const Eint nIndex);
-  ActiveParticleList& operator=(const ActiveParticleList& OtherList);
-  void copy_and_insert(ap_type& input_particle);
-  void insert(ap_type& input_particle);
+  ap_type *&operator[](const Eint nIndex);
+  ActiveParticleList &operator=(const ActiveParticleList &OtherList);
+  void copy_and_insert(ap_type &input_particle);
+  void insert(ap_type &input_particle);
   void clear(void);
   void erase(Eint index);
   void reserve(Eint size);

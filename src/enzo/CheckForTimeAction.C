@@ -12,7 +12,7 @@
 /       the data at a given time/redshift).
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -26,44 +26,36 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
- 
-		
-Eint CheckForTimeAction(LevelHierarchyEntry *LevelArray[],
-		       TopGridData &MetaData)
-{
- 
+
+Eint CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData) {
   /* Declarations. */
- 
+
   Eint i, level;
- 
+
   /* Check for time against list of actions. */
- 
+
   for (i = 0; i < MAX_TIME_ACTIONS; i++)
     if (MetaData.Time >= TimeActionTime[i] && TimeActionTime[i] > 0) {
- 
       if (debug)
-	enzo::print("Applying TimeAction {} at t={}\n", i, enzo::full_prec(TimeActionTime[i]));
- 
+        enzo::print("Applying TimeAction {} at t={}\n", i, enzo::full_prec(TimeActionTime[i]));
+
       /* Done, turn it off (-1 in redshift indicates off). */
- 
+
       TimeActionTime[i] = 0;
       TimeActionRedshift[i] = -1;
- 
-      /* Now apply to all grids. */
- 
-      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-	LevelHierarchyEntry *Temp = LevelArray[level];
-	while (Temp != NULL) {
-	  if (Temp->GridData->ApplyTimeAction(TimeActionType[i],
-					   TimeActionParameter[i]) == FAIL) {
-	    ENZO_FAIL("Errot in grid->ApplyTimeAction\n");
 
-	  }
-	  Temp = Temp->NextGridThisLevel;
-	}
+      /* Now apply to all grids. */
+
+      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+        LevelHierarchyEntry *Temp = LevelArray[level];
+        while (Temp != NULL) {
+          if (Temp->GridData->ApplyTimeAction(TimeActionType[i], TimeActionParameter[i]) == FAIL) {
+            ENZO_FAIL("Errot in grid->ApplyTimeAction\n");
+          }
+          Temp = Temp->NextGridThisLevel;
+        }
       }
- 
     }
- 
+
   return SUCCESS;
 }

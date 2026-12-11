@@ -17,12 +17,11 @@
    instantiated by things like EnzoProblemType instances and be registered in
    that fashion.
 */
-typedef void(*plugin_function)(HierarchyEntry *Grids[], TopGridData &MetaData);
+typedef void (*plugin_function)(HierarchyEntry *Grids[], TopGridData &MetaData);
 
 std::multimap<std::string, std::string> &get_event_hooks();
 std::map<std::string, plugin_function> &get_plugins();
-void RunEventHooks(std::string event_name, HierarchyEntry *Grid[],
-                    TopGridData &MetaData);
+void RunEventHooks(std::string event_name, HierarchyEntry *Grid[], TopGridData &MetaData);
 void RegisterEventPlugin(std::string plugin_name, plugin_function the_plugin);
 void RegisterEventHook(std::string event_name, std::string plugin_name);
 

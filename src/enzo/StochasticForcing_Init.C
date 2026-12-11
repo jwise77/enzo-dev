@@ -36,7 +36,6 @@
 /
 ************************************************************************/
 
-
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -49,313 +48,370 @@
 
 void mt_init(unsigned int seed);
 
-Eint StochasticForcing::Init(Eint my_spectral_rank,
-			    forcing_type my_spect_profile, 
-			    Eint *my_alpha, 
-			    Real *domain_length,
-			    Real *my_band_width,
-			    Real *my_intgr_vel,
-		            Real *my_auto_corrl,
-		            Real my_soln_weight,
-                Eint my_seed)
-{
-    i1 = i2 = 0;
-    j1 = j2 = 0;
-    k1 = k2 = 0;
-    decay = 0;
+Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profile, Eint *my_alpha,
+                             Real *domain_length, Real *my_band_width, Real *my_intgr_vel,
+                             Real *my_auto_corrl, Real my_soln_weight, Eint my_seed) {
+  i1 = i2 = 0;
+  j1 = j2 = 0;
+  k1 = k2 = 0;
+  decay = 0;
 
-    AmpltThresh = 1.0e-4; // modes with normalised amplitude smaller than the threshold 
-                          // are set equal to zero
+  AmpltThresh = 1.0e-4;  // modes with normalised amplitude smaller than the threshold
+                         // are set equal to zero
 
-    SpectralRank = my_spectral_rank;
-    SpectProfile = my_spect_profile;
+  SpectralRank = my_spectral_rank;
+  SpectProfile = my_spect_profile;
 
-    /* set physical parameters */
+  /* set physical parameters */
+
+  for (Eint dim = 0; dim < SpectralRank; dim++) {
+    alpha[dim] = my_alpha[dim];
+    BandWidth[dim] = (my_band_width[dim] > 0.0) ? my_band_width[dim] : 0.0;
+    IntgrVelocity[dim] = my_intgr_vel[dim];
+    IntgrLength[dim] = (alpha[dim] > 0.0) ? (domain_length[dim] / alpha[dim]) : huge_number;
+    IntgrTime[dim] =
+        (IntgrVelocity[dim] > 0.0) ? (IntgrLength[dim] / IntgrVelocity[dim]) : huge_number;
+    AutoCorrlTime[dim] = my_auto_corrl[dim] * IntgrTime[dim];
+
+    Amplitude[dim] = NULL;
+    InjectionEven[dim] = NULL;
+    InjectionOdd[dim] = NULL;
+    SpectrumEven[dim] = NULL;
+    SpectrumOdd[dim] = NULL;
+  }
+
+  /* determine boundary indices of the spectral domain */
+
+  if (my_soln_weight >= 1.0)
+    SolenoidalWeight = 1.0;
+  if (my_soln_weight < 1.0)
+    SolenoidalWeight = my_soln_weight;
+  if (my_soln_weight <= 0.0)
+    SolenoidalWeight = 0.0;
+  if (SpectralRank == 1)
+    SolenoidalWeight = 0.0;
+
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    enzo::print(
+        "\n### STOCHASTIC FORCING CONFIG ###\nSpectral profile {}\nWeight of solenoidal component "
+        "{:f}\nAlpha {} {} {}\nBand width {:f} {:f} {:f}\nIntegral velocity {:f} {:f} "
+        "{:f}\nIntegral length {:f} {:f} {:f}\nIntegral time {:f} {:f} {:f}\nAutocorrelation time "
+        "{:f} {:f} {:f}\n\n",
+        SpectProfile, SolenoidalWeight, alpha[0], alpha[1], alpha[2], BandWidth[0], BandWidth[1],
+        BandWidth[2], IntgrVelocity[0], IntgrVelocity[1], IntgrVelocity[2], IntgrLength[0],
+        IntgrLength[1], IntgrLength[2], IntgrTime[0], IntgrTime[1], IntgrTime[2], AutoCorrlTime[0],
+        AutoCorrlTime[1], AutoCorrlTime[2]);
+  }
+  /* determine boundary indices of spectral domain */
+
+  if (SpectralRank > 0) {
+    i1 = -2 * alpha[0] + 1;
+    if (i1 > 0)
+      i1 = 0;
+    i2 = 2 * alpha[0] - 1;
+    if (i2 < 0)
+      i2 = 0;
+  }
+  if (SpectralRank > 1) {
+    j1 = -2 * alpha[1] + 1;
+    if (j1 > 0)
+      j1 = 0;
+    j2 = 2 * alpha[1] - 1;
+    if (j2 < 0)
+      j2 = 0;
+  }
+  if (SpectralRank > 2) {
+    k1 = -2 * alpha[2] + 1;
+    if (k1 > 0)
+      k1 = 0;
+    k2 = 2 * alpha[2] - 1;
+    if (k2 < 0)
+      k2 = 0;
+  }
+
+  /* determine number of linearly independent modes */
+
+  NumModes = i2 + j2 * (i2 - i1 + 1) + k2 * (j2 - j1 + 1) * (i2 - i1 + 1);
+
+  mask = new Eint[NumModes];
+
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    if (debug)
+      enzo::print("Total number of stochastic forcing modes = {}\n", NumModes);
+
+    /* determine forcing field amplitudes */
 
     for (Eint dim = 0; dim < SpectralRank; dim++) {
-	alpha[dim]         = my_alpha[dim];
-	BandWidth[dim]     = (my_band_width[dim] > 0.0) ? my_band_width[dim] : 0.0;
-	IntgrVelocity[dim] = my_intgr_vel[dim];
-	IntgrLength[dim]   = (alpha[dim] > 0.0) ? (domain_length[dim] / alpha[dim]) : huge_number;
-	IntgrTime[dim]     = (IntgrVelocity[dim] > 0.0) ? (IntgrLength[dim] / IntgrVelocity[dim]) : huge_number;
-	AutoCorrlTime[dim] = my_auto_corrl[dim] * IntgrTime[dim];
-
-	Amplitude[dim]     = NULL;
-	InjectionEven[dim] = NULL;
-	InjectionOdd[dim]  = NULL;
-	SpectrumEven[dim]  = NULL;
-	SpectrumOdd[dim]   = NULL;
+      Amplitude[dim] = new Real[NumModes];
     }
 
+    if (SpectProfile == Peak) {
+      for (Eint n = 0; n < NumModes; n++)
+        Amplitude[0][n] = 0.0;
 
-    /* determine boundary indices of the spectral domain */
+      Amplitude[0][(i2 - 1) / 2] = 1.0;
+      Amplitude[0][(i2 - 1) / 2 + 2] = 1.0;
+      if (SpectralRank > 1)
+        Amplitude[0][(j2 + 1) * (i2 - i1 + 1) / 2 - 1] = 1.0;
+      if (SpectralRank > 2)
+        Amplitude[0][(k2 + 1) * (j2 - j1 + 1) * (i2 - i1 + 1) / 2 - 1] = 1.0;
 
-    if (my_soln_weight >= 1.0) SolenoidalWeight = 1.0;
-    if (my_soln_weight  < 1.0) SolenoidalWeight = my_soln_weight;
-    if (my_soln_weight <= 0.0) SolenoidalWeight = 0.0;
-    if (SpectralRank == 1) SolenoidalWeight = 0.0;
+    } else {
+      Eint i, j, k, n;
+      Real x1, x2;
+      Real a, a1 = 1.0, a2 = 1.0;
 
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print("\n### STOCHASTIC FORCING CONFIG ###\nSpectral profile {}\nWeight of solenoidal component {:f}\nAlpha {} {} {}\nBand width {:f} {:f} {:f}\nIntegral velocity {:f} {:f} {:f}\nIntegral length {:f} {:f} {:f}\nIntegral time {:f} {:f} {:f}\nAutocorrelation time {:f} {:f} {:f}\n\n", SpectProfile, SolenoidalWeight, alpha[0], alpha[1], alpha[2], BandWidth[0], BandWidth[1], BandWidth[2], IntgrVelocity[0], IntgrVelocity[1], IntgrVelocity[2], IntgrLength[0], IntgrLength[1], IntgrLength[2], IntgrTime[0], IntgrTime[1], IntgrTime[2], AutoCorrlTime[0], AutoCorrlTime[1], AutoCorrlTime[2]);
-    }
-    /* determine boundary indices of spectral domain */
+      a1 = 1.0 - BandWidth[0];
+      a2 = 1.0 + BandWidth[0];
+      if (debug) {
+        enzo::print("i1 = {}, i2 = {}\n", i1, i2);
+        enzo::print("a1 = {:f}, a2 = {:f}\n\n", a1, a2);
+      }
 
-    if (SpectralRank > 0) {
-	i1 = -2*alpha[0]+1; if (i1 > 0) i1 = 0;
-	i2 =  2*alpha[0]-1; if (i2 < 0) i2 = 0;
-    }
-    if (SpectralRank > 1) {
-	j1 = -2*alpha[1]+1; if (j1 > 0) j1 = 0;
-	j2 =  2*alpha[1]-1; if (j2 < 0) j2 = 0;
-    }
-    if (SpectralRank > 2) {
-	k1 = -2*alpha[2]+1; if (k1 > 0) k1 = 0;
-	k2 =  2*alpha[2]-1; if (k2 < 0) k2 = 0;
-    }
+      /* compute amplitude factors for wave numbers within the interval [a1, a2] */
 
-    /* determine number of linearly independent modes */
-    
-    NumModes = i2 + j2*(i2-i1+1) + k2*(j2-j1+1)*(i2-i1+1);
-    
-    mask = new Eint[NumModes];
+      for (i = 1; i <= i2; i++) {
+        a = 1.0;
+        a = Real(i) / Real(alpha[0]);
+        x1 = (a - a1);
+        x2 = (a2 - a);
+        if (SpectProfile == Parabolic) {
+          Amplitude[0][i - 1] = x1 * x2;
+          if (Amplitude[0][i - 1] <= 0.0)
+            Amplitude[0][i - 1] = 0.0;
+          Amplitude[0][i - 1] *= Amplitude[0][i - 1];
+        } else if (SpectProfile == Band) {
+          if ((x1 >= 0.0) && (x2 >= 0.0))
+            Amplitude[0][i - 1] = 1.0;
+          else
+            Amplitude[0][i - 1] = 0.0;
+        }
+        if (debug) {
+          enzo::print("i = {}, a = {:f}\n", i, a);
+          enzo::print("x1 = {:f}, x2 = {:f}\n", x1, x2);
+          enzo::print("n = {}, Amplitude = {:f}\n", i - 1, Amplitude[0][i - 1]);
+        }
+      }
 
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      if (SpectralRank > 1) {
+        Real b, b1 = 1.0, b2 = 1.0;
+        Real f1 = 0.0, f2 = 0.0;
+        Real g1 = 1.0, g2 = 1.0;
 
-	if (debug) enzo::print("Total number of stochastic forcing modes = {}\n", NumModes);
-
-	/* determine forcing field amplitudes */
-
-	for (Eint dim = 0; dim < SpectralRank; dim++) {
-	    Amplitude[dim] = new Real[NumModes];
-	}
-
-	if (SpectProfile == Peak) {
-
-	    for (Eint n = 0; n < NumModes; n++)
-		Amplitude[0][n] = 0.0;
-
-	    Amplitude[0][(i2-1)/2] = 1.0;
-	    Amplitude[0][(i2-1)/2+2] = 1.0;
-	    if (SpectralRank > 1) 
-		Amplitude[0][(j2+1)*(i2-i1+1)/2-1] = 1.0;
-	    if (SpectralRank > 2) 
-	    Amplitude[0][(k2+1)*(j2-j1+1)*(i2-i1+1)/2-1] = 1.0;
-
-	} else {
-	    
-	    Eint i, j, k, n;
-	    Real x1, x2;
-	    Real a, a1 = 1.0, a2 = 1.0;
- 
-	    a1 = 1.0-BandWidth[0];
-	    a2 = 1.0+BandWidth[0];
-	    if (debug) {
-		    enzo::print("i1 = {}, i2 = {}\n", i1, i2);
-		    enzo::print("a1 = {:f}, a2 = {:f}\n\n", a1, a2);
-	    }
-
-	    /* compute amplitude factors for wave numbers within the interval [a1, a2] */
-
-	    for (i = 1; i <= i2; i++) {
-		a = 1.0; a = Real(i) / Real(alpha[0]);
-		x1 = (a - a1); 
-		x2 = (a2 - a);
-		if (SpectProfile ==  Parabolic) {
-		    Amplitude[0][i-1] = x1*x2;
-		    if (Amplitude[0][i-1] <= 0.0) Amplitude[0][i-1] = 0.0;
-		    Amplitude[0][i-1] *= Amplitude[0][i-1];
-		} else if (SpectProfile == Band) {
-		    if ((x1 >= 0.0) && (x2 >= 0.0)) Amplitude[0][i-1] = 1.0;
-            else Amplitude[0][i-1] = 0.0;
-		}
-		if (debug) {
-		    enzo::print("i = {}, a = {:f}\n", i, a);
-		    enzo::print("x1 = {:f}, x2 = {:f}\n", x1, x2);
-		    enzo::print("n = {}, Amplitude = {:f}\n", i-1, Amplitude[0][i-1]);
-		}
-	    }
-
-	    if (SpectralRank > 1) {
-		
-		Real b, b1 = 1.0, b2 = 1.0;
-		Real f1 = 0.0, f2 = 0.0;
-		Real g1 = 1.0, g2 = 1.0;
-
-		b1 = (a1 > 0.0) ? (1.0-BandWidth[1]) : 0.0; 
-		b2 = (a1 > 0.0) ? (1.0+BandWidth[1]) : 2.0;
-		if (b1 > 0.0) {
-		    f1 = a1;
-		    g1 = a1/b1; g1 *= g1;
-		}
-		if (b2 > 0.0) {
-		    f2 = a2;
-		    g2 = a2/b2; g2 *= g2;
-		}
-        
-		if (debug) {enzo::print("\nj1 = {}, j2 = {}\nb1 = {:f}, b2 = {:f}\nf1 = {:f}, f2 = {:f}\ng1 = {:f}, g2 = {:f}\n\n", j1, j2, b1, b2, f1, f2, g1, g2);
-		}
-
-		/* compute amplitude factors for wave numbers bounded by the
-		   ellipses with semi axes a1, b1 and a2, b2, respectively */
-		
-		n = i2;
-		for (j = 1; j <= j2; j++) {
-		    b = 0.0; if (alpha[1] > 0.0) b = Real(j) / Real(alpha[1]); b *= b;
-		    for (i = i1; i <= i2; i++) {
-			a = 0.0; if (alpha[0] > 0.0) a = Real(i) / Real(alpha[0]); a *= a;
-			x1 = sqrt(a + g1*b) - f1;
-			x2 = f2 - sqrt(a + g2*b);
-			if (SpectProfile ==  Parabolic) {
-			    Amplitude[0][n] = x1*x2;
-			    if (Amplitude[0][n] <= 0.0) Amplitude[0][n] = 0.0;
-			    Amplitude[0][n] *= Amplitude[0][n];
-			} else if (SpectProfile == Band) {
-			    if ((x1 >= 0.0) && (x2 >= 0.0)) Amplitude[0][n] = 1.0;
-                else Amplitude[0][n] = 0.0;
-			}
-            
-			if (debug) {
-                enzo::print("i = {}, a = {:f}, j = {}, b = {:f}\nx1 = {:f}, x2 = {:f}\nn = {}, Amplitude = {:f}\n", i, a, j, b, x1, x2, n, Amplitude[0][n]);
-			}
-            
-			++n;
-		    }
-		}
-
-		if (SpectralRank > 2) {
-
-		    Real c, c1 = 1.0, c2 = 1.0;
-		    Real h1 = 1.0, h2 = 1.0;
-		    
-		    c1 = (b1 > 0.0) ? (1.0-BandWidth[2]) : 0.0;
-		    c2 = (b1 > 0.0) ? (1.0+BandWidth[2]) : 0.0;
-		    if (c1 > 0.0) {
-			h1 = a1/c1; h1 *= h1;
-		    }
-		    if (c2 > 0.0) {
-			h2 = a2/c2; h2 *= h2;
-		    }
-            
-		    if (debug) {
-                enzo::print("\nc1 = {:f}, c2 = {:f}\nh1 = {:f}, h2 = {:f}\n\n", c1, c2, h1, h2);
-		    }
-		    
-		    /* compute amplitude factors for wave numbers bounded by the
-		       ellipsoids with semi axes a1, b1, c1 and a2, b2, c2, respectively */
-
-		    for (k = 1; k <= k2; k++) {
-			c = 0.0; if (alpha[2] > 0.0) c = Real(k) / Real(alpha[2]); c *= c;
-			for (j = j1; j <= j2; j++) {
-			    b = 0.0; if (alpha[1] > 0.0) b = Real(j) / Real(alpha[1]); b *= b;
-			    for (i = i1; i <= i2; i++) {
-				a = 0.0; if (alpha[0] > 0.0) a = Real(i) / Real(alpha[0]); a*= a;
-				x1 = sqrt(a + g1*b + h1*c) - f1;
-				x2 = f2 - sqrt(a + g2*b + h2*c);
-				if (SpectProfile ==  Parabolic) {
-				    Amplitude[0][n] = x1*x2;
-				    if (Amplitude[0][n] < 0.0) Amplitude[0][n] = 0.0;
-				    Amplitude[0][n] *= Amplitude[0][n];
-				} else if (SpectProfile == Band) {
-				    if ((x1 >= 0.0) && (x2 >= 0.0)) Amplitude[0][n] = 1.0;
-                    else Amplitude[0][n] = 0.0;
-				}
-                
-				if (debug) {
-                    enzo::print("i = {}, a = {:f}, j = {}, b = {:f}, k = {}, c = {:f}, x1 = {:f}, x2 = {:f}\nn = {}, Amplitude = {:f}\n", i, a, j, b, k, c, x1, x2, n, Amplitude[0][n]);
-				}
-                
-				++n;
-			    }
-			}
-		    }
-		}
-	    }
-	}
-
-	/* normalise amplitude factors and 
-           set flags for modes with amplitude larger than the threshold */
-
-	Real norm = 0.0;
-	for (Eint n = 0; n < NumModes; n++) norm += 2*Amplitude[0][n]*Amplitude[0][n];
-	norm = 1/sqrt(norm);
-
-	NumNonZeroModes = 0;
-	for (Eint n = 0; n < NumModes; n++) {
-	    Amplitude[0][n] *= norm;
-	    if (Amplitude[0][n] > AmpltThresh) {
-		mask[n] = 1;
-		++NumNonZeroModes;
-	    } else {
-		mask[n] = 0;
-	    }
-	    if (SpectralRank > 1) Amplitude[1][n] = Amplitude[0][n];
-	    if (SpectralRank > 2) Amplitude[2][n] = Amplitude[1][n];
-	    //if (debug) cout << n << "   " << Amplitude[0][n] << " " << mask[n] << "\n";
-	}	    	    
-	enzo::print("Number of non-zero stochastic forcing modes = {}\n", NumNonZeroModes);
-	
-	if (NumNonZeroModes == 0) return FAIL;
-	
-	for (Eint dim = 0; dim < SpectralRank; dim++) {
-
-	    InjectionEven[dim] = new Real[NumModes];
-	    InjectionOdd[dim]  = new Real[NumModes];
-
-	    norm = 3.0 * IntgrVelocity[dim] * IntgrVelocity[dim] / 
-		 (sqrt(1.0 - 2.0*SolenoidalWeight + 3.0*SolenoidalWeight*SolenoidalWeight) * IntgrLength[dim]);
-
-//	    if (debug) cout << "Normalization factor[" << dim << "] = " << norm << "\n";
-
-	    for (Eint n = 0; n < NumModes; n++) {
-		Amplitude[dim][n] *= norm;
-		InjectionEven[dim][n] = 0.0;
-		InjectionOdd [dim][n] = 0.0;
-	    }
+        b1 = (a1 > 0.0) ? (1.0 - BandWidth[1]) : 0.0;
+        b2 = (a1 > 0.0) ? (1.0 + BandWidth[1]) : 2.0;
+        if (b1 > 0.0) {
+          f1 = a1;
+          g1 = a1 / b1;
+          g1 *= g1;
+        }
+        if (b2 > 0.0) {
+          f2 = a2;
+          g2 = a2 / b2;
+          g2 *= g2;
         }
 
-	/* initialise new sequence of random numbers */
-    mt_init(((unsigned int) my_seed));
+        if (debug) {
+          enzo::print(
+              "\nj1 = {}, j2 = {}\nb1 = {:f}, b2 = {:f}\nf1 = {:f}, f2 = {:f}\ng1 = {:f}, g2 = "
+              "{:f}\n\n",
+              j1, j2, b1, b2, f1, f2, g1, g2);
+        }
 
-	/* compute initial set of random deviates */
+        /* compute amplitude factors for wave numbers bounded by the
+		   ellipses with semi axes a1, b1 and a2, b2, respectively */
 
-	Inject();
+        n = i2;
+        for (j = 1; j <= j2; j++) {
+          b = 0.0;
+          if (alpha[1] > 0.0)
+            b = Real(j) / Real(alpha[1]);
+          b *= b;
+          for (i = i1; i <= i2; i++) {
+            a = 0.0;
+            if (alpha[0] > 0.0)
+              a = Real(i) / Real(alpha[0]);
+            a *= a;
+            x1 = sqrt(a + g1 * b) - f1;
+            x2 = f2 - sqrt(a + g2 * b);
+            if (SpectProfile == Parabolic) {
+              Amplitude[0][n] = x1 * x2;
+              if (Amplitude[0][n] <= 0.0)
+                Amplitude[0][n] = 0.0;
+              Amplitude[0][n] *= Amplitude[0][n];
+            } else if (SpectProfile == Band) {
+              if ((x1 >= 0.0) && (x2 >= 0.0))
+                Amplitude[0][n] = 1.0;
+              else
+                Amplitude[0][n] = 0.0;
+            }
+
+            if (debug) {
+              enzo::print(
+                  "i = {}, a = {:f}, j = {}, b = {:f}\nx1 = {:f}, x2 = {:f}\nn = {}, Amplitude = "
+                  "{:f}\n",
+                  i, a, j, b, x1, x2, n, Amplitude[0][n]);
+            }
+
+            ++n;
+          }
+        }
+
+        if (SpectralRank > 2) {
+          Real c, c1 = 1.0, c2 = 1.0;
+          Real h1 = 1.0, h2 = 1.0;
+
+          c1 = (b1 > 0.0) ? (1.0 - BandWidth[2]) : 0.0;
+          c2 = (b1 > 0.0) ? (1.0 + BandWidth[2]) : 0.0;
+          if (c1 > 0.0) {
+            h1 = a1 / c1;
+            h1 *= h1;
+          }
+          if (c2 > 0.0) {
+            h2 = a2 / c2;
+            h2 *= h2;
+          }
+
+          if (debug) {
+            enzo::print("\nc1 = {:f}, c2 = {:f}\nh1 = {:f}, h2 = {:f}\n\n", c1, c2, h1, h2);
+          }
+
+          /* compute amplitude factors for wave numbers bounded by the
+		       ellipsoids with semi axes a1, b1, c1 and a2, b2, c2, respectively */
+
+          for (k = 1; k <= k2; k++) {
+            c = 0.0;
+            if (alpha[2] > 0.0)
+              c = Real(k) / Real(alpha[2]);
+            c *= c;
+            for (j = j1; j <= j2; j++) {
+              b = 0.0;
+              if (alpha[1] > 0.0)
+                b = Real(j) / Real(alpha[1]);
+              b *= b;
+              for (i = i1; i <= i2; i++) {
+                a = 0.0;
+                if (alpha[0] > 0.0)
+                  a = Real(i) / Real(alpha[0]);
+                a *= a;
+                x1 = sqrt(a + g1 * b + h1 * c) - f1;
+                x2 = f2 - sqrt(a + g2 * b + h2 * c);
+                if (SpectProfile == Parabolic) {
+                  Amplitude[0][n] = x1 * x2;
+                  if (Amplitude[0][n] < 0.0)
+                    Amplitude[0][n] = 0.0;
+                  Amplitude[0][n] *= Amplitude[0][n];
+                } else if (SpectProfile == Band) {
+                  if ((x1 >= 0.0) && (x2 >= 0.0))
+                    Amplitude[0][n] = 1.0;
+                  else
+                    Amplitude[0][n] = 0.0;
+                }
+
+                if (debug) {
+                  enzo::print(
+                      "i = {}, a = {:f}, j = {}, b = {:f}, k = {}, c = {:f}, x1 = {:f}, x2 = "
+                      "{:f}\nn = {}, Amplitude = {:f}\n",
+                      i, a, j, b, k, c, x1, x2, n, Amplitude[0][n]);
+                }
+
+                ++n;
+              }
+            }
+          }
+        }
+      }
     }
 
-    /* communicate mask among processors */
+    /* normalise amplitude factors and 
+           set flags for modes with amplitude larger than the threshold */
 
-    CommunicationBroadcastFlags();
+    Real norm = 0.0;
+    for (Eint n = 0; n < NumModes; n++)
+      norm += 2 * Amplitude[0][n] * Amplitude[0][n];
+    norm = 1 / sqrt(norm);
 
-    /* determine number of non-zero modes if not root */
-
-    if (MyProcessorNumber != ROOT_PROCESSOR) {
-	NumNonZeroModes = 0;
-	for (Eint n = 0; n < NumModes; n++)
-	    if (mask[n]) ++NumNonZeroModes;
-	if (debug) 
-        enzo::print("Number of non-zero stochastic forcing modes = {}, proc # {}\n", NumNonZeroModes, MyProcessorNumber);
+    NumNonZeroModes = 0;
+    for (Eint n = 0; n < NumModes; n++) {
+      Amplitude[0][n] *= norm;
+      if (Amplitude[0][n] > AmpltThresh) {
+        mask[n] = 1;
+        ++NumNonZeroModes;
+      } else {
+        mask[n] = 0;
+      }
+      if (SpectralRank > 1)
+        Amplitude[1][n] = Amplitude[0][n];
+      if (SpectralRank > 2)
+        Amplitude[2][n] = Amplitude[1][n];
+      //if (debug) cout << n << "   " << Amplitude[0][n] << " " << mask[n] << "\n";
     }
+    enzo::print("Number of non-zero stochastic forcing modes = {}\n", NumNonZeroModes);
 
-    /* allocate memory for the forcing spectrum and set inital random deviates */
+    if (NumNonZeroModes == 0)
+      return FAIL;
 
     for (Eint dim = 0; dim < SpectralRank; dim++) {
+      InjectionEven[dim] = new Real[NumModes];
+      InjectionOdd[dim] = new Real[NumModes];
 
-	SpectrumEven[dim] = new Real[NumNonZeroModes];
-	SpectrumOdd[dim]  = new Real[NumNonZeroModes];
-	
-	if (MyProcessorNumber == ROOT_PROCESSOR) {
-	    for (Eint n = 0, m = 0; n < NumModes; n++) {
-		if (mask[n]) {
-		    SpectrumEven[dim][m] = InjectionEven[dim][n];
-		    SpectrumOdd [dim][m] = InjectionOdd [dim][n];
-		    ++m;
-		}
-	    }
-	}
+      norm = 3.0 * IntgrVelocity[dim] * IntgrVelocity[dim] /
+             (sqrt(1.0 - 2.0 * SolenoidalWeight + 3.0 * SolenoidalWeight * SolenoidalWeight) *
+              IntgrLength[dim]);
+
+      //	    if (debug) cout << "Normalization factor[" << dim << "] = " << norm << "\n";
+
+      for (Eint n = 0; n < NumModes; n++) {
+        Amplitude[dim][n] *= norm;
+        InjectionEven[dim][n] = 0.0;
+        InjectionOdd[dim][n] = 0.0;
+      }
     }
 
-    /* communicate spectrum among processors */
+    /* initialise new sequence of random numbers */
+    mt_init(((unsigned int)my_seed));
 
-    CommunicationBroadcastSpectrum();
+    /* compute initial set of random deviates */
 
-    return SUCCESS;
+    Inject();
+  }
+
+  /* communicate mask among processors */
+
+  CommunicationBroadcastFlags();
+
+  /* determine number of non-zero modes if not root */
+
+  if (MyProcessorNumber != ROOT_PROCESSOR) {
+    NumNonZeroModes = 0;
+    for (Eint n = 0; n < NumModes; n++)
+      if (mask[n])
+        ++NumNonZeroModes;
+    if (debug)
+      enzo::print("Number of non-zero stochastic forcing modes = {}, proc # {}\n", NumNonZeroModes,
+                  MyProcessorNumber);
+  }
+
+  /* allocate memory for the forcing spectrum and set inital random deviates */
+
+  for (Eint dim = 0; dim < SpectralRank; dim++) {
+    SpectrumEven[dim] = new Real[NumNonZeroModes];
+    SpectrumOdd[dim] = new Real[NumNonZeroModes];
+
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      for (Eint n = 0, m = 0; n < NumModes; n++) {
+        if (mask[n]) {
+          SpectrumEven[dim][m] = InjectionEven[dim][n];
+          SpectrumOdd[dim][m] = InjectionOdd[dim][n];
+          ++m;
+        }
+      }
+    }
+  }
+
+  /* communicate spectrum among processors */
+
+  CommunicationBroadcastSpectrum();
+
+  return SUCCESS;
 }

@@ -34,105 +34,94 @@
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint Star::SubtractAccretedMassFromCell(void)
-{
-
+Eint Star::SubtractAccretedMassFromCell(void) {
   /* Check if the star type is correct */
 
-  if ((this->type != BlackHole) || 
-      (this->CurrentGrid == NULL))
+  if ((this->type != BlackHole) || (this->CurrentGrid == NULL))
     return SUCCESS;
 
   Eint dim, igrid[MAX_DIMENSION], index;
   FLOAT time = CurrentGrid->Time;
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time);
 
   /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-				       Vel3Num, TENum) == FAIL) {
+  if (CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
+      FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
-  
+
   /* Find Multi-species fields. */
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
-  if (MultiSpecies) 
-    if (CurrentGrid->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, 
-				    HeIIINum, HMNum, H2INum, H2IINum, DINum, 
-				    DIINum, HDINum) == FAIL) {
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
+  if (MultiSpecies)
+    if (CurrentGrid->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum,
+                                           H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
     }
 
   /* Find Metallicity or SNColour field and set flag. */
 
-  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum,
-    MetalIaNum, MetalIINum;
+  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+      MetalIINum;
 
-  if (CurrentGrid->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, 
-              MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
+  if (CurrentGrid->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
+                                        Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
 
   /* Now let's start working! */
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    igrid[dim] = (Eint) ((pos[dim] - CurrentGrid->GridLeftEdge[dim]) /
-			CurrentGrid->CellWidth[0][0]);
+    igrid[dim] = (Eint)((pos[dim] - CurrentGrid->GridLeftEdge[dim]) / CurrentGrid->CellWidth[0][0]);
   }
 
-  index = 
-    ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + 
-     igrid[1] + CurrentGrid->GridStartIndex[1]) * CurrentGrid->GridDimension[0] + 
-     igrid[0] + CurrentGrid->GridStartIndex[0];
+  index = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + igrid[1] +
+           CurrentGrid->GridStartIndex[1]) *
+              CurrentGrid->GridDimension[0] +
+          igrid[0] + CurrentGrid->GridStartIndex[0];
 
-  Real MassConversion = (Real) (pow(LengthUnits * CurrentGrid->CellWidth[0][0], 3.0)
-				  * double(DensityUnits));
+  Real MassConversion =
+      (Real)(pow(LengthUnits * CurrentGrid->CellWidth[0][0], 3.0) * double(DensityUnits));
   Real ugrid, vgrid, wgrid, denssink, usink, vsink, wsink, drho;
   double OldDensity, NewDensity, factor;
 
-
   /* Subtract accreted mass from the grids, and calculate new densities */
-  
+
   OldDensity = CurrentGrid->BaryonField[DensNum][index];
-  NewDensity = OldDensity - this->DeltaMass / MassConversion;  
+  NewDensity = OldDensity - this->DeltaMass / MassConversion;
   factor = NewDensity / OldDensity;
 
-  denssink  = (Real(this->Mass) - this->DeltaMass) / MassConversion; //check below
-  usink     = this->vel[0];
-  vsink     = this->vel[1];
-  wsink     = this->vel[2];
-  ugrid     = CurrentGrid->BaryonField[Vel1Num][index];
-  vgrid     = CurrentGrid->BaryonField[Vel2Num][index];
-  wgrid     = CurrentGrid->BaryonField[Vel3Num][index];
-  drho      = this->DeltaMass / MassConversion;
-
+  denssink = (Real(this->Mass) - this->DeltaMass) / MassConversion;  //check below
+  usink = this->vel[0];
+  vsink = this->vel[1];
+  wsink = this->vel[2];
+  ugrid = CurrentGrid->BaryonField[Vel1Num][index];
+  vgrid = CurrentGrid->BaryonField[Vel2Num][index];
+  wgrid = CurrentGrid->BaryonField[Vel3Num][index];
+  drho = this->DeltaMass / MassConversion;
 
   /* Modify density and velocity fields, for both the particle and the grid */
 
   //this->Mass += this->DeltaMass; //this is already done in Star_Accrete.C
-  this->vel[0] = (denssink*usink + drho*ugrid) / (denssink + drho);
-  this->vel[1] = (denssink*vsink + drho*vgrid) / (denssink + drho);
-  this->vel[2] = (denssink*wsink + drho*wgrid) / (denssink + drho);
+  this->vel[0] = (denssink * usink + drho * ugrid) / (denssink + drho);
+  this->vel[1] = (denssink * vsink + drho * vgrid) / (denssink + drho);
+  this->vel[2] = (denssink * wsink + drho * wgrid) / (denssink + drho);
 
   CurrentGrid->BaryonField[DensNum][index] *= factor;
   //CurrentGrid->BaryonField[Vel1Num][index] = (densgrid*ugrid - drho*ugrid) / (densgrid - drho);
-  //                                         = ugrid;  //velocity of the grids will be unchanged! 
+  //                                         = ugrid;  //velocity of the grids will be unchanged!
 
-
-//  fprintf(stdout, "star::SubtractAccretedMass[%" ISYM "]:  DeltaMass = %e, OldDensity =%e, NewDensity =%e, factor =%e\n", 
-//	  this->Identifier, this->DeltaMass, OldDensity, NewDensity, factor); 
-//  fprintf(stdout, "star::SubtractAccretedMass[%" ISYM "]:  vel_p[1] = %g -> %g\n", 
-//	  this->Identifier, vsink, vel[1]); 
-
+  //  fprintf(stdout, "star::SubtractAccretedMass[%" ISYM "]:  DeltaMass = %e, OldDensity =%e, NewDensity =%e, factor =%e\n",
+  //	  this->Identifier, this->DeltaMass, OldDensity, NewDensity, factor);
+  //  fprintf(stdout, "star::SubtractAccretedMass[%" ISYM "]:  vel_p[1] = %g -> %g\n",
+  //	  this->Identifier, vsink, vel[1]);
 
   /* Update species and colour fields */
 
@@ -163,8 +152,7 @@ Eint Star::SubtractAccretedMassFromCell(void)
   if (SNColourNum >= 0)
     CurrentGrid->BaryonField[SNColourNum][index] *= factor;
   if (MBHColourNum > 0)
-    CurrentGrid->BaryonField[MBHColourNum][index] *= factor;    
+    CurrentGrid->BaryonField[MBHColourNum][index] *= factor;
 
   return SUCCESS;
-
 }

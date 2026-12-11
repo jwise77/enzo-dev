@@ -13,9 +13,9 @@
 /    SUCCESS or FAIL
 /
 ************************************************************************/
- 
+
 // Copy the potential field to baryon field
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -25,36 +25,34 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
- 
-Eint grid::CopyPotentialToBaryonField()
-{
 
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+
+Eint grid::CopyPotentialToBaryonField() {
   if (CopyGravPotential == FALSE)
     return SUCCESS;
 
   // Return if this doesn't concern us
- 
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
- 
+
   // Find the field
- 
+
   Eint field = FindField(GravPotential, FieldType, NumberOfBaryonFields);
- 
+
   // Check to make sure BaryonField "GravPotential" exists
- 
+
   if (BaryonField[field] == NULL) {
     ENZO_FAIL("GravPotential field missing.\n");
   }
- 
+
   // Check to make sure PotentialField exists
- 
+
   if (PotentialField == NULL) {
     ENZO_FAIL("PotentialField missing.\n");
   }
- 
+
   /* Well, it appears that currently GravitatingMassField is larger
      than active BaryonField by 2*max(BufferSize, NumberOfGhostZones) = 12
      zones. BufferSize = GRAVITY_BUFFER_SIZE*RefinementFactor = 6.
@@ -62,42 +60,38 @@ Eint grid::CopyPotentialToBaryonField()
      for a BaryonField. That is why we use shift 6.
      See Grid_InitializeGravitatingMassField.C for details.
   */
- 
+
   Eint dim;
   Eint Off[3];
- 
-  for (dim = 0; dim < GridRank; dim++)
-  {
-     Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim])/2;
-//     fprintf(stderr, "CPOT (%" ISYM") %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM"\n", dim, GridDimension[dim], GridStartIndex[dim], GridEndIndex[dim], GravitatingMassFieldDimension[dim], BufferSize, Off[dim]);
+
+  for (dim = 0; dim < GridRank; dim++) {
+    Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
+    //     fprintf(stderr, "CPOT (%" ISYM") %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM"\n", dim, GridDimension[dim], GridStartIndex[dim], GridEndIndex[dim], GravitatingMassFieldDimension[dim], BufferSize, Off[dim]);
   }
- 
+
   Eint i, j, k;
   Eint index;
   Eint jj = 0;
- 
-  Real maxPot=-1e30, minPot=1e30;
+
+  Real maxPot = -1e30, minPot = 1e30;
   for (k = 0; k < GridDimension[2]; k++) {
-    for (j = 0; j < GridDimension[1]; j++)
-    {
-      index = (((k+Off[2])*GravitatingMassFieldDimension[1]) + 
-	       (j+Off[1]))*GravitatingMassFieldDimension[0] + Off[0];
- 
-      for (i = 0; i < GridDimension[0]; i++, index++)
-      {
-	//	BaryonField[field][jj++] = GravitatingMassField[index] + 1; // use this for debugging 
-	BaryonField[field][jj++] = PotentialField[index];
-	// debuggin:
-	maxPot = enzo::max(maxPot,PotentialField[index]);
-	minPot = enzo::min(minPot,PotentialField[index]);
+    for (j = 0; j < GridDimension[1]; j++) {
+      index = (((k + Off[2]) * GravitatingMassFieldDimension[1]) + (j + Off[1])) *
+                  GravitatingMassFieldDimension[0] +
+              Off[0];
+
+      for (i = 0; i < GridDimension[0]; i++, index++) {
+        //	BaryonField[field][jj++] = GravitatingMassField[index] + 1; // use this for debugging
+        BaryonField[field][jj++] = PotentialField[index];
+        // debuggin:
+        maxPot = enzo::max(maxPot, PotentialField[index]);
+        minPot = enzo::min(minPot, PotentialField[index]);
       }
- 
     }
   }
- 
-//  fprintf(stderr, "STUFF field %" ISYM"  elements %" ISYM"  %16.8e  %16.8e\n", field, crap, big, low);
-//  if (debug1) printf("Potential minimum: %g \t maximum: %g\n", minPot, maxPot);
 
+  //  fprintf(stderr, "STUFF field %" ISYM"  elements %" ISYM"  %16.8e  %16.8e\n", field, crap, big, low);
+  //  if (debug1) printf("Potential minimum: %g \t maximum: %g\n", minPot, maxPot);
 
   return SUCCESS;
 }

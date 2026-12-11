@@ -21,22 +21,20 @@
 #include <stdio.h>
 
 extern char libyt_script_name[512];
-extern void* param_yt;
-extern void* param_libyt;
+extern void *param_yt;
+extern void *param_libyt;
 
-int InitializeLibytByItself(int argc, char *argv[])
-{
-
-    param_libyt = (void*) malloc(sizeof(yt_param_libyt));
-    param_yt = (void*) malloc(sizeof(yt_param_yt));
-    yt_param_libyt *params = (yt_param_libyt*) param_libyt;
-    params->verbose = YT_VERBOSE_INFO;
-    params->script = libyt_script_name;  // inline.py will be loaded
-    params->counter = 0;                 // Fig basename will start from count 0
-    params->check_data = false;          // do not check hierarchy
-    yt_initialize(argc, argv, params);
-    enzo::print(stderr, "Finished calling initialize!\n");
-    return 0;
+int InitializeLibytByItself(int argc, char *argv[]) {
+  param_libyt = (void *)malloc(sizeof(yt_param_libyt));
+  param_yt = (void *)malloc(sizeof(yt_param_yt));
+  yt_param_libyt *params = (yt_param_libyt *)param_libyt;
+  params->verbose = YT_VERBOSE_INFO;
+  params->script = libyt_script_name;  // inline.py will be loaded
+  params->counter = 0;                 // Fig basename will start from count 0
+  params->check_data = false;          // do not check hierarchy
+  yt_initialize(argc, argv, params);
+  enzo::print(stderr, "Finished calling initialize!\n");
+  return 0;
 }
 
 #include "ErrorExceptions.h"
@@ -50,52 +48,46 @@ int InitializeLibytByItself(int argc, char *argv[])
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
-		       Real *TemperatureUnits, Real *TimeUnits,
-		       Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
-Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, 
-		       Eint &GridID, FLOAT WriteTime, Eint reset, Eint ParentID, Eint level);
+Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID, FLOAT WriteTime,
+                         Eint reset, Eint ParentID, Eint level);
 void ExposeGridHierarchy(Eint NumberOfGrids);
 
-Eint InitializeLibytInterface(int argc, char *argv[])
-{
+Eint InitializeLibytInterface(int argc, char *argv[]) {
+  InitializeLibytByItself(argc, argv);
 
-    InitializeLibytByItself(argc, argv);
-    
   return 0;
 }
 
-Eint FinalizeLibytInterface()
-{
+Eint FinalizeLibytInterface() {
   yt_finalize();
-  if(debug)enzo::print(stdout, "Completed Python interpreter finalization.\n");
+  if (debug)
+    enzo::print(stdout, "Completed Python interpreter finalization.\n");
   free(param_libyt);
   return SUCCESS;
 }
 
 void ExportParameterFileToLibyt(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime,
-			 Real dtFixed)
-{
+                                Real dtFixed) {
   /* We need: */
 
-  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
-    VelocityUnits = 1;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
 
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, CurrentTime);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, CurrentTime);
 
   if (ComovingCoordinates) {
     FLOAT a, dadt, FinalRedshift, CurrentRedshift;
     CosmologyComputeExpansionFactor(MetaData->StopTime, &a, &dadt);
 
-    FinalRedshift = (1 + InitialRedshift)/a - 1;
+    FinalRedshift = (1 + InitialRedshift) / a - 1;
 
     /* Compute the current redshift (for information only). */
 
     CosmologyComputeExpansionFactor(CurrentTime, &a, &dadt);
-    CurrentRedshift = (1 + InitialRedshift)/a - 1;
+    CurrentRedshift = (1 + InitialRedshift) / a - 1;
 
     enzo::set_libyt_user_param("CosmologyCurrentRedshift", 1, &CurrentRedshift);
     enzo::set_libyt_user_param("CosmologyComovingBoxSize", 1, &ComovingBoxSize);
@@ -141,7 +133,8 @@ void ExportParameterFileToLibyt(TopGridData *MetaData, FLOAT CurrentTime, FLOAT 
   enzo::set_libyt_user_param("WroteData", 1, &MetaData->WroteData);
 
   enzo::set_libyt_user_param("TopGridDimensions", MAX_DIMENSION, MetaData->TopGridDims);
-  enzo::set_libyt_user_param("LeftFaceBoundaryCondition", MAX_DIMENSION, MetaData->LeftFaceBoundaryCondition);
+  enzo::set_libyt_user_param("LeftFaceBoundaryCondition", MAX_DIMENSION,
+                             MetaData->LeftFaceBoundaryCondition);
 
   return;
 }

@@ -16,8 +16,7 @@
 #include <stdio.h>
 #include "macros_and_parameters.h"
 
-struct GridList
-{
+struct GridList {
   GridList *NextGrid;
   Eint GridRank;
   Eint GridDimension[MAX_DIMENSION];
@@ -28,6 +27,5 @@ struct GridList
   Eint EndIndex[MAX_DIMENSION];
   Eint NumberFlagged;
 };
-
 
 #endif

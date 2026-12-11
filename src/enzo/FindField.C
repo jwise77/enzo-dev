@@ -11,22 +11,20 @@
 /  RETURNS: field index or -1 on failure
 /
 ************************************************************************/
- 
+
 // Find field type field in array field_type, returning the index into the
 //   field array or -1 if it is not there.
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
- 
- 
-Eint FindField(Eint field, Eint farray[], Eint numfields)
-{
+
+Eint FindField(Eint field, Eint farray[], Eint numfields) {
   for (Eint i = 0; i < numfields; i++)
     if (field == farray[i])
       return i;
- 
+
   /* not found */
- 
+
   return -1;
 }

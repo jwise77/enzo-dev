@@ -12,7 +12,7 @@
 /
 ************************************************************************/
 
-#include <stdlib.h> 
+#include <stdlib.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -23,16 +23,15 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ReturnNumberOfStarParticles(void)
-{
+Eint grid::ReturnNumberOfStarParticles(void) {
   Eint np = 0;
   Eint n, abstype;
   if (MyProcessorNumber == ProcessorNumber)
     for (n = 0; n < NumberOfParticles; n++) {
       abstype = enzo::abs(ParticleType[n]);
       if (abstype == PARTICLE_TYPE_STAR ||
-	  (abstype >= PARTICLE_TYPE_MUST_REFINE &&
-	   abstype != PARTICLE_TYPE_MBH)) np++;
+          (abstype >= PARTICLE_TYPE_MUST_REFINE && abstype != PARTICLE_TYPE_MBH))
+        np++;
     }
   return np;
 }

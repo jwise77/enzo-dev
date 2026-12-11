@@ -33,16 +33,13 @@
 #define KILL_STAR 1
 #define KILL_ALL 2
 
-Star *PopStar(Star * &Node);
-void InsertStarAfter(Star * &Node, Star * &NewNode);
-void DeleteStar(Star * &Node);
+Star *PopStar(Star *&Node);
+void InsertStarAfter(Star *&Node, Star *&NewNode);
+void DeleteStar(Star *&Node);
 
-  /* Check for any stellar deaths */
+/* Check for any stellar deaths */
 
-Eint StarParticleDeath(LevelHierarchyEntry *LevelArray[], Eint level,
-		      Star *&AllStars)
-{
-
+Eint StarParticleDeath(LevelHierarchyEntry *LevelArray[], Eint level, Star *&AllStars) {
   Eint death;
   FLOAT TimeNow;
   Star *ThisStar, *MoveStar, *LastStar;
@@ -70,15 +67,14 @@ Eint StarParticleDeath(LevelHierarchyEntry *LevelArray[], Eint level,
       // Re-insert at the end of the list to keep the ordering the
       // same (for AddedFeedback array)
       if (LastStar == NULL)
-	InsertStarAfter(AllStars, MoveStar);
+        InsertStarAfter(AllStars, MoveStar);
       else
-	InsertStarAfter(LastStar, MoveStar);
+        InsertStarAfter(LastStar, MoveStar);
       LastStar = MoveStar;
     }
 
-  } // ENDWHILE stars
+  }  // ENDWHILE stars
 
   LCAPERF_STOP("StarParticleDeath");
   return SUCCESS;
-
 }

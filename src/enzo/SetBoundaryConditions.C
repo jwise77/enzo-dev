@@ -20,11 +20,11 @@
 /  modified: Robert Harkness, December 2007
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include <mpi.h>
 #endif /* USE_MPI */
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "EnzoTiming.h"
@@ -44,112 +44,97 @@
 #include "CommunicationUtilities.h"
 
 /* function prototypes */
- 
+
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 
 #define GRIDS_PER_LOOP 100000
- 
-
 
 #ifdef FAST_SIB
 Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			  SiblingGridList SiblingList[],
-			  Eint level, TopGridData *MetaData,
-			  ExternalBoundary *Exterior, LevelHierarchyEntry *Level)
+                           SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
+                           ExternalBoundary *Exterior, LevelHierarchyEntry *Level)
 #else
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-			  Eint level, TopGridData *MetaData,
-			  ExternalBoundary *Exterior, LevelHierarchyEntry *Level)
+Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
+                           TopGridData *MetaData, ExternalBoundary *Exterior,
+                           LevelHierarchyEntry *Level)
 #endif
 {
- 
- 
+
   Eint loopEnd = (ShearingBoundaryDirection != -1) ? 2 : 1;
-  
- 
+
   Eint grid1, grid2, StartGrid, EndGrid, loop;
-  
+
   LCAPERF_START("SetBoundaryConditions");
   TIMER_START("SetBoundaryConditions");
-    
-  for (loop = 0; loop < loopEnd; loop++){
-    
-#ifdef FORCE_MSG_PROGRESS 
+
+  for (loop = 0; loop < loopEnd; loop++) {
+#ifdef FORCE_MSG_PROGRESS
     CommunicationBarrier();
 #endif
-  
-   
 
-    if (loop == 0) {   
-
+    if (loop == 0) {
       TIME_MSG("Interpolating boundaries from parent");
-  
-    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-	
-      if (traceMPI) enzo::print(tracePtr, "SBC loop\n");
-	
-      EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
-	
-      /* -------------- FIRST PASS ----------------- */
-      /* Here, we just generate the calls to generate the receive buffers,
+
+      for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+        if (traceMPI)
+          enzo::print(tracePtr, "SBC loop\n");
+
+        EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+
+        /* -------------- FIRST PASS ----------------- */
+        /* Here, we just generate the calls to generate the receive buffers,
 	 without actually doing anything. */
-      
-      LCAPERF_START("SetBC_Parent");
-	
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      CommunicationReceiveIndex = 0;
-     
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-	
-	/* a) Interpolate boundaries from the parent grid or set external
+
+        LCAPERF_START("SetBC_Parent");
+
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        CommunicationReceiveIndex = 0;
+
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          /* a) Interpolate boundaries from the parent grid or set external
 	   boundary conditions. */
-	
-	CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-	
 
-	  if (level == 0) {
-    	    Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
-	  } else {
-	    Grids[grid1]->GridData->InterpolateBoundaryFromParent
-	      (Grids[grid1]->ParentGrid->GridData);
-	  }
-	
+          CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
 
-      } // ENDFOR grids
+          if (level == 0) {
+            Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+          } else {
+            Grids[grid1]->GridData->InterpolateBoundaryFromParent(
+                Grids[grid1]->ParentGrid->GridData);
+          }
 
-	/* -------------- SECOND PASS ----------------- */
-	/* Now we generate all the sends, and do all the computation
+        }  // ENDFOR grids
+
+        /* -------------- SECOND PASS ----------------- */
+        /* Now we generate all the sends, and do all the computation
 	   for grids which are on the same processor as well. */
 
-      CommunicationDirection = COMMUNICATION_SEND;
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-
-	/* a) Interpolate boundaries from the parent grid or set
+        CommunicationDirection = COMMUNICATION_SEND;
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          /* a) Interpolate boundaries from the parent grid or set
 	   external boundary conditions. */
 
-	if (level > 0)
-	  Grids[grid1]->GridData->InterpolateBoundaryFromParent
-	    (Grids[grid1]->ParentGrid->GridData);
-            
-      }
-      // ENDFOR grids
+          if (level > 0)
+            Grids[grid1]->GridData->InterpolateBoundaryFromParent(
+                Grids[grid1]->ParentGrid->GridData);
+        }
+        // ENDFOR grids
 
-	//Grids[StartGrid]->GridData->PrintToScreenBoundaries(0);
+        //Grids[StartGrid]->GridData->PrintToScreenBoundaries(0);
 
-	/* -------------- THIRD PASS ----------------- */
-	/* In this final step, we get the messages as they come in and
+        /* -------------- THIRD PASS ----------------- */
+        /* In this final step, we get the messages as they come in and
 	   then match them to the methods which generate the receive
 	   handle. */
 
-      if (CommunicationReceiveHandler() == FAIL)
-	ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
-      
-    } // ENDFOR grid batches
+        if (CommunicationReceiveHandler() == FAIL)
+          ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
 
-    LCAPERF_STOP("SetBC_Parent");
+      }  // ENDFOR grid batches
+
+      LCAPERF_STOP("SetBC_Parent");
     }
     TIME_MSG("Copying zones in SetBoundaryConditions");
     LCAPERF_START("SetBC_Siblings");
@@ -161,23 +146,19 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
 
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       CommunicationReceiveIndex = 0;
- 
+
 #ifdef FAST_SIB
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-	for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-	  Grids[grid1]->GridData->
-	    CheckForOverlap(SiblingList[grid1].GridList[grid2],
-			    MetaData->LeftFaceBoundaryCondition,
-			    MetaData->RightFaceBoundaryCondition,
-			    &grid::CopyZonesFromGrid);
+        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
+          Grids[grid1]->GridData->CheckForOverlap(
+              SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
+              MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
 #else
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-	for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-	  Grids[grid1]->GridData->
-	    CheckForOverlap(Grids[grid2]->GridData,
-			    MetaData->LeftFaceBoundaryCondition,
-			    MetaData->RightFaceBoundaryCondition,
-			    &grid::CopyZonesFromGrid);
+        for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
+          Grids[grid1]->GridData->CheckForOverlap(
+              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+              MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
 #endif
 
       /* -------------- SECOND PASS ----------------- */
@@ -186,52 +167,44 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
       CommunicationDirection = COMMUNICATION_SEND;
 #ifdef FAST_SIB
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-	for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-	  Grids[grid1]->GridData->
-	    CheckForOverlap(SiblingList[grid1].GridList[grid2],
-			    MetaData->LeftFaceBoundaryCondition,
-			    MetaData->RightFaceBoundaryCondition,
-			    &grid::CopyZonesFromGrid);
+        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
+          Grids[grid1]->GridData->CheckForOverlap(
+              SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
+              MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
 #else
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-	for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-	  Grids[grid1]->GridData->
-	    CheckForOverlap(Grids[grid2]->GridData,
-			    MetaData->LeftFaceBoundaryCondition,
-			    MetaData->RightFaceBoundaryCondition,
-			    &grid::CopyZonesFromGrid);
+        for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
+          Grids[grid1]->GridData->CheckForOverlap(
+              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+              MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
 #endif
 
       /* -------------- THIRD PASS ----------------- */
 
       if (CommunicationReceiveHandler() == FAIL)
-	ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
-      
-    LCAPERF_STOP("SetBC_Siblings");
+        ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
 
-    } // end loop over batchs of grids
+      LCAPERF_STOP("SetBC_Siblings");
 
-   // ENDFOR loop (for ShearingBox)
- 
+    }  // end loop over batchs of grids
+
+    // ENDFOR loop (for ShearingBox)
+
     /* c) Apply external reflecting boundary conditions, if needed.  */
 
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    Grids[grid1]->GridData->CheckForExternalReflections
-      (MetaData->LeftFaceBoundaryCondition,
-       MetaData->RightFaceBoundaryCondition);
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+      Grids[grid1]->GridData->CheckForExternalReflections(MetaData->LeftFaceBoundaryCondition,
+                                                          MetaData->RightFaceBoundaryCondition);
 
-  
-  
-#ifdef FORCE_MSG_PROGRESS 
-  CommunicationBarrier();
+#ifdef FORCE_MSG_PROGRESS
+    CommunicationBarrier();
 #endif
- 
-  CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
   }
- 
+
   TIMER_STOP("SetBoundaryConditions");
   LCAPERF_STOP("SetBoundaryConditions");
 
   return SUCCESS;
-  
 }

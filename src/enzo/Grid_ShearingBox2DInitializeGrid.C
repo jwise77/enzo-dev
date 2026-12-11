@@ -28,41 +28,39 @@
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
-Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry, Eint InitialMagneticFieldConfiguration)
-{
+Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
+                                       Real ShearingGeometry,
+                                       Eint InitialMagneticFieldConfiguration) {
+  // 1 to 5 :2D shearing box
+  // 1 = hydro shearing box
+  // 2 = KH instablity (v_y= Omega*sin(2.*pi*ShearingGeometry*y)*fraction)
+  // 3 = sheared sphere (radius= ShearingGeometry)
+  // 4 = rotating sphere, uniform density  (radius= ShearingGeometry)
+  // 5 = rotating sphere, ramped density  (radius= ShearingGeometry)
 
- // 1 to 5 :2D shearing box
-    // 1 = hydro shearing box
-    // 2 = KH instablity (v_y= Omega*sin(2.*pi*ShearingGeometry*y)*fraction)
-    // 3 = sheared sphere (radius= ShearingGeometry)
-    // 4 = rotating sphere, uniform density  (radius= ShearingGeometry)
-    // 5 = rotating sphere, ramped density  (radius= ShearingGeometry)
-
-
- /* declarations */
+  /* declarations */
 
   NumberOfBaryonFields = 0;
-  FieldType[iden=NumberOfBaryonFields++] = Density;
-  FieldType[ivx=NumberOfBaryonFields++] = Velocity1;
-  FieldType[ivy=NumberOfBaryonFields++] = Velocity2;
- 
-  FieldType[ietot=NumberOfBaryonFields++] = TotalEnergy;
+  FieldType[iden = NumberOfBaryonFields++] = Density;
+  FieldType[ivx = NumberOfBaryonFields++] = Velocity1;
+  FieldType[ivy = NumberOfBaryonFields++] = Velocity2;
+
+  FieldType[ietot = NumberOfBaryonFields++] = TotalEnergy;
   if (DualEnergyFormalism) {
-    FieldType[ieint=NumberOfBaryonFields++] = InternalEnergy;
+    FieldType[ieint = NumberOfBaryonFields++] = InternalEnergy;
   }
   if (HydroMethod == MHD_RK) {
-    FieldType[iBx=NumberOfBaryonFields++] = Bfield1;
-    FieldType[iBy=NumberOfBaryonFields++] = Bfield2;
-  
+    FieldType[iBx = NumberOfBaryonFields++] = Bfield1;
+    FieldType[iBy = NumberOfBaryonFields++] = Bfield2;
+
     FieldType[NumberOfBaryonFields++] = PhiField;
   }
-  
-  if(UsePoissonDivergenceCleaning) {
+
+  if (UsePoissonDivergenceCleaning) {
     FieldType[NumberOfBaryonFields++] = Phi_pField;
   }
 
@@ -72,208 +70,183 @@ Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
     return SUCCESS;
   }
 
-
   this->AllocateGrids();
 
-  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, 
-    TimeUnits = 1.0, VelocityUnits = 1.0;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
+       VelocityUnits = 1.0;
   if (UsePhysicalUnit)
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-  
+
   /* Problem parameters */
   Real rho = 1.0;
   Real cs = 1e-3;
-  Real pres = rho*cs*cs;
+  Real pres = rho * cs * cs;
   Real Bnaught = 0.0;
-  Real c_s=1e-3;
+  Real c_s = 1e-3;
 
   Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
-  Real PressureUnits = rhou*pow(velu,2);
-  Real bunit=sqrt(4.0*pi*rhou*velu*velu);
- 
+  Real PressureUnits = rhou * pow(velu, 2);
+  Real bunit = sqrt(4.0 * pi * rhou * velu * velu);
+
   const Real q = VelocityGradient;
   const Real Omega = AngularVelocity;
-
- 
-
 
   const FLOAT Lx = DomainRightEdge[0] - DomainLeftEdge[0];
   const FLOAT Ly = DomainRightEdge[1] - DomainLeftEdge[1];
   /* Set up the background */
 
-  Eint n = 0;  
+  Eint n = 0;
   for (Eint k = 0; k < GridDimension[2]; k++) {
     for (Eint j = 0; j < GridDimension[1]; j++) {
       for (Eint i = 0; i < GridDimension[0]; i++, n++) {
+        FLOAT x;
+        if (ShearingBoxProblemType == 1)
+          x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+        else
+          x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - Lx / 2;
 
-	FLOAT x;
-	if (ShearingBoxProblemType==1)
-	  x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	else
-	  x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i]-Lx/2;
+        FLOAT y;
+        if (ShearingBoxProblemType == 3 || ShearingBoxProblemType == 4 ||
+            ShearingBoxProblemType == 5)
+          y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - Ly / 2;
+        else
+          y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
 
-	FLOAT y;
-	if (ShearingBoxProblemType==3 || ShearingBoxProblemType==4 || 
-	    ShearingBoxProblemType==5)
-	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] -Ly/2;
-	else
-	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
+        BaryonField[iden][n] = rho;
 
+        Real vx = 0.0;
+        Real vy = -x * q * Omega;
+        Real vz = 0.0;
 
-	
-	BaryonField[iden][n] = rho;
+        BaryonField[ivx][n] = vx;
+        BaryonField[ivy][n] = vy;
+        BaryonField[ivz][n] = vz;
 
+        if (ShearingBoxProblemType == 2) {  //KH instability
+          Real deltaRho = 1.0;
+          FLOAT x1 = 0.3 * Lx / 2.0;
+          FLOAT delx = x1 * 0.1;
+          FLOAT ramp = 1. / ((1. + exp(-2 / delx * (x + x1))) * (1. + exp(-2 / delx * (x1 - x))));
+          Real drho = deltaRho * ramp;
 
-	Real vx = 0.0;
-	Real vy = -x*q*Omega;
-	Real vz = 0.0;
+          BaryonField[ivy][n] += (x * q * Omega) * ramp;
+          BaryonField[ivx][n] += Omega * sin(2. * pi * ShearingGeometry * y) * fraction;
+          BaryonField[iden][n] += drho;
+        }
 
-	BaryonField[ivx][n] = vx;
-	BaryonField[ivy][n] = vy;
-	BaryonField[ivz][n] = vz;
+        if (ShearingBoxProblemType == 3) {  //sheared sphere
+          Real radius = ShearingGeometry;
+          Real deltaRho = 1.0;
+          FLOAT delx = radius * 0.1;
+          Real r = sqrt(x * x + y * y);
+          FLOAT ramp = 1. / (1. + exp(-2 / delx * (radius - r)));
+          Real drho = deltaRho * ramp;
 
+          BaryonField[iden][n] += drho;
+        }
 
+        if (ShearingBoxProblemType == 4) {  //rotating sphere, no density difference
+          Real radius = ShearingGeometry;
+          //float deltaRho=1.0;
+          FLOAT delx = radius * 0.1;
+          Real r = sqrt(x * x + y * y);
+          Real theta = atan2(y, x);
+          //if (theta<0) theta=theta+pi*2;
 
-	if (ShearingBoxProblemType==2){  //KH instability
-	  Real deltaRho=1.0;
-	  FLOAT x1 = 0.3*Lx/2.0;
-	  FLOAT delx = x1 * 0.1;
-  	  FLOAT ramp =  1./((1.+exp(-2/delx*(x+x1)))*(1.+exp(-2/delx*(x1-x))));
-	  Real drho=deltaRho*ramp;
-	 
-	  BaryonField[ivy][n]+=(x*q*Omega)*ramp;
-	  BaryonField[ivx][n]+=Omega*sin(2.*pi*ShearingGeometry*y)*fraction;
-	  BaryonField[iden][n]+= drho;
- 
-	}
+          Real vx = r * sin(theta);
+          Real vy = r * cos(theta);
 
+          FLOAT ramp = 1. / (1. + exp(-2 / delx * (radius - r)));
+          Real dvx = vx * ramp;
+          Real dvy = vy * ramp;
 
-	if (ShearingBoxProblemType==3){  //sheared sphere
-	  Real radius= ShearingGeometry;
-	  Real deltaRho=1.0;
-	  FLOAT delx = radius * 0.1;
-	  Real r=sqrt(x*x+y*y);
-	  FLOAT ramp =  1./(1.+exp(-2/delx*(radius-r)));
-	  Real drho=deltaRho*ramp;
-	  
-	  BaryonField[iden][n] += drho;
-	 
-	}
+          BaryonField[ivx][n] += dvx;
+          BaryonField[ivy][n] += dvy;
+        }
 
+        if (ShearingBoxProblemType == 5) {  //rotating sphere, density difference
+          FLOAT radius = (FLOAT)ShearingGeometry;
+          Real deltaRho = 1.0;
+          FLOAT delx = radius * 0.1;
 
-	if (ShearingBoxProblemType==4){  //rotating sphere, no density difference
-	  Real radius= ShearingGeometry;
-	  //float deltaRho=1.0;
-	  FLOAT delx = radius * 0.1;
-	  Real r=sqrt(x*x+y*y);
-	  Real theta=atan2(y,x);
-	  //if (theta<0) theta=theta+pi*2;
+          Real r = sqrt(x * x + y * y);
+          Real theta = atan(y / x);
 
-	  Real vx=r*sin(theta);
-	  Real vy=r*cos(theta);
+          Real vx = r * sin(theta);
+          Real vy = r * cos(theta);
 
-	  FLOAT ramp =  1./(1.+exp(-2/delx*(radius-r)));
-	  Real dvx=vx*ramp;	  
-	  Real dvy=vy*ramp;
-	  
-	  BaryonField[ivx][n] += dvx;
-	  BaryonField[ivy][n] += dvy;
-	 
+          FLOAT ramp = 1. / (1. + exp(-2 / delx * (radius - r)));
+          Real dvx = vx * ramp;
+          Real dvy = vy * ramp;
+          Real drho = deltaRho * ramp;
 
-	}
+          BaryonField[ivx][n] += dvx;
+          BaryonField[ivy][n] += dvy;
+          BaryonField[iden][n] += drho;
+        }
 
-	if (ShearingBoxProblemType==5){  //rotating sphere, density difference
-	  FLOAT radius=(FLOAT) ShearingGeometry;
-	  Real deltaRho=1.0;
-	  FLOAT delx = radius * 0.1;
-	
-	  Real r=sqrt(x*x+y*y);
-	  Real theta=atan(y/x);
+        vx = BaryonField[ivx][n];
+        vy = BaryonField[ivy][n];
+        vz = BaryonField[ivz][n];
 
-	  Real vx=r*sin(theta);
-	  Real vy=r*cos(theta);
-	  
-	  FLOAT ramp =  1./(1.+exp(-2/delx*(radius-r)));
-	  Real dvx=vx*ramp;	  
-	  Real dvy=vy*ramp;
-	  Real drho=deltaRho*ramp;
+        Real eint = 0.0, h = 0.0, cs_temp = 0.0, dpdrho = 0.0, dpde = 0.0;
+        EOS(pres, BaryonField[iden][n], eint, h, cs_temp, dpdrho, dpde, EOSType, 1);
+        //EOS(pres, rho, eint, h, cs_temp, dpdrho, dpde, EOSType, 1);
 
-	  BaryonField[ivx][n] += dvx;
-	  BaryonField[ivy][n] += dvy;
-	  BaryonField[iden][n] += drho;
-	 
+        BaryonField[ietot][n] = eint + 0.5 * (vx * vx + vy * vy + vz * vz);
 
-	}
+        if (DualEnergyFormalism) {
+          BaryonField[ieint][n] = eint;
+        }
 
+        if (HydroMethod == MHD_RK) {
+          Real rhoActual = BaryonField[iden][n];
+          Real pressure = c_s * c_s * rhoActual / Gamma;
+          Real realpressure = pressure * PressureUnits;
+          Real InitialBField = sqrt((8 * pi * realpressure / (ThermalMagneticRatio))) / bunit;
+          if (InitialMagneticFieldConfiguration == 0)
+            Bnaught = InitialBField;
+          else if (InitialMagneticFieldConfiguration == 1)
+            Bnaught = InitialBField * sin(2 * pi * x);
 
-	vx= BaryonField[ivx][n];
-	vy =BaryonField[ivy][n];
-	vz= BaryonField[ivz][n];
+          BaryonField[iBz][n] = Bnaught;
+          BaryonField[ietot][n] += 0.5 * pow(Bnaught, 2) / rho;
+        }
 
-	Real eint = 0.0, h = 0.0, cs_temp = 0.0, dpdrho = 0.0, dpde = 0.0;
-	EOS(pres, BaryonField[iden][n], eint, h, cs_temp, dpdrho, dpde, EOSType, 1);
-  	//EOS(pres, rho, eint, h, cs_temp, dpdrho, dpde, EOSType, 1);
-
-	BaryonField[ietot][n] = eint + 0.5*(vx*vx + vy*vy + vz*vz);
-
-	if (DualEnergyFormalism) {
-	  BaryonField[ieint][n] = eint;
-	}
-
-	if (HydroMethod == MHD_RK) {
-
-	  Real rhoActual=BaryonField[iden ][n];
-	  Real pressure=c_s*c_s*rhoActual/Gamma;
-	  Real realpressure=pressure*PressureUnits;  
-	  Real InitialBField=sqrt((8*pi*realpressure/(ThermalMagneticRatio)))/bunit;
-	  if (InitialMagneticFieldConfiguration == 0) Bnaught = InitialBField;
-	  else if (InitialMagneticFieldConfiguration == 1) Bnaught = InitialBField*sin(2*pi*x);
-
-
-	  BaryonField[iBz][n] = Bnaught;
-	  BaryonField[ietot][n] += 0.5 * pow(Bnaught,2) / rho;
-	}	
-
-      } // end loop over grid
+      }  // end loop over grid
     }
   }
 
- 
-
-    
-  if (ShearingBoxProblemType == 1){
+  if (ShearingBoxProblemType == 1) {
     /* ProblemType 1: Vortex wave.
        Reference: B. M. Johnson & C. F. Gammie, ApJ, 2005, 626, 978. */
 
-    const FLOAT kx0 = (-8.0*2.0*pi/Lx)/(8.0);
-    const FLOAT ky = 2.0*2.0*pi/Ly;
-    const Real vx0 = 1e-4; // in unit of cs
-    n = 0;  
+    const FLOAT kx0 = (-8.0 * 2.0 * pi / Lx) / (8.0);
+    const FLOAT ky = 2.0 * 2.0 * pi / Ly;
+    const Real vx0 = 1e-4;  // in unit of cs
+    n = 0;
     for (Eint k = 0; k < GridDimension[2]; k++) {
       for (Eint j = 0; j < GridDimension[1]; j++) {
-	for (Eint i = 0; i < GridDimension[0]; i++, n++) {
-	  Eint igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
-	  FLOAT x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	  FLOAT y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	  
-	  Real dvx = vx0 * cs * cos(kx0 * x + ky * y);
-	  Real dvy = -kx0 / ky * dvx;
-	  
-	  //BaryonField[iden][igrid] += drho;
-	 
-	  BaryonField[ivx ][igrid] += dvx;
-	  BaryonField[ivy ][igrid] += dvy;	  
+        for (Eint i = 0; i < GridDimension[0]; i++, n++) {
+          Eint igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+          FLOAT x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+          FLOAT y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
 
-	}
-      }}}
- 
- 
- 
-    //PrintToScreenBoundaries(BaryonField[ivy], "Vy (Initial)\n" ,2, 0);
-    // PrintToScreenBoundaries(BaryonField[iden], "Dens (Initial)\n",  2, 0);
-    
+          Real dvx = vx0 * cs * cos(kx0 * x + ky * y);
+          Real dvy = -kx0 / ky * dvx;
+
+          //BaryonField[iden][igrid] += drho;
+
+          BaryonField[ivx][igrid] += dvx;
+          BaryonField[ivy][igrid] += dvy;
+        }
+      }
+    }
+  }
+
+  //PrintToScreenBoundaries(BaryonField[ivy], "Vy (Initial)\n" ,2, 0);
+  // PrintToScreenBoundaries(BaryonField[iden], "Dens (Initial)\n",  2, 0);
 
   return SUCCESS;
- 
 }

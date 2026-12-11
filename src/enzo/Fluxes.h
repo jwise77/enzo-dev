@@ -26,8 +26,7 @@
 #ifndef FLUXES_DEFINED__
 #define FLUXES_DEFINED__
 
-struct fluxes
-{
+struct fluxes {
   std::int64_t LeftFluxStartGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
   std::int64_t LeftFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
   std::int64_t RightFluxStartGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];

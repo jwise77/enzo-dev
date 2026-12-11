@@ -12,12 +12,12 @@
 /    dt   - timestep
 /
 ************************************************************************/
- 
+
 // Compute the timestep from all the constrains for this grid.
 //
 // Somebody fix the error handling in this routine! please.
 //
- 
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -34,329 +34,305 @@
 #include "hydro_rk/EOS.h"
 #include "hydro_rk/tools.h"
 #include "phys_constants.h"
- 
+
 /* function prototypes */
- 
+
 Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
-extern "C" void PFORTRAN_NAME(calc_dt)(
-                  Eint *rank, Eint *idim, Eint *jdim, Eint *kdim,
-                  Eint *i1, Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
-			     hydro_method *ihydro, Real *C2,
-                  FLOAT *dx, FLOAT *dy, FLOAT *dz, Real *vgx, Real *vgy,
-                             Real *vgz, Real *gamma, Eint *ipfree, Real *aye,
-                  Real *d, Real *p, Real *u, Real *v, Real *w,
-			     Real *dt, Real *dtviscous);
- 
-extern "C" void
-FORTRAN_NAME(mhd_dt)(Real *bxc, Real *byc, Real *bzc,
-                     Real *vx, Real *vy, Real *vz,
-                     Real *d, Real *p, Real *gamma, Real *dt,
-                     FLOAT *dx, FLOAT *dy, FLOAT *dz,
-                     Eint *idim, Eint *jdim, Eint *kdim, Eint * rank,
-                     Eint *i1, Eint *i2,
-                     Eint *j1, Eint *j2,
-                     Eint *k1, Eint *k2, Real* eng);
- 
-Real grid::ComputeTimeStep()
-{
- 
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+extern "C" void PFORTRAN_NAME(calc_dt)(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *i1,
+                                       Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
+                                       hydro_method *ihydro, Real *C2, FLOAT *dx, FLOAT *dy,
+                                       FLOAT *dz, Real *vgx, Real *vgy, Real *vgz, Real *gamma,
+                                       Eint *ipfree, Real *aye, Real *d, Real *p, Real *u, Real *v,
+                                       Real *w, Real *dt, Real *dtviscous);
+
+extern "C" void FORTRAN_NAME(mhd_dt)(Real *bxc, Real *byc, Real *bzc, Real *vx, Real *vy, Real *vz,
+                                     Real *d, Real *p, Real *gamma, Real *dt, FLOAT *dx, FLOAT *dy,
+                                     FLOAT *dz, Eint *idim, Eint *jdim, Eint *kdim, Eint *rank,
+                                     Eint *i1, Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
+                                     Real *eng);
+
+Real grid::ComputeTimeStep() {
   /* Return if this doesn't concern us. */
- 
+
   if (ProcessorNumber != MyProcessorNumber)
     return huge_number;
- 
+
   this->DebugCheck("ComputeTimeStep");
- 
+
   /* initialize */
- 
+
   Real dt, dtTemp;
-  Real dtBaryons      = huge_number;
-  Real dtViscous      = huge_number;
-  Real dtParticles    = huge_number;
-  Real dtExpansion    = huge_number;
+  Real dtBaryons = huge_number;
+  Real dtViscous = huge_number;
+  Real dtParticles = huge_number;
+  Real dtExpansion = huge_number;
   Real dtAcceleration = huge_number;
-  Real dtMHD          = huge_number;
-  Real dtConduction   = huge_number;
-  Real dtCR           = huge_number;
-  Real dtGasDrag      = huge_number;
-  Real dtCooling      = huge_number;
+  Real dtMHD = huge_number;
+  Real dtConduction = huge_number;
+  Real dtCR = huge_number;
+  Real dtGasDrag = huge_number;
+  Real dtCooling = huge_number;
   Eint dim, i, j, k, index;
-  Real dtQuantum        = huge_number;  //FDM
+  Real dtQuantum = huge_number;  //FDM
 
   Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
 
   /* Compute the field size. */
- 
+
   Eint size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
- 
+
   /* If using comoving coordinates, compute the expansion factor a.  Otherwise,
      set it to one. */
- 
+
   FLOAT a = 1, dadt;
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
   Real afloat = Real(a);
- 
+
   /* 1) Compute Courant condition for baryons. */
- 
+
   if (NumberOfBaryonFields > 0 && (HydroMethod != HD_RK) && (HydroMethod != MHD_RK)) {
- 
     /* Find fields: density, total energy, velocity1-3. */
 
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
-        B1Num, B2Num, B3Num, PhiNum;
-    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
-                                     TENum, B1Num, B2Num, B3Num, PhiNum); 
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
+    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                     B3Num, PhiNum);
 
     /* For one-zone free-fall test, just compute free-fall time. */
     if (ProblemType == 63) {
       Real *force_factor = new Real[size];
       if (this->ComputeOneZoneCollapseFactor(force_factor) == FAIL) {
-	ENZO_FAIL("Error in ComputeOneZoneCollapseFactor.\n");
+        ENZO_FAIL("Error in ComputeOneZoneCollapseFactor.\n");
       }
 
       dt = huge_number;
-      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) { // nothing
-	for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) { // metallicity
-	  for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) { // energy
+      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {      // nothing
+        for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {    // metallicity
+          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {  // energy
 
-	    index = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
+            index = i + j * GridDimension[0] + k * GridDimension[0] * GridDimension[1];
 
-	    dt = enzo::min(dt, enzo::pow(((3 * pi) / 
-			      (32 * GravitationalConstant * 
-			       BaryonField[DensNum][index] *
-			       (1 - force_factor[index]))), 0.5));
-	  }
-	}
+            dt = enzo::min(
+                dt,
+                enzo::pow(((3 * pi) / (32 * GravitationalConstant * BaryonField[DensNum][index] *
+                                       (1 - force_factor[index]))),
+                          0.5));
+          }
+        }
       }
 
-      delete [] force_factor;
+      delete[] force_factor;
       dt *= TestProblemData.OneZoneFreefallTimestepFraction;
       return dt;
     }
- 
-    /* Compute the pressure. */
- 
-    Real *pressure_field = new Real[size];
-    this->ComputePressure(Time, pressure_field,0,1); // Note: Force use of CRs to get sound speed correct
- 
-#ifdef UNUSED
-    Eint Zero[3] = {0,0,0}, TempInt[3] = {0,0,0};
-    for (dim = 0; dim < GridRank; dim++)
-      TempInt[dim] = GridDimension[dim]-1;
-#endif /* UNUSED */
- 
-    /* Call fortran routine to do calculation. */
- 
-    if( HydroMethod != MHD_Li)
-      PFORTRAN_NAME(calc_dt)(&GridRank, GridDimension, GridDimension+1,
-			     GridDimension+2,
-			     GridStartIndex, GridEndIndex,
-			     GridStartIndex+1, GridEndIndex+1,
-			     GridStartIndex+2, GridEndIndex+2,
-			     &HydroMethod, &ZEUSQuadraticArtificialViscosity,
-			     CellWidth[0], CellWidth[1], CellWidth[2],
-			     GridVelocity, GridVelocity+1, GridVelocity+2,
-			     &Gamma, &PressureFree, &afloat,
-			     BaryonField[DensNum], pressure_field,
-			     BaryonField[Vel1Num], BaryonField[Vel2Num],
-			     BaryonField[Vel3Num], &dtBaryons, &dtViscous);
- 
 
-    if(HydroMethod == MHD_Li){
+    /* Compute the pressure. */
+
+    Real *pressure_field = new Real[size];
+    this->ComputePressure(Time, pressure_field, 0,
+                          1);  // Note: Force use of CRs to get sound speed correct
+
+#ifdef UNUSED
+    Eint Zero[3] = {0, 0, 0}, TempInt[3] = {0, 0, 0};
+    for (dim = 0; dim < GridRank; dim++)
+      TempInt[dim] = GridDimension[dim] - 1;
+#endif /* UNUSED */
+
+    /* Call fortran routine to do calculation. */
+
+    if (HydroMethod != MHD_Li)
+      PFORTRAN_NAME(calc_dt)(
+          &GridRank, GridDimension, GridDimension + 1, GridDimension + 2, GridStartIndex,
+          GridEndIndex, GridStartIndex + 1, GridEndIndex + 1, GridStartIndex + 2, GridEndIndex + 2,
+          &HydroMethod, &ZEUSQuadraticArtificialViscosity, CellWidth[0], CellWidth[1], CellWidth[2],
+          GridVelocity, GridVelocity + 1, GridVelocity + 2, &Gamma, &PressureFree, &afloat,
+          BaryonField[DensNum], pressure_field, BaryonField[Vel1Num], BaryonField[Vel2Num],
+          BaryonField[Vel3Num], &dtBaryons, &dtViscous);
+
+    if (HydroMethod == MHD_Li) {
       /* 1.5) Calculate minimum dt due to MHD: Maximum Fast MagnetoSonic Shock Speed */
-      
+
       //Cosmos nees this, for some reason.
-      if(GridRank < 3 ){
-	if( CellWidth[2] == NULL ) CellWidth[2] = new FLOAT;
-	CellWidth[2][0] = 1.0;
-	if( GridRank < 2 ){
-	  if( CellWidth[1] == NULL ) CellWidth[1] = new FLOAT;
-	  CellWidth[1][0] = 1.0;
-	}
+      if (GridRank < 3) {
+        if (CellWidth[2] == NULL)
+          CellWidth[2] = new FLOAT;
+        CellWidth[2][0] = 1.0;
+        if (GridRank < 2) {
+          if (CellWidth[1] == NULL)
+            CellWidth[1] = new FLOAT;
+          CellWidth[1][0] = 1.0;
+        }
       }
-      Eint Rank_Hack = 3; //MHD needs a 3d timestep always.
-      FORTRAN_NAME(mhd_dt)(BaryonField[B1Num], BaryonField[B2Num], BaryonField[B3Num],
-			   BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num],
-			   BaryonField[DensNum], pressure_field, &Gamma, &dtMHD, 
-			   CellWidth[0], CellWidth[1], CellWidth[2],
-			   GridDimension, GridDimension + 1, GridDimension +2, &Rank_Hack,
-			   GridStartIndex, GridEndIndex,
-			   GridStartIndex+1, GridEndIndex+1,
-			   GridStartIndex+2, GridEndIndex+2, BaryonField[TENum]);
-      
+      Eint Rank_Hack = 3;  //MHD needs a 3d timestep always.
+      FORTRAN_NAME(mhd_dt)(
+          BaryonField[B1Num], BaryonField[B2Num], BaryonField[B3Num], BaryonField[Vel1Num],
+          BaryonField[Vel2Num], BaryonField[Vel3Num], BaryonField[DensNum], pressure_field, &Gamma,
+          &dtMHD, CellWidth[0], CellWidth[1], CellWidth[2], GridDimension, GridDimension + 1,
+          GridDimension + 2, &Rank_Hack, GridStartIndex, GridEndIndex, GridStartIndex + 1,
+          GridEndIndex + 1, GridStartIndex + 2, GridEndIndex + 2, BaryonField[TENum]);
+
       dtMHD *= CourantSafetyNumber;
-      dtMHD *= afloat;  
-    }//if HydroMethod== MHD_Li
+      dtMHD *= afloat;
+    }  //if HydroMethod== MHD_Li
 
     /* Clean up */
- 
-    delete [] pressure_field;
- 
+
+    delete[] pressure_field;
+
     /* Multiply resulting dt by CourantSafetyNumber (for extra safety!). */
- 
+
     dtBaryons *= CourantSafetyNumber;
- 
   }
 
-
-  if (NumberOfBaryonFields > 0 && 
-      (HydroMethod == HD_RK)) {
-
+  if (NumberOfBaryonFields > 0 && (HydroMethod == HD_RK)) {
     Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-					 Vel3Num, TENum) == FAIL) {
+    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
+        FAIL) {
       enzo::print(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
       exit(FAIL);
     }
 
-    FLOAT dxinv = 1.0 / CellWidth[0][0]/a;
-    FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0]/a : 0.0;
-    FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0]/a : 0.0;
+    FLOAT dxinv = 1.0 / CellWidth[0][0] / a;
+    FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0] / a : 0.0;
+    FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0] / a : 0.0;
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
-    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, dpdrho, dpde,
-      v_signal_x, v_signal_y, v_signal_z;
+    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, dpdrho, dpde, v_signal_x, v_signal_y,
+        v_signal_z;
     Eint n = 0;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
-	for (i = 0; i < GridDimension[0]; i++, n++) {
-	  rho = BaryonField[DensNum][n];
-	  vx  = BaryonField[Vel1Num][n];
-	  vy  = BaryonField[Vel2Num][n];
-	  vz  = BaryonField[Vel3Num][n];
+        for (i = 0; i < GridDimension[0]; i++, n++) {
+          rho = BaryonField[DensNum][n];
+          vx = BaryonField[Vel1Num][n];
+          vy = BaryonField[Vel2Num][n];
+          vz = BaryonField[Vel3Num][n];
 
-	  if (DualEnergyFormalism) {
-	    eint = BaryonField[GENum][n];
-	  }
-	  else {
-	    etot = BaryonField[TENum][n];
-	    v2 = vx*vx + vy*vy + vz*vz;
-	    eint = etot - 0.5*v2;
-	  }
+          if (DualEnergyFormalism) {
+            eint = BaryonField[GENum][n];
+          } else {
+            etot = BaryonField[TENum][n];
+            v2 = vx * vx + vy * vy + vz * vz;
+            eint = etot - 0.5 * v2;
+          }
 
-	  EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
 
-	  v_signal_y = v_signal_z = 0;
+          v_signal_y = v_signal_z = 0;
 
-	  v_signal_x = (cs + fabs(vx));
-	  if (GridRank > 1) v_signal_y = (cs + fabs(vy));
-	  if (GridRank > 2) v_signal_z = (cs + fabs(vz));
+          v_signal_x = (cs + fabs(vx));
+          if (GridRank > 1)
+            v_signal_y = (cs + fabs(vy));
+          if (GridRank > 2)
+            v_signal_z = (cs + fabs(vz));
 
-	  dt_x = v_signal_x * dxinv;
-	  dt_y = v_signal_y * dyinv;
-	  dt_z = v_signal_z * dzinv;
+          dt_x = v_signal_x * dxinv;
+          dt_y = v_signal_y * dyinv;
+          dt_z = v_signal_z * dzinv;
 
-	  dt_ltemp = my_MAX(dt_x, dt_y, dt_z);
+          dt_ltemp = my_MAX(dt_x, dt_y, dt_z);
 
-	  if (dt_ltemp > dt_temp) {
-	    dt_temp = dt_ltemp;
-	  }
+          if (dt_ltemp > dt_temp) {
+            dt_temp = dt_ltemp;
+          }
         }
       }
     }
 
     dtBaryons = CourantSafetyNumber / dt_temp;
-
   }
-
 
   // MHD
   if (NumberOfBaryonFields > 0 && HydroMethod == MHD_RK) {
-
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, 
-      B1Num, B2Num, B3Num, PhiNum, CRNum = 0;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, 
-					 Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum) == FAIL)
+    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum, CRNum = 0;
+    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                         B2Num, B3Num, PhiNum) == FAIL)
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-    if (CRModel){
-      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-					   Vel3Num, TENum, CRNum) == FAIL) {
-	ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+    if (CRModel) {
+      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
+                                           CRNum) == FAIL) {
+        ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
       }
     }
-    FLOAT dxinv = 1.0 / CellWidth[0][0]/a;
-    FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0]/a : 0.0;
-    FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0]/a : 0.0;
+    FLOAT dxinv = 1.0 / CellWidth[0][0] / a;
+    FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0] / a : 0.0;
+    FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0] / a : 0.0;
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
-    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, cs2, dpdrho, dpde,
-      v_signal_x, v_signal_y, v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
+    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, cs2, dpdrho, dpde, v_signal_x, v_signal_y,
+        v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
     Eint n = 0;
     Real v_dt;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
-	for (i = 0; i < GridDimension[0]; i++, n++) {
-	  rho = BaryonField[DensNum][n];
-	  vx  = BaryonField[Vel1Num][n];
-	  vy  = BaryonField[Vel2Num][n];
-	  vz  = BaryonField[Vel3Num][n];
-	  Bx  = BaryonField[B1Num][n];
-	  By  = BaryonField[B2Num][n];
-	  Bz  = BaryonField[B3Num][n];
+        for (i = 0; i < GridDimension[0]; i++, n++) {
+          rho = BaryonField[DensNum][n];
+          vx = BaryonField[Vel1Num][n];
+          vy = BaryonField[Vel2Num][n];
+          vz = BaryonField[Vel3Num][n];
+          Bx = BaryonField[B1Num][n];
+          By = BaryonField[B2Num][n];
+          Bz = BaryonField[B3Num][n];
           if (CRModel)
             Pcr = (CRgamma - 1.0) * BaryonField[CRNum][n];
 
-          B2 = Bx*Bx + By*By + Bz*Bz;
-	  if (DualEnergyFormalism) {
-	    eint = BaryonField[GENum][n];
-	  }
-	  else {
-	    etot = BaryonField[TENum][n];
-	    v2 = vx*vx + vy*vy + vz*vz;
-	    eint = etot - 0.5*v2 - 0.5*B2/rho;
-	  }
-
-	  v_signal_y = v_signal_z = 0;
-
-	  EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
-	  cs2 = cs*cs;
-          if (CRModel){
-            cs2 += CRgamma*Pcr/rho;
+          B2 = Bx * Bx + By * By + Bz * Bz;
+          if (DualEnergyFormalism) {
+            eint = BaryonField[GENum][n];
+          } else {
+            etot = BaryonField[TENum][n];
+            v2 = vx * vx + vy * vy + vz * vz;
+            eint = etot - 0.5 * v2 - 0.5 * B2 / rho;
           }
 
-	  temp1 = cs2 + B2/rho;
+          v_signal_y = v_signal_z = 0;
 
-	  ca2 = Bx*Bx/rho;
-	  cf2 = 0.5 * (temp1 + sqrt(temp1*temp1 - 4.0*cs2*ca2));
-	  cf = sqrt(cf2);
-	  v_signal_x = (cf + fabs(vx));
+          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          cs2 = cs * cs;
+          if (CRModel) {
+            cs2 += CRgamma * Pcr / rho;
+          }
 
-	  if (GridRank > 1) {
-	    ca2 = By*By/rho;
-	    cf2 = 0.5 * (temp1 + sqrt(temp1*temp1 - 4.0*cs2*ca2));
-	    cf = sqrt(cf2);
-	    v_signal_y = (cf + fabs(vy));
-	  }
+          temp1 = cs2 + B2 / rho;
 
-	  if (GridRank > 2) {
-	    ca2 = Bz*Bz/rho;
-	    cf2 = 0.5 * (temp1 + sqrt(temp1*temp1 - 4.0*cs2*ca2));
-	    cf = sqrt(cf2);
-	    v_signal_z = (cf + fabs(vz));
-	  }
+          ca2 = Bx * Bx / rho;
+          cf2 = 0.5 * (temp1 + sqrt(temp1 * temp1 - 4.0 * cs2 * ca2));
+          cf = sqrt(cf2);
+          v_signal_x = (cf + fabs(vx));
 
-	  dt_x = v_signal_x * dxinv;
-	  dt_y = v_signal_y * dyinv;
-	  dt_z = v_signal_z * dzinv;
+          if (GridRank > 1) {
+            ca2 = By * By / rho;
+            cf2 = 0.5 * (temp1 + sqrt(temp1 * temp1 - 4.0 * cs2 * ca2));
+            cf = sqrt(cf2);
+            v_signal_y = (cf + fabs(vy));
+          }
 
-	  dt_ltemp = my_MAX(dt_x, dt_y, dt_z);
+          if (GridRank > 2) {
+            ca2 = Bz * Bz / rho;
+            cf2 = 0.5 * (temp1 + sqrt(temp1 * temp1 - 4.0 * cs2 * ca2));
+            cf = sqrt(cf2);
+            v_signal_z = (cf + fabs(vz));
+          }
 
-	  if (dt_ltemp > dt_temp) {
-	    dt_temp = dt_ltemp;
-	    v_dt = enzo::max(fabs(vx), fabs(vy));
-	    v_dt = enzo::max(v_dt, fabs(vz));
-	  }
+          dt_x = v_signal_x * dxinv;
+          dt_y = v_signal_y * dyinv;
+          dt_z = v_signal_z * dzinv;
 
+          dt_ltemp = my_MAX(dt_x, dt_y, dt_z);
+
+          if (dt_ltemp > dt_temp) {
+            dt_temp = dt_ltemp;
+            v_dt = enzo::max(fabs(vx), fabs(vy));
+            v_dt = enzo::max(v_dt, fabs(vz));
+          }
         }
       }
     }
@@ -364,97 +340,91 @@ Real grid::ComputeTimeStep()
     //    fprintf(stderr, "ok %g %g %g\n", dt_x,dt_y,dt_z);
     //    if (dtMHD*TimeUnits/yr < 5) {
     //float ca = B_dt/sqrt(rho_dt)*VelocityUnits;
-    //printf("dt=%g, rho=%g, B=%g\n, v=%g, ca=%g, dt=%g", dtMHD*TimeUnits/yr, rho_dt*DensityUnits, B_dt*MagneticUnits, 
+    //printf("dt=%g, rho=%g, B=%g\n, v=%g, ca=%g, dt=%g", dtMHD*TimeUnits/yr, rho_dt*DensityUnits, B_dt*MagneticUnits,
     //    v_dt*VelocityUnits/1e5, ca/1e5, LengthUnits/(dxinv*ca)/yr*CourantSafetyNumber);
     // }
 
-  } // HydroMethod = MHD_RK
+  }  // HydroMethod = MHD_RK
 
- 
   /* 2) Calculate dt from particles. */
- 
+
   if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
- 
     /* Compute dt constraint from particle velocities. */
- 
+
     for (dim = 0; dim < GridRank; dim++) {
-      Real dCell = CellWidth[dim][0]*a;
+      Real dCell = CellWidth[dim][0] * a;
       for (i = 0; i < NumberOfParticles; i++) {
-        dtTemp = dCell/enzo::max(fabs(ParticleVelocity[dim][i]), tiny_number);
-	dtParticles = enzo::min(dtParticles, dtTemp);
+        dtTemp = dCell / enzo::max(fabs(ParticleVelocity[dim][i]), tiny_number);
+        dtParticles = enzo::min(dtParticles, dtTemp);
       }
       for (i = 0; i < NumberOfActiveParticles; i++) {
-    dtTemp = dCell/enzo::max(fabs(ActiveParticles[i]->ReturnVelocity()[dim]), tiny_number);
-    dtParticles = enzo::min(dtParticles, dtTemp);
+        dtTemp = dCell / enzo::max(fabs(ActiveParticles[i]->ReturnVelocity()[dim]), tiny_number);
+        dtParticles = enzo::min(dtParticles, dtTemp);
       }
     }
- 
+
     /* Multiply resulting dt by ParticleCourantSafetyNumber. */
- 
+
     dtParticles *= ParticleCourantSafetyNumber;
- 
   }
- 
 
   /* 3) Find dt from expansion. */
- 
+
   if (ComovingCoordinates)
     if (CosmologyComputeExpansionTimestep(Time, &dtExpansion) == FAIL) {
       enzo::print(stderr, "nudt: Error in ComputeExpansionTimestep.\n");
       exit(FAIL);
     }
- 
+
   /* 4) Calculate minimum dt due to acceleration field (if present). */
- 
+
   if (SelfGravity) {
     for (dim = 0; dim < GridRank; dim++)
       if (AccelerationField[dim])
-	for (i = 0; i < size; i++) {
-	  dtTemp = sqrt(CellWidth[dim][0]/
-			fabs(AccelerationField[dim][i])+tiny_number);
-	  dtAcceleration = enzo::min(dtAcceleration, dtTemp);
-	}
+        for (i = 0; i < size; i++) {
+          dtTemp = sqrt(CellWidth[dim][0] / fabs(AccelerationField[dim][i]) + tiny_number);
+          dtAcceleration = enzo::min(dtAcceleration, dtTemp);
+        }
     if (dtAcceleration != huge_number)
       dtAcceleration *= 0.5;
   }
 
   /* 5) Calculate minimum dt due to thermal conduction. */
 
-  if(IsotropicConduction || AnisotropicConduction){
-    if (this->ComputeConductionTimeStep(dtConduction) == FAIL) 
+  if (IsotropicConduction || AnisotropicConduction) {
+    if (this->ComputeConductionTimeStep(dtConduction) == FAIL)
       ENZO_FAIL("Error in ComputeConductionTimeStep.\n");
 
-    dtConduction *= Real(NumberOfGhostZones);     // for subcycling 
+    dtConduction *= Real(NumberOfGhostZones);  // for subcycling
   }
-  
+
   /* 6) Calculate minimum dt due to CR diffusion */
 
-  if(CRModel){
-    if(CRDiffusion){
-      if( this->ComputeCRDiffusionTimeStep(dtCR) == FAIL) {
-	enzo::print(stderr, "Error in ComputeCRDiffusionTimeStep.\n");
+  if (CRModel) {
+    if (CRDiffusion) {
+      if (this->ComputeCRDiffusionTimeStep(dtCR) == FAIL) {
+        enzo::print(stderr, "Error in ComputeCRDiffusionTimeStep.\n");
         return FAIL;
       }
     }
-    if(CRStreaming){
-      if( this->ComputeCRStreamingTimeStep(dtCR) == FAIL) {
+    if (CRStreaming) {
+      if (this->ComputeCRStreamingTimeStep(dtCR) == FAIL) {
         enzo::print(stderr, "Error in ComputeCRStreamingTimeStep.\n");
         return FAIL;
       }
     }
     dtCR *= CRCourantSafetyNumber;
     if (CRDiffusion == 1)
-      dtCR *= Real(NumberOfGhostZones); // for subcycling
+      dtCR *= Real(NumberOfGhostZones);  // for subcycling
   }
 
   /* 7) GasDrag time step */
   if (UseGasDrag && GasDragCoefficient != 0.) {
-    dtGasDrag = 0.5/GasDragCoefficient;
+    dtGasDrag = 0.5 / GasDragCoefficient;
   }
 
-
   /* Cooling time */
-  
+
   if (UseCoolingTimestep == TRUE) {
     Real *cooling_time = new Real[size];
     if (this->ComputeCoolingTime(cooling_time, TRUE) == FAIL) {
@@ -463,47 +433,47 @@ Real grid::ComputeTimeStep()
 
     for (k = GridStartIndex[2]; k < GridEndIndex[2]; k++) {
       for (j = GridStartIndex[1]; j < GridEndIndex[1]; j++) {
-	index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
-	for (i = GridStartIndex[0]; i < GridEndIndex[0]; i++, index++) {
-	  dtCooling = enzo::min(dtCooling, cooling_time[index]);
-	}
+        index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
+        for (i = GridStartIndex[0]; i < GridEndIndex[0]; i++, index++) {
+          dtCooling = enzo::min(dtCooling, cooling_time[index]);
+        }
       }
     }
     dtCooling *= CoolingTimestepSafetyFactor;
- 
-    delete [] cooling_time;
+
+    delete[] cooling_time;
   }
 
-   /* FDM: Calculate minimum dt due to quantum pressure. */
+  /* FDM: Calculate minimum dt due to quantum pressure. */
 
-  if(QuantumPressure){
+  if (QuantumPressure) {
+    double hmcoef = 5.9157166856e27 * TimeUnits / enzo::pow(LengthUnits / afloat, 2) /
+                    FDMMass;  // 5.916e27 is hbar/m with m=1e-22eV, FDMMass is in unit of 1e-22eV.
 
-    double hmcoef = 5.9157166856e27*TimeUnits/enzo::pow(LengthUnits/afloat,2)/FDMMass; // 5.916e27 is hbar/m with m=1e-22eV, FDMMass is in unit of 1e-22eV.
+    FLOAT dx = CellWidth[0][0] * afloat;
 
-    FLOAT dx = CellWidth[0][0]*afloat;
+    if (GridRank > 1)
+      dx = enzo::min(dx, CellWidth[1][0] * afloat);
 
-    if (GridRank>1)
-      dx = enzo::min( dx, CellWidth[1][0]*afloat);
-  
-    if (GridRank>2)
-      dx = enzo::min( dx, CellWidth[2][0]*afloat);
+    if (GridRank > 2)
+      dx = enzo::min(dx, CellWidth[2][0] * afloat);
 
-    dtQuantum = enzo::pow(dx,2)/hmcoef/2.;
+    dtQuantum = enzo::pow(dx, 2) / hmcoef / 2.;
 
     dtQuantum *= CourantSafetyNumber;
 
-    if (SelfGravity && (PotentialField != NULL)){
-      Eint gsize = GravitatingMassFieldDimension[0]*GravitatingMassFieldDimension[1]*GravitatingMassFieldDimension[2];
+    if (SelfGravity && (PotentialField != NULL)) {
+      Eint gsize = GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
+                   GravitatingMassFieldDimension[2];
 
-      for (Eint i=0; i<gsize; ++i){
-	dtQuantum = enzo::min(dtQuantum, fabs(hmcoef*1./(PotentialField[i])));
+      for (Eint i = 0; i < gsize; ++i) {
+        dtQuantum = enzo::min(dtQuantum, fabs(hmcoef * 1. / (PotentialField[i])));
       }
     }
-
   }
 
   /* 8) calculate minimum timestep */
- 
+
   dt = enzo::min(dtBaryons, dtParticles);
   dt = enzo::min(dt, dtMHD);
   dt = enzo::min(dt, dtViscous);
@@ -513,8 +483,8 @@ Real grid::ComputeTimeStep()
   dt = enzo::min(dt, dtCR);
   dt = enzo::min(dt, dtGasDrag);
   dt = enzo::min(dt, dtCooling);
-  dt = enzo::min(dt, dtQuantum); //FDM
-  
+  dt = enzo::min(dt, dtQuantum);  //FDM
+
 #ifdef TRANSFER
 
   /* 8) If using radiation pressure, calculate minimum dt */
@@ -522,20 +492,17 @@ Real grid::ComputeTimeStep()
   Real dtRadPressure = huge_number;
 
   if (RadiationPressure && RadiativeTransfer) {
-
     Eint RPresNum1, RPresNum2, RPresNum3;
-    if (IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3) 
-	== FAIL) {
+    if (IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3) == FAIL) {
       ENZO_FAIL("Error in IdentifyRadiationPressureFields.");
     }
 
     for (i = 0; i < size; i++)
       for (dim = 0; dim < GridRank; dim++) {
-	dtTemp = sqrt(CellWidth[dim][0] / (fabs(BaryonField[RPresNum1+dim][i])+
-					   tiny_number));
-	dtRadPressure = enzo::min(dtRadPressure, dtTemp);
+        dtTemp = sqrt(CellWidth[dim][0] / (fabs(BaryonField[RPresNum1 + dim][i]) + tiny_number));
+        dtRadPressure = enzo::min(dtRadPressure, dtTemp);
       }
-    
+
     if (dtRadPressure < huge_number)
       dtRadPressure *= 0.5;
 
@@ -547,20 +514,19 @@ Real grid::ComputeTimeStep()
 
   Real dtSafetyVelocity = huge_number;
   if (TimestepSafetyVelocity > 0)
-    dtSafetyVelocity = a*CellWidth[0][0] / 
-      (TimestepSafetyVelocity*1e5 / VelocityUnits);    // parameter in km/s
+    dtSafetyVelocity =
+        a * CellWidth[0][0] / (TimestepSafetyVelocity * 1e5 / VelocityUnits);  // parameter in km/s
 
   dt = enzo::min(dt, dtSafetyVelocity);
-
 
   /* 10) FLD Radiative Transfer timestep limitation */
   if (RadiativeTransferFLD)
     dt = enzo::min(dt, MaxRadiationDt);
-  
+
 #endif /* TRANSFER */
- 
+
   /* Debugging info. */
-  
+
   if (debug1) {
     enzo::print("ComputeTimeStep = {:e} (", dt);
     if (HydroMethod != MHD_RK && HydroMethod != MHD_Li && NumberOfBaryonFields > 0)
@@ -584,9 +550,9 @@ Real grid::ComputeTimeStep()
     if (UseGasDrag)
       enzo::print("Drag = {:e} ", (dtGasDrag));
     if (QuantumPressure)
-      enzo::print("Quantum = {:e} ", (dtQuantum));//FDM
+      enzo::print("Quantum = {:e} ", (dtQuantum));  //FDM
     enzo::print(")\n");
   }
- 
+
   return dt;
 }

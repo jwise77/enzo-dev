@@ -27,16 +27,12 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-
-Eint grid::AddResistivity()
-{
-
+Eint grid::AddResistivity() {
   /* Return if this doesn't concern us. */
-  
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -45,13 +41,12 @@ Eint grid::AddResistivity()
 
   Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
   Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
-  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, 
-				   TENum, B1Num, B2Num, B3Num, PhiNum);
-
+  this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                   B3Num, PhiNum);
 
   Eint activesize = 1;
   for (Eint dim = 0; dim < GridRank; dim++) {
-    activesize *= (GridDimension[dim]-2*NumberOfGhostZones);
+    activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
   }
 
   double *d2Bx[3], *d2By[3], *d2Bz[3];
@@ -74,123 +69,126 @@ Eint grid::AddResistivity()
   this->ComputeResistivity(resistivity, DensNum);
 
   /* Compute resistive time step */
- 
+
   FLOAT dt_res = dtFixed, dt1;
   FLOAT dx = CellWidth[0][0];
 
   for (Eint i = 0; i < activesize; i++) {
-    dt1 = 0.3*dx/resistivity[i]*dx;
-    if (dt1 < dt_res) dt_res = dt1;
+    dt1 = 0.3 * dx / resistivity[i] * dx;
+    if (dt1 < dt_res)
+      dt_res = dt1;
   }
 
   FLOAT dt_total = 0;
 
   while (dt_total < dtFixed) {
-
     /* Calculate the 2nd derivatives in the viscosity term */
-  
+
     Eint n = 0, igrid;
 
     for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-	  
-	  igrid = i + (j+k*GridDimension[1])*GridDimension[0];
-	  
-	  Eint ip1 = i+1 + (j+k*GridDimension[1])*GridDimension[0];
-	  Eint im1 = i-1 + (j+k*GridDimension[1])*GridDimension[0];
-	  d2Bx[0][n] = (BaryonField[B1Num][ip1] - 2.0*BaryonField[B1Num][igrid] + BaryonField[B1Num][im1]);
-	  d2By[0][n] = (BaryonField[B2Num][ip1] - 2.0*BaryonField[B2Num][igrid] + BaryonField[B2Num][im1]);
-	  d2Bz[0][n] = (BaryonField[B3Num][ip1] - 2.0*BaryonField[B3Num][igrid] + BaryonField[B3Num][im1]);
+        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+          igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-	  if (GridRank > 1) {
-	    Eint jp1 = i + (j+1+k*GridDimension[1])*GridDimension[0];
-	    Eint jm1 = i + (j-1+k*GridDimension[1])*GridDimension[0];
-	    d2Bx[1][n] = (BaryonField[B1Num][jp1] - 2.0*BaryonField[B1Num][igrid] + BaryonField[B1Num][jm1]);
-	    d2By[1][n] = (BaryonField[B2Num][jp1] - 2.0*BaryonField[B2Num][igrid] + BaryonField[B2Num][jm1]);
-	    d2Bz[1][n] = (BaryonField[B3Num][jp1] - 2.0*BaryonField[B3Num][igrid] + BaryonField[B3Num][jm1]);
-	  }
-	  
-	  if (GridRank > 2) {
-	    Eint kp1 = i + (j+(k+1)*GridDimension[1])*GridDimension[0];
-	    Eint km1 = i + (j+(k-1)*GridDimension[1])*GridDimension[0];
-	    d2Bx[2][n] = (BaryonField[B1Num][kp1] - 2.0*BaryonField[B1Num][igrid] + BaryonField[B1Num][km1]);
-	    d2By[2][n] = (BaryonField[B2Num][kp1] - 2.0*BaryonField[B2Num][igrid] + BaryonField[B2Num][km1]);
-	    d2Bz[2][n] = (BaryonField[B3Num][kp1] - 2.0*BaryonField[B3Num][igrid] + BaryonField[B3Num][km1]);
-	  }
-	  	  
-	}
+          Eint ip1 = i + 1 + (j + k * GridDimension[1]) * GridDimension[0];
+          Eint im1 = i - 1 + (j + k * GridDimension[1]) * GridDimension[0];
+          d2Bx[0][n] =
+              (BaryonField[B1Num][ip1] - 2.0 * BaryonField[B1Num][igrid] + BaryonField[B1Num][im1]);
+          d2By[0][n] =
+              (BaryonField[B2Num][ip1] - 2.0 * BaryonField[B2Num][igrid] + BaryonField[B2Num][im1]);
+          d2Bz[0][n] =
+              (BaryonField[B3Num][ip1] - 2.0 * BaryonField[B3Num][igrid] + BaryonField[B3Num][im1]);
+
+          if (GridRank > 1) {
+            Eint jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
+            Eint jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
+            d2Bx[1][n] = (BaryonField[B1Num][jp1] - 2.0 * BaryonField[B1Num][igrid] +
+                          BaryonField[B1Num][jm1]);
+            d2By[1][n] = (BaryonField[B2Num][jp1] - 2.0 * BaryonField[B2Num][igrid] +
+                          BaryonField[B2Num][jm1]);
+            d2Bz[1][n] = (BaryonField[B3Num][jp1] - 2.0 * BaryonField[B3Num][igrid] +
+                          BaryonField[B3Num][jm1]);
+          }
+
+          if (GridRank > 2) {
+            Eint kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
+            Eint km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
+            d2Bx[2][n] = (BaryonField[B1Num][kp1] - 2.0 * BaryonField[B1Num][igrid] +
+                          BaryonField[B1Num][km1]);
+            d2By[2][n] = (BaryonField[B2Num][kp1] - 2.0 * BaryonField[B2Num][igrid] +
+                          BaryonField[B2Num][km1]);
+            d2Bz[2][n] = (BaryonField[B3Num][kp1] - 2.0 * BaryonField[B3Num][igrid] +
+                          BaryonField[B3Num][km1]);
+          }
+        }
       }
     }
-    
+
     /* Update Magnetic Field */
-    
+
     n = 0;
     for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-	  igrid = i + (j+k*GridDimension[1])*GridDimension[0];
+        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+          igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-	  BaryonField[B1Num][igrid] += dt_res/dx*resistivity[n]/dx*(d2Bx[0][n]+d2Bx[1][n]+d2Bx[2][n]);	  
-	  BaryonField[B2Num][igrid] += dt_res/dx*resistivity[n]/dx*(d2By[0][n]+d2By[1][n]+d2By[2][n]);	  
-	  BaryonField[B3Num][igrid] += dt_res/dx*resistivity[n]/dx*(d2Bz[0][n]+d2Bz[1][n]+d2Bz[2][n]);
-	  
-	}
+          BaryonField[B1Num][igrid] +=
+              dt_res / dx * resistivity[n] / dx * (d2Bx[0][n] + d2Bx[1][n] + d2Bx[2][n]);
+          BaryonField[B2Num][igrid] +=
+              dt_res / dx * resistivity[n] / dx * (d2By[0][n] + d2By[1][n] + d2By[2][n]);
+          BaryonField[B3Num][igrid] +=
+              dt_res / dx * resistivity[n] / dx * (d2Bz[0][n] + d2Bz[1][n] + d2Bz[2][n]);
+        }
       }
     }
-    
-    dt_total += dt_res;
-    if (dt_total + dt_res > dtFixed) dt_res = dtFixed - dt_total;
 
+    dt_total += dt_res;
+    if (dt_total + dt_res > dtFixed)
+      dt_res = dtFixed - dt_total;
   }
 
   for (Eint dim = 0; dim < 3; dim++) {
-    delete [] d2Bx[dim];
-    delete [] d2By[dim];
-    delete [] d2Bz[dim];
+    delete[] d2Bx[dim];
+    delete[] d2By[dim];
+    delete[] d2Bz[dim];
   }
 
-  delete [] resistivity;
-  
-  return SUCCESS;
+  delete[] resistivity;
 
+  return SUCCESS;
 }
 
-Eint grid::ComputeResistivity(Real *resistivity, Eint DensNum)
-{
-
-  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
-    TimeUnits = 1.0, VelocityUnits = 1.0;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, Time);
-  double ResistivityUnits = pow(LengthUnits,2)/TimeUnits;
+Eint grid::ComputeResistivity(Real *resistivity, Eint DensNum) {
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
+       VelocityUnits = 1.0;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
+  double ResistivityUnits = pow(LengthUnits, 2) / TimeUnits;
 
   Eint n = 0, igrid;
-  Real rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0, T = 0.0, nH2 = 0.0;
+  Real rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0, T = 0.0,
+       nH2 = 0.0;
   double mp = 1.67e-24;
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-	
-	igrid = i + (j+k*GridDimension[1])*GridDimension[0];
-	
-	/* Calculate molecular number density */
+        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-	rho = BaryonField[DensNum][igrid];
-	nH2 = rho*DensityUnits/(Mu*mp);
+        /* Calculate molecular number density */
 
-	/* Calculate temperature */
+        rho = BaryonField[DensNum][igrid];
+        nH2 = rho * DensityUnits / (Mu * mp);
 
-	EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1);
-	T = p*Mu/rho*TemperatureUnits;
-	
-	resistivity[n] = 740.0/(5.7e-4)*nH2*sqrt(T/10.0)*(1.0-tanh(nH2/1e15));
-	resistivity[n] /= ResistivityUnits;
-	
+        /* Calculate temperature */
+
+        EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1);
+        T = p * Mu / rho * TemperatureUnits;
+
+        resistivity[n] = 740.0 / (5.7e-4) * nH2 * sqrt(T / 10.0) * (1.0 - tanh(nH2 / 1e15));
+        resistivity[n] /= ResistivityUnits;
       }
     }
   }
 
   return SUCCESS;
-
 }

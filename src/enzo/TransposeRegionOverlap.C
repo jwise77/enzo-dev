@@ -9,11 +9,11 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -27,38 +27,31 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-
-Eint TransposeRegionOverlap(region *FromRegion, region *ToRegion, Eint i, Eint j,
-			   region *Sends, region *Receives, 
-			   Eint &nrecv, Eint &nsend,
-			   Eint &SendSize, Eint &ReceiveSize)
+Eint TransposeRegionOverlap(region *FromRegion, region *ToRegion, Eint i, Eint j, region *Sends,
+                            region *Receives, Eint &nrecv, Eint &nsend, Eint &SendSize,
+                            Eint &ReceiveSize)
 
 {
-
   Eint dim, size;
   Eint LeftIndex[MAX_DIMENSION], RightIndex[MAX_DIMENSION];
 
   /* Determine if there is an overlap. */
 
   for (dim = 0, size = 1; dim < MAX_DIMENSION; dim++) {
-    LeftIndex[dim] = enzo::max(FromRegion[j].StartIndex[dim],
-			 ToRegion[i].StartIndex[dim]);
-    RightIndex[dim] = 
-      enzo::min(FromRegion[j].StartIndex[dim] + FromRegion[j].RegionDim[dim],
-	  ToRegion[i].StartIndex[dim] + ToRegion[i].RegionDim[dim])-1;
+    LeftIndex[dim] = enzo::max(FromRegion[j].StartIndex[dim], ToRegion[i].StartIndex[dim]);
+    RightIndex[dim] = enzo::min(FromRegion[j].StartIndex[dim] + FromRegion[j].RegionDim[dim],
+                                ToRegion[i].StartIndex[dim] + ToRegion[i].RegionDim[dim]) -
+                      1;
     size *= enzo::max(RightIndex[dim] - LeftIndex[dim] + 1, 0);
-  } // ENDFOR dim
+  }  // ENDFOR dim
 
   /* If there is an overlap, add it to the list of sends/receives. */
 
   if (size > 0) {
-
     if (MyProcessorNumber == FromRegion[j].Processor) {
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	Sends[nsend].StartIndex[dim] = LeftIndex[dim] -
-	  FromRegion[j].StartIndex[dim];
-	Sends[nsend].RegionDim[dim] = RightIndex[dim] -
-	  LeftIndex[dim] + 1;
+        Sends[nsend].StartIndex[dim] = LeftIndex[dim] - FromRegion[j].StartIndex[dim];
+        Sends[nsend].RegionDim[dim] = RightIndex[dim] - LeftIndex[dim] + 1;
       }
       SendSize += size;
       Sends[nsend++].Processor = j;
@@ -66,17 +59,14 @@ Eint TransposeRegionOverlap(region *FromRegion, region *ToRegion, Eint i, Eint j
 
     if (MyProcessorNumber == ToRegion[i].Processor) {
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	Receives[nrecv].StartIndex[dim] = LeftIndex[dim] -
-	  ToRegion[i].StartIndex[dim];
-	Receives[nrecv].RegionDim[dim] = RightIndex[dim] -
-	  LeftIndex[dim] + 1;
+        Receives[nrecv].StartIndex[dim] = LeftIndex[dim] - ToRegion[i].StartIndex[dim];
+        Receives[nrecv].RegionDim[dim] = RightIndex[dim] - LeftIndex[dim] + 1;
       }
       ReceiveSize += size;
       Receives[nrecv++].Processor = i;
     }
 
-  } // ENDIF size > 0
+  }  // ENDIF size > 0
 
   return SUCCESS;
-
 }

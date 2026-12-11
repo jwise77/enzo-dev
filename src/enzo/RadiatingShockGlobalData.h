@@ -12,9 +12,9 @@
 ************************************************************************/
 
 #ifdef DEFINE_STORAGE
-# define RADIATING_SHOCK_EXTERN
+#define RADIATING_SHOCK_EXTERN
 #else /* DEFINE_STORAGE */
-# define RADIATING_SHOCK_EXTERN extern
+#define RADIATING_SHOCK_EXTERN extern
 #endif /* DEFINE_STORAGE */
 
 /* Density and total energy in the ambient medium. */
@@ -25,8 +25,3 @@ RADIATING_SHOCK_EXTERN Real RadiatingShockTotalEnergy;
 /* Density and total energy in the "inner" state. */
 
 RADIATING_SHOCK_EXTERN Real RadiatingShockInnerTotalEnergy;
-
-
-
-
- 

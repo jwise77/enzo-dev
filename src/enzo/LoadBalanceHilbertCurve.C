@@ -38,9 +38,8 @@
 double HilbertCurve3D(FLOAT *coord);
 std::int32_t compare_hkey(const void *a, const void *b);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-				Eint NumberOfSubgrids[] = NULL,
-				Eint FluxFlag = FALSE,
-				TopGridData* MetaData = NULL);
+                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
+                                 TopGridData *MetaData = NULL);
 double ReturnWallTime(void);
 void fpcol(Real *x, Eint n, Eint m, FILE *fptr);
 
@@ -48,15 +47,13 @@ void fpcol(Real *x, Eint n, Eint m, FILE *fptr);
 #define FUZZY_ITERATIONS 10
 #define NO_SYNC_TIMING
 
-Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
-			    Eint NumberOfGrids, Eint MoveParticles)
-{
-
+Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids,
+                             Eint MoveParticles) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
   /* Initialize */
-  
+
   Eint *GridWork = new Eint[NumberOfGrids];
   Eint *NewProcessorNumber = new Eint[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
@@ -86,14 +83,13 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
   }
 
   for (i = 0; i < NumberOfGrids; i++) {
-    GridHierarchyPointer[i]->GridData->
-      ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
+    GridHierarchyPointer[i]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       BoundingBox[0][dim] = enzo::min(BoundingBox[0][dim], LeftEdge[dim]);
       BoundingBox[1][dim] = enzo::max(BoundingBox[1][dim], RightEdge[dim]);
     }
-  } // ENDFOR grids
-  
+  }  // ENDFOR grids
+
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     ;
 
@@ -101,31 +97,28 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
   // TODO: PARALLELIZE
 
   for (i = 0; i < NumberOfGrids; i++) {
-
-    GridHierarchyPointer[i]->GridData->
-      ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
+    GridHierarchyPointer[i]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
     // Center relative to the bounding box
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       GridCenter[dim] = 0.5 * (LeftEdge[dim] + RightEdge[dim]);
-//      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) - 
-//			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
+    //      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) -
+    //			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
 
     HilbertData[i].grid_num = i;
     HilbertData[i].hkey = HilbertCurve3D(GridCenter);
-    
-  } // ENDFOR grids
+
+  }  // ENDFOR grids
 
   /* Sort the grids along the curve and partition it into pieces with
      equal amounts of work. */
 
   //qsort(HilbertData, NumberOfGrids, sizeof(hilbert_data), compare_hkey);
-  std::sort(HilbertData, HilbertData+NumberOfGrids, cmp_hkey());
+  std::sort(HilbertData, HilbertData + NumberOfGrids, cmp_hkey());
   TotalWork = 0;
   for (i = 0; i < NumberOfGrids; i++) {
-    GridHierarchyPointer[HilbertData[i].grid_num]->GridData->
-      CollectGridInformation(GridMemory, GridVolume, NumberOfCells, 
-			     AxialRatio, CellsTotal, NumberOfParticles);
+    GridHierarchyPointer[HilbertData[i].grid_num]->GridData->CollectGridInformation(
+        GridMemory, GridVolume, NumberOfCells, AxialRatio, CellsTotal, NumberOfParticles);
     GridWork[i] = CellsTotal;
     TotalWork += CellsTotal;
   }
@@ -134,46 +127,46 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
 
   grid_num = 0;
   WorkLeft = TotalWork;
-  for (i = 0; i < NumberOfProcessors-1; i++) {
+  for (i = 0; i < NumberOfProcessors - 1; i++) {
     WorkThisProcessor = 0;
-    WorkPerProcessor = WorkLeft / (NumberOfProcessors-i);
+    WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
     while (WorkThisProcessor < WorkPerProcessor) {
       WorkThisProcessor += GridWork[grid_num];
       grid_num++;
-    } // ENDWHILE
+    }  // ENDWHILE
 
     // Determine if removing the last grid results in a closer match
     if (grid_num > 1)
-      if (enzo::abs(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
-	  enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
-	WorkThisProcessor -= GridWork[grid_num-1];
-	grid_num--;
+      if (enzo::abs(WorkThisProcessor - GridWork[grid_num - 1] - WorkPerProcessor) <
+          enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
+        WorkThisProcessor -= GridWork[grid_num - 1];
+        grid_num--;
       }
 
     // -1 because we advanced grid_num before checking the workload
-    BlockDivisions[i] = grid_num-1;  
+    BlockDivisions[i] = grid_num - 1;
     ProcessorWork[i] = WorkThisProcessor;
     WorkLeft -= WorkThisProcessor;
 
-  } // ENDFOR processors
+  }  // ENDFOR processors
 
   /* Fill in the last entry */
 
-  BlockDivisions[i] = NumberOfGrids-1;
+  BlockDivisions[i] = NumberOfGrids - 1;
   ProcessorWork[i] = WorkLeft;
 
-//  if (debug) {
-//    printf("BlockDivisions = ");
-//    for (i = 0; i < NumberOfProcessors; i++)
-//      printf("%" ISYM " ", BlockDivisions[i]);
-//    printf("\n");
-//  }
+  //  if (debug) {
+  //    printf("BlockDivisions = ");
+  //    for (i = 0; i < NumberOfProcessors; i++)
+  //      printf("%" ISYM " ", BlockDivisions[i]);
+  //    printf("\n");
+  //  }
 
   /* Mark the new processor numbers with the above divisions. */
 
   block_num = 0;
   for (i = 0; i < NumberOfGrids; i++) {
-    if (i > BlockDivisions[block_num]) 
+    if (i > BlockDivisions[block_num])
       block_num++;
     NewProcessorNumber[HilbertData[i].grid_num] = block_num;
   }
@@ -195,35 +188,33 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
     MinWork = 0x7FFFFFFF;
     MaxWork = -1;
-    for (i = 0; i < NumberOfProcessors-1; i++) {
+    for (i = 0; i < NumberOfProcessors - 1; i++) {
+      if (BlockDivisions[i] == 0)
+        continue;
 
-      if (BlockDivisions[i] == 0) continue;
-      
       /* Hilbert key for the division and boundaries of the curve
 	 segment that we will move grids */
       div_hkey = HilbertData[BlockDivisions[i]].hkey;
       if (i == 0)
-	min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[0].hkey);
+        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[0].hkey);
       else
-	min_hkey = div_hkey - FUZZY_BOUNDARY * 
-	  (div_hkey - HilbertData[BlockDivisions[i-1]].hkey);
-      max_hkey = div_hkey + FUZZY_BOUNDARY * 
-	(HilbertData[BlockDivisions[i+1]].hkey - div_hkey);
-//      if (debug)
-//	printf("div%" ISYM ": Hilbert fuzzy range = %lf -> %lf -> %lf\n",
-//	       i, min_hkey, div_hkey, max_hkey);
-      
+        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[BlockDivisions[i - 1]].hkey);
+      max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[BlockDivisions[i + 1]].hkey - div_hkey);
+      //      if (debug)
+      //	printf("div%" ISYM ": Hilbert fuzzy range = %lf -> %lf -> %lf\n",
+      //	       i, min_hkey, div_hkey, max_hkey);
+
       // Which processor has more work?
-      if (ProcessorWork[i] > ProcessorWork[i+1]) {
-	LoadedBlock = i;
-	UnloadedBlock = i+1;
-	hkey_boundary = min_hkey;
-	direction = -1;
+      if (ProcessorWork[i] > ProcessorWork[i + 1]) {
+        LoadedBlock = i;
+        UnloadedBlock = i + 1;
+        hkey_boundary = min_hkey;
+        direction = -1;
       } else {
-	LoadedBlock = i+1;
-	UnloadedBlock = i;
-	hkey_boundary = max_hkey;
-	direction = +1;
+        LoadedBlock = i + 1;
+        UnloadedBlock = i;
+        hkey_boundary = max_hkey;
+        direction = +1;
       }
 
       /* Move grids from the loaded to unloaded processor until we
@@ -231,30 +222,29 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
 
       grid_num = BlockDivisions[i] + direction;
       while (direction * (hkey_boundary - HilbertData[grid_num].hkey) > 0) {
-	WorkDifference = 
-	  ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
-	if (2*GridWork[grid_num] < WorkDifference &&
-	    NewProcessorNumber[HilbertData[grid_num].grid_num] == LoadedBlock) {
-//	  if (debug)
-//	    printf("Moving grid %" ISYM " (work=%" ISYM ") from P%" ISYM " -> P%" ISYM "\n",
-//		   grid_num, GridWork[grid_num], LoadedBlock, UnloadedBlock);
-	  ProcessorWork[LoadedBlock] -= GridWork[grid_num];
-	  ProcessorWork[UnloadedBlock] += GridWork[grid_num];
-	  NewProcessorNumber[HilbertData[grid_num].grid_num] = UnloadedBlock;
-	}
-	grid_num += direction;
-      } // ENDWHILE move grids
+        WorkDifference = ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
+        if (2 * GridWork[grid_num] < WorkDifference &&
+            NewProcessorNumber[HilbertData[grid_num].grid_num] == LoadedBlock) {
+          //	  if (debug)
+          //	    printf("Moving grid %" ISYM " (work=%" ISYM ") from P%" ISYM " -> P%" ISYM "\n",
+          //		   grid_num, GridWork[grid_num], LoadedBlock, UnloadedBlock);
+          ProcessorWork[LoadedBlock] -= GridWork[grid_num];
+          ProcessorWork[UnloadedBlock] += GridWork[grid_num];
+          NewProcessorNumber[HilbertData[grid_num].grid_num] = UnloadedBlock;
+        }
+        grid_num += direction;
+      }  // ENDWHILE move grids
       MinWork = enzo::min(MinWork, ProcessorWork[i]);
       MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
-    } // ENDFOR processors
+    }  // ENDFOR processors
 
-    MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors-1]);
-    MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
+    MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors - 1]);
+    MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors - 1]);
     WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;
 
-  } // ENDFOR iterations
+  }  // ENDFOR iterations
 
 #ifdef UNUSED
   Real *ww = new Real[NumberOfProcessors];
@@ -268,15 +258,15 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
     // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
     fpcol(ww, NumberOfProcessors, 16, stdout);
   }
-  delete [] ww;
+  delete[] ww;
 #endif /* UNUSED */
 
   /* Intermediate cleanup */
-  
-  delete [] GridWork;
-  delete [] HilbertData;
-  delete [] ProcessorWork;
-  delete [] BlockDivisions;
+
+  delete[] GridWork;
+  delete[] HilbertData;
+  delete[] ProcessorWork;
+  delete[] BlockDivisions;
 
   /* Now we know where the grids are going, move them! */
 
@@ -288,11 +278,10 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
   CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-  for (i = 0; i < NumberOfGrids; i++) 
-    if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() !=
-	NewProcessorNumber[i]) {
-      GridHierarchyPointer[i]->GridData->
-	CommunicationMoveGrid(NewProcessorNumber[i], MoveParticles);
+  for (i = 0; i < NumberOfGrids; i++)
+    if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
+      GridHierarchyPointer[i]->GridData->CommunicationMoveGrid(NewProcessorNumber[i],
+                                                               MoveParticles);
       GridsMoved++;
     }
 
@@ -301,21 +290,20 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
   CommunicationDirection = COMMUNICATION_SEND;
 
   for (i = 0; i < NumberOfGrids; i++)
-    if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() !=
-	NewProcessorNumber[i]) {
+    if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
       if (RandomForcing)  //AK
-	GridHierarchyPointer[i]->GridData->AppendForcingToBaryonFields();
-      GridHierarchyPointer[i]->GridData->
-	CommunicationMoveGrid(NewProcessorNumber[i], MoveParticles);
+        GridHierarchyPointer[i]->GridData->AppendForcingToBaryonFields();
+      GridHierarchyPointer[i]->GridData->CommunicationMoveGrid(NewProcessorNumber[i],
+                                                               MoveParticles);
     }
 
   /* Receive grids */
 
   if (CommunicationReceiveHandler() == FAIL)
     ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
-  
+
   /* Update processor numbers */
-  
+
   for (i = 0; i < NumberOfGrids; i++) {
     GridHierarchyPointer[i]->GridData->SetProcessorNumber(NewProcessorNumber[i]);
     if (RandomForcing)  //AK
@@ -327,15 +315,15 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
 #endif
   if (debug && GridsMoved > 0) {
     tt1 = ReturnWallTime();
-    enzo::print("LoadBalance: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n", GridsMoved, NumberOfGrids, tt1-tt0);
-  }  
+    enzo::print("LoadBalance: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n",
+                GridsMoved, NumberOfGrids, tt1 - tt0);
+  }
 
   /* Cleanup */
-  
-  delete [] NewProcessorNumber;
+
+  delete[] NewProcessorNumber;
 
   return SUCCESS;
-
 }
 
 /************************************************************************
@@ -343,15 +331,12 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
    them.  Used in CommunicationPartitionGrid
 ************************************************************************/
 
-Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, 
-			    Eint* &NewProcessorNumber)
-{
-
+Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Eint *&NewProcessorNumber) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
   /* Initialize */
-  
+
   NewProcessorNumber = new Eint[NumberOfGrids];
   Eint *GridWork = new Eint[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
@@ -382,8 +367,8 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
       BoundingBox[0][dim] = enzo::min(BoundingBox[0][dim], LeftEdge[dim]);
       BoundingBox[1][dim] = enzo::max(BoundingBox[1][dim], RightEdge[dim]);
     }
-  } // ENDFOR grids
-  
+  }  // ENDFOR grids
+
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     ;
 
@@ -391,30 +376,28 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
   // TODO: PARALLELIZE
 
   for (i = 0; i < NumberOfGrids; i++) {
-
     GridPointers[i]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
     // Center relative to the bounding box
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       GridCenter[dim] = 0.5 * (LeftEdge[dim] + RightEdge[dim]);
-//      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) - 
-//			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
+    //      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) -
+    //			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
 
     HilbertData[i].grid_num = i;
     HilbertData[i].hkey = HilbertCurve3D(GridCenter);
-    
-  } // ENDFOR grids
+
+  }  // ENDFOR grids
 
   /* Sort the grids along the curve and partition it into pieces with
      equal amounts of work. */
 
   //qsort(HilbertData, NumberOfGrids, sizeof(hilbert_data), compare_hkey);
-  std::sort(HilbertData, HilbertData+NumberOfGrids, cmp_hkey());
+  std::sort(HilbertData, HilbertData + NumberOfGrids, cmp_hkey());
   TotalWork = 0;
   for (i = 0; i < NumberOfGrids; i++) {
-    GridPointers[HilbertData[i].grid_num]->
-      CollectGridInformation(GridMemory, GridVolume, NumberOfCells, 
-			     AxialRatio, CellsTotal, NumberOfParticles);
+    GridPointers[HilbertData[i].grid_num]->CollectGridInformation(
+        GridMemory, GridVolume, NumberOfCells, AxialRatio, CellsTotal, NumberOfParticles);
     GridWork[i] = CellsTotal;
     TotalWork += CellsTotal;
   }
@@ -423,46 +406,46 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
 
   grid_num = 0;
   WorkLeft = TotalWork;
-  for (i = 0; i < NumberOfProcessors-1; i++) {
+  for (i = 0; i < NumberOfProcessors - 1; i++) {
     WorkThisProcessor = 0;
-    WorkPerProcessor = WorkLeft / (NumberOfProcessors-i);
+    WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
     while (WorkThisProcessor < WorkPerProcessor) {
       WorkThisProcessor += GridWork[grid_num];
       grid_num++;
-    } // ENDWHILE
+    }  // ENDWHILE
 
     // Determine if removing the last grid results in a closer match
     if (grid_num > 1)
-      if (enzo::abs(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
-	  enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
-	WorkThisProcessor -= GridWork[grid_num-1];
-	grid_num--;
+      if (enzo::abs(WorkThisProcessor - GridWork[grid_num - 1] - WorkPerProcessor) <
+          enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
+        WorkThisProcessor -= GridWork[grid_num - 1];
+        grid_num--;
       }
 
     // -1 because we advanced grid_num before checking the workload
-    BlockDivisions[i] = grid_num-1;  
+    BlockDivisions[i] = grid_num - 1;
     ProcessorWork[i] = WorkThisProcessor;
     WorkLeft -= WorkThisProcessor;
 
-  } // ENDFOR processors
+  }  // ENDFOR processors
 
   /* Fill in the last entry */
 
-  BlockDivisions[i] = NumberOfGrids-1;
+  BlockDivisions[i] = NumberOfGrids - 1;
   ProcessorWork[i] = WorkLeft;
 
-//  if (debug) {
-//    printf("BlockDivisions = ");
-//    for (i = 0; i < NumberOfProcessors; i++)
-//      printf("%" ISYM " ", BlockDivisions[i]);
-//    printf("\n");
-//  }
+  //  if (debug) {
+  //    printf("BlockDivisions = ");
+  //    for (i = 0; i < NumberOfProcessors; i++)
+  //      printf("%" ISYM " ", BlockDivisions[i]);
+  //    printf("\n");
+  //  }
 
   /* Mark the new processor numbers with the above divisions. */
 
   block_num = 0;
   for (i = 0; i < NumberOfGrids; i++) {
-    if (i > BlockDivisions[block_num]) 
+    if (i > BlockDivisions[block_num])
       block_num++;
     NewProcessorNumber[HilbertData[i].grid_num] = block_num;
   }
@@ -484,35 +467,33 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
     MinWork = 0x7FFFFFFF;
     MaxWork = -1;
-    for (i = 0; i < NumberOfProcessors-1; i++) {
+    for (i = 0; i < NumberOfProcessors - 1; i++) {
+      if (BlockDivisions[i] == 0)
+        continue;
 
-      if (BlockDivisions[i] == 0) continue;
-      
       /* Hilbert key for the division and boundaries of the curve
 	 segment that we will move grids */
       div_hkey = HilbertData[BlockDivisions[i]].hkey;
       if (i == 0)
-	min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[0].hkey);
+        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[0].hkey);
       else
-	min_hkey = div_hkey - FUZZY_BOUNDARY * 
-	  (div_hkey - HilbertData[BlockDivisions[i-1]].hkey);
-      max_hkey = div_hkey + FUZZY_BOUNDARY * 
-	(HilbertData[BlockDivisions[i+1]].hkey - div_hkey);
-//      if (debug)
-//	printf("div%" ISYM ": Hilbert fuzzy range = %lf -> %lf -> %lf\n",
-//	       i, min_hkey, div_hkey, max_hkey);
-      
+        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[BlockDivisions[i - 1]].hkey);
+      max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[BlockDivisions[i + 1]].hkey - div_hkey);
+      //      if (debug)
+      //	printf("div%" ISYM ": Hilbert fuzzy range = %lf -> %lf -> %lf\n",
+      //	       i, min_hkey, div_hkey, max_hkey);
+
       // Which processor has more work?
-      if (ProcessorWork[i] > ProcessorWork[i+1]) {
-	LoadedBlock = i;
-	UnloadedBlock = i+1;
-	hkey_boundary = min_hkey;
-	direction = -1;
+      if (ProcessorWork[i] > ProcessorWork[i + 1]) {
+        LoadedBlock = i;
+        UnloadedBlock = i + 1;
+        hkey_boundary = min_hkey;
+        direction = -1;
       } else {
-	LoadedBlock = i+1;
-	UnloadedBlock = i;
-	hkey_boundary = max_hkey;
-	direction = +1;
+        LoadedBlock = i + 1;
+        UnloadedBlock = i;
+        hkey_boundary = max_hkey;
+        direction = +1;
       }
 
       /* Move grids from the loaded to unloaded processor until we
@@ -520,35 +501,33 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
 
       grid_num = BlockDivisions[i] + direction;
       while (direction * (hkey_boundary - HilbertData[grid_num].hkey) > 0) {
-	WorkDifference = 
-	  ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
-	if (2*GridWork[grid_num] < WorkDifference &&
-	    NewProcessorNumber[HilbertData[grid_num].grid_num] == LoadedBlock) {
-//	  if (debug)
-//	    printf("Moving grid %" ISYM " (work=%" ISYM ") from P%" ISYM " -> P%" ISYM "\n",
-//		   grid_num, GridWork[grid_num], LoadedBlock, UnloadedBlock);
-	  ProcessorWork[LoadedBlock] -= GridWork[grid_num];
-	  ProcessorWork[UnloadedBlock] += GridWork[grid_num];
-	  NewProcessorNumber[HilbertData[grid_num].grid_num] = UnloadedBlock;
-	}
-	grid_num += direction;
-      } // ENDWHILE move grids
+        WorkDifference = ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
+        if (2 * GridWork[grid_num] < WorkDifference &&
+            NewProcessorNumber[HilbertData[grid_num].grid_num] == LoadedBlock) {
+          //	  if (debug)
+          //	    printf("Moving grid %" ISYM " (work=%" ISYM ") from P%" ISYM " -> P%" ISYM "\n",
+          //		   grid_num, GridWork[grid_num], LoadedBlock, UnloadedBlock);
+          ProcessorWork[LoadedBlock] -= GridWork[grid_num];
+          ProcessorWork[UnloadedBlock] += GridWork[grid_num];
+          NewProcessorNumber[HilbertData[grid_num].grid_num] = UnloadedBlock;
+        }
+        grid_num += direction;
+      }  // ENDWHILE move grids
       MinWork = enzo::min(MinWork, ProcessorWork[i]);
       MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
-    } // ENDFOR processors
+    }  // ENDFOR processors
 
-    MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors-1]);
-    MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
+    MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors - 1]);
+    MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors - 1]);
     WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;
 
-  } // ENDFOR iterations
+  }  // ENDFOR iterations
 
 #ifdef UNUSED
   Real *ww = new Real[NumberOfProcessors];
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
     enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
     Real norm = ProcessorWork[0];
     for (i = 1; i < NumberOfProcessors; i++)
@@ -558,18 +537,17 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
     // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
     fpcol(ww, NumberOfProcessors, 16, stdout);
   }
-  delete [] ww;
+  delete[] ww;
 #endif /* UNUSED */
 
   /* Intermediate cleanup */
-  
-  delete [] GridWork;
-  delete [] HilbertData;
-  delete [] ProcessorWork;
-  delete [] BlockDivisions;
+
+  delete[] GridWork;
+  delete[] HilbertData;
+  delete[] ProcessorWork;
+  delete[] BlockDivisions;
 
   return SUCCESS;
-
 }
 
 /************************************************************************
@@ -578,15 +556,13 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
    CommunicationLoadBalancePhotonGrids.
 ************************************************************************/
 
-Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, 
-			    Real *InputGridWork, Eint *NewProcessorNumber)
-{
-
+Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Real *InputGridWork,
+                             Eint *NewProcessorNumber) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
   /* Initialize */
-  
+
   Real *GridWork = new Real[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
   Eint *BlockDivisions = new Eint[NumberOfProcessors];
@@ -599,7 +575,6 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
   FLOAT BoundingBox[2][MAX_DIMENSION];
   Real TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
   Eint GridsThisProcessor;
-
 
   /* Find the bounding box of the grids */
 
@@ -614,8 +589,8 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
       BoundingBox[0][dim] = enzo::min(BoundingBox[0][dim], LeftEdge[dim]);
       BoundingBox[1][dim] = enzo::max(BoundingBox[1][dim], RightEdge[dim]);
     }
-  } // ENDFOR grids
-  
+  }  // ENDFOR grids
+
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     ;
 
@@ -623,95 +598,93 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
   // TODO: PARALLELIZE
 
   for (i = 0; i < NumberOfGrids; i++) {
-
     GridPointers[i]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
     // Center relative to the bounding box
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       GridCenter[dim] = 0.5 * (LeftEdge[dim] + RightEdge[dim]);
-//      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) - 
-//			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
+    //      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) -
+    //			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
 
     HilbertData[i].grid_num = i;
     HilbertData[i].hkey = HilbertCurve3D(GridCenter);
-    
-  } // ENDFOR grids
+
+  }  // ENDFOR grids
 
   /* Sort the grids along the curve and partition it into pieces with
      equal amounts of work. */
 
   //qsort(HilbertData, NumberOfGrids, sizeof(hilbert_data), compare_hkey);
-  std::sort(HilbertData, HilbertData+NumberOfGrids, cmp_hkey());
+  std::sort(HilbertData, HilbertData + NumberOfGrids, cmp_hkey());
   TotalWork = 0;
   for (i = 0; i < NumberOfGrids; i++) {
-//    GridPointers[HilbertData[i].grid_num]->
-//      CollectGridInformation(GridMemory, GridVolume, NumberOfCells, 
-//			     AxialRatio, CellsTotal, NumberOfParticles);
+    //    GridPointers[HilbertData[i].grid_num]->
+    //      CollectGridInformation(GridMemory, GridVolume, NumberOfCells,
+    //			     AxialRatio, CellsTotal, NumberOfParticles);
     GridWork[i] = InputGridWork[HilbertData[i].grid_num];
     TotalWork += GridWork[i];
   }
 
-//  if (debug) {
-//    printf("TotalWork = %g\n", TotalWork);
-//    printf("InputGridWork:\n");
-//    fpcol(InputGridWork, NumberOfGrids, 16, stdout);
-//  }
+  //  if (debug) {
+  //    printf("TotalWork = %g\n", TotalWork);
+  //    printf("InputGridWork:\n");
+  //    fpcol(InputGridWork, NumberOfGrids, 16, stdout);
+  //  }
 
   /* Partition into nearly equal workloads */
 
   grid_num = 0;
   WorkLeft = TotalWork;
   GridsLeft = NumberOfGrids;
-  for (i = 0; i < NumberOfProcessors-1; i++) {
+  for (i = 0; i < NumberOfProcessors - 1; i++) {
     if (WorkLeft == 0) {
-      BlockDivisions[i] = grid_num-1;
+      BlockDivisions[i] = grid_num - 1;
       ProcessorWork[i] = 0;
       continue;
     }
     WorkThisProcessor = 0;
     GridsThisProcessor = 0;
-    WorkPerProcessor = WorkLeft / (NumberOfProcessors-i);
+    WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
     do {
       GridsThisProcessor++;
       GridsLeft--;
       WorkThisProcessor += GridWork[grid_num];
       grid_num++;
-    } while (WorkThisProcessor < WorkPerProcessor &&
-	     GridsLeft > NumberOfProcessors-i-1);
+    } while (WorkThisProcessor < WorkPerProcessor && GridsLeft > NumberOfProcessors - i - 1);
 
     // Determine if removing the last grid results in a closer match
     if (GridsThisProcessor > 1)
-      if (enzo::abs(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
-	  enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
-	WorkThisProcessor -= GridWork[grid_num-1];
-	grid_num--;
-	GridsLeft++;
+      if (enzo::abs(WorkThisProcessor - GridWork[grid_num - 1] - WorkPerProcessor) <
+          enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
+        WorkThisProcessor -= GridWork[grid_num - 1];
+        grid_num--;
+        GridsLeft++;
       }
 
     // -1 because we advanced grid_num before checking the workload
-    BlockDivisions[i] = grid_num-1;  
+    BlockDivisions[i] = grid_num - 1;
     ProcessorWork[i] = WorkThisProcessor;
     WorkLeft -= WorkThisProcessor;
 
-  } // ENDFOR processors
+  }  // ENDFOR processors
 
   /* Fill in the last entry */
 
-  BlockDivisions[NumberOfProcessors-1] = NumberOfGrids-1;
-  ProcessorWork[NumberOfProcessors-1] = WorkLeft;
+  BlockDivisions[NumberOfProcessors - 1] = NumberOfGrids - 1;
+  ProcessorWork[NumberOfProcessors - 1] = WorkLeft;
 
-//  if (debug) {
-//    printf("BlockDivisions = ");
-//    for (i = 0; i < NumberOfProcessors; i++)
-//      printf("%" ISYM " ", BlockDivisions[i]);
-//    printf("\n");
-//  }
+  //  if (debug) {
+  //    printf("BlockDivisions = ");
+  //    for (i = 0; i < NumberOfProcessors; i++)
+  //      printf("%" ISYM " ", BlockDivisions[i]);
+  //    printf("\n");
+  //  }
 
   /* Mark the new processor numbers with the above divisions. */
 
   block_num = 0;
   for (i = 0; i < NumberOfGrids; i++) {
-    if (i > BlockDivisions[block_num]) 
+    if (i > BlockDivisions[block_num])
       block_num++;
     NewProcessorNumber[HilbertData[i].grid_num] = block_num;
   }
@@ -722,40 +695,37 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
      by moving grids to adjacent processors within some epsilon on the
      Hilbert curve. */
 
-
 #ifdef UNUSED
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
     MinWork = 0x7FFFFFFF;
     MaxWork = -1;
-    for (i = 0; i < NumberOfProcessors-1; i++) {
+    for (i = 0; i < NumberOfProcessors - 1; i++) {
+      if (BlockDivisions[i] == 0)
+        continue;
 
-      if (BlockDivisions[i] == 0) continue;
-      
       /* Hilbert key for the division and boundaries of the curve
 	 segment that we will move grids */
       div_hkey = HilbertData[BlockDivisions[i]].hkey;
       if (i == 0)
-	min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[0].hkey);
+        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[0].hkey);
       else
-	min_hkey = div_hkey - FUZZY_BOUNDARY * 
-	  (div_hkey - HilbertData[BlockDivisions[i-1]].hkey);
-      max_hkey = div_hkey + FUZZY_BOUNDARY * 
-	(HilbertData[BlockDivisions[i+1]].hkey - div_hkey);
-//      if (debug)
-//	printf("div%" ISYM ": Hilbert fuzzy range = %lf -> %lf -> %lf\n",
-//	       i, min_hkey, div_hkey, max_hkey);
-      
+        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[BlockDivisions[i - 1]].hkey);
+      max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[BlockDivisions[i + 1]].hkey - div_hkey);
+      //      if (debug)
+      //	printf("div%" ISYM ": Hilbert fuzzy range = %lf -> %lf -> %lf\n",
+      //	       i, min_hkey, div_hkey, max_hkey);
+
       // Which processor has more work?
-      if (ProcessorWork[i] > ProcessorWork[i+1]) {
-	LoadedBlock = i;
-	UnloadedBlock = i+1;
-	hkey_boundary = min_hkey;
-	direction = -1;
+      if (ProcessorWork[i] > ProcessorWork[i + 1]) {
+        LoadedBlock = i;
+        UnloadedBlock = i + 1;
+        hkey_boundary = min_hkey;
+        direction = -1;
       } else {
-	LoadedBlock = i+1;
-	UnloadedBlock = i;
-	hkey_boundary = max_hkey;
-	direction = +1;
+        LoadedBlock = i + 1;
+        UnloadedBlock = i;
+        hkey_boundary = max_hkey;
+        direction = +1;
       }
 
       /* Move grids from the loaded to unloaded processor until we
@@ -763,36 +733,34 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
 
       grid_num = BlockDivisions[i] + direction;
       while (direction * (hkey_boundary - HilbertData[grid_num].hkey) > 0) {
-	WorkDifference = 
-	  ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
-	if (2*GridWork[grid_num] < WorkDifference &&
-	    NewProcessorNumber[HilbertData[grid_num].grid_num] == LoadedBlock) {
-//	  if (debug)
-//	    printf("Moving grid %" ISYM " (work=%" ISYM ") from P%" ISYM " -> P%" ISYM "\n",
-//		   grid_num, GridWork[grid_num], LoadedBlock, UnloadedBlock);
-	  ProcessorWork[LoadedBlock] -= GridWork[grid_num];
-	  ProcessorWork[UnloadedBlock] += GridWork[grid_num];
-	  NewProcessorNumber[HilbertData[grid_num].grid_num] = UnloadedBlock;
-	}
-	grid_num += direction;
-      } // ENDWHILE move grids
+        WorkDifference = ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
+        if (2 * GridWork[grid_num] < WorkDifference &&
+            NewProcessorNumber[HilbertData[grid_num].grid_num] == LoadedBlock) {
+          //	  if (debug)
+          //	    printf("Moving grid %" ISYM " (work=%" ISYM ") from P%" ISYM " -> P%" ISYM "\n",
+          //		   grid_num, GridWork[grid_num], LoadedBlock, UnloadedBlock);
+          ProcessorWork[LoadedBlock] -= GridWork[grid_num];
+          ProcessorWork[UnloadedBlock] += GridWork[grid_num];
+          NewProcessorNumber[HilbertData[grid_num].grid_num] = UnloadedBlock;
+        }
+        grid_num += direction;
+      }  // ENDWHILE move grids
       MinWork = enzo::min(MinWork, ProcessorWork[i]);
       MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
-    } // ENDFOR processors
+    }  // ENDFOR processors
 
-    MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors-1]);
-    MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors-1]);
+    MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors - 1]);
+    MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors - 1]);
     WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;
 
-  } // ENDFOR iterations
+  }  // ENDFOR iterations
 #endif /* UNUSED */
 
 #ifdef UNUSED
   Real *ww = new Real[NumberOfProcessors];
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
     enzo::print("LoadBalance (grids={}): \n", NumberOfGrids);
     Real norm = ProcessorWork[0];
     for (i = 1; i < NumberOfProcessors; i++)
@@ -802,16 +770,15 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
     // WriteListOfFloats(stdout, NumberOfProcessors, ProcessorComputeTime);
     fpcol(ww, NumberOfProcessors, 16, stdout);
   }
-  delete [] ww;
+  delete[] ww;
 #endif /* UNUSED */
 
   /* Intermediate cleanup */
-  
-  delete [] GridWork;
-  delete [] HilbertData;
-  delete [] ProcessorWork;
-  delete [] BlockDivisions;
+
+  delete[] GridWork;
+  delete[] HilbertData;
+  delete[] ProcessorWork;
+  delete[] BlockDivisions;
 
   return SUCCESS;
-
 }

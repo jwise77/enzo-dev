@@ -26,13 +26,10 @@
 
 #define DEFAULT_MU 0.6
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
-Eint grid::CoolingTestResetEnergies()
-{
-
+Eint grid::CoolingTestResetEnergies() {
   /* Return if this doesn't concern us. */
 
   if ((ProblemType != 62) || !(TestProblemData.ResetEnergies)) {
@@ -51,24 +48,23 @@ Eint grid::CoolingTestResetEnergies()
 
   Eint i, j, k, index;
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-    DINum, DIINum, HDINum;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
 
   Real temperatureSlope;
   Real mu;
 
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
 
   /* Find fields: density, total energy, velocity1-3. */
- 
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
-				       Vel3Num, TENum) == FAIL) {
+
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
@@ -76,41 +72,46 @@ Eint grid::CoolingTestResetEnergies()
   /* Find Multi-species fields. */
 
   if (MultiSpecies)
-    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-                      HMNum, H2INum, H2IINum, DINum, DIINum, HDINum) == FAIL) {
+    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
       enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
       return FAIL;
     }
 
-  temperatureSlope = log10(TestProblemData.MaximumTemperature / TestProblemData.MinimumTemperature) /
-    (GridEndIndex[2] - GridStartIndex[2]);
+  temperatureSlope =
+      log10(TestProblemData.MaximumTemperature / TestProblemData.MinimumTemperature) /
+      (GridEndIndex[2] - GridStartIndex[2]);
 
   // Reset internal energies from temperature.
 
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) { // Temperature
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) { // Metallicity
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) { // H NumberDensity
+  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {      // Temperature
+    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {    // Metallicity
+      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {  // H NumberDensity
 
-	index = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
+        index = i + j * GridDimension[0] + k * GridDimension[0] * GridDimension[1];
 
-	// calculate mu
+        // calculate mu
 
-	mu = BaryonField[DeNum][index] + BaryonField[HINum][index] + BaryonField[HIINum][index] + 
-	  (BaryonField[HeINum][index] + BaryonField[HeIINum][index] + BaryonField[HeIIINum][index])/4.0;
-	if (MultiSpecies > 1) {
-	  mu += BaryonField[HMNum][index] + (BaryonField[H2INum][index] + BaryonField[H2IINum][index])/2.0;
-	}
-	if (MultiSpecies > 2) {
-	  mu += (BaryonField[DINum][index] + BaryonField[DIINum][index])/2.0 + (BaryonField[HDINum][index]/3.0);
-	}
-	mu = BaryonField[DensNum][index] / mu;
+        mu = BaryonField[DeNum][index] + BaryonField[HINum][index] + BaryonField[HIINum][index] +
+             (BaryonField[HeINum][index] + BaryonField[HeIINum][index] +
+              BaryonField[HeIIINum][index]) /
+                 4.0;
+        if (MultiSpecies > 1) {
+          mu += BaryonField[HMNum][index] +
+                (BaryonField[H2INum][index] + BaryonField[H2IINum][index]) / 2.0;
+        }
+        if (MultiSpecies > 2) {
+          mu += (BaryonField[DINum][index] + BaryonField[DIINum][index]) / 2.0 +
+                (BaryonField[HDINum][index] / 3.0);
+        }
+        mu = BaryonField[DensNum][index] / mu;
 
-	BaryonField[TENum][index] = pow(10,((temperatureSlope * (k-GridStartIndex[2])) + log10(TestProblemData.MinimumTemperature))) /
-	  TemperatureUnits / mu / (Gamma-1.0);
+        BaryonField[TENum][index] = pow(10, ((temperatureSlope * (k - GridStartIndex[2])) +
+                                             log10(TestProblemData.MinimumTemperature))) /
+                                    TemperatureUnits / mu / (Gamma - 1.0);
 
-	if (DualEnergyFormalism)
-	  BaryonField[GENum][index] = BaryonField[TENum][index];
-
+        if (DualEnergyFormalism)
+          BaryonField[GENum][index] = BaryonField[TENum][index];
       }
     }
   }

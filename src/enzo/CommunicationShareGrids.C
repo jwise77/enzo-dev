@@ -9,14 +9,14 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
 #include <stdio.h>
 #include <string.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -28,24 +28,21 @@
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
- 
+
 /* function prototypes */
- 
+
 #ifdef USE_MPI
 static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_PackedGrid;
 #endif
- 
-  
-Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[],
-			    Eint NumberOfGrids, Eint ShareParticles)
-{
- 
+
+Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids,
+                             Eint ShareParticles) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
- 
+
   /* Declarations. */
- 
+
   struct PackedGrid {
     Eint Rank;
     Eint Dimension[MAX_DIMENSION];
@@ -56,9 +53,9 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[],
     Eint ParentNumber;
   };
   Eint i;
- 
+
   /* Count the subgrids on this processor. */
- 
+
   Eint GridsToSend = 0;
   HierarchyEntry *Temp;
   for (i = 0; i < NumberOfGrids; i++) {
@@ -68,12 +65,12 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[],
       Temp = Temp->NextGridThisLevel;
     }
   }
- 
-//  printf("ShareGrids (%" ISYM"): NumberOfGrids = %" ISYM" GridsToSend = %" ISYM"\n",
-//	 MyProcessorNumber, NumberOfGrids, GridsToSend);
- 
+
+  //  printf("ShareGrids (%" ISYM"): NumberOfGrids = %" ISYM" GridsToSend = %" ISYM"\n",
+  //	 MyProcessorNumber, NumberOfGrids, GridsToSend);
+
   /* Allocate an array of packed subgrids and fill it out. */
- 
+
   Eint Counter = 0;
   PackedGrid *SendList = NULL;
   if (GridsToSend > 0) {
@@ -81,37 +78,33 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[],
     for (i = 0; i < NumberOfGrids; i++) {
       Temp = GridHierarchyPointer[i]->NextGridNextLevel;
       while (Temp != NULL) {
-	Temp->GridData->ReturnGridInfo(&SendList[Counter].Rank,
-				     SendList[Counter].Dimension,
-				     SendList[Counter].LeftEdge,
-				     SendList[Counter].RightEdge);
-	if (ShareParticles == TRUE) {
-	  SendList[Counter].NumberOfParticles =
-	    Temp->GridData->ReturnNumberOfParticles();
-	  SendList[Counter].NumberOfStars = 
-	    Temp->GridData->ReturnNumberOfStars();
-	} else {
-	  SendList[Counter].NumberOfParticles = 0;
-	  SendList[Counter].NumberOfStars = 0;
-	}
-	SendList[Counter++].ParentNumber = i;
-	Temp = Temp->NextGridThisLevel;
+        Temp->GridData->ReturnGridInfo(&SendList[Counter].Rank, SendList[Counter].Dimension,
+                                       SendList[Counter].LeftEdge, SendList[Counter].RightEdge);
+        if (ShareParticles == TRUE) {
+          SendList[Counter].NumberOfParticles = Temp->GridData->ReturnNumberOfParticles();
+          SendList[Counter].NumberOfStars = Temp->GridData->ReturnNumberOfStars();
+        } else {
+          SendList[Counter].NumberOfParticles = 0;
+          SendList[Counter].NumberOfStars = 0;
+        }
+        SendList[Counter++].ParentNumber = i;
+        Temp = Temp->NextGridThisLevel;
       }
     }
   }
- 
+
   /* Allocate the array to receive subgrids. */
- 
+
   PackedGrid *SharedList = NULL;
   Eint NumberOfSharedGrids = 0;
- 
+
 #ifdef USE_MPI
- 
+
   /* Generate a new MPI data type corresponding to the PackedGrid struct. */
 
   MPI_Datatype DataType = MPI_BYTE;
   int Count = sizeof(PackedGrid);
- 
+
   if (FirstTimeCalled) {
     MPI_Type_contiguous(Count, DataType, &MPI_PackedGrid);
     MPI_Type_commit(&MPI_PackedGrid);
@@ -121,10 +114,10 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[],
   Eint *SharedListCount = new Eint[NumberOfProcessors];
 
   int *MPI_SharedListCount = new int[NumberOfProcessors],
-          *MPI_SharedListDisplacements = new int[NumberOfProcessors];
- 
+      *MPI_SharedListDisplacements = new int[NumberOfProcessors];
+
   /* Get counts from each processor to allocate buffers. */
- 
+
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();
 #endif
@@ -133,117 +126,104 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[],
   int Recvcount = 1;
   MPI_Datatype DataTypeInt1 = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
   MPI_Datatype DataTypeInt2 = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
-   
-  MPI_Allgather(&GridsToSend, Sendcount, DataTypeInt1, SharedListCount, Recvcount, DataTypeInt2, MPI_COMM_WORLD);
- 
+
+  MPI_Allgather(&GridsToSend, Sendcount, DataTypeInt1, SharedListCount, Recvcount, DataTypeInt2,
+                MPI_COMM_WORLD);
+
   /* Allocate buffers and generated displacement list. */
- 
+
   for (i = 0; i < NumberOfProcessors; i++) {
     MPI_SharedListDisplacements[i] = NumberOfSharedGrids;
     NumberOfSharedGrids += SharedListCount[i];
     MPI_SharedListCount[i] = SharedListCount[i];
   }
   SharedList = new PackedGrid[NumberOfSharedGrids];
- 
+
   /* Perform sharing operation. */
 
   Sendcount = GridsToSend;
-   
-  MPI_Allgatherv(SendList, Sendcount, MPI_PackedGrid, SharedList,
-		 MPI_SharedListCount, MPI_SharedListDisplacements, MPI_PackedGrid,
-		 MPI_COMM_WORLD);
+
+  MPI_Allgatherv(SendList, Sendcount, MPI_PackedGrid, SharedList, MPI_SharedListCount,
+                 MPI_SharedListDisplacements, MPI_PackedGrid, MPI_COMM_WORLD);
 
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();
-  timer[13] += endtime-starttime;
-  counter[13] ++;
-  GlobalCommunication += endtime-starttime;
-  CommunicationTime += endtime-starttime;
+  timer[13] += endtime - starttime;
+  counter[13]++;
+  GlobalCommunication += endtime - starttime;
+  CommunicationTime += endtime - starttime;
 #endif /* MPI_INSTRUMENTATION */
- 
- 
-  delete [] SharedListCount;
-//  delete [] SharedListDisplacements;
-  delete [] MPI_SharedListCount;
-  delete [] MPI_SharedListDisplacements;
 
- 
+  delete[] SharedListCount;
+  //  delete [] SharedListDisplacements;
+  delete[] MPI_SharedListCount;
+  delete[] MPI_SharedListDisplacements;
+
 #endif /* USE_MPI */
- 
+
   /* Unpack the subgrids. */
- 
+
   HierarchyEntry *PreviousGrid = NULL, *ThisGrid, *SubgridParent;
   for (i = 0; i < NumberOfSharedGrids; i++) {
- 
     /* If this subgrid has a parent not on this processor, then allocate it. */
- 
+
     SubgridParent = GridHierarchyPointer[SharedList[i].ParentNumber];
-    if (SubgridParent->GridData->ReturnProcessorNumber()
-	!= MyProcessorNumber) {
- 
+    if (SubgridParent->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
       /* create hierarchy entry */
- 
+
       ThisGrid = new HierarchyEntry;
- 
+
       /* set hierarchy values */
- 
+
       if (PreviousGrid != NULL)
-	if (PreviousGrid->ParentGrid != SubgridParent)
-	  PreviousGrid = NULL;
- 
+        if (PreviousGrid->ParentGrid != SubgridParent)
+          PreviousGrid = NULL;
+
       if (PreviousGrid == NULL)
-	SubgridParent->NextGridNextLevel = ThisGrid;
+        SubgridParent->NextGridNextLevel = ThisGrid;
       else
-	PreviousGrid->NextGridThisLevel = ThisGrid;
+        PreviousGrid->NextGridThisLevel = ThisGrid;
       ThisGrid->NextGridNextLevel = NULL;
       ThisGrid->NextGridThisLevel = NULL;
-      ThisGrid->ParentGrid        = SubgridParent;
+      ThisGrid->ParentGrid = SubgridParent;
       PreviousGrid = ThisGrid;
- 
+
       /* create new grid */
- 
+
       ThisGrid->GridData = new grid;
- 
+
       /* set some the new grid's properties (rank, field types, etc.)
 	 based on the current grid */
- 
+
       ThisGrid->GridData->InheritProperties(SubgridParent->GridData);
- 
+
       /* Set the new grid's positional parameters.
          (The zero indicates there are no particles (for now). */
- 
-      ThisGrid->GridData->PrepareGrid(SharedList[i].Rank,
-				      SharedList[i].Dimension,
-				      SharedList[i].LeftEdge,
-				      SharedList[i].RightEdge,
-				      0);
- 
+
+      ThisGrid->GridData->PrepareGrid(SharedList[i].Rank, SharedList[i].Dimension,
+                                      SharedList[i].LeftEdge, SharedList[i].RightEdge, 0);
+
       if (ShareParticles == TRUE) {
-	ThisGrid->GridData->SetNumberOfParticles(SharedList[i].NumberOfParticles);
-	ThisGrid->GridData->SetNumberOfStars(SharedList[i].NumberOfStars);
+        ThisGrid->GridData->SetNumberOfParticles(SharedList[i].NumberOfParticles);
+        ThisGrid->GridData->SetNumberOfStars(SharedList[i].NumberOfStars);
       }
 
       if (SubgridParent != NULL && ShareParticles == TRUE) {
+        SubgridParent->GridData->SetNumberOfParticles(
+            SubgridParent->GridData->ReturnNumberOfParticles() - SharedList[i].NumberOfParticles);
+        SubgridParent->GridData->SetNumberOfStars(SubgridParent->GridData->ReturnNumberOfStars() -
+                                                  SharedList[i].NumberOfStars);
 
-	  SubgridParent->GridData->SetNumberOfParticles
-	    (SubgridParent->GridData->ReturnNumberOfParticles() - 
-	     SharedList[i].NumberOfParticles);
-	  SubgridParent->GridData->SetNumberOfStars
-	    (SubgridParent->GridData->ReturnNumberOfStars() - 
-	     SharedList[i].NumberOfStars);
+      }  // ENDIF parent exists and sharing particles/stars
 
-      } // ENDIF parent exists and sharing particles/stars
- 
-      ThisGrid->GridData->SetProcessorNumber
-	(SubgridParent->GridData->ReturnProcessorNumber());
- 
+      ThisGrid->GridData->SetProcessorNumber(SubgridParent->GridData->ReturnProcessorNumber());
     }
-  } // end: loop over shared grids
- 
+  }  // end: loop over shared grids
+
   /* CleanUp. */
- 
-  delete [] SendList;
-  delete [] SharedList;
- 
+
+  delete[] SendList;
+  delete[] SharedList;
+
   return SUCCESS;
 }

@@ -23,9 +23,7 @@
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-Eint grid::UpdateElectronDensity(void)
-{
-
+Eint grid::UpdateElectronDensity(void) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -36,27 +34,26 @@ Eint grid::UpdateElectronDensity(void)
     return SUCCESS;
 
   Eint i, dim, size;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-      DINum, DIINum, HDINum;
+  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+      HDINum;
 
-  this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, 
-			      HMNum, H2INum, H2IINum, DINum, DIINum, HDINum);
+  this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                              H2IINum, DINum, DIINum, HDINum);
 
   for (dim = 0, size = 1; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  
+
   for (i = 0; i < size; i++)
-    BaryonField[DeNum][i] = BaryonField[HIINum][i] + 0.25*BaryonField[HeIINum][i] +
-      0.5*BaryonField[HeIIINum][i]; 
+    BaryonField[DeNum][i] =
+        BaryonField[HIINum][i] + 0.25 * BaryonField[HeIINum][i] + 0.5 * BaryonField[HeIIINum][i];
 
   if (MultiSpecies > 1)
     for (i = 0; i < size; i++)
-      BaryonField[DeNum][i] += 0.5*BaryonField[H2IINum][i] - BaryonField[HMNum][i];
+      BaryonField[DeNum][i] += 0.5 * BaryonField[H2IINum][i] - BaryonField[HMNum][i];
 
   if (MultiSpecies > 2)
     for (i = 0; i < size; i++)
-      BaryonField[DeNum][i] += 0.5*BaryonField[DIINum][i];
+      BaryonField[DeNum][i] += 0.5 * BaryonField[DIINum][i];
 
   return SUCCESS;
-
 }

@@ -46,10 +46,8 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-Real Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt, 
-		       Real *ne_guess, 
-		       Real *utem, Real *uxyz, Real *uaye, Real *urho, 
-		       Real *utim, Real redshift);
+Real Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt, Real *ne_guess, Real *utem,
+                               Real *uxyz, Real *uaye, Real *urho, Real *utim, Real redshift);
 
 void GadgetIonizeParamsTable(Real redshift);
 
@@ -80,34 +78,25 @@ void GadgetIonizeParamsTable(Real redshift);
 
  */
 
-
-Eint grid::GadgetCalculateCooling(Real *d, Real *e, Real *ge, 
-                 Real *u, Real *v, Real *w,
-                 Eint *in, Eint *jn, Eint *kn, 
-                 Eint *iexpand, hydro_method *imethod, Eint *idual, Eint *idim,
-                 Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, 
-                 Eint *ke, Real *dt, Real *aye,
-                  Real *fh, Real *utem, Real *uxyz, 
-                 Real *uaye, Real *urho, Real *utim,
-                 Real *gamma)
-{
-  
+Eint grid::GadgetCalculateCooling(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Eint *in,
+                                  Eint *jn, Eint *kn, Eint *iexpand, hydro_method *imethod,
+                                  Eint *idual, Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie,
+                                  Eint *je, Eint *ke, Real *dt, Real *aye, Real *fh, Real *utem,
+                                  Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *gamma) {
   Eint GADGETDEBUG = 0;
 
-  if(GADGETDEBUG) enzo::print("In GadgetCalculateCooling\n");
+  if (GADGETDEBUG)
+    enzo::print("In GadgetCalculateCooling\n");
 
   /* local variables */
-  Eint i,j,k,index;
+  Eint i, j, k, index;
 
-  Real u_new,u_old,  /* u_new, u_old are internal energy per unit mass*/
-    totalenergypermass, gasenergypermass,
-    density,
-    vx,vy,vz,ne_guess,
-    redshift;
+  Real u_new, u_old, /* u_new, u_old are internal energy per unit mass*/
+      totalenergypermass, gasenergypermass, density, vx, vy, vz, ne_guess, redshift;
 
-  Real *fne_guess;  /* guess for electron fraction */
+  Real *fne_guess; /* guess for electron fraction */
 
-  redshift = (1.0 + InitialRedshift)/(*aye) - 1.0;
+  redshift = (1.0 + InitialRedshift) / (*aye) - 1.0;
 
   /* have cooling tables been generated?  if not, generate them and
      set the values of various global variables. */
@@ -125,8 +114,11 @@ Eint grid::GadgetCalculateCooling(Real *d, Real *e, Real *ge,
 
   GadgetIonizeParamsTable(redshift);
 
-  if(GADGETDEBUG) enzo::print("GadgetCalculateCooling: loop from {} {} {} to {} {} {}\n", (*is), (*js), (*ks), (*ie), (*je), (*ke));
-  if(GADGETDEBUG) enzo::print("GadgetCalculateCooling: grid dims {} {} {}\n", (*in), (*jn), (*kn));
+  if (GADGETDEBUG)
+    enzo::print("GadgetCalculateCooling: loop from {} {} {} to {} {} {}\n", (*is), (*js), (*ks),
+                (*ie), (*je), (*ke));
+  if (GADGETDEBUG)
+    enzo::print("GadgetCalculateCooling: grid dims {} {} {}\n", (*in), (*jn), (*kn));
 
   fflush(stdout);
 
@@ -140,122 +132,119 @@ Eint grid::GadgetCalculateCooling(Real *d, Real *e, Real *ge,
 
   /* loop over all cells in the grid, calculating new internal
      energy for each one. */
-  for(k=(*ks); k<=(*ke);k++){
-    for(j=(*js); j<=(*je);j++){
-      for(i=(*is); i<=(*ie); i++){
-	if(i==j && j==k && GADGETDEBUG){
+  for (k = (*ks); k <= (*ke); k++) {
+    for (j = (*js); j <= (*je); j++) {
+      for (i = (*is); i <= (*ie); i++) {
+        if (i == j && j == k && GADGETDEBUG) {
           enzo::print("Gadget: {} {} {} starting loop!\n", i, j, k);
-	}
+        }
 
-	index = i + (*in)*(j + (*jn)*k);
+        index = i + (*in) * (j + (*jn) * k);
 
-	/* replace pointers with a variable for clarity -
+        /* replace pointers with a variable for clarity -
 	   note that these are still in CODE UNITS */
-	vx=(*(u+index));
-	vy=(*(v+index));
-	vz=(*(w+index));
-	totalenergypermass=(*(e+index));
+        vx = (*(u + index));
+        vy = (*(v + index));
+        vz = (*(w + index));
+        totalenergypermass = (*(e + index));
 
-	if( (*idual) == 1){
-	  gasenergypermass=(*(ge+index));
-	} else {
-	  gasenergypermass = 0.0;
-	}
+        if ((*idual) == 1) {
+          gasenergypermass = (*(ge + index));
+        } else {
+          gasenergypermass = 0.0;
+        }
 
-	density=(*(d+index));
-	
-	if(i==j && j==k && GADGETDEBUG){
-	  enzo::print("Gadget:  i,j,k = {} {} {}\n", i, j, k);
-	  enzo::print("density:  {:e}  totalenergypermass: {:e}  gasenergypermass: {:e}\n", density, totalenergypermass, gasenergypermass);
-	  enzo::print("vx {:e} vy {:e} vz {:e}\n", vx, vy, vz);
-	  enzo::print("imethod: {}  idual:  {}\n", (*imethod), (*idual));
-	  fflush(stdout);
-	}
+        density = (*(d + index));
 
-	/* calculate internal energy from energy, etc. - all in CODE UNITS */
-	
-	if((*imethod)==2){  /* hydromethod=2 is ZEUS hydro, 
+        if (i == j && j == k && GADGETDEBUG) {
+          enzo::print("Gadget:  i,j,k = {} {} {}\n", i, j, k);
+          enzo::print("density:  {:e}  totalenergypermass: {:e}  gasenergypermass: {:e}\n", density,
+                      totalenergypermass, gasenergypermass);
+          enzo::print("vx {:e} vy {:e} vz {:e}\n", vx, vy, vz);
+          enzo::print("imethod: {}  idual:  {}\n", (*imethod), (*idual));
+          fflush(stdout);
+        }
+
+        /* calculate internal energy from energy, etc. - all in CODE UNITS */
+
+        if ((*imethod) == 2) { /* hydromethod=2 is ZEUS hydro, 
 				dual energy formalism is OFF */
-	  
-	  /* for whatever reason, 'total energy' in zeus hydro
+
+          /* for whatever reason, 'total energy' in zeus hydro
 	     is really 'gas energy'.  Much pain and suffering
 	     will follow if you forget this. */
 
-	  u_old = totalenergypermass;
+          u_old = totalenergypermass;
 
-	  //printf("new u_old from imethod=2 is:  %e\n",u_old);
-	} else{  /* if it's not ZEUS, it must be PPM DE or PPM LR.  
+          //printf("new u_old from imethod=2 is:  %e\n",u_old);
+        } else { /* if it's not ZEUS, it must be PPM DE or PPM LR.  
 		    Either way, we can use dual energy formalism */
-	  
-	  if((*idual)==1){  /* if dual energy formalism is on, we can
+
+          if ((*idual) == 1) { /* if dual energy formalism is on, we can
 			    just use the gas energy */
-	    u_old = gasenergypermass;
-	    
-	    // printf("new u_old from imethod=1 or 0, idual=1 is %e\n",u_old);
-	  } else{  /* otherwise it's the same as for ZEUS hydro */
-	    
-	    u_old = (totalenergypermass 
-		     - 0.5 * (vx*vx + vy*vy + vz*vz));
-	    //printf("new u_old from imethod=1 or 0, idual=0 is %e\n",u_old);
-	  }  /* end of if(idual  */
-	}  /* end of if(hydro... */
-	
-	/* get new internal energy per unit mass -- make sure to have debug
+            u_old = gasenergypermass;
+
+            // printf("new u_old from imethod=1 or 0, idual=1 is %e\n",u_old);
+          } else { /* otherwise it's the same as for ZEUS hydro */
+
+            u_old = (totalenergypermass - 0.5 * (vx * vx + vy * vy + vz * vz));
+            //printf("new u_old from imethod=1 or 0, idual=0 is %e\n",u_old);
+          } /* end of if(idual  */
+        } /* end of if(hydro... */
+
+        /* get new internal energy per unit mass -- make sure to have debug
 	   flag.  Note that everything passed in is in code units, and everything
 	   that comes out should ALSO be in code units.  */
 
-	u_new=Gadget_EquilibriumCooling(u_old,density,(*dt),fne_guess,
-				       utem,uxyz,uaye,urho,utim,redshift);
-	/* error checking:  If something's screwed up, Gadget_EquilibriumCooling
+        u_new = Gadget_EquilibriumCooling(u_old, density, (*dt), fne_guess, utem, uxyz, uaye, urho,
+                                          utim, redshift);
+        /* error checking:  If something's screwed up, Gadget_EquilibriumCooling
 	   gives us a negative energy density, so return an error */
-	
-	if(u_new < 0.0){
-	  ENZO_VFAIL("GadgetCalculateCooling:  incorrect internal energy calculated:  {:e}  Exiting.\n", u_new)
-	}	
-	
-	/* store the new energy value - basically reverse the process above.
+
+        if (u_new < 0.0) {
+          ENZO_VFAIL(
+              "GadgetCalculateCooling:  incorrect internal energy calculated:  {:e}  Exiting.\n",
+              u_new)
+        }
+
+        /* store the new energy value - basically reverse the process above.
 	   All of this is in CODE UNITS */
-	
-	
-	if((*imethod)==2){  /* hydromethod=2 is ZEUS hydro, 
+
+        if ((*imethod) == 2) { /* hydromethod=2 is ZEUS hydro, 
 				dual energy formalism is OFF */
 
-	  /* see above comment - 'total energy' is really 'gas
+          /* see above comment - 'total energy' is really 'gas
 	     energy' in ZEUS hydro */
 
-	  (*(e+index)) = u_new;
-	  
-	} else{  /* if it's not ZEUS, it must be PPM DE or PPM LR.  
+          (*(e + index)) = u_new;
+
+        } else { /* if it's not ZEUS, it must be PPM DE or PPM LR.  
 		    Either way, we can use dual energy formalism */
-	  
-	  if((*idual)==1){  /* if dual energy formalism is on, we can
+
+          if ((*idual) == 1) { /* if dual energy formalism is on, we can
 			    just use the gas energy - but we must also 
 			    set total energy, otherwise energy isn't 
 			    conserved.  Which is bad, and does funny
 			    things.  */
-	    
-	    (*(ge+index)) = u_new;
 
-	    (*(e+index)) = (u_new + 0.5 * 
-						  (vx*vx + vy*vy + vz*vz));
-	    
-	  } else{  /* otherwise it's the same as for ZEUS hydro */
-	    
-	    (*(e+index)) = (u_new + 0.5 * 
-						  (vx*vx + vy*vy + vz*vz));
-	    
-	  }  /* end of if(idual  */
-	}  /* end of if(hydro... */
+            (*(ge + index)) = u_new;
 
-	if(i==j && j==k && GADGETDEBUG){
+            (*(e + index)) = (u_new + 0.5 * (vx * vx + vy * vy + vz * vz));
 
-	  enzo::print("Gadget: {} {} {} finishing loop!\n", i, j, k);
-	}
-	
-      }  /* for(i=is; i<=ie; i++) */
+          } else { /* otherwise it's the same as for ZEUS hydro */
+
+            (*(e + index)) = (u_new + 0.5 * (vx * vx + vy * vy + vz * vz));
+
+          } /* end of if(idual  */
+        } /* end of if(hydro... */
+
+        if (i == j && j == k && GADGETDEBUG) {
+          enzo::print("Gadget: {} {} {} finishing loop!\n", i, j, k);
+        }
+
+      } /* for(i=is; i<=ie; i++) */
     } /* for(j=js; j<=je;j++) */
   } /*  for(k=ks; k<=ke;k++) */
-  
+
   return SUCCESS;
 }
-

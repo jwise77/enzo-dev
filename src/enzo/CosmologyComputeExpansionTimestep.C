@@ -11,40 +11,35 @@
 /  NOTE:
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "CosmologyParameters.h"
- 
+
 /* Function prototypes */
- 
+
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
- 
- 
- 
-Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion)
-{
- 
+
+Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion) {
   /* Error check. */
- 
+
   if (InitialTimeInCodeUnits == 0) {
     ENZO_FAIL("The cosmology parameters seem to be improperly set.\n");
   }
- 
+
   /* Compute the expansion factors. */
- 
+
   FLOAT a, dadt;
   if (CosmologyComputeExpansionFactor(time, &a, &dadt) == FAIL) {
     ENZO_FAIL("Error in ComputeExpnasionFactors.\n");
-
   }
- 
+
   /* Compute the maximum allwed timestep given the maximum allowed
      expansion factor. */
- 
-  *dtExpansion = MaxExpansionRate*a/dadt;
- 
+
+  *dtExpansion = MaxExpansionRate * a / dadt;
+
   return SUCCESS;
 }

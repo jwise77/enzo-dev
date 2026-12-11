@@ -11,7 +11,7 @@
 /  RETURNS: FAIL or SUCCESS
 /
 ************************************************************************/
- 
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -24,203 +24,186 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "TestGravitySphereGlobalData.h"
- 
+
 Real TestGravitySphereComputeRadialForce(Real r, Eint GridRank);
- 
-Eint grid::TestGravitySphereCheckResults(FILE *fptr)
-{
- 
-  const char *TGSTangName     = "TangentialForce";
-  const char *TGSRadialName   = "RadialForce";
+
+Eint grid::TestGravitySphereCheckResults(FILE *fptr) {
+  const char *TGSTangName = "TangentialForce";
+  const char *TGSRadialName = "RadialForce";
   const char *TGSAnalyticName = "AnalyticForce";
- 
+
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
- 
+
   /* declarations */
- 
+
   Eint dim, i;
   Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION];
   Real r, fanalytic, fradial, ftang;
- 
+
   /* Set constants. */
- 
+
   for (dim = 0; dim < GridRank; dim++)
-    Middle[dim] = 0.5*(DomainLeftEdge[dim] + DomainRightEdge[dim]);
+    Middle[dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
   for (dim = GridRank; dim < MAX_DIMENSION; dim++)
     Middle[dim] = 0;
- 
+
   /* Loop over particles, computing radial distance from the center and
      comparing the analyic force to the compute acceleration (determined
      by assuming the velocity is due soley to the analytic acceleration). */
- 
+
   for (i = 0; i < NumberOfParticles; i++) {
- 
     /* Compute distance and radial force. */
- 
-    r       = 0.0;
+
+    r = 0.0;
     fradial = 0.0;
     for (dim = 0; dim < GridRank; dim++) {
-      dist[dim] = *(ParticlePosition[dim]+i) - Middle[dim];
-      r += dist[dim]*dist[dim];
-      fradial += (*(ParticleVelocity[dim] + i))/Time * dist[dim];
+      dist[dim] = *(ParticlePosition[dim] + i) - Middle[dim];
+      r += dist[dim] * dist[dim];
+      fradial += (*(ParticleVelocity[dim] + i)) / Time * dist[dim];
     }
- 
+
     /* Normalize radial force components. */
- 
+
     r = sqrt(r);
     fradial /= r;
- 
+
     /* Compute tangential component. */
- 
+
     ftang = 0.0;
     for (dim = 0; dim < GridRank; dim++)
-      ftang += enzo::pow((*(ParticleVelocity[dim] + i))/Time, FLOAT(2));
-    ftang = sqrt(enzo::max(ftang - fradial*fradial, tiny_number));
- 
+      ftang += enzo::pow((*(ParticleVelocity[dim] + i)) / Time, FLOAT(2));
+    ftang = sqrt(enzo::max(ftang - fradial * fradial, tiny_number));
+
     /* Compute analytic acceleration. */
- 
+
     fanalytic = TestGravitySphereComputeRadialForce(r, GridRank);
- 
+
     /* Output results. */
- 
+
     enzo::print(fptr, "{:f}  {:e}   {:e}   {:e}\n", r, ftang, -fradial, fanalytic);
- 
-  } // end loop over particles.
- 
- 
+
+  }  // end loop over particles.
+
   /* If requested, set up the baryon field. */
- 
+
   if (NumberOfBaryonFields > 0) {
- 
     /* Create new fields to hold radial, tangential and analytic forces. */
- 
+
     Eint size = 1;
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
- 
+
     BaryonField[NumberOfBaryonFields++] = new Real[size];
     BaryonField[NumberOfBaryonFields++] = new Real[size];
     BaryonField[NumberOfBaryonFields++] = new Real[size];
- 
-    DataLabel[NumberOfBaryonFields-3] = TGSTangName;
-    DataLabel[NumberOfBaryonFields-2] = TGSRadialName;
-    DataLabel[NumberOfBaryonFields-1] = TGSAnalyticName;
- 
+
+    DataLabel[NumberOfBaryonFields - 3] = TGSTangName;
+    DataLabel[NumberOfBaryonFields - 2] = TGSRadialName;
+    DataLabel[NumberOfBaryonFields - 1] = TGSAnalyticName;
+
     Real r, GridPos[MAX_DIMENSION];
     Eint n = 0;
- 
+
     /* Loop over grid. */
- 
+
     for (Eint k = 0; k < GridDimension[2]; k++)
       for (Eint j = 0; j < GridDimension[1]; j++)
-	for (Eint i = 0; i < GridDimension[0]; i++, n++) {
- 
-	  /* Compute position */
- 
-	  GridPos[0] = *(CellLeftEdge[0]+i) + 0.5*(*(CellWidth[0]+i));
-	  if (GridRank > 1)
-	    GridPos[1] = *(CellLeftEdge[1]+j) + 0.5*(*(CellWidth[1]+j));
-	  if (GridRank > 2)
-	    GridPos[2] = *(CellLeftEdge[2]+k) + 0.5*(*(CellWidth[2]+k));
- 
-	  /* Compute distance and radial force. */
- 
-	  r       = 0.0;
-	  fradial = 0.0;
-	  for (dim = 0; dim < GridRank; dim++) {
-	    dist[dim] = GridPos[dim] - Middle[dim];
-	    r       += dist[dim]*dist[dim];
-	    fradial += (*(BaryonField[2+dim] + n))/Time * dist[dim];
-	  }
- 
-	  /* Normalize radial force components. */
- 
-	  r = sqrt(r);
-	  fradial /= r;
- 
-	  /* Compute tangential component. */
- 
-	  ftang = 0.0;
-	  for (dim = 0; dim < GridRank; dim++)
-	    ftang += enzo::pow((*(BaryonField[2+dim] + n))/Time, FLOAT(2));
-	  ftang = sqrt(enzo::max(ftang - fradial*fradial, tiny_number));
- 
-	  /* Compute analytic acceleration. */
- 
-	  fanalytic = TestGravitySphereComputeRadialForce(r, GridRank);
-	
-	  /* Output results. */
- 
-	  BaryonField[NumberOfBaryonFields-3][n] = ftang;
-	  BaryonField[NumberOfBaryonFields-2][n] = -fradial;
-	  BaryonField[NumberOfBaryonFields-1][n] = fanalytic;
- 
-	} // end: loop over grid
- 
+        for (Eint i = 0; i < GridDimension[0]; i++, n++) {
+          /* Compute position */
+
+          GridPos[0] = *(CellLeftEdge[0] + i) + 0.5 * (*(CellWidth[0] + i));
+          if (GridRank > 1)
+            GridPos[1] = *(CellLeftEdge[1] + j) + 0.5 * (*(CellWidth[1] + j));
+          if (GridRank > 2)
+            GridPos[2] = *(CellLeftEdge[2] + k) + 0.5 * (*(CellWidth[2] + k));
+
+          /* Compute distance and radial force. */
+
+          r = 0.0;
+          fradial = 0.0;
+          for (dim = 0; dim < GridRank; dim++) {
+            dist[dim] = GridPos[dim] - Middle[dim];
+            r += dist[dim] * dist[dim];
+            fradial += (*(BaryonField[2 + dim] + n)) / Time * dist[dim];
+          }
+
+          /* Normalize radial force components. */
+
+          r = sqrt(r);
+          fradial /= r;
+
+          /* Compute tangential component. */
+
+          ftang = 0.0;
+          for (dim = 0; dim < GridRank; dim++)
+            ftang += enzo::pow((*(BaryonField[2 + dim] + n)) / Time, FLOAT(2));
+          ftang = sqrt(enzo::max(ftang - fradial * fradial, tiny_number));
+
+          /* Compute analytic acceleration. */
+
+          fanalytic = TestGravitySphereComputeRadialForce(r, GridRank);
+
+          /* Output results. */
+
+          BaryonField[NumberOfBaryonFields - 3][n] = ftang;
+          BaryonField[NumberOfBaryonFields - 2][n] = -fradial;
+          BaryonField[NumberOfBaryonFields - 1][n] = fanalytic;
+
+        }  // end: loop over grid
   }
- 
+
   return SUCCESS;
 }
- 
- 
- 
- 
- 
+
 /* This function compute the correct radial force given the radius and
    sphere type (and other parameters). */
- 
-Real TestGravitySphereComputeRadialForce(Real r, Eint GridRank)
-{
- 
+
+Real TestGravitySphereComputeRadialForce(Real r, Eint GridRank) {
   Real fanalytic = 0;
- 
+
   if (GridRank == 3) {
- 
     /* 0) uniform sphere */
- 
+
     if (TestGravitySphereType == 0) {
       if (r < TestGravitySphereRadius)
-	fanalytic = 1.0/3.0*GravitationalConstant*
-	  TestGravitySphereInteriorDensity*r;
+        fanalytic = 1.0 / 3.0 * GravitationalConstant * TestGravitySphereInteriorDensity * r;
       else
-	fanalytic = 1.0/3.0*GravitationalConstant/(r*r)*
-	  (TestGravitySphereInteriorDensity*enzo::pow(TestGravitySphereRadius, 3) +
-	   TestGravitySphereExteriorDensity*enzo::pow(r                      , 3) -
-	   TestGravitySphereExteriorDensity*enzo::pow(TestGravitySphereRadius, 3));
+        fanalytic = 1.0 / 3.0 * GravitationalConstant / (r * r) *
+                    (TestGravitySphereInteriorDensity * enzo::pow(TestGravitySphereRadius, 3) +
+                     TestGravitySphereExteriorDensity * enzo::pow(r, 3) -
+                     TestGravitySphereExteriorDensity * enzo::pow(TestGravitySphereRadius, 3));
     }
- 
+
     /* 1) r^-2 sphere */
- 
+
     if (TestGravitySphereType == 1) {
       if (r < TestGravitySphereRadius)
-	fanalytic = GravitationalConstant*enzo::pow(TestGravitySphereRadius, 2)*
-	  TestGravitySphereInteriorDensity/r;
+        fanalytic = GravitationalConstant * enzo::pow(TestGravitySphereRadius, 2) *
+                    TestGravitySphereInteriorDensity / r;
       else
-	fanalytic = 1.0/3.0*GravitationalConstant/(r*r)*
-	  (3.0*TestGravitySphereInteriorDensity*
-	                                    enzo::pow(TestGravitySphereRadius, 3) +
-	   TestGravitySphereExteriorDensity*enzo::pow(r                      , 3) -
-	   TestGravitySphereExteriorDensity*enzo::pow(TestGravitySphereRadius, 3));
+        fanalytic =
+            1.0 / 3.0 * GravitationalConstant / (r * r) *
+            (3.0 * TestGravitySphereInteriorDensity * enzo::pow(TestGravitySphereRadius, 3) +
+             TestGravitySphereExteriorDensity * enzo::pow(r, 3) -
+             TestGravitySphereExteriorDensity * enzo::pow(TestGravitySphereRadius, 3));
     }
- 
+
     /* 2) r^-9/4 sphere */
- 
+
     if (TestGravitySphereType == 2) {
       if (r < TestGravitySphereRadius)
-	fanalytic = GravitationalConstant*enzo::pow(TestGravitySphereRadius, 2)*
-	  TestGravitySphereInteriorDensity/
-	  enzo::pow(r, Real(5.0/4.0))/(Real(3.0/4.0));
+        fanalytic = GravitationalConstant * enzo::pow(TestGravitySphereRadius, 2) *
+                    TestGravitySphereInteriorDensity / enzo::pow(r, Real(5.0 / 4.0)) /
+                    (Real(3.0 / 4.0));
       else
-	fanalytic = 1.0/3.0*GravitationalConstant/(r*r)*
-	  (3.0*TestGravitySphereInteriorDensity/(Real(3.0/4.0))*
-                                 enzo::pow(TestGravitySphereRadius, Real(11.0/4.0)) +
-	   TestGravitySphereExteriorDensity*enzo::pow(r                      , 3) -
-	   TestGravitySphereExteriorDensity*enzo::pow(TestGravitySphereRadius, 3));
+        fanalytic = 1.0 / 3.0 * GravitationalConstant / (r * r) *
+                    (3.0 * TestGravitySphereInteriorDensity / (Real(3.0 / 4.0)) *
+                         enzo::pow(TestGravitySphereRadius, Real(11.0 / 4.0)) +
+                     TestGravitySphereExteriorDensity * enzo::pow(r, 3) -
+                     TestGravitySphereExteriorDensity * enzo::pow(TestGravitySphereRadius, 3));
     }
- 
   }
- 
+
   return fanalytic;
- 
 }

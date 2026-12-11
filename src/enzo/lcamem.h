@@ -19,16 +19,16 @@
 //======================================================================
 
 namespace lcamem {
-  void *new_(size_t bytes) throw (std::bad_alloc);
-  void delete_(void *p) throw ();
-  void clear_();
-  extern long long bytes_;
-  extern long long bytesHigh_;
-  extern long long newCalls_;
-  extern long long newBytes_;
-  extern long long deleteCalls_;
-  extern long long deleteBytes_;
-}  
+void *new_(size_t bytes) throw(std::bad_alloc);
+void delete_(void *p) throw();
+void clear_();
+extern long long bytes_;
+extern long long bytesHigh_;
+extern long long newCalls_;
+extern long long newBytes_;
+extern long long deleteCalls_;
+extern long long deleteBytes_;
+}  // namespace lcamem
 
 extern const bool lcamem_define_arrays_only;
 

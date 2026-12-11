@@ -12,10 +12,7 @@
 
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr);
 
-Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, 
-		    Eint SearchNewTree = TRUE)
-{
-
+Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, Eint SearchNewTree = TRUE) {
   // If no super source (top-level), assign CurrentSource = NULL
   if (LeafID < 0) {
     (*PP)->CurrentSource = NULL;
@@ -27,15 +24,17 @@ Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID,
   temp = (SearchNewTree) ? SourceClusteringTree : OldSourceClusteringTree;
 
   while (1) {
-
     if (temp == NULL) {
       if (DEBUG) {
-	FILE *fptr = fopen("sources.dat", "w");
-	PrintSourceClusteringTree(SourceClusteringTree, fptr);
-	fclose(fptr);
-	enzo::print(stdout, "WARNING: NULL leaf in clustering tree. Source was deleted? LeafID = {}, temp = {:p}, last = {:p}\n", LeafID, static_cast<const void*>(temp), static_cast<const void*>(last));
-	if (last != NULL)
-	  enzo::print(stdout, "\t last->leafID = {}\n", last->LeafID);
+        FILE *fptr = fopen("sources.dat", "w");
+        PrintSourceClusteringTree(SourceClusteringTree, fptr);
+        fclose(fptr);
+        enzo::print(stdout,
+                    "WARNING: NULL leaf in clustering tree. Source was deleted? LeafID = {}, temp "
+                    "= {:p}, last = {:p}\n",
+                    LeafID, static_cast<const void *>(temp), static_cast<const void *>(last));
+        if (last != NULL)
+          enzo::print(stdout, "\t last->leafID = {}\n", last->LeafID);
       }
       // Will search by position in grid::ReassignSuperSources
       LeafID = INT_UNDEFINED;
@@ -58,28 +57,25 @@ Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID,
      */
 
     // Check which branch to transverse (general for any MAX_LEAF)
-    for (i = 0; i < MAX_LEAF-1; i++) {
+    for (i = 0; i < MAX_LEAF - 1; i++) {
       last = temp;
-      if (i == MAX_LEAF-2 && temp->ChildSource[i+1] == NULL) {
-	// next child doesn't exist, it has to be this child
-	temp = temp->ChildSource[i];
+      if (i == MAX_LEAF - 2 && temp->ChildSource[i + 1] == NULL) {
+        // next child doesn't exist, it has to be this child
+        temp = temp->ChildSource[i];
       } else {
+        // Check if the ID is between this and the next child
+        if (LeafID >= temp->ChildSource[i]->LeafID && LeafID < temp->ChildSource[i + 1]->LeafID) {
+          temp = temp->ChildSource[i];  // this child
 
-	// Check if the ID is between this and the next child
-	if (LeafID >= temp->ChildSource[i]->LeafID &&
-	    LeafID < temp->ChildSource[i+1]->LeafID) {
-	  temp = temp->ChildSource[i];  // this child
+          // IF next leaf is the last leaf, this is the only choice left
+        } else if (i == MAX_LEAF - 2) {
+          temp = temp->ChildSource[i + 1];
+        }
 
-	// IF next leaf is the last leaf, this is the only choice left
-	} else if (i == MAX_LEAF-2) {
-	  temp = temp->ChildSource[i+1];
-	}
+      }  // ENDELSE
+    }  // ENDFOR
 
-      } // ENDELSE
-    } // ENDFOR
+  }  // ENDWHILE
 
-  } // ENDWHILE
-  
   return SUCCESS;
-
 }

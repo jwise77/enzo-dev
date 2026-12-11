@@ -9,9 +9,9 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 // Delete the flagging field
- 
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -21,12 +21,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
- 
-void grid::DeleteFlaggingField()
-{
+
+void grid::DeleteFlaggingField() {
   if (FlaggingField == NULL)
     enzo::print(stderr, "DeleteFlaggingField: Warning, field not present.\n");
   else
-    delete [] FlaggingField;
+    delete[] FlaggingField;
   FlaggingField = NULL;
 }

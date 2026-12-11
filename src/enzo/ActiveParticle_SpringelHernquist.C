@@ -44,43 +44,37 @@ Eint ActiveParticleType_SpringelHernquist::InitializeParticleType() {
 
   /* We don't want to change the attribute this is tied with, but we do want to
   update the name. */
-  
-  for(AttributeVector::iterator it = ah.begin(); it != ah.end(); ++it) {
-    if((*it)->name == "metallicity") (*it)->name = "metallicity_fraction";
+
+  for (AttributeVector::iterator it = ah.begin(); it != ah.end(); ++it) {
+    if ((*it)->name == "metallicity")
+      (*it)->name = "metallicity_fraction";
   }
-  
+
   return SUCCESS;
-  
 }
 
-Eint ActiveParticleType_SpringelHernquist::EvaluateFormation
-(grid *thisgrid_orig, ActiveParticleFormationData &supp_data)
-{
-  SpringelHernquistGrid *tg =
-    static_cast<SpringelHernquistGrid *>(thisgrid_orig);
+Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
+    grid *thisgrid_orig, ActiveParticleFormationData &supp_data) {
+  SpringelHernquistGrid *tg = static_cast<SpringelHernquistGrid *>(thisgrid_orig);
 
   Real bmass, tstar;
   Eint i, j, k, index;
   Eint NumberOfNewParticles = 0;
   Real r_float, y, x, pstar, starfraction, usn;
-  Real msolar=SolarMass, mproton=mh, beta=0.1,
-    sqrtepssn=2.0e24, kb=kboltz;
+  Real msolar = SolarMass, mproton = mh, beta = 0.1, sqrtepssn = 2.0e24, kb = kboltz;
 
   // Define the energy output from supernovae
 
-  usn = (1. - beta) * sqrtepssn / beta / msolar; // Below Eq (2)
-  usn = usn * sqrtepssn; // this trick done to avoid floating-point issues (BWO)
+  usn = (1. - beta) * sqrtepssn / beta / msolar;  // Below Eq (2)
+  usn = usn * sqrtepssn;  // this trick done to avoid floating-point issues (BWO)
 
   /* Make it pretty */
 
   Real *density = tg->BaryonField[supp_data.DensNum];
 
-  bool HasMetalField = (supp_data.MetalNum != -1 ||
-			supp_data.ColourNum != -1);
+  bool HasMetalField = (supp_data.MetalNum != -1 || supp_data.ColourNum != -1);
 
-  Eint GridDimension[3] = {tg->GridDimension[0],
-                          tg->GridDimension[1],
-                          tg->GridDimension[2]};
+  Eint GridDimension[3] = {tg->GridDimension[0], tg->GridDimension[1], tg->GridDimension[2]};
 
   // Pre-calculate serialized offsets for the 3D data field.  Used for
   // the divergence.
@@ -89,123 +83,115 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation
     for (j = tg->GridStartIndex[1]; j <= tg->GridEndIndex[1]; j++) {
       index = GRIDINDEX_NOGHOST(tg->GridStartIndex[0], j, k);
       for (i = tg->GridStartIndex[0]; i <= tg->GridEndIndex[0]; i++, index++) {
-
-	// 0. If no more room for particles, quit.
-	if (supp_data.NumberOfNewParticles >=
-	    supp_data.MaxNumberOfNewParticles)
+        // 0. If no more room for particles, quit.
+        if (supp_data.NumberOfNewParticles >= supp_data.MaxNumberOfNewParticles)
           continue;
 
-	// 1. Finest level of refinement
-	if (tg->BaryonField[tg->NumberOfBaryonFields][index] != 0.0) 
-	  continue;
-	
-	// 2. Density greater than threshold
-	if (density[index] < OverDensityThreshold)
-	  continue;
+        // 1. Finest level of refinement
+        if (tg->BaryonField[tg->NumberOfBaryonFields][index] != 0.0)
+          continue;
 
-	// Calculate star formation timescale. Eq 21.
-	tstar =  yr_s * MinimumDynamicalTime * 
-	  pow(density[index] * supp_data.DensityUnits / PhysicalDensityThreshold, -0.5);
+        // 2. Density greater than threshold
+        if (density[index] < OverDensityThreshold)
+          continue;
 
-	/* note: minus sign is because 'coolrate' is actual backwards: when coolrate is 
+        // Calculate star formation timescale. Eq 21.
+        tstar = yr_s * MinimumDynamicalTime *
+                pow(density[index] * supp_data.DensityUnits / PhysicalDensityThreshold, -0.5);
+
+        /* note: minus sign is because 'coolrate' is actual backwards: when coolrate is 
 	 * negative, gas is cooling (which is the opposite of how it's defined in Springel
 	 * & Hernquist 2003, MNRAS, 339, 289, eqtn. 16 */
-	y = -1.0 * tstar * supp_data.CoolingRate[index] /
-	  (density[index] * supp_data.DensityUnits) /
-	  (beta * usn - (1.0 - beta) * 1.5 *
-	   kb * supp_data.Temperature[index] / 0.6 / mproton);
+        y = -1.0 * tstar * supp_data.CoolingRate[index] /
+            (density[index] * supp_data.DensityUnits) /
+            (beta * usn - (1.0 - beta) * 1.5 * kb * supp_data.Temperature[index] / 0.6 / mproton);
 
-	// Calculate the fraction of mass in cold clouds.
-	if (y <= 0) {
-	  x = 0;
-	} else {
-	  x = 1. + 1./ 2. / y - sqrt(1. / y + 1. / 4. / y / y); // Eq(18)
-	}
+        // Calculate the fraction of mass in cold clouds.
+        if (y <= 0) {
+          x = 0;
+        } else {
+          x = 1. + 1. / 2. / y - sqrt(1. / y + 1. / 4. / y / y);  // Eq(18)
+        }
 
-	// Calculate total baryon mass in the cell.
-	bmass = density[index] * supp_data.MassUnits;
+        // Calculate total baryon mass in the cell.
+        bmass = density[index] * supp_data.MassUnits;
 
-	// Calculate a parameter which is compared to a random number.
-	pstar = (bmass / MinimumMass) * 
-	  (1. - exp(-(1. - beta) * x * tg->dtFixed * 
-		    supp_data.TimeUnits / tstar)); // Eq(39)
+        // Calculate a parameter which is compared to a random number.
+        pstar = (bmass / MinimumMass) *
+                (1. - exp(-(1. - beta) * x * tg->dtFixed * supp_data.TimeUnits / tstar));  // Eq(39)
 
-	// Make the random number.
-	r_float = Real(rand())/Real(RAND_MAX);
+        // Make the random number.
+        r_float = Real(rand()) / Real(RAND_MAX);
 
-	// Finally, if this random number is smaller than pstar, make a star.
-	if (r_float > pstar) continue;
-	
-	/*
+        // Finally, if this random number is smaller than pstar, make a star.
+        if (r_float > pstar)
+          continue;
+
+        /*
 	 * ====================================================================
 	 * PARTICLE CREATION
 	 * ====================================================================
 	 */
 
-	starfraction = enzo::min(MinimumMass / bmass, 0.5);
+        starfraction = enzo::min(MinimumMass / bmass, 0.5);
 
-	ActiveParticleType_SpringelHernquist *np = 
-      new ActiveParticleType_SpringelHernquist();
-    supp_data.NumberOfNewParticles++;
-    supp_data.NewParticles.insert(*np);
-	//fprintf(stderr, "G_APH: Creating !\n");
+        ActiveParticleType_SpringelHernquist *np = new ActiveParticleType_SpringelHernquist();
+        supp_data.NumberOfNewParticles++;
+        supp_data.NewParticles.insert(*np);
+        //fprintf(stderr, "G_APH: Creating !\n");
 
-	// Give the star mass and then remove the same from the grid.
-	np->Mass = starfraction * density[index];
-	density[index] -= starfraction * density[index];
+        // Give the star mass and then remove the same from the grid.
+        np->Mass = starfraction * density[index];
+        density[index] -= starfraction * density[index];
 
-	np->type = PARTICLE_TYPE_STAR;
-	np->BirthTime = tg->Time;
-	
-	np->pos[0] = tg->CellLeftEdge[0][i] + 0.5*tg->CellWidth[0][i];
-	np->pos[1] = tg->CellLeftEdge[1][j] + 0.5*tg->CellWidth[1][j];
-	np->pos[2] = tg->CellLeftEdge[2][k] + 0.5*tg->CellWidth[2][k];
+        np->type = PARTICLE_TYPE_STAR;
+        np->BirthTime = tg->Time;
 
-	/*
+        np->pos[0] = tg->CellLeftEdge[0][i] + 0.5 * tg->CellWidth[0][i];
+        np->pos[1] = tg->CellLeftEdge[1][j] + 0.5 * tg->CellWidth[1][j];
+        np->pos[2] = tg->CellLeftEdge[2][k] + 0.5 * tg->CellWidth[2][k];
+
+        /*
 	  Star velocities averaged over multiple cells to avoid
 	  "runaway star particle" phenomenon imethod = 2 is zeus,
 	  otherwise PPM
 	*/
 
+        Real *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum, supp_data.Vel1Num);
+        np->vel[0] = tvel[0];
+        np->vel[1] = tvel[1];
+        np->vel[2] = tvel[2];
 
-	Real *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum,
-						 supp_data.Vel1Num);
-	np->vel[0] = tvel[0];
-	np->vel[1] = tvel[1];
-	np->vel[2] = tvel[2];
+        /* Set the metallicity */
 
-	/* Set the metallicity */
+        if (HasMetalField)
+          np->Metallicity = supp_data.TotalMetals[index];
+        else
+          np->Metallicity = 0.0;
 
-	if (HasMetalField)
-	  np->Metallicity = supp_data.TotalMetals[index];
-	else
-	  np->Metallicity = 0.0;
-
-      } // ENDFOR i
-    } // ENDFOR j
-  } // ENDFOR k
+      }  // ENDFOR i
+    }  // ENDFOR j
+  }  // ENDFOR k
 
   return NumberOfNewParticles;
 }
 
 // SH star feedback
-Eint ActiveParticleType_SpringelHernquist::EvaluateFeedback
-(grid *thisgrid_orig, ActiveParticleFormationData &data)
-{
+Eint ActiveParticleType_SpringelHernquist::EvaluateFeedback(grid *thisgrid_orig,
+                                                            ActiveParticleFormationData &data) {
   return SUCCESS;
 }
 
-void ActiveParticleType_SpringelHernquist::DescribeSupplementalData
-(ActiveParticleFormationDataFlags &flags)
-{
+void ActiveParticleType_SpringelHernquist::DescribeSupplementalData(
+    ActiveParticleFormationDataFlags &flags) {
   flags.CoolingTime = true;
   flags.Temperature = true;
   flags.MetalField = true;
 }
 
-Eint ActiveParticleType_SpringelHernquist::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
-							Eint TopGridDims[], Eint SpringelHernquistID)
-{
+Eint ActiveParticleType_SpringelHernquist::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
+                                                            Eint level, Eint TopGridDims[],
+                                                            Eint SpringelHernquistID) {
   return SUCCESS;
 }
 
@@ -214,8 +200,7 @@ Eint ActiveParticleType_SpringelHernquist::SetFlaggingField(LevelHierarchyEntry 
  * For example if a massless particle needs to be fixed in space. 
  * See ActiveParticle_RadiationParticle.C for details. 
  */
-Eint ActiveParticleType_SpringelHernquist::ResetAcceleration(Real *ActiveParticleAcceleration)
-{
+Eint ActiveParticleType_SpringelHernquist::ResetAcceleration(Real *ActiveParticleAcceleration) {
   return SUCCESS;
 }
 
@@ -224,17 +209,14 @@ Eint ActiveParticleType_SpringelHernquist::ResetAcceleration(Real *ActiveParticl
  * star objects to active particles.
  */
 Eint ActiveParticleType_SpringelHernquist::CreateParticle(grid *thisgrid_orig,
-							 ActiveParticleFormationData &supp_data,
-							 Eint particle_index)
-{
+                                                          ActiveParticleFormationData &supp_data,
+                                                          Eint particle_index) {
   return SUCCESS;
-} 
-
-namespace {
-  ActiveParticleType_info *SpringelHernquistInfo = 
-    register_ptype <ActiveParticleType_SpringelHernquist> ("SpringelHernquist");
 }
 
-std::vector<ParticleAttributeHandler*>
-  ActiveParticleType_SpringelHernquist::AttributeHandlers;
+namespace {
+ActiveParticleType_info *SpringelHernquistInfo =
+    register_ptype<ActiveParticleType_SpringelHernquist>("SpringelHernquist");
+}
 
+std::vector<ParticleAttributeHandler *> ActiveParticleType_SpringelHernquist::AttributeHandlers;

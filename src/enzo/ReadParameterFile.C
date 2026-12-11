@@ -40,8 +40,6 @@
 
 /* This variable is declared here and only used in Grid_ReadGrid. */
 
-
-
 /* function prototypes */
 
 void my_exit(Eint status);
@@ -56,20 +54,16 @@ Eint InitializeRateData(FLOAT Time);
 Eint InitializeEquilibriumCoolData(FLOAT Time);
 Eint InitializeGadgetEquilibriumCoolData(FLOAT Time);
 Eint InitializeRadiationFieldData(FLOAT Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint ReadEvolveRefineFile(void);
 
 Eint CheckShearingBoundaryConsistency(TopGridData &MetaData);
 void get_uuid(char *buffer);
 
-Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
-{
-
+Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   /* declarations */
-
 
   char line[MAX_LINE_LENGTH];
   Eint i, dim, ret, int_dummy;
@@ -79,12 +73,12 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   Eint comment_count = 0;
 
   char **active_particle_types;
-  active_particle_types = new char*[MAX_ACTIVE_PARTICLE_TYPES];
+  active_particle_types = new char *[MAX_ACTIVE_PARTICLE_TYPES];
   Eint active_particles = 0;
 
   /* Check if use_grackle is True and copy over default parameters to
      their Enzo equivalents */
-  if (GrackleSetDefaultParameters(fptr) == FAIL){
+  if (GrackleSetDefaultParameters(fptr) == FAIL) {
     ENZO_FAIL("Error in GrackleSetDefaultParameters.\n");
   }
   rewind(fptr);
@@ -92,9 +86,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   /* read until out of lines */
 
   rewind(fptr);
-  while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
-      && (comment_count < 2)) {
-
+  while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL) && (comment_count < 2)) {
     ret = 0;
 
     /* read MetaData parameters */
@@ -127,9 +119,11 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "WriteGhostZones", WriteGhostZones);
     ret += enzo::read_param(line, "ReadGhostZones", ReadGhostZones);
     ret += enzo::read_param(line, "OutputParticleTypeGrouping", OutputParticleTypeGrouping);
-    ret += enzo::read_param(line, "TimeLastTracerParticleDump", MetaData.TimeLastTracerParticleDump);
+    ret +=
+        enzo::read_param(line, "TimeLastTracerParticleDump", MetaData.TimeLastTracerParticleDump);
     ret += enzo::read_param(line, "dtTracerParticleDump", MetaData.dtTracerParticleDump);
-    ret += enzo::read_param(line, "TimeLastInterpolatedDataDump", MetaData.TimeLastInterpolatedDataDump);
+    ret += enzo::read_param(line, "TimeLastInterpolatedDataDump",
+                            MetaData.TimeLastInterpolatedDataDump);
     ret += enzo::read_param(line, "dtInterpolatedDataDump", MetaData.dtInterpolatedDataDump);
 
     ret += enzo::read_param_array(line, "NewMovieLeftEdge", MetaData.NewMovieLeftEdge, 3);
@@ -152,7 +146,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "CurrentDensityOutput", CurrentDensityOutput);
     ret += enzo::read_param(line, "IncrementDensityOutput", IncrementDensityOutput);
     ret += enzo::read_param(line, "StopFirstTimeAtDensity", StopFirstTimeAtDensity);
-    ret += enzo::read_param(line, "StopFirstTimeAtMetalEnrichedDensity", StopFirstTimeAtMetalEnrichedDensity);
+    ret += enzo::read_param(line, "StopFirstTimeAtMetalEnrichedDensity",
+                            StopFirstTimeAtMetalEnrichedDensity);
     ret += enzo::read_param(line, "EnrichedMetalFraction", EnrichedMetalFraction);
 
     /* Subcycle directed output */
@@ -201,7 +196,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
       if (dim < 0 || dim >= MAX_CUBE_DUMPS) {
         ENZO_VFAIL("CubeDump {} > maximum allowed.\n", dim)
       }
-      ret++; CubeDumps[dim] = dummy;
+      ret++;
+      CubeDumps[dim] = dummy;
     }
 
     ret += enzo::read_param(line, "NumberOfGhostZones", NumberOfGhostZones);
@@ -211,19 +207,22 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "LoadBalancingMinLevel", LoadBalancingMinLevel);
     ret += enzo::read_param(line, "LoadBalancingMaxLevel", LoadBalancingMaxLevel);
 
-    ret += enzo::read_param(line, "ConductionDynamicRebuildHierarchy", ConductionDynamicRebuildHierarchy);
-    ret += enzo::read_param(line, "ConductionDynamicRebuildMinLevel", ConductionDynamicRebuildMinLevel);
+    ret += enzo::read_param(line, "ConductionDynamicRebuildHierarchy",
+                            ConductionDynamicRebuildHierarchy);
+    ret += enzo::read_param(line, "ConductionDynamicRebuildMinLevel",
+                            ConductionDynamicRebuildMinLevel);
     if (enzo::read_param_indexed_scalar(line, "RebuildHierarchyCycleSkip", dim, int_dummy) == 1) {
       if (dim < 0 || dim >= MAX_DEPTH_OF_HIERARCHY) {
-	ENZO_VFAIL("Cannot set RebuildHierarchyCycleSkip[{}], max hierarchy depth = {}.\n", dim, MAX_DEPTH_OF_HIERARCHY);
+        ENZO_VFAIL("Cannot set RebuildHierarchyCycleSkip[{}], max hierarchy depth = {}.\n", dim,
+                   MAX_DEPTH_OF_HIERARCHY);
       }
       RebuildHierarchyCycleSkip[dim] = int_dummy;
       ret++;
     }
 
     if (enzo::read_param_indexed_scalar(line, "TimeActionType", dim, int_dummy) == 1) {
-      if (dim < 0 || dim >= MAX_TIME_ACTIONS-1) {
-	ENZO_VFAIL("Time action {} > maximum allowed.\n", dim)
+      if (dim < 0 || dim >= MAX_TIME_ACTIONS - 1) {
+        ENZO_VFAIL("Time action {} > maximum allowed.\n", dim)
       }
       ret++;
       TimeActionType[dim] = int_dummy;
@@ -275,7 +274,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "Gamma", Gamma);
     ret += enzo::read_param(line, "PressureFree", PressureFree);
 
-/* FDM: read FDM parameters */
+    /* FDM: read FDM parameters */
     ret += enzo::read_param(line, "QuantumPressure", QuantumPressure);
     ret += enzo::read_param(line, "FDMCollapseAbsorbingBoundary", FDMCollapseAbsorbingBoundary);
     ret += enzo::read_param(line, "FDMMass", FDMMass);
@@ -298,10 +297,13 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "CriticalGridRatio", CriticalGridRatio);
     ret += enzo::read_param(line, "NumberOfBufferZones", NumberOfBufferZones);
     ret += enzo::read_param(line, "FastSiblingLocatorEntireDomain", FastSiblingLocatorEntireDomain);
-    ret += enzo::read_param(line, "MustRefineRegionMinRefinementLevel", MustRefineRegionMinRefinementLevel);
+    ret += enzo::read_param(line, "MustRefineRegionMinRefinementLevel",
+                            MustRefineRegionMinRefinementLevel);
     ret += enzo::read_param(line, "MetallicityRefinementMinLevel", MetallicityRefinementMinLevel);
-    ret += enzo::read_param(line, "MetallicityRefinementMinMetallicity", MetallicityRefinementMinMetallicity);
-    ret += enzo::read_param(line, "MetallicityRefinementMinDensity", MetallicityRefinementMinDensity);
+    ret += enzo::read_param(line, "MetallicityRefinementMinMetallicity",
+                            MetallicityRefinementMinMetallicity);
+    ret +=
+        enzo::read_param(line, "MetallicityRefinementMinDensity", MetallicityRefinementMinDensity);
 
     ret += enzo::read_param_array(line, "DomainLeftEdge", DomainLeftEdge, 3);
     ret += enzo::read_param_array(line, "DomainRightEdge", DomainRightEdge, 3);
@@ -314,24 +316,31 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
     /* Parameters for the MultiRefineRegion mechanics */
 
-    ret += enzo::read_param(line, "MultiRefineRegionMaximumOuterLevel", MultiRefineRegionMaximumOuterLevel);
-    ret += enzo::read_param(line, "MultiRefineRegionMinimumOuterLevel", MultiRefineRegionMinimumOuterLevel);
-    if (enzo::read_param_indexed_scalar(line, "MultiRefineRegionMaximumLevel", dim, int_dummy) == 1)
-      {
-	if (dim < 0 || dim > MAX_STATIC_REGIONS-1)
-	  ENZO_VFAIL("MultiRefineRegion number {} (MAX_STATIC_REGIONS) > MAX allowed\n", dim);
-	ret++;
-	MultiRefineRegionMaximumLevel[dim] = int_dummy;
-      }
+    ret += enzo::read_param(line, "MultiRefineRegionMaximumOuterLevel",
+                            MultiRefineRegionMaximumOuterLevel);
+    ret += enzo::read_param(line, "MultiRefineRegionMinimumOuterLevel",
+                            MultiRefineRegionMinimumOuterLevel);
+    if (enzo::read_param_indexed_scalar(line, "MultiRefineRegionMaximumLevel", dim, int_dummy) ==
+        1) {
+      if (dim < 0 || dim > MAX_STATIC_REGIONS - 1)
+        ENZO_VFAIL("MultiRefineRegion number {} (MAX_STATIC_REGIONS) > MAX allowed\n", dim);
+      ret++;
+      MultiRefineRegionMaximumLevel[dim] = int_dummy;
+    }
     ret += enzo::read_param_indexed(line, "MultiRefineRegionGeometry", MultiRefineRegionGeometry);
-    ret += enzo::read_param_indexed(line, "MultiRefineRegionMinimumLevel", MultiRefineRegionMinimumLevel);
+    ret += enzo::read_param_indexed(line, "MultiRefineRegionMinimumLevel",
+                                    MultiRefineRegionMinimumLevel);
     ret += enzo::read_param_indexed(line, "MultiRefineRegionRadius", MultiRefineRegionRadius);
     ret += enzo::read_param_indexed(line, "MultiRefineRegionWidth", MultiRefineRegionWidth);
-    ret += enzo::read_param_indexed(line, "MultiRefineRegionStaggeredRefinement", MultiRefineRegionStaggeredRefinement);
+    ret += enzo::read_param_indexed(line, "MultiRefineRegionStaggeredRefinement",
+                                    MultiRefineRegionStaggeredRefinement);
     ret += enzo::read_param_indexed_array(line, "MultiRefineRegionCenter", MultiRefineRegionCenter);
-    ret += enzo::read_param_indexed_array(line, "MultiRefineRegionOrientation", MultiRefineRegionOrientation);
-    ret += enzo::read_param_indexed_array(line, "MultiRefineRegionLeftEdge", MultiRefineRegionLeftEdge);
-    ret += enzo::read_param_indexed_array(line, "MultiRefineRegionRightEdge", MultiRefineRegionRightEdge);
+    ret += enzo::read_param_indexed_array(line, "MultiRefineRegionOrientation",
+                                          MultiRefineRegionOrientation);
+    ret += enzo::read_param_indexed_array(line, "MultiRefineRegionLeftEdge",
+                                          MultiRefineRegionLeftEdge);
+    ret += enzo::read_param_indexed_array(line, "MultiRefineRegionRightEdge",
+                                          MultiRefineRegionRightEdge);
 
     /* Read evolving RefineRegion */
 
@@ -354,15 +363,16 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "UseCoolingRefineRegion", UseCoolingRefineRegion);
     ret += enzo::read_param(line, "EvolveCoolingRefineRegion", EvolveCoolingRefineRegion);
 
-    ret += enzo::read_param_array(line, "CoolingRefineRegionLeftEdge", CoolingRefineRegionLeftEdge, 3);
-    ret += enzo::read_param_array(line, "CoolingRefineRegionRightEdge", CoolingRefineRegionRightEdge, 3);
+    ret +=
+        enzo::read_param_array(line, "CoolingRefineRegionLeftEdge", CoolingRefineRegionLeftEdge, 3);
+    ret += enzo::read_param_array(line, "CoolingRefineRegionRightEdge",
+                                  CoolingRefineRegionRightEdge, 3);
 
     ret += enzo::read_param(line, "CoolingRefineRegionTimeType", CoolingRefineRegionTimeType);
     if (enzo::read_param_str(line, "CoolingRefineRegionFile", dummy, MAX_LINE_LENGTH) == 1) {
       CoolingRefineRegionFile = dummy;
       ret++;
     }
-
 
     if (enzo::read_param_str(line, "DatabaseLocation", dummy, MAX_LINE_LENGTH) == 1) {
       DatabaseLocation = dummy;
@@ -382,7 +392,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
       ret++;
     }
 
-    ret += enzo::read_param_indexed(line, "BoundaryMassFluxFieldNumbers", BoundaryMassFluxFieldNumbers);
+    ret += enzo::read_param_indexed(line, "BoundaryMassFluxFieldNumbers",
+                                    BoundaryMassFluxFieldNumbers);
     ret += enzo::read_param_indexed(line, "BoundaryMassFluxContainer", BoundaryMassFluxContainer);
 
     ret += enzo::read_param(line, "UniformGravity", UniformGravity);
@@ -390,21 +401,26 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "UniformGravityConstant", UniformGravityConstant);
 
     ret += enzo::read_param(line, "PointSourceGravity", PointSourceGravity);
-    ret += enzo::read_param_array(line, "PointSourceGravityPosition", PointSourceGravityPosition, 3);
+    ret +=
+        enzo::read_param_array(line, "PointSourceGravityPosition", PointSourceGravityPosition, 3);
     ret += enzo::read_param(line, "PointSourceGravityConstant", PointSourceGravityConstant);
     ret += enzo::read_param(line, "PointSourceGravityCoreRadius", PointSourceGravityCoreRadius);
 
     ret += enzo::read_param(line, "DiskGravity", DiskGravity);
     ret += enzo::read_param_array(line, "DiskGravityPosition", DiskGravityPosition, 3);
-    ret += enzo::read_param_array(line, "DiskGravityAngularMomentum", DiskGravityAngularMomentum, 3);
+    ret +=
+        enzo::read_param_array(line, "DiskGravityAngularMomentum", DiskGravityAngularMomentum, 3);
     ret += enzo::read_param(line, "DiskGravityStellarDiskMass", DiskGravityStellarDiskMass);
-    ret += enzo::read_param(line, "DiskGravityStellarDiskScaleHeightR", DiskGravityStellarDiskScaleHeightR);
-    ret += enzo::read_param(line, "DiskGravityStellarDiskScaleHeightz", DiskGravityStellarDiskScaleHeightz);
+    ret += enzo::read_param(line, "DiskGravityStellarDiskScaleHeightR",
+                            DiskGravityStellarDiskScaleHeightR);
+    ret += enzo::read_param(line, "DiskGravityStellarDiskScaleHeightz",
+                            DiskGravityStellarDiskScaleHeightz);
     ret += enzo::read_param(line, "DiskGravityStellarBulgeMass", DiskGravityStellarBulgeMass);
     ret += enzo::read_param(line, "DiskGravityStellarBulgeR", DiskGravityStellarBulgeR);
     ret += enzo::read_param(line, "DiskGravityDarkMatterUseNFW", DiskGravityDarkMatterUseNFW);
     ret += enzo::read_param(line, "DiskGravityDarkMatterMass", DiskGravityDarkMatterMass);
-    ret += enzo::read_param(line, "DiskGravityDarkMatterConcentration", DiskGravityDarkMatterConcentration);
+    ret += enzo::read_param(line, "DiskGravityDarkMatterConcentration",
+                            DiskGravityDarkMatterConcentration);
     ret += enzo::read_param(line, "DiskGravityDarkMatterUseB95", DiskGravityDarkMatterUseB95);
     ret += enzo::read_param(line, "DiskGravityDarkMatterR", DiskGravityDarkMatterR);
     ret += enzo::read_param(line, "DiskGravityDarkMatterDensity", DiskGravityDarkMatterDensity);
@@ -414,7 +430,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "ExternalGravityRadius", ExternalGravityRadius);
     ret += enzo::read_param(line, "ExternalGravityDensity", ExternalGravityDensity);
     ret += enzo::read_param_array(line, "ExternalGravityPosition", ExternalGravityPosition, 3);
-    ret += enzo::read_param_array(line, "ExternalGravityOrientation", ExternalGravityOrientation, 3);
+    ret +=
+        enzo::read_param_array(line, "ExternalGravityOrientation", ExternalGravityOrientation, 3);
 
     ret += enzo::read_param(line, "SelfGravity", SelfGravity);
     ret += enzo::read_param(line, "SelfGravityGasOff", SelfGravityGasOff);
@@ -431,8 +448,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "DualEnergyFormalismEta2", DualEnergyFormalismEta2);
     ret += enzo::read_param(line, "ParticleCourantSafetyNumber", ParticleCourantSafetyNumber);
     ret += enzo::read_param(line, "RootGridCourantSafetyNumber", RootGridCourantSafetyNumber);
-    ret += enzo::read_param(line, "RandomForcing", RandomForcing); //AK
-    ret += enzo::read_param(line, "RandomForcingEdot", RandomForcingEdot); //AK
+    ret += enzo::read_param(line, "RandomForcing", RandomForcing);          //AK
+    ret += enzo::read_param(line, "RandomForcingEdot", RandomForcingEdot);  //AK
     ret += enzo::read_param(line, "RandomForcingMachNumber", RandomForcingMachNumber);
 
     ret += enzo::read_param(line, "DrivenFlowProfile", DrivenFlowProfile);
@@ -458,7 +475,6 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "SGScoeffSSb", SGScoeffSSb);
     ret += enzo::read_param(line, "SGScoeffSSemf", SGScoeffSSemf);
 
-
     ret += enzo::read_param(line, "RadiativeCooling", RadiativeCooling);
     ret += enzo::read_param(line, "RadiativeCoolingModel", RadiativeCoolingModel);
     ret += enzo::read_param(line, "GadgetEquilibriumCooling", GadgetEquilibriumCooling);
@@ -473,7 +489,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     }
     ret += enzo::read_param(line, "IncludeCloudyHeating", CloudyCoolingData.IncludeCloudyHeating);
     ret += enzo::read_param(line, "CMBTemperatureFloor", CloudyCoolingData.CMBTemperatureFloor);
-    ret += enzo::read_param(line, "CloudyElectronFractionFactor", CloudyCoolingData.CloudyElectronFractionFactor);
+    ret += enzo::read_param(line, "CloudyElectronFractionFactor",
+                            CloudyCoolingData.CloudyElectronFractionFactor);
     ret += enzo::read_param(line, "MetalCooling", MetalCooling);
     if (enzo::read_param_str(line, "MetalCoolingTable", dummy, MAX_LINE_LENGTH) == 1) {
       MetalCoolingTable = dummy;
@@ -492,7 +509,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "CRdensFloor", CRdensFloor);
     ret += enzo::read_param(line, "CRmaxSoundSpeed", CRmaxSoundSpeed);
     ret += enzo::read_param(line, "CRgamma", CRgamma);
-    ret += enzo::read_param(line, "CosmologySimulationUniformCR", CosmologySimulationUniformCR); // FIXME  
+    ret += enzo::read_param(line, "CosmologySimulationUniformCR",
+                            CosmologySimulationUniformCR);  // FIXME
 
     ret += enzo::read_param(line, "ShockMethod", ShockMethod);
     ret += enzo::read_param(line, "ShockTemperatureFloor", ShockTemperatureFloor);
@@ -526,7 +544,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "CoolDataCompXray", CoolData.comp_xray);
     ret += enzo::read_param(line, "CoolDataTempXray", CoolData.temp_xray);
     ret += enzo::read_param(line, "RateDataCaseBRecombination", RateData.CaseBRecombination);
-    ret += enzo::read_param(line, "NumberOfDustTemperatureBins", RateData.NumberOfDustTemperatureBins);
+    ret +=
+        enzo::read_param(line, "NumberOfDustTemperatureBins", RateData.NumberOfDustTemperatureBins);
     ret += enzo::read_param(line, "DustTemperatureStart", RateData.DustTemperatureStart);
     ret += enzo::read_param(line, "DustTemperatureEnd", RateData.DustTemperatureEnd);
     ret += enzo::read_param(line, "PhotoelectricHeating", PhotoelectricHeating);
@@ -540,41 +559,54 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "SmoothedDarkMatterNeighbors", SmoothedDarkMatterNeighbors);
     ret += enzo::read_param(line, "OutputGriddedStarParticle", OutputGriddedStarParticle);
 
-    ret += enzo::read_param(line, "ZEUSQuadraticArtificialViscosity", ZEUSQuadraticArtificialViscosity);
+    ret += enzo::read_param(line, "ZEUSQuadraticArtificialViscosity",
+                            ZEUSQuadraticArtificialViscosity);
     ret += enzo::read_param(line, "ZEUSLinearArtificialViscosity", ZEUSLinearArtificialViscosity);
 
     ret += enzo::read_param(line, "UseMinimumPressureSupport", UseMinimumPressureSupport);
-    ret += enzo::read_param(line, "MinimumPressureSupportParameter", MinimumPressureSupportParameter);
-    ret += enzo::read_param(line, "RefineByJeansLengthSafetyFactor", RefineByJeansLengthSafetyFactor);
+    ret +=
+        enzo::read_param(line, "MinimumPressureSupportParameter", MinimumPressureSupportParameter);
+    ret +=
+        enzo::read_param(line, "RefineByJeansLengthSafetyFactor", RefineByJeansLengthSafetyFactor);
     ret += enzo::read_param(line, "JeansRefinementColdTemperature", JeansRefinementColdTemperature);
-    ret += enzo::read_param(line, "RefineByResistiveLengthSafetyFactor", RefineByResistiveLengthSafetyFactor);
-    ret += enzo::read_param(line, "MustRefineParticlesRefineToLevel", MustRefineParticlesRefineToLevel);
-    ret += enzo::read_param(line, "MustRefineParticlesCreateParticles", MustRefineParticlesCreateParticles);
-    ret += enzo::read_param_array(line, "MustRefineParticlesLeftEdge", MustRefineParticlesLeftEdge, 3);
-    ret += enzo::read_param_array(line, "MustRefineParticlesRightEdge", MustRefineParticlesRightEdge, 3);
-    ret += enzo::read_param(line, "MustRefineParticlesRefineToLevelAutoAdjust", MustRefineParticlesRefineToLevelAutoAdjust);
+    ret += enzo::read_param(line, "RefineByResistiveLengthSafetyFactor",
+                            RefineByResistiveLengthSafetyFactor);
+    ret += enzo::read_param(line, "MustRefineParticlesRefineToLevel",
+                            MustRefineParticlesRefineToLevel);
+    ret += enzo::read_param(line, "MustRefineParticlesCreateParticles",
+                            MustRefineParticlesCreateParticles);
+    ret +=
+        enzo::read_param_array(line, "MustRefineParticlesLeftEdge", MustRefineParticlesLeftEdge, 3);
+    ret += enzo::read_param_array(line, "MustRefineParticlesRightEdge",
+                                  MustRefineParticlesRightEdge, 3);
+    ret += enzo::read_param(line, "MustRefineParticlesRefineToLevelAutoAdjust",
+                            MustRefineParticlesRefineToLevelAutoAdjust);
     ret += enzo::read_param(line, "MustRefineParticlesMinimumMass", MustRefineParticlesMinimumMass);
     ret += enzo::read_param(line, "ParticleTypeInFile", ParticleTypeInFile);
 
-    if (enzo::read_param_indexed_scalar(line, "AvoidRefineRegionLevel", dim, int_dummy) == 1){
-      if (dim < 0 || dim > MAX_STATIC_REGIONS-1) {
+    if (enzo::read_param_indexed_scalar(line, "AvoidRefineRegionLevel", dim, int_dummy) == 1) {
+      if (dim < 0 || dim > MAX_STATIC_REGIONS - 1) {
         ENZO_VFAIL("AvoidRegion number {} (MAX_STATIC_REGIONS) > MAX allowed\n", dim)
       }
       ret++;
       AvoidRefineRegionLevel[dim] = int_dummy;
     }
-    ret += enzo::read_param_indexed_array(line, "AvoidRefineRegionLeftEdge", AvoidRefineRegionLeftEdge);
-    ret += enzo::read_param_indexed_array(line, "AvoidRefineRegionRightEdge", AvoidRefineRegionRightEdge);
+    ret += enzo::read_param_indexed_array(line, "AvoidRefineRegionLeftEdge",
+                                          AvoidRefineRegionLeftEdge);
+    ret += enzo::read_param_indexed_array(line, "AvoidRefineRegionRightEdge",
+                                          AvoidRefineRegionRightEdge);
 
-    if (enzo::read_param_indexed_scalar(line, "StaticRefineRegionLevel", dim, int_dummy) == 1){
-      if (dim < 0 || dim > MAX_STATIC_REGIONS-1) {
+    if (enzo::read_param_indexed_scalar(line, "StaticRefineRegionLevel", dim, int_dummy) == 1) {
+      if (dim < 0 || dim > MAX_STATIC_REGIONS - 1) {
         ENZO_VFAIL("StaticRegion number {} > MAX allowed\n", dim)
       }
       ret++;
       StaticRefineRegionLevel[dim] = int_dummy;
     }
-    ret += enzo::read_param_indexed_array(line, "StaticRefineRegionLeftEdge", StaticRefineRegionLeftEdge);
-    ret += enzo::read_param_indexed_array(line, "StaticRefineRegionRightEdge", StaticRefineRegionRightEdge);
+    ret += enzo::read_param_indexed_array(line, "StaticRefineRegionLeftEdge",
+                                          StaticRefineRegionLeftEdge);
+    ret += enzo::read_param_indexed_array(line, "StaticRefineRegionRightEdge",
+                                          StaticRefineRegionRightEdge);
 
     ret += enzo::read_param(line, "ParallelRootGridIO", ParallelRootGridIO);
 
@@ -582,7 +614,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
     ret += enzo::read_param(line, "Unigrid", Unigrid);
     ret += enzo::read_param(line, "UnigridTranspose", UnigridTranspose);
-    ret += enzo::read_param(line, "NumberOfRootGridTilesPerDimensionPerProcessor", NumberOfRootGridTilesPerDimensionPerProcessor);
+    ret += enzo::read_param(line, "NumberOfRootGridTilesPerDimensionPerProcessor",
+                            NumberOfRootGridTilesPerDimensionPerProcessor);
     ret += enzo::read_param_array(line, "UserDefinedRootGridLayout", UserDefinedRootGridLayout, 3);
 
     ret += enzo::read_param(line, "PartitionNestedGrids", PartitionNestedGrids);
@@ -617,22 +650,28 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
     ret += enzo::read_param_array(line, "MinimumSlopeForRefinement", MinimumSlopeForRefinement, 7);
 
-     ret += enzo::read_param_array(line, "SecondDerivativeFlaggingFields", SecondDerivativeFlaggingFields, 7);
+    ret += enzo::read_param_array(line, "SecondDerivativeFlaggingFields",
+                                  SecondDerivativeFlaggingFields, 7);
 
-    ret += enzo::read_param_array(line, "MinimumSecondDerivativeForRefinement", MinimumSecondDerivativeForRefinement, 7);
+    ret += enzo::read_param_array(line, "MinimumSecondDerivativeForRefinement",
+                                  MinimumSecondDerivativeForRefinement, 7);
 
     ret += enzo::read_param(line, "SecondDerivativeEpsilon", SecondDerivativeEpsilon);
 
-    ret += enzo::read_param_array(line, "MinimumOverDensityForRefinement", MinimumOverDensityForRefinement, 7);
+    ret += enzo::read_param_array(line, "MinimumOverDensityForRefinement",
+                                  MinimumOverDensityForRefinement, 7);
 
     ret += enzo::read_param_array(line, "MinimumMassForRefinement", MinimumMassForRefinement, 7);
 
-    ret += enzo::read_param_array(line, "MinimumMassForRefinementLevelExponent", MinimumMassForRefinementLevelExponent, 7);
+    ret += enzo::read_param_array(line, "MinimumMassForRefinementLevelExponent",
+                                  MinimumMassForRefinementLevelExponent, 7);
 
-    ret += enzo::read_param(line, "MinimumPressureJumpForRefinement", MinimumPressureJumpForRefinement);
+    ret += enzo::read_param(line, "MinimumPressureJumpForRefinement",
+                            MinimumPressureJumpForRefinement);
     ret += enzo::read_param(line, "OldShearMethod", OldShearMethod);
     ret += enzo::read_param(line, "MinimumShearForRefinement", MinimumShearForRefinement);
-    ret += enzo::read_param(line, "MinimumEnergyRatioForRefinement", MinimumEnergyRatioForRefinement);
+    ret +=
+        enzo::read_param(line, "MinimumEnergyRatioForRefinement", MinimumEnergyRatioForRefinement);
     ret += enzo::read_param(line, "ShockwaveRefinementMinMach", ShockwaveRefinementMinMach);
     ret += enzo::read_param(line, "ShockwaveRefinementMinVelocity", ShockwaveRefinementMinVelocity);
     ret += enzo::read_param(line, "ShockwaveRefinementMaxLevel", ShockwaveRefinementMaxLevel);
@@ -643,16 +682,19 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "BigStarSeparation", BigStarSeparation);
     ret += enzo::read_param(line, "SimpleQ", SimpleQ);
     ret += enzo::read_param(line, "SimpleRampTime", SimpleRampTime);
-    ret += enzo::read_param(line, "StarFormationOncePerRootGridTimeStep", StarFormationOncePerRootGridTimeStep);
+    ret += enzo::read_param(line, "StarFormationOncePerRootGridTimeStep",
+                            StarFormationOncePerRootGridTimeStep);
     ret += enzo::read_param(line, "StarParticleFeedback", StarParticleFeedback);
     ret += enzo::read_param(line, "StarParticleRadiativeFeedback", StarParticleRadiativeFeedback);
     ret += enzo::read_param(line, "NumberOfParticleAttributes", NumberOfParticleAttributes);
 
     /* read data which defines the boundary conditions */
 
-    ret += enzo::read_param_array(line, "LeftFaceBoundaryCondition", MetaData.LeftFaceBoundaryCondition, 3);
+    ret += enzo::read_param_array(line, "LeftFaceBoundaryCondition",
+                                  MetaData.LeftFaceBoundaryCondition, 3);
 
-     ret += enzo::read_param_array(line, "RightFaceBoundaryCondition", MetaData.RightFaceBoundaryCondition, 3);
+    ret += enzo::read_param_array(line, "RightFaceBoundaryCondition",
+                                  MetaData.RightFaceBoundaryCondition, 3);
 
     if (enzo::read_param_str(line, "BoundaryConditionName", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.BoundaryConditionName = dummy;
@@ -678,23 +720,28 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
     if (enzo::read_param(line, "VersionNumber", TempFloat) == 1) {
       ret++;
-      if (fabs(TempFloat - VERSION) >= 1.0e-3 &&
-	  MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print(stderr, "Warning: Incorrect version number.\n");
+      if (fabs(TempFloat - VERSION) >= 1.0e-3 && MyProcessorNumber == ROOT_PROCESSOR)
+        enzo::print(stderr, "Warning: Incorrect version number.\n");
     }
 
     /* Read Galaxy Simulation Wind Boundary Variabels */
 
-     ret += enzo::read_param(line, "GalaxySimulationRPSWind", GalaxySimulationRPSWind);
-     ret += enzo::read_param(line, "GalaxySimulationRPSWindShockSpeed", GalaxySimulationRPSWindShockSpeed);
-     ret += enzo::read_param(line, "GalaxySimulationRPSWindDelay", GalaxySimulationRPSWindDelay);
-     ret += enzo::read_param(line, "GalaxySimulationRPSWindDensity", GalaxySimulationRPSWindDensity);
-     ret += enzo::read_param(line, "GalaxySimulationRPSWindTotalEnergy", GalaxySimulationRPSWindTotalEnergy);
-     ret += enzo::read_param(line, "GalaxySimulationRPSWindPressure", GalaxySimulationRPSWindPressure);
-     ret += enzo::read_param_array(line, "GalaxySimulationRPSWindVelocity", GalaxySimulationRPSWindVelocity, 3);
-     ret += enzo::read_param(line, "GalaxySimulationPreWindDensity", GalaxySimulationPreWindDensity);
-     ret += enzo::read_param(line, "GalaxySimulationPreWindTotalEnergy", GalaxySimulationPreWindTotalEnergy);
-     ret += enzo::read_param_array(line, "GalaxySimulationPreWindVelocity", GalaxySimulationPreWindVelocity, 3);
+    ret += enzo::read_param(line, "GalaxySimulationRPSWind", GalaxySimulationRPSWind);
+    ret += enzo::read_param(line, "GalaxySimulationRPSWindShockSpeed",
+                            GalaxySimulationRPSWindShockSpeed);
+    ret += enzo::read_param(line, "GalaxySimulationRPSWindDelay", GalaxySimulationRPSWindDelay);
+    ret += enzo::read_param(line, "GalaxySimulationRPSWindDensity", GalaxySimulationRPSWindDensity);
+    ret += enzo::read_param(line, "GalaxySimulationRPSWindTotalEnergy",
+                            GalaxySimulationRPSWindTotalEnergy);
+    ret +=
+        enzo::read_param(line, "GalaxySimulationRPSWindPressure", GalaxySimulationRPSWindPressure);
+    ret += enzo::read_param_array(line, "GalaxySimulationRPSWindVelocity",
+                                  GalaxySimulationRPSWindVelocity, 3);
+    ret += enzo::read_param(line, "GalaxySimulationPreWindDensity", GalaxySimulationPreWindDensity);
+    ret += enzo::read_param(line, "GalaxySimulationPreWindTotalEnergy",
+                            GalaxySimulationPreWindTotalEnergy);
+    ret += enzo::read_param_array(line, "GalaxySimulationPreWindVelocity",
+                                  GalaxySimulationPreWindVelocity, 3);
 
     /* Read star particle parameters. */
 
@@ -702,10 +749,12 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "StarMakerTypeIISNeMetalField", StarMakerTypeIISNeMetalField);
     ret += enzo::read_param(line, "StarMakerPlanetaryNebulae", StarMakerPlanetaryNebulae);
     ret += enzo::read_param(line, "StarMakerOverDensityThreshold", StarMakerOverDensityThreshold);
-    ret += enzo::read_param(line, "StarMakerUseOverDensityThreshold", StarMakerUseOverDensityThreshold);
+    ret += enzo::read_param(line, "StarMakerUseOverDensityThreshold",
+                            StarMakerUseOverDensityThreshold);
     ret += enzo::read_param(line, "StarMakerMaximumFractionCell", StarMakerMaximumFractionCell);
     ret += enzo::read_param(line, "StarMakerSHDensityThreshold", StarMakerSHDensityThreshold);
-    ret += enzo::read_param(line, "StarMakerTimeIndependentFormation", StarMakerTimeIndependentFormation);
+    ret += enzo::read_param(line, "StarMakerTimeIndependentFormation",
+                            StarMakerTimeIndependentFormation);
     ret += enzo::read_param(line, "StarMakerMassEfficiency", StarMakerMassEfficiency);
     ret += enzo::read_param(line, "StarMakerMinimumMass", StarMakerMinimumMass);
     ret += enzo::read_param(line, "StarMakerMinimumDynamicalTime", StarMakerMinimumDynamicalTime);
@@ -736,13 +785,15 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "StarClusterMinimumMass", StarClusterMinimumMass);
     ret += enzo::read_param(line, "StarClusterCombineRadius", StarClusterCombineRadius);
     ret += enzo::read_param_array(line, "StarClusterRegionLeftEdge", StarClusterRegionLeftEdge, 3);
-    ret += enzo::read_param_array(line, "StarClusterRegionRightEdge", StarClusterRegionRightEdge, 3);
+    ret +=
+        enzo::read_param_array(line, "StarClusterRegionRightEdge", StarClusterRegionRightEdge, 3);
 
     ret += enzo::read_param(line, "PopIIIStarMass", PopIIIStarMass);
     ret += enzo::read_param(line, "PopIIIInitialMassFunction", PopIIIInitialMassFunction);
     ret += enzo::read_param(line, "PopIIIInitialMassFunctionSeed", PopIIIInitialMassFunctionSeed);
     ret += enzo::read_param(line, "PopIIIInitialMassFunctionCalls", PopIIIInitialMassFunctionCalls);
-    ret += enzo::read_param_multi(line, "PopIIIMassRange", PopIIILowerMassCutoff, PopIIIUpperMassCutoff);
+    ret += enzo::read_param_multi(line, "PopIIIMassRange", PopIIILowerMassCutoff,
+                                  PopIIIUpperMassCutoff);
     ret += enzo::read_param(line, "PopIIIInitialMassFunctionSlope", PopIIIInitialMassFunctionSlope);
     ret += enzo::read_param(line, "PopIIIBlackHoles", PopIIIBlackHoles);
     ret += enzo::read_param(line, "PopIIIBHLuminosityEfficiency", PopIIIBHLuminosityEfficiency);
@@ -752,7 +803,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "PopIIISupernovaRadius", PopIIISupernovaRadius);
     ret += enzo::read_param(line, "PopIIISupernovaUseColour", PopIIISupernovaUseColour);
     ret += enzo::read_param(line, "PopIIISupernovaMustRefine", PopIIISupernovaMustRefine);
-    ret += enzo::read_param(line, "PopIIISupernovaMustRefineResolution", PopIIISupernovaMustRefineResolution);
+    ret += enzo::read_param(line, "PopIIISupernovaMustRefineResolution",
+                            PopIIISupernovaMustRefineResolution);
     ret += enzo::read_param(line, "PopIIIHeliumIonization", PopIIIHeliumIonization);
 
     ret += enzo::read_param(line, "PopIIIColorDensityThreshold", PopIIIColorDensityThreshold);
@@ -774,7 +826,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "MBHFeedback", MBHFeedback);
     ret += enzo::read_param(line, "MBHFeedbackRadiativeEfficiency", MBHFeedbackRadiativeEfficiency);
     ret += enzo::read_param(line, "MBHFeedbackEnergyCoupling", MBHFeedbackEnergyCoupling);
-    ret += enzo::read_param(line, "MBHFeedbackMassEjectionFraction", MBHFeedbackMassEjectionFraction);
+    ret +=
+        enzo::read_param(line, "MBHFeedbackMassEjectionFraction", MBHFeedbackMassEjectionFraction);
     ret += enzo::read_param(line, "MBHFeedbackMetalYield", MBHFeedbackMetalYield);
     ret += enzo::read_param(line, "MBHFeedbackThermalRadius", MBHFeedbackThermalRadius);
     ret += enzo::read_param(line, "MBHFeedbackJetsThresholdMass", MBHFeedbackJetsThresholdMass);
@@ -786,28 +839,41 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
       MBHInsertLocationFilename = dummy;
 
     ret += enzo::read_param(line, "H2StarMakerEfficiency", H2StarMakerEfficiency);
-    ret += enzo::read_param(line, "H2StarMakerNumberDensityThreshold", H2StarMakerNumberDensityThreshold);
+    ret += enzo::read_param(line, "H2StarMakerNumberDensityThreshold",
+                            H2StarMakerNumberDensityThreshold);
     ret += enzo::read_param(line, "H2StarMakerMinimumMass", H2StarMakerMinimumMass);
-    ret += enzo::read_param(line, "H2StarMakerMinimumH2FractionForStarFormation", H2StarMakerMinimumH2FractionForStarFormation);
+    ret += enzo::read_param(line, "H2StarMakerMinimumH2FractionForStarFormation",
+                            H2StarMakerMinimumH2FractionForStarFormation);
     ret += enzo::read_param(line, "H2StarMakerStochastic", H2StarMakerStochastic);
     ret += enzo::read_param(line, "H2StarMakerUseSobolevColumn", H2StarMakerUseSobolevColumn);
     ret += enzo::read_param(line, "H2StarMakerSigmaOverR", H2StarMakerSigmaOverR);
-    ret += enzo::read_param(line, "H2StarMakerAssumeColdWarmPressureBalance", H2StarMakerAssumeColdWarmPressureBalance);
-    ret += enzo::read_param(line, "H2StarMakerH2DissociationFlux_MW", H2StarMakerH2DissociationFlux_MW);
+    ret += enzo::read_param(line, "H2StarMakerAssumeColdWarmPressureBalance",
+                            H2StarMakerAssumeColdWarmPressureBalance);
+    ret += enzo::read_param(line, "H2StarMakerH2DissociationFlux_MW",
+                            H2StarMakerH2DissociationFlux_MW);
     ret += enzo::read_param(line, "H2StarMakerH2FloorInColdGas", H2StarMakerH2FloorInColdGas);
     ret += enzo::read_param(line, "H2StarMakerColdGasTemperature", H2StarMakerColdGasTemperature);
 
     ret += enzo::read_param(line, "StarMakerMinimumMassRamp", StarMakerMinimumMassRamp);
-    ret += enzo::read_param(line, "StarMakerMinimumMassRampStartTime", StarMakerMinimumMassRampStartTime);
-    ret += enzo::read_param(line, "StarMakerMinimumMassRampStartMass", StarMakerMinimumMassRampStartMass);
-    ret += enzo::read_param(line, "StarMakerMinimumMassRampEndTime", StarMakerMinimumMassRampEndTime);
-    ret += enzo::read_param(line, "StarMakerMinimumMassRampEndMass", StarMakerMinimumMassRampEndMass);
+    ret += enzo::read_param(line, "StarMakerMinimumMassRampStartTime",
+                            StarMakerMinimumMassRampStartTime);
+    ret += enzo::read_param(line, "StarMakerMinimumMassRampStartMass",
+                            StarMakerMinimumMassRampStartMass);
+    ret +=
+        enzo::read_param(line, "StarMakerMinimumMassRampEndTime", StarMakerMinimumMassRampEndTime);
+    ret +=
+        enzo::read_param(line, "StarMakerMinimumMassRampEndMass", StarMakerMinimumMassRampEndMass);
 
-    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRamp", StarFeedbackThermalEfficiencyRamp);
-    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRampStartTime", StarFeedbackThermalEfficiencyRampStartTime);
-    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRampStartValue", StarFeedbackThermalEfficiencyRampStartValue);
-    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRampEndTime", StarFeedbackThermalEfficiencyRampEndTime);
-    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRampEndValue", StarFeedbackThermalEfficiencyRampEndValue);
+    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRamp",
+                            StarFeedbackThermalEfficiencyRamp);
+    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRampStartTime",
+                            StarFeedbackThermalEfficiencyRampStartTime);
+    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRampStartValue",
+                            StarFeedbackThermalEfficiencyRampStartValue);
+    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRampEndTime",
+                            StarFeedbackThermalEfficiencyRampEndTime);
+    ret += enzo::read_param(line, "StarFeedbackThermalEfficiencyRampEndValue",
+                            StarFeedbackThermalEfficiencyRampEndValue);
 
     /* Read Movie Dump parameters */
 
@@ -824,8 +890,10 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "MultiMetals", MultiMetals);
     ret += enzo::read_param(line, "IsotropicConduction", IsotropicConduction);
     ret += enzo::read_param(line, "AnisotropicConduction", AnisotropicConduction);
-    ret += enzo::read_param(line, "IsotropicConductionSpitzerFraction", IsotropicConductionSpitzerFraction);
-    ret += enzo::read_param(line, "AnisotropicConductionSpitzerFraction", AnisotropicConductionSpitzerFraction);
+    ret += enzo::read_param(line, "IsotropicConductionSpitzerFraction",
+                            IsotropicConductionSpitzerFraction);
+    ret += enzo::read_param(line, "AnisotropicConductionSpitzerFraction",
+                            AnisotropicConductionSpitzerFraction);
     ret += enzo::read_param(line, "ConductionCourantSafetyNumber", ConductionCourantSafetyNumber);
     ret += enzo::read_param(line, "SpeedOfLightTimeStepLimit", SpeedOfLightTimeStepLimit);
 
@@ -839,7 +907,6 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "VelocityGradient", VelocityGradient);
     ret += enzo::read_param(line, "ShearingVelocityDirection", ShearingVelocityDirection);
     ret += enzo::read_param(line, "ShearingBoxProblemType", ShearingBoxProblemType);
-
 
 #ifdef STAGE_INPUT
     enzo::read_param(line, "LocalPath", LocalPath);
@@ -887,7 +954,6 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
     ret += enzo::read_param(line, "UseHydro", UseHydro);
 
-
     /* Sink particles (for present day star formation) & winds */
     ret += enzo::read_param(line, "SinkMergeDistance", SinkMergeDistance);
     ret += enzo::read_param(line, "SinkMergeMass", SinkMergeMass);
@@ -899,18 +965,20 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "BAnyl", BAnyl);
     ret += enzo::read_param(line, "WriteExternalAccel", WriteExternalAccel);
 
-
     /* Read MHD Paramters */
     ret += enzo::read_param(line, "UsePoissonDivergenceCleaning", UsePoissonDivergenceCleaning);
-    ret += enzo::read_param(line, "PoissonDivergenceCleaningBoundaryBuffer", PoissonDivergenceCleaningBoundaryBuffer);
-    ret += enzo::read_param(line, "PoissonDivergenceCleaningThreshold", PoissonDivergenceCleaningThreshold);
+    ret += enzo::read_param(line, "PoissonDivergenceCleaningBoundaryBuffer",
+                            PoissonDivergenceCleaningBoundaryBuffer);
+    ret += enzo::read_param(line, "PoissonDivergenceCleaningThreshold",
+                            PoissonDivergenceCleaningThreshold);
     ret += enzo::read_param(line, "PoissonApproximationThreshold", PoissonApproximationThreshold);
     ret += enzo::read_param(line, "PoissonBoundaryType", PoissonBoundaryType);
     //Read old parameter names for kindness.
     ret += enzo::read_param(line, "UseDivergenceCleaning", UsePoissonDivergenceCleaning);
-    ret += enzo::read_param(line, "DivergenceCleaningBoundaryBuffer", PoissonDivergenceCleaningBoundaryBuffer);
-    ret += enzo::read_param(line, "DivergenceCleaningThreshold", PoissonDivergenceCleaningThreshold);
-
+    ret += enzo::read_param(line, "DivergenceCleaningBoundaryBuffer",
+                            PoissonDivergenceCleaningBoundaryBuffer);
+    ret +=
+        enzo::read_param(line, "DivergenceCleaningThreshold", PoissonDivergenceCleaningThreshold);
 
     ret += enzo::read_param(line, "AngularVelocity", AngularVelocity);
     ret += enzo::read_param(line, "VelocityGradient", VelocityGradient);
@@ -1007,7 +1075,9 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
         dim >= 0 && dim < 3)
       MHDUnits[dim] = dummy;
     if (enzo::read_param_indexed_str(line, "MHDcLabel", dim, dummy, MAX_LINE_LENGTH) == 1) {
-        ENZO_FAIL("Looks like you're restarting an OLD MHDCT run. \n Run src/CenteredBremover.py on your dataset.\n");
+      ENZO_FAIL(
+          "Looks like you're restarting an OLD MHDCT run. \n Run src/CenteredBremover.py on your "
+          "dataset.\n");
     }
     if (enzo::read_param_indexed_str(line, "MHDeLabel", dim, dummy, MAX_LINE_LENGTH) == 1 &&
         dim >= 0 && dim < 3)
@@ -1020,15 +1090,18 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "MoveParticlesBetweenSiblings", MoveParticlesBetweenSiblings);
     ret += enzo::read_param(line, "ParticleSplitterIterations", ParticleSplitterIterations);
     ret += enzo::read_param(line, "ParticleSplitterRandomSeed", ParticleSplitterRandomSeed);
-    ret += enzo::read_param(line, "ParticleSplitterChildrenParticleSeparation", ParticleSplitterChildrenParticleSeparation);
+    ret += enzo::read_param(line, "ParticleSplitterChildrenParticleSeparation",
+                            ParticleSplitterChildrenParticleSeparation);
     ret += enzo::read_param(line, "ParticleSplitterMustRefine", ParticleSplitterMustRefine);
     if (enzo::read_param_str(line, "ParticleSplitterMustRefineIDFile", dummy, MAX_LINE_LENGTH) == 1)
       ParticleSplitterMustRefineIDFile = dummy;
     ret += enzo::read_param_array(line, "ParticleSplitterFraction", ParticleSplitterFraction, 4);
     ret += enzo::read_param_array(line, "ParticleSplitterCenter", ParticleSplitterCenter, 3);
-    ret += enzo::read_param_array(line, "ParticleSplitterCenterRegion", ParticleSplitterCenterRegion, 4);
+    ret += enzo::read_param_array(line, "ParticleSplitterCenterRegion",
+                                  ParticleSplitterCenterRegion, 4);
     ret += enzo::read_param(line, "ResetMagneticField", ResetMagneticField);
-    ret += enzo::read_param_array(line, "ResetMagneticFieldAmplitude", ResetMagneticFieldAmplitude, 3);
+    ret +=
+        enzo::read_param_array(line, "ResetMagneticFieldAmplitude", ResetMagneticFieldAmplitude, 3);
 
     if (enzo::read_param_str(line, "AppendActiveParticleType", dummy, MAX_LINE_LENGTH) == 1) {
       enzo::print("{}: Found Active Particle {}\n", __FUNCTION__, dummy);
@@ -1043,12 +1116,16 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ret += enzo::read_param(line, "SmartStarBHJetFeedback", SmartStarBHJetFeedback);
     ret += enzo::read_param(line, "SmartStarBHThermalFeedback", SmartStarBHThermalFeedback);
     ret += enzo::read_param(line, "SmartStarBHRadiativeFeedback", SmartStarBHRadiativeFeedback);
-    ret += enzo::read_param(line, "SmartStarStellarRadiativeFeedback", SmartStarStellarRadiativeFeedback);
+    ret += enzo::read_param(line, "SmartStarStellarRadiativeFeedback",
+                            SmartStarStellarRadiativeFeedback);
 
-    ret += enzo::read_param(line, "SmartStarFeedbackEnergyCoupling", SmartStarFeedbackEnergyCoupling);
-    ret += enzo::read_param(line, "SmartStarFeedbackJetsThresholdMass", SmartStarFeedbackJetsThresholdMass);
+    ret +=
+        enzo::read_param(line, "SmartStarFeedbackEnergyCoupling", SmartStarFeedbackEnergyCoupling);
+    ret += enzo::read_param(line, "SmartStarFeedbackJetsThresholdMass",
+                            SmartStarFeedbackJetsThresholdMass);
     ret += enzo::read_param(line, "SmartStarSMSLifetime", SmartStarSMSLifetime);
-    ret += enzo::read_param(line, "SmartStarSuperEddingtonAdjustment", SmartStarSuperEddingtonAdjustment);
+    ret += enzo::read_param(line, "SmartStarSuperEddingtonAdjustment",
+                            SmartStarSuperEddingtonAdjustment);
     ret += enzo::read_param(line, "SmartStarJetVelocity", SmartStarJetVelocity);
     ret += enzo::read_param(line, "UseGasDrag", UseGasDrag);
     ret += enzo::read_param(line, "GasDragCoefficient", GasDragCoefficient);
@@ -1072,86 +1149,140 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
     /* check to see if the line belongs to one of the test problems */
 
-    if (strstr(line, "ShockTube")           ) ret++;
-    if (strstr(line, "WavePool" )           ) ret++;
-    if (strstr(line, "ShockPool")           ) ret++;
-    if (strstr(line, "DoubleMach")          ) ret++;
-    if (strstr(line, "Implosion")           ) ret++;
-    if (strstr(line, "SedovBlast")          ) ret++;
-    if (strstr(line, "Units")               ) ret++;
-    if (strstr(line, "RadiatingShock")      ) ret++;
-    if (strstr(line, "RotatingCylinder")    ) ret++;
-    if (strstr(line, "RotatingDisk")    ) ret++;
-    if (strstr(line, "RotatingSphere")    ) ret++;
-    if (strstr(line, "StratifiedMediumExplosion")) ret++;
-    if (strstr(line, "TestOrbit")    ) ret++;
-    if (strstr(line, "KelvinHelmholtz")     ) ret++;
-    if (strstr(line, "KH")                  ) ret++;
-    if (strstr(line, "Noh")                 ) ret++;
-    if (strstr(line, "TestProblem")         ) ret++;
-    if (strstr(line, "ZeldovichPancake")    ) ret++;
-    if (strstr(line, "PressurelessCollapse")) ret++;
-    if (strstr(line, "AdiabaticExpansion" ) ) ret++;
-    if (strstr(line, "CosmologySimulation") ) ret++;
-    if (strstr(line, "TestGravity"        ) ) ret++;
-    if (strstr(line, "SphericalInfall"    ) ) ret++;
-    if (strstr(line, "TestGravitySphere"  ) ) ret++;
-    if (strstr(line, "Cluster"            ) ) ret++;
-    if (strstr(line, "CollapseTest"       ) ) ret++;
-    if (strstr(line, "Cosmology"          ) ) ret++;
-    if (strstr(line, "SupernovaRestart"   ) ) ret++;
-    if (strstr(line, "TracerParticleCreation")) ret++;
-    if (strstr(line, "TurbulenceSimulation")) ret++;
-    if (strstr(line, "ProtostellarCollapse")) ret++;
-    if (strstr(line, "GalaxySimulation")
-			&& !strstr(line,"RPSWind") && !strstr(line,"PreWind") ) ret++;
-    if (strstr(line, "AgoraRestart")) ret++;
-    if (strstr(line, "ConductionTest")) ret++;
-    if (strstr(line, "ConductionBubble")) ret++;
-    if (strstr(line, "ConductionCloud")) ret++;
-    if (strstr(line, "CoolingTest")) ret++;
-    if (strstr(line, "OneZoneFreefall")) ret++;
-    if (strstr(line, "ShearingBox")) ret++;
-    if (strstr(line, "PoissonSolverTest")) ret++;
+    if (strstr(line, "ShockTube"))
+      ret++;
+    if (strstr(line, "WavePool"))
+      ret++;
+    if (strstr(line, "ShockPool"))
+      ret++;
+    if (strstr(line, "DoubleMach"))
+      ret++;
+    if (strstr(line, "Implosion"))
+      ret++;
+    if (strstr(line, "SedovBlast"))
+      ret++;
+    if (strstr(line, "Units"))
+      ret++;
+    if (strstr(line, "RadiatingShock"))
+      ret++;
+    if (strstr(line, "RotatingCylinder"))
+      ret++;
+    if (strstr(line, "RotatingDisk"))
+      ret++;
+    if (strstr(line, "RotatingSphere"))
+      ret++;
+    if (strstr(line, "StratifiedMediumExplosion"))
+      ret++;
+    if (strstr(line, "TestOrbit"))
+      ret++;
+    if (strstr(line, "KelvinHelmholtz"))
+      ret++;
+    if (strstr(line, "KH"))
+      ret++;
+    if (strstr(line, "Noh"))
+      ret++;
+    if (strstr(line, "TestProblem"))
+      ret++;
+    if (strstr(line, "ZeldovichPancake"))
+      ret++;
+    if (strstr(line, "PressurelessCollapse"))
+      ret++;
+    if (strstr(line, "AdiabaticExpansion"))
+      ret++;
+    if (strstr(line, "CosmologySimulation"))
+      ret++;
+    if (strstr(line, "TestGravity"))
+      ret++;
+    if (strstr(line, "SphericalInfall"))
+      ret++;
+    if (strstr(line, "TestGravitySphere"))
+      ret++;
+    if (strstr(line, "Cluster"))
+      ret++;
+    if (strstr(line, "CollapseTest"))
+      ret++;
+    if (strstr(line, "Cosmology"))
+      ret++;
+    if (strstr(line, "SupernovaRestart"))
+      ret++;
+    if (strstr(line, "TracerParticleCreation"))
+      ret++;
+    if (strstr(line, "TurbulenceSimulation"))
+      ret++;
+    if (strstr(line, "ProtostellarCollapse"))
+      ret++;
+    if (strstr(line, "GalaxySimulation") && !strstr(line, "RPSWind") && !strstr(line, "PreWind"))
+      ret++;
+    if (strstr(line, "AgoraRestart"))
+      ret++;
+    if (strstr(line, "ConductionTest"))
+      ret++;
+    if (strstr(line, "ConductionBubble"))
+      ret++;
+    if (strstr(line, "ConductionCloud"))
+      ret++;
+    if (strstr(line, "CoolingTest"))
+      ret++;
+    if (strstr(line, "OneZoneFreefall"))
+      ret++;
+    if (strstr(line, "ShearingBox"))
+      ret++;
+    if (strstr(line, "PoissonSolverTest"))
+      ret++;
     /* 7.22.10 - CBH: Added 5 following lines to avoid runtime warnings from
     extra params previously added to code (but not read_params) by others.*/
-    if (strstr(line, "Cloudy")              ) ret++;
-    if (strstr(line, "IsothermalSoundSpeed")) ret++;
-    if (strstr(line, "dtPhoton")            ) ret++;
-    if (strstr(line, "CurrentTimeIdentifier")) ret++;
-    if (strstr(line, "MetaDataRestart")     ) ret++;
-    if (strstr(line, "MustRefine") ) ret++;
-    if (strstr(line, "AccretionKernal")     ) ret++;
-    if (strstr(line, "PopIII")              ) ret++;
+    if (strstr(line, "Cloudy"))
+      ret++;
+    if (strstr(line, "IsothermalSoundSpeed"))
+      ret++;
+    if (strstr(line, "dtPhoton"))
+      ret++;
+    if (strstr(line, "CurrentTimeIdentifier"))
+      ret++;
+    if (strstr(line, "MetaDataRestart"))
+      ret++;
+    if (strstr(line, "MustRefine"))
+      ret++;
+    if (strstr(line, "AccretionKernal"))
+      ret++;
+    if (strstr(line, "PopIII"))
+      ret++;
 #ifdef TRANSFER
-    if (strstr(line, "Radiative")           ) ret++;
-    if (strstr(line, "PhotonTest")          ) ret++;
+    if (strstr(line, "Radiative"))
+      ret++;
+    if (strstr(line, "PhotonTest"))
+      ret++;
 #endif
-    if (strstr(line, "MHDDRF")              ) ret++;
-    if (strstr(line, "DrivenFlowMach")      ) ret++;
-    if (strstr(line, "DrivenFlowMagField")  ) ret++;
-    if (strstr(line, "DrivenFlowDensity")      ) ret++;
-    if (strstr(line, "DrivenFlowPressure")      ) ret++;
+    if (strstr(line, "MHDDRF"))
+      ret++;
+    if (strstr(line, "DrivenFlowMach"))
+      ret++;
+    if (strstr(line, "DrivenFlowMagField"))
+      ret++;
+    if (strstr(line, "DrivenFlowDensity"))
+      ret++;
+    if (strstr(line, "DrivenFlowPressure"))
+      ret++;
 
-    if (strstr(line, "\"\"\"")              ) comment_count++;
+    if (strstr(line, "\"\"\""))
+      comment_count++;
 
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") != NULL && line[0] != '#')
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}", line);
-
+        enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}", line);
   }
 
   // Enable the active particles that were selected.
-  for (i = 0;i < active_particles;i++) {
+  for (i = 0; i < active_particles; i++) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stdout, "Enabling particle type {}\n", active_particle_types[i]);
     }
     EnableActiveParticleType(active_particle_types[i]);
-    delete [] active_particle_types[i];
+    delete[] active_particle_types[i];
   }
-  delete [] active_particle_types;
+  delete[] active_particle_types;
 
   // HierarchyFile IO sanity check
 
@@ -1168,65 +1299,46 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   for (Eint ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++)
     if (MultiRefineRegionGeometry[ireg] >= 0)
       if (MultiRefineRegionMaximumLevel[ireg] > MaximumRefinementLevel)
-	ENZO_VFAIL("MultiRefineRegionMaximumLevel[{}] = {}  > MaximumRefinementLevel\n", ireg, MultiRefineRegionMaximumLevel[ireg]);
-
-
+        ENZO_VFAIL("MultiRefineRegionMaximumLevel[{}] = {}  > MaximumRefinementLevel\n", ireg,
+                   MultiRefineRegionMaximumLevel[ireg]);
 
   /* clean up */
 
-  delete [] dummy;
+  delete[] dummy;
   rewind(fptr);
 
-
-/*  If stochastic forcing is used, initialize the object
+  /*  If stochastic forcing is used, initialize the object
  *  but only if it is not a fresh simulation*/
   if (DrivenFlowProfile && MetaData.Time != 0.) {
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
-                 DrivenFlowDomainLength[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
+      DrivenFlowDomainLength[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
-    Forcing.Init(MetaData.TopGridRank,
-                 DrivenFlowProfile,
-                 DrivenFlowAlpha,
-                 DrivenFlowDomainLength,
-                 DrivenFlowBandWidth,
-                 DrivenFlowVelocity,
-                 DrivenFlowAutoCorrl,
-                 DrivenFlowWeight,
+    Forcing.Init(MetaData.TopGridRank, DrivenFlowProfile, DrivenFlowAlpha, DrivenFlowDomainLength,
+                 DrivenFlowBandWidth, DrivenFlowVelocity, DrivenFlowAutoCorrl, DrivenFlowWeight,
                  DrivenFlowSeed);
   }
 
   /* In order to use filtered fields we need additional ghost zones */
-  if (SGSFilterStencil/2 + 2 > NumberOfGhostZones)
+  if (SGSFilterStencil / 2 + 2 > NumberOfGhostZones)
     ENZO_FAIL("SGS filtering needs additional ghost zones!\n");
 
   // all these models are calculated based on the partial derivatives of
   // the primitive quantities
-  if (SGScoeffERS2M2Star != 0. ||
-      SGScoeffEVStarEnS2Star != 0. ||
-      SGScoeffEnS2StarTrace != 0. ||
-      SGScoeffNLemfCompr != 0. ||
-      SGScoeffNLu != 0. ||
-      SGScoeffNLuNormedEnS2Star != 0. ||
+  if (SGScoeffERS2M2Star != 0. || SGScoeffEVStarEnS2Star != 0. || SGScoeffEnS2StarTrace != 0. ||
+      SGScoeffNLemfCompr != 0. || SGScoeffNLu != 0. || SGScoeffNLuNormedEnS2Star != 0. ||
       SGScoeffNLb != 0.)
 
-      SGSNeedJacobians = 1;
+    SGSNeedJacobians = 1;
 
   // the scale-similarity type models need filtered mixed quantities
-  if (SGScoeffSSu != 0. ||
-      SGScoeffSSb != 0. ||
-      SGScoeffSSemf != 0.)
+  if (SGScoeffSSu != 0. || SGScoeffSSb != 0. || SGScoeffSSemf != 0.)
 
-      SGSNeedMixedFilteredQuantities = 1;
+    SGSNeedMixedFilteredQuantities = 1;
 
-  if (! (HydroMethod == MHD_Li || HydroMethod == MHD_RK) && (
-    SGScoeffNLemfCompr != 0. ||
-    SGScoeffNLb != 0. ||
-    SGScoeffERS2M2Star != 0. ||
-    SGScoeffSSb != 0. ||
-    SGScoeffSSemf != 0))
+  if (!(HydroMethod == MHD_Li || HydroMethod == MHD_RK) &&
+      (SGScoeffNLemfCompr != 0. || SGScoeffNLb != 0. || SGScoeffERS2M2Star != 0. ||
+       SGScoeffSSb != 0. || SGScoeffSSemf != 0))
     ENZO_FAIL("SGS terms related to MHD should be set to 0 for hydro sims.\n");
-
-
 
   /* Now we know which hydro solver we're using, we can assign the
      default Riemann solver and flux reconstruction methods.  These
@@ -1239,12 +1351,16 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
       ReconstructionMethod = PPM;
     if (ReconstructionMethod == PLM) {
       if (MyProcessorNumber == ROOT_PROCESSOR)
-	enzo::print("ReconstructionMethod = PLM.\nThese are the defaults for the MUSCL (hydro_rk) solvers,\nbut don't exist for the FORTRAN solvers (HydroMethod = 0).  -- To override this, do not set ReconstructionMethod or set it to 1\n");
+        enzo::print(
+            "ReconstructionMethod = PLM.\nThese are the defaults for the MUSCL (hydro_rk) "
+            "solvers,\nbut don't exist for the FORTRAN solvers (HydroMethod = 0).  -- To override "
+            "this, do not set ReconstructionMethod or set it to 1\n");
       ENZO_FAIL("Stopped in ReadParameterFile.\n");
       //      RiemannSolver = TwoShock;
       //      ReconstructionMethod = PPM;
     }
-    if (RiemannSolver == -HLL) RiemannSolver = HLL;
+    if (RiemannSolver == -HLL)
+      RiemannSolver = HLL;
   } else if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
     if (RiemannSolver == INT_UNDEFINED)
       RiemannSolver = HLL;
@@ -1252,27 +1368,31 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
       ReconstructionMethod = PLM;
   }
 
-  else if (HydroMethod == MHD_Li ) {
+  else if (HydroMethod == MHD_Li) {
     if (RiemannSolver == INT_UNDEFINED)
-        RiemannSolver = HLLD;
+      RiemannSolver = HLLD;
     if (ReconstructionMethod == INT_UNDEFINED)
-        ReconstructionMethod = PLM;
+      ReconstructionMethod = PLM;
   }
 
-  if (HydroMethod==MHD_RK) UseMHD = 1;
-  if (HydroMethod==MHD_Li) {UseMHDCT = 1; UseMHD = 1;}
-  if (HydroMethod==MHD_Li ||HydroMethod==MHD_RK || HydroMethod==HD_RK ){
-      MaxVelocityIndex = 3;
-  }else{
-      MaxVelocityIndex = MetaData.TopGridRank ;
+  if (HydroMethod == MHD_RK)
+    UseMHD = 1;
+  if (HydroMethod == MHD_Li) {
+    UseMHDCT = 1;
+    UseMHD = 1;
   }
-  if (UseMHDCT) CorrectParentBoundaryFlux = TRUE;
+  if (HydroMethod == MHD_Li || HydroMethod == MHD_RK || HydroMethod == HD_RK) {
+    MaxVelocityIndex = 3;
+  } else {
+    MaxVelocityIndex = MetaData.TopGridRank;
+  }
+  if (UseMHDCT)
+    CorrectParentBoundaryFlux = TRUE;
 
-    if (DualEnergyFormalism == FALSE)
-        MHDCTDualEnergyMethod = 0;
-    else
-      if ( MHDCTDualEnergyMethod == INT_UNDEFINED || MHDCTDualEnergyMethod == 0)
-        MHDCTDualEnergyMethod = 2;
+  if (DualEnergyFormalism == FALSE)
+    MHDCTDualEnergyMethod = 0;
+  else if (MHDCTDualEnergyMethod == INT_UNDEFINED || MHDCTDualEnergyMethod == 0)
+    MHDCTDualEnergyMethod = 2;
 
   //  OutputTemperature = ((ProblemType == 7) || (ProblemType == 11));
 
@@ -1281,17 +1401,15 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   CosmologySimulationNumberOfInitialGrids = 1;
 
   if (HydroMethod != MHD_RK && UseMHDCT != 1)
-    BAnyl = 0; // set this to zero no matter what unless we have a magnetic field to analyze.
+    BAnyl = 0;  // set this to zero no matter what unless we have a magnetic field to analyze.
 
-  if ((HydroMethod != MHD_RK) && (UseGasDrag != 0))
-    {
-      if(MyProcessorNumber == ROOT_PROCESSOR ) {
-	enzo::print(stderr, "WARNING:  UseGasDrag != 0 yet HM=MHD_RK \n");
-	enzo::print(stderr, "WARNING:  setting UseGasDrag = 0. I.e no Gas drag included. \n");
-	UseGasDrag = 0;
-      }
+  if ((HydroMethod != MHD_RK) && (UseGasDrag != 0)) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "WARNING:  UseGasDrag != 0 yet HM=MHD_RK \n");
+      enzo::print(stderr, "WARNING:  setting UseGasDrag = 0. I.e no Gas drag included. \n");
+      UseGasDrag = 0;
     }
-
+  }
 
   /* Count static nested grids since this isn't written in the
      parameter file */
@@ -1303,18 +1421,15 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   /* If we have turned on Comoving coordinates, read cosmology parameters. */
 
   if (ComovingCoordinates) {
-
     // Always output temperature in cosmology runs
     OutputTemperature = TRUE;
 
-    if (CosmologyReadParameters(fptr, &MetaData.StopTime, &MetaData.Time)
-	== FAIL) {
+    if (CosmologyReadParameters(fptr, &MetaData.StopTime, &MetaData.Time) == FAIL) {
       ENZO_FAIL("Error in ReadCosmologyParameters.\n");
     }
     rewind(fptr);
-  }
-  else {
-    if (ReadUnits(fptr) == FAIL){
+  } else {
+    if (ReadUnits(fptr) == FAIL) {
       ENZO_FAIL("Error in ReadUnits. ");
     }
     rewind(fptr);
@@ -1322,17 +1437,16 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
   // make sure that MHD is turned on if we're trying to use anisotropic conduction.
   // if not, alert user.
-  if(AnisotropicConduction==TRUE && UseMHD==0){
+  if (AnisotropicConduction == TRUE && UseMHD == 0) {
     ENZO_FAIL("AnisotropicConduction can only be used if MHD is turned on!\n");
   }
-  if(AnisotropicConduction==TRUE && MetaData.TopGridRank < 2){
+  if (AnisotropicConduction == TRUE && MetaData.TopGridRank < 2) {
     ENZO_FAIL("AnisotropicConduction can only be used if TopGridRank is >= 2!\n");
   }
 
-  if(EquationOfState == 1 && HydroMethod != MHD_Li){
+  if (EquationOfState == 1 && HydroMethod != MHD_Li) {
     ENZO_FAIL("If EquationOfState = 1, you must be using MHD-CT!\n");
   }
-
 
   /*
     if (EOSType == 3) // an isothermal equation of state implies the adiabatic index = 1
@@ -1341,19 +1455,20 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
   /* convert MustRefineParticlesMinimumMass from a mass into a density,
      ASSUMING CUBE simulation space */
-    MustRefineParticlesMinimumMass /= enzo::pow(1/(Real(MetaData.TopGridDims[0])
-				       *enzo::pow(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
+  MustRefineParticlesMinimumMass /=
+      enzo::pow(1 / (Real(MetaData.TopGridDims[0]) *
+                     enzo::pow(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),
+                3);
 
+  /* Use Physical units stuff */
 
-    /* Use Physical units stuff */
-
-  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0,
-    TimeUnits = 1.0, VelocityUnits = 1.0, PressureUnits = 1.0;
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
+       VelocityUnits = 1.0, PressureUnits = 1.0;
   double MassUnits = 1.0;
   if (UsePhysicalUnit) {
-    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-	     &MassUnits, MetaData.Time);
-    PressureUnits = DensityUnits*pow(VelocityUnits,2);
+    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
+             MetaData.Time);
+    PressureUnits = DensityUnits * pow(VelocityUnits, 2);
     /*IMOPORTANT: If change anything here must change both equivilant parts in WriteParameterFile.C as well */
 
     /* Change input physical parameters into code units */
@@ -1368,20 +1483,22 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     SmallP /= PressureUnits;
     SmallT /= TemperatureUnits;
     MaximumAlvenSpeed /= VelocityUnits;
-    EOSSoundSpeed /=  VelocityUnits;
+    EOSSoundSpeed /= VelocityUnits;
     Real h, cs, dpdrho, dpde;
     EOS(SmallP, SmallRho, SmallEint, h, cs, dpdrho, dpde, EOSType, 1);
     if (debug && (HydroMethod == HD_RK || HydroMethod == MHD_RK))
-      enzo::print("smallrho={:g}, smallp={:g}, smalleint={:g}, DensityUnits = {:g}, PressureUnits={:g}, MaximumAlvenSpeed={:g}\n", SmallRho, SmallP, SmallEint, DensityUnits, PressureUnits, MaximumAlvenSpeed);
+      enzo::print(
+          "smallrho={:g}, smallp={:g}, smalleint={:g}, DensityUnits = {:g}, PressureUnits={:g}, "
+          "MaximumAlvenSpeed={:g}\n",
+          SmallRho, SmallP, SmallEint, DensityUnits, PressureUnits, MaximumAlvenSpeed);
     for (Eint i = 0; i < MAX_FLAGGING_METHODS; i++)
       if (MinimumMassForRefinement[i] != FLOAT_UNDEFINED) {
-	MinimumMassForRefinement[i] /= MassUnits;
+        MinimumMassForRefinement[i] /= MassUnits;
       }
     if (GravitationalConstant > 12.49 && GravitationalConstant < 12.61) {
-      GravitationalConstant = 4.0 * pi * GravConst * DensityUnits * pow(TimeUnits,2);
+      GravitationalConstant = 4.0 * pi * GravConst * DensityUnits * pow(TimeUnits, 2);
       enzo::print("Gravitational Constant recalculated from 4pi to 4piG in code units\n");
     }
-
   }
 
   /* For !restart, this only ruins the units because MinimumOverDensityForRefinement is already
@@ -1400,22 +1517,22 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   */
 
   /* If TimeType is 0 or 1 for RefineRegion, MustRefineRegion, or CoolingRefineRegion, read in the input file. */
-  if ((RefineRegionTimeType == 0) || (RefineRegionTimeType == 1)
-      || (MustRefineRegionTimeType == 0) || (MustRefineRegionTimeType == 1)
-      || (CoolingRefineRegionTimeType == 0) || (CoolingRefineRegionTimeType == 1)) {
-      if (ReadEvolveRefineFile() == FAIL) {
-        ENZO_FAIL("Error in ReadEvolveRefineFile.");
-      }
+  if ((RefineRegionTimeType == 0) || (RefineRegionTimeType == 1) ||
+      (MustRefineRegionTimeType == 0) || (MustRefineRegionTimeType == 1) ||
+      (CoolingRefineRegionTimeType == 0) || (CoolingRefineRegionTimeType == 1)) {
+    if (ReadEvolveRefineFile() == FAIL) {
+      ENZO_FAIL("Error in ReadEvolveRefineFile.");
+    }
   }
 
-  if( ((RefineRegionTimeType==1) || (MustRefineRegionTimeType==1) || (CoolingRefineRegionTimeType==1)) && (ComovingCoordinates==0)){
+  if (((RefineRegionTimeType == 1) || (MustRefineRegionTimeType == 1) ||
+       (CoolingRefineRegionTimeType == 1)) &&
+      (ComovingCoordinates == 0)) {
     ENZO_FAIL("You cannot have ComovingCoordinates turned off if your RegionTimeType is set to 1!");
   }
 
-
-
   // Check if Grackle is being used, and read in parameters if so
-  if (GrackleReadParameters(fptr, MetaData.Time) == FAIL){
+  if (GrackleReadParameters(fptr, MetaData.Time) == FAIL) {
     ENZO_FAIL("Error in GrackleReadParameters.\n");
   }
   rewind(fptr);
@@ -1428,17 +1545,16 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     the Gadget cooling routine.  Therefore, we turn them off!
     Also, initialize the Gadget equilibrium cooling data. */
 
-    if (GadgetEquilibriumCooling == TRUE){
-
-      if(MyProcessorNumber == ROOT_PROCESSOR ) {
+    if (GadgetEquilibriumCooling == TRUE) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
         enzo::print(stderr, "WARNING:  GadgetEquilibriumCooling = 1.  Forcing\n");
         enzo::print(stderr, "WARNING:  RadiationFieldType = 0, MultiSpecies = 0, and\n");
         enzo::print(stderr, "WARNING:  RadiativeCooling = 1.\n");
       }
 
       RadiationFieldType = 0;
-      MultiSpecies       = 0;
-      RadiativeCooling   = 1;
+      MultiSpecies = 0;
+      RadiativeCooling = 1;
 
       // initialize Gadget equilibrium cooling
       if (InitializeGadgetEquilibriumCoolData(MetaData.Time) == FAIL) {
@@ -1454,10 +1570,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
       }
     }
 
-    if (MultiSpecies             == 0 &&
-        MetalCooling             == 0 &&
-        GadgetEquilibriumCooling == 0 &&
-        RadiativeCooling          > 0) {
+    if (MultiSpecies == 0 && MetalCooling == 0 && GadgetEquilibriumCooling == 0 &&
+        RadiativeCooling > 0) {
       if (InitializeEquilibriumCoolData(MetaData.Time) == FAIL) {
         ENZO_FAIL("Error in InitializeEquilibriumCoolData.");
       }
@@ -1473,10 +1587,10 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     if ((RadiationFieldType >= 10 && RadiationFieldType <= 11) ||
         RadiationData.RadiationShield == TRUE)
       if (InitializeRadiationFieldData(MetaData.Time) == FAIL) {
-	ENZO_FAIL("Error in InitializeRadiationFieldData.");
+        ENZO_FAIL("Error in InitializeRadiationFieldData.");
       }
 
-  } // else (if Grackle == False )
+  }  // else (if Grackle == False )
 
   /* If using MBHFeedback = 2 to 5 (Star->FeedbackFlag = MBH_JETS),
      you need MBHParticleIO for angular momentum */
@@ -1488,7 +1602,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
   if (HydroMethod == Zeus_Hydro) {
     ConservativeInterpolation = FALSE;
-    DualEnergyFormalism       = FALSE;
+    DualEnergyFormalism = FALSE;
     //    FluxCorrection            = FALSE;
   }
 
@@ -1497,28 +1611,27 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
   /* Set some star feedback parameters. */
 
-  if (((STARFEED_METHOD(NORMAL_STAR) || STARFEED_METHOD(UNIGRID_STAR)) || 
+  if (((STARFEED_METHOD(NORMAL_STAR) || STARFEED_METHOD(UNIGRID_STAR)) ||
        STARFEED_METHOD(SINGLE_SUPERNOVA)) &&
       (StarFeedbackDistRadius > 0)) {
-
     // Calculate number of cells in the shape over which to distribute feedback.
-    StarFeedbackDistRadius = enzo::min(StarFeedbackDistRadius,
-				 StarFeedbackDistCellStep);
+    StarFeedbackDistRadius = enzo::min(StarFeedbackDistRadius, StarFeedbackDistCellStep);
     Eint i, j, k, cell_step;
 
     StarFeedbackDistTotalCells = 0;
-    for (k = -StarFeedbackDistRadius;k <= StarFeedbackDistRadius;k++) {
-      for (j = -StarFeedbackDistRadius;j <= StarFeedbackDistRadius;j++) {
-	for (i = -StarFeedbackDistRadius;i <= StarFeedbackDistRadius;i++) {
-	  cell_step = enzo::abs(k) + enzo::abs(j) + enzo::abs(i);
-	  if (cell_step <= StarFeedbackDistCellStep) {
-	    StarFeedbackDistTotalCells++;
-	  }
-       }
+    for (k = -StarFeedbackDistRadius; k <= StarFeedbackDistRadius; k++) {
+      for (j = -StarFeedbackDistRadius; j <= StarFeedbackDistRadius; j++) {
+        for (i = -StarFeedbackDistRadius; i <= StarFeedbackDistRadius; i++) {
+          cell_step = enzo::abs(k) + enzo::abs(j) + enzo::abs(i);
+          if (cell_step <= StarFeedbackDistCellStep) {
+            StarFeedbackDistTotalCells++;
+          }
+        }
       }
     }
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print(stderr, "Total cells for star feedback smoothing: {}.\n", StarFeedbackDistTotalCells);
+      enzo::print(stderr, "Total cells for star feedback smoothing: {}.\n",
+                  StarFeedbackDistTotalCells);
     }
   }
 
@@ -1526,7 +1639,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
   if (DualEnergyFormalism) {
     NEQ_HYDRO = 6;
-    NEQ_MHD   = 10;
+    NEQ_MHD = 10;
     ieint = 5;
     iBx = 6;
     iBy = 7;
@@ -1534,43 +1647,55 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     iPhi = 9;
     iEint = 5;
   }
-  if (( CRModel ) && ( HydroMethod == 4 )){
+  if ((CRModel) && (HydroMethod == 4)) {
     // Along with the variables above, iCR is a hard-coded index used in arrays generated
     // in the hydro_rk riemann solvers
     NEQ_MHD += 1;
     if (DualEnergyFormalism)
       iCR = 10;
-    else iCR = 9;
+    else
+      iCR = 9;
   }
 
   // Determine color fields (NColor) later inside a grid object.
   // Don't include free electron field
   switch (MultiSpecies) {
-  case 0:  NSpecies = 0;  break;
-  case 1:  NSpecies = 5;  break;
-  case 2:  NSpecies = 8;  break;
-  case 3:  NSpecies = 11; break;
-  default: NSpecies = 0;  break;
+    case 0:
+      NSpecies = 0;
+      break;
+    case 1:
+      NSpecies = 5;
+      break;
+    case 2:
+      NSpecies = 8;
+      break;
+    case 3:
+      NSpecies = 11;
+      break;
+    default:
+      NSpecies = 0;
+      break;
   }
 
 #ifdef UNUSED
   if (MaximumGravityRefinementLevel == INT_UNDEFINED)
-    MaximumGravityRefinementLevel = (RadiativeCooling && SelfGravity
-				     && HydroMethod == Zeus_Hydro) ?
-       enzo::max(MaximumRefinementLevel-2, 5) : MaximumRefinementLevel;
+    MaximumGravityRefinementLevel = (RadiativeCooling && SelfGravity && HydroMethod == Zeus_Hydro)
+                                        ? enzo::max(MaximumRefinementLevel - 2, 5)
+                                        : MaximumRefinementLevel;
 #else
   if (MaximumGravityRefinementLevel == INT_UNDEFINED)
     MaximumGravityRefinementLevel = MaximumRefinementLevel;
 #endif
 
-  MaximumGravityRefinementLevel =
-    enzo::min(MaximumGravityRefinementLevel, MaximumRefinementLevel);
+  MaximumGravityRefinementLevel = enzo::min(MaximumGravityRefinementLevel, MaximumRefinementLevel);
 
   /* If MultiSpecies < 2, we can't simulate Pop III star formation */
 
   if (MultiSpecies < 2 && STARMAKE_METHOD(POP3_STAR)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print(stderr, "Cannot form Pop III stars without H2 cooling!\nTurning Pop III star formation OFF.\n");
+      enzo::print(
+          stderr,
+          "Cannot form Pop III stars without H2 cooling!\nTurning Pop III star formation OFF.\n");
     StarParticleCreation -= 1 << POP3_STAR;
   }
 
@@ -1579,32 +1704,30 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
   if (MaximumParticleRefinementLevel >= 0)
     DepositPositionsParticleSmoothRadius =
-      (DomainRightEdge[0] - DomainLeftEdge[0])/
-      (Real(MetaData.TopGridDims[0])*
-       enzo::pow(Real(RefineBy), Real(MaximumParticleRefinementLevel)));
+        (DomainRightEdge[0] - DomainLeftEdge[0]) /
+        (Real(MetaData.TopGridDims[0]) *
+         enzo::pow(Real(RefineBy), Real(MaximumParticleRefinementLevel)));
   else
     DepositPositionsParticleSmoothRadius = 0;
 
+  //  PPMDiffusion causes an out-of-bounds condition as currently written
+  //  The following is an over-ride to force PPMDiffusion OFF. This has
+  //  been fixed in this latest version (AK).
 
+  //  NOTE: The fix keeps the code from crashing, but is not a proper
+  //  implementation of PPM diffusion.  The reason why is that Enzo typically
+  //  uses 3 ghost zones, and the correct PPM diffusion implementation requires
+  //  4 parameters.  SO, you should not use this parameter for, e.g., cosmology
+  //  runs unless you know what you're doing.  (BWO)
 
-//  PPMDiffusion causes an out-of-bounds condition as currently written
-//  The following is an over-ride to force PPMDiffusion OFF. This has
-//  been fixed in this latest version (AK).
-
-//  NOTE: The fix keeps the code from crashing, but is not a proper
-//  implementation of PPM diffusion.  The reason why is that Enzo typically
-//  uses 3 ghost zones, and the correct PPM diffusion implementation requires
-//  4 parameters.  SO, you should not use this parameter for, e.g., cosmology
-//  runs unless you know what you're doing.  (BWO)
-
-  if (MetaData.PPMDiffusionParameter != 0 && ProblemType != 60 // Turbulence
-                                          && ProblemType != 4  // Double Mach Reflection test
-                                          && ProblemType != 6  // Implosion test
-                                          && ProblemType != 7  // SedovBlast test
-                                          && ProblemType != 8  // KH test
-                                          && ProblemType != 9  // Noh test
-                                          && ProblemType != 11 // Radiating shock test
-                                          ) {
+  if (MetaData.PPMDiffusionParameter != 0 && ProblemType != 60  // Turbulence
+      && ProblemType != 4                                       // Double Mach Reflection test
+      && ProblemType != 6                                       // Implosion test
+      && ProblemType != 7                                       // SedovBlast test
+      && ProblemType != 8                                       // KH test
+      && ProblemType != 9                                       // Noh test
+      && ProblemType != 11                                      // Radiating shock test
+  ) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print("WARNING! Setting MetaData.PPMDiffusionParameter = 0\n");
     MetaData.PPMDiffusionParameter = 0;
@@ -1617,21 +1740,19 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     ParallelParticleIO = 1;
   }
 
-  if(ProblemType==70 && UseHydro==1){
+  if (ProblemType == 70 && UseHydro == 1) {
     enzo::print("ReadParameterFile: ProblemType=70.  Disabling hydrodynamics!\n");
-    UseHydro=FALSE;
+    UseHydro = FALSE;
   }
 
-
-
-  if ((MetaData.GravityBoundary != TopGridPeriodic) &&
-      (UnigridTranspose)) {
+  if ((MetaData.GravityBoundary != TopGridPeriodic) && (UnigridTranspose)) {
     /* it turns out that Robert Harkness' unigrid transpose stuff is incompatible with the top
        grid isolated gravity boundary conditions.  I'm not 100 percent sure why this is - in the
        meantime, just double-check to make sure that if one tries to use the isolated boundary
        conditions when the unigrid transpose stuff is on, the code crashes loudly.
        -- BWO, 26 June 2008 */
-    ENZO_FAIL("Parameter mismatch: TopGridGravityBoundary = 1 only works with UnigridTranspose = 0");
+    ENZO_FAIL(
+        "Parameter mismatch: TopGridGravityBoundary = 1 only works with UnigridTranspose = 0");
   }
 
   /* If the restart dump parameters were set to the previous defaults
@@ -1639,10 +1760,15 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
      which is no restart dumps. */
 
   Real tol = 1e-6;
-  if (enzo::abs(MetaData.dtRestartDump - 3600.0*5) / (3600.0*5) < tol &&
+  if (enzo::abs(MetaData.dtRestartDump - 3600.0 * 5) / (3600.0 * 5) < tol &&
       enzo::abs(MetaData.TimeLastRestartDump) < tol) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print(stderr, "==================================================\n-> Turning off restart dumps because the previous\ndefault was set to 5 hours but not used.  To avoid this warning,\nset dtRestartDump to a negative value.  If you wanted to use\nrestart dumps, please set it != 18000.\n==================================================\n");
+      enzo::print(
+          stderr,
+          "==================================================\n-> Turning off restart dumps "
+          "because the previous\ndefault was set to 5 hours but not used.  To avoid this "
+          "warning,\nset dtRestartDump to a negative value.  If you wanted to use\nrestart dumps, "
+          "please set it != 18000.\n==================================================\n");
     MetaData.dtRestartDump = FLOAT_UNDEFINED;
   }
 
@@ -1668,7 +1794,6 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     CellFlaggingMethod[method] = 4;
   }
 
-
   /* If we're refining the region around P3 supernovae,
      MustRefineByParticles must be set.  Check this.  */
 
@@ -1676,11 +1801,11 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     bool TurnOnParticleMustRefine = true;
     for (method = 0; method < MAX_FLAGGING_METHODS; method++)
       if (CellFlaggingMethod[method] == 8)
-	TurnOnParticleMustRefine = false;
+        TurnOnParticleMustRefine = false;
     if (TurnOnParticleMustRefine) {
       method = 0;
       while (CellFlaggingMethod[method] != INT_UNDEFINED)
-	method++;
+        method++;
       CellFlaggingMethod[method] = 8;
     }
 
@@ -1690,11 +1815,12 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
        around the SN. */
 
     if (MustRefineParticlesRefineToLevel == 0)
-      ENZO_FAIL("MustRefineParticlesRefineToLevel is still ZERO, and you set"
-		"PopIIISupernovaMustRefine.  Set the level or turn off"
-		"PopIIISupernovaMustRefine.");
-  } // ENDIF PopIIISupernovaMustRefine
-//del
+      ENZO_FAIL(
+          "MustRefineParticlesRefineToLevel is still ZERO, and you set"
+          "PopIIISupernovaMustRefine.  Set the level or turn off"
+          "PopIIISupernovaMustRefine.");
+  }  // ENDIF PopIIISupernovaMustRefine
+  //del
 
   if (TracerParticleOn) {
     ParticleTypeInFile = TRUE;
@@ -1713,24 +1839,22 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   MetaData.OutputsLeftBeforeExit = MetaData.NumberOfOutputsBeforeExit;
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-
-    if ( MetaData.GlobalDir != NULL ) {
+    if (MetaData.GlobalDir != NULL) {
       enzo::print(stderr, "Output to Global Dir {}\n", MetaData.GlobalDir);
     }
 
-    if ( MetaData.LocalDir != NULL ) {
+    if (MetaData.LocalDir != NULL) {
       enzo::print(stderr, "Output to Local Dir {}\n", MetaData.LocalDir);
     }
-
   }
 
-  if ( (MetaData.GlobalDir != NULL) && (MetaData.LocalDir != NULL) ) {
+  if ((MetaData.GlobalDir != NULL) && (MetaData.LocalDir != NULL)) {
     ENZO_FAIL("Cannot select GlobalDir AND LocalDir!\n");
   }
 
   char *cwd_buffer = new char[MAX_LINE_LENGTH];
 
-  if ( (MetaData.GlobalDir == NULL) && (MetaData.LocalDir == NULL) ) {
+  if ((MetaData.GlobalDir == NULL) && (MetaData.LocalDir == NULL)) {
     /*if(getcwd(cwd_buffer, cwd_buffer_len) == NULL) {
       fprintf(stderr, "GETCWD call FAILED\n");
     }
@@ -1747,22 +1871,22 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
 #ifdef USE_UUID
   /* Generate unique identifier if one wasn't found. */
-  if(MetaData.SimulationUUID == NULL){
+  if (MetaData.SimulationUUID == NULL) {
     MetaData.SimulationUUID = new char[MAX_LINE_LENGTH];
     get_uuid(MetaData.SimulationUUID);
   }
 #endif
 
-   for (Eint i=0; i<MetaData.TopGridRank;i++)
-    TopGridDx[i]=(DomainRightEdge[i]-DomainLeftEdge[i])/MetaData.TopGridDims[i];
+  for (Eint i = 0; i < MetaData.TopGridRank; i++)
+    TopGridDx[i] = (DomainRightEdge[i] - DomainLeftEdge[i]) / MetaData.TopGridDims[i];
 
- //  for (int i=0; i<MetaData.TopGridRank; i++)
-//      enzo::print(stderr, "read  {}  {} \n",
-// 	      MetaData.LeftFaceBoundaryCondition[i],
-// 	      MetaData.RightFaceBoundaryCondition[i]);
+  //  for (int i=0; i<MetaData.TopGridRank; i++)
+  //      enzo::print(stderr, "read  {}  {} \n",
+  // 	      MetaData.LeftFaceBoundaryCondition[i],
+  // 	      MetaData.RightFaceBoundaryCondition[i]);
 
   if (UseCUDA) {
-    LoadBalancing = 0; // Should explore how LoadBalancing = 1 gives problems with CUDA
+    LoadBalancing = 0;  // Should explore how LoadBalancing = 1 gives problems with CUDA
 #ifndef ECUDA
     enzo::print("This executable was compiled without CUDA support.\n");
     enzo::print("use \n");
@@ -1773,15 +1897,17 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
   }
 
   /* Cosmic ray diffusion should be off if Cosmic rays are off */
-  if(CRDiffusion > 0 && CRModel == 0){
+  if (CRDiffusion > 0 && CRModel == 0) {
     ENZO_FAIL("CRDiffusion can only be used if CRModel is turned on!!\n");
   }
 
-  if (CRModel == 1  &&  HydroMethod == 4 && DualEnergyFormalism == 0){
-    ENZO_FAIL("CR physics can only be used with HydroMethod = 4 if DualEnergyFormalism is turned on!\n");
+  if (CRModel == 1 && HydroMethod == 4 && DualEnergyFormalism == 0) {
+    ENZO_FAIL(
+        "CR physics can only be used with HydroMethod = 4 if DualEnergyFormalism is turned on!\n");
   }
 
-  if (debug) enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
+  if (debug)
+    enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
 
   //
 
@@ -1789,27 +1915,30 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
   /* Check that all of the parameters are set for minimum stellar mass ramp --
      if all of them are NOT set, things will behave oddly. */
-  if(StarMakerMinimumMassRamp > 0){
-    if(StarMakerMinimumMassRampStartTime == FLOAT_UNDEFINED ||
-       StarMakerMinimumMassRampStartMass == FLOAT_UNDEFINED ||
-       StarMakerMinimumMassRampEndTime   == FLOAT_UNDEFINED ||
-       StarMakerMinimumMassRampEndMass   == FLOAT_UNDEFINED){
-      enzo::print(stderr, "You're using StarMakerMinimumMassRamp but need to set ALL of your start and end times and masses!\n");
+  if (StarMakerMinimumMassRamp > 0) {
+    if (StarMakerMinimumMassRampStartTime == FLOAT_UNDEFINED ||
+        StarMakerMinimumMassRampStartMass == FLOAT_UNDEFINED ||
+        StarMakerMinimumMassRampEndTime == FLOAT_UNDEFINED ||
+        StarMakerMinimumMassRampEndMass == FLOAT_UNDEFINED) {
+      enzo::print(stderr,
+                  "You're using StarMakerMinimumMassRamp but need to set ALL of your start and end "
+                  "times and masses!\n");
       my_exit(EXIT_FAILURE);
     }
-  } // if(StarMakerMinimumMassRamp > 0)
+  }  // if(StarMakerMinimumMassRamp > 0)
 
   /* Ditto for thermal feedback efficiency ramp */
-  if(StarFeedbackThermalEfficiencyRamp > 0){
-    if(StarFeedbackThermalEfficiencyRampStartTime == FLOAT_UNDEFINED ||
-       StarFeedbackThermalEfficiencyRampStartValue == FLOAT_UNDEFINED ||
-       StarFeedbackThermalEfficiencyRampEndTime   == FLOAT_UNDEFINED ||
-       StarFeedbackThermalEfficiencyRampEndValue   == FLOAT_UNDEFINED){
-      enzo::print(stderr, "You're using StarFeedbackThermalEfficiencyRamp but need to set ALL of your start and end times and values!\n");
+  if (StarFeedbackThermalEfficiencyRamp > 0) {
+    if (StarFeedbackThermalEfficiencyRampStartTime == FLOAT_UNDEFINED ||
+        StarFeedbackThermalEfficiencyRampStartValue == FLOAT_UNDEFINED ||
+        StarFeedbackThermalEfficiencyRampEndTime == FLOAT_UNDEFINED ||
+        StarFeedbackThermalEfficiencyRampEndValue == FLOAT_UNDEFINED) {
+      enzo::print(stderr,
+                  "You're using StarFeedbackThermalEfficiencyRamp but need to set ALL of your "
+                  "start and end times and values!\n");
       my_exit(EXIT_FAILURE);
     }
-  } // if(StarFeedbackThermalEfficiencyRamp > 0)
+  }  // if(StarFeedbackThermalEfficiencyRamp > 0)
 
   return SUCCESS;
-
 }

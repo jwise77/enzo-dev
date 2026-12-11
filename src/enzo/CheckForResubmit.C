@@ -25,9 +25,7 @@
 #include "TopGridData.h"
 
 double ReturnWallTime();
-Eint CheckForResubmit(TopGridData &MetaData, Eint &Stop)
-{
-
+Eint CheckForResubmit(TopGridData &MetaData, Eint &Stop) {
   if (MetaData.ResubmitOn == FALSE)
     return SUCCESS;
 
@@ -36,24 +34,27 @@ Eint CheckForResubmit(TopGridData &MetaData, Eint &Stop)
 
   if (MetaData.CPUTime + MetaData.LastCycleCPUTime > MetaData.StopCPUTime) {
     if (debug)
-      enzo::print("Next topgrid timestep will exceed StopCPUTime.  Stopping.\nExecuting resubmission script, {}\n", MetaData.ResubmitCommand);
+      enzo::print(
+          "Next topgrid timestep will exceed StopCPUTime.  Stopping.\nExecuting resubmission "
+          "script, {}\n",
+          MetaData.ResubmitCommand);
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       if (MetaData.DataDumpDir != NULL)
-	enzo::format_to_buf(cmd, 512, "{}/{} {} {}{:04d}/{}{:04d}",
-			    MetaData.GlobalDir, MetaData.ResubmitCommand, NumberOfProcessors,
-			    MetaData.DataDumpDir, MetaData.DataDumpNumber-1,
-			    MetaData.DataDumpName, MetaData.DataDumpNumber-1);
+        enzo::format_to_buf(cmd, 512, "{}/{} {} {}{:04d}/{}{:04d}", MetaData.GlobalDir,
+                            MetaData.ResubmitCommand, NumberOfProcessors, MetaData.DataDumpDir,
+                            MetaData.DataDumpNumber - 1, MetaData.DataDumpName,
+                            MetaData.DataDumpNumber - 1);
       else
-	enzo::format_to_buf(cmd, 512, "{}/{} {} {}{:04d}",
-			    MetaData.GlobalDir, MetaData.ResubmitCommand, NumberOfProcessors,
-			    MetaData.DataDumpName, MetaData.DataDumpNumber-1);
+        enzo::format_to_buf(cmd, 512, "{}/{} {} {}{:04d}", MetaData.GlobalDir,
+                            MetaData.ResubmitCommand, NumberOfProcessors, MetaData.DataDumpName,
+                            MetaData.DataDumpNumber - 1);
       enzo::print("command: {}\n", cmd);
       system(cmd);
     }
     Stop = TRUE;
-  } // ENDIF
+  }  // ENDIF
 
-  delete [] cmd;
+  delete[] cmd;
 
   return SUCCESS;
 }

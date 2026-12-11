@@ -36,89 +36,75 @@
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData,
-		     LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-       Real *TemperatureUnits, Real *TimeUnits,
-       Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-static Real CollapseTestInitialFractionHII   = 1.2e-5;
-static Real CollapseTestInitialFractionHeII  = 1.0e-14;
+static Real CollapseTestInitialFractionHII = 1.2e-5;
+static Real CollapseTestInitialFractionHeII = 1.0e-14;
 static Real CollapseTestInitialFractionHeIII = 1.0e-17;
-static Real CollapseTestInitialFractionHM    = 2.0e-9;
-static Real CollapseTestInitialFractionH2I   = 2.0e-20;
-static Real CollapseTestInitialFractionH2II  = 3.0e-14;
+static Real CollapseTestInitialFractionHM = 2.0e-9;
+static Real CollapseTestInitialFractionH2I = 2.0e-20;
+static Real CollapseTestInitialFractionH2II = 3.0e-14;
 
-Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, 
-			  HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior)
-{
+Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData, ExternalBoundary &Exterior) {
   const char *DensName = "Density";
-  const char *TEName   = "TotalEnergy";
-  const char *GEName   = "GasEnergy";
+  const char *TEName = "TotalEnergy";
+  const char *GEName = "GasEnergy";
   const char *Vel1Name = "x-velocity";
   const char *Vel2Name = "y-velocity";
   const char *Vel3Name = "z-velocity";
   const char *ColourName = "SN_Colour";
   const char *ElectronName = "Electron_Density";
-  const char *HIName    = "HI_Density";
-  const char *HIIName   = "HII_Density";
-  const char *HeIName   = "HeI_Density";
-  const char *HeIIName  = "HeII_Density";
+  const char *HIName = "HI_Density";
+  const char *HIIName = "HII_Density";
+  const char *HeIName = "HeI_Density";
+  const char *HeIIName = "HeII_Density";
   const char *HeIIIName = "HeIII_Density";
-  const char *HMName    = "HM_Density";
-  const char *H2IName   = "H2I_Density";
-  const char *H2IIName  = "H2II_Density";
-  const char *DIName    = "DI_Density";
-  const char *DIIName   = "DII_Density";
-  const char *HDIName   = "HDI_Density";
+  const char *HMName = "HM_Density";
+  const char *H2IName = "H2I_Density";
+  const char *H2IIName = "H2II_Density";
+  const char *DIName = "DI_Density";
+  const char *DIIName = "DII_Density";
+  const char *HDIName = "HDI_Density";
   const char *MetalName = "Metal_Density";
 
   /* declarations */
 
-  char  line[MAX_LINE_LENGTH];
-  Eint   dim, ret, level, sphere, i;
+  char line[MAX_LINE_LENGTH];
+  Eint dim, ret, level, sphere, i;
 
   /* set default parameters */
 
   Eint CollapseTestNumberOfSpheres = 1;
-  Eint CollapseTestRefineAtStart   = TRUE;
-  Eint CollapseTestUseParticles    = FALSE;
+  Eint CollapseTestRefineAtStart = TRUE;
+  Eint CollapseTestUseParticles = FALSE;
   Real CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
-  Eint CollapseTestUseColour       = FALSE;
-  Eint CollapseTestUseMetals       = FALSE;
-  Eint CollapseTestWind            = FALSE;
+  Eint CollapseTestUseColour = FALSE;
+  Eint CollapseTestUseMetals = FALSE;
+  Eint CollapseTestWind = FALSE;
   Real CollapseTestInitialTemperature = 1000;
-  Real CollapseTestInitialDensity     = 1.0;
-  Real CollapseTestSphereDensity[MAX_SPHERES],
-    CollapseTestSphereTemperature[MAX_SPHERES],
-    CollapseTestSphereVelocity[MAX_SPHERES][MAX_DIMENSION],
-    CollapseTestUniformVelocity[MAX_DIMENSION],
-    CollapseTestFracKeplerianRot[MAX_SPHERES],
-    CollapseTestSphereTurbulence[MAX_SPHERES],
-    CollapseTestSphereDispersion[MAX_SPHERES],
-    CollapseTestSphereCutOff[MAX_SPHERES],
-    CollapseTestSphereAng1[MAX_SPHERES],
-    CollapseTestSphereAng2[MAX_SPHERES],
-    CollapseTestSphereMetallicity[MAX_SPHERES],
-    CollapseTestSphereSmoothRadius[MAX_SPHERES],
-    CollapseTestSphereHIIFraction[MAX_SPHERES],
-    CollapseTestSphereHeIIFraction[MAX_SPHERES],
-    CollapseTestSphereHeIIIFraction[MAX_SPHERES],
-    CollapseTestSphereH2IFraction[MAX_SPHERES],
-    CollapseTestWindVelocity[MAX_DIMENSION];
-  Eint CollapseTestSphereNumShells[MAX_SPHERES],
-    CollapseTestSphereInitialLevel[MAX_SPHERES],
-    CollapseTestSphereType[MAX_SPHERES],
-    CollapseTestSphereConstantPressure[MAX_SPHERES],
-    CollapseTestSphereSmoothSurface[MAX_SPHERES];
-  FLOAT CollapseTestSphereRadius[MAX_SPHERES],
-    CollapseTestSphereCoreRadius[MAX_SPHERES],
-    CollapseTestSpherePosition[MAX_SPHERES][MAX_DIMENSION];
+  Real CollapseTestInitialDensity = 1.0;
+  Real CollapseTestSphereDensity[MAX_SPHERES], CollapseTestSphereTemperature[MAX_SPHERES],
+      CollapseTestSphereVelocity[MAX_SPHERES][MAX_DIMENSION],
+      CollapseTestUniformVelocity[MAX_DIMENSION], CollapseTestFracKeplerianRot[MAX_SPHERES],
+      CollapseTestSphereTurbulence[MAX_SPHERES], CollapseTestSphereDispersion[MAX_SPHERES],
+      CollapseTestSphereCutOff[MAX_SPHERES], CollapseTestSphereAng1[MAX_SPHERES],
+      CollapseTestSphereAng2[MAX_SPHERES], CollapseTestSphereMetallicity[MAX_SPHERES],
+      CollapseTestSphereSmoothRadius[MAX_SPHERES], CollapseTestSphereHIIFraction[MAX_SPHERES],
+      CollapseTestSphereHeIIFraction[MAX_SPHERES], CollapseTestSphereHeIIIFraction[MAX_SPHERES],
+      CollapseTestSphereH2IFraction[MAX_SPHERES], CollapseTestWindVelocity[MAX_DIMENSION];
+  Eint CollapseTestSphereNumShells[MAX_SPHERES], CollapseTestSphereInitialLevel[MAX_SPHERES],
+      CollapseTestSphereType[MAX_SPHERES], CollapseTestSphereConstantPressure[MAX_SPHERES],
+      CollapseTestSphereSmoothSurface[MAX_SPHERES];
+  FLOAT CollapseTestSphereRadius[MAX_SPHERES], CollapseTestSphereCoreRadius[MAX_SPHERES],
+      CollapseTestSpherePosition[MAX_SPHERES][MAX_DIMENSION];
 
   for (sphere = 0; sphere < MAX_SPHERES; sphere++) {
-    CollapseTestSphereRadius[sphere]     = 1.0;
+    CollapseTestSphereRadius[sphere] = 1.0;
     CollapseTestSphereCoreRadius[sphere] = 0.1;
-    CollapseTestSphereDensity[sphere]    = 1.0;
+    CollapseTestSphereDensity[sphere] = 1.0;
     CollapseTestSphereTemperature[sphere] = 1.0;
     CollapseTestFracKeplerianRot[sphere] = 0.0;
     CollapseTestSphereTurbulence[sphere] = 0.0;
@@ -136,11 +122,10 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     CollapseTestSphereH2IFraction[sphere] = CollapseTestInitialFractionH2I;
 
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      CollapseTestSpherePosition[sphere][dim] = 0.5*(DomainLeftEdge[dim] +
-						     DomainRightEdge[dim]);
+      CollapseTestSpherePosition[sphere][dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
       CollapseTestSphereVelocity[sphere][dim] = 0;
     }
-    CollapseTestSphereType[sphere]       = 0;
+    CollapseTestSphereType[sphere] = 0;
     CollapseTestSphereConstantPressure[sphere] = FALSE;
     CollapseTestSphereSmoothSurface[sphere] = FALSE;
   }
@@ -152,7 +137,6 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
   /* read input from file */
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-
     ret = 0;
 
     /* read parameters */
@@ -160,78 +144,92 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     ret += enzo::read_param(line, "CollapseTestNumberOfSpheres", CollapseTestNumberOfSpheres);
     ret += enzo::read_param(line, "CollapseTestRefineAtStart", CollapseTestRefineAtStart);
     ret += enzo::read_param(line, "CollapseTestUseParticles", CollapseTestUseParticles);
-    ret += enzo::read_param(line, "CollapseTestParticleMeanDensity", CollapseTestParticleMeanDensity);
+    ret +=
+        enzo::read_param(line, "CollapseTestParticleMeanDensity", CollapseTestParticleMeanDensity);
     ret += enzo::read_param(line, "CollapseTestUseColour", CollapseTestUseColour);
     ret += enzo::read_param(line, "CollapseTestUseMetals", CollapseTestUseMetals);
     ret += enzo::read_param(line, "CollapseTestWind", CollapseTestWind);
     ret += enzo::read_param(line, "CollapseTestInitialTemperature", CollapseTestInitialTemperature);
     ret += enzo::read_param(line, "CollapseTestInitialDensity", CollapseTestInitialDensity);
-    ret += enzo::read_param_array(line, "CollapseTestUniformVelocity", CollapseTestUniformVelocity, 3);
+    ret +=
+        enzo::read_param_array(line, "CollapseTestUniformVelocity", CollapseTestUniformVelocity, 3);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereType", CollapseTestSphereType);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereRadius", CollapseTestSphereRadius);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereCoreRadius", CollapseTestSphereCoreRadius);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereCoreRadius",
+                                    CollapseTestSphereCoreRadius);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereDensity", CollapseTestSphereDensity);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereTemperature", CollapseTestSphereTemperature);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereMetallicity", CollapseTestSphereMetallicity);
-    ret += enzo::read_param_indexed_array(line, "CollapseTestSpherePosition", CollapseTestSpherePosition);
-    ret += enzo::read_param_indexed_array(line, "CollapseTestSphereVelocity", CollapseTestSphereVelocity);
-    ret += enzo::read_param_indexed(line, "CollapseTestFracKeplerianRot", CollapseTestFracKeplerianRot);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereTurbulence", CollapseTestSphereTurbulence);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereDispersion", CollapseTestSphereDispersion);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereTemperature",
+                                    CollapseTestSphereTemperature);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereMetallicity",
+                                    CollapseTestSphereMetallicity);
+    ret += enzo::read_param_indexed_array(line, "CollapseTestSpherePosition",
+                                          CollapseTestSpherePosition);
+    ret += enzo::read_param_indexed_array(line, "CollapseTestSphereVelocity",
+                                          CollapseTestSphereVelocity);
+    ret += enzo::read_param_indexed(line, "CollapseTestFracKeplerianRot",
+                                    CollapseTestFracKeplerianRot);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereTurbulence",
+                                    CollapseTestSphereTurbulence);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereDispersion",
+                                    CollapseTestSphereDispersion);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereCutOff", CollapseTestSphereCutOff);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereAng1", CollapseTestSphereAng1);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereAng2", CollapseTestSphereAng2);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereNumShells", CollapseTestSphereNumShells);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereInitialLevel", CollapseTestSphereInitialLevel);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereConstantPressure", CollapseTestSphereConstantPressure);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereSmoothSurface", CollapseTestSphereSmoothSurface);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereSmoothRadius", CollapseTestSphereSmoothRadius);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereHIIFraction", CollapseTestSphereHIIFraction);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereHeIIFraction", CollapseTestSphereHeIIFraction);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereHeIIIFraction", CollapseTestSphereHeIIIFraction);
-    ret += enzo::read_param_indexed(line, "CollapseTestSphereH2IFraction", CollapseTestSphereH2IFraction);
+    ret +=
+        enzo::read_param_indexed(line, "CollapseTestSphereNumShells", CollapseTestSphereNumShells);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereInitialLevel",
+                                    CollapseTestSphereInitialLevel);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereConstantPressure",
+                                    CollapseTestSphereConstantPressure);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereSmoothSurface",
+                                    CollapseTestSphereSmoothSurface);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereSmoothRadius",
+                                    CollapseTestSphereSmoothRadius);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereHIIFraction",
+                                    CollapseTestSphereHIIFraction);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereHeIIFraction",
+                                    CollapseTestSphereHeIIFraction);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereHeIIIFraction",
+                                    CollapseTestSphereHeIIIFraction);
+    ret += enzo::read_param_indexed(line, "CollapseTestSphereH2IFraction",
+                                    CollapseTestSphereH2IFraction);
 
     ret += enzo::read_param(line, "CollapseTestInitialFractionHII", CollapseTestInitialFractionHII);
-    ret += enzo::read_param(line, "CollapseTestInitialFractionHeII", CollapseTestInitialFractionHeII);
-    ret += enzo::read_param(line, "CollapseTestInitialFractionHeIII", CollapseTestInitialFractionHeIII);
+    ret +=
+        enzo::read_param(line, "CollapseTestInitialFractionHeII", CollapseTestInitialFractionHeII);
+    ret += enzo::read_param(line, "CollapseTestInitialFractionHeIII",
+                            CollapseTestInitialFractionHeIII);
     ret += enzo::read_param(line, "CollapseTestInitialFractionHM", CollapseTestInitialFractionHM);
     ret += enzo::read_param(line, "CollapseTestInitialFractionH2I", CollapseTestInitialFractionH2I);
-    ret += enzo::read_param(line, "CollapseTestInitialFractionH2II", CollapseTestInitialFractionH2II);
+    ret +=
+        enzo::read_param(line, "CollapseTestInitialFractionH2II", CollapseTestInitialFractionH2II);
 
     ret += enzo::read_param_array(line, "CollapseTestWindVelocity", CollapseTestWindVelocity, 3);
 
-
     /* if the line is suspicious, issue a warning */
 
-    if (ret == 0 && strstr(line, "=") && strstr(line, "CollapseTest") 
-	&& line[0] != '#')
+    if (ret == 0 && strstr(line, "=") && strstr(line, "CollapseTest") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
-  } // end input from parameter file
+  }  // end input from parameter file
 
   /* set up grid */
 
   if (TopGrid.GridData->CollapseTestInitializeGrid(
-	     CollapseTestNumberOfSpheres, CollapseTestSphereRadius,
-	     CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
-	     CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
-	     CollapseTestSpherePosition, CollapseTestSphereVelocity,
-             CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
-	     CollapseTestSphereDispersion,
-             CollapseTestSphereCutOff, CollapseTestSphereAng1,
-             CollapseTestSphereAng2, CollapseTestSphereNumShells,
-	     CollapseTestSphereType, CollapseTestSphereConstantPressure,
-	     CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius, 
-	     CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
-	     CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction,
-	     CollapseTestUseParticles, CollapseTestParticleMeanDensity,
-             CollapseTestUniformVelocity, CollapseTestUseColour,
-	     CollapseTestUseMetals, 
-             CollapseTestInitialTemperature, CollapseTestInitialDensity,
-	     0,
-	     CollapseTestInitialFractionHII, CollapseTestInitialFractionHeII,
-	     CollapseTestInitialFractionHeIII, CollapseTestInitialFractionHM,
-	     CollapseTestInitialFractionH2I, CollapseTestInitialFractionH2II) == FAIL) {
+          CollapseTestNumberOfSpheres, CollapseTestSphereRadius, CollapseTestSphereCoreRadius,
+          CollapseTestSphereDensity, CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
+          CollapseTestSpherePosition, CollapseTestSphereVelocity, CollapseTestFracKeplerianRot,
+          CollapseTestSphereTurbulence, CollapseTestSphereDispersion, CollapseTestSphereCutOff,
+          CollapseTestSphereAng1, CollapseTestSphereAng2, CollapseTestSphereNumShells,
+          CollapseTestSphereType, CollapseTestSphereConstantPressure,
+          CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius,
+          CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
+          CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction, CollapseTestUseParticles,
+          CollapseTestParticleMeanDensity, CollapseTestUniformVelocity, CollapseTestUseColour,
+          CollapseTestUseMetals, CollapseTestInitialTemperature, CollapseTestInitialDensity, 0,
+          CollapseTestInitialFractionHII, CollapseTestInitialFractionHeII,
+          CollapseTestInitialFractionHeIII, CollapseTestInitialFractionHM,
+          CollapseTestInitialFractionH2I, CollapseTestInitialFractionH2II) == FAIL) {
     ENZO_FAIL("Error in CollapseTestInitializeGrid.");
   }
 
@@ -241,10 +239,9 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     if (MinimumMassForRefinement[count] == FLOAT_UNDEFINED) {
       MinimumMassForRefinement[count] = MinimumOverDensityForRefinement[count];
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
-        MinimumMassForRefinement[count] *=(DomainRightEdge[dim]-DomainLeftEdge[dim])/
-	     Real(MetaData.TopGridDims[dim]);
+        MinimumMassForRefinement[count] *=
+            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
     }
-
 
   /* If requested and there are no manual settings of the refinement
      of spheres, refine the grid to the desired level. */
@@ -254,12 +251,10 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     MaxInitialLevel = enzo::max(MaxInitialLevel, CollapseTestSphereInitialLevel[sphere]);
 
   if (CollapseTestRefineAtStart) {
-
     /* If the user specified an initial refinement level for a sphere,
        then manually create the hierarchy first. */
 
     if (MaxInitialLevel > 0) {
-
       Eint lev, max_level;
       Real dx;
       HierarchyEntry **Subgrid;
@@ -267,88 +262,80 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
       FLOAT ThisLeftEdge[MAX_DIMENSION], ThisRightEdge[MAX_DIMENSION];
 
       for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++) {
-	
-	max_level = CollapseTestSphereInitialLevel[sphere];
-	if (max_level > 0) {
+        max_level = CollapseTestSphereInitialLevel[sphere];
+        if (max_level > 0) {
+          Subgrid = new HierarchyEntry *[max_level];
+          for (lev = 0; lev < max_level; lev++)
+            Subgrid[lev] = new HierarchyEntry;
 
-	  Subgrid = new HierarchyEntry*[max_level];
-	  for (lev = 0; lev < max_level; lev++)
-	    Subgrid[lev] = new HierarchyEntry;
+          for (lev = 0; lev < max_level; lev++) {
+            for (dim = 0; dim < MetaData.TopGridRank; dim++) {
+              dx = 1.0 / Real(MetaData.TopGridDims[dim]) / enzo::pow(RefineBy, lev);
+              ThisLeftEdge[dim] = CollapseTestSpherePosition[sphere][dim] -
+                                  0.5 * CollapseTestSphereRadius[sphere] -
+                                  2 * dx;  // plus some buffer
+              ThisLeftEdge[dim] = enzo::nint(ThisLeftEdge[dim] / dx) * dx;
+              ThisRightEdge[dim] = CollapseTestSpherePosition[sphere][dim] +
+                                   0.5 * CollapseTestSphereRadius[sphere] + 2 * dx;
+              ThisRightEdge[dim] = enzo::nint(ThisRightEdge[dim] / dx) * dx;
+              NumberOfSubgridDims[dim] =
+                  enzo::nint((ThisRightEdge[dim] - ThisLeftEdge[dim]) /
+                             (DomainRightEdge[dim] - DomainLeftEdge[dim]) / dx);
+            }  // ENDFOR dims
 
-	  for (lev = 0; lev < max_level; lev++) {
-	    
-	    for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-	      dx = 1.0 / Real(MetaData.TopGridDims[dim]) / enzo::pow(RefineBy, lev);
-	      ThisLeftEdge[dim] = CollapseTestSpherePosition[sphere][dim] -
-		0.5 * CollapseTestSphereRadius[sphere] - 2*dx;  // plus some buffer
-	      ThisLeftEdge[dim] = enzo::nint(ThisLeftEdge[dim] / dx) * dx;
-	      ThisRightEdge[dim] = CollapseTestSpherePosition[sphere][dim] +
-		0.5 * CollapseTestSphereRadius[sphere] + 2*dx;
-	      ThisRightEdge[dim] = enzo::nint(ThisRightEdge[dim] / dx) * dx;
-	      NumberOfSubgridDims[dim] = 
-		enzo::nint((ThisRightEdge[dim] - ThisLeftEdge[dim]) / 
-		     (DomainRightEdge[dim] - DomainLeftEdge[dim]) / dx);		
-	    } // ENDFOR dims
+            if (debug)
+              enzo::print("CollapseTest:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev + 1,
+                          NumberOfSubgridDims[0]);
 
-	    if (debug)
-	      enzo::print("CollapseTest:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridDims[0]);
-	    
-	    if (NumberOfSubgridDims[0] > 0) {
+            if (NumberOfSubgridDims[0] > 0) {
+              // Insert into AMR hierarchy
+              if (lev == 0) {
+                Subgrid[lev]->NextGridThisLevel = TopGrid.NextGridNextLevel;
+                TopGrid.NextGridNextLevel = Subgrid[lev];
+                Subgrid[lev]->ParentGrid = &TopGrid;
+              } else {
+                Subgrid[lev]->NextGridThisLevel = NULL;
+                Subgrid[lev]->ParentGrid = Subgrid[lev - 1];
+              }
+              if (lev == max_level - 1)
+                Subgrid[lev]->NextGridNextLevel = NULL;
+              else
+                Subgrid[lev]->NextGridNextLevel = Subgrid[lev + 1];
 
-	      // Insert into AMR hierarchy
-	      if (lev == 0) {
-		Subgrid[lev]->NextGridThisLevel = TopGrid.NextGridNextLevel;
-		TopGrid.NextGridNextLevel = Subgrid[lev];
-		Subgrid[lev]->ParentGrid = &TopGrid;
-	      } else {
-		Subgrid[lev]->NextGridThisLevel = NULL;
-		Subgrid[lev]->ParentGrid = Subgrid[lev-1];
-	      }
-	      if (lev == max_level-1)
-		Subgrid[lev]->NextGridNextLevel = NULL;
-	      else
-		Subgrid[lev]->NextGridNextLevel = Subgrid[lev+1];
+              // Create grid
+              for (dim = 0; dim < MetaData.TopGridRank; dim++)
+                NumberOfSubgridDims[dim] += 2 * NumberOfGhostZones;
+              Subgrid[lev]->GridData = new grid;
+              Subgrid[lev]->GridData->InheritProperties(TopGrid.GridData);
+              Subgrid[lev]->GridData->PrepareGrid(MetaData.TopGridRank, NumberOfSubgridDims,
+                                                  ThisLeftEdge, ThisRightEdge, 0);
 
-	      // Create grid
-	      for (dim = 0; dim < MetaData.TopGridRank; dim++)
-		NumberOfSubgridDims[dim] += 2*NumberOfGhostZones;
-	      Subgrid[lev]->GridData = new grid;
-	      Subgrid[lev]->GridData->InheritProperties(TopGrid.GridData);
-	      Subgrid[lev]->GridData->PrepareGrid(MetaData.TopGridRank, 
-						  NumberOfSubgridDims,
-						  ThisLeftEdge,
-						  ThisRightEdge, 0);
+              if (Subgrid[lev]->GridData->CollapseTestInitializeGrid(
+                      CollapseTestNumberOfSpheres, CollapseTestSphereRadius,
+                      CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
+                      CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
+                      CollapseTestSpherePosition, CollapseTestSphereVelocity,
+                      CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
+                      CollapseTestSphereDispersion, CollapseTestSphereCutOff,
+                      CollapseTestSphereAng1, CollapseTestSphereAng2, CollapseTestSphereNumShells,
+                      CollapseTestSphereType, CollapseTestSphereConstantPressure,
+                      CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius,
+                      CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
+                      CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction,
+                      CollapseTestUseParticles, CollapseTestParticleMeanDensity,
+                      CollapseTestUniformVelocity, CollapseTestUseColour, CollapseTestUseMetals,
+                      CollapseTestInitialTemperature, CollapseTestInitialDensity, lev - 1,
+                      CollapseTestInitialFractionHII, CollapseTestInitialFractionHeII,
+                      CollapseTestInitialFractionHeIII, CollapseTestInitialFractionHM,
+                      CollapseTestInitialFractionH2I, CollapseTestInitialFractionH2II) == FAIL) {
+                ENZO_FAIL("Error in CollapseTestInitializeGrid.");
+              }
 
-
-	      if (Subgrid[lev]->GridData->CollapseTestInitializeGrid(
-	          CollapseTestNumberOfSpheres, CollapseTestSphereRadius,
-		  CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
-		  CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
-		  CollapseTestSpherePosition, CollapseTestSphereVelocity,
-		  CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
-		  CollapseTestSphereDispersion,
-		  CollapseTestSphereCutOff, CollapseTestSphereAng1,
-		  CollapseTestSphereAng2, CollapseTestSphereNumShells,
-		  CollapseTestSphereType, CollapseTestSphereConstantPressure,
-		  CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius, 
-		  CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
-		  CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction,
-		  CollapseTestUseParticles, CollapseTestParticleMeanDensity,
-		  CollapseTestUniformVelocity, CollapseTestUseColour,
-		  CollapseTestUseMetals,
-		  CollapseTestInitialTemperature, CollapseTestInitialDensity,
-		  lev-1,
-		  CollapseTestInitialFractionHII, CollapseTestInitialFractionHeII,
-		  CollapseTestInitialFractionHeIII, CollapseTestInitialFractionHM,
-		  CollapseTestInitialFractionH2I, CollapseTestInitialFractionH2II) == FAIL) {
-		ENZO_FAIL("Error in CollapseTestInitializeGrid.");
-	      }
-	      
-	    } // ENDIF zones exist
-	  } // ENDFOR levels
-	} // ENDIF max_level > 0
-      } // ENDFOR spheres
-    } // ENDIF MaxInitialLevel > 0
+            }  // ENDIF zones exist
+          }  // ENDFOR levels
+        }  // ENDIF max_level > 0
+      }  // ENDFOR spheres
+    }  // ENDIF MaxInitialLevel > 0
 
     /* Declare, initialize and fill out the LevelArray. */
 
@@ -362,138 +349,130 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 
     if (MaxInitialLevel == 0) {
       for (level = 0; level < MaximumRefinementLevel; level++) {
-	if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-	  ENZO_FAIL("Error in RebuildHierarchy.");
-	}
-	if (LevelArray[level+1] == NULL)
-	  break;
-	LevelHierarchyEntry *Temp = LevelArray[level+1];
-	while (Temp != NULL) {
-	  if (Temp->GridData->CollapseTestInitializeGrid(
-		 CollapseTestNumberOfSpheres, CollapseTestSphereRadius,
-		 CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
-		 CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
-		 CollapseTestSpherePosition, CollapseTestSphereVelocity,
-		 CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
-		 CollapseTestSphereDispersion,
-		 CollapseTestSphereCutOff, CollapseTestSphereAng1,
-		 CollapseTestSphereAng2, CollapseTestSphereNumShells,
-		 CollapseTestSphereType, CollapseTestSphereConstantPressure,
-		 CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius, 
-		 CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
-		 CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction,
-		 CollapseTestUseParticles, CollapseTestParticleMeanDensity,
-		 CollapseTestUniformVelocity, CollapseTestUseColour,
-		 CollapseTestUseMetals,
-		 CollapseTestInitialTemperature, CollapseTestInitialDensity,
-		 level+1,
-		 CollapseTestInitialFractionHII, CollapseTestInitialFractionHeII,
-		 CollapseTestInitialFractionHeIII, CollapseTestInitialFractionHM,
-		 CollapseTestInitialFractionH2I, CollapseTestInitialFractionH2II) == FAIL) {
-	    ENZO_FAIL("Error in CollapseTestInitializeGrid.");
-	  }
-	  Temp = Temp->NextGridThisLevel;
-	}
-      } // end: loop over levels
-    } // ENDELSE manually set refinement levels
+        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
+          ENZO_FAIL("Error in RebuildHierarchy.");
+        }
+        if (LevelArray[level + 1] == NULL)
+          break;
+        LevelHierarchyEntry *Temp = LevelArray[level + 1];
+        while (Temp != NULL) {
+          if (Temp->GridData->CollapseTestInitializeGrid(
+                  CollapseTestNumberOfSpheres, CollapseTestSphereRadius,
+                  CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
+                  CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
+                  CollapseTestSpherePosition, CollapseTestSphereVelocity,
+                  CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
+                  CollapseTestSphereDispersion, CollapseTestSphereCutOff, CollapseTestSphereAng1,
+                  CollapseTestSphereAng2, CollapseTestSphereNumShells, CollapseTestSphereType,
+                  CollapseTestSphereConstantPressure, CollapseTestSphereSmoothSurface,
+                  CollapseTestSphereSmoothRadius, CollapseTestSphereHIIFraction,
+                  CollapseTestSphereHeIIFraction, CollapseTestSphereHeIIIFraction,
+                  CollapseTestSphereH2IFraction, CollapseTestUseParticles,
+                  CollapseTestParticleMeanDensity, CollapseTestUniformVelocity,
+                  CollapseTestUseColour, CollapseTestUseMetals, CollapseTestInitialTemperature,
+                  CollapseTestInitialDensity, level + 1, CollapseTestInitialFractionHII,
+                  CollapseTestInitialFractionHeII, CollapseTestInitialFractionHeIII,
+                  CollapseTestInitialFractionHM, CollapseTestInitialFractionH2I,
+                  CollapseTestInitialFractionH2II) == FAIL) {
+            ENZO_FAIL("Error in CollapseTestInitializeGrid.");
+          }
+          Temp = Temp->NextGridThisLevel;
+        }
+      }  // end: loop over levels
+    }  // ENDELSE manually set refinement levels
 
-      /* Loop back from the bottom, restoring the consistency among levels. */
+    /* Loop back from the bottom, restoring the consistency among levels. */
 
     for (level = MaximumRefinementLevel; level > 0; level--) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-	if (Temp->GridData->ProjectSolutionToParentGrid(
-			      *LevelArray[level-1]->GridData) == FAIL) {
-	  ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
-	}
-	Temp = Temp->NextGridThisLevel;
+        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
+          ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
+        }
+        Temp = Temp->NextGridThisLevel;
       }
     }
 
-  } // end: if (CollapseTestRefineAtStart)
+  }  // end: if (CollapseTestRefineAtStart)
 
   /* If there is wind, initialize the exterior */
- 
+
   if (CollapseTestWind) {
     Exterior.Prepare(TopGrid.GridData);
 
     const Eint MAX_BNDRY_VARS = 6;
-    Mu=0.6;
+    Mu = 0.6;
     Real InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
     Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
     double MassUnits;
-    if (GetUnits(&DensityUnits, &LengthUnits,&TemperatureUnits, &TimeUnits,
-               &VelocityUnits, &MassUnits, MetaData.Time) == FAIL){
-    enzo::print(stderr, "Error in GetUnits.\n");
-    return FAIL;
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 &MassUnits, MetaData.Time) == FAIL) {
+      enzo::print(stderr, "Error in GetUnits.\n");
+      return FAIL;
     }
     Real EnergyUnits;
     Real TempToEnergyConversion;
     EnergyUnits = enzo::pow(LengthUnits, 2.0) / enzo::pow(TimeUnits, 2.0);
-    TempToEnergyConversion =  kboltz/((Gamma - 1.0)*Mu*mh);
-    TempToEnergyConversion /= EnergyUnits;  // this times temperature gives you energy units in ENZO UNITS (K -> Enzo)
+    TempToEnergyConversion = kboltz / ((Gamma - 1.0) * Mu * mh);
+    TempToEnergyConversion /=
+        EnergyUnits;  // this times temperature gives you energy units in ENZO UNITS (K -> Enzo)
 
     InflowValue[0] = CollapseTestInitialDensity;
-    InflowValue[1] = CollapseTestInitialTemperature*TempToEnergyConversion;
+    InflowValue[1] = CollapseTestInitialTemperature * TempToEnergyConversion;
     if (HydroMethod != 2) {
-      InflowValue[1] = InflowValue[1] + 0.5*(enzo::pow(CollapseTestWindVelocity[0]/VelocityUnits,2)
-                                                    + enzo::pow(CollapseTestWindVelocity[1]/VelocityUnits,2)
-                                                    + enzo::pow(CollapseTestWindVelocity[2]/VelocityUnits,2));
+      InflowValue[1] =
+          InflowValue[1] + 0.5 * (enzo::pow(CollapseTestWindVelocity[0] / VelocityUnits, 2) +
+                                  enzo::pow(CollapseTestWindVelocity[1] / VelocityUnits, 2) +
+                                  enzo::pow(CollapseTestWindVelocity[2] / VelocityUnits, 2));
     }
-    InflowValue[2] = CollapseTestWindVelocity[0]/VelocityUnits;
-    InflowValue[3] = CollapseTestWindVelocity[1]/VelocityUnits;
-    InflowValue[4] = CollapseTestWindVelocity[2]/VelocityUnits;
+    InflowValue[2] = CollapseTestWindVelocity[0] / VelocityUnits;
+    InflowValue[3] = CollapseTestWindVelocity[1] / VelocityUnits;
+    InflowValue[4] = CollapseTestWindVelocity[2] / VelocityUnits;
     if (CollapseTestUseMetals)
-      InflowValue[5] = 1.0e-10; ///need to be changed to the wind metallicity
+      InflowValue[5] = 1.0e-10;  ///need to be changed to the wind metallicity
 
-    if (Exterior.InitializeExternalBoundaryFace(0, inflow, outflow, InflowValue,
-                                                Dummy) == FAIL) {
+    if (Exterior.InitializeExternalBoundaryFace(0, inflow, outflow, InflowValue, Dummy) == FAIL) {
       enzo::print(stderr, "Error in InitializeExternalBoundaryFace.\n");
       return FAIL;
     }
     if (MetaData.TopGridRank > 1)
-      Exterior.InitializeExternalBoundaryFace(1, periodic, periodic,
-                                              Dummy, Dummy);
+      Exterior.InitializeExternalBoundaryFace(1, periodic, periodic, Dummy, Dummy);
     if (MetaData.TopGridRank > 2)
-      Exterior.InitializeExternalBoundaryFace(2, periodic, periodic,
-                                              Dummy, Dummy);
+      Exterior.InitializeExternalBoundaryFace(2, periodic, periodic, Dummy, Dummy);
   }
-
-
-
 
   /* set up field names and units */
 
   Eint count = 0;
-  DataLabel[count++] = (char*) DensName;
-  DataLabel[count++] = (char*) TEName;
+  DataLabel[count++] = (char *)DensName;
+  DataLabel[count++] = (char *)TEName;
   if (DualEnergyFormalism)
-    DataLabel[count++] = (char*) GEName;
-  DataLabel[count++] = (char*) Vel1Name;
-  DataLabel[count++] = (char*) Vel2Name;
-  DataLabel[count++] = (char*) Vel3Name;
+    DataLabel[count++] = (char *)GEName;
+  DataLabel[count++] = (char *)Vel1Name;
+  DataLabel[count++] = (char *)Vel2Name;
+  DataLabel[count++] = (char *)Vel3Name;
   if (MultiSpecies) {
-    DataLabel[count++] = (char*) ElectronName;
-    DataLabel[count++] = (char*) HIName;
-    DataLabel[count++] = (char*) HIIName;
-    DataLabel[count++] = (char*) HeIName;
-    DataLabel[count++] = (char*) HeIIName;
-    DataLabel[count++] = (char*) HeIIIName;
+    DataLabel[count++] = (char *)ElectronName;
+    DataLabel[count++] = (char *)HIName;
+    DataLabel[count++] = (char *)HIIName;
+    DataLabel[count++] = (char *)HeIName;
+    DataLabel[count++] = (char *)HeIIName;
+    DataLabel[count++] = (char *)HeIIIName;
     if (MultiSpecies > 1) {
-      DataLabel[count++] = (char*) HMName;
-      DataLabel[count++] = (char*) H2IName;
-      DataLabel[count++] = (char*) H2IIName;
+      DataLabel[count++] = (char *)HMName;
+      DataLabel[count++] = (char *)H2IName;
+      DataLabel[count++] = (char *)H2IIName;
     }
     if (MultiSpecies > 2) {
-      DataLabel[count++] = (char*) DIName;
-      DataLabel[count++] = (char*) DIIName;
-      DataLabel[count++] = (char*) HDIName;
+      DataLabel[count++] = (char *)DIName;
+      DataLabel[count++] = (char *)DIIName;
+      DataLabel[count++] = (char *)HDIName;
     }
   }  // if Multispecies
   if (CollapseTestUseColour)
-    DataLabel[count++] = (char*) ColourName;
+    DataLabel[count++] = (char *)ColourName;
   if (CollapseTestUseMetals)
-    DataLabel[count++] = (char*) MetalName;
+    DataLabel[count++] = (char *)MetalName;
 
   for (i = 0; i < count; i++)
     DataUnits[i] = NULL;
@@ -509,37 +488,57 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     enzo::print(Outfptr, "CollapseTestWind               = {}\n", CollapseTestWind);
     enzo::print(Outfptr, "CollapseTestInitialTemperature = {:f}\n", CollapseTestInitialTemperature);
     enzo::print(Outfptr, "CollapseTestInitialDensity     = {:f}\n", CollapseTestInitialDensity);
-    enzo::print(Outfptr, "CollapseTestUniformVelocity    = {:f} {:f} {:f}\n", CollapseTestUniformVelocity[0], CollapseTestUniformVelocity[1], CollapseTestUniformVelocity[2]);
-    enzo::print(Outfptr, "CollapseTestWindVelocity    = {:f} {:f} {:f}\n", CollapseTestWindVelocity[0], CollapseTestWindVelocity[1], CollapseTestWindVelocity[2]);
+    enzo::print(Outfptr, "CollapseTestUniformVelocity    = {:f} {:f} {:f}\n",
+                CollapseTestUniformVelocity[0], CollapseTestUniformVelocity[1],
+                CollapseTestUniformVelocity[2]);
+    enzo::print(Outfptr, "CollapseTestWindVelocity    = {:f} {:f} {:f}\n",
+                CollapseTestWindVelocity[0], CollapseTestWindVelocity[1],
+                CollapseTestWindVelocity[2]);
     for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++) {
-      enzo::print(Outfptr, "CollapseTestSphereType[{}] = {}\n", sphere, CollapseTestSphereType[sphere]);
-      enzo::print(Outfptr, "CollapseTestSphereRadius[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereRadius[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereCoreRadius[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereCoreRadius[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereDensity[{}] = {:f}\n", sphere, CollapseTestSphereDensity[sphere]);
-      enzo::print(Outfptr, "CollapseTestSphereTemperature[{}] = {:f}\n", sphere, CollapseTestSphereTemperature[sphere]);
-      enzo::print(Outfptr, "CollapseTestSphereMetallicity[{}] = {:f}\n", sphere, CollapseTestSphereMetallicity[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereType[{}] = {}\n", sphere,
+                  CollapseTestSphereType[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereRadius[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereRadius[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereCoreRadius[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereCoreRadius[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereDensity[{}] = {:f}\n", sphere,
+                  CollapseTestSphereDensity[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereTemperature[{}] = {:f}\n", sphere,
+                  CollapseTestSphereTemperature[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereMetallicity[{}] = {:f}\n", sphere,
+                  CollapseTestSphereMetallicity[sphere]);
       enzo::print(Outfptr, "CollapseTestSpherePosition[{}] = ", sphere);
-      WriteListOfFloats(Outfptr, MetaData.TopGridRank,
-			CollapseTestSpherePosition[sphere]);
+      WriteListOfFloats(Outfptr, MetaData.TopGridRank, CollapseTestSpherePosition[sphere]);
       enzo::print(Outfptr, "CollapseTestSphereVelocity[{}] = ", sphere);
-      WriteListOfFloats(Outfptr, MetaData.TopGridRank,
-			CollapseTestSphereVelocity[sphere]);
-      enzo::print(Outfptr, "CollapseTestFracKeplerianRot[{}] = {}\n", sphere, enzo::full_prec(CollapseTestFracKeplerianRot[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereTurbulence[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereTurbulence[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereCutOff[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereCutOff[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereAng1[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereAng1[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereAng2[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereAng2[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereNumShells[{}] = {}\n", sphere, CollapseTestSphereNumShells[sphere]);
-      enzo::print(Outfptr, "CollapseTestSphereConstantPressure[{}] = {}\n", sphere, CollapseTestSphereConstantPressure[sphere]);
-      enzo::print(Outfptr, "CollapseTestSphereSmoothSurface[{}] = {}\n", sphere, CollapseTestSphereSmoothSurface[sphere]);
-      enzo::print(Outfptr, "CollapseTestSphereSmoothRadius[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereSmoothRadius[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereHIIFraction[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereHIIFraction[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereHeIIFraction[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereHeIIFraction[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereHeIIIFraction[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereHeIIIFraction[sphere]));
-      enzo::print(Outfptr, "CollapseTestSphereH2IFraction[{}] = {}\n", sphere, enzo::full_prec(CollapseTestSphereH2IFraction[sphere]));
+      WriteListOfFloats(Outfptr, MetaData.TopGridRank, CollapseTestSphereVelocity[sphere]);
+      enzo::print(Outfptr, "CollapseTestFracKeplerianRot[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestFracKeplerianRot[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereTurbulence[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereTurbulence[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereCutOff[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereCutOff[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereAng1[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereAng1[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereAng2[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereAng2[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereNumShells[{}] = {}\n", sphere,
+                  CollapseTestSphereNumShells[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereConstantPressure[{}] = {}\n", sphere,
+                  CollapseTestSphereConstantPressure[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereSmoothSurface[{}] = {}\n", sphere,
+                  CollapseTestSphereSmoothSurface[sphere]);
+      enzo::print(Outfptr, "CollapseTestSphereSmoothRadius[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereSmoothRadius[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereHIIFraction[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereHIIFraction[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereHeIIFraction[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereHeIIFraction[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereHeIIIFraction[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereHeIIIFraction[sphere]));
+      enzo::print(Outfptr, "CollapseTestSphereH2IFraction[{}] = {}\n", sphere,
+                  enzo::full_prec(CollapseTestSphereH2IFraction[sphere]));
     }
   }
 
   return SUCCESS;
-
 }

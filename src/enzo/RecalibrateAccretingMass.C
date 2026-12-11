@@ -41,15 +41,12 @@
 
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
-	     Real *TemperatureUnits, Real *TimeUnits,
-	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], 
-			     Eint level, Real &BondiRadius, Real &density,
-			     Real &RecalibrateAccretingMassRatio)
-{
-
+Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], Eint level,
+                              Real &BondiRadius, Real &density,
+                              Real &RecalibrateAccretingMassRatio) {
   Real AvgVelocity[MAX_DIMENSION], MassEnclosed[2], Metallicity = 0, ColdGasMass = 0;
   Real OneOverRSquaredSum, average_density_at_Bondi_radius = 0.0;
   Eint l, dim, count, FirstLoop = TRUE;
@@ -58,14 +55,13 @@ Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[
 
   /* This routine is invoked only when BONDI_ACCRETION_CORRECT_NUMERICAL */
 
-  if (MBHAccretion <= 0 || 
-      BondiRadius <= 0.0 || density <= 0.0 ||
-      MBHAccretingMassRatio != BONDI_ACCRETION_CORRECT_NUMERICAL) 
+  if (MBHAccretion <= 0 || BondiRadius <= 0.0 || density <= 0.0 ||
+      MBHAccretingMassRatio != BONDI_ACCRETION_CORRECT_NUMERICAL)
     ENZO_FAIL("RecalibrateAM: Something is wrong!");
-//    return SUCCESS;
+  //    return SUCCESS;
 
-//    printf("RecalibrateAM: Proc = %" ISYM ", star_pos[] = %g, %g, %g\n", 
-// 	  MyProcessorNumber, star_pos[0], star_pos[1], star_pos[2]);  
+  //    printf("RecalibrateAM: Proc = %" ISYM ", star_pos[] = %g, %g, %g\n",
+  // 	  MyProcessorNumber, star_pos[0], star_pos[1], star_pos[2]);
 
   /* Set the units. */
 
@@ -73,33 +69,32 @@ Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[
   Time = Temp->GridData->ReturnTime();
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   double MassUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
-	   &TimeUnits, &VelocityUnits, &MassUnits, Time);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
+           Time);
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     AvgVelocity[dim] = 0.0;
 
   for (count = 0; count < 2; count++)
     MassEnclosed[count] = 0.0;
-				   
+
   /* Get the cell width */
 
   Eint Rank, Dims[MAX_DIMENSION];
   Real CellWidth;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   LevelArray[level]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
-  CellWidth = (RightEdge[0] - LeftEdge[0]) / (Dims[0] - 2*NumberOfGhostZones);
+  CellWidth = (RightEdge[0] - LeftEdge[0]) / (Dims[0] - 2 * NumberOfGhostZones);
 
   RecalibrateAccretingMassRatio = 1.0;
 
-//   printf("RecalibrateAM1: dens = %g, ave_dens = %g, ME[0] = %g, ME[1] = %g, BondiR = %g, CellW = %g\n",
-// 	 density, average_density_at_Bondi_radius, MassEnclosed[0], MassEnclosed[1], BondiRadius, CellWidth);  
+  //   printf("RecalibrateAM1: dens = %g, ave_dens = %g, ME[0] = %g, ME[1] = %g, BondiR = %g, CellW = %g\n",
+  // 	 density, average_density_at_Bondi_radius, MassEnclosed[0], MassEnclosed[1], BondiRadius, CellWidth);
 
   /* No need to proceed if the Bondi radius is smaller than the cell width */
-  
+
   if (CellWidth >= BondiRadius)
     return SUCCESS;
-
 
   /***********************************************************************
                   FIND THE AVERAGE DENSITY AT BONDI RADIUS
@@ -108,8 +103,7 @@ Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[
   /* Find the enclosed mass in the sphere of R_B, 
      and in the sphere of R_B + dx */
 
-  for (count = 0; count < 2; count++) { 
-
+  for (count = 0; count < 2; count++) {
     MassEnclosed[count] = 0;
     Metallicity = 0;
     ColdGasMass = 0;
@@ -119,36 +113,32 @@ Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[
     for (l = 0; l < MAX_DEPTH_OF_HIERARCHY; l++) {
       Temp = LevelArray[l];
       while (Temp != NULL) {
+        /* Zero under subgrid field */
 
-	/* Zero under subgrid field */
+        if (FirstLoop == 1) {
+          Temp->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
+          Temp2 = LevelArray[l + 1];
+          while (Temp2 != NULL) {
+            Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, ZERO_UNDER_SUBGRID_FIELD);
+            Temp2 = Temp2->NextGridThisLevel;
+          }
+        }
 
-	if (FirstLoop == 1) {
-	  Temp->GridData->
-	    ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-	  Temp2 = LevelArray[l+1];
-	  while (Temp2 != NULL) {
-	    Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, 
-						     ZERO_UNDER_SUBGRID_FIELD);
-	    Temp2 = Temp2->NextGridThisLevel;
-	  }
-	}
+        /* Sum enclosed mass in this grid */
 
-	/* Sum enclosed mass in this grid */
+        if (Temp->GridData->GetEnclosedMass(star_pos, BondiRadius, MassEnclosed[count], Metallicity,
+                                            ColdGasMass, AvgVelocity, OneOverRSquaredSum) == FAIL) {
+          ENZO_FAIL("Error in GetEnclosedMass.");
+        }
 
-	if (Temp->GridData->GetEnclosedMass(star_pos, BondiRadius, MassEnclosed[count], 
-					    Metallicity, ColdGasMass, 
-					    AvgVelocity, OneOverRSquaredSum) == FAIL) {
-	  ENZO_FAIL("Error in GetEnclosedMass.");
-	}
+        Temp = Temp->NextGridThisLevel;
 
-	Temp = Temp->NextGridThisLevel;
+      }  // END: Grids
 
-      } // END: Grids
+      if (l == MAX_DEPTH_OF_HIERARCHY - 1)
+        FirstLoop = 0;
 
-      if (l == MAX_DEPTH_OF_HIERARCHY-1)
-	FirstLoop = 0;
-
-    } // END: level
+    }  // END: level
 
     CommunicationAllSumValues(&Metallicity, 1);
     CommunicationAllSumValues(&MassEnclosed[count], 1);
@@ -174,17 +164,16 @@ Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[
      rho = dM/dV = { M(R_B+dx) - M(R_B) } / { 4pi(R_B^2)*dx } */
 
   average_density_at_Bondi_radius = (MassEnclosed[1] - MassEnclosed[0]) * SolarMass / MassUnits /
-    (4 * PI * BondiRadius * BondiRadius * CellWidth);
+                                    (4 * PI * BondiRadius * BondiRadius * CellWidth);
 
   /* Find the correction ratio using "average_density_at_Bondi_radius" 
      and "density" (peak density at the site of MBH) */
 
   RecalibrateAccretingMassRatio = average_density_at_Bondi_radius / density;
 
-//   printf("RecalibrateAM2: dens = %g, ave_dens = %g, ME[0] = %g, ME[1] = %g, BondiR = %g, CellW = %g, Recab = %g\n",
-// 	 density, average_density_at_Bondi_radius, MassEnclosed[0], MassEnclosed[1], 
-// 	 BondiRadius, CellWidth, RecalibrateAccretingMassRatio);  
-	 
-  return SUCCESS;
+  //   printf("RecalibrateAM2: dens = %g, ave_dens = %g, ME[0] = %g, ME[1] = %g, BondiR = %g, CellW = %g, Recab = %g\n",
+  // 	 density, average_density_at_Bondi_radius, MassEnclosed[0], MassEnclosed[1],
+  // 	 BondiRadius, CellWidth, RecalibrateAccretingMassRatio);
 
+  return SUCCESS;
 }

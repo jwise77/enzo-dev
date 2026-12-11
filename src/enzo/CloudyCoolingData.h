@@ -6,9 +6,7 @@
 
 #define CLOUDY_COOLING_MAX_DIMENSION 5
 
-struct CloudyCoolingDataType
-{
-
+struct CloudyCoolingDataType {
   // Use a CMB temperature floor.
   Eint CMBTemperatureFloor;
 

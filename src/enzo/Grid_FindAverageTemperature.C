@@ -20,32 +20,29 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Real grid::FindAverageTemperatureinRegion(Real *temperature, FLOAT *cellpos, FLOAT radius)
-{
-
+Real grid::FindAverageTemperatureinRegion(Real *temperature, FLOAT *cellpos, FLOAT radius) {
   Eint i = 0, j = 0, k = 0;
   FLOAT pos[3];
   Real TotalTemperature = 0.0;
   Eint index = 0, numcells = 0;
   for (Eint dim = 0; dim < GridRank; dim++)
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-	index = GRIDINDEX_NOGHOST(i, j, k);
-	pos[0] = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	pos[1] = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	pos[2] = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-	/* Use only values within the control volume */
-	if(sqrt((cellpos[0] - pos[0])*(cellpos[0] - pos[0]) +
-		(cellpos[1] - pos[1])*(cellpos[1] - pos[1]) +
-		(cellpos[2] - pos[2])*(cellpos[2] - pos[2])) < radius)
-	{
-	  TotalTemperature += temperature[index];
-	  numcells++;
-	}
+    for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+          index = GRIDINDEX_NOGHOST(i, j, k);
+          pos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
+          pos[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+          pos[2] = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
+          /* Use only values within the control volume */
+          if (sqrt((cellpos[0] - pos[0]) * (cellpos[0] - pos[0]) +
+                   (cellpos[1] - pos[1]) * (cellpos[1] - pos[1]) +
+                   (cellpos[2] - pos[2]) * (cellpos[2] - pos[2])) < radius) {
+            TotalTemperature += temperature[index];
+            numcells++;
+          }
+        }
       }
     }
-  }
 
-  return TotalTemperature/(Real)numcells;
+  return TotalTemperature / (Real)numcells;
 }
