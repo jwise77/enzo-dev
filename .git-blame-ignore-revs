@@ -1,2 +1,4 @@
 # Format C/C++/CUDA codebase to Google C++ style (100-character limit)
 9b140c41e67bcc0d31fbf589486f02a43d6eb161
+# Auto-format first-party Fortran sources (.F via findent, .F90/.f90 via fprettify)
+9e6377d8e74ab32fc2c9c5b0a63239b29d629c17
